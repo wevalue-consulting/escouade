@@ -221,8 +221,8 @@ export function botBrowserNetwork(input: {
   connections: Pick<RecorderConnectionStore, "atInstall">;
   /** This OpenBot's addresses (its public URL and its app's). */
   openbotUrls: readonly (string | undefined)[];
-  /** INTELLIGENCE_GATEWAY_WS_URL. */
-  gatewayUrl: string;
+  /** INTELLIGENCE_GATEWAY_WS_URL ; absent sans Intelligence (THREAD_STORE=postgres). */
+  gatewayUrl?: string;
 }): (botId: string, policy: EgressPolicy) => Promise<EgressPolicy> {
   const rules = recorderOriginRules(input);
   return async (botId, policy) =>

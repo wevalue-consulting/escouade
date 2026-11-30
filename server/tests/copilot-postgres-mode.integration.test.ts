@@ -2,11 +2,16 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { RunAgentInput } from "@ag-ui/client";
 import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
+import { createTurnRunner } from "@openbot/toolkit/run-turn";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import { createAgentFetch } from "../src/agents/endpoint";
 import { loadConfig } from "../src/config";
 import { mountCopilotRuntime, registeredAgentFromRow } from "../src/copilot";
 import { createDatabase } from "../src/db/client";
+import {
+  createLocalThreadPlatform,
+  serverRunnerView,
+} from "../src/runtime/local-thread-platform";
 import { PostgresAgentRunner } from "../src/runtime/postgres-agent-runner";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { testEnvironment } from "./support/environment";
@@ -243,6 +248,47 @@ describe("runtime en mode THREAD_STORE=postgres", () => {
     // Verrou rendu : la personne peut reprendre la conversation.
     const next = await say(runtime.handler, threadId, "À moi");
     expect(next.body).toContain("Reçu : À moi");
+  }, 20_000);
+
+  test("une routine (tour headless) tourne sur le runner local, avec l'historique de la personne", async () => {
+    const person = { id: `u-${randomUUID()}`, name: "Alix" };
+    const threadId = `t-${randomUUID()}`;
+    const { runner, runtime } = await mount(person);
+    await say(runtime.handler, threadId, "Premier message");
+    await runner.flush();
+
+    const platform = createLocalThreadPlatform(runner);
+    const runTurn = createTurnRunner({
+      intelligence: platform,
+      runner: serverRunnerView(runner),
+      admission: async ({ signal }) => signal ?? new AbortController().signal,
+      buildAgentFor: async ({ ownerUserId, agentId }) => {
+        const agent = await runtime.agentFor({
+          actor: { id: ownerUserId, role: "user" } as never,
+          botId: agentId,
+        });
+        if (!agent) throw new Error("le Bot n'est pas disponible");
+        return agent;
+      },
+    });
+    const result = await runTurn({
+      ownerUserId: person.id,
+      routineId: "routine-test",
+      agentId: "echo",
+      threadId,
+      instruction: "Rapport du matin",
+    });
+    await runner.flush();
+
+    expect(result.replyText).toContain("Rapport du matin");
+    expect(runner.locks.blocks(threadId, "nimporte")).toBe(false);
+    expect(ɵGLOBAL_STORE.ownerOf(threadId)).toBe(person.id);
+    const history = JSON.stringify(
+      (await platform.getThreadMessages({ threadId, userId: person.id }))
+        .messages,
+    );
+    expect(history).toContain("Reçu : Premier message");
+    expect(history).toContain("Rapport du matin");
   }, 20_000);
 
   test("le mode postgres refuse de monter le runtime sans runner durable", () => {

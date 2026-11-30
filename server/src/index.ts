@@ -7,7 +7,11 @@ import {
 import { computerGuidance } from "@openbot/shared/bot-prompt";
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
 import { workOwner } from "@openbot/shared/work-owner";
-import { createTurnRunner } from "@openbot/toolkit/run-turn";
+import {
+  createTurnRunner,
+  type IntelligenceLike,
+  type RunnerLike,
+} from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { createActivityStore } from "./activity/activity";
@@ -148,7 +152,11 @@ import {
   describeComputerIsolation,
 } from "./computer/provider";
 import { createSnapshotStore } from "./computer/snapshot-store";
-import { loadConfig, requireIntelligence } from "./config";
+import {
+  intelligenceSettingsOf,
+  loadConfig,
+  requireIntelligence,
+} from "./config";
 import {
   chooseOpenAIApi,
   mountCopilotRuntime,
@@ -333,6 +341,10 @@ import {
   createSkillChooser,
   routingModelFor,
 } from "./routing/model";
+import {
+  createLocalThreadPlatform,
+  serverRunnerView,
+} from "./runtime/local-thread-platform";
 import { PostgresAgentRunner } from "./runtime/postgres-agent-runner";
 import { createSelfHostBanner } from "./self-host-banner";
 import { createSetupSources, modelKeyOf } from "./setup/checklist";
@@ -652,7 +664,7 @@ const personBrowserPolicy = personBrowserEgressPolicy({
   native: config.browser !== undefined,
   allowPrivateHosts: config.computer?.allowPrivateHosts ?? false,
   openbotUrls: [config.publicUrl, config.appUrl],
-  gatewayUrl: requireIntelligence(config.runtime).gatewayWsUrl,
+  gatewayUrl: intelligenceSettingsOf(config.runtime)?.gatewayWsUrl,
 });
 // Each computer is pushed its network policy on the way to the action that woke it, because a
 // computer refuses every connection until one arrives (see `withPolicyPushOnWake`). A person's own
@@ -901,25 +913,30 @@ const readWhatIfQuestions = createModelCompleter({
 /*
  * The pair a headless turn is driven through, built ONCE.
  *
- * Not the runtime's own pair: `mountCopilotRuntime` keeps its client and its runner inside
- * `CopilotRuntime` and hands neither back, and reaching into that object would be a worse seam than
- * building our own from the same three settings. Built from `requireIntelligence(config.runtime)`, which is
- * required and not optional — `RuntimeCapabilities` has exactly one mode and every Intelligence field
- * with it (`config.ts:10-22`), and `loadConfig` refuses to boot without them — so there is no
- * not-in-Intelligence-mode branch to write here. If a second mode is ever added, THIS is the line that
- * has to grow a guard, and the routine runner must then be left off `createApp` entirely.
+ * Fork souverain, `THREAD_STORE=postgres` : la face locale du runner durable
+ * (`runtime/local-thread-platform.ts`), sans réseau. Les tours du serveur prennent le même verrou
+ * local que les relais, et tournent dans le runner du runtime au nom de la personne.
+ *
+ * In Intelligence mode, not the runtime's own pair: `mountCopilotRuntime` keeps its client and its
+ * runner inside `CopilotRuntime`, so this builds its own from the same three settings.
  *
  * One runner for the process, reused across firings: it opens a socket per run and holds no idle
  * connection, but its `threads` map is per instance, and a runner per turn would fragment the
  * already-running check that keeps two turns off one thread. See `toolkit/run-turn.ts`.
  */
-const routineIntelligence = observeIntelligenceAuthentication(
-  new CopilotKitIntelligence({
-    apiUrl: requireIntelligence(config.runtime).apiUrl,
-    wsUrl: requireIntelligence(config.runtime).gatewayWsUrl,
-    apiKey: requireIntelligence(config.runtime).apiKey,
-  }),
-);
+const remoteRoutineIntelligence =
+  config.runtime.mode === "intelligence"
+    ? observeIntelligenceAuthentication(
+        new CopilotKitIntelligence({
+          apiUrl: config.runtime.intelligence.apiUrl,
+          wsUrl: config.runtime.intelligence.gatewayWsUrl,
+          apiKey: config.runtime.intelligence.apiKey,
+        }),
+      )
+    : undefined;
+const routineIntelligence: IntelligenceLike = durableRunner
+  ? createLocalThreadPlatform(durableRunner)
+  : (remoteRoutineIntelligence as CopilotKitIntelligence);
 const approvalComputerTools = async (
   ownerUserId: string,
   agentId: string,
@@ -2140,10 +2157,16 @@ const buildAgentFor = async ({
   }
   return agent;
 };
-const routineAgentRunner = new IntelligenceAgentRunner({
-  url: routineIntelligence.ɵgetRunnerWsUrl(),
-  authToken: routineIntelligence.ɵgetRunnerAuthToken(),
-});
+const routineAgentRunner: RunnerLike = durableRunner
+  ? serverRunnerView(durableRunner)
+  : (new IntelligenceAgentRunner({
+      url: (
+        remoteRoutineIntelligence as CopilotKitIntelligence
+      ).ɵgetRunnerWsUrl(),
+      authToken: (
+        remoteRoutineIntelligence as CopilotKitIntelligence
+      ).ɵgetRunnerAuthToken(),
+    }) as unknown as RunnerLike);
 
 const routineRunner = createRoutineRunner({
   routineStore,
@@ -2929,7 +2952,10 @@ const channelSummaries = {
   // Not `routineIntelligence`: this sweep runs on every replica and often asks about a conversation
   // before its first run has created the thread, and the base client printed that ordinary 404 as
   // `Intelligence platform request failed` on whichever replica claimed it.
-  transcript: createIntelligenceClient(requireIntelligence(config.runtime)),
+  transcript:
+    config.runtime.mode === "intelligence"
+      ? createIntelligenceClient(config.runtime.intelligence)
+      : routineIntelligence,
   title: createChannelTitler({
     provider: runtimeModel.provider,
     model: runtimeModel.defaultModel,
@@ -2974,7 +3000,7 @@ await installEnterpriseControls({
   duringRecording: botBrowserNetwork({
     connections: recorderExtension.connections,
     openbotUrls: [config.publicUrl, config.appUrl],
-    gatewayUrl: requireIntelligence(config.runtime).gatewayWsUrl,
+    gatewayUrl: intelligenceSettingsOf(config.runtime)?.gatewayWsUrl,
   }),
   ...(computerProvider ? { provider: computerProvider } : {}),
   ...(config.computer?.token ? { computerToken: config.computer.token } : {}),

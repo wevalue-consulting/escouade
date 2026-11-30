@@ -182,6 +182,30 @@ export function toThreadMessage(message: Message): LocalThreadMessage {
   };
 }
 
+/** Un thread que la personne ne détient pas, ou qui n'existe pas : 404, comme Intelligence. */
+export class ThreadNotFoundError extends Error {
+  readonly status = 404;
+  constructor(threadId: string) {
+    super(`La conversation ${threadId} est introuvable.`);
+    this.name = "ThreadNotFoundError";
+  }
+}
+
+/**
+ * Le thread, s'il existe et appartient à cette personne. Lu dans le store du runtime, que le runner
+ * durable remplit au démarrage ; sans runner, donc utilisable par les routes HTTP.
+ */
+export async function getLocalThread(params: {
+  threadId: string;
+  userId: string;
+}) {
+  const store = ɵGLOBAL_STORE.peek(params.threadId);
+  if (!store || store.ownerId !== params.userId) {
+    throw new ThreadNotFoundError(params.threadId);
+  }
+  return { thread: { id: params.threadId } };
+}
+
 /**
  * La face « client Intelligence » des tours lancés par le serveur, sans réseau.
  *
@@ -190,7 +214,7 @@ export function toThreadMessage(message: Message): LocalThreadMessage {
  * est le comportement prévu pour un client qui n'enregistre pas d'arrêt.
  */
 export function createLocalThreadPlatform(source: LocalThreadSource) {
-  return {
+  const platform = {
     async getOrCreateThread(params: {
       threadId: string;
       userId: string;
@@ -202,6 +226,7 @@ export function createLocalThreadPlatform(source: LocalThreadSource) {
       }
       return { thread: { id: params.threadId }, created: owner === undefined };
     },
+    getThread: getLocalThread,
     async getThreadMessages(params: { threadId: string; userId: string }) {
       return {
         messages: source
@@ -228,7 +253,11 @@ export function createLocalThreadPlatform(source: LocalThreadSource) {
     async ɵcleanupThreadLock(params: { threadId: string; runId: string }) {
       source.locks.release(params);
     },
-  } satisfies IntelligenceLike;
+  };
+  // Tout ce qu'un tour du serveur attend du client Intelligence, rien de plus.
+  const asIntelligence: IntelligenceLike = platform;
+  void asIntelligence;
+  return platform;
 }
 
 export type LocalThreadPlatform = ReturnType<typeof createLocalThreadPlatform>;

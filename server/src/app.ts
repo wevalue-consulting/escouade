@@ -88,11 +88,7 @@ import type { PageFrameStore } from "./computer/page-frames";
 import type { PolicyStore } from "./computer/policy-store";
 import { createPolicyTranslateRoutes } from "./computer/policy-translate";
 import { createComputerRoutes } from "./computer/routes";
-import {
-  configuredAuthProviders,
-  type DeploymentConfig,
-  requireIntelligence,
-} from "./config";
+import { configuredAuthProviders, type DeploymentConfig } from "./config";
 import {
   type CredentialAdminService,
   type CredentialInput,
@@ -179,6 +175,7 @@ import type { IntentRouter } from "./routing/classify";
 import type { ModelCompleter } from "./routing/model";
 import { createRoutingRoutes } from "./routing/routes";
 import { createCoworkerRoutingService } from "./routing/service";
+import { getLocalThread } from "./runtime/local-thread-platform";
 import type { SelfHostBanner } from "./self-host-banner";
 import { createSetupRoutes, type SetupSources } from "./setup/checklist";
 import { createTaskRoutes } from "./tasks/routes";
@@ -2292,13 +2289,12 @@ export function createApp(
       createThreadRoutes(
         threadIdentity,
         requireUser,
-        // config.ts refuses to boot without the full Intelligence contract (see copilot.ts's
-        // header comment), so `config.runtime.intelligence` is never missing here. Built from it
-        // rather than assumed, though: this is the one place besides the runtime mount itself that
-        // needs to reach Intelligence, and it should keep working unmodified if that guarantee ever
-        // loosens and a deployment can legitimately have no reader to build.
+        // Intelligence when the deployment chose it; otherwise the runtime's own store, which the
+        // durable runner fills at boot (THREAD_STORE=postgres).
         createThreadReader(
-          createIntelligenceClient(requireIntelligence(config.runtime)),
+          config.runtime.mode === "intelligence"
+            ? createIntelligenceClient(config.runtime.intelligence)
+            : { getThread: getLocalThread },
         ),
       ),
     );
