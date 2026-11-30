@@ -51,7 +51,27 @@ le collègue IA ne peut pas agir. La dictée passe aussi par Albert (`TRANSCRIPT
 
 ## Brancher ProConnect
 
-**Disponible.**
+**Disponible.** Le parcours de connexion :
+
+```mermaid
+sequenceDiagram
+  actor A as Agent
+  participant E as Escouade
+  participant P as ProConnect
+  participant F as Fournisseur d'identité du ministère
+  A->>E: Clic sur ProConnect
+  E->>P: Demande d'authentification avec PKCE et nonce
+  P->>A: Saisie de l'adresse professionnelle
+  P->>F: Redirection vers le portail du ministère
+  F->>P: Agent authentifié
+  P->>E: Code d'autorisation
+  E->>P: Échange du code contre les jetons
+  E->>E: Vérification de l'id_token : signature, émetteur, audience, nonce
+  E->>P: Lecture de UserInfo
+  P->>E: JWT signé : email, nom, SIRET
+  E->>E: Vérification de la signature UserInfo
+  E->>A: Session ouverte
+```
 
 1. Déclarez Escouade comme Fournisseur de Services sur
    [partenaires.proconnect.gouv.fr](https://partenaires.proconnect.gouv.fr). La production demande une
@@ -94,7 +114,23 @@ partage.
 
 ## Écrire des règles d'action
 
-**Disponible.** Chaque action d'un collègue IA passe une règle avant de s'exécuter. Les règles se
+**Disponible.** Chaque action d'un collègue IA passe une règle avant de s'exécuter :
+
+```mermaid
+flowchart TD
+  act["Action demandée par un collègue IA"] --> deny{"Une règle deny est vraie ?"}
+  deny -->|"oui"| refus["Refusée et inscrite<br/>avec la règle en cause"]
+  deny -->|"non"| allow{"Une règle allow est vraie ?"}
+  allow -->|"non"| refus
+  allow -->|"oui"| sens{"Action sensible ?<br/>supprimer, envoyer, partager,<br/>publier, payer, identifiants"}
+  sens -->|"non"| ok["Exécutée et inscrite"]
+  sens -->|"oui"| visa{"Visa de l'agent"}
+  visa -->|"autorise"| ok
+  visa -->|"refuse"| refus
+  err["Règle mal écrite"] -.->|"refuse par défaut"| refus
+```
+
+ Les règles se
 gèrent dans **Admin → Boundaries**, ou dans `AGENT_COMPUTER_POLICY` :
 
 ```json

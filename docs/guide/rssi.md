@@ -5,6 +5,29 @@ base au dossier d'homologation.
 
 ## Ce qui sort du déploiement
 
+```mermaid
+flowchart LR
+  subgraph dedans["Reste dans le déploiement"]
+    conv["Conversations<br/>après le lot 2"]
+    reg["Registre d'audit"]
+    sec["Secrets chiffrés"]
+    fic["Fichiers des collègues IA"]
+  end
+  subgraph etat["Services de l'État"]
+    alb["Albert : requêtes aux modèles"]
+    pcn["ProConnect : connexion"]
+  end
+  subgraph coupe["Coupé"]
+    tel["Télémétrie CopilotKit"]
+    cdn["CDN public de l'interface générative"]
+  end
+  subgraph avenir["À désactiver"]
+    cou["Courtiers Composio, Arcade"]
+    ses["Amazon SES"]
+    int["CopilotKit Intelligence<br/>jusqu'au lot 2"]
+  end
+```
+
 | Flux | État |
 |---|---|
 | Télémétrie vers l'éditeur d'origine (CopilotKit, via Segment et PostHog) | **Coupée dans le code.** `server/src/sovereign-defaults.ts` est chargé avant tout le reste du serveur et force la désactivation ; aucune variable d'environnement ne la rallume. |
@@ -16,6 +39,20 @@ base au dossier d'homologation.
 | Réception de mails par Amazon SES | **À désactiver** : service d'Amazon Web Services. |
 
 ## Ce qu'un collègue IA peut faire
+
+```mermaid
+flowchart TD
+  act["Action demandée par un collègue IA"] --> deny{"Une règle deny est vraie ?"}
+  deny -->|"oui"| refus["Refusée et inscrite<br/>avec la règle en cause"]
+  deny -->|"non"| allow{"Une règle allow est vraie ?"}
+  allow -->|"non"| refus
+  allow -->|"oui"| sens{"Action sensible ?<br/>supprimer, envoyer, partager,<br/>publier, payer, identifiants"}
+  sens -->|"non"| ok["Exécutée et inscrite"]
+  sens -->|"oui"| visa{"Visa de l'agent"}
+  visa -->|"autorise"| ok
+  visa -->|"refuse"| refus
+  err["Règle mal écrite"] -.->|"refuse par défaut"| refus
+```
 
 - **Isolation** : chaque collègue IA travaille dans son propre conteneur (navigateur, fichiers,
   terminal). Sur Kubernetes, chaque poste peut tourner dans un pod isolé ; sous Docker, l'exécution

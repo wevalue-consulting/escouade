@@ -32,6 +32,33 @@ Un fichier enregistré apparaît avec son chemin et sa taille, jamais avec son c
 toujours concernés : supprimer, envoyer à d'autres personnes, partager, publier, payer, modifier un
 mot de passe ou des paramètres de sécurité.
 
+```mermaid
+sequenceDiagram
+  actor A as Agent
+  participant E as Escouade
+  participant C as Collègue IA
+  participant R as Registre
+  A->>E: Demande en langage courant
+  E->>C: Tâche
+  C->>E: Lire le courrier
+  E->>E: Règle : autorisé
+  E->>R: Action inscrite
+  C->>E: Rédiger le projet dans Docs
+  E->>E: Règle : autorisé
+  E->>R: Action inscrite
+  C->>E: Envoyer au cabinet
+  E->>E: Action sensible : visa requis
+  E->>A: Carte de validation
+  alt L'agent valide
+    A->>E: Autoriser
+    E->>R: Envoi inscrit, validé par l'agent
+  else L'agent refuse
+    A->>E: Refuser
+    E->>R: Refus inscrit
+    E->>C: L'agent a dit non
+  end
+```
+
 | Bouton à l'écran | Ce qu'il fait |
 |---|---|
 | **Allow once** (autoriser une fois) | Il le fait cette fois. La prochaine fois, il redemande. |

@@ -4,6 +4,38 @@ Escouade donne à chaque agent public un collègue IA : il lit, cherche, rédige
 demande avant les actions sensibles et trace tout. Il est installé dans l'infrastructure de
 l'administration, utilise les modèles d'Albert et la connexion ProConnect.
 
+## Vue d'ensemble
+
+```mermaid
+flowchart LR
+  subgraph ministere["Infrastructure du ministère"]
+    agent(["Agent public<br/>navigateur"])
+    app["Application Escouade"]
+    srv["Serveur Escouade<br/>règles et registre"]
+    db[("PostgreSQL<br/>conversations, registre")]
+    subgraph postes["Postes isolés"]
+      c1["Collègue IA 1<br/>navigateur, fichiers"]
+      c2["Collègue IA 2"]
+    end
+    outils["Outils du ministère<br/>Docs, Grist, Fichiers, messagerie"]
+  end
+  albert["Albert<br/>DINUM"]
+  pc["ProConnect<br/>DINUM"]
+  agent --> app --> srv
+  srv --> db
+  srv -->|"chaque action passe une règle"| c1
+  srv --> c2
+  c1 --> outils
+  srv -->|"modèles"| albert
+  agent -.->|"connexion"| pc
+  pc -.-> srv
+```
+
+Tout tourne dans l'infrastructure du ministère, sauf les deux services de l'État : Albert pour les
+modèles et ProConnect pour la connexion.
+
+## Trois guides
+
 Ce guide a trois parties, une par public :
 
 | Vous êtes | Lisez |
