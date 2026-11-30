@@ -209,6 +209,10 @@ import {
   withLearningAutoAssign,
 } from "./learning/auto-assign";
 import {
+  disabledPersonalLearningSpaces,
+  learningUnavailable,
+} from "./learning/disabled";
+import {
   cliLoginPresent,
   createLearningContainer,
   ensureLearningContainer,
@@ -410,10 +414,16 @@ const learningSettingsStore = createLearningSettingsStore(
   database,
   configuredLearning,
 );
+/*
+ * Automatic Learning vit dans CopilotKit Intelligence. En mode `THREAD_STORE=postgres`, il est
+ * désactivé : aucun client, aucune vérification de conteneur au démarrage, aucun appel réseau
+ * (learning/disabled.ts).
+ */
+const learningIntelligence = intelligenceSettingsOf(config.runtime);
 // Its own client, like the self-host banner's: the constructor opens nothing.
-const learningProbeIntelligence = createIntelligenceClient(
-  requireIntelligence(config.runtime),
-);
+const learningProbeIntelligence = learningIntelligence
+  ? createIntelligenceClient(learningIntelligence)
+  : undefined;
 /*
  * Who can create a Learning container here. First the runtime key itself, on an Intelligence that
  * lets a project key create one in its own project, at the address the server already uses (a
@@ -422,11 +432,9 @@ const learningProbeIntelligence = createIntelligenceClient(
  * is what a laptop running `bun run start` has: those two only over HTTPS, or HTTP on loopback.
  * None of them, and the log and Admin say exactly what to run instead.
  */
-const learningApiUrl = requireIntelligence(config.runtime).apiUrl.replace(
-  /\/+$/,
-  "",
-);
+const learningApiUrl = (learningIntelligence?.apiUrl ?? "").replace(/\/+$/, "");
 const learningApiOrigin = (() => {
+  if (!learningIntelligence) return undefined;
   try {
     return intelligenceApiOrigin(learningApiUrl);
   } catch {
@@ -440,8 +448,8 @@ const learningCredentials = (): LearningContainerCredentials => ({
   nonInteractive: true,
   key: keyIntelligence(
     learningApiUrl,
-    requireIntelligence(config.runtime).apiKey,
-    requireIntelligence(config.runtime).gatewayWsUrl,
+    (learningIntelligence ?? learningUnavailable()).apiKey,
+    (learningIntelligence ?? learningUnavailable()).gatewayWsUrl,
   ),
   cliLogin: learningApiOrigin !== undefined && cliLoginPresent(),
   ...(config.learningSetup && learningApiOrigin
@@ -454,13 +462,19 @@ const learningCredentials = (): LearningContainerCredentials => ({
     : {}),
 });
 const learningAutoAssign = createLearningAutoAssign({
-  enabled: config.learningAutoAssign,
-  configured: configuredLearning,
+  // Sans Intelligence : état « off », rien n'est vérifié ni créé.
+  enabled: Boolean(learningProbeIntelligence) && config.learningAutoAssign,
+  ...(learningProbeIntelligence ? { configured: configuredLearning } : {}),
   store: learningSettingsStore,
   probe: (containerId) =>
-    probeLearningContainer(learningProbeIntelligence, containerId),
+    probeLearningContainer(
+      learningProbeIntelligence ?? learningUnavailable(),
+      containerId,
+    ),
   instructions: learningSetupInstructions(learningApiOrigin ?? learningApiUrl),
-  create: () => ensureLearningContainer(learningCredentials()),
+  ...(learningProbeIntelligence
+    ? { create: () => ensureLearningContainer(learningCredentials()) }
+    : {}),
   audit: createAuditStore(database),
 });
 /*
@@ -468,21 +482,23 @@ const learningAutoAssign = createLearningAutoAssign({
  * with the same credential as the default container, on first need: when their browser connects, and again on a
  * capture pass if it is still missing. With no such credential a missing space cannot be made, and the Recorder says so.
  */
-const personalLearningSpaces = createPersonalLearningSpaces({
-  readSettings: () => learningSettingsStore.read(),
-  snapshots: learningProbeIntelligence,
-  store: createPersonSpaceStore(database),
-  create: (container) =>
-    createLearningContainer({ ...learningCredentials(), container }),
-  nameFor: async (userId) =>
-    (
-      await database
-        .select({ name: users.name })
-        .from(users)
-        .where(eq(users.id, userId))
-        .limit(1)
-    ).map((row) => row.name?.trim() || null)[0] ?? null,
-});
+const personalLearningSpaces = !learningProbeIntelligence
+  ? disabledPersonalLearningSpaces()
+  : createPersonalLearningSpaces({
+      readSettings: () => learningSettingsStore.read(),
+      snapshots: learningProbeIntelligence,
+      store: createPersonSpaceStore(database),
+      create: (container) =>
+        createLearningContainer({ ...learningCredentials(), container }),
+      nameFor: async (userId) =>
+        (
+          await database
+            .select({ name: users.name })
+            .from(users)
+            .where(eq(users.id, userId))
+            .limit(1)
+        ).map((row) => row.name?.trim() || null)[0] ?? null,
+    });
 const skillApprovalStore = createSkillApprovalStore(database);
 const learningSharingStore = createLearningSharingStore(database);
 /** What everyone opened to every Bot, in memory: runs read this, never each person's space or the table. */
@@ -1721,23 +1737,25 @@ const recorderExpirySweep = repeatAfterEach(async () => {
  * DEV_ACTOR), so what its Bots learn is approved for them while automatic approval is on: once shortly after boot, so
  * what waited while the app was closed doesn't wait another 15 minutes, then every 15 minutes.
  */
-const autoApprover = createAutoApprover({
-  manage: learningProbeIntelligence.experimental.learning,
-  enabled: async () =>
-    currentEdition() === "personal" &&
-    ((await learningSettings.read()).autoApprove ?? true),
-  sources: async () =>
-    learningScopes({
-      edition: "personal",
-      userId: DEV_ACTOR.id,
-      settings: await learningSettings.read(),
-    }),
-  approvals: skillApprovalStore,
-  userId: DEV_ACTOR.id,
-  audit: bootAuditStore,
-});
+const autoApprover =
+  learningProbeIntelligence &&
+  createAutoApprover({
+    manage: learningProbeIntelligence.experimental.learning,
+    enabled: async () =>
+      currentEdition() === "personal" &&
+      ((await learningSettings.read()).autoApprove ?? true),
+    sources: async () =>
+      learningScopes({
+        edition: "personal",
+        userId: DEV_ACTOR.id,
+        settings: await learningSettings.read(),
+      }),
+    approvals: skillApprovalStore,
+    userId: DEV_ACTOR.id,
+    audit: bootAuditStore,
+  });
 const sweepAutoApprovals = () =>
-  void autoApprover.sweep().catch((error) =>
+  void autoApprover?.sweep().catch((error) =>
     console.error(
       JSON.stringify({
         type: "learning-auto-approve-sweep-error",
@@ -1747,12 +1765,12 @@ const sweepAutoApprovals = () =>
     ),
   );
 const firstAutoApproveSweep =
-  currentEdition() === "personal"
+  autoApprover && currentEdition() === "personal"
     ? setTimeout(sweepAutoApprovals, 10_000)
     : undefined;
 firstAutoApproveSweep?.unref();
 const autoApproveTimer =
-  currentEdition() === "personal"
+  autoApprover && currentEdition() === "personal"
     ? setInterval(sweepAutoApprovals, 15 * 60_000)
     : undefined;
 autoApproveTimer?.unref();
@@ -3187,7 +3205,9 @@ const app = createApp(
     inspect: copilotRuntime.learning
       ? createInspectorLearningReader(requireIntelligence(config.runtime))
       : undefined,
-    manage: learningProbeIntelligence.experimental.learning,
+    ...(learningProbeIntelligence
+      ? { manage: learningProbeIntelligence.experimental.learning }
+      : {}),
     modelUnavailable: learningModelUnavailable(process.env),
     skills: copilotRuntime.learning?.containerSkills,
     approvals: skillApprovalStore,
@@ -3301,7 +3321,7 @@ const app = createApp(
         ? { modelCalls: learningModelEndpoint.calls }
         : {}),
       approvals: skillApprovalStore,
-      autoApprover,
+      ...(autoApprover ? { autoApprover } : {}),
       skillsOf: (userId) =>
         copilotRuntime.learning?.personalSkills(userId) ??
         Promise.resolve({ unavailable: "unavailable" as const }),
@@ -3312,7 +3332,9 @@ const app = createApp(
         Promise.resolve({ unavailable: "unavailable" as const }),
       invalidate: () => openSkillIndex.invalidate(),
       sharingAllowed: skillSharingAllowed,
-      manage: learningProbeIntelligence.experimental.learning,
+      ...(learningProbeIntelligence
+        ? { manage: learningProbeIntelligence.experimental.learning }
+        : {}),
       modelUnavailable: learningModelUnavailable(process.env),
       recordingTitles: recorderExtension.recordingTitles,
       settings: learningSettings,

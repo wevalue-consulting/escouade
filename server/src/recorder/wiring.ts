@@ -10,7 +10,7 @@ import {
   ORGANIZATION_SESSION_MAX_AGE_SECONDS,
   organizationCookieExpiresAt,
 } from "../auth/organization";
-import { type DeploymentConfig, requireIntelligence } from "../config";
+import { type DeploymentConfig, intelligenceSettingsOf } from "../config";
 import { decryptSecret, encryptSecret } from "../credentials";
 import type { Database } from "../db/client";
 import { users } from "../db/schema";
@@ -199,18 +199,22 @@ export function createRecorderExtension(deps: {
         }
       : async () => null;
 
-  const { apiUrl, apiKey } = requireIntelligence(config.runtime);
+  // Les résumés des enregistrements sont tenus par Intelligence ; sans lui (THREAD_STORE=postgres),
+  // ils sont « indisponibles », la réponse que l'écran connaît déjà, et rien n'est appelé.
+  const intelligence = intelligenceSettingsOf(config.runtime);
   const recordings = createRecordings({
     pageForUser: trajectoryBindings.pageForUser,
     isBoundTo: trajectoryBindings.isBoundTo,
     boundTo: trajectoryBindings.boundTo,
     summaries: (ids) =>
-      fetchTrajectorySummaries({
-        apiUrl,
-        apiKey,
-        fetch: deps.intelligenceFetch ?? fetch,
-        ids,
-      }),
+      intelligence
+        ? fetchTrajectorySummaries({
+            apiUrl: intelligence.apiUrl,
+            apiKey: intelligence.apiKey,
+            fetch: deps.intelligenceFetch ?? fetch,
+            ids,
+          })
+        : Promise.resolve({ unavailable: "unavailable" as const }),
   });
 
   return {
