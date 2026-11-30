@@ -27,6 +27,19 @@ il est livré en image binaire.
   Completions forcée, dictée Albert, autres fournisseurs vides, UI générative coupée).
   `scripts/albert-models.sh` liste les modèles du compte.
 
+## Fait (lot 2, première partie)
+
+- **Conversations durables en base** : `server/src/runtime/postgres-agent-runner.ts`. Le runner local
+  du runtime CopilotKit (`InMemoryAgentRunner`, MIT) écrit chaque run terminé dans `local_threads` et
+  `local_thread_runs` (migration `0089_local_threads`) et relit tout au démarrage. Propriété des
+  threads respectée après relecture ; une base indisponible est signalée sans couper la conversation.
+  5 tests d'intégration sur Postgres.
+- **Reste du lot 2** : brancher ce runner dans `copilot.ts` (runtime en mode SSE, sans client
+  Intelligence), puis remplacer ce que les tours lancés par le serveur demandent à Intelligence :
+  verrou de thread (`threadLock`), connexion au runner (`runnerConnection`), enregistrement des arrêts
+  (`stopRecorder`), lecture des messages d'un thread. Côté navigateur, retirer la socket vers la
+  passerelle Intelligence.
+
 ## Inventaire du couplage à Intelligence (serveur v1.0.3)
 
 76 fichiers sur 409 citent Intelligence. Cinq fonctions en dépendent :

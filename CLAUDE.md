@@ -12,4 +12,6 @@ Règles du fork :
 - Les nouveaux documents du fork sont en français.
 - Chaque changement de comportement vient avec ses tests (`bun test` dans `server/`), et `bunx tsc --noEmit` passe dans `server/` et `app/`.
 
-Prochain lot : lot 2, runner persistant sur Postgres pour que le serveur démarre sans aucune clé CopilotKit.
+Lot en cours : lot 2. Le runner persistant existe (`server/src/runtime/postgres-agent-runner.ts`) ; reste à le brancher dans `copilot.ts` et à retirer le client Intelligence (voir le plan).
+
+Tests d'intégration : `TEST_DATABASE_URL=postgres://openbot:openbot@127.0.0.1:5432/openbot_test bun test` dans `server/`, base migrée avec `DATABASE_URL=... bun scripts/migrate.ts` (pgvector requis).

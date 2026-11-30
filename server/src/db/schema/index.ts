@@ -23,5 +23,6 @@ export * from "./scim";
 export * from "./shared-use";
 export * from "./tasks";
 export * from "./team-bots";
+export * from "./threads";
 export * from "./voice";
 export * from "./work";
