@@ -240,7 +240,7 @@ import {
 } from "./learning/sharing";
 import { createMemoryDefaults } from "./memory/defaults";
 import { createMemoryIngestion } from "./memory/ingestion";
-import { createIntelligenceMemory } from "./memory/intelligence";
+import { intelligenceMemoryFor } from "./memory/intelligence";
 import { createMemoryRuntime } from "./memory/runtime";
 import { createMemoryStore } from "./memory/store";
 import { offeredMemoryTools } from "./memory/tools";
@@ -1674,14 +1674,17 @@ const hostAccessBroker = createHostAccessBroker(Date.now, {
 // grant, the policy and the audit row are exactly where they were. Host-folder tools are also
 // server-dispatched: the selected Bot and the signed-in owner are bound here, then the desktop worker
 // receives only opaque grant ids and relative paths.
-// Memory lives in CopilotKit Intelligence when this deployment is entitled to it, and in OpenBot's own
-// tables when it is not; see memory/store.ts. Its own client, like the thread reader's: the
-// constructor opens nothing.
-const personalMemoryStore = createMemoryStore(database, {
-  intelligence: createIntelligenceMemory({
-    client: createIntelligenceClient(requireIntelligence(config.runtime)),
-  }),
-});
+// Memory lives in OpenBot's own tables (`personal_memories`), and only those in postgres mode. In
+// Intelligence mode it also lives in Intelligence when this deployment is entitled to it; see
+// memory/store.ts. Its own client, like the thread reader's: the constructor opens nothing.
+const intelligenceMemory = intelligenceMemoryFor(
+  config.runtime,
+  createIntelligenceClient,
+);
+const personalMemoryStore = createMemoryStore(
+  database,
+  intelligenceMemory ? { intelligence: intelligenceMemory } : {},
+);
 const recorderExtension = createRecorderExtension({
   config,
   database,
