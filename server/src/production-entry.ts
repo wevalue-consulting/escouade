@@ -5,4 +5,6 @@
  */
 import "eventsource";
 
+import "./sovereign-defaults";
+
 await import("./index");

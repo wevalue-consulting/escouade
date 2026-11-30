@@ -104,20 +104,11 @@ export function parseConsumption(value: unknown): ProductConsumption | null {
   return parsed.success ? parsed.data : null;
 }
 export function productExportEnabled(
-  env: Record<string, string | undefined>,
+  _env: Record<string, string | undefined>,
 ): boolean {
-  if (
-    [env.DO_NOT_TRACK, env.COPILOTKIT_TELEMETRY_DISABLED].some(
-      (value) => value === "1" || value === "true",
-    )
-  )
-    return false;
-  if (env.OPENBOT_PRODUCT_TELEMETRY !== undefined)
-    return (
-      env.OPENBOT_PRODUCT_TELEMETRY === "1" ||
-      env.OPENBOT_PRODUCT_TELEMETRY === "true"
-    );
-  return env.OPENBOT_DISTRIBUTION === "desktop";
+  // Fork souverain : l'export vers PostHog (CopilotKit) est désactivé sans option de réactivation.
+  // L'audit local reste la seule trace, et il ne quitte pas le déploiement.
+  return false;
 }
 /** Reuses the deployment's existing required encryption key; no telemetry identity is created. */
 export function scopedProductUser(

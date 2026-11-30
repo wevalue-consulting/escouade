@@ -107,7 +107,18 @@ export type ComputerConfig =
  * has Google or Entra or Okta and is not going to acquire another, so the shape here is a set of
  * optional providers rather than one required one, and the deployment turns on whichever it has.
  */
-export type AuthProviderId = "google" | "microsoft" | "okta";
+export type AuthProviderId = "google" | "microsoft" | "okta" | "proconnect";
+
+/**
+ * ProConnect (DINUM), l'identité des agents publics. Un fournisseur OIDC identifié par son domaine
+ * (`PROCONNECT_DOMAIN`), qui fixe aussi l'environnement (intégration ou production, Internet ou RIE).
+ * Voir auth/proconnect.ts.
+ */
+export type ProConnectAuthConfig = OAuthClient & {
+  domain: string;
+  scopes: string[];
+  acrValues?: string;
+};
 
 /** An OAuth client, as every provider here needs one. */
 export type OAuthClient = { clientId: string; clientSecret: string };
@@ -154,6 +165,7 @@ export type AuthConfig = {
   microsoft?: MicrosoftAuthConfig;
   /** Okta is an OIDC provider rather than a named one, so it is identified by its issuer. */
   okta?: OAuthClient & { issuer: string };
+  proconnect?: ProConnectAuthConfig;
 };
 
 /**
@@ -170,6 +182,7 @@ export function configuredAuthProviders(
   const providers: AuthProviderId[] = [];
   if (auth.google) providers.push("google");
   if (auth.microsoft) providers.push("microsoft");
+  if (auth.proconnect) providers.unshift("proconnect");
   if (auth.okta) providers.push("okta");
   return providers;
 }
@@ -969,14 +982,15 @@ function authConfig(
 ): AuthConfig | undefined {
   const microsoft = microsoftAuth(environment);
   const okta = oktaAuth(environment);
+  const proconnect = proconnectAuth(environment);
 
   const secret = optional(environment, "BETTER_AUTH_SECRET");
   const baseUrl = url(environment, "BETTER_AUTH_URL");
 
-  if (!google && !microsoft && !okta) {
+  if (!google && !microsoft && !okta && !proconnect) {
     if (secret || baseUrl) {
       throw new Error(
-        "BETTER_AUTH_SECRET or BETTER_AUTH_URL is set but no identity provider is. Configure GOOGLE_OAUTH_*, MICROSOFT_OAUTH_* or OKTA_OAUTH_*, or unset both",
+        "BETTER_AUTH_SECRET or BETTER_AUTH_URL is set but no identity provider is. Configure PROCONNECT_*, GOOGLE_OAUTH_*, MICROSOFT_OAUTH_* or OKTA_OAUTH_*, or unset both",
       );
     }
     return undefined;
@@ -1087,6 +1101,7 @@ function authConfig(
     ...(google ? { google } : {}),
     ...(microsoft ? { microsoft } : {}),
     ...(okta ? { okta } : {}),
+    ...(proconnect ? { proconnect } : {}),
   };
 }
 
@@ -1161,6 +1176,71 @@ function oktaAuth(
     );
   }
   return { ...client, issuer };
+}
+
+/**
+ * ProConnect, le fédérateur d'identité des agents publics (DINUM).
+ *
+ * `PROCONNECT_DOMAIN` désigne l'environnement : fca.integ01.dev-agentconnect.fr (intégration,
+ * Internet), fca.integ02.agentconnect.rie.gouv.fr (intégration, RIE), auth.agentconnect.gouv.fr
+ * (production, Internet), auth.agentconnect.rie.gouv.fr (production, RIE). Pas de valeur par
+ * défaut : se tromper d'environnement doit se voir au démarrage, pas à la première connexion.
+ */
+const PROCONNECT_DEFAULT_SCOPES = [
+  "openid",
+  "email",
+  "given_name",
+  "usual_name",
+  "uid",
+  "siret",
+  "idp_id",
+];
+
+function proconnectAuth(
+  environment: Environment,
+): ProConnectAuthConfig | undefined {
+  const clientId = optional(environment, "PROCONNECT_CLIENT_ID");
+  const clientSecret = optional(environment, "PROCONNECT_CLIENT_SECRET");
+  const rawDomain = optional(environment, "PROCONNECT_DOMAIN");
+  if (!clientId && !clientSecret) {
+    if (rawDomain) {
+      throw new Error(
+        "PROCONNECT_DOMAIN is set but PROCONNECT_CLIENT_ID and PROCONNECT_CLIENT_SECRET are not",
+      );
+    }
+    return undefined;
+  }
+  if (!clientId || !clientSecret) {
+    throw new Error(
+      "ProConnect sign-in requires both PROCONNECT_CLIENT_ID and PROCONNECT_CLIENT_SECRET",
+    );
+  }
+  if (!rawDomain) {
+    throw new Error(
+      "ProConnect sign-in requires PROCONNECT_DOMAIN, such as fca.integ01.dev-agentconnect.fr (integration) or auth.agentconnect.gouv.fr (production)",
+    );
+  }
+  const domain = rawDomain.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  if (!/^[a-z0-9.-]+$/i.test(domain)) {
+    throw new Error(
+      `PROCONNECT_DOMAIN \`${rawDomain}\` is not a host name. Give the domain alone, such as auth.agentconnect.gouv.fr`,
+    );
+  }
+  const named = commaSeparated(environment, "PROCONNECT_SCOPES");
+  const scopes = named.length > 0 ? named : PROCONNECT_DEFAULT_SCOPES;
+  if (!scopes.includes("openid") || !scopes.includes("email")) {
+    throw new Error(
+      "PROCONNECT_SCOPES must include openid and email: OpenBot identifies people by their email",
+    );
+  }
+  const acrValues = optional(environment, "PROCONNECT_ACR_VALUES");
+  return {
+    clientId,
+    clientSecret,
+    domain,
+    scopes,
+    ...(acrValues ? { acrValues } : {}),
+  };
 }
 
 /**
@@ -1739,6 +1819,7 @@ const PROVIDER_VARIABLE: Record<AuthProviderId, string> = {
   google: "GOOGLE_OAUTH_CLIENT_ID",
   microsoft: "MICROSOFT_OAUTH_CLIENT_ID",
   okta: "OKTA_OAUTH_CLIENT_ID",
+  proconnect: "PROCONNECT_CLIENT_ID",
 };
 
 /**

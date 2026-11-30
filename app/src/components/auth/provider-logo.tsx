@@ -19,6 +19,7 @@ import type { AuthProviderId } from "@/lib/auth/queries";
 export function ProviderLogo({ provider }: { provider: AuthProviderId }) {
   if (provider === "google") return <GoogleMark />;
   if (provider === "microsoft") return <MicrosoftMark />;
+  if (provider === "proconnect") return <ProConnectKey />;
   return <OktaMark />;
 }
 
@@ -91,6 +92,33 @@ function OktaMark() {
         d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"
         fill="currentColor"
       />
+    </svg>
+  );
+}
+
+/**
+ * Pictogramme neutre (une clé) pour ProConnect.
+ *
+ * Le bouton officiel ProConnect a ses propres règles de design (partenaires.proconnect.gouv.fr,
+ * « Bouton ProConnect ») : avant la mise en production, remplacer ce bouton par le composant officiel
+ * plutôt que de redessiner la marque ici.
+ */
+function ProConnectKey() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-[18px]"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <circle cx="7.5" cy="15.5" r="4.5" />
+      <path d="M10.7 12.3 20 3" />
+      <path d="m16 7 3 3" />
+      <path d="m14 9 2 2" />
     </svg>
   );
 }

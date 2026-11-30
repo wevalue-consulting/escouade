@@ -9,6 +9,7 @@ const PROVIDER_NAMES: Record<AuthProviderId, string> = {
   google: "Google",
   microsoft: "Microsoft",
   okta: "Okta",
+  proconnect: "ProConnect",
 };
 
 export function providerName(provider: AuthProviderId): string {

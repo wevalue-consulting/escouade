@@ -6,6 +6,7 @@ import { sso } from "@better-auth/sso";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { genericOAuth, okta } from "better-auth/plugins";
+import { proconnectOAuthConfig } from "./proconnect";
 import { eq, sql } from "drizzle-orm";
 import { createEnterpriseStore } from "../admin/settings-store";
 import type { AuditEventInput, AuditStore } from "../audit";
@@ -241,15 +242,22 @@ export function createAuth(
      */
     ...(scimPluginOptions ? [scim(scimPluginOptions)] : []),
     electron({ clientID: "openbot-desktop", codeExpiresIn: 120 }),
-    ...(authConfig.okta
+    ...(authConfig.okta || authConfig.proconnect
       ? [
           genericOAuth({
             config: [
-              okta({
-                clientId: authConfig.okta.clientId,
-                clientSecret: authConfig.okta.clientSecret,
-                issuer: authConfig.okta.issuer,
-              }),
+              ...(authConfig.proconnect
+                ? [proconnectOAuthConfig(authConfig.proconnect)]
+                : []),
+              ...(authConfig.okta
+                ? [
+                    okta({
+                      clientId: authConfig.okta.clientId,
+                      clientSecret: authConfig.okta.clientSecret,
+                      issuer: authConfig.okta.issuer,
+                    }),
+                  ]
+                : []),
             ],
           }),
         ]

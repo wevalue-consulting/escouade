@@ -1,3 +1,4 @@
+import "./sovereign-defaults";
 import type { AbstractAgent } from "@ag-ui/client";
 import {
   CopilotKitIntelligence,
