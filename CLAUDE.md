@@ -11,6 +11,7 @@ Règles du fork :
 - Rien ne doit sortir du déploiement sans autorisation explicite : pas de télémétrie, pas de CDN public, pas d'appel à un service CopilotKit. `server/src/sovereign-defaults.ts` est importé en premier par le serveur ; ne pas le contourner.
 - Fournisseurs par défaut : Albert (modèles, dictée) et ProConnect (identité). Profil : `.env.souverain.example`.
 - Les nouveaux documents du fork sont en français.
+- Chaque fonction livrée met à jour sa page du guide (`docs/guide/`) dans le même commit.
 - Chaque changement de comportement vient avec ses tests (`bun test` dans `server/`), et `bunx tsc --noEmit` passe dans `server/` et `app/`.
 
 Lot en cours : lot 2. Le runner persistant existe (`server/src/runtime/postgres-agent-runner.ts`) ; reste à le brancher dans `copilot.ts` et à retirer le client Intelligence (voir le plan).

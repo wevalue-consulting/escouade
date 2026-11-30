@@ -89,6 +89,14 @@ Terminé quand : tests avec un serveur IMAP/SMTP de test (par exemple GreenMail 
 la lecture, le brouillon, l'envoi refusé sans validation, l'envoi accepté après validation, et le
 refus d'un destinataire externe.
 
+## Tâche 5 : interface en français
+
+L'interface d'origine est entièrement en anglais, sans système de traduction. Introduire une couche
+d'internationalisation dans `app/src` (français par défaut, anglais conservé), traduire les écrans
+utilisés par les agents en priorité (conversation, cartes de validation, activité, connexion), puis
+l'administration. Les libellés suivent la skill `openbot-copy` pour le fond. Mettre à jour
+`docs/guide/` pour citer les libellés français.
+
 ## Règles
 
 - Tout ce qui est dans `CLAUDE.md` s'applique, en particulier : rien ne sort du déploiement.
