@@ -61,6 +61,7 @@ il est livré en image binaire.
 3. **Nettoyage** : entitlement, bannière, checklist, learning désactivé, variables
    `INTELLIGENCE_*` retirées, démarrage sans aucune clé CopilotKit.
 4. **Briques publiques** : Tchap (canal de discussion), La Suite (Docs, Grist, Fichiers) via MCP,
+   messagerie de l'agent (IMAP/SMTP, Exchange) par un serveur MCP hébergé dans le déploiement,
    recherche documentaire par les collections Albert.
 5. **Homologation** : bouton ProConnect officiel, journal d'audit exportable, durcissement réseau
    (egress fermé par défaut), dossier de sécurité.

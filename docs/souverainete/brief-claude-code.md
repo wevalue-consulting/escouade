@@ -66,6 +66,29 @@ Variable `OPENBOT_THEME=dsfr`, désactivée par défaut. Uniquement pour un dép
 autorisée à utiliser le DSFR ; ne jamais l'activer sur une démo ou un site de WeValue. Charger le DSFR
 depuis les fichiers du déploiement, jamais depuis un CDN.
 
+## Tâche 4 : messagerie de l'agent
+
+Constat : OpenBot accède aux boîtes mail par des courtiers de connecteurs hébergés aux États-Unis
+(Composio, Arcade) et reçoit les mails entrants par Amazon SES (`server/src/responsibilities/email.ts`).
+Rien de cela n'est acceptable dans le fork : désactiver ces chemins par défaut.
+
+À construire : un serveur MCP de messagerie, hébergé dans le déploiement, branché sur la messagerie du
+ministère.
+1. **Protocoles** : IMAP et SMTP d'abord (Zimbra, BlueMind, Exchange sur site), puis Microsoft Graph
+   pour Exchange Online quand le client l'utilise.
+2. **Outils** : chercher, lire, résumer, préparer un brouillon, classer. **Envoyer** est un outil à
+   part, déclaré comme écriture, soumis à la validation de l'agent par une règle par défaut.
+3. **Règles par défaut** (CEL) : pas d'envoi sans validation ; pas d'envoi ni de transfert hors des
+   domaines de l'organisation ; pièces jointes lues mais jamais envoyées vers un service externe.
+4. **Accès** : un accès par agent, stocké dans le coffre du déploiement, jamais montré au modèle.
+   Le collègue IA n'utilise la boîte d'un agent que pendant sa session.
+5. **Audit** : chaque lecture et chaque envoi tracés (dossier, identifiant du message, destinataires),
+   sans le contenu.
+
+Terminé quand : tests avec un serveur IMAP/SMTP de test (par exemple GreenMail en conteneur) couvrant
+la lecture, le brouillon, l'envoi refusé sans validation, l'envoi accepté après validation, et le
+refus d'un destinataire externe.
+
 ## Règles
 
 - Tout ce qui est dans `CLAUDE.md` s'applique, en particulier : rien ne sort du déploiement.
