@@ -3491,6 +3491,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     if (autoApproveTimer) clearInterval(autoApproveTimer);
     for (const sweep of deliverySweeps) sweep.stop();
     void Promise.allSettled([
+      // Les conversations terminées sont écrites en base avant de partir (THREAD_STORE=postgres).
+      durableRunner?.flush() ?? Promise.resolve(),
       productTelemetry.flush(),
       channelActivityListener.stop(),
       policyListener.stop(),
