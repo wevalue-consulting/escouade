@@ -8,7 +8,7 @@ import { browserRequestSeconds } from "./browser/routes";
 import { websocket as channelSocket } from "./channels/socket";
 import type { ComputerGateway } from "./computer/gateway";
 import { computerSocketPath } from "./computer/stream-path";
-import type { DeploymentConfig } from "./config";
+import { type DeploymentConfig, intelligenceSettingsOf } from "./config";
 import {
   closeGatewaySocket,
   type GatewaySocketData,
@@ -238,7 +238,9 @@ export function startHttpServer(deps: {
   const isGatewaySocket = (data: SocketData): data is GatewaySocketData =>
     typeof (data as GatewaySocketData).gatewayUpstream === "string";
 
-  const intelligence = config.runtime?.intelligence;
+  const intelligence = config.runtime
+    ? intelligenceSettingsOf(config.runtime)
+    : undefined;
 
   // Hono owns the socket's data once it has upgraded it; this hands its own back to it.
   const asChannelSocket = (ws: { data: SocketData }) =>

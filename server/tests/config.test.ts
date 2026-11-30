@@ -1,6 +1,11 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { configuredAuthProviders, loadConfig } from "../src/config";
+import {
+  configuredAuthProviders,
+  intelligenceSettingsOf,
+  loadConfig,
+  requireIntelligence,
+} from "../src/config";
 
 // Intelligence is part of the MINIMUM contract, so it belongs in the base environment every other
 // case builds on. Leaving it out of the base would make most of this file assert the behaviour of a
@@ -81,7 +86,7 @@ describe("deployment configuration", () => {
     expect(config.organizationAuthUrl).toBe("https://openbot.company.example");
     expect(config.runtime.intelligence.apiKey).toBe("tenant-api-key");
   });
-  test("resolves the Intelligence runtime, which is the only runtime", () => {
+  test("resolves the Intelligence runtime when its three variables are given", () => {
     const config = loadConfig(baseEnvironment);
 
     expect(config.runtime).toEqual({
@@ -118,8 +123,8 @@ describe("deployment configuration", () => {
     expect(config.auth).toBeUndefined();
   });
 
-  // The product does not have a mode without Intelligence, so each of these is a refusal to boot
-  // rather than a degraded capability. Named individually because a deployment that sets three of
+  // A partial Intelligence set is a refusal to boot rather than a silent fall-back to the local
+  // store: somebody meant to configure Intelligence and got it wrong. Named individually because a deployment that sets three of
   // four is the likeliest real mistake, and the message has to say which one is missing.
   test.each([
     "INTELLIGENCE_API_URL",
@@ -255,15 +260,48 @@ describe("deployment configuration", () => {
     );
   });
 
-  test("refuses to start when Intelligence is absent entirely, rather than degrading", () => {
+  test("sans aucune variable Intelligence, tient les conversations dans la base (défaut du fork)", () => {
+    const config = loadConfig({
+      DATABASE_URL: baseEnvironment.DATABASE_URL,
+      KEY_ENCRYPTION_KEY: baseEnvironment.KEY_ENCRYPTION_KEY,
+      MANAGED_AGENT_AG_UI_URL: baseEnvironment.MANAGED_AGENT_AG_UI_URL,
+      MANAGED_AGENT_TOKEN: baseEnvironment.MANAGED_AGENT_TOKEN,
+      OPENBOT_SINGLE_USER: "true",
+    });
+    expect(config.runtime).toEqual({ mode: "postgres", durableHistory: true });
+    expect(intelligenceSettingsOf(config.runtime)).toBeUndefined();
+    expect(() => requireIntelligence(config.runtime)).toThrow(
+      "THREAD_STORE=postgres",
+    );
+  });
+
+  test("THREAD_STORE=postgres l'emporte sur des variables Intelligence restées dans l'environnement", () => {
+    const config = loadConfig({ ...baseEnvironment, THREAD_STORE: "postgres" });
+    expect(config.runtime).toEqual({ mode: "postgres", durableHistory: true });
+  });
+
+  test("THREAD_STORE=intelligence exige ses trois variables", () => {
     expect(() =>
       loadConfig({
         DATABASE_URL: baseEnvironment.DATABASE_URL,
         KEY_ENCRYPTION_KEY: baseEnvironment.KEY_ENCRYPTION_KEY,
         MANAGED_AGENT_AG_UI_URL: baseEnvironment.MANAGED_AGENT_AG_UI_URL,
         MANAGED_AGENT_TOKEN: baseEnvironment.MANAGED_AGENT_TOKEN,
+        OPENBOT_SINGLE_USER: "true",
+        THREAD_STORE: "intelligence",
       }),
     ).toThrow("CopilotKit Intelligence is required and is not configured");
+    const config = loadConfig({
+      ...baseEnvironment,
+      THREAD_STORE: "intelligence",
+    });
+    expect(config.runtime.mode).toBe("intelligence");
+  });
+
+  test("refuse une valeur de THREAD_STORE inconnue", () => {
+    expect(() =>
+      loadConfig({ ...baseEnvironment, THREAD_STORE: "sqlite" }),
+    ).toThrow('THREAD_STORE must be "postgres" or "intelligence".');
   });
 
   test("rejects incomplete OAuth client configuration", () => {

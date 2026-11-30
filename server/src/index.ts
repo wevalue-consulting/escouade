@@ -33,7 +33,6 @@ import {
   readRunAssertion,
 } from "./agents/callback-token";
 import { canUseComputer } from "./agents/computer-access";
-import { isUnattended, runModeOf } from "./agents/run-mode";
 import { wireCoordination } from "./agents/coordination-wiring";
 import { createAgentFetch } from "./agents/endpoint";
 import { createHandoffDesk } from "./agents/handoff";
@@ -47,6 +46,7 @@ import {
 import { createBotReset } from "./agents/lifecycle-reset";
 import { createAgentProfileStore } from "./agents/profile-store";
 import type { AgentActor } from "./agents/profile-types";
+import { isUnattended, runModeOf } from "./agents/run-mode";
 import { createRuntimeAgentLoader } from "./agents/runtime-agents";
 import { createSubagents, SUBAGENT_HANDED_BACK } from "./agents/subagent";
 import { toolLimitRecorder } from "./agents/tool-limit";
@@ -148,7 +148,7 @@ import {
   describeComputerIsolation,
 } from "./computer/provider";
 import { createSnapshotStore } from "./computer/snapshot-store";
-import { loadConfig } from "./config";
+import { loadConfig, requireIntelligence } from "./config";
 import {
   chooseOpenAIApi,
   mountCopilotRuntime,
@@ -214,12 +214,12 @@ import {
   createLearningModelCalls,
   learningModelEndpointFor,
 } from "./learning/model-endpoint";
-import { learningModelUnavailable } from "./learning/routes";
 import { createLearningPeople } from "./learning/people";
 import {
   createPersonalLearningSpaces,
   createPersonSpaceStore,
 } from "./learning/personal-space";
+import { learningModelUnavailable } from "./learning/routes";
 import { clearLearningRevisionFallback } from "./learning/runtime";
 import { learningScopes } from "./learning/scopes";
 import {
@@ -391,7 +391,7 @@ const learningSettingsStore = createLearningSettingsStore(
 );
 // Its own client, like the self-host banner's: the constructor opens nothing.
 const learningProbeIntelligence = createIntelligenceClient(
-  config.runtime.intelligence,
+  requireIntelligence(config.runtime),
 );
 /*
  * Who can create a Learning container here. First the runtime key itself, on an Intelligence that
@@ -401,7 +401,10 @@ const learningProbeIntelligence = createIntelligenceClient(
  * is what a laptop running `bun run start` has: those two only over HTTPS, or HTTP on loopback.
  * None of them, and the log and Admin say exactly what to run instead.
  */
-const learningApiUrl = config.runtime.intelligence.apiUrl.replace(/\/+$/, "");
+const learningApiUrl = requireIntelligence(config.runtime).apiUrl.replace(
+  /\/+$/,
+  "",
+);
 const learningApiOrigin = (() => {
   try {
     return intelligenceApiOrigin(learningApiUrl);
@@ -416,8 +419,8 @@ const learningCredentials = (): LearningContainerCredentials => ({
   nonInteractive: true,
   key: keyIntelligence(
     learningApiUrl,
-    config.runtime.intelligence.apiKey,
-    config.runtime.intelligence.gatewayWsUrl,
+    requireIntelligence(config.runtime).apiKey,
+    requireIntelligence(config.runtime).gatewayWsUrl,
   ),
   cliLogin: learningApiOrigin !== undefined && cliLoginPresent(),
   ...(config.learningSetup && learningApiOrigin
@@ -640,7 +643,7 @@ const personBrowserPolicy = personBrowserEgressPolicy({
   native: config.browser !== undefined,
   allowPrivateHosts: config.computer?.allowPrivateHosts ?? false,
   openbotUrls: [config.publicUrl, config.appUrl],
-  gatewayUrl: config.runtime.intelligence.gatewayWsUrl,
+  gatewayUrl: requireIntelligence(config.runtime).gatewayWsUrl,
 });
 // Each computer is pushed its network policy on the way to the action that woke it, because a
 // computer refuses every connection until one arrives (see `withPolicyPushOnWake`). A person's own
@@ -891,7 +894,7 @@ const readWhatIfQuestions = createModelCompleter({
  *
  * Not the runtime's own pair: `mountCopilotRuntime` keeps its client and its runner inside
  * `CopilotRuntime` and hands neither back, and reaching into that object would be a worse seam than
- * building our own from the same three settings. Built from `config.runtime.intelligence`, which is
+ * building our own from the same three settings. Built from `requireIntelligence(config.runtime)`, which is
  * required and not optional — `RuntimeCapabilities` has exactly one mode and every Intelligence field
  * with it (`config.ts:10-22`), and `loadConfig` refuses to boot without them — so there is no
  * not-in-Intelligence-mode branch to write here. If a second mode is ever added, THIS is the line that
@@ -903,9 +906,9 @@ const readWhatIfQuestions = createModelCompleter({
  */
 const routineIntelligence = observeIntelligenceAuthentication(
   new CopilotKitIntelligence({
-    apiUrl: config.runtime.intelligence.apiUrl,
-    wsUrl: config.runtime.intelligence.gatewayWsUrl,
-    apiKey: config.runtime.intelligence.apiKey,
+    apiUrl: requireIntelligence(config.runtime).apiUrl,
+    wsUrl: requireIntelligence(config.runtime).gatewayWsUrl,
+    apiKey: requireIntelligence(config.runtime).apiKey,
   }),
 );
 const approvalComputerTools = async (
@@ -1650,7 +1653,7 @@ const hostAccessBroker = createHostAccessBroker(Date.now, {
 // constructor opens nothing.
 const personalMemoryStore = createMemoryStore(database, {
   intelligence: createIntelligenceMemory({
-    client: createIntelligenceClient(config.runtime.intelligence),
+    client: createIntelligenceClient(requireIntelligence(config.runtime)),
   }),
 });
 const recorderExtension = createRecorderExtension({
@@ -2916,7 +2919,7 @@ const channelSummaries = {
   // Not `routineIntelligence`: this sweep runs on every replica and often asks about a conversation
   // before its first run has created the thread, and the base client printed that ordinary 404 as
   // `Intelligence platform request failed` on whichever replica claimed it.
-  transcript: createIntelligenceClient(config.runtime.intelligence),
+  transcript: createIntelligenceClient(requireIntelligence(config.runtime)),
   title: createChannelTitler({
     provider: runtimeModel.provider,
     model: runtimeModel.defaultModel,
@@ -2961,7 +2964,7 @@ await installEnterpriseControls({
   duringRecording: botBrowserNetwork({
     connections: recorderExtension.connections,
     openbotUrls: [config.publicUrl, config.appUrl],
-    gatewayUrl: config.runtime.intelligence.gatewayWsUrl,
+    gatewayUrl: requireIntelligence(config.runtime).gatewayWsUrl,
   }),
   ...(computerProvider ? { provider: computerProvider } : {}),
   ...(config.computer?.token ? { computerToken: config.computer.token } : {}),
@@ -2992,7 +2995,7 @@ auditRoutineStore(routineStore, bootAuditStore);
 // Asked only whether this deployment pays for Intelligence, for the self-host banner. Its own client
 // rather than the runtime's, the same as the thread reader: the constructor opens nothing.
 const selfHostBannerIntelligence = createIntelligenceClient(
-  config.runtime.intelligence,
+  requireIntelligence(config.runtime),
 );
 
 // Said once, at boot, whether Intelligence will let this deployment use what it is licensed for. A
@@ -3143,7 +3146,7 @@ const app = createApp(
     status: copilotRuntime.learning?.status,
     // Read directly: the runtime client refuses a snapshot without dashboard links.
     inspect: copilotRuntime.learning
-      ? createInspectorLearningReader(config.runtime.intelligence)
+      ? createInspectorLearningReader(requireIntelligence(config.runtime))
       : undefined,
     manage: learningProbeIntelligence.experimental.learning,
     modelUnavailable: learningModelUnavailable(process.env),

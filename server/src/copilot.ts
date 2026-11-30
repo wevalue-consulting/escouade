@@ -99,7 +99,7 @@ import {
   type StoredAttachment,
 } from "./channels/attachment-parts";
 import type { AgentFetch, StallGuard } from "./channels/stall-guard";
-import type { DeploymentConfig } from "./config";
+import { type DeploymentConfig, requireIntelligence } from "./config";
 import { observeModelConnection } from "./desktop-connection-failure";
 import { desktopTelemetryProperties } from "./desktop-telemetry";
 import { currentEdition } from "./edition";
@@ -3047,7 +3047,7 @@ export function mountCopilotRuntime(
     };
   } = {},
 ) {
-  const { intelligence } = config.runtime;
+  const intelligence = requireIntelligence(config.runtime);
   const {
     basePath = "/api/copilotkit",
     onRunBusy,

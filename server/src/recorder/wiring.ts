@@ -10,7 +10,7 @@ import {
   ORGANIZATION_SESSION_MAX_AGE_SECONDS,
   organizationCookieExpiresAt,
 } from "../auth/organization";
-import type { DeploymentConfig } from "../config";
+import { type DeploymentConfig, requireIntelligence } from "../config";
 import { decryptSecret, encryptSecret } from "../credentials";
 import type { Database } from "../db/client";
 import { users } from "../db/schema";
@@ -199,7 +199,7 @@ export function createRecorderExtension(deps: {
         }
       : async () => null;
 
-  const { apiUrl, apiKey } = config.runtime.intelligence;
+  const { apiUrl, apiKey } = requireIntelligence(config.runtime);
   const recordings = createRecordings({
     pageForUser: trajectoryBindings.pageForUser,
     isBoundTo: trajectoryBindings.isBoundTo,
