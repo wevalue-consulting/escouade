@@ -8,6 +8,7 @@ import type {
 import {
   type CopilotKitIntelligence,
   CopilotRuntime,
+  IntelligenceAgentRunner,
   resolveModel,
 } from "@copilotkit/runtime/v2";
 import { createCopilotHonoHandler } from "@copilotkit/runtime/v2/hono";
@@ -51,6 +52,7 @@ import {
   type PlatformRun,
   stopRecorder,
 } from "@openbot/toolkit/run-stop";
+import type { RunnerLike } from "@openbot/toolkit/run-turn";
 import { historyOrEmpty } from "@openbot/toolkit/thread-history";
 import { defer, from, switchMap } from "rxjs";
 import { z } from "zod";
@@ -99,7 +101,7 @@ import {
   type StoredAttachment,
 } from "./channels/attachment-parts";
 import type { AgentFetch, StallGuard } from "./channels/stall-guard";
-import { type DeploymentConfig, requireIntelligence } from "./config";
+import { type DeploymentConfig, intelligenceSettingsOf } from "./config";
 import { observeModelConnection } from "./desktop-connection-failure";
 import { desktopTelemetryProperties } from "./desktop-telemetry";
 import { currentEdition } from "./edition";
@@ -139,6 +141,13 @@ import {
   holdsWebSearch,
 } from "./plugins/tools";
 import { corsOrigin } from "./request-trust";
+import {
+  createLocalThreadLock,
+  createLocalThreadPlatform,
+  serverRunnerView,
+  toThreadMessage,
+} from "./runtime/local-thread-platform";
+import type { PostgresAgentRunner } from "./runtime/postgres-agent-runner";
 import type { ProductTelemetry } from "./telemetry/product";
 import { productRuntimeHook } from "./telemetry/product-boundaries";
 import { inlineToolImages } from "./tool-images";
@@ -3026,6 +3035,8 @@ export function mountCopilotRuntime(
      */
     decisionWaits?: DecisionWaits;
     basePath?: string;
+    /** Le runner durable, en mode `THREAD_STORE=postgres`. Ignoré en mode Intelligence. */
+    runner?: PostgresAgentRunner;
     onRunBusy?: (input: { threadId: string; busy: boolean }) => void;
     learningSettings?: LearningSettingsStore;
     /** A Learning container found missing on this Intelligence (the environment's, or the saved default). See learning/runtime.ts. */
@@ -3047,7 +3058,18 @@ export function mountCopilotRuntime(
     };
   } = {},
 ) {
-  const intelligence = requireIntelligence(config.runtime);
+  /*
+   * Fork souverain : `THREAD_STORE=postgres` fait tourner le runtime en SSE sur le runner durable
+   * (`runtime/postgres-agent-runner.ts`), sans client Intelligence. Le mode Intelligence reste
+   * disponible quand le déploiement le choisit explicitement (config.ts).
+   */
+  const intelligence = intelligenceSettingsOf(config.runtime);
+  const localRunner = options.runner;
+  if (!intelligence && !localRunner) {
+    throw new Error(
+      "THREAD_STORE=postgres : le runner durable doit être fourni à mountCopilotRuntime.",
+    );
+  }
   const {
     basePath = "/api/copilotkit",
     onRunBusy,
@@ -3094,7 +3116,8 @@ export function mountCopilotRuntime(
    * One client, used by the runtime and by anything reading a thread beside it, so a hop reads the
    * history a person's run would read rather than a second view of it that could disagree.
    */
-  const intelligenceClient: CopilotKitIntelligence =
+  const intelligenceClient: CopilotKitIntelligence | undefined =
+    intelligence &&
     observeIntelligenceAuthentication(
       new IntelligenceKnowingANewThread({
         apiUrl: intelligence.apiUrl,
@@ -3128,16 +3151,18 @@ export function mountCopilotRuntime(
       }),
     );
 
-  const learning: LearningRuntime | undefined = learningSettings
-    ? createLearningRuntime({
-        store: learningSettings,
-        client: intelligenceClient,
-        ...(personalSkills ? { people: personalSkills } : {}),
-        ...(learningContainerForgotten
-          ? { forgotten: learningContainerForgotten }
-          : {}),
-      })
-    : undefined;
+  // Automatic Learning vit dans Intelligence : sans client, il est désactivé.
+  const learning: LearningRuntime | undefined =
+    learningSettings && intelligenceClient
+      ? createLearningRuntime({
+          store: learningSettings,
+          client: intelligenceClient,
+          ...(personalSkills ? { people: personalSkills } : {}),
+          ...(learningContainerForgotten
+            ? { forgotten: learningContainerForgotten }
+            : {}),
+        })
+      : undefined;
 
   const runtime = new CopilotRuntime({
     // `mode` is inferred from the presence of `intelligence`; passing it is a type error.
@@ -3146,20 +3171,26 @@ export function mountCopilotRuntime(
     // returns, so omitting it puts every person in the deployment in the same thread space and one
     // person's conversations become another's.
     identifyUser,
-    // The subclass, not the base: a thread nobody has run yet reads as empty rather than as a 500.
-    // See IntelligenceKnowingANewThread.
-    intelligence: intelligenceClient,
-    /*
-     * NO TITLE RUNS. On a thread's first run the runtime would name it by running the same Bot again
-     * on a title prompt, beside the person's run. On a harness that was a second run on the
-     * harness at the same moment as the first, on every first message: two `run-model` lines and two
-     * POSTs, with the person's answer garbled where the two overlapped. OpenBot names its
-     * conversations itself, after the fact and on its own model (`channels/summary.ts`), and that is
-     * the title people see. The runtime's name only ever reached a Learning proposal's evidence,
-     * whose title is optional and now empty for a conversation.
-     */
-    generateThreadNames: false,
-    licenseToken: intelligence.licenseToken,
+    ...(intelligenceClient
+      ? {
+          // The subclass, not the base: a thread nobody has run yet reads as empty rather than as
+          // a 500. See IntelligenceKnowingANewThread.
+          intelligence: intelligenceClient,
+          /*
+           * NO TITLE RUNS. On a thread's first run the runtime would name it by running the same Bot again
+           * on a title prompt, beside the person's run. On a harness that was a second run on the
+           * harness at the same moment as the first, on every first message: two `run-model` lines and two
+           * POSTs, with the person's answer garbled where the two overlapped. OpenBot names its
+           * conversations itself, after the fact and on its own model (`channels/summary.ts`), and that is
+           * the title people see. The runtime's name only ever reached a Learning proposal's evidence,
+           * whose title is optional and now empty for a conversation.
+           */
+          generateThreadNames: false,
+          licenseToken: intelligence?.licenseToken,
+        }
+      : // Mode SSE : le runtime fait tourner les Bots dans le processus, sur le runner durable,
+        // et applique la propriété des threads par `identifyUser`.
+        { runner: localRunner }),
     // Carried on the events the runtime already sends, so OpenBot's traffic is separable from any
     // other deployment's. Adds no events of its own.
     telemetryProperties: {
@@ -3204,7 +3235,7 @@ export function mountCopilotRuntime(
     // `identifyUser` is the Intelligence projection of the same person `identifyActor` returns:
     // one resolver decides both whose threads these are and whose coworkers exist.
     agents: createRequestAgents(identifyActor, resolver) as never,
-  });
+  } as ConstructorParameters<typeof CopilotRuntime>[0]);
 
   /*
    * A person's Stop on a browser run, as this server learns of it: Intelligence relays the Stop to
@@ -3275,26 +3306,44 @@ export function mountCopilotRuntime(
     }),
     learning,
     /**
-     * How to reach the platform's runner, exactly as the runtime reaches it.
+     * The runner a run this server starts itself is driven through (Bot-to-Bot hops, routines,
+     * check-ins). See `local-thread-platform.ts` for the postgres mode.
      *
-     * TAKEN FROM THE CLIENT, NOT FROM CONFIGURATION, and this is the whole of a bug that only a real
-     * gateway could show. Built from `gatewayWsUrl` and the deployment's API key, every join was
-     * refused with `active_lock_mismatch`: a thread's active run is a lock the platform issues, and
-     * the token that holds it is not the API key. The runtime asks the client for both, so anything
-     * else driving a run has to ask the same client the same way.
+     * In Intelligence mode, TAKEN FROM THE CLIENT, NOT FROM CONFIGURATION, and this is the whole of a
+     * bug that only a real gateway could show. Built from `gatewayWsUrl` and the deployment's API
+     * key, every join was refused with `active_lock_mismatch`: a thread's active run is a lock the
+     * platform issues, and the token that holds it is not the API key. The runtime asks the client
+     * for both, so anything else driving a run has to ask the same client the same way.
      */
-    runnerConnection: () => ({
-      url: intelligenceClient.ɵgetRunnerWsUrl(),
-      authToken: intelligenceClient.ɵgetRunnerAuthToken(),
-    }),
-    threadLock: createIntelligenceThreadLock({
-      client: intelligenceClient,
-      learning,
-      onRunBusy,
-    }),
-    /** A run's `recordStop` on this client, for a run this server drives itself. See run-stop.ts. */
+    serverRunner: (): RunnerLike =>
+      intelligenceClient
+        ? (new IntelligenceAgentRunner({
+            url: intelligenceClient.ɵgetRunnerWsUrl(),
+            authToken: intelligenceClient.ɵgetRunnerAuthToken(),
+          }) as unknown as RunnerLike)
+        : serverRunnerView(localRunner as PostgresAgentRunner),
+    /** What a run this server drives reads and locks threads with, in place of Intelligence. */
+    threadPlatform: intelligenceClient
+      ? undefined
+      : createLocalThreadPlatform(localRunner as PostgresAgentRunner),
+    threadLock: intelligenceClient
+      ? createIntelligenceThreadLock({
+          client: intelligenceClient,
+          learning,
+          onRunBusy,
+        })
+      : createLocalThreadLock({
+          locks: (localRunner as PostgresAgentRunner).locks,
+          onRunBusy,
+        }),
+    /**
+     * A run's `recordStop` on this client, for a run this server drives itself. See run-stop.ts.
+     * Nothing to record in postgres mode: the local runner applies the stop itself.
+     */
     stopRecorder: (run: PlatformRun, holdsLock: () => boolean) =>
-      stopRecorder(intelligenceClient, run, holdsLock),
+      intelligenceClient
+        ? stopRecorder(intelligenceClient, run, holdsLock)
+        : undefined,
     agentFor,
     /**
      * A thread's messages, as the platform holds them.
@@ -3311,6 +3360,11 @@ export function mountCopilotRuntime(
       type Read = Awaited<
         ReturnType<CopilotKitIntelligence["getThreadMessages"]>
       >;
+      if (!intelligenceClient) {
+        return (localRunner as PostgresAgentRunner)
+          .getThreadMessages(input.threadId, { ownerId: input.actorId })
+          .map(toThreadMessage) as unknown as Read["messages"];
+      }
       const read = await historyOrEmpty<Read>(
         () =>
           intelligenceClient.getThreadMessages({

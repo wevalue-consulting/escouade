@@ -333,6 +333,7 @@ import {
   createSkillChooser,
   routingModelFor,
 } from "./routing/model";
+import { PostgresAgentRunner } from "./runtime/postgres-agent-runner";
 import { createSelfHostBanner } from "./self-host-banner";
 import { createSetupSources, modelKeyOf } from "./setup/checklist";
 import { createComputerCheck } from "./setup/computer-check";
@@ -372,6 +373,14 @@ clearLearningRevisionFallback();
 // `serverPort` in config.ts for what `process.env.PORT ?? …` did with `PORT=` instead.
 const port = config.port;
 const database = createDatabase(config.databaseUrl);
+/*
+ * Fork souverain : en mode `THREAD_STORE=postgres`, les conversations sont tenues par ce runner,
+ * relu depuis la base au démarrage, et non par CopilotKit Intelligence.
+ */
+const durableRunner =
+  config.runtime.mode === "postgres"
+    ? await PostgresAgentRunner.create({ database })
+    : undefined;
 const productTelemetry = await createProductTelemetry({
   privacyKey: config.keyEncryptionKey,
   deploymentId: config.deploymentId,
@@ -2287,6 +2296,7 @@ const copilotRuntime = mountCopilotRuntime(
   identifyActor,
   {
     productTelemetry,
+    ...(durableRunner ? { runner: durableRunner } : {}),
     decisionWaits: createDecisionWaits(database),
     onRunBusy: (input) => {
       void channelStore.signalBusy(input.threadId, input.busy).catch(() => {});

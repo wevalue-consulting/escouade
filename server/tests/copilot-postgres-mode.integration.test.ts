@@ -1,0 +1,259 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { RunAgentInput } from "@ag-ui/client";
+import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
+import { createActorAgentResolver } from "../src/agents/agent-resolver";
+import { createAgentFetch } from "../src/agents/endpoint";
+import { loadConfig } from "../src/config";
+import { mountCopilotRuntime, registeredAgentFromRow } from "../src/copilot";
+import { createDatabase } from "../src/db/client";
+import { PostgresAgentRunner } from "../src/runtime/postgres-agent-runner";
+import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { testEnvironment } from "./support/environment";
+
+/**
+ * Le runtime monté en mode `THREAD_STORE=postgres` : SSE, runner durable, aucune variable
+ * Intelligence. Le Bot est un serveur AG-UI factice qui répond une phrase par message reçu.
+ */
+
+const database = createDatabase(testDatabaseUrl(), TEST_POOL);
+const runners: PostgresAgentRunner[] = [];
+let bot: ReturnType<typeof Bun.serve>;
+
+beforeAll(() => {
+  bot = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const input = (await request.json()) as RunAgentInput;
+      const last = input.messages.at(-1);
+      const said = last && typeof last.content === "string" ? last.content : "";
+      const messageId = randomUUID();
+      const events = [
+        { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
+        { type: "TEXT_MESSAGE_START", messageId, role: "assistant" },
+        {
+          type: "TEXT_MESSAGE_CONTENT",
+          messageId,
+          delta: `Reçu : ${said}`,
+        },
+        { type: "TEXT_MESSAGE_END", messageId },
+        { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
+      ];
+      return new Response(
+        events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    },
+  });
+});
+
+afterAll(async () => {
+  bot.stop(true);
+  for (const runner of runners.splice(0)) runner.dispose();
+  await database.$client.close?.();
+});
+
+/** L'environnement de test sans aucune variable Intelligence ni clé CopilotKit. */
+function postgresEnvironment() {
+  const environment = testEnvironment();
+  for (const name of Object.keys(environment)) {
+    if (name.includes("INTELLIGENCE") || name.startsWith("COPILOTKIT")) {
+      delete environment[name];
+    }
+  }
+  return environment;
+}
+
+async function mount(person: { id: string; name: string }) {
+  const runner = await PostgresAgentRunner.create({ database });
+  runners.push(runner);
+  const config = loadConfig(postgresEnvironment());
+  expect(config.runtime.mode).toBe("postgres");
+  const row = registeredAgentFromRow({
+    id: "echo",
+    name: "Écho",
+    type: "remote_ag_ui",
+    configuration: { endpoint: `http://127.0.0.1:${bot.port}/` },
+    title: "Répète.",
+    roleDescription: "Répète.",
+  });
+  if (!row) throw new Error("le Bot n'a pas été lu");
+  const runtime = mountCopilotRuntime(
+    config,
+    createActorAgentResolver({
+      model: { provider: "openai", defaultModel: "unused" },
+      loadAgents: async () => [row],
+      resolveModelApiKey: async () => null,
+      agentFetch: createAgentFetch({ allowPrivateHosts: true }),
+    }),
+    async () => person,
+    async () => ({ id: person.id, role: "user" }),
+    { runner },
+  );
+  return { runner, runtime };
+}
+
+async function say(
+  handler: { fetch: (request: Request) => Promise<Response> | Response },
+  threadId: string,
+  text: string,
+  /** Ce que le navigateur renvoie en SSE : toute la conversation avant ce message. */
+  prior: unknown[] = [],
+) {
+  const runId = `run-${randomUUID()}`;
+  const response = await handler.fetch(
+    new Request("http://127.0.0.1/api/copilotkit/agent/echo/run", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "text/event-stream",
+      },
+      body: JSON.stringify({
+        threadId,
+        runId,
+        state: {},
+        messages: [
+          ...(prior as RunAgentInput["messages"]),
+          { id: `m-${runId}`, role: "user", content: text },
+        ],
+        tools: [],
+        context: [],
+        forwardedProps: {},
+      } satisfies RunAgentInput),
+    }),
+  );
+  return { response, body: await response.text(), runId };
+}
+
+describe("runtime en mode THREAD_STORE=postgres", () => {
+  test("une conversation passe en SSE et survit au redémarrage du runner, pour son seul propriétaire", async () => {
+    const person = { id: `u-${randomUUID()}`, name: "Camille" };
+    const threadId = `t-${randomUUID()}`;
+    const first = await mount(person);
+
+    const { response, body } = await say(
+      first.runtime.handler,
+      threadId,
+      "Bonjour",
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/event-stream");
+    expect(body).toContain("Reçu : Bonjour");
+    await first.runner.flush();
+
+    // Redémarrage : le store du processus est vidé, la base reste.
+    first.runner.dispose();
+    ɵGLOBAL_STORE.clear({ ownerId: person.id });
+    expect(ɵGLOBAL_STORE.peek(threadId)).toBeUndefined();
+
+    const second = await mount(person);
+    const history = await second.runtime.history({
+      threadId,
+      actorId: person.id,
+    });
+    expect(JSON.stringify(history)).toContain("Reçu : Bonjour");
+    expect(
+      await second.runtime.history({ threadId, actorId: "quelqu-un" }),
+    ).toEqual([]);
+
+    // La conversation continue sur l'historique relu.
+    const again = await say(
+      second.runtime.handler,
+      threadId,
+      "Encore",
+      history,
+    );
+    expect(again.body).toContain("Reçu : Encore");
+    await second.runner.flush();
+    const after = await second.runtime.history({
+      threadId,
+      actorId: person.id,
+    });
+    expect(JSON.stringify(after)).toContain("Reçu : Bonjour");
+    expect(JSON.stringify(after)).toContain("Reçu : Encore");
+  }, 20_000);
+
+  test("un tour lancé par le serveur prend le verrou, tourne pour la personne et bloque un run concurrent", async () => {
+    const person = { id: `u-${randomUUID()}`, name: "Dominique" };
+    const threadId = `t-${randomUUID()}`;
+    const { runner, runtime } = await mount(person);
+
+    const runId = `run-${randomUUID()}`;
+    const held = await runtime.threadLock.acquire({
+      threadId,
+      runId,
+      userId: person.id,
+      agentId: "echo",
+    });
+    expect(held).toEqual({ runId });
+
+    // Le navigateur ne passe pas devant un tour qui détient le verrou.
+    const blocked = await say(runtime.handler, threadId, "Je double");
+    expect(blocked.body).not.toContain("Reçu : Je double");
+
+    const agent = await runtime.agentFor({
+      actor: { id: person.id, role: "user" } as never,
+      botId: "echo",
+    });
+    if (!agent) throw new Error("le Bot n'est pas disponible");
+    const message = {
+      id: `m-${runId}`,
+      role: "user" as const,
+      content: "Relais",
+    };
+    agent.messages = [message];
+    agent.threadId = threadId;
+    const events: { type: string }[] = [];
+    await new Promise<void>((resolve, reject) => {
+      runtime
+        .serverRunner()
+        .run({
+          threadId,
+          agent,
+          input: {
+            threadId,
+            runId,
+            messages: [message],
+            tools: [],
+            context: [],
+            state: {},
+            forwardedProps: {},
+          },
+        })
+        .subscribe({
+          next: (event) => events.push(event as { type: string }),
+          error: reject,
+          complete: resolve,
+        });
+    });
+    await runtime.threadLock.release({ threadId, runId });
+    await runner.flush();
+
+    expect(events.map((event) => event.type)).toContain("RUN_FINISHED");
+    expect(ɵGLOBAL_STORE.ownerOf(threadId)).toBe(person.id);
+    expect(
+      runner
+        .listThreads({ ownerId: person.id } as never)
+        .map((thread) => thread.id),
+    ).toContain(threadId);
+    const history = await runtime.history({ threadId, actorId: person.id });
+    expect(JSON.stringify(history)).toContain("Reçu : Relais");
+
+    // Verrou rendu : la personne peut reprendre la conversation.
+    const next = await say(runtime.handler, threadId, "À moi");
+    expect(next.body).toContain("Reçu : À moi");
+  }, 20_000);
+
+  test("le mode postgres refuse de monter le runtime sans runner durable", () => {
+    const config = loadConfig(postgresEnvironment());
+    expect(() =>
+      mountCopilotRuntime(
+        config,
+        {} as never,
+        async () => ({ id: "x", name: "x" }),
+        async () => ({ id: "x", role: "user" }),
+      ),
+    ).toThrow("THREAD_STORE=postgres");
+  });
+});

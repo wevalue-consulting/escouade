@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { IntelligenceAgentRunner } from "@copilotkit/runtime/v2";
 import { workOwner } from "@openbot/shared/work-owner";
 import { eq, inArray } from "drizzle-orm";
 import { type AuditStore, handoffInitiator } from "../audit";
@@ -223,12 +222,9 @@ export async function startHandoffDelivery(deps: {
       // Who answered, for another Bot's answer in the conversation a forward hop quotes.
       botNames: botNamesFrom(database),
       newRunId: () => randomUUID(),
-      // The same address and the same token the runtime uses. Assembling either from configuration
-      // produced a runner every join was refused for, because the thread's active run is a lock the
-      // platform issues rather than something an API key can claim.
-      runner: new IntelligenceAgentRunner(
-        copilotRuntime.runnerConnection(),
-      ) as never,
+      // The runner the runtime itself uses (see `serverRunner` in copilot.ts): the platform's, with
+      // the runtime's own address and token, or the local durable runner in postgres mode.
+      runner: copilotRuntime.serverRunner() as never,
     }),
   });
 
