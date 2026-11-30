@@ -34,6 +34,11 @@ import { SkillTools } from "./skill-tools";
  * There is no `publicApiKey`. The Intelligence key and licence token are deployment secrets held by
  * the server; a browser never sees them (see server/src/app.ts, where /api/capabilities projects the
  * runtime rather than returning it).
+ *
+ * Transport : le SDK le choisit d'après `/api/copilotkit/info`. Dans le fork souverain
+ * (`THREAD_STORE=postgres`, le défaut), le runtime répond `mode: "sse"` sans métadonnées
+ * Intelligence : chaque run et chaque reprise de conversation passent en SSE sur `/api/copilotkit`,
+ * et le navigateur n'ouvre aucune socket vers une passerelle externe. Rien à régler ici.
  */
 export function CopilotProvider({ children }: { children: ReactNode }) {
   const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());

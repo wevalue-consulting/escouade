@@ -291,6 +291,25 @@ describe("runtime en mode THREAD_STORE=postgres", () => {
     expect(history).toContain("Rapport du matin");
   }, 20_000);
 
+  test("/info annonce SSE au navigateur, sans aucune adresse de passerelle Intelligence", async () => {
+    const person = { id: `u-${randomUUID()}`, name: "Sacha" };
+    const { runtime } = await mount(person);
+    const response = await runtime.handler.fetch(
+      new Request("http://127.0.0.1/api/copilotkit/info"),
+    );
+    expect(response.status).toBe(200);
+    const info = (await response.json()) as {
+      mode?: string;
+      intelligence?: unknown;
+    };
+    // Le SDK du navigateur (@copilotkit/core) choisit son transport sur ce champ : `sse`, il
+    // parle au runtime sur /api/copilotkit et n'ouvre aucune socket vers une passerelle.
+    expect(info.mode).toBe("sse");
+    expect(info.intelligence).toBeUndefined();
+    expect(JSON.stringify(info)).not.toContain("ws://");
+    expect(JSON.stringify(info)).not.toContain("wss://");
+  });
+
   test("le mode postgres refuse de monter le runtime sans runner durable", () => {
     const config = loadConfig(postgresEnvironment());
     expect(() =>
