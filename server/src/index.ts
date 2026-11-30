@@ -3051,17 +3051,25 @@ auditRoutineStore(routineStore, bootAuditStore);
 
 // Asked only whether this deployment pays for Intelligence, for the self-host banner. Its own client
 // rather than the runtime's, the same as the thread reader: the constructor opens nothing.
-const selfHostBannerIntelligence = createIntelligenceClient(
-  requireIntelligence(config.runtime),
-);
+// Absent sans Intelligence (THREAD_STORE=postgres) : ni contrôle d'entitlement, ni bannière, ni
+// ligne « Backend » dans la checklist, et aucun appel à CopilotKit.
+const selfHostBannerIntelligence =
+  config.runtime.mode === "intelligence"
+    ? createIntelligenceClient(config.runtime.intelligence)
+    : undefined;
+const intelligenceEntitlements = selfHostBannerIntelligence
+  ? () => selfHostBannerIntelligence.getRuntimeEntitlements()
+  : undefined;
 
 // Said once, at boot, whether Intelligence will let this deployment use what it is licensed for. A
 // self-hosted Intelligence without a licence refuses memory quietly; this is the line that says why.
 // On a first install, an Intelligence installed beside this server is still running its migrations
 // when this first asks, so the check waits that out before it says anything (intelligence-startup.ts).
-void reportIntelligenceEntitlement({
-  entitlements: () => selfHostBannerIntelligence.getRuntimeEntitlements(),
-});
+if (intelligenceEntitlements) {
+  void reportIntelligenceEntitlement({
+    entitlements: intelligenceEntitlements,
+  });
+}
 
 const identityGithubCallback =
   config.githubApp && config.publicUrl
@@ -3411,7 +3419,9 @@ const app = createApp(
       },
       credentials: credentialStore,
       modelCheckAtBoot,
-      entitlements: () => selfHostBannerIntelligence.getRuntimeEntitlements(),
+      ...(intelligenceEntitlements
+        ? { entitlements: intelligenceEntitlements }
+        : {}),
       computer: Boolean(config.computer),
       computerCheck: createComputerCheck({
         provider: computerProvider,
@@ -3427,8 +3437,17 @@ const app = createApp(
     }),
   },
   createSelfHostBanner({
-    enabled: config.selfHostBanner,
-    entitlements: () => selfHostBannerIntelligence.getRuntimeEntitlements(),
+    // La bannière parle d'un plan Intelligence : sans Intelligence, elle n'a rien à dire et ne
+    // demande jamais rien.
+    enabled: config.selfHostBanner && intelligenceEntitlements !== undefined,
+    entitlements:
+      intelligenceEntitlements ??
+      (() =>
+        Promise.reject(
+          new Error(
+            "Pas d'Intelligence dans ce déploiement (THREAD_STORE=postgres).",
+          ),
+        )),
   }),
 
   identityStore,
