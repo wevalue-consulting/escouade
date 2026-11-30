@@ -159,7 +159,7 @@ footer p{max-width:60ch}
 
 <nav aria-label="Navigation principale"><div class="in">
 <a class="logo" href="#top"><svg width="34" height="34" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" fill="#000091"/><path d="M8 20l4-10 3 6 3-6 4 10" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="23" cy="8" r="2.6" fill="#e1000f"/></svg><span>Escouade<small>IA souveraine pour l'action publique</small></span></a>
-<div class="links"><a href="#produit">Produit</a><a href="#cas">Cas d'usage</a><a href="#securite">Sécurité</a><a href="#integrations">Intégrations</a><a href="#offre">Offre</a><a href="#faq">FAQ</a></div>
+<div class="links"><a href="#produit">Produit</a><a href="#cas">Cas d'usage</a><a href="#securite">Sécurité</a><a href="#rssi">RSSI</a><a href="#integrations">Intégrations</a><a href="#offre">Offre</a><a href="#faq">FAQ</a></div>
 <a class="btn red" href="#contact">Lancer un pilote</a>
 </div></nav>
 
@@ -226,11 +226,23 @@ footer p{max-width:60ch}
 </div></section>
 
 <section class="band" style="background:var(--tint)"><div class="in">
-<h2>Pourquoi pas un assistant grand public ?</h2>
+<h2>Pourquoi pas une IA du marché ?</h2>
 <div class="scroll"><table>
-<thead><tr><th>Critère</th><th class="us">Escouade</th><th>Assistant IA grand public</th><th>Chatbot interne classique</th></tr></thead>
+<thead><tr><th>Critère</th><th class="us">Escouade</th><th>Microsoft 365 Copilot</th><th>ChatGPT Enterprise</th><th>Le Chat Enterprise (Mistral)</th></tr></thead>
+<tbody id="market"></tbody>
+</table></div>
+<p style="margin-top:14px;font-size:14px;color:var(--soft);max-width:90ch">Informations publiques des éditeurs au 30 novembre 2026, prix hors taxes. Les marques citées appartiennent à leurs propriétaires.</p>
+</div></section>
+
+<section class="band" id="rssi"><div class="in">
+<span class="kicker">Pour les RSSI</span>
+<h2>Escouade ou OpenWork ?</h2>
+<p class="lead" style="margin-top:18px">OpenWork est une bonne application de bureau pour faire travailler des agents IA sur ses propres fichiers. Escouade est une plateforme serveur pensée pour l'homologation. La différence se joue sur ce que votre RSSI doit pouvoir prouver.</p>
+<div class="scroll"><table id="vs">
+<thead><tr><th>Ce que vérifie un RSSI</th><th class="us">Escouade</th><th>OpenWork</th></tr></thead>
 <tbody></tbody>
 </table></div>
+<p style="margin-top:14px;font-size:14px;color:var(--soft);max-width:90ch">Comparatif établi à partir de la documentation publique d'OpenWork au 30 novembre 2026. « Non documenté » signifie que la documentation n'en parle pas, pas que la fonction n'existe pas. OpenWork est un projet de Different AI.</p>
 </div></section>
 
 <section class="band" id="offre"><div class="in">
@@ -288,8 +300,25 @@ const gar=[
 ['Aucune télémétrie','Coupée dans le code, pas dans un réglage. Rien ne remonte vers un éditeur.'],
 ['Code ouvert','Auditable par vos équipes et par l\'ANSSI. Pas de boîte noire, pas de licence.']];
 const integ=[['Albert','Modèles de langue et dictée de la DINUM, par défaut.',1],['ProConnect','Connexion des agents avec leur identité professionnelle.',1],['Docs','Rédaction et relecture dans l\'éditeur de La Suite.',0],['Grist','Tableaux et suivis mis à jour par le collègue IA.',0],['Tchap','Écrire à son collègue IA depuis la messagerie de l\'État.',0],['Fichiers','Lire et classer les documents de l\'équipe.',0]];
-const rows=[['Données hébergées chez vous','Oui','Non','Selon le projet'],['Agit dans vos outils','Oui','Partiellement','Non'],['Chaque action autorisée avant exécution','Oui','Non','Non'],['Registre d\'audit complet','Oui','Limité','Selon le projet'],['Connexion ProConnect','Oui','Non','Rarement'],['Code ouvert','Oui','Non','Rarement'],['Licence','Gratuite','Par agent et par mois','Développement sur mesure']];
+const rows=[
+['Installable dans votre infrastructure','Oui','Non, service cloud de Microsoft','Non, service cloud d\'OpenAI ; stockage des données en Europe possible','Oui, édition auto-hébergée'],
+['Éditeur soumis au droit américain','Non','Oui','Oui','Non'],
+['Code source ouvert','Oui','Non','Non','Non'],
+['Identité des agents','ProConnect','Entra ID','SSO SAML','SSO SAML'],
+['Modèles','Albert, ou toute instance compatible','Choisis par Microsoft','OpenAI','Mistral'],
+['Prix','Logiciel gratuit, accompagnement sur devis','26 € par utilisateur et par mois, en plus de Microsoft 365','Sur devis','Sur devis']];
 const faq=[['Est-ce vraiment gratuit ?','Oui, le logiciel est libre. Vous payez seulement si vous souhaitez être accompagnés : pilote, déploiement, exploitation, support.'],['Où sont les données ?','Là où vous installez Escouade : votre datacenter ou un cloud qualifié SecNumCloud. Les modèles sont appelés sur Albert ou sur une instance que vous hébergez.'],['Quels modèles utilise-t-il ?','Ceux d\'Albert par défaut. Toute autre instance compatible peut être branchée si votre doctrine le permet.'],['Faut-il une homologation ?','Oui, comme tout service numérique de l\'État. Escouade est conçu pour : refus par défaut, registre, réseau fermé. Le dossier type fait partie de la feuille de route.'],['Le collègue IA peut-il agir seul ?','Uniquement dans le cadre des règles que vous écrivez. Les actions sensibles attendent toujours la validation de l\'agent.'],['Qui est derrière Escouade ?','WeValue, cabinet qui accompagne ministères, opérateurs et collectivités dans leur transformation. Escouade s\'appuie sur OpenBot, logiciel libre.']];
+const vs=[
+['Où travaille l\'agent IA','Sur vos serveurs, chaque collègue IA dans un poste isolé','Sur le poste de l\'utilisateur, avec ses fichiers locaux'],
+['Isolation de l\'exécution','Un conteneur par collègue IA','Non documentée'],
+['Autorisation avant chaque action','Refus par défaut, règles écrites avec vous, visa de l\'agent pour les actions sensibles','Non documentée'],
+['Registre d\'audit','Chaque action datée et attribuée, export JSON ou CSV','Non documenté'],
+['Identité des agents','ProConnect','Compte OpenWork par organisation, SSO non mentionné'],
+['Pilotage central','Règles d\'action fixées par la DSI pour toute l\'organisation','Console d\'équipe : politiques de poste, accès aux modèles'],
+['Dépendance à un service de l\'éditeur','Aucune','Aucune en usage local ; console d\'équipe et serveur MCP distant hébergés chez l\'éditeur, console auto-hébergeable'],
+['Licence','Libre, de bout en bout','Application sous MIT ; console d\'équipe sous licence source-available, abonnement en production au-delà de 5 utilisateurs'],
+['Modèles','Albert par défaut, toute instance compatible','Nombreux fournisseurs, modèles locaux possibles']];
+document.querySelector('#vs tbody').innerHTML=vs.map(r=>`<tr><th scope="row">${esc(r[0])}</th><td class="us">${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join('');
 const tabs=document.querySelector('.tabs'),panel=document.getElementById('case');
 tabs.innerHTML=cases.map((c,i)=>`<button role="tab" id="t${i}" aria-controls="case" aria-selected="${i===0}">${esc(c.t)}</button>`).join('');
 const show=i=>{const c=cases[i];tabs.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-selected',j===i));panel.setAttribute('aria-labelledby','t'+i);
@@ -300,7 +329,7 @@ show(0);
 const shield='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>';
 document.querySelector('.gar').innerHTML=gar.map(([h,p])=>`<div>${shield}<h3>${esc(h)}</h3><p>${esc(p)}</p></div>`).join('');
 document.querySelector('.grid3').innerHTML=integ.map(([h,p,on])=>`<div class="tile"><span class="pill ${on?'on':'next'}">${on?'Intégré':'En cours'}</span><h3>${esc(h)}</h3><p style="color:var(--soft)">${esc(p)}</p></div>`).join('');
-document.querySelector('tbody').innerHTML=rows.map(r=>`<tr><th scope="row">${esc(r[0])}</th><td class="us ${r[1]==='Oui'?'y':''}">${esc(r[1])}</td><td class="n">${esc(r[2])}</td><td class="n">${esc(r[3])}</td></tr>`).join('');
+document.querySelector('#market').innerHTML=rows.map(r=>`<tr><th scope="row">${esc(r[0])}</th>${r.slice(1).map((c,k)=>`<td class="${k===0?'us':''}">${esc(c)}</td>`).join('')}</tr>`).join('');
 document.querySelector('#faq .in div').innerHTML=faq.map(([q,a])=>`<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('');
 }
 </script>
