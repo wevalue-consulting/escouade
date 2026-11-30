@@ -3,6 +3,7 @@
 Fork souverain d'OpenBot v1.0.3 (MIT, CopilotKit) pour les agents publics.
 
 Avant toute tâche, lire :
+- `docs/souverainete/brief-claude-code.md` : les prochaines tâches, dans l'ordre.
 - `FORK.md` : objectifs du fork.
 - `docs/souverainete/plan-retrait-intelligence.md` : état, inventaire du couplage à CopilotKit Intelligence, lots suivants.
 
