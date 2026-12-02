@@ -181,20 +181,66 @@ details p{padding:0 0 22px;color:var(--soft);max-width:70ch}
 footer{background:var(--bg);color:var(--soft);font-size:15px;border-top:4px solid var(--fill)}
 footer .in{display:flex;flex-wrap:wrap;gap:16px 40px;justify-content:space-between;padding-top:40px;padding-bottom:48px}
 footer p{max-width:62ch}
+.tour{margin-top:40px}
+.steps{display:flex;flex-wrap:wrap;gap:0;border-bottom:2px solid var(--ink)}
+.steps button{display:flex;align-items:baseline;gap:10px;min-height:56px;padding:0 20px;border:0;background:none;color:var(--soft);font:700 17px Archivo,sans-serif;cursor:pointer;position:relative}
+.steps button i{font-style:normal;font:900 14px Archivo,sans-serif;color:var(--blue)}
+.steps button[aria-selected=true]{color:var(--ink)}.steps button[aria-selected=true]::after{content:"";position:absolute;left:0;right:0;bottom:-2px;height:5px;background:var(--fill)}
+.shot{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.2fr);gap:40px;align-items:center;padding-top:40px}
+@media(max-width:960px){.shot{grid-template-columns:minmax(0,1fr)}}
+.shot h3{font-size:clamp(24px,2.4vw,30px);font-stretch:112%;font-weight:800}
+.shot .txt p{margin-top:12px;color:var(--soft)}
+.app{background:var(--card);border:1px solid var(--line);box-shadow:0 30px 70px rgba(0,0,40,.16);font-size:14px;line-height:1.45;overflow:hidden}
+.app .top{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--fill);color:#fff;font:700 14px Archivo,sans-serif}
+.app .top small{margin-left:auto;font:600 12px "Source Sans 3",sans-serif;opacity:.85}
+.app .body{display:grid;grid-template-columns:170px minmax(0,1fr);min-height:420px}
+@media(max-width:640px){.app .body{grid-template-columns:minmax(0,1fr)}.app .side{display:none}}
+.app .side{border-right:1px solid var(--line);background:var(--grey);padding:12px;display:grid;gap:4px;align-content:start}
+.app .side b{font-size:11px;color:var(--soft);margin:8px 0 2px;text-transform:uppercase;letter-spacing:.05em}
+.app .side span{padding:7px 9px}.app .side .on{background:var(--card);border-left:3px solid var(--fill);font-weight:700}
+.app .main{padding:16px;display:grid;gap:12px;align-content:start}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:14px}
+@media(max-width:760px){.split{grid-template-columns:minmax(0,1fr)}}
+.bub{padding:10px 12px;background:var(--grey)}.bub.me{background:var(--fill);color:#fff;margin-left:18%}
+.bub small{display:block;font-size:11px;font-weight:700;opacity:.8;margin-bottom:3px}
+.screen{border:1px solid var(--line);background:var(--bg)}
+.screen .url{display:flex;gap:6px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line);font-size:12px;color:var(--soft);background:var(--grey)}
+.screen .url::before{content:"";width:8px;height:8px;background:var(--ok);border-radius:50%}
+.grid{width:100%;border-collapse:collapse;font-size:12.5px;min-width:0}
+.grid th,.grid td{border:1px solid var(--line);padding:5px 7px;text-align:left}
+.grid th{background:var(--grey);font:700 12px "Source Sans 3",sans-serif;border-bottom:1px solid var(--line)}
+.grid .new td{background:light-dark(#eef5ff,#1d2240);outline:2px solid var(--fill);outline-offset:-2px}
+.act2{display:grid;gap:6px}.act2 div{display:flex;justify-content:space-between;gap:10px;padding:7px 10px;border:1px solid var(--line);font-size:12.5px}
+.act2 em{font-style:normal;color:var(--soft);white-space:nowrap}
+.card{border:2px solid var(--red);background:light-dark(#fff6f5,#2a1418);padding:14px;display:grid;gap:10px}
+.card h4{margin:0;font:800 15px Archivo,sans-serif}
+.card dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:13px}.card dt{color:var(--soft)}.card dd{margin:0}
+.choices{display:flex;flex-wrap:wrap;gap:8px}.choices span{padding:8px 12px;font:700 13px Archivo,sans-serif;border:2px solid var(--blue);color:var(--blue)}
+.choices .p{background:var(--fill);color:#fff;border-color:var(--fill)}.choices .d{border-color:var(--line);color:var(--ink)}
+.rules{display:grid;gap:8px}.rules div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;padding:10px 12px;border:1px solid var(--line)}
+.rules code{grid-column:1;font:12.5px ui-monospace,Menlo,monospace;background:var(--grey);padding:3px 6px;overflow-wrap:anywhere}
+.rules .m{grid-row:1/3;grid-column:2;align-self:center;font:700 11px "Source Sans 3",sans-serif;padding:3px 8px;text-transform:uppercase}
+.m.en{background:light-dark(#b8fec9,#1f4a2c);color:light-dark(#18753c,#b8fec9)}.m.dr{background:light-dark(#fff2c2,#4a3c10);color:light-dark(#7a5a00,#ffe08a)}
+.bar2{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.bar2 span{padding:5px 10px;border:1px solid var(--line);font-size:12.5px}
+.bar2 .x{margin-left:auto;background:var(--fill);color:#fff;border-color:var(--fill);font-weight:700}
+.dec{font:800 11px Archivo,sans-serif;letter-spacing:.04em}.dec.ok{color:var(--ok)}.dec.no{color:var(--redink)}
+.login{max-width:360px;margin:30px auto;border:1px solid var(--line);padding:28px;display:grid;gap:14px;text-align:center;background:var(--bg)}
+.pcbtn{display:flex;align-items:center;justify-content:center;gap:10px;padding:12px;background:var(--fill);color:#fff;font:700 15px Archivo,sans-serif}
+.shotnote{margin-top:18px;font-size:14px;color:var(--soft)}
 </style>
 </head>
 <body>
 
 <nav aria-label="Navigation principale"><div class="in">
 <a class="logo" href="#top"><svg width="36" height="36" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" fill="#000091"/><path d="M8 20l4-10 3 6 3-6 4 10" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="23" cy="8" r="2.6" fill="#e1000f"/></svg>Escouade</a>
-<div class="links"><a href="#produit">Produit</a><a href="#cas">Cas d'usage</a><a href="#securite">Sécurité</a><a href="#rssi">RSSI</a><a href="#offre">Offre</a><a href="#faq">FAQ</a></div>
+<div class="links"><a href="#produit">Produit</a><a href="#visite">Visite</a><a href="#cas">Cas d'usage</a><a href="#securite">Sécurité</a><a href="#rssi">RSSI</a><a href="#offre">Offre</a><a href="#faq">FAQ</a></div>
 <a class="gh" href="https://github.com/yacineouadahi/escouade" rel="noopener"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>Code source</span></a>
 <a class="btn pri" href="#contact">Lancer un pilote</a>
 </div></nav>
 
 <header class="hero" id="top">
 <div class="copy">
-<div class="tags"><span>Logiciel libre</span><span>Hébergé chez vous</span><span>Albert · ProConnect</span></div>
+<div class="tags"><span>Fork souverain d'OpenBot</span><span>Hébergé chez vous</span><span>Albert · ProConnect</span></div>
 <h1>Un collègue IA pour chaque <em>agent public.</em></h1>
 <p class="lead">Il lit, cherche, rédige et remplit à la place de l'agent. Chaque action reçoit un visa avant d'être faite, et reste au registre. Rien ne quitte votre infrastructure.</p>
 <div class="row"><a class="btn pri" href="#contact">Lancer un pilote</a><a class="btn sec" href="#produit" style="color:var(--blue)">Voir comment il travaille</a></div>
@@ -220,10 +266,10 @@ footer p{max-width:62ch}
 </div></section>
 
 <section class="band"><div class="in">
-<span class="eyebrow">Le pari</span>
+<span class="eyebrow">D'où vient Escouade</span>
 <div class="bet">
-<h2>Le meilleur agent open source, <span>rendu souverain.</span></h2>
-<div class="side"><p>Pas des années de R&amp;D : une base complète et éprouvée, sous licence libre.</p><p>Notre travail, c'est ce qui manque pour l'État : <strong>souveraineté, sécurité, briques publiques.</strong></p></div>
+<h2>Un fork souverain <span>d'OpenBot.</span></h2>
+<div class="side"><p><strong>OpenBot</strong> est la plateforme open source d'agents IA publiée par CopilotKit. Nous repartons de sa dernière version entièrement libre, sous licence MIT : la passerelle, les règles d'action et le registre d'audit sont déjà là.</p><p>Notre travail, c'est ce qui manque pour l'État : <strong>télémétrie coupée, briques propriétaires remplacées, Albert et ProConnect branchés.</strong></p></div>
 </div>
 <div class="nums">
 <div><b>0</b><p>donnée envoyée hors de votre infrastructure, télémétrie coupée dans le code</p></div>
@@ -240,6 +286,74 @@ footer p{max-width:62ch}
 <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12"/><path d="M8 20h8M12 16v4"/></svg><h3>Le collègue IA agit</h3><p>Sur son propre poste isolé : navigateur, fichiers, outils. Les modèles tournent sur Albert.</p></div>
 <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg><h3>Chaque action a son visa</h3><p>Une règle l'autorise avant, le registre la garde après. Les actions sensibles attendent la validation de l'agent.</p></div>
 </div>
+</div></section>
+
+<section class="band" id="visite"><div class="in">
+<span class="eyebrow">Visite guidée</span>
+<h2>Concrètement, à l'écran.</h2>
+<div class="tour">
+<div class="steps" role="tablist" aria-label="Étapes de la visite">
+<button role="tab" aria-selected="true" aria-controls="v1" id="s1"><i>1</i>Se connecter</button>
+<button role="tab" aria-selected="false" aria-controls="v2" id="s2" tabindex="-1"><i>2</i>Confier une tâche</button>
+<button role="tab" aria-selected="false" aria-controls="v3" id="s3" tabindex="-1"><i>3</i>Valider</button>
+<button role="tab" aria-selected="false" aria-controls="v4" id="s4" tabindex="-1"><i>4</i>Encadrer</button>
+<button role="tab" aria-selected="false" aria-controls="v5" id="s5" tabindex="-1"><i>5</i>Contrôler</button>
+</div>
+
+<div class="shot" role="tabpanel" id="v1" aria-labelledby="s1">
+<div class="txt"><h3>L'agent se connecte avec son identité de travail</h3><p>Un clic sur ProConnect, l'agent passe par le portail de son ministère. Pas de nouveau compte, pas de nouveau mot de passe. Chaque action sera rattachée à son nom et à son administration.</p></div>
+<div class="app" aria-hidden="true"><div class="top">Escouade<small>escouade.ministere.local</small></div>
+<div class="main"><div class="login"><b style="font:800 20px Archivo,sans-serif">Se connecter à Escouade</b><p style="color:var(--soft)">Réservé aux agents de l'organisation.</p><span class="pcbtn">S'identifier avec ProConnect</span><p style="font-size:12px;color:var(--soft)">Vous serez redirigé vers le portail de votre administration.</p></div></div></div>
+</div>
+
+<div class="shot" role="tabpanel" id="v2" aria-labelledby="s2" hidden>
+<div class="txt"><h3>Il confie la tâche, le collègue IA travaille sous ses yeux</h3><p>À gauche, la conversation. À droite, l'écran du collègue IA : il ouvre le tableau de suivi et ajoute les dossiers de la semaine. En dessous, l'activité : ce qu'il a lu et enregistré, avec le nom et la taille des fichiers, jamais leur contenu.</p></div>
+<div class="app" aria-hidden="true"><div class="top">Escouade<small>Camille Martin · Préfecture</small></div>
+<div class="body"><div class="side"><b>Collègues IA</b><span>Courrier</span><span class="on">Suivi des subventions</span><span>Veille réglementaire</span><b>Récents</b><span>Dossiers semaine 48</span><span>Point comité</span></div>
+<div class="main"><div class="split">
+<div style="display:grid;gap:10px;align-content:start"><p class="bub me"><small>Camille</small>Ajoute au suivi les dossiers reçus cette semaine et signale les montants qui dépassent le plafond.</p><p class="bub"><small>Collègue IA · Albert</small>J'ai trouvé 3 nouveaux dossiers dans Fichiers. Je les ajoute au tableau. Le dossier n° 2026-118 dépasse le plafond de 15 000 € : je le signale en commentaire.</p></div>
+<div style="display:grid;gap:10px;align-content:start"><div class="screen"><div class="url">grist.ministere.local / Suivi subventions 2026</div>
+<div style="overflow-x:auto"><table class="grid"><thead><tr><th>Dossier</th><th>Association</th><th>Montant</th><th>État</th></tr></thead><tbody><tr><td>2026-116</td><td>Les Jardins partagés</td><td>4 200 €</td><td>Instruit</td></tr><tr><td>2026-117</td><td>Sport pour tous</td><td>8 900 €</td><td>Reçu</td></tr><tr class="new"><td>2026-118</td><td>Culture en région</td><td>18 500 €</td><td>Plafond dépassé</td></tr></tbody></table></div></div>
+<div class="act2"><div><span>Lu · dossiers-semaine-48.pdf</span><em>212 Ko</em></div><div><span>Modifié · Suivi subventions 2026</span><em>3 lignes</em></div></div></div>
+</div></div></div></div>
+</div>
+
+<div class="shot" role="tabpanel" id="v3" aria-labelledby="s3" hidden>
+<div class="txt"><h3>Avant une action sensible, il s'arrête et demande</h3><p>Envoyer, partager, supprimer, publier, payer : le collègue IA présente l'action en clair et attend. L'agent autorise une fois, pour la conversation ou toujours, ou refuse. La DSI peut imposer la validation à chaque fois.</p></div>
+<div class="app" aria-hidden="true"><div class="top">Escouade<small>Camille Martin · Préfecture</small></div>
+<div class="body"><div class="side"><b>Collègues IA</b><span class="on">Courrier</span><span>Suivi des subventions</span><span>Veille réglementaire</span></div>
+<div class="main"><p class="bub me"><small>Camille</small>Envoie le projet de réponse au cabinet pour relecture.</p><p class="bub"><small>Collègue IA · Albert</small>Le projet est prêt dans Docs. J'ai besoin de votre accord pour l'envoyer.</p>
+<div class="card"><h4>Envoyer un message</h4><dl><dt>À</dt><dd>cabinet@prefecture.example.fr</dd><dt>Objet</dt><dd>Projet de réponse, courrier de la mairie de Pau</dd><dt>Pièce jointe</dt><dd>reponse-mairie-pau.docx · 34 Ko</dd></dl>
+<div class="choices"><span class="p">Autoriser une fois</span><span>Pour cette conversation</span><span>Toujours ici</span><span class="d">Refuser</span></div></div>
+</div></div></div>
+</div>
+
+<div class="shot" role="tabpanel" id="v4" aria-labelledby="s4" hidden>
+<div class="txt"><h3>La DSI écrit les règles, une fois pour toute l'organisation</h3><p>Chaque règle est une expression lisible, testée d'abord en mode essai sur l'activité réelle, puis appliquée. Sans règle d'autorisation, rien n'est permis ; une règle mal écrite refuse.</p></div>
+<div class="app" aria-hidden="true"><div class="top">Escouade · Administration<small>Règles d'action</small></div>
+<div class="body"><div class="side"><b>Administration</b><span>Personnes</span><span>Validations</span><span class="on">Règles d'action</span><span>Registre</span><span>Modèles</span></div>
+<div class="main"><div class="rules">
+<div><b>Pas de terminal pour les tâches programmées</b><code>initiator.kind == "routine" &amp;&amp; intent == "run_command"</code><span class="m en">Appliquée</span></div>
+<div><b>Aucun fichier de secrets</b><code>file.extension == "env" || file.path.startsWith("credentials/")</code><span class="m en">Appliquée</span></div>
+<div><b>Messagerie : domaines de l'organisation seulement</b><code>mcp.tool == "envoyer" &amp;&amp; !recipient.endsWith("@prefecture.example.fr")</code><span class="m dr">Essai</span></div>
+<div><b>Navigation limitée aux sites de l'État</b><code>intent == "navigate" &amp;&amp; !page.host.endsWith(".gouv.fr")</code><span class="m dr">Essai</span></div>
+</div></div></div></div>
+</div>
+
+<div class="shot" role="tabpanel" id="v5" aria-labelledby="s5" hidden>
+<div class="txt"><h3>Le RSSI retrouve tout, et l'exporte</h3><p>Chaque action est datée, attribuée à un agent et à un collègue IA, avec la décision et la règle en cause. Le registre ne peut être ni modifié ni effacé, et s'exporte en CSV ou en JSON.</p></div>
+<div class="app" aria-hidden="true"><div class="top">Escouade · Administration<small>Registre d'audit</small></div>
+<div class="body"><div class="side"><b>Administration</b><span>Personnes</span><span>Validations</span><span>Règles d'action</span><span class="on">Registre</span></div>
+<div class="main"><div class="bar2"><span>Aujourd'hui</span><span>Toutes décisions</span><span>Collègue IA : Courrier</span><span class="x">Exporter en CSV</span></div>
+<div style="overflow-x:auto"><table class="grid"><thead><tr><th>Heure</th><th>Agent</th><th>Action</th><th>Décision</th><th>Règle</th></tr></thead><tbody>
+<tr><td>09:41</td><td>C. Martin</td><td>Lire courrier-pau.pdf</td><td><span class="dec ok">AUTORISÉ</span></td><td>lecture</td></tr>
+<tr><td>09:42</td><td>C. Martin</td><td>Écrire reponse-mairie-pau.docx</td><td><span class="dec ok">AUTORISÉ</span></td><td>rédaction</td></tr>
+<tr><td>09:43</td><td>C. Martin</td><td>Envoyer à cabinet@…</td><td><span class="dec ok">VALIDÉ PAR L'AGENT</span></td><td>envoi</td></tr>
+<tr><td>09:47</td><td>C. Martin</td><td>Ouvrir un terminal</td><td><span class="dec no">REFUSÉ</span></td><td>pas de terminal</td></tr>
+</tbody></table></div></div></div></div>
+</div>
+</div>
+<p class="shotnote">Maquettes de l'interface cible, sur un exemple fictif. L'interface française arrive avec le lot 5.</p>
 </div></section>
 
 <section class="band" id="cas"><div class="in">
@@ -357,7 +471,11 @@ const rows=[
 ['Identité des agents','ProConnect','Entra ID','SSO SAML','SSO SAML'],
 ['Modèles','Albert, ou toute instance compatible','Choisis par Microsoft','OpenAI','Mistral'],
 ['Prix','Logiciel gratuit, accompagnement sur devis','26 € par utilisateur et par mois, en plus de Microsoft 365','Sur devis','Sur devis']];
-const faq=[['Est-ce vraiment gratuit ?','Oui, le logiciel est libre. Vous payez seulement si vous souhaitez être accompagnés : pilote, déploiement, exploitation, support.'],['Où sont les données ?','Là où vous installez Escouade : votre datacenter ou un cloud qualifié SecNumCloud. Les modèles sont appelés sur Albert ou sur une instance que vous hébergez.'],['Quels modèles utilise-t-il ?','Ceux d\'Albert par défaut. Toute autre instance compatible peut être branchée si votre doctrine le permet.'],['Faut-il une homologation ?','Oui, comme tout service numérique de l\'État. Escouade est conçu pour : refus par défaut, registre, réseau fermé. Le dossier type fait partie de la feuille de route.'],['Le collègue IA peut-il agir seul ?','Uniquement dans le cadre des règles que vous écrivez. Les actions sensibles attendent toujours la validation de l\'agent.'],['Peut-on lire le code ?','Oui. Le dépôt est privé pendant la phase pilote, et l\'accès est ouvert sur demande à vos équipes techniques et à votre RSSI.'],['Qui est derrière Escouade ?','WeValue, cabinet qui accompagne ministères, opérateurs et collectivités dans leur transformation. Escouade s\'appuie sur OpenBot, logiciel libre.']];
+const faq=[['Est-ce vraiment gratuit ?','Oui, le logiciel est libre. Vous payez seulement si vous souhaitez être accompagnés : pilote, déploiement, exploitation, support.'],['Où sont les données ?','Là où vous installez Escouade : votre datacenter ou un cloud qualifié SecNumCloud. Les modèles sont appelés sur Albert ou sur une instance que vous hébergez.'],['Quels modèles utilise-t-il ?','Ceux d\'Albert par défaut. Toute autre instance compatible peut être branchée si votre doctrine le permet.'],['Faut-il une homologation ?','Oui, comme tout service numérique de l\'État. Escouade est conçu pour : refus par défaut, registre, réseau fermé. Le dossier type fait partie de la feuille de route.'],['Le collègue IA peut-il agir seul ?','Uniquement dans le cadre des règles que vous écrivez. Les actions sensibles attendent toujours la validation de l\'agent.'],['Peut-on lire le code ?','Oui. Le dépôt est privé pendant la phase pilote, et l\'accès est ouvert sur demande à vos équipes techniques et à votre RSSI.'],['Qu\'est-ce qu\'OpenBot ?','La plateforme open source d\'agents IA publiée par CopilotKit. Escouade en est un fork : nous reprenons sa dernière version entièrement libre (licence MIT) et la rendons souveraine.'],['Qui est derrière Escouade ?','WeValue, cabinet qui accompagne ministères, opérateurs et collectivités dans leur transformation.']];
+const st=document.querySelector('.steps'),pans=[...document.querySelectorAll('.shot')];
+const go=i=>{[...st.children].forEach((b,j)=>{b.setAttribute('aria-selected',j===i);b.tabIndex=j===i?0:-1});pans.forEach((p,j)=>p.hidden=j!==i)};
+st.addEventListener('click',e=>{const b=e.target.closest('button');if(b)go([...st.children].indexOf(b))});
+st.addEventListener('keydown',e=>{const bs=[...st.children],i=bs.indexOf(document.activeElement);if(i<0)return;const k=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(!k)return;e.preventDefault();const n=(i+k+bs.length)%bs.length;bs[n].focus();go(n)});
 const tabs=document.querySelector('.tabs'),panel=document.getElementById('case');
 tabs.innerHTML=cases.map((c,i)=>`<button role="tab" id="t${i}" aria-controls="case" aria-selected="${i===0}">${esc(c.t)}</button>`).join('');
 const show=i=>{const c=cases[i];tabs.querySelectorAll('button').forEach((b,j)=>{b.setAttribute('aria-selected',j===i);b.tabIndex=j===i?0:-1});panel.setAttribute('aria-labelledby','t'+i);
