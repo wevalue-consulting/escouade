@@ -181,6 +181,36 @@ details p{padding:0 0 22px;color:var(--soft);max-width:70ch}
 footer{background:var(--bg);color:var(--soft);font-size:15px;border-top:4px solid var(--fill)}
 footer .in{display:flex;flex-wrap:wrap;gap:16px 40px;justify-content:space-between;padding-top:40px;padding-bottom:48px}
 footer p{max-width:62ch}
+.team{position:relative;z-index:1;width:100%;max-width:640px;background:var(--card);color:var(--ink);box-shadow:0 40px 90px rgba(0,0,40,.55)}
+.team-top{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.team-top b{font:800 16px Archivo,sans-serif;font-stretch:112%;color:var(--blue)}.team-top small{margin-left:auto;color:var(--soft);font-size:12px}
+.team-body{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:440px}
+@media(max-width:620px){.team-body{grid-template-columns:minmax(0,1fr)}.roster{flex-direction:row!important;overflow-x:auto;border-right:0!important;border-bottom:1px solid var(--line)}.roster button{min-width:150px}}
+.roster{display:flex;flex-direction:column;gap:2px;padding:8px;border-right:1px solid var(--line);background:var(--grey)}
+.roster button{display:grid;grid-template-columns:40px minmax(0,1fr);gap:2px 10px;align-items:center;text-align:left;padding:8px;border:0;background:none;color:var(--ink);cursor:pointer;font:inherit}
+.roster button[aria-selected=true]{background:var(--card);box-shadow:inset 3px 0 0 var(--fill)}
+.roster button .av{grid-row:span 2;width:40px;height:40px}
+.roster b{font:700 13px "Source Sans 3",sans-serif}.roster em{font-style:normal;font-size:12px;color:var(--soft);display:flex;align-items:center;gap:5px}
+.dot{width:7px;height:7px;border-radius:50%;flex:none}.dot.working{background:#1f8d49}.dot.thinking{background:#6a6af4}.dot.waiting{background:var(--red)}.dot.done{background:var(--soft)}
+.desk{padding:16px;display:grid;gap:12px;align-content:start}
+.desk-h{display:flex;gap:12px;align-items:center}.desk-h .av{width:56px;height:56px;flex:none}
+.desk-h b{display:block;font:800 17px Archivo,sans-serif;font-stretch:108%}.desk-h small{color:var(--soft);font-size:13px}
+.desk .ask{margin:0}
+.desk .lines{padding:0}
+.av{display:block;overflow:visible}
+.av .eyes{transform-origin:24px 23px;animation:blink 4.2s infinite}
+@keyframes blink{0%,94%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+.av.working .pup{animation:scan 1.8s ease-in-out infinite}
+@keyframes scan{0%,100%{transform:translateX(-1.8px)}50%{transform:translateX(1.8px)}}
+.av.thinking .pup{transform:translate(1.4px,-1.8px)}
+.av.thinking .think circle{animation:bub 1.4s ease-in-out infinite}.av.thinking .think circle:nth-child(2){animation-delay:.2s}.av.thinking .think circle:nth-child(3){animation-delay:.4s}
+@keyframes bub{0%,100%{opacity:.25}50%{opacity:1}}
+.av.waiting .badge{animation:pulse 1.2s ease-in-out infinite;transform-origin:41px 8px}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.18)}}
+.av .think,.av .badge,.av .ok{display:none}.av.thinking .think,.av.waiting .badge,.av.done .ok{display:inline}
+@media(prefers-reduced-motion:reduce){.av *{animation:none!important}}
+.app .side span[data-av]{display:flex;align-items:center;gap:8px}.app .side span[data-av] .av{width:22px;height:22px;flex:none}
+.bub small{display:flex!important;align-items:center;gap:6px}.bub small .av{width:18px;height:18px}
 .tour{margin-top:40px}
 .steps{display:flex;flex-wrap:wrap;gap:0;border-bottom:2px solid var(--ink)}
 .steps button{display:flex;align-items:baseline;gap:10px;min-height:56px;padding:0 20px;border:0;background:none;color:var(--soft);font:700 17px Archivo,sans-serif;cursor:pointer;position:relative}
@@ -246,8 +276,15 @@ footer p{max-width:62ch}
 <div class="row"><a class="btn pri" href="#visite">Découvrir l'interface</a><a class="btn sec" href="#contact" style="color:var(--blue)">Contact</a></div>
 </div>
 <div class="panel">
-<div class="reg" role="img" aria-label="Registre d'un collègue IA : lire le courrier, chercher le dossier et rédiger le projet sont autorisés ; l'envoi au cabinet attend le visa de l'agent.">
-<header><b>Registre des actions</b><small>Collègue IA · Courrier</small></header>
+<div class="team" role="region" aria-label="Aperçu : l'équipe de collègues IA d'un service et l'état de chacun">
+<div class="team-top"><b>Escouade</b><small>Préfecture · Bureau des subventions</small></div>
+<div class="team-body">
+<div class="roster" role="tablist" aria-label="Collègues IA"></div>
+<div class="desk" id="desk" role="tabpanel"></div>
+</div>
+</div>
+</div>
+</header>
 <p class="ask"><small>Camille, préfecture · connectée avec ProConnect</small>Prépare la réponse au courrier du maire de Pau et transmets-la au cabinet.</p>
 <ol class="lines reveal">
 <li><time>09:41</time><span>Lire le courrier dans Fichiers</span><span class="st ok">AUTORISÉ</span></li>
@@ -309,9 +346,9 @@ footer p{max-width:62ch}
 <div class="shot" role="tabpanel" id="v2" aria-labelledby="s2" hidden>
 <div class="txt"><h3>Il confie la tâche, le collègue IA travaille sous ses yeux</h3><p>À gauche, la conversation. À droite, l'écran du collègue IA : il ouvre le tableau de suivi et ajoute les dossiers de la semaine. En dessous, l'activité : ce qu'il a lu et enregistré, avec le nom et la taille des fichiers, jamais leur contenu.</p></div>
 <div class="app" aria-hidden="true"><div class="top">Escouade<small>Camille Martin · Préfecture</small></div>
-<div class="body"><div class="side"><b>Collègues IA</b><span>Courrier</span><span class="on">Suivi des subventions</span><span>Veille réglementaire</span><b>Récents</b><span>Dossiers semaine 48</span><span>Point comité</span></div>
+<div class="body"><div class="side"><b>Collègues IA</b><span data-av="0">Courrier</span><span class="on" data-av="1">Subventions</span><span data-av="2">Veille</span><b>Récents</b><span>Dossiers semaine 48</span><span>Point comité</span></div>
 <div class="main"><div class="split">
-<div style="display:grid;gap:10px;align-content:start"><p class="bub me"><small>Camille</small>Ajoute au suivi les dossiers reçus cette semaine et signale les montants qui dépassent le plafond.</p><p class="bub"><small>Collègue IA · Albert</small>J'ai trouvé 3 nouveaux dossiers dans Fichiers. Je les ajoute au tableau. Le dossier n° 2026-118 dépasse le plafond de 15 000 € : je le signale en commentaire.</p></div>
+<div style="display:grid;gap:10px;align-content:start"><p class="bub me"><small>Camille</small>Ajoute au suivi les dossiers reçus cette semaine et signale les montants qui dépassent le plafond.</p><p class="bub"><small data-avs="1">Subventions · Albert</small>J'ai trouvé 3 nouveaux dossiers dans Fichiers. Je les ajoute au tableau. Le dossier n° 2026-118 dépasse le plafond de 15 000 € : je le signale en commentaire.</p></div>
 <div style="display:grid;gap:10px;align-content:start"><div class="screen"><div class="url">grist.ministere.local / Suivi subventions 2026</div>
 <div style="overflow-x:auto"><table class="grid"><thead><tr><th>Dossier</th><th>Association</th><th>Montant</th><th>État</th></tr></thead><tbody><tr><td>2026-116</td><td>Les Jardins partagés</td><td>4 200 €</td><td>Instruit</td></tr><tr><td>2026-117</td><td>Sport pour tous</td><td>8 900 €</td><td>Reçu</td></tr><tr class="new"><td>2026-118</td><td>Culture en région</td><td>18 500 €</td><td>Plafond dépassé</td></tr></tbody></table></div></div>
 <div class="act2"><div><span>Lu · dossiers-semaine-48.pdf</span><em>212 Ko</em></div><div><span>Modifié · Suivi subventions 2026</span><em>3 lignes</em></div></div></div>
@@ -321,8 +358,8 @@ footer p{max-width:62ch}
 <div class="shot" role="tabpanel" id="v3" aria-labelledby="s3" hidden>
 <div class="txt"><h3>Avant une action sensible, il s'arrête et demande</h3><p>Envoyer, partager, supprimer, publier, payer : le collègue IA présente l'action en clair et attend. L'agent autorise une fois, pour la conversation ou toujours, ou refuse. La DSI peut imposer la validation à chaque fois.</p></div>
 <div class="app" aria-hidden="true"><div class="top">Escouade<small>Camille Martin · Préfecture</small></div>
-<div class="body"><div class="side"><b>Collègues IA</b><span class="on">Courrier</span><span>Suivi des subventions</span><span>Veille réglementaire</span></div>
-<div class="main"><p class="bub me"><small>Camille</small>Envoie le projet de réponse au cabinet pour relecture.</p><p class="bub"><small>Collègue IA · Albert</small>Le projet est prêt dans Docs. J'ai besoin de votre accord pour l'envoyer.</p>
+<div class="body"><div class="side"><b>Collègues IA</b><span class="on" data-av="0">Courrier</span><span data-av="1">Subventions</span><span data-av="2">Veille</span></div>
+<div class="main"><p class="bub me"><small>Camille</small>Envoie le projet de réponse au cabinet pour relecture.</p><p class="bub"><small data-avs="0">Courrier · Albert</small>Le projet est prêt dans Docs. J'ai besoin de votre accord pour l'envoyer.</p>
 <div class="card"><h4>Envoyer un message</h4><dl><dt>À</dt><dd>cabinet@prefecture.example.fr</dd><dt>Objet</dt><dd>Projet de réponse, courrier de la mairie de Pau</dd><dt>Pièce jointe</dt><dd>reponse-mairie-pau.docx · 34 Ko</dd></dl>
 <div class="choices"><span class="p">Autoriser une fois</span><span>Pour cette conversation</span><span>Toujours ici</span><span class="d">Refuser</span></div></div>
 </div></div></div>
@@ -472,6 +509,22 @@ const rows=[
 ['Modèles','Albert, ou toute instance compatible','Choisis par Microsoft','OpenAI','Mistral'],
 ['Prix','Logiciel gratuit, accompagnement sur devis','26 € par utilisateur et par mois, en plus de Microsoft 365','Sur devis','Sur devis']];
 const faq=[['Le logiciel est-il gratuit ?','Oui, le logiciel est libre. Seul l\'accompagnement est facturé : pilote, déploiement, exploitation, support.'],['Où sont les données ?','Dans l\'infrastructure où Escouade est installé : centre de données de l\'administration ou cloud qualifié SecNumCloud. Les modèles sont appelés sur Albert ou sur une instance hébergée par l\'administration.'],['Quels modèles sont utilisés ?','Ceux d\'Albert par défaut. Toute autre instance compatible peut être utilisée si la doctrine de l\'administration le permet.'],['Une homologation est-elle nécessaire ?','Oui, comme pour tout service numérique de l\'État. Escouade est conçu en ce sens : refus par défaut, registre, réseau fermé. Un dossier d\'homologation type figure à la feuille de route.'],['Le collègue IA peut-il agir seul ?','Uniquement dans le cadre des règles définies par l\'administration. Les actions sensibles sont toujours soumises à la validation de l\'agent.'],['Le code est-il consultable ?','Oui. Le dépôt est privé pendant la phase pilote ; l\'accès est ouvert sur demande aux équipes techniques et aux RSSI des administrations.'],['Qu\'est-ce qu\'OpenBot ?','La plateforme open source d\'agents IA publiée par CopilotKit. Escouade en est un fork : nous reprenons sa dernière version entièrement libre (licence MIT) et la rendons souveraine.'],['Qui est derrière Escouade ?','WeValue, cabinet qui accompagne ministères, opérateurs et collectivités dans leur transformation.']];
+const AG=[
+{n:'Courrier',r:'Réponses aux courriers',c:'#000091',acc:'ant',st:'waiting',lab:'Attend une validation',ask:'Prépare la réponse au courrier du maire de Pau et transmets-la au cabinet.',who:'Camille',l:[['09:41','Lire le courrier dans Fichiers','ok'],['09:41','Retrouver le dossier dans Grist','ok'],['09:42','Rédiger le projet dans Docs','ok'],['09:43','Envoyer au cabinet','no']]},
+{n:'Subventions',r:'Suivi des dossiers',c:'#1f8d49',acc:'glasses',st:'working',lab:'Travaille · tableau de suivi',ask:'Ajoute au suivi les dossiers reçus cette semaine.',who:'Camille',l:[['10:02','Lire dossiers-semaine-48.pdf','ok'],['10:03','Ajouter 3 lignes dans Grist','ok'],['10:03','Signaler le dossier 2026-118','ok']]},
+{n:'Veille',r:'Veille réglementaire',c:'#6a6af4',acc:'cap',st:'thinking',lab:'Réfléchit · 4 sources',ask:'Quels textes publiés cette semaine concernent les subventions aux associations ?',who:'Karim',l:[['10:05','Rechercher dans les collections Albert','ok'],['10:05','Lire deux textes publiés cette semaine','ok']]},
+{n:'Accueil',r:'Arrivée des agents',c:'#a94645',acc:'bow',st:'done',lab:'Terminé · dossier prêt',ask:'Prépare l\'arrivée de Nora lundi au bureau des marchés.',who:'Sophie',l:[['08:30','Assembler le dossier d\'accueil','ok'],['08:31','Préparer les demandes d\'accès','ok']]}];
+const ACC={ant:c=>`<path d="M24 7V1.5" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="1.5" r="2.6" fill="#e1000f"/>`,glasses:()=>'<g fill="none" stroke="#fff" stroke-width="1.6"><rect x="12.5" y="18.5" width="11" height="9" rx="3"/><rect x="24.5" y="18.5" width="11" height="9" rx="3"/><path d="M23.5 22h1"/></g>',cap:()=>'<path d="M7 15q17-15 34 0z" fill="#000091"/><path d="M33 13.5h11" stroke="#000091" stroke-width="3" stroke-linecap="round"/>',bow:()=>'<path d="M18 39l6 3.5-6 3.5zM30 39l-6 3.5 6 3.5z" fill="#141428"/><circle cx="24" cy="42.5" r="1.6" fill="#141428"/>'};
+const avatar=(i,st)=>{const a=AG[i],s2=st||a.st,happy=s2==='done';return `<svg class="av ${s2}" viewBox="0 0 48 48" aria-hidden="true"><rect x="4" y="6" width="40" height="36" rx="12" fill="${a.c}"/>${ACC[a.acc](a.c)}<g class="eyes"><ellipse cx="18" cy="23" rx="3.4" ry="${s2==='waiting'?5:4.2}" fill="#fff"/><ellipse cx="30" cy="23" rx="3.4" ry="${s2==='waiting'?5:4.2}" fill="#fff"/><g class="pup"><circle cx="18" cy="24" r="1.9" fill="#141428"/><circle cx="30" cy="24" r="1.9" fill="#141428"/></g></g><path d="${happy?'M17 32q7 6 14 0':'M19 33q5 2.5 10 0'}" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round"/><g class="think" fill="#8a8aa0"><circle cx="38" cy="4" r="1.6"/><circle cx="42.5" cy="3" r="1.6"/><circle cx="47" cy="2" r="1.6"/></g><g class="badge"><circle cx="41" cy="8" r="6" fill="#e1000f" stroke="#fff" stroke-width="1.5"/><path d="M41 5v3.6M41 10.6v.1" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></g><g class="ok"><circle cx="41" cy="8" r="6" fill="#18753c" stroke="#fff" stroke-width="1.5"/><path d="M38.4 8.2l1.8 1.8 3.4-3.6" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/></g></svg>`};
+const ros=document.querySelector('.roster'),desk=document.getElementById('desk');
+ros.innerHTML=AG.map((a,i)=>`<button role="tab" aria-selected="${i===0}" tabindex="${i===0?0:-1}" aria-controls="desk">${avatar(i)}<b>${esc(a.n)}</b><em><span class="dot ${a.st}"></span>${esc(a.lab)}</em></button>`).join('');
+const pick=i=>{const a=AG[i];[...ros.children].forEach((b,j)=>{b.setAttribute('aria-selected',j===i);b.tabIndex=j===i?0:-1});
+desk.innerHTML=`<div class="desk-h">${avatar(i)}<div><b>${esc(a.n)}</b><small>${esc(a.r)} · ${esc(a.lab)}</small></div></div><p class="ask"><small>${esc(a.who)} · ProConnect</small>${esc(a.ask)}</p><ol class="lines reveal">${a.l.map(([t,x,k])=>`<li class="${k==='no'?'wait':''}"><time>${t}</time><span>${esc(x)}</span><span class="st ${k}">${k==='no'?'VISA REQUIS':'AUTORISÉ'}</span></li>`).join('')}</ol>${a.st==='waiting'?'<div class="decide" style="padding:0"><span class="y">Valider</span><span class="n">Refuser</span></div>':''}`};
+ros.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick([...ros.children].indexOf(b))});
+ros.addEventListener('keydown',e=>{const bs=[...ros.children],i=bs.indexOf(document.activeElement);if(i<0)return;const k=(e.key==='ArrowDown'||e.key==='ArrowRight')?1:(e.key==='ArrowUp'||e.key==='ArrowLeft')?-1:0;if(!k)return;e.preventDefault();const n=(i+k+bs.length)%bs.length;bs[n].focus();pick(n)});
+pick(0);
+document.querySelectorAll('[data-av]').forEach(el=>el.insertAdjacentHTML('afterbegin',avatar(+el.dataset.av,'idle')));
+document.querySelectorAll('[data-avs]').forEach(el=>el.insertAdjacentHTML('afterbegin',avatar(+el.dataset.avs,'idle')));
 const st=document.querySelector('.steps'),pans=[...document.querySelectorAll('.shot')];
 const go=i=>{[...st.children].forEach((b,j)=>{b.setAttribute('aria-selected',j===i);b.tabIndex=j===i?0:-1});pans.forEach((p,j)=>p.hidden=j!==i)};
 st.addEventListener('click',e=>{const b=e.target.closest('button');if(b)go([...st.children].indexOf(b))});
