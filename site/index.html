@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Escouade · IA souveraine</title>
-<meta name="description" content="Escouade, par WeValue : des collègues IA souverains pour les agents publics. Hébergés chez vous, branchés sur Albert et ProConnect, chaque action autorisée et tracée. Logiciel libre.">
+<meta name="description" content="Escouade, par WeValue : des collègues IA souverains pour les agents publics. Hébergés dans l'infrastructure de l'administration, intégrés à Albert et ProConnect, chaque action autorisée et tracée. Logiciel libre.">
 <!-- URL publique du site : à remplacer partout ici si le domaine change (canonical, og:url, og:image, JSON-LD, sitemap.xml, robots.txt). -->
 <link rel="canonical" href="https://escouade.vercel.app/">
 <meta name="robots" content="index, follow, max-image-preview:large">
@@ -16,7 +16,7 @@
 <meta property="og:locale" content="fr_FR">
 <meta property="og:site_name" content="Escouade">
 <meta property="og:title" content="Escouade · Un collègue IA pour chaque agent public">
-<meta property="og:description" content="IA souveraine pour l'action publique : hébergée chez vous, branchée sur Albert et ProConnect, chaque action autorisée et tracée.">
+<meta property="og:description" content="IA souveraine pour l'action publique : hébergée dans l'infrastructure de l'administration, intégrée à Albert et ProConnect, chaque action autorisée et tracée.">
 <meta property="og:url" content="https://escouade.vercel.app/">
 <meta property="og:image" content="https://escouade.vercel.app/og.png">
 <meta property="og:image:width" content="1200">
@@ -29,11 +29,11 @@
 <script type="application/ld+json">
 {"@context":"https://schema.org","@graph":[
 {"@type":"Organization","@id":"https://wevalue.consulting/#org","name":"WeValue Consulting","url":"https://wevalue.consulting","address":{"@type":"PostalAddress","streetAddress":"29 rue de Cronstadt","postalCode":"75015","addressLocality":"Paris","addressCountry":"FR"}},
-{"@type":"SoftwareApplication","name":"Escouade","applicationCategory":"BusinessApplication","operatingSystem":"Linux, Kubernetes","inLanguage":"fr","description":"Des collègues IA souverains pour les agents publics : hébergés chez vous, branchés sur Albert et ProConnect, chaque action autorisée et tracée.","url":"https://escouade.vercel.app/","codeRepository":"https://github.com/yacineouadahi/escouade","publisher":{"@id":"https://wevalue.consulting/#org"},"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR","description":"Logiciel libre ; accompagnement sur devis"}},
+{"@type":"SoftwareApplication","name":"Escouade","applicationCategory":"BusinessApplication","operatingSystem":"Linux, Kubernetes","inLanguage":"fr","description":"Des collègues IA souverains pour les agents publics : hébergés dans l'infrastructure de l'administration, branchés sur Albert et ProConnect, chaque action autorisée et tracée.","url":"https://escouade.vercel.app/","codeRepository":"https://github.com/yacineouadahi/escouade","publisher":{"@id":"https://wevalue.consulting/#org"},"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR","description":"Logiciel libre ; accompagnement sur devis"}},
 {"@type":"FAQPage","mainEntity":[
-{"@type":"Question","name":"Est-ce vraiment gratuit ?","acceptedAnswer":{"@type":"Answer","text":"Oui, le logiciel est libre. Vous payez seulement si vous souhaitez être accompagnés : pilote, déploiement, exploitation, support."}},
-{"@type":"Question","name":"Où sont les données ?","acceptedAnswer":{"@type":"Answer","text":"Là où vous installez Escouade : votre datacenter ou un cloud qualifié SecNumCloud."}},
-{"@type":"Question","name":"Quels modèles utilise-t-il ?","acceptedAnswer":{"@type":"Answer","text":"Ceux d'Albert par défaut. Toute autre instance compatible peut être branchée si votre doctrine le permet."}}]}
+{"@type":"Question","name":"Est-ce vraiment gratuit ?","acceptedAnswer":{"@type":"Answer","text":"Oui, le logiciel est libre. Seul l'accompagnement est facturé : pilote, déploiement, exploitation, support."}},
+{"@type":"Question","name":"Où sont les données ?","acceptedAnswer":{"@type":"Answer","text":"Dans l'infrastructure où Escouade est installé : centre de données de l'administration ou cloud qualifié SecNumCloud."}},
+{"@type":"Question","name":"Quels modèles utilise-t-il ?","acceptedAnswer":{"@type":"Answer","text":"Ceux d'Albert par défaut. Toute autre instance compatible peut être utilisée si la doctrine de l'administration le permet."}}]}
 ]}
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -235,15 +235,15 @@ footer p{max-width:62ch}
 <a class="logo" href="#top"><svg width="36" height="36" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" fill="#000091"/><path d="M8 20l4-10 3 6 3-6 4 10" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="23" cy="8" r="2.6" fill="#e1000f"/></svg>Escouade</a>
 <div class="links"><a href="#produit">Produit</a><a href="#visite">Visite</a><a href="#cas">Cas d'usage</a><a href="#securite">Sécurité</a><a href="#rssi">RSSI</a><a href="#offre">Offre</a><a href="#faq">FAQ</a></div>
 <a class="gh" href="https://github.com/yacineouadahi/escouade" rel="noopener"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>Code source</span></a>
-<a class="btn pri" href="#contact">Lancer un pilote</a>
+<a class="btn pri" href="#contact">Contact</a>
 </div></nav>
 
 <header class="hero" id="top">
 <div class="copy">
-<div class="tags"><span>Fork souverain d'OpenBot</span><span>Hébergé chez vous</span><span>Albert · ProConnect</span></div>
-<h1>Un collègue IA pour chaque <em>agent public.</em></h1>
-<p class="lead">Il lit, cherche, rédige et remplit à la place de l'agent. Chaque action reçoit un visa avant d'être faite, et reste au registre. Rien ne quitte votre infrastructure.</p>
-<div class="row"><a class="btn pri" href="#contact">Lancer un pilote</a><a class="btn sec" href="#produit" style="color:var(--blue)">Voir comment il travaille</a></div>
+<div class="tags"><span>Fork souverain d'OpenBot</span><span>Hébergement souverain</span><span>Albert · ProConnect</span></div>
+<h1>Des collègues IA pour les <em>agents publics.</em></h1>
+<p class="lead">Escouade met à la disposition des agents publics des collègues IA qui recherchent, lisent, rédigent et mettent à jour leurs outils de travail. Chaque action est autorisée avant exécution et consignée dans un registre. Les données restent dans l'infrastructure de l'administration.</p>
+<div class="row"><a class="btn pri" href="#visite">Découvrir l'interface</a><a class="btn sec" href="#contact" style="color:var(--blue)">Contact</a></div>
 </div>
 <div class="panel">
 <div class="reg" role="img" aria-label="Registre d'un collègue IA : lire le courrier, chercher le dossier et rédiger le projet sont autorisés ; l'envoi au cabinet attend le visa de l'agent.">
@@ -269,28 +269,28 @@ footer p{max-width:62ch}
 <span class="eyebrow">D'où vient Escouade</span>
 <div class="bet">
 <h2>Un fork souverain <span>d'OpenBot.</span></h2>
-<div class="side"><p><strong>OpenBot</strong> est la plateforme open source d'agents IA publiée par CopilotKit. Nous repartons de sa dernière version entièrement libre, sous licence MIT : la passerelle, les règles d'action et le registre d'audit sont déjà là.</p><p>Notre travail, c'est ce qui manque pour l'État : <strong>télémétrie coupée, briques propriétaires remplacées, Albert et ProConnect branchés.</strong></p></div>
+<div class="side"><p><strong>OpenBot</strong> est la plateforme open source d'agents IA publiée par CopilotKit. Nous repartons de sa dernière version entièrement libre, sous licence MIT : la passerelle, les règles d'action et le registre d'audit sont déjà là.</p><p>Le fork ajoute ce qu'exige un déploiement dans l'État : <strong>suppression de la télémétrie, remplacement des briques propriétaires, intégration d'Albert et de ProConnect.</strong></p></div>
 </div>
 <div class="nums">
-<div><b>0</b><p>donnée envoyée hors de votre infrastructure, télémétrie coupée dans le code</p></div>
-<div><b>100 %</b><p>des actions passées à une règle avant d'être exécutées</p></div>
-<div><b>0 €</b><p>de licence : le code est libre, vous payez l'accompagnement si vous le souhaitez</p></div>
+<div><b>0</b><p>donnée transmise hors de l'infrastructure de l'administration ; télémétrie supprimée du code</p></div>
+<div><b>100 %</b><p>des actions soumises à une règle avant exécution</p></div>
+<div><b>0 €</b><p>de licence : logiciel libre, accompagnement proposé séparément</p></div>
 </div>
 </div></section>
 
 <section class="band" id="produit" style="background:var(--grey)"><div class="in">
 <span class="eyebrow">Le produit</span>
-<h2>Pas un chatbot de plus. Un collègue qui agit, sous contrôle.</h2>
+<h2>Un assistant qui agit dans les outils, sous contrôle.</h2>
 <div class="flow">
-<div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><h3>L'agent demande</h3><p>En langage courant, depuis son navigateur. Il se connecte avec ProConnect, sans nouveau compte.</p></div>
-<div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12"/><path d="M8 20h8M12 16v4"/></svg><h3>Le collègue IA agit</h3><p>Sur son propre poste isolé : navigateur, fichiers, outils. Les modèles tournent sur Albert.</p></div>
-<div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg><h3>Chaque action a son visa</h3><p>Une règle l'autorise avant, le registre la garde après. Les actions sensibles attendent la validation de l'agent.</p></div>
+<div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><h3>L'agent formule sa demande</h3><p>En langage courant, depuis son navigateur, après connexion par ProConnect.</p></div>
+<div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12"/><path d="M8 20h8M12 16v4"/></svg><h3>Le collègue IA exécute</h3><p>Sur un poste de travail isolé : navigateur, fichiers, outils. Les modèles sont servis par Albert.</p></div>
+<div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg><h3>Chaque action est contrôlée</h3><p>Une règle l'autorise avant exécution, le registre la consigne. Les actions sensibles sont soumises à la validation de l'agent.</p></div>
 </div>
 </div></section>
 
 <section class="band" id="visite"><div class="in">
 <span class="eyebrow">Visite guidée</span>
-<h2>Concrètement, à l'écran.</h2>
+<h2>L'interface, étape par étape</h2>
 <div class="tour">
 <div class="steps" role="tablist" aria-label="Étapes de la visite">
 <button role="tab" aria-selected="true" aria-controls="v1" id="s1"><i>1</i>Se connecter</button>
@@ -357,8 +357,8 @@ footer p{max-width:62ch}
 </div></section>
 
 <section class="band" id="cas"><div class="in">
-<span class="eyebrow">Cas d'usage</span>
-<h2>Ce qu'il fait dès la première semaine</h2>
+<span class="eyebrow">Exemples</span>
+<h2>Cas d'usage</h2>
 <div class="tabs" role="tablist" aria-label="Cas d'usage"></div>
 <div class="case" id="case" role="tabpanel"></div>
 <p class="note">Exemples de demandes, à adapter au pilote.</p>
@@ -366,68 +366,68 @@ footer p{max-width:62ch}
 
 <section class="band dark" id="securite"><div class="in">
 <span class="eyebrow">Sécurité et souveraineté</span>
-<h2>Ce qui sort de votre ministère : rien.</h2>
-<p class="lead" style="margin-top:18px">La souveraineté n'est pas une option de configuration. Elle est inscrite dans le code.</p>
+<h2>Aucune donnée ne quitte l'infrastructure de l'administration.</h2>
+<p class="lead" style="margin-top:18px">Les garanties de souveraineté sont inscrites dans le code ; elles ne dépendent pas de la configuration.</p>
 <div class="gar"></div>
 </div></section>
 
 <section class="band" id="integrations"><div class="in">
 <span class="eyebrow">Intégrations</span>
-<h2>Tout ce que l'administration a déjà. Enfin relié.</h2>
+<h2>Intégration aux services numériques de l'État</h2>
 <div class="grid3"></div>
 </div></section>
 
 <section class="band" id="rssi" style="background:var(--grey)"><div class="in">
 <span class="eyebrow">Pour les RSSI</span>
 <h2>Escouade ou OpenWork ?</h2>
-<p class="lead" style="margin-top:18px">OpenWork est une bonne application de bureau pour faire travailler des agents IA sur ses propres fichiers. Escouade est une plateforme serveur pensée pour l'homologation. La différence se joue sur ce que votre RSSI doit pouvoir prouver.</p>
+<p class="lead" style="margin-top:18px">OpenWork est une bonne application de bureau pour faire travailler des agents IA sur ses propres fichiers. Escouade est une plateforme serveur pensée pour l'homologation. Les différences portent sur les exigences d'homologation.</p>
 <div class="scroll"><table id="vs"><thead><tr><th>Ce que vérifie un RSSI</th><th class="us">Escouade</th><th>OpenWork</th></tr></thead><tbody></tbody></table></div>
 <p class="note">Comparatif établi à partir de la documentation publique d'OpenWork au 30 novembre 2026. « Non documenté » signifie que la documentation n'en parle pas, pas que la fonction n'existe pas. OpenWork est un projet de Different AI.</p>
 </div></section>
 
 <section class="band"><div class="in">
 <span class="eyebrow">Le marché</span>
-<h2>Pourquoi pas une IA du marché ?</h2>
+<h2>Comparaison avec les offres du marché</h2>
 <div class="scroll"><table><thead><tr><th>Critère</th><th class="us">Escouade</th><th>Microsoft 365 Copilot</th><th>ChatGPT Enterprise</th><th>Le Chat Enterprise (Mistral)</th></tr></thead><tbody id="market"></tbody></table></div>
 <p class="note">Informations publiques des éditeurs au 30 novembre 2026, prix hors taxes. Les marques citées appartiennent à leurs propriétaires.</p>
 </div></section>
 
 <section class="band" id="offre" style="background:var(--grey)"><div class="in">
-<span class="eyebrow">L'offre</span>
-<h2>Gratuit à installer. Accompagné pour réussir.</h2>
-<p class="lead" style="margin-top:18px">Aucune licence à payer, aucune dépendance à un éditeur. Nous vendons ce qui fait qu'un projet IA aboutit.</p>
+<span class="eyebrow">Offre</span>
+<h2>Modèle économique</h2>
+<p class="lead" style="margin-top:18px">Escouade est un logiciel libre, sans licence ni dépendance à un éditeur. WeValue propose l'accompagnement du pilote, du déploiement et de l'exploitation.</p>
 <div class="offers">
-<div class="offer"><h3>Logiciel libre</h3><p class="price">0 €</p><ul><li>Code ouvert et auditable</li><li>Installable chez vous</li><li>Documentation de déploiement</li></ul></div>
-<div class="offer main"><h3>Pilote accompagné</h3><p class="price">Sur devis</p><ul><li>Un cas d'usage réel, une équipe d'agents</li><li>Installation dans votre environnement</li><li>Règles d'action écrites avec votre RSSI</li><li>Bilan d'usage et décision de passage à l'échelle</li></ul><a class="btn inv" href="#contact" style="align-self:flex-start;margin-top:auto">Lancer un pilote</a></div>
+<div class="offer"><h3>Logiciel libre</h3><p class="price">0 €</p><ul><li>Code ouvert et auditable</li><li>Installation sur l'infrastructure de l'administration</li><li>Documentation de déploiement</li></ul></div>
+<div class="offer main"><h3>Pilote accompagné</h3><p class="price">Sur devis</p><ul><li>Un cas d'usage réel, une équipe d'agents</li><li>Installation dans l'environnement de l'administration</li><li>Règles d'action définies avec le RSSI</li><li>Bilan d'usage et décision de passage à l'échelle</li></ul><a class="btn inv" href="#contact" style="align-self:flex-start;margin-top:auto">Contact</a></div>
 <div class="offer"><h3>Déploiement et exploitation</h3><p class="price">Sur devis</p><ul><li>Hébergement qualifié et supervision</li><li>Support et maintenance au forfait</li><li>Dossier d'homologation, formation des agents</li></ul></div>
 </div>
 </div></section>
 
 <section class="band"><div class="in">
-<span class="eyebrow">Feuille de route</span>
-<h2>Le premier lot est déjà dans le code.</h2>
+<span class="eyebrow">Avancement</span>
+<h2>Feuille de route</h2>
 <div class="road">
 <div class="lot done"><b>Lot 1</b><p>Télémétrie coupée, connexion ProConnect, Albert par défaut.</p></div>
-<div class="lot"><b>Lot 2</b><p>Conversations stockées chez vous, sans aucun service tiers.</p></div>
+<div class="lot"><b>Lot 2</b><p>Conversations conservées dans l'infrastructure de l'administration, sans service tiers.</p></div>
 <div class="lot"><b>Lot 3</b><p>Mémoire des collègues IA en local, recherche avec Albert.</p></div>
 <div class="lot"><b>Lot 4</b><p>Messagerie, Tchap, Docs, Grist et Fichiers.</p></div>
 <div class="lot"><b>Lot 5</b><p>Interface en français, dossier d'homologation type, réseau fermé par défaut.</p></div>
 </div>
 <div class="code" style="margin-top:64px">
-<div><h3>Le code est ouvert à l'audit</h3><p style="margin-top:10px;color:var(--soft)">Dépôt privé pendant la phase pilote : l'accès est ouvert sur demande à vos équipes techniques et à votre RSSI.</p></div>
+<div><h3>Le code est ouvert à l'audit</h3><p style="margin-top:10px;color:var(--soft)">Dépôt privé pendant la phase pilote ; accès ouvert sur demande aux équipes techniques et aux RSSI des administrations.</p></div>
 <a class="btn pri" href="https://github.com/yacineouadahi/escouade" rel="noopener">Voir le dépôt sur GitHub</a>
 </div>
 </div></section>
 
 <section class="band" id="faq" style="background:var(--grey)"><div class="in" style="max-width:920px">
-<span class="eyebrow">Questions fréquentes</span>
-<h2>Les questions qu'on nous pose</h2>
+<span class="eyebrow">FAQ</span>
+<h2>Questions fréquentes</h2>
 <div style="margin-top:32px" id="faqlist"></div>
 </div></section>
 
 <section class="band cta" id="contact"><div class="in">
-<h2>Un pilote, une équipe, un vrai cas d'usage.</h2>
-<p>Choisissons ensemble la tâche qui fait perdre le plus de temps à vos agents. On la confie à un collègue IA, chez vous, sous votre contrôle.</p>
+<h2>Expérimenter Escouade</h2>
+<p>WeValue accompagne les administrations dans la conduite d'un pilote : choix d'un cas d'usage, installation dans leur environnement, définition des règles avec le RSSI, bilan d'usage.</p>
 <div class="row"><a class="btn inv" href="https://wevalue.consulting" rel="noopener">Prendre contact avec WeValue</a><a class="btn sec" href="https://github.com/yacineouadahi/escouade" rel="noopener" style="color:#fff">Demander l'accès au code</a></div>
 </div></section>
 
@@ -444,20 +444,20 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const cases=[
 {t:'Courrier',h:'Répondre au courrier, sans repartir de zéro',p:'Le collègue IA lit le courrier, retrouve les échanges précédents et prépare un projet de réponse au bon format.',l:['Projet de réponse rédigé dans Docs','Pièces citées retrouvées dans Fichiers','Envoi seulement après validation'],q:'Prépare une réponse au courrier de l\'association, dans le ton de nos réponses habituelles.'},
 {t:'Tableaux',h:'Tenir les tableaux de suivi à jour',p:'Il consolide les remontées des services dans Grist, signale les écarts et prépare le point hebdomadaire.',l:['Lignes ajoutées et vérifiées dans Grist','Écarts signalés avec leur source','Synthèse prête pour le comité'],q:'Mets à jour le suivi des subventions avec les dossiers reçus cette semaine.'},
-{t:'Réglementation',h:'Trouver la règle applicable, avec sa source',p:'Il cherche dans vos référentiels et vos notes internes, cite chaque source et dit quand il ne sait pas.',l:['Réponse sourcée, lien vers le texte','Recherche dans vos collections Albert','Aucune réponse sans source'],q:'Quelle est la procédure pour un recrutement contractuel en catégorie A chez nous ?'},
+{t:'Réglementation',h:'Trouver la règle applicable, avec sa source',p:'Il recherche dans les référentiels et notes internes du service, cite chaque source et signale l\'absence de réponse.',l:['Réponse sourcée, lien vers le texte','Recherche dans les collections Albert du service','Aucune réponse sans source'],q:'Quelle est la procédure pour un recrutement contractuel en catégorie A chez nous ?'},
 {t:'Accueil des agents',h:'Préparer l\'arrivée d\'un nouvel agent',p:'Il rassemble les documents, prépare les demandes d\'accès et le parcours de la première semaine.',l:['Dossier d\'accueil assemblé','Demandes préparées, à valider','Rappels programmés'],q:'Prépare l\'arrivée de Nora lundi au bureau des marchés.'}];
 const gar=[
-['HÉBERGÉ CHEZ VOUS','Dans votre datacenter ou en cloud qualifié SecNumCloud. Aucune donnée ne part vers un service étranger.'],
-['REFUSÉ PAR DÉFAUT','Pas de règle, pas d\'action. Une règle mal écrite refuse au lieu d\'ouvrir.'],
+['HÉBERGEMENT SOUVERAIN','Dans le centre de données de l\'administration ou en cloud qualifié SecNumCloud. Aucune donnée n\'est transmise à un service étranger.'],
+['REFUS PAR DÉFAUT','Aucune action sans règle qui l\'autorise ; une règle invalide entraîne un refus.'],
 ['REGISTRE EXPORTABLE','Chaque action est datée et attribuée, exportable en JSON ou CSV. Les secrets n\'apparaissent jamais en clair.'],
 ['IDENTITÉ PROCONNECT','Chaque action est attribuée à l\'agent connecté. Les tâches programmées suivent des règles à part, fixées par la DSI.'],
-['AUCUNE TÉLÉMÉTRIE','Coupée dans le code, pas dans un réglage. Rien ne remonte vers un éditeur.'],
-['CODE OUVERT','Auditable par vos équipes et par l\'ANSSI. Pas de boîte noire, pas de licence.']];
+['AUCUNE TÉLÉMÉTRIE','Supprimée du code, sans paramètre permettant de la réactiver. Aucune donnée n\'est transmise à un éditeur.'],
+['CODE OUVERT','Auditable par les équipes de l\'administration et par l\'ANSSI.']];
 const integ=[['Albert','Modèles de langue et dictée de la DINUM, par défaut.',1],['ProConnect','Connexion des agents avec leur identité professionnelle.',1],['Messagerie','Lire, trier et préparer des brouillons ; jamais d\'envoi sans visa.',0],['Docs','Rédaction et relecture dans l\'éditeur de La Suite.',0],['Grist','Tableaux et suivis mis à jour par le collègue IA.',0],['Tchap','Écrire à son collègue IA depuis la messagerie de l\'État.',0]];
 const vs=[
-['Où travaille l\'agent IA','Sur vos serveurs, chaque collègue IA dans un poste isolé','Sur le poste de l\'utilisateur, avec ses fichiers locaux'],
+['Où travaille l\'agent IA','Sur les serveurs de l\'administration, chaque collègue IA dans un poste isolé','Sur le poste de l\'utilisateur, avec ses fichiers locaux'],
 ['Isolation de l\'exécution','Un conteneur par collègue IA','Non documentée'],
-['Autorisation avant chaque action','Refus par défaut, règles écrites avec vous, visa de l\'agent pour les actions sensibles','Non documentée'],
+['Autorisation avant chaque action','Refus par défaut, règles définies par l\'administration, validation de l\'agent pour les actions sensibles','Non documentée'],
 ['Registre d\'audit','Chaque action datée et attribuée, export JSON ou CSV','Non documenté'],
 ['Identité des agents','ProConnect','Compte OpenWork par organisation, SSO non mentionné'],
 ['Pilotage central','Règles d\'action fixées par la DSI pour toute l\'organisation','Console d\'équipe : politiques de poste, accès aux modèles'],
@@ -465,13 +465,13 @@ const vs=[
 ['Licence','Libre, de bout en bout','Application sous MIT ; console d\'équipe sous licence source-available, abonnement en production au-delà de 5 utilisateurs'],
 ['Modèles','Albert par défaut, toute instance compatible','Nombreux fournisseurs, modèles locaux possibles']];
 const rows=[
-['Installable dans votre infrastructure','Oui','Non, service cloud de Microsoft','Non, service cloud d\'OpenAI ; stockage des données en Europe possible','Oui, édition auto-hébergée'],
+['Installable dans l\'infrastructure de l\'administration','Oui','Non, service cloud de Microsoft','Non, service cloud d\'OpenAI ; stockage des données en Europe possible','Oui, édition auto-hébergée'],
 ['Éditeur soumis au droit américain','Non','Oui','Oui','Non'],
 ['Code source ouvert','Oui','Non','Non','Non'],
 ['Identité des agents','ProConnect','Entra ID','SSO SAML','SSO SAML'],
 ['Modèles','Albert, ou toute instance compatible','Choisis par Microsoft','OpenAI','Mistral'],
 ['Prix','Logiciel gratuit, accompagnement sur devis','26 € par utilisateur et par mois, en plus de Microsoft 365','Sur devis','Sur devis']];
-const faq=[['Est-ce vraiment gratuit ?','Oui, le logiciel est libre. Vous payez seulement si vous souhaitez être accompagnés : pilote, déploiement, exploitation, support.'],['Où sont les données ?','Là où vous installez Escouade : votre datacenter ou un cloud qualifié SecNumCloud. Les modèles sont appelés sur Albert ou sur une instance que vous hébergez.'],['Quels modèles utilise-t-il ?','Ceux d\'Albert par défaut. Toute autre instance compatible peut être branchée si votre doctrine le permet.'],['Faut-il une homologation ?','Oui, comme tout service numérique de l\'État. Escouade est conçu pour : refus par défaut, registre, réseau fermé. Le dossier type fait partie de la feuille de route.'],['Le collègue IA peut-il agir seul ?','Uniquement dans le cadre des règles que vous écrivez. Les actions sensibles attendent toujours la validation de l\'agent.'],['Peut-on lire le code ?','Oui. Le dépôt est privé pendant la phase pilote, et l\'accès est ouvert sur demande à vos équipes techniques et à votre RSSI.'],['Qu\'est-ce qu\'OpenBot ?','La plateforme open source d\'agents IA publiée par CopilotKit. Escouade en est un fork : nous reprenons sa dernière version entièrement libre (licence MIT) et la rendons souveraine.'],['Qui est derrière Escouade ?','WeValue, cabinet qui accompagne ministères, opérateurs et collectivités dans leur transformation.']];
+const faq=[['Le logiciel est-il gratuit ?','Oui, le logiciel est libre. Seul l\'accompagnement est facturé : pilote, déploiement, exploitation, support.'],['Où sont les données ?','Dans l\'infrastructure où Escouade est installé : centre de données de l\'administration ou cloud qualifié SecNumCloud. Les modèles sont appelés sur Albert ou sur une instance hébergée par l\'administration.'],['Quels modèles sont utilisés ?','Ceux d\'Albert par défaut. Toute autre instance compatible peut être utilisée si la doctrine de l\'administration le permet.'],['Une homologation est-elle nécessaire ?','Oui, comme pour tout service numérique de l\'État. Escouade est conçu en ce sens : refus par défaut, registre, réseau fermé. Un dossier d\'homologation type figure à la feuille de route.'],['Le collègue IA peut-il agir seul ?','Uniquement dans le cadre des règles définies par l\'administration. Les actions sensibles sont toujours soumises à la validation de l\'agent.'],['Le code est-il consultable ?','Oui. Le dépôt est privé pendant la phase pilote ; l\'accès est ouvert sur demande aux équipes techniques et aux RSSI des administrations.'],['Qu\'est-ce qu\'OpenBot ?','La plateforme open source d\'agents IA publiée par CopilotKit. Escouade en est un fork : nous reprenons sa dernière version entièrement libre (licence MIT) et la rendons souveraine.'],['Qui est derrière Escouade ?','WeValue, cabinet qui accompagne ministères, opérateurs et collectivités dans leur transformation.']];
 const st=document.querySelector('.steps'),pans=[...document.querySelectorAll('.shot')];
 const go=i=>{[...st.children].forEach((b,j)=>{b.setAttribute('aria-selected',j===i);b.tabIndex=j===i?0:-1});pans.forEach((p,j)=>p.hidden=j!==i)};
 st.addEventListener('click',e=>{const b=e.target.closest('button');if(b)go([...st.children].indexOf(b))});
