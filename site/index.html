@@ -29,7 +29,7 @@
 <script type="application/ld+json">
 {"@context":"https://schema.org","@graph":[
 {"@type":"Organization","@id":"https://wevalue.consulting/#org","name":"WeValue Consulting","url":"https://wevalue.consulting","address":{"@type":"PostalAddress","streetAddress":"29 rue de Cronstadt","postalCode":"75015","addressLocality":"Paris","addressCountry":"FR"}},
-{"@type":"SoftwareApplication","name":"Escouade","applicationCategory":"BusinessApplication","operatingSystem":"Linux, Kubernetes","inLanguage":"fr","description":"Des collègues IA souverains pour les agents publics : hébergés chez vous, branchés sur Albert et ProConnect, chaque action autorisée et tracée.","url":"https://escouade.vercel.app/","publisher":{"@id":"https://wevalue.consulting/#org"},"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR","description":"Logiciel libre ; accompagnement sur devis"}},
+{"@type":"SoftwareApplication","name":"Escouade","applicationCategory":"BusinessApplication","operatingSystem":"Linux, Kubernetes","inLanguage":"fr","description":"Des collègues IA souverains pour les agents publics : hébergés chez vous, branchés sur Albert et ProConnect, chaque action autorisée et tracée.","url":"https://escouade.vercel.app/","codeRepository":"https://github.com/yacineouadahi/escouade","publisher":{"@id":"https://wevalue.consulting/#org"},"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR","description":"Logiciel libre ; accompagnement sur devis"}},
 {"@type":"FAQPage","mainEntity":[
 {"@type":"Question","name":"Est-ce vraiment gratuit ?","acceptedAnswer":{"@type":"Answer","text":"Oui, le logiciel est libre. Vous payez seulement si vous souhaitez être accompagnés : pilote, déploiement, exploitation, support."}},
 {"@type":"Question","name":"Où sont les données ?","acceptedAnswer":{"@type":"Answer","text":"Là où vous installez Escouade : votre datacenter ou un cloud qualifié SecNumCloud."}},
@@ -38,243 +38,283 @@
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-/* VOICE  sobre, institutionnel, sûr de lui ; on parle à une DSI et à un directeur
-   IDEA   le parapheur : chaque action passe un visa avant d'être faite, et reste au dossier
-   PICTURE le poste de travail d'un collègue IA, avec son registre d'actions tamponnées
-   COLOUR blanc dominant, bleu de l'État pour titres et actions, gris clair en bandes, rouge pour le visa
-   TYPE   Archivo pour les titres, Source Sans 3 pour le texte ; LAYOUT bandes pleine largeur, angles droits */
+/* VOICE   sobre et sûr de lui, comme une note de cabinet bien tenue ; on parle à une DSI, un directeur, un RSSI
+   IDEA    le parapheur : chaque action d'un collègue IA reçoit un visa avant d'être faite, et reste au dossier
+   PICTURE un grand registre vivant où les actions arrivent et se font tamponner, sur un panneau bleu quadrillé
+   COLOUR  blanc dominant, bleu de l'État en aplats francs, rouge réservé au visa ; nuit = bleu encre
+   TYPE    Archivo étendu 800 pour les titres, Source Sans 3 pour le texte ; LAYOUT bandes pleine largeur, angles droits */
 :root{color-scheme:light dark;
---bg:light-dark(#ffffff,#161616);--ink:light-dark(#161616,#eeeeee);--soft:light-dark(#3a3a3a,#cecece);
---blue:light-dark(#000091,#8585f6);--blue-fill:#000091;--blue-hover:#1212ff;--deep:light-dark(#000091,#1b1b35);
---red:#e1000f;--redink:light-dark(#ce0500,#ff6f6f);--line:light-dark(#dddddd,#353535);
---tint:light-dark(#f6f6f6,#1e1e1e);--bluetint:light-dark(#f5f5fe,#1b1b35);--card:light-dark(#ffffff,#1e1e1e);--ok:light-dark(#18753c,#27a658)}
+--bg:light-dark(#ffffff,#10101c);--ink:light-dark(#141428,#ececf6);--soft:light-dark(#3d3d55,#c4c4d8);
+--blue:light-dark(#000091,#9a9aff);--fill:#000091;--hover:#1212ff;--deep:light-dark(#000091,#0b0b3d);
+--red:#e1000f;--redink:light-dark(#ce0500,#ff7b7b);--line:light-dark(#dcdce6,#2e2e44);
+--tint:light-dark(#f5f5fe,#17172a);--grey:light-dark(#f6f6f6,#16161f);--card:light-dark(#ffffff,#181826);--ok:light-dark(#18753c,#3fc27a)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html{scroll-behavior:smooth;scroll-padding-top:80px}
+html{scroll-behavior:smooth;scroll-padding-top:84px}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
-h1,h2,h3{font-family:Archivo,system-ui,sans-serif;line-height:1.1;text-wrap:balance;margin:0}
-h2{font-size:clamp(30px,3.6vw,44px);font-weight:700;letter-spacing:-.01em}
-h3{font-size:20px;font-weight:700}
+h1,h2,h3{font-family:Archivo,system-ui,sans-serif;font-stretch:112%;line-height:1.02;text-wrap:balance;margin:0}
+h2{font-size:clamp(32px,4.2vw,52px);font-weight:800;letter-spacing:-.02em}
+h3{font-size:20px;font-weight:700;font-stretch:100%}
 p{margin:0}a{color:inherit}
 .in{max-width:1240px;margin:0 auto;padding:0 max(5vw,18px)}
-.band{padding:clamp(56px,7vw,104px) 0}
-.lead{font-size:19px;color:var(--soft);max-width:62ch}
-.btn{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:0 22px;border-radius:0;font:600 17px Archivo,sans-serif;text-decoration:none;border:1px solid transparent;cursor:pointer}
-.btn.red{background:var(--blue-fill);color:#fff}.btn.red:hover{background:var(--blue-hover)}
-.btn.line{border-color:var(--blue);color:var(--blue);background:none}.btn.line:hover{background:var(--bluetint)}
-a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid #0a76f6;outline-offset:2px}
-nav{position:sticky;top:0;z-index:10;background:var(--bg);color:var(--ink);border-bottom:1px solid var(--line);box-shadow:0 2px 6px rgba(0,0,18,.06)}
-nav .in{display:flex;align-items:center;gap:28px;min-height:76px}
-.logo{display:flex;align-items:center;gap:12px;font:700 22px Archivo,sans-serif;text-decoration:none;color:var(--ink)}
-.logo small{display:block;font:400 13px "Source Sans 3",sans-serif;color:var(--soft)}
-.links{display:flex;gap:4px;margin-left:auto;font-weight:600}.links a{text-decoration:none;padding:10px 12px;color:var(--blue)}.links a:hover{background:var(--tint)}
-@media(max-width:900px){.links{display:none}nav .btn{margin-left:auto}}
-.hero{background:var(--bg);color:var(--ink);border-bottom:1px solid var(--line)}
-.hero .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:56px;align-items:center;padding-top:64px;padding-bottom:80px}
-.hero h1{font-size:clamp(40px,5vw,64px);font-weight:700;letter-spacing:-.02em;line-height:1.05;color:var(--blue)}
-.hero .lead{margin:22px 0 30px}
-.kicker{display:inline-block;margin-bottom:20px;padding:4px 10px;background:var(--bluetint);color:var(--blue);font-weight:700;font-size:14px}
+.band{padding:clamp(64px,8vw,128px) 0}
+.lead{font-size:clamp(18px,1.5vw,20px);color:var(--soft);max-width:60ch}
+.eyebrow{font:700 14px "Source Sans 3",sans-serif;color:var(--blue);margin-bottom:14px;display:block}
+.btn{display:inline-flex;align-items:center;gap:10px;min-height:52px;padding:0 24px;font:700 17px Archivo,sans-serif;text-decoration:none;border:2px solid transparent;cursor:pointer}
+.btn.pri{background:var(--fill);color:#fff}.btn.pri:hover{background:var(--hover)}
+.btn.sec{border-color:currentColor;background:none}.btn.sec:hover{background:var(--tint)}
+.btn.inv{background:#fff;color:#000091}.btn.inv:hover{background:#e3e3fd}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #0a76f6;outline-offset:2px}
+nav{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:saturate(1.4) blur(8px);border-bottom:1px solid var(--line)}
+nav .in{display:flex;align-items:center;gap:20px;min-height:72px}
+.logo{display:flex;align-items:center;gap:12px;font:800 22px Archivo,sans-serif;font-stretch:112%;text-decoration:none}
+.links{display:flex;gap:2px;margin-left:auto;font-weight:600}.links a{text-decoration:none;padding:10px 12px;color:var(--blue)}.links a:hover{background:var(--tint)}
+.gh{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;text-decoration:none;font-weight:600;border:1px solid var(--line)}
+.gh:hover{background:var(--tint)}.gh svg{width:20px;height:20px}
+@media(max-width:1000px){.links{display:none}.gh{margin-left:auto}}
+@media(max-width:520px){.gh span{display:none}nav .btn{padding:0 14px;font-size:15px}}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:min(820px,calc(100vh - 72px))}
+@media(max-width:980px){.hero{grid-template-columns:minmax(0,1fr)}}
+.hero .copy{padding:clamp(48px,7vw,112px) max(5vw,18px);display:flex;flex-direction:column;justify-content:center;gap:28px;max-width:720px;margin-left:auto}
+.hero h1{font-size:clamp(46px,6.2vw,92px);font-weight:900;letter-spacing:-.03em;line-height:.96;color:var(--blue)}
+.hero h1 em{font-style:normal;color:var(--ink)}
+.tags{display:flex;flex-wrap:wrap;gap:8px}.tags span{padding:6px 12px;background:var(--tint);color:var(--blue);font-weight:700;font-size:14px}
 .row{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
-@media(max-width:960px){.hero .in{grid-template-columns:minmax(0,1fr)}}
-.stage{background:var(--tint);padding:clamp(16px,3vw,32px);border-left:4px solid var(--blue-fill)}
-.win{background:var(--card);color:var(--ink);border:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,18,.08);overflow:hidden}
-.bar{display:flex;align-items:center;gap:8px;padding:10px 16px;background:var(--bg);border-bottom:1px solid var(--line);font-size:14px;color:var(--soft)}
-.bar i{width:10px;height:10px;background:var(--line)}
-.bar b{margin-left:8px;color:var(--blue)}
-.wbody{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-@media(max-width:560px){.wbody{grid-template-columns:minmax(0,1fr)}}
-.chat{padding:18px;display:flex;flex-direction:column;gap:12px;border-right:1px solid var(--line);font-size:15px}
-.msg{padding:10px 12px;background:var(--tint)}.msg.me{background:var(--blue-fill);color:#fff;align-self:flex-end;max-width:92%}
-.who{font-size:13px;color:var(--soft);font-weight:600}
-.ledger{padding:18px;display:flex;flex-direction:column;gap:10px}
-.ledger h4{margin:0 0 4px;font:700 14px Archivo,sans-serif;color:var(--soft)}
-.act{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--line);font-size:14px;opacity:0;transform:translateY(6px);animation:in .5s forwards}
-.act:nth-child(3){animation-delay:.5s}.act:nth-child(4){animation-delay:1s}.act:nth-child(5){animation-delay:1.5s}
-@keyframes in{to{opacity:1;transform:none}}
-@media(prefers-reduced-motion:reduce){.act{animation:none;opacity:1;transform:none}}
-.stamp{font:800 12px Archivo,sans-serif;letter-spacing:.04em;padding:3px 7px;border:2px solid currentColor;transform:rotate(-3deg);white-space:nowrap}
-.stamp.ok{color:var(--ok)}.stamp.wait{color:var(--redink)}
-.act.wait{border-color:var(--red);border-left-width:4px;background:light-dark(#fff4f3,#2a1414)}
-.btns{display:flex;gap:8px}.btns span{flex:1;text-align:center;padding:9px;font:600 14px Archivo,sans-serif}
-.btns .y{background:var(--blue-fill);color:#fff}.btns .n{border:1px solid var(--blue);color:var(--blue)}
-.strip{background:var(--tint);color:var(--ink);border-bottom:1px solid var(--line)}
-.strip .in{display:flex;flex-wrap:wrap;gap:14px 36px;align-items:center;justify-content:center;padding-top:20px;padding-bottom:20px}
-.strip b{font:700 18px Archivo,sans-serif;color:var(--blue)}.strip small{font-size:14px;color:var(--soft)}
-.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:44px}
-@media(max-width:860px){.steps{grid-template-columns:minmax(0,1fr)}}
-.step{border-top:3px solid var(--blue-fill);padding-top:22px;display:flex;flex-direction:column;gap:10px}
-.step svg{width:40px;height:40px;color:var(--blue)}
-.tabs{display:flex;flex-wrap:wrap;gap:0;margin:36px 0 0;border-bottom:1px solid var(--line)}
-.tabs button{min-height:48px;padding:0 20px;border:1px solid transparent;border-bottom:0;background:none;color:var(--blue);font:600 16px Archivo,sans-serif;cursor:pointer;margin-bottom:-1px}
-.tabs button[aria-selected=true]{background:var(--bg);border-color:var(--line);border-top:3px solid var(--blue-fill);color:var(--ink)}
-.case{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:40px;align-items:start;padding:36px;border:1px solid var(--line);border-top:0;background:var(--bg)}
-@media(max-width:860px){.case{grid-template-columns:minmax(0,1fr);padding:22px}}
-.case ul{margin:16px 0 0;padding-left:20px;display:grid;gap:6px}
-.gar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px;margin-top:40px}
-@media(max-width:760px){.gar{grid-template-columns:minmax(0,1fr)}}
-.gar div{display:grid;grid-template-columns:28px minmax(0,1fr);gap:4px 14px;padding:20px 0;border-top:1px solid rgba(255,255,255,.22)}
-.gar svg{width:26px;height:26px;color:#fff;grid-row:span 2}
-.gar p{color:#e3e3fd}
-.dark{background:var(--deep);color:#fff}.dark .lead{color:#e3e3fd}.dark h2{color:#fff}
-.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-top:40px}
+.panel{position:relative;background:#000091;color:#fff;display:flex;align-items:center;justify-content:center;padding:clamp(28px,5vw,72px);overflow:hidden;
+background-image:linear-gradient(rgba(255,255,255,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.07) 1px,transparent 1px);background-size:32px 32px}
+.panel::after{content:"";position:absolute;right:-90px;bottom:-90px;width:300px;height:300px;border:2px solid rgba(255,255,255,.14);border-radius:50%}
+.reg{position:relative;z-index:1;width:100%;max-width:520px;background:var(--card);color:var(--ink);box-shadow:0 40px 90px rgba(0,0,40,.55)}
+.reg header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 20px;border-bottom:1px solid var(--line)}
+.reg header b{font:800 16px Archivo,sans-serif;font-stretch:112%;color:var(--blue)}
+.reg header small{color:var(--soft);font-size:13px}
+.ask{margin:18px 20px 6px;padding:14px 16px;background:var(--fill);color:#fff;font-size:15px;line-height:1.45}
+.ask small{display:block;opacity:.85;font-size:12px;margin-bottom:4px}
+.lines{list-style:none;margin:0;padding:12px 20px 4px;display:grid;gap:8px}
+.lines li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 14px;border:1px solid var(--line);font-size:15px;background:var(--card)}
+.lines time{font:600 12px "Source Sans 3",sans-serif;color:var(--soft);white-space:nowrap}
+.lines .wait{border-color:var(--red);border-left-width:5px;background:light-dark(#fff4f3,#2a1418)}
+.st{font:900 12px Archivo,sans-serif;letter-spacing:.06em;padding:4px 8px;border:2px solid currentColor;white-space:nowrap;transform:rotate(-4deg)}
+.st.ok{color:var(--ok)}.st.no{color:var(--redink)}
+.reveal li{opacity:0;transform:translateY(8px);animation:rise .55s cubic-bezier(.2,.7,.2,1) forwards}
+.reveal li:nth-child(2){animation-delay:.6s}.reveal li:nth-child(3){animation-delay:1.2s}.reveal li:nth-child(4){animation-delay:1.8s}
+@keyframes rise{to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.reveal li{animation:none;opacity:1;transform:none}}
+.decide{display:flex;gap:10px;padding:12px 20px 20px}.decide span{flex:1;text-align:center;padding:11px;font:700 14px Archivo,sans-serif}
+.decide .y{background:var(--fill);color:#fff}.decide .n{border:2px solid var(--blue);color:var(--blue)}
+.reg footer{padding:12px 20px;border-top:1px solid var(--line);font-size:12px;color:var(--soft)}
+.strip{border-block:1px solid var(--line);background:var(--grey)}
+.strip .in{display:flex;flex-wrap:wrap;gap:12px 44px;align-items:center;justify-content:space-between;padding-top:24px;padding-bottom:24px}
+.strip p{font-size:14px;color:var(--soft);font-weight:600}
+.strip b{font:800 20px Archivo,sans-serif;font-stretch:112%;color:var(--blue)}
+.bet{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(32px,6vw,96px);align-items:end}
+@media(max-width:900px){.bet{grid-template-columns:minmax(0,1fr)}}
+.bet h2{font-size:clamp(36px,5vw,68px);font-weight:900;line-height:.98}
+.bet h2 span{color:var(--blue)}
+.bet .side{display:grid;gap:18px;font-size:19px;border-left:4px solid var(--fill);padding-left:24px}
+.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:clamp(48px,6vw,88px);border-top:2px solid var(--ink)}
+@media(max-width:760px){.nums{grid-template-columns:minmax(0,1fr)}}
+.nums div{padding:28px 24px 0 0}.nums b{display:block;font:900 clamp(56px,7vw,104px)/1 Archivo,sans-serif;font-stretch:112%;color:var(--blue);letter-spacing:-.03em}
+.nums p{margin-top:10px;color:var(--soft);max-width:30ch}
+.flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:56px}
+@media(max-width:860px){.flow{grid-template-columns:minmax(0,1fr)}}
+.flow>div{padding:32px 28px 32px 0;border-top:4px solid var(--fill);position:relative;display:grid;gap:12px;align-content:start}
+.flow>div::before{content:"";position:absolute;top:-12px;left:0;width:20px;height:20px;background:var(--grey);border:4px solid var(--fill)}
+.flow>div:last-child::before{background:var(--red);border-color:var(--red)}
+.flow svg{width:40px;height:40px;color:var(--blue)}
+.tabs{display:flex;flex-wrap:wrap;margin:40px 0 0;border-bottom:2px solid var(--ink)}
+.tabs button{min-height:52px;padding:0 22px;border:0;background:none;color:var(--soft);font:700 17px Archivo,sans-serif;cursor:pointer;position:relative}
+.tabs button[aria-selected=true]{color:var(--blue)}.tabs button[aria-selected=true]::after{content:"";position:absolute;left:0;right:0;bottom:-2px;height:5px;background:var(--fill)}
+.case{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:48px;align-items:center;padding:44px 0 0}
+@media(max-width:860px){.case{grid-template-columns:minmax(0,1fr)}}
+.case h3{font-size:clamp(24px,2.4vw,32px);font-stretch:112%;font-weight:800}
+.case ul{margin:18px 0 0;padding:0;list-style:none;display:grid;gap:10px}
+.case li{display:flex;gap:12px}.case li::before{content:"";flex:none;width:10px;height:10px;margin-top:9px;background:var(--fill)}
+.mini{background:var(--grey);padding:28px;border-left:5px solid var(--fill)}
+.mini .q{background:var(--fill);color:#fff;padding:14px 16px;font-size:16px}
+.mini .a{background:var(--card);border:1px solid var(--line);padding:14px 16px;margin-top:10px;font-size:16px}
+.mini small{display:block;font-size:12px;font-weight:700;margin-bottom:4px;opacity:.8}
+.dark{background:var(--deep);color:#fff}.dark .lead{color:#dcdcff}.dark h2{color:#fff}.dark .eyebrow{color:#c4c4ff}
+.gar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:52px;border-top:1px solid rgba(255,255,255,.25)}
+@media(max-width:900px){.gar{grid-template-columns:minmax(0,1fr)}}
+.gar div{padding:28px 28px 28px 0;border-bottom:1px solid rgba(255,255,255,.25);display:grid;gap:10px;align-content:start}
+.gar b{font:900 13px Archivo,sans-serif;letter-spacing:.06em;color:#ff9a9e;border:2px solid currentColor;padding:3px 8px;justify-self:start;transform:rotate(-3deg)}
+.gar p{color:#dcdcff}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;margin-top:48px;background:var(--line);border:2px solid var(--line)}
 @media(max-width:900px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.grid3{grid-template-columns:minmax(0,1fr)}}
-.tile{padding:24px;border:1px solid var(--line);border-bottom:3px solid var(--blue-fill);background:var(--card);display:flex;flex-direction:column;gap:8px}
-.pill{align-self:flex-start;font:700 13px "Source Sans 3",sans-serif;padding:2px 8px;text-transform:uppercase;letter-spacing:.02em}
+.tile{padding:28px;background:var(--card);display:grid;gap:10px;align-content:start}
+.tile h3{font-size:24px;font-stretch:112%;font-weight:800}
+.pill{justify-self:start;font:700 12px "Source Sans 3",sans-serif;padding:3px 9px;text-transform:uppercase;letter-spacing:.04em}
 .pill.on{background:light-dark(#b8fec9,#1f4a2c);color:light-dark(#18753c,#b8fec9)}.pill.next{background:light-dark(#e8edff,#26264a);color:light-dark(#0063cb,#c3cdff)}
-table{width:100%;border-collapse:collapse;margin-top:36px;font-size:16px;background:var(--bg)}
-th,td{padding:14px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-thead th{font:700 15px Archivo,sans-serif;background:var(--bluetint);color:var(--blue);border-bottom:2px solid var(--blue-fill)}
-td.y{color:var(--ok);font-weight:700}td.n{color:var(--soft)}
-th.us,td.us{background:var(--bluetint)}
-.scroll{overflow-x:auto}
-.offers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-top:40px}
+.scroll{overflow-x:auto;margin-top:40px}
+table{width:100%;border-collapse:collapse;font-size:16px;min-width:720px}
+th,td{padding:16px 14px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+thead th{font:800 15px Archivo,sans-serif;border-bottom:2px solid var(--ink)}
+th.us,td.us{background:var(--fill);color:#fff;font-weight:600}
+thead th.us{border-bottom-color:var(--fill)}
+tbody th{font-weight:600}
+.note{margin-top:14px;font-size:14px;color:var(--soft);max-width:90ch}
+.offers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-top:48px}
 @media(max-width:900px){.offers{grid-template-columns:minmax(0,1fr)}}
-.offer{padding:28px;border:1px solid var(--line);display:flex;flex-direction:column;gap:14px;background:var(--card)}
-.offer.main{border:2px solid var(--blue-fill);background:var(--bluetint);color:var(--ink)}
-.offer.main h3{color:var(--blue)}
-.price{font:700 28px Archivo,sans-serif;color:var(--blue)}
+.offer{padding:32px;border:2px solid var(--line);display:flex;flex-direction:column;gap:14px;background:var(--card)}
+.offer.main{background:var(--fill);color:#fff;border-color:var(--fill)}
+.price{font:900 34px Archivo,sans-serif;font-stretch:112%;color:var(--blue)}.offer.main .price{color:#fff}
 .offer ul{margin:0;padding-left:20px;display:grid;gap:6px}
-.road{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;margin-top:40px;border:1px solid var(--line)}
+.road{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin-top:48px}
 @media(max-width:900px){.road{grid-template-columns:minmax(0,1fr)}}
-.lot{padding:20px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:6px;font-size:16px;background:var(--bg)}
-.lot:last-child{border-right:0}
-.lot b{font:700 15px Archivo,sans-serif;color:var(--blue)}
-.lot.done{background:var(--blue-fill);color:#fff}.lot.done b{color:#fff}
-details{border-bottom:1px solid var(--line);padding:2px 0}
-summary{cursor:pointer;padding:18px 0;font:600 19px Archivo,sans-serif;color:var(--blue);list-style:none;display:flex;justify-content:space-between;gap:16px}
-summary::after{content:"+";font-size:24px;line-height:1}details[open] summary::after{content:"−"}
-details p{padding:0 0 20px;color:var(--soft);max-width:70ch}
-.cta{background:var(--blue-fill);color:#fff;text-align:center}
-.cta .in{display:flex;flex-direction:column;align-items:center;gap:22px}
-.cta h2{color:#fff}
-.cta .btn{background:#fff;color:#000091}.cta .btn:hover{background:#e3e3fd}
-footer{background:var(--bg);color:var(--soft);font-size:15px;border-top:3px solid var(--blue-fill)}
-footer .in{display:flex;flex-wrap:wrap;gap:16px 40px;justify-content:space-between;padding-top:36px;padding-bottom:44px}
-footer p{max-width:60ch}
+.lot{padding:24px 20px 0 0;border-top:4px solid var(--line);display:grid;gap:8px;align-content:start}
+.lot b{font:800 15px Archivo,sans-serif;color:var(--blue)}
+.lot.done{border-top-color:var(--fill)}.lot.done b::after{content:" · livré";color:var(--ok)}
+details{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;padding:22px 0;font:700 20px Archivo,sans-serif;list-style:none;display:flex;justify-content:space-between;gap:16px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";color:var(--blue);font-size:28px;line-height:.8}details[open] summary::after{content:"−"}
+details p{padding:0 0 22px;color:var(--soft);max-width:70ch}
+.code{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:32px;align-items:center;padding:36px;border:2px solid var(--ink)}
+@media(max-width:760px){.code{grid-template-columns:minmax(0,1fr)}}
+.code h3{font-size:26px;font-stretch:112%;font-weight:800}
+.cta{background:#000091;color:#fff}
+.cta .in{display:flex;flex-direction:column;gap:26px}
+.cta h2{font-size:clamp(38px,5.4vw,76px);font-weight:900;color:#fff;max-width:16ch}
+.cta p{font-size:20px;max-width:56ch;color:#dcdcff}
+footer{background:var(--bg);color:var(--soft);font-size:15px;border-top:4px solid var(--fill)}
+footer .in{display:flex;flex-wrap:wrap;gap:16px 40px;justify-content:space-between;padding-top:40px;padding-bottom:48px}
+footer p{max-width:62ch}
 </style>
 </head>
 <body>
 
 <nav aria-label="Navigation principale"><div class="in">
-<a class="logo" href="#top"><svg width="34" height="34" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" fill="#000091"/><path d="M8 20l4-10 3 6 3-6 4 10" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="23" cy="8" r="2.6" fill="#e1000f"/></svg><span>Escouade<small>IA souveraine pour l'action publique</small></span></a>
-<div class="links"><a href="#produit">Produit</a><a href="#cas">Cas d'usage</a><a href="#securite">Sécurité</a><a href="#rssi">RSSI</a><a href="#integrations">Intégrations</a><a href="#offre">Offre</a><a href="#faq">FAQ</a></div>
-<a class="btn red" href="#contact">Lancer un pilote</a>
+<a class="logo" href="#top"><svg width="36" height="36" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" fill="#000091"/><path d="M8 20l4-10 3 6 3-6 4 10" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="23" cy="8" r="2.6" fill="#e1000f"/></svg>Escouade</a>
+<div class="links"><a href="#produit">Produit</a><a href="#cas">Cas d'usage</a><a href="#securite">Sécurité</a><a href="#rssi">RSSI</a><a href="#offre">Offre</a><a href="#faq">FAQ</a></div>
+<a class="gh" href="https://github.com/yacineouadahi/escouade" rel="noopener"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>Code source</span></a>
+<a class="btn pri" href="#contact">Lancer un pilote</a>
 </div></nav>
 
-<header class="hero" id="top"><div class="in">
-<div>
-<span class="kicker">Logiciel libre · hébergé chez vous</span>
-<h1>Un collègue IA pour chaque agent public.</h1>
-<p class="lead">Il lit, cherche, rédige et remplit à la place de l'agent. Il demande avant d'agir, il trace tout, et il ne quitte jamais votre infrastructure.</p>
-<div class="row"><a class="btn red" href="#contact">Lancer un pilote</a><a class="btn line" href="#produit">Voir comment il travaille</a></div>
+<header class="hero" id="top">
+<div class="copy">
+<div class="tags"><span>Logiciel libre</span><span>Hébergé chez vous</span><span>Albert · ProConnect</span></div>
+<h1>Un collègue IA pour chaque <em>agent public.</em></h1>
+<p class="lead">Il lit, cherche, rédige et remplit à la place de l'agent. Chaque action reçoit un visa avant d'être faite, et reste au registre. Rien ne quitte votre infrastructure.</p>
+<div class="row"><a class="btn pri" href="#contact">Lancer un pilote</a><a class="btn sec" href="#produit" style="color:var(--blue)">Voir comment il travaille</a></div>
 </div>
-<div class="stage"><div class="win" role="img" aria-label="Aperçu : un collègue IA prépare une réponse à un courrier ; la lecture et la rédaction sont autorisées, l'envoi attend la validation de l'agent.">
-<div class="bar"><i></i><i></i><i></i><b>Escouade</b><span>· Collègue IA Courrier</span></div>
-<div class="wbody">
-<div class="chat">
-<p class="who">Camille, préfecture · ProConnect</p>
-<p class="msg me">Prépare la réponse au courrier du maire de Pau et transmets-la au cabinet.</p>
-<p class="who">Collègue IA · Albert</p>
-<p class="msg">J'ai lu le courrier et le dossier joint. Le projet de réponse est dans Docs. Je vous demande avant de l'envoyer.</p>
-</div>
-<div class="ledger">
-<h4>Registre des actions</h4>
-<div class="act"><span>Lire le courrier dans Fichiers</span><span class="stamp ok">AUTORISÉ</span></div>
-<div class="act"><span>Chercher le dossier dans Grist</span><span class="stamp ok">AUTORISÉ</span></div>
-<div class="act"><span>Rédiger le projet dans Docs</span><span class="stamp ok">AUTORISÉ</span></div>
-<div class="act wait"><span>Envoyer au cabinet</span><span class="stamp wait">VISA REQUIS</span></div>
-<div class="btns"><span class="y">Valider</span><span class="n">Refuser</span></div>
+<div class="panel">
+<div class="reg" role="img" aria-label="Registre d'un collègue IA : lire le courrier, chercher le dossier et rédiger le projet sont autorisés ; l'envoi au cabinet attend le visa de l'agent.">
+<header><b>Registre des actions</b><small>Collègue IA · Courrier</small></header>
+<p class="ask"><small>Camille, préfecture · connectée avec ProConnect</small>Prépare la réponse au courrier du maire de Pau et transmets-la au cabinet.</p>
+<ol class="lines reveal">
+<li><time>09:41</time><span>Lire le courrier dans Fichiers</span><span class="st ok">AUTORISÉ</span></li>
+<li><time>09:41</time><span>Retrouver le dossier dans Grist</span><span class="st ok">AUTORISÉ</span></li>
+<li><time>09:42</time><span>Rédiger le projet dans Docs</span><span class="st ok">AUTORISÉ</span></li>
+<li class="wait"><time>09:43</time><span>Envoyer au cabinet</span><span class="st no">VISA REQUIS</span></li>
+</ol>
+<div class="decide"><span class="y">Valider</span><span class="n">Refuser</span></div>
+<footer>Modèle Albert · chaque ligne conservée au registre d'audit</footer>
 </div>
 </div>
-</div>
-</div>
-</div></header>
+</header>
 
 <section class="strip" aria-label="Intégrations"><div class="in">
-<small>Fonctionne avec</small><b>Albert</b><b>ProConnect</b><b>La Suite numérique</b><b>Tchap</b><b>Hébergement SecNumCloud</b>
+<p>Branché sur les briques de l'État</p><b>Albert</b><b>ProConnect</b><b>La Suite numérique</b><b>Tchap</b><b>SecNumCloud</b>
 </div></section>
 
-<section class="band" id="produit"><div class="in">
-<h2>Un collègue qui travaille vraiment. Sous votre contrôle.</h2>
-<p class="lead" style="margin-top:18px">Ce n'est pas un chatbot de plus. Chaque collègue IA a son propre poste de travail et agit dans vos outils, comme un agent le ferait.</p>
-<div class="steps">
-<div class="step"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><h3>L'agent demande</h3><p>En langage courant, depuis le navigateur ou Tchap. Il se connecte avec ProConnect, sans nouveau compte.</p></div>
-<div class="step"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><h3>Le collègue IA agit</h3><p>Dans son poste isolé : navigateur, fichiers, outils de La Suite. Les modèles tournent sur Albert.</p></div>
-<div class="step"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg><h3>Chaque action a son visa</h3><p>Une règle l'autorise avant qu'elle s'exécute, le registre la garde après. Les actions sensibles attendent la validation de l'agent.</p></div>
+<section class="band"><div class="in">
+<span class="eyebrow">Le pari</span>
+<div class="bet">
+<h2>Le meilleur agent open source, <span>rendu souverain.</span></h2>
+<div class="side"><p>Pas des années de R&amp;D : une base complète et éprouvée, sous licence libre.</p><p>Notre travail, c'est ce qui manque pour l'État : <strong>souveraineté, sécurité, briques publiques.</strong></p></div>
+</div>
+<div class="nums">
+<div><b>0</b><p>donnée envoyée hors de votre infrastructure, télémétrie coupée dans le code</p></div>
+<div><b>100 %</b><p>des actions passées à une règle avant d'être exécutées</p></div>
+<div><b>0 €</b><p>de licence : le code est libre, vous payez l'accompagnement si vous le souhaitez</p></div>
 </div>
 </div></section>
 
-<section class="band" id="cas" style="padding-top:0"><div class="in">
+<section class="band" id="produit" style="background:var(--grey)"><div class="in">
+<span class="eyebrow">Le produit</span>
+<h2>Pas un chatbot de plus. Un collègue qui agit, sous contrôle.</h2>
+<div class="flow">
+<div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><h3>L'agent demande</h3><p>En langage courant, depuis son navigateur. Il se connecte avec ProConnect, sans nouveau compte.</p></div>
+<div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12"/><path d="M8 20h8M12 16v4"/></svg><h3>Le collègue IA agit</h3><p>Sur son propre poste isolé : navigateur, fichiers, outils. Les modèles tournent sur Albert.</p></div>
+<div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg><h3>Chaque action a son visa</h3><p>Une règle l'autorise avant, le registre la garde après. Les actions sensibles attendent la validation de l'agent.</p></div>
+</div>
+</div></section>
+
+<section class="band" id="cas"><div class="in">
+<span class="eyebrow">Cas d'usage</span>
 <h2>Ce qu'il fait dès la première semaine</h2>
 <div class="tabs" role="tablist" aria-label="Cas d'usage"></div>
 <div class="case" id="case" role="tabpanel"></div>
-<p style="margin-top:12px;font-size:14px;color:var(--soft)">Exemples de demandes, à adapter au pilote.</p>
+<p class="note">Exemples de demandes, à adapter au pilote.</p>
 </div></section>
 
 <section class="band dark" id="securite"><div class="in">
+<span class="eyebrow">Sécurité et souveraineté</span>
 <h2>Ce qui sort de votre ministère : rien.</h2>
 <p class="lead" style="margin-top:18px">La souveraineté n'est pas une option de configuration. Elle est inscrite dans le code.</p>
 <div class="gar"></div>
 </div></section>
 
 <section class="band" id="integrations"><div class="in">
-<h2>Branché sur les briques de l'État</h2>
-<p class="lead" style="margin-top:18px">Escouade ne remplace rien. Il relie ce que l'administration a déjà construit.</p>
+<span class="eyebrow">Intégrations</span>
+<h2>Tout ce que l'administration a déjà. Enfin relié.</h2>
 <div class="grid3"></div>
 </div></section>
 
-<section class="band" style="background:var(--tint)"><div class="in">
-<h2>Pourquoi pas une IA du marché ?</h2>
-<div class="scroll"><table>
-<thead><tr><th>Critère</th><th class="us">Escouade</th><th>Microsoft 365 Copilot</th><th>ChatGPT Enterprise</th><th>Le Chat Enterprise (Mistral)</th></tr></thead>
-<tbody id="market"></tbody>
-</table></div>
-<p style="margin-top:14px;font-size:14px;color:var(--soft);max-width:90ch">Informations publiques des éditeurs au 30 novembre 2026, prix hors taxes. Les marques citées appartiennent à leurs propriétaires.</p>
-</div></section>
-
-<section class="band" id="rssi"><div class="in">
-<span class="kicker">Pour les RSSI</span>
+<section class="band" id="rssi" style="background:var(--grey)"><div class="in">
+<span class="eyebrow">Pour les RSSI</span>
 <h2>Escouade ou OpenWork ?</h2>
 <p class="lead" style="margin-top:18px">OpenWork est une bonne application de bureau pour faire travailler des agents IA sur ses propres fichiers. Escouade est une plateforme serveur pensée pour l'homologation. La différence se joue sur ce que votre RSSI doit pouvoir prouver.</p>
-<div class="scroll"><table id="vs">
-<thead><tr><th>Ce que vérifie un RSSI</th><th class="us">Escouade</th><th>OpenWork</th></tr></thead>
-<tbody></tbody>
-</table></div>
-<p style="margin-top:14px;font-size:14px;color:var(--soft);max-width:90ch">Comparatif établi à partir de la documentation publique d'OpenWork au 30 novembre 2026. « Non documenté » signifie que la documentation n'en parle pas, pas que la fonction n'existe pas. OpenWork est un projet de Different AI.</p>
+<div class="scroll"><table id="vs"><thead><tr><th>Ce que vérifie un RSSI</th><th class="us">Escouade</th><th>OpenWork</th></tr></thead><tbody></tbody></table></div>
+<p class="note">Comparatif établi à partir de la documentation publique d'OpenWork au 30 novembre 2026. « Non documenté » signifie que la documentation n'en parle pas, pas que la fonction n'existe pas. OpenWork est un projet de Different AI.</p>
 </div></section>
 
-<section class="band" id="offre"><div class="in">
+<section class="band"><div class="in">
+<span class="eyebrow">Le marché</span>
+<h2>Pourquoi pas une IA du marché ?</h2>
+<div class="scroll"><table><thead><tr><th>Critère</th><th class="us">Escouade</th><th>Microsoft 365 Copilot</th><th>ChatGPT Enterprise</th><th>Le Chat Enterprise (Mistral)</th></tr></thead><tbody id="market"></tbody></table></div>
+<p class="note">Informations publiques des éditeurs au 30 novembre 2026, prix hors taxes. Les marques citées appartiennent à leurs propriétaires.</p>
+</div></section>
+
+<section class="band" id="offre" style="background:var(--grey)"><div class="in">
+<span class="eyebrow">L'offre</span>
 <h2>Gratuit à installer. Accompagné pour réussir.</h2>
-<p class="lead" style="margin-top:18px">Le logiciel est libre : aucune licence à payer, aucune dépendance à un éditeur. Nous vendons ce qui fait qu'un projet IA aboutit.</p>
+<p class="lead" style="margin-top:18px">Aucune licence à payer, aucune dépendance à un éditeur. Nous vendons ce qui fait qu'un projet IA aboutit.</p>
 <div class="offers">
 <div class="offer"><h3>Logiciel libre</h3><p class="price">0 €</p><ul><li>Code ouvert et auditable</li><li>Installable chez vous</li><li>Documentation de déploiement</li></ul></div>
-<div class="offer main"><h3>Pilote accompagné</h3><p class="price">Sur devis</p><ul><li>Un cas d'usage réel, une équipe d'agents</li><li>Installation dans votre environnement</li><li>Règles d'action écrites avec votre RSSI</li><li>Bilan d'usage et décision de passage à l'échelle</li></ul><a class="btn red" href="#contact" style="align-self:flex-start;margin-top:auto">Lancer un pilote</a></div>
+<div class="offer main"><h3>Pilote accompagné</h3><p class="price">Sur devis</p><ul><li>Un cas d'usage réel, une équipe d'agents</li><li>Installation dans votre environnement</li><li>Règles d'action écrites avec votre RSSI</li><li>Bilan d'usage et décision de passage à l'échelle</li></ul><a class="btn inv" href="#contact" style="align-self:flex-start;margin-top:auto">Lancer un pilote</a></div>
 <div class="offer"><h3>Déploiement et exploitation</h3><p class="price">Sur devis</p><ul><li>Hébergement qualifié et supervision</li><li>Support et maintenance au forfait</li><li>Dossier d'homologation, formation des agents</li></ul></div>
 </div>
 </div></section>
 
-<section class="band" style="padding-top:0"><div class="in">
-<h2>Feuille de route</h2>
+<section class="band"><div class="in">
+<span class="eyebrow">Feuille de route</span>
+<h2>Le premier lot est déjà dans le code.</h2>
 <div class="road">
-<div class="lot done"><b>Lot 1 · livré</b><p>Télémétrie coupée, connexion ProConnect, Albert par défaut.</p></div>
+<div class="lot done"><b>Lot 1</b><p>Télémétrie coupée, connexion ProConnect, Albert par défaut.</p></div>
 <div class="lot"><b>Lot 2</b><p>Conversations stockées chez vous, sans aucun service tiers.</p></div>
 <div class="lot"><b>Lot 3</b><p>Mémoire des collègues IA en local, recherche avec Albert.</p></div>
-<div class="lot"><b>Lot 4</b><p>Tchap, Docs, Grist et Fichiers.</p></div>
-<div class="lot"><b>Lot 5</b><p>Dossier d'homologation type, réseau fermé par défaut.</p></div>
+<div class="lot"><b>Lot 4</b><p>Messagerie, Tchap, Docs, Grist et Fichiers.</p></div>
+<div class="lot"><b>Lot 5</b><p>Interface en français, dossier d'homologation type, réseau fermé par défaut.</p></div>
+</div>
+<div class="code" style="margin-top:64px">
+<div><h3>Le code est ouvert à l'audit</h3><p style="margin-top:10px;color:var(--soft)">Dépôt privé pendant la phase pilote : l'accès est ouvert sur demande à vos équipes techniques et à votre RSSI.</p></div>
+<a class="btn pri" href="https://github.com/yacineouadahi/escouade" rel="noopener">Voir le dépôt sur GitHub</a>
 </div>
 </div></section>
 
-<section class="band" id="faq" style="background:var(--tint)"><div class="in" style="max-width:900px">
-<h2>Questions fréquentes</h2>
-<div style="margin-top:32px"></div>
+<section class="band" id="faq" style="background:var(--grey)"><div class="in" style="max-width:920px">
+<span class="eyebrow">Questions fréquentes</span>
+<h2>Les questions qu'on nous pose</h2>
+<div style="margin-top:32px" id="faqlist"></div>
 </div></section>
 
 <section class="band cta" id="contact"><div class="in">
 <h2>Un pilote, une équipe, un vrai cas d'usage.</h2>
-<p style="font-size:19px;max-width:56ch">Choisissons ensemble la tâche qui fait perdre le plus de temps à vos agents. On la confie à un collègue IA, chez vous, sous votre contrôle.</p>
-<a class="btn" href="https://wevalue.consulting" rel="noopener">Prendre contact avec WeValue</a>
+<p>Choisissons ensemble la tâche qui fait perdre le plus de temps à vos agents. On la confie à un collègue IA, chez vous, sous votre contrôle.</p>
+<div class="row"><a class="btn inv" href="https://wevalue.consulting" rel="noopener">Prendre contact avec WeValue</a><a class="btn sec" href="https://github.com/yacineouadahi/escouade" rel="noopener" style="color:#fff">Demander l'accès au code</a></div>
 </div></section>
 
 <footer><div class="in">
@@ -291,23 +331,15 @@ const cases=[
 {t:'Courrier',h:'Répondre au courrier, sans repartir de zéro',p:'Le collègue IA lit le courrier, retrouve les échanges précédents et prépare un projet de réponse au bon format.',l:['Projet de réponse rédigé dans Docs','Pièces citées retrouvées dans Fichiers','Envoi seulement après validation'],q:'Prépare une réponse au courrier de l\'association, dans le ton de nos réponses habituelles.'},
 {t:'Tableaux',h:'Tenir les tableaux de suivi à jour',p:'Il consolide les remontées des services dans Grist, signale les écarts et prépare le point hebdomadaire.',l:['Lignes ajoutées et vérifiées dans Grist','Écarts signalés avec leur source','Synthèse prête pour le comité'],q:'Mets à jour le suivi des subventions avec les dossiers reçus cette semaine.'},
 {t:'Réglementation',h:'Trouver la règle applicable, avec sa source',p:'Il cherche dans vos référentiels et vos notes internes, cite chaque source et dit quand il ne sait pas.',l:['Réponse sourcée, lien vers le texte','Recherche dans vos collections Albert','Aucune réponse sans source'],q:'Quelle est la procédure pour un recrutement contractuel en catégorie A chez nous ?'},
-{t:'Accueil des agents',h:'Préparer l\'arrivée d\'un nouvel agent',p:'Il rassemble les documents, prépare les demandes d\'accès et le parcours de la première semaine.',l:['Dossier d\'accueil assemblé','Demandes préparées, à valider','Rappels programmés pendant la session'],q:'Prépare l\'arrivée de Nora lundi au bureau des marchés.'}];
+{t:'Accueil des agents',h:'Préparer l\'arrivée d\'un nouvel agent',p:'Il rassemble les documents, prépare les demandes d\'accès et le parcours de la première semaine.',l:['Dossier d\'accueil assemblé','Demandes préparées, à valider','Rappels programmés'],q:'Prépare l\'arrivée de Nora lundi au bureau des marchés.'}];
 const gar=[
-['Hébergé chez vous','Dans votre datacenter ou en cloud qualifié SecNumCloud. Aucune donnée ne part vers un service étranger.'],
-['Refusé par défaut','Pas de règle, pas d\'action. Une règle cassée refuse au lieu d\'ouvrir.'],
-['Registre exportable','Chaque action est datée, attribuée et conservée. Les secrets n\'apparaissent jamais en clair.'],
-['Identité ProConnect','Chaque action est attribuée à l\'agent connecté. Les tâches programmées suivent des règles à part, fixées par la DSI.'],
-['Aucune télémétrie','Coupée dans le code, pas dans un réglage. Rien ne remonte vers un éditeur.'],
-['Code ouvert','Auditable par vos équipes et par l\'ANSSI. Pas de boîte noire, pas de licence.']];
-const integ=[['Albert','Modèles de langue et dictée de la DINUM, par défaut.',1],['ProConnect','Connexion des agents avec leur identité professionnelle.',1],['Docs','Rédaction et relecture dans l\'éditeur de La Suite.',0],['Grist','Tableaux et suivis mis à jour par le collègue IA.',0],['Tchap','Écrire à son collègue IA depuis la messagerie de l\'État.',0],['Fichiers','Lire et classer les documents de l\'équipe.',0]];
-const rows=[
-['Installable dans votre infrastructure','Oui','Non, service cloud de Microsoft','Non, service cloud d\'OpenAI ; stockage des données en Europe possible','Oui, édition auto-hébergée'],
-['Éditeur soumis au droit américain','Non','Oui','Oui','Non'],
-['Code source ouvert','Oui','Non','Non','Non'],
-['Identité des agents','ProConnect','Entra ID','SSO SAML','SSO SAML'],
-['Modèles','Albert, ou toute instance compatible','Choisis par Microsoft','OpenAI','Mistral'],
-['Prix','Logiciel gratuit, accompagnement sur devis','26 € par utilisateur et par mois, en plus de Microsoft 365','Sur devis','Sur devis']];
-const faq=[['Est-ce vraiment gratuit ?','Oui, le logiciel est libre. Vous payez seulement si vous souhaitez être accompagnés : pilote, déploiement, exploitation, support.'],['Où sont les données ?','Là où vous installez Escouade : votre datacenter ou un cloud qualifié SecNumCloud. Les modèles sont appelés sur Albert ou sur une instance que vous hébergez.'],['Quels modèles utilise-t-il ?','Ceux d\'Albert par défaut. Toute autre instance compatible peut être branchée si votre doctrine le permet.'],['Faut-il une homologation ?','Oui, comme tout service numérique de l\'État. Escouade est conçu pour : refus par défaut, registre, réseau fermé. Le dossier type fait partie de la feuille de route.'],['Le collègue IA peut-il agir seul ?','Uniquement dans le cadre des règles que vous écrivez. Les actions sensibles attendent toujours la validation de l\'agent.'],['Qui est derrière Escouade ?','WeValue, cabinet qui accompagne ministères, opérateurs et collectivités dans leur transformation. Escouade s\'appuie sur OpenBot, logiciel libre.']];
+['HÉBERGÉ CHEZ VOUS','Dans votre datacenter ou en cloud qualifié SecNumCloud. Aucune donnée ne part vers un service étranger.'],
+['REFUSÉ PAR DÉFAUT','Pas de règle, pas d\'action. Une règle mal écrite refuse au lieu d\'ouvrir.'],
+['REGISTRE EXPORTABLE','Chaque action est datée et attribuée, exportable en JSON ou CSV. Les secrets n\'apparaissent jamais en clair.'],
+['IDENTITÉ PROCONNECT','Chaque action est attribuée à l\'agent connecté. Les tâches programmées suivent des règles à part, fixées par la DSI.'],
+['AUCUNE TÉLÉMÉTRIE','Coupée dans le code, pas dans un réglage. Rien ne remonte vers un éditeur.'],
+['CODE OUVERT','Auditable par vos équipes et par l\'ANSSI. Pas de boîte noire, pas de licence.']];
+const integ=[['Albert','Modèles de langue et dictée de la DINUM, par défaut.',1],['ProConnect','Connexion des agents avec leur identité professionnelle.',1],['Messagerie','Lire, trier et préparer des brouillons ; jamais d\'envoi sans visa.',0],['Docs','Rédaction et relecture dans l\'éditeur de La Suite.',0],['Grist','Tableaux et suivis mis à jour par le collègue IA.',0],['Tchap','Écrire à son collègue IA depuis la messagerie de l\'État.',0]];
 const vs=[
 ['Où travaille l\'agent IA','Sur vos serveurs, chaque collègue IA dans un poste isolé','Sur le poste de l\'utilisateur, avec ses fichiers locaux'],
 ['Isolation de l\'exécution','Un conteneur par collègue IA','Non documentée'],
@@ -318,19 +350,26 @@ const vs=[
 ['Dépendance à un service de l\'éditeur','Aucune','Aucune en usage local ; console d\'équipe et serveur MCP distant hébergés chez l\'éditeur, console auto-hébergeable'],
 ['Licence','Libre, de bout en bout','Application sous MIT ; console d\'équipe sous licence source-available, abonnement en production au-delà de 5 utilisateurs'],
 ['Modèles','Albert par défaut, toute instance compatible','Nombreux fournisseurs, modèles locaux possibles']];
-document.querySelector('#vs tbody').innerHTML=vs.map(r=>`<tr><th scope="row">${esc(r[0])}</th><td class="us">${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join('');
+const rows=[
+['Installable dans votre infrastructure','Oui','Non, service cloud de Microsoft','Non, service cloud d\'OpenAI ; stockage des données en Europe possible','Oui, édition auto-hébergée'],
+['Éditeur soumis au droit américain','Non','Oui','Oui','Non'],
+['Code source ouvert','Oui','Non','Non','Non'],
+['Identité des agents','ProConnect','Entra ID','SSO SAML','SSO SAML'],
+['Modèles','Albert, ou toute instance compatible','Choisis par Microsoft','OpenAI','Mistral'],
+['Prix','Logiciel gratuit, accompagnement sur devis','26 € par utilisateur et par mois, en plus de Microsoft 365','Sur devis','Sur devis']];
+const faq=[['Est-ce vraiment gratuit ?','Oui, le logiciel est libre. Vous payez seulement si vous souhaitez être accompagnés : pilote, déploiement, exploitation, support.'],['Où sont les données ?','Là où vous installez Escouade : votre datacenter ou un cloud qualifié SecNumCloud. Les modèles sont appelés sur Albert ou sur une instance que vous hébergez.'],['Quels modèles utilise-t-il ?','Ceux d\'Albert par défaut. Toute autre instance compatible peut être branchée si votre doctrine le permet.'],['Faut-il une homologation ?','Oui, comme tout service numérique de l\'État. Escouade est conçu pour : refus par défaut, registre, réseau fermé. Le dossier type fait partie de la feuille de route.'],['Le collègue IA peut-il agir seul ?','Uniquement dans le cadre des règles que vous écrivez. Les actions sensibles attendent toujours la validation de l\'agent.'],['Peut-on lire le code ?','Oui. Le dépôt est privé pendant la phase pilote, et l\'accès est ouvert sur demande à vos équipes techniques et à votre RSSI.'],['Qui est derrière Escouade ?','WeValue, cabinet qui accompagne ministères, opérateurs et collectivités dans leur transformation. Escouade s\'appuie sur OpenBot, logiciel libre.']];
 const tabs=document.querySelector('.tabs'),panel=document.getElementById('case');
 tabs.innerHTML=cases.map((c,i)=>`<button role="tab" id="t${i}" aria-controls="case" aria-selected="${i===0}">${esc(c.t)}</button>`).join('');
-const show=i=>{const c=cases[i];tabs.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-selected',j===i));panel.setAttribute('aria-labelledby','t'+i);
-panel.innerHTML=`<div><h3 style="font-size:26px">${esc(c.h)}</h3><p style="margin-top:12px;color:var(--soft)">${esc(c.p)}</p><ul>${c.l.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div><div class="win"><div class="bar"><i></i><i></i><i></i><b>Escouade</b></div><div class="chat" style="border:0"><p class="who">Agent · ProConnect</p><p class="msg me">${esc(c.q)}</p><p class="who">Collègue IA · Albert</p><p class="msg">C'est en cours. Je vous montre chaque étape et je vous demande avant toute action sensible.</p></div></div>`};
+const show=i=>{const c=cases[i];tabs.querySelectorAll('button').forEach((b,j)=>{b.setAttribute('aria-selected',j===i);b.tabIndex=j===i?0:-1});panel.setAttribute('aria-labelledby','t'+i);
+panel.innerHTML=`<div><h3>${esc(c.h)}</h3><p style="margin-top:14px;color:var(--soft)">${esc(c.p)}</p><ul>${c.l.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div><div class="mini"><p class="q"><small>Agent · ProConnect</small>${esc(c.q)}</p><p class="a"><small>Collègue IA · Albert</small>C'est en cours. Je vous montre chaque étape et je vous demande avant toute action sensible.</p></div>`};
 tabs.addEventListener('click',e=>{const b=e.target.closest('button');if(b)show([...tabs.children].indexOf(b))});
-tabs.addEventListener('keydown',e=>{const bs=[...tabs.children],i=bs.indexOf(document.activeElement);if(i<0)return;const k=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(!k)return;const n=(i+k+bs.length)%bs.length;bs[n].focus();show(n)});
+tabs.addEventListener('keydown',e=>{const bs=[...tabs.children],i=bs.indexOf(document.activeElement);if(i<0)return;const k=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(!k)return;e.preventDefault();const n=(i+k+bs.length)%bs.length;bs[n].focus();show(n)});
 show(0);
-const shield='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>';
-document.querySelector('.gar').innerHTML=gar.map(([h,p])=>`<div>${shield}<h3>${esc(h)}</h3><p>${esc(p)}</p></div>`).join('');
+document.querySelector('.gar').innerHTML=gar.map(([h,p])=>`<div><b>${esc(h)}</b><p>${esc(p)}</p></div>`).join('');
 document.querySelector('.grid3').innerHTML=integ.map(([h,p,on])=>`<div class="tile"><span class="pill ${on?'on':'next'}">${on?'Intégré':'En cours'}</span><h3>${esc(h)}</h3><p style="color:var(--soft)">${esc(p)}</p></div>`).join('');
+document.querySelector('#vs tbody').innerHTML=vs.map(r=>`<tr><th scope="row">${esc(r[0])}</th><td class="us">${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join('');
 document.querySelector('#market').innerHTML=rows.map(r=>`<tr><th scope="row">${esc(r[0])}</th>${r.slice(1).map((c,k)=>`<td class="${k===0?'us':''}">${esc(c)}</td>`).join('')}</tr>`).join('');
-document.querySelector('#faq .in div').innerHTML=faq.map(([q,a])=>`<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('');
+document.getElementById('faqlist').innerHTML=faq.map(([q,a])=>`<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('');
 }
 </script>
 </body>
