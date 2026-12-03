@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
 """
 Génère les schémas de la documentation d'Escouade (docs/assets/*.svg), en version claire et sombre.
 

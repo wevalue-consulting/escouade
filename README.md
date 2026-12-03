@@ -223,9 +223,13 @@ fonction) sont dans [CLAUDE.md](CLAUDE.md) ; la procédure complète dans
 
 ## Licence et origine
 
-Escouade est un fork d'[OpenBot](https://github.com/CopilotKit/OpenBot), logiciel libre publié par
-CopilotKit sous [licence MIT](LICENSE). La mention de copyright d'origine est conservée dans `LICENSE`.
-Les apports du fork sont publiés par WeValue Consulting.
+Escouade est distribué sous **licence publique de l'Union européenne (EUPL) v1.2** : libre
+d'utilisation, de modification et de redistribution, à condition que toute version modifiée reste sous
+la même licence. Détails : [LICENCE.md](LICENCE.md).
+
+Escouade est un fork d'[OpenBot](https://github.com/CopilotKit/OpenBot) v1.0.3, publié par CopilotKit
+sous licence MIT ; sa mention est conservée dans [LICENSES/MIT-OpenBot.txt](LICENSES/MIT-OpenBot.txt).
+Escouade, Copyright (c) 2026 WeValue Consulting.
 
 Escouade n'est pas un produit de l'État. Albert, ProConnect, Tchap et La Suite numérique sont des
 services de l'État (DINUM).

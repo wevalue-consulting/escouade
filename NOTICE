@@ -1,0 +1,15 @@
+Escouade
+Copyright (c) 2026 WeValue Consulting
+Licensed under the EUPL
+
+Escouade est distribué sous licence publique de l'Union européenne (EUPL), version 1.2.
+Texte de la licence : LICENSE. Les versions linguistiques de l'EUPL approuvées par la
+Commission européenne, dont la version française, ont une valeur identique.
+
+Escouade contient du code issu d'OpenBot v1.0.3 :
+  OpenBot, Copyright (c) 2026 CopilotKit, sous licence MIT.
+  Texte de la licence et mention d'origine : LICENSES/MIT-OpenBot.txt.
+Ce code est modifié depuis le 30 novembre 2026 ; l’historique Git du dépôt date chaque
+modification.
+
+Code source : https://github.com/yacineouadahi/escouade
