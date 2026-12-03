@@ -18,7 +18,7 @@ CopilotKit Intelligence (voir le [plan de retrait](souverainete/plan-retrait-int
 | `agent-computer` | 4100 | Chromium, `/workspace`, profil de navigateur, captures d'écran, outils fichiers. |
 | `agent-bot` | 4200 | Collègue IA de démonstration (AG-UI). |
 | `agent-langgraph` | 4201 | Collègue IA LangGraph (AG-UI). |
-| `agent-harness` | 4202 | Framework d'agent choisi à l'installation, image `agent-<framework>`, profil Compose `harness`. |
+| `agent-harness` | 4202 | Framework d'agent tiers, profil Compose `harness`, inactif par défaut. Ses images (`agent-<framework>`) étaient publiées par OpenBot ; le dépôt ne les construit plus. |
 | `supervisor` | 4500 (hôte) / 4300 (conteneur) | Crée, arrête, réinitialise et liste les postes des collègues IA. |
 | PostgreSQL | 5432 | Données, registre, identifiants, règles, droits, conversations, composants, file de travail. |
 | CopilotKit Intelligence | externe | Fils de conversation et mémoire **jusqu'au lot 2**, puis retiré. |

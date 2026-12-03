@@ -237,5 +237,9 @@ Escouade est un fork d'[OpenBot](https://github.com/CopilotKit/OpenBot) v1.0.3, 
 sous licence MIT ; sa mention est conservée dans [LICENSES/MIT-OpenBot.txt](LICENSES/MIT-OpenBot.txt).
 Escouade, Copyright (c) 2026 WeValue Consulting.
 
+Le fork ne suit plus les versions d'OpenBot. Il a retiré l'application de bureau, l'application
+mobile et les harnais de frameworks tiers d'OpenBot, qui ne servent pas un déploiement dans une
+administration ; le détail est dans le [plan de retrait](docs/souverainete/plan-retrait-intelligence.md).
+
 Escouade n'est pas un produit de l'État. Albert, ProConnect, Tchap et La Suite numérique sont des
 services de l'État (DINUM).
