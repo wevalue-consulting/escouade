@@ -66,6 +66,10 @@ Variable `OPENBOT_THEME=dsfr`, désactivée par défaut. Uniquement pour un dép
 autorisée à utiliser le DSFR ; ne jamais l'activer sur une démo ou un site de WeValue. Charger le DSFR
 depuis les fichiers du déploiement, jamais depuis un CDN.
 
+Référence visuelle : [`docs/maquettes/`](../maquettes/README.md). Les maquettes fixent la disposition,
+les libellés et les avatars ; le thème par défaut est celui des maquettes, le DSFR ne remplace que les
+composants, les couleurs et la police (tableau de correspondance dans le README).
+
 ## Tâche 4 : messagerie de l'agent
 
 Constat : OpenBot accède aux boîtes mail par des courtiers de connecteurs hébergés aux États-Unis
@@ -95,7 +99,8 @@ L'interface d'origine est entièrement en anglais, sans système de traduction. 
 d'internationalisation dans `app/src` (français par défaut, anglais conservé), traduire les écrans
 utilisés par les agents en priorité (conversation, cartes de validation, activité, connexion), puis
 l'administration. Les libellés suivent la skill `openbot-copy` pour le fond. Mettre à jour
-`docs/guide/` pour citer les libellés français.
+`docs/guide/` pour citer les libellés français. Les libellés des écrans maquettés et le glossaire
+(« collègue IA », « agent » = la personne) sont dans [`docs/maquettes/README.md`](../maquettes/README.md).
 
 ## Tâche 6 : fermer les appels sortants restants
 
