@@ -5,11 +5,13 @@ Le catalogue de connecteurs hérité d'OpenBot propose trois fournisseurs de rec
 des sources pour une requête, et un outil de lecture, qui lit des pages à partir de leur adresse. Aucun
 n'utilise le navigateur du collègue IA.
 
-> **Dans Escouade, aucun de ces fournisseurs n'est activé par défaut.** Ce sont des services situés
-> hors de l'Union européenne : les requêtes et adresses qu'un collègue IA leur transmet quittent le
-> déploiement. Leur activation est une décision de l'administrateur, à documenter dans le dossier
-> d'homologation. À défaut, un collègue IA peut consulter le web public avec son propre navigateur,
-> sous les règles d'action et l'audit habituels.
+> **Dans Escouade, ces fournisseurs sont fermés par défaut.** Ce sont des services situés hors de
+> l'Union européenne : les requêtes et adresses qu'un collègue IA leur transmet quittent le
+> déploiement. Tant que l'exploitant ne les nomme pas dans `OPENBOT_WEB_RESEARCH_VENDORS`, aucun
+> n'apparaît dans les connecteurs, aucun ne peut être ajouté, et l'édition personnelle n'ajoute plus
+> Parallel à son premier démarrage. Leur ouverture est une décision de l'exploitant, à documenter dans
+> le dossier d'homologation. À défaut, un collègue IA peut consulter le web public avec son propre
+> navigateur, sous les règles d'action et l'audit habituels.
 
 | Entrée du catalogue | Outil de recherche | Outil de lecture | Identifiant |
 |---|---|---|---|
@@ -22,6 +24,9 @@ n'utilise le navigateur du collègue IA.
 
 ## Activer la recherche
 
+0. L'exploitant nomme les fournisseurs admis, séparés par des virgules :
+   `OPENBOT_WEB_RESEARCH_VENDORS=parallel,exa,firecrawl` (ou une partie). Un serveur déjà ajouté
+   avant reste en place jusqu'à ce qu'un administrateur le retire.
 1. En tant qu'administrateur, ouvrir Connecteurs et ajouter un fournisseur du catalogue. Pour les
    entrées avec clé, saisir la clé ; elle est stockée dans le coffre du serveur.
 2. Accorder les outils de recherche et de lecture aux collègues IA concernés.

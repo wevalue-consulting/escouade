@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createApp } from "../src/app";
 import { DEV_ACTOR } from "../src/auth/dev-actor";
 import { loadConfig } from "../src/config";
@@ -465,6 +465,16 @@ function grantsApp(
  * the personal edition's one person, so that edition is served its own.
  */
 describe("what the Plugins page says each app is", () => {
+  // Escouade : la recherche web n'est offerte que nommée dans OPENBOT_WEB_RESEARCH_VENDORS.
+  const before = process.env.OPENBOT_WEB_RESEARCH_VENDORS;
+  beforeAll(() => {
+    process.env.OPENBOT_WEB_RESEARCH_VENDORS = "parallel,exa,firecrawl";
+  });
+  afterAll(() => {
+    if (before === undefined) delete process.env.OPENBOT_WEB_RESEARCH_VENDORS;
+    else process.env.OPENBOT_WEB_RESEARCH_VENDORS = before;
+  });
+
   async function summaries(): Promise<Record<string, string>> {
     const app = createApp(
       loadConfig(testEnvironment()),

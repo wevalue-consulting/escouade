@@ -16,6 +16,7 @@ import {
   skills,
 } from "../db/schema/plugins";
 import { currentEdition } from "../edition";
+import { catalogueEntry, catalogueOffered } from "./catalogue";
 
 type ListedTool = { ref: string };
 
@@ -310,6 +311,10 @@ export async function ensurePersonalDefaultApps(
   const remembered = await memory.added();
   const waiting: string[] = [];
   for (const app of PERSONAL_DEFAULT_APPS) {
+    // Escouade : une app que le déploiement n'offre pas (recherche web non ouverte par
+    // OPENBOT_WEB_RESEARCH_VENDORS) n'est ni ajoutée ni retenue, et rien ne lui est demandé.
+    const offered = catalogueEntry(app);
+    if (!offered || !catalogueOffered(offered)) continue;
     // Adding asks the vendor for the tools already, so a fresh add is not asked a second time.
     let asked = false;
     if (!remembered.has(app)) {
