@@ -4,7 +4,8 @@ Fork souverain d'OpenBot v1.0.3 (MIT, CopilotKit) pour les agents publics.
 
 Avant toute tâche, lire :
 - la section « Travail en équipe » ci-dessous, et le Project « Escouade » : https://github.com/orgs/wevalue-consulting/projects/2.
-- `docs/souverainete/brief-claude-code.md` : les prochaines tâches, dans l'ordre.
+- `docs/v1.md` : ce qui fait la v1, et donc ce qui passe en premier.
+- `docs/souverainete/brief-claude-code.md` : le détail des tâches techniques. Leur ordre est celui du Project, pas celui du brief.
 - `FORK.md` : objectifs du fork.
 - `docs/souverainete/plan-retrait-intelligence.md` : état, inventaire du couplage à CopilotKit Intelligence, lots suivants.
 
@@ -16,7 +17,7 @@ Règles du fork :
 - Chaque fonction livrée met à jour sa page du guide (`docs/guide/`) dans le même commit.
 - Chaque changement de comportement vient avec ses tests (`bun test` dans `server/`), et `bunx tsc --noEmit` passe dans `server/` et `app/`.
 
-Lot 2 terminé : conversations dans Postgres (`THREAD_STORE=postgres`, défaut). Interface en français (`t(fr, en)` de `app/src/lib/i18n`, glossaire `docs/souverainete/glossaire-interface.md`), thème des maquettes (`docs/maquettes/`). Prochaines tâches : les issues du Project, dans l'ordre du brief et du plan.
+Lot 2 terminé : conversations dans Postgres (`THREAD_STORE=postgres`, défaut). Interface en français (`t(fr, en)` de `app/src/lib/i18n`, glossaire `docs/souverainete/glossaire-interface.md`), thème des maquettes (`docs/maquettes/`). Prochaines tâches : les issues « À faire » du Project, dans leur ordre (voir « Le Project »).
 
 Tests d'intégration : `TEST_DATABASE_URL=postgres://openbot:openbot@127.0.0.1:5432/openbot_test bun test` dans `server/`, base migrée avec `DATABASE_URL=... bun scripts/migrate.ts` (pgvector requis).
 
@@ -50,19 +51,27 @@ La dernière commande relit l'issue : le premier « Prise par » gagne. Si ce n'
 
 ### Le Project
 
-Colonnes (champ Status) : À faire, En cours, PR ouverte, Fait. Le champ Lot renvoie aux « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md`. Le Project suit les issues ; `gh project item-add` renvoie l'item existant, on le relance pour retrouver `$ITEM`. Si `gh project` refuse, lancer `gh auth refresh -s project`.
+Colonnes (champ Status) : À faire, En cours, PR ouverte, Fait. Le champ Étape fixe la priorité : v1 d'abord (`docs/v1.md`), puis le pilote administration, puis le reste. Le champ Lot renvoie aux « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md`. Le Project suit les issues ; `gh project item-add` renvoie l'item existant, on le relance pour retrouver `$ITEM`. Si `gh project` refuse, lancer `gh auth refresh -s project`.
 
 | Champ | id | Options |
 |---|---|---|
 | Status | `PVTSSF_lADOD_eNUc4BufCCzhsjVNc` | À faire `f75ad846`, En cours `47fc9ee4`, PR ouverte `b447ef7b`, Fait `98236657` |
+| Étape | `PVTSSF_lADOD_eNUc4BufCCzhsjcEg` | v1 : instance WeValue `b86e378f`, Pilote administration `e208d023`, Plus tard `c79bf4a6` |
 | Lot | `PVTSSF_lADOD_eNUc4BufCCzhsjVb8` | Mémoire locale `982e1d5f`, Nettoyage Intelligence `e20ede3b`, Briques publiques `2aef454a`, Homologation `7f19e05a`, Hors lot `9a2dce43` |
 
-Nouvelle issue :
+On prend la première issue libre de cette liste, qui suit l'ordre du Project. Un agent ne change pas cet ordre de lui-même : il le demande à un humain.
+
+```bash
+gh api graphql -f query='query{organization(login:"wevalue-consulting"){projectV2(number:2){items(first:100){nodes{content{... on Issue{number title}} status: fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}} etape: fieldValueByName(name:"Étape"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}' --jq '.data.organization.projectV2.items.nodes[] | select(.status.name=="À faire") | "#\(.content.number) [\(.etape.name)] \(.content.title)"'
+```
+
+Nouvelle issue (elle arrive en fin de liste) :
 
 ```bash
 URL=$(gh issue create --title "<titre>" --body "<contexte, à faire, terminé quand>")
 ITEM=$(gh project item-add 2 --owner wevalue-consulting --url $URL --format json --jq .id)
 gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhsjVNc --single-select-option-id f75ad846   # À faire
+gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhsjcEg --single-select-option-id <option de l'étape>
 gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhsjVb8 --single-select-option-id <option du lot>
 ```
 
@@ -73,16 +82,25 @@ gh pr create --title "<titre>" --body "Closes #$N ..."
 gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhsjVNc --single-select-option-id b447ef7b   # PR ouverte
 ```
 
-### Fusionner
+### Fusionner : le seul verrou
 
-- Chacun fusionne ses propres PR, quand la CI est verte : `gh pr merge <PR> --squash --delete-branch`.
-- Verte : au moins un check, et tous les checks en `SUCCESS`, `SKIPPED` ou `NEUTRAL`, Vercel mis à part (il déploie le site, ce n'est pas la CI). La commande ci-dessous doit donner `checks` supérieur à 0 et `pas_verts` vide. Aucun check, un check en attente ou rouge : on ne fusionne pas. Si la CI ne peut pas tourner, la PR attend.
+`main` n'a aucune protection : le dépôt est privé, au plan gratuit, sans GitHub Team. Rien n'empêche techniquement une fusion. Les quatre règles qui suivent sont donc le seul verrou, et elles n'ont pas d'exception.
+
+1. **Jamais au rouge.** On ne fusionne qu'une PR verte : la commande ci-dessous donne `checks` supérieur à 0 et `pas_verts` vide. Un check rouge, en attente ou absent, une CI qui ne tourne pas : on ne fusionne pas, la PR attend. Un échec « connu » ou « sans rapport » est rouge comme les autres.
+2. **Jamais `--auto`.** Ni `gh pr merge --auto`, ni `--admin`. Sans protection de branche, `--auto` fusionne tout de suite, que la CI ait tourné ou non.
+3. **Jamais de test mis de côté pour passer au vert** : ni `skip`, ni `todo`, ni quarantaine. On corrige le code ou le test.
+4. **Chacun fusionne ses propres PR**, en squash, et rien d'autre ne pousse sur `main`.
 
 ```bash
 gh pr checks <PR> --json name,state --jq '[.[] | select(.name | startswith("Vercel") | not)] | {checks: length, pas_verts: [.[] | select(.state | IN("SUCCESS","SKIPPED","NEUTRAL") | not) | .name]}'
+gh pr merge <PR> --squash --delete-branch
 ```
 
-- Jamais `gh pr merge --auto`, jamais `--admin`. Le dépôt est privé au plan gratuit : aucune protection de branche n'est possible, et `--auto` fusionnerait tout de suite.
+Vercel est mis à part : il déploie le site, ce n'est pas la CI. Aujourd'hui `main` est rouge (tests en échec connus, #16) : une PR ne sera verte que si elle corrige ces échecs ou part d'un `main` qui les a corrigés.
+
+### Versions
+
+Les tags sont posés par la session principale de Félix, quand `main` est vert et vérifié. Aucune autre session ne pose de tag ni ne publie de release.
 
 ### Zones sensibles
 
