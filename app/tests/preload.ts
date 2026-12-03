@@ -27,6 +27,13 @@
 import "./react-teardown";
 import { mock } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { setLocale } from "../src/lib/i18n";
+
+/*
+ * Les tests hérités d'OpenBot vérifient les textes anglais : ils tournent dans la langue d'origine.
+ * Un test du français appelle `setLocale("fr")` et remet `"en"` après lui.
+ */
+setLocale("en");
 
 GlobalRegistrator.register();
 /* `@base-ui/utils` is not a dependency of this package; the react package that owns it is. */

@@ -1,0 +1,89 @@
+# Glossaire de l'interface (français)
+
+L'interface d'Escouade est en français. Ce glossaire complète les libellés des maquettes
+([`docs/maquettes/README.md`](../maquettes/README.md), qui priment) et remplace celui de
+`.claude/skills/openbot-copy` pour les mots ; les règles de style de ce skill restent valables (dire ce qui s'est passé puis quoi
+faire, phrases complètes pour les explications, mots simples, pas de jargon hors administration).
+
+Mécanisme : `t("français", "english")` importé de `@/lib/i18n` (`app/src/lib/i18n/index.ts`),
+`plural()` pour les accords, `intlLocale()` pour les dates et les nombres.
+
+Registre : administration française, sobre et direct. Vouvoiement. Casse de phrase pour les titres
+et les boutons (« Nouveau collègue IA », pas « Nouveau Collègue IA »). Guillemets « » avec espaces.
+Espace simple avant « : », « ? », « ! » et « ; ». Pas de tiret cadratin dans l'interface.
+Dates, heures et nombres : `fr-FR` (`toLocaleDateString("fr-FR")`, `Intl.DateTimeFormat("fr-FR")`).
+
+## Un mot pour une chose
+
+| Anglais (code et ancien texte) | Français | À éviter |
+|---|---|---|
+| OpenBot (le produit) | Escouade | OpenBot, CopilotKit |
+| Bot, Bots, coworker | collègue IA, collègues IA (« Collègue IA » en début de phrase) | agent (l'agent, c'est la personne), assistant, bot |
+| person, user (la personne qui utilise Escouade) | agent, agente, la personne | utilisateur |
+| agent (programme d'un framework externe, page de connexion d'un agent) | agent externe | |
+| app (Gmail, Drive, Notion) | application | connecteur, plugin (hors administration) |
+| Connections | Connexions | comptes liés |
+| connect / disconnect / reconnect | connecter / déconnecter / reconnecter | lier |
+| Capabilities | Capacités | |
+| skill | compétence | commande, prompt |
+| admin | administrateur (« l'administrateur ») ; la DSI quand il s'agit de l'organisation | admin |
+| Admin (la section) | Administration | |
+| turn on / turn off | activer / désactiver | |
+| conversation | conversation | chat, fil |
+| channel | canal, canaux | |
+| Settings | Paramètres | Réglages |
+| Sign in / Sign out / Sign up | Se connecter / Se déconnecter / Créer un compte ; bouton « S'identifier avec ProConnect » | |
+| account | compte | |
+| Memory | Mémoire | |
+| Automatic learning | Apprentissage automatique | |
+| approval, approve, deny | validation, valider, refuser | approbation |
+| Approve once / for this conversation / always | Autoriser une fois / Pour cette conversation / Toujours ici | |
+| Boundary rules, action rules ; enforced / dry run | Règles d'action ; Appliquée / Essai | |
+| Allowed / denied / approved by user | AUTORISÉ / REFUSÉ / VALIDÉ PAR L'AGENT | |
+| People / Models / Recent | Personnes / Modèles / Récents | |
+| Read · file / Modified · file | Lu · fichier / Modifié · fichier | |
+| routine, Routines | tâche programmée, Tâches programmées | routine |
+| check-in | point de suivi | |
+| responsibility | responsabilité | |
+| handoff, bring in a Bot | passage de relais, faire intervenir un collègue IA | |
+| Recorder | Enregistreur | |
+| Bot computer, the computers Bots work on | ordinateur du collègue IA | bac à sable, conteneur |
+| browser (of a Bot) | navigateur du collègue IA | |
+| model | modèle | LLM |
+| provider (of models) | fournisseur | |
+| front end / backend / database | interface / serveur / base de données | front, back, Postgres (hors administration) |
+| audit log | registre (titre complet : Registre d'audit) | journal |
+| gallery (components) | galerie | |
+| team | équipe | |
+| workspace | espace de travail | |
+| owner | propriétaire | |
+| member | membre | |
+| Save / Cancel / Delete / Edit / Close / Back / Next / Done / Retry | Enregistrer / Annuler / Supprimer / Modifier / Fermer / Retour / Suivant / Terminé / Réessayer | |
+| Loading… | Chargement… | |
+| Search | Rechercher | |
+| New … | Nouveau … / Nouvelle … | |
+
+**Ne jamais écrire Intelligence ni CopilotKit** dans un texte affiché (les tests
+`no-intelligence-in-user-copy` et `plain-setup-words` le vérifient). Les noms de variables
+d'environnement, les adresses et le code gardent leur orthographe.
+
+## Ce qui ne se traduit pas
+
+- Les identifiants, clés, noms de variables, routes, valeurs envoyées au serveur ou lues par lui.
+- Les commentaires de code et les journaux serveur (non affichés).
+- Le texte destiné au modèle (descriptions d'outils, consignes système) : c'est un changement de
+  comportement à part. Exception : le paquet de déploiement par défaut (`examples/service-public`)
+  écrit ses consignes en français pour que les collègues IA répondent en français.
+- Les noms de marques (Gmail, Google Drive, Notion, GitHub, Slack).
+
+## Règles pour la traduction du code
+
+- Importer `t` (et au besoin `plural`, `intlLocale`) depuis `@/lib/i18n`, puis remplacer chaque
+  texte affiché `"Sign in"` par `t("Se connecter", "Sign in")`. L'anglais reste **mot pour mot**
+  celui d'origine : les tests hérités tournent en anglais et le vérifient.
+- Un texte construit (`` `${n} files` ``) devient `` t(`${n} fichiers`, `${n} files`) `` ou utilise
+  `plural()`. Les attributs lus par une personne ou un lecteur d'écran (`aria-label`, `title`,
+  `placeholder`, `alt`) se traduisent aussi.
+- `"en-US"` codé en dur pour les dates et les nombres devient `intlLocale()`.
+- Une constante de module qui contient du texte peut appeler `t()` : la langue est fixée avant le
+  premier rendu.
