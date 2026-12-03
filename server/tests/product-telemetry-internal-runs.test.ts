@@ -152,7 +152,12 @@ async function until(done: () => boolean, what: string) {
   }
 }
 
-test("a new conversation's first message is counted once, as the person's run, and nothing else runs", async () => {
+/*
+ * Fork souverain (lot 1) : l'export de la télémétrie produit est coupé. Le comportement du runtime
+ * reste vérifié (seule l'exécution de la personne atteint le Bot), et plus aucune exécution n'est
+ * comptée, même avec OPENBOT_PRODUCT_TELEMETRY=1, qui allumait l'export en amont.
+ */
+test("le premier message d'une conversation neuve est la seule exécution, et rien n'en sort", async () => {
   const productTelemetry = await createProductTelemetry({
     privacyKey: "synthetic-privacy-key",
     deploymentId: "dep_fixture_01",
@@ -225,16 +230,7 @@ test("a new conversation's first message is counted once, as the person's run, a
   // Only the person's run reached the Bot: the runtime no longer names the conversation itself.
   expect(seen).toHaveLength(1);
   expect(named).toEqual([]);
-  // Only the person's run is an OpenBot run.
-  const runs = sent
-    .filter((event) => /run_(accepted|terminal)$/.test(event.event))
-    .map((event) => ({
-      event: event.event.replace("oss.runtime.openbot.", ""),
-      trigger: event.properties?.trigger,
-      run: event.properties?.run_id,
-    }));
-  expect(runs).toEqual([
-    { event: "run_accepted", trigger: "human", run: "run-person" },
-    { event: "run_terminal", trigger: "human", run: "run-person" },
-  ]);
+  // Le Bot ne reçoit aucun contexte de télémétrie, et aucun événement ne quitte le déploiement.
+  expect(seen[0]?.forwardedProps).not.toHaveProperty("openbotTelemetry");
+  expect(sent).toEqual([]);
 });
