@@ -303,6 +303,9 @@ describe("a deployment signed in to a model plan instead of a key", () => {
           expect(request.tools).toEqual([]);
           expect(request.forwardedProps.openbotModelOnly).toBe(true);
           expect(JSON.stringify(request.context)).toContain(
+            "Write the title in French",
+          );
+          expect(JSON.stringify(request.context)).toContain(
             "You name conversations",
           );
           expect(JSON.stringify(request.messages)).toContain("Asked: plan");
