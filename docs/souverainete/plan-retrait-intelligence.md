@@ -116,9 +116,12 @@ Limites connues :
 3. **Nettoyage** : en mode `postgres`, entitlement, bannière, checklist et Learning sont déjà
    coupés et le démarrage se fait sans clé CopilotKit. Reste à retirer le code et les variables
    `INTELLIGENCE_*` eux-mêmes, et le mode `intelligence` si on n'en veut plus.
-4. **Briques publiques** : Tchap (canal de discussion), La Suite (Docs, Grist, Fichiers) via MCP,
-   messagerie de l'agent (IMAP/SMTP, Exchange) par un serveur MCP hébergé dans le déploiement,
-   recherche documentaire par les collections Albert.
+4. **Briques publiques** : Tchap (canal de discussion), La Suite (Docs, Fichiers) via MCP (Grist
+   est branché en test), messagerie de l'agent (IMAP/SMTP, Exchange) par un serveur MCP hébergé dans
+   le déploiement, recherche documentaire par les collections Albert. Docs n'a pas de serveur MCP
+   officiel ; deux serveurs communautaires existent (`CoopCodeCommun/lasuite-docs-mcp`,
+   `nic01asFr/docs-mcp-server`), et une instance Docs de test demande Keycloak, MinIO et le serveur
+   temps réel. **Mis de côté** pour le moment : trop lourd, Grist d'abord.
 5. **Homologation** : bouton ProConnect officiel, journal d'audit exportable, durcissement réseau
    (egress fermé par défaut), dossier de sécurité.
 

@@ -539,7 +539,8 @@ describe("agent profile store integration", () => {
       // reaches here already validated by the same check that guards creation.
       endpoint: "https://moved.example.test/ag-ui",
       ownerUserId: "forged-owner",
-      avatarSeed: "forged-avatar",
+      // Escouade : la tête est modifiable, comme l'adresse ; validée par la route avant d'arriver ici.
+      avatarSeed: "tete-05",
       packageId: deploymentPackage.id,
       deletedAt: new Date(),
     } as unknown as CreateAgentInput);
@@ -551,7 +552,7 @@ describe("agent profile store integration", () => {
       roleDescription: "Updated role description.",
       visibility: "public",
       ownerUserId: owner.id,
-      avatarSeed: source.avatarSeed,
+      avatarSeed: "tete-05",
       systemOwned: false,
       deletedAt: null,
     });
@@ -574,7 +575,7 @@ describe("agent profile store integration", () => {
       ownerUserId: owner.id,
       title: "Updated Title",
       roleDescription: "Updated role description.",
-      avatarSeed: source.avatarSeed,
+      avatarSeed: "tete-05",
       visibility: "public",
       deletedAt: null,
     });
