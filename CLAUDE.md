@@ -15,6 +15,6 @@ Règles du fork :
 - Chaque fonction livrée met à jour sa page du guide (`docs/guide/`) dans le même commit.
 - Chaque changement de comportement vient avec ses tests (`bun test` dans `server/`), et `bunx tsc --noEmit` passe dans `server/` et `app/`.
 
-Lot en cours : lot 2. Le runner persistant existe (`server/src/runtime/postgres-agent-runner.ts`) ; reste à le brancher dans `copilot.ts` et à retirer le client Intelligence (voir le plan).
+Lot 2 terminé : conversations dans Postgres (`THREAD_STORE=postgres`, défaut). Interface en français (`t(fr, en)` de `app/src/lib/i18n`, glossaire `docs/souverainete/glossaire-interface.md`), thème des maquettes (`docs/maquettes/`). Prochaines tâches : voir le brief et le plan.
 
 Tests d'intégration : `TEST_DATABASE_URL=postgres://openbot:openbot@127.0.0.1:5432/openbot_test bun test` dans `server/`, base migrée avec `DATABASE_URL=... bun scripts/migrate.ts` (pgvector requis).

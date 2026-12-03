@@ -6,31 +6,52 @@
 vous connectez avec votre identité professionnelle habituelle, sans nouveau compte ni nouveau mot de
 passe.
 
+## Installer Escouade comme une application
+
+**Disponible.** Escouade s'installe depuis le navigateur, avec son icône dans le Dock ou le menu
+Démarrer et sa propre fenêtre :
+
+- Chrome ou Edge : l'icône **Installer** à droite de la barre d'adresse ;
+- Safari (Mac) : **Fichier > Ajouter au Dock**.
+
+Rien n'est téléchargé d'ailleurs : c'est la même application, servie par votre administration.
+
 ## Confier une tâche
 
-**Disponible.** Choisissez un collègue IA (un « Bot » à l'écran) et écrivez votre demande comme à un
-collègue :
+**Disponible.** Choisissez un collègue IA et écrivez votre demande comme à un collègue :
 
 > Prépare une réponse au courrier de l'association, dans le ton de nos réponses habituelles.
 
 Soyez précis sur le résultat attendu : le document à produire, le ton, la date limite, la personne
 concernée. Le collègue IA vous montre ce qu'il fait au fur et à mesure.
 
+Sa tête vous dit où il en est : il cligne des yeux au repos, ses yeux balaient l'écran quand il
+travaille, des bulles s'allument quand il réfléchit, une pastille rouge bat quand il attend votre
+validation, et il sourit quand il a fini.
+
+## Créer un collègue IA
+
+**Disponible.** **Collègues IA**, puis le bouton de création : choisissez sa tête parmi 24, donnez-lui
+un nom et décrivez ce qu'il fait.
+
 ## Voir ce qu'il fait
 
-**Disponible.** Chaque collègue IA travaille sur son propre poste isolé, avec un navigateur, des
-fichiers et des outils. À côté de la conversation :
+**Disponible.** Chaque collègue IA travaille sur un poste isolé, avec un navigateur, des fichiers et
+des outils. À côté de la conversation :
 
 - l'**écran** montre ce qu'il regarde ;
-- la liste **Activity** (activité) montre ce qu'il a lancé, lu et enregistré dans cette conversation.
+- la liste **Activité** montre ce qu'il a lancé, lu et enregistré dans cette conversation.
 
 Un fichier enregistré apparaît avec son chemin et sa taille, jamais avec son contenu.
+
+Ce poste est celui du collègue IA, pas le vôtre : il ne peut pas ouvrir d'application sur votre
+ordinateur.
 
 ## Valider ou refuser une action
 
 **Disponible.** Avant une action sensible, le collègue IA s'arrête et vous montre une carte. Sont
 toujours concernés : supprimer, envoyer à d'autres personnes, partager, publier, payer, modifier un
-mot de passe ou des paramètres de sécurité.
+mot de passe ou des paramètres de sécurité, écrire dans un outil comme Grist.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/validation-sequence-sombre.svg">
@@ -39,29 +60,41 @@ mot de passe ou des paramètres de sécurité.
 
 | Bouton à l'écran | Ce qu'il fait |
 |---|---|
-| **Allow once** (autoriser une fois) | Il le fait cette fois. La prochaine fois, il redemande. |
-| **Allow for this conversation** (autoriser pour cette conversation) | Il refait la même action, au même endroit, sans redemander, dans cette conversation seulement. |
-| **Always allow here** (toujours autoriser ici) | Il refait la même action partout, sans redemander. La règle est enregistrée dans vos réglages, où vous pouvez la retirer. |
-| **Deny** (refuser) | Il ne le fait pas, et sait que vous avez dit non. |
+| **Autoriser une fois** | Il le fait cette fois. La prochaine fois, il redemande. |
+| **Pour cette conversation** | Il refait la même action, au même endroit, sans redemander, dans cette conversation seulement. |
+| **Toujours ici** | Il refait la même action partout, sans redemander. La règle est enregistrée dans vos paramètres, où vous pouvez la retirer. |
+| **Refuser** | Il ne le fait pas, et sait que vous avez dit non. |
 
 Votre administrateur peut retirer certains choix : pour les envois, par exemple, il peut imposer
-« autoriser une fois » à chaque fois. Chaque action reste inscrite au registre, quelle que soit votre
+« Autoriser une fois » à chaque fois. Chaque action reste inscrite au registre, quelle que soit votre
 réponse.
 
 Pour un mot de passe à saisir sur un site, le collègue IA ne le fait jamais à votre place : la carte
-vous propose **I did it myself** (je l'ai fait moi-même) ou **Don't do it** (ne pas le faire).
+vous propose **Je l'ai fait moi-même** ou **Ne pas le faire**.
 
 ## Reprendre la main
 
 **Disponible.** Si le collègue IA bute sur une page de connexion ou une double authentification, il
-vous demande de l'aide. Vous prenez le contrôle de son écran, faites l'étape, puis lui rendez la main.
-Pendant que vous conduisez, il ne peut rien faire.
+vous demande de l'aide. **Prendre la main** vous donne son écran ; faites l'étape, puis **Rendre la
+main**. Pendant que vous conduisez, il ne peut rien faire.
 
 ## Retrouver ses conversations
 
-**Disponible**, avec une réserve : tant que le lot 2 n'est pas livré, les conversations sont
-conservées par un service CopilotKit. **À venir** : elles seront conservées uniquement dans la base
-de votre administration. Chaque conversation n'est visible que par vous.
+**Disponible.** Vos conversations sont conservées dans la base de données de votre administration,
+et seulement là ; elles restent après un redémarrage du serveur. Chaque conversation n'est visible
+que par vous. Son titre, proposé par le modèle, est en français.
+
+## Grist
+
+**Disponible en test.** Un collègue IA à qui l'administrateur a accordé les outils Grist lit vos
+tableaux, cherche des lignes et en ajoute. Exemple : « Ajoute au suivi les dossiers reçus cette
+semaine. » Les lectures se font sans vous déranger ; chaque ajout ou modification s'arrête sur une
+carte de validation.
+
+## Docs
+
+**À venir.** Lire, rédiger et compléter des documents dans Docs, avec validation avant toute
+modification.
 
 ## Messagerie
 
@@ -69,10 +102,15 @@ de votre administration. Chaque conversation n'est visible que par vous.
 messagerie professionnelle. Il ne pourra jamais envoyer un message sans votre validation, ni écrire à
 une adresse extérieure à votre organisation.
 
+## Langue
+
+**Disponible.** L'interface est en français. **Paramètres**, section **Apparence**, ligne **Langue**,
+permet de passer en anglais.
+
 ## Ce que le collègue IA ne fait pas
 
-- Il ne lance une tâche programmée (une « routine ») que si vous l'avez créée ; ces tâches suivent
-  des règles propres, fixées par votre administration.
+- Il ne lance une tâche programmée que si vous l'avez créée ; ces tâches suivent des règles propres,
+  fixées par votre administration.
 - Il ne voit jamais vos mots de passe ni vos clés : ils restent dans le coffre de l'application.
 - Il ne contourne pas les règles fixées par votre administration : une action refusée par une règle
   est refusée, et le registre dit quelle règle l'a bloquée.

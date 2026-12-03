@@ -28,11 +28,12 @@ bash scripts/start.sh
 |---|---|
 | `DATABASE_URL` | Chaîne de connexion PostgreSQL. |
 | `KEY_ENCRYPTION_KEY` | Clé de 32 octets en base64 qui chiffre les identifiants stockés. `openssl rand -base64 32`. |
-| `INTELLIGENCE_API_URL` | API de CopilotKit Intelligence. **Jusqu'au lot 2.** |
-| `INTELLIGENCE_GATEWAY_WS_URL` | Passerelle temps réel de CopilotKit Intelligence. **Jusqu'au lot 2.** |
-| `CPK_INTELLIGENCE_API_KEY` | Clé d'exécution Intelligence (ou l'ancienne `INTELLIGENCE_API_KEY`). **Jusqu'au lot 2.** |
 
-Les trois variables `INTELLIGENCE_` sont vérifiées ensemble : un jeu partiel est refusé.
+`THREAD_STORE` choisit où vivent les conversations : `postgres` (défaut) les garde dans la base du
+déploiement, sans aucun service CopilotKit. `intelligence` est l'ancien mode d'OpenBot et demande
+`INTELLIGENCE_API_URL`, `INTELLIGENCE_GATEWAY_WS_URL` et `CPK_INTELLIGENCE_API_KEY` ; sans
+`THREAD_STORE`, ce mode n'est retenu que si les trois sont fournies, et un jeu partiel est refusé. Il
+sera retiré au lot 3.
 
 `MANAGED_AGENT_AG_UI_URL` désigne l'endpoint par défaut des collègues IA créés dans l'interface ; il
 exige `MANAGED_AGENT_TOKEN`. Sans lui, un collègue IA sans endpoint propre s'exécute dans le serveur.
@@ -47,7 +48,7 @@ exige `MANAGED_AGENT_TOKEN`. Sans lui, un collègue IA sans endpoint propre s'ex
 
 Les deux refusent au lieu de tronquer, et une valeur qui n'est pas un entier positif ou nul empêche le
 démarrage. Quels collègues IA peuvent en solliciter d'autres est un droit, pas une variable : il se
-règle sur la page du collègue IA, **Skills and access → Bots it may ask** (interface encore en anglais), par un
+règle sur la page du collègue IA, dans ses compétences et accès, par un
 administrateur. Le droit est orienté : pour que deux collègues IA se sollicitent mutuellement, il faut
 deux droits.
 
@@ -57,7 +58,8 @@ deux droits.
 |---|---|---|
 | `PORT` ou `SERVER_PORT` | `3001` | Port du serveur. Les deux, s'ils sont définis, doivent être égaux. |
 | `NODE_ENV` | non défini | `production` refuse la clé de chiffrement d'exemple et `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS=true`. |
-| `TENANT_PACKAGE_DIR` | `../examples/fintech` | Dossier du paquet de configuration, relatif à `server/`. |
+| `TENANT_PACKAGE_DIR` | `../examples/service-public` | Dossier du paquet de configuration, relatif à `server/`. `examples/fintech` reste l'exemple d'origine d'OpenBot. |
+| `MCP_ALLOWED_HOSTS` | non défini | Serveurs MCP internes admis (`hôte` ou `hôte:port`, séparés par des virgules). Non défini : seuls les serveurs MCP publics en https sont admis. Pour ces hôtes, le http est accepté. Voir [`docker/mcp/`](../docker/mcp/README.md). |
 | `DEPLOYMENT_ID` | identifiant du paquet | Nomme le déploiement. |
 | `AUDIT_RETENTION_DAYS` | non défini | Durée de conservation du registre d'audit en jours (au moins `1`). Non défini : conservation illimitée. À fixer selon la politique d'archivage de l'administration. |
 | `AGENT_STALL_TIMEOUT_MS` | non défini | Durée maximale sans production d'un collègue IA avant que son tour soit clos (`agent.stream_stalled` au registre). `.env.example` propose `60000`. |
@@ -331,7 +333,7 @@ avec `IMAGE_PULL_POLICY=missing`.
 Le paquet contient cinq fichiers YAML obligatoires et des éléments facultatifs :
 
 ```text
-examples/fintech/
+examples/service-public/
 ├── brand.yaml
 ├── agents.yaml
 ├── channels.yaml
@@ -339,8 +341,11 @@ examples/fintech/
 ├── knowledge.yaml
 ├── skills.yaml      (facultatif)
 ├── agents/          (facultatif, un collègue IA par fichier)
-└── catalog/         (non chargé : collègues IA à copier dans agents/)
+└── catalog/         (dans examples/fintech : collègues IA à copier dans agents/)
 ```
+
+`avatar_seed` peut nommer l'une des 24 têtes de l'interface (`tete-01` … `tete-24`) ; toute autre
+valeur en tire une de façon stable.
 
 Toute expression `${NOM}` est remplacée par la variable d'environnement correspondante ;
 `${NOM:-valeur}` utilise la valeur de repli si la variable est absente ou vide. Une variable sans valeur

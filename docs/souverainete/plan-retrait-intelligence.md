@@ -75,6 +75,28 @@ Limites connues :
 - Le store du runtime est relu entièrement au démarrage (borné par `maxThreads`, `maxBytes`).
 - Le code Intelligence reste présent pour `THREAD_STORE=intelligence` ; son retrait est le lot 3.
 
+## Fait (interface et outils, décembre 2026)
+
+- **Interface en français** (tâche 5) : couche `t(fr, en)` dans `app/src/lib/i18n`, français par
+  défaut, anglais conservé et choisi dans **Paramètres > Apparence > Langue**. Tous les écrans de
+  `app/src` sont traduits, avec les libellés des maquettes et le glossaire
+  (`glossaire-interface.md`). Les tests hérités tournent en anglais ; les titres de conversation
+  sont demandés en français au modèle.
+- **Thème des maquettes** (part de la tâche 3) : couleurs, angles droits, Archivo et Source Sans 3
+  servies par le déploiement, bandeau bleu, barre latérale grise. Le thème DSFR proprement dit
+  (`OPENBOT_THEME=dsfr`, composants et Marianne) reste à faire.
+- **Collègues IA** : tête animée selon l'état (repos, travail, réflexion, attente de validation,
+  terminé), 24 têtes au choix à la création (`avatarSeed` = `tete-01` … `tete-24`).
+- **Paquet de déploiement par défaut** `examples/service-public` : produit « Escouade », collègues IA
+  d'administration, consignes en français.
+- **Application installable** (PWA) : manifeste et icônes servis par le déploiement.
+- **Serveurs MCP internes** : `MCP_ALLOWED_HOSTS` ouvre, hôte par hôte, les serveurs MCP du réseau
+  interne (refusés sinon). **Grist** branché en test (`docker/mcp/`, serveur communautaire
+  `grist-mcp-server` derrière supergateway) : lecture vérifiée avec `qwen3:8b`, écriture soumise à
+  validation.
+- **Flux de conversation** : Bun coupait un run resté muet plus de 10 s (modèle qui réfléchit) ;
+  le délai d'inactivité est levé pour les requêtes `text/event-stream`.
+
 ## Inventaire du couplage à Intelligence (serveur v1.0.3)
 
 76 fichiers sur 409 citent Intelligence. Cinq fonctions en dépendent :
@@ -105,8 +127,11 @@ Limites connues :
 - **Appels sortants au démarrage hors Intelligence** : sans `OPENAI_BASE_URL`, le serveur interroge
   la liste des modèles d'OpenAI au démarrage (`model-catalogue.ts`, journal `model-list-unreadable`).
   À couper ou à pointer vers Albert dans le profil souverain.
-- **`.env.souverain.example`** est cité par `CLAUDE.md`, `FORK.md` et ce plan, mais n'a jamais été
-  versionné : à créer.
+- **Petit modèle local** : `qwen3:8b` lit Grist correctement mais remplit mal les paramètres
+  d'écriture (nom du document au lieu de son identifiant, colonnes devinées). Albert ou un modèle
+  plus grand pour un usage réel.
+- **Outils de l'ordinateur des collègues IA** : fournis par l'interface au moment du run ; un run
+  lancé sans navigateur (API, routine) n'en a pas. À vérifier pour les routines.
 
 - Identifiants des modèles Albert du compte (function calling requis pour les Bots).
 - Format exact de la réponse UserInfo en intégration ProConnect (le code accepte JWT et JSON).

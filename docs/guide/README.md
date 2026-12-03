@@ -32,10 +32,13 @@ Escouade est en cours de construction. Chaque page signale ce qui est **disponib
 
 Points d'attention à ce stade :
 
-- **L'interface est encore en anglais.** Les libellés cités dans ce guide sont ceux de l'écran, en
-  anglais, avec leur sens en français. La traduction est prévue.
-- **Le serveur dépend encore de CopilotKit Intelligence** pour conserver les conversations. Ne pas
-  déployer en production avant la fin du lot 2, qui supprime cette dépendance.
+- **L'interface est en français**, aux couleurs et avec les libellés des
+  [maquettes](../maquettes/README.md). Les libellés cités dans ce guide sont ceux de l'écran.
+  Quelques messages d'erreur venus du serveur sont encore en anglais.
+- **Les conversations sont conservées dans la base de l'administration** (`THREAD_STORE=postgres`,
+  par défaut) : le serveur démarre sans aucun service CopilotKit.
+- **ProConnect** et le **thème DSFR** (réservé aux clients de l'État) sont en cours ; **Grist** est
+  branché en test, **Docs** et la **messagerie** sont à venir.
 
 ## Règle de mise à jour
 

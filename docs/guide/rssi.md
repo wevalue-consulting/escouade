@@ -7,7 +7,7 @@ base au dossier d'homologation.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/flux-sombre.svg">
-  <img src="../assets/flux-clair.svg" alt="Flux sortants : Albert et ProConnect autorisés ; télémétrie, models.dev, CDN public, courtiers et recherche web tierce coupés ; CopilotKit Intelligence jusqu'au lot 2." width="100%">
+  <img src="../assets/flux-clair.svg" alt="Flux sortants : Albert et ProConnect autorisés ; télémétrie, models.dev, CDN public, courtiers et recherche web tierce coupés." width="100%">
 </picture>
 
 | Flux | État |
@@ -18,7 +18,9 @@ base au dossier d'homologation.
 | Recherche web par Parallel, Exa ou Firecrawl | **Désactivée par défaut** : aucun de ces connecteurs n'est ajouté sans décision d'un administrateur. Voir [Recherche sur le web public](../web-research.md). |
 | Appels aux modèles | Vers **Albert** (DINUM) ou vers l'instance que vous désignez. Aucun autre fournisseur n'est configuré. |
 | Identité | Vers **ProConnect** (DINUM) uniquement. |
-| Conversations | **Encore vers CopilotKit Intelligence** tant que le lot 2 n'est pas livré. Après le lot 2 : dans la base PostgreSQL du déploiement uniquement. |
+| Conversations | **Dans la base PostgreSQL du déploiement uniquement** (`THREAD_STORE=postgres`, par défaut). Aucun appel à CopilotKit. |
+| Polices et icônes de l'interface | **Servies par le déploiement** (Archivo, Source Sans 3, icône de l'application installable) : aucun appel à Google Fonts ni à un CDN. |
+| Serveurs MCP internes (Grist, Docs) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
 | Connecteurs d'applications par courtier (Composio, Arcade) | **À désactiver** : services tiers d'éditeurs américains. Le fork les remplace par des connecteurs hébergés dans le déploiement. |
 | Réception de mails par Amazon SES | **À désactiver** : service d'Amazon Web Services. |
 
@@ -59,16 +61,16 @@ base au dossier d'homologation.
 
 ## Ce qu'il faut vérifier soi-même
 
-- Les règles d'action du déploiement (**Admin → Boundaries**) : partir de `dry-run`, lire le registre,
+- Les règles d'action du déploiement (**Administration → Règles d'action**) : partir de `dry-run`, lire le registre,
   puis passer en `enforce`.
 - Les domaines admis à la connexion (`SIGNIN_ALLOWED_EMAIL_DOMAINS`).
 - La politique réseau des postes des collègues IA (sorties autorisées), décrite dans
   `docs/configuration.md`.
+- La liste `MCP_ALLOWED_HOSTS` : chaque hôte nommé est un serveur MCP interne que vous acceptez.
 - L'absence de variables `COMPOSIO_*`, `ARCADE_*` et `OPENBOT_INBOUND_EMAIL_*` dans l'environnement.
 
 ## À venir
 
-- Lot 2 : conversations conservées uniquement dans la base du déploiement.
 - Désactivation par défaut des courtiers de connecteurs et de la réception par Amazon SES.
 - Connecteur de messagerie hébergé dans le déploiement (IMAP/SMTP, Exchange), envoi soumis à
   validation, refus de tout destinataire extérieur à l'organisation.
