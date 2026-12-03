@@ -86,6 +86,8 @@ export const agentFormSchema = z.object({
       ),
     )
     .optional(),
+  /** La tête choisie (`tete-NN`). Absente, la tête ne change pas. */
+  avatarSeed: z.string().optional(),
 });
 
 export type AgentFormValues = z.infer<typeof agentFormSchema>;
@@ -114,6 +116,7 @@ export function agentInputFrom(values: AgentFormValues) {
     ...(values.instructions === undefined
       ? {}
       : { instructions: values.instructions }),
+    ...(values.avatarSeed ? { avatarSeed: values.avatarSeed } : {}),
   };
 }
 

@@ -17,6 +17,8 @@ import {
 } from "@tanstack/react-query";
 import { MotionConfig, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { ColleagueFace } from "@/components/agents/colleague-face";
+import { FacePicker, randomFaceSeed } from "@/components/agents/face-picker";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import AgentOrb from "@/components/agents/orb/agent-orb";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
@@ -206,6 +208,8 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
   const [step, setStep] = useState<Step>("about");
   const [direction, setDirection] = useState(1);
   const [name, setName] = useState("");
+  /** Sa tête : une au hasard au départ, la personne en choisit une autre si elle veut. */
+  const [face, setFace] = useState(randomFaceSeed);
   const [nameError, setNameError] = useState<string>();
   const [instructions, setInstructions] = useState("");
   /** Private until said otherwise: a Bot shown to everybody by accident is the worse mistake. */
@@ -307,6 +311,7 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
         // Only what the box shows: a tick the person can no longer change is not sent.
         isolated:
           !personal && isolated && isolationAvailable && isolationAllowed,
+        avatarSeed: face,
       }),
       // The framework picked from the list, so the Bot is told what runs it. None for an agent
       // somebody already runs, since nobody said what is behind its address.
@@ -412,9 +417,11 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
           {/* Shares its layout id with the orb on the created view, so it travels there. */}
           <div className="flex items-center gap-3">
             <motion.div className="w-fit" layoutId={ORB_LAYOUT_ID}>
-              <AgentOrb
-                size="40px"
-                state={busy ? "thinking" : named ? "listening" : "idle"}
+              <ColleagueFace
+                name={name.trim() || t("Nouveau collègue IA", "New Bot")}
+                seed={face}
+                size={40}
+                state={busy ? "thinking" : "idle"}
               />
             </motion.div>
             <SheetTitle className="text-2xl font-semibold tracking-tight">
@@ -431,6 +438,9 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
           >
             {step === "about" ? (
               <>
+                <div className="mb-6">
+                  <FacePicker name={name} onChange={setFace} value={face} />
+                </div>
                 <AboutStep
                   personal={personal}
                   apps={giveable}

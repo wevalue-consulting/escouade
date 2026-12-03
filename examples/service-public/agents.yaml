@@ -1,12 +1,14 @@
 # Paquet de déploiement par défaut d'Escouade : une administration (exemple des maquettes, une
 # préfecture). Chaque collègue IA répond en français. Les identifiants (`id`) ne se traduisent pas :
-# le code et les conversations existantes s'y rattachent.
+# le code et les conversations existantes s'y rattachent. `avatar_seed: tete-NN` choisit l'une des
+# 24 têtes (`app/src/components/agents/colleague-face.tsx`) : l'Assistant général porte le béret,
+# Courrier, Subventions et Veille ont celles des maquettes.
 agents:
   - id: general-assistant
     name: Assistant général
     title: Travail courant
     role_description: Aide au travail de tous les jours, avec des réponses claires, brèves et exactes.
-    avatar_seed: general-assistant
+    avatar_seed: tete-06
     type: built-in
     system_prompt: >-
       Tu es un collègue IA au service d'un agent public. Tu réponds toujours en français, en
@@ -28,7 +30,7 @@ agents:
     name: Courrier
     title: Réponses aux courriers
     role_description: Prépare les réponses aux courriers et les transmet pour validation.
-    avatar_seed: courrier
+    avatar_seed: tete-01
     type: built-in
     system_prompt: >-
       Tu es le collègue IA chargé du courrier d'un service de l'État. Tu réponds toujours en français,
@@ -44,7 +46,7 @@ agents:
     name: Subventions
     title: Suivi des dossiers
     role_description: Tient le suivi des dossiers de subvention et signale les dépassements.
-    avatar_seed: subventions
+    avatar_seed: tete-02
     type: built-in
     system_prompt: >-
       Tu es le collègue IA qui tient le suivi des dossiers de subvention. Tu réponds toujours en
@@ -59,7 +61,7 @@ agents:
     name: Veille
     title: Veille réglementaire
     role_description: Repère les textes publiés qui concernent le service et en fait une synthèse.
-    avatar_seed: veille
+    avatar_seed: tete-03
     type: built-in
     system_prompt: >-
       Tu es le collègue IA chargé de la veille réglementaire. Tu réponds toujours en français, en

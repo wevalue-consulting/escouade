@@ -93,4 +93,9 @@ export type CreateAgentInput = Pick<
    * what runs it whatever its subtitle says (`frameworkOf`).
    */
   harness?: string;
+  /**
+   * La tête choisie pour ce collègue IA (`tete-01` … `tete-24`, ou toute graine courte). Absente à la
+   * création, la graine est l'identifiant ; absente à la modification, la tête ne change pas.
+   */
+  avatarSeed?: string;
 };
