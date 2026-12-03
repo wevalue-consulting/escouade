@@ -3445,7 +3445,7 @@ const app = createApp(
       (() =>
         Promise.reject(
           new Error(
-            "Pas d'Intelligence dans ce déploiement (THREAD_STORE=postgres).",
+            "Ce déploiement n'a pas de serveur de licences : les conversations sont gardées par Escouade (THREAD_STORE=postgres).",
           ),
         )),
   }),

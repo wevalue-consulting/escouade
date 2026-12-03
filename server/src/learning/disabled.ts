@@ -14,7 +14,7 @@ export class LearningUnavailableError extends Error {
   readonly status = 503;
   constructor() {
     super(
-      "Automatic Learning demande CopilotKit Intelligence, et ce déploiement tient ses conversations lui-même (THREAD_STORE=postgres).",
+      "L'apprentissage automatique n'est pas disponible : ce déploiement garde ses conversations lui-même (THREAD_STORE=postgres).",
     );
     this.name = "LearningUnavailableError";
   }

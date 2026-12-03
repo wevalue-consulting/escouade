@@ -57,7 +57,7 @@ export function requireIntelligence(
 ): IntelligenceSettings {
   if (runtime.mode === "intelligence") return runtime.intelligence;
   throw new Error(
-    "Cette fonction demande CopilotKit Intelligence, et ce déploiement tient ses conversations lui-même (THREAD_STORE=postgres).",
+    "Cette fonction n'est pas disponible : ce déploiement garde ses conversations lui-même (THREAD_STORE=postgres).",
   );
 }
 
@@ -1819,7 +1819,8 @@ export function loadConfig(
     publicUrl,
     appUrl,
     tenantPackageDirectory:
-      optional(environment, "TENANT_PACKAGE_DIR") ?? "../examples/service-public",
+      optional(environment, "TENANT_PACKAGE_DIR") ??
+      "../examples/service-public",
     runtime: runtimeCapabilities(environment),
     recorder: { extraExtensionIds: recorderExtraExtensionIds(environment) },
     learning: learningDefault(environment),
