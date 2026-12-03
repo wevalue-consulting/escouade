@@ -464,6 +464,40 @@ function grantsApp(
  * ("Pages and databases of whoever is asking", "this deployment's Exa API key"), they read wrong to
  * the personal edition's one person, so that edition is served its own.
  */
+describe("Escouade : l'écran des connecteurs sans OPENBOT_WEB_RESEARCH_VENDORS", () => {
+  test("ne propose aucun fournisseur de recherche web, et garde les autres", async () => {
+    const before = process.env.OPENBOT_WEB_RESEARCH_VENDORS;
+    delete process.env.OPENBOT_WEB_RESEARCH_VENDORS;
+    try {
+      const app = createApp(
+        loadConfig(testEnvironment()),
+        {
+          handler: () => new Response(null, { status: 204 }),
+          api: { getSession: async () => ({ user: ADMIN }) },
+        } as never,
+        { rolesForUser: async () => ["admin"] },
+        ...UP_TO_PLUGIN_STORE,
+        pluginStore({
+          listServers: async () => [],
+          listSkills: async () => [],
+        }),
+      );
+      const response = await app.request("http://openbot.test/api/plugins");
+      const body = (await response.json()) as {
+        catalogue: { key: string; vendor: string }[];
+      };
+      const vendors = body.catalogue.map((entry) => entry.vendor);
+      expect(vendors).not.toContain("Parallel");
+      expect(vendors).not.toContain("Exa");
+      expect(vendors).not.toContain("Firecrawl");
+      expect(body.catalogue.map((entry) => entry.key)).toContain("notion");
+    } finally {
+      if (before !== undefined)
+        process.env.OPENBOT_WEB_RESEARCH_VENDORS = before;
+    }
+  });
+});
+
 describe("what the Plugins page says each app is", () => {
   // Escouade : la recherche web n'est offerte que nommée dans OPENBOT_WEB_RESEARCH_VENDORS.
   const before = process.env.OPENBOT_WEB_RESEARCH_VENDORS;
