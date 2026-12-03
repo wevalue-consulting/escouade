@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Les réglages du fork souverain : ce qui est forcé, ce qui est fermé par défaut, et ce qui le rouvre.
+ *
+ * Chaque test part de `applySovereignDefaults` puis fait tourner le vrai consommateur de la variable,
+ * avec un `fetch` qui note tout ce qui sort. Il échoue donc si la valeur par défaut disparaît comme
+ * si le consommateur rouvre le flux de lui-même.
+ */
+import { afterAll, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { createModelCatalogue } from "../src/model-catalogue";
+
+// Importer le module l'applique à process.env : on remet l'environnement des autres tests en état.
+const before = { ...process.env };
+const { applySovereignDefaults, CLOSED_BY_DEFAULT, FORCED } = await import(
+  "../src/sovereign-defaults"
+);
+afterAll(() => {
+  for (const name of [
+    ...Object.keys(FORCED),
+    ...Object.keys(CLOSED_BY_DEFAULT),
+  ]) {
+    if (before[name] === undefined) delete process.env[name];
+    else process.env[name] = before[name];
+  }
+});
+
+const MODELS_DEV = "https://models.dev/api.json";
+
+/** Un réseau qui répond une liste vide partout et note chaque adresse demandée. */
+function recorder() {
+  const asked: string[] = [];
+  const fetcher = (async (url: string | URL | Request) => {
+    asked.push(String(url instanceof Request ? url.url : url));
+    return Response.json({ data: [] });
+  }) as typeof fetch;
+  return { asked, fetcher };
+}
+
+function defaults(
+  environment: Record<string, string | undefined> = {},
+): Record<string, string | undefined> {
+  applySovereignDefaults(environment);
+  return environment;
+}
+
+describe("le module est chargé avant tout le reste du serveur", () => {
+  test("première importation de index.ts", () => {
+    const source = readFileSync(`${import.meta.dir}/../src/index.ts`, "utf8");
+    const first = source.match(/^import\s[^;]*;/m)?.[0];
+    expect(first).toBe('import "./sovereign-defaults";');
+  });
+
+  test("production-entry.ts l'importe avant index.ts", () => {
+    const source = readFileSync(
+      `${import.meta.dir}/../src/production-entry.ts`,
+      "utf8",
+    );
+    const defaultsAt = source.indexOf('import "./sovereign-defaults";');
+    expect(defaultsAt).toBeGreaterThan(-1);
+    expect(defaultsAt).toBeLessThan(source.indexOf('import("./index")'));
+  });
+});
+
+describe("la télémétrie est forcée", () => {
+  test("une valeur contraire est écrasée", () => {
+    const environment = defaults({
+      COPILOTKIT_TELEMETRY_DISABLED: "0",
+      DO_NOT_TRACK: "0",
+      OPENBOT_PRODUCT_TELEMETRY: "1",
+      OPENBOT_SELF_HOST_BANNER: "true",
+    });
+    expect(environment).toMatchObject({
+      COPILOTKIT_TELEMETRY_DISABLED: "1",
+      DO_NOT_TRACK: "1",
+      OPENBOT_PRODUCT_TELEMETRY: "0",
+      OPENBOT_SELF_HOST_BANNER: "false",
+    });
+  });
+});
+
+describe("models.dev : fermé par défaut", () => {
+  const listing = { OPENAI_BASE_URL: "https://passerelle.test/v1" };
+
+  async function askedBy(environment: Record<string, string | undefined>) {
+    const { asked, fetcher } = recorder();
+    const catalogue = createModelCatalogue({
+      model: { provider: "openai", defaultModel: "modele-test" },
+      apiKey: async () => "cle-test",
+      environment,
+      fetch: fetcher,
+      log: () => {},
+    });
+    await catalogue.read();
+    return asked;
+  }
+
+  test("rien n'est demandé à models.dev quand rien n'est écrit", async () => {
+    const environment = defaults({ ...listing });
+    expect(environment.OPENBOT_MODEL_CAPABILITIES_URL).toBe("off");
+    expect(await askedBy(environment)).toEqual([
+      "https://passerelle.test/v1/models",
+    ]);
+  });
+
+  test("une ligne vide ne rouvre rien", async () => {
+    const environment = defaults({
+      ...listing,
+      OPENBOT_MODEL_CAPABILITIES_URL: "  ",
+    });
+    expect(await askedBy(environment)).not.toContain(MODELS_DEV);
+    expect(environment.OPENBOT_MODEL_CAPABILITIES_URL).toBe("off");
+  });
+
+  test("un miroir nommé par l'exploitant est lu", async () => {
+    const environment = defaults({
+      ...listing,
+      OPENBOT_MODEL_CAPABILITIES_URL: "https://miroir.test/api.json",
+    });
+    expect(await askedBy(environment)).toContain(
+      "https://miroir.test/api.json",
+    );
+  });
+});

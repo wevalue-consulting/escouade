@@ -88,7 +88,7 @@ Albert est compatible avec l'API d'OpenAI. Escouade l'utilise par `OPENAI_BASE_U
 | `BOT_MODEL` | identifiant Albert | Modèle des collègues IA ; il doit accepter les appels d'outils. |
 | `ROUTER_MODEL` | non défini | Modèle qui choisit le collègue IA destinataire d'un message non adressé. Derrière `OPENAI_BASE_URL`, il prend par défaut le modèle des collègues IA. |
 | `OPENAI_CONTAINER_BASE_URL` | non défini | Remplace `OPENAI_BASE_URL` dans les conteneurs seulement, s'ils atteignent l'endpoint par une autre route. |
-| `OPENBOT_MODEL_CAPABILITIES_URL` | `off` | Source des niveaux de réflexion et des prix des modèles. Par défaut `https://models.dev/api.json`, **appel sortant : désactivé dans le profil souverain**. |
+| `OPENBOT_MODEL_CAPABILITIES_URL` | `off` (fermé par défaut) | Source des niveaux de réflexion et des prix des modèles. `server/src/sovereign-defaults.ts` écrit `off` si la variable est absente ou vide : rien n'est lu. Pour l'ouvrir, nommer un miroir interne ou `https://models.dev/api.json` (appel sortant, lu au démarrage puis toutes les six heures). Sans elle, la liste des modèles reste celle du fournisseur, sans les niveaux de réflexion qu'il ne publie pas lui-même. |
 
 `scripts/albert-models.sh` liste les modèles du compte :
 

@@ -3,13 +3,40 @@
 /**
  * Réglages imposés par le fork souverain, évalués avant tout autre module du serveur.
  *
- * Importé en premier par index.ts, si bien qu'un .env ne peut pas les rouvrir :
- * - aucune télémétrie CopilotKit (Segment / PostHog) ne quitte le déploiement ;
- * - aucun appel « phone home » de gestion distante.
+ * Importé en premier par index.ts et production-entry.ts. Deux sortes de réglages :
+ *
+ * - **forcés** : aucune variable ne les rouvre. Aucune télémétrie CopilotKit (Segment, PostHog) ne
+ *   quitte le déploiement, et aucun appel « phone home » de gestion distante n'a lieu ;
+ * - **fermés par défaut** : un flux sortant qui reste coupé tant que l'exploitant ne l'a pas ouvert
+ *   en écrivant lui-même la variable. Une valeur vide compte comme absente : une ligne `X=` laissée
+ *   dans un `.env` ne rouvre rien.
+ *
+ * Chaque flux qui reste est listé dans docs/guide/rssi.md, avec la variable qui l'ouvre.
  */
-process.env.COPILOTKIT_TELEMETRY_DISABLED = "1";
-process.env.DO_NOT_TRACK = "1";
-process.env.OPENBOT_PRODUCT_TELEMETRY = "0";
-process.env.OPENBOT_SELF_HOST_BANNER = "false";
+
+type Environment = Record<string, string | undefined>;
+
+/** Toujours imposés, quelle que soit la configuration. */
+export const FORCED: Readonly<Record<string, string>> = Object.freeze({
+  COPILOTKIT_TELEMETRY_DISABLED: "1",
+  DO_NOT_TRACK: "1",
+  OPENBOT_PRODUCT_TELEMETRY: "0",
+  OPENBOT_SELF_HOST_BANNER: "false",
+});
+
+/** Valeur posée seulement si l'exploitant n'en a écrit aucune. */
+export const CLOSED_BY_DEFAULT: Readonly<Record<string, string>> =
+  Object.freeze({
+    // Catalogue des capacités des modèles : models.dev, sauf miroir nommé ici.
+    OPENBOT_MODEL_CAPABILITIES_URL: "off",
+  });
+
+export function applySovereignDefaults(environment: Environment): void {
+  for (const [name, value] of Object.entries(FORCED)) environment[name] = value;
+  for (const [name, value] of Object.entries(CLOSED_BY_DEFAULT))
+    if (!environment[name]?.trim()) environment[name] = value;
+}
+
+applySovereignDefaults(process.env);
 
 export const SOVEREIGN_FORK = true;
