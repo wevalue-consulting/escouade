@@ -216,6 +216,79 @@ Une personne créée par l'annuaire reçoit le rôle `user` (ou `admin` si elle 
 deviennent ses groupes Escouade. Une désactivation met fin à ses sessions, refuse son adresse, retire
 les identifiants qu'elle a accordés et arrête les postes de ses collègues IA.
 
+## Microsoft 365 et Notion : le compte de chaque personne
+
+Les deux connecteurs passent par le compte de la personne qui demande, jamais par un compte partagé.
+Chacune connecte son compte et consent pour elle-même. Son jeton de rafraîchissement est chiffré dans
+le coffre du déploiement (`KEY_ENCRYPTION_KEY`), échangé à chaque appel contre un jeton d'accès jeté
+après usage, et jamais montré au modèle. Un appel ne voit que ce que le compte de la personne voit.
+Un collègue IA d'équipe publié prend lui aussi le compte de la personne qui lui parle, avec son
+accord, jamais celui de son propriétaire.
+
+### Microsoft 365
+
+Le collègue IA cherche, lit et résume les courriels, prépare des brouillons, lit l'agenda, propose des
+créneaux, crée des invitations, cherche et lit les fichiers OneDrive et SharePoint de la personne.
+**Il n'envoie aucun courriel** : l'outil n'existe pas, et la permission `Mail.Send` n'est pas demandée,
+si bien que Microsoft refuserait un envoi. Une invitation part chez les invités dès que l'événement
+existe : elle est soumise à la personne **à chaque fois**, sans « Toujours autoriser » possible. Seul un
+réglage plus strict (laisser l'action à la personne) l'emporte.
+
+| Variable | Signification |
+|---|---|
+| `MICROSOFT_365_TENANT_ID` | Annuaire Entra de l'inscription : son identifiant (GUID) ou un domaine vérifié. À défaut, `MICROSOFT_OAUTH_TENANT_ID` s'il nomme un annuaire. `common`, `organizations`, `consumers` et toute valeur qui n'est ni un GUID ni un domaine sont refusés. Sans annuaire valide, le connecteur refuse de se connecter. |
+
+Inscription dans le centre d'administration Entra, **Inscriptions d'applications → Nouvelle
+inscription** :
+
+1. **Types de comptes** : comptes de cet annuaire uniquement (locataire unique).
+2. **URI de redirection**, plateforme **Web**, au caractère près et sans barre finale :
+   `<OPENBOT_PUBLIC_URL>/api/plugins/oauth/callback` (`BETTER_AUTH_URL` si `OPENBOT_PUBLIC_URL` n'est
+   pas défini). La page **Administration → Applications → Microsoft 365** affiche la valeur exacte du
+   déploiement. Si la même inscription sert aussi à la connexion par Microsoft (`MICROSOFT_OAUTH_*`),
+   ajouter `<BETTER_AUTH_URL>/api/auth/callback/microsoft`. Deux inscriptions séparées marchent aussi.
+3. **Certificats et secrets** : créer un secret client et noter sa date d'expiration. À cette date,
+   plus aucun appel ne passe : le renouveler avant, puis le recoller dans Escouade.
+4. **API autorisées → Microsoft Graph → Autorisations déléguées** : les cinq ci-dessous, aucune
+   autorisation d'application.
+
+| Permission déléguée | Pour quoi | Consentement |
+|---|---|---|
+| `offline_access` | Le jeton de rafraîchissement ; sans lui, la personne se reconnecte toutes les heures. | La personne peut consentir. |
+| `Mail.Read` | Lire un message. | Administrateur, dans un annuaire réglé par défaut. |
+| `Mail.ReadWrite` | Chercher, lister, créer un brouillon. N'inclut pas l'envoi. | Administrateur, dans un annuaire réglé par défaut. |
+| `Calendars.ReadWrite` | Lire l'agenda, les disponibilités, créer une invitation. | Administrateur, dans un annuaire réglé par défaut. |
+| `Files.Read.All` | Chercher et lire les fichiers auxquels la personne a déjà accès. | Administrateur, dans un annuaire réglé par défaut. |
+
+La référence des permissions de Microsoft marque chacune « consentement administrateur requis : non »
+pour la variante déléguée. Mais la politique de consentement par défaut, gérée par Microsoft, interdit
+aux utilisateurs de consentir eux-mêmes aux courriels, à l'agenda et aux fichiers. Dans un annuaire
+réglé par défaut, un administrateur clique donc **Accorder un consentement d'administrateur** sur
+l'inscription. Le droit reste délégué : chaque personne doit encore connecter son compte, et chaque
+appel part avec son jeton. Ce consentement retire seulement l'écran de consentement individuel. Une
+administration qui veut que chacun consente lui-même adapte sa politique de consentement dans Entra.
+
+Puis, dans Escouade :
+
+1. Définir `MICROSOFT_365_TENANT_ID` et redémarrer le serveur.
+2. **Administration → Applications → Microsoft 365** : coller l'identifiant d'application (client) et
+   le secret.
+3. Accorder les outils voulus sur la page du collègue IA. La première fois qu'il en a besoin, une
+   carte propose à la personne de connecter son compte Microsoft.
+
+Flux sortants du serveur : `login.microsoftonline.com` (échange des jetons), `graph.microsoft.com`
+(l'API) et l'hôte SharePoint de l'annuaire (`<annuaire>.sharepoint.com`,
+`<annuaire>-my.sharepoint.com`), vers lequel Microsoft redirige le téléchargement d'un fichier.
+Escouade suit cette redirection sans envoyer de jeton, l'adresse étant présignée par Microsoft.
+
+### Notion
+
+Rien à poser chez Notion ni dans Entra. Escouade passe par le serveur MCP officiel hébergé par Notion
+(`mcp.notion.com`) et s'y enregistre lui-même (enregistrement dynamique du client, PKCE), avec la même
+URI de redirection. Chaque personne connecte son propre espace et choisit, sur l'écran de Notion, les
+pages qu'elle ouvre. Notion n'a pas de permission en lecture seule : les écritures sont repérées par
+Escouade et passent par les règles de validation.
+
 ## Export du registre vers un SIEM
 
 Chaque ligne du registre d'audit est aussi émise en enregistrement OTLP sur HTTP, pour un SIEM ou un

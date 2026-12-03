@@ -30,6 +30,7 @@ import {
   teamBotConsents,
   teamBotPublications,
 } from "../db/schema/team-bots";
+import { catalogueEntry } from "../plugins/catalogue";
 import { PluginRefusedError } from "../plugins/store";
 import {
   assignedCondition,
@@ -180,8 +181,10 @@ export function createTeamBots(options: {
             ),
           )
           .limit(1);
+        // Escouade : jamais le compte du propriétaire pour un connecteur réservé à celui qui demande.
         if (
           grant?.grantedAs !== "owner" &&
+          !catalogueEntry(serverId)?.askerAccountOnly &&
           (await connectedServers(owner)).has(serverId)
         )
           return owner;
@@ -266,6 +269,7 @@ export function createTeamBots(options: {
           .limit(1);
         if (
           grant?.grantedAs !== "owner" &&
+          !catalogueEntry(serverId)?.askerAccountOnly &&
           (await connectedServers(owner)).has(serverId)
         )
           return false;

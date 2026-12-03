@@ -33,7 +33,8 @@ venir »).
 | Polices et icônes de l'interface | **Servies par le déploiement** (Archivo, Source Sans 3, icône de l'application installable) : aucun appel à Google Fonts ni à un CDN. |
 | Serveurs MCP internes (Grist, Docs) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
 | Serveurs MCP publics ajoutés par adresse | **Sur décision d'un administrateur** (écran Connecteurs) : tout serveur public en https est admis, les adresses privées et celle des identifiants du cloud refusées. Rien n'est ajouté par défaut. |
-| Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts`. |
+| Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts`. Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
+| Microsoft 365 (courriels, agenda, fichiers) | **Fermé par défaut.** Ouvert seulement quand l'exploitant nomme l'annuaire (`MICROSOFT_365_TENANT_ID`, à défaut `MICROSOFT_OAUTH_TENANT_ID` ; `common` refusé) et qu'un administrateur pose l'inscription Entra (**Administration → Applications**). Puis, avec le compte de chaque personne, vers `login.microsoftonline.com` (jetons), `graph.microsoft.com` (l'API) et l'hôte SharePoint de l'annuaire (téléchargement présigné, sans jeton). Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Permissions déléguées uniquement, jamais `Mail.Send`. Voir la [configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne). |
 | Connecteurs d'applications par courtier (Composio, Arcade) | **Fermés par défaut.** Aucun client n'est construit tant que `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` n'est pas posée ; une clé vide n'ouvre rien. Services tiers d'éditeurs américains : le profil souverain les laisse vides, et le fork les remplace par des connecteurs hébergés dans le déploiement. |
 | Notifications mobiles (Expo, `exp.host`) | **Fermées par défaut.** Ouvertes seulement par `OPENBOT_EXPO_PUSH=true` avec `EXPO_PROJECT_ID` ; le titre et le début du message partent alors chez Expo. L'application mobile n'est pas livrée par Escouade. |
 | Réception de mails par Amazon SES | **Fermée par défaut.** Ouverte seulement par `OPENBOT_INBOUND_EMAIL_DOMAIN` et `OPENBOT_INBOUND_EMAIL_SNS_TOPIC_ARNS` ; service d'Amazon Web Services, à laisser vide. |
@@ -63,16 +64,30 @@ venir »).
   interdire au collègue IA de faire l'action.
 - **Secrets** : stockés chiffrés, jamais renvoyés par l'API, jamais montrés au modèle. Le registre
   note qu'un secret a été demandé et sa longueur, pas sa valeur.
+- **Comptes personnels (Microsoft 365, Notion)** : chaque appel part avec le jeton de la personne qui
+  demande, jamais celui d'une autre. Un collègue IA d'équipe publié ne prête jamais le compte de son
+  propriétaire : il prend celui de la personne qui lui parle, avec son accord. Un appel qui nommerait
+  le compte d'une autre personne est refusé avant tout échange de jeton et inscrit au registre
+  (`refusal: "another_persons_account"`).
+- **Pas d'envoi de courriel** : le connecteur Microsoft 365 n'a aucun outil d'envoi et ne demande pas
+  `Mail.Send`. Une invitation d'agenda, qui part chez les invités dès sa création, est soumise à la
+  personne à chaque fois : ni « Toujours autoriser », ni autorisation pour la conversation, ni règle
+  d'équipe ne la laissent passer.
 - **Tâches programmées** : une routine agit avec les accès de la personne qui l'a créée, y compris en
   son absence. Le registre distingue ces actions (`initiator.kind`), et une règle peut les restreindre,
-  par exemple `initiator.kind == "routine" && intent == "write_tool"`. **À venir** : délégation
-  ProConnect limitée à la session de l'agent pour l'accès aux services de l'État.
+  par exemple `initiator.kind == "routine" && intent == "write_tool"`. Cela vaut aussi pour Microsoft
+  365 et Notion : le jeton de rafraîchissement de la personne reste dans le coffre, et une routine ou
+  un point de suivi peut lire sa boîte en son absence. **À venir** : délégation ProConnect limitée à la
+  session de l'agent pour l'accès aux services de l'État.
 
 ## Le registre d'audit
 
 - Chaque action permise, refusée ou échouée est inscrite, avec l'agent, le collègue IA, la règle
   appliquée et ce qui a déclenché l'action (une personne ou une routine).
 - Les fichiers apparaissent avec leur chemin et leur taille, jamais leur contenu.
+- Les appels à Microsoft 365 apparaissent avec la personne, l'outil et les identifiants touchés
+  (message, dossier, brouillon, événement, fichier, adresses des destinataires et des invités), jamais
+  le texte d'un courriel ni le contenu d'un fichier.
 - Les prises de contrôle par un agent sont inscrites (`computer.control_taken`,
   `computer.control_released`).
 - Le registre est en ajout seul dans la base : une contrainte empêche de modifier ou supprimer une
@@ -96,6 +111,8 @@ venir »).
   dont le fournisseur n'est pas nommé est inerte ; le retirer s'il n'est pas voulu.
 - Les collègues IA dont l'agent est à une adresse externe, et les fournisseurs d'identité SAML ou
   OIDC enregistrés.
+- Pour Microsoft 365 : l'inscription Entra (locataire unique, permissions déléguées seules, pas de
+  `Mail.Send`), la date d'expiration du secret, et `MICROSOFT_365_TENANT_ID`.
 
 ## À venir
 
@@ -104,5 +121,8 @@ venir »).
 - Collègues IA à une adresse externe : fermés par défaut, ouverts par une variable de l'exploitant
   qui nomme les hôtes admis.
 - Connecteur de messagerie hébergé dans le déploiement (IMAP/SMTP, Exchange), envoi soumis à
-  validation, refus de tout destinataire extérieur à l'organisation.
+  validation, refus de tout destinataire extérieur à l'organisation. Microsoft 365 (Exchange Online)
+  est disponible en test, sans envoi.
+- Lecture des documents Office (Word, PowerPoint, Excel) depuis OneDrive et SharePoint : aujourd'hui
+  seuls les fichiers texte sont lus.
 - Dossier d'homologation type, réseau fermé par défaut.

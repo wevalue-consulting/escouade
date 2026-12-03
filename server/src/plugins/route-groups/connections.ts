@@ -16,7 +16,7 @@ import {
   type SchemeKind,
   schemeKind,
 } from "../broker";
-import { catalogueEntry } from "../catalogue";
+import { catalogueEntry, oauthEndpointsFor } from "../catalogue";
 import {
   sharedAccountOnly,
   sharedAccountOnlySentence,
@@ -1012,10 +1012,24 @@ export function mountConnectionRoutes({
     const returnTo =
       context.req.query("returnTo") === "admin" ? "admin" : "settings";
 
+    /*
+     * Les adresses du fournisseur, résolues ici : pour Microsoft 365, l'annuaire que l'exploitant a
+     * nommé. Sans annuaire, le même 409 qu'un client absent : c'est à un administrateur d'agir.
+     */
+    const endpoints = oauthEndpointsFor(entry.auth);
+    if (!endpoints) {
+      return context.json(
+        {
+          error: `${entry.title} isn't set up yet. Ask an admin to finish setting it up.`,
+        },
+        409,
+      );
+    }
+
     const verifier = createVerifier();
     return context.json({
       authorizationUrl: authorizationUrlFor({
-        auth: entry.auth,
+        auth: { ...entry.auth, authorizationUrl: endpoints.authorizationUrl },
         clientId: client.clientId,
         redirectUri: redirectUriFor(connect.publicUrl),
         state: await sealConnectState(

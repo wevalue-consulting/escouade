@@ -1,5 +1,5 @@
 import { reasonWithoutStatement } from "../../db/query-failure";
-import { catalogueEntry } from "../catalogue";
+import { catalogueEntry, oauthEndpointsFor } from "../catalogue";
 import {
   connectedAccountsUrlFor,
   readConnectState,
@@ -93,8 +93,12 @@ export function mountOAuthCallbackRoute({
       const client = await store.oauthClientFor(state.serverId);
       if (!client) return context.redirect(failed);
 
+      // L'annuaire a pu disparaître de la configuration depuis le début du parcours.
+      const endpoints = oauthEndpointsFor(entry.auth);
+      if (!endpoints) return context.redirect(failed);
+
       const grant = await redeemAuthorizationCode({
-        tokenUrl: entry.auth.tokenUrl,
+        tokenUrl: endpoints.tokenUrl,
         clientId: client.clientId,
         clientSecret: client.clientSecret,
         code,

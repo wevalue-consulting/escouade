@@ -225,7 +225,7 @@ async function request(
  * `application/*` is deliberately not included wholesale — it holds JSON and XML, and also PDFs,
  * archives and every office format.
  */
-function isTextual(mimeType: string | undefined): boolean {
+export function isTextual(mimeType: string | undefined): boolean {
   if (!mimeType) return false;
   const type = mimeType.split(";")[0].trim().toLowerCase();
   if (type.startsWith("text/")) return true;
@@ -323,7 +323,7 @@ const driveQuery = (query: string) => {
  * `cut` is true when reading stopped before the file ended (see {@link readOpening}), so the file's
  * full length is not known and is not claimed.
  */
-function asResult(text: string, cut = false): McpCallResult {
+export function asResult(text: string, cut = false): McpCallResult {
   const joined = text.trim();
   if (joined === "") {
     return {
@@ -353,7 +353,7 @@ function asResult(text: string, cut = false): McpCallResult {
  * Decoded the way `response.text()` decodes: UTF-8, with a byte order mark dropped and anything
  * malformed replaced.
  */
-async function readOpening(
+export async function readOpening(
   response: Response,
 ): Promise<{ text: string; cut: boolean }> {
   if (!response.body) return { text: "", cut: false };
