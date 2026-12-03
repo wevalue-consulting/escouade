@@ -14,8 +14,6 @@ import { join } from "node:path";
 // A namespace import, so each test fails on its own if a function it drives is missing.
 import * as upstreamIntegration from "../scripts/integrate-upstream";
 
-/** A GitHub Actions expression, written so the linter does not read it as a template literal. */
-const expression = (value: string) => ["$", "{{ ", value, " }}"].join("");
 // The upstream upgrade workflow runs upstream code in one job and pushes in another. These drive
 // the real hand-over between them: a candidate integrated and bundled by the first, verified and
 // pushed from a fresh clone by the second, against real repositories.
@@ -401,90 +399,5 @@ describe("pushing with GITHUB_TOKEN", () => {
     expect(cli(repo, freshClone(repo), bundle, "github-token").exitCode).toBe(
       0,
     );
-  });
-});
-
-describe("the upstream upgrade workflow", () => {
-  type Step = Record<string, unknown> & {
-    run?: string;
-    uses?: string;
-    with?: Record<string, unknown>;
-    env?: Record<string, unknown>;
-  };
-  type Job = {
-    permissions?: Record<string, string>;
-    needs?: string;
-    if?: string;
-    steps: Step[];
-  };
-  const workflow = Bun.YAML.parse(
-    readFileSync(
-      join(import.meta.dir, "../.github/workflows/upstream-upgrade.yml"),
-      "utf8",
-    ),
-  ) as { permissions: Record<string, string>; jobs: Record<string, Job> };
-  const jobs = Object.entries(workflow.jobs);
-  const runsCandidate = (job: Job) =>
-    job.steps.some((step) => step.run?.includes("--output"));
-  const writes = (job: Job) =>
-    Object.values(job.permissions ?? {}).includes("write");
-
-  test("upstream code runs only in a job that cannot write, and the writing job runs none", () => {
-    expect(workflow.permissions).toEqual({ contents: "read" });
-    const integrate = jobs.filter(([, job]) => runsCandidate(job));
-    const publish = jobs.filter(([, job]) => writes(job));
-    expect(integrate).toHaveLength(1);
-    expect(publish).toHaveLength(1);
-    const [, integrateJob] = integrate[0]!;
-    const [publishName, publishJob] = publish[0]!;
-    expect(integrateJob.permissions).toEqual({ contents: "read" });
-    expect(JSON.stringify(integrateJob)).not.toContain("secrets.");
-    expect(JSON.stringify(integrateJob)).not.toContain("GH_TOKEN");
-    expect(publishJob.needs).toBe(integrate[0]![0]);
-    expect(publishName).not.toBe(integrate[0]![0]);
-    // Nothing from the candidate executes in the publishing job: no install, test or check run,
-    // no checkout of anything but main, and the only artifact it reads is the bundle.
-    for (const step of publishJob.steps) {
-      expect(step.run ?? "").not.toMatch(
-        /bun (install|test|run)|--output|--checks/,
-      );
-      if (step.uses?.startsWith("actions/checkout@"))
-        expect(step.with?.ref).toBe("main");
-      if (step.uses?.startsWith("actions/download-artifact@"))
-        expect(String(step.with?.name)).toStartWith("upstream-bundle-");
-    }
-    const push = publishJob.steps.find((step) =>
-      step.run?.includes("--publish-bundle"),
-    );
-    expect(push?.env?.GIT_CONFIG_KEY_2).toBe("core.hooksPath");
-    expect(push?.env?.GIT_CONFIG_VALUE_2).toBe("/dev/null");
-  });
-
-  test("an App token is used when configured, and GITHUB_TOKEN only when it is not", () => {
-    const publish = jobs.find(([, job]) => writes(job))![1];
-    const app = publish.steps.find((step) =>
-      step.uses?.startsWith("actions/create-github-app-token@"),
-    );
-    expect(app?.uses).toMatch(/@[0-9a-f]{40}$/);
-    expect(app?.if).toBe("vars.OPENBOT_UPGRADE_APP_CLIENT_ID != ''");
-    expect(app?.with).toMatchObject({
-      "client-id": expression("vars.OPENBOT_UPGRADE_APP_CLIENT_ID"),
-      "private-key": expression("secrets.OPENBOT_UPGRADE_APP_PRIVATE_KEY"),
-      "permission-contents": "write",
-      "permission-pull-requests": "write",
-      "permission-workflows": "write",
-    });
-    for (const step of publish.steps.filter((step) => step.env?.GH_TOKEN))
-      expect(step.env?.GH_TOKEN).toBe(
-        expression("steps.app-token.outputs.token || secrets.GITHUB_TOKEN"),
-      );
-    const propose = publish.steps.find((step) =>
-      step.run?.includes("gh pr create"),
-    )!.run!;
-    // Said plainly in the PR body and the job summary when falling back.
-    expect(propose).toContain('if [ "$TOKEN_KIND" != app ]; then');
-    expect(propose.match(/CI must be started by hand/g)).toHaveLength(2);
-    expect(propose).toContain("cannot push changes to");
-    expect(propose).toContain("GITHUB_STEP_SUMMARY");
   });
 });

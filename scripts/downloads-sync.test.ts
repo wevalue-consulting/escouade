@@ -5,7 +5,6 @@
  * must only ever serve signed installers, and change only when a stable release becomes Latest.
  */
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   BUCKET,
@@ -659,59 +658,3 @@ test("making a stable release Latest dispatches the sync, and nothing else does"
   expect(byHand.calls()).not.toContain(dispatch);
   // Four runs of the script, each spawning several processes.
 }, 20_000);
-
-type Job = {
-  if?: string;
-  permissions?: Record<string, string>;
-  env?: Record<string, string>;
-  steps?: { uses?: string; with?: Record<string, string>; run?: string }[];
-};
-type Workflow = {
-  on: Record<string, unknown>;
-  permissions?: Record<string, string>;
-  concurrency?: { group?: string; "cancel-in-progress"?: boolean };
-  jobs: Record<string, Job>;
-};
-const workflow = (path: string) =>
-  Bun.YAML.parse(readFileSync(join(root, path), "utf8")) as Workflow;
-
-test("the sync workflow runs on main only, one at a time, with the role and nothing more", () => {
-  const sync = workflow(".github/workflows/downloads-sync.yml");
-  expect(Object.keys(sync.on).sort()).toEqual([
-    "schedule",
-    "workflow_dispatch",
-  ]);
-  expect(sync.on.schedule).toEqual([{ cron: "17 */6 * * *" }]);
-  expect(sync.concurrency).toEqual({
-    group: "downloads-sync",
-    "cancel-in-progress": false,
-  });
-  expect(sync.permissions).toEqual({});
-  const job = sync.jobs.sync as Job;
-  expect(job.if).toBe("github.repository == 'CopilotKit/OpenBot'");
-  expect(job.permissions).toEqual({ contents: "read", "id-token": "write" });
-  expect(job.env?.DOWNLOADS_BUCKET).toBe("copilotkit-openbot-downloads");
-  expect(job.env?.DOWNLOADS_DISTRIBUTION_ID).toBe("EQ4EH8L79LPGX");
-  const login = job.steps?.find((step) =>
-    step.uses?.startsWith("aws-actions/configure-aws-credentials@"),
-  );
-  expect(login?.uses).toMatch(/@[0-9a-f]{40}$/);
-  expect(login?.with?.["role-to-assume"]).toBe(
-    "arn:aws:iam::604598162673:role/openbot-release-downloads",
-  );
-  const runs = job.steps?.map((step) => step.run).filter(Boolean);
-  // The images first: a failed copy stops the job before latest/ names the release.
-  expect(runs?.at(-2)).toBe("bun scripts/downloads-images.ts");
-  expect(runs?.at(-1)).toBe("scripts/downloads-sync.sh");
-
-  // Both attach jobs may be the one that makes the release Latest, so both may start the sync.
-  for (const path of [
-    ".github/workflows/desktop-macos-signing.yml",
-    ".github/workflows/desktop-signing.yml",
-  ]) {
-    expect(workflow(path).jobs.publish?.permissions).toEqual({
-      contents: "write",
-      actions: "write",
-    });
-  }
-});

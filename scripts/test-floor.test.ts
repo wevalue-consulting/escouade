@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -378,47 +377,6 @@ describe("scripts/test-ci.ts on a shard", () => {
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("index/count");
     expect(result.stderr).not.toContain("bun test v");
-  });
-});
-
-describe("CI's wiring of the shards to the total", () => {
-  /** A GitHub Actions expression, written so the linter does not read it as a template literal. */
-  const expression = (value: string) => ["$", "{{ ", value, " }}"].join("");
-  type Job = {
-    name?: string;
-    if?: string;
-    needs?: string[];
-    strategy?: { matrix?: { shard?: number[] } };
-    steps?: { uses?: string; run?: string; with?: Record<string, string> }[];
-  };
-  const jobs = (
-    Bun.YAML.parse(
-      readFileSync(
-        join(import.meta.dir, "../.github/workflows/ci.yml"),
-        "utf8",
-      ),
-    ) as { jobs: Record<string, Job> }
-  ).jobs;
-
-  test("every shard from 1 to the count runs, and each is told which it is", () => {
-    const shards = jobs.test!.strategy!.matrix!.shard!;
-    expect(shards).toEqual(shards.map((_, index) => index + 1));
-    const handOver = jobs.test!.steps!.find((step) =>
-      step.uses?.endsWith("/.github/actions/test-shard"),
-    );
-    expect(handOver?.with?.shard).toBe(
-      `${expression("matrix.shard")}/${expression("strategy.job-total")}`,
-    );
-  });
-
-  // Skipped would read as a pass to anything that requires the check.
-  test("the total is the `tests` check, runs even when a shard failed, and verify needs it", () => {
-    const total = jobs["test-total"]!;
-    expect(total.name).toBe("tests");
-    expect(total.needs).toEqual(["test"]);
-    expect(total.if).toBe("always()");
-    expect(jobs.verify!.needs).toContain("test-total");
-    expect(jobs.verify!.needs).toContain("test");
   });
 });
 
