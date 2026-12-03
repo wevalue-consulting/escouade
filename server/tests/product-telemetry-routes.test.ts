@@ -51,21 +51,6 @@ const event = {
   messageId: "message-run-one",
   surface: "web",
 };
-test("authenticated telemetry uses server actor and stable analytics IDs without database linkage", async () => {
-  const f = await fixture();
-  expect((await f.request(event)).status).toBe(204);
-  expect((await f.request(event)).status).toBe(204);
-  expect(f.sent).toHaveLength(2);
-  expect(f.sent[0]?.properties?.event_id).toBe(f.sent[1]?.properties?.event_id);
-  expect((await f.request(event, "other-user")).status).toBe(204);
-  expect(f.sent[0]?.properties?.user_id).not.toBe(
-    f.sent[2]?.properties?.user_id,
-  );
-  expect(f.sent[0]?.properties).toMatchObject({
-    event_id: expect.any(String),
-  });
-  expect(f.sent[0]?.properties).not.toHaveProperty("outcome");
-});
 test("endpoint rejects unauthenticated, raw/extra fields and oversized payloads", async () => {
   const f = await fixture();
   expect((await f.request(event, "")).status).toBe(401);

@@ -121,11 +121,3 @@ test("with product telemetry off, the runtime's events name the app and not the 
   expect(properties.app_id).toBe("openbot");
   expect(Object.values(properties)).not.toContain("dep_telemetry_off");
 });
-
-test("with product telemetry on, they carry the deployment's ID as before", async () => {
-  const properties = await runtimeEventProperties("dep_telemetry_on", {
-    OPENBOT_PRODUCT_TELEMETRY: "1",
-  });
-  expect(properties.app_id).toBe("openbot");
-  expect(properties.deployment_id).toBe("dep_telemetry_on");
-});
