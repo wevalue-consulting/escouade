@@ -43,10 +43,15 @@ const anthropicListing = await Bun.file(
 /** A Claude plan's own sign-in, which its listing is read with. */
 const CLAUDE_PLAN_OAUTH = "synthetic-claude-plan-oauth-token";
 
-/** The catalogue as the deployment builds it, reading the providers' own listings. */
+/**
+ * The catalogue as the deployment builds it, reading the providers' own listings. Escouade asks
+ * api.openai.com only once `OPENAI_BASE_URL` names it, so the default environment does.
+ */
 function catalogueFor(
   model: RuntimeModel,
-  environment: Record<string, string | undefined> = {},
+  environment: Record<string, string | undefined> = {
+    OPENAI_BASE_URL: "https://api.openai.com/v1",
+  },
 ) {
   return createModelCatalogue({
     model,

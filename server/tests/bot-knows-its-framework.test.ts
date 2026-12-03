@@ -47,7 +47,8 @@ function catalogueFor(runtime: RuntimeModel) {
   return createModelCatalogue({
     model: runtime,
     apiKey: async () => "synthetic-key",
-    environment: {},
+    // Escouade asks api.openai.com only once OPENAI_BASE_URL names it.
+    environment: { OPENAI_BASE_URL: "https://api.openai.com/v1" },
     fetch: ((url: string | URL | Request) => {
       const at = String(url);
       if (at === "https://models.dev/api.json")

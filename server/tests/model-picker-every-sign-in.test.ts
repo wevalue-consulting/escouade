@@ -273,7 +273,11 @@ const claudePlan = {
 
 describe("every sign-in the Desktop offers has a model to pick", () => {
   test("an OpenAI API key: OpenAI's own listing, on its current middle", async () => {
-    const { read } = await catalogueFor({ OPENAI_API_KEY: OPENAI_KEY });
+    // Escouade : OpenAI en direct s'écrit dans OPENAI_BASE_URL ; une clé seule ne liste rien.
+    const { read } = await catalogueFor({
+      OPENAI_API_KEY: OPENAI_KEY,
+      OPENAI_BASE_URL: "https://api.openai.com/v1",
+    });
     expect(read.source).toBe("openai");
     expect(read.choosable).toBe(true);
     expect(read.default).toBe("gpt-6.1-terra");

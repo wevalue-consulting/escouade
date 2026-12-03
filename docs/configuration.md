@@ -104,6 +104,12 @@ l'environnement, puis la ligne du collègue IA dans ce fichier, puis le modèle 
 un administrateur dans **Admin → Providers** ; tant qu'aucun n'est autorisé, tous
 utilisent le modèle par défaut. La liste est relue au démarrage puis toutes les six heures.
 
+**Aucun appel implicite à OpenAI.** La liste des modèles et la vérification du modèle au démarrage
+sont demandées à l'endpoint écrit dans `OPENAI_BASE_URL`, avec la clé. Sans cette variable, rien
+n'est demandé à `api.openai.com` : une clé Albert posée sans adresse n'y part pas, et le sélecteur ne
+propose que le modèle configuré. Un déploiement sur OpenAI en direct l'écrit en toutes lettres :
+`OPENAI_BASE_URL=https://api.openai.com/v1`.
+
 Dans `model.yaml` du paquet de configuration :
 
 ```yaml
