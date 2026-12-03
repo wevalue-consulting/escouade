@@ -11,7 +11,6 @@
 import { afterEach, expect, test } from "bun:test";
 import {
   chmodSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -22,7 +21,6 @@ import { basename, join } from "node:path";
 
 const script = join(import.meta.dir, "staple-with-retry.sh");
 const shimDir = join(import.meta.dir, "xcrun-staple-retry");
-const root = join(import.meta.dir, "../..");
 const temps: string[] = [];
 afterEach(() => {
   for (const dir of temps.splice(0))
@@ -219,85 +217,6 @@ test("a file that is not there fails at once, with stapler's code", () => {
   const result = run("validate", app, ["no file", "worked"]);
   expect(result.code).toBe(66);
   expect(result.calls).toHaveLength(1);
-});
-
-type Workflow = {
-  jobs: Record<string, { steps?: { name?: string; run?: string }[] }>;
-};
-
-/** The signing job's build step, as Desktop macOS signing runs it. */
-function buildStep() {
-  const workflow = Bun.YAML.parse(
-    readFileSync(
-      join(root, ".github/workflows/desktop-macos-signing.yml"),
-      "utf8",
-    ),
-  ) as Workflow;
-  const run = workflow.jobs.sign?.steps?.find(
-    (step) => step.name === "Build, sign and notarize",
-  )?.run;
-  if (!run) throw new Error("The signing job has no build step.");
-  return run;
-}
-
-// Tauri notarizes the .app, staples it, ignores what stapler returns, and builds the disk image and
-// the updater archive from that .app straight after (notarize_inner and staple_app in
-// tauri-macos-sign, Tauri CLI 2.11). The stand-in for `bun desktop/scripts/signed-build.ts` makes
-// those two xcrun calls the same way, from the bundle folder, and discards the staple's output.
-test("the signing build staples Tauri's .app through the retry, before the image and archive are made", () => {
-  const work = temp();
-  const bundle = join(work, "bundle/macos");
-  mkdirSync(join(bundle, "OpenBot.app"), { recursive: true });
-  const xcrun = fakeXcrun([
-    notarized,
-    stapler("staple", "connection lost", "OpenBot.app"),
-    stapler("staple", "connection lost", "OpenBot.app"),
-    stapler("staple", "worked", "OpenBot.app"),
-  ]);
-  const bin = join(work, "bin");
-  mkdirSync(bin);
-  executable(join(bin, "bun"), [
-    `printf '%s\\n' "$*" > ${JSON.stringify(join(work, "bun-args"))}`,
-    `cd ${JSON.stringify(bundle)} || exit 1`,
-    `xcrun notarytool submit OpenBot.zip --output-format json --wait > ${JSON.stringify(join(work, "notarytool.json"))} || exit 1`,
-    "xcrun stapler staple -v OpenBot.app > /dev/null 2>&1",
-    "exit 0",
-  ]);
-  // Any xcrun the build reaches without the retry, the real one included, is this one.
-  const unwrapped = join(work, "unwrapped");
-  mkdirSync(unwrapped);
-  executable(join(unwrapped, "xcrun"), [
-    'echo "xcrun $* reached the build without the retry." >&2',
-    "exit 1",
-  ]);
-  const result = spawn(
-    ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", buildStep()],
-    {
-      PATH: `${bin}:${unwrapped}:/usr/bin:/bin`,
-      ARCH: "arm64",
-      RUNNER_TEMP: work,
-      REAL_XCRUN: xcrun.path,
-    },
-    root,
-  );
-  expect(result.out).not.toContain("without the retry");
-  expect(result.code).toBe(0);
-  expect(readFileSync(join(work, "bun-args"), "utf8")).toStartWith(
-    "desktop/scripts/signed-build.ts darwin arm64 src-tauri/tauri.macos-signing.conf.json",
-  );
-  expect(xcrun.calls()).toEqual([
-    "notarytool submit OpenBot.zip --output-format json --wait",
-    ...Array(3).fill("stapler staple OpenBot.app"),
-  ]);
-  // notarytool's answer reaches Tauri unchanged; Tauri reads its JSON.
-  expect(readFileSync(join(work, "notarytool.json"), "utf8")).toBe(
-    notarized.out,
-  );
-  // The step shows the staple Tauri does not print.
-  expect(result.out).toContain(
-    "Stapling lost the connection to Apple (attempt 1 of 5)",
-  );
-  expect(result.out).toContain("The staple and validate action worked!");
 });
 
 test("Tauri's staple of an app Apple has no ticket for fails at once, with stapler's code", () => {

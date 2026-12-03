@@ -122,10 +122,15 @@ test("with product telemetry off, the runtime's events name the app and not the 
   expect(Object.values(properties)).not.toContain("dep_telemetry_off");
 });
 
-test("with product telemetry on, they carry the deployment's ID as before", async () => {
+/*
+ * Fork souverain (lot 1) : l'export de la télémétrie produit est coupé. OPENBOT_PRODUCT_TELEMETRY=1,
+ * qui l'allumait en amont, ne fait plus porter l'ID du déploiement aux événements du runtime.
+ */
+test("avec l'accord amont, les événements du runtime ne portent toujours pas l'ID du déploiement", async () => {
   const properties = await runtimeEventProperties("dep_telemetry_on", {
     OPENBOT_PRODUCT_TELEMETRY: "1",
   });
   expect(properties.app_id).toBe("openbot");
-  expect(properties.deployment_id).toBe("dep_telemetry_on");
+  expect(properties.deployment_id).toBeUndefined();
+  expect(Object.values(properties)).not.toContain("dep_telemetry_on");
 });

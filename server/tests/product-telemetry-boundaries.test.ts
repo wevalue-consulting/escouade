@@ -4,7 +4,10 @@ import type { LambdaSendOptions } from "@copilotkit/shared";
 import { CloningRemoteAgent } from "@openbot/toolkit/copilotkit/agents";
 import { lastValueFrom, toArray } from "rxjs";
 import { ProductFixtureAgent } from "../scripts/support/product-run";
-import { createProductTelemetry } from "../src/telemetry/product";
+import {
+  ANALYTICS_CONTEXT_KEY,
+  createProductTelemetry,
+} from "../src/telemetry/product";
 import {
   prepareProductRequest,
   productHeadlessBoundary,
@@ -39,28 +42,35 @@ const events = [
     outcome: { type: "success" },
   },
 ] as const;
-test("request boundary replaces client claims, preserves application fields and joins retries by last ask", async () => {
+/*
+ * Fork souverain (lot 1) : l'export de la télémétrie produit est coupé. Les frontières d'une exécution
+ * ne posent plus de contexte, retirent celui qu'un client aurait mis, et aucune exécution n'est
+ * comptée, même avec OPENBOT_PRODUCT_TELEMETRY=1, qui allumait l'export en amont.
+ */
+test("la frontière d'une requête retire le contexte du client et garde les champs de l'application", async () => {
   const f = await fixture();
   const request = () =>
     new Request("https://openbot.test/api/copilotkit/agent/bot/run", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(input),
+      body: JSON.stringify({
+        ...input,
+        forwardedProps: {
+          ...input.forwardedProps,
+          [ANALYTICS_CONTEXT_KEY]: { app_context_version: 1 },
+          custom: "kept",
+        },
+      }),
     });
   const actor = async () => ({ id: "actor", role: "user" as const });
-  const first = await prepareProductRequest(f.telemetry, actor, request());
-  const second = await prepareProductRequest(f.telemetry, actor, request());
-  expect(first).toBeDefined();
-  const body = await first!.json();
-  const retry = await second!.json();
-  expect(body.forwardedProps.openbotTelemetry.forged).toBeUndefined();
-  expect(body.forwardedProps.openbotTelemetry.app_id).toBe("openbot");
-  expect(body.forwardedProps.openbotTelemetry.root_task_id).toBe(
-    retry.forwardedProps.openbotTelemetry.root_task_id,
-  );
+  const rewritten = await prepareProductRequest(f.telemetry, actor, request());
+  expect(rewritten).toBeDefined();
+  const body = await rewritten!.json();
+  expect(body.forwardedProps).toEqual({ custom: "kept" });
   expect(body.messages).toEqual(input.messages);
+  expect(f.sent).toEqual([]);
 });
-test("a run is counted only with the context its deployment stated for its person", async () => {
+test("aucune exécution n'est comptée, pas même celle de sa propre personne", async () => {
   const f = await fixture();
   const enriched = await productHeadlessBoundary(f.telemetry)(input, {
     ownerUserId: "actor-one",
@@ -70,32 +80,18 @@ test("a run is counted only with the context its deployment stated for its perso
     instruction: "private",
     telemetry: { trigger: "human" },
   });
+  // Le contexte forgé de l'entrée est retiré, et aucun n'est posé à sa place.
+  expect(enriched.forwardedProps).toEqual({});
   const next = new ProductFixtureAgent([...events]);
-  // Another person's run carrying it is not counted, and neither is another deployment's.
-  await lastValueFrom(
-    f.telemetry.middleware("actor-two")(enriched, next).pipe(toArray()),
-  );
-  const other = await fixture("another-deployment");
-  await lastValueFrom(
-    other.telemetry.middleware("actor-one")(enriched, next).pipe(toArray()),
-  );
-  // A run with no context of OpenBot's, as the runtime makes to name a conversation, is not either.
-  await lastValueFrom(
-    f.telemetry
-      .middleware("actor-one")({ ...input, forwardedProps: {} }, next)
-      .pipe(toArray()),
-  );
-  // Its own person's run is.
-  await lastValueFrom(
+  const seen = await lastValueFrom(
     f.telemetry.middleware("actor-one")(enriched, next).pipe(toArray()),
   );
+  // L'exécution passe telle quelle : le middleware ne retient rien.
+  expect(seen.map((event) => event.type)).toEqual([EventType.RUN_FINISHED]);
   await f.telemetry.flush();
-  await other.telemetry.flush();
-  const accepted = f.sent.filter((e) => e.event.endsWith("run_accepted"));
-  expect(accepted.map((e) => e.properties?.trigger)).toEqual(["human"]);
-  expect(other.sent).toEqual([]);
+  expect(f.sent).toEqual([]);
 });
-test("custom remote clone retains product middleware and full forwarded context", async () => {
+test("un clone d'agent distant garde le middleware produit, qui ne fait rien sortir", async () => {
   const f = await fixture();
   const enriched = await productHeadlessBoundary(f.telemetry)(input, {
     ownerUserId: "actor",
@@ -118,7 +114,5 @@ test("custom remote clone retains product middleware and full forwarded context"
     forwardedProps: enriched.forwardedProps,
   });
   await f.telemetry.flush();
-  expect(
-    f.sent.find((e) => e.event.endsWith("run_terminal"))?.properties,
-  ).toMatchObject({ trigger: "routine", outcome: "success" });
+  expect(f.sent).toEqual([]);
 });

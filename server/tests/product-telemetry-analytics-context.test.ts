@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createHash, createHmac } from "node:crypto";
 import {
   AbstractAgent,
   type BaseEvent,
@@ -21,7 +20,7 @@ import type { ChannelStore } from "../src/channels/routes";
 import { createIntelligenceClient } from "../src/intelligence-client";
 import { createRoutineRunner } from "../src/routines/runner";
 import type { RoutineStore } from "../src/routines/store";
-import { createTaskRunner, taskExecutionId } from "../src/tasks/runner";
+import { createTaskRunner } from "../src/tasks/runner";
 import { createTaskTurn } from "../src/tasks/turn";
 import { createProductTelemetry } from "../src/telemetry/product";
 // A namespace, so a missing export fails the one test that needs it rather than the whole file.
@@ -42,18 +41,18 @@ import contract from "./fixtures/app-analytics-context-v1.json";
  * OpenBot installs now sends it. So every case asserts what OpenBot handed the lock call, and the
  * wire body is asserted against what the installed runtime is measured to forward, which is the
  * context itself on that runtime and nothing on 1.83.0.
+ *
+ * Fork souverain (lot 1) : l'export de la télémétrie produit est coupé, et aucune exécution ne
+ * prépare plus de contexte. Le contrat et son validateur restent vérifiés contre la fixture partagée ;
+ * chaque chemin vérifie maintenant que rien n'est donné à Intelligence, ni à l'appel du verrou, ni
+ * sur le fil, même avec OPENBOT_PRODUCT_TELEMETRY=1. La mesure de ce que le runtime transmet est
+ * retirée avec les assertions qui s'en servaient : il n'y a plus rien à transmettre.
  */
 
 const KEY = "synthetic-privacy-key";
 const DEPLOYMENT = "dep_fixture_01";
 const ACTOR = "user_person_one";
 const ANALYTICS = "__copilotkitAnalyticsContext";
-
-/** The existing `ob_` pseudonym, derived here independently of the code under test. */
-const appUserHash = (actor: string) =>
-  `ob_${createHmac("sha256", KEY).update(`openbot-product\0${DEPLOYMENT}\0${actor}`).digest("hex")}`;
-const sha256 = (value: string) =>
-  createHash("sha256").update(value).digest("hex");
 
 /* ------------------------------------------------------------------------------------------------
  * The contract, version 1, as the Notion build page states it. Checked against the shared fixture
@@ -225,30 +224,6 @@ function lockBody(threadId: string): Record<string, unknown> {
   return found[0]?.body ?? {};
 }
 
-/**
- * Whether the installed runtime puts `analyticsContext` on the wire, measured by asking its client
- * to lock a probe thread with one.
- */
-async function runtimeForwardsAnalyticsContext(): Promise<boolean> {
-  const { client } = intelligence();
-  const params: Parameters<CopilotKitIntelligence["ɵacquireThreadLock"]>[0] =
-    Object.assign(
-      {
-        threadId: "probe-thread",
-        runId: "probe-run",
-        userId: "u",
-        agentId: "a",
-      },
-      { analyticsContext: { probe: true } },
-    );
-  await client.ɵacquireThreadLock(params);
-  return "analyticsContext" in lockBody("probe-thread");
-}
-let forwards = false;
-beforeAll(async () => {
-  forwards = await runtimeForwardsAnalyticsContext();
-});
-
 /** A Bot that answers, and remembers the forwardedProps its run was given. */
 class AnsweringAgent extends AbstractAgent {
   static seen: unknown[] = [];
@@ -361,8 +336,15 @@ describe("the shared contract", () => {
   });
 });
 
-describe("a run tells Intelligence its context, under the contract key", () => {
-  test("a person's run in the web app carries it in forwardedProps, replacing what the browser sent", async () => {
+/*
+ * Fork souverain (lot 1) : l'export de la télémétrie produit est coupé, sans option pour le rallumer.
+ * En amont, ces six tests vérifiaient le contexte qu'une exécution donnait à Intelligence sous la clé
+ * du contrat. Le fork n'en prépare plus : chaque chemin tourne toujours jusqu'au bout, et ni le verrou
+ * du fil, ni la requête reçue par la plateforme, ni ce que voit le Bot n'en portent, même avec
+ * OPENBOT_PRODUCT_TELEMETRY=1, qui allumait l'export en amont. Le retrait d'Intelligence est #9.
+ */
+describe("avec l'accord amont, une exécution ne donne aucun contexte à Intelligence", () => {
+  test("l'exécution d'une personne dans l'app web n'en porte aucun, et celui du navigateur est retiré", async () => {
     const product = await telemetry();
     const forwardedProps = await browserRun(
       product,
@@ -372,28 +354,10 @@ describe("a run tells Intelligence its context, under the contract key", () => {
         [ANALYTICS]: { app_context_version: 1, app_id: "forged" },
       },
     );
-    const hash = appUserHash(ACTOR);
-    expect(forwardedProps[ANALYTICS]).toEqual({
-      app_context_version: 1,
-      app_id: "openbot",
-      deployment_id: DEPLOYMENT,
-      app_user_hash: hash,
-      trigger: "human",
-      surface: "web",
-      environment: "test",
-      purpose: "ordinary",
-      root_task_id: sha256(`${hash}:thread-web:ask-web`),
-      attempt: null,
-    });
-    expect(contractProblems(forwardedProps[ANALYTICS])).toEqual([]);
-    expect(forwardedProps.custom).toBe("kept");
-    // No raw identifier, name, prompt or URL of the person or the run.
-    const sent = JSON.stringify(forwardedProps[ANALYTICS]);
-    for (const raw of [ACTOR, "thread-web", "run-web", "ask-web", "private"])
-      expect(sent).not.toContain(raw);
+    expect(forwardedProps).toEqual({ custom: "kept" });
   });
 
-  test("a routine's firing sends it on the headless lock, and the Bot never sees it", async () => {
+  test("le déclenchement d'une routine verrouille son fil sans contexte, et le Bot n'en voit aucun", async () => {
     const product = await telemetry();
     const { client, lockCalls } = intelligence();
     const finished: string[] = [];
@@ -432,30 +396,17 @@ describe("a run tells Intelligence its context, under the contract key", () => {
     }).run("routine_run_7");
     expect(finished).toEqual(["succeeded"]);
 
-    const hash = appUserHash(ACTOR);
-    const expected = {
-      app_context_version: 1,
-      app_id: "openbot",
-      deployment_id: DEPLOYMENT,
-      app_user_hash: hash,
-      trigger: "routine",
-      surface: "unknown",
-      environment: "test",
-      purpose: "ordinary",
-      root_task_id: sha256(`${hash}:routine_run_7`),
-      attempt: null,
-    };
-    expect(lockCalls.map((call) => call.analyticsContext)).toEqual([expected]);
-    expect(contractProblems(expected)).toEqual([]);
-    expect(onTheWire("thread-routine")).toEqual(forwards ? expected : null);
-    // Taken off the run's input, as the runtime does for a browser run; OpenBot's own copy stays.
+    expect(lockCalls.map((call) => "analyticsContext" in call)).toEqual([
+      false,
+    ]);
+    expect(onTheWire("thread-routine")).toBeNull();
     expect(AnsweringAgent.seen).toHaveLength(1);
     const props = AnsweringAgent.seen[0] as Record<string, unknown>;
     expect(ANALYTICS in props).toBe(false);
-    expect(props.openbotTelemetry).toMatchObject({ trigger: "routine" });
+    expect("openbotTelemetry" in props).toBe(false);
   });
 
-  test("a subagent sends it with its parent run, and its parent's root task and surface", async () => {
+  test("un sous-agent verrouille son fil sans contexte, quel que soit le chemin de son parent", async () => {
     const product = await telemetry();
     const { client, lockCalls } = intelligence();
     // A person's run in the web app, and one from the native app, each starting a subagent.
@@ -485,6 +436,8 @@ describe("a run tells Intelligence its context, under the contract key", () => {
         },
       )
     ).forwardedProps as Record<string, unknown>;
+    // Aucun parent ne porte de contexte, ni pour Intelligence, ni pour OpenBot.
+    expect([web, mobile]).toEqual([{}, {}]);
     const parents = [
       { threadId: "thread-parent", runId: "run-parent", props: web },
       { threadId: "thread-mobile", runId: "inbox-mobile", props: mobile },
@@ -497,12 +450,14 @@ describe("a run tells Intelligence its context, under the contract key", () => {
     const threads: string[] = [];
     for (const parent of parents) {
       // As index.ts offers the tool to a run: the run's own input names its task and surface.
+      const lineage = product.lineageOf(ACTOR, parent.props);
+      expect(lineage).toEqual({});
       const tool = subagents.toolForRun({
         actorId: ACTOR,
         botId: "bot_helper",
         threadId: parent.threadId,
         runId: parent.runId,
-        ...product.lineageOf(ACTOR, parent.props),
+        ...lineage,
         initiator: PERSON_INITIATOR,
       });
       const answer = JSON.parse(
@@ -517,27 +472,14 @@ describe("a run tells Intelligence its context, under the contract key", () => {
       threads.push(answer.threadId);
     }
 
-    const expected = parents.map((parent) => ({
-      app_context_version: 1,
-      app_id: "openbot",
-      deployment_id: DEPLOYMENT,
-      app_user_hash: appUserHash(ACTOR),
-      trigger: "subagent",
-      surface: parent.props === web ? "web" : "mobile",
-      environment: "test",
-      purpose: "ordinary",
-      root_task_id: (parent.props[ANALYTICS] as Record<string, unknown>)
-        .root_task_id,
-      parent_run_id: parent.runId,
-      attempt: null,
-    }));
-    expect(lockCalls.map((call) => call.analyticsContext)).toEqual(expected);
-    for (const context of expected)
-      expect(contractProblems(context)).toEqual([]);
-    expect(threads.map(onTheWire)).toEqual(forwards ? expected : [null, null]);
+    expect(lockCalls.map((call) => "analyticsContext" in call)).toEqual([
+      false,
+      false,
+    ]);
+    expect(threads.map(onTheWire)).toEqual([null, null]);
   });
 
-  test("a task's retry shares its first run's root task, as attempt 2", async () => {
+  test("la reprise d'une tâche verrouille chaque essai sans contexte", async () => {
     const product = await telemetry();
     const { client, lockCalls } = intelligence();
     const scope = {
@@ -595,41 +537,31 @@ describe("a run tells Intelligence its context, under the contract key", () => {
     await tasks.sweep();
     await tasks.idle();
 
-    const hash = appUserHash(ACTOR);
-    // The ask is drawn under the first run's id, which is what the retry carries on.
-    const ask = taskExecutionId({
-      taskId: "task-1",
-      workKey: "item-1",
-      attempt: 1,
-    });
-    const sent = (attempt: number) => ({
-      app_context_version: 1,
-      app_id: "openbot",
-      deployment_id: DEPLOYMENT,
-      app_user_hash: hash,
-      trigger: "human",
-      surface: "web",
-      environment: "test",
-      purpose: "ordinary",
-      root_task_id: sha256(`${hash}:${ask}`),
-      attempt,
-    });
-    expect(lockCalls.map((call) => call.analyticsContext)).toEqual([
-      sent(1),
-      sent(2),
+    // Les deux essais ont tourné, et aucun n'a donné de contexte.
+    expect(lockCalls.map((call) => "analyticsContext" in call)).toEqual([
+      false,
+      false,
     ]);
-    for (const attempt of [1, 2])
-      expect(contractProblems(sent(attempt))).toEqual([]);
+    // Les deux essais verrouillent le même fil : la plateforme a reçu deux requêtes, sans contexte.
+    const locks = captured.filter(
+      (request) =>
+        request.method === "POST" &&
+        request.path === "/api/threads/thread-task/lock",
+    );
+    expect(locks.map((request) => "analyticsContext" in request.body)).toEqual([
+      false,
+      false,
+    ]);
   });
 
-  test("a message from the native app or a chat platform is a person's, on that surface", async () => {
+  test("un message de l'app native ou d'une messagerie verrouille son fil sans contexte", async () => {
     const product = await telemetry();
     const { client, lockCalls } = intelligence();
+    AnsweringAgent.seen = [];
     const runTurn = createTurnRunner({
       ...turnOptions(product, client),
       buildAgentFor,
     });
-    const hash = appUserHash(ACTOR);
     const sources = ["native", "slack", "teams", "sms"] as const;
     for (const source of sources)
       await runTurn({
@@ -643,24 +575,18 @@ describe("a run tells Intelligence its context, under the contract key", () => {
         // As index.ts hands delivery's turns to the runner.
         telemetry: boundaries.deliveryLineage(source, `inbox-${source}`),
       });
-    const expected = sources.map((source) => ({
-      app_context_version: 1,
-      app_id: "openbot",
-      deployment_id: DEPLOYMENT,
-      app_user_hash: hash,
-      trigger: "human",
-      surface: source === "native" ? "mobile" : "external_channel",
-      environment: "test",
-      purpose: "ordinary",
-      root_task_id: sha256(`${hash}:inbox-${source}`),
-      attempt: null,
-    }));
-    expect(lockCalls.map((call) => call.analyticsContext)).toEqual(expected);
-    for (const context of expected)
-      expect(contractProblems(context)).toEqual([]);
+    expect(lockCalls.map((call) => "analyticsContext" in call)).toEqual(
+      sources.map(() => false),
+    );
+    expect(sources.map((source) => onTheWire(`thread-${source}`))).toEqual(
+      sources.map(() => null),
+    );
+    expect(AnsweringAgent.seen).toHaveLength(sources.length);
+    for (const props of AnsweringAgent.seen as Record<string, unknown>[])
+      expect("openbotTelemetry" in props || ANALYTICS in props).toBe(false);
   });
 
-  test("a Bot-to-Bot hop sends it on its own thread lock, and its run input does not carry it", async () => {
+  test("un passage de Bot à Bot verrouille son fil sans contexte, et son entrée n'en porte pas", async () => {
     const product = await telemetry();
     const { client, lockCalls } = intelligence();
     const work: HandoffWork = {
@@ -712,25 +638,14 @@ describe("a run tells Intelligence its context, under the contract key", () => {
       },
     }).deliver({ work, message: "m", shown: "s", assertion: "signed" });
 
-    const expected = {
-      app_context_version: 1,
-      app_id: "openbot",
-      deployment_id: DEPLOYMENT,
-      app_user_hash: appUserHash(ACTOR),
-      trigger: "subagent",
-      surface: "unknown",
-      environment: "test",
-      purpose: "ordinary",
-      root_task_id: null,
-      parent_run_id: "run-asking",
-      attempt: null,
-    };
-    expect(lockCalls.map((call) => call.analyticsContext)).toEqual([expected]);
-    expect(contractProblems(expected)).toEqual([]);
-    expect(onTheWire("thread-hop")).toEqual(forwards ? expected : null);
+    expect(lockCalls.map((call) => "analyticsContext" in call)).toEqual([
+      false,
+    ]);
+    expect(onTheWire("thread-hop")).toBeNull();
     expect(inputs).toHaveLength(1);
     const props = inputs[0]?.forwardedProps as Record<string, unknown>;
     expect(ANALYTICS in props).toBe(false);
+    expect(props.openbotTelemetry).toBeUndefined();
     expect(props.openbotRun).toBe("signed");
   });
 });

@@ -7,19 +7,25 @@ import {
   scopedProductUser,
 } from "../src/telemetry/product";
 
-test("self-host product export requires consent and every distribution honors opt-out", () => {
-  expect(productExportEnabled({})).toBe(false);
-  expect(productExportEnabled({ OPENBOT_DISTRIBUTION: "desktop" })).toBe(true);
-  expect(productExportEnabled({ OPENBOT_PRODUCT_TELEMETRY: "1" })).toBe(true);
-  expect(
-    productExportEnabled({
-      OPENBOT_DISTRIBUTION: "desktop",
-      OPENBOT_PRODUCT_TELEMETRY: "0",
-    }),
-  ).toBe(false);
-  expect(
-    productExportEnabled({ OPENBOT_PRODUCT_TELEMETRY: "1", DO_NOT_TRACK: "1" }),
-  ).toBe(false);
+/*
+ * Fork souverain (lot 1) : l'export de la télémétrie produit vers CopilotKit est coupé, sans option
+ * pour le rallumer. En amont, OPENBOT_PRODUCT_TELEMETRY=1 ou la distribution desktop l'allumaient ;
+ * les tests ci-dessous gardent ces réglages et vérifient que rien ne sort malgré eux.
+ */
+test("le fork n'exporte jamais : ni l'accord amont, ni la distribution desktop ne rallument l'export", () => {
+  for (const env of [
+    {},
+    { OPENBOT_DISTRIBUTION: "desktop" },
+    { OPENBOT_PRODUCT_TELEMETRY: "1" },
+    { OPENBOT_PRODUCT_TELEMETRY: "true" },
+    { OPENBOT_DISTRIBUTION: "desktop", OPENBOT_PRODUCT_TELEMETRY: "1" },
+    { OPENBOT_DISTRIBUTION: "desktop", OPENBOT_PRODUCT_TELEMETRY: "0" },
+    { OPENBOT_PRODUCT_TELEMETRY: "1", DO_NOT_TRACK: "1" },
+  ])
+    expect({ env, enabled: productExportEnabled(env) }).toEqual({
+      env,
+      enabled: false,
+    });
 });
 
 test("pseudonyms are stable, deployment scoped, and never raw users", () => {
@@ -132,10 +138,12 @@ import { EventType } from "@ag-ui/client";
 import type { LambdaSendOptions } from "@copilotkit/shared";
 import { createProductTelemetry } from "../src/telemetry/product";
 
+/** L'adaptateur, avec l'accord qui allumait l'export en amont, et tout ce qu'il tenterait d'envoyer. */
 async function adapter(
   env: Record<string, string | undefined> = { OPENBOT_PRODUCT_TELEMETRY: "1" },
 ) {
   const sent: LambdaSendOptions[] = [];
+  const warnings: string[] = [];
   const telemetry = await createProductTelemetry({
     privacyKey: "synthetic-key",
     deploymentId: "deployment-one",
@@ -143,29 +151,22 @@ async function adapter(
     send: async (event) => {
       sent.push(event);
     },
+    warn: (reason) => warnings.push(reason),
   });
-  return { sent, telemetry };
+  return { sent, warnings, telemetry };
 }
-test("source success emits linkage without local first-use or dedupe state", async () => {
+test("une exécution réussie, même avec l'accord amont, n'envoie rien et ne reçoit aucun contexte", async () => {
   const f = await adapter();
-  await observedProductRun(f.telemetry);
-  await observedProductRun(f.telemetry);
-  const terminal = f.sent.filter((e) => e.event.endsWith("run_terminal"));
-  expect(terminal).toHaveLength(2);
-  expect(terminal[0]?.properties).toMatchObject({
-    outcome: "success",
-    is_root: true,
-    result_message_ids: ["message-run-one"],
-  });
-  expect(terminal[0]?.properties?.event_id).toBe(
-    terminal[1]?.properties?.event_id,
-  );
-  expect(f.sent.some((e) => e.event.endsWith("first_human_success"))).toBe(
-    false,
-  );
-  expect(JSON.stringify(f.sent)).not.toContain("private-user-one");
+  expect(f.telemetry.enabled()).toBe(false);
+  const first = await observedProductRun(f.telemetry);
+  const second = await observedProductRun(f.telemetry);
+  // Aucun contexte préparé : l'exécution ne porte rien qu'un service tiers pourrait relire.
+  expect(first.forwardedProps.openbotTelemetry).toBeUndefined();
+  expect(second.forwardedProps.openbotTelemetry).toBeUndefined();
+  expect(f.sent).toEqual([]);
+  expect(f.warnings).toEqual([]);
 });
-test("cancellation, interruption and missing terminals never fabricate success; child remains separate", async () => {
+test("ni l'annulation, ni l'interruption, ni l'erreur d'un sous-agent ne font sortir un événement", async () => {
   const f = await adapter();
   await observedProductRun(f.telemetry, {
     run: "cancelled",
@@ -201,21 +202,8 @@ test("cancellation, interruption and missing terminals never fabricate success; 
     trigger: "subagent",
     events: [{ type: EventType.RUN_ERROR, message: "private-error" }],
   });
-  const terminal = f.sent
-    .filter((e) => e.event.endsWith("run_terminal"))
-    .map((e) => e.properties);
-  expect(terminal.map((p) => p?.outcome)).toEqual([
-    "cancelled",
-    "unknown",
-    "unknown",
-    "error",
-  ]);
-  expect(terminal[3]).toMatchObject({
-    parent_run_id: "root",
-    root_task_id: null,
-    is_root: false,
-  });
-  expect(JSON.stringify(f.sent)).not.toContain("private-error");
+  expect(f.sent).toEqual([]);
+  expect(f.warnings).toEqual([]);
 });
 test("opt-out prevents preparation, audit collection, and sending", async () => {
   const f = await adapter({
@@ -243,7 +231,7 @@ test("opt-out prevents preparation, audit collection, and sending", async () => 
     }),
   ).toBeUndefined();
 });
-test("existing audit IDs produce stable allowlisted events without customer content", async () => {
+test("un événement d'audit de la liste autorisée reste dans l'audit local et ne sort pas", async () => {
   const f = await adapter();
   const event = {
     id: "audit-existing",
@@ -257,15 +245,13 @@ test("existing audit IDs produce stable allowlisted events without customer cont
       scope: "private-scope",
     },
   };
+  // Il a son jalon : c'est lui que l'export amont aurait envoyé.
+  expect(projectAuditMilestone(event)).not.toBeNull();
   await f.telemetry.recordAudit(event);
   await f.telemetry.recordAudit(event);
-  expect(f.sent[0]?.properties?.user_id).toBe(
-    scopedProductUser("synthetic-key", "deployment-one", "private-user"),
-  );
-  expect(f.sent[0]?.properties?.event_id).toBe(f.sent[1]?.properties?.event_id);
-  expect(JSON.stringify(f.sent)).not.toContain("private-");
+  expect(f.sent).toEqual([]);
 });
-test("consumption forwards bounded references without claiming execution success", async () => {
+test("la lecture d'un résultat par une personne n'est pas transmise", async () => {
   const f = await adapter();
   const event = {
     kind: "result_viewed" as const,
@@ -275,26 +261,31 @@ test("consumption forwards bounded references without claiming execution success
   };
   await f.telemetry.consume("actor", event);
   await f.telemetry.consume("actor", event);
-  expect(f.sent[0]?.properties?.event_id).toBe(f.sent[1]?.properties?.event_id);
-  expect(f.sent[0]?.properties).toMatchObject({
-    thread_id: "thread",
-    message_id: "message",
-    consumption_surface: "web",
-  });
-  expect(f.sent[0]?.properties).not.toHaveProperty("outcome");
+  expect(f.sent).toEqual([]);
 });
-test("transport failures are observed and do not reject product flows", async () => {
+test("le transport n'est jamais appelé, même quand il échouerait", async () => {
   const warnings: string[] = [];
+  let calls = 0;
   const telemetry = await createProductTelemetry({
     privacyKey: "synthetic",
     env: { OPENBOT_PRODUCT_TELEMETRY: "1" },
     warn: (r) => warnings.push(r),
     send: async () => {
+      calls += 1;
       throw Error("private transport failure");
     },
   });
   await observedProductRun(telemetry);
-  expect(warnings).toEqual(["send_failed"]);
+  await telemetry.consume("actor", {
+    kind: "result_copied",
+    threadId: "thread",
+    messageId: "message",
+    surface: "desktop",
+  });
+  await telemetry.stopKnown("actor", "run-one", "cancelled");
+  await telemetry.flush();
+  expect(calls).toBe(0);
+  expect(warnings).toEqual([]);
 });
 test("adapter has no database, persistence, signing or outbox dependency", async () => {
   const source = await Bun.file(

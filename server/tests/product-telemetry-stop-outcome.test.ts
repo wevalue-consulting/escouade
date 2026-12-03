@@ -17,7 +17,7 @@ import {
 import { createIntelligenceThreadLock } from "@openbot/toolkit/copilotkit/thread-lock";
 import { createTurnRunner } from "@openbot/toolkit/run-turn";
 import type { ServerWebSocket } from "bun";
-import { Observable, type Subscriber } from "rxjs";
+import { finalize, Observable, type Subscriber } from "rxjs";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import { createAgentFetch } from "../src/agents/endpoint";
 import { createHandoffDelivery } from "../src/agents/handoff-delivery";
@@ -34,10 +34,17 @@ import {
 import { testEnvironment } from "./support/environment";
 
 /**
- * A run OpenBot knows was stopped ends, in OpenBot's own product telemetry, as the contract's
- * `cancelled` (or `timeout`, for a turn's deadline) with `failure_category` `none`. Intelligence's
- * run summary already reads it so. A run that ends with no terminal event and no stop still reads
- * `missing_terminal`, and a lost lock is not a cancellation.
+ * Fork souverain (lot 1) : l'export de la télémétrie produit est coupé, sans option pour le rallumer.
+ * En amont, ces tests lisaient la fin d'une exécution dans l'événement `run_terminal` envoyé à
+ * CopilotKit ; le fork n'en envoie plus, et ils attendaient en vain jusqu'à 5 s. Ils vérifient
+ * désormais deux choses, avec OPENBOT_PRODUCT_TELEMETRY=1, qui allumait l'export en amont :
+ * - le serveur sait toujours qu'il a arrêté une exécution, et pourquoi : `cancelled` pour un Stop,
+ *   une pause ou une annulation, `timeout` pour le délai d'un tour ; rien pour un flux coupé ou un
+ *   verrou perdu, qui ne sont pas des annulations ;
+ * - rien ne quitte le déploiement : aucun événement n'est envoyé, ni au début, ni à la fin, ni à
+ *   l'arrêt.
+ *
+ * Ce qui suit est la description amont des chemins exercés, toujours vraie.
  *
  * Every run goes the real way: a browser run through the handler `mountCopilotRuntime` returns, a
  * headless turn and a Bot-to-Bot hop through the real Intelligence runner. The Intelligence platform
@@ -191,8 +198,18 @@ function relayStop(runId: string) {
   );
 }
 
+/** Les arrêts que le serveur sait avoir causés. La première raison donnée l'emporte, comme en amont. */
+const stops = new Map<string, "cancelled" | "timeout">();
+/** Les exécutions dont le flux est terminé, vues par le middleware produit posé sur le Bot. */
+const finished = new Set<string>();
+
+/**
+ * La télémétrie produit, avec l'accord qui allumait l'export en amont. Les arrêts que le serveur lui
+ * signale et la fin de chaque exécution sont notés au passage ; tout ce qu'elle enverrait va dans
+ * `sent`.
+ */
 async function telemetry() {
-  return createProductTelemetry({
+  const product = await createProductTelemetry({
     privacyKey: KEY,
     deploymentId: "dep_fixture_01",
     env: { OPENBOT_PRODUCT_TELEMETRY: "1", NODE_ENV: "test" },
@@ -200,31 +217,41 @@ async function telemetry() {
       sent.push(event);
     },
   });
+  const known = (runId: string, reason: "cancelled" | "timeout") => {
+    if (!stops.has(runId)) stops.set(runId, reason);
+  };
+  return {
+    ...product,
+    markStopped: (runId: string, reason: "cancelled" | "timeout") => {
+      known(runId, reason);
+      product.markStopped(runId, reason);
+    },
+    stopKnown: async (
+      actor: string,
+      runId: string,
+      reason: "cancelled" | "timeout",
+    ) => {
+      known(runId, reason);
+      await product.stopKnown(actor, runId, reason);
+    },
+    middleware:
+      (actor: string): ReturnType<typeof product.middleware> =>
+      (input, next) =>
+        product
+          .middleware(actor)(input, next)
+          .pipe(finalize(() => finished.add(input.runId))),
+  };
 }
 type Telemetry = Awaited<ReturnType<typeof telemetry>>;
 
-/** How OpenBot's own product telemetry says a run ended. */
+/**
+ * Comment une exécution s'est terminée, une fois son flux fini : l'arrêt que le serveur connaît, et
+ * ce qui est sorti du déploiement. Le flush attend ce que l'export amont différait d'un tour.
+ */
 async function ending(product: Telemetry, runId: string) {
-  await until(
-    () =>
-      sent.some(
-        (event) =>
-          event.event.endsWith("run_terminal") &&
-          event.properties?.run_id === runId,
-      ),
-    `${runId}'s product terminal event`,
-  );
+  await until(() => finished.has(runId), `${runId}'s stream to end`);
   await product.flush();
-  return sent
-    .filter(
-      (event) =>
-        event.event.endsWith("run_terminal") &&
-        event.properties?.run_id === runId,
-    )
-    .map((event) => ({
-      outcome: event.properties?.outcome,
-      failure: event.properties?.failure_category,
-    }));
+  return { stop: stops.get(runId) ?? null, sent: [...sent] };
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -292,7 +319,7 @@ async function browserRun(
   expect(response.status).toBe(200);
 }
 
-test("a person's Stop on a browser run reads cancelled", async () => {
+test("le Stop d'une personne sur une exécution du navigateur est une annulation, et rien ne sort", async () => {
   const product = await telemetry();
   await browserRun(mount(product), "general-assistant", "run-browser-stop");
   await until(
@@ -304,17 +331,19 @@ test("a person's Stop on a browser run reads cancelled", async () => {
     "the Bot to be answering",
   );
   relayStop("run-browser-stop");
-  expect(await ending(product, "run-browser-stop")).toEqual([
-    { outcome: "cancelled", failure: "none" },
-  ]);
+  expect(await ending(product, "run-browser-stop")).toEqual({
+    stop: "cancelled",
+    sent: [],
+  });
 });
 
-test("a browser run whose stream ends with no terminal event and no stop still reads missing_terminal", async () => {
+test("un flux du navigateur coupé sans fin ni arrêt n'est pas une annulation, et rien ne sort", async () => {
   const product = await telemetry();
   await browserRun(mount(product), "dropping", "run-dropped");
-  expect(await ending(product, "run-dropped")).toEqual([
-    { outcome: "unknown", failure: "missing_terminal" },
-  ]);
+  expect(await ending(product, "run-dropped")).toEqual({
+    stop: null,
+    sent: [],
+  });
 });
 
 /* ------------------------------------------------------------------------------------------------
@@ -414,19 +443,20 @@ async function headlessTurn(
 
 const started = (runId: string) => () => WorkingAgent.started.includes(runId);
 
-test("a headless turn its host cancels reads cancelled", async () => {
+test("un tour sans navigateur que son hôte annule est une annulation, et rien ne sort", async () => {
   const product = await telemetry();
   const cancel = new AbortController();
   const turn = headlessTurn(product, "run-cancel", { signal: cancel.signal });
   await until(started("run-cancel"), "the Bot to start");
   cancel.abort();
   await turn;
-  expect(await ending(product, "run-cancel")).toEqual([
-    { outcome: "cancelled", failure: "none" },
-  ]);
+  expect(await ending(product, "run-cancel")).toEqual({
+    stop: "cancelled",
+    sent: [],
+  });
 });
 
-test("a headless turn stopped by pausing its Bot reads cancelled", async () => {
+test("un tour arrêté par la pause de son Bot est une annulation, et rien ne sort", async () => {
   const product = await telemetry();
   const pause = new AbortController();
   const turn = headlessTurn(product, "run-pause", {
@@ -435,20 +465,22 @@ test("a headless turn stopped by pausing its Bot reads cancelled", async () => {
   await until(started("run-pause"), "the Bot to start");
   pause.abort();
   await turn;
-  expect(await ending(product, "run-pause")).toEqual([
-    { outcome: "cancelled", failure: "none" },
-  ]);
+  expect(await ending(product, "run-pause")).toEqual({
+    stop: "cancelled",
+    sent: [],
+  });
 });
 
-test("a headless turn stopped at its deadline reads the contract's timeout", async () => {
+test("un tour arrêté à son délai est un dépassement de délai, et rien ne sort", async () => {
   const product = await telemetry();
   await headlessTurn(product, "run-deadline", { turnTimeoutMs: 200 });
-  expect(await ending(product, "run-deadline")).toEqual([
-    { outcome: "timeout", failure: "none" },
-  ]);
+  expect(await ending(product, "run-deadline")).toEqual({
+    stop: "timeout",
+    sent: [],
+  });
 });
 
-test("a person's Stop on a headless turn's thread reads cancelled", async () => {
+test("le Stop d'une personne sur le fil d'un tour sans navigateur est une annulation, et rien ne sort", async () => {
   const product = await telemetry();
   const turn = headlessTurn(product, "run-relayed");
   await until(started("run-relayed"), "the Bot to start");
@@ -458,20 +490,19 @@ test("a person's Stop on a headless turn's thread reads cancelled", async () => 
   );
   relayStop("run-relayed");
   await turn;
-  expect(await ending(product, "run-relayed")).toEqual([
-    { outcome: "cancelled", failure: "none" },
-  ]);
+  expect(await ending(product, "run-relayed")).toEqual({
+    stop: "cancelled",
+    sent: [],
+  });
 });
 
-test("a headless turn that loses its lock is not a cancellation", async () => {
+test("un tour qui perd son verrou n'est pas une annulation, et rien ne sort", async () => {
   const product = await telemetry();
   expect(await headlessTurn(product, "run-taken")).toBe("ended");
-  expect(await ending(product, "run-taken")).toEqual([
-    { outcome: "unknown", failure: "missing_terminal" },
-  ]);
+  expect(await ending(product, "run-taken")).toEqual({ stop: null, sent: [] });
 });
 
-test("a stop that cascades to a subagent reads cancelled for the subagent", async () => {
+test("un arrêt qui descend jusqu'à un sous-agent l'annule aussi, et rien ne sort", async () => {
   const product = await telemetry();
   const { options: turn } = turnOptions(product);
   const subagents = createSubagents({
@@ -505,9 +536,10 @@ test("a stop that cascades to a subagent reads cancelled for the subagent", asyn
   const subagentRun = WorkingAgent.started.at(-1) ?? "";
   parentStop.abort();
   await call;
-  expect(await ending(product, subagentRun)).toEqual([
-    { outcome: "cancelled", failure: "none" },
-  ]);
+  expect(await ending(product, subagentRun)).toEqual({
+    stop: "cancelled",
+    sent: [],
+  });
 });
 
 function hop(product: Telemetry, threadId: string, runId: string) {
@@ -550,22 +582,24 @@ function hop(product: Telemetry, threadId: string, runId: string) {
   return { delivery, pause };
 }
 
-test("a Bot-to-Bot hop stopped by a pause reads cancelled", async () => {
+test("un passage de Bot à Bot arrêté par une pause est une annulation, et rien ne sort", async () => {
   const product = await telemetry();
   const { delivery, pause } = hop(product, "thread-hop-pause", "run-hop-pause");
   await until(started("run-hop-pause"), "the Bot to start");
   pause.abort(new Error("The Bot was paused."));
   expect(await delivery).toBe("ended");
-  expect(await ending(product, "run-hop-pause")).toEqual([
-    { outcome: "cancelled", failure: "none" },
-  ]);
+  expect(await ending(product, "run-hop-pause")).toEqual({
+    stop: "cancelled",
+    sent: [],
+  });
 });
 
-test("a Bot-to-Bot hop that loses its lock is not a cancellation", async () => {
+test("un passage de Bot à Bot qui perd son verrou n'est pas une annulation, et rien ne sort", async () => {
   const product = await telemetry();
   const { delivery } = hop(product, "thread-hop-taken", "run-hop-taken");
   expect(await delivery).toBe("ended");
-  expect(await ending(product, "run-hop-taken")).toEqual([
-    { outcome: "unknown", failure: "missing_terminal" },
-  ]);
+  expect(await ending(product, "run-hop-taken")).toEqual({
+    stop: null,
+    sent: [],
+  });
 });
