@@ -11,6 +11,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { loadConfig } from "../src/config";
 import { createModelCatalogue } from "../src/model-catalogue";
+import { selectProviderWiring } from "../src/plugins/provider-wiring";
 import { testEnvironment } from "./support/environment";
 
 // Importer le module l'applique à process.env : on remet l'environnement des autres tests en état.
@@ -140,5 +141,44 @@ describe("interfaces générées : fermées par défaut", () => {
 
   test("allumées par l'exploitant qui écrit true", () => {
     expect(generativeUi({ OPENBOT_GENERATIVE_UI: "true" })).toBe(true);
+  });
+});
+
+describe("courtiers Composio et Arcade : ouverts seulement par leur clé", () => {
+  function wiringFor(overrides: Record<string, string | undefined>) {
+    const built: string[] = [];
+    const config = loadConfig(defaults(testEnvironment(overrides)));
+    const wiring = selectProviderWiring(config, {
+      composio: () => {
+        built.push("composio");
+        return { actions: {}, broker: {} } as never;
+      },
+      arcade: () => {
+        built.push("arcade");
+        return { actions: {}, broker: {} } as never;
+      },
+    });
+    return { wiring, built };
+  }
+
+  test("sans clé, aucun client n'est construit et aucun courtier n'est actif", () => {
+    const { wiring, built } = wiringFor({});
+    expect(wiring.provider).toBeNull();
+    expect(built).toEqual([]);
+  });
+
+  test("des clés vides n'ouvrent rien", () => {
+    const { wiring, built } = wiringFor({
+      COMPOSIO_API_KEY: "",
+      ARCADE_API_KEY: " ",
+    });
+    expect(wiring.provider).toBeNull();
+    expect(built).toEqual([]);
+  });
+
+  test("la clé posée par l'exploitant ouvre son courtier, et lui seul", () => {
+    const { wiring, built } = wiringFor({ ARCADE_API_KEY: "cle-arcade" });
+    expect(wiring.provider).toBe("arcade");
+    expect(built).toEqual(["arcade"]);
   });
 });
