@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, lt, sql } from "drizzle-orm";
 import postgres from "postgres";
 import { sweepAuditTrail } from "../src/audit-retention";
 import { createDatabase } from "../src/db/client";
@@ -40,6 +40,31 @@ async function remaining(): Promise<number> {
     .from(auditEvents)
     .where(eq(auditEvents.targetType, MARKER));
   return rows.length;
+}
+
+/** Les lignes de ce test encore là, par cible. */
+async function remainingTargets(): Promise<string[]> {
+  const rows = await database
+    .select({ targetId: auditEvents.targetId })
+    .from(auditEvents)
+    .where(eq(auditEvents.targetType, MARKER))
+    .orderBy(auditEvents.targetId);
+  return rows.map((row) => row.targetId ?? "");
+}
+
+/**
+ * Les lignes de toute la table qu'une fenêtre de 90 jours emporte, avec la borne de la purge, et
+ * combien sont à ce test.
+ */
+async function olderThanNinetyDays(): Promise<{ all: number; own: number }> {
+  const rows = await database
+    .select({ targetType: auditEvents.targetType })
+    .from(auditEvents)
+    .where(lt(auditEvents.createdAt, sql`now() - interval '90 days'`));
+  return {
+    all: rows.length,
+    own: rows.filter((row) => row.targetType === MARKER).length,
+  };
 }
 
 /*
@@ -93,10 +118,21 @@ describe("keeping the audit trail to a retention policy", () => {
     await event(10, 3);
     await event(2, 4);
 
+    /*
+     * La purge vaut pour toute la table, et la suite complète partage cette base : d'autres fichiers
+     * y laissent des lignes d'audit de plus de 90 jours (17 supprimées au lieu de 2 sur la CI de #20).
+     * Le test compte donc, juste avant, ce que la fenêtre doit emporter, et vérifie que la purge
+     * emporte exactement cela : les deux lignes anciennes de ce test, celles des autres, et rien de
+     * plus récent.
+     */
+    const before = await olderThanNinetyDays();
+    expect(before.own).toBe(2);
+
     const { deleted } = await sweepAuditTrail(databaseUrl, 90);
 
-    expect(deleted).toBe(2);
-    expect(await remaining()).toBe(2);
+    expect(deleted).toBe(before.all);
+    expect(await remainingTargets()).toEqual([`${MARKER}-3`, `${MARKER}-4`]);
+    expect(await olderThanNinetyDays()).toEqual({ all: 0, own: 0 });
   });
 
   test("keeps everything when no policy is set", async () => {
