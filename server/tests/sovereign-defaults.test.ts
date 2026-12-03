@@ -211,3 +211,18 @@ describe("notifications mobiles (Expo) : fermées sans autorisation écrite", ()
     expect(configured.pushProjectId).toBe(PROJECT);
   });
 });
+
+describe("le service computer du conteneur reçoit DO_NOT_TRACK", () => {
+  test("écrit après les variables transmises, donc aucune ne le rouvre", () => {
+    const run = readFileSync(
+      `${import.meta.dir}/../../docker/s6/s6-rc.d/computer/run`,
+      "utf8",
+    );
+    const exec = run.slice(run.indexOf("exec s6-setuidgid pwuser env -i"));
+    const forwarded = exec.indexOf('"$@"');
+    const forced = exec.indexOf("DO_NOT_TRACK=1");
+    expect(forwarded).toBeGreaterThan(-1);
+    expect(forced).toBeGreaterThan(forwarded);
+    expect(forced).toBeLessThan(exec.indexOf("/usr/local/bin/bun"));
+  });
+});
