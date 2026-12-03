@@ -2,9 +2,8 @@
  * Release builds carry the Intelligence CLI.
  *
  * The standalone app sets up Intelligence only through the CLI it bundles; a build without it
- * cannot get past Account. The signed builds are the ones people install, and the Mac one is what
- * the in-place updater puts on every Mac, so both signing workflows are held to bundling it here,
- * and the scripts that sign and check the Mac bundle are run on a stand-in.
+ * cannot get past Account. The scripts that sign and check the Mac bundle are run on a stand-in.
+ * (Escouade : les workflows de signature sont retirés de la CI, et leurs vérifications avec eux.)
  */
 import { afterEach, expect, test } from "bun:test";
 import {
@@ -29,19 +28,6 @@ afterEach(() => {
   }
 });
 
-function workflow(name: string): string {
-  return readFileSync(join(repository, ".github", "workflows", name), "utf8");
-}
-
-/** The text of the step called `name`, up to the next step. */
-function step(text: string, name: string): string {
-  const start = text.indexOf(`- name: ${name}\n`);
-  expect(start, `no step "${name}"`).toBeGreaterThan(-1);
-  const rest = text.slice(start + 1);
-  const next = rest.search(/\n {6}- (name|uses):/);
-  return next === -1 ? rest : rest.slice(0, next);
-}
-
 test("the bundle overlay puts the CLI in the app's resources", () => {
   const overlay = JSON.parse(
     readFileSync(
@@ -50,27 +36,6 @@ test("the bundle overlay puts the CLI in the app's resources", () => {
     ),
   );
   expect(overlay.bundle.resources).toEqual({ "cli-bundle/": "cli-bundle/" });
-});
-
-test("the signed Mac build goes through signed-build.ts and checks the CLI it carries", () => {
-  const text = workflow("desktop-macos-signing.yml");
-  expect(step(text, "Build, sign and notarize")).toContain(
-    'bun desktop/scripts/signed-build.ts darwin "$ARCH"',
-  );
-  expect(
-    step(text, "Verify the signature, Gatekeeper and the notarization ticket"),
-  ).toContain('desktop/scripts/verify-cli-bundle.sh "$app" developer-id');
-});
-
-test("the signed Windows build goes through signed-build.ts and checks the installer has the CLI", () => {
-  const text = workflow("desktop-signing.yml");
-  expect(step(text, "Build and sign")).toContain("signed-build.ts win32 x64");
-  const verify = step(
-    text,
-    "Verify the installer carries the Intelligence CLI",
-  );
-  expect(verify).toContain("cli-bundle\\runtime\\node.exe");
-  expect(verify).toContain("cli-bundle\\cli\\index.js");
 });
 
 /** A desktop/ folder signed-build.ts can plan for, with the bundled CLI's overlay. */
