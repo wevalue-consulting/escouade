@@ -1,138 +1,133 @@
-# Coworkers
+# Collègues IA
 
-A coworker is a Bot with a durable profile and standing role. The role is sent with every run so the user does not have to restate the job in each channel.
+Un collègue IA est un agent doté d'un profil durable et d'un rôle permanent. Le rôle est transmis à
+chaque exécution, pour que l'agent public n'ait pas à réexpliquer la mission dans chaque conversation.
+Dans le code et l'API, un collègue IA s'appelle un « Bot ».
 
-## Data model
+## Modèle de données
 
-| Piece                | Table                           | Purpose                                                                                  |
-| -------------------- | ------------------------------- | ---------------------------------------------------------------------------------------- |
-| Runtime agent        | `agents`                        | Name, type (built-in, remote AG-UI or remote Mastra), endpoint or prompt, optional key reference. |
-| Profile              | `agent_profiles`                | Title, role, avatar seed, owner, visibility, isolation, and soft deletion.               |
-| Personal roster      | `agent_preferences`             | Per-user hidden and pinned state.                                                        |
-| Team publication     | `team_bot_publications`         | A Bot its owner has published to the whole team or to named people and groups.          |
-| Channel              | `channels`                      | Conversation membership and coworker binding.                                            |
-| Intelligence mapping | `intelligence_channel_mappings` | Channel-to-thread mapping.                                                               |
+| Élément | Table | Rôle |
+|---|---|---|
+| Agent d'exécution | `agents` | Nom, type (intégré, AG-UI distant ou Mastra distant), endpoint ou consigne, référence de clé facultative. |
+| Profil | `agent_profiles` | Titre, rôle, graine d'avatar, propriétaire, visibilité, isolement, suppression logique. |
+| Liste personnelle | `agent_preferences` | État masqué ou épinglé, propre à chaque personne. |
+| Publication à l'équipe | `team_bot_publications` | Collègue IA publié par son propriétaire à toute l'équipe ou à des personnes et groupes nommés. |
+| Conversation | `channels` | Membres de la conversation et collègue IA associé. |
+| Fil de conversation | `intelligence_channel_mappings` | Correspondance conversation ↔ fil (stocké dans PostgreSQL à partir du lot 2). |
 
-Package-provided agents are public and ownerless. User-created coworkers are owned by the creator.
+Les collègues IA fournis par le paquet de configuration sont publics et sans propriétaire. Ceux créés
+dans l'interface appartiennent à leur créateur.
 
-## Standing role
+## Rôle permanent
 
-Remote coworkers receive a system message derived from their name, title and role description
-(`standingRoleMessage` in `server/src/copilot.ts`):
+Un collègue IA externe reçoit un message système construit à partir de son nom, de son titre et de sa
+description de rôle (`standingRoleMessage` dans `server/src/copilot.ts`) :
 
 ```text
 <identity>
-You are Expense Manager, Finance Operations. People call you "Expense Manager" or "the Expense Manager Bot". A request to ask, message or hand work to Expense Manager is a request to you, so answer it yourself.
+You are Courrier, Secrétariat général. People call you "Courrier" or "the Courrier Bot". A request to ask, message or hand work to Courrier is a request to you, so answer it yourself.
 </identity>
 
 <role>
-Review receipts, categorize expenses, and prepare reimbursement reports.
+Trier le courrier entrant, préparer les projets de réponse et les soumettre à validation.
 
 Your role applies in every conversation, and each message sets the task within it. What the person says in the conversation comes before anything remembered about them.
 </role>
 ```
 
-When OpenBot knows the framework behind the endpoint, the identity block also names it.
+Les consignes destinées au modèle restent en anglais ; la description du rôle peut être rédigée en
+français.
 
-The deployment, not the package, then appends the working rules every Bot gets, each in a tag of
-its own (`workingGuidance` in `shared/bot-prompt.ts`): how to work, when to ask, where answers come
-from, how to format an answer, when to use subagents, and how to read the untrusted-content envelope
-its tool results carry. The sources block tells the coworker to say where each answer came from and
-to mark plainly anything it answers from its own knowledge rather than from a source. The asking
-block tells it that, for the apps and tools OpenBot gives it, OpenBot asks the person before a
-delete, send, share, post or payment unless they already allowed that kind of action, and that it
-should ask itself before a tool of its own does something that cannot be undone. Being deployment-wide, none of these can be forgotten
-from the next coworker somebody adds.
+Le déploiement ajoute ensuite les règles de travail communes à tous les collègues IA, chacune dans sa
+balise (`workingGuidance` dans `shared/bot-prompt.ts`) : comment travailler, quand demander, d'où
+viennent les réponses, comment les présenter, quand déléguer, comment lire les contenus non fiables
+renvoyés par les outils. Le collègue IA doit citer la source de chaque réponse et signaler ce qu'il
+répond de lui-même. Il sait qu'Escouade demande l'accord de l'agent avant une suppression, un envoi, un
+partage, une publication ou un paiement. Ces règles étant communes au déploiement, aucun nouveau
+collègue IA ne peut en être privé.
 
-The message is ordinary AG-UI system content, so it works with any AG-UI-compatible backend. Editing the role affects the next run.
+Le message est un contenu système AG-UI ordinaire : il fonctionne avec tout backend compatible AG-UI.
+Une modification du rôle s'applique à l'exécution suivante.
 
-## Visibility
+## Visibilité
 
-| Visibility | Who can see and run it      |
-| ---------- | --------------------------- |
-| `private`  | Owner and administrators.   |
-| `public`   | Everyone in the deployment. |
+| Visibilité | Qui peut le voir et l'utiliser |
+|---|---|
+| `private` | Son propriétaire et les administrateurs. |
+| `public` | Tout le déploiement. |
 
-Filtering happens in server/database queries. Package-provided agents cannot be edited or deleted through the product, except the personal edition's starter Personal Assistant, which its person can edit.
+Le filtrage est fait dans les requêtes du serveur. Les collègues IA du paquet de configuration ne
+peuvent être ni modifiés ni supprimés depuis l'interface.
 
-An owner can also publish a Bot as a Team Bot, to everybody signed in or to named people and groups
-(`/api/team-bots`, the Bot's **Sharing** page). Publishing is a separate, revocable record; the Bot's own
-visibility is unchanged by it. A published Bot stays invisible to teammates until it has a role
-description and a name other than a placeholder such as "New Bot".
+Un propriétaire peut aussi publier un collègue IA à l'équipe, à toutes les personnes connectées ou à des
+personnes et groupes nommés (page **Partage** du collègue IA, `/api/team-bots`). La publication est un
+enregistrement distinct et révocable. Un collègue IA publié reste invisible tant qu'il n'a pas de
+description de rôle ni de vrai nom.
 
-A Team Bot reaches a Personal app through its **owner's own account** when the owner has connected
-it — for everyone it is published to, triggers included — and otherwise through the asker's own
-account, with their consent. That holds for an app an administrator granted the Bot. An app the
-owner gave the Bot themselves always uses the asker's own account, so publishing a Bot never hands
-teammates the owner's account. A Shared app is the governed alternative: one account that belongs to
-the deployment, with an administrator approving who may use it through each Bot. See
-[Composio → Shared apps](plugins/composio.md#shared-apps).
+Un collègue IA publié accède à une application personnelle par le compte de son propriétaire si
+celui-ci l'a connectée, sinon par le compte de la personne qui le sollicite, avec son accord. Une
+application donnée par le propriétaire lui-même utilise toujours le compte de la personne qui sollicite :
+publier un collègue IA ne donne jamais accès au compte de son propriétaire.
 
-## Channels
+## Conversations
 
-Starting a channel creates a new conversation and Intelligence thread. Two channels with the same coworker stay separate.
+Démarrer une conversation crée un nouveau fil. Deux conversations avec le même collègue IA restent
+distinctes. Chaque conversation passe par un identifiant d'agent propre, rattaché à son fil, qui
+transmet ensuite au collègue IA.
 
-Each channel routes through a channel-local proxy agent id, pinned to that channel's thread id, then forwards to the coworker runtime id.
+## Supprimer et masquer
 
-## Deleting and hiding
+La suppression est logique : le collègue IA cesse de fonctionner, mais ses conversations restent
+lisibles par leurs membres.
 
-Deleting is soft. The coworker stops running, but existing channels remain readable for their members and restore as tombstones.
+Masquer et épingler sont des réglages personnels. Masquer retire le collègue IA de la liste d'une seule
+personne ; épingler le place dans la section **Épinglés** en haut de `/bots`. Un collègue IA attribué à
+un groupe par un administrateur est toujours épinglé pour ses membres.
 
-Hiding and pinning are personal roster state. Hiding removes the coworker from one user's list without disabling the coworker for anyone else; pinning moves it into the **Pinned** section at the top of `/bots` for that user only. A Team Bot an administrator assigned to a group is always pinned for its members.
+## Endpoint par défaut
 
-## Default endpoint
-
-Product-created coworkers use:
+Les collègues IA créés dans l'interface utilisent :
 
 ```dotenv
 MANAGED_AGENT_AG_UI_URL=http://localhost:4201/ag-ui
 ```
 
-That is `agent-langgraph`, which runs a real framework and its own tool loop. The proof-of-concept on
-`4200` hand-writes the protocol and leaves the loop to whatever is watching, so it is a reference
-rather than something to build a deployment on.
+Il s'agit d'`agent-langgraph`, qui exécute un vrai framework avec sa propre boucle d'outils. Le
+collègue IA de démonstration sur le port `4200` est une référence, pas une base de déploiement.
 
-The URL is optional. Set it with `MANAGED_AGENT_TOKEN`, or leave it unset: a product-created
-coworker with no endpoint of its own then runs inside the server as a built-in Bot on its role
-description, and a package agent whose endpoint expands to nothing is omitted
-rather than registered against a missing host. A leftover token with no URL is ignored.
-Package-provided agents otherwise use their own `agents.yaml` configuration.
+La variable est facultative. Sans elle, un collègue IA sans endpoint s'exécute dans le serveur comme
+collègue IA intégré, à partir de sa description de rôle.
 
-## Register an external AG-UI agent
+## Déclarer un agent AG-UI externe
 
-In `agents.yaml`:
+Dans `agents.yaml` :
 
 ```yaml
 agents:
-  - id: risk
-    name: Risk
-    title: Risk & Compliance
-    role_description: Investigate policies and controls.
+  - id: subventions
+    name: Subventions
+    title: Instruction des dossiers
+    role_description: Vérifier la complétude des dossiers de subvention et préparer la note d'instruction.
     type: remote-ag-ui
-    endpoint: http://risk.internal/ag-ui
+    endpoint: http://subventions.interne/ag-ui
 ```
 
-In the product, create a coworker from `/bots` and edit it from its page's **Setup**, and set:
+Dans l'interface, créer un collègue IA depuis `/bots` puis renseigner dans **Configuration** : nom,
+titre, description du rôle, visibilité, endpoint facultatif, en-tête d'autorisation facultatif.
 
-- name;
-- title;
-- role description;
-- visibility;
-- optional endpoint;
-- optional authorization header.
+L'endpoint est vérifié comme une navigation ; les adresses de métadonnées cloud sont toujours refusées.
+La clé est en écriture seule : l'envoyer la remplace, l'omettre la conserve, l'API ne la renvoie
+jamais. `POST /api/agents/test-connection` vérifie qu'un endpoint répond avant l'enregistrement.
 
-Endpoint registration uses target checks. Cloud metadata addresses are refused under every configuration. Optional keys are write-only: sending a key stores/replaces it, omitting it keeps the existing key, and APIs do not return it.
+## Capacités
 
-`POST /api/agents/test-connection` checks whether an endpoint answers before saving it.
+Le rôle d'un collègue IA ne lui donne aucune capacité. Les capacités sont gouvernées séparément :
 
-## Capabilities
+- les actions navigateur et fichiers passent par la règle de la passerelle ;
+- les composants sont publiés pour tout le déploiement et peuvent être refusés à un collègue IA ;
+- les outils d'applications et MCP sont accordés par collègue IA par les administrateurs, ou par le
+  propriétaire pour une application ouverte aux propriétaires ;
+- les compétences personnelles ne peuvent être rattachées qu'aux collègues IA de leur auteur ;
+- les compétences de déploiement sont gérées par les administrateurs.
 
-A coworker's role does not grant capabilities. Capabilities are governed separately:
-
-- browser and file actions go through the computer gateway policy;
-- components are published deployment-wide and can be withheld per Bot;
-- app and MCP tools are granted per Bot by administrators, or by a Bot's owner for an app an administrator opened to owners;
-- personal skills can be attached only to Bots the author owns;
-- deployment skills are managed by administrators.
-
-See [architecture.md](architecture.md).
+Voir [architecture.md](architecture.md).

@@ -1,6 +1,6 @@
 {
   "name": "@openbot/shared",
-  "license": "MIT",
+  "license": "EUPL-1.2 AND MIT",
   "private": true,
   "type": "module",
   "exports": {

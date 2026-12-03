@@ -1,0 +1,146 @@
+# Guide de l'administrateur
+
+## Avant de commencer
+
+**Ne pas déployer en production avant la fin du lot 2.** Tant qu'il n'est pas livré, le serveur a
+besoin de CopilotKit Intelligence pour conserver les conversations. Pour un essai, Intelligence peut
+tourner en local (voir [Développement](../development.md#installation)).
+
+Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, PostgreSQL 16 ou plus avec l'extension
+pgvector.
+
+## Installer pour un essai
+
+```bash
+git clone <adresse du dépôt> escouade
+cd escouade
+cp .env.example .env
+```
+
+Reportez ensuite dans `.env` les lignes du profil souverain, `.env.souverain.example`, puis :
+
+```bash
+bash scripts/start.sh
+```
+
+Le script démarre la base, le serveur (port 3001) et l'application (port 3010).
+
+**À venir** : un chart Helm documenté pour Kubernetes, en cloud qualifié SecNumCloud ou dans le
+datacenter du ministère.
+
+## Brancher Albert
+
+**Disponible.** Albert est compatible avec l'API d'OpenAI. Dans `.env` :
+
+```bash
+OPENAI_BASE_URL=https://albert.api.etalab.gouv.fr/v1
+OPENAI_API_KEY=<votre jeton Albert>
+COPILOTKIT_OPENAI_API=chat
+BOT_PROVIDER=openai
+BOT_MODEL=<identifiant du modèle>
+```
+
+Pour connaître les modèles de votre compte :
+
+```bash
+ALBERT_API_KEY=<votre jeton> bash scripts/albert-models.sh
+```
+
+Choisissez pour `BOT_MODEL` un modèle qui accepte les appels d'outils (function calling) : sans eux,
+le collègue IA ne peut pas agir. La dictée passe aussi par Albert (`TRANSCRIPTION_*` dans le profil).
+
+## Brancher ProConnect
+
+**Disponible.** Le parcours de connexion :
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/proconnect-sombre.svg">
+  <img src="../assets/proconnect-clair.svg" alt="Connexion par ProConnect : PKCE, nonce, vérification de l'id_token et du UserInfo signé." width="100%">
+</picture>
+
+1. Déclarez Escouade comme Fournisseur de Services sur
+   [partenaires.proconnect.gouv.fr](https://partenaires.proconnect.gouv.fr). La production demande une
+   demande DataPass, portée par votre administration.
+2. Déclarez l'adresse de retour : `<BETTER_AUTH_URL>/api/auth/callback/proconnect`.
+3. Dans `.env` :
+
+```bash
+OPENBOT_SINGLE_USER=false
+PROCONNECT_CLIENT_ID=<identifiant client>
+PROCONNECT_CLIENT_SECRET=<secret>
+PROCONNECT_DOMAIN=fca.integ01.dev-agentconnect.fr   # intégration ; auth.agentconnect.gouv.fr en production
+BETTER_AUTH_URL=<adresse publique du serveur>
+BETTER_AUTH_SECRET=<32 caractères au moins : openssl rand -base64 32>
+INITIAL_ADMIN_EMAILS=<vos adresses d'administrateur>
+SIGNIN_ALLOWED_EMAIL_DOMAINS=<domaines de votre organisation, séparés par des virgules>
+```
+
+Domaines ProConnect : `fca.integ01.dev-agentconnect.fr` (intégration, Internet),
+`fca.integ02.agentconnect.rie.gouv.fr` (intégration, RIE), `auth.agentconnect.gouv.fr` (production,
+Internet), `auth.agentconnect.rie.gouv.fr` (production, RIE).
+
+Options : `PROCONNECT_SCOPES` (par défaut `openid,email,given_name,usual_name,uid,siret,idp_id`) et
+`PROCONNECT_ACR_VALUES` pour exiger un niveau d'authentification.
+
+**À venir** : déconnexion côté ProConnect, bouton officiel, SIRET et fournisseur d'identité inscrits
+au registre.
+
+## Décider ce qui demande une validation
+
+**Disponible.** Dans **Admin → Approvals → Actions that ask first** (actions qui demandent d'abord),
+chaque type d'action sensible (supprimer, envoyer, partager, publier, payer, identifiants) peut être :
+
+- **Members choose** : chaque agent choisit (par défaut) ;
+- **Ask every time** : validation à chaque fois, sans autorisation durable ;
+- **Members do it themselves** : le collègue IA ne le fait jamais, l'agent le fait lui-même.
+
+Pour un déploiement dans l'administration, nous recommandons **Ask every time** pour l'envoi et le
+partage.
+
+## Écrire des règles d'action
+
+**Disponible.** Chaque action d'un collègue IA passe une règle avant de s'exécuter :
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/decision-sombre.svg">
+  <img src="../assets/decision-clair.svg" alt="Décision d'une action : règles de refus, règles d'autorisation, catégorie sensible, validation de l'agent ; exécutée ou refusée, toujours inscrite au registre." width="100%">
+</picture>
+
+ Les règles se
+gèrent dans **Admin → Boundaries**, ou dans `AGENT_COMPUTER_POLICY` :
+
+```json
+{
+  "mode": "enforce",
+  "deny": [
+    "intent == \"run_command\"",
+    "file.extension == \"env\""
+  ],
+  "allow": ["true"]
+}
+```
+
+- Les règles `deny` passent d'abord : une seule vraie suffit à refuser.
+- Sans règle `allow` vraie, rien n'est permis.
+- Une règle mal écrite refuse au lieu d'ouvrir.
+- `"mode": "dry-run"` applique les règles sans bloquer et les inscrit au registre : utile pour
+  tester une règle sur l'activité réelle avant de l'activer.
+
+Champs utilisables : `tool.name`, `intent` (`read`, `navigate`, `type`, `activate`, `read_file`,
+`write_file`, `download_file`, `list_files`, `read_tool`, `write_tool`, `run_command`), `bot.id`,
+`actor.id`, `page.url`, `page.host`, `file.path`, `file.name`, `file.extension`, `command`, `mcp.*`,
+`initiator.kind` (ce qui a lancé l'action, par exemple une routine).
+
+Exemple : interdire le terminal aux tâches lancées sans personne devant l'écran :
+`initiator.kind == "routine" && intent == "run_command"`.
+
+## Gérer les personnes
+
+**Disponible.** **Admin → People** liste les personnes connectées, permet de nommer ou retirer un
+administrateur et de couper un accès (la session en cours se termine). Chaque changement est inscrit
+au registre.
+
+## Consulter le registre
+
+**Disponible.** **Admin → Audit** liste ce qui a été permis, refusé ou a échoué, avec pour chaque
+refus la règle en cause. Le registre s'exporte en JSON ou en CSV, avec les mêmes filtres que la liste.

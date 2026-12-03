@@ -1,4 +1,19 @@
-# Changelog
+# Journal des versions
+
+## Escouade
+
+Les évolutions d'Escouade sont suivies lot par lot dans le
+[plan de retrait d'Intelligence](docs/souverainete/plan-retrait-intelligence.md).
+
+- **Lot 1** : télémétrie supprimée dans le code ; connexion ProConnect (PKCE, nonce, UserInfo signé) ;
+  profil Albert (`.env.souverain.example`).
+- **Lot 2, partie 1** : conversations conservées dans PostgreSQL (`PostgresAgentRunner`, migration
+  `0089_local_threads`) ; branchement au serveur en cours.
+- **Documentation** : entièrement en français, au nom d'Escouade, schémas aux couleurs du site ;
+  documentation d'OpenBot non retenue archivée dans `docs/amont-openbot/`.
+
+## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
+
 
 What changed, for somebody deciding whether to upgrade. Written for the person running OpenBot, not
 for the person who wrote the commit: a line belongs here when a deployment behaves differently

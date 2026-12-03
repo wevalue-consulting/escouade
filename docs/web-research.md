@@ -1,40 +1,49 @@
-# Public-web research
+# Recherche sur le web public
 
-OpenBot ships three public-web research providers in the plugin catalogue: **Parallel**, **Exa** and **Firecrawl**. Each one gives a Bot a search tool, which finds sources for a query, and a fetch tool, which reads pages by URL. A Bot holding both tools from one provider is told how to research with them. None of this uses the Bot's browser. In the team edition no Bot gets new access automatically. The personal edition turns on Parallel Search once, the first time it starts, and every Bot gets its two tools (see [Personal edition](personal-edition.md#web-search-is-on-from-the-start)).
+Le catalogue de connecteurs hérité d'OpenBot propose trois fournisseurs de recherche sur le web public :
+**Parallel**, **Exa** et **Firecrawl**. Chacun donne à un collègue IA un outil de recherche, qui trouve
+des sources pour une requête, et un outil de lecture, qui lit des pages à partir de leur adresse. Aucun
+n'utilise le navigateur du collègue IA.
 
-| Catalogue entry           | Search tool        | Fetch tool         | Credential                                           |
-| ------------------------- | ------------------ | ------------------ | ---------------------------------------------------- |
-| Parallel Search           | `web_search`       | `web_fetch`        | None; provider-managed limits for light use          |
-| Parallel Search (API key) | `web_search`       | `web_fetch`        | Deployment API key, sent as a Bearer token           |
-| Exa Search                | `web_search_exa`   | `web_fetch_exa`    | None; free, rate-limited                             |
-| Exa Search (API key)      | `web_search_exa`   | `web_fetch_exa`    | Deployment API key, sent in Exa's `x-api-key` header |
-| Firecrawl                 | `firecrawl_search` | `firecrawl_scrape` | None; free access offers search, scrape and parse    |
-| Firecrawl (API key)       | `firecrawl_search` | `firecrawl_scrape` | Deployment API key, sent as a Bearer token           |
+> **Dans Escouade, aucun de ces fournisseurs n'est activé par défaut.** Ce sont des services situés
+> hors de l'Union européenne : les requêtes et adresses qu'un collègue IA leur transmet quittent le
+> déploiement. Leur activation est une décision de l'administrateur, à documenter dans le dossier
+> d'homologation. À défaut, un collègue IA peut consulter le web public avec son propre navigateur,
+> sous les règles d'action et l'audit habituels.
 
-## Enable research
+| Entrée du catalogue | Outil de recherche | Outil de lecture | Identifiant |
+|---|---|---|---|
+| Parallel Search | `web_search` | `web_fetch` | Aucun ; limites gérées par le fournisseur |
+| Parallel Search (clé d'API) | `web_search` | `web_fetch` | Clé d'API du déploiement |
+| Exa Search | `web_search_exa` | `web_fetch_exa` | Aucun ; gratuit, débit limité |
+| Exa Search (clé d'API) | `web_search_exa` | `web_fetch_exa` | Clé d'API du déploiement |
+| Firecrawl | `firecrawl_search` | `firecrawl_scrape` | Aucun |
+| Firecrawl (clé d'API) | `firecrawl_search` | `firecrawl_scrape` | Clé d'API du déploiement |
 
-1. As an administrator, open Plugins and add a provider from the catalogue. For the keyed entries, enter the provider's API key; it is stored in the server-side credential vault.
-2. Grant that provider's search and fetch tools to the Bots that should research the public web. The fintech package's **Research Desk** is written for this; it ships in `examples/fintech/catalog/` and is loaded only once its file is copied into `examples/fintech/agents/`.
-3. Ask the Bot to research a topic. It searches, reads selected sources and cites their URLs. Run `/research-public-web` to select the example skill explicitly if your deployment has many tools.
+## Activer la recherche
 
-For production or higher limits, use a keyed entry and remove the grants on the free one. If a Bot holds a vendor's free and keyed entries, it is told about the keyed one.
+1. En tant qu'administrateur, ouvrir Connecteurs et ajouter un fournisseur du catalogue. Pour les
+   entrées avec clé, saisir la clé ; elle est stockée dans le coffre du serveur.
+2. Accorder les outils de recherche et de lecture aux collègues IA concernés.
+3. Demander une recherche au collègue IA. Il cherche, lit les sources retenues et cite leurs adresses.
 
-## Skills declare roles, not providers
+## Ce qui est transmis
 
-A skill names the research tools it needs as `@research/search` and `@research/fetch`, instead of one provider's tool names. Each role matches that role's tool on every research provider in the catalogue, intersected as always with what the Bot was granted. The shipped `research-public-web` skill does this, so it works with whichever provider a deployment connects. A role declaration grants nothing.
+Le fournisseur reçoit les objectifs et requêtes choisis par le modèle, les adresses publiques
+demandées et, pour Parallel, un identifiant de session. Ces éléments peuvent contenir des informations
+issues de la demande de l'agent ; le collègue IA a pour consigne de ne pas transmettre d'éléments privés
+inutiles à la recherche. Les conversations complètes ne sont pas transmises.
 
-## Choice and controls
+Chaque appel passe par `PluginStore.callTool`, avec les droits, les règles d'action et l'audit
+habituels. Une règle peut refuser ces outils, par exemple `mcp.server == 'parallel'`.
 
-In a conversation, research calls are labelled for what they did, "Search the web" and "Read web pages", whichever provider made them, and the Bot does not name the provider unless asked. Which provider a Bot holds is shown on its access page.
+## Les compétences déclarent des rôles
 
-A Bot holding more than one provider is told about each and uses the one the person asks for. Administrators can revoke tools, remove a connector or grant another provider. Every call goes through `PluginStore.callTool`, with the usual grants, action policies and audit records; no raw MCP server is added to the agent configuration.
+Une compétence désigne les outils de recherche par leur rôle, `@research/search` et `@research/fetch`,
+et non par le nom propre à un fournisseur. Une déclaration de rôle n'accorde rien.
 
-Exa and Firecrawl name the tools that only read (`readTools` in the catalogue), and every other tool they advertise counts as a write. Firecrawl publishes tool families such as `firecrawl_monitor_*`, and Exa's agent tools spend credits, so neither can be safely described by a list of writes alone.
+## Ajouter un fournisseur
 
-The provider receives model-selected objectives, search queries, requested public URLs and, for Parallel, a conversation session identifier. In the personal edition that is the case from the first start: the search queries and the page URLs a Bot asks for go to Parallel until the person turns Parallel Search off. These can contain information from the person's request, so the Bot is told not to send private context public research does not need. Full conversations are not forwarded. Failures stay visible and are not silently retried through another provider.
-
-## Adding a provider
-
-A provider is a catalogue entry in `server/src/plugins/catalogue.ts`, plus its two tools in `RESEARCH_TOOLS` in `shared/research.ts` (`{ search, fetch, notes? }`, keyed by the entry's key). The table is shared because the app labels these tools too. Add `readTools` to the entry when its write tools cannot be listed exhaustively. A vendor that reads its key from its own header names it in `auth: { kind: "deployment-bearer", header }`. The Bot guidance, the skill roles and the transcript labels pick the new entry up with no other change.
-
-Provider documentation: [Parallel](https://docs.parallel.ai/integrations/mcp/search-mcp), [Exa](https://exa.ai/docs/reference/exa-mcp), [Firecrawl](https://docs.firecrawl.dev/mcp-server).
+Un fournisseur est une entrée du catalogue (`server/src/plugins/catalogue.ts`) et ses deux outils dans
+`RESEARCH_TOOLS` (`shared/research.ts`). Une piste pour Escouade : un moteur de recherche hébergé dans
+l'Union européenne, ou un service de l'État, exposé en serveur MCP.

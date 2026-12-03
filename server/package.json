@@ -1,6 +1,6 @@
 {
   "name": "server",
-  "license": "MIT",
+  "license": "EUPL-1.2 AND MIT",
   "private": true,
   "version": "0.0.0",
   "type": "module",

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
 /**
  * Réglages imposés par le fork souverain, évalués avant tout autre module du serveur.
  *

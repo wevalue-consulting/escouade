@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
 import type { GenericOAuthConfig } from "better-auth/plugins";
 import { createRemoteJWKSet, decodeProtectedHeader, jwtVerify } from "jose";
 import type { ProConnectAuthConfig } from "../config";
@@ -96,7 +98,9 @@ async function loadDiscovery(
   }
   const discovery = (await response.json()) as Discovery;
   if (!discovery.jwks_uri || !discovery.userinfo_endpoint) {
-    throw new Error("ProConnect discovery has no jwks_uri or userinfo_endpoint");
+    throw new Error(
+      "ProConnect discovery has no jwks_uri or userinfo_endpoint",
+    );
   }
   return discovery;
 }

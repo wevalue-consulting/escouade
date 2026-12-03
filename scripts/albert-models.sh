@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
 # Liste les modèles Albert accessibles avec votre jeton, et leur type.
 # Usage : ALBERT_API_KEY=... bash scripts/albert-models.sh
 set -euo pipefail

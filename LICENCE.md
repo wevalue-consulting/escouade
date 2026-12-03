@@ -1,0 +1,48 @@
+# Licence
+
+Escouade est un logiciel libre distribué sous **licence publique de l'Union européenne (EUPL)
+v1.2**. Le texte de référence est dans [LICENSE](LICENSE) ; toutes les versions linguistiques
+approuvées par la Commission européenne, dont la version française, ont la même valeur.
+
+## Ce que cela permet
+
+Chacun peut utiliser Escouade, l'étudier, le modifier et le redistribuer, gratuitement, pour tout
+usage.
+
+## Ce que cela impose
+
+Qui distribue Escouade, ou le met à disposition d'autres personnes, y compris sous forme de service
+en ligne, doit :
+
+- le faire sous la même licence (EUPL), ou sous une licence compatible de son annexe (GPL, AGPL,
+  MPL, CeCILL, notamment) ;
+- fournir le code source de ses modifications, ou indiquer où il est librement accessible ;
+- conserver les mentions de copyright et de licence, et signaler ses modifications.
+
+Une version modifiée d'Escouade ne peut donc pas être refermée.
+
+## Pourquoi l'EUPL
+
+- **Réciprocité** : les améliorations apportées par d'autres reviennent à tous.
+- **Administration** : l'EUPL fait partie des licences que les administrations françaises peuvent
+  utiliser pour leurs propres codes sources (article D. 323-2-1 du code des relations entre le
+  public et l'administration).
+- **Droit européen** : licence rédigée par la Commission européenne, disponible dans toutes les
+  langues de l'Union.
+
+## Code d'origine
+
+Escouade est un fork d'[OpenBot](https://github.com/CopilotKit/OpenBot) v1.0.3, publié par
+CopilotKit sous licence MIT. La licence MIT autorise cette redistribution sous EUPL, à condition de
+conserver sa mention : elle figure dans [LICENSES/MIT-OpenBot.txt](LICENSES/MIT-OpenBot.txt). Les
+paquets `@copilotkit/*` utilisés comme dépendances restent sous leur propre licence MIT.
+
+Les fichiers écrits pour Escouade portent l'en-tête `SPDX-License-Identifier: EUPL-1.2`. Les
+paquets du dépôt sont déclarés `EUPL-1.2 AND MIT`.
+
+## Marque
+
+La licence ne donne aucun droit sur le nom « Escouade » ni sur le nom et les logos de WeValue
+Consulting (article 5 de l'EUPL).
+
+Escouade, Copyright (c) 2026 WeValue Consulting. Voir aussi [NOTICE](NOTICE).

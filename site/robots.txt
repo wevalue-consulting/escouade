@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://escouade.vercel.app/sitemap.xml

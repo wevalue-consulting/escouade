@@ -8,7 +8,7 @@ il est livré en image binaire.
 
 | Brique | Licence | Statut dans le fork |
 |---|---|---|
-| Serveur (passerelle, politiques CEL, audit, identité) | MIT (v1.0.3) | Dans le dépôt, maintenu par nous |
+| Serveur (passerelle, politiques CEL, audit, identité) | MIT (v1.0.3), redistribué sous EUPL v1.2 | Dans le dépôt, maintenu par nous |
 | Interfaces web, desktop, mobile, extension | MIT | Dans le dépôt |
 | Paquets npm `@copilotkit/*` (runtime, core, react, channels, learning) | MIT | Dépendances, inchangées |
 | Service CopilotKit Intelligence (threads, mémoire, learning, passerelle temps réel) | Propriétaire, licence séparée | À retirer |
@@ -95,6 +95,7 @@ Limites connues :
    coupés et le démarrage se fait sans clé CopilotKit. Reste à retirer le code et les variables
    `INTELLIGENCE_*` eux-mêmes, et le mode `intelligence` si on n'en veut plus.
 4. **Briques publiques** : Tchap (canal de discussion), La Suite (Docs, Grist, Fichiers) via MCP,
+   messagerie de l'agent (IMAP/SMTP, Exchange) par un serveur MCP hébergé dans le déploiement,
    recherche documentaire par les collections Albert.
 5. **Homologation** : bouton ProConnect officiel, journal d'audit exportable, durcissement réseau
    (egress fermé par défaut), dossier de sécurité.

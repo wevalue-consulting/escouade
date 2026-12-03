@@ -1,6 +1,6 @@
 {
   "name": "@openbot/agent-bot",
-  "license": "MIT",
+  "license": "EUPL-1.2 AND MIT",
   "private": true,
   "type": "module",
   "scripts": {
