@@ -96,7 +96,7 @@ gh pr checks <PR> --json name,state --jq '[.[] | select(.name | startswith("Verc
 gh pr merge <PR> --squash --delete-branch
 ```
 
-Vercel est mis à part : il déploie le site, ce n'est pas la CI. Aujourd'hui `main` est rouge (tests en échec connus, #16) : une PR ne sera verte que si elle corrige ces échecs ou part d'un `main` qui les a corrigés.
+Vercel est mis à part : il déploie le site, ce n'est pas la CI. `main` est vert depuis `a58f3de` (#28, le 2026-12-04) : un échec sur une PR rebasée sur `main` est le sien. La CI ne tourne plus sur un push vers `main` (seulement sur les PR, la nuit et à la demande) : après une fusion, la session de pilotage la relance avec `gh workflow run ci.yml --ref main` avant de poser un tag.
 
 ### Versions
 
