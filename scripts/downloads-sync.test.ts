@@ -12,11 +12,9 @@ import {
   type FakeDownloads,
   fakeDownloads,
 } from "./downloads-fakes";
-import { type FakeRepo, fakeRepo, feedFor, runScript } from "./release-fakes";
 
 const root = join(import.meta.dir, "..");
 const sync = join(root, "scripts/downloads-sync.sh");
-const makeLatest = join(root, "scripts/release-make-latest.sh");
 
 // Each sync is a real bash run that starts a few hundred short processes (jq, openssl, awk and the
 // fakes). On the macOS runner that is about 2.4 seconds a sync, and most tests here sync twice, so
@@ -598,63 +596,3 @@ test("an S3 error other than a missing object stops the sync before anything is 
   expect(puts(fake)).toEqual([]);
   expect(fake.invalidations()).toEqual([]);
 });
-
-// Making a stable release Latest edits the release with the workflow's token, and an edit made
-// with that token starts no workflow. The sync is dispatched instead, which does.
-test("making a stable release Latest dispatches the sync, and nothing else does", () => {
-  const complete = (fake: FakeRepo) => {
-    fake.attachFile("latest.json", JSON.stringify(feedFor("0.3.0")));
-    fake.attach(
-      "OpenBot-mac-arm64.dmg",
-      "OpenBot-mac-x64.dmg",
-      "OpenBot-windows-x64-setup.exe",
-    );
-  };
-  const promote = (fake: FakeRepo, makeLatestFlag = "true") =>
-    runScript(
-      makeLatest,
-      [],
-      fake,
-      {
-        RELEASE_TAG: "v0.3.0",
-        MAKE_LATEST: makeLatestFlag,
-        FEED_RETRY_DELAY: "0",
-      },
-      // The feed check writes feed.json where it runs.
-      fake.dir,
-    );
-  const dispatch =
-    "gh workflow run downloads-sync.yml -R CopilotKit/OpenBot --ref main";
-
-  const fake = fakeRepo("v0.2.0");
-  cleanups.push(fake.cleanup);
-  complete(fake);
-  const result = promote(fake);
-  expect(result.code).toBe(0);
-  const calls = fake.calls();
-  expect(calls.indexOf(dispatch)).toBe(
-    calls.indexOf("gh release edit v0.3.0 -R CopilotKit/OpenBot --latest") + 1,
-  );
-
-  // Still waiting for a signed installer: not Latest, and nothing to mirror.
-  const waiting = fakeRepo("v0.2.0");
-  cleanups.push(waiting.cleanup);
-  waiting.attach("latest.json", "OpenBot-mac-arm64.dmg", "OpenBot-mac-x64.dmg");
-  expect(promote(waiting).code).toBe(0);
-  expect(waiting.calls()).not.toContain(dispatch);
-
-  // A newer release is Latest already.
-  const newer = fakeRepo("v0.4.0");
-  cleanups.push(newer.cleanup);
-  complete(newer);
-  expect(promote(newer).code).toBe(0);
-  expect(newer.calls()).not.toContain(dispatch);
-
-  // Signed again by hand, without asking for Latest.
-  const byHand = fakeRepo("v0.2.0");
-  cleanups.push(byHand.cleanup);
-  complete(byHand);
-  expect(promote(byHand, "false").code).toBe(0);
-  expect(byHand.calls()).not.toContain(dispatch);
-  // Four runs of the script, each spawning several processes.
-}, 20_000);

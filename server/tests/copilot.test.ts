@@ -2020,15 +2020,15 @@ describe("when a Bot answers with a component", () => {
  * The harness hands the server's own system messages to Claude Code as its whole system prompt
  * (`agent-claude-sdk/src/replay.py`), which replaces Claude Code's own, so whatever this deployment
  * does not send, the Bot does not have. Here a routine fires on one and the endpoint's request is
- * kept as `agent-claude-sdk/tests/fixtures/server-instructions.json`; the harness's own test
- * (`test_openbot_instructions.py`) runs that file through the adapter and checks Claude Code starts
- * with these sections. The two halves meet in the file, so the fixture is compared here byte for
- * byte, and a change to the prompt rewrites it with `OPENBOT_WRITE_FIXTURES=1`.
+ * kept as `fixtures/claude-agent-sdk-instructions.json`, compared byte for byte; a change to the
+ * prompt rewrites it with `OPENBOT_WRITE_FIXTURES=1`. The file lived in `agent-claude-sdk/`, whose
+ * own test ran it through the adapter. Escouade removed that harness, so a Claude Agent SDK Bot is
+ * one brought by URL, and the file keeps the server's half: what such a Bot is sent.
  */
 describe("a Claude Agent SDK Bot on a routine", () => {
   const FIXTURE = join(
     dirname(fileURLToPath(import.meta.url)),
-    "../../agent-claude-sdk/tests/fixtures/server-instructions.json",
+    "fixtures/claude-agent-sdk-instructions.json",
   );
 
   test("is sent how to work, when to ask and the unattended run mode, as the harness reads them", async () => {
