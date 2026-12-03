@@ -7,7 +7,7 @@
 Fork souverain d'OpenBot, intégré aux services numériques de l'État :<br>
 Albert pour les modèles, ProConnect pour la connexion, La Suite numérique pour les outils.
 
-[Guide](docs/guide/README.md) · [Documentation](docs/README.md) · [Feuille de route](docs/souverainete/plan-retrait-intelligence.md) · [Site](site/index.html)
+[Guide](docs/guide/README.md) · [Documentation](docs/README.md) · [Feuille de route](docs/souverainete/plan-retrait-intelligence.md) · [Site](https://escouade.wevalue.consulting)
 
 </div>
 
