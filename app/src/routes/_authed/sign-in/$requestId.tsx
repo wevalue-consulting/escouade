@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { PageShell } from "@/components/layout/page-shell";
 import { SignInForm } from "@/components/passwords/sign-in-form";
+import { t } from "@/lib/i18n";
 import { signInRequestQueryOptions } from "@/lib/passwords/queries";
 
 /**
@@ -20,10 +21,20 @@ function SignInPage() {
   const request = useQuery(signInRequestQueryOptions(requestId));
   return (
     <PageShell
-      title={request.data ? `Sign in to ${request.data.origin}` : "Sign in"}
+      title={
+        request.data
+          ? t(
+              `Se connecter à ${request.data.origin}`,
+              `Sign in to ${request.data.origin}`,
+            )
+          : t("Se connecter", "Sign in")
+      }
       description={
         request.data?.reason ??
-        "Your Bot needs to sign in to continue. What you type here goes to its browser, not the conversation."
+        t(
+          "Votre collègue IA doit se connecter pour continuer. Ce que vous saisissez ici va dans son navigateur, pas dans la conversation.",
+          "Your Bot needs to sign in to continue. What you type here goes to its browser, not the conversation.",
+        )
       }
     >
       <SignInForm requestId={requestId} />

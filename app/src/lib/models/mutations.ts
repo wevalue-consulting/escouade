@@ -1,8 +1,12 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { type ConversationModel, modelKeys } from "./queries";
 
-const FALLBACK = "Couldn't save the model. Try again.";
+const FALLBACK = t(
+  "Le modèle n'a pas été enregistré. Réessayez.",
+  "Couldn't save the model. Try again.",
+);
 
 /**
  * Save the model and thinking effort one conversation runs on, or forget either with null. The

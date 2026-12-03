@@ -9,6 +9,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 import { clearTeamBotConsentsMutationOptions } from "@/lib/team-bots";
 
 /**
@@ -25,8 +26,11 @@ export function TeamBotConsents() {
   if (personal) return null;
   return (
     <PageSection
-      description="A Bot shared with you uses its owner's apps. It uses yours only where you said yes in a conversation."
-      title="Shared Bots"
+      description={t(
+        "Un collègue IA partagé avec vous utilise les applications de son propriétaire. Il n'utilise les vôtres que là où vous avez dit oui dans une conversation.",
+        "A Bot shared with you uses its owner's apps. It uses yours only where you said yes in a conversation.",
+      )}
+      title={t("Collègues IA partagés", "Shared Bots")}
     >
       {clear.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
@@ -36,11 +40,22 @@ export function TeamBotConsents() {
       <PageRows>
         <Item size="sm">
           <ItemContent>
-            <ItemTitle>Apps you let shared Bots use</ItemTitle>
+            <ItemTitle>
+              {t(
+                "Applications que vous laissez utiliser aux collègues IA partagés",
+                "Apps you let shared Bots use",
+              )}
+            </ItemTitle>
             <ItemDescription>
               {clear.isSuccess
-                ? "Reset. Each shared Bot will ask again."
-                : "Forget every answer, so each shared Bot asks again."}
+                ? t(
+                    "Réinitialisé. Chaque collègue IA partagé vous redemandera.",
+                    "Reset. Each shared Bot will ask again.",
+                  )
+                : t(
+                    "Oublier toutes les réponses, pour que chaque collègue IA partagé vous redemande.",
+                    "Forget every answer, so each shared Bot asks again.",
+                  )}
             </ItemDescription>
           </ItemContent>
           <ItemActions>
@@ -50,7 +65,7 @@ export function TeamBotConsents() {
               size="sm"
               variant="outline"
             >
-              Reset
+              {t("Réinitialiser", "Reset")}
             </Button>
           </ItemActions>
         </Item>

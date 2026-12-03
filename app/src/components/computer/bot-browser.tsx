@@ -1,6 +1,6 @@
 import type { BotBrowserApiState } from "@openbot/shared/bot-browser";
-import { IconLock, IconPlayerStop } from "@tabler/icons-react";
 import { RECORDER_COLLECTS_SHORT } from "@openbot/shared/recorder-disclosure";
+import { IconLock, IconPlayerStop } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useId } from "react";
 import {
@@ -37,7 +37,6 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { useComputerControl } from "@/lib/computers/use-control";
 import {
   botBrowserTabsMutationOptions,
   clearBotBrowserMutationOptions,
@@ -46,6 +45,8 @@ import {
   startBotBrowserRecordingMutationOptions,
   stopBotBrowserRecordingMutationOptions,
 } from "@/lib/bot-browser/mutations";
+import { useComputerControl } from "@/lib/computers/use-control";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 /*
@@ -184,8 +185,10 @@ const recordingKey = (botId: string, recordingId: string) =>
   `${botId}\n${recordingId}`;
 
 /** What the panel says when a recording of the person's ended without Stop, while they no longer hold the wheel. */
-const ENDED_WITH_THE_WHEEL =
-  "The recording ended when control went back to the Bot.";
+const ENDED_WITH_THE_WHEEL = t(
+  "L'enregistrement s'est arrêté quand la main est revenue au collègue IA.",
+  "The recording ended when control went back to the Bot.",
+);
 
 /**
  * Record and Stop for the Bot's browser, for the person holding the wheel, from the Recorder's report and the server's
@@ -226,10 +229,13 @@ function useBotRecording(
     recorder,
     waiting: !state.mine
       ? someoneElse
-        ? "Someone else has control."
-        : "Take control to record."
+        ? t("Quelqu'un d'autre a la main.", "Someone else has control.")
+        : t("Prenez la main pour enregistrer.", "Take control to record.")
       : !state.open
-        ? "The Bot's browser isn't open."
+        ? t(
+            "Le navigateur du collègue IA n'est pas ouvert.",
+            "The Bot's browser isn't open.",
+          )
         : null,
     start: startBotBrowserRecordingMutationOptions(queryClient, botId),
     stop: stopBotBrowserRecordingMutationOptions(queryClient, botId),
@@ -301,15 +307,22 @@ export function BotRecordPanel(props: {
   // Where the Bots share one computer, so another Bot could read the person's Recorder connection off the disk.
   if (props.state.recordRefused)
     return (
-      <section aria-label="Record a task">
-        <h2 className="font-semibold text-sm">Record a task</h2>
+      <section aria-label={t("Enregistrer une tâche", "Record a task")}>
+        <h2 className="font-semibold text-sm">
+          {t("Enregistrer une tâche", "Record a task")}
+        </h2>
         <PageRows className="mt-3">
           <Item size="sm" role="status">
             <ItemMedia variant="icon">
               <IconLock className="text-muted-foreground" />
             </ItemMedia>
             <ItemContent>
-              <ItemTitle>Recording isn't available here</ItemTitle>
+              <ItemTitle>
+                {t(
+                  "L'enregistrement n'est pas disponible ici",
+                  "Recording isn't available here",
+                )}
+              </ItemTitle>
               <ItemDescription className="line-clamp-none">
                 {props.state.recordRefused}
               </ItemDescription>
@@ -347,13 +360,19 @@ function RecordPanel({
     },
   });
   /** Why a recording of the person's ended that Stop did not end: the wheel going back, as a rule. */
-  const ended = state.mine ? "The recording ended." : ENDED_WITH_THE_WHEEL;
+  const ended = state.mine
+    ? t("L'enregistrement s'est arrêté.", "The recording ended.")
+    : ENDED_WITH_THE_WHEEL;
   return (
-    <section aria-label="Record a task">
-      <h2 className="font-semibold text-sm">Record a task</h2>
+    <section aria-label={t("Enregistrer une tâche", "Record a task")}>
+      <h2 className="font-semibold text-sm">
+        {t("Enregistrer une tâche", "Record a task")}
+      </h2>
       <p className="mt-1 text-pretty text-muted-foreground text-sm">
-        Do the task in the Bot's browser while you have control. Only what you
-        do is recorded, and it goes to your own Learning space.
+        {t(
+          "Faites la tâche dans le navigateur du collègue IA pendant que vous avez la main. Seul ce que vous faites est enregistré, et cela va dans votre propre espace Apprentissage.",
+          "Do the task in the Bot's browser while you have control. Only what you do is recorded, and it goes to your own Learning space.",
+        )}
       </p>
       {/* What the Recorder keeps, said before Record, quieter than what to do. */}
       <p className="mt-2 text-pretty text-muted-foreground text-xs leading-relaxed">
@@ -366,14 +385,24 @@ function RecordPanel({
               <RecordingMark live={false} />
             </ItemMedia>
             <ItemContent>
-              <ItemTitle>Someone is recording</ItemTitle>
-              <ItemDescription>You can record once they stop.</ItemDescription>
+              <ItemTitle>
+                {t("Quelqu'un enregistre", "Someone is recording")}
+              </ItemTitle>
+              <ItemDescription>
+                {t(
+                  "Vous pourrez enregistrer quand cette personne aura terminé.",
+                  "You can record once they stop.",
+                )}
+              </ItemDescription>
             </ItemContent>
           </Item>
         ) : (
           <RecordingRow
             recording={recording}
-            placeholder="Name the task to record"
+            placeholder={t(
+              "Nommez la tâche à enregistrer",
+              "Name the task to record",
+            )}
           />
         )}
         {/* Narration is for the person who can record: their own microphone, while they hold the wheel. */}

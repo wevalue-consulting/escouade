@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { client, tryClient } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { settingsKeys } from "@/lib/settings/queries";
 import { type AgentChannel, type ChannelPage, channelKeys } from "./queries";
 
@@ -19,7 +20,10 @@ export function createChannelMutationOptions(queryClient: QueryClient) {
       const response = await client("/api/channels", {
         method: "POST",
         body: { agentIds },
-        fallback: "Couldn't start a conversation.",
+        fallback: t(
+          "Impossible de démarrer une conversation.",
+          "Couldn't start a conversation.",
+        ),
       });
       return ((await response.json()) as { channel: AgentChannel }).channel;
     },
@@ -91,7 +95,10 @@ export function setChannelPinnedMutationOptions(queryClient: QueryClient) {
       await client(`/api/channels/${variables.channelId}/pin`, {
         method: "PUT",
         body: { pinned: variables.pinned },
-        fallback: "Couldn't pin this conversation.",
+        fallback: t(
+          "Impossible d'épingler cette conversation.",
+          "Couldn't pin this conversation.",
+        ),
       });
     },
     onSuccess: () =>
@@ -111,7 +118,10 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
       await client(`/api/channels/${variables.channelId}/title`, {
         method: "PUT",
         body: { title: variables.title.trim() || null },
-        fallback: "Couldn't rename this conversation.",
+        fallback: t(
+          "Impossible de renommer cette conversation.",
+          "Couldn't rename this conversation.",
+        ),
       });
     },
     onSuccess: () =>
@@ -134,7 +144,10 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
     mutationFn: async (channelId: string) => {
       await client(`/api/channels/${channelId}/read`, {
         method: "PUT",
-        fallback: "Couldn't mark this conversation as read.",
+        fallback: t(
+          "Impossible de marquer cette conversation comme lue.",
+          "Couldn't mark this conversation as read.",
+        ),
       });
     },
     onSuccess: () =>
@@ -182,7 +195,10 @@ export function deleteChannelMutationOptions(
         `/api/channels/${channelId}${discardFailedStart ? "?discardFailedStart=true" : ""}`,
         {
           method: "DELETE",
-          fallback: "Couldn't delete this conversation.",
+          fallback: t(
+            "Impossible de supprimer cette conversation.",
+            "Couldn't delete this conversation.",
+          ),
         },
       );
     },

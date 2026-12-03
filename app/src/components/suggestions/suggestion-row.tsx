@@ -13,6 +13,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { t } from "@/lib/i18n";
 import {
   changeProactiveSettingMutationOptions,
   type ProactiveSetting,
@@ -64,10 +65,15 @@ export function SuggestionRow({
             size="sm"
             variant="outline"
           >
-            {pressed === "start" ? "Starting…" : "Work on it"}
+            {pressed === "start"
+              ? t("Démarrage…", "Starting…")
+              : t("S'en occuper", "Work on it")}
           </Button>
           <Button
-            aria-label={`Dismiss ${suggestion.title}`}
+            aria-label={t(
+              `Écarter ${suggestion.title}`,
+              `Dismiss ${suggestion.title}`,
+            )}
             disabled={act.isPending}
             onClick={() => act.mutate({ id: suggestion.id, action: "dismiss" })}
             size="icon-sm"
@@ -80,7 +86,10 @@ export function SuggestionRow({
               <DropdownMenuTrigger
                 render={
                   <Button
-                    aria-label={`More for ${suggestion.title}`}
+                    aria-label={t(
+                      `Plus d'options pour ${suggestion.title}`,
+                      `More for ${suggestion.title}`,
+                    )}
                     size="icon-sm"
                     variant="ghost"
                   />
@@ -99,8 +108,11 @@ export function SuggestionRow({
                   }
                 >
                   {setting.subject
-                    ? `Stop checking ${setting.subject}`
-                    : "Stop these check-ins"}
+                    ? t(
+                        `Ne plus surveiller ${setting.subject}`,
+                        `Stop checking ${setting.subject}`,
+                      )
+                    : t("Arrêter ces points de suivi", "Stop these check-ins")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -131,7 +143,7 @@ export function SuggestionRow({
             rel="noreferrer"
             target="_blank"
           >
-            {site ? `Open ${site}` : "Open"}
+            {site ? t(`Ouvrir ${site}`, `Open ${site}`) : t("Ouvrir", "Open")}
             <IconArrowUpRight aria-hidden className="size-3" />
           </a>
         ) : null,

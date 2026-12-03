@@ -1,3 +1,4 @@
+import { humanise } from "@openbot/shared/tool-name";
 import {
   WHAT_IF_INITIATOR_WORDS,
   WHAT_IF_INITIATORS,
@@ -8,7 +9,6 @@ import {
   type WhatIfIntent,
   type WhatIfVocabulary,
 } from "@openbot/shared/what-if";
-import { humanise } from "@openbot/shared/tool-name";
 import { IconChevronDown } from "@tabler/icons-react";
 import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /**
@@ -55,14 +56,17 @@ export function ActionChips({
   const intent = action.intent as WhatIfIntent | "";
   const detail =
     intent === "run_command"
-      ? ({ key: "command", title: "Command" } as const)
+      ? ({ key: "command", title: t("Commande", "Command") } as const)
       : intent === "read_file" ||
           intent === "write_file" ||
           intent === "download_file" ||
           intent === "list_files"
-        ? ({ key: "file", title: "File" } as const)
+        ? ({ key: "file", title: t("Fichier", "File") } as const)
         : intent === "activate" || intent === "type"
-          ? ({ key: "label", title: "Button or field" } as const)
+          ? ({
+              key: "label",
+              title: t("Bouton ou champ", "Button or field"),
+            } as const)
           : null;
 
   return (
@@ -70,8 +74,8 @@ export function ActionChips({
       <MenuChip
         chip="bot"
         empty={!bot}
-        title="Bot"
-        value={bot?.name ?? "Choose"}
+        title={t("Collègue IA", "Bot")}
+        value={bot?.name ?? t("Choisir", "Choose")}
       >
         <DropdownMenuRadioGroup
           onValueChange={(value) => {
@@ -99,11 +103,11 @@ export function ActionChips({
       <MenuChip
         chip="person"
         empty={!person && !action.group}
-        title="Runs as"
+        title={t("Agit en tant que", "Runs as")}
         value={
           action.group
-            ? `Anyone in ${action.group}`
-            : (person?.name ?? person?.email ?? "Choose")
+            ? t(`Tout membre de ${action.group}`, `Anyone in ${action.group}`)
+            : (person?.name ?? person?.email ?? t("Choisir", "Choose"))
         }
       >
         <DropdownMenuRadioGroup
@@ -117,7 +121,7 @@ export function ActionChips({
           value={action.group ? `group:${action.group}` : action.person}
         >
           <DropdownMenuGroup>
-            <DropdownMenuLabel>People</DropdownMenuLabel>
+            <DropdownMenuLabel>{t("Personnes", "People")}</DropdownMenuLabel>
             {(vocabulary?.people ?? []).map((entry) => (
               <DropdownMenuRadioItem key={entry.id} value={entry.id}>
                 <span className="truncate">{entry.name ?? entry.email}</span>
@@ -128,7 +132,9 @@ export function ActionChips({
             <>
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
-                <DropdownMenuLabel>Anyone in a group</DropdownMenuLabel>
+                <DropdownMenuLabel>
+                  {t("Tout membre d'un groupe", "Anyone in a group")}
+                </DropdownMenuLabel>
                 {vocabulary.groups.map((group) => (
                   <DropdownMenuRadioItem key={group} value={`group:${group}`}>
                     <span className="truncate">{group}</span>
@@ -142,7 +148,7 @@ export function ActionChips({
 
       <MenuChip
         chip="initiator"
-        title="Started by"
+        title={t("Lancé par", "Started by")}
         value={WHAT_IF_INITIATOR_WORDS[action.initiator]}
       >
         <DropdownMenuRadioGroup
@@ -161,8 +167,12 @@ export function ActionChips({
 
       <MenuChip
         chip="surface"
-        title="Uses"
-        value={action.surface === "app" ? "An app" : "Its computer"}
+        title={t("Utilise", "Uses")}
+        value={
+          action.surface === "app"
+            ? t("Une application", "An app")
+            : t("Son ordinateur", "Its computer")
+        }
       >
         <DropdownMenuRadioGroup
           onValueChange={(value) =>
@@ -181,9 +191,11 @@ export function ActionChips({
           }
           value={action.surface}
         >
-          <DropdownMenuRadioItem value="app">An app</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="app">
+            {t("Une application", "An app")}
+          </DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="computer">
-            Its computer
+            {t("Son ordinateur", "Its computer")}
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
       </MenuChip>
@@ -193,8 +205,8 @@ export function ActionChips({
           <MenuChip
             chip="app"
             empty={!app}
-            title="App"
-            value={app?.name ?? "Choose"}
+            title={t("Application", "App")}
+            value={app?.name ?? t("Choisir", "Choose")}
           >
             <DropdownMenuRadioGroup
               onValueChange={(value) => set({ app: value, tool: "" })}
@@ -210,8 +222,8 @@ export function ActionChips({
           <MenuChip
             chip="tool"
             empty={!tool}
-            title="Tool"
-            value={tool ? humanise(tool.name) : "Choose"}
+            title={t("Outil", "Tool")}
+            value={tool ? humanise(tool.name) : t("Choisir", "Choose")}
           >
             {app?.tools.length ? (
               <DropdownMenuRadioGroup
@@ -222,7 +234,9 @@ export function ActionChips({
                   <DropdownMenuRadioItem key={entry.name} value={entry.name}>
                     <span className="truncate">{humanise(entry.name)}</span>
                     <span className="ml-auto ps-3 text-muted-foreground text-xs">
-                      {entry.effect === "write" ? "Changes" : "Reads"}
+                      {entry.effect === "write"
+                        ? t("Modifie", "Changes")
+                        : t("Lit", "Reads")}
                     </span>
                   </DropdownMenuRadioItem>
                 ))}
@@ -230,16 +244,26 @@ export function ActionChips({
             ) : (
               <DropdownMenuGroup>
                 <DropdownMenuLabel className="font-normal">
-                  {app ? "This app lists no tools." : "Choose an app first."}
+                  {app
+                    ? t(
+                        "Cette application ne propose aucun outil.",
+                        "This app lists no tools.",
+                      )
+                    : t(
+                        "Choisissez d'abord une application.",
+                        "Choose an app first.",
+                      )}
                 </DropdownMenuLabel>
               </DropdownMenuGroup>
             )}
           </MenuChip>
           {tool ? (
             <StaticChip
-              title="Effect"
+              title={t("Effet", "Effect")}
               value={
-                tool.effect === "write" ? "Changes something" : "Only reads"
+                tool.effect === "write"
+                  ? t("Modifie quelque chose", "Changes something")
+                  : t("Lit seulement", "Only reads")
               }
             />
           ) : null}
@@ -249,8 +273,10 @@ export function ActionChips({
           <MenuChip
             chip="intent"
             empty={!intent}
-            title="Does"
-            value={intent ? WHAT_IF_INTENT_WORDS[intent] : "Choose"}
+            title={t("Fait", "Does")}
+            value={
+              intent ? WHAT_IF_INTENT_WORDS[intent] : t("Choisir", "Choose")
+            }
           >
             <DropdownMenuRadioGroup
               onValueChange={(value) => set({ intent: value as WhatIfIntent })}
@@ -266,10 +292,10 @@ export function ActionChips({
           <TextChip
             chip="host"
             empty={!action.host}
-            label="Web site"
+            label={t("Site web", "Web site")}
             onChange={(host) => set({ host })}
             placeholder="www.linkedin.com"
-            title="Site"
+            title={t("Site", "Site")}
             value={action.host}
           />
           {detail ? (
@@ -283,7 +309,7 @@ export function ActionChips({
                   ? "rm -rf build"
                   : detail.key === "file"
                     ? "reports/q3.csv"
-                    : "Submit"
+                    : t("Envoyer", "Submit")
               }
               title={detail.title}
               value={action[detail.key]}
@@ -393,7 +419,9 @@ function TextChip({
         >
           <ChipText
             title={title}
-            value={value || (optional ? "Any" : "Enter")}
+            value={
+              value || (optional ? t("Tous", "Any") : t("Saisir", "Enter"))
+            }
           />
           <IconChevronDown className="text-muted-foreground" />
         </PopoverTrigger>
@@ -423,7 +451,7 @@ function TextChip({
             />
             <div>
               <Button size="sm" type="submit">
-                Apply
+                {t("Appliquer", "Apply")}
               </Button>
             </div>
           </form>

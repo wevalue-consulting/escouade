@@ -1,5 +1,6 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { settingsKeys } from "./queries";
 
 /**
@@ -16,7 +17,10 @@ export function saveInstructionsMutationOptions(queryClient: QueryClient) {
       client("/api/settings/instructions", "instructions", {
         method: "PUT",
         body: { instructions },
-        fallback: "Your standing instructions could not be saved",
+        fallback: t(
+          "Vos consignes permanentes n'ont pas pu être enregistrées",
+          "Your standing instructions could not be saved",
+        ),
       }),
     onSuccess: (saved) =>
       queryClient.setQueryData(settingsKeys.instructions(), saved),

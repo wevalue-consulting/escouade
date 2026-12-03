@@ -1,6 +1,6 @@
+import type { Message } from "@ag-ui/core";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
-import type { Message } from "@ag-ui/core";
 import { useLayoutEffect, useState } from "react";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
@@ -15,6 +15,7 @@ import {
   readPendingStart,
   startedChannelFor,
 } from "@/lib/channels/pending-start";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authed/_app/start/$startId")({
@@ -99,7 +100,9 @@ function RouteComponent() {
               agentId ? null : "text-muted-foreground",
             )}
           >
-            {agentId ? (bot?.name ?? "") : "Picking a Bot"}
+            {agentId
+              ? (bot?.name ?? "")
+              : t("Choix d’un collègue IA", "Picking a Bot")}
           </span>
         </div>
       </div>

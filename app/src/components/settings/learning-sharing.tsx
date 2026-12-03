@@ -30,6 +30,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 import { skillTitle } from "@/lib/learning/display";
 import {
   requestSkillSharingMutationOptions,
@@ -49,21 +50,29 @@ export const SHARING_CHOICES: {
   {
     mode: "closed",
     icon: IconLock,
-    title: "Only my Bots",
-    description: "Only the Bots you use draw on your skills.",
+    title: t("Seulement mes collègues IA", "Only my Bots"),
+    description: t(
+      "Seuls les collègues IA que vous utilisez s'appuient sur vos compétences.",
+      "Only the Bots you use draw on your skills.",
+    ),
   },
   {
     mode: "open",
     icon: IconUsersGroup,
-    title: "Everyone's Bots",
-    description: "Every Bot on OpenBot draws on all of your skills.",
+    title: t("Les collègues IA de tout le monde", "Everyone's Bots"),
+    description: t(
+      "Tous les collègues IA d'Escouade s'appuient sur toutes vos compétences.",
+      "Every Bot on OpenBot draws on all of your skills.",
+    ),
   },
   {
     mode: "choose",
     icon: IconListCheck,
-    title: "The skills I choose",
-    description:
+    title: t("Les compétences que je choisis", "The skills I choose"),
+    description: t(
+      "Tous les collègues IA s'appuient sur les compétences que vous ouvrez ci-dessous ; les vôtres les utilisent toutes.",
       "Every Bot draws on the skills you open below; your own Bots use all of them.",
+    ),
   },
 ];
 
@@ -73,12 +82,20 @@ export const SHARING_CHOICES: {
  */
 function choiceSentence(data: PersonalLearningSharing): string {
   if (data.sharingAllowed)
-    return "Your own Bots always use every skill learned from your recordings.";
-  const off =
-    "An admin hasn't turned on sharing skills with every Bot, so only the Bots you use draw on yours.";
+    return t(
+      "Vos propres collègues IA utilisent toujours toutes les compétences apprises de vos enregistrements.",
+      "Your own Bots always use every skill learned from your recordings.",
+    );
+  const off = t(
+    "L'administrateur n'a pas activé le partage des compétences avec tous les collègues IA : seuls ceux que vous utilisez s'appuient sur les vôtres.",
+    "An admin hasn't turned on sharing skills with every Bot, so only the Bots you use draw on yours.",
+  );
   return data.mode === "closed"
     ? off
-    : `${off} Your choice below applies again if an admin turns it on.`;
+    : t(
+        `${off} Votre choix ci-dessous s'appliquera de nouveau si l'administrateur l'active.`,
+        `${off} Your choice below applies again if an admin turns it on.`,
+      );
 }
 
 /** What the Skills list says when it has none to show. */
@@ -89,23 +106,50 @@ function emptySentence(
 ): string {
   if (personal) {
     return data.skills === null
-      ? "Couldn't read your Skills from the backend just now. Reload the page to try again."
-      : "No skills learned from your recordings and conversations yet. Once there are, they show up here.";
+      ? t(
+          "Impossible de lire vos compétences sur le serveur pour le moment. Rechargez la page pour réessayer.",
+          "Couldn't read your Skills from the backend just now. Reload the page to try again.",
+        )
+      : t(
+          "Aucune compétence apprise de vos enregistrements et conversations pour l'instant. Elles apparaîtront ici.",
+          "No skills learned from your recordings and conversations yet. Once there are, they show up here.",
+        );
   }
   if (data.unavailable === "off")
-    return "An admin has turned off automatic learning, so no skills are learned from your recordings.";
+    return t(
+      "L'administrateur a désactivé l'apprentissage automatique : aucune compétence n'est apprise de vos enregistrements.",
+      "An admin has turned off automatic learning, so no skills are learned from your recordings.",
+    );
   if (data.skills === null)
-    return "Couldn't read your Skills from the backend just now. Your choice above still applies to them.";
+    return t(
+      "Impossible de lire vos compétences sur le serveur pour le moment. Votre choix ci-dessus s'applique toujours à elles.",
+      "Couldn't read your Skills from the backend just now. Your choice above still applies to them.",
+    );
   return mode === "choose"
-    ? "No Skills learned from your recordings yet. Once there are, each one you open here reaches every Bot."
-    : "No Skills learned from your recordings yet. Once there are, they show up here.";
+    ? t(
+        "Aucune compétence apprise de vos enregistrements pour l'instant. Chacune de celles que vous ouvrirez ici sera accessible à tous les collègues IA.",
+        "No Skills learned from your recordings yet. Once there are, each one you open here reaches every Bot.",
+      )
+    : t(
+        "Aucune compétence apprise de vos enregistrements pour l'instant. Elles apparaîtront ici.",
+        "No Skills learned from your recordings yet. Once there are, they show up here.",
+      );
 }
 
 /** What the Your Skills section says about who draws on them, in the mode chosen. */
 const SKILLS_DESCRIPTION: Record<LearningSharingMode, string> = {
-  closed: "Only the Bots you use draw on these skills.",
-  open: "Every Bot on OpenBot draws on these skills.",
-  choose: "Open a skill to let every Bot on OpenBot use it.",
+  closed: t(
+    "Seuls les collègues IA que vous utilisez s'appuient sur ces compétences.",
+    "Only the Bots you use draw on these skills.",
+  ),
+  open: t(
+    "Tous les collègues IA d'Escouade s'appuient sur ces compétences.",
+    "Every Bot on OpenBot draws on these skills.",
+  ),
+  choose: t(
+    "Ouvrez une compétence pour que tous les collègues IA d'Escouade puissent l'utiliser.",
+    "Open a skill to let every Bot on OpenBot use it.",
+  ),
 };
 
 /**
@@ -150,9 +194,16 @@ export function LearningSharing() {
     const none = data.skills === null || data.skills.length === 0;
     return (
       <PageSection
-        title="Your skills"
+        title={t("Vos compétences", "Your skills")}
         // Said only over skills to open: above the empty state it would point at nothing.
-        description={none ? undefined : "Open a skill to read what it does."}
+        description={
+          none
+            ? undefined
+            : t(
+                "Ouvrez une compétence pour lire ce qu'elle fait.",
+                "Open a skill to read what it does.",
+              )
+        }
       >
         {data.skills === null || data.skills.length === 0 ? (
           <PageEmpty>{emptySentence(data, mode, true)}</PageEmpty>
@@ -200,7 +251,10 @@ export function LearningSharing() {
   return (
     <>
       <PageSection
-        title="Who else's Bots use your skills"
+        title={t(
+          "Quels autres collègues IA utilisent vos compétences",
+          "Who else's Bots use your skills",
+        )}
         description={choiceSentence(data)}
       >
         <PageRows>
@@ -247,7 +301,7 @@ export function LearningSharing() {
         </PageRows>
       </PageSection>
       <PageSection
-        title="Your skills"
+        title={t("Vos compétences", "Your skills")}
         description={SKILLS_DESCRIPTION[data.sharingAllowed ? mode : "closed"]}
       >
         {data.skills === null || data.skills.length === 0 ? (
@@ -287,9 +341,15 @@ export function LearningSharing() {
                               needsAdmin ||
                               (mode === "choose" &&
                                 !(open && data.sharingAllowed))
-                                ? "Only your Bots use it."
+                                ? t(
+                                    "Seuls vos collègues IA l'utilisent.",
+                                    "Only your Bots use it.",
+                                  )
                                 : mode === "choose"
-                                  ? "Every Bot may use it."
+                                  ? t(
+                                      "Tous les collègues IA peuvent l'utiliser.",
+                                      "Every Bot may use it.",
+                                    )
                                   : null,
                               skill.description,
                             ]
@@ -303,11 +363,14 @@ export function LearningSharing() {
                           <>
                             {needsAdmin && skill.sharing === "requested" ? (
                               <span className="text-muted-foreground text-sm">
-                                Asked to share
+                                {t("Partage demandé", "Asked to share")}
                               </span>
                             ) : null}
                             <Switch
-                              aria-label={`Open ${skillTitle(skill.name, skill.description)} to everyone`}
+                              aria-label={t(
+                                `Ouvrir ${skillTitle(skill.name, skill.description)} à tous`,
+                                `Open ${skillTitle(skill.name, skill.description)} to everyone`,
+                              )}
                               checked={open}
                               // An open Skill can always be closed; opening one waits for an admin.
                               disabled={
@@ -340,7 +403,7 @@ export function LearningSharing() {
                           </>
                         ) : skill.sharing === "requested" ? (
                           <span className="text-muted-foreground text-sm">
-                            Asked to share
+                            {t("Partage demandé", "Asked to share")}
                           </span>
                         ) : (
                           <Button
@@ -350,7 +413,7 @@ export function LearningSharing() {
                             type="button"
                             variant="outline"
                           >
-                            Ask to share
+                            {t("Demander le partage", "Ask to share")}
                           </Button>
                         )}
                       </ItemActions>

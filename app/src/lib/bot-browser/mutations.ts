@@ -13,6 +13,7 @@ import {
   sendNarrationTo,
 } from "@/lib/browser/mutations";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { botBrowserKeys } from "./queries";
 
 /*
@@ -52,7 +53,10 @@ export function startBotBrowserRecordingMutationOptions(
             title: variables.title,
             ...(variables.language ? { language: variables.language } : {}),
           },
-          fallback: "Couldn't start recording. Try again.",
+          fallback: t(
+            "Impossible de démarrer l'enregistrement. Réessayez.",
+            "Couldn't start recording. Try again.",
+          ),
         })
       ).json(),
     onSuccess: () => invalidateBotBrowser(queryClient, botId),
@@ -74,7 +78,10 @@ export function stopBotBrowserRecordingMutationOptions(
         await client(botBrowserApiPaths.recording(botId), {
           method: "POST",
           body: { action: "stop" },
-          fallback: "Couldn't stop recording. Try again.",
+          fallback: t(
+            "Impossible d'arrêter l'enregistrement. Réessayez.",
+            "Couldn't stop recording. Try again.",
+          ),
         })
       ).json(),
     onSettled: () => invalidateBotBrowser(queryClient, botId),
@@ -94,7 +101,10 @@ export function botBrowserTabsMutationOptions(
         await client(botBrowserApiPaths.tabs(botId), {
           method: "POST",
           body: request,
-          fallback: "Couldn't change the tabs. Try again.",
+          fallback: t(
+            "Impossible de modifier les onglets. Réessayez.",
+            "Couldn't change the tabs. Try again.",
+          ),
         })
       ).json(),
     onSuccess: () => invalidateBotBrowser(queryClient, botId),
@@ -114,7 +124,10 @@ export function navigateBotBrowserMutationOptions(
         await client(botBrowserApiPaths.navigate(botId), {
           method: "POST",
           body: request,
-          fallback: "Couldn't open that page. Try again.",
+          fallback: t(
+            "Impossible d'ouvrir cette page. Réessayez.",
+            "Couldn't open that page. Try again.",
+          ),
         })
       ).json(),
     onSuccess: () => invalidateBotBrowser(queryClient, botId),
@@ -134,7 +147,10 @@ export function clearBotBrowserMutationOptions(
       (
         await client(botBrowserApiPaths.clear(botId), {
           method: "POST",
-          fallback: "Couldn't clear the browser. Try again.",
+          fallback: t(
+            "Impossible de vider le navigateur. Réessayez.",
+            "Couldn't clear the browser. Try again.",
+          ),
         })
       ).json(),
     onSettled: () => invalidateBotBrowser(queryClient, botId),

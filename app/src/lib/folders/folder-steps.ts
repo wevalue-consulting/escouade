@@ -1,5 +1,6 @@
 import { inFolder, ownToolSubject } from "@openbot/shared/tool-name";
 import { createContext } from "react";
+import { t } from "@/lib/i18n";
 
 /**
  * A Bot's steps on folders on the person's computer (`host_*` tools), as a person reads them.
@@ -108,9 +109,22 @@ export function folderStepBody(
     const names = listing.folders.map((folder) => folder.name);
     return [
       names.length > 0
-        ? `Folders it can read: ${names.join(", ")}.`
-        : "No folders are shared with this Bot.",
-      ...(listing.connected ? [] : ["OpenBot Desktop isn't running."]),
+        ? t(
+            `Dossiers qu'il peut lire : ${names.join(", ")}.`,
+            `Folders it can read: ${names.join(", ")}.`,
+          )
+        : t(
+            "Aucun dossier n'est partagé avec ce collègue IA.",
+            "No folders are shared with this Bot.",
+          ),
+      ...(listing.connected
+        ? []
+        : [
+            t(
+              "L'application de bureau Escouade n'est pas lancée.",
+              "OpenBot Desktop isn't running.",
+            ),
+          ]),
     ].join(" ");
   }
   const trimmed = body.trim();

@@ -2,6 +2,7 @@ import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { clearActivity } from "./activity";
 import { type ActionPolicy, computerKeys } from "./queries";
 
@@ -15,6 +16,12 @@ const PAST: Record<ComputerAction, string> = {
   stop: "stopped",
   reset: "reset",
   update: "updated",
+};
+
+const PAST_FR: Record<ComputerAction, string> = {
+  stop: "d'arrêter",
+  reset: "de réinitialiser",
+  update: "de mettre à jour",
 };
 
 function invalidateComputers(queryClient: QueryClient) {
@@ -84,7 +91,10 @@ export function setComputerStateMutationOptions(queryClient: QueryClient) {
           computer: variables.computer,
           ...(variables.botId ? { botId: variables.botId } : {}),
         },
-        fallback: `The computer could not be ${PAST[variables.action]}.`,
+        fallback: t(
+          `Impossible ${PAST_FR[variables.action]} l'ordinateur.`,
+          `The computer could not be ${PAST[variables.action]}.`,
+        ),
       });
     },
     /** A reset deletes the profile those commands ran on; a stop keeps it, so only reset forgets. */
@@ -118,7 +128,10 @@ export function saveActionPolicyMutationOptions(queryClient: QueryClient) {
       client("/api/computers/policy", "policy", {
         method: "PUT",
         body: next,
-        fallback: "The boundary could not be saved.",
+        fallback: t(
+          "Impossible d'enregistrer les règles d'action.",
+          "The boundary could not be saved.",
+        ),
       }),
     onSuccess: () => invalidateComputers(queryClient),
   });

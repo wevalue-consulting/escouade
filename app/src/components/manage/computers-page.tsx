@@ -52,6 +52,7 @@ import {
   computerFleetQueryOptions,
 } from "@/lib/computers/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { intlLocale, plural, t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
 
 /** One row's identity: the computer, and on a shared computer the Bot's seat on it. */
@@ -117,7 +118,10 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
    * instead, because the top of this page is a long scroll away from them.
    */
   const problem = fleet.error
-    ? "Couldn't load the computers. Reload the page."
+    ? t(
+        "Impossible de charger les ordinateurs. Rechargez la page.",
+        "Couldn't load the computers. Reload the page.",
+      )
     : null;
   const hostProblem = hostAccess.error
     ? hostAccess.error.message
@@ -154,61 +158,104 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
    */
   const titleOf = (computer: ComputerProfile): string => {
     if (isOwnBrowser(computer)) {
-      if (personal) return "Your OpenBot browser";
+      if (personal)
+        return t("Votre navigateur Escouade", "Your OpenBot browser");
       const owner = computer.person?.name ?? computer.person?.email;
       return owner
-        ? `${owner}'s OpenBot browser`
-        : "A person's OpenBot browser";
+        ? t(`Le navigateur Escouade de ${owner}`, `${owner}'s OpenBot browser`)
+        : t(
+            "Le navigateur Escouade d'une personne",
+            "A person's OpenBot browser",
+          );
     }
     // One person, so a row is one of their Bots.
-    if (personal) return computer.botId ? nameFor(computer.botId) : "Computer";
+    if (personal)
+      return computer.botId
+        ? nameFor(computer.botId)
+        : t("Ordinateur", "Computer");
     const person =
       computer.person?.name ?? computer.person?.email ?? computer.personId;
     if (computer.kind === "person") {
       return computer.botId
         ? `${person} · ${nameFor(computer.botId)}`
-        : `${person}'s computer`;
+        : t(`L'ordinateur de ${person}`, `${person}'s computer`);
     }
     return computer.botId ? nameFor(computer.botId) : computer.computer;
   };
 
   /** What a row carries, said once before its state. */
   const scopeOf = (computer: ComputerProfile): string => {
-    if (isOwnBrowser(computer)) return "Their own browser for Teach a Bot";
+    if (isOwnBrowser(computer))
+      return t(
+        "Son propre navigateur pour « Former un collègue IA »",
+        "Their own browser for Teach a Bot",
+      );
     if (computer.kind === "person") {
       return computer.botId
-        ? "This person's profile and folder for this Bot"
-        : "Runs every Bot this person uses";
+        ? t(
+            "Le profil et le dossier de cette personne pour ce collègue IA",
+            "This person's profile and folder for this Bot",
+          )
+        : t(
+            "Fait tourner tous les collègues IA qu'utilise cette personne",
+            "Runs every Bot this person uses",
+          );
     }
     return isolation === "shared"
-      ? "This Bot's profile from before each person had their own"
-      : "Isolated: a computer of its own, shared by everyone who uses it";
+      ? t(
+          "Le profil de ce collègue IA d'avant que chaque personne ait le sien",
+          "This Bot's profile from before each person had their own",
+        )
+      : t(
+          "Isolé : un ordinateur à lui, partagé par toutes les personnes qui l'utilisent",
+          "Isolated: a computer of its own, shared by everyone who uses it",
+        );
   };
 
   /** Whether its browser runs, and when it starts again. */
   const stateOf = (computer: ComputerProfile): string => {
     const since = computer.running
-      ? `Browser running since ${new Date(computer.startedAt ?? "").toLocaleTimeString()}`
-      : "No browser running";
+      ? t(
+          `Navigateur ouvert depuis ${new Date(computer.startedAt ?? "").toLocaleTimeString(intlLocale())}`,
+          `Browser running since ${new Date(computer.startedAt ?? "").toLocaleTimeString(intlLocale())}`,
+        )
+      : t("Aucun navigateur ouvert", "No browser running");
     if (!isOwnBrowser(computer))
       return computer.running
         ? since
-        : `${since}. It starts when the Bot next needs it.`;
+        : t(
+            `${since}. Il démarre la prochaine fois que le collègue IA en a besoin.`,
+            `${since}. It starts when the Bot next needs it.`,
+          );
     // In the team edition the row already says it is that person's browser for Teach a Bot.
     if (!personal) return since;
     return computer.running
-      ? `${since}. You record in it with Teach a Bot.`
-      : `${since}. It opens when you record with Teach a Bot.`;
+      ? t(
+          `${since}. Vous y enregistrez avec « Former un collègue IA ».`,
+          `${since}. You record in it with Teach a Bot.`,
+        )
+      : t(
+          `${since}. Il s'ouvre quand vous enregistrez avec « Former un collègue IA ».`,
+          `${since}. It opens when you record with Teach a Bot.`,
+        );
   };
 
   return (
     <PageShell
       description={
         personal
-          ? "Your Bots share one computer. Each Bot keeps its own browser profile there, which keeps it signed in. A command one Bot runs can still read another Bot's files."
-          : "Each person's computer, and each isolated Bot's. Every Bot keeps its own browser profile on it, which keeps that Bot signed in. Resetting a computer signs every Bot on it out of everything."
+          ? t(
+              "Vos collègues IA partagent un ordinateur. Chacun y garde son propre profil de navigateur, ce qui le garde connecté. Une commande lancée par un collègue IA peut tout de même lire les fichiers d'un autre.",
+              "Your Bots share one computer. Each Bot keeps its own browser profile there, which keeps it signed in. A command one Bot runs can still read another Bot's files.",
+            )
+          : t(
+              "L'ordinateur de chaque personne, et celui de chaque collègue IA isolé. Chaque collègue IA y garde son propre profil de navigateur, ce qui le garde connecté. Réinitialiser un ordinateur déconnecte de tout chaque collègue IA qui s'y trouve.",
+              "Each person's computer, and each isolated Bot's. Every Bot keeps its own browser profile on it, which keeps that Bot signed in. Resetting a computer signs every Bot on it out of everything.",
+            )
       }
-      title={personal ? "Computer" : "Computers"}
+      title={
+        personal ? t("Ordinateur", "Computer") : t("Ordinateurs", "Computers")
+      }
     >
       {problem ? (
         <p
@@ -222,20 +269,27 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
       {personal ? null : isolation === "shared" ? (
         <p className="mt-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
           <span className="font-medium">
-            Every person's Bots run on one computer.
+            {t(
+              "Les collègues IA de toutes les personnes tournent sur un seul ordinateur.",
+              "Every person's Bots run on one computer.",
+            )}
           </span>{" "}
-          Each person keeps their own browser profile and folder for each Bot,
-          so logins aren't shared. A command one Bot runs can still read
-          another's files. Set <code>COMPUTER_SUPERVISOR_URL</code> to give each
-          person a computer of their own.
+          {t(
+            "Chaque personne garde son propre profil de navigateur et son dossier pour chaque collègue IA : les connexions ne sont pas partagées. Une commande lancée par un collègue IA peut tout de même lire les fichiers d'un autre. Définissez ",
+            "Each person keeps their own browser profile and folder for each Bot, so logins aren't shared. A command one Bot runs can still read another's files. Set ",
+          )}
+          <code>COMPUTER_SUPERVISOR_URL</code>
+          {t(
+            " pour donner à chaque personne son propre ordinateur.",
+            " to give each person a computer of their own.",
+          )}
         </p>
       ) : isolation === "per-person" ? (
         <p className="mt-4 rounded-md border border-border bg-muted/40 px-3 py-2 text-muted-foreground text-sm">
-          Each person has their own computer, and every Bot they use runs on it,
-          public Bots made by other people included. Each Bot keeps its own
-          browser profile and folder there, but a command one Bot runs can reach
-          anything else on that person's computer. An isolated Bot has a
-          computer of its own.
+          {t(
+            "Chaque personne a son propre ordinateur, sur lequel tournent tous les collègues IA qu'elle utilise, y compris les collègues IA publics créés par d'autres. Chaque collègue IA y garde son propre profil de navigateur et son dossier, mais une commande lancée par un collègue IA peut atteindre tout le reste de l'ordinateur de cette personne. Un collègue IA isolé a son propre ordinateur.",
+            "Each person has their own computer, and every Bot they use runs on it, public Bots made by other people included. Each Bot keeps its own browser profile and folder there, but a command one Bot runs can reach anything else on that person's computer. An isolated Bot has a computer of its own.",
+          )}
         </p>
       ) : null}
 
@@ -267,7 +321,9 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
 
       <PageSection
         title={
-          personal ? "Your Bots' browsers" : "Computers in this deployment"
+          personal
+            ? t("Les navigateurs de vos collègues IA", "Your Bots' browsers")
+            : t("Ordinateurs de ce déploiement", "Computers in this deployment")
         }
       >
         {setState.error ? (
@@ -279,15 +335,31 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
           </p>
         ) : null}
         {computers === null && problem ? (
-          <PageEmpty icon={IconAlertTriangle} title="Couldn't load the list" />
+          <PageEmpty
+            icon={IconAlertTriangle}
+            title={t(
+              "Impossible de charger la liste",
+              "Couldn't load the list",
+            )}
+          />
         ) : computers === null ? null : computers.length === 0 ? (
           <PageEmpty
             icon={IconDeviceDesktop}
-            title={personal ? "No browsers yet" : "No computers yet"}
+            title={
+              personal
+                ? t("Aucun navigateur pour l'instant", "No browsers yet")
+                : t("Aucun ordinateur pour l'instant", "No computers yet")
+            }
           >
             {personal
-              ? "One starts the first time a Bot opens a page."
-              : "One shows up the first time a Bot opens a page."}
+              ? t(
+                  "Un navigateur démarre la première fois qu'un collègue IA ouvre une page.",
+                  "One starts the first time a Bot opens a page.",
+                )
+              : t(
+                  "Un ordinateur apparaît la première fois qu'un collègue IA ouvre une page.",
+                  "One shows up the first time a Bot opens a page.",
+                )}
           </PageEmpty>
         ) : (
           <PageRows>
@@ -305,12 +377,17 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
                         ? null
                         : ` · ${
                             computer.egress === undefined
-                              ? "Egress not reported"
+                              ? t("Sortie non signalée", "Egress not reported")
                               : computer.egress === null
-                                ? "Leaves directly"
-                                : `Leaves through ${computer.egress}`
+                                ? t("Sort directement", "Leaves directly")
+                                : t(
+                                    `Sort par ${computer.egress}`,
+                                    `Leaves through ${computer.egress}`,
+                                  )
                           }`}
-                      {computer.updateAvailable ? " · Update available" : ""}
+                      {computer.updateAvailable
+                        ? t(" · Mise à jour disponible", " · Update available")
+                        : ""}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
@@ -321,7 +398,7 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
                         size="sm"
                         variant="outline"
                       >
-                        Update computer
+                        {t("Mettre à jour l'ordinateur", "Update computer")}
                       </Button>
                     ) : null}
                     <Button
@@ -330,7 +407,9 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
                       size="sm"
                       variant="outline"
                     >
-                      {busy === rowId(computer) ? "Working…" : "Stop browser"}
+                      {busy === rowId(computer)
+                        ? t("En cours…", "Working…")
+                        : t("Arrêter le navigateur", "Stop browser")}
                     </Button>
                     {personal && isOwnBrowser(computer) ? (
                       <Button
@@ -341,7 +420,10 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
                         size="sm"
                         variant="outline"
                       >
-                        Clear browser data
+                        {t(
+                          "Effacer les données du navigateur",
+                          "Clear browser data",
+                        )}
                       </Button>
                     ) : (
                       <Button
@@ -350,7 +432,7 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
                         size="sm"
                         variant="outline"
                       >
-                        Reset
+                        {t("Réinitialiser", "Reset")}
                       </Button>
                     )}
                   </ItemActions>
@@ -379,17 +461,32 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
             <DialogTitle>
               {personal
                 ? confirming?.botId
-                  ? `Reset ${nameFor(confirming.botId)}'s browser?`
-                  : "Reset the computer?"
-                : `Reset ${confirming ? titleOf(confirming) : ""}?`}
+                  ? t(
+                      `Réinitialiser le navigateur de ${nameFor(confirming.botId)} ?`,
+                      `Reset ${nameFor(confirming.botId)}'s browser?`,
+                    )
+                  : t("Réinitialiser l'ordinateur ?", "Reset the computer?")
+                : t(
+                    `Réinitialiser ${confirming ? titleOf(confirming) : ""} ?`,
+                    `Reset ${confirming ? titleOf(confirming) : ""}?`,
+                  )}
             </DialogTitle>
             <DialogDescription>
               {confirming?.kind === "person" && !confirming.botId
-                ? "Every Bot's profile on this person's computer is deleted. Each is signed out of every service and starts clean."
+                ? t(
+                    "Le profil de chaque collègue IA sur l'ordinateur de cette personne est supprimé. Chacun est déconnecté de tous les services et repart de zéro.",
+                    "Every Bot's profile on this person's computer is deleted. Each is signed out of every service and starts clean.",
+                  )
                 : confirming && isOwnBrowser(confirming)
-                  ? "Its profile is deleted. The person is signed out of every site they signed in to in it."
-                  : "Its profile is deleted. The Bot is signed out of every service and starts clean."}{" "}
-              You can't undo this.
+                  ? t(
+                      "Son profil est supprimé. La personne est déconnectée de tous les sites auxquels elle s'y était connectée.",
+                      "Its profile is deleted. The person is signed out of every site they signed in to in it.",
+                    )
+                  : t(
+                      "Son profil est supprimé. Le collègue IA est déconnecté de tous les services et repart de zéro.",
+                      "Its profile is deleted. The Bot is signed out of every service and starts clean.",
+                    )}{" "}
+              {t("Cette action est définitive.", "You can't undo this.")}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -398,7 +495,7 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
               size="sm"
               variant="ghost"
             >
-              Cancel
+              {t("Annuler", "Cancel")}
             </Button>
             <Button
               disabled={confirming !== null && busy === rowId(confirming)}
@@ -409,8 +506,8 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
               variant="destructive"
             >
               {confirming !== null && busy === rowId(confirming)
-                ? "Resetting…"
-                : "Reset it"}
+                ? t("Réinitialisation…", "Resetting…")
+                : t("Réinitialiser", "Reset it")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -431,12 +528,16 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              Update {confirmingUpdate ? titleOf(confirmingUpdate) : ""}?
+              {t(
+                `Mettre à jour ${confirmingUpdate ? titleOf(confirmingUpdate) : ""} ?`,
+                `Update ${confirmingUpdate ? titleOf(confirmingUpdate) : ""}?`,
+              )}
             </DialogTitle>
             <DialogDescription>
-              It moves to the computer image {paths.deploymentName} now runs.
-              Its files and sign-ins are kept. If it's running, it restarts and
-              stops what it's doing.
+              {t(
+                `Il passe à l'image d'ordinateur qu'utilise désormais ${paths.deploymentName}. Ses fichiers et ses connexions sont conservés. S'il est en marche, il redémarre et interrompt ce qu'il fait.`,
+                `It moves to the computer image ${paths.deploymentName} now runs. Its files and sign-ins are kept. If it's running, it restarts and stops what it's doing.`,
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -445,7 +546,7 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
               size="sm"
               variant="ghost"
             >
-              Cancel
+              {t("Annuler", "Cancel")}
             </Button>
             <Button
               disabled={
@@ -457,8 +558,8 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
               size="sm"
             >
               {confirmingUpdate !== null && busy === rowId(confirmingUpdate)
-                ? "Updating…"
-                : "Update it"}
+                ? t("Mise à jour…", "Updating…")
+                : t("Mettre à jour", "Update it")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -466,16 +567,28 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
 
       {personal ? (
         <p className="mt-4 text-muted-foreground text-sm">
-          <strong>Stop browser</strong> closes a browser and keeps its sign-ins.
-          It starts again the next time it's needed. <strong>Reset</strong>{" "}
-          deletes a Bot's browser profile and signs it out of everything.{" "}
+          <strong>{t("Arrêter le navigateur", "Stop browser")}</strong>
+          {t(
+            " ferme un navigateur et conserve ses connexions. Il redémarre la prochaine fois qu'on en a besoin. ",
+            " closes a browser and keeps its sign-ins. It starts again the next time it's needed. ",
+          )}
+          <strong>{t("Réinitialiser", "Reset")}</strong>{" "}
+          {t(
+            "supprime le profil de navigateur d'un collègue IA et le déconnecte de tout.",
+            "deletes a Bot's browser profile and signs it out of everything.",
+          )}{" "}
           {computers?.some(isOwnBrowser) ? (
             <>
-              <strong>Clear browser data</strong> does the same for your OpenBot
-              browser.{" "}
+              <strong>
+                {t("Effacer les données du navigateur", "Clear browser data")}
+              </strong>
+              {t(
+                " fait de même pour votre navigateur Escouade.",
+                " does the same for your OpenBot browser.",
+              )}{" "}
             </>
           ) : null}
-          Each shows in{" "}
+          {t("Chaque action apparaît dans", "Each shows in")}{" "}
           <Link className="underline" {...paths.audit()}>
             {paths.auditLabel}
           </Link>
@@ -483,12 +596,21 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
         </p>
       ) : (
         <p className="mt-4 text-muted-foreground text-sm">
-          <strong>Stop</strong> closes the computer's browsers and keeps their
-          logins. It starts again the next time a Bot needs it.{" "}
-          <strong>Reset</strong> deletes the profiles and signs every Bot on it
-          out of everything. <strong>Update computer</strong> shows when a
-          computer runs an older image. It moves the computer to the new one and
-          keeps its files and sign-ins. All three show in{" "}
+          <strong>{t("Arrêter", "Stop")}</strong>
+          {t(
+            " ferme les navigateurs de l'ordinateur et conserve leurs connexions. Il redémarre la prochaine fois qu'un collègue IA en a besoin.",
+            " closes the computer's browsers and keeps their logins. It starts again the next time a Bot needs it.",
+          )}{" "}
+          <strong>{t("Réinitialiser", "Reset")}</strong>
+          {t(
+            " supprime les profils et déconnecte de tout chaque collègue IA qui s'y trouve. ",
+            " deletes the profiles and signs every Bot on it out of everything. ",
+          )}
+          <strong>{t("Mettre à jour l'ordinateur", "Update computer")}</strong>
+          {t(
+            " apparaît quand un ordinateur utilise une image plus ancienne. L'ordinateur passe à la nouvelle et conserve ses fichiers et ses connexions. Les trois actions apparaissent dans",
+            " shows when a computer runs an older image. It moves the computer to the new one and keeps its files and sign-ins. All three show in",
+          )}{" "}
           <Link className="underline" {...paths.audit()}>
             {paths.auditLabel}
           </Link>
@@ -552,8 +674,11 @@ function HostFoldersSection({
 
   return (
     <PageSection
-      description="Choose folders a Bot can read on this computer. The desktop app asks before each edit or command. Access ends when you stop OpenBot."
-      title="Folders on this computer"
+      description={t(
+        "Choisissez les dossiers qu'un collègue IA peut lire sur cet ordinateur. L'application de bureau demande avant chaque modification ou commande. L'accès prend fin quand vous arrêtez Escouade.",
+        "Choose folders a Bot can read on this computer. The desktop app asks before each edit or command. Access ends when you stop OpenBot.",
+      )}
+      title={t("Dossiers de cet ordinateur", "Folders on this computer")}
     >
       {problem ? (
         <p
@@ -566,19 +691,35 @@ function HostFoldersSection({
 
       {desktop && !connected && !loading ? (
         <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
-          The desktop app is offline. Open it to approve folders or run
-          commands.
+          {t(
+            "L'application de bureau est hors ligne. Ouvrez-la pour valider des dossiers ou lancer des commandes.",
+            "The desktop app is offline. Open it to approve folders or run commands.",
+          )}
         </p>
       ) : null}
 
       {loading ? null : !desktop ? (
-        <PageEmpty icon={IconDeviceDesktop} title="Needs OpenBot Desktop">
-          This OpenBot isn't running in the desktop app. Use OpenBot Desktop to
-          let Bots read folders on this computer.
+        <PageEmpty
+          icon={IconDeviceDesktop}
+          title={t(
+            "Nécessite l'application de bureau Escouade",
+            "Needs OpenBot Desktop",
+          )}
+        >
+          {t(
+            "Ce déploiement d'Escouade ne tourne pas dans l'application de bureau. Utilisez l'application de bureau Escouade pour permettre aux collègues IA de lire des dossiers sur cet ordinateur.",
+            "This OpenBot isn't running in the desktop app. Use OpenBot Desktop to let Bots read folders on this computer.",
+          )}
         </PageEmpty>
       ) : botIds.length === 0 ? (
-        <PageEmpty icon={IconBolt} title="No Bots yet">
-          Create one, then choose its folders.
+        <PageEmpty
+          icon={IconBolt}
+          title={t("Aucun collègue IA pour l'instant", "No Bots yet")}
+        >
+          {t(
+            "Créez-en un, puis choisissez ses dossiers.",
+            "Create one, then choose its folders.",
+          )}
         </PageEmpty>
       ) : (
         <PageRows>
@@ -606,7 +747,9 @@ function HostFoldersSection({
                     size="sm"
                     variant="outline"
                   >
-                    {requestingBotId === botId ? "Waiting…" : "Choose folder"}
+                    {requestingBotId === botId
+                      ? t("En attente…", "Waiting…")
+                      : t("Choisir un dossier", "Choose folder")}
                   </Button>
                 </ItemActions>
               </Item>
@@ -619,8 +762,10 @@ function HostFoldersSection({
       {desktop ? (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-muted-foreground text-sm">
           <p>
-            Folders are read-only. When a Bot needs to write, the desktop app
-            asks you first.
+            {t(
+              "Les dossiers sont en lecture seule. Quand un collègue IA doit écrire, l'application de bureau vous le demande d'abord.",
+              "Folders are read-only. When a Bot needs to write, the desktop app asks you first.",
+            )}
           </p>
           <div className="flex items-center gap-3">
             <Button
@@ -629,10 +774,12 @@ function HostFoldersSection({
               size="sm"
               variant="outline"
             >
-              {stopping ? "Stopping…" : "Stop folder access"}
+              {stopping
+                ? t("Arrêt…", "Stopping…")
+                : t("Arrêter l'accès aux dossiers", "Stop folder access")}
             </Button>
             <Link className="underline" {...paths.audit()}>
-              Open {paths.auditLabel}
+              {t(`Ouvrir ${paths.auditLabel}`, `Open ${paths.auditLabel}`)}
             </Link>
           </div>
         </div>
@@ -674,8 +821,11 @@ function FolderGrantList({
             <p className="truncate font-medium text-sm">{grant.displayName}</p>
             <p className="text-muted-foreground text-xs">
               {personal
-                ? "Read-only"
-                : `Approved by ${ownerLabel(grant)} · Read-only`}
+                ? t("Lecture seule", "Read-only")
+                : t(
+                    `Validé par ${ownerLabel(grant)} · Lecture seule`,
+                    `Approved by ${ownerLabel(grant)} · Read-only`,
+                  )}
             </p>
           </div>
           <Button
@@ -684,7 +834,9 @@ function FolderGrantList({
             size="sm"
             variant="ghost"
           >
-            {revokingGrantId === grant.id ? "Revoking…" : "Revoke"}
+            {revokingGrantId === grant.id
+              ? t("Révocation…", "Revoking…")
+              : t("Révoquer", "Revoke")}
           </Button>
         </div>
       ))}
@@ -711,17 +863,33 @@ function summaryFor(
   const waiting = pending.filter((request) => request.botId === botId).length;
   const parts = [];
   if (active > 0)
-    parts.push(`${active} read-only ${active === 1 ? "folder" : "folders"}`);
+    parts.push(
+      t(
+        `${active} ${plural(active, "dossier", "dossiers")} en lecture seule`,
+        `${active} read-only ${active === 1 ? "folder" : "folders"}`,
+      ),
+    );
   if (waiting > 0)
-    parts.push(`${waiting} pending ${waiting === 1 ? "request" : "requests"}`);
-  return parts.length > 0 ? parts.join(" · ") : "No folders approved.";
+    parts.push(
+      t(
+        `${waiting} ${plural(waiting, "demande", "demandes")} en attente`,
+        `${waiting} pending ${waiting === 1 ? "request" : "requests"}`,
+      ),
+    );
+  return parts.length > 0
+    ? parts.join(" · ")
+    : t("Aucun dossier validé.", "No folders approved.");
 }
 
 /** The Bot id Stop folder access is addressed to: every Bot at once. */
 const ALL_BOTS = "*";
 
 function ownerLabel(grant: { ownerName?: string; ownerEmail?: string }) {
-  return grant.ownerName ?? grant.ownerEmail ?? "the desktop owner";
+  return (
+    grant.ownerName ??
+    grant.ownerEmail ??
+    t("le propriétaire de l'ordinateur", "the desktop owner")
+  );
 }
 
 /**
@@ -738,30 +906,48 @@ function pendingSentence(
 ): string {
   switch (request.kind) {
     case "list_files":
-      return "Listing files.";
+      return t("Liste des fichiers en cours.", "Listing files.");
     case "read_file":
-      return "Reading a file.";
+      return t("Lecture d'un fichier en cours.", "Reading a file.");
     case "cancel":
     case "stop":
-      return "Stopping folder work.";
+      return t("Arrêt du travail sur les dossiers.", "Stopping folder work.");
   }
   if (personal) {
     switch (request.kind) {
       case "write_file":
-        return "A file change is waiting for you. OpenBot Desktop is asking you in a window.";
+        return t(
+          "Une modification de fichier attend votre réponse. L'application de bureau Escouade vous la demande dans une fenêtre.",
+          "A file change is waiting for you. OpenBot Desktop is asking you in a window.",
+        );
       case "run_command":
-        return "A command is waiting for you or still running. OpenBot Desktop asks you in a window.";
+        return t(
+          "Une commande attend votre réponse ou est encore en cours. L'application de bureau Escouade vous la demande dans une fenêtre.",
+          "A command is waiting for you or still running. OpenBot Desktop asks you in a window.",
+        );
       default:
-        return "Folder access is waiting for you. OpenBot Desktop is asking you in a window.";
+        return t(
+          "Un accès à un dossier attend votre réponse. L'application de bureau Escouade vous le demande dans une fenêtre.",
+          "Folder access is waiting for you. OpenBot Desktop is asking you in a window.",
+        );
     }
   }
   const owner = ownerLabel(request);
   switch (request.kind) {
     case "write_file":
-      return `File change waiting for approval from ${owner}, or to finish.`;
+      return t(
+        `Modification de fichier en attente de validation par ${owner}, ou de sa fin.`,
+        `File change waiting for approval from ${owner}, or to finish.`,
+      );
     case "run_command":
-      return `Command waiting for approval from ${owner}, or to finish.`;
+      return t(
+        `Commande en attente de validation par ${owner}, ou de sa fin.`,
+        `Command waiting for approval from ${owner}, or to finish.`,
+      );
     default:
-      return `Folder access waiting for approval from ${owner}.`;
+      return t(
+        `Accès au dossier en attente de validation par ${owner}.`,
+        `Folder access waiting for approval from ${owner}.`,
+      );
   }
 }

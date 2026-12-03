@@ -1,4 +1,4 @@
-import { IconMoon } from "@tabler/icons-react";
+import { IconLanguage, IconMoon } from "@tabler/icons-react";
 import { createFileRoute } from "@tanstack/react-router";
 import React from "react";
 import {
@@ -20,9 +20,17 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { formatHotkey, HOTKEYS } from "@/lib/hotkeys/hotkeys";
+import { chooseLocale, LOCALES, type Locale, locale, t } from "@/lib/i18n";
 import { SkinPicker } from "@/skins/skin-picker";
 
 export const Route = createFileRoute("/_authed/settings/")({
@@ -42,14 +50,17 @@ function RouteComponent() {
    */
   return (
     <PageShell
-      description="Set your name, how OpenBot looks, and the instructions every Bot follows."
-      title="General"
+      description={t(
+        "Votre nom, l'apparence d'Escouade et les consignes que suit chaque collègue IA.",
+        "Set your name, how OpenBot looks, and the instructions every Bot follows.",
+      )}
+      title={t("Général", "General")}
     >
       {/*
        * What OpenBot and every Bot know of the person, first: their name and how they want things done. Both are free
        * text, so both are a summary that opens a dialog.
        */}
-      <PageSection title="About you">
+      <PageSection title={t("À propos de vous", "About you")}>
         <PageRows>
           <NameRow />
           <Separator />
@@ -60,26 +71,31 @@ function RouteComponent() {
       <AiModelSection />
       {/* Only in OpenBot Desktop, which sends usage data and keeps this choice. */}
       <UsageDataSection />
-      <PageSection title="Appearance">
+      <PageSection title={t("Apparence", "Appearance")}>
         <PageRows>
           <Item size="sm">
             <ItemMedia variant="icon">
               <IconMoon />
             </ItemMedia>
             <ItemContent>
-              <ItemTitle>Dark theme</ItemTitle>
+              <ItemTitle>{t("Thème sombre", "Dark theme")}</ItemTitle>
               <ItemDescription>
-                Use the dark appearance across OpenBot.
+                {t(
+                  "Utiliser l'apparence sombre dans tout Escouade.",
+                  "Use the dark appearance across OpenBot.",
+                )}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
               <Switch
-                aria-label="Dark theme"
+                aria-label={t("Thème sombre", "Dark theme")}
                 checked={dark}
                 onCheckedChange={setDark}
               />
             </ItemActions>
           </Item>
+          <Separator />
+          <LanguageRow />
           <Separator />
           <SkinPicker />
         </PageRows>
@@ -90,7 +106,7 @@ function RouteComponent() {
        * actually do rather than what somebody remembered they did. Read-only on purpose: these
        * are not rebindable, and a row with nothing to click says so by having nothing to click.
        */}
-      <PageSection title="Keyboard shortcuts">
+      <PageSection title={t("Raccourcis clavier", "Keyboard shortcuts")}>
         <PageRows>
           {HOTKEYS.map((hotkey, index) => (
             <React.Fragment key={hotkey.id}>
@@ -118,5 +134,55 @@ function RouteComponent() {
         </PageRows>
       </PageSection>
     </PageShell>
+  );
+}
+
+/** Each language is named in itself, so a person who cannot read the current one still finds theirs. */
+const LANGUAGE_NAMES: Record<Locale, string> = {
+  fr: "Français",
+  en: "English",
+};
+
+/**
+ * The interface language. It is kept in this browser only, and choosing one reloads the page so
+ * every text is drawn in it from the start.
+ */
+function LanguageRow() {
+  const current = locale();
+  return (
+    <Item size="sm">
+      <ItemMedia variant="icon">
+        <IconLanguage />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>{t("Langue", "Language")}</ItemTitle>
+        <ItemDescription>
+          {t(
+            "La langue de l'interface dans ce navigateur. Changer de langue recharge la page.",
+            "The interface language in this browser. Changing it reloads the page.",
+          )}
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <Select
+          value={current}
+          onValueChange={(value) => {
+            const next = LOCALES.find((known) => known === value);
+            if (next && next !== current) chooseLocale(next);
+          }}
+        >
+          <SelectTrigger aria-label={t("Langue", "Language")}>
+            <SelectValue>{LANGUAGE_NAMES[current]}</SelectValue>
+          </SelectTrigger>
+          <SelectContent align="end">
+            {LOCALES.map((id) => (
+              <SelectItem key={id} lang={id} value={id}>
+                {LANGUAGE_NAMES[id]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </ItemActions>
+    </Item>
   );
 }

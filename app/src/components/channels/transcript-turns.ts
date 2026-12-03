@@ -1,4 +1,5 @@
 import { readFiring } from "@/lib/channels/routine-firing";
+import { plural } from "@/lib/i18n";
 import type { TranscriptItem } from "./tool-activity";
 
 /**
@@ -91,7 +92,7 @@ export function turnsOf(items: readonly TranscriptItem[]): Turn[] {
       } else if (item.kind === "attachments") {
         files += item.attachments.length;
         if (current.prompt === "") {
-          current.prompt = files === 1 ? "1 file" : `${files} files`;
+          current.prompt = `${files} ${plural(files, "fichier", "fichiers", "file", "files")}`;
         }
       }
     } else if (

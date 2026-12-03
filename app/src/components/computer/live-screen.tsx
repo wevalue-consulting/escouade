@@ -14,6 +14,7 @@ import {
   type ScreenSocket,
 } from "@/lib/computers/screen-connection";
 import { keyOf } from "@/lib/hotkeys/hotkeys";
+import { t } from "@/lib/i18n";
 import { socketUrl } from "@/lib/socket-url";
 import { currentPageVisible } from "./preview-visibility";
 import { pageCoordinates } from "./take-the-wheel";
@@ -145,7 +146,10 @@ export function LiveScreen({
   onProblem,
   onReconnecting,
   retryKey = 0,
-  label = "The Bot's screen. You have control. Click and type here.",
+  label = t(
+    "L'écran du collègue IA. Vous avez la main. Cliquez et tapez ici.",
+    "The Bot's screen. You have control. Click and type here.",
+  ),
   autoFocus = false,
   ref,
 }: Props) {
@@ -330,12 +334,21 @@ export function LiveScreen({
         return;
       }
       if (message.type === "error") {
-        onProblem?.(message.error ?? "Couldn't show the screen.");
+        onProblem?.(
+          message.error ??
+            t("Impossible d'afficher l'écran.", "Couldn't show the screen."),
+        );
         return;
       }
       // One input that did not land. The screen is still live, so it is said, not put over the screen.
       if (message.type === "input-error") {
-        setInputProblem(message.error ?? "That input didn't reach the page.");
+        setInputProblem(
+          message.error ??
+            t(
+              "Cette saisie n'a pas atteint la page.",
+              "That input didn't reach the page.",
+            ),
+        );
         return;
       }
       if (message.type !== "frame" || !message.data) return;
@@ -838,7 +851,11 @@ export function LiveScreen({
               tabIndex: 0,
             }
           : {})}
-        aria-label={driving ? label : "The Bot's screen, live"}
+        aria-label={
+          driving
+            ? label
+            : t("L'écran du collègue IA, en direct", "The Bot's screen, live")
+        }
         data-connected={connected}
       />
       {inputProblem ? (

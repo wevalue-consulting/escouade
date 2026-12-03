@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 /** A component authored in the browser, as the playground edits it. */
 export type SandboxedRecord = {
@@ -44,7 +45,10 @@ export function sandboxedListQueryOptions() {
     queryFn: async (): Promise<SandboxedRecord[]> => {
       return (
         (await client("/api/sandboxed", "components", {
-          fallback: "The playground's components could not be loaded.",
+          fallback: t(
+            "Impossible de charger les composants du bac d'essai.",
+            "The playground's components could not be loaded.",
+          ),
         })) ?? []
       );
     },
@@ -65,7 +69,10 @@ export function publishedSandboxedQueryOptions() {
     queryFn: async (): Promise<PublishedSandboxed[]> => {
       return (
         (await client("/api/sandboxed/published", "components", {
-          fallback: "The published components could not be loaded.",
+          fallback: t(
+            "Impossible de charger les composants publiés.",
+            "The published components could not be loaded.",
+          ),
         })) ?? []
       );
     },

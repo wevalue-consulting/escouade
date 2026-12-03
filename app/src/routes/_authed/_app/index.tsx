@@ -40,6 +40,7 @@ import {
 import { useStartChannel } from "@/lib/channels/start";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { editionOf } from "@/lib/edition-guard";
+import { locale, t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
 import { useAnyBotSkillCommands } from "@/lib/plugins/skill-commands";
 
@@ -155,7 +156,12 @@ function RouteComponent() {
         agentId = fallback?.id;
       }
       if (!agentId)
-        throw new Error("There's no Bot to send this to. Reload the page.");
+        throw new Error(
+          t(
+            "Aucun collègue IA ne peut recevoir ce message. Rechargez la page.",
+            "There's no Bot to send this to. Reload the page.",
+          ),
+        );
       await start(agentId, draft.text, undefined, pendingId);
     } catch (caught) {
       stashFailedStart({
@@ -163,7 +169,10 @@ function RouteComponent() {
         error:
           caught instanceof Error
             ? caught.message
-            : "Couldn't start the conversation. Try again.",
+            : t(
+                "Impossible de démarrer la conversation. Réessayez.",
+                "Couldn't start the conversation. Try again.",
+              ),
       });
       if (router.state.location.pathname === pendingStartPath(pendingId))
         await navigate({ replace: true, to: "/" });
@@ -239,7 +248,17 @@ function RouteComponent() {
             // Said out loud: a message that silently reaches somebody you did not choose is the
             // kind of surprise that costs trust the first time it happens.
             <p className="mt-2 w-full max-w-2xl text-xs text-muted-foreground text-center">
-              OpenBot picks the right Bot. Type <code>@</code> to choose one.
+              {locale() === "en" ? (
+                <>
+                  OpenBot picks the right Bot. Type <code>@</code> to choose
+                  one.
+                </>
+              ) : (
+                <>
+                  Escouade choisit le bon collègue IA. Tapez <code>@</code> pour
+                  en choisir un.
+                </>
+              )}
             </p>
           ) : null}
           {error ? (
@@ -261,8 +280,10 @@ function RouteComponent() {
               className="mt-2 w-full max-w-2xl text-sm text-destructive"
               role="alert"
             >
-              Couldn't load your Bots, so there's no one to send this to. Reload
-              the page.
+              {t(
+                "Impossible de charger vos collègues IA : personne ne peut recevoir ce message. Rechargez la page.",
+                "Couldn't load your Bots, so there's no one to send this to. Reload the page.",
+              )}
             </p>
           ) : null}
         </div>
@@ -275,7 +296,9 @@ function RouteComponent() {
         <div className="mt-10 w-full max-w-2xl">
           {loading || capabilities.isPending ? (
             <>
-              <h2 className="font-semibold text-base">Explore Bots</h2>
+              <h2 className="font-semibold text-base">
+                {t("Découvrir des collègues IA", "Explore Bots")}
+              </h2>
               <Skeleton className="mt-4 h-[140px]" />
             </>
           ) : explore?.length ? (
@@ -288,14 +311,14 @@ function RouteComponent() {
                   id="explore-agents-heading"
                   className="font-semibold text-base"
                 >
-                  Explore Bots
+                  {t("Découvrir des collègues IA", "Explore Bots")}
                 </h2>
                 {explore.length > EXPLORE_SHOWN ? (
                   <Link
                     className="text-muted-foreground text-sm hover:text-foreground"
                     to="/bots"
                   >
-                    All Bots
+                    {t("Tous les collègues IA", "All Bots")}
                   </Link>
                 ) : null}
               </div>
@@ -319,11 +342,16 @@ function RouteComponent() {
             // card there would say the opposite of what a populated composer beside it (still
             // working off that same, successfully loaded `agents`) proves.
             <>
-              <h2 className="font-semibold text-base">Explore Bots</h2>
+              <h2 className="font-semibold text-base">
+                {t("Découvrir des collègues IA", "Explore Bots")}
+              </h2>
               <Empty className="mt-4 h-[140px] border border-dashed border-destructive">
                 <EmptyHeader>
                   <EmptyTitle className="text-destructive">
-                    Couldn't load the Bots shared with you.
+                    {t(
+                      "Impossible de charger les collègues IA partagés avec vous.",
+                      "Couldn't load the Bots shared with you.",
+                    )}
                   </EmptyTitle>
                 </EmptyHeader>
               </Empty>
@@ -333,11 +361,16 @@ function RouteComponent() {
             // when it failed but `agents` is defined — a loaded, empty slice either way. Same
             // plain copy for both: an empty roster is a fact, not an error.
             <>
-              <h2 className="font-semibold text-base">Explore Bots</h2>
+              <h2 className="font-semibold text-base">
+                {t("Découvrir des collègues IA", "Explore Bots")}
+              </h2>
               <Empty className="mt-4 h-[140px] border border-dashed">
                 <EmptyHeader>
                   <EmptyTitle className="text-muted-foreground">
-                    Nobody has shared a Bot with you yet.
+                    {t(
+                      "Personne n’a encore partagé de collègue IA avec vous.",
+                      "Nobody has shared a Bot with you yet.",
+                    )}
                   </EmptyTitle>
                 </EmptyHeader>
               </Empty>

@@ -30,6 +30,7 @@ import {
   SidebarMenuItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
+import { t } from "@/lib/i18n";
 import { managePaths } from "@/lib/manage-paths";
 
 const appLinkOptions = { to: "/" } satisfies LinkOptions;
@@ -51,92 +52,95 @@ const GROUPS: {
   }[];
 }[] = [
   {
-    label: "What Bots can reach",
+    label: t(
+      "Ce que les collègues IA peuvent atteindre",
+      "What Bots can reach",
+    ),
     items: [
       {
-        title: "Credentials",
+        title: t("Identifiants", "Credentials"),
         icon: IconKey,
         linkOptions: { to: "/admin/credentials" },
       },
       {
-        title: "Boundaries",
+        title: t("Règles d'action", "Boundaries"),
         icon: IconShieldCheck,
         linkOptions: { to: "/admin/boundaries" },
       },
       {
-        title: "Approvals",
+        title: t("Validations", "Approvals"),
         icon: IconChecks,
         linkOptions: { to: "/admin/approvals" },
       },
       {
-        title: "Computers",
+        title: t("Ordinateurs", "Computers"),
         icon: IconDeviceDesktop,
         linkOptions: { to: "/admin/computers" },
       },
     ],
   },
   {
-    label: "What Bots can do",
+    label: t("Ce que les collègues IA peuvent faire", "What Bots can do"),
     items: [
       {
-        title: "Plugins",
+        title: t("Plugins", "Plugins"),
         icon: IconPuzzle,
         linkOptions: { to: "/admin/plugins" },
       },
       {
-        title: "Providers",
+        title: t("Fournisseurs", "Providers"),
         icon: IconBrain,
         linkOptions: { to: "/admin/providers" },
       },
       {
-        title: "Skills",
+        title: t("Compétences", "Skills"),
         icon: IconSlash,
         linkOptions: { to: "/admin/skills" },
       },
       {
-        title: "Automatic learning",
+        title: t("Apprentissage automatique", "Automatic learning"),
         icon: IconBulb,
         linkOptions: { to: "/admin/learning" },
       },
       {
-        title: "Check-ins",
+        title: t("Points de suivi", "Check-ins"),
         icon: IconRadar,
         linkOptions: { to: "/admin/proactive" },
       },
       {
-        title: "UI components",
+        title: t("Composants d'interface", "UI components"),
         icon: IconLayoutGrid,
         linkOptions: { to: "/admin/components" },
       },
       {
-        title: "Playground",
+        title: t("Banc d'essai", "Playground"),
         icon: IconCode,
         linkOptions: { to: "/admin/playground" },
       },
     ],
   },
   {
-    label: "Who can get in",
+    label: t("Qui peut entrer", "Who can get in"),
     items: [
       {
-        title: "People",
+        title: t("Personnes", "People"),
         icon: IconUsers,
         linkOptions: { to: "/admin/people" },
       },
       {
-        title: "Permissions",
+        title: t("Autorisations", "Permissions"),
         icon: IconLockAccess,
         linkOptions: { to: "/admin/permissions" },
       },
       {
-        title: "Identity providers",
+        title: t("Fournisseurs d'identité", "Identity providers"),
         icon: IconBuildingBank,
         linkOptions: { to: "/admin/identity-providers" },
       },
     ],
   },
   {
-    label: "What happened",
+    label: t("Ce qui s'est passé", "What happened"),
     items: [
       {
         title: managePaths("team").auditLabel,
@@ -144,7 +148,7 @@ const GROUPS: {
         linkOptions: { to: "/admin/audit" },
       },
       {
-        title: "What would happen",
+        title: t("Ce qui se passerait", "What would happen"),
         icon: IconZoomQuestion,
         linkOptions: { to: "/admin/what-if" },
       },
@@ -173,7 +177,7 @@ export function AdminSidebar({
               render={(props) => (
                 <Link {...appLinkOptions} {...props}>
                   <IconArrowLeft className="mr-2 h-4 w-4" />
-                  Back to app
+                  {t("Retour à l'application", "Back to app")}
                 </Link>
               )}
             />
@@ -196,7 +200,7 @@ export function AdminSidebar({
                     activeProps={{ className: "bg-foreground/5" }}
                     {...props}
                   >
-                    Overview
+                    {t("Vue d'ensemble", "Overview")}
                   </Link>
                 )}
               />

@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import type { GrantSetCheck } from "./translate";
 
 /** One action a change turns on or off, with what it does. */
@@ -65,7 +66,10 @@ export function appGrantsReplayQueryOptions(
           {
             method: "POST",
             body: { grants },
-            fallback: "Couldn't test these actions against recent activity.",
+            fallback: t(
+              "Impossible de tester ces actions sur l'activité récente.",
+              "Couldn't test these actions against recent activity.",
+            ),
           },
         )
       ).json(),

@@ -5,6 +5,7 @@ import { DemoOrb } from "@/components/onboarding/demo-orb";
 import { useSaveProfileName } from "@/components/settings/profile";
 import { Input } from "@/components/ui/input";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { t } from "@/lib/i18n";
 import { StepIntro } from "./onboarding-frame";
 import type { OnboardingStep } from "./onboarding-wizard";
 
@@ -39,7 +40,10 @@ export function useNameStep({
 
   return {
     id: "name",
-    title: "What should we call you?",
+    title: t(
+      "Comment souhaitez-vous être appelé ?",
+      "What should we call you?",
+    ),
     intro: () => (
       <StepIntro
         after={
@@ -53,7 +57,7 @@ export function useNameStep({
             }}
           >
             <label className="text-left" htmlFor={fieldId}>
-              Name
+              {t("Nom", "Name")}
             </label>
             <Input
               autoComplete="name"
@@ -75,17 +79,22 @@ export function useNameStep({
           </form>
         }
       >
-        <p>You can change your name later in Settings.</p>
+        <p>
+          {t(
+            "Vous pourrez modifier votre nom plus tard dans les Paramètres.",
+            "You can change your name later in Settings.",
+          )}
+        </p>
       </StepIntro>
     ),
     demo: () => <NameOrb finished={finished} size={128} />,
     demoFirst: true,
     primaryForm: formId,
     primaryLabel: finished
-      ? "All set"
+      ? t("C'est prêt", "All set")
       : save.isPending
-        ? "Saving…"
-        : "Get started",
+        ? t("Enregistrement…", "Saving…")
+        : t("Commencer", "Get started"),
     primaryDone: finished,
     primaryDisabled: !finished && (!name.trim() || save.isPending),
   };

@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 /** Small transport lifecycle shared by the live viewer and deterministic reconnect tests. */
 
 /** How every frame the computer sends starts: `JSON.stringify({ type: "frame", ... })`. */
@@ -62,7 +63,10 @@ export function connectScreen(options: Options) {
         options.onReconnecting?.(false);
         options.onProblem(
           options.disconnected ??
-            "The live screen is disconnected. Retry to reconnect.",
+            t(
+              "L'écran en direct est déconnecté. Réessayez pour le reconnecter.",
+              "The live screen is disconnected. Retry to reconnect.",
+            ),
         );
         return;
       }
@@ -113,7 +117,10 @@ export function connectScreen(options: Options) {
           options.onReady(false);
           options.onProblem(
             message.error ??
-              "This screen is open in another tab. Retry to take it here.",
+              t(
+                "Cet écran est ouvert dans un autre onglet. Réessayez pour le reprendre ici.",
+                "This screen is open in another tab. Retry to take it here.",
+              ),
           );
           current.close();
           return;

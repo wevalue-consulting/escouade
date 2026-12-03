@@ -2,6 +2,7 @@ import { Questionnaire as QuestionnairePrimitive } from "@shadcn/react/questionn
 import { IconCheck } from "@tabler/icons-react";
 import type * as React from "react";
 import { type Button, buttonVariants } from "@/components/ui/button";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 function Questionnaire({
@@ -225,7 +226,7 @@ function QuestionnairePrevious({
       )}
       {...props}
     >
-      {children ?? "Previous"}
+      {children ?? t("Précédent", "Previous")}
     </QuestionnairePrimitive.Previous>
   );
 }
@@ -250,7 +251,7 @@ function QuestionnaireSkip({
       )}
       {...props}
     >
-      {children ?? "Skip"}
+      {children ?? t("Passer", "Skip")}
     </QuestionnairePrimitive.Skip>
   );
 }
@@ -275,7 +276,7 @@ function QuestionnaireNext({
       )}
       {...props}
     >
-      {children ?? "Next"}
+      {children ?? t("Suivant", "Next")}
     </QuestionnairePrimitive.Next>
   );
 }
@@ -300,7 +301,7 @@ function QuestionnaireSubmit({
       )}
       {...props}
     >
-      {children ?? "Submit"}
+      {children ?? t("Envoyer", "Submit")}
     </QuestionnairePrimitive.Submit>
   );
 }

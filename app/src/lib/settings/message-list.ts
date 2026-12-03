@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { getSkinId, setSkin } from "@/skins/store";
 import { settingsKeys } from "./queries";
 
@@ -19,7 +20,10 @@ export function userPreferencesQueryOptions(userId: string | undefined) {
     queryFn: ({ signal }): Promise<UserPreferences> =>
       client("/api/settings/preferences", "preferences", {
         signal,
-        fallback: "Could not load your preferences",
+        fallback: t(
+          "Impossible de charger vos préférences",
+          "Could not load your preferences",
+        ),
       }),
   });
 }
@@ -50,11 +54,20 @@ export function dismissSelfHostBannerMutationOptions(
   const queryKey = userPreferencesQueryOptions(userId).queryKey;
   return mutationOptions({
     mutationFn: (): Promise<UserPreferences> => {
-      if (!userId) throw new Error("Sign in to save your preferences.");
+      if (!userId)
+        throw new Error(
+          t(
+            "Connectez-vous pour enregistrer vos préférences.",
+            "Sign in to save your preferences.",
+          ),
+        );
       return client("/api/settings/preferences", "preferences", {
         method: "PATCH",
         body: { selfHostBannerDismissed: true },
-        fallback: "Could not save your preferences",
+        fallback: t(
+          "Impossible d'enregistrer vos préférences",
+          "Could not save your preferences",
+        ),
       });
     },
     onMutate: () => {
@@ -83,11 +96,20 @@ export function saveUserPreferencesMutationOptions(
     mutationFn: (
       preferences: Partial<UserPreferences>,
     ): Promise<UserPreferences> => {
-      if (!userId) throw new Error("Sign in to save your preferences.");
+      if (!userId)
+        throw new Error(
+          t(
+            "Connectez-vous pour enregistrer vos préférences.",
+            "Sign in to save your preferences.",
+          ),
+        );
       return client("/api/settings/preferences", "preferences", {
         method: "PATCH",
         body: preferences,
-        fallback: "Could not save your preferences",
+        fallback: t(
+          "Impossible d'enregistrer vos préférences",
+          "Could not save your preferences",
+        ),
       });
     },
     onSuccess: (preferences) =>
@@ -121,11 +143,20 @@ export function saveSkinMutationOptions(
   return mutationOptions({
     mutationKey: saveSkinMutationKey,
     mutationFn: (skin: SkinId): Promise<UserPreferences> => {
-      if (!userId) throw new Error("Sign in to save your preferences.");
+      if (!userId)
+        throw new Error(
+          t(
+            "Connectez-vous pour enregistrer vos préférences.",
+            "Sign in to save your preferences.",
+          ),
+        );
       return client("/api/settings/preferences", "preferences", {
         method: "PATCH",
         body: { skin },
-        fallback: "Could not save your skin",
+        fallback: t(
+          "Impossible d'enregistrer votre habillage",
+          "Could not save your skin",
+        ),
       });
     },
     onMutate: async (skin) => {

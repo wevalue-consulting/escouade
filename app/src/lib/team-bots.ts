@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { agentKeys } from "@/lib/agents/queries";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { sharedUseKeys } from "@/lib/plugins/shared-use";
 
 /** A published Team Bot as this person sees it. Audience fields only for its owner and admins. */
@@ -37,7 +38,10 @@ export function teamBotsQueryOptions() {
     queryKey: teamBotKeys.all,
     queryFn: async (): Promise<TeamBotsData> => {
       const response = await client("/api/team-bots", {
-        fallback: "Team Bots could not be loaded.",
+        fallback: t(
+          "Les collègues IA d'équipe n'ont pas pu être chargés.",
+          "Team Bots could not be loaded.",
+        ),
       });
       return (await response.json()) as TeamBotsData;
     },
@@ -71,7 +75,10 @@ export function publishTeamBotMutationOptions(queryClient: QueryClient) {
       await client(path(botId, "/publication"), {
         method: "PUT",
         body,
-        fallback: "The Bot could not be published.",
+        fallback: t(
+          "Le collègue IA n'a pas pu être publié.",
+          "The Bot could not be published.",
+        ),
       });
     },
     /* Publishing can widen who reaches a shared app, so the request inbox may now hold a
@@ -89,7 +96,10 @@ export function unpublishTeamBotMutationOptions(queryClient: QueryClient) {
     mutationFn: async (botId: string) => {
       await client(path(botId, "/publication"), {
         method: "DELETE",
-        fallback: "The Bot could not be unpublished.",
+        fallback: t(
+          "Le collègue IA n'a pas pu être retiré de la publication.",
+          "The Bot could not be unpublished.",
+        ),
       });
     },
     onSettled: () => refresh(queryClient),
@@ -110,7 +120,10 @@ export function assignTeamBotMutationOptions(queryClient: QueryClient) {
         {
           method: input.remove ? "DELETE" : "POST",
           ...(input.remove ? {} : { body: { group: input.group } }),
-          fallback: "The assignment could not be saved.",
+          fallback: t(
+            "L'attribution n'a pas pu être enregistrée.",
+            "The assignment could not be saved.",
+          ),
         },
       );
     },
@@ -134,7 +147,10 @@ export function teamBotConsentMutationOptions() {
       await client(path(input.botId, "/consents"), {
         method: "POST",
         body: { serverId: input.serverId, decision: input.decision },
-        fallback: "Your answer could not be saved.",
+        fallback: t(
+          "Votre réponse n'a pas pu être enregistrée.",
+          "Your answer could not be saved.",
+        ),
       });
     },
   });
@@ -145,7 +161,10 @@ export function clearTeamBotConsentsMutationOptions() {
     mutationFn: async () => {
       await client("/api/team-bots/consents", {
         method: "DELETE",
-        fallback: "Your connector preferences could not be cleared.",
+        fallback: t(
+          "Vos préférences d'applications n'ont pas pu être effacées.",
+          "Your connector preferences could not be cleared.",
+        ),
       });
     },
   });

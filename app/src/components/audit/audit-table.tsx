@@ -37,6 +37,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { type AuditOutcome, outcomeOf } from "@/lib/audit/outcome";
+import { plural, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
   type AuditEvent,
@@ -79,9 +80,9 @@ const UNDRAWN = new Set(["search", "startedBy"]);
 const INITIAL_SORT: SortingState = [{ id: "when", desc: true }];
 
 const OUTCOME_LABEL: Record<AuditOutcome, string> = {
-  allowed: "Allowed",
-  refused: "Blocked",
-  "did-not-happen": "Did not happen",
+  allowed: t("Autorisé", "Allowed"),
+  refused: t("Refusé", "Blocked"),
+  "did-not-happen": t("Non abouti", "Did not happen"),
 };
 
 /**
@@ -89,13 +90,13 @@ const OUTCOME_LABEL: Record<AuditOutcome, string> = {
  * act on the rows already loaded.
  */
 const FACETS = [
-  { id: "mark", title: "Outcome" },
-  { id: "bot", title: "Bot" },
-  { id: "startedBy", title: "Started by" },
+  { id: "mark", title: t("Résultat", "Outcome") },
+  { id: "bot", title: t("Collègue IA", "Bot") },
+  { id: "startedBy", title: t("Lancé par", "Started by") },
 ] as const;
 
 export function AuditTable({
-  deploymentName = "this deployment",
+  deploymentName = t("ce déploiement", "this deployment"),
   events,
   footer,
   moreToLoad = false,
@@ -246,8 +247,14 @@ export function AuditTable({
       </Table>
       {events.length > 0 && rows.length === 0 ? (
         <div className="px-4">
-          <PageEmpty icon={IconSearch} title="No matches">
-            Nothing loaded matches this search and these filters.
+          <PageEmpty
+            icon={IconSearch}
+            title={t("Aucun résultat", "No matches")}
+          >
+            {t(
+              "Rien de ce qui est chargé ne correspond à cette recherche et à ces filtres.",
+              "Nothing loaded matches this search and these filters.",
+            )}
           </PageEmpty>
           {footer}
         </div>
@@ -305,7 +312,10 @@ function Facet({
           <span className="ml-1 rounded-sm bg-muted px-1 font-normal text-xs">
             {selected.length === 1
               ? selected[0]
-              : `${selected.length} selected`}
+              : t(
+                  `${selected.length} ${plural(selected.length, "sélectionné", "sélectionnés")}`,
+                  `${selected.length} selected`,
+                )}
           </span>
         ) : null}
       </DropdownMenuTrigger>
@@ -332,7 +342,7 @@ function Facet({
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => onChange([])}>
-              Clear filter
+              {t("Effacer le filtre", "Clear filter")}
             </DropdownMenuItem>
           </>
         ) : null}
@@ -351,14 +361,21 @@ function countLabel(
   moreToLoad: boolean,
 ): string {
   const noun = loaded === 1 ? "event" : "events";
+  const nom = plural(loaded, "événement", "événements");
   if (moreToLoad) {
     return shown === loaded
-      ? `Newest ${loaded} ${noun}`
-      : `${shown} of the newest ${loaded} ${noun}`;
+      ? t(
+          `${plural(loaded, "Le", "Les")} ${loaded} ${nom} ${plural(loaded, "le plus récent", "les plus récents")}`,
+          `Newest ${loaded} ${noun}`,
+        )
+      : t(
+          `${shown} sur les ${loaded} ${nom} les plus récents`,
+          `${shown} of the newest ${loaded} ${noun}`,
+        );
   }
   return shown === loaded
-    ? `${loaded} ${noun}`
-    : `${shown} of ${loaded} ${noun}`;
+    ? t(`${loaded} ${nom}`, `${loaded} ${noun}`)
+    : t(`${shown} sur ${loaded} ${nom}`, `${shown} of ${loaded} ${noun}`);
 }
 
 function auditColumns(
@@ -372,7 +389,7 @@ function auditColumns(
       id: "mark",
       accessorFn: (event) => OUTCOME_LABEL[outcomeOf(event)],
       filterFn: anyOf,
-      header: () => <span className="sr-only">Outcome</span>,
+      header: () => <span className="sr-only">{t("Résultat", "Outcome")}</span>,
       cell: ({ row }) => (
         <span
           aria-hidden
@@ -395,14 +412,16 @@ function auditColumns(
             onClick={column.getToggleSortingHandler()}
             type="button"
           >
-            When
+            {t("Heure", "When")}
             {sorted === "asc" ? (
               <IconArrowUp className="size-3.5" />
             ) : (
               <IconArrowDown className="size-3.5" />
             )}
             <span className="sr-only">
-              {sorted === "asc" ? ", oldest first" : ", newest first"}
+              {sorted === "asc"
+                ? t(", les plus anciens d'abord", ", oldest first")
+                : t(", les plus récents d'abord", ", newest first")}
             </span>
           </button>
         );
@@ -413,7 +432,7 @@ function auditColumns(
     {
       id: "what",
       accessorFn: (event) => whatText(event),
-      header: "What",
+      header: t("Action", "What"),
       cell: ({ row }) => (
         <WhatCell event={row.original} storedName={storedNames} />
       ),
@@ -421,9 +440,9 @@ function auditColumns(
     },
     {
       id: "bot",
-      accessorFn: (event) => botText(event, nameFor) || "None",
+      accessorFn: (event) => botText(event, nameFor) || t("Aucun", "None"),
       filterFn: anyOf,
-      header: "Bot",
+      header: t("Collègue IA", "Bot"),
       cell: ({ row }) => (
         <WhoCell
           deployment={deployment}
@@ -443,7 +462,7 @@ function auditColumns(
     },
     {
       id: "decision",
-      header: "Decision",
+      header: t("Décision", "Decision"),
       cell: ({ row }) => (
         <>
           <DecisionCell event={row.original} storedNames={storedNames} />

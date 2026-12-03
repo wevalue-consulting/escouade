@@ -35,6 +35,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/admin/")({
   component: RouteComponent,
@@ -57,131 +58,177 @@ const SECTIONS: {
   }[];
 }[] = [
   {
-    title: "What Bots can reach",
-    description: "Control what Bots can access outside OpenBot.",
+    title: t(
+      "Ce que les collègues IA peuvent atteindre",
+      "What Bots can reach",
+    ),
+    description: t(
+      "Contrôlez ce à quoi les collègues IA accèdent en dehors d’Escouade.",
+      "Control what Bots can access outside OpenBot.",
+    ),
     items: [
       {
-        title: "Credentials",
-        description: "Manage this deployment’s keys and tokens.",
+        title: t("Identifiants", "Credentials"),
+        description: t(
+          "Gérez les clés et les jetons de ce déploiement.",
+          "Manage this deployment’s keys and tokens.",
+        ),
         icon: IconKey,
         linkOptions: { to: "/admin/credentials" },
       },
       {
-        title: "Boundaries",
-        description: "Define actions that no Bot may take.",
+        title: t("Règles d'action", "Boundaries"),
+        description: t(
+          "Définissez les actions qu’aucun collègue IA ne peut faire.",
+          "Define actions that no Bot may take.",
+        ),
         icon: IconShieldCheck,
         linkOptions: { to: "/admin/boundaries" },
       },
       {
-        title: "Approvals",
-        description: "Choose which actions require approval for members’ Bots.",
+        title: t("Validations", "Approvals"),
+        description: t(
+          "Choisissez les actions qui demandent une validation pour les collègues IA des membres.",
+          "Choose which actions require approval for members’ Bots.",
+        ),
         icon: IconChecks,
         linkOptions: { to: "/admin/approvals" },
       },
       {
-        title: "Computers",
-        description:
+        title: t("Ordinateurs", "Computers"),
+        description: t(
+          "Gérez les ordinateurs qui exécutent les outils des collègues IA, quand ceux qui sont inactifs s’arrêtent, et où ils peuvent se connecter.",
           "Manage the computers that run Bot tools, when idle ones stop, and where they can connect.",
+        ),
         icon: IconDeviceDesktop,
         linkOptions: { to: "/admin/computers" },
       },
     ],
   },
   {
-    title: "What Bots can do",
-    description:
+    title: t("Ce que les collègues IA peuvent faire", "What Bots can do"),
+    description: t(
+      "Configurez les modèles, applications, compétences et composants d’interface proposés aux collègues IA.",
       "Configure the models, apps, skills, and UI components available to Bots.",
+    ),
     items: [
       {
-        title: "Plugins",
-        description:
+        title: t("Plugins", "Plugins"),
+        description: t(
+          "Connectez des services, choisissez les collègues IA qui peuvent les utiliser, et validez les serveurs MCP.",
           "Connect services, choose which Bots can use them, and approve MCP servers.",
+        ),
         icon: IconPuzzle,
         linkOptions: { to: "/admin/plugins" },
       },
       {
-        title: "Providers",
-        description:
+        title: t("Fournisseurs", "Providers"),
+        description: t(
+          "Voyez quel fournisseur sert les modèles de vos collègues IA, et choisissez les modèles qu’ils peuvent utiliser.",
           "See which provider serves your Bots' models, and choose which models they may use.",
+        ),
         icon: IconBrain,
         linkOptions: { to: "/admin/providers" },
       },
       {
-        title: "Skills",
-        description: "Create reusable instructions people can run with /.",
+        title: t("Compétences", "Skills"),
+        description: t(
+          "Créez des consignes réutilisables que les agents lancent avec /.",
+          "Create reusable instructions people can run with /.",
+        ),
         icon: IconFileText,
         linkOptions: { to: "/admin/skills" },
       },
       {
-        title: "Automatic learning",
-        description:
+        title: t("Apprentissage automatique", "Automatic learning"),
+        description: t(
+          "Apprenez des conversations terminées, examinez les compétences proposées, et choisissez si les agents peuvent partager les leurs.",
           "Learn from finished conversations, review the skills it proposes, and choose whether people may share theirs.",
+        ),
         icon: IconFileText,
         linkOptions: { to: "/admin/learning" },
       },
       {
-        title: "Check-ins",
-        description:
+        title: t("Points de suivi", "Check-ins"),
+        description: t(
+          "Activez ou désactivez les points de suivi, limitez-les, et voyez à quelle fréquence les agents donnent suite à ce que les collègues IA proposent.",
           "Turn check-ins on or off, limit them, and see how often people start what Bots raise.",
+        ),
         icon: IconRadar,
         linkOptions: { to: "/admin/proactive" },
       },
       {
-        title: "UI components",
-        description:
+        title: t("Composants d’interface", "UI components"),
+        description: t(
+          "Gérez les composants personnalisés que les collègues IA peuvent afficher dans les conversations.",
           "Manage custom components that Bots can display in conversations.",
+        ),
         icon: IconLayoutGrid,
         linkOptions: { to: "/admin/components" },
       },
       {
-        title: "Playground",
-        description: "Write a component and watch it render as you type.",
+        title: t("Banc d’essai", "Playground"),
+        description: t(
+          "Écrivez un composant et voyez-le s’afficher pendant la saisie.",
+          "Write a component and watch it render as you type.",
+        ),
         icon: IconCode,
         linkOptions: { to: "/admin/playground" },
       },
     ],
   },
   {
-    title: "Who can get in",
+    title: t("Qui peut entrer", "Who can get in"),
     description: "",
     items: [
       {
-        title: "People",
-        description: "Review members, manage admin roles, and remove access.",
+        title: t("Personnes", "People"),
+        description: t(
+          "Consultez les membres, gérez les rôles d’administrateur et retirez des accès.",
+          "Review members, manage admin roles, and remove access.",
+        ),
         icon: IconUsers,
         linkOptions: { to: "/admin/people" },
       },
       {
-        title: "Permissions",
-        description:
+        title: t("Permissions", "Permissions"),
+        description: t(
+          "Choisissez ce que les agents peuvent faire avec les collègues IA, pour tout le monde et par rôle ou groupe.",
           "Choose what people may do with Bots, for everybody and per role or group.",
+        ),
         icon: IconLockAccess,
         linkOptions: { to: "/admin/permissions" },
       },
       {
-        title: "Identity providers",
-        description:
+        title: t("Fournisseurs d’identité", "Identity providers"),
+        description: t(
+          "Configurez le fournisseur de connexion de votre organisation pour chaque domaine de messagerie, et imposez le SSO.",
           "Configure your company’s sign-in provider for each email domain, and require SSO.",
+        ),
         icon: IconBuildingBank,
         linkOptions: { to: "/admin/identity-providers" },
       },
     ],
   },
   {
-    title: "What happened",
+    title: t("Ce qui s’est passé", "What happened"),
     description: "",
     items: [
       {
-        title: "Audit",
-        description:
+        title: t("Registre", "Audit"),
+        description: t(
+          "Consultez les actions faites dans Escouade et qui les a faites, et enregistrez les commandes des collègues IA.",
           "Review actions taken in OpenBot and who took them, and record Bots' commands.",
+        ),
         icon: IconListDetails,
         linkOptions: { to: "/admin/audit" },
       },
       {
-        title: "What would happen",
-        description:
+        title: t("Ce qui se passerait", "What would happen"),
+        description: t(
+          "Demandez ce que ferait Escouade si un collègue IA faisait une action, et voyez quel contrôle décide.",
           "Ask what OpenBot would do if a Bot took an action, and see which control decides.",
+        ),
         icon: IconZoomQuestion,
         linkOptions: { to: "/admin/what-if" },
       },
@@ -192,8 +239,11 @@ const SECTIONS: {
 function RouteComponent() {
   return (
     <PageShell
-      description="Manage settings that apply to everyone and every Bot in this deployment."
-      title="Admin"
+      description={t(
+        "Gérez les paramètres qui s’appliquent à tous les agents et à tous les collègues IA de ce déploiement.",
+        "Manage settings that apply to everyone and every Bot in this deployment.",
+      )}
+      title={t("Administration", "Admin")}
     >
       {SECTIONS.map((section) => (
         <PageSection

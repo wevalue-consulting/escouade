@@ -3,6 +3,7 @@ import { humanise, readToolName } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import { TurnInFlightContext } from "@/components/gallery/streaming";
+import { plural, t } from "@/lib/i18n";
 import { subagentStepsQueryOptions } from "@/lib/subagents/queries";
 import { toVisibleChatItems, type VisibleChatItem } from "./chat-messages";
 import {
@@ -138,25 +139,40 @@ function SubtaskStatus({
   handedBack: boolean;
   count: number;
 }) {
-  const steps = count > 0 ? `${count} ${count === 1 ? "step" : "steps"}` : "";
+  const steps =
+    count > 0
+      ? `${count} ${plural(count, "étape", "étapes", "step", "steps")}`
+      : "";
   if (running)
     return (
       <span className="shrink-0 text-muted-foreground">
-        {steps ? `Working · ${steps}` : "Working"}
+        {steps
+          ? t(`Au travail · ${steps}`, `Working · ${steps}`)
+          : t("Au travail", "Working")}
       </span>
     );
   if (step.pending)
     return (
-      <span className="shrink-0 text-muted-foreground">Not completed</span>
+      <span className="shrink-0 text-muted-foreground">
+        {t("Non terminé", "Not completed")}
+      </span>
     );
   if (step.refused)
-    return <span className="shrink-0 text-destructive">Blocked</span>;
+    return (
+      <span className="shrink-0 text-destructive">
+        {t("Bloqué", "Blocked")}
+      </span>
+    );
   if (handedBack)
-    return <span className="shrink-0 text-muted-foreground">Handed back</span>;
+    return (
+      <span className="shrink-0 text-muted-foreground">
+        {t("Rendu", "Handed back")}
+      </span>
+    );
   if (step.failed)
     return (
       <span className="shrink-0 text-amber-600 dark:text-amber-500">
-        Didn't finish
+        {t("Inachevé", "Didn't finish")}
       </span>
     );
   return steps ? (
@@ -177,14 +193,16 @@ function HandedBack({ tool, args }: { tool: string; args: unknown }) {
       ? Object.entries(args as Record<string, unknown>)
       : [];
   return (
-    <section aria-label="Handed back" className="space-y-1">
+    <section aria-label={t("Rendu", "Handed back")} className="space-y-1">
       <p>
-        It stopped before a step that needs your approval. If the step still
-        needs doing, the Bot asks you in this conversation.
+        {t(
+          "Il s'est arrêté avant une étape qui demande votre validation. Si l'étape reste à faire, le collègue IA vous le demande dans cette conversation.",
+          "It stopped before a step that needs your approval. If the step still needs doing, the Bot asks you in this conversation.",
+        )}
       </p>
       <p className="font-medium">
         {label}
-        {detail ? ` on ${detail}` : ""}
+        {detail ? t(` sur ${detail}`, ` on ${detail}`) : ""}
       </p>
       {inputs.length ? (
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-muted-foreground">

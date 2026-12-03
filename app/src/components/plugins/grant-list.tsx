@@ -10,6 +10,7 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { t } from "@/lib/i18n";
 import { consentCopy } from "@/lib/plugins/enablement-notes";
 import {
   authorizeActionMutationOptions,
@@ -66,7 +67,10 @@ export function GrantList({
     onSuccess: (authorizationUrl) => {
       if (authorizationUrl === null) {
         setNotice(
-          "OpenBot answered without a consent link, so nothing was authorized. Try again, or ask an admin if it keeps happening.",
+          t(
+            "Escouade a répondu sans lien de consentement : rien n'a été autorisé. Réessayez, ou demandez à un administrateur si cela se reproduit.",
+            "OpenBot answered without a consent link, so nothing was authorized. Try again, or ask an admin if it keeps happening.",
+          ),
         );
         return;
       }
@@ -77,16 +81,19 @@ export function GrantList({
   if (grants.isPending) return null;
   if (grants.error) {
     return (
-      <PageSection title="Actions">
+      <PageSection title={t("Actions", "Actions")}>
         <p className="text-destructive text-sm" role="alert">
-          Couldn't read what this account allows right now.{" "}
+          {t(
+            "Impossible de lire pour l'instant ce que ce compte autorise.",
+            "Couldn't read what this account allows right now.",
+          )}{" "}
           <Button
             onClick={() => grants.refetch()}
             size="sm"
             type="button"
             variant="outline"
           >
-            Retry
+            {t("Réessayer", "Retry")}
           </Button>
         </p>
       </PageSection>
@@ -97,11 +104,14 @@ export function GrantList({
   if (couldNotRead(all, appNames)) {
     const [only] = all;
     return (
-      <PageSection title="Actions">
+      <PageSection title={t("Actions", "Actions")}>
         {/* Not an action: the entry's label is the toolkit's own name, which a person must not
             see in their grant list as if it were one. */}
         <p data-could-not-read="" role="status" className="text-sm">
-          Couldn't read what this account allows right now.
+          {t(
+            "Impossible de lire pour l'instant ce que ce compte autorise.",
+            "Couldn't read what this account allows right now.",
+          )}
           {only?.state === "unknown" ? ` ${only.reason}` : null}{" "}
           <Button
             onClick={() => grants.refetch()}
@@ -109,7 +119,7 @@ export function GrantList({
             type="button"
             variant="outline"
           >
-            Retry
+            {t("Réessayer", "Retry")}
           </Button>
         </p>
       </PageSection>
@@ -141,8 +151,11 @@ export function GrantList({
 
   return (
     <PageSection
-      description="Grouped by the permission each action asks for. This matches what the consent screen shows."
-      title="Actions"
+      description={t(
+        "Regroupées selon l'autorisation que demande chaque action, comme sur l'écran de consentement.",
+        "Grouped by the permission each action asks for. This matches what the consent screen shows.",
+      )}
+      title={t("Actions", "Actions")}
     >
       {notice ? (
         <p className="text-destructive text-sm" role="alert">
@@ -150,9 +163,9 @@ export function GrantList({
         </p>
       ) : null}
       <Input
-        aria-label="Search actions"
+        aria-label={t("Rechercher des actions", "Search actions")}
         onChange={(event) => setSearch(event.target.value)}
-        placeholder="Search actions"
+        placeholder={t("Rechercher des actions", "Search actions")}
         type="search"
         value={search}
       />
@@ -165,10 +178,19 @@ export function GrantList({
         >
           <p className="mb-1 text-muted-foreground text-xs">
             {group.kind === "whole-app"
-              ? "Everything in this app, approved together"
+              ? t(
+                  "Tout ce que propose cette application, autorisé d'un bloc",
+                  "Everything in this app, approved together",
+                )
               : group.kind === "none"
-                ? "Asks for no permission of its own"
-                : `Needs ${group.scopes.join(", ")}`}
+                ? t(
+                    "Ne demande aucune autorisation propre",
+                    "Asks for no permission of its own",
+                  )
+                : t(
+                    `Nécessite ${group.scopes.join(", ")}`,
+                    `Needs ${group.scopes.join(", ")}`,
+                  )}
           </p>
           <PageRows>
             {group.grants.map((grant) => (
@@ -196,7 +218,7 @@ export function GrantList({
                       type="button"
                       variant="outline"
                     >
-                      Authorize
+                      {t("Autoriser", "Authorize")}
                     </Button>
                   ) : null}
                   {grant.state === "unknown" ? (
@@ -206,7 +228,7 @@ export function GrantList({
                       type="button"
                       variant="outline"
                     >
-                      Retry
+                      {t("Réessayer", "Retry")}
                     </Button>
                   ) : null}
                 </ItemActions>
@@ -217,13 +239,20 @@ export function GrantList({
       ))}
       {hidden > 0 ? (
         <p className="text-muted-foreground text-sm">
-          {hidden} more {hidden === 1 ? "action" : "actions"} not yet
-          authorized. Search to find {hidden === 1 ? "it" : "one"}.
+          {t(
+            hidden < 2
+              ? `${hidden} autre action pas encore autorisée. Recherchez-la pour la trouver.`
+              : `${hidden} autres actions pas encore autorisées. Recherchez pour en trouver une.`,
+            `${hidden} more ${hidden === 1 ? "action" : "actions"} not yet authorized. Search to find ${hidden === 1 ? "it" : "one"}.`,
+          )}
         </p>
       ) : null}
       {term.length > 0 && groups.length === 0 ? (
         <p className="text-muted-foreground text-sm">
-          No action matches that search.
+          {t(
+            "Aucune action ne correspond à cette recherche.",
+            "No action matches that search.",
+          )}
         </p>
       ) : null}
       {choosing !== null ? (
@@ -258,14 +287,17 @@ function ConsentNotice({
 }) {
   return (
     <fieldset
-      aria-label={`Before you authorize ${action}`}
+      aria-label={t(
+        `Avant d'autoriser ${action}`,
+        `Before you authorize ${action}`,
+      )}
       className="m-0 flex min-w-0 flex-col gap-2 rounded-lg border p-3"
       data-consent-copy=""
     >
       <p className="text-sm">{sentence}</p>
       <div className="flex justify-end gap-2">
         <Button onClick={onCancel} size="sm" type="button" variant="ghost">
-          Cancel
+          {t("Annuler", "Cancel")}
         </Button>
         <Button
           disabled={busy}
@@ -274,7 +306,7 @@ function ConsentNotice({
           type="button"
           variant="outline"
         >
-          Continue to consent
+          {t("Continuer vers le consentement", "Continue to consent")}
         </Button>
       </div>
     </fieldset>
@@ -286,17 +318,29 @@ function describe(grant: GrantState, canAuthorize: boolean): string {
     case "authorized":
       // Nobody authorized an action that needs no authorization, so the row does not say they did.
       return grant.authorization === "not-required"
-        ? "Needs no authorization."
-        : "Authorized.";
+        ? t("Aucune autorisation nécessaire.", "Needs no authorization.")
+        : t("Autorisée.", "Authorized.");
     case "needs-consent":
       return canAuthorize
-        ? "Not authorized yet."
-        : "Not authorized yet. An admin can authorize it.";
+        ? t("Pas encore autorisée.", "Not authorized yet.")
+        : t(
+            "Pas encore autorisée. Un administrateur peut l'autoriser.",
+            "Not authorized yet. An admin can authorize it.",
+          );
     case "needs-operator":
       return grant.missing.length > 0
-        ? `Missing ${grant.missing.join(", ")}. An admin has to set it. Authorizing can't fix it.`
-        : "A setting is missing. An admin has to set it. Authorizing can't fix it.";
+        ? t(
+            `${grant.missing.join(", ")} manquant. Un administrateur doit le renseigner : autoriser ne suffit pas.`,
+            `Missing ${grant.missing.join(", ")}. An admin has to set it. Authorizing can't fix it.`,
+          )
+        : t(
+            "Un paramètre manque. Un administrateur doit le renseigner : autoriser ne suffit pas.",
+            "A setting is missing. An admin has to set it. Authorizing can't fix it.",
+          );
     case "unknown":
-      return `Couldn't read this one right now. ${grant.reason}`;
+      return t(
+        `Impossible de lire celle-ci pour l'instant. ${grant.reason}`,
+        `Couldn't read this one right now. ${grant.reason}`,
+      );
   }
 }

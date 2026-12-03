@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { useConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { Button } from "@/components/ui/button";
 import { type CardPlace, useCarryOn } from "@/lib/copilot/carry-on";
+import { t } from "@/lib/i18n";
 import {
   connectionsQueryOptions,
   personalConnections,
@@ -93,55 +94,74 @@ export function ConnectAppCard({
       data-connect-app={serverId}
     >
       <div className="flex flex-col gap-1">
-        <p className="font-medium text-sm">Connect {title}</p>
+        <p className="font-medium text-sm">
+          {t(`Connecter ${title}`, `Connect ${title}`)}
+        </p>
         <p className="text-muted-foreground text-sm">{message}</p>
       </div>
       {connected ? (
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm" role="status">
             {carried || offer
-              ? `${title} is connected.`
-              : `${title} is connected. Ask again and the Bot can use it.`}
+              ? t(`${title} est connecté.`, `${title} is connected.`)
+              : t(
+                  `${title} est connecté. Redemandez, et le collègue IA pourra l'utiliser.`,
+                  `${title} is connected. Ask again and the Bot can use it.`,
+                )}
           </p>
           {offer ? (
             <Button onClick={offer} size="sm">
-              Continue
+              {t("Continuer", "Continue")}
             </Button>
           ) : null}
         </div>
       ) : needsKey ? (
         <p className="text-sm" role="status">
-          {title} needs a key from you.{" "}
+          {t(
+            `${title} a besoin d'une clé de votre part.`,
+            `${title} needs a key from you.`,
+          )}{" "}
           <Link
             className="underline underline-offset-2"
             params={{ key: serverId }}
             to="/connections/$key"
           >
-            Enter it on {title}'s page
+            {t(
+              `Saisissez-la sur la page de ${title}`,
+              `Enter it on ${title}'s page`,
+            )}
           </Link>
-          , then ask again.
+          {t(", puis redemandez.", ", then ask again.")}
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
           {/* The heading above already names the app; the button says what pressing it does. */}
           <Button disabled={pending} onClick={open} size="sm">
-            {waiting ? `Waiting for ${title}…` : "Connect"}
+            {waiting
+              ? t(`En attente de ${title}…`, `Waiting for ${title}…`)
+              : t("Connecter", "Connect")}
           </Button>
           {waiting ? (
             <p className="text-muted-foreground text-sm" role="status">
-              Finish in the tab that opened, then come back here.
+              {t(
+                "Terminez dans l'onglet qui s'est ouvert, puis revenez ici.",
+                "Finish in the tab that opened, then come back here.",
+              )}
             </p>
           ) : null}
           {blockedUrl ? (
             <p className="text-sm" role="status">
-              This browser blocked the tab.{" "}
+              {t(
+                "Ce navigateur a bloqué l'onglet.",
+                "This browser blocked the tab.",
+              )}{" "}
               <a
                 className="underline underline-offset-2"
                 href={blockedUrl}
                 rel="noreferrer"
                 target="_blank"
               >
-                Open {title}'s sign-in
+                {t(`Ouvrir la connexion à ${title}`, `Open ${title}'s sign-in`)}
               </a>
               .
             </p>

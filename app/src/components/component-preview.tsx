@@ -2,6 +2,7 @@ import { OpenGenerativeUIActivityRenderer } from "@copilotkit/react-core/v2";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
+import { t } from "@/lib/i18n";
 import {
   type SandboxedRecord,
   sandboxedListQueryOptions,
@@ -21,7 +22,11 @@ export function AdminComponentPreview({
   });
   if (kind === "sandboxed" && sandboxed.isPending) return null;
   if (kind === "sandboxed" && sandboxed.error) {
-    return <PreviewNotice>Preview could not be loaded.</PreviewNotice>;
+    return (
+      <PreviewNotice>
+        {t("Impossible de charger l'aperçu.", "Preview could not be loaded.")}
+      </PreviewNotice>
+    );
   }
   return (
     <ComponentPreview
@@ -65,7 +70,10 @@ export function ComponentPreview({
     if (!sandboxed.published || sandboxed.publishedHtml === null) {
       return (
         <PreviewNotice>
-          Publish in the playground to see a preview.
+          {t(
+            "Publiez-le dans le bac d'essai pour voir un aperçu.",
+            "Publish in the playground to see a preview.",
+          )}
         </PreviewNotice>
       );
     }
@@ -82,7 +90,10 @@ export function ComponentPreview({
       <FittedPreview fill={fill}>
         <div
           className="w-full"
-          title="Published component with saved sample arguments"
+          title={t(
+            "Composant publié avec ses exemples d'arguments enregistrés",
+            "Published component with saved sample arguments",
+          )}
         >
           <OpenGenerativeUIActivityRenderer
             activityType="open-generative-ui"
@@ -99,10 +110,16 @@ export function ComponentPreview({
   return (
     <PreviewNotice>
       {entry
-        ? "This one is only drawn in a conversation."
+        ? t(
+            "Celui-ci ne s'affiche que dans une conversation.",
+            "This one is only drawn in a conversation.",
+          )
         : kind === "sandboxed"
-          ? "Published in the playground."
-          : "This build cannot draw this."}
+          ? t("Publié dans le bac d'essai.", "Published in the playground.")
+          : t(
+              "Cette version ne sait pas afficher ce composant.",
+              "This build cannot draw this.",
+            )}
     </PreviewNotice>
   );
 }

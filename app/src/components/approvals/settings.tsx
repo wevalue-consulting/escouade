@@ -33,6 +33,7 @@ import {
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import {
   ALWAYS_ASKS,
@@ -95,9 +96,12 @@ export function ApprovalSettings() {
       ) : null}
       {me?.role === "admin" && !personal ? (
         <p className="mt-6 text-muted-foreground text-sm">
-          Team settings and shared account requests are in{" "}
+          {t(
+            "Les paramètres de l'équipe et les demandes de compte partagé sont dans",
+            "Team settings and shared account requests are in",
+          )}{" "}
           <Link className="underline underline-offset-4" to="/admin/approvals">
-            Admin → Approvals
+            {t("Administration → Validations", "Admin → Approvals")}
           </Link>
           .
         </p>
@@ -111,13 +115,19 @@ export function ApprovalSettings() {
            * says.
            */
           <>
-            {ALWAYS_ASKS} They also ask before every edit or command in a folder
-            on your own computer. {HANDED_TO_YOU} Bots can create, edit, and
-            delete files in their own workspace without asking, unless your
-            settings or rules say so.
+            {ALWAYS_ASKS}{" "}
+            {t(
+              "Ils demandent aussi avant chaque modification ou commande dans un dossier de votre propre ordinateur.",
+              "They also ask before every edit or command in a folder on your own computer.",
+            )}{" "}
+            {HANDED_TO_YOU}{" "}
+            {t(
+              "Les collègues IA peuvent créer, modifier et supprimer des fichiers dans leur propre espace de travail sans demander, sauf si vos paramètres ou vos règles le prévoient.",
+              "Bots can create, edit, and delete files in their own workspace without asking, unless your settings or rules say so.",
+            )}
           </>
         }
-        title="Before a Bot acts"
+        title={t("Avant qu'un collègue IA agisse", "Before a Bot acts")}
       >
         <PageRows>
           <Item size="sm">
@@ -147,15 +157,23 @@ export function ApprovalSettings() {
                   <IconEyeCheck />
                 </ItemMedia>
                 <ItemContent>
-                  <ItemTitle id="auto-review-title">Auto-review</ItemTitle>
+                  <ItemTitle id="auto-review-title">
+                    {t("Relecture automatique", "Auto-review")}
+                  </ItemTitle>
                   <ItemDescription
                     className="line-clamp-none"
                     id="auto-review-description"
                   >
-                    {enforced ? "An admin requires this. " : ""}
-                    Before a Bot does something that could affect your accounts
-                    or share information, OpenBot checks it against your request
-                    and your rules. If it can't tell, it asks you.
+                    {enforced
+                      ? t(
+                          "L'administrateur l'impose. ",
+                          "An admin requires this. ",
+                        )
+                      : ""}
+                    {t(
+                      "Avant qu'un collègue IA fasse quelque chose qui pourrait toucher vos comptes ou partager des informations, Escouade le compare à votre demande et à vos règles. En cas de doute, il vous demande.",
+                      "Before a Bot does something that could affect your accounts or share information, OpenBot checks it against your request and your rules. If it can't tell, it asks you.",
+                    )}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
@@ -178,21 +196,34 @@ export function ApprovalSettings() {
                   <IconTerminal2 />
                 </ItemMedia>
                 <ItemContent>
-                  <ItemTitle>Commands on your computer</ItemTitle>
+                  <ItemTitle>
+                    {t(
+                      "Commandes sur votre ordinateur",
+                      "Commands on your computer",
+                    )}
+                  </ItemTitle>
                   <ItemDescription className="line-clamp-none">
                     {inbox.data.hostCommands &&
                     inbox.data.hostCommands !==
                       inbox.data.preferences.hostCommands
-                      ? `An admin limits this to "${HOST_LABELS[inbox.data.hostCommands]}". `
+                      ? t(
+                          `L'administrateur limite ce choix à « ${HOST_LABELS[inbox.data.hostCommands]} ». `,
+                          `An admin limits this to "${HOST_LABELS[inbox.data.hostCommands]}". `,
+                        )
                       : ""}
-                    The OpenBot desktop app still shows you each command before
-                    it runs.
+                    {t(
+                      "L'application de bureau Escouade vous montre quand même chaque commande avant qu'elle s'exécute.",
+                      "The OpenBot desktop app still shows you each command before it runs.",
+                    )}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <LabelSelect
                     disabled={preferences.isPending}
-                    label="Commands on your computer"
+                    label={t(
+                      "Commandes sur votre ordinateur",
+                      "Commands on your computer",
+                    )}
                     labels={HOST_LABELS}
                     onChange={(hostCommands) =>
                       preferences.mutate({ hostCommands })
@@ -208,22 +239,39 @@ export function ApprovalSettings() {
       <PageSection
         description={
           <>
-            The strictest matching rule wins. An "ask" rule beats an "allow"
-            rule.{personal ? " " : " Team rules are locked. "}Rules for one Bot
-            are on{" "}
+            {t(
+              "La règle applicable la plus stricte l'emporte. Une règle « demander » l'emporte sur une règle « autoriser ».",
+              'The strictest matching rule wins. An "ask" rule beats an "allow" rule.',
+            )}
+            {personal
+              ? " "
+              : t(
+                  " Les règles de l'équipe sont verrouillées. ",
+                  " Team rules are locked. ",
+                )}
+            {t(
+              "Les règles pour un seul collègue IA sont sur",
+              "Rules for one Bot are on",
+            )}{" "}
             <Link className="underline underline-offset-4" to="/bots">
-              that Bot's page
+              {t("la page de ce collègue IA", "that Bot's page")}
             </Link>
             .
             {rulesOff
-              ? " An admin has turned off personal rules. Yours are kept but don't apply."
+              ? t(
+                  " L'administrateur a désactivé les règles personnelles. Les vôtres sont conservées mais ne s'appliquent pas.",
+                  " An admin has turned off personal rules. Yours are kept but don't apply.",
+                )
               : ""}
           </>
         }
-        title="Rules for every Bot"
+        title={t("Règles pour tous les collègues IA", "Rules for every Bot")}
       >
         {saved === 0 ? (
-          <PageEmpty icon={IconChecklist} title="No rules yet" />
+          <PageEmpty
+            icon={IconChecklist}
+            title={t("Aucune règle pour l'instant", "No rules yet")}
+          />
         ) : null}
         {saved > 0 || canAdd ? (
           <PageRows>
@@ -257,7 +305,11 @@ export function ApprovalSettings() {
             {canAdd ? (
               <>
                 {saved > 0 ? <Separator /> : null}
-                <RuleForm botField={false} label="Add a rule" save={addRule} />
+                <RuleForm
+                  botField={false}
+                  label={t("Ajouter une règle", "Add a rule")}
+                  save={addRule}
+                />
               </>
             ) : null}
           </PageRows>
@@ -265,8 +317,11 @@ export function ApprovalSettings() {
       </PageSection>
       {agents.data !== undefined && otherBots.length > 0 ? (
         <PageSection
-          description="These don't match a Bot you can open. They still apply to any Bot they match. Remove the ones you don't want."
-          title="Rules for other Bots"
+          description={t(
+            "Ces règles ne correspondent à aucun collègue IA que vous pouvez ouvrir. Elles s'appliquent quand même à tout collègue IA qu'elles désignent. Retirez celles dont vous ne voulez plus.",
+            "These don't match a Bot you can open. They still apply to any Bot they match. Remove the ones you don't want.",
+          )}
+          title={t("Règles pour d'autres collègues IA", "Rules for other Bots")}
         >
           <PageRows>
             {otherBots.map((rule, index) => (

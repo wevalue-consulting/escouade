@@ -1,5 +1,6 @@
 import { client } from "@/lib/client";
 import type { CapabilityKey } from "@/lib/enterprise/queries";
+import { t } from "@/lib/i18n";
 
 /** One switch to set: the organization's, a role's or a group's, for one permission. */
 export type CapabilityChange = {
@@ -53,8 +54,10 @@ export async function translateCapabilityChanges(
     {
       method: "POST",
       body: { text },
-      fallback:
+      fallback: t(
+        "Impossible de rédiger les modifications. Réessayez, ou réglez les interrupteurs à la main.",
         "Couldn't write the changes. Try again, or set the switches by hand.",
+      ),
     },
   );
   return (await response.json()) as CapabilityTranslation;

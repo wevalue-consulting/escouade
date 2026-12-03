@@ -1,12 +1,15 @@
 import { IconArrowUp, IconMicrophone, IconPlus } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { DemoOrb } from "@/components/onboarding/demo-orb";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { DemoStage } from "../demo-stage";
 
 /** The request the composer types, a thing somebody would really hand off. */
-export const WELCOME_REQUEST =
-  "Find somewhere near the office for a team dinner on Friday, for eight.";
+export const WELCOME_REQUEST = t(
+  "Trouve un restaurant près du bureau pour un dîner d'équipe vendredi, pour huit personnes.",
+  "Find somewhere near the office for a team dinner on Friday, for eight.",
+);
 
 /** How long each character takes to land. Linear: a typewriter that eases reads as hesitating. */
 const CHARACTER_MS = 38;
@@ -55,7 +58,10 @@ export function WelcomeDemo() {
       beats={3}
       className="flex min-w-0 flex-col items-center gap-8 px-5 pt-12 pb-8 sm:px-8"
       kind="welcome"
-      label={`A message box where somebody asks a Bot: ${WELCOME_REQUEST}`}
+      label={t(
+        `Une zone de message où une personne demande à un collègue IA : ${WELCOME_REQUEST}`,
+        `A message box where somebody asks a Bot: ${WELCOME_REQUEST}`,
+      )}
       rest={0}
     >
       {({ beat, playing, reduced }) => (
@@ -143,7 +149,9 @@ function WelcomeScene({
                 : "text-blue-600 dark:text-blue-400"
             }
           >
-            {beat === 2 ? "Found three places" : "Working on it"}
+            {beat === 2
+              ? t("Trois adresses trouvées", "Found three places")
+              : t("En cours", "Working on it")}
           </span>
         </p>
       </div>

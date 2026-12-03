@@ -19,6 +19,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { t } from "@/lib/i18n";
 import { startPersonalLearningRunMutationOptions } from "@/lib/learning/mutations";
 import {
   personalReviewQueryOptions,
@@ -156,7 +157,10 @@ export function useLearningNext(stopped: Stopped) {
       kind: "failed",
       reason:
         runSince.failure ??
-        "Learning stopped before it finished. Choose Learn now to try again.",
+        t(
+          "L'apprentissage s'est arrêté avant la fin. Choisissez « Apprendre maintenant » pour réessayer.",
+          "Learning stopped before it finished. Choose Learn now to try again.",
+        ),
     };
   else if (
     runSince?.status === "succeeded" &&
@@ -235,13 +239,25 @@ function useSkillNotice(title: string, next: LearningNext) {
     try {
       new Notification(
         next.kind === "learned"
-          ? `Your Bots learned “${title}”`
-          : `A skill from “${title}” is ready to review`,
+          ? t(
+              `Vos collègues IA ont appris « ${title} »`,
+              `Your Bots learned “${title}”`,
+            )
+          : t(
+              `Une compétence tirée de « ${title} » est prête à être vérifiée`,
+              `A skill from “${title}” is ready to review`,
+            ),
         {
           body:
             next.kind === "learned"
-              ? "Open Teach a Bot to try it."
-              : "Review it in Settings, Learning.",
+              ? t(
+                  "Ouvrez « Former un collègue IA » pour l'essayer.",
+                  "Open Teach a Bot to try it.",
+                )
+              : t(
+                  "Vérifiez-la dans Paramètres, Apprentissage.",
+                  "Review it in Settings, Learning.",
+                ),
           tag: `openbot-learned-${skill}`,
         },
       );
@@ -261,36 +277,61 @@ export function learningNextWords(
   const { next, canReview, autoApprove } = learning;
   if (next.kind === "learned")
     return {
-      heading: "Your Bots learned it",
-      sentence: `Your Bots can do “${title}” now. Try it, or ask any Bot to do it.`,
+      heading: t("Vos collègues IA l'ont appris", "Your Bots learned it"),
+      sentence: t(
+        `Vos collègues IA savent maintenant faire « ${title} ». Essayez, ou demandez-le à n'importe quel collègue IA.`,
+        `Your Bots can do “${title}” now. Try it, or ask any Bot to do it.`,
+      ),
     };
   if (next.kind === "proposed")
     return canReview
       ? {
-          heading: "Your new skill is ready to review",
-          sentence: `Learning made a skill from “${title}”. Approve it in Settings, Learning, then ask any Bot to do it.`,
+          heading: t(
+            "Votre nouvelle compétence est prête à être vérifiée",
+            "Your new skill is ready to review",
+          ),
+          sentence: t(
+            `L'apprentissage a tiré une compétence de « ${title} ». Validez-la dans Paramètres, Apprentissage, puis demandez-la à n'importe quel collègue IA.`,
+            `Learning made a skill from “${title}”. Approve it in Settings, Learning, then ask any Bot to do it.`,
+          ),
         }
       : {
-          heading: "Your new skill is waiting for an admin",
-          sentence: `Learning made a skill from “${title}”. Once an admin approves it, ask any Bot to do it.`,
+          heading: t(
+            "Votre nouvelle compétence attend l'administrateur",
+            "Your new skill is waiting for an admin",
+          ),
+          sentence: t(
+            `L'apprentissage a tiré une compétence de « ${title} ». Une fois validée par l'administrateur, demandez-la à n'importe quel collègue IA.`,
+            `Learning made a skill from “${title}”. Once an admin approves it, ask any Bot to do it.`,
+          ),
         };
   if (next.kind === "model" || next.kind === "off")
     return {
-      heading: `Saved “${title}”`,
-      sentence:
+      heading: t(`« ${title} » enregistré`, `Saved “${title}”`),
+      sentence: t(
+        "Votre enregistrement est conservé. Escouade en tirera une compétence dès que l'apprentissage pourra fonctionner.",
         "Your recording is kept. OpenBot learns a skill from it once Learning can run.",
+      ),
     };
   if (!canReview)
     return {
-      heading: `Saved “${title}”`,
-      sentence:
+      heading: t(`« ${title} » enregistré`, `Saved “${title}”`),
+      sentence: t(
+        "Escouade en tire une compétence, que l'administrateur vérifie. Une fois validée, demandez-la à n'importe quel collègue IA.",
         "OpenBot learns a skill from it, and an admin reviews it. Once it's approved, ask any Bot to do it.",
+      ),
     };
   return {
-    heading: `Saved “${title}”`,
+    heading: t(`« ${title} » enregistré`, `Saved “${title}”`),
     sentence: autoApprove
-      ? "OpenBot learns a skill from it, and you'll find it in Settings, Learning. Once it's learned, ask any Bot to do it."
-      : "OpenBot learns a skill from it, and you'll see it in Settings, Learning to review. Once you approve it, ask any Bot to do it.",
+      ? t(
+          "Escouade en tire une compétence, que vous retrouverez dans Paramètres, Apprentissage. Une fois apprise, demandez-la à n'importe quel collègue IA.",
+          "OpenBot learns a skill from it, and you'll find it in Settings, Learning. Once it's learned, ask any Bot to do it.",
+        )
+      : t(
+          "Escouade en tire une compétence, que vous pourrez vérifier dans Paramètres, Apprentissage. Une fois validée, demandez-la à n'importe quel collègue IA.",
+          "OpenBot learns a skill from it, and you'll see it in Settings, Learning to review. Once you approve it, ask any Bot to do it.",
+        ),
   };
 }
 
@@ -317,7 +358,7 @@ export function LearningNextRow({
       size="sm"
       variant="outline"
     >
-      Learn now
+      {t("Apprendre maintenant", "Learn now")}
     </Button>
   ) : null;
   let icon = <IconSparkles />;
@@ -328,73 +369,100 @@ export function LearningNextRow({
   switch (next.kind) {
     case "learned":
       tone = "ok";
-      heading = "Skill learned";
+      heading = t("Compétence apprise", "Skill learned");
       sentence = next.skill.description;
       action = (
         <Button size="sm" render={<Link to="/" search={{ ask: title }} />}>
-          Try it
+          {t("Essayer", "Try it")}
         </Button>
       );
       break;
     case "proposed":
-      heading = canReview ? "Ready to review" : "Waiting for an admin";
+      heading = canReview
+        ? t("Prête à être vérifiée", "Ready to review")
+        : t("En attente de l'administrateur", "Waiting for an admin");
       sentence = next.skill.description;
       action = canReview ? (
         <Button size="sm" variant="outline" render={<Link to={YOUR_SKILLS} />}>
-          Review
+          {t("Vérifier", "Review")}
         </Button>
       ) : null;
       break;
     case "learning":
       tone = "busy";
       icon = <IconLoader2 />;
-      heading = "Learning from your recordings";
-      sentence = "This takes a few minutes. You can leave this page.";
+      heading = t(
+        "Apprentissage à partir de vos enregistrements",
+        "Learning from your recordings",
+      );
+      sentence = t(
+        "Cela prend quelques minutes. Vous pouvez quitter cette page.",
+        "This takes a few minutes. You can leave this page.",
+      );
       break;
     case "failed":
       tone = "warn";
       icon = <IconAlertTriangle />;
-      heading = "Learning didn't finish";
+      heading = t("L'apprentissage n'a pas abouti", "Learning didn't finish");
       sentence = next.reason;
       action = learnNow;
       break;
     case "none":
-      heading = "No skill from it yet";
-      sentence =
-        "Learning didn't find a skill in this recording. Record it again, and say what you're doing as you go.";
+      heading = t("Pas encore de compétence", "No skill from it yet");
+      sentence = t(
+        "L'apprentissage n'a trouvé aucune compétence dans cet enregistrement. Enregistrez-le à nouveau, en disant ce que vous faites au fur et à mesure.",
+        "Learning didn't find a skill in this recording. Record it again, and say what you're doing as you go.",
+      );
       action = learnNow;
       break;
     case "model":
       tone = "warn";
       icon = <IconAlertTriangle />;
-      heading = "Learning can't run yet";
+      heading = t(
+        "L'apprentissage ne peut pas encore fonctionner",
+        "Learning can't run yet",
+      );
       sentence = next.reason;
       break;
     case "off":
       tone = "warn";
       icon = <IconAlertTriangle />;
-      heading = "Learning is off";
-      sentence =
-        "Learning isn't available in the backend, so no skill is learned from it.";
+      heading = t("L'apprentissage est désactivé", "Learning is off");
+      sentence = t(
+        "L'apprentissage n'est pas disponible sur le serveur : aucune compétence n'en sera tirée.",
+        "Learning isn't available in the backend, so no skill is learned from it.",
+      );
       break;
     case "unreadable":
       tone = "warn";
       icon = <IconAlertTriangle />;
-      heading = "Couldn't check on Learning";
+      heading = t(
+        "Impossible de vérifier l'apprentissage",
+        "Couldn't check on Learning",
+      );
       sentence = next.reason;
       break;
     case "waiting":
-      heading = "Learning runs on its own";
+      heading = t(
+        "L'apprentissage se lance tout seul",
+        "Learning runs on its own",
+      );
       sentence = canReview
-        ? "Learn now to get the skill sooner."
-        : "An admin decides when it runs.";
+        ? t(
+            "Choisissez « Apprendre maintenant » pour obtenir la compétence plus tôt.",
+            "Learn now to get the skill sooner.",
+          )
+        : t(
+            "L'administrateur décide quand il se lance.",
+            "An admin decides when it runs.",
+          );
       action = learnNow;
       break;
   }
   if (learnError && next.kind !== "learned" && next.kind !== "proposed") {
     tone = "warn";
     icon = <IconAlertTriangle />;
-    heading = "Learning didn't start";
+    heading = t("L'apprentissage n'a pas démarré", "Learning didn't start");
     sentence = learnError;
   }
   return (
@@ -451,7 +519,7 @@ export function LearningNextNotice({ stopped }: { stopped: Stopped }) {
             variant="outline"
             render={<Link to={YOUR_SKILLS} />}
           >
-            See your skills
+            {t("Voir vos compétences", "See your skills")}
           </Button>
         }
       />

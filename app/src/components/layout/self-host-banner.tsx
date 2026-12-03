@@ -2,11 +2,12 @@ import { IconX } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
+import { BUSINESS_URL } from "@/lib/openbot-for-business";
 import {
   dismissSelfHostBannerMutationOptions,
   useUserPreferences,
 } from "@/lib/settings/message-list";
-import { BUSINESS_URL } from "@/lib/openbot-for-business";
 import { cn } from "@/lib/utils";
 
 /**
@@ -29,7 +30,7 @@ export function SelfHostBanner() {
 
   return (
     <aside
-      aria-label="Self-host OpenBot"
+      aria-label={t("Héberger Escouade", "Self-host OpenBot")}
       className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
     >
       {/*
@@ -41,7 +42,10 @@ export function SelfHostBanner() {
        * together and drop to the next line as one, which keeps Dismiss on the left there too.
        */}
       <p className="text-foreground">
-        Self-host OpenBot for your organization.
+        {t(
+          "Hébergez Escouade pour votre organisation.",
+          "Self-host OpenBot for your organization.",
+        )}
       </p>
       <span className="flex items-center gap-2">
         {/* An anchor, not Button: Base UI gives a rendered anchor role="button", and this is a link. */}
@@ -55,10 +59,10 @@ export function SelfHostBanner() {
           rel="noopener noreferrer"
           target="_blank"
         >
-          Book a call
+          {t("Prendre rendez-vous", "Book a call")}
         </a>
         <Button
-          aria-label="Dismiss"
+          aria-label={t("Masquer", "Dismiss")}
           onClick={() => dismiss.mutate()}
           size="icon-xs"
           variant="ghost"

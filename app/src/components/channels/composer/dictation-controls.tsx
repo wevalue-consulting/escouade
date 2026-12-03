@@ -9,6 +9,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { LiveWaveform } from "@/components/ui/live-waveform";
+import { t } from "@/lib/i18n";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import type { useDictation } from "./use-dictation";
@@ -36,12 +37,15 @@ export function DictationButton({
     );
   return (
     <Button
-      aria-label="Dictate a message"
+      aria-label={t("Dicter un message", "Dictate a message")}
       data-slot="composer-dictate"
       title={
         dictation.supported
-          ? "Dictate a message"
-          : "Dictation needs a supported browser and a secure (HTTPS) connection"
+          ? t("Dicter un message", "Dictate a message")
+          : t(
+              "La dictée nécessite un navigateur compatible et une connexion sécurisée (HTTPS)",
+              "Dictation needs a supported browser and a secure (HTTPS) connection",
+            )
       }
       className="size-8 shrink-0 self-end rounded-full"
       disabled={disabled || !dictation.supported || dictation.busy}
@@ -73,9 +77,9 @@ function LiveDictationButton({
   if (!active)
     return (
       <Button
-        aria-label="Dictate a message"
+        aria-label={t("Dicter un message", "Dictate a message")}
         data-slot="composer-dictate"
-        title="Dictate a message"
+        title={t("Dicter un message", "Dictate a message")}
         className="size-8 shrink-0 self-end rounded-full"
         disabled={disabled}
         onClick={() => {
@@ -92,10 +96,14 @@ function LiveDictationButton({
   const stopping = state.phase === "stopping";
   return (
     <Button
-      aria-label={stopping ? "Finishing dictation" : "Stop dictation"}
+      aria-label={
+        stopping
+          ? t("Fin de la dictée", "Finishing dictation")
+          : t("Arrêter la dictée", "Stop dictation")
+      }
       data-slot="composer-dictate-stop"
       data-state={state.phase}
-      title="Stop dictation"
+      title={t("Arrêter la dictée", "Stop dictation")}
       className="relative size-8 shrink-0 self-end rounded-full bg-muted text-foreground hover:bg-muted"
       disabled={stopping}
       onClick={session.stop}
@@ -132,13 +140,18 @@ export function LiveDictationNotice({ dictation }: { dictation: Dictation }) {
   if (state.phase === "listening" || state.phase === "stopping")
     return (
       <span className="sr-only" role="status">
-        {state.phase === "listening" ? "Listening" : "Finishing dictation"}
+        {state.phase === "listening"
+          ? t("Écoute", "Listening")
+          : t("Fin de la dictée", "Finishing dictation")}
       </span>
     );
   if (state.phase === "preparing")
     return (
       <p className="pb-2 text-sm text-muted-foreground" role="status">
-        Waiting for permission to use the microphone and speech recognition.
+        {t(
+          "En attente de l'autorisation d'utiliser le micro et la reconnaissance vocale.",
+          "Waiting for permission to use the microphone and speech recognition.",
+        )}
       </p>
     );
   if (state.phase !== "error") return null;
@@ -152,7 +165,7 @@ export function LiveDictationNotice({ dictation }: { dictation: Dictation }) {
         {state.error}
       </p>
       <Button
-        aria-label="Dismiss"
+        aria-label={t("Masquer", "Dismiss")}
         className="shrink-0"
         onClick={session.release}
         size="icon-xs"
@@ -240,9 +253,9 @@ function RecordingControls({
     >
       <Button
         ref={cancel}
-        aria-label="Cancel dictation"
+        aria-label={t("Annuler la dictée", "Cancel dictation")}
         data-slot="composer-dictate-cancel"
-        title="Cancel dictation"
+        title={t("Annuler la dictée", "Cancel dictation")}
         size="icon"
         type="button"
         variant="ghost"
@@ -268,12 +281,17 @@ function RecordingControls({
           </p>
         ) : state.phase === "requesting" ? (
           <p className="text-sm text-muted-foreground" role="status">
-            Waiting for microphone permission…
+            {t(
+              "En attente de l'autorisation du micro…",
+              "Waiting for microphone permission…",
+            )}
           </p>
         ) : (
           <div className="flex min-w-0 items-center gap-3">
             <span className="sr-only" role="status">
-              {transcribing ? "Transcribing…" : "Listening"}
+              {transcribing
+                ? t("Transcription…", "Transcribing…")
+                : t("Écoute", "Listening")}
             </span>
             <LiveWaveform
               stream={state.stream}
@@ -283,7 +301,7 @@ function RecordingControls({
             />
             <span
               role="timer"
-              aria-label="Recording duration"
+              aria-label={t("Durée de l'enregistrement", "Recording duration")}
               className="shrink-0 text-xs text-muted-foreground tabular-nums"
             >
               {time}
@@ -307,14 +325,19 @@ function RecordingControls({
               void (state.canRetry ? session.retry() : session.start())
             }
           >
-            {state.canRetry ? "Retry" : "Record again"}
+            {state.canRetry
+              ? t("Réessayer", "Retry")
+              : t("Enregistrer à nouveau", "Record again")}
           </Button>
         ) : (
           <div className="flex shrink-0 items-center gap-2">
             <Button
-              aria-label="Stop and transcribe"
+              aria-label={t("Arrêter et transcrire", "Stop and transcribe")}
               data-slot="composer-dictate-stop"
-              title="Stop and add to draft"
+              title={t(
+                "Arrêter et ajouter au brouillon",
+                "Stop and add to draft",
+              )}
               disabled={!recording}
               size="icon"
               type="button"
@@ -325,8 +348,8 @@ function RecordingControls({
               <IconPlayerStopFilled className="size-3.5" />
             </Button>
             <Button
-              aria-label="Transcribe and send"
-              title="Transcribe and send"
+              aria-label={t("Transcrire et envoyer", "Transcribe and send")}
+              title={t("Transcrire et envoyer", "Transcribe and send")}
               disabled={!recording || !canSend}
               size="icon"
               type="button"

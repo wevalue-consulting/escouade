@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { ApprovalRuleInput } from "@/lib/approvals";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import type { RuleRowsCheck } from "./translate";
 
 type Behaviour = "allow" | "ask" | "hand_off" | "deny";
@@ -82,7 +83,10 @@ export function approvalRulesBacktestQueryOptions(
         await client("/api/approvals/team/rules/backtest", {
           method: "POST",
           body: { rules },
-          fallback: "The rules could not be tested against history.",
+          fallback: t(
+            "Les règles n'ont pas pu être testées sur l'historique.",
+            "The rules could not be tested against history.",
+          ),
         })
       ).json(),
     retry: false,

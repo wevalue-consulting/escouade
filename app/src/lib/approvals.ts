@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 export type ApprovalDecision =
   | "allow_once"
   | "allow_conversation"
@@ -52,10 +53,10 @@ export type ApprovalRuleRow = ApprovalRuleInput & {
   account?: string | null;
 };
 export const BEHAVIOUR_LABELS: Record<RuleBehaviour, string> = {
-  allow: "Take action without asking",
-  pre_approved: "Take action if pre-approved",
-  ask: "Ask before taking action",
-  hand_off: "Hand off to you",
+  allow: t("Agir sans demander", "Take action without asking"),
+  pre_approved: t("Agir si c'est déjà autorisé", "Take action if pre-approved"),
+  ask: t("Demander avant d'agir", "Ask before taking action"),
+  hand_off: t("Vous laisser la main", "Hand off to you"),
 };
 export type ApprovalInboxData = {
   enabled: boolean;
@@ -124,7 +125,10 @@ export const approvalInboxOptions = () =>
     queryKey: ["approvals"],
     queryFn: async (): Promise<ApprovalInboxData> => {
       const response = await client("/api/approvals", {
-        fallback: "Your approvals could not be loaded.",
+        fallback: t(
+          "Vos validations n'ont pas pu être chargées.",
+          "Your approvals could not be loaded.",
+        ),
       });
       return response.json();
     },
@@ -182,7 +186,12 @@ export const threadAsksEveryStepQueryOptions = (threadId: string) =>
       client(
         `/api/approvals/threads/${encodeURIComponent(threadId)}`,
         "asksEveryStep",
-        { fallback: "This conversation's approvals could not be checked." },
+        {
+          fallback: t(
+            "Les validations de cette conversation n'ont pas pu être vérifiées.",
+            "This conversation's approvals could not be checked.",
+          ),
+        },
       ),
     staleTime: Number.POSITIVE_INFINITY,
   });
@@ -190,17 +199,26 @@ export const decideApproval = (id: string, decision: ApprovalDecision) =>
   client(`/api/approvals/${encodeURIComponent(id)}/decision`, {
     method: "POST",
     body: { decision },
-    fallback: "Your decision could not be saved.",
+    fallback: t(
+      "Votre décision n'a pas pu être enregistrée.",
+      "Your decision could not be saved.",
+    ),
   });
 export const revokeConversationGrant = (id: string) =>
   client(`/api/approvals/conversation-grants/${encodeURIComponent(id)}`, {
     method: "DELETE",
-    fallback: "Couldn't turn that off. Try again.",
+    fallback: t(
+      "Impossible de désactiver cette autorisation. Réessayez.",
+      "Couldn't turn that off. Try again.",
+    ),
   });
 export const revokeApprovalRule = (id: string) =>
   client(`/api/approvals/rules/${encodeURIComponent(id)}`, {
     method: "DELETE",
-    fallback: "The permission could not be revoked.",
+    fallback: t(
+      "L'autorisation n'a pas pu être retirée.",
+      "The permission could not be revoked.",
+    ),
   });
 export const setApprovalEnabled = (enabled: boolean) =>
   setApprovalPreferences({ enabled });
@@ -212,13 +230,19 @@ export const setApprovalPreferences = (input: {
   client("/api/approvals/preferences", {
     method: "PATCH",
     body: input,
-    fallback: "Your approval preference could not be saved.",
+    fallback: t(
+      "Votre préférence de validation n'a pas pu être enregistrée.",
+      "Your approval preference could not be saved.",
+    ),
   });
 export const createApprovalRule = (input: ApprovalRuleInput) =>
   client("/api/approvals/rules", {
     method: "POST",
     body: input,
-    fallback: "The rule could not be saved.",
+    fallback: t(
+      "La règle n'a pas pu être enregistrée.",
+      "The rule could not be saved.",
+    ),
   });
 export const setTeamApprovalSettings = (input: {
   enforceAutoReview?: boolean;
@@ -229,18 +253,27 @@ export const setTeamApprovalSettings = (input: {
   client("/api/approvals/team", {
     method: "PATCH",
     body: input,
-    fallback: "The team setting could not be saved.",
+    fallback: t(
+      "Le paramètre de l'équipe n'a pas pu être enregistré.",
+      "The team setting could not be saved.",
+    ),
   });
 export const createTeamApprovalRule = (input: ApprovalRuleInput) =>
   client("/api/approvals/team/rules", {
     method: "POST",
     body: input,
-    fallback: "The team rule could not be saved.",
+    fallback: t(
+      "La règle de l'équipe n'a pas pu être enregistrée.",
+      "The team rule could not be saved.",
+    ),
   });
 export const revokeTeamApprovalRule = (id: string) =>
   client(`/api/approvals/team/rules/${encodeURIComponent(id)}`, {
     method: "DELETE",
-    fallback: "The team rule could not be removed.",
+    fallback: t(
+      "La règle de l'équipe n'a pas pu être supprimée.",
+      "The team rule could not be removed.",
+    ),
   });
 /**
  * Answer a question a Bot asked. Given in the open conversation (`inConversation`), it may be that
@@ -258,13 +291,19 @@ export const answerPersonQuestion = async (
     {
       method: "POST",
       body: inConversation ? { response, inConversation } : { response },
-      fallback: "Your answer could not be saved.",
+      fallback: t(
+        "Votre réponse n'a pas pu être enregistrée.",
+        "Your answer could not be saved.",
+      ),
     },
   )) === true;
 export const dismissPersonQuestion = (id: string) =>
   client(`/api/approvals/questions/${encodeURIComponent(id)}/dismiss`, {
     method: "POST",
-    fallback: "Couldn't dismiss that question.",
+    fallback: t(
+      "Impossible d'écarter cette question.",
+      "Couldn't dismiss that question.",
+    ),
   });
 export const updateApprovalRule = (
   id: string,
@@ -273,7 +312,10 @@ export const updateApprovalRule = (
   client(`/api/approvals/rules/${encodeURIComponent(id)}`, {
     method: "PATCH",
     body: input,
-    fallback: "The rule could not be changed.",
+    fallback: t(
+      "La règle n'a pas pu être modifiée.",
+      "The rule could not be changed.",
+    ),
   });
 export const updateTeamApprovalRule = (
   id: string,
@@ -282,7 +324,10 @@ export const updateTeamApprovalRule = (
   client(`/api/approvals/team/rules/${encodeURIComponent(id)}`, {
     method: "PATCH",
     body: input,
-    fallback: "The team rule could not be changed.",
+    fallback: t(
+      "La règle de l'équipe n'a pas pu être modifiée.",
+      "The team rule could not be changed.",
+    ),
   });
 
 /** The inbox's key, which every approval write invalidates: requests, rules and settings alike. */

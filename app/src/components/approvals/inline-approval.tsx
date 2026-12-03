@@ -11,6 +11,7 @@ import {
   decideApproval,
 } from "@/lib/approvals";
 import { noteWatched } from "@/lib/computers/activity";
+import { t } from "@/lib/i18n";
 import { EASE_OUT } from "@/lib/motion";
 
 /**
@@ -26,34 +27,51 @@ const CHOICE_WORDS: Record<
   { label: string; description: string; done: string; tone: Tone }
 > = {
   allow_once: {
-    label: "Allow once",
-    description: "The Bot does it this time. You're asked again next time.",
-    done: "Allowed once",
+    label: t("Autoriser une fois", "Allow once"),
+    description: t(
+      "Le collègue IA le fait cette fois. La question vous sera reposée la prochaine fois.",
+      "The Bot does it this time. You're asked again next time.",
+    ),
+    done: t("Autorisé une fois", "Allowed once"),
     tone: "positive",
   },
   allow_conversation: {
-    label: "Allow for this conversation",
-    description:
+    label: t("Pour cette conversation", "Allow for this conversation"),
+    description: t(
+      "Le collègue IA le fait maintenant, puis à nouveau dans cette conversation sans demander.",
       "The Bot does it now, and again in this conversation without asking.",
-    done: "Allowed for this conversation",
+    ),
+    done: t(
+      "Autorisé pour cette conversation",
+      "Allowed for this conversation",
+    ),
     tone: "positive",
   },
   allow_always: {
-    label: "Always allow here",
-    description: "The Bot does it now, and here without asking from now on.",
-    done: "Always allowed",
+    label: t("Toujours ici", "Always allow here"),
+    description: t(
+      "Le collègue IA le fait maintenant, puis ici sans demander à l'avenir.",
+      "The Bot does it now, and here without asking from now on.",
+    ),
+    done: t("Toujours autorisé", "Always allowed"),
     tone: "positive",
   },
   deny: {
-    label: "Deny",
-    description: "The Bot doesn't do it, and is told you said no.",
-    done: "Denied",
+    label: t("Refuser", "Deny"),
+    description: t(
+      "Le collègue IA ne le fait pas, et apprend que vous avez refusé.",
+      "The Bot doesn't do it, and is told you said no.",
+    ),
+    done: t("Refusé", "Denied"),
     tone: "negative",
   },
   handled: {
-    label: "I did it myself",
-    description: "You've done it, so the Bot carries on from there.",
-    done: "Done by you",
+    label: t("Je l'ai fait moi-même", "I did it myself"),
+    description: t(
+      "Vous l'avez fait : le collègue IA reprend à partir de là.",
+      "You've done it, so the Bot carries on from there.",
+    ),
+    done: t("Fait par vous", "Done by you"),
     tone: "positive",
   },
 };
@@ -110,7 +128,10 @@ export function InlineApproval({
       <AnimatePresence initial={false}>
         {pending && request ? (
           <motion.section
-            aria-label="Waiting for your approval"
+            aria-label={t(
+              "En attente de votre validation",
+              "Waiting for your approval",
+            )}
             exit={{ height: 0, opacity: 0 }}
             key="approval"
             style={{ overflow: "hidden" }}
@@ -130,7 +151,9 @@ export function InlineApproval({
               }
               caption={
                 request.action.policy?.reason ??
-                (handOff ? "This one is yours to do." : undefined)
+                (handOff
+                  ? t("C'est à vous de le faire.", "This one is yours to do.")
+                  : undefined)
               }
               error={decision.error?.message ?? null}
               onSubmit={(value) => decision.mutate(value as ApprovalDecision)}
@@ -138,7 +161,7 @@ export function InlineApproval({
                 value: choice,
                 label:
                   handOff && choice === "deny"
-                    ? "Don't do it"
+                    ? t("Ne pas le faire", "Don't do it")
                     : CHOICE_WORDS[choice].label,
                 description: CHOICE_WORDS[choice].description,
               }))}

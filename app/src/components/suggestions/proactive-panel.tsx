@@ -45,6 +45,7 @@ import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { conversationLabel } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
+import { intlLocale, plural, t } from "@/lib/i18n";
 import {
   changeProactiveSettingMutationOptions,
   createProactiveSettingMutationOptions,
@@ -61,10 +62,10 @@ import { queryClient } from "@/query-client";
 import { SuggestionRow } from "./suggestion-row";
 
 const intervals = [
-  { minutes: 60, label: "Every hour" },
-  { minutes: 240, label: "Every 4 hours" },
-  { minutes: 720, label: "Twice a day" },
-  { minutes: 1440, label: "Once a day" },
+  { minutes: 60, label: t("Toutes les heures", "Every hour") },
+  { minutes: 240, label: t("Toutes les 4 heures", "Every 4 hours") },
+  { minutes: 720, label: t("Deux fois par jour", "Twice a day") },
+  { minutes: 1440, label: t("Une fois par jour", "Once a day") },
 ];
 /** The label map, so a closed trigger says "Every 4 hours" rather than 240. */
 const intervalItems = intervals.map((interval) => ({
@@ -73,7 +74,7 @@ const intervalItems = intervals.map((interval) => ({
 }));
 const intervalLabel = (minutes: number) =>
   intervals.find((interval) => interval.minutes === minutes)?.label ??
-  `Every ${minutes} minutes`;
+  t(`Toutes les ${minutes} minutes`, `Every ${minutes} minutes`);
 /** How many suggestions show before the rest fold behind "Show more". */
 const SUGGESTIONS_SHOWN = 3;
 
@@ -95,7 +96,8 @@ export function SuggestionsInbox({
   const bots = useQuery(agentListQueryOptions());
   const [expanded, setExpanded] = useState(false);
   const botName = (id: string) =>
-    bots.data?.find((bot) => bot.id === id)?.name ?? "Your Bot";
+    bots.data?.find((bot) => bot.id === id)?.name ??
+    t("Votre collègue IA", "Your Bot");
   if (agentId !== undefined && shown.length === 0) return null;
   /*
    * The newest few, the rest a click away. Each suggestion is a paragraph with two buttons, and a
@@ -105,7 +107,9 @@ export function SuggestionsInbox({
   const hidden = expanded ? 0 : Math.max(0, shown.length - SUGGESTIONS_SHOWN);
   const visible = hidden ? shown.slice(0, SUGGESTIONS_SHOWN) : shown;
   return (
-    <PageSection title="Suggested next steps">
+    <PageSection
+      title={t("Prochaines étapes suggérées", "Suggested next steps")}
+    >
       {suggestions.isPending ? null : suggestions.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
           {suggestions.error.message}
@@ -131,7 +135,7 @@ export function SuggestionsInbox({
               >
                 <ItemContent>
                   <ItemTitle className="text-muted-foreground">
-                    Show {hidden} more
+                    {t(`Afficher ${hidden} de plus`, `Show ${hidden} more`)}
                   </ItemTitle>
                 </ItemContent>
                 <ItemActions>
@@ -142,9 +146,17 @@ export function SuggestionsInbox({
           ) : null}
         </PageRows>
       ) : (
-        <PageEmpty icon={IconBulb} title="Nothing needs you right now">
-          When a Bot's check-in finds something that needs you, it shows up
-          here.
+        <PageEmpty
+          icon={IconBulb}
+          title={t(
+            "Rien ne vous attend pour l'instant",
+            "Nothing needs you right now",
+          )}
+        >
+          {t(
+            "Quand le point de suivi d'un collègue IA trouve quelque chose pour vous, cela s'affiche ici.",
+            "When a Bot's check-in finds something that needs you, it shows up here.",
+          )}
         </PageEmpty>
       )}
     </PageSection>
@@ -158,8 +170,10 @@ export function SuggestionsInbox({
 function useCheckInsBlocked(): string | null {
   const allowed = useQuery(proactiveAllowedQueryOptions());
   const preferences = useUserPreferences();
-  if (allowed.data === false) return "Turned off by your admin";
-  if (preferences.data?.proactive === "off") return "Off for all your Bots";
+  if (allowed.data === false)
+    return t("Désactivés par l'administrateur", "Turned off by your admin");
+  if (preferences.data?.proactive === "off")
+    return t("Désactivés pour tous vos collègues IA", "Off for all your Bots");
   return null;
 }
 
@@ -196,28 +210,41 @@ export function ProactiveResearchSettings({
         canAdd ? (
           <Button onClick={() => setAdding(true)} size="sm" variant="ghost">
             <IconPlus />
-            Turn on check-ins
+            {t("Activer les points de suivi", "Turn on check-ins")}
           </Button>
         ) : null
       }
-      description="A Bot offers a check-in when you look at something together that keeps changing, like a document or your inbox. It reads that once a day, or as often as you choose, and tells you when something there needs you. It can only read: it can't send messages, change anything in an app, or use a browser or computer."
-      title="Check-ins"
+      description={t(
+        "Un collègue IA propose un point de suivi quand vous regardez ensemble quelque chose qui change souvent, comme un document ou votre boîte de réception. Il le relit une fois par jour, ou aussi souvent que vous le choisissez, et vous prévient quand quelque chose vous y attend. Il peut seulement lire : il ne peut pas envoyer de message, rien modifier dans une application, ni utiliser un navigateur ou un ordinateur.",
+        "A Bot offers a check-in when you look at something together that keeps changing, like a document or your inbox. It reads that once a day, or as often as you choose, and tells you when something there needs you. It can only read: it can't send messages, change anything in an app, or use a browser or computer.",
+      )}
+      title={t("Points de suivi", "Check-ins")}
     >
       {blocked ? (
         <p className="mt-1 max-w-prose text-muted-foreground text-sm">
-          {blocked === "Off for all your Bots" ? (
+          {blocked ===
+          t(
+            "Désactivés pour tous vos collègues IA",
+            "Off for all your Bots",
+          ) ? (
             <>
-              You turned off check-ins for all your Bots in{" "}
+              {t(
+                "Vous avez désactivé les points de suivi pour tous vos collègues IA dans ",
+                "You turned off check-ins for all your Bots in ",
+              )}
               <Link
                 className="underline underline-offset-4"
                 to="/settings/notifications"
               >
-                Notifications
+                {t("Notifications", "Notifications")}
               </Link>
               .
             </>
           ) : (
-            "Your admin turned off check-ins for you."
+            t(
+              "L'administrateur a désactivé les points de suivi pour vous.",
+              "Your admin turned off check-ins for you.",
+            )
           )}
         </p>
       ) : null}
@@ -230,11 +257,11 @@ export function ProactiveResearchSettings({
           action={
             <Button onClick={() => setAdding(true)} size="sm" variant="outline">
               <IconPlus />
-              Turn on check-ins
+              {t("Activer les points de suivi", "Turn on check-ins")}
             </Button>
           }
           icon={IconRadar}
-          title="No check-ins yet"
+          title={t("Aucun point de suivi pour l'instant", "No check-ins yet")}
         />
       ) : (
         <PageRows>
@@ -299,10 +326,14 @@ function TurnOnResearchDialog({
     <Dialog onOpenChange={(next) => !next && onClose()} open>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Turn on check-ins</DialogTitle>
+          <DialogTitle>
+            {t("Activer les points de suivi", "Turn on check-ins")}
+          </DialogTitle>
           <DialogDescription>
-            It reads the apps it can use in this conversation and tells you when
-            something needs you.
+            {t(
+              "Il lit les applications qu'il peut utiliser dans cette conversation et vous prévient quand quelque chose vous attend.",
+              "It reads the apps it can use in this conversation and tells you when something needs you.",
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 overflow-y-auto">
@@ -321,7 +352,9 @@ function TurnOnResearchDialog({
             <FieldGroup>
               {fixedBot === undefined ? (
                 <Field>
-                  <FieldLabel htmlFor={`${id}-bot`}>Bot</FieldLabel>
+                  <FieldLabel htmlFor={`${id}-bot`}>
+                    {t("Collègue IA", "Bot")}
+                  </FieldLabel>
                   <Select
                     items={bots.data?.map((bot) => ({
                       value: bot.id,
@@ -335,7 +368,12 @@ function TurnOnResearchDialog({
                     value={agentId || null}
                   >
                     <SelectTrigger className="w-full" id={`${id}-bot`}>
-                      <SelectValue placeholder="Choose a Bot" />
+                      <SelectValue
+                        placeholder={t(
+                          "Choisir un collègue IA",
+                          "Choose a Bot",
+                        )}
+                      />
                     </SelectTrigger>
                     <SelectContent>
                       {bots.data?.map((bot) => (
@@ -348,7 +386,9 @@ function TurnOnResearchDialog({
                 </Field>
               ) : null}
               <Field>
-                <FieldLabel htmlFor={`${id}-channel`}>Conversation</FieldLabel>
+                <FieldLabel htmlFor={`${id}-channel`}>
+                  {t("Conversation", "Conversation")}
+                </FieldLabel>
                 <Select
                   items={eligibleChannels.map((channel) => ({
                     value: channel.id,
@@ -359,7 +399,12 @@ function TurnOnResearchDialog({
                   value={channelId || null}
                 >
                   <SelectTrigger className="w-full" id={`${id}-channel`}>
-                    <SelectValue placeholder="Choose a conversation" />
+                    <SelectValue
+                      placeholder={t(
+                        "Choisir une conversation",
+                        "Choose a conversation",
+                      )}
+                    />
                   </SelectTrigger>
                   <SelectContent>
                     {eligibleChannels.map((channel) => (
@@ -371,7 +416,9 @@ function TurnOnResearchDialog({
                 </Select>
               </Field>
               <Field>
-                <FieldLabel htmlFor={`${id}-interval`}>How often</FieldLabel>
+                <FieldLabel htmlFor={`${id}-interval`}>
+                  {t("Fréquence", "How often")}
+                </FieldLabel>
                 <Select
                   items={intervalItems}
                   onValueChange={(value) => {
@@ -396,14 +443,20 @@ function TurnOnResearchDialog({
               </Field>
               <Field>
                 <FieldLabel htmlFor={`${id}-focus`}>
-                  What to look for (optional)
+                  {t(
+                    "Ce qu'il faut surveiller (facultatif)",
+                    "What to look for (optional)",
+                  )}
                 </FieldLabel>
                 <Input
                   id={`${id}-focus`}
                   maxLength={1000}
                   value={focus}
                   onChange={(event) => setFocus(event.target.value)}
-                  placeholder="Open issues assigned to me and questions waiting on me"
+                  placeholder={t(
+                    "Les tickets ouverts qui me sont attribués et les questions qui m'attendent",
+                    "Open issues assigned to me and questions waiting on me",
+                  )}
                 />
               </Field>
             </FieldGroup>
@@ -416,7 +469,7 @@ function TurnOnResearchDialog({
         </DialogBody>
         <DialogFooter className="mt-4">
           <Button onClick={onClose} size="sm" variant="outline">
-            Cancel
+            {t("Annuler", "Cancel")}
           </Button>
           <Button
             disabled={add.isPending || !agentId || !channelId}
@@ -424,7 +477,7 @@ function TurnOnResearchDialog({
             size="sm"
             type="submit"
           >
-            Turn on check-ins
+            {t("Activer les points de suivi", "Turn on check-ins")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -438,17 +491,22 @@ function TurnOnResearchDialog({
  */
 function checkInStatus(setting: ProactiveSetting, blocked: string | null) {
   return !setting.enabled
-    ? "Off"
+    ? t("Désactivé", "Off")
     : blocked
       ? blocked
       : setting.lastStatus === "running"
-        ? "Checking now"
-        : `Next ${new Date(setting.nextRunAt).toLocaleString()}`;
+        ? t("Vérification en cours", "Checking now")
+        : t(
+            `Prochain : ${new Date(setting.nextRunAt).toLocaleString(intlLocale())}`,
+            `Next ${new Date(setting.nextRunAt).toLocaleString(intlLocale())}`,
+          );
 }
 
 /** When a check-in happened, as its line says it: "just now" for the moment after a Run now. */
 const sinceThen = (iso: string) =>
-  Date.now() - Date.parse(iso) < 60_000 ? "just now" : relativeTime(iso);
+  Date.now() - Date.parse(iso) < 60_000
+    ? t("à l'instant", "just now")
+    : relativeTime(iso);
 
 /**
  * What the Bot's last check-in did, in a sentence: found nothing, found something, was skipped and
@@ -460,15 +518,26 @@ export function lastCheckInLine(run: LastCheckIn | null | undefined) {
   const when = sinceThen(run.startedAt);
   switch (run.outcome) {
     case "running":
-      return `Started ${when}.`;
+      return t(`Commencé ${when}.`, `Started ${when}.`);
     case "quiet":
-      return `Checked ${when}. Nothing needed you.`;
+      return t(
+        `Vérifié ${when}. Rien ne vous attendait.`,
+        `Checked ${when}. Nothing needed you.`,
+      );
     case "raised":
-      return `Checked ${when}. Found ${run.itemsRaised === 1 ? "1 thing" : `${run.itemsRaised} things`} for you.`;
+      return t(
+        `Vérifié ${when}. ${plural(run.itemsRaised, `${run.itemsRaised} élément trouvé`, `${run.itemsRaised} éléments trouvés`)} pour vous.`,
+        `Checked ${when}. Found ${run.itemsRaised === 1 ? "1 thing" : `${run.itemsRaised} things`} for you.`,
+      );
     case "failed":
-      return `Checked ${when}. ${run.why ?? "Couldn't finish."}`;
+      return t(
+        `Vérifié ${when}. ${run.why ?? "Impossible de terminer."}`,
+        `Checked ${when}. ${run.why ?? "Couldn't finish."}`,
+      );
     case "skipped":
-      return run.why ? `Skipped ${when}. ${run.why}` : `Skipped ${when}.`;
+      return run.why
+        ? t(`Passé ${when}. ${run.why}`, `Skipped ${when}. ${run.why}`)
+        : t(`Passé ${when}.`, `Skipped ${when}.`);
   }
 }
 
@@ -540,7 +609,8 @@ function SettingRow({
           ) : null}
           {setting.focus ? (
             <ItemDescription className="line-clamp-1">
-              Looks for: {setting.focus}
+              {t("Surveille : ", "Looks for: ")}
+              {setting.focus}
             </ItemDescription>
           ) : null}
         </ItemContent>
@@ -551,7 +621,7 @@ function SettingRow({
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Check-ins</DialogTitle>
+            <DialogTitle>{t("Points de suivi", "Check-ins")}</DialogTitle>
             <DialogDescription>
               {[botName, setting.subject, setting.focus]
                 .filter(Boolean)
@@ -567,7 +637,10 @@ function SettingRow({
                 <ItemTitle>{checkInStatus(setting, blocked)}</ItemTitle>
                 {onItsWay ? (
                   <ItemDescription>
-                    Queued. It checks in within a minute.
+                    {t(
+                      "En file d'attente. La vérification commence dans la minute.",
+                      "Queued. It checks in within a minute.",
+                    )}
                   </ItemDescription>
                 ) : last ? (
                   <ItemDescription
@@ -582,7 +655,9 @@ function SettingRow({
               </ItemContent>
             </Item>
             <Field>
-              <FieldLabel htmlFor={`${id}-interval`}>How often</FieldLabel>
+              <FieldLabel htmlFor={`${id}-interval`}>
+                {t("Fréquence", "How often")}
+              </FieldLabel>
               {/* Writes on pick: one value, no draft worth holding. */}
               <Select
                 disabled={change.isPending}
@@ -626,7 +701,7 @@ function SettingRow({
                 )
               }
             >
-              Remove
+              {t("Retirer", "Remove")}
             </Button>
             <Button
               size="sm"
@@ -636,7 +711,9 @@ function SettingRow({
                 change.mutate({ setting, change: { kind: "toggle" } })
               }
             >
-              {setting.enabled ? "Turn off" : "Turn on"}
+              {setting.enabled
+                ? t("Désactiver", "Turn off")
+                : t("Activer", "Turn on")}
             </Button>
             <Button
               size="sm"
@@ -646,8 +723,8 @@ function SettingRow({
               }
             >
               {change.isPending && change.variables.change.kind === "run"
-                ? "Starting…"
-                : "Run now"}
+                ? t("Démarrage…", "Starting…")
+                : t("Lancer maintenant", "Run now")}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,5 +1,6 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { invalidatePlugins } from "@/lib/plugins/mutations";
 import {
   type SharedUseApproval,
@@ -7,7 +8,10 @@ import {
 } from "@/lib/plugins/shared-use";
 import { appGrantKeys } from "./queries";
 
-const FALLBACK = "Couldn't change that Bot.";
+const FALLBACK = t(
+  "Impossible de modifier ce collègue IA.",
+  "Couldn't change that Bot.",
+);
 
 /** Where a saved set came from: the sentence the model chose it from. */
 export type AppGrantAuthoring = { source: "english"; text: string };

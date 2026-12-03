@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from "react";
 import { ArgumentsArrivingContext } from "@/components/gallery/streaming";
+import { t } from "@/lib/i18n";
 
 /**
  * A component that throws must not take the conversation with it.
@@ -69,8 +70,12 @@ export class ToolRenderBoundary extends Component<
     if (this.state.failed) {
       return (
         <p className="my-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-          Couldn't show <span className="font-medium">{this.props.name}</span>.
-          The rest of the conversation is fine.
+          {t("Impossible d'afficher ", "Couldn't show ")}
+          <span className="font-medium">{this.props.name}</span>
+          {t(
+            ". Le reste de la conversation n'est pas affecté.",
+            ". The rest of the conversation is fine.",
+          )}
         </p>
       );
     }

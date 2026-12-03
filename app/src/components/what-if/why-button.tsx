@@ -13,8 +13,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { explainAuditEvent, type WhatIfExplained } from "@/lib/what-if/check";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { explainAuditEvent, type WhatIfExplained } from "@/lib/what-if/check";
 import { OUTCOMES, WhatIfResultView } from "./what-if-result";
 
 /** Whether "Why did this happen?" can answer for a row: one OpenBot's controls decided. */
@@ -23,12 +24,12 @@ export function explainable(event: AuditEvent): boolean {
 }
 
 const RECORDED_WORDS = {
-  allowed: "Allowed",
-  refused: "Refused",
-  asks: "Asked first",
-  hands_off: "Handed to the person",
-  failed: "Allowed, then didn't finish",
-} as const;
+  allowed: t("Autorisé", "Allowed"),
+  refused: t("Refusé", "Refused"),
+  asks: t("A demandé d'abord", "Asked first"),
+  hands_off: t("Confié à l'agent", "Handed to the person"),
+  failed: t("Autorisé, puis non terminé", "Allowed, then didn't finish"),
+};
 
 /**
  * "Why?" on an Audit row: the same check "What would happen" runs, asked about the row's own recorded
@@ -72,15 +73,19 @@ export function WhyButton({ event }: { event: AuditEvent }) {
         variant="ghost"
       >
         <IconHelpCircle />
-        Why?
+        {t("Pourquoi ?", "Why?")}
       </Button>
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogContent className="sm:max-w-xl">
           <DialogHeader>
-            <DialogTitle>Why did this happen?</DialogTitle>
+            <DialogTitle>
+              {t("Pourquoi cela s'est-il produit ?", "Why did this happen?")}
+            </DialogTitle>
             <DialogDescription>
-              Each of OpenBot's controls, asked about this event's own facts
-              with today's settings.
+              {t(
+                "Chacun des contrôles d'Escouade, interrogé sur les faits de cet événement avec les réglages d'aujourd'hui.",
+                "Each of OpenBot's controls, asked about this event's own facts with today's settings.",
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4 overflow-y-auto">
@@ -105,7 +110,9 @@ export function WhyButton({ event }: { event: AuditEvent }) {
                     {RECORDED_WORDS[answer.recorded.outcome]}
                   </span>
                   <span>
-                    <span className="font-medium">Then: </span>
+                    <span className="font-medium">
+                      {t("À l'époque : ", "Then: ")}
+                    </span>
                     <span className="text-muted-foreground">
                       {answer.recorded.summary}
                     </span>
@@ -113,8 +120,10 @@ export function WhyButton({ event }: { event: AuditEvent }) {
                 </div>
                 {differs ? (
                   <p className="text-amber-700 text-sm dark:text-amber-500">
-                    Today's settings decide this differently. Something has
-                    changed since it happened.
+                    {t(
+                      "Les réglages d'aujourd'hui en décident autrement. Quelque chose a changé depuis.",
+                      "Today's settings decide this differently. Something has changed since it happened.",
+                    )}
                   </p>
                 ) : null}
                 <WhatIfResultView inDialog result={answer.result} />
@@ -134,11 +143,11 @@ export function WhyButton({ event }: { event: AuditEvent }) {
                 size="sm"
                 variant="outline"
               >
-                Try a change
+                {t("Essayer un changement", "Try a change")}
               </Button>
             ) : null}
             <Button onClick={() => setOpen(false)} size="sm">
-              Done
+              {t("Terminé", "Done")}
             </Button>
           </DialogFooter>
         </DialogContent>

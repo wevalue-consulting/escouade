@@ -6,12 +6,13 @@ import type { ReactNode } from "react";
 import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { toast } from "@/components/ui/toast";
 import { browserStateQueryOptions } from "@/lib/browser/queries";
+import { t } from "@/lib/i18n";
 import type { RecorderStore } from "@/lib/recorder/bridge";
 import { elapsed, RecordingMark, useSecondsSince } from "./recording";
 
 const BUTTON_CLASS = "hover:bg-foreground/5 h-10";
 /** What the sidebar and the page call the place where a person teaches their Bots a task. */
-export const TEACH_A_BOT = "Teach a Bot";
+export const TEACH_A_BOT = t("Former un collègue IA", "Teach a Bot");
 
 /**
  * The sidebar's Teach a Bot link, beside Bots, Capabilities and Connections. It takes the person to the page where they
@@ -46,7 +47,10 @@ const STORE_NAMES: Record<RecorderStore, string> = {
  * open in: adding it there is what lets them record from here.
  */
 export function storeTabSentence(store: RecorderStore): string {
-  return `The OpenBot Recorder's page is open in a new tab. Add it to ${STORE_NAMES[store]} to record from OpenBot.`;
+  return t(
+    `La page de l'Enregistreur Escouade est ouverte dans un nouvel onglet. Ajoutez-le à ${STORE_NAMES[store]} pour enregistrer depuis Escouade.`,
+    `The OpenBot Recorder's page is open in a new tab. Add it to ${STORE_NAMES[store]} to record from OpenBot.`,
+  );
 }
 
 /** The short note that waits in OpenBot for a person who opened the Recorder's store page in a new tab: one at a time,
@@ -105,12 +109,14 @@ function useRecordingLabel(
     phase === "recording" ? activity?.startedAt : undefined,
   );
   if (!activity || phase === "idle") return null;
-  const named = activity.title ? `Recording: ${activity.title}` : "Recording";
+  const named = activity.title
+    ? t(`Enregistrement : ${activity.title}`, `Recording: ${activity.title}`)
+    : t("Enregistrement", "Recording");
   const progress =
     phase === "starting"
-      ? "starting"
+      ? t("démarrage", "starting")
       : phase === "stopping"
-        ? "stopping"
+        ? t("arrêt", "stopping")
         : activity.startedAt === undefined
           ? null
           : elapsed(seconds);

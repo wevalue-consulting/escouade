@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 /**
  * The models a person may pick for a built-in Bot's run. See server/src/model-catalogue.ts.
@@ -91,7 +92,12 @@ export function modelCatalogueQueryOptions() {
     queryKey: modelKeys.catalogue,
     queryFn: async (): Promise<ModelCatalogue> =>
       (
-        await client("/api/models", { fallback: "Couldn't load models" })
+        await client("/api/models", {
+          fallback: t(
+            "Les modèles n'ont pas pu être chargés",
+            "Couldn't load models",
+          ),
+        })
       ).json(),
     // The server keeps the provider's listing for ten minutes; asking more often learns nothing.
     staleTime: 5 * 60_000,
@@ -105,7 +111,10 @@ export function availableModelsQueryOptions() {
     queryFn: async (): Promise<AvailableModels> =>
       (
         await client("/api/models/available", {
-          fallback: "Couldn't load the models",
+          fallback: t(
+            "Les modèles n'ont pas pu être chargés",
+            "Couldn't load the models",
+          ),
         })
       ).json(),
     staleTime: 5 * 60_000,
@@ -123,7 +132,10 @@ export function conversationModelQueryOptions(channelId: string) {
     queryFn: async (): Promise<ConversationModel> =>
       (
         await client(`/api/channels/${encodeURIComponent(channelId)}/model`, {
-          fallback: "Couldn't load this conversation's model",
+          fallback: t(
+            "Le modèle de cette conversation n'a pas pu être chargé",
+            "Couldn't load this conversation's model",
+          ),
         })
       ).json(),
   });

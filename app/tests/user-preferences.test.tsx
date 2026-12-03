@@ -11,6 +11,7 @@ import type { UserPreferences } from "@openbot/shared/user-preferences";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { MessageListPreference } from "@/components/settings/message-list-preference";
+import { agentListQueryOptions } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
 import {
   saveUserPreferencesMutationOptions,
@@ -60,6 +61,8 @@ function setup() {
     role: "user",
     onboarding: null,
   });
+  // L'aperçu dessine la tête du collègue IA, qui lit la liste des collègues : elle est déjà là.
+  client.setQueryData(agentListQueryOptions().queryKey, []);
   const view = render(
     <QueryClientProvider client={client}>
       <MessageListPreference />

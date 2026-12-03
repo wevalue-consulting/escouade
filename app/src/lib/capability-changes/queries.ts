@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import type { AuditEvent } from "@/components/audit/audit-cells";
 import { client } from "@/lib/client";
 import type { CapabilityKey } from "@/lib/enterprise/queries";
+import { t } from "@/lib/i18n";
 import type { CapabilityChange, CapabilityChangesCheck } from "./translate";
 
 /** What the switches decide for one person, and which switch decided it. */
@@ -87,7 +88,10 @@ export function capabilityChangesPreviewQueryOptions(
         await client("/api/admin/enterprise/capabilities/preview", {
           method: "POST",
           body: { changes },
-          fallback: "Couldn't work out who these changes affect.",
+          fallback: t(
+            "Impossible de déterminer qui ces modifications concernent.",
+            "Couldn't work out who these changes affect.",
+          ),
         })
       ).json(),
     retry: false,

@@ -20,6 +20,7 @@ import {
 } from "@/lib/app-access/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
 import { queryClient } from "@/query-client";
 
@@ -66,32 +67,67 @@ export function appAccessSentence(
       (access.state === "disabled" &&
         (access.unavailable === null || access.unavailable === "absent")))
   )
-    return `${name} isn't connected yet.`;
+    return t(
+      `${name} n'est pas encore connecté.`,
+      `${name} isn't connected yet.`,
+    );
   switch (access.state) {
     case "ready":
       if (owners)
-        return `Ready to use. This Bot uses its owner's ${name} account.`;
+        return t(
+          `Prêt à l'emploi. Ce collègue IA utilise le compte ${name} de son propriétaire.`,
+          `Ready to use. This Bot uses its owner's ${name} account.`,
+        );
       if (access.asksFirst)
-        return `Ready to use with your own ${name} account. You'll be asked to allow it the first time.`;
-      return "Ready to use.";
+        return t(
+          `Prêt à l'emploi avec votre propre compte ${name}. Votre autorisation vous sera demandée la première fois.`,
+          `Ready to use with your own ${name} account. You'll be asked to allow it the first time.`,
+        );
+      return t("Prêt à l'emploi.", "Ready to use.");
     case "not_connected":
-      return `You haven't connected your ${name} account yet.`;
+      return t(
+        `Vous n'avez pas encore connecté votre compte ${name}.`,
+        `You haven't connected your ${name} account yet.`,
+      );
     case "reconnect":
       return owners
-        ? `This Bot uses its owner's ${name} account, which needs reconnecting. Only the Bot's owner can reconnect it.`
-        : `Your ${name} connection needs reconnecting.`;
+        ? t(
+            `Ce collègue IA utilise le compte ${name} de son propriétaire, qui doit être reconnecté. Seul son propriétaire peut le reconnecter.`,
+            `This Bot uses its owner's ${name} account, which needs reconnecting. Only the Bot's owner can reconnect it.`,
+          )
+        : t(
+            `Votre connexion à ${name} doit être reconnectée.`,
+            `Your ${name} connection needs reconnecting.`,
+          );
     case "shared_not_connected":
-      return `Your organisation's ${name} account isn't connected yet. Only an admin can connect it.`;
+      return t(
+        `Le compte ${name} de votre organisation n'est pas encore connecté. Seul un administrateur peut le connecter.`,
+        `Your organisation's ${name} account isn't connected yet. Only an admin can connect it.`,
+      );
     case "shared_not_approved":
-      return `This Bot reaches more people than an admin approved for your organisation's ${name} account. Only an admin can approve it.`;
+      return t(
+        `Ce collègue IA touche plus de personnes qu'un administrateur n'en a validé pour le compte ${name} de votre organisation. Seul un administrateur peut le valider.`,
+        `This Bot reaches more people than an admin approved for your organisation's ${name} account. Only an admin can approve it.`,
+      );
     case "disabled":
       return disabledSentence(access, edition);
     case "not_granted":
-      return `This Bot hasn't been given ${name}. Only an admin can give it.`;
+      return t(
+        `${name} n'a pas été donné à ce collègue IA. Seul un administrateur peut le lui donner.`,
+        `This Bot hasn't been given ${name}. Only an admin can give it.`,
+      );
     case "owner_grantable": {
-      const yours = access.account === "personal" ? `your ${name}` : name;
-      const ask = `Let ${bot ?? "this Bot"} use ${yours}?`;
-      return access.needsConnect ? `${ask} Connect it first.` : ask;
+      const yours =
+        access.account === "personal"
+          ? t(`votre compte ${name}`, `your ${name}`)
+          : name;
+      const ask = t(
+        `Autoriser ${bot ?? "ce collègue IA"} à utiliser ${yours} ?`,
+        `Let ${bot ?? "this Bot"} use ${yours}?`,
+      );
+      return access.needsConnect
+        ? t(`${ask} Connectez-le d'abord.`, `${ask} Connect it first.`)
+        : ask;
     }
   }
 }
@@ -111,17 +147,32 @@ function disabledSentence(
   // beside the sentence goes to where it is fixed.
   if (edition === "personal")
     return access.unavailable === "composio_unconfigured"
-      ? `${name} isn't set up yet. Set it up to connect it.`
-      : `${name} isn't fully set up yet. Set it up to finish.`;
+      ? t(
+          `${name} n'est pas encore configuré. Configurez-le pour le connecter.`,
+          `${name} isn't set up yet. Set it up to connect it.`,
+        )
+      : t(
+          `${name} n'est pas entièrement configuré. Configurez-le pour terminer.`,
+          `${name} isn't fully set up yet. Set it up to finish.`,
+        );
   switch (access.unavailable) {
     case "composio_unconfigured":
-      return `${name} isn't set up yet. An admin has to turn it on.`;
+      return t(
+        `${name} n'est pas encore configuré. Un administrateur doit l'activer.`,
+        `${name} isn't set up yet. An admin has to turn it on.`,
+      );
     case "scheme_unreadable":
     case "oauth_client_missing":
     case "token_missing":
-      return `${name} isn't fully set up yet. Only an admin can finish setting it up.`;
+      return t(
+        `${name} n'est pas entièrement configuré. Seul un administrateur peut terminer sa configuration.`,
+        `${name} isn't fully set up yet. Only an admin can finish setting it up.`,
+      );
     default:
-      return `${name} isn't turned on yet. Only an admin can turn it on.`;
+      return t(
+        `${name} n'est pas encore activé. Seul un administrateur peut l'activer.`,
+        `${name} isn't turned on yet. Only an admin can turn it on.`,
+      );
   }
 }
 
@@ -206,7 +257,9 @@ function AdminAction({
   access: AppAccess;
 }) {
   const paths = useManagePaths();
-  const bot = useQuery(agentQueryOptions(agentId)).data?.name ?? "this Bot";
+  const bot =
+    useQuery(agentQueryOptions(agentId)).data?.name ??
+    t("ce collègue IA", "this Bot");
   const approve = useMutation(approveBotAppMutationOptions(queryClient));
   const name = access.displayName;
 
@@ -217,12 +270,15 @@ function AdminAction({
   if (oneClick) {
     const disabled = access.state === "disabled";
     const label = disabled
-      ? `Turn on and give it to ${bot}`
-      : `Give it to ${bot}`;
+      ? t(`Activer et donner à ${bot}`, `Turn on and give it to ${bot}`)
+      : t(`Donner à ${bot}`, `Give it to ${bot}`);
     // The card names the app beside the button; on its own, the button has to.
     const spoken = disabled
-      ? `Turn on ${name} and give it to ${bot}`
-      : `Give ${name} to ${bot}`;
+      ? t(
+          `Activer ${name} et le donner à ${bot}`,
+          `Turn on ${name} and give it to ${bot}`,
+        )
+      : t(`Donner ${name} à ${bot}`, `Give ${name} to ${bot}`);
     return (
       <div className="flex flex-wrap items-center justify-end gap-2">
         {approve.error ? (
@@ -245,7 +301,11 @@ function AdminAction({
           }
           size="sm"
         >
-          {approve.isPending ? (disabled ? "Turning on…" : "Giving…") : label}
+          {approve.isPending
+            ? disabled
+              ? t("Activation…", "Turning on…")
+              : t("Attribution…", "Giving…")
+            : label}
         </Button>
       </div>
     );
@@ -260,10 +320,25 @@ function AdminAction({
       : access.key;
   const [label, spoken] =
     access.state !== "shared_not_connected"
-      ? ["Set it up", `Set up ${name}`]
+      ? [
+          t("Configurer", "Set it up"),
+          t(`Configurer ${name}`, `Set up ${name}`),
+        ]
       : access.requestKind
-        ? ["Connect the team account", `Connect the team ${name} account`]
-        : ["Reconnect the team account", `Reconnect the team ${name} account`];
+        ? [
+            t("Connecter le compte d'équipe", "Connect the team account"),
+            t(
+              `Connecter le compte ${name} de l'équipe`,
+              `Connect the team ${name} account`,
+            ),
+          ]
+        : [
+            t("Reconnecter le compte d'équipe", "Reconnect the team account"),
+            t(
+              `Reconnecter le compte ${name} de l'équipe`,
+              `Reconnect the team ${name} account`,
+            ),
+          ];
   /*
    * A broker with no key is set up on its directory, which is a page of its own in the personal
    * edition. There `/connections/composio` would read as an app called "composio" and say there is
@@ -309,7 +384,9 @@ function OwnerGiveAction({
   access: AppAccess;
   tab: ConnectInNewTab;
 }) {
-  const bot = useQuery(agentQueryOptions(agentId)).data?.name ?? "this Bot";
+  const bot =
+    useQuery(agentQueryOptions(agentId)).data?.name ??
+    t("ce collègue IA", "this Bot");
   const give = useMutation(giveBotAppMutationOptions(queryClient));
   const { waiting, stopWaiting } = tab;
   const name = access.displayName;
@@ -345,11 +422,11 @@ function OwnerGiveAction({
     return (
       <Button
         render={<Link params={{ key: access.key }} to="/connections/$key" />}
-        aria-label={`Connect ${name}`}
+        aria-label={t(`Connecter ${name}`, `Connect ${name}`)}
         size="sm"
         variant="outline"
       >
-        Connect
+        {t("Connecter", "Connect")}
       </Button>
     );
 
@@ -363,27 +440,36 @@ function OwnerGiveAction({
       ) : null}
       {tab.blockedUrl ? (
         <p className="text-xs" role="status">
-          This browser blocked the tab.{" "}
+          {t(
+            "Ce navigateur a bloqué l'onglet.",
+            "This browser blocked the tab.",
+          )}{" "}
           <a
             className="underline underline-offset-2"
             href={tab.blockedUrl}
             rel="noreferrer"
             target="_blank"
           >
-            Open {name}'s sign-in
+            {t(`Ouvrir la connexion à ${name}`, `Open ${name}'s sign-in`)}
           </a>
           .
         </p>
       ) : waiting ? (
         <p className="text-muted-foreground text-xs" role="status">
-          Finish in the tab that opened.
+          {t(
+            "Terminez dans l'onglet qui s'est ouvert.",
+            "Finish in the tab that opened.",
+          )}
         </p>
       ) : null}
       <Button
         aria-label={
           give.isPending || waiting || tab.pending
             ? undefined
-            : `Let ${bot} use ${name}${access.needsConnect ? " after you connect it" : ""}`
+            : t(
+                `Autoriser ${bot} à utiliser ${name}${access.needsConnect ? " une fois connecté" : ""}`,
+                `Let ${bot} use ${name}${access.needsConnect ? " after you connect it" : ""}`,
+              )
         }
         disabled={give.isPending || tab.pending}
         onClick={() => {
@@ -399,14 +485,14 @@ function OwnerGiveAction({
         size="sm"
       >
         {give.isPending
-          ? "Allowing…"
+          ? t("Autorisation…", "Allowing…")
           : waiting
-            ? `Waiting for ${name}…`
+            ? t(`En attente de ${name}…`, `Waiting for ${name}…`)
             : tab.pending
-              ? "Opening sign-in…"
+              ? t("Ouverture de la connexion…", "Opening sign-in…")
               : access.needsConnect
-                ? "Connect and allow"
-                : "Allow"}
+                ? t("Connecter et autoriser", "Connect and allow")
+                : t("Autoriser", "Allow")}
       </Button>
     </div>
   );
@@ -472,10 +558,10 @@ function PersonalConnectAction({
     return (
       <Button
         render={<Link params={{ key: access.key }} to="/connections/$key" />}
-        aria-label={`Set up ${name}`}
+        aria-label={t(`Configurer ${name}`, `Set up ${name}`)}
         size="sm"
       >
-        Set up
+        {t("Configurer", "Set up")}
       </Button>
     );
 
@@ -489,27 +575,35 @@ function PersonalConnectAction({
       ) : null}
       {tab.blockedUrl ? (
         <p className="text-xs" role="status">
-          This browser blocked the tab.{" "}
+          {t(
+            "Ce navigateur a bloqué l'onglet.",
+            "This browser blocked the tab.",
+          )}{" "}
           <a
             className="underline underline-offset-2"
             href={tab.blockedUrl}
             rel="noreferrer"
             target="_blank"
           >
-            Open {name}'s sign-in
+            {t(`Ouvrir la connexion à ${name}`, `Open ${name}'s sign-in`)}
           </a>
           .
         </p>
       ) : waiting ? (
         <p className="text-muted-foreground text-xs" role="status">
-          Finish in the tab that opened.
+          {t(
+            "Terminez dans l'onglet qui s'est ouvert.",
+            "Finish in the tab that opened.",
+          )}
         </p>
       ) : null}
       <Button
         aria-label={
           waiting || approve.isPending || tab.pending
             ? undefined
-            : `${signsIn ? "Connect" : "Turn on"} ${name}`
+            : signsIn
+              ? t(`Connecter ${name}`, `Connect ${name}`)
+              : t(`Activer ${name}`, `Turn on ${name}`)
         }
         disabled={approve.isPending || tab.pending}
         onClick={() => {
@@ -525,14 +619,14 @@ function PersonalConnectAction({
         size="sm"
       >
         {waiting
-          ? `Waiting for ${name}…`
+          ? t(`En attente de ${name}…`, `Waiting for ${name}…`)
           : approve.isPending
-            ? "Turning on…"
+            ? t("Activation…", "Turning on…")
             : tab.pending
-              ? "Opening sign-in…"
+              ? t("Ouverture de la connexion…", "Opening sign-in…")
               : signsIn
-                ? "Connect"
-                : "Turn on"}
+                ? t("Connecter", "Connect")
+                : t("Activer", "Turn on")}
       </Button>
     </div>
   );
@@ -546,7 +640,10 @@ function ConnectAction({
   access: AppAccess;
   tab: ConnectInNewTab;
 }) {
-  const label = access.state === "reconnect" ? "Reconnect" : "Connect";
+  const label =
+    access.state === "reconnect"
+      ? t("Reconnecter", "Reconnect")
+      : t("Connecter", "Connect");
   const { waiting, stopWaiting } = tab;
 
   /*
@@ -603,20 +700,29 @@ function ConnectAction({
       ) : null}
       {tab.blockedUrl ? (
         <p className="text-xs" role="status">
-          This browser blocked the tab.{" "}
+          {t(
+            "Ce navigateur a bloqué l'onglet.",
+            "This browser blocked the tab.",
+          )}{" "}
           <a
             className="underline underline-offset-2"
             href={tab.blockedUrl}
             rel="noreferrer"
             target="_blank"
           >
-            Open {access.displayName}'s sign-in
+            {t(
+              `Ouvrir la connexion à ${access.displayName}`,
+              `Open ${access.displayName}'s sign-in`,
+            )}
           </a>
           .
         </p>
       ) : waiting ? (
         <p className="text-muted-foreground text-xs" role="status">
-          Finish in the tab that opened.
+          {t(
+            "Terminez dans l'onglet qui s'est ouvert.",
+            "Finish in the tab that opened.",
+          )}
         </p>
       ) : null}
       <Button
@@ -633,9 +739,12 @@ function ConnectAction({
         variant="outline"
       >
         {waiting
-          ? `Waiting for ${access.displayName}…`
+          ? t(
+              `En attente de ${access.displayName}…`,
+              `Waiting for ${access.displayName}…`,
+            )
           : tab.pending
-            ? "Opening sign-in…"
+            ? t("Ouverture de la connexion…", "Opening sign-in…")
             : label}
       </Button>
     </div>
@@ -696,13 +805,16 @@ function RequestAction({
       {access.request ? (
         <>
           <span className="text-muted-foreground text-xs" role="status">
-            Requested
+            {t("Demandé", "Requested")}
           </span>
           <Button
             aria-label={
               cancel.isPending
                 ? undefined
-                : `Withdraw request for ${access.displayName}`
+                : t(
+                    `Retirer la demande pour ${access.displayName}`,
+                    `Withdraw request for ${access.displayName}`,
+                  )
             }
             disabled={cancel.isPending}
             onClick={() => {
@@ -714,7 +826,9 @@ function RequestAction({
             size="sm"
             variant="ghost"
           >
-            {cancel.isPending ? "Withdrawing…" : "Withdraw"}
+            {cancel.isPending
+              ? t("Retrait…", "Withdrawing…")
+              : t("Retirer", "Withdraw")}
           </Button>
         </>
       ) : (
@@ -722,7 +836,10 @@ function RequestAction({
           aria-label={
             request.isPending
               ? undefined
-              : `Request access to ${access.displayName}`
+              : t(
+                  `Demander l'accès à ${access.displayName}`,
+                  `Request access to ${access.displayName}`,
+                )
           }
           disabled={request.isPending}
           onClick={() => {
@@ -734,7 +851,9 @@ function RequestAction({
           size="sm"
           variant="outline"
         >
-          {request.isPending ? "Requesting…" : "Request access"}
+          {request.isPending
+            ? t("Demande…", "Requesting…")
+            : t("Demander l'accès", "Request access")}
         </Button>
       )}
     </div>

@@ -85,6 +85,7 @@ import {
   folderStepBody,
   folderStepSubject,
 } from "@/lib/folders/folder-steps";
+import { t } from "@/lib/i18n";
 import {
   markdownComponents,
   markdownPlugins,
@@ -257,7 +258,13 @@ const RESTORING_ANSWER_LINES = [
 function RestoringTranscript() {
   return (
     // One announcement, with every bar hidden from it: nine empty shapes read aloud is worse.
-    <div aria-label="Loading this conversation" role="status">
+    <div
+      aria-label={t(
+        "Chargement de la conversation",
+        "Loading this conversation",
+      )}
+      role="status"
+    >
       <div aria-hidden="true" className="flex justify-end pb-7">
         <Skeleton className="h-10 w-64 rounded-xl bg-muted/40 motion-reduce:animate-none" />
       </div>
@@ -396,7 +403,7 @@ function describeParked(
     .map((file) => file.filename)
     .filter((filename) => filename !== undefined);
 
-  return named.length > 0 ? named.join(", ") : "attachment";
+  return named.length > 0 ? named.join(", ") : t("pièce jointe", "attachment");
 }
 
 /**
@@ -454,7 +461,7 @@ function Queued({
            * `status` rather than `alert`, matching the thinking line: a person who has just chosen
            * to queue something is not being interrupted by the news that it is queued.
            */}
-          <span role="status">Queued</span>
+          <span role="status">{t("En attente", "Queued")}</span>
           {onRemove ? (
             <button
               /*
@@ -467,12 +474,15 @@ function Queued({
                * `describeParked`. An attachment-only message named the label after an empty string
                * and read as "Remove queued message:", which is the same nothing three times over.
                */
-              aria-label={`Remove queued message: ${describeParked(text, files)}`}
+              aria-label={t(
+                `Retirer le message en attente : ${describeParked(text, files)}`,
+                `Remove queued message: ${describeParked(text, files)}`,
+              )}
               className="ml-2 underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
               onClick={onRemove}
               type="button"
             >
-              Remove
+              {t("Retirer", "Remove")}
             </button>
           ) : null}
         </MessageFooter>
@@ -714,7 +724,9 @@ function RoutineFiring({ instruction }: { instruction: string }) {
     <div className="flex min-w-0 items-baseline gap-2 text-muted-foreground text-sm">
       <IconClock aria-hidden className="size-4 shrink-0 translate-y-0.5" />
       <span className="min-w-0">
-        <span className="font-medium">Routine ran.</span>{" "}
+        <span className="font-medium">
+          {t("Tâche programmée exécutée.", "Routine ran.")}
+        </span>{" "}
         <span className="whitespace-pre-wrap">{instruction}</span>
       </span>
     </div>
@@ -749,13 +761,15 @@ function ResponsibilityFiring({
       <IconClock aria-hidden className="size-4 shrink-0 translate-y-0.5" />
       <div className="min-w-0">
         <p>
-          <span className="font-medium">Worked on a goal.</span> Trigger:{" "}
-          {describeTrigger(turn.trigger)}
+          <span className="font-medium">
+            {t("A travaillé sur un objectif.", "Worked on a goal.")}
+          </span>{" "}
+          {t("Déclencheur :", "Trigger:")} {describeTrigger(turn.trigger)}
         </p>
         <p className="whitespace-pre-wrap">{turn.instruction}</p>
         <details className="group mt-1">
           <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-sm text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-            Details
+            {t("Détails", "Details")}
             <IconChevronDown
               aria-hidden
               className="size-3 transition-transform group-open:rotate-180 motion-reduce:transition-none"
@@ -860,7 +874,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
           */}
           <Bubble
             align={align}
-            variant={isUser ? "muted" : "ghost"}
+            variant={isUser ? "default" : "ghost"}
             className={isUser ? undefined : "w-full"}
           >
             <BubbleContent className={isUser ? undefined : "w-full"}>
@@ -930,7 +944,8 @@ function AnswererName({ botId }: { botId: string }) {
   if (!bots) return null;
   return (
     <MessageHeader className="text-xs font-medium text-muted-foreground">
-      {bots.find((bot) => bot.id === botId)?.name ?? "A Bot no longer here"}
+      {bots.find((bot) => bot.id === botId)?.name ??
+        t("Un collègue IA qui n'est plus là", "A Bot no longer here")}
     </MessageHeader>
   );
 }
@@ -1256,9 +1271,11 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
         <div className="min-w-0">
           {/* `title` because the tile is fixed-width and a long name is cut, not wrapped. */}
           <p className="truncate font-medium text-sm" title={filename}>
-            {filename ?? "Untitled file"}
+            {filename ?? t("Fichier sans nom", "Untitled file")}
           </p>
-          <p className="text-muted-foreground text-xs">Attachment</p>
+          <p className="text-muted-foreground text-xs">
+            {t("Pièce jointe", "Attachment")}
+          </p>
         </div>
       </div>
     );
@@ -1267,7 +1284,11 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
   return (
     <AttachmentLightbox filename={filename} url={url}>
       <img
-        alt={filename ? `Attachment: ${filename}` : "Attachment"}
+        alt={
+          filename
+            ? t(`Pièce jointe : ${filename}`, `Attachment: ${filename}`)
+            : t("Pièce jointe", "Attachment")
+        }
         className="size-32 rounded-xl object-cover"
         onError={() => setFailedToLoad(true)}
         src={url}
@@ -1288,8 +1309,11 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
  */
 function unavailableSentence(filename?: string): string {
   return filename
-    ? `${filename} is unavailable.`
-    : "This attachment is unavailable.";
+    ? t(`${filename} n'est pas disponible.`, `${filename} is unavailable.`)
+    : t(
+        "Cette pièce jointe n'est pas disponible.",
+        "This attachment is unavailable.",
+      );
 }
 
 /**
@@ -1349,7 +1373,7 @@ export function LightboxPicture({
 
   return (
     <img
-      alt={filename ?? "Attachment"}
+      alt={filename ?? t("Pièce jointe", "Attachment")}
       className="max-h-[88svh] max-w-[92vw] rounded-lg object-contain"
       onError={() => setFailedToLoad(true)}
       src={url}
@@ -1383,7 +1407,7 @@ function AttachmentLightbox({
   filename?: string;
   url: string;
 }) {
-  const label = filename ?? "Attachment";
+  const label = filename ?? t("Pièce jointe", "Attachment");
   /*
    * Controlled only so that clicking the dark space around the picture closes it, the way every
    * lightbox a reader has used does. The popup covers the viewport (see below), so it — not the
@@ -1398,7 +1422,12 @@ function AttachmentLightbox({
         // tab to a raw image file is not the promise this makes. `block` so the tile is not sitting
         // on a text baseline with a stray gap under it.
         className="block cursor-zoom-in overflow-hidden rounded-xl"
-        render={<button aria-label={`Open ${label}`} type="button" />}
+        render={
+          <button
+            aria-label={t(`Ouvrir ${label}`, `Open ${label}`)}
+            type="button"
+          />
+        }
       >
         {children}
       </DialogTrigger>
@@ -1428,7 +1457,7 @@ function AttachmentLightbox({
         <DialogClose
           render={
             <button
-              aria-label="Close"
+              aria-label={t("Fermer", "Close")}
               className="absolute top-4 right-4 grid size-9 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
               type="button"
             />
@@ -1450,7 +1479,10 @@ function AttachmentLightbox({
  */
 function activityName(activityType: string): string {
   return activityType === "open-generative-ui"
-    ? "This Bot's generated interface"
+    ? t(
+        "L'interface générée par ce collègue IA",
+        "This Bot's generated interface",
+      )
     : activityType;
 }
 

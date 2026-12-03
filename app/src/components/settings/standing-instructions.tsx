@@ -19,6 +19,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Textarea } from "@/components/ui/textarea";
+import { t } from "@/lib/i18n";
 import { saveInstructionsMutationOptions } from "@/lib/settings/mutations";
 import {
   INSTRUCTIONS_LIMIT,
@@ -35,8 +36,10 @@ import { queryClient } from "@/query-client";
  * is for, this says how the person wants things done. Without that sentence the obvious mistake is
  * to write a job description here and get it applied to every coworker at once.
  */
-const DESCRIPTION =
-  "Applies to every Bot in every conversation. A Bot's role says what it does. This says how you want it done, like your writing style.";
+const DESCRIPTION = t(
+  "S'applique à tous les collègues IA dans toutes les conversations. Le rôle d'un collègue IA dit ce qu'il fait ; ces consignes disent comment vous voulez que ce soit fait, par exemple votre style d'écriture.",
+  "Applies to every Bot in every conversation. A Bot's role says what it does. This says how you want it done, like your writing style.",
+);
 
 /**
  * The standing instructions as a row on General: what they say, cut to two lines, and a dialog to write them. A free
@@ -56,11 +59,20 @@ export function StandingInstructionsRow() {
           <IconNotes />
         </ItemMedia>
         <ItemContent>
-          <ItemTitle>Standing instructions</ItemTitle>
+          <ItemTitle>
+            {t("Consignes permanentes", "Standing instructions")}
+          </ItemTitle>
           <ItemDescription>
             {stored.error
-              ? "Couldn't load your instructions."
-              : written || "None yet. Tell every Bot how you want things done."}
+              ? t(
+                  "Impossible de charger vos consignes.",
+                  "Couldn't load your instructions.",
+                )
+              : written ||
+                t(
+                  "Aucune pour l'instant. Dites à tous vos collègues IA comment vous voulez que les choses soient faites.",
+                  "None yet. Tell every Bot how you want things done.",
+                )}
           </ItemDescription>
         </ItemContent>
         <ItemActions>
@@ -70,7 +82,9 @@ export function StandingInstructionsRow() {
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Standing instructions</DialogTitle>
+            <DialogTitle>
+              {t("Consignes permanentes", "Standing instructions")}
+            </DialogTitle>
             <DialogDescription>{DESCRIPTION}</DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4">
@@ -128,14 +142,17 @@ function StandingInstructionsEditor() {
       ) : (
         <div className="flex flex-col gap-2">
           <Textarea
-            aria-label="Standing instructions"
+            aria-label={t("Consignes permanentes", "Standing instructions")}
             className="min-h-40"
             disabled={save.isPending}
             onChange={(event) => {
               setDraft(event.target.value);
               setSaved(false);
             }}
-            placeholder="We are two people, not a team. Write in British English, and never call our product a platform."
+            placeholder={t(
+              "Nous sommes deux, pas une équipe. Écrivez dans un français administratif sobre et n'appelez jamais notre service une plateforme.",
+              "We are two people, not a team. Write in British English, and never call our product a platform.",
+            )}
             value={text}
           />
           <div className="flex flex-row items-center justify-between gap-4">
@@ -146,7 +163,10 @@ function StandingInstructionsEditor() {
                   : "text-muted-foreground text-xs"
               }
             >
-              {text.trim().length} of {INSTRUCTIONS_LIMIT} characters
+              {t(
+                `${text.trim().length} sur ${INSTRUCTIONS_LIMIT} caractères`,
+                `${text.trim().length} of ${INSTRUCTIONS_LIMIT} characters`,
+              )}
             </p>
             <div className="flex flex-row items-center gap-3">
               {/*
@@ -158,14 +178,16 @@ function StandingInstructionsEditor() {
                   {problem}
                 </span>
               ) : saved ? (
-                <span className="text-muted-foreground text-xs">Saved</span>
+                <span className="text-muted-foreground text-xs">
+                  {t("Enregistré", "Saved")}
+                </span>
               ) : null}
               <Button
                 disabled={save.isPending || over || unchanged}
                 onClick={submit}
                 size="sm"
               >
-                Save
+                {t("Enregistrer", "Save")}
               </Button>
             </div>
           </div>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "@/lib/i18n";
 import { useConversation } from "./conversation";
 
 /**
@@ -65,7 +66,10 @@ function markCarriedOn(toolCallId: string): boolean {
 
 /** What is sent as the person when the task carries on. Short, and true whoever made it ready. */
 export function carryOnMessage(app: string): string {
-  return `${app} is ready now. Please carry on.`;
+  return t(
+    `${app} est prêt maintenant. Vous pouvez continuer.`,
+    `${app} is ready now. Please carry on.`,
+  );
 }
 
 /**

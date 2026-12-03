@@ -9,6 +9,7 @@ import type * as React from "react";
 import { PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 
 /**
  * What a person gives their own Bots beyond the apps they connect: the skills they write and what
@@ -18,8 +19,14 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
  * do my Bots know how to do, and what do they know about me?
  */
 const TABS = [
-  { label: "Skills", linkOptions: { to: "/capabilities/skills" } },
-  { label: "Memory", linkOptions: { to: "/capabilities/memory" } },
+  {
+    label: t("Compétences", "Skills"),
+    linkOptions: { to: "/capabilities/skills" },
+  },
+  {
+    label: t("Mémoire", "Memory"),
+    linkOptions: { to: "/capabilities/memory" },
+  },
 ] as const satisfies readonly { label: string; linkOptions: LinkOptions }[];
 
 /**
@@ -30,7 +37,10 @@ const TABS = [
 export function CapabilitiesTabs() {
   const matchRoute = useMatchRoute();
   return (
-    <nav aria-label="Capabilities" className="mt-6 flex items-center gap-1">
+    <nav
+      aria-label={t("Capacités", "Capabilities")}
+      className="mt-6 flex items-center gap-1"
+    >
       {TABS.map((tab) => (
         <Button
           key={tab.label}
@@ -72,7 +82,10 @@ export function CapabilitiesShell({ children }: { children: React.ReactNode }) {
       TABS[0];
     return (
       <PageShell
-        backButton={{ label: "Bots", linkProps: linkOptions({ to: "/bots" }) }}
+        backButton={{
+          label: t("Collègues IA", "Bots"),
+          linkProps: linkOptions({ to: "/bots" }),
+        }}
         className="@container"
         title={tab.label}
       >
@@ -81,7 +94,7 @@ export function CapabilitiesShell({ children }: { children: React.ReactNode }) {
     );
   }
   return (
-    <PageShell className="@container" title="Capabilities">
+    <PageShell className="@container" title={t("Capacités", "Capabilities")}>
       <CapabilitiesTabs />
       {children}
     </PageShell>

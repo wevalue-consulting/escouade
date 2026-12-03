@@ -38,6 +38,7 @@ import {
   deploymentCapabilitiesQueryOptions,
   useOffersMemory,
 } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 import { memorySourcesQueryOptions } from "@/lib/memory";
 import { agentPluginsQueryOptions } from "@/lib/plugins/queries";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
@@ -89,22 +90,22 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
   const allRows: Row[] = [
     {
       to: "/bots/$agentId/responsibilities",
-      title: "Goals",
+      title: t("Objectifs", "Goals"),
       icon: IconTargetArrow,
       summary: goals.data
         ? countLabel(
             goals.data.filter(
               (goal) => goal.agentId === agent.id && goal.status === "active",
             ).length,
-            "active",
-            "active",
-            "None active",
+            t("actif", "active"),
+            t("actifs", "active"),
+            t("Aucun actif", "None active"),
           )
         : "",
     },
     {
       to: "/bots/$agentId/reach",
-      title: "Reaching you",
+      title: t("Vous joindre", "Reaching you"),
       icon: IconDeviceMobile,
       summary: reach.data
         ? reachSummary(
@@ -121,7 +122,7 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
       ? [
           {
             to: "/bots/$agentId/memory" as const,
-            title: "Memory",
+            title: t("Mémoire", "Memory"),
             icon: IconBrain,
             summary:
               sources.data && research.data
@@ -139,7 +140,7 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
       : []),
     {
       to: "/bots/$agentId/approvals",
-      title: "Approval rules",
+      title: t("Règles de validation", "Approval rules"),
       icon: IconChecks,
       summary: approvals.data
         ? countLabel(
@@ -147,29 +148,29 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
               (rule) =>
                 rule.botId !== "*" && ruleCoversBot(rule.botId, agent.id),
             ).length,
-            "rule",
-            "rules",
-            "No rules",
+            t("règle", "rule"),
+            t("règles", "rules"),
+            t("Aucune règle", "No rules"),
           )
         : "",
     },
     {
       to: "/bots/$agentId/routines",
-      title: "Routines",
+      title: t("Tâches programmées", "Routines"),
       icon: IconClock,
       summary: routines.data
         ? countLabel(
             routines.data.routines.filter((row) => row.agentId === agent.id)
               .length,
-            "routine",
-            "routines",
-            "No routines",
+            t("tâche programmée", "routine"),
+            t("tâches programmées", "routines"),
+            t("Aucune tâche programmée", "No routines"),
           )
         : "",
     },
     {
       to: "/bots/$agentId/access",
-      title: "Skills and access",
+      title: t("Compétences et accès", "Skills and access"),
       icon: IconPuzzle,
       summary: plugins.data
         ? accessSummary(
@@ -182,7 +183,7 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
       ? [
           {
             to: "/bots/$agentId/sharing" as const,
-            title: "Sharing",
+            title: t("Partage", "Sharing"),
             icon: IconUsersGroup,
             summary: teamBots.data
               ? sharingSummary(published, agent.visibility)
@@ -192,7 +193,7 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
       : []),
     {
       to: "/bots/$agentId/setup",
-      title: "Setup",
+      title: t("Configuration", "Setup"),
       icon: IconSettings,
       summary: setupSummary(agent, personal ? "personal" : "team"),
     },
@@ -206,7 +207,7 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
   const rows = personal
     ? allRows.flatMap((row): Row[] =>
         row.to === "/bots/$agentId/access"
-          ? [{ ...row, title: "What it can do" }]
+          ? [{ ...row, title: t("Ce qu'il sait faire", "What it can do") }]
           : row.to === "/bots/$agentId/responsibilities" ||
               row.to === "/bots/$agentId/reach" ||
               row.to === "/bots/$agentId/approvals"
@@ -216,7 +217,9 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
     : allRows;
 
   return (
-    <PageSection title="Settings for this Bot">
+    <PageSection
+      title={t("Paramètres de ce collègue IA", "Settings for this Bot")}
+    >
       <PageRows>
         {rows.map(({ to, title, icon: Icon, summary }, index) => (
           <Fragment key={to}>

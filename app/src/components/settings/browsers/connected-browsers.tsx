@@ -25,13 +25,14 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { intlLocale, t } from "@/lib/i18n";
 import { revokeRecorderConnectionMutationOptions } from "@/lib/recorder/mutations";
 import { recorderConnectionsQueryOptions } from "@/lib/recorder/queries";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
 
 /** When a browser connected, to the minute: two copies with the same name (two Chrome profiles) stay told apart. */
-const connectedAt = new Intl.DateTimeFormat(undefined, {
+const connectedAt = new Intl.DateTimeFormat(intlLocale(), {
   dateStyle: "medium",
   timeStyle: "short",
 });
@@ -47,13 +48,21 @@ export function ConnectedBrowsers({
     recorderConnectionsQueryOptions({ listed: true }),
   );
   return (
-    <PageSection title="Connected browsers">
+    <PageSection title={t("Navigateurs connectés", "Connected browsers")}>
       {connections.isPending ? null : connections.error ? (
         <p className="text-destructive text-sm" role="alert">
-          Couldn't load your connected browsers. Reload the page.
+          {t(
+            "Impossible de charger vos navigateurs connectés. Rechargez la page.",
+            "Couldn't load your connected browsers. Reload the page.",
+          )}
         </p>
       ) : connections.data.connections.length === 0 ? (
-        <PageEmpty>No browsers connected yet.</PageEmpty>
+        <PageEmpty>
+          {t(
+            "Aucun navigateur connecté pour l'instant.",
+            "No browsers connected yet.",
+          )}
+        </PageEmpty>
       ) : (
         <PageRows>
           {connections.data.connections.map((connection, index) => (
@@ -91,13 +100,18 @@ function ConnectedBrowserRow({
   const revoke = useMutation(
     revokeRecorderConnectionMutationOptions(queryClient),
   );
-  const name = here ? `${connection.label} · This browser` : connection.label;
+  const name = here
+    ? t(
+        `${connection.label} · Ce navigateur`,
+        `${connection.label} · This browser`,
+      )
+    : connection.label;
   // The browser the dialog is about, by the name the row shows: "this browser" only for the copy in the browser this page
   // is open in, which every row's dialog used to say.
   const which = here
-    ? "this browser"
+    ? t("ce navigateur", "this browser")
     : connection.via === "openbot-browser"
-      ? "your OpenBot browser"
+      ? t("votre navigateur Escouade", "your OpenBot browser")
       : connection.label;
   return (
     <>
@@ -109,26 +123,32 @@ function ConnectedBrowserRow({
           <ItemTitle>{name}</ItemTitle>
           <ItemDescription>
             {connection.via === "openbot-browser"
-              ? "Your OpenBot browser, connected "
-              : "Connected "}
+              ? t(
+                  "Votre navigateur Escouade, connecté le ",
+                  "Your OpenBot browser, connected ",
+                )
+              : t("Connecté le ", "Connected ")}
             {connectedAt.format(new Date(connection.createdAt))}
             {connection.via === "desktop"
-              ? " from OpenBot Desktop"
+              ? t(" depuis Escouade Desktop", " from OpenBot Desktop")
               : connection.via === "web"
-                ? " from OpenBot"
+                ? t(" depuis Escouade", " from OpenBot")
                 : ""}
             ,{" "}
             {/* A recording streams to the gateway, not to OpenBot, so its last use lags: it says so instead. */}
             {connection.recording
-              ? "recording now"
+              ? t("enregistrement en cours", "recording now")
               : connection.lastUsedAt
-                ? `last used ${relativeTime(connection.lastUsedAt)}`
-                : "never used"}
+                ? t(
+                    `dernière utilisation ${relativeTime(connection.lastUsedAt)}`,
+                    `last used ${relativeTime(connection.lastUsedAt)}`,
+                  )
+                : t("jamais utilisé", "never used")}
           </ItemDescription>
         </ItemContent>
         <ItemActions>
           <Button
-            aria-label={`Disconnect ${name}`}
+            aria-label={t(`Déconnecter ${name}`, `Disconnect ${name}`)}
             size="sm"
             variant="ghost"
             disabled={revoke.isPending}
@@ -137,20 +157,28 @@ function ConnectedBrowserRow({
               setAsking(true);
             }}
           >
-            {revoke.isPending ? "Disconnecting…" : "Disconnect"}
+            {revoke.isPending
+              ? t("Déconnexion…", "Disconnecting…")
+              : t("Déconnecter", "Disconnect")}
           </Button>
         </ItemActions>
       </Item>
       <Dialog onOpenChange={setAsking} open={asking}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Disconnect {connection.label}?</DialogTitle>
+            <DialogTitle>
+              {t(
+                `Déconnecter ${connection.label} ?`,
+                `Disconnect ${connection.label}?`,
+              )}
+            </DialogTitle>
           </DialogHeader>
           <DialogBody className="mt-4 text-sm">
             <p>
-              OpenBot signs the Recorder in {which} out. It records nothing for
-              you until you connect it again, and a recording running there
-              stops.
+              {t(
+                `Escouade déconnecte l'Enregistreur dans ${which}. Il n'enregistre plus rien pour vous jusqu'à ce que vous le reconnectiez, et un enregistrement en cours s'y arrête.`,
+                `OpenBot signs the Recorder in ${which} out. It records nothing for you until you connect it again, and a recording running there stops.`,
+              )}
             </p>
             {revoke.error ? (
               <p className="mt-2 text-destructive" role="alert">
@@ -160,7 +188,7 @@ function ConnectedBrowserRow({
           </DialogBody>
           <DialogFooter className="mt-4">
             <Button size="sm" variant="ghost" onClick={() => setAsking(false)}>
-              Cancel
+              {t("Annuler", "Cancel")}
             </Button>
             <Button
               size="sm"
@@ -172,7 +200,9 @@ function ConnectedBrowserRow({
                 })
               }
             >
-              {revoke.isPending ? "Disconnecting…" : "Disconnect"}
+              {revoke.isPending
+                ? t("Déconnexion…", "Disconnecting…")
+                : t("Déconnecter", "Disconnect")}
             </Button>
           </DialogFooter>
         </DialogContent>

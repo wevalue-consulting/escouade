@@ -4,6 +4,7 @@ import {
 } from "@openbot/shared/openbot-browser";
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 export const browserKeys = {
   all: ["browser"] as const,
@@ -52,7 +53,10 @@ export function browserStateQueryOptions(options?: { poll?: boolean }) {
     queryFn: async (): Promise<BrowserApiState> =>
       (
         await client(browserApiPaths.state, {
-          fallback: "Couldn't load your browser.",
+          fallback: t(
+            "Impossible de charger votre navigateur.",
+            "Couldn't load your browser.",
+          ),
         })
       ).json(),
     refetchInterval: options?.poll

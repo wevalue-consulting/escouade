@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { t } from "@/lib/i18n";
 
 /**
  * One line for one thing a Bot did.
@@ -88,13 +89,16 @@ export function ToolLine({
         }
       >
         {refused
-          ? `Blocked: ${attempted ?? label}`
+          ? t(
+              `Bloqué : ${attempted ?? label}`,
+              `Blocked: ${attempted ?? label}`,
+            )
           : failed
-            ? `${label}, didn't work`
+            ? t(`${label}, sans succès`, `${label}, didn't work`)
             : notYet
-              ? `${label}, not done yet`
+              ? t(`${label}, pas encore fait`, `${label}, not done yet`)
               : byYou
-                ? `${label}, done by you`
+                ? t(`${label}, fait par vous`, `${label}, done by you`)
                 : label}
       </span>
       {detail ? (

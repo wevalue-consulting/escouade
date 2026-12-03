@@ -1,4 +1,5 @@
 import { readConnectPrompt } from "@openbot/shared/connect-prompt";
+import { t } from "@/lib/i18n";
 
 /**
  * What an app's empty tool list says about the last time its tools were asked for.
@@ -21,6 +22,12 @@ export function toolsListError(
   if (!prompt) return lastError;
   if (!reader.personal) return prompt.message || null;
   return prompt.reason === "reconnect"
-    ? `Your ${reader.title} access was withdrawn. Reconnect it above to list its tools.`
-    : `Connect your ${reader.title} account above to list its tools.`;
+    ? t(
+        `Votre accès à ${reader.title} a été retiré. Reconnectez-le ci-dessus pour lister ses outils.`,
+        `Your ${reader.title} access was withdrawn. Reconnect it above to list its tools.`,
+      )
+    : t(
+        `Connectez votre compte ${reader.title} ci-dessus pour lister ses outils.`,
+        `Connect your ${reader.title} account above to list its tools.`,
+      );
 }

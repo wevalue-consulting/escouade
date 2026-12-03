@@ -1,4 +1,5 @@
 import { appToolName } from "@openbot/shared/tool-name";
+import { t } from "@/lib/i18n";
 
 /**
  * The actions an app's last refresh left out because no model could be offered their names.
@@ -30,8 +31,14 @@ export function SkippedToolsNotice({
         role="status"
       >
         {names.length === 1
-          ? "Your Bots can't use one action this app lists, because of how it's named: "
-          : `Your Bots can't use ${names.length} actions this app lists, because of how they're named: `}
+          ? t(
+              "Vos collègues IA ne peuvent pas utiliser une action de cette application, à cause de son nom : ",
+              "Your Bots can't use one action this app lists, because of how it's named: ",
+            )
+          : t(
+              `Vos collègues IA ne peuvent pas utiliser ${names.length} actions de cette application, à cause de leur nom : `,
+              `Your Bots can't use ${names.length} actions this app lists, because of how they're named: `,
+            )}
         {words.join(", ")}.
       </p>
     );
@@ -42,8 +49,14 @@ export function SkippedToolsNotice({
       role="status"
     >
       {names.length === 1
-        ? "One action this app lists was left out, because a tool name may only use letters, digits, underscores and hyphens: "
-        : `${names.length} actions this app lists were left out, because a tool name may only use letters, digits, underscores and hyphens: `}
+        ? t(
+            "Une action de cette application a été écartée, car un nom d'outil ne peut contenir que des lettres, des chiffres, des tirets bas et des traits d'union : ",
+            "One action this app lists was left out, because a tool name may only use letters, digits, underscores and hyphens: ",
+          )
+        : t(
+            `${names.length} actions de cette application ont été écartées, car un nom d'outil ne peut contenir que des lettres, des chiffres, des tirets bas et des traits d'union : `,
+            `${names.length} actions this app lists were left out, because a tool name may only use letters, digits, underscores and hyphens: `,
+          )}
       {names.map((name, index) => (
         <span key={name}>
           {index > 0 ? ", " : null}

@@ -23,6 +23,7 @@ import {
 } from "@/lib/copilot/active-bot";
 import { heldComponent, useOfferedTo } from "@/lib/copilot/bot-offer";
 import { drawnTooEarlyIn } from "@/lib/copilot/tool-steps";
+import { t } from "@/lib/i18n";
 import {
   type PublishedSandboxed,
   publishedSandboxedQueryOptions,
@@ -125,7 +126,13 @@ function SandboxedTool({
 
       // Wait for complete arguments because sandbox source is injected once per keyed instance.
       if (props.status !== "complete") {
-        return <ToolLine label="Drawing" detail={component.name} running />;
+        return (
+          <ToolLine
+            label={t("Affichage", "Drawing")}
+            detail={component.name}
+            running
+          />
+        );
       }
 
       return (

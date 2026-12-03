@@ -17,6 +17,7 @@ import type {
   ComputerControlState as ControlState,
   RequestHelpInput,
 } from "@openbot/shared/computer-control";
+import { t } from "@/lib/i18n";
 
 async function callControl(
   computerId: string,
@@ -103,12 +104,20 @@ export async function supplySecret(
     } | null;
     return {
       ok: false,
-      error: body?.error ?? "Couldn't type that into the page. Try again.",
+      error:
+        body?.error ??
+        t(
+          "Impossible de saisir cela dans la page. Réessayez.",
+          "Couldn't type that into the page. Try again.",
+        ),
     };
   } catch {
     return {
       ok: false,
-      error: "Couldn't reach the Bot's computer. Try again.",
+      error: t(
+        "Impossible de joindre l'ordinateur du collègue IA. Réessayez.",
+        "Couldn't reach the Bot's computer. Try again.",
+      ),
     };
   }
 }

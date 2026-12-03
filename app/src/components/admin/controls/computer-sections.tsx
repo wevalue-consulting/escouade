@@ -54,6 +54,7 @@ import type {
   NetworkMode,
   NetworkPolicy,
 } from "@/lib/enterprise/queries";
+import { plural, t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import { ControlsSection } from "./controls-section";
 import {
@@ -64,9 +65,15 @@ import {
 } from "./network-describe";
 
 const MODE_NAMES: Record<NetworkMode, string> = {
-  allow_all: "Allow all network access",
-  defaults_plus_allowlist: "Defaults plus team allowlist",
-  allowlist_only: "Team allowlist only",
+  allow_all: t("Autoriser tout accès au réseau", "Allow all network access"),
+  defaults_plus_allowlist: t(
+    "Destinations par défaut et liste d'autorisation de l'équipe",
+    "Defaults plus team allowlist",
+  ),
+  allowlist_only: t(
+    "Liste d'autorisation de l'équipe uniquement",
+    "Team allowlist only",
+  ),
 };
 
 /**
@@ -100,9 +107,15 @@ function rulesToText(rules: EgressRule[]): string {
 
 function summarizePolicy(policy: NetworkPolicy | undefined): string {
   if (!policy)
-    return "No policy. Bot computers can reach anything the cluster allows";
+    return t(
+      "Aucune politique. Les ordinateurs des collègues IA peuvent atteindre tout ce que le cluster autorise",
+      "No policy. Bot computers can reach anything the cluster allows",
+    );
   const count = policy.rules.length;
-  return `${MODE_NAMES[policy.mode]} · ${count} ${count === 1 ? "rule" : "rules"}${policy.locked ? " · locked" : ""}`;
+  return t(
+    `${MODE_NAMES[policy.mode]} · ${count} ${plural(count, "règle", "règles")}${policy.locked ? " · verrouillée" : ""}`,
+    `${MODE_NAMES[policy.mode]} · ${count} ${count === 1 ? "rule" : "rules"}${policy.locked ? " · locked" : ""}`,
+  );
 }
 
 /** Admin, Computers: when an idle computer is stopped, and stopping them now. */
@@ -110,8 +123,11 @@ export function InactiveComputersSection() {
   const [daysOpen, setDaysOpen] = useState(false);
   return (
     <ControlsSection
-      description="Stopping a computer ends its running Bots and keeps its disk. The Bot gets a fresh computer next session. To stop one person's computers, go to People."
-      title="Idle computers"
+      description={t(
+        "Arrêter un ordinateur met fin aux collègues IA qui y tournent et conserve son disque. Le collègue IA reçoit un nouvel ordinateur à la session suivante. Pour arrêter les ordinateurs d'une personne, allez dans Personnes.",
+        "Stopping a computer ends its running Bots and keeps its disk. The Bot gets a fresh computer next session. To stop one person's computers, go to People.",
+      )}
+      title={t("Ordinateurs inactifs", "Idle computers")}
     >
       {({ data, setSetting }) => (
         <>
@@ -126,11 +142,19 @@ export function InactiveComputersSection() {
                 <IconDeviceDesktop />
               </ItemMedia>
               <ItemContent>
-                <ItemTitle>Stop inactive computers</ItemTitle>
+                <ItemTitle>
+                  {t(
+                    "Arrêter les ordinateurs inactifs",
+                    "Stop inactive computers",
+                  )}
+                </ItemTitle>
                 <ItemDescription>
                   {data.settings.inactiveComputerDays === 0
-                    ? "Off"
-                    : `After ${data.settings.inactiveComputerDays} days without use`}
+                    ? t("Désactivé", "Off")
+                    : t(
+                        `Après ${data.settings.inactiveComputerDays} jours sans utilisation`,
+                        `After ${data.settings.inactiveComputerDays} days without use`,
+                      )}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
@@ -158,8 +182,11 @@ export function NetworkSection() {
   >();
   return (
     <ControlsSection
-      description="Control where Bot computers can connect. Changes apply within seconds without a restart. Group policies override the organization’s policy unless it is locked."
-      title="Network"
+      description={t(
+        "Contrôlez où les ordinateurs des collègues IA peuvent se connecter. Les changements s'appliquent en quelques secondes, sans redémarrage. Les politiques de groupe remplacent celle de l'organisation, sauf si elle est verrouillée.",
+        "Control where Bot computers can connect. Changes apply within seconds without a restart. Group policies override the organization’s policy unless it is locked.",
+      )}
+      title={t("Réseau", "Network")}
     >
       {({ data }) => {
         const organizationPolicy = data.network.find(
@@ -189,7 +216,7 @@ export function NetworkSection() {
                   <IconWorld />
                 </ItemMedia>
                 <ItemContent>
-                  <ItemTitle>Organization</ItemTitle>
+                  <ItemTitle>{t("Organisation", "Organization")}</ItemTitle>
                   <ItemDescription>
                     {summarizePolicy(organizationPolicy)}
                   </ItemDescription>
@@ -219,7 +246,12 @@ export function NetworkSection() {
                       <IconNetwork />
                     </ItemMedia>
                     <ItemContent>
-                      <ItemTitle>Group: {policy.scopeId}</ItemTitle>
+                      <ItemTitle>
+                        {t(
+                          `Groupe : ${policy.scopeId}`,
+                          `Group: ${policy.scopeId}`,
+                        )}
+                      </ItemTitle>
                       <ItemDescription>
                         {summarizePolicy(policy)}
                       </ItemDescription>
@@ -240,7 +272,7 @@ export function NetworkSection() {
                 size="sm"
                 variant="outline"
               >
-                Add a group policy
+                {t("Ajouter une politique de groupe", "Add a group policy")}
               </Button>
             ) : null}
             {networkScope ? (
@@ -267,11 +299,19 @@ function SweepNow() {
         size="sm"
         variant="outline"
       >
-        {sweep.isPending ? "Stopping…" : "Stop inactive computers now"}
+        {sweep.isPending
+          ? t("Arrêt…", "Stopping…")
+          : t(
+              "Arrêter les ordinateurs inactifs maintenant",
+              "Stop inactive computers now",
+            )}
       </Button>
       {sweep.data ? (
         <span className="text-muted-foreground text-sm">
-          Stopped {sweep.data.stopped.length}.
+          {t(
+            `${sweep.data.stopped.length} ${plural(sweep.data.stopped.length, "arrêté", "arrêtés")}.`,
+            `Stopped ${sweep.data.stopped.length}.`,
+          )}
         </span>
       ) : null}
       {sweep.error ? (
@@ -344,8 +384,11 @@ function NetworkDialog({
         <DialogHeader>
           <DialogTitle>
             {initial.scopeKind === "organization"
-              ? "Organization network policy"
-              : "Group network policy"}
+              ? t(
+                  "Politique réseau de l'organisation",
+                  "Organization network policy",
+                )
+              : t("Politique réseau du groupe", "Group network policy")}
           </DialogTitle>
         </DialogHeader>
         <DialogBody className="mt-4 space-y-4 overflow-y-auto">
@@ -379,12 +422,12 @@ function NetworkDialog({
             <FieldGroup>
               {initial.scopeKind === "group" && !initial.scopeId ? (
                 <Field>
-                  <FieldLabel>Group</FieldLabel>
+                  <FieldLabel>{t("Groupe", "Group")}</FieldLabel>
                   <Select
                     onValueChange={(value) => setGroup(String(value))}
                     value={group}
                   >
-                    <SelectTrigger aria-label="Group">
+                    <SelectTrigger aria-label={t("Groupe", "Group")}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -401,12 +444,12 @@ function NetworkDialog({
               ) : null}
               <DescribeAllowlist onWritten={takeWritten} />
               <Field>
-                <FieldLabel>Mode</FieldLabel>
+                <FieldLabel>{t("Mode", "Mode")}</FieldLabel>
                 <Select
                   onValueChange={(value) => setMode(value as NetworkMode)}
                   value={mode}
                 >
-                  <SelectTrigger aria-label="Mode">
+                  <SelectTrigger aria-label={t("Mode", "Mode")}>
                     <SelectValue>{MODE_NAMES[mode]}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
@@ -423,13 +466,14 @@ function NetworkDialog({
                 </Select>
               </Field>
               <Field>
-                <FieldLabel htmlFor="network-rules">Allowlist</FieldLabel>
+                <FieldLabel htmlFor="network-rules">
+                  {t("Liste d'autorisation", "Allowlist")}
+                </FieldLabel>
                 <FieldDescription>
-                  One per line. A domain covers its subdomains. *.name covers
-                  only subdomains. Either can list ports. Defaults are{" "}
-                  {data.defaultDestinations.slice(0, 4).join(", ")} and{" "}
-                  {data.defaultDestinations.length - 4} more package and source
-                  hosts.
+                  {t(
+                    `Une entrée par ligne. Un domaine couvre ses sous-domaines. *.nom ne couvre que les sous-domaines. Les deux peuvent préciser des ports. Les destinations par défaut sont ${data.defaultDestinations.slice(0, 4).join(", ")} et ${data.defaultDestinations.length - 4} autres hôtes de paquets et de sources.`,
+                    `One per line. A domain covers its subdomains. *.name covers only subdomains. Either can list ports. Defaults are ${data.defaultDestinations.slice(0, 4).join(", ")} and ${data.defaultDestinations.length - 4} more package and source hosts.`,
+                  )}
                 </FieldDescription>
                 <Textarea
                   className="font-mono text-xs"
@@ -449,7 +493,10 @@ function NetworkDialog({
               {initial.scopeKind === "organization" ? (
                 <div className="flex items-center justify-between gap-4">
                   <Label htmlFor="network-locked">
-                    Lock so groups can't replace this policy
+                    {t(
+                      "Verrouiller pour que les groupes ne puissent pas remplacer cette politique",
+                      "Lock so groups can't replace this policy",
+                    )}
                   </Label>
                   <Switch
                     checked={locked}
@@ -480,11 +527,11 @@ function NetworkDialog({
               type="button"
               variant="destructive"
             >
-              Remove policy
+              {t("Retirer la politique", "Remove policy")}
             </Button>
           ) : null}
           <Button onClick={onClose} size="sm" type="button" variant="outline">
-            Cancel
+            {t("Annuler", "Cancel")}
           </Button>
           <Button
             disabled={
@@ -496,7 +543,9 @@ function NetworkDialog({
             size="sm"
             type="submit"
           >
-            {save.isPending ? "Saving…" : "Save"}
+            {save.isPending
+              ? t("Enregistrement…", "Saving…")
+              : t("Enregistrer", "Save")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -525,10 +574,14 @@ function DaysDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Stop inactive computers</DialogTitle>
+          <DialogTitle>
+            {t("Arrêter les ordinateurs inactifs", "Stop inactive computers")}
+          </DialogTitle>
         </DialogHeader>
         <DialogBody className="mt-4 space-y-2">
-          <Label htmlFor="inactive-days">Days without use</Label>
+          <Label htmlFor="inactive-days">
+            {t("Jours sans utilisation", "Days without use")}
+          </Label>
           <Input
             id="inactive-days"
             inputMode="numeric"
@@ -536,12 +589,15 @@ function DaysDialog({
             value={days}
           />
           <p className="text-muted-foreground text-xs">
-            0 turns it off. Checked hourly.
+            {t(
+              "0 le désactive. Vérifié toutes les heures.",
+              "0 turns it off. Checked hourly.",
+            )}
           </p>
         </DialogBody>
         <DialogFooter className="mt-4">
           <Button onClick={onClose} size="sm" type="button" variant="outline">
-            Cancel
+            {t("Annuler", "Cancel")}
           </Button>
           <Button
             disabled={!valid}
@@ -552,7 +608,7 @@ function DaysDialog({
             size="sm"
             type="button"
           >
-            Save
+            {t("Enregistrer", "Save")}
           </Button>
         </DialogFooter>
       </DialogContent>

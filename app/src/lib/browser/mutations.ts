@@ -11,6 +11,7 @@ import {
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client, tryClient } from "@/lib/client";
 import { computerKeys } from "@/lib/computers/queries";
+import { t } from "@/lib/i18n";
 import { browserKeys } from "./queries";
 
 function invalidateBrowser(queryClient: QueryClient) {
@@ -38,7 +39,10 @@ async function openBrowser(): Promise<
   return (
     await client(browserApiPaths.open, {
       method: "POST",
-      fallback: "Couldn't open your browser. Try again.",
+      fallback: t(
+        "Impossible d'ouvrir votre navigateur. Réessayez.",
+        "Couldn't open your browser. Try again.",
+      ),
     })
   ).json();
 }
@@ -64,7 +68,10 @@ async function startBrowserRecording(
           ? { narrate: variables.narrate }
           : {}),
       },
-      fallback: "Couldn't start recording. Try again.",
+      fallback: t(
+        "Impossible de démarrer l'enregistrement. Réessayez.",
+        "Couldn't start recording. Try again.",
+      ),
     })
   ).json();
 }
@@ -88,13 +95,18 @@ const REAL_BROWSER_NAMES: Record<RealBrowser, string> = {
  * that browser.
  */
 export function storeOpenedSentence(browser: RealBrowser): string {
-  return `The OpenBot Recorder's page is open in ${REAL_BROWSER_NAMES[browser]}. Add it there to record in your own browser.`;
+  return t(
+    `La page de l'Enregistreur d'Escouade est ouverte dans ${REAL_BROWSER_NAMES[browser]}. Ajoutez-le là pour enregistrer dans votre propre navigateur.`,
+    `The OpenBot Recorder's page is open in ${REAL_BROWSER_NAMES[browser]}. Add it there to record in your own browser.`,
+  );
 }
 
 /** What the person is told when Start recording found their own everyday browser rather than the one OpenBot opens:
  * OpenBot cannot start the Recorder there, so they start it with its own button. */
-export const RECORD_THERE =
-  "Your browser is open. Start recording with the Recorder's button in its toolbar.";
+export const RECORD_THERE = t(
+  "Votre navigateur est ouvert. Lancez l'enregistrement avec le bouton de l'Enregistreur dans sa barre d'outils.",
+  "Your browser is open. Start recording with the Recorder's button in its toolbar.",
+);
 
 /**
  * Start recording where the browser is a window on the person's desktop: opens it, or brings it forward,
@@ -131,7 +143,10 @@ export function stopBrowserRecordingMutationOptions(queryClient: QueryClient) {
         await client(browserApiPaths.recording, {
           method: "POST",
           body: { action: "stop" },
-          fallback: "Couldn't stop recording. Try again.",
+          fallback: t(
+            "Impossible d'arrêter l'enregistrement. Réessayez.",
+            "Couldn't stop recording. Try again.",
+          ),
         })
       ).json(),
     onSuccess: () => invalidateBrowser(queryClient),
@@ -146,7 +161,10 @@ export function browserTabsMutationOptions(queryClient: QueryClient) {
         await client(browserApiPaths.tabs, {
           method: "POST",
           body: request,
-          fallback: "Couldn't change the tabs. Try again.",
+          fallback: t(
+            "Impossible de modifier les onglets. Réessayez.",
+            "Couldn't change the tabs. Try again.",
+          ),
         })
       ).json(),
     onSuccess: () => invalidateBrowser(queryClient),
@@ -163,7 +181,10 @@ export function navigateBrowserMutationOptions(queryClient: QueryClient) {
         await client(browserApiPaths.navigate, {
           method: "POST",
           body: request,
-          fallback: "Couldn't open that page. Try again.",
+          fallback: t(
+            "Impossible d'ouvrir cette page. Réessayez.",
+            "Couldn't open that page. Try again.",
+          ),
         })
       ).json(),
     onSuccess: () => invalidateBrowser(queryClient),
@@ -180,7 +201,10 @@ export function clearBrowserMutationOptions(queryClient: QueryClient) {
       (
         await client(browserApiPaths.clear, {
           method: "POST",
-          fallback: "Couldn't clear your browser. Try again.",
+          fallback: t(
+            "Impossible de vider votre navigateur. Réessayez.",
+            "Couldn't clear your browser. Try again.",
+          ),
         })
       ).json(),
     // Settings > Computer lists the browser too, with whether it runs.

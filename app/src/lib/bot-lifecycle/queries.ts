@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 /** How loudly one Bot may reach the signed-in person. Badges on the web always show. */
 export type BotNotify = "all" | "needs_input" | "none";
@@ -119,7 +120,10 @@ const attentionQuery = {
   queryFn: async (): Promise<AttentionBody> =>
     (
       await client("/api/bots/attention", {
-        fallback: "Could not load what your Bots need",
+        fallback: t(
+          "Impossible de charger ce dont vos collègues IA ont besoin",
+          "Could not load what your Bots need",
+        ),
       })
     ).json(),
   // Questions, approvals and pings arrive from headless work nobody is watching, so this polls.
@@ -154,7 +158,10 @@ export function botLifecycleQueryOptions(agentId: string) {
     queryKey: botLifecycleKeys.lifecycle(agentId),
     queryFn: (): Promise<BotLifecycle> =>
       client(`${botPath(agentId)}/lifecycle`, "lifecycle", {
-        fallback: "Could not load this Bot's state",
+        fallback: t(
+          "Impossible de charger l'état de ce collègue IA",
+          "Could not load this Bot's state",
+        ),
       }),
   });
 }
@@ -164,7 +171,10 @@ export function botActivityQueryOptions(agentId: string) {
     queryKey: botLifecycleKeys.activity(agentId),
     queryFn: (): Promise<BotActivity> =>
       client(`${botPath(agentId)}/activity`, "activity", {
-        fallback: "Could not load this Bot's activity",
+        fallback: t(
+          "Impossible de charger l'activité de ce collègue IA",
+          "Could not load this Bot's activity",
+        ),
       }),
     refetchInterval: 10_000,
   });
@@ -175,7 +185,10 @@ export function botResetPlanQueryOptions(agentId: string) {
     queryKey: botLifecycleKeys.resetPlan(agentId),
     queryFn: (): Promise<ResetPlan> =>
       client(`${botPath(agentId)}/reset`, "plan", {
-        fallback: "Could not count what a reset would delete",
+        fallback: t(
+          "Impossible de compter ce qu'une réinitialisation supprimerait",
+          "Could not count what a reset would delete",
+        ),
       }),
     // A notice about what will be deleted must be current, not cached.
     staleTime: 0,
@@ -187,7 +200,10 @@ export function updateRoutingQueryOptions() {
     queryKey: botLifecycleKeys.routing,
     queryFn: (): Promise<UpdateRouting> =>
       client("/api/bots/routing", "routing", {
-        fallback: "Could not load where your updates go",
+        fallback: t(
+          "Impossible de charger la destination de vos nouvelles",
+          "Could not load where your updates go",
+        ),
       }),
   });
 }

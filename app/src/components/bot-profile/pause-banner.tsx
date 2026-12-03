@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { setBotPausedMutationOptions } from "@/lib/bot-lifecycle/mutations";
 import { botLifecycleQueryOptions } from "@/lib/bot-lifecycle/queries";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 /**
@@ -23,7 +24,9 @@ export function BotPausedBanner({ agentId }: { agentId: string }) {
       variant="secondary"
     >
       <IconPlayerPause />
-      {resume.isPending ? "Resuming…" : "Paused. Resume"}
+      {resume.isPending
+        ? t("Reprise…", "Resuming…")
+        : t("En pause. Reprendre", "Paused. Resume")}
     </Button>
   );
 }

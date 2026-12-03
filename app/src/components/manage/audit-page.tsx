@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { explainable, WhyButton } from "@/components/what-if/why-button";
 import { useBotNames } from "@/lib/agents/bot-names";
+import type { AuditAnswer, AuditFilterLabels } from "@/lib/audit/ask";
 import {
   CALLS_RECORDED_AS_CHANGES,
   COMPUTER_ACTION_EVENT_TYPES,
@@ -38,7 +39,6 @@ import {
   oneRowPerAction,
   REFUSED_EVENT_TYPES,
 } from "@/lib/audit/outcome";
-import type { AuditAnswer, AuditFilterLabels } from "@/lib/audit/ask";
 import {
   auditEventsQueryOptions,
   auditExportUrl,
@@ -46,6 +46,7 @@ import {
 } from "@/lib/audit/queries";
 import { client } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { intlLocale, t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
 import { pluginsPageQueryOptions } from "@/lib/plugins/queries";
 import { cn } from "@/lib/utils";
@@ -63,24 +64,24 @@ import { cn } from "@/lib/utils";
  * answered.
  */
 const FILTERS = [
-  { label: "Everything", icon: IconList, search: "" },
+  { label: t("Tout", "Everything"), icon: IconList, search: "" },
   {
-    label: "Computer actions",
+    label: t("Actions sur ordinateur", "Computer actions"),
     icon: IconDeviceDesktop,
     search: eventTypeFilter(COMPUTER_ACTION_EVENT_TYPES),
   },
   {
-    label: "Blocked",
+    label: t("Refusés", "Blocked"),
     icon: IconBan,
     search: eventTypeFilter(REFUSED_EVENT_TYPES),
   },
   {
-    label: "Did not happen",
+    label: t("Sans suite", "Did not happen"),
     icon: IconAlertTriangle,
     search: eventTypeFilter(DID_NOT_HAPPEN_EVENT_TYPES),
   },
   {
-    label: "Nobody watching",
+    label: t("Sans témoin", "Nobody watching"),
     icon: IconEyeOff,
     search: "?initiatorKind=routine,handoff,responsibility,memory",
   },
@@ -136,8 +137,10 @@ const whyFor = (event: AuditEvent) =>
   explainable(event) ? <WhyButton event={event} /> : null;
 
 /** What the page says under its title in Admin, where an admin reviews every Bot against policy. */
-const ADMIN_DESCRIPTION =
-  "Review Bot actions and actions blocked by this deployment’s policy.";
+const ADMIN_DESCRIPTION = t(
+  "Consultez les actions des collègues IA et celles que les règles de ce déploiement ont refusées.",
+  "Review Bot actions and actions blocked by this deployment’s policy.",
+);
 
 /**
  * `children` are sections only the team edition's Admin adds below the page's own (the admin's
@@ -240,7 +243,10 @@ export function AuditPage({
     setExportCapped(null);
     try {
       const response = await client(auditExportUrl(search), {
-        fallback: "Couldn't export these events. Try again.",
+        fallback: t(
+          "Impossible d'exporter ces événements. Réessayez.",
+          "Couldn't export these events. Try again.",
+        ),
       });
       // A file that stopped early must say so, or it reads as the whole trail.
       const capped = Number(response.headers.get("x-audit-export-truncated"));
@@ -258,7 +264,10 @@ export function AuditPage({
       setExportError(
         error instanceof Error
           ? error.message
-          : "Couldn't export these events. Try again.",
+          : t(
+              "Impossible d'exporter ces événements. Réessayez.",
+              "Couldn't export these events. Try again.",
+            ),
       );
     } finally {
       setExporting(false);
@@ -307,7 +316,10 @@ export function AuditPage({
           {events.isPending ? null : events.isError &&
             !events.isFetchNextPageError ? (
             <p className="px-4 text-destructive text-sm" role="alert">
-              Couldn't load these events. Reload the page.
+              {t(
+                "Impossible de charger ces événements. Rechargez la page.",
+                "Couldn't load these events. Reload the page.",
+              )}
             </p>
           ) : (
             <AuditTable
@@ -318,7 +330,10 @@ export function AuditPage({
                   <div className="flex flex-col items-center gap-2 py-3">
                     {events.isFetchNextPageError ? (
                       <p className="text-destructive text-sm" role="alert">
-                        Couldn't load older events. Try again.
+                        {t(
+                          "Impossible de charger les événements plus anciens. Réessayez.",
+                          "Couldn't load older events. Try again.",
+                        )}
                       </p>
                     ) : null}
                     <Button
@@ -328,8 +343,11 @@ export function AuditPage({
                       variant="outline"
                     >
                       {events.isFetchingNextPage
-                        ? "Loading…"
-                        : "Show older events"}
+                        ? t("Chargement…", "Loading…")
+                        : t(
+                            "Afficher les événements plus anciens",
+                            "Show older events",
+                          )}
                     </Button>
                   </div>
                 ) : null
@@ -346,9 +364,11 @@ export function AuditPage({
                    * group: the pressed one is filled, the rest sit flat inside the same outline.
                    */}
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-muted-foreground text-xs">View</span>
+                    <span className="text-muted-foreground text-xs">
+                      {t("Vue", "View")}
+                    </span>
                     <fieldset
-                      aria-label="View"
+                      aria-label={t("Vue", "View")}
                       className="inline-flex items-center gap-0.5 rounded-lg border border-border p-0.5"
                     >
                       {FILTERS.map((filter) => {
@@ -379,10 +399,16 @@ export function AuditPage({
                     <div className="relative w-64">
                       <IconSearch className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                       <Input
-                        aria-label="Search events"
+                        aria-label={t(
+                          "Rechercher des événements",
+                          "Search events",
+                        )}
                         className="h-8 pl-8"
                         onChange={(event) => setQuery(event.target.value)}
-                        placeholder="Search events…"
+                        placeholder={t(
+                          "Rechercher des événements…",
+                          "Search events…",
+                        )}
                         type="search"
                         value={query}
                       />
@@ -390,12 +416,15 @@ export function AuditPage({
                     {/* Beside the other filters, on the row that wraps: it narrows what is asked for. */}
                     {bot && !ask ? (
                       <Button
-                        aria-label={`Show every Bot, not only ${nameFor(bot)}`}
+                        aria-label={t(
+                          `Afficher tous les collègues IA, pas seulement ${nameFor(bot)}`,
+                          `Show every Bot, not only ${nameFor(bot)}`,
+                        )}
                         onClick={onClearBot}
                         size="sm"
                         variant="outline"
                       >
-                        Only {nameFor(bot)}
+                        {t(`Seulement ${nameFor(bot)}`, `Only ${nameFor(bot)}`)}
                         <IconX />
                       </Button>
                     ) : null}
@@ -428,7 +457,7 @@ export function AuditPage({
                         variant="outline"
                       >
                         <IconRefresh />
-                        Refresh
+                        {t("Actualiser", "Refresh")}
                       </Button>
                       <Button
                         disabled={exporting}
@@ -437,7 +466,9 @@ export function AuditPage({
                         variant="outline"
                       >
                         <IconDownload />
-                        {exporting ? "Exporting…" : "Export CSV"}
+                        {exporting
+                          ? t("Export…", "Exporting…")
+                          : t("Exporter en CSV", "Export CSV")}
                       </Button>
                     </div>
                   </div>
@@ -448,14 +479,21 @@ export function AuditPage({
                   ) : null}
                   {exportCapped ? (
                     <p className="text-muted-foreground text-sm" role="status">
-                      The file has the newest {exportCapped.toLocaleString()}{" "}
-                      events, not all of them. Narrow the filter or dates to
-                      export the rest.
+                      {t(
+                        `Le fichier contient les ${exportCapped.toLocaleString(intlLocale())} événements les plus récents, pas tous. Resserrez le filtre ou les dates pour exporter le reste.`,
+                        `The file has the newest ${exportCapped.toLocaleString(intlLocale())} events, not all of them. Narrow the filter or dates to export the rest.`,
+                      )}
                     </p>
                   ) : null}
                   {rows.length === 0 ? (
-                    <PageEmpty icon={IconSearch} title="No matches">
-                      No events match this filter yet.
+                    <PageEmpty
+                      icon={IconSearch}
+                      title={t("Aucun résultat", "No matches")}
+                    >
+                      {t(
+                        "Aucun événement ne correspond encore à ce filtre.",
+                        "No events match this filter yet.",
+                      )}
                     </PageEmpty>
                   ) : null}
                 </div>

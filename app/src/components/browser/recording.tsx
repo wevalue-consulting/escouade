@@ -34,6 +34,7 @@ import {
   startBrowserRecordingMutationOptions,
   stopBrowserRecordingMutationOptions,
 } from "@/lib/browser/mutations";
+import { intlLocale, plural, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import type { NarrationChoice } from "./narration-choice";
@@ -41,7 +42,9 @@ import { useMicrophone } from "./use-microphone";
 
 /** The language narration is heard in: the person's own browser's. */
 export function narrationLanguage(): string {
-  return (typeof navigator !== "undefined" && navigator.language) || "en-US";
+  return (
+    (typeof navigator !== "undefined" && navigator.language) || intlLocale()
+  );
 }
 
 /** Seconds since `startedAt`, ticking once a second while there is one. */
@@ -69,9 +72,15 @@ export function elapsed(seconds: number): string {
 }
 
 export const actionCount = (actions: number) =>
-  `${actions} ${actions === 1 ? "action" : "actions"}`;
+  t(
+    `${actions} ${plural(actions, "action", "actions")}`,
+    `${actions} ${actions === 1 ? "action" : "actions"}`,
+  );
 const phraseCount = (phrases: number) =>
-  `${phrases} narrated ${phrases === 1 ? "phrase" : "phrases"}`;
+  t(
+    `${phrases} ${plural(phrases, "phrase commentée", "phrases commentées")}`,
+    `${phrases} narrated ${phrases === 1 ? "phrase" : "phrases"}`,
+  );
 
 /** What Record and Stop do around the recording itself, on a screen. */
 export type RecordingHooks = {
@@ -105,7 +114,10 @@ export function useRecording(
      */
     waiting:
       !opens && !state.open
-        ? "Your browser is closed. Open it to record."
+        ? t(
+            "Votre navigateur est fermé. Ouvrez-le pour enregistrer.",
+            "Your browser is closed. Open it to record.",
+          )
         : null,
     start: opens
       ? openAndStartBrowserRecordingMutationOptions(queryClient)
@@ -260,13 +272,18 @@ export type Stopped = NonNullable<ReturnType<typeof stoppedRecording>>;
 
 /** What a recording holds, which the person can go by next time: the browser's own pages (a new tab, its settings)
  * and the sites they leave out are never recorded (@openbot/shared/recorder-disclosure says it in full). */
-const WHAT_IT_RECORDS =
-  "The Recorder records the pages you open on websites and what you do there, with what each step saves, AI assistant conversations and your narration, in every tab you use while it records, except sites you leave out.";
+const WHAT_IT_RECORDS = t(
+  "L'Enregistreur enregistre les pages que vous ouvrez sur les sites et ce que vous y faites, avec ce que chaque étape enregistre, les conversations avec des assistants IA et votre commentaire vocal, dans chaque onglet utilisé pendant l'enregistrement, sauf les sites que vous avez exclus.",
+  "The Recorder records the pages you open on websites and what you do there, with what each step saves, AI assistant conversations and your narration, in every tab you use while it records, except sites you leave out.",
+);
 
 /** What a saved recording held: its actions, and its narrated phrases when there were any. */
 function heldIn(stopped: Stopped): string {
   return stopped.phrases > 0
-    ? `${actionCount(stopped.actions)} and ${phraseCount(stopped.phrases)}`
+    ? t(
+        `${actionCount(stopped.actions)} et ${phraseCount(stopped.phrases)}`,
+        `${actionCount(stopped.actions)} and ${phraseCount(stopped.phrases)}`,
+      )
     : actionCount(stopped.actions);
 }
 
@@ -276,23 +293,47 @@ function heldIn(stopped: Stopped): string {
  * saw a recording an Intelligence with Trajectories turned off refused said to be saved to the Learning space.
  */
 const NOT_SAVED: Record<NonNullable<Stopped["kept"]>, string> = {
-  refused: "It's kept in this browser and sent again later.",
-  "signed-out":
+  refused: t(
+    "Il est conservé dans ce navigateur et sera renvoyé plus tard.",
+    "It's kept in this browser and sent again later.",
+  ),
+  "signed-out": t(
+    "Il est conservé dans ce navigateur jusqu'à ce que vous le reconnectiez à Escouade.",
     "It's kept in this browser until you connect it to OpenBot again.",
+  ),
 };
 
 /** What the page says once Stop ended a recording, naming it. The sidebar's Browser button says the same. */
 export function stoppedSentence(stopped: Stopped): string {
-  if (stopped.discarded) return `Discarded “${stopped.title}”.`;
+  if (stopped.discarded)
+    return t(
+      `« ${stopped.title} » abandonné.`,
+      `Discarded “${stopped.title}”.`,
+    );
   if (stopped.empty)
-    return `Nothing was recorded in “${stopped.title}”. ${WHAT_IT_RECORDS}`;
+    return t(
+      `Rien n'a été enregistré dans « ${stopped.title} ». ${WHAT_IT_RECORDS}`,
+      `Nothing was recorded in “${stopped.title}”. ${WHAT_IT_RECORDS}`,
+    );
   if (stopped.kept)
-    return `“${stopped.title}” wasn't saved to your Learning space. ${NOT_SAVED[stopped.kept]}`;
+    return t(
+      `« ${stopped.title} » n'a pas été enregistré dans votre espace d'apprentissage. ${NOT_SAVED[stopped.kept]}`,
+      `“${stopped.title}” wasn't saved to your Learning space. ${NOT_SAVED[stopped.kept]}`,
+    );
   if (stopped.sending && stopped.retrying)
-    return `“${stopped.title}” wasn't saved to your Learning space yet. ${stopped.retrying}`;
+    return t(
+      `« ${stopped.title} » n'a pas encore été enregistré dans votre espace d'apprentissage. ${stopped.retrying}`,
+      `“${stopped.title}” wasn't saved to your Learning space yet. ${stopped.retrying}`,
+    );
   if (stopped.sending)
-    return `Saving “${stopped.title}” to your Learning space: ${heldIn(stopped)}.`;
-  return `Saved “${stopped.title}” to your Learning space: ${heldIn(stopped)}.`;
+    return t(
+      `Enregistrement de « ${stopped.title} » dans votre espace d'apprentissage : ${heldIn(stopped)}.`,
+      `Saving “${stopped.title}” to your Learning space: ${heldIn(stopped)}.`,
+    );
+  return t(
+    `« ${stopped.title} » enregistré dans votre espace d'apprentissage : ${heldIn(stopped)}.`,
+    `Saved “${stopped.title}” to your Learning space: ${heldIn(stopped)}.`,
+  );
 }
 
 export function StoppedIcon({
@@ -342,16 +383,34 @@ export function StoppedRow({
   ended?: string;
 }) {
   const held = stopped.discarded
-    ? "Discarded. You chose not to save it."
+    ? t(
+        "Abandonné. Vous avez choisi de ne pas l'enregistrer.",
+        "Discarded. You chose not to save it.",
+      )
     : stopped.empty
-      ? `Nothing was recorded. ${WHAT_IT_RECORDS}`
+      ? t(
+          `Rien n'a été enregistré. ${WHAT_IT_RECORDS}`,
+          `Nothing was recorded. ${WHAT_IT_RECORDS}`,
+        )
       : stopped.kept
-        ? `Not saved to your Learning space. ${NOT_SAVED[stopped.kept]}`
+        ? t(
+            `Pas enregistré dans votre espace d'apprentissage. ${NOT_SAVED[stopped.kept]}`,
+            `Not saved to your Learning space. ${NOT_SAVED[stopped.kept]}`,
+          )
         : stopped.sending && stopped.retrying
-          ? `Not saved to your Learning space yet. ${stopped.retrying}`
+          ? t(
+              `Pas encore enregistré dans votre espace d'apprentissage. ${stopped.retrying}`,
+              `Not saved to your Learning space yet. ${stopped.retrying}`,
+            )
           : stopped.sending
-            ? `Saving to your Learning space: ${heldIn(stopped)}.`
-            : `Saved to your Learning space: ${heldIn(stopped)}.`;
+            ? t(
+                `Enregistrement dans votre espace d'apprentissage : ${heldIn(stopped)}.`,
+                `Saving to your Learning space: ${heldIn(stopped)}.`,
+              )
+            : t(
+                `Enregistré dans votre espace d'apprentissage : ${heldIn(stopped)}.`,
+                `Saved to your Learning space: ${heldIn(stopped)}.`,
+              );
   return (
     <Item size="sm" role="status">
       <ItemMedia variant="icon">
@@ -402,8 +461,8 @@ export function RecordingMark({ live }: { live: boolean }) {
 
 /** The line under a recording's name: how long it has run and how many actions it holds. */
 function progressLine(recording: Recording): string {
-  if (recording.phase === "starting") return "Starting…";
-  if (recording.stopping) return "Stopping…";
+  if (recording.phase === "starting") return t("Démarrage…", "Starting…");
+  if (recording.stopping) return t("Arrêt…", "Stopping…");
   return `${elapsed(recording.seconds)} · ${actionCount(recording.actions)}`;
 }
 
@@ -414,8 +473,11 @@ function progressLine(recording: Recording): string {
  */
 export function RecordingRow({
   recording,
-  placeholder = "Name the task, like Submit an expense report",
-  recordLabel = "Record",
+  placeholder = t(
+    "Nommez la tâche, par exemple Déposer une note de frais",
+    "Name the task, like Submit an expense report",
+  ),
+  recordLabel = t("Enregistrer", "Record"),
   whileRecording,
 }: {
   recording: Recording;
@@ -444,7 +506,7 @@ export function RecordingRow({
             disabled={recording.stopping || recording.phase !== "recording"}
             onClick={() => void recording.stop()}
           >
-            Stop
+            {t("Arrêter", "Stop")}
           </Button>
         </ItemActions>
       </Item>
@@ -455,7 +517,7 @@ export function RecordingRow({
       size="sm"
       render={
         <form
-          aria-label="Record a task"
+          aria-label={t("Enregistrer une tâche", "Record a task")}
           onSubmit={(event) => {
             event.preventDefault();
             void recording.record();
@@ -468,7 +530,7 @@ export function RecordingRow({
       </ItemMedia>
       <ItemContent>
         <Input
-          aria-label="Task name"
+          aria-label={t("Nom de la tâche", "Task name")}
           maxLength={200}
           onChange={(event) => recording.setTitle(event.target.value)}
           placeholder={placeholder}
@@ -481,7 +543,7 @@ export function RecordingRow({
       <ItemActions>
         {/* Base UI's Button defaults to type="button", which never submits the form. */}
         <Button disabled={!recording.canRecord} size="sm" type="submit">
-          {recording.starting ? "Starting…" : recordLabel}
+          {recording.starting ? t("Démarrage…", "Starting…") : recordLabel}
         </Button>
       </ItemActions>
     </Item>
@@ -524,7 +586,7 @@ export function RecordingBar({
           disabled={recording.stopping || recording.phase !== "recording"}
           onClick={() => void recording.stop()}
         >
-          Stop
+          {t("Arrêter", "Stop")}
         </Button>
       </div>
     );
@@ -539,7 +601,9 @@ export function RecordingBar({
           className="text-red-500"
           data-icon="inline-start"
         />
-        {recording.starting ? "Starting…" : "Record"}
+        {recording.starting
+          ? t("Démarrage…", "Starting…")
+          : t("Enregistrer", "Record")}
       </PopoverTrigger>
       <PopoverContent
         align="end"
@@ -547,14 +611,19 @@ export function RecordingBar({
         initialFocus={field}
       >
         <PopoverHeader>
-          <PopoverTitle>Record a task</PopoverTitle>
+          <PopoverTitle>
+            {t("Enregistrer une tâche", "Record a task")}
+          </PopoverTitle>
           <PopoverDescription>
             {recording.waiting ??
-              "Do it once in this browser, and your Bots learn to do it."}
+              t(
+                "Faites-la une fois dans ce navigateur, et vos collègues IA apprennent à la faire.",
+                "Do it once in this browser, and your Bots learn to do it.",
+              )}
           </PopoverDescription>
         </PopoverHeader>
         <form
-          aria-label="Record a task"
+          aria-label={t("Enregistrer une tâche", "Record a task")}
           className="flex flex-col gap-3 [&>[data-slot=narration-switch]]:w-full"
           onSubmit={(event) => {
             event.preventDefault();
@@ -565,16 +634,19 @@ export function RecordingBar({
           }}
         >
           <Input
-            aria-label="Task name"
+            aria-label={t("Nom de la tâche", "Task name")}
             maxLength={200}
             onChange={(event) => recording.setTitle(event.target.value)}
-            placeholder="Name the task, like Submit an expense report"
+            placeholder={t(
+              "Nommez la tâche, par exemple Déposer une note de frais",
+              "Name the task, like Submit an expense report",
+            )}
             ref={field}
             value={recording.title}
           />
           {children}
           <Button disabled={!recording.canRecord} size="sm" type="submit">
-            Start recording
+            {t("Démarrer l'enregistrement", "Start recording")}
           </Button>
         </form>
       </PopoverContent>

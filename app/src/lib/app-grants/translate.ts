@@ -1,4 +1,5 @@
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 /** What is wrong with one action the model named. */
 export type GrantActionProblem = { action: string; message: string };
@@ -43,8 +44,10 @@ export async function translateAppGrants(variables: {
     {
       method: "POST",
       body: { text: variables.text },
-      fallback:
+      fallback: t(
+        "Impossible de choisir les actions. Réessayez, ou activez-les à la main.",
         "Couldn't choose the actions. Try again, or turn them on by hand.",
+      ),
     },
   );
   return (await response.json()) as AppGrantTranslation;

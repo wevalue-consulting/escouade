@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 /** One request a person decided, with what the reviewer would do about it given the guidance. */
 export type GuidanceBacktestRow = {
@@ -57,7 +58,10 @@ export const reviewerGuidanceQueryOptions = () =>
     queryKey: reviewerGuidanceKeys.saved,
     queryFn: (): Promise<string | null> =>
       client("/api/approvals/team/guidance", "guidance", {
-        fallback: "Couldn't load the guidance for auto-review.",
+        fallback: t(
+          "Impossible de charger les consignes de la relecture automatique.",
+          "Couldn't load the guidance for auto-review.",
+        ),
       }),
   });
 
@@ -68,7 +72,10 @@ export const guidanceBacktestPreviewQueryOptions = () =>
     queryFn: async (): Promise<GuidanceBacktestPreview> =>
       (
         await client("/api/approvals/team/guidance/backtest", {
-          fallback: "Couldn't count the requests to test against.",
+          fallback: t(
+            "Impossible de compter les demandes sur lesquelles tester.",
+            "Couldn't count the requests to test against.",
+          ),
         })
       ).json(),
   });

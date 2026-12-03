@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { currentUserQueryOptions, needsOnboarding } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
+import { t } from "@/lib/i18n";
 import {
   advanceOnboardingMutationOptions,
   completeOnboardingMutationOptions,
@@ -109,7 +110,7 @@ export const Route = createFileRoute("/_authed/onboarding")({
 function welcomeStep(computer: boolean): OnboardingStep {
   return {
     id: "welcome",
-    title: `Welcome to ${PRODUCT}`,
+    title: t(`Bienvenue dans ${PRODUCT}`, `Welcome to ${PRODUCT}`),
     intro: () => (
       <StepIntro
         after={
@@ -122,7 +123,10 @@ function welcomeStep(computer: boolean): OnboardingStep {
                 className="text-lg font-semibold text-pretty"
                 id="onboarding-permissions"
               >
-                Choose when Bots ask
+                {t(
+                  "Choisir quand les collègues IA demandent",
+                  "Choose when Bots ask",
+                )}
               </h2>
               <p className="text-pretty text-muted-foreground">
                 {ALWAYS_ASKS_SHORT}
@@ -130,12 +134,20 @@ function welcomeStep(computer: boolean): OnboardingStep {
             </div>
             <AskFirstSwitch />
             <p className="text-sm text-pretty text-muted-foreground">
-              You can change this anytime in Settings.
+              {t(
+                "Vous pouvez changer ce choix à tout moment dans les Paramètres.",
+                "You can change this anytime in Settings.",
+              )}
             </p>
           </section>
         }
       >
-        <p>Give work to Bots in plain words. They tell you when it's done.</p>
+        <p>
+          {t(
+            "Confiez du travail aux collègues IA avec des mots simples. Ils vous préviennent quand c'est fait.",
+            "Give work to Bots in plain words. They tell you when it's done.",
+          )}
+        </p>
       </StepIntro>
     ),
     demo: () => <IntroReel computer={computer} />,
@@ -168,28 +180,28 @@ function useBookDemoStep(): OnboardingStep {
   const book = React.useCallback(() => setBooked(true), []);
   const value: OnboardingStep = {
     id: "selfhost",
-    title: "OpenBot for Business",
+    title: t("Escouade pour les organisations", "OpenBot for Business"),
     intro: () => (
       <StepIntro>
         <p>
-          Bring {PRODUCT} to your whole team, on your own servers. Everyone
-          signs in with their work account and shares Bots in Slack and
-          Microsoft Teams. Admins get the controls and audit trail your company
-          needs.
+          {t(
+            `Proposez ${PRODUCT} à toute votre équipe, sur vos propres serveurs. Chacun se connecte avec son compte professionnel et partage les collègues IA dans Slack et Microsoft Teams. Les administrateurs disposent des contrôles et du registre d'audit dont votre organisation a besoin.`,
+            `Bring ${PRODUCT} to your whole team, on your own servers. Everyone signs in with their work account and shares Bots in Slack and Microsoft Teams. Admins get the controls and audit trail your company needs.`,
+          )}
         </p>
       </StepIntro>
     ),
     demo: () => <SelfHostDemo />,
-    primaryLabel: "Book a demo",
+    primaryLabel: t("Réserver une démonstration", "Book a demo"),
     onPrimary: () => setCalendar(true),
-    secondary: { label: "Not now" },
+    secondary: { label: t("Plus tard", "Not now") },
   };
   if (!calendar) return value;
   if (failed) {
     return {
       ...value,
       // A new tab, so booking doesn't cost the place in onboarding, and then on to the next step.
-      primaryLabel: "Book a call",
+      primaryLabel: t("Réserver un appel", "Book a call"),
       onPrimary: (next) => {
         window.open(BUSINESS_URL, "_blank", "noopener,noreferrer");
         next();
@@ -199,7 +211,10 @@ function useBookDemoStep(): OnboardingStep {
           className="text-sm text-center text-muted-foreground lg:text-left"
           role="status"
         >
-          Couldn't load the calendar. Book a call opens it in your browser.
+          {t(
+            "Impossible de charger le calendrier. « Réserver un appel » l'ouvre dans votre navigateur.",
+            "Couldn't load the calendar. Book a call opens it in your browser.",
+          )}
         </p>
       ),
     };
@@ -208,14 +223,19 @@ function useBookDemoStep(): OnboardingStep {
     ...value,
     intro: () => (
       <StepIntro>
-        <p>Pick a time to see a demo or scope a proof of concept with us.</p>
+        <p>
+          {t(
+            "Choisissez un créneau pour une démonstration ou pour cadrer avec nous une preuve de concept.",
+            "Pick a time to see a demo or scope a proof of concept with us.",
+          )}
+        </p>
       </StepIntro>
     ),
     demo: () => <BookingCalendar onBooked={book} onFailed={fail} />,
     primaryLabel: undefined,
     onPrimary: undefined,
     primaryHidden: !booked,
-    secondary: booked ? undefined : { label: "Not now" },
+    secondary: booked ? undefined : { label: t("Plus tard", "Not now") },
   };
 }
 
@@ -368,7 +388,10 @@ function RouteComponent() {
           className="text-sm text-center text-destructive lg:text-left"
           role="alert"
         >
-          Couldn't load your setup. Try again to continue.
+          {t(
+            "Impossible de charger votre configuration. Réessayez pour continuer.",
+            "Couldn't load your setup. Try again to continue.",
+          )}
         </p>
         <Button
           disabled={loadingCapabilities}
@@ -376,7 +399,7 @@ function RouteComponent() {
           size="sm"
           variant="ghost"
         >
-          Try again
+          {t("Réessayer", "Try again")}
         </Button>
       </div>
     ) : undefined;
@@ -385,7 +408,10 @@ function RouteComponent() {
       className="text-sm text-center text-destructive lg:text-left"
       role="alert"
     >
-      Couldn't finish setting up. Try again.
+      {t(
+        "Impossible de terminer la configuration. Réessayez.",
+        "Couldn't finish setting up. Try again.",
+      )}
     </p>
   ) : undefined;
 
@@ -410,7 +436,9 @@ function RouteComponent() {
     const out = () => void finish().catch(() => undefined);
     return {
       ...step,
-      primaryLabel: finished ? "All set" : (step.primaryLabel ?? "Get started"),
+      primaryLabel: finished
+        ? t("C'est prêt", "All set")
+        : (step.primaryLabel ?? t("Commencer", "Get started")),
       primaryDone: finished,
       primaryPending: complete.isPending,
       // A step's own primary decides whether it moves on: Book a call does, so it finishes;

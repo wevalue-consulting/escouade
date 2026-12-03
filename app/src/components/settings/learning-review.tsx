@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { t } from "@/lib/i18n";
 import { skillTitle } from "@/lib/learning/display";
 import {
   reviewPersonalProposalMutationOptions,
@@ -39,22 +40,28 @@ import { queryClient } from "@/query-client";
 function operationLabel(proposal: LearningProposal): string {
   switch (proposal.operation) {
     case "add":
-      return "New skill";
+      return t("Nouvelle compétence", "New skill");
     case "update":
-      return `Update to ${skillTitle(proposal.title, proposal.description)}`;
+      return t(
+        `Mise à jour de ${skillTitle(proposal.title, proposal.description)}`,
+        `Update to ${skillTitle(proposal.title, proposal.description)}`,
+      );
     case "remove":
-      return `Remove ${skillTitle(proposal.title, proposal.description)}`;
+      return t(
+        `Retrait de ${skillTitle(proposal.title, proposal.description)}`,
+        `Remove ${skillTitle(proposal.title, proposal.description)}`,
+      );
   }
 }
 
 const RUN_STATUS: Record<LearningRunSummary["status"], string> = {
-  queued: "queued",
-  freezing: "starting",
-  batching: "analyzing",
-  reducing: "analyzing",
-  finalizing: "finishing",
-  succeeded: "finished",
-  failed: "failed",
+  queued: t("en attente", "queued"),
+  freezing: t("en cours de démarrage", "starting"),
+  batching: t("en cours d'analyse", "analyzing"),
+  reducing: t("en cours d'analyse", "analyzing"),
+  finalizing: t("en cours de finalisation", "finishing"),
+  succeeded: t("terminée", "finished"),
+  failed: t("en échec", "failed"),
 };
 
 type StartState = {
@@ -214,16 +221,24 @@ export function LearningReview() {
   const showList = autoApproveOn !== true || anyWaiting;
   // The heading says something waits only when a skill does: not while Learning runs, and not with nothing left to approve.
   const heading = !anyWaiting
-    ? { title: "New skills", description: undefined }
+    ? {
+        title: t("Nouvelles compétences", "New skills"),
+        description: undefined,
+      }
     : canReview
       ? {
-          title: "Waiting for your review",
-          description: "Approve a skill to publish it to your Bots.",
+          title: t("En attente de votre validation", "Waiting for your review"),
+          description: t(
+            "Validez une compétence pour la publier auprès de vos collègues IA.",
+            "Approve a skill to publish it to your Bots.",
+          ),
         }
       : {
-          title: "Waiting for an admin",
-          description:
+          title: t("En attente de l'administrateur", "Waiting for an admin"),
+          description: t(
+            "L'administrateur les valide. Vous pouvez lire ici ce que propose l'apprentissage automatique.",
             "An admin reviews these. You can read what Learning proposes here.",
+          ),
         };
   const learnNowFor = async (group: {
     label: string;
@@ -262,14 +277,25 @@ export function LearningReview() {
         <PageRows>
           <Item size="sm">
             <ItemContent>
-              <ItemTitle>Approve new skills automatically</ItemTitle>
+              <ItemTitle>
+                {t(
+                  "Valider automatiquement les nouvelles compétences",
+                  "Approve new skills automatically",
+                )}
+              </ItemTitle>
               <ItemDescription>
-                New skills go to your Bots without waiting for your review.
+                {t(
+                  "Les nouvelles compétences sont transmises à vos collègues IA sans attendre votre validation.",
+                  "New skills go to your Bots without waiting for your review.",
+                )}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
               <Switch
-                aria-label="Approve new skills automatically"
+                aria-label={t(
+                  "Valider automatiquement les nouvelles compétences",
+                  "Approve new skills automatically",
+                )}
                 checked={autoApproveOn}
                 disabled={saveAutoApprove.isPending}
                 onCheckedChange={(checked) => saveAutoApprove.mutate(checked)}
@@ -290,12 +316,15 @@ export function LearningReview() {
                     <ItemDescription>
                       {group.latestRun
                         ? [
-                            `Latest run ${RUN_STATUS[group.latestRun.status]}.`,
+                            t(
+                              `Dernière analyse ${RUN_STATUS[group.latestRun.status]}.`,
+                              `Latest run ${RUN_STATUS[group.latestRun.status]}.`,
+                            ),
                             group.latestRun.failure,
                           ]
                             .filter(Boolean)
                             .join(" ")
-                        : "No run yet."}
+                        : t("Aucune analyse pour l'instant.", "No run yet.")}
                     </ItemDescription>
                   )}
                 </ItemContent>
@@ -312,8 +341,8 @@ export function LearningReview() {
                       variant="outline"
                     >
                       {learningInProgress(group, starting[group.label])
-                        ? "Learning in progress…"
-                        : "Learn now"}
+                        ? t("Apprentissage en cours…", "Learning in progress…")
+                        : t("Apprendre maintenant", "Learn now")}
                     </Button>
                   </ItemActions>
                 )}
@@ -353,10 +382,19 @@ export function LearningReview() {
           </Fragment>
         ))}
       {showList && !anyWaiting && !unreadable && !unavailable && (
-        <PageEmpty icon={IconSparkles} title="Nothing to review">
+        <PageEmpty
+          icon={IconSparkles}
+          title={t("Rien à valider", "Nothing to review")}
+        >
           {autoApprove !== null
-            ? "New proposals show up here after Learning analyses your recordings and conversations."
-            : "New proposals show up here after Learning analyses your recordings."}
+            ? t(
+                "Les nouvelles propositions apparaissent ici une fois vos enregistrements et vos conversations analysés par l'apprentissage automatique.",
+                "New proposals show up here after Learning analyses your recordings and conversations.",
+              )
+            : t(
+                "Les nouvelles propositions apparaissent ici une fois vos enregistrements analysés par l'apprentissage automatique.",
+                "New proposals show up here after Learning analyses your recordings.",
+              )}
         </PageEmpty>
       )}
       {saveAutoApprove.error && (
@@ -367,14 +405,23 @@ export function LearningReview() {
       {unavailable && (
         <p className="mt-4 text-muted-foreground text-sm">
           {sources.every((source) => source.unavailable)
-            ? "Learning isn't available in the backend, so nothing is proposed here."
-            : `Learning isn't available for ${[
-                ...new Set(
-                  sources
-                    .filter((source) => source.unavailable)
-                    .map((source) => source.label),
-                ),
-              ].join(", ")}, so nothing is proposed there.`}
+            ? t(
+                "L'apprentissage automatique n'est pas disponible sur le serveur : rien n'est donc proposé ici.",
+                "Learning isn't available in the backend, so nothing is proposed here.",
+              )
+            : (() => {
+                const labels = [
+                  ...new Set(
+                    sources
+                      .filter((source) => source.unavailable)
+                      .map((source) => source.label),
+                  ),
+                ].join(", ");
+                return t(
+                  `L'apprentissage automatique n'est pas disponible pour ${labels} : rien n'y est donc proposé.`,
+                  `Learning isn't available for ${labels}, so nothing is proposed there.`,
+                );
+              })()}
         </p>
       )}
       {unreadable && (
@@ -382,8 +429,14 @@ export function LearningReview() {
           {sources
             .filter((source) => !source.unavailable)
             .every((source) => source.proposals === null)
-            ? "Couldn't read your proposed skills. Reload the page."
-            : "Couldn't read some of your proposed skills. Reload the page."}
+            ? t(
+                "Impossible de lire les compétences proposées. Rechargez la page.",
+                "Couldn't read your proposed skills. Reload the page.",
+              )
+            : t(
+                "Impossible de lire certaines des compétences proposées. Rechargez la page.",
+                "Couldn't read some of your proposed skills. Reload the page.",
+              )}
         </p>
       )}
       {open && (
@@ -406,7 +459,10 @@ export function LearningReview() {
                   })
               : undefined
           }
-          publishedNote="Published. Your Bots use it from their next conversation."
+          publishedNote={t(
+            "Publiée. Vos collègues IA l'utilisent dès leur prochaine conversation.",
+            "Published. Your Bots use it from their next conversation.",
+          )}
         />
       )}
     </PageSection>

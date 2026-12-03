@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { SkillFields } from "@/components/skills/skill-fields";
+import { t } from "@/lib/i18n";
 import { saveSkillMutationOptions } from "@/lib/plugins/mutations";
 import { emptySkillForm } from "@/lib/skills/form";
 
@@ -19,10 +20,19 @@ export function NewSkill() {
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-6 p-8">
       <header>
-        <h1 className="text-2xl font-semibold">New skill</h1>
+        <h1 className="text-2xl font-semibold">
+          {t("Nouvelle compétence", "New skill")}
+        </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          An instruction you start with <code>/</code>. Only you see it, and it
-          works on Bots you own.
+          {t(
+            "Une consigne que vous lancez avec ",
+            "An instruction you start with ",
+          )}
+          <code>/</code>
+          {t(
+            ". Vous seul la voyez, et elle fonctionne avec vos collègues IA.",
+            ". Only you see it, and it works on Bots you own.",
+          )}
         </p>
       </header>
 
@@ -35,7 +45,7 @@ export function NewSkill() {
           // skill than the form just said, and the new row is already behind it in the list.
           await navigate({ search: {}, to: "/capabilities/skills" });
         }}
-        submitLabel="Save skill"
+        submitLabel={t("Enregistrer la compétence", "Save skill")}
       />
     </div>
   );

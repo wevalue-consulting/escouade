@@ -60,6 +60,7 @@ import {
   dataFunctionsQueryOptions,
 } from "@/lib/components/queries";
 import { RENDERABLE_NAMES } from "@/lib/copilot/gallery-registry";
+import { intlLocale, t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 /**
@@ -68,7 +69,7 @@ import { queryClient } from "@/query-client";
  */
 /** The same way back from every state this route can be in. */
 const BACK = {
-  label: "UI components",
+  label: t("Composants d’interface", "UI components"),
   linkProps: { to: "/admin/components" },
 } as const;
 
@@ -105,9 +106,12 @@ function RouteComponent() {
 
   if (components.error) {
     return (
-      <PageShell backButton={BACK} title="Components">
+      <PageShell backButton={BACK} title={t("Composants", "Components")}>
         <p className="mt-8 text-destructive text-sm" role="alert">
-          Couldn't load components. Reload the page.
+          {t(
+            "Impossible de charger les composants. Rechargez la page.",
+            "Couldn't load components. Reload the page.",
+          )}
         </p>
       </PageShell>
     );
@@ -121,14 +125,20 @@ function RouteComponent() {
     return (
       <PageShell
         backButton={BACK}
-        description="There is no component with that name."
-        title="No such component"
+        description={t(
+          "Aucun composant ne porte ce nom.",
+          "There is no component with that name.",
+        )}
+        title={t("Composant introuvable", "No such component")}
       >
         <Empty className="mt-12 min-h-[30dvh] border border-dashed">
           <EmptyHeader>
             <EmptyTitle>{name}</EmptyTitle>
             <EmptyDescription className="text-pretty">
-              It may have been renamed, or this deployment no longer ships it.
+              {t(
+                "Il a peut-être été renommé, ou ce déploiement ne le fournit plus.",
+                "It may have been renamed, or this deployment no longer ships it.",
+              )}
             </EmptyDescription>
           </EmptyHeader>
           <Button
@@ -136,7 +146,7 @@ function RouteComponent() {
             size="sm"
             variant="outline"
           >
-            Back to components
+            {t("Retour aux composants", "Back to components")}
           </Button>
         </Empty>
       </PageShell>
@@ -273,25 +283,38 @@ function ComponentDetail({
 
   const grantSummary =
     bots.length === 0
-      ? "No Bots yet"
+      ? t("Aucun collègue IA pour l’instant", "No Bots yet")
       : granted.length === bots.length
-        ? `All ${bots.length} Bots`
+        ? t(`Les ${bots.length} collègues IA`, `All ${bots.length} Bots`)
         : granted.length === 0
-          ? "No Bots"
-          : `${granted.length} of ${bots.length} Bots`;
+          ? t("Aucun collègue IA", "No Bots")
+          : t(
+              `${granted.length} collègues IA sur ${bots.length}`,
+              `${granted.length} of ${bots.length} Bots`,
+            );
 
   const functionSummary =
     dataFunctions.length === 0
-      ? "This deployment has no data functions"
+      ? t(
+          "Ce déploiement n’a aucune fonction de données",
+          "This deployment has no data functions",
+        )
       : held.length === 0
-        ? "Nothing. It shows only what the Bot passes it."
+        ? t(
+            "Rien. Il n’affiche que ce que le collègue IA lui transmet.",
+            "Nothing. It shows only what the Bot passes it.",
+          )
         : held.map((fn) => fn.name).join(", ");
 
   return (
     <PageShell
       backButton={BACK}
       description={
-        component.publishedDescription ?? "Not published. No Bot can see it."
+        component.publishedDescription ??
+        t(
+          "Non publié. Aucun collègue IA ne le voit.",
+          "Not published. No Bot can see it.",
+        )
       }
       title={component.title}
     >
@@ -309,8 +332,11 @@ function ComponentDetail({
       </div>
 
       <PageSection
-        description="Describe this component and choose which Bots can display it."
-        title="Configuration"
+        description={t(
+          "Décrivez ce composant et choisissez les collègues IA qui peuvent l’afficher.",
+          "Describe this component and choose which Bots can display it.",
+        )}
+        title={t(t("Configuration", "Configuration"), "Configuration")}
       >
         <PageRows>
           {/*
@@ -324,9 +350,14 @@ function ComponentDetail({
                   <IconAlertTriangle className="text-amber-600 dark:text-amber-400" />
                 </ItemMedia>
                 <ItemContent>
-                  <ItemTitle>Not in this build</ItemTitle>
+                  <ItemTitle>
+                    {t("Absent de cette version", "Not in this build")}
+                  </ItemTitle>
                   <ItemDescription>
-                    OpenBot can't draw it. The settings below have no effect.
+                    {t(
+                      "Escouade ne peut pas l’afficher. Les paramètres ci-dessous n’ont aucun effet.",
+                      "OpenBot can't draw it. The settings below have no effect.",
+                    )}
                   </ItemDescription>
                 </ItemContent>
               </Item>
@@ -339,19 +370,28 @@ function ComponentDetail({
               <IconWorld />
             </ItemMedia>
             <ItemContent>
-              <ItemTitle>Published</ItemTitle>
+              <ItemTitle>{t("Publié", "Published")}</ItemTitle>
               <ItemDescription>
                 {component.published
-                  ? "Bots can answer with it."
-                  : "No Bot can use it."}
+                  ? t(
+                      "Les collègues IA peuvent répondre avec.",
+                      "Bots can answer with it.",
+                    )
+                  : t(
+                      "Aucun collègue IA ne peut l’utiliser.",
+                      "No Bot can use it.",
+                    )}
                 {component.hasUnpublishedChanges
-                  ? " The description has unpublished changes."
+                  ? t(
+                      " La description a des modifications non publiées.",
+                      " The description has unpublished changes.",
+                    )
                   : null}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
               <Switch
-                aria-label="Published"
+                aria-label={t("Publié", "Published")}
                 checked={component.published}
                 data-testid={`publish-${component.name}`}
                 onCheckedChange={onPublish}
@@ -363,9 +403,12 @@ function ComponentDetail({
 
           <SheetRow
             icon={<IconFileText />}
-            label="Description"
+            label={t(t("Description", "Description"), "Description")}
             onOpen={() => setSheet("description")}
-            summary={component.draftDescription || "Nothing yet"}
+            summary={
+              component.draftDescription ||
+              t("Rien pour l’instant", "Nothing yet")
+            }
             testId={`description-${component.name}`}
           />
 
@@ -373,7 +416,7 @@ function ComponentDetail({
 
           <SheetRow
             icon={<IconUsers />}
-            label="Available to"
+            label={t("Disponible pour", "Available to")}
             onOpen={() => setSheet("grants")}
             summary={grantSummary}
             testId={`grants-${component.name}`}
@@ -383,7 +426,7 @@ function ComponentDetail({
 
           <SheetRow
             icon={<IconDatabase />}
-            label="Can read"
+            label={t("Peut lire", "Can read")}
             onOpen={() => setSheet("functions")}
             summary={functionSummary}
             testId={`functions-${component.name}`}
@@ -391,21 +434,29 @@ function ComponentDetail({
         </PageRows>
       </PageSection>
 
-      <PageSection title="Details">
+      <PageSection title={t("Détails", "Details")}>
         <PageRows>
-          <FactRow icon={<IconTag />} label="Kind">
+          <FactRow icon={<IconTag />} label={t("Type", "Kind")}>
             {component.kind}
           </FactRow>
           <Separator />
-          <FactRow icon={<IconCode />} label="Called as">
+          <FactRow
+            icon={<IconCode />}
+            label={t("Appelé sous le nom", "Called as")}
+          >
             <code className="rounded bg-foreground/5 px-1.5 py-0.5 text-xs">
               {component.name}
             </code>
           </FactRow>
           <Separator />
-          <FactRow icon={<IconClock />} label="Last changed">
-            {new Date(component.updatedAt).toLocaleString()}
-            {component.updatedBy ? ` by ${component.updatedBy}` : null}
+          <FactRow
+            icon={<IconClock />}
+            label={t("Dernière modification", "Last changed")}
+          >
+            {new Date(component.updatedAt).toLocaleString(intlLocale())}
+            {component.updatedBy
+              ? t(` par ${component.updatedBy}`, ` by ${component.updatedBy}`)
+              : null}
           </FactRow>
         </PageRows>
       </PageSection>
@@ -426,15 +477,19 @@ function ComponentDetail({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Description</DialogTitle>
+            <DialogTitle>
+              {t(t("Description", "Description"), "Description")}
+            </DialogTitle>
             <DialogDescription>
-              What the model reads when it decides to use this. It has no effect
-              until the component is published.
+              {t(
+                "Ce que le modèle lit quand il décide de l’utiliser. Sans effet tant que le composant n’est pas publié.",
+                "What the model reads when it decides to use this. It has no effect until the component is published.",
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4">
             <Textarea
-              aria-label="Description"
+              aria-label={t(t("Description", "Description"), "Description")}
               onChange={(event) => setDraft(event.target.value)}
               rows={6}
               value={draft}
@@ -449,7 +504,7 @@ function ComponentDetail({
               size="sm"
               variant="ghost"
             >
-              Cancel
+              {t("Annuler", "Cancel")}
             </Button>
             <Button
               onClick={() => {
@@ -458,7 +513,7 @@ function ComponentDetail({
               }}
               size="sm"
             >
-              Save
+              {t("Enregistrer", "Save")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -471,15 +526,19 @@ function ComponentDetail({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Available to</DialogTitle>
+            <DialogTitle>{t("Disponible pour", "Available to")}</DialogTitle>
             <DialogDescription>
-              Turn a Bot off and it never learns this component exists. Changes
-              apply right away.
+              {t(
+                "Désactivez un collègue IA et il ne saura jamais que ce composant existe. Les modifications s’appliquent immédiatement.",
+                "Turn a Bot off and it never learns this component exists. Changes apply right away.",
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4">
             {bots.length === 0 ? (
-              <p className="text-muted-foreground text-sm">No Bots yet.</p>
+              <p className="text-muted-foreground text-sm">
+                {t("Aucun collègue IA pour l’instant.", "No Bots yet.")}
+              </p>
             ) : (
               <div className="flex flex-col">
                 {bots.map((bot, index) => {
@@ -508,7 +567,7 @@ function ComponentDetail({
           </DialogBody>
           <DialogFooter className="mt-4">
             <Button onClick={() => setSheet(null)} size="sm">
-              Done
+              {t("Terminé", "Done")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -520,18 +579,21 @@ function ComponentDetail({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Can read</DialogTitle>
+            <DialogTitle>{t("Peut lire", "Can read")}</DialogTitle>
             <DialogDescription>
-              The data this component can fetch to draw itself. This is separate
-              from Available to. With all of these off, it shows only what the
-              Bot passes it. Every read shows in Audit. Changes apply right
-              away.
+              {t(
+                "Les données que ce composant peut lire pour s’afficher. C’est distinct de « Disponible pour ». Si tout est désactivé, il n’affiche que ce que le collègue IA lui transmet. Chaque lecture apparaît dans le registre. Les modifications s’appliquent immédiatement.",
+                "The data this component can fetch to draw itself. This is separate from Available to. With all of these off, it shows only what the Bot passes it. Every read shows in Audit. Changes apply right away.",
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4">
             {dataFunctions.length === 0 ? (
               <p className="text-muted-foreground text-sm">
-                This deployment has no data functions.
+                {t(
+                  "Ce déploiement n’a aucune fonction de données.",
+                  "This deployment has no data functions.",
+                )}
               </p>
             ) : (
               <div className="flex flex-col">
@@ -564,7 +626,7 @@ function ComponentDetail({
           </DialogBody>
           <DialogFooter className="mt-4">
             <Button onClick={() => setSheet(null)} size="sm">
-              Done
+              {t("Terminé", "Done")}
             </Button>
           </DialogFooter>
         </DialogContent>

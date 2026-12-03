@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { t } from "@/lib/i18n";
 import { ComputerControlButton } from "./computer-controls";
 import { LiveTerminal, type LiveTerminalHandle } from "./live-terminal";
 import { TERMINAL_BACKGROUND } from "./terminal-theme";
@@ -41,7 +42,7 @@ export function ComputerTerminal({ computerId }: { computerId: string }) {
             className="absolute top-2 right-2 rounded-full bg-black/60 px-2.5 py-1 font-medium text-white text-xs backdrop-blur-sm"
             role="status"
           >
-            Reconnecting…
+            {t("Reconnexion…", "Reconnecting…")}
           </span>
         ) : null}
         {problem ? (
@@ -55,7 +56,7 @@ export function ComputerTerminal({ computerId }: { computerId: string }) {
               }}
               type="button"
             >
-              Retry
+              {t("Réessayer", "Retry")}
             </button>
           </div>
         ) : null}
@@ -65,19 +66,29 @@ export function ComputerTerminal({ computerId }: { computerId: string }) {
       >
         {driving ? (
           <span className="text-sm">
-            <strong className="font-medium">You have control</strong> of the
-            terminal and the screen. Click the terminal and type. The Bot waits
-            until you hand it back.
+            <strong className="font-medium">
+              {t("Vous avez la main", "You have control")}
+            </strong>
+            {t(
+              " sur le terminal et l'écran. Cliquez dans le terminal et tapez. Le collègue IA attend que vous lui rendiez la main.",
+              " of the terminal and the screen. Click the terminal and type. The Bot waits until you hand it back.",
+            )}
           </span>
         ) : (
           <span className="text-muted-foreground text-xs">
             {!control
-              ? "Checking who has control…"
+              ? t("Vérification de qui a la main…", "Checking who has control…")
               : control.transitioning
-                ? "Finishing the current action…"
+                ? t(
+                    "Fin de l'action en cours…",
+                    "Finishing the current action…",
+                  )
                 : someoneElse
-                  ? "Someone else has control."
-                  : "The Bot has control."}
+                  ? t(
+                      "Quelqu'un d'autre a la main.",
+                      "Someone else has control.",
+                    )
+                  : t("Le collègue IA a la main.", "The Bot has control.")}
           </span>
         )}
         <ComputerControlButton

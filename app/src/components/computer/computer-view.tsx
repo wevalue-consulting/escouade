@@ -19,6 +19,7 @@ import {
   type Screenshot,
 } from "@/lib/computers/screen";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import { ChannelAvatar } from "../channels/avatar";
 import { BotBrowserBar, BotRecordPanel } from "./bot-browser";
@@ -158,6 +159,7 @@ function NothingToSee({
   page,
   waiting,
   owner = "the Bot's",
+  computerFr = "l'ordinateur du collègue IA",
 }: {
   problem: string | null;
   blankBrowser: boolean;
@@ -172,6 +174,8 @@ function NothingToSee({
   waiting?: "starting" | "asleep" | undefined;
   /** Whose computer, possessive and lower case: "Sales's", or "the Bot's" without a name. */
   owner?: string;
+  /** Le même, en français : « l'ordinateur de Sales », « l'ordinateur du collègue IA ». */
+  computerFr?: string;
   /** Whether this is a turn that has finished, rather than the browser as it is now. */
   settled?: boolean;
   /** The page that turn opened, named when there is no picture of it. */
@@ -197,36 +201,63 @@ function NothingToSee({
           {/* A turn that opened no page never gets here: it draws no card at all (see `nothingOpened`). */}
           {page?.url ? (
             <>
-              <span className="font-medium">{page.title || "A page"}</span>
+              <span className="font-medium">
+                {page.title || t("Une page", "A page")}
+              </span>
               <span className="break-all">{hostOf(page.url)}</span>
               <span>
-                Opened during this turn. The screen has moved on since.
+                {t(
+                  "Ouverte pendant ce tour. L'écran a changé depuis.",
+                  "Opened during this turn. The screen has moved on since.",
+                )}
               </span>
             </>
           ) : null}
         </>
       ) : problem ? (
         <>
-          <span className="font-medium">Can't show the screen right now</span>
+          <span className="font-medium">
+            {t(
+              "Impossible d'afficher l'écran pour le moment",
+              "Can't show the screen right now",
+            )}
+          </span>
           <span>{problem}</span>
           <span>
-            The Bot may still be working. If this keeps happening, ask an admin
-            to check its Computer.
+            {t(
+              "Le collègue IA travaille peut-être encore. Si cela se reproduit, demandez à l'administrateur de vérifier son ordinateur.",
+              "The Bot may still be working. If this keeps happening, ask an admin to check its Computer.",
+            )}
           </span>
         </>
       ) : waiting === "starting" ? (
         <span role="status">
-          Starting {owner} computer. The first start takes about a minute.
+          {t(
+            `Démarrage de ${computerFr}. Le premier démarrage prend environ une minute.`,
+            `Starting ${owner} computer. The first start takes about a minute.`,
+          )}
         </span>
       ) : waiting === "asleep" ? (
         <span role="status">
-          {capitalise(owner)} computer is off. It starts when the Bot next uses
-          it.
+          {t(
+            `${capitalise(computerFr)} est éteint. Il démarre à la prochaine action du collègue IA.`,
+            `${capitalise(owner)} computer is off. It starts when the Bot next uses it.`,
+          )}
         </span>
       ) : blankBrowser ? (
-        <span>Nothing is open in the Bot's browser right now.</span>
+        <span>
+          {t(
+            "Rien n'est ouvert dans le navigateur du collègue IA pour le moment.",
+            "Nothing is open in the Bot's browser right now.",
+          )}
+        </span>
       ) : (
-        <span>Waiting for the Bot's screen…</span>
+        <span>
+          {t(
+            "En attente de l'écran du collègue IA…",
+            "Waiting for the Bot's screen…",
+          )}
+        </span>
       )}
     </span>
   );
@@ -521,7 +552,13 @@ export function ComputerView({
            */
           setShot(null);
         } else if (!frame) {
-          setProblem(error ?? "The screen isn't available right now.");
+          setProblem(
+            error ??
+              t(
+                "L'écran n'est pas disponible pour le moment.",
+                "The screen isn't available right now.",
+              ),
+          );
           /*
            * The state is unknown again, not whatever the last not-ready answer said. A stale
            * "absent" would keep calling a computer that is failing "off", and an off computer is
@@ -627,6 +664,9 @@ export function ComputerView({
   const blankBrowser = !settled && shot ? isBlankBrowser(shot) : false;
 
   const owner = name ? `${name}'s` : "the Bot's";
+  const computerFr = name
+    ? `l'ordinateur de ${name}`
+    : "l'ordinateur du collègue IA";
   /**
    * The problem worth showing, which is not the same as the last one that happened.
    *
@@ -636,9 +676,16 @@ export function ComputerView({
    */
   const shownProblem =
     computerState === "unreachable"
-      ? `${capitalise(owner)} computer can't be reached right now.`
+      ? t(
+          `${capitalise(computerFr)} est injoignable pour le moment.`,
+          `${capitalise(owner)} computer can't be reached right now.`,
+        )
       : stalled
-        ? (problem ?? "It's taking longer than usual to start.")
+        ? (problem ??
+          t(
+            "Le démarrage prend plus de temps que d'habitude.",
+            "It's taking longer than usual to start.",
+          ))
         : null;
   /**
    * The calm sentence, when there is no picture and nothing wrong.
@@ -700,7 +747,7 @@ export function ComputerView({
   const polledScreen = showScreen ? (
     <img
       src={`data:image/png;base64,${drawn.base64}`}
-      alt="What the Bot is looking at"
+      alt={t("Ce que regarde le collègue IA", "What the Bot is looking at")}
       // Keep unexpected screenshot dimensions inside the reserved frame.
       className="absolute inset-0 h-full w-full object-contain opacity-100 transition-opacity duration-300 starting:opacity-0"
     />
@@ -792,14 +839,17 @@ export function ComputerView({
              */
             className="relative block w-full cursor-pointer bg-muted"
             style={frameStyle}
-            aria-label="Open the Bot's screen full size"
+            aria-label={t(
+              "Agrandir l'écran du collègue IA",
+              "Open the Bot's screen full size",
+            )}
           >
             {polledScreen}
 
             {/* Whose hands are on it, said on the picture itself. Whose computer it is, the frame above says. */}
             {wheelHere ? (
               <span className="absolute right-2 bottom-2 rounded-full border bg-popover px-2.5 py-1 font-medium text-popover-foreground text-xs shadow-sm">
-                You have control
+                {t("Vous avez la main", "You have control")}
               </span>
             ) : null}
 
@@ -807,6 +857,7 @@ export function ComputerView({
               <NothingToSee
                 blankBrowser={blankBrowser}
                 owner={owner}
+                computerFr={computerFr}
                 page={knownPage}
                 problem={shownProblem}
                 settled={settled}
@@ -828,13 +879,25 @@ export function ComputerView({
                 ) : null}
                 <span className="min-w-0 truncate">
                   {!control
-                    ? "Checking who has control…"
+                    ? t(
+                        "Vérification de qui a la main…",
+                        "Checking who has control…",
+                      )
                     : control.transitioning
-                      ? "Finishing the current action…"
+                      ? t(
+                          "Fin de l'action en cours…",
+                          "Finishing the current action…",
+                        )
                       : someoneElse
-                        ? "Someone else has control."
+                        ? t(
+                            "Quelqu'un d'autre a la main.",
+                            "Someone else has control.",
+                          )
                         : // Who holds the wheel, which is always true; whether it is acting right now, the page shows.
-                          `${name ?? "The Bot"} has control`}
+                          t(
+                            `${name ?? "Le collègue IA"} a la main`,
+                            `${name ?? "The Bot"} has control`,
+                          )}
                 </span>
               </span>
               <ComputerControlButton
@@ -850,7 +913,9 @@ export function ComputerView({
         {!driving && !settled && control?.requested ? (
           <div className="flex items-start justify-between gap-3 border-t bg-amber-500/10 px-3 py-2 text-sm">
             <span>
-              <strong className="font-medium">The Bot needs you.</strong>{" "}
+              <strong className="font-medium">
+                {t("Le collègue IA a besoin de vous.", "The Bot needs you.")}
+              </strong>{" "}
               {reason}
             </span>
           </div>
@@ -864,15 +929,21 @@ export function ComputerView({
               disabled={changingControl}
               onClick={() => void changeControl?.("cancel")}
             >
-              Cancel request
+              {t("Annuler la demande", "Cancel request")}
             </button>
           </div>
         ) : null}
         {!settled && control?.transitioning ? (
           <p className="px-3 py-2 text-sm">
             {someoneElse
-              ? "Finishing the Bot's current action…"
-              : "Finishing the Bot's current action before giving you control…"}
+              ? t(
+                  "Fin de l'action en cours du collègue IA…",
+                  "Finishing the Bot's current action…",
+                )
+              : t(
+                  "Fin de l'action en cours du collègue IA avant de vous donner la main…",
+                  "Finishing the Bot's current action before giving you control…",
+                )}
           </p>
         ) : null}
         {/*
@@ -881,13 +952,17 @@ export function ComputerView({
         */}
         {!settled && control?.recoveryRequired ? (
           <p className="px-3 py-2 text-sm">
-            The Computer stopped while you had control. Take control to check
-            the page, then hand it back to the Bot.
+            {t(
+              "L'ordinateur s'est arrêté pendant que vous aviez la main. Prenez la main pour vérifier la page, puis rendez-la au collègue IA.",
+              "The Computer stopped while you had control. Take control to check the page, then hand it back to the Bot.",
+            )}
           </p>
         ) : !settled && control?.request?.status === "interrupted" ? (
           <p className="px-3 py-2 text-sm text-muted-foreground">
-            The Computer stopped before anyone took control. The Bot will ask
-            again if it still needs you.
+            {t(
+              "L'ordinateur s'est arrêté avant que quelqu'un prenne la main. Le collègue IA redemandera s'il a encore besoin de vous.",
+              "The Computer stopped before anyone took control. The Bot will ask again if it still needs you.",
+            )}
           </p>
         ) : null}
         {/*
@@ -911,7 +986,9 @@ export function ComputerView({
             }}
           >
             <label className="block" htmlFor="openbot-secret">
-              <span className="font-medium">The Bot needs </span>
+              <span className="font-medium">
+                {t("Le collègue IA a besoin de : ", "The Bot needs ")}
+              </span>
               <span>{control.secretWanted}</span>
             </label>
             <div className="mt-1.5 flex gap-2">
@@ -923,7 +1000,10 @@ export function ComputerView({
                 autoComplete="off"
                 autoCorrect="off"
                 spellCheck={false}
-                placeholder="Never shown to the Bot"
+                placeholder={t(
+                  "Jamais montré au collègue IA",
+                  "Never shown to the Bot",
+                )}
                 className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1 text-sm"
               />
               <button
@@ -931,12 +1011,16 @@ export function ComputerView({
                 disabled={!secret || sendingSecret}
                 className="shrink-0 rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50"
               >
-                {sendingSecret ? "Sending…" : "Send to the page"}
+                {sendingSecret
+                  ? t("Envoi…", "Sending…")
+                  : t("Envoyer à la page", "Send to the page")}
               </button>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              This goes straight to the page. It isn't shown in the
-              conversation, and the Bot never sees it.
+              {t(
+                "Cela va directement à la page. Ce n'est pas affiché dans la conversation, et le collègue IA ne le voit jamais.",
+                "This goes straight to the page. It isn't shown in the conversation, and the Bot never sees it.",
+              )}
             </p>
             {secretProblem ? (
               <p className="mt-1 text-xs text-destructive">{secretProblem}</p>
@@ -977,7 +1061,7 @@ export function ComputerView({
             <div
               role="dialog"
               aria-modal="true"
-              aria-label="The Bot's screen"
+              aria-label={t("L'écran du collègue IA", "The Bot's screen")}
               className={`fixed inset-0 z-50 flex flex-col overflow-y-auto ${settled ? "p-4 sm:p-8" : "p-2 sm:p-4"}`}
             >
               {/*
@@ -1020,8 +1104,11 @@ export function ComputerView({
                   <button
                     type="button"
                     onClick={() => setExpanded(false)}
-                    aria-label="Close the Bot's screen"
-                    title="Close (Esc)"
+                    aria-label={t(
+                      "Fermer l'écran du collègue IA",
+                      "Close the Bot's screen",
+                    )}
+                    title={t("Fermer (Échap)", "Close (Esc)")}
                     className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <IconX className="size-5" aria-hidden />
@@ -1053,7 +1140,10 @@ export function ComputerView({
                        */
                       <div className="relative w-full" style={{ aspectRatio }}>
                         <img
-                          alt="What this turn had open"
+                          alt={t(
+                            "Ce que ce tour avait ouvert",
+                            "What this turn had open",
+                          )}
                           className="absolute inset-0 h-full w-full object-contain"
                           src={`data:image/png;base64,${drawn.base64}`}
                         />
@@ -1081,7 +1171,7 @@ export function ComputerView({
                             role="status"
                             className="absolute top-2 left-2 rounded-full bg-black/60 px-2.5 py-1 font-medium text-white text-xs backdrop-blur-sm"
                           >
-                            Reconnecting…
+                            {t("Reconnexion…", "Reconnecting…")}
                           </span>
                         ) : null}
                         {/*
@@ -1101,7 +1191,7 @@ export function ComputerView({
                                 setRetryKey((value) => value + 1);
                               }}
                             >
-                              Retry
+                              {t("Réessayer", "Retry")}
                             </button>
                           </div>
                         ) : null}
@@ -1111,6 +1201,7 @@ export function ComputerView({
                         <NothingToSee
                           blankBrowser={blankBrowser}
                           owner={owner}
+                          computerFr={computerFr}
                           page={knownPage}
                           problem={shownProblem}
                           settled={settled}
@@ -1134,8 +1225,14 @@ export function ComputerView({
                       }
                     >
                       {someoneElse
-                        ? "Finishing the current action…"
-                        : "Finishing the current action before giving you control…"}
+                        ? t(
+                            "Fin de l'action en cours…",
+                            "Finishing the current action…",
+                          )
+                        : t(
+                            "Fin de l'action en cours avant de vous donner la main…",
+                            "Finishing the current action before giving you control…",
+                          )}
                     </p>
                   ) : null}
                   {settled ? null : (
@@ -1152,17 +1249,26 @@ export function ComputerView({
                         ) : null}
                         {driving ? (
                           <span className="truncate text-muted-foreground lg:whitespace-normal">
-                            You have control. Click and type on the page.
+                            {t(
+                              "Vous avez la main. Cliquez et tapez sur la page.",
+                              "You have control. Click and type on the page.",
+                            )}
                             {reason ? ` ${reason}` : null}
                           </span>
                         ) : someoneElse ? (
                           <span className="truncate text-muted-foreground lg:whitespace-normal">
-                            Someone else has control.
+                            {t(
+                              "Quelqu'un d'autre a la main.",
+                              "Someone else has control.",
+                            )}
                           </span>
                         ) : control?.requested ? (
                           <span className="truncate text-muted-foreground lg:whitespace-normal">
                             <strong className="font-medium text-foreground">
-                              The Bot needs you.
+                              {t(
+                                "Le collègue IA a besoin de vous.",
+                                "The Bot needs you.",
+                              )}
                             </strong>{" "}
                             {reason}
                           </span>
@@ -1182,8 +1288,10 @@ export function ComputerView({
                     />
                   ) : botBrowser.error ? (
                     <p className="text-destructive text-sm" role="alert">
-                      Couldn't load the Bot's browser. Close this and open it
-                      again.
+                      {t(
+                        "Impossible de charger le navigateur du collègue IA. Fermez cette vue et rouvrez-la.",
+                        "Couldn't load the Bot's browser. Close this and open it again.",
+                      )}
                     </p>
                   ) : null}
                 </WheelColumn>

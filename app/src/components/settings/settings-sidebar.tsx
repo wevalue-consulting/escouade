@@ -30,6 +30,7 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { plural, t } from "@/lib/i18n";
 import { managePaths } from "@/lib/manage-paths";
 import { mayOpenSetup, setupChecklistQueryOptions } from "@/lib/setup/queries";
 
@@ -53,7 +54,7 @@ type SettingsSidebarItem = {
 
 export const SETTINGS_SIDEBAR_ITEMS: SettingsSidebarItem[] = [
   {
-    title: "General",
+    title: t("Général", "General"),
     icon: IconSettings,
     /* `/settings` prefixes every other route here, and would otherwise light up on all of them. */
     exact: true,
@@ -61,51 +62,51 @@ export const SETTINGS_SIDEBAR_ITEMS: SettingsSidebarItem[] = [
   },
   {
     /* Where updates go for every Bot at once; how much each Bot sends is on that Bot's page. */
-    title: "Notifications",
+    title: t("Notifications", "Notifications"),
     icon: IconBell,
     linkOptions: { to: "/settings/notifications" },
   },
   {
     /* Whether Bots ask first, and rules for every Bot. Team settings are an administrator's. */
-    title: "Approvals",
+    title: t("Validations", "Approvals"),
     icon: IconChecks,
     linkOptions: { to: "/settings/approvals" },
   },
   {
     /* The browsers signed in to the Recorder extension as you; each can be disconnected here. */
-    title: "Browsers",
+    title: t("Navigateurs", "Browsers"),
     icon: IconBrowser,
     linkOptions: { to: "/settings/browsers" },
   },
   {
     /* Who else's Bots use the Skills learned from your recordings: none, all, or the ones you open. */
-    title: "Learning",
+    title: t("Apprentissage automatique", "Learning"),
     icon: IconSchool,
     linkOptions: { to: "/settings/learning" },
   },
   {
     /* What the deployment has and still needs: onboarding's checklist, to come back to. */
-    title: "Setup",
+    title: t("Configuration", "Setup"),
     icon: IconListCheck,
     linkOptions: { to: "/settings/setup" },
     setup: true,
   },
   {
     /* Logins saved from a Bot's private sign-in form. */
-    title: "Passwords",
+    title: t("Mots de passe", "Passwords"),
     icon: IconKey,
     linkOptions: { to: "/settings/passwords" },
   },
   {
     /* What OpenBot runs here and the memory it takes, with Restart and Stop. */
-    title: "This computer",
+    title: t("Cet ordinateur", "This computer"),
     icon: IconDeviceDesktop,
     desktopOnly: true,
     linkOptions: { to: "/settings/this-computer" },
   },
   {
     /* The same mark Admin gives UI Components. It is the same subject seen from the other side. */
-    title: "Components gallery",
+    title: t("Galerie de composants", "Components gallery"),
     icon: IconLayoutGrid,
     linkOptions: { to: "/settings/components-gallery" },
   },
@@ -119,17 +120,17 @@ export const SETTINGS_SIDEBAR_ITEMS: SettingsSidebarItem[] = [
  */
 const PERSONAL_SETTINGS_SIDEBAR_ITEMS: SettingsSidebarItem[] = [
   {
-    title: "Keys",
+    title: t("Clés", "Keys"),
     icon: IconLock,
     linkOptions: { to: "/settings/credentials" },
   },
   {
-    title: "Skills",
+    title: t("Compétences", "Skills"),
     icon: IconBook,
     linkOptions: { to: "/settings/skills" },
   },
   {
-    title: "Computer",
+    title: t("Ordinateur", "Computer"),
     icon: IconDeviceDesktop,
     linkOptions: { to: "/settings/computer" },
   },
@@ -147,8 +148,11 @@ export function settingsSidebarItems(
   return edition === "personal"
     ? [
         ...SETTINGS_SIDEBAR_ITEMS.map((item) =>
-          item.title === "Passwords"
-            ? { ...item, title: "Saved logins" }
+          item.linkOptions.to === "/settings/passwords"
+            ? {
+                ...item,
+                title: t("Identifiants enregistrés", "Saved logins"),
+              }
             : item,
         ),
         ...PERSONAL_SETTINGS_SIDEBAR_ITEMS,
@@ -188,7 +192,7 @@ export function SettingsSidebar({
               render={(props) => (
                 <Link {...appLinkOptions} {...props}>
                   <IconArrowLeft className="mr-2 h-4 w-4" />
-                  Back to app
+                  {t("Retour à l'application", "Back to app")}
                 </Link>
               )}
             />
@@ -222,7 +226,10 @@ export function SettingsSidebar({
                         {option.title}
                         {option.setup && toFix > 0 ? (
                           <span className="sr-only">
-                            , {toFix} {toFix === 1 ? "needs" : "need"} setup
+                            {t(
+                              `, ${toFix} ${plural(toFix, "élément à configurer", "éléments à configurer")}`,
+                              `, ${toFix} ${toFix === 1 ? "needs" : "need"} setup`,
+                            )}
                           </span>
                         ) : null}
                       </Link>

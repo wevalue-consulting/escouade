@@ -12,14 +12,18 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { actionRecordsQueryOptions } from "@/lib/enterprise/queries";
+import { intlLocale, t } from "@/lib/i18n";
 import { ControlsSection } from "./controls-section";
 
 /** Admin, Audit: Action Recording, its recent commands, and the OpenTelemetry export. */
 export function RecordingSection() {
   return (
     <ControlsSection
-      description="Set OTEL_EXPORTER_OTLP_ENDPOINT to stream audit events and Bot actions to your OpenTelemetry collector or SIEM. They are tagged openbot.surface."
-      title="Recording and export"
+      description={t(
+        "Définissez OTEL_EXPORTER_OTLP_ENDPOINT pour envoyer les événements du registre et les actions des collègues IA à votre collecteur OpenTelemetry ou à votre SIEM. Ils portent l'étiquette openbot.surface.",
+        "Set OTEL_EXPORTER_OTLP_ENDPOINT to stream audit events and Bot actions to your OpenTelemetry collector or SIEM. They are tagged openbot.surface.",
+      )}
+      title={t("Enregistrement et export", "Recording and export")}
     >
       {({ data, setSetting, saving }) => (
         <>
@@ -29,16 +33,27 @@ export function RecordingSection() {
                 <IconTerminal2 />
               </ItemMedia>
               <ItemContent>
-                <ItemTitle>Action Recording</ItemTitle>
+                <ItemTitle>
+                  {t("Enregistrement des actions", "Action Recording")}
+                </ItemTitle>
                 <ItemDescription>
                   {data.settings.actionRecording
-                    ? `Shell commands Bots run are recorded with secrets removed, and kept ${data.actionRecordRetentionDays} days.`
-                    : "Off. Commands show in Audit only."}
+                    ? t(
+                        `Les commandes shell lancées par les collègues IA sont enregistrées sans les secrets et conservées ${data.actionRecordRetentionDays} jours.`,
+                        `Shell commands Bots run are recorded with secrets removed, and kept ${data.actionRecordRetentionDays} days.`,
+                      )
+                    : t(
+                        "Désactivé. Les commandes n'apparaissent que dans le registre.",
+                        "Off. Commands show in Audit only.",
+                      )}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
                 <Switch
-                  aria-label="Action Recording"
+                  aria-label={t(
+                    "Enregistrement des actions",
+                    "Action Recording",
+                  )}
                   checked={data.settings.actionRecording}
                   disabled={saving}
                   onCheckedChange={(checked) =>
@@ -53,16 +68,23 @@ export function RecordingSection() {
                 <IconChartBar />
               </ItemMedia>
               <ItemContent>
-                <ItemTitle>OpenTelemetry export</ItemTitle>
+                <ItemTitle>
+                  {t("Export OpenTelemetry", "OpenTelemetry export")}
+                </ItemTitle>
                 <ItemDescription>
                   {data.otel.configured
-                    ? "Exporting over OTLP/HTTP."
-                    : "Not set up. Set OTEL_EXPORTER_OTLP_ENDPOINT on the server."}
+                    ? t("Export en OTLP/HTTP.", "Exporting over OTLP/HTTP.")
+                    : t(
+                        "Non configuré. Définissez OTEL_EXPORTER_OTLP_ENDPOINT sur le serveur.",
+                        "Not set up. Set OTEL_EXPORTER_OTLP_ENDPOINT on the server.",
+                      )}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
                 <span className="text-muted-foreground text-sm">
-                  {data.otel.configured ? "On" : "Off"}
+                  {data.otel.configured
+                    ? t("Activé", "On")
+                    : t("Désactivé", "Off")}
                 </span>
               </ItemActions>
             </Item>
@@ -80,11 +102,22 @@ function RecordedActions() {
   if (actions.error)
     return (
       <p className="mt-4 text-destructive text-sm" role="alert">
-        Couldn't load recorded actions. Reload the page.
+        {t(
+          "Impossible de charger les actions enregistrées. Rechargez la page.",
+          "Couldn't load recorded actions. Reload the page.",
+        )}
       </p>
     );
   if (actions.data.length === 0)
-    return <PageEmpty icon={IconTerminal2} title="No commands recorded yet" />;
+    return (
+      <PageEmpty
+        icon={IconTerminal2}
+        title={t(
+          "Aucune commande enregistrée pour l'instant",
+          "No commands recorded yet",
+        )}
+      />
+    );
   return (
     <PageRows>
       {actions.data.map((action, index) => (
@@ -97,10 +130,13 @@ function RecordedActions() {
               </ItemTitle>
               <ItemDescription>
                 {action.surface === "local"
-                  ? "Member's machine"
-                  : `Bot ${action.botId ?? "?"}`}{" "}
+                  ? t("Machine du membre", "Member's machine")
+                  : t(
+                      `Collègue IA ${action.botId ?? "?"}`,
+                      `Bot ${action.botId ?? "?"}`,
+                    )}{" "}
                 · {action.outcome} ·{" "}
-                {new Date(action.createdAt).toLocaleString()}
+                {new Date(action.createdAt).toLocaleString(intlLocale())}
               </ItemDescription>
             </ItemContent>
           </Item>

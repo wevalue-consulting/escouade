@@ -1,5 +1,6 @@
 import { IconAlertTriangle, IconCircleCheck } from "@tabler/icons-react";
 import type { WrittenRule } from "@/components/boundaries/describe-rule";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /**
@@ -101,13 +102,22 @@ export function RuleReading({
       check={written.compile}
       edited={
         edited
-          ? "You've changed the rule since it was written. The check and the reading above are for the written rule, not your edit."
+          ? t(
+              "Vous avez modifié la règle depuis sa rédaction. La vérification et la lecture ci-dessus portent sur la règle rédigée, pas sur votre modification.",
+              "You've changed the rule since it was written. The check and the reading above are for the written rule, not your edit.",
+            )
           : null
       }
       explanation={written.explanation}
-      failed="Doesn't compile, so OpenBot won't save it."
-      heading="What this rule does"
-      passed="Compiles. OpenBot can check it on every action."
+      failed={t(
+        "La règle ne se compile pas : Escouade ne l'enregistrera pas.",
+        "Doesn't compile, so OpenBot won't save it.",
+      )}
+      heading={t("Ce que fait cette règle", "What this rule does")}
+      passed={t(
+        "La règle se compile. Escouade peut la vérifier à chaque action.",
+        "Compiles. OpenBot can check it on every action.",
+      )}
       warning={written.warning}
     />
   );

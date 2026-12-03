@@ -10,12 +10,16 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { SetupChecklist, summaryOf } from "@/components/setup/setup-checklist";
+import { appConfig } from "@/lib/generated/application-config";
 import type {
   SetupChecklist as Checklist,
   SetupRow,
 } from "@/lib/setup/queries";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
+
+/** Le nom du produit vient du paquet de déploiement (Escouade par défaut). */
+const PRODUCT = appConfig.brand.productName;
 
 /**
  * The setup checklist Settings → Setup draws. It draws what the server decided, row by row, and
@@ -80,14 +84,14 @@ const ADMIN: Checklist = {
       id: "intelligence",
       title: "Backend",
       required: true,
-      detail: "Keeps your conversations and what OpenBot remembers.",
+      detail: `Keeps your conversations and what ${PRODUCT} remembers.`,
     }),
     ROW({
       id: "model",
       title: "AI model",
       required: true,
       ready: false,
-      detail: "Without a model key, OpenBot can't answer.",
+      detail: `Without a model key, ${PRODUCT} can't answer.`,
       fix: {
         kind: "env",
         names: ["OPENAI_API_KEY"],
@@ -112,7 +116,7 @@ const ADMIN: Checklist = {
       id: "chat",
       title: "Slack and Teams",
       ready: false,
-      detail: "Without it, people can talk to OpenBot only here.",
+      detail: `Without it, people can talk to ${PRODUCT} only here.`,
       fix: {
         kind: "env",
         names: ["OPENTAG_SHARED_SECRET", "OPENTAG_URL"],
@@ -168,7 +172,7 @@ test("Ready and Needs setup rows come from the server's answer", async () => {
   expect(rowOf(view, "model").getByText("Required")).not.toBeNull();
   expect(
     rowOf(view, "model").getByText(
-      "Without a model key, OpenBot can't answer.",
+      `Without a model key, ${PRODUCT} can't answer.`,
     ),
   ).not.toBeNull();
   expect(
@@ -337,7 +341,7 @@ test("optional gaps alone say OpenBot is ready, and that each says how to add it
 
   expect(
     await view.findByText(
-      "OpenBot is ready to use. 2 optional features aren't set up yet. Each says how to add it.",
+      `${PRODUCT} is ready to use. 2 optional features aren't set up yet. Each says how to add it.`,
     ),
   ).not.toBeNull();
 });
@@ -346,7 +350,7 @@ test("the summary counts in the singular and the plural", () => {
   const gap = (id: SetupRow["id"], required = false) =>
     ROW({ id, required, ready: false, status: "needs_setup" });
   expect(summaryOf([gap("chat")])).toBe(
-    "OpenBot is ready to use. 1 optional feature isn't set up yet. Each says how to add it.",
+    `${PRODUCT} is ready to use. 1 optional feature isn't set up yet. Each says how to add it.`,
   );
   expect(summaryOf([gap("model", true), gap("intelligence", true)])).toBe(
     "2 things need setup, and 2 are required. Set up the required ones first.",

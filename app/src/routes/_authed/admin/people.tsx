@@ -29,6 +29,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { terminateMemberComputersMutationOptions } from "@/lib/enterprise/mutations";
+import { intlLocale, plural, t } from "@/lib/i18n";
 import {
   setPersonAccessMutationOptions,
   setPersonRoleMutationOptions,
@@ -59,15 +60,24 @@ function describe(person: Person): string {
     .map((provider) => PROVIDER_NAMES[provider] ?? provider)
     .join(", ");
   const when = person.lastSignedInAt
-    ? `last signed in ${new Date(person.lastSignedInAt).toLocaleDateString()}`
-    : "never signed in";
+    ? t(
+        `dernière connexion le ${new Date(person.lastSignedInAt).toLocaleDateString(intlLocale())}`,
+        `last signed in ${new Date(person.lastSignedInAt).toLocaleDateString()}`,
+      )
+    : t("jamais connecté", "never signed in");
 
   if (person.revoked)
-    return `Access removed · ${providers || "no provider"} · ${when}`;
+    return t(
+      `Accès retiré · ${providers || "aucun fournisseur"} · ${when}`,
+      `Access removed · ${providers || "no provider"} · ${when}`,
+    );
   if (person.configuredAdmin) {
-    return `Admin by configuration · ${when}`;
+    return t(
+      `Administrateur par configuration · ${when}`,
+      `Admin by configuration · ${when}`,
+    );
   }
-  return `${providers || "no provider"} · ${when}`;
+  return `${providers || t("aucun fournisseur", "no provider")} · ${when}`;
 }
 
 function PeoplePage() {
@@ -96,12 +106,18 @@ function PeoplePage() {
 
   return (
     <PageShell
-      description="Manage access for people who have signed in. Only admins can access the Admin pages."
-      title="People"
+      description={t(
+        "Gérez l’accès des agents qui se sont connectés. Seuls les administrateurs ont accès aux pages d’administration.",
+        "Manage access for people who have signed in. Only admins can access the Admin pages.",
+      )}
+      title={t("Personnes", "People")}
     >
       <PageSection
-        description="Addresses in INITIAL_ADMIN_EMAILS are always admins. You can't change them here."
-        title="Who is here"
+        description={t(
+          "Les adresses de INITIAL_ADMIN_EMAILS sont toujours administrateurs. Vous ne pouvez pas les modifier ici.",
+          "Addresses in INITIAL_ADMIN_EMAILS are always admins. You can't change them here.",
+        )}
+        title={t("Qui est là", "Who is here")}
       >
         {failure ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
@@ -110,12 +126,17 @@ function PeoplePage() {
         ) : null}
         {terminate.data ? (
           <p className="mt-4 text-muted-foreground text-sm" role="status">
-            Stopped {terminate.data.stopped.length}{" "}
-            {terminate.data.stopped.length === 1 ? "computer" : "computers"}
+            {t(
+              `${terminate.data.stopped.length} ${plural(terminate.data.stopped.length, "ordinateur arrêté", "ordinateurs arrêtés")}`,
+              `Stopped ${terminate.data.stopped.length} ${terminate.data.stopped.length === 1 ? "computer" : "computers"}`,
+            )}
             {terminate.data.failed.length > 0
-              ? `. ${terminate.data.failed.length} couldn't be stopped`
+              ? t(
+                  `. ${terminate.data.failed.length} ${plural(terminate.data.failed.length, "n’a pas pu être arrêté", "n’ont pas pu être arrêtés")}`,
+                  `. ${terminate.data.failed.length} couldn't be stopped`,
+                )
               : ""}
-            . Their disks are kept.
+            {t(". Leurs disques sont conservés.", ". Their disks are kept.")}
           </p>
         ) : null}
         {/*
@@ -123,25 +144,44 @@ function PeoplePage() {
           is the opposite of what somebody looking for a colleague needs.
         */}
         <Input
-          aria-label="Search people"
+          aria-label={t("Rechercher des personnes", "Search people")}
           className="mt-4"
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search by name or address"
+          placeholder={t(
+            "Rechercher par nom ou adresse",
+            "Search by name or address",
+          )}
           value={search}
         />
 
         {people.isPending ? null : people.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            Couldn't load people. Reload the page.
+            {t(
+              "Impossible de charger les personnes. Rechargez la page.",
+              "Couldn't load people. Reload the page.",
+            )}
           </p>
         ) : rows.length === 0 ? (
           <PageEmpty
             icon={query ? IconSearch : IconUsers}
-            title={query ? "No matches" : "Nobody has signed in yet"}
+            title={
+              query
+                ? t("Aucun résultat", "No matches")
+                : t(
+                    "Personne ne s’est encore connecté",
+                    "Nobody has signed in yet",
+                  )
+            }
           >
             {query
-              ? `Nobody matches "${query}".`
-              : "People show here once they do."}
+              ? t(
+                  `Personne ne correspond à « ${query} ».`,
+                  `Nobody matches "${query}".`,
+                )
+              : t(
+                  "Les agents apparaissent ici dès leur première connexion.",
+                  "People show here once they do.",
+                )}
           </PageEmpty>
         ) : (
           <PageRows>
@@ -180,7 +220,7 @@ function PeoplePage() {
                         size="sm"
                         variant="outline"
                       >
-                        Stop computers
+                        {t("Arrêter les ordinateurs", "Stop computers")}
                       </Button>
                       <Button
                         disabled={busy || isSelf || person.configuredAdmin}
@@ -193,10 +233,15 @@ function PeoplePage() {
                         size="sm"
                         variant={person.revoked ? "outline" : "destructive"}
                       >
-                        {person.revoked ? "Restore" : "Remove"}
+                        {person.revoked
+                          ? t("Rétablir", "Restore")
+                          : t("Retirer", "Remove")}
                       </Button>
                       <Switch
-                        aria-label={`Admin: ${person.email}`}
+                        aria-label={t(
+                          `Administrateur : ${person.email}`,
+                          `Admin: ${person.email}`,
+                        )}
                         checked={person.role === "admin"}
                         disabled={busy || person.configuredAdmin || isSelf}
                         onCheckedChange={(checked) =>
@@ -227,7 +272,9 @@ function PeoplePage() {
             size="sm"
             variant="outline"
           >
-            {people.isFetchingNextPage ? "Loading…" : "Show more"}
+            {people.isFetchingNextPage
+              ? t("Chargement…", "Loading…")
+              : t("Afficher plus", "Show more")}
           </Button>
         ) : null}
       </PageSection>

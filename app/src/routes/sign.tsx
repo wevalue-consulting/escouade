@@ -14,6 +14,7 @@ import {
 } from "@/lib/auth/client";
 import { resumeUrlFor, verifierPathFor } from "@/lib/auth/resume";
 import { appConfig } from "@/lib/generated/application-config";
+import { t } from "@/lib/i18n";
 import { searchTextEntry } from "@/lib/search-text";
 import {
   type AuthProviderId,
@@ -104,7 +105,10 @@ function SignScreen() {
       setError(
         caughtError instanceof Error
           ? caughtError.message
-          : "No company sign-in is set up for that address.",
+          : t(
+              "Aucune connexion d'organisation n'est configurée pour cette adresse.",
+              "No company sign-in is set up for that address.",
+            ),
       );
       setOpening(null);
     }
@@ -124,7 +128,10 @@ function SignScreen() {
       setError(
         caughtError instanceof Error
           ? caughtError.message
-          : `Couldn't open ${providerName(provider)} sign-in. Try again.`,
+          : t(
+              `Impossible d'ouvrir la connexion ${providerName(provider)}. Réessayez.`,
+              `Couldn't open ${providerName(provider)} sign-in. Try again.`,
+            ),
       );
       setOpening(null);
     }
@@ -153,8 +160,14 @@ function SignScreen() {
           {/* Centred against the button, not against the space left of the mark. */}
           <span className="flex-1 text-center">
             {opening === provider
-              ? `Opening ${providerName(provider)}…`
-              : `Continue with ${providerName(provider)}`}
+              ? t(
+                  `Ouverture de ${providerName(provider)}…`,
+                  `Opening ${providerName(provider)}…`,
+                )
+              : t(
+                  `S'identifier avec ${providerName(provider)}`,
+                  `Continue with ${providerName(provider)}`,
+                )}
           </span>
           {/* Balances the mark so the label sits in the middle of the button. */}
           <span aria-hidden="true" className="size-[18px]" />
@@ -196,7 +209,7 @@ function SignScreen() {
           transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
           variants={{ hidden, shown }}
         >
-          Sign in to {appConfig.brand.productName}
+          {t("Se connecter à", "Sign in to")} {appConfig.brand.productName}
         </motion.h1>
         <motion.div
           className="mt-8 w-full"
@@ -205,15 +218,20 @@ function SignScreen() {
         >
           {options?.ssoRequired ? (
             <p className="mb-3 text-center text-sm text-muted-foreground">
-              Your organization requires you to sign in with your company
-              account.
+              {t(
+                "Votre organisation vous demande de vous connecter avec votre compte professionnel.",
+                "Your organization requires you to sign in with your company account.",
+              )}
             </p>
           ) : null}
           {providers.length > 0 && !options?.ssoRequired ? (
             providerButtons
           ) : options?.sso || options?.ssoRequired ? null : (
             <p className="text-center text-sm text-muted-foreground">
-              Sign-in isn't set up yet. An admin has to set it up first.
+              {t(
+                "La connexion n'est pas encore configurée. L'administrateur doit d'abord la configurer.",
+                "Sign-in isn't set up yet. An admin has to set it up first.",
+              )}
             </p>
           )}
           {/*
@@ -227,14 +245,19 @@ function SignScreen() {
               {providers.length > 0 ? (
                 <div className="mb-3 flex items-center gap-3">
                   <Separator className="flex-1" />
-                  <span className="text-muted-foreground text-xs">or</span>
+                  <span className="text-muted-foreground text-xs">
+                    {t("ou", "or")}
+                  </span>
                   <Separator className="flex-1" />
                 </div>
               ) : null}
               <Input
                 autoComplete="email"
                 onChange={(event) => setEmail(event.target.value)}
-                placeholder="you@company.com"
+                placeholder={t(
+                  "vous@administration.gouv.fr",
+                  "you@company.com",
+                )}
                 required
                 type="email"
                 value={email}
@@ -247,8 +270,11 @@ function SignScreen() {
                 variant="outline"
               >
                 {opening === "sso"
-                  ? "Opening…"
-                  : "Continue with your company account"}
+                  ? t("Ouverture…", "Opening…")
+                  : t(
+                      "Continuer avec votre compte professionnel",
+                      "Continue with your company account",
+                    )}
               </Button>
             </form>
           ) : null}
@@ -256,7 +282,7 @@ function SignScreen() {
           {options?.ssoRequired && providers.length > 0 ? (
             <details className="mt-4 text-sm">
               <summary className="cursor-pointer text-center text-muted-foreground">
-                Admin sign-in
+                {t("Connexion de l'administrateur", "Admin sign-in")}
               </summary>
               <div className="mt-3">{providerButtons}</div>
             </details>

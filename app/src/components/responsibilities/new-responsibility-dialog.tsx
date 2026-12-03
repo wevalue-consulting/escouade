@@ -29,6 +29,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { conversationLabel } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
+import { t } from "@/lib/i18n";
 import {
   createResponsibilityMutationOptions,
   type ResponsibilityRecord,
@@ -39,12 +40,12 @@ type Source = "none" | ResponsibilityRecord["subscriptions"][number]["source"];
 
 /** The event sources a new responsibility can subscribe to, in the order they are offered. */
 const SOURCES = {
-  none: "Run when asked",
+  none: t("Sur demande", "Run when asked"),
   github: "GitHub",
   slack: "Slack",
-  connector: "Connected app",
-  schedule: "Schedule",
-} as const satisfies Partial<Record<Source, string>>;
+  connector: t("Application connectée", "Connected app"),
+  schedule: t("Calendrier", "Schedule"),
+} satisfies Partial<Record<Source, string>>;
 
 /**
  * A new responsibility: where it runs, what it is for, and what — if anything — starts it on its
@@ -85,9 +86,12 @@ export function NewResponsibilityDialog({
     <Dialog onOpenChange={(next) => !next && onClose()} open>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>New goal</DialogTitle>
+          <DialogTitle>{t("Nouvel objectif", "New goal")}</DialogTitle>
           <DialogDescription>
-            An ongoing goal. The Bot works on it in the conversation you pick.
+            {t(
+              "Un objectif durable. Le collègue IA y travaille dans la conversation choisie.",
+              "An ongoing goal. The Bot works on it in the conversation you pick.",
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 overflow-y-auto">
@@ -115,7 +119,7 @@ export function NewResponsibilityDialog({
               <FieldGroup className="sm:grid sm:grid-cols-2">
                 <Field>
                   <FieldLabel htmlFor={`${formId}-conversation`}>
-                    Conversation
+                    {t("Conversation", "Conversation")}
                   </FieldLabel>
                   <Select
                     items={Object.fromEntries(
@@ -135,7 +139,12 @@ export function NewResponsibilityDialog({
                       className="w-full"
                       id={`${formId}-conversation`}
                     >
-                      <SelectValue placeholder="Choose a conversation" />
+                      <SelectValue
+                        placeholder={t(
+                          "Choisissez une conversation",
+                          "Choose a conversation",
+                        )}
+                      />
                     </SelectTrigger>
                     <SelectContent>
                       {offered.map((channel) => (
@@ -148,7 +157,9 @@ export function NewResponsibilityDialog({
                 </Field>
                 {fixedBot === undefined ? (
                   <Field>
-                    <FieldLabel htmlFor={`${formId}-bot`}>Bot</FieldLabel>
+                    <FieldLabel htmlFor={`${formId}-bot`}>
+                      {t("Collègue IA", "Bot")}
+                    </FieldLabel>
                     <Select
                       items={Object.fromEntries(
                         availableBots.map((bot) => [bot.id, bot.name]),
@@ -158,7 +169,12 @@ export function NewResponsibilityDialog({
                       value={agentId || null}
                     >
                       <SelectTrigger className="w-full" id={`${formId}-bot`}>
-                        <SelectValue placeholder="Choose a Bot" />
+                        <SelectValue
+                          placeholder={t(
+                            "Choisissez un collègue IA",
+                            "Choose a Bot",
+                          )}
+                        />
                       </SelectTrigger>
                       <SelectContent>
                         {availableBots.map((bot) => (
@@ -179,7 +195,10 @@ export function NewResponsibilityDialog({
                   type="button"
                   variant="outline"
                 >
-                  Load more conversations
+                  {t(
+                    "Charger plus de conversations",
+                    "Load more conversations",
+                  )}
                 </Button>
               )}
               {(channels.error || bots.error) && (
@@ -188,19 +207,24 @@ export function NewResponsibilityDialog({
                 </p>
               )}
               <Field>
-                <FieldLabel htmlFor={`${formId}-title`}>Title</FieldLabel>
+                <FieldLabel htmlFor={`${formId}-title`}>
+                  {t("Titre", "Title")}
+                </FieldLabel>
                 <Input
                   id={`${formId}-title`}
                   required
                   maxLength={160}
                   value={title}
                   onChange={(event) => setTitle(event.target.value)}
-                  placeholder="Keep the customer report up to date"
+                  placeholder={t(
+                    "Tenir à jour le rapport client",
+                    "Keep the customer report up to date",
+                  )}
                 />
               </Field>
               <Field>
                 <FieldLabel htmlFor={`${formId}-instruction`}>
-                  Instruction
+                  {t("Consigne", "Instruction")}
                 </FieldLabel>
                 <Textarea
                   id={`${formId}-instruction`}
@@ -212,7 +236,7 @@ export function NewResponsibilityDialog({
               </Field>
               <Field>
                 <FieldLabel htmlFor={`${formId}-criteria`}>
-                  Success criteria
+                  {t("Critères de réussite", "Success criteria")}
                 </FieldLabel>
                 <Textarea
                   id={`${formId}-criteria`}
@@ -220,13 +244,16 @@ export function NewResponsibilityDialog({
                   maxLength={3000}
                   value={successCriteria}
                   onChange={(event) => setSuccessCriteria(event.target.value)}
-                  placeholder="The report contains the current quarter's graph and a source link."
+                  placeholder={t(
+                    "Le rapport contient le graphique du trimestre en cours et un lien vers la source.",
+                    "The report contains the current quarter's graph and a source link.",
+                  )}
                 />
               </Field>
               <FieldGroup className="sm:grid sm:grid-cols-2">
                 <Field>
                   <FieldLabel htmlFor={`${formId}-source`}>
-                    Event source
+                    {t("Source des événements", "Event source")}
                   </FieldLabel>
                   <Select
                     items={SOURCES}
@@ -250,15 +277,21 @@ export function NewResponsibilityDialog({
                   </Select>
                   {source === "github" && (
                     <FieldDescription>
-                      Events come from the repositories you connected in{" "}
-                      <Link to="/connections">Connections</Link>.
+                      {t(
+                        "Les événements viennent des dépôts connectés dans",
+                        "Events come from the repositories you connected in",
+                      )}{" "}
+                      <Link to="/connections">
+                        {t("Connexions", "Connections")}
+                      </Link>
+                      .
                     </FieldDescription>
                   )}
                 </Field>
                 {source !== "none" && (
                   <Field>
                     <FieldLabel htmlFor={`${formId}-event`}>
-                      Event type
+                      {t("Type d'événement", "Event type")}
                     </FieldLabel>
                     <Input
                       id={`${formId}-event`}
@@ -267,7 +300,9 @@ export function NewResponsibilityDialog({
                       value={eventType}
                       onChange={(event) => setEventType(event.target.value)}
                       placeholder={
-                        source === "github" ? "issues.opened" : "Event type"
+                        source === "github"
+                          ? "issues.opened"
+                          : t("Type d'événement", "Event type")
                       }
                     />
                   </Field>
@@ -283,7 +318,7 @@ export function NewResponsibilityDialog({
         </DialogBody>
         <DialogFooter className="mt-4">
           <Button onClick={onClose} size="sm" type="button" variant="outline">
-            Cancel
+            {t("Annuler", "Cancel")}
           </Button>
           <Button
             disabled={create.isPending}
@@ -291,7 +326,9 @@ export function NewResponsibilityDialog({
             size="sm"
             type="submit"
           >
-            {create.isPending ? "Creating…" : "Create goal"}
+            {create.isPending
+              ? t("Création…", "Creating…")
+              : t("Créer l'objectif", "Create goal")}
           </Button>
         </DialogFooter>
       </DialogContent>

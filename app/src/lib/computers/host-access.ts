@@ -4,6 +4,7 @@ import {
   queryOptions,
 } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 export type HostFolderGrant = {
   id: string;
@@ -60,7 +61,10 @@ export function hostAccessQueryOptions() {
     refetchInterval: 2_000,
     queryFn: (): Promise<HostAccessStatus> =>
       client("/api/host-access", {
-        fallback: "Folder access could not be loaded.",
+        fallback: t(
+          "Impossible de charger l'accès aux dossiers.",
+          "Folder access could not be loaded.",
+        ),
       }).then((response) => response.json()),
   });
 }
@@ -73,7 +77,10 @@ export function requestHostFolderGrantMutationOptions(
       client("/api/host-access/grants", {
         method: "POST",
         body: { botId: variables.botId },
-        fallback: "The desktop app could not open the folder chooser.",
+        fallback: t(
+          "L'application de bureau n'a pas pu ouvrir le sélecteur de dossier.",
+          "The desktop app could not open the folder chooser.",
+        ),
       }).then((response) => response.json()),
     onSuccess: () => invalidateHostAccess(queryClient),
     onError: () => invalidateHostAccess(queryClient),
@@ -87,7 +94,10 @@ export function revokeHostFolderGrantMutationOptions(queryClient: QueryClient) {
         `/api/host-access/grants/${encodeURIComponent(variables.grantId)}`,
         {
           method: "DELETE",
-          fallback: "Access to that folder could not be revoked.",
+          fallback: t(
+            "Impossible de retirer l'accès à ce dossier.",
+            "Access to that folder could not be revoked.",
+          ),
         },
       );
     },
@@ -100,7 +110,10 @@ export function stopHostAccessMutationOptions(queryClient: QueryClient) {
     mutationFn: async () => {
       await client("/api/host-access/stop", {
         method: "POST",
-        fallback: "Folder access could not be stopped.",
+        fallback: t(
+          "Impossible d'arrêter l'accès aux dossiers.",
+          "Folder access could not be stopped.",
+        ),
       });
     },
     onSuccess: () => invalidateHostAccess(queryClient),

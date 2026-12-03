@@ -40,7 +40,9 @@ const ACCESSORIES = ["ant", "glasses", "cap", "bow", "none"] as const;
 type Accessory = (typeof ACCESSORIES)[number];
 
 /** FNV-1a sur 32 bits : stable, sans dépendance, assez bien réparti pour une graine courte. */
-function hash(seed: string): number {
+function hash(seed: string | null | undefined): number {
+  // Une graine absente (collègue IA pas encore chargé) donne une tête par défaut, pas une erreur.
+  seed = seed ?? "";
   let value = 0x811c9dc5;
   for (let index = 0; index < seed.length; index++) {
     value ^= seed.charCodeAt(index);
@@ -49,7 +51,7 @@ function hash(seed: string): number {
   return value >>> 0;
 }
 
-export function colleagueLook(seed: string): {
+export function colleagueLook(seed: string | null | undefined): {
   color: string;
   accessory: Accessory;
 } {

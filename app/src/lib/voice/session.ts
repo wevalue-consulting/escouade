@@ -1,4 +1,5 @@
 import type { SaveVoiceSessionInput } from "@openbot/shared/voice-session";
+import { t } from "@/lib/i18n";
 import { closingOf, openingOf } from "./cut";
 import { VOICE_CONTEXT_ITEM_ID, VoiceTranscript } from "./transcript";
 import type { ConnectVoice, VoiceConnection, VoiceEvent } from "./types";
@@ -118,7 +119,10 @@ export class VoiceSession {
     this.deadline = setTimeout(() => {
       if (current())
         this.fail(
-          "The call took too long to connect. Check microphone permission and try again.",
+          t(
+            "L'appel a mis trop de temps à se connecter. Vérifiez l'autorisation du micro et réessayez.",
+            "The call took too long to connect. Check microphone permission and try again.",
+          ),
         );
     }, 30_000);
     try {
@@ -175,7 +179,10 @@ export class VoiceSession {
         const seconds = Math.floor((Date.now() - started) / 1000);
         if (seconds >= 15 * 60) {
           this.fail(
-            "This call reached its 15-minute limit. You can start a new call.",
+            t(
+              "Cet appel a atteint sa limite de 15 minutes. Vous pouvez en lancer un nouveau.",
+              "This call reached its 15-minute limit. You can start a new call.",
+            ),
           );
           return;
         }
@@ -186,7 +193,10 @@ export class VoiceSession {
         this.fail(
           error instanceof Error
             ? error.message
-            : "Could not start the voice call.",
+            : t(
+                "Impossible de lancer l'appel vocal.",
+                "Could not start the voice call.",
+              ),
         );
     }
   };
@@ -198,7 +208,12 @@ export class VoiceSession {
       this.connection.mute(muted);
       this.update({ muted, listening: muted ? false : this.state.listening });
     } catch {
-      this.fail("The microphone could not be changed. Please call again.");
+      this.fail(
+        t(
+          "Impossible de changer de micro. Rappelez, s'il vous plaît.",
+          "The microphone could not be changed. Please call again.",
+        ),
+      );
     }
   };
 
@@ -211,7 +226,10 @@ export class VoiceSession {
       this.fail(
         error instanceof Error
           ? error.message
-          : "The voice connection was lost.",
+          : t(
+              "La connexion vocale a été perdue.",
+              "The voice connection was lost.",
+            ),
       );
       return false;
     }
@@ -233,7 +251,10 @@ export class VoiceSession {
     this.transcript.receive(event);
     if (this.transcript.full) {
       this.fail(
-        "This call reached its transcript limit. Start a new call to continue.",
+        t(
+          "Cet appel a atteint la limite de sa transcription. Lancez un nouvel appel pour continuer.",
+          "This call reached its transcript limit. Start a new call to continue.",
+        ),
       );
       return;
     }
@@ -277,7 +298,10 @@ export class VoiceSession {
         const response = object(event.response);
         if (response?.status === "failed") {
           this.fail(
-            "The voice service could not complete its response. Please call again.",
+            t(
+              "Le service vocal n'a pas pu terminer sa réponse. Rappelez, s'il vous plaît.",
+              "The voice service could not complete its response. Please call again.",
+            ),
           );
           return;
         }
@@ -300,7 +324,10 @@ export class VoiceSession {
           return;
         }
         this.fail(
-          "The voice service reported an error. Please end the call and try again.",
+          t(
+            "Le service vocal a signalé une erreur. Raccrochez et réessayez.",
+            "The voice service reported an error. Please end the call and try again.",
+          ),
         );
         break;
       }

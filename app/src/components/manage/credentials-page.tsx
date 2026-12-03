@@ -20,6 +20,7 @@ import { Separator } from "@/components/ui/separator";
 import { revokeCredentialMutationOptions } from "@/lib/credentials/mutations";
 import { credentialListQueryOptions } from "@/lib/credentials/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
 
 export function CredentialsPage() {
@@ -43,20 +44,29 @@ export function CredentialsPage() {
           variant="ghost"
         >
           <IconPlus />
-          Add credential
+          {t("Ajouter un identifiant", "Add credential")}
         </Button>
       }
       description={
         personal
-          ? "API keys and tokens your apps and models use. A saved key can't be viewed again."
-          : "Manage this deployment’s keys and tokens. Saved secrets cannot be viewed again."
+          ? t(
+              "Les clés d'API et les jetons utilisés par vos applications et vos modèles. Une clé enregistrée ne peut plus être affichée.",
+              "API keys and tokens your apps and models use. A saved key can't be viewed again.",
+            )
+          : t(
+              "Gérez les clés et les jetons de ce déploiement. Un secret enregistré ne peut plus être affiché.",
+              "Manage this deployment’s keys and tokens. Saved secrets cannot be viewed again.",
+            )
       }
       title={paths.credentialsLabel}
     >
-      <PageSection title="Saved credentials">
+      <PageSection title={t("Identifiants enregistrés", "Saved credentials")}>
         {credentials.isPending ? null : credentials.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            Couldn't load credentials. Reload the page.
+            {t(
+              "Impossible de charger les identifiants. Rechargez la page.",
+              "Couldn't load credentials. Reload the page.",
+            )}
           </p>
         ) : credentials.data?.length === 0 ? (
           <PageEmpty
@@ -69,13 +79,16 @@ export function CredentialsPage() {
                 variant="outline"
               >
                 <IconPlus />
-                Add credential
+                {t("Ajouter un identifiant", "Add credential")}
               </Button>
             }
             icon={IconKey}
-            title="No credentials yet"
+            title={t("Aucun identifiant pour l'instant", "No credentials yet")}
           >
-            Keys and tokens for models and connectors are kept here.
+            {t(
+              "Les clés et les jetons des modèles et des connecteurs sont conservés ici.",
+              "Keys and tokens for models and connectors are kept here.",
+            )}
           </PageEmpty>
         ) : (
           <PageRows>
@@ -86,7 +99,9 @@ export function CredentialsPage() {
                     <ItemTitle>{credential.provider}</ItemTitle>
                     <ItemDescription>
                       {credential.kind} · {credential.keyId} ·{" "}
-                      {credential.revokedAt ? "revoked" : "active"}
+                      {credential.revokedAt
+                        ? t("révoqué", "revoked")
+                        : t("actif", "active")}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
@@ -99,7 +114,7 @@ export function CredentialsPage() {
                       size="sm"
                       variant="outline"
                     >
-                      Revoke
+                      {t("Révoquer", "Revoke")}
                     </Button>
                   </ItemActions>
                 </Item>

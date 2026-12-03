@@ -40,6 +40,7 @@ import {
   botActivityQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { plural, t } from "@/lib/i18n";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -54,12 +55,12 @@ const ICONS: Record<ActivityKind, typeof IconBell> = {
 };
 
 const KIND_LABEL: Record<ActivityKind, string> = {
-  routine: "Routine",
-  responsibility: "Goal",
-  handoff: "Delegated task",
-  approval: "Approval",
-  question: "Question",
-  follow_up: "Follow-up",
+  routine: t("Tâche programmée", "Routine"),
+  responsibility: t("Objectif", "Goal"),
+  handoff: t("Tâche confiée", "Delegated task"),
+  approval: t("Validation", "Approval"),
+  question: t("Question", "Question"),
+  follow_up: t("Relance", "Follow-up"),
 };
 
 /** Where an item opens: its conversation when it has one, otherwise the screen that owns its kind. */
@@ -103,7 +104,7 @@ function ActivityRow({
       size="sm"
       variant="outline"
     >
-      {stop.isPending ? "Stopping…" : "Stop"}
+      {stop.isPending ? t("Arrêt…", "Stopping…") : t("Arrêter", "Stop")}
     </Button>
   ) : item.cancellable ? (
     <Button
@@ -112,7 +113,9 @@ function ActivityRow({
       size="sm"
       variant="outline"
     >
-      {cancel.isPending ? "Cancelling…" : "Cancel"}
+      {cancel.isPending
+        ? t("Annulation…", "Cancelling…")
+        : t("Annuler", "Cancel")}
     </Button>
   ) : null;
   const content = (
@@ -135,7 +138,8 @@ function ActivityRow({
           {item.title}
         </ItemTitle>
         <ItemDescription>
-          {KIND_LABEL[item.kind]} · {item.needsYou ? "needs you" : item.status}
+          {KIND_LABEL[item.kind]} ·{" "}
+          {item.needsYou ? t("vous attend", "needs you") : item.status}
           {when ? ` · ${when}` : ""}
           {item.detail ? ` · ${item.detail}` : ""}
         </ItemDescription>
@@ -153,7 +157,7 @@ function ActivityRow({
         <ItemActions>
           {link ? (
             <Button render={link} size="sm" variant="ghost">
-              Open
+              {t("Ouvrir", "Open")}
             </Button>
           ) : null}
           {control}
@@ -233,7 +237,7 @@ export function BotActivityGlance({ agentId }: { agentId: string }) {
   const upcoming = upcomingOf(activity.data);
   if (activity.isPending || upcoming.length === 0) return null;
   return (
-    <PageSection title="Activity">
+    <PageSection title={t("Activité", "Activity")}>
       <PageRows>
         {upcoming.map(({ item, live }) => (
           <Fragment key={item.id}>
@@ -261,7 +265,7 @@ export function BotActivityRow({ agentId }: { agentId: string }) {
       <AllActivityItem
         activity={activity.data}
         agentId={agentId}
-        title="Activity"
+        title={t("Activité", "Activity")}
         withIcon
       />
     </>
@@ -271,7 +275,7 @@ export function BotActivityRow({ agentId }: { agentId: string }) {
 function AllActivityItem({
   activity,
   agentId,
-  title = "All activity",
+  title = t("Toute l'activité", "All activity"),
   withIcon = false,
 }: {
   activity: BotActivity | undefined;
@@ -294,7 +298,10 @@ function AllActivityItem({
         <ItemDescription>
           {activity
             ? activitySummary(activity)
-            : "Couldn't load this Bot's activity."}
+            : t(
+                "Impossible de charger l'activité de ce collègue IA.",
+                "Couldn't load this Bot's activity.",
+              )}
         </ItemDescription>
       </ItemContent>
       <ItemActions>
@@ -313,15 +320,26 @@ export function activitySummary(activity: BotActivity): string {
   const onDemand = activity.onDemand?.length ?? 0;
   const parts = [
     activity.inProgress.length
-      ? `${activity.inProgress.length} in progress`
+      ? t(
+          `${activity.inProgress.length} en cours`,
+          `${activity.inProgress.length} in progress`,
+        )
       : null,
-    activity.scheduled.length ? `${activity.scheduled.length} scheduled` : null,
-    onDemand ? `${onDemand} on demand` : null,
+    activity.scheduled.length
+      ? t(
+          `${activity.scheduled.length} ${plural(activity.scheduled.length, "programmée", "programmées")}`,
+          `${activity.scheduled.length} scheduled`,
+        )
+      : null,
+    onDemand ? t(`${onDemand} à la demande`, `${onDemand} on demand`) : null,
   ].filter(Boolean);
   if (parts.length) return parts.join(" · ");
   return activity.completed.length
-    ? "Nothing running or scheduled"
-    : "No tasks, routines or goals yet";
+    ? t("Rien en cours ni programmé", "Nothing running or scheduled")
+    : t(
+        "Aucune tâche, tâche programmée ni objectif pour l'instant",
+        "No tasks, routines or goals yet",
+      );
 }
 
 /** In progress, Scheduled and Completed, read from the ledgers the work already lives in. */
@@ -330,9 +348,12 @@ export function BotActivitySections({ agentId }: { agentId: string }) {
   if (activity.isPending) return null;
   if (activity.error)
     return (
-      <PageSection title="Activity">
+      <PageSection title={t("Activité", "Activity")}>
         <p className="mt-4 text-destructive text-sm" role="alert">
-          Couldn't load this Bot's activity. Reload the page.
+          {t(
+            "Impossible de charger l'activité de ce collègue IA. Rechargez la page.",
+            "Couldn't load this Bot's activity. Reload the page.",
+          )}
         </p>
       </PageSection>
     );
@@ -340,16 +361,19 @@ export function BotActivitySections({ agentId }: { agentId: string }) {
     <>
       <ActivitySection
         agentId={agentId}
-        empty="Nothing is running or waiting on you."
+        empty={t(
+          "Rien n'est en cours ni ne vous attend.",
+          "Nothing is running or waiting on you.",
+        )}
         items={activity.data.inProgress}
         live
-        title="In progress"
+        title={t("En cours", "In progress")}
       />
       <ActivitySection
         agentId={agentId}
-        empty="Nothing is scheduled."
+        empty={t("Rien n'est programmé.", "Nothing is scheduled.")}
         items={activity.data.scheduled}
-        title="Scheduled"
+        title={t("Programmées", "Scheduled")}
       />
       {/* Only when there is one: most Bots have no goal waiting to be asked. */}
       {activity.data.onDemand?.length ? (
@@ -357,14 +381,17 @@ export function BotActivitySections({ agentId }: { agentId: string }) {
           agentId={agentId}
           empty=""
           items={activity.data.onDemand}
-          title="On demand"
+          title={t("À la demande", "On demand")}
         />
       ) : null}
       <ActivitySection
         agentId={agentId}
-        empty="No tasks, routines or goals have finished yet."
+        empty={t(
+          "Aucune tâche, tâche programmée ni objectif n'est encore terminé.",
+          "No tasks, routines or goals have finished yet.",
+        )}
         items={activity.data.completed}
-        title="Completed"
+        title={t("Terminées", "Completed")}
       />
       <BotActionsSection agentId={agentId} />
     </>
@@ -386,7 +413,7 @@ function BotActionsSection({ agentId }: { agentId: string }) {
   const admin = useQuery(currentUserQueryOptions()).data?.role === "admin";
   if (!personal && !admin) return null;
   return (
-    <PageSection title="Actions">
+    <PageSection title={t("Actions", "Actions")}>
       <PageRows>
         <Item
           render={
@@ -402,10 +429,17 @@ function BotActionsSection({ agentId }: { agentId: string }) {
             <IconListDetails />
           </ItemMedia>
           <ItemContent>
-            <ItemTitle>Every action this Bot took</ItemTitle>
+            <ItemTitle>
+              {t(
+                "Toutes les actions de ce collègue IA",
+                "Every action this Bot took",
+              )}
+            </ItemTitle>
             <ItemDescription>
-              See the files, pages and apps it used, and which were allowed,
-              blocked or didn't happen.
+              {t(
+                "Voir les fichiers, les pages et les applications qu'il a utilisés, et ce qui a été autorisé, bloqué ou n'a pas eu lieu.",
+                "See the files, pages and apps it used, and which were allowed, blocked or didn't happen.",
+              )}
             </ItemDescription>
           </ItemContent>
           <ItemActions>

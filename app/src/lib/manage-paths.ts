@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { linkOptions } from "@tanstack/react-router";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 
 export type BrokerDirectory = "composio" | "arcade";
 
@@ -14,7 +15,7 @@ export function managePaths(edition: "team" | "personal") {
   if (edition === "personal") {
     return {
       /** What the list of apps is called where a back button names it. */
-      pluginsLabel: "Connections",
+      pluginsLabel: t("Connexions", "Connections"),
       plugins: () => linkOptions({ to: "/connections" }),
       plugin: (key: string) =>
         linkOptions({ to: "/connections/$key", params: { key } }),
@@ -35,7 +36,7 @@ export function managePaths(edition: "team" | "personal") {
       skill: (slug: string) =>
         linkOptions({ to: "/settings/skills/$slug", params: { slug } }),
       // Under Settings, and linked from Connections beside the apps that use them.
-      credentialsLabel: "Keys",
+      credentialsLabel: t("Clés", "Keys"),
       credentials: () => linkOptions({ to: "/settings/credentials" }),
       newCredential: () => linkOptions({ to: "/settings/credentials/new" }),
       computers: () => linkOptions({ to: "/settings/computer" }),
@@ -45,20 +46,20 @@ export function managePaths(edition: "team" | "personal") {
        * Admin, where an admin reviews everybody's Bots for policy. Two names, each kept the same
        * everywhere in its edition, so a page never reads "Audit" under a sidebar entry "Activity".
        */
-      auditLabel: "Activity",
+      auditLabel: t("Activité", "Activity"),
       audit: () => linkOptions({ to: "/settings/activity" }),
       /*
        * What a sentence calls the product itself. The person running OpenBot alone reads its name;
        * an admin reads "this deployment", the exact word Admin is allowed (see `openbot-copy`).
        * Mid-sentence; `atStart` capitalises it where it opens one.
        */
-      deploymentName: "OpenBot",
+      deploymentName: t("Escouade", "OpenBot"),
       /** Which edition these paths are for, for the sentences that differ beyond a name. */
       edition: "personal" as const,
     };
   }
   return {
-    pluginsLabel: "Plugins",
+    pluginsLabel: t("Plugins", "Plugins"),
     plugins: () => linkOptions({ to: "/admin/plugins" }),
     plugin: (key: string) =>
       linkOptions({ to: "/admin/plugins/$key", params: { key } }),
@@ -80,13 +81,13 @@ export function managePaths(edition: "team" | "personal") {
     newSkill: () => linkOptions({ to: "/admin/skills/new" }),
     skill: (slug: string) =>
       linkOptions({ to: "/admin/skills/$slug", params: { slug } }),
-    credentialsLabel: "Credentials",
+    credentialsLabel: t("Identifiants", "Credentials"),
     credentials: () => linkOptions({ to: "/admin/credentials" }),
     newCredential: () => linkOptions({ to: "/admin/credentials/new" }),
     computers: () => linkOptions({ to: "/admin/computers" }),
-    auditLabel: "Audit",
+    auditLabel: t("Registre", "Audit"),
     audit: () => linkOptions({ to: "/admin/audit" }),
-    deploymentName: "this deployment",
+    deploymentName: t("ce déploiement", "this deployment"),
     edition: "team" as const,
   };
 }

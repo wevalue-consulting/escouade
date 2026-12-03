@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 /**
  * The setup checklist, as the server decided it for the person asking. See
@@ -64,7 +65,10 @@ export function setupChecklistQueryOptions() {
     queryKey: setupKeys.checklist(),
     queryFn: (): Promise<SetupChecklist> =>
       client("/api/setup", "checklist", {
-        fallback: "Couldn't check your setup.",
+        fallback: t(
+          "Impossible de vérifier votre configuration.",
+          "Couldn't check your setup.",
+        ),
       }),
   });
 }

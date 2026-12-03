@@ -5,6 +5,7 @@ import {
   issueCallbackTokenMutationOptions,
   revokeCallbackTokenMutationOptions,
 } from "@/lib/agents/mutations";
+import { t } from "@/lib/i18n";
 
 /**
  * The credential this coworker presents when it calls a tool back.
@@ -23,8 +24,10 @@ import {
  * uses its tools with none of its own. The panel says so and offers nothing to generate: it used to
  * tell the personal starter it "can't use tools" while it searched the web and used the browser.
  */
-export const KEY_FROM_OPENBOT =
-  "OpenBot runs this Bot, so it can use its tools without a key.";
+export const KEY_FROM_OPENBOT = t(
+  "Escouade fait fonctionner ce collègue IA : il peut utiliser ses outils sans clé.",
+  "OpenBot runs this Bot, so it can use its tools without a key.",
+);
 
 export function CallbackTokenPanel({
   agentId,
@@ -45,7 +48,7 @@ export function CallbackTokenPanel({
 
   const heading = (
     <h2 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
-      Key for tools
+      {t("Clé pour les outils", "Key for tools")}
     </h2>
   );
 
@@ -64,14 +67,23 @@ export function CallbackTokenPanel({
 
       <p className="text-muted-foreground text-sm">
         {hasToken
-          ? "This Bot has a key, so it can use its tools. If you make a new key, the old one stops working right away."
-          : "This Bot has no key yet. It can talk but can't use tools. Generate a key and add it to your agent's configuration."}
+          ? t(
+              "Ce collègue IA a une clé : il peut utiliser ses outils. Si vous créez une nouvelle clé, l'ancienne cesse aussitôt de fonctionner.",
+              "This Bot has a key, so it can use its tools. If you make a new key, the old one stops working right away.",
+            )
+          : t(
+              "Ce collègue IA n'a pas encore de clé. Il peut discuter mais pas utiliser d'outils. Générez une clé et ajoutez-la à la configuration de votre agent externe.",
+              "This Bot has no key yet. It can talk but can't use tools. Generate a key and add it to your agent's configuration.",
+            )}
       </p>
 
       {token ? (
         <div className="grid gap-2 rounded-lg border border-border bg-card p-3">
           <p className="font-medium text-sm">
-            Copy this key now. You won't see it again.
+            {t(
+              "Copiez cette clé maintenant. Vous ne la reverrez plus.",
+              "Copy this key now. You won't see it again.",
+            )}
           </p>
           {/*
            * Selectable and wrapped rather than a copy button alone: somebody pasting this into a
@@ -81,10 +93,13 @@ export function CallbackTokenPanel({
             {token}
           </code>
           <p className="text-muted-foreground text-xs">
-            If you lose it, make a new one.
+            {t(
+              "Si vous la perdez, créez-en une nouvelle.",
+              "If you lose it, make a new one.",
+            )}
           </p>
           <Button onClick={() => setToken(null)} size="sm" variant="outline">
-            Done
+            {t("Terminé", "Done")}
           </Button>
         </div>
       ) : (
@@ -96,10 +111,10 @@ export function CallbackTokenPanel({
             variant="outline"
           >
             {issue.isPending
-              ? "Generating…"
+              ? t("Génération…", "Generating…")
               : hasToken
-                ? "Make a new key"
-                : "Generate key"}
+                ? t("Créer une nouvelle clé", "Make a new key")
+                : t("Générer une clé", "Generate key")}
           </Button>
           {hasToken ? (
             <Button
@@ -108,7 +123,9 @@ export function CallbackTokenPanel({
               size="sm"
               variant="outline"
             >
-              {revoke.isPending ? "Revoking…" : "Revoke key"}
+              {revoke.isPending
+                ? t("Révocation…", "Revoking…")
+                : t("Révoquer la clé", "Revoke key")}
             </Button>
           ) : null}
         </div>

@@ -3,6 +3,7 @@ import { BotSubpage } from "@/components/bot-profile/bot-subpage";
 import { MemorySources } from "@/components/memory/sources";
 import { ProactiveResearchSettings } from "@/components/suggestions/proactive-panel";
 import { deploymentOffersMemory } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/memory")({
   /*
@@ -26,18 +27,24 @@ function MemoryPage() {
   return (
     <BotSubpage
       agentId={agentId}
-      description="Choose which apps this Bot learns from and manage its check-ins."
-      title="Memory"
+      description={t(
+        "Choisissez les applications dont ce collègue IA apprend et gérez ses points de suivi.",
+        "Choose which apps this Bot learns from and manage its check-ins.",
+      )}
+      title={t("Mémoire", "Memory")}
     >
       {(agent) => (
         <>
           <p className="mt-6 text-muted-foreground text-sm">
-            What your Bots remember about you is in{" "}
+            {t(
+              "Ce que vos collègues IA retiennent de vous se trouve dans",
+              "What your Bots remember about you is in",
+            )}{" "}
             <Link
               className="underline underline-offset-4"
               to="/capabilities/memory"
             >
-              Capabilities
+              {t("Capacités", "Capabilities")}
             </Link>
             .
           </p>

@@ -53,6 +53,7 @@ import {
   startChatLinkMutationOptions,
   startSmsMutationOptions,
 } from "@/lib/delivery";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 /**
@@ -94,19 +95,28 @@ const TRANSPORT: Record<
   { link: string; icon: typeof IconBrandSlack; summary: string }
 > = {
   slack: {
-    link: "Link Slack",
+    link: t("Associer Slack", "Link Slack"),
     icon: IconBrandSlack,
-    summary: "Continue a conversation from Slack.",
+    summary: t(
+      "Poursuivre une conversation depuis Slack.",
+      "Continue a conversation from Slack.",
+    ),
   },
   teams: {
-    link: "Link Microsoft Teams",
+    link: t("Associer Microsoft Teams", "Link Microsoft Teams"),
     icon: IconBrandTeams,
-    summary: "Continue a conversation from Microsoft Teams.",
+    summary: t(
+      "Poursuivre une conversation depuis Microsoft Teams.",
+      "Continue a conversation from Microsoft Teams.",
+    ),
   },
   sms: {
-    link: "Connect a phone",
+    link: t("Connecter un téléphone", "Connect a phone"),
     icon: IconDeviceMobileMessage,
-    summary: "Continue a conversation by text message.",
+    summary: t(
+      "Poursuivre une conversation par SMS.",
+      "Continue a conversation by text message.",
+    ),
   },
 };
 
@@ -155,40 +165,62 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
     (transport === "sms" && challengeId !== "");
   const summary = (transport: Transport) => {
     if (transport === "sms" && challengeId) {
-      return "A verification code is on its way. Enter it to finish.";
+      return t(
+        "Un code de vérification est en route. Saisissez-le pour terminer.",
+        "A verification code is on its way. Enter it to finish.",
+      );
     }
     if (heldLink(transport)) {
-      return "Your link code is ready to send. Open this to see it again.";
+      return t(
+        "Votre code d'association est prêt à être envoyé. Ouvrez ceci pour le revoir.",
+        "Your link code is ready to send. Open this to see it again.",
+      );
     }
     if (open(transport)) return TRANSPORT[transport].summary;
     return transport === "sms"
-      ? "Text messages aren't set up yet. An admin has to turn them on first."
-      : "Not set up yet. An admin has to turn on Slack and Teams first.";
+      ? t(
+          "Les SMS ne sont pas encore configurés. L'administrateur doit d'abord les activer.",
+          "Text messages aren't set up yet. An admin has to turn them on first.",
+        )
+      : t(
+          "Pas encore configuré. L'administrateur doit d'abord activer Slack et Teams.",
+          "Not set up yet. An admin has to turn on Slack and Teams first.",
+        );
   };
 
   return (
     <>
       {fixedBot === undefined ? (
         <p className="mt-6 text-muted-foreground text-sm">
-          Your devices, recent deliveries, and where each kind of update goes
-          are in{" "}
+          {t(
+            "Vos appareils, les derniers envois et la destination de chaque type de mise à jour sont dans ",
+            "Your devices, recent deliveries, and where each kind of update goes are in ",
+          )}
           <Link
             className="underline underline-offset-4"
             to="/settings/notifications"
           >
-            Settings → Notifications
+            {t("Paramètres → Notifications", "Settings → Notifications")}
           </Link>
           .
         </p>
       ) : null}
-      <PageSection title="Connected destinations">
+      <PageSection
+        title={t("Destinations connectées", "Connected destinations")}
+      >
         {listError ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {listError.message}
           </p>
         ) : null}
         {reach.isPending || !destinations ? null : destinations.length === 0 ? (
-          <PageEmpty icon={IconSend} title="No destinations connected" />
+          <PageEmpty
+            icon={IconSend}
+            title={t(
+              "Aucune destination connectée",
+              "No destinations connected",
+            )}
+          />
         ) : (
           <PageRows>
             {destinations.map((binding, index) => {
@@ -211,7 +243,10 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
                       <ItemDescription>
                         {botName(binding.agentId)}
                         {binding.optedOutAt
-                          ? " · You texted STOP. Text START to resume."
+                          ? t(
+                              " · Vous avez envoyé STOP. Envoyez START pour reprendre.",
+                              " · You texted STOP. Text START to resume.",
+                            )
                           : null}
                       </ItemDescription>
                     </ItemContent>
@@ -222,7 +257,7 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
                         size="sm"
                         variant="outline"
                       >
-                        Disconnect
+                        {t("Déconnecter", "Disconnect")}
                       </Button>
                     </ItemActions>
                   </Item>
@@ -233,8 +268,11 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
         )}
       </PageSection>
       <PageSection
-        description="In a Slack or Teams channel that others can read, the Bot replies to you in a direct message."
-        title="Connect a conversation"
+        description={t(
+          "Dans un canal Slack ou Teams lisible par d'autres, le collègue IA vous répond en message direct.",
+          "In a Slack or Teams channel that others can read, the Bot replies to you in a direct message.",
+        )}
+        title={t("Connecter une conversation", "Connect a conversation")}
       >
         {reach.data ? (
           <PageRows>
@@ -363,14 +401,16 @@ function ConnectDialog({
         <DialogHeader>
           <DialogTitle>{TRANSPORT[transport].link}</DialogTitle>
           <DialogDescription>
-            Each account or phone number works with one conversation at a time.
-            Linking it here moves it from the one it's linked to now.
+            {t(
+              "Chaque compte ou numéro de téléphone fonctionne avec une seule conversation à la fois. L'associer ici le retire de celle à laquelle il est associé.",
+              "Each account or phone number works with one conversation at a time. Linking it here moves it from the one it's linked to now.",
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 grid gap-4 overflow-y-auto">
           <Field>
             <FieldLabel htmlFor={`${formId}-conversation`}>
-              Conversation
+              {t("Conversation", "Conversation")}
             </FieldLabel>
             <Select
               items={Object.fromEntries(
@@ -386,7 +426,12 @@ function ConnectDialog({
               value={channelId || null}
             >
               <SelectTrigger className="w-full" id={`${formId}-conversation`}>
-                <SelectValue placeholder="Choose a conversation" />
+                <SelectValue
+                  placeholder={t(
+                    "Choisir une conversation",
+                    "Choose a conversation",
+                  )}
+                />
               </SelectTrigger>
               <SelectContent>
                 {conversations.map((channel) => (
@@ -399,7 +444,9 @@ function ConnectDialog({
           </Field>
           {fixedBot === undefined ? (
             <Field>
-              <FieldLabel htmlFor={`${formId}-bot`}>Bot</FieldLabel>
+              <FieldLabel htmlFor={`${formId}-bot`}>
+                {t("Collègue IA", "Bot")}
+              </FieldLabel>
               <Select
                 items={Object.fromEntries(
                   (selected?.agentIds ?? []).map((id) => [id, botName(id)]),
@@ -410,7 +457,9 @@ function ConnectDialog({
                 value={pickedBot || null}
               >
                 <SelectTrigger className="w-full" id={`${formId}-bot`}>
-                  <SelectValue placeholder="Choose a Bot" />
+                  <SelectValue
+                    placeholder={t("Choisir un collègue IA", "Choose a Bot")}
+                  />
                 </SelectTrigger>
                 <SelectContent>
                   {selected?.agentIds.map((id) => (
@@ -429,7 +478,7 @@ function ConnectDialog({
               size="sm"
               variant="outline"
             >
-              Load more conversations
+              {t("Charger plus de conversations", "Load more conversations")}
             </Button>
           ) : null}
           {transport === "sms" ? (
@@ -445,7 +494,7 @@ function ConnectDialog({
               >
                 <Field>
                   <FieldLabel htmlFor={`${formId}-phone`}>
-                    Phone number
+                    {t("Numéro de téléphone", "Phone number")}
                   </FieldLabel>
                   <div className="flex items-center gap-2">
                     <Input
@@ -463,7 +512,10 @@ function ConnectDialog({
                       type="submit"
                       variant={challengeId ? "outline" : "default"}
                     >
-                      Send verification code
+                      {t(
+                        "Envoyer le code de vérification",
+                        "Send verification code",
+                      )}
                     </Button>
                   </div>
                 </Field>
@@ -486,7 +538,7 @@ function ConnectDialog({
                 >
                   <Field>
                     <FieldLabel htmlFor={`${formId}-code`}>
-                      Verification code
+                      {t("Code de vérification", "Verification code")}
                     </FieldLabel>
                     <div className="flex items-center gap-2">
                       <Input
@@ -501,7 +553,7 @@ function ConnectDialog({
                         size="sm"
                         type="submit"
                       >
-                        Confirm phone
+                        {t("Confirmer le téléphone", "Confirm phone")}
                       </Button>
                     </div>
                   </Field>
@@ -512,10 +564,10 @@ function ConnectDialog({
             <Item size="sm" variant="muted">
               <ItemContent>
                 <ItemDescription className="line-clamp-none">
-                  Send this message to the OpenBot app in a direct message in{" "}
-                  {linked.platform === "teams" ? "Microsoft Teams" : "Slack"}{" "}
-                  within {Math.ceil((linked.expiresAt - Date.now()) / 60_000)}{" "}
-                  minutes. It links that account to this conversation and Bot.
+                  {t(
+                    `Envoyez ce message à l'application Escouade en message direct dans ${linked.platform === "teams" ? "Microsoft Teams" : "Slack"} dans les ${Math.ceil((linked.expiresAt - Date.now()) / 60_000)} minutes. Il associe ce compte à cette conversation et à ce collègue IA.`,
+                    `Send this message to the OpenBot app in a direct message in ${linked.platform === "teams" ? "Microsoft Teams" : "Slack"} within ${Math.ceil((linked.expiresAt - Date.now()) / 60_000)} minutes. It links that account to this conversation and Bot.`,
+                  )}
                 </ItemDescription>
                 <ItemTitle className="break-all font-mono">
                   {linked.command}
@@ -530,7 +582,7 @@ function ConnectDialog({
                   size="sm"
                   variant="outline"
                 >
-                  {copied ? "Copied" : "Copy"}
+                  {copied ? t("Copié", "Copied") : t("Copier", "Copy")}
                 </Button>
               </ItemActions>
             </Item>
@@ -543,7 +595,7 @@ function ConnectDialog({
         </DialogBody>
         <DialogFooter className="mt-4">
           <Button onClick={onClose} size="sm" variant="outline">
-            Close
+            {t("Fermer", "Close")}
           </Button>
           {/* A phone's two steps each submit their own field, beside it. */}
           {transport === "sms" ? null : (

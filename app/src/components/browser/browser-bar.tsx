@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/input-group";
 import { toast } from "@/components/ui/toast";
 import { addressFrom } from "@/lib/browser/address";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /*
@@ -52,7 +53,8 @@ import { cn } from "@/lib/utils";
 export function tabName(tab: BrowserTab): string {
   const title = tab.title.trim();
   if (title && title !== tab.url) return title;
-  if (!tab.url || tab.url === "about:blank") return "New tab";
+  if (!tab.url || tab.url === "about:blank")
+    return t("Nouvel onglet", "New tab");
   try {
     return new URL(tab.url).host || tab.url;
   } catch {
@@ -180,7 +182,7 @@ export function TabStrip({
         </div>
       ) : null}
       <div
-        aria-label="Tabs"
+        aria-label={t("Onglets", "Tabs")}
         className="-mb-px flex min-w-0 items-end gap-0.5 overflow-x-auto"
         role="tablist"
       >
@@ -234,7 +236,7 @@ export function TabStrip({
                 onClick={() => onClose(tab.id)}
                 size="icon-xs"
                 tabIndex={-1}
-                title={`Close ${name}`}
+                title={t(`Fermer ${name}`, `Close ${name}`)}
                 variant="ghost"
               >
                 <IconX />
@@ -244,7 +246,7 @@ export function TabStrip({
         })}
       </div>
       <Button
-        aria-label="New tab"
+        aria-label={t("Nouvel onglet", "New tab")}
         className="mb-1 self-center"
         disabled={disabled}
         onClick={onNew}
@@ -278,7 +280,7 @@ export function TabPanel({
   if (!tabs) return <div className={className}>{children}</div>;
   return (
     <div
-      aria-label={active ? undefined : "Browser"}
+      aria-label={active ? undefined : t("Navigateur", "Browser")}
       aria-labelledby={active ? tabId(ids, active.id) : undefined}
       className={className}
       id={panelId(ids)}
@@ -335,7 +337,7 @@ export function AddressBar({
   }, [focus, still, onFocused]);
   return (
     <form
-      aria-label="Address bar"
+      aria-label={t("Barre d'adresse", "Address bar")}
       className={cn(
         "flex items-center gap-0.5 border-border border-b bg-background px-2 py-1.5",
         className,
@@ -352,7 +354,7 @@ export function AddressBar({
       }}
     >
       <Button
-        aria-label="Back"
+        aria-label={t("Retour", "Back")}
         disabled={still}
         onClick={() => onMove("back")}
         size="icon-sm"
@@ -361,7 +363,7 @@ export function AddressBar({
         <IconArrowLeft />
       </Button>
       <Button
-        aria-label="Forward"
+        aria-label={t("Suivant", "Forward")}
         disabled={still}
         onClick={() => onMove("forward")}
         size="icon-sm"
@@ -370,7 +372,7 @@ export function AddressBar({
         <IconArrowRight />
       </Button>
       <Button
-        aria-label="Reload"
+        aria-label={t("Recharger", "Reload")}
         disabled={still}
         onClick={() => onMove("reload")}
         size="icon-sm"
@@ -380,11 +382,14 @@ export function AddressBar({
       </Button>
       {clear ? (
         <Button
-          aria-label="Clear browser data"
+          aria-label={t(
+            "Effacer les données du navigateur",
+            "Clear browser data",
+          )}
           disabled={clear.disabled}
           onClick={clear.ask}
           size="icon-sm"
-          title="Clear browser data"
+          title={t("Effacer les données du navigateur", "Clear browser data")}
           variant="ghost"
         >
           <IconEraser />
@@ -393,7 +398,7 @@ export function AddressBar({
       {/* A pill in the window's frame colour, as a desktop browser's address bar is, lit like a field while typed in. */}
       <InputGroup className="ml-1.5 h-8 min-w-0 flex-1 rounded-full border-transparent bg-muted/70 text-sm shadow-none transition-colors has-[[data-slot=input-group-control]:focus-visible]:bg-background dark:bg-input/40">
         <InputGroupInput
-          aria-label="Address"
+          aria-label={t("Adresse", "Address")}
           ref={input}
           disabled={disabled}
           readOnly={readOnly}
@@ -402,7 +407,10 @@ export function AddressBar({
           onKeyDown={(event) => {
             if (event.key === "Escape") setDraft(null);
           }}
-          placeholder="Search or type an address"
+          placeholder={t(
+            "Rechercher ou saisir une adresse",
+            "Search or type an address",
+          )}
           spellCheck={false}
           value={draft ?? address}
         />
@@ -471,10 +479,14 @@ export function ClearBrowserDialog({
           : {})}
       >
         <DialogHeader>
-          <DialogTitle>Clear this browser?</DialogTitle>
+          <DialogTitle>
+            {t("Effacer ce navigateur ?", "Clear this browser?")}
+          </DialogTitle>
           <DialogDescription>
-            Cookies, saved passwords and history are wiped. You'll have to sign
-            in everywhere again.
+            {t(
+              "Les cookies, les mots de passe enregistrés et l'historique sont effacés. Vous devrez vous reconnecter partout.",
+              "Cookies, saved passwords and history are wiped. You'll have to sign in everywhere again.",
+            )}
           </DialogDescription>
         </DialogHeader>
         {clear.error ? (
@@ -490,7 +502,7 @@ export function ClearBrowserDialog({
             size="sm"
             variant="outline"
           >
-            Cancel
+            {t("Annuler", "Cancel")}
           </Button>
           <Button
             disabled={clear.isPending}
@@ -498,14 +510,19 @@ export function ClearBrowserDialog({
               clear.mutate(undefined, {
                 onSuccess: () => {
                   onOpenChange(false);
-                  toast.add({ title: "Browser cleared", type: "success" });
+                  toast.add({
+                    title: t("Navigateur effacé", "Browser cleared"),
+                    type: "success",
+                  });
                 },
               })
             }
             size="sm"
             variant="destructive"
           >
-            {clear.isPending ? "Clearing…" : "Clear"}
+            {clear.isPending
+              ? t("Effacement…", "Clearing…")
+              : t("Effacer", "Clear")}
           </Button>
         </DialogFooter>
       </DialogContent>

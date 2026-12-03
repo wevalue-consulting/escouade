@@ -1,3 +1,5 @@
+import { intlLocale, t } from "@/lib/i18n";
+
 const RELATIVE_UNITS = [
   { limit: 60_000, divisor: 1_000, unit: "second" },
   { limit: 3_600_000, divisor: 60_000, unit: "minute" },
@@ -6,9 +8,20 @@ const RELATIVE_UNITS = [
   { limit: Number.POSITIVE_INFINITY, divisor: 604_800_000, unit: "week" },
 ] as const;
 
-const relativeFormat = new Intl.RelativeTimeFormat(undefined, {
-  numeric: "auto",
-});
+let relativeFormat: { locale: string; format: Intl.RelativeTimeFormat } | null =
+  null;
+
+/** Le formateur de la langue de l'interface, recréé seulement si elle change (tests). */
+function relativeFormatter(): Intl.RelativeTimeFormat {
+  const locale = intlLocale();
+  if (relativeFormat?.locale !== locale) {
+    relativeFormat = {
+      locale,
+      format: new Intl.RelativeTimeFormat(locale, { numeric: "auto" }),
+    };
+  }
+  return relativeFormat.format;
+}
 
 /** Locale-aware relative timestamp, e.g. "2 minutes ago". */
 export function relativeTime(iso: string): string {
@@ -20,17 +33,21 @@ export function relativeTime(iso: string): string {
   const scale =
     RELATIVE_UNITS.find(({ limit }) => Math.abs(elapsed) < limit) ??
     RELATIVE_UNITS[RELATIVE_UNITS.length - 1];
-  return relativeFormat.format(
+  return relativeFormatter().format(
     -Math.round(elapsed / scale.divisor),
     scale.unit,
   );
 }
 
 const SHORT_UNITS = [
-  { limit: 3_600_000, divisor: 60_000, suffix: "m" },
-  { limit: 86_400_000, divisor: 3_600_000, suffix: "h" },
-  { limit: 604_800_000, divisor: 86_400_000, suffix: "d" },
-  { limit: Number.POSITIVE_INFINITY, divisor: 604_800_000, suffix: "w" },
+  { limit: 3_600_000, divisor: 60_000, suffix: () => t("\u00a0min", "m") },
+  { limit: 86_400_000, divisor: 3_600_000, suffix: () => t("\u00a0h", "h") },
+  { limit: 604_800_000, divisor: 86_400_000, suffix: () => t("\u00a0j", "d") },
+  {
+    limit: Number.POSITIVE_INFINITY,
+    divisor: 604_800_000,
+    suffix: () => t("\u00a0sem.", "w"),
+  },
 ] as const;
 
 /**
@@ -43,9 +60,9 @@ export function relativeTimeShort(iso: string, now: Date = new Date()): string {
   const time = new Date(iso).getTime();
   if (!Number.isFinite(time)) return iso;
   const elapsed = now.getTime() - time;
-  if (elapsed < 60_000) return "now";
+  if (elapsed < 60_000) return t("maintenant", "now");
   const scale =
     SHORT_UNITS.find(({ limit }) => elapsed < limit) ??
     SHORT_UNITS[SHORT_UNITS.length - 1];
-  return `${Math.floor(elapsed / scale.divisor)}${scale.suffix}`;
+  return `${Math.floor(elapsed / scale.divisor)}${scale.suffix()}`;
 }

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { t } from "@/lib/i18n";
 import {
   botSharedAppsQueryOptions,
   requestSharedUseMutationOptions,
@@ -33,8 +34,10 @@ export function SharedAppNotice({
       <div className="space-y-1 text-sm">
         {apps.map((app) => (
           <p key={app.serverId}>
-            Saving also lets everyone who can use this Bot use the shared{" "}
-            {app.title} account.
+            {t(
+              `Enregistrer permet aussi à toutes les personnes qui peuvent utiliser ce collègue IA d'utiliser le compte ${app.title} partagé.`,
+              `Saving also lets everyone who can use this Bot use the shared ${app.title} account.`,
+            )}
           </p>
         ))}
       </div>
@@ -49,16 +52,24 @@ export function SharedAppNotice({
       {apps.map((app) =>
         waiting.has(app.serverId) ? (
           <p className="text-muted-foreground" key={app.serverId}>
-            Waiting for an admin to approve the shared {app.title} account.
+            {t(
+              `En attente de la validation du compte ${app.title} partagé par un administrateur.`,
+              `Waiting for an admin to approve the shared ${app.title} account.`,
+            )}
           </p>
         ) : app.covered ? null : (
           <div className="flex flex-wrap items-center gap-2" key={app.serverId}>
             <p className="text-amber-700 dark:text-amber-400">
-              This Bot can't use the shared {app.title} account until an admin
-              approves who can use the Bot.
+              {t(
+                `Ce collègue IA ne peut pas utiliser le compte ${app.title} partagé tant qu'un administrateur n'a pas validé qui peut l'utiliser.`,
+                `This Bot can't use the shared ${app.title} account until an admin approves who can use the Bot.`,
+              )}
             </p>
             <Button
-              aria-label={`Request approval for ${app.title}`}
+              aria-label={t(
+                `Demander la validation pour ${app.title}`,
+                `Request approval for ${app.title}`,
+              )}
               disabled={ask.isPending}
               onClick={() =>
                 ask.mutate({ botId, serverId: app.serverId, reason })
@@ -67,7 +78,7 @@ export function SharedAppNotice({
               type="button"
               variant="outline"
             >
-              Request approval
+              {t("Demander la validation", "Request approval")}
             </Button>
           </div>
         ),

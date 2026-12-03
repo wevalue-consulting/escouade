@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { decodePcm, encodePcm } from "./pcm";
 import type { ConnectVoice, VoiceEvent } from "./types";
 
@@ -75,7 +76,12 @@ export const connectWebSocket: ConnectVoice = async ({
   };
   const send = (event: VoiceEvent) => {
     if (closed || socket?.readyState !== WebSocket.OPEN)
-      throw new Error("The voice call is no longer connected.");
+      throw new Error(
+        t(
+          "L'appel vocal n'est plus connecté.",
+          "The voice call is no longer connected.",
+        ),
+      );
     socket.send(JSON.stringify(event));
   };
   signal.addEventListener("abort", close, { once: true });
@@ -101,7 +107,10 @@ export const connectWebSocket: ConnectVoice = async ({
       context.state !== "running"
     ) {
       throw new Error(
-        "This browser could not start call audio. Allow sound and try again.",
+        t(
+          "Ce navigateur n'a pas pu lancer le son de l'appel. Autorisez le son et réessayez.",
+          "This browser could not start call audio. Allow sound and try again.",
+        ),
       );
     }
     await context.audioWorklet.addModule(
@@ -132,7 +141,10 @@ export const connectWebSocket: ConnectVoice = async ({
           "error" in body &&
           typeof body.error === "string"
           ? body.error
-          : "Could not start the voice call.",
+          : t(
+              "Impossible de lancer l'appel vocal.",
+              "Could not start the voice call.",
+            ),
       );
     if (
       !body ||
@@ -147,13 +159,23 @@ export const connectWebSocket: ConnectVoice = async ({
       !body.session ||
       typeof body.session !== "object"
     )
-      throw new Error("Invalid voice connection configuration.");
+      throw new Error(
+        t(
+          "Configuration de connexion vocale non valide.",
+          "Invalid voice connection configuration.",
+        ),
+      );
     const address = new URL(body.url);
     if (
       address.origin !== "wss://api.x.ai" ||
       address.pathname !== "/v1/realtime"
     )
-      throw new Error("Unsupported voice service address.");
+      throw new Error(
+        t(
+          "Adresse de service vocal non prise en charge.",
+          "Unsupported voice service address.",
+        ),
+      );
     signal.throwIfAborted();
     socket = new WebSocket(body.url, [
       `xai-client-secret.${body.clientSecret}`,
@@ -164,10 +186,18 @@ export const connectWebSocket: ConnectVoice = async ({
     ws.onopen = () => send({ type: "session.update", session: body.session });
     ws.onerror = () =>
       fail(
-        "Could not connect to Grok Voice. Check your connection and try again.",
+        t(
+          "Impossible de se connecter à Grok Voice. Vérifiez votre connexion et réessayez.",
+          "Could not connect to Grok Voice. Check your connection and try again.",
+        ),
       );
     ws.onclose = () =>
-      fail("The voice connection closed. Your chat is still available.");
+      fail(
+        t(
+          "La connexion vocale s'est fermée. Votre conversation reste disponible.",
+          "The voice connection closed. Your chat is still available.",
+        ),
+      );
     ws.onmessage = ({ data }) => {
       if (closed) return;
       try {
@@ -178,7 +208,9 @@ export const connectWebSocket: ConnectVoice = async ({
           !("type" in raw) ||
           typeof raw.type !== "string"
         )
-          throw new Error("Invalid voice event.");
+          throw new Error(
+            t("Événement vocal non valide.", "Invalid voice event."),
+          );
         const event = raw as VoiceEvent;
         if (event.type === "session.updated") {
           configured = true;
@@ -222,12 +254,17 @@ export const connectWebSocket: ConnectVoice = async ({
             typeof event.delta !== "string" ||
             typeof event.item_id !== "string"
           )
-            throw new Error("Invalid audio event.");
+            throw new Error(
+              t("Événement audio non valide.", "Invalid audio event."),
+            );
           const samples = decodePcm(event.delta);
           if (!samples.length) return;
           if (nextPlayback - audio.currentTime > 30)
             throw new Error(
-              "Voice playback could not keep up. Please call again.",
+              t(
+                "La lecture vocale n'a pas suivi. Rappelez, s'il vous plaît.",
+                "Voice playback could not keep up. Please call again.",
+              ),
             );
           const buffer = audio.createBuffer(1, samples.length, RATE);
           buffer.copyToChannel(samples, 0);
@@ -269,21 +306,34 @@ export const connectWebSocket: ConnectVoice = async ({
         onEvent(event);
       } catch {
         fail(
-          "The voice service sent invalid audio or controls. Please call again.",
+          t(
+            "Le service vocal a envoyé un son ou des commandes non valides. Rappelez, s'il vous plaît.",
+            "The voice service sent invalid audio or controls. Please call again.",
+          ),
         );
       }
     };
     capture.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
       if (closed || !configured || ws.readyState !== WebSocket.OPEN) return;
       if (ws.bufferedAmount > 1024 * 1024) {
-        fail("Your connection is too slow for live audio. Please call again.");
+        fail(
+          t(
+            "Votre connexion est trop lente pour l'audio en direct. Rappelez, s'il vous plaît.",
+            "Your connection is too slow for live audio. Please call again.",
+          ),
+        );
         return;
       }
       send({ type: "input_audio_buffer.append", audio: encodePcm(data) });
     };
     for (const track of stream.getAudioTracks())
       track.onended = () =>
-        fail("The microphone disconnected. Check it and call again.");
+        fail(
+          t(
+            "Le micro s'est déconnecté. Vérifiez-le et rappelez.",
+            "The microphone disconnected. Check it and call again.",
+          ),
+        );
     await ready.promise;
     signal.throwIfAborted();
     const microphone = stream;

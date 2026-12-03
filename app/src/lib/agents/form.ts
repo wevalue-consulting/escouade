@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { t } from "@/lib/i18n";
 import type { AgentProfile } from "./queries";
 
 /**
@@ -9,14 +10,41 @@ export const agentFormSchema = z.object({
   name: z
     .string()
     .trim()
-    .min(1, "Name is required.")
-    .max(80, "Name must be 80 characters or fewer."),
-  title: z.string().trim().max(120, "Title must be 120 characters or fewer."),
+    .min(1, t("Le nom est obligatoire.", "Name is required."))
+    .max(
+      80,
+      t(
+        "Le nom doit faire 80 caractères au plus.",
+        "Name must be 80 characters or fewer.",
+      ),
+    ),
+  title: z
+    .string()
+    .trim()
+    .max(
+      120,
+      t(
+        "Le titre doit faire 120 caractères au plus.",
+        "Title must be 120 characters or fewer.",
+      ),
+    ),
   roleDescription: z
     .string()
     .trim()
-    .min(1, "A description of what it does is required.")
-    .max(1000, "What it does must be 1000 characters or fewer."),
+    .min(
+      1,
+      t(
+        "Décrivez ce qu'il fait : ce champ est obligatoire.",
+        "A description of what it does is required.",
+      ),
+    )
+    .max(
+      1000,
+      t(
+        "La description doit faire 1000 caractères au plus.",
+        "What it does must be 1000 characters or fewer.",
+      ),
+    ),
   visibility: z.enum(["public", "private"]),
   /**
    * The AG-UI endpoint this coworker runs on. Empty means the Bot in the box.
@@ -28,7 +56,10 @@ export const agentFormSchema = z.object({
     .trim()
     .refine(
       (value) => value === "" || /^https?:\/\/\S+$/.test(value),
-      "Enter a web address starting with http:// or https://.",
+      t(
+        "Saisissez une adresse web commençant par http:// ou https://.",
+        "Enter a web address starting with http:// or https://.",
+      ),
     ),
   /**
    * A key the agent sits behind. WRITE-ONLY: it is never sent back from the server, so this field is
@@ -46,8 +77,14 @@ export const agentFormSchema = z.object({
   instructions: z
     .string()
     .trim()
-    .min(1, "Instructions are required.")
-    .max(1000, "Instructions must be 1000 characters or fewer.")
+    .min(1, t("Les consignes sont obligatoires.", "Instructions are required."))
+    .max(
+      1000,
+      t(
+        "Les consignes doivent faire 1000 caractères au plus.",
+        "Instructions must be 1000 characters or fewer.",
+      ),
+    )
     .optional(),
 });
 

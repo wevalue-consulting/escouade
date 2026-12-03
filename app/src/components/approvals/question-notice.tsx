@@ -23,6 +23,7 @@ import {
   approvalInboxOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 export type WaitingQuestion = ApprovalInboxData["questions"][number];
@@ -172,7 +173,10 @@ function QuestionParts({
           required
         >
           <QuestionnaireTitle className="mb-0 font-normal text-sm">
-            <span className="font-medium">{part.header}:</span> {part.question}
+            <span className="font-medium">
+              {t(`${part.header} :`, `${part.header}:`)}
+            </span>{" "}
+            {part.question}
           </QuestionnaireTitle>
           {part.options ? (
             <QuestionnaireChoices className="gap-1.5">
@@ -188,10 +192,18 @@ function QuestionParts({
             </QuestionnaireChoices>
           ) : null}
           <QuestionnaireInput
-            aria-label={`${part.header}, in your own words`}
+            aria-label={t(
+              `${part.header}, avec vos propres mots`,
+              `${part.header}, in your own words`,
+            )}
             className="min-h-9 bg-card dark:bg-card"
             placeholder={
-              part.options ? "Or answer in your own words" : "Your answer"
+              part.options
+                ? t(
+                    "Ou répondez avec vos propres mots",
+                    "Or answer in your own words",
+                  )
+                : t("Votre réponse", "Your answer")
             }
           />
           <QuestionnaireError />
@@ -199,14 +211,18 @@ function QuestionParts({
       ))}
       <QuestionnaireActions className="min-h-8">
         <QuestionnairePrevious size="sm" variant="ghost">
-          Back
+          {t("Retour", "Back")}
         </QuestionnairePrevious>
         {several ? (
           <QuestionnaireProgress className="col-start-2 row-start-1 justify-self-end" />
         ) : null}
-        <QuestionnaireNext size="sm">Next</QuestionnaireNext>
+        <QuestionnaireNext size="sm">{t("Suivant", "Next")}</QuestionnaireNext>
         <QuestionnaireSubmit disabled={sending} size="sm">
-          {sending ? "Sending…" : several ? "Send answers" : "Send answer"}
+          {sending
+            ? t("Envoi…", "Sending…")
+            : several
+              ? t("Envoyer les réponses", "Send answers")
+              : t("Envoyer la réponse", "Send answer")}
         </QuestionnaireSubmit>
       </QuestionnaireActions>
       {error ? (
@@ -244,14 +260,17 @@ export function QuestionNotice({
   const parts = question.parts?.length ? question.parts : undefined;
   return (
     <section
-      aria-label={`${botName} is waiting on your answer`}
+      aria-label={t(
+        `${botName} attend votre réponse`,
+        `${botName} is waiting on your answer`,
+      )}
       className="flex gap-2.5 px-3 pt-2.5 pb-2"
     >
       <BotOrb name={botName} seed={avatarSeed} size={20} />
       <div className="flex max-h-80 min-w-0 flex-1 flex-col gap-1 overflow-y-auto">
         <p className="text-muted-foreground text-xs">
-          <span className="font-medium text-foreground">{botName}</span> is
-          waiting on your answer
+          <span className="font-medium text-foreground">{botName}</span>
+          {t(" attend votre réponse", " is waiting on your answer")}
         </p>
         <p className="whitespace-pre-wrap text-sm leading-snug">
           {question.question}
@@ -269,12 +288,12 @@ export function QuestionNotice({
         ) : null}
       </div>
       <Button
-        aria-label="Dismiss question"
+        aria-label={t("Écarter la question", "Dismiss question")}
         className="-mt-1 -mr-1"
         disabled={dismiss.isPending}
         onClick={() => dismiss.mutate({ id: question.id })}
         size="icon-sm"
-        title="Dismiss without answering"
+        title={t("Écarter sans répondre", "Dismiss without answering")}
         variant="ghost"
       >
         <IconX />

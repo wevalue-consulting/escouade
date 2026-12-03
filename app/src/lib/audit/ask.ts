@@ -1,5 +1,6 @@
 import type { AuditFilters } from "@openbot/shared/audit-filters";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 /** The names the server resolved for the values in a set of filters, so a chip reads as a name. */
 export type AuditFilterLabels = {
@@ -37,7 +38,10 @@ export async function askAuditTrail(question: string): Promise<AuditAnswer> {
       // So "yesterday" is the admin's yesterday.
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     },
-    fallback: "Couldn't answer that. Try again, or set the filters yourself.",
+    fallback: t(
+      "Impossible de répondre. Réessayez, ou réglez les filtres vous-même.",
+      "Couldn't answer that. Try again, or set the filters yourself.",
+    ),
   });
   return (await response.json()) as AuditAnswer;
 }

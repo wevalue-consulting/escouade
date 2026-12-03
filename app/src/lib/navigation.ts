@@ -11,6 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 
 /**
  * Where a person can go in OpenBot, in one list.
@@ -74,7 +75,7 @@ export function isNavigationLink(item: NavigationItem): item is NavigationLink {
 const TEAM_FEATURES_ITEM: NavigationItem = {
   kind: "dialog",
   id: "team-features",
-  label: "OpenBot for Business",
+  label: t("Escouade pour les organisations", "OpenBot for Business"),
   icon: OpenBotLogo,
   section: "account",
 };
@@ -82,35 +83,35 @@ const TEAM_FEATURES_ITEM: NavigationItem = {
 export const NAVIGATION: readonly NavigationItem[] = [
   {
     id: "bots",
-    label: "Bots",
+    label: t("Collègues IA", "Bots"),
     to: "/bots",
     icon: IconBolt,
     section: "primary",
   },
   {
     id: "routines",
-    label: "Routines",
+    label: t("Tâches programmées", "Routines"),
     to: "/routines",
     icon: IconClock,
     section: "primary",
   },
   {
     id: "capabilities",
-    label: "Capabilities",
+    label: t("Capacités", "Capabilities"),
     to: "/capabilities",
     icon: IconBox,
     section: "primary",
   },
   {
     id: "connections",
-    label: "Connections",
+    label: t("Connexions", "Connections"),
     to: "/connections",
     icon: IconPlug,
     section: "primary",
   },
   {
     id: "admin",
-    label: "Admin",
+    label: t("Administration", "Admin"),
     to: "/admin",
     icon: IconShieldLock,
     section: "account",
@@ -118,7 +119,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
   },
   {
     id: "settings",
-    label: "Settings",
+    label: t("Paramètres", "Settings"),
     to: "/settings",
     icon: IconSettings,
     section: "account",

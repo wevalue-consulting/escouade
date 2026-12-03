@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 export type LinkedNotice = { tone: "success" | "error"; text: string };
 
 /**
@@ -6,18 +7,30 @@ export type LinkedNotice = { tone: "success" | "error"; text: string };
  */
 export function linkedNotice(value: string | undefined): LinkedNotice | null {
   if (value === "github") {
-    return { tone: "success", text: "Your GitHub account is linked." };
+    return {
+      tone: "success",
+      text: t(
+        "Votre compte GitHub est connecté.",
+        "Your GitHub account is linked.",
+      ),
+    };
   }
   if (value === "failed") {
     return {
       tone: "error",
-      text: "Couldn't link your GitHub account. Try again.",
+      text: t(
+        "Impossible de connecter votre compte GitHub. Réessayez.",
+        "Couldn't link your GitHub account. Try again.",
+      ),
     };
   }
   if (value === "github-taken") {
     return {
       tone: "error",
-      text: "That GitHub account is linked to someone else in OpenBot. Sign in to GitHub with another account and try again, or ask an admin.",
+      text: t(
+        "Ce compte GitHub est déjà connecté à une autre personne dans Escouade. Connectez-vous à GitHub avec un autre compte et réessayez, ou demandez à l'administrateur.",
+        "That GitHub account is linked to someone else in OpenBot. Sign in to GitHub with another account and try again, or ask an admin.",
+      ),
     };
   }
   return null;

@@ -5,6 +5,7 @@ import {
   attachmentUrl,
   MAX_IMAGE_BYTES,
 } from "@/lib/channels/attachments";
+import { t } from "@/lib/i18n";
 
 /**
  * Uploads a picked file to this deployment and hands the composer a link to it, never the bytes.
@@ -82,7 +83,10 @@ export function uploadToChannel(
     // Named after the file rather than left empty, for every way this can go wrong. It is the only
     // sentence anybody gets: the composer keeps the string verbatim and shows it as the reason.
     const couldNotUpload = new Error(
-      `Couldn't upload "${file.name}". Try again.`,
+      t(
+        `Impossible d'envoyer « ${file.name} ». Réessayez.`,
+        `Couldn't upload "${file.name}". Try again.`,
+      ),
     );
 
     if (!response.ok) {

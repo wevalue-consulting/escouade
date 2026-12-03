@@ -23,6 +23,7 @@ import {
   agentHandoffQueryOptions,
   agentListQueryOptions,
 } from "@/lib/agents/queries";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 /**
@@ -73,25 +74,38 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
         /* The current answer at a glance, so the list below is detail rather than homework. */
         grantable && total > 0 ? (
           <span className="text-muted-foreground text-sm tabular-nums">
-            {granted} of {total}
+            {t(`${granted} sur ${total}`, `${granted} of ${total}`)}
           </span>
         ) : null
       }
-      description="Choose which Bots this Bot can ask for help. Their answers appear in the same conversation under their own names. This does not change who can ask this Bot for help."
-      title="Bots it can ask"
+      description={t(
+        "Choisissez les collègues IA auxquels ce collègue IA peut demander de l'aide. Leurs réponses apparaissent dans la même conversation, sous leur propre nom. Cela ne change pas qui peut demander de l'aide à ce collègue IA.",
+        "Choose which Bots this Bot can ask for help. Their answers appear in the same conversation under their own names. This does not change who can ask this Bot for help.",
+      )}
+      title={t("Collègues IA qu'il peut solliciter", "Bots it can ask")}
     >
       {/* Facts about the deployment rather than rows to act on, so said as sentences. */}
       {enabled ? null : (
-        <PageEmpty icon={IconArrowsExchange} title="Handoffs are off">
-          An admin turned off handing work between Bots. These settings are
-          kept, and they apply again once it's back on.
+        <PageEmpty
+          icon={IconArrowsExchange}
+          title={t("Passages de relais désactivés", "Handoffs are off")}
+        >
+          {t(
+            "Un administrateur a désactivé les passages de relais entre collègues IA. Ces réglages sont conservés et s'appliqueront de nouveau quand ils seront réactivés.",
+            "An admin turned off handing work between Bots. These settings are kept, and they apply again once it's back on.",
+          )}
         </PageEmpty>
       )}
 
       {grantable ? null : (
-        <PageEmpty icon={IconLock} title="Can't hand off work">
-          This Bot can't hand work to other Bots. Other Bots can still hand work
-          to it.
+        <PageEmpty
+          icon={IconLock}
+          title={t("Passage de relais impossible", "Can't hand off work")}
+        >
+          {t(
+            "Ce collègue IA ne peut pas passer le relais à d'autres collègues IA. Les autres collègues IA peuvent toujours lui passer le relais.",
+            "This Bot can't hand work to other Bots. Other Bots can still hand work to it.",
+          )}
         </PageEmpty>
       )}
 
@@ -102,8 +116,14 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
       ) : null}
 
       {grantable && total === 0 ? (
-        <PageEmpty icon={IconBolt} title="No other Bots yet">
-          When there are more, you can let this Bot ask them here.
+        <PageEmpty
+          icon={IconBolt}
+          title={t("Pas encore d'autre collègue IA", "No other Bots yet")}
+        >
+          {t(
+            "Quand il y en aura d'autres, vous pourrez permettre ici à ce collègue IA de les solliciter.",
+            "When there are more, you can let this Bot ask them here.",
+          )}
         </PageEmpty>
       ) : null}
       {candidates.length > 0 ? (
@@ -128,13 +148,19 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
                    */}
                   <ItemDescription>
                     {candidate.hidden
-                      ? `${candidate.title} · hidden from your Bots list`
+                      ? t(
+                          `${candidate.title} · masqué de votre liste de collègues IA`,
+                          `${candidate.title} · hidden from your Bots list`,
+                        )
                       : candidate.title}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <Switch
-                    aria-label={`Let this Bot ask ${candidate.name}`}
+                    aria-label={t(
+                      `Permettre à ce collègue IA de solliciter ${candidate.name}`,
+                      `Let this Bot ask ${candidate.name}`,
+                    )}
                     checked={reachable.includes(candidate.id)}
                     disabled={!canGrant || setGrant.isPending}
                     onCheckedChange={(next: boolean) =>
@@ -153,8 +179,14 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
       ) : null}
 
       {canGrant ? null : (
-        <PageEmpty icon={IconLock} title="Set by an admin">
-          An admin decides which Bots this one can ask.
+        <PageEmpty
+          icon={IconLock}
+          title={t("Défini par un administrateur", "Set by an admin")}
+        >
+          {t(
+            "Un administrateur décide quels collègues IA celui-ci peut solliciter.",
+            "An admin decides which Bots this one can ask.",
+          )}
         </PageEmpty>
       )}
     </PageSection>

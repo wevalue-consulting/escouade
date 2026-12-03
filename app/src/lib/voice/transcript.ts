@@ -1,4 +1,5 @@
 import type { VoiceTranscriptEntry } from "@openbot/shared/voice-session";
+import { t } from "@/lib/i18n";
 import type { VoiceEvent } from "./types";
 
 export const VOICE_CONTEXT_ITEM_ID = "openbot-voice-context";
@@ -102,7 +103,10 @@ export class VoiceTranscript {
     this.set(
       id,
       "assistant",
-      "[Response interrupted; the exact words heard are unavailable.]",
+      t(
+        "[Réponse interrompue ; les mots exacts entendus ne sont pas disponibles.]",
+        "[Response interrupted; the exact words heard are unavailable.]",
+      ),
     );
     this.interrupted.add(id);
   }

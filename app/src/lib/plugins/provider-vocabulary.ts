@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { type PluginsPage, pluginsProvider } from "./queries";
 
 /**
@@ -66,16 +67,20 @@ export type ProviderVocabulary = {
 
 const VOCABULARY: Record<PluginsProvider, ProviderVocabulary> = {
   composio: {
-    directoryLabel: "Browse apps",
+    directoryLabel: t("Parcourir les applications", "Browse apps"),
     envVar: "COMPOSIO_API_KEY",
-    directoryDescription:
+    directoryDescription: t(
+      "Quelques centaines d'applications. Chaque personne connecte son propre compte.",
       "A few hundred apps. Each person connects their own account.",
+    ),
   },
   arcade: {
-    directoryLabel: "Browse apps",
+    directoryLabel: t("Parcourir les applications", "Browse apps"),
     envVar: "ARCADE_API_KEY",
-    directoryDescription:
+    directoryDescription: t(
+      "Des applications que personne ici n'a examinées. Chaque personne connecte son propre compte.",
       "Apps nobody here has reviewed. Each person connects their own account.",
+    ),
   },
 };
 
@@ -92,7 +97,10 @@ export function providerVocabulary(
  * fallback once spelled a vendor on its own and printed Composio's name on an Arcade deployment.
  */
 export function directoryReadFailure(_provider: PluginsProvider): string {
-  return "Couldn't load the apps you can connect. Reload the page.";
+  return t(
+    "Impossible de charger les applications que vous pouvez connecter. Rechargez la page.",
+    "Couldn't load the apps you can connect. Reload the page.",
+  );
 }
 
 /**
@@ -107,12 +115,24 @@ export function directoryDescriptions(edition: Edition = "team"): {
 } {
   return edition === "personal"
     ? {
-        page: "Add an app and connect your account so your Bots can use it.",
-        search: "Search by name. OpenBot hasn't reviewed these apps.",
+        page: t(
+          "Ajoutez une application et connectez votre compte pour que vos collègues IA puissent l'utiliser.",
+          "Add an app and connect your account so your Bots can use it.",
+        ),
+        search: t(
+          "Recherchez par nom. Escouade n'a pas examiné ces applications.",
+          "Search by name. OpenBot hasn't reviewed these apps.",
+        ),
       }
     : {
-        page: "Add an app to make its tools available to Bots. Each person still connects their own account before a Bot reads anything.",
-        search: "Search by name. Nobody here has reviewed these apps.",
+        page: t(
+          "Ajoutez une application pour mettre ses outils à la disposition des collègues IA. Chaque personne connecte encore son propre compte avant qu'un collègue IA ne lise quoi que ce soit.",
+          "Add an app to make its tools available to Bots. Each person still connects their own account before a Bot reads anything.",
+        ),
+        search: t(
+          "Recherchez par nom. Personne ici n'a examiné ces applications.",
+          "Search by name. Nobody here has reviewed these apps.",
+        ),
       };
 }
 
@@ -121,7 +141,10 @@ export function directoryDescriptions(edition: Edition = "team"): {
  * apps under Connections, with the directory as one more tile ({@link moreAppsRow}).
  */
 export function moreAppsSectionDescription(_provider: PluginsProvider): string {
-  return "More apps people can connect through OpenBot. Nobody here has reviewed them.";
+  return t(
+    "D'autres applications que chacun peut connecter via Escouade. Personne ici ne les a examinées.",
+    "More apps people can connect through OpenBot. Nobody here has reviewed them.",
+  );
 }
 
 /**
@@ -144,12 +167,18 @@ export type MoreAppsRow = {
  * Composio's counts its directory and Arcade's claims no size.
  */
 const PERSONAL_DIRECTORY_DESCRIPTION: Record<PluginsProvider, string> = {
-  composio: "A few hundred more apps you can connect.",
-  arcade: "More apps you can connect.",
+  composio: t(
+    "Quelques centaines d'applications de plus à connecter.",
+    "A few hundred more apps you can connect.",
+  ),
+  arcade: t("D'autres applications à connecter.", "More apps you can connect."),
 };
 
 /** Where the personal edition's one person turns connecting apps on: Settings, Setup. */
-const PERSONAL_SET_UP = "Set it up in Settings under Setup.";
+const PERSONAL_SET_UP = t(
+  "Configurez-le dans Paramètres, rubrique Configuration.",
+  "Set it up in Settings under Setup.",
+);
 
 export function moreAppsRow(
   provider: PluginsProvider,
@@ -162,8 +191,14 @@ export function moreAppsRow(
       title: directoryLabel,
       description:
         edition === "personal"
-          ? `Not set up yet. ${PERSONAL_SET_UP}`
-          : `Not set up. Set ${envVar} on this deployment to browse its apps.`,
+          ? t(
+              `Pas encore configuré. ${PERSONAL_SET_UP}`,
+              `Not set up yet. ${PERSONAL_SET_UP}`,
+            )
+          : t(
+              `Non configuré. Définissez ${envVar} sur ce déploiement pour parcourir ses applications.`,
+              `Not set up. Set ${envVar} on this deployment to browse its apps.`,
+            ),
       linked: false,
     };
   }
@@ -188,10 +223,19 @@ export function brokeredConnectionDescription(
   personal?: BrokeredApp,
 ): string {
   if (!personal)
-    return "Each person connects their own account through OpenBot.";
+    return t(
+      "Chaque personne connecte son propre compte via Escouade.",
+      "Each person connects their own account through OpenBot.",
+    );
   if (personal.kind === "no-auth")
-    return `${capitalised(personal.title)} works through OpenBot without an account.`;
-  return `Connect your ${personal.title} account through OpenBot.`;
+    return t(
+      `${capitalised(personal.title)} fonctionne via Escouade sans compte.`,
+      `${capitalised(personal.title)} works through OpenBot without an account.`,
+    );
+  return t(
+    `Connectez votre compte ${personal.title} via Escouade.`,
+    `Connect your ${personal.title} account through OpenBot.`,
+  );
 }
 
 /**
@@ -214,12 +258,18 @@ export function brokeredReach(
   description: string;
   badge: string;
 } {
-  const badge = "Through OpenBot";
+  const badge = t("Via Escouade", "Through OpenBot");
   if (!personal) {
     return {
       description: takesKey
-        ? "Each person connects their own account with a key from the app, and a Bot sees only what that person can see."
-        : "This deployment holds one key for every app like this. Each person connects their own account, and a Bot sees only what that person can see. There is no token to paste.",
+        ? t(
+            "Chaque personne connecte son propre compte avec une clé de l'application, et un collègue IA ne voit que ce que cette personne peut voir.",
+            "Each person connects their own account with a key from the app, and a Bot sees only what that person can see.",
+          )
+        : t(
+            "Ce déploiement détient une seule clé pour toutes les applications de ce type. Chaque personne connecte son propre compte, et un collègue IA ne voit que ce que cette personne peut voir. Aucun jeton à coller.",
+            "This deployment holds one key for every app like this. Each person connects their own account, and a Bot sees only what that person can see. There is no token to paste.",
+          ),
       badge,
     };
   }
@@ -227,17 +277,29 @@ export function brokeredReach(
   return {
     description:
       kind === "consent"
-        ? `You sign in to ${title} in your browser. OpenBot never sees your password.`
+        ? t(
+            `Vous vous connectez à ${title} dans votre navigateur. Escouade ne voit jamais votre mot de passe.`,
+            `You sign in to ${title} in your browser. OpenBot never sees your password.`,
+          )
         : kind === "fields"
-          ? `You connect with a key from your ${title} account. Your Bots use it as you.`
-          : "There's nothing to sign in to.",
+          ? t(
+              `Vous vous connectez avec une clé de votre compte ${title}. Vos collègues IA l'utilisent en votre nom.`,
+              `You connect with a key from your ${title} account. Your Bots use it as you.`,
+            )
+          : t(
+              "Aucune connexion n'est nécessaire.",
+              "There's nothing to sign in to.",
+            ),
     badge,
   };
 }
 
 /** What disconnecting a brokered account does, said where the button is. */
 export function brokeredDisconnectNote(_provider: PluginsProvider): string {
-  return "Disconnecting also removes OpenBot's access to your account.";
+  return t(
+    "Se déconnecter retire aussi l'accès d'Escouade à votre compte.",
+    "Disconnecting also removes OpenBot's access to your account.",
+  );
 }
 
 /**
@@ -256,10 +318,19 @@ export function brokeredKeyMissing(
   reader: "admin" | "person" = "admin",
 ): string {
   if (edition === "personal")
-    return `Connecting apps isn't set up yet, so you can't connect or disconnect this account here. ${PERSONAL_SET_UP}`;
+    return t(
+      `La connexion d'applications n'est pas encore configurée : vous ne pouvez pas connecter ni déconnecter ce compte ici. ${PERSONAL_SET_UP}`,
+      `Connecting apps isn't set up yet, so you can't connect or disconnect this account here. ${PERSONAL_SET_UP}`,
+    );
   if (reader === "person")
-    return "Connecting apps isn't set up yet, so this account can't be connected or disconnected here. Ask an admin to set it up.";
-  return `Set ${VOCABULARY[provider].envVar} on this deployment. Until then, this account can't be connected or disconnected here. The app stays turned on, and its tool grants still stand.`;
+    return t(
+      "La connexion d'applications n'est pas encore configurée : ce compte ne peut pas être connecté ni déconnecté ici. Demandez à l'administrateur de la configurer.",
+      "Connecting apps isn't set up yet, so this account can't be connected or disconnected here. Ask an admin to set it up.",
+    );
+  return t(
+    `Définissez ${VOCABULARY[provider].envVar} sur ce déploiement. D'ici là, ce compte ne peut pas être connecté ni déconnecté ici. L'application reste activée et ses autorisations d'outils restent valables.`,
+    `Set ${VOCABULARY[provider].envVar} on this deployment. Until then, this account can't be connected or disconnected here. The app stays turned on, and its tool grants still stand.`,
+  );
 }
 
 /**
@@ -282,22 +353,32 @@ export function disconnectSiblingsNotice(answer: {
   const parts: string[] = [];
   if (siblings.length > 0) {
     parts.push(
-      `Disconnecting also ends your access to ${joinNames(siblings)}, which ${siblings.length === 1 ? "shares" : "share"} this connection.`,
+      t(
+        `Se déconnecter met aussi fin à votre accès à ${joinNames(siblings)}, qui ${siblings.length === 1 ? "partage" : "partagent"} cette connexion.`,
+        `Disconnecting also ends your access to ${joinNames(siblings)}, which ${siblings.length === 1 ? "shares" : "share"} this connection.`,
+      ),
     );
   }
   if (unanswered > 0) {
     parts.push(
       siblings.length > 0
-        ? `${unanswered} other ${unanswered === 1 ? "app" : "apps"} couldn't be checked and may be affected too.`
-        : `${unanswered} ${unanswered === 1 ? "app" : "apps"} on this connection couldn't be checked, so disconnecting may end ${unanswered === 1 ? "it" : "them"} too.`,
+        ? t(
+            `${unanswered} ${unanswered === 1 ? "autre application n'a pas pu être vérifiée et peut aussi être concernée" : "autres applications n'ont pas pu être vérifiées et peuvent aussi être concernées"}.`,
+            `${unanswered} other ${unanswered === 1 ? "app" : "apps"} couldn't be checked and may be affected too.`,
+          )
+        : t(
+            `${unanswered} ${unanswered === 1 ? "application de cette connexion n'a pas pu être vérifiée : se déconnecter peut aussi y mettre fin" : "applications de cette connexion n'ont pas pu être vérifiées : se déconnecter peut aussi y mettre fin"}.`,
+            `${unanswered} ${unanswered === 1 ? "app" : "apps"} on this connection couldn't be checked, so disconnecting may end ${unanswered === 1 ? "it" : "them"} too.`,
+          ),
     );
   }
   return parts.length > 0 ? parts.join(" ") : null;
 }
 
 function joinNames(names: readonly string[]): string {
-  if (names.length <= 2) return names.join(" and ");
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  const and = t(" et ", " and ");
+  if (names.length <= 2) return names.join(and);
+  return `${names.slice(0, -1).join(", ")}${and}${names[names.length - 1]}`;
 }
 
 /**

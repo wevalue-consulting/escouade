@@ -40,6 +40,7 @@ import {
   type BotNotify,
   botLifecycleQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
+import { t } from "@/lib/i18n";
 import {
   requestNotificationPermission,
   useNotificationPermission,
@@ -49,9 +50,9 @@ import { BotActivityGlance, BotActivityRow } from "./activity";
 import { BotPausedBanner } from "./pause-banner";
 
 const NOTIFY_LABEL: Record<BotNotify, string> = {
-  all: "Everything",
-  needs_input: "Only when it needs me",
-  none: "Nothing (badges only)",
+  all: t("Tout", "Everything"),
+  needs_input: t("Seulement quand il a besoin de moi", "Only when it needs me"),
+  none: t("Rien (pastilles seulement)", "Nothing (badges only)"),
 };
 
 /**
@@ -99,7 +100,7 @@ export function BotProfile({
       {/* Its questions and approvals, its tasks, and what its check-ins found, in one card. */}
       <BotNeedsYou agentId={agent.id} />
 
-      <PageSection title="For you">
+      <PageSection title={t("Pour vous", "For you")}>
         {/* Whether this Bot's Shared-app calls are being refused right now, with the button that
             asks an administrator. About its present reach, so it lives here, not only where
             publishing happens. */}
@@ -108,7 +109,10 @@ export function BotProfile({
         ) : null}
         {lifecycle.isPending ? null : lifecycle.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            Couldn't load this Bot's settings. Reload the page.
+            {t(
+              "Impossible de charger les paramètres de ce collègue IA. Rechargez la page.",
+              "Couldn't load this Bot's settings. Reload the page.",
+            )}
           </p>
         ) : (
           <PageRows>
@@ -119,16 +123,22 @@ export function BotProfile({
               <ItemContent>
                 {/* On means working, the way a responsibility's Active switch reads: titled "Paused",
                     the row showed the word "Paused" beside a switch that was off for a running Bot. */}
-                <ItemTitle>Active</ItemTitle>
+                <ItemTitle>{t("Actif", "Active")}</ItemTitle>
                 <ItemDescription>
                   {lifecycle.data.paused
-                    ? "Paused. Nothing runs for you until you turn it back on."
-                    : "Works on its goals, routines, hand-offs and follow-ups for you."}
+                    ? t(
+                        "En pause. Rien ne s'exécute pour vous tant que vous ne le réactivez pas.",
+                        "Paused. Nothing runs for you until you turn it back on.",
+                      )
+                    : t(
+                        "Travaille pour vous sur ses objectifs, ses tâches programmées, ses passages de relais et ses relances.",
+                        "Works on its goals, routines, hand-offs and follow-ups for you.",
+                      )}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
                 <Switch
-                  aria-label="Active"
+                  aria-label={t("Actif", "Active")}
                   checked={!lifecycle.data.paused}
                   disabled={pause.isPending}
                   onCheckedChange={(active) =>
@@ -143,10 +153,13 @@ export function BotProfile({
                 <IconBell />
               </ItemMedia>
               <ItemContent>
-                <ItemTitle>Notifications</ItemTitle>
+                <ItemTitle>{t("Notifications", "Notifications")}</ItemTitle>
                 <ItemDescription>
-                  {NOTIFY_LABEL[lifecycle.data.notify]}. Sidebar badges always
-                  show.
+                  {NOTIFY_LABEL[lifecycle.data.notify]}.{" "}
+                  {t(
+                    "Les pastilles de la barre latérale s'affichent toujours.",
+                    "Sidebar badges always show.",
+                  )}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
@@ -163,7 +176,9 @@ export function BotProfile({
                   }}
                   value={lifecycle.data.notify}
                 >
-                  <SelectTrigger aria-label="Notifications">
+                  <SelectTrigger
+                    aria-label={t("Notifications", "Notifications")}
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -184,10 +199,17 @@ export function BotProfile({
                     <IconBell />
                   </ItemMedia>
                   <ItemContent>
-                    <ItemTitle>Browser notifications</ItemTitle>
+                    <ItemTitle>
+                      {t(
+                        "Notifications du navigateur",
+                        "Browser notifications",
+                      )}
+                    </ItemTitle>
                     <ItemDescription>
-                      Off in this browser. Turn them on to hear when a Bot needs
-                      you.
+                      {t(
+                        "Désactivées dans ce navigateur. Activez-les pour être prévenu quand un collègue IA a besoin de vous.",
+                        "Off in this browser. Turn them on to hear when a Bot needs you.",
+                      )}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
@@ -196,7 +218,7 @@ export function BotProfile({
                       size="sm"
                       variant="outline"
                     >
-                      Turn on
+                      {t("Activer", "Turn on")}
                     </Button>
                   </ItemActions>
                 </Item>
@@ -211,8 +233,12 @@ export function BotProfile({
                 <IconMessage />
               </ItemMedia>
               <ItemContent>
-                <ItemTitle>Message {agent.name}</ItemTitle>
-                <ItemDescription>Start a conversation.</ItemDescription>
+                <ItemTitle>
+                  {t(`Écrire à ${agent.name}`, `Message ${agent.name}`)}
+                </ItemTitle>
+                <ItemDescription>
+                  {t("Démarrer une conversation.", "Start a conversation.")}
+                </ItemDescription>
               </ItemContent>
               <ItemActions>
                 <IconChevronRight className="size-4 text-muted-foreground" />

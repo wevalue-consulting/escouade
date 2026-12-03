@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 /**
  * The current answer each "Settings for this Bot" row states, computed from its query on every
  * render so it updates itself when the page behind it changes something.
@@ -15,10 +16,21 @@ export function countLabel(
 
 export function accessSummary(skills: number, apps: number): string {
   const parts = [
-    skills ? countLabel(skills, "skill", "skills", "") : "",
-    apps ? countLabel(apps, "app", "apps", "") : "",
+    skills
+      ? countLabel(
+          skills,
+          t("compétence", "skill"),
+          t("compétences", "skills"),
+          "",
+        )
+      : "",
+    apps
+      ? countLabel(apps, t("application", "app"), t("applications", "apps"), "")
+      : "",
   ].filter(Boolean);
-  return parts.length ? parts.join(", ") : "Nothing granted";
+  return parts.length
+    ? parts.join(", ")
+    : t("Aucun accès accordé", "Nothing granted");
 }
 
 /**
@@ -30,11 +42,13 @@ export function sharingSummary(
   visibility: "public" | "private",
 ): string {
   if (!published) {
-    return visibility === "public" ? "Everyone (public)" : "Not shared";
+    return visibility === "public"
+      ? t("Tout le monde (public)", "Everyone (public)")
+      : t("Non partagé", "Not shared");
   }
   return published.audience === "team"
-    ? "Whole team"
-    : "Specific people and groups";
+    ? t("Toute l'équipe", "Whole team")
+    : t("Des personnes et des groupes choisis", "Specific people and groups");
 }
 
 /**
@@ -50,9 +64,12 @@ export function setupSummary(
   },
   edition: "team" | "personal" = "team",
 ): string {
-  if (agent.builtIn || !agent.endpoint) return "Built in";
+  if (agent.builtIn || !agent.endpoint) return t("Intégré", "Built in");
   if (edition === "personal" && agent.framework)
-    return `Runs on ${agent.framework}`;
+    return t(
+      `Fonctionne avec ${agent.framework}`,
+      `Runs on ${agent.framework}`,
+    );
   try {
     return new URL(agent.endpoint).host;
   } catch {
@@ -71,14 +88,24 @@ export function reachSummary(transports: readonly string[]): string {
   const places = [...new Set(transports)]
     .map((transport) => TRANSPORT_LABEL[transport] ?? transport)
     .sort((a, b) => a.localeCompare(b));
-  return places.length ? places.join(", ") : "Only in OpenBot";
+  return places.length
+    ? places.join(", ")
+    : t("Seulement dans Escouade", "Only in OpenBot");
 }
 
 /** The apps feeding this Bot facts, and whether it checks in on them. */
 export function memorySummary(sources: number, research: boolean): string {
   const parts = [
-    sources ? countLabel(sources, "source", "sources", "") : "",
-    research ? (sources ? "check-ins on" : "Check-ins on") : "",
+    sources
+      ? countLabel(sources, t("source", "source"), t("sources", "sources"), "")
+      : "",
+    research
+      ? sources
+        ? t("points de suivi activés", "check-ins on")
+        : t("Points de suivi activés", "Check-ins on")
+      : "",
   ].filter(Boolean);
-  return parts.length ? parts.join(", ") : "Nothing connected";
+  return parts.length
+    ? parts.join(", ")
+    : t("Rien de connecté", "Nothing connected");
 }

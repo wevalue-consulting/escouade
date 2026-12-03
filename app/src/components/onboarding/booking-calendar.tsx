@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "@/lib/i18n";
 import {
   BOOKING_CALENDAR_ORIGIN,
   type BookingCalendarColors,
@@ -151,7 +152,7 @@ export function BookingCalendar({
           sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
           src={src}
           style={{ height }}
-          title="Booking calendar"
+          title={t("Calendrier de réservation", "Booking calendar")}
         />
         {ready ? null : (
           <div
@@ -162,7 +163,9 @@ export function BookingCalendar({
               aria-hidden
               className="size-5 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none"
             />
-            <span className="sr-only">Loading the calendar</span>
+            <span className="sr-only">
+              {t("Chargement du calendrier", "Loading the calendar")}
+            </span>
           </div>
         )}
       </div>

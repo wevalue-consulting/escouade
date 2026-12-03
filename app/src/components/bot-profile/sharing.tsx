@@ -45,6 +45,7 @@ import { Separator } from "@/components/ui/separator";
 import { countLabel } from "@/lib/agents/bot-summaries";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { t } from "@/lib/i18n";
 import {
   assignTeamBotMutationOptions,
   publishTeamBotMutationOptions,
@@ -85,7 +86,7 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
 
   return (
     <>
-      <PageSection title="Published">
+      <PageSection title={t("Publié", "Published")}>
         {unpublish.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {unpublish.error.message}
@@ -100,13 +101,22 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
               <ItemContent>
                 <ItemTitle>
                   {published.audience === "team"
-                    ? "To the whole team"
-                    : `To ${[...(published.people ?? []), ...(published.groups ?? []).map((group) => `group ${group}`)].join(", ")}`}
+                    ? t("À toute l'équipe", "To the whole team")
+                    : t(
+                        `À ${[...(published.people ?? []), ...(published.groups ?? []).map((group) => `groupe ${group}`)].join(", ")}`,
+                        `To ${[...(published.people ?? []), ...(published.groups ?? []).map((group) => `group ${group}`)].join(", ")}`,
+                      )}
                 </ItemTitle>
                 <ItemDescription>
                   {published.visibleToTeam
-                    ? "Each person's conversations with it are private."
-                    : "Teammates can't see it until it has a real name and a description."}
+                    ? t(
+                        "Les conversations de chaque personne avec lui sont privées.",
+                        "Each person's conversations with it are private.",
+                      )
+                    : t(
+                        "Vos collègues ne le voient pas tant qu'il n'a pas de vrai nom ni de description.",
+                        "Teammates can't see it until it has a real name and a description.",
+                      )}
                 </ItemDescription>
               </ItemContent>
               {agent.mine ? (
@@ -117,7 +127,7 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
                     size="sm"
                     variant="outline"
                   >
-                    Unpublish
+                    {t("Retirer la publication", "Unpublish")}
                   </Button>
                 </ItemActions>
               ) : null}
@@ -128,9 +138,12 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
                 <IconLink />
               </ItemMedia>
               <ItemContent>
-                <ItemTitle>Link</ItemTitle>
+                <ItemTitle>{t("Lien", "Link")}</ItemTitle>
                 <ItemDescription>
-                  Opens a private conversation with it.
+                  {t(
+                    "Ouvre une conversation privée avec lui.",
+                    "Opens a private conversation with it.",
+                  )}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
@@ -143,7 +156,9 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
                   size="sm"
                   variant="outline"
                 >
-                  {copied ? "Copied" : "Copy link"}
+                  {copied
+                    ? t("Copié", "Copied")
+                    : t("Copier le lien", "Copy link")}
                 </Button>
               </ItemActions>
             </Item>
@@ -153,22 +168,35 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
             icon={IconShare}
             title={
               agent.visibility === "public"
-                ? "Not published to the team"
-                : "Not published"
+                ? t(
+                    "Non publié auprès de l'équipe",
+                    "Not published to the team",
+                  )
+                : t("Non publié", "Not published")
             }
           >
             {agent.visibility === "public"
-              ? "It's public, so everyone on OpenBot can already use it."
+              ? t(
+                  "Il est public : tout le monde sur Escouade peut déjà l'utiliser.",
+                  "It's public, so everyone on OpenBot can already use it.",
+                )
               : agent.mine
-                ? "Only you can use it."
+                ? t("Vous seul pouvez l'utiliser.", "Only you can use it.")
                 : null}
           </PageEmpty>
         )}
       </PageSection>
       {agent.mine && (published || publishable) ? (
         <PageSection
-          description="Publishing doesn't change its visibility. You can unpublish at any time."
-          title={published ? "Who it is published to" : "Publish"}
+          description={t(
+            "Publier ne change pas sa visibilité. Vous pouvez retirer la publication à tout moment.",
+            "Publishing doesn't change its visibility. You can unpublish at any time.",
+          )}
+          title={
+            published
+              ? t("Auprès de qui il est publié", "Who it is published to")
+              : t("Publier", "Publish")
+          }
         >
           {/* More than one value — an audience, then people and groups — so a summary row and a
               dialog rather than a form on the page. */}
@@ -183,7 +211,7 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
                 <IconUsersGroup />
               </ItemMedia>
               <ItemContent>
-                <ItemTitle>Audience</ItemTitle>
+                <ItemTitle>{t("Public", "Audience")}</ItemTitle>
                 <ItemDescription>{audienceSummary(published)}</ItemDescription>
               </ItemContent>
               <ItemActions>
@@ -202,8 +230,11 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
       ) : null}
       {me?.role === "admin" && published ? (
         <PageSection
-          description="Pins this Bot at the top of every group member's Bots list. Use * for the whole team."
-          title="Assign to groups"
+          description={t(
+            "Épingle ce collègue IA en haut de la liste de chaque membre du groupe. Utilisez * pour toute l'équipe.",
+            "Pins this Bot at the top of every group member's Bots list. Use * for the whole team.",
+          )}
+          title={t("Attribuer à des groupes", "Assign to groups")}
         >
           <Assignments bot={published} />
         </PageSection>
@@ -214,18 +245,30 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
 
 /** The current answer on the Audience row: who it is published to, as a count. */
 function audienceSummary(current: TeamBot | undefined): string {
-  if (!current) return "Not published";
-  if (current.audience === "team") return "The whole team";
+  if (!current) return t("Non publié", "Not published");
+  if (current.audience === "team") return t("Toute l'équipe", "The whole team");
   const parts = [
-    countLabel(current.people?.length ?? 0, "person", "people", ""),
-    countLabel(current.groups?.length ?? 0, "group", "groups", ""),
+    countLabel(
+      current.people?.length ?? 0,
+      t("personne", "person"),
+      t("personnes", "people"),
+      "",
+    ),
+    countLabel(
+      current.groups?.length ?? 0,
+      t("groupe", "group"),
+      t("groupes", "groups"),
+      "",
+    ),
   ].filter(Boolean);
-  return parts.length ? parts.join(", ") : "Specific people or groups";
+  return parts.length
+    ? parts.join(", ")
+    : t("Des personnes ou des groupes précis", "Specific people or groups");
 }
 
 const AUDIENCES = {
-  team: "The whole team",
-  people: "Specific people or groups",
+  team: t("Toute l'équipe", "The whole team"),
+  people: t("Des personnes ou des groupes précis", "Specific people or groups"),
 } as const;
 
 /**
@@ -253,11 +296,15 @@ function PublishDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {current ? "Who it is published to" : "Publish"}
+            {current
+              ? t("Auprès de qui il est publié", "Who it is published to")
+              : t("Publier", "Publish")}
           </DialogTitle>
           <DialogDescription>
-            Publishing doesn't change its visibility. You can unpublish at any
-            time.
+            {t(
+              "Publier ne change pas sa visibilité. Vous pouvez retirer la publication à tout moment.",
+              "Publishing doesn't change its visibility. You can unpublish at any time.",
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 overflow-y-auto">
@@ -281,7 +328,7 @@ function PublishDialog({
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor={`${formId}-audience`}>
-                  Published to
+                  {t("Publié auprès de", "Published to")}
                 </FieldLabel>
                 <Select
                   items={AUDIENCES}
@@ -310,21 +357,29 @@ function PublishDialog({
                 <>
                   <Field>
                     <FieldLabel htmlFor={`${formId}-people`}>
-                      People, by email
+                      {t("Personnes, par adresse e-mail", "People, by email")}
                     </FieldLabel>
                     <Input
                       id={`${formId}-people`}
                       onChange={(event) => setEmails(event.target.value)}
-                      placeholder="Comma separated"
+                      placeholder={t(
+                        "Séparés par des virgules",
+                        "Comma separated",
+                      )}
                       value={emails}
                     />
                   </Field>
                   <Field>
-                    <FieldLabel htmlFor={`${formId}-groups`}>Groups</FieldLabel>
+                    <FieldLabel htmlFor={`${formId}-groups`}>
+                      {t("Groupes", "Groups")}
+                    </FieldLabel>
                     <Input
                       id={`${formId}-groups`}
                       onChange={(event) => setGroups(event.target.value)}
-                      placeholder="Comma separated"
+                      placeholder={t(
+                        "Séparés par des virgules",
+                        "Comma separated",
+                      )}
                       value={groups}
                     />
                   </Field>
@@ -341,7 +396,7 @@ function PublishDialog({
         </DialogBody>
         <DialogFooter className="mt-4">
           <Button onClick={onClose} size="sm" type="button" variant="outline">
-            Cancel
+            {t("Annuler", "Cancel")}
           </Button>
           <Button
             disabled={publish.isPending}
@@ -349,7 +404,9 @@ function PublishDialog({
             size="sm"
             type="submit"
           >
-            {current ? "Update" : "Publish to team"}
+            {current
+              ? t("Mettre à jour", "Update")
+              : t("Publier auprès de l'équipe", "Publish to team")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -373,7 +430,10 @@ function Assignments({ bot }: { bot: TeamBot }) {
         </p>
       ) : null}
       {assigned.length === 0 ? (
-        <PageEmpty icon={IconUsersGroup} title="Not assigned to any group" />
+        <PageEmpty
+          icon={IconUsersGroup}
+          title={t("Attribué à aucun groupe", "Not assigned to any group")}
+        />
       ) : null}
       <PageRows>
         {assigned.map((name) => (
@@ -383,11 +443,13 @@ function Assignments({ bot }: { bot: TeamBot }) {
                 <IconUsers />
               </ItemMedia>
               <ItemContent>
-                <ItemTitle>{name === "*" ? "Whole team" : name}</ItemTitle>
+                <ItemTitle>
+                  {name === "*" ? t("Toute l'équipe", "Whole team") : name}
+                </ItemTitle>
               </ItemContent>
               <ItemActions>
                 <Button
-                  aria-label={`Remove ${name}`}
+                  aria-label={t(`Retirer ${name}`, `Remove ${name}`)}
                   disabled={remove.isPending}
                   onClick={() =>
                     remove.mutate({ botId: bot.id, group: name, remove: true })
@@ -395,7 +457,7 @@ function Assignments({ bot }: { bot: TeamBot }) {
                   size="sm"
                   variant="outline"
                 >
-                  Remove
+                  {t("Retirer", "Remove")}
                 </Button>
               </ItemActions>
             </Item>
@@ -410,7 +472,9 @@ function Assignments({ bot }: { bot: TeamBot }) {
             <IconPlus />
           </ItemMedia>
           <ItemContent>
-            <ItemTitle>Assign to a group</ItemTitle>
+            <ItemTitle>
+              {t("Attribuer à un groupe", "Assign to a group")}
+            </ItemTitle>
           </ItemContent>
           <ItemActions>
             <IconChevronRight className="size-4 text-muted-foreground" />
@@ -433,9 +497,17 @@ function AssignDialog({ bot, onClose }: { bot: TeamBot; onClose: () => void }) {
     <Dialog onOpenChange={(next) => !next && onClose()} open>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Assign {bot.name} to a group</DialogTitle>
+          <DialogTitle>
+            {t(
+              `Attribuer ${bot.name} à un groupe`,
+              `Assign ${bot.name} to a group`,
+            )}
+          </DialogTitle>
           <DialogDescription>
-            It's pinned at the top of every member's Bots list.
+            {t(
+              "Il est épinglé en haut de la liste de chaque membre.",
+              "It's pinned at the top of every member's Bots list.",
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4">
@@ -447,11 +519,13 @@ function AssignDialog({ bot, onClose }: { bot: TeamBot; onClose: () => void }) {
             }}
           >
             <Field>
-              <FieldLabel htmlFor={`${formId}-group`}>Group, or *</FieldLabel>
+              <FieldLabel htmlFor={`${formId}-group`}>
+                {t("Groupe, ou *", "Group, or *")}
+              </FieldLabel>
               <Input
                 id={`${formId}-group`}
                 onChange={(event) => setGroup(event.target.value)}
-                placeholder="* for the whole team"
+                placeholder={t("* pour toute l'équipe", "* for the whole team")}
                 value={group}
               />
             </Field>
@@ -464,7 +538,7 @@ function AssignDialog({ bot, onClose }: { bot: TeamBot; onClose: () => void }) {
         </DialogBody>
         <DialogFooter className="mt-4">
           <Button onClick={onClose} size="sm" type="button" variant="outline">
-            Cancel
+            {t("Annuler", "Cancel")}
           </Button>
           <Button
             disabled={!group.trim() || assign.isPending}
@@ -472,7 +546,7 @@ function AssignDialog({ bot, onClose }: { bot: TeamBot; onClose: () => void }) {
             size="sm"
             type="submit"
           >
-            Assign
+            {t("Attribuer", "Assign")}
           </Button>
         </DialogFooter>
       </DialogContent>

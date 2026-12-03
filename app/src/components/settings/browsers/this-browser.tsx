@@ -12,6 +12,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { t } from "@/lib/i18n";
 import {
   CONFIRM_WINDOW_MS,
   connectRefusalSentence,
@@ -31,8 +32,8 @@ import { queryClient } from "@/query-client";
 
 /** What the store's own button says, in the browser this page is open in. */
 const ADD_TO: Record<RecorderStore, string> = {
-  chrome: "Add to Chrome",
-  edge: "Add to Edge",
+  chrome: t("Ajouter à Chrome", "Add to Chrome"),
+  edge: t("Ajouter à Edge", "Add to Edge"),
 };
 
 /** `since`: when the awaited connect started. `cancelled` and `closed`: the person pressed Cancel on the Recorder's
@@ -164,16 +165,22 @@ export function ThisBrowser({
         message:
           error instanceof Error
             ? error.message
-            : "Couldn't connect this browser.",
+            : t(
+                "Impossible de connecter ce navigateur.",
+                "Couldn't connect this browser.",
+              ),
       });
     }
   }
 
   return (
-    <PageSection title="This browser">
+    <PageSection title={t("Ce navigateur", "This browser")}>
       {connections.error ? (
         <p className="text-destructive text-sm" role="alert">
-          Couldn't check whether this browser is connected. Reload the page.
+          {t(
+            "Impossible de vérifier si ce navigateur est connecté. Rechargez la page.",
+            "Couldn't check whether this browser is connected. Reload the page.",
+          )}
         </p>
       ) : detected === undefined ? null : (
         <PageRows>
@@ -182,7 +189,9 @@ export function ThisBrowser({
               <IconBrowser />
             </ItemMedia>
             <ItemContent>
-              <ItemTitle>OpenBot Recorder</ItemTitle>
+              <ItemTitle>
+                {t("Enregistreur Escouade", "OpenBot Recorder")}
+              </ItemTitle>
               <ItemDescription>
                 {describe(detected, connected, attempt)}
               </ItemDescription>
@@ -194,7 +203,7 @@ export function ThisBrowser({
                   disabled={attempt.state === "sending" || awaiting}
                   onClick={() => void connect()}
                 >
-                  Connect this browser
+                  {t("Connecter ce navigateur", "Connect this browser")}
                 </Button>
               </ItemActions>
             ) : detected === null ? (
@@ -237,20 +246,39 @@ function describe(
   connected: boolean,
   attempt: Attempt,
 ): string {
-  if (!detected) return "The OpenBot Recorder isn't installed in this browser.";
-  if (connected) return "Connected";
+  if (!detected)
+    return t(
+      "L'Enregistreur Escouade n'est pas installé dans ce navigateur.",
+      "The OpenBot Recorder isn't installed in this browser.",
+    );
+  if (connected) return t("Connecté", "Connected");
   switch (attempt.state) {
     case "awaiting":
-      return "Confirm in the OpenBot Recorder tab that opened.";
+      return t(
+        "Confirmez dans l'onglet de l'Enregistreur Escouade qui s'est ouvert.",
+        "Confirm in the OpenBot Recorder tab that opened.",
+      );
     case "expired":
-      return "The request expired. Try again.";
+      return t(
+        "La demande a expiré. Réessayez.",
+        "The request expired. Try again.",
+      );
     case "cancelled":
-      return "You cancelled in the OpenBot Recorder tab. Nothing was connected.";
+      return t(
+        "Vous avez annulé dans l'onglet de l'Enregistreur Escouade. Rien n'a été connecté.",
+        "You cancelled in the OpenBot Recorder tab. Nothing was connected.",
+      );
     case "closed":
-      return "The OpenBot Recorder tab closed before you confirmed. Nothing was connected.";
+      return t(
+        "L'onglet de l'Enregistreur Escouade s'est fermé avant votre confirmation. Rien n'a été connecté.",
+        "The OpenBot Recorder tab closed before you confirmed. Nothing was connected.",
+      );
     case "failed":
       return attempt.message;
     default:
-      return "Installed. Connect it to record tasks for your Bots.";
+      return t(
+        "Installé. Connectez-le pour enregistrer des tâches pour vos collègues IA.",
+        "Installed. Connect it to record tasks for your Bots.",
+      );
   }
 }

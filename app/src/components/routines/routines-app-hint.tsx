@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { t } from "@/lib/i18n";
 
 /**
  * Beside Routines in a list of apps a Bot can use: what asking for one sounds like, and the way to
@@ -8,12 +9,17 @@ import { Link } from "@tanstack/react-router";
 export function RoutinesAppHint() {
   return (
     <span className="ml-auto flex min-w-0 items-center gap-2 text-muted-foreground text-xs">
-      <span className="truncate">e.g. “every weekday at 9, send me…”</span>
+      <span className="truncate">
+        {t(
+          "par ex. « chaque jour ouvré à 9 h, envoyez-moi… »",
+          "e.g. “every weekday at 9, send me…”",
+        )}
+      </span>
       <Link
         className="shrink-0 font-medium text-foreground underline-offset-2 hover:underline"
         to="/routines"
       >
-        Open Routines
+        {t("Ouvrir les tâches programmées", "Open Routines")}
       </Link>
     </span>
   );

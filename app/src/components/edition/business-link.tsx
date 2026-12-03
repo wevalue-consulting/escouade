@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Trademark } from "@/components/edition/brand-name";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 import { BUSINESS_URL } from "@/lib/openbot-for-business";
 import { cn } from "@/lib/utils";
 
@@ -48,12 +49,12 @@ export function BusinessLink() {
         target="_blank"
       >
         <span>
-          Meet OpenBot for Business
+          {t("Découvrir OpenBot for Business", "Meet OpenBot for Business")}
           <Trademark />
         </span>
       </a>
       <Button
-        aria-label="Close"
+        aria-label={t("Fermer", "Close")}
         className="text-muted-foreground"
         onClick={() => {
           try {

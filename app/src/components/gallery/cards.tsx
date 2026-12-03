@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
+import { t } from "@/lib/i18n";
 import { Badge, FigureLink, GalleryFrame, type Tone } from "./frame";
 import { GalleryMarkdown } from "./markdown";
 import { byPosition } from "./positions";
@@ -156,7 +157,7 @@ export function ChecklistCard({
             done === items.length && items.length > 0 ? "positive" : "neutral"
           }
         >
-          {done} of {items.length}
+          {t(`${done} sur ${items.length}`, `${done} of ${items.length}`)}
         </Badge>
       }
       caption={caption}
@@ -182,7 +183,9 @@ export function ChecklistCard({
             <div className="min-w-0">
               <div className={item.done ? "text-muted-foreground" : ""}>
                 <span className="sr-only">
-                  {item.done ? "Done: " : "To do: "}
+                  {item.done
+                    ? t("Fait : ", "Done: ")
+                    : t("À faire : ", "To do: ")}
                 </span>
                 <GalleryMarkdown>{item.text}</GalleryMarkdown>
               </div>
@@ -216,11 +219,11 @@ export const NoticeCardProps = z.object({
 function noticeBadge(tone: string | undefined): string | null {
   switch (tone) {
     case "positive":
-      return "Good news";
+      return t("Bonne nouvelle", "Good news");
     case "caution":
-      return "Heads up";
+      return t("Attention", "Heads up");
     case "negative":
-      return "Problem";
+      return t("Problème", "Problem");
     default:
       return null;
   }
@@ -260,10 +263,12 @@ export function NoticeCard({
 export const GALLERY: GalleryComponent[] = [
   {
     name: "showRecord",
-    title: "Record",
+    title: t("Fiche", "Record"),
     kind: "card",
-    summary:
+    summary: t(
+      "Montre un élément et son détail, comme une commande, une personne ou un ticket.",
       "Shows one thing and its details, such as an order, a person or a ticket.",
+    ),
     description:
       "Show one thing and its fields, an order, a person, a ticket. Use when there are several fields worth reading side by side; a fact or two about it belong in a Markdown reply.",
     parameters: RecordCardProps,
@@ -282,9 +287,12 @@ export const GALLERY: GalleryComponent[] = [
   },
   {
     name: "showMetrics",
-    title: "Headline figures",
+    title: t("Chiffres clés", "Headline figures"),
     kind: "card",
-    summary: "Shows up to six headline figures and how each one has changed.",
+    summary: t(
+      "Montre jusqu'à six chiffres clés et leur évolution.",
+      "Shows up to six headline figures and how each one has changed.",
+    ),
     description:
       "Show up to six headline figures, each with an optional movement. Use for figures somebody reads at a glance, not for a written summary. A figure may link to the page it came from, such as the record or the report, when you have that address; never make one up.",
     parameters: MetricsCardProps,
@@ -311,10 +319,12 @@ export const GALLERY: GalleryComponent[] = [
   },
   {
     name: "showChecklist",
-    title: "Checklist",
+    title: t("Liste de contrôle", "Checklist"),
     kind: "card",
-    summary:
+    summary: t(
+      "Montre les étapes d'un travail et celles qui sont faites, comme un plan de mise en production.",
       "Shows the steps of a piece of work and which ones are done, such as a release plan.",
+    ),
     description:
       "Show the tasks or steps of a piece of work and which are finished, such as a release plan or an onboarding list. Only for work somebody ticks off. Not for presenting information: findings, options, recommendations and ordinary lists of points belong in a Markdown reply. The person cannot tick these here, so do not use it to ask for anything.",
     parameters: ChecklistCardProps,
@@ -331,10 +341,12 @@ export const GALLERY: GalleryComponent[] = [
   },
   {
     name: "showNotice",
-    title: "Notice",
+    title: t("Avis", "Notice"),
     kind: "card",
-    summary:
+    summary: t(
+      "Montre un titre avec une courte explication et quelques points à l'appui.",
       "Shows a headline with a short explanation and a few supporting points.",
+    ),
     description:
       "Show a distinct actionable alert needing the person's attention, such as a failed scheduled task requiring intervention or a new issue blocking their work. Also use when the person explicitly asks for a notice card. Answer ordinary questions, explanations, summaries, recommendations and short lists directly in Markdown, including important emails or deadlines. Importance, a caveat or several paragraphs alone does not justify a notice. Do not use this to wrap or repeat a routine answer. Body and supporting points support Markdown.",
     parameters: NoticeCardProps,

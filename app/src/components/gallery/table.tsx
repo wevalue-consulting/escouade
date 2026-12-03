@@ -1,13 +1,14 @@
 import { useContext, useState } from "react";
 import { z } from "zod";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
+import { plural, t } from "@/lib/i18n";
 import { FailedCard, UNREADABLE } from "./failed";
 import { Badge, GalleryFrame } from "./frame";
 import { GalleryMarkdown } from "./markdown";
 import { byPosition } from "./positions";
 import { GalleryStreamingContext } from "./streaming";
 
-const TITLE = "Data table";
+const TITLE = t("Tableau de données", "Data table");
 
 export const DataTableProps = z
   .object({
@@ -78,9 +79,12 @@ export function DataTable(props: Record<string, unknown>) {
     // is coming, and waiting would last for good.
     if (!streaming) return <FailedCard reason={UNREADABLE} title={TITLE} />;
     return (
-      <GalleryFrame title="Table">
+      <GalleryFrame title={t("Tableau", "Table")}>
         <p className="text-sm text-muted-foreground">
-          Waiting for complete table data…
+          {t(
+            "En attente des données complètes du tableau…",
+            "Waiting for complete table data…",
+          )}
         </p>
       </GalleryFrame>
     );
@@ -106,19 +110,25 @@ export function DataTable(props: Record<string, unknown>) {
       caption={caption}
       action={
         <Badge>
-          {rows.length} {rows.length === 1 ? "row" : "rows"}
+          {rows.length} {plural(rows.length, "ligne", "lignes", "row", "rows")}
         </Badge>
       }
     >
       <section
         className="overflow-x-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-ring"
-        aria-label={`${title} table, scroll for more columns`}
+        aria-label={t(
+          `Tableau ${title}, faites défiler pour voir plus de colonnes`,
+          `${title} table, scroll for more columns`,
+        )}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: Overflow regions need keyboard focus to scroll in Safari; the region has an accessible name.
         tabIndex={0}
       >
         <table className="w-full border-collapse text-left text-sm">
           <caption className="sr-only">
-            {title}. Select a column heading to sort.
+            {t(
+              `${title}. Sélectionnez un en-tête de colonne pour trier.`,
+              `${title}. Select a column heading to sort.`,
+            )}
           </caption>
           <thead className="bg-muted/50 text-xs text-muted-foreground">
             <tr>
@@ -181,7 +191,7 @@ export function DataTable(props: Record<string, unknown>) {
                         >
                           —
                         </span>
-                        <span className="sr-only">Empty</span>
+                        <span className="sr-only">{t("Vide", "Empty")}</span>
                       </>
                     ) : typeof row.cells[index] === "string" ? (
                       <GalleryMarkdown>{row.cells[index]}</GalleryMarkdown>
@@ -209,7 +219,7 @@ export function DataTable(props: Record<string, unknown>) {
                   colSpan={columns.length}
                   className="px-3 py-8 text-center text-muted-foreground"
                 >
-                  No rows to show.
+                  {t("Aucune ligne à afficher.", "No rows to show.")}
                 </td>
               </tr>
             )}
@@ -219,8 +229,14 @@ export function DataTable(props: Record<string, unknown>) {
       {rows.length > 1 && (
         <p className="mt-2 text-xs text-muted-foreground" aria-live="polite">
           {sort
-            ? `Sorted by ${columns[sort.column]}, ${sort.ascending ? "ascending" : "descending"}.`
-            : "Select a column heading to sort."}
+            ? t(
+                `Trié par ${columns[sort.column]}, ${sort.ascending ? "croissant" : "décroissant"}.`,
+                `Sorted by ${columns[sort.column]}, ${sort.ascending ? "ascending" : "descending"}.`,
+              )
+            : t(
+                "Sélectionnez un en-tête de colonne pour trier.",
+                "Select a column heading to sort.",
+              )}
         </p>
       )}
     </GalleryFrame>
@@ -232,8 +248,10 @@ export const GALLERY: GalleryComponent[] = [
     name: "showTable",
     title: TITLE,
     kind: "card",
-    summary:
+    summary: t(
+      "Montre un tableau triable par colonne, pour comparer des éléments côte à côte.",
       "Shows a table you can sort by any column, for comparing records side by side.",
+    ),
     description:
       "Show a sortable table to compare records, plans, or other structured facts. Use when there are enough rows or fields that a Markdown list would be hard to compare. Supply up to eight columns and 100 rows, with exactly one cell per column. Use numbers for quantities so sorting is numeric. Show only data you have; do not invent rows.",
     parameters: DataTableProps,

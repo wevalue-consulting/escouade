@@ -20,6 +20,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { t } from "@/lib/i18n";
 import {
   cancelSignInMutationOptions,
   confirmSavedLoginMutationOptions,
@@ -110,10 +111,15 @@ export function SignInForm({
     return (
       <PageSection
         className={section}
-        title={data.status === "signed_in" ? "Signed in" : "Closed"}
+        title={
+          data.status === "signed_in"
+            ? t("Connecté", "Signed in")
+            : t("Fermée", "Closed")
+        }
       >
         <p className="text-muted-foreground text-sm">
-          {data.outcome ?? "This sign-in has ended."}
+          {data.outcome ??
+            t("Cette connexion est terminée.", "This sign-in has ended.")}
         </p>
       </PageSection>
     );
@@ -122,8 +128,14 @@ export function SignInForm({
     return (
       <PageSection
         className={section}
-        title="Enter the verification code"
-        description="The site sent a verification code. Enter it to finish signing in."
+        title={t(
+          "Saisissez le code de vérification",
+          "Enter the verification code",
+        )}
+        description={t(
+          "Le site a envoyé un code de vérification. Saisissez-le pour terminer la connexion.",
+          "The site sent a verification code. Enter it to finish signing in.",
+        )}
       >
         <form
           className="mt-4 flex flex-col gap-3"
@@ -140,7 +152,7 @@ export function SignInForm({
           }}
         >
           <label className="flex flex-col gap-1 text-sm" htmlFor={`${id}-code`}>
-            Verification code
+            {t("Code de vérification", "Verification code")}
             <Input
               id={`${id}-code`}
               autoComplete="one-time-code"
@@ -165,7 +177,7 @@ export function SignInForm({
               disabled={busy}
               onClick={() => cancel.mutate(requestId)}
             >
-              Cancel
+              {t("Annuler", "Cancel")}
             </Button>
             <Button
               size="sm"
@@ -175,11 +187,13 @@ export function SignInForm({
               onClick={() => takeOver.mutate(requestId)}
             >
               <IconPointer />
-              Take over to finish
+              {t("Prendre la main pour terminer", "Take over to finish")}
             </Button>
             <Button size="sm" type="submit" disabled={busy || !code.trim()}>
               <IconShieldCheck />
-              {submitCode.isPending ? "Checking…" : "Finish signing in"}
+              {submitCode.isPending
+                ? t("Vérification…", "Checking…")
+                : t("Terminer la connexion", "Finish signing in")}
             </Button>
           </div>
         </form>
@@ -190,8 +204,11 @@ export function SignInForm({
     return (
       <PageSection
         className={section}
-        title="Sign in by hand"
-        description="Open the Bot's browser and sign in yourself. Then choose I've signed in and the Bot carries on."
+        title={t("Se connecter soi-même", "Sign in by hand")}
+        description={t(
+          "Ouvrez le navigateur du collègue IA et connectez-vous vous-même. Choisissez ensuite « Je suis connecté » et le collègue IA reprend.",
+          "Open the Bot's browser and sign in yourself. Then choose I've signed in and the Bot carries on.",
+        )}
       >
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <Button
@@ -200,7 +217,7 @@ export function SignInForm({
             disabled={busy}
             onClick={() => cancel.mutate(requestId)}
           >
-            Cancel
+            {t("Annuler", "Cancel")}
           </Button>
           <Button
             size="sm"
@@ -209,14 +226,16 @@ export function SignInForm({
               <Link to="/bot" search={{ agent: data.botId, watch: true }} />
             }
           >
-            Open the Bot's browser
+            {t("Ouvrir le navigateur du collègue IA", "Open the Bot's browser")}
           </Button>
           <Button
             size="sm"
             disabled={busy}
             onClick={() => finish.mutate(requestId)}
           >
-            {finish.isPending ? "Finishing…" : "I've signed in"}
+            {finish.isPending
+              ? t("Finalisation…", "Finishing…")
+              : t("Je suis connecté", "I've signed in")}
           </Button>
         </div>
         {failure ? (
@@ -237,8 +256,11 @@ export function SignInForm({
       {data.savedLogins.length > 0 ? (
         <PageSection
           className={section}
-          title="Use a saved login"
-          description={`Pick one to use it for this sign-in to ${data.origin}.`}
+          title={t("Utiliser un identifiant enregistré", "Use a saved login")}
+          description={t(
+            `Choisissez-en un pour cette connexion à ${data.origin}.`,
+            `Pick one to use it for this sign-in to ${data.origin}.`,
+          )}
         >
           <PageRows>
             {data.savedLogins.map((login, index) => (
@@ -263,7 +285,7 @@ export function SignInForm({
                         })
                       }
                     >
-                      Confirm and sign in
+                      {t("Confirmer et se connecter", "Confirm and sign in")}
                     </Button>
                   </ItemActions>
                 </Item>
@@ -274,8 +296,11 @@ export function SignInForm({
       ) : null}
       <PageSection
         className={section}
-        title="Enter your login"
-        description="This goes straight into the Bot's browser. The Bot only learns whether it worked."
+        title={t("Saisissez votre identifiant", "Enter your login")}
+        description={t(
+          "Ces informations vont directement dans le navigateur du collègue IA. Le collègue IA sait seulement si la connexion a réussi.",
+          "This goes straight into the Bot's browser. The Bot only learns whether it worked.",
+        )}
       >
         <form
           className="mt-4 flex flex-col gap-3"
@@ -303,7 +328,7 @@ export function SignInForm({
             className="flex flex-col gap-1 text-sm"
             htmlFor={`${id}-username`}
           >
-            Username or email
+            {t("Identifiant ou adresse e-mail", "Username or email")}
             <Input
               id={`${id}-username`}
               autoComplete="username"
@@ -316,7 +341,7 @@ export function SignInForm({
             className="flex flex-col gap-1 text-sm"
             htmlFor={`${id}-password`}
           >
-            Password
+            {t("Mot de passe", "Password")}
             <Input
               id={`${id}-password`}
               autoComplete="current-password"
@@ -337,7 +362,7 @@ export function SignInForm({
                 checked={save}
                 onCheckedChange={(checked) => setSave(checked === true)}
               />
-              Save to Passwords
+              {t("Enregistrer dans les mots de passe", "Save to Passwords")}
             </label>
           ) : null}
           {failure ? (
@@ -353,7 +378,7 @@ export function SignInForm({
               disabled={busy}
               onClick={() => cancel.mutate(requestId)}
             >
-              Decline
+              {t("Refuser", "Decline")}
             </Button>
             <Button
               size="sm"
@@ -363,11 +388,13 @@ export function SignInForm({
               onClick={() => takeOver.mutate(requestId)}
             >
               <IconPointer />
-              Take over to sign in
+              {t("Prendre la main pour se connecter", "Take over to sign in")}
             </Button>
             <Button size="sm" type="submit" disabled={busy || !password}>
               <IconLock />
-              {submit.isPending ? "Signing in…" : "Sign in"}
+              {submit.isPending
+                ? t("Connexion…", "Signing in…")
+                : t("Se connecter", "Sign in")}
             </Button>
           </div>
         </form>

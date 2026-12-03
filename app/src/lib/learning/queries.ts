@@ -15,6 +15,7 @@ import type {
 } from "@openbot/shared/learning";
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 export const learningKeys = {
   all: ["learning"] as const,
@@ -56,7 +57,10 @@ export function personalLearningQueryOptions() {
     queryFn: async (): Promise<PersonalLearningSharing> =>
       (
         await client("/api/settings/learning", {
-          fallback: "Couldn't load your Learning settings. Reload the page.",
+          fallback: t(
+            "Impossible de charger vos paramètres d'apprentissage. Rechargez la page.",
+            "Couldn't load your Learning settings. Reload the page.",
+          ),
         })
       ).json(),
   });
@@ -66,7 +70,10 @@ export function learningSettingsQueryOptions() {
     queryKey: learningKeys.settings,
     queryFn: (): Promise<LearningSettings> =>
       client("/api/admin/learning/settings", "settings", {
-        fallback: "Learning settings could not be loaded.",
+        fallback: t(
+          "Impossible de charger les paramètres d'apprentissage.",
+          "Learning settings could not be loaded.",
+        ),
       }),
   });
 }
@@ -79,7 +86,12 @@ export function learningAutomaticQueryOptions() {
       (await client<LearningAutoAssignState | undefined>(
         "/api/admin/learning/settings",
         "automatic",
-        { fallback: "Learning settings could not be loaded." },
+        {
+          fallback: t(
+            "Impossible de charger les paramètres d'apprentissage.",
+            "Learning settings could not be loaded.",
+          ),
+        },
       )) ?? null,
   });
 }
@@ -91,7 +103,12 @@ export function learningOverviewQueryOptions(agentId?: string) {
       client(
         `/api/admin/learning/overview${agentId ? `?agentId=${encodeURIComponent(agentId)}` : ""}`,
         "overview",
-        { fallback: "Learning status could not be loaded." },
+        {
+          fallback: t(
+            "Impossible de charger l'état de l'apprentissage.",
+            "Learning status could not be loaded.",
+          ),
+        },
       ),
   });
 }
@@ -104,7 +121,12 @@ export function learningDeliveryQueryOptions(agentId: string) {
       client(
         `/api/admin/learning/status/${encodeURIComponent(agentId)}`,
         "status",
-        { fallback: "Skill delivery status could not be loaded." },
+        {
+          fallback: t(
+            "Impossible de charger l'état de diffusion des compétences.",
+            "Skill delivery status could not be loaded.",
+          ),
+        },
       ),
   });
 }
@@ -113,7 +135,10 @@ export function createLearningContainer(): Promise<LearningAutoAssignState> {
   return client("/api/admin/learning/container", "automatic", {
     method: "POST",
     body: {},
-    fallback: "The Learning container could not be created.",
+    fallback: t(
+      "Impossible de créer le conteneur d'apprentissage.",
+      "The Learning container could not be created.",
+    ),
   });
 }
 export function saveLearningSettings(
@@ -122,7 +147,10 @@ export function saveLearningSettings(
   return client("/api/admin/learning/settings", "settings", {
     method: "PUT",
     body: settings,
-    fallback: "Learning settings could not be saved.",
+    fallback: t(
+      "Impossible d'enregistrer les paramètres d'apprentissage.",
+      "Learning settings could not be saved.",
+    ),
   });
 }
 
@@ -140,7 +168,10 @@ export function learningProposalsQueryOptions(agentId?: string) {
     queryFn: async (): Promise<LearningProposals> =>
       (
         await client(`/api/admin/learning/proposals${forBot(agentId)}`, {
-          fallback: "Couldn't load proposed skills. Try again.",
+          fallback: t(
+            "Impossible de charger les compétences proposées. Réessayez.",
+            "Couldn't load proposed skills. Try again.",
+          ),
         })
       ).json(),
   });
@@ -158,7 +189,12 @@ export function learningProposalQueryOptions(
       client(
         `/api/admin/learning/proposals/${encodeURIComponent(proposalId)}${forBot(agentId)}`,
         "proposal",
-        { fallback: "Couldn't load this skill. Try again." },
+        {
+          fallback: t(
+            "Impossible de charger cette compétence. Réessayez.",
+            "Couldn't load this skill. Try again.",
+          ),
+        },
       ),
   });
 }
@@ -174,7 +210,10 @@ export function learningRunsQueryOptions(agentId?: string) {
     }> =>
       (
         await client(`/api/admin/learning/runs${forBot(agentId)}`, {
-          fallback: "Couldn't load analysis runs. Try again.",
+          fallback: t(
+            "Impossible de charger les analyses. Réessayez.",
+            "Couldn't load analysis runs. Try again.",
+          ),
         })
       ).json(),
   });
@@ -191,7 +230,10 @@ export function learnedSkillsQueryOptions(agentId?: string) {
     }> =>
       (
         await client(`/api/admin/learning/skills${forBot(agentId)}`, {
-          fallback: "Couldn't load published skills. Try again.",
+          fallback: t(
+            "Impossible de charger les compétences publiées. Réessayez.",
+            "Couldn't load published skills. Try again.",
+          ),
         })
       ).json(),
   });
@@ -225,7 +267,10 @@ export function learnedSkillQueryOptions(
     retry: false,
     queryFn: (): Promise<LearnedSkillDetail> =>
       client(learnedSkillPath(source, name), "skill", {
-        fallback: "Couldn't load this skill. Try again.",
+        fallback: t(
+          "Impossible de charger cette compétence. Réessayez.",
+          "Couldn't load this skill. Try again.",
+        ),
       }),
   });
 }
@@ -247,7 +292,10 @@ export function personalReviewQueryOptions() {
     queryFn: async (): Promise<PersonalReview> =>
       (
         await client("/api/settings/learning/review", {
-          fallback: "Couldn't load your skills to review. Reload the page.",
+          fallback: t(
+            "Impossible de charger vos compétences à examiner. Rechargez la page.",
+            "Couldn't load your skills to review. Reload the page.",
+          ),
         })
       ).json(),
   });
@@ -265,7 +313,12 @@ export function personalProposalQueryOptions(
       client(
         `/api/settings/learning/proposals/${encodeURIComponent(proposalId)}?container=${encodeURIComponent(container)}`,
         "proposal",
-        { fallback: "Couldn't load this skill. Try again." },
+        {
+          fallback: t(
+            "Impossible de charger cette compétence. Réessayez.",
+            "Couldn't load this skill. Try again.",
+          ),
+        },
       ),
   });
 }
@@ -278,7 +331,10 @@ export function peopleProposalsQueryOptions() {
     queryFn: async (): Promise<PeopleProposals> =>
       (
         await client("/api/admin/learning/people/proposals", {
-          fallback: "Couldn't load people's skills to review. Try again.",
+          fallback: t(
+            "Impossible de charger les compétences des agents à examiner. Réessayez.",
+            "Couldn't load people's skills to review. Try again.",
+          ),
         })
       ).json(),
   });
@@ -293,7 +349,12 @@ export function personProposalQueryOptions(userId: string, proposalId: string) {
       client(
         `/api/admin/learning/people/${encodeURIComponent(userId)}/proposals/${encodeURIComponent(proposalId)}`,
         "proposal",
-        { fallback: "Couldn't load this skill. Try again." },
+        {
+          fallback: t(
+            "Impossible de charger cette compétence. Réessayez.",
+            "Couldn't load this skill. Try again.",
+          ),
+        },
       ),
   });
 }
@@ -305,7 +366,10 @@ export function sharingRequestsQueryOptions() {
     retry: false,
     queryFn: (): Promise<SharingRequest[]> =>
       client("/api/admin/learning/sharing-requests", "requests", {
-        fallback: "Couldn't load sharing requests. Try again.",
+        fallback: t(
+          "Impossible de charger les demandes de partage. Réessayez.",
+          "Couldn't load sharing requests. Try again.",
+        ),
       }),
   });
 }
@@ -327,7 +391,12 @@ export function recordingSkillsQueryOptions(
       (
         await client(
           `/api/settings/learning/recording-skills?title=${encodeURIComponent(title)}&since=${since}`,
-          { fallback: "Couldn't read your skills just now. Try again." },
+          {
+            fallback: t(
+              "Impossible de lire vos compétences pour le moment. Réessayez.",
+              "Couldn't read your skills just now. Try again.",
+            ),
+          },
         )
       ).json(),
   });

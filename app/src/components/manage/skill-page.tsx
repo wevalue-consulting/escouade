@@ -36,6 +36,7 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { grantRoster } from "@/lib/agents/grant-roster";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
 import {
   removeSkillMutationOptions,
@@ -72,7 +73,7 @@ export function SkillPage({ slug }: { slug: string }) {
   const saveSkill = useMutation(saveSkillMutationOptions(queryClient));
   const removeSkill = useMutation(removeSkillMutationOptions(queryClient));
 
-  const back = { label: "Skills", linkProps: paths.skills() };
+  const back = { label: t("Compétences", "Skills"), linkProps: paths.skills() };
   const skill = plugins.data?.skills.find(
     (candidate) => candidate.slug === slug,
   );
@@ -80,7 +81,7 @@ export function SkillPage({ slug }: { slug: string }) {
   /* Nothing rather than a placeholder, so no sentence asserts anything while the fetch is open. */
   if (plugins.isPending) {
     return (
-      <PageShell backButton={back} title="Skill">
+      <PageShell backButton={back} title={t("Compétence", "Skill")}>
         {null}
       </PageShell>
     );
@@ -89,9 +90,12 @@ export function SkillPage({ slug }: { slug: string }) {
   /* A list that could not be read is not a missing skill: `isPending` goes false on a failure too. */
   if (!plugins.data) {
     return (
-      <PageShell backButton={back} title="Skill">
+      <PageShell backButton={back} title={t("Compétence", "Skill")}>
         <p className="text-destructive text-sm" role="alert">
-          Couldn't load this skill. Reload the page.
+          {t(
+            "Impossible de charger cette compétence. Rechargez la page.",
+            "Couldn't load this skill. Reload the page.",
+          )}
         </p>
       </PageShell>
     );
@@ -99,9 +103,15 @@ export function SkillPage({ slug }: { slug: string }) {
 
   if (!skill) {
     return (
-      <PageShell backButton={back} title="Skill">
-        <PageEmpty icon={IconFileOff} title="Skill not found">
-          It may have been deleted. Go back to Skills to see the ones there are.
+      <PageShell backButton={back} title={t("Compétence", "Skill")}>
+        <PageEmpty
+          icon={IconFileOff}
+          title={t("Compétence introuvable", "Skill not found")}
+        >
+          {t(
+            "Elle a peut-être été supprimée. Revenez aux compétences pour voir celles qui existent.",
+            "It may have been deleted. Go back to Skills to see the ones there are.",
+          )}
         </PageEmpty>
       </PageShell>
     );
@@ -128,15 +138,28 @@ export function SkillPage({ slug }: { slug: string }) {
       <PageSection
         description={
           <>
-            Bots with their switch on offer {skill.title} when someone types{" "}
-            <code>/</code>. It takes effect at once.
+            {t(
+              `Les collègues IA dont l'interrupteur est activé proposent ${skill.title} quand quelqu'un tape`,
+              `Bots with their switch on offer ${skill.title} when someone types`,
+            )}{" "}
+            <code>/</code>
+            {t(
+              ". Le changement s'applique aussitôt.",
+              ". It takes effect at once.",
+            )}
           </>
         }
-        title="Bots"
+        title={t("Collègues IA", "Bots")}
       >
         {bots.length === 0 ? (
-          <PageEmpty icon={IconBolt} title="No Bots yet">
-            Create a Bot to offer this skill.
+          <PageEmpty
+            icon={IconBolt}
+            title={t("Aucun collègue IA pour l'instant", "No Bots yet")}
+          >
+            {t(
+              "Créez un collègue IA pour proposer cette compétence.",
+              "Create a Bot to offer this skill.",
+            )}
           </PageEmpty>
         ) : (
           <PageRows>
@@ -148,10 +171,18 @@ export function SkillPage({ slug }: { slug: string }) {
                     <ItemContent>
                       <ItemTitle>{bot.name}</ItemTitle>
                       <ItemDescription>
-                        {bot.hidden ? "Hidden from your roster. " : ""}
+                        {bot.hidden
+                          ? t(
+                              "Masqué de votre liste. ",
+                              "Hidden from your roster. ",
+                            )
+                          : ""}
                         {held
-                          ? "Offers this skill."
-                          : "Doesn't offer this skill."}
+                          ? t("Propose cette compétence.", "Offers this skill.")
+                          : t(
+                              "Ne propose pas cette compétence.",
+                              "Doesn't offer this skill.",
+                            )}
                       </ItemDescription>
                     </ItemContent>
                     <ItemActions>
@@ -161,7 +192,10 @@ export function SkillPage({ slug }: { slug: string }) {
                        * not freeze the rest of the list.
                        */}
                       <Switch
-                        aria-label={`${bot.name} offers ${skill.title}`}
+                        aria-label={t(
+                          `${bot.name} propose ${skill.title}`,
+                          `${bot.name} offers ${skill.title}`,
+                        )}
                         checked={held}
                         disabled={
                           setGrant.isPending &&
@@ -203,14 +237,17 @@ export function SkillPage({ slug }: { slug: string }) {
         key={`${skill.title}\u0000${skill.summary}\u0000${skill.instructions}`}
         onSubmit={async (values) => {
           await saveSkill.mutateAsync({ ...values, global: true });
-          toast.add({ title: "Skill saved", type: "success" });
+          toast.add({
+            title: t("Compétence enregistrée", "Skill saved"),
+            type: "success",
+          });
         }}
         slugLocked
-        submitLabel="Save changes"
+        submitLabel={t("Enregistrer les modifications", "Save changes")}
       />
 
       {/* A row that opens the confirmation, as deleting a Bot is on its own page. */}
-      <PageSection title="Manage">
+      <PageSection title={t("Gérer", "Manage")}>
         <PageRows>
           <Item
             render={<button onClick={() => setRemoving(true)} type="button" />}
@@ -220,10 +257,12 @@ export function SkillPage({ slug }: { slug: string }) {
               <IconTrash />
             </ItemMedia>
             <ItemContent>
-              <ItemTitle>Delete</ItemTitle>
+              <ItemTitle>{t("Supprimer", "Delete")}</ItemTitle>
               <ItemDescription>
-                People can't run it any more, and no Bot offers it. You can't
-                undo this.
+                {t(
+                  "Plus personne ne pourra la lancer, et aucun collègue IA ne la proposera. Cette action est définitive.",
+                  "People can't run it any more, and no Bot offers it. You can't undo this.",
+                )}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
@@ -236,10 +275,14 @@ export function SkillPage({ slug }: { slug: string }) {
       <Dialog onOpenChange={setRemoving} open={removing}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete {skill.title}?</DialogTitle>
+            <DialogTitle>
+              {t(`Supprimer ${skill.title} ?`, `Delete ${skill.title}?`)}
+            </DialogTitle>
             <DialogDescription>
-              People can't run it any more, and no Bot offers it. You can't undo
-              this.
+              {t(
+                "Plus personne ne pourra la lancer, et aucun collègue IA ne la proposera. Cette action est définitive.",
+                "People can't run it any more, and no Bot offers it. You can't undo this.",
+              )}
             </DialogDescription>
           </DialogHeader>
           {removeSkill.error ? (
@@ -253,7 +296,7 @@ export function SkillPage({ slug }: { slug: string }) {
               size="sm"
               variant="ghost"
             >
-              Cancel
+              {t("Annuler", "Cancel")}
             </Button>
             <Button
               disabled={removeSkill.isPending}
@@ -265,7 +308,9 @@ export function SkillPage({ slug }: { slug: string }) {
               size="sm"
               variant="destructive"
             >
-              {removeSkill.isPending ? "Deleting…" : "Delete"}
+              {removeSkill.isPending
+                ? t("Suppression…", "Deleting…")
+                : t("Supprimer", "Delete")}
             </Button>
           </DialogFooter>
         </DialogContent>

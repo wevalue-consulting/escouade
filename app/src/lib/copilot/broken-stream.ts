@@ -1,3 +1,5 @@
+import { t } from "@/lib/i18n";
+
 /**
  * A run whose live stream reached this browser out of shape, while the run itself went fine.
  *
@@ -37,5 +39,7 @@ export function isBrokenStream(error: unknown): boolean {
 }
 
 /** Said when the turn could not be read back or carried on: never silence. */
-export const STREAM_BROKE =
-  "Part of this answer didn't come through. Open the conversation again, or ask the Bot to carry on.";
+export const STREAM_BROKE = t(
+  "Une partie de cette réponse n'est pas arrivée. Rouvrez la conversation, ou demandez au collègue IA de continuer.",
+  "Part of this answer didn't come through. Open the conversation again, or ask the Bot to carry on.",
+);

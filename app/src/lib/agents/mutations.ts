@@ -1,6 +1,7 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { channelKeys } from "@/lib/channels/queries";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import {
   type AgentProfile,
   type AgentVisibility,
@@ -30,7 +31,10 @@ export type AgentInput = {
 };
 
 /** The sentence for every write here, since they all fail the same way to a reader. */
-const FALLBACK = "Couldn't save that change to the Bot.";
+const FALLBACK = t(
+  "La modification du collègue IA n'a pas été enregistrée.",
+  "Couldn't save that change to the Bot.",
+);
 
 /** Server-derived fields are invalidated instead of patched by hand. */
 function invalidateAgents(queryClient: QueryClient) {

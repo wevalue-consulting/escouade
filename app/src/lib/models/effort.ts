@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import type { ConversationModel, ModelCatalogue, ModelOption } from "./queries";
 
 /**
@@ -10,13 +11,13 @@ import type { ConversationModel, ModelCatalogue, ModelOption } from "./queries";
 export type ModelPick = { model: string; effort: string | null };
 
 const EFFORT_LABELS: Record<string, string> = {
-  none: "None",
-  minimal: "Minimal",
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "Extra high",
-  max: "Max",
+  none: t("Aucun", "None"),
+  minimal: t("Minimal", "Minimal"),
+  low: t("Faible", "Low"),
+  medium: t("Moyen", "Medium"),
+  high: t("Élevé", "High"),
+  xhigh: t("Très élevé", "Extra high"),
+  max: t("Maximal", "Max"),
 };
 
 /** An effort as a person reads it. One the list does not know is shown as given, capitalised. */

@@ -5,9 +5,13 @@ import type {
 } from "@openbot/shared/learning";
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { learningKeys } from "./queries";
 
-const FALLBACK = "Couldn't save your Learning settings. Try again.";
+const FALLBACK = t(
+  "Impossible d'enregistrer vos paramètres d'apprentissage. Réessayez.",
+  "Couldn't save your Learning settings. Try again.",
+);
 
 /** Who else's Bots use your Skills: only yours, everyone's, or the ones you open. */
 export function setLearningSharingModeMutationOptions(
@@ -59,7 +63,10 @@ export function reviewLearningProposalMutationOptions(
         {
           method: "POST",
           body: {},
-          fallback: "Couldn't save your decision. Try again.",
+          fallback: t(
+            "Impossible d'enregistrer votre décision. Réessayez.",
+            "Couldn't save your decision. Try again.",
+          ),
         },
       ),
     onSuccess: () =>
@@ -77,7 +84,10 @@ export function startLearningRunMutationOptions(queryClient: QueryClient) {
         {
           method: "POST",
           body: {},
-          fallback: "Couldn't start Learning. Try again.",
+          fallback: t(
+            "Impossible de lancer l'apprentissage. Réessayez.",
+            "Couldn't start Learning. Try again.",
+          ),
         },
       ),
     onSuccess: () =>
@@ -101,7 +111,10 @@ export function reviewPersonalProposalMutationOptions(
         {
           method: "POST",
           body: {},
-          fallback: "Couldn't save your decision. Try again.",
+          fallback: t(
+            "Impossible d'enregistrer votre décision. Réessayez.",
+            "Couldn't save your decision. Try again.",
+          ),
         },
       ),
     onSuccess: () =>
@@ -121,7 +134,10 @@ export function startPersonalLearningRunMutationOptions(
         {
           method: "POST",
           body: {},
-          fallback: "Couldn't start Learning. Try again.",
+          fallback: t(
+            "Impossible de lancer l'apprentissage. Réessayez.",
+            "Couldn't start Learning. Try again.",
+          ),
         },
       ),
     onSuccess: () =>
@@ -143,7 +159,10 @@ export function reviewPersonProposalMutationOptions(queryClient: QueryClient) {
         {
           method: "POST",
           body: {},
-          fallback: "Couldn't save your decision. Try again.",
+          fallback: t(
+            "Impossible d'enregistrer votre décision. Réessayez.",
+            "Couldn't save your decision. Try again.",
+          ),
         },
       ),
     onSuccess: () =>
@@ -160,7 +179,10 @@ export function requestSkillSharingMutationOptions(queryClient: QueryClient) {
         {
           method: "POST",
           body: {},
-          fallback: "Couldn't send your request. Try again.",
+          fallback: t(
+            "Impossible d'envoyer votre demande. Réessayez.",
+            "Couldn't send your request. Try again.",
+          ),
         },
       );
     },
@@ -184,7 +206,10 @@ export function decideSharingMutationOptions(queryClient: QueryClient) {
         {
           method: "POST",
           body: { requestedAt: variables.requestedAt },
-          fallback: "Couldn't save your decision. Try again.",
+          fallback: t(
+            "Impossible d'enregistrer votre décision. Réessayez.",
+            "Couldn't save your decision. Try again.",
+          ),
         },
       ),
     onSuccess: () =>
@@ -203,7 +228,10 @@ export function savePersonalReviewMutationOptions(queryClient: QueryClient) {
       client("/api/admin/learning/personal-review", "settings", {
         method: "PUT",
         body: { personalReview },
-        fallback: "Couldn't save who approves. Try again.",
+        fallback: t(
+          "Impossible d'enregistrer qui valide. Réessayez.",
+          "Couldn't save who approves. Try again.",
+        ),
       }),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: learningKeys.all }),
@@ -217,7 +245,10 @@ export function saveAutoApproveMutationOptions(queryClient: QueryClient) {
       client("/api/settings/learning/auto-approve", {
         method: "PUT",
         body: { autoApprove },
-        fallback: "Couldn't save automatic approval. Try again.",
+        fallback: t(
+          "Impossible d'enregistrer la validation automatique. Réessayez.",
+          "Couldn't save automatic approval. Try again.",
+        ),
       }).then((response) => response.json()),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: learningKeys.all }),

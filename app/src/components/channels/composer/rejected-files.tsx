@@ -1,5 +1,5 @@
 import { IconX } from "@tabler/icons-react";
-
+import { t } from "@/lib/i18n";
 import { Collapse } from "./collapse";
 
 /**
@@ -72,7 +72,9 @@ export function RejectedFiles({
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             {rejected.map((file) => (
               <p className="text-destructive text-sm" key={file.id}>
-                <span className="font-medium">{file.name}</span>: {file.reason}
+                <span className="font-medium">{file.name}</span>
+                {t(" : ", ": ")}
+                {file.reason}
               </p>
             ))}
           </div>
@@ -84,8 +86,11 @@ export function RejectedFiles({
           <button
             aria-label={
               rejected.length === 1
-                ? "Dismiss this refusal"
-                : `Dismiss these ${rejected.length} refusals`
+                ? t("Masquer ce refus", "Dismiss this refusal")
+                : t(
+                    `Masquer ces ${rejected.length} refus`,
+                    `Dismiss these ${rejected.length} refusals`,
+                  )
             }
             className="-m-1 shrink-0 rounded p-1 text-destructive/70 transition-colors hover:text-destructive"
             onClick={onDismiss}

@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { t } from "@/lib/i18n";
 import { connectAccountMutationOptions } from "@/lib/plugins/mutations";
 import { pluginKeys } from "@/lib/plugins/queries";
 
@@ -200,7 +201,10 @@ export function useConnectInNewTab() {
     error: connect.isError
       ? connect.error instanceof Error
         ? connect.error.message
-        : "Couldn't connect that account."
+        : t(
+            "Impossible de connecter ce compte.",
+            "Couldn't connect that account.",
+          )
       : null,
   };
 }

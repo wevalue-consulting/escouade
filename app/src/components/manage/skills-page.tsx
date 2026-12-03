@@ -21,6 +21,7 @@ import { grantRoster } from "@/lib/agents/grant-roster";
 import { grantSummary } from "@/lib/agents/grant-summary";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
 import { pluginsPageQueryOptions } from "@/lib/plugins/queries";
 
@@ -54,7 +55,7 @@ export function SkillsPage() {
       variant={size === "lg" ? "default" : "outline"}
     >
       <IconPlus />
-      New skill
+      {t("Nouvelle compétence", "New skill")}
     </Button>
   );
 
@@ -63,27 +64,42 @@ export function SkillsPage() {
       action={newSkill("lg")}
       description={
         personal
-          ? "Write instructions your Bots follow when you pick a skill from the / menu. A skill only uses what a Bot can already do."
-          : "Write instructions a Bot follows when someone picks a skill from the / menu. A skill only uses what a Bot can already do, and you choose which Bots offer it."
+          ? t(
+              "Rédigez les consignes que vos collègues IA suivent quand vous choisissez une compétence dans le menu /. Une compétence n'utilise que ce qu'un collègue IA sait déjà faire.",
+              "Write instructions your Bots follow when you pick a skill from the / menu. A skill only uses what a Bot can already do.",
+            )
+          : t(
+              "Rédigez les consignes qu'un collègue IA suit quand quelqu'un choisit une compétence dans le menu /. Une compétence n'utilise que ce qu'un collègue IA sait déjà faire, et vous choisissez les collègues IA qui la proposent.",
+              "Write instructions a Bot follows when someone picks a skill from the / menu. A skill only uses what a Bot can already do, and you choose which Bots offer it.",
+            )
       }
-      title="Skills"
+      title={t("Compétences", "Skills")}
     >
       {/* One section, so no title: the page title already names it. */}
       <PageSection>
         {/* A read that failed says so; `isPending` goes false on it too, and it is not "none". */}
         {plugins.isPending ? null : !plugins.data ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            Couldn't load skills. Reload the page.
+            {t(
+              "Impossible de charger les compétences. Rechargez la page.",
+              "Couldn't load skills. Reload the page.",
+            )}
           </p>
         ) : skills.length === 0 ? (
           <PageEmpty
             action={newSkill("sm")}
             icon={IconFileText}
-            title="No skills yet"
+            title={t("Aucune compétence pour l'instant", "No skills yet")}
           >
             {personal
-              ? "Write one. Your Bots offer it as soon as you save."
-              : "Write one, then choose which Bots offer it."}
+              ? t(
+                  "Rédigez-en une. Vos collègues IA la proposent dès l'enregistrement.",
+                  "Write one. Your Bots offer it as soon as you save.",
+                )
+              : t(
+                  "Rédigez-en une, puis choisissez les collègues IA qui la proposent.",
+                  "Write one, then choose which Bots offer it.",
+                )}
           </PageEmpty>
         ) : (
           <PageRows>

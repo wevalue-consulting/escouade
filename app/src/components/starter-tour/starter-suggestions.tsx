@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 import {
   INTERACTIVE_STARTER,
@@ -57,8 +58,14 @@ function StarterSuggestionChoices({ onSelect, disabled = false }: Props) {
     ) {
       setError(
         capabilities.isPending
-          ? "Still checking whether interactive answers are available. Try again in a moment."
-          : "Interactive answers are disabled for this installation. Try another starter task.",
+          ? t(
+              "Vérification en cours de la disponibilité des réponses interactives. Réessayez dans un instant.",
+              "Still checking whether interactive answers are available. Try again in a moment.",
+            )
+          : t(
+              "Les réponses interactives sont désactivées sur cette installation. Essayez une autre tâche de démarrage.",
+              "Interactive answers are disabled for this installation. Try another starter task.",
+            ),
       );
       return;
     }
@@ -70,7 +77,10 @@ function StarterSuggestionChoices({ onSelect, disabled = false }: Props) {
       setError(
         caught instanceof Error
           ? caught.message
-          : "Couldn't start that task. Try again.",
+          : t(
+              "Cette tâche n'a pas pu démarrer. Réessayez.",
+              "Couldn't start that task. Try again.",
+            ),
       );
     } finally {
       sendingRef.current = false;
@@ -87,7 +97,7 @@ function StarterSuggestionChoices({ onSelect, disabled = false }: Props) {
      * read as the row sitting on the composer.
      */
     <section
-      aria-label="Starter tasks"
+      aria-label={t("Tâches de démarrage", "Starter tasks")}
       className="relative mb-3 w-full max-w-2xl px-3 [&>div]:gap-1 [&>div]:bg-transparent"
     >
       <CopilotChatSuggestionView

@@ -1,5 +1,6 @@
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import type { ChannelWork } from "@/lib/channels/queries";
+import { t } from "@/lib/i18n";
 import { ProgressRow } from "./progress-row";
 
 /** A Bot as this person knows it: its name and the seed its avatar is drawn from. */
@@ -38,7 +39,7 @@ export function ChannelWorkRows({
             // the same face every time.
             media={
               <AbstractAvatar
-                name={name ?? "Bot"}
+                name={name ?? t("Collègue IA", "Bot")}
                 seed={known?.avatarSeed ?? entry.botId}
                 size={20}
               />
@@ -52,7 +53,14 @@ export function ChannelWorkRows({
 
 function labelFor(entry: ChannelWork, name: string | null): string {
   if (entry.kind === "handoff") {
-    return name ? `Asking ${name}…` : "Asking another Bot…";
+    return name
+      ? t(`Question posée à ${name}…`, `Asking ${name}…`)
+      : t("Question posée à un autre collègue IA…", "Asking another Bot…");
   }
-  return name ? `${name} is running a routine…` : "A routine is running…";
+  return name
+    ? t(
+        `${name} exécute une tâche programmée…`,
+        `${name} is running a routine…`,
+      )
+    : t("Une tâche programmée est en cours…", "A routine is running…");
 }

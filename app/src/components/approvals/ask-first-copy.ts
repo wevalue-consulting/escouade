@@ -1,5 +1,6 @@
+import { t } from "@/lib/i18n";
 /*
- * The words for what always asks and for the "Extra vigilant" switch, shared by
+ * The words for what always asks and for the t("Vigilance renforcée", "Extra vigilant") switch, shared by
  * onboarding's Welcome and Settings → Approvals so the two never say different things.
  *
  * Each sentence is what server/src/approvals/policy.ts does:
@@ -13,8 +14,10 @@
  *   asks, so deleting a file there asks only when the switch, Auto-review or a rule says so.
  */
 
-export const ALWAYS_ASKS =
-  "Bots ask for your approval before deleting, sending, sharing, posting, or paying in your apps or on websites. You can allow each one once, for a conversation, or always.";
+export const ALWAYS_ASKS = t(
+  "Les collègues IA vous demandent de valider avant de supprimer, d'envoyer, de partager, de publier ou de payer dans vos applications ou sur des sites web. Vous pouvez autoriser chaque action une fois, pour une conversation, ou toujours.",
+  "Bots ask for your approval before deleting, sending, sharing, posting, or paying in your apps or on websites. You can allow each one once, for a conversation, or always.",
+);
 
 /**
  * What asks with the switch off, said once on onboarding's Welcome, where the switch is offered: the
@@ -22,13 +25,19 @@ export const ALWAYS_ASKS =
  * conversation, or always. "In your apps or on websites" stays, because a Bot deleting a file in its
  * own workspace does not ask.
  */
-export const ALWAYS_ASKS_SHORT =
-  "Bots ask before they delete, send, share, post, or pay in your apps or on websites.";
+export const ALWAYS_ASKS_SHORT = t(
+  "Les collègues IA demandent avant de supprimer, d'envoyer, de partager, de publier ou de payer dans vos applications ou sur des sites web.",
+  "Bots ask before they delete, send, share, post, or pay in your apps or on websites.",
+);
 
-export const HANDED_TO_YOU =
-  "Bots leave changing a password on a website for you to do yourself.";
+export const HANDED_TO_YOU = t(
+  "Les collègues IA vous laissent changer vous-même un mot de passe sur un site web.",
+  "Bots leave changing a password on a website for you to do yourself.",
+);
 
-export const ASK_FIRST_TITLE = "Extra vigilant";
+export const ASK_FIRST_TITLE = t("Vigilance renforcée", "Extra vigilant");
 
-export const ASK_FIRST_DESCRIPTION =
-  "Require your approval for every change to your apps, websites, and files, including routine edits and updates.";
+export const ASK_FIRST_DESCRIPTION = t(
+  "Exiger votre validation pour chaque modification de vos applications, sites web et fichiers, y compris les retouches et mises à jour courantes.",
+  "Require your approval for every change to your apps, websites, and files, including routine edits and updates.",
+);

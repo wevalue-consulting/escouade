@@ -1,6 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { AuditEvent } from "@/components/audit/audit-cells";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 export const auditKeys = {
   all: ["audit-events"] as const,
@@ -29,7 +30,10 @@ export function auditVocabularyQueryOptions() {
     queryFn: async (): Promise<AuditVocabulary> =>
       (
         await client("/api/admin/audit-events/vocabulary", {
-          fallback: "Couldn't load the filters",
+          fallback: t(
+            "Impossible de charger les filtres",
+            "Couldn't load the filters",
+          ),
         })
       ).json(),
   });
@@ -59,7 +63,12 @@ export function auditEventsQueryOptions(search = "") {
         : "";
       const response = await client(
         `/api/admin/audit-events${search}${cursor}`,
-        { fallback: "Could not load audit events" },
+        {
+          fallback: t(
+            "Impossible de charger les événements du registre",
+            "Could not load audit events",
+          ),
+        },
       );
       return response.json();
     },

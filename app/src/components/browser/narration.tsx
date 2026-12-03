@@ -20,6 +20,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { NarrationProblem } from "@/lib/browser/narration";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { NarrationChoice } from "./narration-choice";
 import { useMicrophone } from "./use-microphone";
@@ -30,15 +31,25 @@ import type { NarrationControls } from "./use-narration";
  * recording runs and narration hears the person; on with nothing to capture yet (before Record, or while it starts),
  * it says only that it is on.
  */
-export const NARRATION_CAPTURING =
-  "Narration is on. We're capturing your voice.";
-export const NARRATION_ON = "Narration is on.";
-export const NARRATION_OFF = "Narration is off.";
+export const NARRATION_CAPTURING = t(
+  "Commentaire vocal activé. Votre voix est captée.",
+  "Narration is on. We're capturing your voice.",
+);
+export const NARRATION_ON = t("Commentaire vocal activé.", "Narration is on.");
+export const NARRATION_OFF = t(
+  "Commentaire vocal désactivé.",
+  "Narration is off.",
+);
 /** What narration is for, beside its switch in Record's popover. */
-export const NARRATION_EXPLAINED =
-  "Talk out loud while you do the task to explain your thinking. What you say becomes part of what your Bots learn.";
+export const NARRATION_EXPLAINED = t(
+  "Parlez à voix haute pendant la tâche pour expliquer votre raisonnement. Ce que vous dites fait partie de ce qu'apprennent vos collègues IA.",
+  "Talk out loud while you do the task to explain your thinking. What you say becomes part of what your Bots learn.",
+);
 /** Said wherever narration is, on a computer with no microphone: before a recording too, so nobody narrates to nothing. */
-export const NARRATION_NO_MICROPHONE = "No microphone found. Narration is off.";
+export const NARRATION_NO_MICROPHONE = t(
+  "Aucun micro trouvé. Commentaire vocal désactivé.",
+  "No microphone found. Narration is off.",
+);
 
 /** Narration that cannot hear the person is simply off. */
 export function narrationProblemSentence(
@@ -89,7 +100,7 @@ export function NativeNarrationRow({
           {on ? <IconMicrophone /> : <IconMicrophoneOff />}
         </ItemMedia>
         <ItemContent>
-          <ItemTitle>Narration</ItemTitle>
+          <ItemTitle>{t("Commentaire vocal", "Narration")}</ItemTitle>
           <ItemDescription className="line-clamp-none">
             {noMicrophone
               ? NARRATION_NO_MICROPHONE
@@ -100,7 +111,7 @@ export function NativeNarrationRow({
         </ItemContent>
         <ItemActions>
           <Switch
-            aria-label="Narration"
+            aria-label={t("Commentaire vocal", "Narration")}
             checked={on}
             disabled={!known || noMicrophone}
             onCheckedChange={choice.choose}
@@ -116,7 +127,7 @@ export function NativeNarrationRow({
         {hearing ? <IconMicrophone /> : <IconMicrophoneOff />}
       </ItemMedia>
       <ItemContent>
-        <ItemTitle>Narration</ItemTitle>
+        <ItemTitle>{t("Commentaire vocal", "Narration")}</ItemTitle>
         <ItemDescription className="line-clamp-none">
           {voice === "listening" ? (
             <span className="inline-flex items-center gap-1.5">
@@ -178,12 +189,12 @@ export function NarrationSwitch({
             aria-hidden="true"
             className="size-1.5 shrink-0 rounded-full bg-emerald-500 motion-safe:animate-pulse"
           />
-          Listening
+          {t("À l'écoute", "Listening")}
         </span>
       ) : null}
       <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
       <label htmlFor={id} id={labelId} className="text-muted-foreground">
-        Narration
+        {t("Commentaire vocal", "Narration")}
       </label>
       {/*
         What narration is for, on hover or focus, where the choice is made (Record's popover). Not while recording:
@@ -195,7 +206,10 @@ export function NarrationSwitch({
           <TooltipTrigger
             render={
               <button
-                aria-label="About narration"
+                aria-label={t(
+                  "À propos du commentaire vocal",
+                  "About narration",
+                )}
                 className="-ml-1 flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 type="button"
               />
@@ -313,7 +327,9 @@ export function NarrationRow({
         )}
       </ItemMedia>
       <ItemContent>
-        <ItemTitle id={labelId}>Narration</ItemTitle>
+        <ItemTitle id={labelId}>
+          {t("Commentaire vocal", "Narration")}
+        </ItemTitle>
         <ItemDescription className="line-clamp-none" role="status">
           {listening ? (
             <span className="inline-flex items-center gap-1.5">

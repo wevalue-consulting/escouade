@@ -7,6 +7,7 @@ import {
 } from "@openbot/shared/recorder-page";
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import {
   connectRefusalSentence,
   sendConnectCode,
@@ -21,7 +22,10 @@ export function revokeRecorderConnectionMutationOptions(
     mutationFn: async (connectionId: string): Promise<void> => {
       await client(recorderPaths.connection(connectionId), {
         method: "DELETE",
-        fallback: "Couldn't disconnect this browser.",
+        fallback: t(
+          "Impossible de déconnecter ce navigateur.",
+          "Couldn't disconnect this browser.",
+        ),
       });
     },
     onSuccess: () =>
@@ -35,7 +39,10 @@ export async function mintRecorderConnectCode(): Promise<ConnectCodeResponse> {
     await client(recorderPaths.connectCodes, {
       method: "POST",
       body: { via: "web" },
-      fallback: "Couldn't start connecting this browser.",
+      fallback: t(
+        "Impossible de commencer la connexion de ce navigateur.",
+        "Couldn't start connecting this browser.",
+      ),
     })
   ).json();
 }
@@ -70,7 +77,10 @@ export function connectRecorderHereMutationOptions(queryClient: QueryClient) {
 }
 
 /** What the Browser button says when the Recorder it asked did not answer at all. */
-const UNANSWERED = "The OpenBot Recorder didn't answer. Try again.";
+const UNANSWERED = t(
+  "L'Enregistreur d'Escouade n'a pas répondu. Réessayez.",
+  "The OpenBot Recorder didn't answer. Try again.",
+);
 
 /** `openbot.record` or `openbot.stop`, with the Recorder's refusal thrown in its own sentence. */
 async function askRecorderHere(

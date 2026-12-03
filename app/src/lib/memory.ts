@@ -4,6 +4,7 @@ import {
   queryOptions,
 } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 export type MemoryRecord = {
   id: string;
   content: string;
@@ -44,14 +45,22 @@ export const memoriesQueryOptions = () =>
   queryOptions({
     queryKey: memoryKeys.all,
     queryFn: (): Promise<MemoryRecord[]> =>
-      client("/api/memory", "memories", { fallback: "Could not load memory" }),
+      client("/api/memory", "memories", {
+        fallback: t(
+          "Impossible de charger la mémoire",
+          "Could not load memory",
+        ),
+      }),
   });
 export const memorySourcesQueryOptions = () =>
   queryOptions({
     queryKey: memoryKeys.sources,
     queryFn: (): Promise<MemorySource[]> =>
       client("/api/memory/sources", "sources", {
-        fallback: "Could not load memory sources",
+        fallback: t(
+          "Impossible de charger les sources de la mémoire",
+          "Could not load memory sources",
+        ),
       }),
     refetchInterval: 15_000,
   });
@@ -63,14 +72,22 @@ export const availableMemorySourcesQueryOptions = (id: string) =>
       client(
         `/api/memory/sources/available/${encodeURIComponent(id)}`,
         "tools",
-        { fallback: "Could not load connected app actions" },
+        {
+          fallback: t(
+            "Impossible de charger les actions des applications connectées",
+            "Could not load connected app actions",
+          ),
+        },
       ),
   });
 export const createMemory = (content: string) =>
   client("/api/memory", {
     method: "POST",
     body: { content },
-    fallback: "Could not remember this fact",
+    fallback: t(
+      "Impossible de mémoriser ce fait",
+      "Could not remember this fact",
+    ),
   });
 export const updateMemory = (
   id: string,
@@ -79,12 +96,18 @@ export const updateMemory = (
   client(`/api/memory/${encodeURIComponent(id)}`, {
     method: "PATCH",
     body: input,
-    fallback: "Could not update memory",
+    fallback: t(
+      "Impossible de mettre à jour la mémoire",
+      "Could not update memory",
+    ),
   });
 export const deleteMemory = (id: string) =>
   client(`/api/memory/${encodeURIComponent(id)}`, {
     method: "DELETE",
-    fallback: "Could not forget this memory",
+    fallback: t(
+      "Impossible d'oublier ce souvenir",
+      "Could not forget this memory",
+    ),
   });
 export const addMemorySource = (input: {
   agentId: string;
@@ -95,7 +118,10 @@ export const addMemorySource = (input: {
   client("/api/memory/sources", {
     method: "POST",
     body: input,
-    fallback: "Could not add this source",
+    fallback: t(
+      "Impossible d'ajouter cette source",
+      "Could not add this source",
+    ),
   });
 export const memorySourceAction = (
   id: string,
@@ -109,7 +135,10 @@ export const memorySourceAction = (
       ...(action === "enable" || action === "disable"
         ? { body: { enabled: action === "enable" } }
         : {}),
-      fallback: "Could not change this source",
+      fallback: t(
+        "Impossible de modifier cette source",
+        "Could not change this source",
+      ),
     },
   );
 

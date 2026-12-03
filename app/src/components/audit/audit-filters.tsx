@@ -40,6 +40,7 @@ import {
   REFUSED_EVENT_TYPES,
 } from "@/lib/audit/outcome";
 import type { AuditVocabulary } from "@/lib/audit/queries";
+import { intlLocale, t } from "@/lib/i18n";
 
 /**
  * Admin's filters on the trail, as chips: the one place a filter is set, beside the search.
@@ -63,9 +64,9 @@ export type ChipFilters = AuditFilters & { outcome?: AuditOutcome[] };
 type ChipKey = keyof ChipFilters;
 
 const OUTCOMES: { value: AuditOutcome; label: string }[] = [
-  { value: "allowed", label: "Allowed" },
-  { value: "refused", label: "Blocked" },
-  { value: "did-not-happen", label: "Did not happen" },
+  { value: "allowed", label: t("Autorisé", "Allowed") },
+  { value: "refused", label: t("Refusé", "Blocked") },
+  { value: "did-not-happen", label: t("Non abouti", "Did not happen") },
 ];
 
 const OUTCOME_TYPES: Record<
@@ -135,25 +136,31 @@ export function sameFilters(a: ChipFilters, b: ChipFilters): boolean {
 }
 
 const STARTED_BY: Record<string, string> = {
-  person: "A person",
-  routine: "A routine",
-  handoff: "Another Bot",
-  responsibility: "A goal",
-  memory: "A memory source",
-  deployment: "OpenBot",
+  person: t("Une personne", "A person"),
+  routine: t("Une tâche programmée", "A routine"),
+  handoff: t("Un autre collègue IA", "Another Bot"),
+  responsibility: t("Un objectif", "A goal"),
+  memory: t("Une source de mémoire", "A memory source"),
+  deployment: t("Escouade", "OpenBot"),
 };
 
 /** Groups of event types an admin adds by name, from the lists the saved views are built from. */
 const TYPE_GROUPS: { label: string; types: readonly string[] }[] = [
-  { label: "Blocked", types: REFUSED_EVENT_TYPES },
-  { label: "Did not happen", types: DID_NOT_HAPPEN_EVENT_TYPES },
+  { label: t("Refusé", "Blocked"), types: REFUSED_EVENT_TYPES },
   {
-    label: "App calls",
+    label: t("Non abouti", "Did not happen"),
+    types: DID_NOT_HAPPEN_EVENT_TYPES,
+  },
+  {
+    label: t("Appels d'application", "App calls"),
     types: ["mcp.call_succeeded", "mcp.call_failed", "mcp.call_rejected"],
   },
-  { label: "Computer actions", types: COMPUTER_ACTION_EVENT_TYPES },
   {
-    label: "Approvals",
+    label: t("Actions sur ordinateur", "Computer actions"),
+    types: COMPUTER_ACTION_EVENT_TYPES,
+  },
+  {
+    label: t("Validations", "Approvals"),
     types: [
       "approval.evaluated",
       "approval.person_decided",
@@ -173,7 +180,7 @@ function some(values: string[]): string {
 }
 
 const dateWords = (iso: string) =>
-  new Intl.DateTimeFormat(undefined, {
+  new Intl.DateTimeFormat(intlLocale(), {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -222,13 +229,13 @@ export function chipText(
 ): string {
   switch (key) {
     case "outcome":
-      return `Outcome: ${some((filters.outcome ?? []).map((value) => OUTCOMES.find((entry) => entry.value === value)?.label ?? value))}`;
+      return `${t("Résultat : ", "Outcome: ")}${some((filters.outcome ?? []).map((value) => OUTCOMES.find((entry) => entry.value === value)?.label ?? value))}`;
     case "bot":
-      return `Bot: ${some(botsOf(filters.bot).map((id) => names.labels.bots[id] ?? (names.nameFor(id) || id)))}`;
+      return `${t("Collègue IA : ", "Bot: ")}${some(botsOf(filters.bot).map((id) => names.labels.bots[id] ?? (names.nameFor(id) || id)))}`;
     case "actorUserId":
-      return `Person: ${personName(filters.actorUserId as string, names)}`;
+      return `${t("Personne : ", "Person: ")}${personName(filters.actorUserId as string, names)}`;
     case "initiatorKind":
-      return `Started by: ${some((filters.initiatorKind ?? []).map((kind) => STARTED_BY[kind] ?? kind))}`;
+      return `${t("Lancé par : ", "Started by: ")}${some((filters.initiatorKind ?? []).map((kind) => STARTED_BY[kind] ?? kind))}`;
     case "eventType": {
       const types = filters.eventType ?? [];
       const group = TYPE_GROUPS.find(
@@ -236,22 +243,22 @@ export function chipText(
           entry.types.length === types.length &&
           entry.types.every((type) => types.includes(type)),
       );
-      return `Type: ${group?.label ?? some(types.map(typeWords))}`;
+      return `${t("Type : ", "Type: ")}${group?.label ?? some(types.map(typeWords))}`;
     }
     case "app":
-      return `App: ${some((filters.app ?? []).map((key) => appName(key, names)))}`;
+      return `${t("Application : ", "App: ")}${some((filters.app ?? []).map((key) => appName(key, names)))}`;
     case "tool":
-      return `Tool: ${some((filters.tool ?? []).map(humanise))}`;
+      return `${t("Outil : ", "Tool: ")}${some((filters.tool ?? []).map(humanise))}`;
     case "effect":
-      return `Effect: ${AUDIT_EFFECT_WORDS[filters.effect as AuditEffect] ?? filters.effect}`;
+      return `${t("Effet : ", "Effect: ")}${AUDIT_EFFECT_WORDS[filters.effect as AuditEffect] ?? filters.effect}`;
     case "intent":
-      return `Action: ${some((filters.intent ?? []).map((intent) => AUDIT_INTENT_WORDS[intent] ?? intent))}`;
+      return `${t("Action : ", "Action: ")}${some((filters.intent ?? []).map((intent) => AUDIT_INTENT_WORDS[intent] ?? intent))}`;
     case "rule":
-      return `Rule: ${ruleName(filters.rule as string, names)}`;
+      return `${t("Règle : ", "Rule: ")}${ruleName(filters.rule as string, names)}`;
     case "from":
-      return `After: ${dateWords(filters.from as string)}`;
+      return `${t("Après : ", "After: ")}${dateWords(filters.from as string)}`;
     case "to":
-      return `Before: ${dateWords(filters.to as string)}`;
+      return `${t("Avant : ", "Before: ")}${dateWords(filters.to as string)}`;
   }
 }
 
@@ -331,7 +338,9 @@ function FilterOptions({
   );
   const loading = (
     <DropdownMenuLabel className="font-normal text-muted-foreground">
-      {vocabulary ? "Nothing to choose yet" : "Loading…"}
+      {vocabulary
+        ? t("Rien à choisir pour l'instant", "Nothing to choose yet")
+        : t("Chargement…", "Loading…")}
     </DropdownMenuLabel>
   );
 
@@ -420,18 +429,18 @@ function FilterOptions({
 }
 
 const FILTER_TITLES: Record<ChipKey, string> = {
-  outcome: "Outcome",
-  bot: "Bot",
-  initiatorKind: "Started by",
-  actorUserId: "Person",
-  eventType: "Type",
-  app: "App",
-  tool: "Tool",
-  effect: "Effect",
-  intent: "Action",
-  rule: "Rule",
-  from: "After",
-  to: "Before",
+  outcome: t("Résultat", "Outcome"),
+  bot: t("Collègue IA", "Bot"),
+  initiatorKind: t("Lancé par", "Started by"),
+  actorUserId: t("Personne", "Person"),
+  eventType: t("Type", "Type"),
+  app: t("Application", "App"),
+  tool: t("Outil", "Tool"),
+  effect: t("Effet", "Effect"),
+  intent: t("Action", "Action"),
+  rule: t("Règle", "Rule"),
+  from: t("Après", "After"),
+  to: t("Avant", "Before"),
 };
 
 /** The menu a chip opens: change what it holds, or take it off. */
@@ -451,7 +460,7 @@ function Chip({
   const text = chipText(filterKey, filters, names);
   const remove = (
     <Button
-      aria-label={`Remove ${text}`}
+      aria-label={t(`Retirer ${text}`, `Remove ${text}`)}
       className="-ml-1 rounded-l-none text-muted-foreground hover:text-foreground"
       onClick={() => onChange(without(filters, filterKey))}
       size="icon-sm"
@@ -541,7 +550,9 @@ function DateFilter({
           }}
         >
           <label className="font-medium text-sm" htmlFor={id}>
-            {filterKey === "from" ? "Events after" : "Events before"}
+            {filterKey === "from"
+              ? t("Événements après", "Events after")
+              : t("Événements avant", "Events before")}
           </label>
           <Input
             id={id}
@@ -551,7 +562,7 @@ function DateFilter({
           />
           <div>
             <Button size="sm" type="submit">
-              Apply
+              {t("Appliquer", "Apply")}
             </Button>
           </div>
         </form>
@@ -562,9 +573,9 @@ function DateFilter({
 
 const HOUR = 3_600_000;
 const SINCE: { label: string; hours: number }[] = [
-  { label: "Last 24 hours", hours: 24 },
-  { label: "Last 7 days", hours: 24 * 7 },
-  { label: "Last 30 days", hours: 24 * 30 },
+  { label: t("Dernières 24 heures", "Last 24 hours"), hours: 24 },
+  { label: t("7 derniers jours", "Last 7 days"), hours: 24 * 7 },
+  { label: t("30 derniers jours", "Last 30 days"), hours: 24 * 30 },
 ];
 
 /**
@@ -618,7 +629,7 @@ export function AuditFilterChips({
           }
         >
           <IconCirclePlus />
-          Add filter
+          {t("Ajouter un filtre", "Add filter")}
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-auto min-w-52">
           {addable.map((key) => (
@@ -651,7 +662,9 @@ export function AuditFilterChips({
           ))}
           {!filters.from ? (
             <DropdownMenuSub>
-              <DropdownMenuSubTrigger>Time</DropdownMenuSubTrigger>
+              <DropdownMenuSubTrigger>
+                {t("Période", "Time")}
+              </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-auto min-w-44">
                 {SINCE.map((since) => (
                   <DropdownMenuItem
@@ -681,7 +694,7 @@ export function AuditFilterChips({
           size="sm"
           variant="ghost"
         >
-          Clear filters
+          {t("Effacer les filtres", "Clear filters")}
         </Button>
       ) : null}
     </>

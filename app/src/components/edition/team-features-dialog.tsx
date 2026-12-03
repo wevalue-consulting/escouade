@@ -27,6 +27,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { t } from "@/lib/i18n";
 import type { NavigationItem } from "@/lib/navigation";
 import { BUSINESS_URL } from "@/lib/openbot-for-business";
 import { cn } from "@/lib/utils";
@@ -42,40 +43,97 @@ export const TEAM_FEATURE_GROUPS: readonly {
   features: readonly { title: string; icon: Icon }[];
 }[] = [
   {
-    title: "For your whole team",
-    features: [
-      { title: "Sign-in with Google, Microsoft or Okta", icon: IconLogin2 },
-      { title: "People, roles and admins", icon: IconUsers },
-      { title: "Bots shared with your whole team", icon: IconUsersGroup },
-      { title: "Learning shared across the team", icon: IconSchool },
-    ],
-  },
-  {
-    title: "Where your Bots work",
-    features: [
-      { title: "Bots in Slack and Microsoft Teams", icon: IconMessages },
-      { title: "A computer for each Bot", icon: IconDeviceDesktop },
-    ],
-  },
-  {
-    title: "In control",
+    title: t("Pour toute votre équipe", "For your whole team"),
     features: [
       {
-        title: "Controls over models, apps and networks",
+        title: t(
+          "Connexion avec Google, Microsoft ou Okta",
+          "Sign-in with Google, Microsoft or Okta",
+        ),
+        icon: IconLogin2,
+      },
+      {
+        title: t(
+          "Personnes, rôles et administrateurs",
+          "People, roles and admins",
+        ),
+        icon: IconUsers,
+      },
+      {
+        title: t(
+          "Collègues IA partagés avec toute l'équipe",
+          "Bots shared with your whole team",
+        ),
+        icon: IconUsersGroup,
+      },
+      {
+        title: t(
+          "Apprentissage partagé dans l'équipe",
+          "Learning shared across the team",
+        ),
+        icon: IconSchool,
+      },
+    ],
+  },
+  {
+    title: t("Là où travaillent vos collègues IA", "Where your Bots work"),
+    features: [
+      {
+        title: t(
+          "Collègues IA dans Slack et Microsoft Teams",
+          "Bots in Slack and Microsoft Teams",
+        ),
+        icon: IconMessages,
+      },
+      {
+        title: t(
+          "Un ordinateur pour chaque collègue IA",
+          "A computer for each Bot",
+        ),
+        icon: IconDeviceDesktop,
+      },
+    ],
+  },
+  {
+    title: t("Sous contrôle", "In control"),
+    features: [
+      {
+        title: t(
+          "Contrôle des modèles, des applications et des réseaux",
+          "Controls over models, apps and networks",
+        ),
         icon: IconAdjustments,
       },
-      { title: "Rules every Bot follows", icon: IconListCheck },
+      {
+        title: t(
+          "Des règles que chaque collègue IA respecte",
+          "Rules every Bot follows",
+        ),
+        icon: IconListCheck,
+      },
       /*
        * Boundaries, team approval rules, auto-review guidance, permissions, the network allowlist
        * and one Bot's app actions are each described in words on their Admin screen, and each
        * replays the result over recorded activity before it is saved.
        */
       {
-        title: "Policies in plain English, tested on past activity",
+        title: t(
+          "Des règles écrites en langage courant, testées sur l'activité passée",
+          "Policies in plain English, tested on past activity",
+        ),
         icon: IconSparkles,
       },
-      { title: "Governance for everyone", icon: IconChecks },
-      { title: "A full audit trail, with export", icon: IconHistory },
+      {
+        title: t("Une gouvernance pour tous", "Governance for everyone"),
+        icon: IconChecks,
+      },
+      {
+        title: t(
+          "Un registre d'audit complet, exportable",
+          "A full audit trail, with export",
+        ),
+        icon: IconHistory,
+      },
     ],
   },
 ];
@@ -143,7 +201,10 @@ export function TeamFeaturesDialog() {
                 <BrandName>OpenBot for Business</BrandName>
               </DialogTitle>
               <DialogDescription>
-                Everything you have here, on prem and for a whole team.
+                {t(
+                  "Tout ce que vous avez ici, sur vos serveurs et pour toute une équipe.",
+                  "Everything you have here, on prem and for a whole team.",
+                )}
               </DialogDescription>
             </DialogHeader>
             {TEAM_FEATURE_GROUPS.map((group) => (
@@ -163,7 +224,9 @@ export function TeamFeaturesDialog() {
                 </ul>
               </section>
             ))}
-            <p className="text-muted-foreground text-sm">And tons more…</p>
+            <p className="text-muted-foreground text-sm">
+              {t("Et bien plus encore…", "And tons more…")}
+            </p>
             {/* An anchor, not Button: Base UI gives a rendered anchor role="button", and this is a link. */}
             <a
               className={cn(buttonVariants(), "mt-2 w-full")}
@@ -171,7 +234,7 @@ export function TeamFeaturesDialog() {
               rel="noopener noreferrer"
               target="_blank"
             >
-              Talk to us
+              {t("Nous contacter", "Talk to us")}
               <IconArrowUpRight aria-hidden="true" />
             </a>
           </div>
@@ -255,7 +318,10 @@ export function BusinessComputerLink() {
       rel="noopener noreferrer"
       target="_blank"
     >
-      Give each Bot its own computer with OpenBot for Business.
+      {t(
+        "Donnez à chaque collègue IA son propre ordinateur avec OpenBot for Business.",
+        "Give each Bot its own computer with OpenBot for Business.",
+      )}
     </a>
   );
 }

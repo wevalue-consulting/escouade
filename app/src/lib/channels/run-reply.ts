@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import { GALLERY_COMPONENTS } from "@/lib/copilot/gallery-registry";
+import { t } from "@/lib/i18n";
 
 /**
  * What a turn told the person, as one line for the roster: the conversation's last line, and the
@@ -28,7 +29,10 @@ const GENERATE_SANDBOXED_UI = "generateSandboxedUi";
 const RENDER_UI = "render_ui";
 
 /** The line for a drawing whose title can't be read. */
-export const DREW_SOMETHING = "Open the conversation to see what it drew.";
+export const DREW_SOMETHING = t(
+  "Ouvrez la conversation pour voir ce qu'il a dessiné.",
+  "Open the conversation to see what it drew.",
+);
 
 type ToolCall = NonNullable<
   Extract<Message, { role: "assistant" }>["toolCalls"]

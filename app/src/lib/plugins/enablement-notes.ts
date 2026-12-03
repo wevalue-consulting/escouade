@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import type { ComposioApp } from "./queries";
 
 /**
@@ -29,7 +30,10 @@ export function coverageWarning(
 ): string | null {
   if (app.classifiedCount === null) return null;
   if (app.actionCount > 0 && app.classifiedCount === 0) {
-    return "This provider hasn't said which of its actions only read, so each one is treated as a change. Bots ask before using it wherever changes need approval, and check-ins can't use it.";
+    return t(
+      "Ce fournisseur n'indique pas lesquelles de ses actions se contentent de lire : chacune est donc traitée comme une modification. Les collègues IA demandent avant de l'utiliser partout où une modification doit être validée, et les points de suivi ne peuvent pas l'utiliser.",
+      "This provider hasn't said which of its actions only read, so each one is treated as a change. Bots ask before using it wherever changes need approval, and check-ins can't use it.",
+    );
   }
   return null;
 }
@@ -65,17 +69,35 @@ export function consentBreadth(
   if (actionCount <= 0) return null;
   if (permissionCount === 0) {
     return actionCount === 1
-      ? "This app has a single action, and approving it approves the app."
-      : `Approving any action in this app approves all ${actionCount} of them.`;
+      ? t(
+          "Cette application n'a qu'une action : la valider valide l'application.",
+          "This app has a single action, and approving it approves the app.",
+        )
+      : t(
+          `Valider une action de cette application les valide toutes (${actionCount}).`,
+          `Approving any action in this app approves all ${actionCount} of them.`,
+        );
   }
-  const permissions = `${permissionCount} separate ${permissionCount === 1 ? "permission" : "permissions"}`;
+  const permissions = t(
+    `${permissionCount} ${permissionCount === 1 ? "autorisation distincte" : "autorisations distinctes"}`,
+    `${permissionCount} separate ${permissionCount === 1 ? "permission" : "permissions"}`,
+  );
   const actions = `${actionCount} ${actionCount === 1 ? "action" : "actions"}`;
-  const base = `This app uses ${permissions} across ${actions}.`;
+  const base = t(
+    `Cette application utilise ${permissions} pour ${actions}.`,
+    `This app uses ${permissions} across ${actions}.`,
+  );
   const unscoped = actionCount - scopedActionCount;
   if (unscoped <= 0) return base;
   return unscoped === 1
-    ? `${base} A further 1 requests no permission of its own and becomes callable with any approval here.`
-    : `${base} A further ${unscoped} request no permission of their own and become callable with any approval here.`;
+    ? t(
+        `${base} Une autre action ne demande aucune autorisation propre et devient utilisable avec n'importe quelle validation ici.`,
+        `${base} A further 1 requests no permission of its own and becomes callable with any approval here.`,
+      )
+    : t(
+        `${base} ${unscoped} autres actions ne demandent aucune autorisation propre et deviennent utilisables avec n'importe quelle validation ici.`,
+        `${base} A further ${unscoped} request no permission of their own and become callable with any approval here.`,
+      );
 }
 
 /**
@@ -129,7 +151,9 @@ export function needsKey(app: Pick<ComposioApp, "connection">): boolean {
 export function keyNeededLine(
   app: Pick<ComposioApp, "connection" | "name">,
 ): string | null {
-  return needsKey(app) ? `Needs a key from ${app.name}` : null;
+  return needsKey(app)
+    ? t(`Demande une clé de ${app.name}`, `Needs a key from ${app.name}`)
+    : null;
 }
 
 /**
@@ -171,8 +195,10 @@ export function consentCopy(
 ): ConsentCopy {
   const asked = actions.find((action) => action.name === requested);
   const scopes = asked ? [...new Set(asked.scopes)].sort() : [];
-  const grants =
-    "Which Bots may call an action is still set separately, and approving does not change it.";
+  const grants = t(
+    "Les collègues IA autorisés à appeler une action restent définis à part : valider n'y change rien.",
+    "Which Bots may call an action is still set separately, and approving does not change it.",
+  );
   if (!actions.some((action) => action.scopes.length > 0)) {
     const all = actions.length;
     return {
@@ -180,15 +206,24 @@ export function consentCopy(
       alsoEnables: [],
       sentence:
         all === 1
-          ? `This app cannot separate permissions; approving this approves its single action. ${grants}`
-          : `This app cannot separate permissions; approving this approves all ${all}. ${grants}`,
+          ? t(
+              `Cette application ne distingue pas les autorisations ; valider ceci valide sa seule action. ${grants}`,
+              `This app cannot separate permissions; approving this approves its single action. ${grants}`,
+            )
+          : t(
+              `Cette application ne distingue pas les autorisations ; valider ceci les valide toutes (${all}). ${grants}`,
+              `This app cannot separate permissions; approving this approves all ${all}. ${grants}`,
+            ),
     };
   }
   if (scopes.length === 0) {
     return {
       scopes,
       alsoEnables: [],
-      sentence: `${requested} requests no permission of its own; approving connects the account. ${grants}`,
+      sentence: t(
+        `${requested} ne demande aucune autorisation propre ; valider connecte le compte. ${grants}`,
+        `${requested} requests no permission of its own; approving connects the account. ${grants}`,
+      ),
     };
   }
   const alsoEnables = actions
@@ -199,14 +234,23 @@ export function consentCopy(
     )
     .map((action) => action.name)
     .sort();
-  const permission = `${scopes.length === 1 ? "the permission" : "the permissions"} ${scopes.join(", ")}`;
+  const permission = t(
+    `${scopes.length === 1 ? "l'autorisation" : "les autorisations"} ${scopes.join(", ")}`,
+    `${scopes.length === 1 ? "the permission" : "the permissions"} ${scopes.join(", ")}`,
+  );
   const tail =
     alsoEnables.length === 0
-      ? "No other action requires it."
-      : `It also enables ${alsoEnables.length === 1 ? "this other action" : `these ${alsoEnables.length} other actions`} requiring it: ${alsoEnables.join(", ")}.`;
+      ? t("Aucune autre action n'en a besoin.", "No other action requires it.")
+      : t(
+          `Elle rend aussi utilisables ${alsoEnables.length === 1 ? "cette autre action, qui en a besoin" : `ces ${alsoEnables.length} autres actions, qui en ont besoin`} : ${alsoEnables.join(", ")}.`,
+          `It also enables ${alsoEnables.length === 1 ? "this other action" : `these ${alsoEnables.length} other actions`} requiring it: ${alsoEnables.join(", ")}.`,
+        );
   return {
     scopes,
     alsoEnables,
-    sentence: `Approving ${requested} asks the provider for ${permission}. ${tail} ${grants}`,
+    sentence: t(
+      `Valider ${requested} demande au fournisseur ${permission}. ${tail} ${grants}`,
+      `Approving ${requested} asks the provider for ${permission}. ${tail} ${grants}`,
+    ),
   };
 }

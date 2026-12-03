@@ -6,6 +6,7 @@ import {
   mediaTypeOf,
   namesNoFormat,
 } from "@/lib/channels/attachments";
+import { t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
 import type { RejectedFile } from "./rejected-files";
 
@@ -50,8 +51,14 @@ export function screenPickedFiles(
         reject(
           file,
           mediaType === "image/svg+xml"
-            ? `'${file.name}' can't be attached. SVG files aren't accepted.`
-            : `'${file.name}' isn't a supported image format.`,
+            ? t(
+                `« ${file.name} » ne peut pas être joint. Les fichiers SVG ne sont pas acceptés.`,
+                `'${file.name}' can't be attached. SVG files aren't accepted.`,
+              )
+            : t(
+                `« ${file.name} » n'est pas un format d'image pris en charge.`,
+                `'${file.name}' isn't a supported image format.`,
+              ),
         ),
       );
       continue;
@@ -76,7 +83,13 @@ export function screenPickedFiles(
 
     if (kind === "unsupported" && !unnamed) {
       rejected.push(
-        reject(file, `'${file.name}' isn't a file type you can attach.`),
+        reject(
+          file,
+          t(
+            `« ${file.name} » n'est pas un type de fichier que vous pouvez joindre.`,
+            `'${file.name}' isn't a file type you can attach.`,
+          ),
+        ),
       );
       continue;
     }
@@ -85,7 +98,10 @@ export function screenPickedFiles(
       rejected.push(
         reject(
           file,
-          `'${file.name}' is too large for an image. The limit is ${formatBytes(MAX_IMAGE_BYTES)}.`,
+          t(
+            `« ${file.name} » est trop volumineux pour une image. La limite est de ${formatBytes(MAX_IMAGE_BYTES)}.`,
+            `'${file.name}' is too large for an image. The limit is ${formatBytes(MAX_IMAGE_BYTES)}.`,
+          ),
         ),
       );
       continue;
@@ -95,7 +111,10 @@ export function screenPickedFiles(
       rejected.push(
         reject(
           file,
-          `'${file.name}' is too large for a text file. The limit is ${formatBytes(MAX_FILE_BYTES)}.`,
+          t(
+            `« ${file.name} » est trop volumineux pour un fichier texte. La limite est de ${formatBytes(MAX_FILE_BYTES)}.`,
+            `'${file.name}' is too large for a text file. The limit is ${formatBytes(MAX_FILE_BYTES)}.`,
+          ),
         ),
       );
       continue;
@@ -108,7 +127,10 @@ export function screenPickedFiles(
       rejected.push(
         reject(
           file,
-          `'${file.name}' is too large. The limit is ${formatBytes(MAX_IMAGE_BYTES)}.`,
+          t(
+            `« ${file.name} » est trop volumineux. La limite est de ${formatBytes(MAX_IMAGE_BYTES)}.`,
+            `'${file.name}' is too large. The limit is ${formatBytes(MAX_IMAGE_BYTES)}.`,
+          ),
         ),
       );
       continue;
@@ -121,7 +143,10 @@ export function screenPickedFiles(
       rejected.push(
         reject(
           file,
-          `'${file.name}' wasn't added. A message can take at most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments.`,
+          t(
+            `« ${file.name} » n'a pas été ajouté. Un message peut contenir au plus ${MAX_ATTACHMENTS_PER_MESSAGE} pièces jointes.`,
+            `'${file.name}' wasn't added. A message can take at most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments.`,
+          ),
         ),
       );
       continue;
@@ -149,5 +174,6 @@ function reject(file: File, reason: string): RejectedFile {
 }
 
 function formatBytes(bytes: number): string {
-  return `${Math.round(bytes / (1024 * 1024))}MB`;
+  const mb = Math.round(bytes / (1024 * 1024));
+  return t(`${mb} Mo`, `${mb}MB`);
 }

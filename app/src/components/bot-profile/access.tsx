@@ -43,6 +43,7 @@ import {
 } from "@/lib/app-access/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { plural, t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
 import { setPluginGrantMutationOptions } from "@/lib/plugins/mutations";
 import {
@@ -154,8 +155,11 @@ function YourApps({ agent }: { agent: AgentProfile }) {
   ];
   return (
     <PageSection
-      description={`Turn on an app to let ${agent.name} use it. It always uses the account of whoever is asking.`}
-      title="Your apps"
+      description={t(
+        `Activez une application pour que ${agent.name} puisse l'utiliser. Il utilise toujours le compte de la personne qui le sollicite.`,
+        `Turn on an app to let ${agent.name} use it. It always uses the account of whoever is asking.`,
+      )}
+      title={t("Vos applications", "Your apps")}
     >
       {error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
@@ -164,7 +168,10 @@ function YourApps({ agent }: { agent: AgentProfile }) {
       ) : null}
       {giveable.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          Couldn't load your apps. Reload the page.
+          {t(
+            "Impossible de charger vos applications. Rechargez la page.",
+            "Couldn't load your apps. Reload the page.",
+          )}
         </p>
       ) : rows.length === 0 ? (
         <PageEmpty
@@ -175,13 +182,19 @@ function YourApps({ agent }: { agent: AgentProfile }) {
               variant="outline"
             >
               <IconPlug />
-              Connections
+              {t("Connexions", "Connections")}
             </Button>
           }
           icon={IconApps}
-          title="No apps to give yet"
+          title={t(
+            "Aucune application à donner pour l'instant",
+            "No apps to give yet",
+          )}
         >
-          Connect an app to let your Bots use it.
+          {t(
+            "Connectez une application pour que vos collègues IA puissent l'utiliser.",
+            "Connect an app to let your Bots use it.",
+          )}
         </PageEmpty>
       ) : (
         <PageRows>
@@ -190,7 +203,10 @@ function YourApps({ agent }: { agent: AgentProfile }) {
             const locked = granted && !app.access?.givenByOwner;
             const yours =
               app.account === "personal"
-                ? `your ${app.displayName}`
+                ? t(
+                    `votre compte ${app.displayName}`,
+                    `your ${app.displayName}`,
+                  )
                 : app.displayName;
             return (
               <Fragment key={app.key}>
@@ -203,15 +219,27 @@ function YourApps({ agent }: { agent: AgentProfile }) {
                     <ItemTitle>{app.displayName}</ItemTitle>
                     <ItemDescription>
                       {locked
-                        ? "An admin gave it to this Bot."
+                        ? t(
+                            "Un administrateur l'a donnée à ce collègue IA.",
+                            "An admin gave it to this Bot.",
+                          )
                         : granted
-                          ? `${agent.name} can use ${yours}.`
-                          : `${agent.name} can't use ${yours}.`}
+                          ? t(
+                              `${agent.name} peut utiliser ${yours}.`,
+                              `${agent.name} can use ${yours}.`,
+                            )
+                          : t(
+                              `${agent.name} ne peut pas utiliser ${yours}.`,
+                              `${agent.name} can't use ${yours}.`,
+                            )}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
                     <Switch
-                      aria-label={`Let ${agent.name} use ${app.displayName}`}
+                      aria-label={t(
+                        `Autoriser ${agent.name} à utiliser ${app.displayName}`,
+                        `Let ${agent.name} use ${app.displayName}`,
+                      )}
                       checked={granted}
                       disabled={busy || locked}
                       onCheckedChange={(next) => {
@@ -254,8 +282,11 @@ function YourSkills({ agentId }: { agentId: string }) {
   const carried = new Set((held.data?.skills ?? []).map((skill) => skill.slug));
   return (
     <PageSection
-      description="Turn on a skill to use it with this Bot. Type / in a conversation to run it."
-      title="Your skills"
+      description={t(
+        "Activez une compétence pour l'utiliser avec ce collègue IA. Tapez / dans une conversation pour la lancer.",
+        "Turn on a skill to use it with this Bot. Type / in a conversation to run it.",
+      )}
+      title={t("Vos compétences", "Your skills")}
     >
       {grant.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
@@ -264,7 +295,10 @@ function YourSkills({ agentId }: { agentId: string }) {
       ) : null}
       {page.isPending || held.isPending ? null : page.error || held.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          Couldn't load your skills. Reload the page.
+          {t(
+            "Impossible de charger vos compétences. Rechargez la page.",
+            "Couldn't load your skills. Reload the page.",
+          )}
         </p>
       ) : skills.length === 0 ? (
         <PageEmpty
@@ -275,13 +309,16 @@ function YourSkills({ agentId }: { agentId: string }) {
               variant="outline"
             >
               <IconPlus />
-              Write a skill
+              {t("Écrire une compétence", "Write a skill")}
             </Button>
           }
           icon={IconBox}
-          title="No skills yet"
+          title={t("Aucune compétence pour l'instant", "No skills yet")}
         >
-          Skills you write show up here.
+          {t(
+            "Les compétences que vous écrivez apparaissent ici.",
+            "Skills you write show up here.",
+          )}
         </PageEmpty>
       ) : (
         <PageRows>
@@ -347,7 +384,10 @@ function Granted({ agentId, mine }: { agentId: string; mine: boolean }) {
   if (!plugins.data) {
     return (
       <p className="mt-6 text-destructive text-sm" role="alert">
-        Couldn't load what this Bot can use. Reload the page.
+        {t(
+          "Impossible de charger ce que ce collègue IA peut utiliser. Rechargez la page.",
+          "Couldn't load what this Bot can use. Reload the page.",
+        )}
       </p>
     );
   }
@@ -365,19 +405,34 @@ function Granted({ agentId, mine }: { agentId: string; mine: boolean }) {
   const count = states.length + rest.length + skills.length;
   return (
     <PageSection
-      description="Review this Bot’s available apps and skills, and check which apps are ready to use. The Bot cannot use apps or skills outside this list."
-      title="What it can use"
+      description={t(
+        "Consultez les applications et les compétences de ce collègue IA, et vérifiez lesquelles sont prêtes. Le collègue IA ne peut utiliser aucune application ni compétence hors de cette liste.",
+        "Review this Bot’s available apps and skills, and check which apps are ready to use. The Bot cannot use apps or skills outside this list.",
+      )}
+      title={t("Ce qu'il peut utiliser", "What it can use")}
     >
       {apps.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          Couldn't check whether each app is ready for you. Reload the page.
+          {t(
+            "Impossible de vérifier si chaque application est prête pour vous. Rechargez la page.",
+            "Couldn't check whether each app is ready for you. Reload the page.",
+          )}
         </p>
       ) : null}
       {count === 0 ? (
-        <PageEmpty icon={IconApps} title="No apps yet">
+        <PageEmpty
+          icon={IconApps}
+          title={t("Aucune application pour l'instant", "No apps yet")}
+        >
           {mine
-            ? "Turn one on under Your apps, or ask an admin. Until then this Bot can only talk with you."
-            : "An admin has to add them. Until then this Bot can only talk with you."}
+            ? t(
+                "Activez-en une sous « Vos applications », ou demandez à un administrateur. D'ici là, ce collègue IA peut seulement échanger avec vous.",
+                "Turn one on under Your apps, or ask an admin. Until then this Bot can only talk with you.",
+              )
+            : t(
+                "Un administrateur doit les ajouter. D'ici là, ce collègue IA peut seulement échanger avec vous.",
+                "An admin has to add them. Until then this Bot can only talk with you.",
+              )}
         </PageEmpty>
       ) : (
         <PageRows>
@@ -458,7 +513,9 @@ function Granted({ agentId, mine }: { agentId: string; mine: boolean }) {
                   <ItemDescription>{skill.summary}</ItemDescription>
                 </ItemContent>
                 <ItemActions>
-                  <span className="text-muted-foreground text-sm">Skill</span>
+                  <span className="text-muted-foreground text-sm">
+                    {t("Compétence", "Skill")}
+                  </span>
                 </ItemActions>
               </Item>
             </Fragment>
@@ -471,13 +528,17 @@ function Granted({ agentId, mine }: { agentId: string; mine: boolean }) {
 
 /** The first few tool labels, and how many more. */
 function toolList(labels: string[]): string {
-  return `${labels.slice(0, 4).join(", ")}${labels.length > 4 ? ` and ${labels.length - 4} more` : ""}`;
+  const more =
+    labels.length > 4
+      ? t(` et ${labels.length - 4} de plus`, ` and ${labels.length - 4} more`)
+      : "";
+  return `${labels.slice(0, 4).join(", ")}${more}`;
 }
 
 function ToolCount({ count }: { count: number }) {
   return (
     <span className="text-muted-foreground text-sm tabular-nums">
-      {count} {count === 1 ? "tool" : "tools"}
+      {count} {plural(count, "outil", "outils", "tool", "tools")}
     </span>
   );
 }
@@ -501,7 +562,10 @@ function ManageLink({
   const paths = useManagePaths();
   return (
     <Button
-      aria-label={`Manage ${title} on this Bot`}
+      aria-label={t(
+        `Gérer ${title} sur ce collègue IA`,
+        `Manage ${title} on this Bot`,
+      )}
       render={<Link {...paths.pluginBot(appKey, agentId)} />}
       size="icon-sm"
       variant="ghost"

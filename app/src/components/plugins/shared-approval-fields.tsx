@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import {
   describeApproval,
   type SharedUseApproval,
@@ -9,8 +10,14 @@ export function sharedSectionSentence(
 ): string | null {
   if (!shared) return null;
   return effect === "write"
-    ? "Anyone who can use this Bot can do this as the shared account."
-    : "Anyone who can use this Bot can read what this account can read.";
+    ? t(
+        "Toute personne qui peut utiliser ce collègue IA peut le faire avec le compte partagé.",
+        "Anyone who can use this Bot can do this as the shared account.",
+      )
+    : t(
+        "Toute personne qui peut utiliser ce collègue IA peut lire ce que ce compte peut lire.",
+        "Anyone who can use this Bot can read what this account can read.",
+      );
 }
 
 /**
@@ -28,21 +35,30 @@ export function SharedApprovalFields({
   const named = value.audience === "people" || value.members.length > 0;
   const options: { audience: SharedUseApproval["audience"]; label: string }[] =
     [
-      { audience: "owner", label: "Only its owner" },
+      {
+        audience: "owner",
+        label: t("Seulement son propriétaire", "Only its owner"),
+      },
       ...(named
         ? [
             {
               audience: "people" as const,
-              label: `Named: ${describeApproval({ ...value, audience: "people", outsideInput: false })}`,
+              label: t(
+                `Nommées : ${describeApproval({ ...value, audience: "people", outsideInput: false })}`,
+                `Named: ${describeApproval({ ...value, audience: "people", outsideInput: false })}`,
+              ),
             },
           ]
         : []),
-      { audience: "team", label: "Everyone" },
+      { audience: "team", label: t("Tout le monde", "Everyone") },
     ];
   return (
     <fieldset className="space-y-2 text-sm">
       <legend className="font-medium">
-        Who can use the shared account through this Bot
+        {t(
+          "Qui peut utiliser le compte partagé par ce collègue IA",
+          "Who can use the shared account through this Bot",
+        )}
       </legend>
       {options.map((option) => (
         <label className="flex items-center gap-2" key={option.audience}>
@@ -69,7 +85,10 @@ export function SharedApprovalFields({
           }
           type="checkbox"
         />
-        Messages from outside (email, Slack, webhooks) can use it
+        {t(
+          "Les messages venus de l'extérieur (e-mail, Slack, webhooks) peuvent l'utiliser",
+          "Messages from outside (email, Slack, webhooks) can use it",
+        )}
       </label>
     </fieldset>
   );

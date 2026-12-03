@@ -1,6 +1,7 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { channelKeys } from "@/lib/channels/queries";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { NEW_CONVERSATION } from "./form";
 import { routineKeys } from "./queries";
 
@@ -12,7 +13,10 @@ import { routineKeys } from "./queries";
  * `server/src/routines/routes.ts` for the full reasoning.
  */
 
-const FALLBACK = "That routine could not be changed.";
+const FALLBACK = t(
+  "Cette tâche programmée n'a pas pu être modifiée.",
+  "That routine could not be changed.",
+);
 
 function invalidateRoutines(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: routineKeys.all });
@@ -46,7 +50,10 @@ export function createRoutineMutationOptions(queryClient: QueryClient) {
         const response = await client("/api/channels", {
           method: "POST",
           body: { agentIds: [input.agentId] },
-          fallback: "Couldn't start a conversation for this routine.",
+          fallback: t(
+            "Impossible de démarrer une conversation pour cette tâche programmée.",
+            "Couldn't start a conversation for this routine.",
+          ),
         });
         started = ((await response.json()) as { channel: { id: string } })
           .channel.id;
@@ -55,20 +62,29 @@ export function createRoutineMutationOptions(queryClient: QueryClient) {
         await client(`/api/channels/${started}/title`, {
           method: "PUT",
           body: { title: Array.from(name).slice(0, 60).join("") },
-          fallback: "Couldn't name the conversation.",
+          fallback: t(
+            "Impossible de nommer la conversation.",
+            "Couldn't name the conversation.",
+          ),
         }).catch(() => undefined);
       }
       try {
         return await client<{ id: string }>("/api/routines", "routine", {
           method: "POST",
           body: { ...input, channelId: started ?? input.channelId },
-          fallback: "Couldn't set up that routine. Try again.",
+          fallback: t(
+            "Impossible de programmer cette tâche. Réessayez.",
+            "Couldn't set up that routine. Try again.",
+          ),
         });
       } catch (error) {
         if (started) {
           await client(`/api/channels/${started}`, {
             method: "DELETE",
-            fallback: "Couldn't remove the conversation.",
+            fallback: t(
+              "Impossible de supprimer la conversation.",
+              "Couldn't remove the conversation.",
+            ),
           }).catch(() => undefined);
         }
         throw error;
@@ -115,7 +131,10 @@ export function runRoutineNowMutationOptions(queryClient: QueryClient) {
     mutationFn: (id: string) =>
       client(`/api/routines/${encodeURIComponent(id)}/run`, {
         method: "POST",
-        fallback: "That routine could not be started.",
+        fallback: t(
+          "Cette tâche programmée n'a pas pu être lancée.",
+          "That routine could not be started.",
+        ),
       }),
     onSuccess: () => invalidateRoutines(queryClient),
   });

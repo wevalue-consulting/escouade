@@ -10,6 +10,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { componentListQueryOptions } from "@/lib/components/queries";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /**
@@ -26,8 +27,11 @@ function RouteComponent() {
 
   return (
     <PageShell
-      description="Choose which components each Bot can display. Published components are available to all Bots by default. Changes and blocked requests appear in Audit."
-      title="UI components"
+      description={t(
+        "Choisissez les composants que chaque collègue IA peut afficher. Les composants publiés sont proposés par défaut à tous les collègues IA. Les modifications et les demandes bloquées apparaissent dans le registre.",
+        "Choose which components each Bot can display. Published components are available to all Bots by default. Changes and blocked requests appear in Audit.",
+      )}
+      title={t("Composants d’interface", "UI components")}
     >
       {/*
        * Pending, error, empty, rows — in that order. Pending draws nothing rather than a
@@ -36,14 +40,22 @@ function RouteComponent() {
        */}
       {components.isPending ? null : components.error ? (
         <p className="mt-12 text-destructive text-sm" role="alert">
-          Couldn't load components. Reload the page.
+          {t(
+            "Impossible de charger les composants. Rechargez la page.",
+            "Couldn't load components. Reload the page.",
+          )}
         </p>
       ) : components.data?.length === 0 ? (
         <Empty className="mt-12 min-h-[30dvh] border border-dashed">
           <EmptyHeader>
-            <EmptyTitle>No components yet</EmptyTitle>
+            <EmptyTitle>
+              {t("Aucun composant pour l’instant", "No components yet")}
+            </EmptyTitle>
             <EmptyDescription className="text-pretty">
-              Components your Bots can use will show here.
+              {t(
+                "Les composants que vos collègues IA peuvent utiliser s’afficheront ici.",
+                "Components your Bots can use will show here.",
+              )}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

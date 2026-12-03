@@ -9,6 +9,7 @@ import { type ReactNode, useState } from "react";
 import { Badge, type Tone } from "@/components/gallery/frame";
 import { Button } from "@/components/ui/button";
 import { showComputerView } from "@/lib/computers/panel-view";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { TERMINAL_BACKGROUND, TERMINAL_TEXT } from "./terminal-theme";
 
@@ -41,26 +42,30 @@ function linesOf(text: string): string[] {
 function StatusBadge({ status }: { status: TerminalBlockStatus }) {
   const [tone, label, icon]: [Tone, string, ReactNode] =
     status.state === "running"
-      ? ["neutral", "Running", null]
+      ? ["neutral", t("En cours", "Running"), null]
       : status.state === "starting"
-        ? ["caution", "Computer starting", null]
+        ? ["caution", t("Démarrage de l'ordinateur", "Computer starting"), null]
         : status.state === "exited"
           ? status.timedOut
-            ? ["caution", "Stopped: too long", null]
+            ? ["caution", t("Arrêté : trop long", "Stopped: too long"), null]
             : status.exitCode === 0
               ? [
                   "positive",
-                  "Exit 0",
+                  t("Code 0", "Exit 0"),
                   <IconCheck aria-hidden className="size-3" key="ok" />,
                 ]
-              : ["negative", `Exit ${status.exitCode}`, null]
+              : [
+                  "negative",
+                  t(`Code ${status.exitCode}`, `Exit ${status.exitCode}`),
+                  null,
+                ]
           : status.state === "blocked"
-            ? ["negative", "Blocked", null]
+            ? ["negative", t("Bloqué", "Blocked"), null]
             : status.state === "declined"
-              ? ["neutral", "Declined", null]
+              ? ["neutral", t("Refusé", "Declined"), null]
               : status.state === "by-you"
-                ? ["neutral", "Done by you", null]
-                : ["negative", "Didn't run", null];
+                ? ["neutral", t("Fait par vous", "Done by you"), null]
+                : ["negative", t("Non exécuté", "Didn't run"), null];
   return (
     <span
       className={cn(
@@ -84,7 +89,7 @@ export function TerminalBlock({
   output,
   status,
   truncated,
-  label = "Ran a command",
+  label = t("A lancé une commande", "Ran a command"),
   aside,
 }: {
   /** Whose terminal clicking opens. Absent, the block is only a record. */
@@ -124,7 +129,10 @@ export function TerminalBlock({
       </div>
       {folds && !open ? (
         <div className="select-none" style={{ color: TERMINAL_TEXT.muted }}>
-          … {lines.length - SHOWN_LINES} earlier lines
+          {t(
+            `… ${lines.length - SHOWN_LINES} lignes précédentes`,
+            `… ${lines.length - SHOWN_LINES} earlier lines`,
+          )}
         </div>
       ) : null}
       {shown.length ? (
@@ -138,7 +146,7 @@ export function TerminalBlock({
         </pre>
       ) : finished && ran ? (
         <div className="italic" style={{ color: TERMINAL_TEXT.muted }}>
-          It printed nothing.
+          {t("Rien ne s'est affiché.", "It printed nothing.")}
         </div>
       ) : null}
     </>
@@ -146,7 +154,7 @@ export function TerminalBlock({
 
   return (
     <section
-      aria-label={typeof label === "string" ? label : "Command"}
+      aria-label={typeof label === "string" ? label : t("Commande", "Command")}
       className="my-1.5 flex w-full min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-sidebar p-1.5 dark:border-white/10"
     >
       <header className="flex h-7 min-w-0 items-center gap-2 px-1 text-xs">
@@ -161,11 +169,11 @@ export function TerminalBlock({
         <StatusBadge status={status} />
         {openTerminal ? (
           <Button
-            aria-label="Open in the terminal"
+            aria-label={t("Ouvrir dans le terminal", "Open in the terminal")}
             className="text-muted-foreground"
             onClick={openTerminal}
             size="icon-xs"
-            title="Open in the terminal"
+            title={t("Ouvrir dans le terminal", "Open in the terminal")}
             variant="ghost"
           >
             <IconArrowUpRight />
@@ -204,14 +212,22 @@ export function TerminalBlock({
                 variant="ghost"
               >
                 {open ? <IconChevronUp /> : <IconChevronDown />}
-                {open ? "Show less" : `Show all ${lines.length} lines`}
+                {open
+                  ? t("Afficher moins", "Show less")
+                  : t(
+                      `Afficher les ${lines.length} lignes`,
+                      `Show all ${lines.length} lines`,
+                    )}
               </Button>
             ) : (
               <span />
             )}
             {truncated ? (
               <span className="px-1.5 text-[11px] text-white/60">
-                Long output. This is the end of it.
+                {t(
+                  "Sortie longue. En voici la fin.",
+                  "Long output. This is the end of it.",
+                )}
               </span>
             ) : null}
           </div>

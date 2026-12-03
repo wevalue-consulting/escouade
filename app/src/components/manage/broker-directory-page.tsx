@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Navigate } from "@tanstack/react-router";
 import { BrokerDirectory } from "@/components/plugins/broker-directory";
+import { t } from "@/lib/i18n";
 import {
   type BrokerDirectory as Broker,
   useManagePaths,
@@ -35,7 +36,10 @@ export function BrokerDirectoryPage({ provider }: { provider: Broker }) {
   if (plugins.isError) {
     return (
       <p className="m-4 text-destructive text-sm" role="alert">
-        Couldn't load the plugin settings. Reload the page.
+        {t(
+          "Impossible de charger les paramètres des plugins. Rechargez la page.",
+          "Couldn't load the plugin settings. Reload the page.",
+        )}
       </p>
     );
   }

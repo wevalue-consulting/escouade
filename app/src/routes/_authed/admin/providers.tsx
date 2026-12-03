@@ -1,13 +1,14 @@
-import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { createFileRoute } from "@tanstack/react-router";
 import {
   ModelAllowlistSection,
   ModelChoiceSection,
   ModelUsageSection,
   ProviderSection,
 } from "@/components/admin/controls/model-sections";
-import { availableModelsQueryOptions } from "@/lib/models/queries";
 import { PageShell } from "@/components/layout/page-shell";
+import { t } from "@/lib/i18n";
+import { availableModelsQueryOptions } from "@/lib/models/queries";
 
 export const Route = createFileRoute("/_authed/admin/providers")({
   component: ProvidersPage,
@@ -28,10 +29,16 @@ export function ProvidersPage() {
     <PageShell
       description={
         team
-          ? "See which provider serves your Bots' models, and choose which models people may pick. All changes appear in Audit."
-          : "See which provider serves your Bots' models and what they ran on."
+          ? t(
+              "Voyez quel fournisseur sert les modèles de vos collègues IA, et choisissez les modèles que les agents peuvent utiliser. Chaque modification apparaît dans le registre.",
+              "See which provider serves your Bots' models, and choose which models people may pick. All changes appear in Audit.",
+            )
+          : t(
+              "Voyez quel fournisseur sert les modèles de vos collègues IA et sur quoi ils ont fonctionné.",
+              "See which provider serves your Bots' models and what they ran on.",
+            )
       }
-      title="Providers"
+      title={t("Fournisseurs", "Providers")}
     >
       <ProviderSection />
       <ModelChoiceSection />

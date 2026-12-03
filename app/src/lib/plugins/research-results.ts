@@ -2,6 +2,7 @@ import {
   type ResearchRole,
   researchRoleOfTool,
 } from "@openbot/shared/research";
+import { t } from "@/lib/i18n";
 import { asText, withoutUntrustedEnvelope } from "./tool-result";
 
 /** The research role of a call by its full `mcp__server__tool` name, or null when it plays none. */
@@ -13,7 +14,10 @@ export function researchRoleOfCall(name: string): ResearchRole | null {
 
 /** What a list of research results is, for a screen reader. */
 export const RESEARCH_RESULTS_LABELS: Readonly<Record<ResearchRole, string>> =
-  Object.freeze({ search: "Search results", fetch: "Pages read" });
+  Object.freeze({
+    search: t("Résultats de recherche", "Search results"),
+    fetch: t("Pages lues", "Pages read"),
+  });
 
 /** One page a research call found or read, as a person would want to see it. */
 export type ResearchSource = {

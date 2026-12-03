@@ -1,8 +1,12 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { type Person, peopleKeys } from "./queries";
 
-const FALLBACK = "Could not update that person";
+const FALLBACK = t(
+  "Impossible de modifier cette personne",
+  "Could not update that person",
+);
 
 function invalidatePeople(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: peopleKeys.all });

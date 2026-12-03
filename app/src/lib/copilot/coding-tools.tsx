@@ -12,6 +12,7 @@ import {
   TodoCard,
 } from "@/components/channels/coding-tool-cards";
 import { ArgumentsArrivingContext } from "@/components/gallery/streaming";
+import { t } from "@/lib/i18n";
 
 /**
  * How a coding harness Bot's own tools read in the transcript.
@@ -164,11 +165,14 @@ function taskUpdateLabel(
   status: string | undefined,
 ) {
   const task = taskId ? `task ${taskId}` : "a task";
-  if (status === "completed") return `Finished ${task}`;
-  if (status === "in_progress") return `Started ${task}`;
-  if (status === "deleted") return `Removed ${task}`;
-  if (status === "pending") return `Reopened ${task}`;
-  return `Updated ${task}`;
+  const tache = taskId ? `la tâche ${taskId}` : "une tâche";
+  if (status === "completed")
+    return t(`A terminé ${tache}`, `Finished ${task}`);
+  if (status === "in_progress")
+    return t(`A commencé ${tache}`, `Started ${task}`);
+  if (status === "deleted") return t(`A retiré ${tache}`, `Removed ${task}`);
+  if (status === "pending") return t(`A rouvert ${tache}`, `Reopened ${task}`);
+  return t(`A mis à jour ${tache}`, `Updated ${task}`);
 }
 
 export function CodingTools() {
@@ -260,8 +264,8 @@ export function CodingTools() {
     parameters: taskCreate,
     render: ({ parameters: given, result }) => (
       <Task
-        doing="Adding a task"
-        label="Added a task"
+        doing={t("Ajout d'une tâche", "Adding a task")}
+        label={t("A ajouté une tâche", "Added a task")}
         result={result}
         subject={given?.subject}
       />
@@ -273,7 +277,7 @@ export function CodingTools() {
     parameters: taskUpdate,
     render: ({ parameters: given, result }) => (
       <Task
-        doing="Updating a task"
+        doing={t("Mise à jour d'une tâche", "Updating a task")}
         label={taskUpdateLabel(given?.taskId, given?.status)}
         result={result}
         subject={given?.subject}

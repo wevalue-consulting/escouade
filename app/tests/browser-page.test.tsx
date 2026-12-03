@@ -7,6 +7,11 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import type {
+  LearningRunSummary,
+  PersonalReview,
+  RecordingSkills,
+} from "@openbot/shared/learning";
 import {
   type BrowserApiState,
   type BrowserOpenResponse,
@@ -17,11 +22,6 @@ import {
   browserTabsRequestSchema,
   type LauncherState,
 } from "@openbot/shared/openbot-browser";
-import type {
-  LearningRunSummary,
-  PersonalReview,
-  RecordingSkills,
-} from "@openbot/shared/learning";
 import type { RecordingRow } from "@openbot/shared/recorder-api";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {

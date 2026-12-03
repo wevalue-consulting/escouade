@@ -13,7 +13,6 @@ import {
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { ChannelChat } from "@/components/channels/channel-chat";
-import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -22,6 +21,7 @@ import {
 } from "@/lib/channels/queries";
 import { applyChannelEvent } from "@/lib/channels/use-channel-events";
 import { queryClient } from "@/query-client";
+import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
 import {
   ASKED_SO_FAR,
   ASKED_TEXT,

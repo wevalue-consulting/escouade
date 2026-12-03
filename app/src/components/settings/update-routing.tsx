@@ -27,6 +27,7 @@ import {
 import { deliveryQueryOptions } from "@/lib/delivery";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { t } from "@/lib/i18n";
 import { mayOpenSetup } from "@/lib/setup/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -41,26 +42,37 @@ export const CHANNEL_SETUP_DOCS =
 
 const KIND_LABEL: Record<UpdateKind, { title: string; description: string }> = {
   progress: {
-    title: "Progress",
-    description: "Replies and results from work you weren't watching.",
+    title: t("Avancement", "Progress"),
+    description: t(
+      "Réponses et résultats d'un travail que vous ne suiviez pas.",
+      "Replies and results from work you weren't watching.",
+    ),
   },
   decision: {
-    title: "Decisions",
-    description: "Approvals a Bot needs before it acts.",
+    title: t("Décisions", "Decisions"),
+    description: t(
+      "Validations dont un collègue IA a besoin avant d'agir.",
+      "Approvals a Bot needs before it acts.",
+    ),
   },
   question: {
-    title: "Questions",
-    description: "Things a Bot asked you and is waiting on.",
+    title: t("Questions", "Questions"),
+    description: t(
+      "Questions qu'un collègue IA vous a posées et dont il attend la réponse.",
+      "Things a Bot asked you and is waiting on.",
+    ),
   },
   attention: {
-    title: "Something needs you",
-    description:
+    title: t("Quelque chose vous attend", "Something needs you"),
+    description: t(
+      "Ce que les points de suivi de vos collègues IA ont trouvé, au plus une fois par heure, tous réunis dans un seul message.",
       "What your Bots' check-ins found, at most once an hour, every Bot in one message.",
+    ),
   },
 };
 
 const TRANSPORTS: { id: UpdateTransport; label: string }[] = [
-  { id: "push", label: "Push" },
+  { id: "push", label: t("Notification", "Push") },
   { id: "slack", label: "Slack" },
   { id: "teams", label: "Microsoft Teams" },
   { id: "sms", label: "SMS" },
@@ -111,14 +123,20 @@ export function UpdateRoutingSection() {
       // Said only above the switches: above the empty state it would point at nothing to choose.
       description={
         choosing
-          ? "Choose where to receive each type of update when you’re away. All updates remain available in the web app."
+          ? t(
+              "Choisissez où recevoir chaque type de nouvelle quand vous êtes absent. Toutes restent disponibles dans l'application web.",
+              "Choose where to receive each type of update when you’re away. All updates remain available in the web app.",
+            )
           : undefined
       }
-      title="Where updates go"
+      title={t("Où vont les nouvelles", "Where updates go")}
     >
       {routing.isPending || reach.isPending ? null : routing.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          Couldn't load where your updates go. Reload the page.
+          {t(
+            "Impossible de charger la destination de vos nouvelles. Rechargez la page.",
+            "Couldn't load where your updates go. Reload the page.",
+          )}
         </p>
       ) : shown.length === 0 ? (
         <PageEmpty
@@ -133,18 +151,30 @@ export function UpdateRoutingSection() {
                 rel="noopener noreferrer"
                 target="_blank"
               >
-                How to set them up
+                {t("Comment les configurer", "How to set them up")}
               </a>
             ) : undefined
           }
           icon={IconRoute}
-          title="Updates stay in OpenBot"
+          title={t(
+            "Les nouvelles restent dans Escouade",
+            "Updates stay in OpenBot",
+          )}
         >
           {desktop
-            ? "Push, Slack, Microsoft Teams and text messages need OpenBot running on a server."
+            ? t(
+                "Les notifications, Slack, Microsoft Teams et les SMS demandent qu'Escouade tourne sur un serveur.",
+                "Push, Slack, Microsoft Teams and text messages need OpenBot running on a server.",
+              )
             : setsUp
-              ? "Push, Slack, Microsoft Teams and text messages show up here once they're set up where OpenBot runs."
-              : "Push, Slack, Microsoft Teams and text messages show up here once your admin sets them up."}
+              ? t(
+                  "Les notifications, Slack, Microsoft Teams et les SMS apparaissent ici une fois configurés là où tourne Escouade.",
+                  "Push, Slack, Microsoft Teams and text messages show up here once they're set up where OpenBot runs.",
+                )
+              : t(
+                  "Les notifications, Slack, Microsoft Teams et les SMS apparaissent ici une fois configurés par l'administrateur.",
+                  "Push, Slack, Microsoft Teams and text messages show up here once your admin sets them up.",
+                )}
         </PageEmpty>
       ) : (
         <PageRows>
@@ -172,15 +202,19 @@ export function UpdateRoutingSection() {
                         key={transport.id}
                       >
                         <Switch
-                          aria-label={`${KIND_LABEL[kind].title} by ${transport.label}`}
+                          aria-label={t(
+                            `${KIND_LABEL[kind].title} par ${transport.label}`,
+                            `${KIND_LABEL[kind].title} by ${transport.label}`,
+                          )}
                           checked={
                             configured(transport.id) && allowed(transport.id)
                           }
                           disabled={save.isPending || !configured(transport.id)}
                           onCheckedChange={(checked) => {
-                            const next = TRANSPORTS.map((t) => t.id).filter(
-                              (id) =>
-                                id === transport.id ? checked : allowed(id),
+                            const next = TRANSPORTS.map(
+                              (entry) => entry.id,
+                            ).filter((id) =>
+                              id === transport.id ? checked : allowed(id),
                             );
                             save.mutate({
                               kind,

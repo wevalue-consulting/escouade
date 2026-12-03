@@ -8,6 +8,7 @@ import { SuggestionRow } from "@/components/suggestions/suggestion-row";
 import { TaskBoardRow } from "@/components/tasks/task-row";
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { plural, t } from "@/lib/i18n";
 import {
   type ProactiveSetting,
   proactiveSettingsQueryOptions,
@@ -52,7 +53,7 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
   if (blocked.size === 0 && found.size === 0) {
     const error = waiting.error ?? list.error;
     return error ? (
-      <PageSection title="Needs you">
+      <PageSection title={t("Vous attendent", "Needs you")}>
         <p className="mt-4 text-destructive text-sm" role="alert">
           {error.message}
         </p>
@@ -74,28 +75,38 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
       action={
         <span className="text-muted-foreground text-xs">
           {[
-            waitingCount ? `${waitingCount} waiting` : null,
-            foundCount ? `${foundCount} found` : null,
+            waitingCount
+              ? t(`${waitingCount} en attente`, `${waitingCount} waiting`)
+              : null,
+            foundCount
+              ? t(
+                  `${foundCount} ${plural(foundCount, "trouvé", "trouvés")}`,
+                  `${foundCount} found`,
+                )
+              : null,
           ]
             .filter(Boolean)
             .join(" · ")}
         </span>
       }
-      title="Needs you"
+      title={t("Vous attendent", "Needs you")}
     >
       <div className="flex flex-col gap-5">
         {blocked.size ? (
-          <Half title="Waiting on you">
+          <Half title={t("En attente de vous", "Waiting on you")}>
             {[...blocked].map(([botId, group]) => (
               <BotGroup
                 bot={bot(botId)}
                 botId={botId}
                 key={botId}
-                note={`waiting since ${relativeTime(
-                  group.times.reduce((first, at) =>
-                    Date.parse(at) < Date.parse(first) ? at : first,
-                  ),
-                )}`}
+                note={(() => {
+                  const since = relativeTime(
+                    group.times.reduce((first, at) =>
+                      Date.parse(at) < Date.parse(first) ? at : first,
+                    ),
+                  );
+                  return t(`en attente, ${since}`, `waiting since ${since}`);
+                })()}
               >
                 {group.rows}
               </BotGroup>
@@ -103,7 +114,7 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
           </Half>
         ) : null}
         {found.size ? (
-          <Half title="From check-ins">
+          <Half title={t("Issus des points de suivi", "From check-ins")}>
             {[...found].map(([botId, items]) => {
               const watched = [
                 ...new Set(
@@ -120,8 +131,11 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
                   key={botId}
                   note={
                     watched.length
-                      ? `watching ${watched.join(", ")}`
-                      : "from its check-ins"
+                      ? t(
+                          `surveille ${watched.join(", ")}`,
+                          `watching ${watched.join(", ")}`,
+                        )
+                      : t("issus de ses points de suivi", "from its check-ins")
                   }
                   settingOf={settingOf}
                 />
@@ -157,7 +171,7 @@ function BotGroup({
   note: string;
   children: ReactNode[];
 }) {
-  const name = bot?.name ?? "Your Bot";
+  const name = bot?.name ?? t("Votre collègue IA", "Your Bot");
   return (
     <div
       // The page's own card: white on the off-white page, borderless in the dark, as PageRows is.
@@ -202,7 +216,7 @@ function FoundGroup({
   const shown = folded ? items.slice(0, FINDS_SHOWN) : items;
   const rows: ReactNode[] = shown.map((item) => (
     <SuggestionRow
-      botName={bot?.name ?? "Your Bot"}
+      botName={bot?.name ?? t("Votre collègue IA", "Your Bot")}
       inGroup
       key={item.id}
       setting={settingOf(item.settingId)}
@@ -217,7 +231,7 @@ function FoundGroup({
         onClick={() => setExpanded(true)}
         type="button"
       >
-        Show {folded} more
+        {t(`Afficher ${folded} de plus`, `Show ${folded} more`)}
         <IconChevronDown className="size-4" />
       </button>,
     );

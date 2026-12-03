@@ -48,6 +48,7 @@ import {
   personalConnectionRows,
 } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { plural, t } from "@/lib/i18n";
 import {
   identityProvidersQueryOptions,
   linkedAccountsQueryOptions,
@@ -135,59 +136,101 @@ export const Route = createFileRoute("/_authed/_app/connections/")({
 export const AUTHORIZATION_NOTICES: ReadonlyMap<string, string> = new Map([
   [
     "no-broker",
-    "Connecting apps isn't set up yet, so nothing was recorded. Ask an admin to set it up.",
+    t(
+      "La connexion des applications n’est pas encore configurée : rien n’a été enregistré. Demandez à l’administrateur de la configurer.",
+      "Connecting apps isn't set up yet, so nothing was recorded. Ask an admin to set it up.",
+    ),
   ],
   [
     "not-supported",
-    "Apps here connect once, with Connect on the app's page. They aren't authorized one action at a time.",
+    t(
+      "Ici, une application se connecte une seule fois, avec Connecter sur sa page. Elle ne s’autorise pas action par action.",
+      "Apps here connect once, with Connect on the app's page. They aren't authorized one action at a time.",
+    ),
   ],
   [
     "missing-handle",
-    "That link doesn't say which authorization it finishes, so nothing was done. Start again from the app's page.",
+    t(
+      "Ce lien n’indique pas quelle autorisation il termine : rien n’a été fait. Recommencez depuis la page de l’application.",
+      "That link doesn't say which authorization it finishes, so nothing was done. Start again from the app's page.",
+    ),
   ],
   [
     "no-attempt",
-    "There's no authorization in progress for you to finish. It may have expired, or started in another session. Start again from the app's page.",
+    t(
+      "Aucune autorisation n’est en cours pour vous. Elle a peut-être expiré, ou commencé dans une autre session. Recommencez depuis la page de l’application.",
+      "There's no authorization in progress for you to finish. It may have expired, or started in another session. Start again from the app's page.",
+    ),
   ],
   [
     "vendor-unavailable",
-    "The app didn't answer when OpenBot tried to finish that authorization, so nothing was recorded. Try the link again in a moment.",
+    t(
+      "L’application n’a pas répondu quand Escouade a voulu terminer cette autorisation : rien n’a été enregistré. Réessayez le lien dans un instant.",
+      "The app didn't answer when OpenBot tried to finish that authorization, so nothing was recorded. Try the link again in a moment.",
+    ),
   ],
   [
     "not-your-authorization",
-    "That link doesn't match the authorization you have in progress, so nothing was recorded. Finish it in the tab you started it in, or start again from the app's page.",
+    t(
+      "Ce lien ne correspond pas à l’autorisation que vous avez en cours : rien n’a été enregistré. Terminez-la dans l’onglet où vous l’avez commencée, ou recommencez depuis la page de l’application.",
+      "That link doesn't match the authorization you have in progress, so nothing was recorded. Finish it in the tab you started it in, or start again from the app's page.",
+    ),
   ],
   [
     "not-finished",
-    "That authorization hasn't finished yet, so nothing was recorded. Finish it at the app, then open the link again.",
+    t(
+      "Cette autorisation n’est pas encore terminée : rien n’a été enregistré. Terminez-la dans l’application, puis rouvrez le lien.",
+      "That authorization hasn't finished yet, so nothing was recorded. Finish it at the app, then open the link again.",
+    ),
   ],
   [
     "authorization-failed",
-    "The app didn't complete that authorization, so nothing was recorded. Start again from the app's page.",
+    t(
+      "L’application n’a pas terminé cette autorisation : rien n’a été enregistré. Recommencez depuis la page de l’application.",
+      "The app didn't complete that authorization, so nothing was recorded. Start again from the app's page.",
+    ),
   ],
   [
     "context-changed",
-    "That app's account changed while the authorization was open, so nothing was recorded. Access given to the old account was removed. Start again from the app's page.",
+    t(
+      "Le compte de cette application a changé pendant l’autorisation : rien n’a été enregistré. L’accès donné à l’ancien compte a été retiré. Recommencez depuis la page de l’application.",
+      "That app's account changed while the authorization was open, so nothing was recorded. Access given to the old account was removed. Start again from the app's page.",
+    ),
   ],
   [
     "name-changed",
-    "That authorization was started before an update changed how OpenBot signs you in to the app, so nothing was recorded. Press Connect on the app's page to start again.",
+    t(
+      "Cette autorisation a commencé avant une mise à jour qui a changé la façon dont Escouade vous connecte à l’application : rien n’a été enregistré. Appuyez sur Connecter sur la page de l’application pour recommencer.",
+      "That authorization was started before an update changed how OpenBot signs you in to the app, so nothing was recorded. Press Connect on the app's page to start again.",
+    ),
   ],
   [
     "not-permitted",
-    "You can't connect that app's account anymore, so nothing was recorded. Your access or the app's setup changed while the authorization was open. Ask an admin if you expected to finish it.",
+    t(
+      "Vous ne pouvez plus connecter le compte de cette application : rien n’a été enregistré. Votre accès ou la configuration de l’application a changé pendant l’autorisation. Demandez à l’administrateur si vous pensiez pouvoir la terminer.",
+      "You can't connect that app's account anymore, so nothing was recorded. Your access or the app's setup changed while the authorization was open. Ask an admin if you expected to finish it.",
+    ),
   ],
   [
     "cancelled",
-    "That authorization was cancelled while it was being finished, so nothing was recorded. The access it gave was removed.",
+    t(
+      "Cette autorisation a été annulée pendant qu’elle se terminait : rien n’a été enregistré. L’accès qu’elle donnait a été retiré.",
+      "That authorization was cancelled while it was being finished, so nothing was recorded. The access it gave was removed.",
+    ),
   ],
   [
     "cancelled-left-live",
-    "That authorization was cancelled while it was being finished, so nothing was recorded. The access it gave couldn't be removed, so the app may still allow the action you cancelled. To remove it, disconnect the app from its page, then connect again and authorize only what you want.",
+    t(
+      "Cette autorisation a été annulée pendant qu’elle se terminait : rien n’a été enregistré. L’accès qu’elle donnait n’a pas pu être retiré, l’application peut donc encore permettre l’action annulée. Pour le retirer, déconnectez l’application depuis sa page, puis reconnectez-la en n’autorisant que ce que vous voulez.",
+      "That authorization was cancelled while it was being finished, so nothing was recorded. The access it gave couldn't be removed, so the app may still allow the action you cancelled. To remove it, disconnect the app from its page, then connect again and authorize only what you want.",
+    ),
   ],
   [
     "not-recorded",
-    "Couldn't record that authorization, so nothing was saved. Start again from the app's page, or ask an admin if it keeps happening.",
+    t(
+      "Impossible d’enregistrer cette autorisation : rien n’a été sauvegardé. Recommencez depuis la page de l’application, ou prévenez l’administrateur si cela se reproduit.",
+      "Couldn't record that authorization, so nothing was saved. Start again from the app's page, or ask an admin if it keeps happening.",
+    ),
   ],
 ]);
 
@@ -200,15 +243,24 @@ export const PERSONAL_AUTHORIZATION_NOTICES: ReadonlyMap<string, string> =
   new Map([
     [
       "no-broker",
-      "Connecting apps isn't set up yet, so nothing was recorded. Set it up in Settings under Setup.",
+      t(
+        "La connexion des applications n’est pas encore configurée : rien n’a été enregistré. Configurez-la dans Paramètres, rubrique Configuration.",
+        "Connecting apps isn't set up yet, so nothing was recorded. Set it up in Settings under Setup.",
+      ),
     ],
     [
       "not-permitted",
-      "You can't connect that app's account anymore, so nothing was recorded. The app's setup changed while the authorization was open. Start again from the app's page.",
+      t(
+        "Vous ne pouvez plus connecter le compte de cette application : rien n’a été enregistré. La configuration de l’application a changé pendant l’autorisation. Recommencez depuis la page de l’application.",
+        "You can't connect that app's account anymore, so nothing was recorded. The app's setup changed while the authorization was open. Start again from the app's page.",
+      ),
     ],
     [
       "not-recorded",
-      "Couldn't record that authorization, so nothing was saved. Start again from the app's page, or check OpenBot's logs if it keeps happening.",
+      t(
+        "Impossible d’enregistrer cette autorisation : rien n’a été sauvegardé. Recommencez depuis la page de l’application, ou consultez les journaux d’Escouade si cela se reproduit.",
+        "Couldn't record that authorization, so nothing was saved. Start again from the app's page, or check OpenBot's logs if it keeps happening.",
+      ),
     ],
   ]);
 
@@ -408,10 +460,16 @@ function RouteComponent() {
       className="@container"
       description={
         personal
-          ? "Add apps and connect your accounts so your Bots can use them."
-          : "Connect your accounts so Bots can use apps on your behalf."
+          ? t(
+              "Ajoutez des applications et connectez vos comptes pour que vos collègues IA puissent les utiliser.",
+              "Add apps and connect your accounts so your Bots can use them.",
+            )
+          : t(
+              "Connectez vos comptes pour que les collègues IA puissent utiliser des applications en votre nom.",
+              "Connect your accounts so Bots can use apps on your behalf.",
+            )
       }
-      title="Connections"
+      title={t("Connexions", "Connections")}
     >
       {/*
        * For `?connected=` only the failure is worth saying. A success needs no sentence: the row it
@@ -420,7 +478,10 @@ function RouteComponent() {
        */}
       {arrival.outcome === "failed" ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          Couldn't connect that account. Nothing was saved. Try again.
+          {t(
+            "Impossible de connecter ce compte. Rien n’a été enregistré. Réessayez.",
+            "Couldn't connect that account. Nothing was saved. Try again.",
+          )}
         </p>
       ) : null}
       {notice ? (
@@ -462,12 +523,20 @@ function RouteComponent() {
          */}
         {loading ? null : plugins.error || connections.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            Couldn't load your connections. Reload the page, or ask an admin if
-            it keeps happening.
+            {t(
+              "Impossible de charger vos connexions. Rechargez la page, ou prévenez l’administrateur si cela se reproduit.",
+              "Couldn't load your connections. Reload the page, or ask an admin if it keeps happening.",
+            )}
           </p>
         ) : rows.length === 0 ? (
-          <PageEmpty icon={IconPlug} title="No apps yet">
-            Apps show up here once an admin turns them on.
+          <PageEmpty
+            icon={IconPlug}
+            title={t("Aucune application pour l’instant", "No apps yet")}
+          >
+            {t(
+              "Les applications apparaissent ici une fois activées par l’administrateur.",
+              "Apps show up here once an admin turns them on.",
+            )}
           </PageEmpty>
         ) : (
           <>
@@ -477,19 +546,31 @@ function RouteComponent() {
                   <IconSearch aria-hidden="true" className="size-4" />
                 </InputGroupAddon>
                 <InputGroupInput
-                  aria-label="Search connections"
-                  placeholder="Search connections"
+                  aria-label={t(
+                    "Rechercher une connexion",
+                    "Search connections",
+                  )}
+                  placeholder={t(
+                    "Rechercher une connexion",
+                    "Search connections",
+                  )}
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                 />
               </InputGroup>
               <p className="shrink-0 text-xs text-muted-foreground">
-                {inUse} in use · {rows.length} in all
+                {t(
+                  `${inUse} ${plural(inUse, "utilisée", "utilisées")} · ${rows.length} au total`,
+                  `${inUse} in use · ${rows.length} in all`,
+                )}
               </p>
             </div>
             {matching.length === 0 ? (
               <p className="mt-4 text-sm text-muted-foreground" role="status">
-                Nothing matches “{search.trim()}”.
+                {t(
+                  `Aucun résultat pour « ${search.trim()} ».`,
+                  `Nothing matches “${search.trim()}”.`,
+                )}
               </p>
             ) : (
               /*
@@ -546,16 +627,22 @@ function RouteComponent() {
                 type="button"
                 variant="ghost"
               >
-                Show {needingSetup === 1 ? "1 app" : `${needingSetup} apps`}{" "}
-                that need setup
+                {t(
+                  needingSetup === 1
+                    ? "Afficher 1 application à configurer"
+                    : `Afficher ${needingSetup} applications à configurer`,
+                  `Show ${needingSetup === 1 ? "1 app" : `${needingSetup} apps`} that need setup`,
+                )}
               </Button>
             ) : null}
           </>
         )}
         {links.error || providers.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            Couldn't load GitHub and Slack, so they aren't listed. Reload the
-            page.
+            {t(
+              "Impossible de charger GitHub et Slack : ils ne sont pas listés. Rechargez la page.",
+              "Couldn't load GitHub and Slack, so they aren't listed. Reload the page.",
+            )}
           </p>
         ) : null}
       </PageSection>
@@ -564,16 +651,21 @@ function RouteComponent() {
        * are a way in from beside the apps that use them, in the personal edition.
        */}
       {personal ? (
-        <PageSection title="Sign-ins and keys">
+        <PageSection title={t("Identifiants et clés", "Sign-ins and keys")}>
           <PageRows>
             <Item render={<Link to="/settings/passwords" />} size="sm">
               <ItemMedia variant="icon">
                 <IconLock />
               </ItemMedia>
               <ItemContent>
-                <ItemTitle>Saved logins</ItemTitle>
+                <ItemTitle>
+                  {t("Identifiants enregistrés", "Saved logins")}
+                </ItemTitle>
                 <ItemDescription>
-                  Website logins you saved when signing a Bot in.
+                  {t(
+                    "Les identifiants de sites web enregistrés en connectant un collègue IA.",
+                    "Website logins you saved when signing a Bot in.",
+                  )}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
@@ -586,9 +678,12 @@ function RouteComponent() {
                 <IconKey />
               </ItemMedia>
               <ItemContent>
-                <ItemTitle>Keys</ItemTitle>
+                <ItemTitle>{t("Clés", "Keys")}</ItemTitle>
                 <ItemDescription>
-                  API keys and tokens your apps and models use.
+                  {t(
+                    "Les clés d’API et jetons utilisés par vos applications et vos modèles.",
+                    "API keys and tokens your apps and models use.",
+                  )}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
@@ -665,7 +760,11 @@ function ConnectionMark({
 }
 
 /** Where a tile stands, or the word for what pressing it does. */
-const ACTION_LABEL = { connect: "Connect", add: "Add", setup: "Set up" };
+const ACTION_LABEL = {
+  connect: t("Connecter", "Connect"),
+  add: t("Ajouter", "Add"),
+  setup: t("Configurer", "Set up"),
+};
 
 function ConnectionStateLabel({
   row,
@@ -682,21 +781,25 @@ function ConnectionStateLabel({
           aria-hidden="true"
           className="size-3.5 text-emerald-600 dark:text-emerald-400"
         />
-        {row.noAccount ? "On" : "Connected"}
+        {row.noAccount ? t("Activée", "On") : t("Connectée", "Connected")}
       </span>
     );
   }
   if (state === "team") {
-    return <span className="text-xs text-muted-foreground">Team account</span>;
+    return (
+      <span className="text-xs text-muted-foreground">
+        {t("Compte d’équipe", "Team account")}
+      </span>
+    );
   }
   const pill = (
     <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium">
       {pending
         ? row.action === "add"
-          ? "Adding…"
-          : "Connecting…"
+          ? t("Ajout…", "Adding…")
+          : t("Connexion…", "Connecting…")
         : state === "needs_reconnect"
-          ? "Reconnect"
+          ? t("Reconnecter", "Reconnect")
           : ACTION_LABEL[row.action ?? "connect"]}
     </span>
   );
@@ -708,7 +811,7 @@ function ConnectionStateLabel({
           className="text-xs text-muted-foreground"
           data-testid="tile-not-connected"
         >
-          Not connected
+          {t("Non connectée", "Not connected")}
         </span>
         {pill}
       </span>

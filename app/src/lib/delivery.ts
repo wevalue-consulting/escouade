@@ -3,6 +3,7 @@ import {
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
+import { t } from "@/lib/i18n";
 import { client } from "./client";
 export type Reachability = {
   bindings: {
@@ -42,7 +43,10 @@ export function deliveryQueryOptions() {
     queryKey: deliveryKey,
     queryFn: async (): Promise<Reachability> => {
       const response = await client("/api/delivery", {
-        fallback: "Could not load reachability",
+        fallback: t(
+          "Impossible de charger vos moyens de contact",
+          "Could not load reachability",
+        ),
       });
       return response.json();
     },
@@ -64,7 +68,10 @@ export async function startChatLink(target: {
   const response = await client("/api/delivery/opentag/start", {
     method: "POST",
     body: target,
-    fallback: `Could not start linking ${target.platform === "teams" ? "Teams" : "Slack"}`,
+    fallback: t(
+      `Impossible de commencer la liaison avec ${target.platform === "teams" ? "Teams" : "Slack"}`,
+      `Could not start linking ${target.platform === "teams" ? "Teams" : "Slack"}`,
+    ),
   });
   return response.json();
 }
@@ -76,26 +83,35 @@ export function startSms(target: {
   return client<string>("/api/delivery/sms/start", "challengeId", {
     method: "POST",
     body: target,
-    fallback: "Could not verify this phone",
+    fallback: t(
+      "Impossible de vérifier ce téléphone",
+      "Could not verify this phone",
+    ),
   });
 }
 export function confirmSms(challengeId: string, code: string) {
   return client("/api/delivery/sms/confirm", {
     method: "POST",
     body: { challengeId, code },
-    fallback: "Could not confirm this phone",
+    fallback: t(
+      "Impossible de confirmer ce téléphone",
+      "Could not confirm this phone",
+    ),
   });
 }
 export function removeDeliveryBinding(id: string) {
   return client(`/api/delivery/bindings/${encodeURIComponent(id)}`, {
     method: "DELETE",
-    fallback: "Could not disconnect",
+    fallback: t("Impossible de déconnecter", "Could not disconnect"),
   });
 }
 export function removePushDevice(id: string) {
   return client(`/api/delivery/devices/${encodeURIComponent(id)}`, {
     method: "DELETE",
-    fallback: "Could not remove this device",
+    fallback: t(
+      "Impossible de retirer cet appareil",
+      "Could not remove this device",
+    ),
   });
 }
 

@@ -26,6 +26,7 @@ import {
   groupQueryOptions,
   removeGroupMemberMutationOptions,
 } from "@/lib/groups";
+import { plural, t } from "@/lib/i18n";
 
 /**
  * Who is in a group, from its top bar: how many people, and a dialog listing them where the creator
@@ -49,7 +50,7 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
   const iCreated = people.some(
     (person) => person.creator && person.userId === me?.id,
   );
-  const count = `${people.length} ${people.length === 1 ? "person" : "people"}`;
+  const count = `${people.length} ${plural(people.length, "personne", "personnes", "person", "people")}`;
 
   return (
     <>
@@ -65,10 +66,14 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>People in this group</DialogTitle>
+            <DialogTitle>
+              {t("Personnes dans ce groupe", "People in this group")}
+            </DialogTitle>
             <DialogDescription>
-              Everyone here sees the whole conversation. Every Bot in it answers
-              them.
+              {t(
+                "Chaque personne ici voit toute la conversation. Chaque collègue IA du groupe lui répond.",
+                "Everyone here sees the whole conversation. Every Bot in it answers them.",
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4 grid gap-4 overflow-y-auto">
@@ -85,10 +90,14 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
                       </ItemMedia>
                       <ItemContent>
                         <ItemTitle>
-                          {self ? "You" : (person.name ?? person.email)}
+                          {self
+                            ? t("Vous", "You")
+                            : (person.name ?? person.email)}
                         </ItemTitle>
                         <ItemDescription>
-                          {person.creator ? "Started this group" : person.email}
+                          {person.creator
+                            ? t("A créé ce groupe", "Started this group")
+                            : person.email}
                         </ItemDescription>
                       </ItemContent>
                       {removable ? (
@@ -96,15 +105,20 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
                           <Button
                             aria-label={
                               self
-                                ? "Leave this group"
-                                : `Remove ${person.email}`
+                                ? t("Quitter ce groupe", "Leave this group")
+                                : t(
+                                    `Retirer ${person.email}`,
+                                    `Remove ${person.email}`,
+                                  )
                             }
                             disabled={remove.isPending}
                             onClick={() => remove.mutate(person.userId)}
                             size="sm"
                             variant="outline"
                           >
-                            {self ? "Leave" : "Remove"}
+                            {self
+                              ? t("Quitter", "Leave")
+                              : t("Retirer", "Remove")}
                           </Button>
                         </ItemActions>
                       ) : null}
@@ -121,9 +135,12 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
               }}
             >
               <Input
-                aria-label="Their email"
+                aria-label={t("Son adresse électronique", "Their email")}
                 onChange={(event) => setEmail(event.target.value)}
-                placeholder="Add someone by email"
+                placeholder={t(
+                  "Ajouter une personne par son adresse électronique",
+                  "Add someone by email",
+                )}
                 type="email"
                 value={email}
               />
@@ -132,7 +149,7 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
                 size="sm"
                 type="submit"
               >
-                Add
+                {t("Ajouter", "Add")}
               </Button>
             </form>
             {add.error || remove.error ? (

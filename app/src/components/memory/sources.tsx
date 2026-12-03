@@ -42,6 +42,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { intlLocale, t } from "@/lib/i18n";
 import {
   addMemorySourceMutationOptions,
   availableMemorySourcesQueryOptions,
@@ -111,11 +112,14 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
           variant="ghost"
         >
           <IconPlus />
-          Add source
+          {t("Ajouter une source", "Add source")}
         </Button>
       }
-      description="Apps you connected that this Bot can read show up here, and you can add more. Sources refresh every 15 minutes. Only this Bot sees what they hold."
-      title="App sources"
+      description={t(
+        "Les applications connectées que ce collègue IA peut lire apparaissent ici, et vous pouvez en ajouter. Les sources sont actualisées toutes les 15 minutes. Seul ce collègue IA voit leur contenu.",
+        "Apps you connected that this Bot can read show up here, and you can add more. Sources refresh every 15 minutes. Only this Bot sees what they hold.",
+      )}
+      title={t("Sources des applications", "App sources")}
     >
       {sources.isPending ? null : sources.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
@@ -135,13 +139,16 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
               variant="outline"
             >
               <IconPlus />
-              Add source
+              {t("Ajouter une source", "Add source")}
             </Button>
           }
           icon={IconPlugConnected}
-          title="No sources yet"
+          title={t("Aucune source pour l'instant", "No sources yet")}
         >
-          Apps this Bot can read from show up here.
+          {t(
+            "Les applications que ce collègue IA peut lire apparaissent ici.",
+            "Apps this Bot can read from show up here.",
+          )}
         </PageEmpty>
       ) : (
         <PageRows>
@@ -157,11 +164,14 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                   <ItemDescription>
                     {source.enabled
                       ? source.syncStatus === "succeeded"
-                        ? "Up to date"
+                        ? t("À jour", "Up to date")
                         : source.syncStatus
-                      : "Turned off"}
+                      : t("Désactivée", "Turned off")}
                     {source.lastSyncAt
-                      ? ` · Last read ${new Date(source.lastSyncAt).toLocaleString()}`
+                      ? t(
+                          ` · Dernière lecture le ${new Date(source.lastSyncAt).toLocaleString(intlLocale())}`,
+                          ` · Last read ${new Date(source.lastSyncAt).toLocaleString()}`,
+                        )
                       : ""}
                   </ItemDescription>
                   {source.syncError && (
@@ -180,7 +190,7 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                           action.mutate({ sourceId: source.id, name: "sync" })
                         }
                       >
-                        Sync now
+                        {t("Synchroniser", "Sync now")}
                       </Button>
                       <Button
                         size="sm"
@@ -189,7 +199,7 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                           action.mutate({ sourceId: source.id, name: "remove" })
                         }
                       >
-                        Remove
+                        {t("Retirer", "Remove")}
                       </Button>
                     </div>
                   </ItemFooter>
@@ -197,7 +207,10 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                 <ItemActions>
                   {/* Binary and immediate: it refreshes, or stops refreshing, when switched. */}
                   <Switch
-                    aria-label={`Read ${source.title}`}
+                    aria-label={t(
+                      `Lire ${source.title}`,
+                      `Read ${source.title}`,
+                    )}
                     checked={source.enabled}
                     disabled={action.isPending}
                     onCheckedChange={(enabled) =>
@@ -221,9 +234,12 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
       <Dialog onOpenChange={setAdding} open={adding}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add a source</DialogTitle>
+            <DialogTitle>{t("Ajouter une source", "Add a source")}</DialogTitle>
             <DialogDescription>
-              OpenBot reads it now, then every 15 minutes while it's on.
+              {t(
+                "Escouade la lit maintenant, puis toutes les 15 minutes tant qu'elle est activée.",
+                "OpenBot reads it now, then every 15 minutes while it's on.",
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4 overflow-y-auto">
@@ -244,7 +260,12 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                     ) {
                       const number = Number(value);
                       if (!Number.isFinite(number))
-                        throw new Error(`Enter a number for ${setting.name}.`);
+                        throw new Error(
+                          t(
+                            `Saisissez un nombre pour ${setting.name}.`,
+                            `Enter a number for ${setting.name}.`,
+                          ),
+                        );
                       values[setting.name] = number;
                     } else if (setting.schema.type === "boolean")
                       values[setting.name] = value === "true";
@@ -255,7 +276,10 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                         .filter(Boolean);
                     else if (setting.schema.type === "object")
                       throw new Error(
-                        "This one has settings OpenBot can't show. Choose another.",
+                        t(
+                          "Cette source a des réglages qu'Escouade ne peut pas afficher. Choisissez-en une autre.",
+                          "This one has settings OpenBot can't show. Choose another.",
+                        ),
                       );
                     else values[setting.name] = value;
                   }
@@ -278,7 +302,10 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                   setError(
                     cause instanceof Error
                       ? cause.message
-                      : "Check the source settings.",
+                      : t(
+                          "Vérifiez les réglages de la source.",
+                          "Check the source settings.",
+                        ),
                   );
                 }
               }}
@@ -286,7 +313,9 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
               <FieldGroup>
                 {fixedBot === undefined ? (
                   <Field>
-                    <FieldLabel htmlFor={`${id}-bot`}>Bot</FieldLabel>
+                    <FieldLabel htmlFor={`${id}-bot`}>
+                      {t("Collègue IA", "Bot")}
+                    </FieldLabel>
                     <Select
                       items={bots.data?.map((bot) => ({
                         value: bot.id,
@@ -300,7 +329,12 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                       value={agentId || null}
                     >
                       <SelectTrigger className="w-full" id={`${id}-bot`}>
-                        <SelectValue placeholder="Choose a Bot" />
+                        <SelectValue
+                          placeholder={t(
+                            "Choisir un collègue IA",
+                            "Choose a Bot",
+                          )}
+                        />
                       </SelectTrigger>
                       <SelectContent>
                         {bots.data?.map((bot) => (
@@ -313,7 +347,9 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                   </Field>
                 ) : null}
                 <Field>
-                  <FieldLabel htmlFor={`${id}-action`}>What to read</FieldLabel>
+                  <FieldLabel htmlFor={`${id}-action`}>
+                    {t("Quoi lire", "What to read")}
+                  </FieldLabel>
                   <Select
                     items={tools.data?.map((tool) => ({
                       value: tool.ref,
@@ -327,7 +363,12 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                     value={toolRef || null}
                   >
                     <SelectTrigger className="w-full" id={`${id}-action`}>
-                      <SelectValue placeholder="Choose what to read" />
+                      <SelectValue
+                        placeholder={t(
+                          "Choisir quoi lire",
+                          "Choose what to read",
+                        )}
+                      />
                     </SelectTrigger>
                     <SelectContent>
                       {tools.data?.map((tool) => (
@@ -342,14 +383,19 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                   ) : null}
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor={`${id}-name`}>Source name</FieldLabel>
+                  <FieldLabel htmlFor={`${id}-name`}>
+                    {t("Nom de la source", "Source name")}
+                  </FieldLabel>
                   <Input
                     id={`${id}-name`}
                     required
                     maxLength={160}
                     value={title}
                     onChange={(event) => setTitle(event.target.value)}
-                    placeholder="My project documents"
+                    placeholder={t(
+                      "Les documents de mon projet",
+                      "My project documents",
+                    )}
                   />
                 </Field>
                 {settings.map(({ name, schema }) => (
@@ -371,7 +417,12 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                           className="w-full"
                           id={`${id}-arg-${name}`}
                         >
-                          <SelectValue placeholder="Choose a value" />
+                          <SelectValue
+                            placeholder={t(
+                              "Choisir une valeur",
+                              "Choose a value",
+                            )}
+                          />
                         </SelectTrigger>
                         <SelectContent>
                           {(schema.enum ?? ["true", "false"]).map((value) => (
@@ -418,7 +469,7 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
               size="sm"
               variant="outline"
             >
-              Cancel
+              {t("Annuler", "Cancel")}
             </Button>
             <Button
               disabled={add.isPending || !toolRef}
@@ -426,7 +477,9 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
               size="sm"
               type="submit"
             >
-              {add.isPending ? "Reading source…" : "Add and sync source"}
+              {add.isPending
+                ? t("Lecture de la source…", "Reading source…")
+                : t("Ajouter et synchroniser la source", "Add and sync source")}
             </Button>
           </DialogFooter>
         </DialogContent>

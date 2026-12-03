@@ -8,17 +8,24 @@ import {
   type ConversationGrant,
   revokeConversationGrantMutationOptions,
 } from "@/lib/approvals";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 /** A kind of action, as the start of a sentence about where it is allowed. */
 const KIND_WORDS: Record<ActionKind, string> = {
-  deleting: "Deleting",
-  sending: "Sending to other people",
-  sharing: "Sharing",
-  publishing: "Posting",
-  payments: "Paying",
-  credentials: "Changing sign-in details",
-  security_settings: "Changing security settings",
+  deleting: t("Supprimer", "Deleting"),
+  sending: t("Envoyer à d'autres personnes", "Sending to other people"),
+  sharing: t("Partager", "Sharing"),
+  publishing: t("Publier", "Posting"),
+  payments: t("Payer", "Paying"),
+  credentials: t(
+    "Changer des identifiants de connexion",
+    "Changing sign-in details",
+  ),
+  security_settings: t(
+    "Changer des paramètres de sécurité",
+    "Changing security settings",
+  ),
 };
 
 /**
@@ -29,7 +36,10 @@ const KIND_WORDS: Record<ActionKind, string> = {
  */
 function allowedWords(grant: ConversationGrant): string {
   if (grant.toolRef.startsWith("computer_") && grant.kind)
-    return `${KIND_WORDS[grant.kind]} on ${grant.scope}`;
+    return t(
+      `${KIND_WORDS[grant.kind]} sur ${grant.scope}`,
+      `${KIND_WORDS[grant.kind]} on ${grant.scope}`,
+    );
   const phrase = approvalPhrase(grant);
   return phrase.charAt(0).toUpperCase() + phrase.slice(1);
 }
@@ -53,7 +63,10 @@ export function ConversationAllowances({ threadId }: { threadId: string }) {
   if (grants.length === 0) return null;
   return (
     <section
-      aria-label="Allowed in this conversation"
+      aria-label={t(
+        "Autorisé dans cette conversation",
+        "Allowed in this conversation",
+      )}
       className="flex flex-col gap-1 pb-2"
     >
       {grants.map((grant) => {
@@ -68,18 +81,19 @@ export function ConversationAllowances({ threadId }: { threadId: string }) {
               className="size-4 shrink-0 text-muted-foreground"
             />
             <p className="min-w-0 flex-1 truncate text-muted-foreground">
-              <span className="font-medium text-foreground">{action}</span> is
-              allowed in this conversation.
+              {t("Autorisé dans cette conversation : ", "")}
+              <span className="font-medium text-foreground">{action}</span>
+              {t("", " is allowed in this conversation.")}
             </p>
             <Button
-              aria-label={`Turn off: ${action}`}
+              aria-label={t(`Désactiver : ${action}`, `Turn off: ${action}`)}
               className="shrink-0"
               disabled={revoke.isPending}
               onClick={() => revoke.mutate(grant.id)}
               size="xs"
               variant="ghost"
             >
-              Turn off
+              {t("Désactiver", "Turn off")}
             </Button>
           </div>
         );

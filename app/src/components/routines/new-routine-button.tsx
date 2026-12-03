@@ -6,6 +6,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { t } from "@/lib/i18n";
 
 /**
  * New routine, opening the create screen. `agentId` starts it out for one Bot.
@@ -35,7 +36,7 @@ export function NewRoutineButton({
       variant={variant}
     >
       <IconPlus />
-      New routine
+      {t("Nouvelle tâche programmée", "New routine")}
     </Button>
   );
 }
@@ -64,7 +65,7 @@ export function RoutineComposerButton({
       <TooltipTrigger
         render={
           <Button
-            aria-label="Set up a routine"
+            aria-label={t("Programmer une tâche", "Set up a routine")}
             data-slot="composer-routine"
             render={(props) => (
               <Link
@@ -80,7 +81,9 @@ export function RoutineComposerButton({
           </Button>
         }
       />
-      <TooltipContent>Set up a routine</TooltipContent>
+      <TooltipContent>
+        {t("Programmer une tâche", "Set up a routine")}
+      </TooltipContent>
     </Tooltip>
   );
 }

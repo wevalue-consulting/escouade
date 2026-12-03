@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
+import { t } from "@/lib/i18n";
 import { GalleryFrame } from "./frame";
 import { GalleryMarkdown } from "./markdown";
 
@@ -25,16 +26,16 @@ type QuoteArgs = z.infer<typeof QuoteCardProps>;
 export function QuoteCard({ quote, attribution, context }: Partial<QuoteArgs>) {
   if (!quote) {
     return (
-      <GalleryFrame title="Quotation">
+      <GalleryFrame title={t("Citation", "Quotation")}>
         <p className="text-sm text-muted-foreground">
-          There is nothing to quote.
+          {t("Rien à citer.", "There is nothing to quote.")}
         </p>
       </GalleryFrame>
     );
   }
 
   return (
-    <GalleryFrame caption={context} title="Quotation">
+    <GalleryFrame caption={context} title={t("Citation", "Quotation")}>
       <blockquote className="border-l-2 border-border pl-4">
         <GalleryMarkdown className="text-sm leading-relaxed">
           {quote}
@@ -52,9 +53,12 @@ export function QuoteCard({ quote, attribution, context }: Partial<QuoteArgs>) {
 export const GALLERY: GalleryComponent[] = [
   {
     name: "showQuote",
-    title: "Quotation",
+    title: t("Citation", "Quotation"),
     kind: "card",
-    summary: "Shows a quotation and who said or wrote it.",
+    summary: t(
+      "Montre une citation et son auteur.",
+      "Shows a quotation and who said or wrote it.",
+    ),
     description:
       "Show a quotation with its attribution. Use when the exact words matter, something a person said, or a line from a document you were given.",
     parameters: QuoteCardProps,

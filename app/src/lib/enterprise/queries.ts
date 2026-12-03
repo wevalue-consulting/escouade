@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 export type CapabilityKey =
   | "useBots"
@@ -222,7 +223,10 @@ export function networkReplayQueryOptions(candidate: NetworkCandidate) {
       client("/api/admin/enterprise/network/replay", "report", {
         method: "POST",
         body: candidate,
-        fallback: "Couldn't check this list against recent page visits.",
+        fallback: t(
+          "Impossible de comparer cette liste aux pages visitées récemment.",
+          "Couldn't check this list against recent page visits.",
+        ),
       }),
   });
 }
@@ -233,7 +237,10 @@ export function enterpriseOverviewQueryOptions() {
     queryFn: async (): Promise<EnterpriseOverview> =>
       (
         await client("/api/admin/enterprise", {
-          fallback: "Could not load enterprise controls",
+          fallback: t(
+            "Impossible de charger les contrôles de l'organisation",
+            "Could not load enterprise controls",
+          ),
         })
       ).json(),
   });
@@ -248,7 +255,10 @@ export function modelUsageQueryOptions(days = 30) {
     }> =>
       (
         await client(`/api/admin/enterprise/models/usage?days=${days}`, {
-          fallback: "Could not load model usage",
+          fallback: t(
+            "Impossible de charger l'utilisation des modèles",
+            "Could not load model usage",
+          ),
         })
       ).json(),
   });
@@ -260,7 +270,10 @@ export function checkInMetricsQueryOptions(days: 7 | 30) {
     queryFn: async (): Promise<CheckInMetrics> =>
       (
         await client(`/api/admin/proactive?days=${days}`, {
-          fallback: "Couldn't load check-ins",
+          fallback: t(
+            "Impossible de charger les points de suivi",
+            "Couldn't load check-ins",
+          ),
         })
       ).json(),
   });
@@ -271,7 +284,10 @@ export function actionRecordsQueryOptions() {
     queryKey: enterpriseKeys.actions(),
     queryFn: (): Promise<ActionRecord[]> =>
       client("/api/admin/enterprise/actions?limit=50", "actions", {
-        fallback: "Could not load recorded actions",
+        fallback: t(
+          "Impossible de charger les actions enregistrées",
+          "Could not load recorded actions",
+        ),
       }),
   });
 }
@@ -296,7 +312,10 @@ export function myCapabilitiesQueryOptions() {
     queryFn: async (): Promise<MyCapabilities> =>
       (
         await client("/api/admin/enterprise/me", {
-          fallback: "Couldn't load what OpenBot allows.",
+          fallback: t(
+            "Impossible de charger ce qu'Escouade autorise.",
+            "Couldn't load what OpenBot allows.",
+          ),
         })
       ).json(),
   });

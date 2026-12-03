@@ -3,6 +3,7 @@ import { useState } from "react";
 import { z } from "zod";
 import { DecisionCard, OTHER } from "@/components/decisions/decision-card";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
+import { t } from "@/lib/i18n";
 import { GalleryFrame } from "./frame";
 import { GalleryMarkdown } from "./markdown";
 import { byPosition } from "./positions";
@@ -57,14 +58,20 @@ export function ApprovalCard(props: Waiting<ApprovalArgs> & { name?: string }) {
 
   if (status === "inProgress") {
     return (
-      <GalleryFrame title={args.title ?? "Waiting for the Bot…"}>
-        <p className="text-sm text-muted-foreground">Preparing the request…</p>
+      <GalleryFrame
+        title={
+          args.title ?? t("En attente du collègue IA…", "Waiting for the Bot…")
+        }
+      >
+        <p className="text-sm text-muted-foreground">
+          {t("Préparation de la demande…", "Preparing the request…")}
+        </p>
       </GalleryFrame>
     );
   }
 
-  const approve = args.approveLabel ?? "Approve";
-  const decline = args.rejectLabel ?? "Decline";
+  const approve = args.approveLabel ?? t("Valider", "Approve");
+  const decline = args.rejectLabel ?? t("Refuser", "Decline");
   const decided =
     status === "complete" ? readDecision(props.result) : undefined;
   const command = args.command?.trim() || undefined;
@@ -78,10 +85,22 @@ export function ApprovalCard(props: Waiting<ApprovalArgs> & { name?: string }) {
       answer={
         decided
           ? decided.decision === "approved"
-            ? { label: "Approved", choice: approve, tone: "positive" }
+            ? {
+                label: t("Validé", "Approved"),
+                choice: approve,
+                tone: "positive",
+              }
             : decided.decision === "declined"
-              ? { label: "Declined", choice: decline, tone: "negative" }
-              : { label: "Answered", note: decided.note, tone: "neutral" }
+              ? {
+                  label: t("Refusé", "Declined"),
+                  choice: decline,
+                  tone: "negative",
+                }
+              : {
+                  label: t("Répondu", "Answered"),
+                  note: decided.note,
+                  tone: "neutral",
+                }
           : undefined
       }
       onSubmit={async (value, text) => {
@@ -98,15 +117,23 @@ export function ApprovalCard(props: Waiting<ApprovalArgs> & { name?: string }) {
         {
           value: "approved",
           label: approve,
-          description: "The Bot goes ahead.",
+          description: t("Le collègue IA continue.", "The Bot goes ahead."),
         },
         {
           value: "declined",
           label: decline,
-          description: "The Bot doesn't, and is told you declined.",
+          description: t(
+            "Le collègue IA s'arrête et apprend que vous avez refusé.",
+            "The Bot doesn't, and is told you declined.",
+          ),
         },
       ]}
-      other={{ placeholder: "Tell the Bot something else…" }}
+      other={{
+        placeholder: t(
+          "Dire autre chose au collègue IA…",
+          "Tell the Bot something else…",
+        ),
+      }}
       submitting={sending || !respond}
       title={args.title}
     >
@@ -115,7 +142,9 @@ export function ApprovalCard(props: Waiting<ApprovalArgs> & { name?: string }) {
         <dl className="mt-3 grid grid-cols-[minmax(0,9rem)_1fr] gap-x-4 gap-y-1.5 rounded-lg bg-muted/60 px-3 py-2 text-sm">
           {command ? (
             <div className="contents">
-              <dt className="truncate text-muted-foreground">Command</dt>
+              <dt className="truncate text-muted-foreground">
+                {t("Commande", "Command")}
+              </dt>
               <dd className="min-w-0">
                 <code className="break-all font-mono text-xs">{command}</code>
               </dd>
@@ -162,8 +191,14 @@ export function ChoiceCard(props: Waiting<ChoiceArgs>) {
 
   if (status === "inProgress") {
     return (
-      <GalleryFrame title={args.title ?? "Waiting for the Bot…"}>
-        <p className="text-sm text-muted-foreground">Preparing the question…</p>
+      <GalleryFrame
+        title={
+          args.title ?? t("En attente du collègue IA…", "Waiting for the Bot…")
+        }
+      >
+        <p className="text-sm text-muted-foreground">
+          {t("Préparation de la question…", "Preparing the question…")}
+        </p>
       </GalleryFrame>
     );
   }
@@ -181,8 +216,16 @@ export function ChoiceCard(props: Waiting<ChoiceArgs>) {
       answer={
         chosen
           ? chosenLabel !== undefined
-            ? { label: "Answered", choice: chosenLabel, tone: "positive" }
-            : { label: "Answered", note: chosen.answer, tone: "positive" }
+            ? {
+                label: t("Répondu", "Answered"),
+                choice: chosenLabel,
+                tone: "positive",
+              }
+            : {
+                label: t("Répondu", "Answered"),
+                note: chosen.answer,
+                tone: "positive",
+              }
           : undefined
       }
       onSubmit={async (value, text) => {
@@ -202,7 +245,9 @@ export function ChoiceCard(props: Waiting<ChoiceArgs>) {
         label: option.label,
         ...(option.description ? { description: option.description } : {}),
       }))}
-      other={{ placeholder: "Answer something else…" }}
+      other={{
+        placeholder: t("Répondre autre chose…", "Answer something else…"),
+      }}
       submitting={sending || !respond}
       title={args.title}
     >
@@ -260,10 +305,12 @@ function readChoice(
 export const GALLERY: GalleryComponent[] = [
   {
     name: "askApproval" satisfies DecisionToolName,
-    title: "Approval",
+    title: t("Validation", "Approval"),
     kind: "decision",
-    summary:
+    summary: t(
+      "Vous demande de valider ou de refuser quelque chose. Le collègue IA attend votre réponse.",
       "Asks you to approve or decline something. The Bot waits for your answer.",
+    ),
     description:
       "Ask the person to approve or decline something, and wait for their answer. You are given their decision: `approved`, `declined`, or `other` with `note`, what they wrote instead. Use it only before something you cannot undo that nothing else asks them about (your instructions say which kinds of action the person is already asked about), or for a decision only they can make. Do not use it to confirm a step they already asked you to take.",
     parameters: ApprovalCardProps,
@@ -288,10 +335,12 @@ export const GALLERY: GalleryComponent[] = [
   },
   {
     name: "askChoice" satisfies DecisionToolName,
-    title: "Choice",
+    title: t("Choix", "Choice"),
     kind: "decision",
-    summary:
+    summary: t(
+      "Vous demande de choisir parmi plusieurs options. Le collègue IA attend votre réponse.",
       "Asks you to pick one of several options. The Bot waits for your answer.",
+    ),
     description:
       "Ask the person to pick one of several options, and wait for their answer. Use it only when the options lead to materially different work and nothing you can read settles it; otherwise pick the most reasonable one, say which, and carry on. You are given the id of the option they chose as `choice`, or `answer`, what they wrote instead.",
     parameters: ChoiceCardProps,

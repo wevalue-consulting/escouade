@@ -4,6 +4,7 @@ import {
   queryOptions,
 } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 export type SharedAudience = "owner" | "people" | "team";
 export type ApprovalMember = { kind: "user" | "group"; value: string };
@@ -53,7 +54,10 @@ export function sharedUseRequestsQueryOptions(enabled: boolean) {
     queryKey: sharedUseKeys.requests(),
     queryFn: () =>
       client<SharedUseRequest[]>("/api/approvals/shared-use", "requests", {
-        fallback: "Couldn't load shared account requests.",
+        fallback: t(
+          "Impossible de charger les demandes de compte partagé.",
+          "Couldn't load shared account requests.",
+        ),
       }),
     enabled,
     refetchInterval: 10_000,
@@ -66,7 +70,12 @@ export function botSharedAppsQueryOptions(botId: string) {
     queryFn: async (): Promise<BotSharedApps> => {
       const response = await client(
         `/api/approvals/shared-use/bot/${encodeURIComponent(botId)}`,
-        { fallback: "Couldn't load this Bot's shared apps." },
+        {
+          fallback: t(
+            "Impossible de charger les applications partagées de ce collègue IA.",
+            "Couldn't load this Bot's shared apps.",
+          ),
+        },
       );
       return response.json();
     },
@@ -84,7 +93,13 @@ export function decideSharedUseMutationOptions(queryClient: QueryClient) {
     }) =>
       client(
         `/api/approvals/shared-use/${encodeURIComponent(id)}/${decision}`,
-        { method: "POST", fallback: "Couldn't save that decision." },
+        {
+          method: "POST",
+          fallback: t(
+            "Impossible d'enregistrer cette décision.",
+            "Couldn't save that decision.",
+          ),
+        },
       ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["approvals"] }),
   });
@@ -100,7 +115,10 @@ export function requestSharedUseMutationOptions(queryClient: QueryClient) {
       client("/api/approvals/shared-use", {
         method: "POST",
         body,
-        fallback: "Couldn't send the request.",
+        fallback: t(
+          "Impossible d'envoyer la demande.",
+          "Couldn't send the request.",
+        ),
       }),
     onSettled: (_data, _error, body) =>
       queryClient.invalidateQueries({
@@ -110,9 +128,16 @@ export function requestSharedUseMutationOptions(queryClient: QueryClient) {
 }
 
 export function describeApproval(approval: SharedUseApproval): string {
-  const outside = approval.outsideInput ? ", and outside input" : "";
-  if (approval.audience === "owner") return `Only its owner${outside}`;
-  if (approval.audience === "team") return `Everyone${outside}`;
+  const outside = approval.outsideInput
+    ? t(", et les contenus extérieurs", ", and outside input")
+    : "";
+  if (approval.audience === "owner")
+    return t(
+      `Son propriétaire seulement${outside}`,
+      `Only its owner${outside}`,
+    );
+  if (approval.audience === "team")
+    return t(`Tout le monde${outside}`, `Everyone${outside}`);
   const groups = approval.members
     .filter((member) => member.kind === "group")
     .map((member) => member.value);
@@ -121,9 +146,21 @@ export function describeApproval(approval: SharedUseApproval): string {
   ).length;
   const parts = [
     ...(groups.length
-      ? [`The group${groups.length > 1 ? "s" : ""} ${groups.join(", ")}`]
+      ? [
+          t(
+            `${groups.length > 1 ? "Les groupes" : "Le groupe"} ${groups.join(", ")}`,
+            `The group${groups.length > 1 ? "s" : ""} ${groups.join(", ")}`,
+          ),
+        ]
       : []),
-    ...(people ? [`${people} ${people === 1 ? "person" : "people"}`] : []),
+    ...(people
+      ? [
+          t(
+            `${people} ${people === 1 ? "personne" : "personnes"}`,
+            `${people} ${people === 1 ? "person" : "people"}`,
+          ),
+        ]
+      : []),
   ];
-  return `${parts.join(" and ") || "Nobody named"}${outside}`;
+  return `${parts.join(t(" et ", " and ")) || t("Aucune personne désignée", "Nobody named")}${outside}`;
 }

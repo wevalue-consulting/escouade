@@ -11,11 +11,14 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { t } from "@/lib/i18n";
 import { type SkillFormValues, skillFormSchema } from "@/lib/skills/form";
 import { cn } from "@/lib/utils";
 
-const TOOLS_HINT =
-  "Using this skill loads these tools for that reply. It doesn't give access. A Bot only uses tools it already has.";
+const TOOLS_HINT = t(
+  "Utiliser cette compétence charge ces outils pour la réponse. Cela ne donne pas accès : un collègue IA n'utilise que les outils qu'il a déjà.",
+  "Using this skill loads these tools for that reply. It doesn't give access. A Bot only uses tools it already has.",
+);
 
 /**
  * The things a person decides about a skill: what they type, what it is called, what it is for,
@@ -72,7 +75,9 @@ export function SkillFields({
           field.state.meta.isTouched && !field.state.meta.isValid;
         return (
           <Field data-invalid={isInvalid}>
-            <FieldLabel htmlFor={field.name}>Command</FieldLabel>
+            <FieldLabel htmlFor={field.name}>
+              {t("Commande", "Command")}
+            </FieldLabel>
             <Input
               aria-invalid={isInvalid}
               className={sections ? "font-mono" : undefined}
@@ -87,7 +92,7 @@ export function SkillFields({
               onChange={(event) =>
                 field.handleChange(event.target.value.toLowerCase())
               }
-              placeholder="standup"
+              placeholder={t("point-du-jour", "standup")}
               value={field.state.value}
             />
             {isInvalid ? (
@@ -95,11 +100,18 @@ export function SkillFields({
             ) : (
               <FieldDescription>
                 {slugLocked ? (
-                  "You can't change a command. To rename this skill, write a new one and delete this one."
+                  t(
+                    "Une commande ne se modifie pas. Pour renommer cette compétence, créez-en une nouvelle et supprimez celle-ci.",
+                    "You can't change a command. To rename this skill, write a new one and delete this one.",
+                  )
                 ) : (
                   <>
-                    What people type after <code>/</code>. Lower-case letters,
-                    numbers and hyphens.
+                    {t("Ce que l'on tape après ", "What people type after ")}
+                    <code>/</code>
+                    {t(
+                      ". Lettres minuscules, chiffres et tirets.",
+                      ". Lower-case letters, numbers and hyphens.",
+                    )}
                   </>
                 )}
               </FieldDescription>
@@ -117,14 +129,14 @@ export function SkillFields({
           field.state.meta.isTouched && !field.state.meta.isValid;
         return (
           <Field data-invalid={isInvalid}>
-            <FieldLabel htmlFor={field.name}>Title</FieldLabel>
+            <FieldLabel htmlFor={field.name}>{t("Titre", "Title")}</FieldLabel>
             <Input
               aria-invalid={isInvalid}
               id={field.name}
               name={field.name}
               onBlur={field.handleBlur}
               onChange={(event) => field.handleChange(event.target.value)}
-              placeholder="Standup notes"
+              placeholder={t("Point du jour", "Standup notes")}
               value={field.state.value}
             />
             {isInvalid ? <FieldError errors={field.state.meta.errors} /> : null}
@@ -141,21 +153,31 @@ export function SkillFields({
           field.state.meta.isTouched && !field.state.meta.isValid;
         return (
           <Field data-invalid={isInvalid}>
-            <FieldLabel htmlFor={field.name}>One-liner</FieldLabel>
+            <FieldLabel htmlFor={field.name}>
+              {t("Résumé", "One-liner")}
+            </FieldLabel>
             <Input
               aria-invalid={isInvalid}
               id={field.name}
               name={field.name}
               onBlur={field.handleBlur}
               onChange={(event) => field.handleChange(event.target.value)}
-              placeholder="Turns yesterday's work into a standup update"
+              placeholder={t(
+                "Fait du travail de la veille un point du jour",
+                "Turns yesterday's work into a standup update",
+              )}
               value={field.state.value}
             />
             {isInvalid ? (
               <FieldError errors={field.state.meta.errors} />
             ) : (
               <FieldDescription>
-                Shown beside the command in the <code>/</code> menu. Optional.
+                {t(
+                  "Affiché à côté de la commande dans le menu ",
+                  "Shown beside the command in the ",
+                )}
+                <code>/</code>
+                {t(". Facultatif.", " menu. Optional.")}
               </FieldDescription>
             )}
           </Field>
@@ -176,7 +198,7 @@ export function SkillFields({
               className={sections ? "sr-only" : undefined}
               htmlFor={field.name}
             >
-              Instructions
+              {t("Consignes", "Instructions")}
             </FieldLabel>
             <Textarea
               aria-invalid={isInvalid}
@@ -185,15 +207,20 @@ export function SkillFields({
               name={field.name}
               onBlur={field.handleBlur}
               onChange={(event) => field.handleChange(event.target.value)}
-              placeholder="Summarise what I did yesterday in this conversation, then list what is left."
+              placeholder={t(
+                "Résume ce que j'ai fait hier dans cette conversation, puis liste ce qui reste à faire.",
+                "Summarise what I did yesterday in this conversation, then list what is left.",
+              )}
               value={field.state.value}
             />
             {isInvalid ? (
               <FieldError errors={field.state.meta.errors} />
             ) : sections ? null : (
               <FieldDescription>
-                What the Bot is told when you use the command. Write it as
-                instructions to the Bot.
+                {t(
+                  "Ce que le collègue IA reçoit quand vous utilisez la commande. Rédigez-le comme des consignes au collègue IA.",
+                  "What the Bot is told when you use the command. Write it as instructions to the Bot.",
+                )}
               </FieldDescription>
             )}
           </Field>
@@ -217,7 +244,7 @@ export function SkillFields({
     <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
       {([canSubmit, isSubmitting]) => (
         <Button disabled={!canSubmit || isSubmitting} type="submit">
-          {isSubmitting ? "Saving…" : submitLabel}
+          {isSubmitting ? t("Enregistrement…", "Saving…") : submitLabel}
         </Button>
       )}
     </form.Subscribe>
@@ -241,8 +268,11 @@ export function SkillFields({
         <>
           <PageSection
             className={cn(sections.flush && "mt-0")}
-            description="How the skill shows in the / menu, and what people type to run it."
-            title="Name"
+            description={t(
+              "Comment la compétence apparaît dans le menu /, et ce que l'on tape pour la lancer.",
+              "How the skill shows in the / menu, and what people type to run it.",
+            )}
+            title={t("Nom", "Name")}
           >
             <PageCard className="mt-4">
               <FieldGroup>
@@ -254,14 +284,17 @@ export function SkillFields({
           </PageSection>
 
           <PageSection
-            description="What the Bot is told when someone uses this skill. Write it as instructions to the Bot."
-            title="Instructions"
+            description={t(
+              "Ce que le collègue IA reçoit quand quelqu'un utilise cette compétence. Rédigez-le comme des consignes au collègue IA.",
+              "What the Bot is told when someone uses this skill. Write it as instructions to the Bot.",
+            )}
+            title={t("Consignes", "Instructions")}
           >
             {/* The box alone: a card around one text box is a frame around a frame. */}
             <div className="mt-4">{instructionsField}</div>
           </PageSection>
 
-          <PageSection description={TOOLS_HINT} title="Tools">
+          <PageSection description={TOOLS_HINT} title={t("Outils", "Tools")}>
             {toolsField}
           </PageSection>
 
@@ -279,7 +312,9 @@ export function SkillFields({
             {summaryField}
             {instructionsField}
             <Field>
-              <FieldLabel>Tools it needs</FieldLabel>
+              <FieldLabel>
+                {t("Outils nécessaires", "Tools it needs")}
+              </FieldLabel>
               {toolsField}
               <FieldDescription>{TOOLS_HINT}</FieldDescription>
             </Field>
@@ -294,7 +329,7 @@ export function SkillFields({
           <div className="mt-4 flex justify-end gap-2">
             {onCancel ? (
               <Button onClick={onCancel} type="button" variant="outline">
-                Cancel
+                {t("Annuler", "Cancel")}
               </Button>
             ) : null}
             {submit}

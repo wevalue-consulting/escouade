@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 /*
  * The person's tasks: what Start makes of an item a Bot's check-in found. Each runs in a conversation
@@ -65,7 +66,12 @@ export const taskListQueryOptions = () =>
   queryOptions({
     queryKey: taskKeys.list,
     queryFn: (): Promise<BotTask[]> =>
-      client("/api/tasks", "tasks", { fallback: "Couldn't load your tasks" }),
+      client("/api/tasks", "tasks", {
+        fallback: t(
+          "Impossible de charger vos tâches",
+          "Couldn't load your tasks",
+        ),
+      }),
     refetchInterval: (query) =>
       query.state.data?.some((task) => moving(task.status))
         ? LIVE_MS
@@ -83,14 +89,16 @@ export function liveStatus(status: TaskStatus, busy: boolean): TaskStatus {
 
 /** Each status in a word or two, as a row says it. */
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
-  ready_for_review: "Ready for review",
-  needs_input: "Needs input",
-  failed: "Failed",
-  working: "Working",
-  resolved: "Resolved",
+  ready_for_review: t("À relire", "Ready for review"),
+  needs_input: t("Attend votre réponse", "Needs input"),
+  failed: t("Échec", "Failed"),
+  working: t("En cours", "Working"),
+  resolved: t("Terminée", "Resolved"),
 };
 
 /** What a failed task says after its status: "Couldn't finish: <reason>." */
 export function couldNotFinish(failure: string | null): string {
-  return failure ? `Couldn't finish: ${failure}.` : "Couldn't finish.";
+  return failure
+    ? t(`Impossible de terminer : ${failure}.`, `Couldn't finish: ${failure}.`)
+    : t("Impossible de terminer.", "Couldn't finish.");
 }

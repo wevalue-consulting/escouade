@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { t } from "@/lib/i18n";
 import { setPluginGrantMutationOptions } from "@/lib/plugins/mutations";
 
 /**
@@ -36,10 +37,13 @@ export function SkillAgents({
 
   return (
     <div className="flex flex-col gap-2">
-      <h2 className="text-sm font-medium">Bots</h2>
+      <h2 className="text-sm font-medium">{t("Collègues IA", "Bots")}</h2>
       {mine.length === 0 ? (
         <p className="text-muted-foreground text-xs">
-          You don't have a Bot of your own yet.
+          {t(
+            "Vous n'avez pas encore de collègue IA à vous.",
+            "You don't have a Bot of your own yet.",
+          )}
         </p>
       ) : (
         <>
@@ -66,7 +70,12 @@ export function SkillAgents({
             })}
           </div>
           <p className="text-muted-foreground text-xs">
-            Bots you pick here offer <code>/{slug}</code> when you type{" "}
+            {t(
+              "Les collègues IA choisis ici proposent ",
+              "Bots you pick here offer ",
+            )}
+            <code>/{slug}</code>
+            {t(" quand vous tapez ", " when you type ")}
             <code>/</code>.
           </p>
         </>

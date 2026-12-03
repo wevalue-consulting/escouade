@@ -7,6 +7,7 @@ import {
 } from "react";
 import { z } from "zod";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
+import { intlLocale, t } from "@/lib/i18n";
 import { FigureLink, GalleryFrame, isWebAddress } from "./frame";
 import { seriesColour } from "./palette";
 import { byPosition } from "./positions";
@@ -105,13 +106,16 @@ function Sources({ basis, sources, asOf: when }: Provenance) {
     <p className="mt-3 text-xs text-muted-foreground">
       {unchecked ? (
         <span className="text-amber-700 dark:text-amber-400">
-          From the Bot's own knowledge. Not checked against a source.
+          {t(
+            "Tiré des connaissances du collègue IA. Non vérifié auprès d'une source.",
+            "From the Bot's own knowledge. Not checked against a source.",
+          )}
         </span>
       ) : null}
       {named.length > 0 ? (
         <>
           {unchecked ? " · " : null}
-          {"Sources: "}
+          {t("Sources : ", "Sources: ")}
           {byPosition(named).map(({ item: entry, key }, index) => (
             <span key={key}>
               {index > 0 ? ", " : null}
@@ -134,7 +138,7 @@ function Sources({ basis, sources, asOf: when }: Provenance) {
       {asOf ? (
         <>
           {unchecked || named.length > 0 ? " · " : null}
-          {`As of ${asOf}`}
+          {t(`Au ${asOf}`, `As of ${asOf}`)}
         </>
       ) : null}
     </p>
@@ -157,12 +161,12 @@ function formatNumber(value: unknown, compact = false): string {
   // "14K", never "14,…": a figure cut short is a wrong number, and a shorter one is still right.
   if (compact) return COMPACT.format(value);
   if (Math.abs(value) >= 1000) {
-    return value.toLocaleString(undefined, { maximumFractionDigits: 0 });
+    return value.toLocaleString(intlLocale(), { maximumFractionDigits: 0 });
   }
   return String(Math.round(value * 100) / 100);
 }
 
-const COMPACT = new Intl.NumberFormat(undefined, {
+const COMPACT = new Intl.NumberFormat(intlLocale(), {
   notation: "compact",
   maximumSignificantDigits: 2,
 });
@@ -217,13 +221,15 @@ function Empty() {
         role="status"
         style={{ height: HEIGHT }}
       >
-        <span className="tool-line-running">Drawing the chart…</span>
+        <span className="tool-line-running">
+          {t("Tracé du graphique…", "Drawing the chart…")}
+        </span>
       </p>
     );
   }
   return (
     <p className="py-10 text-center text-sm text-muted-foreground">
-      There is no data to chart.
+      {t("Aucune donnée à représenter.", "There is no data to chart.")}
     </p>
   );
 }
@@ -734,9 +740,12 @@ export function ProgressChartCard({
 export const GALLERY: GalleryComponent[] = [
   {
     name: "showBarChart",
-    title: "Bar chart",
+    title: t("Diagramme en barres", "Bar chart"),
     kind: "chart",
-    summary: "Compares a few named things, such as teams or months, as bars.",
+    summary: t(
+      "Compare quelques éléments nommés, comme des équipes ou des mois, sous forme de barres.",
+      "Compares a few named things, such as teams or months, as bars.",
+    ),
     description:
       "Show values as a bar chart. Use when comparing a handful of named things, teams, months, categories. Not for a trend over time, which is showLineChart. A point may link to the page its figure came from, such as the record or the search, when you have that address; never make one up.",
     parameters: BarChartProps,
@@ -755,9 +764,12 @@ export const GALLERY: GalleryComponent[] = [
   },
   {
     name: "showPieChart",
-    title: "Donut chart",
+    title: t("Diagramme en anneau", "Donut chart"),
     kind: "chart",
-    summary: "Shows how a whole splits into parts, as a donut with a legend.",
+    summary: t(
+      "Montre comment un tout se répartit, sous forme d'anneau avec une légende.",
+      "Shows how a whole splits into parts, as a donut with a legend.",
+    ),
     description:
       "Show how a whole is divided, as a donut with a legend. Use only when the parts sum to something meaningful, and prefer a bar chart above about six slices. A point may link to the page its figure came from, such as the record or the search, when you have that address; never make one up.",
     parameters: PieChartProps,
@@ -775,9 +787,12 @@ export const GALLERY: GalleryComponent[] = [
   },
   {
     name: "showLineChart",
-    title: "Line chart",
+    title: t("Courbe", "Line chart"),
     kind: "chart",
-    summary: "Shows how one or more values change over time.",
+    summary: t(
+      "Montre l'évolution d'une ou plusieurs valeurs dans le temps.",
+      "Shows how one or more values change over time.",
+    ),
     description:
       "Show one or more series over an ordered axis, usually time. Every series must have one value per label.",
     parameters: LineChartProps,
@@ -793,10 +808,12 @@ export const GALLERY: GalleryComponent[] = [
   },
   {
     name: "showAreaChart",
-    title: "Area chart",
+    title: t("Graphique en aires", "Area chart"),
     kind: "chart",
-    summary:
+    summary: t(
+      "Montre comment des totaux s'accumulent dans le temps, avec la surface sous chaque courbe remplie.",
       "Shows how totals build up over time, with the area under each line filled.",
+    ),
     description:
       "The same as showLineChart with the area under each line filled. Use for volume or accumulation rather than for a rate.",
     parameters: AreaChartProps,
@@ -812,10 +829,12 @@ export const GALLERY: GalleryComponent[] = [
   },
   {
     name: "showProgress",
-    title: "Progress against target",
+    title: t("Avancement par rapport à l'objectif", "Progress against target"),
     kind: "chart",
-    summary:
+    summary: t(
+      "Montre où en est chaque valeur par rapport à son objectif, comme un budget consommé ou un travail réalisé.",
       "Shows how close each value is to its target, such as budget spent or work done.",
+    ),
     description:
       "Show values against their targets as progress bars. Use for 'are we there yet' questions, budget spent against budget, done against planned. A point may link to the page its figure came from, such as the record or the search, when you have that address; never make one up.",
     parameters: ProgressChartProps,

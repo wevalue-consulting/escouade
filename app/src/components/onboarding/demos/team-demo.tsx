@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { DemoOrb } from "@/components/onboarding/demo-orb";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { DemoStage } from "../demo-stage";
 
@@ -20,21 +21,21 @@ type TeamCard = Pick<AgentProfile, "id" | "name" | "avatarSeed"> & {
 const EXAMPLES: TeamCard[] = [
   {
     id: "example-research",
-    name: "Research Analyst",
+    name: t("Chargé de recherche", "Research Analyst"),
     avatarSeed: "example-research",
-    role: "Finds and compares",
+    role: t("Trouve et compare", "Finds and compares"),
   },
   {
     id: "example-data",
-    name: "Data Analyst",
+    name: t("Analyste de données", "Data Analyst"),
     avatarSeed: "data-analyst",
-    role: "Reads the numbers",
+    role: t("Lit les chiffres", "Reads the numbers"),
   },
   {
     id: "example-support",
-    name: "Support Desk",
+    name: t("Accueil des usagers", "Support Desk"),
     avatarSeed: "example-support-agent",
-    role: "Answers customers",
+    role: t("Répond aux usagers", "Answers customers"),
   },
 ];
 
@@ -70,11 +71,18 @@ export function TeamDemo() {
       beats={cards.length}
       className="flex flex-col gap-2.5 p-4 sm:p-6"
       kind="team"
-      label={`Bots you can work with: ${cards
-        .map(
-          (card) => `${card.name} (${card.example ? "example" : "available"})`,
-        )
-        .join(", ")}, and one of your own`}
+      label={(() => {
+        const listed = cards
+          .map(
+            (card) =>
+              `${card.name} (${card.example ? t("exemple", "example") : t("disponible", "available")})`,
+          )
+          .join(", ");
+        return t(
+          `Collègues IA avec qui travailler : ${listed}, et l'un des vôtres`,
+          `Bots you can work with: ${listed}, and one of your own`,
+        );
+      })()}
       rest={-1}
     >
       {({ beat, playing }) => (
@@ -102,7 +110,9 @@ export function TeamDemo() {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm truncate font-medium">{card.name}</p>
                   <p className="text-xs truncate text-muted-foreground">
-                    {card.example ? "Example" : card.role || "Ready"}
+                    {card.example
+                      ? t("Exemple", "Example")
+                      : card.role || t("Prêt", "Ready")}
                   </p>
                 </div>
                 <span
@@ -112,7 +122,7 @@ export function TeamDemo() {
                   )}
                 >
                   <span className="size-1.5 rounded-full bg-blue-500" />
-                  Working
+                  {t("Au travail", "Working")}
                 </span>
               </div>
             );
@@ -120,7 +130,7 @@ export function TeamDemo() {
           <div className="flex min-w-0 items-center gap-3 rounded-xl border border-dashed border-foreground/25 p-3">
             <span className="size-11 shrink-0 rounded-full border border-dashed border-foreground/30" />
             <p className="text-sm truncate font-medium text-foreground/70">
-              Your own Bot
+              {t("Votre propre collègue IA", "Your own Bot")}
             </p>
           </div>
         </>

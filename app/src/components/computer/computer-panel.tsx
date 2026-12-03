@@ -9,6 +9,7 @@ import {
   takeRequestedView,
 } from "@/lib/computers/panel-view";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { t } from "@/lib/i18n";
 import { ActivityLog } from "./activity-log";
 import { ComputerTerminal } from "./computer-terminal";
 import { ComputerView } from "./computer-view";
@@ -67,7 +68,13 @@ export function ComputerViewPanel({
     control?.holder === "human" && !control.transitioning && !someoneElse;
 
   return (
-    <section aria-label="Computer sidebar" className="p-4">
+    <section
+      aria-label={t(
+        "Panneau de l'ordinateur du collègue IA",
+        "Computer sidebar",
+      )}
+      className="p-4"
+    >
       <Tabs
         onValueChange={(next) =>
           setPicked({ agentId, view: next as PanelView })
@@ -75,14 +82,14 @@ export function ComputerViewPanel({
         value={view}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <TabsList aria-label="Computer view">
+          <TabsList aria-label={t("Vue de l'ordinateur", "Computer view")}>
             <TabsTrigger value="screen">
               <IconDeviceDesktop data-icon="inline-start" />
-              Screen
+              {t("Écran", "Screen")}
             </TabsTrigger>
             <TabsTrigger value="terminal">
               <IconTerminal2 data-icon="inline-start" />
-              Terminal
+              {t("Terminal", "Terminal")}
             </TabsTrigger>
           </TabsList>
           {youHaveIt ? (
@@ -90,7 +97,7 @@ export function ComputerViewPanel({
               className="rounded-full bg-amber-500/15 px-2.5 py-1 font-medium text-amber-800 text-xs dark:text-amber-300"
               role="status"
             >
-              You have control
+              {t("Vous avez la main", "You have control")}
             </span>
           ) : null}
         </div>
@@ -102,7 +109,9 @@ export function ComputerViewPanel({
         </TabsContent>
       </Tabs>
       <div className="mt-8">
-        <h3 className="mb-2 font-medium text-sm">Activity</h3>
+        <h3 className="mb-2 font-medium text-sm">
+          {t("Activité", "Activity")}
+        </h3>
         <ActivityLog computerId={agentId} />
       </div>
     </section>

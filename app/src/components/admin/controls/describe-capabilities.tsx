@@ -41,14 +41,18 @@ import type {
   CapabilityChange,
   CapabilityChangeProblem,
 } from "@/lib/capability-changes/translate";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /** Who a switch is for, as the Permissions page and its overrides name them. */
 function scopeWords(change: CapabilityChange): string {
-  if (change.scopeKind === "organization") return "Everybody";
+  if (change.scopeKind === "organization")
+    return t("Tout le monde", "Everybody");
   if (change.scopeKind === "role")
-    return change.scopeId === "admin" ? "Admins" : "Members";
-  return `Group: ${change.scopeId}`;
+    return change.scopeId === "admin"
+      ? t("Administrateurs", "Admins")
+      : t("Membres", "Members");
+  return t(`Groupe : ${change.scopeId}`, `Group: ${change.scopeId}`);
 }
 
 const SCOPE_ICONS = {
@@ -63,10 +67,15 @@ function settingWords(change: CapabilityChange): {
   className: string;
 } {
   if (change.allowed === null)
-    return { text: "Inherit", className: "text-muted-foreground" };
-  if (!change.allowed) return { text: "Off", className: "text-destructive" };
+    return {
+      text: t("Hériter", "Inherit"),
+      className: "text-muted-foreground",
+    };
+  if (!change.allowed)
+    return { text: t("Désactivé", "Off"), className: "text-destructive" };
   return {
-    text: change.scopeKind === "group" ? "Grant" : "On",
+    text:
+      change.scopeKind === "group" ? t("Accorder", "Grant") : t("Activé", "On"),
     className: "text-emerald-600 dark:text-emerald-400",
   };
 }
@@ -89,9 +98,12 @@ export function ChangeRows({
 }) {
   return (
     <Field>
-      <FieldLabel>Changes</FieldLabel>
+      <FieldLabel>{t("Changements", "Changes")}</FieldLabel>
       <FieldDescription>
-        Each change sets one switch. Remove any you don't want before you save.
+        {t(
+          "Chaque changement règle un interrupteur. Retirez ceux que vous ne voulez pas avant d'enregistrer.",
+          "Each change sets one switch. Remove any you don't want before you save.",
+        )}
       </FieldDescription>
       <PageRows>
         {changes.map((change, index) => {
@@ -124,7 +136,10 @@ export function ChangeRows({
                     {setting.text}
                   </span>
                   <Button
-                    aria-label={`Remove change ${row}`}
+                    aria-label={t(
+                      `Retirer le changement ${row}`,
+                      `Remove change ${row}`,
+                    )}
                     onClick={() => onRemove(index)}
                     size="icon-sm"
                     type="button"
@@ -146,15 +161,22 @@ export function ChangeRows({
 /** Why a person has a permission or not, after "Now" or "After this,". */
 function answerWords(answer: CapabilityAnswer): string {
   const state = answer.allowed ? "on" : "off";
+  const etat = answer.allowed ? "activé" : "désactivé";
   switch (answer.decidedBy) {
     case "default":
-      return `${state} by default`;
+      return t(`${etat} par défaut`, `${state} by default`);
     case "organization":
-      return `${state} for everybody`;
+      return t(`${etat} pour tout le monde`, `${state} for everybody`);
     case "role":
-      return `${state} for ${answer.scopeId === "admin" ? "admins" : "members"}`;
+      return t(
+        `${etat} pour les ${answer.scopeId === "admin" ? "administrateurs" : "membres"}`,
+        `${state} for ${answer.scopeId === "admin" ? "admins" : "members"}`,
+      );
     case "group":
-      return `on through ${answer.scopeId}`;
+      return t(
+        `activé par le groupe ${answer.scopeId}`,
+        `on through ${answer.scopeId}`,
+      );
   }
 }
 
@@ -165,35 +187,54 @@ const gains = (capability: PreviewCapability) =>
 
 function verdictOf(person: PreviewPerson): { text: string; className: string } {
   if (person.capabilities.some(loses))
-    return { text: "Loses access", className: "text-destructive" };
+    return {
+      text: t("Perd l'accès", "Loses access"),
+      className: "text-destructive",
+    };
   if (person.capabilities.some(gains))
     return {
-      text: "Gains access",
+      text: t("Obtient l'accès", "Gains access"),
       className: "text-emerald-600 dark:text-emerald-400",
     };
-  return { text: "Keeps access", className: "text-muted-foreground" };
+  return {
+    text: t("Garde l'accès", "Keeps access"),
+    className: "text-muted-foreground",
+  };
 }
 
-const plural = (count: number, one: string, many: string) =>
+const counted = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
+/** En français, 0 et 1 au singulier. */
+const compte = (count: number, one: string, many: string) =>
+  `${count} ${Math.abs(count) < 2 ? one : many}`;
 
 /** The preview in one sentence: "3 people lose access and 4 people keep it through a different switch." */
 export function previewHeadline(counts: CapabilityPreview["counts"]): string {
   const parts = [
     counts.losing > 0
-      ? `${plural(counts.losing, "person loses", "people lose")} access`
+      ? t(
+          `${compte(counts.losing, "personne perd", "personnes perdent")} l'accès`,
+          `${counted(counts.losing, "person loses", "people lose")} access`,
+        )
       : null,
     counts.gaining > 0
-      ? `${plural(counts.gaining, "person gains", "people gain")} access`
+      ? t(
+          `${compte(counts.gaining, "personne obtient", "personnes obtiennent")} l'accès`,
+          `${counted(counts.gaining, "person gains", "people gain")} access`,
+        )
       : null,
     counts.keeping > 0
-      ? `${plural(counts.keeping, "person keeps", "people keep")} it through a different switch`
+      ? t(
+          `${compte(counts.keeping, "personne le garde", "personnes le gardent")} par un autre interrupteur`,
+          `${counted(counts.keeping, "person keeps", "people keep")} it through a different switch`,
+        )
       : null,
   ].filter((part): part is string => part !== null);
-  if (parts.length === 0) return "Nobody's access changes.";
+  if (parts.length === 0)
+    return t("L'accès de personne ne change.", "Nobody's access changes.");
   const sentence =
     parts.length > 1
-      ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`
+      ? `${parts.slice(0, -1).join(", ")} ${t("et", "and")} ${parts.at(-1)}`
       : (parts[0] as string);
   return `${sentence}.`;
 }
@@ -206,28 +247,53 @@ function activityWords(
 ): string | null {
   if (!loses(capability)) return null;
   if (unmapped.has(capability.capability))
-    return "OpenBot doesn't record its use.";
+    return t(
+      "Escouade n'enregistre pas son utilisation.",
+      "OpenBot doesn't record its use.",
+    );
   const activity = capability.activity;
   if (!activity) return null;
-  if (activity.count === 0) return `Not used in the last ${days} days.`;
-  return `${activity.count}${activity.more ? " or more" : ""} in the last ${days} days: ${activity.what}.`;
+  if (activity.count === 0)
+    return t(
+      `Pas utilisé ces ${days} derniers jours.`,
+      `Not used in the last ${days} days.`,
+    );
+  return t(
+    `${activity.count}${activity.more ? " ou plus" : ""} ces ${days} derniers jours : ${activity.what}.`,
+    `${activity.count}${activity.more ? " or more" : ""} in the last ${days} days: ${activity.what}.`,
+  );
 }
 
 /** Where a past action acted, for the mark beside it. */
 function mediaOf(event: AuditEvent): ReplayRow["media"] {
   if (event.targetType === "host_access")
-    return { icon: <IconFolder />, label: "Folder on their own computer" };
+    return {
+      icon: <IconFolder />,
+      label: t(
+        "Dossier sur son propre ordinateur",
+        "Folder on their own computer",
+      ),
+    };
   if (event.eventType.startsWith("computer."))
-    return { icon: <IconDeviceDesktop />, label: "Computer action" };
+    return {
+      icon: <IconDeviceDesktop />,
+      label: t("Action sur un ordinateur", "Computer action"),
+    };
   if (event.eventType.startsWith("password."))
-    return { icon: <IconKey />, label: "Login" };
+    return { icon: <IconKey />, label: t("Identifiant de connexion", "Login") };
   if (event.eventType.startsWith("delivery."))
-    return { icon: <IconMessage />, label: "Messaging app" };
+    return {
+      icon: <IconMessage />,
+      label: t("Messagerie", "Messaging app"),
+    };
   if (event.eventType.startsWith("bot."))
-    return { icon: <IconRobot />, label: "Bot" };
+    return { icon: <IconRobot />, label: t("Collègue IA", "Bot") };
   if (event.eventType.startsWith("approval."))
-    return { icon: <IconChecklist />, label: "Approval rule" };
-  return { icon: <IconPlug />, label: "App call" };
+    return {
+      icon: <IconChecklist />,
+      label: t("Règle de validation", "Approval rule"),
+    };
+  return { icon: <IconPlug />, label: t("Appel d'application", "App call") };
 }
 
 /**
@@ -244,7 +310,7 @@ export function PermissionsPreview({
   if (preview.error)
     return (
       <Field>
-        <FieldLabel>Who it changes</FieldLabel>
+        <FieldLabel>{t("Qui est concerné", "Who it changes")}</FieldLabel>
         <p className="text-destructive text-sm" role="alert">
           {preview.error.message}
         </p>
@@ -264,7 +330,7 @@ export function PermissionsPreview({
             id: `${person.id}:${event.id}`,
             event,
             media: mediaOf(event),
-            verdict: "Would be blocked",
+            verdict: t("Serait bloqué", "Would be blocked"),
             note: `${nameOf(person)}, ${capability.title}`,
           }))
         : [],
@@ -285,14 +351,21 @@ export function PermissionsPreview({
   return (
     <>
       <Field aria-labelledby="permissions-preview" aria-live="polite">
-        <FieldLabel id="permissions-preview">Who it changes</FieldLabel>
+        <FieldLabel id="permissions-preview">
+          {t("Qui est concerné", "Who it changes")}
+        </FieldLabel>
         <div>
           <p className="font-medium text-sm">{previewHeadline(data.counts)}</p>
           <FieldDescription className="mt-1">
-            Worked out for all {plural(data.counts.people, "person", "people")}{" "}
-            with the rule OpenBot enforces.
+            {t(
+              `Calculé pour ${compte(data.counts.people, "personne", "personnes")} avec la règle qu'applique Escouade.`,
+              `Worked out for all ${counted(data.counts.people, "person", "people")} with the rule OpenBot enforces.`,
+            )}
             {data.counts.unchanged > 0
-              ? ` ${plural(data.counts.unchanged, "person isn't", "people aren't")} affected.`
+              ? t(
+                  ` ${compte(data.counts.unchanged, "personne n'est pas concernée", "personnes ne sont pas concernées")}.`,
+                  ` ${counted(data.counts.unchanged, "person isn't", "people aren't")} affected.`,
+                )
               : ""}
           </FieldDescription>
         </div>
@@ -317,10 +390,15 @@ export function PermissionsPreview({
                     <ItemContent className="min-w-0">
                       <ItemTitle>{nameOf(person)}</ItemTitle>
                       <ItemDescription className="line-clamp-none">
-                        {person.role === "admin" ? "Admin" : "Member"}
+                        {person.role === "admin"
+                          ? t("Administrateur", "Admin")
+                          : t("Membre", "Member")}
                         {person.groups.length > 0
-                          ? ` in ${person.groups.join(", ")}`
-                          : ", in no group"}
+                          ? t(
+                              ` dans ${person.groups.join(", ")}`,
+                              ` in ${person.groups.join(", ")}`,
+                            )
+                          : t(", dans aucun groupe", ", in no group")}
                       </ItemDescription>
                       {person.capabilities
                         .filter(
@@ -347,8 +425,10 @@ export function PermissionsPreview({
                                 <span className="font-medium">
                                   {capability.title}.
                                 </span>{" "}
-                                Now {answerWords(capability.before)}. After
-                                this, {answerWords(capability.after)}.
+                                {t(
+                                  `Actuellement ${answerWords(capability.before)}. Ensuite, ${answerWords(capability.after)}.`,
+                                  `Now ${answerWords(capability.before)}. After this, ${answerWords(capability.after)}.`,
+                                )}
                               </p>
                               {activity ? (
                                 <p className="text-muted-foreground text-xs">
@@ -375,25 +455,34 @@ export function PermissionsPreview({
         ) : null}
         {listed > data.people.length ? (
           <p className="text-muted-foreground text-xs">
-            Showing the first {data.people.length} of {listed}.
+            {t(
+              `Affichage des ${data.people.length} premières personnes sur ${listed}.`,
+              `Showing the first ${data.people.length} of ${listed}.`,
+            )}
           </p>
         ) : null}
         {data.activity.unmapped.length > 0 ? (
           <FieldDescription>
-            OpenBot doesn't record use of{" "}
-            {data.activity.unmapped.map((entry) => entry.title).join(", ")}, so
-            recent use isn't shown for it.
+            {t(
+              `Escouade n'enregistre pas l'utilisation de ${data.activity.unmapped.map((entry) => entry.title).join(", ")} : son utilisation récente n'est donc pas affichée.`,
+              `OpenBot doesn't record use of ${data.activity.unmapped.map((entry) => entry.title).join(", ")}, so recent use isn't shown for it.`,
+            )}
           </FieldDescription>
         ) : null}
       </Field>
       {used.length > 0 ? (
         <Field aria-labelledby="permissions-used">
           <FieldLabel id="permissions-used">
-            Used in the last {data.activity.days} days
+            {t(
+              `Utilisé ces ${data.activity.days} derniers jours`,
+              `Used in the last ${data.activity.days} days`,
+            )}
           </FieldLabel>
           <FieldDescription>
-            The newest actions people took with what they would lose, from
-            Audit.
+            {t(
+              "Les dernières actions faites avec ce qu'elles perdraient, d'après le registre.",
+              "The newest actions people took with what they would lose, from Audit.",
+            )}
           </FieldDescription>
           <ReplayRows rows={used} total={usedTotal} />
         </Field>

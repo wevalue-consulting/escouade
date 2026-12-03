@@ -2,6 +2,7 @@ import type { TriggerConfig, TriggerSuggestion } from "prompt-area/helpers";
 import { commandTrigger, mentionTrigger } from "prompt-area/helpers";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { shownSubtitle } from "@/lib/agents/subtitle";
+import { t } from "@/lib/i18n";
 import { AGENT_TRIGGER, COMMAND_TRIGGER, type CommandOption } from "./draft";
 
 /**
@@ -66,9 +67,12 @@ function matches(query: string, ...fields: (string | undefined)[]): boolean {
 export function agentTrigger(agents: readonly AgentOption[]): TriggerConfig {
   return mentionTrigger({
     char: AGENT_TRIGGER,
-    accessibilityLabel: "Bot",
+    accessibilityLabel: t("Collègue IA", "Bot"),
     reopenOnChipClick: true,
-    emptyMessage: "No Bots in this conversation",
+    emptyMessage: t(
+      "Aucun collègue IA dans cette conversation",
+      "No Bots in this conversation",
+    ),
     onSearch: (query): TriggerSuggestion[] =>
       agents
         .filter((agent) => matches(query, agent.name, agent.description))
@@ -106,8 +110,8 @@ export function slashCommandTrigger(
   return commandTrigger({
     char: COMMAND_TRIGGER,
     position: "start",
-    accessibilityLabel: "skill",
-    emptyMessage: "No matching skills",
+    accessibilityLabel: t("compétence", "skill"),
+    emptyMessage: t("Aucune compétence ne correspond", "No matching skills"),
     onSearch: (query): TriggerSuggestion[] =>
       commands
         .filter((command) =>

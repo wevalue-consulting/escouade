@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import type { ConnectVoice, VoiceEvent } from "./types";
 
 /** WebRTC owns audio buffering and interruption truncation; the data channel carries controls. */
@@ -9,7 +10,12 @@ export const connectWebRtc: ConnectVoice = async ({
   onOutput,
 }) => {
   if (typeof RTCPeerConnection === "undefined")
-    throw new Error("This browser does not support WebRTC voice calls.");
+    throw new Error(
+      t(
+        "Ce navigateur ne prend pas en charge les appels vocaux WebRTC.",
+        "This browser does not support WebRTC voice calls.",
+      ),
+    );
   signal.throwIfAborted();
   let stream: MediaStream | undefined;
   let peer: RTCPeerConnection | undefined;
@@ -66,7 +72,10 @@ export const connectWebRtc: ConnectVoice = async ({
         .play()
         .catch(() =>
           fail(
-            "Audio playback was blocked. Allow sound in your browser, then call again.",
+            t(
+              "La lecture audio a été bloquée. Autorisez le son dans votre navigateur, puis rappelez.",
+              "Audio playback was blocked. Allow sound in your browser, then call again.",
+            ),
           ),
         );
     };
@@ -76,20 +85,39 @@ export const connectWebRtc: ConnectVoice = async ({
         peer?.connectionState === "disconnected"
       ) {
         fail(
-          "The voice connection was lost. Your chat is still available. Call again to reconnect.",
+          t(
+            "La connexion vocale a été perdue. Votre conversation reste disponible. Rappelez pour vous reconnecter.",
+            "The voice connection was lost. Your chat is still available. Call again to reconnect.",
+          ),
         );
       }
     };
     for (const track of stream.getAudioTracks()) {
       peer.addTrack(track, stream);
       track.onended = () =>
-        fail("The microphone disconnected. Check it and call again.");
+        fail(
+          t(
+            "Le micro s'est déconnecté. Vérifiez-le et rappelez.",
+            "The microphone disconnected. Check it and call again.",
+          ),
+        );
     }
     channel = peer.createDataChannel("oai-events");
     channel.onopen = () => ready.resolve();
     channel.onerror = () =>
-      fail("The voice connection failed. Please call again.");
-    channel.onclose = () => fail("The voice call ended. You can call again.");
+      fail(
+        t(
+          "La connexion vocale a échoué. Rappelez, s'il vous plaît.",
+          "The voice connection failed. Please call again.",
+        ),
+      );
+    channel.onclose = () =>
+      fail(
+        t(
+          "L'appel vocal est terminé. Vous pouvez rappeler.",
+          "The voice call ended. You can call again.",
+        ),
+      );
     channel.onmessage = ({ data }) => {
       if (closed) return;
       try {
@@ -104,7 +132,10 @@ export const connectWebRtc: ConnectVoice = async ({
         }
       } catch {
         fail(
-          "The voice service returned an unreadable event. Please call again.",
+          t(
+            "Le service vocal a renvoyé un événement illisible. Rappelez, s'il vous plaît.",
+            "The voice service returned an unreadable event. Please call again.",
+          ),
         );
       }
     };
@@ -125,7 +156,10 @@ export const connectWebRtc: ConnectVoice = async ({
           "error" in body &&
           typeof body.error === "string"
           ? body.error
-          : "Could not connect the voice call. Please try again.",
+          : t(
+              "Impossible de connecter l'appel vocal. Réessayez.",
+              "Could not connect the voice call. Please try again.",
+            ),
       );
     }
     if (closed) throw new DOMException("Call ended", "AbortError");
@@ -139,7 +173,10 @@ export const connectWebRtc: ConnectVoice = async ({
       typeof answer.sdp !== "string"
     ) {
       throw new Error(
-        "The voice service returned an invalid connection. Please try again.",
+        t(
+          "Le service vocal a renvoyé une connexion non valide. Réessayez.",
+          "The voice service returned an invalid connection. Please try again.",
+        ),
       );
     }
     await peer.setRemoteDescription({ type: "answer", sdp: answer.sdp });
@@ -151,7 +188,12 @@ export const connectWebRtc: ConnectVoice = async ({
       stream,
       send(event) {
         if (closed || events.readyState !== "open")
-          throw new Error("The voice call is no longer connected.");
+          throw new Error(
+            t(
+              "L'appel vocal n'est plus connecté.",
+              "The voice call is no longer connected.",
+            ),
+          );
         events.send(JSON.stringify(event));
       },
       mute(muted) {

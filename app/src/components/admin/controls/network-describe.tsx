@@ -25,6 +25,7 @@ import {
   type NetworkReplayReport,
   networkReplayQueryOptions,
 } from "@/lib/enterprise/queries";
+import { intlLocale, plural, t } from "@/lib/i18n";
 
 /** What came back for one description, kept beside the words it came from. */
 export type WrittenAllowlist = NetworkAllowlistTranslation & { text: string };
@@ -41,11 +42,17 @@ export function DescribeAllowlist({
 }) {
   return (
     <DescribeField
-      action="Write list"
-      description="Say in a sentence where Bots may connect, and your model writes the list. A second reading that never sees your words says what becomes reachable."
+      action={t("Écrire la liste", "Write list")}
+      description={t(
+        "Dites en une phrase où les collègues IA peuvent se connecter, et votre modèle écrit la liste. Une seconde lecture, qui ne voit jamais vos mots, dit ce qui devient accessible.",
+        "Say in a sentence where Bots may connect, and your model writes the list. A second reading that never sees your words says what becomes reachable.",
+      )}
       id="network-description-english"
-      label="Describe the allowlist"
-      placeholder="Only Salesforce and Google Workspace"
+      label={t("Décrire la liste d'autorisation", "Describe the allowlist")}
+      placeholder={t(
+        "Uniquement Salesforce et Google Workspace",
+        "Only Salesforce and Google Workspace",
+      )}
       write={async (described) => {
         const translation = await translateNetworkAllowlist(described);
         onWritten({ ...translation, text: described });
@@ -72,13 +79,22 @@ export function AllowlistReading({
       check={written.check}
       edited={
         edited
-          ? "You've changed the list since it was written. The check and the reading above are for the written list, not your edit."
+          ? t(
+              "Vous avez modifié la liste depuis qu'elle a été écrite. La vérification et la lecture ci-dessus portent sur la liste écrite, pas sur votre modification.",
+              "You've changed the list since it was written. The check and the reading above are for the written list, not your edit.",
+            )
           : null
       }
       explanation={written.explanation}
-      failed="Some entries aren't valid, so OpenBot won't save the list."
-      heading="What becomes reachable"
-      passed="Every entry is valid. Bot computers can enforce this list."
+      failed={t(
+        "Certaines entrées ne sont pas valides : Escouade n'enregistrera pas la liste.",
+        "Some entries aren't valid, so OpenBot won't save the list.",
+      )}
+      heading={t("Ce qui devient accessible", "What becomes reachable")}
+      passed={t(
+        "Toutes les entrées sont valides. Les ordinateurs des collègues IA peuvent appliquer cette liste.",
+        "Every entry is valid. Bot computers can enforce this list.",
+      )}
       points={written.reachable}
       warning={written.warning}
     />
@@ -135,7 +151,9 @@ export function AllowlistPreview({
       aria-live="polite"
       className="flex w-full min-w-0 flex-col gap-2 *:w-full"
     >
-      <FieldLabel id="network-preview">On recent page visits</FieldLabel>
+      <FieldLabel id="network-preview">
+        {t("Sur les pages récemment visitées", "On recent page visits")}
+      </FieldLabel>
       {preview.error ? (
         <p className="text-destructive text-sm" role="alert">
           {preview.error.message}
@@ -144,9 +162,10 @@ export function AllowlistPreview({
         <ReplayAnswer report={preview.data} />
       )}
       <FieldDescription>
-        Only page visits are recorded. Connections a Bot's computer makes in
-        other ways, such as from its shell or a page's own requests, aren't
-        recorded, so they aren't counted here.
+        {t(
+          "Seules les visites de pages sont enregistrées. Les connexions que l'ordinateur d'un collègue IA établit autrement, par exemple depuis son terminal ou par les requêtes d'une page, ne sont pas enregistrées et ne sont donc pas comptées ici.",
+          "Only page visits are recorded. Connections a Bot's computer makes in other ways, such as from its shell or a page's own requests, aren't recorded, so they aren't counted here.",
+        )}
       </FieldDescription>
     </fieldset>
   );
@@ -156,15 +175,19 @@ function ReplayAnswer({ report }: { report: NetworkReplayReport }) {
   if (report.scanned === 0)
     return (
       <FieldDescription>
-        No page visits recorded yet. You'll see what this list blocks once Bots
-        have opened pages.
+        {t(
+          "Aucune visite de page enregistrée pour l'instant. Vous verrez ce que cette liste bloque une fois que des collègues IA auront ouvert des pages.",
+          "No page visits recorded yet. You'll see what this list blocks once Bots have opened pages.",
+        )}
       </FieldDescription>
     );
   if (report.covered === 0)
     return (
       <FieldDescription>
-        None of the last {report.scanned} page visits were by Bots this policy
-        applies to.
+        {t(
+          `Aucune des ${report.scanned} dernières visites de pages ne vient d'un collègue IA concerné par cette politique.`,
+          `None of the last ${report.scanned} page visits were by Bots this policy applies to.`,
+        )}
       </FieldDescription>
     );
   const blocked = report.hosts.filter((host) => host.change === "block");
@@ -177,8 +200,10 @@ function ReplayAnswer({ report }: { report: NetworkReplayReport }) {
           <HostRows hosts={[...blocked, ...allowed]} />
           {report.sites > report.hosts.length ? (
             <p className="mt-2 text-muted-foreground text-xs">
-              Showing the {report.hosts.length} sites with the most visits, of{" "}
-              {report.sites}.
+              {t(
+                `Affichage des ${report.hosts.length} sites les plus visités, sur ${report.sites}.`,
+                `Showing the ${report.hosts.length} sites with the most visits, of ${report.sites}.`,
+              )}
             </p>
           ) : null}
         </div>
@@ -186,10 +211,18 @@ function ReplayAnswer({ report }: { report: NetworkReplayReport }) {
       {report.undecided > 0 ? (
         <FieldDescription>
           {report.undecided === 1
-            ? "1 visit went to a site only an IP range could allow."
-            : `${report.undecided} visits went to sites only an IP range could allow.`}{" "}
-          The computer decides those by address when it connects, so they aren't
-          counted.
+            ? t(
+                "1 visite est allée vers un site que seule une plage d'adresses IP pouvait autoriser.",
+                "1 visit went to a site only an IP range could allow.",
+              )
+            : t(
+                `${report.undecided} visites sont allées vers des sites que seule une plage d'adresses IP pouvait autoriser.`,
+                `${report.undecided} visits went to sites only an IP range could allow.`,
+              )}{" "}
+          {t(
+            "L'ordinateur les tranche par adresse au moment de la connexion : elles ne sont pas comptées.",
+            "The computer decides those by address when it connects, so they aren't counted.",
+          )}
         </FieldDescription>
       ) : null}
     </div>
@@ -197,26 +230,43 @@ function ReplayAnswer({ report }: { report: NetworkReplayReport }) {
 }
 
 function visits(count: number): string {
-  return count === 1 ? "1 visit" : `${count} visits`;
+  return count === 1
+    ? t("1 visite", "1 visit")
+    : t(`${count} visites`, `${count} visits`);
 }
 
 /** The headline: of the visits this policy covers, what it would block and let through. */
 function replayWords(report: NetworkReplayReport): string {
-  const of = `Of the last ${visits(report.covered)} by Bots this policy applies to,`;
+  const of = t(
+    `Sur les ${visits(report.covered)} les plus récentes de collègues IA concernés par cette politique,`,
+    `Of the last ${visits(report.covered)} by Bots this policy applies to,`,
+  );
   if (report.wouldBlock === 0 && report.wouldAllow === 0)
-    return `${of} this list changes none. It may still block pages Bots haven't opened yet.`;
+    return t(
+      `${of} cette liste n'en change aucune. Elle peut encore bloquer des pages que les collègues IA n'ont pas encore ouvertes.`,
+      `${of} this list changes none. It may still block pages Bots haven't opened yet.`,
+    );
   const block =
     report.wouldBlock > 0
-      ? `would block ${report.wouldBlock} that ${report.wouldBlock === 1 ? "is" : "are"} allowed today`
+      ? t(
+          `bloquerait ${report.wouldBlock} ${plural(report.wouldBlock, "visite autorisée", "visites autorisées")} aujourd'hui`,
+          `would block ${report.wouldBlock} that ${report.wouldBlock === 1 ? "is" : "are"} allowed today`,
+        )
       : null;
   const allow =
     report.wouldAllow > 0
-      ? `would allow ${report.wouldAllow} that ${report.wouldAllow === 1 ? "is" : "are"} blocked today`
+      ? t(
+          `autoriserait ${report.wouldAllow} ${plural(report.wouldAllow, "visite bloquée", "visites bloquées")} aujourd'hui`,
+          `would allow ${report.wouldAllow} that ${report.wouldAllow === 1 ? "is" : "are"} blocked today`,
+        )
       : null;
-  return `${of} this list ${[block, allow].filter(Boolean).join(" and ")}.`;
+  return t(
+    `${of} cette liste ${[block, allow].filter(Boolean).join(" et ")}.`,
+    `${of} this list ${[block, allow].filter(Boolean).join(" and ")}.`,
+  );
 }
 
-const WHEN = new Intl.DateTimeFormat(undefined, {
+const WHEN = new Intl.DateTimeFormat(intlLocale(), {
   month: "short",
   day: "numeric",
 });
@@ -232,12 +282,19 @@ function HostRows({ hosts }: { hosts: NetworkReplayHost[] }) {
         const by =
           others.length === 0
             ? first
-            : `${first} and ${others.length} more ${others.length === 1 ? "Bot" : "Bots"}`;
+            : t(
+                `${first} et ${others.length} ${plural(others.length, "autre collègue IA", "autres collègues IA")}`,
+                `${first} and ${others.length} more ${others.length === 1 ? "Bot" : "Bots"}`,
+              );
         return (
           <div key={`${host.change} ${host.host}`}>
             <Item size="sm">
               <ItemMedia
-                aria-label={block ? "Would block" : "Would allow"}
+                aria-label={
+                  block
+                    ? t("Bloquerait", "Would block")
+                    : t("Autoriserait", "Would allow")
+                }
                 className="translate-y-0.5 self-start"
                 role="img"
                 variant="icon"
@@ -248,7 +305,8 @@ function HostRows({ hosts }: { hosts: NetworkReplayHost[] }) {
                 <ItemTitle className="break-all">{host.host}</ItemTitle>
                 <ItemDescription>
                   {visits(host.visits)}
-                  {by ? ` by ${by}` : ""} · last on{" "}
+                  {by ? t(` par ${by}`, ` by ${by}`) : ""} ·{" "}
+                  {t("dernière le", "last on")}{" "}
                   {WHEN.format(new Date(host.lastVisit))}
                 </ItemDescription>
               </ItemContent>
@@ -260,7 +318,9 @@ function HostRows({ hosts }: { hosts: NetworkReplayHost[] }) {
                       : "font-medium text-emerald-600 text-sm dark:text-emerald-400"
                   }
                 >
-                  {block ? "Would block" : "Would allow"}
+                  {block
+                    ? t("Bloquerait", "Would block")
+                    : t("Autoriserait", "Would allow")}
                 </span>
               </ItemActions>
             </Item>
