@@ -21,20 +21,10 @@ copie des réponses). Dans Escouade :
 L'ancien fichier de requêtes PostHog (`telemetry-queries.sql`) est conservé dans
 [amont-openbot/](amont-openbot/) pour mémoire.
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','edgeLabelBackground':'#ffffff'}}}%%
-flowchart LR
-  srv["Serveur Escouade"] -->|"modèles"| albert["Albert"]
-  srv -->|"connexion"| pc["ProConnect"]
-  srv -.-x|"télémétrie supprimée"| ph["PostHog / CopilotKit"]
-  srv -.-x|"lot 2 : retiré"| intel["CopilotKit Intelligence"]
-  classDef bleu fill:#000091,stroke:#000091,color:#ffffff
-  classDef etat fill:#ffffff,stroke:#000091,stroke-dasharray:5 4,color:#000091
-  classDef rouge fill:#fff4f3,stroke:#e1000f,color:#e1000f
-  class srv bleu
-  class albert,pc etat
-  class ph,intel rouge
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/flux-sombre.svg">
+  <img src="assets/flux-clair.svg" alt="Flux sortants : Albert et ProConnect autorisés ; télémétrie, models.dev, CDN public, courtiers et recherche web tierce coupés ; CopilotKit Intelligence jusqu'au lot 2." width="100%">
+</picture>
 
 ## Ce qui reste local
 

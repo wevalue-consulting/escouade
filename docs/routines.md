@@ -5,20 +5,10 @@ au lieu d'attendre qu'on le lui demande. « Chaque jour ouvré à 9 h, résumer 
 nuit » est une routine : elle se déclenche seule tant qu'elle est active, et sa réponse arrive dans une
 conversation comme tout autre message du collègue IA.
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','actorBkg':'#000091','actorTextColor':'#ffffff','actorBorder':'#000091','signalColor':'#000091','signalTextColor':'#141428','noteBkgColor':'#f6f6f6','noteBorderColor':'#000091'}}}%%
-sequenceDiagram
-  participant W as Planificateur
-  participant S as Serveur Escouade
-  participant C as Collègue IA
-  participant V as Conversation
-  W->>S: routines arrivées à échéance (WORKER_SHARED_SECRET)
-  S->>S: droits du créateur de la routine
-  S->>C: tour de conversation (initiator = routine)
-  C->>S: actions, soumises aux règles et validations
-  S->>V: réponse publiée dans la conversation
-  Note over S: 10 échecs de suite : routine désactivée et message à l'agent
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/routines-sombre.svg">
+  <img src="assets/routines-clair.svg" alt="Une routine : le planificateur transmet l'échéance, le serveur exécute avec les droits du créateur, la réponse est publiée." width="100%">
+</picture>
 
 ## Créer une routine
 

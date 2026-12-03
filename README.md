@@ -34,37 +34,10 @@ l'ensemble du code serveur sous licence MIT, et lui ajoute ce qu'exige un déplo
 
 ## Vue d'ensemble
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','clusterBkg':'#ffffff','clusterBorder':'#000091','edgeLabelBackground':'#ffffff'}}}%%
-flowchart LR
-  agent(["Agent public<br/>navigateur"])
-  subgraph infra["Infrastructure de l'administration"]
-    app["Application Escouade"]
-    srv["Serveur Escouade<br/>passerelle, règles, registre"]
-    db[("PostgreSQL<br/>conversations, registre")]
-    subgraph postes["Postes isolés"]
-      c1["Collègue IA<br/>navigateur, fichiers"]
-      c2["Collègue IA"]
-    end
-    outils["Outils de l'administration<br/>Docs, Grist, Fichiers, messagerie"]
-  end
-  albert["Albert<br/>DINUM"]
-  pc["ProConnect<br/>DINUM"]
-  agent --> app --> srv
-  srv --> db
-  srv -->|"chaque action passe une règle"| c1
-  srv --> c2
-  c1 --> outils
-  srv -->|"modèles"| albert
-  agent -.->|"connexion"| pc
-  pc -.-> srv
-  classDef bleu fill:#000091,stroke:#000091,color:#ffffff
-  classDef etat fill:#ffffff,stroke:#000091,stroke-dasharray:5 4,color:#000091
-  classDef ia fill:#f5f5fe,stroke:#000091,color:#141428
-  class srv,app bleu
-  class albert,pc etat
-  class c1,c2 ia
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/vue-ensemble-sombre.svg">
+  <img src="docs/assets/vue-ensemble-clair.svg" alt="Vue d'ensemble d'Escouade : l'agent public, le serveur Escouade dans l'infrastructure de l'administration, les collègues IA, les postes isolés, les outils, et deux services de l'État, Albert et ProConnect." width="100%">
+</picture>
 
 Tout s'exécute dans l'infrastructure de l'administration, à l'exception de deux services de l'État :
 Albert pour les modèles et ProConnect pour la connexion.
@@ -116,25 +89,10 @@ Le fonctionnement détaillé est décrit dans le [guide](docs/guide/README.md).
 
 ## Comment une action est décidée
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','edgeLabelBackground':'#ffffff'}}}%%
-flowchart TD
-  act["Action demandée par un collègue IA"] --> deny{"Une règle de refus<br/>est vraie ?"}
-  deny -->|"oui"| refus["Refusée et inscrite au registre<br/>avec la règle en cause"]
-  deny -->|"non"| allow{"Une règle d'autorisation<br/>est vraie ?"}
-  allow -->|"non"| refus
-  allow -->|"oui"| sens{"Action sensible ?"}
-  sens -->|"non"| ok["Exécutée et inscrite au registre"]
-  sens -->|"oui"| visa{"Validation de l'agent"}
-  visa -->|"autorise"| ok
-  visa -->|"refuse"| refus
-  classDef rouge fill:#fff4f3,stroke:#e1000f,color:#141428
-  classDef vert fill:#e9f8ee,stroke:#18753c,color:#141428
-  classDef bleu fill:#000091,stroke:#000091,color:#ffffff
-  class refus rouge
-  class ok vert
-  class act bleu
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/decision-sombre.svg">
+  <img src="docs/assets/decision-clair.svg" alt="Décision d'une action : règles de refus, règles d'autorisation, catégorie sensible, validation de l'agent ; exécutée ou refusée, toujours inscrite au registre." width="100%">
+</picture>
 
 ## Démarrer en local (essai)
 

@@ -6,39 +6,10 @@ l'administration, utilise les modèles d'Albert et la connexion ProConnect.
 
 ## Vue d'ensemble
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','clusterBkg':'#ffffff','clusterBorder':'#000091','edgeLabelBackground':'#ffffff'}}}%%
-flowchart LR
-  subgraph ministere["Infrastructure du ministère"]
-    agent(["Agent public<br/>navigateur"])
-    app["Application Escouade"]
-    srv["Serveur Escouade<br/>règles et registre"]
-    db[("PostgreSQL<br/>conversations, registre")]
-    subgraph postes["Postes isolés"]
-      c1["Collègue IA 1<br/>navigateur, fichiers"]
-      c2["Collègue IA 2"]
-    end
-    outils["Outils du ministère<br/>Docs, Grist, Fichiers, messagerie"]
-  end
-  albert["Albert<br/>DINUM"]
-  pc["ProConnect<br/>DINUM"]
-  agent --> app --> srv
-  srv --> db
-  srv -->|"chaque action passe une règle"| c1
-  srv --> c2
-  c1 --> outils
-  srv -->|"modèles"| albert
-  agent -.->|"connexion"| pc
-  pc -.-> srv
-  classDef bleu fill:#000091,stroke:#000091,color:#ffffff
-  classDef etat fill:#ffffff,stroke:#000091,stroke-dasharray:5 4,color:#000091
-  classDef ia fill:#f5f5fe,stroke:#000091,color:#141428
-  classDef rouge fill:#fff4f3,stroke:#e1000f,color:#141428
-  classDef vert fill:#e9f8ee,stroke:#18753c,color:#141428
-  class app,srv bleu
-  class albert,pc etat
-  class c1,c2 ia
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/vue-ensemble-sombre.svg">
+  <img src="../assets/vue-ensemble-clair.svg" alt="Vue d'ensemble d'Escouade : l'agent public, le serveur Escouade dans l'infrastructure de l'administration, les collègues IA, les postes isolés, les outils, et deux services de l'État, Albert et ProConnect." width="100%">
+</picture>
 
 Tout tourne dans l'infrastructure du ministère, sauf les deux services de l'État : Albert pour les
 modèles et ProConnect pour la connexion.

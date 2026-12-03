@@ -32,33 +32,10 @@ Un fichier enregistré apparaît avec son chemin et sa taille, jamais avec son c
 toujours concernés : supprimer, envoyer à d'autres personnes, partager, publier, payer, modifier un
 mot de passe ou des paramètres de sécurité.
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','actorBkg':'#000091','actorTextColor':'#ffffff','actorBorder':'#000091','actorLineColor':'#000091','signalColor':'#000091','signalTextColor':'#141428','noteBkgColor':'#f6f6f6','noteBorderColor':'#000091','labelBoxBkgColor':'#f5f5fe','labelBoxBorderColor':'#000091','labelTextColor':'#000091','loopTextColor':'#000091','altSectionBkgColor':'#f6f6f6'}}}%%
-sequenceDiagram
-  actor A as Agent
-  participant E as Escouade
-  participant C as Collègue IA
-  participant R as Registre
-  A->>E: Demande en langage courant
-  E->>C: Tâche
-  C->>E: Lire le courrier
-  E->>E: Règle : autorisé
-  E->>R: Action inscrite
-  C->>E: Rédiger le projet dans Docs
-  E->>E: Règle : autorisé
-  E->>R: Action inscrite
-  C->>E: Envoyer au cabinet
-  E->>E: Action sensible : visa requis
-  E->>A: Carte de validation
-  alt L'agent valide
-    A->>E: Autoriser
-    E->>R: Envoi inscrit, validé par l'agent
-  else L'agent refuse
-    A->>E: Refuser
-    E->>R: Refus inscrit
-    E->>C: L'agent a dit non
-  end
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/validation-sequence-sombre.svg">
+  <img src="../assets/validation-sequence-clair.svg" alt="Une tâche avec validation : lectures et rédaction autorisées par les règles, envoi soumis à l'accord de l'agent." width="100%">
+</picture>
 
 | Bouton à l'écran | Ce qu'il fait |
 |---|---|

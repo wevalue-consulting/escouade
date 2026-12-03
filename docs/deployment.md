@@ -23,23 +23,10 @@ Escouade ne publie pas d'image : elle se construit à partir du dépôt (les ima
 sont tirées au moment de la construction). Pour un déploiement, pousser l'image dans le registre de
 l'administration et la référencer par son empreinte (digest), pas par une étiquette mobile.
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','clusterBkg':'#ffffff','clusterBorder':'#000091','edgeLabelBackground':'#ffffff'}}}%%
-flowchart LR
-  subgraph un["Un conteneur"]
-    direction TB
-    a1["Application et API<br/>port 3001"] --- b1["Chromium<br/>4100, non publié"]
-    a1 --- p1[("PostgreSQL<br/>facultatif")]
-  end
-  subgraph k8s["Kubernetes, chart Helm"]
-    direction TB
-    a2["API<br/>plusieurs réplicas"] --> s2["Superviseur<br/>un poste par personne"]
-    a2 --> p2[("PostgreSQL")]
-    c2["CronJobs<br/>routines, pièces jointes"] --> a2
-  end
-  classDef bleu fill:#000091,stroke:#000091,color:#ffffff
-  class a1,a2 bleu
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/deploiement-sombre.svg">
+  <img src="assets/deploiement-clair.svg" alt="Deux formes de déploiement : un conteneur, ou Kubernetes avec le chart Helm." width="100%">
+</picture>
 
 ## Contenu de l'image
 

@@ -132,6 +132,12 @@ un commentaire.
 **Écran en direct** (`bun run test:live-screen`) : nécessite `cd agent-computer && bun install` et
 Chromium ; ignoré sans `OPENBOT_LIVE_SCREEN=1`.
 
+## Schémas de la documentation
+
+Les schémas de `docs/assets/` sont générés, en version claire et sombre, par
+`python3 scripts/schemas-doc.py` (Pillow et fontTools). Le script mesure chaque texte et s'arrête si
+l'un dépasse de sa boîte. Modifier le script, pas les SVG.
+
 ## Liste de contrôle
 
 - Des changements ciblés.

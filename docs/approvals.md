@@ -16,26 +16,10 @@ décidé dans cet ordre, dans `server/src/approvals/policy.ts` ; la première r�
 Une tâche lancée depuis une proposition du collègue IA demande avant chaque modification, quoi qu'il en
 soit.
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','edgeLabelBackground':'#ffffff'}}}%%
-flowchart TD
-  a["Action d'un collègue IA"] --> k{"Étape 1 : catégorie sensible ?<br/>supprimer, envoyer, partager,<br/>publier, payer, compte"}
-  k -->|"oui"| carte["Carte de validation"]
-  k -->|"non"| r{"Étape 2 : une règle s'applique ?"}
-  r -->|"demande"| carte
-  r -->|"autorise"| ok["Exécutée"]
-  r -->|"aucune"| ar{"Étapes 3 et 4 : revue automatique,<br/>vigilance renforcée"}
-  ar -->|"activée"| carte
-  ar -->|"désactivée"| ok
-  carte -->|"autoriser"| ok
-  carte -->|"refuser"| non["Non exécutée<br/>le collègue IA en est informé"]
-  classDef bleu fill:#000091,stroke:#000091,color:#ffffff
-  classDef rouge fill:#fff4f3,stroke:#e1000f,color:#141428
-  classDef vert fill:#e9f8ee,stroke:#18753c,color:#141428
-  class a bleu
-  class carte,non rouge
-  class ok vert
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/validation-sombre.svg">
+  <img src="assets/validation-clair.svg" alt="La carte de validation et l'ordre de décision : catégories d'actions, règles, revue automatique, vigilance renforcée." width="100%">
+</picture>
 
 ## Répondre à une carte
 

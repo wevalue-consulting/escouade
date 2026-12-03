@@ -5,40 +5,10 @@ base au dossier d'homologation.
 
 ## Ce qui sort du déploiement
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','clusterBkg':'#ffffff','clusterBorder':'#000091','edgeLabelBackground':'#ffffff'}}}%%
-flowchart LR
-  subgraph dedans["Reste dans le déploiement"]
-    conv["Conversations<br/>après le lot 2"]
-    reg["Registre d'audit"]
-    sec["Secrets chiffrés"]
-    fic["Fichiers des collègues IA"]
-  end
-  subgraph etat["Services de l'État"]
-    alb["Albert : requêtes aux modèles"]
-    pcn["ProConnect : connexion"]
-  end
-  subgraph coupe["Coupé"]
-    tel["Télémétrie CopilotKit"]
-  end
-  subgraph avenir["À désactiver par défaut, tâche 6"]
-    cdn["CDN public de l'interface générative<br/>coupé par le profil souverain"]
-    mdv["models.dev<br/>coupé par le profil souverain"]
-    cou["Courtiers Composio, Arcade"]
-    ses["Amazon SES"]
-    int["CopilotKit Intelligence<br/>jusqu'au lot 2"]
-  end
-  classDef bleu fill:#000091,stroke:#000091,color:#ffffff
-  classDef etat fill:#ffffff,stroke:#000091,stroke-dasharray:5 4,color:#000091
-  classDef ia fill:#f5f5fe,stroke:#000091,color:#141428
-  classDef rouge fill:#fff4f3,stroke:#e1000f,color:#141428
-  classDef vert fill:#e9f8ee,stroke:#18753c,color:#141428
-  classDef coupe fill:#fff4f3,stroke:#e1000f,color:#e1000f
-  class conv,reg,sec,fic vert
-  class alb,pcn etat
-  class tel,cdn coupe
-  class cou,ses,int,mdv rouge
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/flux-sombre.svg">
+  <img src="../assets/flux-clair.svg" alt="Flux sortants : Albert et ProConnect autorisés ; télémétrie, models.dev, CDN public, courtiers et recherche web tierce coupés ; CopilotKit Intelligence jusqu'au lot 2." width="100%">
+</picture>
 
 | Flux | État |
 |---|---|
@@ -54,28 +24,10 @@ flowchart LR
 
 ## Ce qu'un collègue IA peut faire
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','clusterBkg':'#ffffff','clusterBorder':'#000091','edgeLabelBackground':'#ffffff'}}}%%
-flowchart TD
-  act["Action demandée par un collègue IA"] --> deny{"Une règle deny est vraie ?"}
-  deny -->|"oui"| refus["Refusée et inscrite<br/>avec la règle en cause"]
-  deny -->|"non"| allow{"Une règle allow est vraie ?"}
-  allow -->|"non"| refus
-  allow -->|"oui"| sens{"Action sensible ?<br/>supprimer, envoyer, partager,<br/>publier, payer, identifiants"}
-  sens -->|"non"| ok["Exécutée et inscrite"]
-  sens -->|"oui"| visa{"Visa de l'agent"}
-  visa -->|"autorise"| ok
-  visa -->|"refuse"| refus
-  err["Règle mal écrite"] -.->|"refuse par défaut"| refus
-  classDef bleu fill:#000091,stroke:#000091,color:#ffffff
-  classDef etat fill:#ffffff,stroke:#000091,stroke-dasharray:5 4,color:#000091
-  classDef ia fill:#f5f5fe,stroke:#000091,color:#141428
-  classDef rouge fill:#fff4f3,stroke:#e1000f,color:#141428
-  classDef vert fill:#e9f8ee,stroke:#18753c,color:#141428
-  class act bleu
-  class refus,err rouge
-  class ok vert
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/decision-sombre.svg">
+  <img src="../assets/decision-clair.svg" alt="Décision d'une action : règles de refus, règles d'autorisation, catégorie sensible, validation de l'agent ; exécutée ou refusée, toujours inscrite au registre." width="100%">
+</picture>
 
 - **Isolation** : chaque collègue IA travaille dans son propre conteneur (navigateur, fichiers,
   terminal). Sur Kubernetes, chaque poste peut tourner dans un pod isolé ; sous Docker, l'exécution

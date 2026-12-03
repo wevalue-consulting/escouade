@@ -4,28 +4,10 @@ Escouade associe une application React, un serveur d'API Hono, PostgreSQL, des c
 AG-UI et des postes de travail gouvernés. Jusqu'à la fin du lot 2, les conversations passent encore par
 CopilotKit Intelligence (voir le [plan de retrait](souverainete/plan-retrait-intelligence.md)).
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','clusterBkg':'#ffffff','clusterBorder':'#000091','edgeLabelBackground':'#ffffff'}}}%%
-flowchart LR
-  agent(["Agent public"]) --> app["Application<br/>port 3010"]
-  app --> srv["Serveur<br/>port 3001"]
-  srv -->|"tour de conversation<br/>AG-UI"| bot["Collègue IA<br/>endpoint AG-UI"]
-  bot -->|"appel d'outil"| gw
-  subgraph serveur["Serveur Escouade"]
-    gw["Passerelle"] --> res["Étape 1 : résoudre la cible"] --> pol["Étape 2 : évaluer la règle"] --> aud["Étape 3 : écrire la ligne d'audit"]
-  end
-  aud -->|"autorisé"| poste["Poste du collègue IA<br/>Chromium, fichiers, terminal"]
-  aud -->|"refusé"| refus["Refus motivé<br/>règle nommée"]
-  sup["Superviseur<br/>un poste par personne"] -.->|"crée"| poste
-  aud --> db[("PostgreSQL<br/>décisions, registre")]
-  srv --> albert["Albert<br/>modèles"]
-  classDef bleu fill:#000091,stroke:#000091,color:#ffffff
-  classDef rouge fill:#fff4f3,stroke:#e1000f,color:#141428
-  classDef etat fill:#ffffff,stroke:#000091,stroke-dasharray:5 4,color:#000091
-  class srv,app,gw bleu
-  class refus rouge
-  class albert etat
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/passerelle-sombre.svg">
+  <img src="assets/passerelle-clair.svg" alt="La passerelle du serveur Escouade : résoudre la cible, décider selon les règles CEL, inscrire au registre, puis agir sur le poste du collègue IA ou refuser en nommant la règle." width="100%">
+</picture>
 
 ## Services et ports
 
