@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 
+import { EscouadeBand } from "@/components/layout/escouade-band";
 import {
   SidebarProvider,
   SidebarResizeProvider,
@@ -100,6 +101,8 @@ export function SidebarShell({
         } as CSSProperties
       }
     >
+      {/* Le bandeau bleu des maquettes, au-dessus de la barre latérale et de la page. */}
+      <EscouadeBand />
       <SidebarResizeProvider value={resize}>{children}</SidebarResizeProvider>
     </SidebarProvider>
   );

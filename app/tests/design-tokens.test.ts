@@ -25,13 +25,6 @@ function declared(css: string, selector: string) {
   return tokens;
 }
 
-/** The perceived lightness of an `oklch(...)` color, its first channel. */
-function lightness(color: string | undefined) {
-  const match = color?.match(/^oklch\(([\d.]+)\s/);
-  if (!match) throw new Error(`not an oklch color: ${color}`);
-  return Number(match[1]);
-}
-
 /** shadcn's theme tokens: the color pairs, the chart and sidebar sets, and the radius. */
 const SHADCN_TOKEN =
   /^--((background|foreground|border|input|ring|radius)|(card|popover|primary|secondary|muted|accent|destructive)(-foreground)?|chart-[1-5]|sidebar(-(foreground|primary|primary-foreground|accent|accent-foreground|border|ring))?)$/;
@@ -50,19 +43,30 @@ describe("default look tokens", () => {
   });
 
   /*
-   * Three surfaces, darkest to lightest: the frame the sidebar shares with the window's edge, the
-   * panel the page sits in, and the cards on it. Equal neighbors would merge into one.
+   * Escouade : les couleurs du README des maquettes (docs/maquettes/README.md), au chiffre près.
    */
-  test.each(THEMES)(
-    "%s: the frame is darker than the panel, the panel darker than cards",
-    (_, tokens) => {
-      const frame = lightness(tokens.get("--sidebar"));
-      const panel = lightness(tokens.get("--background"));
-      const card = lightness(tokens.get("--card"));
-      expect(frame).toBeLessThan(panel);
-      expect(panel).toBeLessThan(card);
-    },
-  );
+  test("les couleurs sont celles des maquettes, en clair et en sombre", () => {
+    const [, light] = THEMES[0];
+    const [, dark] = THEMES[1];
+    const expected = {
+      "--background": ["#ffffff", "#10101c"],
+      "--foreground": ["#141428", "#ececf6"],
+      "--muted-foreground": ["#3d3d55", "#c4c4d8"],
+      "--primary": ["#000091", "#000091"],
+      "--link": ["#000091", "#9a9aff"],
+      "--primary-hover": ["#1212ff", "#1212ff"],
+      "--decision": ["#e1000f", "#e1000f"],
+      "--destructive": ["#ce0500", "#ff7b7b"],
+      "--success": ["#18753c", "#3fc27a"],
+      "--border": ["#dcdce6", "#2e2e44"],
+      "--sidebar": ["#f6f6f6", "#16161f"],
+      "--radius": ["0rem", undefined],
+    } as const;
+    for (const [token, [inLight, inDark]] of Object.entries(expected)) {
+      expect([token, light.get(token)]).toEqual([token, inLight]);
+      if (inDark) expect([token, dark.get(token)]).toEqual([token, inDark]);
+    }
+  });
 
   /*
    * Menus, pickers and comboboxes mark the highlighted row with `--accent` on `--popover`, and some
@@ -86,18 +90,29 @@ describe("default look tokens", () => {
       (token) =>
         !SHADCN_TOKEN.test(token) &&
         token !== "--success" &&
-        !token.startsWith("--empty-pattern"),
+        !token.startsWith("--empty-pattern") &&
+        // Escouade : survol du bouton principal, rouge des décisions, liens, bandeau bleu.
+        ![
+          "--primary-hover",
+          "--decision",
+          "--decision-surface",
+          "--link",
+          "--band",
+          "--band-foreground",
+          "--band-height",
+        ].includes(token),
     );
     expect(extra).toEqual([]);
   });
 
-  // A button or badge on a card is lighter than the card, never a hole through to the frame.
-  test("dark: secondary and muted fills are lighter than cards", () => {
-    const [, dark] = THEMES[1];
-    const card = lightness(dark.get("--card"));
-    expect(lightness(dark.get("--secondary"))).toBeGreaterThan(card);
-    expect(lightness(dark.get("--muted"))).toBeGreaterThan(card);
-  });
+  // Un bouton secondaire ou un badge se distingue de la carte sur laquelle il est posé.
+  test.each(THEMES)(
+    "%s: secondary and muted fills differ from cards",
+    (_, tokens) => {
+      expect(tokens.get("--secondary")).not.toBe(tokens.get("--card"));
+      expect(tokens.get("--muted")).not.toBe(tokens.get("--card"));
+    },
+  );
 
   test("skins start with the empty-state pattern off", () => {
     expect(

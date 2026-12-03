@@ -322,3 +322,68 @@ body {
     animation: none !important;
   }
 }
+
+/*
+ * Le bandeau bleu « Escouade » (`escouade-band.tsx`) et la barre latérale des maquettes : fond gris,
+ * titres de section en petites capitales, ligne choisie sur fond blanc avec un filet bleu à gauche.
+ */
+:root {
+  --band-height: 3rem;
+}
+.escouade-band {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  height: var(--band-height);
+  padding: 0 1.25rem;
+  background: var(--band);
+  color: var(--band-foreground);
+}
+.escouade-band-name {
+  font: 800 1.25rem / 1 var(--font-heading);
+  font-stretch: 112%;
+  color: inherit;
+  text-decoration: none;
+}
+.escouade-band-person {
+  margin-left: auto;
+  font-weight: 600;
+  font-size: var(--text-sm);
+  opacity: 0.9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-slot="sidebar-wrapper"]:has([data-slot="escouade-band"]) {
+  padding-top: var(--band-height);
+}
+[data-slot="sidebar-wrapper"]:has([data-slot="escouade-band"])
+  [data-slot="sidebar-container"] {
+  top: var(--band-height);
+  height: calc(100svh - var(--band-height));
+}
+[data-slot="sidebar-group-label"] {
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 700;
+}
+[data-sidebar="menu-button"][data-active]:not([data-active="false"]) {
+  background: var(--sidebar-accent);
+  box-shadow: inset 3px 0 0 var(--primary);
+  font-weight: 700;
+}
+.dark [data-sidebar="menu-button"][data-active]:not([data-active="false"]) {
+  box-shadow: inset 3px 0 0 var(--link);
+}
+
+/* La page colle à la barre latérale, sans panneau décollé ni ombre : bandes pleines, filets de 1 px. */
+@media (min-width: 768px) {
+  [data-slot="sidebar-inset"] {
+    margin: 0 !important;
+    border-width: 0 0 0 1px !important;
+    box-shadow: none !important;
+  }
+}
