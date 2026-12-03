@@ -1,34 +1,41 @@
-# OpenBot docs
+# Documentation d'Escouade
 
-Start with the root [README](../README.md), then use these references:
+Commencer par le [README](../README.md) puis le [guide](guide/README.md).
 
-- [Architecture](architecture.md): services, ports, browser governance, computers, components, plugins, knowledge, and security boundaries.
-- [Configuration](configuration.md): environment variables and tenant package YAML.
-- [Personal edition](personal-edition.md): OpenBot for one person, with no sign-in and no Admin.
-- [Development](development.md): local setup, migrations, ports, and quality checks.
-- [Coworkers](coworkers.md): durable Bot profiles, channels, visibility, deletion, and external AG-UI registration.
-- [Approvals](approvals.md): which actions a Bot asks before, the order that decides it, and what an admin can close.
-- [Routines](routines.md): standing instructions a Bot runs on a schedule, the worker that fires them, and who they run as.
-- [Automatic Learning](automatic-learning.md): which Bots contribute conversations to a Learning container, and receive its published skills.
-- [Public-web research](web-research.md): search and page reading through Parallel, Exa or Firecrawl.
-- Plugins, one connector per page — what an administrator registers, what each person consents to, and what the failures mean:
-  - [Composio](plugins/composio.md): a broker, and so a catalogue of apps rather than a single connector.
-  - [Arcade](plugins/arcade.md): the other broker, and the setup an Arcade project needs that Composio does not.
-  - [Google Drive](plugins/google-drive.md)
-  - [Notion](plugins/notion.md)
-- [Deployment](deployment.md): the container, what is in the image, minimum sizes, and the platform notes.
-- [Kubernetes](../charts/openbot/README.md): the Helm chart, what a cluster needs before it, and the values that differ per cloud.
-- [Releasing](releasing.md): how a release is proposed, reviewed and published.
-- [Releases and upstream integration](upstream-upgrades.md): integrating upstream into customer source, kept separate from deploying an accepted release.
-- [Explicit local updates](local-updates.md): `bun scripts/update.ts local`, which updates a known source checkout at a maintenance boundary.
-- [Kubernetes release promotion](kubernetes-upgrades.md): `bun scripts/update.ts kubernetes`, which promotes a release through the Helm chart.
-- [Installer runbook](installer-runbook.md): build an installer, release it, install it on a clean machine, and check that it is the build you meant.
-- [Windows desktop signing](windows-signing.md): protected Azure Key Vault signing and verification of the app and NSIS installer.
-- [Desktop install](desktop-install.md): the desktop app's setup flow, who owns each step, and the decisions behind it.
-- [Desktop updates](desktop-updates.md): how OpenBot Desktop updates itself, and how the installation follows it.
-- [Desktop provider OAuth](../desktop/PROVIDER_OAUTH.md): the Google, xAI and Unbiased AI model sign-ins, and what a distributor configures for them in a desktop build.
-- [Desktop telemetry](../desktop/TELEMETRY.md): every event the desktop app sends, and what it carries.
-- [Product telemetry](TELEMETRY.md): the server's usage events, what they carry, and how to turn them off, with example PostHog queries in [telemetry-queries.sql](telemetry-queries.sql).
-- [First-use starter tasks](testing/first-use-tour.md): the starter tour offered before a first conversation, and how it was tested.
+## Guide
 
-Do not include credential values, customer data, transcripts, or local-only notes in public docs.
+- [Présentation](guide/README.md) : ce que fait Escouade, vue d'ensemble.
+- [Guide de l'agent](guide/agents.md) : travailler avec un collègue IA, valider ses actions.
+- [Guide de l'administrateur](guide/administrateurs.md) : installer, brancher Albert et ProConnect,
+  écrire les règles.
+- [Guide du RSSI](guide/rssi.md) : flux sortants, registre d'audit, frontières de sécurité.
+
+## Référence
+
+- [Architecture](architecture.md) : services, ports, gouvernance des actions, postes, collègues IA,
+  frontières de sécurité.
+- [Configuration](configuration.md) : variables d'environnement et paquet de configuration.
+- [Validations](approvals.md) : actions soumises à l'accord de l'agent, ordre de décision, réglages de
+  l'administrateur.
+- [Collègues IA](coworkers.md) : profils, rôle permanent, visibilité, agents AG-UI externes.
+- [Routines](routines.md) : tâches programmées, planificateur, au nom de qui elles s'exécutent.
+- [Recherche sur le web public](web-research.md) : fournisseurs hérités, désactivés par défaut.
+- [Déploiement](deployment.md) : conteneur, dimensionnement, migrations, plateformes.
+- [Kubernetes](../charts/openbot/README.md) : chart Helm (documentation d'origine, en anglais).
+- [Développement](development.md) : installation locale, migrations, contrôles qualité.
+- [Télémétrie](TELEMETRY.md) : aucune ; ce qui a été retiré.
+
+## Souveraineté
+
+- [Plan de retrait d'Intelligence](souverainete/plan-retrait-intelligence.md) : état du fork, couplage à
+  CopilotKit Intelligence, lots.
+- [Brief pour Claude Code](souverainete/brief-claude-code.md) : prochaines tâches de développement.
+
+## Documentation d'origine d'OpenBot
+
+[amont-openbot/](amont-openbot/README.md) conserve, en anglais, la documentation d'OpenBot qui ne
+s'applique pas à Escouade : application de bureau, édition personnelle, processus de publication de
+CopilotKit, courtiers de connecteurs, apprentissage automatique, référence complète de configuration.
+
+Aucune valeur d'identifiant, donnée d'usager, transcription ou note locale ne doit figurer dans la
+documentation.

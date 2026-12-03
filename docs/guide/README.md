@@ -7,6 +7,7 @@ l'administration, utilise les modèles d'Albert et la connexion ProConnect.
 ## Vue d'ensemble
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','clusterBkg':'#ffffff','clusterBorder':'#000091','edgeLabelBackground':'#ffffff'}}}%%
 flowchart LR
   subgraph ministere["Infrastructure du ministère"]
     agent(["Agent public<br/>navigateur"])
@@ -29,6 +30,14 @@ flowchart LR
   srv -->|"modèles"| albert
   agent -.->|"connexion"| pc
   pc -.-> srv
+  classDef bleu fill:#000091,stroke:#000091,color:#ffffff
+  classDef etat fill:#ffffff,stroke:#000091,stroke-dasharray:5 4,color:#000091
+  classDef ia fill:#f5f5fe,stroke:#000091,color:#141428
+  classDef rouge fill:#fff4f3,stroke:#e1000f,color:#141428
+  classDef vert fill:#e9f8ee,stroke:#18753c,color:#141428
+  class app,srv bleu
+  class albert,pc etat
+  class c1,c2 ia
 ```
 
 Tout tourne dans l'infrastructure du ministère, sauf les deux services de l'État : Albert pour les

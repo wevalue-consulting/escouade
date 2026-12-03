@@ -1,119 +1,126 @@
-# Approvals
+# Validations
 
-A Bot asks you before some actions. What asks is decided in this order, in
-`server/src/approvals/policy.ts`, and the first answer wins:
+Un collègue IA demande l'accord de l'agent avant certaines actions. Ce qui déclenche une demande est
+décidé dans cet ordre, dans `server/src/approvals/policy.ts` ; la première réponse l'emporte :
 
-1. **Kinds of action.** Deleting, sending to other people, sharing, posting, paying, and changing a
-   password or account settings ask, in every edition, whatever your own switch says. They are open
-   by default: you can allow each one once, for the conversation, or always. An admin can close a
-   kind for everybody (see [What an admin can close](#what-an-admin-can-close)).
-2. **Rules.** Yours, the admin's in the team edition, and what you allowed for this conversation.
-   The strictest one that matches wins, so a team rule that asks beats anything you allowed.
-3. **Auto-review**, when you or the admin turn it on.
-4. **Extra vigilant**, your own switch in Settings → Approvals. It is off unless you turn
-   it on, in both editions.
+1. **Catégories d'actions.** Supprimer, envoyer à d'autres personnes, partager, publier, payer, modifier
+   un mot de passe ou des paramètres de compte : ces actions demandent toujours, quel que soit le réglage
+   personnel. Par défaut, l'agent peut les autoriser une fois, pour la conversation ou toujours. Un
+   administrateur peut fermer une catégorie pour tous (voir [Ce qu'un administrateur peut fermer](#ce-quun-administrateur-peut-fermer)).
+2. **Règles.** Celles de l'agent, celles de l'administration et ce qui a été autorisé pour la
+   conversation. La plus stricte l'emporte : une règle d'organisation qui demande prime sur toute
+   autorisation personnelle.
+3. **Revue automatique**, si l'agent ou l'administrateur l'active.
+4. **Vigilance renforcée**, réglage personnel dans *Settings → Approvals*, désactivé par défaut.
 
-A task started from a check-in asks before every change, whatever the above says.
+Une tâche lancée depuis une proposition du collègue IA demande avant chaque modification, quoi qu'il en
+soit.
 
-## Answering a card
+```mermaid
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','edgeLabelBackground':'#ffffff'}}}%%
+flowchart TD
+  a["Action d'un collègue IA"] --> k{"Étape 1 : catégorie sensible ?<br/>supprimer, envoyer, partager,<br/>publier, payer, compte"}
+  k -->|"oui"| carte["Carte de validation"]
+  k -->|"non"| r{"Étape 2 : une règle s'applique ?"}
+  r -->|"demande"| carte
+  r -->|"autorise"| ok["Exécutée"]
+  r -->|"aucune"| ar{"Étapes 3 et 4 : revue automatique,<br/>vigilance renforcée"}
+  ar -->|"activée"| carte
+  ar -->|"désactivée"| ok
+  carte -->|"autoriser"| ok
+  carte -->|"refuser"| non["Non exécutée<br/>le collègue IA en est informé"]
+  classDef bleu fill:#000091,stroke:#000091,color:#ffffff
+  classDef rouge fill:#fff4f3,stroke:#e1000f,color:#141428
+  classDef vert fill:#e9f8ee,stroke:#18753c,color:#141428
+  class a bleu
+  class carte,non rouge
+  class ok vert
+```
 
-| Answer | What it does |
-| --- | --- |
-| **Allow once** | The Bot does it this time. The next one asks again. |
-| **Allow for this conversation** | The Bot does it now, and does the same action again in this conversation without asking: the same Bot, the same tool, the same place and the same account. It doesn't reach another conversation, another Bot or another tool. It ends when you turn it off (the line above the message box says what is allowed, with **Turn off**) or delete the conversation. |
-| **Always allow here** | The Bot does it now, and the same action anywhere from now on. It is saved as one of your rules in Settings → Approvals, where you can remove it. |
-| **Deny** | The Bot doesn't do it, and is told you said no. |
+## Répondre à une carte
 
-Every action run under one of these answers is still on the audit trail. A conversation answer's
-row says **Allowed for this conversation**.
+L'interface est encore en anglais (traduction prévue au lot 5) : les libellés sont donnés en français,
+avec l'original entre parenthèses.
 
-An allow reaches a kind of action only when it was given on that kind's card. "Always allow here" on
-an ordinary click on a site does not let the Bot press that site's Send or Place your order button,
-and a rule you type in Settings, or a team rule, doesn't open a kind either. A rule that asks or hands
-off always applies.
+| Réponse | Effet |
+|---|---|
+| **Autoriser une fois** (*Allow once*) | Le collègue IA le fait cette fois-ci. La suivante redemande. |
+| **Autoriser pour cette conversation** (*Allow for this conversation*) | Le collègue IA le fait, et refait la même action dans cette conversation sans demander : même collègue IA, même outil, même lieu, même compte. Cela ne s'étend ni à une autre conversation, ni à un autre collègue IA, ni à un autre outil. L'autorisation prend fin quand l'agent la retire (la ligne au-dessus de la zone de saisie l'indique, avec **Désactiver**) ou supprime la conversation. |
+| **Toujours autoriser ici** (*Always allow here*) | Le collègue IA le fait, et refera la même action partout. L'autorisation est enregistrée comme règle personnelle dans *Settings → Approvals*, où elle peut être retirée. |
+| **Refuser** (*Deny*) | Le collègue IA ne le fait pas, et apprend que l'agent a refusé. |
 
-## What asks
+Toute action exécutée sous l'une de ces réponses reste inscrite au registre d'audit. La ligne d'une
+autorisation de conversation porte la mention **Autorisé pour cette conversation**.
 
-| What the Bot is about to do | How it is recognized |
-| --- | --- |
-| Pay, buy or move money: a payment, a checkout, a refund, a transfer or payout, placing an order, paying an invoice, running payroll, a paid plan | Payment words anywhere in the action and its page. A transfer, payout, withdrawal, charge, order, purchase, paid invoice or order, payroll run, plan upgrade or change, or app subscription in an app's tool name. A button labelled Transfer, Withdraw, Pay, Buy, Place your order, Complete purchase, Upgrade, Downgrade, Change plan, or Send with an amount, and Subscribe when its label or page is about a paid plan. |
-| Change a password, two-factor setting or other credential, or security and sharing settings | Credential and security-setting words anywhere in the action and its page. For credentials the page is read by its address up to the path: a query string or fragment that carries a signature or a token (`X-Amz-Credential=`, `access_token=`) doesn't make an ordinary form a credentials page, while a password field, a Change password button or a `/security/2fa` page still does. |
-| Delete something | Delete, trash, destroy, erase, purge, wipe or discard in an app's tool name, or remove or archive as its action (removing a collaborator asks as sharing). Any app tool its app marks destructive, whatever it is called. A button labelled Delete, Move to trash, Empty trash, Discard, Erase or Destroy, or exactly Remove, Yes, remove or Remove permanently. |
-| Send something to other people | Send, reply, forward, respond, notify, broadcast, invite, comment, a new message or a scheduled send in an app's tool name, or an app call addressed to someone's email address (a calendar event with attendees, for example). A button labelled Send, or exactly Comment or Reply. Cmd+Enter or Ctrl+Enter in the browser, and Enter in a box for writing a message, a reply or a comment. |
-| Share something with other people | Share, sharing, a shared link, permissions, collaborators or granting access in an app's tool name. A button labelled Share, Invite or Add people. |
-| Post or publish something | Publish, tweet, repost or a release in an app's tool name, posting something (a comment, a photo, a thread) or creating a post. A button labelled Post, Publish, Tweet, Repost or Go live. |
+Une autorisation n'ouvre une catégorie que si elle a été donnée sur la carte de cette catégorie.
+« Toujours autoriser ici » sur un clic ordinaire ne permet pas d'appuyer sur le bouton Envoyer ou
+Commander de ce site ; une règle saisie dans les réglages, ou une règle d'organisation, n'ouvre pas non
+plus une catégorie. Une règle qui demande ou qui confie l'action à l'agent s'applique toujours.
 
-Each asks with Allow once, Allow for this conversation, Always allow here and Deny.
+## Ce qui demande
 
-**One exception: changing a password or other credential on a website.** The Bot would type it into
-a form, and only you have it, so no answer of yours can stand in for it. It is handed to you: the
-card says it is yours to do, and offers **I did it myself** and **Don't do it**. A credential an app's own
-tool changes (rotating an API key, say) asks like everything else.
+| Ce que le collègue IA s'apprête à faire | Comment c'est reconnu |
+|---|---|
+| Payer, acheter ou déplacer de l'argent : paiement, commande, remboursement, virement, facture, paie, abonnement payant | Vocabulaire de paiement dans l'action et sa page. Virement, retrait, débit, commande, achat, facture payée, paie, changement d'offre ou abonnement dans le nom d'un outil. Bouton intitulé Virer, Retirer, Payer, Acheter, Commander, Finaliser l'achat, Changer d'offre, ou Envoyer accompagné d'un montant. |
+| Modifier un mot de passe, la double authentification ou un autre identifiant, ou des paramètres de sécurité et de partage | Vocabulaire des identifiants et de la sécurité dans l'action et sa page. La page est lue par son adresse jusqu'au chemin : une signature ou un jeton dans la chaîne de requête ne suffit pas, alors qu'un champ mot de passe, un bouton Changer le mot de passe ou une page `/security/2fa` suffisent. |
+| Supprimer | Supprimer, corbeille, détruire, effacer, purger, vider ou abandonner dans le nom d'un outil, ou retirer et archiver comme action. Tout outil que son application marque comme destructif. Bouton intitulé Supprimer, Mettre à la corbeille, Vider la corbeille, Effacer, Détruire, ou exactement Retirer. |
+| Envoyer à d'autres personnes | Envoyer, répondre, transférer, notifier, diffuser, inviter, commenter, nouveau message ou envoi programmé dans le nom d'un outil, ou appel adressé à une adresse de messagerie (événement avec participants, par exemple). Bouton Envoyer, ou exactement Commenter ou Répondre. Cmd+Entrée ou Ctrl+Entrée, et Entrée dans une zone de rédaction de message. |
+| Partager | Partage, lien partagé, permissions, collaborateurs ou octroi d'accès dans le nom d'un outil. Bouton Partager, Inviter ou Ajouter des personnes. |
+| Publier | Publier, republier ou mise en ligne dans le nom d'un outil, ou création d'une publication. Bouton Publier, Poster ou Mettre en ligne. |
 
-This reverses [#998](https://github.com/CopilotKit/OpenBot/pull/998), which made deleting, sending,
-sharing and posting ask every time with Allow once and Deny only, and handed payments and account
-changes to you. OpenBot opens these by default; closing them is the organization's call.
+**Exception : changer un mot de passe sur un site.** Le collègue IA devrait le saisir dans un
+formulaire, et seul l'agent le connaît : la carte indique que l'action lui revient et propose **Je l'ai
+fait moi-même** et **Ne pas le faire**. Un identifiant modifié par l'outil d'une application
+(renouvellement d'une clé d'API, par exemple) demande comme le reste.
 
-## What an admin can close
+Les termes sont reconnus en anglais et en français dans l'interface des sites ; la reconnaissance
+s'appuie sur le nom de l'action, jamais sur son contenu. Un document qui dit « supprimer l'ancien
+brouillon » reste une modification ordinaire.
 
-In the team edition, **Admin → Approvals → Actions that ask first** sets each kind for everybody:
+## Ce qu'un administrateur peut fermer
 
-| Setting | What members see |
-| --- | --- |
-| **Members choose** (the default) | Allow once, Allow for this conversation, Always allow here, Deny. |
-| **Ask every time** | Allow once and Deny only. What members allowed before for that kind stops applying. |
-| **Members do it themselves** | The card says it is theirs to do, with **I did it myself** and **Don't do it**. The Bot never does it. |
+**Admin → Approvals → Actions that ask first** règle chaque catégorie pour tous :
 
-A team rule that asks or hands off also beats anything a member allowed, saved or for the
-conversation. Turning **Let members set personal rules** off turns off members' conversation answers
-too. Each change is on the audit trail.
+| Réglage | Ce que voient les agents |
+|---|---|
+| **Au choix de l'agent** (*Members choose*, par défaut) | Autoriser une fois, pour la conversation, toujours ici, Refuser. |
+| **Demander à chaque fois** (*Ask every time*) | Autoriser une fois et Refuser uniquement. Les autorisations antérieures pour cette catégorie cessent de s'appliquer. |
+| **L'agent le fait lui-même** (*Members do it themselves*) | La carte indique que l'action revient à l'agent, avec **Je l'ai fait moi-même** et **Ne pas le faire**. Le collègue IA ne le fait jamais. |
 
-You are asked once. A Bot OpenBot runs is told that OpenBot asks before these, so it doesn't put
-its own approval card in front of OpenBot's (`ASKING_GUIDANCE` in `shared/bot-prompt.ts`). A tool
-its app marks destructive can be called anything, so its description, as the Bot is offered it, also
-says that OpenBot asks before it runs (`DESTRUCTIVE_TOOL_NOTE`). A remote Bot is told the same for
-the apps and tools OpenBot gives it, and told to ask you itself before one of its own tools does
-something that cannot be undone, because its own tools don't go through this policy
-(`BROUGHT_BOT_ASKING_GUIDANCE`).
+Une règle d'organisation qui demande ou confie l'action à l'agent l'emporte aussi sur toute autorisation
+personnelle. Désactiver **Let members set personal rules** désactive aussi les autorisations de
+conversation. Chaque changement est consigné.
 
-They are recognized by what the action is called, never by what it carries. A document that says
-"delete the old draft", a note about a purchase, or an email draft addressed to someone is an
-ordinary change. In an app's tool name the action is its first verb, so a word that only names what
-it acts on doesn't count: marking a comment as spam, bookmarking or liking a post, editing a
-comment, cancelling a scheduled send, listing archived mail or reading archive settings, or a
-request sent with the web's POST method (`STRIPE_POST_V1_PLANS_OVERVIEW`). A button counts when its
-label starts with the action ("Delete", "Yes, delete"), so opening a folder called Sent, a tab called
-Posts or a list called Shared with me is browsing.
+Configuration recommandée pour une administration : **Demander à chaque fois** pour l'envoi, le partage
+et la publication ; **L'agent le fait lui-même** pour le paiement et les paramètres de compte.
 
-Archive asks as deleting because some apps call their delete that: HubSpot deletes a contact with
-`HUBSPOT_ARCHIVE_CONTACT`, and Gmail's archive takes mail out of the inbox. Unarchive is not archiving.
+L'agent n'est sollicité qu'une fois : un collègue IA exécuté par Escouade sait qu'Escouade demande
+avant ces actions, et n'affiche donc pas sa propre carte (`ASKING_GUIDANCE` dans `shared/bot-prompt.ts`).
+Un collègue IA externe est informé de même pour les outils fournis par Escouade, et doit demander
+lui-même avant qu'un de ses propres outils fasse quelque chose d'irréversible, car ceux-ci ne passent
+pas par cette politique (`BROUGHT_BOT_ASKING_GUIDANCE`).
 
-An app can also say a tool destroys something, whatever it is named: an MCP server with the tool's
-`destructiveHint` annotation, Composio with the same tag, and Arcade with its `destructive` flag.
-OpenBot records that when it lists the app's tools (`destructive` on `mcp_tools`), and such a tool
-asks as deleting does. Composio tags `HUBSPOT_ARCHIVE_CONTACT` this way. An action a broker says
-nothing about (no flag from Arcade, no label from Composio) is not destructive: it is an ordinary
-change, which asks only when Extra vigilant or a rule says so.
+Une application peut aussi déclarer un outil destructif, quel que soit son nom : annotation
+`destructiveHint` d'un serveur MCP, par exemple. Escouade l'enregistre à l'inventaire des outils
+(`destructive` dans `mcp_tools`), et l'outil demande comme une suppression.
 
-## What doesn't ask
+## Ce qui ne demande pas
 
-With Extra vigilant off, a Bot reads and makes ordinary changes without asking: drafting
-an email, editing your documents, creating a calendar event for yourself, labelling mail, saving a
-page, writing a file on its own computer.
+Sans vigilance renforcée, un collègue IA lit et fait des modifications ordinaires sans demander :
+rédiger un brouillon, modifier les documents de l'agent, créer un événement pour l'agent lui-même,
+classer un courriel, enregistrer une page, écrire un fichier sur son propre poste.
 
-A Bot's own computer is its scratch space. Writing, reading and deleting files there, and the
-commands it runs there, are not account actions and don't ask unless Extra vigilant,
-Auto-review or a rule says so. A folder on your own computer is different: the OpenBot desktop app
-asks before every edit or command in it, and **Commands on your computer** in Settings → Approvals
-can refuse commands there altogether. Settings → Approvals says this above its switches.
+Le poste du collègue IA est son espace de travail : y écrire, lire et supprimer des fichiers, et y lancer
+des commandes, ne sont pas des actions sur un compte et ne demandent pas, sauf vigilance renforcée,
+revue automatique ou règle.
 
-## What isn't recognized
+## Ce qui n'est pas reconnu
 
-- **A button with no label**, such as an icon with no accessible name. There is nothing to read.
-- **Other keyboard sends**, such as Enter in a box whose label doesn't say it is for a message,
-  or a mail app's own shortcut like Alt+S. Ctrl+Enter that only inserts a page break asks too.
-- **A button labelled with another word**, such as Confirm or Done on its own, or Remove with more
-  after it. Editors and filters use that for ordinary changes ("Remove filter", "Remove formatting").
-- **An app tool that names none of the words above and that its app doesn't mark destructive**, such
-  as one that trashes mail by changing its labels (`GMAIL_BATCH_MODIFY_MESSAGES` with the `TRASH`
-  label). Turn on Auto-review or Extra vigilant, or add a rule, to cover it.
+- **Un bouton sans libellé**, comme une icône sans nom accessible.
+- **D'autres raccourcis d'envoi**, comme Entrée dans une zone dont le libellé ne dit pas qu'elle sert à
+  écrire un message, ou un raccourci propre à une messagerie.
+- **Un bouton au libellé différent**, comme Confirmer ou Terminé seul.
+- **Un outil d'application qui ne contient aucun des termes ci-dessus et que son application ne marque
+  pas comme destructif**, comme un outil qui met des messages à la corbeille en changeant leurs
+  étiquettes. Activer la revue automatique ou la vigilance renforcée, ou ajouter une règle, pour le
+  couvrir.

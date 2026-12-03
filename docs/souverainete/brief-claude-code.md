@@ -97,6 +97,22 @@ utilisés par les agents en priorité (conversation, cartes de validation, activ
 l'administration. Les libellés suivent la skill `openbot-copy` pour le fond. Mettre à jour
 `docs/guide/` pour citer les libellés français.
 
+## Tâche 6 : fermer les appels sortants restants
+
+Relevés lors de la traduction de la documentation ; chacun quitte le déploiement sans autorisation :
+
+- **models.dev** : `server/src/model-catalogue.ts` lit `https://models.dev/api.json` au démarrage
+  puis toutes les six heures, sauf `OPENBOT_MODEL_CAPABILITIES_URL=off`. Imposer `off` par défaut dans
+  `server/src/sovereign-defaults.ts` lorsque la variable n'est pas définie (un miroir interne reste
+  possible).
+- **Interfaces générées** : le HTML généré peut charger des bibliothèques depuis un CDN public.
+  Imposer `OPENBOT_GENERATIVE_UI=false` par défaut, ou servir ces bibliothèques depuis le déploiement.
+- **Courtiers et recherche web** : Composio, Arcade, Parallel, Exa, Firecrawl. Les retirer du
+  catalogue par défaut, ou exiger une variable d'autorisation explicite.
+
+Terminé quand : un test vérifie chaque valeur par défaut, et le [guide du RSSI](../guide/rssi.md)
+liste les flux restants.
+
 ## Règles
 
 - Tout ce qui est dans `CLAUDE.md` s'applique, en particulier : rien ne sort du déploiement.

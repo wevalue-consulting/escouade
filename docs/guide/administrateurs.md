@@ -4,7 +4,7 @@
 
 **Ne pas déployer en production avant la fin du lot 2.** Tant qu'il n'est pas livré, le serveur a
 besoin de CopilotKit Intelligence pour conserver les conversations. Pour un essai, Intelligence peut
-tourner en local (voir le `README.md` d'origine, section « Intelligence on your own machine »).
+tourner en local (voir [Développement](../development.md#installation)).
 
 Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, PostgreSQL 16 ou plus avec l'extension
 pgvector.
@@ -54,6 +54,7 @@ le collègue IA ne peut pas agir. La dictée passe aussi par Albert (`TRANSCRIPT
 **Disponible.** Le parcours de connexion :
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','actorBkg':'#000091','actorTextColor':'#ffffff','actorBorder':'#000091','actorLineColor':'#000091','signalColor':'#000091','signalTextColor':'#141428','noteBkgColor':'#f6f6f6','noteBorderColor':'#000091','labelBoxBkgColor':'#f5f5fe','labelBoxBorderColor':'#000091','labelTextColor':'#000091','loopTextColor':'#000091','altSectionBkgColor':'#f6f6f6'}}}%%
 sequenceDiagram
   actor A as Agent
   participant E as Escouade
@@ -117,6 +118,7 @@ partage.
 **Disponible.** Chaque action d'un collègue IA passe une règle avant de s'exécuter :
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','clusterBkg':'#ffffff','clusterBorder':'#000091','edgeLabelBackground':'#ffffff'}}}%%
 flowchart TD
   act["Action demandée par un collègue IA"] --> deny{"Une règle deny est vraie ?"}
   deny -->|"oui"| refus["Refusée et inscrite<br/>avec la règle en cause"]
@@ -128,6 +130,14 @@ flowchart TD
   visa -->|"autorise"| ok
   visa -->|"refuse"| refus
   err["Règle mal écrite"] -.->|"refuse par défaut"| refus
+  classDef bleu fill:#000091,stroke:#000091,color:#ffffff
+  classDef etat fill:#ffffff,stroke:#000091,stroke-dasharray:5 4,color:#000091
+  classDef ia fill:#f5f5fe,stroke:#000091,color:#141428
+  classDef rouge fill:#fff4f3,stroke:#e1000f,color:#141428
+  classDef vert fill:#e9f8ee,stroke:#18753c,color:#141428
+  class act bleu
+  class refus,err rouge
+  class ok vert
 ```
 
  Les règles se

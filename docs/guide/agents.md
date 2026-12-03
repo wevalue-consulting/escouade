@@ -33,6 +33,7 @@ toujours concernés : supprimer, envoyer à d'autres personnes, partager, publie
 mot de passe ou des paramètres de sécurité.
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','actorBkg':'#000091','actorTextColor':'#ffffff','actorBorder':'#000091','actorLineColor':'#000091','signalColor':'#000091','signalTextColor':'#141428','noteBkgColor':'#f6f6f6','noteBorderColor':'#000091','labelBoxBkgColor':'#f5f5fe','labelBoxBorderColor':'#000091','labelTextColor':'#000091','loopTextColor':'#000091','altSectionBkgColor':'#f6f6f6'}}}%%
 sequenceDiagram
   actor A as Agent
   participant E as Escouade

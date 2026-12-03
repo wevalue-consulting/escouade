@@ -6,6 +6,7 @@ base au dossier d'homologation.
 ## Ce qui sort du déploiement
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','clusterBkg':'#ffffff','clusterBorder':'#000091','edgeLabelBackground':'#ffffff'}}}%%
 flowchart LR
   subgraph dedans["Reste dans le déploiement"]
     conv["Conversations<br/>après le lot 2"]
@@ -19,19 +20,32 @@ flowchart LR
   end
   subgraph coupe["Coupé"]
     tel["Télémétrie CopilotKit"]
-    cdn["CDN public de l'interface générative"]
   end
-  subgraph avenir["À désactiver"]
+  subgraph avenir["À désactiver par défaut, tâche 6"]
+    cdn["CDN public de l'interface générative<br/>coupé par le profil souverain"]
+    mdv["models.dev<br/>coupé par le profil souverain"]
     cou["Courtiers Composio, Arcade"]
     ses["Amazon SES"]
     int["CopilotKit Intelligence<br/>jusqu'au lot 2"]
   end
+  classDef bleu fill:#000091,stroke:#000091,color:#ffffff
+  classDef etat fill:#ffffff,stroke:#000091,stroke-dasharray:5 4,color:#000091
+  classDef ia fill:#f5f5fe,stroke:#000091,color:#141428
+  classDef rouge fill:#fff4f3,stroke:#e1000f,color:#141428
+  classDef vert fill:#e9f8ee,stroke:#18753c,color:#141428
+  classDef coupe fill:#fff4f3,stroke:#e1000f,color:#e1000f
+  class conv,reg,sec,fic vert
+  class alb,pcn etat
+  class tel,cdn coupe
+  class cou,ses,int,mdv rouge
 ```
 
 | Flux | État |
 |---|---|
 | Télémétrie vers l'éditeur d'origine (CopilotKit, via Segment et PostHog) | **Coupée dans le code.** `server/src/sovereign-defaults.ts` est chargé avant tout le reste du serveur et force la désactivation ; aucune variable d'environnement ne la rallume. |
 | Interface générative chargeant du code depuis un CDN public | **Coupée** par le profil souverain (`OPENBOT_GENERATIVE_UI=false`). |
+| Catalogue des capacités de modèles (models.dev) | **Coupé** par le profil souverain (`OPENBOT_MODEL_CAPABILITIES_URL=off`). Sans ce réglage, le serveur le lit au démarrage puis toutes les six heures ; le couper par défaut dans le code est la tâche 6. |
+| Recherche web par Parallel, Exa ou Firecrawl | **Désactivée par défaut** : aucun de ces connecteurs n'est ajouté sans décision d'un administrateur. Voir [Recherche sur le web public](../web-research.md). |
 | Appels aux modèles | Vers **Albert** (DINUM) ou vers l'instance que vous désignez. Aucun autre fournisseur n'est configuré. |
 | Identité | Vers **ProConnect** (DINUM) uniquement. |
 | Conversations | **Encore vers CopilotKit Intelligence** tant que le lot 2 n'est pas livré. Après le lot 2 : dans la base PostgreSQL du déploiement uniquement. |
@@ -41,6 +55,7 @@ flowchart LR
 ## Ce qu'un collègue IA peut faire
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Source Sans 3, Arial, sans-serif','fontSize':'15px','primaryColor':'#f5f5fe','primaryTextColor':'#141428','primaryBorderColor':'#000091','lineColor':'#000091','clusterBkg':'#ffffff','clusterBorder':'#000091','edgeLabelBackground':'#ffffff'}}}%%
 flowchart TD
   act["Action demandée par un collègue IA"] --> deny{"Une règle deny est vraie ?"}
   deny -->|"oui"| refus["Refusée et inscrite<br/>avec la règle en cause"]
@@ -52,6 +67,14 @@ flowchart TD
   visa -->|"autorise"| ok
   visa -->|"refuse"| refus
   err["Règle mal écrite"] -.->|"refuse par défaut"| refus
+  classDef bleu fill:#000091,stroke:#000091,color:#ffffff
+  classDef etat fill:#ffffff,stroke:#000091,stroke-dasharray:5 4,color:#000091
+  classDef ia fill:#f5f5fe,stroke:#000091,color:#141428
+  classDef rouge fill:#fff4f3,stroke:#e1000f,color:#141428
+  classDef vert fill:#e9f8ee,stroke:#18753c,color:#141428
+  class act bleu
+  class refus,err rouge
+  class ok vert
 ```
 
 - **Isolation** : chaque collègue IA travaille dans son propre conteneur (navigateur, fichiers,
