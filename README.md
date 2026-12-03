@@ -100,7 +100,7 @@ Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, une clé Albert (ou un m
 OpenAI, par exemple Ollama, pour un essai).
 
 ```sh
-git clone https://github.com/yacineouadahi/escouade.git
+git clone https://github.com/wevalue-consulting/escouade.git
 cd escouade
 cp .env.example .env
 bun install
