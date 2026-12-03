@@ -23,6 +23,7 @@ base au dossier d'homologation.
 | Polices et icônes de l'interface | **Servies par le déploiement** (Archivo, Source Sans 3, icône de l'application installable) : aucun appel à Google Fonts ni à un CDN. |
 | Serveurs MCP internes (Grist, Docs) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
 | Connecteurs d'applications par courtier (Composio, Arcade) | **Fermés par défaut.** Aucun client n'est construit tant que `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` n'est pas posée ; une clé vide n'ouvre rien. Services tiers d'éditeurs américains : le profil souverain les laisse vides, et le fork les remplace par des connecteurs hébergés dans le déploiement. |
+| Notifications mobiles (Expo, `exp.host`) | **Fermées par défaut.** Ouvertes seulement par `OPENBOT_EXPO_PUSH=true` avec `EXPO_PROJECT_ID` ; le titre et le début du message partent alors chez Expo. L'application mobile n'est pas livrée par Escouade. |
 | Réception de mails par Amazon SES | **À désactiver** : service d'Amazon Web Services. |
 
 ## Ce qu'un collègue IA peut faire

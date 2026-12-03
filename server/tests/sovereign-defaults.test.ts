@@ -10,6 +10,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { loadConfig } from "../src/config";
+import { configuredDeliveryProviders } from "../src/delivery/routes";
 import { createModelCatalogue } from "../src/model-catalogue";
 import { selectProviderWiring } from "../src/plugins/provider-wiring";
 import { testEnvironment } from "./support/environment";
@@ -180,5 +181,33 @@ describe("courtiers Composio et Arcade : ouverts seulement par leur clé", () =>
     const { wiring, built } = wiringFor({ ARCADE_API_KEY: "cle-arcade" });
     expect(wiring.provider).toBe("arcade");
     expect(built).toEqual(["arcade"]);
+  });
+});
+
+describe("notifications mobiles (Expo) : fermées sans autorisation écrite", () => {
+  const PROJECT = "0b6c3a0e-2a5e-4a4c-9d5a-2f3b8f0c1d2e";
+  const providers = (env: Record<string, string | undefined>) =>
+    configuredDeliveryProviders("https://escouade.test", env);
+
+  test("EXPO_PROJECT_ID seul n'ouvre rien : ni transport, ni inscription d'appareil", () => {
+    const configured = providers({ EXPO_PROJECT_ID: PROJECT });
+    expect(configured.push).toBeUndefined();
+    expect(configured.pushProjectId).toBeUndefined();
+  });
+
+  test("une autorisation autre que true n'ouvre rien", () => {
+    for (const value of ["", "1", "yes", "TRUE"])
+      expect(
+        providers({ EXPO_PROJECT_ID: PROJECT, OPENBOT_EXPO_PUSH: value }).push,
+      ).toBeUndefined();
+  });
+
+  test("OPENBOT_EXPO_PUSH=true les ouvre vers exp.host", () => {
+    const configured = providers({
+      EXPO_PROJECT_ID: PROJECT,
+      OPENBOT_EXPO_PUSH: "true",
+    });
+    expect(configured.push).toBeDefined();
+    expect(configured.pushProjectId).toBe(PROJECT);
   });
 });
