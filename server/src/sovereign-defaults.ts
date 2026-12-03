@@ -29,6 +29,8 @@ export const CLOSED_BY_DEFAULT: Readonly<Record<string, string>> =
   Object.freeze({
     // Catalogue des capacités des modèles : models.dev, sauf miroir nommé ici.
     OPENBOT_MODEL_CAPABILITIES_URL: "off",
+    // Interfaces générées : leur HTML peut charger des bibliothèques depuis un CDN public.
+    OPENBOT_GENERATIVE_UI: "false",
   });
 
 export function applySovereignDefaults(environment: Environment): void {

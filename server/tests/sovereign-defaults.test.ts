@@ -9,7 +9,9 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { loadConfig } from "../src/config";
 import { createModelCatalogue } from "../src/model-catalogue";
+import { testEnvironment } from "./support/environment";
 
 // Importer le module l'applique à process.env : on remet l'environnement des autres tests en état.
 const before = { ...process.env };
@@ -121,5 +123,22 @@ describe("models.dev : fermé par défaut", () => {
     expect(await askedBy(environment)).toContain(
       "https://miroir.test/api.json",
     );
+  });
+});
+
+describe("interfaces générées : fermées par défaut", () => {
+  const generativeUi = (overrides: Record<string, string | undefined>) =>
+    loadConfig(defaults(testEnvironment(overrides))).generativeUi;
+
+  test("éteintes quand rien n'est écrit", () => {
+    expect(generativeUi({})).toBe(false);
+  });
+
+  test("une ligne vide ne les rallume pas", () => {
+    expect(generativeUi({ OPENBOT_GENERATIVE_UI: "" })).toBe(false);
+  });
+
+  test("allumées par l'exploitant qui écrit true", () => {
+    expect(generativeUi({ OPENBOT_GENERATIVE_UI: "true" })).toBe(true);
   });
 });

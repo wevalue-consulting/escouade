@@ -13,7 +13,7 @@ base au dossier d'homologation.
 | Flux | État |
 |---|---|
 | Télémétrie vers l'éditeur d'origine (CopilotKit, via Segment et PostHog) | **Coupée dans le code.** `server/src/sovereign-defaults.ts` est chargé avant tout le reste du serveur et force la désactivation ; aucune variable d'environnement ne la rallume. |
-| Interface générative chargeant du code depuis un CDN public | **Coupée** par le profil souverain (`OPENBOT_GENERATIVE_UI=false`). |
+| Interface générative chargeant du code depuis un CDN public | **Fermée par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_GENERATIVE_UI=false` quand la variable est absente ou vide. Ouverte seulement par `OPENBOT_GENERATIVE_UI=true` : le navigateur de la personne charge alors ce que le HTML généré demande. |
 | Catalogue des capacités de modèles (models.dev) | **Fermé par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_MODEL_CAPABILITIES_URL=off` quand la variable est absente ou vide. Ouvert seulement si l'exploitant y nomme une adresse (miroir interne, ou models.dev). |
 | Recherche web par Parallel, Exa ou Firecrawl | **Désactivée par défaut** : aucun de ces connecteurs n'est ajouté sans décision d'un administrateur. Voir [Recherche sur le web public](../web-research.md). |
 | Appels aux modèles | Vers **Albert** (DINUM) ou vers l'instance que vous désignez. Aucun autre fournisseur n'est configuré. |

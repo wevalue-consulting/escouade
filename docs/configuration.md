@@ -68,7 +68,7 @@ deux droits.
 | `WORKER_SHARED_SECRET` | valeur locale fixe avec `start.sh`, générée par le chart Helm | Secret du planificateur de routines. **À définir en production.** |
 | `SERVER_INTERNAL_URL` | | Lue par le planificateur : adresse du serveur vue depuis lui. |
 | `APP_DIST_DIR` | non défini | Emplacement de l'application compilée, dans l'image de conteneur. |
-| `OPENBOT_GENERATIVE_UI` | activé | `false` empêche les collègues IA de répondre par des interfaces générées. Le HTML généré peut charger des bibliothèques depuis un CDN public : **désactivé dans le profil souverain**. |
+| `OPENBOT_GENERATIVE_UI` | `false` (fermé par défaut) | Réponses des collègues IA sous forme d'interfaces qu'ils écrivent eux-mêmes. Le HTML généré peut charger des bibliothèques depuis un CDN public : `server/src/sovereign-defaults.ts` écrit `false` si la variable est absente ou vide. `true` les ouvre, sur décision de l'exploitant. |
 | `OPENBOT_SELF_HOST_BANNER` | `false` (imposé) | Bandeau commercial de CopilotKit ; toujours masqué dans Escouade. |
 | `OPENBOT_PRODUCT_TELEMETRY` | `0` (imposé) | Télémétrie ; toujours désactivée dans Escouade. Voir [TELEMETRY.md](TELEMETRY.md). |
 
