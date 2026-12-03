@@ -28,7 +28,7 @@ Félix, Yacine (mainteneur) et Clément (CI, sécurité) font travailler des age
 
 - Tout travail part d'une issue du dépôt. S'il n'y en a pas, la créer et la ranger dans le Project avec son lot (commandes plus bas).
 - Une issue assignée = une branche = un worktree = une PR. Aucun commit direct sur `main`.
-- La branche poussée porte le numéro de l'issue : `<préfixe>/<numéro>-<sujet>`, par exemple `claude/12-verrou-postgres`. Depuis un worktree de l'app : `git push -u origin HEAD:claude/12-verrou-postgres`.
+- La branche poussée porte le numéro de l'issue : `<préfixe>/<numéro>-<sujet>`, par exemple `claude/13-verrou-postgres`. Depuis un worktree de l'app : `git push -u origin HEAD:claude/13-verrou-postgres`.
 - Branches courtes : quelques jours au plus, rebasées sur `origin/main` avant la PR. Fusion en squash.
 
 ### Prendre une issue
@@ -36,7 +36,7 @@ Félix, Yacine (mainteneur) et Clément (CI, sécurité) font travailler des age
 Avant de coder. Deux sessions d'une même personne partagent son compte GitHub : l'assignation ne les distingue pas, le commentaire « Prise par » le fait.
 
 ```bash
-N=12   # numéro de l'issue
+N=13   # numéro de l'issue
 gh issue view $N --json assignees,comments --jq '{assignees: [.assignees[].login], prises: [.comments[] | select(.body | startswith("Prise par")) | .body]}'
 git ls-remote --heads origin "*/$N-*"   # doit être vide
 gh issue edit $N --add-assignee @me
