@@ -49,7 +49,7 @@ import {
   withPolicyPushOnWake,
 } from "../src/computer/policy-network";
 import { createSharedComputerProvider } from "../src/computer/provider";
-import { loadConfig } from "../src/config";
+import { loadConfig, requireIntelligence } from "../src/config";
 import { createDatabase } from "../src/db/client";
 import { users } from "../src/db/schema/core";
 import { startHttpServer } from "../src/http-server";
@@ -453,7 +453,7 @@ const config = loadConfig(
 const duringRecording = botBrowserNetwork({
   connections,
   openbotUrls: [config.publicUrl, config.appUrl],
-  gatewayUrl: config.runtime.intelligence.gatewayWsUrl,
+  gatewayUrl: requireIntelligence(config.runtime).gatewayWsUrl,
 });
 const policyForBot = (botId: string) => duringRecording(botId, OWN_POLICY);
 const sharedComputer = createSharedComputerProvider({

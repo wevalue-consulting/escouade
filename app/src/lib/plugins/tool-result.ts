@@ -1,5 +1,5 @@
 import { declinedByPerson } from "@openbot/shared/approval-outcomes";
-import { t } from "@/lib/i18n";
+import { t } from "../i18n";
 
 /**
  * What the server puts in front of a refused call's reason.

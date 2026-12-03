@@ -2,13 +2,13 @@ import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/client";
 import { AbstractAgent, EventType } from "@ag-ui/client";
 import {
-  HeadlessToolSuspension,
-  OPENBOT_WAITING_METADATA,
-} from "@openbot/toolkit/headless-tools";
-import {
   DECLINED_BY_PERSON,
   NOT_RUN_WHILE_WAITING,
 } from "@openbot/shared/approval-outcomes";
+import {
+  HeadlessToolSuspension,
+  OPENBOT_WAITING_METADATA,
+} from "@openbot/toolkit/headless-tools";
 import type { TurnAdmission } from "@openbot/toolkit/ports";
 import {
   createTurnRunner,

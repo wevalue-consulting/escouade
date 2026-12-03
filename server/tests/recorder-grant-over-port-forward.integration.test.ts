@@ -26,7 +26,7 @@ import type { AuditEventInput } from "../src/audit";
 import { DEV_ACTOR, initializeDevActorUser } from "../src/auth/dev-actor";
 import type { RoleRepository } from "../src/auth/guards";
 import { createStallGuard } from "../src/channels/stall-guard";
-import { loadConfig } from "../src/config";
+import { loadConfig, requireIntelligence } from "../src/config";
 import { mountCopilotRuntime } from "../src/copilot";
 import { createDatabase } from "../src/db/client";
 import {
@@ -109,7 +109,7 @@ beforeAll(async () => {
   });
   expect(config.singleUser).toBe(true);
   expect(config.publicUrl).toBeUndefined();
-  expect(config.runtime.intelligence.browserGatewayWsUrl).toBe(
+  expect(requireIntelligence(config.runtime).browserGatewayWsUrl).toBe(
     INTELLIGENCE_CLIENT_SOCKET_PATH,
   );
 

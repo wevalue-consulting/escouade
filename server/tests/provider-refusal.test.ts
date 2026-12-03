@@ -3,7 +3,6 @@ import type { RunAgentInput } from "@ag-ui/client";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import { createAgentFetch } from "../src/agents/endpoint";
 import { loadConfig } from "../src/config";
-import { currentEdition, setEdition } from "../src/edition";
 import {
   mountCopilotRuntime,
   type RegisteredAgent,
@@ -11,6 +10,7 @@ import {
   registeredAgentFromRow,
 } from "../src/copilot";
 import { clearDesktopConnectionFailure } from "../src/desktop-connection-failure";
+import { currentEdition, setEdition } from "../src/edition";
 import { testEnvironment } from "./support/environment";
 
 /**

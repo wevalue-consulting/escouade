@@ -22,11 +22,11 @@ import {
   type ThreadRunner,
 } from "../src/agents/handoff-delivery";
 import { createHandoffRunner } from "../src/agents/handoff-runner";
-import { answerGoneFrom, botNamesFrom } from "../src/agents/handoff-wiring";
 import {
   createCoordinationTools,
   handoffTool,
 } from "../src/agents/handoff-tool";
+import { answerGoneFrom, botNamesFrom } from "../src/agents/handoff-wiring";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
 import { createAuditStore } from "../src/audit";

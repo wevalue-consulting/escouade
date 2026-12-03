@@ -4,9 +4,9 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import {
+  type AuditEvent,
   createAuditReader,
   createAuditStore,
-  type AuditEvent,
 } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
 import type { ActionPolicy } from "../src/computer/policy";

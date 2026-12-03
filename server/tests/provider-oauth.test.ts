@@ -18,13 +18,13 @@ import {
   clearDesktopConnectionFailure,
   mountDesktopConnectionFailure,
 } from "../src/desktop-connection-failure";
+import { createModelCatalogue } from "../src/model-catalogue";
 import {
   createProviderOAuthProxy,
   type ModelOAuthRecord,
   mountProviderOAuthProxy,
 } from "../src/provider-oauth";
 import { lockProviderCredentials } from "../src/provider-oauth-lock";
-import { createModelCatalogue } from "../src/model-catalogue";
 
 const cleanup: (() => Promise<void> | void)[] = [];
 // The failure state is one per process and the endpoint answers with whichever failure it holds, so

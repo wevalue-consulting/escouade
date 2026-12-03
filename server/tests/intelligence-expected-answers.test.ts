@@ -2,9 +2,9 @@ import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { CopilotKitIntelligence } from "@copilotkit/runtime/v2";
 import { IntelligenceKnowingANewThread } from "@openbot/toolkit/copilotkit/agents";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
-import { createThreadReader } from "../src/channels/thread-status";
 import { createStallGuard } from "../src/channels/stall-guard";
-import { loadConfig } from "../src/config";
+import { createThreadReader } from "../src/channels/thread-status";
+import { loadConfig, requireIntelligence } from "../src/config";
 import { mountCopilotRuntime } from "../src/copilot";
 import { createIntelligenceClient } from "../src/intelligence-client";
 import { createLearningSettingsStore } from "../src/learning/settings";
@@ -162,7 +162,7 @@ async function mounted() {
     async () => ({ id: USER, role: "admin" }),
     { learningSettings },
   );
-  return { copilot, intelligence: config.runtime.intelligence };
+  return { copilot, intelligence: requireIntelligence(config.runtime) };
 }
 
 test("a new conversation opens, is assigned to Learning and runs, and nothing is printed", async () => {
