@@ -1,9 +1,17 @@
 <!doctype html>
-<html lang="en">
+<html lang="fr">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>OpenBot</title>
+    <title>Escouade</title>
+    <meta name="description" content="Vos collègues IA, hébergés par votre administration." />
+    <meta name="theme-color" content="#000091" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/escouade.svg" type="image/svg+xml" />
+    <link rel="icon" href="/icons/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Escouade" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <!-- Sets the theme before the first paint. Must stay inline and classic: `defer` or `type="module"` runs too late. -->
     <script>
       // localStorage throws in some privacy modes; a theme is not worth taking the app down for.
@@ -13,6 +21,7 @@
         document.documentElement.style.colorScheme = dark ? "dark" : "light";
         const skin = window.localStorage.getItem("openbot-skin");
         if (skin && skin !== "openbot") document.documentElement.dataset.skin = skin;
+        if (window.localStorage.getItem("escouade-langue") === "en") document.documentElement.lang = "en";
       } catch {}
     </script>
   </head>
