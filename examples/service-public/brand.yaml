@@ -1,0 +1,4 @@
+tenant:
+  # Garder « openbot » : les collègues IA, les conversations et le nom du déploiement en dépendent.
+  id: openbot
+  product_name: Escouade

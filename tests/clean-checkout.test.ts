@@ -11,7 +11,7 @@ describe("a clone that has only run bun install", () => {
     // `pretest` loads this package, so a name here with no fallback fails the suite before a single
     // test runs.
     const agents = readFileSync(
-      join(root, "examples/fintech/agents.yaml"),
+      join(root, "examples/service-public/agents.yaml"),
       "utf8",
     );
     const referenced = [
