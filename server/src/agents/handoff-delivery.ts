@@ -18,7 +18,6 @@ import {
   type RunAgentInput,
 } from "@ag-ui/client";
 import { answeredBy, answerMessageId } from "@openbot/shared/handoff-markers";
-import { THREAD_LOCK_TTL_SECONDS } from "@openbot/toolkit/copilotkit/thread-lock";
 import { keepLease } from "@openbot/toolkit/lease";
 import type { ThreadLock, TurnAdmission } from "@openbot/toolkit/ports";
 import {
@@ -28,6 +27,7 @@ import {
 } from "@openbot/toolkit/run-stop";
 import { from, type Observable } from "rxjs";
 import type { AuditInitiator } from "../audit";
+import { LOCAL_THREAD_LOCK_TTL_SECONDS } from "../runtime/local-thread-platform";
 import type { HandoffDelivery, HandoffWork } from "./handoff-runner";
 import { textOf } from "./message-text";
 
@@ -222,7 +222,7 @@ export function createHandoffDelivery(options: {
     deadlineMs = DEFAULT_DELIVERY_DEADLINE_MS,
     busyWaitMs = BUSY_WAIT_MS,
     renewEveryMs = LOCK_RENEW_EVERY_MS,
-    lockLifetimeMs = THREAD_LOCK_TTL_SECONDS * 1000,
+    lockLifetimeMs = LOCAL_THREAD_LOCK_TTL_SECONDS * 1000,
   } = options;
 
   return {
@@ -407,8 +407,8 @@ export function createHandoffDelivery(options: {
          * Waited for, a little, when somebody else is running in it. An answer going home usually
          * lands while the Bot that asked is still finishing the sentence that said it had asked,
          * which is seconds: taking the lock the moment it is free puts the answer on screen then,
-         * rather than after a trip round the queue, and keeps the platform's refusal what it is, an
-         * ordinary "not yet" (IntelligenceKnowingANewThread does not print it).
+         * rather than after a trip round the queue, and keeps the lock's refusal what it is, an
+         * ordinary "not yet".
          */
         const held = await acquireWhenFree(
           () =>

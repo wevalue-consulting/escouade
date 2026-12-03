@@ -19,7 +19,6 @@ import {
   type SignRun,
   type ToolSelection,
 } from "../copilot";
-import type { AcquireLearnedSkills } from "../learning/runtime";
 import type { LoadPersonalMemory } from "../memory/tools";
 import { NameContextMiddleware } from "../people/name-context";
 import { isProactiveInitiator } from "../proactive/initiator";
@@ -91,7 +90,6 @@ export type ActorAgentResolverDependencies = {
   loadInstructionsForActor?: (actorId: string) => LoadInstructions;
   loadAttachmentForActor?: (actorId: string) => LoadAttachment;
   markAttachmentsSentForActor?: (actorId: string) => MarkAttachmentsSent;
-  acquireLearnedSkills?: AcquireLearnedSkills;
   loadPersonalMemoryForActor?: (actorId: string) => LoadPersonalMemory;
   /**
    * The model a person picked for the conversation a run answers in. Absent, the deployment's. Given
@@ -131,15 +129,6 @@ export function createActorAgentResolver(
     context?: AgentResolutionContext,
   ) => {
     /*
-     * Learned Skills for this person's run: the Bot's own, plus the person's own Learning space and every Skill another
-     * person opened (learning/runtime.ts). Bound here, where the person is known, so every path that builds a Bot for
-     * them (a turn, a hop, a routine, a remote Bot) asks for the same set.
-     */
-    const acquire = deps.acquireLearnedSkills;
-    const acquireForActor: AcquireLearnedSkills | undefined = acquire
-      ? (agentId, signal) => acquire(agentId, signal, actor.id)
-      : undefined;
-    /*
      * A CHECK-IN RUNS EVERY BOT ON OPENBOT'S OWN RUNNER, and offers it everything it may read.
      *
      * A Bot on another framework is built as OpenBot would build it (`onOpenBotRunner`), so its own
@@ -169,7 +158,6 @@ export function createActorAgentResolver(
       context?.initiator,
       deps.loadAttachmentForActor?.(actor.id),
       deps.markAttachmentsSentForActor?.(actor.id),
-      acquireForActor,
       deps.loadPersonalMemoryForActor?.(actor.id),
       deps.recordToolLimitRefusalForActor?.(actor.id, context?.initiator),
       context?.holdsTools,

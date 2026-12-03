@@ -49,8 +49,8 @@ const EXPLORE_SHOWN = 4;
 
 export const Route = createFileRoute("/_authed/_app/")({
   /*
-   * `ask`: words to start the box with, as Teach a Bot's Try it hands over a task a Bot just learned. Only put in the
-   * box: nothing is sent until the person sends it.
+   * `ask`: words to start the box with, as a link hands them over (`/?ask=…`). Only put in the box: nothing is sent
+   * until the person sends it.
    */
   validateSearch: z.object({ ask: z.string().max(2000).optional() }),
   // The edition decides whether there is an Explore section at all, so it is read before the page draws and the

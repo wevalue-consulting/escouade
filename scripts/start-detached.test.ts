@@ -86,7 +86,7 @@ test("startup closes updater pipes while its background services remain live", a
     `case "$*" in
   *"/api/copilotkit/info"*)
     [ -f "$TEST_ROOT/server.pid" ] || exit 7
-    printf '{"licenseStatus":"valid","mode":"test","agents":{"test":{}}}' ;;
+    printf '{"mode":"test","telemetryDisabled":true,"agents":{"test":{}}}' ;;
   *"http://localhost:3010/"*)
     [ -f "$TEST_ROOT/app.pid" ] || exit 7
     printf '<title>OpenBot</title>' ;;

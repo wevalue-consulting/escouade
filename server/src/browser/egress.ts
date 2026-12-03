@@ -14,10 +14,9 @@ import type { EgressPolicy, EgressRule } from "../computer/policy-network";
  *   service that must reach any public address: allow what is public, refuse private and reserved space. Written as
  *   the public ranges, because a policy here can only allow; the computer's filter checks every address a name
  *   resolves to and connects to the address it checked, so a name that points inside is refused too.
- * - Plus OpenBot itself and the Intelligence gateway, wherever they resolve: the Recorder reaches OpenBot for its capture
- *   passes and streams to the gateway, and either can sit on a private address inside the cluster. Their origins only,
- *   host and port: OpenBot and the gateway often share an address with other services (the Intelligence UI, a
- *   database, every other port on 127.0.0.1), and a person's browser is let in to these two, not to their neighbours.
+ * - Plus OpenBot itself, wherever it resolves: the Recorder reaches OpenBot, which can sit on a private address inside
+ *   the cluster. Its origins only, host and port: OpenBot often shares an address with other services (a database,
+ *   every other port on 127.0.0.1), and a person's browser is let in to OpenBot, not to its neighbours.
  *
  * A deployment that lets Bots reach private addresses (AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS, local development only) lets a
  * person's cloud browser reach everything too.
@@ -28,8 +27,6 @@ export function personBrowserEgressPolicy(input: {
   allowPrivateHosts: boolean;
   /** This OpenBot's addresses (its public URL and its app's). */
   openbotUrls: readonly (string | undefined)[];
-  /** INTELLIGENCE_GATEWAY_WS_URL ; absent sans Intelligence (THREAD_STORE=postgres). */
-  gatewayUrl?: string;
 }): EgressPolicy {
   if (input.native || input.allowPrivateHosts)
     return { mode: "allow_all", rules: [] };
@@ -45,17 +42,15 @@ export function personBrowserEgressPolicy(input: {
 }
 
 /**
- * What the Recorder in a browser must reach, as rules: OpenBot itself, for its capture passes, and the Intelligence
- * gateway, which it streams to. Their origins only, host and port, for the reason given above.
+ * What the Recorder in a browser must reach, as rules: OpenBot itself. Its origins only, host and port, for the reason
+ * given above.
  */
 export function recorderOriginRules(input: {
   /** This OpenBot's addresses (its public URL and its app's). */
   openbotUrls: readonly (string | undefined)[];
-  /** INTELLIGENCE_GATEWAY_WS_URL ; absent sans Intelligence (THREAD_STORE=postgres). */
-  gatewayUrl?: string;
 }): EgressRule[] {
   return uniqueRules(
-    [...input.openbotUrls, input.gatewayUrl].flatMap((raw) => {
+    input.openbotUrls.flatMap((raw) => {
       const origin = originOf(raw);
       return origin ? rulesFor(origin) : [];
     }),
@@ -78,7 +73,7 @@ export function withRecorderOrigins(
   return { mode: policy.mode, rules: uniqueRules([...policy.rules, ...rules]) };
 }
 
-/** The port a URL reaches when it names none: the gateway's address is a ws: or wss: one. */
+/** The port a URL reaches when it names none, for http(s) and ws(s) addresses alike. */
 const DEFAULT_PORTS: Record<string, number> = {
   "http:": 80,
   "https:": 443,

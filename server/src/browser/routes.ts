@@ -39,7 +39,7 @@ import type { AppVariables, AuthenticatedActor } from "../auth/guards";
 import { type SeatAddress, seatHeaders } from "../computer/client";
 import { checkComputerAddress } from "../computer/target";
 import { reasonWithoutStatement } from "../db/query-failure";
-import { recorderAudit, recorderConnected } from "../recorder/connected";
+import { recorderAudit } from "../recorder/connected";
 import type { ReportingConnection } from "../recorder/connections";
 import type { RecorderExtensionDeps } from "../recorder/wiring";
 import { personBrowserId, personBrowserInstallId } from "./person";
@@ -79,7 +79,7 @@ export type BrowserRouteDeps = {
   /** The Recorder's connections and what goes with them (recorder/wiring.ts). */
   recorder: Pick<
     RecorderExtensionDeps,
-    "connections" | "user" | "sealOrganizationSession" | "onConnected"
+    "connections" | "user" | "sealOrganizationSession"
   >;
   /** The address the person's browser reaches this OpenBot at (browser/address.ts), from the request's Origin; null
    * when there is none the Recorder would accept. */
@@ -1298,10 +1298,6 @@ export function createBrowserRoutes(deps: BrowserRouteDeps) {
       return refuse(SENTENCES.notConnected, 500);
     }
     if (!made) return refuse(SENTENCES.notConnected, 500);
-    recorderConnected({
-      userId: made.userId,
-      onConnected: deps.recorder.onConnected,
-    });
     const user = await deps.recorder.user(actor.id);
     if (!user) return refuse(SENTENCES.noPerson, 500);
 

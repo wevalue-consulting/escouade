@@ -68,7 +68,7 @@ const EMPTY = t(
  * `variant="pane"` sets it under the browser, in the browser's column: capped, scrolling, and drawn
  * only once there is something to show, so no empty strip appears while the list loads. `waiting` while a stopped
  * recording has not reached the back end yet (`recordingOnItsWay`): the list asks again until it lands. `action` sits
- * on the title's line (Teach a Bot's way to what the recordings taught).
+ * on the title's line.
  */
 export function YourRecordings({
   variant = "page",

@@ -8,7 +8,6 @@ import {
   IconListCheck,
   IconLogin2,
   IconMessages,
-  IconSchool,
   IconSparkles,
   IconUsers,
   IconUsersGroup,
@@ -65,13 +64,6 @@ export const TEAM_FEATURE_GROUPS: readonly {
           "Bots shared with your whole team",
         ),
         icon: IconUsersGroup,
-      },
-      {
-        title: t(
-          "Apprentissage partagé dans l'équipe",
-          "Learning shared across the team",
-        ),
-        icon: IconSchool,
       },
     ],
   },

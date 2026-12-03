@@ -147,7 +147,6 @@ export type IntelligenceLike = {
     threadId: string;
     userId: string;
     agentId: string;
-    learningContainerId?: string;
   }): Promise<unknown>;
   getThreadMessages(params: {
     threadId: string;
@@ -159,7 +158,6 @@ export type IntelligenceLike = {
     userId: string;
     agentId: string;
     ttlSeconds?: number;
-    learningContainerId?: string;
     /**
      * The run's analytics context, which the platform records with the run. Sent on the wire only
      * by a runtime that knows the field, as the one OpenBot installs does; `@copilotkit/runtime`
@@ -505,7 +503,6 @@ async function takeLease(input: {
   userId: string;
   agentId: string;
   ttlSeconds: number;
-  learningContainerId?: string;
   analyticsContext?: Record<string, unknown>;
   heartbeatMs: number;
   onLost: (error: unknown) => void;
@@ -517,7 +514,6 @@ async function takeLease(input: {
     userId,
     agentId,
     ttlSeconds,
-    learningContainerId,
     analyticsContext,
     heartbeatMs,
     onLost,
@@ -528,7 +524,6 @@ async function takeLease(input: {
     userId,
     agentId,
     ttlSeconds,
-    ...(learningContainerId ? { learningContainerId } : {}),
     ...(analyticsContext ? { analyticsContext } : {}),
   });
 
@@ -693,11 +688,6 @@ export function createTurnRunner(options: {
   runner: RunnerLike;
   /** Checked before anything else; see `serverTurnAdmission` in agents/turn-admission.ts. */
   admission: TurnAdmission;
-  learningContainerForThread?: (input: {
-    threadId: string;
-    agentId: string;
-    userId: string;
-  }) => Promise<string | undefined>;
   /** The owner's coworkers, resolved as the owner. Built per turn, keyed by registry id. */
   buildAgentFor: (input: {
     ownerUserId: string;
@@ -741,7 +731,6 @@ export function createTurnRunner(options: {
     runner,
     admission,
     buildAgentFor,
-    learningContainerForThread,
     toolsForTurn,
     components,
     turnTimeoutMs = TURN_LIMITS.turnTimeoutMs,
@@ -800,16 +789,10 @@ export function createTurnRunner(options: {
      * of. `getOrCreateThread` is public API, idempotent, and already handles the 409 create-race
      * (`client.d.mts:603-621`), so it is safe on the thousandth firing as well as the first.
      */
-    const learningContainerId = await learningContainerForThread?.({
-      threadId,
-      agentId,
-      userId: ownerUserId,
-    });
     await intelligence.getOrCreateThread({
       threadId,
       userId: ownerUserId,
       agentId,
-      ...(learningContainerId ? { learningContainerId } : {}),
     });
 
     /*
@@ -1014,7 +997,6 @@ export function createTurnRunner(options: {
       userId: ownerUserId,
       agentId,
       ttlSeconds: lockTtlSeconds,
-      ...(learningContainerId ? { learningContainerId } : {}),
       ...(analyticsContext ? { analyticsContext } : {}),
       heartbeatMs,
       /*

@@ -367,7 +367,6 @@ describe("registered Copilot agents", () => {
       [],
       undefined,
       undefined,
-      undefined,
       new Set(),
       new Date("2026-11-05T15:44:00Z"),
     );
@@ -1359,7 +1358,6 @@ describe("which apps a Bot is told it can use", () => {
           ["composio-gmail", "composio-googlecalendar", "composio-notion"],
           null,
           undefined,
-          undefined,
           new Set(
             apps?.length
               ? tools.filter((tool) => "searchable" in tool).map((t) => t.name)
@@ -1522,7 +1520,6 @@ describe("where each app stands, as the Bot's page says it", () => {
             computerGuidance,
             connectedSystems(servers),
             null,
-            undefined,
             undefined,
             deferred,
             new Date("2026-11-08T12:00:00Z"),
@@ -2282,7 +2279,6 @@ describe("what day it is", () => {
       [],
       undefined,
       undefined,
-      undefined,
       new Set(),
       now,
     );
@@ -2475,7 +2471,6 @@ describe("a person's standing instructions", () => {
       undefined,
       [],
       instructions,
-      undefined,
       undefined,
       new Set(),
       NOW,

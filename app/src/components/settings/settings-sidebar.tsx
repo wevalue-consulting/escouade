@@ -10,7 +10,6 @@ import {
   IconLayoutGrid,
   IconListCheck,
   IconLock,
-  IconSchool,
   IconSettings,
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
@@ -77,12 +76,6 @@ export const SETTINGS_SIDEBAR_ITEMS: SettingsSidebarItem[] = [
     title: t("Navigateurs", "Browsers"),
     icon: IconBrowser,
     linkOptions: { to: "/settings/browsers" },
-  },
-  {
-    /* Who else's Bots use the Skills learned from your recordings: none, all, or the ones you open. */
-    title: t("Apprentissage automatique", "Learning"),
-    icon: IconSchool,
-    linkOptions: { to: "/settings/learning" },
   },
   {
     /* What the deployment has and still needs: onboarding's checklist, to come back to. */

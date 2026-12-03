@@ -1,7 +1,3 @@
-import type {
-  CopilotRuntimeHooks,
-  GetTrajectoryLearningContainerIds,
-} from "@copilotkit/runtime/v2";
 import { eq } from "drizzle-orm";
 import type { AuditStore } from "../audit";
 import type { AuthenticatedActor, RoleRepository } from "../auth/guards";
@@ -10,11 +6,10 @@ import {
   ORGANIZATION_SESSION_MAX_AGE_SECONDS,
   organizationCookieExpiresAt,
 } from "../auth/organization";
-import { type DeploymentConfig, intelligenceSettingsOf } from "../config";
+import type { DeploymentConfig } from "../config";
 import { decryptSecret, encryptSecret } from "../credentials";
 import type { Database } from "../db/client";
 import { users } from "../db/schema";
-import type { PersonalLearningSpaces } from "../learning/personal-space";
 import type { PeopleStore } from "../people/store";
 import {
   createRecorderConnectionStore,
@@ -27,16 +22,11 @@ import {
   type RecorderRefusalSink,
   type RecorderResolver,
 } from "./guard";
-import { createRecordings, fetchTrajectorySummaries } from "./recordings";
+import { createRecordings } from "./recordings";
 import { createRecorderRefusalAudit } from "./refusal-audit";
 import type { RecorderRouteDeps } from "./routes";
 import { createRecorderSignOut, type SignOutRecorders } from "./sign-out";
 import { createTrajectoryBindingStore } from "./trajectory-bindings";
-import {
-  createTrajectoryConnectHook,
-  createTrajectoryLearningSelector,
-  createTrajectoryRefusalAudit,
-} from "./trajectory-gate";
 
 /** What createApp's `coworker.recorder` takes. */
 export type RecorderExtensionDeps = Omit<
@@ -49,8 +39,12 @@ export type RecorderExtensionDeps = Omit<
   signOut: SignOutRecorders;
 };
 
-/** How long the Recorder's popup waits for the person's Learning space: the capture pass's own budget. */
-const LEARNING_SPACE_WAIT_MS = 4_000;
+/**
+ * Ce que la route `/api/recorder/learning` répond toujours : aucun espace Learning, l'état que
+ * l'extension connaît pour « Automatic Learning est coupé ». Learning est retiré d'Escouade avec le
+ * mode Intelligence : un enregistrement ne rejoint plus aucun espace, et rien n'est appelé.
+ */
+const NO_LEARNING_SPACE = { state: "unassigned", containerId: null } as const;
 
 /** The value of one cookie in a Cookie header, or undefined. */
 function cookieValue(header: string, name: string): string | undefined {
@@ -90,8 +84,6 @@ export function createRecorderExtension(deps: {
     | undefined;
   roleRepository: RoleRepository;
   peopleStore: Pick<PeopleStore, "isRevoked">;
-  /** Each person's own Learning space, which every recording they make joins. */
-  personalSpaces: PersonalLearningSpaces;
   auditStore: AuditStore;
   /**
    * How long a Better Auth session lasts here unused, in milliseconds (auth/index.ts `sessionLifetimeMs`, read from the
@@ -105,23 +97,9 @@ export function createRecorderExtension(deps: {
    * transaction commits.
    */
   auditFor?: (executor: Database) => AuditStore;
-  /** How Intelligence is reached for recording summaries; `fetch` unless a test says otherwise. */
-  intelligenceFetch?: typeof fetch;
-}): RecorderExtensionDeps & {
-  /** The capture pass, for `mountCopilotRuntime`: its gate (an onBeforeHandler hook) and its Learning space selector. */
-  trajectoryCapture: {
-    gate: NonNullable<CopilotRuntimeHooks["onBeforeHandler"]>;
-    selectLearningContainers: GetTrajectoryLearningContainerIds;
-  };
-  /** The titles of a person's recordings by id, for the evidence shown with skills learned from them. */
-  recordingTitles: (
-    userId: string,
-    ids: string[],
-  ) => Promise<Map<string, string | null>>;
-} {
+}): RecorderExtensionDeps {
   const { config, database, organizationAuth } = deps;
   const trajectoryBindings = createTrajectoryBindingStore(database);
-  const { personalSpaces } = deps;
 
   /*
    * A connection is a sign-in of its own, so it lasts as the person's sign-in here does. Better Auth's session ends once
@@ -199,37 +177,19 @@ export function createRecorderExtension(deps: {
         }
       : async () => null;
 
-  // Les résumés des enregistrements sont tenus par Intelligence ; sans lui (THREAD_STORE=postgres),
+  // Les résumés des enregistrements étaient tenus par CopilotKit Intelligence, retiré d'Escouade :
   // ils sont « indisponibles », la réponse que l'écran connaît déjà, et rien n'est appelé.
-  const intelligence = intelligenceSettingsOf(config.runtime);
   const recordings = createRecordings({
     pageForUser: trajectoryBindings.pageForUser,
     isBoundTo: trajectoryBindings.isBoundTo,
-    boundTo: trajectoryBindings.boundTo,
-    summaries: (ids) =>
-      intelligence
-        ? fetchTrajectorySummaries({
-            apiUrl: intelligence.apiUrl,
-            apiKey: intelligence.apiKey,
-            fetch: deps.intelligenceFetch ?? fetch,
-            ids,
-          })
-        : Promise.resolve({ unavailable: "unavailable" as const }),
+    summaries: () => Promise.resolve({ unavailable: "unavailable" as const }),
   });
 
   return {
     connections,
     recordings,
-    recordingTitles: (userId, ids) => recordings.recordingTitles(userId, ids),
     allowedExtensionIds: () => allowedExtensionIds(config),
-    // Bounded like a capture pass, so the popup is not held by a slow Intelligence; a creation it started goes on.
-    learningSpace: (actor) =>
-      personalSpaces.state(
-        actor.id,
-        AbortSignal.timeout(LEARNING_SPACE_WAIT_MS),
-      ),
-    // Made when the browser connects, so a space only a slow credential can make is there before the first recording.
-    onConnected: (userId) => personalSpaces.kick(userId),
+    learningSpace: async () => NO_LEARNING_SPACE,
     user: async (userId) => {
       const row = await userRow(userId);
       return row
@@ -243,16 +203,5 @@ export function createRecorderExtension(deps: {
       connections,
       auditStore: deps.auditStore,
     }),
-    trajectoryCapture: {
-      gate: createTrajectoryConnectHook({
-        resolveRecorder: resolve,
-        bind: trajectoryBindings.bind,
-        audit: createTrajectoryRefusalAudit(deps.auditStore),
-      }),
-      selectLearningContainers: createTrajectoryLearningSelector({
-        isBoundTo: trajectoryBindings.isBoundTo,
-        personalSpace: personalSpaces,
-      }),
-    },
   };
 }

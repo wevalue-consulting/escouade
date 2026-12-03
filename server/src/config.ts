@@ -2,15 +2,10 @@
  * What the runtime can do. Configuration the product cannot function without belongs at the boot
  * boundary.
  *
- * Fork souverain : deux réponses. Par défaut, les conversations sont tenues par le déploiement
- * lui-même (`THREAD_STORE=postgres`, runner persistant sur la base). CopilotKit Intelligence n'est
- * qu'un choix explicite (voir `runtimeCapabilities`).
+ * Fork souverain : une seule réponse. Les conversations sont tenues par le déploiement lui-même
+ * (`THREAD_STORE=postgres`, runner persistant sur la base). Le mode CopilotKit Intelligence est
+ * retiré, avec son code (voir `runtimeCapabilities`).
  */
-import { intelligenceApiKey } from "@openbot/shared/intelligence-key";
-import {
-  isLearningContainerId,
-  type LearningTarget,
-} from "@openbot/shared/learning";
 import { listenPort } from "@openbot/shared/listen-port";
 import { BROWSER_URL_ENV } from "@openbot/shared/openbot-browser";
 import {
@@ -28,69 +23,18 @@ import {
   transcriptionConfig,
 } from "./dictation/config";
 import { type Edition, parseEdition } from "./edition";
-import { proxiedClientSocketUrl } from "./intelligence-gateway-proxy";
 import type { BrokerProvider } from "./plugins/access";
 import { type VoiceConfig, voiceConfig } from "./voice/config";
 import { type WebBotAuth, webBotAuthFromEnv } from "./web-bot-auth";
 
-export type RuntimeCapabilities =
-  | {
-      /** Conversations dans la base du déploiement ; aucun appel à CopilotKit. */
-      mode: "postgres";
-      durableHistory: true;
-    }
-  | {
-      mode: "intelligence";
-      durableHistory: true;
-      intelligence: IntelligenceSettings;
-    };
+export type RuntimeCapabilities = {
+  /** Conversations dans la base du déploiement ; aucun appel à CopilotKit. */
+  mode: "postgres";
+  durableHistory: true;
+};
 
 /** Où vivent les conversations : `THREAD_STORE`. */
 export type ThreadStore = RuntimeCapabilities["mode"];
-
-/**
- * Les réglages Intelligence, pour un chemin qui n'existe qu'avec Intelligence. Refuse en mode
- * `postgres` plutôt que d'appeler un service que le déploiement n'a pas choisi.
- */
-export function requireIntelligence(
-  runtime: RuntimeCapabilities,
-): IntelligenceSettings {
-  if (runtime.mode === "intelligence") return runtime.intelligence;
-  throw new Error(
-    "Cette fonction n'est pas disponible : ce déploiement garde ses conversations lui-même (THREAD_STORE=postgres).",
-  );
-}
-
-/** Les réglages Intelligence du déploiement, ou rien en mode `postgres`. */
-export function intelligenceSettingsOf(
-  runtime: RuntimeCapabilities,
-): IntelligenceSettings | undefined {
-  return runtime.mode === "intelligence" ? runtime.intelligence : undefined;
-}
-
-/**
- * The Intelligence contract. Three values are required; see runtimeCapabilities.
- *
- * `licenseToken` is optional. Managed Intelligence derives entitlement from the project key, and
- * `@copilotkit/runtime` declares `licenseToken` optional with a `COPILOTKIT_LICENSE_TOKEN` fallback
- * of its own. A deployment that still holds one keeps passing it; nothing here requires it.
- */
-export type IntelligenceSettings = {
-  apiUrl: string;
-  gatewayWsUrl: string;
-  apiKey: string;
-  licenseToken?: string;
-  /**
-   * The gateway as the browser reaches it, when that is not where this server reaches it. See
-   * `INTELLIGENCE_BROWSER_GATEWAY_WS_URL` in `runtimeCapabilities`.
-   */
-  browserGatewayWsUrl?: string;
-  /**
-   * This server carries the browser's gateway socket itself (`INTELLIGENCE_GATEWAY_PROXY=on`), and
-   * `browserGatewayWsUrl` is its own address for it. See `intelligence-gateway-proxy.ts`.
-   */
-  gatewayProxy?: true;
-};
 
 export type DockerComputerConfig = {
   provider: "docker";
@@ -277,27 +221,6 @@ export type DeploymentConfig = {
    * build signed with another key. From OPENBOT_RECORDER_EXTRA_EXTENSION_IDS, never from NODE_ENV.
    */
   recorder: { extraExtensionIds: string[] };
-  /** Optional environment default. A saved Admin setting takes precedence. */
-  learning?: LearningTarget;
-  /**
-   * Whether OpenBot assigns the Intelligence project's `openbot` Learning container as the default
-   * when nobody has chosen one (learning/auto-assign.ts). On unless OPENBOT_LEARNING_AUTO_ASSIGN is
-   * "false" or "0". A container CPK_INTELLIGENCE_LEARNING_CONTAINER_ID names stands it aside once
-   * Intelligence confirms it has that container; one it does not have is ignored, and this assigns
-   * as though nothing was named. It never overrides a saved Admin setting. It creates the container
-   * only with a credential that can (see `learningSetup`), never with the runtime key.
-   */
-  learningAutoAssign: boolean;
-  /**
-   * A credential that can create Learning containers, for a deployment whose operator supplied one.
-   *
-   * The runtime key cannot: Intelligence creates containers for a person's session, a CopilotKit CLI
-   * login, or, on a CopilotKit local evaluation install only, a service token. The server holds
-   * neither of the first two, so this is the service token, sent as `x-copilotkit-ei-service-token`
-   * to `/api/learning/projects/:projectId/containers` with the project it belongs to. Both or
-   * neither: a token without its project is refused at startup.
-   */
-  learningSetup?: { serviceToken: string; projectId: string };
   /**
    * Memory sources and background research OpenBot switches on for each person (memory/defaults.ts).
    * Both on unless OPENBOT_MEMORY_SOURCE_DEFAULTS or OPENBOT_PROACTIVE_DEFAULTS is "false" or "0".
@@ -341,7 +264,7 @@ export type DeploymentConfig = {
    */
   thisMachineHost?: string;
   /**
-   * What this deployment calls itself, when more than one shares an Intelligence project.
+   * What this deployment calls itself, when more than one shares a thread store.
    *
    * Absent, the tenant package's id stands in, which separates deployments running different
    * packages but not a copy of one running alongside the original. See channels/thread-identity.ts.
@@ -435,7 +358,7 @@ export type DeploymentConfig = {
     google?: { clientId: string; clientSecret: string };
   };
   auth?: AuthConfig;
-  /** Customer OpenBot authority for employee desktop sessions, separate from Intelligence. */
+  /** Customer OpenBot authority for employee desktop sessions. */
   organizationAuthUrl?: string;
   /**
    * Admit everybody as one fixed administrator instead of requiring sign-in.
@@ -489,15 +412,6 @@ export type DeploymentConfig = {
    * that must not reach the public internet from a browser tab needs to weigh.
    */
   generativeUi: boolean;
-  /**
-   * Whether the signed-in app shows the banner offering help self-hosting OpenBot.
-   *
-   * On by default, because a fresh clone is somebody evaluating the template. A fork that runs
-   * OpenBot for its own organization turns it off with OPENBOT_SELF_HOST_BANNER=false or
-   * OPENBOT_SELF_HOST_BANNER=0, since its people have nothing to self-host. This is the operator's
-   * switch only; a deployment on a paid Intelligence plan hides the bar too (self-host-banner.ts).
-   */
-  selfHostBanner: boolean;
   /**
    * Where the built app is, when this process serves it.
    *
@@ -1278,118 +1192,23 @@ function proconnectAuth(
 /**
  * Où vivent les conversations, ou refus de démarrer.
  *
- * `THREAD_STORE=postgres` (défaut du fork) : le runner persistant sur la base du déploiement, sans
- * aucune variable Intelligence ni clé CopilotKit.
- *
- * `THREAD_STORE=intelligence` : CopilotKit Intelligence, à condition que ses trois variables soient
- * fournies. Sans `THREAD_STORE`, Intelligence n'est retenu que si les trois le sont déjà, pour
- * qu'un déploiement existant garde son comportement ; un jeu partiel est refusé, comme avant, car
- * il signale une configuration Intelligence ratée plutôt qu'un choix.
+ * Une seule réponse : le runner persistant sur la base du déploiement (`THREAD_STORE=postgres`, ou
+ * rien). `THREAD_STORE=intelligence` est refusé : le mode CopilotKit Intelligence est retiré
+ * d'Escouade, et un déploiement qui le demande encore doit l'apprendre au démarrage plutôt que
+ * tourner sur un autre stockage sans le savoir. Les anciennes variables `INTELLIGENCE_*` et
+ * `CPK_INTELLIGENCE_*` ne sont plus lues.
  */
 function runtimeCapabilities(environment: Environment): RuntimeCapabilities {
   const store = optional(environment, "THREAD_STORE");
-  if (store !== undefined && store !== "postgres" && store !== "intelligence") {
-    throw new Error('THREAD_STORE must be "postgres" or "intelligence".');
-  }
-  if (store === "postgres") return { mode: "postgres", durableHistory: true };
-  if (store === undefined) {
-    const given = [
-      optional(environment, "INTELLIGENCE_API_URL"),
-      optional(environment, "INTELLIGENCE_GATEWAY_WS_URL"),
-      intelligenceApiKey(environment),
-    ].filter(Boolean).length;
-    if (given === 0) return { mode: "postgres", durableHistory: true };
-  }
-  return intelligenceCapabilities(environment);
-}
-
-/**
- * Resolve the Intelligence contract, or refuse to start.
- *
- * The three addressing values are required together. A partial set is the more dangerous shape than
- * none at all: it means somebody intended to configure Intelligence and got it wrong, so failing on
- * the partial set alone (as this did) let a completely unconfigured deployment through as if that
- * were a choice.
- *
- * COPILOTKIT_LICENSE_TOKEN IS NO LONGER ONE OF THEM. Managed Intelligence issues a single project
- * key and derives entitlement from it, and requiring a second credential here sent people hunting
- * for a token the platform had stopped handing out. It is still read and still forwarded when a
- * deployment sets one, which is what a self-hosted Intelligence with its own licence needs.
- */
-function intelligenceCapabilities(
-  environment: Environment,
-): RuntimeCapabilities {
-  const settings = {
-    apiUrl: url(environment, "INTELLIGENCE_API_URL"),
-    gatewayWsUrl: url(environment, "INTELLIGENCE_GATEWAY_WS_URL"),
-    apiKey: intelligenceApiKey(environment),
-    licenseToken: optional(environment, "COPILOTKIT_LICENSE_TOKEN"),
-  };
-
-  const missing = Object.entries({
-    INTELLIGENCE_API_URL: settings.apiUrl,
-    INTELLIGENCE_GATEWAY_WS_URL: settings.gatewayWsUrl,
-    "CPK_INTELLIGENCE_API_KEY (or INTELLIGENCE_API_KEY)": settings.apiKey,
-  })
-    .filter(([, value]) => !value)
-    .map(([name]) => name);
-
-  if (missing.length > 0) {
+  if (store === "intelligence") {
     throw new Error(
-      `CopilotKit Intelligence is required and is not configured. Missing: ${missing.join(", ")}`,
+      "THREAD_STORE=intelligence n'existe plus : Escouade garde les conversations dans Postgres, et seulement là. Retirez THREAD_STORE ou mettez « postgres ».",
     );
   }
-
-  /*
-   * Optional, and only ever a second address for the same gateway. The browser opens the gateway
-   * itself, at the address `/info` gives it, so a server that reaches Intelligence somewhere the
-   * browser cannot follow names the browser's address here. The server in OpenBot Desktop's
-   * container does: it reaches local Intelligence at `host.docker.internal`, and the window on the
-   * host reaches the same gateway at `localhost`. Unset, the browser is given `gatewayWsUrl`, as
-   * before.
-   */
-  const browserGatewayWsUrl = url(
-    environment,
-    "INTELLIGENCE_BROWSER_GATEWAY_WS_URL",
-  );
-
-  /*
-   * Or OpenBot carries the browser's socket itself, for an Intelligence that only OpenBot can reach:
-   * one in the same cluster, behind a `kubectl port-forward` or a single Ingress host. The browser
-   * is then told OpenBot's own address for it, so naming a second one as well is a contradiction.
-   */
-  const gatewayProxy = onOrOff(environment, "INTELLIGENCE_GATEWAY_PROXY");
-  if (gatewayProxy && browserGatewayWsUrl) {
-    throw new Error(
-      "INTELLIGENCE_GATEWAY_PROXY=on and INTELLIGENCE_BROWSER_GATEWAY_WS_URL both say where the browser reaches the Intelligence gateway. Set one of them.",
-    );
+  if (store !== undefined && store !== "postgres") {
+    throw new Error("THREAD_STORE n'accepte que « postgres ».");
   }
-
-  return {
-    mode: "intelligence",
-    durableHistory: true,
-    intelligence: {
-      ...(settings as IntelligenceSettings),
-      ...(gatewayProxy
-        ? {
-            browserGatewayWsUrl: proxiedClientSocketUrl(
-              optional(environment, "OPENBOT_PUBLIC_URL"),
-            ),
-            gatewayProxy: true as const,
-          }
-        : browserGatewayWsUrl
-          ? { browserGatewayWsUrl }
-          : {}),
-    },
-  };
-}
-
-/** `on` or `off`, and unset is off. Anything else is a typo that would otherwise read as off. */
-function onOrOff(environment: Environment, name: string): boolean {
-  const value = optional(environment, name);
-  if (value === undefined || value === "off") return false;
-  if (value === "on") return true;
-  throw new Error(`${name} must be "on" or "off".`);
+  return { mode: "postgres", durableHistory: true };
 }
 
 /**
@@ -1679,12 +1498,6 @@ function generativeUiEnabled(environment: Environment): boolean {
   return value !== "false" && value !== "0";
 }
 
-/** Same rule as generated interfaces: on unless explicitly "false" or "0". */
-function selfHostBannerEnabled(environment: Environment): boolean {
-  const value = optional(environment, "OPENBOT_SELF_HOST_BANNER");
-  return value !== "false" && value !== "0";
-}
-
 /**
  * How long the audit trail is kept.
  *
@@ -1823,9 +1636,6 @@ export function loadConfig(
       "../examples/service-public",
     runtime: runtimeCapabilities(environment),
     recorder: { extraExtensionIds: recorderExtraExtensionIds(environment) },
-    learning: learningDefault(environment),
-    learningAutoAssign: learningAutoAssignEnabled(environment),
-    ...learningSetupCredential(environment),
     memoryDefaults: {
       sources: switchedOn(environment, "OPENBOT_MEMORY_SOURCE_DEFAULTS"),
       // Off unless asked for: a Bot offers a check-in in the conversation instead (`offer_check_in`).
@@ -1849,7 +1659,6 @@ export function loadConfig(
     edition,
     accessibility: accessibilityEnabled(environment),
     generativeUi: generativeUiEnabled(environment),
-    selfHostBanner: selfHostBannerEnabled(environment),
     ...(optional(environment, "APP_DIST_DIR")
       ? { appDistDir: optional(environment, "APP_DIST_DIR") as string }
       : {}),
@@ -1926,16 +1735,6 @@ function personalEditionRequirements(
   );
 }
 
-/**
- * Same rule as generated interfaces: on unless explicitly "false" or "0". A container named in the
- * environment is a choice only if the Intelligence this server talks to has it, which the server asks
- * at boot (learning/auto-assign.ts), not here.
- */
-function learningAutoAssignEnabled(environment: Environment): boolean {
-  const value = optional(environment, "OPENBOT_LEARNING_AUTO_ASSIGN");
-  return value !== "false" && value !== "0";
-}
-
 /** Comma separated, each trimmed, each a Chrome extension id (32 letters a to p). */
 function recorderExtraExtensionIds(environment: Environment): string[] {
   const value = optional(environment, "OPENBOT_RECORDER_EXTRA_EXTENSION_IDS");
@@ -1954,37 +1753,4 @@ function recorderExtraExtensionIds(environment: Environment): string[] {
 function switchedOn(environment: Environment, name: string): boolean {
   const value = optional(environment, name);
   return value !== "false" && value !== "0";
-}
-
-/** The service token and its project, both or neither. See `DeploymentConfig.learningSetup`. */
-function learningSetupCredential(environment: Environment): {
-  learningSetup?: { serviceToken: string; projectId: string };
-} {
-  const serviceToken = optional(environment, "INTELLIGENCE_SERVICE_TOKEN");
-  const projectId = optional(environment, "INTELLIGENCE_PROJECT_ID");
-  if (!serviceToken && !projectId) return {};
-  if (!serviceToken || !projectId)
-    throw new Error(
-      "INTELLIGENCE_SERVICE_TOKEN and INTELLIGENCE_PROJECT_ID go together: the token creates the openbot Learning container in that project. Set both, or neither.",
-    );
-  if (!/^[1-9][0-9]{0,15}$/.test(projectId))
-    throw new Error(
-      "INTELLIGENCE_PROJECT_ID must be the Intelligence project's numeric ID.",
-    );
-  return { learningSetup: { serviceToken, projectId } };
-}
-
-/** Optional container default; the enabled preference alone does not collect or deliver. */
-function learningDefault(environment: Environment): LearningTarget | undefined {
-  const containerId = optional(
-    environment,
-    "CPK_INTELLIGENCE_LEARNING_CONTAINER_ID",
-  );
-  if (!containerId) return undefined;
-  if (!isLearningContainerId(containerId))
-    throw new TypeError(
-      "CPK_INTELLIGENCE_LEARNING_CONTAINER_ID must use 1–64 lowercase letters, numbers, and single hyphens.",
-    );
-  const revision = optional(environment, "CPK_INTELLIGENCE_SKILLS_REVISION");
-  return { containerId, ...(revision ? { revision } : {}) };
 }

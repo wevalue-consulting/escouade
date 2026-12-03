@@ -2,7 +2,6 @@ import {
   IconArrowLeft,
   IconBrain,
   IconBuildingBank,
-  IconBulb,
   IconChecks,
   IconCode,
   IconDeviceDesktop,
@@ -96,11 +95,6 @@ const GROUPS: {
         title: t("Compétences", "Skills"),
         icon: IconSlash,
         linkOptions: { to: "/admin/skills" },
-      },
-      {
-        title: t("Apprentissage automatique", "Automatic learning"),
-        icon: IconBulb,
-        linkOptions: { to: "/admin/learning" },
       },
       {
         title: t("Points de suivi", "Check-ins"),
