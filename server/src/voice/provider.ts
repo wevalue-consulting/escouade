@@ -244,9 +244,12 @@ export function createVoiceProvider(
           tool_choice: "auto",
         }),
       );
+      // Escouade : l'adresse écrite dans VOICE_BASE_URL, jamais une adresse en dur.
+      if (!config.baseUrl)
+        throw new VoiceError("The voice service is not configured.");
       try {
         const response = await transport(
-          "https://api.openai.com/v1/realtime/calls",
+          `${config.baseUrl.replace(/\/+$/, "")}/realtime/calls`,
           {
             method: "POST",
             headers: { authorization: `Bearer ${config.apiKey}` },

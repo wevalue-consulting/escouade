@@ -18,6 +18,7 @@ base au dossier d'homologation.
 | Recherche web par Parallel, Exa ou Firecrawl | **Désactivée par défaut** : aucun de ces connecteurs n'est ajouté sans décision d'un administrateur. Voir [Recherche sur le web public](../web-research.md). |
 | Appels aux modèles | Vers **Albert** (DINUM) ou vers l'instance que vous désignez dans `OPENAI_BASE_URL`. Aucun autre fournisseur n'est configuré. La liste des modèles (`/models`, au démarrage puis toutes les six heures, avec la clé) et la vérification du modèle au démarrage vont au même endpoint, **et seulement s'il est écrit** : sans `OPENAI_BASE_URL`, rien n'est demandé à `api.openai.com`. |
 | Identité | Vers **ProConnect** (DINUM) uniquement. |
+| Voix en direct | **Fermée par défaut** : aucune variable `VOICE_*`, aucun appel. `VOICE_PROVIDER=openai-realtime` exige l'adresse écrite dans `VOICE_BASE_URL` (le serveur refuse de démarrer sans elle ; `OPENAI_BASE_URL` ne sert pas de repli). `VOICE_PROVIDER=xai-realtime` nomme xAI (`api.x.ai`) : le navigateur s'y connecte lui-même avec un secret éphémère. |
 | Conversations | **Dans la base PostgreSQL du déploiement uniquement** (`THREAD_STORE=postgres`, par défaut). Aucun appel à CopilotKit. |
 | Polices et icônes de l'interface | **Servies par le déploiement** (Archivo, Source Sans 3, icône de l'application installable) : aucun appel à Google Fonts ni à un CDN. |
 | Serveurs MCP internes (Grist, Docs) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
