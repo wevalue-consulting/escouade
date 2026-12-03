@@ -76,6 +76,10 @@ jobs:
       # This reads `server/tests` and fails on any error not in server/tests/typecheck-baseline.txt.
       - name: Types (server/tests, baselined)
         run: bun run typecheck:tests
+        # Le runner privé a 7 Go et deux cœurs : le tas par défaut de Node y plafonne vers 2 Go, et
+        # tsc sur server/tests le dépasse (mesuré le 03/12/2026, run 47209886885).
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
       - name: Types (agent-computer)
         run: bun run typecheck
         working-directory: agent-computer
