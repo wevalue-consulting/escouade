@@ -1,3 +1,4 @@
+import "./english-locale.fixture-setup";
 import type { Message } from "@ag-ui/core";
 import {
   CopilotChatConfigurationProvider,

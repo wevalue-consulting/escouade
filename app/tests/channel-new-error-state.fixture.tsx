@@ -1,3 +1,4 @@
+import "./english-locale.fixture-setup";
 import type { NewBotSheet } from "@/components/agents/new-bot-sheet";
 
 export function SidebarToggleStub() {

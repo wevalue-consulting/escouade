@@ -63,7 +63,10 @@ test("la tête choisie est gardée à la création, puis changée à la modifica
     systemPrompt: form.roleDescription,
   };
 
-  const created = await store.create(owner, { ...input, avatarSeed: "tete-03" });
+  const created = await store.create(owner, {
+    ...input,
+    avatarSeed: "tete-03",
+  });
   agentIds.push(created.id);
   expect(created.avatarSeed).toBe("tete-03");
 

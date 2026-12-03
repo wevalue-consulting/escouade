@@ -255,30 +255,34 @@ body {
 /*
  * Les têtes des collègues IA (`colleague-face.tsx`), animées selon leur état, comme les maquettes.
  */
-.colleague-face .eyes {
-  transform-box: view-box;
-  transform-origin: 24px 23px;
-  animation: colleague-blink 4.2s infinite;
-}
-.colleague-face.working .pupils {
-  animation: colleague-scan 1.8s ease-in-out infinite;
-}
+/* Le regard levé de qui réfléchit est une pose, pas un mouvement : il reste sous reduced-motion. */
 .colleague-face.thinking .pupils {
   transform: translate(1.4px, -1.8px);
 }
-.colleague-face.thinking .think circle {
-  animation: colleague-bubble 1.4s ease-in-out infinite;
-}
-.colleague-face.thinking .think circle:nth-child(2) {
-  animation-delay: 0.2s;
-}
-.colleague-face.thinking .think circle:nth-child(3) {
-  animation-delay: 0.4s;
-}
-.colleague-face.waiting .badge {
-  transform-box: view-box;
-  transform-origin: 41px 8px;
-  animation: colleague-pulse 1.2s ease-in-out infinite;
+/* Rien ne bouge quand le système demande de réduire les animations. */
+@media (prefers-reduced-motion: no-preference) {
+  .colleague-face .eyes {
+    transform-box: view-box;
+    transform-origin: 24px 23px;
+    animation: colleague-blink 4.2s infinite;
+  }
+  .colleague-face.working .pupils {
+    animation: colleague-scan 1.8s ease-in-out infinite;
+  }
+  .colleague-face.thinking .think circle {
+    animation: colleague-bubble 1.4s ease-in-out infinite;
+  }
+  .colleague-face.thinking .think circle:nth-child(2) {
+    animation-delay: 0.2s;
+  }
+  .colleague-face.thinking .think circle:nth-child(3) {
+    animation-delay: 0.4s;
+  }
+  .colleague-face.waiting .badge {
+    transform-box: view-box;
+    transform-origin: 41px 8px;
+    animation: colleague-pulse 1.2s ease-in-out infinite;
+  }
 }
 @keyframes colleague-blink {
   0%,
@@ -315,11 +319,6 @@ body {
   }
   50% {
     transform: scale(1.18);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .colleague-face * {
-    animation: none !important;
   }
 }
 
@@ -382,8 +381,8 @@ body {
 /* La page colle à la barre latérale, sans panneau décollé ni ombre : bandes pleines, filets de 1 px. */
 @media (min-width: 768px) {
   [data-slot="sidebar-inset"] {
-    margin: 0 !important;
-    border-width: 0 0 0 1px !important;
-    box-shadow: none !important;
+    margin: 0;
+    border-width: 0 0 0 1px;
+    box-shadow: none;
   }
 }
