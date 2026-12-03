@@ -11,7 +11,9 @@ nameOverride: ""
 fullnameOverride: ""
 
 image:
-  repository: ghcr.io/copilotkit/openbot
+  # Escouade : l'image de ce dépôt, sous son propre espace (`.github/workflows/images.yml`), jamais
+  # celle de l'éditeur d'origine. Le paquet est privé : le cluster a besoin d'`imagePullSecrets`.
+  repository: ghcr.io/wevalue-consulting/escouade
   # Empty means the chart's appVersion prefixed with `v` (the form published tags take), so an
   # upgrade of the chart moves the image with it. A value set here is used verbatim.
   tag: ""

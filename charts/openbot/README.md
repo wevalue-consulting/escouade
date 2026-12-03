@@ -115,8 +115,8 @@ explains every value the bundle sets.
 
 Four things this chart assumes and does not create.
 
-**An image the cluster can pull.** A release publishes `ghcr.io/copilotkit/openbot:vX.Y.Z`
-publicly, and that tag is what `image.tag` wants. Left empty, `image.tag` is `v` followed by the
+**An image the cluster can pull.** Escouade's `images.yml` publishes `ghcr.io/wevalue-consulting/escouade:vX.Y.Z`,
+the chart's default `image.repository`. The package is private, so set `imagePullSecrets`. That tag is what `image.tag` wants. Left empty, `image.tag` is `v` followed by the
 chart's `appVersion` (`appVersion: "1.0.1"` deploys `v1.0.1`), so upgrading the chart moves the
 image with it. It is built for **`linux/amd64` only**, so an
 arm64 node group (Graviton on EKS, Tau T2A on GKE, Ampere on AKS) cannot run it: the pods sit in
@@ -125,7 +125,7 @@ node pool being the wrong shape is the last thing anybody checks. Either run amd
 architecture you have and push it somewhere the cluster can reach. Check before assuming:
 
 ```sh
-docker manifest inspect ghcr.io/copilotkit/openbot:v1.0.1 | grep architecture
+docker manifest inspect ghcr.io/wevalue-consulting/escouade:v1.0.1 | grep architecture
 ```
 
 **On kind, on an Apple Silicon Mac**, the node is arm64 and the vanilla install has two amd64-only
