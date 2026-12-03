@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+#
+# Pile de test locale des outils souverains d'Escouade : Grist (édition libre) et son serveur MCP.
+#
+#   docker compose -f docker/mcp/docker-compose.yml up -d
+#
+# - Grist : http://localhost:8484, un seul utilisateur (GRIST_DEFAULT_EMAIL), sans connexion.
+# - MCP Grist : http://localhost:8101/mcp (Streamable HTTP), le serveur communautaire
+#   grist-mcp-server (Apache-2.0) derrière supergateway (MIT), qui le passe de stdio en HTTP.
+#
+# Côté Escouade : MCP_ALLOWED_HOSTS=localhost:8101, puis Administration > Applications > Ajouter par
+# adresse. Voir README.md dans ce dossier. Rien ici ne sort de la machine, sauf le téléchargement
+# des images et des paquets npm au premier démarrage.
+name: escouade-mcp
+
+services:
+  grist:
+    image: gristlabs/grist:latest
+    ports:
+      - "127.0.0.1:8484:8484"
+    environment:
+      APP_HOME_URL: http://localhost:8484
+      GRIST_DEFAULT_EMAIL: ${GRIST_DEFAULT_EMAIL:-agent@escouade.local}
+      GRIST_SINGLE_ORG: docs
+      GRIST_HIDE_UI_ELEMENTS: billing,templates,createSite,multiSite,sendToDrive,tutorials
+      GRIST_TELEMETRY_LEVEL: "off"
+      GRIST_ALLOW_AUTOMATIC_VERSION_CHECKING: "false"
+      GRIST_DEFAULT_LOCALE: fr
+      # Pile de test : pas d'assistant de configuration au premier démarrage (/boot).
+      GRIST_IN_SERVICE: "true"
+    volumes:
+      - grist-data:/persist
+
+  grist-mcp:
+    image: node:22-alpine
+    depends_on:
+      - grist
+    ports:
+      - "127.0.0.1:8101:8000"
+    environment:
+      GRIST_API_KEY: ${GRIST_API_KEY:?Créez une clé d'API dans Grist (Profil > Clé d'API) et exportez GRIST_API_KEY}
+      GRIST_BASE_URL: http://grist:8484
+      npm_config_update_notifier: "false"
+    command:
+      - npx
+      - -y
+      - supergateway@3
+      - --stdio
+      - npx -y grist-mcp-server@2.0.34
+      - --outputTransport
+      - streamableHttp
+      - --port
+      - "8000"
+      - --streamableHttpPath
+      - /mcp
+      - --stateful
+
+volumes:
+  grist-data:
