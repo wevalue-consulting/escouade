@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { InMemoryAgentRunner, ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
+import {
+  InMemoryAgentRunner,
+  ThreadAlreadyRunningError,
+  ɵGLOBAL_STORE,
+} from "@copilotkit/runtime/v2";
 import { asc, eq, inArray } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { localThreadRuns, localThreads } from "../db/schema/threads";
+import { ThreadLocks } from "./local-thread-platform";
 
 /**
  * Le runner des conversations du fork souverain (lot 2) : celui du runtime CopilotKit en mode
@@ -78,9 +83,16 @@ export type PostgresAgentRunnerOptions = {
   maxBytes?: number;
   /** Où signaler une écriture qui a échoué. La conversation continue en mémoire. */
   onWriteError?: (error: unknown, threadId: string) => void;
+  /** Le registre des verrous ; un nouveau par défaut. */
+  locks?: ThreadLocks;
 };
 
 export class PostgresAgentRunner extends InMemoryAgentRunner {
+  /**
+   * Les verrous des tours lancés par le serveur (voir `local-thread-platform.ts`). Un run dont le
+   * thread est verrouillé par un autre run est refusé comme un thread déjà en cours.
+   */
+  readonly locks: ThreadLocks;
   readonly #database: Database;
   readonly #onWriteError: (error: unknown, threadId: string) => void;
   /** Une file d'écriture par thread : deux runs d'un même thread s'écrivent dans l'ordre. */
@@ -100,6 +112,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
         : {}),
       ...(options.maxBytes !== undefined ? { maxBytes: options.maxBytes } : {}),
     });
+    this.locks = options.locks ?? new ThreadLocks();
     this.#database = options.database;
     this.#onWriteError =
       options.onWriteError ??
@@ -171,6 +184,13 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
       loaded += 1;
     }
     return loaded;
+  }
+
+  override run(request: Parameters<InMemoryAgentRunner["run"]>[0]) {
+    if (this.locks.blocks(request.threadId, request.input.runId)) {
+      throw new ThreadAlreadyRunningError();
+    }
+    return super.run(request);
   }
 
   /** Efface aussi en base les threads que le runtime vient d'effacer pour ce propriétaire. */

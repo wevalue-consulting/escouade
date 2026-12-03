@@ -6,6 +6,7 @@ import { BotSubpage } from "@/components/bot-profile/bot-subpage";
 import { BotResponsibilities } from "@/components/responsibilities/responsibilities";
 import { ProactiveResearchSettings } from "@/components/suggestions/proactive-panel";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/access")({
   component: AccessPage,
@@ -26,10 +27,20 @@ function AccessPage() {
       agentId={agentId}
       description={
         personal
-          ? "Manage what this Bot can use, what it asks you before doing, what it works on, and its check-ins."
-          : "Manage the skills, apps, and other Bots this Bot can use."
+          ? t(
+              "Gérez ce que ce collègue IA peut utiliser, ce qu’il vous demande avant d’agir, ce sur quoi il travaille et ses points de suivi.",
+              "Manage what this Bot can use, what it asks you before doing, what it works on, and its check-ins.",
+            )
+          : t(
+              "Gérez les compétences, les applications et les autres collègues IA que ce collègue IA peut utiliser.",
+              "Manage the skills, apps, and other Bots this Bot can use.",
+            )
       }
-      title={personal ? "What it can do" : "Skills and access"}
+      title={
+        personal
+          ? t("Ce qu’il peut faire", "What it can do")
+          : t("Compétences et accès", "Skills and access")
+      }
     >
       {(agent) => (
         <>

@@ -22,6 +22,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { t } from "@/lib/i18n";
 import { skillTitle } from "@/lib/learning/display";
 import {
   type LearnedSkillSource,
@@ -35,7 +36,9 @@ import {
 function LearnedFrom({ recordings }: { recordings: LearnedSkillRecording[] }) {
   return (
     <section className="grid gap-1.5">
-      <h3 className="font-medium text-sm">Learned from</h3>
+      <h3 className="font-medium text-sm">
+        {t("Appris à partir de", "Learned from")}
+      </h3>
       <div className="grid gap-2">
         {recordings.map((recording) => {
           const row = (
@@ -44,9 +47,14 @@ function LearnedFrom({ recordings }: { recordings: LearnedSkillRecording[] }) {
                 <IconVideo />
               </ItemMedia>
               <ItemContent>
-                <ItemTitle>{recording.title ?? "Untitled recording"}</ItemTitle>
+                <ItemTitle>
+                  {recording.title ??
+                    t("Enregistrement sans titre", "Untitled recording")}
+                </ItemTitle>
                 {!recording.available && (
-                  <ItemDescription>No longer available.</ItemDescription>
+                  <ItemDescription>
+                    {t("N'est plus disponible.", "No longer available.")}
+                  </ItemDescription>
                 )}
               </ItemContent>
             </>
@@ -138,7 +146,7 @@ export function LearnedSkillDialog({
         <DialogFooter className="mt-4">
           {footer ?? (
             <Button onClick={onClose} size="sm" type="button">
-              Done
+              {t("Terminé", "Done")}
             </Button>
           )}
         </DialogFooter>

@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/input-group";
 import { type AuditAnswer, askAuditTrail } from "@/lib/audit/ask";
 import { isComposing } from "@/lib/composing";
+import { t } from "@/lib/i18n";
 
 /** The longest question the server takes. */
 const QUESTION_LIMIT = 500;
@@ -61,7 +62,7 @@ export function AskTheTrail({
           <IconSparkles />
         </InputGroupAddon>
         <InputGroupInput
-          aria-label="Ask about the audit trail"
+          aria-label={t("Interroger le registre", "Ask about the audit trail")}
           maxLength={QUESTION_LIMIT}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
@@ -69,7 +70,10 @@ export function AskTheTrail({
             if (event.key === "Enter" && isComposing(event))
               event.preventDefault();
           }}
-          placeholder="Ask what Bots did, like “Gmail changes by a routine last week”"
+          placeholder={t(
+            "Demandez ce qu'ont fait les collègues IA, par exemple « modifications Gmail par une tâche programmée la semaine dernière »",
+            "Ask what Bots did, like “Gmail changes by a routine last week”",
+          )}
           value={text}
         />
         <InputGroupAddon align="inline-end">
@@ -79,7 +83,7 @@ export function AskTheTrail({
             type="submit"
             variant="default"
           >
-            {asking ? "Asking…" : "Ask"}
+            {asking ? t("Recherche…", "Asking…") : t("Demander", "Ask")}
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
@@ -119,7 +123,13 @@ export function AuditAnswerNote({
           data-audit-unanswered
         >
           <IconInfoCircle className="mt-0.5 size-4 shrink-0" />
-          <span>The trail can't answer this. {answer.unanswered}</span>
+          <span>
+            {t(
+              "Le registre ne peut pas répondre à cette question.",
+              "The trail can't answer this.",
+            )}{" "}
+            {answer.unanswered}
+          </span>
         </p>
       ) : (
         <>
@@ -130,7 +140,12 @@ export function AuditAnswerNote({
             >
               <IconFilter className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               <span>
-                <span className="font-medium">What the filters show: </span>
+                <span className="font-medium">
+                  {t(
+                    "Ce que montrent les filtres : ",
+                    "What the filters show: ",
+                  )}
+                </span>
                 <span className="text-muted-foreground">{answer.reading}</span>
               </span>
             </p>
@@ -141,13 +156,21 @@ export function AuditAnswerNote({
               data-audit-unanswered
             >
               <IconAlertTriangle className="mt-0.5 size-4 shrink-0" />
-              <span>The rows answer part of this. {answer.unanswered}</span>
+              <span>
+                {t(
+                  "Les lignes répondent en partie à cette question.",
+                  "The rows answer part of this.",
+                )}{" "}
+                {answer.unanswered}
+              </span>
             </p>
           ) : null}
           {edited ? (
             <p className="text-muted-foreground">
-              You've changed the filters since. The reading above is for the
-              filters as answered.
+              {t(
+                "Vous avez modifié les filtres depuis. La lecture ci-dessus porte sur les filtres de la réponse.",
+                "You've changed the filters since. The reading above is for the filters as answered.",
+              )}
             </p>
           ) : null}
         </>

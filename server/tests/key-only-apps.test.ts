@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { buildComposioClient } from "../src/plugins/composio-adapter";
 import { displayName } from "../src/plugins/app-names";
+import { buildComposioClient } from "../src/plugins/composio-adapter";
 import { appOf, connectionOf } from "../src/plugins/composio-vendor";
 import {
   connectionGuide,

@@ -4,6 +4,7 @@ import {
   dictationMediaType,
   MAX_DICTATION_BYTES,
 } from "@openbot/shared/dictation";
+import { t } from "@/lib/i18n";
 
 export interface Recording {
   /** Shared with the visualizer; the recorder owns this stream's lifetime. */
@@ -24,13 +25,21 @@ export async function startRecording(
 ): Promise<Recording> {
   if (!recordingSupported())
     throw new Error(
-      "Dictation requires a supported browser and HTTPS (or localhost).",
+      t(
+        "La dictée demande un navigateur compatible et HTTPS (ou localhost).",
+        "Dictation requires a supported browser and HTTPS (or localhost).",
+      ),
     );
   const mimeType = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find(
     (type) => MediaRecorder.isTypeSupported(type),
   );
   if (!mimeType)
-    throw new Error("This browser cannot record a supported audio format.");
+    throw new Error(
+      t(
+        "Ce navigateur ne sait pas enregistrer dans un format audio pris en charge.",
+        "This browser cannot record a supported audio format.",
+      ),
+    );
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   const release = () => {
     for (const track of stream.getTracks()) track.stop();
@@ -58,19 +67,40 @@ export async function startRecording(
     size += event.data.size;
     if (size > MAX_DICTATION_BYTES) {
       cancel();
-      onError(new Error("Recording is too large. Try a shorter message."));
+      onError(
+        new Error(
+          t(
+            "L'enregistrement est trop long. Essayez un message plus court.",
+            "Recording is too large. Try a shorter message.",
+          ),
+        ),
+      );
       return;
     }
     if (event.data.size) chunks.push(event.data);
   };
   recorder.onerror = () => {
     cancel();
-    onError(new Error("The microphone stopped recording. Please try again."));
+    onError(
+      new Error(
+        t(
+          "Le micro a arrêté d'enregistrer. Réessayez.",
+          "The microphone stopped recording. Please try again.",
+        ),
+      ),
+    );
   };
   recorder.onstop = () => {
     release();
     if (!done) {
-      onError(new Error("Recording was interrupted. Please try again."));
+      onError(
+        new Error(
+          t(
+            "L'enregistrement a été interrompu. Réessayez.",
+            "Recording was interrupted. Please try again.",
+          ),
+        ),
+      );
       return;
     }
     done.resolve(
@@ -93,7 +123,12 @@ export async function startRecording(
       if (recorder.state === "inactive") {
         release();
         done.reject(
-          new Error("Recording stopped before audio could be collected."),
+          new Error(
+            t(
+              "L'enregistrement s'est arrêté avant que le son soit recueilli.",
+              "Recording stopped before audio could be collected.",
+            ),
+          ),
         );
       } else {
         recorder.stop();
@@ -112,7 +147,10 @@ export async function transcribeRecording(
   const extension = dictationExtension(type);
   if (!extension || !audio.size || audio.size > MAX_DICTATION_BYTES) {
     throw new Error(
-      "The recording is empty or unsupported. Please record again.",
+      t(
+        "L'enregistrement est vide ou non pris en charge. Enregistrez à nouveau.",
+        "The recording is empty or unsupported. Please record again.",
+      ),
     );
   }
   const body = new FormData();
@@ -135,7 +173,10 @@ export async function transcribeRecording(
         "error" in result &&
         typeof result.error === "string"
         ? result.error
-        : "Transcription failed. Please retry.",
+        : t(
+            "La transcription a échoué. Réessayez.",
+            "Transcription failed. Please retry.",
+          ),
     );
   }
   if (
@@ -145,7 +186,12 @@ export async function transcribeRecording(
     typeof result.text !== "string" ||
     !result.text.trim()
   ) {
-    throw new Error("No speech was detected. Try recording again.");
+    throw new Error(
+      t(
+        "Aucune parole détectée. Réessayez d'enregistrer.",
+        "No speech was detected. Try recording again.",
+      ),
+    );
   }
   return result.text.trim();
 }

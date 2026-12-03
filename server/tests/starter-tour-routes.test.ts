@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import type { AppVariables } from "../src/auth/guards";
-import { createChannelRoutes, type ChannelStore } from "../src/channels/routes";
+import { type ChannelStore, createChannelRoutes } from "../src/channels/routes";
 
 function fixture(failCreate = false, failClaim = false) {
   const claims: [string, string][] = [];

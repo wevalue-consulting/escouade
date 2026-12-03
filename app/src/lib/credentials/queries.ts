@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 export type CredentialStatus = {
   id: string;
@@ -20,7 +21,10 @@ export function credentialListQueryOptions() {
     queryKey: credentialKeys.list(),
     queryFn: async (): Promise<CredentialStatus[]> => {
       return client("/api/admin/credentials", "credentials", {
-        fallback: "Could not load credentials",
+        fallback: t(
+          "Impossible de charger les identifiants",
+          "Could not load credentials",
+        ),
       });
     },
   });

@@ -28,6 +28,7 @@ import {
   desktopAiConnectionQueryOptions,
 } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { t } from "@/lib/i18n";
 
 /**
  * Settings → General's AI model: which AI provider OpenBot Desktop uses and how it signs in, with
@@ -42,8 +43,11 @@ export function AiModelSection() {
   if (desktopShell() === null || !connection.data) return null;
   return (
     <PageSection
-      description="Choose the AI provider your Bots use and how OpenBot signs in to it."
-      title="AI model"
+      description={t(
+        "Choisissez le fournisseur d'IA de vos collègues IA et la façon dont Escouade s'y connecte.",
+        "Choose the AI provider your Bots use and how OpenBot signs in to it.",
+      )}
+      title={t("Modèle d'IA", "AI model")}
     >
       <PageRows>
         <AiConnectionRow connection={connection.data} />
@@ -68,9 +72,15 @@ function AiConnectionRow({ connection }: { connection: DesktopAiConnection }) {
           <IconSparkles />
         </ItemMedia>
         <ItemContent>
-          <ItemTitle>{described?.provider ?? "Not chosen yet"}</ItemTitle>
+          <ItemTitle>
+            {described?.provider ?? t("Pas encore choisi", "Not chosen yet")}
+          </ItemTitle>
           <ItemDescription>
-            {described?.summary ?? "Choose the AI your Bots use."}
+            {described?.summary ??
+              t(
+                "Choisissez l'IA de vos collègues IA.",
+                "Choose the AI your Bots use.",
+              )}
           </ItemDescription>
         </ItemContent>
         <ItemActions>
@@ -80,11 +90,17 @@ function AiConnectionRow({ connection }: { connection: DesktopAiConnection }) {
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>AI connection</DialogTitle>
+            <DialogTitle>{t("Connexion à l'IA", "AI connection")}</DialogTitle>
             <DialogDescription>
               {described
-                ? `Your Bots use ${described.provider}. Your key or sign-in stays on this computer.`
-                : "Your Bots don't have an AI provider yet."}
+                ? t(
+                    `Vos collègues IA utilisent ${described.provider}. Votre clé ou votre identifiant reste sur cet ordinateur.`,
+                    `Your Bots use ${described.provider}. Your key or sign-in stays on this computer.`,
+                  )
+                : t(
+                    "Vos collègues IA n'ont pas encore de fournisseur d'IA.",
+                    "Your Bots don't have an AI provider yet.",
+                  )}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4 flex flex-col gap-3 text-sm">
@@ -112,25 +128,32 @@ function AiConnectionRow({ connection }: { connection: DesktopAiConnection }) {
               </ItemGroup>
             )}
             <p className="text-muted-foreground">
-              To change it, OpenBot stops and the setup window opens. OpenBot
-              starts again with the connection you choose there.
+              {t(
+                "Pour la modifier, Escouade s'arrête et la fenêtre de configuration s'ouvre. Escouade redémarre avec la connexion que vous y choisissez.",
+                "To change it, OpenBot stops and the setup window opens. OpenBot starts again with the connection you choose there.",
+              )}
             </p>
             {change.error ? (
               <p className="text-destructive" role="alert">
-                Couldn't open the setup window. Try again.
+                {t(
+                  "Impossible d'ouvrir la fenêtre de configuration. Réessayez.",
+                  "Couldn't open the setup window. Try again.",
+                )}
               </p>
             ) : null}
           </DialogBody>
           <DialogFooter className="mt-4">
             <Button onClick={() => setOpen(false)} size="sm" variant="ghost">
-              Cancel
+              {t("Annuler", "Cancel")}
             </Button>
             <Button
               disabled={stopping}
               onClick={() => change.mutate()}
               size="sm"
             >
-              {stopping ? "Stopping OpenBot…" : "Change AI connection"}
+              {stopping
+                ? t("Arrêt d'Escouade…", "Stopping OpenBot…")
+                : t("Modifier la connexion à l'IA", "Change AI connection")}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/item";
 import { updateProfileNameMutationOptions } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 /**
@@ -60,7 +61,7 @@ export function ProfileNameForm({
         if (name.trim() && !save.isPending) save.mutate(name.trim());
       }}
     >
-      <label htmlFor={id}>Name</label>
+      <label htmlFor={id}>{t("Nom", "Name")}</label>
       <Input
         id={id}
         autoComplete="name"
@@ -80,7 +81,7 @@ export function ProfileNameForm({
       )}
       {save.isSuccess && (
         <p role="status" className="text-sm text-muted-foreground">
-          Your name has been saved.
+          {t("Votre nom est enregistré.", "Your name has been saved.")}
         </p>
       )}
       <Button
@@ -88,7 +89,9 @@ export function ProfileNameForm({
         className="self-end"
         disabled={!name.trim() || save.isPending}
       >
-        {save.isPending ? "Saving…" : "Save name"}
+        {save.isPending
+          ? t("Enregistrement…", "Saving…")
+          : t("Enregistrer le nom", "Save name")}
       </Button>
     </form>
   );
@@ -112,8 +115,10 @@ export function NameRow() {
           <IconUserCircle />
         </ItemMedia>
         <ItemContent>
-          <ItemTitle>Name</ItemTitle>
-          <ItemDescription>{name || "Not set yet."}</ItemDescription>
+          <ItemTitle>{t("Nom", "Name")}</ItemTitle>
+          <ItemDescription>
+            {name || t("Pas encore renseigné.", "Not set yet.")}
+          </ItemDescription>
         </ItemContent>
         <ItemActions>
           <IconChevronRight className="size-4 text-muted-foreground" />
@@ -122,9 +127,12 @@ export function NameRow() {
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Your name</DialogTitle>
+            <DialogTitle>{t("Votre nom", "Your name")}</DialogTitle>
             <DialogDescription>
-              Choose the name OpenBot shows for you.
+              {t(
+                "Choisissez le nom qu'Escouade affiche pour vous.",
+                "Choose the name OpenBot shows for you.",
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4">

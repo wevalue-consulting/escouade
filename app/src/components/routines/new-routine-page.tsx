@@ -27,6 +27,7 @@ import {
   type ChannelSummary,
   channelListQueryOptions,
 } from "@/lib/channels/queries";
+import { t } from "@/lib/i18n";
 import {
   browserTimeZone,
   cronFrom,
@@ -58,7 +59,9 @@ function conversationsWith(
 function conversationName(channel: ChannelSummary): string {
   const title = (channel.summary || untitledLine(channel) || "").trim();
   // What the sidebar calls one nobody has named or written in yet.
-  return title ? openingOf(title, 60) : "New conversation";
+  return title
+    ? openingOf(title, 60)
+    : t("Nouvelle conversation", "New conversation");
 }
 
 const MONTH_DAY_LABEL = Object.fromEntries(
@@ -124,9 +127,15 @@ export function NewRoutinePage({
 
   return (
     <PageShell
-      backButton={{ label: "Routines", linkProps: { to: "/routines" } }}
-      description="Pick a Bot, say what it should do, and choose when. It posts what it did in a conversation with you."
-      title="New routine"
+      backButton={{
+        label: t("Tâches programmées", "Routines"),
+        linkProps: { to: "/routines" },
+      }}
+      description={t(
+        "Choisissez un collègue IA, dites ce qu'il doit faire et quand. Il publie ce qu'il a fait dans une conversation avec vous.",
+        "Pick a Bot, say what it should do, and choose when. It posts what it did in a conversation with you.",
+      )}
+      title={t("Nouvelle tâche programmée", "New routine")}
     >
       <form
         noValidate
@@ -142,7 +151,7 @@ export function NewRoutinePage({
                 render={(props) => <Link {...props} to="/routines" />}
                 variant="outline"
               >
-                Cancel
+                {t("Annuler", "Cancel")}
               </Button>
               <form.Subscribe
                 selector={(state) => [state.canSubmit, state.isSubmitting]}
@@ -155,8 +164,8 @@ export function NewRoutinePage({
                     type="submit"
                   >
                     {isSubmitting || createRoutine.isPending
-                      ? "Creating…"
-                      : "Create routine"}
+                      ? t("Création…", "Creating…")
+                      : t("Créer la tâche programmée", "Create routine")}
                   </Button>
                 )}
               </form.Subscribe>
@@ -170,7 +179,9 @@ export function NewRoutinePage({
                   field.state.meta.isTouched && !field.state.meta.isValid;
                 return (
                   <Field data-invalid={isInvalid}>
-                    <FieldLabel htmlFor={field.name}>Bot</FieldLabel>
+                    <FieldLabel htmlFor={field.name}>
+                      {t("Collègue IA", "Bot")}
+                    </FieldLabel>
                     <Select
                       items={botItems}
                       onValueChange={(value) => {
@@ -193,7 +204,12 @@ export function NewRoutinePage({
                         className="w-full"
                         id={field.name}
                       >
-                        <SelectValue placeholder="Choose a Bot" />
+                        <SelectValue
+                          placeholder={t(
+                            "Choisissez un collègue IA",
+                            "Choose a Bot",
+                          )}
+                        />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectGroup>
@@ -227,9 +243,14 @@ export function NewRoutinePage({
                   field.state.meta.isTouched && !field.state.meta.isValid;
                 return (
                   <Field data-invalid={isInvalid}>
-                    <FieldLabel htmlFor={field.name}>What to do</FieldLabel>
+                    <FieldLabel htmlFor={field.name}>
+                      {t("Ce qu'il faut faire", "What to do")}
+                    </FieldLabel>
                     <FieldDescription>
-                      Write it as one run of the work. Leave the schedule out.
+                      {t(
+                        "Décrivez une seule exécution du travail, sans le calendrier.",
+                        "Write it as one run of the work. Leave the schedule out.",
+                      )}
                     </FieldDescription>
                     <Textarea
                       aria-invalid={isInvalid}
@@ -239,7 +260,10 @@ export function NewRoutinePage({
                       onChange={(event) =>
                         field.handleChange(event.target.value)
                       }
-                      placeholder="Send me a summary of yesterday's new leads"
+                      placeholder={t(
+                        "Envoyez-moi un résumé des nouvelles demandes d'hier",
+                        "Send me a summary of yesterday's new leads",
+                      )}
                       rows={3}
                       value={field.state.value}
                     />
@@ -252,7 +276,7 @@ export function NewRoutinePage({
             </form.Field>
 
             <Field>
-              <FieldLabel htmlFor="repeat">When</FieldLabel>
+              <FieldLabel htmlFor="repeat">{t("Quand", "When")}</FieldLabel>
               <div className="flex flex-wrap gap-3">
                 <form.Field name="repeat">
                   {(field) => (
@@ -292,7 +316,10 @@ export function NewRoutinePage({
                               value={field.state.value}
                             >
                               <SelectTrigger
-                                aria-label="Day of the week"
+                                aria-label={t(
+                                  "Jour de la semaine",
+                                  "Day of the week",
+                                )}
                                 className="min-w-36 flex-1"
                               >
                                 <SelectValue />
@@ -324,7 +351,10 @@ export function NewRoutinePage({
                               value={field.state.value}
                             >
                               <SelectTrigger
-                                aria-label="Day of the month"
+                                aria-label={t(
+                                  "Jour du mois",
+                                  "Day of the month",
+                                )}
                                 className="min-w-24"
                               >
                                 <SelectValue />
@@ -346,7 +376,7 @@ export function NewRoutinePage({
                         <form.Field name="time">
                           {(field) => (
                             <Input
-                              aria-label="Time"
+                              aria-label={t("Heure", "Time")}
                               className="w-32"
                               onChange={(event) =>
                                 field.handleChange(event.target.value)
@@ -368,8 +398,10 @@ export function NewRoutinePage({
                     <span className="font-medium text-foreground">
                       {scheduleSentence(values)}
                     </span>
-                    , your time ({timeZone}). For anything else, like every
-                    other Tuesday, ask the Bot in a conversation.
+                    {t(
+                      `, à votre heure (${timeZone}). Pour tout autre rythme, comme un mardi sur deux, demandez-le au collègue IA dans une conversation.`,
+                      `, your time (${timeZone}). For anything else, like every other Tuesday, ask the Bot in a conversation.`,
+                    )}
                   </FieldDescription>
                 )}
               </form.Subscribe>
@@ -383,10 +415,18 @@ export function NewRoutinePage({
                 // still checks the Bot is in it.
                 const here =
                   presetChannelId && agentId === presetAgentId
-                    ? { [presetChannelId]: "This conversation" }
+                    ? {
+                        [presetChannelId]: t(
+                          "Cette conversation",
+                          "This conversation",
+                        ),
+                      }
                     : {};
                 const items: Record<string, string> = {
-                  [NEW_CONVERSATION]: "A new conversation",
+                  [NEW_CONVERSATION]: t(
+                    "Une nouvelle conversation",
+                    "A new conversation",
+                  ),
                   ...here,
                   ...Object.fromEntries(
                     shared.map((channel) => [
@@ -401,11 +441,19 @@ export function NewRoutinePage({
                   <form.Field name="channelId">
                     {(field) => (
                       <Field>
-                        <FieldLabel htmlFor={field.name}>Posts in</FieldLabel>
+                        <FieldLabel htmlFor={field.name}>
+                          {t("Publie dans", "Posts in")}
+                        </FieldLabel>
                         <FieldDescription>
                           {field.state.value === NEW_CONVERSATION
-                            ? "OpenBot starts a conversation for this routine, named after it."
-                            : "Each run posts in this conversation."}
+                            ? t(
+                                "Escouade démarre une conversation pour cette tâche programmée, à son nom.",
+                                "OpenBot starts a conversation for this routine, named after it.",
+                              )
+                            : t(
+                                "Chaque exécution publie dans cette conversation.",
+                                "Each run posts in this conversation.",
+                              )}
                         </FieldDescription>
                         <Select
                           disabled={!agentId}
@@ -445,9 +493,14 @@ export function NewRoutinePage({
                   field.state.meta.isTouched && !field.state.meta.isValid;
                 return (
                   <Field data-invalid={isInvalid}>
-                    <FieldLabel htmlFor={field.name}>Name</FieldLabel>
+                    <FieldLabel htmlFor={field.name}>
+                      {t("Nom", "Name")}
+                    </FieldLabel>
                     <FieldDescription>
-                      Optional. The Routines page shows it by this name.
+                      {t(
+                        "Facultatif. La page des tâches programmées l'affiche sous ce nom.",
+                        "Optional. The Routines page shows it by this name.",
+                      )}
                     </FieldDescription>
                     <Input
                       aria-invalid={isInvalid}
@@ -457,7 +510,7 @@ export function NewRoutinePage({
                       onChange={(event) =>
                         field.handleChange(event.target.value)
                       }
-                      placeholder="Morning leads"
+                      placeholder={t("Demandes du matin", "Morning leads")}
                       value={field.state.value}
                     />
                     {isInvalid ? (

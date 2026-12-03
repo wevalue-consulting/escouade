@@ -24,6 +24,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { plural, t } from "@/lib/i18n";
 import { pluginsPageQueryOptions } from "@/lib/plugins/queries";
 import { undeclaredElsewhere } from "@/lib/skills/form";
 
@@ -84,10 +85,19 @@ function firstSentence(text: string): string {
 }
 
 function summary(held: number, total: number, unavailable?: boolean): string {
-  if (unavailable) return held === 1 ? "1 tool" : `${held} tools`;
-  if (held === 0) return "None";
-  if (held === total) return total === 1 ? "1 tool" : `All ${total} tools`;
-  return `${held} of ${total} tools`;
+  if (unavailable)
+    return held === 1
+      ? t("1 outil", "1 tool")
+      : t(`${held} ${plural(held, "outil", "outils")}`, `${held} tools`);
+  if (held === 0) return t("Aucun", "None");
+  if (held === total)
+    return total === 1
+      ? t("1 outil", "1 tool")
+      : t(`Les ${total} outils`, `All ${total} tools`);
+  return t(
+    `${held} ${plural(held, "outil", "outils")} sur ${total}`,
+    `${held} of ${total} tools`,
+  );
 }
 
 export function SkillTools({
@@ -117,7 +127,10 @@ export function SkillTools({
   if (!plugins.data) {
     return (
       <p className="mt-4 text-destructive text-sm" role="alert">
-        Couldn't load the tools. Reload the page.
+        {t(
+          "Les outils n'ont pas pu être chargés. Rechargez la page.",
+          "Couldn't load the tools. Reload the page.",
+        )}
       </p>
     );
   }
@@ -151,12 +164,15 @@ export function SkillTools({
     })),
     {
       key: "research",
-      title: "Web research",
+      title: t("Recherche sur le web", "Web research"),
       media: <IconWorld />,
       tools: RESEARCH_ROLES.map((role) => ({
         ref: role.ref,
         title: role.label,
-        description: "Uses whichever research app the Bot has.",
+        description: t(
+          "Utilise l'application de recherche dont dispose le collègue IA.",
+          "Uses whichever research app the Bot has.",
+        ),
         writes: false,
       })),
     },
@@ -164,13 +180,16 @@ export function SkillTools({
       ? [
           {
             key: "elsewhere",
-            title: "Not available here",
+            title: t("Non disponible ici", "Not available here"),
             media: <IconPlugOff />,
             unavailable: true,
             tools: elsewhere.map((ref) => ({
               ref,
               title: ref,
-              description: "No app here offers this.",
+              description: t(
+                "Aucune application ici ne le propose.",
+                "No app here offers this.",
+              ),
               writes: false,
             })),
           },
@@ -198,15 +217,21 @@ export function SkillTools({
                   <ItemTitle>{group.title}</ItemTitle>
                   <ItemDescription>
                     {group.unavailable
-                      ? "This skill asks for these, but no app here offers them."
+                      ? t(
+                          "Cette compétence les demande, mais aucune application ici ne les propose.",
+                          "This skill asks for these, but no app here offers them.",
+                        )
                       : count > 0
                         ? group.tools
                             .filter((tool) => held.has(tool.ref))
                             .map((tool) => tool.title)
                             .join(", ")
                         : group.tools.length === 1
-                          ? "1 tool"
-                          : `${group.tools.length} tools`}
+                          ? t("1 outil", "1 tool")
+                          : t(
+                              `${group.tools.length} outils`,
+                              `${group.tools.length} tools`,
+                            )}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
@@ -234,8 +259,14 @@ export function SkillTools({
               <DialogTitle>{current.title}</DialogTitle>
               <DialogDescription>
                 {current.unavailable
-                  ? "These do nothing until an admin adds the app. Untick one to remove it from the skill."
-                  : "Using this skill loads the tools you tick for that reply."}
+                  ? t(
+                      "Ils ne font rien tant qu'un administrateur n'a pas ajouté l'application. Décochez-en un pour le retirer de la compétence.",
+                      "These do nothing until an admin adds the app. Untick one to remove it from the skill.",
+                    )
+                  : t(
+                      "Utiliser cette compétence charge les outils cochés pour la réponse.",
+                      "Using this skill loads the tools you tick for that reply.",
+                    )}
               </DialogDescription>
             </DialogHeader>
             <DialogBody className="mt-4 overflow-y-auto">
@@ -258,11 +289,14 @@ export function SkillTools({
                        */}
                       {tool.writes ? (
                         <span className="text-amber-600 text-xs dark:text-amber-500">
-                          changes things
+                          {t("modifie des données", "changes things")}
                         </span>
                       ) : null}
                       <Checkbox
-                        aria-label={`Use ${tool.title}`}
+                        aria-label={t(
+                          `Utiliser ${tool.title}`,
+                          `Use ${tool.title}`,
+                        )}
                         checked={held.has(tool.ref)}
                         onCheckedChange={(checked) =>
                           toggle(tool.ref, checked === true)
@@ -295,12 +329,12 @@ export function SkillTools({
                   variant="ghost"
                 >
                   {current.tools.every((tool) => held.has(tool.ref))
-                    ? "Clear all"
-                    : "Select all"}
+                    ? t("Tout décocher", "Clear all")
+                    : t("Tout cocher", "Select all")}
                 </Button>
               )}
               <Button onClick={() => setOpen(null)} size="sm" type="button">
-                Done
+                {t("Terminé", "Done")}
               </Button>
             </DialogFooter>
           </DialogContent>

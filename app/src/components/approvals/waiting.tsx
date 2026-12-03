@@ -53,6 +53,7 @@ import {
   decideApprovalMutationOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
+import { t } from "@/lib/i18n";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -96,7 +97,7 @@ function QuestionRow({
       </ItemMedia>
       <ItemContent>
         <ItemTitle className="line-clamp-none">
-          {botName} asks: {question.question}
+          {t(`${botName} demande :`, `${botName} asks:`)} {question.question}
         </ItemTitle>
         {question.why ? (
           <ItemDescription className="line-clamp-none">
@@ -107,9 +108,9 @@ function QuestionRow({
       {/* In from the edge by the icon and its gap, so the answer lines up with the question. */}
       <ItemFooter className="flex-col items-start pl-11">
         <Textarea
-          aria-label="Your answer"
+          aria-label={t("Votre réponse", "Your answer")}
           onChange={(event) => setText(event.target.value)}
-          placeholder="Your answer"
+          placeholder={t("Votre réponse", "Your answer")}
           value={text}
         />
         <Button
@@ -117,7 +118,7 @@ function QuestionRow({
           onClick={() => answer.mutate({ id: question.id, response: text })}
           size="sm"
         >
-          Send answer
+          {t("Envoyer la réponse", "Send answer")}
         </Button>
         {answer.error ? (
           <p role="alert" className="text-sm text-destructive">
@@ -144,7 +145,7 @@ function ApprovalDetails({
   if (details.length === 0) return null;
   return (
     <dl
-      aria-label="What it would send"
+      aria-label={t("Ce qui serait envoyé", "What it would send")}
       className={cn(
         "max-h-52 space-y-1 overflow-auto rounded bg-muted p-3 text-xs",
         className,
@@ -182,7 +183,10 @@ function RequestRow({
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle className="line-clamp-none">
-          {botName} wants to {words.action}
+          {t(
+            `${botName} demande à : ${words.action}`,
+            `${botName} wants to ${words.action}`,
+          )}
         </ItemTitle>
         <ItemDescription className="line-clamp-none break-all">
           {words.place}
@@ -190,7 +194,7 @@ function RequestRow({
         {request.action.policy ? (
           <p className="text-sm">
             {request.action.policy.behaviour === "hand_off"
-              ? "Handed to you: "
+              ? t("Confié à vous : ", "Handed to you: ")
               : ""}
             {request.action.policy.reason}
           </p>
@@ -206,7 +210,7 @@ function RequestRow({
             }
             size="sm"
           >
-            I did it myself
+            {t("Je l'ai fait moi-même", "I did it myself")}
           </Button>
           <Button
             disabled={decision.isPending}
@@ -214,7 +218,7 @@ function RequestRow({
             size="sm"
             variant="outline"
           >
-            Don't do it
+            {t("Ne pas le faire", "Don't do it")}
           </Button>
         </ItemFooter>
       ) : (
@@ -229,7 +233,7 @@ function RequestRow({
             }
             size="sm"
           >
-            Allow once
+            {t("Autoriser une fois", "Allow once")}
           </Button>
           {offersStandingRule(request.action) ? (
             <>
@@ -244,7 +248,7 @@ function RequestRow({
                 size="sm"
                 variant="outline"
               >
-                Allow for this conversation
+                {t("Pour cette conversation", "Allow for this conversation")}
               </Button>
               <Button
                 disabled={decision.isPending}
@@ -257,7 +261,7 @@ function RequestRow({
                 size="sm"
                 variant="outline"
               >
-                Always allow here
+                {t("Toujours ici", "Always allow here")}
               </Button>
             </>
           ) : null}
@@ -267,7 +271,7 @@ function RequestRow({
             size="sm"
             variant="outline"
           >
-            Deny
+            {t("Refuser", "Deny")}
           </Button>
         </ItemFooter>
       )}
@@ -335,11 +339,14 @@ function QuestionBoardRow({ question }: { question: WaitingQuestion }) {
         actions={
           <>
             <Button onClick={open} size="sm">
-              Answer
+              {t("Répondre", "Answer")}
             </Button>
             {/* Put it down unanswered: the Bot is not resumed, and nothing is sent to it. */}
             <Button
-              aria-label={`Dismiss ${question.question}`}
+              aria-label={t(
+                `Écarter ${question.question}`,
+                `Dismiss ${question.question}`,
+              )}
               disabled={dismiss.isPending}
               onClick={() => dismiss.mutate({ id: question.id })}
               size="icon-sm"
@@ -395,7 +402,7 @@ function AnswerDialog({
   const agents = useQuery(agentListQueryOptions());
   const asker = question.conversationBotId ?? question.botId;
   const bot = agents.data?.find((agent) => agent.id === asker);
-  const name = bot?.name ?? "Your Bot";
+  const name = bot?.name ?? t("Votre collègue IA", "Your Bot");
   const ready = text.trim().length > 0 && !answer.isPending;
   const send = () => {
     if (!ready) return;
@@ -412,7 +419,9 @@ function AnswerDialog({
             <BotOrb name={name} seed={bot?.avatarSeed || asker} size={20} />
             <span className="font-medium text-foreground">{name}</span>
             <span aria-hidden>·</span>
-            <span>asked {relativeTime(question.createdAt)}</span>
+            <span>
+              {t("a demandé", "asked")} {relativeTime(question.createdAt)}
+            </span>
           </div>
           <DialogTitle className="whitespace-pre-wrap font-medium text-base leading-snug">
             {question.question}
@@ -423,13 +432,16 @@ function AnswerDialog({
             </DialogDescription>
           ) : (
             <DialogDescription className="sr-only">
-              {name} stopped until you answer.
+              {t(
+                `${name} attend votre réponse pour continuer.`,
+                `${name} stopped until you answer.`,
+              )}
             </DialogDescription>
           )}
         </DialogHeader>
         <InputGroup>
           <InputGroupTextarea
-            aria-label="Your answer"
+            aria-label={t("Votre réponse", "Your answer")}
             autoFocus
             className="min-h-28"
             onChange={(event) => setText(event.target.value)}
@@ -439,7 +451,7 @@ function AnswerDialog({
                 send();
               }
             }}
-            placeholder={`Reply to ${name}`}
+            placeholder={t(`Répondre à ${name}`, `Reply to ${name}`)}
             value={text}
           />
           <InputGroupAddon align="block-end">
@@ -458,7 +470,7 @@ function AnswerDialog({
                     {key}
                   </kbd>
                 ))}
-                <span className="ml-0.5">to send</span>
+                <span className="ml-0.5">{t("pour envoyer", "to send")}</span>
               </InputGroupText>
             )}
             <InputGroupButton
@@ -468,7 +480,9 @@ function AnswerDialog({
               size="sm"
               variant="default"
             >
-              {answer.isPending ? "Sending…" : "Send answer"}
+              {answer.isPending
+                ? t("Envoi…", "Sending…")
+                : t("Envoyer la réponse", "Send answer")}
             </InputGroupButton>
           </InputGroupAddon>
         </InputGroup>
@@ -500,14 +514,14 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
               size="sm"
               variant="outline"
             >
-              Don't do it
+              {t("Ne pas le faire", "Don't do it")}
             </Button>
             <Button
               disabled={decision.isPending}
               onClick={() => decide("handled")}
               size="sm"
             >
-              I did it myself
+              {t("Je l'ai fait moi-même", "I did it myself")}
             </Button>
           </>
         ) : (
@@ -518,21 +532,24 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
               size="sm"
               variant="outline"
             >
-              Deny
+              {t("Refuser", "Deny")}
             </Button>
             <Button
               disabled={decision.isPending}
               onClick={() => decide("allow_once")}
               size="sm"
             >
-              Allow
+              {t("Autoriser", "Allow")}
             </Button>
             {offersStandingRule(request.action) ? (
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={
                     <Button
-                      aria-label={`More for ${words.action}`}
+                      aria-label={t(
+                        `Plus d'options pour ${words.action}`,
+                        `More for ${words.action}`,
+                      )}
                       size="icon-sm"
                       variant="ghost"
                     />
@@ -545,13 +562,16 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
                     disabled={decision.isPending}
                     onClick={() => decide("allow_conversation")}
                   >
-                    Allow for this conversation
+                    {t(
+                      "Pour cette conversation",
+                      "Allow for this conversation",
+                    )}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     disabled={decision.isPending}
                     onClick={() => decide("allow_always")}
                   >
-                    Always allow here
+                    {t("Toujours ici", "Always allow here")}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -564,7 +584,7 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
       meta={[
         request.action.policy ? (
           <span key="why">
-            {handOff ? "Handed to you: " : ""}
+            {handOff ? t("Confié à vous : ", "Handed to you: ") : ""}
             {request.action.policy.reason}
           </span>
         ) : null,

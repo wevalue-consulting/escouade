@@ -31,6 +31,7 @@ import {
 } from "@/lib/browser/narration";
 import { desktopShell } from "@/lib/desktop/shell";
 import { desktopRecognition } from "@/lib/desktop/speech";
+import { t } from "@/lib/i18n";
 
 /** Where the words come from, which decides what to say when something is refused. */
 export type LivePlatform = "mac" | "windows" | "browser";
@@ -99,24 +100,54 @@ export function liveProblem(
       return null;
     case "not-allowed":
       return platform === "mac"
-        ? "OpenBot can't use the microphone or speech recognition. Turn both on for OpenBot in System Settings, under Privacy & Security, then try again."
+        ? t(
+            "Escouade ne peut pas utiliser le micro ni la reconnaissance vocale. Activez-les tous deux pour Escouade dans Réglages Système, sous Confidentialité et sécurité, puis réessayez.",
+            "OpenBot can't use the microphone or speech recognition. Turn both on for OpenBot in System Settings, under Privacy & Security, then try again.",
+          )
         : platform === "windows"
-          ? "OpenBot can't use the microphone. Turn on microphone access for apps in Windows Settings, under Privacy & security, then try again."
-          : "Microphone access is blocked. Allow it for this site in your browser, then try again.";
+          ? t(
+              "Escouade ne peut pas utiliser le micro. Activez l'accès au micro pour les applications dans les Paramètres Windows, sous Confidentialité et sécurité, puis réessayez.",
+              "OpenBot can't use the microphone. Turn on microphone access for apps in Windows Settings, under Privacy & security, then try again.",
+            )
+          : t(
+              "L'accès au micro est bloqué. Autorisez-le pour ce site dans votre navigateur, puis réessayez.",
+              "Microphone access is blocked. Allow it for this site in your browser, then try again.",
+            );
     case "audio-capture":
-      return "OpenBot couldn't find a microphone. Connect one, then try again.";
+      return t(
+        "Escouade n'a trouvé aucun micro. Branchez-en un, puis réessayez.",
+        "OpenBot couldn't find a microphone. Connect one, then try again.",
+      );
     case "network":
-      return "Dictation in this browser needs an internet connection. Check your connection, then try again.";
+      return t(
+        "La dictée dans ce navigateur demande une connexion à Internet. Vérifiez votre connexion, puis réessayez.",
+        "Dictation in this browser needs an internet connection. Check your connection, then try again.",
+      );
     case "language-not-supported":
       return platform === "browser"
-        ? "This browser can't take dictation in your language."
-        : "This computer can't take dictation in your language.";
+        ? t(
+            "Ce navigateur ne prend pas la dictée dans votre langue.",
+            "This browser can't take dictation in your language.",
+          )
+        : t(
+            "Cet ordinateur ne prend pas la dictée dans votre langue.",
+            "This computer can't take dictation in your language.",
+          );
     case "service-not-allowed":
       return platform === "browser"
-        ? "This browser won't run speech recognition for OpenBot. Try Chrome or Edge."
-        : "Speech recognition isn't available on this computer right now. Try again in a moment.";
+        ? t(
+            "Ce navigateur ne lance pas la reconnaissance vocale pour Escouade. Essayez Chrome ou Edge.",
+            "This browser won't run speech recognition for OpenBot. Try Chrome or Edge.",
+          )
+        : t(
+            "La reconnaissance vocale n'est pas disponible sur cet ordinateur pour le moment. Réessayez dans un instant.",
+            "Speech recognition isn't available on this computer right now. Try again in a moment.",
+          );
     default:
-      return "Dictation stopped unexpectedly. Try again.";
+      return t(
+        "La dictée s'est arrêtée de façon inattendue. Réessayez.",
+        "Dictation stopped unexpectedly. Try again.",
+      );
   }
 }
 
@@ -205,7 +236,10 @@ export class LiveDictation {
     } catch {
       this.finish({
         phase: "error",
-        error: "Dictation couldn't start. Try again.",
+        error: t(
+          "Impossible de lancer la dictée. Réessayez.",
+          "Dictation couldn't start. Try again.",
+        ),
       });
     }
   };
@@ -278,16 +312,24 @@ export class LiveDictation {
           phase: "error",
           error:
             answer === "unavailable"
-              ? "This computer can't take dictation in your language."
-              : "Dictation isn't available on this computer.",
+              ? t(
+                  "Cet ordinateur ne prend pas la dictée dans votre langue.",
+                  "This computer can't take dictation in your language.",
+                )
+              : t(
+                  "La dictée n'est pas disponible sur cet ordinateur.",
+                  "Dictation isn't available on this computer.",
+                ),
         });
         return false;
       }
       if (Date.now() - asked > PERMISSION_WAIT_MS) {
         this.update({
           phase: "error",
-          error:
+          error: t(
+            "Escouade attend toujours l'autorisation. Répondez à la question du système, puis réessayez.",
             "OpenBot is still waiting for permission. Answer the system's question, then try again.",
+          ),
         });
         return false;
       }

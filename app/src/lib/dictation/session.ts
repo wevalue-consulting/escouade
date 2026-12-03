@@ -1,4 +1,5 @@
 import { MAX_DICTATION_SECONDS } from "@openbot/shared/dictation";
+import { t } from "@/lib/i18n";
 import type { Recording } from "./recording";
 
 export type DictationState = {
@@ -88,8 +89,14 @@ export class DictationSession {
         phase: "error",
         error:
           error instanceof Error && error.name === "NotAllowedError"
-            ? "Microphone access was denied. Allow it in your browser and try again."
-            : "Could not start recording. Check your microphone and try again.",
+            ? t(
+                "L'accès au micro a été refusé. Autorisez-le dans votre navigateur et réessayez.",
+                "Microphone access was denied. Allow it in your browser and try again.",
+              )
+            : t(
+                "Impossible de démarrer l'enregistrement. Vérifiez votre micro et réessayez.",
+                "Could not start recording. Check your microphone and try again.",
+              ),
       });
     }
   };
@@ -113,7 +120,10 @@ export class DictationSession {
       this.update({
         ...idle,
         phase: "error",
-        error: "Could not finish recording. Please record again.",
+        error: t(
+          "Impossible de terminer l'enregistrement. Enregistrez à nouveau.",
+          "Could not finish recording. Please record again.",
+        ),
       });
     }
   };
@@ -151,7 +161,10 @@ export class DictationSession {
         error:
           error instanceof Error
             ? error.message
-            : "Transcription failed. Please retry.",
+            : t(
+                "La transcription a échoué. Réessayez.",
+                "Transcription failed. Please retry.",
+              ),
       });
     }
   }

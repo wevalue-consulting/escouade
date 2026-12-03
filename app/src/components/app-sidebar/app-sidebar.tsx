@@ -37,6 +37,7 @@ import {
 } from "@/lib/channels/queries";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { appConfig } from "@/lib/generated/application-config";
+import { t } from "@/lib/i18n";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
 import { relativeTimeShort } from "@/lib/relative-time";
@@ -246,7 +247,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             {/* Square, as tall as the name beside it, with the sidebar's hover rather than `muted`, which
                 is nearly the sidebar's own colour. */}
             <Button
-              aria-label="New conversation"
+              aria-label={t("Nouvelle conversation", "New conversation")}
               className="aspect-square h-full w-auto hover:bg-foreground/5 dark:hover:bg-foreground/5"
               size="icon"
               variant="ghost"
@@ -271,9 +272,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             <SidebarMenuItem>
               <InputGroup className="bg-background text-sm rounded-lg h-9">
                 <InputGroupInput
-                  aria-label="Search conversations"
+                  aria-label={t(
+                    "Rechercher dans les conversations",
+                    "Search conversations",
+                  )}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search…"
+                  placeholder={t("Rechercher…", "Search…")}
                   value={search}
                 />
                 <InputGroupAddon>
@@ -294,13 +298,25 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   <EmptyHeader>
                     <EmptyTitle>
                       {channels.hasNextPage
-                        ? "No loaded conversations match your search"
-                        : "No conversations match your search"}
+                        ? t(
+                            "Aucune conversation chargée ne correspond à votre recherche",
+                            "No loaded conversations match your search",
+                          )
+                        : t(
+                            "Aucune conversation ne correspond à votre recherche",
+                            "No conversations match your search",
+                          )}
                     </EmptyTitle>
                     <EmptyDescription className="text-pretty">
                       {channels.hasNextPage
-                        ? "Load older conversations to search more of your history."
-                        : `No conversation has “${search.trim()}” in its name or latest message.`}
+                        ? t(
+                            "Chargez les conversations plus anciennes pour chercher plus loin dans votre historique.",
+                            "Load older conversations to search more of your history.",
+                          )
+                        : t(
+                            `Aucune conversation ne contient « ${search.trim()} » dans son nom ou son dernier message.`,
+                            `No conversation has “${search.trim()}” in its name or latest message.`,
+                          )}
                     </EmptyDescription>
                   </EmptyHeader>
                 </Empty>
@@ -310,9 +326,17 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               <div className="py-4">
                 <Empty className="border border-dashed min-h-[40dvh]">
                   <EmptyHeader>
-                    <EmptyTitle>No conversations yet</EmptyTitle>
+                    <EmptyTitle>
+                      {t(
+                        "Aucune conversation pour l'instant",
+                        "No conversations yet",
+                      )}
+                    </EmptyTitle>
                     <EmptyDescription className="text-pretty">
-                      Start a conversation with a Bot and it shows up here.
+                      {t(
+                        "Commencez une conversation avec un collègue IA : elle apparaîtra ici.",
+                        "Start a conversation with a Bot and it shows up here.",
+                      )}
                     </EmptyDescription>
                   </EmptyHeader>
                 </Empty>
@@ -414,7 +438,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     variant="destructive"
                   >
                     <IconLogout />
-                    Sign out
+                    {t("Se déconnecter", "Sign out")}
                   </DropdownMenuItem>
                 ) : null}
               </DropdownMenuContent>

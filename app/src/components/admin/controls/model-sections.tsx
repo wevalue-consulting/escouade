@@ -34,6 +34,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { modelUsageQueryOptions } from "@/lib/enterprise/queries";
+import { intlLocale, plural, t } from "@/lib/i18n";
 import { markFor } from "@/lib/marks";
 import { effortLabel } from "@/lib/models/effort";
 import {
@@ -49,9 +50,9 @@ const SOURCE_NAMES: Record<ModelSource, string> = {
   anthropic: "Anthropic",
   google: "Google",
   xai: "xAI",
-  gateway: "OpenAI-compatible endpoint",
-  chatgpt: "ChatGPT plan",
-  claude: "Claude plan",
+  gateway: t("Point d'accès compatible OpenAI", "OpenAI-compatible endpoint"),
+  chatgpt: t("Abonnement ChatGPT", "ChatGPT plan"),
+  claude: t("Abonnement Claude", "Claude plan"),
 };
 
 /**
@@ -76,15 +77,21 @@ export function ProviderSection() {
   const available = useQuery(availableModelsQueryOptions());
   return (
     <ControlsSection
-      description="Built-in Bots and the framework picked at setup run on models from this provider."
-      title="Connected"
+      description={t(
+        "Les collègues IA intégrés et le framework choisi à l'installation utilisent les modèles de ce fournisseur.",
+        "Built-in Bots and the framework picked at setup run on models from this provider.",
+      )}
+      title={t("Connecté", "Connected")}
     >
       {() => {
         if (available.isPending) return null;
         if (available.error)
           return (
             <p className="mt-4 text-destructive text-sm" role="alert">
-              Couldn't load the provider. Reload the page.
+              {t(
+                "Impossible de charger le fournisseur. Rechargez la page.",
+                "Couldn't load the provider. Reload the page.",
+              )}
             </p>
           );
         const { source } = available.data;
@@ -106,8 +113,14 @@ export function ProviderSection() {
                 <ItemTitle>{name}</ItemTitle>
                 <ItemDescription>
                   {available.data.listed
-                    ? `Default ${available.data.default} · ${available.data.models.length} models listed`
-                    : `Default ${available.data.default} · couldn't read its models`}
+                    ? t(
+                        `Par défaut ${available.data.default} · ${available.data.models.length} modèles listés`,
+                        `Default ${available.data.default} · ${available.data.models.length} models listed`,
+                      )
+                    : t(
+                        `Par défaut ${available.data.default} · impossible de lire ses modèles`,
+                        `Default ${available.data.default} · couldn't read its models`,
+                      )}
                 </ItemDescription>
               </ItemContent>
             </Item>
@@ -129,12 +142,22 @@ export function ModelChoiceSection() {
     <ControlsSection
       description={() => {
         const data = available.data;
-        if (!data) return "Which models people can pick in each conversation.";
+        if (!data)
+          return t(
+            "Les modèles que les personnes peuvent choisir dans chaque conversation.",
+            "Which models people can pick in each conversation.",
+          );
         return data.exposure === "all"
-          ? `People can pick any model your provider lists, and its thinking level, in each conversation. Bots run on ${data.default} until somebody picks another.`
-          : `People pick among the models you allow below, and their thinking level, in each conversation. Until you allow one, every conversation runs on ${data.default}.`;
+          ? t(
+              `Les personnes peuvent choisir, dans chaque conversation, tout modèle listé par votre fournisseur, et son niveau de réflexion. Les collègues IA utilisent ${data.default} jusqu'à ce que quelqu'un en choisisse un autre.`,
+              `People can pick any model your provider lists, and its thinking level, in each conversation. Bots run on ${data.default} until somebody picks another.`,
+            )
+          : t(
+              `Les personnes choisissent, dans chaque conversation, parmi les modèles que vous autorisez ci-dessous, et leur niveau de réflexion. Tant que vous n'en autorisez aucun, chaque conversation utilise ${data.default}.`,
+              `People pick among the models you allow below, and their thinking level, in each conversation. Until you allow one, every conversation runs on ${data.default}.`,
+            );
       }}
-      title="In conversations"
+      title={t("Dans les conversations", "In conversations")}
     >
       {({ data }) => {
         const listing = available.data;
@@ -153,17 +176,32 @@ export function ModelChoiceSection() {
               <ItemContent>
                 <ItemTitle>
                   {listing.exposure === "all"
-                    ? "Every listed model"
+                    ? t("Tous les modèles listés", "Every listed model")
                     : allowed === 0
-                      ? "No models allowed yet"
-                      : `${allowed} ${allowed === 1 ? "model" : "models"} allowed`}
+                      ? t(
+                          "Aucun modèle autorisé pour l'instant",
+                          "No models allowed yet",
+                        )
+                      : t(
+                          `${allowed} ${plural(allowed, "modèle autorisé", "modèles autorisés")}`,
+                          `${allowed} ${allowed === 1 ? "model" : "models"} allowed`,
+                        )}
                 </ItemTitle>
                 <ItemDescription>
                   {listing.exposure === "all"
-                    ? `${listing.models.length} models, kept current from your provider.`
+                    ? t(
+                        `${listing.models.length} modèles, tenus à jour depuis votre fournisseur.`,
+                        `${listing.models.length} models, kept current from your provider.`,
+                      )
                     : allowed === 0
-                      ? "People don't see a model picker. Allow models below to offer them."
-                      : "People see them in the composer's model picker, with the default."}
+                      ? t(
+                          "Les personnes ne voient pas de sélecteur de modèle. Autorisez des modèles ci-dessous pour les leur proposer.",
+                          "People don't see a model picker. Allow models below to offer them.",
+                        )
+                      : t(
+                          "Les personnes les voient dans le sélecteur de modèle de la zone de saisie, avec le modèle par défaut.",
+                          "People see them in the composer's model picker, with the default.",
+                        )}
                 </ItemDescription>
               </ItemContent>
             </Item>
@@ -176,9 +214,12 @@ export function ModelChoiceSection() {
 
 /** What the allowed-models row says: the models themselves, the first few by name. */
 export function allowedSummary(models: readonly string[]): string {
-  if (models.length === 0) return "None listed";
+  if (models.length === 0) return t("Aucun listé", "None listed");
   if (models.length <= 3) return models.join(", ");
-  return `${models.slice(0, 3).join(", ")} and ${models.length - 3} more`;
+  return t(
+    `${models.slice(0, 3).join(", ")} et ${models.length - 3} de plus`,
+    `${models.slice(0, 3).join(", ")} and ${models.length - 3} more`,
+  );
 }
 
 /** Admin, Providers: the allowlist every Bot's model is checked against. */
@@ -186,8 +227,11 @@ export function ModelAllowlistSection() {
   const [open, setOpen] = useState(false);
   return (
     <ControlsSection
-      description="The models people may pick in each conversation. With Only allowed models on, a Bot on any other model is refused before it runs, and a remote Bot's own model is checked too."
-      title="Allowed models"
+      description={t(
+        "Les modèles que les personnes peuvent choisir dans chaque conversation. Avec « Modèles autorisés uniquement » activé, un collègue IA sur tout autre modèle est refusé avant de s'exécuter, et le modèle propre d'un collègue IA distant est vérifié aussi.",
+        "The models people may pick in each conversation. With Only allowed models on, a Bot on any other model is refused before it runs, and a remote Bot's own model is checked too.",
+      )}
+      title={t("Modèles autorisés", "Allowed models")}
     >
       {({ data, setSetting, saving }) => {
         const { modelAllowlist } = data.settings;
@@ -199,16 +243,27 @@ export function ModelAllowlistSection() {
                   <IconShieldLock />
                 </ItemMedia>
                 <ItemContent>
-                  <ItemTitle>Only allowed models</ItemTitle>
+                  <ItemTitle>
+                    {t("Modèles autorisés uniquement", "Only allowed models")}
+                  </ItemTitle>
                   <ItemDescription>
                     {modelAllowlist.enabled
-                      ? "Bots can only run on the models listed below."
-                      : "Off. Runs on other models, a remote Bot's own included, aren't refused."}
+                      ? t(
+                          "Les collègues IA ne peuvent utiliser que les modèles listés ci-dessous.",
+                          "Bots can only run on the models listed below.",
+                        )
+                      : t(
+                          "Désactivé. Les exécutions sur d'autres modèles, y compris celui d'un collègue IA distant, ne sont pas refusées.",
+                          "Off. Runs on other models, a remote Bot's own included, aren't refused.",
+                        )}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <Switch
-                    aria-label="Only allowed models"
+                    aria-label={t(
+                      "Modèles autorisés uniquement",
+                      "Only allowed models",
+                    )}
                     checked={modelAllowlist.enabled}
                     disabled={saving}
                     onCheckedChange={(enabled) =>
@@ -229,7 +284,9 @@ export function ModelAllowlistSection() {
                   <IconKey />
                 </ItemMedia>
                 <ItemContent>
-                  <ItemTitle>Allowed models</ItemTitle>
+                  <ItemTitle>
+                    {t("Modèles autorisés", "Allowed models")}
+                  </ItemTitle>
                   <ItemDescription>
                     {allowedSummary(modelAllowlist.models)}
                   </ItemDescription>
@@ -330,13 +387,13 @@ export function AllowedModelsDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Allowed models</DialogTitle>
+          <DialogTitle>{t("Modèles autorisés", "Allowed models")}</DialogTitle>
         </DialogHeader>
         <DialogBody className="mt-4 flex flex-col gap-3 overflow-y-auto">
           <Input
-            aria-label="Search models"
+            aria-label={t("Rechercher des modèles", "Search models")}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search models"
+            placeholder={t("Rechercher des modèles", "Search models")}
             value={search}
           />
           {available.isPending ? null : available.error ? (
@@ -345,12 +402,17 @@ export function AllowedModelsDialog({
             </p>
           ) : !available.data.listed ? (
             <p className="text-muted-foreground text-sm">
-              Couldn't read the provider's models, so only the configured one is
-              listed. Add others by their full name.
+              {t(
+                "Impossible de lire les modèles du fournisseur : seul celui configuré est listé. Ajoutez les autres par leur nom complet.",
+                "Couldn't read the provider's models, so only the configured one is listed. Add others by their full name.",
+              )}
             </p>
           ) : null}
           {rows.length === 0 ? (
-            <PageEmpty icon={IconSearch} title="No matches" />
+            <PageEmpty
+              icon={IconSearch}
+              title={t("Aucun résultat", "No matches")}
+            />
           ) : (
             <div className="flex flex-col gap-px">
               {rows.map((model) => (
@@ -374,15 +436,23 @@ export function AllowedModelsDialog({
                     <ItemTitle>{model.label}</ItemTitle>
                     <ItemDescription className="text-xs">
                       <span className="font-mono">{model.name}</span>
-                      {model.name === defaultName ? " · default" : ""}
+                      {model.name === defaultName
+                        ? t(" · par défaut", " · default")
+                        : ""}
                       {model.model?.efforts?.length
-                        ? ` · Thinking: ${model.model.efforts.map(effortLabel).join(", ")}`
+                        ? t(
+                            ` · Réflexion : ${model.model.efforts.map(effortLabel).join(", ")}`,
+                            ` · Thinking: ${model.model.efforts.map(effortLabel).join(", ")}`,
+                          )
                         : ""}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
                     <Checkbox
-                      aria-label={`Allow ${model.label}`}
+                      aria-label={t(
+                        `Autoriser ${model.label}`,
+                        `Allow ${model.label}`,
+                      )}
                       checked={selected.includes(model.name)}
                       onCheckedChange={(checked) =>
                         toggle(model.name, checked === true)
@@ -403,10 +473,13 @@ export function AllowedModelsDialog({
             }}
           >
             <Input
-              aria-label="Another model"
+              aria-label={t("Autre modèle", "Another model")}
               className="font-mono text-xs"
               onChange={(event) => setOther(event.target.value)}
-              placeholder="provider/model, for a model not listed"
+              placeholder={t(
+                "fournisseur/modèle, pour un modèle non listé",
+                "provider/model, for a model not listed",
+              )}
               value={other}
             />
             <Button
@@ -415,19 +488,21 @@ export function AllowedModelsDialog({
               type="submit"
               variant="outline"
             >
-              Add
+              {t("Ajouter", "Add")}
             </Button>
           </form>
           {defaultName && !selected.includes(defaultName) ? (
             <p className="text-muted-foreground text-xs">
-              {defaultName} is the default and stays offered. With Only allowed
-              models on, a built-in Bot on it is refused unless you allow it.
+              {t(
+                `${defaultName} est le modèle par défaut et reste proposé. Avec « Modèles autorisés uniquement » activé, un collègue IA intégré qui l'utilise est refusé tant que vous ne l'autorisez pas.`,
+                `${defaultName} is the default and stays offered. With Only allowed models on, a built-in Bot on it is refused unless you allow it.`,
+              )}
             </p>
           ) : null}
         </DialogBody>
         <DialogFooter className="mt-4">
           <Button onClick={onClose} size="sm" type="button" variant="outline">
-            Cancel
+            {t("Annuler", "Cancel")}
           </Button>
           <Button
             onClick={() => {
@@ -437,7 +512,7 @@ export function AllowedModelsDialog({
             size="sm"
             type="button"
           >
-            Save
+            {t("Enregistrer", "Save")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -455,19 +530,34 @@ export function ModelUsageSection({ team }: { team: boolean }) {
     <ControlsSection
       description={
         team
-          ? "Runs on each model in the last 30 days, including runs the allowlist refused."
-          : "Runs on each model in the last 30 days."
+          ? t(
+              "Exécutions sur chaque modèle ces 30 derniers jours, y compris celles refusées par la liste d'autorisation.",
+              "Runs on each model in the last 30 days, including runs the allowlist refused.",
+            )
+          : t(
+              "Exécutions sur chaque modèle ces 30 derniers jours.",
+              "Runs on each model in the last 30 days.",
+            )
       }
-      title="Usage"
+      title={t("Utilisation", "Usage")}
     >
       {() =>
         usage.isPending ? null : usage.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            Couldn't load model usage. Reload the page.
+            {t(
+              "Impossible de charger l'utilisation des modèles. Rechargez la page.",
+              "Couldn't load model usage. Reload the page.",
+            )}
           </p>
         ) : usage.data.summary.length === 0 ? (
-          <PageEmpty icon={IconChartBar} title="No recent runs">
-            Runs will appear here once a Bot answers.
+          <PageEmpty
+            icon={IconChartBar}
+            title={t("Aucune exécution récente", "No recent runs")}
+          >
+            {t(
+              "Les exécutions apparaîtront ici dès qu'un collègue IA répondra.",
+              "Runs will appear here once a Bot answers.",
+            )}
           </PageEmpty>
         ) : (
           <PageRows>
@@ -481,17 +571,24 @@ export function ModelUsageSection({ team }: { team: boolean }) {
                   <ItemContent>
                     <ItemTitle>{row.model}</ItemTitle>
                     <ItemDescription>
-                      {row.runs} runs by {row.people}{" "}
-                      {row.people === 1 ? "person" : "people"}
+                      {t(
+                        `${row.runs} ${plural(row.runs, "exécution", "exécutions")} par ${row.people} ${plural(row.people, "personne", "personnes")}`,
+                        `${row.runs} runs by ${row.people} ${row.people === 1 ? "person" : "people"}`,
+                      )}
                       {row.refused > 0
-                        ? ` · ${row.refused} off the allowlist`
+                        ? t(
+                            ` · ${row.refused} hors liste d'autorisation`,
+                            ` · ${row.refused} off the allowlist`,
+                          )
                         : ""}{" "}
                       · {row.source}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
                     <span className="text-muted-foreground text-sm">
-                      {new Date(row.lastUsedAt).toLocaleDateString()}
+                      {new Date(row.lastUsedAt).toLocaleDateString(
+                        intlLocale(),
+                      )}
                     </span>
                   </ItemActions>
                 </Item>

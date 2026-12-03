@@ -1,4 +1,5 @@
 import { GALLERY_COMPONENTS } from "@/lib/copilot/gallery-registry";
+import { t } from "@/lib/i18n";
 
 /**
  * The answers a Bot can give, drawn rather than described.
@@ -25,6 +26,13 @@ import { GALLERY_COMPONENTS } from "@/lib/copilot/gallery-registry";
  */
 const ORDER: Record<string, number> = { chart: 0, card: 1, decision: 2 };
 
+/** Le genre d'un composant, tel qu'il est lu sur sa tuile. */
+const KIND_WORDS: Record<string, string> = {
+  chart: t("graphique", "chart"),
+  card: t("carte", "card"),
+  decision: t("décision", "decision"),
+};
+
 export function GalleryPreview({
   /**
    * What this Bot may actually answer with, as the deployment reports it.
@@ -48,7 +56,12 @@ export function GalleryPreview({
 }) {
   if (!available) {
     return (
-      <p className="text-muted-foreground text-sm">Loading what it can draw…</p>
+      <p className="text-muted-foreground text-sm">
+        {t(
+          "Chargement des composants disponibles…",
+          "Loading what it can draw…",
+        )}
+      </p>
     );
   }
 
@@ -62,7 +75,10 @@ export function GalleryPreview({
   if (shown.length === 0) {
     return (
       <p className="text-muted-foreground text-sm">
-        This Bot can't use any components yet. It answers in text.
+        {t(
+          "Ce collègue IA ne peut encore utiliser aucun composant. Il répond par du texte.",
+          "This Bot can't use any components yet. It answers in text.",
+        )}
       </p>
     );
   }
@@ -81,7 +97,7 @@ export function GalleryPreview({
           <div className="flex items-baseline justify-between gap-3">
             <h3 className="font-medium text-sm">{component.title}</h3>
             <span className="shrink-0 text-[11px] text-muted-foreground uppercase tracking-wider">
-              {component.kind}
+              {KIND_WORDS[component.kind] ?? component.kind}
             </span>
           </div>
 
@@ -117,8 +133,10 @@ function PreviewOf({ name }: { name: string }) {
      */
     return (
       <p className="text-muted-foreground text-sm">
-        Shows OpenBot's own records. There's nothing to show until a Bot asks
-        for it.
+        {t(
+          "Montre les registres d'Escouade. Rien à afficher tant qu'un collègue IA ne le demande pas.",
+          "Shows OpenBot's own records. There's nothing to show until a Bot asks for it.",
+        )}
       </p>
     );
   }

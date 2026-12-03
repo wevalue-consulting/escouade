@@ -1,12 +1,17 @@
+import { t } from "@/lib/i18n";
 import { GalleryFrame } from "./frame";
 
 /** Why: what the Bot sent is not something the component can draw. */
-export const UNREADABLE =
-  "The Bot sent data OpenBot couldn't read. Ask it to try again.";
+export const UNREADABLE = t(
+  "Le collègue IA a envoyé des données qu'Escouade ne sait pas lire. Demandez-lui de réessayer.",
+  "The Bot sent data OpenBot couldn't read. Ask it to try again.",
+);
 
 /** Why, when the call failed and what it sent was fine. */
-export const WENT_WRONG =
-  "Something went wrong while showing it. Ask the Bot to try again.";
+export const WENT_WRONG = t(
+  "Un problème est survenu à l'affichage. Demandez au collègue IA de réessayer.",
+  "Something went wrong while showing it. Ask the Bot to try again.",
+);
 
 /**
  * A call that is over and left nothing to draw: it failed, or what the Bot sent can't be read.
@@ -27,7 +32,10 @@ export function FailedCard({
     <GalleryFrame>
       <div data-testid="component-failed" role="status">
         <p className="text-sm font-medium">
-          Couldn't show the {title.toLowerCase()}.
+          {t(
+            `Impossible d'afficher : ${title}.`,
+            `Couldn't show the ${title.toLowerCase()}.`,
+          )}
         </p>
         <p className="mt-1 text-sm text-muted-foreground">{reason}</p>
       </div>

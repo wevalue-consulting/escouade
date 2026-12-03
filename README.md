@@ -47,13 +47,13 @@ Albert pour les modèles et ProConnect pour la connexion.
 | Lot | Contenu | État |
 |---|---|---|
 | 1 | Télémétrie supprimée, connexion ProConnect, profil Albert | **Livré** |
-| 2 | Conversations conservées dans PostgreSQL, sans service CopilotKit | En cours : stockage livré, branchement au serveur à faire |
+| 2 | Conversations conservées dans PostgreSQL, sans service CopilotKit | Fait |
 | 3 | Mémoire des collègues IA en local, recherche avec Albert | À venir |
-| 4 | Messagerie, Tchap, Docs, Grist, Fichiers | À venir |
-| 5 | Interface en français, dossier d'homologation type, réseau fermé par défaut | À venir |
+| 4 | Messagerie, Tchap, Docs, Grist, Fichiers | En cours : Grist branché en test (MCP interne) |
+| 5 | Interface en français, dossier d'homologation type, réseau fermé par défaut | En cours : interface en français et thème des maquettes faits |
 
-**Tant que le lot 2 n'est pas terminé, le serveur dépend encore de CopilotKit Intelligence pour
-conserver les conversations. Ne pas déployer en production avant.** Le détail figure dans le
+Le serveur conserve les conversations dans sa propre base et démarre sans aucun service CopilotKit
+(`THREAD_STORE=postgres`, par défaut). Le détail figure dans le
 [plan de retrait](docs/souverainete/plan-retrait-intelligence.md).
 
 ## Ce que fait Escouade
@@ -96,8 +96,8 @@ Le fonctionnement détaillé est décrit dans le [guide](docs/guide/README.md).
 
 ## Démarrer en local (essai)
 
-Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, une clé Albert. Tant que le lot 2 n'est pas
-livré : un projet CopilotKit Intelligence (offre gratuite, exécutable en local).
+Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, une clé Albert (ou un modèle local compatible
+OpenAI, par exemple Ollama, pour un essai).
 
 ```sh
 git clone https://github.com/yacineouadahi/escouade.git
@@ -121,8 +121,11 @@ La configuration d'Albert et de ProConnect est détaillée dans le
 
 ## Configuration essentielle
 
-Le serveur refuse de démarrer sans `DATABASE_URL`, `KEY_ENCRYPTION_KEY` et, jusqu'au lot 2,
-`INTELLIGENCE_API_URL`, `INTELLIGENCE_GATEWAY_WS_URL` et `CPK_INTELLIGENCE_API_KEY`.
+Le serveur refuse de démarrer sans `DATABASE_URL` et `KEY_ENCRYPTION_KEY`. Les conversations sont
+conservées dans la base (`THREAD_STORE=postgres`, par défaut) ; `THREAD_STORE=intelligence` et les
+variables `INTELLIGENCE_*` ne servent plus qu'à l'ancien mode, retiré au lot 3. Le paquet de
+déploiement par défaut est `examples/service-public` (`TENANT_PACKAGE_DIR`). Les serveurs MCP
+internes (Grist, Docs) se déclarent dans `MCP_ALLOWED_HOSTS` ; voir [`docker/mcp/`](docker/mcp/README.md).
 
 Les variables d'environnement conservent leur préfixe d'origine `OPENBOT_` : seul le nom du produit
 change.
@@ -153,7 +156,7 @@ Référence complète : [docs/configuration.md](docs/configuration.md).
 | `agent-langgraph` | 4201 | Collègue IA LangGraph (AG-UI). |
 | `supervisor` | 4500 (hôte) / 4300 (conteneur) | Crée et gère un poste par personne, et un par collègue IA isolé. |
 | `worker` | aucun | Déclenche les routines arrivées à échéance. |
-| PostgreSQL | 5432 | Données, règles, registre, identifiants chiffrés, conversations (lot 2). |
+| PostgreSQL | 5432 | Données, règles, registre, identifiants chiffrés, conversations. |
 
 Le détail de l'architecture est dans [docs/architecture.md](docs/architecture.md).
 
@@ -177,7 +180,10 @@ Le détail de l'architecture est dans [docs/architecture.md](docs/architecture.m
 | `/admin/audit` | Registre d'audit et export. |
 | `/admin/what-if` | Simuler la décision prise pour une action donnée. |
 
-L'interface est encore en anglais ; sa traduction est prévue au lot 5.
+L'interface est en français (anglais disponible dans **Paramètres**), aux couleurs et avec les
+libellés des [maquettes](docs/maquettes/README.md) : bandeau bleu, collègues IA à tête animée,
+24 têtes au choix. Elle s'installe comme une application depuis le navigateur (icône dans le Dock ou
+le menu Démarrer).
 
 ## Ajouter un agent existant
 

@@ -1,12 +1,12 @@
 import { outcomeForPerson } from "@openbot/shared/approval-outcomes";
 import { z } from "zod";
 import { ToolLine } from "@/components/channels/tool-line";
+import { ComputerView } from "@/components/computer/computer-view";
+import { HelpRequestCard } from "@/components/computer/help-request-card";
 import {
   commandStatus,
   TerminalBlock,
 } from "@/components/computer/terminal-block";
-import { ComputerView } from "@/components/computer/computer-view";
-import { HelpRequestCard } from "@/components/computer/help-request-card";
 import { tryClient } from "@/lib/client";
 import { noteBrowsed, outputOf, readOutcome } from "@/lib/computers/activity";
 import { callComputer, type ToolOutcome } from "@/lib/computers/call";
@@ -16,6 +16,7 @@ import {
   runHelpRequest,
   runNavigation,
 } from "@/lib/computers/handoff";
+import { plural, t } from "@/lib/i18n";
 import {
   type ToolCallContext,
   useActiveBotHolder,
@@ -165,7 +166,10 @@ function ActionLine({
 }
 
 /** What a line says about a call that waited on a computer still starting. */
-const STILL_STARTING_DETAIL = "The computer is still starting.";
+const STILL_STARTING_DETAIL = t(
+  "L'ordinateur est encore en train de démarrer.",
+  "The computer is still starting.",
+);
 
 /**
  * What a refused step's line says after its words: what it was aimed at, then why it did not
@@ -266,8 +270,8 @@ function NavigationStep({
     if (!said) return null;
     return (
       <ActionLine
-        label="Opened"
-        attempted="Open"
+        label={t("A ouvert", "Opened")}
+        attempted={t("Ouvrir", "Open")}
         /*
          * The site alone, even for a refusal. The Bot's answer right after says why it could not go,
          * and a boundary's reason is the sentence written for the model, rule and all.
@@ -396,10 +400,13 @@ export function ComputerTools() {
       return (
         <ActionLine
           running={status !== "complete"}
-          label="Read the page"
+          label={t("A lu la page", "Read the page")}
           detail={
             elements.length
-              ? `${elements.length} thing${elements.length === 1 ? "" : "s"} it can act on`
+              ? t(
+                  `${elements.length} ${plural(elements.length, "élément utilisable", "éléments utilisables")}`,
+                  `${elements.length} thing${elements.length === 1 ? "" : "s"} it can act on`,
+                )
               : undefined
           }
         />
@@ -445,8 +452,8 @@ export function ComputerTools() {
     render: ({ args, result, status }) => (
       <ActionLine
         running={status !== "complete"}
-        label="Filled in"
-        attempted="Fill in"
+        label={t("A rempli", "Filled in")}
+        attempted={t("Remplir", "Fill in")}
         detail={(() => {
           // Never show typed values; identify only the target field.
           const field =
@@ -495,8 +502,8 @@ export function ComputerTools() {
       return (
         <ActionLine
           running={status !== "complete"}
-          label="Clicked"
-          attempted="Click"
+          label={t("A cliqué", "Clicked")}
+          attempted={t("Cliquer", "Click")}
           detail={
             // A refusal names the element only by the label the server resolved, never its ref.
             outcome.refused === true
@@ -546,8 +553,8 @@ export function ComputerTools() {
     render: ({ args, result, status }) => (
       <ActionLine
         running={status !== "complete"}
-        label="Pressed"
-        attempted="Press"
+        label={t("A appuyé", "Pressed")}
+        attempted={t("Appuyer", "Press")}
         detail={
           outcomeOf(result).refused === true
             ? refusedDetail(
@@ -721,16 +728,19 @@ export function ComputerTools() {
       return (
         <ActionLine
           running={status !== "complete"}
-          label="Listed files"
-          attempted="List files"
+          label={t("A listé les fichiers", "Listed files")}
+          attempted={t("Lister les fichiers", "List files")}
           detail={
             outcome.refused === true || didNotWork(outcome)
               ? outcomeForPerson(String(outcome.reason ?? ""))
               : byPerson(outcome)
                 ? undefined
                 : entries.length
-                  ? `${entries.length} item${entries.length === 1 ? "" : "s"} in the workspace`
-                  : "nothing saved yet"
+                  ? t(
+                      `${entries.length} ${plural(entries.length, "élément", "éléments")} dans l'espace de travail`,
+                      `${entries.length} item${entries.length === 1 ? "" : "s"} in the workspace`,
+                    )
+                  : t("rien d'enregistré pour l'instant", "nothing saved yet")
           }
           refused={outcome.refused === true}
           failed={didNotWork(outcome)}
@@ -762,8 +772,8 @@ export function ComputerTools() {
       return (
         <ActionLine
           running={status !== "complete"}
-          label="Read file"
-          attempted="Read file"
+          label={t("A lu un fichier", "Read file")}
+          attempted={t("Lire un fichier", "Read file")}
           detail={
             outcome.refused === true
               ? refusedDetail(
@@ -896,8 +906,16 @@ export function ComputerTools() {
         <ActionLine
           running={status !== "complete"}
           // The words the approval card and Activity use for the same action.
-          label={args?.append === true ? "Added to a file" : "Saved a file"}
-          attempted={args?.append === true ? "Add to a file" : "Save a file"}
+          label={
+            args?.append === true
+              ? t("A complété un fichier", "Added to a file")
+              : t("A enregistré un fichier", "Saved a file")
+          }
+          attempted={
+            args?.append === true
+              ? t("Compléter un fichier", "Add to a file")
+              : t("Enregistrer un fichier", "Save a file")
+          }
           // Show the path, never file contents.
           detail={
             outcome.refused === true
@@ -944,8 +962,8 @@ export function ComputerTools() {
     render: ({ result, status }) => (
       <ActionLine
         running={status !== "complete"}
-        label="Scrolled"
-        attempted="Scroll"
+        label={t("A fait défiler", "Scrolled")}
+        attempted={t("Faire défiler", "Scroll")}
         refused={outcomeOf(result).refused === true}
         failed={didNotWork(outcomeOf(result))}
         notYet={stillStarting(outcomeOf(result))}

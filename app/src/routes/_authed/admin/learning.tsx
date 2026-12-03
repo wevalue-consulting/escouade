@@ -27,7 +27,6 @@ import {
 } from "@/components/layout/page-shell";
 import { LearnedSkillDialog } from "@/components/learning/learned-skill-dialog";
 import { ProposalDialog } from "@/components/learning/proposal-dialog";
-import { skillTitle } from "@/lib/learning/display";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -40,6 +39,8 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { intlLocale, plural, t } from "@/lib/i18n";
+import { skillTitle } from "@/lib/learning/display";
 import {
   reviewLearningProposalMutationOptions,
   startLearningRunMutationOptions,
@@ -74,15 +75,30 @@ function automaticMessage(
     automatic.state === "assigned" &&
     settings.defaultTarget?.containerId === automatic.containerId
   )
-    return `OpenBot assigned this project's "${automatic.containerId}" container automatically. You can change it here.`;
+    return t(
+      `Escouade a attribué automatiquement le conteneur « ${automatic.containerId} » de ce projet. Vous pouvez le changer ici.`,
+      `OpenBot assigned this project's "${automatic.containerId}" container automatically. You can change it here.`,
+    );
   if (automatic.state === "absent")
-    return `This project has no "${automatic.containerId}" Learning container yet. Nothing is collected.`;
+    return t(
+      `Ce projet n’a pas encore de conteneur d’apprentissage « ${automatic.containerId} ». Rien n’est collecté.`,
+      `This project has no "${automatic.containerId}" Learning container yet. Nothing is collected.`,
+    );
   if (automatic.state === "not_entitled")
-    return "This project's plan doesn't include Learning. No container was assigned.";
+    return t(
+      "L’offre de ce projet n’inclut pas l’apprentissage. Aucun conteneur n’a été attribué.",
+      "This project's plan doesn't include Learning. No container was assigned.",
+    );
   if (automatic.state === "learning_off")
-    return "Learning is switched off in the backend. Nothing is collected until it's turned on there.";
+    return t(
+      "L’apprentissage est désactivé côté serveur. Rien n’est collecté tant qu’il n’y est pas activé.",
+      "Learning is switched off in the backend. Nothing is collected until it's turned on there.",
+    );
   if (automatic.state === "unavailable")
-    return "Couldn't reach the backend to find this project's Learning container. OpenBot will try again.";
+    return t(
+      "Impossible de joindre le serveur pour trouver le conteneur d’apprentissage de ce projet. Escouade réessaiera.",
+      "Couldn't reach the backend to find this project's Learning container. OpenBot will try again.",
+    );
   return undefined;
 }
 
@@ -99,10 +115,13 @@ function TargetFields({
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="grid gap-2 text-sm" htmlFor={`${fieldId}-container`}>
-        {label} container ID
+        {t(`Identifiant du conteneur (${label})`, `${label} container ID`)}
         <Input
           id={`${fieldId}-container`}
-          aria-label={`${label} container ID`}
+          aria-label={t(
+            `Identifiant du conteneur (${label})`,
+            `${label} container ID`,
+          )}
           value={target?.containerId ?? ""}
           maxLength={64}
           placeholder="support-learning"
@@ -116,13 +135,13 @@ function TargetFields({
         />
       </label>
       <label className="grid gap-2 text-sm" htmlFor={`${fieldId}-revision`}>
-        Exact revision (optional)
+        {t("Version exacte (facultatif)", "Exact revision (optional)")}
         <Input
           id={`${fieldId}-revision`}
-          aria-label={`${label} revision`}
+          aria-label={t(`Version (${label})`, `${label} revision`)}
           value={target?.revision ?? ""}
           disabled={!target}
-          placeholder="Latest published"
+          placeholder={t("Dernière version publiée", "Latest published")}
           maxLength={256}
           onChange={(event) => {
             if (target)
@@ -164,11 +183,17 @@ function ContainerSetup({
             onClick={() => create.mutate()}
           >
             {create.isPending
-              ? "Creating…"
-              : `Create the ${automatic.containerId} container`}
+              ? t("Création…", "Creating…")
+              : t(
+                  `Créer le conteneur ${automatic.containerId}`,
+                  `Create the ${automatic.containerId} container`,
+                )}
           </Button>
           <span className="text-muted-foreground">
-            Uses this deployment's backend credentials.
+            {t(
+              "Utilise les identifiants serveur de ce déploiement.",
+              "Uses this deployment's backend credentials.",
+            )}
           </span>
         </div>
       )}
@@ -179,7 +204,9 @@ function ContainerSetup({
       )}
       {automatic.instructions && (
         <p>
-          <span className="font-medium">To create it: </span>
+          <span className="font-medium">
+            {t("Pour le créer : ", "To create it: ")}
+          </span>
           {automatic.instructions}
         </p>
       )}
@@ -243,15 +270,26 @@ export function LearningPage() {
 
   return (
     <PageShell
-      title="Automatic learning"
-      description="Learn from finished conversations, review the skills OpenBot proposes, and give published skills to Bots."
+      title={t("Apprentissage automatique", "Automatic learning")}
+      description={t(
+        "Apprenez des conversations terminées, examinez les compétences proposées par Escouade, et donnez les compétences publiées aux collègues IA.",
+        "Learn from finished conversations, review the skills OpenBot proposes, and give published skills to Bots.",
+      )}
     >
       <PageSection
-        title="Participation"
-        description="Container changes apply to new conversations. Existing ones keep their first container. Containers must already exist in the same project. Until you save here, OpenBot uses that project's openbot container."
+        title={t("Participation", "Participation")}
+        description={t(
+          "Un changement de conteneur s’applique aux nouvelles conversations. Les conversations existantes gardent leur premier conteneur. Les conteneurs doivent déjà exister dans le même projet. Tant que vous n’enregistrez pas ici, Escouade utilise le conteneur openbot de ce projet.",
+          "Container changes apply to new conversations. Existing ones keep their first container. Containers must already exist in the same project. Until you save here, OpenBot uses that project's openbot container.",
+        )}
       >
         {settingsQuery.isPending && (
-          <p role="status">Loading Learning settings…</p>
+          <p role="status">
+            {t(
+              "Chargement des paramètres d’apprentissage…",
+              "Loading Learning settings…",
+            )}
+          </p>
         )}
         {settingsQuery.error && (
           <p role="alert" className="text-destructive">
@@ -274,10 +312,13 @@ export function LearningPage() {
                   change({ ...settings, enabled: event.target.checked })
                 }
               />
-              Turn on automatic learning and skill delivery
+              {t(
+                "Activer l’apprentissage automatique et la distribution des compétences",
+                "Turn on automatic learning and skill delivery",
+              )}
             </label>
             <TargetFields
-              label="Default"
+              label={t("Par défaut", "Default")}
               target={settings.defaultTarget}
               onChange={(defaultTarget) =>
                 change({ ...settings, defaultTarget })
@@ -292,18 +333,21 @@ export function LearningPage() {
               <ContainerSetup automatic={automatic.data} />
             )}
             <p className="text-muted-foreground text-sm">
-              With no default, Bots without their own container are left out.
-              IDs are 1 to 64 lowercase letters, numbers and single hyphens.
-              Leave revision empty to use the latest published skills.
+              {t(
+                "Sans réglage par défaut, les collègues IA sans conteneur propre sont exclus. Un identifiant compte de 1 à 64 lettres minuscules, chiffres et tirets simples. Laissez la version vide pour utiliser les dernières compétences publiées.",
+                "With no default, Bots without their own container are left out. IDs are 1 to 64 lowercase letters, numbers and single hyphens. Leave revision empty to use the latest published skills.",
+              )}
             </p>
             <fieldset className="grid gap-4">
               <legend className="mb-3 font-medium">
-                Per-Bot participation
+                {t("Participation par collègue IA", "Per-Bot participation")}
               </legend>
               {(agents.error || hiddenAgents.error) && (
                 <p role="alert" className="text-destructive">
-                  Couldn't load the Bot list. Saved settings for each Bot are
-                  below.
+                  {t(
+                    "Impossible de charger la liste des collègues IA. Les paramètres enregistrés pour chacun sont ci-dessous.",
+                    "Couldn't load the Bot list. Saved settings for each Bot are below.",
+                  )}
                 </p>
               )}
               {botIds.map((id) => {
@@ -319,7 +363,10 @@ export function LearningPage() {
                       {nameFor(id)}
                       <select
                         className={selectClass}
-                        aria-label={`${nameFor(id)} participation`}
+                        aria-label={t(
+                          `Participation de ${nameFor(id)}`,
+                          `${nameFor(id)} participation`,
+                        )}
                         value={mode}
                         onChange={(event) => {
                           const mappings = { ...settings.agents };
@@ -336,10 +383,23 @@ export function LearningPage() {
                           change({ ...settings, agents: mappings });
                         }}
                       >
-                        <option value="inherit">Use deployment default</option>
-                        <option value="exclude">Leave out of Learning</option>
+                        <option value="inherit">
+                          {t(
+                            "Utiliser le réglage par défaut du déploiement",
+                            "Use deployment default",
+                          )}
+                        </option>
+                        <option value="exclude">
+                          {t(
+                            "Exclure de l’apprentissage",
+                            "Leave out of Learning",
+                          )}
+                        </option>
                         <option value="container">
-                          Use a specific container
+                          {t(
+                            "Utiliser un conteneur précis",
+                            "Use a specific container",
+                          )}
                         </option>
                       </select>
                     </label>
@@ -365,11 +425,16 @@ export function LearningPage() {
             <div className="flex items-center justify-end gap-3">
               {saved && (
                 <p role="status" className="text-sm">
-                  Settings saved.
+                  {t("Paramètres enregistrés.", "Settings saved.")}
                 </p>
               )}
               <Button type="submit" disabled={save.isPending}>
-                {save.isPending ? "Saving…" : "Save Learning settings"}
+                {save.isPending
+                  ? t("Enregistrement…", "Saving…")
+                  : t(
+                      "Enregistrer les paramètres d’apprentissage",
+                      "Save Learning settings",
+                    )}
               </Button>
             </div>
             {save.error && (
@@ -381,18 +446,23 @@ export function LearningPage() {
         )}
       </PageSection>
       <PageSection
-        title="Review and publish"
-        description="OpenBot studies finished conversations and proposes skills. Review and publish them below. Bots only use published skills."
+        title={t("Examiner et publier", "Review and publish")}
+        description={t(
+          "Escouade étudie les conversations terminées et propose des compétences. Examinez-les et publiez-les ci-dessous. Les collègues IA n’utilisent que les compétences publiées.",
+          "OpenBot studies finished conversations and proposes skills. Review and publish them below. Bots only use published skills.",
+        )}
       >
         <div className="grid gap-4">
           <label className="grid gap-2 text-sm">
-            Show the container for
+            {t("Afficher le conteneur de", "Show the container for")}
             <select
               className={selectClass}
               value={selected}
               onChange={(event) => setSelected(event.target.value)}
             >
-              <option value="">Deployment default</option>
+              <option value="">
+                {t("Réglage par défaut du déploiement", "Deployment default")}
+              </option>
               {botIds.map((id) => (
                 <option key={id} value={id}>
                   {nameFor(id)}
@@ -400,7 +470,11 @@ export function LearningPage() {
               ))}
             </select>
           </label>
-          {overview.isPending && <p role="status">Checking the backend…</p>}
+          {overview.isPending && (
+            <p role="status">
+              {t("Interrogation du serveur…", "Checking the backend…")}
+            </p>
+          )}
           {overview.error && (
             <p role="alert" className="text-destructive">
               {overview.error.message}
@@ -412,10 +486,19 @@ export function LearningPage() {
                 {snapshot.configuration === "configured"
                   ? `${snapshot.container?.name} (${snapshot.container?.id})`
                   : snapshot.configuration === "invalid"
-                    ? "The selected container or its instrumentation isn't available."
+                    ? t(
+                        "Le conteneur choisi ou son instrumentation n’est pas disponible.",
+                        "The selected container or its instrumentation isn't available.",
+                      )
                     : snapshot.configuration === "selection_required"
-                      ? "Choose a Bot, or set a default container."
-                      : "No Learning container is assigned."}
+                      ? t(
+                          "Choisissez un collègue IA, ou définissez un conteneur par défaut.",
+                          "Choose a Bot, or set a default container.",
+                        )
+                      : t(
+                          "Aucun conteneur d’apprentissage n’est attribué.",
+                          "No Learning container is assigned.",
+                        )}
               </p>
               {snapshot.modelProblem && (
                 <p role="alert" className="text-destructive text-sm">
@@ -425,10 +508,19 @@ export function LearningPage() {
               <dl className="grid grid-cols-2 gap-4 rounded-lg border p-4 text-sm">
                 {(
                   [
-                    ["Threads ready", snapshot.pendingThreadCount],
-                    ["Candidates to review", snapshot.pendingCandidateCount],
-                    ["Published skills", snapshot.publishedSkillCount],
-                    ["Insights", snapshot.insightCount],
+                    [
+                      t("Conversations prêtes", "Threads ready"),
+                      snapshot.pendingThreadCount,
+                    ],
+                    [
+                      t("Propositions à examiner", "Candidates to review"),
+                      snapshot.pendingCandidateCount,
+                    ],
+                    [
+                      t("Compétences publiées", "Published skills"),
+                      snapshot.publishedSkillCount,
+                    ],
+                    [t("Enseignements", "Insights"), snapshot.insightCount],
                   ] as const
                 ).map(([label, count]) =>
                   // An older Intelligence with no dashboard does not count these for a project key.
@@ -442,10 +534,16 @@ export function LearningPage() {
               </dl>
               <p className="text-sm">
                 {snapshot.hasActiveRun
-                  ? "An analysis is running."
+                  ? t("Une analyse est en cours.", "An analysis is running.")
                   : snapshot.latestRunStatus
-                    ? `Latest analysis: ${snapshot.latestRunStatus}.`
-                    : "No analysis has run yet."}
+                    ? t(
+                        `Dernière analyse : ${snapshot.latestRunStatus}.`,
+                        `Latest analysis: ${snapshot.latestRunStatus}.`,
+                      )
+                    : t(
+                        "Aucune analyse n’a encore eu lieu.",
+                        "No analysis has run yet.",
+                      )}
               </p>
               {/* Links into Intelligence's dashboard, where there is one to link to. */}
               {(snapshot.links.learning || snapshot.links.candidates) && (
@@ -456,7 +554,10 @@ export function LearningPage() {
                       target="_blank"
                       rel="noreferrer"
                     >
-                      Manage Learning in the backend dashboard
+                      {t(
+                        "Gérer l’apprentissage dans le tableau de bord du serveur",
+                        "Manage Learning in the backend dashboard",
+                      )}
                     </a>
                   )}
                   {snapshot.links.candidates && (
@@ -465,7 +566,10 @@ export function LearningPage() {
                       target="_blank"
                       rel="noreferrer"
                     >
-                      Review skill candidates
+                      {t(
+                        "Examiner les compétences proposées",
+                        "Review skill candidates",
+                      )}
                     </a>
                   )}
                 </div>
@@ -474,9 +578,13 @@ export function LearningPage() {
           )}
           {selected && (
             <div className="grid gap-2 rounded-lg border p-4 text-sm">
-              <h3 className="font-medium">Skill delivery</h3>
+              <h3 className="font-medium">
+                {t("Distribution des compétences", "Skill delivery")}
+              </h3>
               {delivery.isPending ? (
-                <p>Checking delivery…</p>
+                <p>
+                  {t("Vérification de la distribution…", "Checking delivery…")}
+                </p>
               ) : delivery.error ? (
                 <p role="alert">{delivery.error.message}</p>
               ) : (
@@ -484,20 +592,37 @@ export function LearningPage() {
                   <>
                     <p>
                       {!delivery.data.configured
-                        ? "Delivery is off for this Bot."
+                        ? t(
+                            "La distribution est désactivée pour ce collègue IA.",
+                            "Delivery is off for this Bot.",
+                          )
                         : !delivery.data.initialized
-                          ? "Waiting for the first verified skill snapshot."
+                          ? t(
+                              "En attente du premier instantané vérifié des compétences.",
+                              "Waiting for the first verified skill snapshot.",
+                            )
                           : delivery.data.stale
-                            ? "Using the last verified snapshot. A refresh is pending."
-                            : "A verified snapshot is available."}
+                            ? t(
+                                "Utilisation du dernier instantané vérifié. Une mise à jour est en attente.",
+                                "Using the last verified snapshot. A refresh is pending.",
+                              )
+                            : t(
+                                "Un instantané vérifié est disponible.",
+                                "A verified snapshot is available.",
+                              )}
                     </p>
                     {delivery.data.revision && (
-                      <p>Loaded revision: {delivery.data.revision}</p>
+                      <p>
+                        {t("Version chargée : ", "Loaded revision: ")}
+                        {delivery.data.revision}
+                      </p>
                     )}
                     {delivery.data.lastCheckedAt && (
                       <p>
-                        Last checked:{" "}
-                        {new Date(delivery.data.lastCheckedAt).toLocaleString()}
+                        {t("Dernière vérification : ", "Last checked: ")}
+                        {new Date(delivery.data.lastCheckedAt).toLocaleString(
+                          intlLocale(),
+                        )}
                       </p>
                     )}
                     {delivery.data.error && (
@@ -524,12 +649,13 @@ export function LearningPage() {
                 void queryClient.invalidateQueries({ queryKey: key });
             }}
           >
-            Refresh status
+            {t("Actualiser l’état", "Refresh status")}
           </Button>
           <p className="text-muted-foreground text-sm">
-            OpenBot keeps project credentials on the server. Turning Learning
-            off here keeps settings and conversation assignments. Schedules stay
-            in the backend.
+            {t(
+              "Escouade garde les identifiants du projet sur le serveur. Désactiver l’apprentissage ici conserve les paramètres et les attributions des conversations. Les planifications restent côté serveur.",
+              "OpenBot keeps project credentials on the server. Turning Learning off here keeps settings and conversation assignments. Schedules stay in the backend.",
+            )}
           </p>
         </div>
       </PageSection>
@@ -545,9 +671,9 @@ export function LearningPage() {
 }
 
 const STATUS: Record<LearningProposal["status"], string> = {
-  pending_review: "To review",
-  approved: "Published",
-  rejected: "Rejected",
+  pending_review: t("À examiner", "To review"),
+  approved: t("Publiée", "Published"),
+  rejected: t("Refusée", "Rejected"),
 };
 
 /**
@@ -565,8 +691,11 @@ function ProposedSkills({ agentId }: { agentId?: string }) {
   const containerId = proposals.data?.containerId ?? null;
   return (
     <PageSection
-      title="Proposed skills"
-      description="Approve a skill to publish it to the Bots that use this container. Each decision is recorded in the audit log."
+      title={t("Compétences proposées", "Proposed skills")}
+      description={t(
+        "Validez une compétence pour la publier auprès des collègues IA qui utilisent ce conteneur. Chaque décision est inscrite au registre.",
+        "Approve a skill to publish it to the Bots that use this container. Each decision is recorded in the audit log.",
+      )}
       action={
         <Button
           type="button"
@@ -575,13 +704,18 @@ function ProposedSkills({ agentId }: { agentId?: string }) {
           disabled={!containerId || learnNow.isPending}
           onClick={() => learnNow.mutate(agentId)}
         >
-          {learnNow.isPending ? "Starting…" : "Learn now"}
+          {learnNow.isPending
+            ? t("Démarrage…", "Starting…")
+            : t("Apprendre maintenant", "Learn now")}
         </Button>
       }
     >
       {learnNow.isSuccess && (
         <p role="status" className="mt-4 text-sm">
-          Learning started. New skills appear here when it finishes.
+          {t(
+            "Apprentissage lancé. Les nouvelles compétences apparaîtront ici à la fin.",
+            "Learning started. New skills appear here when it finishes.",
+          )}
         </p>
       )}
       {learnNow.error && (
@@ -594,14 +728,27 @@ function ProposedSkills({ agentId }: { agentId?: string }) {
           {proposals.error.message}
         </p>
       ) : !containerId ? (
-        <PageEmpty icon={IconSparkles} title="No container">
-          Choose a container under Participation to see the skills OpenBot
-          proposes for it.
+        <PageEmpty
+          icon={IconSparkles}
+          title={t("Aucun conteneur", "No container")}
+        >
+          {t(
+            "Choisissez un conteneur sous Participation pour voir les compétences qu’Escouade propose pour lui.",
+            "Choose a container under Participation to see the skills OpenBot proposes for it.",
+          )}
         </PageEmpty>
       ) : proposals.data.proposals.length === 0 ? (
-        <PageEmpty icon={IconSparkles} title="No proposed skills yet">
-          OpenBot proposes skills once it has learned from finished
-          conversations. Learn now starts it.
+        <PageEmpty
+          icon={IconSparkles}
+          title={t(
+            "Aucune compétence proposée pour l’instant",
+            "No proposed skills yet",
+          )}
+        >
+          {t(
+            "Escouade propose des compétences après avoir appris des conversations terminées. « Apprendre maintenant » lance l’apprentissage.",
+            "OpenBot proposes skills once it has learned from finished conversations. Learn now starts it.",
+          )}
         </PageEmpty>
       ) : (
         <PageRows>
@@ -658,25 +805,35 @@ function ProposedSkills({ agentId }: { agentId?: string }) {
 }
 
 const RUN_STATUS: Record<LearningRunSummary["status"], string> = {
-  queued: "Queued",
-  freezing: "Starting",
-  batching: "Analyzing",
-  reducing: "Analyzing",
-  finalizing: "Finishing",
-  succeeded: "Finished",
-  failed: "Failed",
+  queued: t("En attente", "Queued"),
+  freezing: t("Démarrage", "Starting"),
+  batching: t("Analyse", "Analyzing"),
+  reducing: t("Analyse", "Analyzing"),
+  finalizing: t("Finalisation", "Finishing"),
+  succeeded: t("Terminée", "Finished"),
+  failed: t("Échec", "Failed"),
 };
 
 const FAILURES: Record<string, string> = {
-  LEARNING_MODEL_NOT_CONFIGURED:
+  LEARNING_MODEL_NOT_CONFIGURED: t(
+    "Le serveur n’a pas encore de modèle configuré pour l’apprentissage.",
     "The backend has no model set up for Learning yet.",
-  LEARNING_NOT_ENABLED: "Learning isn't turned on in the backend.",
-  LEARNING_CONTAINER_NOT_FOUND: "The backend no longer has this container.",
+  ),
+  LEARNING_NOT_ENABLED: t(
+    "L’apprentissage n’est pas activé côté serveur.",
+    "Learning isn't turned on in the backend.",
+  ),
+  LEARNING_CONTAINER_NOT_FOUND: t(
+    "Le serveur n’a plus ce conteneur.",
+    "The backend no longer has this container.",
+  ),
 };
 
 /** What an admin reads for a failed run. The code itself stays in the row's title. */
 function failureSentence(code: string | null): string {
-  return (code && FAILURES[code]) || "The run failed.";
+  return (
+    (code && FAILURES[code]) || t("L’analyse a échoué.", "The run failed.")
+  );
 }
 
 const RUN_POLL_MS = 10_000;
@@ -695,8 +852,18 @@ export function runPollInterval(
 /** One line saying how many skills and insights a run produced, for the counts it has. */
 function runCounts(run: LearningRunSummary): string | null {
   const counts = [
-    run.proposals !== null ? `${run.proposals} proposed` : null,
-    run.insights !== null ? `${run.insights} insights` : null,
+    run.proposals !== null
+      ? t(
+          `${run.proposals} ${plural(run.proposals, "proposée", "proposées")}`,
+          `${run.proposals} proposed`,
+        )
+      : null,
+    run.insights !== null
+      ? t(
+          `${run.insights} ${plural(run.insights, "enseignement", "enseignements")}`,
+          `${run.insights} insights`,
+        )
+      : null,
   ].filter((count) => count !== null);
   return counts.length > 0 ? counts.join(", ") : null;
 }
@@ -705,10 +872,16 @@ function runCounts(run: LearningRunSummary): string | null {
 function runTimes(run: LearningRunSummary): string | null {
   const times = [
     run.startedAt
-      ? `Started ${new Date(run.startedAt).toLocaleString()}`
+      ? t(
+          `Lancée le ${new Date(run.startedAt).toLocaleString(intlLocale())}`,
+          `Started ${new Date(run.startedAt).toLocaleString()}`,
+        )
       : null,
     run.completedAt
-      ? `Finished ${new Date(run.completedAt).toLocaleString()}`
+      ? t(
+          `Terminée le ${new Date(run.completedAt).toLocaleString(intlLocale())}`,
+          `Finished ${new Date(run.completedAt).toLocaleString()}`,
+        )
       : null,
   ].filter((time) => time !== null);
   return times.length > 0 ? times.join(". ") : null;
@@ -722,20 +895,35 @@ function AnalysisRuns({ agentId }: { agentId?: string }) {
   });
   return (
     <PageSection
-      title="Analysis runs"
-      description="Each run looks at finished conversations and proposes skills."
+      title={t("Analyses", "Analysis runs")}
+      description={t(
+        "Chaque analyse parcourt les conversations terminées et propose des compétences.",
+        "Each run looks at finished conversations and proposes skills.",
+      )}
     >
       {runs.isPending ? null : runs.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
           {runs.error.message}
         </p>
       ) : !runs.data.containerId ? (
-        <PageEmpty icon={IconHistory} title="No container">
-          Choose a container under Participation to see its analysis runs.
+        <PageEmpty
+          icon={IconHistory}
+          title={t("Aucun conteneur", "No container")}
+        >
+          {t(
+            "Choisissez un conteneur sous Participation pour voir ses analyses.",
+            "Choose a container under Participation to see its analysis runs.",
+          )}
         </PageEmpty>
       ) : runs.data.runs.length === 0 ? (
-        <PageEmpty icon={IconHistory} title="No analysis runs yet">
-          A run appears here once Learning has analyzed conversations.
+        <PageEmpty
+          icon={IconHistory}
+          title={t("Aucune analyse pour l’instant", "No analysis runs yet")}
+        >
+          {t(
+            "Une analyse apparaît ici dès que l’apprentissage a analysé des conversations.",
+            "A run appears here once Learning has analyzed conversations.",
+          )}
         </PageEmpty>
       ) : (
         <PageRows>
@@ -749,7 +937,9 @@ function AnalysisRuns({ agentId }: { agentId?: string }) {
                 <ItemContent>
                   <ItemTitle>
                     {RUN_STATUS[run.status]} ·{" "}
-                    {run.trigger === "manual" ? "Manual" : "Automatic"}
+                    {run.trigger === "manual"
+                      ? t("Manuelle", "Manual")
+                      : t("Automatique", "Automatic")}
                   </ItemTitle>
                   {[runTimes(run), runCounts(run)]
                     .filter((line) => line !== null)
@@ -777,20 +967,38 @@ function PublishedSkills({ agentId }: { agentId?: string }) {
   const [open, setOpen] = useState<string | null>(null);
   return (
     <PageSection
-      title="Published skills"
-      description="Bots on this container use these skills. Open one to read it."
+      title={t("Compétences publiées", "Published skills")}
+      description={t(
+        "Les collègues IA de ce conteneur utilisent ces compétences. Ouvrez-en une pour la lire.",
+        "Bots on this container use these skills. Open one to read it.",
+      )}
     >
       {skills.isPending ? null : skills.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
           {skills.error.message}
         </p>
       ) : !skills.data.containerId ? (
-        <PageEmpty icon={IconSparkles} title="No container">
-          Choose a container under Participation to see its published skills.
+        <PageEmpty
+          icon={IconSparkles}
+          title={t("Aucun conteneur", "No container")}
+        >
+          {t(
+            "Choisissez un conteneur sous Participation pour voir ses compétences publiées.",
+            "Choose a container under Participation to see its published skills.",
+          )}
         </PageEmpty>
       ) : skills.data.skills.length === 0 ? (
-        <PageEmpty icon={IconSparkles} title="No published skills yet">
-          Skills you approve above appear here.
+        <PageEmpty
+          icon={IconSparkles}
+          title={t(
+            "Aucune compétence publiée pour l’instant",
+            "No published skills yet",
+          )}
+        >
+          {t(
+            "Les compétences que vous validez ci-dessus apparaissent ici.",
+            "Skills you approve above appear here.",
+          )}
         </PageEmpty>
       ) : (
         <PageRows>

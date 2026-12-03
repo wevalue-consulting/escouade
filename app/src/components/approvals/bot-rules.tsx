@@ -15,6 +15,7 @@ import {
   ruleCoversBot,
   updateApprovalRuleMutationOptions,
 } from "@/lib/approvals";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import { RuleForm, RuleRow } from "./rules";
 
@@ -47,21 +48,26 @@ export function BotApprovalRules({ agentId }: { agentId: string }) {
     <PageSection
       description={
         <>
-          The strictest matching rule wins. An "ask" rule beats an "allow" rule.
-          Rules for every Bot are in{" "}
+          {t(
+            "La règle applicable la plus stricte l'emporte. Une règle « demander » l'emporte sur une règle « autoriser ». Les règles pour tous les collègues IA sont dans",
+            'The strictest matching rule wins. An "ask" rule beats an "allow" rule. Rules for every Bot are in',
+          )}{" "}
           <Link
             className="underline underline-offset-4"
             to="/settings/approvals"
           >
-            Settings → Approvals
+            {t("Paramètres → Validations", "Settings → Approvals")}
           </Link>
           .
           {rulesOff
-            ? " An admin has turned off personal rules. Yours are kept but don't apply."
+            ? t(
+                " L'administrateur a désactivé les règles personnelles. Les vôtres sont conservées mais ne s'appliquent pas.",
+                " An admin has turned off personal rules. Yours are kept but don't apply.",
+              )
             : ""}
         </>
       }
-      title="Rules"
+      title={t("Règles", "Rules")}
     >
       {error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
@@ -69,7 +75,10 @@ export function BotApprovalRules({ agentId }: { agentId: string }) {
         </p>
       ) : null}
       {saved === 0 ? (
-        <PageEmpty icon={IconChecklist} title="No rules for this Bot" />
+        <PageEmpty
+          icon={IconChecklist}
+          title={t("Aucune règle pour ce collègue IA", "No rules for this Bot")}
+        />
       ) : null}
       {saved > 0 || canAdd ? (
         <PageRows>
@@ -106,7 +115,7 @@ export function BotApprovalRules({ agentId }: { agentId: string }) {
               <RuleForm
                 botField={false}
                 forBot={agentId}
-                label="Add a rule"
+                label={t("Ajouter une règle", "Add a rule")}
                 save={addRule}
               />
             </>

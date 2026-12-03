@@ -40,6 +40,7 @@ import {
   actionPolicyQueryOptions,
   policyDryRunQueryOptions,
 } from "@/lib/computers/queries";
+import { t } from "@/lib/i18n";
 
 /** How long the rule has to rest before it is replayed, as on Add rule. */
 const PREVIEW_DELAY_MS = 400;
@@ -49,7 +50,7 @@ export const Route = createFileRoute("/_authed/admin/boundaries_/$index")({
 });
 
 const BACK = {
-  label: "Boundaries",
+  label: t("Règles d'action", "Boundaries"),
   linkProps: { to: "/admin/boundaries" as const },
 };
 
@@ -67,7 +68,7 @@ function RulePage() {
 
   if (!policy) {
     return (
-      <PageShell backButton={BACK} title="Rule">
+      <PageShell backButton={BACK} title={t("Règle", "Rule")}>
         {stored.error ? (
           <p className="text-destructive text-sm" role="alert">
             {stored.error.message}
@@ -78,9 +79,12 @@ function RulePage() {
   }
   if (rule === undefined) {
     return (
-      <PageShell backButton={BACK} title="Rule">
+      <PageShell backButton={BACK} title={t("Règle", "Rule")}>
         <p className="text-muted-foreground text-sm">
-          This rule isn't in place anymore. It may have been removed.
+          {t(
+            "Cette règle n’est plus en place. Elle a peut-être été retirée.",
+            "This rule isn't in place anymore. It may have been removed.",
+          )}
         </p>
       </PageShell>
     );
@@ -116,65 +120,86 @@ function RuleDetail({ policy, rule }: { policy: ActionPolicy; rule: string }) {
     >
       {policy.mode === "dry-run" ? (
         <p className="text-amber-600 text-sm dark:text-amber-500">
-          Trial mode is on, so this rule records matching actions without
-          stopping them.
+          {t(
+            "Le mode essai est activé : cette règle inscrit les actions concernées sans les arrêter.",
+            "Trial mode is on, so this rule records matching actions without stopping them.",
+          )}
         </p>
       ) : null}
 
       <PageSection
-        description="Written in CEL. It is checked before every action a Bot takes."
-        title="Rule"
+        description={t(
+          "Écrite en CEL. Elle est vérifiée avant chaque action d’un collègue IA.",
+          "Written in CEL. It is checked before every action a Bot takes.",
+        )}
+        title={t("Règle", "Rule")}
       >
         <RuleEditor policy={policy} rule={rule} />
       </PageSection>
 
-      <PageSection title="Recently stopped">
+      <PageSection title={t("Arrêtées récemment", "Recently stopped")}>
         {reach.isPending ? null : reach.error ? (
           <p className="mt-4 text-muted-foreground text-sm">
             {reach.error.message}
           </p>
         ) : reach.data.scanned === 0 ? (
           <p className="mt-4 text-muted-foreground text-sm">
-            No recorded actions yet. What this rule stops will show here once
-            Bots have acted.
+            {t(
+              "Aucune action enregistrée pour l’instant. Ce que cette règle arrête s’affichera ici dès que les collègues IA auront agi.",
+              "No recorded actions yet. What this rule stops will show here once Bots have acted.",
+            )}
           </p>
         ) : (
           <>
             <p className="mt-4 text-muted-foreground text-sm">
               {reach.data.wouldAllow === 0
-                ? `It stopped none of the last ${reach.data.scanned} recorded actions.`
-                : `It stopped ${reach.data.wouldAllow} of the last ${reach.data.scanned} recorded actions.`}
+                ? t(
+                    `Elle n’a arrêté aucune des ${reach.data.scanned} dernières actions enregistrées.`,
+                    `It stopped none of the last ${reach.data.scanned} recorded actions.`,
+                  )
+                : t(
+                    `Elle a arrêté ${reach.data.wouldAllow} des ${reach.data.scanned} dernières actions enregistrées.`,
+                    `It stopped ${reach.data.wouldAllow} of the last ${reach.data.scanned} recorded actions.`,
+                  )}
             </p>
             <DryRunChanges
               changes={reach.data.changes.filter(
                 (change) => change.would === "allowed",
               )}
               total={reach.data.wouldAllow}
-              verdict="Stopped"
+              verdict={t("Arrêtée", "Stopped")}
             />
           </>
         )}
       </PageSection>
 
       <PageSection
-        description="Bots can do this again from their next action."
-        title="Remove"
+        description={t(
+          "Les collègues IA pourront de nouveau le faire dès leur prochaine action.",
+          "Bots can do this again from their next action.",
+        )}
+        title={t("Retirer", "Remove")}
       >
         <Button
           className="mt-4"
           onClick={() => setRemoving(true)}
           variant="destructive"
         >
-          Remove rule
+          {t("Retirer la règle", "Remove rule")}
         </Button>
       </PageSection>
 
       <Dialog onOpenChange={setRemoving} open={removing}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Remove “{label.name}”?</DialogTitle>
+            <DialogTitle>
+              {t(`Retirer « ${label.name} » ?`, `Remove “${label.name}”?`)}
+            </DialogTitle>
             <DialogDescription>
-              Every Bot can do this again from its next action.
+              {t(
+                "Chaque collègue IA pourra de nouveau le faire dès sa prochaine action.",
+                "Every Bot can do this again from its next action.",
+              )}
             </DialogDescription>
           </DialogHeader>
           {savePolicy.error ? (
@@ -188,7 +213,7 @@ function RuleDetail({ policy, rule }: { policy: ActionPolicy; rule: string }) {
               size="sm"
               variant="ghost"
             >
-              Cancel
+              {t("Annuler", "Cancel")}
             </Button>
             <Button
               disabled={savePolicy.isPending}
@@ -196,7 +221,9 @@ function RuleDetail({ policy, rule }: { policy: ActionPolicy; rule: string }) {
               size="sm"
               variant="destructive"
             >
-              {savePolicy.isPending ? "Removing…" : "Remove"}
+              {savePolicy.isPending
+                ? t("Retrait…", "Removing…")
+                : t("Retirer", "Remove")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -285,10 +312,12 @@ function RuleEditor({ policy, rule }: { policy: ActionPolicy; rule: string }) {
           changed ? (
             <>
               <Button onClick={reset} type="button" variant="outline">
-                Cancel
+                {t("Annuler", "Cancel")}
               </Button>
               <Button disabled={!ready || savePolicy.isPending} type="submit">
-                {savePolicy.isPending ? "Saving…" : "Save rule"}
+                {savePolicy.isPending
+                  ? t("Enregistrement…", "Saving…")
+                  : t("Enregistrer la règle", "Save rule")}
               </Button>
             </>
           ) : undefined
@@ -297,7 +326,9 @@ function RuleEditor({ policy, rule }: { policy: ActionPolicy; rule: string }) {
         <FieldGroup>
           <DescribeRule onWritten={takeWritten} />
           <Field>
-            <FieldLabel htmlFor="rule-expression">Rule</FieldLabel>
+            <FieldLabel htmlFor="rule-expression">
+              {t("Règle", "Rule")}
+            </FieldLabel>
             <Textarea
               autoCapitalize="off"
               autoCorrect="off"
@@ -309,7 +340,10 @@ function RuleEditor({ policy, rule }: { policy: ActionPolicy; rule: string }) {
             />
             {duplicate ? (
               <p className="text-destructive text-sm">
-                This rule is already in place.
+                {t(
+                  "Cette règle est déjà en place.",
+                  "This rule is already in place.",
+                )}
               </p>
             ) : null}
             {written ? <RuleReading rule={draft} written={written} /> : null}

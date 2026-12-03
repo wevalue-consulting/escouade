@@ -16,6 +16,7 @@ import {
 import { useComputerControl } from "@/lib/computers/use-control";
 import { useConversation } from "@/lib/copilot/conversation";
 import { useToolPlace } from "@/lib/copilot/tool-place";
+import { t } from "@/lib/i18n";
 import { ComputerView } from "./computer-view";
 
 /**
@@ -61,21 +62,40 @@ function endedAs(outcome: HelpOutcome): {
   detail?: string;
 } {
   if (outcome.handoffStatus === "completed")
-    return { title: "Taken over and handed back", done: true };
-  if (outcome.stopped) return { title: "Stopped waiting for you", done: false };
+    return {
+      title: t("Main prise puis rendue", "Taken over and handed back"),
+      done: true,
+    };
+  if (outcome.stopped)
+    return {
+      title: t("N'attend plus votre aide", "Stopped waiting for you"),
+      done: false,
+    };
   switch (outcome.handoffStatus) {
     case "cancelled":
-      return { title: "Nobody took over", done: false };
+      return {
+        title: t("Personne n'a pris la main", "Nobody took over"),
+        done: false,
+      };
     case "expired":
-      return { title: "Nobody took over in time", done: false };
+      return {
+        title: t(
+          "Personne n'a pris la main à temps",
+          "Nobody took over in time",
+        ),
+        done: false,
+      };
     case "interrupted":
       return {
-        title: "The computer stopped before this was done",
+        title: t(
+          "L'ordinateur du collègue IA s'est arrêté avant la fin",
+          "The computer stopped before this was done",
+        ),
         done: false,
       };
     default:
       return {
-        title: "Couldn't wait for you",
+        title: t("Impossible de vous attendre", "Couldn't wait for you"),
         done: false,
         ...(outcome.reason ? { detail: outcome.reason } : {}),
       };
@@ -120,7 +140,10 @@ export function HelpRequestCard({
     );
 
   const ended = handedBackHere
-    ? { title: "Taken over and handed back", done: true }
+    ? {
+        title: t("Main prise puis rendue", "Taken over and handed back"),
+        done: true,
+      }
     : endedAs(outcome ?? {});
   /*
    * The Bot's turn ended on the hand-back without a word. Its tool result asks it to say what it does next, and it
@@ -160,22 +183,37 @@ export function HelpRequestCard({
                 aria-hidden="true"
                 className="mr-1 inline size-3.5 align-[-2px]"
               />
-              The Bot asked: “{asked}”
+              {t("Le collègue IA a demandé : « ", "The Bot asked: “")}
+              {asked}
+              {t(" »", "”")}
             </>
           ) : (
-            "The Bot asked you to take over its browser."
+            t(
+              "Le collègue IA vous a demandé de prendre la main sur son navigateur.",
+              "The Bot asked you to take over its browser.",
+            )
           )}
           {ended.detail ? ` ${ended.detail}` : null}
-          {handedBackHere ? " The Bot is carrying on." : null}
+          {handedBackHere
+            ? t(" Le collègue IA continue.", " The Bot is carrying on.")
+            : null}
           {silent
-            ? " The Bot stopped here without saying what it does next."
+            ? t(
+                " Le collègue IA s'est arrêté ici sans dire ce qu'il fait ensuite.",
+                " The Bot stopped here without saying what it does next.",
+              )
             : null}
         </ItemDescription>
       </ItemContent>
       {silent ? (
         <ItemActions>
-          <Button onClick={() => ask?.("Please carry on.")} size="sm">
-            Carry on
+          <Button
+            onClick={() =>
+              ask?.(t("Continuez, s'il vous plaît.", "Please carry on."))
+            }
+            size="sm"
+          >
+            {t("Continuer", "Carry on")}
           </Button>
         </ItemActions>
       ) : null}

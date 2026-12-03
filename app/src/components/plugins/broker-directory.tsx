@@ -25,7 +25,13 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { intlLocale, t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
+import {
+  type DirectoryAppState,
+  directoryAppState,
+  directoryConnect,
+} from "@/lib/plugins/directory-state";
 import {
   consentBreadth,
   coverageWarning,
@@ -42,11 +48,6 @@ import {
   type PluginsProvider,
   providerVocabulary,
 } from "@/lib/plugins/provider-vocabulary";
-import {
-  type DirectoryAppState,
-  directoryAppState,
-  directoryConnect,
-} from "@/lib/plugins/directory-state";
 import {
   type ComposioApp,
   composioAppsQueryOptions,
@@ -260,7 +261,7 @@ export function BrokerDirectory({ provider }: { provider: PluginsProvider }) {
     >
       <PageSection
         description={directoryDescriptions(paths.edition).search}
-        title="Apps"
+        title={t("Applications", "Apps")}
       >
         {enableError || tabError ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
@@ -269,10 +270,13 @@ export function BrokerDirectory({ provider }: { provider: PluginsProvider }) {
         ) : null}
 
         <Input
-          aria-label="Search apps"
+          aria-label={t("Rechercher des applications", "Search apps")}
           className="mt-4"
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search by app name"
+          placeholder={t(
+            "Rechercher par nom d'application",
+            "Search by app name",
+          )}
           value={search}
         />
 
@@ -282,7 +286,11 @@ export function BrokerDirectory({ provider }: { provider: PluginsProvider }) {
          * nothing on it. They assert nothing, so no sentence claims anything mid-fetch.
          */}
         {apps.isPending ? (
-          <div aria-busy="true" aria-label="Loading apps" role="status">
+          <div
+            aria-busy="true"
+            aria-label={t("Chargement des applications", "Loading apps")}
+            role="status"
+          >
             <PageRows>
               {LOADING_ROWS.map((key, index) => (
                 <React.Fragment key={key}>
@@ -313,19 +321,35 @@ export function BrokerDirectory({ provider }: { provider: PluginsProvider }) {
         ) : listed.length === 0 ? (
           <PageEmpty
             icon={query ? IconSearch : IconPlug}
-            title={query ? "No matches" : "No apps"}
+            title={
+              query
+                ? t("Aucun résultat", "No matches")
+                : t("Aucune application", "No apps")
+            }
           >
             {query
-              ? `No app matches "${query}".`
-              : "No apps to show yet. Reload the page to try again."}
+              ? t(
+                  `Aucune application ne correspond à « ${query} ».`,
+                  `No app matches "${query}".`,
+                )
+              : t(
+                  "Aucune application à afficher pour l'instant. Rechargez la page pour réessayer.",
+                  "No apps to show yet. Reload the page to try again.",
+                )}
           </PageEmpty>
         ) : (
           <>
             {/* How many there are, before the list: with no search, this is the whole directory. */}
             <p className="mt-4 text-muted-foreground text-xs">
               {query
-                ? `${listed.length.toLocaleString()} ${listed.length === 1 ? "match" : "matches"}`
-                : `${listed.length.toLocaleString()} apps. Search by name to narrow them.`}
+                ? t(
+                    `${listed.length.toLocaleString(intlLocale())} ${listed.length < 2 ? "résultat" : "résultats"}`,
+                    `${listed.length.toLocaleString(intlLocale())} ${listed.length === 1 ? "match" : "matches"}`,
+                  )
+                : t(
+                    `${listed.length.toLocaleString(intlLocale())} applications. Recherchez par nom pour affiner.`,
+                    `${listed.length.toLocaleString(intlLocale())} apps. Search by name to narrow them.`,
+                  )}
             </p>
             <PageRows className="mt-2">
               {listed.map((entry, index) => {
@@ -363,7 +387,10 @@ export function BrokerDirectory({ provider }: { provider: PluginsProvider }) {
                         {/* The size of the decision, stated before it is made: an app is not one
                           tool, and "167 actions" is what says so. */}
                         <span className="text-muted-foreground text-xs">
-                          {entry.actionCount} actions
+                          {t(
+                            `${entry.actionCount} actions`,
+                            `${entry.actionCount} actions`,
+                          )}
                         </span>
                         {/*
                          * An app this deployment already has says where it stands rather than
@@ -378,7 +405,9 @@ export function BrokerDirectory({ provider }: { provider: PluginsProvider }) {
                             size="sm"
                             variant="outline"
                           >
-                            {isAdding ? "Adding…" : "Add"}
+                            {isAdding
+                              ? t("Ajout…", "Adding…")
+                              : t("Ajouter", "Add")}
                           </Button>
                         ) : (
                           <DirectoryRowState
@@ -488,7 +517,11 @@ function DirectoryRowState({
 }) {
   if (state.kind === "loading") return null;
   if (state.kind === "added")
-    return <span className="text-muted-foreground text-xs">Added</span>;
+    return (
+      <span className="text-muted-foreground text-xs">
+        {t("Ajoutée", "Added")}
+      </span>
+    );
   if (state.kind === "connected")
     return (
       <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
@@ -497,7 +530,7 @@ function DirectoryRowState({
           aria-hidden="true"
           className="size-1.5 rounded-full bg-emerald-500"
         />
-        Connected
+        {t("Connectée", "Connected")}
       </span>
     );
   return (
@@ -506,30 +539,36 @@ function DirectoryRowState({
         className="text-muted-foreground text-xs"
         data-testid="directory-not-connected"
       >
-        {personal ? "Not connected" : "Added, not connected"}
+        {personal
+          ? t("Non connectée", "Not connected")
+          : t("Ajoutée, non connectée", "Added, not connected")}
       </span>
       {connectLink ? (
         <Button
           render={<Link {...connectLink} />}
-          aria-label={`Connect ${name}`}
+          aria-label={t(`Connecter ${name}`, `Connect ${name}`)}
           size="sm"
           variant="outline"
         >
-          Connect
+          {t("Connecter", "Connect")}
         </Button>
       ) : (
         <Button
-          aria-label={opening || waiting ? undefined : `Connect ${name}`}
+          aria-label={
+            opening || waiting
+              ? undefined
+              : t(`Connecter ${name}`, `Connect ${name}`)
+          }
           disabled={opening}
           onClick={onConnect}
           size="sm"
           variant="outline"
         >
           {waiting
-            ? `Waiting for ${name}…`
+            ? t(`En attente de ${name}…`, `Waiting for ${name}…`)
             : opening
-              ? "Opening sign-in…"
-              : "Connect"}
+              ? t("Ouverture de la connexion…", "Opening sign-in…")
+              : t("Connecter", "Connect")}
         </Button>
       )}
     </>
@@ -541,14 +580,14 @@ function SignInNote({ name, tab }: { name: string; tab: ConnectInNewTab }) {
   if (tab.blockedUrl)
     return (
       <p className="text-xs" role="status">
-        This browser blocked the tab.{" "}
+        {t("Ce navigateur a bloqué l'onglet.", "This browser blocked the tab.")}{" "}
         <a
           className="underline underline-offset-2"
           href={tab.blockedUrl}
           rel="noreferrer"
           target="_blank"
         >
-          Open {name}'s sign-in
+          {t(`Ouvrir la connexion à ${name}`, `Open ${name}'s sign-in`)}
         </a>
         .
       </p>
@@ -556,7 +595,10 @@ function SignInNote({ name, tab }: { name: string; tab: ConnectInNewTab }) {
   if (tab.waiting)
     return (
       <p className="text-muted-foreground text-xs" role="status">
-        Finish signing in to {name} in the tab that opened.
+        {t(
+          `Terminez la connexion à ${name} dans l'onglet qui s'est ouvert.`,
+          `Finish signing in to ${name} in the tab that opened.`,
+        )}
       </p>
     );
   return null;

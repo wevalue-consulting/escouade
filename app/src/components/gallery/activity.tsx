@@ -7,6 +7,7 @@ import { callComponentFunction } from "@/lib/components/queries";
 import { useActiveBotId } from "@/lib/copilot/active-bot";
 import { useConversation } from "@/lib/copilot/conversation";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
+import { intlLocale, t } from "@/lib/i18n";
 import { keyedLookup } from "@/lib/lookup";
 import { FailedCard, UNREADABLE } from "./failed";
 import { GalleryFrame } from "./frame";
@@ -18,7 +19,7 @@ import { GalleryDecidedContext, GalleryStreamingContext } from "./streaming";
  * from the deployment.
  */
 
-const TITLE = "Activity report";
+const TITLE = t("Rapport d'activité", "Activity report");
 
 export const ActivityReportProps = z.object({
   report: z
@@ -101,7 +102,12 @@ export function ActivityReportCard({
           : {
               status: "refused",
               reason:
-                result.reason ?? result.error ?? "Couldn't read that data.",
+                result.reason ??
+                result.error ??
+                t(
+                  "Impossible de lire ces données.",
+                  "Couldn't read that data.",
+                ),
             },
       );
     });
@@ -118,24 +124,33 @@ export function ActivityReportCard({
   if (!functionName) {
     if (!streaming) return <FailedCard reason={UNREADABLE} title={TITLE} />;
     return (
-      <GalleryFrame title="Report">
-        <p className="text-sm text-muted-foreground">Choosing a report…</p>
+      <GalleryFrame title={t("Rapport", "Report")}>
+        <p className="text-sm text-muted-foreground">
+          {t("Choix du rapport…", "Choosing a report…")}
+        </p>
       </GalleryFrame>
     );
   }
 
   if (state.status === "reading") {
     return (
-      <GalleryFrame caption="Reading from OpenBot" title={title ?? "Report"}>
-        <p className="text-sm text-muted-foreground">Reading…</p>
+      <GalleryFrame
+        caption={t("Lecture dans Escouade", "Reading from OpenBot")}
+        title={title ?? t("Rapport", "Report")}
+      >
+        <p className="text-sm text-muted-foreground">
+          {t("Lecture…", "Reading…")}
+        </p>
       </GalleryFrame>
     );
   }
 
   if (state.status === "refused") {
     return (
-      <GalleryFrame title={title ?? "Report"}>
-        <p className="text-sm text-destructive">Not shown</p>
+      <GalleryFrame title={title ?? t("Rapport", "Report")}>
+        <p className="text-sm text-destructive">
+          {t("Non affiché", "Not shown")}
+        </p>
         <p className="mt-1 text-sm text-foreground/80">{state.reason}</p>
       </GalleryFrame>
     );
@@ -170,9 +185,14 @@ function ActivityChart({
   const rows = data?.rows ?? [];
   if (rows.length === 0) {
     return (
-      <GalleryFrame title={title ?? "Bot activity"}>
+      <GalleryFrame
+        title={title ?? t("Activité des collègues IA", "Bot activity")}
+      >
         <p className="text-sm text-muted-foreground">
-          No Bot has done anything in the last {data?.days ?? 7} days.
+          {t(
+            `Aucun collègue IA n'a rien fait ces ${data?.days ?? 7} derniers jours.`,
+            `No Bot has done anything in the last ${data?.days ?? 7} days.`,
+          )}
         </p>
       </GalleryFrame>
     );
@@ -188,18 +208,24 @@ function ActivityChart({
           <Button
             onClick={() =>
               ask(
-                `What has ${nameFor(busiest.bot) || busiest.bot} actually been doing? Look at the audit trail and summarise it.`,
+                t(
+                  `Qu'a vraiment fait ${nameFor(busiest.bot) || busiest.bot} ? Consultez le registre d'audit et résumez-le.`,
+                  `What has ${nameFor(busiest.bot) || busiest.bot} actually been doing? Look at the audit trail and summarise it.`,
+                ),
               )
             }
             size="sm"
             variant="outline"
           >
-            Ask about the busiest
+            {t("Interroger sur le plus actif", "Ask about the busiest")}
           </Button>
         ) : undefined
       }
-      caption={`Counted from OpenBot's audit trail, last ${data.days} days`}
-      title={title ?? "Bot activity"}
+      caption={t(
+        `Compté dans le registre d'audit d'Escouade, ${data.days} derniers jours`,
+        `Counted from OpenBot's audit trail, last ${data.days} days`,
+      )}
+      title={title ?? t("Activité des collègues IA", "Bot activity")}
     >
       <ul className="flex flex-col gap-2">
         {rows.map((row, index) => (
@@ -240,9 +266,9 @@ function RefusalList({
   const rows = data?.rows ?? [];
   if (rows.length === 0) {
     return (
-      <GalleryFrame title={title ?? "Recent refusals"}>
+      <GalleryFrame title={title ?? t("Refus récents", "Recent refusals")}>
         <p className="text-sm text-muted-foreground">
-          OpenBot hasn't refused anything.
+          {t("Escouade n'a rien refusé.", "OpenBot hasn't refused anything.")}
         </p>
       </GalleryFrame>
     );
@@ -255,18 +281,24 @@ function RefusalList({
           <Button
             onClick={() =>
               ask(
-                "Explain the most recent refusal in that list, and what would have to change for it to be allowed.",
+                t(
+                  "Expliquez le refus le plus récent de cette liste, et ce qu'il faudrait changer pour qu'il soit autorisé.",
+                  "Explain the most recent refusal in that list, and what would have to change for it to be allowed.",
+                ),
               )
             }
             size="sm"
             variant="outline"
           >
-            Explain the latest
+            {t("Expliquer le dernier", "Explain the latest")}
           </Button>
         ) : undefined
       }
-      caption="Read from OpenBot's audit trail"
-      title={title ?? "Recent refusals"}
+      caption={t(
+        "Lu dans le registre d'audit d'Escouade",
+        "Read from OpenBot's audit trail",
+      )}
+      title={title ?? t("Refus récents", "Recent refusals")}
     >
       <ul className="flex flex-col gap-2">
         {rows.map((row) => (
@@ -280,7 +312,7 @@ function RefusalList({
                 </span>
               ) : null}
               <span className="ml-auto text-xs text-muted-foreground">
-                {new Date(row.at).toLocaleString()}
+                {new Date(row.at).toLocaleString(intlLocale())}
               </span>
             </div>
             {row.reason ? (
@@ -304,8 +336,10 @@ export const GALLERY: GalleryComponent[] = [
     name: "showActivityReport",
     title: TITLE,
     kind: "card",
-    summary:
+    summary: t(
+      "Montre ce qu'ont fait vos collègues IA et ce qui a été refusé, d'après les registres d'Escouade.",
       "Shows what your Bots have been doing and what was refused, read from OpenBot's own records.",
+    ),
     description:
       "Show what this deployment has actually been doing, read from its own records rather than from anything you know. Use for 'what have the Bots been up to' and 'what has been refused'. You choose the report and the period; the figures are read for you and you will not see them.",
     parameters: ActivityReportProps,

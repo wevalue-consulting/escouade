@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 // This import closes a cycle: `./provider-vocabulary` imports `pluginsProvider` from this file.
 // It is safe for one reason, and the reason is the rule. Both live bindings that cross it —
 // `directoryReadFailure` here, `pluginsProvider` there — are `export function` declarations,
@@ -478,7 +479,10 @@ export function connectionsQueryOptions() {
     queryKey: pluginKeys.connections(),
     queryFn: async (): Promise<PluginConnections> => {
       const response = await client("/api/plugins/connections", {
-        fallback: "Couldn't load your connections.",
+        fallback: t(
+          "Impossible de charger vos connexions.",
+          "Couldn't load your connections.",
+        ),
       });
       return response.json();
     },
@@ -501,7 +505,10 @@ export function connectionSiblingsQueryOptions(serverId: string) {
       const response = await client(
         `/api/plugins/servers/${encodeURIComponent(serverId)}/connection/siblings`,
         {
-          fallback: "Couldn't read which other apps share this connection.",
+          fallback: t(
+            "Impossible de savoir quelles autres applications partagent cette connexion.",
+            "Couldn't read which other apps share this connection.",
+          ),
         },
       );
       const body: Partial<ConnectionSiblings> = await response.json();
@@ -525,7 +532,10 @@ export function pluginsPageQueryOptions() {
     queryKey: pluginKeys.page(),
     queryFn: async (): Promise<PluginsPage> => {
       const response = await client("/api/plugins", {
-        fallback: "Couldn't load your apps. Reload the page.",
+        fallback: t(
+          "Impossible de charger vos applications. Rechargez la page.",
+          "Couldn't load your apps. Reload the page.",
+        ),
       });
       return response.json();
     },
@@ -565,7 +575,12 @@ export function agentPluginsQueryOptions(agentId: string) {
     queryFn: async (): Promise<GrantedPlugins> => {
       const response = await client(
         `/api/plugins/for/${encodeURIComponent(agentId)}`,
-        { fallback: "Couldn't load this Bot's apps." },
+        {
+          fallback: t(
+            "Impossible de charger les applications de ce collègue IA.",
+            "Couldn't load this Bot's apps.",
+          ),
+        },
       );
       return response.json();
     },
@@ -601,7 +616,12 @@ export function brokeredAccountsQueryOptions(serverId: string) {
     queryFn: async (): Promise<BrokeredAccounts> => {
       const response = await client(
         `/api/plugins/servers/${encodeURIComponent(serverId)}/accounts`,
-        { fallback: "Couldn't list your accounts. Reload the page." },
+        {
+          fallback: t(
+            "Impossible de lister vos comptes. Rechargez la page.",
+            "Couldn't list your accounts. Reload the page.",
+          ),
+        },
       );
       const body: Partial<BrokeredAccounts> = await response.json();
       return {

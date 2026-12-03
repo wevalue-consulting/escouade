@@ -13,6 +13,7 @@ import {
   type HandoffAgent,
   resumeHandoffTask,
 } from "@/lib/copilot/handoff-resume";
+import { t } from "@/lib/i18n";
 
 /** SDK reconnect replays human-in-the-loop tools only; ordinary frontend handlers need this action. */
 export function HandoffResumeNotice({
@@ -94,7 +95,9 @@ export function HandoffResumeNotice({
       await resumeHandoffTask(botId, pending, agent, run, abort.signal);
     } catch (error) {
       setProblem(
-        error instanceof Error ? error.message : "Couldn't resume the task.",
+        error instanceof Error
+          ? error.message
+          : t("Impossible de reprendre la tâche.", "Couldn't resume the task."),
       );
     } finally {
       setBusy(false);
@@ -110,8 +113,14 @@ export function HandoffResumeNotice({
       <span>
         {problem ??
           (busy
-            ? "Waiting for this browser handoff to finish."
-            : "A browser task is paused in this conversation.")}
+            ? t(
+                "En attente de la fin de ce passage de relais dans le navigateur.",
+                "Waiting for this browser handoff to finish.",
+              )
+            : t(
+                "Une tâche dans le navigateur est en pause dans cette conversation.",
+                "A browser task is paused in this conversation.",
+              ))}
       </span>
       {busy ? (
         <button
@@ -119,7 +128,7 @@ export function HandoffResumeNotice({
           className="underline"
           onClick={() => controller.current?.abort()}
         >
-          Stop waiting
+          {t("Ne plus attendre", "Stop waiting")}
         </button>
       ) : (
         <button
@@ -128,7 +137,7 @@ export function HandoffResumeNotice({
           disabled={!pending || agent.isRunning}
           onClick={() => void resume()}
         >
-          Resume task
+          {t("Reprendre la tâche", "Resume task")}
         </button>
       )}
     </div>

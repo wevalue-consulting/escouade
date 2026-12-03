@@ -14,6 +14,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { appConfig } from "@/lib/generated/application-config";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /**
@@ -119,7 +120,7 @@ export function OnboardingFrame({
         <div className="relative flex h-[68px] items-center justify-center px-[76px] lg:hidden">
           {index > 0 ? (
             <button
-              aria-label="Back"
+              aria-label={t("Retour", "Back")}
               className="bg-background/80 backdrop-blur absolute left-4 grid size-11 place-items-center rounded-full text-foreground ring-1 ring-border shadow-lg outline-none transition-transform focus-visible:ring-3 focus-visible:ring-ring active:scale-95 motion-reduce:transition-none"
               data-onboarding-back="phone"
               onClick={onBack}
@@ -202,7 +203,7 @@ export function OnboardingFrame({
                 type="button"
               >
                 <IconChevronLeft className="size-4" />
-                Back
+                {t("Retour", "Back")}
               </button>
             ) : null}
             {primary ? (
@@ -294,14 +295,17 @@ function StepMenu({
         )}
         data-onboarding-steps=""
       >
-        Step {index + 1} of {titles.length}
+        {t(
+          `Étape ${index + 1} sur ${titles.length}`,
+          `Step ${index + 1} of ${titles.length}`,
+        )}
         <IconChevronDown aria-hidden className="size-3.5" />
       </PopoverTrigger>
       <PopoverContent align="end" className="w-88 gap-1 p-1.5">
         <PopoverTitle className="text-xs px-2 pt-1 text-muted-foreground">
-          Steps
+          {t("Étapes", "Steps")}
         </PopoverTitle>
-        <nav aria-label="Onboarding steps">
+        <nav aria-label={t("Étapes de la prise en main", "Onboarding steps")}>
           <ol className="flex flex-col">
             {titles.map((title, at) => {
               const current = at === index;
@@ -330,9 +334,11 @@ function StepMenu({
                     <BrandName>{title}</BrandName>
                   </span>
                   {done ? (
-                    <span className="sr-only">, done</span>
+                    <span className="sr-only">{t(", terminée", ", done")}</span>
                   ) : !current && !pickable ? (
-                    <span className="sr-only">, not yet available</span>
+                    <span className="sr-only">
+                      {t(", pas encore disponible", ", not yet available")}
+                    </span>
                   ) : null}
                 </>
               );
@@ -387,11 +393,14 @@ function StepMenu({
 export function StepDashes({ index, total }: { index: number; total: number }) {
   return (
     <div
-      aria-label="Onboarding progress"
+      aria-label={t("Progression de la prise en main", "Onboarding progress")}
       aria-valuemax={total}
       aria-valuemin={1}
       aria-valuenow={index + 1}
-      aria-valuetext={`Step ${index + 1} of ${total}`}
+      aria-valuetext={t(
+        `Étape ${index + 1} sur ${total}`,
+        `Step ${index + 1} of ${total}`,
+      )}
       className="flex w-full min-w-0 max-w-[228px] items-center gap-[6px]"
       role="progressbar"
     >

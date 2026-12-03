@@ -1,5 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useEffect, useState } from "react";
+import { t } from "@/lib/i18n";
 import { DEMO_BEAT_MS } from "../demo-stage";
 import { ComputerDemo } from "./computer-demo";
 import { TeamDemo } from "./team-demo";
@@ -12,8 +13,10 @@ type Scene = { id: string; caption: string; draw: () => ReactNode };
 
 const ASK: Scene = {
   id: "welcome",
-  caption:
+  caption: t(
+    "Demandez avec vos mots. Un collègue IA fait le travail et vous prévient quand c'est fini.",
     "Ask in plain words. A Bot does the work and tells you when it's done.",
+  ),
   draw: () => <WelcomeDemo />,
 };
 /*
@@ -23,12 +26,18 @@ const ASK: Scene = {
  */
 const COMPUTER: Scene = {
   id: "computer",
-  caption: "Bots use a browser and files of their own, apart from yours.",
+  caption: t(
+    "Les collègues IA ont leur propre navigateur et leurs propres fichiers, séparés des vôtres.",
+    "Bots use a browser and files of their own, apart from yours.",
+  ),
   draw: () => <ComputerDemo />,
 };
 const TEAM: Scene = {
   id: "team",
-  caption: "Pick a Bot for the job, or make your own.",
+  caption: t(
+    "Choisissez un collègue IA pour la tâche, ou créez le vôtre.",
+    "Pick a Bot for the job, or make your own.",
+  ),
   draw: () => <TeamDemo />,
 };
 

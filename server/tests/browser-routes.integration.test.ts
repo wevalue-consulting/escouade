@@ -59,7 +59,7 @@ import {
   type ComputerProvider,
   createSharedComputerProvider,
 } from "../src/computer/provider";
-import { loadConfig } from "../src/config";
+import { loadConfig, requireIntelligence } from "../src/config";
 import { decryptSecret } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { users } from "../src/db/schema/core";
@@ -482,7 +482,7 @@ function build(
     native: config.browser !== undefined,
     allowPrivateHosts: false,
     openbotUrls: [config.publicUrl, config.appUrl],
-    gatewayUrl: config.runtime.intelligence.gatewayWsUrl,
+    gatewayUrl: requireIntelligence(config.runtime).gatewayWsUrl,
   });
   const provider = withPolicyPushOnWake(
     withPersonBrowsers(

@@ -3,6 +3,7 @@ import { PageShell } from "@/components/layout/page-shell";
 import { SetupChecklist } from "@/components/setup/setup-checklist";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 import { mayOpenSetup } from "@/lib/setup/queries";
 
 /**
@@ -30,8 +31,11 @@ function SetupSettingsPage() {
   const navigate = useNavigate();
   return (
     <PageShell
-      description="See what's ready and what still needs setting up. After you change a setting and restart OpenBot, check again here."
-      title="Setup"
+      description={t(
+        "Voyez ce qui est prêt et ce qui reste à configurer. Après avoir changé un réglage et redémarré Escouade, revenez vérifier ici.",
+        "See what's ready and what still needs setting up. After you change a setting and restart OpenBot, check again here.",
+      )}
+      title={t("Configuration", "Setup")}
     >
       <SetupChecklist openPage={(target) => navigate({ to: target.path })} />
     </PageShell>

@@ -8,6 +8,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { t } from "@/lib/i18n";
 import {
   requestNotificationPermission,
   useNotificationPermission,
@@ -58,7 +59,10 @@ export function NotifyPrompt() {
       </ItemMedia>
       <ItemContent>
         <ItemTitle className="text-pretty">
-          Get notified when your Bot finishes or needs your approval.
+          {t(
+            "Soyez prévenu quand votre collègue IA termine ou attend votre validation.",
+            "Get notified when your Bot finishes or needs your approval.",
+          )}
         </ItemTitle>
       </ItemContent>
       <ItemActions>
@@ -70,7 +74,7 @@ export function NotifyPrompt() {
           size="sm"
           variant="ghost"
         >
-          Not now
+          {t("Plus tard", "Not now")}
         </Button>
         <Button
           onClick={() => {
@@ -81,7 +85,7 @@ export function NotifyPrompt() {
           size="sm"
           variant="outline"
         >
-          Enable notifications
+          {t("Activer les notifications", "Enable notifications")}
         </Button>
       </ItemActions>
     </Item>

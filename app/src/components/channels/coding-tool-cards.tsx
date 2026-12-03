@@ -11,10 +11,11 @@ import {
 } from "@tabler/icons-react";
 import { structuredPatch } from "diff";
 import { type ReactNode, useState } from "react";
-import { byPosition } from "@/components/gallery/positions";
 import { Badge, GalleryFrame } from "@/components/gallery/frame";
+import { byPosition } from "@/components/gallery/positions";
 import { Button } from "@/components/ui/button";
 import type { Look } from "@/lib/copilot/coding-calls";
+import { plural, t } from "@/lib/i18n";
 import { asText, flaggedFailure } from "@/lib/plugins/tool-result";
 import { cn } from "@/lib/utils";
 import { ToolLine } from "./tool-line";
@@ -75,8 +76,15 @@ function linesOf(text: string): string[] {
   return trimmed ? trimmed.split("\n") : [];
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
+/** Le nombre et son nom accordé, en français ou en anglais : « 3 lignes », "3 lines". */
+function counted(
+  count: number,
+  one: string,
+  many: string,
+  enOne: string,
+  enMany: string,
+): string {
+  return `${count} ${plural(count, one, many, enOne, enMany)}`;
 }
 
 /** The name of the file, which is what a person scans for; the whole path is its tooltip. */
@@ -141,15 +149,18 @@ function OutcomeStatus({
   if (outcome.state === "stopped")
     return (
       <span className="shrink-0 text-xs text-muted-foreground">
-        Not completed
+        {t("Non terminé", "Not completed")}
       </span>
     );
   if (outcome.state === "failed")
     return (
       <span className="shrink-0 text-xs text-amber-600 dark:text-amber-500">
         {outcome.exitCode === undefined
-          ? "Didn't work"
-          : `Exit code ${outcome.exitCode}`}
+          ? t("Sans succès", "Didn't work")
+          : t(
+              `Code de sortie ${outcome.exitCode}`,
+              `Exit code ${outcome.exitCode}`,
+            )}
       </span>
     );
   return null;
@@ -183,8 +194,11 @@ function Folded({
         >
           {open ? <IconChevronUp /> : <IconChevronDown />}
           {open
-            ? "Show less"
-            : `Show ${plural(total - limit, "more line", "more lines")}`}
+            ? t("Afficher moins", "Show less")
+            : t(
+                `Afficher ${counted(total - limit, "ligne de plus", "lignes de plus", "more line", "more lines")}`,
+                `Show ${counted(total - limit, "ligne de plus", "lignes de plus", "more line", "more lines")}`,
+              )}
         </Button>
       ) : null}
     </>
@@ -204,9 +218,11 @@ export function CommandCard({
   const lines = linesOf(outcome.text);
   return (
     <CodingFrame
-      aside={<OutcomeStatus outcome={outcome} running="Running" />}
+      aside={
+        <OutcomeStatus outcome={outcome} running={t("En cours", "Running")} />
+      }
       icon={<IconTerminal2 className="size-4" />}
-      label="Ran a command"
+      label={t("A exécuté une commande", "Ran a command")}
       title={<span title={command}>{command}</span>}
     >
       {lines.length ? (
@@ -313,12 +329,20 @@ export function DiffCard({
           ) : null}
           <OutcomeStatus
             outcome={outcome}
-            running={kind === "write" ? "Writing" : "Editing"}
+            running={
+              kind === "write"
+                ? t("Écriture", "Writing")
+                : t("Modification", "Editing")
+            }
           />
         </>
       }
       icon={<Icon className="size-4" />}
-      label={kind === "write" ? "Wrote a file" : "Edited a file"}
+      label={
+        kind === "write"
+          ? t("A écrit un fichier", "Wrote a file")
+          : t("A modifié un fichier", "Edited a file")
+      }
       title={<span title={path}>{fileName(path)}</span>}
     >
       {rows.length ? (
@@ -357,7 +381,9 @@ export function DiffCard({
                       <span className="flex-1 whitespace-pre pr-3">
                         {row.kind === "same" ? null : (
                           <span className="sr-only">
-                            {row.kind === "add" ? "Added: " : "Removed: "}
+                            {row.kind === "add"
+                              ? t("Ajouté : ", "Added: ")
+                              : t("Retiré : ", "Removed: ")}
                           </span>
                         )}
                         {row.text || " "}
@@ -381,9 +407,9 @@ type Todo = {
 };
 
 const TODO_STATES = {
-  completed: "Done",
-  in_progress: "In progress",
-  pending: "Not started",
+  completed: () => t("Terminé", "Done"),
+  in_progress: () => t("En cours", "In progress"),
+  pending: () => t("Pas commencé", "Not started"),
 } as const;
 
 /**
@@ -400,10 +426,10 @@ export function TodoCard({ todos }: { todos: readonly Todo[] }) {
             done === todos.length && todos.length > 0 ? "positive" : "neutral"
           }
         >
-          {done} of {todos.length}
+          {t(`${done} sur ${todos.length}`, `${done} of ${todos.length}`)}
         </Badge>
       }
-      title="To-dos"
+      title={t("À faire", "To-dos")}
     >
       <ul className="space-y-2">
         {byPosition(todos).map(({ item: todo, key }) => {
@@ -437,7 +463,7 @@ export function TodoCard({ todos }: { todos: readonly Todo[] }) {
                 )}
               >
                 {todo.content}
-                <span className="sr-only">, {TODO_STATES[status]}</span>
+                <span className="sr-only">, {TODO_STATES[status]()}</span>
               </span>
             </li>
           );
@@ -502,8 +528,13 @@ function readWords(
 ): LookWords {
   const count = outcome.state === "done" ? numberedLines(outcome.text) : 0;
   return {
-    did: count ? `Read ${plural(count, "line", "lines")}` : "Read",
-    doing: "Reading",
+    did: count
+      ? t(
+          `${counted(count, "ligne lue", "lignes lues", "line", "lines")}`,
+          `Read ${counted(count, "ligne lue", "lignes lues", "line", "lines")}`,
+        )
+      : t("Lu", "Read"),
+    doing: t("Lecture", "Reading"),
     detail: fileName(path),
   };
 }
@@ -518,13 +549,15 @@ function grepFound(text: string, mode: GrepMode): string {
   const trimmed = text.trim();
   const files = mode === "files_with_matches";
   if (!trimmed || /^No (matches|files) found/.test(trimmed))
-    return files ? "Found no files" : "Found no matches";
+    return files
+      ? t("Aucun fichier trouvé", "Found no files")
+      : t("Aucune correspondance trouvée", "Found no matches");
   if (files) {
     const found = /^Found (\d+) files?/.exec(trimmed);
     const count = found
       ? Number(found[1])
       : trimmed.split("\n").filter(Boolean).length;
-    return `Found ${plural(count, "file", "files")}`;
+    return foundFiles(count);
   }
   const lines = trimmed.split("\n");
   const total = /Found (\d+) total occurrences?/.exec(trimmed);
@@ -539,7 +572,10 @@ function grepFound(text: string, mode: GrepMode): string {
       : lines.filter(
           (line) => line && line !== "--" && !line.startsWith("[Showing"),
         ).length;
-  return `Found ${plural(count, "match", "matches")}`;
+  return t(
+    `${counted(count, "correspondance trouvée", "correspondances trouvées", "match", "matches")}`,
+    `Found ${counted(count, "correspondance trouvée", "correspondances trouvées", "match", "matches")}`,
+  );
 }
 
 function grepWords(
@@ -553,12 +589,12 @@ function grepWords(
     did:
       outcome.state === "done"
         ? grepFound(outcome.text, mode ?? "files_with_matches")
-        : "Searched",
-    doing: "Searching",
+        : t("Recherche faite", "Searched"),
+    doing: t("Recherche", "Searching"),
     detail:
       pattern === undefined
         ? undefined
-        : `"${pattern}"${where ? ` in ${where}` : ""}`,
+        : `"${pattern}"${where ? t(` dans ${where}`, ` in ${where}`) : ""}`,
   };
 }
 
@@ -574,20 +610,38 @@ function globWords(
     did:
       outcome.state === "done"
         ? files
-          ? `Found ${plural(files, "file", "files")}`
-          : "Found no files"
-        : "Looked for files",
-    doing: "Looking for files",
+          ? foundFiles(files)
+          : t("Aucun fichier trouvé", "Found no files")
+        : t("Fichiers cherchés", "Looked for files"),
+    doing: t("Recherche de fichiers", "Looking for files"),
     detail: pattern,
   };
 }
 
 /** A shell command that only looked, named for what it did; the command is what it was done to. */
-const COMMAND_WORDS: Record<Look, { did: string; doing: string }> = {
-  file: { did: "Read", doing: "Reading" },
-  pattern: { did: "Searched", doing: "Searching" },
-  directory: { did: "Listed", doing: "Listing" },
-};
+function commandWords(look: Look): { did: string; doing: string } {
+  switch (look) {
+    case "file":
+      return { did: t("Lu", "Read"), doing: t("Lecture", "Reading") };
+    case "pattern":
+      return {
+        did: t("Recherche faite", "Searched"),
+        doing: t("Recherche", "Searching"),
+      };
+    case "directory":
+      return {
+        did: t("Listé", "Listed"),
+        doing: t("Liste en cours", "Listing"),
+      };
+  }
+}
+
+function foundFiles(count: number): string {
+  return t(
+    `${counted(count, "fichier trouvé", "fichiers trouvés", "file", "files")}`,
+    `Found ${counted(count, "fichier trouvé", "fichiers trouvés", "file", "files")}`,
+  );
+}
 
 /**
  * One read or search of a run Claude Code folds into a single line, as a step of that line: what it
@@ -613,7 +667,7 @@ export function lookStep(
           )
         : name === "Glob"
           ? globWords(string("pattern"), outcome)
-          : { ...COMMAND_WORDS[look], detail: string("command") };
+          : { ...commandWords(look), detail: string("command") };
   const settled = outcome.state === "done" || outcome.state === "failed";
   return {
     label: settled ? words.did : words.doing,

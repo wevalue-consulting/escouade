@@ -38,6 +38,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { setCapabilityMutationOptions } from "@/lib/enterprise/mutations";
 import type { EnterpriseOverview } from "@/lib/enterprise/queries";
+import { plural, t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import { ControlsSection } from "./controls-section";
 
@@ -73,7 +74,10 @@ export function CapabilitiesSection() {
                         <ItemDescription>
                           {effective
                             ? capability.description
-                            : "Off for everybody, unless a role or group turns it on."}
+                            : t(
+                                "Désactivé pour tout le monde, sauf si un rôle ou un groupe l'active.",
+                                "Off for everybody, unless a role or group turns it on.",
+                              )}
                         </ItemDescription>
                       </ItemContent>
                       <ItemActions>
@@ -104,11 +108,22 @@ export function CapabilitiesSection() {
                   <IconUsersGroup />
                 </ItemMedia>
                 <ItemContent>
-                  <ItemTitle>Role and group overrides</ItemTitle>
+                  <ItemTitle>
+                    {t(
+                      "Exceptions par rôle et par groupe",
+                      "Role and group overrides",
+                    )}
+                  </ItemTitle>
                   <ItemDescription>
                     {overrideCount === 0
-                      ? "None. Everybody gets the switches above"
-                      : `${overrideCount} set`}
+                      ? t(
+                          "Aucune. Les interrupteurs ci-dessus s'appliquent à tout le monde",
+                          "None. Everybody gets the switches above",
+                        )
+                      : t(
+                          `${overrideCount} ${plural(overrideCount, "définie", "définies")}`,
+                          `${overrideCount} set`,
+                        )}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
@@ -124,9 +139,14 @@ export function CapabilitiesSection() {
                   <IconSparkles />
                 </ItemMedia>
                 <ItemContent>
-                  <ItemTitle>Describe it in words</ItemTitle>
+                  <ItemTitle>
+                    {t("Le décrire en quelques mots", "Describe it in words")}
+                  </ItemTitle>
                   <ItemDescription>
-                    Say who may use what, and your model writes the changes.
+                    {t(
+                      "Dites qui peut utiliser quoi, et votre modèle écrit les changements.",
+                      "Say who may use what, and your model writes the changes.",
+                    )}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
@@ -159,12 +179,12 @@ function OverridesDialog({
 }) {
   const setCapability = useMutation(setCapabilityMutationOptions(queryClient));
   const scopes: { kind: "role" | "group"; id: string; label: string }[] = [
-    { kind: "role", id: "admin", label: "Admins" },
-    { kind: "role", id: "user", label: "Members" },
+    { kind: "role", id: "admin", label: t("Administrateurs", "Admins") },
+    { kind: "role", id: "user", label: t("Membres", "Members") },
     ...data.groups.map((group) => ({
       kind: "group" as const,
       id: group,
-      label: `Group: ${group}`,
+      label: t(`Groupe : ${group}`, `Group: ${group}`),
     })),
   ];
   const [scopeIndex, setScopeIndex] = useState(0);
@@ -174,14 +194,16 @@ function OverridesDialog({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Role and group overrides</DialogTitle>
+          <DialogTitle>
+            {t("Exceptions par rôle et par groupe", "Role and group overrides")}
+          </DialogTitle>
         </DialogHeader>
         <DialogBody className="mt-4 space-y-4 overflow-y-auto">
           <Select
             onValueChange={(value) => setScopeIndex(Number(value))}
             value={String(scopeIndex)}
           >
-            <SelectTrigger aria-label="Scope">
+            <SelectTrigger aria-label={t("Portée", "Scope")}>
               <SelectValue>{scope?.label}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -199,8 +221,14 @@ function OverridesDialog({
           </Select>
           <p className="text-muted-foreground text-xs">
             {scope?.kind === "group"
-              ? "A group can only add. Grant gives its members the capability even when the organization has it off."
-              : "A role's setting replaces the organization switch for everybody with that role."}
+              ? t(
+                  "Un groupe ne peut qu'ajouter. Accorder donne la capacité à ses membres même quand l'organisation l'a désactivée.",
+                  "A group can only add. Grant gives its members the capability even when the organization has it off.",
+                )
+              : t(
+                  "Le réglage d'un rôle remplace l'interrupteur de l'organisation pour tous ceux qui ont ce rôle.",
+                  "A role's setting replaces the organization switch for everybody with that role.",
+                )}
           </p>
           {scope
             ? data.capabilities.map((capability) => {
@@ -228,19 +256,28 @@ function OverridesDialog({
                       value={value}
                     >
                       <SelectTrigger
-                        aria-label={`${capability.title} for ${scope.label}`}
+                        aria-label={t(
+                          `${capability.title} pour ${scope.label}`,
+                          `${capability.title} for ${scope.label}`,
+                        )}
                         className="w-36"
                       >
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectGroup>
-                          <SelectItem value="inherit">Inherit</SelectItem>
+                          <SelectItem value="inherit">
+                            {t("Hériter", "Inherit")}
+                          </SelectItem>
                           <SelectItem value="on">
-                            {scope.kind === "group" ? "Grant" : "On"}
+                            {scope.kind === "group"
+                              ? t("Accorder", "Grant")
+                              : t("Activé", "On")}
                           </SelectItem>
                           {scope.kind === "role" ? (
-                            <SelectItem value="off">Off</SelectItem>
+                            <SelectItem value="off">
+                              {t("Désactivé", "Off")}
+                            </SelectItem>
                           ) : null}
                         </SelectGroup>
                       </SelectContent>
@@ -257,7 +294,7 @@ function OverridesDialog({
         </DialogBody>
         <DialogFooter className="mt-4">
           <Button onClick={() => onOpenChange(false)} size="sm" type="button">
-            Done
+            {t("Terminé", "Done")}
           </Button>
         </DialogFooter>
       </DialogContent>

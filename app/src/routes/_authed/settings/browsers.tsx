@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { PageShell } from "@/components/layout/page-shell";
 import { BrowserSections } from "@/components/settings/browsers/browser-sections";
 import { editionOf } from "@/lib/edition-guard";
+import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/settings/browsers")({
   // The edition decides where the disclosure says a recording goes, so it is read before the page draws.
@@ -15,8 +16,11 @@ export const Route = createFileRoute("/_authed/settings/browsers")({
 function BrowsersPage() {
   return (
     <PageShell
-      title="Browsers"
-      description="Connect the OpenBot Recorder in this browser to teach your Bots by doing a task yourself. What you record goes into your own Learning space."
+      title={t("Navigateurs", "Browsers")}
+      description={t(
+        "Connectez l'Enregistreur d'Escouade dans ce navigateur pour apprendre une tâche à vos collègues IA en la faisant vous-même. Ce que vous enregistrez va dans votre propre espace d'apprentissage.",
+        "Connect the OpenBot Recorder in this browser to teach your Bots by doing a task yourself. What you record goes into your own Learning space.",
+      )}
     >
       <BrowserSections />
     </PageShell>

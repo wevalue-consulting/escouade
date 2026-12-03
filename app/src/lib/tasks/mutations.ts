@@ -1,6 +1,7 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { type BotTask, taskKeys } from "./queries";
 
 /** A task's state moves the sidebar's badge as well as the lists, so both are read again. */
@@ -23,8 +24,14 @@ export const resolveTaskMutationOptions = (queryClient: QueryClient) =>
         {
           method: "POST",
           fallback: done
-            ? "Couldn't mark this task done. Try again."
-            : "Couldn't reopen this task. Try again.",
+            ? t(
+                "Impossible de marquer cette tâche comme terminée. Réessayez.",
+                "Couldn't mark this task done. Try again.",
+              )
+            : t(
+                "Impossible de rouvrir cette tâche. Réessayez.",
+                "Couldn't reopen this task. Try again.",
+              ),
         },
       ),
     onSuccess: () => invalidateTasks(queryClient),
@@ -39,7 +46,10 @@ export const tryTaskAgainMutationOptions = (queryClient: QueryClient) =>
     mutationFn: (id: string) =>
       client<BotTask>(`${taskPath(id)}/again`, "task", {
         method: "POST",
-        fallback: "Couldn't run this task again. Try again in a moment.",
+        fallback: t(
+          "Impossible de relancer cette tâche. Réessayez dans un instant.",
+          "Couldn't run this task again. Try again in a moment.",
+        ),
       }),
     onSuccess: () => invalidateTasks(queryClient),
   });

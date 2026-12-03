@@ -1,3 +1,4 @@
+import "./english-locale.fixture-setup";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { DEFAULT_USER_PREFERENCES } from "@openbot/shared/user-preferences";
 import { QueryClientProvider } from "@tanstack/react-query";

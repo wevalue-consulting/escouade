@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { Button } from "@/components/ui/button";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { t } from "@/lib/i18n";
 
 export function AgentCard({
   agent,
@@ -54,11 +55,14 @@ export function AgentCard({
         <Button
           variant="ghost"
           size="xs"
-          aria-label={`View details for ${agent.name}`}
+          aria-label={t(
+            `Voir le détail de ${agent.name}`,
+            `View details for ${agent.name}`,
+          )}
           className="-ml-2 text-muted-foreground after:absolute after:inset-0"
           render={<Link params={{ agentId: agent.id }} to="/bots/$agentId" />}
         >
-          Details
+          {t("Détails", "Details")}
         </Button>
         <IconArrowRight
           aria-hidden="true"

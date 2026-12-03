@@ -10,34 +10,35 @@ export const NOTICE_TAG = "openbot-recorder-notice";
 
 export const NOTICE_TOKENS = {
   light: {
-    "--background": "oklch(0.983 0.003 286.4)",
-    "--foreground": "oklch(0.108 0.015 220.9)",
-    "--card": "oklch(1 0 0)",
-    "--card-foreground": "oklch(0.108 0.015 220.9)",
-    "--border": "oklch(0.894 0.014 286.1)",
-    "--primary": "oklch(0.108 0.015 220.9)",
-    "--primary-foreground": "oklch(1 0 0)",
-    "--secondary": "oklch(0.956 0.005 286.3)",
-    "--muted-foreground": "oklch(0.506 0.013 285.9)",
-    "--destructive": "oklch(0.504 0.178 22.9)",
-    "--ring": "oklch(0.644 0.167 276.1)",
+    "--background": "#ffffff",
+    "--foreground": "#141428",
+    "--card": "#ffffff",
+    "--card-foreground": "#141428",
+    "--border": "#dcdce6",
+    "--primary": "#000091",
+    "--primary-foreground": "#ffffff",
+    "--secondary": "#f6f6f6",
+    "--muted-foreground": "#3d3d55",
+    "--destructive": "#ce0500",
+    "--ring": "#0a76f6",
   },
   dark: {
-    "--background": "oklch(0.182 0.023 296.6)",
-    "--foreground": "oklch(0.956 0.005 286.3)",
-    "--card": "oklch(0.212 0.028 297.1)",
-    "--card-foreground": "oklch(0.956 0.005 286.3)",
-    "--border": "oklch(0.28 0.035 298.6)",
-    "--primary": "oklch(0.956 0.005 286.3)",
-    "--primary-foreground": "oklch(0.108 0.015 220.9)",
-    "--secondary": "oklch(0.253 0.032 297.6)",
-    "--muted-foreground": "oklch(0.69 0.017 285.9)",
-    "--destructive": "oklch(0.792 0.121 16.4)",
-    "--ring": "oklch(0.713 0.151 277.7)",
+    "--background": "#10101c",
+    "--foreground": "#ececf6",
+    "--card": "#181826",
+    "--card-foreground": "#ececf6",
+    "--border": "#2e2e44",
+    "--primary": "#000091",
+    "--primary-foreground": "#ffffff",
+    "--secondary": "#16161f",
+    "--muted-foreground": "#c4c4d8",
+    "--destructive": "#ff7b7b",
+    "--ring": "#78a9ff",
   },
 } as const;
 
-export const RADIUS = "0.625rem";
+// Escouade : angles droits, comme le thème de l'app (docs/maquettes).
+export const RADIUS = "0rem";
 
 type Choice = "stop" | "restart" | "continue";
 

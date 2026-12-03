@@ -29,6 +29,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { plural, t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
 import {
   moreAppsRow,
@@ -107,13 +108,16 @@ function summaryFor(
   auth: CatalogueItem["auth"] | undefined,
   youConnected: boolean,
 ): string {
-  if (auth === "user-oauth" && !youConnected) return "Not connected";
-  if (server.tools.length === 0) return "No tools yet";
+  if (auth === "user-oauth" && !youConnected)
+    return t("Non connecté", "Not connected");
+  if (server.tools.length === 0)
+    return t("Aucun outil pour l'instant", "No tools yet");
 
   const bots = new Set(server.tools.flatMap((tool) => tool.grantedTo)).size;
-  const tools = `${server.tools.length} ${server.tools.length === 1 ? "tool" : "tools"}`;
-  if (bots === 0) return `${tools} · no Bots`;
-  return `${tools} · ${bots} ${bots === 1 ? "Bot" : "Bots"}`;
+  const tools = `${server.tools.length} ${plural(server.tools.length, "outil", "outils", "tool", "tools")}`;
+  if (bots === 0)
+    return t(`${tools} · aucun collègue IA`, `${tools} · no Bots`);
+  return `${tools} · ${bots} ${plural(bots, "collègue IA", "collègues IA", "Bot", "Bots")}`;
 }
 
 /**
@@ -161,13 +165,19 @@ export function PluginsListPage({
 
   return (
     <PageShell
-      description="Connect services for your company, then choose which Bots can use each service’s tools."
-      title="Plugins"
+      description={t(
+        "Connectez des services pour votre organisation, puis choisissez les collègues IA qui peuvent utiliser les outils de chaque service.",
+        "Connect services for your company, then choose which Bots can use each service’s tools.",
+      )}
+      title={t("Plugins", "Plugins")}
     >
       {/* Pending, error, empty, rows — pending first, so no sentence asserts anything mid-fetch. */}
       {plugins.isPending ? null : plugins.error ? (
         <p className="mt-12 text-destructive text-sm" role="alert">
-          Couldn't load plugins. Reload the page.
+          {t(
+            "Impossible de charger les plugins. Rechargez la page.",
+            "Couldn't load plugins. Reload the page.",
+          )}
         </p>
       ) : (
         <>
@@ -178,12 +188,24 @@ export function PluginsListPage({
           <AccessRequestsSection />
 
           <PageSection
-            description="Added for everybody. Open one to set it up and choose which Bots get its tools."
-            title="Connected"
+            description={t(
+              "Ajoutés pour tout le monde. Ouvrez-en un pour le configurer et choisir les collègues IA qui reçoivent ses outils.",
+              "Added for everybody. Open one to set it up and choose which Bots get its tools.",
+            )}
+            title={t("Connectés", "Connected")}
           >
             {plugins.data?.servers.length === 0 ? (
-              <PageEmpty icon={IconPlug} title="Nothing connected yet">
-                Pick one from the list below.
+              <PageEmpty
+                icon={IconPlug}
+                title={t(
+                  "Rien de connecté pour l'instant",
+                  "Nothing connected yet",
+                )}
+              >
+                {t(
+                  "Choisissez-en un dans la liste ci-dessous.",
+                  "Pick one from the list below.",
+                )}
               </PageEmpty>
             ) : (
               <PageRows>
@@ -250,12 +272,21 @@ export function PluginsListPage({
           </PageSection>
 
           <PageSection
-            description="Reviewed, first-party servers. Open one to add it."
-            title="Explore plugins"
+            description={t(
+              "Des serveurs vérifiés, publiés par les éditeurs eux-mêmes. Ouvrez-en un pour l'ajouter.",
+              "Reviewed, first-party servers. Open one to add it.",
+            )}
+            title={t("Découvrir des plugins", "Explore plugins")}
           >
             {explore.length === 0 ? (
-              <PageEmpty icon={IconCircleCheck} title="All connected">
-                Every plugin in the catalogue is connected.
+              <PageEmpty
+                icon={IconCircleCheck}
+                title={t("Tout est connecté", "All connected")}
+              >
+                {t(
+                  "Tous les plugins du catalogue sont connectés.",
+                  "Every plugin in the catalogue is connected.",
+                )}
               </PageEmpty>
             ) : (
               <PageRows>
@@ -279,7 +310,7 @@ export function PluginsListPage({
                             count={requestCounts?.byApp[entry.key] ?? 0}
                           />
                           <span className="text-muted-foreground text-xs">
-                            Not added
+                            {t("Non ajouté", "Not added")}
                           </span>
                           <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
                         </ItemActions>
@@ -294,7 +325,7 @@ export function PluginsListPage({
 
           <PageSection
             description={moreAppsSectionDescription(provider)}
-            title="More apps"
+            title={t("Plus d'applications", "More apps")}
           >
             <PageRows>
               {/*
@@ -356,7 +387,7 @@ function PendingRequests({ count }: { count: number }) {
   if (count === 0) return null;
   return (
     <span className="font-medium text-foreground text-xs tabular-nums">
-      {count} {count === 1 ? "request" : "requests"}
+      {count} {plural(count, "demande", "demandes", "request", "requests")}
     </span>
   );
 }

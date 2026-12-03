@@ -8,7 +8,7 @@ import { browserRequestSeconds } from "./browser/routes";
 import { websocket as channelSocket } from "./channels/socket";
 import type { ComputerGateway } from "./computer/gateway";
 import { computerSocketPath } from "./computer/stream-path";
-import type { DeploymentConfig } from "./config";
+import { type DeploymentConfig, intelligenceSettingsOf } from "./config";
 import {
   closeGatewaySocket,
   type GatewaySocketData,
@@ -181,6 +181,24 @@ function frameLetGo(stream: StreamData) {
     stream.inward.send(FRAME_RECEIVED);
 }
 
+/**
+ * Un flux d'événements ne se coupe pas parce qu'il se tait.
+ *
+ * Bun ferme une connexion restée muette plus de `idleTimeout` (10 s par défaut). Un run de
+ * conversation se tait pendant que le modèle réfléchit avant d'appeler un outil, ce qui dépasse
+ * souvent 10 s avec un modèle local : mesuré sur ce serveur, le flux recevait RUN_STARTED puis
+ * tombait à 10,7 s, et le navigateur perdait la réponse. Le délai est levé pour les seules
+ * requêtes qui demandent un flux d'événements ; les autres gardent celui de Bun.
+ */
+export function keepEventStreamOpen(
+  request: Request,
+  server: { timeout(request: Request, seconds: number): void },
+): void {
+  if (request.headers.get("accept")?.includes("text/event-stream")) {
+    server.timeout(request, 0);
+  }
+}
+
 export function startHttpServer(deps: {
   port: number;
   config: DeploymentConfig;
@@ -238,7 +256,9 @@ export function startHttpServer(deps: {
   const isGatewaySocket = (data: SocketData): data is GatewaySocketData =>
     typeof (data as GatewaySocketData).gatewayUpstream === "string";
 
-  const intelligence = config.runtime?.intelligence;
+  const intelligence = config.runtime
+    ? intelligenceSettingsOf(config.runtime)
+    : undefined;
 
   // Hono owns the socket's data once it has upgraded it; this hands its own back to it.
   const asChannelSocket = (ws: { data: SocketData }) =>
@@ -391,6 +411,7 @@ export function startHttpServer(deps: {
         }
         return new Response("Expected a WebSocket upgrade.", { status: 400 });
       }
+      keepEventStreamOpen(request, server);
       return app.fetch(request, { server, caller });
     },
     websocket: {

@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { t } from "@/lib/i18n";
 import {
   createTriggerMutationOptions,
   type ResponsibilityRecord,
@@ -66,7 +67,7 @@ export const KIND_LABEL: Record<TriggerKind, string> = {
   linear: "Linear",
   sentry: "Sentry",
   pagerduty: "PagerDuty",
-  email: "Email",
+  email: t("E-mail", "Email"),
   slack: "Slack",
 };
 const KIND_ICON: Record<TriggerKind, typeof IconWebhook> = {
@@ -79,19 +80,34 @@ const KIND_ICON: Record<TriggerKind, typeof IconWebhook> = {
   slack: IconBrandSlack,
 };
 const KIND_HELP: Record<TriggerKind, string> = {
-  webhook:
+  webhook: t(
+    "Envoyez du JSON en POST à cette adresse avec l'en-tête Authorization, ou avec les en-têtes de signature Standard Webhooks. Une réponse 200 signifie que l'envoi a été reçu, pas que l'exécution est terminée.",
     "POST JSON to this URL with the Authorization header, or with Standard Webhooks signature headers. A 200 means it was received, not that the run finished.",
-  github:
+  ),
+  github: t(
+    "Dans Settings → Webhooks du dépôt, indiquez cette adresse comme payload URL, le type de contenu application/json, et la clé comme secret.",
     "In the repository's Settings → Webhooks, set the payload URL to this URL, content type application/json, and the secret to the key.",
-  linear:
+  ),
+  linear: t(
+    "Dans Linear, Settings → API → Webhooks : indiquez l'adresse, puis collez ici le secret de signature affiché par Linear.",
     "In Linear, Settings → API → Webhooks: set the URL, then paste the signing secret Linear shows here.",
-  sentry:
+  ),
+  sentry: t(
+    "Dans une intégration interne Sentry, indiquez l'adresse du webhook, puis collez ici le client secret de l'intégration.",
     "In a Sentry internal integration, set the webhook URL, then paste the integration's client secret here.",
-  pagerduty:
+  ),
+  pagerduty: t(
+    "Dans PagerDuty, Integrations → Generic Webhooks (v3) : indiquez l'adresse, puis collez ici le secret affiché à la création.",
     "In PagerDuty, Integrations → Generic Webhooks (v3): set the URL, then paste the secret shown on creation here.",
-  email: "Send or forward mail to this address to start a run.",
-  slack:
+  ),
+  email: t(
+    "Envoyez ou transférez un e-mail à cette adresse pour lancer une exécution.",
+    "Send or forward mail to this address to start a run.",
+  ),
+  slack: t(
+    "Se déclenche sur les événements Slack que reçoit ce collègue IA. Les messages envoyés avant l'ajout du déclencheur sont ignorés.",
     "Starts on Slack events this Bot receives. Messages sent before you added the trigger are ignored.",
+  ),
 };
 const VENDOR_SECRET: ReadonlySet<TriggerKind> = new Set([
   "linear",
@@ -99,11 +115,14 @@ const VENDOR_SECRET: ReadonlySet<TriggerKind> = new Set([
   "pagerduty",
 ]);
 const SLACK_MODE = {
-  mention: "The Bot is mentioned",
-  phrase: "A message contains a phrase",
-  reaction: "A reaction is added",
-  message: "Any message",
-} as const;
+  mention: t("Le collègue IA est mentionné", "The Bot is mentioned"),
+  phrase: t(
+    "Un message contient une expression",
+    "A message contains a phrase",
+  ),
+  reaction: t("Une réaction est ajoutée", "A reaction is added"),
+  message: t("N'importe quel message", "Any message"),
+};
 type SlackMode = keyof typeof SLACK_MODE;
 const list = (value: string) =>
   value
@@ -124,7 +143,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
         setTimeout(() => setCopied(false), 1500);
       }}
     >
-      {copied ? "Copied" : label}
+      {copied ? t("Copié", "Copied") : label}
     </Button>
   );
 }
@@ -141,31 +160,57 @@ function Copyable({ children }: { children: string }) {
 function describeFilter(config: TriggerConfig) {
   if (config.kind === "slack") {
     const where = config.channels.length
-      ? `in ${config.channels.join(", ")}`
-      : "in every channel the Bot is in";
+      ? t(
+          `dans ${config.channels.join(", ")}`,
+          `in ${config.channels.join(", ")}`,
+        )
+      : t(
+          "dans tous les canaux où se trouve le collègue IA",
+          "in every channel the Bot is in",
+        );
     const what =
       config.mode === "mention"
-        ? "when the Bot is mentioned"
+        ? t("quand le collègue IA est mentionné", "when the Bot is mentioned")
         : config.mode === "message"
-          ? "on any message"
+          ? t("à chaque message", "on any message")
           : config.mode === "phrase"
-            ? `on messages containing ${config.phrases.map((phrase) => `"${phrase}"`).join(" or ")}`
-            : `on reactions${config.reactions.length ? ` :${config.reactions.join(": :")}:` : ""}`;
-    return `${what} ${where} (workspace ${config.teamId})`;
+            ? t(
+                `sur les messages contenant ${config.phrases.map((phrase) => `« ${phrase} »`).join(" ou ")}`,
+                `on messages containing ${config.phrases.map((phrase) => `"${phrase}"`).join(" or ")}`,
+              )
+            : t(
+                `sur les réactions${config.reactions.length ? ` :${config.reactions.join(": :")}:` : ""}`,
+                `on reactions${config.reactions.length ? ` :${config.reactions.join(": :")}:` : ""}`,
+              );
+    return t(
+      `${what} ${where} (espace de travail ${config.teamId})`,
+      `${what} ${where} (workspace ${config.teamId})`,
+    );
   }
   const parts = [
     config.filter.eventTypes.length
-      ? `events ${config.filter.eventTypes.join(", ")}`
-      : "every event",
+      ? t(
+          `événements ${config.filter.eventTypes.join(", ")}`,
+          `events ${config.filter.eventTypes.join(", ")}`,
+        )
+      : t("tous les événements", "every event"),
   ];
   if (config.filter.field)
     parts.push(
-      `where ${config.filter.field.path} = ${config.filter.field.equals}`,
+      t(
+        `où ${config.filter.field.path} = ${config.filter.field.equals}`,
+        `where ${config.filter.field.path} = ${config.filter.field.equals}`,
+      ),
     );
   if (config.kind === "github" && config.repository)
-    parts.push(`from ${config.repository}`);
+    parts.push(t(`de ${config.repository}`, `from ${config.repository}`));
   if (config.kind === "email" && config.allowedSenders.length)
-    parts.push(`from ${config.allowedSenders.join(", ")} (authenticated)`);
+    parts.push(
+      t(
+        `de ${config.allowedSenders.join(", ")} (authentifiés)`,
+        `from ${config.allowedSenders.join(", ")} (authenticated)`,
+      ),
+    );
   return parts.join(" ");
 }
 
@@ -184,7 +229,7 @@ export function Triggers({ goal }: { goal: ResponsibilityRecord }) {
   return (
     <section className="grid gap-2">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-medium text-sm">Triggers</h3>
+        <h3 className="font-medium text-sm">{t("Déclencheurs", "Triggers")}</h3>
         <Button
           size="sm"
           variant="outline"
@@ -192,12 +237,15 @@ export function Triggers({ goal }: { goal: ResponsibilityRecord }) {
           onClick={() => setAdding(true)}
         >
           <IconPlus />
-          Add trigger
+          {t("Ajouter un déclencheur", "Add trigger")}
         </Button>
       </div>
       {goal.status !== "active" && (
         <p className="text-muted-foreground text-xs">
-          This goal is {goal.status}. Its triggers won't start it.
+          {t(
+            `Cet objectif est ${goal.status === "paused" ? "en pause" : "terminé"}. Ses déclencheurs ne le lancent pas.`,
+            `This goal is ${goal.status}. Its triggers won't start it.`,
+          )}
         </p>
       )}
       {triggers.error && (
@@ -207,7 +255,10 @@ export function Triggers({ goal }: { goal: ResponsibilityRecord }) {
       )}
       {triggers.data?.length === 0 && (
         <p className="text-muted-foreground text-xs">
-          No triggers. It runs when you press Run now, or on the events above.
+          {t(
+            "Aucun déclencheur. Il s'exécute quand vous appuyez sur Lancer maintenant, ou sur les événements ci-dessus.",
+            "No triggers. It runs when you press Run now, or on the events above.",
+          )}
         </p>
       )}
       {triggers.data?.length ? (
@@ -296,7 +347,7 @@ function TriggerRow({
         <ItemTitle>{KIND_LABEL[trigger.kind]}</ItemTitle>
         <ItemDescription className="line-clamp-none">
           {describeFilter(trigger.config)}
-          {trigger.enabled ? "" : " · Paused"}
+          {trigger.enabled ? "" : t(" · En pause", " · Paused")}
         </ItemDescription>
       </ItemContent>
       <ItemActions>
@@ -308,14 +359,14 @@ function TriggerRow({
               disabled={remove.isPending}
               onClick={() => remove.mutate(trigger)}
             >
-              Remove for good
+              {t("Supprimer définitivement", "Remove for good")}
             </Button>
             <Button
               size="sm"
               variant="ghost"
               onClick={() => setConfirmRemove(false)}
             >
-              Keep
+              {t("Garder", "Keep")}
             </Button>
           </>
         ) : (
@@ -325,10 +376,13 @@ function TriggerRow({
               variant="ghost"
               onClick={() => setConfirmRemove(true)}
             >
-              Remove
+              {t("Supprimer", "Remove")}
             </Button>
             <Switch
-              aria-label={`Run on this ${KIND_LABEL[trigger.kind]} trigger`}
+              aria-label={t(
+                `Exécuter sur ce déclencheur ${KIND_LABEL[trigger.kind]}`,
+                `Run on this ${KIND_LABEL[trigger.kind]} trigger`,
+              )}
               checked={trigger.enabled}
               disabled={toggle.isPending}
               onCheckedChange={() =>
@@ -344,34 +398,42 @@ function TriggerRow({
         </p>
         {url && (
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs">POST to</span>
+            <span className="text-xs">{t("POST vers", "POST to")}</span>
             <Copyable>{url}</Copyable>
-            <CopyButton value={url} label="Copy URL" />
+            <CopyButton value={url} label={t("Copier l'adresse", "Copy URL")} />
           </div>
         )}
         {trigger.kind === "email" &&
           (trigger.address ? (
             <div className="flex flex-wrap items-center gap-2">
               <Copyable>{trigger.address}</Copyable>
-              <CopyButton value={trigger.address} label="Copy address" />
+              <CopyButton
+                value={trigger.address}
+                label={t("Copier l'adresse", "Copy address")}
+              />
             </div>
           ) : (
             <p className="text-amber-600 text-xs dark:text-amber-500">
-              Email isn't set up on OpenBot yet, so this address can't receive
-              mail. An admin has to turn it on.
+              {t(
+                "La réception d'e-mails n'est pas encore configurée sur Escouade : cette adresse ne peut pas recevoir de courrier. L'administrateur doit l'activer.",
+                "Email isn't set up on OpenBot yet, so this address can't receive mail. An admin has to turn it on.",
+              )}
             </p>
           ))}
         {generated && (
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs">Key</span>
+            <span className="text-xs">{t("Clé", "Key")}</span>
             {shown ? (
               <>
                 <Copyable>{shown}</Copyable>
-                <CopyButton value={shown} label="Copy key" />
+                <CopyButton
+                  value={shown}
+                  label={t("Copier la clé", "Copy key")}
+                />
                 {trigger.kind === "webhook" && (
                   <CopyButton
                     value={`Authorization: Bearer ${shown}`}
-                    label="Copy header"
+                    label={t("Copier l'en-tête", "Copy header")}
                   />
                 )}
               </>
@@ -384,7 +446,7 @@ function TriggerRow({
                   reveal.mutate(trigger.id, { onSuccess: setSecret })
                 }
               >
-                Show key
+                {t("Afficher la clé", "Show key")}
               </Button>
             )}
             <Button
@@ -393,7 +455,7 @@ function TriggerRow({
               disabled={rotate.isPending}
               onClick={rotateSecret}
             >
-              Replace key
+              {t("Remplacer la clé", "Replace key")}
             </Button>
           </div>
         )}
@@ -416,25 +478,34 @@ function TriggerRow({
               }
             >
               {trigger.hasSecret
-                ? "Signing secret saved"
-                : "Waiting for the signing secret"}
+                ? t("Secret de signature enregistré", "Signing secret saved")
+                : t(
+                    "En attente du secret de signature",
+                    "Waiting for the signing secret",
+                  )}
             </span>
             <div className="flex items-center gap-2">
               <Input
-                aria-label="Signing secret"
+                aria-label={t("Secret de signature", "Signing secret")}
                 type="password"
                 autoComplete="new-password"
                 placeholder={
                   trigger.hasSecret
-                    ? "Paste a new secret to replace it"
-                    : "Paste the signing secret"
+                    ? t(
+                        "Collez un nouveau secret pour le remplacer",
+                        "Paste a new secret to replace it",
+                      )
+                    : t(
+                        "Collez le secret de signature",
+                        "Paste the signing secret",
+                      )
                 }
                 value={pasted}
                 onChange={(event) => setPasted(event.target.value)}
                 required
               />
               <Button size="sm" type="submit" disabled={rotate.isPending}>
-                Save secret
+                {t("Enregistrer le secret", "Save secret")}
               </Button>
             </div>
           </form>
@@ -515,7 +586,7 @@ function NewTriggerDialog({
   // The triggers list and the shared-app requests both refetch from the write itself.
   const create = useMutation(createTriggerMutationOptions(queryClient));
   const placeholder: Record<TriggerKind, string> = {
-    webhook: "deploy.finished (blank: any)",
+    webhook: t("deploy.finished (vide : tous)", "deploy.finished (blank: any)"),
     github: "issues.opened, pull_request",
     linear: "Issue.create, Comment",
     sentry: "issue.created, event_alert.triggered",
@@ -529,9 +600,14 @@ function NewTriggerDialog({
           would otherwise render a nested dialog with no backdrop at all. */}
       <DialogContent overlayClassName="bg-black/20 supports-backdrop-filter:backdrop-blur-sm">
         <DialogHeader>
-          <DialogTitle>Add trigger</DialogTitle>
+          <DialogTitle>
+            {t("Ajouter un déclencheur", "Add trigger")}
+          </DialogTitle>
           <DialogDescription>
-            Something outside OpenBot that starts work on this goal.
+            {t(
+              "Un élément extérieur à Escouade qui lance le travail sur cet objectif.",
+              "Something outside OpenBot that starts work on this goal.",
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 overflow-y-auto">
@@ -555,7 +631,9 @@ function NewTriggerDialog({
           >
             <FieldGroup>
               <Field>
-                <FieldLabel htmlFor={`${id}-kind`}>Trigger</FieldLabel>
+                <FieldLabel htmlFor={`${id}-kind`}>
+                  {t("Déclencheur", "Trigger")}
+                </FieldLabel>
                 <Select
                   items={KIND_LABEL}
                   onValueChange={(value) => {
@@ -580,7 +658,7 @@ function NewTriggerDialog({
                 <FieldGroup className="sm:grid sm:grid-cols-2">
                   <Field>
                     <FieldLabel htmlFor={`${id}-team`}>
-                      Slack team ID
+                      {t("Identifiant d'équipe Slack", "Slack team ID")}
                     </FieldLabel>
                     <Input
                       id={`${id}-team`}
@@ -591,7 +669,9 @@ function NewTriggerDialog({
                     />
                   </Field>
                   <Field>
-                    <FieldLabel htmlFor={`${id}-mode`}>Fire on</FieldLabel>
+                    <FieldLabel htmlFor={`${id}-mode`}>
+                      {t("Se déclenche quand", "Fire on")}
+                    </FieldLabel>
                     <Select
                       items={SLACK_MODE}
                       onValueChange={(value) => {
@@ -616,7 +696,10 @@ function NewTriggerDialog({
                   {mode === "phrase" && (
                     <Field>
                       <FieldLabel htmlFor={`${id}-phrases`}>
-                        Phrases (comma separated)
+                        {t(
+                          "Expressions (séparées par des virgules)",
+                          "Phrases (comma separated)",
+                        )}
                       </FieldLabel>
                       <Input
                         id={`${id}-phrases`}
@@ -629,7 +712,10 @@ function NewTriggerDialog({
                   {mode === "reaction" && (
                     <Field>
                       <FieldLabel htmlFor={`${id}-reactions`}>
-                        Reactions (blank: any)
+                        {t(
+                          "Réactions (vide : toutes)",
+                          "Reactions (blank: any)",
+                        )}
                       </FieldLabel>
                       <Input
                         id={`${id}-reactions`}
@@ -641,7 +727,10 @@ function NewTriggerDialog({
                   )}
                   <Field>
                     <FieldLabel htmlFor={`${id}-channels`}>
-                      Channel IDs (blank: all the Bot is in)
+                      {t(
+                        "Identifiants des canaux (vide : tous ceux du collègue IA)",
+                        "Channel IDs (blank: all the Bot is in)",
+                      )}
                     </FieldLabel>
                     <Input
                       id={`${id}-channels`}
@@ -654,7 +743,9 @@ function NewTriggerDialog({
               ) : (
                 <FieldGroup className="sm:grid sm:grid-cols-2">
                   <Field className="sm:col-span-2">
-                    <FieldLabel htmlFor={`${id}-types`}>Event types</FieldLabel>
+                    <FieldLabel htmlFor={`${id}-types`}>
+                      {t("Types d'événements", "Event types")}
+                    </FieldLabel>
                     <Input
                       id={`${id}-types`}
                       placeholder={placeholder[kind]}
@@ -664,7 +755,7 @@ function NewTriggerDialog({
                   </Field>
                   <Field>
                     <FieldLabel htmlFor={`${id}-path`}>
-                      Only when field
+                      {t("Seulement quand le champ", "Only when field")}
                     </FieldLabel>
                     <Input
                       id={`${id}-path`}
@@ -674,7 +765,9 @@ function NewTriggerDialog({
                     />
                   </Field>
                   <Field>
-                    <FieldLabel htmlFor={`${id}-equals`}>equals</FieldLabel>
+                    <FieldLabel htmlFor={`${id}-equals`}>
+                      {t("vaut", "equals")}
+                    </FieldLabel>
                     <Input
                       id={`${id}-equals`}
                       placeholder="ENG"
@@ -685,11 +778,11 @@ function NewTriggerDialog({
                   {kind === "github" && (
                     <Field className="sm:col-span-2">
                       <FieldLabel htmlFor={`${id}-repo`}>
-                        Repository (optional)
+                        {t("Dépôt (facultatif)", "Repository (optional)")}
                       </FieldLabel>
                       <Input
                         id={`${id}-repo`}
-                        placeholder="owner/name"
+                        placeholder={t("propriétaire/nom", "owner/name")}
                         value={repository}
                         onChange={(event) => setRepository(event.target.value)}
                       />
@@ -698,7 +791,10 @@ function NewTriggerDialog({
                   {kind === "email" && (
                     <Field className="sm:col-span-2">
                       <FieldLabel htmlFor={`${id}-senders`}>
-                        Allowed senders (blank: anyone)
+                        {t(
+                          "Expéditeurs autorisés (vide : tout le monde)",
+                          "Allowed senders (blank: anyone)",
+                        )}
                       </FieldLabel>
                       <Input
                         id={`${id}-senders`}
@@ -711,7 +807,10 @@ function NewTriggerDialog({
                   {VENDOR_SECRET.has(kind) && (
                     <Field className="sm:col-span-2">
                       <FieldLabel htmlFor={`${id}-secret`}>
-                        Signing secret (can be added later)
+                        {t(
+                          "Secret de signature (peut être ajouté plus tard)",
+                          "Signing secret (can be added later)",
+                        )}
                       </FieldLabel>
                       <Input
                         id={`${id}-secret`}
@@ -735,7 +834,7 @@ function NewTriggerDialog({
         </DialogBody>
         <DialogFooter className="mt-4">
           <Button onClick={onClose} size="sm" type="button" variant="outline">
-            Cancel
+            {t("Annuler", "Cancel")}
           </Button>
           <Button
             disabled={create.isPending}
@@ -743,7 +842,12 @@ function NewTriggerDialog({
             size="sm"
             type="submit"
           >
-            {create.isPending ? "Adding…" : `Add ${KIND_LABEL[kind]} trigger`}
+            {create.isPending
+              ? t("Ajout…", "Adding…")
+              : t(
+                  `Ajouter le déclencheur ${KIND_LABEL[kind]}`,
+                  `Add ${KIND_LABEL[kind]} trigger`,
+                )}
           </Button>
         </DialogFooter>
       </DialogContent>

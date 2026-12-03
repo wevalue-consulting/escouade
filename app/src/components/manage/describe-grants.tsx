@@ -45,6 +45,7 @@ import {
   type AppGrantTranslation,
   translateAppGrants,
 } from "@/lib/app-grants/translate";
+import { plural, t } from "@/lib/i18n";
 import type { SharedUseApproval } from "@/lib/plugins/shared-use";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
@@ -55,13 +56,25 @@ type WrittenGrants = AppGrantTranslation & { text: string };
 /** How many rows a list shows before it offers the rest. */
 const SHOWN = 6;
 
-const plural = (count: number, one: string, many = `${one}s`) =>
-  `${count} ${count === 1 ? one : many}`;
+/** `3 actions` : le nombre et le nom accordé, en français ou dans l'anglais d'origine. */
+const counted = (
+  count: number,
+  one: string,
+  many: string,
+  enOne: string,
+  enMany = `${enOne}s`,
+) => `${count} ${plural(count, one, many, enOne, enMany)}`;
+const actionCount = (count: number) =>
+  counted(count, "action", "actions", "action");
+const writeCount = (count: number) =>
+  counted(count, "écriture", "écritures", "write");
 
 /** What an action does, in the words the page's own sections use. */
 function kindOf(action: Pick<ChangedAction, "effect" | "destructive">) {
-  if (action.destructive) return "Destroys things";
-  return action.effect === "read" ? "Only reads" : "Changes things";
+  if (action.destructive) return t("Détruit", "Destroys things");
+  return action.effect === "read"
+    ? t("Lit seulement", "Only reads")
+    : t("Modifie", "Changes things");
 }
 
 /**
@@ -74,13 +87,26 @@ export function changeHeadline(changes: {
 }): string {
   const { added, removed } = changes;
   if (added.length === 0 && removed.length === 0)
-    return "This is what the Bot has now. There's nothing to save.";
+    return t(
+      "C'est déjà ce qu'a le collègue IA. Il n'y a rien à enregistrer.",
+      "This is what the Bot has now. There's nothing to save.",
+    );
   const parts = [
-    removed.length > 0 ? `turns off ${plural(removed.length, "action")}` : null,
-    added.length > 0 ? `turns on ${plural(added.length, "action")}` : null,
+    removed.length > 0
+      ? t(
+          `désactive ${actionCount(removed.length)}`,
+          `turns off ${actionCount(removed.length)}`,
+        )
+      : null,
+    added.length > 0
+      ? t(
+          `active ${actionCount(added.length)}`,
+          `turns on ${actionCount(added.length)}`,
+        )
+      : null,
   ].filter(Boolean);
-  const sentence = parts.join(" and ");
-  return `Saving ${sentence}.`;
+  const sentence = parts.join(t(" et ", " and "));
+  return t(`L'enregistrement ${sentence}.`, `Saving ${sentence}.`);
 }
 
 /**
@@ -90,20 +116,32 @@ export function changeHeadline(changes: {
 export function replayHeadline(report: AppGrantReplay): string {
   const parts = [
     report.removedUsed.length > 0
-      ? `turns off ${plural(report.removedUsed.length, "action")} it used`
+      ? t(
+          `désactive ${actionCount(report.removedUsed.length)} qu'il utilisait`,
+          `turns off ${actionCount(report.removedUsed.length)} it used`,
+        )
       : null,
     report.refusedGiven.length > 0
-      ? `turns on ${plural(report.refusedGiven.length, "action")} it was refused`
+      ? t(
+          `active ${actionCount(report.refusedGiven.length)} qui lui ont été refusées`,
+          `turns on ${actionCount(report.refusedGiven.length)} it was refused`,
+        )
       : null,
     report.addedUnusedWrites.length > 0
-      ? `turns on ${plural(report.addedUnusedWrites.length, "write")} it has never used`
+      ? t(
+          `active ${writeCount(report.addedUnusedWrites.length)} qu'il n'a jamais utilisées`,
+          `turns on ${writeCount(report.addedUnusedWrites.length)} it has never used`,
+        )
       : null,
   ].filter(Boolean) as string[];
   if (parts.length === 0)
-    return "Turns off nothing it used, and turns on no write it hasn't used.";
+    return t(
+      "Ne désactive rien de ce qu'il utilisait, et n'active aucune écriture qu'il n'a jamais utilisée.",
+      "Turns off nothing it used, and turns on no write it hasn't used.",
+    );
   const sentence =
     parts.length > 1
-      ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`
+      ? `${parts.slice(0, -1).join(", ")}${t(" et ", " and ")}${parts.at(-1)}`
       : (parts[0] as string);
   return `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.`;
 }
@@ -111,10 +149,23 @@ export function replayHeadline(report: AppGrantReplay): string {
 /** What was replayed, under the headline. */
 export function replayWords(report: AppGrantReplay, appTitle: string): string {
   return [
-    "Replayed over its last ",
-    report.runs > 0 ? `${plural(report.runs, "run")} and ` : "",
-    `${plural(report.calls, "call")} to ${appTitle}`,
-    report.since ? `, the oldest ${relativeTime(report.since)}.` : ".",
+    t("Rejoué sur ", "Replayed over its last "),
+    report.runs > 0
+      ? t(
+          `${counted(report.runs, "échange récent", "échanges récents", "run")} et `,
+          `${counted(report.runs, "échange récent", "échanges récents", "run")} and `,
+        )
+      : "",
+    t(
+      `${counted(report.calls, "appel", "appels", "call")} à ${appTitle}`,
+      `${counted(report.calls, "appel", "appels", "call")} to ${appTitle}`,
+    ),
+    report.since
+      ? t(
+          `, le plus ancien ${relativeTime(report.since)}.`,
+          `, the oldest ${relativeTime(report.since)}.`,
+        )
+      : ".",
   ].join("");
 }
 
@@ -173,7 +224,12 @@ function ActionRows<T extends ChangedAction>({
             type="button"
             variant="ghost"
           >
-            {open ? "Show fewer" : `Show all ${actions.length}`}
+            {open
+              ? t("Afficher moins", "Show fewer")
+              : t(
+                  `Afficher les ${actions.length}`,
+                  `Show all ${actions.length}`,
+                )}
           </Button>
         </div>
       ) : null}
@@ -249,7 +305,10 @@ export function DescribeGrants({
           setAsking(false);
           setWritten(null);
           setSaved(
-            `Saved. ${botName} now has the ${plural(written.grants.length, "action")} you described.`,
+            t(
+              `Enregistré. ${botName} a maintenant les ${actionCount(written.grants.length)} que vous avez décrites.`,
+              `Saved. ${botName} now has the ${actionCount(written.grants.length)} you described.`,
+            ),
           );
         },
       },
@@ -281,7 +340,7 @@ export function DescribeGrants({
               type="button"
               variant="outline"
             >
-              Discard
+              {t("Abandonner", "Discard")}
             </Button>
             <Button
               disabled={!ready || save.isPending}
@@ -289,7 +348,9 @@ export function DescribeGrants({
               size="sm"
               type="button"
             >
-              {save.isPending ? "Saving…" : "Save changes"}
+              {save.isPending
+                ? t("Enregistrement…", "Saving…")
+                : t("Enregistrer les modifications", "Save changes")}
             </Button>
           </>
         ) : undefined
@@ -297,11 +358,20 @@ export function DescribeGrants({
     >
       <FieldGroup>
         <DescribeField
-          action="Choose actions"
-          description={`Say in a sentence what ${botName} may do in ${appTitle}, and your model picks the actions. A second reading that never sees your words says what they allow.`}
+          action={t("Choisir les actions", "Choose actions")}
+          description={t(
+            `Dites en une phrase ce que ${botName} peut faire dans ${appTitle}, et votre modèle choisit les actions. Une seconde lecture, qui ne voit jamais vos mots, dit ce qu'elles permettent.`,
+            `Say in a sentence what ${botName} may do in ${appTitle}, and your model picks the actions. A second reading that never sees your words says what they allow.`,
+          )}
           id="app-grants-english"
-          label={`Describe what ${botName} can do`}
-          placeholder="Reads everything and writes drafts, but never sends or deletes"
+          label={t(
+            `Décrire ce que ${botName} peut faire`,
+            `Describe what ${botName} can do`,
+          )}
+          placeholder={t(
+            "Lit tout et écrit des brouillons, mais n'envoie ni ne supprime jamais rien",
+            "Reads everything and writes drafts, but never sends or deletes",
+          )}
           write={async (described) => {
             const translation = await translateAppGrants({
               agentId,
@@ -324,9 +394,18 @@ export function DescribeGrants({
             check={written.check}
             edited={null}
             explanation={written.explanation}
-            failed="These actions don't check, so OpenBot won't save them."
-            heading={`What this lets ${botName} do`}
-            passed={`Checks. Every action is one ${appTitle} offers.`}
+            failed={t(
+              "Ces actions ne passent pas la vérification : Escouade ne les enregistrera pas.",
+              "These actions don't check, so OpenBot won't save them.",
+            )}
+            heading={t(
+              `Ce que cela permet à ${botName}`,
+              `What this lets ${botName} do`,
+            )}
+            passed={t(
+              `Vérifié. Chaque action est proposée par ${appTitle}.`,
+              `Checks. Every action is one ${appTitle} offers.`,
+            )}
             warning={written.warning}
           />
         ) : null}
@@ -337,14 +416,16 @@ export function DescribeGrants({
         ) : null}
         {checked && changes ? (
           <Field aria-labelledby="app-grants-changes" aria-live="polite">
-            <FieldLabel id="app-grants-changes">What changes</FieldLabel>
+            <FieldLabel id="app-grants-changes">
+              {t("Ce qui change", "What changes")}
+            </FieldLabel>
             <FieldDescription>{changeHeadline(changes)}</FieldDescription>
             {changes.removed.length > 0 ? (
               <ActionRows
                 actions={changes.removed}
                 icon={<IconCircleMinus />}
                 note={kindOf}
-                verdict="Turns off"
+                verdict={t("Désactivée", "Turns off")}
                 verdictClassName={TURNS_OFF}
               />
             ) : null}
@@ -353,7 +434,7 @@ export function DescribeGrants({
                 actions={changes.added}
                 icon={<IconCirclePlus />}
                 note={kindOf}
-                verdict="Turns on"
+                verdict={t("Activée", "Turns on")}
                 verdictClassName={TURNS_ON}
               />
             ) : null}
@@ -380,7 +461,10 @@ export function DescribeGrants({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              Let {botName} use the shared {appTitle} account?
+              {t(
+                `Autoriser ${botName} à utiliser le compte partagé ${appTitle} ?`,
+                `Let ${botName} use the shared ${appTitle} account?`,
+              )}
             </DialogTitle>
           </DialogHeader>
           <DialogBody className="mt-4">
@@ -397,14 +481,16 @@ export function DescribeGrants({
               size="sm"
               variant="outline"
             >
-              Cancel
+              {t("Annuler", "Cancel")}
             </Button>
             <Button
               disabled={save.isPending}
               onClick={() => commit(approval)}
               size="sm"
             >
-              {save.isPending ? "Saving…" : "Allow and save"}
+              {save.isPending
+                ? t("Enregistrement…", "Saving…")
+                : t("Autoriser et enregistrer", "Allow and save")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -426,20 +512,34 @@ function RecentUse({
   return (
     <Field aria-labelledby="app-grants-replay" aria-live="polite">
       <FieldLabel id="app-grants-replay">
-        On {botName}'s recent activity
+        {t(
+          `Sur l'activité récente de ${botName}`,
+          `On ${botName}'s recent activity`,
+        )}
       </FieldLabel>
       {report === null ? (
         <FieldDescription>
-          OpenBot keeps no activity it can read here, so there's nothing to test
-          against.
+          {t(
+            "Escouade ne conserve ici aucune activité lisible : il n'y a rien sur quoi tester.",
+            "OpenBot keeps no activity it can read here, so there's nothing to test against.",
+          )}
         </FieldDescription>
       ) : report.calls === 0 ? (
         <FieldDescription>
           {report.runs > 0
-            ? `${botName} hasn't used ${appTitle} in its last ${plural(report.runs, "run")}, so there's nothing to test against.`
-            : `${botName} hasn't used ${appTitle} yet, so there's nothing to test against.`}
+            ? t(
+                `${botName} n'a pas utilisé ${appTitle} lors de ses ${counted(report.runs, "dernier échange", "derniers échanges", "run")} : il n'y a rien sur quoi tester.`,
+                `${botName} hasn't used ${appTitle} in its last ${counted(report.runs, "échange", "échanges", "run")}, so there's nothing to test against.`,
+              )
+            : t(
+                `${botName} n'a pas encore utilisé ${appTitle} : il n'y a rien sur quoi tester.`,
+                `${botName} hasn't used ${appTitle} yet, so there's nothing to test against.`,
+              )}
           {report.addedUnusedWrites.length > 0
-            ? ` This turns on ${plural(report.addedUnusedWrites.length, "write")} it has never used.`
+            ? t(
+                ` Ce changement active ${writeCount(report.addedUnusedWrites.length)} qu'il n'a jamais utilisées.`,
+                ` This turns on ${writeCount(report.addedUnusedWrites.length)} it has never used.`,
+              )
             : ""}
         </FieldDescription>
       ) : (
@@ -455,9 +555,12 @@ function RecentUse({
               actions={report.removedUsed}
               icon={<IconHistory />}
               note={(action) =>
-                `Called ${plural(action.calls, "time")}, last ${relativeTime(action.lastCalled)}.`
+                t(
+                  `Appelée ${counted(action.calls, "fois", "fois", "time")}, la dernière ${relativeTime(action.lastCalled)}.`,
+                  `Called ${counted(action.calls, "fois", "fois", "time")}, last ${relativeTime(action.lastCalled)}.`,
+                )
               }
-              verdict="Turns off"
+              verdict={t("Désactivée", "Turns off")}
               verdictClassName={TURNS_OFF}
             />
           ) : null}
@@ -466,9 +569,12 @@ function RecentUse({
               actions={report.refusedGiven}
               icon={<IconHistory />}
               note={(action) =>
-                `Refused ${plural(action.calls, "time")} because it didn't have it, last ${relativeTime(action.lastCalled)}.`
+                t(
+                  `Refusée ${counted(action.calls, "fois", "fois", "time")} faute d'autorisation, la dernière ${relativeTime(action.lastCalled)}.`,
+                  `Refused ${counted(action.calls, "fois", "fois", "time")} because it didn't have it, last ${relativeTime(action.lastCalled)}.`,
+                )
               }
-              verdict="Turns on"
+              verdict={t("Activée", "Turns on")}
               verdictClassName={TURNS_ON}
             />
           ) : null}
@@ -476,12 +582,15 @@ function RecentUse({
       )}
       {report && report.calls > 0 && report.addedUnusedWrites.length > 0 ? (
         <FieldDescription>
-          {`Writes it has never used: ${report.addedUnusedWrites
+          {`${t("Écritures jamais utilisées : ", "Writes it has never used: ")}${report.addedUnusedWrites
             .slice(0, 5)
             .map((action) => action.name)
             .join(", ")}${
             report.addedUnusedWrites.length > 5
-              ? ` and ${report.addedUnusedWrites.length - 5} more`
+              ? t(
+                  ` et ${report.addedUnusedWrites.length - 5} de plus`,
+                  ` and ${report.addedUnusedWrites.length - 5} more`,
+                )
               : ""
           }.`}
         </FieldDescription>

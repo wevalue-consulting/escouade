@@ -1,6 +1,7 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { agentKeys } from "@/lib/agents/queries";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { modelKeys } from "@/lib/models/queries";
 import {
   type CapabilityKey,
@@ -10,7 +11,10 @@ import {
   type NetworkMode,
 } from "./queries";
 
-const FALLBACK = "Couldn't save that setting. Try again.";
+const FALLBACK = t(
+  "Impossible d'enregistrer ce paramètre. Réessayez.",
+  "Couldn't save that setting. Try again.",
+);
 
 function invalidateEnterprise(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: enterpriseKeys.all });
@@ -124,7 +128,10 @@ export function terminateMemberComputersMutationOptions() {
           `/api/admin/enterprise/people/${userId}/terminate-computers`,
           {
             method: "POST",
-            fallback: "Could not stop that person's computers",
+            fallback: t(
+              "Impossible d'arrêter les ordinateurs de cette personne",
+              "Could not stop that person's computers",
+            ),
           },
         )
       ).json(),
@@ -137,7 +144,10 @@ export function terminateInactiveComputersMutationOptions() {
       (
         await client("/api/admin/enterprise/computers/terminate-inactive", {
           method: "POST",
-          fallback: "Could not sweep inactive computers",
+          fallback: t(
+            "Impossible de libérer les ordinateurs inactifs",
+            "Could not sweep inactive computers",
+          ),
         })
       ).json(),
   });

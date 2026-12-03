@@ -1,5 +1,6 @@
 import { IconArrowUpRight, IconWorld } from "@tabler/icons-react";
 import { useState } from "react";
+import { intlLocale, t } from "@/lib/i18n";
 import type { ResearchSource } from "@/lib/plugins/research-results";
 
 /** Enough to see what came back without the list taking over the conversation. */
@@ -44,7 +45,9 @@ export function ResearchResults({
           onClick={() => setAll(!all)}
           type="button"
         >
-          {all ? "Show fewer" : `Show ${hidden} more`}
+          {all
+            ? t("Afficher moins", "Show fewer")
+            : t(`Afficher ${hidden} de plus`, `Show ${hidden} more`)}
         </button>
       ) : null}
     </section>
@@ -99,7 +102,9 @@ function SourceEntry({ source }: { source: ResearchSource }) {
               onClick={() => setOpen(!open)}
               type="button"
             >
-              {open ? "Show less" : "Show all"}
+              {open
+                ? t("Afficher moins", "Show less")
+                : t("Tout afficher", "Show all")}
             </button>
           ) : null}
         </>
@@ -115,7 +120,7 @@ function publishedOn(value: string | undefined): string | undefined {
     ? new Date(`${value}T00:00:00Z`)
     : new Date(value);
   if (Number.isNaN(day.getTime())) return undefined;
-  return day.toLocaleDateString(undefined, {
+  return day.toLocaleDateString(intlLocale(), {
     year: "numeric",
     month: "short",
     day: "numeric",

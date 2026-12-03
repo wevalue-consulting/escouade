@@ -2,6 +2,7 @@ import { useRenderTool } from "@copilotkit/react-core/v2";
 import { z } from "zod";
 import { ToolLine } from "@/components/channels/tool-line";
 import { PUT_TO } from "@/lib/copilot/markers";
+import { t } from "@/lib/i18n";
 import { saidItWentAhead } from "@/lib/plugins/tool-result";
 
 /**
@@ -46,7 +47,7 @@ export function EscalationTool() {
       const running = status !== "complete" && result === undefined;
       return (
         <ToolLine
-          label="Asked you"
+          label={t("Vous a demandé", "Asked you")}
           detail={given?.question}
           running={running}
           refused={!running && !reached(result)}
@@ -76,7 +77,9 @@ export function EscalationTool() {
                   // biome-ignore lint/suspicious/noArrayIndexKey: the parts arrive as one list and never reorder
                   <li key={index}>
                     {part.header ? (
-                      <span className="font-medium">{part.header}: </span>
+                      <span className="font-medium">
+                        {t(`${part.header} : `, `${part.header}: `)}
+                      </span>
                     ) : null}
                     {part.question}
                     {part.options?.length ? (

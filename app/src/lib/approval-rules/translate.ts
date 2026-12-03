@@ -1,5 +1,6 @@
 import type { ApprovalRuleInput } from "@/lib/approvals";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 /** What is wrong with one field of one rule, counted from 1 as the screen counts them. */
 export type RuleRowProblem = {
@@ -41,7 +42,10 @@ export async function translateApprovalRules(
   const response = await client("/api/approvals/team/rules/translate", {
     method: "POST",
     body: { text },
-    fallback: "Couldn't write the rules. Try again, or add the rule by hand.",
+    fallback: t(
+      "Impossible de rédiger les règles. Réessayez, ou ajoutez la règle à la main.",
+      "Couldn't write the rules. Try again, or add the rule by hand.",
+    ),
   });
   return (await response.json()) as ApprovalRuleTranslation;
 }

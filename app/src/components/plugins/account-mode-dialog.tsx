@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { t } from "@/lib/i18n";
 import {
   accountModePreview,
   setAccountModeMutationOptions,
@@ -58,11 +59,22 @@ export function AccountModeDialog({
   const goes =
     preview.data?.wouldRevoke.holder === "deployment"
       ? count > 0
-        ? "The shared account will be disconnected."
-        : "No shared account is connected."
-      : `${count} personal ${count === 1 ? "account" : "accounts"} will be disconnected.`;
+        ? t(
+            "Le compte partagé sera déconnecté.",
+            "The shared account will be disconnected.",
+          )
+        : t(
+            "Aucun compte partagé n'est connecté.",
+            "No shared account is connected.",
+          )
+      : t(
+          `${count} ${count < 2 ? "compte personnel sera déconnecté" : "comptes personnels seront déconnectés"}.`,
+          `${count} personal ${count === 1 ? "account" : "accounts"} will be disconnected.`,
+        );
   const action =
-    target === "shared" ? `Make ${title} shared` : `Make ${title} personal`;
+    target === "shared"
+      ? t(`Partager ${title}`, `Make ${title} shared`)
+      : t(`Rendre ${title} personnel`, `Make ${title} personal`);
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
@@ -70,17 +82,31 @@ export function AccountModeDialog({
         <DialogHeader>
           <DialogTitle>
             {target === "shared"
-              ? `Share one ${title} account?`
-              : `Give everyone their own ${title} account?`}
+              ? t(
+                  `Partager un seul compte ${title} ?`,
+                  `Share one ${title} account?`,
+                )
+              : t(
+                  `Donner à chacun son propre compte ${title} ?`,
+                  `Give everyone their own ${title} account?`,
+                )}
           </DialogTitle>
           <DialogDescription>
-            {preview.data ? goes : "Checking what this would change…"}
+            {preview.data
+              ? goes
+              : t(
+                  "Vérification de ce que cela changerait…",
+                  "Checking what this would change…",
+                )}
           </DialogDescription>
         </DialogHeader>
         {target === "shared" ? (
           <div className="mt-4 space-y-3 text-sm">
             <p>
-              Everyone using a Bot with this app will act as this one account.
+              {t(
+                "Toute personne qui utilise un collègue IA avec cette application agira avec ce compte unique.",
+                "Everyone using a Bot with this app will act as this one account.",
+              )}
             </p>
             {preview.data?.bots.length ? (
               <ul className="space-y-1">
@@ -107,7 +133,7 @@ export function AccountModeDialog({
             size="sm"
             variant="outline"
           >
-            Cancel
+            {t("Annuler", "Cancel")}
           </Button>
           <Button
             disabled={!preview.data || change.isPending}

@@ -7,6 +7,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { shownSubtitle } from "@/lib/agents/subtitle";
+import { t } from "@/lib/i18n";
 
 function Tag({ children }: { children: ReactNode }) {
   return (
@@ -66,7 +67,7 @@ export function AgentProfile({
   if (agent.error || !agent.data) {
     return (
       <p className="p-8 text-sm text-destructive" role="alert">
-        Couldn't load this Bot.
+        {t("Ce collègue IA n'a pas pu être chargé.", "Couldn't load this Bot.")}
       </p>
     );
   }
@@ -93,14 +94,20 @@ export function AgentProfile({
         </div>
 
         <div className="flex flex-wrap justify-center gap-1.5">
-          <Tag>{profile.visibility === "private" ? "Private" : "Public"}</Tag>
-          {profile.systemOwned ? <Tag>System owned</Tag> : null}
+          <Tag>
+            {profile.visibility === "private"
+              ? t("Privé", "Private")
+              : t("Public", "Public")}
+          </Tag>
+          {profile.systemOwned ? (
+            <Tag>{t("Géré par le système", "System owned")}</Tag>
+          ) : null}
         </div>
       </header>
 
       <section className="grid gap-2">
         <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          What it does
+          {t("Ce qu'il fait", "What it does")}
         </h2>
         <p className="text-sm whitespace-pre-wrap text-pretty">
           {profile.roleDescription}
@@ -114,7 +121,7 @@ export function AgentProfile({
             void navigate({ search: { agent: agentId }, to: "/channel/new" })
           }
         >
-          New conversation
+          {t("Nouvelle conversation", "New conversation")}
         </Button>
         <Button
           className="w-full text-sm!"
@@ -123,7 +130,7 @@ export function AgentProfile({
           )}
           variant="outline"
         >
-          Open {profile.name}
+          {t(`Ouvrir ${profile.name}`, `Open ${profile.name}`)}
         </Button>
       </div>
       {footer ? (

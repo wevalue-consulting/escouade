@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { t } from "@/lib/i18n";
 import { readSignIn, requestSignIn } from "@/lib/passwords/mutations";
 import {
   FINAL_SIGN_IN,
@@ -180,10 +181,10 @@ function SignInCard({
       <ToolLine
         label={
           running
-            ? "Waiting for you to sign in"
+            ? t("En attente de votre connexion", "Waiting for you to sign in")
             : outcome.signedIn
-              ? "Signed in"
-              : "Sign-in did not complete"
+              ? t("Connecté", "Signed in")
+              : t("La connexion n'a pas abouti", "Sign-in did not complete")
         }
         detail={site}
         running={running}
@@ -200,14 +201,19 @@ function SignInCard({
         <div>
           <Button size="sm" onClick={() => setOpen(true)}>
             <IconLock />
-            Open private sign-in
+            {t("Ouvrir la connexion privée", "Open private sign-in")}
           </Button>
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>Sign in to {site}</DialogTitle>
+                <DialogTitle>
+                  {t(`Se connecter à ${site}`, `Sign in to ${site}`)}
+                </DialogTitle>
                 <DialogDescription>
-                  Goes to your Bot's browser, not into this conversation.
+                  {t(
+                    "Envoyé au navigateur de votre collègue IA, pas dans cette conversation.",
+                    "Goes to your Bot's browser, not into this conversation.",
+                  )}
                 </DialogDescription>
               </DialogHeader>
               <DialogBody className="mt-4 overflow-y-auto">

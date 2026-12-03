@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { t } from "@/lib/i18n";
 import {
   type TeamBotConsentDecision,
   teamBotConsentMutationOptions,
@@ -36,12 +37,24 @@ export function TeamBotConsentCard({
       {chosen ? (
         <p className="text-muted-foreground" role="status">
           {chosen === "skip"
-            ? "Skipped. Nothing of yours was used."
+            ? t(
+                "Ignoré. Rien de ce qui vous appartient n'a été utilisé.",
+                "Skipped. Nothing of yours was used.",
+              )
             : chosen === "allow_once"
-              ? "Allowed once. Ask the Bot to try again."
+              ? t(
+                  "Autorisé une fois. Demandez au collègue IA de réessayer.",
+                  "Allowed once. Ask the Bot to try again.",
+                )
               : chosen === "allow_all_team_bots"
-                ? "Always allowed for every Team Bot. Ask it to try again."
-                : "Always allowed for this Bot. Ask it to try again."}
+                ? t(
+                    "Toujours autorisé pour tous les collègues IA d'équipe. Demandez-lui de réessayer.",
+                    "Always allowed for every Team Bot. Ask it to try again.",
+                  )
+                : t(
+                    "Toujours autorisé pour ce collègue IA. Demandez-lui de réessayer.",
+                    "Always allowed for this Bot. Ask it to try again.",
+                  )}
         </p>
       ) : (
         <div className="flex flex-wrap gap-2">
@@ -50,7 +63,7 @@ export function TeamBotConsentCard({
             onClick={() => choose("allow_once")}
             size="sm"
           >
-            Allow once
+            {t("Autoriser une fois", "Allow once")}
           </Button>
           <Button
             disabled={answer.isPending}
@@ -58,7 +71,10 @@ export function TeamBotConsentCard({
             size="sm"
             variant="outline"
           >
-            Always allow for this Bot
+            {t(
+              "Toujours autoriser pour ce collègue IA",
+              "Always allow for this Bot",
+            )}
           </Button>
           <Button
             disabled={answer.isPending}
@@ -66,7 +82,10 @@ export function TeamBotConsentCard({
             size="sm"
             variant="outline"
           >
-            Always allow for all Team Bots
+            {t(
+              "Toujours autoriser pour tous les collègues IA d'équipe",
+              "Always allow for all Team Bots",
+            )}
           </Button>
           <Button
             disabled={answer.isPending}
@@ -74,7 +93,7 @@ export function TeamBotConsentCard({
             size="sm"
             variant="ghost"
           >
-            Skip
+            {t("Ignorer", "Skip")}
           </Button>
         </div>
       )}

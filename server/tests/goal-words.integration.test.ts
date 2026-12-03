@@ -6,10 +6,10 @@ import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { createDatabase } from "../src/db/client";
 import { agents, users } from "../src/db/schema/core";
-import { markUntrusted } from "../src/untrusted-content";
 import { createResponsibilityStore } from "../src/responsibilities/store";
 import { responsibilityTools } from "../src/responsibilities/tools";
 import { TRIGGER_TOOLS } from "../src/responsibilities/trigger-tools";
+import { markUntrusted } from "../src/untrusted-content";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /**

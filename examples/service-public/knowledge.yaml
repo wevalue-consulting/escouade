@@ -1,0 +1,5 @@
+sources:
+  - type: google-drive
+    roots: [Procédures, Réglementation]
+  - type: microsoft-onedrive
+    roots: [Dossiers, Courrier]

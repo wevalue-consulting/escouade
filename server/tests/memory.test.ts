@@ -7,8 +7,8 @@ import {
   quoteMemoryContext,
 } from "../src/memory/ingestion";
 import { createMemoryRoutes } from "../src/memory/routes";
-import type { MemoryStore } from "../src/memory/store";
 import { createMemoryRuntime } from "../src/memory/runtime";
+import type { MemoryStore } from "../src/memory/store";
 import { memoryTools, offeredMemoryTools } from "../src/memory/tools";
 import {
   parseMemoryInput,

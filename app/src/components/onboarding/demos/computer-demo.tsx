@@ -1,6 +1,7 @@
-import { DemoOrb } from "@/components/onboarding/demo-orb";
 import { DesktopIllustration } from "@/components/computer/desktop-illustration";
 import { ComputerPlaceholder } from "@/components/computer/placeholder";
+import { DemoOrb } from "@/components/onboarding/demo-orb";
+import { t } from "@/lib/i18n";
 import { DemoStage } from "../demo-stage";
 
 /**
@@ -17,7 +18,10 @@ export function ComputerDemo() {
       beats={2}
       className="overflow-hidden p-3"
       kind="computer"
-      label="A Bot's own browser and folder of files open, and the Bot working on them"
+      label={t(
+        "Le navigateur et le dossier de fichiers d'un collègue IA ouverts, et le collègue IA qui y travaille",
+        "A Bot's own browser and folder of files open, and the Bot working on them",
+      )}
       rest={0}
     >
       {({ beat, playing }) => (
@@ -27,7 +31,9 @@ export function ComputerDemo() {
           <div className="bg-background/80 backdrop-blur absolute bottom-3 left-3 flex items-center gap-2 rounded-full py-1 pr-3 pl-1 ring-1 ring-border shadow-lg">
             <DemoOrb size={28} state="thinking" still={!playing} />
             <span className="text-xs font-medium text-foreground">
-              {beat === 0 ? "Reading the page" : "Saving it to a file"}
+              {beat === 0
+                ? t("Lecture de la page", "Reading the page")
+                : t("Enregistrement dans un fichier", "Saving it to a file")}
             </span>
           </div>
         </div>

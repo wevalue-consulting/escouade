@@ -14,6 +14,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { plural, t } from "@/lib/i18n";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { NewRoutineButton } from "./new-routine-button";
 
@@ -22,11 +23,21 @@ function routinesSummary(
   routines: { enabled: boolean }[] | undefined,
 ): string | null {
   if (!routines) return null;
-  if (routines.length === 0) return "No routines yet.";
+  if (routines.length === 0)
+    return t("Aucune tâche programmée pour l'instant.", "No routines yet.");
   const on = routines.filter((routine) => routine.enabled).length;
-  const count = `${routines.length} routine${routines.length === 1 ? "" : "s"}`;
-  if (routines.length === 1) return `${count}, ${on === 1 ? "on" : "off"}.`;
-  return `${count}, ${on} on.`;
+  const count = t(
+    `${routines.length} ${plural(routines.length, "tâche programmée", "tâches programmées")}`,
+    `${routines.length} routine${routines.length === 1 ? "" : "s"}`,
+  );
+  if (routines.length === 1)
+    return on === 1
+      ? t(`${count}, active.`, `${count}, on.`)
+      : t(`${count}, désactivée.`, `${count}, off.`);
+  return t(
+    `${count}, ${on} ${plural(on, "active", "actives")}.`,
+    `${count}, ${on} on.`,
+  );
 }
 
 /**
@@ -42,9 +53,15 @@ export function RoutinesConnectionPage() {
   return (
     <PageShell
       action={<NewRoutineButton />}
-      backButton={{ label: "Connections", linkProps: { to: "/connections" } }}
-      description="Routines are work your Bots do on a schedule. Every Bot can set one up for you."
-      title="Routines"
+      backButton={{
+        label: t("Connexions", "Connections"),
+        linkProps: { to: "/connections" },
+      }}
+      description={t(
+        "Les tâches programmées sont le travail que vos collègues IA font selon un calendrier. Chaque collègue IA peut en programmer une pour vous.",
+        "Routines are work your Bots do on a schedule. Every Bot can set one up for you.",
+      )}
+      title={t("Tâches programmées", "Routines")}
     >
       {/* One destination, so no heading: it would only repeat the row's own title. */}
       <PageSection>
@@ -54,11 +71,20 @@ export function RoutinesConnectionPage() {
               <IconClock />
             </ItemMedia>
             <ItemContent>
-              <ItemTitle>Your routines</ItemTitle>
+              <ItemTitle>
+                {t("Vos tâches programmées", "Your routines")}
+              </ItemTitle>
               <ItemDescription>
                 {routines.error
-                  ? "Open Routines to see them."
-                  : (summary ?? "Open Routines to see them.")}
+                  ? t(
+                      "Ouvrez les tâches programmées pour les voir.",
+                      "Open Routines to see them.",
+                    )
+                  : (summary ??
+                    t(
+                      "Ouvrez les tâches programmées pour les voir.",
+                      "Open Routines to see them.",
+                    ))}
               </ItemDescription>
             </ItemContent>
             <ItemActions>

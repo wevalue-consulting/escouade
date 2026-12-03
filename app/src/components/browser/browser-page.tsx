@@ -10,6 +10,7 @@ import { PageEmpty, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { openBrowserMutationOptions } from "@/lib/browser/mutations";
 import { browserStateQueryOptions } from "@/lib/browser/queries";
+import { t } from "@/lib/i18n";
 import { recorderKeys } from "@/lib/recorder/queries";
 import { queryClient } from "@/query-client";
 import { TEACH_A_BOT } from "./browser-nav-item";
@@ -18,8 +19,10 @@ import { TeachSteps } from "./teach-steps";
 import { recordingOnItsWay, YourRecordings } from "./your-recordings";
 
 const TITLE = TEACH_A_BOT;
-const DESCRIPTION =
-  "Show your Bots how to do a task. Press Record, name the task, and do it once in the browser.";
+const DESCRIPTION = t(
+  "Montrez à vos collègues IA comment faire une tâche. Appuyez sur Enregistrer, nommez la tâche et faites-la une fois dans le navigateur.",
+  "Show your Bots how to do a task. Press Record, name the task, and do it once in the browser.",
+);
 
 /**
  * The way from what was taught to what it became: the skills a Bot learned from recordings are in Settings, Learning,
@@ -31,7 +34,10 @@ function LearnedLink() {
       className="text-muted-foreground text-sm underline-offset-4 hover:text-foreground hover:underline"
       to="/settings/learning"
     >
-      See what your Bots learned
+      {t(
+        "Voir ce que vos collègues IA ont appris",
+        "See what your Bots learned",
+      )}
     </Link>
   );
 }
@@ -84,7 +90,10 @@ export function BrowserPage() {
     return (
       <PageShell title={TITLE}>
         <p className="mt-6 text-destructive text-sm" role="alert">
-          Couldn't load your browser. Reload the page.
+          {t(
+            "Impossible de charger votre navigateur. Rechargez la page.",
+            "Couldn't load your browser. Reload the page.",
+          )}
         </p>
         <YourRecordings action={<LearnedLink />} />
       </PageShell>
@@ -96,7 +105,10 @@ export function BrowserPage() {
       <PageShell title={TITLE}>
         <PageEmpty>
           {state.data.note ??
-            "OpenBot isn't set up to run a browser for you. Ask an admin."}
+            t(
+              "Escouade n'est pas configuré pour ouvrir un navigateur pour vous. Adressez-vous à l'administrateur.",
+              "OpenBot isn't set up to run a browser for you. Ask an admin.",
+            )}
         </PageEmpty>
         <YourRecordings action={<LearnedLink />} />
       </PageShell>
@@ -153,7 +165,7 @@ function OpenedBrowser({ state }: { state: BrowserApiState }) {
         {recordingsOnly && !said ? (
           <div className="mt-6">
             <Button onClick={() => open.mutate()} size="sm" variant="outline">
-              Open browser
+              {t("Ouvrir le navigateur", "Open browser")}
             </Button>
           </div>
         ) : null}
@@ -164,7 +176,7 @@ function OpenedBrowser({ state }: { state: BrowserApiState }) {
             </p>
             {open.error ? (
               <Button onClick={() => open.mutate()} size="sm" variant="outline">
-                Try again
+                {t("Réessayer", "Try again")}
               </Button>
             ) : null}
           </div>

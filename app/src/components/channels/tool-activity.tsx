@@ -41,6 +41,7 @@ import {
   folderStepBody,
   folderStepSubject,
 } from "@/lib/folders/folder-steps";
+import { plural, t } from "@/lib/i18n";
 import { markdownComponents, markdownPlugins } from "@/lib/markdown";
 import {
   RESEARCH_RESULTS_LABELS,
@@ -397,7 +398,7 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
     return {
       id: step.id,
       kind: "browser",
-      label: browser.label ?? "Used the browser",
+      label: browser.label ?? t("A utilisé le navigateur", "Used the browser"),
       ...(browser.title ? { detail: browser.title } : {}),
       ...(browser.href ? { href: browser.href } : {}),
       pending: browser.pending,
@@ -504,7 +505,10 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
       ...(first
         ? {
             detail: more.length
-              ? `${hostOf(first)} and ${more.length} more`
+              ? t(
+                  `${hostOf(first)} et ${more.length} de plus`,
+                  `${hostOf(first)} and ${more.length} more`,
+                )
               : hostOf(first),
           }
         : {}),
@@ -551,7 +555,7 @@ function subtaskDetails(
   return {
     id: step.id,
     kind: "subtask",
-    label: "Subtask",
+    label: t("Sous-tâche", "Subtask"),
     ...(task ? { detail: task } : {}),
     pending: answer === undefined,
     failed:
@@ -572,11 +576,18 @@ function subtaskDetails(
 
 function joinPhrases(phrases: string[]): string {
   if (phrases.length <= 1) return phrases[0] ?? "";
-  return `${phrases.slice(0, -1).join(", ")} and ${phrases.at(-1)}`;
+  return `${phrases.slice(0, -1).join(", ")}${t(" et ", " and ")}${phrases.at(-1)}`;
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
+/** Le nombre et son nom accordé, en français ou en anglais : « 3 fichiers », "3 files". */
+function counted(
+  count: number,
+  one: string,
+  many: string,
+  enOne: string,
+  enMany: string,
+): string {
+  return `${count} ${plural(count, one, many, enOne, enMany)}`;
 }
 
 /** The site a page is on, as people say it: the host without `www.`. Empty when the address is not one. */
@@ -603,16 +614,39 @@ export function summarise(steps: readonly StepDetails[]): string {
   const phrases: string[] = [];
   // Claude Code's own words for a run of reads and searches.
   const files = of("file").length;
-  if (files) phrases.push(`read ${plural(files, "file", "files")}`);
+  if (files)
+    phrases.push(
+      t(
+        `lu ${counted(files, "fichier", "fichiers", "file", "files")}`,
+        `read ${counted(files, "fichier", "fichiers", "file", "files")}`,
+      ),
+    );
   const patterns = of("pattern").length;
   if (patterns)
-    phrases.push(`searched for ${plural(patterns, "pattern", "patterns")}`);
+    phrases.push(
+      t(
+        `cherché ${counted(patterns, "motif", "motifs", "pattern", "patterns")}`,
+        `searched for ${counted(patterns, "motif", "motifs", "pattern", "patterns")}`,
+      ),
+    );
   const directories = of("directory").length;
   if (directories)
-    phrases.push(`listed ${plural(directories, "directory", "directories")}`);
-  if (of("search").length) phrases.push("searched the web");
+    phrases.push(
+      t(
+        `listé ${counted(directories, "dossier", "dossiers", "directory", "directories")}`,
+        `listed ${counted(directories, "dossier", "dossiers", "directory", "directories")}`,
+      ),
+    );
+  if (of("search").length)
+    phrases.push(t("cherché sur le web", "searched the web"));
   const read = of("fetch").reduce((sum, step) => sum + step.pages, 0);
-  if (read) phrases.push(`read ${plural(read, "page", "pages")}`);
+  if (read)
+    phrases.push(
+      t(
+        `lu ${counted(read, "page", "pages", "page", "pages")}`,
+        `read ${counted(read, "page", "pages", "page", "pages")}`,
+      ),
+    );
   const browser = of("browser");
   const browsed = browser.reduce((sum, step) => sum + step.pages, 0);
   // One site is named, as a person would say where they went: "Browsed example.com", "Browsed 3 pages on gov.uk".
@@ -625,24 +659,48 @@ export function summarise(steps: readonly StepDetails[]): string {
   if (browsed && site)
     phrases.push(
       browsed === 1
-        ? `browsed ${site}`
-        : `browsed ${plural(browsed, "page", "pages")} on ${site}`,
+        ? t(`consulté ${site}`, `browsed ${site}`)
+        : t(
+            `consulté ${counted(browsed, "page", "pages", "page", "pages")} sur ${site}`,
+            `browsed ${counted(browsed, "page", "pages", "page", "pages")} on ${site}`,
+          ),
     );
-  else if (browsed) phrases.push(`browsed ${plural(browsed, "page", "pages")}`);
-  else if (browser.length) phrases.push("used the browser");
+  else if (browsed)
+    phrases.push(
+      t(
+        `consulté ${counted(browsed, "page", "pages", "page", "pages")}`,
+        `browsed ${counted(browsed, "page", "pages", "page", "pages")}`,
+      ),
+    );
+  else if (browser.length)
+    phrases.push(t("utilisé le navigateur", "used the browser"));
   const connectors = [
     ...new Set(of("connector").map((step) => step.connector ?? "")),
   ].filter(Boolean);
-  if (connectors.length === 1) phrases.push(`used ${connectors[0]}`);
+  if (connectors.length === 1)
+    phrases.push(t(`utilisé ${connectors[0]}`, `used ${connectors[0]}`));
   else if (connectors.length > 1)
     phrases.push(
-      `used ${plural(connectors.length, "connector", "connectors")}`,
+      t(
+        `utilisé ${counted(connectors.length, "application", "applications", "connector", "connectors")}`,
+        `used ${counted(connectors.length, "application", "applications", "connector", "connectors")}`,
+      ),
     );
   const subtasks = of("subtask").length;
   if (subtasks)
-    phrases.push(subtasks === 1 ? "ran a subtask" : `ran ${subtasks} subtasks`);
+    phrases.push(
+      subtasks === 1
+        ? t("lancé une sous-tâche", "ran a subtask")
+        : t(`lancé ${subtasks} sous-tâches`, `ran ${subtasks} subtasks`),
+    );
   const tools = of("tool").length;
-  if (tools) phrases.push(`used ${plural(tools, "tool", "tools")}`);
+  if (tools)
+    phrases.push(
+      t(
+        `utilisé ${counted(tools, "outil", "outils", "tool", "tools")}`,
+        `used ${counted(tools, "outil", "outils", "tool", "tools")}`,
+      ),
+    );
   const sentence = joinPhrases(phrases);
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);
 }
@@ -704,15 +762,21 @@ export function StepStatus({
   if (step.pending)
     return (
       <span className="shrink-0 text-muted-foreground">
-        {active ? "In progress" : "Not completed"}
+        {active
+          ? t("En cours", "In progress")
+          : t("Non terminé", "Not completed")}
       </span>
     );
   if (step.refused)
-    return <span className="shrink-0 text-destructive">Blocked</span>;
+    return (
+      <span className="shrink-0 text-destructive">
+        {t("Bloqué", "Blocked")}
+      </span>
+    );
   if (step.failed)
     return (
       <span className="shrink-0 text-amber-600 dark:text-amber-500">
-        Didn't work
+        {t("Sans succès", "Didn't work")}
       </span>
     );
   return null;
@@ -758,7 +822,11 @@ export function StepRow({
   const reason =
     step.failed && step.kind === "browser" ? (
       <p className="mt-0.5 pl-6 text-destructive">
-        {step.reason ?? "Couldn't finish this step."}
+        {step.reason ??
+          t(
+            "Impossible de terminer cette étape.",
+            "Couldn't finish this step.",
+          )}
       </p>
     ) : null;
   // A browser step says everything it has in its line. Anything else opens to what it was given
@@ -861,7 +929,9 @@ export function StepOutput({
           onClick={() => setOpen(!open)}
           type="button"
         >
-          {open ? "Show less" : "Show all"}
+          {open
+            ? t("Afficher moins", "Show less")
+            : t("Tout afficher", "Show all")}
         </button>
       ) : null}
     </div>
@@ -894,13 +964,20 @@ export function ToolActivity({
         label={
           running && working
             ? working === 1
-              ? "Working on a subtask…"
-              : `Working on ${working} subtasks…`
+              ? t("Sous-tâche en cours…", "Working on a subtask…")
+              : t(
+                  `${working} sous-tâches en cours…`,
+                  `Working on ${working} subtasks…`,
+                )
             : running && current
               ? `${current.label}…`
               : summarise(steps)
         }
-        detail={issues ? plural(issues, "issue", "issues") : undefined}
+        detail={
+          issues
+            ? counted(issues, "problème", "problèmes", "issue", "issues")
+            : undefined
+        }
         running={running}
       >
         <ol className="space-y-2 py-1">

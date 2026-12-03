@@ -54,13 +54,14 @@ import {
   actionPolicyQueryOptions,
   policyDryRunQueryOptions,
 } from "@/lib/computers/queries";
+import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/admin/boundaries_/new")({
   component: NewRulePage,
 });
 
 const BACK = {
-  label: "Boundaries",
+  label: t("Règles d'action", "Boundaries"),
   linkProps: { to: "/admin/boundaries" as const },
 };
 
@@ -213,10 +214,13 @@ function NewRulePage() {
   return (
     <PageShell
       backButton={BACK}
-      description="Define an action that no Bot may take. This boundary applies to every Bot’s next action."
-      title="Add rule"
+      description={t(
+        "Définissez une action qu’aucun collègue IA ne peut faire. Cette règle s’applique dès la prochaine action de chaque collègue IA.",
+        "Define an action that no Bot may take. This boundary applies to every Bot’s next action.",
+      )}
+      title={t("Ajouter une règle", "Add rule")}
     >
-      <PageSection title="Start from">
+      <PageSection title={t("Partir de", "Start from")}>
         <PageRows>
           {options.map((option, index) => {
             const custom = option.value === "custom";
@@ -249,17 +253,29 @@ function NewRulePage() {
                       {template
                         ? template.name
                         : describe
-                          ? "Describe it in words"
-                          : "Write your own"}
+                          ? t(
+                              "La décrire avec des mots",
+                              "Describe it in words",
+                            )
+                          : t("L’écrire vous-même", "Write your own")}
                     </ItemTitle>
                     <ItemDescription>
                       {template
                         ? taken
-                          ? "Already one of your rules."
+                          ? t(
+                              "Fait déjà partie de vos règles.",
+                              "Already one of your rules.",
+                            )
                           : template.description
                         : describe
-                          ? "Say what no Bot may do, and your model writes the rule."
-                          : "Describe the action yourself, in CEL."}
+                          ? t(
+                              "Dites ce qu’aucun collègue IA ne peut faire, et votre modèle écrit la règle.",
+                              "Say what no Bot may do, and your model writes the rule.",
+                            )
+                          : t(
+                              "Décrivez l’action vous-même, en CEL.",
+                              "Describe the action yourself, in CEL.",
+                            )}
                     </ItemDescription>
                   </ItemContent>
                   {selected ? (
@@ -276,7 +292,7 @@ function NewRulePage() {
       </PageSection>
 
       {chosen ? (
-        <PageSection title="The rule">
+        <PageSection title={t("La règle", "The rule")}>
           <form
             className="mt-4"
             noValidate
@@ -300,13 +316,15 @@ function NewRulePage() {
                     )}
                     variant="outline"
                   >
-                    Cancel
+                    {t("Annuler", "Cancel")}
                   </Button>
                   <Button
                     disabled={!ready || savePolicy.isPending}
                     type="submit"
                   >
-                    {savePolicy.isPending ? "Adding…" : "Add rule"}
+                    {savePolicy.isPending
+                      ? t("Ajout…", "Adding…")
+                      : t("Ajouter une règle", "Add rule")}
                   </Button>
                 </>
               }
@@ -316,21 +334,29 @@ function NewRulePage() {
                   <DescribeRule onWritten={takeWritten} />
                 ) : null}
                 <Field>
-                  <FieldLabel htmlFor="rule-name">Name</FieldLabel>
+                  <FieldLabel htmlFor="rule-name">
+                    {t("Nom", "Name")}
+                  </FieldLabel>
                   <Input
                     id="rule-name"
                     maxLength={80}
                     onChange={(event) => setName(event.target.value)}
-                    placeholder="Never delete files"
+                    placeholder={t(
+                      "Ne jamais supprimer de fichiers",
+                      "Never delete files",
+                    )}
                     value={name}
                   />
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="rule-description">
-                    What it stops
+                    {t("Ce qu’elle arrête", "What it stops")}
                   </FieldLabel>
                   <FieldDescription>
-                    One sentence, shown under the name in the list.
+                    {t(
+                      "Une phrase, affichée sous le nom dans la liste.",
+                      "One sentence, shown under the name in the list.",
+                    )}
                   </FieldDescription>
                   <Input
                     id="rule-description"
@@ -340,10 +366,14 @@ function NewRulePage() {
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="rule-expression">Rule</FieldLabel>
+                  <FieldLabel htmlFor="rule-expression">
+                    {t("Règle", "Rule")}
+                  </FieldLabel>
                   <FieldDescription>
-                    Written in CEL. OpenBot checks the rule before it's added,
-                    so a typo can't stop every action.
+                    {t(
+                      "Écrite en CEL. Escouade vérifie la règle avant de l’ajouter : une faute de frappe ne peut pas arrêter toutes les actions.",
+                      "Written in CEL. OpenBot checks the rule before it's added, so a typo can't stop every action.",
+                    )}
                   </FieldDescription>
                   <Textarea
                     autoCapitalize="off"
@@ -357,7 +387,10 @@ function NewRulePage() {
                   />
                   {duplicate ? (
                     <p className="text-destructive text-sm">
-                      This rule is already in place.
+                      {t(
+                        "Cette règle est déjà en place.",
+                        "This rule is already in place.",
+                      )}
                     </p>
                   ) : null}
                   {chosen !== "custom" && chosen !== "describe" ? (
@@ -400,7 +433,7 @@ function RuleReference() {
   return (
     <details className="text-sm">
       <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
-        What a rule can check
+        {t("Ce qu’une règle peut vérifier", "What a rule can check")}
       </summary>
       <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
         {RULE_ATTRIBUTES.map((attribute) => (
@@ -413,9 +446,15 @@ function RuleReference() {
         ))}
       </dl>
       <p className="mt-3 text-muted-foreground">
-        A rule that names something an action doesn't have, such as{" "}
-        <code className="font-mono text-xs">key</code> on a click, counts as a
-        match. Name the tool first so the rest is only checked where it applies:{" "}
+        {t(
+          "Une règle qui nomme une propriété qu’une action n’a pas, comme ",
+          "A rule that names something an action doesn't have, such as ",
+        )}
+        <code className="font-mono text-xs">key</code>
+        {t(
+          " sur un clic, compte comme une correspondance. Nommez d’abord l’outil pour que le reste ne soit vérifié que là où il s’applique : ",
+          " on a click, counts as a match. Name the tool first so the rest is only checked where it applies: ",
+        )}
         <code className="font-mono text-xs">
           tool.name == "computer_key" && key == "Enter"
         </code>

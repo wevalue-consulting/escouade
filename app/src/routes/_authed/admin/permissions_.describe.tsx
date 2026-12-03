@@ -18,6 +18,7 @@ import {
   translateCapabilityChanges,
 } from "@/lib/capability-changes/translate";
 import { enterpriseOverviewQueryOptions } from "@/lib/enterprise/queries";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/permissions_/describe")({
@@ -25,7 +26,7 @@ export const Route = createFileRoute("/_authed/admin/permissions_/describe")({
 });
 
 const BACK = {
-  label: "Permissions",
+  label: t("Permissions", "Permissions"),
   linkProps: { to: "/admin/permissions" as const },
 };
 
@@ -84,8 +85,11 @@ function DescribePermissionsPage() {
   return (
     <PageShell
       backButton={BACK}
-      description="Say who may use what, and your model writes the permission changes. Nothing changes until you save them."
-      title="Describe who can do what"
+      description={t(
+        "Dites qui peut utiliser quoi, et votre modèle écrit les changements de permissions. Rien ne change tant que vous ne les enregistrez pas.",
+        "Say who may use what, and your model writes the permission changes. Nothing changes until you save them.",
+      )}
+      title={t("Décrire qui peut faire quoi", "Describe who can do what")}
     >
       <form
         noValidate
@@ -101,21 +105,29 @@ function DescribePermissionsPage() {
                 render={(props) => <Link {...props} to="/admin/permissions" />}
                 variant="outline"
               >
-                Cancel
+                {t("Annuler", "Cancel")}
               </Button>
               <Button disabled={!ready || save.isPending} type="submit">
-                {save.isPending ? "Saving…" : "Save changes"}
+                {save.isPending
+                  ? t("Enregistrement…", "Saving…")
+                  : t("Enregistrer les changements", "Save changes")}
               </Button>
             </>
           }
         >
           <FieldGroup>
             <DescribeField
-              action="Write changes"
-              description="Say in a sentence who may or may not do something, and your model writes the changes from this OpenBot's roles and groups. A second reading that never sees your words says what the changes do."
+              action={t("Écrire les changements", "Write changes")}
+              description={t(
+                "Dites en une phrase qui peut ou ne peut pas faire quelque chose, et votre modèle écrit les changements à partir des rôles et des groupes d’Escouade. Une seconde lecture, qui ne voit jamais vos mots, dit ce que font les changements.",
+                "Say in a sentence who may or may not do something, and your model writes the changes from this OpenBot's roles and groups. A second reading that never sees your words says what the changes do.",
+              )}
               id="permissions-english"
-              label="Describe the change"
-              placeholder="Contractors can't use their own computer"
+              label={t("Décrire le changement", "Describe the change")}
+              placeholder={t(
+                "Les prestataires ne peuvent pas utiliser leur propre ordinateur",
+                "Contractors can't use their own computer",
+              )}
               write={async (described) => {
                 const translation = await translateCapabilityChanges(described);
                 save.reset();
@@ -129,7 +141,10 @@ function DescribePermissionsPage() {
                 check={written.check}
                 edited={
                   edited
-                    ? "You've removed a change since they were written. The check and the reading above are for the written changes, not your edit."
+                    ? t(
+                        "Vous avez retiré un changement depuis leur écriture. La vérification et la lecture ci-dessus portent sur les changements écrits, pas sur vos modifications.",
+                        "You've removed a change since they were written. The check and the reading above are for the written changes, not your edit.",
+                      )
                     : null
                 }
                 explanation={written.explanation}
@@ -137,10 +152,19 @@ function DescribePermissionsPage() {
                   // No changes says so itself, with the model's reason.
                   written.changes.length === 0
                     ? ""
-                    : "These changes don't check, so OpenBot won't save them."
+                    : t(
+                        "Ces changements ne passent pas la vérification : Escouade ne les enregistrera pas.",
+                        "These changes don't check, so OpenBot won't save them.",
+                      )
                 }
-                heading="What these changes do"
-                passed="Checks. Every change names a permission, role or group this OpenBot has."
+                heading={t(
+                  "Ce que font ces changements",
+                  "What these changes do",
+                )}
+                passed={t(
+                  "Vérifiés. Chaque changement nomme une permission, un rôle ou un groupe qui existe dans Escouade.",
+                  "Checks. Every change names a permission, role or group this OpenBot has.",
+                )}
                 warning={written.warning}
               />
             ) : null}

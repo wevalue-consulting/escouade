@@ -37,6 +37,7 @@ import {
   agentQueryOptions,
 } from "@/lib/agents/queries";
 import { useStartChannel } from "@/lib/channels/start";
+import { t } from "@/lib/i18n";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { useDraftModel } from "@/lib/models/run-model";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
@@ -165,7 +166,10 @@ function NewConversation({ composition }: { composition: string }) {
   const urlAgentDetailFailed = needsUrlAgentDetail && detailError && !fetched;
   const loadError =
     rosterError && profiles === undefined
-      ? "Couldn't load your Bots. Reload the page."
+      ? t(
+          "Impossible de charger vos collègues IA. Rechargez la page.",
+          "Couldn't load your Bots. Reload the page.",
+        )
       : urlAgentDetailFailed
         ? /*
            * The server's 404 sentence (agents/routes.ts `mapStoreError`) means this person cannot see
@@ -173,8 +177,14 @@ function NewConversation({ composition }: { composition: string }) {
            * other failure is a load that can be retried, and says so.
            */
           detailFailure?.message === AGENT_NOT_FOUND
-          ? "This Bot isn't available to you. It may be unpublished or not shared with you."
-          : "Couldn't load that Bot. Reload the page."
+          ? t(
+              "Ce collègue IA ne vous est pas accessible. Il a peut-être été dépublié ou n'est pas partagé avec vous.",
+              "This Bot isn't available to you. It may be unpublished or not shared with you.",
+            )
+          : t(
+              "Impossible de charger ce collègue IA. Rechargez la page.",
+              "Couldn't load that Bot. Reload the page.",
+            )
         : null;
   /** Bots picked in the To: field, in the order they will answer; the URL's Bot until one is picked. */
   const [picked, setPicked] = useState<AgentProfile[] | null>(null);
@@ -217,7 +227,10 @@ function NewConversation({ composition }: { composition: string }) {
         setError(
           caught instanceof Error
             ? caught.message
-            : "Couldn't start the group. Try again.",
+            : t(
+                "Impossible de démarrer le groupe. Réessayez.",
+                "Couldn't start the group. Try again.",
+              ),
         );
         throw caught;
       }
@@ -239,7 +252,10 @@ function NewConversation({ composition }: { composition: string }) {
       setError(
         caught instanceof Error
           ? caught.message
-          : "Couldn't start the conversation. Try again.",
+          : t(
+              "Impossible de démarrer la conversation. Réessayez.",
+              "Couldn't start the conversation. Try again.",
+            ),
       );
       throw caught;
     }
@@ -254,7 +270,7 @@ function NewConversation({ composition }: { composition: string }) {
         data-slot="conversation-header"
       >
         <SidebarToggle className="mr-1" />
-        <span className="text-sm text-muted-foreground">To:</span>
+        <span className="text-sm text-muted-foreground">{t("À :", "To:")}</span>
         <Combobox
           // Do not auto-open when a recipient is already chosen; the field is already answered.
           open={pickerOpen ?? (!chosen && !loadError && !waitingForUrlAgent)}
@@ -289,7 +305,10 @@ function NewConversation({ composition }: { composition: string }) {
               <ComboboxChip
                 className="gap-1.5 pl-1"
                 key={profile.id}
-                removeLabel={`Remove ${profile.name}`}
+                removeLabel={t(
+                  `Retirer ${profile.name}`,
+                  `Remove ${profile.name}`,
+                )}
               >
                 <ChannelAvatar participantIds={[profile.id]} size={16} />
                 {profile.name}
@@ -303,8 +322,11 @@ function NewConversation({ composition }: { composition: string }) {
               autoFocus={!chosen}
               placeholder={
                 selected.length
-                  ? "Add another Bot for a group…"
-                  : "Choose a Bot…"
+                  ? t(
+                      "Ajouter un autre collègue IA pour former un groupe…",
+                      "Add another Bot for a group…",
+                    )
+                  : t("Choisir un collègue IA…", "Choose a Bot…")
               }
             />
           </ComboboxChips>
@@ -324,11 +346,17 @@ function NewConversation({ composition }: { composition: string }) {
                 }}
               >
                 <AgentOrb size="24px" state="idle" />
-                <span className="font-medium">New Bot</span>
-                <span className="text-muted-foreground">Create a new Bot</span>
+                <span className="font-medium">
+                  {t("Nouveau collègue IA", "New Bot")}
+                </span>
+                <span className="text-muted-foreground">
+                  {t("Créer un collègue IA", "Create a new Bot")}
+                </span>
               </button>
             </div>
-            <ComboboxEmpty>No Bots found.</ComboboxEmpty>
+            <ComboboxEmpty>
+              {t("Aucun collègue IA trouvé.", "No Bots found.")}
+            </ComboboxEmpty>
             <ComboboxList className="min-h-0">
               {(item: AgentProfile) => (
                 <ComboboxItem key={item.id} value={item} className="h-10">
@@ -366,7 +394,10 @@ function NewConversation({ composition }: { composition: string }) {
             })
             .catch(() => {
               setError(
-                "Your Bot was created, but could not be selected. Choose it from the recipient list.",
+                t(
+                  "Votre collègue IA a été créé, mais n'a pas pu être sélectionné. Choisissez-le dans la liste des destinataires.",
+                  "Your Bot was created, but could not be selected. Choose it from the recipient list.",
+                ),
               );
             });
         }}
@@ -436,7 +467,7 @@ function NewConversation({ composition }: { composition: string }) {
               className="px-3.5 pb-2 text-sm text-muted-foreground"
               role="status"
             >
-              Choose a Bot first.
+              {t("Choisissez d'abord un collègue IA.", "Choose a Bot first.")}
             </p>
           ) : null
         }

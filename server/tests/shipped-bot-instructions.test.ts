@@ -71,7 +71,8 @@ function shippedBots(): ShippedBot[] {
 }
 
 /** Words in capitals that are names, not emphasis. */
-const ACRONYMS = new Set(["AI", "API", "CSV", "ID", "PDF", "URL"]);
+// « IA » est le sigle français de « AI » (« collègue IA »), pas une insistance.
+const ACRONYMS = new Set(["AI", "IA", "API", "CSV", "ID", "PDF", "URL"]);
 
 /** Any word of two or more capital letters that is not a known acronym. */
 function shouting(text: string): string[] {

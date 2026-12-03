@@ -38,6 +38,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { intlLocale, t } from "@/lib/i18n";
 import { markdownComponents } from "@/lib/markdown";
 import {
   type ResponsibilityRecord,
@@ -58,22 +59,22 @@ export const STATUS: Record<
   Status,
   { label: string; icon: typeof IconTarget }
 > = {
-  active: { label: "Active", icon: IconTarget },
-  paused: { label: "Paused", icon: IconPlayerPause },
-  completed: { label: "Completed", icon: IconCircleCheck },
+  active: { label: t("Actif", "Active"), icon: IconTarget },
+  paused: { label: t("En pause", "Paused"), icon: IconPlayerPause },
+  completed: { label: t("Terminé", "Completed"), icon: IconCircleCheck },
 };
 
 const SOURCE_LABEL: Record<Source, string> = {
-  manual: "Manual",
+  manual: t("Manuel", "Manual"),
   slack: "Slack",
   github: "GitHub",
-  schedule: "Schedule",
-  connector: "Connected app",
+  schedule: t("Calendrier", "Schedule"),
+  connector: t("Application connectée", "Connected app"),
   webhook: "Webhook",
   linear: "Linear",
   sentry: "Sentry",
   pagerduty: "PagerDuty",
-  email: "Email",
+  email: t("E-mail", "Email"),
 };
 
 /**
@@ -90,7 +91,10 @@ export function summaryFor(
   const status = STATUS[goal.status].label;
   if (goal.status === "completed") return status;
   if (goal.status === "paused")
-    return `${status} · Nothing starts it until you resume it`;
+    return t(
+      `${status} · Rien ne le lance tant que vous ne le reprenez pas`,
+      `${status} · Nothing starts it until you resume it`,
+    );
   const starts = [
     ...goal.subscriptions.map(
       (subscription) =>
@@ -98,10 +102,21 @@ export function summaryFor(
     ),
     ...(triggers ?? [])
       .filter((trigger) => trigger.enabled)
-      .map((trigger) => `${KIND_LABEL[trigger.kind]} trigger`),
+      .map((trigger) =>
+        t(
+          `déclencheur ${KIND_LABEL[trigger.kind]}`,
+          `${KIND_LABEL[trigger.kind]} trigger`,
+        ),
+      ),
   ];
-  if (starts.length) return `${status} · Starts on ${starts.join(", ")}`;
-  return triggers ? `${status} · Runs when asked` : status;
+  if (starts.length)
+    return t(
+      `${status} · Se lance sur ${starts.join(", ")}`,
+      `${status} · Starts on ${starts.join(", ")}`,
+    );
+  return triggers
+    ? t(`${status} · S'exécute sur demande`, `${status} · Runs when asked`)
+    : status;
 }
 
 /**
@@ -128,7 +143,7 @@ export function ResponsibilityDialog({
     goal.progress
       ? {
           key: "progress",
-          label: "Progress",
+          label: t("Avancement", "Progress"),
           icon: IconProgress,
           text: goal.progress,
         }
@@ -136,7 +151,7 @@ export function ResponsibilityDialog({
     goal.lastResult
       ? {
           key: "result",
-          label: "Last result",
+          label: t("Dernier résultat", "Last result"),
           icon: IconFlag,
           text: goal.lastResult,
         }
@@ -161,16 +176,22 @@ export function ResponsibilityDialog({
                     <IconTarget />
                   </ItemMedia>
                   <ItemContent>
-                    <ItemTitle>Active</ItemTitle>
+                    <ItemTitle>{t("Actif", "Active")}</ItemTitle>
                     <ItemDescription>
                       {goal.status === "active"
-                        ? "Its events and triggers start it."
-                        : "Paused. Its triggers won't start it."}
+                        ? t(
+                            "Ses événements et ses déclencheurs le lancent.",
+                            "Its events and triggers start it.",
+                          )
+                        : t(
+                            "En pause. Ses déclencheurs ne le lancent pas.",
+                            "Paused. Its triggers won't start it.",
+                          )}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
                     <Switch
-                      aria-label="Active"
+                      aria-label={t("Actif", "Active")}
                       checked={goal.status === "active"}
                       disabled={action.isPending}
                       onCheckedChange={(active) =>
@@ -205,10 +226,12 @@ export function ResponsibilityDialog({
                     <IconPlayerPlay />
                   </ItemMedia>
                   <ItemContent>
-                    <ItemTitle>Run now</ItemTitle>
+                    <ItemTitle>{t("Lancer maintenant", "Run now")}</ItemTitle>
                     <ItemDescription>
-                      Runs it now, for real. The Bot does the work and can post
-                      and take actions.
+                      {t(
+                        "Le lance maintenant, pour de vrai. Le collègue IA fait le travail et peut publier et agir.",
+                        "Runs it now, for real. The Bot does the work and can post and take actions.",
+                      )}
                     </ItemDescription>
                   </ItemContent>
                 </Item>
@@ -234,9 +257,12 @@ export function ResponsibilityDialog({
                     <IconCircleCheck />
                   </ItemMedia>
                   <ItemContent>
-                    <ItemTitle>Complete</ItemTitle>
+                    <ItemTitle>{t("Terminer", "Complete")}</ItemTitle>
                     <ItemDescription>
-                      Mark it done. Nothing starts it after this.
+                      {t(
+                        "Le marquer comme atteint. Plus rien ne le lance ensuite.",
+                        "Mark it done. Nothing starts it after this.",
+                      )}
                     </ItemDescription>
                   </ItemContent>
                 </Item>
@@ -257,7 +283,9 @@ export function ResponsibilityDialog({
                 <IconMessage />
               </ItemMedia>
               <ItemContent>
-                <ItemTitle>Open conversation</ItemTitle>
+                <ItemTitle>
+                  {t("Ouvrir la conversation", "Open conversation")}
+                </ItemTitle>
               </ItemContent>
               <ItemActions>
                 <IconChevronRight className="size-4 text-muted-foreground" />
@@ -287,7 +315,9 @@ export function ResponsibilityDialog({
           >
             <FieldGroup>
               <Field>
-                <FieldLabel htmlFor={`${formId}-title`}>Title</FieldLabel>
+                <FieldLabel htmlFor={`${formId}-title`}>
+                  {t("Titre", "Title")}
+                </FieldLabel>
                 <Input
                   id={`${formId}-title`}
                   value={title}
@@ -298,7 +328,7 @@ export function ResponsibilityDialog({
               </Field>
               <Field>
                 <FieldLabel htmlFor={`${formId}-instruction`}>
-                  Instruction
+                  {t("Consigne", "Instruction")}
                 </FieldLabel>
                 <Textarea
                   id={`${formId}-instruction`}
@@ -310,7 +340,7 @@ export function ResponsibilityDialog({
               </Field>
               <Field>
                 <FieldLabel htmlFor={`${formId}-criteria`}>
-                  Success criteria
+                  {t("Critères de réussite", "Success criteria")}
                 </FieldLabel>
                 <Textarea
                   id={`${formId}-criteria`}
@@ -347,7 +377,7 @@ export function ResponsibilityDialog({
                       <IconWebhook />
                     </ItemMedia>
                     <ItemContent>
-                      <ItemTitle>Events</ItemTitle>
+                      <ItemTitle>{t("Événements", "Events")}</ItemTitle>
                       <ItemDescription className="line-clamp-none">
                         {goal.subscriptions
                           .map(
@@ -373,7 +403,7 @@ export function ResponsibilityDialog({
         </DialogBody>
         <DialogFooter className="mt-4">
           <Button onClick={onClose} size="sm" type="button" variant="outline">
-            Cancel
+            {t("Annuler", "Cancel")}
           </Button>
           <Button
             disabled={edit.isPending}
@@ -381,7 +411,9 @@ export function ResponsibilityDialog({
             size="sm"
             type="submit"
           >
-            {edit.isPending ? "Saving…" : "Save"}
+            {edit.isPending
+              ? t("Enregistrement…", "Saving…")
+              : t("Enregistrer", "Save")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -390,12 +422,12 @@ export function ResponsibilityDialog({
 }
 
 const RUN_LABEL: Record<string, string> = {
-  queued: "Queued",
-  running: "Running",
-  waiting: "Waiting for you",
-  succeeded: "Succeeded",
-  failed: "Failed",
-  skipped: "Skipped",
+  queued: t("En file d'attente", "Queued"),
+  running: t("En cours", "Running"),
+  waiting: t("Vous attend", "Waiting for you"),
+  succeeded: t("Réussie", "Succeeded"),
+  failed: t("Échec", "Failed"),
+  skipped: t("Sautée", "Skipped"),
 };
 function runStatusClass(status: string) {
   return status === "failed"
@@ -427,9 +459,11 @@ function Runs({
   return (
     <section className="grid gap-2">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-medium text-sm">Runs</h3>
+        <h3 className="font-medium text-sm">{t("Exécutions", "Runs")}</h3>
         <Button onClick={onToggle} size="sm" type="button" variant="ghost">
-          {shown ? "Hide runs" : "View runs"}
+          {shown
+            ? t("Masquer les exécutions", "Hide runs")
+            : t("Voir les exécutions", "View runs")}
         </Button>
       </div>
       {!shown ? null : runs.isPending ? null : runs.error ? (
@@ -450,7 +484,7 @@ function Runs({
                     {RUN_LABEL[run.status]}
                   </ItemTitle>
                   <ItemDescription>
-                    {new Date(run.createdAt).toLocaleString()}
+                    {new Date(run.createdAt).toLocaleString(intlLocale())}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
@@ -459,15 +493,17 @@ function Runs({
                     params={{ channelId }}
                     className="text-sm underline"
                   >
-                    Open conversation
+                    {t("Ouvrir la conversation", "Open conversation")}
                   </Link>
                 </ItemActions>
                 {run.waiting || run.error || run.replyText ? (
                   <ItemFooter className="min-w-0 flex-col items-stretch">
                     {run.waiting && (
                       <p>
-                        Waiting for {run.waiting.kind}. Answer at the top of
-                        this Bot's page or in the conversation.
+                        {t(
+                          `En attente : ${run.waiting.kind}. Répondez en haut de la page de ce collègue IA ou dans la conversation.`,
+                          `Waiting for ${run.waiting.kind}. Answer at the top of this Bot's page or in the conversation.`,
+                        )}
                       </p>
                     )}
                     {run.error && (
@@ -483,7 +519,9 @@ function Runs({
           ))}
         </div>
       ) : (
-        <p className="text-muted-foreground text-sm">No runs yet.</p>
+        <p className="text-muted-foreground text-sm">
+          {t("Aucune exécution pour l'instant.", "No runs yet.")}
+        </p>
       )}
     </section>
   );

@@ -1,8 +1,12 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { reviewerGuidanceKeys } from "./queries";
 
-const FALLBACK = "The guidance for auto-review couldn't be saved.";
+const FALLBACK = t(
+  "Les consignes de la relecture automatique n'ont pas pu être enregistrées.",
+  "The guidance for auto-review couldn't be saved.",
+);
 
 const invalidateGuidance = (queryClient: QueryClient) =>
   queryClient.invalidateQueries({ queryKey: reviewerGuidanceKeys.all });
@@ -30,7 +34,10 @@ export const removeReviewerGuidanceMutationOptions = (
     mutationFn: () =>
       client("/api/approvals/team/guidance", {
         method: "DELETE",
-        fallback: "The guidance for auto-review couldn't be removed.",
+        fallback: t(
+          "Les consignes de la relecture automatique n'ont pas pu être supprimées.",
+          "The guidance for auto-review couldn't be removed.",
+        ),
       }),
     onSuccess: () => invalidateGuidance(queryClient),
   });

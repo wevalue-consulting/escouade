@@ -55,17 +55,13 @@ const avatars = {
 };
 
 describe.each(Object.entries(avatars))("%s", (_, Avatar) => {
-  test("is an orb where Bots are orbs", () => {
-    const view = renderAs("orb", <Avatar />);
-    expect(view.container.querySelector("[data-variant]")).not.toBeNull();
-    expect(view.container.querySelector("svg")).toBeNull();
-  });
-
-  test("is a face where they are not", () => {
-    const view = renderAs("face", <Avatar />);
-    expect(view.container.querySelector("svg")).not.toBeNull();
-    expect(view.container.querySelector("[data-variant]")).toBeNull();
-  });
+  test.each(["orb", "face"] as const)(
+    "est la tête du collègue IA quel que soit l'habillage (%s)",
+    (look) => {
+      const view = renderAs(look, <Avatar />);
+      expect(view.container.querySelector("svg.colleague-face")).not.toBeNull();
+    },
+  );
 });
 
 test("OpenBot's own look opts in to orbs and the skins do not", () => {
@@ -75,7 +71,7 @@ test("OpenBot's own look opts in to orbs and the skins do not", () => {
   }
 });
 
-test("a group shows two orbs", () => {
+test("un groupe montre deux têtes", () => {
   const view = renderAs(
     "orb",
     <ChannelAvatar
@@ -83,14 +79,14 @@ test("a group shows two orbs", () => {
       size={32}
     />,
   );
-  expect(view.container.querySelectorAll("[data-variant]")).toHaveLength(2);
+  expect(view.container.querySelectorAll("svg.colleague-face")).toHaveLength(2);
 });
 
-test("a conversation's orb is drawn from the Bot's seed, as its own avatar is", () => {
+test("la tête d'une conversation vient de la graine du collègue IA, comme son avatar", () => {
   const color = (view: ReturnType<typeof render>) =>
     view.container
-      .querySelector<HTMLElement>("[data-variant]")
-      ?.style.getPropertyValue("--c1");
+      .querySelector("svg.colleague-face rect")
+      ?.getAttribute("fill");
   const own = color(
     renderAs("orb", <AbstractAvatar name="Copy" seed="knowledge" size={32} />),
   );

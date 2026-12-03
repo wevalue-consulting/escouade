@@ -1,4 +1,5 @@
 import { tryClient } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import type { ComputerState } from "./queries";
 
 /**
@@ -47,7 +48,10 @@ const COMPUTER_STATES: readonly ComputerState[] = [
 export async function readScreenshot(
   computerId: string,
 ): Promise<ScreenshotRead> {
-  const unavailable = "The screen is not available right now.";
+  const unavailable = t(
+    "L'écran n'est pas disponible pour le moment.",
+    "The screen is not available right now.",
+  );
   try {
     const response = await tryClient(`/api/computers/${computerId}/screenshot`);
     if (!response.ok) {
@@ -85,7 +89,10 @@ function parseScreenshot(body: unknown): {
   frame?: Screenshot;
   error?: string;
 } {
-  const unavailable = "The screen is not available right now.";
+  const unavailable = t(
+    "L'écran n'est pas disponible pour le moment.",
+    "The screen is not available right now.",
+  );
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return { error: unavailable };
   }

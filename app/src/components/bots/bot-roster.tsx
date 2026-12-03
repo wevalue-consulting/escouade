@@ -37,6 +37,7 @@ import {
   botAttentionQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { plural, t } from "@/lib/i18n";
 
 /**
  * Every Bot the person can reach, in the one place they are listed: what needs the person first,
@@ -63,7 +64,10 @@ export function BotRoster() {
   if (agents.data === undefined) {
     return (
       <p className="mt-6 text-destructive text-sm" role="alert">
-        Couldn't load your Bots. Reload the page.
+        {t(
+          "Impossible de charger vos collègues IA. Rechargez la page.",
+          "Couldn't load your Bots. Reload the page.",
+        )}
       </p>
     );
   }
@@ -79,11 +83,11 @@ export function BotRoster() {
        */}
       <NeedsYouBoard />
       {pinned.length ? (
-        <PageSection title="Pinned">
+        <PageSection title={t("Épinglés", "Pinned")}>
           <RosterRows agents={pinned} byId={byId} />
         </PageSection>
       ) : null}
-      <PageSection title="Yours">
+      <PageSection title={t("Les vôtres", "Yours")}>
         {yours.length ? (
           <RosterRows agents={yours} byId={byId} />
         ) : (
@@ -98,28 +102,48 @@ export function BotRoster() {
                   variant="outline"
                 >
                   <IconPlus />
-                  New Bot
+                  {t("Nouveau collègue IA", "New Bot")}
                 </Button>
               )
             }
             icon={IconBolt}
-            title={yoursPinned ? "All pinned" : "No Bots yet"}
+            title={
+              yoursPinned
+                ? t("Tous épinglés", "All pinned")
+                : t("Aucun collègue IA pour l'instant", "No Bots yet")
+            }
           >
             {yoursPinned
-              ? "Your Bots are all pinned above."
-              : "Bots you create show up here."}
+              ? t(
+                  "Vos collègues IA sont tous épinglés ci-dessus.",
+                  "Your Bots are all pinned above.",
+                )
+              : t(
+                  "Les collègues IA que vous créez apparaissent ici.",
+                  "Bots you create show up here.",
+                )}
           </PageEmpty>
         )}
       </PageSection>
       {shared.length > 0 || !personal ? (
         <PageSection
-          title={personal ? "Included with OpenBot" : "Shared with you"}
+          title={
+            personal
+              ? t("Inclus dans Escouade", "Included with OpenBot")
+              : t("Partagés avec vous", "Shared with you")
+          }
         >
           {shared.length ? (
             <RosterRows agents={shared} byId={byId} />
           ) : (
-            <PageEmpty icon={IconShare} title="Nothing shared yet">
-              Bots somebody shares with you show up here.
+            <PageEmpty
+              icon={IconShare}
+              title={t("Rien de partagé pour l'instant", "Nothing shared yet")}
+            >
+              {t(
+                "Les collègues IA que quelqu'un partage avec vous apparaissent ici.",
+                "Bots somebody shares with you show up here.",
+              )}
             </PageEmpty>
           )}
         </PageSection>
@@ -151,11 +175,14 @@ function HiddenSection({
     <PageSection
       action={
         <Button onClick={() => setOpen(!open)} size="sm" variant="ghost">
-          {open ? "Hide" : "Show"}
+          {open ? t("Masquer", "Hide") : t("Afficher", "Show")}
         </Button>
       }
-      description={`${agents.length} ${agents.length === 1 ? "Bot" : "Bots"} you hid.${personal ? "" : " Only your list changes."}`}
-      title="Hidden"
+      description={t(
+        `${agents.length} ${plural(agents.length, "collègue IA masqué", "collègues IA masqués")} par vous.${personal ? "" : " Seule votre liste change."}`,
+        `${agents.length} ${agents.length === 1 ? "Bot" : "Bots"} you hid.${personal ? "" : " Only your list changes."}`,
+      )}
+      title={t("Masqués", "Hidden")}
     >
       {open ? <RosterRows agents={agents} byId={byId} /> : null}
     </PageSection>
@@ -194,7 +221,7 @@ function RosterRow({
   state: BotAttention | undefined;
 }) {
   const summary = state
-    ? [state.paused ? "Paused" : "", attentionSummary(state)]
+    ? [state.paused ? t("En pause", "Paused") : "", attentionSummary(state)]
         .filter(Boolean)
         .join(" · ")
     : "";

@@ -15,6 +15,7 @@ import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { channelListQueryOptions } from "@/lib/channels/queries";
+import { plural, t } from "@/lib/i18n";
 import {
   type ProactiveSuggestion,
   proactiveSuggestionsQueryOptions,
@@ -35,7 +36,7 @@ export function useBotName() {
   return (agentId: string) =>
     bots.data?.find((bot) => bot.id === agentId)?.name ??
     attention.data?.find((bot) => bot.agentId === agentId)?.name ??
-    "Your Bot";
+    t("Votre collègue IA", "Your Bot");
 }
 
 /**
@@ -127,7 +128,7 @@ export function NeedsYouRows({
           >
             <ItemContent>
               <ItemTitle className="text-muted-foreground">
-                Show {folded} more
+                {t(`Afficher ${folded} de plus`, `Show ${folded} more`)}
               </ItemTitle>
             </ItemContent>
             <ItemActions>
@@ -152,11 +153,14 @@ export function DoneTasks({ done }: { done: ListedTask[] }) {
     <PageSection
       action={
         <Button onClick={() => setOpen(!open)} size="sm" variant="ghost">
-          {open ? "Hide" : "Show"}
+          {open ? t("Masquer", "Hide") : t("Afficher", "Show")}
         </Button>
       }
-      description={`${done.length} ${done.length === 1 ? "task" : "tasks"} you marked done this week.`}
-      title="Done"
+      description={t(
+        `${done.length} ${plural(done.length, "tâche marquée terminée", "tâches marquées terminées")} cette semaine.`,
+        `${done.length} ${done.length === 1 ? "task" : "tasks"} you marked done this week.`,
+      )}
+      title={t("Terminées", "Done")}
     >
       {open ? (
         <PageRows>

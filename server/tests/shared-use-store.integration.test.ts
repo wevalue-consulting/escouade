@@ -11,8 +11,8 @@ import {
   pluginGrants,
   responsibilities,
   sharedUseRequests,
-  teamBotAudience,
   teamBotAssignments,
+  teamBotAudience,
   teamBotPublications,
   users,
 } from "../src/db/schema";

@@ -12,6 +12,7 @@ import {
   connectScreen,
   type ScreenSocket,
 } from "@/lib/computers/screen-connection";
+import { t } from "@/lib/i18n";
 import { socketUrl } from "@/lib/socket-url";
 import { TERMINAL_THEME } from "./terminal-theme";
 
@@ -229,7 +230,10 @@ export function LiveTerminal({
           refit();
         }
       },
-      disconnected: "The terminal is disconnected. Retry to reconnect.",
+      disconnected: t(
+        "Le terminal est déconnecté. Réessayez pour le reconnecter.",
+        "The terminal is disconnected. Retry to reconnect.",
+      ),
     });
 
     return () => {
@@ -256,8 +260,11 @@ export function LiveTerminal({
     <section
       aria-label={
         driving
-          ? "The Bot's terminal. You have control. Type here."
-          : "The Bot's terminal"
+          ? t(
+              "Le terminal du collègue IA. Vous avez la main. Tapez ici.",
+              "The Bot's terminal. You have control. Type here.",
+            )
+          : t("Le terminal du collègue IA", "The Bot's terminal")
       }
       className="h-full w-full"
       data-live={live ? "" : undefined}

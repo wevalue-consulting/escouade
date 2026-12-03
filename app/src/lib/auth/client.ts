@@ -1,5 +1,6 @@
 import { ssoClient } from "@better-auth/sso/client";
 import { createAuthClient } from "better-auth/react";
+import { t } from "@/lib/i18n";
 import type { AuthProviderId } from "./queries";
 
 export const authClient = createAuthClient({ plugins: [ssoClient()] });
@@ -49,7 +50,10 @@ export async function signInWith(
     // sign-in" leaves somebody looking at three of them with no idea which one refused.
     throw new Error(
       result.error.message ||
-        `Could not start ${providerName(provider)} sign-in.`,
+        t(
+          `Impossible de commencer la connexion ${providerName(provider)}.`,
+          `Could not start ${providerName(provider)} sign-in.`,
+        ),
     );
   }
 }
@@ -81,7 +85,10 @@ export async function signInWithEmailDomain(
   if (result.error) {
     throw new Error(
       result.error.message ||
-        "No identity provider is registered for that address.",
+        t(
+          "Aucun fournisseur d'identité n'est enregistré pour cette adresse.",
+          "No identity provider is registered for that address.",
+        ),
     );
   }
 }

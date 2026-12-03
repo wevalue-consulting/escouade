@@ -62,6 +62,7 @@ import {
 } from "@/lib/copilot/approval-context";
 import { offerItsOwnTools } from "@/lib/copilot/bot-offer";
 import { isBrokenStream, STREAM_BROKE } from "@/lib/copilot/broken-stream";
+import { chatLabels } from "@/lib/copilot/chat-labels";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
 import {
@@ -75,6 +76,7 @@ import {
   readThreadMessages,
   withCurrentA2uiVersions,
 } from "@/lib/copilot/thread-messages";
+import { t } from "@/lib/i18n";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { useConversationModel } from "@/lib/models/run-model";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
@@ -124,7 +126,10 @@ function rosterSaysWorking(channelId: string): boolean {
 const SEND_WITHOUT_RUNTIME_AFTER_MS = 1500;
 
 /** What a turn that never left the browser says, with the person's words back in the box. */
-const NOT_SENT = "Your message wasn't sent. Try again.";
+const NOT_SENT = t(
+  "Votre message n'a pas été envoyé. Réessayez.",
+  "Your message wasn't sent. Try again.",
+);
 
 type ChannelActivitySignature = {
   agentId: string;
@@ -208,13 +213,22 @@ export function channelHistoryNotice({
     historyAvailability === "unavailable" &&
     (historyReadFailed || (messageCount === 0 && lastMessageAt !== null))
   ) {
-    return "Couldn't load earlier messages. You can keep using this conversation.";
+    return t(
+      "Impossible de charger les messages précédents. Vous pouvez continuer à utiliser cette conversation.",
+      "Couldn't load earlier messages. You can keep using this conversation.",
+    );
   }
 
   if (unreadable > 0) {
     return unreadable === 1
-      ? "One earlier message couldn't be read, so it isn't shown. Everything else is here."
-      : `${unreadable} earlier messages couldn't be read, so they aren't shown. Everything else is here.`;
+      ? t(
+          "Un message précédent n'a pas pu être lu : il n'est pas affiché. Tout le reste est là.",
+          "One earlier message couldn't be read, so it isn't shown. Everything else is here.",
+        )
+      : t(
+          `${unreadable} messages précédents n'ont pas pu être lus : ils ne sont pas affichés. Tout le reste est là.`,
+          `${unreadable} earlier messages couldn't be read, so they aren't shown. Everything else is here.`,
+        );
   }
 
   return null;
@@ -467,9 +481,14 @@ export function toMessageContent(
 function describeAttachments(attachments: readonly Attachment[]): string {
   if (attachments.length === 1) {
     const { filename } = uploadedAttachment(attachments[0]);
-    return filename ? `Sent ${filename}` : "Sent an attachment";
+    return filename
+      ? t(`A envoyé ${filename}`, `Sent ${filename}`)
+      : t("A envoyé une pièce jointe", "Sent an attachment");
   }
-  return `Sent ${attachments.length} attachments`;
+  return t(
+    `A envoyé ${attachments.length} pièces jointes`,
+    `Sent ${attachments.length} attachments`,
+  );
 }
 
 /** The components this deployment's people wrote, which a Bot draws as tools of those names. */
@@ -1114,7 +1133,10 @@ export function ChannelChat({
     ])
       .catch(() => {
         setVoiceContextNotice(
-          "Couldn’t bring in what was said on the call. You may need to repeat it.",
+          t(
+            "Impossible de reprendre ce qui a été dit pendant l'appel. Vous devrez peut-être le répéter.",
+            "Couldn’t bring in what was said on the call. You may need to repeat it.",
+          ),
         );
         return cachedVoiceArchive(channel.id);
       })
@@ -1300,7 +1322,10 @@ export function ChannelChat({
     // Voice and typed requests share this turn boundary, including gaps between frontend tools.
     if (turnsRef.current > 0 || agentRef.current.isRunning) {
       throw new Error(
-        "This Bot is still working on something. Wait for it, or stop it first.",
+        t(
+          "Ce collègue IA est encore en train de travailler. Attendez qu'il ait fini, ou arrêtez-le d'abord.",
+          "This Bot is still working on something. Wait for it, or stop it first.",
+        ),
       );
     }
 
@@ -1548,6 +1573,7 @@ export function ChannelChat({
     <CopilotChatConfigurationProvider
       agentId={localAgentId}
       threadId={channel.threadId}
+      labels={chatLabels()}
     >
       <ConversationProvider ask={askFromComponent}>
         <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
@@ -1780,7 +1806,10 @@ export function ChannelChat({
                 <>
                   {readingAnswer ? (
                     <ProgressRow
-                      label={`${botName} is reading your answer…`}
+                      label={t(
+                        `${botName} lit votre réponse…`,
+                        `${botName} is reading your answer…`,
+                      )}
                       media={<BotOrb name={botName} seed={botSeed} size={20} />}
                     />
                   ) : null}

@@ -33,6 +33,7 @@ import {
   type ComputerActivity,
   subscribeToActivity,
 } from "@/lib/computers/activity";
+import { intlLocale, t } from "@/lib/i18n";
 import { CommandOutput } from "./command-output";
 import { commandStatus, TerminalBlock } from "./terminal-block";
 
@@ -45,10 +46,10 @@ const ICONS = {
 
 /** What the line says was done. The subject beside it says what it was done to. */
 const LABELS = {
-  command: "Ran",
-  read_file: "Read",
-  write_file: "Saved",
-  list_files: "Listed",
+  command: t("Exécuté", "Ran"),
+  read_file: t("Lu", "Read"),
+  write_file: t("Enregistré", "Saved"),
+  list_files: t("Listé", "Listed"),
 } as const;
 
 const BROWSER_ICONS: Record<BrowserStepName, typeof IconWorld> = {
@@ -63,7 +64,7 @@ const BROWSER_ICONS: Record<BrowserStepName, typeof IconWorld> = {
 };
 
 function timeOf(at: number): string {
-  return new Date(at).toLocaleTimeString(undefined, {
+  return new Date(at).toLocaleTimeString(intlLocale(), {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
@@ -96,7 +97,11 @@ function CommandEntry({
         }
         command={entry.subject}
         computerId={computerId}
-        label={entry.declined === true ? "Declined" : "Ran"}
+        label={
+          entry.declined === true
+            ? t("Refusé", "Declined")
+            : t("Exécuté", "Ran")
+        }
         output={entry.output}
         status={commandStatus({
           running: false,
@@ -130,7 +135,9 @@ function BrowserEntry({ entry }: { entry: ComputerActivity }) {
           }`}
         />
         <span className="shrink-0 text-muted-foreground text-xs">
-          {entry.declined === true ? "Declined" : ownToolLabel(step)}
+          {entry.declined === true
+            ? t("Refusé", "Declined")
+            : ownToolLabel(step)}
         </span>
         {entry.subject ? (
           <code className="min-w-0 break-all font-mono text-xs">
@@ -157,8 +164,8 @@ function BrowserEntry({ entry }: { entry: ComputerActivity }) {
       ) : failed ? (
         <p className="mt-1 pl-5 text-destructive text-xs">
           {entry.refused === true
-            ? "A boundary refused it."
-            : "It did not work."}
+            ? t("Une règle d'action l'a refusé.", "A boundary refused it.")
+            : t("Cela n'a pas fonctionné.", "It did not work.")}
         </p>
       ) : null}
     </li>
@@ -182,7 +189,9 @@ function Entry({ entry }: { entry: ComputerActivity }) {
           }`}
         />
         <span className="shrink-0 text-muted-foreground text-xs">
-          {entry.declined === true ? "Declined" : LABELS[entry.kind]}
+          {entry.declined === true
+            ? t("Refusé", "Declined")
+            : LABELS[entry.kind]}
         </span>
         {/*
           The command wraps rather than truncating. In the transcript one line per call is what keeps
@@ -204,11 +213,13 @@ function Entry({ entry }: { entry: ComputerActivity }) {
 
       {entry.refused === true ? (
         <p className="mt-1 pl-5 text-destructive text-xs">
-          {entry.output || "A boundary refused it."}
+          {entry.output ||
+            t("Une règle d'action l'a refusé.", "A boundary refused it.")}
         </p>
       ) : entry.doneByPerson === true ? (
         <p className="mt-1 pl-5 text-muted-foreground text-xs">
-          {entry.output || "You did it yourself."}
+          {entry.output ||
+            t("Vous l'avez fait vous-même.", "You did it yourself.")}
         </p>
       ) : (
         <div className="mt-1 max-h-64 overflow-auto pl-5">
@@ -237,8 +248,10 @@ export function ActivityLog({ computerId }: { computerId: string }) {
   if (entries.length === 0) {
     return (
       <p className="text-muted-foreground text-sm">
-        Nothing yet. Pages the Bot opens, commands it runs and files it reads
-        appear here.
+        {t(
+          "Rien pour l'instant. Les pages que le collègue IA ouvre, les commandes qu'il lance et les fichiers qu'il lit apparaissent ici.",
+          "Nothing yet. Pages the Bot opens, commands it runs and files it reads appear here.",
+        )}
       </p>
     );
   }

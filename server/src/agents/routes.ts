@@ -41,6 +41,7 @@ type AgentInputObject = {
   isolated?: unknown;
   instructions?: unknown;
   harness?: unknown;
+  avatarSeed?: unknown;
 };
 
 /**
@@ -170,6 +171,21 @@ export function parseAgentInput(
     instructions = bounded;
   }
 
+  // La tête choisie : une graine courte, lettres, chiffres et tirets. Absente, rien ne change.
+  let avatarSeed: string | undefined;
+  if (input.avatarSeed !== undefined && input.avatarSeed !== "") {
+    if (
+      typeof input.avatarSeed !== "string" ||
+      !/^[A-Za-z0-9_-]{1,64}$/.test(input.avatarSeed)
+    ) {
+      return {
+        ok: false,
+        error: "Avatar must be a short name of letters, digits and dashes.",
+      };
+    }
+    avatarSeed = input.avatarSeed;
+  }
+
   return {
     ok: true,
     value: {
@@ -182,6 +198,7 @@ export function parseAgentInput(
       ...(isolated === undefined ? {} : { isolated }),
       ...(instructions === undefined ? {} : { instructions }),
       ...(harness === undefined ? {} : { harness }),
+      ...(avatarSeed === undefined ? {} : { avatarSeed }),
     },
   };
 }

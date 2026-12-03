@@ -17,6 +17,7 @@ import {
   translateApprovalRules,
 } from "@/lib/approval-rules/translate";
 import type { ApprovalRuleInput } from "@/lib/approvals";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/approvals_/describe")({
@@ -24,7 +25,7 @@ export const Route = createFileRoute("/_authed/admin/approvals_/describe")({
 });
 
 const BACK = {
-  label: "Approvals",
+  label: t("Validations", "Approvals"),
   linkProps: { to: "/admin/approvals" as const },
 };
 
@@ -90,8 +91,11 @@ function DescribeTeamRulesPage() {
   return (
     <PageShell
       backButton={BACK}
-      description="Say what Bots should do before an action, and your model writes the team rules. Nothing changes until you save them."
-      title="Describe team rules"
+      description={t(
+        "Dites ce que les collègues IA doivent faire avant une action, et votre modèle écrit les règles de l’équipe. Rien ne change tant que vous ne les enregistrez pas.",
+        "Say what Bots should do before an action, and your model writes the team rules. Nothing changes until you save them.",
+      )}
+      title={t("Décrire les règles de l’équipe", "Describe team rules")}
     >
       <form
         noValidate
@@ -107,21 +111,29 @@ function DescribeTeamRulesPage() {
                 render={(props) => <Link {...props} to="/admin/approvals" />}
                 variant="outline"
               >
-                Cancel
+                {t("Annuler", "Cancel")}
               </Button>
               <Button disabled={!ready || save.isPending} type="submit">
-                {save.isPending ? "Saving…" : "Save rules"}
+                {save.isPending
+                  ? t("Enregistrement…", "Saving…")
+                  : t("Enregistrer les règles", "Save rules")}
               </Button>
             </>
           }
         >
           <FieldGroup>
             <DescribeField
-              action="Write rules"
-              description="Say in a sentence what Bots should do, and your model writes rules from this OpenBot's apps and Bots. A second reading that never sees your words says what the rules do."
+              action={t("Écrire les règles", "Write rules")}
+              description={t(
+                "Dites en une phrase ce que les collègues IA doivent faire, et votre modèle écrit des règles à partir des applications et des collègues IA d’Escouade. Une seconde lecture, qui ne voit jamais vos mots, dit ce que font les règles.",
+                "Say in a sentence what Bots should do, and your model writes rules from this OpenBot's apps and Bots. A second reading that never sees your words says what the rules do.",
+              )}
               id="team-rules-english"
-              label="Describe the rules"
-              placeholder="Ask before any Bot sends email from Gmail"
+              label={t("Décrire les règles", "Describe the rules")}
+              placeholder={t(
+                "Demander avant qu’un collègue IA envoie un courriel depuis Gmail",
+                "Ask before any Bot sends email from Gmail",
+              )}
               write={async (described) => {
                 const translation = await translateApprovalRules(described);
                 save.reset();
@@ -135,7 +147,10 @@ function DescribeTeamRulesPage() {
                 check={written.check}
                 edited={
                   edited
-                    ? "You've changed the rules since they were written. The check and the reading above are for the written rules, not your edit."
+                    ? t(
+                        "Vous avez modifié les règles depuis leur écriture. La vérification et la lecture ci-dessus portent sur les règles écrites, pas sur vos modifications.",
+                        "You've changed the rules since they were written. The check and the reading above are for the written rules, not your edit.",
+                      )
                     : null
                 }
                 explanation={written.explanation}
@@ -143,10 +158,16 @@ function DescribeTeamRulesPage() {
                   // No rules says so itself, with the model's reason.
                   written.rules.length === 0
                     ? ""
-                    : "These rules don't check, so OpenBot won't save them."
+                    : t(
+                        "Ces règles ne passent pas la vérification : Escouade ne les enregistrera pas.",
+                        "These rules don't check, so OpenBot won't save them.",
+                      )
                 }
-                heading="What these rules do"
-                passed="Checks. Every rule matches tools and Bots this OpenBot has."
+                heading={t("Ce que font ces règles", "What these rules do")}
+                passed={t(
+                  "Vérifiées. Chaque règle correspond à des outils et des collègues IA qui existent dans Escouade.",
+                  "Checks. Every rule matches tools and Bots this OpenBot has.",
+                )}
                 warning={written.warning}
               />
             ) : null}

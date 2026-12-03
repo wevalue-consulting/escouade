@@ -21,6 +21,7 @@ import {
   type Reachability,
   removePushDeviceMutationOptions,
 } from "@/lib/delivery";
+import { intlLocale, t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 const PLATFORM: Record<"ios" | "android", string> = {
@@ -32,7 +33,7 @@ type Delivery = Reachability["deliveries"][number];
 
 /** Each channel as the switches under "Where updates go" name it. */
 const CHANNEL: Record<Delivery["transport"], string> = {
-  push: "Push",
+  push: t("Notification", "Push"),
   slack: "Slack",
   teams: "Microsoft Teams",
   sms: "SMS",
@@ -44,10 +45,10 @@ const CHANNEL: Record<Delivery["transport"], string> = {
  * approval as a Decision, and a check-in ping as Something needs you.
  */
 const KIND: Record<Delivery["kind"], string> = {
-  reply: "Progress",
-  approval: "Decision",
-  question: "Question",
-  attention: "Something needs you",
+  reply: t("Avancement", "Progress"),
+  approval: t("Décision", "Decision"),
+  question: t("Question", "Question"),
+  attention: t("Quelque chose vous attend", "Something needs you"),
 };
 
 /**
@@ -55,14 +56,14 @@ const KIND: Record<Delivery["kind"], string> = {
  * and `unknown` is a send that may or may not have gone; the error under the row says which.
  */
 const STATE: Record<Delivery["state"], string> = {
-  queued: "Waiting to send",
-  running: "Sending",
-  accepted: "Sending",
-  sent: "Sent",
-  delivered: "Delivered",
-  failed: "Failed",
-  unknown: "Not confirmed",
-  opted_out: "Not sent",
+  queued: t("En attente d'envoi", "Waiting to send"),
+  running: t("Envoi en cours", "Sending"),
+  accepted: t("Envoi en cours", "Sending"),
+  sent: t("Envoyé", "Sent"),
+  delivered: t("Remis", "Delivered"),
+  failed: t("Échec", "Failed"),
+  unknown: t("Non confirmé", "Not confirmed"),
+  opted_out: t("Non envoyé", "Not sent"),
 };
 
 /** The phones that receive push notifications for every one of the person's Bots. */
@@ -72,8 +73,11 @@ export function NativeDevices() {
   const error = reach.error ?? remove.error;
   return (
     <PageSection
-      description="Sign in to the OpenBot app on your phone and turn on notifications to add it here."
-      title="Your devices"
+      description={t(
+        "Connectez-vous à l'application Escouade sur votre téléphone et activez les notifications pour l'ajouter ici.",
+        "Sign in to the OpenBot app on your phone and turn on notifications to add it here.",
+      )}
+      title={t("Vos appareils", "Your devices")}
     >
       {error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
@@ -82,8 +86,14 @@ export function NativeDevices() {
       ) : null}
       {reach.isPending || !reach.data ? null : reach.data.devices.length ===
         0 ? (
-        <PageEmpty icon={IconDevices} title="No devices yet">
-          Phones and computers you sign in on show up here.
+        <PageEmpty
+          icon={IconDevices}
+          title={t("Aucun appareil pour l'instant", "No devices yet")}
+        >
+          {t(
+            "Les téléphones et ordinateurs sur lesquels vous vous connectez apparaissent ici.",
+            "Phones and computers you sign in on show up here.",
+          )}
         </PageEmpty>
       ) : (
         <PageRows>
@@ -104,7 +114,7 @@ export function NativeDevices() {
                     size="sm"
                     variant="outline"
                   >
-                    Remove
+                    {t("Retirer", "Remove")}
                   </Button>
                 </ItemActions>
               </Item>
@@ -120,7 +130,7 @@ export function NativeDevices() {
 export function RecentDeliveries() {
   const reach = useQuery(deliveryQueryOptions());
   return (
-    <PageSection title="Recent deliveries">
+    <PageSection title={t("Envois récents", "Recent deliveries")}>
       {reach.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {reach.error.message}
@@ -128,8 +138,14 @@ export function RecentDeliveries() {
       ) : null}
       {reach.isPending || !reach.data ? null : reach.data.deliveries.length ===
         0 ? (
-        <PageEmpty icon={IconSend} title="No deliveries yet">
-          Notifications sent to your devices show up here.
+        <PageEmpty
+          icon={IconSend}
+          title={t("Aucun envoi pour l'instant", "No deliveries yet")}
+        >
+          {t(
+            "Les notifications envoyées à vos appareils apparaissent ici.",
+            "Notifications sent to your devices show up here.",
+          )}
         </PageEmpty>
       ) : (
         <PageRows>
@@ -144,7 +160,7 @@ export function RecentDeliveries() {
                   <ItemTitle>{KIND[delivery.kind]}</ItemTitle>
                   <ItemDescription>
                     {CHANNEL[delivery.transport]} · {STATE[delivery.state]} ·{" "}
-                    {new Date(delivery.createdAt).toLocaleString()}
+                    {new Date(delivery.createdAt).toLocaleString(intlLocale())}
                   </ItemDescription>
                   {delivery.error ? (
                     <ItemDescription className="line-clamp-none text-destructive">

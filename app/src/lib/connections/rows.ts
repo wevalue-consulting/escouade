@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import type { IdentityProviders, LinkedAccount } from "@/lib/identity/queries";
 import { schemeNeedsKey } from "@/lib/plugins/enablement-notes";
 import { brokeredProvenance } from "@/lib/plugins/provider-vocabulary";
@@ -66,9 +67,14 @@ export function isBrokeredGithub(
 }
 
 export const IDENTITY_SUMMARIES = {
-  github:
+  github: t(
+    "Permet à Escouade de vous reconnaître sur GitHub, pour que les événements d'un dépôt puissent lancer le travail de vos collègues IA.",
     "Lets OpenBot recognise you on GitHub, so a repository's events can start your Bots' work.",
-  slack: "Lets OpenBot recognise you when you message it from Slack.",
+  ),
+  slack: t(
+    "Permet à Escouade de vous reconnaître quand vous lui écrivez depuis Slack.",
+    "Lets OpenBot recognise you when you message it from Slack.",
+  ),
 } as const;
 
 /**
@@ -76,8 +82,11 @@ export const IDENTITY_SUMMARIES = {
  * sentence was cut off mid-word. The full one stays on each connection's own page.
  */
 const IDENTITY_TILE_SUMMARIES = {
-  github: "Repository events can start Bots.",
-  slack: "Message OpenBot from Slack.",
+  github: t(
+    "Les événements d'un dépôt peuvent lancer des collègues IA.",
+    "Repository events can start Bots.",
+  ),
+  slack: t("Écrivez à Escouade depuis Slack.", "Message OpenBot from Slack."),
 } as const;
 
 const IDENTITY_TITLES = { github: "GitHub", slack: "Slack" } as const;
@@ -156,7 +165,10 @@ export function connectionRows(input: {
           // expected a sign-in is surprised when the page asks for one.
           summary:
             !input.connected.has(server.id) && schemeNeedsKey(server.authScheme)
-              ? `Needs a key from ${server.title}`
+              ? t(
+                  `Demande une clé de ${server.title}`,
+                  `Needs a key from ${server.title}`,
+                )
               : server.summary,
           state: input.connected.has(server.id) ? "connected" : "available",
           notConnected: !input.connected.has(server.id),
@@ -167,7 +179,10 @@ export function connectionRows(input: {
       (server): ConnectionRow => ({
         key: server.id,
         title: server.title,
-        summary: "Your organisation's account. Bots act as the team here.",
+        summary: t(
+          "Le compte de votre organisation. Les collègues IA agissent ici au nom de l'équipe.",
+          "Your organisation's account. Bots act as the team here.",
+        ),
         state: "team",
         mark: { kind: "logo", logo: server.logo },
       }),

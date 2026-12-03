@@ -10,6 +10,7 @@ import {
   type DesktopAppUpdate,
   desktopAppUpdateQueryOptions,
 } from "@/lib/desktop/queries";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 /**
@@ -38,7 +39,7 @@ export function UpdateBanner() {
 
   return (
     <aside
-      aria-label="OpenBot update"
+      aria-label={t("Mise à jour d'Escouade", "OpenBot update")}
       className="flex shrink-0 flex-col border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
     >
       {/* One line, as tall as its buttons, in every state, so the page under it never moves as
@@ -61,10 +62,10 @@ export function UpdateBanner() {
               size="sm"
               variant="link"
             >
-              Update and restart
+              {t("Mettre à jour et redémarrer", "Update and restart")}
             </Button>
             <Button
-              aria-label="Dismiss"
+              aria-label={t("Masquer", "Dismiss")}
               disabled={dismiss.isPending}
               onClick={() => dismiss.mutate(version)}
               size="icon-xs"
@@ -77,7 +78,10 @@ export function UpdateBanner() {
       </div>
       {install.error && !busy ? (
         <p className="text-destructive" role="alert">
-          Couldn't install the update: {reason(install.error)}
+          {t(
+            `Impossible d'installer la mise à jour : ${reason(install.error)}`,
+            `Couldn't install the update: ${reason(install.error)}`,
+          )}
         </p>
       ) : null}
     </aside>
@@ -86,9 +90,13 @@ export function UpdateBanner() {
 
 /** "Downloading… 25%", then "Restarting…" once it is installed. */
 export function describe(progress: DesktopAppUpdate["installing"]): string {
-  if (progress?.restarting) return "Restarting…";
-  if (!progress?.total) return "Downloading…";
-  return `Downloading… ${Math.min(100, Math.round((progress.downloaded / progress.total) * 100))}%`;
+  if (progress?.restarting) return t("Redémarrage…", "Restarting…");
+  if (!progress?.total) return t("Téléchargement…", "Downloading…");
+  const percent = Math.min(
+    100,
+    Math.round((progress.downloaded / progress.total) * 100),
+  );
+  return t(`Téléchargement… ${percent} %`, `Downloading… ${percent}%`);
 }
 
 /** The desktop app refuses with its own sentence, as a plain string. */

@@ -66,6 +66,7 @@ import { shownSubtitle } from "@/lib/agents/subtitle";
 import { isComposing } from "@/lib/composing";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 type TextField = "name" | "title" | "roleDescription" | "instructions";
@@ -76,22 +77,22 @@ const TEXT_FIELDS: {
   icon: typeof IconId;
   multiline?: boolean;
 }[] = [
-  { field: "name", label: "Name", icon: IconId },
-  { field: "title", label: "Title", icon: IconTag },
+  { field: "name", label: t("Nom", "Name"), icon: IconId },
+  { field: "title", label: t("Titre", "Title"), icon: IconTag },
   {
     field: "roleDescription",
     // Not "Role": beside "Title" it read as a second job title, when it is the standing
     // instruction the Bot carries into every channel. The create dialog says the same.
     // The starter Bot is the exception: this is what it does, for the person, and what it is
     // told is the row below.
-    label: "What it does",
+    label: t("Ce qu'il fait", "What it does"),
     icon: IconTextCaption,
     multiline: true,
   },
   {
     // Only the starter Bot has this row. See `AgentProfile.instructions`.
     field: "instructions",
-    label: "Instructions",
+    label: t("Consignes", "Instructions"),
     icon: IconNotes,
     multiline: true,
   },
@@ -138,7 +139,7 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
 
   return (
     <>
-      <PageSection title="Identity">
+      <PageSection title={t("Identité", "Identity")}>
         <PageRows>
           {fields.map(({ field, label, icon: Icon }, index) => (
             <Fragment key={field}>
@@ -197,9 +198,14 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
                   <IconShieldCheck />
                 </ItemMedia>
                 <ItemContent>
-                  <ItemTitle>System owned</ItemTitle>
+                  <ItemTitle>
+                    {t("Fourni par le système", "System owned")}
+                  </ItemTitle>
                   <ItemDescription>
-                    Comes with OpenBot. It doesn't belong to a person.
+                    {t(
+                      "Fourni avec Escouade. Il n'appartient à personne.",
+                      "Comes with OpenBot. It doesn't belong to a person.",
+                    )}
                   </ItemDescription>
                 </ItemContent>
               </Item>
@@ -238,16 +244,28 @@ function VisibilityRow({
         <IconEye />
       </ItemMedia>
       <ItemContent>
-        <ItemTitle>Visibility</ItemTitle>
+        <ItemTitle>{t("Visibilité", "Visibility")}</ItemTitle>
         <ItemDescription>
           {error ??
             (agent.visibility === "private"
               ? agent.isolationActive
-                ? `Only you can see it and start conversations with it. ${ISOLATED_MAKING_PUBLIC}`
-                : "Only you can see it and start conversations with it."
+                ? t(
+                    `Vous seul pouvez le voir et démarrer des conversations avec lui. ${ISOLATED_MAKING_PUBLIC}`,
+                    `Only you can see it and start conversations with it. ${ISOLATED_MAKING_PUBLIC}`,
+                  )
+                : t(
+                    "Vous seul pouvez le voir et démarrer des conversations avec lui.",
+                    "Only you can see it and start conversations with it.",
+                  )
               : agent.isolationActive
-                ? `Everyone on OpenBot can find and use it. ${ISOLATED_PUBLIC_SHARES_LOGINS}`
-                : "Everyone on OpenBot can find and use it.")}
+                ? t(
+                    `Tout le monde sur Escouade peut le trouver et l'utiliser. ${ISOLATED_PUBLIC_SHARES_LOGINS}`,
+                    `Everyone on OpenBot can find and use it. ${ISOLATED_PUBLIC_SHARES_LOGINS}`,
+                  )
+                : t(
+                    "Tout le monde sur Escouade peut le trouver et l'utiliser.",
+                    "Everyone on OpenBot can find and use it.",
+                  ))}
         </ItemDescription>
       </ItemContent>
       <ItemActions>
@@ -255,7 +273,10 @@ function VisibilityRow({
           <Select
             disabled={saving}
             // The label map, so the closed trigger says "Private" rather than the raw value.
-            items={{ private: "Private", public: "Public" }}
+            items={{
+              private: t("Privé", "Private"),
+              public: t("Public", "Public"),
+            }}
             onValueChange={async (next) => {
               if (next === agent.visibility) return;
               setError(null);
@@ -266,7 +287,10 @@ function VisibilityRow({
                 setError(
                   failure instanceof Error
                     ? failure.message
-                    : "Couldn't save. Try again.",
+                    : t(
+                        "Impossible d'enregistrer. Réessayez.",
+                        "Couldn't save. Try again.",
+                      ),
                 );
               } finally {
                 setSaving(false);
@@ -278,13 +302,15 @@ function VisibilityRow({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="private">Private</SelectItem>
-              <SelectItem value="public">Public</SelectItem>
+              <SelectItem value="private">{t("Privé", "Private")}</SelectItem>
+              <SelectItem value="public">{t("Public", "Public")}</SelectItem>
             </SelectContent>
           </Select>
         ) : (
           <span className="text-muted-foreground text-sm">
-            {agent.visibility === "private" ? "Private" : "Public"}
+            {agent.visibility === "private"
+              ? t("Privé", "Private")
+              : t("Public", "Public")}
           </span>
         )}
       </ItemActions>
@@ -325,7 +351,10 @@ function IsolatedRow({
     (agent.isolated || (available && allowed));
 
   const summary = agent.systemOwned
-    ? "Comes with OpenBot, so it runs on the computer of whoever is using it."
+    ? t(
+        "Fourni avec Escouade : il s'exécute sur l'ordinateur de la personne qui l'utilise.",
+        "Comes with OpenBot, so it runs on the computer of whoever is using it.",
+      )
     : agent.isolated
       ? agent.isolationActive
         ? isolatedExplained(isPublic)
@@ -346,7 +375,9 @@ function IsolatedRow({
         <IconDeviceDesktop />
       </ItemMedia>
       <ItemContent>
-        <ItemTitle id={`isolated-${agent.id}`}>Isolated</ItemTitle>
+        <ItemTitle id={`isolated-${agent.id}`}>
+          {t("Isolé", "Isolated")}
+        </ItemTitle>
         <ItemDescription className="line-clamp-none">
           {error ?? summary}
         </ItemDescription>
@@ -366,7 +397,10 @@ function IsolatedRow({
                 setError(
                   failure instanceof Error
                     ? failure.message
-                    : "Couldn't save. Try again.",
+                    : t(
+                        "Impossible d'enregistrer. Réessayez.",
+                        "Couldn't save. Try again.",
+                      ),
                 );
               } finally {
                 setSaving(false);
@@ -375,7 +409,7 @@ function IsolatedRow({
           />
         ) : (
           <span className="text-muted-foreground text-sm">
-            {agent.isolated ? "On" : "Off"}
+            {agent.isolated ? t("Activé", "On") : t("Désactivé", "Off")}
           </span>
         )}
       </ItemActions>
@@ -386,8 +420,14 @@ function IsolatedRow({
 /** Where a Bot without a computer of its own runs: on the computer of whoever is using it. */
 function sharedSummary(isPublic: boolean): string {
   return isPublic
-    ? "Runs on the computer of whoever is using it."
-    : "Runs on your computer, alongside your other Bots.";
+    ? t(
+        "S'exécute sur l'ordinateur de la personne qui l'utilise.",
+        "Runs on the computer of whoever is using it.",
+      )
+    : t(
+        "S'exécute sur votre ordinateur, avec vos autres collègues IA.",
+        "Runs on your computer, alongside your other Bots.",
+      );
 }
 
 /**
@@ -417,7 +457,11 @@ function EditTextDialog({
     const parsed = schema.safeParse(draft);
     if (!parsed.success) {
       setError(
-        parsed.error.issues[0]?.message ?? "Check this field and try again.",
+        parsed.error.issues[0]?.message ??
+          t(
+            "Vérifiez ce champ et réessayez.",
+            "Check this field and try again.",
+          ),
       );
       return;
     }
@@ -429,7 +473,10 @@ function EditTextDialog({
       setError(
         failure instanceof Error
           ? failure.message
-          : "Couldn't save. Try again.",
+          : t(
+              "Impossible d'enregistrer. Réessayez.",
+              "Couldn't save. Try again.",
+            ),
       );
     } finally {
       setSaving(false);
@@ -477,10 +524,12 @@ function EditTextDialog({
             size="sm"
             variant="outline"
           >
-            Cancel
+            {t("Annuler", "Cancel")}
           </Button>
           <Button disabled={saving} onClick={() => void submit()} size="sm">
-            {saving ? "Saving…" : "Save"}
+            {saving
+              ? t("Enregistrement…", "Saving…")
+              : t("Enregistrer", "Save")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -495,21 +544,28 @@ function EditTextDialog({
 function ConnectionSection({ agent }: { agent: AgentProfile }) {
   const builtIn = !agent.endpoint || agent.builtIn;
   return (
-    <PageSection title="Connection">
+    <PageSection title={t("Connexion", "Connection")}>
       <PageRows>
         <Item size="sm">
           <ItemMedia variant="icon">
             <IconPlugConnected />
           </ItemMedia>
           <ItemContent>
-            <ItemTitle>{builtIn ? "Built in" : "Agent URL"}</ItemTitle>
+            <ItemTitle>
+              {builtIn
+                ? t("Intégré", "Built in")
+                : t("Adresse de l'agent externe", "Agent URL")}
+            </ItemTitle>
             <ItemDescription
               className={
                 builtIn ? undefined : "line-clamp-none break-all font-mono"
               }
             >
               {builtIn
-                ? "Runs inside OpenBot. There's nothing to connect."
+                ? t(
+                    "S'exécute dans Escouade. Il n'y a rien à connecter.",
+                    "Runs inside OpenBot. There's nothing to connect.",
+                  )
                 : agent.endpoint}
             </ItemDescription>
           </ItemContent>

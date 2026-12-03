@@ -19,7 +19,7 @@ import { createApp } from "../src/app";
 import type { AuditEventInput } from "../src/audit";
 import type { RoleRepository } from "../src/auth/guards";
 import { createStallGuard } from "../src/channels/stall-guard";
-import { loadConfig } from "../src/config";
+import { loadConfig, requireIntelligence } from "../src/config";
 import { mountCopilotRuntime } from "../src/copilot";
 import { createDatabase } from "../src/db/client";
 import { users } from "../src/db/schema/core";
@@ -61,7 +61,10 @@ const config = loadConfig(
     INTELLIGENCE_BROWSER_GATEWAY_WS_URL: "ws://localhost:7103",
   }),
 );
-const intelligenceApi = config.runtime.intelligence.apiUrl.replace(/\/$/, "");
+const intelligenceApi = requireIntelligence(config.runtime).apiUrl.replace(
+  /\/$/,
+  "",
+);
 const roleRepository: RoleRepository = { rolesForUser: async () => ["user"] };
 const getSession = async ({ headers }: { headers: Headers }) => {
   const cookie = headers.get("cookie") ?? "";

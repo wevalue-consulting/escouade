@@ -18,12 +18,13 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { intlLocale, t } from "@/lib/i18n";
 import { recordingsQueryOptions } from "@/lib/recorder/queries";
 
 const STOP_REASONS: Record<string, string> = {
-  disconnected: "disconnected",
-  "signed-out": "signed out",
-  interrupted: "browser closed",
+  disconnected: t("déconnecté", "disconnected"),
+  "signed-out": t("session fermée", "signed out"),
+  interrupted: t("navigateur fermé", "browser closed"),
 };
 
 /**
@@ -31,12 +32,15 @@ const STOP_REASONS: Record<string, string> = {
  * arrived, is badged too, so it never reads as a success.
  */
 function endedLabel(row: RecordingRow): string | null {
-  if (row.ended === "sending") return "Still sending";
-  if (row.ended === "missing") return "Not in the backend";
-  if (row.ended === "unknown") return "No result";
+  if (row.ended === "sending") return t("Envoi en cours", "Still sending");
+  if (row.ended === "missing")
+    return t("Absent du serveur", "Not in the backend");
+  if (row.ended === "unknown") return t("Aucun résultat", "No result");
   if (row.ended !== "stopped") return null;
   const reason = row.reason ? STOP_REASONS[row.reason] : undefined;
-  return reason ? `Stopped early: ${reason}` : "Stopped early";
+  return reason
+    ? t(`Arrêté avant la fin : ${reason}`, `Stopped early: ${reason}`)
+    : t("Arrêté avant la fin", "Stopped early");
 }
 
 /**
@@ -53,7 +57,10 @@ export function recordingOnItsWay(
   );
 }
 
-const EMPTY = "No recordings yet. Each task you record shows up here.";
+const EMPTY = t(
+  "Aucun enregistrement pour l'instant. Chaque tâche que vous enregistrez apparaît ici.",
+  "No recordings yet. Each task you record shows up here.",
+);
 
 /**
  * The browser section's list of the person's own recordings, with how each one ended.
@@ -80,7 +87,10 @@ export function YourRecordings({
   // A failed "Show more" or refresh keeps the rows already loaded: the error goes below them, where Show more retries.
   const failure = recordings.error;
   const section = (
-    <PageSection action={action} title="Your recordings">
+    <PageSection
+      action={action}
+      title={t("Vos enregistrements", "Your recordings")}
+    >
       {failure && rows.length === 0 ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failure.message}
@@ -105,9 +115,12 @@ export function YourRecordings({
                       <IconVideo />
                     </ItemMedia>
                     <ItemContent>
-                      <ItemTitle>{row.title ?? "Untitled recording"}</ItemTitle>
+                      <ItemTitle>
+                        {row.title ??
+                          t("Enregistrement sans titre", "Untitled recording")}
+                      </ItemTitle>
                       <ItemDescription>
-                        {new Date(row.recordedAt).toLocaleString()}
+                        {new Date(row.recordedAt).toLocaleString(intlLocale())}
                       </ItemDescription>
                     </ItemContent>
                     {ended ? (
@@ -125,15 +138,27 @@ export function YourRecordings({
           {unavailable ? (
             <p className="mt-4 text-muted-foreground text-sm">
               {unavailable === "unreachable"
-                ? "Couldn't reach the backend to list your recordings. Try again in a moment."
-                : "The backend isn't available, so your recordings can't be listed."}
+                ? t(
+                    "Impossible de joindre le serveur pour lister vos enregistrements. Réessayez dans un instant.",
+                    "Couldn't reach the backend to list your recordings. Try again in a moment.",
+                  )
+                : t(
+                    "Le serveur n'est pas disponible : vos enregistrements ne peuvent pas être listés.",
+                    "The backend isn't available, so your recordings can't be listed.",
+                  )}
             </p>
           ) : null}
           {failure ? (
             <p className="mt-4 text-destructive text-sm">
               {recordings.isFetchNextPageError
-                ? "Couldn't load more recordings. Try again."
-                : "Couldn't refresh your recordings."}
+                ? t(
+                    "Impossible de charger plus d'enregistrements. Réessayez.",
+                    "Couldn't load more recordings. Try again.",
+                  )
+                : t(
+                    "Impossible d'actualiser vos enregistrements.",
+                    "Couldn't refresh your recordings.",
+                  )}
             </p>
           ) : null}
           {recordings.hasNextPage ? (
@@ -144,7 +169,7 @@ export function YourRecordings({
               size="sm"
               variant="outline"
             >
-              Show more
+              {t("Afficher plus", "Show more")}
             </Button>
           ) : null}
         </>

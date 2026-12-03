@@ -8,6 +8,7 @@
  * A command that printed nothing says so. Blank space under an expanded line reads as a component
  * that failed to render, and "it printed nothing" is a real and common answer.
  */
+import { t } from "@/lib/i18n";
 export function CommandOutput({
   output,
   exitCode,
@@ -28,7 +29,10 @@ export function CommandOutput({
     <div className="space-y-1.5">
       {truncated ? (
         <p className="text-muted-foreground text-xs">
-          The output was too long. This is the end of it.
+          {t(
+            "La sortie était trop longue. En voici la fin.",
+            "The output was too long. This is the end of it.",
+          )}
         </p>
       ) : null}
       {output ? (
@@ -37,17 +41,20 @@ export function CommandOutput({
         </pre>
       ) : (
         <p className="text-muted-foreground text-xs italic">
-          It printed nothing.
+          {t("Rien ne s'est affiché.", "It printed nothing.")}
         </p>
       )}
       {timedOut ? (
         <p className="text-destructive text-xs">
-          It ran too long and was stopped.
+          {t(
+            "La commande a duré trop longtemps et a été arrêtée.",
+            "It ran too long and was stopped.",
+          )}
         </p>
       ) : null}
       {failed ? (
         <p className="text-amber-600 text-xs dark:text-amber-500">
-          Exit code {exitCode}.
+          {t(`Code de sortie ${exitCode}.`, `Exit code ${exitCode}.`)}
         </p>
       ) : null}
     </div>

@@ -55,6 +55,7 @@ import {
   totalMemory,
 } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/settings/this-computer")({
@@ -62,11 +63,11 @@ export const Route = createFileRoute("/_authed/settings/this-computer")({
 });
 
 const READINESS: Record<IntelligenceReadiness, string> = {
-  ready: "Ready",
-  starting: "Starting",
-  stopped: "Stopped",
-  degraded: "Not fully working",
-  unknown: "Running",
+  ready: t("Prêt", "Ready"),
+  starting: t("Démarrage", "Starting"),
+  stopped: t("Arrêté", "Stopped"),
+  degraded: t("Ne fonctionne pas entièrement", "Not fully working"),
+  unknown: t("En marche", "Running"),
 };
 
 /**
@@ -83,14 +84,22 @@ function ComputerPage() {
   const inDesktop = desktopShell() !== null;
   return (
     <PageShell
-      description="See what OpenBot runs on this computer and how much memory it uses. Restart a part when it gets stuck."
-      title="This computer"
+      description={t(
+        "Voyez ce qu'Escouade fait tourner sur cet ordinateur et la mémoire utilisée. Redémarrez une partie quand elle se bloque.",
+        "See what OpenBot runs on this computer and how much memory it uses. Restart a part when it gets stuck.",
+      )}
+      title={t("Cet ordinateur", "This computer")}
     >
       {inDesktop ? (
         <ComputerSections />
       ) : (
         <PageSection>
-          <PageEmpty>This page is only in the OpenBot desktop app.</PageEmpty>
+          <PageEmpty>
+            {t(
+              "Cette page n'existe que dans l'application de bureau d'Escouade.",
+              "This page is only in the OpenBot desktop app.",
+            )}
+          </PageEmpty>
         </PageSection>
       )}
     </PageShell>
@@ -111,7 +120,10 @@ function ComputerSections() {
   if (!data)
     return (
       <p className="text-destructive text-sm" role="alert">
-        Could not read what OpenBot runs on this computer.
+        {t(
+          "Impossible de savoir ce qu'Escouade fait tourner sur cet ordinateur.",
+          "Could not read what OpenBot runs on this computer.",
+        )}
       </p>
     );
   const isMeasured = measured.data !== undefined;
@@ -143,7 +155,7 @@ function OpenBotSection({
   const memory = totalMemory([...status.processes, ...status.containers]);
   const busy = restart.isPending || stop.isPending;
   return (
-    <PageSection title="App">
+    <PageSection title={t("Application", "App")}>
       <PageRows>
         <Item size="sm">
           <RowMark>
@@ -151,26 +163,40 @@ function OpenBotSection({
           </RowMark>
           <ItemContent>
             <ItemTitle>
-              {status.openbotRunning ? "Running" : "Stopped"}
+              {status.openbotRunning
+                ? t("En marche", "Running")
+                : t("Arrêté", "Stopped")}
             </ItemTitle>
             <ItemDescription>
               {restart.isPending
-                ? "Restarting…"
+                ? t("Redémarrage…", "Restarting…")
                 : stop.isPending
-                  ? "Stopping…"
+                  ? t("Arrêt…", "Stopping…")
                   : [
                       // Nothing until the containers are measured: a total of the processes alone
                       // would be a smaller number that then jumps.
                       !status.openbotRunning
-                        ? "Not using memory while stopped."
+                        ? t(
+                            "N'utilise pas de mémoire à l'arrêt.",
+                            "Not using memory while stopped.",
+                          )
                         : !measured
                           ? null
                           : memory !== null
-                            ? `${formatBytes(memory)} in use`
-                            : "Memory could not be measured.",
+                            ? t(
+                                `${formatBytes(memory)} utilisés`,
+                                `${formatBytes(memory)} in use`,
+                              )
+                            : t(
+                                "La mémoire n'a pas pu être mesurée.",
+                                "Memory could not be measured.",
+                              ),
                       // Restart is the desktop app's supervisor bringing its own processes back.
                       status.openbotRunning && !status.openbotHeld
-                        ? "Started before the desktop app last opened; Stop it and start again to restart."
+                        ? t(
+                            "Démarrée avant la dernière ouverture de l'application de bureau. Arrêtez-la puis relancez-la pour la redémarrer.",
+                            "Started before the desktop app last opened; Stop it and start again to restart.",
+                          )
                         : null,
                     ]
                       .filter(Boolean)
@@ -186,7 +212,7 @@ function OpenBotSection({
                   size="sm"
                   variant="outline"
                 >
-                  Restart
+                  {t("Redémarrer", "Restart")}
                 </Button>
               )}
               <Button
@@ -195,7 +221,7 @@ function OpenBotSection({
                 size="sm"
                 variant="outline"
               >
-                Stop
+                {t("Arrêter", "Stop")}
               </Button>
             </ItemActions>
           )}
@@ -233,8 +259,11 @@ function IntelligenceSection({
   const memory = totalMemory(status.intelligenceContainers);
   return (
     <PageSection
-      description="These keep your Bots' conversations and skills. OpenBot needs them while it runs."
-      title="OpenBot's services"
+      description={t(
+        "Ils conservent les conversations et les compétences de vos collègues IA. Escouade en a besoin pendant qu'il tourne.",
+        "These keep your Bots' conversations and skills. OpenBot needs them while it runs.",
+      )}
+      title={t("Services d'Escouade", "OpenBot's services")}
     >
       <PageRows>
         <Item size="sm">
@@ -243,22 +272,33 @@ function IntelligenceSection({
           </RowMark>
           <ItemContent>
             <ItemTitle>
-              {running ? READINESS[readiness ?? "unknown"] : "Stopped"}
+              {running
+                ? READINESS[readiness ?? "unknown"]
+                : t("Arrêté", "Stopped")}
             </ItemTitle>
             <ItemDescription>
               {intelligence.isPending
                 ? intelligence.variables === "start"
-                  ? "Starting…"
-                  : "Stopping…"
+                  ? t("Démarrage…", "Starting…")
+                  : t("Arrêt…", "Stopping…")
                 : intelligence.error
                   ? intelligence.error.message
                   : !running
-                    ? "Not using memory while stopped."
+                    ? t(
+                        "N'utilise pas de mémoire à l'arrêt.",
+                        "Not using memory while stopped.",
+                      )
                     : !measured
                       ? null
                       : memory !== null
-                        ? `${formatBytes(memory)} in use`
-                        : "Memory could not be measured."}
+                        ? t(
+                            `${formatBytes(memory)} utilisés`,
+                            `${formatBytes(memory)} in use`,
+                          )
+                        : t(
+                            "La mémoire n'a pas pu être mesurée.",
+                            "Memory could not be measured.",
+                          )}
             </ItemDescription>
           </ItemContent>
           <ItemActions>
@@ -273,7 +313,7 @@ function IntelligenceSection({
                   size="sm"
                   variant="outline"
                 >
-                  Restart
+                  {t("Redémarrer", "Restart")}
                 </Button>
                 <Button
                   disabled={intelligence.isPending}
@@ -281,7 +321,7 @@ function IntelligenceSection({
                   size="sm"
                   variant="outline"
                 >
-                  Stop
+                  {t("Arrêter", "Stop")}
                 </Button>
               </>
             ) : (
@@ -291,7 +331,7 @@ function IntelligenceSection({
                 size="sm"
                 variant="outline"
               >
-                Start
+                {t("Démarrer", "Start")}
               </Button>
             )}
           </ItemActions>
@@ -327,10 +367,12 @@ function MachineSection({
           size="sm"
           variant="outline"
         >
-          {copied ? "Copied" : "Copy diagnostics"}
+          {copied
+            ? t("Copié", "Copied")
+            : t("Copier le diagnostic", "Copy diagnostics")}
         </Button>
       }
-      title="Details"
+      title={t("Détails", "Details")}
     >
       <PageRows>
         <Item size="sm">
@@ -339,17 +381,26 @@ function MachineSection({
           </RowMark>
           <ItemContent>
             {/* Docker or Podman, said as setup says it. Which one is in Copy diagnostics. */}
-            <ItemTitle>Software OpenBot runs on</ItemTitle>
+            <ItemTitle>
+              {t(
+                "Logiciel sur lequel tourne Escouade",
+                "Software OpenBot runs on",
+              )}
+            </ItemTitle>
             {!status.engine && (
               <ItemDescription className="line-clamp-none">
-                OpenBot needs this to run. If you use Docker Desktop, open it
-                and wait for it to start.
+                {t(
+                  "Escouade en a besoin pour fonctionner. Si vous utilisez Docker Desktop, ouvrez-le et attendez qu'il démarre.",
+                  "OpenBot needs this to run. If you use Docker Desktop, open it and wait for it to start.",
+                )}
               </ItemDescription>
             )}
           </ItemContent>
           <ItemActions>
             <span className="text-muted-foreground text-sm">
-              {status.engine ? "Running" : "Not running"}
+              {status.engine
+                ? t("En marche", "Running")
+                : t("Arrêté", "Not running")}
             </span>
           </ItemActions>
         </Item>
@@ -359,7 +410,7 @@ function MachineSection({
             <IconFolder className="size-4" />
           </RowMark>
           <ItemContent>
-            <ItemTitle>Installed in</ItemTitle>
+            <ItemTitle>{t("Installé dans", "Installed in")}</ItemTitle>
             <ItemDescription className="line-clamp-none break-all">
               {status.root}
             </ItemDescription>
@@ -390,10 +441,12 @@ function LogsRow({ folder }: { folder: string }) {
         <IconFileText className="size-4" />
       </RowMark>
       <ItemContent>
-        <ItemTitle>Logs</ItemTitle>
+        <ItemTitle>{t("Journaux", "Logs")}</ItemTitle>
         <ItemDescription className="line-clamp-none">
-          Logs stay on this computer and leave out your keys and messages. Share
-          them when you ask for help.
+          {t(
+            "Les journaux restent sur cet ordinateur et ne contiennent ni vos clés ni vos messages. Partagez-les quand vous demandez de l'aide.",
+            "Logs stay on this computer and leave out your keys and messages. Share them when you ask for help.",
+          )}
         </ItemDescription>
         <ItemDescription className="line-clamp-none break-all">
           {folder}
@@ -403,7 +456,10 @@ function LogsRow({ folder }: { folder: string }) {
             className="line-clamp-none text-destructive"
             role="alert"
           >
-            Couldn't open the log folder. Find it at the path above.
+            {t(
+              "Impossible d'ouvrir le dossier des journaux. Il se trouve à l'emplacement indiqué ci-dessus.",
+              "Couldn't open the log folder. Find it at the path above.",
+            )}
           </ItemDescription>
         )}
       </ItemContent>
@@ -414,7 +470,7 @@ function LogsRow({ folder }: { folder: string }) {
           size="sm"
           variant="outline"
         >
-          Open log folder
+          {t("Ouvrir le dossier des journaux", "Open log folder")}
         </Button>
       </ItemActions>
     </Item>
@@ -460,7 +516,9 @@ function VersionRow({ status }: { status: DesktopStatus }) {
       </RowMark>
       <ItemContent>
         {/* The build it was made from is for support, in Copy diagnostics. */}
-        <ItemTitle>Version {status.version}</ItemTitle>
+        <ItemTitle>
+          {t("Version", "Version")} {status.version}
+        </ItemTitle>
         {!updatesItself && (
           <ItemDescription className="line-clamp-none text-foreground">
             {DOESNT_UPDATE_ITSELF}
@@ -487,7 +545,11 @@ function VersionRow({ status }: { status: DesktopStatus }) {
             className="line-clamp-none text-destructive"
             role="alert"
           >
-            Couldn't install the update: {reason(install.error)}
+            {t(
+              "Impossible d'installer la mise à jour :",
+              "Couldn't install the update:",
+            )}{" "}
+            {reason(install.error)}
           </ItemDescription>
         )}
       </ItemContent>
@@ -499,7 +561,9 @@ function VersionRow({ status }: { status: DesktopStatus }) {
               onClick={() => install.mutate()}
               size="sm"
             >
-              {installing ? describe(progress) : "Update and restart"}
+              {installing
+                ? describe(progress)
+                : t("Mettre à jour et redémarrer", "Update and restart")}
             </Button>
           ) : (
             <Button
@@ -508,7 +572,9 @@ function VersionRow({ status }: { status: DesktopStatus }) {
               size="sm"
               variant="outline"
             >
-              {check.isPending ? "Checking…" : "Check for updates"}
+              {check.isPending
+                ? t("Vérification…", "Checking…")
+                : t("Rechercher une mise à jour", "Check for updates")}
             </Button>
           )}
         </ItemActions>
@@ -529,9 +595,15 @@ function checked(
     case "available":
       return updateOffered(found.version, ready ?? found.ready);
     case "upToDate":
-      return `OpenBot ${found.current} is up to date.`;
+      return t(
+        `Escouade ${found.current} est à jour.`,
+        `OpenBot ${found.current} is up to date.`,
+      );
     case "installing":
-      return `OpenBot is downloading ${found.version} and restarts when it's done.`;
+      return t(
+        `Escouade télécharge la version ${found.version} et redémarre une fois terminé.`,
+        `OpenBot is downloading ${found.version} and restarts when it's done.`,
+      );
     case "notOffered":
       return DOESNT_UPDATE_ITSELF;
   }
@@ -569,7 +641,7 @@ function PartRows({
         <ItemActions>
           <span className="text-muted-foreground text-sm tabular-nums">
             {part.memoryBytes === null
-              ? "Not measured"
+              ? t("Non mesurée", "Not measured")
               : formatBytes(part.memoryBytes)}
           </span>
         </ItemActions>

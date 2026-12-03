@@ -202,7 +202,8 @@ describe("agent input parser", () => {
         visibility: " private ",
         id: "forged-agent",
         ownerUserId: "attacker",
-        avatarSeed: "forged-avatar",
+        // Escouade : la tête choisie est un vrai champ, validé (tete-NN ou graine courte).
+        avatarSeed: "tete-05",
         deletedAt: "now",
         systemOwned: true,
         // `endpoint` is a real field for BYO-agent; validation protects it rather than refusing it
@@ -217,6 +218,7 @@ describe("agent input parser", () => {
         roleDescription: "Reviews receipts.",
         visibility: "private",
         endpoint: "https://agents.example.com/ag-ui",
+        avatarSeed: "tete-05",
       },
     });
   });
@@ -515,7 +517,8 @@ describe("agent lifecycle routes", () => {
       visibility: " private ",
       id: "forged-agent",
       ownerUserId: "attacker",
-      avatarSeed: "forged-avatar",
+      // Escouade : la tête choisie est un vrai champ, comme l'adresse.
+      avatarSeed: "tete-05",
       deletedAt: "now",
       systemOwned: true,
       // A real field now, not a forged one; the rest of this list still is.
@@ -538,6 +541,7 @@ describe("agent lifecycle routes", () => {
     const expected = {
       ...validInput,
       endpoint: "https://agents.example.com/ag-ui",
+      avatarSeed: "tete-05",
     };
     expect(store.calls).toEqual([
       ["create", actor, expected],

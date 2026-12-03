@@ -7,7 +7,11 @@ import {
 import { computerGuidance } from "@openbot/shared/bot-prompt";
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
 import { workOwner } from "@openbot/shared/work-owner";
-import { createTurnRunner } from "@openbot/toolkit/run-turn";
+import {
+  createTurnRunner,
+  type IntelligenceLike,
+  type RunnerLike,
+} from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { createActivityStore } from "./activity/activity";
@@ -33,7 +37,6 @@ import {
   readRunAssertion,
 } from "./agents/callback-token";
 import { canUseComputer } from "./agents/computer-access";
-import { isUnattended, runModeOf } from "./agents/run-mode";
 import { wireCoordination } from "./agents/coordination-wiring";
 import { createAgentFetch } from "./agents/endpoint";
 import { createHandoffDesk } from "./agents/handoff";
@@ -47,6 +50,7 @@ import {
 import { createBotReset } from "./agents/lifecycle-reset";
 import { createAgentProfileStore } from "./agents/profile-store";
 import type { AgentActor } from "./agents/profile-types";
+import { isUnattended, runModeOf } from "./agents/run-mode";
 import { createRuntimeAgentLoader } from "./agents/runtime-agents";
 import { createSubagents, SUBAGENT_HANDED_BACK } from "./agents/subagent";
 import { toolLimitRecorder } from "./agents/tool-limit";
@@ -148,7 +152,11 @@ import {
   describeComputerIsolation,
 } from "./computer/provider";
 import { createSnapshotStore } from "./computer/snapshot-store";
-import { loadConfig } from "./config";
+import {
+  intelligenceSettingsOf,
+  loadConfig,
+  requireIntelligence,
+} from "./config";
 import {
   chooseOpenAIApi,
   mountCopilotRuntime,
@@ -201,6 +209,10 @@ import {
   withLearningAutoAssign,
 } from "./learning/auto-assign";
 import {
+  disabledPersonalLearningSpaces,
+  learningUnavailable,
+} from "./learning/disabled";
+import {
   cliLoginPresent,
   createLearningContainer,
   ensureLearningContainer,
@@ -214,12 +226,12 @@ import {
   createLearningModelCalls,
   learningModelEndpointFor,
 } from "./learning/model-endpoint";
-import { learningModelUnavailable } from "./learning/routes";
 import { createLearningPeople } from "./learning/people";
 import {
   createPersonalLearningSpaces,
   createPersonSpaceStore,
 } from "./learning/personal-space";
+import { learningModelUnavailable } from "./learning/routes";
 import { clearLearningRevisionFallback } from "./learning/runtime";
 import { learningScopes } from "./learning/scopes";
 import {
@@ -232,7 +244,7 @@ import {
 } from "./learning/sharing";
 import { createMemoryDefaults } from "./memory/defaults";
 import { createMemoryIngestion } from "./memory/ingestion";
-import { createIntelligenceMemory } from "./memory/intelligence";
+import { intelligenceMemoryFor } from "./memory/intelligence";
 import { createMemoryRuntime } from "./memory/runtime";
 import { createMemoryStore } from "./memory/store";
 import { offeredMemoryTools } from "./memory/tools";
@@ -333,6 +345,11 @@ import {
   createSkillChooser,
   routingModelFor,
 } from "./routing/model";
+import {
+  createLocalThreadPlatform,
+  serverRunnerView,
+} from "./runtime/local-thread-platform";
+import { PostgresAgentRunner } from "./runtime/postgres-agent-runner";
 import { createSelfHostBanner } from "./self-host-banner";
 import { createSetupSources, modelKeyOf } from "./setup/checklist";
 import { createComputerCheck } from "./setup/computer-check";
@@ -372,6 +389,14 @@ clearLearningRevisionFallback();
 // `serverPort` in config.ts for what `process.env.PORT ?? …` did with `PORT=` instead.
 const port = config.port;
 const database = createDatabase(config.databaseUrl);
+/*
+ * Fork souverain : en mode `THREAD_STORE=postgres`, les conversations sont tenues par ce runner,
+ * relu depuis la base au démarrage, et non par CopilotKit Intelligence.
+ */
+const durableRunner =
+  config.runtime.mode === "postgres"
+    ? await PostgresAgentRunner.create({ database })
+    : undefined;
 const productTelemetry = await createProductTelemetry({
   privacyKey: config.keyEncryptionKey,
   deploymentId: config.deploymentId,
@@ -389,10 +414,16 @@ const learningSettingsStore = createLearningSettingsStore(
   database,
   configuredLearning,
 );
+/*
+ * Automatic Learning vit dans CopilotKit Intelligence. En mode `THREAD_STORE=postgres`, il est
+ * désactivé : aucun client, aucune vérification de conteneur au démarrage, aucun appel réseau
+ * (learning/disabled.ts).
+ */
+const learningIntelligence = intelligenceSettingsOf(config.runtime);
 // Its own client, like the self-host banner's: the constructor opens nothing.
-const learningProbeIntelligence = createIntelligenceClient(
-  config.runtime.intelligence,
-);
+const learningProbeIntelligence = learningIntelligence
+  ? createIntelligenceClient(learningIntelligence)
+  : undefined;
 /*
  * Who can create a Learning container here. First the runtime key itself, on an Intelligence that
  * lets a project key create one in its own project, at the address the server already uses (a
@@ -401,8 +432,9 @@ const learningProbeIntelligence = createIntelligenceClient(
  * is what a laptop running `bun run start` has: those two only over HTTPS, or HTTP on loopback.
  * None of them, and the log and Admin say exactly what to run instead.
  */
-const learningApiUrl = config.runtime.intelligence.apiUrl.replace(/\/+$/, "");
+const learningApiUrl = (learningIntelligence?.apiUrl ?? "").replace(/\/+$/, "");
 const learningApiOrigin = (() => {
+  if (!learningIntelligence) return undefined;
   try {
     return intelligenceApiOrigin(learningApiUrl);
   } catch {
@@ -416,8 +448,8 @@ const learningCredentials = (): LearningContainerCredentials => ({
   nonInteractive: true,
   key: keyIntelligence(
     learningApiUrl,
-    config.runtime.intelligence.apiKey,
-    config.runtime.intelligence.gatewayWsUrl,
+    (learningIntelligence ?? learningUnavailable()).apiKey,
+    (learningIntelligence ?? learningUnavailable()).gatewayWsUrl,
   ),
   cliLogin: learningApiOrigin !== undefined && cliLoginPresent(),
   ...(config.learningSetup && learningApiOrigin
@@ -430,13 +462,19 @@ const learningCredentials = (): LearningContainerCredentials => ({
     : {}),
 });
 const learningAutoAssign = createLearningAutoAssign({
-  enabled: config.learningAutoAssign,
-  configured: configuredLearning,
+  // Sans Intelligence : état « off », rien n'est vérifié ni créé.
+  enabled: Boolean(learningProbeIntelligence) && config.learningAutoAssign,
+  ...(learningProbeIntelligence ? { configured: configuredLearning } : {}),
   store: learningSettingsStore,
   probe: (containerId) =>
-    probeLearningContainer(learningProbeIntelligence, containerId),
+    probeLearningContainer(
+      learningProbeIntelligence ?? learningUnavailable(),
+      containerId,
+    ),
   instructions: learningSetupInstructions(learningApiOrigin ?? learningApiUrl),
-  create: () => ensureLearningContainer(learningCredentials()),
+  ...(learningProbeIntelligence
+    ? { create: () => ensureLearningContainer(learningCredentials()) }
+    : {}),
   audit: createAuditStore(database),
 });
 /*
@@ -444,21 +482,23 @@ const learningAutoAssign = createLearningAutoAssign({
  * with the same credential as the default container, on first need: when their browser connects, and again on a
  * capture pass if it is still missing. With no such credential a missing space cannot be made, and the Recorder says so.
  */
-const personalLearningSpaces = createPersonalLearningSpaces({
-  readSettings: () => learningSettingsStore.read(),
-  snapshots: learningProbeIntelligence,
-  store: createPersonSpaceStore(database),
-  create: (container) =>
-    createLearningContainer({ ...learningCredentials(), container }),
-  nameFor: async (userId) =>
-    (
-      await database
-        .select({ name: users.name })
-        .from(users)
-        .where(eq(users.id, userId))
-        .limit(1)
-    ).map((row) => row.name?.trim() || null)[0] ?? null,
-});
+const personalLearningSpaces = !learningProbeIntelligence
+  ? disabledPersonalLearningSpaces()
+  : createPersonalLearningSpaces({
+      readSettings: () => learningSettingsStore.read(),
+      snapshots: learningProbeIntelligence,
+      store: createPersonSpaceStore(database),
+      create: (container) =>
+        createLearningContainer({ ...learningCredentials(), container }),
+      nameFor: async (userId) =>
+        (
+          await database
+            .select({ name: users.name })
+            .from(users)
+            .where(eq(users.id, userId))
+            .limit(1)
+        ).map((row) => row.name?.trim() || null)[0] ?? null,
+    });
 const skillApprovalStore = createSkillApprovalStore(database);
 const learningSharingStore = createLearningSharingStore(database);
 /** What everyone opened to every Bot, in memory: runs read this, never each person's space or the table. */
@@ -640,7 +680,7 @@ const personBrowserPolicy = personBrowserEgressPolicy({
   native: config.browser !== undefined,
   allowPrivateHosts: config.computer?.allowPrivateHosts ?? false,
   openbotUrls: [config.publicUrl, config.appUrl],
-  gatewayUrl: config.runtime.intelligence.gatewayWsUrl,
+  gatewayUrl: intelligenceSettingsOf(config.runtime)?.gatewayWsUrl,
 });
 // Each computer is pushed its network policy on the way to the action that woke it, because a
 // computer refuses every connection until one arrives (see `withPolicyPushOnWake`). A person's own
@@ -889,25 +929,30 @@ const readWhatIfQuestions = createModelCompleter({
 /*
  * The pair a headless turn is driven through, built ONCE.
  *
- * Not the runtime's own pair: `mountCopilotRuntime` keeps its client and its runner inside
- * `CopilotRuntime` and hands neither back, and reaching into that object would be a worse seam than
- * building our own from the same three settings. Built from `config.runtime.intelligence`, which is
- * required and not optional — `RuntimeCapabilities` has exactly one mode and every Intelligence field
- * with it (`config.ts:10-22`), and `loadConfig` refuses to boot without them — so there is no
- * not-in-Intelligence-mode branch to write here. If a second mode is ever added, THIS is the line that
- * has to grow a guard, and the routine runner must then be left off `createApp` entirely.
+ * Fork souverain, `THREAD_STORE=postgres` : la face locale du runner durable
+ * (`runtime/local-thread-platform.ts`), sans réseau. Les tours du serveur prennent le même verrou
+ * local que les relais, et tournent dans le runner du runtime au nom de la personne.
+ *
+ * In Intelligence mode, not the runtime's own pair: `mountCopilotRuntime` keeps its client and its
+ * runner inside `CopilotRuntime`, so this builds its own from the same three settings.
  *
  * One runner for the process, reused across firings: it opens a socket per run and holds no idle
  * connection, but its `threads` map is per instance, and a runner per turn would fragment the
  * already-running check that keeps two turns off one thread. See `toolkit/run-turn.ts`.
  */
-const routineIntelligence = observeIntelligenceAuthentication(
-  new CopilotKitIntelligence({
-    apiUrl: config.runtime.intelligence.apiUrl,
-    wsUrl: config.runtime.intelligence.gatewayWsUrl,
-    apiKey: config.runtime.intelligence.apiKey,
-  }),
-);
+const remoteRoutineIntelligence =
+  config.runtime.mode === "intelligence"
+    ? observeIntelligenceAuthentication(
+        new CopilotKitIntelligence({
+          apiUrl: config.runtime.intelligence.apiUrl,
+          wsUrl: config.runtime.intelligence.gatewayWsUrl,
+          apiKey: config.runtime.intelligence.apiKey,
+        }),
+      )
+    : undefined;
+const routineIntelligence: IntelligenceLike = durableRunner
+  ? createLocalThreadPlatform(durableRunner)
+  : (remoteRoutineIntelligence as CopilotKitIntelligence);
 const approvalComputerTools = async (
   ownerUserId: string,
   agentId: string,
@@ -1645,14 +1690,17 @@ const hostAccessBroker = createHostAccessBroker(Date.now, {
 // grant, the policy and the audit row are exactly where they were. Host-folder tools are also
 // server-dispatched: the selected Bot and the signed-in owner are bound here, then the desktop worker
 // receives only opaque grant ids and relative paths.
-// Memory lives in CopilotKit Intelligence when this deployment is entitled to it, and in OpenBot's own
-// tables when it is not; see memory/store.ts. Its own client, like the thread reader's: the
-// constructor opens nothing.
-const personalMemoryStore = createMemoryStore(database, {
-  intelligence: createIntelligenceMemory({
-    client: createIntelligenceClient(config.runtime.intelligence),
-  }),
-});
+// Memory lives in OpenBot's own tables (`personal_memories`), and only those in postgres mode. In
+// Intelligence mode it also lives in Intelligence when this deployment is entitled to it; see
+// memory/store.ts. Its own client, like the thread reader's: the constructor opens nothing.
+const intelligenceMemory = intelligenceMemoryFor(
+  config.runtime,
+  createIntelligenceClient,
+);
+const personalMemoryStore = createMemoryStore(
+  database,
+  intelligenceMemory ? { intelligence: intelligenceMemory } : {},
+);
 const recorderExtension = createRecorderExtension({
   config,
   database,
@@ -1689,23 +1737,25 @@ const recorderExpirySweep = repeatAfterEach(async () => {
  * DEV_ACTOR), so what its Bots learn is approved for them while automatic approval is on: once shortly after boot, so
  * what waited while the app was closed doesn't wait another 15 minutes, then every 15 minutes.
  */
-const autoApprover = createAutoApprover({
-  manage: learningProbeIntelligence.experimental.learning,
-  enabled: async () =>
-    currentEdition() === "personal" &&
-    ((await learningSettings.read()).autoApprove ?? true),
-  sources: async () =>
-    learningScopes({
-      edition: "personal",
-      userId: DEV_ACTOR.id,
-      settings: await learningSettings.read(),
-    }),
-  approvals: skillApprovalStore,
-  userId: DEV_ACTOR.id,
-  audit: bootAuditStore,
-});
+const autoApprover =
+  learningProbeIntelligence &&
+  createAutoApprover({
+    manage: learningProbeIntelligence.experimental.learning,
+    enabled: async () =>
+      currentEdition() === "personal" &&
+      ((await learningSettings.read()).autoApprove ?? true),
+    sources: async () =>
+      learningScopes({
+        edition: "personal",
+        userId: DEV_ACTOR.id,
+        settings: await learningSettings.read(),
+      }),
+    approvals: skillApprovalStore,
+    userId: DEV_ACTOR.id,
+    audit: bootAuditStore,
+  });
 const sweepAutoApprovals = () =>
-  void autoApprover.sweep().catch((error) =>
+  void autoApprover?.sweep().catch((error) =>
     console.error(
       JSON.stringify({
         type: "learning-auto-approve-sweep-error",
@@ -1715,12 +1765,12 @@ const sweepAutoApprovals = () =>
     ),
   );
 const firstAutoApproveSweep =
-  currentEdition() === "personal"
+  autoApprover && currentEdition() === "personal"
     ? setTimeout(sweepAutoApprovals, 10_000)
     : undefined;
 firstAutoApproveSweep?.unref();
 const autoApproveTimer =
-  currentEdition() === "personal"
+  autoApprover && currentEdition() === "personal"
     ? setInterval(sweepAutoApprovals, 15 * 60_000)
     : undefined;
 autoApproveTimer?.unref();
@@ -2128,10 +2178,16 @@ const buildAgentFor = async ({
   }
   return agent;
 };
-const routineAgentRunner = new IntelligenceAgentRunner({
-  url: routineIntelligence.ɵgetRunnerWsUrl(),
-  authToken: routineIntelligence.ɵgetRunnerAuthToken(),
-});
+const routineAgentRunner: RunnerLike = durableRunner
+  ? serverRunnerView(durableRunner)
+  : (new IntelligenceAgentRunner({
+      url: (
+        remoteRoutineIntelligence as CopilotKitIntelligence
+      ).ɵgetRunnerWsUrl(),
+      authToken: (
+        remoteRoutineIntelligence as CopilotKitIntelligence
+      ).ɵgetRunnerAuthToken(),
+    }) as unknown as RunnerLike);
 
 const routineRunner = createRoutineRunner({
   routineStore,
@@ -2284,6 +2340,7 @@ const copilotRuntime = mountCopilotRuntime(
   identifyActor,
   {
     productTelemetry,
+    ...(durableRunner ? { runner: durableRunner } : {}),
     decisionWaits: createDecisionWaits(database),
     onRunBusy: (input) => {
       void channelStore.signalBusy(input.threadId, input.busy).catch(() => {});
@@ -2916,7 +2973,10 @@ const channelSummaries = {
   // Not `routineIntelligence`: this sweep runs on every replica and often asks about a conversation
   // before its first run has created the thread, and the base client printed that ordinary 404 as
   // `Intelligence platform request failed` on whichever replica claimed it.
-  transcript: createIntelligenceClient(config.runtime.intelligence),
+  transcript:
+    config.runtime.mode === "intelligence"
+      ? createIntelligenceClient(config.runtime.intelligence)
+      : routineIntelligence,
   title: createChannelTitler({
     provider: runtimeModel.provider,
     model: runtimeModel.defaultModel,
@@ -2961,7 +3021,7 @@ await installEnterpriseControls({
   duringRecording: botBrowserNetwork({
     connections: recorderExtension.connections,
     openbotUrls: [config.publicUrl, config.appUrl],
-    gatewayUrl: config.runtime.intelligence.gatewayWsUrl,
+    gatewayUrl: intelligenceSettingsOf(config.runtime)?.gatewayWsUrl,
   }),
   ...(computerProvider ? { provider: computerProvider } : {}),
   ...(config.computer?.token ? { computerToken: config.computer.token } : {}),
@@ -2991,17 +3051,25 @@ auditRoutineStore(routineStore, bootAuditStore);
 
 // Asked only whether this deployment pays for Intelligence, for the self-host banner. Its own client
 // rather than the runtime's, the same as the thread reader: the constructor opens nothing.
-const selfHostBannerIntelligence = createIntelligenceClient(
-  config.runtime.intelligence,
-);
+// Absent sans Intelligence (THREAD_STORE=postgres) : ni contrôle d'entitlement, ni bannière, ni
+// ligne « Backend » dans la checklist, et aucun appel à CopilotKit.
+const selfHostBannerIntelligence =
+  config.runtime.mode === "intelligence"
+    ? createIntelligenceClient(config.runtime.intelligence)
+    : undefined;
+const intelligenceEntitlements = selfHostBannerIntelligence
+  ? () => selfHostBannerIntelligence.getRuntimeEntitlements()
+  : undefined;
 
 // Said once, at boot, whether Intelligence will let this deployment use what it is licensed for. A
 // self-hosted Intelligence without a licence refuses memory quietly; this is the line that says why.
 // On a first install, an Intelligence installed beside this server is still running its migrations
 // when this first asks, so the check waits that out before it says anything (intelligence-startup.ts).
-void reportIntelligenceEntitlement({
-  entitlements: () => selfHostBannerIntelligence.getRuntimeEntitlements(),
-});
+if (intelligenceEntitlements) {
+  void reportIntelligenceEntitlement({
+    entitlements: intelligenceEntitlements,
+  });
+}
 
 const identityGithubCallback =
   config.githubApp && config.publicUrl
@@ -3143,9 +3211,11 @@ const app = createApp(
     status: copilotRuntime.learning?.status,
     // Read directly: the runtime client refuses a snapshot without dashboard links.
     inspect: copilotRuntime.learning
-      ? createInspectorLearningReader(config.runtime.intelligence)
+      ? createInspectorLearningReader(requireIntelligence(config.runtime))
       : undefined,
-    manage: learningProbeIntelligence.experimental.learning,
+    ...(learningProbeIntelligence
+      ? { manage: learningProbeIntelligence.experimental.learning }
+      : {}),
     modelUnavailable: learningModelUnavailable(process.env),
     skills: copilotRuntime.learning?.containerSkills,
     approvals: skillApprovalStore,
@@ -3259,7 +3329,7 @@ const app = createApp(
         ? { modelCalls: learningModelEndpoint.calls }
         : {}),
       approvals: skillApprovalStore,
-      autoApprover,
+      ...(autoApprover ? { autoApprover } : {}),
       skillsOf: (userId) =>
         copilotRuntime.learning?.personalSkills(userId) ??
         Promise.resolve({ unavailable: "unavailable" as const }),
@@ -3270,7 +3340,9 @@ const app = createApp(
         Promise.resolve({ unavailable: "unavailable" as const }),
       invalidate: () => openSkillIndex.invalidate(),
       sharingAllowed: skillSharingAllowed,
-      manage: learningProbeIntelligence.experimental.learning,
+      ...(learningProbeIntelligence
+        ? { manage: learningProbeIntelligence.experimental.learning }
+        : {}),
       modelUnavailable: learningModelUnavailable(process.env),
       recordingTitles: recorderExtension.recordingTitles,
       settings: learningSettings,
@@ -3347,7 +3419,9 @@ const app = createApp(
       },
       credentials: credentialStore,
       modelCheckAtBoot,
-      entitlements: () => selfHostBannerIntelligence.getRuntimeEntitlements(),
+      ...(intelligenceEntitlements
+        ? { entitlements: intelligenceEntitlements }
+        : {}),
       computer: Boolean(config.computer),
       computerCheck: createComputerCheck({
         provider: computerProvider,
@@ -3363,8 +3437,17 @@ const app = createApp(
     }),
   },
   createSelfHostBanner({
-    enabled: config.selfHostBanner,
-    entitlements: () => selfHostBannerIntelligence.getRuntimeEntitlements(),
+    // La bannière parle d'un plan Intelligence : sans Intelligence, elle n'a rien à dire et ne
+    // demande jamais rien.
+    enabled: config.selfHostBanner && intelligenceEntitlements !== undefined,
+    entitlements:
+      intelligenceEntitlements ??
+      (() =>
+        Promise.reject(
+          new Error(
+            "Ce déploiement n'a pas de serveur de licences : les conversations sont gardées par Escouade (THREAD_STORE=postgres).",
+          ),
+        )),
   }),
 
   identityStore,
@@ -3408,6 +3491,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     if (autoApproveTimer) clearInterval(autoApproveTimer);
     for (const sweep of deliverySweeps) sweep.stop();
     void Promise.allSettled([
+      // Les conversations terminées sont écrites en base avant de partir (THREAD_STORE=postgres).
+      durableRunner?.flush() ?? Promise.resolve(),
       productTelemetry.flush(),
       channelActivityListener.stop(),
       policyListener.stop(),

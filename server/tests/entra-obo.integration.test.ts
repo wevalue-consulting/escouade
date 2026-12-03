@@ -13,7 +13,6 @@ import {
   SignJWT,
 } from "jose";
 import { createApp } from "../src/app";
-import { createPeopleStore } from "../src/people/store";
 import { createAuditStore } from "../src/audit";
 import { createAuth } from "../src/auth";
 import { createEntra, withEntraBearer } from "../src/auth/entra";
@@ -31,6 +30,7 @@ import {
   sessions,
   users,
 } from "../src/db/schema";
+import { createPeopleStore } from "../src/people/store";
 import {
   CustomServerRefusedError,
   createPluginStore,

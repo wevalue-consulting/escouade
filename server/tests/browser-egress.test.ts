@@ -186,6 +186,22 @@ describe("a person's browser on a computer in the cloud", () => {
   });
 });
 
+describe("sans Intelligence (THREAD_STORE=postgres)", () => {
+  test("seules les adresses d'OpenBot sont ouvertes dans le réseau interne, aucune passerelle", () => {
+    const local = personBrowserEgressPolicy({
+      native: false,
+      allowPrivateHosts: false,
+      openbotUrls: ["http://openbot.internal:3001"],
+    });
+    expect(
+      egressDecision(local, "openbot.internal", 3001, ["10.0.0.7"]).allowed,
+    ).toBe(true);
+    expect(
+      egressDecision(local, "gateway.internal", 7103, ["10.0.0.8"]).allowed,
+    ).toBe(false);
+  });
+});
+
 describe("a person's browser that may go everywhere", () => {
   test("on their own desktop, and where the deployment lets Bots reach private hosts", () => {
     for (const policy of [

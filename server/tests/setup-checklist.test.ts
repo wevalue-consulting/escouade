@@ -290,6 +290,48 @@ describe("setup rows", () => {
   });
 });
 
+describe("sans Intelligence (THREAD_STORE=postgres)", () => {
+  test("pas de ligne « Backend » : seul le modèle est requis", () => {
+    const { intelligence: _ignored, ...local } = READY;
+    const rows = setupRows(local, { productName: PRODUCT, audience: "admin" });
+    expect(rows.map((candidate) => candidate.id)).toEqual([
+      "model",
+      "computer",
+      "apps",
+      "chat",
+    ]);
+    expect(
+      rows.filter((candidate) => candidate.required).map((c) => c.id),
+    ).toEqual(["model"]);
+  });
+
+  test("les sources ne demandent rien à Intelligence et ne relancent pas pour elle", async () => {
+    const config = loadConfig(testEnvironment());
+    const sources = createSetupSources({
+      productName: PRODUCT,
+      config,
+      environment: testEnvironment(),
+      model: {
+        provider: "openai",
+        keyId: "openai-api-key",
+        defaultModel: "gpt-5.6-terra",
+        plan: false,
+      },
+      credentials: { list: async () => [] },
+      computer: false,
+      apps: { configured: false, provider: "composio" },
+      chat: false,
+    });
+    const facts = await sources.facts();
+    expect(facts.intelligence).toBeUndefined();
+    expect(
+      setupRows(facts, { productName: PRODUCT, audience: "admin" }).some(
+        (candidate) => candidate.id === "intelligence",
+      ),
+    ).toBe(false);
+  });
+});
+
 describe("what the provider's answer means for the key in use now", () => {
   const rejected = {
     kind: "warning" as const,

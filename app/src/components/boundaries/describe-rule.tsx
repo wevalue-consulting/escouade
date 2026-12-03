@@ -7,6 +7,7 @@ import {
   type PolicyTranslation,
   translatePolicyRule,
 } from "@/lib/computers/policy-translate";
+import { t } from "@/lib/i18n";
 
 /** What came back for one description, kept beside the words it came from. */
 export type WrittenRule = PolicyTranslation & { text: string };
@@ -82,7 +83,7 @@ export function DescribeField({
           type="button"
           variant="outline"
         >
-          {writing ? "Writing…" : action}
+          {writing ? t("Rédaction…", "Writing…") : action}
         </Button>
       </div>
       {problem ? (
@@ -109,15 +110,24 @@ export function DescribeRule({
 }) {
   return (
     <DescribeField
-      action="Write rule"
-      description="Say in a sentence what no Bot may do, and your model writes the rule. A second reading that never sees your words says what the rule does."
+      action={t("Rédiger la règle", "Write rule")}
+      description={t(
+        "Dites en une phrase ce qu'aucun collègue IA ne doit faire, et votre modèle rédige la règle. Une seconde lecture, qui ne voit jamais vos mots, dit ce que fait la règle.",
+        "Say in a sentence what no Bot may do, and your model writes the rule. A second reading that never sees your words says what the rule does.",
+      )}
       id="rule-description-english"
-      label="Describe the rule"
-      placeholder="Bots may not visit social media sites"
+      label={t("Décrire la règle", "Describe the rule")}
+      placeholder={t(
+        "Les collègues IA ne doivent pas consulter les réseaux sociaux",
+        "Bots may not visit social media sites",
+      )}
       write={async (described) => {
         const translation = await translatePolicyRule(described);
         if (translation.effect === "allow")
-          return "That says what Bots may do. A rule here stops an action, so describe what no Bot may do.";
+          return t(
+            "Cela dit ce que les collègues IA peuvent faire. Une règle ici bloque une action : décrivez ce qu'aucun collègue IA ne doit faire.",
+            "That says what Bots may do. A rule here stops an action, so describe what no Bot may do.",
+          );
         onWritten({ ...translation, text: described });
         return null;
       }}

@@ -22,6 +22,7 @@ import {
   type AppAccessRequest,
   appAccessInboxQueryOptions,
 } from "@/lib/app-access/queries";
+import { t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
@@ -57,9 +58,12 @@ export function AccessRequestsSection({ app }: { app?: string }) {
   if (inbox.isPending) return null;
   if (inbox.error)
     return (
-      <PageSection title="Requests">
+      <PageSection title={t("Demandes", "Requests")}>
         <p className="mt-4 text-destructive text-sm" role="alert">
-          Couldn't load access requests. Reload the page.
+          {t(
+            "Impossible de charger les demandes d'accès. Rechargez la page.",
+            "Couldn't load access requests. Reload the page.",
+          )}
         </p>
       </PageSection>
     );
@@ -69,10 +73,16 @@ export function AccessRequestsSection({ app }: { app?: string }) {
     <PageSection
       description={
         app
-          ? "People asking for this app. Approve does what they asked, right away."
-          : "People asking for an app to be turned on, given to a Bot, or connected. Approve does what they asked, right away."
+          ? t(
+              "Les personnes qui demandent cette application. Valider fait aussitôt ce qu'elles ont demandé.",
+              "People asking for this app. Approve does what they asked, right away.",
+            )
+          : t(
+              "Les personnes qui demandent qu'une application soit activée, donnée à un collègue IA ou connectée. Valider fait aussitôt ce qu'elles ont demandé.",
+              "People asking for an app to be turned on, given to a Bot, or connected. Approve does what they asked, right away.",
+            )
       }
-      title="Requests"
+      title={t("Demandes", "Requests")}
     >
       <PageRows>
         {requests.map((request, index) => (
@@ -88,14 +98,23 @@ export function AccessRequestsSection({ app }: { app?: string }) {
 
 /** What the request asks for, as the thing an administrator would do. */
 export function askedFor(request: AppAccessRequest): string {
-  const bot = request.botName ?? "a Bot";
+  const bot = request.botName ?? t("un collègue IA", "a Bot");
   switch (request.kind) {
     case "enable":
-      return `Turn on ${request.appTitle} for ${bot}`;
+      return t(
+        `Activer ${request.appTitle} pour ${bot}`,
+        `Turn on ${request.appTitle} for ${bot}`,
+      );
     case "grant":
-      return `Give ${request.appTitle} to ${bot}`;
+      return t(
+        `Donner ${request.appTitle} à ${bot}`,
+        `Give ${request.appTitle} to ${bot}`,
+      );
     case "connect_shared":
-      return `Connect the shared ${request.appTitle} account`;
+      return t(
+        `Connecter le compte ${request.appTitle} partagé`,
+        `Connect the shared ${request.appTitle} account`,
+      );
   }
 }
 
@@ -109,7 +128,10 @@ function AccessRequestRow({ request }: { request: AppAccessRequest }) {
   );
   const busy = approve.isPending || dismiss.isPending;
   const error = approve.error ?? dismiss.error;
-  const who = request.requesterName ?? request.requesterEmail ?? "Somebody";
+  const who =
+    request.requesterName ??
+    request.requesterEmail ??
+    t("Quelqu'un", "Somebody");
   return (
     <Item data-request={request.id} size="sm">
       <ItemMedia variant="icon">
@@ -118,9 +140,12 @@ function AccessRequestRow({ request }: { request: AppAccessRequest }) {
       <ItemContent>
         <ItemTitle>{askedFor(request)}</ItemTitle>
         <ItemDescription className="line-clamp-none">
-          {who} asked {relativeTime(request.createdAt)}
+          {t(
+            `${who} a demandé ${relativeTime(request.createdAt)}`,
+            `${who} asked ${relativeTime(request.createdAt)}`,
+          )}
           {request.kind === "connect_shared" && request.botName
-            ? `, for ${request.botName}`
+            ? t(`, pour ${request.botName}`, `, for ${request.botName}`)
             : ""}
           . <GrantNote request={request} />
         </ItemDescription>
@@ -135,7 +160,9 @@ function AccessRequestRow({ request }: { request: AppAccessRequest }) {
           size="sm"
           variant="ghost"
         >
-          {dismiss.isPending ? "Dismissing…" : "Dismiss"}
+          {dismiss.isPending
+            ? t("Classement…", "Dismissing…")
+            : t("Classer", "Dismiss")}
         </Button>
         <Button
           disabled={busy}
@@ -145,7 +172,9 @@ function AccessRequestRow({ request }: { request: AppAccessRequest }) {
           }}
           size="sm"
         >
-          {approve.isPending ? "Approving…" : "Approve"}
+          {approve.isPending
+            ? t("Validation…", "Approving…")
+            : t("Valider", "Approve")}
         </Button>
       </ItemActions>
       {error ? (
@@ -167,8 +196,11 @@ function AccessRequestRow({ request }: { request: AppAccessRequest }) {
 function GrantNote({ request }: { request: AppAccessRequest }) {
   const paths = useManagePaths();
   if (request.kind === "connect_shared" || !request.agentId) return null;
-  const bot = request.botName ?? "the Bot";
-  const where = `the Bot's page under ${request.appTitle}`;
+  const bot = request.botName ?? t("le collègue IA", "the Bot");
+  const where = t(
+    `la page du collègue IA, sous ${request.appTitle}`,
+    `the Bot's page under ${request.appTitle}`,
+  );
   const page =
     request.kind === "grant" ? (
       <Link {...paths.pluginBot(request.appKey, request.agentId)}>{where}</Link>
@@ -177,8 +209,11 @@ function GrantNote({ request }: { request: AppAccessRequest }) {
     );
   return (
     <>
-      Approving gives {bot} only {request.appTitle}'s read-only actions. Choose
-      any others on {page}.
+      {t(
+        `Valider ne donne à ${bot} que les actions en lecture seule de ${request.appTitle}. Choisissez les autres sur `,
+        `Approving gives ${bot} only ${request.appTitle}'s read-only actions. Choose any others on `,
+      )}
+      {page}.
     </>
   );
 }

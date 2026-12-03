@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { locale, t } from "@/lib/i18n";
 import { removeSkillMutationOptions } from "@/lib/plugins/mutations";
 import { pluginsPageQueryOptions } from "@/lib/plugins/queries";
 
@@ -124,16 +125,24 @@ function SkillsPage() {
               variant="ghost"
             >
               <IconPlus />
-              New skill
+              {t("Nouvelle compétence", "New skill")}
             </Button>
           }
           description={
-            <>
-              Type <code>/</code> and a skill's name to give a Bot that
-              instruction. Only you see yours, and they work on Bots you own.
-            </>
+            locale() === "en" ? (
+              <>
+                Type <code>/</code> and a skill's name to give a Bot that
+                instruction. Only you see yours, and they work on Bots you own.
+              </>
+            ) : (
+              <>
+                Tapez <code>/</code> puis le nom d’une compétence pour donner
+                cette consigne à un collègue IA. Vous seul voyez les vôtres, et
+                elles s’appliquent aux collègues IA dont vous êtes propriétaire.
+              </>
+            )
           }
-          title="Your skills"
+          title={t("Vos compétences", "Your skills")}
         >
           {/*
            * Nothing while the two queries are still in flight. The alternative is the empty state
@@ -146,13 +155,19 @@ function SkillsPage() {
            */}
           {loading ? null : !data ? (
             <p className="mt-4 text-destructive text-sm" role="alert">
-              Couldn't load your skills. Reload the page.
+              {t(
+                "Impossible de charger vos compétences. Rechargez la page.",
+                "Couldn't load your skills. Reload the page.",
+              )}
             </p>
           ) : mine.length === 0 ? (
             <Empty className="mt-4 h-[180px] border border-dashed">
               <EmptyHeader>
                 <EmptyTitle className="text-muted-foreground">
-                  No skills yet. Write one with New skill.
+                  {t(
+                    "Aucune compétence pour l’instant. Écrivez-en une avec Nouvelle compétence.",
+                    "No skills yet. Write one with New skill.",
+                  )}
                 </EmptyTitle>
               </EmptyHeader>
             </Empty>
@@ -187,7 +202,7 @@ function SkillsPage() {
                                 navigate({ search: { edit: skill.slug } })
                               }
                             >
-                              Edit
+                              {t("Modifier", "Edit")}
                             </DropdownMenuItem>
                             {/*
                              * Deleting is immediate and there is no undo. It is behind a menu rather
@@ -202,7 +217,10 @@ function SkillsPage() {
                               }}
                               variant="destructive"
                             >
-                              Delete {skill.title}
+                              {t(
+                                `Supprimer ${skill.title}`,
+                                `Delete ${skill.title}`,
+                              )}
                             </DropdownMenuItem>
                           </DropdownMenuGroup>
                         </DropdownMenuContent>
@@ -228,8 +246,11 @@ function SkillsPage() {
          */}
         {deployment.length > 0 ? (
           <PageSection
-            description="An admin writes these for everyone and picks which Bots use them."
-            title="Workspace skills"
+            description={t(
+              "L’administrateur les écrit pour tout le monde et choisit les collègues IA qui les utilisent.",
+              "An admin writes these for everyone and picks which Bots use them.",
+            )}
+            title={t("Compétences de l’espace de travail", "Workspace skills")}
           >
             <PageRows>
               {deployment.map((skill, index) => (

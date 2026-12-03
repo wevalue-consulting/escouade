@@ -1,4 +1,5 @@
 import type { GrantedComponent } from "@/lib/components/queries";
+import { t } from "@/lib/i18n";
 
 /**
  * What a gallery card knows about whether its Bot may show it.
@@ -44,10 +45,16 @@ export function grantsFrom(query: {
 }
 
 export const NOT_AVAILABLE = (title: string) =>
-  `${title} is not available to this Bot at the moment. An administrator grants components per Bot, and can unpublish one for every Bot at once.`;
+  t(
+    `${title} n'est pas disponible pour ce collègue IA pour le moment. L'administrateur accorde les composants collègue IA par collègue IA, et peut en retirer un pour tous à la fois.`,
+    `${title} is not available to this Bot at the moment. An administrator grants components per Bot, and can unpublish one for every Bot at once.`,
+  );
 
 export const COULDNT_CHECK = (title: string) =>
-  `Couldn't check whether this Bot may show ${title}. Try again in a moment.`;
+  t(
+    `Impossible de vérifier si ce collègue IA peut afficher : ${title}. Réessayez dans un instant.`,
+    `Couldn't check whether this Bot may show ${title}. Try again in a moment.`,
+  );
 
 export type CardState = "draw" | "wait-for-grant" | { refused: string };
 

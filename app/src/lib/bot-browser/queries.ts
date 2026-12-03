@@ -5,6 +5,7 @@ import {
 import { queryOptions } from "@tanstack/react-query";
 import { BROWSER_POLL_MS } from "@/lib/browser/queries";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 export const botBrowserKeys = {
   all: ["bot-browser"] as const,
@@ -27,7 +28,10 @@ export function botBrowserStateQueryOptions(botId: string) {
     queryFn: async (): Promise<BotBrowserApiState> =>
       (
         await client(botBrowserApiPaths.state(botId), {
-          fallback: "Couldn't load the Bot's browser.",
+          fallback: t(
+            "Impossible de charger le navigateur du collègue IA.",
+            "Couldn't load the Bot's browser.",
+          ),
         })
       ).json(),
     refetchInterval: BROWSER_POLL_MS,

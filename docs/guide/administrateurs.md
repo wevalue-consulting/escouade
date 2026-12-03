@@ -2,9 +2,10 @@
 
 ## Avant de commencer
 
-**Ne pas déployer en production avant la fin du lot 2.** Tant qu'il n'est pas livré, le serveur a
-besoin de CopilotKit Intelligence pour conserver les conversations. Pour un essai, Intelligence peut
-tourner en local (voir [Développement](../development.md#installation)).
+**Conversations dans votre base.** Par défaut (`THREAD_STORE=postgres`), le serveur conserve les
+conversations dans sa propre base PostgreSQL et démarre sans aucune variable `INTELLIGENCE_*` ni clé
+CopilotKit. Limite actuelle : un seul réplica du serveur (le verrou des conversations est local au
+processus).
 
 Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, PostgreSQL 16 ou plus avec l'extension
 pgvector.
@@ -24,6 +25,14 @@ bash scripts/start.sh
 ```
 
 Le script démarre la base, le serveur (port 3001) et l'application (port 3010).
+
+Le paquet de déploiement par défaut est `examples/service-public` (`TENANT_PACKAGE_DIR`) : le produit
+s'appelle Escouade et livre des collègues IA d'administration (Assistant général, Courrier,
+Subventions, Veille, Documentation) dont les consignes imposent le français. Chaque collègue IA y
+choisit sa tête (`avatar_seed: tete-01` à `tete-24`). Pour votre propre paquet, copiez ce dossier.
+
+L'application s'installe aussi depuis le navigateur (manifeste et icône servis par le serveur,
+`app/public/`) : rien à distribuer sur les postes.
 
 **À venir** : un chart Helm documenté pour Kubernetes, en cloud qualifié SecNumCloud ou dans le
 datacenter du ministère.
@@ -90,11 +99,11 @@ au registre.
 **Disponible.** Dans **Admin → Approvals → Actions that ask first** (actions qui demandent d'abord),
 chaque type d'action sensible (supprimer, envoyer, partager, publier, payer, identifiants) peut être :
 
-- **Members choose** : chaque agent choisit (par défaut) ;
-- **Ask every time** : validation à chaque fois, sans autorisation durable ;
-- **Members do it themselves** : le collègue IA ne le fait jamais, l'agent le fait lui-même.
+- **Les membres choisissent** : chaque agent choisit (par défaut) ;
+- **Demander à chaque fois** : validation à chaque fois, sans autorisation durable ;
+- **Les membres le font eux-mêmes** : le collègue IA ne le fait jamais, l'agent le fait lui-même.
 
-Pour un déploiement dans l'administration, nous recommandons **Ask every time** pour l'envoi et le
+Pour un déploiement dans l'administration, nous recommandons **Demander à chaque fois** pour l'envoi et le
 partage.
 
 ## Écrire des règles d'action
@@ -107,7 +116,7 @@ partage.
 </picture>
 
  Les règles se
-gèrent dans **Admin → Boundaries**, ou dans `AGENT_COMPUTER_POLICY` :
+gèrent dans **Administration → Règles d'action**, ou dans `AGENT_COMPUTER_POLICY` :
 
 ```json
 {
@@ -142,5 +151,28 @@ au registre.
 
 ## Consulter le registre
 
-**Disponible.** **Admin → Audit** liste ce qui a été permis, refusé ou a échoué, avec pour chaque
+**Disponible.** **Administration → Registre** liste ce qui a été permis, refusé ou a échoué, avec pour chaque
 refus la règle en cause. Le registre s'exporte en JSON ou en CSV, avec les mêmes filtres que la liste.
+
+## Brancher Grist (et d'autres serveurs MCP internes)
+
+**Disponible en test.** Un collègue IA utilise Grist par un serveur MCP. Les serveurs MCP internes
+(adresse en `.local`, `.internal`, sans domaine, ou en http) sont refusés par défaut ; nommez ceux que
+vous autorisez dans `.env` :
+
+```bash
+MCP_ALLOWED_HOSTS=grist-mcp.ministere.local
+```
+
+Puis **Administration → Applications**, ajout par adresse, et accordez les outils voulus sur la page
+du collègue IA. Une pile de test locale (Grist et son serveur MCP) est décrite dans
+[`docker/mcp/README.md`](../../docker/mcp/README.md). Les écritures dans Grist passent par la carte de
+validation.
+
+**À venir** : Docs, par le même chemin.
+
+## Ordinateur des collègues IA
+
+**Disponible.** `docker compose up -d agent-computer` démarre l'ordinateur partagé (navigateur,
+fichiers, terminal) ; dans `.env`, `AGENT_COMPUTER_URL=http://localhost:4100` et `COMPUTER_TOKEN`. En
+production, un ordinateur par personne passe par le superviseur (`COMPUTER_SUPERVISOR_URL`).

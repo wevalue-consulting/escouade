@@ -17,6 +17,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { t } from "@/lib/i18n";
 import { relativeTime } from "@/lib/relative-time";
 import type { ListedTask } from "@/lib/tasks/groups";
 import {
@@ -58,7 +59,9 @@ function nextLine({ task, status }: ListedTask): string | null {
   if (status === "failed") return couldNotFinish(task.failure);
   const said = task.next?.trim();
   if (said) return said;
-  return status === "working" ? "Just started." : null;
+  return status === "working"
+    ? t("Vient de commencer.", "Just started.")
+    : null;
 }
 
 /**
@@ -116,7 +119,9 @@ export function TaskRow({
               onClick={() => again.mutate(task.id)}
               size="sm"
             >
-              {again.isPending ? "Starting…" : "Try again"}
+              {again.isPending
+                ? t("Démarrage…", "Starting…")
+                : t("Réessayer", "Try again")}
             </Button>
           ) : null}
           <Button
@@ -129,7 +134,7 @@ export function TaskRow({
             size="sm"
             variant={openFirst ? "default" : "outline"}
           >
-            Open
+            {t("Ouvrir", "Open")}
           </Button>
           {status === "resolved" ? (
             <Button
@@ -138,7 +143,9 @@ export function TaskRow({
               size="sm"
               variant="outline"
             >
-              {resolve.isPending ? "Reopening…" : "Reopen"}
+              {resolve.isPending
+                ? t("Réouverture…", "Reopening…")
+                : t("Rouvrir", "Reopen")}
             </Button>
           ) : (
             <Button
@@ -147,7 +154,9 @@ export function TaskRow({
               size="sm"
               variant="ghost"
             >
-              {resolve.isPending ? "Saving…" : "Mark done"}
+              {resolve.isPending
+                ? t("Enregistrement…", "Saving…")
+                : t("Marquer comme terminée", "Mark done")}
             </Button>
           )}
         </ItemFooter>
@@ -183,7 +192,9 @@ export function TaskBoardRow({ listed }: { listed: ListedTask }) {
               onClick={() => again.mutate(task.id)}
               size="sm"
             >
-              {again.isPending ? "Starting…" : "Try again"}
+              {again.isPending
+                ? t("Démarrage…", "Starting…")
+                : t("Réessayer", "Try again")}
             </Button>
           ) : null}
           <Button
@@ -192,7 +203,9 @@ export function TaskBoardRow({ listed }: { listed: ListedTask }) {
             size="sm"
             variant="ghost"
           >
-            {resolve.isPending ? "Saving…" : "Mark done"}
+            {resolve.isPending
+              ? t("Enregistrement…", "Saving…")
+              : t("Marquer comme terminée", "Mark done")}
           </Button>
           <Button
             render={
@@ -204,7 +217,7 @@ export function TaskBoardRow({ listed }: { listed: ListedTask }) {
             size="sm"
             variant={openFirst ? "default" : "outline"}
           >
-            Open
+            {t("Ouvrir", "Open")}
           </Button>
         </>
       }

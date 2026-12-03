@@ -13,6 +13,7 @@ import {
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { renameChannelMutationOptions } from "@/lib/channels/mutations";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 /** The server's cap on a chosen name, `MAX_CHOSEN_TITLE_GRAPHEMES`, so the field stops where it does. */
@@ -79,9 +80,14 @@ export function RenameConversationDialog({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Rename conversation</DialogTitle>
+          <DialogTitle>
+            {t("Renommer la conversation", "Rename conversation")}
+          </DialogTitle>
           <DialogDescription>
-            Leave it empty to go back to the name OpenBot chose.
+            {t(
+              "Laissez vide pour revenir au nom choisi par Escouade.",
+              "Leave it empty to go back to the name OpenBot chose.",
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4">
@@ -93,7 +99,9 @@ export function RenameConversationDialog({
             }}
           >
             <Field>
-              <FieldLabel htmlFor={`${formId}-name`}>Name</FieldLabel>
+              <FieldLabel htmlFor={`${formId}-name`}>
+                {t("Nom", "Name")}
+              </FieldLabel>
               <Input
                 autoComplete="off"
                 autoFocus
@@ -106,7 +114,7 @@ export function RenameConversationDialog({
                 }}
                 // All of it selected, so typing replaces the name and an arrow key keeps it.
                 onFocus={(event) => event.currentTarget.select()}
-                placeholder="New conversation"
+                placeholder={t("Nouvelle conversation", "New conversation")}
                 value={draft}
               />
             </Field>
@@ -119,7 +127,7 @@ export function RenameConversationDialog({
         </DialogBody>
         <DialogFooter className="mt-4">
           <Button onClick={() => onOpenChange(false)} size="sm" variant="ghost">
-            Cancel
+            {t("Annuler", "Cancel")}
           </Button>
           <Button
             disabled={rename.isPending}
@@ -127,7 +135,9 @@ export function RenameConversationDialog({
             size="sm"
             type="submit"
           >
-            {rename.isPending ? "Saving…" : "Save"}
+            {rename.isPending
+              ? t("Enregistrement…", "Saving…")
+              : t("Enregistrer", "Save")}
           </Button>
         </DialogFooter>
       </DialogContent>

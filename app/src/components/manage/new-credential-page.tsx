@@ -28,10 +28,14 @@ import {
   type CredentialStatus,
   credentialListQueryOptions,
 } from "@/lib/credentials/queries";
+import { t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
 
 /** Without `items` the trigger draws the raw value, so the type read "model" in lower case. */
-const KIND_LABEL = { model: "Model", connector: "Connector" } as const;
+const KIND_LABEL = {
+  model: t("Modèle", "Model"),
+  connector: t("Connecteur", "Connector"),
+};
 
 /**
  * Adding a credential, on a screen of its own rather than in a dialog over the list.
@@ -71,8 +75,11 @@ export function NewCredentialPage() {
   return (
     <PageShell
       backButton={back}
-      description={`Save a credential for ${paths.deploymentName}. You won’t be able to view the secret after saving it.`}
-      title="Add credential"
+      description={t(
+        `Enregistrez un identifiant pour ${paths.deploymentName}. Le secret ne pourra plus être affiché après l'enregistrement.`,
+        `Save a credential for ${paths.deploymentName}. You won’t be able to view the secret after saving it.`,
+      )}
+      title={t("Ajouter un identifiant", "Add credential")}
     >
       <form
         noValidate
@@ -88,7 +95,7 @@ export function NewCredentialPage() {
                 render={(props) => <Link {...props} {...paths.credentials()} />}
                 variant="outline"
               >
-                Cancel
+                {t("Annuler", "Cancel")}
               </Button>
               <form.Subscribe
                 selector={(state) => [state.canSubmit, state.isSubmitting]}
@@ -101,8 +108,8 @@ export function NewCredentialPage() {
                     type="submit"
                   >
                     {isSubmitting || createCredential.isPending
-                      ? "Saving…"
-                      : "Save credential"}
+                      ? t("Enregistrement…", "Saving…")
+                      : t("Enregistrer l'identifiant", "Save credential")}
                   </Button>
                 )}
               </form.Subscribe>
@@ -116,9 +123,14 @@ export function NewCredentialPage() {
                   field.state.meta.isTouched && !field.state.meta.isValid;
                 return (
                   <Field data-invalid={isInvalid}>
-                    <FieldLabel htmlFor={field.name}>Type</FieldLabel>
+                    <FieldLabel htmlFor={field.name}>
+                      {t("Type", "Type")}
+                    </FieldLabel>
                     <FieldDescription>
-                      A model provider's key, or one a connector signs in with.
+                      {t(
+                        "La clé d'un fournisseur de modèles, ou celle avec laquelle un connecteur se connecte.",
+                        "A model provider's key, or one a connector signs in with.",
+                      )}
                     </FieldDescription>
                     <Select
                       items={KIND_LABEL}
@@ -136,8 +148,12 @@ export function NewCredentialPage() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectGroup>
-                          <SelectItem value="model">Model</SelectItem>
-                          <SelectItem value="connector">Connector</SelectItem>
+                          <SelectItem value="model">
+                            {KIND_LABEL.model}
+                          </SelectItem>
+                          <SelectItem value="connector">
+                            {KIND_LABEL.connector}
+                          </SelectItem>
                         </SelectGroup>
                       </SelectContent>
                     </Select>
@@ -154,7 +170,9 @@ export function NewCredentialPage() {
                   field.state.meta.isTouched && !field.state.meta.isValid;
                 return (
                   <Field data-invalid={isInvalid}>
-                    <FieldLabel htmlFor={field.name}>Provider</FieldLabel>
+                    <FieldLabel htmlFor={field.name}>
+                      {t("Fournisseur", "Provider")}
+                    </FieldLabel>
                     <Input
                       aria-invalid={isInvalid}
                       id={field.name}
@@ -179,9 +197,14 @@ export function NewCredentialPage() {
                   field.state.meta.isTouched && !field.state.meta.isValid;
                 return (
                   <Field data-invalid={isInvalid}>
-                    <FieldLabel htmlFor={field.name}>Key ID</FieldLabel>
+                    <FieldLabel htmlFor={field.name}>
+                      {t("Identifiant de la clé", "Key ID")}
+                    </FieldLabel>
                     <FieldDescription>
-                      Tells this key apart from others for the same provider.
+                      {t(
+                        "Distingue cette clé des autres clés du même fournisseur.",
+                        "Tells this key apart from others for the same provider.",
+                      )}
                     </FieldDescription>
                     <Input
                       aria-invalid={isInvalid}
@@ -207,7 +230,9 @@ export function NewCredentialPage() {
                   field.state.meta.isTouched && !field.state.meta.isValid;
                 return (
                   <Field data-invalid={isInvalid}>
-                    <FieldLabel htmlFor={field.name}>Secret</FieldLabel>
+                    <FieldLabel htmlFor={field.name}>
+                      {t("Secret", "Secret")}
+                    </FieldLabel>
                     <Input
                       aria-invalid={isInvalid}
                       autoComplete="off"
@@ -247,15 +272,20 @@ export function NewCredentialPage() {
             {([kind, provider, keyId]) =>
               liveCredentialFor(credentials.data, kind, provider, keyId) ? (
                 <p className="mt-5 text-amber-600 text-sm dark:text-amber-500">
-                  This key already has an active credential. Saving replaces it
-                  and revokes the old one.
+                  {t(
+                    "Cette clé a déjà un identifiant actif. L'enregistrement le remplace et révoque l'ancien.",
+                    "This key already has an active credential. Saving replaces it and revokes the old one.",
+                  )}
                 </p>
               ) : null
             }
           </form.Subscribe>
           {createCredential.error ? (
             <p className="mt-5 text-destructive text-sm" role="alert">
-              Couldn't save the credential. Try again.
+              {t(
+                "Impossible d'enregistrer l'identifiant. Réessayez.",
+                "Couldn't save the credential. Try again.",
+              )}
             </p>
           ) : null}
         </PageCard>

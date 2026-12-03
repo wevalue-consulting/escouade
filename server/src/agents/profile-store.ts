@@ -650,7 +650,7 @@ export function createAgentProfileStore(
           ownerUserId: actor.id,
           title: input.title,
           roleDescription: input.roleDescription,
-          avatarSeed: id,
+          avatarSeed: input.avatarSeed ?? id,
           visibility: input.visibility,
           isolated: input.isolated === true,
         });
@@ -796,6 +796,9 @@ export function createAgentProfileStore(
               title: input.title,
               roleDescription: input.roleDescription,
               visibility: input.visibility,
+              ...(input.avatarSeed === undefined
+                ? {}
+                : { avatarSeed: input.avatarSeed }),
               // Absent leaves it alone; see `CreateAgentInput.isolated`.
               ...(input.isolated === undefined
                 ? {}

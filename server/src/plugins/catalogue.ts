@@ -822,7 +822,30 @@ function readsAsCredential(name: string): boolean {
  * This is static URL validation: it checks the literal host string and scheme before storage. DNS
  * resolution and per-request network policy are separate deployment controls.
  */
-export function customUrlRefusal(raw: string): string | null {
+/**
+ * Les serveurs MCP internes que l'exploitant autorise (`MCP_ALLOWED_HOSTS`), en `hôte` ou `hôte:port`,
+ * séparés par des virgules.
+ *
+ * Dans une administration, les serveurs MCP de Grist, Docs ou d'une messagerie sont sur le réseau
+ * interne (`grist.ministere.local`, `grist-mcp:8000`) : la règle ci-dessous, faite pour des
+ * fournisseurs publics, les refuse tous. Cette liste les ouvre un par un, par décision écrite de
+ * l'exploitant, et pour ces hôtes seulement le http est admis. Vide, rien ne change.
+ */
+export function parseMcpAllowedHosts(value: string | undefined): Set<string> {
+  return new Set(
+    (value ?? "")
+      .split(",")
+      .map((entry) => entry.trim().toLowerCase().replace(/\.+$/, ""))
+      .filter((entry) => entry.length > 0),
+  );
+}
+
+export function customUrlRefusal(
+  raw: string,
+  allowedHosts: ReadonlySet<string> = parseMcpAllowedHosts(
+    process.env.MCP_ALLOWED_HOSTS,
+  ),
+): string | null {
   let url: URL;
   try {
     url = new URL(raw);
@@ -830,7 +853,12 @@ export function customUrlRefusal(raw: string): string | null {
     return "That is not a URL.";
   }
 
-  if (url.protocol !== "https:") {
+  const listed =
+    (url.protocol === "https:" || url.protocol === "http:") &&
+    (allowedHosts.has(url.host.toLowerCase()) ||
+      allowedHosts.has(url.hostname.toLowerCase()));
+
+  if (url.protocol !== "https:" && !listed) {
     return "An MCP server must be reached over https.";
   }
 
@@ -875,6 +903,14 @@ export function customUrlRefusal(raw: string): string | null {
   // the dot that the single-label test keys on, so the fully qualified form of every name this
   // function refuses walks straight through it.
   const host = url.hostname.toLowerCase().replace(/\.+$/, "");
+
+  // Un hôte interne autorisé par l'exploitant : les règles d'hôte ci-dessous ne s'appliquent pas,
+  // sauf l'adresse des identifiants du cloud, qu'aucune liste n'ouvre.
+  if (listed) {
+    return isNeverAllowedHostname(host)
+      ? "That address holds this deployment's own cloud credentials."
+      : null;
+  }
 
   // Bracketed IPv6 arrives with the brackets already stripped by URL, so the colon test catches it.
   if (host.includes(":") || /^[0-9.]+$/.test(host)) {

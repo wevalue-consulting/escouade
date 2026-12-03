@@ -11,6 +11,7 @@ import {
   type EnterpriseSettings,
   enterpriseOverviewQueryOptions,
 } from "@/lib/enterprise/queries";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 /** What a section of the admin's controls reads and changes. */
@@ -59,7 +60,10 @@ export function ControlsSection({
     return (
       <PageSection title={title}>
         <p className="mt-4 text-destructive text-sm" role="alert">
-          Couldn't load these settings. Reload the page.
+          {t(
+            "Impossible de charger ces paramètres. Rechargez la page.",
+            "Couldn't load these settings. Reload the page.",
+          )}
         </p>
       </PageSection>
     );

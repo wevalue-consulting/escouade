@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { type AgentChannel, channelKeys } from "@/lib/channels/queries";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 /** One line of a group conversation: a person's message (`agentId` null) or one Bot's reply. */
 export type GroupMessage = {
@@ -51,7 +52,12 @@ export function groupQueryOptions(channelId: string) {
     queryFn: async (): Promise<GroupConversation> => {
       const response = await client(
         `/api/groups/${encodeURIComponent(channelId)}`,
-        { fallback: "This group conversation could not be loaded." },
+        {
+          fallback: t(
+            "Cette conversation de groupe n'a pas pu être chargée.",
+            "This group conversation could not be loaded.",
+          ),
+        },
       );
       return (await response.json()) as GroupConversation;
     },
@@ -91,7 +97,10 @@ export function sendGroupMessageMutationOptions(
       await client(`/api/groups/${encodeURIComponent(channelId)}`, {
         method: "POST",
         body: input,
-        fallback: "Your message could not be sent to the group.",
+        fallback: t(
+          "Votre message n'a pas pu être envoyé au groupe.",
+          "Your message could not be sent to the group.",
+        ),
       });
     },
     onSettled: () =>
@@ -106,7 +115,10 @@ export function createGroupMutationOptions(queryClient: QueryClient) {
       const response = await client("/api/groups", {
         method: "POST",
         body: { agentIds },
-        fallback: "The group could not be started.",
+        fallback: t(
+          "Le groupe n'a pas pu être créé.",
+          "The group could not be started.",
+        ),
       });
       return ((await response.json()) as { channel: AgentChannel }).channel;
     },
@@ -125,7 +137,10 @@ export function addGroupMemberMutationOptions(
       await client(`/api/groups/${encodeURIComponent(channelId)}/members`, {
         method: "POST",
         body: { email },
-        fallback: "That person could not be added.",
+        fallback: t(
+          "Cette personne n'a pas pu être ajoutée.",
+          "That person could not be added.",
+        ),
       });
     },
     // So the list of people shows them straight away.
@@ -143,7 +158,13 @@ export function removeGroupMemberMutationOptions(
     mutationFn: async (userId: string) => {
       await client(
         `/api/groups/${encodeURIComponent(channelId)}/members/${encodeURIComponent(userId)}`,
-        { method: "DELETE", fallback: "That person could not be removed." },
+        {
+          method: "DELETE",
+          fallback: t(
+            "Cette personne n'a pas pu être retirée.",
+            "That person could not be removed.",
+          ),
+        },
       );
     },
     onSettled: () =>

@@ -23,6 +23,7 @@ import {
 import { ActionChips } from "@/components/what-if/action-chips";
 import { WhatIfResultView } from "@/components/what-if/what-if-result";
 import { isComposing } from "@/lib/composing";
+import { t } from "@/lib/i18n";
 import {
   askWhatIf,
   checkWhatIf,
@@ -109,7 +110,10 @@ function WhatIfPage() {
 
   const missing = vocabulary.data
     ? missingFrom(action, vocabulary.data)
-    : "Loading this OpenBot's Bots and apps.";
+    : t(
+        "Chargement des collègues IA et des applications d’Escouade.",
+        "Loading this OpenBot's Bots and apps.",
+      );
 
   const check = async () => {
     if (missing || checking) return;
@@ -126,8 +130,11 @@ function WhatIfPage() {
 
   return (
     <PageShell
-      description="Ask what OpenBot would do if a Bot took an action. Every control answers in the order OpenBot checks them, and you see which one decides."
-      title="What would happen"
+      description={t(
+        "Demandez ce que ferait Escouade si un collègue IA faisait une action. Chaque contrôle répond dans l’ordre où Escouade les vérifie, et vous voyez lequel décide.",
+        "Ask what OpenBot would do if a Bot took an action. Every control answers in the order OpenBot checks them, and you see which one decides.",
+      )}
+      title={t("Ce qui se passerait", "What would happen")}
     >
       <form
         className="flex flex-col gap-2"
@@ -142,7 +149,10 @@ function WhatIfPage() {
             <IconSparkles />
           </InputGroupAddon>
           <InputGroupInput
-            aria-label="Ask what would happen"
+            aria-label={t(
+              "Demander ce qui se passerait",
+              "Ask what would happen",
+            )}
             maxLength={QUESTION_LIMIT}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
@@ -150,7 +160,10 @@ function WhatIfPage() {
               if (event.key === "Enter" && isComposing(event))
                 event.preventDefault();
             }}
-            placeholder="Could the Sales Bot send email from Gmail when a routine runs it?"
+            placeholder={t(
+              "Le collègue IA Ventes pourrait-il envoyer un courriel depuis Gmail quand une tâche programmée le lance ?",
+              "Could the Sales Bot send email from Gmail when a routine runs it?",
+            )}
             value={text}
           />
           <InputGroupAddon align="inline-end">
@@ -160,7 +173,7 @@ function WhatIfPage() {
               type="submit"
               variant="default"
             >
-              {asking ? "Reading…" : "Ask"}
+              {asking ? t("Lecture…", "Reading…") : t("Demander", "Ask")}
             </InputGroupButton>
           </InputGroupAddon>
         </InputGroup>
@@ -185,10 +198,16 @@ function WhatIfPage() {
       <PageSection
         description={
           asked
-            ? "This is how OpenBot read your question. Change anything it got wrong, then check it."
-            : "Ask a question above, or set the action yourself."
+            ? t(
+                "Voici comment Escouade a compris votre question. Corrigez ce qui est faux, puis vérifiez.",
+                "This is how OpenBot read your question. Change anything it got wrong, then check it.",
+              )
+            : t(
+                "Posez une question ci-dessus, ou décrivez l’action vous-même.",
+                "Ask a question above, or set the action yourself.",
+              )
         }
-        title="The action"
+        title={t("L’action", "The action")}
       >
         <PageCard
           className="mt-4"
@@ -198,13 +217,18 @@ function WhatIfPage() {
               onClick={() => void check()}
               type="button"
             >
-              {checking ? "Checking…" : "Check"}
+              {checking
+                ? t("Vérification…", "Checking…")
+                : t("Vérifier", "Check")}
             </Button>
           }
         >
           {vocabulary.isError ? (
             <p className="text-destructive text-sm" role="alert">
-              Couldn't load this OpenBot's Bots and apps. Reload the page.
+              {t(
+                "Impossible de charger les collègues IA et les applications d’Escouade. Rechargez la page.",
+                "Couldn't load this OpenBot's Bots and apps. Reload the page.",
+              )}
             </p>
           ) : (
             <ActionChips
@@ -231,8 +255,11 @@ function WhatIfPage() {
 
       {checked ? (
         <PageSection
-          description="Each control, in the order OpenBot checks them."
-          title="What happens"
+          description={t(
+            "Chaque contrôle, dans l’ordre où Escouade les vérifie.",
+            "Each control, in the order OpenBot checks them.",
+          )}
+          title={t("Ce qui se passe", "What happens")}
         >
           <WhatIfResultView result={checked.result} />
         </PageSection>

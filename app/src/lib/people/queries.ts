@@ -1,5 +1,6 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 /**
  * Somebody who has signed in to this deployment.
@@ -58,7 +59,10 @@ export function peopleListQueryOptions(search = "") {
       const suffix = query.size > 0 ? `?${query}` : "";
 
       return client(`/api/admin/people${suffix}`, {
-        fallback: "Could not load people",
+        fallback: t(
+          "Impossible de charger les personnes",
+          "Could not load people",
+        ),
       }).then((response) => response.json() as Promise<PeoplePage>);
     },
     getNextPageParam: (page: PeoplePage) => page.nextCursor ?? undefined,

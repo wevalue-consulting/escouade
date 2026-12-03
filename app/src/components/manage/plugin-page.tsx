@@ -9,13 +9,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 import { useState } from "react";
+import { ASK_FIRST_TITLE } from "@/components/approvals/ask-first-copy";
 import {
   PageEmpty,
   PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { ASK_FIRST_TITLE } from "@/components/approvals/ask-first-copy";
 import { AccessRequestsSection } from "@/components/plugins/access-requests";
 import { AccountModeDialog } from "@/components/plugins/account-mode-dialog";
 import {
@@ -52,6 +52,7 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { storeMcpToken } from "@/lib/credentials/mutations";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { plural, t } from "@/lib/i18n";
 import { atStart, useManagePaths } from "@/lib/manage-paths";
 import {
   addCuratedServerMutationOptions,
@@ -77,12 +78,12 @@ import {
   pluginsPageQueryOptions,
   pluginsProvider,
 } from "@/lib/plugins/queries";
-import { toolsListError } from "@/lib/plugins/tools-error";
 import {
   botSharedAppsQueryOptions,
   describeApproval,
 } from "@/lib/plugins/shared-use";
 import { toolInWords, toolName } from "@/lib/plugins/tool-words";
+import { toolsListError } from "@/lib/plugins/tools-error";
 
 /**
  * One vendor: what it needs from this deployment, and which Bots hold its tools.
@@ -116,9 +117,12 @@ function toggled(
  * score, and the two answers worth recognising without reading are none of it and all of it.
  */
 function heldSummary(held: number, total: number): string {
-  if (held === 0) return "No tools";
-  if (held === total) return total === 1 ? "1 tool" : "Every tool";
-  return `${held} of ${total} tools`;
+  if (held === 0) return t("Aucun outil", "No tools");
+  if (held === total)
+    return total === 1
+      ? t("1 outil", "1 tool")
+      : t("Tous les outils", "Every tool");
+  return t(`${held} outils sur ${total}`, `${held} of ${total} tools`);
 }
 
 /**
@@ -142,7 +146,9 @@ function BotApprovalText({
   if (!app) return null;
   return (
     <span className="text-muted-foreground text-xs">
-      {app.approval ? describeApproval(app.approval) : "Not approved"}
+      {app.approval
+        ? describeApproval(app.approval)
+        : t("Non validé", "Not approved")}
     </span>
   );
 }
@@ -232,10 +238,12 @@ function ConnectionStateUnreadable() {
   return (
     <Item size="sm">
       <ItemContent>
-        <ItemTitle>Your account</ItemTitle>
+        <ItemTitle>{t("Votre compte", "Your account")}</ItemTitle>
         <ItemDescription role="alert">
-          Couldn't load whether you've connected an account here. Reload the
-          page, or check {paths.deploymentName}'s logs if it keeps happening.
+          {t(
+            `Impossible de savoir si vous avez connecté un compte ici. Rechargez la page, ou consultez les journaux de ${paths.deploymentName} si le problème persiste.`,
+            `Couldn't load whether you've connected an account here. Reload the page, or check ${paths.deploymentName}'s logs if it keeps happening.`,
+          )}
         </ItemDescription>
       </ItemContent>
     </Item>
@@ -398,7 +406,10 @@ export function PluginPage({
           : null;
       if (authorizationUrl === null) {
         setError(
-          "OpenBot got no consent link back, so nothing was connected. Try again, or check this connector's setup if it keeps happening.",
+          t(
+            "Escouade n'a reçu aucun lien de consentement : rien n'a été connecté. Réessayez, ou vérifiez la configuration de ce connecteur si le problème persiste.",
+            "OpenBot got no consent link back, so nothing was connected. Try again, or check this connector's setup if it keeps happening.",
+          ),
         );
         return;
       }
@@ -444,7 +455,10 @@ export function PluginPage({
      disconnected sentence and once on its own — and two copies of it would drift. */
   /* It names this app's own account. It said "your documents" on every app, Gmail included,
      because it was written for Google Drive. */
-  const reassurance = `Setup is complete without it, and it reaches only your own ${title} account.`;
+  const reassurance = t(
+    `La configuration est complète sans cela, et seul votre propre compte ${title} est concerné.`,
+    `Setup is complete without it, and it reaches only your own ${title} account.`,
+  );
 
   /*
    * A SHARED APP'S ROW IS THE TEAM ACCOUNT, NOT THIS ADMINISTRATOR'S.
@@ -593,7 +607,7 @@ export function PluginPage({
    * connected this". The personal screen had the identical gap; see its own note.
    */
   if (plugins.isPending || connections.isPending) {
-    return <PageShell title="Plugin">{null}</PageShell>;
+    return <PageShell title={t("Plugin", "Plugin")}>{null}</PageShell>;
   }
   /*
    * Gated on the plugin list having ARRIVED, the guard the per-Bot grant screen already keeps
@@ -611,8 +625,14 @@ export function PluginPage({
       >
         <p className="mt-12 text-destructive text-sm" role="alert">
           {personal
-            ? "Couldn't load your apps. Reload the page."
-            : "Couldn't load plugins. Reload the page."}
+            ? t(
+                "Impossible de charger vos applications. Rechargez la page.",
+                "Couldn't load your apps. Reload the page.",
+              )
+            : t(
+                "Impossible de charger les plugins. Rechargez la page.",
+                "Couldn't load plugins. Reload the page.",
+              )}
         </p>
       </PageShell>
     );
@@ -623,16 +643,30 @@ export function PluginPage({
         backButton={{ label: paths.pluginsLabel, linkProps: paths.plugins() }}
         description={
           personal
-            ? "There is no app with that name."
-            : "There is no plugin with that name, here or in the catalogue."
+            ? t(
+                "Aucune application ne porte ce nom.",
+                "There is no app with that name.",
+              )
+            : t(
+                "Aucun plugin ne porte ce nom, ici ou dans le catalogue.",
+                "There is no plugin with that name, here or in the catalogue.",
+              )
         }
-        title={personal ? "Not an app" : "Not a plugin"}
+        title={
+          personal
+            ? t("Application inconnue", "Not an app")
+            : t("Plugin inconnu", "Not a plugin")
+        }
       >
         <PageEmpty
           icon={IconPuzzle}
-          title={personal ? "App not found" : "Plugin not found"}
+          title={
+            personal
+              ? t("Application introuvable", "App not found")
+              : t("Plugin introuvable", "Plugin not found")
+          }
         >
-          Nothing to configure.
+          {t("Rien à configurer.", "Nothing to configure.")}
         </PageEmpty>
       </PageShell>
     );
@@ -680,30 +714,35 @@ export function PluginPage({
           {alwaysOn ? (
             <Item size="sm">
               <ItemContent>
-                <ItemTitle>Always on</ItemTitle>
+                <ItemTitle>{t("Toujours activé", "Always on")}</ItemTitle>
                 <ItemDescription>
-                  Every Bot can use it to schedule its own work.
+                  {t(
+                    "Chaque collègue IA peut l'utiliser pour programmer son propre travail.",
+                    "Every Bot can use it to schedule its own work.",
+                  )}
                 </ItemDescription>
               </ItemContent>
             </Item>
           ) : personal && !server ? (
             <Item size="sm">
               <ItemContent>
-                <ItemTitle>Add {title}</ItemTitle>
+                <ItemTitle>{t(`Ajouter ${title}`, `Add ${title}`)}</ItemTitle>
                 <ItemDescription>
-                  Connect it to give your Bots its tools. Bots can read with it
-                  right away, and ask you before they change anything.
+                  {t(
+                    "Connectez-la pour donner ses outils à vos collègues IA. Ils peuvent lire avec tout de suite, et vous demandent avant de modifier quoi que ce soit.",
+                    "Connect it to give your Bots its tools. Bots can read with it right away, and ask you before they change anything.",
+                  )}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
                 <Button
-                  aria-label={`Connect ${title}`}
+                  aria-label={t(`Connecter ${title}`, `Connect ${title}`)}
                   disabled={addCurated.isPending || connectSelf.isPending}
                   onClick={() => void connectNew()}
                   size="sm"
                   type="button"
                 >
-                  Connect
+                  {t("Connecter", "Connect")}
                 </Button>
               </ItemActions>
             </Item>
@@ -711,22 +750,42 @@ export function PluginPage({
             <Item size="sm">
               <ItemContent>
                 <ItemTitle>
-                  {personal ? "Turned on" : "Enable for this deployment"}
+                  {personal
+                    ? t("Activée", "Turned on")
+                    : t(
+                        "Activer pour ce déploiement",
+                        "Enable for this deployment",
+                      )}
                 </ItemTitle>
                 <ItemDescription>
                   {personal
-                    ? "Your Bots can use its tools. Turning this off removes it and every Bot's access to its tools."
+                    ? t(
+                        "Vos collègues IA peuvent utiliser ses outils. La désactiver la retire, avec l'accès de chaque collègue IA à ses outils.",
+                        "Your Bots can use its tools. Turning this off removes it and every Bot's access to its tools.",
+                      )
                     : server
-                      ? "Bots can be given its tools. Turning this off removes it and every Bot's access to its tools."
-                      : "No Bot can reach this vendor. Turn it on to set it up and give Bots its tools."}
+                      ? t(
+                          "Ses outils peuvent être donnés aux collègues IA. Le désactiver le retire, avec l'accès de chaque collègue IA à ses outils.",
+                          "Bots can be given its tools. Turning this off removes it and every Bot's access to its tools.",
+                        )
+                      : t(
+                          "Aucun collègue IA ne peut joindre cet éditeur. Activez-le pour le configurer et donner ses outils aux collègues IA.",
+                          "No Bot can reach this vendor. Turn it on to set it up and give Bots its tools.",
+                        )}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
                 <Switch
                   aria-label={
                     personal
-                      ? `Turn ${title} on or off`
-                      : `Enable ${title} for this deployment`
+                      ? t(
+                          `Activer ou désactiver ${title}`,
+                          `Turn ${title} on or off`,
+                        )
+                      : t(
+                          `Activer ${title} pour ce déploiement`,
+                          `Enable ${title} for this deployment`,
+                        )
                   }
                   checked={server !== undefined}
                   onCheckedChange={(next) => {
@@ -753,15 +812,27 @@ export function PluginPage({
               <Separator />
               <Item size="sm">
                 <ItemContent>
-                  <ItemTitle>Whose account</ItemTitle>
+                  <ItemTitle>{t("Quel compte", "Whose account")}</ItemTitle>
                   <ItemDescription>
                     {server.accountMode === "shared"
                       ? server.sharedOnly
-                        ? "One shared account for everyone. It signs in with this deployment's own client, so it can't be made personal."
-                        : "One shared account for everyone."
+                        ? t(
+                            "Un compte partagé pour tout le monde. Il se connecte avec le client propre à ce déploiement : il ne peut pas devenir personnel.",
+                            "One shared account for everyone. It signs in with this deployment's own client, so it can't be made personal.",
+                          )
+                        : t(
+                            "Un compte partagé pour tout le monde.",
+                            "One shared account for everyone.",
+                          )
                       : server.sharedOnly
-                        ? "It signs in with this deployment's own client, so only a shared account can connect it."
-                        : "Each person connects their own."}
+                        ? t(
+                            "Il se connecte avec le client propre à ce déploiement : seul un compte partagé peut le connecter.",
+                            "It signs in with this deployment's own client, so only a shared account can connect it.",
+                          )
+                        : t(
+                            "Chaque personne connecte le sien.",
+                            "Each person connects their own.",
+                          )}
                   </ItemDescription>
                 </ItemContent>
                 {/*
@@ -784,8 +855,8 @@ export function PluginPage({
                       variant="outline"
                     >
                       {server.accountMode === "shared"
-                        ? "Make personal"
-                        : "Make shared"}
+                        ? t("Rendre personnel", "Make personal")
+                        : t("Rendre partagé", "Make shared")}
                     </Button>
                   </ItemActions>
                 )}
@@ -806,18 +877,35 @@ export function PluginPage({
               <Separator />
               <Item size="sm">
                 <ItemContent>
-                  <ItemTitle>Bot owners can give it to their Bots</ItemTitle>
+                  <ItemTitle>
+                    {t(
+                      "Les propriétaires de collègues IA peuvent le leur donner",
+                      "Bot owners can give it to their Bots",
+                    )}
+                  </ItemTitle>
                   <ItemDescription>
                     {server.ownerGrants !== "any"
-                      ? "Only an admin can give it to a Bot."
+                      ? t(
+                          "Seul un administrateur peut le donner à un collègue IA.",
+                          "Only an admin can give it to a Bot.",
+                        )
                       : shared
-                        ? "Bot owners who give it to their Bots let those Bots use the team account."
-                        : "People can let Bots they own use it, on the account of whoever is asking."}
+                        ? t(
+                            "Les propriétaires qui le donnent à leurs collègues IA leur permettent d'utiliser le compte d'équipe.",
+                            "Bot owners who give it to their Bots let those Bots use the team account.",
+                          )
+                        : t(
+                            "Chacun peut laisser les collègues IA dont il est propriétaire l'utiliser, avec le compte de la personne qui demande.",
+                            "People can let Bots they own use it, on the account of whoever is asking.",
+                          )}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <Switch
-                    aria-label={`Let Bot owners give ${title} to their Bots`}
+                    aria-label={t(
+                      `Permettre aux propriétaires de collègues IA de leur donner ${title}`,
+                      `Let Bot owners give ${title} to their Bots`,
+                    )}
                     checked={server.ownerGrants === "any"}
                     disabled={ownerGrants.isPending}
                     onCheckedChange={(next) => {
@@ -857,20 +945,38 @@ export function PluginPage({
             /* The personal edition has one person, so each sentence speaks to them and names nobody else. */
             auth === "user-oauth"
               ? personal
-                ? `Connect your ${title} account through OpenBot. OpenBot registers an OAuth client, and your Bots see only what you can see.`
-                : "This vendor answers as whoever is asking. The deployment registers an OAuth client, and each person connects their own account. A Bot only sees what that person can see."
+                ? t(
+                    `Connectez votre compte ${title} via Escouade. Escouade enregistre un client OAuth, et vos collègues IA ne voient que ce que vous pouvez voir.`,
+                    `Connect your ${title} account through OpenBot. OpenBot registers an OAuth client, and your Bots see only what you can see.`,
+                  )
+                : t(
+                    "Cet éditeur répond au nom de la personne qui demande. Le déploiement enregistre un client OAuth, et chaque personne connecte son propre compte. Un collègue IA ne voit que ce que cette personne peut voir.",
+                    "This vendor answers as whoever is asking. The deployment registers an OAuth client, and each person connects their own account. A Bot only sees what that person can see.",
+                  )
               : auth === "builtin"
-                ? `Built into ${paths.deploymentName}. There is no vendor to reach and no credential to keep. ${personal ? "A call runs as you." : "A call runs as whoever asked."}`
+                ? t(
+                    `Intégré à ${paths.deploymentName}. Aucun éditeur à joindre ni identifiant à conserver. ${personal ? "Un appel s'exécute en votre nom." : "Un appel s'exécute au nom de la personne qui l'a demandé."}`,
+                    `Built into ${paths.deploymentName}. There is no vendor to reach and no credential to keep. ${personal ? "A call runs as you." : "A call runs as whoever asked."}`,
+                  )
                 : auth === "brokered"
                   ? /* The row below says how, at length. This says whose account it is, which is the part that decides what an admin has to do here — which is nothing. */
                     brokeredConnectionDescription(provider, brokeredApp)
                   : auth === "person-entra"
-                    ? "This server answers as whoever is asking. Each call carries a token Microsoft Entra issues for that person, so a Bot only sees what they can see."
+                    ? t(
+                        "Ce serveur répond au nom de la personne qui demande. Chaque appel porte un jeton émis par Microsoft Entra pour cette personne : un collègue IA ne voit que ce qu'elle peut voir.",
+                        "This server answers as whoever is asking. Each call carries a token Microsoft Entra issues for that person, so a Bot only sees what they can see.",
+                      )
                     : personal
-                      ? `What OpenBot sends to ${title}. Your Bots all use it.`
-                      : `What ${paths.deploymentName} sends to the vendor. One credential for everybody.`
+                      ? t(
+                          `Ce qu'Escouade envoie à ${title}. Tous vos collègues IA l'utilisent.`,
+                          `What OpenBot sends to ${title}. Your Bots all use it.`,
+                        )
+                      : t(
+                          `Ce que ${paths.deploymentName} envoie à l'éditeur. Un seul identifiant pour tout le monde.`,
+                          `What ${paths.deploymentName} sends to the vendor. One credential for everybody.`,
+                        )
           }
-          title="Connection"
+          title={t("Connexion", "Connection")}
         >
           {/*
            * Rows that DO something, and nothing else — with two admitted exceptions. The layout
@@ -903,15 +1009,17 @@ export function PluginPage({
                */
               <Item size="sm">
                 <ItemContent>
-                  <ItemTitle>Connection</ItemTitle>
+                  <ItemTitle>{t("Connexion", "Connection")}</ItemTitle>
                   <ItemDescription>
-                    Nothing to set up. These tools run inside{" "}
-                    {paths.deploymentName}, on its own data.
+                    {t(
+                      `Rien à configurer. Ces outils s'exécutent dans ${paths.deploymentName}, sur ses propres données.`,
+                      `Nothing to set up. These tools run inside ${paths.deploymentName}, on its own data.`,
+                    )}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <span className="text-muted-foreground text-xs">
-                    Built in
+                    {t("Intégré", "Built in")}
                   </span>
                 </ItemActions>
               </Item>
@@ -925,7 +1033,9 @@ export function PluginPage({
                */
               <Item size="sm">
                 <ItemContent>
-                  <ItemTitle>How this is reached</ItemTitle>
+                  <ItemTitle>
+                    {t("Comment il est joint", "How this is reached")}
+                  </ItemTitle>
                   <ItemDescription>
                     {
                       brokeredReach(
@@ -953,10 +1063,14 @@ export function PluginPage({
                */
               <Item size="sm">
                 <ItemContent>
-                  <ItemTitle>How this is reached</ItemTitle>
+                  <ItemTitle>
+                    {t("Comment il est joint", "How this is reached")}
+                  </ItemTitle>
                   <ItemDescription>
-                    As the person asking, through their Microsoft sign-in. There
-                    is no token to paste.
+                    {t(
+                      "Au nom de la personne qui demande, via sa connexion Microsoft. Il n'y a aucun jeton à coller.",
+                      "As the person asking, through their Microsoft sign-in. There is no token to paste.",
+                    )}
                   </ItemDescription>
                   <code className="mt-1 block break-all font-mono text-muted-foreground text-xs">
                     {server?.entraScope}
@@ -978,14 +1092,19 @@ export function PluginPage({
                 size="sm"
               >
                 <ItemContent>
-                  <ItemTitle>Access token</ItemTitle>
+                  <ItemTitle>{t("Jeton d'accès", "Access token")}</ItemTitle>
                   <ItemDescription>
-                    Sent with every call to this vendor.
+                    {t(
+                      "Envoyé avec chaque appel à cet éditeur.",
+                      "Sent with every call to this vendor.",
+                    )}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <span className="text-muted-foreground text-xs">
-                    {server?.hasCredential ? "Saved" : "Not set"}
+                    {server?.hasCredential
+                      ? t("Enregistré", "Saved")
+                      : t("Non défini", "Not set")}
                   </span>
                   <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
                 </ItemActions>
@@ -1000,15 +1119,17 @@ export function PluginPage({
                */
               <Item size="sm">
                 <ItemContent>
-                  <ItemTitle>OAuth client</ItemTitle>
+                  <ItemTitle>{t("Client OAuth", "OAuth client")}</ItemTitle>
                   <ItemDescription>
-                    {atStart(paths.deploymentName)} registers itself with the
-                    vendor on first connect. There is nothing to paste.
+                    {t(
+                      `${atStart(paths.deploymentName)} s'enregistre auprès de l'éditeur à la première connexion. Il n'y a rien à coller.`,
+                      `${atStart(paths.deploymentName)} registers itself with the vendor on first connect. There is nothing to paste.`,
+                    )}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <span className="text-muted-foreground text-xs">
-                    Self-registered
+                    {t("Auto-enregistré", "Self-registered")}
                   </span>
                 </ItemActions>
               </Item>
@@ -1022,15 +1143,19 @@ export function PluginPage({
                 size="sm"
               >
                 <ItemContent>
-                  <ItemTitle>OAuth client</ItemTitle>
+                  <ItemTitle>{t("Client OAuth", "OAuth client")}</ItemTitle>
                   <ItemDescription>
-                    Identifies {paths.deploymentName} to the vendor. On its own,
-                    it can't reach anyone's documents.
+                    {t(
+                      `Identifie ${paths.deploymentName} auprès de l'éditeur. À lui seul, il ne donne accès aux documents de personne.`,
+                      `Identifies ${paths.deploymentName} to the vendor. On its own, it can't reach anyone's documents.`,
+                    )}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <span className="text-muted-foreground text-xs">
-                    {server?.hasCredential ? "Registered" : "Not registered"}
+                    {server?.hasCredential
+                      ? t("Enregistré", "Registered")
+                      : t("Non enregistré", "Not registered")}
                   </span>
                   <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
                 </ItemActions>
@@ -1079,9 +1204,14 @@ export function PluginPage({
                    */
                   <Item size="sm">
                     <ItemContent>
-                      <ItemTitle>Team account</ItemTitle>
+                      <ItemTitle>
+                        {t("Compte d'équipe", "Team account")}
+                      </ItemTitle>
                       <ItemDescription>
-                        {`${title} connects only as one shared account. Make it shared above, then connect the team account here and give it to Bots.`}
+                        {t(
+                          `${title} ne se connecte qu'avec un compte partagé. Rendez-le partagé ci-dessus, puis connectez ici le compte d'équipe et donnez-le aux collègues IA.`,
+                          `${title} connects only as one shared account. Make it shared above, then connect the team account here and give it to Bots.`,
+                        )}
                       </ItemDescription>
                     </ItemContent>
                   </Item>
@@ -1089,10 +1219,19 @@ export function PluginPage({
                   <BrokeredAccountRow
                     account={brokeredAccount}
                     edition={paths.edition}
-                    connectedDescription={`Connected${sharedConnection?.displayName ? ` as ${sharedConnection.displayName}` : ""}${sharedConnection?.connectedBy ? ` by ${sharedConnection.connectedBy}` : ""}. Every Bot with these tools acts as this account.`}
-                    disconnectedDescription="No team account is connected. Bots with these tools are refused."
-                    heading="Team account"
-                    notice="Sign in as the team account, not your own."
+                    connectedDescription={t(
+                      `Connecté${sharedConnection?.displayName ? ` en tant que ${sharedConnection.displayName}` : ""}${sharedConnection?.connectedBy ? ` par ${sharedConnection.connectedBy}` : ""}. Chaque collègue IA qui a ces outils agit avec ce compte.`,
+                      `Connected${sharedConnection?.displayName ? ` as ${sharedConnection.displayName}` : ""}${sharedConnection?.connectedBy ? ` by ${sharedConnection.connectedBy}` : ""}. Every Bot with these tools acts as this account.`,
+                    )}
+                    disconnectedDescription={t(
+                      "Aucun compte d'équipe n'est connecté. Les collègues IA qui ont ces outils sont refusés.",
+                      "No team account is connected. Bots with these tools are refused.",
+                    )}
+                    heading={t("Compte d'équipe", "Team account")}
+                    notice={t(
+                      "Connectez-vous avec le compte d'équipe, pas avec le vôtre.",
+                      "Sign in as the team account, not your own.",
+                    )}
                     provider={provider}
                     title={title}
                   />
@@ -1106,15 +1245,27 @@ export function PluginPage({
                        every tool in the personal edition, as the OAuth row below says. */
                     connectedDescription={
                       personal
-                        ? `Connected. Your Bots use your ${title} as you. ${brokeredDisconnectNote(provider)}`
-                        : `Connected. A Bot with these tools uses your ${title} as you. ${brokeredDisconnectNote(provider)}`
+                        ? t(
+                            `Connecté. Vos collègues IA utilisent votre ${title} en votre nom. ${brokeredDisconnectNote(provider)}`,
+                            `Connected. Your Bots use your ${title} as you. ${brokeredDisconnectNote(provider)}`,
+                          )
+                        : t(
+                            `Connecté. Un collègue IA qui a ces outils utilise votre ${title} en votre nom. ${brokeredDisconnectNote(provider)}`,
+                            `Connected. A Bot with these tools uses your ${title} as you. ${brokeredDisconnectNote(provider)}`,
+                          )
                     }
                     /* One person: connecting is what lets their Bots use it, as the OAuth row
                        below says, and there is no setup it could be beside. */
                     disconnectedDescription={
                       personal
-                        ? `Connect your ${title} account so your Bots can use it.`
-                        : `Connect your own account to try this connector. ${reassurance}`
+                        ? t(
+                            `Connectez votre compte ${title} pour que vos collègues IA puissent l'utiliser.`,
+                            `Connect your ${title} account so your Bots can use it.`,
+                          )
+                        : t(
+                            `Connectez votre propre compte pour essayer ce connecteur. ${reassurance}`,
+                            `Connect your own account to try this connector. ${reassurance}`,
+                          )
                     }
                     /* The half of the line above that is true whichever way this app connects.
                        An app whose key somebody types gets a different first sentence from the
@@ -1139,15 +1290,27 @@ export function PluginPage({
                 ) : (
                   <Item size="sm">
                     <ItemContent>
-                      <ItemTitle>Your account</ItemTitle>
+                      <ItemTitle>{t("Votre compte", "Your account")}</ItemTitle>
                       <ItemDescription>
                         {personal
                           ? youConnected
-                            ? `Connected. Your Bots use your ${title} as you.`
-                            : `Connect your ${title} account so your Bots can use it.`
+                            ? t(
+                                `Connecté. Vos collègues IA utilisent votre ${title} en votre nom.`,
+                                `Connected. Your Bots use your ${title} as you.`,
+                              )
+                            : t(
+                                `Connectez votre compte ${title} pour que vos collègues IA puissent l'utiliser.`,
+                                `Connect your ${title} account so your Bots can use it.`,
+                              )
                           : youConnected
-                            ? `Connected. A Bot with these tools uses your ${title} as you. Everybody else connects their own.`
-                            : `Connect your own account to try this connector. ${reassurance}`}
+                            ? t(
+                                `Connecté. Un collègue IA qui a ces outils utilise votre ${title} en votre nom. Chaque autre personne connecte le sien.`,
+                                `Connected. A Bot with these tools uses your ${title} as you. Everybody else connects their own.`,
+                              )
+                            : t(
+                                `Connectez votre propre compte pour essayer ce connecteur. ${reassurance}`,
+                                `Connect your own account to try this connector. ${reassurance}`,
+                              )}
                       </ItemDescription>
                     </ItemContent>
                     <ItemActions>
@@ -1159,7 +1322,7 @@ export function PluginPage({
                             className="size-1.5 rounded-full bg-emerald-500"
                           />
                           <span className="text-muted-foreground text-xs">
-                            Connected
+                            {t("Connecté", "Connected")}
                           </span>
                         </>
                       ) : (
@@ -1176,7 +1339,7 @@ export function PluginPage({
                             type="button"
                             variant="outline"
                           >
-                            Connect
+                            {t("Connecter", "Connect")}
                             <IconArrowUpRight />
                           </Button>
                         </>
@@ -1200,15 +1363,19 @@ export function PluginPage({
                   size="sm"
                 >
                   <ItemContent>
-                    <ItemTitle>Instance host</ItemTitle>
+                    <ItemTitle>
+                      {t("Hôte de l'instance", "Instance host")}
+                    </ItemTitle>
                     <ItemDescription>
-                      This vendor gives every customer their own hostname. It is
-                      checked against the vendor's pattern before it is saved.
+                      {t(
+                        "Cet éditeur donne à chaque client son propre nom d'hôte. Il est vérifié par rapport au modèle de l'éditeur avant d'être enregistré.",
+                        "This vendor gives every customer their own hostname. It is checked against the vendor's pattern before it is saved.",
+                      )}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
                     <span className="text-muted-foreground text-xs">
-                      {server?.url ?? "Not set"}
+                      {server?.url ?? t("Non défini", "Not set")}
                     </span>
                     <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
                   </ItemActions>
@@ -1228,13 +1395,22 @@ export function PluginPage({
                   <ItemContent>
                     <ItemTitle>
                       {auth === "builtin"
-                        ? "Documentation"
-                        : "Vendor documentation"}
+                        ? t("Documentation", "Documentation")
+                        : t(
+                            "Documentation de l'éditeur",
+                            "Vendor documentation",
+                          )}
                     </ItemTitle>
                     <ItemDescription>
                       {auth === "builtin"
-                        ? "What these tools offer, from the people who maintain them."
-                        : "What this server offers, from the people who maintain it."}
+                        ? t(
+                            "Ce que proposent ces outils, par les personnes qui les maintiennent.",
+                            "What these tools offer, from the people who maintain them.",
+                          )
+                        : t(
+                            "Ce que propose ce serveur, par les personnes qui le maintiennent.",
+                            "What this server offers, from the people who maintain it.",
+                          )}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
@@ -1249,21 +1425,30 @@ export function PluginPage({
             <div className="mt-3 p-3">
               {server?.dynamicClient ? (
                 <p className="text-muted-foreground text-sm">
-                  {personal ? "OpenBot" : "The deployment"} registers its
-                  redirect URI itself. There is nothing to add at the vendor.
+                  {personal
+                    ? t(
+                        "Escouade enregistre lui-même son URI de redirection. Il n'y a rien à ajouter chez l'éditeur.",
+                        "OpenBot registers its redirect URI itself. There is nothing to add at the vendor.",
+                      )
+                    : t(
+                        "Le déploiement enregistre lui-même son URI de redirection. Il n'y a rien à ajouter chez l'éditeur.",
+                        "The deployment registers its redirect URI itself. There is nothing to add at the vendor.",
+                      )}
                 </p>
               ) : (
                 <p className="text-muted-foreground text-sm">
-                  Add this to the client's authorised redirect URIs at the
-                  vendor, exactly as written. One wrong character fails there,
-                  with an error that doesn't mention OpenBot.
+                  {t(
+                    "Ajoutez cette adresse aux URI de redirection autorisées du client chez l'éditeur, exactement telle quelle. Un seul caractère faux y provoque une erreur qui ne mentionne pas Escouade.",
+                    "Add this to the client's authorised redirect URIs at the vendor, exactly as written. One wrong character fails there, with an error that doesn't mention OpenBot.",
+                  )}
                 </p>
               )}
               {!plugins.data?.redirectUri ? (
                 <p className="mt-3 text-destructive text-sm" role="alert">
-                  {atStart(paths.deploymentName)} has no public URL, so{" "}
-                  {personal ? "you can't" : "nobody can"} finish connecting. Set
-                  OPENBOT_PUBLIC_URL.
+                  {t(
+                    `${atStart(paths.deploymentName)} n'a pas d'adresse publique : ${personal ? "vous ne pouvez pas" : "personne ne peut"} terminer la connexion. Définissez OPENBOT_PUBLIC_URL.`,
+                    `${atStart(paths.deploymentName)} has no public URL, so ${personal ? "you can't" : "nobody can"} finish connecting. Set OPENBOT_PUBLIC_URL.`,
+                  )}
                 </p>
               ) : server?.dynamicClient ? null : (
                 /* Selectable and monospaced: it is copied by hand into somebody else's console. */
@@ -1292,7 +1477,7 @@ export function PluginPage({
                 type="button"
                 variant="ghost"
               >
-                Refresh tools
+                {t("Actualiser les outils", "Refresh tools")}
               </Button>
               {/*
                * Outline where refresh is ghost: granting is the thing an administrator came to
@@ -1311,7 +1496,7 @@ export function PluginPage({
                   type="button"
                   variant="outline"
                 >
-                  Grant tools…
+                  {t("Donner des outils…", "Grant tools…")}
                 </Button>
               ) : null}
             </div>
@@ -1319,19 +1504,31 @@ export function PluginPage({
           description={
             personal
               ? // The setting by the name Settings > Approvals gives it, so a person can find it there.
-                `Every Bot can use these. While ${ASK_FIRST_TITLE} is on, a Bot asks you before it uses one that makes changes.`
-              : "A Bot only sees the tools it has been given. Each call is checked when it happens, so removing access applies from the next call."
+                t(
+                  `Chaque collègue IA peut les utiliser. Tant que « ${ASK_FIRST_TITLE} » est activé, un collègue IA vous demande avant d'en utiliser un qui modifie quelque chose.`,
+                  `Every Bot can use these. While ${ASK_FIRST_TITLE} is on, a Bot asks you before it uses one that makes changes.`,
+                )
+              : t(
+                  "Un collègue IA ne voit que les outils qui lui ont été donnés. Chaque appel est vérifié au moment où il a lieu : le retrait d'un accès s'applique dès l'appel suivant.",
+                  "A Bot only sees the tools it has been given. Each call is checked when it happens, so removing access applies from the next call.",
+                )
           }
-          title="Tools"
+          title={t("Outils", "Tools")}
         >
           <SkippedToolsNotice
             names={server.skippedTools ?? []}
             serverId={personal ? key : undefined}
           />
           {server.tools.length === 0 ? (
-            <PageEmpty icon={IconTool} title="No tools listed">
+            <PageEmpty
+              icon={IconTool}
+              title={t("Aucun outil listé", "No tools listed")}
+            >
               {toolsListError(server.lastError, { title, personal }) ??
-                "Refresh tools to check again."}
+                t(
+                  "Actualisez les outils pour vérifier à nouveau.",
+                  "Refresh tools to check again.",
+                )}
             </PageEmpty>
           ) : (
             <PageRows>
@@ -1384,7 +1581,9 @@ export function PluginPage({
                             : "text-muted-foreground text-xs"
                         }
                       >
-                        {tool.effect === "write" ? "changes things" : "reads"}
+                        {tool.effect === "write"
+                          ? t("modifie", "changes things")
+                          : t("lit", "reads")}
                       </span>
                       {personal ? null : (
                         <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
@@ -1408,7 +1607,9 @@ export function PluginPage({
            */}
           {!personal && server.tools.length > 0 && bots.length > 0 ? (
             <>
-              <p className="mt-8 font-medium text-sm">By Bot</p>
+              <p className="mt-8 font-medium text-sm">
+                {t("Par collègue IA", "By Bot")}
+              </p>
               <PageRows>
                 {bots.map((bot, index) => (
                   <React.Fragment key={bot.id}>
@@ -1421,8 +1622,14 @@ export function PluginPage({
                         <ItemTitle>{bot.name}</ItemTitle>
                         <ItemDescription>
                           {bot.hidden
-                            ? "Hidden from your roster. Turn this app's actions on or off one at a time."
-                            : "Turn this app's actions on or off one at a time."}
+                            ? t(
+                                "Masqué de votre liste. Activez ou désactivez les actions de cette application une par une.",
+                                "Hidden from your roster. Turn this app's actions on or off one at a time.",
+                              )
+                            : t(
+                                "Activez ou désactivez les actions de cette application une par une.",
+                                "Turn this app's actions on or off one at a time.",
+                              )}
                         </ItemDescription>
                       </ItemContent>
                       <ItemActions>
@@ -1463,8 +1670,11 @@ export function PluginPage({
        */}
       {!personal && server && server.withdrawn.length > 0 ? (
         <PageSection
-          description="This vendor no longer lists these. No Bot sees them, and none can call them. The access is still saved, and comes back if the vendor lists the tool again. To remove it, use the Bot's own page."
-          title="Given but no longer listed"
+          description={t(
+            "Cet éditeur ne les liste plus. Aucun collègue IA ne les voit ni ne peut les appeler. L'accès reste enregistré, et revient si l'éditeur liste à nouveau l'outil. Pour le retirer, passez par la page du collègue IA.",
+            "This vendor no longer lists these. No Bot sees them, and none can call them. The access is still saved, and comes back if the vendor lists the tool again. To remove it, use the Bot's own page.",
+          )}
+          title={t("Donnés mais plus listés", "Given but no longer listed")}
         >
           <PageRows>
             {server.withdrawn.map((held, index) => (
@@ -1475,9 +1685,10 @@ export function PluginPage({
                       {held.name}
                     </ItemTitle>
                     <ItemDescription>
-                      Not listed by {title}
-                      {server.toolsRefreshedAt ? ` as of the last refresh` : ""}
-                      .
+                      {t(
+                        `Non listé par ${title}${server.toolsRefreshedAt ? " lors de la dernière actualisation" : ""}.`,
+                        `Not listed by ${title}${server.toolsRefreshedAt ? ` as of the last refresh` : ""}.`,
+                      )}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
@@ -1501,17 +1712,32 @@ export function PluginPage({
           <DialogHeader>
             <DialogTitle>
               {dialog === "client"
-                ? `OAuth client for ${title}`
+                ? t(`Client OAuth pour ${title}`, `OAuth client for ${title}`)
                 : dialog === "instance"
-                  ? `Instance host for ${title}`
-                  : `Access token for ${title}`}
+                  ? t(
+                      `Hôte de l'instance pour ${title}`,
+                      `Instance host for ${title}`,
+                    )
+                  : t(
+                      `Jeton d'accès pour ${title}`,
+                      `Access token for ${title}`,
+                    )}
             </DialogTitle>
             <DialogDescription>
               {dialog === "client"
-                ? `From the vendor's console. The secret is saved in ${paths.deploymentName}'s vault and never shown again.`
+                ? t(
+                    `Depuis la console de l'éditeur. Le secret est enregistré dans le coffre de ${paths.deploymentName} et n'est plus jamais affiché.`,
+                    `From the vendor's console. The secret is saved in ${paths.deploymentName}'s vault and never shown again.`,
+                  )
                 : dialog === "instance"
-                  ? "Your own hostname with this vendor. It is checked against the vendor's pattern before it is saved."
-                  : `Saved in ${paths.deploymentName}'s vault and never shown again.`}
+                  ? t(
+                      "Votre propre nom d'hôte chez cet éditeur. Il est vérifié par rapport au modèle de l'éditeur avant d'être enregistré.",
+                      "Your own hostname with this vendor. It is checked against the vendor's pattern before it is saved.",
+                    )
+                  : t(
+                      `Enregistré dans le coffre de ${paths.deploymentName} et plus jamais affiché.`,
+                      `Saved in ${paths.deploymentName}'s vault and never shown again.`,
+                    )}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4">
@@ -1519,7 +1745,9 @@ export function PluginPage({
               {dialog === "client" ? (
                 <>
                   <Field>
-                    <FieldLabel htmlFor="client-id">Client ID</FieldLabel>
+                    <FieldLabel htmlFor="client-id">
+                      {t("Identifiant du client", "Client ID")}
+                    </FieldLabel>
                     <Input
                       id="client-id"
                       onChange={(event) =>
@@ -1533,7 +1761,7 @@ export function PluginPage({
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="client-secret">
-                      Client secret
+                      {t("Secret du client", "Client secret")}
                     </FieldLabel>
                     <Input
                       id="client-secret"
@@ -1550,7 +1778,9 @@ export function PluginPage({
                 </>
               ) : dialog === "instance" ? (
                 <Field>
-                  <FieldLabel htmlFor="instance-host">Instance host</FieldLabel>
+                  <FieldLabel htmlFor="instance-host">
+                    {t("Hôte de l'instance", "Instance host")}
+                  </FieldLabel>
                   <Input
                     id="instance-host"
                     onChange={(event) => setInstanceHost(event.target.value)}
@@ -1560,7 +1790,9 @@ export function PluginPage({
                 </Field>
               ) : (
                 <Field>
-                  <FieldLabel htmlFor="access-token">Access token</FieldLabel>
+                  <FieldLabel htmlFor="access-token">
+                    {t("Jeton d'accès", "Access token")}
+                  </FieldLabel>
                   <Input
                     id="access-token"
                     onChange={(event) => setToken(event.target.value)}
@@ -1573,7 +1805,7 @@ export function PluginPage({
           </DialogBody>
           <DialogFooter className="mt-4">
             <Button onClick={() => setDialog(null)} size="sm" variant="ghost">
-              Cancel
+              {t("Annuler", "Cancel")}
             </Button>
             <Button
               onClick={() => {
@@ -1588,7 +1820,7 @@ export function PluginPage({
               }}
               size="sm"
             >
-              Save
+              {t("Enregistrer", "Save")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1606,11 +1838,12 @@ export function PluginPage({
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Grant tools</DialogTitle>
+              <DialogTitle>{t("Donner des outils", "Grant tools")}</DialogTitle>
               <DialogDescription>
-                Each grant is its own row in {paths.auditLabel}. Tools that
-                change things are still checked against the boundaries on every
-                call.
+                {t(
+                  `Chaque attribution a sa propre ligne dans ${paths.auditLabel}. Les outils qui modifient quelque chose restent vérifiés par les règles d'action à chaque appel.`,
+                  `Each grant is its own row in ${paths.auditLabel}. Tools that change things are still checked against the boundaries on every call.`,
+                )}
               </DialogDescription>
             </DialogHeader>
             <DialogBody className="mt-4 space-y-5">
@@ -1627,7 +1860,7 @@ export function PluginPage({
                */}
               <fieldset aria-labelledby="grant-to-heading" className="min-w-0">
                 <p className="mb-2 font-medium text-sm" id="grant-to-heading">
-                  To
+                  {t("À", "To")}
                 </p>
                 <div className="space-y-2">
                   {bots.map((bot) => (
@@ -1662,7 +1895,7 @@ export function PluginPage({
                         className="font-medium text-sm"
                         id="grant-reads-heading"
                       >
-                        Reads
+                        {t("Lectures", "Reads")}
                       </p>
                       <Button
                         onClick={() =>
@@ -1676,7 +1909,7 @@ export function PluginPage({
                         type="button"
                         variant="ghost"
                       >
-                        Select all
+                        {t("Tout sélectionner", "Select all")}
                       </Button>
                     </div>
                     <div className="space-y-2">
@@ -1712,7 +1945,7 @@ export function PluginPage({
                         className="font-medium text-amber-600 text-sm dark:text-amber-500"
                         id="grant-writes-heading"
                       >
-                        Changes things
+                        {t("Modifications", "Changes things")}
                       </p>
                       <Button
                         onClick={() =>
@@ -1726,7 +1959,7 @@ export function PluginPage({
                         type="button"
                         variant="ghost"
                       >
-                        Select all
+                        {t("Tout sélectionner", "Select all")}
                       </Button>
                     </div>
                     <div className="space-y-2">
@@ -1758,19 +1991,26 @@ export function PluginPage({
               {/* What is about to happen, in one sentence, before it does. */}
               {selectedRefs.size > 0 && chosenNames.length > 0 ? (
                 <p className="flex-1 text-muted-foreground text-xs">
-                  {`Grant ${selectedRefs.size} ${
-                    selectedRefs.size === 1 ? "tool" : "tools"
-                  } to ${chosenNames.join(", ")}.${
-                    chosenWrites > 0
-                      ? ` ${chosenWrites} ${
-                          chosenWrites === 1 ? "changes" : "change"
-                        } things.`
-                      : ""
-                  }`}
+                  {t(
+                    `Donner ${selectedRefs.size} ${plural(selectedRefs.size, "outil", "outils")} à ${chosenNames.join(", ")}.${
+                      chosenWrites > 0
+                        ? ` ${chosenWrites} ${plural(chosenWrites, "modifie", "modifient")} quelque chose.`
+                        : ""
+                    }`,
+                    `Grant ${selectedRefs.size} ${
+                      selectedRefs.size === 1 ? "tool" : "tools"
+                    } to ${chosenNames.join(", ")}.${
+                      chosenWrites > 0
+                        ? ` ${chosenWrites} ${
+                            chosenWrites === 1 ? "changes" : "change"
+                          } things.`
+                        : ""
+                    }`,
+                  )}
                 </p>
               ) : null}
               <Button onClick={() => setDialog(null)} size="sm" variant="ghost">
-                Cancel
+                {t("Annuler", "Cancel")}
               </Button>
               <Button
                 disabled={
@@ -1783,8 +2023,11 @@ export function PluginPage({
               >
                 {/* The one in flight, not the ones finished: a count that starts at zero of twelve reads as nothing happening. */}
                 {granting
-                  ? `Granting ${Math.min(granting.done + 1, granting.total)} of ${granting.total}…`
-                  : "Grant"}
+                  ? t(
+                      `Attribution ${Math.min(granting.done + 1, granting.total)} sur ${granting.total}…`,
+                      `Granting ${Math.min(granting.done + 1, granting.total)} of ${granting.total}…`,
+                    )
+                  : t("Donner", "Grant")}
               </Button>
             </DialogFooter>
           </DialogContent>

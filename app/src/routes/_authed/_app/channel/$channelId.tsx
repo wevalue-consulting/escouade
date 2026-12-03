@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
+import { t } from "@/lib/i18n";
 
 const chatSearchSchema = z.object({
   settings: z.boolean().optional(),
@@ -92,7 +93,7 @@ function RouteComponent() {
       onClose={() => show(null)}
       open={(isSettingsOpen || isWatching) && agentId !== undefined}
       detailWidth={isWatching ? SCREEN_PANEL_WIDTH : undefined}
-      title={isWatching ? "Computer" : undefined}
+      title={isWatching ? t("Ordinateur", "Computer") : undefined}
       waiting={
         channel.data ? (
           <ConversationApprovals threadId={channel.data.threadId} />
@@ -159,7 +160,7 @@ function RouteComponent() {
                 ease: EASE_OUT,
               }}
             >
-              {channel.data?.name ?? "Channel"}
+              {channel.data?.name ?? t("Conversation", "Channel")}
             </motion.span>
           </div>
           <div className="flex flex-row gap-1.5">
@@ -169,7 +170,10 @@ function RouteComponent() {
               onOpenChange={(open) => show(open ? "watch" : null)}
             />
             <Button
-              aria-label="This conversation's Bot"
+              aria-label={t(
+                "Le collègue IA de cette conversation",
+                "This conversation's Bot",
+              )}
               aria-pressed={isSettingsOpen}
               className={isSettingsOpen ? "bg-foreground/5" : undefined}
               disabled={agentId === undefined}
@@ -212,7 +216,10 @@ function ChannelBody({
   if (hasError || !channel) {
     return (
       <p className="p-8 text-sm text-destructive" role="alert">
-        Couldn't load this conversation. Reload the page.
+        {t(
+          "Impossible de charger cette conversation. Rechargez la page.",
+          "Couldn't load this conversation. Reload the page.",
+        )}
       </p>
     );
   }

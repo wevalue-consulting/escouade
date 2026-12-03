@@ -14,12 +14,12 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { DescribeGrants } from "@/components/manage/describe-grants";
 import {
   SharedApprovalFields,
   sharedSectionSentence,
 } from "@/components/plugins/shared-approval-fields";
 import { SkippedToolsNotice } from "@/components/plugins/skipped-tools-notice";
-import { DescribeGrants } from "@/components/manage/describe-grants";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -41,6 +41,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
+import { plural, t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
 import {
   grantPlugin,
@@ -51,12 +52,12 @@ import {
   type PluginTool,
   pluginsPageQueryOptions,
 } from "@/lib/plugins/queries";
-import { toolsListError } from "@/lib/plugins/tools-error";
 import {
   botSharedAppsQueryOptions,
   type SharedUseApproval,
   sharedUseKeys,
 } from "@/lib/plugins/shared-use";
+import { toolsListError } from "@/lib/plugins/tools-error";
 
 /**
  * One Bot and one app: every action the app offers, and which of them this Bot holds.
@@ -198,7 +199,7 @@ export function PluginBotPage({
 
   /* Nothing rather than a placeholder, so no sentence asserts anything while a fetch is open. */
   if (plugins.isPending || agents.isPending || hiddenAgents.isPending) {
-    return <PageShell title="Bot">{null}</PageShell>;
+    return <PageShell title={t("Collègue IA", "Bot")}>{null}</PageShell>;
   }
 
   /*
@@ -213,11 +214,20 @@ export function PluginBotPage({
     return (
       <PageShell
         backButton={{ label: paths.pluginsLabel, linkProps: paths.plugins() }}
-        description="No app with that name is turned on."
+        description={t(
+          "Aucune application de ce nom n'est activée.",
+          "No app with that name is turned on.",
+        )}
         title={appTitle}
       >
-        <PageEmpty icon={IconPlugOff} title="This app is off">
-          Nothing to give a Bot here.
+        <PageEmpty
+          icon={IconPlugOff}
+          title={t("Cette application est désactivée", "This app is off")}
+        >
+          {t(
+            "Rien à donner à un collègue IA ici.",
+            "Nothing to give a Bot here.",
+          )}
         </PageEmpty>
       </PageShell>
     );
@@ -234,10 +244,13 @@ export function PluginBotPage({
     return (
       <PageShell
         backButton={{ label: paths.pluginsLabel, linkProps: paths.plugins() }}
-        title="Plugins"
+        title={t("Plugins", "Plugins")}
       >
         <p className="mt-12 text-destructive text-sm" role="alert">
-          Couldn't load plugins. Reload the page.
+          {t(
+            "Impossible de charger les plugins. Rechargez la page.",
+            "Couldn't load plugins. Reload the page.",
+          )}
         </p>
       </PageShell>
     );
@@ -259,11 +272,20 @@ export function PluginBotPage({
     return (
       <PageShell
         backButton={back}
-        description="There is no Bot with that name."
-        title="Not a Bot"
+        description={t(
+          "Aucun collègue IA ne porte ce nom.",
+          "There is no Bot with that name.",
+        )}
+        title={t("Collègue IA inconnu", "Not a Bot")}
       >
-        <PageEmpty icon={IconBolt} title="Bot not found">
-          It may have been deleted after you opened this page.
+        <PageEmpty
+          icon={IconBolt}
+          title={t("Collègue IA introuvable", "Bot not found")}
+        >
+          {t(
+            "Il a peut-être été supprimé après l'ouverture de cette page.",
+            "It may have been deleted after you opened this page.",
+          )}
         </PageEmpty>
       </PageShell>
     );
@@ -349,7 +371,11 @@ export function PluginBotPage({
             <ItemContent>
               <ItemTitle className="font-mono text-xs">{tool.name}</ItemTitle>
               <ItemDescription>
-                {tool.description || "This action has no description."}
+                {tool.description ||
+                  t(
+                    "Cette action n'a pas de description.",
+                    "This action has no description.",
+                  )}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
@@ -365,7 +391,7 @@ export function PluginBotPage({
                */}
               {tool.destructive ? (
                 <span className="text-destructive text-xs">
-                  destroys things
+                  {t("détruit", "destroys things")}
                 </span>
               ) : null}
               {/*
@@ -376,10 +402,15 @@ export function PluginBotPage({
                */}
               {alwaysOn ? (
                 // Refused one Bot at a time by the server: Routines is every Bot's.
-                <span className="text-muted-foreground text-xs">Always on</span>
+                <span className="text-muted-foreground text-xs">
+                  {t("Toujours activé", "Always on")}
+                </span>
               ) : (
                 <Switch
-                  aria-label={`Let ${botName} call ${tool.name}`}
+                  aria-label={t(
+                    `Autoriser ${botName} à appeler ${tool.name}`,
+                    `Let ${botName} call ${tool.name}`,
+                  )}
                   checked={held(tool)}
                   disabled={
                     granting !== null ||
@@ -428,8 +459,11 @@ export function PluginBotPage({
   return (
     <PageShell
       backButton={back}
-      description={`Which ${appTitle} actions ${botName} can call. Turning one off applies from the next call.`}
-      title={`${botName} and ${appTitle}`}
+      description={t(
+        `Les actions de ${appTitle} que ${botName} peut appeler. La désactivation d'une action s'applique dès l'appel suivant.`,
+        `Which ${appTitle} actions ${botName} can call. Turning one off applies from the next call.`,
+      )}
+      title={t(`${botName} et ${appTitle}`, `${botName} and ${appTitle}`)}
     >
       {error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
@@ -440,11 +474,18 @@ export function PluginBotPage({
       <SkippedToolsNotice names={server.skippedTools ?? []} />
 
       {server.tools.length === 0 ? (
-        <PageEmpty icon={IconTool} title="No actions listed">
+        <PageEmpty
+          icon={IconTool}
+          title={t("Aucune action listée", "No actions listed")}
+        >
           {toolsListError(server.lastError, {
             title: server.title,
             personal: false,
-          }) ?? "Refresh its tools to check again."}
+          }) ??
+            t(
+              "Actualisez ses outils pour vérifier à nouveau.",
+              "Refresh its tools to check again.",
+            )}
         </PageEmpty>
       ) : (
         <>
@@ -471,10 +512,16 @@ export function PluginBotPage({
           )}
 
           <Input
-            aria-label={`Search ${appTitle} actions`}
+            aria-label={t(
+              `Rechercher dans les actions de ${appTitle}`,
+              `Search ${appTitle} actions`,
+            )}
             className="mt-6"
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search by action name"
+            placeholder={t(
+              "Rechercher par nom d'action",
+              "Search by action name",
+            )}
             value={search}
           />
 
@@ -489,9 +536,12 @@ export function PluginBotPage({
           {ungranted.length > 0 ? (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
               <p className="text-muted-foreground text-xs">
-                {`This Bot would then have ${wouldHold} ${
-                  wouldHold === 1 ? "tool" : "tools"
-                } from this app.`}
+                {t(
+                  `Ce collègue IA aurait alors ${wouldHold} ${plural(wouldHold, "outil", "outils")} de cette application.`,
+                  `This Bot would then have ${wouldHold} ${
+                    wouldHold === 1 ? "tool" : "tools"
+                  } from this app.`,
+                )}
               </p>
               <Button
                 disabled={granting !== null}
@@ -502,8 +552,14 @@ export function PluginBotPage({
               >
                 {/* The one in flight, not the ones finished: a count starting at zero of forty reads as nothing happening. */}
                 {granting
-                  ? `Granting ${Math.min(granting.done + 1, granting.total)} of ${granting.total}…`
-                  : "Turn on every read-only action"}
+                  ? t(
+                      `Activation ${Math.min(granting.done + 1, granting.total)} sur ${granting.total}…`,
+                      `Granting ${Math.min(granting.done + 1, granting.total)} of ${granting.total}…`,
+                    )
+                  : t(
+                      "Activer toutes les actions de lecture",
+                      "Turn on every read-only action",
+                    )}
               </Button>
             </div>
           ) : null}
@@ -511,18 +567,31 @@ export function PluginBotPage({
           <PageSection
             description={
               sharedSectionSentence("read", shared) ??
-              "These only read. Boundaries about writes don't apply to them."
+              t(
+                "Ces actions ne font que lire. Les règles d'action sur les écritures ne s'y appliquent pas.",
+                "These only read. Boundaries about writes don't apply to them.",
+              )
             }
-            title="Reads"
+            title={t("Lectures", "Reads")}
           >
             {reads.length === 0 ? (
               <PageEmpty
                 icon={needle ? IconSearch : IconListDetails}
-                title={needle ? "No matches" : "No read-only actions"}
+                title={
+                  needle
+                    ? t("Aucun résultat", "No matches")
+                    : t("Aucune action de lecture", "No read-only actions")
+                }
               >
                 {needle
-                  ? `Nothing that only reads matches "${search.trim()}".`
-                  : `${appTitle} has no read-only actions.`}
+                  ? t(
+                      `Aucune action de lecture ne correspond à « ${search.trim()} ».`,
+                      `Nothing that only reads matches "${search.trim()}".`,
+                    )
+                  : t(
+                      `${appTitle} n'a aucune action de lecture.`,
+                      `${appTitle} has no read-only actions.`,
+                    )}
               </PageEmpty>
             ) : (
               rows(reads)
@@ -532,18 +601,34 @@ export function PluginBotPage({
           <PageSection
             description={
               sharedSectionSentence("write", shared) ??
-              "These change something at the vendor. Boundaries about writes apply to them."
+              t(
+                "Ces actions modifient quelque chose chez l'éditeur. Les règles d'action sur les écritures s'y appliquent.",
+                "These change something at the vendor. Boundaries about writes apply to them.",
+              )
             }
-            title="Changes things"
+            title={t("Modifications", "Changes things")}
           >
             {writes.length === 0 ? (
               <PageEmpty
                 icon={needle ? IconSearch : IconListDetails}
-                title={needle ? "No matches" : "No actions that change things"}
+                title={
+                  needle
+                    ? t("Aucun résultat", "No matches")
+                    : t(
+                        "Aucune action de modification",
+                        "No actions that change things",
+                      )
+                }
               >
                 {needle
-                  ? `Nothing that changes things matches "${search.trim()}".`
-                  : `${appTitle} has no actions that change things.`}
+                  ? t(
+                      `Aucune action de modification ne correspond à « ${search.trim()} ».`,
+                      `Nothing that changes things matches "${search.trim()}".`,
+                    )
+                  : t(
+                      `${appTitle} n'a aucune action de modification.`,
+                      `${appTitle} has no actions that change things.`,
+                    )}
               </PageEmpty>
             ) : (
               rows(writes)
@@ -564,7 +649,10 @@ export function PluginBotPage({
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>
-                  Let {botName} use the shared {appTitle} account?
+                  {t(
+                    `Autoriser ${botName} à utiliser le compte partagé ${appTitle} ?`,
+                    `Let ${botName} use the shared ${appTitle} account?`,
+                  )}
                 </DialogTitle>
               </DialogHeader>
               <DialogBody className="mt-4">
@@ -586,14 +674,16 @@ export function PluginBotPage({
                   size="sm"
                   variant="outline"
                 >
-                  Cancel
+                  {t("Annuler", "Cancel")}
                 </Button>
                 <Button
                   disabled={grantingShared}
                   onClick={() => void confirmSharedGrant()}
                   size="sm"
                 >
-                  {grantingShared ? "Allowing…" : "Allow"}
+                  {grantingShared
+                    ? t("Autorisation…", "Allowing…")
+                    : t("Autoriser", "Allow")}
                 </Button>
               </DialogFooter>
             </DialogContent>

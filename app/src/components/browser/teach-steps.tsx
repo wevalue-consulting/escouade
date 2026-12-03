@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Item, ItemContent, ItemMedia } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { openBrowserMutationOptions } from "@/lib/browser/mutations";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import {
@@ -30,7 +31,10 @@ import {
 /** Kept once the person has saved a recording: from then on the page opens on naming the task, past the introduction. */
 export const INTRODUCED_KEY = "openbot.teach-a-bot.introduced";
 
-export const OPEN_AND_RECORD = "Open browser and record";
+export const OPEN_AND_RECORD = t(
+  "Ouvrir le navigateur et enregistrer",
+  "Open browser and record",
+);
 
 type Step = 1 | 2 | 3;
 
@@ -88,9 +92,19 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
   if (shown === 1) {
     body = (
       <Slide
-        title="Do it once, and your Bots learn it"
-        description="Do a task in your browser as you always would. The Recorder follows each step, and your Bots learn to do it for you."
-        action={<Button onClick={() => setStep(2)}>Continue</Button>}
+        title={t(
+          "Faites-le une fois, vos collègues IA l'apprennent",
+          "Do it once, and your Bots learn it",
+        )}
+        description={t(
+          "Faites une tâche dans votre navigateur comme d'habitude. L'Enregistreur suit chaque étape, et vos collègues IA apprennent à la faire pour vous.",
+          "Do a task in your browser as you always would. The Recorder follows each step, and your Bots learn to do it for you.",
+        )}
+        action={
+          <Button onClick={() => setStep(2)}>
+            {t("Continuer", "Continue")}
+          </Button>
+        }
       >
         <RecorderIllustration />
       </Slide>
@@ -98,12 +112,15 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
   } else if (shown === 2) {
     body = (
       <Slide
-        title="Name the task"
-        description="Say what you're about to do. Your Bots use the name to know when to do it."
+        title={t("Nommez la tâche", "Name the task")}
+        description={t(
+          "Dites ce que vous allez faire. Vos collègues IA se servent de ce nom pour savoir quand la faire.",
+          "Say what you're about to do. Your Bots use the name to know when to do it.",
+        )}
         onBack={() => setStep(1)}
         action={
           <Button disabled={!named} form="teach-a-bot-name" type="submit">
-            Continue
+            {t("Continuer", "Continue")}
           </Button>
         }
       >
@@ -113,7 +130,7 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
             render={
               <form
                 id="teach-a-bot-name"
-                aria-label="Name the task"
+                aria-label={t("Nommez la tâche", "Name the task")}
                 onSubmit={(event) => {
                   event.preventDefault();
                   if (named) setStep(3);
@@ -126,11 +143,14 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
             </ItemMedia>
             <ItemContent>
               <Input
-                aria-label="Task name"
+                aria-label={t("Nom de la tâche", "Task name")}
                 autoFocus
                 maxLength={200}
                 onChange={(event) => recording.setTitle(event.target.value)}
-                placeholder="Like Submit an expense report"
+                placeholder={t(
+                  "Par exemple Déposer une note de frais",
+                  "Like Submit an expense report",
+                )}
                 value={recording.title}
               />
             </ItemContent>
@@ -147,8 +167,14 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
   } else if (live) {
     body = (
       <Slide
-        title="Recording in your browser"
-        description="Do the task in your browser. When you're done, press Stop at the top of the tab and save."
+        title={t(
+          "Enregistrement dans votre navigateur",
+          "Recording in your browser",
+        )}
+        description={t(
+          "Faites la tâche dans votre navigateur. Quand vous avez terminé, appuyez sur Arrêter en haut de l'onglet et enregistrez.",
+          "Do the task in your browser. When you're done, press Stop at the top of the tab and save.",
+        )}
       >
         <PageRows className="mt-0 w-full max-w-md shadow-lg">
           <RecordingRow
@@ -160,7 +186,7 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
                 size="sm"
                 variant="outline"
               >
-                Show browser
+                {t("Afficher le navigateur", "Show browser")}
               </Button>
             }
           />
@@ -176,8 +202,11 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
   } else if (named) {
     body = (
       <Slide
-        title="Do it in your browser"
-        description="Recording starts as your browser opens. When you're done, press Stop at the top of the tab and save."
+        title={t("Faites-le dans votre navigateur", "Do it in your browser")}
+        description={t(
+          "L'enregistrement démarre à l'ouverture du navigateur. Quand vous avez terminé, appuyez sur Arrêter en haut de l'onglet et enregistrez.",
+          "Recording starts as your browser opens. When you're done, press Stop at the top of the tab and save.",
+        )}
         onBack={() => setStep(2)}
       >
         <div className="flex h-40 w-full max-w-md flex-col items-center justify-center gap-3 rounded-xl border border-foreground/20 border-dashed bg-background/50">
@@ -185,11 +214,13 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
             disabled={recording.starting}
             onClick={() => void recording.record()}
           >
-            {recording.starting ? "Opening…" : OPEN_AND_RECORD}
+            {recording.starting ? t("Ouverture…", "Opening…") : OPEN_AND_RECORD}
           </Button>
           <span className="max-w-[90%] truncate rounded-full bg-background px-3 py-1 text-muted-foreground text-xs shadow-sm">
-            “{recording.title.trim()}” · Narration{" "}
-            {choice.narration === "on" ? "on" : "off"}
+            {t(
+              `« ${recording.title.trim()} » · Commentaire vocal ${choice.narration === "on" ? "activé" : "désactivé"}`,
+              `“${recording.title.trim()}” · Narration ${choice.narration === "on" ? "on" : "off"}`,
+            )}
           </span>
         </div>
       </Slide>
@@ -200,13 +231,27 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
     const stopped = recording.stopped;
     body = (
       <Slide
-        title={stopped.discarded ? "Recording discarded" : "Recording finished"}
+        title={
+          stopped.discarded
+            ? t("Enregistrement abandonné", "Recording discarded")
+            : t("Enregistrement terminé", "Recording finished")
+        }
         description={
           stopped.discarded
-            ? "Nothing more is sent. Record the task again whenever you're ready."
-            : "Record another task, or the same one again, to teach your Bots more."
+            ? t(
+                "Rien de plus n'est envoyé. Enregistrez à nouveau la tâche quand vous serez prêt.",
+                "Nothing more is sent. Record the task again whenever you're ready.",
+              )
+            : t(
+                "Enregistrez une autre tâche, ou la même à nouveau, pour en apprendre davantage à vos collègues IA.",
+                "Record another task, or the same one again, to teach your Bots more.",
+              )
         }
-        action={<Button onClick={() => setStep(2)}>Record another</Button>}
+        action={
+          <Button onClick={() => setStep(2)}>
+            {t("Enregistrer une autre tâche", "Record another")}
+          </Button>
+        }
       >
         <PageRows className="mt-0 w-full max-w-md shadow-lg">
           <StoppedRow stopped={stopped} />
@@ -216,7 +261,10 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
   }
 
   return (
-    <section aria-label="Teach a Bot" className="mt-6">
+    <section
+      aria-label={t("Former un collègue IA", "Teach a Bot")}
+      className="mt-6"
+    >
       <div className="teach-stage relative flex min-h-[26rem] flex-col overflow-hidden rounded-2xl">
         <StepDots step={shown} />
         {body}
@@ -273,10 +321,10 @@ function SavedStep({
       action={
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="outline" render={<Link to={YOUR_SKILLS} />}>
-            See your skills
+            {t("Voir vos compétences", "See your skills")}
           </Button>
           <Button variant={learned ? "outline" : "default"} onClick={another}>
-            Record another
+            {t("Enregistrer une autre tâche", "Record another")}
           </Button>
         </div>
       }
@@ -318,7 +366,7 @@ function Slide({
           variant="ghost"
         >
           <IconArrowLeft />
-          Back
+          {t("Retour", "Back")}
         </Button>
       ) : null}
       <div className="flex flex-1 items-center justify-center px-6 pt-12 pb-4">
@@ -357,30 +405,38 @@ function RecorderIllustration() {
         </div>
         <div className="mx-auto flex w-max items-center gap-2 rounded-b-lg border border-t-0 px-2.5 py-1 text-[11px] font-medium">
           <span className="size-1.5 rounded-full bg-destructive motion-safe:animate-pulse" />
-          Recording
-          <span className="rounded border px-1.5 text-[10px]">Stop</span>
+          {t("Enregistrement", "Recording")}
+          <span className="rounded border px-1.5 text-[10px]">
+            {t("Arrêter", "Stop")}
+          </span>
         </div>
         <div className="space-y-1.5 px-4 pt-2 pb-4 text-[11px]">
           <div className="h-1.5 w-2/5 rounded-full bg-muted" />
           <div className="flex justify-between rounded-md border px-2 py-1">
-            <span className="text-muted-foreground">Amount</span>
+            <span className="text-muted-foreground">
+              {t("Montant", "Amount")}
+            </span>
             <span className="teach-type font-medium">42.50</span>
           </div>
           <div className="flex justify-between rounded-md border px-2 py-1">
-            <span className="text-muted-foreground">Category</span>
-            <span className="teach-type teach-delay-1 font-medium">Travel</span>
+            <span className="text-muted-foreground">
+              {t("Catégorie", "Category")}
+            </span>
+            <span className="teach-type teach-delay-1 font-medium">
+              {t("Déplacement", "Travel")}
+            </span>
           </div>
           <span className="inline-block rounded-md bg-foreground px-2.5 py-1 text-background">
-            Submit
+            {t("Envoyer", "Submit")}
           </span>
         </div>
       </div>
       <div className="absolute top-14 -right-6 w-36 space-y-1 rounded-lg bg-card p-2 text-[10px] text-muted-foreground shadow-lg sm:-right-28">
         {[
-          "Opened expenses",
-          "Typed Amount",
-          "Chose Travel",
-          "Clicked Submit",
+          t("Ouvert : notes de frais", "Opened expenses"),
+          t("Saisi : Montant", "Typed Amount"),
+          t("Choisi : Déplacement", "Chose Travel"),
+          t("Cliqué : Envoyer", "Clicked Submit"),
         ].map((step, index) => (
           <div
             key={step}

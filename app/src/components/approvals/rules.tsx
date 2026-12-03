@@ -46,6 +46,7 @@ import {
   type HostFolderGrant,
   hostAccessQueryOptions,
 } from "@/lib/computers/host-access";
+import { t } from "@/lib/i18n";
 
 /**
  * The tool pattern the rule form shows as its example. It has to match real tool names, which start
@@ -55,9 +56,9 @@ import {
 export const TOOL_PATTERN_EXAMPLE = "composio-gmail/*";
 
 export const HOST_LABELS: Record<HostCommandPolicy, string> = {
-  ask: "Ask every time",
-  allow: "Always allow",
-  never: "Never",
+  ask: t("Demander à chaque fois", "Ask every time"),
+  allow: t("Toujours autoriser", "Always allow"),
+  never: t("Jamais", "Never"),
 };
 
 /**
@@ -106,22 +107,24 @@ export function LabelSelect<T extends string>({
 const TEAM_BEHAVIOUR_LABELS = Object.fromEntries(
   Object.entries(BEHAVIOUR_LABELS).map(([key, label]) => [
     key,
-    `${label} (team rule)`,
+    t(`${label} (règle de l'équipe)`, `${label} (team rule)`),
   ]),
 ) as Record<RuleBehaviour, string>;
 
 /** What kind of action a rule covers, in words. Any other kind is left unsaid. */
 const EFFECT_WORDS: Record<string, string> = {
-  read: "reading",
-  write: "changes",
-  destructive: "deleting",
-  delegate: "handing off work",
+  read: t("lecture", "reading"),
+  write: t("modifications", "changes"),
+  destructive: t("suppression", "deleting"),
+  delegate: t("passage de relais", "handing off work"),
 };
 
 /** "for Expenses"; nothing until the names arrive, so a Bot is never named by its id. */
 function forBot(name: string): string | null {
   if (!name) return null;
-  return name === GONE_BOT ? "for a Bot no longer here" : `for ${name}`;
+  return name === GONE_BOT
+    ? t("pour un collègue IA qui n'est plus là", "for a Bot no longer here")
+    : t(`pour ${name}`, `for ${name}`);
 }
 
 /** A rule saved from a folder's card is on the id OpenBot gave that folder (`host-access/broker.ts`). */
@@ -135,11 +138,14 @@ function folderWords(
   grantId: string,
   grants: readonly HostFolderGrant[] | undefined,
 ): string {
-  if (!grants) return "in a folder";
+  if (!grants) return t("dans un dossier", "in a folder");
   const grant = grants.find((candidate) => candidate.id === grantId);
   return grant && !grant.revoked
-    ? `in ${grant.displayName}`
-    : "in a folder that's no longer shared";
+    ? t(`dans ${grant.displayName}`, `in ${grant.displayName}`)
+    : t(
+        "dans un dossier qui n'est plus partagé",
+        "in a folder that's no longer shared",
+      );
 }
 
 /**
@@ -180,13 +186,16 @@ export function RuleRow({
       ? null
       : folderRule
         ? folderWords(rule.scope, folders.data?.grants)
-        : `on ${rule.scope}`,
+        : t(`sur ${rule.scope}`, `on ${rule.scope}`),
     // A rule saved for one of several accounts at the app covers that account only.
-    rule.account ? `from ${rule.account}` : null,
+    rule.account ? t(`depuis ${rule.account}`, `from ${rule.account}`) : null,
     rule.botId === "*"
       ? null
       : rule.botId.includes("*")
-        ? `for Bots matching ${rule.botId}`
+        ? t(
+            `pour les collègues IA correspondant à ${rule.botId}`,
+            `for Bots matching ${rule.botId}`,
+          )
         : forBot(botName(rule.botId)),
   ]
     .filter(Boolean)
@@ -203,7 +212,9 @@ export function RuleRow({
             {match}
           </ItemDescription>
         ) : null}
-        {locked ? <ItemDescription>Locked</ItemDescription> : null}
+        {locked ? (
+          <ItemDescription>{t("Verrouillée", "Locked")}</ItemDescription>
+        ) : null}
       </ItemContent>
       <ItemActions>
         {locked ? (
@@ -214,7 +225,7 @@ export function RuleRow({
           <>
             <LabelSelect
               disabled={disabled}
-              label={`Behaviour for ${title}`}
+              label={t(`Comportement pour ${title}`, `Behaviour for ${title}`)}
               labels={labels}
               onChange={onChange}
               value={rule.behaviour}
@@ -225,7 +236,7 @@ export function RuleRow({
               size="sm"
               variant="outline"
             >
-              Remove
+              {t("Retirer", "Remove")}
             </Button>
           </>
         )}
@@ -298,7 +309,10 @@ export function RuleForm({
         <ItemContent>
           <ItemTitle>{label}</ItemTitle>
           <ItemDescription>
-            A tool or app, and what a Bot does before using it.
+            {t(
+              "Un outil ou une application, et ce que fait un collègue IA avant de l'utiliser.",
+              "A tool or app, and what a Bot does before using it.",
+            )}
           </ItemDescription>
         </ItemContent>
         <ItemActions>
@@ -310,9 +324,10 @@ export function RuleForm({
           <DialogHeader>
             <DialogTitle>{label}</DialogTitle>
             <DialogDescription>
-              Use * to match anything. An app's tools start with its name, so{" "}
-              {TOOL_PATTERN_EXAMPLE} means every Gmail tool. A target of
-              *.example.com means every page on that site.
+              {t(
+                `Utilisez * pour désigner n'importe quoi. Les outils d'une application commencent par son nom : ${TOOL_PATTERN_EXAMPLE} désigne tous les outils Gmail. Une cible *.example.com désigne toutes les pages de ce site.`,
+                `Use * to match anything. An app's tools start with its name, so ${TOOL_PATTERN_EXAMPLE} means every Gmail tool. A target of *.example.com means every page on that site.`,
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4">
@@ -329,14 +344,33 @@ export function RuleForm({
               <FieldGroup>
                 {field(
                   "toolRef",
-                  "Tool or app",
+                  t("Outil ou application", "Tool or app"),
                   `${TOOL_PATTERN_EXAMPLE}, computer_click, host/*`,
                 )}
-                {field("effect", "Kind of action", "* , write, read, delegate")}
-                {field("scope", "Target", "*, a site, a folder, a Bot name")}
-                {botField ? field("botId", "Bot", "* for every Bot") : null}
+                {field(
+                  "effect",
+                  t("Type d'action", "Kind of action"),
+                  "* , write, read, delegate",
+                )}
+                {field(
+                  "scope",
+                  t("Cible", "Target"),
+                  t(
+                    "*, un site, un dossier, un nom de collègue IA",
+                    "*, a site, a folder, a Bot name",
+                  ),
+                )}
+                {botField
+                  ? field(
+                      "botId",
+                      t("Collègue IA", "Bot"),
+                      t("* pour tous les collègues IA", "* for every Bot"),
+                    )
+                  : null}
                 <Field>
-                  <FieldLabel htmlFor={`${id}-behaviour`}>Behaviour</FieldLabel>
+                  <FieldLabel htmlFor={`${id}-behaviour`}>
+                    {t("Comportement", "Behaviour")}
+                  </FieldLabel>
                   <LabelSelect
                     id={`${id}-behaviour`}
                     labels={BEHAVIOUR_LABELS}
@@ -356,7 +390,7 @@ export function RuleForm({
           </DialogBody>
           <DialogFooter className="mt-4">
             <Button onClick={close} size="sm" variant="outline">
-              Cancel
+              {t("Annuler", "Cancel")}
             </Button>
             <Button
               disabled={save.isPending || !rule.toolRef.trim()}
@@ -364,7 +398,7 @@ export function RuleForm({
               size="sm"
               type="submit"
             >
-              Save rule
+              {t("Enregistrer la règle", "Save rule")}
             </Button>
           </DialogFooter>
         </DialogContent>

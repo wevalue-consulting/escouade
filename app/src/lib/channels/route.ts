@@ -1,4 +1,5 @@
 import { tryClient } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 /**
  * Which coworker a message should go to.
@@ -67,14 +68,19 @@ export async function routeMessage(
       names?: unknown;
     } | null;
     const message =
-      typeof body?.error === "string" ? body.error : "Couldn't pick a Bot.";
+      typeof body?.error === "string"
+        ? body.error
+        : t("Impossible de choisir un collègue IA.", "Couldn't pick a Bot.");
     if (
       response.status === 409 &&
       Array.isArray(body?.names) &&
       body.names.every((name) => typeof name === "string")
     ) {
       throw new CoworkerRoutingRefusedError(
-        `${message} ${body.names.join(", ")}. Choose one with @.`,
+        t(
+          `${message} ${body.names.join(", ")}. Choisissez-en un avec @.`,
+          `${message} ${body.names.join(", ")}. Choose one with @.`,
+        ),
       );
     }
     throw new Error(message);

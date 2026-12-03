@@ -6,6 +6,7 @@ import { recorderPaths } from "@openbot/shared/recorder-api";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { BROWSER_CLOSED_POLL_MS, BROWSER_POLL_MS } from "@/lib/browser/queries";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import {
   askConnectWait,
   type ConnectWait,
@@ -46,7 +47,10 @@ export const recorderConnectionsQueryOptions = (options?: {
     queryFn: async (): Promise<RecorderConnectionsResponse> =>
       (
         await client(recorderPaths.connections, {
-          fallback: "Couldn't load your connected browsers.",
+          fallback: t(
+            "Impossible de charger vos navigateurs connectés.",
+            "Couldn't load your connected browsers.",
+          ),
         })
       ).json(),
     refetchInterval: options?.awaiting
@@ -140,7 +144,10 @@ export const recordingsQueryOptions = (options?: { waiting?: boolean }) =>
         ? `?cursor=${encodeURIComponent(pageParam)}`
         : "";
       const response = await client(`${recorderPaths.recordings}${suffix}`, {
-        fallback: "Couldn't load your recordings. Reload the page.",
+        fallback: t(
+          "Impossible de charger vos enregistrements. Rechargez la page.",
+          "Couldn't load your recordings. Reload the page.",
+        ),
       });
       return response.json();
     },

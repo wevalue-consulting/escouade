@@ -1,0 +1,5 @@
+model:
+  provider: openai
+  credential_secret_ref: openai-api-key
+  # Remplacé par BOT_MODEL quand il est défini (profil Albert : .env.souverain.example).
+  default_model: albert-large

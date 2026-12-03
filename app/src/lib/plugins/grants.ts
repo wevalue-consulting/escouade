@@ -1,6 +1,7 @@
 import { mutationOptions, queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import { desktopConsentQuery } from "@/lib/desktop/shell";
+import { t } from "@/lib/i18n";
 import type { ConsentAction } from "./enablement-notes";
 
 /**
@@ -36,7 +37,12 @@ export function grantsQueryOptions(serverId: string, enabled: boolean) {
     queryFn: async (): Promise<GrantState[]> => {
       const response = await client(
         `/api/plugins/servers/${encodeURIComponent(serverId)}/grants`,
-        { fallback: "Couldn't read what this account allows." },
+        {
+          fallback: t(
+            "Impossible de lire ce que ce compte autorise.",
+            "Couldn't read what this account allows.",
+          ),
+        },
       );
       const body: { actions?: unknown } = await response.json();
       return Array.isArray(body.actions) ? (body.actions as GrantState[]) : [];
@@ -63,7 +69,10 @@ export function authorizeActionMutationOptions(
         {
           method: "POST",
           body: { action: variables.action },
-          fallback: "Couldn't authorize that action.",
+          fallback: t(
+            "Impossible d'autoriser cette action.",
+            "Couldn't authorize that action.",
+          ),
         },
       );
       return authorizationUrl ?? null;

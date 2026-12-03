@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { SkillAgents } from "@/components/skills/skill-agents";
 import { SkillFields } from "@/components/skills/skill-fields";
+import { t } from "@/lib/i18n";
 import { saveSkillMutationOptions } from "@/lib/plugins/mutations";
 import { pluginsPageQueryOptions } from "@/lib/plugins/queries";
 
@@ -38,7 +39,10 @@ export function EditSkill({ slug }: { slug: string }) {
     return (
       <div className="mx-auto flex w-full max-w-xl flex-col gap-6 p-8">
         <p className="text-destructive text-sm" role="alert">
-          Couldn't load this skill. Reload the page.
+          {t(
+            "La compétence n'a pas pu être chargée. Rechargez la page.",
+            "Couldn't load this skill. Reload the page.",
+          )}
         </p>
       </div>
     );
@@ -54,7 +58,10 @@ export function EditSkill({ slug }: { slug: string }) {
          * not own.
          */}
         <p className="text-muted-foreground text-sm">
-          This skill was deleted, or it isn't yours to edit.
+          {t(
+            "Cette compétence a été supprimée, ou vous ne pouvez pas la modifier.",
+            "This skill was deleted, or it isn't yours to edit.",
+          )}
         </p>
       </div>
     );
@@ -63,10 +70,14 @@ export function EditSkill({ slug }: { slug: string }) {
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-6 p-8">
       <header>
-        <h1 className="text-2xl font-semibold">Edit skill</h1>
+        <h1 className="text-2xl font-semibold">
+          {t("Modifier la compétence", "Edit skill")}
+        </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Changes apply the next time someone uses {skill.title}. Bots that have
-          it keep it.
+          {t(
+            `Les modifications s'appliquent à la prochaine utilisation de ${skill.title}. Les collègues IA qui l'ont la gardent.`,
+            `Changes apply the next time someone uses ${skill.title}. Bots that have it keep it.`,
+          )}
         </p>
       </header>
 
@@ -92,7 +103,7 @@ export function EditSkill({ slug }: { slug: string }) {
           await navigate({ search: {}, to: "/capabilities/skills" });
         }}
         slugLocked
-        submitLabel="Save changes"
+        submitLabel={t("Enregistrer les modifications", "Save changes")}
       />
     </div>
   );

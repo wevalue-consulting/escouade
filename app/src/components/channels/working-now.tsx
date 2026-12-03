@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { untitledLine } from "@/lib/channels/label";
 import type { ChannelSummary } from "@/lib/channels/queries";
+import { t } from "@/lib/i18n";
 
 /**
  * WHAT A BOT IS DOING RIGHT NOW, said on the home page: a note at the foot of the page while a turn runs in one of the
@@ -19,7 +20,10 @@ export function WorkingNow({
 }) {
   const working = channels?.find((channel) => channel.busy);
   if (!working) return null;
-  const title = working.summary || untitledLine(working) || "New conversation";
+  const title =
+    working.summary ||
+    untitledLine(working) ||
+    t("Nouvelle conversation", "New conversation");
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-6 flex justify-center px-4">
       <Link
@@ -34,14 +38,14 @@ export function WorkingNow({
         <ChannelAvatar participantIds={working.agentIds} size={28} typing />
         <span className="flex min-w-0 flex-col leading-tight">
           <span className="truncate font-medium text-sm">
-            {working.name} is working
+            {t(`${working.name} est au travail`, `${working.name} is working`)}
           </span>
           <span className="truncate text-muted-foreground text-xs">
             {title}
           </span>
         </span>
         <span className="shrink-0 rounded-full border bg-background px-3 py-1 font-medium text-xs">
-          Open
+          {t("Ouvrir", "Open")}
         </span>
       </Link>
     </div>

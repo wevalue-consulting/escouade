@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { desktopShell } from "@/lib/desktop/shell";
+import { intlLocale, t } from "@/lib/i18n";
 import { schemeNeedsKey } from "@/lib/plugins/enablement-notes";
 import {
   type BrokerField,
@@ -472,7 +473,10 @@ export function useBrokeredAccount(input: {
        */
       if (start === null) {
         report(
-          "This app connects with a key, not a sign-in page, so nothing was connected. Reload the page and press Connect again.",
+          t(
+            "Cette application se connecte avec une clé, pas avec une page de connexion : rien n'a été connecté. Rechargez la page et appuyez de nouveau sur Connecter.",
+            "This app connects with a key, not a sign-in page, so nothing was connected. Reload the page and press Connect again.",
+          ),
         );
         return;
       }
@@ -638,7 +642,10 @@ export function useBrokeredAccount(input: {
       }
       if (start === null) {
         report(
-          "This app connects with a key, not a sign-in page, so nothing was connected. Reload the page and press Connect again.",
+          t(
+            "Cette application se connecte avec une clé, pas avec une page de connexion : rien n'a été connecté. Rechargez la page et appuyez de nouveau sur Connecter.",
+            "This app connects with a key, not a sign-in page, so nothing was connected. Reload the page and press Connect again.",
+          ),
         );
         return;
       }
@@ -799,7 +806,7 @@ export function useBrokeredAccount(input: {
  * keeps receding, and a relative phrase recomputed on every render reads as a fact about now.
  */
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString();
+  return new Date(iso).toLocaleDateString(intlLocale());
 }
 
 /**
@@ -850,13 +857,19 @@ function accountSentence(input: {
      * Neither screen's own sentence fits: both are about an account, and there is none to have.
      * Capitalised because this is the one position the name opens a sentence in.
      */
-    return `${title.charAt(0).toUpperCase()}${title.slice(1)} doesn't need an account. Bots that have it can use it as it is.`;
+    return t(
+      `${title.charAt(0).toUpperCase()}${title.slice(1)} ne nécessite pas de compte. Les collègues IA qui en disposent peuvent l'utiliser tel quel.`,
+      `${title.charAt(0).toUpperCase()}${title.slice(1)} doesn't need an account. Bots that have it can use it as it is.`,
+    );
   }
 
   if (account.kind === "fields") {
     if (account.connected) {
       if (account.verified && account.verifiedAt) {
-        return `Connected with your key. Last checked ${formatDate(account.verifiedAt)}.`;
+        return t(
+          `Connecté avec votre clé. Dernière vérification le ${formatDate(account.verifiedAt)}.`,
+          `Connected with your key. Last checked ${formatDate(account.verifiedAt)}.`,
+        );
       }
       /*
        * A CHECK WAS SPENT AND DID NOT COME BACK CLEAN, and the account it was spent in is still
@@ -882,7 +895,10 @@ function accountSentence(input: {
        * is worth a second press rather than a second connection.
        */
       if (account.probe && !account.verified) {
-        return `Your key didn't pass a check with ${title}. That may be the key, or ${title} itself. Your account is still connected. Press Re-check to try again, or disconnect and connect with a new key.`;
+        return t(
+          `Votre clé n'a pas passé la vérification auprès de ${title}. Cela peut venir de la clé ou de ${title} lui-même. Votre compte reste connecté. Appuyez sur Revérifier pour réessayer, ou déconnectez-vous et connectez-vous avec une nouvelle clé.`,
+          `Your key didn't pass a check with ${title}. That may be the key, or ${title} itself. Your account is still connected. Press Re-check to try again, or disconnect and connect with a new key.`,
+        );
       }
       /*
        * NOTHING WAS SPENT ON IT, WHICH IS A FACT ABOUT THE CHECK AND ABOUT THE APP AT THE TIME. The
@@ -903,7 +919,10 @@ function accountSentence(input: {
        * today.
        */
       if (account.probe === null) {
-        return `Connected with your key. It hasn't been checked with ${title}. At the time, ${title} had no safe way to check a key. That's about the app, not your key.`;
+        return t(
+          `Connecté avec votre clé. Elle n'a pas été vérifiée auprès de ${title}. À ce moment-là, ${title} n'offrait aucun moyen sûr de vérifier une clé. Cela tient à l'application, pas à votre clé.`,
+          `Connected with your key. It hasn't been checked with ${title}. At the time, ${title} had no safe way to check a key. That's about the app, not your key.`,
+        );
       }
       /*
        * AND NOTHING HAS SAID WHICH, which is no longer the page load: the connections read carries
@@ -913,7 +932,10 @@ function accountSentence(input: {
        * two things a record can say; this is what stands where there is no record, and it must not
        * borrow either.
        */
-      return `Connected with your key. It hasn't been checked with ${title}.`;
+      return t(
+        `Connecté avec votre clé. Elle n'a pas été vérifiée auprès de ${title}.`,
+        `Connected with your key. It hasn't been checked with ${title}.`,
+      );
     }
     /*
      * WHAT DISCONNECTING DID NOT DO. The account ends at Composio and the key does not end
@@ -922,7 +944,10 @@ function accountSentence(input: {
      * have live, so the row names the step this deployment cannot take for them.
      */
     if (account.disconnected) {
-      return `Disconnected. Your key still works at ${title}. Change it there to stop all access.`;
+      return t(
+        `Déconnecté. Votre clé fonctionne toujours chez ${title}. Changez-la là-bas pour couper tout accès.`,
+        `Disconnected. Your key still works at ${title}. Change it there to stop all access.`,
+      );
     }
     /*
      * NOT THE SCREEN'S OWN SENTENCE, which is written for the kind that leaves: one of the two says
@@ -935,7 +960,10 @@ function accountSentence(input: {
      * way this app is connected, and a row that replaced the whole line took it away with the trip
      * it was right to drop.
      */
-    const asked = `Needs a key from ${title}. Connect shows where to get one.`;
+    const asked = t(
+      `Nécessite une clé de ${title}. Connecter indique où l'obtenir.`,
+      `Needs a key from ${title}. Connect shows where to get one.`,
+    );
     return disconnectedReassurance
       ? `${asked} ${disconnectedReassurance}`
       : asked;
@@ -947,7 +975,10 @@ function accountSentence(input: {
    * mail is an argument, not a branch — see this file's opening comment.
    */
   return account.connected
-    ? `Signed in with ${title}${identity ? ` as ${identity}` : ""}. ${connectedDescription}`
+    ? t(
+        `Connecté avec ${title}${identity ? ` en tant que ${identity}` : ""}. ${connectedDescription}`,
+        `Signed in with ${title}${identity ? ` as ${identity}` : ""}. ${connectedDescription}`,
+      )
     : disconnectedDescription;
 }
 
@@ -967,8 +998,10 @@ function KeyGuideNote({
   return (
     <div className="mb-3 flex flex-col gap-1.5 text-sm" data-testid="key-guide">
       <p>
-        {title} doesn't offer a sign-in here, so it connects with a key from
-        your {title} account.
+        {t(
+          `${title} ne propose pas de connexion ici : il se connecte avec une clé de votre compte ${title}.`,
+          `${title} doesn't offer a sign-in here, so it connects with a key from your ${title} account.`,
+        )}
       </p>
       {guide ? <p className="text-muted-foreground">{guide.steps}</p> : null}
       {guide?.url ? (
@@ -978,7 +1011,7 @@ function KeyGuideNote({
           rel="noopener noreferrer"
           target="_blank"
         >
-          Get a key from {title}
+          {t(`Obtenir une clé de ${title}`, `Get a key from ${title}`)}
           <IconArrowUpRight aria-hidden="true" className="size-3.5" />
         </a>
       ) : null}
@@ -998,7 +1031,7 @@ export function NotConnected() {
       className="text-muted-foreground text-xs"
       data-testid="account-not-connected"
     >
-      Not connected
+      {t("Non connecté", "Not connected")}
     </span>
   );
 }
@@ -1165,8 +1198,8 @@ export function BrokeredAccountRow({
               read for both. */}
           <ItemTitle>
             {several && !heading
-              ? "Your accounts"
-              : (heading ?? "Your account")}
+              ? t("Vos comptes", "Your accounts")
+              : (heading ?? t("Votre compte", "Your account"))}
           </ItemTitle>
           {/* Unclamped where the key is missing: that sentence is the only place the setting is
               named, so it is the point rather than a hint. */}
@@ -1174,7 +1207,10 @@ export function BrokeredAccountRow({
             className={account.configured ? undefined : "line-clamp-none"}
           >
             {several
-              ? `You connected ${accounts.length} ${title} accounts. Bots use your default account unless you ask for another.`
+              ? t(
+                  `Vous avez connecté ${accounts.length} comptes ${title}. Les collègues IA utilisent votre compte par défaut, sauf si vous en demandez un autre.`,
+                  `You connected ${accounts.length} ${title} accounts. Bots use your default account unless you ask for another.`,
+                )
               : accountSentence({
                   account,
                   connectedDescription,
@@ -1212,7 +1248,9 @@ export function BrokeredAccountRow({
                * at it twice. A button that cannot work is worse than no button — it invites the
                * second press that files a record of an act that did not happen.
                */
-              <span className="text-muted-foreground text-xs">Key missing</span>
+              <span className="text-muted-foreground text-xs">
+                {t("Clé manquante", "Key missing")}
+              </span>
             ) : account.connected ? (
               <>
                 {/* Decorative: the word beside it already says which. */}
@@ -1221,7 +1259,9 @@ export function BrokeredAccountRow({
                   className="size-1.5 rounded-full bg-emerald-500"
                 />
                 {/* The same word for both kinds. The line beneath says what it rests on. */}
-                <span className="text-muted-foreground text-xs">Connected</span>
+                <span className="text-muted-foreground text-xs">
+                  {t("Connecté", "Connected")}
+                </span>
                 {/*
                  * OFFERED ONLY ON A KEY APP, BECAUSE THAT IS THE ONLY KIND A RE-CHECK IS AN ACT ON.
                  * A consent connection is written verified by the confirm, with no probe behind it,
@@ -1256,7 +1296,9 @@ export function BrokeredAccountRow({
                     type="button"
                     variant="outline"
                   >
-                    {account.rechecking ? "Checking…" : "Re-check"}
+                    {account.rechecking
+                      ? t("Vérification…", "Checking…")
+                      : t("Revérifier", "Re-check")}
                   </Button>
                 ) : null}
                 {/*
@@ -1273,7 +1315,7 @@ export function BrokeredAccountRow({
                     type="button"
                     variant="outline"
                   >
-                    Reconnect
+                    {t("Reconnecter", "Reconnect")}
                     <IconArrowUpRight />
                   </Button>
                 ) : null}
@@ -1291,7 +1333,7 @@ export function BrokeredAccountRow({
                     type="button"
                     variant="outline"
                   >
-                    Connect another account
+                    {t("Connecter un autre compte", "Connect another account")}
                     {account.kind === "consent" ? <IconArrowUpRight /> : null}
                   </Button>
                 ) : null}
@@ -1304,7 +1346,7 @@ export function BrokeredAccountRow({
                     type="button"
                     variant="outline"
                   >
-                    Disconnect
+                    {t("Déconnecter", "Disconnect")}
                   </Button>
                 )}
               </>
@@ -1332,7 +1374,7 @@ export function BrokeredAccountRow({
                   type="button"
                   variant="outline"
                 >
-                  Connect
+                  {t("Connecter", "Connect")}
                   {/* A key app opens a form here and leaves for nowhere, so no arrow. */}
                   {account.kind === "fields" ? null : <IconArrowUpRight />}
                 </Button>
@@ -1365,7 +1407,9 @@ export function BrokeredAccountRow({
           <DialogHeader>
             {/* The title the row above cannot have: this exists only while the account is not
                 connected, so it is free to name the act rather than the subject. */}
-            <DialogTitle>Connect your account</DialogTitle>
+            <DialogTitle>
+              {t("Connecter votre compte", "Connect your account")}
+            </DialogTitle>
           </DialogHeader>
           <DialogBody className="mt-4">
             {/*
@@ -1407,7 +1451,10 @@ export function BrokeredAccountRow({
               </>
             ) : account.requestingFields ? (
               <p className="text-muted-foreground text-sm">
-                Checking what the app needs…
+                {t(
+                  "Vérification de ce dont l'application a besoin…",
+                  "Checking what the app needs…",
+                )}
               </p>
             ) : (
               /*
@@ -1419,7 +1466,10 @@ export function BrokeredAccountRow({
                * on a second open and not only on a first.
                */
               <p className="text-muted-foreground text-sm">
-                Couldn't find out what this app needs. Close this and try again.
+                {t(
+                  "Impossible de savoir ce dont cette application a besoin. Fermez cette fenêtre et réessayez.",
+                  "Couldn't find out what this app needs. Close this and try again.",
+                )}
               </p>
             )}
             {/*
@@ -1470,10 +1520,19 @@ function AccountListRow({
           <ItemTitle className="break-all">{label}</ItemTitle>
           <ItemDescription>
             {isDefault
-              ? "Default. Bots use this account unless you ask for another."
+              ? t(
+                  "Par défaut. Les collègues IA utilisent ce compte, sauf si vous en demandez un autre.",
+                  "Default. Bots use this account unless you ask for another.",
+                )
               : connectedAt
-                ? `Connected ${formatDate(connectedAt)}. Bots use it when you ask for it.`
-                : "Bots use it when you ask for it."}
+                ? t(
+                    `Connecté le ${formatDate(connectedAt)}. Les collègues IA l'utilisent quand vous le demandez.`,
+                    `Connected ${formatDate(connectedAt)}. Bots use it when you ask for it.`,
+                  )
+                : t(
+                    "Les collègues IA l'utilisent quand vous le demandez.",
+                    "Bots use it when you ask for it.",
+                  )}
           </ItemDescription>
         </ItemContent>
         <ItemActions>
@@ -1485,7 +1544,7 @@ function AccountListRow({
               type="button"
               variant="outline"
             >
-              Make default
+              {t("Définir par défaut", "Make default")}
             </Button>
           )}
           <Button
@@ -1495,7 +1554,7 @@ function AccountListRow({
             type="button"
             variant="outline"
           >
-            Disconnect
+            {t("Déconnecter", "Disconnect")}
           </Button>
         </ItemActions>
       </Item>

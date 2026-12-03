@@ -172,7 +172,7 @@ config:
     okta:
       clientId: ""
       issuer: ""
-  tenantPackageDir: /app/examples/fintech
+  tenantPackageDir: /app/examples/service-public
   # The provider the Bots run on, the model they answer on, and the endpoint each provider is called
   # at, for a deployment that brings an Anthropic key or a model router rather than an OpenAI key.
   # Each empty is unset, which is not the same as blank: the tenant package's own provider

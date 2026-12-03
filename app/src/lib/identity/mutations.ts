@@ -1,8 +1,12 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client, tryClient } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { identityKeys } from "./queries";
 
-const UNLINK_FALLBACK = "The account could not be disconnected";
+const UNLINK_FALLBACK = t(
+  "Le compte n'a pas pu être déconnecté",
+  "The account could not be disconnected",
+);
 
 /** The machine-readable code on the server's own "no such link" 404. */
 export const IDENTITY_LINK_NOT_FOUND = "identity_link_not_found";
@@ -53,12 +57,18 @@ export function issueSlackCodeMutationOptions() {
       client<SlackLinkCode>("/api/identity/challenges", "challenge", {
         method: "POST",
         body: { provider: "slack" },
-        fallback: "Could not create a Slack link code",
+        fallback: t(
+          "Impossible de créer un code de liaison Slack",
+          "Could not create a Slack link code",
+        ),
       }),
   });
 }
 
-const CONNECT_GITHUB_FAILED = "Could not start connecting GitHub. Try again.";
+const CONNECT_GITHUB_FAILED = t(
+  "Impossible de commencer la connexion à GitHub. Réessayez.",
+  "Could not start connecting GitHub. Try again.",
+);
 
 /**
  * The only address the browser will follow after asking to connect GitHub: the OAuth authorize page

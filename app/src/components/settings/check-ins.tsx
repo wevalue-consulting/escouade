@@ -14,6 +14,7 @@ import {
   deploymentCapabilitiesQueryOptions,
   offersMemory,
 } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 import { proactiveAllowedQueryOptions } from "@/lib/proactive";
 import {
   saveUserPreferencesMutationOptions,
@@ -36,8 +37,8 @@ export function CheckInsSection() {
   const botPage = offersMemory(
     useQuery(deploymentCapabilitiesQueryOptions()).data,
   )
-    ? "Memory"
-    : "What it can do";
+    ? t("Mémoire", "Memory")
+    : t("Ce qu'il sait faire", "What it can do");
   const save = useMutation(
     saveUserPreferencesMutationOptions(queryClient, preferences.userId),
   );
@@ -49,12 +50,18 @@ export function CheckInsSection() {
   const on = chosen === "on" && !byAdmin;
   return (
     <PageSection
-      description="Your Bots check the apps they can read and tell you when something needs you, at most once an hour. They never act without asking."
-      title="Check-ins"
+      description={t(
+        "Vos collègues IA consultent les applications qu'ils peuvent lire et vous préviennent quand quelque chose vous attend, au plus une fois par heure. Ils n'agissent jamais sans vous demander.",
+        "Your Bots check the apps they can read and tell you when something needs you, at most once an hour. They never act without asking.",
+      )}
+      title={t("Points de suivi", "Check-ins")}
     >
       {preferences.isPending ? null : preferences.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          Couldn't load your check-ins. Reload the page.
+          {t(
+            "Impossible de charger vos points de suivi. Rechargez la page.",
+            "Couldn't load your check-ins. Reload the page.",
+          )}
         </p>
       ) : (
         <PageRows>
@@ -63,18 +70,32 @@ export function CheckInsSection() {
               <IconRadar />
             </ItemMedia>
             <ItemContent>
-              <ItemTitle>All your Bots</ItemTitle>
+              <ItemTitle>
+                {t("Tous vos collègues IA", "All your Bots")}
+              </ItemTitle>
               <ItemDescription>
                 {byAdmin
-                  ? "Turned off by your admin."
+                  ? t(
+                      "Désactivés par l'administrateur.",
+                      "Turned off by your admin.",
+                    )
                   : on
-                    ? `On. Each Bot's own check-ins are on its ${botPage} page.`
-                    : "Off. None of your Bots check in for you."}
+                    ? t(
+                        `Activés. Les points de suivi de chaque collègue IA se trouvent sur sa page ${botPage}.`,
+                        `On. Each Bot's own check-ins are on its ${botPage} page.`,
+                      )
+                    : t(
+                        "Désactivés. Aucun de vos collègues IA ne fait de point de suivi pour vous.",
+                        "Off. None of your Bots check in for you.",
+                      )}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
               <Switch
-                aria-label="Check-ins for all your Bots"
+                aria-label={t(
+                  "Points de suivi pour tous vos collègues IA",
+                  "Check-ins for all your Bots",
+                )}
                 checked={on}
                 disabled={byAdmin || save.isPending}
                 onCheckedChange={(next) =>

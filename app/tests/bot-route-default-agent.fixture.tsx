@@ -1,3 +1,4 @@
+import "./english-locale.fixture-setup";
 import { mock } from "bun:test";
 import { useState } from "react";
 

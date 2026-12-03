@@ -1,4 +1,5 @@
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import type { EgressRule } from "./queries";
 
 /** Whether every entry parses with the computer's own parser, and what is wrong with each that doesn't. */
@@ -35,7 +36,10 @@ export async function translateNetworkAllowlist(
   const response = await client("/api/admin/enterprise/network/translate", {
     method: "POST",
     body: { text },
-    fallback: "Couldn't write the list. Try again, or type it yourself.",
+    fallback: t(
+      "Impossible de rédiger la liste. Réessayez, ou saisissez-la vous-même.",
+      "Couldn't write the list. Try again, or type it yourself.",
+    ),
   });
   return (await response.json()) as NetworkAllowlistTranslation;
 }

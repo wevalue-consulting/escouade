@@ -17,6 +17,8 @@ import {
 } from "@tanstack/react-query";
 import { MotionConfig, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { ColleagueFace } from "@/components/agents/colleague-face";
+import { FacePicker, randomFaceSeed } from "@/components/agents/face-picker";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import AgentOrb from "@/components/agents/orb/agent-orb";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
@@ -71,6 +73,7 @@ import { isComposing } from "@/lib/composing";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
+import { t } from "@/lib/i18n";
 import {
   type PluginsPage,
   pluginKeys,
@@ -205,6 +208,8 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
   const [step, setStep] = useState<Step>("about");
   const [direction, setDirection] = useState(1);
   const [name, setName] = useState("");
+  /** Sa tête : une au hasard au départ, la personne en choisit une autre si elle veut. */
+  const [face, setFace] = useState(randomFaceSeed);
   const [nameError, setNameError] = useState<string>();
   const [instructions, setInstructions] = useState("");
   /** Private until said otherwise: a Bot shown to everybody by accident is the worse mistake. */
@@ -268,7 +273,10 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
   const named = name.trim() !== "";
   const endpointIssue =
     endpoint.trim() === ""
-      ? "Enter your agent's address."
+      ? t(
+          "Saisissez l'adresse de votre agent externe.",
+          "Enter your agent's address.",
+        )
       : agentFormSchema.shape.endpoint.safeParse(endpoint).error?.issues[0]
           ?.message;
   const busy = checking || createAgent.isPending;
@@ -303,6 +311,7 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
         // Only what the box shows: a tick the person can no longer change is not sent.
         isolated:
           !personal && isolated && isolationAvailable && isolationAllowed,
+        avatarSeed: face,
       }),
       // The framework picked from the list, so the Bot is told what runs it. None for an agent
       // somebody already runs, since nobody said what is behind its address.
@@ -362,7 +371,9 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
   if (createdId) {
     return (
       <MotionConfig reducedMotion="user">
-        <SheetTitle className="sr-only">New Bot</SheetTitle>
+        <SheetTitle className="sr-only">
+          {t("Nouveau collègue IA", "New Bot")}
+        </SheetTitle>
         <CreatedView name={name.trim()} />
       </MotionConfig>
     );
@@ -406,13 +417,15 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
           {/* Shares its layout id with the orb on the created view, so it travels there. */}
           <div className="flex items-center gap-3">
             <motion.div className="w-fit" layoutId={ORB_LAYOUT_ID}>
-              <AgentOrb
-                size="40px"
-                state={busy ? "thinking" : named ? "listening" : "idle"}
+              <ColleagueFace
+                name={name.trim() || t("Nouveau collègue IA", "New Bot")}
+                seed={face}
+                size={40}
+                state={busy ? "thinking" : "idle"}
               />
             </motion.div>
             <SheetTitle className="text-2xl font-semibold tracking-tight">
-              New Bot
+              {t("Nouveau collègue IA", "New Bot")}
             </SheetTitle>
           </div>
 
@@ -425,6 +438,9 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
           >
             {step === "about" ? (
               <>
+                <div className="mb-6">
+                  <FacePicker name={name} onChange={setFace} value={face} />
+                </div>
                 <AboutStep
                   personal={personal}
                   apps={giveable}
@@ -457,8 +473,10 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
                 />
                 {!builtInAvailable && (
                   <p className="mt-3 text-sm text-muted-foreground">
-                    An admin must enable built-in hosting before you can run a
-                    Bot here.
+                    {t(
+                      "Un administrateur doit activer l'hébergement intégré avant que vous puissiez faire fonctionner un collègue IA ici.",
+                      "An admin must enable built-in hosting before you can run a Bot here.",
+                    )}
                   </p>
                 )}
               </>
@@ -501,7 +519,7 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
           <SheetClose
             render={<Button className="px-4" size="lg" variant="ghost" />}
           >
-            Cancel
+            {t("Annuler", "Cancel")}
           </SheetClose>
         ) : (
           <Button
@@ -512,7 +530,7 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
             type="button"
             variant="ghost"
           >
-            Back
+            {t("Retour", "Back")}
           </Button>
         )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
@@ -534,7 +552,7 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
               }}
             >
               <IconPlugConnected className="size-4" />
-              Connect a custom agent
+              {t("Connecter un agent externe", "Connect a custom agent")}
             </Button>
           )}
           {step !== "runtime" && (
@@ -545,12 +563,12 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
               type="submit"
             >
               {checking
-                ? "Checking…"
+                ? t("Vérification…", "Checking…")
                 : createAgent.isPending
-                  ? "Creating…"
+                  ? t("Création…", "Creating…")
                   : step === "endpoint" || (step === "about" && !custom)
-                    ? "Create Bot"
-                    : "Continue"}
+                    ? t("Créer le collègue IA", "Create Bot")
+                    : t("Continuer", "Continue")}
             </Button>
           )}
         </div>
@@ -610,9 +628,11 @@ function CreatedView({ name }: { name: string }) {
         transition={{ delay: 0.3, duration: 0.35, ease: "easeOut" }}
       >
         <h2 className="break-words font-semibold text-xl tracking-tight">
-          {name} is ready
+          {t(`${name} est prêt`, `${name} is ready`)}
         </h2>
-        <p className="mt-1 text-muted-foreground text-sm">Taking you to it…</p>
+        <p className="mt-1 text-muted-foreground text-sm">
+          {t("Ouverture de sa page…", "Taking you to it…")}
+        </p>
       </motion.div>
     </div>
   );
@@ -629,14 +649,20 @@ const VISIBILITY_OPTIONS: Array<{
 }> = [
   {
     value: "private",
-    title: "Private",
-    description: "Only you can see it and talk to it.",
+    title: t("Privé", "Private"),
+    description: t(
+      "Vous seul pouvez le voir et lui parler.",
+      "Only you can see it and talk to it.",
+    ),
     icon: IconLock,
   },
   {
     value: "public",
-    title: "Public",
-    description: "Everyone in your company can find and use it.",
+    title: t("Public", "Public"),
+    description: t(
+      "Tout le monde dans votre organisation peut le trouver et l'utiliser.",
+      "Everyone in your company can find and use it.",
+    ),
     icon: IconUsers,
   },
 ];
@@ -680,7 +706,7 @@ function AboutStep({
   return (
     <FieldGroup>
       <Field>
-        <FieldLabel htmlFor="new-bot-name">Name</FieldLabel>
+        <FieldLabel htmlFor="new-bot-name">{t("Nom", "Name")}</FieldLabel>
         <Input
           autoComplete="off"
           autoFocus
@@ -689,7 +715,7 @@ function AboutStep({
           aria-describedby={nameError ? "new-bot-name-error" : undefined}
           maxLength={80}
           onChange={(event) => onName(event.target.value)}
-          placeholder="Expense Review"
+          placeholder={t("Notes de frais", "Expense Review")}
           value={name}
         />
         {nameError && (
@@ -704,15 +730,20 @@ function AboutStep({
       </Field>
       <Field>
         <FieldLabel htmlFor="new-bot-instructions">
-          Instructions
-          <span className="font-normal text-muted-foreground">Optional</span>
+          {t("Consignes", "Instructions")}
+          <span className="font-normal text-muted-foreground">
+            {t("Facultatif", "Optional")}
+          </span>
         </FieldLabel>
         <Textarea
           autoComplete="off"
           id="new-bot-instructions"
           maxLength={1000}
           onChange={(event) => onInstructions(event.target.value)}
-          placeholder="Review receipts, categorize expenses, and prepare reimbursement reports."
+          placeholder={t(
+            "Vérifier les justificatifs, classer les dépenses et préparer les états de remboursement.",
+            "Review receipts, categorize expenses, and prepare reimbursement reports.",
+          )}
           rows={5}
           value={instructions}
         />
@@ -722,7 +753,9 @@ function AboutStep({
       ) : (
         <>
           <FieldSet>
-            <FieldLegend variant="label">Who can see it</FieldLegend>
+            <FieldLegend variant="label">
+              {t("Qui peut le voir", "Who can see it")}
+            </FieldLegend>
             <div className="grid gap-2 sm:grid-cols-2">
               {VISIBILITY_OPTIONS.map((option) => {
                 const Icon = option.icon;
@@ -755,9 +788,14 @@ function AboutStep({
         <EveryAppList turnedOn={turnedOn} />
       ) : apps.length > 0 ? (
         <FieldSet>
-          <FieldLegend variant="label">Apps it can use</FieldLegend>
+          <FieldLegend variant="label">
+            {t("Applications qu'il peut utiliser", "Apps it can use")}
+          </FieldLegend>
           <FieldDescription>
-            It always uses the account of whoever is asking.
+            {t(
+              "Il utilise toujours le compte de la personne qui le sollicite.",
+              "It always uses the account of whoever is asking.",
+            )}
           </FieldDescription>
           <div className="grid gap-2 sm:grid-cols-2">
             {apps.map((app) => (
@@ -807,16 +845,27 @@ function EveryAppList({ turnedOn }: { turnedOn: UseQueryResult<PluginsPage> }) {
   const servers = turnedOn.data?.servers ?? [];
   return (
     <FieldSet>
-      <FieldLegend variant="label">Apps it can use</FieldLegend>
+      <FieldLegend variant="label">
+        {t("Applications qu'il peut utiliser", "Apps it can use")}
+      </FieldLegend>
       <FieldDescription>
-        Every Bot can use every app you turn on in Connections.
+        {t(
+          "Chaque collègue IA peut utiliser chaque application que vous activez dans Connexions.",
+          "Every Bot can use every app you turn on in Connections.",
+        )}
       </FieldDescription>
       {turnedOn.error ? (
         <p className="text-destructive text-sm" role="alert">
-          Couldn't load your apps.
+          {t(
+            "Vos applications n'ont pas pu être chargées.",
+            "Couldn't load your apps.",
+          )}
         </p>
       ) : servers.length > 0 ? (
-        <ul aria-label="Apps it can use" className="grid gap-2 sm:grid-cols-2">
+        <ul
+          aria-label={t("Applications qu'il peut utiliser", "Apps it can use")}
+          className="grid gap-2 sm:grid-cols-2"
+        >
           {servers.map((server) => (
             <li
               className={cn(
@@ -876,7 +925,9 @@ function IsolatedOption({
       : null;
   return (
     <FieldSet>
-      <FieldLegend variant="label">Its computer</FieldLegend>
+      <FieldLegend variant="label">
+        {t("Son ordinateur", "Its computer")}
+      </FieldLegend>
       <div className="flex items-start gap-3 rounded-lg bg-muted/50 p-3">
         <Checkbox
           aria-describedby="new-bot-isolated-summary"
@@ -895,13 +946,16 @@ function IsolatedOption({
               )}
               htmlFor="new-bot-isolated"
             >
-              Isolated
+              {t("Isolé", "Isolated")}
             </label>
             <Tooltip>
               <TooltipTrigger
                 render={
                   <Button
-                    aria-label="What Isolated means"
+                    aria-label={t(
+                      "Ce que signifie Isolé",
+                      "What Isolated means",
+                    )}
                     className="text-muted-foreground"
                     size="icon-xs"
                     type="button"
@@ -920,7 +974,11 @@ function IsolatedOption({
             className="text-pretty text-muted-foreground text-xs"
             id="new-bot-isolated-summary"
           >
-            {reason ?? "A computer of its own, instead of sharing yours."}
+            {reason ??
+              t(
+                "Un ordinateur à lui, au lieu de partager le vôtre.",
+                "A computer of its own, instead of sharing yours.",
+              )}
           </p>
         </div>
       </div>
@@ -952,7 +1010,7 @@ function RuntimeStep({ onChoose }: { onChoose: (runtime: Runtime) => void }) {
         ref={heading}
         tabIndex={-1}
       >
-        Connect a custom agent
+        {t("Connecter un agent externe", "Connect a custom agent")}
       </h2>
 
       {CONNECTION_OPTIONS.map((harness) => (
@@ -1017,13 +1075,15 @@ function EndpointStep({
           </span>
         ) : null}
         <h2 className="break-words font-semibold text-lg tracking-tight">
-          Where can it be reached?
+          {t("À quelle adresse le joindre ?", "Where can it be reached?")}
         </h2>
       </div>
 
       <FieldGroup>
         <Field data-invalid={endpointError ? true : undefined}>
-          <FieldLabel htmlFor="new-bot-endpoint">Agent address</FieldLabel>
+          <FieldLabel htmlFor="new-bot-endpoint">
+            {t("Adresse de l'agent externe", "Agent address")}
+          </FieldLabel>
           <Input
             aria-invalid={endpointError ? true : undefined}
             autoComplete="off"
@@ -1031,7 +1091,10 @@ function EndpointStep({
             id="new-bot-endpoint"
             inputMode="url"
             onChange={(event) => onEndpoint(event.target.value)}
-            placeholder="https://your-agent.example.com/ag-ui"
+            placeholder={t(
+              "https://votre-agent.example.fr/ag-ui",
+              "https://your-agent.example.com/ag-ui",
+            )}
             value={endpoint}
           />
           {endpointError ? (
@@ -1041,15 +1104,19 @@ function EndpointStep({
             />
           ) : (
             <FieldDescription>
-              Any agent that speaks AG-UI works. OpenBot connects to it, so it
-              has to be reachable from OpenBot's server.
+              {t(
+                "Tout agent externe compatible AG-UI convient. Escouade s'y connecte : il doit donc être joignable depuis le serveur d'Escouade.",
+                "Any agent that speaks AG-UI works. OpenBot connects to it, so it has to be reachable from OpenBot's server.",
+              )}
             </FieldDescription>
           )}
         </Field>
         <Field>
           <FieldLabel htmlFor="new-bot-key">
-            Key
-            <span className="font-normal text-muted-foreground">Optional</span>
+            {t("Clé", "Key")}
+            <span className="font-normal text-muted-foreground">
+              {t("Facultatif", "Optional")}
+            </span>
           </FieldLabel>
           <Input
             autoComplete="off"
@@ -1060,8 +1127,12 @@ function EndpointStep({
             value={secret}
           />
           <FieldDescription>
-            Sent as an <code>Authorization</code> header with every request, and
-            stored encrypted.
+            {t("Envoyée dans un en-tête ", "Sent as an ")}
+            <code>Authorization</code>
+            {t(
+              " à chaque requête, et conservée chiffrée.",
+              " header with every request, and stored encrypted.",
+            )}
           </FieldDescription>
         </Field>
       </FieldGroup>

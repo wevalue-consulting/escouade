@@ -36,6 +36,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { t } from "@/lib/i18n";
 import { relativeTime } from "@/lib/relative-time";
 import {
   deleteRoutineMutationOptions,
@@ -69,36 +70,38 @@ function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
 } {
   if (lastRun === null) {
     return {
-      text: "Hasn't run yet",
+      text: t("Pas encore exécutée", "Hasn't run yet"),
       className: "text-muted-foreground",
       dot: "bg-muted-foreground/40",
     };
   }
   if (lastRun.status === null) {
     return {
-      text: "Running…",
+      text: t("En cours…", "Running…"),
       className: "text-muted-foreground",
       dot: "animate-pulse bg-muted-foreground",
     };
   }
-  const when = lastRun.at ? relativeTime(lastRun.at) : "recently";
+  const when = lastRun.at
+    ? relativeTime(lastRun.at)
+    : t("récemment", "recently");
   if (lastRun.status === "failed") {
     return {
-      text: `Failed ${when}`,
+      text: t(`Échec ${when}`, `Failed ${when}`),
       className: "text-destructive",
       dot: "bg-destructive",
     };
   }
   if (lastRun.status === "skipped") {
     return {
-      text: `Skipped ${when}`,
+      text: t(`Sautée ${when}`, `Skipped ${when}`),
       className: "text-amber-600 dark:text-amber-500",
       dot: "bg-amber-500",
     };
   }
   if (lastRun.status === "succeeded") {
     return {
-      text: `Ran ${when}`,
+      text: t(`Exécutée ${when}`, `Ran ${when}`),
       className: "text-muted-foreground",
       dot: "bg-emerald-500",
     };
@@ -107,7 +110,7 @@ function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
   // success — the contract typing (`RoutineRunOutcome | null`) makes a fourth outcome a build-time
   // error, but this is the runtime fallback if that ever slips through.
   return {
-    text: `Finished ${when}`,
+    text: t(`Terminée ${when}`, `Finished ${when}`),
     className: "text-muted-foreground",
     dot: "bg-muted-foreground/40",
   };
@@ -141,22 +144,30 @@ const RUN_STATUS: Record<
   { text: string; dot: string; className: string }
 > = {
   running: {
-    text: "Running",
+    text: t("En cours", "Running"),
     dot: "animate-pulse bg-muted-foreground",
     className: "",
   },
-  succeeded: { text: "Succeeded", dot: "bg-emerald-500", className: "" },
+  succeeded: {
+    text: t("Réussie", "Succeeded"),
+    dot: "bg-emerald-500",
+    className: "",
+  },
   failed: {
-    text: "Failed",
+    text: t("Échec", "Failed"),
     dot: "bg-destructive",
     className: "text-destructive",
   },
   skipped: {
-    text: "Skipped",
+    text: t("Sautée", "Skipped"),
     dot: "bg-amber-500",
     className: "text-amber-600 dark:text-amber-500",
   },
-  waiting: { text: "Waiting for you", dot: "bg-sky-500", className: "" },
+  waiting: {
+    text: t("Vous attend", "Waiting for you"),
+    dot: "bg-sky-500",
+    className: "",
+  },
 };
 
 /** Every firing of one routine, newest first, each linking to the thread it ran in. */
@@ -171,7 +182,11 @@ function RoutineRuns({ routine }: { routine: RoutineRecord }) {
       </p>
     );
   if (!runs.data?.length)
-    return <p className="text-muted-foreground text-xs">No runs yet.</p>;
+    return (
+      <p className="text-muted-foreground text-xs">
+        {t("Aucune exécution pour l'instant.", "No runs yet.")}
+      </p>
+    );
   return (
     <ul className="flex w-full flex-col gap-1.5">
       {runs.data.map((run) => {
@@ -192,10 +207,10 @@ function RoutineRuns({ routine }: { routine: RoutineRecord }) {
             </span>
             <span className="text-muted-foreground">
               {run.source === "run_now"
-                ? "Run now"
+                ? t("Lancée à la main", "Run now")
                 : run.source === "trigger"
-                  ? "Triggered"
-                  : "Scheduled"}{" "}
+                  ? t("Déclenchée", "Triggered")
+                  : t("Programmée", "Scheduled")}{" "}
               · {relativeTime(run.startedAt)}
             </span>
             {routine.channel.gone ? null : (
@@ -204,7 +219,7 @@ function RoutineRuns({ routine }: { routine: RoutineRecord }) {
                 params={{ channelId: routine.channel.id }}
                 to="/channel/$channelId"
               >
-                Open conversation
+                {t("Ouvrir la conversation", "Open conversation")}
               </Link>
             )}
             {run.error ? (
@@ -277,28 +292,53 @@ export function RoutinesList({
       {noWorker ? (
         <p className="mt-4 text-muted-foreground text-sm" role="alert">
           <span className="font-medium text-amber-600 dark:text-amber-500">
-            Routines aren't running.
+            {t(
+              "Les tâches programmées ne s'exécutent pas.",
+              "Routines aren't running.",
+            )}
           </span>{" "}
           {sweep?.lastSweptAt
-            ? `OpenBot last checked them ${relativeTime(sweep.lastSweptAt)}. None will run until it starts again. Ask an admin if this keeps happening.`
-            : "OpenBot hasn't started running routines yet, so none of these will run. Ask an admin to set this up."}
+            ? t(
+                `Escouade les a vérifiées pour la dernière fois ${relativeTime(sweep.lastSweptAt)}. Aucune ne s'exécutera avant la reprise. Prévenez l'administrateur si cela se reproduit.`,
+                `OpenBot last checked them ${relativeTime(sweep.lastSweptAt)}. None will run until it starts again. Ask an admin if this keeps happening.`,
+              )
+            : t(
+                "Escouade n'exécute pas encore les tâches programmées : aucune de celles-ci ne s'exécutera. Demandez à l'administrateur de le mettre en place.",
+                "OpenBot hasn't started running routines yet, so none of these will run. Ask an admin to set this up.",
+              )}
         </p>
       ) : null}
 
       {/* Pending renders nothing: the empty-state sentence would otherwise flash for the fetch. */}
       {routines.isPending ? null : routines.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          Couldn't load your routines. Reload the page.
+          {t(
+            "Impossible de charger vos tâches programmées. Rechargez la page.",
+            "Couldn't load your routines. Reload the page.",
+          )}
         </p>
       ) : rows.length === 0 ? (
         <PageEmpty
           action={<NewRoutineButton agentId={agentId} variant="outline" />}
           icon={IconClock}
-          title={agentId ? "No routines for this Bot yet" : "No routines yet"}
+          title={
+            agentId
+              ? t(
+                  "Aucune tâche programmée pour ce collègue IA",
+                  "No routines for this Bot yet",
+                )
+              : t("Aucune tâche programmée pour l'instant", "No routines yet")
+          }
         >
           {agentId
-            ? 'Set one up with New routine, or ask it something like "every weekday at 9, send me…".'
-            : 'Set one up with New routine, or ask a Bot something like "every weekday at 9, send me…".'}
+            ? t(
+                "Créez-en une avec Nouvelle tâche programmée, ou demandez-lui par exemple « chaque jour ouvré à 9 h, envoyez-moi… ».",
+                'Set one up with New routine, or ask it something like "every weekday at 9, send me…".',
+              )
+            : t(
+                "Créez-en une avec Nouvelle tâche programmée, ou demandez à un collègue IA par exemple « chaque jour ouvré à 9 h, envoyez-moi… ».",
+                'Set one up with New routine, or ask a Bot something like "every weekday at 9, send me…".',
+              )}
         </PageEmpty>
       ) : (
         <PageRows>
@@ -343,7 +383,10 @@ export function RoutinesList({
                      * page uses for its per-Bot grant switches.
                      */}
                     <Switch
-                      aria-label={`Enable the routine scheduled ${routine.schedule}`}
+                      aria-label={t(
+                        `Activer la tâche programmée ${routine.schedule}`,
+                        `Enable the routine scheduled ${routine.schedule}`,
+                      )}
                       checked={routine.enabled}
                       disabled={
                         setEnabled.isPending &&
@@ -379,13 +422,13 @@ export function RoutinesList({
                                 />
                               </span>
                             ) : null}
-                            {bot?.name ?? "A Bot"}
+                            {bot?.name ?? t("Un collègue IA", "A Bot")}
                           </Chip>
                         </Link>
                       ) : null}
                       {routine.channel.gone ? (
                         <Chip className="border-destructive/40 text-destructive">
-                          Conversation deleted
+                          {t("Conversation supprimée", "Conversation deleted")}
                         </Chip>
                       ) : (
                         // Where it posts is a place, so the chip goes there.
@@ -394,7 +437,11 @@ export function RoutinesList({
                           to="/channel/$channelId"
                         >
                           <Chip className="text-muted-foreground transition-colors hover:text-foreground">
-                            {routine.channel.title ?? "Untitled conversation"}
+                            {routine.channel.title ??
+                              t(
+                                "Conversation sans titre",
+                                "Untitled conversation",
+                              )}
                           </Chip>
                         </Link>
                       )}
@@ -411,7 +458,9 @@ export function RoutinesList({
                        * takes its place, so the switch's state has a word as well as a position.
                        */}
                       {!routine.enabled ? (
-                        <Chip className="text-muted-foreground">Paused</Chip>
+                        <Chip className="text-muted-foreground">
+                          {t("En pause", "Paused")}
+                        </Chip>
                       ) : new Date(routine.nextRunAt).getTime() <=
                         Date.now() ? (
                         /*
@@ -420,11 +469,14 @@ export function RoutinesList({
                          */
                         <Chip className="text-amber-600 dark:text-amber-500">
                           <span className="size-1.5 animate-pulse rounded-full bg-amber-500" />
-                          Due
+                          {t("À exécuter", "Due")}
                         </Chip>
                       ) : (
                         <Chip className="text-muted-foreground">
-                          Next {relativeTime(routine.nextRunAt)}
+                          {t(
+                            `Prochaine exécution ${relativeTime(routine.nextRunAt)}`,
+                            `Next ${relativeTime(routine.nextRunAt)}`,
+                          )}
                         </Chip>
                       )}
                     </div>
@@ -435,7 +487,10 @@ export function RoutinesList({
                        * on, because a paused routine never runs.
                        */}
                       <Button
-                        aria-label={`Run the routine scheduled ${routine.schedule} now`}
+                        aria-label={t(
+                          `Lancer maintenant la tâche programmée ${routine.schedule}`,
+                          `Run the routine scheduled ${routine.schedule} now`,
+                        )}
                         disabled={
                           !routine.enabled ||
                           (runNow.isPending && runNow.variables === routine.id)
@@ -448,18 +503,27 @@ export function RoutinesList({
                         size="sm"
                         title={
                           routine.enabled
-                            ? "Runs it now, for real. The Bot does the work and posts in the conversation."
-                            : "This routine is paused. Turn it on first."
+                            ? t(
+                                "La lance maintenant, pour de vrai. Le collègue IA fait le travail et publie dans la conversation.",
+                                "Runs it now, for real. The Bot does the work and posts in the conversation.",
+                              )
+                            : t(
+                                "Cette tâche programmée est en pause. Activez-la d'abord.",
+                                "This routine is paused. Turn it on first.",
+                              )
                         }
                         type="button"
                         variant="outline"
                       >
                         <IconPlayerPlay />
-                        Run now
+                        {t("Lancer maintenant", "Run now")}
                       </Button>
                       <Button
                         aria-expanded={historyId === routine.id}
-                        aria-label={`Run history for the routine scheduled ${routine.schedule}`}
+                        aria-label={t(
+                          `Historique des exécutions de la tâche programmée ${routine.schedule}`,
+                          `Run history for the routine scheduled ${routine.schedule}`,
+                        )}
                         onClick={() =>
                           setHistoryId(
                             historyId === routine.id ? null : routine.id,
@@ -470,10 +534,13 @@ export function RoutinesList({
                         variant="ghost"
                       >
                         <IconHistory />
-                        History
+                        {t("Historique", "History")}
                       </Button>
                       <Button
-                        aria-label={`Delete the routine scheduled ${routine.schedule}`}
+                        aria-label={t(
+                          `Supprimer la tâche programmée ${routine.schedule}`,
+                          `Delete the routine scheduled ${routine.schedule}`,
+                        )}
                         onClick={() => {
                           deleteRoutine.reset();
                           setConfirmingId(routine.id);
@@ -483,7 +550,7 @@ export function RoutinesList({
                         variant="ghost"
                       >
                         <IconTrash />
-                        Delete
+                        {t("Supprimer", "Delete")}
                       </Button>
                     </div>
                   </ItemFooter>
@@ -515,9 +582,17 @@ export function RoutinesList({
             UI would otherwise render a nested dialog with no backdrop at all. */}
         <DialogContent overlayClassName="bg-black/20 supports-backdrop-filter:backdrop-blur-sm">
           <DialogHeader>
-            <DialogTitle>Delete "{confirming?.schedule}"?</DialogTitle>
+            <DialogTitle>
+              {t(
+                `Supprimer « ${confirming?.schedule} » ?`,
+                `Delete "${confirming?.schedule}"?`,
+              )}
+            </DialogTitle>
             <DialogDescription>
-              This routine stops for good. You can't undo this.
+              {t(
+                "Cette tâche programmée s'arrête définitivement. Cette action est irréversible.",
+                "This routine stops for good. You can't undo this.",
+              )}
             </DialogDescription>
           </DialogHeader>
           {deleteRoutine.error ? (
@@ -534,7 +609,7 @@ export function RoutinesList({
               type="button"
               variant="outline"
             >
-              Cancel
+              {t("Annuler", "Cancel")}
             </Button>
             <Button
               disabled={deleteRoutine.isPending}
@@ -548,7 +623,9 @@ export function RoutinesList({
               type="button"
               variant="destructive"
             >
-              {deleteRoutine.isPending ? "Deleting…" : "Delete"}
+              {deleteRoutine.isPending
+                ? t("Suppression…", "Deleting…")
+                : t("Supprimer", "Delete")}
             </Button>
           </DialogFooter>
         </DialogContent>

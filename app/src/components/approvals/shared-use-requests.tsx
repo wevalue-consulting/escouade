@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { t } from "@/lib/i18n";
 import {
   decideSharedUseMutationOptions,
   describeApproval,
@@ -21,11 +22,22 @@ import {
 } from "@/lib/plugins/shared-use";
 
 const WHY: Record<SharedUseRequestReason, string> = {
-  refused_call:
+  refused_call: t(
+    "Une action a été bloquée. Ce collègue IA touche plus de personnes que ce qui a été validé.",
     "An action was blocked. This Bot reaches more people than approved.",
-  publish: "Its owner widened who can reach it.",
-  trigger: "Its owner added a trigger that lets outside messages steer it.",
-  grant: "It was given the app's actions.",
+  ),
+  publish: t(
+    "Son propriétaire a élargi les personnes qui peuvent le joindre.",
+    "Its owner widened who can reach it.",
+  ),
+  trigger: t(
+    "Son propriétaire a ajouté un déclencheur qui permet à des messages extérieurs de le diriger.",
+    "Its owner added a trigger that lets outside messages steer it.",
+  ),
+  grant: t(
+    "Il a reçu les actions de l'application.",
+    "It was given the app's actions.",
+  ),
 };
 
 /**
@@ -42,7 +54,9 @@ export function SharedUseRequests() {
   if (!isAdmin || !requests.data?.length) return null;
 
   return (
-    <PageSection title="Shared account requests">
+    <PageSection
+      title={t("Demandes de compte partagé", "Shared account requests")}
+    >
       {decide.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {decide.error.message}
@@ -58,20 +72,24 @@ export function SharedUseRequests() {
               </ItemMedia>
               <ItemContent>
                 <ItemTitle className="line-clamp-none">
-                  {request.botName} wants the shared {request.title} account
+                  {t(
+                    `${request.botName} demande le compte partagé ${request.title}`,
+                    `${request.botName} wants the shared ${request.title} account`,
+                  )}
                 </ItemTitle>
                 <ItemDescription className="line-clamp-none">
                   {WHY[request.reason as SharedUseRequestReason] ??
                     request.reason}
                 </ItemDescription>
                 <p className="text-sm">
-                  Now:{" "}
+                  {t("Actuellement :", "Now:")}{" "}
                   {request.current
                     ? describeApproval(request.current)
-                    : "Not approved"}
+                    : t("Non validé", "Not approved")}
                 </p>
                 <p className="text-sm">
-                  Asked: {describeApproval(request.proposed)}
+                  {t("Demandé :", "Asked:")}{" "}
+                  {describeApproval(request.proposed)}
                 </p>
               </ItemContent>
               <ItemFooter className="justify-start">
@@ -82,7 +100,7 @@ export function SharedUseRequests() {
                   }
                   size="sm"
                 >
-                  Approve
+                  {t("Valider", "Approve")}
                 </Button>
                 <Button
                   disabled={decide.isPending}
@@ -92,7 +110,7 @@ export function SharedUseRequests() {
                   size="sm"
                   variant="outline"
                 >
-                  Decline
+                  {t("Refuser", "Decline")}
                 </Button>
               </ItemFooter>
             </Item>

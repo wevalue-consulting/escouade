@@ -11,6 +11,7 @@ import { type AppAccess, botAppQueryOptions } from "@/lib/app-access/queries";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
 import { type CardPlace, useCarryOn } from "@/lib/copilot/carry-on";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 import { ConnectAppCard } from "./connect-app-card";
 
 /**
@@ -119,14 +120,20 @@ function LiveAppAccessCard({
               {access.state !== "ready"
                 ? refusedSentence(access, prompt, bot, edition)
                 : carried || offer
-                  ? `${name} is ready now.`
+                  ? t(`${name} est prêt.`, `${name} is ready now.`)
                   : prompt.reason !== "access"
-                    ? `${name} is ready now. Ask again and the Bot can use it.`
+                    ? t(
+                        `${name} est prêt. Redemandez, et le collègue IA pourra l'utiliser.`,
+                        `${name} is ready now. Ask again and the Bot can use it.`,
+                      )
                     : refusedSentence(access, prompt, bot, edition)}
             </p>
           ) : (
             <p className="text-muted-foreground text-sm" role="alert">
-              {name}'s status couldn't be loaded. Try again in a moment.
+              {t(
+                `L'état de ${name} n'a pas pu être chargé. Réessayez dans un instant.`,
+                `${name}'s status couldn't be loaded. Try again in a moment.`,
+              )}
             </p>
           )}
         </div>
@@ -138,7 +145,7 @@ function LiveAppAccessCard({
       ) : offer ? (
         <div className="flex justify-end">
           <Button onClick={offer} size="sm">
-            Continue
+            {t("Continuer", "Continue")}
           </Button>
         </div>
       ) : null}
@@ -195,6 +202,9 @@ function refusedSentence(
     prompt.reason === "shared" &&
     !access.requestKind
   )
-    return `Your organisation's ${access.displayName} account needs reconnecting. Only an admin can reconnect it.`;
+    return t(
+      `Le compte ${access.displayName} de votre organisation doit être reconnecté. Seul l'administrateur peut le reconnecter.`,
+      `Your organisation's ${access.displayName} account needs reconnecting. Only an admin can reconnect it.`,
+    );
   return appAccessSentence(access, bot, edition);
 }

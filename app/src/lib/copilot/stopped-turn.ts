@@ -1,5 +1,6 @@
 import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
 import { useEffect, useState } from "react";
+import { t } from "@/lib/i18n";
 
 /**
  * Why the last turn ended without an answer, for a surface that has to say so itself.
@@ -31,7 +32,13 @@ export function stoppedReason(reported: unknown): string {
         : "";
   const unreachable = backEndUnreachable(said);
   if (unreachable) return unreachable;
-  return said.trim() || "The Bot stopped without saying why.";
+  return (
+    said.trim() ||
+    t(
+      "Le collègue IA s'est arrêté sans dire pourquoi.",
+      "The Bot stopped without saying why.",
+    )
+  );
 }
 
 /**
@@ -49,8 +56,14 @@ function backEndUnreachable(said: string): string | null {
   if (!match) return null;
   console.warn("OpenBot couldn't reach its backend.", said);
   return match[1] === "run"
-    ? "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot."
-    : "OpenBot couldn't reach its backend. Try again, or quit and reopen OpenBot.";
+    ? t(
+        "Escouade n'a pas pu joindre son serveur : votre message n'a pas été envoyé. Réessayez, ou fermez et rouvrez Escouade.",
+        "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.",
+      )
+    : t(
+        "Escouade n'a pas pu joindre son serveur. Réessayez, ou fermez et rouvrez Escouade.",
+        "OpenBot couldn't reach its backend. Try again, or quit and reopen OpenBot.",
+      );
 }
 
 /**

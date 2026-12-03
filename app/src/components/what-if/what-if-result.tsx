@@ -32,6 +32,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /**
@@ -58,40 +59,43 @@ const ICONS: Record<
 
 /** What the row's detail line is about, by control. */
 const BASIS_WORDS: Record<WhatIfLayerId, string> = {
-  grant: "Not given",
-  app_allowlist: "Setting",
-  capabilities: "Permission",
-  network: "Allowlist",
-  boundaries: "Rule",
-  safety: "Why",
-  approvals: "Rule",
+  grant: t("Non accordé", "Not given"),
+  app_allowlist: t("Réglage", "Setting"),
+  capabilities: t("Autorisation", "Permission"),
+  network: t("Liste autorisée", "Allowlist"),
+  boundaries: t("Règle", "Rule"),
+  safety: t("Pourquoi", "Why"),
+  approvals: t("Règle", "Rule"),
 };
 
 /** The page each control's setting is on, as the sidebar names it. */
 const PAGE_WORDS: Record<NonNullable<WhatIfLayer["page"]>, string> = {
-  "/admin/plugins": "Open Plugins",
-  "/admin/permissions": "Open Permissions",
-  "/admin/computers": "Open Computers",
-  "/admin/boundaries": "Open Boundaries",
-  "/admin/approvals": "Open Approvals",
+  "/admin/plugins": t("Ouvrir Extensions", "Open Plugins"),
+  "/admin/permissions": t("Ouvrir Autorisations", "Open Permissions"),
+  "/admin/computers": t("Ouvrir Ordinateurs", "Open Computers"),
+  "/admin/boundaries": t("Ouvrir Règles d'action", "Open Boundaries"),
+  "/admin/approvals": t("Ouvrir Validations", "Open Approvals"),
 };
 
 const VERDICTS: Record<WhatIfVerdict, { label: string; tone: string }> = {
   allows: {
-    label: "Allows",
+    label: t("Autorise", "Allows"),
     tone: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
   },
-  refuses: { label: "Refuses", tone: "bg-destructive/10 text-destructive" },
+  refuses: {
+    label: t("Refuse", "Refuses"),
+    tone: "bg-destructive/10 text-destructive",
+  },
   asks: {
-    label: "Asks first",
+    label: t("Demande d'abord", "Asks first"),
     tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
   },
   hands_off: {
-    label: "Hands off",
+    label: t("Passe la main", "Hands off"),
     tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
   },
   trial: {
-    label: "Would refuse",
+    label: t("Refuserait", "Would refuse"),
     tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
   },
 };
@@ -114,22 +118,22 @@ export const OUTCOMES: Record<
   }
 > = {
   allowed: {
-    label: "Allowed",
+    label: t("Autorisé", "Allowed"),
     icon: IconCircleCheck,
     tone: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
   },
   refused: {
-    label: "Refused",
+    label: t("Refusé", "Refused"),
     icon: IconBan,
     tone: "bg-destructive/10 text-destructive",
   },
   asks: {
-    label: "Asks first",
+    label: t("Demande d'abord", "Asks first"),
     icon: IconMessageQuestion,
     tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
   },
   hands_off: {
-    label: "Person does it",
+    label: t("L'agent le fait", "Person does it"),
     icon: IconHandStop,
     tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
   },
@@ -176,11 +180,11 @@ function LayerRow({ layer }: { layer: WhatIfLayer }) {
           {layer.title}
           {layer.decides ? (
             <span className="ms-2 whitespace-nowrap font-medium text-foreground text-xs">
-              Decides
+              {t("Décide", "Decides")}
             </span>
           ) : layer.unreached ? (
             <span className="ms-2 whitespace-nowrap font-normal text-muted-foreground text-xs">
-              Not reached
+              {t("Non atteint", "Not reached")}
             </span>
           ) : null}
         </ItemTitle>
@@ -196,7 +200,8 @@ function LayerRow({ layer }: { layer: WhatIfLayer }) {
           {layer.basis ? (
             <span className="[overflow-wrap:anywhere]">
               <span className="font-medium text-foreground/80">
-                {BASIS_WORDS[layer.id]}:
+                {BASIS_WORDS[layer.id]}
+                {t(" :", ":")}
               </span>{" "}
               {layer.basis}
             </span>
@@ -254,7 +259,10 @@ export function WhatIfResultView({
             <ItemTitle className="line-clamp-none">{outcome.label}</ItemTitle>
             <ItemDescription className="line-clamp-none">
               {decider
-                ? `${decider.title} decide${decider.title.endsWith("s") ? "" : "s"}. ${decider.summary}`
+                ? t(
+                    `${decider.title} décide. ${decider.summary}`,
+                    `${decider.title} decide${decider.title.endsWith("s") ? "" : "s"}. ${decider.summary}`,
+                  )
                 : result.headline.replace(/^[^.]*\.\s*/, "")}
             </ItemDescription>
           </ItemContent>
@@ -271,13 +279,21 @@ export function WhatIfResultView({
       <div className="mt-3 flex flex-col gap-1.5 text-muted-foreground text-xs">
         {result.notApplicable.length > 0 ? (
           <p>
-            Doesn't apply to this kind of action:{" "}
+            {t(
+              "Ne s'applique pas à ce type d'action : ",
+              "Doesn't apply to this kind of action: ",
+            )}
             {result.notApplicable.join(", ")}.
           </p>
         ) : null}
         {result.notChecked.length > 0 ? (
           <div>
-            <p>Not checked here, because only a real action shows it:</p>
+            <p>
+              {t(
+                "Non vérifié ici, car seule une action réelle le montre :",
+                "Not checked here, because only a real action shows it:",
+              )}
+            </p>
             <ul className="mt-1 list-disc ps-4">
               {result.notChecked.map((line) => (
                 <li key={line}>{line}</li>

@@ -1,5 +1,6 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { credentialKeys } from "./queries";
 
 export type CredentialInput = {
@@ -16,7 +17,10 @@ export function createCredentialMutationOptions(queryClient: QueryClient) {
       client("/api/admin/credentials", {
         method: "POST",
         body: input,
-        fallback: "Credential operation failed",
+        fallback: t(
+          "L'opération sur l'identifiant a échoué",
+          "Credential operation failed",
+        ),
       }),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: credentialKeys.all }),
@@ -28,7 +32,10 @@ export function revokeCredentialMutationOptions(queryClient: QueryClient) {
     mutationFn: (credentialId: string) =>
       client(`/api/admin/credentials/${credentialId}/revoke`, {
         method: "POST",
-        fallback: "Credential operation failed",
+        fallback: t(
+          "L'opération sur l'identifiant a échoué",
+          "Credential operation failed",
+        ),
       }),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: credentialKeys.all }),
@@ -62,7 +69,10 @@ export async function storeMcpToken(
         plaintext: token.trim(),
         metadata: { server: serverId },
       },
-      fallback: "The token could not be stored.",
+      fallback: t(
+        "Impossible d'enregistrer le jeton.",
+        "The token could not be stored.",
+      ),
     },
   );
   return credential?.id;

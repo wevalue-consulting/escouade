@@ -3,6 +3,7 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import { Skeleton } from "@/components/ui/skeleton";
 import { shownSubtitle } from "@/lib/agents/subtitle";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 
 /**
  * Room for the orb's halo inside the transcript's scroller, which cuts whatever reaches past its
@@ -67,7 +68,9 @@ export function ConversationIntro({
         {personal ? null : (
           <div className="mt-3 flex flex-wrap gap-2">
             <span className="inline-flex h-6.5 items-center rounded-lg bg-muted px-2.5 font-semibold text-[13px] text-muted-foreground">
-              {agent.visibility === "public" ? "Public" : "Private"}
+              {agent.visibility === "public"
+                ? t("Public", "Public")
+                : t("Privé", "Private")}
             </span>
           </div>
         )}

@@ -4,6 +4,7 @@ import { PageShell } from "@/components/layout/page-shell";
 import { SkillFields } from "@/components/skills/skill-fields";
 import { Button } from "@/components/ui/button";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
 import { saveSkillMutationOptions } from "@/lib/plugins/mutations";
 import { emptySkillForm } from "@/lib/skills/form";
@@ -26,13 +27,22 @@ export function NewSkillPage() {
 
   return (
     <PageShell
-      backButton={{ label: "Skills", linkProps: paths.skills() }}
+      backButton={{
+        label: t("Compétences", "Skills"),
+        linkProps: paths.skills(),
+      }}
       description={
         personal
-          ? "Write instructions a Bot follows when you pick the skill from the / menu. Your Bots offer it as soon as you save."
-          : "Write instructions a Bot follows when someone picks the skill from the / menu. After saving, choose which Bots offer it."
+          ? t(
+              "Rédigez les consignes qu'un collègue IA suit quand vous choisissez la compétence dans le menu /. Vos collègues IA la proposent dès l'enregistrement.",
+              "Write instructions a Bot follows when you pick the skill from the / menu. Your Bots offer it as soon as you save.",
+            )
+          : t(
+              "Rédigez les consignes qu'un collègue IA suit quand quelqu'un choisit la compétence dans le menu /. Après l'enregistrement, choisissez les collègues IA qui la proposent.",
+              "Write instructions a Bot follows when someone picks the skill from the / menu. After saving, choose which Bots offer it.",
+            )
       }
-      title="New skill"
+      title={t("Nouvelle compétence", "New skill")}
     >
       <SkillFields
         sections={{
@@ -42,7 +52,7 @@ export function NewSkillPage() {
               render={(props) => <Link {...props} {...paths.skills()} />}
               variant="outline"
             >
-              Cancel
+              {t("Annuler", "Cancel")}
             </Button>
           ),
         }}
@@ -53,7 +63,7 @@ export function NewSkillPage() {
           await saveSkill.mutateAsync({ ...values, global: true });
           await navigate(paths.skill(values.slug.trim()));
         }}
-        submitLabel="Save skill"
+        submitLabel={t("Enregistrer la compétence", "Save skill")}
       />
     </PageShell>
   );

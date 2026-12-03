@@ -1,9 +1,13 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { type ApprovalRuleInput, approvalsKey } from "@/lib/approvals";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { approvalRuleKeys } from "./queries";
 
-const FALLBACK = "The team rules could not be saved.";
+const FALLBACK = t(
+  "Les règles de l'équipe n'ont pas pu être enregistrées.",
+  "The team rules could not be saved.",
+);
 
 /** Where saved rules came from: the sentence the model wrote them from. */
 export type ApprovalRuleAuthoring = { source: "english"; text: string };

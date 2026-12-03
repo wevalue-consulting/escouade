@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import {
   type ControlState,
@@ -26,6 +27,12 @@ type ControlStore = {
 const stores = new Map<string, ControlStore>();
 /** How many reads in a row may fail before input is paused: two, about two seconds. */
 const MISSED_READS_BEFORE_PAUSE = 2;
+
+/** The problem shown while the browser's owner cannot be read; cleared as soon as it can. */
+const RECONNECTING = t(
+  "Reconnexion : impossible de vérifier qui tient le navigateur. La saisie est suspendue.",
+  "Reconnecting: browser ownership could not be checked. Input is paused.",
+);
 
 /** One authoritative poll and mutation gate per visible Bot, shared by chat, sidebar and modal. */
 function createControlStore(computerId: string): ControlStore {
@@ -62,10 +69,10 @@ function createControlStore(computerId: string): ControlStore {
     if (!control && failures < MISSED_READS_BEFORE_PAUSE && snapshot.control)
       return;
     const problem = control
-      ? snapshot.problem?.startsWith("Reconnecting:")
+      ? snapshot.problem === RECONNECTING
         ? null
         : snapshot.problem
-      : "Reconnecting: browser ownership could not be checked. Input is paused.";
+      : RECONNECTING;
     // The same answer as last time changes nothing on screen, so nothing is told. Every view of the
     // computer re-rendered once a second for a state that had not moved.
     if (
@@ -88,8 +95,10 @@ function createControlStore(computerId: string): ControlStore {
     if (action !== "take" && !requestId) {
       publish({
         ...snapshot,
-        problem:
+        problem: t(
+          "Impossible d'identifier la demande de passage de relais. Relancez la connexion.",
           "The handoff request could not be identified. Retry the connection.",
+        ),
       });
       return false;
     }
@@ -113,14 +122,20 @@ function createControlStore(computerId: string): ControlStore {
         busy: false,
         problem: next
           ? null
-          : "Control could not be changed. Check the connection and retry.",
+          : t(
+              "Impossible de changer la main. Vérifiez la connexion et réessayez.",
+              "Control could not be changed. Check the connection and retry.",
+            ),
       });
       return next !== null;
     } catch {
       publish({
         ...snapshot,
         busy: false,
-        problem: "The computer could not be reached. Retry when it reconnects.",
+        problem: t(
+          "Impossible de joindre l'ordinateur. Réessayez quand il sera reconnecté.",
+          "The computer could not be reached. Retry when it reconnects.",
+        ),
       });
       return false;
     } finally {

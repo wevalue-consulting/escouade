@@ -4,6 +4,7 @@ import {
   queryOptions,
 } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { sharedUseKeys } from "@/lib/plugins/shared-use";
 
 export type ResponsibilityRecord = {
@@ -61,7 +62,10 @@ export function responsibilitiesQueryOptions() {
     queryKey: responsibilityKeys.all,
     queryFn: (): Promise<ResponsibilityRecord[]> =>
       client("/api/responsibilities", "responsibilities", {
-        fallback: "Could not load goals",
+        fallback: t(
+          "Impossible de charger les objectifs",
+          "Could not load goals",
+        ),
       }),
     refetchInterval: 10_000,
   });
@@ -71,7 +75,10 @@ export function responsibilityRunsQueryOptions(id: string) {
     queryKey: responsibilityKeys.runs(id),
     queryFn: (): Promise<ResponsibilityRunRecord[]> =>
       client(`/api/responsibilities/${encodeURIComponent(id)}/runs`, "runs", {
-        fallback: "Could not load goal runs",
+        fallback: t(
+          "Impossible de charger les exécutions de l'objectif",
+          "Could not load goal runs",
+        ),
       }),
     refetchInterval: 10_000,
   });
@@ -81,7 +88,10 @@ export function githubBindingsQueryOptions() {
     queryKey: responsibilityKeys.bindings,
     queryFn: (): Promise<GithubBindingRecord[]> =>
       client("/api/responsibilities/sources/github", "bindings", {
-        fallback: "Could not load GitHub event sources",
+        fallback: t(
+          "Impossible de charger les sources d'événements GitHub",
+          "Could not load GitHub event sources",
+        ),
       }),
   });
 }
@@ -99,7 +109,7 @@ export function createResponsibility(input: {
     {
       method: "POST",
       body: input,
-      fallback: "Could not create goal",
+      fallback: t("Impossible de créer l'objectif", "Could not create goal"),
     },
   );
 }
@@ -110,7 +120,10 @@ export function updateResponsibility(
   return client(`/api/responsibilities/${encodeURIComponent(id)}`, {
     method: "PATCH",
     body: patch,
-    fallback: "Could not update goal",
+    fallback: t(
+      "Impossible de mettre à jour l'objectif",
+      "Could not update goal",
+    ),
   });
 }
 export function responsibilityAction(
@@ -119,7 +132,7 @@ export function responsibilityAction(
 ) {
   return client(`/api/responsibilities/${encodeURIComponent(id)}/${action}`, {
     method: "POST",
-    fallback: "Could not change goal",
+    fallback: t("Impossible de modifier l'objectif", "Could not change goal"),
   });
 }
 export function createGithubBinding(repository: string, secret: string) {
@@ -129,14 +142,23 @@ export function createGithubBinding(repository: string, secret: string) {
     {
       method: "POST",
       body: { repository, secret },
-      fallback: "Could not connect GitHub events",
+      fallback: t(
+        "Impossible de connecter les événements GitHub",
+        "Could not connect GitHub events",
+      ),
     },
   );
 }
 export function removeGithubBinding(id: string) {
   return client(
     `/api/responsibilities/sources/github/${encodeURIComponent(id)}`,
-    { method: "DELETE", fallback: "Could not disconnect GitHub events" },
+    {
+      method: "DELETE",
+      fallback: t(
+        "Impossible de déconnecter les événements GitHub",
+        "Could not disconnect GitHub events",
+      ),
+    },
   );
 }
 
@@ -189,7 +211,12 @@ export function triggersQueryOptions(id: string) {
       client(
         `/api/responsibilities/${encodeURIComponent(id)}/triggers`,
         "triggers",
-        { fallback: "Could not load triggers" },
+        {
+          fallback: t(
+            "Impossible de charger les déclencheurs",
+            "Could not load triggers",
+          ),
+        },
       ),
   });
 }
@@ -199,7 +226,14 @@ export async function createTrigger(
 ) {
   const response = await client(
     `/api/responsibilities/${encodeURIComponent(responsibilityId)}/triggers`,
-    { method: "POST", body: input, fallback: "Could not add the trigger" },
+    {
+      method: "POST",
+      body: input,
+      fallback: t(
+        "Impossible d'ajouter le déclencheur",
+        "Could not add the trigger",
+      ),
+    },
   );
   return (await response.json()) as {
     trigger: TriggerRecord;
@@ -213,7 +247,10 @@ export async function setTriggerSecret(triggerId: string, secret?: string) {
     {
       method: "POST",
       body: secret ? { secret } : {},
-      fallback: "Could not change the trigger secret",
+      fallback: t(
+        "Impossible de modifier le secret du déclencheur",
+        "Could not change the trigger secret",
+      ),
     },
   );
   return (await response.json()) as {
@@ -225,13 +262,24 @@ export function revealTriggerSecret(triggerId: string) {
   return client<string>(
     `/api/responsibilities/triggers/${encodeURIComponent(triggerId)}/secret`,
     "secret",
-    { fallback: "Could not read the trigger secret" },
+    {
+      fallback: t(
+        "Impossible de lire le secret du déclencheur",
+        "Could not read the trigger secret",
+      ),
+    },
   );
 }
 export function removeTrigger(triggerId: string) {
   return client(
     `/api/responsibilities/triggers/${encodeURIComponent(triggerId)}`,
-    { method: "DELETE", fallback: "Could not remove the trigger" },
+    {
+      method: "DELETE",
+      fallback: t(
+        "Impossible de supprimer le déclencheur",
+        "Could not remove the trigger",
+      ),
+    },
   );
 }
 
@@ -241,7 +289,10 @@ export function setTriggerEnabled(triggerId: string, enabled: boolean) {
     {
       method: "PUT",
       body: { enabled },
-      fallback: "Could not change the trigger",
+      fallback: t(
+        "Impossible de modifier le déclencheur",
+        "Could not change the trigger",
+      ),
     },
   );
 }

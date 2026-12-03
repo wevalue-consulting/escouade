@@ -19,6 +19,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 
 /** Just longer than the sheet's 200ms exit, so it has finished sliding away before the page changes. */
 const SHEET_CLOSE_MS = 240;
@@ -45,15 +46,21 @@ function BotsPage() {
           variant="ghost"
         >
           <IconPlus />
-          New Bot
+          {t("Nouveau collègue IA", "New Bot")}
         </Button>
       }
       description={
         personal
-          ? "Your Bots for everyday work."
-          : "Manage your Bots and access those shared with you."
+          ? t(
+              "Vos collègues IA pour le travail quotidien.",
+              "Your Bots for everyday work.",
+            )
+          : t(
+              "Gérez vos collègues IA et accédez à ceux partagés avec vous.",
+              "Manage your Bots and access those shared with you.",
+            )
       }
-      title="Bots"
+      title={t("Collègues IA", "Bots")}
     >
       <BotRoster />
       {personal ? <WhatYourBotsKnow /> : null}
@@ -89,16 +96,21 @@ function BotsPage() {
  */
 function WhatYourBotsKnow() {
   return (
-    <PageSection title="What your Bots know">
+    <PageSection
+      title={t("Ce que savent vos collègues IA", "What your Bots know")}
+    >
       <PageRows>
         <Item render={<Link to="/capabilities/skills" />} size="sm">
           <ItemMedia variant="icon">
             <IconBook />
           </ItemMedia>
           <ItemContent>
-            <ItemTitle>Skills</ItemTitle>
+            <ItemTitle>{t("Compétences", "Skills")}</ItemTitle>
             <ItemDescription>
-              Step-by-step instructions you wrote or your Bots learned.
+              {t(
+                "Des instructions pas à pas que vous avez écrites ou que vos collègues IA ont apprises.",
+                "Step-by-step instructions you wrote or your Bots learned.",
+              )}
             </ItemDescription>
           </ItemContent>
           <ItemActions>

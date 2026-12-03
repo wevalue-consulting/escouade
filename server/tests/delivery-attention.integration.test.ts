@@ -9,6 +9,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import { notificationDestination } from "../../mobile/src/links";
 import {
   configureBotLifecycle,
   createBotLifecycleStore,
@@ -48,7 +49,6 @@ import type { AttentionPing } from "../src/proactive/contracts";
 import { createProactiveStore } from "../src/proactive/store";
 import type { ProactiveSetting } from "../src/proactive/types";
 import { createWorkQueue } from "../src/work/queue";
-import { notificationDestination } from "../../mobile/src/links";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /*

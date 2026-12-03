@@ -1,6 +1,7 @@
 import { IconChevronDown, IconLoader2 } from "@tabler/icons-react";
 import { IconWaveform } from "@/components/icons/waveform";
 import { Button } from "@/components/ui/button";
+import { t } from "@/lib/i18n";
 import {
   saveVoiceSession,
   type VoiceChatEntry,
@@ -21,10 +22,15 @@ export function VoiceChatCard({ call }: { call: VoiceChatEntry }) {
       <details className="group">
         <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
           <IconWaveform className="size-3.5" />
-          <span className="flex-1 font-medium">Voice chat</span>
+          <span className="flex-1 font-medium">
+            {t("Conversation vocale", "Voice chat")}
+          </span>
           {saving && (
             <IconLoader2
-              aria-label="Saving voice chat"
+              aria-label={t(
+                "Enregistrement de la conversation vocale",
+                "Saving voice chat",
+              )}
               className="size-3 motion-safe:animate-spin"
             />
           )}
@@ -35,7 +41,9 @@ export function VoiceChatCard({ call }: { call: VoiceChatEntry }) {
           {call.transcript.map((entry) => (
             <div key={entry.id}>
               <p className="mb-0.5 text-xs font-medium text-muted-foreground">
-                {entry.role === "user" ? "You" : "Bot"}
+                {entry.role === "user"
+                  ? t("Vous", "You")
+                  : t("Collègue IA", "Bot")}
               </p>
               <p className="whitespace-pre-wrap text-sm leading-relaxed">
                 {entry.text}
@@ -47,22 +55,37 @@ export function VoiceChatCard({ call }: { call: VoiceChatEntry }) {
       <p className="mt-1 text-sm leading-snug" aria-live="polite">
         {call.summary ??
           (saving
-            ? "Saving your conversation and preparing a summary…"
+            ? t(
+                "Enregistrement de votre conversation et préparation d'un résumé…",
+                "Saving your conversation and preparing a summary…",
+              )
             : unsaved
-              ? "Couldn’t confirm this voice chat was saved."
-              : "Transcript saved. A summary couldn’t be generated.")}
+              ? t(
+                  "Impossible de confirmer l'enregistrement de cette conversation vocale.",
+                  "Couldn’t confirm this voice chat was saved.",
+                )
+              : t(
+                  "Transcription enregistrée. Le résumé n'a pas pu être produit.",
+                  "Transcript saved. A summary couldn’t be generated.",
+                ))}
       </p>
       {(unsaved || (!saving && call.summaryStatus === "failed")) && (
         <div className="mt-2 flex items-center justify-between gap-2">
           <span className="text-xs text-muted-foreground">
-            {call.saveError ?? "You can still expand the transcript."}
+            {call.saveError ??
+              t(
+                "Vous pouvez toujours déplier la transcription.",
+                "You can still expand the transcript.",
+              )}
           </span>
           <Button
             size="xs"
             variant="ghost"
             onClick={() => saveVoiceSession(voiceSessionInput(call))}
           >
-            {unsaved ? "Retry save" : "Retry summary"}
+            {unsaved
+              ? t("Réessayer l'enregistrement", "Retry save")
+              : t("Réessayer le résumé", "Retry summary")}
           </Button>
         </div>
       )}

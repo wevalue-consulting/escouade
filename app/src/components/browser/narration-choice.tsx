@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { t } from "@/lib/i18n";
 import {
   saveUserPreferencesMutationOptions,
   userPreferencesQueryOptions,
@@ -101,29 +102,40 @@ export function NarrationChoiceDialog({
     <Dialog onOpenChange={(next) => (next ? null : onClose())} open={open}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Narrate while you record?</DialogTitle>
+          <DialogTitle>
+            {t(
+              "Commenter à voix haute pendant l'enregistrement ?",
+              "Narrate while you record?",
+            )}
+          </DialogTitle>
           <DialogDescription>
-            Talk through the task as you do it, and the recording keeps what you
-            say as text, so your Bots learn why you did each step.
+            {t(
+              "Expliquez la tâche à voix haute pendant que vous la faites : l'enregistrement garde vos paroles sous forme de texte, et vos collègues IA apprennent pourquoi vous avez fait chaque étape.",
+              "Talk through the task as you do it, and the recording keeps what you say as text, so your Bots learn why you did each step.",
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 text-muted-foreground text-sm">
           <p>
-            Your browser turns your speech into text on your own computer. Your
-            voice never leaves it, and no recording of it is kept.
+            {t(
+              "Votre navigateur transforme votre voix en texte sur votre propre ordinateur. Votre voix n'en sort jamais, et aucun enregistrement n'en est conservé.",
+              "Your browser turns your speech into text on your own computer. Your voice never leaves it, and no recording of it is kept.",
+            )}
           </p>
           <p className="mt-2">
-            OpenBot keeps your answer for every recording. You can change it any
-            time with the Narration switch on this page.
+            {t(
+              "Escouade garde votre réponse pour tous les enregistrements. Vous pouvez la changer à tout moment avec l'interrupteur « Commentaire vocal » de cette page.",
+              "OpenBot keeps your answer for every recording. You can change it any time with the Narration switch on this page.",
+            )}
           </p>
         </DialogBody>
         <DialogFooter className="mt-4">
           <Button onClick={() => onAnswer(false)} size="sm" variant="outline">
-            Record without narration
+            {t("Enregistrer sans commentaire", "Record without narration")}
           </Button>
           <Button onClick={() => onAnswer(true)} size="sm">
             <IconMicrophone data-icon="inline-start" />
-            Record with narration
+            {t("Enregistrer avec commentaire", "Record with narration")}
           </Button>
         </DialogFooter>
       </DialogContent>

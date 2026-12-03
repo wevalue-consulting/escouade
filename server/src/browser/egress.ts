@@ -28,8 +28,8 @@ export function personBrowserEgressPolicy(input: {
   allowPrivateHosts: boolean;
   /** This OpenBot's addresses (its public URL and its app's). */
   openbotUrls: readonly (string | undefined)[];
-  /** INTELLIGENCE_GATEWAY_WS_URL. */
-  gatewayUrl: string;
+  /** INTELLIGENCE_GATEWAY_WS_URL ; absent sans Intelligence (THREAD_STORE=postgres). */
+  gatewayUrl?: string;
 }): EgressPolicy {
   if (input.native || input.allowPrivateHosts)
     return { mode: "allow_all", rules: [] };
@@ -51,8 +51,8 @@ export function personBrowserEgressPolicy(input: {
 export function recorderOriginRules(input: {
   /** This OpenBot's addresses (its public URL and its app's). */
   openbotUrls: readonly (string | undefined)[];
-  /** INTELLIGENCE_GATEWAY_WS_URL. */
-  gatewayUrl: string;
+  /** INTELLIGENCE_GATEWAY_WS_URL ; absent sans Intelligence (THREAD_STORE=postgres). */
+  gatewayUrl?: string;
 }): EgressRule[] {
   return uniqueRules(
     [...input.openbotUrls, input.gatewayUrl].flatMap((raw) => {

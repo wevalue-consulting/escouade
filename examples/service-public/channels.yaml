@@ -1,0 +1,21 @@
+channels:
+  - id: general-assistant
+    name: Assistant général
+    description: Demander de l'aide pour le travail de tous les jours.
+    permitted_agents: [general-assistant]
+    allowed_groups: [all]
+  - id: courrier
+    name: Courrier
+    description: Préparer les réponses aux courriers et les transmettre pour validation.
+    permitted_agents: [courrier]
+    allowed_groups: [all]
+  - id: subventions
+    name: Subventions
+    description: Tenir le suivi des dossiers de subvention.
+    permitted_agents: [subventions]
+    allowed_groups: [all]
+  - id: company-knowledge
+    name: Documentation interne
+    description: Trouver des réponses dans les documents de l'administration.
+    permitted_agents: [knowledge, veille]
+    allowed_groups: [all]

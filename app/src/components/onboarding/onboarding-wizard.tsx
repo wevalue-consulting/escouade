@@ -1,5 +1,6 @@
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { t } from "@/lib/i18n";
 import { OnboardingFrame, StepTitle } from "./onboarding-frame";
 
 /**
@@ -252,7 +253,7 @@ export function OnboardingWizard({
             step?.primaryHidden
               ? undefined
               : {
-                  label: step?.primaryLabel ?? "Continue",
+                  label: step?.primaryLabel ?? t("Continuer", "Continue"),
                   disabled:
                     step?.primaryDisabled === true ||
                     step?.primaryPending === true,

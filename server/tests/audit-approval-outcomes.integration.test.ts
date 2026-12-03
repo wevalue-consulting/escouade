@@ -16,11 +16,11 @@ import {
   parseApprovalContinuation,
   withApprovalContext,
 } from "../src/approvals/types";
-import type { AppVariables } from "../src/auth/guards";
 import { createAuditStore } from "../src/audit";
+import type { AppVariables } from "../src/auth/guards";
+import { dataFunction } from "../src/components/functions";
 import { botSeat } from "../src/computer/computer-key";
 import { createComputerGateway } from "../src/computer/gateway";
-import { dataFunction } from "../src/components/functions";
 import { createHeadlessComputerTools } from "../src/computer/headless-tools";
 import { dryRunAgainstHistory } from "../src/computer/policy-dry-run";
 import { createCredentialStore } from "../src/credentials";
@@ -33,8 +33,8 @@ import {
   pluginGrants,
 } from "../src/db/schema";
 import { users } from "../src/db/schema/core";
-import { createPluginStore } from "../src/plugins/store";
 import { workItems } from "../src/db/schema/work";
+import { createPluginStore } from "../src/plugins/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /**

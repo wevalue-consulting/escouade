@@ -8,6 +8,7 @@ import {
 } from "@openbot/shared/approval-outcomes";
 import type { DecisionToolName } from "@openbot/shared/decision-tools";
 import { useEffect } from "react";
+import { t } from "@/lib/i18n";
 import type { ToolOutcome } from "./call";
 import { followView, latestView } from "./panel-view";
 
@@ -638,7 +639,9 @@ export function outputOf(result: ToolOutcome): string {
         // A trailing slash for a folder, the way a terminal marks one, so a listing of a workspace
         // full of folders does not read as a list of extensionless files.
         if (kind === "folder") return `${label}/`;
-        return typeof bytes === "number" ? `${label}  ${bytes} bytes` : label;
+        return typeof bytes === "number"
+          ? t(`${label}  ${bytes} octets`, `${label}  ${bytes} bytes`)
+          : label;
       })
       .join("\n");
   }
@@ -688,13 +691,19 @@ export function detailsOf(
         result.ok === false || result.doneByPerson === true
           ? outputOf(result)
           : typeof result.bytes === "number"
-            ? `${result.bytes} bytes${args.append === true ? ", appended" : ""}`
+            ? t(
+                `${result.bytes} octets${args.append === true ? ", ajoutés" : ""}`,
+                `${result.bytes} bytes${args.append === true ? ", appended" : ""}`,
+              )
             : "",
       ...notTheBot,
     };
   return {
     kind,
-    subject: kind === "list_files" ? path || "the workspace" : path,
+    subject:
+      kind === "list_files"
+        ? path || t("l'espace de travail", "the workspace")
+        : path,
     output: outputOf(result),
     ...notTheBot,
   };

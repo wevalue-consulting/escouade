@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 /**
  * How much one person may say, in characters.
@@ -22,7 +23,10 @@ export function instructionsQueryOptions() {
     queryKey: settingsKeys.instructions(),
     queryFn: async (): Promise<string> =>
       client("/api/settings/instructions", "instructions", {
-        fallback: "Could not load your standing instructions",
+        fallback: t(
+          "Impossible de charger vos consignes permanentes",
+          "Could not load your standing instructions",
+        ),
       }),
   });
 }

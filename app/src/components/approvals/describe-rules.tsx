@@ -31,6 +31,7 @@ import type {
 } from "@/lib/approval-rules/queries";
 import type { RuleRowProblem } from "@/lib/approval-rules/translate";
 import { type ApprovalRuleInput, BEHAVIOUR_LABELS } from "@/lib/approvals";
+import { plural, t } from "@/lib/i18n";
 import { LabelSelect } from "./rules";
 
 /** More than this is not one description's worth; the server refuses it too. */
@@ -51,11 +52,19 @@ const FIELDS: {
 }[] = [
   {
     key: "toolRef",
-    label: "Tool or app",
+    label: t("Outil ou application", "Tool or app"),
     placeholder: "composio-gmail/*, computer_click, host/*",
   },
-  { key: "effect", label: "Kind of action", placeholder: "*, write, read" },
-  { key: "scope", label: "Target", placeholder: "*, an app, a site" },
+  {
+    key: "effect",
+    label: t("Type d'action", "Kind of action"),
+    placeholder: "*, write, read",
+  },
+  {
+    key: "scope",
+    label: t("Cible", "Target"),
+    placeholder: t("*, une application, un site", "*, an app, a site"),
+  },
 ];
 
 /**
@@ -66,9 +75,12 @@ function botLabels(
   bots: readonly AgentProfile[] | undefined,
   current: string,
 ): Record<string, string> {
-  const labels: Record<string, string> = { "*": "Every Bot" };
+  const labels: Record<string, string> = {
+    "*": t("Tous les collègues IA", "Every Bot"),
+  };
   for (const bot of bots ?? []) labels[bot.id] = bot.name;
-  if (!(current in labels)) labels[current] = current || "No Bot";
+  if (!(current in labels))
+    labels[current] = current || t("Aucun collègue IA", "No Bot");
   return labels;
 }
 
@@ -93,9 +105,12 @@ export function RuleRowsEditor({
     );
   return (
     <Field>
-      <FieldLabel>Rules</FieldLabel>
+      <FieldLabel>{t("Règles", "Rules")}</FieldLabel>
       <FieldDescription>
-        Use * to match anything. Change any rule before you save.
+        {t(
+          "Utilisez * pour désigner n'importe quoi. Modifiez les règles avant d'enregistrer.",
+          "Use * to match anything. Change any rule before you save.",
+        )}
       </FieldDescription>
       <div className="flex flex-col gap-4">
         {rules.map((rule, index) => {
@@ -113,10 +128,13 @@ export function RuleRowsEditor({
               <FieldSet className="gap-3">
                 <div className="flex items-center justify-between gap-2">
                   <FieldLegend className="mb-0" variant="label">
-                    Rule {row}
+                    {t(`Règle ${row}`, `Rule ${row}`)}
                   </FieldLegend>
                   <Button
-                    aria-label={`Remove rule ${row}`}
+                    aria-label={t(
+                      `Retirer la règle ${row}`,
+                      `Remove rule ${row}`,
+                    )}
                     onClick={() =>
                       onChange(rules.filter((_, at) => at !== index))
                     }
@@ -159,7 +177,9 @@ export function RuleRowsEditor({
                     );
                   })}
                   <Field>
-                    <FieldLabel htmlFor={`${id}-botId`}>Bot</FieldLabel>
+                    <FieldLabel htmlFor={`${id}-botId`}>
+                      {t("Collègue IA", "Bot")}
+                    </FieldLabel>
                     <LabelSelect
                       id={`${id}-botId`}
                       labels={botLabels(bots.data, rule.botId)}
@@ -174,7 +194,7 @@ export function RuleRowsEditor({
                   </Field>
                   <Field>
                     <FieldLabel htmlFor={`${id}-behaviour`}>
-                      Behaviour
+                      {t("Comportement", "Behaviour")}
                     </FieldLabel>
                     <LabelSelect
                       id={`${id}-behaviour`}
@@ -198,7 +218,7 @@ export function RuleRowsEditor({
             variant="outline"
           >
             <IconPlus />
-            Add a rule
+            {t("Ajouter une règle", "Add a rule")}
           </Button>
         </div>
       ) : null}
@@ -206,23 +226,55 @@ export function RuleRowsEditor({
   );
 }
 
-const plural = (count: number, one: string, many = `${one}s`) =>
-  `${count} ${count === 1 ? one : many}`;
+/** "3 asks" in English, "3 demandes" in French: the count, then the word agreed with it. */
+const counted = (
+  count: number,
+  frOne: string,
+  frMany: string,
+  enOne: string,
+  enMany = `${enOne}s`,
+) => `${count} ${plural(count, frOne, frMany, enOne, enMany)}`;
 
 /**
  * The backtest's answer in one sentence: "Would have changed 4 decisions: removes 4 asks, of which 1
  * a person had denied; adds 0 asks." Safety requirements and auto-review are never counted.
  */
 export function backtestHeadline(report: ApprovalBacktest): string {
-  if (report.changed === 0) return "Would have changed no decisions.";
+  if (report.changed === 0)
+    return t(
+      "Aucune décision n'aurait changé.",
+      "Would have changed no decisions.",
+    );
+  const asks = (count: number) => counted(count, "demande", "demandes", "ask");
   const removed =
     report.removedAsks > 0
-      ? `removes ${plural(report.removedAsks, "ask")}, of which ${report.removedDenied} a person had denied`
-      : `removes ${plural(report.removedAsks, "ask")}`;
+      ? t(
+          `retire ${asks(report.removedAsks)}, dont ${report.removedDenied} qu'une personne avait refusées`,
+          `removes ${asks(report.removedAsks)}, of which ${report.removedDenied} a person had denied`,
+        )
+      : t(
+          `retire ${asks(report.removedAsks)}`,
+          `removes ${asks(report.removedAsks)}`,
+        );
   const moved = report.changed - report.removedAsks - report.addedAsks;
-  return `Would have changed ${plural(report.changed, "decision")}: ${removed}; adds ${plural(report.addedAsks, "ask")}.${
-    moved > 0 ? ` ${moved} more would move between asking and handing off.` : ""
-  }`;
+  const decisions = counted(
+    report.changed,
+    "décision",
+    "décisions",
+    "decision",
+  );
+  return t(
+    `Aurait changé ${decisions} : ${removed} ; ajoute ${asks(report.addedAsks)}.${
+      moved > 0
+        ? ` ${moved} autres passeraient de la demande au passage de relais, ou l'inverse.`
+        : ""
+    }`,
+    `Would have changed ${decisions}: ${removed}; adds ${asks(report.addedAsks)}.${
+      moved > 0
+        ? ` ${moved} more would move between asking and handing off.`
+        : ""
+    }`,
+  );
 }
 
 /**
@@ -234,15 +286,30 @@ export function replayWords(
   asksMore: boolean,
 ): string {
   return [
-    `Replayed over the last ${plural(report.scanned, "action")} OpenBot checked.`,
+    t(
+      `Rejoué sur ${plural(report.scanned, "la dernière action vérifiée", `les ${report.scanned} dernières actions vérifiées`)} par Escouade.`,
+      `Replayed over the last ${report.scanned} ${report.scanned === 1 ? "action" : "actions"} OpenBot checked.`,
+    ),
     report.matched === 0
-      ? "These rules are about none of them."
-      : `These rules are about ${report.matched} of them.`,
+      ? t(
+          "Ces règles ne concernent aucune d'entre elles.",
+          "These rules are about none of them.",
+        )
+      : t(
+          `Ces règles en concernent ${report.matched}.`,
+          `These rules are about ${report.matched} of them.`,
+        ),
     report.fixed > 0
-      ? `${report.fixed} ${report.fixed === 1 ? "was" : "were"} decided by a safety requirement, auto-review or a task, which rules don't change.`
+      ? t(
+          `${report.fixed} ${plural(report.fixed, "a été décidée", "ont été décidées")} par une exigence de sécurité, la relecture automatique ou une tâche, que les règles ne changent pas.`,
+          `${report.fixed} ${report.fixed === 1 ? "was" : "were"} decided by a safety requirement, auto-review or a task, which rules don't change.`,
+        )
       : null,
     asksMore
-      ? "Actions that ran with nothing to check aren't recorded, so a new ask can reach further than this shows."
+      ? t(
+          "Les actions qui se sont faites sans rien à vérifier ne sont pas enregistrées : une nouvelle demande peut aller plus loin que ce qui est montré ici.",
+          "Actions that ran with nothing to check aren't recorded, so a new ask can reach further than this shows.",
+        )
       : null,
   ]
     .filter(Boolean)
@@ -251,19 +318,34 @@ export function replayWords(
 
 /** What the person said when they were asked, in their words. */
 const ANSWERS: Record<NonNullable<BacktestChange["person"]>, string> = {
-  allow_once: "A person allowed it once.",
-  allow_conversation: "A person allowed it for that conversation.",
-  allow_always: "A person always allowed it.",
-  deny: "A person denied it.",
-  handled: "A person did it themselves.",
-  waiting: "Still waiting for a person.",
-  withdrawn: "Withdrawn without an answer.",
+  allow_once: t(
+    "Une personne l'a autorisée une fois.",
+    "A person allowed it once.",
+  ),
+  allow_conversation: t(
+    "Une personne l'a autorisée pour cette conversation.",
+    "A person allowed it for that conversation.",
+  ),
+  allow_always: t(
+    "Une personne l'a toujours autorisée.",
+    "A person always allowed it.",
+  ),
+  deny: t("Une personne l'a refusée.", "A person denied it."),
+  handled: t(
+    "Une personne l'a faite elle-même.",
+    "A person did it themselves.",
+  ),
+  waiting: t(
+    "Toujours en attente d'une personne.",
+    "Still waiting for a person.",
+  ),
+  withdrawn: t("Retirée sans réponse.", "Withdrawn without an answer."),
 };
 
 const WOULD: Record<string, string> = {
-  allow: "Wouldn't ask",
-  ask: "Would ask",
-  hand_off: "Would hand off",
+  allow: t("Ne demanderait pas", "Wouldn't ask"),
+  ask: t("Demanderait", "Would ask"),
+  hand_off: t("Passerait le relais", "Would hand off"),
 };
 
 /** The approval row a change was replayed from, so Audit's own cells draw it. */
@@ -291,14 +373,32 @@ function auditRowOf(change: BacktestChange): AuditEvent {
 /** Where an action acted, by its tool: an app, a computer, a folder, another Bot. */
 export function mediaOf(toolRef: string): ReplayRow["media"] {
   if (toolRef.startsWith("computer_"))
-    return { icon: <IconDeviceDesktop />, label: "Computer action" };
+    return {
+      icon: <IconDeviceDesktop />,
+      label: t("Action sur l'ordinateur", "Computer action"),
+    };
   if (toolRef.startsWith("host/"))
-    return { icon: <IconFolder />, label: "Folder on a computer" };
+    return {
+      icon: <IconFolder />,
+      label: t("Dossier sur un ordinateur", "Folder on a computer"),
+    };
   if (toolRef.startsWith("bot/"))
-    return { icon: <IconUsers />, label: "Work handed to another Bot" };
+    return {
+      icon: <IconUsers />,
+      label: t(
+        "Travail confié à un autre collègue IA",
+        "Work handed to another Bot",
+      ),
+    };
   if (toolRef.startsWith("openbot/"))
-    return { icon: <IconLock />, label: "Private information" };
-  return { icon: <IconPlug />, label: "App call" };
+    return {
+      icon: <IconLock />,
+      label: t("Informations privées", "Private information"),
+    };
+  return {
+    icon: <IconPlug />,
+    label: t("Appel à une application", "App call"),
+  };
 }
 
 function replayRowOf(change: BacktestChange): ReplayRow {
@@ -308,7 +408,9 @@ function replayRowOf(change: BacktestChange): ReplayRow {
     id: change.id,
     event: auditRowOf(change),
     media: mediaOf(change.toolRef),
-    verdict: fixed ? "Unchanged" : (WOULD[change.would] ?? change.would),
+    verdict: fixed
+      ? t("Inchangée", "Unchanged")
+      : (WOULD[change.would] ?? change.would),
     verdictClassName: fixed
       ? "text-muted-foreground"
       : change.change === "removes_ask"
@@ -336,15 +438,19 @@ export function RulesBacktest({
   if (preview.isPending) return null;
   return (
     <Field aria-labelledby="rules-backtest" aria-live="polite">
-      <FieldLabel id="rules-backtest">On recent activity</FieldLabel>
+      <FieldLabel id="rules-backtest">
+        {t("Sur l'activité récente", "On recent activity")}
+      </FieldLabel>
       {preview.error ? (
         <p className="text-destructive text-sm" role="alert">
           {preview.error.message}
         </p>
       ) : preview.data.report.scanned === 0 ? (
         <FieldDescription>
-          No checked actions to test against yet. You'll see what these rules
-          change once Bots have acted.
+          {t(
+            "Aucune action vérifiée sur laquelle tester pour l'instant. Vous verrez ce que ces règles changent une fois que des collègues IA auront agi.",
+            "No checked actions to test against yet. You'll see what these rules change once Bots have acted.",
+          )}
         </FieldDescription>
       ) : (
         <div className="flex flex-col gap-3">

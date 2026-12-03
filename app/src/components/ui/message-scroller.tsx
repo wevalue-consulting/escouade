@@ -7,6 +7,7 @@ import {
 import { IconArrowDown } from "@tabler/icons-react";
 import type * as React from "react";
 import { Button } from "@/components/ui/button";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 function MessageScrollerProvider(
@@ -113,7 +114,9 @@ function MessageScrollerButton({
         <>
           <IconArrowDown />
           <span className="sr-only">
-            {direction === "end" ? "Scroll to end" : "Scroll to start"}
+            {direction === "end"
+              ? t("Aller à la fin", "Scroll to end")
+              : t("Aller au début", "Scroll to start")}
           </span>
         </>
       )}

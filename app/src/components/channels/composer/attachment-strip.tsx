@@ -2,6 +2,7 @@ import { IconFile, IconX } from "@tabler/icons-react";
 import { motion, useReducedMotion } from "motion/react";
 
 import { Skeleton } from "@/components/ui/skeleton";
+import { t } from "@/lib/i18n";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { Collapse } from "./collapse";
 
@@ -84,7 +85,7 @@ export function AttachmentStrip({
     <Collapse open={occupied}>
       <ul
         aria-hidden={!occupied}
-        aria-label="Attachments"
+        aria-label={t("Pièces jointes", "Attachments")}
         className="flex flex-wrap items-start gap-2 pb-3"
       >
         {images.map((image) => (
@@ -100,19 +101,22 @@ export function AttachmentStrip({
                * region, and a paste of eight images would interrupt eight times to say so.
                */
               <Skeleton
-                aria-label={`${image.alt ?? "Attachment"}, uploading`}
+                aria-label={t(
+                  `${image.alt ?? "Pièce jointe"}, envoi en cours`,
+                  `${image.alt ?? "Attachment"}, uploading`,
+                )}
                 className="size-20 rounded-xl"
                 role="img"
               />
             ) : (
               <img
-                alt={image.alt ?? "Attachment"}
+                alt={image.alt ?? t("Pièce jointe", "Attachment")}
                 className="size-20 rounded-xl border border-border object-cover"
                 src={image.url}
               />
             )}
             <RemoveButton
-              name={image.alt ?? "attachment"}
+              name={image.alt ?? t("la pièce jointe", "attachment")}
               onRemove={() => onRemove(image.id)}
             />
           </Staged>
@@ -138,7 +142,9 @@ export function AttachmentStrip({
                 {file.name}
               </p>
               {file.loading ? (
-                <p className="text-muted-foreground text-xs">Uploading…</p>
+                <p className="text-muted-foreground text-xs">
+                  {t("Envoi en cours…", "Uploading…")}
+                </p>
               ) : file.size === undefined ? null : (
                 /*
                  * ON THE SIZE LINE, NOT UNDER IT, AND THAT IS A LAYOUT CONSTRAINT RATHER THAN A
@@ -157,12 +163,17 @@ export function AttachmentStrip({
                   className="truncate text-muted-foreground text-xs"
                   title={
                     file.mayTruncate === true
-                      ? "The Bot reads only the first 120,000 characters of this file."
+                      ? t(
+                          "Le collègue IA ne lit que les 120 000 premiers caractères de ce fichier.",
+                          "The Bot reads only the first 120,000 characters of this file.",
+                        )
                       : undefined
                   }
                 >
                   {formatBytes(file.size)}
-                  {file.mayTruncate === true ? " · may be cut" : null}
+                  {file.mayTruncate === true
+                    ? t(" · peut être tronqué", " · may be cut")
+                    : null}
                 </p>
               )}
             </div>
@@ -225,7 +236,7 @@ function RemoveButton({
 }) {
   return (
     <button
-      aria-label={`Remove ${name}`}
+      aria-label={t(`Retirer ${name}`, `Remove ${name}`)}
       className="absolute top-1 right-1 grid size-5 place-items-center rounded-full border border-border bg-background/90 text-muted-foreground shadow-sm transition-colors hover:text-foreground"
       onClick={onRemove}
       type="button"
@@ -241,7 +252,9 @@ function RemoveButton({
  * file tells the reader less than "98KB" does.
  */
 function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes}B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)}KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
+  if (bytes < 1024) return t(`${bytes} o`, `${bytes}B`);
+  if (bytes < 1024 * 1024)
+    return t(`${Math.round(bytes / 1024)} Ko`, `${Math.round(bytes / 1024)}KB`);
+  const mb = (bytes / (1024 * 1024)).toFixed(1);
+  return t(`${mb.replace(".", ",")} Mo`, `${mb}MB`);
 }

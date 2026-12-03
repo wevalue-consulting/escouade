@@ -18,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { plural, t } from "@/lib/i18n";
 import { skillTitle } from "@/lib/learning/display";
 
 /** What one Insight was learned from: the messages a conversation was cited for, or a recording. */
@@ -25,7 +26,10 @@ function EvidenceList({ evidence }: { evidence: LearningEvidence[] | null }) {
   if (evidence === null)
     return (
       <p className="text-muted-foreground text-sm">
-        Couldn't load the evidence for this.
+        {t(
+          "Les éléments à l'appui n'ont pas pu être chargés.",
+          "Couldn't load the evidence for this.",
+        )}
       </p>
     );
   return (
@@ -38,17 +42,19 @@ function EvidenceList({ evidence }: { evidence: LearningEvidence[] | null }) {
           {entry.kind === "conversation" ? (
             <>
               <p className="font-medium">
-                {entry.title ?? "A conversation"}
-                {entry.available ? "" : " (no longer available)"}
+                {entry.title ?? t("Une conversation", "A conversation")}
+                {entry.available
+                  ? ""
+                  : t(" (n'est plus disponible)", " (no longer available)")}
               </p>
               {entry.messages.map((message) => (
                 <p className="text-pretty" key={message.id}>
                   <span className="text-muted-foreground">
                     {message.role === "user"
-                      ? "Person: "
+                      ? t("Agent : ", "Person: ")
                       : message.role === "assistant"
-                        ? "Bot: "
-                        : "Tool: "}
+                        ? t("Collègue IA : ", "Bot: ")
+                        : t("Outil : ", "Tool: ")}
                   </span>
                   {message.content}
                 </p>
@@ -57,12 +63,17 @@ function EvidenceList({ evidence }: { evidence: LearningEvidence[] | null }) {
           ) : (
             <>
               <p className="font-medium">
-                {entry.title ?? "A recording"}
-                {entry.available ? "" : " (no longer available)"}
+                {entry.title ?? t("Un enregistrement", "A recording")}
+                {entry.available
+                  ? ""
+                  : t(" (n'est plus disponible)", " (no longer available)")}
               </p>
               <p className="text-pretty">
                 {entry.events.join(", ") ||
-                  `${entry.eventCount} ${entry.eventCount === 1 ? "step" : "steps"}`}
+                  t(
+                    `${entry.eventCount} ${plural(entry.eventCount, "étape", "étapes")}`,
+                    `${entry.eventCount} ${entry.eventCount === 1 ? "step" : "steps"}`,
+                  )}
               </p>
             </>
           )}
@@ -83,7 +94,10 @@ export function ProposalDialog<TKey extends QueryKey>({
   deciding,
   decided,
   error,
-  publishedNote = "Published. Bots on this container use it from their next conversation.",
+  publishedNote = t(
+    "Publiée. Les collègues IA de cet ordinateur l'utilisent dès leur prochaine conversation.",
+    "Published. Bots on this container use it from their next conversation.",
+  ),
   onClose,
 }: {
   load: UseQueryOptions<
@@ -111,7 +125,7 @@ export function ProposalDialog<TKey extends QueryKey>({
           <DialogTitle>
             {proposal
               ? skillTitle(proposal.title, proposal.description)
-              : "Proposed skill"}
+              : t("Compétence proposée", "Proposed skill")}
           </DialogTitle>
           {proposal && (
             <DialogDescription>{proposal.description}</DialogDescription>
@@ -125,7 +139,7 @@ export function ProposalDialog<TKey extends QueryKey>({
           ) : (
             <>
               <section className="grid gap-1.5">
-                <h3 className="font-medium text-sm">Why</h3>
+                <h3 className="font-medium text-sm">{t("Pourquoi", "Why")}</h3>
                 <p className="text-pretty text-sm">{proposal?.reason}</p>
               </section>
               {proposal && (
@@ -138,7 +152,9 @@ export function ProposalDialog<TKey extends QueryKey>({
               )}
               {proposal && proposal.insights.length > 0 && (
                 <section className="grid gap-3">
-                  <h3 className="font-medium text-sm">Learned from</h3>
+                  <h3 className="font-medium text-sm">
+                    {t("Appris à partir de", "Learned from")}
+                  </h3>
                   {proposal.insights.map((insight) => (
                     <div className="grid gap-2" key={insight.id}>
                       <p className="text-pretty text-sm">{insight.statement}</p>
@@ -165,7 +181,7 @@ export function ProposalDialog<TKey extends QueryKey>({
                 type="button"
                 variant="outline"
               >
-                Reject
+                {t("Refuser", "Reject")}
               </Button>
               <Button
                 disabled={deciding}
@@ -174,10 +190,10 @@ export function ProposalDialog<TKey extends QueryKey>({
                 type="button"
               >
                 {deciding
-                  ? "Saving…"
+                  ? t("Enregistrement…", "Saving…")
                   : removal
-                    ? "Approve removal"
-                    : "Approve and publish"}
+                    ? t("Valider la suppression", "Approve removal")
+                    : t("Valider et publier", "Approve and publish")}
               </Button>
             </>
           ) : (
@@ -189,15 +205,24 @@ export function ProposalDialog<TKey extends QueryKey>({
                 >
                   {status === "approved"
                     ? removal
-                      ? "Removed. Bots stop using it from their next conversation."
+                      ? t(
+                          "Supprimée. Les collègues IA cessent de l'utiliser dès leur prochaine conversation.",
+                          "Removed. Bots stop using it from their next conversation.",
+                        )
                       : publishedNote
                     : removal
-                      ? "Rejected. The skill stays."
-                      : "Rejected. It won't be published."}
+                      ? t(
+                          "Refusée. La compétence est conservée.",
+                          "Rejected. The skill stays.",
+                        )
+                      : t(
+                          "Refusée. Elle ne sera pas publiée.",
+                          "Rejected. It won't be published.",
+                        )}
                 </span>
               )}
               <Button onClick={onClose} size="sm" type="button">
-                Done
+                {t("Terminé", "Done")}
               </Button>
             </>
           )}

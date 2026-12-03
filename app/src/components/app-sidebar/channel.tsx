@@ -16,6 +16,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
+import { t } from "@/lib/i18n";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
 import { useTypedReveal } from "@/lib/typed-reveal";
 import { ChannelItemContent } from "./channel-item-content";
@@ -67,7 +68,8 @@ export const Channel = memo(function Channel({
   });
   /* Types in only on arrival; an already-named row draws it outright. */
   const revealed = useTypedReveal(summary);
-  const threadTitle = revealed.text || untitled || "New conversation";
+  const threadTitle =
+    revealed.text || untitled || t("Nouvelle conversation", "New conversation");
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
   const [confirming, setConfirming] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -102,7 +104,11 @@ export const Channel = memo(function Channel({
             <ChannelItemContent
               participantIds={participantIds}
               name={name}
-              title={summary || untitled || "New conversation"}
+              title={
+                summary ||
+                untitled ||
+                t("Nouvelle conversation", "New conversation")
+              }
               displayedTitle={threadTitle}
               lastMessageAt={lastMessageAt}
               emphasis={emphasis}
@@ -124,12 +130,14 @@ export const Channel = memo(function Channel({
             }}
           >
             {pinned ? <IconPinnedOff /> : <IconPin />}
-            {pinned ? "Unpin conversation" : "Pin conversation"}
+            {pinned
+              ? t("Désépingler la conversation", "Unpin conversation")
+              : t("Épingler la conversation", "Pin conversation")}
           </ContextMenuItem>
           {canRename ? (
             <ContextMenuItem onClick={() => setRenaming(true)}>
               <IconPencil />
-              Rename conversation…
+              {t("Renommer la conversation…", "Rename conversation…")}
             </ContextMenuItem>
           ) : null}
           <ContextMenuItem
@@ -137,7 +145,7 @@ export const Channel = memo(function Channel({
             onClick={() => setConfirming(true)}
           >
             <IconTrash />
-            Delete conversation…
+            {t("Supprimer la conversation…", "Delete conversation…")}
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>

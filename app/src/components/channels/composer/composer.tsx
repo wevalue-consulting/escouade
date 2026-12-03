@@ -37,6 +37,7 @@ import {
   mediaTypeOf,
   shouldClaimPaste,
 } from "@/lib/channels/attachments";
+import { t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
 import { cn } from "@/lib/utils";
 import { Button } from "../../ui/button";
@@ -286,9 +287,11 @@ function overCap(draft: ComposerDraft): boolean {
 
 /** What the person is told when Send is held shut by the cap, and what to do about it. */
 function tooManyStagedReason(count: number): string {
-  return (
+  return t(
+    `Un message peut contenir au plus ${MAX_ATTACHMENTS_PER_MESSAGE} pièces jointes. ` +
+      `Retirez-en ${count - MAX_ATTACHMENTS_PER_MESSAGE} pour envoyer.`,
     `A message can take at most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments. ` +
-    `Remove ${count - MAX_ATTACHMENTS_PER_MESSAGE} to send.`
+      `Remove ${count - MAX_ATTACHMENTS_PER_MESSAGE} to send.`,
   );
 }
 
@@ -300,10 +303,16 @@ function tooManyStagedReason(count: number): string {
  * would send somebody hunting for a rule they never hit.
  */
 const DROPPED_REASON: Record<DroppedAttachmentCause, string> = {
-  "merged-over-cap":
+  "merged-over-cap": t(
+    "retiré lors de la fusion de vos messages en attente. Un message peut contenir " +
+      `au plus ${MAX_ATTACHMENTS_PER_MESSAGE} pièces jointes.`,
     "dropped when your queued messages were merged. A message can take " +
-    `at most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments.`,
-  "queued-message-removed": "removed with its queued message.",
+      `at most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments.`,
+  ),
+  "queued-message-removed": t(
+    "retiré avec son message en attente.",
+    "removed with its queued message.",
+  ),
 };
 
 /**
@@ -331,18 +340,26 @@ const DROPPED_REASON: Record<DroppedAttachmentCause, string> = {
  * second time.
  */
 const UNACCEPTED_DROP_REASON = {
-  "cannot-send": "not attached. This conversation can no longer take messages.",
-  "no-conversation":
+  "cannot-send": t(
+    "non joint. Cette conversation ne peut plus recevoir de messages.",
+    "not attached. This conversation can no longer take messages.",
+  ),
+  "no-conversation": t(
+    "non joint. Il n'y a pas encore de conversation ici. Envoyez d'abord votre message, " +
+      "puis joignez les fichiers dans la conversation qu'il ouvre.",
     "not attached. There is no conversation here yet. Send your message " +
-    "first, then attach files in the conversation it starts.",
-} as const;
+      "first, then attach files in the conversation it starts.",
+  ),
+};
 
 /**
  * A drop that announced files and delivered none (see `handleDrop`). The `+` button reads the file
  * through the system's own picker, so it is the next step that works.
  */
-const UNREADABLE_DROP_REASON =
-  "couldn't be attached. Attach it with + instead.";
+const UNREADABLE_DROP_REASON = t(
+  "n'a pas pu être joint. Joignez-le plutôt avec +.",
+  "couldn't be attached. Attach it with + instead.",
+);
 
 export function Composer({
   className,
@@ -541,7 +558,7 @@ export function Composer({
         // `http://` a queue drop would answer by tearing down the tree that was about to explain
         // it — a blank conversation instead of a list of the files it just lost.
         id: newId(),
-        name: attachment.filename ?? "Attachment",
+        name: attachment.filename ?? t("Pièce jointe", "Attachment"),
         reason,
       })),
     ]);
@@ -901,7 +918,7 @@ export function Composer({
             ...current,
             {
               id: newId(),
-              name: "Dropped file",
+              name: t("Fichier déposé", "Dropped file"),
               reason: UNREADABLE_DROP_REASON,
             },
           ]);
@@ -1087,7 +1104,7 @@ export function Composer({
         .filter((attachment) => stagedModality(attachment) !== "image")
         .map((attachment) => ({
           id: attachment.id,
-          name: attachment.filename ?? "Attachment",
+          name: attachment.filename ?? t("Pièce jointe", "Attachment"),
           size: attachment.size,
           loading: attachment.status === "uploading",
           /*
@@ -1409,7 +1426,9 @@ export function Composer({
     promptAreaRef.current?.setCursorToEnd();
   }, []);
   const placeholder =
-    dictation.live.state.phase === "listening" ? "Listening…" : "Ask anything";
+    dictation.live.state.phase === "listening"
+      ? t("Écoute…", "Listening…")
+      : t("Confiez une tâche ou posez une question", "Ask anything");
   const canSendRecording =
     !disabled &&
     !tooManyStaged &&
@@ -1437,7 +1456,9 @@ export function Composer({
    * the two it is about to do. "Send" on a button that will not send for another minute is a small
    * lie told to exactly the people who cannot see the queue it lands in.
    */
-  const sendLabel = parking ? "Queue message" : "Send message";
+  const sendLabel = parking
+    ? t("Mettre le message en attente", "Queue message")
+    : t("Envoyer le message", "Send message");
   const callAction =
     draft.isEmpty && draft.attachments.length === 0 ? voiceCall : undefined;
   const actionClassName = cn(
@@ -1446,7 +1467,7 @@ export function Composer({
   );
   const primaryAction = canStop ? (
     <Button
-      aria-label="Stop the Bot"
+      aria-label={t("Arrêter le collègue IA", "Stop the Bot")}
       className={actionClassName}
       data-slot="composer-stop"
       data-testid="composer-stop"
@@ -1458,13 +1479,20 @@ export function Composer({
     </Button>
   ) : callAction ? (
     <Button
-      aria-label={callAction.active ? "Show voice call" : "Start voice call"}
+      aria-label={
+        callAction.active
+          ? t("Afficher l'appel vocal", "Show voice call")
+          : t("Démarrer un appel vocal", "Start voice call")
+      }
       title={
         callAction.supported
           ? callAction.active
-            ? "Show voice call"
-            : "Call this Bot"
-          : "Voice calls need a microphone and a secure (HTTPS) connection"
+            ? t("Afficher l'appel vocal", "Show voice call")
+            : t("Appeler ce collègue IA", "Call this Bot")
+          : t(
+              "Les appels vocaux nécessitent un micro et une connexion sécurisée (HTTPS)",
+              "Voice calls need a microphone and a secure (HTTPS) connection",
+            )
       }
       className={actionClassName}
       disabled={disabled || dictation.busy || !callAction.supported}
@@ -1614,7 +1642,7 @@ export function Composer({
              */}
             <div className="min-w-0" data-slot="composer-input">
               <PromptArea
-                aria-label="Message"
+                aria-label={t("Message", "Message")}
                 className={cn(
                   "w-full border-0 bg-transparent p-0 text-sm shadow-none",
                   editorClassName,
@@ -1635,7 +1663,7 @@ export function Composer({
               <div className="flex min-w-0 items-center gap-1">
                 {attachmentsEnabled ? (
                   <Button
-                    aria-label="Attach a file"
+                    aria-label={t("Joindre un fichier", "Attach a file")}
                     data-slot="composer-attach"
                     // The button stays, and stays labelled: a conversation that cannot take another
                     // message has not lost the ability to attach, it has lost the message.
@@ -1649,7 +1677,10 @@ export function Composer({
                   </Button>
                 ) : (
                   <Button
-                    aria-label="More message options unavailable"
+                    aria-label={t(
+                      "Autres options du message indisponibles",
+                      "More message options unavailable",
+                    )}
                     className="disabled:opacity-100"
                     disabled
                     size="icon"
@@ -1717,7 +1748,7 @@ export function Composer({
             />
             <div data-slot="composer-input">
               <PromptArea
-                aria-label="Message"
+                aria-label={t("Message", "Message")}
                 autoGrow
                 className={cn(
                   "w-full border-0 bg-transparent p-0 text-sm shadow-none",
@@ -1739,7 +1770,7 @@ export function Composer({
           <div className="flex items-center justify-between">
             {attachmentsEnabled ? (
               <Button
-                aria-label="Attach a file"
+                aria-label={t("Joindre un fichier", "Attach a file")}
                 className="size-7 rounded-full p-0"
                 data-slot="composer-attach"
                 disabled={disabled}

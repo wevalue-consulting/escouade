@@ -19,6 +19,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { Hono } from "hono";
+import { clearDesktopConnectionFailure } from "../src/desktop-connection-failure";
 import {
   createLearningModelCalls,
   LEARNING_MODEL_ROUTE,
@@ -27,7 +28,6 @@ import {
   mountLearningModelEndpoint,
 } from "../src/learning/model-endpoint";
 import { runFailure } from "../src/learning/review";
-import { clearDesktopConnectionFailure } from "../src/desktop-connection-failure";
 
 const LEARNING_SECRET = "per-install-learning-secret";
 const DEPLOYMENT_TOKEN = "deployment-agent-token";

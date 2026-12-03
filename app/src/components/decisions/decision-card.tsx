@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { Badge, type Tone } from "@/components/gallery/frame";
 import { Button } from "@/components/ui/button";
+import { t } from "@/lib/i18n";
 import { EASE_OUT } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { useNewestDecision } from "./newest-decision";
@@ -159,7 +160,9 @@ export function DecisionCard({
             {answer ? (
               <Badge tone={answer.tone}>{answer.label}</Badge>
             ) : (
-              <Badge tone="caution">Waiting on you</Badge>
+              <Badge tone="caution">
+                {t("En attente de votre réponse", "Waiting on you")}
+              </Badge>
             )}
           </motion.span>
         </AnimatePresence>
@@ -246,7 +249,7 @@ export function DecisionCard({
                   />
                   <Dot on={picked === OTHER} />
                   <input
-                    aria-label="Your answer"
+                    aria-label={t("Votre réponse", "Your answer")}
                     className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
                     disabled={submitting}
                     onChange={(event) => setText(event.target.value)}
@@ -273,10 +276,10 @@ export function DecisionCard({
             <div className="flex justify-end px-4 py-2.5">
               <Button disabled={!canSend} onClick={send}>
                 {submitting
-                  ? "Sending…"
+                  ? t("Envoi…", "Sending…")
                   : picked === OTHER
-                    ? "Send"
-                    : (pickedOption?.label ?? "Send")}
+                    ? t("Envoyer", "Send")
+                    : (pickedOption?.label ?? t("Envoyer", "Send"))}
               </Button>
             </div>
           </motion.div>

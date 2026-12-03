@@ -1,9 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import Avatar from "boring-avatars";
 import { memo, type ReactNode } from "react";
-import { useBotLook } from "@/components/agents/bot-look";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /**
@@ -30,8 +29,9 @@ export const ChannelAvatar = memo(function ChannelAvatar({
   size?: number;
   typing?: boolean;
 }) {
-  const orbs = useBotLook() === "orb";
-  const face = orbs ? orbFace : boringFace;
+  // Escouade : la tête du collègue IA dans tous les habillages.
+  const orbs = true;
+  const face = orbFace;
   const avatar =
     participantIds.length === 1 ? (
       face(participantIds[0], size)
@@ -84,10 +84,6 @@ const ORB_PAIR: Layout = {
     [0.4, 0.2],
   ],
 };
-
-function boringFace(id: string, size: number) {
-  return <Avatar className="size-full" name={id} size={size} />;
-}
 
 function orbFace(id: string, size: number) {
   return <OrbFace id={id} size={size} />;
@@ -171,7 +167,7 @@ function GroupFaces({
 function TypingBadge() {
   return (
     <div className="absolute -bottom-0.5 -right-0.5 flex items-center gap-0.5 rounded-full bg-sidebar p-0.5 ring-2 ring-sidebar">
-      <span className="sr-only">Working…</span>
+      <span className="sr-only">{t("Au travail…", "Working…")}</span>
       <Dot className="[animation-delay:-0.3s]" />
       <Dot className="[animation-delay:-0.15s]" />
       <Dot />

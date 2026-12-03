@@ -2,6 +2,7 @@ import { useRenderTool } from "@copilotkit/react-core/v2";
 import { z } from "zod";
 import { ToolLine } from "@/components/channels/tool-line";
 import { HANDED_OVER } from "@/lib/copilot/markers";
+import { t } from "@/lib/i18n";
 import { saidItWentAhead } from "@/lib/plugins/tool-result";
 
 /**
@@ -44,7 +45,11 @@ export function HandoffTool() {
       const running = status !== "complete" && result === undefined;
       return (
         <ToolLine
-          label={asked ? `Asked ${asked}` : "Asked another Bot"}
+          label={
+            asked
+              ? t(`A demandé à ${asked}`, `Asked ${asked}`)
+              : t("A demandé à un autre collègue IA", "Asked another Bot")
+          }
           detail={given?.task}
           running={running}
           refused={!running && refused(result)}
@@ -58,12 +63,14 @@ export function HandoffTool() {
             {given?.task ? <p>{given.task}</p> : null}
             {given?.constraints ? (
               <p className="text-muted-foreground">
-                Constraints: {given.constraints}
+                {t("Contraintes : ", "Constraints: ")}
+                {given.constraints}
               </p>
             ) : null}
             {given?.expecting ? (
               <p className="text-muted-foreground">
-                Wanted back: {given.expecting}
+                {t("Attendu en retour : ", "Wanted back: ")}
+                {given.expecting}
               </p>
             ) : null}
             {typeof result === "string" ? (

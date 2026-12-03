@@ -41,6 +41,7 @@ import { Separator } from "@/components/ui/separator";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { intlLocale, t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
 import { connectAccountMutationOptions } from "@/lib/plugins/mutations";
 import {
@@ -97,7 +98,10 @@ export function landedActionFrom(action: string | undefined): string | null {
 
 /** What the landing says about the action somebody has just come back from authorizing. */
 export function landedActionNotice(action: string): string {
-  return `You just authorized ${action}.`;
+  return t(
+    `Vous venez d’autoriser ${action}.`,
+    `You just authorized ${action}.`,
+  );
 }
 
 /**
@@ -238,7 +242,10 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
           : null;
       if (authorizationUrl === null) {
         setNotice(
-          "Couldn't start connecting, so nothing was connected. Try again, or ask an admin if it keeps happening.",
+          t(
+            "Impossible de lancer la connexion : rien n’a été connecté. Réessayez, ou prévenez l’administrateur si cela se reproduit.",
+            "Couldn't start connecting, so nothing was connected. Try again, or ask an admin if it keeps happening.",
+          ),
         );
         return;
       }
@@ -348,11 +355,11 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
    * whole of its state defaulted to "you have never connected this".
    */
   if (plugins.isPending || connections.isPending) {
-    return <PageShell title="Account">{null}</PageShell>;
+    return <PageShell title={t("Compte", "Account")}>{null}</PageShell>;
   }
 
   const back = {
-    label: "Connections",
+    label: t("Connexions", "Connections"),
     linkProps: { to: "/connections" as const },
   };
 
@@ -376,8 +383,10 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
     return (
       <PageShell backButton={back} title={server?.title ?? key}>
         <p className="mt-12 text-destructive text-sm" role="alert">
-          Couldn't load this connection. Reload the page, or ask an admin if it
-          keeps happening.
+          {t(
+            "Impossible de charger cette connexion. Rechargez la page, ou prévenez l’administrateur si cela se reproduit.",
+            "Couldn't load this connection. Reload the page, or ask an admin if it keeps happening.",
+          )}
         </p>
       </PageShell>
     );
@@ -392,8 +401,10 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
     return (
       <PageShell backButton={back} title={key}>
         <p className="mt-12 text-destructive text-sm" role="alert">
-          Couldn't load this app. Reload the page, or ask an admin if it keeps
-          happening.
+          {t(
+            "Impossible de charger cette application. Rechargez la page, ou prévenez l’administrateur si cela se reproduit.",
+            "Couldn't load this app. Reload the page, or ask an admin if it keeps happening.",
+          )}
         </p>
       </PageShell>
     );
@@ -409,8 +420,14 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
   if (server?.provenance === "composio" && !plugins.data.composioConfigured) {
     return (
       <PageShell backButton={back} title={server.title}>
-        <PageEmpty icon={IconPlugOff} title="Not set up yet">
-          An admin has to turn on {server.title} before anyone can connect it.
+        <PageEmpty
+          icon={IconPlugOff}
+          title={t("Pas encore configurée", "Not set up yet")}
+        >
+          {t(
+            `L’administrateur doit activer ${server.title} avant que quiconque puisse la connecter.`,
+            `An admin has to turn on ${server.title} before anyone can connect it.`,
+          )}
         </PageEmpty>
       </PageShell>
     );
@@ -450,9 +467,12 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
           <PageRows className="mt-0">
             <Item size="sm">
               <ItemContent>
-                <ItemTitle>Team account</ItemTitle>
+                <ItemTitle>{t("Compte d’équipe", "Team account")}</ItemTitle>
                 <ItemDescription>
-                  Shared by your organisation. Bots act as the team account.
+                  {t(
+                    "Partagé par votre organisation. Les collègues IA agissent avec le compte d’équipe.",
+                    "Shared by your organisation. Bots act as the team account.",
+                  )}
                 </ItemDescription>
               </ItemContent>
             </Item>
@@ -491,12 +511,20 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
     return (
       <PageShell
         backButton={back}
-        description="You don't connect this app yourself."
+        description={t(
+          "Vous ne connectez pas cette application vous-même.",
+          "You don't connect this app yourself.",
+        )}
         title={server.title}
       >
-        <PageEmpty icon={IconUsers} title="Shared account only">
-          An admin connects {server.title} once as a shared account and gives it
-          to Bots.
+        <PageEmpty
+          icon={IconUsers}
+          title={t("Compte partagé uniquement", "Shared account only")}
+        >
+          {t(
+            `L’administrateur connecte ${server.title} une fois comme compte partagé et le confie aux collègues IA.`,
+            `An admin connects ${server.title} once as a shared account and gives it to Bots.`,
+          )}
         </PageEmpty>
       </PageShell>
     );
@@ -505,18 +533,30 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
   if (brokered && server) {
     /* Bound once because the row below is told it twice — once inside the whole disconnected
        sentence and once on its own — and two copies of it would drift. */
-    const reassurance = "No Bot can use this as you.";
+    const reassurance = t(
+      "Aucun collègue IA ne peut l’utiliser en votre nom.",
+      "No Bot can use this as you.",
+    );
     /* Where the next step is. Connect asks for the whole app on every broker. Where the broker also
        approves one action at a time, the action list underneath is the other way in, and the
        sentence names both. */
     const trip = perActionGrants
-      ? `Connecting takes you to ${server.title} to approve access. You can also authorize only the actions you want below.`
-      : `Connecting takes you to ${server.title} to approve access.`;
+      ? t(
+          `La connexion vous emmène sur ${server.title} pour valider l’accès. Vous pouvez aussi n’autoriser que les actions voulues ci-dessous.`,
+          `Connecting takes you to ${server.title} to approve access. You can also authorize only the actions you want below.`,
+        )
+      : t(
+          `La connexion vous emmène sur ${server.title} pour valider l’accès.`,
+          `Connecting takes you to ${server.title} to approve access.`,
+        );
 
     return (
       <PageShell
         backButton={back}
-        description="Bots use this as you, and see only what you can see."
+        description={t(
+          "Les collègues IA l’utilisent en votre nom et ne voient que ce que vous pouvez voir.",
+          "Bots use this as you, and see only what you can see.",
+        )}
         title={server.title}
       >
         {notice ? (
@@ -546,7 +586,10 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
               /* Said beside the button rather than after it: disconnecting ends the account at
                  Composio, so what it undoes is not the row here but the grant on your own mailbox,
                  and connecting again is a fresh consent. */
-              connectedDescription={`Bots you allow use your ${server.title} as you. Disconnecting removes their access everywhere.`}
+              connectedDescription={t(
+                `Les collègues IA que vous autorisez utilisent votre ${server.title} en votre nom. La déconnexion retire leur accès partout.`,
+                `Bots you allow use your ${server.title} as you. Disconnecting removes their access everywhere.`,
+              )}
               disconnectedDescription={`${reassurance} ${trip}`}
               /* What is true either way. The trip to Composio is not — an app whose key somebody
                  types never leaves this page — but which Bots can read this person's mail is the
@@ -581,16 +624,29 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
     return (
       <PageShell
         backButton={back}
-        description="You don't connect this app yourself."
+        description={t(
+          "Vous ne connectez pas cette application vous-même.",
+          "You don't connect this app yourself.",
+        )}
         title={entry?.title ?? key}
       >
         <PageEmpty
           icon={entry ? IconUsers : IconAppsOff}
-          title={entry ? "Shared account" : "App not found"}
+          title={
+            entry
+              ? t("Compte partagé", "Shared account")
+              : t("Application introuvable", "App not found")
+          }
         >
           {entry
-            ? "Bots use one shared account for this app, the same for everybody."
-            : "OpenBot has no app by that name."}
+            ? t(
+                "Les collègues IA utilisent un seul compte partagé pour cette application, le même pour tout le monde.",
+                "Bots use one shared account for this app, the same for everybody.",
+              )
+            : t(
+                "Escouade n’a aucune application de ce nom.",
+                "OpenBot has no app by that name.",
+              )}
         </PageEmpty>
       </PageShell>
     );
@@ -615,13 +671,22 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
             <ItemContent>
               {/* Not "Connect your account": the row is also the connected state, and a title has to
                   read for both. */}
-              <ItemTitle>Your account</ItemTitle>
+              <ItemTitle>{t("Votre compte", "Your account")}</ItemTitle>
               <ItemDescription>
                 {!enabled
-                  ? "Not available yet. An admin has to turn this on first."
+                  ? t(
+                      "Pas encore disponible. L’administrateur doit d’abord l’activer.",
+                      "Not available yet. An admin has to turn this on first.",
+                    )
                   : connection
-                    ? "Bots you allow use this as you, and see only what you can see."
-                    : `No Bot can use this as you. Connecting takes you to ${entry.vendor} to approve access.`}
+                    ? t(
+                        "Les collègues IA que vous autorisez l’utilisent en votre nom et ne voient que ce que vous pouvez voir.",
+                        "Bots you allow use this as you, and see only what you can see.",
+                      )
+                    : t(
+                        `Aucun collègue IA ne peut l’utiliser en votre nom. La connexion vous emmène sur ${entry.vendor} pour valider l’accès.`,
+                        `No Bot can use this as you. Connecting takes you to ${entry.vendor} to approve access.`,
+                      )}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
@@ -640,7 +705,7 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
                           aria-hidden="true"
                           className="size-1.5 rounded-full bg-emerald-500"
                         />
-                        Connected
+                        {t("Connecté", "Connected")}
                         <IconChevronDown />
                       </Button>
                     }
@@ -663,13 +728,19 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
                          * had not, which is the one outcome worse than not offering it.
                          */
                         setNotice(
-                          `You can't disconnect here yet. To stop access now, remove OpenBot in your ${entry.vendor} account's third-party access settings.`,
+                          t(
+                            `La déconnexion n’est pas encore possible ici. Pour couper l’accès maintenant, retirez Escouade dans les paramètres d’accès tiers de votre compte ${entry.vendor}.`,
+                            `You can't disconnect here yet. To stop access now, remove OpenBot in your ${entry.vendor} account's third-party access settings.`,
+                          ),
                         )
                       }
                       className="whitespace-nowrap"
                       variant="destructive"
                     >
-                      Disconnect your {entry.title} account
+                      {t(
+                        `Déconnecter votre compte ${entry.title}`,
+                        `Disconnect your ${entry.title} account`,
+                      )}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -690,7 +761,7 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
                     type="button"
                     variant="outline"
                   >
-                    Connect
+                    {t("Connecter", "Connect")}
                     <IconArrowUpRight />
                   </Button>
                 </>
@@ -702,26 +773,35 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
 
       {connection ? (
         <PageSection
-          description={`Review the permissions recorded by ${entry.vendor}. They may include fewer permissions than OpenBot requested.`}
-          title="Access"
+          description={t(
+            `Consultez les autorisations enregistrées par ${entry.vendor}. Elles peuvent être moins nombreuses que celles demandées par Escouade.`,
+            `Review the permissions recorded by ${entry.vendor}. They may include fewer permissions than OpenBot requested.`,
+          )}
+          title={t("Accès", "Access")}
         >
           <PageRows>
             <Item size="sm">
               <ItemContent>
-                <ItemTitle>Allowed</ItemTitle>
+                <ItemTitle>{t("Autorisé", "Allowed")}</ItemTitle>
                 <ItemDescription className="line-clamp-none">
-                  {connection.scope || `${entry.vendor} didn't say.`}
+                  {connection.scope ||
+                    t(
+                      `${entry.vendor} ne l’a pas précisé.`,
+                      `${entry.vendor} didn't say.`,
+                    )}
                 </ItemDescription>
               </ItemContent>
             </Item>
             <Separator />
             <Item size="sm">
               <ItemContent>
-                <ItemTitle>Connected</ItemTitle>
+                <ItemTitle>{t("Connecté le", "Connected")}</ItemTitle>
               </ItemContent>
               <ItemActions>
                 <span className="text-muted-foreground text-xs">
-                  {new Date(connection.connectedAt).toLocaleString()}
+                  {new Date(connection.connectedAt).toLocaleString(
+                    intlLocale(),
+                  )}
                 </span>
               </ItemActions>
             </Item>

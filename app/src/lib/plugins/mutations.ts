@@ -1,6 +1,7 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import { desktopConsentQuery } from "@/lib/desktop/shell";
+import { t } from "@/lib/i18n";
 import { pluginKeys } from "./queries";
 import type { SharedUseApproval } from "./shared-use";
 
@@ -53,7 +54,10 @@ export type CustomServerInput = {
 /** Which kinds of plugin a grant can be about. */
 export type PluginKind = "mcp" | "skill";
 
-const FALLBACK = "That didn't work. Try again.";
+const FALLBACK = t(
+  "Cela n'a pas fonctionné. Réessayez.",
+  "That didn't work. Try again.",
+);
 
 /**
  * Refetch everything the plugin screens read.
@@ -124,7 +128,10 @@ export function grantPlugin(variables: {
       agentId: variables.agentId,
       ...(variables.approval ? { approval: variables.approval } : {}),
     },
-    fallback: "Couldn't change that Bot.",
+    fallback: t(
+      "Impossible de modifier ce collègue IA.",
+      "Couldn't change that Bot.",
+    ),
   });
 }
 
@@ -159,7 +166,10 @@ export async function accountModePreview(
     {
       method: "PUT",
       body: { mode, confirm: false },
-      fallback: "What the switch would change could not be read.",
+      fallback: t(
+        "Impossible de savoir ce que ce changement modifierait.",
+        "What the switch would change could not be read.",
+      ),
     },
   );
   return ((await response.json()) as { preview: AccountModePreview }).preview;
@@ -187,7 +197,10 @@ export function setAccountModeMutationOptions(queryClient: QueryClient) {
             confirm: true,
             ...(variables.approvals ? { approvals: variables.approvals } : {}),
           },
-          fallback: "The switch did not finish, and nothing was changed.",
+          fallback: t(
+            "Le changement n'a pas abouti, et rien n'a été modifié.",
+            "The switch did not finish, and nothing was changed.",
+          ),
         },
       );
     },
@@ -210,7 +223,10 @@ export function setOwnerGrantsMutationOptions(queryClient: QueryClient) {
         {
           method: "PUT",
           body: { ownerGrants: variables.ownerGrants },
-          fallback: "Couldn't change who can give this app.",
+          fallback: t(
+            "Impossible de modifier qui peut donner accès à cette application.",
+            "Couldn't change who can give this app.",
+          ),
         },
       );
     },
@@ -238,7 +254,13 @@ export function setPluginGrantMutationOptions(queryClient: QueryClient) {
       }
       await client(
         `/api/plugins/grants?kind=${variables.kind}&ref=${encodeURIComponent(variables.ref)}&agentId=${encodeURIComponent(variables.agentId)}`,
-        { method: "DELETE", fallback: "Couldn't change that Bot." },
+        {
+          method: "DELETE",
+          fallback: t(
+            "Impossible de modifier ce collègue IA.",
+            "Couldn't change that Bot.",
+          ),
+        },
       );
     },
     onSettled: () => invalidatePlugins(queryClient),
@@ -288,7 +310,10 @@ export function enableComposioAppMutationOptions(queryClient: QueryClient) {
         {
           method: "POST",
           body: input,
-          fallback: "That app could not be added.",
+          fallback: t(
+            "Impossible d'ajouter cette application.",
+            "That app could not be added.",
+          ),
         },
       );
       return server.id;
@@ -349,7 +374,10 @@ export function saveSkillMutationOptions(queryClient: QueryClient) {
          * The server refuses for reasons a form cannot check — a slug somebody else already owns is
          * the common one — and paraphrasing that would throw away the only part worth reading.
          */
-        fallback: "Couldn't save the skill.",
+        fallback: t(
+          "Impossible d'enregistrer la compétence.",
+          "Couldn't save the skill.",
+        ),
       }),
     onSettled: () => invalidatePlugins(queryClient),
   });
@@ -381,7 +409,10 @@ export function registerOAuthClientMutationOptions(queryClient: QueryClient) {
         {
           method: "POST",
           body: { clientId: input.clientId, clientSecret: input.clientSecret },
-          fallback: "That OAuth client could not be registered.",
+          fallback: t(
+            "Impossible d'enregistrer ce client OAuth.",
+            "That OAuth client could not be registered.",
+          ),
         },
       );
     },
@@ -465,7 +496,10 @@ async function startConnect(
   returnTo: "settings" | "admin",
   another: boolean,
 ): Promise<ConnectStart> {
-  const fallback = "Couldn't connect that account.";
+  const fallback = t(
+    "Impossible de connecter ce compte.",
+    "Couldn't connect that account.",
+  );
   const response = await client(
     `/api/plugins/servers/${encodeURIComponent(serverId)}/connect?returnTo=${returnTo}${another ? "&another=1" : ""}${desktopConsentQuery()}`,
     { method: "POST", fallback },
@@ -531,7 +565,13 @@ export function confirmBrokeredConnectionMutationOptions(
     ): Promise<BrokeredConnectionConfirmation> => {
       const response = await client(
         `/api/plugins/servers/${encodeURIComponent(serverId)}/connection/confirm`,
-        { method: "POST", fallback: "Couldn't confirm that connection." },
+        {
+          method: "POST",
+          fallback: t(
+            "Impossible de confirmer cette connexion.",
+            "Couldn't confirm that connection.",
+          ),
+        },
       );
       return response.json();
     },
@@ -553,7 +593,10 @@ export function disconnectBrokeredMutationOptions(queryClient: QueryClient) {
         `/api/plugins/servers/${encodeURIComponent(serverId)}/connection`,
         {
           method: "DELETE",
-          fallback: "Couldn't disconnect that account.",
+          fallback: t(
+            "Impossible de déconnecter ce compte.",
+            "Couldn't disconnect that account.",
+          ),
         },
       );
     },
@@ -561,7 +604,10 @@ export function disconnectBrokeredMutationOptions(queryClient: QueryClient) {
   });
 }
 
-const ACCOUNT_FALLBACK = "Couldn't change that account.";
+const ACCOUNT_FALLBACK = t(
+  "Impossible de modifier ce compte.",
+  "Couldn't change that account.",
+);
 
 /** Make one of the person's accounts at an app the one their Bots use when they name none. */
 export function setDefaultBrokeredAccountMutationOptions(
@@ -589,7 +635,13 @@ export function disconnectBrokeredAccountMutationOptions(
     mutationFn: async (variables: { serverId: string; accountId: string }) => {
       await client(
         `/api/plugins/servers/${encodeURIComponent(variables.serverId)}/accounts/${encodeURIComponent(variables.accountId)}`,
-        { method: "DELETE", fallback: "Couldn't disconnect that account." },
+        {
+          method: "DELETE",
+          fallback: t(
+            "Impossible de déconnecter ce compte.",
+            "Couldn't disconnect that account.",
+          ),
+        },
       );
     },
     onSettled: () => invalidatePlugins(queryClient),
@@ -645,7 +697,10 @@ export type BrokerField = {
 export function brokeredConnectionFieldsMutationOptions() {
   return mutationOptions({
     mutationFn: async (serverId: string): Promise<KeyForm | null> => {
-      const fallback = "Couldn't find out what this app needs.";
+      const fallback = t(
+        "Impossible de savoir ce dont cette application a besoin.",
+        "Couldn't find out what this app needs.",
+      );
       const response = await client(
         `/api/plugins/servers/${encodeURIComponent(serverId)}/connect`,
         { method: "POST", fallback },
@@ -725,7 +780,10 @@ export function connectBrokeredWithFieldsMutationOptions(
           {
             method: "POST",
             body: { values: variables.values },
-            fallback: "Couldn't connect that account.",
+            fallback: t(
+              "Impossible de connecter ce compte.",
+              "Couldn't connect that account.",
+            ),
           },
         );
         return response.json();
@@ -777,7 +835,13 @@ export function recheckBrokeredConnectionMutationOptions(
     mutationFn: async (serverId: string): Promise<BrokeredKeyCheck> => {
       const response = await client(
         `/api/plugins/servers/${encodeURIComponent(serverId)}/connection/recheck`,
-        { method: "POST", fallback: "Couldn't check that connection." },
+        {
+          method: "POST",
+          fallback: t(
+            "Impossible de vérifier cette connexion.",
+            "Couldn't check that connection.",
+          ),
+        },
       );
       return response.json();
     },

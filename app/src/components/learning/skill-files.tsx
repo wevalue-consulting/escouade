@@ -1,4 +1,5 @@
 import { Streamdown } from "streamdown";
+import { t } from "@/lib/i18n";
 import { readableSkillBody } from "@/lib/learning/display";
 import { markdownComponents } from "@/lib/markdown";
 
@@ -30,7 +31,9 @@ export function SkillFiles({
       )}
       {others.length > 0 && (
         <section className="grid gap-1.5">
-          <h3 className="font-medium text-sm">Other files</h3>
+          <h3 className="font-medium text-sm">
+            {t("Autres fichiers", "Other files")}
+          </h3>
           {others.map((file) =>
             file.text === null ? (
               <div className="rounded-md border p-3 text-sm" key={file.path}>

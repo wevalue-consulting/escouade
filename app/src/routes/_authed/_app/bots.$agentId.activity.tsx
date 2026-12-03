@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { BotActivitySections } from "@/components/bot-profile/activity";
 import { BotSubpage } from "@/components/bot-profile/bot-subpage";
+import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/activity")({
   component: ActivityPage,
@@ -16,8 +17,11 @@ function ActivityPage() {
   return (
     <BotSubpage
       agentId={agentId}
-      description="Review the tasks, routines and goals this Bot is running, has scheduled and has finished."
-      title="Activity"
+      description={t(
+        "Consultez les tâches, tâches programmées et objectifs que ce collègue IA exécute, a planifiés et a terminés.",
+        "Review the tasks, routines and goals this Bot is running, has scheduled and has finished.",
+      )}
+      title={t("Activité", "Activity")}
     >
       {(agent) => <BotActivitySections agentId={agent.id} />}
     </BotSubpage>

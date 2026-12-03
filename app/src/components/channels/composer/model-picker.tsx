@@ -23,6 +23,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { t } from "@/lib/i18n";
 import { markFor } from "@/lib/marks";
 import {
   effortLabel,
@@ -201,7 +202,11 @@ function Picker({
     }));
     // A provider that does not say which effort is its default still has one: offer it by name.
     if (!selected.defaultEffort)
-      efforts.unshift({ kind: "effort", effort: null, label: "Default" });
+      efforts.unshift({
+        kind: "effort",
+        effort: null,
+        label: t("Par défaut", "Default"),
+      });
     const thinking: ChoiceGroup = { value: "thinking", items: efforts };
     return effortStep ? [thinking] : [models, thinking];
   }, [catalogue.models, selected, effortStep]);
@@ -269,8 +274,11 @@ function Picker({
               ref={trigger}
               aria-label={
                 effortText
-                  ? `Model: ${selected.label}, thinking: ${effortText}`
-                  : `Model: ${selected.label}`
+                  ? t(
+                      `Modèle : ${selected.label}, réflexion : ${effortText}`,
+                      `Model: ${selected.label}, thinking: ${effortText}`,
+                    )
+                  : t(`Modèle : ${selected.label}`, `Model: ${selected.label}`)
               }
               className={cn(
                 "h-8 shrink-0 gap-1 px-2 font-normal text-muted-foreground",
@@ -316,19 +324,19 @@ function Picker({
                 "pointer-events-none absolute! m-0! h-0! w-0! overflow-hidden border-0! opacity-0"
               : "col-start-1 row-start-1"
           }
-          placeholder="Search models"
+          placeholder={t("Rechercher un modèle", "Search models")}
           showTrigger={false}
         />
         {noModels && !effortsOnly ? (
           <p className="col-start-1 row-start-2 px-3 py-6 text-center text-muted-foreground text-sm">
-            No models match.
+            {t("Aucun modèle ne correspond.", "No models match.")}
           </p>
         ) : null}
         <ComboboxList className="contents">
           {(group: ChoiceGroup) =>
             group.value === "models" ? (
               <ComboboxGroup
-                aria-label="Models"
+                aria-label={t("Modèles", "Models")}
                 className="no-scrollbar col-start-1 row-start-2 max-h-[min(20rem,calc(var(--available-height)-4rem))] min-h-0 scroll-py-1 overflow-y-auto overscroll-contain p-1.5 pt-0.5"
                 items={group.items}
                 key="models"
@@ -370,7 +378,9 @@ function Picker({
                  * name sits outside the label, so the group is still called "Thinking".
                  */}
                 <div className="flex h-10 items-center gap-2 px-2.5">
-                  <ComboboxLabel className="p-0">Thinking</ComboboxLabel>
+                  <ComboboxLabel className="p-0">
+                    {t("Réflexion", "Thinking")}
+                  </ComboboxLabel>
                   <span
                     aria-hidden
                     className="ml-auto min-w-0 truncate text-muted-foreground text-xs"

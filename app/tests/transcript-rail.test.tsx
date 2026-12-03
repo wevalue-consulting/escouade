@@ -7,8 +7,8 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { Tooltip } from "@base-ui/react/tooltip";
 import type { Message } from "@ag-ui/core";
+import { Tooltip } from "@base-ui/react/tooltip";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";

@@ -7,6 +7,7 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { t } from "@/lib/i18n";
 import type { BrokerField } from "@/lib/plugins/mutations";
 
 /**
@@ -134,7 +135,7 @@ export function ConnectionFields({
         </Item>
       ))}
       <Button className="self-end" disabled={busy} size="sm" type="submit">
-        {busy ? "Connecting…" : "Connect"}
+        {busy ? t("Connexion…", "Connecting…") : t("Connecter", "Connect")}
       </Button>
     </form>
   );

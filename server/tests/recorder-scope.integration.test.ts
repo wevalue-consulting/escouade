@@ -11,7 +11,7 @@ import { createApp } from "../src/app";
 import type { AuditEventInput } from "../src/audit";
 import type { RoleRepository } from "../src/auth/guards";
 import { createStallGuard } from "../src/channels/stall-guard";
-import { loadConfig } from "../src/config";
+import { loadConfig, requireIntelligence } from "../src/config";
 import { mountCopilotRuntime } from "../src/copilot";
 import { createDatabase } from "../src/db/client";
 import { agents, users } from "../src/db/schema/core";
@@ -286,7 +286,7 @@ describe("a recorder bearer works only on the Recorder's own routes", () => {
     expect(answer.ok).toBe(false);
     expect(threadsFor).toEqual([owner]);
     expect(loadedFor.slice(loaded)).not.toContain(owner);
-    const intelligence = config.runtime.intelligence.apiUrl;
+    const intelligence = requireIntelligence(config.runtime).apiUrl;
     expect(dialled.filter((url) => url.startsWith(intelligence))).toEqual([]);
   });
 

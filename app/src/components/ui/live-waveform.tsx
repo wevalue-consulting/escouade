@@ -26,6 +26,7 @@
  */
 import { useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export function LiveWaveform({
@@ -148,8 +149,8 @@ export function LiveWaveform({
         unavailable
           ? "Waveform unavailable; recording continues"
           : processing
-            ? "Processing audio"
-            : "Live audio waveform"
+            ? t("Traitement de l'audio", "Processing audio")
+            : t("Forme d'onde audio en direct", "Live audio waveform")
       }
     >
       <canvas ref={canvasRef} className="block size-full" />

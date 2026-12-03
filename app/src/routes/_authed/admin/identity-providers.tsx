@@ -31,6 +31,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { t } from "@/lib/i18n";
 import {
   deleteIdentityProviderMutationOptions,
   type IdentityProviderInput,
@@ -103,15 +104,21 @@ function IdentityProvidersPage() {
     <PageShell
       action={
         <Button onClick={() => setOpen(true)} size="lg">
-          Add a provider
+          {t("Ajouter un fournisseur", "Add a provider")}
         </Button>
       }
-      description="Configure your company’s SAML or OpenID Connect provider. Email domains determine which provider people use to sign in."
-      title="Identity providers"
+      description={t(
+        "Configurez le fournisseur SAML ou OpenID Connect de votre organisation. Le domaine de l’adresse décide du fournisseur par lequel chaque agent se connecte.",
+        "Configure your company’s SAML or OpenID Connect provider. Email domains determine which provider people use to sign in.",
+      )}
+      title={t("Fournisseurs d’identité", "Identity providers")}
     >
       <PageSection
-        description="Google, Microsoft and Okta are set in the environment. They don't show here."
-        title="Registered"
+        description={t(
+          "Google, Microsoft et Okta se règlent dans l’environnement. Ils n’apparaissent pas ici.",
+          "Google, Microsoft and Okta are set in the environment. They don't show here.",
+        )}
+        title={t("Enregistrés", "Registered")}
       >
         {failure ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
@@ -120,19 +127,28 @@ function IdentityProvidersPage() {
         ) : null}
         {providers.isPending ? null : providers.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            Couldn't load identity providers. Reload the page.
+            {t(
+              "Impossible de charger les fournisseurs d’identité. Rechargez la page.",
+              "Couldn't load identity providers. Reload the page.",
+            )}
           </p>
         ) : providers.data?.length === 0 ? (
           <PageEmpty
             action={
               <Button onClick={() => setOpen(true)} size="sm" variant="outline">
-                Add a provider
+                {t("Ajouter un fournisseur", "Add a provider")}
               </Button>
             }
             icon={IconBuildingBank}
-            title="No identity providers yet"
+            title={t(
+              "Aucun fournisseur d’identité pour l’instant",
+              "No identity providers yet",
+            )}
           >
-            Use the metadata from your identity team.
+            {t(
+              "Utilisez les métadonnées fournies par l’équipe chargée des identités.",
+              "Use the metadata from your identity team.",
+            )}
           </PageEmpty>
         ) : (
           <PageRows>
@@ -157,7 +173,7 @@ function IdentityProvidersPage() {
                       variant="destructive"
                     >
                       <IconTrash />
-                      Remove
+                      {t("Retirer", "Remove")}
                     </Button>
                   </ItemActions>
                 </Item>
@@ -172,7 +188,12 @@ function IdentityProvidersPage() {
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add an identity provider</DialogTitle>
+            <DialogTitle>
+              {t(
+                "Ajouter un fournisseur d’identité",
+                "Add an identity provider",
+              )}
+            </DialogTitle>
           </DialogHeader>
           <DialogBody className="mt-4 space-y-4 overflow-y-auto">
             {/* The submit button is in the footer and reaches this form by id, so DialogBody stays a
@@ -195,7 +216,7 @@ function IdentityProvidersPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="providerId">Name</Label>
+                <Label htmlFor="providerId">{t("Nom", "Name")}</Label>
                 <Input
                   id="providerId"
                   onChange={(event) =>
@@ -208,7 +229,9 @@ function IdentityProvidersPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="domain">Email domain</Label>
+                <Label htmlFor="domain">
+                  {t("Domaine de messagerie", "Email domain")}
+                </Label>
                 <Input
                   id="domain"
                   onChange={(event) =>
@@ -220,13 +243,15 @@ function IdentityProvidersPage() {
                 />
                 {/* Said out loud because it is the field that decides who this applies to. */}
                 <p className="text-muted-foreground text-xs">
-                  Anybody with an address at this domain signs in here. Separate
-                  several with commas.
+                  {t(
+                    "Toute personne ayant une adresse de ce domaine se connecte ici. Séparez plusieurs domaines par des virgules.",
+                    "Anybody with an address at this domain signs in here. Separate several with commas.",
+                  )}
                 </p>
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="issuer">Issuer</Label>
+                <Label htmlFor="issuer">{t("Émetteur", "Issuer")}</Label>
                 <Input
                   id="issuer"
                   onChange={(event) =>
@@ -242,7 +267,9 @@ function IdentityProvidersPage() {
               {draft.protocol === "saml" ? (
                 <>
                   <div className="space-y-1.5">
-                    <Label htmlFor="entryPoint">Sign-on URL</Label>
+                    <Label htmlFor="entryPoint">
+                      {t("Adresse de connexion", "Sign-on URL")}
+                    </Label>
                     <Input
                       id="entryPoint"
                       onChange={(event) =>
@@ -255,7 +282,9 @@ function IdentityProvidersPage() {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="metadata">Metadata XML</Label>
+                    <Label htmlFor="metadata">
+                      {t("Métadonnées XML", "Metadata XML")}
+                    </Label>
                     <Textarea
                       className="font-mono text-xs"
                       id="metadata"
@@ -268,15 +297,19 @@ function IdentityProvidersPage() {
                       value={draft.metadata}
                     />
                     <p className="text-muted-foreground text-xs">
-                      The file from your identity team. It includes the signing
-                      certificate.
+                      {t(
+                        "Le fichier fourni par l’équipe chargée des identités. Il contient le certificat de signature.",
+                        "The file from your identity team. It includes the signing certificate.",
+                      )}
                     </p>
                   </div>
                 </>
               ) : (
                 <>
                   <div className="space-y-1.5">
-                    <Label htmlFor="clientId">Client ID</Label>
+                    <Label htmlFor="clientId">
+                      {t("Identifiant client", "Client ID")}
+                    </Label>
                     <Input
                       id="clientId"
                       onChange={(event) =>
@@ -287,7 +320,9 @@ function IdentityProvidersPage() {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="clientSecret">Client secret</Label>
+                    <Label htmlFor="clientSecret">
+                      {t("Secret client", "Client secret")}
+                    </Label>
                     <Input
                       id="clientSecret"
                       onChange={(event) =>
@@ -319,7 +354,7 @@ function IdentityProvidersPage() {
               type="button"
               variant="outline"
             >
-              Cancel
+              {t("Annuler", "Cancel")}
             </Button>
             <Button
               disabled={register.isPending}
@@ -327,7 +362,9 @@ function IdentityProvidersPage() {
               size="sm"
               type="submit"
             >
-              {register.isPending ? "Adding…" : "Add"}
+              {register.isPending
+                ? t("Ajout…", "Adding…")
+                : t("Ajouter", "Add")}
             </Button>
           </DialogFooter>
         </DialogContent>

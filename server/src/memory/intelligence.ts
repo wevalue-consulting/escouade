@@ -1,4 +1,9 @@
 import type { CopilotKitIntelligence } from "@copilotkit/runtime/v2";
+import {
+  type IntelligenceSettings,
+  intelligenceSettingsOf,
+  type RuntimeCapabilities,
+} from "../config";
 
 /**
  * The slice of the Intelligence client memory needs. Typed from the client OpenBot already uses, so a
@@ -258,4 +263,21 @@ export function createIntelligenceMemory(options: {
       }
     },
   };
+}
+
+/**
+ * La mémoire Intelligence de ce déploiement, ou rien.
+ *
+ * Fork souverain : en mode `THREAD_STORE=postgres`, aucune ; le store de mémoire est alors la table
+ * locale `personal_memories` seule (memory/store.ts), sans aucun appel à CopilotKit. En mode
+ * Intelligence, le client est construit par `makeClient`, comme avant.
+ */
+export function intelligenceMemoryFor(
+  runtime: RuntimeCapabilities,
+  makeClient: (settings: IntelligenceSettings) => IntelligenceMemoryClient,
+): IntelligenceMemory | undefined {
+  const settings = intelligenceSettingsOf(runtime);
+  return settings
+    ? createIntelligenceMemory({ client: makeClient(settings) })
+    : undefined;
 }

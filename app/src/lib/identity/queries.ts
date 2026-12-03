@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { tryClient } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 export type LinkedAccount = {
   id: string;
@@ -16,7 +17,10 @@ export const identityKeys = {
   providers: () => [...identityKeys.all, "providers"] as const,
 };
 
-const LOAD_FALLBACK = "Could not load your linked accounts";
+const LOAD_FALLBACK = t(
+  "Impossible de charger vos comptes connectés",
+  "Could not load your linked accounts",
+);
 
 /** The machine-readable code on the server's own "no identity store here" 503. */
 export const IDENTITY_UNAVAILABLE = "identity_unavailable";
@@ -59,7 +63,10 @@ export function linkedAccountsQueryOptions() {
 /** Which account types this deployment can link a person to. */
 export type IdentityProviders = { slack: boolean; github: boolean };
 
-const PROVIDERS_FALLBACK = "Could not load the account types you can link";
+const PROVIDERS_FALLBACK = t(
+  "Impossible de charger les types de comptes que vous pouvez connecter",
+  "Could not load the account types you can link",
+);
 
 /** The tagged 503 means no identity store, so nothing is linkable; other failures throw. */
 export async function providersFromResponse(

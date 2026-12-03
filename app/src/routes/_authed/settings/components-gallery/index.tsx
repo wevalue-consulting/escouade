@@ -12,6 +12,7 @@ import {
 import { componentListQueryOptions } from "@/lib/components/queries";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { t } from "@/lib/i18n";
 
 /**
  * What a Bot can draw, for the person it draws for.
@@ -37,17 +38,26 @@ export const Route = createFileRoute("/_authed/settings/components-gallery/")({
  */
 const WORDS = {
   team: {
-    intro:
+    intro: t(
+      "Parcourez les composants que les collègues IA peuvent afficher dans les conversations. L'administrateur choisit les composants que chaque collègue IA peut utiliser.",
       "Browse components that Bots can display in conversations. An admin controls which components each Bot can use.",
-    emptyTitle: "Nothing published yet",
-    empty: "When an admin publishes a component, it will show up here.",
+    ),
+    emptyTitle: t("Rien n'est encore publié", "Nothing published yet"),
+    empty: t(
+      "Quand l'administrateur publie un composant, il apparaît ici.",
+      "When an admin publishes a component, it will show up here.",
+    ),
   },
   personal: {
-    intro:
+    intro: t(
+      "Parcourez les composants que vos collègues IA peuvent afficher dans les conversations. Chaque collègue IA peut tous les utiliser.",
       "Browse the components your Bots can show in conversations. Every Bot can use all of them.",
-    emptyTitle: "No components yet",
-    empty:
+    ),
+    emptyTitle: t("Aucun composant pour l'instant", "No components yet"),
+    empty: t(
+      "Les composants apparaissent ici une fois chargés par Escouade. Rechargez la page si la liste reste vide.",
       "Components show up here once OpenBot has loaded them. Reload the page if this stays empty.",
+    ),
   },
 } as const;
 
@@ -60,10 +70,16 @@ function RouteComponent() {
   const published = components.data?.filter((component) => component.published);
 
   return (
-    <PageShell description={words.intro} title="Components gallery">
+    <PageShell
+      description={words.intro}
+      title={t("Galerie de composants", "Components gallery")}
+    >
       {components.isPending ? null : components.error ? (
         <p className="mt-12 text-destructive text-sm" role="alert">
-          Couldn't load components. Reload the page.
+          {t(
+            "Impossible de charger les composants. Rechargez la page.",
+            "Couldn't load components. Reload the page.",
+          )}
         </p>
       ) : published?.length === 0 ? (
         <Empty className="mt-12 min-h-[30dvh] border border-dashed">

@@ -1,6 +1,7 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { channelKeys } from "@/lib/channels/queries";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import {
   type BotLifecycle,
   type BotNotify,
@@ -11,7 +12,10 @@ import {
   type UpdateTransport,
 } from "./queries";
 
-const FALLBACK = "Bot operation failed";
+const FALLBACK = t(
+  "L'opération sur le collègue IA a échoué",
+  "Bot operation failed",
+);
 
 /** Everything here moves badges, Activity and state together, so all of it is refetched. */
 function invalidateLifecycle(queryClient: QueryClient) {
@@ -54,7 +58,10 @@ export function resetBotMutationOptions(queryClient: QueryClient) {
       client(`${botPath(agentId)}/reset`, "deleted", {
         method: "POST",
         body: { confirm: true },
-        fallback: "Could not reset this Bot",
+        fallback: t(
+          "Impossible de réinitialiser ce collègue IA",
+          "Could not reset this Bot",
+        ),
       }),
     onSuccess: async () => {
       await invalidateLifecycle(queryClient);
@@ -70,7 +77,10 @@ export function stopHandoffMutationOptions(queryClient: QueryClient) {
       await client(`${botPath(variables.agentId)}/activity/handoffs/stop`, {
         method: "POST",
         body: { id: variables.id },
-        fallback: "Could not stop the delegated task",
+        fallback: t(
+          "Impossible d'arrêter la tâche confiée",
+          "Could not stop the delegated task",
+        ),
       });
     },
     onSuccess: () => invalidateLifecycle(queryClient),
@@ -83,7 +93,10 @@ export function cancelFollowUpMutationOptions(queryClient: QueryClient) {
       await client(`${botPath(variables.agentId)}/follow-ups/cancel`, {
         method: "POST",
         body: { id: variables.id },
-        fallback: "Could not cancel the follow-up",
+        fallback: t(
+          "Impossible d'annuler la relance",
+          "Could not cancel the follow-up",
+        ),
       });
     },
     onSuccess: () => invalidateLifecycle(queryClient),
@@ -99,7 +112,10 @@ export function setUpdateRoutingMutationOptions(queryClient: QueryClient) {
       await client(`/api/bots/routing/${variables.kind}`, {
         method: "PUT",
         body: { transports: variables.transports },
-        fallback: "Could not save where updates go",
+        fallback: t(
+          "Impossible d'enregistrer la destination des nouvelles",
+          "Could not save where updates go",
+        ),
       });
     },
     onSuccess: () => invalidateLifecycle(queryClient),

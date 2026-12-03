@@ -17,9 +17,9 @@ import {
   anotherArcadeAccount,
 } from "../src/plugins/shared-accounts";
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
-import { stubBroker } from "./support/stub-broker";
 import { testDatabaseUrl } from "./support/database";
 import { removePeople, seedPeople } from "./support/people";
+import { stubBroker } from "./support/stub-broker";
 
 /**
  * ARCADE MIRRORS COMPOSIO: A PERSON'S SECOND ACCOUNT AT AN APP, AND A CALL THAT RUNS IN IT.

@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 /**
  * What each work app is for the person looking, on one Bot, and the requests they file when only an
@@ -154,7 +155,10 @@ export function giveableAppsQueryOptions() {
     queryKey: appAccessKeys.giveable,
     queryFn: (): Promise<GiveableApp[]> =>
       client("/api/plugins/giveable", "apps", {
-        fallback: "Couldn't load your apps.",
+        fallback: t(
+          "Impossible de charger vos applications.",
+          "Couldn't load your apps.",
+        ),
       }),
   });
 }
@@ -165,7 +169,10 @@ export function botAppsQueryOptions(agentId: string) {
     queryKey: appAccessKeys.bot(agentId),
     queryFn: (): Promise<AppAccess[]> =>
       client(`/api/plugins/for/${encodeURIComponent(agentId)}/apps`, "apps", {
-        fallback: "This Bot's apps could not be loaded.",
+        fallback: t(
+          "Les applications de ce collègue IA n'ont pas pu être chargées.",
+          "This Bot's apps could not be loaded.",
+        ),
       }),
   });
 }
@@ -181,7 +188,12 @@ export function botAppQueryOptions(agentId: string, app: string) {
       client(
         `/api/plugins/for/${encodeURIComponent(agentId)}/apps/${encodeURIComponent(app)}`,
         "app",
-        { fallback: `What ${app} is for this Bot could not be loaded.` },
+        {
+          fallback: t(
+            `L'usage de ${app} pour ce collègue IA n'a pas pu être chargé.`,
+            `What ${app} is for this Bot could not be loaded.`,
+          ),
+        },
       ),
   });
 }
@@ -197,7 +209,10 @@ export function appAccessInboxQueryOptions(enabled: boolean, app?: string) {
     queryFn: async (): Promise<AppAccessInbox> => {
       const query = app ? `?app=${encodeURIComponent(app)}` : "";
       const response = await client(`/api/plugins/access-requests${query}`, {
-        fallback: "Access requests could not be loaded.",
+        fallback: t(
+          "Les demandes d'accès n'ont pas pu être chargées.",
+          "Access requests could not be loaded.",
+        ),
       });
       return response.json();
     },

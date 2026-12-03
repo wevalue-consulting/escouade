@@ -25,6 +25,7 @@ import {
   groupQueryOptions,
   sendGroupMessageMutationOptions,
 } from "@/lib/groups";
+import { t } from "@/lib/i18n";
 import {
   markdownComponents,
   markdownPlugins,
@@ -144,8 +145,10 @@ export function GroupChat({ channelId }: { channelId: string }) {
         >
           {messages.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              Say something to {bots.map((bot) => bot.name).join(" and ")}.
-              Every Bot answers in turn; start with @Name to ask just one.
+              {t(
+                `Écrivez à ${bots.map((bot) => bot.name).join(" et ")}. Chaque collègue IA répond à son tour ; commencez par @Nom pour ne vous adresser qu'à un seul.`,
+                `Say something to ${bots.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`,
+              )}
             </p>
           ) : null}
           {messages.map((message) => (
@@ -154,14 +157,19 @@ export function GroupChat({ channelId }: { channelId: string }) {
               message={message}
               name={
                 message.agentId
-                  ? (names.get(message.agentId) ?? "A Bot no longer here")
+                  ? (names.get(message.agentId) ??
+                    t(
+                      "Un collègue IA qui n'est plus là",
+                      "A Bot no longer here",
+                    ))
                   : message.ownerUserId === me?.id
-                    ? "You"
-                    : "A teammate"
+                    ? t("Vous", "You")
+                    : t("Un membre de l'équipe", "A teammate")
               }
               answeredBy={
                 message.answeredBy
-                  ? (names.get(message.answeredBy) ?? "another Bot")
+                  ? (names.get(message.answeredBy) ??
+                    t("un autre collègue IA", "another Bot"))
                   : undefined
               }
               mine={message.ownerUserId === me?.id}
@@ -190,7 +198,9 @@ export function GroupChat({ channelId }: { channelId: string }) {
             <QuestionNotice
               avatarSeed={asker?.avatarSeed || (askerId ?? question.id)}
               botName={
-                (askerId && names.get(askerId)) || asker?.name || "A Bot"
+                (askerId && names.get(askerId)) ||
+                asker?.name ||
+                t("Un collègue IA", "A Bot")
               }
               onAnswered={(text) => answerTo(text, question)}
               question={question}
@@ -271,7 +281,9 @@ function GroupLine({
       <MessageContent>
         <MessageHeader className="text-xs font-medium text-muted-foreground">
           {name}
-          {answeredBy ? ` · answer from ${answeredBy}` : null}
+          {answeredBy
+            ? t(` · réponse de ${answeredBy}`, ` · answer from ${answeredBy}`)
+            : null}
         </MessageHeader>
         {(message.status === "running" || message.status === "queued") &&
         !message.text ? (
@@ -279,17 +291,21 @@ function GroupLine({
             className="tool-line-running text-sm text-muted-foreground"
             role="status"
           >
-            Thinking
+            {t("Réflexion", "Thinking")}
           </p>
         ) : message.status === "waiting" ? (
           <p className="text-sm text-muted-foreground">
-            {message.reason ?? "Waiting for your response."}{" "}
+            {message.reason ??
+              t(
+                "En attente de votre réponse.",
+                "Waiting for your response.",
+              )}{" "}
             <Link
               className="underline"
               params={{ agentId: message.agentId }}
               to="/bots/$agentId"
             >
-              Open {name}
+              {t(`Ouvrir ${name}`, `Open ${name}`)}
             </Link>
           </p>
         ) : message.consent ? (
@@ -302,13 +318,19 @@ function GroupLine({
             />
           ) : (
             <p className="text-sm text-muted-foreground">
-              Asked a teammate for permission to use their own{" "}
-              {message.consent.serverId} account.
+              {t(
+                `A demandé à un membre de l'équipe l'autorisation d'utiliser son propre compte ${message.consent.serverId}.`,
+                `Asked a teammate for permission to use their own ${message.consent.serverId} account.`,
+              )}
             </p>
           )
         ) : message.status === "failed" ? (
           <p className="text-sm text-destructive" role="alert">
-            {message.text || "This Bot couldn't answer."}
+            {message.text ||
+              t(
+                "Ce collègue IA n'a pas pu répondre.",
+                "This Bot couldn't answer.",
+              )}
           </p>
         ) : (
           <Bubble

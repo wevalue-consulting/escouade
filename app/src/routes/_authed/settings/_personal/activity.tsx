@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-router";
 import { z } from "zod";
 import { AuditPage } from "@/components/manage/audit-page";
+import { t } from "@/lib/i18n";
 
 /** `bot` narrows the trail to one Bot, which is how a Bot's own Activity page links here. */
 export const Route = createFileRoute("/_authed/settings/_personal/activity")({
@@ -22,7 +23,10 @@ function ActivityPage() {
   return (
     <AuditPage
       bot={bot}
-      description="See what your Bots did, and which of their actions were allowed, blocked or didn't happen."
+      description={t(
+        "Voyez ce qu'ont fait vos collègues IA, et lesquelles de leurs actions ont été autorisées, bloquées ou n'ont pas eu lieu.",
+        "See what your Bots did, and which of their actions were allowed, blocked or didn't happen.",
+      )}
       onClearBot={() => navigate({ to: "/settings/activity" })}
     />
   );

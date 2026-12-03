@@ -2,10 +2,14 @@ import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { agentKeys } from "@/lib/agents/queries";
 import { client } from "@/lib/client";
 import { enterpriseKeys } from "@/lib/enterprise/queries";
+import { t } from "@/lib/i18n";
 import { capabilityChangeKeys } from "./queries";
 import type { CapabilityChange } from "./translate";
 
-const FALLBACK = "Couldn't save the changes. Try again.";
+const FALLBACK = t(
+  "Impossible d'enregistrer les modifications. Réessayez.",
+  "Couldn't save the changes. Try again.",
+);
 
 /** Where saved changes came from: the sentence the model wrote them from. */
 export type CapabilityChangeAuthoring = { source: "english"; text: string };

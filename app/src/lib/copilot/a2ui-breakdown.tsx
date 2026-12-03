@@ -7,6 +7,7 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import { intlLocale, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const part = z.object({
@@ -75,7 +76,7 @@ function amountFormat(currency?: string, unit?: string) {
   const code = currency?.trim();
   if (code) {
     try {
-      const sample = new Intl.NumberFormat(undefined, {
+      const sample = new Intl.NumberFormat(intlLocale(), {
         style: "currency",
         currency: code,
         currencyDisplay: "narrowSymbol",
@@ -87,7 +88,7 @@ function amountFormat(currency?: string, unit?: string) {
         parts.findIndex((p) => p.type === "integer");
       return {
         format: (value: number) =>
-          new Intl.NumberFormat(undefined, {
+          new Intl.NumberFormat(intlLocale(), {
             style: "currency",
             currency: code,
             currencyDisplay: "narrowSymbol",
@@ -98,7 +99,7 @@ function amountFormat(currency?: string, unit?: string) {
         after,
       };
     } catch {
-      const plain = new Intl.NumberFormat(undefined, {
+      const plain = new Intl.NumberFormat(intlLocale(), {
         maximumFractionDigits: 2,
       });
       return {
@@ -108,7 +109,9 @@ function amountFormat(currency?: string, unit?: string) {
       };
     }
   }
-  const plain = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+  const plain = new Intl.NumberFormat(intlLocale(), {
+    maximumFractionDigits: 2,
+  });
   const suffix = unit?.trim();
   return {
     format: (value: number) =>
@@ -199,7 +202,7 @@ export function A2UIBreakdown({
       <div className="flex flex-col gap-2.5">
         <div>
           <p className="text-xs font-medium text-muted-foreground">
-            {totalLabel?.trim() || "Total"}
+            {totalLabel?.trim() || t("Total", "Total")}
           </p>
           <p
             aria-live="polite"

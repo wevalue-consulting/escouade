@@ -34,11 +34,68 @@ il est livré en image binaire.
   `local_thread_runs` (migration `0089_local_threads`) et relit tout au démarrage. Propriété des
   threads respectée après relecture ; une base indisponible est signalée sans couper la conversation.
   5 tests d'intégration sur Postgres.
-- **Reste du lot 2** : brancher ce runner dans `copilot.ts` (runtime en mode SSE, sans client
-  Intelligence), puis remplacer ce que les tours lancés par le serveur demandent à Intelligence :
-  verrou de thread (`threadLock`), connexion au runner (`runnerConnection`), enregistrement des arrêts
-  (`stopRecorder`), lecture des messages d'un thread. Côté navigateur, retirer la socket vers la
-  passerelle Intelligence.
+
+## Fait (lot 2, seconde partie : tâche 1 du brief)
+
+Le serveur démarre et fait tourner des conversations **sans aucune variable `INTELLIGENCE_*` ni clé
+CopilotKit**. Vérifié par `server/tests/server-sans-intelligence.integration.test.ts`, qui lance le
+serveur complet en sous-processus, fait répondre un Bot, puis relit la conversation dans un second
+processus.
+
+- **Configuration** : `THREAD_STORE=postgres` (défaut) ou `intelligence`. Sans `THREAD_STORE`,
+  Intelligence n'est retenu que si ses trois variables sont fournies ; un jeu partiel est refusé.
+  `requireIntelligence()` / `intelligenceSettingsOf()` dans `config.ts`. `.env.example` pose
+  `THREAD_STORE=postgres` et commente les URL Intelligence.
+- **Runtime** : en mode `postgres`, `CopilotRuntime` est construit sans `intelligence`, avec
+  `PostgresAgentRunner` (créé et relu au démarrage dans `index.ts`) : SSE, propriété des threads par
+  `identifyUser`. À l'arrêt, les écritures du runner sont vidées avant de quitter.
+- **Tours lancés par le serveur** (`runtime/local-thread-platform.ts`) :
+  - verrou local, un run par thread (`ThreadLocks`), refusé si un autre run le détient ou si le
+    runtime a déjà un run en cours ; le runner refuse un run du navigateur sur un thread verrouillé ;
+  - face « client Intelligence » locale (`createLocalThreadPlatform`) pour routines, check-ins,
+    reprises après approbation, responsabilités, sous-agents ; lecture des messages dans le runner ;
+  - `serverRunnerView` : `run` et `stop` au nom du propriétaire du verrou ;
+  - relais entre Bots : `serverRunner()` remplace `runnerConnection()` ; `stopRecorder` n'a rien à
+    enregistrer (le runner local applique l'arrêt lui-même) ;
+  - `/api/threads` et résumés de canaux lisent le store local.
+- **Mémoire** : store local `personal_memories` seul (`intelligenceMemoryFor`).
+- **Learning** : désactivé (`learning/disabled.ts`) : pas de client, auto-assignation `off`, espaces
+  personnels `unassigned`, approbation automatique absente, résumés d'enregistrements indisponibles.
+- **Entitlement, bannière, checklist** : ni contrôle au démarrage, ni bannière, ni ligne « Backend ».
+- **Navigateur** : `/api/copilotkit/info` répond `mode: "sse"` sans métadonnées Intelligence ; le SDK
+  passe en SSE sur `/api/copilotkit`, aucune socket vers une passerelle. Aucun changement de code
+  dans `app/`.
+- **Réseau des navigateurs de Bots** : sans Intelligence, aucune passerelle n'est ouverte dans les
+  politiques d'egress.
+
+Limites connues :
+
+- Le verrou de thread est local au processus : un seul réplica serveur. Plusieurs réplicas
+  demanderont un verrou en base (advisory lock Postgres).
+- Le store du runtime est relu entièrement au démarrage (borné par `maxThreads`, `maxBytes`).
+- Le code Intelligence reste présent pour `THREAD_STORE=intelligence` ; son retrait est le lot 3.
+
+## Fait (interface et outils, décembre 2026)
+
+- **Interface en français** (tâche 5) : couche `t(fr, en)` dans `app/src/lib/i18n`, français par
+  défaut, anglais conservé et choisi dans **Paramètres > Apparence > Langue**. Tous les écrans de
+  `app/src` sont traduits, avec les libellés des maquettes et le glossaire
+  (`glossaire-interface.md`). Les tests hérités tournent en anglais ; les titres de conversation
+  sont demandés en français au modèle.
+- **Thème des maquettes** (part de la tâche 3) : couleurs, angles droits, Archivo et Source Sans 3
+  servies par le déploiement, bandeau bleu, barre latérale grise. Le thème DSFR proprement dit
+  (`OPENBOT_THEME=dsfr`, composants et Marianne) reste à faire.
+- **Collègues IA** : tête animée selon l'état (repos, travail, réflexion, attente de validation,
+  terminé), 24 têtes au choix à la création (`avatarSeed` = `tete-01` … `tete-24`).
+- **Paquet de déploiement par défaut** `examples/service-public` : produit « Escouade », collègues IA
+  d'administration, consignes en français.
+- **Application installable** (PWA) : manifeste et icônes servis par le déploiement.
+- **Serveurs MCP internes** : `MCP_ALLOWED_HOSTS` ouvre, hôte par hôte, les serveurs MCP du réseau
+  interne (refusés sinon). **Grist** branché en test (`docker/mcp/`, serveur communautaire
+  `grist-mcp-server` derrière supergateway) : lecture vérifiée avec `qwen3:8b`, écriture soumise à
+  validation.
+- **Flux de conversation** : Bun coupait un run resté muet plus de 10 s (modèle qui réfléchit) ;
+  le délai d'inactivité est levé pour les requêtes `text/event-stream`.
 
 ## Inventaire du couplage à Intelligence (serveur v1.0.3)
 
@@ -54,19 +111,30 @@ il est livré en image binaire.
 
 ## Lots suivants
 
-1. **Runner persistant** : `PostgresAgentRunner` (événements AG-UI journalisés, rechargés au
-   démarrage, propriétaire du thread vérifié), runtime basculé en SSE, front adapté (plus de socket
-   vers la passerelle).
+1. ~~**Runner persistant**~~ : fait (voir ci-dessus).
 2. **Mémoire locale seule** : retirer le client Intelligence de `memory/`, rappel vectoriel.
-3. **Nettoyage** : entitlement, bannière, checklist, learning désactivé, variables
-   `INTELLIGENCE_*` retirées, démarrage sans aucune clé CopilotKit.
-4. **Briques publiques** : Tchap (canal de discussion), La Suite (Docs, Grist, Fichiers) via MCP,
-   messagerie de l'agent (IMAP/SMTP, Exchange) par un serveur MCP hébergé dans le déploiement,
-   recherche documentaire par les collections Albert.
+3. **Nettoyage** : en mode `postgres`, entitlement, bannière, checklist et Learning sont déjà
+   coupés et le démarrage se fait sans clé CopilotKit. Reste à retirer le code et les variables
+   `INTELLIGENCE_*` eux-mêmes, et le mode `intelligence` si on n'en veut plus.
+4. **Briques publiques** : Tchap (canal de discussion), La Suite (Docs, Fichiers) via MCP (Grist
+   est branché en test), messagerie de l'agent (IMAP/SMTP, Exchange) par un serveur MCP hébergé dans
+   le déploiement, recherche documentaire par les collections Albert. Docs n'a pas de serveur MCP
+   officiel ; deux serveurs communautaires existent (`CoopCodeCommun/lasuite-docs-mcp`,
+   `nic01asFr/docs-mcp-server`), et une instance Docs de test demande Keycloak, MinIO et le serveur
+   temps réel. **Mis de côté** pour le moment : trop lourd, Grist d'abord.
 5. **Homologation** : bouton ProConnect officiel, journal d'audit exportable, durcissement réseau
    (egress fermé par défaut), dossier de sécurité.
 
 ## Points à vérifier
+
+- **Appels sortants au démarrage hors Intelligence** : sans `OPENAI_BASE_URL`, le serveur interroge
+  la liste des modèles d'OpenAI au démarrage (`model-catalogue.ts`, journal `model-list-unreadable`).
+  À couper ou à pointer vers Albert dans le profil souverain.
+- **Petit modèle local** : `qwen3:8b` lit Grist correctement mais remplit mal les paramètres
+  d'écriture (nom du document au lieu de son identifiant, colonnes devinées). Albert ou un modèle
+  plus grand pour un usage réel.
+- **Outils de l'ordinateur des collègues IA** : fournis par l'interface au moment du run ; un run
+  lancé sans navigateur (API, routine) n'en a pas. À vérifier pour les routines.
 
 - Identifiants des modèles Albert du compte (function calling requis pour les Bots).
 - Format exact de la réponse UserInfo en intégration ProConnect (le code accepte JWT et JSON).

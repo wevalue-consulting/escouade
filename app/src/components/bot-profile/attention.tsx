@@ -5,6 +5,7 @@ import {
   botAttentionQueryOptions,
   lastPingQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
+import { plural, t } from "@/lib/i18n";
 // Whether this browser, or OpenBot Desktop, lets OpenBot interrupt: the same answer the offer to
 // turn notifications on reads, so the two cannot disagree.
 import { notificationsAllowed } from "@/lib/notifications/permission";
@@ -45,32 +46,89 @@ export function waitingOnYou(bot: BotAttention): number {
   return asksOf(bot) + bot.tasks.ready + bot.tasks.failed;
 }
 
-const count = (total: number, one: string, many: string) =>
-  `${total} ${total === 1 ? one : many}`;
+const count = (
+  total: number,
+  one: string,
+  many: string,
+  enOne: string,
+  enMany: string,
+) => `${total} ${plural(total, one, many, enOne, enMany)}`;
 
 /** What the badge says, in words, for the row's accessible name and its tooltip. */
 export function attentionSummary(bot: BotAttention): string {
   const parts: string[] = [];
-  if (bot.questions) parts.push(count(bot.questions, "question", "questions"));
-  if (bot.approvals) parts.push(count(bot.approvals, "approval", "approvals"));
+  if (bot.questions)
+    parts.push(
+      count(bot.questions, "question", "questions", "question", "questions"),
+    );
+  if (bot.approvals)
+    parts.push(
+      count(
+        bot.approvals,
+        "validation",
+        "validations",
+        "approval",
+        "approvals",
+      ),
+    );
   if (bot.handoffs)
-    parts.push(count(bot.handoffs, "stalled hand-off", "stalled hand-offs"));
+    parts.push(
+      count(
+        bot.handoffs,
+        "passage de relais bloqué",
+        "passages de relais bloqués",
+        "stalled hand-off",
+        "stalled hand-offs",
+      ),
+    );
   if (bot.tasks.needsInput)
     parts.push(
       count(
         bot.tasks.needsInput,
+        "tâche en attente de vous",
+        "tâches en attente de vous",
         "task waiting on you",
         "tasks waiting on you",
       ),
     );
   // What its check-ins found, counted in the badge's words: "2 things need you".
   if (bot.items)
-    parts.push(count(bot.items, "thing needs you", "things need you"));
+    parts.push(
+      count(
+        bot.items,
+        "chose vous attend",
+        "choses vous attendent",
+        "thing needs you",
+        "things need you",
+      ),
+    );
   if (bot.tasks.ready)
-    parts.push(count(bot.tasks.ready, "task to review", "tasks to review"));
+    parts.push(
+      count(
+        bot.tasks.ready,
+        "tâche à relire",
+        "tâches à relire",
+        "task to review",
+        "tasks to review",
+      ),
+    );
   if (bot.tasks.failed)
-    parts.push(count(bot.tasks.failed, "failed task", "failed tasks"));
-  if (bot.unread) parts.push(`${bot.unread} unread`);
+    parts.push(
+      count(
+        bot.tasks.failed,
+        "tâche en échec",
+        "tâches en échec",
+        "failed task",
+        "failed tasks",
+      ),
+    );
+  if (bot.unread)
+    parts.push(
+      t(
+        `${bot.unread} ${plural(bot.unread, "non lu", "non lus")}`,
+        `${bot.unread} unread`,
+      ),
+    );
   return parts.join(", ");
 }
 
@@ -107,20 +165,29 @@ export function pingNotice(
   });
   if (once.length === 0)
     return {
-      title: "Something needs you",
-      body: "Open Bots to see what's waiting.",
+      title: t("Quelque chose vous attend", "Something needs you"),
+      body: t(
+        "Ouvrez Collègues IA pour voir ce qui attend.",
+        "Open Bots to see what's waiting.",
+      ),
     };
   const lines = once.slice(0, PING_LISTED).map((item) => {
     const bot = botName(item.agentId);
     return bot ? `${bot}: ${item.title}` : item.title;
   });
   const more = once.length - PING_LISTED;
-  const body = [...lines, ...(more > 0 ? [`and ${more} more`] : [])].join("\n");
+  const body = [
+    ...lines,
+    ...(more > 0 ? [t(`et ${more} de plus`, `and ${more} more`)] : []),
+  ].join("\n");
   return {
     title:
       once.length === 1
-        ? "One thing needs you"
-        : `${once.length} things need you`,
+        ? t("Une chose vous attend", "One thing needs you")
+        : t(
+            `${once.length} choses vous attendent`,
+            `${once.length} things need you`,
+          ),
     body:
       body.length > PING_BODY_LIMIT
         ? `${body.slice(0, PING_BODY_LIMIT - 1).trimEnd()}…`
@@ -170,7 +237,7 @@ function useAttentionNotifications(bots: BotAttention[] | undefined) {
       if (!allowed || inSight()) return;
       for (const bot of rose)
         showNotice({
-          title: `${bot.name} needs you`,
+          title: t(`${bot.name} vous attend`, `${bot.name} needs you`),
           body: attentionSummary(bot),
           // The conversation's tag when it waits in one: its reply notice, if any, is replaced by this.
           tag: bot.waitingIn
@@ -249,7 +316,10 @@ export function BotsNavBadge() {
   if (waiting > 0) {
     return (
       <span
-        aria-label={`${waiting} ${waiting === 1 ? "thing needs" : "things need"} you`}
+        aria-label={t(
+          `${waiting} ${plural(waiting, "chose vous attend", "choses vous attendent")}`,
+          `${waiting} ${waiting === 1 ? "thing needs" : "things need"} you`,
+        )}
         className="ml-auto rounded-full bg-primary px-1.5 text-[11px] font-medium text-primary-foreground tabular-nums"
         role="img"
       >
@@ -262,8 +332,11 @@ export function BotsNavBadge() {
       <span
         aria-label={
           bots.some((bot) => bot.unread > 0)
-            ? "Unread messages"
-            : "Your check-ins found something"
+            ? t("Messages non lus", "Unread messages")
+            : t(
+                "Vos points de suivi ont trouvé quelque chose",
+                "Your check-ins found something",
+              )
         }
         className="ml-auto size-2 rounded-full bg-primary"
         role="img"

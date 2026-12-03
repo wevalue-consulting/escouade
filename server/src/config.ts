@@ -1,7 +1,10 @@
 /**
- * What the runtime can do. There is exactly one answer because CopilotKit Intelligence is required
- * for durable threads and memory. Configuration the product cannot function without belongs at the
- * boot boundary.
+ * What the runtime can do. Configuration the product cannot function without belongs at the boot
+ * boundary.
+ *
+ * Fork souverain : deux réponses. Par défaut, les conversations sont tenues par le déploiement
+ * lui-même (`THREAD_STORE=postgres`, runner persistant sur la base). CopilotKit Intelligence n'est
+ * qu'un choix explicite (voir `runtimeCapabilities`).
  */
 import { intelligenceApiKey } from "@openbot/shared/intelligence-key";
 import {
@@ -30,11 +33,40 @@ import type { BrokerProvider } from "./plugins/access";
 import { type VoiceConfig, voiceConfig } from "./voice/config";
 import { type WebBotAuth, webBotAuthFromEnv } from "./web-bot-auth";
 
-export type RuntimeCapabilities = {
-  mode: "intelligence";
-  durableHistory: true;
-  intelligence: IntelligenceSettings;
-};
+export type RuntimeCapabilities =
+  | {
+      /** Conversations dans la base du déploiement ; aucun appel à CopilotKit. */
+      mode: "postgres";
+      durableHistory: true;
+    }
+  | {
+      mode: "intelligence";
+      durableHistory: true;
+      intelligence: IntelligenceSettings;
+    };
+
+/** Où vivent les conversations : `THREAD_STORE`. */
+export type ThreadStore = RuntimeCapabilities["mode"];
+
+/**
+ * Les réglages Intelligence, pour un chemin qui n'existe qu'avec Intelligence. Refuse en mode
+ * `postgres` plutôt que d'appeler un service que le déploiement n'a pas choisi.
+ */
+export function requireIntelligence(
+  runtime: RuntimeCapabilities,
+): IntelligenceSettings {
+  if (runtime.mode === "intelligence") return runtime.intelligence;
+  throw new Error(
+    "Cette fonction n'est pas disponible : ce déploiement garde ses conversations lui-même (THREAD_STORE=postgres).",
+  );
+}
+
+/** Les réglages Intelligence du déploiement, ou rien en mode `postgres`. */
+export function intelligenceSettingsOf(
+  runtime: RuntimeCapabilities,
+): IntelligenceSettings | undefined {
+  return runtime.mode === "intelligence" ? runtime.intelligence : undefined;
+}
 
 /**
  * The Intelligence contract. Three values are required; see runtimeCapabilities.
@@ -1244,6 +1276,34 @@ function proconnectAuth(
 }
 
 /**
+ * Où vivent les conversations, ou refus de démarrer.
+ *
+ * `THREAD_STORE=postgres` (défaut du fork) : le runner persistant sur la base du déploiement, sans
+ * aucune variable Intelligence ni clé CopilotKit.
+ *
+ * `THREAD_STORE=intelligence` : CopilotKit Intelligence, à condition que ses trois variables soient
+ * fournies. Sans `THREAD_STORE`, Intelligence n'est retenu que si les trois le sont déjà, pour
+ * qu'un déploiement existant garde son comportement ; un jeu partiel est refusé, comme avant, car
+ * il signale une configuration Intelligence ratée plutôt qu'un choix.
+ */
+function runtimeCapabilities(environment: Environment): RuntimeCapabilities {
+  const store = optional(environment, "THREAD_STORE");
+  if (store !== undefined && store !== "postgres" && store !== "intelligence") {
+    throw new Error('THREAD_STORE must be "postgres" or "intelligence".');
+  }
+  if (store === "postgres") return { mode: "postgres", durableHistory: true };
+  if (store === undefined) {
+    const given = [
+      optional(environment, "INTELLIGENCE_API_URL"),
+      optional(environment, "INTELLIGENCE_GATEWAY_WS_URL"),
+      intelligenceApiKey(environment),
+    ].filter(Boolean).length;
+    if (given === 0) return { mode: "postgres", durableHistory: true };
+  }
+  return intelligenceCapabilities(environment);
+}
+
+/**
  * Resolve the Intelligence contract, or refuse to start.
  *
  * The three addressing values are required together. A partial set is the more dangerous shape than
@@ -1256,7 +1316,9 @@ function proconnectAuth(
  * for a token the platform had stopped handing out. It is still read and still forwarded when a
  * deployment sets one, which is what a self-hosted Intelligence with its own licence needs.
  */
-function runtimeCapabilities(environment: Environment): RuntimeCapabilities {
+function intelligenceCapabilities(
+  environment: Environment,
+): RuntimeCapabilities {
   const settings = {
     apiUrl: url(environment, "INTELLIGENCE_API_URL"),
     gatewayWsUrl: url(environment, "INTELLIGENCE_GATEWAY_WS_URL"),
@@ -1757,7 +1819,8 @@ export function loadConfig(
     publicUrl,
     appUrl,
     tenantPackageDirectory:
-      optional(environment, "TENANT_PACKAGE_DIR") ?? "../examples/fintech",
+      optional(environment, "TENANT_PACKAGE_DIR") ??
+      "../examples/service-public",
     runtime: runtimeCapabilities(environment),
     recorder: { extraExtensionIds: recorderExtraExtensionIds(environment) },
     learning: learningDefault(environment),

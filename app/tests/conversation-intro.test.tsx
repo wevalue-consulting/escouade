@@ -82,7 +82,7 @@ test("the orb is the large one, named once", () => {
   const view = draw(<ConversationIntro agent={expenseReview} />);
   const orb = view.getByRole("img");
   expect(orb.getAttribute("aria-label")).toBe("Expense Review");
-  expect(orb.dataset.variant).toBe("live");
+  expect(orb.querySelector("svg.colleague-face")).not.toBeNull();
 });
 
 test("a paragraph-long role is held to two lines, with the whole text on hover", () => {

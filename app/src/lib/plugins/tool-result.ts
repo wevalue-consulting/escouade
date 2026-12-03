@@ -1,4 +1,5 @@
 import { declinedByPerson } from "@openbot/shared/approval-outcomes";
+import { t } from "../i18n";
 
 /**
  * What the server puts in front of a refused call's reason.
@@ -187,8 +188,10 @@ export function browserCallFailed(result: string | undefined): boolean {
 }
 
 /** What a step says, opened, when its Bot asked for a tool it doesn't have. */
-export const UNOFFERED_TOOL_SENTENCE =
-  "This Bot asked for a tool it doesn't have, so it carried on without it.";
+export const UNOFFERED_TOOL_SENTENCE = t(
+  "Ce collègue IA a demandé un outil qu'il n'a pas : il a continué sans.",
+  "This Bot asked for a tool it doesn't have, so it carried on without it.",
+);
 
 /**
  * Whether a call's answer is its runtime saying the Bot was never offered that tool.

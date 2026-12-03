@@ -7,6 +7,7 @@ import type {
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { channelKeys } from "@/lib/channels/queries";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import { closingOf } from "./cut";
 import {
@@ -42,7 +43,10 @@ export function voiceSessionQueryOptions(channelId: string) {
         if (cursor) params.set("cursor", cursor);
         const response = await client(`/api/voice/sessions?${params}`, {
           signal,
-          fallback: "Could not load voice chats.",
+          fallback: t(
+            "Impossible de charger les conversations vocales.",
+            "Could not load voice chats.",
+          ),
         });
         const page = (await response.json()) as VoiceSessionPage;
         sessions.push(...page.sessions);
@@ -108,7 +112,13 @@ export function saveVoiceSession(
       const body: { session?: VoiceSessionRecord; error?: string } =
         await response.json().catch(() => ({}));
       if (!body.session)
-        throw new Error(body.error ?? "Could not save this voice chat.");
+        throw new Error(
+          body.error ??
+            t(
+              "Impossible d'enregistrer cette conversation vocale.",
+              "Could not save this voice chat.",
+            ),
+        );
       const session = body.session;
       forgetVoiceCall(session, ownerId);
       queryClient.setQueryData<VoiceSessionRecord[]>(
@@ -124,10 +134,16 @@ export function saveVoiceSession(
         saveError:
           (error instanceof Error
             ? error.message
-            : "Could not save this voice chat.") +
+            : t(
+                "Impossible d'enregistrer cette conversation vocale.",
+                "Could not save this voice chat.",
+              )) +
           (recoverable
             ? ""
-            : " Keep this page open to retry; browser recovery is unavailable."),
+            : t(
+                " Gardez cette page ouverte pour réessayer ; la récupération par le navigateur n'est pas disponible.",
+                " Keep this page open to retry; browser recovery is unavailable.",
+              )),
       });
     }
   })();
@@ -151,7 +167,10 @@ export function useVoiceArchive(channelId: string) {
           summary: null,
           summaryStatus: "failed",
           saveState: "unsaved",
-          saveError: "The page closed before saving was confirmed.",
+          saveError: t(
+            "La page s'est fermée avant la confirmation de l'enregistrement.",
+            "The page closed before saving was confirmed.",
+          ),
         })),
       enabled: false,
       gcTime: Infinity,

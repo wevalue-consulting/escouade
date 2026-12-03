@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
+import { t } from "@/lib/i18n";
 import {
   createProactiveSettingMutationOptions,
   proactiveAllowedQueryOptions,
@@ -37,10 +38,10 @@ const parameters = z.object({
 });
 
 const INTERVALS = [
-  { minutes: 1440, label: "Once a day" },
-  { minutes: 720, label: "Twice a day" },
-  { minutes: 240, label: "Every 4 hours" },
-  { minutes: 60, label: "Every hour" },
+  { minutes: 1440, label: t("Une fois par jour", "Once a day") },
+  { minutes: 720, label: t("Deux fois par jour", "Twice a day") },
+  { minutes: 240, label: t("Toutes les 4 heures", "Every 4 hours") },
+  { minutes: 60, label: t("Toutes les heures", "Every hour") },
 ];
 const INTERVAL_ITEMS = INTERVALS.map((interval) => ({
   value: interval.minutes,
@@ -117,24 +118,31 @@ export function CheckInOfferCard({
         ? setting.sourceLink === link
         : (setting.subject ?? "").toLowerCase() === subject.toLowerCase()),
   );
-  const who = bot ?? "This Bot";
+  const who = bot ?? t("Ce collègue IA", "This Bot");
 
-  if (watching)
+  if (watching) {
+    const often =
+      INTERVALS.find(
+        (interval) => interval.minutes === watching.intervalMinutes,
+      )?.label.toLowerCase() ?? t("régulièrement", "regularly");
     return (
       <p className="my-2 flex items-center gap-2 text-muted-foreground text-sm">
         <IconRadar aria-hidden className="size-4 shrink-0" />
-        {who} checks {subject}{" "}
-        {INTERVALS.find(
-          (interval) => interval.minutes === watching.intervalMinutes,
-        )?.label.toLowerCase() ?? "regularly"}
-        . Change it on {who}'s check-ins.
+        {t(
+          `${who} surveille ${subject} ${often}. Modifiez-le dans les points de suivi de ${who}.`,
+          `${who} checks ${subject} ${often}. Change it on ${who}'s check-ins.`,
+        )}
       </p>
     );
+  }
   if (declined)
     return (
       <p className="my-2 flex items-center gap-2 text-muted-foreground text-sm">
         <IconRadar aria-hidden className="size-4 shrink-0" />
-        No check-in on {subject}. You can add one from {who}'s check-ins.
+        {t(
+          `Aucun point de suivi sur ${subject}. Vous pouvez en ajouter un depuis les points de suivi de ${who}.`,
+          `No check-in on ${subject}. You can add one from ${who}'s check-ins.`,
+        )}
       </p>
     );
 
@@ -148,10 +156,14 @@ export function CheckInOfferCard({
           <IconRadar aria-hidden className="size-4" />
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <p className="font-medium text-sm">Keep an eye on {subject}?</p>
+          <p className="font-medium text-sm">
+            {t(`Surveiller ${subject} ?`, `Keep an eye on ${subject}?`)}
+          </p>
           <p className="text-muted-foreground text-sm">
-            {who} reads it and tells you when something there needs you. It only
-            reads, and never changes anything.
+            {t(
+              `${who} le lit et vous prévient quand quelque chose vous y attend. Il ne fait que lire et ne modifie jamais rien.`,
+              `${who} reads it and tells you when something there needs you. It only reads, and never changes anything.`,
+            )}
           </p>
         </div>
       </div>
@@ -162,7 +174,10 @@ export function CheckInOfferCard({
       ) : null}
       {channelId ? null : (
         <p className="text-muted-foreground text-sm">
-          Open this in a conversation with {who} to turn it on.
+          {t(
+            `Ouvrez ceci dans une conversation avec ${who} pour l'activer.`,
+            `Open this in a conversation with ${who} to turn it on.`,
+          )}
         </p>
       )}
       <div className="flex flex-wrap items-center justify-end gap-2">
@@ -174,7 +189,11 @@ export function CheckInOfferCard({
           }}
           value={minutes}
         >
-          <SelectTrigger aria-label="How often" className="w-36" size="sm">
+          <SelectTrigger
+            aria-label={t("Fréquence", "How often")}
+            className="w-36"
+            size="sm"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -194,7 +213,7 @@ export function CheckInOfferCard({
           size="sm"
           variant="ghost"
         >
-          Not now
+          {t("Pas maintenant", "Not now")}
         </Button>
         <Button
           disabled={create.isPending || !channelId}
@@ -213,7 +232,9 @@ export function CheckInOfferCard({
           }
           size="sm"
         >
-          {create.isPending ? "Turning on…" : "Turn on"}
+          {create.isPending
+            ? t("Activation…", "Turning on…")
+            : t("Activer", "Turn on")}
         </Button>
       </div>
     </div>

@@ -4,6 +4,7 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 /**
  * What this deployment can do, as the server is willing to say it.
@@ -71,7 +72,10 @@ export function deploymentCapabilitiesQueryOptions() {
        */
       const body = (await (
         await client("/api/capabilities", {
-          fallback: "Couldn't load what OpenBot can do.",
+          fallback: t(
+            "Impossible de charger ce qu'Escouade sait faire.",
+            "Couldn't load what OpenBot can do.",
+          ),
         })
       ).json()) as {
         generativeUi?: boolean;

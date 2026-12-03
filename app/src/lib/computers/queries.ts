@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 /**
  * One computer as Admin sees it: a person's, or an isolated Bot's.
@@ -89,7 +90,10 @@ export function computerStatusQueryOptions(botId: string) {
     queryKey: computerKeys.status(botId),
     queryFn: (): Promise<ComputerStatus> =>
       client(`/api/computers/${encodeURIComponent(botId)}/status`, {
-        fallback: "Couldn't check the computer.",
+        fallback: t(
+          "Impossible de vérifier l'ordinateur.",
+          "Couldn't check the computer.",
+        ),
       }).then((response) => response.json()),
   });
 }
@@ -109,7 +113,10 @@ export function computerFleetQueryOptions() {
     queryKey: computerKeys.fleet(),
     queryFn: async (): Promise<ComputerFleet> => {
       const response = await client(FLEET_PATH, {
-        fallback: "The computers could not be listed.",
+        fallback: t(
+          "Impossible de lister les ordinateurs.",
+          "The computers could not be listed.",
+        ),
       });
       return response.json();
     },
@@ -121,7 +128,10 @@ export function actionPolicyQueryOptions() {
     queryKey: computerKeys.policy(),
     queryFn: (): Promise<ActionPolicy> =>
       client("/api/computers/policy", "policy", {
-        fallback: "The boundary could not be read.",
+        fallback: t(
+          "Impossible de lire les règles d'action.",
+          "The boundary could not be read.",
+        ),
       }),
   });
 }
@@ -169,7 +179,10 @@ export async function dryRunActionPolicy(
   return client("/api/computers/policy-dry-run", "report", {
     method: "POST",
     body: { policy: candidate },
-    fallback: "The rule could not be tested against history.",
+    fallback: t(
+      "Impossible de tester la règle sur l'historique.",
+      "The rule could not be tested against history.",
+    ),
   });
 }
 

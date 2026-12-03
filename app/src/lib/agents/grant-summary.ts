@@ -1,3 +1,4 @@
+import { plural, t } from "@/lib/i18n";
 /**
  * How widely something is granted, in words rather than a fraction.
  *
@@ -6,7 +7,13 @@
  * case that gets a number.
  */
 export function grantSummary(held: number, total: number): string {
-  if (held === 0) return "No Bots";
-  if (held === total) return total === 1 ? "1 Bot" : "All Bots";
-  return `${held} of ${total} Bots`;
+  if (held === 0) return t("Aucun collègue IA", "No Bots");
+  if (held === total)
+    return total === 1
+      ? t("1 collègue IA", "1 Bot")
+      : t("Tous les collègues IA", "All Bots");
+  return t(
+    `${held} ${plural(held, "collègue IA", "collègues IA")} sur ${total}`,
+    `${held} of ${total} Bots`,
+  );
 }

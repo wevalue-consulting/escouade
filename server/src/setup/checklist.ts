@@ -132,7 +132,8 @@ export type ModelVerdict =
  * module comment.
  */
 export type SetupFacts = {
-  intelligence: IntelligenceFact;
+  /** Absent sans Intelligence (THREAD_STORE=postgres) : la ligne « Backend » n'est pas montrée. */
+  intelligence?: IntelligenceFact;
   model: {
     provider: "openai" | "anthropic";
     /** Where the key the Bots answer with comes from, or null when there is none. */
@@ -216,12 +217,16 @@ export function setupRows(
   const broker = BROKER[facts.apps.provider];
 
   const rows = [
-    deployment({
-      id: "intelligence",
-      title: "Backend",
-      required: true,
-      ...intelligenceRow(facts.intelligence, product, personal),
-    }),
+    ...(facts.intelligence
+      ? [
+          deployment({
+            id: "intelligence",
+            title: "Backend",
+            required: true,
+            ...intelligenceRow(facts.intelligence, product, personal),
+          }),
+        ]
+      : []),
     deployment({
       id: "model",
       title: "AI model",
@@ -580,8 +585,11 @@ export function createSetupSources(input: {
   modelCheckAtBoot?: Promise<
     { outcome: ModelCheckOutcome; stamp: string | null } | undefined
   >;
-  /** Intelligence's entitlement answer for this deployment. Asked at creation and on recheck. */
-  entitlements: () => Promise<RuntimeEntitlementResponse>;
+  /**
+   * Intelligence's entitlement answer for this deployment. Asked at creation and on recheck. Absent
+   * without Intelligence (THREAD_STORE=postgres): nothing is asked and the row is not shown.
+   */
+  entitlements?: () => Promise<RuntimeEntitlementResponse>;
   computer: boolean;
   /** Authenticated reachability and policy delivery, with per-operation deadlines and no wake. */
   computerCheck?: () => Promise<SetupStatus>;
@@ -595,10 +603,13 @@ export function createSetupSources(input: {
     credentials: input.credentials,
     environment: input.environment,
   };
-  const askIntelligence = () =>
-    withinTime(input.entitlements(), INTELLIGENCE_TIMEOUT_MS).then((answer) =>
-      intelligenceFact(answer, input.config.edition),
-    );
+  const entitlements = input.entitlements;
+  const askIntelligence = (): Promise<IntelligenceFact | undefined> =>
+    entitlements
+      ? withinTime(entitlements(), INTELLIGENCE_TIMEOUT_MS).then((answer) =>
+          intelligenceFact(answer, input.config.edition),
+        )
+      : Promise.resolve(undefined);
 
   const askComputer = async (): Promise<SetupStatus> => {
     if (!input.computer) return "needs_setup";
@@ -613,7 +624,7 @@ export function createSetupSources(input: {
   /** One round of asking, and when it started. */
   type Round = {
     at: number;
-    intelligence: Promise<IntelligenceFact>;
+    intelligence: Promise<IntelligenceFact | undefined>;
     modelCheck: Promise<
       { outcome: ModelCheckOutcome; stamp: string | null } | undefined
     >;
@@ -673,7 +684,7 @@ export function createSetupSources(input: {
         round.computerStatus,
       ]);
       const facts: SetupFacts = {
-        intelligence,
+        ...(intelligence ? { intelligence } : {}),
         model: {
           provider: input.model.provider,
           source: key.source,
@@ -708,7 +719,7 @@ function unanswered(facts: SetupFacts): boolean {
   const keyInHand =
     model.source === "credential" || model.source === "environment";
   return (
-    facts.intelligence.state === "unreachable" ||
+    facts.intelligence?.state === "unreachable" ||
     (keyInHand && model.verdict === "not_checked")
   );
 }

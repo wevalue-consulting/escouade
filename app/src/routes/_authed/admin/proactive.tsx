@@ -61,6 +61,7 @@ import {
   type EnterpriseOverview,
   enterpriseOverviewQueryOptions,
 } from "@/lib/enterprise/queries";
+import { intlLocale, plural, t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/proactive")({
@@ -70,26 +71,31 @@ export const Route = createFileRoute("/_authed/admin/proactive")({
 type Days = CheckInMetrics["days"];
 
 const PERIODS: Record<Days, string> = {
-  7: "Last 7 days",
-  30: "Last 30 days",
+  7: t("7 derniers jours", "Last 7 days"),
+  30: t("30 derniers jours", "Last 30 days"),
 };
 
 /** Why check-ins were skipped, in the order the page lists them. */
 const SKIPPED_BECAUSE: Record<CheckInSkipReason, string> = {
-  off_admin: "Turned off by an admin",
-  off_person: "Turned off by the person",
-  paused: "Bot paused",
-  capped: "Over the daily limit",
-  no_sources: "Nothing it could read",
-  unreachable: "Conversation gone",
-  busy: "Another one still running",
+  off_admin: t("Désactivé par l’administrateur", "Turned off by an admin"),
+  off_person: t("Désactivé par l’agent", "Turned off by the person"),
+  paused: t("Collègue IA en pause", "Bot paused"),
+  capped: t("Limite quotidienne dépassée", "Over the daily limit"),
+  no_sources: t("Rien à lire", "Nothing it could read"),
+  unreachable: t("Conversation disparue", "Conversation gone"),
+  busy: t("Un autre encore en cours", "Another one still running"),
 };
 
 /** A count as people read it, with the thousands separated. */
-const number = (count: number) => count.toLocaleString();
+const number = (count: number) => count.toLocaleString(intlLocale());
 
-const plural = (count: number, one: string, many: string) =>
-  `${number(count)} ${count === 1 ? one : many}`;
+const counted = (
+  count: number,
+  one: string,
+  many: string,
+  enOne: string,
+  enMany: string,
+) => `${number(count)} ${plural(count, one, many, enOne, enMany)}`;
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 
@@ -121,12 +127,18 @@ export function CheckInsPage() {
 
   return (
     <PageShell
-      description="Bots check the apps people connected and tell them when something needs them, at most once an hour. They never act without asking."
-      title="Check-ins"
+      description={t(
+        "Les collègues IA consultent les applications que les agents ont connectées et les préviennent quand quelque chose les attend, au plus une fois par heure. Ils n’agissent jamais sans demander.",
+        "Bots check the apps people connected and tell them when something needs them, at most once an hour. They never act without asking.",
+      )}
+      title={t("Points de suivi", "Check-ins")}
     >
       {overview.isPending ? null : overview.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          Couldn't load check-in settings. Reload the page.
+          {t(
+            "Impossible de charger les paramètres des points de suivi. Rechargez la page.",
+            "Couldn't load check-in settings. Reload the page.",
+          )}
         </p>
       ) : (
         <CheckInSettings data={overview.data} />
@@ -159,15 +171,17 @@ function CheckInSettings({ data }: { data: EnterpriseOverview }) {
     <PageSection
       description={
         <>
-          These apply to everybody. To change who gets check-ins by role or
-          group, use{" "}
+          {t(
+            "Ils s’appliquent à tout le monde. Pour changer qui reçoit des points de suivi selon le rôle ou le groupe, utilisez ",
+            "These apply to everybody. To change who gets check-ins by role or group, use ",
+          )}
           <Link className="underline" to="/admin/permissions">
-            Permissions
+            {t("Permissions", "Permissions")}
           </Link>
           .
         </>
       }
-      title="Settings"
+      title={t("Paramètres", "Settings")}
     >
       <PageRows>
         <Item size="sm">
@@ -175,19 +189,28 @@ function CheckInSettings({ data }: { data: EnterpriseOverview }) {
             <IconRadar />
           </ItemMedia>
           <ItemContent>
-            <ItemTitle>Check-ins</ItemTitle>
+            <ItemTitle>{t("Points de suivi", "Check-ins")}</ItemTitle>
             <ItemDescription>
               {on
-                ? "Bots check in for everybody."
-                : "Off. No Bot checks in for anybody."}
+                ? t(
+                    "Les collègues IA font des points de suivi pour tout le monde.",
+                    "Bots check in for everybody.",
+                  )
+                : t(
+                    "Désactivé. Aucun collègue IA ne fait de point de suivi.",
+                    "Off. No Bot checks in for anybody.",
+                  )}
               {overrides > 0
-                ? ` ${plural(overrides, "role or group override", "role or group overrides")} change that for some people.`
+                ? t(
+                    ` ${counted(overrides, "exception par rôle ou groupe change", "exceptions par rôle ou groupe changent", "role or group override", "role or group overrides")} cela pour certains agents.`,
+                    ` ${counted(overrides, "", "", "role or group override", "role or group overrides")} change that for some people.`,
+                  )
                 : ""}
             </ItemDescription>
           </ItemContent>
           <ItemActions>
             <Switch
-              aria-label="Check-ins"
+              aria-label={t("Points de suivi", "Check-ins")}
               checked={on}
               disabled={saving}
               onCheckedChange={(checked) =>
@@ -210,9 +233,12 @@ function CheckInSettings({ data }: { data: EnterpriseOverview }) {
             <IconGauge />
           </ItemMedia>
           <ItemContent>
-            <ItemTitle>Daily limit</ItemTitle>
+            <ItemTitle>{t("Limite quotidienne", "Daily limit")}</ItemTitle>
             <ItemDescription>
-              {`Up to ${plural(data.settings.proactiveDailyRuns, "check-in", "check-ins")} a day per Bot for each person`}
+              {t(
+                `Jusqu’à ${counted(data.settings.proactiveDailyRuns, "point de suivi", "points de suivi", "check-in", "check-ins")} par jour et par collègue IA, pour chaque agent`,
+                `Up to ${counted(data.settings.proactiveDailyRuns, "", "", "check-in", "check-ins")} a day per Bot for each person`,
+              )}
             </ItemDescription>
           </ItemContent>
           <ItemActions>
@@ -260,7 +286,7 @@ function Activity({
           onValueChange={(value) => onDays(Number(value) === 30 ? 30 : 7)}
           value={String(days)}
         >
-          <SelectTrigger aria-label="Period" size="sm">
+          <SelectTrigger aria-label={t("Période", "Period")} size="sm">
             <SelectValue>{PERIODS[days]}</SelectValue>
           </SelectTrigger>
           <SelectContent align="end">
@@ -271,12 +297,18 @@ function Activity({
           </SelectContent>
         </Select>
       }
-      description="Acceptance is how many items people started, out of the ones they started or hid."
-      title="Activity"
+      description={t(
+        "Le taux d’acceptation est la part des éléments que les agents ont lancés, parmi ceux qu’ils ont lancés ou masqués.",
+        "Acceptance is how many items people started, out of the ones they started or hid.",
+      )}
+      title={t("Activité", "Activity")}
     >
       {metrics.isPending ? null : metrics.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          Couldn't load check-in activity. Reload the page.
+          {t(
+            "Impossible de charger l’activité des points de suivi. Rechargez la page.",
+            "Couldn't load check-in activity. Reload the page.",
+          )}
         </p>
       ) : (
         <>
@@ -286,11 +318,19 @@ function Activity({
                 <IconBellRinging />
               </ItemMedia>
               <ItemContent>
-                <ItemTitle>Pings sent</ItemTitle>
+                <ItemTitle>
+                  {t("Notifications envoyées", "Pings sent")}
+                </ItemTitle>
                 <ItemDescription>
                   {metrics.data.pings.itemsPerPing === null
-                    ? "Each one folds a person's waiting items from every Bot into one message."
-                    : `${metrics.data.pings.itemsPerPing.toFixed(1)} items in each, on average`}
+                    ? t(
+                        "Chacune regroupe en un seul message les éléments en attente d’un agent, de tous les collègues IA.",
+                        "Each one folds a person's waiting items from every Bot into one message.",
+                      )
+                    : t(
+                        `${metrics.data.pings.itemsPerPing.toLocaleString(intlLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} éléments dans chacune, en moyenne`,
+                        `${metrics.data.pings.itemsPerPing.toFixed(1)} items in each, on average`,
+                      )}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
@@ -301,8 +341,17 @@ function Activity({
             </Item>
           </PageRows>
           {metrics.data.bots.length === 0 ? (
-            <PageEmpty icon={IconRadar} title="No check-ins yet">
-              A Bot starts checking in once somebody talks to it.
+            <PageEmpty
+              icon={IconRadar}
+              title={t(
+                "Aucun point de suivi pour l’instant",
+                "No check-ins yet",
+              )}
+            >
+              {t(
+                "Un collègue IA commence ses points de suivi dès qu’une personne lui parle.",
+                "A Bot starts checking in once somebody talks to it.",
+              )}
             </PageEmpty>
           ) : (
             <PageRows>
@@ -343,18 +392,29 @@ function BotRow({
         <ItemTitle>{bot.name}</ItemTitle>
         <ItemDescription>
           {[
-            plural(bot.peopleOn, "person", "people"),
-            plural(ran(bot), "check-in", "check-ins"),
-            plural(bot.items.raised, "item", "items"),
+            counted(bot.peopleOn, "agent", "agents", "person", "people"),
+            counted(
+              ran(bot),
+              "point de suivi",
+              "points de suivi",
+              "check-in",
+              "check-ins",
+            ),
+            counted(bot.items.raised, "élément", "éléments", "item", "items"),
           ].join(" · ")}
         </ItemDescription>
       </ItemContent>
       <ItemActions>
         {bot.acceptance === null ? (
-          <span className="text-muted-foreground text-sm">No answers yet</span>
+          <span className="text-muted-foreground text-sm">
+            {t("Pas encore de réponse", "No answers yet")}
+          </span>
         ) : (
           <span className="text-sm tabular-nums">
-            {percent(bot.acceptance)} started
+            {t(
+              `${percent(bot.acceptance)} lancés`,
+              `${percent(bot.acceptance)} started`,
+            )}
           </span>
         )}
         <IconChevronRight className="size-4 text-muted-foreground" />
@@ -385,7 +445,10 @@ function BotDialog({
             <div className="flex min-w-0 flex-col gap-0.5">
               <DialogTitle>{bot.name}</DialogTitle>
               <DialogDescription>
-                {`${PERIODS[days]}. ${bot.peopleOn === 1 ? "1 person has" : `${bot.peopleOn} people have`} check-ins on now.`}
+                {t(
+                  `${PERIODS[days]}. ${bot.peopleOn < 2 ? `${bot.peopleOn} agent a` : `${bot.peopleOn} agents ont`} les points de suivi activés.`,
+                  `${PERIODS[days]}. ${bot.peopleOn === 1 ? "1 person has" : `${bot.peopleOn} people have`} check-ins on now.`,
+                )}
               </DialogDescription>
             </div>
           </div>
@@ -393,20 +456,31 @@ function BotDialog({
         <DialogBody className="mt-4 gap-6 overflow-y-auto">
           <div className="grid grid-cols-3 gap-4">
             <Stat
-              label="Acceptance"
+              label={t("Acceptation", "Acceptance")}
               value={
-                bot.acceptance === null ? "None yet" : percent(bot.acceptance)
+                bot.acceptance === null
+                  ? t("Aucune pour l’instant", "None yet")
+                  : percent(bot.acceptance)
               }
             />
-            <Stat label="Items raised" value={number(bot.items.raised)} />
-            <Stat label="Sent in a ping" value={number(bot.pinged)} />
+            <Stat
+              label={t("Éléments signalés", "Items raised")}
+              value={number(bot.items.raised)}
+            />
+            <Stat
+              label={t("Envoyés dans une notification", "Sent in a ping")}
+              value={number(bot.pinged)}
+            />
           </div>
           <Breakdown
             rows={[
-              ["Found nothing", bot.runs.quiet],
-              ["Raised something", bot.runs.raised],
-              ["Couldn't finish", bot.runs.failed],
-              ["Skipped before looking", skipped(bot)],
+              [t("Rien trouvé", "Found nothing"), bot.runs.quiet],
+              [t("Quelque chose signalé", "Raised something"), bot.runs.raised],
+              [t("N’a pas pu finir", "Couldn't finish"), bot.runs.failed],
+              [
+                t("Ignoré avant de regarder", "Skipped before looking"),
+                skipped(bot),
+              ],
               ...reasons.map(
                 (reason) =>
                   [SKIPPED_BECAUSE[reason], bot.runs.skipped[reason], true] as [
@@ -416,21 +490,24 @@ function BotDialog({
                   ],
               ),
             ]}
-            title="Check-ins"
+            title={t("Points de suivi", "Check-ins")}
           />
           <Breakdown
             rows={[
-              ["Started", bot.items.started],
-              ["Hidden", bot.items.hidden],
-              ["Cleared by the Bot", bot.items.cleared],
-              ["Still open", bot.items.open],
+              [t("Lancés", "Started"), bot.items.started],
+              [t("Masqués", "Hidden"), bot.items.hidden],
+              [
+                t("Retirés par le collègue IA", "Cleared by the Bot"),
+                bot.items.cleared,
+              ],
+              [t("Toujours ouverts", "Still open"), bot.items.open],
             ]}
-            title="Items"
+            title={t("Éléments", "Items")}
           />
         </DialogBody>
         <DialogFooter className="mt-4">
           <Button onClick={onClose} size="sm" type="button">
-            Done
+            {t("Terminé", "Done")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -505,11 +582,14 @@ function DailyLimitDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Daily limit</DialogTitle>
+          <DialogTitle>{t("Limite quotidienne", "Daily limit")}</DialogTitle>
         </DialogHeader>
         <DialogBody className="mt-4 gap-2">
           <Label htmlFor="check-in-daily-limit">
-            Check-ins a day per Bot, for each person
+            {t(
+              "Points de suivi par jour et par collègue IA, pour chaque agent",
+              "Check-ins a day per Bot, for each person",
+            )}
           </Label>
           <Input
             id="check-in-daily-limit"
@@ -518,12 +598,15 @@ function DailyLimitDialog({
             value={value}
           />
           <p className="text-muted-foreground text-xs">
-            24 is once an hour. Skipped check-ins don't count.
+            {t(
+              "24 correspond à une fois par heure. Les points de suivi ignorés ne comptent pas.",
+              "24 is once an hour. Skipped check-ins don't count.",
+            )}
           </p>
         </DialogBody>
         <DialogFooter className="mt-4">
           <Button onClick={onClose} size="sm" type="button" variant="outline">
-            Cancel
+            {t("Annuler", "Cancel")}
           </Button>
           <Button
             disabled={!valid || saving}
@@ -531,7 +614,9 @@ function DailyLimitDialog({
             size="sm"
             type="button"
           >
-            {saving ? "Saving…" : "Save"}
+            {saving
+              ? t("Enregistrement…", "Saving…")
+              : t("Enregistrer", "Save")}
           </Button>
         </DialogFooter>
       </DialogContent>

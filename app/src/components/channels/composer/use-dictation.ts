@@ -11,6 +11,7 @@ import {
   type DictationIntent,
   DictationSession,
 } from "@/lib/dictation/session";
+import { intlLocale } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 /**
@@ -51,7 +52,8 @@ export function useDictation(
       new LiveDictation({
         source: () => source,
         language: () =>
-          (typeof navigator !== "undefined" && navigator.language) || "en-US",
+          (typeof navigator !== "undefined" && navigator.language) ||
+          intlLocale(),
         onStart: () => handlersRef.current.onLiveStart(),
         onText: (text) => handlersRef.current.onLiveText(text),
       }),

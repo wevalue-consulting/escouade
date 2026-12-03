@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { appConfig } from "@/lib/generated/application-config";
+import { t } from "@/lib/i18n";
 import { recheckSetupMutationOptions } from "@/lib/setup/mutations";
 import {
   type SetupFix,
@@ -90,7 +91,9 @@ export function SetupChecklist({
       size="sm"
       variant="ghost"
     >
-      {checking ? "Checking…" : "Check again"}
+      {checking
+        ? t("Vérification…", "Checking…")
+        : t("Vérifier à nouveau", "Check again")}
     </Button>
   );
 
@@ -98,14 +101,20 @@ export function SetupChecklist({
     <div className="flex w-full flex-col gap-3" data-setup-checklist="">
       {recheck.error ? (
         <p className="text-sm text-destructive" role="alert">
-          Couldn't check again. Try again.
+          {t(
+            "La vérification n'a pas abouti. Réessayez.",
+            "Couldn't check again. Try again.",
+          )}
         </p>
       ) : null}
       {/* Nothing while the first answer is on its way: OpenBot has no loading placeholder. */}
       {checklist.isPending ? null : checklist.error ? (
         <>
           <p className="text-sm text-destructive" role="alert">
-            Couldn't check your setup. Check again.
+            {t(
+              "La configuration n'a pas pu être vérifiée. Vérifiez à nouveau.",
+              "Couldn't check your setup. Check again.",
+            )}
           </p>
           {checkAgain}
         </>
@@ -117,7 +126,7 @@ export function SetupChecklist({
               : summaryOf(checklist.data.rows)}
           </p>
           <PageRows className="mt-0">
-            <ul aria-label="Setup">
+            <ul aria-label={t("Configuration", "Setup")}>
               {checklist.data.rows.map((row, at) => (
                 <li
                   data-ready={row.ready ? "" : undefined}
@@ -150,9 +159,13 @@ export function summaryOf(rows: SetupRow[]): string {
     unchecked === 0
       ? null
       : unchecked === 1
-        ? "1 thing isn't checked yet."
-        : `${unchecked} things aren't checked yet.`;
-  if (gaps.length === 0) return notChecked ?? "Everything is set up.";
+        ? t("1 point n'est pas encore vérifié.", "1 thing isn't checked yet.")
+        : t(
+            `${unchecked} points ne sont pas encore vérifiés.`,
+            `${unchecked} things aren't checked yet.`,
+          );
+  if (gaps.length === 0)
+    return notChecked ?? t("Tout est configuré.", "Everything is set up.");
   const required = gaps.filter((row) => row.required).length;
   const things =
     gaps.length === 1 ? "1 thing needs" : `${gaps.length} things need`;
@@ -162,36 +175,51 @@ export function summaryOf(rows: SetupRow[]): string {
    */
   const optional =
     gaps.length === 1
-      ? "1 optional feature isn't set up yet"
-      : `${gaps.length} optional features aren't set up yet`;
+      ? t(
+          "1 fonction facultative n'est pas encore configurée",
+          "1 optional feature isn't set up yet",
+        )
+      : t(
+          `${gaps.length} fonctions facultatives ne sont pas encore configurées`,
+          `${gaps.length} optional features aren't set up yet`,
+        );
   const needs =
     required > 0
-      ? `${things} setup, and ${required === 1 ? "1 is" : `${required} are`} required. Set up the required ${required === 1 ? "one" : "ones"} first.`
-      : `${PRODUCT} is ready to use. ${optional}. Each says how to add it.`;
+      ? t(
+          `${gaps.length === 1 ? "1 point est à configurer" : `${gaps.length} points sont à configurer`}, dont ${required === 1 ? "1 obligatoire" : `${required} obligatoires`}. Configurez d'abord ${required === 1 ? "le point obligatoire" : "les points obligatoires"}.`,
+          `${things} setup, and ${required === 1 ? "1 is" : `${required} are`} required. Set up the required ${required === 1 ? "one" : "ones"} first.`,
+        )
+      : t(
+          `${PRODUCT} est prêt à l'emploi. ${optional}. Chacune indique comment l'ajouter.`,
+          `${PRODUCT} is ready to use. ${optional}. Each says how to add it.`,
+        );
   return notChecked ? `${needs} ${notChecked}` : needs;
 }
 
 /** A member's line over the list: whether anything is left, and who sees to it, without counting. */
 export function memberSummaryOf(rows: SetupRow[]): string {
   return rows.every((row) => row.ready)
-    ? "Everything is set up."
-    : "Your admin sets up anything that isn't ready yet.";
+    ? t("Tout est configuré.", "Everything is set up.")
+    : t(
+        "L'administrateur configure ce qui n'est pas encore prêt.",
+        "Your admin sets up anything that isn't ready yet.",
+      );
 }
 
 /** The pill's words and colours: done green, a gap that blocks red, everything else amber. */
 function pillFor(row: SetupRow) {
   if (row.status === "ready")
     return {
-      label: "Ready",
+      label: t("Prêt", "Ready"),
       tone: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
     };
   if (row.status === "not_checked")
     return {
-      label: "Not checked",
+      label: t("Non vérifié", "Not checked"),
       tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
     };
   return {
-    label: "Needs setup",
+    label: t("À configurer", "Needs setup"),
     tone: row.required
       ? "bg-destructive/10 text-destructive"
       : "bg-amber-500/10 text-amber-600 dark:text-amber-400",
@@ -221,7 +249,7 @@ function SetupItem({
           {row.title}
           {row.required && !member ? (
             <span className="text-xs ms-2 whitespace-nowrap font-normal text-muted-foreground">
-              Required
+              {t("Obligatoire", "Required")}
             </span>
           ) : null}
         </ItemTitle>
@@ -275,31 +303,41 @@ function Fix({
   );
   const guide = (url: string) => (
     <a className={LINK} href={url} rel="noopener noreferrer" target="_blank">
-      Setup guide
+      {t("Guide de configuration", "Setup guide")}
     </a>
   );
 
   if (fix.kind === "page") {
     return (
       <p className="text-sm text-muted-foreground">
-        Open {page(fix)}. {fix.docsUrl ? guide(fix.docsUrl) : null}
+        {t("Ouvrez", "Open")} {page(fix)}.{" "}
+        {fix.docsUrl ? guide(fix.docsUrl) : null}
       </p>
     );
   }
 
   return (
     <p className="text-sm text-muted-foreground">
-      Set{" "}
+      {t("Définissez", "Set")}{" "}
       {fix.names.map((name, at) => (
         <Fragment key={name}>
-          {at > 0 ? (at === fix.names.length - 1 ? " and " : ", ") : null}
+          {at > 0
+            ? at === fix.names.length - 1
+              ? t(" et ", " and ")
+              : ", "
+            : null}
           <code className="text-xs rounded-md bg-muted px-1.5 py-0.5 font-mono text-foreground [overflow-wrap:anywhere]">
             {name}
           </code>
         </Fragment>
       ))}
-      , then restart {PRODUCT}.
-      {fix.page ? <> Or add the key in {page(fix.page)}.</> : null}{" "}
+      {t(`, puis redémarrez ${PRODUCT}.`, `, then restart ${PRODUCT}.`)}
+      {fix.page ? (
+        <>
+          {t(" Ou ajoutez la clé dans ", " Or add the key in ")}
+          {page(fix.page)}.
+        </>
+      ) : null}{" "}
       {guide(fix.docsUrl)}
     </p>
   );

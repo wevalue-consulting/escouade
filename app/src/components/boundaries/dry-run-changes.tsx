@@ -17,6 +17,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { useBotNames } from "@/lib/agents/bot-names";
 import type { DryRunChange } from "@/lib/computers/queries";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /**
@@ -72,8 +73,14 @@ export function DryRunChanges({
         event: auditRowOf(change),
         media:
           change.kind === "app"
-            ? { icon: <IconPlug />, label: "App call" }
-            : { icon: <IconDeviceDesktop />, label: "Computer action" },
+            ? {
+                icon: <IconPlug />,
+                label: t("Appel à une application", "App call"),
+              }
+            : {
+                icon: <IconDeviceDesktop />,
+                label: t("Action sur l'ordinateur", "Computer action"),
+              },
         verdict,
       }))}
       total={total}
@@ -160,7 +167,10 @@ export function ReplayRows({
       </PageRows>
       {total > rows.length ? (
         <p className="mt-2 text-muted-foreground text-xs">
-          Showing the first {rows.length} of {total}.
+          {t(
+            `Affichage des ${rows.length} premières sur ${total}.`,
+            `Showing the first ${rows.length} of ${total}.`,
+          )}
         </p>
       ) : null}
     </>

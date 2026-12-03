@@ -23,6 +23,7 @@ import {
 import { type AuditOutcome, outcomeOf } from "@/lib/audit/outcome";
 import { silenceOf } from "@/lib/audit/silence";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
+import { intlLocale, t } from "@/lib/i18n";
 import { atStart } from "@/lib/manage-paths";
 import { cn } from "@/lib/utils";
 
@@ -54,7 +55,7 @@ type NameFor = (botId: string) => string;
  * on a row is what they can find it by.
  */
 
-const WHEN = new Intl.DateTimeFormat(undefined, {
+const WHEN = new Intl.DateTimeFormat(intlLocale(), {
   month: "short",
   day: "numeric",
   year: "numeric",
@@ -68,13 +69,13 @@ export function whenText(event: AuditEvent): string {
   return WHEN.format(new Date(event.createdAt));
 }
 
-const DAY = new Intl.DateTimeFormat(undefined, {
+const DAY = new Intl.DateTimeFormat(intlLocale(), {
   month: "short",
   day: "numeric",
   year: "numeric",
 });
 
-const TIME = new Intl.DateTimeFormat(undefined, {
+const TIME = new Intl.DateTimeFormat(intlLocale(), {
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
@@ -217,7 +218,11 @@ export function whatName(event: AuditEvent): string {
  * was nobody's approval (see {@link givenWithoutAsking}).
  */
 export function whatText(event: AuditEvent, storedNames = true): string {
-  if (!storedNames && givenWithoutAsking(event)) return "Let a Bot use an app";
+  if (!storedNames && givenWithoutAsking(event))
+    return t(
+      "Laisser un collègue IA utiliser une application",
+      "Let a Bot use an app",
+    );
   const action = actionOf(event);
   if (action) return auditActionWords(action);
   const change =
@@ -332,7 +337,10 @@ export function subjectText(event: AuditEvent, storedNames = true): string {
   if (event.eventType === "mcp.tools_discovered")
     return typeof payload.offered === "number" &&
       typeof payload.granted === "number"
-      ? `${payload.offered} of ${payload.granted} tools`
+      ? t(
+          `${payload.offered} outils sur ${payload.granted}`,
+          `${payload.offered} of ${payload.granted} tools`,
+        )
       : "";
   // What an admin asked the trail, in their words.
   if (event.eventType === "audit.asked" || event.eventType === "what_if.asked")
@@ -463,23 +471,26 @@ function initiatorKindOf(event: AuditEvent): string | undefined {
 export function startedByText(
   event: AuditEvent,
   nameFor: NameFor,
-  deployment = "this deployment",
+  deployment = t("ce déploiement", "this deployment"),
 ): string {
   switch (initiatorKindOf(event)) {
     case "routine":
-      return "A routine";
+      return t("Une tâche programmée", "A routine");
     case "handoff":
       return event.initiatorId
-        ? `Handed on by ${nameFor(event.initiatorId)}`
-        : "Handed on";
+        ? t(
+            `Transmis par ${nameFor(event.initiatorId)}`,
+            `Handed on by ${nameFor(event.initiatorId)}`,
+          )
+        : t("Transmis", "Handed on");
     case "memory":
-      return "A memory source";
+      return t("Une source de mémoire", "A memory source");
     case "responsibility":
-      return "A goal";
+      return t("Un objectif", "A goal");
     case "deployment":
       return atStart(deployment);
     default:
-      return "A person";
+      return t("Une personne", "A person");
   }
 }
 
@@ -511,22 +522,25 @@ function permissionSubject(payload: Record<string, unknown>): string {
         : "";
   const scope =
     payload.scopeKind === "organization"
-      ? "Everybody"
+      ? t("Tout le monde", "Everybody")
       : payload.scopeKind === "role"
         ? payload.scopeId === "admin"
-          ? "Admins"
-          : "Members"
+          ? t("Administrateurs", "Admins")
+          : t("Membres", "Members")
         : payload.scopeKind === "group" && typeof payload.scopeId === "string"
-          ? `Group: ${payload.scopeId}`
+          ? t(`Groupe : ${payload.scopeId}`, `Group: ${payload.scopeId}`)
           : "";
   return [title, scope].filter(Boolean).join(" · ");
 }
 
 /** What a switch was set to, as the Permissions page says it: a group grants, the rest turn on or off. */
 function permissionSetting(payload: Record<string, unknown>): string {
-  if (payload.allowed === null) return "Set back to inherit";
-  if (payload.allowed === false) return "Turned off";
-  return payload.scopeKind === "group" ? "Granted" : "Turned on";
+  if (payload.allowed === null)
+    return t("Remis à l'héritage", "Set back to inherit");
+  if (payload.allowed === false) return t("Désactivé", "Turned off");
+  return payload.scopeKind === "group"
+    ? t("Accordé", "Granted")
+    : t("Activé", "Turned on");
 }
 
 export function decisionText(event: AuditEvent, storedNames = true): string {
@@ -534,7 +548,8 @@ export function decisionText(event: AuditEvent, storedNames = true): string {
   if (event.eventType === "capability.changed")
     return permissionSetting(payload);
   const outcome = outcomeOf(event);
-  if (!storedNames && givenWithoutAsking(event)) return "Allowed automatically";
+  if (!storedNames && givenWithoutAsking(event))
+    return t("AUTORISÉ automatiquement", "Allowed automatically");
   /*
    * Three different things, and the difference is what somebody comes to this row to find out.
    *
@@ -546,23 +561,26 @@ export function decisionText(event: AuditEvent, storedNames = true): string {
   const routed =
     event.eventType === "channel.routed"
       ? payload.viaMention === true
-        ? "The person chose this Bot"
+        ? t("La personne a choisi ce collègue IA", "The person chose this Bot")
         : payload.fallback === true
-          ? "Sent to the default Bot"
-          : "Sent to the Bot it was meant for"
+          ? t("Envoyé au collègue IA par défaut", "Sent to the default Bot")
+          : t(
+              "Envoyé au collègue IA auquel il était destiné",
+              "Sent to the Bot it was meant for",
+            )
       : null;
   const legacy = legacyFolderAction(event);
   return (
     routed ??
     approvalText(event) ??
-    (legacy?.outcome === "requested" ? "Asked for" : undefined) ??
+    (legacy?.outcome === "requested" ? t("Demandé", "Asked for") : undefined) ??
     notConnectedText(event) ??
     (legacy ? undefined : DECISIONS[event.eventType]) ??
     (outcome === "refused"
-      ? "Blocked"
+      ? t("REFUSÉ", "Blocked")
       : outcome === "did-not-happen"
-        ? "Did not happen"
-        : "Allowed")
+        ? t("Non abouti", "Did not happen")
+        : t("AUTORISÉ", "Allowed"))
   );
 }
 
@@ -586,8 +604,8 @@ function notConnectedText(event: AuditEvent): string | undefined {
   const prompt = connectPromptOf(event);
   if (!prompt) return undefined;
   return prompt.reason === "reconnect"
-    ? "No longer connected"
-    : "Not connected";
+    ? t("Plus connecté", "No longer connected")
+    : t("Non connecté", "Not connected");
 }
 
 /**
@@ -598,10 +616,19 @@ function notConnectedText(event: AuditEvent): string | undefined {
 function notConnectedLine(prompt: ConnectPrompt, storedNames: boolean): string {
   if (storedNames && prompt.message) return prompt.message;
   if (prompt.reason === "reconnect")
-    return `${prompt.title} is no longer connected. Reconnect it in Connections.`;
+    return t(
+      `${prompt.title} n'est plus connecté. Reconnectez-le dans Connexions.`,
+      `${prompt.title} is no longer connected. Reconnect it in Connections.`,
+    );
   if (prompt.reason === "shared")
-    return `${prompt.title} uses a shared account nobody has connected yet. Ask an admin to connect it.`;
-  return `${prompt.title} isn't connected. Connect it in Connections.`;
+    return t(
+      `${prompt.title} utilise un compte partagé que personne n'a encore connecté. Demandez à l'administrateur de le connecter.`,
+      `${prompt.title} uses a shared account nobody has connected yet. Ask an admin to connect it.`,
+    );
+  return t(
+    `${prompt.title} n'est pas connecté. Connectez-le dans Connexions.`,
+    `${prompt.title} isn't connected. Connect it in Connections.`,
+  );
 }
 
 /**
@@ -621,7 +648,10 @@ function approvalText(event: AuditEvent): string | undefined {
       | undefined;
     // Allowed by the person's own answer earlier in the conversation, not by a rule.
     if (outcome?.source === "conversation" && outcome.behaviour === "allow")
-      return "Allowed for this conversation";
+      return t(
+        "AUTORISÉ pour cette conversation",
+        "Allowed for this conversation",
+      );
     const behaviour = outcome?.behaviour;
     return typeof behaviour === "string"
       ? GATE_DECISIONS[behaviour]
@@ -629,7 +659,9 @@ function approvalText(event: AuditEvent): string | undefined {
   }
   // An admin's guidance for auto-review, saved or taken away. Nothing was decided about an action.
   if (event.eventType === "approval.guidance_changed")
-    return payload.after === null ? "Guidance removed" : "Guidance saved";
+    return payload.after === null
+      ? t("Consignes retirées", "Guidance removed")
+      : t("Consignes enregistrées", "Guidance saved");
   return undefined;
 }
 
@@ -641,29 +673,37 @@ function guidanceLines(payload: Record<string, unknown>): string[] {
   const reading = (payload.reading ?? {}) as { summary?: unknown };
   if (typeof payload.after === "string")
     return [
-      `Guidance: “${payload.after}”`,
+      t(`Consignes : « ${payload.after} »`, `Guidance: “${payload.after}”`),
       ...(typeof reading.summary === "string" && reading.summary
-        ? [`Read as: ${reading.summary}`]
+        ? [
+            t(
+              `Compris comme : ${reading.summary}`,
+              `Read as: ${reading.summary}`,
+            ),
+          ]
         : []),
     ];
   return typeof payload.before === "string"
-    ? [`Removed: “${payload.before}”`]
+    ? [t(`Retiré : « ${payload.before} »`, `Removed: “${payload.before}”`)]
     : [];
 }
 
 const PERSON_DECISIONS: Record<string, string> = {
-  allow_once: "Allowed once by a person",
-  allow_conversation: "Allowed for this conversation by a person",
-  allow_always: "Always allowed by a person",
-  deny: "Denied by a person",
-  handled: "Done by a person",
+  allow_once: t("VALIDÉ PAR L'AGENT, une fois", "Allowed once by a person"),
+  allow_conversation: t(
+    "VALIDÉ PAR L'AGENT pour cette conversation",
+    "Allowed for this conversation by a person",
+  ),
+  allow_always: t("VALIDÉ PAR L'AGENT, toujours", "Always allowed by a person"),
+  deny: t("REFUSÉ PAR L'AGENT", "Denied by a person"),
+  handled: t("Fait par l'agent", "Done by a person"),
 };
 
 const GATE_DECISIONS: Record<string, string> = {
-  allow: "Allowed without asking",
-  ask: "Asked a person first",
-  hand_off: "Handed to a person",
-  deny: "Blocked",
+  allow: t("AUTORISÉ sans demander", "Allowed without asking"),
+  ask: t("Validation demandée à l'agent", "Asked a person first"),
+  hand_off: t("Confié à l'agent", "Handed to a person"),
+  deny: t("REFUSÉ", "Blocked"),
 };
 
 /**
@@ -672,7 +712,10 @@ const GATE_DECISIONS: Record<string, string> = {
  */
 function refusalLine(payload: Record<string, unknown>): string | undefined {
   if (payload.refusal === "person_declined")
-    return "A person denied it when asked.";
+    return t(
+      "L'agent l'a refusé quand on le lui a demandé.",
+      "A person denied it when asked.",
+    );
   if (payload.refusal === "approval" && typeof payload.reason === "string")
     return outcomeForPerson(payload.reason);
   return undefined;
@@ -696,13 +739,26 @@ function policyChangeLines(payload: Record<string, unknown>): string[] {
   const mode = (payload.mode ?? {}) as { before?: unknown; after?: unknown };
   const authoring = (payload.authoring ?? {}) as { text?: unknown };
   return [
-    ...named(payload.added).map((name) => `Added: ${name}`),
-    ...named(payload.removed).map((name) => `Removed: ${name}`),
+    ...named(payload.added).map((name) =>
+      t(`Ajoutée : ${name}`, `Added: ${name}`),
+    ),
+    ...named(payload.removed).map((name) =>
+      t(`Retirée : ${name}`, `Removed: ${name}`),
+    ),
     ...(mode.before !== mode.after && typeof mode.after === "string"
-      ? [mode.after === "dry-run" ? "Trial mode on" : "Trial mode off"]
+      ? [
+          mode.after === "dry-run"
+            ? t("Mode essai activé", "Trial mode on")
+            : t("Mode essai désactivé", "Trial mode off"),
+        ]
       : []),
     ...(typeof authoring.text === "string"
-      ? [`Written from: “${authoring.text}”`]
+      ? [
+          t(
+            `Écrite à partir de : « ${authoring.text} »`,
+            `Written from: “${authoring.text}”`,
+          ),
+        ]
       : []),
   ];
 }
@@ -712,8 +768,14 @@ function policyChangeLines(payload: Record<string, unknown>): string[] {
  * is given, which names the component and its data by their ids and sends the person to an admin.
  */
 const COMPONENT_REFUSALS: Record<string, string> = {
-  "component.refused": "This Bot can't show it.",
-  "component.function_refused": "It isn't allowed to read that data.",
+  "component.refused": t(
+    "Ce collègue IA ne peut pas l'afficher.",
+    "This Bot can't show it.",
+  ),
+  "component.function_refused": t(
+    "Il n'a pas le droit de lire ces données.",
+    "It isn't allowed to read that data.",
+  ),
 };
 
 type RecordedDecision = {
@@ -755,10 +817,11 @@ function ruleNameLine(event: AuditEvent, storedNames: boolean): string | null {
     !ruleName.trim()
   )
     return null;
-  if (allowed !== false) return `Allowed by: ${ruleName}`;
+  if (allowed !== false)
+    return t(`Autorisé par : ${ruleName}`, `Allowed by: ${ruleName}`);
   return mode === "dry-run"
-    ? `Would be stopped by: ${ruleName}`
-    : `Stopped by: ${ruleName}`;
+    ? t(`Serait arrêté par : ${ruleName}`, `Would be stopped by: ${ruleName}`)
+    : t(`Arrêté par : ${ruleName}`, `Stopped by: ${ruleName}`);
 }
 
 /**
@@ -837,7 +900,12 @@ export function decisionDetails(
   )
     lines.push(payload.reason);
   if (event.eventType === "bot.declined" && typeof payload.reason === "string")
-    lines.push(`${payload.reason}, reported by the Bot itself`);
+    lines.push(
+      t(
+        `${payload.reason}, signalé par le collègue IA lui-même`,
+        `${payload.reason}, reported by the Bot itself`,
+      ),
+    );
   const notConnected = connectPromptOf(event);
   if (failed && notConnected)
     lines.push(notConnectedLine(notConnected, storedNames));
@@ -870,7 +938,12 @@ export function decisionDetails(
       event.eventType === "capability.changed") &&
     typeof ruleAuthoring.text === "string"
   )
-    lines.push(`Written from: “${ruleAuthoring.text}”`);
+    lines.push(
+      t(
+        `Écrit à partir de : « ${ruleAuthoring.text} »`,
+        `Written from: “${ruleAuthoring.text}”`,
+      ),
+    );
   if (event.eventType === "approval.guidance_changed")
     lines.push(...guidanceLines(payload));
   if (
@@ -878,7 +951,9 @@ export function decisionDetails(
     decision.allowed === false &&
     decision.carriedOut
   )
-    lines.push("dry-run: recorded, not enforced");
+    lines.push(
+      t("Essai : enregistré, non appliqué", "dry-run: recorded, not enforced"),
+    );
   return lines;
 }
 
@@ -1011,9 +1086,11 @@ export function StartedByCell({
  * "Started by OpenBot". Only a leading "A" or "This" is lowered; a name keeps its capitals.
  */
 export function startedByLine(text: string): string {
-  return text.startsWith("Handed on")
-    ? text
-    : `Started by ${text.replace(/^(A|This) /, (word) => word.toLowerCase())}`;
+  if (text.startsWith(t("Transmis", "Handed on"))) return text;
+  return t(
+    `Lancé par ${text.replace(/^(Une|Un|Ce) /, (word) => word.toLowerCase())}`,
+    `Started by ${text.replace(/^(A|This) /, (word) => word.toLowerCase())}`,
+  );
 }
 
 export function DecisionCell({
@@ -1109,7 +1186,9 @@ function RuleExpression({ expression }: { expression: string }) {
           onClick={() => setOpen((was) => !was)}
           type="button"
         >
-          {open ? "Show less" : "Show full rule"}
+          {open
+            ? t("Afficher moins", "Show less")
+            : t("Afficher la règle entière", "Show full rule")}
         </button>
       ) : null}
     </>
@@ -1138,11 +1217,23 @@ export const OUTCOME_ROW: Record<AuditOutcome, string> = {
  * and one whose selector could not be reached, and only the last is a fault.
  */
 const DISCOVERY_REASONS: Record<string, string> = {
-  "under-floor": "Few enough tools to offer them all",
-  "nothing-declared": "No skill declares any of these tools",
-  unavailable: "Couldn't choose, so all were offered",
-  "nothing-chosen": "No skill applied, so all were offered",
-  selected: "Chosen by skill",
+  "under-floor": t(
+    "Assez peu d'outils pour les proposer tous",
+    "Few enough tools to offer them all",
+  ),
+  "nothing-declared": t(
+    "Aucune compétence ne déclare ces outils",
+    "No skill declares any of these tools",
+  ),
+  unavailable: t(
+    "Choix impossible : tous ont été proposés",
+    "Couldn't choose, so all were offered",
+  ),
+  "nothing-chosen": t(
+    "Aucune compétence ne s'appliquait : tous ont été proposés",
+    "No skill applied, so all were offered",
+  ),
+  selected: t("Choisis par compétence", "Chosen by skill"),
 };
 
 /** Target types whose id is a name worth putting on screen; anything else falls through. */
@@ -1155,65 +1246,149 @@ const NAMED_TARGETS = new Set([
 ]);
 
 const DECISIONS: Record<string, string> = {
-  "bot.declined": "The Bot declined",
+  "bot.declined": t("Le collègue IA a refusé", "The Bot declined"),
   // Not a refusal, so not the refusal colour: nothing was blocked. The Bot was asked and never
   // answered, which is the same complaint as an action that was allowed and then did not happen.
-  "agent.stream_stalled": "The Bot stopped responding",
-  "agent.tool_limit_refused": "Too many tools for its model",
-  "computer.policy_loaded": "Boundary at start-up",
-  "computer.policy_changed": "Boundaries saved",
+  "agent.stream_stalled": t(
+    "Le collègue IA a cessé de répondre",
+    "The Bot stopped responding",
+  ),
+  "agent.tool_limit_refused": t(
+    "Trop d'outils pour son modèle",
+    "Too many tools for its model",
+  ),
+  "computer.policy_loaded": t("Règles au démarrage", "Boundary at start-up"),
+  "computer.policy_changed": t(
+    "Règles d'action enregistrées",
+    "Boundaries saved",
+  ),
   // A draft for the admin to read. Not "Allowed": nothing was decided and nothing changed.
-  "computer.policy_translated": "Drafted, not saved",
+  "computer.policy_translated": t(
+    "Brouillon, non enregistré",
+    "Drafted, not saved",
+  ),
   // A question read into filters. Not "Allowed": nothing was decided, and nothing left the trail.
-  "audit.asked": "Asked, nothing changed",
-  "what_if.asked": "Asked, nothing changed",
-  "what_if.checked": "Checked, nothing changed",
-  "computer.isolation_loaded": "Isolation at start-up",
-  "computer.control_taken": "A person took control",
-  "computer.control_released": "Control went back to the Bot",
-  "computer.help_requested": "The Bot asked for help",
-  "computer.secret_requested": "The Bot asked for a secret",
-  "computer.secret_supplied": "A person supplied a secret",
-  "computer.reset": "The computer was reset",
-  "computer.browser_cleared": "A person cleared the browser",
-  "computer.updated": "The computer was updated",
-  "computer.stopped": "A person pressed stop",
+  "audit.asked": t("Question posée, rien n'a changé", "Asked, nothing changed"),
+  "what_if.asked": t(
+    "Question posée, rien n'a changé",
+    "Asked, nothing changed",
+  ),
+  "what_if.checked": t("Vérifié, rien n'a changé", "Checked, nothing changed"),
+  "computer.isolation_loaded": t(
+    "Isolement au démarrage",
+    "Isolation at start-up",
+  ),
+  "computer.control_taken": t(
+    "L'agent a pris la main",
+    "A person took control",
+  ),
+  "computer.control_released": t(
+    "La main est revenue au collègue IA",
+    "Control went back to the Bot",
+  ),
+  "computer.help_requested": t(
+    "Le collègue IA a demandé de l'aide",
+    "The Bot asked for help",
+  ),
+  "computer.secret_requested": t(
+    "Le collègue IA a demandé un secret",
+    "The Bot asked for a secret",
+  ),
+  "computer.secret_supplied": t(
+    "L'agent a fourni un secret",
+    "A person supplied a secret",
+  ),
+  "computer.reset": t(
+    "L'ordinateur a été réinitialisé",
+    "The computer was reset",
+  ),
+  "computer.browser_cleared": t(
+    "L'agent a vidé le navigateur",
+    "A person cleared the browser",
+  ),
+  "computer.updated": t(
+    "L'ordinateur a été mis à jour",
+    "The computer was updated",
+  ),
+  "computer.stopped": t(
+    "L'agent a appuyé sur Arrêter",
+    "A person pressed stop",
+  ),
 
-  "component.granted": "Granted to this Bot",
-  "component.revoked": "Taken away from this Bot",
-  "component.published": "Published. Every Bot can use it",
-  "component.unpublished": "Unpublished. No Bot can use it",
-  "component.draft_saved": "Draft saved, not yet published",
-  "component.description_updated": "Description updated to this version's",
-  "component.refused": "Refused",
-  "component.function_granted": "Can read this",
-  "component.function_revoked": "Can no longer read this",
-  "component.function_called": "Read real data",
-  "component.function_refused": "Refused",
+  "component.granted": t("Accordé à ce collègue IA", "Granted to this Bot"),
+  "component.revoked": t("Retiré à ce collègue IA", "Taken away from this Bot"),
+  "component.published": t(
+    "Publié. Tous les collègues IA peuvent l'utiliser",
+    "Published. Every Bot can use it",
+  ),
+  "component.unpublished": t(
+    "Dépublié. Aucun collègue IA ne peut l'utiliser",
+    "Unpublished. No Bot can use it",
+  ),
+  "component.draft_saved": t(
+    "Brouillon enregistré, pas encore publié",
+    "Draft saved, not yet published",
+  ),
+  "component.description_updated": t(
+    "Description mise à jour avec celle de cette version",
+    "Description updated to this version's",
+  ),
+  "component.refused": t("REFUSÉ", "Refused"),
+  "component.function_granted": t("Peut lire ceci", "Can read this"),
+  "component.function_revoked": t(
+    "Ne peut plus lire ceci",
+    "Can no longer read this",
+  ),
+  "component.function_called": t("A lu des données réelles", "Read real data"),
+  "component.function_refused": t("REFUSÉ", "Refused"),
   // A function failure is execution failure, not a policy refusal.
-  "component.function_failed": "Couldn't read it",
+  "component.function_failed": t("Lecture impossible", "Couldn't read it"),
 
   // Not a call and not a decision: the tools this run was allowed to see. Worded so nobody reads it
   // as permission, which it is not — everything named was already granted.
-  "mcp.tools_discovered": "Tools offered for one run",
-  "mcp.call_succeeded": "Called on this Bot's behalf",
-  "mcp.call_rejected": "Blocked",
-  "mcp.call_failed": "The server didn't answer",
+  "mcp.tools_discovered": t(
+    "Outils proposés pour une exécution",
+    "Tools offered for one run",
+  ),
+  "mcp.call_succeeded": t(
+    "Appelé pour le compte de ce collègue IA",
+    "Called on this Bot's behalf",
+  ),
+  "mcp.call_rejected": t("REFUSÉ", "Blocked"),
+  "mcp.call_failed": t(
+    "Le serveur n'a pas répondu",
+    "The server didn't answer",
+  ),
   // Not "Blocked": nothing about the Bot was judged, because nothing proved which Bot it was.
-  "mcp.callback_refused": "Couldn't confirm which Bot it was",
+  "mcp.callback_refused": t(
+    "Impossible de confirmer de quel collègue IA il s'agissait",
+    "Couldn't confirm which Bot it was",
+  ),
 
   // A request closed without an answer: asking was turned off, or a rule now allows it.
-  "approval.withdrawn": "Withdrawn",
+  "approval.withdrawn": t("Retirée", "Withdrawn"),
   // A draft for the admin to read, as a boundary's is. Nothing was decided and nothing changed.
-  "approval.rules_translated": "Drafted, not saved",
-  "plugin.grants_translated": "Drafted, not saved",
-  "plugin.grants_changed": "Actions saved",
+  "approval.rules_translated": t(
+    "Brouillon, non enregistré",
+    "Drafted, not saved",
+  ),
+  "plugin.grants_translated": t(
+    "Brouillon, non enregistré",
+    "Drafted, not saved",
+  ),
+  "plugin.grants_changed": t("Actions enregistrées", "Actions saved"),
   // A draft network allowlist, as a boundary's is. Nothing was decided and nothing changed.
-  "network_policy.translated": "Drafted, not saved",
-  "capability.changes_translated": "Drafted, not saved",
+  "network_policy.translated": t(
+    "Brouillon, non enregistré",
+    "Drafted, not saved",
+  ),
+  "capability.changes_translated": t(
+    "Brouillon, non enregistré",
+    "Drafted, not saved",
+  ),
 
-  "configuration.changed": "Configuration changed",
-  "credential.created": "Credential saved",
+  "configuration.changed": t("Configuration modifiée", "Configuration changed"),
+  "credential.created": t("Identifiant enregistré", "Credential saved"),
 };
 
 function hostOf(url: string): string {

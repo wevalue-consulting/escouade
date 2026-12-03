@@ -1,5 +1,6 @@
 import { IconPinFilled } from "@tabler/icons-react";
 import { ChannelAvatar } from "@/components/channels/avatar";
+import { t } from "@/lib/i18n";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
 
 /** Shared by live conversations and the appearance preference previews. */
@@ -52,7 +53,7 @@ export function ChannelItemContent({
            */}
           {busy ? (
             <span className="shrink-0 whitespace-nowrap font-medium text-[12px] text-indigo-600 leading-4 dark:text-indigo-300">
-              Working
+              {t("En cours", "Working")}
             </span>
           ) : (
             <span className="shrink-0 whitespace-nowrap text-[12px] leading-4 text-muted-foreground/70">

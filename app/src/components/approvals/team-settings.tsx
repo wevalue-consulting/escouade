@@ -41,6 +41,7 @@ import {
   teamApprovalSettingsMutationOptions,
   updateTeamApprovalRuleMutationOptions,
 } from "@/lib/approvals";
+import { t } from "@/lib/i18n";
 import { reviewerGuidanceQueryOptions } from "@/lib/reviewer-guidance/queries";
 import { queryClient } from "@/query-client";
 import { HOST_LABELS, LabelSelect, RuleForm, RuleRow } from "./rules";
@@ -52,32 +53,46 @@ const ACTION_KIND_ROWS: {
   title: string;
   icon: typeof IconSend;
 }[] = [
-  { kind: "sending", title: "Sending to other people", icon: IconSend },
-  { kind: "deleting", title: "Deleting", icon: IconTrash },
-  { kind: "sharing", title: "Sharing", icon: IconShare },
+  {
+    kind: "sending",
+    title: t("Envoyer à d'autres personnes", "Sending to other people"),
+    icon: IconSend,
+  },
+  { kind: "deleting", title: t("Supprimer", "Deleting"), icon: IconTrash },
+  { kind: "sharing", title: t("Partager", "Sharing"), icon: IconShare },
   {
     kind: "publishing",
-    title: "Posting and publishing",
+    title: t("Publier et diffuser", "Posting and publishing"),
     icon: IconSpeakerphone,
   },
-  { kind: "payments", title: "Paying and buying", icon: IconCreditCard },
+  {
+    kind: "payments",
+    title: t("Payer et acheter", "Paying and buying"),
+    icon: IconCreditCard,
+  },
   {
     kind: "security_settings",
-    title: "Security and access settings",
+    title: t(
+      "Paramètres de sécurité et d'accès",
+      "Security and access settings",
+    ),
     icon: IconLock,
   },
   {
     kind: "credentials",
-    title: "Passwords and sign-in details",
+    title: t(
+      "Mots de passe et identifiants de connexion",
+      "Passwords and sign-in details",
+    ),
     icon: IconKey,
   },
 ];
 
 /** What members can do about one kind of action. Open unless the admin closes it. */
 const ACTION_KIND_LABELS: Record<ActionKindPolicy, string> = {
-  open: "Members choose",
-  ask: "Ask every time",
-  hand_off: "Members do it themselves",
+  open: t("Les membres choisissent", "Members choose"),
+  ask: t("Demander à chaque fois", "Ask every time"),
+  hand_off: t("Les membres le font eux-mêmes", "Members do it themselves"),
 };
 
 /**
@@ -112,7 +127,7 @@ export function TeamApprovalSettings() {
         </p>
       ) : null}
       {settings ? (
-        <PageSection title="Team settings">
+        <PageSection title={t("Paramètres de l'équipe", "Team settings")}>
           <PageRows>
             <Item size="sm">
               <ItemMedia variant="icon">
@@ -120,7 +135,10 @@ export function TeamApprovalSettings() {
               </ItemMedia>
               <ItemContent>
                 <ItemTitle id="enforce-auto-review-title">
-                  Require auto-review for everyone
+                  {t(
+                    "Imposer la relecture automatique à tous",
+                    "Require auto-review for everyone",
+                  )}
                 </ItemTitle>
               </ItemContent>
               <ItemActions>
@@ -140,14 +158,25 @@ export function TeamApprovalSettings() {
                 <IconNotes />
               </ItemMedia>
               <ItemContent>
-                <ItemTitle>Guidance for auto-review</ItemTitle>
+                <ItemTitle>
+                  {t(
+                    "Consignes de la relecture automatique",
+                    "Guidance for auto-review",
+                  )}
+                </ItemTitle>
                 <ItemDescription>
                   {guidance.isPending
                     ? null
                     : guidance.error
-                      ? "Couldn't load the guidance."
+                      ? t(
+                          "Impossible de charger les consignes.",
+                          "Couldn't load the guidance.",
+                        )
                       : (guidance.data ??
-                        "None. Tell the reviewer what your organization needs a person for.")}
+                        t(
+                          "Aucune. Indiquez au relecteur les cas où votre organisation a besoin d'une personne.",
+                          "None. Tell the reviewer what your organization needs a person for.",
+                        ))}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
@@ -161,7 +190,10 @@ export function TeamApprovalSettings() {
               </ItemMedia>
               <ItemContent>
                 <ItemTitle id="custom-rules-title">
-                  Let members set personal rules
+                  {t(
+                    "Permettre aux membres de définir des règles personnelles",
+                    "Let members set personal rules",
+                  )}
                 </ItemTitle>
               </ItemContent>
               <ItemActions>
@@ -181,15 +213,26 @@ export function TeamApprovalSettings() {
                 <IconTerminal2 />
               </ItemMedia>
               <ItemContent>
-                <ItemTitle>Commands on members' computers, at most</ItemTitle>
+                <ItemTitle>
+                  {t(
+                    "Commandes sur les ordinateurs des membres, au maximum",
+                    "Commands on members' computers, at most",
+                  )}
+                </ItemTitle>
                 <ItemDescription>
-                  A member's own stricter setting still applies.
+                  {t(
+                    "Le paramètre plus strict d'un membre s'applique toujours.",
+                    "A member's own stricter setting still applies.",
+                  )}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
                 <LabelSelect
                   disabled={team.isPending}
-                  label="Commands on members' computers, at most"
+                  label={t(
+                    "Commandes sur les ordinateurs des membres, au maximum",
+                    "Commands on members' computers, at most",
+                  )}
                   labels={HOST_LABELS}
                   onChange={(hostCommandsCap) =>
                     team.mutate({ hostCommandsCap })
@@ -203,8 +246,11 @@ export function TeamApprovalSettings() {
       ) : null}
       {settings ? (
         <PageSection
-          description="Bots ask before these. With Members choose, a member can allow one once, for a conversation, or always. Ask every time leaves only Allow once and Deny."
-          title="Actions that ask first"
+          description={t(
+            "Les collègues IA demandent avant ces actions. Avec « Les membres choisissent », un membre peut autoriser une fois, pour une conversation, ou toujours. « Demander à chaque fois » ne laisse que « Autoriser une fois » et « Refuser ».",
+            "Bots ask before these. With Members choose, a member can allow one once, for a conversation, or always. Ask every time leaves only Allow once and Deny.",
+          )}
+          title={t("Actions soumises à validation", "Actions that ask first")}
         >
           <PageRows>
             {ACTION_KIND_ROWS.map(({ kind, title, icon: Icon }, index) => (
@@ -235,11 +281,17 @@ export function TeamApprovalSettings() {
         </PageSection>
       ) : null}
       <PageSection
-        description="These apply to every member's Bots. Members can't change them."
-        title="Team rules"
+        description={t(
+          "Elles s'appliquent aux collègues IA de tous les membres. Les membres ne peuvent pas les modifier.",
+          "These apply to every member's Bots. Members can't change them.",
+        )}
+        title={t("Règles de l'équipe", "Team rules")}
       >
         {teamRules.length === 0 ? (
-          <PageEmpty icon={IconChecklist} title="No team rules" />
+          <PageEmpty
+            icon={IconChecklist}
+            title={t("Aucune règle d'équipe", "No team rules")}
+          />
         ) : null}
         <PageRows>
           {teamRules.map((rule) => (
@@ -261,9 +313,14 @@ export function TeamApprovalSettings() {
               <IconSparkles />
             </ItemMedia>
             <ItemContent>
-              <ItemTitle>Describe it in words</ItemTitle>
+              <ItemTitle>
+                {t("Décrire en quelques mots", "Describe it in words")}
+              </ItemTitle>
               <ItemDescription>
-                Say what Bots should do, and your model writes the rules.
+                {t(
+                  "Dites ce que les collègues IA doivent faire, et votre modèle rédige les règles.",
+                  "Say what Bots should do, and your model writes the rules.",
+                )}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
@@ -271,7 +328,10 @@ export function TeamApprovalSettings() {
             </ItemActions>
           </Item>
           <Separator />
-          <RuleForm label="Add a team rule" save={addTeamRule} />
+          <RuleForm
+            label={t("Ajouter une règle d'équipe", "Add a team rule")}
+            save={addTeamRule}
+          />
         </PageRows>
       </PageSection>
       <SharedUseRequests />
