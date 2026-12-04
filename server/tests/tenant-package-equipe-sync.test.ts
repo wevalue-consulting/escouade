@@ -2,7 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { createDatabase } from "../src/db/client";
 import { agents, deploymentPackages, pluginGrants } from "../src/db/schema";
 import {
@@ -251,10 +251,11 @@ describe("marqueur de chef d'équipe", () => {
     await database
       .update(agents)
       .set({
-        configuration: JSON.stringify({
+        // Une chaîne JSON, comme l'écrivaient d'anciens bureaux.
+        configuration: sql`to_jsonb(${JSON.stringify({
           systemPrompt: "Aide.",
           teamLead: true,
-        }),
+        })}::text)`,
       })
       .where(eq(agents.id, ids.a));
     await synchronizeTenantPackage(database, loaded);
