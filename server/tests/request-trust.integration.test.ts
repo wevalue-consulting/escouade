@@ -22,6 +22,7 @@ import { startHttpServer } from "../src/http-server";
 import { createRequestActor } from "../src/request-actor";
 import type { RoutineRunner } from "../src/routines/runner";
 import { testEnvironment } from "./support/environment";
+import { runnerSansBase } from "./support/runner-local";
 
 /*
  * Who this server trusts, through the real thing: the app index.ts builds, on the real front door
@@ -86,6 +87,8 @@ type Booted = {
 
 const booted: Booted[] = [];
 let computer: ReturnType<typeof Bun.serve> | undefined;
+/** Le runner durable du runtime, sans base : un seul pour tous les serveurs démarrés ici. */
+const runner = runnerSansBase();
 
 /** The live screen's far end: a computer that sends one frame to whoever connects. */
 function computerUpstream() {
@@ -133,6 +136,7 @@ async function boot(
     }),
     identifyUser,
     identifyActor,
+    { runner },
   );
   const turns: string[] = [];
   const routineRuns: string[] = [];
@@ -158,7 +162,7 @@ async function boot(
     },
   } as unknown as RoutineRunner;
   args[28] = async () => ({ text: "called", isError: false });
-  args[34] = {
+  args[33] = {
     delivery: {
       authenticated: {
         store: {} as never,
@@ -209,6 +213,7 @@ async function boot(
 afterAll(async () => {
   for (const handle of booted) await handle.stop();
   await computer?.stop(true);
+  runner.dispose();
 });
 
 /**

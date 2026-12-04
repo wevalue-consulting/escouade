@@ -818,18 +818,6 @@ export const auditEventTypes = [
    * trajectory and reason a minute per replica.
    */
   "recorder.trajectory_refused",
-  /*
-   * A person changed who else's Bots use the Skills learned in their own Learning space (Settings, Learning). Target
-   * the person; payload `from` and `to`, each `closed`, `open` or `choose`.
-   */
-  "learning.sharing_changed",
-  /* A person opened one of their own learned Skills to every Bot, or closed it again. Target and payload `skill`. */
-  "learning.skill_opened",
-  "learning.skill_closed",
-  /* A person asked an admin to share a Skill they approved themselves. Target and payload `skill`. */
-  "learning.sharing_requested",
-  /* An admin answered such a request. Target `skill`; payload `skill`, `userId` and `decision`, `approved` or `declined`. */
-  "learning.sharing_decided",
 ] as const;
 
 export type AuditEventType = (typeof auditEventTypes)[number];

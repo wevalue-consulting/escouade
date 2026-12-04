@@ -2,10 +2,14 @@
 
 ## Avant de commencer
 
-**Conversations dans votre base.** Par défaut (`THREAD_STORE=postgres`), le serveur conserve les
-conversations dans sa propre base PostgreSQL et démarre sans aucune variable `INTELLIGENCE_*` ni clé
-CopilotKit. Limite actuelle : un seul réplica du serveur (le verrou des conversations est local au
-processus).
+**Conversations dans votre base, et seulement là.** Le serveur conserve les conversations et la
+mémoire des collègues IA dans sa propre base PostgreSQL. C'est le seul mode : le mode CopilotKit
+Intelligence est retiré du code. Le serveur démarre sans aucune variable `INTELLIGENCE_*` ni clé
+CopilotKit, et ignore celles qu'un ancien `.env` contiendrait ; `THREAD_STORE=intelligence` l'empêche
+de démarrer, avec un message qui dit quoi corriger. L'apprentissage automatique (Learning), la
+vérification de licence et la bannière d'aide de CopilotKit sont partis avec lui : l'écran
+**Configuration** des paramètres n'a plus de ligne pour eux. Limite actuelle : un seul réplica du
+serveur (le verrou des conversations est local au processus).
 
 Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, PostgreSQL 16 ou plus avec l'extension
 pgvector.

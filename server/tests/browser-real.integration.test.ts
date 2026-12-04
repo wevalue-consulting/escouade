@@ -46,7 +46,7 @@ import {
   type ComputerProvider,
   createSharedComputerProvider,
 } from "../src/computer/provider";
-import { loadConfig, requireIntelligence } from "../src/config";
+import { loadConfig } from "../src/config";
 import { createDatabase } from "../src/db/client";
 import { users } from "../src/db/schema/core";
 import { recorderConnections } from "../src/db/schema/recorder";
@@ -207,11 +207,6 @@ const computer = Bun.serve({
 
 const auditStore = { insert: async (_event: AuditEventInput) => {} };
 const roleRepository = { rolesForUser: async () => ["user" as const] };
-const personalSpaces = {
-  containerFor: (userId: string) => `space-of-${userId}`,
-  state: async () => ({ state: "unassigned" as const, containerId: null }),
-  kick: () => {},
-};
 const better = {
   handler: () => new Response(null, { status: 204 }),
   api: {
@@ -268,7 +263,6 @@ function build(
     native: config.browser !== undefined,
     allowPrivateHosts: false,
     openbotUrls: [config.publicUrl, config.appUrl],
-    gatewayUrl: requireIntelligence(config.runtime).gatewayWsUrl,
   });
   const provider = withPolicyPushOnWake(
     withPersonBrowsers(
@@ -300,7 +294,6 @@ function build(
     organizationAuth: undefined,
     roleRepository,
     peopleStore: { isRevoked: async () => false },
-    personalSpaces,
     sessionLifetimeMs: SESSION_LIFETIME_MS,
     auditStore,
   });
@@ -310,7 +303,7 @@ function build(
   args[7] = gateway;
   args[8] = {} as never;
   args[12] = auditStore;
-  args[34] = {
+  args[33] = {
     recorder,
     browser: {
       ...personBrowserPlace({

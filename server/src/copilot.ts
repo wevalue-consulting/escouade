@@ -1,8 +1,6 @@
 import type { Message, RunAgentInput } from "@ag-ui/client";
 import { type AbstractAgent, HttpAgent } from "@ag-ui/client";
-import type {
-  BuiltInAgentConfiguration,
-} from "@copilotkit/runtime/v2";
+import type { BuiltInAgentConfiguration } from "@copilotkit/runtime/v2";
 import { CopilotRuntime, resolveModel } from "@copilotkit/runtime/v2";
 import { createCopilotHonoHandler } from "@copilotkit/runtime/v2/hono";
 import {
@@ -2958,8 +2956,11 @@ export function mountCopilotRuntime(
    * (`runtime/postgres-agent-runner.ts`). Aucun client CopilotKit, aucun appel à un service
    * CopilotKit : le mode Intelligence a été retiré (lot 3).
    */
-  const { basePath = "/api/copilotkit", onRunBusy, runner: localRunner } =
-    options;
+  const {
+    basePath = "/api/copilotkit",
+    onRunBusy,
+    runner: localRunner,
+  } = options;
 
   /**
    * The same Bot a person's run would get, built without a request.

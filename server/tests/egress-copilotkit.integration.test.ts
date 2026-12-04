@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isLoopback } from "./support/egress-recorder";
+import { isLoopback } from "./support/boucle-locale";
 import {
   type BootDatabase,
   createBootDatabase,
@@ -32,10 +32,26 @@ import {
  * Le serveur tourne avec le réglage du profil souverain (`.env.souverain.example`) qui coupe la
  * lecture de models.dev : sans lui, le catalogue des modèles lit `https://models.dev/api.json` au
  * démarrage (mesuré le 03/12/2026), ce qui n'est pas un appel à CopilotKit.
+ *
+ * Il tourne aussi avec les variables d'un ancien déploiement CopilotKit Intelligence, pointées vers
+ * les vrais services de CopilotKit : le mode est retiré (#9), elles ne doivent rien rallumer.
  */
 
 /** Les réglages du profil souverain qui ferment une sortie réseau sans rapport avec CopilotKit. */
 const PROFIL_SOUVERAIN = { OPENBOT_MODEL_CAPABILITIES_URL: "off" };
+
+/** Ce qu'un `.env` d'avant le retrait d'Intelligence pouvait contenir. */
+const ANCIEN_ENV_INTELLIGENCE = {
+  INTELLIGENCE_API_URL: "https://api.intelligence.copilotkit.ai",
+  INTELLIGENCE_GATEWAY_WS_URL: "wss://realtime.intelligence.copilotkit.ai",
+  INTELLIGENCE_API_KEY: "cle-de-projet-factice",
+  CPK_INTELLIGENCE_API_KEY: "cpk-cle-de-projet-factice",
+  COPILOTKIT_LICENSE_TOKEN: "jeton-de-licence-factice",
+  CPK_INTELLIGENCE_LEARNING_CONTAINER_ID: "support",
+  INTELLIGENCE_SERVICE_TOKEN: "jeton-de-service-factice",
+  INTELLIGENCE_PROJECT_ID: "7",
+  OPENBOT_SELF_HOST_BANNER: "true",
+};
 
 const RELEVE = mkdtempSync(join(tmpdir(), "escouade-egress-"));
 const RECORDER = new URL("./support/egress-recorder.ts", import.meta.url)
@@ -74,7 +90,11 @@ describe("aucun appel vers CopilotKit", () => {
       databaseUrl: database.url,
       modelPort: model.port as number,
       preload: RECORDER,
-      extraEnv: { ...PROFIL_SOUVERAIN, ESCOUADE_EGRESS_LOG: log },
+      extraEnv: {
+        ...PROFIL_SOUVERAIN,
+        ...ANCIEN_ENV_INTELLIGENCE,
+        ESCOUADE_EGRESS_LOG: log,
+      },
     });
     const threadId = randomUUID();
     const base = `http://127.0.0.1:${server.port}`;

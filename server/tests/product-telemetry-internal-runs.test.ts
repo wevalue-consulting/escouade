@@ -7,6 +7,7 @@ import { loadConfig } from "../src/config";
 import { mountCopilotRuntime, registeredAgentFromRow } from "../src/copilot";
 import { createProductTelemetry } from "../src/telemetry/product";
 import { testEnvironment } from "./support/environment";
+import { runnerSansBase, sseEvents } from "./support/runner-local";
 
 /**
  * Only work somebody asked for is counted as an OpenBot run.
@@ -14,12 +15,14 @@ import { testEnvironment } from "./support/environment";
  * The CopilotKit runtime used to name a new conversation itself: it built the conversation's Bot again
  * and ran it on a title prompt. That run went through the same agent, so the product middleware saw
  * it, and it was counted as a run with an unknown trigger and no root task, once per new
- * conversation. The runtime's naming is now off (`generateThreadNames: false` in copilot.ts), so a
- * new conversation's first message is the person's run and nothing else.
+ * conversation. Depuis le retrait d'Intelligence (#9), le runtime tourne en SSE sur le runner
+ * durable d'Escouade, où il ne nomme jamais une conversation : ce nommage n'existait que sur le
+ * chemin d'Intelligence. Le premier message d'une conversation neuve est donc l'exécution de la
+ * personne, et rien d'autre.
  *
  * Driven through the real path: the handler `mountCopilotRuntime` returns, a Bot built from a stored
- * row. The Intelligence platform underneath is the fake, REST and the runner's Phoenix channel, on
- * 127.0.0.1; the Bot's endpoint stands in for its model.
+ * row. Le runtime tourne sur le runner durable (`PostgresAgentRunner`, sans base ici) et renvoie les
+ * événements du run en SSE ; le point d'accès du Bot tient lieu de son modèle.
  *
  * The Bot is a harness this deployment runs, holding its token: the kind of remote Bot the runtime
  * used to name a conversation on (runtime-own-runs.test.ts).
@@ -30,12 +33,9 @@ const managedAgentToken = process.env.MANAGED_AGENT_TOKEN;
 
 const sent: LambdaSendOptions[] = [];
 const seen: { forwardedProps: unknown }[] = [];
-const delivered: { runId?: string; type?: string }[] = [];
-const named: string[] = [];
-const created = new Set<string>();
 
 let endpoint: ReturnType<typeof Bun.serve>;
-let platform: ReturnType<typeof Bun.serve>;
+const runner = runnerSansBase();
 
 // The runtime's own telemetry goes nowhere from a test. OpenBot's is given its own env below.
 const runtimeTelemetry = process.env.COPILOTKIT_TELEMETRY_DISABLED;
@@ -63,94 +63,17 @@ beforeAll(() => {
       );
     },
   });
-
-  type Frame = [string | null, string | null, string, string, unknown];
-  platform = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request, server) {
-      const url = new URL(request.url);
-      if (url.pathname === "/runner/websocket")
-        return server.upgrade(request, {
-          data: undefined,
-          headers: { "Sec-WebSocket-Protocol": "phoenix" },
-        })
-          ? undefined
-          : new Response("upgrade failed", { status: 400 });
-      const text = await request.text();
-      const body = (text ? JSON.parse(text) : {}) as Record<string, unknown>;
-      const [, api, threads, threadId, rest] = url.pathname.split("/");
-      if (api !== "api" || threads !== "threads")
-        return Response.json({ error: "not found" }, { status: 404 });
-      // A thread nobody has run yet does not exist, so the runtime creates it and names it.
-      if (!threadId && request.method === "POST") {
-        created.add(String(body.threadId));
-        return Response.json({ thread: { id: body.threadId, name: null } });
-      }
-      if (threadId && rest === undefined && request.method === "GET")
-        return created.has(threadId)
-          ? Response.json({ thread: { id: threadId, name: null } })
-          : Response.json({ error: "THREAD_NOT_FOUND" }, { status: 404 });
-      if (threadId && rest === undefined && request.method === "PATCH") {
-        named.push(String(body.name));
-        return Response.json({ thread: { id: threadId, name: body.name } });
-      }
-      if (rest === "messages") return Response.json({ messages: [] });
-      if (rest === "lock" && request.method === "POST")
-        return Response.json({
-          threadId,
-          runId: body.runId,
-          joinToken: "join-token",
-          ttlSeconds: 20,
-        });
-      if (rest === "lock" && request.method === "PATCH")
-        return Response.json({ ttlSeconds: 20 });
-      if (rest === "lock" && request.method === "DELETE")
-        return new Response(null, { status: 204 });
-      return Response.json({ error: "not found" }, { status: 404 });
-    },
-    websocket: {
-      message(socket, message) {
-        const [joinRef, ref, topic, event, payload] = JSON.parse(
-          String(message),
-        ) as Frame;
-        if (event === "event")
-          delivered.push(payload as (typeof delivered)[number]);
-        if (event === "events")
-          delivered.push(
-            ...((payload as { events: typeof delivered }).events ?? []),
-          );
-        socket.send(
-          JSON.stringify([
-            joinRef,
-            ref,
-            topic,
-            "phx_reply",
-            { status: "ok", response: {} },
-          ]),
-        );
-      },
-    },
-  });
 });
 
 afterAll(() => {
   endpoint.stop(true);
-  platform.stop(true);
+  runner.dispose();
   if (runtimeTelemetry === undefined)
     delete process.env.COPILOTKIT_TELEMETRY_DISABLED;
   else process.env.COPILOTKIT_TELEMETRY_DISABLED = runtimeTelemetry;
   if (managedAgentToken === undefined) delete process.env.MANAGED_AGENT_TOKEN;
   else process.env.MANAGED_AGENT_TOKEN = managedAgentToken;
 });
-
-async function until(done: () => boolean, what: string) {
-  const deadline = Date.now() + 10_000;
-  while (!done()) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-    await Bun.sleep(10);
-  }
-}
 
 /*
  * Fork souverain (lot 1) : l'export de la télémétrie produit est coupé. Le comportement du runtime
@@ -179,12 +102,7 @@ test("le premier message d'une conversation neuve est la seule exécution, et ri
   bot.headers = { "x-openbot-agent-token": MANAGED_AGENT_TOKEN };
   const person = { id: "colleague", name: "Colleague" };
   const runtime = mountCopilotRuntime(
-    loadConfig(
-      testEnvironment({
-        INTELLIGENCE_API_URL: `http://127.0.0.1:${platform.port}`,
-        INTELLIGENCE_GATEWAY_WS_URL: `ws://127.0.0.1:${platform.port}`,
-      }),
-    ),
+    loadConfig(testEnvironment()),
     createActorAgentResolver({
       productTelemetry,
       model: { provider: "openai", defaultModel: "unused" },
@@ -194,7 +112,7 @@ test("le premier message d'une conversation neuve est la seule exécution, et ri
     }),
     async () => person,
     async () => ({ id: person.id, role: "user" }),
-    { productTelemetry },
+    { productTelemetry, runner },
   );
 
   const response = await runtime.handler.fetch(
@@ -215,21 +133,15 @@ test("le premier message d'une conversation neuve est la seule exécution, et ri
     }),
   );
   expect(response.status).toBe(200);
-  await until(
-    () =>
-      delivered.some(
-        (event) =>
-          event.runId === "run-person" && event.type === "RUN_FINISHED",
-      ),
-    "the person's run to finish",
-  );
+  // Le corps se ferme à la fin du run : la personne a eu sa réponse jusqu'au bout.
+  const events = await sseEvents(response);
+  expect(events.map((event) => event.type)).toContain("RUN_FINISHED");
   // Long enough for a title run, had the runtime started one as the thread was made.
   await Bun.sleep(300);
   await productTelemetry.flush();
 
   // Only the person's run reached the Bot: the runtime no longer names the conversation itself.
   expect(seen).toHaveLength(1);
-  expect(named).toEqual([]);
   // Le Bot ne reçoit aucun contexte de télémétrie, et aucun événement ne quitte le déploiement.
   expect(seen[0]?.forwardedProps).not.toHaveProperty("openbotTelemetry");
   expect(sent).toEqual([]);

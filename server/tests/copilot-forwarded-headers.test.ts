@@ -10,6 +10,7 @@ import { loadConfig } from "../src/config";
 import { mountCopilotRuntime, registeredAgentFromRow } from "../src/copilot";
 import { encryptSecret } from "../src/credentials";
 import { testEnvironment } from "./support/environment";
+import { runnerSansBase, sseEvents } from "./support/runner-local";
 
 /**
  * What a person's request carries never reaches a Bot's endpoint; what the Bot itself holds does.
@@ -22,10 +23,10 @@ import { testEnvironment } from "./support/environment";
  *
  * Driven through the real path: the handler `mountCopilotRuntime` returns, a Bot built from a stored
  * row with its key read out of the vault the way the runtime loader reads it, OpenBot's own guarded
- * fetch, and a real AG-UI endpoint on a socket that writes down every header it was sent. The
- * Intelligence platform underneath is a small fake on the same terms, REST and the runner's Phoenix
- * channel, acknowledging what a healthy platform acknowledges, because a run in OpenBot only starts
- * once the platform has locked the thread and the runner has joined.
+ * fetch, and a real AG-UI endpoint on a socket that writes down every header it was sent.
+ *
+ * Escouade : le runtime tourne sur son runner durable (ici sans base), et les événements d'un run
+ * reviennent dans la réponse SSE de sa route.
  */
 
 const ENCRYPTION_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -33,13 +34,9 @@ const LEAKED_BEARER = "Bearer leak-me";
 
 /** The headers a Bot's endpoint saw, one entry per request, keyed by which Bot it was. */
 const seen: { bot: string; headers: Record<string, string | undefined> }[] = [];
-/** AG-UI events the runner delivered to the platform, so a run can be awaited to its end. */
-const delivered: { runId?: string; type?: string }[] = [];
-/** Anything the platform was asked that this fake does not answer: a hint, if a run stalls. */
-const unanswered: string[] = [];
 
 let endpoint: ReturnType<typeof Bun.serve>;
-let platform: ReturnType<typeof Bun.serve>;
+const runner = runnerSansBase();
 
 beforeAll(() => {
   endpoint = Bun.serve({
@@ -62,79 +59,11 @@ beforeAll(() => {
       );
     },
   });
-
-  type Frame = [
-    string | null,
-    string | null,
-    string,
-    string,
-    Record<string, unknown>,
-  ];
-  platform = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request, server) {
-      const url = new URL(request.url);
-      if (url.pathname === "/runner/websocket") {
-        return server.upgrade(request, {
-          data: undefined,
-          headers: { "Sec-WebSocket-Protocol": "phoenix" },
-        })
-          ? undefined
-          : new Response("upgrade failed", { status: 400 });
-      }
-      const [, api, threads, threadId, rest] = url.pathname.split("/");
-      if (api === "api" && threads === "threads" && threadId) {
-        if (rest === undefined && request.method === "GET")
-          return Response.json({
-            thread: { id: threadId, name: "Forwarded headers" },
-          });
-        if (rest === "messages" && request.method === "GET")
-          return Response.json({ messages: [] });
-        if (rest === "lock" && request.method === "POST") {
-          const body = (await request.json()) as { runId: string };
-          return Response.json({
-            threadId,
-            runId: body.runId,
-            joinToken: "join-token",
-            ttlSeconds: 20,
-          });
-        }
-        if (rest === "lock" && request.method === "PATCH")
-          return Response.json({ ttlSeconds: 20 });
-        if (rest === "lock" && request.method === "DELETE")
-          return new Response(null, { status: 204 });
-      }
-      unanswered.push(`${request.method} ${url.pathname}`);
-      return Response.json({ error: "not found" }, { status: 404 });
-    },
-    websocket: {
-      // Every push is acknowledged, as a platform that stored it would: the join, each event, the
-      // heartbeat and the leave.
-      message(socket, message) {
-        const [joinRef, ref, topic, event, payload] = JSON.parse(
-          String(message),
-        ) as Frame;
-        if (event === "event") delivered.push(payload);
-        if (event === "events")
-          delivered.push(...(payload.events as typeof delivered));
-        socket.send(
-          JSON.stringify([
-            joinRef,
-            ref,
-            topic,
-            "phx_reply",
-            { status: "ok", response: {} },
-          ]),
-        );
-      },
-    },
-  });
 });
 
 afterAll(() => {
   endpoint.stop(true);
-  platform.stop(true);
+  runner.dispose();
 });
 
 /**
@@ -167,12 +96,7 @@ async function remoteBot(id: string, header: string, key: string) {
 }
 
 function mount(bots: Awaited<ReturnType<typeof remoteBot>>[]) {
-  const config = loadConfig(
-    testEnvironment({
-      INTELLIGENCE_API_URL: `http://127.0.0.1:${platform.port}`,
-      INTELLIGENCE_GATEWAY_WS_URL: `ws://127.0.0.1:${platform.port}`,
-    }),
-  );
+  const config = loadConfig(testEnvironment());
   const person = { id: "colleague", name: "Colleague" };
   return mountCopilotRuntime(
     config,
@@ -185,6 +109,7 @@ function mount(bots: Awaited<ReturnType<typeof remoteBot>>[]) {
     }),
     async () => person,
     async () => ({ id: person.id, role: "user" }),
+    { runner },
   );
 }
 
@@ -209,15 +134,13 @@ function inbound(path: string, runId: string) {
   });
 }
 
-async function until(done: () => boolean, what: string) {
-  const deadline = Date.now() + 10_000;
-  while (!done()) {
-    if (Date.now() > deadline)
-      throw new Error(
-        `Timed out waiting for ${what}. Unanswered platform calls: ${unanswered.join(", ") || "none"}`,
-      );
-    await Bun.sleep(10);
-  }
+/** Lit la réponse SSE d'un run jusqu'à sa fin, et échoue si le run n'a pas abouti. */
+async function finished(response: Response, what: string) {
+  const events = await sseEvents(response);
+  if (!events.some((event) => event.type === "RUN_FINISHED"))
+    throw new Error(
+      `${what} never finished: ${JSON.stringify(events.map(({ type, message }) => ({ type, message })))}`,
+    );
 }
 
 test("a run sends a remote Bot its own key, and none of the request's headers", async () => {
@@ -232,13 +155,7 @@ test("a run sends a remote Bot its own key, and none of the request's headers", 
       inbound(`/agent/${bot}/run`, runId),
     );
     expect(response.status).toBe(200);
-    await until(
-      () =>
-        delivered.some(
-          (event) => event.runId === runId && event.type === "RUN_FINISHED",
-        ),
-      `${bot}'s run to finish`,
-    );
+    await finished(response, `${bot}'s run`);
   }
 
   const keyed = seen.filter((request) => request.bot === "keyed");

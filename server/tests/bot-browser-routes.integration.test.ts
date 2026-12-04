@@ -49,7 +49,7 @@ import {
   withPolicyPushOnWake,
 } from "../src/computer/policy-network";
 import { createSharedComputerProvider } from "../src/computer/provider";
-import { loadConfig, requireIntelligence } from "../src/config";
+import { loadConfig } from "../src/config";
 import { createDatabase } from "../src/db/client";
 import { users } from "../src/db/schema/core";
 import { startHttpServer } from "../src/http-server";
@@ -84,7 +84,8 @@ const BOT_NAME = "Sales Bot";
 const PERSONAL = `${prefix}-notes`;
 const COMPUTER_TOKEN = "bot-browser-computer-token";
 const PUBLIC = "https://openbot.example.com";
-const GATEWAY = "wss://gateway.example.com/socket";
+/** L'adresse qu'avait la passerelle CopilotKit Intelligence, retirée : un déploiement qui la garde ne l'ouvre plus. */
+const OLD_GATEWAY = "wss://gateway.example.com/socket";
 /** The stand-in computer's own port. */
 const COMPUTER_PORT = 7893;
 /** OpenBot's own HTTP server, where a case needs what `Bun.serve` itself does to a request (its 10 s idle close). */
@@ -94,10 +95,9 @@ const OWN_POLICY: EgressPolicy = {
   mode: "allowlist_only",
   rules: [{ type: "domain", value: "example.org" }],
 };
-/** What the Recorder in the Bot's browser must reach: OpenBot and the gateway, host and port. */
+/** What the Recorder in the Bot's browser must reach: OpenBot, host and port. */
 const RECORDER_RULES = [
   { type: "domain", value: "openbot.example.com", ports: "443" },
-  { type: "domain", value: "gateway.example.com", ports: "443" },
 ];
 
 // ---- The stand-in computer --------------------------------------------------------------------
@@ -122,7 +122,7 @@ let refuseNextStart: { status: number; error: string } | null = null;
 /** The next hand-back happens on the computer, but its answer never reaches OpenBot, as a timeout leaves it. */
 let loseNextRelease = false;
 /** How long the computer takes over the next request to each of its Bot's browser routes, when a test says so: a page
- * slow to load, the last of a recording slow to reach Intelligence. */
+ * slow to load, the last of a recording slow to arrive. */
 const slowNext = new Map<string, number>();
 /** While set, the Bot's browser does not answer what it is showing until this settles, as a browser that is stuck. */
 let stateStuck: Promise<void> | null = null;
@@ -443,7 +443,8 @@ const profiles = {
 const config = loadConfig(
   testEnvironment({
     OPENBOT_PUBLIC_URL: PUBLIC,
-    INTELLIGENCE_GATEWAY_WS_URL: GATEWAY,
+    // L'ancienne variable, que loadConfig ignore désormais.
+    INTELLIGENCE_GATEWAY_WS_URL: OLD_GATEWAY,
     AGENT_COMPUTER_URL: `http://127.0.0.1:${COMPUTER_PORT}`,
     COMPUTER_TOKEN,
   }),
@@ -453,7 +454,6 @@ const config = loadConfig(
 const duringRecording = botBrowserNetwork({
   connections,
   openbotUrls: [config.publicUrl, config.appUrl],
-  gatewayUrl: requireIntelligence(config.runtime).gatewayWsUrl,
 });
 const policyForBot = (botId: string) => duringRecording(botId, OWN_POLICY);
 const sharedComputer = createSharedComputerProvider({
@@ -482,11 +482,6 @@ const recorder = createRecorderExtension({
   organizationAuth: undefined,
   roleRepository,
   peopleStore: { isRevoked: async () => false },
-  personalSpaces: {
-    containerFor: (userId: string) => `space-of-${userId}`,
-    state: async () => ({ state: "unassigned" as const, containerId: null }),
-    kick: () => {},
-  },
   auditStore,
   sessionLifetimeMs: SESSION_LIFETIME_MS,
 });
@@ -497,7 +492,7 @@ args[7] = gateway;
 args[8] = {} as never;
 args[9] = profiles as never;
 args[12] = auditStore;
-args[34] = {
+args[33] = {
   recorder,
   botBrowser: {
     recorder,
@@ -514,10 +509,10 @@ args[34] = {
 const app = createApp(...args);
 /** The same OpenBot where every Bot shares the one computer, as index.ts builds it: Record refused in every Bot's browser. */
 const refusingArgs = [...args] as typeof args;
-refusingArgs[34] = {
-  ...(args[34] as object),
+refusingArgs[33] = {
+  ...(args[33] as object),
   botBrowser: {
-    ...(args[34] as { botBrowser: object }).botBrowser,
+    ...(args[33] as { botBrowser: object }).botBrowser,
     recordRefused: botRecordRefusal(sharedComputer) ?? undefined,
   },
 } as never;
@@ -724,7 +719,7 @@ describe("through OpenBot's own HTTP server", () => {
   /*
    * `Bun.serve` closes a request that has sent nothing for 10 s, its default idle timeout, while the handler is still at
    * work, and the person gets an empty reply instead of the answer or a sentence. A Bot's browser routes wait on its
-   * computer for longer than that: a page that takes its time, the last of a recording on its way to Intelligence when
+   * computer for longer than that: a page that takes its time, the last of a recording still on its way when
    * Stop is pressed, a start that connects the Recorder and records. The person's own browser's routes were measured
    * doing exactly this in #858's end-to-end run.
    */
@@ -812,7 +807,7 @@ describe("through OpenBot's own HTTP server", () => {
       const requestId = await takeWheel("ada");
       expect((await record("ada", "Pay the slow vendor")).status).toBe(200);
 
-      // A page that takes 17 s to load, and the last of the recording taking as long to reach Intelligence at Stop: past
+      // A page that takes 17 s to load, and the last of the recording taking as long to arrive at Stop: past
       // the 10 s, and past the 4 s granularity of the socket timers that close a request after it (uSockets').
       slowNext.set(botBrowserComputerPaths.navigate, 17_000);
       slowNext.set(botBrowserComputerPaths.recording, 17_000);
@@ -1048,11 +1043,15 @@ describe("recording in a Bot's browser", () => {
     });
   });
 
-  test("the Bot's pushed policy carries OpenBot and the gateway only while a recording runs", async () => {
+  test("the Bot's pushed policy carries OpenBot only while a recording runs, never an old gateway", async () => {
     const widened: EgressPolicy = {
       mode: "allowlist_only",
       rules: [...OWN_POLICY.rules, ...RECORDER_RULES] as EgressPolicy["rules"],
     };
+    // Aucune règle n'ouvre l'ancienne passerelle, pas même pendant un enregistrement.
+    const opensOldGateway = (policy: EgressPolicy | undefined) =>
+      policy?.rules.some((rule) => rule.value === "gateway.example.com") ??
+      false;
     // Every push so far has been the Bot's own policy or, while one of the recordings above ran, the widened one.
     expect(
       pushed
@@ -1073,6 +1072,7 @@ describe("recording in a Bot's browser", () => {
     );
     expect(history.slice(0, start).at(-1)).toBe(`PUT /egress-policy ${BOT}`);
     expect(lastPushed()).toEqual(widened);
+    expect(opensOldGateway(lastPushed())).toBe(false);
 
     // The periodic push, from any server, keeps the Recorder's way out while the recording runs.
     const report = await pushEgressPolicies({

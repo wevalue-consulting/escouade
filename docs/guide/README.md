@@ -36,7 +36,8 @@ Points d'attention à ce stade :
   [maquettes](../maquettes/README.md). Les libellés cités dans ce guide sont ceux de l'écran.
   Quelques messages d'erreur venus du serveur sont encore en anglais.
 - **Les conversations sont conservées dans la base de l'administration** (`THREAD_STORE=postgres`,
-  par défaut) : le serveur démarre sans aucun service CopilotKit.
+  seul mode) : le serveur démarre sans aucun service CopilotKit, et le mode CopilotKit Intelligence
+  est retiré du code.
 - **ProConnect** et le **thème DSFR** (réservé aux clients de l'État) sont en cours ; **Grist** est
   branché en test, **Docs** et la **messagerie** sont à venir.
 

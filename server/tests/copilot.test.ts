@@ -183,7 +183,7 @@ describe("deployment model selection", () => {
     environment: Record<string, string | undefined>,
   ) {
     const config = loadConfig({ ...testEnvironment(), ...environment });
-    expect(config.runtime.mode).toBe("intelligence");
+    expect(config.runtime.mode).toBe("postgres");
     const tenantPackage = await loadTenantPackage(packagePath);
     const model = runtimeModelForEnvironment(tenantPackage.model, environment);
     const recorder = new LLMock();
@@ -1340,7 +1340,7 @@ describe("which apps a Bot is told it can use", () => {
     ...appTools("composio-notion", 10),
   ];
   const instructionsFor = (
-    apps?: Parameters<typeof builtInAgentConfiguration>[13],
+    apps?: Parameters<typeof builtInAgentConfiguration>[12],
   ) =>
     String(
       (

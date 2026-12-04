@@ -10,6 +10,5 @@
 process.env.COPILOTKIT_TELEMETRY_DISABLED = "1";
 process.env.DO_NOT_TRACK = "1";
 process.env.OPENBOT_PRODUCT_TELEMETRY = "0";
-process.env.OPENBOT_SELF_HOST_BANNER = "false";
 
 export const SOVEREIGN_FORK = true;

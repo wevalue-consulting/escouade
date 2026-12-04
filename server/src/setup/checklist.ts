@@ -46,11 +46,7 @@ export const RECHECK_INTERVAL_MS = 10_000;
 /** How long a working answer from another service is served before a read asks again. */
 export const ANSWER_KEPT_MS = 5 * 60_000;
 
-export type SetupRowId =
-  | "model"
-  | "computer"
-  | "apps"
-  | "chat";
+export type SetupRowId = "model" | "computer" | "apps" | "chat";
 
 /**
  * How a gap is closed, or null when there is nothing for the reader to do.
@@ -160,10 +156,9 @@ export function setupRows(
   const { productName: product, audience } = options;
   const admin = audience === "admin";
   /*
-   * THE PERSONAL EDITION HAS NO MEMORY AND NO ADMIN. Its one person is told what the back end keeps
-   * there (conversations and skills, as This computer and the Desktop status window say), what
-   * "more apps" adds to the apps OpenBot comes with, and the Settings pages it calls Keys and
-   * Computer. A team deployment's rows are unchanged.
+   * THE PERSONAL EDITION HAS NO MEMORY AND NO ADMIN. Its one person is told what "more apps" adds
+   * to the apps OpenBot comes with, and the Settings pages it calls Keys and Computer. A team
+   * deployment's rows are unchanged.
    */
   const personal = options.edition === "personal";
 
@@ -513,13 +508,12 @@ export function createSetupSources(input: {
           })().catch(() => undefined)
         : kept.modelCheck,
     };
-    const done = Promise.all([
-      round.modelCheck,
-      round.computerStatus,
-    ]).then(() => {
-      // A slow round can finish after a later one: the later answer stays.
-      if (round.at >= kept.at) kept = round;
-    });
+    const done = Promise.all([round.modelCheck, round.computerStatus]).then(
+      () => {
+        // A slow round can finish after a later one: the later answer stays.
+        if (round.at >= kept.at) kept = round;
+      },
+    );
     lastRecheck = { at: now, done };
     return done;
   };

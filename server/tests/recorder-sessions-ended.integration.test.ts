@@ -68,11 +68,6 @@ function recorderWith(auditFor?: () => AuditStore) {
     organizationAuth: undefined,
     roleRepository,
     peopleStore: { isRevoked: async () => false },
-    personalSpaces: {
-      containerFor: (userId) => `space-of-${userId}`,
-      state: async () => ({ state: "unassigned", containerId: null }),
-      kick: () => {},
-    },
     auditStore,
     sessionLifetimeMs: SESSION_LIFETIME_MS,
     ...(auditFor ? { auditFor } : {}),
@@ -117,7 +112,7 @@ function appAsAdmin() {
   args[2] = roleRepository;
   args[12] = auditStore;
   args[17] = peopleStore;
-  args[34] = { recorder: working };
+  args[33] = { recorder: working };
   return createApp(...args);
 }
 const app = appAsAdmin();

@@ -24,14 +24,9 @@ import dns from "node:dns";
 import { appendFileSync } from "node:fs";
 import net from "node:net";
 import tls from "node:tls";
+import { isLoopback } from "./boucle-locale";
 
 const log = process.env.ESCOUADE_EGRESS_LOG;
-const LOOPBACK = new Set(["127.0.0.1", "::1", "[::1]", "localhost"]);
-
-/** Vrai pour la boucle locale et les sockets Unix (chemin de fichier). */
-export function isLoopback(host: string): boolean {
-  return LOOPBACK.has(host) || host.startsWith("127.") || host.startsWith("/");
-}
 
 class EgressRefused extends Error {
   readonly code = "ECONNREFUSED";

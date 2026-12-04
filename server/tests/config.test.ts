@@ -1,15 +1,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import {
-  configuredAuthProviders,
-  intelligenceSettingsOf,
-  loadConfig,
-  requireIntelligence,
-} from "../src/config";
+import { configuredAuthProviders, loadConfig } from "../src/config";
 
-// Intelligence is part of the MINIMUM contract, so it belongs in the base environment every other
-// case builds on. Leaving it out of the base would make most of this file assert the behaviour of a
-// deployment that is not allowed to exist.
+// Le minimum pour qu'un déploiement démarre. Escouade n'a plus de variable CopilotKit : le seul mode
+// est THREAD_STORE=postgres, le défaut.
 const baseEnvironment = {
   DATABASE_URL: "postgres://openbot:openbot@localhost:5432/openbot",
   KEY_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
@@ -18,12 +12,22 @@ const baseEnvironment = {
   BETTER_AUTH_SECRET: "a-long-enough-local-development-auth-secret",
   BETTER_AUTH_URL: "http://localhost:3001",
   INITIAL_ADMIN_EMAILS: "admin@openbot.test",
-  INTELLIGENCE_API_URL: "http://localhost:7100",
-  INTELLIGENCE_GATEWAY_WS_URL: "ws://localhost:7103",
-  INTELLIGENCE_API_KEY: "tenant-api-key",
-  COPILOTKIT_LICENSE_TOKEN: "license-token",
   MANAGED_AGENT_AG_UI_URL: " http://localhost:4200/ag-ui ",
   MANAGED_AGENT_TOKEN: "managed-agent-token",
+};
+
+/** Les variables d'un ancien déploiement Intelligence, qui ne doivent plus rien changer. */
+const oldIntelligenceVariables = {
+  INTELLIGENCE_API_URL: "https://api.intelligence.copilotkit.ai",
+  INTELLIGENCE_GATEWAY_WS_URL: "wss://realtime.intelligence.copilotkit.ai",
+  INTELLIGENCE_API_KEY: "tenant-api-key",
+  CPK_INTELLIGENCE_API_KEY: "cpk-project-key",
+  COPILOTKIT_LICENSE_TOKEN: "license-token",
+  INTELLIGENCE_SERVICE_TOKEN: "synthetic-token",
+  INTELLIGENCE_PROJECT_ID: "7",
+  CPK_INTELLIGENCE_LEARNING_CONTAINER_ID: "support",
+  OPENBOT_LEARNING_AUTO_ASSIGN: "false",
+  OPENBOT_SELF_HOST_BANNER: "true",
 };
 
 /**
@@ -56,29 +60,6 @@ const {
 } = baseEnvironment;
 
 describe("deployment configuration", () => {
-  test.each([undefined, "", "stale-legacy-key"])(
-    "uses the CLI runtime key with legacy value %s",
-    (legacy) => {
-      const config = loadConfig({
-        ...baseEnvironment,
-        INTELLIGENCE_API_KEY: legacy,
-        CPK_INTELLIGENCE_API_KEY: "  cpk-current-project  ",
-      });
-      expect(requireIntelligence(config.runtime).apiKey).toBe(
-        "cpk-current-project",
-      );
-    },
-  );
-
-  test("an empty CLI key preserves legacy-only deployments", () => {
-    expect(
-      requireIntelligence(
-        loadConfig({ ...baseEnvironment, CPK_INTELLIGENCE_API_KEY: "  " })
-          .runtime,
-      ).apiKey,
-    ).toBe("tenant-api-key");
-  });
-
   test("organization authority disables the standalone actor without requiring local provider secrets", () => {
     const config = loadConfig({
       ...withoutSignIn,
@@ -88,21 +69,12 @@ describe("deployment configuration", () => {
     expect(config.singleUser).toBe(false);
     expect(config.auth).toBeUndefined();
     expect(config.organizationAuthUrl).toBe("https://openbot.company.example");
-    expect(requireIntelligence(config.runtime).apiKey).toBe("tenant-api-key");
   });
-  test("resolves the Intelligence runtime when its three variables are given", () => {
+
+  test("resolves the managed agent and the tenant package", () => {
     const config = loadConfig(baseEnvironment);
 
-    expect(config.runtime).toEqual({
-      mode: "intelligence",
-      durableHistory: true,
-      intelligence: {
-        apiUrl: "http://localhost:7100",
-        gatewayWsUrl: "ws://localhost:7103",
-        apiKey: "tenant-api-key",
-        licenseToken: "license-token",
-      },
-    });
+    expect(config.runtime).toEqual({ mode: "postgres", durableHistory: true });
     expect(config.managedAgent).toEqual({
       endpoint: new URL("http://localhost:4200/ag-ui"),
       token: "managed-agent-token",
@@ -114,9 +86,6 @@ describe("deployment configuration", () => {
     const config = loadConfig({
       DATABASE_URL: baseEnvironment.DATABASE_URL,
       KEY_ENCRYPTION_KEY: baseEnvironment.KEY_ENCRYPTION_KEY,
-      INTELLIGENCE_API_URL: baseEnvironment.INTELLIGENCE_API_URL,
-      INTELLIGENCE_GATEWAY_WS_URL: baseEnvironment.INTELLIGENCE_GATEWAY_WS_URL,
-      INTELLIGENCE_API_KEY: baseEnvironment.INTELLIGENCE_API_KEY,
       MANAGED_AGENT_AG_UI_URL: baseEnvironment.MANAGED_AGENT_AG_UI_URL,
       MANAGED_AGENT_TOKEN: baseEnvironment.MANAGED_AGENT_TOKEN,
       // Explicit, because no provider means every visitor is the administrator and a deployment has
@@ -127,191 +96,42 @@ describe("deployment configuration", () => {
     expect(config.auth).toBeUndefined();
   });
 
-  // A partial Intelligence set is a refusal to boot rather than a silent fall-back to the local
-  // store: somebody meant to configure Intelligence and got it wrong. Named individually because a deployment that sets three of
-  // four is the likeliest real mistake, and the message has to say which one is missing.
-  test.each([
-    "INTELLIGENCE_API_URL",
-    "INTELLIGENCE_GATEWAY_WS_URL",
-    "INTELLIGENCE_API_KEY",
-  ])("refuses to start when %s is missing", (name) => {
-    const environment: Record<string, string | undefined> = {
-      ...baseEnvironment,
-    };
-    delete environment[name];
-
-    expect(() => loadConfig(environment)).toThrow(
-      `CopilotKit Intelligence is required and is not configured. Missing: ${name === "INTELLIGENCE_API_KEY" ? "CPK_INTELLIGENCE_API_KEY (or INTELLIGENCE_API_KEY)" : name}`,
-    );
+  test("tient les conversations dans la base : c'est le seul mode", () => {
+    expect(loadConfig(baseEnvironment).runtime).toEqual({
+      mode: "postgres",
+      durableHistory: true,
+    });
+    expect(
+      loadConfig({ ...baseEnvironment, THREAD_STORE: "postgres" }).runtime,
+    ).toEqual({ mode: "postgres", durableHistory: true });
   });
 
-  test("starts without COPILOTKIT_LICENSE_TOKEN, because managed Intelligence no longer issues one", () => {
-    const environment: Record<string, string | undefined> = {
-      ...baseEnvironment,
-    };
-    delete environment.COPILOTKIT_LICENSE_TOKEN;
-
-    const config = loadConfig(environment);
-
-    if (config.runtime.mode !== "intelligence") {
-      throw new Error("expected the Intelligence runtime");
-    }
-    expect(requireIntelligence(config.runtime).licenseToken).toBeUndefined();
-    expect(requireIntelligence(config.runtime).apiKey).toBe(
-      baseEnvironment.INTELLIGENCE_API_KEY,
-    );
-  });
-
-  // The browser opens the gateway itself, at the address `/info` gives it. A server in a container
-  // reaches local Intelligence somewhere the browser on the host cannot, so it may name both.
-  test("keeps the browser's gateway address apart from the server's, when one is given", () => {
+  test("les variables d'un ancien déploiement Intelligence ne changent rien", () => {
     const config = loadConfig({
       ...baseEnvironment,
-      INTELLIGENCE_GATEWAY_WS_URL: "ws://host.docker.internal:14401",
-      INTELLIGENCE_BROWSER_GATEWAY_WS_URL: "ws://localhost:14401",
+      ...oldIntelligenceVariables,
     });
-    if (config.runtime.mode !== "intelligence") {
-      throw new Error("expected the Intelligence runtime");
-    }
-    expect(requireIntelligence(config.runtime).gatewayWsUrl).toBe(
-      "ws://host.docker.internal:14401",
-    );
-    expect(requireIntelligence(config.runtime).browserGatewayWsUrl).toBe(
-      "ws://localhost:14401",
-    );
+    expect(config).toEqual(loadConfig(baseEnvironment));
+    expect(JSON.stringify(config)).not.toContain("copilotkit.ai");
+  });
 
-    const without = loadConfig(baseEnvironment);
-    if (without.runtime.mode !== "intelligence") {
-      throw new Error("expected the Intelligence runtime");
-    }
-    expect(
-      requireIntelligence(without.runtime).browserGatewayWsUrl,
-    ).toBeUndefined();
-
+  test("THREAD_STORE=intelligence refuse de démarrer et dit quoi faire", () => {
     expect(() =>
       loadConfig({
         ...baseEnvironment,
-        INTELLIGENCE_BROWSER_GATEWAY_WS_URL: "not a url",
-      }),
-    ).toThrow("INTELLIGENCE_BROWSER_GATEWAY_WS_URL must be a valid URL");
-  });
-
-  // Intelligence installed in the cluster beside OpenBot has no address a browser can reach, and the
-  // browser opens the gateway's socket itself. With the proxy on, the browser is told OpenBot's own
-  // address for it: a path, resolved against the page, or on the public URL when there is one.
-  test("tells the browser OpenBot's own address for the gateway when the server carries its socket", () => {
-    const proxied = loadConfig({
-      ...baseEnvironment,
-      INTELLIGENCE_GATEWAY_WS_URL:
-        "ws://openbot-intelligence-realtime-gateway:4401",
-      INTELLIGENCE_GATEWAY_PROXY: "on",
-    });
-    if (proxied.runtime.mode !== "intelligence") {
-      throw new Error("expected the Intelligence runtime");
-    }
-    expect(requireIntelligence(proxied.runtime).gatewayProxy).toBe(true);
-    expect(requireIntelligence(proxied.runtime).browserGatewayWsUrl).toBe(
-      "/api/intelligence/client",
-    );
-    // The server still reaches the gateway where it is.
-    expect(requireIntelligence(proxied.runtime).gatewayWsUrl).toBe(
-      "ws://openbot-intelligence-realtime-gateway:4401",
-    );
-
-    const published = loadConfig({
-      ...baseEnvironment,
-      INTELLIGENCE_GATEWAY_PROXY: "on",
-      OPENBOT_PUBLIC_URL: "https://openbot.example.com/",
-    });
-    if (published.runtime.mode !== "intelligence") {
-      throw new Error("expected the Intelligence runtime");
-    }
-    expect(requireIntelligence(published.runtime).browserGatewayWsUrl).toBe(
-      "wss://openbot.example.com/api/intelligence/client",
-    );
-
-    const off = loadConfig({
-      ...baseEnvironment,
-      INTELLIGENCE_GATEWAY_PROXY: "off",
-    });
-    if (off.runtime.mode !== "intelligence") {
-      throw new Error("expected the Intelligence runtime");
-    }
-    expect(requireIntelligence(off.runtime).gatewayProxy).toBeUndefined();
-    expect(
-      requireIntelligence(off.runtime).browserGatewayWsUrl,
-    ).toBeUndefined();
-
-    expect(() =>
-      loadConfig({
-        ...baseEnvironment,
-        INTELLIGENCE_GATEWAY_PROXY: "on",
-        INTELLIGENCE_BROWSER_GATEWAY_WS_URL: "ws://localhost:14401",
-      }),
-    ).toThrow("Set one of them");
-    expect(() =>
-      loadConfig({ ...baseEnvironment, INTELLIGENCE_GATEWAY_PROXY: "yes" }),
-    ).toThrow('INTELLIGENCE_GATEWAY_PROXY must be "on" or "off"');
-  });
-
-  test("still forwards a licence token when a deployment sets one", () => {
-    const config = loadConfig({
-      ...baseEnvironment,
-      COPILOTKIT_LICENSE_TOKEN: "self-hosted-licence",
-    });
-
-    if (config.runtime.mode !== "intelligence") {
-      throw new Error("expected the Intelligence runtime");
-    }
-    expect(requireIntelligence(config.runtime).licenseToken).toBe(
-      "self-hosted-licence",
-    );
-  });
-
-  test("sans aucune variable Intelligence, tient les conversations dans la base (défaut du fork)", () => {
-    const config = loadConfig({
-      DATABASE_URL: baseEnvironment.DATABASE_URL,
-      KEY_ENCRYPTION_KEY: baseEnvironment.KEY_ENCRYPTION_KEY,
-      MANAGED_AGENT_AG_UI_URL: baseEnvironment.MANAGED_AGENT_AG_UI_URL,
-      MANAGED_AGENT_TOKEN: baseEnvironment.MANAGED_AGENT_TOKEN,
-      OPENBOT_SINGLE_USER: "true",
-    });
-    expect(config.runtime).toEqual({ mode: "postgres", durableHistory: true });
-    expect(intelligenceSettingsOf(config.runtime)).toBeUndefined();
-    expect(() => requireIntelligence(config.runtime)).toThrow(
-      "THREAD_STORE=postgres",
-    );
-  });
-
-  test("THREAD_STORE=postgres l'emporte sur des variables Intelligence restées dans l'environnement", () => {
-    const config = loadConfig({ ...baseEnvironment, THREAD_STORE: "postgres" });
-    expect(config.runtime).toEqual({ mode: "postgres", durableHistory: true });
-  });
-
-  test("THREAD_STORE=intelligence exige ses trois variables", () => {
-    expect(() =>
-      loadConfig({
-        DATABASE_URL: baseEnvironment.DATABASE_URL,
-        KEY_ENCRYPTION_KEY: baseEnvironment.KEY_ENCRYPTION_KEY,
-        MANAGED_AGENT_AG_UI_URL: baseEnvironment.MANAGED_AGENT_AG_UI_URL,
-        MANAGED_AGENT_TOKEN: baseEnvironment.MANAGED_AGENT_TOKEN,
-        OPENBOT_SINGLE_USER: "true",
+        ...oldIntelligenceVariables,
         THREAD_STORE: "intelligence",
       }),
-    ).toThrow("CopilotKit Intelligence is required and is not configured");
-    const config = loadConfig({
-      ...baseEnvironment,
-      THREAD_STORE: "intelligence",
-    });
-    expect(config.runtime.mode).toBe("intelligence");
+    ).toThrow(
+      "THREAD_STORE=intelligence n'existe plus : Escouade garde les conversations dans Postgres, et seulement là. Retirez THREAD_STORE ou mettez « postgres ».",
+    );
   });
 
   test("refuse une valeur de THREAD_STORE inconnue", () => {
     expect(() =>
       loadConfig({ ...baseEnvironment, THREAD_STORE: "sqlite" }),
-    ).toThrow('THREAD_STORE must be "postgres" or "intelligence".');
+    ).toThrow("THREAD_STORE n'accepte que « postgres ».");
   });
-
   test("rejects incomplete OAuth client configuration", () => {
     expect(() =>
       loadConfig({
@@ -1178,81 +998,6 @@ describe("generated interfaces", () => {
         OPENBOT_GENERATIVE_UI_DISABLED: "false",
       }).generativeUi,
     ).toBe(true);
-  });
-});
-
-describe("the self-host banner", () => {
-  test("is on when nothing is set", () => {
-    expect(loadConfig(baseEnvironment).selfHostBanner).toBe(true);
-  });
-
-  test.each(["false", "0"])(
-    "is off for OPENBOT_SELF_HOST_BANNER=%p",
-    (value) => {
-      expect(
-        loadConfig({ ...baseEnvironment, OPENBOT_SELF_HOST_BANNER: value })
-          .selfHostBanner,
-      ).toBe(false);
-    },
-  );
-
-  test.each(["true", "1", "", "no"])(
-    "stays on for OPENBOT_SELF_HOST_BANNER=%p",
-    (value) => {
-      expect(
-        loadConfig({ ...baseEnvironment, OPENBOT_SELF_HOST_BANNER: value })
-          .selfHostBanner,
-      ).toBe(true);
-    },
-  );
-});
-
-describe("automatic Learning container assignment", () => {
-  test("is on when nothing is set", () => {
-    expect(loadConfig(baseEnvironment).learningAutoAssign).toBe(true);
-  });
-
-  test.each(["false", "0"])(
-    "is off for OPENBOT_LEARNING_AUTO_ASSIGN=%p",
-    (value) => {
-      expect(
-        loadConfig({ ...baseEnvironment, OPENBOT_LEARNING_AUTO_ASSIGN: value })
-          .learningAutoAssign,
-      ).toBe(false);
-    },
-  );
-
-  test("stays on when the environment names a container, which the boot check confirms first", () => {
-    const config = loadConfig({
-      ...baseEnvironment,
-      CPK_INTELLIGENCE_LEARNING_CONTAINER_ID: "support",
-    });
-    expect(config.learning).toEqual({ containerId: "support" });
-    expect(config.learningAutoAssign).toBe(true);
-  });
-
-  test("a service token and its project create the container; one without the other is refused", () => {
-    expect(loadConfig(baseEnvironment).learningSetup).toBeUndefined();
-    expect(
-      loadConfig({
-        ...baseEnvironment,
-        INTELLIGENCE_SERVICE_TOKEN: "synthetic-token",
-        INTELLIGENCE_PROJECT_ID: "7",
-      }).learningSetup,
-    ).toEqual({ serviceToken: "synthetic-token", projectId: "7" });
-    expect(() =>
-      loadConfig({
-        ...baseEnvironment,
-        INTELLIGENCE_SERVICE_TOKEN: "synthetic-token",
-      }),
-    ).toThrow("go together");
-    expect(() =>
-      loadConfig({
-        ...baseEnvironment,
-        INTELLIGENCE_SERVICE_TOKEN: "synthetic-token",
-        INTELLIGENCE_PROJECT_ID: "my-project",
-      }),
-    ).toThrow("numeric ID");
   });
 });
 

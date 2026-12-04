@@ -113,12 +113,7 @@ function createXaiVoiceProvider(
 ): VoiceProvider {
   return {
     transport: "websocket",
-    async connect({
-      agentName,
-      agentTitle,
-      agentRole,
-      signal,
-    }) {
+    async connect({ agentName, agentTitle, agentRole, signal }) {
       signal.throwIfAborted();
       try {
         const response = await transport(
@@ -188,13 +183,7 @@ export function createVoiceProvider(
     return createXaiVoiceProvider(config, transport);
   return {
     transport: "webrtc",
-    async connect({
-      sdp,
-      agentName,
-      agentTitle,
-      agentRole,
-      signal,
-    }) {
+    async connect({ sdp, agentName, agentTitle, agentRole, signal }) {
       signal.throwIfAborted();
       if (!isVoiceSdp(sdp))
         throw new VoiceError("The voice service requires an audio SDP offer.");

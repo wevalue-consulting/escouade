@@ -56,7 +56,6 @@ test("startup closes updater pipes while its background services remain live", a
     join(root, ".env"),
     [
       "OPENBOT_ONE_COMPUTER_EACH=false",
-      "OPENBOT_LEARNING_AUTO_ASSIGN=false",
       "COMPOSIO_API_KEY=synthetic-configured-key",
       "OPENBOT_BROKER_PROVIDER=composio",
       "MANAGED_AGENT_TOKEN=synthetic-managed-token",

@@ -9,7 +9,16 @@ import { testEnvironment } from "./support/environment";
  */
 describe("mémoire personnelle et THREAD_STORE", () => {
   test("les anciennes variables Intelligence ne changent rien : le mode est postgres", () => {
-    const config = loadConfig(testEnvironment());
+    const config = loadConfig(
+      testEnvironment({
+        INTELLIGENCE_API_URL: "https://api.intelligence.copilotkit.ai",
+        INTELLIGENCE_GATEWAY_WS_URL:
+          "wss://realtime.intelligence.copilotkit.ai",
+        INTELLIGENCE_API_KEY: "cle-de-projet",
+        CPK_INTELLIGENCE_API_KEY: "cle-de-projet",
+        COPILOTKIT_LICENSE_TOKEN: "jeton-de-licence",
+      }),
+    );
     expect(config.runtime).toEqual({ mode: "postgres", durableHistory: true });
   });
 

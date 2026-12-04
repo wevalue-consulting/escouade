@@ -35,7 +35,6 @@ Dates, heures et nombres : `fr-FR` (`toLocaleDateString("fr-FR")`, `Intl.DateTim
 | Sign in / Sign out / Sign up | Se connecter / Se déconnecter / Créer un compte ; bouton « S'identifier avec ProConnect » | |
 | account | compte | |
 | Memory | Mémoire | |
-| Automatic learning | Apprentissage automatique | |
 | approval, approve, deny | validation, valider, refuser | approbation |
 | Approve once / for this conversation / always | Autoriser une fois / Pour cette conversation / Toujours ici | |
 | Boundary rules, action rules ; enforced / dry run | Règles d'action ; Appliquée / Essai | |

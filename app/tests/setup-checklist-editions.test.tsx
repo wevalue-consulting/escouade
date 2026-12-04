@@ -61,10 +61,7 @@ afterEach(() => {
  * names the page to add one; a computer that is set up and not yet asked, so its row names the
  * page computers show up on. The person is an admin, as the one person on the personal edition is.
  */
-function serve(
-  edition: Edition,
-  facts: { moreApps: boolean },
-) {
+function serve(edition: Edition, facts: { moreApps: boolean }) {
   const sources = createSetupSources({
     productName: "OpenBot",
     config: { singleUser: edition === "personal", edition },

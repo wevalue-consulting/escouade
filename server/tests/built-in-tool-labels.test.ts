@@ -56,7 +56,6 @@ describe("the tools OpenBot offers a Bot", () => {
       "remember_personal_fact", // a helper's parameter, followed to its calls
       "pause_goal", // a template literal over a for...of
       "computer_screenshot", // a headless computer tool's definition
-      "copilotkit_load_skill", // an AG-UI tool the runtime hands the model
       "search_tools", // a constant in the same file
     ])
       expect(names).toContain(name);

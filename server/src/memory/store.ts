@@ -33,7 +33,6 @@ import {
  * lignes de la personne (le rappel vectoriel est l'issue #8).
  */
 export function createMemoryStore(database: Database) {
-
   const getSource = async (ownerUserId: string, id: string) => {
     const [row] = await database
       .select()

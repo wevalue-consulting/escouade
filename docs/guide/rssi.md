@@ -18,7 +18,8 @@ base au dossier d'homologation.
 | Recherche web par Parallel, Exa ou Firecrawl | **Désactivée par défaut** : aucun de ces connecteurs n'est ajouté sans décision d'un administrateur. Voir [Recherche sur le web public](../web-research.md). |
 | Appels aux modèles | Vers **Albert** (DINUM) ou vers l'instance que vous désignez. Aucun autre fournisseur n'est configuré. |
 | Identité | Vers **ProConnect** (DINUM) uniquement. |
-| Conversations | **Dans la base PostgreSQL du déploiement uniquement** (`THREAD_STORE=postgres`, par défaut). Aucun appel à CopilotKit. |
+| Conversations et mémoire des collègues IA | **Dans la base PostgreSQL du déploiement uniquement** (`THREAD_STORE=postgres`, seul mode). Le mode CopilotKit Intelligence est **retiré du code** : aucun client, aucune clé, aucune adresse CopilotKit n'est lue, même si un ancien `.env` en contient. Un test démarre le serveur complet avec ces anciennes variables pointées vers CopilotKit et vérifie qu'aucune connexion ne sort (`server/tests/egress-copilotkit.integration.test.ts`). |
+| Apprentissage automatique (Learning, service CopilotKit) | **Retiré du code**, avec la vérification de licence et la bannière d'aide de l'éditeur. |
 | Polices et icônes de l'interface | **Servies par le déploiement** (Archivo, Source Sans 3, icône de l'application installable) : aucun appel à Google Fonts ni à un CDN. |
 | Serveurs MCP internes (Grist, Docs) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
 | Connecteurs d'applications par courtier (Composio, Arcade) | **À désactiver** : services tiers d'éditeurs américains. Le fork les remplace par des connecteurs hébergés dans le déploiement. |

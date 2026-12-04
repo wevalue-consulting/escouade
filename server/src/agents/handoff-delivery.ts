@@ -73,10 +73,6 @@ export function createHandoffDelivery(options: {
     work: import("./handoff-runner").HandoffWork,
   ) => Promise<unknown>;
   /**
-   * The hop's analytics context, for the thread lock alone. Asked for before the lock, since the
-   * lock is what starts the run on the platform; the run input never carries it.
-   */
-  /**
    * The run's `recordStop`, so a hop stopped here (a pause, the deadline) reads as cancelled on the
    * platform. Absent, or answering undefined, where the client cannot record a stop.
    */
@@ -90,10 +86,6 @@ export function createHandoffDelivery(options: {
     runId: string,
     reason: "cancelled",
   ) => Promise<void>;
-  analyticsContextFor?: (
-    run: { threadId: string; runId: string },
-    work: import("./handoff-runner").HandoffWork,
-  ) => Promise<Record<string, unknown> | undefined>;
   /**
    * The addressed Bot, built for the person whose conversation this is.
    *
@@ -392,17 +384,6 @@ export function createHandoffDelivery(options: {
          * be a run that does not exist.
          */
         const requested = { threadId: where.threadId, runId: newRunId() };
-        const analyticsContext = await options
-          .analyticsContextFor?.(requested, work)
-          .catch(() => {
-            console.warn(
-              JSON.stringify({
-                type: "product-telemetry",
-                reason: "handoff_context_failed",
-              }),
-            );
-            return undefined;
-          });
         /*
          * Waited for, a little, when somebody else is running in it. An answer going home usually
          * lands while the Bot that asked is still finishing the sentence that said it had asked,
@@ -416,7 +397,6 @@ export function createHandoffDelivery(options: {
               ...requested,
               userId: work.actorId,
               agentId: work.toBotId,
-              ...(analyticsContext ? { analyticsContext } : {}),
             }),
           busyWaitMs,
           paused,

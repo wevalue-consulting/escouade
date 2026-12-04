@@ -3,7 +3,6 @@ import type { createTurnRunner, TurnRunner } from "@openbot/toolkit/run-turn";
 import type { IdentifyActor } from "../copilot";
 import type { DeliveryInbox } from "../delivery/types";
 import {
-  appAnalyticsContext,
   type ProductTelemetry,
   productRunForwardedProps,
   type RunPreparation,
@@ -24,7 +23,7 @@ export function productRuntimeHook(
  * A browser run's request, with this deployment's context in its forwardedProps.
  *
  * Whatever the browser put under the same keys is replaced, and with telemetry off it is removed,
- * so the runtime's thread lock never carries a context this deployment did not state.
+ * so neither the product middleware nor the runtime reads a context this deployment did not state.
  */
 export async function prepareProductRequest(
   telemetry: ProductTelemetry,
@@ -134,22 +133,6 @@ export async function productHandoffInput<
     ...input,
     forwardedProps: { ...input.forwardedProps, openbotTelemetry: context },
   };
-}
-/**
- * The analytics context for a Bot-to-Bot hop's thread lock, which is taken before the hop's run
- * input exists. The same derivation as {@link productHandoffInput}, so both describe one run.
- */
-export async function productHandoffAnalyticsContext(
-  telemetry: ProductTelemetry,
-  input: { threadId: string; runId: string },
-  actorUserId: string,
-  parentRunId: string,
-) {
-  return appAnalyticsContext(
-    await telemetry.prepare(
-      handoffPreparation(input, actorUserId, parentRunId),
-    ),
-  );
 }
 /**
  * A delivered message's turn: a person wrote it, in the native app or on a chat or text platform
