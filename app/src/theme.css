@@ -1,7 +1,23 @@
 @custom-variant dark (&:is(.dark *));
 
-:root {
+/*
+ * Le thème suit le système (Modern Web Guidance, « dark-mode » et « dark-mode-toggle ») :
+ * `color-scheme` reste `light dark` à la racine, et suit `<meta name="color-scheme">`, que
+ * src/lib/theme.ts et le script d'index.html mettent à `light` ou `dark` quand la personne en a
+ * choisi un. Les jetons, eux, suivent la classe `.dark`, que les mêmes posent au même moment : les
+ * deux disent toujours le même thème. Ces deux règles sont à part, et non imbriquées dans `:root`,
+ * pour que app/tests/design-tokens.test.ts lise les jetons de `:root`.
+ */
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
   color-scheme: light;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root {
+  color-scheme: light dark;
   /*
    * Thème Escouade : celui du site escouade-site (https://escouade.wevalue.consulting), jeton pour
    * jeton. Encre bleu nuit sur blanc, accent violet, vert et orange pour les états, coins arrondis,

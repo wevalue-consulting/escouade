@@ -145,6 +145,13 @@ organisation.
 **Disponible.** L'interface est en français. **Paramètres**, section **Apparence**, ligne **Langue**,
 permet de passer en anglais.
 
+## Thème
+
+**Disponible.** Escouade suit le thème clair ou sombre de votre système, et change avec lui.
+**Paramètres**, section **Apparence**, ligne **Thème**, permet de garder le thème clair ou le thème
+sombre dans ce navigateur, quel que soit le système, puis d'y revenir avec **Système**. Le choix
+**Système** dit le thème que le système demande en ce moment.
+
 ## Ce que le collègue IA ne fait pas
 
 - Il ne lance une tâche programmée que si vous l'avez créée ; ces tâches suivent des règles propres,
