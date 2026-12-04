@@ -68,7 +68,9 @@ venir »).
   demande, jamais celui d'une autre. Un collègue IA d'équipe publié ne prête jamais le compte de son
   propriétaire : il prend celui de la personne qui lui parle, avec son accord. Un appel qui nommerait
   le compte d'une autre personne est refusé avant tout échange de jeton et inscrit au registre
-  (`refusal: "another_persons_account"`). Aucun serveur ne peut être ajouté par adresse sur
+  (`refusal: "another_persons_account"`). Une connexion ne se termine que dans le navigateur qui l'a
+  commencée (cookie lié à l'état) : un lien de consentement transmis à une autre personne ne range
+  jamais son compte sous le nom de la première. Aucun serveur ne peut être ajouté par adresse sur
   `graph.microsoft.com` ni sur `mcp.notion.com`, même par `MCP_ALLOWED_HOSTS` : ce serait un jeton
   commun, donc une intégration partagée. Laissez `COMPOSIO_API_KEY` et `ARCADE_API_KEY` vides : un
   courtier ouvert permettrait d'activer une app Notion partagée.

@@ -3,8 +3,9 @@
 /**
  * Mutants des règles de Microsoft 365 et de Notion : l'invitation est soumise à la personne à chaque
  * fois ; un appel ne part jamais sur le compte d'une autre personne ; aucun envoi de courriel, des
- * fichiers en lecture seule, un annuaire Entra nommé ; et la sortie réseau : le jeton ne part que vers
- * Graph ou Notion, à l'hôte du catalogue, et le téléchargement SharePoint ne suit aucun autre hôte.
+ * fichiers en lecture seule, un annuaire Entra nommé ; la sortie réseau : le jeton ne part que vers
+ * Graph ou Notion, à l'hôte du catalogue, et le téléchargement SharePoint ne suit aucun autre hôte ;
+ * et un consentement ne se termine que dans le navigateur qui l'a commencé.
  *
  *   cd server && TEST_DATABASE_URL=... bun scripts/mutants-invitation.ts
  *
@@ -42,6 +43,10 @@ const APP_ACCESS = "src/plugins/plugin-store/app-access.ts";
 const GRAPH = "src/plugins/microsoft-graph.ts";
 const MODEL = "src/plugins/plugin-store/model.ts";
 const GRAPH_SUITE = "tests/microsoft-graph.test.ts";
+const CALLBACK = "src/plugins/route-groups/oauth-callback.ts";
+const OAUTH = "src/plugins/oauth.ts";
+const CALLBACK_SUITE = "tests/plugin-oauth-callback.test.ts";
+const STATE_SUITE = "tests/plugin-oauth.test.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -267,6 +272,30 @@ const MUTANTS: Mutant[] = [
     from: "const personal = askerAccountOnlyEntryAt(host);",
     to: "const personal = listed ? null : askerAccountOnlyEntryAt(host);",
     suite: DIRECTORY,
+  },
+  // Le compte d'autrui par le retour OAuth : le parcours finit dans le navigateur qui l'a commencé.
+  {
+    name: "le retour OAuth ne vérifie plus le cookie du navigateur",
+    file: CALLBACK,
+    from: "!bindingMatches(presented, state.binding)",
+    to: "false",
+    suite: CALLBACK_SUITE,
+  },
+  {
+    name: "n'importe quel cookie présenté passe pour celui de l'état",
+    file: OAUTH,
+    from: "return a.length === b.length && timingSafeEqual(a, b);",
+    to: "return true;",
+    suite: CALLBACK_SUITE,
+  },
+  {
+    name: "un état sans lien au navigateur est lu",
+    file: OAUTH,
+    from: `      typeof payload.binding !== "string" ||
+      !payload.binding ||
+`,
+    to: "",
+    suite: STATE_SUITE,
   },
 ];
 

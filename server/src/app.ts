@@ -2105,6 +2105,8 @@ export function createApp(
           botsMayCallBack: Boolean(config.agentToolToken),
           publicUrl: config.publicUrl,
           appUrl: config.appUrl,
+          // Escouade : une seule personne, donc pas de cookie de lien exigé au retour (le bureau).
+          oneConnectingPerson: config.singleUser,
         },
         composio,
         coworker?.shared,

@@ -225,6 +225,15 @@ après usage, et jamais montré au modèle. Un appel ne voit que ce que le compt
 Un collègue IA d'équipe publié prend lui aussi le compte de la personne qui lui parle, avec son
 accord, jamais celui de son propriétaire.
 
+Une connexion se termine dans le navigateur qui l'a commencée. « Connecter » pose un cookie
+(`HttpOnly`, `SameSite=Lax`, dix minutes, limité au chemin de l'URI de retour) dont la valeur est aussi
+scellée dans l'état ; le retour exige les deux avant d'échanger le code. Un lien de consentement copié
+et ouvert par une autre personne revient donc sans le cookie, et rien n'est enregistré : sans cela, son
+compte aurait été rangé sous le nom de celle qui a préparé le lien. Cela vaut pour tous les
+connecteurs par compte (Microsoft 365, Notion, Google Drive). Deux connexions à la même application
+lancées dans deux onglets : seule la dernière aboutit. En mode mono-utilisateur (le bureau), le cookie
+n'est pas exigé.
+
 Aucun serveur ne peut être ajouté par URL sur `graph.microsoft.com` ni sur `mcp.notion.com`, pas même
 par `MCP_ALLOWED_HOSTS` : il partirait avec le jeton saisi par l'administrateur, le même pour tout le
 monde, c'est-à-dire une intégration partagée. Les courtiers (Composio, Arcade) restent fermés tant que
