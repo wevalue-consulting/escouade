@@ -17,8 +17,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
 - **Règles d'action** : un outil de l'ordinateur qu'une règle `deny` refuse sans condition
   (`intent == "run_command"`) n'est plus proposé aux collègues IA ; le refus à l'exécution reste.
 - **Accueil** : l'étape « Réserver une démonstration » (OpenBot for Business, calendrier Calendly
-  intégré), proposée en mode mono-utilisateur, est retirée. L'accueil tient en deux écrans et ne
-  charge plus rien hors du déploiement.
+  intégré), proposée en mode mono-utilisateur, est retirée. L'accueil tient en deux écrans au plus
+  et ne charge plus rien hors du déploiement.
 - **Documentation** : entièrement en français, au nom d'Escouade, schémas aux couleurs du site ;
   documentation d'OpenBot non retenue archivée dans `docs/amont-openbot/`.
 

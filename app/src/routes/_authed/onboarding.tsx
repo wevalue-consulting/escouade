@@ -288,27 +288,22 @@ function RouteComponent() {
     name,
   };
   /*
-   * Without the name step, the last step's buttons finish onboarding where they would have moved
-   * on: Get started on Welcome.
+   * Without the name step, Welcome is the last step, and its button finishes onboarding where it
+   * would have moved on: Get started.
    */
   const lastId = ids[ids.length - 1];
   const steps: OnboardingStep[] = ids.map((id) => {
     const step = byId[id];
     if (id !== lastId || id === "name") return step;
-    const out = () => void finish().catch(() => undefined);
     return {
       ...step,
       primaryLabel: finished
         ? t("C'est prêt", "All set")
-        : (step.primaryLabel ?? t("Commencer", "Get started")),
+        : t("Commencer", "Get started"),
       primaryDone: finished,
       primaryPending: complete.isPending,
-      // A step with a primary of its own decides whether it moves on, and so whether it finishes.
-      onPrimary: step.onPrimary ? () => step.onPrimary?.(out) : out,
-      secondary: step.secondary
-        ? { label: step.secondary.label, onClick: out }
-        : undefined,
-      notice: step.notice ?? finishFailed,
+      onPrimary: () => void finish().catch(() => undefined),
+      notice: finishFailed,
     };
   });
 

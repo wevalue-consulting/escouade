@@ -6,6 +6,8 @@ import {
   expect,
   test,
 } from "bun:test";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -25,8 +27,6 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
 import { appConfig } from "@/lib/generated/application-config";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
@@ -305,6 +305,7 @@ const expectNoDemoStep = (view: ReturnType<typeof render>) => {
 const ADDRESS_ATTRIBUTES = [
   "src",
   "srcset",
+  "imagesrcset",
   "href",
   "xlink:href",
   "poster",
@@ -312,33 +313,49 @@ const ADDRESS_ATTRIBUTES = [
   "action",
   "formaction",
   "background",
+  "ping",
 ];
+/** Whether an address leaves the deployment. One that can't be read counts as leaving. */
+function leaves(address: string): boolean {
+  try {
+    const url = new URL(address, window.location.href);
+    if (url.protocol === "data:" || url.protocol === "blob:") return false;
+    return url.origin !== window.location.origin;
+  } catch {
+    return true;
+  }
+}
 /**
- * Every address in the page that leaves the deployment: in an attribute that loads or opens one, or
- * in a `url()` of an inline style. Fragments (`#id`), `data:` and `blob:` stay in the page.
+ * Every address in the page that leaves the deployment: in an attribute that loads or opens one,
+ * or in a `url()` or `@import` of an inline style or a `<style>`. Fragments (`#id`), `data:` and
+ * `blob:` stay in the page.
  */
 function addressesOutside(root: Element): string[] {
-  const here = window.location.origin;
   const outside: string[] = [];
   const check = (value: string) => {
     const address = value.trim();
     if (!address || address.startsWith("#")) return;
-    const url = new URL(address, window.location.href);
-    if (url.protocol === "data:" || url.protocol === "blob:") return;
-    if (url.origin !== here) outside.push(address);
+    if (leaves(address)) outside.push(address);
+  };
+  const checkCss = (css: string) => {
+    for (const match of css.matchAll(
+      /url\(\s*["']?([^"')\s]+)|@import\s+["']([^"']+)["']/g,
+    ))
+      check(match[1] ?? match[2] ?? "");
   };
   for (const element of [root, ...root.querySelectorAll("*")]) {
     for (const name of ADDRESS_ATTRIBUTES) {
       const value = element.getAttribute(name);
       if (value === null) continue;
-      if (name === "srcset") {
+      if (name === "srcset" || name === "imagesrcset") {
         for (const candidate of value.split(","))
           check(candidate.trim().split(/\s+/)[0] ?? "");
+      } else if (name === "ping") {
+        for (const candidate of value.split(/\s+/)) check(candidate);
       } else check(value);
     }
-    const style = element.getAttribute("style") ?? "";
-    for (const match of style.matchAll(/url\(\s*["']?([^"')]+)/g))
-      check(match[1] ?? "");
+    checkCss(element.getAttribute("style") ?? "");
+    if (element.tagName === "STYLE") checkCss(element.textContent ?? "");
   }
   return outside;
 }
@@ -348,12 +365,7 @@ const expectNothingOutside = () => {
   expect(
     document.querySelectorAll("iframe, frame, object, embed, portal").length,
   ).toBe(0);
-  const here = window.location.origin;
-  expect(
-    requested.filter(
-      (address) => new URL(address, window.location.href).origin !== here,
-    ),
-  ).toEqual([]);
+  expect(requested.filter(leaves)).toEqual([]);
 };
 
 test("arriving without a step writes the first one into the address, in place", async () => {
@@ -842,11 +854,15 @@ test("the check above sees an address outside the deployment, and an embedded pa
     '<img srcset="/a.png 1x, https://cdn.example.org/a.png 2x">',
     '<iframe src="https://calendly.com/d/x"></iframe>',
     '<span style="background-image: url(https://fonts.example.org/f.woff2)"></span>',
+    '<style>@import "https://css.example.org/a.css"; .x { background: url(/local.png) }</style>',
+    '<a href="/aide" ping="/stats https://track.example.org/p"></a>',
   ].join("");
   expect(addressesOutside(probe)).toEqual([
     "https://cdn.example.org/a.png",
     "https://calendly.com/d/x",
     "https://fonts.example.org/f.woff2",
+    "https://css.example.org/a.css",
+    "https://track.example.org/p",
   ]);
 });
 
@@ -905,6 +921,44 @@ const XML_NAMESPACES = [
   "http://www.w3.org/1999/xlink",
 ];
 
+/**
+ * Les adresses absolues qu'un code source nomme, hors commentaires : un lien de documentation dans
+ * un commentaire ne charge rien. Seuls les commentaires de bloc et les lignes qui commencent par
+ * `//` sont retirés ; un commentaire en fin de ligne de code est lu, au risque d'un faux positif.
+ */
+function addressesInCode(text: string): string[] {
+  const code = text
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "");
+  return [...code.matchAll(/\b(?:https?|wss?):\/\/[^\s"'`)<>\\]+/g)]
+    .map((match) => match[0])
+    .filter(
+      (address) =>
+        !XML_NAMESPACES.some((allowed) => address.startsWith(allowed)),
+    );
+}
+
+test("the code check reads code, not comments, and allows only SVG namespaces", () => {
+  expect(
+    addressesInCode(
+      [
+        "/** Voir https://docs.example.org/a. */",
+        "// https://docs.example.org/b",
+        '{/* <a href="https://docs.example.org/c"> */}',
+        'const svg = "http://www.w3.org/2000/svg";',
+        'const page = "https://calendly.com/d/x";',
+        "const socket = `wss://live.example.org/s`;",
+        "fetch('http://api.example.org/c'); // https://docs.example.org/d",
+      ].join("\n"),
+    ),
+  ).toEqual([
+    "https://calendly.com/d/x",
+    "wss://live.example.org/s",
+    "http://api.example.org/c",
+    "https://docs.example.org/d",
+  ]);
+});
+
 test("no code onboarding runs names an address outside the deployment", () => {
   const sources = onboardingSources();
   // The walk reached the steps and what they draw, so an empty answer means something.
@@ -918,14 +972,11 @@ test("no code onboarding runs names an address outside the deployment", () => {
     expect(sources).toContain(file);
 
   const src = join(import.meta.dir, "..", "src");
-  const named: string[] = [];
-  for (const file of sources) {
-    const text = readFileSync(join(src, file), "utf8");
-    for (const match of text.matchAll(/https?:\/\/[^\s"'`)<>\\]+/g)) {
-      if (XML_NAMESPACES.some((allowed) => match[0].startsWith(allowed)))
-        continue;
-      named.push(`${file}: ${match[0]}`);
-    }
-  }
-  expect(named).toEqual([]);
+  const found: string[] = [];
+  for (const file of sources)
+    for (const address of addressesInCode(
+      readFileSync(join(src, file), "utf8"),
+    ))
+      found.push(`${file}: ${address}`);
+  expect(found).toEqual([]);
 });
