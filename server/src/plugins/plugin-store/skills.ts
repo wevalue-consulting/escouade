@@ -26,9 +26,21 @@ export function skillMethods(context: StoreContext) {
      * governing what Bots are told is the job of the surface they are looking at.
      */
     async listSkills(actor?: SkillActor): Promise<SkillRecord[]> {
-      const visible =
-        !actor || actor.isAdmin
-          ? undefined
+      /*
+       * Escouade : sauf les compétences apprises d'une autre personne, tant qu'elles ne sont pas
+       * partagées. Tirées de ses conversations, elles peuvent porter des données de mission, et
+       * elles ne servent qu'à elle, dans ses propres runs : il n'y a rien à gouverner ici. L'admin
+       * ne les voit qu'une fois partagées, après avoir validé leur texte
+       * (`docs/souverainete/apprentissage.md`, section 7).
+       */
+      const visible = !actor
+        ? undefined
+        : actor.isAdmin
+          ? or(
+              isNull(skills.ownerUserId),
+              eq(skills.ownerUserId, actor.id),
+              ne(skills.origin, "apprentissage"),
+            )
           : or(isNull(skills.ownerUserId), eq(skills.ownerUserId, actor.id));
       const rows = await database
         .select()

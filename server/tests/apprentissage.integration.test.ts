@@ -1,0 +1,993 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { and, eq, inArray, like } from "drizzle-orm";
+import { Hono } from "hono";
+import {
+  APPRENTISSAGE_KIND,
+  analyserConversations,
+  offrirConversations,
+} from "../src/apprentissage/analyse";
+import { type ApprentissageConfig, DEFAUTS } from "../src/apprentissage/config";
+import { creerModele } from "../src/apprentissage/modele";
+import { apprentissageRoutes } from "../src/apprentissage/routes";
+import { creerMagasin } from "../src/apprentissage/store";
+import { createAuditStore } from "../src/audit";
+import type { AppVariables } from "../src/auth/guards";
+import type { ActionPolicy } from "../src/computer/policy";
+import { createDatabase } from "../src/db/client";
+import {
+  agentProfiles,
+  agents,
+  apprentissageAnalyses,
+  apprentissagePartages,
+  apprentissagePropositions,
+  apprentissageReglages,
+  channelMemberships,
+  channels,
+  intelligenceChannelMappings,
+  localThreads,
+  pluginGrants,
+  skills,
+  users,
+  workItems,
+} from "../src/db/schema";
+import { createPluginRoutes } from "../src/plugins/routes";
+import { createPluginStore } from "../src/plugins/store";
+import { createWorkQueue } from "../src/work/queue";
+import { TEST_POOL, testDatabaseUrl } from "./support/database";
+
+/**
+ * L'apprentissage de bout en bout, sur la base de test : les quatre garanties de
+ * `docs/souverainete/apprentissage.md` (section 12).
+ *
+ * 1. Jamais de proposition à partir des conversations d'autrui.
+ * 2. Jamais de partage sans la validation d'un admin.
+ * 3. Le refus est respecté.
+ * 4. Aucun appel sortant autre que le modèle configuré.
+ *
+ * Le modèle est un faux branché par `fetchImpl` : il note chaque appel (adresse et corps) et répond
+ * ce qu'on lui dit de répondre.
+ */
+
+const database = createDatabase(testDatabaseUrl(), TEST_POOL);
+const auditStore = createAuditStore(database);
+const queue = createWorkQueue(database);
+
+const suite = randomUUID().slice(0, 8);
+const alice = `user_appr_alice_${suite}`;
+const bob = `user_appr_bob_${suite}`;
+const admin = `user_appr_admin_${suite}`;
+const collegue = `agent_appr_${suite}`;
+const autreCollegue = `agent_appr_autre_${suite}`;
+const ADRESSE_MODELE = `https://modele-${suite}.exemple.test/v1`;
+
+const acteur = {
+  alice: { id: alice, email: `alice-${suite}@exemple.test` },
+  bob: { id: bob, email: `bob-${suite}@exemple.test` },
+  admin: { id: admin, email: `admin-${suite}@exemple.test` },
+};
+
+/** Les conversations, nommées par ce qu'elles mettent à l'épreuve. */
+const fil = {
+  alice: `thread_appr_alice_${suite}`,
+  bob: `thread_appr_bob_${suite}`,
+  aliceAPlusieurs: `thread_appr_partage_${suite}`,
+  aliceRecente: `thread_appr_recente_${suite}`,
+  aliceAncienne: `thread_appr_ancienne_${suite}`,
+  serveur: `thread_appr_serveur_${suite}`,
+  aliceAutreBot: `thread_appr_alice2_${suite}`,
+};
+
+const config: ApprentissageConfig = {
+  ...DEFAUTS,
+  actif: true,
+  inactiviteMs: 60 * 60_000,
+  // Assez haut pour que les restes d'une exécution interrompue ne gênent pas ; le test des plafonds
+  // fixe les siens.
+  analysesParPersonne: 1_000,
+  analysesParInstance: 100_000,
+  termesSensibles: [`Acme${suite}`],
+};
+
+// --- Le faux modèle ------------------------------------------------------------------------------
+
+type Appel = { url: string; corps: string };
+const appels: Appel[] = [];
+let prochaineReponse: unknown = { proposition: null };
+
+const fauxFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+  appels.push({ url: String(url), corps: String(init?.body ?? "") });
+  return new Response(
+    JSON.stringify({
+      choices: [{ message: { content: JSON.stringify(prochaineReponse) } }],
+      usage: {
+        prompt_tokens: 6_000,
+        completion_tokens: 120,
+        prompt_tokens_details: { cached_tokens: 0 },
+      },
+    }),
+    { status: 200 },
+  );
+}) as unknown as typeof fetch;
+
+const modele = creerModele({
+  provider: "openai",
+  model: "modele-de-test",
+  resolveApiKey: async () => "cle-de-test",
+  environment: { OPENAI_BASE_URL: ADRESSE_MODELE },
+  fetchImpl: fauxFetch,
+});
+
+function proposition(titre: string, commande: string) {
+  return {
+    proposition: {
+      titre,
+      resume: "Une méthode reprise d'une conversation.",
+      consignes:
+        "1. Fixe l'objectif de {organisation}. 2. Liste les participants. 3. Prépare trois questions.",
+      commande,
+    },
+  };
+}
+
+// --- Les données ---------------------------------------------------------------------------------
+
+const ilYA = (ms: number) => new Date(Date.now() - ms);
+const HEURE = 60 * 60_000;
+
+/** Trois messages assez longs de la personne, marqués pour savoir d'où vient un texte. */
+function messages(marque: string) {
+  const phrase = (n: number) =>
+    `${marque} message ${n} : je prépare un atelier de cadrage avec une équipe et je veux une méthode claire, avec un objectif, des participants et des questions précises pour la séance.`;
+  return [
+    { id: `${marque}-1`, role: "user", content: phrase(1) },
+    { id: `${marque}-2`, role: "assistant", content: "Voici une proposition." },
+    { id: `${marque}-3`, role: "user", content: phrase(2) },
+    { id: `${marque}-4`, role: "assistant", content: "Je complète." },
+    { id: `${marque}-5`, role: "user", content: phrase(3) },
+  ];
+}
+
+async function conversation(input: {
+  threadId: string;
+  ownerId: string;
+  membres: string[];
+  /** Qui voit ce fil comme le sien (`intelligence_channel_mappings.user_id`). */
+  correspondance?: string;
+  marque: string;
+  misAJour: Date;
+}) {
+  const channelId = `channel_${input.threadId}`;
+  await database
+    .insert(channels)
+    .values({ id: channelId, name: input.threadId, description: "" });
+  for (const userId of input.membres)
+    await database.insert(channelMemberships).values({ channelId, userId });
+  if (input.correspondance)
+    await database.insert(intelligenceChannelMappings).values({
+      userId: input.correspondance,
+      channelId,
+      threadId: input.threadId,
+    });
+  await database.insert(localThreads).values({
+    id: input.threadId,
+    ownerId: input.ownerId,
+    agentId: collegue,
+    messages: messages(input.marque),
+    createdAt: input.misAJour,
+    updatedAt: input.misAJour,
+  });
+  return channelId;
+}
+
+async function activer(userId: string, actif: boolean) {
+  await database
+    .insert(apprentissageReglages)
+    .values({ userId, actif, actifDepuis: actif ? ilYA(24 * HEURE) : null })
+    .onConflictDoUpdate({
+      target: apprentissageReglages.userId,
+      set: { actif, actifDepuis: actif ? ilYA(24 * HEURE) : null },
+    });
+}
+
+async function oublierAnalyses() {
+  await database
+    .delete(apprentissageAnalyses)
+    .where(inArray(apprentissageAnalyses.userId, [alice, bob]));
+  await database
+    .delete(apprentissagePropositions)
+    .where(inArray(apprentissagePropositions.userId, [alice, bob]));
+  await database
+    .delete(workItems)
+    .where(
+      and(
+        eq(workItems.kind, APPRENTISSAGE_KIND),
+        like(workItems.key, `%${suite}%`),
+      ),
+    );
+}
+
+beforeAll(async () => {
+  for (const [id, email, role] of [
+    [alice, acteur.alice.email, "user"],
+    [bob, acteur.bob.email, "user"],
+    [admin, acteur.admin.email, "admin"],
+  ] as const)
+    await database
+      .insert(users)
+      .values({ id, email, name: id.replace(`_${suite}`, ""), role });
+  for (const id of [collegue, autreCollegue]) {
+    await database
+      .insert(agents)
+      .values({ id, name: id, type: "remote_ag_ui", configuration: {} });
+    await database.insert(agentProfiles).values({
+      agentId: id,
+      ownerUserId: null,
+      title: id,
+      roleDescription: "Pour un test.",
+      avatarSeed: id,
+      visibility: "private",
+    });
+  }
+
+  const terminee = ilYA(2 * HEURE);
+  await conversation({
+    threadId: fil.alice,
+    ownerId: alice,
+    membres: [alice],
+    correspondance: alice,
+    marque: "ALICE",
+    misAJour: terminee,
+  });
+  await conversation({
+    threadId: fil.bob,
+    ownerId: bob,
+    membres: [bob],
+    correspondance: bob,
+    marque: "BOB",
+    misAJour: terminee,
+  });
+  // Le fil d'Alice dans une conversation à deux : il porte aussi ce que Bob a écrit.
+  await conversation({
+    threadId: fil.aliceAPlusieurs,
+    ownerId: alice,
+    membres: [alice, bob],
+    correspondance: alice,
+    marque: "A-DEUX",
+    misAJour: terminee,
+  });
+  await conversation({
+    threadId: fil.aliceRecente,
+    ownerId: alice,
+    membres: [alice],
+    correspondance: alice,
+    marque: "RECENTE",
+    misAJour: ilYA(5 * 60_000),
+  });
+  // Terminée avant qu'Alice active l'apprentissage : rien d'antérieur n'est analysé.
+  await conversation({
+    threadId: fil.aliceAncienne,
+    ownerId: alice,
+    membres: [alice],
+    correspondance: alice,
+    marque: "ANCIENNE",
+    misAJour: ilYA(48 * HEURE),
+  });
+  // Un fil du propriétaire serveur, rangé dans la conversation privée d'Alice.
+  await conversation({
+    threadId: fil.serveur,
+    ownerId: `server_${suite}`,
+    membres: [alice],
+    marque: "SERVEUR",
+    misAJour: terminee,
+  });
+  await activer(alice, true);
+  await activer(bob, false);
+});
+
+afterAll(async () => {
+  await oublierAnalyses();
+  await database
+    .delete(apprentissagePartages)
+    .where(inArray(apprentissagePartages.demandeurId, [alice, bob]));
+  await database.delete(skills).where(like(skills.slug, `%${suite}%`));
+  await database
+    .delete(pluginGrants)
+    .where(inArray(pluginGrants.agentId, [collegue, autreCollegue]));
+  await database
+    .delete(localThreads)
+    .where(inArray(localThreads.id, Object.values(fil)));
+  await database
+    .delete(channels)
+    .where(like(channels.id, `channel_thread_appr_%${suite}`));
+  await database
+    .delete(agents)
+    .where(inArray(agents.id, [collegue, autreCollegue]));
+  await database.delete(users).where(inArray(users.id, [alice, bob, admin]));
+});
+
+const passage = (reglages: ApprentissageConfig = config) => {
+  const magasin = creerMagasin(database, auditStore, reglages);
+  const options = {
+    magasin,
+    queue,
+    modele,
+    config: reglages,
+    owner: `test-${suite}`,
+    limite: 20,
+  };
+  return {
+    magasin,
+    offrir: () => offrirConversations(options),
+    analyser: () => analyserConversations(options),
+  };
+};
+
+const magasin = creerMagasin(database, auditStore, config);
+
+/** Ce que la base contient pour ces personnes, pour comparer à ce qu'on attend. */
+async function propositionsDe(userId: string) {
+  return await database
+    .select()
+    .from(apprentissagePropositions)
+    .where(eq(apprentissagePropositions.userId, userId));
+}
+
+async function analysesDe(userId: string) {
+  return await database
+    .select()
+    .from(apprentissageAnalyses)
+    .where(eq(apprentissageAnalyses.userId, userId));
+}
+
+// --- Les routes ----------------------------------------------------------------------------------
+
+function routesPour(
+  qui: keyof typeof acteur,
+  options: { partage?: boolean } = {},
+) {
+  const app = new Hono<{ Variables: AppVariables }>();
+  app.route(
+    "/",
+    apprentissageRoutes({
+      requireUser: async (context, next) => {
+        context.set("actor", {
+          ...acteur[qui],
+          role: qui === "admin" ? "admin" : "user",
+        } as never);
+        await next();
+      },
+      magasin,
+      config,
+      partage: options.partage ?? true,
+    }),
+  );
+  return app;
+}
+
+const json = (corps: unknown, method = "POST") => ({
+  method,
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(corps),
+});
+
+const policy: ActionPolicy = { mode: "enforce", deny: [], allow: ["true"] };
+const pluginStore = createPluginStore({
+  brokerProvider: "composio",
+  database,
+  auditStore,
+  credentials: { readSecret: async () => null },
+  encryptionKey: "x".repeat(44),
+  policy: () => policy,
+});
+
+function pluginRoutesPour(qui: keyof typeof acteur) {
+  return createPluginRoutes(
+    pluginStore as never,
+    async (context, next) => {
+      context.set("actor", {
+        ...acteur[qui],
+        role: qui === "admin" ? "admin" : "user",
+      } as never);
+      await next();
+    },
+    async () => true,
+  );
+}
+
+// =================================================================================================
+
+describe("1. jamais de proposition à partir des conversations d'autrui", () => {
+  test("seule la conversation privée et terminée d'Alice, qui a activé, est prête", async () => {
+    const pretes = await magasin.conversationsPretes(100);
+    const siennes = pretes.filter((c) => c.threadId.endsWith(suite));
+    expect(siennes).toEqual([
+      { threadId: fil.alice, userId: alice, messagesPersonne: 3 },
+    ]);
+  });
+
+  test("la prise relit tout : ni la conversation de Bob sous Alice, ni l'inverse", async () => {
+    expect(await magasin.charger(fil.bob, alice)).toBeNull();
+    expect(await magasin.charger(fil.bob, bob)).toBeNull();
+    expect(await magasin.charger(fil.alice, bob)).toBeNull();
+    expect(await magasin.charger(fil.aliceAPlusieurs, alice)).toBeNull();
+    expect(await magasin.charger(fil.serveur, alice)).toBeNull();
+    expect(await magasin.charger(fil.serveur, `server_${suite}`)).toBeNull();
+    expect((await magasin.charger(fil.alice, alice))?.messages).toHaveLength(5);
+  });
+
+  test("une offre forgée pour le fil de Bob au nom d'Alice n'atteint pas le modèle", async () => {
+    await oublierAnalyses();
+    appels.length = 0;
+    await queue.offer({
+      kind: APPRENTISSAGE_KIND,
+      key: `${fil.bob}:3:forgee`,
+      payload: { threadId: fil.bob, userId: alice },
+    });
+    await passage().analyser();
+    expect(appels).toHaveLength(0);
+    expect(await propositionsDe(alice)).toHaveLength(0);
+  });
+
+  test("le modèle ne reçoit que ce qu'Alice a écrit dans sa conversation", async () => {
+    await oublierAnalyses();
+    appels.length = 0;
+    prochaineReponse = proposition(
+      `Préparer un atelier de cadrage ${suite}`,
+      `atelier-${suite}`,
+    );
+    const { offrir, analyser } = passage();
+    expect(await offrir()).toBeGreaterThanOrEqual(1);
+    const rapport = await analyser();
+    expect(rapport.proposees).toBe(1);
+
+    expect(appels).toHaveLength(1);
+    const corps = appels[0]?.corps ?? "";
+    expect(corps).toContain("ALICE message 1");
+    for (const autre of ["BOB", "A-DEUX", "RECENTE", "ANCIENNE", "SERVEUR"])
+      expect(corps).not.toContain(`${autre} message`);
+
+    const [faite] = await propositionsDe(alice);
+    expect(faite?.threadId).toBe(fil.alice);
+    expect(await propositionsDe(bob)).toHaveLength(0);
+  });
+
+  test("Bob ne lit, n'accepte ni ne refuse la proposition d'Alice : 404", async () => {
+    const [faite] = await propositionsDe(alice);
+    const id = faite?.id ?? "";
+    const commeBob = routesPour("bob");
+
+    const lues = await commeBob.request("/propositions");
+    expect(await lues.json()).toEqual({ propositions: [] });
+    expect(
+      (await commeBob.request(`/propositions/${id}/accepter`, json({}))).status,
+    ).toBe(404);
+    expect(
+      (await commeBob.request(`/propositions/${id}/refuser`, json({}))).status,
+    ).toBe(404);
+    // L'admin non plus : aucune route ne lit les propositions de quelqu'un d'autre.
+    const commeAdmin = routesPour("admin");
+    expect(await (await commeAdmin.request("/propositions")).json()).toEqual({
+      propositions: [],
+    });
+
+    const [inchangee] = await propositionsDe(alice);
+    expect(inchangee?.statut).toBe("en_attente");
+  });
+
+  test("Alice voit sa proposition et la conversation d'où elle vient", async () => {
+    const reponse = await routesPour("alice").request("/propositions");
+    const { propositions } = (await reponse.json()) as {
+      propositions: {
+        titre: string;
+        conversation: { channelId: string } | null;
+      }[];
+    };
+    expect(propositions).toHaveLength(1);
+    expect(propositions[0]?.titre).toBe(
+      `Préparer un atelier de cadrage ${suite}`,
+    );
+    expect(propositions[0]?.conversation).toEqual({
+      channelId: `channel_${fil.alice}`,
+    });
+  });
+});
+
+describe("3. le refus est respecté", () => {
+  test("une conversation déjà analysée dans cet état ne repart pas au modèle", async () => {
+    appels.length = 0;
+    const { offrir, analyser } = passage();
+    await offrir();
+    await analyser();
+    expect(appels).toHaveLength(0);
+    expect(await analysesDe(alice)).toHaveLength(1);
+  });
+
+  test("le modèle repropose une compétence refusée : elle est écartée", async () => {
+    const [faite] = await propositionsDe(alice);
+    const refus = await routesPour("alice").request(
+      `/propositions/${faite?.id}/refuser`,
+      json({}),
+    );
+    expect(refus.status).toBe(200);
+
+    // Alice reprend la conversation : trois nouveaux messages, donc un nouvel état à analyser.
+    await database
+      .update(localThreads)
+      .set({
+        messages: [...messages("ALICE"), ...messages("ALICE-SUITE")],
+        updatedAt: ilYA(2 * HEURE),
+      })
+      .where(eq(localThreads.id, fil.alice));
+    appels.length = 0;
+    // Même compétence, titre reformulé et autre commande : l'empreinte la reconnaît.
+    prochaineReponse = proposition(
+      `Atelier de cadrage, préparer ${suite}`,
+      `autre-commande-${suite}`,
+    );
+    const { offrir, analyser } = passage();
+    expect(await offrir()).toBe(1);
+    const rapport = await analyser();
+
+    expect(appels).toHaveLength(1);
+    expect(rapport.proposees).toBe(0);
+    const issues = (await analysesDe(alice)).map((a) => a.issue).sort();
+    expect(issues).toEqual(["ecartee", "proposee"]);
+    expect(
+      (await propositionsDe(alice)).filter((p) => p.statut === "en_attente"),
+    ).toHaveLength(0);
+  });
+
+  test("l'interrupteur coupé entre l'offre et la prise : aucun appel", async () => {
+    await oublierAnalyses();
+    appels.length = 0;
+    prochaineReponse = proposition(`Une autre méthode ${suite}`, `m-${suite}`);
+    const { offrir, analyser } = passage();
+    expect(await offrir()).toBe(1);
+    await magasin.definirReglage(alice, false);
+    await analyser();
+    expect(appels).toHaveLength(0);
+    expect(await propositionsDe(alice)).toHaveLength(0);
+    await activer(alice, true);
+  });
+
+  test("activer ne fait pas remonter le passé : actif_depuis est reposé", async () => {
+    await magasin.definirReglage(alice, false);
+    const reglage = await magasin.definirReglage(alice, true);
+    expect(
+      Date.now() - new Date(reglage.actifDepuis ?? 0).getTime(),
+    ).toBeLessThan(60_000);
+    expect(await magasin.charger(fil.alice, alice)).toBeNull();
+    await activer(alice, true);
+  });
+});
+
+describe("4. aucun appel sortant autre que le modèle configuré", () => {
+  test("une analyse complète : un appel, à l'adresse du modèle configuré", async () => {
+    await oublierAnalyses();
+    appels.length = 0;
+    prochaineReponse = { proposition: null };
+    const { offrir, analyser } = passage();
+    await offrir();
+    await analyser();
+    expect(appels.map((appel) => appel.url)).toEqual([
+      `${ADRESSE_MODELE}/chat/completions`,
+    ]);
+  });
+
+  test("plafond de la personne atteint : rien n'est offert ni envoyé", async () => {
+    await oublierAnalyses();
+    await magasin.noterAnalyse({
+      threadId: fil.aliceAncienne,
+      userId: alice,
+      messagesPersonne: 3,
+      issue: "rien",
+      jetons: { entree: 0, caches: 0, sortie: 0 },
+    });
+    appels.length = 0;
+    const { offrir, analyser } = passage({ ...config, analysesParPersonne: 1 });
+    expect(await offrir()).toBe(0);
+    await analyser();
+    expect(appels).toHaveLength(0);
+  });
+
+  test("plafond de l'instance atteint : rien n'est offert, une offre déjà faite attend", async () => {
+    await oublierAnalyses();
+    const { offrir } = passage();
+    expect(await offrir()).toBe(1);
+    appels.length = 0;
+    const deja = await magasin.analysesDuJourInstance();
+    const plafonne = passage({ ...config, analysesParInstance: deja });
+    expect(await plafonne.offrir()).toBe(0);
+    await plafonne.analyser();
+    expect(appels).toHaveLength(0);
+    const [enAttente] = await database
+      .select()
+      .from(workItems)
+      .where(
+        and(
+          eq(workItems.kind, APPRENTISSAGE_KIND),
+          like(workItems.key, `${fil.alice}:%`),
+        ),
+      );
+    expect(enAttente?.finishedAt ?? null).toBeNull();
+  });
+
+  test("instance coupée : rien n'est offert", async () => {
+    await oublierAnalyses();
+    const { offrir } = passage({ ...config, actif: false });
+    expect(await offrir()).toBe(0);
+    const reponse = await routesPour("alice").request(
+      "/reglage",
+      json({ actif: true }, "PUT"),
+    );
+    expect(reponse.status).toBe(200);
+  });
+});
+
+describe("2. jamais de partage sans la validation d'un admin", () => {
+  const slug = `atelier-${suite}`;
+  let demandeId = "";
+
+  test("Alice accepte une proposition : une compétence personnelle", async () => {
+    await oublierAnalyses();
+    prochaineReponse = proposition(
+      `Préparer un atelier de cadrage ${suite}`,
+      slug,
+    );
+    const { offrir, analyser } = passage();
+    await offrir();
+    await analyser();
+    const [faite] = await propositionsDe(alice);
+    const reponse = await routesPour("alice").request(
+      `/propositions/${faite?.id}/accepter`,
+      json({ consignes: "1. Fixe l'objectif. 2. Liste les participants." }),
+    );
+    expect(reponse.status).toBe(200);
+    expect(await reponse.json()).toEqual({ slug });
+    const [ecrite] = await database
+      .select()
+      .from(skills)
+      .where(eq(skills.slug, slug));
+    expect(ecrite?.ownerUserId).toBe(alice);
+    expect(ecrite?.origin).toBe("apprentissage");
+    expect(ecrite?.instructions).toBe(
+      "1. Fixe l'objectif. 2. Liste les participants.",
+    );
+  });
+
+  test("ses compétences apprises ne servent qu'à elle", async () => {
+    expect(
+      (await magasin.competencesApprisesDe(alice)).map((c) => c.slug),
+    ).toEqual([slug]);
+    expect(await magasin.competencesApprisesDe(bob)).toEqual([]);
+  });
+
+  test("un admin ne voit pas dans la liste des compétences celle qu'Alice n'a pas partagée", async () => {
+    const vues = await pluginStore.listSkills({ id: admin, isAdmin: true });
+    expect(vues.map((s) => s.slug)).not.toContain(slug);
+    const siennes = await pluginStore.listSkills({ id: alice, isAdmin: false });
+    expect(siennes.map((s) => s.slug)).toContain(slug);
+  });
+
+  test("Bob ne demande pas le partage de la compétence d'Alice", async () => {
+    const reponse = await routesPour("bob").request(
+      "/partages",
+      json({
+        slug,
+        titre: "x",
+        resume: "",
+        consignes: "Des consignes.",
+        confirmation: true,
+      }),
+    );
+    expect(reponse.status).toBe(404);
+  });
+
+  test("sans la case cochée, pas de demande", async () => {
+    const reponse = await routesPour("alice").request(
+      "/partages",
+      json({ slug, titre: "x", resume: "", consignes: "Des consignes." }),
+    );
+    expect(reponse.status).toBe(400);
+  });
+
+  test("la relecture relève les données de mission avant la demande", async () => {
+    const reponse = await routesPour("alice").request(
+      "/partages/relecture",
+      json({
+        titre: "Atelier",
+        resume: "",
+        consignes: `Écrire à ${acteur.bob.email} pour Acme${suite}.`,
+      }),
+    );
+    const { alertes } = (await reponse.json()) as {
+      alertes: { genre: string }[];
+    };
+    const genres = alertes.map((a) => a.genre);
+    expect(genres).toContain("courriel");
+    expect(genres).toContain("terme sensible");
+  });
+
+  test("une demande ne change pas le propriétaire de la compétence", async () => {
+    const reponse = await routesPour("alice").request(
+      "/partages",
+      json({
+        slug,
+        titre: `Préparer un atelier de cadrage ${suite}`,
+        resume: "Une méthode.",
+        consignes:
+          "TEXTE-FIGE : 1. Fixe l'objectif. 2. Liste les participants.",
+        confirmation: true,
+      }),
+    );
+    expect(reponse.status).toBe(201);
+    demandeId = ((await reponse.json()) as { demande: { id: string } }).demande
+      .id;
+    expect(await pluginStore.skillOwner(slug)).toBe(alice);
+    const accords = await database
+      .select()
+      .from(pluginGrants)
+      .where(and(eq(pluginGrants.kind, "skill"), eq(pluginGrants.ref, slug)));
+    expect(accords).toHaveLength(0);
+  });
+
+  test("une deuxième demande ouverte pour la même compétence : 409", async () => {
+    const reponse = await routesPour("alice").request(
+      "/partages",
+      json({
+        slug,
+        titre: "Autre",
+        resume: "",
+        consignes: "Autres consignes.",
+        confirmation: true,
+      }),
+    );
+    expect(reponse.status).toBe(409);
+  });
+
+  test("Alice et Bob ne valident pas : 403", async () => {
+    for (const qui of ["alice", "bob"] as const) {
+      const routes = routesPour(qui);
+      expect(
+        (
+          await routes.request(
+            `/admin/partages/${demandeId}/valider`,
+            json({ collegues: [collegue] }),
+          )
+        ).status,
+      ).toBe(403);
+      expect((await routes.request("/admin/partages")).status).toBe(403);
+      expect(
+        (
+          await routes.request(
+            `/admin/partages/${demandeId}/refuser`,
+            json({ motif: "non" }),
+          )
+        ).status,
+      ).toBe(403);
+    }
+    expect(await pluginStore.skillOwner(slug)).toBe(alice);
+  });
+
+  test("ce que voit l'admin d'une demande : le texte figé, les alertes, qui et quand, rien d'autre", async () => {
+    const reponse = await routesPour("admin").request(
+      "/admin/partages?statut=demandee",
+    );
+    const { demandes } = (await reponse.json()) as {
+      demandes: Record<string, unknown>[];
+    };
+    const demande = demandes.find((d) => d.id === demandeId);
+    expect(demande).toBeDefined();
+    expect(Object.keys(demande ?? {}).sort()).toEqual(
+      [
+        "alertes",
+        "consignes",
+        "createdAt",
+        "decidedAt",
+        "demandeur",
+        "id",
+        "motif",
+        "resume",
+        "skillSlug",
+        "statut",
+        "titre",
+      ].sort(),
+    );
+    const texte = JSON.stringify(demandes);
+    expect(texte).not.toContain(fil.alice);
+    expect(texte).not.toContain("ALICE message");
+    expect(texte).not.toContain(`channel_${fil.alice}`);
+  });
+
+  test("Alice modifie sa compétence après la demande : la validation partage le texte figé", async () => {
+    const modifie = await pluginRoutesPour("alice").request(
+      "/skills",
+      json({
+        slug,
+        title: "Titre changé après la demande",
+        instructions: "TEXTE-MODIFIE-ENSUITE",
+      }),
+    );
+    expect(modifie.status).toBe(200);
+
+    const reponse = await routesPour("admin").request(
+      `/admin/partages/${demandeId}/valider`,
+      json({ collegues: [collegue] }),
+    );
+    expect(reponse.status).toBe(200);
+
+    const [partagee] = await database
+      .select()
+      .from(skills)
+      .where(eq(skills.slug, slug));
+    expect(partagee?.ownerUserId).toBeNull();
+    expect(partagee?.instructions).toBe(
+      "TEXTE-FIGE : 1. Fixe l'objectif. 2. Liste les participants.",
+    );
+    expect(partagee?.title).toBe(`Préparer un atelier de cadrage ${suite}`);
+    const accords = await database
+      .select({ agentId: pluginGrants.agentId, as: pluginGrants.grantedAs })
+      .from(pluginGrants)
+      .where(and(eq(pluginGrants.kind, "skill"), eq(pluginGrants.ref, slug)));
+    expect(accords).toEqual([{ agentId: collegue, as: "admin" }]);
+  });
+
+  test("après la validation, Alice ne modifie plus la compétence partagée : 403", async () => {
+    const reponse = await pluginRoutesPour("alice").request(
+      "/skills",
+      json({ slug, title: "Repris", instructions: "Autre chose." }),
+    );
+    expect(reponse.status).toBe(403);
+    const suppression = await pluginRoutesPour("alice").request(
+      `/skills/${slug}`,
+      { method: "DELETE" },
+    );
+    expect(suppression.status).toBe(403);
+    // Elle n'est plus apprise par Alice : elle arrive par les accords du collègue.
+    expect(await magasin.competencesApprisesDe(alice)).toEqual([]);
+  });
+
+  test("valider deux fois : 409", async () => {
+    const reponse = await routesPour("admin").request(
+      `/admin/partages/${demandeId}/valider`,
+      json({ collegues: [collegue] }),
+    );
+    expect(reponse.status).toBe(409);
+  });
+
+  test("un refus de l'admin laisse la compétence personnelle, et Alice lit le motif", async () => {
+    const autre = `autre-${suite}`;
+    await database.insert(skills).values({
+      id: autre,
+      slug: autre,
+      ownerUserId: alice,
+      title: `Autre méthode ${suite}`,
+      summary: "",
+      instructions: "Des consignes.",
+      origin: "apprentissage",
+      installedBy: acteur.alice.email,
+    });
+    const demande = await routesPour("alice").request(
+      "/partages",
+      json({
+        slug: autre,
+        titre: `Autre méthode ${suite}`,
+        resume: "",
+        consignes: "Des consignes.",
+        confirmation: true,
+      }),
+    );
+    const id = ((await demande.json()) as { demande: { id: string } }).demande
+      .id;
+    const refus = await routesPour("admin").request(
+      `/admin/partages/${id}/refuser`,
+      json({ motif: "Trop proche d'une compétence existante." }),
+    );
+    expect(refus.status).toBe(200);
+    expect(await pluginStore.skillOwner(autre)).toBe(alice);
+    const accords = await database
+      .select()
+      .from(pluginGrants)
+      .where(eq(pluginGrants.ref, autre));
+    expect(accords).toHaveLength(0);
+
+    const { demandes } = (await (
+      await routesPour("alice").request("/partages")
+    ).json()) as { demandes: { id: string; statut: string; motif: string }[] };
+    const lue = demandes.find((d) => d.id === id);
+    expect(lue?.statut).toBe("refusee");
+    expect(lue?.motif).toBe("Trop proche d'une compétence existante.");
+  });
+
+  test("valider vers un collègue IA qui n'existe pas : 400, rien ne change", async () => {
+    const encore = `encore-${suite}`;
+    await database.insert(skills).values({
+      id: encore,
+      slug: encore,
+      ownerUserId: alice,
+      title: `Encore une méthode ${suite}`,
+      summary: "",
+      instructions: "Des consignes.",
+      origin: "apprentissage",
+      installedBy: acteur.alice.email,
+    });
+    const demande = await magasin.demanderPartage(acteur.alice, encore, {
+      titre: `Encore une méthode ${suite}`,
+      resume: "",
+      consignes: "Des consignes.",
+    });
+    const reponse = await routesPour("admin").request(
+      `/admin/partages/${demande.id}/valider`,
+      json({ collegues: [collegue, `agent_inconnu_${suite}`] }),
+    );
+    expect(reponse.status).toBe(400);
+    expect(await pluginStore.skillOwner(encore)).toBe(alice);
+    expect(
+      await database
+        .select()
+        .from(pluginGrants)
+        .where(eq(pluginGrants.ref, encore)),
+    ).toHaveLength(0);
+  });
+
+  test("dans l'édition personnelle, le partage n'existe pas", async () => {
+    const routes = routesPour("alice", { partage: false });
+    expect((await routes.request("/partages")).status).toBe(404);
+    expect(
+      (await routesPour("admin", { partage: false }).request("/admin/partages"))
+        .status,
+    ).toBe(404);
+  });
+
+  test("les totaux de l'admin ne nomment personne", async () => {
+    const reponse = await routesPour("admin").request("/admin/consommation");
+    expect(reponse.status).toBe(200);
+    const texte = await reponse.text();
+    expect(texte).not.toContain(alice);
+    expect(texte).not.toContain(acteur.alice.email);
+    expect(
+      (await routesPour("alice").request("/admin/consommation")).status,
+    ).toBe(403);
+  });
+});
+
+describe("l'entretien", () => {
+  test("une proposition en attente depuis 30 jours expire, et son texte s'efface 30 jours après", async () => {
+    await oublierAnalyses();
+    const [vieille] = await database
+      .insert(apprentissagePropositions)
+      .values({
+        userId: alice,
+        threadId: null,
+        titre: "Vieille",
+        resume: "",
+        consignes: "Des consignes.",
+        empreinte: "x",
+        createdAt: ilYA(31 * 24 * HEURE),
+      })
+      .returning();
+    await magasin.entretenir();
+    const [expiree] = await database
+      .select()
+      .from(apprentissagePropositions)
+      .where(eq(apprentissagePropositions.id, vieille?.id ?? ""));
+    expect(expiree?.statut).toBe("expiree");
+    expect(expiree?.titre).toBe("Vieille");
+
+    await database
+      .update(apprentissagePropositions)
+      .set({ decidedAt: ilYA(31 * 24 * HEURE) })
+      .where(eq(apprentissagePropositions.id, vieille?.id ?? ""));
+    await magasin.entretenir();
+    const [effacee] = await database
+      .select()
+      .from(apprentissagePropositions)
+      .where(eq(apprentissagePropositions.id, vieille?.id ?? ""));
+    expect(effacee?.titre).toBeNull();
+    expect(effacee?.consignes).toBeNull();
+    expect(effacee?.empreinte).toBe("x");
+  });
+});
