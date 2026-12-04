@@ -156,13 +156,14 @@ celui des conversations, et à aucune autre adresse. Conception :
 | Quelles conversations | Celles de la personne, dans une conversation dont elle est le seul membre, terminées après l'activation. Jamais un groupe, une conversation quittée, ni un fil du serveur (tâches programmées, relais). |
 | Combien | 5 analyses par personne et 50 par instance et par jour, par défaut, réglables. |
 | Qui voit une compétence apprise | Sa propriétaire seule, dans ses propres conversations. L'administrateur ne la voit pas, ne la modifie pas et ne la supprime pas. Personne ne la pose sur un collègue IA, elle non plus : les accords d'un collègue IA se lisent par l'administrateur et par quiconque peut le lancer. Un accord qui la nommerait quand même n'y est pas lu. |
-| Partage | Sur demande de la personne, après une relecture du texte et de la commande qui signale les données de mission, et une case qu'elle coche. L'administrateur valide le texte figé de la demande, sans accès à la conversation d'origine. Rien n'est partagé sans lui. Une demande retirée par la personne ne lui est plus montrée. |
+| Partage | Sur demande de la personne, après une relecture du texte et de la commande qui signale les données de mission, et une case qu'elle coche. L'administrateur valide le texte figé de la demande, sans accès à la conversation d'origine. Rien n'est partagé sans lui. Une demande retirée par la personne, ou dont elle a supprimé la compétence, ne lui est plus montrée. |
 | Traces | Registre d'audit : acceptation (sans la commande), demande, validation, refus. Les analyses ne gardent que l'issue et les jetons. Le texte et la commande d'une proposition décidée sont effacés au bout de 30 jours. |
 | Limite connue | Les totaux de consommation que voit l'administrateur sont ceux d'une seule personne si elle est la seule à avoir activé l'apprentissage. |
 
 Ces garanties sont tenues par des tests d'intégration sur une vraie base
 (`server/tests/apprentissage.integration.test.ts`). Chaque contrôle a été retiré un à un pour
-vérifier qu'un test échoue sans lui.
+vérifier qu'un test échoue sans lui : `server/scripts/mutants-apprentissage.ts` rejoue ces mutants,
+et sort en erreur si l'un d'eux survit.
 
 ## À venir
 

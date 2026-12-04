@@ -1409,6 +1409,132 @@ describe("2. jamais de partage sans la validation d'un admin", () => {
       ).status,
     ).toBe(404);
   });
+
+  /** Une compétence apprise d'Alice et sa demande de partage, ouverte. */
+  async function demandeOuverte(commande: string, consignes: string) {
+    await database.insert(skills).values({
+      id: commande,
+      slug: commande,
+      ownerUserId: alice,
+      title: `Méthode ${commande}`,
+      summary: "",
+      instructions: consignes,
+      origin: "apprentissage",
+      installedBy: acteur.alice.email,
+    });
+    return await magasin.demanderPartage(acteur.alice, commande, {
+      titre: `Méthode ${commande}`,
+      resume: "",
+      consignes,
+    });
+  }
+
+  async function statutDe(id: string) {
+    const [demande] = await database
+      .select({ statut: apprentissagePartages.statut })
+      .from(apprentissagePartages)
+      .where(eq(apprentissagePartages.id, id));
+    return demande?.statut;
+  }
+
+  test("Bob ne lit pas les demandes de partage d'Alice", async () => {
+    const reponse = await routesPour("bob").request("/partages");
+    expect(reponse.status).toBe(200);
+    const texte = await reponse.text();
+    expect(texte).not.toContain(demandeId);
+    expect(texte).not.toContain("TEXTE-FIGE");
+    expect(texte).not.toContain("Trop proche d'une compétence existante.");
+    expect(JSON.parse(texte)).toEqual({ demandes: [] });
+  });
+
+  test("Bob ne retire pas la demande d'Alice : 404, elle reste ouverte", async () => {
+    const demande = await demandeOuverte(
+      `garde-retrait-${suite}`,
+      "TEXTE-DE-LA-DEMANDE-D-ALICE",
+    );
+    const retrait = await routesPour("bob").request(`/partages/${demande.id}`, {
+      method: "DELETE",
+    });
+    expect(retrait.status).toBe(404);
+    expect(await statutDe(demande.id)).toBe("demandee");
+  });
+
+  test("la validation ne prend jamais la compétence d'une autre personne sous la même commande : 409", async () => {
+    /*
+     * La compétence d'Alice disparaît sans passer par `uninstallSkill`, qui retirerait sa demande
+     * (test suivant), puis Bob écrit sa propre compétence sous la même commande. Valider la demande
+     * d'Alice ne doit pas rendre commune la compétence de Bob.
+     */
+    const commande = `garde-validation-${suite}`;
+    const demande = await demandeOuverte(commande, "TEXTE-D-ALICE");
+    await database.delete(skills).where(eq(skills.slug, commande));
+    const deBob = await pluginRoutesPour("bob").request(
+      "/skills",
+      json({
+        slug: commande,
+        title: "La méthode de Bob",
+        instructions: "TEXTE-DE-BOB",
+      }),
+    );
+    expect(deBob.status).toBe(200);
+
+    const validation = await routesPour("admin").request(
+      `/admin/partages/${demande.id}/valider`,
+      json({ collegues: [collegue] }),
+    );
+    expect(validation.status).toBe(409);
+    const [sienne] = await database
+      .select()
+      .from(skills)
+      .where(eq(skills.slug, commande));
+    expect(sienne?.ownerUserId).toBe(bob);
+    expect(sienne?.instructions).toBe("TEXTE-DE-BOB");
+    expect(
+      await database
+        .select()
+        .from(pluginGrants)
+        .where(
+          and(eq(pluginGrants.kind, "skill"), eq(pluginGrants.ref, commande)),
+        ),
+    ).toHaveLength(0);
+    expect(await statutDe(demande.id)).toBe("demandee");
+  });
+
+  test("supprimer sa compétence retire sa demande de partage, que l'admin ne voit plus", async () => {
+    const commande = `supprimee-${suite}`;
+    const demande = await demandeOuverte(commande, "TEXTE-SUPPRIME");
+    const suppression = await pluginRoutesPour("alice").request(
+      `/skills/${commande}`,
+      { method: "DELETE" },
+    );
+    expect(suppression.status).toBe(200);
+    expect(await statutDe(demande.id)).toBe("retiree");
+    const vues = await (
+      await routesPour("admin").request("/admin/partages")
+    ).text();
+    expect(vues).not.toContain(demande.id);
+    expect(vues).not.toContain("TEXTE-SUPPRIME");
+
+    // Le scénario de la revue : Bob reprend la commande, l'admin ne valide rien.
+    const deBob = await pluginRoutesPour("bob").request(
+      "/skills",
+      json({
+        slug: commande,
+        title: "La méthode de Bob",
+        instructions: "TEXTE-DE-BOB",
+      }),
+    );
+    expect(deBob.status).toBe(200);
+    expect(
+      (
+        await routesPour("admin").request(
+          `/admin/partages/${demande.id}/valider`,
+          json({ collegues: [collegue] }),
+        )
+      ).status,
+    ).toBe(409);
+    expect(await pluginStore.skillOwner(commande)).toBe(bob);
+  });
 });
 
 describe("l'entretien", () => {

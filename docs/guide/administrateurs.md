@@ -313,7 +313,7 @@ le texte figé de la demande, les passages relevés par la relecture, qui la fai
 la conversation d'origine. Corrigez le texte si besoin, cochez au moins un collègue IA, puis
 **Valider et partager** : la compétence devient celle de l'instance, avec ce texte, et la personne ne
 peut plus la modifier. **Refuser…** demande un motif, que la personne lit. Une demande que la personne a
-retirée disparaît de la liste. Une compétence apprise qui n'a pas été partagée n'apparaît pas dans
+retirée disparaît de la liste, comme celle d'une compétence qu'elle a supprimée. Une compétence apprise qui n'a pas été partagée n'apparaît pas dans
 votre liste, vous ne pouvez ni la modifier ni la supprimer, et personne ne peut la poser sur un
 collègue IA, ni vous ni sa propriétaire : elle ne sert qu'à elle, dans ses conversations. Sans cette règle,
 l'administrateur, ou quiconque peut lancer ce collègue IA, lirait son texte dans les accords du

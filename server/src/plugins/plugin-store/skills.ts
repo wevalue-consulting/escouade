@@ -3,6 +3,7 @@ import { recordAuditEvent } from "../../audit";
 import {
   agentProfiles,
   agents,
+  apprentissagePartages,
   mcpServers,
   mcpTools,
   pluginGrants,
@@ -238,8 +239,9 @@ export function skillMethods(context: StoreContext) {
       tools?: string[];
       by: string;
       /**
-       * Escouade : la personne qui écrit, depuis une route. Absent pour les écritures du serveur
-       * (paquet, édition personnelle), qui ne passent pas par cette règle.
+       * Escouade : la personne qui écrit, depuis une route (voir `modifiablePar`). Absent pour les
+       * écritures du serveur lui-même, comme le paquet au démarrage, qui ne passent pas par cette
+       * règle.
        */
       editableBy?: SkillActor;
     }): Promise<void> {
@@ -364,7 +366,7 @@ export function skillMethods(context: StoreContext) {
               editableBy ? modifiablePar(editableBy) : undefined,
             ),
           )
-          .returning({ slug: skills.slug });
+          .returning({ slug: skills.slug, ownerUserId: skills.ownerUserId });
         if (removed.length === 0 && editableBy) {
           const [kept] = await transaction
             .select({ slug: skills.slug })
@@ -374,6 +376,24 @@ export function skillMethods(context: StoreContext) {
           // Elle existe, et n'est pas à cette personne : ses accords restent avec elle.
           if (kept) throw new SkillNotEditableError(slug);
         }
+        /*
+         * Escouade : la demande de partage encore ouverte sur cette compétence part avec elle
+         * (statut `retiree`). Sans cela, l'admin lirait toujours le texte figé d'une compétence que
+         * sa propriétaire a supprimée, et pourrait la valider sur la commande, reprise entre-temps
+         * par une autre personne (`docs/souverainete/apprentissage.md`, section 6).
+         */
+        const proprietaire = removed[0]?.ownerUserId;
+        if (proprietaire)
+          await transaction
+            .update(apprentissagePartages)
+            .set({ statut: "retiree", decidedAt: sql`now()` })
+            .where(
+              and(
+                eq(apprentissagePartages.skillSlug, slug),
+                eq(apprentissagePartages.demandeurId, proprietaire),
+                eq(apprentissagePartages.statut, "demandee"),
+              ),
+            );
         await transaction
           .delete(pluginGrants)
           .where(

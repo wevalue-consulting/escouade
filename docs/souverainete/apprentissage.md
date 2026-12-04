@@ -313,6 +313,11 @@ Une compétence apprise prend une commande libre. Un accord resté sur cette com
 nomment une commande, sans clé vers la compétence) est effacé à l'acceptation : la nouvelle
 compétence n'en hérite pas.
 
+Supprimer une compétence retire sa demande de partage encore ouverte (`uninstallSkill`) : l'admin ne
+lit plus le texte d'une compétence que sa propriétaire a supprimée. Si la commande change de mains
+par un autre chemin, la validation répond 409 : elle ne prend que la ligne dont le demandeur est
+encore propriétaire.
+
 **Rétention.** Propositions décidées (acceptées, refusées ou expirées) : texte et commande effacés
 après 30 jours, empreinte gardée. La commande est tirée du titre et en dit autant que lui : passé
 30 jours, une proposition refusée n'est plus reconnue que par l'empreinte de son titre.
@@ -508,12 +513,16 @@ injecté par `fetchImpl`.
 | | Un fil du propriétaire serveur et un canal à deux membres : jamais offerts | Exclusion des fils serveur ou des canaux à plusieurs retirée |
 | | Le faux modèle ne reçoit que des messages de A | Lecture du fil sans contrôle du propriétaire |
 | | A accepte, refuse, lit une proposition de B : 404 | Contrôle d'appartenance retiré (IDOR) |
+| | B ne lit pas les demandes de partage de A, et ne retire pas la sienne : 404, elle reste ouverte | Contrôle du demandeur retiré (IDOR) |
 | Jamais de partage sans validation d'un admin | Une demande ne change pas `owner_user_id` | Ligne d'instance écrite dès la demande |
 | | Une personne appelle la validation : 403 | `requireAdmin` retiré |
 | | Validée : texte figé de la demande, pas le texte modifié ensuite | Texte relu dans `skills` au lieu de la demande |
 | | Après validation, la personne modifie : 403 | Propriétaire gardé à la validation |
 | | Vue admin d'une demande : ni fil, ni extrait, ni proposition d'origine | Provenance exposée |
 | | `listSkills` admin : pas de compétence apprise d'autrui non partagée | Filtre de visibilité retiré |
+| | La commande de A reprise par B : la validation de la demande de A répond 409, la compétence de B ne change pas | Contrôle du propriétaire retiré à la validation |
+| | A supprime sa compétence : sa demande est retirée, l'admin ne la voit plus | Demande laissée ouverte à la suppression |
+| | Une compétence apprise non partagée : posée sur aucun collègue IA, absente de `GET /for`, ni modifiée ni supprimée par un admin | Chacun de ces contrôles retiré |
 | Le refus est respecté | Le faux modèle repropose une commande refusée : écartée | Filtre serveur des refus retiré |
 | | Interrupteur coupé entre l'offre et la prise : aucun appel | Interrupteur non relu à la prise |
 | | Conversation déjà analysée dans cet état : pas de nouvel appel | Clé d'idempotence retirée |
@@ -522,10 +531,16 @@ injecté par `fetchImpl`.
 | | Plafonds du jour atteints : aucun appel | Plafond ignoré |
 | Livraison (option 8 A) | La compétence de P sert dans un run de P, jamais dans un run de Q ni dans un relais | Compétence de P injectée dans le run de Q |
 
-Chaque mutant est appliqué à la main, le test doit échouer, puis le mutant est retiré. La liste et le
-résultat vont dans la description de la PR. Quand #33 sera fusionnée, un cas s'ajoute au harnais de
-sortie réseau (`egress-copilotkit.integration.test.ts`) : une analyse complète, sans autre
-destination que le faux modèle.
+Les mutants sont rejoués par `server/scripts/mutants-apprentissage.ts` (53 à la fusion de #44).
+- Le script vérifie d'abord que chaque ancre apparaît une seule fois : `--ancres` s'arrête là, sans
+  base.
+- Il lance ensuite les deux suites sans mutation.
+- Puis il applique chaque mutant, relance les suites et remet les fichiers à l'identique.
+- Il sort en erreur si un mutant survit.
+
+#61 le relance après le câblage. Il y ajoutera, dans le harnais de sortie réseau de #33
+(`egress-copilotkit.integration.test.ts`), le cas d'une analyse complète sans autre destination que
+le faux modèle.
 
 ## 13. Ce qui disparaît de l'ancien code
 

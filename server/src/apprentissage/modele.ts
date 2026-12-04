@@ -69,9 +69,16 @@ export function messageAnalyse(
   extrait: string,
   titresConnus: readonly string[],
 ): string {
+  /*
+   * Enveloppés eux aussi : une partie vient de propositions du modèle, tirées de conversations. Un
+   * titre ne doit pas se lire comme une consigne.
+   */
   const connus =
     titresConnus.length > 0
-      ? titresConnus.map((titre) => `- ${titre}`).join("\n")
+      ? markUntrusted(
+          titresConnus.map((titre) => `- ${titre}`).join("\n"),
+          "titres déjà connus",
+        )
       : "(aucune)";
   return [
     "Compétences que la personne a déjà, attend de trier ou a refusées :",
