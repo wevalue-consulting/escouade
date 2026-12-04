@@ -102,7 +102,8 @@ l'adresse emporte ce qu'il a lu, et l'ouvrir n'est qu'une lecture. Escouade la s
 (`server/src/approvals/outside-content.ts`).
 
 **Quand.** La conversation a lu un contenu tiers : un résultat que le serveur a enveloppé comme donnée
-non fiable (réponse d'un connecteur, page lue par le poste, fichier, sortie de commande), un message
+non fiable (réponse d'un connecteur, page lue par le poste, fichier, sortie de commande, texte d'un PDF
+joint à un message), un message
 de responsabilité, la réponse d'un sous-agent, un travail transmis par un autre collègue IA, ou, dans
 un groupe, la transcription partagée qui cite les autres participants : tout tour de groupe qui a
 déjà un historique compte donc comme ayant lu un contenu tiers. Un sous-agent lancé après une telle
@@ -220,9 +221,9 @@ manque, la navigation n'a pas lieu et repasse par la route des validations, qui 
   `resource`, `image`, `proxy`) : elle n'est lue que si elle commence par `http:` ou `https:`.
 - Un texte saisi dans le formulaire d'une page déjà ouverte.
 - La mémoire personnelle, qui n'est pas comptée comme contenu tiers.
-- Un fichier joint par l'agent dans la conversation, et ce que le collègue IA lit ou lance sur
-  l'ordinateur de l'agent (accès à l'ordinateur) : ils ne sont pas enveloppés, donc pas comptés comme
-  contenu tiers.
+- Un fichier joint par l'agent dans la conversation, sauf un PDF, dont le texte est enveloppé, et ce
+  que le collègue IA lit ou lance sur l'ordinateur de l'agent (accès à l'ordinateur) : ils ne sont pas
+  enveloppés, donc pas comptés comme contenu tiers.
 - Un appel qui arrive sans sa conversation : un collègue IA externe qui appelle les outils
   d'Escouade (`/api/agent-tools/call`), par exemple.
 - La requête d'une recherche, qui part chez le prestataire de recherche.

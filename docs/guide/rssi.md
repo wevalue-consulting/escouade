@@ -113,8 +113,9 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   retient seule la politique réseau du poste en `allowlist_only`, ou, sur l'ordinateur de la
   personne, le réglage des commandes qui demande avant chacune ; une adresse de courriel sous un
   argument `address`, prise pour un destinataire ; la saisie dans un formulaire de page ; la mémoire
-  personnelle, un fichier joint par la personne et les lectures sur son ordinateur, non comptés comme
-  contenu tiers ; un appel d'outil qui arrive sans sa conversation (collègue IA externe). Détail :
+  personnelle, un fichier joint par la personne (sauf un PDF, dont le texte est enveloppé) et les
+  lectures sur son ordinateur, non comptés comme contenu tiers ; un appel d'outil qui arrive sans sa
+  conversation (collègue IA externe). Détail :
   [Validations](../approvals.md#lire-le-web-après-un-contenu-tiers).
 - **Tâches programmées et responsabilités** : une routine agit avec les accès de la personne qui l'a
   créée, y compris en son absence. Le registre distingue ces actions (`initiator.kind`), et une règle
