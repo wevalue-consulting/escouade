@@ -3,7 +3,8 @@
 
 # Apprentissage : des compétences proposées à chacun, partagées après validation
 
-État : **conception**, à valider par le pilote avant tout code (issue #39).
+État : **conception approuvée** par le pilote le 2026-12-04 (section 15), en cours d'implémentation
+(issue #39).
 
 Décision de Félix (2026-12-04) : réécrire l'apprentissage pour la v1, **par personne, partage
 validé**. À partir des conversations terminées d'une personne, le modèle par défaut de l'instance lui
@@ -130,39 +131,57 @@ Le schéma du titreur des conversations (`channels/summary.ts`), dans le process
 - 3 tentatives au plus, puis abandon. L'analyse et ses jetons sont notés dans
   `apprentissage_analyses`.
 
-### Limites (variables d'environnement, valeurs par défaut)
+### Limites
 
-| Limite | Défaut | Pourquoi |
-|---|---|---|
-| `APPRENTISSAGE` | `actif` | `coupe` : rien ne tourne, l'interrupteur n'est pas montré |
-| Délai d'inactivité | 4 h | Une conversation reprise dans la journée n'est pas analysée à moitié |
-| Analyses par personne et par jour | 5 | Plafond de coût par personne |
-| Analyses par instance et par jour | 50 | Plafond de coût global (voir plus bas) |
-| Propositions en attente par personne | 10 | Au-delà, plus d'analyse tant qu'elle n'a pas trié |
-| Extrait envoyé | 24 000 caractères | Environ 7 000 jetons ; début et fin si plus long |
-| Réponse du modèle | 1 200 jetons au plus | Une compétence tient en une page |
-| Propositions par conversation | 1 | Moins de bruit, meilleure qualité |
+| Limite | Variable d'environnement | Défaut | Pourquoi |
+|---|---|---|---|
+| Apprentissage de l'instance | `APPRENTISSAGE` | `actif` | `coupe` : rien ne tourne, l'interrupteur n'est pas montré |
+| Délai d'inactivité | `APPRENTISSAGE_INACTIVITE_MINUTES` | 240 | Une conversation reprise dans la journée n'est pas analysée à moitié |
+| Analyses par personne et par jour | `APPRENTISSAGE_ANALYSES_PAR_PERSONNE` | 5 | Plafond de coût par personne |
+| Analyses par instance et par jour | `APPRENTISSAGE_ANALYSES_PAR_INSTANCE` | 50 | Plafond de coût global (voir plus bas) |
+| Propositions en attente par personne | `APPRENTISSAGE_PROPOSITIONS_EN_ATTENTE` | 10 | Au-delà, plus d'analyse tant qu'elle n'a pas trié |
+| Extrait envoyé | | 24 000 caractères | Environ 7 000 jetons ; début et fin si plus long |
+| Réponse du modèle | | 1 200 jetons au plus | Une compétence tient en une page |
+| Propositions par conversation | | 1 | Moins de bruit, meilleure qualité |
+
+Le jour des plafonds est le jour civil à Paris. Une valeur illisible garde le défaut et le dit au
+démarrage ; `0` suspend les analyses.
 
 ### Coût en jetons
 
-Prix du modèle par défaut de l'instance WeValue (`escouade-wevalue/docs/banc-modeles.md`) : Mistral
-Large 4, **0,70 $** par million de jetons en entrée, **2,10 $** en sortie.
+Référence : le banc du 2026-12-04 sur OpenRouter (`escouade-wevalue/bench/resultats/2026-12-04.md`).
+Un appel de conversation à Mistral Large 4 coûte en moyenne **0,0032 $**, pour 18 592 jetons
+d'entrée dont **86 % lus en cache**. Ces 0,0032 $ se retrouvent avec les tarifs du fournisseur
+(0,70 $ par million de jetons en entrée, 0,07 $ lus en cache, 2,10 $ en sortie) : 0,0011 $ pour la
+part en cache, 0,0018 $ pour le reste de l'entrée, 0,0003 $ pour la sortie.
 
-| | Jetons | Coût |
+**Une analyse ne profite pas de ce cache.** Le cache sert parce que chaque appel de conversation
+commence par le même préfixe : la consigne du collègue IA et ses 68 outils. Une analyse commence par
+ses propres consignes, et elle arrive au moins 4 h après la conversation, quand le cache du
+fournisseur, qui ne dure que quelques minutes, a expiré. Compter 0,0032 $ par analyse sous-estimerait
+donc son coût de moitié.
+
+| Une analyse | Jetons | Coût |
 |---|---|---|
-| Entrée : extrait (≈ 7 000) + consignes et liste des compétences de la personne (≈ 1 000) | ≈ 8 000 | 0,0056 $ |
+| Entrée hors cache : extrait (≈ 7 000) + consignes et titres des compétences (≈ 1 000) | ≈ 8 000 | 0,0056 $ |
 | Sortie typique | ≈ 500 | 0,0011 $ |
-| **Une analyse, typique** | | **≈ 0,007 $** |
-| Une analyse, au plafond de sortie (1 200) | | ≈ 0,008 $ |
+| **Total typique** | | **≈ 0,0067 $, soit environ deux appels de conversation** |
+| Au plafond de sortie (1 200 jetons) | | ≈ 0,0081 $ |
 
-- Plafond par personne : 5 × 0,008 = **0,04 $ par jour**.
-- 10 Valuers, 2 analyses par jour ouvré : 10 × 2 × 22 × 0,007 ≈ **3 $ par mois**.
-- Plafond de l'instance : 50 × 22 × 0,008 ≈ **9 $ par mois au pire**.
+Les jetons d'entrée, de sortie et lus en cache de chaque analyse sont notés dans
+`apprentissage_analyses`, à partir de ce que répond le fournisseur. Le coût réel se lira donc dans
+l'instance, pas seulement sur ce calcul.
+
+- **Par personne**, au plafond (5 par jour) : 0,04 $ par jour, 0,81 $ par mois de 20 jours ouvrés.
+  Pour comparer, le banc donne 1,03 $ par mois à un Valuer moyen.
+- **Usage probable**, 2 analyses par Valuer et par jour ouvré : 10 Valuers × 2 × 20 × 0,0067 $
+  ≈ **2,70 $ par mois**.
+- **Au pire**, au plafond de l'instance (50 par jour) : 50 × 20 × 0,0081 $ ≈ **8,10 $ par mois**.
 
 **La clé OpenRouter de l'instance a une limite de 50 $ par mois, commune avec les conversations.**
 Si l'apprentissage l'épuisait, les collègues IA cesseraient de répondre. Le plafond de l'instance
-(50 analyses par jour) borne l'apprentissage à moins de 20 % de cette limite. Le cache implicite du
-fournisseur n'aide guère : seules les consignes sont communes d'un appel à l'autre.
+borne l'apprentissage à environ 16 % de cette limite. Les deux plafonds se règlent par variable
+d'environnement (tableau des limites).
 
 ## 5. L'appel au modèle
 
@@ -232,7 +251,7 @@ Une migration, `server/drizzle/0090_apprentissage.sql`, et un fichier de schéma
 | `messages_personne` | integer | Nombre de messages de la personne analysés |
 | `user_id` | text, FK `users` cascade | |
 | `issue` | text : `proposee`, `rien`, `ecartee`, `echec` | |
-| `jetons_entree`, `jetons_sortie` | integer | Lus dans la réponse du fournisseur |
+| `jetons_entree`, `jetons_caches`, `jetons_sortie` | integer | Lus dans la réponse du fournisseur |
 | `created_at` | timestamptz | |
 
 Clé primaire `(thread_id, messages_personne)`, index `(user_id, created_at)` pour les plafonds du jour.
@@ -515,15 +534,18 @@ Ordre proposé : cette PR se développe sur `main` maintenant, puis se rebase su
 elle. Si B passe d'abord, le rebase ne touche que les quatre fichiers de câblage. Si elle passe
 d'abord, B retrouve les mêmes quatre fichiers, plus le retrait identique des entrées de menu.
 
-## 15. Questions au pilote
+## 15. Décisions du pilote (2026-12-04)
 
-1. **Ordre avec le lot B** : cette PR avant ou après B ? Cela décide si `copilot.ts` est touché
-   maintenant (option 8 A).
-2. **Livraison** : option 8 A (par personne, sur tous les collègues IA) ou 8 B (règle actuelle) ?
-3. **Interrupteur** : coupé par défaut, comme proposé ?
-4. **Pages** : dans les pages Compétences (11 A) ou deux pages à part (11 B) ?
-5. **Migration et « un seul push »** : la règle du `CLAUDE.md` veut une PR brouillon avec le label
-   `migration` dès le premier commit. Proposition : un premier push en brouillon (`migration`,
-   `zone-sensible`) avec la migration seule, pour réserver le tour, puis le push final. Une fois #36
-   fusionnée, ce premier push ne coûte que `contrôles` (environ 6 min) tant que `lancer-tests` n'est
-   pas posé ; avant, il lance aussi la suite (environ 19 min).
+La conception est approuvée. Réponses aux questions posées :
+
+1. **Après le lot B.** B passe en PR dès que #33 est fusionnée. Le code va dans les dossiers neufs ;
+   `copilot.ts` n'est pas touché avant. Le câblage commun (`index.ts`, `app.ts`, `copilot.ts`, menu
+   `/`) se fait en dernier, rebasé sur B fusionné.
+2. **Livraison par personne (8 A)** : c'est le sens de « par personne ». L'option B rendrait les
+   compétences apprises inertes sur l'instance WeValue.
+3. **Interrupteur coupé par défaut.**
+4. **Dans les pages Compétences existantes (11 A)**, sans route nouvelle.
+5. **Deux pushes** : un brouillon avec la migration seule et le label `migration`, puis le push final.
+
+Précisions : les plafonds par personne et par instance se règlent par variable d'environnement
+(défauts 5 et 50). Le coût est compté à partir des mesures du banc du 2026-12-04 (section 4).
