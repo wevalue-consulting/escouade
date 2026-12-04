@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { InlineApproval } from "@/components/approvals/inline-approval";
+import { settleReactWork } from "./settle-react-work";
+
+/*
+ * Une carte fermée (toujours soumise, « Autoriser une fois » ou « Refuser ») montre dans la
+ * conversation ce qui partira : le titre, le contenu et le parent d'un document Docs. Sans cela, la
+ * personne validait une création qu'elle ne voyait que dans la liste d'attente. Une carte ordinaire
+ * reste comme avant.
+ */
+
+beforeAll(() => GlobalRegistrator.register());
+afterEach(cleanup);
+afterAll(async () => {
+  await settleReactWork();
+  GlobalRegistrator.unregister();
+});
+
+const originalFetch = global.fetch;
+afterEach(() => {
+  global.fetch = originalFetch;
+});
+
+const PARENT = "5b0f7a52-3c1e-4d7a-9f60-2a7e1c9d4b18";
+
+/** A pending request as `GET /api/approvals` returns it. */
+const request = (
+  id: string,
+  toolRef: string,
+  args: Record<string, unknown>,
+  policy: Record<string, unknown>,
+) => ({
+  id,
+  status: "pending",
+  createdAt: "2026-12-04T10:00:00Z",
+  action: {
+    actorId: "me",
+    botId: "assistant",
+    toolRef,
+    effect: "write",
+    scope: "workspace",
+    threadId: `thread-${id}`,
+    runId: `run-${id}`,
+    toolCallId: `${id}-call`,
+    actionDigest: `digest-${id}`,
+    args,
+    target: null,
+    policy,
+  },
+});
+
+function serving() {
+  global.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input) === "/api/approvals")
+      return Response.json({
+        enabled: false,
+        rules: [],
+        teamRules: [],
+        questions: [],
+        requests: [
+          request(
+            "docs",
+            "lasuite-docs/create_document",
+            {
+              title: "Relevé de décisions",
+              content: "- Lancer le pilote en janvier",
+              parentId: PARENT,
+            },
+            {
+              behaviour: "ask",
+              source: "safety",
+              kind: "sending",
+              closed: true,
+              reason: "Chaque création vous est soumise.",
+            },
+          ),
+          request(
+            "file",
+            "computer_write_file",
+            { path: "notes.md" },
+            {
+              behaviour: "ask",
+              source: "personal_rule",
+              reason: "A rule asks before this kind of action.",
+            },
+          ),
+        ],
+      });
+    return Response.json({ error: "not served" }, { status: 404 });
+  }) as unknown as typeof fetch;
+}
+
+function draw(node: ReactNode) {
+  return render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      {node}
+    </QueryClientProvider>,
+  );
+}
+
+test("a closed card shows the title, the content and the parent it would create under", async () => {
+  serving();
+  const view = draw(
+    <>
+      <section aria-label="docs">
+        <InlineApproval toolCallId="docs-call" fallback={null} />
+      </section>
+      <section aria-label="file">
+        <InlineApproval toolCallId="file-call" fallback={null} />
+      </section>
+    </>,
+  );
+  await view.findAllByRole("region", { name: "Waiting for your approval" });
+
+  const docs = within(view.getByRole("region", { name: "docs" }));
+  const details = within(docs.getByLabelText("What it would send"));
+  expect(details.getByText("Relevé de décisions")).toBeTruthy();
+  expect(details.getByText("- Lancer le pilote en janvier")).toBeTruthy();
+  expect(details.getByText(PARENT)).toBeTruthy();
+  expect(
+    docs.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label")),
+  ).toEqual(["Allow once", "Deny"]);
+
+  // Une carte ordinaire ne change pas : pas de détail dans la conversation.
+  const file = within(view.getByRole("region", { name: "file" }));
+  expect(file.queryByLabelText("What it would send")).toBeNull();
+});

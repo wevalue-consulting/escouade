@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, describe, expect, test } from "bun:test";
+import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
 import {
   callTool,
   documentIdSegment,
@@ -283,6 +284,50 @@ describe("créer, au nom de la personne", () => {
     );
     expect(result.isError).toBe(true);
     expect(fake.created.length).toBe(count);
+  });
+
+  test("sous un parent, le contenu tient sur la carte ; au premier niveau, il peut être plus long", async () => {
+    // Sous un parent, d'autres le voient aussitôt : la personne doit l'avoir lu en entier sur la carte.
+    const before = fake.requests.length;
+    const refused = await callTool(
+      alice(),
+      "create_document",
+      {
+        title: "Trop long pour la carte",
+        content: "x".repeat(APPROVAL_PREVIEW_CHARS + 1),
+        parentId: ALICE_NOTE,
+      },
+      ENVIRONMENT,
+    );
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("top level");
+    expect(fake.requests.length).toBe(before);
+
+    const fits = await callTool(
+      alice(),
+      "create_document",
+      {
+        title: "Tient sur la carte",
+        content: "x".repeat(APPROVAL_PREVIEW_CHARS),
+        parentId: ALICE_NOTE,
+      },
+      ENVIRONMENT,
+    );
+    expect(fits.isError).toBe(false);
+    expect(fake.created.at(-1)).toMatchObject({ parentId: ALICE_NOTE });
+
+    // Au premier niveau, Docs le crée en accès restreint : la personne le relit avant de partager.
+    const alone = await callTool(
+      alice(),
+      "create_document",
+      {
+        title: "Long, au premier niveau",
+        content: "x".repeat(APPROVAL_PREVIEW_CHARS * 5),
+      },
+      ENVIRONMENT,
+    );
+    expect(alone.isError).toBe(false);
+    expect(fake.created.at(-1)?.parentId).toBeNull();
   });
 
   test("un titre ou un parent douteux est refusé avant le réseau", async () => {

@@ -243,6 +243,18 @@ describe("une invitation Microsoft 365 est soumise à la personne à chaque fois
       candidate: invitation(),
     });
     expect(byKind.behaviour).toBe("hand_off");
+
+    // Escouade : sans invités aussi, l'événement étant soumis comme un envoi.
+    const byKindAlone = await decideAction({
+      ...open,
+      actionKinds: { sending: "hand_off" },
+      candidate: invitation({
+        subject: "Bloc de travail",
+        start: "2026-12-08T09:00:00Z",
+        end: "2026-12-08T10:00:00Z",
+      }),
+    });
+    expect(byKindAlone.behaviour).toBe("hand_off");
   });
 });
 

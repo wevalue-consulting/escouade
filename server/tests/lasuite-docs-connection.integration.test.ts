@@ -149,10 +149,11 @@ const call = (
 function inConversation(
   toolName: string,
   args: Record<string, unknown>,
+  threadId = `docs-${suite}-${randomUUID()}`,
 ): ApprovalContinuation {
   return {
     runId: randomUUID(),
-    threadId: `docs-${suite}-${randomUUID()}`,
+    threadId,
     toolCallId: randomUUID(),
     toolName: `mcp__${serverId}__${toolName}`,
     args,
@@ -164,6 +165,9 @@ function inConversation(
     forwardedProps: {},
   };
 }
+
+/** La conversation où une création a été validée, pour demander la suivante dans la même. */
+let approvedThreadId: string | undefined;
 
 const callIn = (actorId: string, continuation: ApprovalContinuation) =>
   withApprovalContext(continuation, () =>
@@ -444,6 +448,7 @@ describe("chacun ses documents, avec son propre jeton", () => {
 describe("créer un document passe par la personne, à chaque fois", () => {
   test("suspendu tant que la personne n'a pas validé, créé après « Autoriser une fois »", async () => {
     const continuation = inConversation("create_document", REPORT);
+    approvedThreadId = continuation.threadId;
     const before = {
       docs: fake.requests.length,
       idp: fake.tokenRequests.length,
@@ -513,8 +518,13 @@ describe("créer un document passe par la personne, à chaque fois", () => {
   });
 
   test("la création suivante est soumise de nouveau, même après une validation", async () => {
+    // Dans la conversation même où la création précédente a été validée.
+    expect(approvedThreadId).toBeDefined();
     const { error } = await settled(
-      callIn(aliceId, inConversation("create_document", REPORT)),
+      callIn(
+        aliceId,
+        inConversation("create_document", REPORT, approvedThreadId),
+      ),
     );
     expect(error).toBeInstanceOf(HeadlessToolSuspension);
     expect(fake.created).toHaveLength(1);

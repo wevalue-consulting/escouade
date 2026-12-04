@@ -601,6 +601,12 @@ export function approvalAction(candidate: ApprovalCandidate): ApprovalAction {
   };
 }
 
+/**
+ * Escouade : le plus long texte qu'une carte de validation montre en entier ; au-delà, l'aperçu est
+ * coupé. Le connecteur Docs s'y règle pour ce que d'autres voient aussitôt créé.
+ */
+export const APPROVAL_PREVIEW_CHARS = 2000;
+
 export function approvalPreview(args: unknown, depth = 0): unknown {
   if (depth > 4) return "…";
   if (Array.isArray(args))
@@ -620,7 +626,11 @@ export function approvalPreview(args: unknown, depth = 0): unknown {
         ]),
     );
   if (typeof args === "string")
-    return (args.length > 2000 ? `${cutAtCodeUnits(args, 1999)}…` : args)
+    return (
+      args.length > APPROVAL_PREVIEW_CHARS
+        ? `${cutAtCodeUnits(args, APPROVAL_PREVIEW_CHARS - 1)}…`
+        : args
+    )
       .replace(
         /((?:password|token|secret|api[_-]?key)\s*[=:]\s*)[^\s;]+/gi,
         "$1[private value]",

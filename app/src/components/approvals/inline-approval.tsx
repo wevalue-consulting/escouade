@@ -3,6 +3,7 @@ import { approvalPhrase } from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useState } from "react";
+import { ApprovalDetails } from "@/components/approvals/waiting";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import type { Tone } from "@/components/gallery/frame";
 import {
@@ -157,6 +158,12 @@ export function InlineApproval({
               }
               error={decision.error?.message ?? null}
               onSubmit={(value) => decision.mutate(value as ApprovalDecision)}
+              // Escouade : une carte fermée (une invitation, un document Docs) montre ce qui partira,
+              // pour que « Autoriser une fois » se donne en l'ayant lu, ici et pas seulement dans la
+              // liste d'attente.
+              {...(request.action.policy?.closed
+                ? { children: <ApprovalDetails args={request.action.args} /> }
+                : {})}
               options={choices.map((choice) => ({
                 value: choice,
                 label:

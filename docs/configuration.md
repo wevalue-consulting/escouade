@@ -400,12 +400,16 @@ Deux comportements de Docs à connaître :
 
 Du serveur Escouade : le point de jetons (`LASUITE_OIDC_TOKEN_URL`) et l'API de Docs
 (`LASUITE_DOCS_URL` + `/external_api/v1.0`). Aucune redirection n'est suivie : une réponse 3xx de Docs
-est une erreur, et le jeton ne part jamais vers une autre adresse. Une connexion dont l'adresse
-enregistrée en base n'est pas celle de la configuration n'est pas appelée. Le navigateur de la
+est une erreur, et le jeton ne part jamais vers une autre adresse. L'adresse enregistrée en base pour
+le connecteur est ignorée : chaque appel part vers celle de la configuration. Le navigateur de la
 personne va chez le fournisseur d'identité pour consentir (`LASUITE_OIDC_AUTHORIZATION_URL`).
+Déconnecter Docs efface le jeton dans Escouade sans le révoquer chez le fournisseur d'identité, où il
+expire à sa date.
 
 Aucun serveur ne peut être ajouté par adresse sur l'hôte de `LASUITE_DOCS_URL`, même nommé dans
-`MCP_ALLOWED_HOSTS` : ce serait un jeton commun, donc une intégration partagée.
+`MCP_ALLOWED_HOSTS` : ce serait un jeton commun, donc une intégration partagée. Ce refus est vérifié à
+l'ajout, une fois `LASUITE_DOCS_URL` écrite : un serveur ajouté sur cet hôte avant la configuration
+reste, à retirer à la main dans **Administration → Plugins**.
 
 ### Pile de test
 

@@ -112,12 +112,15 @@ besoin, une carte vous propose de connecter votre compte Docs : vous passez par 
 habituel de votre administration. Vous devez vous être déjà connecté une fois à Docs lui-même. Le
 collègue IA ne voit ensuite que les documents que vous pouvez ouvrir.
 
-- **Lire** : il cherche vos documents par leur titre, liste les plus récents, lit un document et ses
-  sous-pages, sans vous déranger.
+- **Lire** : il cherche par leur titre les documents que vous avez créés ou reçus directement, liste
+  les plus récents, lit un document et ses sous-pages, sans vous déranger. Une sous-page se trouve en
+  listant les sous-pages de son parent.
 - **Créer** : il rédige un document et le crée dans votre Docs, à votre nom, au premier niveau ou sous
-  un document existant. Il s'arrête **à chaque fois** sur une carte ; seuls **Autoriser une fois** et
-  **Refuser** sont proposés. Sous un document existant, le nouveau est aussitôt visible de ceux qui y
-  ont accès. Son titre finit par `.md` : vous pouvez le renommer dans Docs.
+  un document existant. Il s'arrête **à chaque fois** sur une carte qui montre le titre et le contenu ;
+  seuls **Autoriser une fois** et **Refuser** sont proposés. Au premier niveau, vous seul ouvrez le
+  document jusqu'à ce que vous le partagiez. Sous un document existant, le nouveau est aussitôt
+  visible de ceux qui y ont accès : son contenu tient alors en entier sur la carte (2 000 caractères
+  au plus). Créé avec un contenu, son titre finit par `.md` : vous pouvez le renommer dans Docs.
 - **Jamais** : il ne modifie, ne déplace, ne partage ni ne supprime un document.
 
 Exemple : « Lis la note de cadrage du projet Pivot et rédige le compte rendu de la réunion d'hier dans

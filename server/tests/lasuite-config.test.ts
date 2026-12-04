@@ -2,6 +2,13 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterEach, describe, expect, test } from "bun:test";
 import { ALWAYS_ASK_REASON, alwaysAsks } from "../src/approvals/always-ask";
+import { decideAction } from "../src/approvals/policy";
+import type {
+  ApprovalCandidate,
+  ApprovalConversationGrant,
+  ApprovalRule,
+  ApprovalTeamRule,
+} from "../src/approvals/types";
 import {
   catalogueEntry,
   closedEntryRefusal,
@@ -351,6 +358,115 @@ describe("créer un document est soumis à la personne, à chaque fois", () => {
   test("l'invitation Microsoft 365 garde sa propre phrase", () => {
     expect(alwaysAsks({ toolRef: "microsoft-365/create_event" })?.reason).toBe(
       ALWAYS_ASK_REASON,
+    );
+  });
+});
+
+describe("la création Docs devant les réglages et les règles", () => {
+  const candidate: ApprovalCandidate = {
+    actorId: "alice",
+    botId: "assistant",
+    toolRef: "lasuite-docs/create_document",
+    effect: "write",
+    scope: "lasuite-docs",
+    args: { title: "Relevé", content: "- Go" },
+    target: { serverId: "lasuite-docs", toolName: "create_document" },
+  };
+  const open = {
+    team: [] as ApprovalTeamRule[],
+    personal: [] as ApprovalRule[],
+    customRulesEnabled: true,
+    autoReview: false,
+    askBeforeChanges: false,
+  };
+  const docsReason = entry.alwaysAskReasons?.create_document;
+  const expectClosedCard = (
+    outcome: Awaited<ReturnType<typeof decideAction>>,
+  ) => {
+    expect(outcome).toMatchObject({
+      behaviour: "ask",
+      source: "safety",
+      kind: "sending",
+      closed: true,
+      reason: docsReason,
+    });
+  };
+
+  test("ni une règle personnelle, ni une règle d'équipe, ni la conversation ne l'ouvrent", async () => {
+    expectClosedCard(await decideAction({ ...open, candidate }));
+    const allow: ApprovalRule = {
+      id: "rule-allow",
+      ownerUserId: "alice",
+      botId: "*",
+      toolRef: "lasuite-docs/*",
+      effect: "*",
+      scope: "*",
+      behaviour: "allow",
+      account: null,
+      kind: null,
+      revokedAt: null,
+      createdAt: new Date("2026-12-01T00:00:00Z"),
+    };
+    expectClosedCard(
+      await decideAction({ ...open, personal: [allow], candidate }),
+    );
+    const teamAllow: ApprovalTeamRule = {
+      id: "team-allow",
+      botId: "*",
+      toolRef: "lasuite-docs/*",
+      effect: "*",
+      scope: "*",
+      behaviour: "allow",
+      account: null,
+      revokedAt: null,
+      createdAt: new Date("2026-12-01T00:00:00Z"),
+      createdBy: "admin@example.test",
+    };
+    expectClosedCard(
+      await decideAction({ ...open, team: [teamAllow], candidate }),
+    );
+    const grant: ApprovalConversationGrant = {
+      id: "grant-1",
+      ownerUserId: "alice",
+      threadId: "thread-1",
+      approvalId: "approval-1",
+      botId: candidate.botId,
+      toolRef: candidate.toolRef,
+      effect: candidate.effect,
+      scope: candidate.scope,
+      account: null,
+      kind: "sending",
+      createdAt: new Date("2026-12-01T00:00:00Z"),
+    };
+    expectClosedCard(
+      await decideAction({ ...open, conversation: [grant], candidate }),
+    );
+    expectClosedCard(
+      await decideAction({
+        ...open,
+        actionKinds: { sending: "open" },
+        candidate,
+      }),
+    );
+  });
+
+  test("un administrateur qui laisse les envois à la personne l'emporte", async () => {
+    const outcome = await decideAction({
+      ...open,
+      actionKinds: { sending: "hand_off" },
+      candidate,
+    });
+    expect(outcome.behaviour).toBe("hand_off");
+    expect(outcome.kind).toBe("sending");
+  });
+
+  test("un administrateur qui fait demander les envois garde la phrase de Docs", async () => {
+    expectClosedCard(
+      await decideAction({
+        ...open,
+        actionKinds: { sending: "ask" },
+        candidate,
+      }),
     );
   });
 });

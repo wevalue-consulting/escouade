@@ -270,20 +270,33 @@ l'hôte de `LASUITE_DOCS_URL`.
 **Ce que la personne voit.** La première fois qu'un collègue IA a besoin de Docs, une carte lui
 propose de connecter son compte (ou **Connexions → Docs**). Elle passe par l'écran de son fournisseur
 d'identité. Elle doit s'être déjà connectée une fois à Docs lui-même : sinon, le collègue IA le lui
-dit. À chaque création, une carte lui montre le document à créer, avec **Autoriser une fois** et
-**Refuser**, rien d'autre.
+dit. À chaque création, une carte dans la conversation lui montre ce qui sera créé : le titre, le
+contenu (ses 2 000 premiers caractères) et, sous un document parent, l'identifiant de ce parent. Elle
+n'offre que **Autoriser une fois** et **Refuser**.
 
-**Ce que le collègue IA fait** : chercher des documents par leur titre, lister les plus récents, lire
-un document, lister ses sous-pages, créer un document au premier niveau ou sous un document parent.
+**Ce que le collègue IA fait** : chercher des documents par leur titre (ceux que la personne a reçus
+ou créés directement ; une sous-page ne se trouve qu'en listant les sous-pages de son parent), lister
+les plus récents, lire un document, lister ses sous-pages, créer un document au premier niveau ou
+sous un document parent.
 **Ce qu'il ne fait pas** : modifier, déplacer, partager ou supprimer un document ; ces outils
 n'existent pas. Chaque création est soumise à la personne à chaque fois, quelles que soient ses règles
-ou celles de l'équipe ; seul « laisser l'action à la personne » est plus strict. Sous un document
-parent, le nouveau document est aussitôt visible de ceux qui ont accès au parent. Le registre inscrit
-chaque appel avec les identifiants des documents, jamais leur contenu.
+ou celles de l'équipe ; seul « laisser l'action à la personne » est plus strict, par une règle ou par
+le réglage des envois. Au premier niveau, Docs crée le document en accès restreint : seule la personne
+l'ouvre, jusqu'à ce qu'elle le partage. Sous un document parent, il est aussitôt visible de ceux qui
+ont accès au parent : son contenu doit alors tenir en entier sur la carte (2 000 caractères au plus),
+sinon le collègue IA le crée au premier niveau. Le registre inscrit chaque appel avec les
+identifiants des documents, jamais leur contenu.
 
-**Limites connues.** Le titre d'un document créé avec son contenu finit par `.md` : Docs nomme un
-document importé d'après son fichier. Avec ProConnect, la connexion à Docs dure quelques heures, puis
-la personne reconnecte Docs ; une tâche programmée ne lit pas Docs en son absence.
+**Limites connues.**
+
+- Le titre d'un document créé avec son contenu finit par `.md` : Docs nomme un document importé
+  d'après son fichier.
+- La carte montre l'identifiant du document parent, pas encore son titre.
+- Déconnecter Docs efface le jeton dans Escouade ; il n'est pas révoqué chez le fournisseur
+  d'identité, où il expire à sa date.
+- ProConnect n'a pas été essayé de bout en bout (seul Keycloak l'a été). Sa connexion à Docs dure
+  quelques heures, puis la personne reconnecte Docs ; une tâche programmée ne lit pas Docs en son
+  absence.
 
 **À venir** : Fichiers (Drive de La Suite).
 

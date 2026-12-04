@@ -22,6 +22,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const SERVER = join(import.meta.dir, "..");
+const APP = join(SERVER, "..", "app");
 const CONFIG_SUITE = "tests/lasuite-config.test.ts";
 const TRANSPORT_SUITE = "tests/lasuite-docs.test.ts";
 const INTEGRATION = "tests/lasuite-docs-connection.integration.test.ts";
@@ -33,6 +34,8 @@ type Mutant = {
   to: string;
   /** La suite qui doit rougir. */
   suite: string;
+  /** Le dossier d'où lancer la suite, et auquel `file` se rapporte : `server/` par défaut. */
+  workspace?: "app";
 };
 
 const CONFIG = "src/plugins/lasuite.ts";
@@ -41,6 +44,9 @@ const RULE = "src/approvals/always-ask.ts";
 const MODEL = "src/plugins/plugin-store/model.ts";
 const DOCS = "src/plugins/lasuite-docs.ts";
 const TRANSPORT = "src/plugins/transport.ts";
+const POLICY = "src/approvals/policy.ts";
+const CARD = "src/components/approvals/inline-approval.tsx";
+const CARD_SUITE = "tests/approval-closed-card-details.test.tsx";
 
 const MUTANTS: Mutant[] = [
   // La configuration : une adresse douteuse ferme, elle n'est jamais admise.
@@ -169,6 +175,28 @@ const MUTANTS: Mutant[] = [
     suite: CONFIG_SUITE,
   },
   {
+    name: "un administrateur qui laisse les envois à la personne ne l'emporte plus sur la règle",
+    file: POLICY,
+    from: 'return closed?.behaviour === "hand_off" ? closed : always;',
+    to: "return always;",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "un administrateur qui fait demander les envois remplace la phrase de Docs",
+    file: POLICY,
+    from: 'return closed?.behaviour === "hand_off" ? closed : always;',
+    to: "return closed ?? always;",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "la carte fermée ne montre plus ce qui sera créé",
+    file: CARD,
+    from: "{...(request.action.policy?.closed",
+    to: "{...(false",
+    suite: CARD_SUITE,
+    workspace: "app",
+  },
+  {
     name: "Docs n'est plus réservé au compte de la personne",
     file: CATALOGUE,
     from: '    askerAccountOnly: true,\n    docsUrl:\n      "https://github.com/suitenumerique/docs/',
@@ -227,6 +255,13 @@ const MUTANTS: Mutant[] = [
     suite: TRANSPORT_SUITE,
   },
   {
+    name: "sous un parent, un contenu plus long que la carte est envoyé",
+    file: DOCS,
+    from: "if (parentId && content.length > APPROVAL_PREVIEW_CHARS) {",
+    to: "if (false) {",
+    suite: TRANSPORT_SUITE,
+  },
+  {
     name: "une barre dans le titre n'est plus remplacée (Docs en perdrait le début)",
     file: DOCS,
     from: '    .replace(/[/\\\\]/g, "-")\n',
@@ -235,9 +270,9 @@ const MUTANTS: Mutant[] = [
   },
 ];
 
-function runSuite(suite: string): boolean {
+function runSuite(suite: string, workspace?: "app"): boolean {
   const run = spawnSync(process.execPath, ["test", suite], {
-    cwd: SERVER,
+    cwd: workspace === "app" ? APP : SERVER,
     encoding: "utf8",
   });
   return run.status === 0;
@@ -247,8 +282,14 @@ const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
 const measured = MUTANTS.filter(
   (mutant) => database || mutant.suite !== INTEGRATION,
 );
-for (const suite of new Set(measured.map((mutant) => mutant.suite))) {
-  if (!runSuite(suite)) {
+const suites = new Map(
+  measured.map((mutant) => [
+    `${mutant.workspace ?? ""}:${mutant.suite}`,
+    mutant,
+  ]),
+);
+for (const { suite, workspace } of suites.values()) {
+  if (!runSuite(suite, workspace)) {
     console.error(`${suite} échoue sans mutant : rien à mesurer.`);
     process.exit(1);
   }
@@ -256,7 +297,7 @@ for (const suite of new Set(measured.map((mutant) => mutant.suite))) {
 
 const results: { name: string; killed: boolean }[] = [];
 for (const mutant of measured) {
-  const path = join(SERVER, mutant.file);
+  const path = join(mutant.workspace === "app" ? APP : SERVER, mutant.file);
   const original = readFileSync(path, "utf8");
   const eol = original.includes("\r\n") ? "\r\n" : "\n";
   const from = mutant.from.replace(/\n/g, eol);
@@ -272,7 +313,10 @@ for (const mutant of measured) {
   process.once("SIGINT", restore);
   try {
     writeFileSync(path, original.replace(from, to));
-    results.push({ name: mutant.name, killed: !runSuite(mutant.suite) });
+    results.push({
+      name: mutant.name,
+      killed: !runSuite(mutant.suite, mutant.workspace),
+    });
   } finally {
     restore();
     process.removeListener("SIGINT", restore);

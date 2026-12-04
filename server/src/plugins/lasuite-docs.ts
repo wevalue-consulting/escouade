@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import { laSuiteFor } from "./catalogue";
 import { asResult } from "./google-drive-rest";
 import type { McpCallResult, McpTool } from "./mcp";
@@ -53,7 +54,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "search_documents",
     description:
-      "Search the Docs documents the person can open, by words in their title. Returns titles, links, last update and the documentId that read_document takes. Reads only.",
+      "Search, by words in their title, the Docs documents the person was given access to directly (usually top-level ones). A sub-page reached only through its parent is not searched: use list_child_documents on the parent. Returns titles, links, last update and the documentId that read_document takes. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -103,8 +104,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
   {
     name: "create_document",
-    description:
-      "Create a new Docs document in the person's name, with a title and Markdown content, at the top level of their Docs or under a parent document. The person is always asked to approve this first. Under a parent, everybody who can open the parent can open the new document. It cannot change, move, share or delete any document.",
+    description: `Create a new Docs document in the person's name, with a title and Markdown content, at the top level of their Docs or under a parent document. The person is always asked to approve this first, and reads the title and content on the approval card. At the top level, only the person can open the document until they share it in Docs. Under a parent, everybody who can open the parent can open it at once, so the content must fit on the card: at most ${APPROVAL_PREVIEW_CHARS} characters; put a longer document at the top level. It cannot change, move, share or delete any document.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -488,6 +488,17 @@ export async function callTool(
     if (content.length > MAX_CONTENT_CHARS) {
       return failure(
         `The content is too long for one document (${content.length} characters, at most ${MAX_CONTENT_CHARS}).`,
+      );
+    }
+    /*
+     * Sous un parent, le document est aussitôt visible de ceux qui ont accès au parent : la personne
+     * doit en avoir lu tout le contenu sur la carte de validation, qui coupe au-delà de
+     * `APPROVAL_PREVIEW_CHARS`. Au premier niveau, Docs le crée en accès restreint (seule la personne
+     * l'ouvre, `link_reach` restreint par défaut) : elle le relit dans Docs avant de le partager.
+     */
+    if (parentId && content.length > APPROVAL_PREVIEW_CHARS) {
+      return failure(
+        `Under a parent document, the content must fit on the approval card the person reads: at most ${APPROVAL_PREVIEW_CHARS} characters, and this one has ${content.length}. Nothing was created. Create it at the top level instead, where only the person can open it until they share it, or shorten it.`,
       );
     }
 

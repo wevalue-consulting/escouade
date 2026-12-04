@@ -100,14 +100,14 @@ const MUTANTS: Mutant[] = [
   {
     name: "decideAction ne consulte plus la règle",
     file: POLICY,
-    from: "  if (always) return always;",
-    to: "",
+    from: "  if (always) {",
+    to: "  if (false) {",
   },
   {
     name: "une règle qui autorise passe avant la règle",
     file: POLICY,
-    from: "  if (always) return always;",
-    to: "  if (always && !matched) return always;",
+    from: "  if (always) {",
+    to: "  if (always && !matched) {",
   },
   {
     name: "un outil déclaré en lecture échappe à la règle",
