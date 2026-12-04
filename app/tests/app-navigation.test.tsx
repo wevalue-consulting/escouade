@@ -289,9 +289,10 @@ test("in the personal edition the menu opens OpenBot for Business instead of Adm
   const entry = within(menu).getByRole("menuitem", {
     name: "OpenBot for Business",
   });
-  // As wide as the links beside it, and marked with OpenBot's own logo.
+  // As wide as the links beside it, and marked with the product's logo (Escouade's: a night-blue
+  // square with a mint dot, see components/layout/escouade-logo.tsx).
   expect(entry.className).toContain("w-full");
-  expect(entry.querySelector("svg image")).toBeTruthy();
+  expect(entry.querySelector('svg circle[fill="#00e99d"]')).toBeTruthy();
   await user.click(entry);
   const dialog = await view.findByRole("dialog");
   expect(

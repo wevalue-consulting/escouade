@@ -11,34 +11,34 @@ export const NOTICE_TAG = "openbot-recorder-notice";
 export const NOTICE_TOKENS = {
   light: {
     "--background": "#ffffff",
-    "--foreground": "#141428",
+    "--foreground": "#0e2c3f",
     "--card": "#ffffff",
-    "--card-foreground": "#141428",
-    "--border": "#dcdce6",
-    "--primary": "#000091",
+    "--card-foreground": "#0e2c3f",
+    "--border": "#dfe4ea",
+    "--primary": "#6450fb",
     "--primary-foreground": "#ffffff",
-    "--secondary": "#f6f6f6",
-    "--muted-foreground": "#3d3d55",
-    "--destructive": "#ce0500",
-    "--ring": "#0a76f6",
+    "--secondary": "#f4f6f8",
+    "--muted-foreground": "#4d5d77",
+    "--destructive": "#a33a08",
+    "--ring": "#5a45f5",
   },
   dark: {
-    "--background": "#10101c",
-    "--foreground": "#ececf6",
-    "--card": "#181826",
-    "--card-foreground": "#ececf6",
-    "--border": "#2e2e44",
-    "--primary": "#000091",
+    "--background": "#0a1b27",
+    "--foreground": "#e6edf3",
+    "--card": "#122a3b",
+    "--card-foreground": "#e6edf3",
+    "--border": "#28465f",
+    "--primary": "#6b58ff",
     "--primary-foreground": "#ffffff",
-    "--secondary": "#16161f",
-    "--muted-foreground": "#c4c4d8",
-    "--destructive": "#ff7b7b",
-    "--ring": "#78a9ff",
+    "--secondary": "#0e2433",
+    "--muted-foreground": "#a9b8c8",
+    "--destructive": "#ffb08e",
+    "--ring": "#aa9fff",
   },
 } as const;
 
-// Escouade : angles droits, comme le thème de l'app (docs/maquettes).
-export const RADIUS = "0rem";
+// Escouade : les coins arrondis du thème de l'app (--radius), ceux du site escouade-site.
+export const RADIUS = "0.875rem";
 
 type Choice = "stop" | "restart" | "continue";
 
@@ -92,7 +92,7 @@ button {
 }
 button:focus-visible { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent); }
 button.primary { background: var(--primary); color: var(--primary-foreground); }
-button.primary:hover { background: color-mix(in oklch, var(--primary) 80%, transparent); }
+button.primary:hover { background: color-mix(in oklch, var(--primary) 80%, #000); }
 button.ghost { background: transparent; color: var(--foreground); }
 button.ghost:hover { background: var(--border); }
 `;

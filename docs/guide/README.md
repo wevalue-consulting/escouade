@@ -32,8 +32,9 @@ Escouade est en cours de construction. Chaque page signale ce qui est **disponib
 
 Points d'attention à ce stade :
 
-- **L'interface est en français**, aux couleurs et avec les libellés des
-  [maquettes](../maquettes/README.md). Les libellés cités dans ce guide sont ceux de l'écran.
+- **L'interface est en français**, aux couleurs du site de présentation
+  (escouade.wevalue.consulting) et avec les libellés des [maquettes](../maquettes/README.md). Les
+  libellés cités dans ce guide sont ceux de l'écran.
   Quelques messages d'erreur venus du serveur sont encore en anglais.
 - **Les conversations sont conservées dans la base de l'administration** (`THREAD_STORE=postgres`,
   par défaut) : le serveur démarre sans aucun service CopilotKit.
