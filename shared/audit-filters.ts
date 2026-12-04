@@ -83,6 +83,11 @@ export type AuditFilters = {
   from?: string;
   /** Before this moment, ISO 8601. */
   to?: string;
+  /**
+   * Escouade (#83) : une chaîne, tout ce qu'une demande de l'agent a déclenché (consultations,
+   * relais, actions, validations). Un identifiant, que l'écran pose depuis une entrée du registre.
+   */
+  chaine?: string;
 };
 
 /** The filters in the order a chip row and a reading list them. */
@@ -98,6 +103,7 @@ export const AUDIT_FILTER_KEYS = [
   "rule",
   "from",
   "to",
+  "chaine",
 ] as const satisfies readonly (keyof AuditFilters)[];
 
 export type AuditFilterKey = (typeof AUDIT_FILTER_KEYS)[number];

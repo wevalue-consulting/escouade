@@ -38,6 +38,7 @@ import {
   OUTSIDE_CONTENT_INHERITED,
 } from "../approvals/outside-content";
 import { currentApprovalContext } from "../approvals/types";
+import { chaineCourante, chaineDesProps } from "./chaine";
 import type { AuditInitiator } from "../audit";
 import type { ProductSurface } from "../telemetry/product";
 import { REFUSAL_MARKER } from "../plugins/tools";
@@ -182,6 +183,8 @@ export function createSubagents(options: {
           const inherited =
             parentContext === undefined || hasReadOutsideContent(parentContext);
           const threadId = await subagentThreadId(parent.threadId, toolCallId);
+          const chaine =
+            chaineDesProps(parentContext?.forwardedProps) ?? chaineCourante();
           const runId = crypto.randomUUID();
           let agent: AbstractAgent | undefined;
           const runTurn = createTurnRunner({
@@ -218,6 +221,8 @@ export function createSubagents(options: {
               },
               initiator: parent.initiator,
               depth: (parent.depth ?? 0) + 1,
+              // Escouade (#83) : la consultation porte la chaîne de la demande qui la lance.
+              ...(chaine ? { chain: chaine } : {}),
               ...(execution?.signal ? { signal: execution.signal } : {}),
             });
             return answer({

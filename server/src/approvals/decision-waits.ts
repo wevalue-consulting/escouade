@@ -28,6 +28,7 @@ import {
   type DecisionToolName,
   isDecisionTool,
 } from "@openbot/shared/decision-tools";
+import { chaineDesProps } from "@openbot/shared/chaine";
 import { eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { intelligenceChannelMappings } from "../db/schema/core";
@@ -53,6 +54,11 @@ export type DecisionPayload = {
   toolName: DecisionToolName;
   /** The card's own title, what the person is asked. */
   title: string | null;
+  /**
+   * Escouade (#83) : la chaîne de la demande qui a posé la carte, pour que la relance du navigateur
+   * qui y répond la reprenne (`lireChaineDeReprise` dans `chaine-reprise.ts`).
+   */
+  chaine?: string;
 };
 
 /** One call a run left waiting on its card. */
@@ -139,6 +145,7 @@ export function createDecisionWaits(database: Database) {
       runId: string;
       botId: string;
       calls: WaitingDecision[];
+      chaine?: string;
     }): Promise<void> {
       if (input.calls.length === 0) return;
       const [conversation] = await database
@@ -166,6 +173,7 @@ export function createDecisionWaits(database: Database) {
               toolCallId: call.toolCallId,
               toolName: call.toolName,
               title: call.title,
+              ...(input.chaine ? { chaine: input.chaine } : {}),
             } satisfies DecisionPayload,
           })),
         )
@@ -247,8 +255,16 @@ export function watchDecisionWaits<Request extends RunRequest, Events>(
         );
         const botId = request.agent.agentId;
         if (calls.length === 0 || !botId) return;
+        // La chaîne que la porte d'admission a posée sur ce tour, jamais une du navigateur.
+        const chaine = chaineDesProps(request.input.forwardedProps);
         void waits
-          .opened({ threadId, runId: request.input.runId, botId, calls })
+          .opened({
+            threadId,
+            runId: request.input.runId,
+            botId,
+            calls,
+            ...(chaine ? { chaine } : {}),
+          })
           .catch(logFailure("opened", threadId));
       },
     };

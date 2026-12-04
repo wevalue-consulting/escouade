@@ -22,6 +22,7 @@ import {
   RULE_REFUSAL_EVENT_TYPES,
 } from "@openbot/shared/audit-filters";
 import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { estUneChaine } from "./agents/chaine";
 import { auditEvents } from "./db/schema";
 
 /** Every row about one action a Bot took on a computer, its own or a folder on the person's. */
@@ -196,4 +197,16 @@ export function ruleCondition(value: string | undefined) {
     inArray(auditEvents.eventType, [...RULE_REFUSAL_EVENT_TYPES]),
     sql`${auditEvents.payload} -> 'decision' ->> 'rule' = ${value}`,
   );
+}
+
+/**
+ * Escouade (#83) : les entrées d'une chaîne, par le `payload.chaine` que chaque entrée écrite
+ * pendant une demande porte (`dansLaChaine` dans `audit.ts`). Sans index propre, comme les filtres
+ * ci-dessus : un index ne viendra que si une mesure le demande. Une valeur qui n'est pas une chaîne
+ * ne trouve rien, plutôt que tout le registre.
+ */
+export function chaineCondition(value: string | undefined) {
+  if (value === undefined || value.trim() === "") return undefined;
+  if (!estUneChaine(value.trim())) return NOTHING;
+  return sql`${payloadText("chaine")} = ${value.trim()}`;
 }

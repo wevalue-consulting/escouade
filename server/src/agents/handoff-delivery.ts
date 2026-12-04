@@ -19,7 +19,11 @@ import {
 } from "@ag-ui/client";
 import { answeredBy, answerMessageId } from "@openbot/shared/handoff-markers";
 import { keepLease } from "@openbot/toolkit/lease";
-import type { ThreadLock, TurnAdmission } from "@openbot/toolkit/ports";
+import {
+  admittedTurn,
+  type ThreadLock,
+  type TurnAdmission,
+} from "@openbot/toolkit/ports";
 import {
   observeDetachedRun,
   type PlatformRun,
@@ -28,6 +32,7 @@ import {
 import { from, type Observable } from "rxjs";
 import type { AuditInitiator } from "../audit";
 import { LOCAL_THREAD_LOCK_TTL_SECONDS } from "../runtime/local-thread-platform";
+import { CHAINE_PROP } from "./chaine";
 import type { HandoffDelivery, HandoffWork } from "./handoff-runner";
 import { textOf } from "./message-text";
 
@@ -228,19 +233,26 @@ export function createHandoffDelivery(options: {
        * and from any other through the watcher. The runner's check before claiming is not enough on
        * its own, because a hop runs for minutes.
        */
-      const paused = await admission({
-        ownerUserId: work.actorId,
-        agentId: work.toBotId,
-        threadId: work.answerIn ?? undefined,
-        /*
-         * Escouade (#69) : un pas qui revient dans la conversation de la personne (`answerIn`) achève
-         * un tour déjà admis, sans le recommencer. C'est la réponse du collègue IA interrogé, déjà
-         * payée et dite sans modèle, ou l'avis qu'il n'a pas répondu. Le budget de jetons ne le coupe
-         * pas : refusé, ce pas serait perdu pour de bon, et la personne n'en saurait rien. Un pas
-         * vers l'avant, lui, lance le tour d'un autre collègue IA, et le budget le contrôle.
-         */
-        ...(work.answerIn ? { continuing: true } : {}),
-      });
+      const admis = admittedTurn(
+        await admission({
+          ownerUserId: work.actorId,
+          agentId: work.toBotId,
+          threadId: work.answerIn ?? undefined,
+          /*
+           * Escouade (#69) : un pas qui revient dans la conversation de la personne (`answerIn`) achève
+           * un tour déjà admis, sans le recommencer. C'est la réponse du collègue IA interrogé, déjà
+           * payée et dite sans modèle, ou l'avis qu'il n'a pas répondu. Le budget de jetons ne le coupe
+           * pas : refusé, ce pas serait perdu pour de bon, et la personne n'en saurait rien. Un pas
+           * vers l'avant, lui, lance le tour d'un autre collègue IA, et le budget le contrôle.
+           */
+          ...(work.answerIn ? { continuing: true } : {}),
+          // Escouade (#83) : le relais garde la chaîne de la demande qui l'a lancé.
+          ...(work.chaine ? { chain: work.chaine } : {}),
+        }),
+        work.chaine,
+      );
+      const paused = admis.signal;
+      const chaine = admis.chain;
       /*
        * An answer going home is said, not generated. The Bot that was asked has already answered;
        * what is left is putting its words in the person's conversation under its name, which needs
@@ -554,7 +566,11 @@ export function createHandoffDelivery(options: {
                    * gone. It is what stops the addressed Bot handing the work on for ever, and it is
                    * signed, so the Bot cannot edit its own depth on the way past.
                    */
-                  forwardedProps: { openbotRun: assertion },
+                  forwardedProps: {
+                    openbotRun: assertion,
+                    // Escouade (#83) : la chaîne du relais, posée par le serveur, que ses appels lisent.
+                    ...(chaine ? { [CHAINE_PROP]: chaine } : {}),
+                  },
                 },
                 work,
               ),

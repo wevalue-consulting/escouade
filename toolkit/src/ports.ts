@@ -27,7 +27,29 @@ export type TurnAdmission = (input: {
    * cours n'est pas coupé (#69).
    */
   continuing?: boolean;
-}) => Promise<AbortSignal>;
+  /**
+   * Escouade (#83) : la chaîne que ce tour porte déjà, quand il en hérite (une consultation, un
+   * relais, une reprise après validation). L'admission ne crée l'identifiant que s'il n'y en a pas.
+   */
+  chain?: string;
+}) => Promise<AbortSignal | AdmittedTurn>;
+
+/**
+ * Escouade (#83) : un tour admis, avec la chaîne de la demande à laquelle il appartient. Une
+ * admission qui ne rend qu'un signal (un faux de test) laisse au tour la chaîne qu'il portait.
+ */
+export type AdmittedTurn = { signal: AbortSignal; chain?: string };
+
+/** Le signal et la chaîne d'un tour admis, quelle que soit la forme que l'admission a rendue. */
+export function admittedTurn(
+  admitted: AbortSignal | AdmittedTurn,
+  carried?: string,
+): { signal: AbortSignal; chain?: string } {
+  if (admitted instanceof AbortSignal)
+    return { signal: admitted, ...(carried ? { chain: carried } : {}) };
+  const chain = admitted.chain ?? carried;
+  return { signal: admitted.signal, ...(chain ? { chain } : {}) };
+}
 
 /**
  * The display components a Bot can draw in a turn with no browser, so it can still answer with a

@@ -14,7 +14,7 @@ import {
   useInfiniteQuery,
   useQuery,
 } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { AskTheTrail, AuditAnswerNote } from "@/components/audit/ask-the-trail";
 import type { AuditEvent } from "@/components/audit/audit-cells";
 import {
@@ -159,9 +159,11 @@ const NO_LABELS: AuditFilterLabels = {
 export function AuditPage({
   ask = false,
   bot,
+  chaine,
   children,
   description = ADMIN_DESCRIPTION,
   onClearBot,
+  onClearChaine,
 }: {
   /**
    * Admin's Ask and its filter chips: questions in English, and the trail's own filters by app,
@@ -169,9 +171,13 @@ export function AuditPage({
    */
   ask?: boolean;
   bot?: string;
+  /** Escouade (#83) : une demande à suivre dès l'ouverture, en chip comme `bot`. */
+  chaine?: string;
   children?: ReactNode;
   description?: string;
   onClearBot?: () => void;
+  /** Escouade (#83) : retire `chaine` de l'adresse quand sa chip est retirée. */
+  onClearChaine?: () => void;
 } = {}) {
   const paths = useManagePaths();
   const [view, setView] = useState<string>(FILTERS[0].search);
@@ -181,7 +187,7 @@ export function AuditPage({
    * filter there is the chip, and taking it off takes it out of the address too.
    */
   const [chips, setChipState] = useState<ChipFilters>(() =>
-    ask && bot ? { bot } : {},
+    ask ? { ...(bot ? { bot } : {}), ...(chaine ? { chaine } : {}) } : {},
   );
   useEffect(() => {
     if (ask && bot)
@@ -189,10 +195,52 @@ export function AuditPage({
         current.bot === bot ? current : { ...current, bot },
       );
   }, [ask, bot]);
+  // Escouade (#83) : une demande nommée dans l'adresse, suivie aussi quand l'adresse change.
+  useEffect(() => {
+    if (ask && chaine)
+      setChipState((current) =>
+        current.chaine === chaine ? current : { ...current, chaine },
+      );
+  }, [ask, chaine]);
   const setChips = (next: ChipFilters) => {
     setChipState(next);
     if (bot && next.bot !== bot) onClearBot?.();
+    else if (chaine && next.chaine !== chaine) onClearChaine?.();
   };
+  /*
+   * Escouade (#83) : sous la décision d'une entrée, « Suivre cette demande » montre tout ce que la
+   * demande de l'agent a déclenché (consultations, relais, actions, validations), et rien d'autre.
+   */
+  const suivie = chips.chaine;
+  const rowAction = useCallback(
+    (event: AuditEvent) => {
+      const deLaLigne =
+        typeof event.payload?.chaine === "string"
+          ? event.payload.chaine
+          : undefined;
+      return (
+        <>
+          {whyFor(event)}
+          {deLaLigne && deLaLigne !== suivie ? (
+            <Button
+              className="text-muted-foreground"
+              onClick={() => {
+                setView(FILTERS[0].search);
+                setChipState({ chaine: deLaLigne });
+                if (bot) onClearBot?.();
+                else if (chaine) onClearChaine?.();
+              }}
+              size="xs"
+              variant="ghost"
+            >
+              {t("Suivre cette demande", "Follow this request")}
+            </Button>
+          ) : null}
+        </>
+      );
+    },
+    [suivie, bot, onClearBot, chaine, onClearChaine],
+  );
   const [answer, setAnswer] = useState<
     (AuditAnswer & { question: string }) | null
   >(null);
@@ -356,7 +404,7 @@ export function AuditPage({
               nameFor={nameFor}
               query={query}
               storedNames={edition !== "personal"}
-              {...(ask ? { rowAction: whyFor } : {})}
+              {...(ask ? { rowAction } : {})}
               toolbar={({ count, filters }) => (
                 <div className="flex shrink-0 flex-col gap-3 border-border border-b px-4 pb-3">
                   {/*

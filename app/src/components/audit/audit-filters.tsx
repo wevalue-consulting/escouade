@@ -259,6 +259,8 @@ export function chipText(
       return `${t("Après : ", "After: ")}${dateWords(filters.from as string)}`;
     case "to":
       return `${t("Avant : ", "Before: ")}${dateWords(filters.to as string)}`;
+    case "chaine":
+      return `${t("Demande : ", "Request: ")}${(filters.chaine as string).slice(0, 8)}`;
   }
 }
 
@@ -424,6 +426,7 @@ function FilterOptions({
         : loading;
     case "from":
     case "to":
+    case "chaine":
       return null;
   }
 }
@@ -441,6 +444,7 @@ const FILTER_TITLES: Record<ChipKey, string> = {
   rule: t("Règle", "Rule"),
   from: t("Après", "After"),
   to: t("Avant", "Before"),
+  chaine: t("Demande", "Request"),
 };
 
 /** The menu a chip opens: change what it holds, or take it off. */
@@ -482,7 +486,12 @@ function Chip({
       className="inline-flex items-center rounded-lg bg-secondary text-secondary-foreground"
       data-audit-chip={filterKey}
     >
-      {filterKey === "from" || filterKey === "to" ? (
+      {filterKey === "chaine" ? (
+        // Rien à choisir : la demande suivie se retire, ou se remplace depuis une autre entrée.
+        <span className="px-2.5 text-sm" title={filters.chaine}>
+          {text}
+        </span>
+      ) : filterKey === "from" || filterKey === "to" ? (
         <DateFilter
           filterKey={filterKey}
           filters={filters}
@@ -603,7 +612,12 @@ export function AuditFilterChips({
     return Array.isArray(value) ? value.length > 0 : Boolean(value);
   });
   const addable = (Object.keys(FILTER_TITLES) as ChipKey[]).filter(
-    (key) => !present.includes(key) && key !== "from" && key !== "to",
+    // Une chaîne se pose depuis une entrée du registre (« Suivre cette demande »), pas d'un menu.
+    (key) =>
+      !present.includes(key) &&
+      key !== "from" &&
+      key !== "to" &&
+      key !== "chaine",
   );
   return (
     <>

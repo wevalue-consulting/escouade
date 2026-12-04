@@ -424,6 +424,30 @@ Les pages d'apprentissage ne sont pas concernées.
 **Disponible.** **Administration → Registre** liste ce qui a été permis, refusé ou a échoué, avec pour chaque
 refus la règle en cause. Le registre s'exporte en JSON ou en CSV, avec les mêmes filtres que la liste.
 
+### Suivre une demande dans le registre
+
+**Disponible.** Chaque demande faite à un collègue IA ouvre une **chaîne** : un identifiant que
+portent toutes les entrées du registre qu'elle produit (`chaine` dans le `payload`). Sous la décision
+d'une entrée, **Suivre cette demande** filtre le registre sur sa chaîne. La liste montre alors ce
+que la demande a déclenché, et rien d'autre :
+
+- les consultations (`run_subagent`) et leurs actions ;
+- les relais vers un autre collègue IA (`message_bot`), jusqu'au retour de sa réponse ;
+- les actions, et les validations : l'avis des règles, la décision de la personne, l'action validée
+  puis la reprise de la conversation ;
+- la relance depuis le navigateur qui répond à une carte.
+
+L'adresse `/admin/audit?chaine=<identifiant>` ouvre directement ce filtre, et l'export le reprend.
+L'identifiant ne dépend pas de la télémétrie produit, coupée dans Escouade.
+
+Une routine, un point de suivi, une tâche, une conversation de groupe et un suivi programmé
+(`schedule_follow_up`) ouvrent chacun leur propre chaîne quand ils tournent. Programmer un suivi
+reste, lui, dans la chaîne de la demande.
+
+Le serveur seul écrit la chaîne : il retire celle qu'un navigateur enverrait. Une relance ne reprend
+la chaîne d'une demande de validation que si cette demande est à la même personne et dans la même
+conversation. Le filtre lit le `payload` sans index propre, comme les autres filtres du registre.
+
 ## Brancher Grist (et d'autres serveurs MCP internes)
 
 **Disponible en test.** Un collègue IA utilise Grist par un serveur MCP. Les serveurs MCP internes

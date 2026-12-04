@@ -14,6 +14,15 @@ import type { Context, MiddlewareHandler } from "hono";
 import { recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import { poursuitUnTour, refusDeConsommation } from "../consommation/budget";
+import { isDecisionTool } from "@openbot/shared/decision-tools";
+import {
+  CHAINE_PROP,
+  lecteurDeReprise,
+  ouvrirChaine,
+  propsAvecChaine,
+  REPRISE_PROP,
+  sansChaine,
+} from "../agents/chaine";
 import { agents } from "../db/schema";
 import { type Capability, capabilityRefusal } from "./capabilities";
 import { builtInModelFor, enterpriseControls } from "./controls";
@@ -131,6 +140,127 @@ function matches(rule: Rule, method: string, path: string) {
   return methods.includes(method) && rule.path.test(path);
 }
 
+/**
+ * Escouade (#83) : la chaîne d'un run lancé depuis le navigateur, posée dans ses `forwardedProps`.
+ *
+ * Par {@link ouvrirChaine}, la fonction que la porte des tours sans navigateur appelle aussi. Une
+ * chaîne envoyée par le navigateur est retirée sans être lue. Le run garde la chaîne d'une demande
+ * de validation seulement quand il la reprend : celle que le navigateur nomme (`REPRISE_PROP`), ou
+ * la carte à laquelle ses derniers messages répondent. Le lecteur vérifie que la demande est à
+ * cette personne et dans cette conversation (`approvals/chaine-reprise.ts`).
+ */
+export async function poserLaChaine(
+  context: Ctx,
+  personneId: string | undefined,
+): Promise<void> {
+  const raw = context.req.raw;
+  let corps: unknown;
+  try {
+    corps = await raw.clone().json();
+  } catch {
+    // Pas du JSON : le runtime refusera ce run de lui-même.
+    return;
+  }
+  if (!corps || typeof corps !== "object" || Array.isArray(corps)) return;
+  const requete = corps as Record<string, unknown>;
+  const threadId =
+    typeof requete.threadId === "string" ? requete.threadId : undefined;
+  const reprise = repriseDemandee(requete);
+  const lire = lecteurDeReprise();
+  let portee: string | undefined;
+  if (lire && personneId && threadId && reprise) {
+    try {
+      portee = await lire({ personneId, threadId, reprise });
+    } catch (error) {
+      // Une reprise illisible ouvre une chaîne : le run n'en est pas refusé.
+      console.error(
+        JSON.stringify({
+          type: "chaine-reprise-illisible",
+          error: String(error),
+        }),
+      );
+    }
+  }
+  const forwardedProps = propsAvecChaine(
+    requete.forwardedProps,
+    ouvrirChaine(portee),
+  );
+  remplacerLeCorps(context, { ...requete, forwardedProps });
+}
+
+/**
+ * Escouade (#83) : une suggestion ne tient aucun outil et n'écrit rien au registre, mais la règle
+ * reste la même : une chaîne écrite par le navigateur n'est jamais lue. Elle est retirée.
+ */
+export async function retirerLaChaine(context: Ctx): Promise<void> {
+  let corps: unknown;
+  try {
+    corps = await context.req.raw.clone().json();
+  } catch {
+    return;
+  }
+  if (!corps || typeof corps !== "object" || Array.isArray(corps)) return;
+  const requete = corps as Record<string, unknown>;
+  const props = requete.forwardedProps;
+  if (
+    !props ||
+    typeof props !== "object" ||
+    Array.isArray(props) ||
+    (!Object.hasOwn(props, CHAINE_PROP) && !Object.hasOwn(props, REPRISE_PROP))
+  )
+    return;
+  remplacerLeCorps(context, { ...requete, forwardedProps: sansChaine(props) });
+}
+
+/** La requête du run avec ce corps, que le runtime lit ensuite (`c.req.raw`). */
+function remplacerLeCorps(context: Ctx, corps: Record<string, unknown>): void {
+  const raw = context.req.raw;
+  const headers = new Headers(raw.headers);
+  headers.delete("content-length");
+  context.req.raw = new Request(raw.url, {
+    method: raw.method,
+    headers,
+    body: JSON.stringify(corps),
+    signal: raw.signal,
+  });
+}
+
+/**
+ * La demande que ce run dit reprendre : celle que le navigateur nomme, sinon la carte de décision à
+ * laquelle répondent les derniers messages du run, quand rien n'a été dit depuis.
+ */
+function repriseDemandee(requete: Record<string, unknown>): string | undefined {
+  const props = requete.forwardedProps;
+  const nommee =
+    props && typeof props === "object" && !Array.isArray(props)
+      ? (props as Record<string, unknown>)[REPRISE_PROP]
+      : undefined;
+  if (typeof nommee === "string" && nommee) return nommee;
+  const messages = Array.isArray(requete.messages) ? requete.messages : [];
+  const dernier = messages.at(-1) as
+    | { role?: unknown; toolCallId?: unknown }
+    | undefined;
+  if (dernier?.role !== "tool" || typeof dernier.toolCallId !== "string")
+    return undefined;
+  const appel = dernier.toolCallId;
+  const pourUneCarte = messages.some(
+    (message) =>
+      (message as { role?: unknown }).role === "assistant" &&
+      Array.isArray((message as { toolCalls?: unknown }).toolCalls) &&
+      (
+        message as {
+          toolCalls: { id?: unknown; function?: { name?: unknown } }[];
+        }
+      ).toolCalls.some(
+        (call) =>
+          call.id === appel &&
+          typeof call.function?.name === "string" &&
+          isDecisionTool(call.function.name),
+      ),
+  );
+  return pourUneCarte ? appel : undefined;
+}
+
 /** The serving model a run's stream names, if it names one: `"model":"..."` in any event. */
 const MODEL_IN_STREAM = /"model"\s*:\s*"([^"]{1,200})"/;
 
@@ -162,7 +292,21 @@ export function createEnterpriseGate(
             ),
           )
       : undefined;
-    if (!controls || !rule) return next();
+    if (!controls || !rule) {
+      /*
+       * Escouade (#83) : sans contrôles d'entreprise, la porte laisse passer le run, mais pose quand
+       * même sa chaîne. La personne n'est lue que pour vérifier une reprise ; non identifiée, le
+       * runtime refusera le run de lui-même, et la chaîne posée reste neuve.
+       */
+      if (run?.action === "run") {
+        let personneId: string | undefined;
+        await requireUser(context, async () => {
+          personneId = context.var.actor?.id;
+        });
+        await poserLaChaine(context, personneId);
+      } else if (run?.action === "suggest") await retirerLaChaine(context);
+      return next();
+    }
 
     let refused: Response | undefined;
     const authenticated = await requireUser(context, async () => {
@@ -214,6 +358,10 @@ export function createEnterpriseGate(
     if (authenticated instanceof Response) return authenticated;
     if (refused) return refused;
 
+    // Escouade (#83) : la chaîne du run, une fois la personne admise.
+    if (run?.action === "run")
+      await poserLaChaine(context, context.var.actor.id);
+    else if (run?.action === "suggest") await retirerLaChaine(context);
     // A suggestion runs the model as a run does, so the allowlist governs it the same way.
     if ((run?.action === "run" || run?.action === "suggest") && run.agentId)
       return governRun(context, next, run.agentId);

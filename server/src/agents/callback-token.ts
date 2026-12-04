@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { type AuditInitiator, PERSON_INITIATOR } from "../audit";
 import { sign, verify } from "../auth/signed-value";
+import { estUneChaine } from "./chaine";
 
 /**
  * What an agent presents when it calls a tool back, and on whose behalf.
@@ -116,6 +117,12 @@ export type RunAssertion = {
   initiator?: AuditInitiator;
   /** The durable handoff claim under which a remote delivery may coordinate further work. */
   handoff?: { key: string; owner: string };
+  /**
+   * Escouade (#83) : la chaîne de la demande que ce tour sert, signée à côté de `depth` pour les
+   * mêmes raisons : elle traverse les processus avec le tour, et un collègue IA ne peut pas la
+   * modifier. Absente sur une assertion d'avant, qui se lit encore.
+   */
+  chaine?: string;
 };
 
 type SignedRun = RunAssertion & { exp: number };
@@ -204,6 +211,8 @@ export function readRunAssertion(
       // minted before this existed carries none, and a person is what those runs were.
       initiator: readInitiator(payload.initiator),
       ...(payload.handoff ? { handoff: payload.handoff } : {}),
+      // Une chaîne mal formée n'est pas une chaîne : le tour en ouvrira une, comme sans assertion.
+      ...(estUneChaine(payload.chaine) ? { chaine: payload.chaine } : {}),
     };
   } catch {
     return null;

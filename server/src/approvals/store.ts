@@ -1,4 +1,5 @@
 import { and, desc, eq, isNull, notExists, sql } from "drizzle-orm";
+import { estUneChaine } from "../agents/chaine";
 import { createAuditStore, recordAuditEvent } from "../audit";
 import type { Database } from "../db/client";
 import {
@@ -242,6 +243,8 @@ export function createApprovalStore(database: Database): ApprovalStore {
             tool: request.action.toolRef,
             scope: request.action.scope,
             ...targetSubject(request.action.target),
+            // Escouade (#83) : la décision reste dans la chaîne de la demande qui l'a demandée.
+            ...chaineDe(request.action),
           },
         });
         /*
@@ -250,7 +253,13 @@ export function createApprovalStore(database: Database): ApprovalStore {
          * nothing, or, from the code that asked, as allowed, and the Blocked view never showed it.
          */
         if (decision === "deny" && request.action.declined)
-          await recordAuditEvent(trail, request.action.declined);
+          await recordAuditEvent(trail, {
+            ...request.action.declined,
+            payload: {
+              ...request.action.declined.payload,
+              ...chaineDe(request.action),
+            },
+          });
         await tx
           .insert(workItems)
           .values({
@@ -776,6 +785,7 @@ function createPolicyStore(database: Database): ApprovalPolicyStore {
             bot: request.action.botId,
             tool: request.action.toolRef,
             reason,
+            ...chaineDe(request.action),
           },
         });
       }
@@ -858,4 +868,9 @@ function createPolicyStore(database: Database): ApprovalPolicyStore {
       });
     },
   };
+}
+
+/** Escouade (#83) : la chaîne gardée avec une demande, pour le `payload` d'une entrée du registre. */
+function chaineDe(action: { chaine?: unknown }): { chaine?: string } {
+  return estUneChaine(action.chaine) ? { chaine: action.chaine } : {};
 }
