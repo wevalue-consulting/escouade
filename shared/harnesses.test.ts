@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import {
+  FORK_HARNESS_IMAGES,
   HARNESSES,
+  offeredOnThisFork,
   starterSubtitle,
   WEB_HARNESSES,
   withCurrentFrameworkNames,
@@ -151,4 +155,20 @@ test("reads a subtitle OpenBot wrote under earlier names the way it writes it no
   ]) {
     expect(withCurrentFrameworkNames(title)).toBe(title);
   }
+});
+
+// Escouade : la liste des images que le fork construit suit les dossiers du dépôt, dans les deux sens.
+// Un dossier remis sans être ajouté, ou ajouté sans dossier, fait échouer ce test.
+test("FORK_HARNESS_IMAGES names exactly the harness folders still in the repo", () => {
+  const root = join(import.meta.dir, "..");
+  const present = HARNESSES.flatMap(({ image }) =>
+    image !== null && existsSync(join(root, image)) ? [image] : [],
+  );
+  expect([...FORK_HARNESS_IMAGES].sort()).toEqual(present.sort());
+});
+
+test("on this fork the creation form offers only what has an image, and the agent you already run", () => {
+  expect(WEB_HARNESSES.filter(offeredOnThisFork).map((h) => h.id)).toEqual([
+    "byo-url",
+  ]);
 });

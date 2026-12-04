@@ -14,7 +14,7 @@ import {
   IconTerminal2,
 } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import * as React from "react";
 import {
   PageEmpty,
@@ -59,6 +59,12 @@ import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/settings/this-computer")({
+  // Escouade : hors de l'application de bureau, la page n'a rien à montrer (le menu des réglages
+  // ne la propose déjà pas). Une adresse tapée ou un ancien lien ramène aux réglages.
+  beforeLoad: () => {
+    if (desktopShell() === null)
+      throw redirect({ to: "/settings", replace: true });
+  },
   component: ComputerPage,
 });
 

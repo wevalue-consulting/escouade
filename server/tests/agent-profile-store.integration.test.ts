@@ -29,6 +29,7 @@ import {
   channels,
   deploymentPackages,
   intelligenceChannelMappings,
+  userRoles,
   users,
 } from "../src/db/schema";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
@@ -251,7 +252,11 @@ async function agentRow(agentId: string): Promise<{
 
 describe("agent profile store integration", () => {
   test("editing a duplicate replaces its copied standing instructions", async () => {
-    const owner = await createUser();
+    // Escouade : un collègue IA externe ne part que si son propriétaire est administrateur.
+    const owner = await createUser("admin");
+    await database
+      .insert(userRoles)
+      .values({ userId: owner.id, role: "admin" });
     const source = await createProfileFixture({ owner });
     await database
       .update(agents)

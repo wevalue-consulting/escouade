@@ -61,7 +61,8 @@ personne.
 ## Vérifier
 
 Les flux sortants connus d'un déploiement sont listés dans le [guide du RSSI](guide/rssi.md), avec
-la variable qui ouvre chacun, et les deux qui échappent encore à la règle (collègues IA à une
-adresse externe, conversations avec une clé sans `OPENAI_BASE_URL`). Pour le contrôler en pratique, filtrer le trafic sortant du serveur et
+la variable qui ouvre chacun, et celui qui échappe encore à la règle (conversations avec une clé
+sans `OPENAI_BASE_URL`). Un collègue IA à une adresse externe n'y échappe plus : seul un
+administrateur l'ouvre. Pour le contrôler en pratique, filtrer le trafic sortant du serveur et
 constater que seules les adresses d'Albert, de ProConnect, de ce que l'exploitant a ouvert et, jusqu'à
 son retrait, de CopilotKit Intelligence sont sollicitées.

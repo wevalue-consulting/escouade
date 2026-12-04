@@ -14,9 +14,8 @@ Règle : rien ne sort sans une variable que l'exploitant a écrite lui-même, ou
 d'un administrateur à l'écran quand la ligne le dit. Une variable vide compte comme absente. Le
 tableau donne, pour chaque flux connu, son état par défaut et ce qui l'ouvre ; les valeurs par
 défaut sont vérifiées par `server/tests/sovereign-defaults.test.ts` et les tests cités dans chaque
-ligne. Deux flux échappent encore à cette règle : les collègues IA à une adresse externe et les
-conversations envoyées avec une clé de modèle sans `OPENAI_BASE_URL` (voir leurs lignes et « À
-venir »).
+ligne. Un flux échappe encore à cette règle : les conversations envoyées avec une clé de modèle sans
+`OPENAI_BASE_URL` (voir sa ligne et « À venir »).
 
 | Flux | État |
 |---|---|
@@ -43,7 +42,7 @@ venir »).
 | Réception de mails par Amazon SES | **Fermée par défaut.** Ouverte seulement par `OPENBOT_INBOUND_EMAIL_DOMAIN` et `OPENBOT_INBOUND_EMAIL_SNS_TOPIC_ARNS` ; service d'Amazon Web Services, à laisser vide. |
 | Messages vers Slack, Teams, SMS | **Fermés par défaut.** Slack et Teams passent par OpenTag (`OPENTAG_SHARED_SECRET`, `OPENTAG_URL`), les SMS par Twilio (`TWILIO_*`). |
 | Export du registre vers un SIEM | **Fermé par défaut.** Vers le collecteur nommé dans `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` ou `OTEL_EXPORTER_OTLP_ENDPOINT`. |
-| Collègues IA à une adresse externe | **Ouvert à toute personne connectée, sans variable.** Une personne peut créer un collègue IA dont l'agent est à une adresse https publique de son choix (`server/src/agents/endpoint.ts`) ; ses conversations y partent. `AGENT_ENDPOINT_ALLOWED_HOSTS` n'ajoute que des hôtes privés et ne ferme rien. **Écart à la règle**, antérieur à Escouade : à soumettre à une variable de l'exploitant (« À venir »). |
+| Collègues IA à une adresse externe | **Sur décision d'un administrateur.** Seul un administrateur crée, duplique, repointe ou essaie un collègue IA dont l'agent est à une adresse externe : toute adresse que le déploiement ne fait pas tourner lui-même, y compris un hôte privé nommé dans `AGENT_ENDPOINT_ALLOWED_HOSTS`. Ses conversations y partent, pour chaque personne à qui il le partage. Le serveur refuse toute autre personne, en français, et inscrit le refus au registre (`bot.external_endpoint_refused`). Au lancement, un collègue IA externe ne part que si son propriétaire est administrateur **à ce moment**, ou s'il vient du paquet de l'exploitant ; sinon il est refusé à chaque lancement, et chaque tentative est inscrite (`attempted: "run"`). Le registre garde l'adresse sans identifiants ni chaîne de requête, pour un refus comme pour une création ou une modification (`bot.created`, `bot.updated`). En mode mono-utilisateur (`OPENBOT_SINGLE_USER`), la seule personne est administrateur. Aucune variable ne rouvre ce flux aux autres personnes. Règle : `server/src/agents/external-endpoint.ts` ; tests : `server/tests/external-bots.integration.test.ts`. |
 | Fournisseurs d'identité SAML ou OIDC enregistrés | **Sur décision d'un administrateur** (routes `/api/auth/sso/*`, réservées aux administrateurs) : le serveur échange alors avec le fournisseur enregistré à chaque connexion par lui. Rien n'est enregistré par défaut. |
 | Navigation des collègues IA | Les navigateurs des postes sortent selon la politique réseau du déploiement (voir `docs/configuration.md`, « Flux sortants des postes »), sous les règles d'action et l'audit. |
 | CopilotKit Intelligence | Vers l'instance nommée dans `INTELLIGENCE_API_URL`, tant que son retrait n'est pas livré (voir le plan de retrait). |
@@ -136,8 +135,16 @@ venir »).
   n'est plus demandée à `api.openai.com`, mais les conversations y partiraient.
 - Les connecteurs déjà présents (**Administration → Connecteurs**) : un connecteur de recherche web
   dont le fournisseur n'est pas nommé est inerte ; le retirer s'il n'est pas voulu.
-- Les collègues IA dont l'agent est à une adresse externe, et les fournisseurs d'identité SAML ou
-  OIDC enregistrés.
+- Les fournisseurs d'identité SAML ou OIDC enregistrés.
+- Les collègues IA dont l'agent est à une adresse externe : chacun doit appartenir à un
+  administrateur. Ceux qu'une autre personne a créés avant cette règle, ou qu'un import a écrits
+  directement en base, restent en base mais **sont refusés à chaque lancement** : la personne lit
+  « … ne peut pas être lancé : son adresse est externe… » et le registre note la tentative
+  (`bot.external_endpoint_refused`, `attempted: "run"`). Aucune migration n'est nécessaire : la règle
+  lit le rôle du propriétaire à chaque chargement, et un administrateur qui perd son rôle voit les
+  siens refusés au lancement suivant. Pour en remettre un en service, un administrateur le recrée à
+  son nom avec la même adresse, puis le partage. Le registre, filtré sur
+  `bot.external_endpoint_refused`, montre chaque tentative refusée et le collègue IA en cause.
 - Pour Microsoft 365 : l'inscription Entra (locataire unique, permissions déléguées seules, pas de
   `Mail.Send`), la date d'expiration du secret, et `MICROSOFT_365_TENANT_ID`.
 
@@ -145,8 +152,6 @@ venir »).
 
 - Refus au démarrage d'une clé de modèle posée sans `OPENAI_BASE_URL` : aujourd'hui la liste des
   modèles n'est plus demandée à OpenAI, mais les conversations y partiraient.
-- Collègues IA à une adresse externe : fermés par défaut, ouverts par une variable de l'exploitant
-  qui nomme les hôtes admis.
 - Connecteur de messagerie hébergé dans le déploiement (IMAP/SMTP, Exchange), envoi soumis à
   validation, refus de tout destinataire extérieur à l'organisation. Microsoft 365 (Exchange Online)
   est disponible en test, sans envoi.

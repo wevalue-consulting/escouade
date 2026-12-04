@@ -16,6 +16,7 @@ import {
   channelMemberships,
   channels,
   intelligenceChannelMappings,
+  userRoles,
   users,
 } from "../src/db/schema";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
@@ -72,6 +73,9 @@ async function createUser(role: AgentActor["role"] = "user") {
     email: `${id}@example.test`,
     name: "Runtime Agents Test User",
   });
+  // Escouade : le rôle est lu en base au lancement d'un collègue IA externe.
+  if (role === "admin")
+    await database.insert(userRoles).values({ userId: id, role });
   createdUserIds.push(id);
   return { id, role } satisfies AgentActor;
 }
@@ -164,7 +168,8 @@ describe("runtime agent loading", () => {
   });
 
   test("resolves vault auth headers for a Mastra endpoint that names a credential", async () => {
-    const owner = await createUser();
+    // Escouade : un collègue IA externe ne part que si son propriétaire est administrateur.
+    const owner = await createUser("admin");
     const profile = await createCoworker(owner, { name: "Research Mastra" });
     const vaultReads: string[] = [];
     const credentialId = `credential-${randomUUID()}`;
@@ -390,7 +395,8 @@ describe("runtime agent loading", () => {
    * on, whatever its subtitle says, and an edit that does not send it keeps it.
    */
   test("tells an agent somebody runs the framework they named, after an edit too", async () => {
-    const owner = await createUser();
+    // Escouade : un collègue IA externe ne part que si son propriétaire est administrateur.
+    const owner = await createUser("admin");
     const profile = await profileStore.create(owner, {
       name: "Research",
       title: "Finance Operations",

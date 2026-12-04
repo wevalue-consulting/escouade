@@ -39,6 +39,10 @@ validation, et il sourit quand il a fini.
 **Disponible.** **Collègues IA**, puis le bouton de création : choisissez sa tête parmi 24, donnez-lui
 un nom et décrivez ce qu'il fait.
 
+Le bouton **Connecter un agent externe**, qui relie le collègue IA à un agent hébergé ailleurs, n'est
+proposé qu'aux administrateurs : ses conversations partiraient hors d'Escouade. Un collègue IA externe
+qu'un administrateur a partagé avec vous s'utilise comme les autres.
+
 ## Voir ce qu'il fait
 
 **Disponible.** Chaque collègue IA travaille sur un poste isolé, avec un navigateur, des fichiers et
@@ -142,8 +146,12 @@ organisation.
 
 ## Langue
 
-**Disponible.** L'interface est en français. **Paramètres**, section **Apparence**, ligne **Langue**,
-permet de passer en anglais.
+**Disponible.** L'interface est en français, y compris les étapes refusées ou non faites dans la
+conversation, les refus par une règle de votre administration, la fréquence des tâches programmées
+et l'activité d'un collègue IA. Restent en anglais pour l'instant : l'intitulé de certaines actions
+dans le registre d'audit, le nom de certaines étapes dans la conversation (« Opened page », « Save a
+file », par exemple dans « Bloqué : … ») et les messages d'erreur rares du serveur. **Paramètres**, section
+**Apparence**, ligne **Langue**, permet de passer en anglais.
 
 ## Ce que le collègue IA ne fait pas
 

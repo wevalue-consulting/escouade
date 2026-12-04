@@ -140,6 +140,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "bot.callback_token_issued": "Issue a Bot's callback token",
   "bot.callback_token_revoked": "Revoke a Bot's callback token",
   "bot.isolation_refused": "Give a Bot its own computer",
+  "bot.external_endpoint_refused": "Connect a Bot to an outside address",
   "bot.paused": "Pause a Bot",
   "bot.resumed": "Resume a Bot",
   "bot.reset": "Reset a Bot",

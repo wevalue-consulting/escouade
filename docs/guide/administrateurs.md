@@ -203,6 +203,38 @@ l'exécution reste la garantie dans tous les cas.
 administrateur et de couper un accès (la session en cours se termine). Chaque changement est inscrit
 au registre.
 
+## Relier un collègue IA à un agent externe
+
+**Disponible, réservé aux administrateurs.** À la création d'un collègue IA, **Connecter un agent
+externe** le relie à un agent AG-UI hébergé ailleurs : chaque conversation avec lui part vers cette
+adresse. Seul un administrateur peut le faire, et le collègue IA est à son nom ; partagez-le pour que
+d'autres s'en servent. Il ne part que tant que son propriétaire reste administrateur.
+
+Un collègue IA externe créé par une autre personne avant cette règle est refusé à chaque lancement,
+et chaque tentative est inscrite au registre (`bot.external_endpoint_refused`). Pour le remettre en
+service, recréez-le à votre nom avec la même adresse et partagez-le. Voir le
+[guide du RSSI](rssi.md#ce-qui-sort-du-déploiement).
+
+Le formulaire demande directement l'adresse de l'agent et sa clé éventuelle. La liste des frameworks
+d'OpenBot (CrewAI, LangChain, Google ADK…) n'est plus proposée : Escouade ne livre aucun de leurs
+conteneurs.
+
+## Écrans masqués
+
+**Disponible.** Escouade ne montre pas les écrans d'OpenBot qui n'ont d'effet qu'avec l'application de
+bureau ou l'application mobile, qu'il ne livre pas :
+
+- **Réglages → Cet ordinateur** : une adresse tapée ou un ancien lien ramène aux réglages ;
+- **Administration → Ordinateurs → Dossiers de cet ordinateur** ;
+- **Réglages → Notifications → Vos appareils** et **Envois récents** : ils reviennent dès qu'un canal
+  est configuré (Slack, Microsoft Teams, SMS, ou notifications sur téléphone autorisées par
+  `OPENBOT_EXPO_PUSH`), ou pour montrer un appareil déjà inscrit, qu'on peut alors retirer, ou un envoi
+  passé.
+
+Si le serveur ne répond pas, ces sections restent affichées avec le message d'erreur.
+
+Les pages d'apprentissage ne sont pas concernées.
+
 ## Consulter le registre
 
 **Disponible.** **Administration → Registre** liste ce qui a été permis, refusé ou a échoué, avec pour chaque

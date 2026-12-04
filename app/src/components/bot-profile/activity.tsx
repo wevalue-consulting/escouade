@@ -41,6 +41,11 @@ import {
 } from "@/lib/bot-lifecycle/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { plural, t } from "@/lib/i18n";
+import {
+  activityDetail,
+  activityStatus,
+  activityTitle,
+} from "@/lib/i18n/server-words";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -134,14 +139,19 @@ function ActivityRow({
       </ItemMedia>
       {/* One line, cut with an ellipsis; the whole title shows on hover. */}
       <ItemContent className="min-w-0">
-        <ItemTitle className="block w-auto truncate" title={item.title}>
-          {item.title}
+        <ItemTitle
+          className="block w-auto truncate"
+          title={activityTitle(item.title)}
+        >
+          {activityTitle(item.title)}
         </ItemTitle>
         <ItemDescription>
           {KIND_LABEL[item.kind]} ·{" "}
-          {item.needsYou ? t("vous attend", "needs you") : item.status}
+          {item.needsYou
+            ? t("vous attend", "needs you")
+            : activityStatus(item.status)}
           {when ? ` · ${when}` : ""}
-          {item.detail ? ` · ${item.detail}` : ""}
+          {item.detail ? ` · ${activityDetail(item)}` : ""}
         </ItemDescription>
       </ItemContent>
     </>

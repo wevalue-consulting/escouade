@@ -1,4 +1,3 @@
-import { outcomeForPerson } from "@openbot/shared/approval-outcomes";
 import {
   appToolsWords,
   auditActionWords,
@@ -24,6 +23,7 @@ import { type AuditOutcome, outcomeOf } from "@/lib/audit/outcome";
 import { silenceOf } from "@/lib/audit/silence";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
 import { intlLocale, t } from "@/lib/i18n";
+import { outcomeForPerson } from "@/lib/i18n/server-words";
 import { atStart } from "@/lib/manage-paths";
 import { cn } from "@/lib/utils";
 

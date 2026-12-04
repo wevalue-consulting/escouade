@@ -92,6 +92,9 @@ function boundary(id: string, refusal?: "unauthenticated" | "forbidden") {
     async setPinned(_actor, receivedId, value) {
       record("setPinned", receivedId, value);
     },
+    async externalHolder() {
+      throw new Error("unexpected externalHolder");
+    },
     async softDelete(_actor, receivedId) {
       record("softDelete", receivedId);
     },
@@ -267,7 +270,9 @@ for (const id of [
           body: operation.body,
         });
       }
-      expect(calls.map((call) => call.id)).toEqual(Array(11).fill(id));
+      // Escouade : une copie par un non-administrateur lit d'abord l'original (adresse externe ?),
+      // d'où un appel de plus, avec le même identifiant.
+      expect(calls.map((call) => call.id)).toEqual(Array(12).fill(id));
       expect(calls.find((call) => call.operation === "update")?.value).toEqual(
         input,
       );
