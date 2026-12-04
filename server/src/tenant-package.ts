@@ -20,6 +20,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { parse } from "yaml";
+import { HANDOFF_GRANT } from "./agents/handoff";
 import { DEPLOYMENT_ROUTES } from "./computer/deployment-routes";
 import type { Database } from "./db/client";
 import {
@@ -210,6 +211,19 @@ type TenantAgent = {
    * pairs them by hand. The pairing is the package's to state: it wrote both files.
    */
   skills: string[];
+  /**
+   * Escouade (#80) : le paquet déclare ce collègue chef d'équipe (`team_lead: true`).
+   *
+   * Écrit par la synchronisation dans `agents.configuration`, en `teamLead` et `teamLeadFromPackage`.
+   * Absent, la synchronisation laisse le marqueur qu'un administrateur a posé à l'écran.
+   */
+  teamLead?: boolean;
+  /**
+   * Escouade (#80) : les collègues du même paquet que celui-ci peut solliciter (`can_ask`), ses
+   * droits `bot`. Comme une compétence, un droit `bot` n'ouvre aucun compte : le collègue sollicité
+   * n'agit qu'avec ses propres droits. Il peut donc se semer, contrairement à un droit d'application.
+   */
+  canAsk?: string[];
 };
 
 type TenantChannel = {
@@ -393,6 +407,7 @@ function parseAgents(
   values: unknown[],
   source: string,
   omittedAgentIds: Set<string>,
+  omittedCanAsk?: Map<string, string[]>,
 ): TenantAgent[] {
   return values.flatMap((value) => {
     const agent = asRecord(value, "agent");
@@ -434,11 +449,30 @@ function parseAgents(
         `${source}: agent.id "${id}" is the shape of a person's OpenBot browser and cannot name a Bot`,
       );
     }
+    if (agent.team_lead !== undefined && typeof agent.team_lead !== "boolean") {
+      throw new Error(
+        `${source}: agent "${id}" team_lead must be true or false`,
+      );
+    }
+    // Escouade (#80) : un collègue distant garde chez lui ses consignes et ses outils, il ne peut
+    // pas être chef d'équipe. Refusé même quand son adresse est vide, l'erreur étant dans le fichier.
+    if (agent.team_lead === true && type !== "built_in") {
+      throw new Error(
+        `${source}: agent "${id}" is a remote agent and cannot be team_lead`,
+      );
+    }
+    const canAsk =
+      agent.can_ask === undefined || agent.can_ask === null
+        ? undefined
+        : stringArray(agent.can_ask, `agent "${id}" can_ask`);
     if (type === "remote_ag_ui" || type === "remote_mastra") {
       const endpoint =
         typeof agent.endpoint === "string" ? agent.endpoint.trim() : "";
       if (!endpoint) {
         omittedAgentIds.add(id);
+        // Escouade (#80) : son `can_ask` est vérifié quand même (voir `validateTenantPackage`),
+        // pour qu'une faute de frappe ne fasse pas refuser le paquet le jour où l'adresse arrive.
+        if (canAsk) omittedCanAsk?.set(id, canAsk);
         return [];
       }
     }
@@ -484,6 +518,8 @@ function parseAgents(
           agent.skills === undefined || agent.skills === null
             ? []
             : stringArray(agent.skills, "agent.skills"),
+        ...(agent.team_lead === true ? { teamLead: true } : {}),
+        ...(canAsk ? { canAsk } : {}),
       },
     ];
   });
@@ -504,11 +540,13 @@ function collectAgents(
   agentsYaml: Record<string, unknown>,
   agentFiles: PackageAgentFile[],
   omittedAgentIds: Set<string>,
+  omittedCanAsk?: Map<string, string[]>,
 ): TenantAgent[] {
   const agents = parseAgents(
     asList(agentsYaml.agents, "agents.yaml agents"),
     "agents.yaml",
     omittedAgentIds,
+    omittedCanAsk,
   );
   // The same refusal within `agents.yaml` as across files. Sync upserts one row per entry, so a
   // repeated id there was not refused but silently became whichever entry came last.
@@ -526,7 +564,12 @@ function collectAgents(
       document.agents === undefined
         ? [document]
         : asList(document.agents, `${source} agents`);
-    for (const agent of parseAgents(values, source, omittedAgentIds)) {
+    for (const agent of parseAgents(
+      values,
+      source,
+      omittedAgentIds,
+      omittedCanAsk,
+    )) {
       const existing = declaredIn.get(agent.id);
       if (existing) {
         throw new Error(
@@ -558,10 +601,12 @@ export function validateTenantPackage(files: PackageFiles): TenantPackage {
   const skin =
     brand.skin === undefined ? undefined : asRecord(brand.skin, "brand.skin");
   const omittedAgentIds = new Set<string>();
+  const omittedCanAsk = new Map<string, string[]>();
   const agents = collectAgents(
     agentsYaml,
     files.agentFiles ?? [],
     omittedAgentIds,
+    omittedCanAsk,
   );
   const agentIds = new Set(agents.map((agent) => agent.id));
   /*
@@ -596,6 +641,43 @@ export function validateTenantPackage(files: PackageFiles): TenantPackage {
           `agent "${agent.id}" names skill "${slug}", which this package does not ship`,
         );
       }
+    }
+  }
+  /*
+   * Escouade (#80) : `can_ask` ne nomme que des collègues de ce même paquet. Un identifiant inconnu
+   * est une faute de frappe qui, sinon, ne donnerait aucun droit sans rien dire : refusé, comme une
+   * compétence inconnue. Un collègue distant laissé sans adresse est déclaré mais pas chargé : il
+   * sort de la liste, comme d'un canal.
+   */
+  const askers = [
+    ...agents.map(({ id, canAsk }) => ({ id, canAsk })),
+    ...[...omittedCanAsk]
+      .filter(([id]) => !agentIds.has(id))
+      .map(([id, canAsk]) => ({ id, canAsk })),
+  ];
+  for (const agent of askers) {
+    if (!agent.canAsk) continue;
+    const named = new Set<string>();
+    for (const target of agent.canAsk) {
+      if (named.has(target)) {
+        throw new Error(
+          `agent "${agent.id}" names "${target}" twice in can_ask`,
+        );
+      }
+      named.add(target);
+      if (target === agent.id) {
+        throw new Error(`agent "${agent.id}" names itself in can_ask`);
+      }
+      if (!agentIds.has(target) && !omittedAgentIds.has(target)) {
+        throw new Error(
+          `agent "${agent.id}" can_ask names "${target}", which this package does not declare`,
+        );
+      }
+    }
+  }
+  for (const agent of agents) {
+    if (agent.canAsk) {
+      agent.canAsk = agent.canAsk.filter((target) => agentIds.has(target));
     }
   }
   const channelIds = new Set<string>();
@@ -1011,6 +1093,60 @@ function personalStarterSeed(
   return { agents, channels, picked };
 }
 
+/**
+ * Escouade (#80) : la configuration qu'un collègue du paquet reçoit à sa création, avec le marqueur
+ * de chef d'équipe quand le paquet le déclare. `teamLeadFromPackage` dit que le marqueur vient du
+ * paquet ; seule la synchronisation l'écrit. Pour une ligne qui existe déjà, voir
+ * `synchronizedConfiguration`.
+ */
+function packageConfiguration(agent: TenantAgent): Record<string, unknown> {
+  return agent.teamLead
+    ? { ...agent.configuration, teamLead: true, teamLeadFromPackage: true }
+    : agent.configuration;
+}
+
+/**
+ * Escouade (#80) : ce que la synchronisation garde de la configuration enregistrée quand le paquet
+ * ne déclare pas le collègue chef d'équipe. Le paquet l'emporte sur ce qu'il déclare, l'écran
+ * ajoute : un marqueur posé à l'écran reste, un marqueur que le paquet déclarait et ne déclare plus
+ * est retiré. Lu dans la ligne existante d'un `ON CONFLICT DO UPDATE`, qui peut être une chaîne JSON
+ * écrite par un ancien bureau.
+ */
+const storedAgentConfiguration = sql`(case when jsonb_typeof(${agentTable.configuration}) = 'string'
+  then (${agentTable.configuration} #>> '{}')::jsonb
+  else ${agentTable.configuration}
+end)`;
+const keptTeamLead = sql`(case
+  when ${storedAgentConfiguration} -> 'teamLeadFromPackage' = 'true'::jsonb then '{}'::jsonb
+  when ${storedAgentConfiguration} -> 'teamLead' is null then '{}'::jsonb
+  else jsonb_build_object('teamLead', ${storedAgentConfiguration} -> 'teamLead')
+end)`;
+/**
+ * Escouade (#80) : quand le paquet déclare le marqueur sur un collègue qu'un administrateur avait
+ * déjà marqué à l'écran (`teamLead: true` sans `teamLeadFromPackage: true`), le crédit reste à
+ * l'administrateur, comme pour un droit de `plugin_grants` : `teamLeadFromPackage` vaut `false`, et
+ * le marqueur n'est pas retiré quand le paquet cesse de le déclarer.
+ */
+const declaredTeamLead = sql`jsonb_build_object('teamLead', true, 'teamLeadFromPackage', (case
+  when ${storedAgentConfiguration} -> 'teamLead' = 'true'::jsonb
+    and coalesce(${storedAgentConfiguration} -> 'teamLeadFromPackage', 'false'::jsonb) <> 'true'::jsonb
+    then false
+  else true
+end))`;
+
+/**
+ * Escouade (#80) : la configuration écrite sur la ligne existante d'un collègue du paquet. Le paquet
+ * l'emporte sur ce qu'il déclare, l'écran ajoute. Un collègue distant ne garde aucun marqueur : il
+ * ne peut pas être chef d'équipe en v1.
+ */
+function synchronizedConfiguration(agent: TenantAgent) {
+  const declared = JSON.stringify(agent.configuration);
+  if (agent.type !== "built_in") return agent.configuration;
+  return agent.teamLead
+    ? sql`${declared}::text::jsonb || ${declaredTeamLead}`
+    : sql`${declared}::text::jsonb || ${keptTeamLead}`;
+}
+
 export async function synchronizeTenantPackage(
   database: Database,
   tenantPackage: LoadedTenantPackage,
@@ -1378,13 +1514,14 @@ export async function synchronizeTenantPackage(
 
     for (const agent of agents) {
       const updatedAt = new Date();
+      const configuration = packageConfiguration(agent);
       const [canonicalAgent] = await transaction
         .insert(agentTable)
         .values({
           id: agent.id,
           name: agent.name,
           type: agent.type,
-          configuration: agent.configuration,
+          configuration,
           packageId: deploymentPackage.id,
         })
         .onConflictDoUpdate({
@@ -1393,7 +1530,7 @@ export async function synchronizeTenantPackage(
           set: {
             name: agent.name,
             type: agent.type,
-            configuration: agent.configuration,
+            configuration: synchronizedConfiguration(agent),
             packageId: deploymentPackage.id,
             updatedAt,
           },
@@ -1667,6 +1804,78 @@ export async function synchronizeTenantPackage(
             set: { updatedAt: new Date() },
           });
       }
+    }
+
+    /*
+     * Escouade (#80) : les droits `bot` que le paquet déclare (`can_ask`), avec la même règle que les
+     * droits de compétence. La synchronisation retire ceux qu'elle avait donnés, puis les redonne :
+     * un droit retiré à la main revient au démarrage suivant, un droit que le paquet ne déclare plus
+     * est repris. Un droit qu'un administrateur a ajouté porte son identifiant et reste.
+     */
+    const seededIds = new Set(agents.map(({ id }) => id));
+    /*
+     * Escouade (#80) : un collègue que le paquet ne déclare plus (retiré ou renommé) garde sa ligne,
+     * mais pas le marqueur que le paquet lui avait donné. Pas en édition personnelle : ses collègues
+     * de départ sortent de la liste semée sans quitter le paquet.
+     */
+    if (!bundledPersonal) {
+      await transaction
+        .update(agentTable)
+        .set({
+          configuration: sql`${storedAgentConfiguration} - 'teamLead' - 'teamLeadFromPackage'`,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(agentTable.packageId, deploymentPackage.id),
+            seededIds.size > 0
+              ? notInArray(agentTable.id, [...seededIds])
+              : undefined,
+            sql`${storedAgentConfiguration} -> 'teamLeadFromPackage' = 'true'::jsonb`,
+          ),
+        );
+    }
+    if (!bundledPersonal || agents.length > 0) {
+      await transaction.delete(pluginGrants).where(
+        and(
+          eq(pluginGrants.kind, HANDOFF_GRANT),
+          eq(pluginGrants.grantedBy, PACKAGE_GRANT),
+          inArray(
+            pluginGrants.agentId,
+            transaction
+              .select({ id: agentTable.id })
+              .from(agentTable)
+              .where(
+                and(
+                  eq(agentTable.packageId, deploymentPackage.id),
+                  bundledPersonal
+                    ? inArray(agentTable.id, [...seededIds])
+                    : undefined,
+                ),
+              ),
+          ),
+        ),
+      );
+    }
+    const botGrants = agents.flatMap((agent) =>
+      (agent.canAsk ?? [])
+        .filter((target) => seededIds.has(target))
+        .map((target) => ({
+          kind: HANDOFF_GRANT,
+          ref: target,
+          agentId: agent.id,
+          grantedBy: PACKAGE_GRANT,
+        })),
+    );
+    if (botGrants.length > 0) {
+      await transaction
+        .insert(pluginGrants)
+        .values(botGrants)
+        .onConflictDoUpdate({
+          target: [pluginGrants.kind, pluginGrants.ref, pluginGrants.agentId],
+          // Un administrateur qui l'avait accordé à la main en garde le crédit.
+          set: { updatedAt: new Date() },
+        });
     }
 
     return deploymentPackage;

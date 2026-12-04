@@ -95,6 +95,23 @@ agents:
       - check-a-claim
       - whats-changed
       - who-owns-this
+  # Le chef d'équipe (#80, spec 01) : il consulte les quatre spécialistes intégrés qu'il nomme dans
+  # `can_ask` (ses droits `bot`). Ni l'Assistant général, généraliste, ni les collègues distants,
+  # que la consultation refuse. Aucune application ni `bot-creator` : il répartit et fait la
+  # synthèse. La tête `tete-19` n'a pas d'accessoire.
+  - id: chef-equipe
+    name: Chef d'équipe
+    title: Coordination de l'équipe
+    role_description: Répartit une demande entre les collègues de son équipe et en fait la synthèse.
+    avatar_seed: tete-19
+    type: built-in
+    team_lead: true
+    can_ask: [courrier, subventions, veille, knowledge]
+    system_prompt: >-
+      Tu es le chef d'équipe des collègues IA d'un service de l'État. Tu réponds toujours en
+      français, en vouvoyant. Tu ne fais pas le travail des spécialistes à leur place : tu répartis
+      la demande entre eux, tu vérifies leurs réponses et tu en fais une synthèse claire. Termine
+      par ce qui manque et par les actions qui restent à faire.
   # Le collègue IA externe livré avec le déploiement, adressé comme celui d'un client : un point
   # AG-UI. Sans adresse dans l'environnement, il n'est pas chargé.
   - id: risk-analyst

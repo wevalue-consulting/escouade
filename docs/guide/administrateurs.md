@@ -46,8 +46,49 @@ Le script démarre la base, le serveur (port 3001) et l'application (port 3010).
 
 Le paquet de déploiement par défaut est `examples/service-public` (`TENANT_PACKAGE_DIR`) : le produit
 s'appelle Escouade et livre des collègues IA d'administration (Assistant général, Courrier,
-Subventions, Veille, Documentation) dont les consignes imposent le français. Chaque collègue IA y
-choisit sa tête (`avatar_seed: tete-01` à `tete-24`). Pour votre propre paquet, copiez ce dossier.
+Subventions, Veille, Documentation, Chef d'équipe) dont les consignes imposent le français. Chaque
+collègue IA y choisit sa tête (`avatar_seed: tete-01` à `tete-24`). Pour votre propre paquet, copiez
+ce dossier.
+
+### Livrer une équipe dans le paquet
+
+Un collègue IA du paquet peut être déclaré chef d'équipe, avec la liste des collègues qu'il peut
+solliciter :
+
+```yaml
+- id: chef-equipe
+  type: built-in
+  team_lead: true
+  can_ask: [courrier, subventions, veille, knowledge]
+```
+
+- `team_lead: true` marque le chef d'équipe. Seul un collègue intégré (`built-in`) peut l'être : un
+  collègue distant marqué ainsi fait refuser le paquet au démarrage, avec son identifiant.
+- `can_ask` donne ses droits `bot` : les collègues du même paquet qu'il peut solliciter. Un
+  identifiant que le paquet ne déclare pas fait refuser le paquet, avec son nom. Un collègue distant
+  laissé sans adresse sort simplement de la liste ; son propre `can_ask` est vérifié quand même.
+  Un droit `bot` n'ouvre aucun compte : le collègue sollicité n'agit qu'avec ses propres droits.
+
+Le paquet par défaut livre `chef-equipe` (« Chef d'équipe », tête `tete-19`), qui a pour équipe
+Courrier, Subventions, Veille et Documentation. Ni l'Assistant général, ni les collègues distants
+(`risk-analyst`, `picked-harness`) n'en font partie. Il n'a ni application ni compétence.
+
+**Ce que le paquet déclare, et ce que l'écran ajoute.** Le paquet l'emporte sur ce qu'il déclare,
+l'écran ajoute :
+- un droit `bot` que le paquet déclare revient à chaque démarrage, même retiré à la main ; un droit
+  qu'il ne déclare plus est repris ;
+- un droit `bot` qu'un administrateur ajoute reste, même si le paquet ne le déclare pas ;
+- un chef d'équipe que le paquet déclare le redevient à chaque démarrage. Un collègue du paquet
+  marqué chef d'équipe par un administrateur le reste, même si le paquet le déclare ensuite puis
+  cesse de le déclarer : le marqueur reste alors à l'administrateur. Un collègue que le paquet
+  déclarait chef d'équipe et ne déclare plus, ou qu'il ne déclare plus du tout (retiré ou renommé),
+  cesse de l'être au démarrage suivant ;
+- un collègue que le paquet déclare distant n'est jamais chef d'équipe, même marqué à l'écran.
+
+Le marqueur est enregistré dans la configuration du collègue (`teamLead`). `teamLeadFromPackage`
+vaut `true` quand il vient du paquet, `false` quand un administrateur l'avait posé avant que le
+paquet le déclare. Les droits du paquet sont marqués `tenant-package` dans `plugin_grants`,
+comme ses droits de compétence.
 
 Le nom du produit est `product_name` dans `brand.yaml` (Escouade par défaut). L'interface l'affiche,
 les collègues IA se présentent sous ce nom quand on leur demande qui ils sont, et leurs consignes le
