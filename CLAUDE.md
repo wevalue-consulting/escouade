@@ -84,9 +84,9 @@ gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVT
 
 ### Fusionner : le seul verrou
 
-`main` n'a aucune protection : le dépôt est privé, au plan gratuit, sans GitHub Team. Rien n'empêche techniquement une fusion. Les quatre règles qui suivent sont donc le seul verrou, et elles n'ont pas d'exception.
+`main` n'a aucune protection : le dépôt est privé, au plan gratuit, sans GitHub Team. Rien n'empêche techniquement une fusion. Les quatre règles qui suivent sont donc le seul verrou. Elles n'ont qu'une exception, écrite plus bas : la PR de documentation seule, qu'aucune CI ne vérifie.
 
-1. **Jamais au rouge.** On ne fusionne qu'une PR verte sur son commit de tête : la commande ci-dessous donne `"fusion": "oui"`, c'est-à-dire `checks` supérieur à 0, `pas_verts` vide, et `contrôles` et `tests` en SUCCESS sur la tête. La suite ne tourne pas à chaque push : `tests` reste rouge tant qu'on ne l'a pas lancée, avant de fusionner. Un check rouge, en attente ou absent, une CI qui ne tourne pas : on ne fusionne pas, la PR attend. Un échec « connu » ou « sans rapport » est rouge comme les autres.
+1. **Jamais au rouge.** On ne fusionne qu'une PR verte sur son commit de tête : la commande ci-dessous donne `"fusion": "oui"`, c'est-à-dire `checks` supérieur à 0, `pas_verts` vide, et `contrôles` et `tests` en SUCCESS sur la tête. La suite ne tourne pas à chaque push : `tests` reste rouge tant qu'on ne l'a pas lancée, avant de fusionner. Un check rouge, en attente ou absent, une CI qui ne tourne pas : on ne fusionne pas, la PR attend. Seule une PR de documentation seule, vérifiée par sa propre commande (plus bas), se fusionne sans check. Un échec « connu » ou « sans rapport » est rouge comme les autres.
 2. **Jamais `--auto`.** Ni `gh pr merge --auto`, ni `--admin`. Sans protection de branche, `--auto` fusionne tout de suite, que la CI ait tourné ou non.
 3. **Jamais de test mis de côté pour passer au vert** : ni `skip`, ni `todo`, ni quarantaine. On corrige le code ou le test.
 4. **Seule la session de pilotage fusionne**, en squash, et rien d'autre ne pousse sur `main`. Chaque humain a la sienne : elle fusionne les PR des sessions qu'elle a lancées, après les avoir relues. La session qui a écrit le code ne fusionne jamais sa PR, même verte : elle en rend compte à sa session de pilotage et s'arrête.
@@ -118,6 +118,25 @@ echo "$VERIF" | grep -q '"fusion":"oui"' && gh pr merge "$PR" --squash --delete-
 - le `tests` du workflow CI est sauté sur une PR et ne compte pas. Un `tests` vert du workflow CI compte : sur une PR, il vient d'un passage d'avant la fusion de #36, quand la suite entière tournait à chaque push, ou d'une PR qui change le `if` de ce job, ce que la revue de `zone-sensible` doit voir.
 
 `--match-head-commit` ferme la fenêtre entre la vérification et la fusion : un push arrivé entre les deux fait refuser la fusion au lieu de fusionner une tête que personne n'a testée. Un passage lancé par `gh workflow run ci.yml --ref <branche>` n'apparaît pas dans `gh pr checks` et ne compte pas.
+
+#### PR de documentation seule
+
+La CI ignore `docs/**` (`paths-ignore` de `ci.yml` et de `tests-a-la-demande.yml`) : une PR dont tous les fichiers sont sous `docs/` n'a aucun check, et la commande ci-dessus lui répond « non » pour toujours. Une telle PR se fusionne par la commande ci-dessous, et par elle seule, si :
+
+- tous ses fichiers sont sous `docs/`, y compris l'ancien chemin d'un fichier déplacé ;
+- aucun n'est un fichier de `docs/` lu par un test : aujourd'hui `docs/configuration.md` (`server/tests/handoff-caps-defaults.test.ts`). Qui fait lire un nouveau fichier de `docs/` par un test l'ajoute ici et dans la commande. Une PR qui touche `docs/configuration.md` n'a pas cette voie.
+
+Les règles 2 et 4 restent : jamais `--auto`, et seule la session de pilotage fusionne, après avoir relu la PR. La commande lit la liste des fichiers de la tête elle-même, puis fusionne avec `--match-head-commit` : un push arrivé entre les deux fait refuser la fusion.
+
+```bash
+PR=<PR>
+TETE=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
+DOCS=$(gh api "repos/wevalue-consulting/escouade/compare/main...$TETE" --jq '{fichiers: (.files | length), hors_docs: [.files[] | .filename, (.previous_filename // empty) | select((startswith("docs/") and . != "docs/configuration.md") | not)]} | .docs_seuls = (if .fichiers > 0 and .fichiers < 300 and .hors_docs == [] then "oui" else "non" end)')
+echo "tête $TETE : $DOCS"
+echo "$DOCS" | grep -q '"docs_seuls":"oui"' && gh pr merge "$PR" --squash --delete-branch --match-head-commit "$TETE"
+```
+
+L'API de comparaison ne rend que 300 fichiers : au-delà, la commande répond « non ».
 
 Vercel est mis à part : il déploie le site, ce n'est pas la CI. `main` est vert depuis `a58f3de` (#28, le 2026-12-04) : un échec sur une PR rebasée sur `main` est le sien. La CI ne tourne plus sur un push vers `main` (seulement sur les PR, la nuit et à la demande) : après une fusion, la session de pilotage la relance avec `gh workflow run ci.yml --ref main` avant de poser un tag.
 
