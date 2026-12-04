@@ -125,8 +125,8 @@ La CI ignore `docs/**` (`paths-ignore` de `ci.yml` et de `tests-a-la-demande.yml
 
 - elle vise `main` ;
 - tous ses fichiers sont sous `docs/`, y compris l'ancien chemin d'un fichier déplacé, et ont une extension qu'aucune étape de la CI ne lit : `.md`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.woff2`, `.txt`. Le lint de Biome lit les `.svg` de `docs/` (et lirait un `.html`, un `.json`, un `.css`, un `.js` ou un `.ts`), et `bun test` ramasserait un `*.test.ts` : une PR qui en touche un passe par la règle 1 ;
-- aucun n'est un fichier de `docs/` lu par un test : aujourd'hui `docs/configuration.md` (`server/tests/handoff-caps-defaults.test.ts`). Qui fait lire un nouveau fichier de `docs/` par un test l'ajoute ici et dans la commande. Une PR qui touche `docs/configuration.md` n'a pas cette voie ;
-- aucun check de sa tête n'est rouge ni en attente, Vercel mis à part. Zéro check est admis.
+- aucun n'est un fichier de `docs/` lu par un test : aujourd'hui `docs/configuration.md` (`server/tests/handoff-caps-defaults.test.ts`), et tout fichier dont le nom commence par `Dockerfile`, quelle que soit sa casse ou son extension (`tests/frozen-installs.test.ts` les cherche dans tout le dépôt, `docs/` compris). Qui fait lire un nouveau fichier de `docs/` par un test l'ajoute ici et dans la commande. Une PR qui touche l'un d'eux n'a pas cette voie ;
+- aucun check de sa tête n'est rouge ni en attente, Vercel mis à part. Zéro check est admis ; plus de 100 checks, la commande répond « non ».
 
 Les règles 2 et 4 restent : jamais `--auto`, et seule la session de pilotage fusionne, après avoir relu la PR. La commande lit elle-même la base, la liste des fichiers et les checks de la tête, puis fusionne avec `--match-head-commit` : un push arrivé entre les deux fait refuser la fusion.
 
@@ -134,8 +134,8 @@ Les règles 2 et 4 restent : jamais `--auto`, et seule la session de pilotage fu
 PR=<PR>
 TETE=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
 BASE=$(gh pr view "$PR" --json baseRefName --jq .baseRefName)
-DOCS=$(gh api "repos/wevalue-consulting/escouade/compare/main...$TETE" --jq '{fichiers: (.files | length), hors_docs: [.files[] | .filename, (.previous_filename // empty) | select((startswith("docs/") and . != "docs/configuration.md" and test("\\.(md|png|jpe?g|webp|woff2|txt)$")) | not)]} | .docs_seuls = (if .fichiers > 0 and .fichiers < 300 and .hors_docs == [] then "oui" else "non" end)')
-PAS_VERTS=$(gh api "repos/wevalue-consulting/escouade/commits/$TETE/check-runs?per_page=100" --jq '[.check_runs[] | select(.name | startswith("Vercel") | not) | select(.conclusion | IN("success", "skipped", "neutral") | not) | .name]')
+DOCS=$(gh api "repos/wevalue-consulting/escouade/compare/main...$TETE" --jq '{fichiers: (.files | length), hors_docs: [.files[] | .filename, (.previous_filename // empty) | select((startswith("docs/") and . != "docs/configuration.md" and test("\\.(md|png|jpe?g|webp|woff2|txt)$") and ((split("/") | last | ascii_downcase) | startswith("dockerfile") | not)) | not)]} | .docs_seuls = (if .fichiers > 0 and .fichiers < 300 and .hors_docs == [] then "oui" else "non" end)')
+PAS_VERTS=$(gh api "repos/wevalue-consulting/escouade/commits/$TETE/check-runs?per_page=100" --jq 'if .total_count > 100 then ["plus de 100 checks"] else [.check_runs[] | select(.name | startswith("Vercel") | not) | select(.conclusion | IN("success", "skipped", "neutral") | not) | .name] end')
 echo "tête $TETE, base $BASE : $DOCS ; checks pas verts : $PAS_VERTS"
 [ "$BASE" = main ] && [ "$PAS_VERTS" = "[]" ] && echo "$DOCS" | grep -q '"docs_seuls":"oui"' && gh pr merge "$PR" --squash --delete-branch --match-head-commit "$TETE"
 ```
