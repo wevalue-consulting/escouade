@@ -65,11 +65,22 @@ de chaque paire.
 | Orange (validation requise : filets et pastilles) | `--orange`, `--wait-bg` | `#fb5f24`, fond `#ffece3` | `#fb5f24`, fond `#41210f` |
 | Refusé, destructif (texte) | `--wait-ink` | `#a33a08` | `#ffb08e` |
 | Filet | `--line` | `#dfe4ea` | `#28465f` |
+| Bord des champs, interrupteur éteint, curseur de défilement | aucun (plus foncé que `--line`) | `#7d8ca0` | `#6a8aa5` |
 | Bandeau | `--night` | `#0e2c3f` | `#0e2c3f` |
 
-Un écart au site : le bouton principal passe à `#6b58ff` en sombre, pour se détacher à 3:1 d'une
-carte sombre (`#6450fb` y fait 2,87:1) en gardant le blanc à 4,5:1. L'orange n'est jamais une
-couleur de texte (3,1:1 sur blanc).
+Deux écarts au site :
+
+- le bouton principal passe à `#6b58ff` en sombre, pour se détacher à 3:1 d'une carte sombre
+  (`#6450fb` y fait 2,87:1) en gardant le blanc à 4,5:1 ;
+- le bord des champs (`--input`) ne reprend pas le filet du site, qui ne fait que 1,28:1 sur blanc.
+  Il est à 3:1 au moins sur chaque surface où un champ est posé : 3,16:1 sur le gris de la barre
+  latérale en clair, 4,08:1 sur une carte sombre (WCAG 2.2, critère 1.4.11).
+
+L'orange n'est jamais une couleur de texte (3,1:1 sur blanc).
+
+Suivant les guides Modern Web Guidance de Chrome, les barres de défilement gardent la largeur du
+navigateur et un curseur à 3:1. En couleurs forcées (contraste élevé de Windows), la ligne choisie de
+la barre latérale prend un contour aux couleurs du système, et le bandeau un filet.
 
 Coins arrondis (`--radius` 0,875 rem ; boutons en pilule, comme ceux du site), ombre du site
 sur les menus et les fenêtres, filets de 1 px. Le logo et le favicon sont ceux du site : un carré

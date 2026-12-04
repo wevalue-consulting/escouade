@@ -149,6 +149,11 @@ describe("default look tokens", () => {
       ["--primary", "--background", NON_TEXT],
       ["--ring", "--background", NON_TEXT],
       ["--ring", "--card", NON_TEXT],
+      // Le bord d'un champ, d'une case ou d'un interrupteur éteint, sur chaque surface où il est posé.
+      ["--input", "--background", NON_TEXT],
+      ["--input", "--card", NON_TEXT],
+      ["--input", "--muted", NON_TEXT],
+      ["--input", "--sidebar", NON_TEXT],
     ];
 
   test.each(THEMES)("%s: contraste AA des paires de jetons", (name, tokens) => {
@@ -172,7 +177,46 @@ describe("default look tokens", () => {
         TEXT,
       );
     }
+    /*
+     * En sombre, un champ est rempli de `--input` en transparence (`dark:bg-input/30`, `/50` au
+     * survol d'un bouton contour ou d'une liste) et l'interrupteur éteint de `dark:bg-input/80`.
+     * Le texte et l'indication y restent lisibles, et l'interrupteur se détache de la carte.
+     */
+    if (name === "dark") {
+      const input = hex(tokens, "--input");
+      const card = hex(tokens, "--card");
+      for (const [fg, tint] of [
+        ["--foreground", 0.3],
+        ["--muted-foreground", 0.3],
+        ["--foreground", 0.5],
+      ] as const) {
+        check(
+          `${fg} sur --input/${tint * 100} (carte)`,
+          hex(tokens, fg),
+          composite(input, card, tint),
+          TEXT,
+        );
+      }
+      check(
+        "--input/80 (interrupteur éteint) sur --card",
+        composite(input, card, 0.8),
+        card,
+        NON_TEXT,
+      );
+    }
     expect(failures).toEqual([]);
+  });
+
+  /*
+   * Barres de défilement (Modern Web Guidance, « browser-ui-theming ») : la largeur du navigateur,
+   * jamais `thin`, et un curseur sur `--input`, dont le contraste est vérifié ci-dessus.
+   */
+  test("les barres de défilement gardent leur largeur et un curseur à 3:1", () => {
+    expect(theme).toContain("scrollbar-color: var(--input) transparent;");
+    expect(theme).not.toMatch(/scrollbar-width:\s*(thin|none)/);
+    expect(theme).toMatch(
+      /@supports not \(scrollbar-color: auto\) \{\s*::-webkit-scrollbar \{/,
+    );
   });
 
   // Les survols des boutons et des bulles sont ceux dont le contraste est vérifié ci-dessus.

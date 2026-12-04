@@ -13,6 +13,9 @@
    * --accent-bg → --accent (fond des lignes survolées), --accent → --link et --ring, --btn →
    * --primary, --line → --border, --ok-ink → --success, --wait-* → --destructive et --decision-surface,
    * --orange → --decision, --night → --band. Contrastes vérifiés par app/tests/design-tokens.test.ts.
+   *
+   * Un écart au site : le bord des champs (--input) est plus foncé que le filet du site (--line), à
+   * 3:1 au moins sur chaque surface où un champ est posé (WCAG 2.2, 1.4.11, contraste non textuel).
    */
   --background: #ffffff;
   --foreground: #0e2c3f;
@@ -37,7 +40,7 @@
   --success: #05704f;
   --link: #5a45f5;
   --border: #dfe4ea;
-  --input: #dfe4ea;
+  --input: #7d8ca0;
   --ring: #5a45f5;
   --chart-1: #6450fb;
   --chart-2: #00936a;
@@ -91,7 +94,7 @@
   --success: #5ff0bd;
   --link: #aa9fff;
   --border: #28465f;
-  --input: #28465f;
+  --input: #6a8aa5;
   --ring: #aa9fff;
   --chart-1: #aa9fff;
   --chart-2: #5ff0bd;
@@ -217,6 +220,8 @@ body {
   }
   html {
     @apply font-sans;
+    /* Cases, boutons radio et curseurs natifs à la couleur du bouton principal. */
+    accent-color: var(--primary);
   }
   /* Titres serrés, comme ceux du site. DM Sans n'a pas d'axe de largeur : pas de font-stretch. */
   h1,
@@ -236,22 +241,30 @@ body {
     outline-offset: 2px;
   }
 
-  ::-webkit-scrollbar {
-    width: 5px;
-  }
-
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  ::-webkit-scrollbar-thumb {
-    background: var(--border);
-    border-radius: 5px;
-  }
-
+  /*
+   * Barres de défilement, selon Modern Web Guidance (« browser-ui-theming ») : la largeur du
+   * navigateur, pour que le curseur reste une cible assez grande, et un curseur à 3:1 au moins sur
+   * chaque surface, celui du bord des champs. Les pseudo-éléments -webkit- ne servent qu'aux
+   * navigateurs sans scrollbar-color.
+   */
   * {
-    scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
+    scrollbar-color: var(--input) transparent;
+  }
+
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar {
+      width: 12px;
+      height: 12px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--input);
+      border-radius: 6px;
+    }
   }
 }
 
@@ -407,6 +420,23 @@ body {
 }
 .dark [data-sidebar="menu-button"][data-active]:not([data-active="false"]) {
   box-shadow: inset 3px 0 0 var(--link);
+}
+
+/*
+ * Couleurs forcées (contraste élevé de Windows) : le navigateur retire les fonds et les ombres. La
+ * ligne choisie garderait seulement sa graisse ; elle prend un contour aux couleurs du système, sauf
+ * quand le focus clavier dessine déjà le sien. Le bandeau, sur le fond du système, garde un filet.
+ */
+@media (forced-colors: active) {
+  [data-sidebar="menu-button"][data-active]:not([data-active="false"]):not(
+    :focus-visible
+  ) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .escouade-band {
+    border-block-end: 1px solid CanvasText;
+  }
 }
 
 /* La page colle à la barre latérale, sans panneau décollé ni ombre : bandes pleines, filets de 1 px. */
