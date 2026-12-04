@@ -8,8 +8,6 @@ import {
   expect,
   test,
 } from "bun:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import * as outcomes from "@openbot/shared/approval-outcomes";
 import { NO_ANSWER_CAME } from "@openbot/shared/bot-prompt";
@@ -306,27 +304,5 @@ describe("les erreurs courantes et l'activité d'un collègue IA", () => {
   });
 });
 
-describe("le code de l'interface", () => {
-  const source = join(import.meta.dir, "..", "src");
-  function files(directory: string): string[] {
-    return readdirSync(directory).flatMap((entry) => {
-      const path = join(directory, entry);
-      return statSync(path).isDirectory()
-        ? files(path)
-        : /\.(ts|tsx)$/.test(entry)
-          ? [path]
-          : [];
-    });
-  }
-
-  test("passe toujours par la version traduite de l'issue d'une étape", () => {
-    const direct = files(source).filter(
-      (path) =>
-        !path.endsWith(join("lib", "i18n", "server-words.ts")) &&
-        /import\s*\{[^}]*\boutcomeForPerson\b[^}]*\}\s*from\s*"@openbot\/shared\/approval-outcomes"/.test(
-          readFileSync(path, "utf8"),
-        ),
-    );
-    expect(direct).toEqual([]);
-  });
-});
+// Que le code de l'interface passe toujours par la version traduite : voir
+// `interface-en-francais-imports.test.ts`, hors du DOM simulé, où la lecture des sources est rapide.
