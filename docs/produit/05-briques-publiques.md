@@ -107,7 +107,11 @@ Non-objectifs :
   dépôt `escouade`, sous `docker/grist/`, avec une image Grist construite une fois, sans
   téléchargement au démarrage, la connexion des personnes et une sauvegarde de ses documents. Grist
   exécute les formules en Python : il tourne avec son bac à sable gVisor, la fonction `REQUEST`
-  coupée. Toute administration peut reprendre la composition. Elle n'a pas de serveur MCP. La
+  coupée. Décision du pilotage (4 décembre 2026, PR #117) : le conteneur de Grist tourne sous `runc`,
+  durci, et les formules dans le gVisor que livre l'image de Grist. Ce gVisor est un fork de mars
+  2022, sans les protections qui demandent des privilèges : une formule qui en sortirait aurait les
+  droits de l'utilisateur `grist` dans le conteneur. Le guide RSSI le dit. Un `runsc` à jour dans le
+  conteneur est remis à plus tard ([#129](https://github.com/wevalue-consulting/escouade/issues/129), pas essayé). Toute administration peut reprendre la composition. Elle n'a pas de serveur MCP. La
   sauvegarde, choix de #117 confirmé (décision de Yacine, mainteneur, le 4 décembre 2026) : chaque jour, gardée 30 jours, copiée
   vers un stockage S3 compatible si `SAUVEGARDE_S3_BUCKET` est posée, sinon sur le volume local, ce
   que le guide RSSI signale.
@@ -261,7 +265,7 @@ d'accès que Docs accepte. Avant d'engager le pilote :
 | Une écriture Grist passe sans carte sur un déploiement sans Vigilance renforcée. | Écritures dans `alwaysAsk`, test avec la vigilance désactivée. |
 | Le registre de Grist ne dit pas qui a écrit. | Le registre d'Escouade fait foi : personne, collègue IA, document, validation. |
 | Une écriture Grist mal formée par le modèle abîme un tableau. | Carte de validation qui montre toute l'écriture, au plus 20 enregistrements ; sauvegarde ; choix du modèle selon la spec 06. |
-| Une formule Grist exécute du code. | Aucun outil de formule ni de schéma ; écriture refusée dans une colonne de formule ; Grist sous gVisor, sans `REQUEST`. |
+| Une formule Grist exécute du code. | Aucun outil de formule ni de schéma ; écriture refusée dans une colonne de formule ; formules dans le gVisor de l'image de Grist, sans `REQUEST`, conteneur sous `runc` durci ; limites de ce gVisor écrites dans le guide RSSI ; `runsc` à jour plus tard ([#129](https://github.com/wevalue-consulting/escouade/issues/129)). |
 | La clé de service fuit. | Compte de service membre de la seule organisation réservée, avec une date d'expiration ; clé changée selon le guide RSSI ; jamais dans la base ni un journal. |
 | Grist ne répond pas, ou répond trop. | Délai de 30 secondes ; lecture du corps bornée ; 100 enregistrements par lecture. |
 | Un compte Docs d'une autre personne est rangé sous la personne (poste partagé). | `prompt=login` et comparaison de l'identité rendue. |
