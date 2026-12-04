@@ -5,7 +5,8 @@
  * CopilotKit, même avec le `.env` d'un ancien déploiement Intelligence ; `THREAD_STORE=intelligence`
  * refuse de démarrer ; les défauts souverains restent imposés ; la bannière et l'enregistrement
  * restent fermés ; l'arrêt d'une personne sur le runner local est une annulation, et l'arrêt qu'un
- * tour du serveur fait lui-même (verrou perdu) n'en est pas une.
+ * tour du serveur fait lui-même (verrou perdu) n'en est pas une ; un observateur de l'arrêt qui lève
+ * ne fait perdre ni l'arrêt, ni le signal aux autres observateurs.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-retrait-intelligence.ts
  *
@@ -23,7 +24,7 @@ import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..", "..");
 
-type Where = "server" | "app";
+type Where = "server" | "app" | "toolkit";
 
 type Mutant = {
   name: string;
@@ -41,6 +42,7 @@ const INDEX = "server/src/index.ts";
 const SOVEREIGN = "server/src/sovereign-defaults.ts";
 const APP = "server/src/app.ts";
 const RUNNER = "server/src/runtime/postgres-agent-runner.ts";
+const RUN_STOP = "toolkit/src/run-stop.ts";
 const COPILOT = "server/src/copilot.ts";
 const PLATFORM = "server/src/runtime/local-thread-platform.ts";
 const DESTINATION = "app/src/lib/recorder/destination.ts";
@@ -51,6 +53,8 @@ const SOVEREIGN_TEST = "tests/sovereign-defaults.test.ts";
 const HEALTH = "tests/health.test.ts";
 const STOP = "tests/product-telemetry-stop-outcome.test.ts";
 const RECORDING = "tests/recording-hidden.test.ts";
+const STOP_SIGNAL = "tests/runner-stop-signal.test.ts";
+const TOOLKIT_STOP = "tests/run-stop.test.ts";
 const INTEGRATION_SUITES = new Set([EGRESS]);
 
 const one = (from: string, to: string) => [[from, to]] as const;
@@ -124,6 +128,15 @@ const MUTANTS: Mutant[] = [
     name: "avertissement : plus rien n'est dit des variables d'Intelligence trouvées",
     file: INDEX,
     edits: one("  if (leftovers.length > 0)\n", "  if (false as boolean)\n"),
+    suite: EGRESS,
+  },
+  {
+    name: "avertissement : il écrit les valeurs des variables, pas seulement leurs noms",
+    file: INDEX,
+    edits: one(
+      "        variables: leftovers,\n",
+      '        variables: leftovers.map((name) => name + "=" + process.env[name]),\n',
+    ),
     suite: EGRESS,
   },
   // --- THREAD_STORE=intelligence refuse de démarrer, avec son message.
@@ -226,6 +239,35 @@ const MUTANTS: Mutant[] = [
     file: PLATFORM,
     edits: one("        { [SERVER_RUN]: true },\n", "        {},\n"),
     suite: STOP,
+  },
+  // --- Un observateur de l'arrêt qui lève.
+  {
+    name: "arrêt : le runner ne garde plus le signal (l'erreur d'un observateur remonte au runtime)",
+    file: RUNNER,
+    edits: one(
+      "      } catch (error) {\n        // Un observateur qui lève",
+      "      } catch (error) {\n        throw error;\n        // Un observateur qui lève",
+    ),
+    suite: STOP_SIGNAL,
+  },
+  {
+    name: "arrêt : la chaîne des observateurs s'arrête au premier qui lève (runner)",
+    file: RUN_STOP,
+    edits: one(
+      "    try {\n      previous?.();\n    } finally {\n      somebodysStop();\n    }\n",
+      "    previous?.();\n    somebodysStop();\n",
+    ),
+    suite: STOP_SIGNAL,
+  },
+  {
+    name: "arrêt : la chaîne des observateurs s'arrête au premier qui lève (toolkit)",
+    file: RUN_STOP,
+    edits: one(
+      "    try {\n      previous?.();\n    } finally {\n      somebodysStop();\n    }\n",
+      "    previous?.();\n    somebodysStop();\n",
+    ),
+    suite: TOOLKIT_STOP,
+    where: "toolkit",
   },
 ];
 
