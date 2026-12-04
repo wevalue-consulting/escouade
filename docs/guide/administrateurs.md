@@ -58,6 +58,27 @@ ALBERT_API_KEY=<votre jeton> bash scripts/albert-models.sh
 Choisissez pour `BOT_MODEL` un modèle qui accepte les appels d'outils (function calling) : sans eux,
 le collègue IA ne peut pas agir. La dictée passe aussi par Albert (`TRANSCRIPTION_*` dans le profil).
 
+### Fixer la liste des modèles dans la configuration
+
+**Disponible.** En équipe, une personne ne choisit que parmi les modèles qu'un administrateur a
+autorisés (Administration, Fournisseurs), plus le modèle par défaut. Cette liste vit dans la base.
+Pour qu'elle soit versionnée avec le reste de la configuration de l'instance, et qu'une base
+reconstruite ne la perde pas, posez-la dans `.env` :
+
+```bash
+MODEL_ALLOWLIST=openai/albert-large,openai/albert-small
+```
+
+Chaque entrée s'écrit comme dans l'écran : `<fournisseur>/<modèle>`, séparées par des virgules. Le
+fournisseur est celui des collègues IA (`BOT_PROVIDER`) ; derrière une passerelle, le modèle garde son
+propre préfixe (`openai/mistralai/mistral-large`). Une entrée sans `/` empêche le serveur de démarrer,
+et une entrée d'un autre fournisseur est signalée au démarrage (`model-allowlist-foreign-provider`).
+
+Posée, la variable fait foi : « Modèles autorisés uniquement » est activé, la liste ne se modifie plus
+dans l'écran, qui le dit. Un modèle hors liste n'est ni proposé ni exécuté. Retirez la variable pour
+rendre la main à l'écran ; la liste enregistrée auparavant revient alors. Sans effet pour une personne
+seule (`OPENBOT_SINGLE_USER=true`), qui voit tous les modèles de son fournisseur.
+
 ## Brancher ProConnect
 
 **Disponible.** Le parcours de connexion :

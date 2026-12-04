@@ -14,6 +14,7 @@ import {
   skillSharingInSnapshot,
 } from "../src/admin/controls";
 import { createEnterpriseGate } from "../src/admin/gate";
+import { fixSettings } from "../src/admin/settings-store";
 import { createEnterpriseAdminRoutes } from "../src/admin/routes";
 import { createHandoffDelivery } from "../src/agents/handoff-delivery";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
@@ -422,6 +423,91 @@ describe("the gate cannot be stepped around", () => {
       await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
         value: { enabled: false, models: [] },
       });
+    }
+  });
+});
+
+/*
+ * Escouade (#29) : MODEL_ALLOWLIST fixe la liste au démarrage (index.ts appelle `fixSettings`). Ce
+ * qu'elle fixe gouverne les runs comme une liste enregistrée, et l'écran ne peut plus l'écrire.
+ */
+describe("a model allowlist fixed by configuration", () => {
+  test("it governs runs, shows as fixed, and the screen cannot change it", async () => {
+    fixSettings({
+      modelAllowlist: { enabled: true, models: ["anthropic/claude-test"] },
+    });
+    try {
+      await controls.refresh();
+      const read = await (
+        await asAdmin.request("/api/admin/enterprise")
+      ).json();
+      expect(read.fixedSettings).toEqual(["modelAllowlist"]);
+      expect(read.settings.modelAllowlist).toEqual({
+        enabled: true,
+        models: ["anthropic/claude-test"],
+      });
+
+      // The deployment's model is not on it: a run is refused, as with a saved list.
+      const refused = await asMember.request(
+        `/api/copilotkit/agent/${bot}/run`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ threadId: "t", runId: "r-fixed" }),
+        },
+      );
+      expect(refused.status).toBe(403);
+      await expect(headlessTurn(bot).run()).rejects.toThrow(
+        /isn't an allowed model/,
+      );
+
+      // The screen cannot open it, and nothing is written for later.
+      const changed = await put(
+        asAdmin,
+        "/api/admin/enterprise/settings/modelAllowlist",
+        { value: { enabled: true, models: ["openai/gpt-test"] } },
+      );
+      expect(changed.status).toBe(409);
+      expect((await changed.json()).error).toContain("MODEL_ALLOWLIST");
+      const stored = await database
+        .select()
+        .from(enterpriseSettings)
+        .where(eq(enterpriseSettings.key, "model_allowlist"));
+      expect(
+        stored.map((row) => (row.value as { value: unknown }).value),
+      ).not.toContainEqual({ enabled: true, models: ["openai/gpt-test"] });
+
+      // Other settings stay the screen's.
+      expect(
+        (
+          await put(asAdmin, "/api/admin/enterprise/settings/skillSharing", {
+            value: false,
+          })
+        ).status,
+      ).toBe(200);
+    } finally {
+      fixSettings({});
+      await controls.refresh();
+    }
+    const read = await (await asAdmin.request("/api/admin/enterprise")).json();
+    expect(read.fixedSettings).toEqual([]);
+  });
+
+  test("a model on the fixed list runs", async () => {
+    fixSettings({
+      modelAllowlist: { enabled: true, models: ["openai/gpt-test"] },
+    });
+    try {
+      await controls.refresh();
+      const ran = await asMember.request(`/api/copilotkit/agent/${bot}/run`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ threadId: "t", runId: "r-fixed-ok" }),
+      });
+      expect(ran.status).toBe(200);
+    } finally {
+      fixSettings({});
+      await controls.refresh();
     }
   });
 });

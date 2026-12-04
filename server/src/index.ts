@@ -382,6 +382,11 @@ setEdition(config.edition);
 // One person on their own machine is shown every model their credential lists; nothing narrows it.
 if (config.singleUser)
   fixSettings({ modelAllowlist: { enabled: false, models: [] } });
+// Escouade (#29) : en équipe, MODEL_ALLOWLIST fixe la liste des modèles ; l'écran ne la change plus.
+else if (config.modelAllowlist)
+  fixSettings({
+    modelAllowlist: { enabled: true, models: config.modelAllowlist },
+  });
 // The environment seeds local policy once. The SDK fallback must not reapply an old revision
 // after an administrator clears a pin to follow the latest published Skills.
 clearLearningRevisionFallback();
@@ -842,6 +847,25 @@ const storedApprovals = createApprovalStore(database);
 // Before anything reads the model environment: blank base URLs removed, Anthropic given its `/v1`.
 normalizeModelBaseUrls();
 const runtimeModel = runtimeModelForEnvironment(tenantPackage.model);
+/*
+ * Escouade (#29) : une entrée de MODEL_ALLOWLIST qui nomme un autre fournisseur que celui des
+ * collègues IA ne laissera jamais passer aucun modèle. Dit au démarrage plutôt que découvert quand
+ * personne ne peut choisir.
+ */
+if (!config.singleUser && config.modelAllowlist) {
+  const foreign = config.modelAllowlist.filter(
+    (entry) => !entry.startsWith(`${runtimeModel.provider}/`),
+  );
+  if (foreign.length > 0)
+    console.warn(
+      JSON.stringify({
+        type: "model-allowlist-foreign-provider",
+        provider: runtimeModel.provider,
+        entries: foreign,
+        message: `MODEL_ALLOWLIST names models of another provider than ${runtimeModel.provider}: they will never be offered.`,
+      }),
+    );
+}
 /**
  * Where local Intelligence's Learning thinks on the person's plan, with a record of what became of
  * each call so Settings can say why a run failed. Absent off a plan or without Desktop's secret.
