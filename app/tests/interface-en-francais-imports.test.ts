@@ -38,9 +38,12 @@ function files(directory: string): string[] {
 const DIRECT_IMPORT =
   /import\s*\{[^}]*\boutcomeForPerson\b[^}]*\}\s*from\s*"@openbot\/shared\/approval-outcomes"/;
 
-/** Les étapes en anglais : `readToolName`, `ownToolLabel` ou `ownToolAttempt` pris dans `shared`. */
+/**
+ * Les étapes en anglais : `readToolName`, `ownToolLabel`, `ownToolAttempt` ou `appToolName` (#115)
+ * pris dans `shared`.
+ */
 const DIRECT_TOOL_WORDS =
-  /import\s*\{[^}]*\b(readToolName|ownToolLabel|ownToolAttempt)\b[^}]*\}\s*from\s*"@openbot\/shared\/tool-name"/;
+  /import\s*\{[^}]*\b(readToolName|ownToolLabel|ownToolAttempt|appToolName)\b[^}]*\}\s*from\s*"@openbot\/shared\/tool-name"/;
 
 /**
  * Un appel à `outcomeForPerson` avec un seul argument : aucune virgule hors des parenthèses
@@ -96,6 +99,12 @@ describe("le code de l'interface", () => {
     expect(
       DIRECT_TOOL_WORDS.test(
         'import {\n  answersTheModel,\n  readToolName,\n} from "@openbot/shared/tool-name";',
+      ),
+    ).toBe(true);
+    // Escouade (#115) : `appToolName` aussi, qui dit les recherches.
+    expect(
+      DIRECT_TOOL_WORDS.test(
+        'import { appToolName } from "@openbot/shared/tool-name";',
       ),
     ).toBe(true);
     expect(

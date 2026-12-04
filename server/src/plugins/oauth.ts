@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { productName } from "@openbot/shared/product-name";
 import { seal, unseal } from "../auth/signed-value";
 import { OAUTH_REQUEST_TIMEOUT_MS } from "../timeouts";
 import type { CatalogueAuth } from "./catalogue";
@@ -548,7 +549,7 @@ export async function registerDynamicClient(input: {
         grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
         token_endpoint_auth_method: "none",
-        client_name: "OpenBot",
+        client_name: productName(),
       }),
       // The registration endpoint is pinned in the catalogue, so a redirect is somebody else deciding
       // where this deployment introduces itself. Left as the response, which is not `ok`.

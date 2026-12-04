@@ -154,7 +154,9 @@ function namesWithHarness(): Array<[string, Harness]> {
  *
  * - The Personal Assistant's seed, "Everyday life. Powered by <framework>.", exactly as seeded under
  *   any of the framework's names, reads as {@link starterSubtitle} for its current name.
- * - Any other "Powered by <earlier name>" reads with the framework's current name.
+ * - Any other "Powered by <earlier name>" reads with the framework's current name. Escouade (#115) :
+ *   « Fonctionne avec <ancien nom> » aussi, la forme que la fiche « Nouveau collègue IA » écrit en
+ *   français.
  *
  * Only what OpenBot wrote changes. A subtitle the person rewrote no longer matches the seed, and the
  * person's own words around a "Powered by" stay as they wrote them.
@@ -170,8 +172,8 @@ export function withCurrentFrameworkNames(title: string): string {
     for (const earlier of EARLIER_HARNESS_NAMES[harness.id] ?? []) {
       const escaped = earlier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       current = current.replace(
-        new RegExp(`Powered by ${escaped}(?![\\w(])`, "g"),
-        `Powered by ${harness.name}`,
+        new RegExp(`(Powered by|Fonctionne avec) ${escaped}(?![\\w(])`, "g"),
+        `$1 ${harness.name}`,
       );
     }
   }
@@ -179,8 +181,10 @@ export function withCurrentFrameworkNames(title: string): string {
 }
 
 /**
- * What a Bot that runs inside OpenBot is powered by: its subtitle's "Powered by OpenBot", and the
- * framework it is told it runs on.
+ * Escouade (#24, #115) : l'ancien nom du produit. Un collègue IA qui tourne ici le recevait dans son
+ * sous-titre (« Powered by OpenBot ») avant #24. Il reste pour reconnaître ces sous-titres et les
+ * réécrire au démarrage (`subtitlesNamingFormerProduct`, `server/src/tenant-package.ts`). Le nom
+ * qu'un collègue IA reçoit maintenant est celui du paquet (`productName()`).
  */
 export const OPENBOT_HARNESS_NAME = "OpenBot";
 

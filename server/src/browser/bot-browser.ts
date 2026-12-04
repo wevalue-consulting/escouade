@@ -14,6 +14,7 @@ import {
   browserRecordingRequestSchema,
   browserTabsRequestSchema,
 } from "@openbot/shared/openbot-browser";
+import { productName } from "@openbot/shared/product-name";
 import type { RecorderConnection } from "@openbot/shared/recorder-api";
 import { RECORDER_EXTENSION_ID } from "@openbot/shared/recorder-extension";
 import { Hono } from "hono";
@@ -69,12 +70,17 @@ import {
  * which revokes every connection and pushes the Bot its own policy. So the Bot never acts with the Recorder's way out.
  */
 
-/** What the person is told. Never a computer's setup sentence, and never "read the logs". */
-const SENTENCES = {
+/**
+ * What the person is told. Never a computer's setup sentence, and never "read the logs".
+ * Exportées pour `server/tests/identite-produit.test.ts` (#115).
+ */
+export const SENTENCES = {
   unreachable: "The Bot's browser could not be reached. Try again.",
   slow: "The Bot's browser is taking too long to answer. The page may still be loading.",
-  notSetUp:
-    "The Bot's browser can't do that right now. Ask an admin to check OpenBot's setup.",
+  // Escouade (#115) : un accesseur, pour lire le nom du produit à l'appel et non à l'import.
+  get notSetUp() {
+    return `The Bot's browser can't do that right now. Ask an admin to check ${productName()}'s setup.`;
+  },
   notSetUpSingleUser:
     "The Bot's browser can't do that right now. Quit OpenBot, open it again, and try once more.",
   takeControl: "Take control of the Bot's browser first.",
@@ -88,8 +94,9 @@ const SENTENCES = {
   noPerson: "This person could not be found. Try again.",
   notWeb: "Only web addresses open here.",
   /** The profile is gone, and what goes with it on this side (its row, its snapshots and screenshots) did not all go. */
-  clearedNotFinished:
-    "The Bot's browser was cleared, but OpenBot couldn't finish. Clear it again.",
+  get clearedNotFinished() {
+    return `The Bot's browser was cleared, but ${productName()} couldn't finish. Clear it again.`;
+  },
 } as const;
 
 /** Why a recording cannot start when this OpenBot has no address the Recorder would take: for the log, as for the

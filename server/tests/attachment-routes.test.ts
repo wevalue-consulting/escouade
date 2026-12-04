@@ -6,6 +6,10 @@ import {
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
 } from "@openbot/shared/attachments";
+import {
+  DEFAULT_PRODUCT_NAME,
+  setProductName,
+} from "@openbot/shared/product-name";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
@@ -1323,7 +1327,23 @@ describe("POST /:channelId/attachments", () => {
 
     expect(response.status).toBe(415);
     const { error } = (await response.json()) as { error: string };
-    expect(error).toBe("'archive' isn't a file type OpenBot can read.");
+    expect(error).toBe("'archive' isn't a file type Escouade can read.");
+  });
+
+  // Escouade (#115) : le nom du paquet, lu à l'appel.
+  test("le refus cite le nom de produit du paquet", async () => {
+    const { app, channelId } = await harness();
+    const file = new File([new Uint8Array([0xff, 0xfe, 0xff])], "archive", {
+      type: "application/octet-stream",
+    });
+    setProductName("Brigade");
+    try {
+      const response = await upload(app, channelId, file);
+      const { error } = (await response.json()) as { error: string };
+      expect(error).toBe("'archive' isn't a file type Brigade can read.");
+    } finally {
+      setProductName(DEFAULT_PRODUCT_NAME);
+    }
   });
 });
 

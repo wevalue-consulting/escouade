@@ -1,4 +1,5 @@
 import { declaredHarness } from "@openbot/shared/harnesses";
+import { productName } from "@openbot/shared/product-name";
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { capabilityRefusal } from "../admin/capabilities";
 import type { CredentialStore } from "../credentials";
@@ -202,7 +203,9 @@ async function requireOwnerMayIsolate(
 
 export class ManagedAgentUnavailableError extends Error {
   constructor() {
-    super("OpenBot has no managed Bot. Give this Bot its own AG-UI endpoint.");
+    super(
+      `${productName()} has no managed Bot. Give this Bot its own AG-UI endpoint.`,
+    );
     this.name = "ManagedAgentUnavailableError";
   }
 }

@@ -34,6 +34,7 @@ import {
   expandEnvironment,
   type LoadedTenantPackage,
   loadTenantPackage,
+  subtitlesNamingFormerProduct,
   synchronizeTenantPackage,
   validateTenantPackage,
   validateThemeCss,
@@ -2438,6 +2439,19 @@ describe("bundled personal starter", () => {
     },
   );
 
+  // Escouade (#115) : la graine dit le nom du paquet. Le paquet personnel s'appelle OpenBot, comme
+  // l'ancienne constante : seul un autre nom montre que la graine le lit.
+  test("le collègue IA de départ dit le nom du paquet sous son nom", async () => {
+    const tenantId = starterTestTenant();
+    await synchronizeTenantPackage(database, {
+      ...(await loadStarter(tenantId, "")),
+      productName: "Brigade",
+    });
+    expect(await profiles.get(actor, "personal-assistant")).toMatchObject({
+      title: "Everyday life. Powered by Brigade.",
+    });
+  });
+
   test("source installs keep the built-in fallback if a harness later appears", async () => {
     const tenantId = starterTestTenant();
     const pkg = await synchronizeTenantPackage(
@@ -3019,5 +3033,108 @@ describe("upgrading a deployment set up under a package's former id", () => {
         formerTenantIds: [`never-${randomUUID().slice(0, 8)}`],
       }),
     ).toBe(tenantId);
+  });
+});
+
+/*
+ * Escouade (#115) : « Powered by OpenBot », écrit par le logiciel sous le nom d'un collègue IA qui
+ * tourne ici, prend le nom du paquet au démarrage. Le modèle lit ce sous-titre dans son identité.
+ * Seule la valeur exacte change : un sous-titre réécrit par la personne reste le sien.
+ */
+describe("le sous-titre écrit sous l'ancien nom du produit", () => {
+  async function bot(
+    type: "built_in" | "remote_ag_ui",
+    title: string,
+    ownerUserId: string | null,
+  ) {
+    const id = randomUUID();
+    await database.insert(agents).values({
+      id,
+      name: "Ancien collègue IA",
+      type,
+      configuration:
+        type === "built_in"
+          ? { systemPrompt: "Aide la personne." }
+          : { endpoint: "https://agents.example/run" },
+    });
+    createdAgentIds.push(id);
+    await database.insert(agentProfiles).values({
+      agentId: id,
+      ownerUserId,
+      title,
+      roleDescription: "Aide la personne.",
+      avatarSeed: id,
+      visibility: ownerUserId ? "private" : "public",
+    });
+    return id;
+  }
+
+  async function titleOf(agentId: string) {
+    const [row] = await database
+      .select({ title: agentProfiles.title })
+      .from(agentProfiles)
+      .where(eq(agentProfiles.agentId, agentId));
+    return row?.title;
+  }
+
+  test("prend le nom du paquet, seulement sur la valeur exacte que le logiciel a écrite", async () => {
+    const person = await createUser();
+    const written = await bot("built_in", "Powered by OpenBot", null);
+    const personal = await bot("built_in", "Powered by OpenBot", person);
+    const starter = await bot(
+      "built_in",
+      "Everyday life. Powered by OpenBot.",
+      person,
+    );
+    const rewritten = await bot(
+      "built_in",
+      "Powered by OpenBot, relu par Camille",
+      person,
+    );
+    const elsewhere = await bot("remote_ag_ui", "Powered by OpenBot", person);
+    const declared = packageAgent({ title: "Powered by OpenBot" });
+    createdAgentIds.push(declared.id);
+
+    const row = await synchronizeTenantPackage(database, {
+      ...loadedPackage(declared),
+      productName: "Brigade",
+    });
+    createdPackageIds.push(row.id);
+
+    expect(await titleOf(written)).toBe("Powered by Brigade");
+    expect(await titleOf(personal)).toBe("Powered by Brigade");
+    expect(await titleOf(starter)).toBe("Everyday life. Powered by Brigade.");
+    // La personne a écrit autour : ses mots restent, et le nom avec eux.
+    expect(await titleOf(rewritten)).toBe(
+      "Powered by OpenBot, relu par Camille",
+    );
+    // Un collègue IA qui tourne ailleurs n'a pas reçu ce sous-titre du logiciel.
+    expect(await titleOf(elsewhere)).toBe("Powered by OpenBot");
+    // Un collègue IA du paquet garde le sous-titre que le paquet lui donne.
+    expect(await titleOf(declared.id)).toBe("Powered by OpenBot");
+
+    // Au démarrage suivant, rien ne bouge plus.
+    await synchronizeTenantPackage(database, {
+      ...loadedPackage(declared),
+      tenantId: row.tenantId,
+      productName: "Brigade",
+    });
+    expect(await titleOf(written)).toBe("Powered by Brigade");
+  });
+
+  /*
+   * Quand le paquet s'appelle encore OpenBot, il n'y a rien à réécrire. En base, la réécriture
+   * changerait « Powered by OpenBot » en lui-même, ce qu'aucun test ne verrait : c'est donc la liste
+   * des sous-titres à réécrire qui est vérifiée.
+   */
+  test("ne réécrit rien quand le paquet s'appelle encore OpenBot", () => {
+    expect(subtitlesNamingFormerProduct("OpenBot")).toEqual([]);
+    expect(subtitlesNamingFormerProduct("Brigade")).toEqual([
+      ["Powered by OpenBot", "Powered by Brigade"],
+      [
+        "Everyday life. Powered by OpenBot.",
+        "Everyday life. Powered by Brigade.",
+      ],
+    ]);
   });
 });

@@ -1,3 +1,4 @@
+import { productName } from "@openbot/shared/product-name";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { BotAccessCheck } from "../agents/profile-policy";
@@ -209,7 +210,7 @@ export function createComponentRoutes(
         "component.description_updated",
         name,
         {
-          note: "Its description follows this version of OpenBot. Nobody had edited it here.",
+          note: `Its description follows this version of ${productName()}. Nobody had edited it here.`,
         },
         DEPLOYMENT_INITIATOR,
       );

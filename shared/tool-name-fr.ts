@@ -119,7 +119,7 @@ export const OWN_TOOL_WORDS_FR: ReadonlyMap<string, string> = new Map([
   ["Taking a screenshot", "Capture d'écran"],
   ["Took a screenshot", "A fait une capture d'écran"],
   // L'ordinateur du collègue IA, et les dossiers de la personne.
-  ["Listing files", "Liste des fichiers"],
+  ["Listing files", "Listage des fichiers"],
   ["Listed files", "A listé les fichiers"],
   ["Reading a file", "Lecture d'un fichier"],
   ["Read a file", "A lu un fichier"],

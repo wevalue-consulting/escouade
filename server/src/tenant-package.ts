@@ -6,9 +6,19 @@ import {
   EARLIER_HARNESS_NAMES,
   HARNESSES,
   type Harness,
+  OPENBOT_HARNESS_NAME,
 } from "@openbot/shared/harnesses";
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
-import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import { parse } from "yaml";
 import { DEPLOYMENT_ROUTES } from "./computer/deployment-routes";
 import type { Database } from "./db/client";
@@ -887,6 +897,30 @@ function attributionFollowing(title: string, harness: Harness | undefined) {
 }
 
 /**
+ * Escouade (#115) : les sous-titres que le logiciel écrivait lui-même sous le nom d'un collègue IA qui
+ * tourne ici, du temps où le produit s'appelait encore OpenBot, avec ce qu'ils deviennent sous le nom
+ * du paquet. La fiche « Nouveau collègue IA » écrivait « Powered by OpenBot » quand le sous-titre
+ * restait vide, et la graine du paquet personnel « Everyday life. Powered by OpenBot. ».
+ *
+ * Ces sous-titres sont gardés en base et le modèle les lit dans son identité : « You are X, a Bot in
+ * Escouade. Powered by OpenBot. » se contredit. Seules ces valeurs exactes changent, et seul le nom
+ * change : un sous-titre que la personne a réécrit, d'un seul mot, est le sien et reste tel quel.
+ * Rien à faire quand le paquet s'appelle encore OpenBot.
+ */
+export function subtitlesNamingFormerProduct(
+  productName: string,
+): Array<[former: string, current: string]> {
+  if (productName === OPENBOT_HARNESS_NAME) return [];
+  return [
+    [`Powered by ${OPENBOT_HARNESS_NAME}`, `Powered by ${productName}`],
+    [
+      `Everyday life. Powered by ${OPENBOT_HARNESS_NAME}.`,
+      `Everyday life. Powered by ${productName}.`,
+    ],
+  ];
+}
+
+/**
  * A Bot's stored configuration as an object. Earlier desktops stored some as a JSON string, which
  * the queries above read the same way.
  */
@@ -1409,6 +1443,44 @@ export async function synchronizeTenantPackage(
           `Tenant package agent "${agent.id}" collides with a user-owned profile`,
         );
       }
+    }
+
+    /*
+     * Escouade (#115) : un collègue IA qui tourne ici et dont le sous-titre est encore celui que le
+     * logiciel a écrit sous l'ancien nom (`subtitlesNamingFormerProduct`) prend le nom du paquet.
+     * Comme pour le collègue IA choisi à l'installation plus haut, seule la valeur exacte change.
+     * Pas de migration : le nom vient du paquet, qu'une migration SQL ne connaît pas.
+     *
+     * Un collègue IA que le paquet déclare garde le sous-titre que le paquet lui donne, juste au-dessus.
+     * Un collègue IA qui tourne ailleurs n'a jamais reçu ce sous-titre du logiciel : la fiche
+     * écrivait le nom de son framework.
+     */
+    const declaredAgentIds = agents.map(({ id }) => id);
+    for (const [former, current] of subtitlesNamingFormerProduct(
+      tenantPackage.productName,
+    )) {
+      await transaction
+        .update(agentProfiles)
+        .set({ title: current })
+        .where(
+          and(
+            eq(agentProfiles.title, former),
+            inArray(
+              agentProfiles.agentId,
+              transaction
+                .select({ id: agentTable.id })
+                .from(agentTable)
+                .where(
+                  and(
+                    eq(agentTable.type, "built_in"),
+                    declaredAgentIds.length > 0
+                      ? notInArray(agentTable.id, declaredAgentIds)
+                      : undefined,
+                  ),
+                ),
+            ),
+          ),
+        );
     }
 
     for (const channel of channels) {

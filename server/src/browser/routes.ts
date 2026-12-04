@@ -21,6 +21,7 @@ import {
   type RealBrowserRequest,
   realBrowserComputerPaths,
 } from "@openbot/shared/openbot-browser";
+import { productName } from "@openbot/shared/product-name";
 import {
   RECORDER_ACTIVITY_STALE_MS,
   type RecorderActivity,
@@ -254,10 +255,13 @@ const DISCONNECT_TIMEOUT_MS = 5_000;
 const NARRATION_AHEAD_MS = 2 * 60_000;
 const NARRATION_BEHIND_MS = 10 * 60_000;
 
-const SENTENCES = {
-  unavailable: "This OpenBot cannot open a browser for you.",
-  notSetUp:
-    "Your browser can't open right now. Ask an admin to check OpenBot's setup.",
+/** Ce que la personne lit. Exportées pour `server/tests/identite-produit.test.ts` (#115). */
+export const SENTENCES = {
+  unavailable: "This deployment cannot open a browser for you.",
+  // Escouade (#115) : un accesseur, pour lire le nom du produit à l'appel et non à l'import.
+  get notSetUp() {
+    return `Your browser can't open right now. Ask an admin to check ${productName()}'s setup.`;
+  },
   /** `notSetUp` where the person is the admin: nobody else to ask, and something they can do (OpenBot Desktop checks
    * its setup again as it starts, the Recorder included). Never "read the logs": every sentence is for the
    * person, as Desktop's own are. */
@@ -278,8 +282,9 @@ const SENTENCES = {
     "Your browser isn't answering. If it doesn't come back soon, quit OpenBot and open it again.",
   notWeb: "Only web addresses open here.",
   /** The profile is gone, and its row on the trail could not be written. */
-  clearedNotFinished:
-    "Your browser was cleared, but OpenBot couldn't finish. Clear it again.",
+  get clearedNotFinished() {
+    return `Your browser was cleared, but ${productName()} couldn't finish. Clear it again.`;
+  },
   phraseTimes:
     "That phrase's times do not fit the recording, so it was not added.",
 } as const;

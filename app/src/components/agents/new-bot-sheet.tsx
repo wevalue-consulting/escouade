@@ -145,7 +145,9 @@ type Step = (typeof STEPS)[number];
  * The framework is kept for its connection instructions and default role description. Every framework is reached the same way and stored the same way — an AG-UI address —
  * so the server never hears which was picked.
  */
-type Runtime = { kind: "builtin" } | { kind: "managed"; harness: string };
+export type Runtime =
+  | { kind: "builtin" }
+  | { kind: "managed"; harness: string };
 
 /** Framework name used in default custom-agent instructions. */
 function frameworkName(runtime: Runtime): string {
@@ -166,7 +168,7 @@ function frameworkName(runtime: Runtime): string {
  * l'identité que lit le collègue IA (`server/src/agents/framework.ts`), et le sous-titre est écrit
  * dans la langue de l'interface.
  */
-function poweredBy(runtime: Runtime): string {
+export function poweredBy(runtime: Runtime): string {
   const product = appConfig.brand.productName;
   if (runtime.kind === "builtin")
     return t(`Fonctionne avec ${product}`, `Powered by ${product}`);

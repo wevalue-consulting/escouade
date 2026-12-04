@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import {
+  appToolName as appNameIn,
   ownToolAttempt as attemptIn,
   ownToolLabel as labelIn,
   readToolName as nameIn,
@@ -19,6 +20,15 @@ import { locale } from "./index";
 /** Une étape nommée comme la personne la nommerait. Voir `readToolName` dans `shared/tool-name.ts`. */
 export function readToolName(name: string, running = false): ToolName {
   return nameIn(name, running, locale());
+}
+
+/**
+ * L'outil d'une application, nommé comme la personne le nommerait. Escouade (#115) : les recherches
+ * (« Rechercher sur le web ») sont dites dans la langue de l'interface. Voir `appToolName` dans
+ * `shared/tool-name.ts`.
+ */
+export function appToolName(server: string, tool: string): ToolName {
+  return appNameIn(server, tool, locale());
 }
 
 /** Une étape propre d'un collègue IA, ou null pour tout autre nom. */

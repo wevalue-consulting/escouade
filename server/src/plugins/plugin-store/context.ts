@@ -1781,7 +1781,7 @@ export function createStoreContext(options: PluginStoreOptions) {
     if (!existing) return;
     if (accessFor(existing, null).credential !== "brokered") return;
     throw new CustomServerRefusedError(
-      `${serverId} is an app people connect through OpenBot, and people may have connected their accounts to it. Remove the app first, which ends those accounts, and the name is then free.`,
+      `${serverId} is an app people connect through ${productName()}, and people may have connected their accounts to it. Remove the app first, which ends those accounts, and the name is then free.`,
     );
   }
 

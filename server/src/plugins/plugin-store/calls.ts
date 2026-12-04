@@ -1,5 +1,6 @@
 import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
+import { productName } from "@openbot/shared/product-name";
 import { and, eq } from "drizzle-orm";
 import { notShownWholeRefusal } from "../../approvals/always-ask";
 import { safetyRequirement } from "../../approvals/policy";
@@ -20,6 +21,7 @@ import {
   vendorNameOf,
 } from "../../db/schema";
 import { isProactiveInitiator } from "../../proactive/initiator";
+import { accountArgumentFor } from "../account-argument";
 import {
   classifyTool,
   closedEntryRefusal,
@@ -27,13 +29,12 @@ import {
   reviewedRead,
   tokenHeaderFor,
 } from "../catalogue";
-import { accountArgumentFor } from "../account-argument";
 import { VERSION_ARG } from "../composio";
 import { inspectToolArguments } from "../content-governance";
 import { shareTargetOf } from "../share-target";
 import { type AccountMode, filedUnderPerson } from "../shared-accounts";
-import { transportFor } from "../transport";
 import { withReadRetries } from "../transient";
+import { transportFor } from "../transport";
 import { withVendorDeadline } from "../vendor-deadline";
 import { accountBook, type PinnedAccount } from "./accounts";
 import { appCallPolicyContext } from "./call-policy";
@@ -642,7 +643,7 @@ export function callMethods(context: StoreContext) {
             })
           : {
               allowed: false as const,
-              message: `${row.title} is shared, and OpenBot can't check who may use it, so it wasn't called.`,
+              message: `${row.title} is shared, and ${productName()} can't check who may use it, so it wasn't called.`,
             };
         if (!verdict.allowed) {
           await recordAuditEvent(auditStore, {

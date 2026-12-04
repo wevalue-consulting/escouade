@@ -1,3 +1,4 @@
+import { productName } from "@openbot/shared/product-name";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { createAuditStore, recordAuditEvent } from "../../audit";
 import type { Database } from "../../db/client";
@@ -1868,7 +1869,7 @@ export function connectionMethods(context: StoreContext) {
           outcome: "unreachable",
           probe: null,
           attempted: candidate.name,
-          sentence: `OpenBot can't check this kind of connection yet. Nothing was asked about it, so nothing is recorded about it.`,
+          sentence: `${productName()} can't check this kind of connection yet. Nothing was asked about it, so nothing is recorded about it.`,
         };
       }
 
