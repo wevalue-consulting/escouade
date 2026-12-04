@@ -609,7 +609,7 @@ export function creerMagasin(
       if (!demande)
         throw new RefusApprentissage(
           409,
-          "Une demande de partage attend déjà la décision d'un admin pour cette compétence.",
+          "Une demande de partage attend déjà la décision de l'administrateur pour cette compétence.",
         );
       await auditer(actor, "apprentissage_partage_demande", slug, {
         skill: slug,

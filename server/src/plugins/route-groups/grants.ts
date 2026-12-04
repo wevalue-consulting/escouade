@@ -275,7 +275,7 @@ export function mountGrantRoutes({
     if (intent === "grant") {
       const proprietaire = await store.learnedSkillOwner(ref);
       if (proprietaire !== null && proprietaire !== actor.id)
-        return "Cette compétence apprise appartient à une personne : elle n'est partagée qu'à sa demande, validée par un admin.";
+        return "Cette compétence apprise appartient à une personne : elle n'est partagée qu'à sa demande, validée par l'administrateur.";
     }
 
     if (actor.isAdmin) {

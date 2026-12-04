@@ -1,0 +1,369 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
+import { ApprentissageAdmin } from "@/components/apprentissage/apprentissage-admin";
+import {
+  ApprentissagePersonne,
+  DemandePartageDialog,
+} from "@/components/apprentissage/apprentissage-personne";
+import { setLocale } from "@/lib/i18n";
+
+/**
+ * Les écrans de l'apprentissage (`docs/souverainete/apprentissage.md`, section 11), contre un faux
+ * serveur qui note chaque requête. Le harnais est celui de `skills-read-failure.test.tsx`.
+ */
+
+beforeAll(() => {
+  GlobalRegistrator.register();
+  setLocale("fr");
+});
+afterEach(cleanup);
+afterAll(() => GlobalRegistrator.unregister());
+
+type Requete = { methode: string; chemin: string; corps: unknown };
+let requetes: Requete[] = [];
+let reponses: Record<string, unknown> = {};
+const originalFetch = global.fetch;
+
+const instance = {
+  actif: true,
+  partage: true,
+  analysesParPersonne: 5,
+  inactiviteMinutes: 240,
+};
+
+beforeEach(() => {
+  requetes = [];
+  reponses = {};
+  global.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const chemin = String(input).split("?")[0] ?? "";
+      const methode = init?.method ?? "GET";
+      requetes.push({
+        methode,
+        chemin,
+        corps: init?.body ? JSON.parse(String(init.body)) : undefined,
+      });
+      const cle = `${methode} ${chemin}`;
+      const corps = cle in reponses ? reponses[cle] : { ok: true };
+      return new Response(JSON.stringify(corps), {
+        headers: { "content-type": "application/json" },
+      });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+});
+
+afterEach(() => {
+  global.fetch = originalFetch;
+});
+
+function rendre(Component: ComponentType) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: createRootRoute({ component: () => <Component /> }),
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+}
+
+const ecritures = () => requetes.filter((r) => r.methode !== "GET");
+
+test("instance coupée : rien ne s'affiche chez la personne", async () => {
+  reponses["GET /api/apprentissage/reglage"] = {
+    reglage: { actif: false, actifDepuis: null },
+    instance: { ...instance, actif: false },
+  };
+  const page = rendre(ApprentissagePersonne);
+  await waitFor(() =>
+    expect(requetes.map((r) => r.chemin)).toContain(
+      "/api/apprentissage/reglage",
+    ),
+  );
+  expect(page.queryByText("Apprentissage automatique")).toBeNull();
+  expect(page.queryByRole("switch")).toBeNull();
+});
+
+test("activer envoie le réglage de la personne, et rien d'autre", async () => {
+  reponses["GET /api/apprentissage/reglage"] = {
+    reglage: { actif: false, actifDepuis: null },
+    instance,
+  };
+  reponses["GET /api/apprentissage/propositions"] = { propositions: [] };
+  reponses["GET /api/apprentissage/partages"] = { demandes: [] };
+  reponses["PUT /api/apprentissage/reglage"] = {
+    reglage: { actif: true, actifDepuis: "2026-12-04T10:00:00Z" },
+  };
+  const page = rendre(ApprentissagePersonne);
+  const interrupteur = await page.findByRole("switch");
+  expect(
+    page.getByText("Désactivé. Aucune de vos conversations n'est relue."),
+  ).toBeDefined();
+  // Coupé et sans proposition : pas de section Propositions.
+  expect(page.queryByText("Propositions")).toBeNull();
+  fireEvent.click(interrupteur);
+  await waitFor(() =>
+    expect(ecritures()).toEqual([
+      {
+        methode: "PUT",
+        chemin: "/api/apprentissage/reglage",
+        corps: { actif: true },
+      },
+    ]),
+  );
+});
+
+test("accepter une proposition n'envoie que les champs corrigés", async () => {
+  reponses["GET /api/apprentissage/reglage"] = {
+    reglage: { actif: true, actifDepuis: "2026-12-01T10:00:00Z" },
+    instance,
+  };
+  reponses["GET /api/apprentissage/propositions"] = {
+    propositions: [
+      {
+        id: "p1",
+        titre: "Préparer un atelier",
+        resume: "Une méthode.",
+        consignes: "1. Fixe l'objectif.",
+        commande: "preparer-atelier",
+        statut: "en_attente",
+        conversation: { channelId: "c1" },
+        createdAt: "2026-12-04T08:00:00Z",
+        decidedAt: null,
+      },
+    ],
+  };
+  reponses["GET /api/apprentissage/partages"] = { demandes: [] };
+  reponses["POST /api/apprentissage/propositions/p1/accepter"] = {
+    slug: "preparer-atelier",
+  };
+  const page = rendre(ApprentissagePersonne);
+  fireEvent.click(await page.findByText("Préparer un atelier"));
+  const dialogue = within(await page.findByRole("dialog"));
+  expect(dialogue.getByText("Voir la conversation d'origine")).toBeDefined();
+  {
+    const user = userEvent.setup({ document });
+    const champ = dialogue.getByLabelText("Consignes");
+    await user.clear(champ);
+    await user.type(champ, "1. Fixe l'objectif. 2. Invite trois personnes.");
+  }
+  fireEvent.click(dialogue.getByRole("button", { name: "Accepter" }));
+  await waitFor(() =>
+    expect(ecritures()).toEqual([
+      {
+        methode: "POST",
+        chemin: "/api/apprentissage/propositions/p1/accepter",
+        corps: { consignes: "1. Fixe l'objectif. 2. Invite trois personnes." },
+      },
+    ]),
+  );
+});
+
+test("une demande de partage attend la case cochée, puis envoie le texte figé", async () => {
+  reponses["POST /api/apprentissage/partages/relecture"] = {
+    alertes: [{ genre: "courriel", extrait: "jean@exemple.fr" }],
+  };
+  reponses["POST /api/apprentissage/partages"] = {
+    demande: { id: "d1" },
+  };
+  const Dialogue = () => (
+    <DemandePartageDialog
+      competence={{
+        slug: "atelier",
+        title: "Préparer un atelier",
+        summary: "",
+        instructions: "Écrire à jean@exemple.fr.",
+      }}
+      onClose={() => {}}
+    />
+  );
+  const page = rendre(Dialogue);
+  const dialogue = within(await page.findByRole("dialog"));
+  expect(
+    await dialogue.findByText("courriel : « jean@exemple.fr »"),
+  ).toBeDefined();
+  const envoyer = dialogue.getByRole("button", { name: "Demander le partage" });
+  expect(envoyer.hasAttribute("disabled")).toBe(true);
+
+  {
+    const user = userEvent.setup({ document });
+    const champ = dialogue.getByLabelText("Consignes");
+    await user.clear(champ);
+    // `{{` tape une accolade : user-event lit `{…}` comme une touche.
+    await user.type(champ, "Écrire à {{contact}.");
+  }
+  fireEvent.click(
+    dialogue.getByText("Ce texte ne contient aucune donnée de mission."),
+  );
+  await waitFor(() => expect(envoyer.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(envoyer);
+  await waitFor(() =>
+    expect(
+      ecritures().find((r) => r.chemin === "/api/apprentissage/partages"),
+    ).toEqual({
+      methode: "POST",
+      chemin: "/api/apprentissage/partages",
+      corps: {
+        slug: "atelier",
+        titre: "Préparer un atelier",
+        resume: "",
+        consignes: "Écrire à {contact}.",
+        confirmation: true,
+      },
+    }),
+  );
+});
+
+test("l'administrateur valide vers les collègues IA choisis, sans voir la conversation", async () => {
+  reponses["GET /api/apprentissage/reglage"] = {
+    reglage: { actif: false, actifDepuis: null },
+    instance,
+  };
+  reponses["GET /api/apprentissage/admin/partages"] = {
+    demandes: [
+      {
+        id: "d1",
+        skillSlug: "atelier",
+        titre: "Préparer un atelier",
+        resume: "",
+        consignes: "1. Fixe l'objectif.",
+        alertes: [],
+        statut: "demandee",
+        motif: null,
+        createdAt: "2026-12-04T08:00:00Z",
+        decidedAt: null,
+        demandeur: { id: "u1", nom: "Alice Martin", email: "alice@exemple.fr" },
+      },
+    ],
+  };
+  reponses["GET /api/apprentissage/admin/consommation"] = {
+    consommation: {
+      jour: { analyses: 3, entree: 18_000, caches: 0, sortie: 360 },
+      mois: { analyses: 40, entree: 240_000, caches: 0, sortie: 4_800 },
+      plafonds: { parPersonne: 5, parInstance: 50 },
+      propositions: { faites: 6, acceptees: 2 },
+      demandesEnAttente: 1,
+    },
+  };
+  reponses["GET /api/agents"] = {
+    agents: [
+      { id: "bot-a", name: "Rédacteur", title: "Rédacteur" },
+      { id: "bot-b", name: "Analyste", title: "Analyste" },
+    ],
+  };
+  reponses["POST /api/apprentissage/admin/partages/d1/valider"] = {
+    demande: { id: "d1" },
+  };
+  const page = rendre(ApprentissageAdmin);
+  expect(await page.findByText("3 sur 50")).toBeDefined();
+  fireEvent.click(await page.findByText("Préparer un atelier"));
+  const dialogue = within(await page.findByRole("dialog"));
+  expect(dialogue.queryByText("Voir la conversation d'origine")).toBeNull();
+  const valider = dialogue.getByRole("button", {
+    name: "Valider et partager",
+  });
+  expect(valider.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(await dialogue.findByText("Analyste"));
+  await waitFor(() => expect(valider.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(valider);
+  await waitFor(() =>
+    expect(ecritures()).toEqual([
+      {
+        methode: "POST",
+        chemin: "/api/apprentissage/admin/partages/d1/valider",
+        corps: { collegues: ["bot-b"] },
+      },
+    ]),
+  );
+});
+
+test("un refus de l'administrateur demande un motif", async () => {
+  reponses["GET /api/apprentissage/reglage"] = {
+    reglage: { actif: false, actifDepuis: null },
+    instance,
+  };
+  reponses["GET /api/apprentissage/admin/partages"] = {
+    demandes: [
+      {
+        id: "d2",
+        skillSlug: "veille",
+        titre: "Faire une veille",
+        resume: "",
+        consignes: "1. Liste les sources.",
+        alertes: [],
+        statut: "demandee",
+        motif: null,
+        createdAt: "2026-12-04T08:00:00Z",
+        decidedAt: null,
+        demandeur: null,
+      },
+    ],
+  };
+  reponses["GET /api/apprentissage/admin/consommation"] = {
+    consommation: {
+      jour: { analyses: 0, entree: 0, caches: 0, sortie: 0 },
+      mois: { analyses: 0, entree: 0, caches: 0, sortie: 0 },
+      plafonds: { parPersonne: 5, parInstance: 50 },
+      propositions: { faites: 0, acceptees: 0 },
+      demandesEnAttente: 1,
+    },
+  };
+  reponses["GET /api/agents"] = { agents: [] };
+  reponses["POST /api/apprentissage/admin/partages/d2/refuser"] = {
+    demande: { id: "d2" },
+  };
+  const page = rendre(ApprentissageAdmin);
+  fireEvent.click(await page.findByText("Faire une veille"));
+  const dialogue = within(await page.findByRole("dialog"));
+  fireEvent.click(dialogue.getByRole("button", { name: "Refuser…" }));
+  const confirmer = await dialogue.findByRole("button", {
+    name: "Refuser la demande",
+  });
+  expect(confirmer.hasAttribute("disabled")).toBe(true);
+  const user = userEvent.setup({ document });
+  await user.type(
+    dialogue.getByLabelText("Motif, que la personne lira"),
+    "Déjà couverte par une compétence de l'équipe.",
+  );
+  await waitFor(() => expect(confirmer.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(confirmer);
+  await waitFor(() =>
+    expect(ecritures()).toEqual([
+      {
+        methode: "POST",
+        chemin: "/api/apprentissage/admin/partages/d2/refuser",
+        corps: { motif: "Déjà couverte par une compétence de l'équipe." },
+      },
+    ]),
+  );
+});

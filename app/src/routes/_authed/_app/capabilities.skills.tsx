@@ -3,6 +3,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
+import {
+  ApprentissagePersonne,
+  DemandePartageDialog,
+  usePartageApprentissage,
+} from "@/components/apprentissage/apprentissage-personne";
 import { CapabilitiesShell } from "@/components/capabilities/capabilities-shell";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
@@ -29,7 +34,10 @@ import { Separator } from "@/components/ui/separator";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { locale, t } from "@/lib/i18n";
 import { removeSkillMutationOptions } from "@/lib/plugins/mutations";
-import { pluginsPageQueryOptions } from "@/lib/plugins/queries";
+import {
+  type PluginSkill,
+  pluginsPageQueryOptions,
+} from "@/lib/plugins/queries";
 
 /**
  * Personal `/` skills. They are instructions, not capabilities, and can only be granted to Bots the
@@ -72,6 +80,9 @@ function SkillsPage() {
    */
   const loading = skillsPending || mePending;
   const [error, setError] = useState<string | null>(null);
+  // La compétence apprise dont la personne demande le partage (apprentissage, section 11).
+  const [aPartager, setAPartager] = useState<PluginSkill | null>(null);
+  const partage = usePartageApprentissage();
 
   const removeSkill = useMutation({
     ...removeSkillMutationOptions(queryClient),
@@ -187,6 +198,11 @@ function SkillsPage() {
                       ) : null}
                     </ItemContent>
                     <ItemActions>
+                      {skill.origin === "apprentissage" ? (
+                        <span className="text-muted-foreground text-xs">
+                          {t("Apprise", "Learned")}
+                        </span>
+                      ) : null}
                       <DropdownMenu>
                         <DropdownMenuTrigger
                           render={
@@ -204,6 +220,13 @@ function SkillsPage() {
                             >
                               {t("Modifier", "Edit")}
                             </DropdownMenuItem>
+                            {partage && skill.origin === "apprentissage" ? (
+                              <DropdownMenuItem
+                                onClick={() => setAPartager(skill)}
+                              >
+                                {t("Demander le partage", "Ask to share")}
+                              </DropdownMenuItem>
+                            ) : null}
                             {/*
                              * Deleting is immediate and there is no undo. It is behind a menu rather
                              * than sitting on the row for that reason, and the skill is named in the
@@ -233,6 +256,15 @@ function SkillsPage() {
             </PageRows>
           )}
         </PageSection>
+
+        <ApprentissagePersonne />
+        {aPartager ? (
+          <DemandePartageDialog
+            competence={aPartager}
+            key={aPartager.slug}
+            onClose={() => setAPartager(null)}
+          />
+        ) : null}
 
         {/*
          * NO MENU ON THESE ROWS, AND THAT IS THE POINT. A workspace skill belongs to the deployment,
