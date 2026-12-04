@@ -25,6 +25,7 @@
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import type { TurnRunner } from "@openbot/toolkit/run-turn";
 import { BOT_PAUSED_REASON, isBotPaused } from "../agents/lifecycle";
+import { TourRefuseParLeBudget } from "../consommation/budget";
 import type { AgentActor } from "../agents/profile-types";
 import type { ChannelStore } from "../channels/routes";
 import type { RoutineStore } from "./store";
@@ -178,6 +179,12 @@ export function createRoutineRunner(options: {
             error.waiting,
           );
           await say(error.message);
+          return;
+        }
+        // Over its person's token budget (#69): skipped, like a paused Bot, so a day at the limit
+        // never trips the fatigue rule. The sentence naming the limit is on the run row.
+        if (error instanceof TourRefuseParLeBudget) {
+          await routineStore.finishRun(routineRunId, "skipped", error.message);
           return;
         }
         const reason = reasonOf(error);

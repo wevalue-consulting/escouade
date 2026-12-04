@@ -1,5 +1,9 @@
 import type { TurnAdmission } from "@openbot/toolkit/ports";
 import { headlessTurnRefusal } from "../admin/controls";
+import {
+  refusDeConsommation,
+  TourRefuseParLeBudget,
+} from "../consommation/budget";
 import { guardBotTurn } from "./lifecycle";
 
 /**
@@ -14,6 +18,7 @@ export const serverTurnAdmission: TurnAdmission = async ({
   agentId,
   threadId,
   signal,
+  continuing,
 }) => {
   // Paused Bots do not start; a pause while running aborts this signal. See agents/lifecycle.ts.
   const admitted = await guardBotTurn({ ownerUserId, agentId, signal });
@@ -25,5 +30,13 @@ export const serverTurnAdmission: TurnAdmission = async ({
     error.name = "CapabilityRefusedError";
     throw error;
   }
+  // The token budget, by the same function the HTTP gate asks (consommation/budget.ts, #69). A turn
+  // that carries on one already admitted (an approval's continuation, a subagent) is not cut.
+  const overBudget = await refusDeConsommation({
+    personneId: ownerUserId,
+    agentId,
+    enCours: continuing === true,
+  });
+  if (overBudget) throw new TourRefuseParLeBudget(overBudget);
   return admitted;
 };

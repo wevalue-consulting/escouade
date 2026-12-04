@@ -101,6 +101,58 @@ dans l'écran, qui le dit. Un modèle hors liste n'est ni proposé ni exécuté.
 rendre la main à l'écran ; la liste enregistrée auparavant revient alors. Sans effet pour une personne
 seule (`OPENBOT_SINGLE_USER=true`), qui voit tous les modèles de son fournisseur.
 
+### Suivre la consommation de jetons et poser un budget
+
+**Disponible.** Chaque exécution d'un collègue IA enregistre ses jetons d'entrée et de sortie, avec
+le collègue IA, la conversation, la personne et le modèle (table `consommation_jetons`). Que le tour
+parte du navigateur, d'une tâche programmée, d'un point de suivi, d'un passage de relais, d'un groupe
+ou d'une messagerie, il est compté au même endroit.
+
+**Où lire la consommation.** Administration, Fournisseurs, section « Consommation de jetons » : le
+plafond en vigueur, les jetons et les exécutions des dernières 24 heures et des 30 derniers jours, la
+plus forte consommation d'une personne sur 24 heures, le nombre de personnes au plafond, et les
+exécutions sans mesure. Rien n'y est affiché par personne. Le détail, exécution par exécution, reste
+dans la table `consommation_jetons` de la base, pour un export ou un calcul de coût.
+
+**Poser un budget par personne.** Dans `.env`, puis redémarrez le serveur :
+
+```bash
+BOT_DAILY_TOKEN_BUDGET=200000
+```
+
+Le plafond compte les jetons d'entrée et de sortie d'une personne, tous collègues IA confondus, sur
+24 heures glissantes. Une fois atteint, le tour suivant est refusé avant de partir, et la personne lit
+une phrase qui nomme le plafond et ce qu'elle a consommé. Un tour déjà lancé va au bout, même s'il
+franchit le plafond : rien n'est contrôlé pendant le tour. De même, ne sont pas coupés : la reprise
+d'un tour après une validation, le travail d'un sous-agent pour un tour en cours, la réponse d'un
+collègue IA interrogé par un relais quand elle revient dans la conversation, et l'avis qu'il n'a pas
+répondu. En revanche, le relais lui-même, qui lance le tour d'un autre collègue IA, est contrôlé :
+refusé, la personne en est prévenue dans sa conversation. Dans Slack ou Teams, la personne lit la
+même phrase ; par SMS ou dans l'appli mobile, rien ne lui est encore renvoyé. Sans la variable, ou à
+`0`, il n'y a aucun plafond.
+
+**L'usage inconnu.** Une exécution dont les jetons ne sont pas mesurés est enregistrée « sans
+mesure » et compte zéro dans le budget. C'est le cas d'un collègue IA relié à un agent externe, qui
+choisit son modèle et ne rend pas toujours sa consommation, ou d'une exécution coupée avant la fin
+de son premier pas. C'est aussi le cas d'un fournisseur qui ne rend pas les jetons de ses réponses
+en flux : Escouade les lui demande à chaque appel (`stream_options.include_usage`), mais ne peut pas
+l'y obliger. Le nombre d'« exécutions sans mesure » de l'écran le dit : avec un fournisseur qui rend
+ses jetons, il reste proche de zéro. Pour refuser d'avance tout tour sur un collègue IA qu'Escouade
+ne mesure pas (un collègue IA qui n'est pas intégré) :
+
+```bash
+BOT_UNMETERED_TURNS=refuse
+```
+
+Ce réglage n'est pas actif par défaut (`allow`). Il est prévu pour le bac à sable, où un quota qu'on
+ne peut pas tenir ne vaut rien.
+
+**Ce qui n'est pas compté.** Les appels au modèle faits hors d'un tour, sans collègue IA : le titre
+d'une nouvelle conversation, le résumé lu à voix haute, le choix du collègue IA qui répond (routeur),
+la relecture automatique des validations et le choix des outils proposés. Ce sont des appels courts,
+qui ne comptent pas dans le budget et n'apparaissent pas à l'écran. Les analyses de l'apprentissage
+ont leur propre compteur (voir « Apprentissage automatique »).
+
 ## Brancher Mistral en direct
 
 **Disponible.** L'API de Mistral se branche comme Albert, par son adresse européenne :

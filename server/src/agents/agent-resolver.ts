@@ -1,4 +1,4 @@
-import type { AbstractAgent } from "@ag-ui/client";
+import type { AbstractAgent, MiddlewareFunction } from "@ag-ui/client";
 import type { ComputerGuidance } from "@openbot/shared/bot-prompt";
 import type { AuditInitiator } from "../audit";
 import type { AgentFetch, StallGuard } from "../channels/stall-guard";
@@ -57,6 +57,8 @@ export type ActorAgentResolver = {
 
 export type ActorAgentResolverDependencies = {
   productTelemetry?: Pick<ProductTelemetry, "middleware">;
+  /** Les jetons de chaque exécution, par personne et par collègue IA (#69). Voir `consommation/`. */
+  consommation?: (personneId: string, agentId: string) => MiddlewareFunction;
   loadNameForActor?: (actorId: string) => Promise<string | null>;
   loadAgents: LoadAgentsForActor;
   model: RuntimeModel;
@@ -189,6 +191,9 @@ export function createActorAgentResolver(
         for (const agent of Object.values(agents)) {
           agent.use(deps.productTelemetry.middleware(actor.id));
         }
+      if (deps.consommation)
+        for (const [agentId, agent] of Object.entries(agents))
+          agent.use(deps.consommation(actor.id, agentId));
       return agents;
     });
   };

@@ -52,6 +52,18 @@ règle sur la page du collègue IA, dans ses compétences et accès, par un
 administrateur. Le droit est orienté : pour que deux collègues IA se sollicitent mutuellement, il faut
 deux droits.
 
+## Budget de jetons
+
+| Variable | Signification |
+|---|---|
+| `BOT_DAILY_TOKEN_BUDGET` | Jetons (entrée et sortie) qu'une personne peut consommer sur 24 heures glissantes, tous collègues IA confondus. Le tour suivant est refusé une fois le plafond atteint ; un tour en cours n'est pas coupé. `0` ou absente : aucun plafond. Valeur par défaut : aucune. |
+| `BOT_UNMETERED_TURNS` | `refuse` refuse d'avance un tour sur un collègue IA dont Escouade ne mesure pas les jetons (un collègue IA qui n'est pas intégré). `allow` l'admet et compte son exécution zéro. Valeur par défaut : `allow`. |
+
+Une valeur qui n'est pas un entier positif ou nul, ou autre chose que `allow` ou `refuse`, empêche le
+démarrage. La consommation se lit dans Administration, Fournisseurs, et le détail par exécution dans
+la table `consommation_jetons`. Voir le guide des administrateurs, « Suivre la consommation de jetons
+et poser un budget ».
+
 ## Variables générales
 
 | Variable | Défaut | Signification |

@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { type BaseEvent, EventType, type TokenUsage } from "@ag-ui/client";
+import {
+  type BuiltInAgentClassicConfig,
+  type BuiltInAgentConfiguration,
+  resolveModel,
+} from "@copilotkit/runtime/v2";
+import { map, type Observable, tap } from "rxjs";
+
+/**
+ * Les jetons d'une exécution d'un collègue IA intégré, comptés appel par appel au modèle (#69).
+ *
+ * POURQUOI ICI. Le runtime met l'usage de l'exécution sur son RUN_FINISHED (le `totalUsage` de l'AI
+ * SDK, champ `usage` d'AG-UI), mais seulement quand l'exécution finit normalement. Une exécution
+ * suspendue pour une validation (`NativeApprovalMiddleware` émet son propre RUN_FINISHED), arrêtée
+ * par la personne, ou en erreur, se termine sans `usage`, alors que ses premiers pas ont consommé
+ * des jetons. Ce sont souvent les longues exécutions à outils, celles qu'un budget doit voir.
+ *
+ * COMMENT. Le modèle est enveloppé (comme `answersOnLastStep`) : chaque appel qui rend sa fin de pas
+ * (`finish` d'un flux, `usage` d'un `doGenerate`) ajoute ses jetons au compteur de l'exécution. Puis
+ * l'événement de fin qui n'a pas d'`usage` reçoit celui du compteur. Un événement qui en a un le
+ * garde : c'est celui du runtime, le même total.
+ *
+ * UNE EXÉCUTION EN ERREUR N'A PAS D'ÉVÉNEMENT DE FIN AU-DEHORS. Le runtime émet RUN_ERROR puis
+ * l'erreur, aussitôt. Mais la validation native (`nativeApprovalRun`) relit chaque événement par
+ * `runNextWithState` d'AG-UI 1.0.2, qui retarde chacun d'un `setTimeout(0)` dans un `concatMap` :
+ * l'erreur passe sans attendre, et ce RUN_ERROR en attente est perdu. Tout middleware qui passe par
+ * `runNextWithState` entre l'agent et son lecteur fait de même. L'usage compté est donc toujours
+ * confié à l'erreur elle-même, sans la modifier, dans une table à clés faibles que le serveur lit
+ * ({@link usageDeLErreur}) ; c'est au lecteur de ne pas le compter deux fois s'il a vu une fin qui
+ * le portait. Le flux d'événements n'est pas changé : les tours sans navigateur, les relais et le
+ * navigateur le reçoivent comme avant.
+ *
+ * Trois cas, dits tels quels sur l'événement :
+ * - aucun appel au modèle (un tour refusé avant l'appel) : zéro jeton, mesuré ;
+ * - des appels mesurés : leur somme. Un pas coupé avant sa fin n'est pas compté ;
+ * - des appels dont aucun n'a rendu d'usage : rien n'est ajouté, l'usage reste inconnu.
+ *
+ * Une configuration par fabrique, ou un modèle que le runtime ne résout pas ici, n'est pas enveloppé :
+ * le compteur reste inactif et ne complète rien.
+ */
+
+// Le contrat de modèle du runtime livré, comme `last-step.ts` le lit.
+type Model = Extract<
+  BuiltInAgentClassicConfig["model"],
+  { specificationVersion: "v3" }
+>;
+type CallOptions = Parameters<Model["doStream"]>[0];
+type StreamResult = Awaited<ReturnType<Model["doStream"]>>;
+type Part = StreamResult["stream"] extends ReadableStream<infer P> ? P : never;
+type GenerateResult = Awaited<ReturnType<Model["doGenerate"]>>;
+
+/** Le compteur d'une exécution. Un par agent, donc un par exécution : le runtime clone avant chacune. */
+export type CompteurJetons = {
+  /** Le modèle a été enveloppé. Sinon, rien n'est compté et aucun événement n'est complété. */
+  actif: boolean;
+  fournisseur?: string;
+  modele?: string;
+  /** Appels au modèle acceptés par le fournisseur. */
+  appels: number;
+  /** Appels qui ont rendu un nombre de jetons. */
+  mesures: number;
+  entree: number;
+  sortie: number;
+};
+
+export function nouveauCompteur(): CompteurJetons {
+  return { actif: false, appels: 0, mesures: 0, entree: 0, sortie: 0 };
+}
+
+/** Une nouvelle exécution compte à partir de rien, jamais de là où la précédente s'est arrêtée. */
+export function remettreAZero(compteur: CompteurJetons) {
+  compteur.appels = 0;
+  compteur.mesures = 0;
+  compteur.entree = 0;
+  compteur.sortie = 0;
+}
+
+/** Un nombre de jetons, sous la forme v3 (`{ total }`) ou plus ancienne (un nombre). */
+function total(valeur: unknown): number | undefined {
+  const nombre =
+    typeof valeur === "number"
+      ? valeur
+      : valeur && typeof valeur === "object" && "total" in valeur
+        ? (valeur as { total?: unknown }).total
+        : undefined;
+  return typeof nombre === "number" && Number.isFinite(nombre) && nombre >= 0
+    ? nombre
+    : undefined;
+}
+
+function ajouter(compteur: CompteurJetons, usage: unknown) {
+  if (!usage || typeof usage !== "object") return;
+  const { inputTokens, outputTokens } = usage as {
+    inputTokens?: unknown;
+    outputTokens?: unknown;
+  };
+  const entree = total(inputTokens);
+  const sortie = total(outputTokens);
+  if (entree === undefined && sortie === undefined) return;
+  compteur.mesures += 1;
+  compteur.entree += entree ?? 0;
+  compteur.sortie += sortie ?? 0;
+}
+
+/**
+ * La configuration dont le modèle ajoute au compteur les jetons de chaque appel. À poser à
+ * l'extérieur des autres enveloppes, pour voir chaque pas comme le runtime le voit : une deuxième
+ * demande dans un même pas (`answersOnLastStep`) arrive déjà additionnée sur son `finish`.
+ */
+export function compteLesJetons(
+  configuration: BuiltInAgentConfiguration,
+  compteur: CompteurJetons,
+): BuiltInAgentConfiguration {
+  if ("factory" in configuration) return configuration;
+  let model: unknown;
+  try {
+    model = resolveModel(configuration.model, configuration.apiKey);
+  } catch {
+    return configuration;
+  }
+  if (!isModel(model)) return configuration;
+  const inner = model;
+  compteur.actif = true;
+  compteur.fournisseur = inner.provider;
+  compteur.modele = inner.modelId;
+
+  const doStream = async (options: CallOptions): Promise<StreamResult> => {
+    const result = await inner.doStream(options);
+    compteur.appels += 1;
+    return {
+      ...result,
+      stream: result.stream.pipeThrough(
+        new TransformStream<Part, Part>({
+          transform(part, controller) {
+            if (part.type === "finish") ajouter(compteur, part.usage);
+            controller.enqueue(part);
+          },
+        }),
+      ),
+    };
+  };
+
+  const doGenerate = async (options: CallOptions): Promise<GenerateResult> => {
+    const result = await inner.doGenerate(options);
+    compteur.appels += 1;
+    ajouter(compteur, result.usage);
+    return result;
+  };
+
+  const wrapped: Model = {
+    specificationVersion: "v3",
+    provider: inner.provider,
+    modelId: inner.modelId,
+    supportedUrls: inner.supportedUrls,
+    doGenerate,
+    doStream,
+  };
+  return { ...configuration, model: wrapped };
+}
+
+/** L'usage que le compteur peut affirmer, ou rien s'il ne sait pas. */
+export function usageDuCompteur(
+  compteur: CompteurJetons,
+): TokenUsage[] | undefined {
+  if (!compteur.actif) return undefined;
+  if (compteur.appels > 0 && compteur.mesures === 0) return undefined;
+  return [
+    {
+      ...(compteur.fournisseur ? { provider: compteur.fournisseur } : {}),
+      ...(compteur.modele ? { model: compteur.modele } : {}),
+      inputTokens: compteur.entree,
+      outputTokens: compteur.sortie,
+      totalTokens: compteur.entree + compteur.sortie,
+    },
+  ];
+}
+
+/** Un événement relayé d'un sous-agent : sa fin n'est pas celle de cette exécution. */
+function relaye(event: BaseEvent): boolean {
+  const id = (event as { subagentRunId?: unknown }).subagentRunId;
+  return typeof id === "string" && id.length > 0;
+}
+
+function estFin(event: BaseEvent) {
+  return (
+    (event.type === EventType.RUN_FINISHED ||
+      event.type === EventType.RUN_ERROR) &&
+    !relaye(event)
+  );
+}
+
+const usageDesErreurs = new WeakMap<object, TokenUsage[]>();
+
+/**
+ * L'usage compté d'une exécution qui a échoué, ou rien. Lu par le serveur sur l'erreur qui termine
+ * le flux (`server/src/consommation/enregistrement.ts`), quand aucune fin ne l'a porté jusqu'à lui.
+ */
+export function usageDeLErreur(error: unknown): TokenUsage[] | undefined {
+  return typeof error === "object" && error !== null
+    ? usageDesErreurs.get(error)
+    : undefined;
+}
+
+/**
+ * L'exécution, son événement de fin complété de l'usage compté quand il n'en porte pas. Si elle
+ * échoue, l'usage compté est aussi confié à l'erreur : sa fin a pu se perdre en chemin.
+ */
+export function completerUsage(
+  run: Observable<BaseEvent>,
+  compteur: CompteurJetons,
+): Observable<BaseEvent> {
+  if (!compteur.actif) return run;
+  return run.pipe(
+    map((event) => {
+      if (!estFin(event)) return event;
+      const porte = (event as { usage?: unknown }).usage;
+      if (Array.isArray(porte) && porte.length > 0) return event;
+      const usage = usageDuCompteur(compteur);
+      return usage ? ({ ...event, usage } as BaseEvent) : event;
+    }),
+    tap({
+      error: (error: unknown) => {
+        if (typeof error !== "object" || error === null) return;
+        const usage = usageDuCompteur(compteur);
+        if (usage) usageDesErreurs.set(error, usage);
+        // Une erreur réutilisée ne garde pas l'usage d'une exécution précédente.
+        else usageDesErreurs.delete(error);
+      },
+    }),
+  );
+}
+
+function isModel(model: unknown): model is Model {
+  return (
+    typeof model === "object" &&
+    model !== null &&
+    (model as { specificationVersion?: unknown }).specificationVersion === "v3"
+  );
+}

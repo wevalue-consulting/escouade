@@ -5,6 +5,7 @@ import {
   type UpdateRoute,
   type UpdateRouteInput,
 } from "../agents/lifecycle";
+import { TourRefuseParLeBudget } from "../consommation/budget";
 import type { AttentionPing } from "../proactive/contracts";
 import { pingHeadline } from "../proactive/ping";
 import type { WorkItem, WorkQueue } from "../work/queue";
@@ -421,7 +422,9 @@ export function createDeliveryRouter(deps: {
         };
       }
       const message =
-        error instanceof DeliveryRefusedError
+        error instanceof DeliveryRefusedError ||
+        // Escouade (#69) : la phrase du budget de jetons, qui nomme le plafond.
+        error instanceof TourRefuseParLeBudget
           ? error.message
           : "The agent turn failed. Inspect the conversation before retrying.";
       await deps.store.setInbox(row.id, "failed", message);
