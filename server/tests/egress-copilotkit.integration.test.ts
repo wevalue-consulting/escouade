@@ -43,13 +43,10 @@ import {
  *   gardé, mais le serveur n'en lance aucun aujourd'hui : en voir un est un changement à regarder.
  *   Le test nomme la commande.
  *
- * Le serveur tourne avec le réglage du profil souverain (`.env.souverain.example`) qui coupe la
- * lecture de models.dev : sans lui, le catalogue des modèles lit `https://models.dev/api.json` au
- * démarrage (mesuré le 03/12/2026), ce qui n'est pas un appel à CopilotKit.
+ * Le serveur tourne avec ses réglages par défaut : aucune variable n'ouvre ni ne ferme un flux
+ * sortant. Le test vérifie donc la posture par défaut, celle de `src/sovereign-defaults.ts`, qui
+ * ferme par exemple la lecture de models.dev (#34).
  */
-
-/** Les réglages du profil souverain qui ferment une sortie réseau sans rapport avec CopilotKit. */
-const PROFIL_SOUVERAIN = { OPENBOT_MODEL_CAPABILITIES_URL: "off" };
 
 const RELEVE = mkdtempSync(join(tmpdir(), "escouade-egress-"));
 const RECORDER = fileURLToPath(
@@ -94,7 +91,6 @@ describe("aucun appel vers CopilotKit", () => {
       modelPort: model.port as number,
       preload: RECORDER,
       extraEnv: {
-        ...PROFIL_SOUVERAIN,
         ...proxy.env,
         ESCOUADE_EGRESS_LOG: log,
       },

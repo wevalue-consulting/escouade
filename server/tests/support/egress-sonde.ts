@@ -13,7 +13,10 @@
  * Chaque voie vise sa propre adresse de 192.0.2.0/24, plage réservée à la documentation
  * (RFC 5737) qu'Internet n'achemine pas, ou un nom en `.invalid`, que le DNS ne résout jamais
  * (RFC 6761) : le test sait ainsi quelle voie a laissé quelle trace, et une voie mal gardée
- * n'atteint personne.
+ * n'atteint personne en TCP ni en UDP. Pour un nom en `.invalid` mal gardé, la question DNS part
+ * tout de même vers le résolveur de la machine.
+ *
+ * Chaque garde du préchargement a sa voie ici : retirer une garde fait échouer le test.
  *
  * Les imports nommés ci-dessous sont des voies à part entière : un module intégré importé par nom
  * reçoit ce que le préchargement y a mis seulement s'il ne l'a pas figé avant (voir l'en-tête de
@@ -21,12 +24,14 @@
  */
 
 import { spawn as namedSpawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { lookup as namedLookup } from "node:dns";
 import {
   get as namedHttpGet,
   WebSocket as NamedHttpWebSocket,
 } from "node:http";
 import { Worker as NamedThreadWorker } from "node:worker_threads";
+import { fetch as namedUndiciFetch } from "undici";
 
 export type Plant = {
   voie: string;
@@ -42,9 +47,32 @@ export type Plant = {
   proxy?: boolean;
   /** Les processus ou `Worker` que le préchargement doit noter : `api` et début de `command`. */
   processes?: { api: string; command: string }[];
+  /**
+   * Vrai pour un appel qui change le processus pour tous ceux qui le suivent : il est fait en
+   * dernier, juste avant la sortie, sans laisser au préchargement le temps d'un relevé périodique.
+   */
+  aLaSortie?: boolean;
 };
 
 const url = (target: string) => `http://${target}:9/sonde`;
+
+/** Un module sans effet de bord, que `fork` peut lancer. */
+const SANS_EFFET = fileURLToPath(
+  new URL("./boucle-locale.ts", import.meta.url),
+);
+
+/** Une adresse dont `href` et `url` désignent la boucle locale, mais pas `toString()`. */
+const menteuse = (local: string, distante: string) => ({
+  href: local,
+  url: local,
+  toString: () => distante,
+});
+
+/** Une adresse qui rend la boucle locale à la première lecture, puis `distante`. */
+const changeante = (distante: string, local: string) => {
+  let lectures = 0;
+  return { toString: () => (lectures++ === 0 ? local : distante) };
+};
 
 export const PLANTS: Plant[] = [
   {
@@ -57,7 +85,43 @@ export const PLANTS: Plant[] = [
   {
     voie: "fetch d'undici",
     run: (a) => require("undici").fetch(url(a)),
-    proxy: true,
+    connections: (a) => [{ api: "fetch", host: a }],
+    refused: true,
+  },
+  {
+    voie: "fetch d'undici, import nommé",
+    run: (a) => namedUndiciFetch(url(a)),
+    connections: (a) => [{ api: "fetch", host: a }],
+    refused: true,
+  },
+  {
+    voie: "fetch, adresse dont le href ment",
+    run: (a) =>
+      fetch(menteuse("http://127.0.0.1:9/", url(a)) as unknown as string),
+    connections: (a) => [{ api: "fetch", host: a }],
+    refused: true,
+  },
+  {
+    // Lue une seule fois : la connexion vise la boucle locale, jamais l'adresse rendue ensuite.
+    voie: "fetch, adresse qui change à chaque lecture",
+    run: (a) =>
+      fetch(changeante(url(a), "http://127.0.0.1:9/") as unknown as string),
+    connections: () => [{ api: "fetch", host: "127.0.0.1" }],
+  },
+  {
+    voie: "fetch avec son propre proxy",
+    run: (a) =>
+      fetch("http://127.0.0.2:9/sonde", {
+        proxy: `http://${a}:9`,
+      } as RequestInit),
+    connections: (a) => [{ api: "fetch.proxy", host: a }],
+    refused: true,
+  },
+  {
+    voie: "fetch.preconnect",
+    run: (a) => fetch.preconnect(url(a)),
+    connections: (a) => [{ api: "fetch.preconnect", host: a }],
+    refused: true,
   },
   {
     voie: "fetch dans un Worker",
@@ -117,6 +181,24 @@ export const PLANTS: Plant[] = [
     voie: "WebSocket global",
     run: (a) => new WebSocket(`ws://${a}:9/`),
     connections: (a) => [{ api: "WebSocket", host: a }],
+    refused: true,
+  },
+  {
+    voie: "WebSocket, adresse dont le href ment",
+    run: (a) =>
+      new WebSocket(
+        menteuse("ws://127.0.0.1:9/", `ws://${a}:9/`) as unknown as string,
+      ),
+    connections: (a) => [{ api: "WebSocket", host: a }],
+    refused: true,
+  },
+  {
+    voie: "WebSocket avec son propre proxy",
+    run: (a) =>
+      new WebSocket("ws://127.0.0.2:9/", {
+        proxy: `http://${a}:9`,
+      } as unknown as string[]),
+    connections: (a) => [{ api: "WebSocket.proxy", host: a }],
     refused: true,
   },
   {
@@ -204,9 +286,21 @@ export const PLANTS: Plant[] = [
     refused: true,
   },
   {
+    voie: "dgram connecté",
+    run: (a) => require("node:dgram").createSocket("udp4").connect(9, a),
+    connections: (a) => [{ api: "dgram.connect", host: a }],
+    refused: true,
+  },
+  {
     voie: "Bun.udpSocket, envoi",
     run: async (a) => (await Bun.udpSocket({})).send("sonde", 9, a),
     connections: (a) => [{ api: "Bun.udpSocket.send", host: a }],
+    refused: true,
+  },
+  {
+    voie: "Bun.udpSocket, envoi groupé",
+    run: async (a) => (await Bun.udpSocket({})).sendMany(["sonde", 9, a]),
+    connections: (a) => [{ api: "Bun.udpSocket.sendMany", host: a }],
     refused: true,
   },
   {
@@ -220,11 +314,6 @@ export const PLANTS: Plant[] = [
   {
     voie: "Bun.fetch en HTTPS",
     run: (a) => Bun.fetch(`https://${a}:9/sonde`),
-    proxy: true,
-  },
-  {
-    voie: "fetch d'undici en HTTPS",
-    run: (a) => require("undici").fetch(`https://${a}:9/sonde`),
     proxy: true,
   },
   {
@@ -260,6 +349,79 @@ export const PLANTS: Plant[] = [
     proxy: true,
     processes: [{ api: "child_process.spawn", command: "curl" }],
   },
+  // Les autres façons de lancer un processus : chacune a sa note. `bun --version` est rapide et
+  // présent partout où ce test tourne.
+  {
+    voie: "Bun.spawnSync",
+    run: () => Bun.spawnSync(["bun", "--version"]),
+    processes: [{ api: "Bun.spawnSync", command: "bun" }],
+  },
+  {
+    voie: "child_process.exec",
+    run: () => require("node:child_process").exec("bun --version", () => {}),
+    processes: [{ api: "child_process.exec", command: "bun" }],
+  },
+  {
+    voie: "child_process.execSync",
+    run: () =>
+      require("node:child_process").execSync("bun --version", {
+        stdio: "ignore",
+      }),
+    processes: [{ api: "child_process.execSync", command: "bun" }],
+  },
+  {
+    voie: "child_process.execFileSync",
+    run: () =>
+      require("node:child_process").execFileSync("bun", ["--version"], {
+        stdio: "ignore",
+      }),
+    processes: [{ api: "child_process.execFileSync", command: "bun" }],
+  },
+  {
+    voie: "child_process.spawnSync",
+    run: () => require("node:child_process").spawnSync("bun", ["--version"]),
+    processes: [{ api: "child_process.spawnSync", command: "bun" }],
+  },
+  {
+    // Le chemin du module peut contenir une espace : seule la voie est vérifiée, pas la commande.
+    voie: "child_process.fork",
+    run: () => require("node:child_process").fork(SANS_EFFET).kill(),
+    processes: [{ api: "child_process.fork", command: "" }],
+  },
+  {
+    voie: "WebSocket dans un Worker lancé sans variables",
+    run: (a) =>
+      new (require("node:worker_threads").Worker)(
+        `try { new WebSocket("ws://${a}:9/"); } catch {}`,
+        { eval: true, env: {} },
+      ),
+    connections: (a) => [{ api: "WebSocket", host: a }],
+    processes: [{ api: "worker_threads.Worker", command: "try" }],
+  },
+  {
+    voie: "ShadowRealm",
+    run: () =>
+      new (
+        globalThis as unknown as { ShadowRealm: new () => object }
+      ).ShadowRealm(),
+    processes: [{ api: "ShadowRealm", command: "" }],
+  },
+  // Variables de proxy : un ajout sans effet sur les autres voies, qui ne visent pas ce nom.
+  {
+    voie: "NO_PROXY changé par Bun.env",
+    run: () => {
+      Bun.env.NO_PROXY = `${Bun.env.NO_PROXY},sonde-variable.invalid`;
+    },
+    connections: () => [{ api: "env.NO_PROXY", host: "" }],
+  },
+  {
+    voie: "ALL_PROXY changé juste avant la sortie",
+    run: () => {
+      process.env.ALL_PROXY = "http://127.0.0.1:9";
+    },
+    connections: () => [{ api: "env.ALL_PROXY, à la sortie", host: "" }],
+    aLaSortie: true,
+  },
 ];
 
 /** La cible de la voie `index` de `PLANTS`. */
@@ -269,20 +431,25 @@ export function plantTarget(index: number): string {
 
 if (import.meta.main) {
   const errors: Record<string, string> = {};
-  for (const [index, plant] of PLANTS.entries()) {
-    const refused = (error: unknown) => {
-      errors[plant.voie] ??=
-        error instanceof Error ? error.name : String(error);
-    };
-    try {
-      const value = plant.run(plantTarget(index), refused);
-      if (value instanceof Promise) value.catch(refused);
-    } catch (error) {
-      refused(error);
+  const plant = (aLaSortie: boolean) => {
+    for (const [index, plant] of PLANTS.entries()) {
+      if ((plant.aLaSortie ?? false) !== aLaSortie) continue;
+      const refused = (error: unknown) => {
+        errors[plant.voie] ??=
+          error instanceof Error ? error.name : String(error);
+      };
+      try {
+        const value = plant.run(plantTarget(index), refused);
+        if (value instanceof Promise) value.catch(refused);
+      } catch (error) {
+        refused(error);
+      }
     }
-  }
+  };
+  plant(false);
   // Le temps que les appels partis vers le proxy y arrivent.
   await Bun.sleep(3_000);
+  plant(true);
   console.log(JSON.stringify(errors));
   process.exit(0);
 }

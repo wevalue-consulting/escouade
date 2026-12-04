@@ -99,22 +99,44 @@ function attempt(api: string, host: unknown): boolean {
   return !isLoopback(name);
 }
 
-/** L'hôte d'une adresse donnée à `fetch` ou à `WebSocket`, sous toutes ses formes ; vide sinon. */
+const requestUrl = Object.getOwnPropertyDescriptor(
+  Request.prototype,
+  "url",
+)?.get;
+if (!requestUrl) {
+  throw new Error("egress-recorder : Request.prototype.url n'est pas lisible.");
+}
+
+/**
+ * L'adresse telle que `fetch` ou `WebSocket` la connectera : une `Request` par son adresse
+ * interne (une sous-classe peut redéfinir `url`), toute autre forme convertie une fois par
+ * `String()`, comme le fait le code natif. Une `URL` y donne son adresse interne, même si une
+ * sous-classe redéfinit `href`. L'appelant passe ensuite cette chaîne au code natif, et non
+ * l'objet, qui pourrait rendre une autre adresse à la lecture suivante.
+ */
+function targetOf(input: unknown): Request | string {
+  return input instanceof Request ? input : String(input);
+}
+
+/** L'hôte d'une adresse donnée à `fetch` ou à `WebSocket`, lue comme `targetOf` ; vide sinon. */
 function hostOf(target: unknown): string {
   try {
-    const raw =
-      target instanceof Request
-        ? target.url
-        : target instanceof URL
-          ? target.href
-          : typeof target === "string"
-            ? target
-            : ((target as { url?: unknown; href?: unknown } | null)?.url ??
-              (target as { href?: unknown } | null)?.href);
-    return typeof raw === "string" ? new URL(raw).hostname : "";
+    const read = targetOf(target);
+    return new URL(
+      typeof read === "string" ? read : String(requestUrl?.call(read)),
+    ).hostname;
   } catch {
     return "";
   }
+}
+
+/** L'hôte de l'option `proxy` de `fetch` ou de `WebSocket` : une adresse, ou `{ url, headers }`. */
+function proxyHostOf(proxy: unknown): string {
+  return hostOf(
+    proxy !== null && typeof proxy === "object" && !(proxy instanceof URL)
+      ? (proxy as { url?: unknown }).url
+      : proxy,
+  );
 }
 
 /** Les arguments de `connect`, sous toutes leurs formes (options, port et hôte, tableau normalisé). */
@@ -141,23 +163,47 @@ type Callable = (...args: unknown[]) => unknown;
 // --- fetch ---------------------------------------------------------------------------------------
 
 const originalFetch = globalThis.fetch;
-replace(
-  globalThis,
-  "fetch",
-  Object.assign(
-    (
-      input: Parameters<typeof fetch>[0],
-      init?: Parameters<typeof fetch>[1],
-    ) => {
-      const host = hostOf(input);
-      if (attempt("fetch", host)) {
-        return Promise.reject(new EgressRefused("fetch", host));
+const originalPreconnect = (originalFetch as { preconnect?: Callable })
+  .preconnect;
+if (typeof originalPreconnect !== "function") {
+  throw new Error("egress-recorder : fetch.preconnect est introuvable.");
+}
+/**
+ * Le `fetch` gardé : la cible, puis l'option `proxy` propre à Bun, quand elle est donnée. Une cible
+ * de la boucle locale absente de `NO_PROXY` (`127.0.0.2`, `0.0.0.0`) partirait sinon vers ce proxy.
+ */
+const guardedFetch = Object.assign(
+  (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    const target = targetOf(input);
+    const host = hostOf(target);
+    if (attempt("fetch", host)) {
+      return Promise.reject(new EgressRefused("fetch", host));
+    }
+    const proxy = (init as { proxy?: unknown } | undefined)?.proxy;
+    if (proxy !== undefined) {
+      const via = proxyHostOf(proxy);
+      if (attempt("fetch.proxy", via)) {
+        return Promise.reject(new EgressRefused("fetch.proxy", via));
       }
-      return originalFetch(input, init);
+    }
+    return originalFetch(target, init);
+  },
+  originalFetch,
+  {
+    // `Object.assign` copierait sinon le `preconnect` d'origine, qui ouvre une connexion sans garde.
+    preconnect(this: unknown, url: unknown) {
+      const host = hostOf(url);
+      if (attempt("fetch.preconnect", host)) {
+        throw new EgressRefused("fetch.preconnect", host);
+      }
+      return originalPreconnect.call(originalFetch, url);
     },
-    originalFetch,
-  ),
+  },
 );
+replace(globalThis, "fetch", guardedFetch);
+const undici = require("undici") as Record<string, unknown>;
+// L'export `fetch` d'`undici` est `Bun.fetch`, qui ne se remplace pas, mais lui se remplace.
+replace(undici, "fetch", guardedFetch);
 
 // --- WebSocket -----------------------------------------------------------------------------------
 
@@ -165,17 +211,34 @@ const OriginalWebSocket = globalThis.WebSocket;
 /** Les WebSocket dont l'hôte a déjà été vérifié par `GuardedWebSocket`. */
 const checked = new WeakSet<object>();
 
+/**
+ * Le `WebSocket` gardé : la cible, puis l'option `proxy` propre à Bun. Bun prend ses options en
+ * deuxième argument, à la place des sous-protocoles, quand ce n'est ni une chaîne ni un tableau.
+ */
 class GuardedWebSocket extends OriginalWebSocket {
   constructor(url: string | URL, protocols?: string | string[]) {
-    const host = hostOf(url);
+    const href = String(url);
+    const host = hostOf(href);
     if (attempt("WebSocket", host)) throw new EgressRefused("WebSocket", host);
-    super(url, protocols);
+    const proxy =
+      protocols !== null &&
+      typeof protocols === "object" &&
+      !Array.isArray(protocols)
+        ? (protocols as { proxy?: unknown }).proxy
+        : undefined;
+    if (proxy !== undefined) {
+      const via = proxyHostOf(proxy);
+      if (attempt("WebSocket.proxy", via)) {
+        throw new EgressRefused("WebSocket.proxy", via);
+      }
+    }
+    super(href, protocols);
     checked.add(this);
   }
 }
 replace(globalThis, "WebSocket", GuardedWebSocket);
 replace(http, "WebSocket", GuardedWebSocket);
-replace(require("undici"), "WebSocket", GuardedWebSocket);
+replace(undici, "WebSocket", GuardedWebSocket);
 
 // La classe du module `ws` crée le WebSocket natif elle-même, puis règle son `binaryType`.
 const binaryType = Object.getOwnPropertyDescriptor(
@@ -381,17 +444,29 @@ function noted<T extends object>(
 
 /**
  * Les arguments d'un `Worker`, avec ce préchargement en tête de son option `preload` (propre à
- * Bun) : il tourne alors aussi dans le `Worker`, qui note et refuse comme le serveur.
+ * Bun) : il tourne alors aussi dans le `Worker`, qui note et refuse comme le serveur. Un `Worker`
+ * lancé avec ses propres variables (`env: {}`) reçoit aussi `ESCOUADE_EGRESS_LOG`, sans quoi il
+ * refuserait sans noter.
  */
 function withThisPreload(args: unknown[]): unknown[] {
   const [target, options, ...rest] = args;
-  const given = (options as { preload?: string | string[] } | undefined)
-    ?.preload;
+  const { preload: given, env } = (options ?? {}) as {
+    preload?: string | string[];
+    env?: unknown;
+  };
   const preload = [
     import.meta.path,
     ...(given === undefined ? [] : [given].flat()),
   ];
-  return [target, { ...(options as object | undefined), preload }, ...rest];
+  const withLog =
+    log && env !== null && typeof env === "object"
+      ? { env: { ...env, ESCOUADE_EGRESS_LOG: log } }
+      : {};
+  return [
+    target,
+    { ...(options as object | undefined), preload, ...withLog },
+    ...rest,
+  ];
 }
 
 replace(
@@ -452,4 +527,50 @@ replace(
     (args) => String(args[0]),
     withThisPreload,
   ),
+);
+// Un royaume a ses propres `fetch`, `WebSocket` et `Bun`, d'origine : ce préchargement n'y tourne
+// pas. Il est noté comme un `Worker`, et le test exige qu'il n'y en ait aucun.
+const shadowRealm = (globalThis as { ShadowRealm?: object }).ShadowRealm;
+if (shadowRealm) {
+  replace(
+    globalThis,
+    "ShadowRealm",
+    noted("ShadowRealm", shadowRealm, () => ""),
+  );
+}
+
+// --- Variables de proxy : relevées ---------------------------------------------------------------
+
+/*
+ * `Bun.fetch` relit les variables de proxy à chaque appel (mesuré sous Bun 1.4.3). Le serveur qui
+ * en change une, par `process.env`, `Bun.env` ou `import.meta.env` (un seul et même objet), peut
+ * donc le faire partir en direct, sans passer par le proxy du test. Le préchargement relève ces
+ * variables toutes les 20 ms et à la sortie du processus. Tout changement est noté comme une
+ * tentative vers une destination illisible, ce qui fait échouer le test. Un changement défait
+ * entre deux relevés, ou fait juste avant que le processus soit tué, échappe au relevé.
+ */
+const PROXY_VARIABLES = [
+  "HTTP_PROXY",
+  "http_proxy",
+  "HTTPS_PROXY",
+  "https_proxy",
+  "ALL_PROXY",
+  "all_proxy",
+  "NO_PROXY",
+  "no_proxy",
+];
+const proxyVariables = new Map(
+  PROXY_VARIABLES.map((name) => [name, process.env[name]]),
+);
+function noteProxyVariables(api: (name: string) => string): void {
+  for (const name of PROXY_VARIABLES) {
+    const value = process.env[name];
+    if (value === proxyVariables.get(name)) continue;
+    proxyVariables.set(name, value);
+    note({ api: api(name), host: "" });
+  }
+}
+setInterval(() => noteProxyVariables((name) => `env.${name}`), 20).unref();
+process.on("exit", () =>
+  noteProxyVariables((name) => `env.${name}, à la sortie`),
 );

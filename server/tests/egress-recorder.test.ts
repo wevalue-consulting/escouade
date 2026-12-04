@@ -16,10 +16,11 @@ import { proxiedHost, startRefusingProxy } from "./support/proxy-refusant";
  *
  * `support/egress-sonde.ts` tourne en sous-processus sous `support/egress-recorder.ts`, avec le
  * proxy du test, et plante un appel par voie. Chaque voie doit laisser sa trace : dans le relevé du
- * préchargement, ou dans celui du proxy, ou les deux. Une voie que le préchargement garde doit aussi
- * avoir été refusée : l'appel a reçu `EgressRefused`, et non l'erreur d'un réseau injoignable. Le
- * préchargement n'est jamais chargé dans le processus du test : il en remplacerait les points
- * d'entrée réseau pour tous les fichiers suivants.
+ * préchargement, ou dans celui du proxy, ou les deux. Une voie que le préchargement refuse doit
+ * avoir reçu `EgressRefused`, et non l'erreur d'un réseau injoignable. Une voie qui n'est pas
+ * attendue au proxy ne doit pas y arriver : le préchargement l'a arrêtée avant. Le préchargement
+ * n'est jamais chargé dans le processus du test : il en remplacerait les points d'entrée réseau pour
+ * tous les fichiers suivants.
  */
 
 const SUPPORT = fileURLToPath(new URL("./support/", import.meta.url));
@@ -129,10 +130,15 @@ describe("le préchargement de sortie réseau", () => {
               entry.api === expected.api && entry.host === expected.host,
           );
           if (!found)
-            missing.push(`${plant.voie} : ${expected.api} vers ${address}`);
+            missing.push(
+              `${plant.voie} : ${expected.api} vers « ${expected.host} »`,
+            );
         }
         if (plant.proxy && !proxied.has(address)) {
           missing.push(`${plant.voie} : proxy vers ${address}`);
+        }
+        if (!plant.proxy && proxied.has(address)) {
+          missing.push(`${plant.voie} : arrivée au proxy vers ${address}`);
         }
         if (plant.refused && errors[plant.voie] !== "EgressRefused") {
           missing.push(
