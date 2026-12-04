@@ -93,25 +93,29 @@ gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVT
 
 À chaque push, seul `contrôles` tourne (5 minutes facturées). `tests` (19 minutes) tourne quand on pose l'étiquette `lancer-tests` sur la PR, sur le commit de fusion de la PR. Il apparaît dans `gh pr checks` sous le workflow « tests à la demande ». Aucun push ne le relance : un nouveau commit n'a pas de `tests` tant qu'on ne le redemande pas.
 
+Lancer `tests`, l'étiquette en dernier. Le résultat arrive au bout d'une vingtaine de minutes :
+
 ```bash
 PR=<PR>
-# 1. Lancer `tests`, l'étiquette en dernier. Le résultat arrive au bout d'une vingtaine de minutes.
 gh pr edit "$PR" --add-label lancer-tests
 # Pour relancer (nouveau push, échec, autre étiquette posée après) : la retirer, puis la remettre.
 gh pr edit "$PR" --remove-label lancer-tests && gh pr edit "$PR" --add-label lancer-tests
+```
 
-# 2. Quand `tests` a fini : lire la tête, puis vérifier, dans cet ordre.
+Quand `tests` a fini, lire la tête, vérifier, et ne fusionner que sur `"fusion":"oui"`. La fusion est refusée si la tête n'est plus `$TETE`.
+
+```bash
+PR=<PR>
 TETE=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
-gh pr checks "$PR" --json name,state,workflow --jq '[.[] | select(.name | startswith("Vercel") | not)] | {checks: length, pas_verts: [.[] | select(.state | IN("SUCCESS","SKIPPED","NEUTRAL") | not) | .name], controles: any(.[]; .workflow == "CI" and (.name | startswith("contrôles")) and .state == "SUCCESS"), tests: any(.[]; .name == "tests" and (.workflow | IN("CI", "tests à la demande")) and .state == "SUCCESS")} | .fusion = (if .checks > 0 and .pas_verts == [] and .controles and .tests then "oui" else "non" end)'
-
-# 3. Seulement si "fusion": "oui". La fusion est refusée si la tête n'est plus $TETE.
-gh pr merge "$PR" --squash --delete-branch --match-head-commit "$TETE"
+VERIF=$(gh pr checks "$PR" --json name,state,workflow --jq '[.[] | select(.name | startswith("Vercel") | not)] | {checks: length, pas_verts: [.[] | select(.state | IN("SUCCESS","SKIPPED","NEUTRAL") | not) | .name], controles: any(.[]; .workflow == "CI" and (.name | startswith("contrôles")) and .state == "SUCCESS"), tests: any(.[]; .name == "tests" and (.workflow | IN("CI", "tests à la demande")) and .state == "SUCCESS")} | .fusion = (if .checks > 0 and .pas_verts == [] and .controles and .tests then "oui" else "non" end)')
+echo "tête $TETE : $VERIF"
+echo "$VERIF" | grep -q '"fusion":"oui"' && gh pr merge "$PR" --squash --delete-branch --match-head-commit "$TETE"
 ```
 
 `gh pr checks` ne montre que les checks du commit de tête, et pour un même nom, workflow et événement, le plus récent seulement. D'où trois conséquences :
 - un `tests` vert sur un commit plus ancien ne compte pas ;
 - toute étiquette posée après `lancer-tests` produit un `tests` sauté, plus récent, qui cache le vert. La commande dit alors non, et on relance ;
-- le `tests` sauté du workflow CI ne compte pas. Un `tests` vert du workflow CI compte : sur une PR, il ne peut venir que d'un passage d'avant #35, qui lançait la suite entière à chaque push.
+- le `tests` sauté du workflow CI ne compte pas. Un `tests` vert du workflow CI compte : sur une PR, il vient d'un passage d'avant #35, qui lançait la suite entière à chaque push, ou d'une PR qui change le `if` de ce job, ce que la revue de `zone-sensible` doit voir.
 
 `--match-head-commit` ferme la fenêtre entre la vérification et la fusion : un push arrivé entre les deux fait refuser la fusion au lieu de fusionner une tête que personne n'a testée. Un passage lancé par `gh workflow run ci.yml --ref <branche>` n'apparaît pas dans `gh pr checks` et ne compte pas.
 
@@ -130,7 +134,7 @@ Une PR qui touche l'une de ces zones porte le label `zone-sensible` et attend un
 - sortie réseau : `server/src/sovereign-defaults.ts`, `server/src/computer/policy-network.ts`, `server/src/admin/network-*`, tout nouvel appel vers l'extérieur ;
 - `supervisor/` ;
 - migrations : `server/drizzle/` ;
-- `.github/`.
+- `.github/`, et ce qui décide de son verdict : `scripts/verifier-job-tests.ts`, `scripts/test-ci.ts`, `scripts/test-floor.ts`, le script `test:ci` de `package.json`.
 
 La revue vient d'une session qui n'a pas écrit le code (par exemple `/code-review` ou `/security-review` sur la PR, dans une session neuve). Elle publie sur la PR un commentaire qui commence par `## Revue d'agent` et porte une ligne `Verdict : OK` ou `Verdict : à corriger`. On ne fusionne que si le dernier de ces commentaires dit OK et date d'après le dernier commit :
 
