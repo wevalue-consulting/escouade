@@ -40,10 +40,6 @@ import { cn } from "@/lib/utils";
  * the same place on every step, so moving through onboarding never moves the control somebody is
  * about to press. Back is drawn twice, once for each layout, and only one is ever displayed: each
  * sits where its layout's reading order puts it, so the keyboard meets it where the eye does.
- *
- * AN OPTIONAL STEP HAS A SECOND BUTTON. "Not now" goes beside the primary (under it on a phone, the
- * same size and shape, outlined), and its place is kept when it goes (`reserveSecondary`), so the
- * primary does not move mid-step. A footnote, where a step has one, sits just above the buttons.
  */
 export function OnboardingFrame({
   titles,
@@ -52,9 +48,6 @@ export function OnboardingFrame({
   onBack,
   onPick,
   primary,
-  secondary,
-  reserveSecondary = false,
-  footnote,
   notice,
   intro,
   demo,
@@ -80,12 +73,6 @@ export function OnboardingFrame({
     /** Submits this form instead of calling `onClick`. */
     form?: string;
   };
-  /** A way past the step, such as Not now. */
-  secondary?: { label: string; onClick: () => void };
-  /** Keep the second button's place while it has none, so the primary doesn't move. */
-  reserveSecondary?: boolean;
-  /** A line about the step, just above the buttons. */
-  footnote?: ReactNode;
   /** Said just above the buttons, such as a save that failed. */
   notice?: ReactNode;
   /** The heading, its sentence, and anything that belongs with them. */
@@ -181,14 +168,6 @@ export function OnboardingFrame({
       <footer className="sticky bottom-0 col-start-1 row-start-5 bg-background px-4 pt-3 pb-[max(env(safe-area-inset-bottom),20px)] before:pointer-events-none before:absolute before:inset-x-0 before:-top-8 before:h-8 before:bg-linear-to-t before:from-background before:to-transparent lg:static lg:col-start-1 lg:row-start-4 lg:bg-transparent lg:px-10 lg:pt-8 lg:pb-10 lg:before:hidden">
         <div className="mx-auto flex w-full max-w-md flex-col gap-3 lg:mx-0 lg:max-w-none">
           {notice}
-          {footnote ? (
-            <p
-              className="text-xs line-clamp-4 px-2 text-center text-muted-foreground lg:px-0 lg:text-left"
-              data-onboarding-footnote=""
-            >
-              {footnote}
-            </p>
-          ) : null}
           <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-end lg:gap-3">
             {index > 0 ? (
               <button
@@ -231,27 +210,6 @@ export function OnboardingFrame({
               ) : null}
               {primary.label}
             </button>
-            {secondary ? (
-              <button
-                className={cn(
-                  buttonVariants({ variant: "outline", size: "lg" }),
-                  shape,
-                  // Quiet beside the primary on a desktop.
-                  "lg:min-w-0 lg:border-transparent lg:bg-transparent lg:shadow-none lg:dark:border-transparent lg:dark:bg-transparent",
-                )}
-                data-onboarding-secondary=""
-                onClick={secondary.onClick}
-                type="button"
-              >
-                {secondary.label}
-              </button>
-            ) : reserveSecondary ? (
-              <div
-                aria-hidden
-                className="h-[52px] lg:hidden"
-                data-onboarding-secondary-slot=""
-              />
-            ) : null}
           </div>
         </div>
       </footer>

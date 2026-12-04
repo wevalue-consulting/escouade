@@ -14,9 +14,8 @@ import { OnboardingFrame, StepTitle } from "./onboarding-frame";
  * the intro, or comes first where `demoFirst` says so (the name step, under its orb).
  *
  * The buttons are the frame's, so a step describes them rather than drawing them: the primary's
- * words where the step has its own action ("Turn on notifications"), what that action does given
- * the move to the next step, and, on an optional step, a second button such as "Not now" that
- * moves on and writes nothing. A step with a form in its words has the primary submit it
+ * words where the step has its own action ("Turn on notifications"), and what that action does
+ * given the move to the next step. A step with a form in its words has the primary submit it
  * (`primaryForm`), so its button sits where every other step's does, with Back beside it.
  */
 export type OnboardingStep = {
@@ -44,15 +43,6 @@ export type OnboardingStep = {
   /** The primary is waiting on something, such as the browser's permission prompt. */
   primaryPending?: boolean;
   primaryDisabled?: boolean;
-  /** A way past it, beside the primary. Moves on when it has no action of its own. */
-  secondary?: { label: string; onClick?: (next: () => void) => void };
-  /**
-   * An optional step keeps the second button's place even while it has none, so the primary stays
-   * put for the whole step.
-   */
-  optional?: boolean;
-  /** A line about the step, above the buttons. */
-  footnote?: ReactNode;
   /** Something the step has to say right above its buttons, such as why the button became Next. */
   notice?: ReactNode;
 };
@@ -227,7 +217,6 @@ export function OnboardingWizard({
             ) : null
           }
           demoFirst={step?.demoFirst === true}
-          footnote={step?.footnote}
           index={index}
           intro={
             <Pane attribute="data-step" direction={direction} stepId={step?.id}>
@@ -261,18 +250,6 @@ export function OnboardingWizard({
             },
           }}
           reached={reachedAt}
-          reserveSecondary={step?.optional === true}
-          secondary={
-            step?.secondary
-              ? {
-                  label: step.secondary.label,
-                  onClick: () =>
-                    step.secondary?.onClick
-                      ? step.secondary.onClick(next)
-                      : next(),
-                }
-              : undefined
-          }
           titles={steps.map((candidate) => candidate.title)}
         />
       </div>

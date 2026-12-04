@@ -3,6 +3,7 @@
  * not part of the conversation it names, so there is no runtime work and no thread to hold.
  */
 import { type PlanModelConfig, PlanModel } from "../agents/plan-model";
+import { chatContentText } from "../chat-completions-content";
 import type { RuntimeModel } from "../copilot";
 import { anthropicMessagesUrl, chatCompletionsUrl } from "../routing/model";
 import { oneLine } from "./text";
@@ -109,7 +110,8 @@ export function createChannelTitler(options: TitlerOptions) {
           )
           .map((block) => block.text)
           .join("")
-      : body.choices?.[0]?.message?.content;
+      : // Mistral en direct : `content` en blocs, raisonnement compris (issue #52).
+        chatContentText(body.choices?.[0]?.message?.content);
     if (typeof content !== "string") return null;
     const answer = content.trim();
     return answer.length > 0 ? answer : null;

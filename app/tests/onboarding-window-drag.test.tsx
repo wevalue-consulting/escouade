@@ -43,7 +43,7 @@ function frame(index: number) {
       onPick={() => {}}
       primary={{ label: "Continue", onClick: () => {} }}
       reached={index}
-      titles={["Welcome", "Connect your apps", "Talk to us"]}
+      titles={["Welcome", "Connect your apps", "What should we call you?"]}
     />
   );
 }

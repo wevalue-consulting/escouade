@@ -1,0 +1,35 @@
+{
+  "id": "7e6d5c4b3a2918f7e6d5c4b3a2918f7e",
+  "object": "chat.completion",
+  "created": 1796383800,
+  "model": "mistral-large-4-0",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": [
+              {
+                "type": "text",
+                "text": "On me demande un titre court, en français."
+              }
+            ]
+          },
+          { "type": "text", "text": "Règles des notes de frais" }
+        ],
+        "tool_calls": null,
+        "prefix": false
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 210,
+    "total_tokens": 262,
+    "completion_tokens": 52,
+    "prompt_audio_seconds": null
+  }
+}

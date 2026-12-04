@@ -36,7 +36,7 @@ const frame = renderToStaticMarkup(
     onPick={() => {}}
     primary={{ label: "Continue", onClick: () => {} }}
     reached={1}
-    titles={["Welcome", "Connect your apps", "Talk to us"]}
+    titles={["Welcome", "Connect your apps", "What should we call you?"]}
   />,
 );
 
