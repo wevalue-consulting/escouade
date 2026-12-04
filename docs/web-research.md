@@ -108,11 +108,41 @@ Startpage, néerlandais, ne ferait que relayer la requête à Google.
 
 La barre du navigateur d'un collègue IA, quand une personne en prend la main, cherche toujours sur
 Qwant : SearXNG n'est servi qu'à la barre de la personne. Un collègue IA cherche par l'outil
-`web_search`, pas en ouvrant SearXNG dans son navigateur. Rien ne l'en empêche pourtant tant que sa
-politique réseau admet tout, le défaut : le contrôle de navigation des collègues IA laisse passer un
-nom à un seul mot (#63), et il contournerait alors le budget de l'outil et la syntaxe désarmée. À fermer
-avant de poser `SEARXNG_URL` : par une politique réseau d'organisation en liste d'autorisation qui
-n'admet pas le réseau de SearXNG, ou par le correctif du contrôle de navigation (#63).
+`web_search`, pas en ouvrant SearXNG dans son navigateur. Quand `SEARXNG_URL` est posée, sa
+navigation (adresse tapée ou lien suivi) refuse donc, sur tout port et quelle que soit sa politique
+réseau : le nom de `SEARXNG_URL` et les noms en dessous ; les noms internes qui commencent par le même
+mot (avec `http://searxng:8080` : `searxng.<espace>.svc`, `searxng.<espace>.svc.cluster.local`,
+`searxng.internal`) ; et son adresse quand `SEARXNG_URL` en est une. Ses autres noms,
+`searxng.<espace>` ou un nom public qui pointe vers son adresse (`*.nip.io`), ne sont pas des noms
+internes : ni ce refus ni la règle suivante ne les retiennent, seul le filtre réseau du poste le
+pourra (#112). Le nom de `SEARXNG_URL` doit donc être propre à SearXNG : tout cet hôte est
+refusé aux collègues IA.
+
+Elle refuse aussi un nom du réseau interne écrit tel quel (un seul mot comme `searxng`, même écrit
+`searxng.`, ou un nom en `.local`, `.svc`, `.internal`, `.lan`, `.home.arpa` ou `.localdomain`), sauf si
+une règle de domaine de sa politique réseau le couvre, sur ce port. Une règle de plage (`10.0.0.0/8`)
+n'ouvre aucun nom interne à ce contrôle ; le filtre du poste, lui, admet tout autre nom qui se résout
+dans la plage (`*.nip.io`, un nom d'intranet).
+
+Ce contrôle ne juge que l'adresse que le collègue IA ouvre, telle qu'elle est écrite, sans
+résolution DNS. Sous « tout autoriser », le défaut, le filtre réseau de son ordinateur ne refuse que
+les métadonnées du nuage. Restent donc ouverts :
+
+- un nom public qui pointe vers une adresse privée (`172.18.0.4.nip.io`, ou un nom dont un tiers
+  change la réponse, le *DNS rebinding*), et un nom interne à plusieurs mots non réservé
+  (`searxng.escouade`, un service et son espace de noms Kubernetes) ;
+- ce que la page charge ou fait d'elle-même (redirection, image, script), et les formulaires,
+  boutons et saisies suivies d'Entrée ;
+- le terminal du collègue IA (`curl`, y compris `curl --noproxy '*'`).
+
+Avant de poser `SEARXNG_URL`, donnez donc aux collègues IA une politique réseau d'organisation en
+liste d'autorisation qui n'admet ni l'adresse de SearXNG (aucune plage qui la contient) ni aucun de ses
+noms (aucune règle de domaine qui les couvre, joker ou domaine sans point compris), verrouillée si une
+politique de groupe ne doit pas la remplacer. Elle ferme le navigateur et les commandes qui passent par le proxy du filtre,
+pas une connexion directe du terminal (`curl --noproxy '*'`, une socket brute). Celle-ci ne se ferme
+que si l'ordinateur des collègues IA n'est pas sur le réseau de SearXNG, ou si le terminal leur est
+retiré (règle d'action `deny: intent == "run_command"`). Dans l'image tout-en-un, l'ordinateur tourne
+dans le conteneur du serveur, donc sur le réseau de SearXNG.
 
 ## Parallel, Exa et Firecrawl
 

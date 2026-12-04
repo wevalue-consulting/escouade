@@ -308,8 +308,8 @@ export function TabPanel({
  * Escouade : `searchPage` is where words that are not an address are looked up, when the browser behind the bar can
  * reach this deployment's own SearXNG (`searchPage` on /api/me). Only the person's own browser is given it, because only
  * its network policy lets that internal origin in (`personBrowserEgressPolicy` on the server). A Bot's browser runs
- * under the Bot's policy, which is not meant to (under the default allow-all it still could, until #63), so its bar is
- * given none and searches on the public fallback.
+ * under the Bot's policy, which is not meant to, and a Bot's navigation always refuses this SearXNG (#63), so its bar
+ * is given none and searches on the public fallback.
  */
 export function AddressBar({
   address,
