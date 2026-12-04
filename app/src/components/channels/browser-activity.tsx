@@ -1,6 +1,6 @@
-import { ownToolLabel } from "@openbot/shared/tool-name";
 import { readOutcome } from "@/lib/computers/activity";
 import { outcomeForPerson } from "@/lib/i18n/server-words";
+import { ownToolLabel } from "@/lib/i18n/tool-words";
 import type { VisibleChatItem } from "./chat-messages";
 
 type BrowserStep = Extract<VisibleChatItem, { kind: "tool" }>;

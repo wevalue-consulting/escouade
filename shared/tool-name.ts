@@ -2,6 +2,11 @@ import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
 import { SUBAGENT_TOOL } from "./subagent";
+import {
+  OWN_TOOL_ATTEMPTS_FR,
+  ownToolWords,
+  type ToolLanguage,
+} from "./tool-name-fr";
 import { lowerFirst, nameInWords } from "./tool-name-words";
 import { SEARCH_TOOLS } from "./tool-search";
 
@@ -27,8 +32,17 @@ export type ToolName = {
   detail?: string;
 };
 
-export function readToolName(name: string, running = false): ToolName {
-  const own = ownToolLabel(name, running);
+/**
+ * Escouade (#24) : `language` dit les étapes propres d'un collègue IA en français pour l'interface
+ * (`app/src/lib/i18n/tool-words.ts`). Le nom d'un outil d'application reste celui que l'application
+ * lui donne. Anglais par défaut, mot pour mot : le serveur ne change pas.
+ */
+export function readToolName(
+  name: string,
+  running = false,
+  language: ToolLanguage = "en",
+): ToolName {
+  const own = ownToolLabel(name, running, language);
   if (own) return { label: own };
   const parts = name.split("__");
   if (parts.length < 3 || parts[0] !== "mcp")
@@ -36,9 +50,7 @@ export function readToolName(name: string, running = false): ToolName {
       label:
         wordsOf(name).length > 0
           ? humanise(name)
-          : running
-            ? "Using a tool"
-            : "Used a tool",
+          : ownToolWords(running ? "Using a tool" : "Used a tool", language),
     };
 
   const [, rawServer, ...rest] = parts;
@@ -48,10 +60,10 @@ export function readToolName(name: string, running = false): ToolName {
    * "routines".
    */
   if (rawServer === ROUTINES_APP) {
-    const goal = ownToolLabel(rest.join("__"), running);
+    const goal = ownToolLabel(rest.join("__"), running, language);
     if (goal) return { label: goal };
   }
-  return appToolName(rawServer ?? "", rest.join("__"));
+  return appToolName(rawServer ?? "", rest.join("__"), language);
 }
 
 /** The key of OpenBot's own Routines app (`ALWAYS_ON_APP` on the server). */
@@ -61,7 +73,11 @@ const ROUTINES_APP = "routines";
  * One app's tool, from its server key and the tool's own name: what `readToolName` reads out of an
  * `mcp__server__tool` name, and what an approval is asked about as `server/tool`.
  */
-export function appToolName(server: string, tool: string): ToolName {
+export function appToolName(
+  server: string,
+  tool: string,
+  language: ToolLanguage = "en",
+): ToolName {
   const broker = brokeredApp(server);
   /*
    * Research is named for what it did, not for who did it. `web_search_exa` would read "Web search
@@ -69,7 +85,8 @@ export function appToolName(server: string, tool: string): ToolName {
    * their answer. Which provider is granted is an administrator's fact, on the Bot's access page.
    */
   const role = researchRoleOfTool(server, tool);
-  if (role) return { label: RESEARCH_ROLE_LABELS[role] };
+  if (role)
+    return { label: ownToolWords(RESEARCH_ROLE_LABELS[role], language) };
   /*
    * A BROKERED APP IS NAMED ONCE, AS THE APP, BESIDE THE ACTION. Composio publishes
    * `<APP>_<VERB>_<NOUN>`, so its app leads every action and reads as a vendor's prefix
@@ -689,19 +706,43 @@ const OWN_TOOLS: Record<string, OwnTool> = {
 };
 
 /** One of OpenBot's own tools in words, or null for any other name. */
-export function ownToolLabel(name: string, running = false): string | null {
+export function ownToolLabel(
+  name: string,
+  running = false,
+  language: ToolLanguage = "en",
+): string | null {
   const own = Object.hasOwn(OWN_TOOLS, name) ? OWN_TOOLS[name] : undefined;
   if (!own) return null;
-  return running ? own.running : own.done;
+  return ownToolWords(running ? own.running : own.done, language);
+}
+
+/**
+ * Escouade (#24) : chaque mot de la table, pour vérifier qu'il a sa traduction
+ * (`shared/tool-name-fr.test.ts`).
+ */
+export function ownToolPhrases(): {
+  words: string[];
+  attempts: string[];
+} {
+  const tools = Object.values(OWN_TOOLS);
+  return {
+    words: tools.flatMap((tool) => [tool.running, tool.done]),
+    attempts: tools.flatMap((tool) => (tool.attempted ? [tool.attempted] : [])),
+  };
 }
 
 /**
  * What one of OpenBot's own steps asked for, for a step that was blocked and so did not happen, or
  * null when it has no words of its own for that.
  */
-export function ownToolAttempt(name: string): string | null {
+export function ownToolAttempt(
+  name: string,
+  language: ToolLanguage = "en",
+): string | null {
   const own = Object.hasOwn(OWN_TOOLS, name) ? OWN_TOOLS[name] : undefined;
-  return own?.attempted ?? null;
+  return own?.attempted
+    ? ownToolWords(own.attempted, language, OWN_TOOL_ATTEMPTS_FR)
+    : null;
 }
 
 /**

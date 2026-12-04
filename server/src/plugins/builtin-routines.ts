@@ -116,7 +116,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       "and pass the id they choose.",
       "",
       'When the person gives the routine a name ("call it Morning briefing", "a daily routine called Inbox',
-      'sweep"), pass that name as `title`, in their words. The Routines page and your own page in OpenBot',
+      'sweep"), pass that name as `title`, in their words. The Routines page and your own page',
       "show the routine by it. Pass a title only when the person named the routine, and never make one up.",
       "Without one, a routine that runs one of your goals carries that goal's title, and any other is",
       "named by its instruction.",

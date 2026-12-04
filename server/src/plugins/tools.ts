@@ -1,4 +1,4 @@
-import { DESTRUCTIVE_TOOL_NOTE } from "@openbot/shared/bot-prompt";
+import { destructiveToolNote } from "@openbot/shared/bot-prompt";
 import {
   addressedTo,
   SHOW_APP_ACCESS_TOOL,
@@ -572,9 +572,9 @@ export async function grantedTools(options: {
     ...(tool.read ? { reads: true as const } : {}),
     initiator,
     // OpenBot always asks before a tool its app marks destructive, and the Bot is told so here, on
-    // the tool, since its name needn't say it (ASKING_GUIDANCE names these words).
+    // the tool, since its name needn't say it (`askingGuidance` names these words).
     description: tool.destructive
-      ? [tool.description.trim(), DESTRUCTIVE_TOOL_NOTE]
+      ? [tool.description.trim(), destructiveToolNote()]
           .filter(Boolean)
           .join("\n\n")
       : tool.description,

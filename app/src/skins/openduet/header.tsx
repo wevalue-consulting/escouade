@@ -17,6 +17,7 @@ import {
 } from "@/lib/channels/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
+import { t } from "@/lib/i18n";
 import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { IconMenuShort } from "./icons";
@@ -62,10 +63,14 @@ function useOpenConversation() {
 /** What the Bot is doing, in a few words, for the pill under the orb. */
 export function doingLine(busy: boolean, work: ChannelWork[]): string | null {
   const first = work[0];
+  // Escouade (#24) : dans la langue de l'interface, comme l'indicateur du fil (`chat-transcript.tsx`).
   if (first?.kind === "handoff")
-    return `Asking ${first.botName ?? "another Bot"}`;
-  if (first?.kind === "routine") return "Running a routine";
-  return busy ? "Thinking" : null;
+    return first.botName
+      ? t(`Demande à ${first.botName}`, `Asking ${first.botName}`)
+      : t("Demande à un autre collègue IA", "Asking another Bot");
+  if (first?.kind === "routine")
+    return t("Tâche programmée en cours", "Running a routine");
+  return busy ? t("Réflexion…", "Thinking") : null;
 }
 
 /**

@@ -6,6 +6,7 @@ import {
 } from "@copilotkit/runtime/v2";
 import { computerGuidance } from "@openbot/shared/bot-prompt";
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
+import { setProductName } from "@openbot/shared/product-name";
 import { workOwner } from "@openbot/shared/work-owner";
 import {
   createTurnRunner,
@@ -544,6 +545,9 @@ const agentProfileStore = createAgentProfileStore(
 // Read here rather than beside the synchronise below, because the package names the deployment and
 // the channel store needs that name before it can mint a thread id.
 const tenantPackage = await loadTenantPackage(config.tenantPackageDirectory);
+// Escouade (#24) : le nom du produit que lisent les collègues IA et les personnes, celui du paquet,
+// avant que quoi que ce soit ne construise une consigne ou une notification. Voir product-name.ts.
+setProductName(tenantPackage.productName);
 // The package's id unless DEPLOYMENT_ID says otherwise, and the id the deployment was set up under if
 // the package has since been renamed. See `deploymentNameOf`.
 const deploymentId =

@@ -29,6 +29,7 @@ import {
 } from "@openbot/shared/model-providers";
 import { MODEL_TOOL_LIMIT } from "@openbot/shared/model-tool-limit";
 import { runTimeZone } from "@openbot/shared/person-time-zone";
+import { productName } from "@openbot/shared/product-name";
 import { checklistNotice } from "@openbot/shared/run-notices";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import {
@@ -284,8 +285,12 @@ export function selfAddressGuidance(name: string): string {
  * is called.
  *
  * Then the subtitle under its name, the way a remote Bot's standing role says it
- * (`standingRoleMessage`), and the framework it runs on, which is OpenBot's own whatever the
+ * (`standingRoleMessage`), and the framework it runs on, which is the product's own whatever the
  * subtitle says (`frameworkOf`).
+ *
+ * Escouade (#24) : le produit est celui du paquet (`product_name` de `brand.yaml`, « Escouade » par
+ * défaut), et non OpenBot. Un collègue IA à qui l'on demandait qui il est répondait « l'Assistant
+ * général d'OpenBot » (constaté en production le 2026-12-04).
  */
 function identityGuidance(
   name: string,
@@ -294,7 +299,7 @@ function identityGuidance(
 ): string {
   const subtitle = title?.trim();
   return [
-    `You are ${name}, a Bot in OpenBot.`,
+    `You are ${name}, a Bot in ${productName()}.`,
     ...(subtitle ? [/[.!?]$/.test(subtitle) ? subtitle : `${subtitle}.`] : []),
     selfAddressGuidance(name),
     ...(framework ? [frameworkGuidance(framework)] : []),
@@ -338,7 +343,7 @@ export function standingRoleMessage(
       ),
     ]
       .join("\n\n")
-      .concat(BROUGHT_BOT_GUIDANCE),
+      .concat(broughtBotGuidance()),
   };
 }
 
@@ -359,10 +364,16 @@ export function standingRoleMessage(
  * Left off a role run on OpenBot's own runner (`onOpenBotRunner`), which is given the built-in
  * version instead, so it is not said twice.
  */
-const BROUGHT_BOT_GUIDANCE = `\n\n${workingGuidance({
-  brought: true,
-  untrusted: UNTRUSTED_GUIDANCE,
-}).join("\n\n")}`;
+function broughtBotGuidance(): string {
+  /*
+   * Escouade (#24) : une fonction et non une constante, parce que ces règles nomment le produit
+   * (`productName()`), qui n'est connu qu'une fois le paquet lu.
+   */
+  return `\n\n${workingGuidance({
+    brought: true,
+    untrusted: UNTRUSTED_GUIDANCE,
+  }).join("\n\n")}`;
+}
 
 /**
  * A Bot as OpenBot's own runner builds it, whatever it runs on elsewhere: what a check-in runs.
@@ -380,12 +391,13 @@ const BROUGHT_BOT_GUIDANCE = `\n\n${workingGuidance({
 export function onOpenBotRunner(agent: RegisteredAgent): RegisteredAgent {
   if (agent.type !== "remote_ag_ui" && agent.type !== "remote_mastra")
     return agent;
+  const brought = broughtBotGuidance();
   return {
     id: agent.id,
     name: agent.name,
     type: "built_in",
-    systemPrompt: agent.standingMessage.content.endsWith(BROUGHT_BOT_GUIDANCE)
-      ? agent.standingMessage.content.slice(0, -BROUGHT_BOT_GUIDANCE.length)
+    systemPrompt: agent.standingMessage.content.endsWith(brought)
+      ? agent.standingMessage.content.slice(0, -brought.length)
       : agent.standingMessage.content,
   };
 }

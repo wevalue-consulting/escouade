@@ -31,6 +31,13 @@ s'appelle Escouade et livre des collègues IA d'administration (Assistant géné
 Subventions, Veille, Documentation) dont les consignes imposent le français. Chaque collègue IA y
 choisit sa tête (`avatar_seed: tete-01` à `tete-24`). Pour votre propre paquet, copiez ce dossier.
 
+Le nom du produit est `product_name` dans `brand.yaml` (Escouade par défaut). L'interface l'affiche,
+les collègues IA se présentent sous ce nom quand on leur demande qui ils sont, et leurs consignes le
+citent quand elles disent qui demande une validation. Les notifications envoyées hors
+de l'interface le citent aussi : téléphone, SMS, Slack et Teams. Un collègue IA créé avant la
+version qui a introduit ce nom (#24) garde le sous-titre « Powered by OpenBot » qu'il avait reçu :
+corrigez-le sur sa page si besoin.
+
 L'application s'installe aussi depuis le navigateur (manifeste et icône servis par le serveur,
 `app/public/`) : rien à distribuer sur les postes.
 

@@ -230,10 +230,16 @@ une méthode suivie avec un collègue IA deviendra une consigne que vous rappele
 
 **Disponible.** L'interface est en français, y compris les étapes refusées ou non faites dans la
 conversation, les refus par une règle de votre administration, la fréquence des tâches programmées
-et l'activité d'un collègue IA. Restent en anglais pour l'instant : l'intitulé de certaines actions
-dans le registre d'audit, le nom de certaines étapes dans la conversation (« Opened page », « Save a
-file », par exemple dans « Bloqué : … ») et les messages d'erreur rares du serveur. **Paramètres**, section
-**Apparence**, ligne **Langue**, permet de passer en anglais.
+et l'activité d'un collègue IA. Les étapes d'un collègue IA sont en français dans la conversation et
+dans l'activité de son ordinateur (« A ouvert la page », « Bloqué : Enregistrer un fichier »), comme
+l'indicateur « Réflexion… » et la raison d'un refus dans le rapport d'activité. Restent en anglais
+pour l'instant : le nom des actions d'une application (celui que l'application leur donne),
+l'intitulé de certaines actions dans le registre d'audit, les notifications envoyées hors de
+l'interface (téléphone, SMS, Slack, Teams) et les messages d'erreur rares du serveur. **Paramètres**,
+section **Apparence**, ligne **Langue**, permet de passer en anglais.
+
+Un collègue IA se présente sous le nom du produit, Escouade, et non plus sous celui d'OpenBot, le
+logiciel libre dont Escouade est issu.
 
 ## Thème
 

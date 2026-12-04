@@ -3,7 +3,7 @@
 # Une compétence est une consigne nommée qu'on invoque avec `/`. Elle n'accorde rien : un collègue IA
 # n'appelle que les outils qui lui ont été accordés, et chaque appel reste décidé, contrôlé par les
 # règles d'action et inscrit au registre. Les consignes (`instructions`) sont lues par le modèle et
-# restent celles d'OpenBot ; titres et résumés sont traduits.
+# restent celles d'OpenBot, le nom du produit mis à part (#24) ; titres et résumés sont traduits.
 skills:
   - slug: research-public-web
     title: Rechercher sur le web public
@@ -210,7 +210,7 @@ skills:
 
       Write each rule as a plain sentence with its reason, and never in capitals for emphasis: a
       model applies an emphatic rule further than it was meant. Leave out how to work in general,
-      because OpenBot already tells every Bot to use what it has, take the step in the same reply,
+      because Escouade already tells every Bot to use what it has, take the step in the same reply,
       retry a failed call once and deliver with the gaps named. Never tell it to stop at the first
       error, to ask whenever something is unclear, or to ask the person to sign in and wait: each of
       those makes a coworker stall where it should finish.
