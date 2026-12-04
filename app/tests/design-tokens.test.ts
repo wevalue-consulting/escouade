@@ -424,25 +424,28 @@ describe("default look tokens", () => {
           );
         }
         if (!dark) continue;
-        const card = hex(tokens, "--card");
-        for (const [fg, tint] of [
-          ["--foreground", 0.3],
-          ["--muted-foreground", 0.3],
-          ["--foreground", 0.5],
-        ] as const) {
+        // Un champ est posé sur une carte, ou dans une fenêtre ou un panneau (`--popover`).
+        for (const ground of ["--card", "--popover"]) {
+          const under = hex(tokens, ground);
+          for (const [fg, tint] of [
+            ["--foreground", 0.3],
+            ["--muted-foreground", 0.3],
+            ["--foreground", 0.5],
+          ] as const) {
+            check(
+              `${selector} ${fg} sur --input/${tint * 100} (${ground})`,
+              hex(tokens, fg),
+              composite(input, under, tint),
+              TEXT,
+            );
+          }
           check(
-            `${selector} ${fg} sur --input/${tint * 100} (carte)`,
-            hex(tokens, fg),
-            composite(input, card, tint),
-            TEXT,
+            `${selector} --input/80 (interrupteur éteint) sur ${ground}`,
+            composite(input, under, 0.8),
+            under,
+            NON_TEXT,
           );
         }
-        check(
-          `${selector} --input/80 (interrupteur éteint) sur --card`,
-          composite(input, card, 0.8),
-          card,
-          NON_TEXT,
-        );
       }
       expect(failures).toEqual([]);
     },
@@ -460,9 +463,33 @@ describe("default look tokens", () => {
         .filter(([, text]) => /(^|[\s"'`])hover:underline\b/m.test(text))
         .map(([file]) => file);
       expect(found).toEqual([]);
-      expect(read("../src/components/ui/button.tsx")).toContain(
-        'link: "text-link underline underline-offset-4',
-      );
+      // Les liens que la PR #103 a soulignés au repos.
+      for (const [file, link] of [
+        [
+          "components/ui/button.tsx",
+          'link: "text-link underline underline-offset-4',
+        ],
+        [
+          "components/setup/setup-checklist.tsx",
+          "text-link underline underline-offset-2",
+        ],
+        [
+          "components/what-if/what-if-result.tsx",
+          "text-link underline underline-offset-2",
+        ],
+        [
+          "components/browser/browser-page.tsx",
+          "text-muted-foreground text-sm underline underline-offset-4",
+        ],
+        [
+          "components/routines/routines-app-hint.tsx",
+          "text-foreground underline underline-offset-2",
+        ],
+      ])
+        expect([file, read(`../src/${file}`).includes(link)]).toEqual([
+          file,
+          true,
+        ]);
     },
     SCAN_TIMEOUT,
   );

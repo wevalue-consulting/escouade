@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   applyTheme,
@@ -209,6 +210,21 @@ describe("script d'avant-peinture", () => {
       dark: false,
       meta: "light dark",
     });
+  });
+
+  /*
+   * Un proxy qui pose une CSP stricte autorise ce script par son empreinte (docs/deployment.md).
+   * Chaque changement du script change l'empreinte : la page doit donner la nouvelle.
+   */
+  test("docs/deployment.md donne l'empreinte du script", () => {
+    // Le script tel que le dépôt le livre, en fins de ligne Unix (un poste Windows peut avoir CRLF).
+    const served = script.replaceAll("\r\n", "\n");
+    const digest = createHash("sha256").update(served, "utf8").digest("base64");
+    const deployment = readFileSync(
+      new URL("../../docs/deployment.md", import.meta.url),
+      "utf8",
+    );
+    expect(deployment).toContain(`'sha256-${digest}'`);
   });
 
   test("l'habillage et la langue sont toujours posés", () => {

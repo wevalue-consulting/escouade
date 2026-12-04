@@ -101,17 +101,17 @@
 :root[data-skin="opendots"].dark {
   color-scheme: dark;
   --background: #1b1b1b;
-  --foreground: #c1c3cd;
+  --foreground: #c4c6d0;
   --card: #222222;
-  --card-foreground: #c1c3cd;
+  --card-foreground: #c4c6d0;
   --popover: #242424;
-  --popover-foreground: #c1c3cd;
+  --popover-foreground: #c4c6d0;
   --primary: #c5c5c5;
   --primary-foreground: #1b1b1b;
   --secondary: #242424;
   --secondary-foreground: #c5c5c5;
   --muted: #212121;
-  --muted-foreground: #a9a9a9;
+  --muted-foreground: #ababab;
   --accent: #262626;
   --accent-foreground: #c5c5c5;
   --destructive: #e4877d;
@@ -120,9 +120,10 @@
   /*
    * Escouade : le bord des champs à 3:1, et l'interrupteur éteint (`--input/80`).
    * En sombre, un champ est rempli de `--input/30` : le texte passe de #b2b5c1 à
-   * #c1c3cd et l'indication de #a4a4a4 à #a9a9a9, pour y rester à 4,5:1.
+   * #c4c6d0 et l'indication de #a4a4a4 à #ababab, pour y rester à 4,5:1 sur les
+   * cartes comme dans les fenêtres (`--popover`).
    */
-  --input: #7c7e85;
+  --input: #7f8187;
   --ring: #c5c5c5;
   --chart-1: #7bb1a8;
   --chart-2: #91a2db;

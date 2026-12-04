@@ -34,7 +34,9 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     normale ;
   - les habillages ont un bord de champ à 3:1, et les liens sont soulignés sans survol ;
   - une police de repli réglée sur DM Sans évite que la page saute quand la police arrive ;
-  - Entrée qui confirme une composition (japonais, chinois, coréen) n'envoie plus une réponse.
+  - Entrée qui confirme une composition (japonais, chinois, coréen) n'envoie plus une réponse ;
+  - **exploitants** : le script en ligne d'`app/index.html` change. Un proxy qui l'autorise par son
+    empreinte (CSP `script-src`) doit prendre la nouvelle, donnée dans `docs/deployment.md`.
 - **Documentation** : entièrement en français, au nom d'Escouade, schémas aux couleurs du site ;
   documentation d'OpenBot non retenue archivée dans `docs/amont-openbot/`.
 
