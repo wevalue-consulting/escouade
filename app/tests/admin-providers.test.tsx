@@ -58,6 +58,8 @@ let source: ModelSource;
 /** One person (`all`) or a team whose admin allows models (`allowed`). */
 let exposure: "all" | "allowed";
 const writes: { path: string; body: unknown }[] = [];
+/** Escouade (#29) : les réglages que la configuration fixe. */
+let fixedSettings: string[] = [];
 
 function serving() {
   writes.length = 0;
@@ -84,6 +86,7 @@ function serving() {
           },
         ],
         settings,
+        fixedSettings,
         groups: [],
         network: [],
         defaultDestinations: [],
@@ -141,6 +144,7 @@ beforeEach(() => {
   };
   source = "openai";
   exposure = "allowed";
+  fixedSettings = [];
   queryClient.clear();
   serving();
 });
@@ -367,4 +371,33 @@ test("cancelling allowlist edits restores the saved choices when reopened", asyn
       body: { value: { enabled: true, models: ["openai/gpt-5.6-terra"] } },
     }),
   );
+});
+
+test("a list fixed by the configuration is read here and changed nowhere here", async () => {
+  fixedSettings = ["modelAllowlist"];
+  const view = await draw(ProvidersPage);
+  expect(await view.findByText("Set by the configuration")).toBeTruthy();
+  expect(
+    view.getByText(
+      "The deployment's configuration (MODEL_ALLOWLIST) decides: this list can't be changed here.",
+    ),
+  ).toBeTruthy();
+  // The list still reads, but neither the switch nor the row opens anything.
+  expect(view.getByText("openai/gpt-5.6-terra")).toBeTruthy();
+  const row = view.getByRole("button", { name: /Allowed models/ });
+  expect((row as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(row);
+  expect(view.queryByRole("dialog")).toBeNull();
+  const only = view.getByRole("switch", { name: "Only allowed models" });
+  expect(only.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(only);
+  expect(writes).toEqual([]);
+});
+
+test("without a fixed list, the screen says nothing of the configuration", async () => {
+  const view = await draw(ProvidersPage);
+  expect(await view.findByText("1 model allowed")).toBeTruthy();
+  expect(view.queryByText("Set by the configuration")).toBeNull();
+  const row = view.getByRole("button", { name: /Allowed models/ });
+  expect((row as HTMLButtonElement).disabled).toBe(false);
 });

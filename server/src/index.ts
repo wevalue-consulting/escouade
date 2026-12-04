@@ -25,6 +25,10 @@ import {
   skillSharingAllowed,
   skillSharingInSnapshot,
 } from "./admin/controls";
+import {
+  modelAllowlistProblems,
+  modelSettingsFixedBy,
+} from "./admin/model-allowlist-config";
 import { fixSettings } from "./admin/settings-store";
 import {
   CoworkerUnavailableError,
@@ -381,8 +385,11 @@ const config = loadConfig();
 // Before anything resolves a capability or reads an enterprise setting. See edition.ts.
 setEdition(config.edition);
 // One person on their own machine is shown every model their credential lists; nothing narrows it.
-if (config.singleUser)
-  fixSettings({ modelAllowlist: { enabled: false, models: [] } });
+// Escouade (#29) : en équipe, MODEL_ALLOWLIST fixe la liste des modèles ; l'écran ne la change plus.
+{
+  const fixedModels = modelSettingsFixedBy(config);
+  if (fixedModels) fixSettings(fixedModels);
+}
 // The environment seeds local policy once. The SDK fallback must not reapply an old revision
 // after an administrator clears a pin to follow the latest published Skills.
 clearLearningRevisionFallback();
@@ -846,6 +853,34 @@ const storedApprovals = createApprovalStore(database);
 // Before anything reads the model environment: blank base URLs removed, Anthropic given its `/v1`.
 normalizeModelBaseUrls();
 const runtimeModel = runtimeModelForEnvironment(tenantPackage.model);
+/*
+ * Escouade (#29) : ce qui, dans MODEL_ALLOWLIST, ferait refuser sans le dire : une entrée d'un autre
+ * fournisseur ne laisse jamais passer aucun modèle, et un modèle par défaut absent fait refuser
+ * chaque collègue IA intégré qui l'utilise. Dit au démarrage plutôt que découvert à l'usage.
+ */
+if (!config.singleUser && config.modelAllowlist) {
+  const { foreign, defaultMissing } = modelAllowlistProblems(
+    config.modelAllowlist,
+    runtimeModel,
+  );
+  if (foreign.length > 0)
+    console.warn(
+      JSON.stringify({
+        type: "model-allowlist-foreign-provider",
+        provider: runtimeModel.provider,
+        entries: foreign,
+        message: `MODEL_ALLOWLIST names models of another provider than ${runtimeModel.provider}: they will never be offered.`,
+      }),
+    );
+  if (defaultMissing)
+    console.warn(
+      JSON.stringify({
+        type: "model-allowlist-default-missing",
+        model: `${runtimeModel.provider}/${runtimeModel.defaultModel}`,
+        message: `MODEL_ALLOWLIST does not list ${runtimeModel.provider}/${runtimeModel.defaultModel}, the built-in Bots' default model: every built-in Bot on it will be refused.`,
+      }),
+    );
+}
 /**
  * Where local Intelligence's Learning thinks on the person's plan, with a record of what became of
  * each call so Settings can say why a run failed. Absent off a plan or without Desktop's secret.
