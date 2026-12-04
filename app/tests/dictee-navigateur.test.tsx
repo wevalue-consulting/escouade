@@ -82,11 +82,19 @@ function serve(answer: () => Response) {
 }
 
 function renderComposer() {
+  const sent: string[] = [];
   const view = render(
-    <Composer compact initialValue="Brouillon" onSubmit={() => {}} />,
+    <Composer
+      compact
+      initialValue="Brouillon"
+      onSubmit={(draft) => {
+        sent.push(draft.text);
+      }}
+    />,
   );
   const box = () => view.getByRole("textbox", { name: "Message" });
-  return { view, box };
+  const enter = () => fireEvent.keyDown(box(), { key: "Enter" });
+  return { view, box, enter, sent };
 }
 
 /** Le composeur est dessiné, ses réponses sont arrivées, et il n'a pas de micro. */
@@ -300,6 +308,47 @@ describe("permise : sur l'appareil, ou pas de micro", () => {
       "The browser couldn't get dictation ready on this device.",
     );
     expect(recognitions).toEqual([]);
+    expect(box().textContent).toBe("Brouillon");
+  });
+
+  test("Entrée juste après le clic, pendant que le navigateur cherche la langue : rien n'est envoyé, et rien n'écoute", async () => {
+    announce({ browserDictation: true });
+    const model = onDeviceModel({ "*": "downloadable" });
+    const recognitions = installChrome(model);
+    const { view, enter, sent } = renderComposer();
+    const microphone = await view.findByRole("button", {
+      name: "Dictate a message",
+    });
+    model.activation = true;
+    fireEvent.click(microphone);
+    // Le clic a demandé la langue au navigateur, qui ne l'a pas encore : Entrée arrête la dictée.
+    enter();
+    await view.findByRole("button", { name: "Dictate a message" });
+    model.finishDownloads();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(sent).toEqual([]);
+    expect(recognitions).toEqual([]);
+    expect(view.queryByRole("button", { name: "Stop dictation" })).toBeNull();
+  });
+
+  test("Stop pendant le téléchargement : la langue arrive ensuite, et rien n'écoute", async () => {
+    announce({ browserDictation: true });
+    const model = onDeviceModel({ "*": "downloadable" });
+    const recognitions = installChrome(model);
+    const { view, box } = renderComposer();
+    model.activation = true;
+    fireEvent.click(
+      await view.findByRole("button", { name: "Dictate a message" }),
+    );
+    await view.findByText(
+      "Your browser is getting speech recognition for your language ready on this device. The first time, it downloads it.",
+    );
+    fireEvent.click(view.getByRole("button", { name: "Stop dictation" }));
+    await view.findByRole("button", { name: "Dictate a message" });
+    model.finishDownloads();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(recognitions).toEqual([]);
+    expect(view.queryByRole("button", { name: "Stop dictation" })).toBeNull();
     expect(box().textContent).toBe("Brouillon");
   });
 });

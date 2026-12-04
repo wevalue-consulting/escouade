@@ -199,6 +199,42 @@ const MUTANTS: Mutant[] = [
     where: "app",
   },
   {
+    name: "sur l'appareil : le clic n'est plus celui qui demande la langue au navigateur",
+    file: LIVE,
+    edits: one(
+      "    const installing = installOnDeviceSpeech(source.Recognition, language);\n",
+      "    await Promise.resolve();\n    const installing = installOnDeviceSpeech(source.Recognition, language);\n",
+    ),
+    suite: COMPOSER,
+    where: "app",
+  },
+  {
+    name: "sur l'appareil : avant la réponse du navigateur, Entrée envoie le brouillon",
+    file: LIVE,
+    edits: one(
+      '    this.update({ phase: "preparing", waiting: "browser" });\n',
+      "",
+    ),
+    suite: COMPOSER,
+    where: "app",
+  },
+  {
+    name: "sur l'appareil : arrêtée pendant le téléchargement, la dictée écoute quand même",
+    file: LIVE,
+    edits: [
+      [
+        "    clearTimeout(slow);\n    if (generation !== this.generation) return false;\n",
+        "    clearTimeout(slow);\n",
+      ],
+      [
+        "if (!ready || generation !== this.generation) return;",
+        "if (!ready) return;",
+      ],
+    ],
+    suite: COMPOSER,
+    where: "app",
+  },
+  {
     name: "sur l'appareil : un téléchargement refusé laisse quand même écouter",
     file: LIVE,
     edits: one("    if (installed) return true;\n", "    return true;\n"),

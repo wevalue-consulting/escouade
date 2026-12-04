@@ -145,6 +145,8 @@ export function LiveDictationNotice({ dictation }: { dictation: Dictation }) {
           : t("Fin de la dictée", "Finishing dictation")}
       </span>
     );
+  // The browser answers at once when the language is already on the device: nothing to say yet.
+  if (state.phase === "preparing" && state.waiting === "browser") return null;
   if (state.phase === "preparing")
     return (
       <p className="pb-2 text-sm text-muted-foreground" role="status">

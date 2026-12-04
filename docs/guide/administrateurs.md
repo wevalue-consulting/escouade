@@ -190,15 +190,17 @@ Mistral qui raisonne.
   API) écrit les mots dans la zone de saisie pendant que la personne parle. **Coupée par défaut** : le
   profil souverain écrit `OPENBOT_BROWSER_DICTATION=false`, et le composeur n'affiche aucun micro.
 
-Pour ouvrir la dictée du navigateur, dans `.env` :
+Pour ouvrir la dictée du navigateur, remplacez dans `.env` la ligne `OPENBOT_BROWSER_DICTATION=false`
+reprise du profil souverain par celle-ci, sans garder les deux :
 
 ```bash
 OPENBOT_BROWSER_DICTATION=true
 ```
 
 Elle ne reconnaît alors la parole que sur l'appareil de la personne. Le micro n'apparaît que dans un
-navigateur qui le permet pour sa langue : aujourd'hui Chrome de bureau, sous Windows, macOS ou Linux.
-Firefox, Safari et Edge, dont le modèle local est encore en préversion, n'ont pas de micro. Au premier
+navigateur qui le permet pour sa langue. Escouade le vérifie auprès du navigateur lui-même, pas par
+son nom : aujourd'hui, cela revient à Chrome de bureau, sous Windows, macOS ou Linux. Firefox, Safari
+et Edge, dont le modèle local est encore en préversion, n'ont pas de micro. Au premier
 clic, le navigateur télécharge la reconnaissance de la langue auprès de son éditeur, ce qui peut
 prendre un moment ; la voix, elle, ne quitte pas l'appareil. Seules `true` et `false` sont admises :
 toute autre valeur refuse le démarrage. Le réglage vaut aussi pour la fenêtre OpenBot Desktop. Ce qui

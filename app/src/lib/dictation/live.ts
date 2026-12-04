@@ -84,10 +84,11 @@ export function liveDictationSource(
 export type LiveState =
   | { phase: "idle" }
   /**
-   * The system is asking the person for the microphone and speech recognition, or (`language`) the
-   * browser is getting its recognition of the person's language onto the device.
+   * The system is asking the person for the microphone and speech recognition. In a browser
+   * (#110): the browser is asked for the person's language on the device (`browser`), and is still
+   * getting it there after a moment, the first time a download (`language`).
    */
-  | { phase: "preparing"; waiting?: "language" }
+  | { phase: "preparing"; waiting?: "browser" | "language" }
   | { phase: "listening" }
   /** Stop was asked for; the recognizer's last words may still arrive. */
   | { phase: "stopping" }
@@ -314,7 +315,9 @@ export class LiveDictation {
     generation: number,
   ): Promise<boolean> {
     const installing = installOnDeviceSpeech(source.Recognition, language);
-    // A download says so; a language already there starts listening without a flash of it.
+    // Preparing from the click on: Stop, Enter and typing stop it, and Enter sends nothing. The
+    // download is announced only if it takes a while, so a language already there shows nothing.
+    this.update({ phase: "preparing", waiting: "browser" });
     const slow = setTimeout(() => {
       if (generation === this.generation)
         this.update({ phase: "preparing", waiting: "language" });

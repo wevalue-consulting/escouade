@@ -175,8 +175,9 @@ qui ne l'annonce pas, ou qu'on n'a pas pu lire, vaut coupé.
 
 Avec `true`, chaque reconnaissance pose `processLocally` : la parole est reconnue sur l'appareil de la
 personne, ou pas du tout. Le micro n'apparaît que dans un navigateur qui sait le faire pour la langue
-de la personne, c'est-à-dire aujourd'hui Chrome de bureau (Windows, macOS, Linux). Firefox et Safari
-n'ont pas de micro, ni Edge, dont le modèle local est encore en préversion derrière un drapeau. Au
+de la personne. Escouade le demande au navigateur (`available()`, `install()`, `processLocally`), sans
+regarder son nom : aujourd'hui, cela revient à Chrome de bureau (Windows, macOS, Linux). Firefox et
+Safari n'ont pas de micro, ni Edge, dont le modèle local est encore en préversion derrière un drapeau. Au
 premier clic, le navigateur télécharge le modèle de la langue auprès de son éditeur ; une langue
 absente de l'appareil fait échouer la dictée au lieu de l'envoyer ailleurs.
 
