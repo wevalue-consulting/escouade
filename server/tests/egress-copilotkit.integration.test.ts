@@ -27,9 +27,9 @@ import {
  *
  * Le serveur complet tourne en sous-processus sous `support/egress-recorder.ts`, qui note chaque
  * tentative de connexion et refuse toute destination hors de la boucle locale, dans le serveur et
- * dans ses `Worker`. La voie que ce préchargement ne peut pas remplacer (`Bun.fetch`, et
- * `node-fetch` ou `undici.request` qui passent par lui) passe par `support/proxy-refusant.ts`, qui
- * note et refuse à son tour. Le préchargement refuse aussi qu'on change les variables de proxy par
+ * dans ses `Worker`. `Bun.fetch`, que ce préchargement ne peut pas remplacer, et `node-fetch` ou
+ * `undici.request`, qui passent par lui, vont à `support/proxy-refusant.ts`, qui note et refuse à
+ * son tour. Le préchargement refuse aussi qu'on change les variables de proxy par
  * `process.env`, et note tout autre changement. Le test attrape ainsi une sortie accidentelle par
  * les API ordinaires de Bun et de Node, pas du code écrit pour le contourner. L'en-tête du
  * préchargement liste les voies couvertes, mesurées une par une, et celles qui ne le sont pas, avec

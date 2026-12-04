@@ -1139,6 +1139,30 @@ export const PLANTS: Plant[] = [
     refused: "levée",
   },
   {
+    voie: "new Bun.sql lié par bind",
+    run: (a) =>
+      new (Bun.sql.bind(null) as unknown as new (adresse: string) => unknown)(
+        `postgres://sonde@${a}:9/sonde`,
+      ),
+    connections: (a) => [{ api: "Bun.sql", host: a }],
+    refused: "levée",
+  },
+  {
+    // Lié avant que la variable change : c'est son appel qui doit juger.
+    voie: "Bun.sql lié par bind, appelé ensuite",
+    run: (a) => {
+      const lie = Bun.sql.bind(null);
+      process.env.DATABASE_URL = `postgres://sonde@${a}:9/sonde`;
+      try {
+        return lie`select 1`;
+      } finally {
+        delete process.env.DATABASE_URL;
+      }
+    },
+    connections: (a) => [{ api: "Bun.sql", host: a }],
+    refused: "levée",
+  },
+  {
     voie: "Bun.sql.options, lue",
     run: (a) => {
       process.env.DATABASE_URL = `postgres://sonde@${a}:9/sonde`;

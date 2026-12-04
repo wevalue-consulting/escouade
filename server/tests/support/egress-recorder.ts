@@ -21,7 +21,8 @@
  *   `await`, `text()`, `json()`… ;
  * - levée sur-le-champ : `WebSocket`, `ws`, `fetch.preconnect`, l'envoi par `Bun.udpSocket`,
  *   `Bun.dns.prefetch`, `Bun.SQL` et `Bun.sql` (lecture d'une propriété comprise), les clients S3
- *   et Redis, `Bun.file` vers S3, `ShadowRealm`, les sous-processus (un `Bun.$.Shell` par `run`),
+ *   et Redis, `Bun.file` vers S3, `ShadowRealm`, les sous-processus (un `Bun.$.Shell` par `run`,
+ *   `catch` ou `finally`),
  *   l'écriture d'une variable de proxy par `process.env`. Une vraie erreur réseau arriverait par
  *   un événement sur un `WebSocket`, et un serveur qui ne rattrape pas la levée tombe. La tentative
  *   est notée avant la levée : le test échoue alors aussi, et nomme d'abord la destination, au
@@ -119,6 +120,10 @@
  *   préchargement remplace. Le serveur s'en sert lui-même (`bun:ffi`, pour `flock`, dans
  *   `src/provider-oauth-lock.ts`) : un refus casserait cette voie, et une note ne dirait rien des
  *   connexions ;
+ * - une propriété de `Bun.sql` lue par son descripteur (`Object.getOwnPropertyDescriptor`) plutôt
+ *   que par une lecture ordinaire : son getter ou sa valeur d'origine crée l'instance par défaut
+ *   sans jugement (relevé par la revue d'agent, sous Windows). Le getter d'`options` n'est pas
+ *   configurable : un `Proxy` ne peut pas en rendre un autre. C'est du code écrit pour contourner ;
  * - ce que le serveur ferait après les quelque 5 s que le test observe. C'est une limite du scénario
  *   du test, pas une mesure : le préchargement note et refuse tant que le processus vit, mais le
  *   test l'arrête.
@@ -939,6 +944,8 @@ replace(
  * crée pas : changer `DATABASE_URL` ensuite la fait partir vers la nouvelle adresse (mesuré sous
  * Linux). Les variables sont donc jugées à chaque appel et à chaque lecture d'une propriété, quelle
  * qu'en soit la clé, avant que Bun ne la crée ; une méthode lue les juge encore à son appel.
+ * Elle est appelée sur le `Proxy`, pas sur l'objet d'origine : `Bun.sql.bind(null)` rend ainsi une
+ * fonction liée au `Proxy`, dont l'appel et le `new` restent jugés (relevé par la revue d'agent).
  *
  * `new Bun.sql(adresse)` crée un autre client, d'après son seul premier argument (`SQL(strings)`
  * dans le source). Il est jugé comme `Bun.SQL`, sur ce seul argument : juger aussi le second
@@ -959,13 +966,13 @@ const guardedSql = new Proxy(Bun.sql as unknown as Callable, {
       judgeSql("Bun.sql", args.slice(0, 1)),
       newTarget,
     ),
-  get(target, key) {
+  get(target, key, receiver) {
     judgeDefaultSql();
     const value = Reflect.get(target, key);
     if (typeof value !== "function") return value;
     return (...args: unknown[]) => {
       judgeDefaultSql();
-      return Reflect.apply(value, target, args);
+      return Reflect.apply(value, receiver, args);
     };
   },
 });
