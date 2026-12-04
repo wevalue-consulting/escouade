@@ -162,6 +162,34 @@ choisissez, sur l'écran de Notion, les pages que le collègue IA peut ouvrir.
 des brouillons. Jamais d'envoi sans votre validation, ni d'écriture à une adresse extérieure à votre
 organisation.
 
+## Apprendre de vos conversations
+
+**À venir.** Le code est en place, mais il n'est pas encore branché
+([#61](https://github.com/wevalue-consulting/escouade/issues/61)) : la section n'apparaît pas encore
+dans vos pages. Une fois branché, il restera désactivé tant que vous ne l'activez pas. Escouade
+pourra alors relire vos conversations privées terminées et vous proposer d'en tirer des compétences :
+une méthode suivie avec un collègue IA deviendra une consigne que vous rappelez avec `/`.
+
+- **Activer.** **Capacités > Compétences**, section **Apprentissage automatique**, ligne **Me
+  proposer des compétences**. Seules les conversations terminées après l'activation sont relues. Une
+  conversation avec d'autres personnes ne l'est jamais. Désactiver arrête tout de suite.
+- **Ce qui est relu.** Ce que vous avez écrit et les réponses écrites du collègue IA, pas les
+  pièces jointes ni les résultats d'outils. La conversation part au modèle d'Escouade, et nulle part
+  ailleurs. Une conversation est terminée après quatre heures sans message.
+- **Accepter ou refuser.** Les propositions arrivent dans la section **Propositions**. Ouvrez-en une
+  pour la corriger, l'accepter ou la refuser. Acceptée, elle devient l'une de vos compétences,
+  marquée **Apprise**, que tous vos collègues IA suivent quand vous la choisissez, dans vos propres
+  conversations. Elle ne se pose sur aucun collègue IA en particulier. Personne d'autre ne la
+  voit, pas même l'administrateur. Refusée, elle ne vous est plus proposée.
+- **Partager avec l'équipe.** Dans le menu d'une compétence apprise, **Demander le partage**.
+  Escouade relit le texte et signale ce qui ressemble à une donnée de mission (nom, courriel,
+  montant, date, lien) : retirez-le, puis cochez **Ce texte ne contient aucune donnée de mission**.
+  L'administrateur lit ce texte et lui seul ; il ne voit pas la conversation d'origine. S'il valide,
+  la compétence devient celle de l'équipe et vous ne la modifiez plus. S'il refuse, vous lisez son
+  motif dans **Demandes de partage**.
+- **Limites.** Cinq analyses par personne et par jour au plus ; l'administrateur peut changer ce
+  nombre ou couper l'apprentissage pour tout le monde.
+
 ## Langue
 
 **Disponible.** L'interface est en français, y compris les étapes refusées ou non faites dans la

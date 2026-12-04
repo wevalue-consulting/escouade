@@ -417,3 +417,52 @@ dossiers. Pour séparer vraiment les personnes, donnez-leur un ordinateur chacun
 Une instance déjà utilisée en équipe avec cette image garde ses anciens fichiers à la racine de
 `/workspace`, que les collègues IA ne voient plus une fois les dossiers séparés. Déplacez-les dans le
 bon dossier, ou posez `COMPUTER_SEPARATE_WORKSPACES=off` le temps de le faire.
+
+## Apprentissage automatique
+
+**À venir.** Le serveur, la migration et les pages sont en place, mais rien n'est encore branché
+([#61](https://github.com/wevalue-consulting/escouade/issues/61), après le retrait d'Intelligence) :
+aucune analyse ne tourne, les routes `/api/apprentissage` ne répondent pas, les sections restent
+masquées, et les variables ci-dessous n'ont pas encore d'effet. Une fois branché, chaque personne
+active l'apprentissage pour elle-même, dans **Capacités > Compétences** (désactivé par défaut). Le modèle par défaut de l'instance relit alors ses
+conversations privées terminées et lui propose des compétences, qu'elle accepte ou refuse. Rien
+n'est partagé sans sa demande et votre validation. Conception et garanties :
+[`apprentissage.md`](../souverainete/apprentissage.md).
+
+Variables, toutes facultatives :
+
+| Variable | Défaut | Effet |
+|---|---|---|
+| `APPRENTISSAGE` | `actif` | `coupe` arrête toute analyse et retire la section des pages des personnes. |
+| `APPRENTISSAGE_INACTIVITE_MINUTES` | 240 | Une conversation est terminée après ce délai sans message. |
+| `APPRENTISSAGE_ANALYSES_PAR_PERSONNE` | 5 | Analyses par personne et par jour, heure de Paris. `0` arrête tout. |
+| `APPRENTISSAGE_ANALYSES_PAR_INSTANCE` | 50 | Analyses par jour pour toute l'instance. |
+| `APPRENTISSAGE_PROPOSITIONS_EN_ATTENTE` | 10 | Au-delà, plus d'analyse pour la personne tant qu'elle n'a pas décidé. |
+| `APPRENTISSAGE_TERMES_SENSIBLES` | vide | Noms de clients ou de projets, séparés par des virgules, que la relecture signale avant un partage. |
+
+Une valeur illisible garde le défaut, et le serveur le signale au démarrage.
+
+**Coût.** Une analyse est un appel au modèle par défaut : environ 8 000 jetons en entrée, sans cache,
+et 500 en sortie. Aux tarifs mesurés au banc du 4 décembre 2026 pour Mistral Large, cela fait environ
+0,007 $ par analyse, et au plus 0,40 $ par jour au plafond de 50. Cette dépense passe par la même clé
+que les conversations : réglez le plafond de l'instance en conséquence. **Administration >
+Compétences**, section **Apprentissage automatique**, affiche les totaux du jour et du mois, sans
+détail par personne. Si une seule personne a activé l'apprentissage, ces totaux sont les siens.
+
+**Valider un partage.** **Administration > Compétences**, section **Demandes de partage**. Vous voyez
+le texte figé de la demande, les passages relevés par la relecture, qui la fait et quand, mais jamais
+la conversation d'origine. Corrigez le texte si besoin, cochez au moins un collègue IA, puis
+**Valider et partager** : la compétence devient celle de l'instance, avec ce texte, et la personne ne
+peut plus la modifier. **Refuser…** demande un motif, que la personne lit. Une demande que la personne a
+retirée disparaît de la liste, comme celle d'une compétence qu'elle a supprimée. Une compétence apprise qui n'a pas été partagée n'apparaît pas dans
+votre liste, vous ne pouvez ni la modifier ni la supprimer, et personne ne peut la poser sur un
+collègue IA, ni vous ni sa propriétaire : elle ne sert qu'à elle, dans ses conversations. Sans cette règle,
+l'administrateur, ou quiconque peut lancer ce collègue IA, lirait son texte dans les accords du
+collègue.
+
+**Traces.** Le registre note chaque compétence acceptée, chaque demande, chaque validation et chaque
+refus (`configuration.changed`). Une acceptation nomme la proposition (cible
+`apprentissage_proposition`), pas la commande : la compétence n'est pas encore partagée. Les
+demandes, validations et refus nomment la compétence (cible `skill`). Les analyses ne gardent que
+leur issue et leurs jetons, tant que la conversation existe. Le texte et la commande d'une
+proposition décidée sont effacés au bout de 30 jours.

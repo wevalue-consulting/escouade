@@ -480,6 +480,18 @@ export class PluginRefusedError extends Error {
   }
 }
 
+/**
+ * Escouade : rien n'a été écrit, parce que la compétence n'est pas, au moment de l'écriture, à qui
+ * veut la changer. Soit une demande de partage a été validée entre la vérification de la route et
+ * l'écriture, soit c'est la compétence apprise d'une autre personne, pas encore partagée.
+ */
+export class SkillNotEditableError extends Error {
+  constructor(readonly slug: string) {
+    super(`${slug} is somebody else's skill.`);
+    this.name = "SkillNotEditableError";
+  }
+}
+
 export class CatalogueEntryUnknownError extends Error {
   constructor(key: string) {
     super(`${key} is not a server this deployment will connect to.`);

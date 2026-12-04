@@ -41,6 +41,7 @@ export {
   PluginInvariantError,
   PluginRefusedError,
   refFromToolName,
+  SkillNotEditableError,
   TokenRefusedError,
   toolNameFor,
   unlistedAdvertisedTools,

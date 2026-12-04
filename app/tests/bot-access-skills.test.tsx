@@ -55,6 +55,7 @@ const skill = (
   ownerUserId: string | null,
   grantedTo: string[],
   title = slug,
+  origin = "user",
 ) => ({
   id: slug,
   slug,
@@ -62,7 +63,7 @@ const skill = (
   title,
   summary: `${slug} summary`,
   instructions: "",
-  origin: "user",
+  origin,
   installedBy: null,
   grantedTo,
   tools: [],
@@ -83,7 +84,14 @@ function serving(options: { held?: string[]; givesOnListing?: boolean } = {}) {
     { slug: "theirs", owner: "other", title: "theirs" },
     // A skill whose title is not its slug, as every skill a person writes has.
     { slug: "tide-report", owner: "me", title: "Tide report" },
-  ];
+    // Escouade : une compétence apprise de la personne, pas encore partagée.
+    {
+      slug: "apprise",
+      owner: "me",
+      title: "Apprise",
+      origin: "apprentissage",
+    },
+  ] as { slug: string; owner: string; title: string; origin?: string }[];
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes("/api/plugins/grants")) {
@@ -113,8 +121,8 @@ function serving(options: { held?: string[]; givesOnListing?: boolean } = {}) {
         servers: [],
         botsMayCallBack: true,
         redirectUri: null,
-        skills: all.map(({ slug, owner, title }) =>
-          skill(slug, owner, held.has(slug) ? ["expenses"] : [], title),
+        skills: all.map(({ slug, owner, title, origin }) =>
+          skill(slug, owner, held.has(slug) ? ["expenses"] : [], title, origin),
         ),
       });
     }
@@ -161,6 +169,18 @@ test("your own skills each have a switch that reflects whether this Bot carries 
   expect(off.getAttribute("aria-checked")).toBe("false");
   // Somebody else's skill is not offered: the server would refuse it.
   expect(view.queryByRole("switch", { name: "theirs" })).toBeNull();
+});
+
+/*
+ * Escouade (`docs/souverainete/apprentissage.md`, section 9) : une compétence apprise et pas encore
+ * partagée ne se pose sur aucun collègue IA, pas même le sien. Le serveur le refuse ; la page ne
+ * l'offre pas.
+ */
+test("une compétence apprise n'a pas d'interrupteur sur un collègue IA", async () => {
+  serving();
+  const view = draw(BOT);
+  await view.findByRole("switch", { name: "mine-on" });
+  expect(view.queryByRole("switch", { name: "Apprise" })).toBeNull();
 });
 
 /*
