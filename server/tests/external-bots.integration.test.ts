@@ -46,12 +46,15 @@ const store = createAgentProfileStore(database, managedEndpoint);
 const auditStore = createAuditStore(database);
 const suite = randomUUID().slice(0, 8);
 const outside = "https://agent.example.com/ag-ui";
+// Le harnais choisi à l'installation (`PICKED_HARNESS_IMAGE`) : le déploiement le fait tourner
+// lui-même, il n'est donc pas externe, ni pour les routes ni pour le chargeur.
+const pickedHarness = new URL("https://harness.example.com/ag-ui");
 
 const launchRefusals: { agentId: string; endpoint: string }[] = [];
 const loadAgents = createRuntimeAgentLoader(
   database,
   undefined,
-  { endpoint: managedEndpoint, token: "managed-token" },
+  { endpoint: managedEndpoint, token: "managed-token", alsoRun: pickedHarness },
   ({ agentId, endpoint }) => launchRefusals.push({ agentId, endpoint }),
 );
 
@@ -132,7 +135,7 @@ function appFor(actor: Actor) {
       true,
       managedEndpoint.toString(),
       undefined,
-      { token: "managed-token", endpoints: [managedEndpoint] },
+      { token: "managed-token", endpoints: [managedEndpoint, pickedHarness] },
     ),
   );
   return app;
@@ -258,6 +261,16 @@ describe("un non-administrateur", () => {
     const bot = await createBot(member, form(`Interne ${suite}`));
     // Écrit à l'adresse du collègue IA intégré : la règle ne doit pas le prendre pour externe.
     expect(await storedEndpoint(bot.id)).toBe(managedEndpoint.toString());
+    const agent = await registered(member, bot.id);
+    expect(agent?.type).toBe("remote_ag_ui");
+  });
+
+  test("crée un collègue IA sur le harnais choisi à l'installation, et il part au lancement", async () => {
+    const bot = await createBot(
+      member,
+      form(`Harnais ${suite}`, { endpoint: pickedHarness.toString() }),
+    );
+    expect(await storedEndpoint(bot.id)).toBe(pickedHarness.toString());
     const agent = await registered(member, bot.id);
     expect(agent?.type).toBe("remote_ag_ui");
   });

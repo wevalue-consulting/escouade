@@ -188,6 +188,14 @@ const MUTANTS: Mutant[] = [
   },
   // #42 : au lancement, quelle que soit l'origine de la ligne.
   {
+    name: "le chargeur prend le harnais choisi à l'installation pour externe",
+    group: "#42",
+    file: LOADER,
+    from: "const ownEndpoints = [managedAgent?.endpoint, managedAgent?.alsoRun];",
+    to: "const ownEndpoints = [managedAgent?.endpoint];",
+    suites: [EXTERNAL_BOTS],
+  },
+  {
     name: "le chargeur ne vérifie plus l'adresse externe",
     group: "#42",
     file: LOADER,
