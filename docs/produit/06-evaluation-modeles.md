@@ -20,8 +20,8 @@ un modèle par rôle et le dire aux administrations chiffres à l'appui.
 Objectifs :
 
 - Un jeu de cas écrits, un lanceur et une grille publiée : quel modèle pour quel rôle, à quel coût.
-- La même pile qu'en production : Escouade, applications, règles d'action, sur une instance
-  d'évaluation jetable.
+- La même pile qu'en production : Escouade, l'application Grist servie par Escouade sur Grist en
+  images figées (spec 05), Docs, règles d'action, sur une instance d'évaluation jetable.
 
 Non-objectifs :
 
@@ -54,7 +54,8 @@ Non-objectifs :
    texte. On commence par des cas Grist seuls, tirés des fiches écrites pour le catalogue (spec 02 ;
    elles n'entrent au catalogue livré qu'après avoir passé leurs cas), puis Docs.
    Vingt cas, dont des cas pièges : une écriture qui doit être refusée, une donnée absente, une
-   consigne contradictoire.
+   consigne contradictoire. Parmi eux, des paires qui posent la même demande à un collègue chargé de
+   tout et à une équipe (chef d'équipe et spécialistes) : elles mesurent l'hypothèse de la spec 01.
 3. **Un décideur scripté** pour les cartes de validation : chaque cas dit, pour chaque action
    attendue, s'il faut valider ou refuser. Le décideur fait partie du lanceur, pas du serveur : il
    répond aux cartes par l'API des validations, comme le ferait la personne. Le serveur ne change
@@ -120,8 +121,8 @@ exécutions ; sa durée est mesurée à la première série.
 
 ## Terminé quand
 
-- Vingt cas, Grist puis Docs, et un lanceur qui remet les données à zéro entre deux passages, test à
-  l'appui.
+- Vingt cas, Grist puis Docs, dont les paires collègue chargé de tout et équipe, et un lanceur qui
+  remet les données à zéro entre deux passages, test à l'appui.
 - Le décideur scripté vit dans le lanceur, écrit chaque décision dans les résultats, et le serveur
   n'a aucun code de décision automatique ; un cas piège montre un refus du décideur respecté par le
   modèle.
@@ -137,8 +138,11 @@ Toutes dans le dépôt `escouade`, à l'étape pilote administration.
 
 1. Lanceur, instance d'évaluation jetable, décideur scripté (points 1 à 4 et 6), premiers cas Grist ;
    accès et quotas d'Albert vérifiés. Prérequis :
-   [#69](https://github.com/wevalue-consulting/escouade/issues/69).
-2. Cas complets : vingt cas Grist puis Docs. Prérequis : issue 1, spec 05 issue 3 pour Docs.
+   [#69](https://github.com/wevalue-consulting/escouade/issues/69), spec 05 issue 2.
+2. Cas complets : vingt cas Grist puis Docs, dont les paires collègue chargé de tout et équipe.
+   Prérequis : issue 1, spec 01 issue 3 pour l'équipe, spec 05 issue 2 pour Grist,
+   [#64](https://github.com/wevalue-consulting/escouade/pull/64) fusionnée pour Docs (Docs de test
+   avec Keycloak, `docker/lasuite/`).
 3. Juge du français et calibrage. Prérequis : issue 1.
 4. Grille publiée dans `docs/guide/modeles.md` pour les modèles d'Albert et deux références.
    Prérequis : issues 2 et 3.

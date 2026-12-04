@@ -54,8 +54,8 @@ Non-objectifs :
 1. **Le béret devient le signe du chef d'équipe.** C'est une petite pastille en forme de béret,
    superposée en haut de l'avatar d'un collègue marqué chef d'équipe (spec 01), sur toute tête livrée
    comme sur une image déposée. Les têtes qui portaient un béret comme accessoire en reçoivent un
-   autre. On voit la pastille dans la barre latérale, dans la conversation et à l'étape « Votre
-   équipe » de la première connexion (spec 03), puis dans le catalogue quand il existera (spec 02).
+   autre. On voit la pastille dans la barre latérale, dans la conversation et à l'étape « Vos
+   collègues IA » de la première connexion (spec 03), puis dans le catalogue quand il existera (spec 02).
 2. **L'état visible.** La conversation et la barre latérale passent l'état au composant. En plus de
    l'animation, un marqueur d'état est superposé en bas de l'avatar : une forme par état visible
    (quatre, « réfléchit » et « au travail » partageant la leur, question ouverte 1), pas seulement
@@ -107,7 +107,7 @@ Non-objectifs :
 ## Terminé quand
 
 - Le chef d'équipe porte sa pastille de béret dans la barre latérale, la conversation et l'étape
-  « Vos collègues IA », sur une tête livrée comme sur une image déposée.
+  « Vos collègues IA », sur une tête livrée comme sur une image déposée, test à l'appui.
 - Les états se voient dans la conversation et dans la barre latérale, sur une tête livrée comme sur
   une image déposée, par une forme et pas seulement par une couleur, test à l'appui.
 - Aucune tête livrée ne porte plus le béret comme accessoire, test à l'appui.

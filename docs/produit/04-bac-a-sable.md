@@ -54,7 +54,14 @@ Non-objectifs :
   brancher une application et en accorder les outils.
 - **Les conversations** sont dans Postgres par défaut (`THREAD_STORE=postgres`) ; l'autre mode les
   confie à CopilotKit Intelligence, un service de l'amont que la v1 retire
-  ([#9](https://github.com/wevalue-consulting/escouade/issues/9)).
+  ([#9](https://github.com/wevalue-consulting/escouade/issues/9), point 3 de
+  [`docs/v1.md`](../v1.md)). Le bac à sable public vient après : aucune conversation n'y est tenue
+  hors de Postgres.
+- **Les interrupteurs de capacités** (`server/src/admin/capabilities.ts`) coupent une fonction à deux
+  points de contrôle : la porte HTTP (`server/src/admin/gate.ts`) pour ce qui vient du navigateur,
+  `headlessTurnRefusal` pour les tours sans navigateur. L'édition personnelle les fixe par un profil
+  (`PERSONAL_CAPABILITIES`, `server/src/edition.ts`). La porte HTTP laisse passer toute route
+  qu'aucune règle ne nomme.
 - **Le registre** (`audit_events`) refuse toute suppression hors de sa durée de conservation
   (`AUDIT_RETENTION_DAYS`, migration 0007) : on ne peut pas en retirer les entrées d'un seul compte.
 - **La liste blanche des modèles** par la configuration (`MODEL_ALLOWLIST`,
@@ -74,25 +81,34 @@ redéploiement.
 
 ### 2. Ce que le mode bac à sable impose
 
-Un réglage du déploiement active le mode bac à sable. Le mode est une liste blanche : seul ce qui
-suit fonctionne, et toute autre fonction est coupée, y compris une fonction ajoutée par une version
-future tant qu'elle n'est pas ajoutée à cette liste.
+Un réglage du déploiement active le mode bac à sable. Le mode est une liste blanche, appliquée aux
+trois portes par où passe une fonction :
+
+- **les routes HTTP** : en mode bac à sable, la porte HTTP refuse toute route `/api` qui n'est pas sur
+  la liste ;
+- **les outils proposés au modèle** : seuls ceux de la liste ;
+- **les tâches lancées au démarrage** : seules celles de la liste démarrent.
+
+Le mode réutilise les interrupteurs de capacités et leurs deux points de contrôle, avec un profil
+fixe, comme l'édition personnelle. Une fonction ajoutée par une version future reste coupée tant
+qu'elle n'est pas sur la liste : un test énumère les routes et les tâches de démarrage, et échoue sur
+toute entrée qu'aucune liste ne classe. Sont sur la liste :
 
 - les conversations avec les collègues IA, les sous-agents et les consultations (spec 01), avec deux
   consultations par tour au plus et moins de pas par tour qu'ailleurs ;
-- l'application Grist du bac à sable public (point 4), et aucune autre ;
+- l'application Grist de la spec 05, en mode bac à sable (point 4), et aucune autre ;
 - les pièces jointes, dans les plafonds du point 5 ;
 - les modèles d'Albert ou de Mistral ;
 - le compte jetable comme seul accès.
 
-Le serveur refuse de démarrer si la configuration contredit ce mode :
+En plus, le serveur refuse de démarrer si la configuration contredit ce mode, pour que l'exploitant
+ne croie pas actif un réglage que le mode coupe :
 
 - un ordinateur du collègue IA (sa sortie réseau est en plus fermée, `deny_all`) ;
 - une autre application, un agent externe, une routine ou un point de suivi activé ;
 - une notification, la téléphonie, la dictée ou la voix ;
 - un fournisseur d'identité réel, `OPENBOT_SINGLE_USER` ou `INITIAL_ADMIN_EMAILS` ;
 - un modèle hors de la liste ;
-- un stockage des conversations autre que `THREAD_STORE=postgres` ;
 - une durée de conservation du registre absente ou plus longue que celle de la question 3.
 
 ### 3. Le compte jetable
@@ -112,31 +128,33 @@ Le serveur refuse de démarrer si la configuration contredit ce mode :
 
 - Une préfecture imaginaire, un tableau Grist de suivi de subventions et quelques documents texte
   joints à la conversation de départ.
-- À la création du compte, le serveur lui attribue une copie du tableau Grist, prise dans une réserve
-  de copies préparées à l'avance dans un espace Grist réservé au bac à sable public, pour que la
-  création du compte n'attende pas Grist. La réserve se remplit en tâche de fond.
-- L'application Grist du bac à sable public est servie par Escouade, comme celle de Docs
-  ([#64](https://github.com/wevalue-consulting/escouade/pull/64)), et réglée par le déploiement. Elle
-  prend l'identifiant du document dans la session du compte, jamais dans ce que demande le modèle.
-  Elle n'offre que la lecture et la mise à jour d'enregistrements : aucun outil qui liste ou ouvre un
-  autre document, qui supprime, ou qui touche au schéma et aux formules. Sa clé de service appartient
-  à un compte Grist dédié, membre du seul espace du bac à sable public.
-- Grist exécute les formules en Python : il tourne avec son bac à sable gVisor, la fonction `REQUEST`
-  coupée et sans sortie réseau.
+- À la création du compte, le serveur copie pour lui le tableau Grist modèle, dans un espace Grist
+  réservé au bac à sable public. Le temps d'une copie est mesuré dans le chiffrage du point 5 ; une
+  réserve de copies préparées à l'avance ne viendra que si la mesure la demande.
+- L'application Grist est celle de la spec 05, servie par Escouade, en mode bac à sable : elle prend
+  l'identifiant du document dans la session du compte, jamais dans ce que demande le modèle, et
+  n'offre pas l'outil de liste. Comme partout, elle n'a aucun outil qui supprime ou touche au schéma
+  et aux formules. Sa clé de service appartient à un compte Grist dédié, membre du seul espace du bac
+  à sable public.
+- Grist tourne dans la composition de la spec 05 (gVisor, `REQUEST` coupée), sans sortie réseau.
 - L'équipe est livrée par le paquet du bac à sable public (format étendu par la spec 01) : un chef
-  d'équipe et « Suivi des subventions ». Le mode accorde l'application Grist du bac à sable public à
-  ces collègues : elle n'atteint le compte d'aucune personne réelle, et aucun administrateur n'a à
-  intervenir.
+  d'équipe et « Suivi des subventions ». Le mode accorde l'application Grist à ces collègues : elle
+  n'atteint le compte d'aucune personne réelle, et aucun administrateur n'a à intervenir. Ce chemin
+  d'octroi n'existe qu'en mode bac à sable ; partout ailleurs, le paquet continue de refuser tout
+  droit d'application (`server/src/tenant-package.ts`).
 
 ### 5. Les plafonds
 
 - Par compte : des jetons par jour et un nombre de conversations, contrôlés par le compteur de #69 ;
-  une taille et un nombre de pièces jointes, plus bas que les plafonds actuels. Un appel dont le
-  fournisseur ne rend pas le nombre de jetons est compté au maximum permis pour un appel, jamais à
-  zéro.
-- À l'admission d'un tour, le bac à sable public réserve sur le budget le maximum qu'un tour peut
-  coûter, et rend le reste après. Des visiteurs simultanés ne passent donc pas tous le contrôle en
-  même temps.
+  une taille et un nombre de pièces jointes, plus bas que les plafonds actuels. Un usage inconnu est
+  refusé, comme #69 le prévoit pour le bac à sable : un appel qui ne rend pas son nombre de jetons
+  arrête le tour.
+- Le contrôle se fait avant chaque tour, aux deux portes d'admission (spec 01, point 5) : un tour
+  lancé depuis le navigateur y passe comme les autres. Un plafond ne coupe pas un tour en cours
+  (arbitrage de Félix, #69) : le dépassement est borné à un tour par compte actif, par les limites
+  d'un tour en mode bac à sable et par le plafond de comptes actifs. Un contrôle à chaque pas, dans
+  l'enveloppe du modèle qui additionne déjà l'usage de chaque pas
+  (`toolkit/src/copilotkit/last-step.ts`), le réduirait à un pas : c'est à proposer dans #69.
 - Pour l'instance : un budget global de jetons par jour, et un nombre de comptes actifs en même temps
   (chaque document Grist ouvert lance son propre moteur). Quand l'un est atteint, la page « Essayer »
   dit que le bac à sable public est complet pour le moment.
@@ -145,7 +163,8 @@ Le serveur refuse de démarrer si la configuration contredit ce mode :
 - Côté fournisseur : les quotas de la clé d'Albert, ou un plafond de dépense sur la clé de Mistral
   s'il existe. Sinon cette mesure tombe, et le budget global reste le seul rempart.
 - Le chiffrage se fait avant d'ouvrir, dans l'issue des plafonds : jetons d'un tour moyen et au pire,
-  visiteurs par jour visés, budget en euros, mémoire d'un document Grist ouvert.
+  visiteurs par jour visés, budget en euros, mémoire d'un document Grist ouvert, temps d'une copie
+  Grist.
 - Un visiteur qui atteint un plafond reçoit un message de refus qui nomme le plafond et dit quand il
   se rouvre.
 
@@ -154,8 +173,8 @@ Le serveur refuse de démarrer si la configuration contredit ce mode :
 Toutes les heures, une tâche supprime les comptes expirés et tout ce qui leur appartient :
 conversations, fils de sous-agents, de consultations et de relais, pièces jointes, documents Grist
 copiés (supprimés pour de bon, corbeille et instantanés compris), et ce que les collègues IA ont
-mémorisé pour ce compte. Comme le mode impose `THREAD_STORE=postgres`, aucune conversation n'est
-tenue ailleurs. Un compte et ses données disparaissent donc au plus tard 25 heures après la création.
+mémorisé pour ce compte. Aucune conversation n'est tenue hors de Postgres (#9). Un compte et ses
+données disparaissent donc au plus tard 25 heures après la création.
 
 Restent, chacun pour une durée écrite dans l'information RGPD :
 
@@ -206,8 +225,10 @@ Restent, chacun pour une durée écrite dans l'information RGPD :
 |---|---|
 | Le serveur du bac à sable public sert de relais anonyme vers Internet. | Mode en liste blanche ; pas d'ordinateur du collègue IA, sortie réseau fermée en plus ; le serveur refuse de démarrer sinon. |
 | Un visiteur lit ou modifie les données d'un autre, ou y laisse un texte piégé. | Une copie des données par compte ; document pris dans la session ; aucun outil de liste ; clé d'un compte Grist limité à l'espace du bac à sable public. |
+| Une version future ajoute une fonction qui sort du déploiement. | Liste blanche aux trois portes ; le test d'énumération échoue sur toute route ou tâche non classée. |
+| Le chemin d'octroi du mode sert hors du bac à sable. | Il n'existe qu'en mode bac à sable ; refusé ailleurs, test à l'appui. |
 | Une formule Grist, écrite par un visiteur ou un contenu piégé, exécute du code. | Outils de schéma et de formule absents ; Grist sous gVisor, sans `REQUEST` ni sortie réseau. |
-| Un tour coûteux dépasse le plafond d'un compte, ou des visiteurs simultanés dépassent le budget global. | Réservation du maximum d'un tour à l'admission ; deux consultations par tour au plus ; budget global et quotas du fournisseur en dernier rempart. |
+| Un tour coûteux dépasse le plafond d'un compte, ou des visiteurs simultanés dépassent le budget global. | Contrôle avant chaque tour, aux deux portes ; dépassement borné à un tour par compte actif ; deux consultations par tour au plus ; budget global et quotas du fournisseur en dernier rempart. |
 | Trop de documents Grist ouverts épuisent la mémoire. | Plafond de comptes actifs ; « complet pour le moment » au-delà. |
 | Le nouveau chemin de connexion ouvre une porte sur une vraie instance. | Il n'existe qu'en mode bac à sable, et ce mode refuse de démarrer avec un fournisseur d'identité réel ou un administrateur. Revue de zone sensible (`server/src/auth/`). |
 | Des comptes en masse épuisent le budget (déni de service). | Preuve de travail, comptes par adresse IPv4 et par bloc IPv6 /64, budget global. |
@@ -232,15 +253,19 @@ Restent, chacun pour une durée écrite dans l'information RGPD :
 
 - Un visiteur essaie sans compte nominatif ; passé 24 heures, sa session est refusée, et ses données
   ont disparu dans l'heure qui suit, hors du registre, test à l'appui (horloge simulée).
-- En mode bac à sable, seules les fonctions de la liste blanche fonctionnent ; le serveur refuse de
-  démarrer pour chaque configuration contraire du point 2, un test par cas.
+- En mode bac à sable, une route `/api` hors de la liste est refusée ; un test énumère les routes et
+  les tâches de démarrage et échoue sur toute entrée non classée ; le serveur refuse de démarrer pour
+  chaque configuration contraire du point 2, un test par cas.
+- Le mode accorde l'application Grist aux collègues du paquet, et cet octroi est refusé hors du mode
+  bac à sable, test à l'appui.
 - Un visiteur ne lit ni ne modifie les données d'un autre, même quand le modèle demande le document
   d'un autre compte ; aucun outil de liste, de suppression, de schéma ou de formule n'est offert,
   test à l'appui.
 - La preuve de travail est exigée, et le plafond par adresse compte un bloc IPv6 /64 comme une seule
   adresse, test à l'appui.
-- Un appel sans nombre de jetons est compté au maximum, test à l'appui.
-- Un visiteur qui dépasse un plafond reçoit un message de refus qui le nomme, test à l'appui.
+- Un appel sans nombre de jetons arrête le tour, test à l'appui.
+- Un visiteur qui dépasse un plafond reçoit un message de refus qui le nomme, que son tour parte du
+  navigateur ou non, test à l'appui.
 - Quand le budget global ou le plafond de comptes actifs est atteint, la page « Essayer » le dit,
   démonstration enregistrée.
 - Le bandeau s'affiche sur chaque écran, démonstration enregistrée.
@@ -252,15 +277,15 @@ Restent, chacun pour une durée écrite dans l'information RGPD :
 
 ## Découpage en issues
 
-1. Mode bac à sable et compte jetable : liste blanche, refus de démarrer, preuve de travail,
-   expiration, purge, bandeau (v1, dépôt `escouade`, zone sensible : authentification). Prérequis :
-   aucun.
-2. Application Grist du bac à sable public : servie par Escouade, document pris dans la session,
-   réserve de copies, Grist sous gVisor (v1, dépôt `escouade`, zone sensible : nouvel appel
-   sortant). Prérequis : spec 05, issue 1.
-3. Plafonds du bac à sable public, réservation à l'admission, chiffrage (v1, dépôt `escouade`).
-   Prérequis : [#69](https://github.com/wevalue-consulting/escouade/issues/69).
+1. Mode bac à sable et compte jetable : liste blanche aux trois portes, refus de démarrer, preuve de
+   travail, expiration, purge, bandeau (v1, dépôt `escouade`, zone sensible : authentification).
+   Prérequis : [#9](https://github.com/wevalue-consulting/escouade/issues/9).
+2. Données du bac à sable public : application Grist de la spec 05 en mode bac à sable (document pris
+   dans la session, sans outil de liste), copie du modèle à la création du compte, octroi par le
+   mode, refusé ailleurs (v1, dépôt `escouade`). Prérequis : issue 1, spec 05 issue 2.
+3. Plafonds du bac à sable public, contrôlés aux deux portes, et chiffrage (v1, dépôt `escouade`).
+   Prérequis : issue 1, [#69](https://github.com/wevalue-consulting/escouade/issues/69).
 4. Bac à sable public déployé : paquet, configuration, mentions légales et information RGPD,
    plafond chez le fournisseur, conditions d'Albert ou de Mistral vérifiées (v1, dépôt
-   `escouade-wevalue`). Prérequis : issues 1 à 3, spec 01 issue 1.
+   `escouade-wevalue`). Prérequis : issues 1 à 3, spec 01 issues 1 à 3.
 5. Lien « Essayer » et information RGPD sur le site (v1, dépôt `escouade-site`). Prérequis : issue 4.

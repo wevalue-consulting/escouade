@@ -21,14 +21,19 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 Prérequis communs :
 
 - le compteur de jetons par exécution, [#69](https://github.com/wevalue-consulting/escouade/issues/69),
-  pour le coût par chaîne (spec 01), les plafonds du bac à sable public (spec 04) et l'évaluation
-  (spec 06). Il doit donc être à l'étape v1 du Project ;
+  pour les plafonds du bac à sable public (spec 04), l'évaluation (spec 06) et, plus tard, le coût
+  par chaîne (spec 01). Il doit donc être à l'étape v1 du Project. Il place aujourd'hui son contrôle
+  dans `server/src/agents/turn-admission.ts`, par où un tour lancé depuis le navigateur ne passe
+  pas : il doit contrôler aux deux portes d'admission (spec 01, point 5). Un contrôle à chaque pas,
+  plutôt qu'avant le tour suivant, est à proposer à Félix dans #69 (spec 04, point 5) ;
 - le format du paquet étendu au chef d'équipe et à ses droits `bot` (spec 01, issue 1), pour les
   specs 01, 02, 03 et 04.
 
 Les specs à l'étape v1 viennent après le point 5 de [`docs/v1.md`](../v1.md) (instance WeValue
-installée), dans l'ordre du Project. `docs/v1.md` ne les liste pas encore : l'ajouter revient à un
-mainteneur. Chaque découpage donne les prérequis de chaque issue et le dépôt où elle vit.
+installée), dans l'ordre du Project. Elles ajoutent une vingtaine d'issues à la v1, sur trois dépôts.
+`docs/v1.md` ne les liste pas encore : un mainteneur le met à jour, ou passe certaines au pilote,
+avant que les issues v1 soient créées. Chaque découpage donne les prérequis de chaque issue et le
+dépôt où elle vit.
 
 ## Historique
 
@@ -44,7 +49,8 @@ compréhension, conception, structure, style), relisent le document sans l'histo
 - 4 décembre 2026 : specs reprises selon #68, puis seconde revue Elephant-Goldfish des specs
   reprises, publiée sur la PR qui ferme #68. Deux points attendent un mainteneur : une correction
   contredit un arbitrage, le comportement au redémarrage d'une consultation (spec 01), à confirmer
-  par Félix ; et l'envoi d'un avatar passe de la v1 au pilote (spec 07).
+  par Félix ; et l'envoi d'un avatar passe de la v1 au pilote (spec 07). Avant de créer les issues
+  v1, `docs/v1.md` est à mettre à jour et #69 à corriger (« Prérequis communs »).
 
 ## Gabarit
 
@@ -78,8 +84,8 @@ Les mots de l'interface suivent le
 | Chef d'équipe | Un collègue IA marqué comme tel, seul autorisé à consulter les collègues de son équipe (spec 01). | à créer |
 | Spécialiste | Un collègue IA que consulte un chef d'équipe. | |
 | Équipe | Les collègues IA qu'un chef d'équipe peut consulter, c'est-à-dire ses droits `bot`. | droits `bot` (`botsReachableFrom`) |
-| Passage de relais | Un collègue IA confie une demande à un autre, qui répond plus tard dans la conversation. | `message_bot`, `handoff` |
-| Sous-agent | Un collègue IA confie une partie de son travail à une nouvelle exécution de lui-même et attend la réponse. | `run_subagent` |
+| Passage de relais | Un collègue IA en fait intervenir un autre, qui répond plus tard dans la conversation. | `message_bot`, `handoff` |
+| Sous-agent | Une nouvelle exécution d'un collègue IA, lancée par lui pour une partie de son travail ; il attend sa réponse. | `run_subagent` |
 | Consultation | Un appel de `run_subagent` qui lance l'exécution d'un autre collègue IA de l'équipe, au lieu d'une copie du demandeur (spec 01). | à créer |
 | Fil | La trace, en lecture, de l'exécution d'un sous-agent ou d'une consultation. Ce n'est pas une conversation ; son libellé dans l'interface suivra le glossaire. | `thread` du sous-agent |
 | Chaîne | Tout ce qu'une demande de l'agent déclenche : consultations, relais, actions, validations. | à créer (spec 01) ; sans rapport avec le `rootTaskId` de la télémétrie |

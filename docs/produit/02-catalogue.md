@@ -98,7 +98,8 @@ Non-objectifs :
 ### 4. La mise à jour
 
 - À l'installation, la version livrée de la fiche est gardée à part, en base, pour chaque fiche
-  installée (une table de plus, donc une migration).
+  installée (une table de plus, donc une migration). La colonne `agents.override` (JSON), qui existe
+  et n'est lue nulle part, est à examiner dans l'issue avant d'ajouter la table.
 - Un collègue se découpe en parties, comparées une à une : nom, avatar, modèle, chaque compétence,
   chaque outil, chaque règle d'action, chaque membre de l'équipe, et les consignes. Si une nouvelle
   version retire un spécialiste de l'équipe, le droit `bot` est retiré et le spécialiste installé
@@ -180,7 +181,7 @@ application que l'instance WeValue n'a pas (Docs, qui demande ProConnect, spec 0
   demande, écritures après validation, trois propositions) et, avant l'installation, chaque droit
   accordé, démonstration enregistrée.
 - Le catalogue livré contient l'équipe des subventions, « Suivi des subventions » et « Veille », et
-  les fiches « à venir » n'y sont pas.
+  les fiches « à venir » n'y sont pas, test à l'appui.
 - Une fiche qui élargit les règles d'action est refusée au chargement, test à l'appui.
 - Une mise à jour montre le différentiel, reporte les changements sans conflit, garde les consignes
   ajoutées et les autres modifications locales, et fait trancher les conflits, test à l'appui.
@@ -191,7 +192,9 @@ application que l'instance WeValue n'a pas (Docs, qui demande ProConnect, spec 0
 Toutes dans le dépôt `escouade`.
 
 1. Format des fiches (applications par type, règles d'action, description), dossier `catalogue/` et
-   premières fiches montrables (pilote administration). Prérequis : spec 01, issue 1.
+   premières fiches montrables (pilote administration). Prérequis : spec 01, issue 1 ; pour qu'une
+   fiche entre au catalogue livré, ses cas de la spec 06 (issue 2), et
+   [#41](https://github.com/wevalue-consulting/escouade/issues/41) pour « Veille ».
 2. Écran Catalogue et installation, identifiant créé à l'installation, droits d'application montrés
    puis accordés, marque propre au catalogue (pilote administration). Prérequis : issue 1.
 3. Mise à jour avec différentiel, version livrée gardée en base, consignes en deux couches et écran

@@ -27,7 +27,7 @@ Objectifs :
 
 Non-objectifs :
 
-- Supprimer quoi que ce soit dans Grist ou Docs : aucun outil de suppression n'est accordé.
+- Supprimer quoi que ce soit dans Grist ou Docs : aucun outil de suppression n'existe.
 - Docs sur l'instance WeValue : WeValue n'utilise pas ProConnect, et #64 décrit ce qu'il lui faudrait
   (un fournisseur d'identité que Docs interroge). À reprendre dans une spec à part si WeValue le
   décide.
@@ -36,11 +36,15 @@ Non-objectifs :
 ## Ce qui existe déjà
 
 - **Grist en local** : `docker/mcp/` lance Grist et un serveur MCP communautaire
-  (`grist-mcp-server`). Un collègue IA y lit sans validation et écrit après validation. C'est une
-  pile d'essai : image `grist:latest`, paquet npm téléchargé à chaque démarrage, Grist sans
-  connexion (une seule personne), pas de sauvegarde. L'écriture n'a été essayée qu'avec un petit
-  modèle local (`qwen3:8b`), qui donnait le nom du document au lieu de son identifiant et devinait
-  les colonnes (`docs/souverainete/plan-retrait-intelligence.md`).
+  (`grist-mcp-server`), ajouté par adresse. Un collègue IA y a lu un tableau, et une écriture a
+  demandé une validation. C'est une pile d'essai : image `grist:latest`, paquet npm téléchargé à
+  chaque démarrage, Grist sans connexion (une seule personne), pas de sauvegarde. L'écriture n'a été
+  essayée qu'avec un petit modèle local (`qwen3:8b`), qui donnait le nom du document au lieu de son
+  identifiant et devinait les colonnes (`docs/souverainete/plan-retrait-intelligence.md`).
+- **Le classement des outils** (`classifyTool`, `server/src/plugins/catalogue.ts`) : tout outil d'un
+  serveur ajouté par adresse est une écriture, faute d'entrée de catalogue revue qui nomme ses
+  lectures. Par ce serveur, chaque lecture de Grist demande donc une validation, et un spécialiste
+  consulté (spec 01) n'en voit aucune.
 - **Le branchement d'une application** : un hôte nommé dans `MCP_ALLOWED_HOSTS`, puis l'application
   ajoutée et ses outils accordés par un administrateur, dans Administration > Applications. Le paquet
   de l'instance refuse exprès d'ajouter une application ou d'en accorder les outils
@@ -62,30 +66,34 @@ Non-objectifs :
 
 ### 1. Grist sur l'instance WeValue (v1)
 
-- Une composition générique dans ce dépôt, sous `docker/` : Grist et son serveur MCP, à versions
-  figées (une image Grist et une image du serveur MCP construites une fois, sans téléchargement au
-  démarrage), avec connexion et sauvegarde. Toute administration peut la reprendre.
-- Sur l'instance WeValue, cette composition tourne à côté d'Escouade, sur le réseau interne. Ce qui
+- **Grist en images figées** (arbitrage de Félix,
+  [#68](https://github.com/wevalue-consulting/escouade/issues/68)) : une composition générique dans le
+  dépôt `escouade`, sous `docker/`, avec une image Grist construite une fois, sans téléchargement au
+  démarrage, la connexion des personnes et une sauvegarde de ses documents. Grist exécute les
+  formules en Python : il tourne avec son bac à sable gVisor, la fonction `REQUEST` coupée. Toute
+  administration peut reprendre la composition. Elle n'a pas de serveur MCP.
+- **Une application Grist servie par Escouade**, comme Docs dans
+  [#64](https://github.com/wevalue-consulting/escouade/pull/64) : Escouade appelle lui-même l'API de
+  Grist. Son entrée de catalogue est revue et nomme ses lectures et ses écritures (`readTools`,
+  `writeTools`) : un collègue IA lit sans demander, et un spécialiste consulté peut lire Grist
+  (spec 01). L'hôte de Grist, la clé et l'espace viennent de la configuration du déploiement, jamais
+  d'un appelant ni de la base.
+- **Ses outils** : lister les documents de l'espace réglé et leurs tables, lire des enregistrements,
+  ajouter et mettre à jour des enregistrements. Aucun outil ne supprime ni ne touche au schéma ou aux
+  formules : ils n'existent pas. À chaque appel, l'application vérifie que le document demandé est
+  dans l'espace réglé. Le bac à sable public s'en sert avec un document pris dans la session, sans
+  outil de liste (spec 04).
+- **Une clé de service limitée à un espace Grist réservé** à Escouade (même arbitrage). Dans Grist,
+  une clé appartient à un compte et porte tous ses droits : c'est donc la clé d'un compte Grist
+  dédié, membre de ce seul espace, créé par l'administrateur de Grist, dont la clé est changée selon
+  le guide RSSI. La règle est écrite dans le guide RSSI (`docs/guide/rssi.md`) : ne mettre dans cet
+  espace que ce que tous les agents de l'instance peuvent voir par un collègue IA.
+- **Sur l'instance WeValue**, la composition tourne à côté d'Escouade, sur le réseau interne. Ce qui
   est propre à l'instance (adresses, secrets, espace réservé) vit dans le dépôt privé
-  `escouade-wevalue`.
-- La connexion des personnes à Grist, et une sauvegarde de ses documents, avec une procédure de
-  restauration essayée une fois.
-- Une clé de service limitée à un espace Grist réservé à Escouade (arbitrage de Félix,
-  [#68](https://github.com/wevalue-consulting/escouade/issues/68)). Dans Grist, une clé appartient à
-  un compte et porte tous ses droits : c'est donc la clé d'un compte Grist dédié, membre de ce seul
-  espace, créé par l'administrateur de Grist, dont la clé est changée selon le guide RSSI. Un
-  collègue IA ne voit que les documents de cet espace. La règle est écrite dans le guide RSSI
-  (`docs/guide/rssi.md`) : ne mettre dans cet espace que ce que tous les agents de l'instance peuvent
-  voir par un collègue IA.
+  `escouade-wevalue`. Un administrateur active l'application Grist et accorde ses outils, pas à pas
+  selon le guide administrateurs, avec captures. Une restauration de sauvegarde est essayée une fois.
 - Le registre d'Escouade dit qui a demandé chaque écriture ; celui de Grist n'en voit que la clé de
   service.
-- `MCP_ALLOWED_HOSTS` nomme l'hôte du serveur MCP ; un administrateur ajoute l'application Grist et
-  accorde ses outils, pas à pas selon le guide administrateurs. Les outils de suppression, de schéma
-  et de formule ne sont pas accordés, et une règle d'équipe refuse toute suppression.
-- Grist exécute les formules en Python : il tourne avec son bac à sable gVisor, la fonction `REQUEST`
-  coupée.
-- La licence et la maintenance du serveur MCP retenu sont vérifiées avant de figer sa version.
-- Le guide administrateurs explique le branchement pas à pas, avec captures.
 
 ### 2. Docs avec ProConnect (pilote administration)
 
@@ -114,15 +122,16 @@ accepte. Avant d'engager le pilote :
 
 1. **Une clé d'API Grist par personne.** Le registre de Grist dirait qui a écrit. Écartée pour la v1
    (arbitrage de Félix, [#68](https://github.com/wevalue-consulting/escouade/issues/68)) : chaque Valuer devrait créer sa clé dans Grist et la coller dans
-   Escouade, et le serveur MCP retenu n'a pas été vérifié sur ce point. La clé de service limitée à un
-   espace réservé borne ce que voit un collègue IA sans cette étape. À reprendre pour le pilote si
+   Escouade. La clé de service limitée à un espace réservé borne ce que voit un collègue IA sans cette
+   étape. À reprendre pour le pilote si
    une administration exige le registre de Grist.
 2. **Une clé de service sur tout Grist.** Écartée : un collègue IA verrait tous les documents de
    l'instance, quels que soient les droits de la personne.
-3. **Une application Grist servie par Escouade, comme Docs**, sans serveur MCP : hôte fixé, outils
-   choisis un par un, et c'est celle que demande le bac à sable public (spec 04). Reportée pour
-   l'instance WeValue : le serveur MCP fonctionne déjà, et la clé limitée à un espace borne ce qu'il
-   voit. Quand l'application de la spec 04 existera, elle pourra le remplacer.
+3. **Le serveur MCP communautaire de Grist**, figé et ajouté par adresse. Écartée : faute d'entrée de
+   catalogue revue, `classifyTool` classe tous ses outils en écriture, si bien qu'aucune lecture ne
+   se fait sans demander et qu'un spécialiste consulté ne lit rien (spec 01). Il offre aussi des
+   outils de schéma et de formule, et le bac à sable public aurait besoin d'une seconde intégration.
+   Lui écrire une entrée revue suivrait à la main les outils d'un serveur tiers.
 4. **Déployer la pile `docker/mcp/` telle quelle.** Écartée : pas de connexion, pas de sauvegarde,
    des versions qui changent à chaque démarrage.
 5. **Un serveur MCP pour Docs.** Écartée par
@@ -137,10 +146,10 @@ accepte. Avant d'engager le pilote :
 | Un collègue IA lit un document Grist qu'une personne ne devrait pas voir. | Espace réservé à Escouade ; règle écrite dans le guide RSSI. |
 | Le registre de Grist ne dit pas qui a écrit. | Le registre d'Escouade fait foi : personne, collègue IA, document, validation. |
 | Une écriture Grist mal formée par le modèle abîme un tableau. | Carte de validation qui montre ce qui sera écrit ; sauvegarde ; choix du modèle selon la spec 06. |
-| Une formule Grist exécute du code. | Outils de formule et de schéma non accordés ; Grist sous gVisor, sans `REQUEST`. |
+| Une formule Grist exécute du code. | Aucun outil de formule ni de schéma ; Grist sous gVisor, sans `REQUEST`. |
 | La clé de service fuit. | Compte Grist dédié, membre du seul espace réservé ; clé changée selon le guide RSSI. |
 | Un compte Docs d'une autre personne est rangé sous la personne (poste partagé). | `prompt=login` et comparaison de l'identité rendue. |
-| Une mise à jour de Grist ou du serveur MCP casse le branchement. | Versions figées, mises à jour à la main après essai. |
+| Une mise à jour de Grist casse l'application. | Image figée, mise à jour à la main après essai ; tests contre un faux Grist, comme Docs dans #64. |
 | ProConnect ne permet pas la connexion de Docs. | Vérification avant le pilote, repli décrit plus haut. |
 | Le jeton d'accès de la personne expire, souvent sous ProConnect. | Message de refus et « Reconnecter Docs » ; pas d'erreur muette. |
 
@@ -154,15 +163,19 @@ accepte. Avant d'engager le pilote :
 - Grist : sur l'instance WeValue, un collègue IA livré par le paquet de l'instance lit un tableau de
   l'espace réservé sans demander et le met à jour après une carte de validation, démonstration
   enregistrée.
-- Un document hors de l'espace réservé n'est ni lu ni modifié par un collègue IA, test à l'appui avec
-  la clé du compte dédié.
+- Un document hors de l'espace réservé n'est ni lu ni modifié par un collègue IA, même quand le
+  modèle le demande, test à l'appui avec la clé du compte dédié.
+- `classifyTool` classe chaque outil de l'application Grist selon son entrée revue, et un spécialiste
+  consulté lit un tableau sans demander, test à l'appui.
 - Le registre d'Escouade dit, pour une écriture Grist, la personne, le collègue IA, le document et
   la validation, test à l'appui.
-- Aucun outil de suppression, de schéma ou de formule de Grist, ni de suppression de Docs, n'est
-  accordé, et une suppression est refusée par une règle d'équipe, test à l'appui.
-- La composition générique de Grist démarre sans téléchargement, avec des versions figées et la
-  connexion des personnes ; une restauration de sauvegarde a été essayée.
-- Guides administrateurs et RSSI à jour.
+- L'application Grist n'a aucun outil de suppression, de schéma ou de formule, et Docs aucun outil
+  de suppression, test à l'appui.
+- La composition générique de Grist démarre sans téléchargement, avec une image figée, la connexion
+  des personnes et gVisor, vérifiée par un essai écrit dans l'issue ; une restauration de sauvegarde a
+  été essayée sur l'instance WeValue, et le résultat est écrit dans son issue.
+- Pages du guide `docs/guide/administrateurs.md` (brancher Grist) et `docs/guide/rssi.md` (la clé
+  et l'espace réservé) à jour.
 - Docs (pilote) : #64 fusionnée ; sur l'environnement d'intégration de ProConnect, une personne
   connecte Docs, un collègue IA crée un document après validation et le retrouve ; un jeton d'accès
   expiré donne un message de refus et « Reconnecter Docs », et un compte Docs rendu pour une autre
@@ -172,10 +185,13 @@ accepte. Avant d'engager le pilote :
 
 ## Découpage en issues
 
-1. Composition générique de Grist et de son serveur MCP, à versions figées, avec connexion,
-   sauvegarde et gVisor ; guides administrateurs et RSSI (v1, dépôt `escouade`). Prérequis : aucun.
-2. Grist sur l'instance WeValue : espace réservé, compte Grist dédié et sa clé, application ajoutée
-   par un administrateur, restauration essayée (v1, dépôt `escouade-wevalue`). Prérequis : issue 1
-   et l'instance WeValue installée ([#19](https://github.com/wevalue-consulting/escouade/issues/19)).
-3. Docs avec ProConnect : vérification, repli, reconnexion quand le jeton d'accès expire (pilote
+1. Grist en images figées : composition générique, connexion des personnes, sauvegarde, gVisor sans
+   `REQUEST` ; guide RSSI (v1, dépôt `escouade`). Prérequis : aucun.
+2. Application Grist servie par Escouade : entrée de catalogue revue, hôte, clé et espace réglés par
+   le déploiement, document vérifié dans l'espace, tests contre un faux Grist ; guide administrateurs
+   (v1, dépôt `escouade`, zone sensible : nouvel appel sortant). Prérequis : issue 1.
+3. Grist sur l'instance WeValue : espace réservé, compte Grist dédié et sa clé, application activée
+   par un administrateur, restauration essayée (v1, dépôt `escouade-wevalue`). Prérequis : issues 1
+   et 2, et l'instance WeValue installée ([#19](https://github.com/wevalue-consulting/escouade/issues/19)).
+4. Docs avec ProConnect : vérification, repli, reconnexion quand le jeton d'accès expire (pilote
    administration, dépôt `escouade`). Prérequis : #64 fusionnée, ProConnect (#4).

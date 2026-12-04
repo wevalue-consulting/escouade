@@ -7,7 +7,7 @@ Statut : en revue. Version d'origine validée par Yacine le 4 décembre 2026, re
 selon les arbitrages de Félix ([#68](https://github.com/wevalue-consulting/escouade/issues/68)) et
 les deux revues Elephant-Goldfish.
 
-Étape : v1 (issues 1 à 5), plus tard (issue 6). Lot : hors lot.
+Étape : v1 (issues 1 à 4), plus tard (issues 5 et 6). Lot : hors lot.
 
 ## Pourquoi
 
@@ -40,12 +40,13 @@ Non-objectifs en v1 :
   existent déjà.
 - Un chef d'équipe qui crée lui-même de nouveaux collègues IA.
 - Des collègues IA sur des instances différentes.
-- Un plafond de jetons par chaîne (voir « Ce qu'on ajoute », 5).
+- Un plafond de jetons par chaîne, et le coût d'une chaîne affiché sur la conversation (voir « Ce
+  qu'on ajoute », 5).
 
 ## Ce qui existe déjà
 
 1. **Le sous-agent** (`run_subagent`, `server/src/agents/subagent.ts` et `shared/subagent.ts`). Un
-   collègue IA confie une partie de son travail à une nouvelle exécution de lui-même : même personne,
+   collègue IA lance une nouvelle exécution de lui-même pour une partie de son travail : même personne,
    mêmes outils, mêmes règles d'action, dans un fil à part (voir le vocabulaire), sans la
    conversation. Il écrit la tâche
    (`task`) et la forme de réponse voulue (`answer`). L'appel attend la réponse, qui revient comme
@@ -101,7 +102,9 @@ demande a déclenché ; le paquet ne sait pas livrer une équipe.
   marqueur est une autorisation, pas un habillage. Son équipe est la liste de ses droits `bot`, gérés
   dans la section existante de `handoff-panel.tsx`, qui s'intitule « Son équipe » quand le collègue
   est chef d'équipe. Il n'y a pas de second mécanisme de droits : un droit `bot` permet le passage de
-  relais à tout collègue, et la consultation au seul chef d'équipe. L'écran le dit.
+  relais à tout collègue, et la consultation au seul chef d'équipe. L'écran le dit. Le marqueur peut
+  vivre dans la configuration du collègue (`agents.configuration`, en JSON), sans migration : à
+  vérifier dans l'issue 2.
 - Le marqueur donne aussi des consignes par défaut tournées vers la coordination (découper la
   demande, consulter, vérifier les réponses, synthétiser, dire ce qui manque), et le béret de son
   avatar (spec 07). Il ne retire aucun outil ; l'administrateur choisit de ne pas lui en donner.
@@ -116,9 +119,10 @@ demande a déclenché ; le paquet ne sait pas livrer une équipe.
   Avec lui, l'exécution lancée est celle du collègue nommé, pas une copie du demandeur.
 - Le demandeur doit être chef d'équipe, et le collègue nommé faire partie de son équipe. Comme pour
   un passage de relais, à chaque appel sont relus : le marqueur, le droit `bot`, le fait que la
-  personne voit le spécialiste, et le fait qu'il n'est pas en pause. Dans l'édition personnelle, où
-  `botsReachableFrom` rend tous les collègues de la personne, l'équipe se règle de la même façon sur
-  l'écran des droits.
+  personne voit le spécialiste, et le fait qu'il n'est pas en pause. Dans l'édition personnelle, tout
+  collègue peut en solliciter un autre (`botsReachableFrom`), et l'écran des droits refuse de le
+  restreindre (`EVERY_BOT_ASKS_REFUSAL`, `server/src/plugins/personal-defaults.ts`) : l'équipe d'un
+  chef d'équipe y est l'ensemble des collègues de la personne.
 - En v1, seul un collègue intégré peut être consulté. Un collègue distant (`remote-ag-ui`,
   `remote-mastra`) tourne chez lui : ses outils échappent à la liste blanche et son usage de jetons
   peut rester inconnu. Sinon l'appel est
@@ -134,10 +138,9 @@ demande a déclenché ; le paquet ne sait pas livrer une équipe.
   qui manque.
 - Plusieurs consultations d'un même pas tournent en même temps. Le plafond est celui de
   `run_subagent` : cinq par tour, sous-agents et consultations confondus. Chaque consultation garde
-  la borne de pas de tout tour. Un plafond de consultations simultanées pour toute l'instance,
-  réglable par le déploiement, protège la clé et les quotas du fournisseur ; au-delà, l'appel attend
-  ou échoue, et le chef d'équipe le dit. Un refus du fournisseur pour quota rend la consultation en
-  échec, avec un message de refus qui le nomme.
+  la borne de pas de tout tour. Un refus du fournisseur pour quota rend la consultation en échec,
+  avec un message de refus qui le nomme. Pas de plafond de consultations pour toute l'instance en
+  v1 : les sous-agents n'en ont pas, et la mesure de charge de l'issue 3 dira s'il en faut un.
 - Un spécialiste consulté n'a ni sous-agent ni passage de relais : il ne consulte personne. Cela tient
   à la façon dont un sous-agent est construit, pas à un plafond de profondeur.
 - **Délai.** Une consultation tourne dans le tour du chef d'équipe, qui a lui-même le délai de tout
@@ -158,8 +161,15 @@ demande a déclenché ; le paquet ne sait pas livrer une équipe.
   blanche, comme pour un point de suivi, et elle est vérifiée encore à la porte de chaque appel. Une
   écriture que ses règles d'action autorisent sans demander, ou après « Toujours ici », n'est pas
   proposée non plus pendant une consultation.
+- Une application n'a de lectures que si son entrée de catalogue les nomme : tout outil d'un serveur
+  ajouté par adresse est une écriture, et n'est donc jamais proposé à un spécialiste consulté. Grist
+  n'offre des lectures que par l'application servie par Escouade de la spec 05, avec son entrée
+  revue. L'exemple du Pourquoi en dépend.
 - Si une lecture demande une validation, le spécialiste s'arrête comme tout sous-agent, et la demande
-  qu'il avait ouverte est retirée : l'agent ne reçoit pas deux cartes.
+  qu'il avait ouverte est retirée : l'agent ne reçoit pas deux cartes. Le message rendu au chef
+  d'équipe ne lui dit pas, comme à un sous-agent, d'appeler l'outil lui-même
+  (`server/src/agents/subagent.ts`) : il n'a pas les outils du spécialiste. Il renvoie au bouton
+  « Demander à <spécialiste> ».
 - Le spécialiste peut proposer une écriture dans sa réponse : quelle action, sur quoi, pourquoi. Le
   chef d'équipe la rend à l'agent comme une proposition, jamais comme une action faite.
 - Le chef d'équipe du paquet par défaut n'a aucun outil d'écriture. Si un administrateur lui en
@@ -188,20 +198,24 @@ demande a déclenché ; le paquet ne sait pas livrer une équipe.
 
 ### 5. Chaîne, registre et coût
 
-- Chaque demande de l'agent ouvre une chaîne. Son identifiant est créé à l'admission du tour de
-  l'agent (`server/src/agents/turn-admission.ts`), sans rien demander à la télémétrie produit. Il
-  est signé dans `RunAssertion`, et recopié par `run_subagent`, par `message_bot` et par les tours
+- Chaque demande de l'agent ouvre une chaîne, sans rien demander à la télémétrie produit. Un tour
+  est admis par l'une de deux portes : la porte HTTP (`server/src/admin/gate.ts`) pour un tour lancé
+  depuis le navigateur, l'admission des tours sans navigateur (`server/src/agents/turn-admission.ts`,
+  `headlessTurnRefusal`) pour les autres. L'identifiant est créé par une fonction commune aux deux.
+  Il est signé dans `RunAssertion`, et recopié par `run_subagent`, par `message_bot` et par les tours
   de reprise d'un relais (`wake-up.ts`). Les autres sources de tour (routines, points de suivi,
   tâches, groupes) ouvrent chacune leur chaîne.
-- Il est écrit dans chaque entrée du registre que la chaîne produit. Filtrer le registre par chaîne
-  demande une colonne indexée dans `audit_events`, donc une migration (`server/drizzle/`, zone
-  sensible, une migration à la fois).
+- Il est écrit dans le `payload` de chaque entrée du registre que la chaîne produit. Le registre
+  filtre déjà sur son `payload` sans index propre, mesure à l'appui (`server/src/audit-filters.ts`) :
+  le filtre par chaîne fait de même, sans migration. Un index ne viendra que si une mesure le
+  demande.
 - Le registre d'audit filtre par chaîne : une seule vue montre les consultations, relais, actions et
   validations d'une demande.
-- Le coût en jetons d'une chaîne, total et par collègue IA, se lit sur la conversation de l'agent. Il
-  vient du compteur de [#69](https://github.com/wevalue-consulting/escouade/issues/69). Un plafond
-  de jetons par chaîne n'est pas dans la v1 : il viendra après #69, et devra être contrôlé à chaque
-  pas, puisqu'un seul tour peut lancer cinq consultations.
+- Le coût en jetons d'une chaîne, total et par collègue IA, viendra plus tard sur la conversation
+  de l'agent (issue 5). En v1, le relevé du compteur de
+  [#69](https://github.com/wevalue-consulting/escouade/issues/69) suffit à l'administrateur. Un
+  plafond de jetons par chaîne n'est pas dans la v1 non plus : il viendra après #69, et devra être
+  contrôlé à chaque pas, puisqu'un seul tour peut lancer cinq consultations.
 
 ## Autres voies écartées
 
@@ -240,14 +254,13 @@ demande a déclenché ; le paquet ne sait pas livrer une équipe.
 | Un spécialiste lit un contenu piégé (document, page web) qui oriente sa réponse, et le chef d'équipe la reprend. | Lecture seule par liste blanche d'outils. Les consignes du chef d'équipe traitent une réponse de spécialiste comme une donnée, pas comme une consigne. Toute écriture repasse par l'agent, qui relit et envoie lui-même la demande, puis par la carte de validation. |
 | Un chef d'équipe obtient par un spécialiste ce qu'il n'a pas le droit de faire. | Le spécialiste n'agit qu'avec ses propres droits, pour la même personne, et en lecture seule. Le marqueur et le droit `bot` sont relus à chaque appel. |
 | Un collègue non prévu pour cela consulte, parce qu'il a un droit `bot` pour le relais. | Seul un chef d'équipe consulte ; l'écran des droits le dit. |
-| Le coût : jusqu'à cinq consultations par tour, chacune une exécution complète du spécialiste, bornée en pas mais pas en jetons. | Plafond existant de `run_subagent`. Compteur et budget par personne de #69. Coût par chaîne visible par l'agent. Jetons d'une demande mesurés en moyenne et au pire, avec un seuil d'arrêt fixé, dans l'issue 3. |
-| Des consultations en parallèle épuisent les quotas du fournisseur pour toute l'instance. | Plafond de consultations simultanées par instance ; un refus pour quota est rendu en échec, pas en erreur muette. |
+| Le coût : jusqu'à cinq consultations par tour, chacune une exécution complète du spécialiste, bornée en pas mais pas en jetons. | Plafond existant de `run_subagent`. Compteur et budget par personne de #69. Jetons d'une demande mesurés en moyenne et au pire, avec un seuil d'arrêt fixé, dans l'issue 3. |
+| Des consultations en parallèle épuisent les quotas du fournisseur pour toute l'instance. | Un refus pour quota est rendu en échec, pas en erreur muette. Un plafond par instance si la mesure de l'issue 3 le demande. |
 | Une personne consulte, par le chef d'équipe, un collègue qu'elle ne voit pas. | Visibilité et pause relues à chaque appel, comme pour un relais. |
 | Un spécialiste distant échappe à la lecture seule et au compteur. | Consultation réservée aux collègues intégrés en v1. |
 | Une consultation lente bloque le tour du chef d'équipe, ou le tour du chef s'arrête avant d'avoir pu le dire. | Chaque consultation s'arrête avant la fin du tour du chef, qui a le temps de dire l'échec. |
 | Un redémarrage coupe une demande en cours. | Comme tout tour aujourd'hui : l'agent relance sa demande. Rien n'est écrit pendant une consultation. Accepté en v1. |
 | La charge d'un serveur : des tours de modèle en parallèle pour une seule demande. | Bornée par le plafond de cinq par tour. Mesurée sur l'instance WeValue (issue 3). |
-| La migration du registre, sur la plus grosse table du déploiement. | Revue de zone sensible ; colonne facultative, écrite pour les nouvelles entrées seulement. |
 
 ## Questions ouvertes
 
@@ -284,14 +297,15 @@ demande a déclenché ; le paquet ne sait pas livrer une équipe.
   un canal de groupe, et il est supprimé avec la conversation, test à l'appui.
 - Une consultation qui dépasse son délai est rendue en échec, et le chef d'équipe le dit dans le même
   tour, test à l'appui.
+- Quand un spécialiste s'arrête avant une lecture à valider, le message rendu au chef d'équipe
+  renvoie au bouton « Demander à », pas à l'outil, test à l'appui.
 - La carte d'une consultation montre le nom, l'avatar, la tâche, l'état et la réponse du spécialiste,
   mène à son fil, et son bouton ouvre la conversation avec le spécialiste, la proposition écrite et
   non envoyée ; le message d'attente nomme les spécialistes, démonstration enregistrée.
 - Le paquet par défaut livre un chef d'équipe et son équipe, test à l'appui.
-- Le registre, filtré par une chaîne, montre les consultations, relais, actions et validations d'une
-  demande, que la télémétrie produit soit coupée ou non, test à l'appui.
-- Le coût en jetons d'une chaîne, total et par collègue IA, s'affiche sur la conversation, test à
-  l'appui (après #69).
+- Un tour lancé depuis le navigateur comme un tour sans navigateur ouvre une chaîne ; le registre,
+  filtré par une chaîne, montre les consultations, relais, actions et validations d'une demande, que
+  la télémétrie produit soit coupée ou non, test à l'appui.
 - La charge d'une demande à cinq consultations est mesurée sur l'instance WeValue, et le résultat est
   écrit dans l'issue de la consultation.
 - Pages du guide `docs/guide/agents.md` (ce que voit l'agent) et `docs/guide/administrateurs.md`
@@ -309,9 +323,10 @@ Toutes dans le dépôt `escouade`.
    lectures, délai, carte au nom du spécialiste et bouton « Demander à », mesure de charge (v1 ;
    zone sensible si elle touche `server/src/approvals/`). Prérequis : issue 2. Confirmer avec Félix
    le comportement au redémarrage.
-4. Chaîne : identifiant créé à l'admission, migration du registre, registre filtré par chaîne (v1,
-   zone sensible, migration). Prérequis : aucun.
-5. Coût par chaîne sur la conversation (v1). Prérequis : issue 4 et
+4. Chaîne : identifiant créé aux deux portes d'admission, écrit dans le `payload` du registre,
+   registre filtré par chaîne (v1 ; zone sensible si elle touche `server/src/approvals/`). Prérequis :
+   aucun.
+5. Coût par chaîne sur la conversation (plus tard). Prérequis : issue 4 et
    [#69](https://github.com/wevalue-consulting/escouade/issues/69).
 6. Écritures d'un spécialiste consulté, carte dans la conversation de l'agent (plus tard).
    Prérequis : issue 3.
