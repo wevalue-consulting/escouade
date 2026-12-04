@@ -6,7 +6,7 @@ import {
   type BuiltInAgentConfiguration,
   resolveModel,
 } from "@copilotkit/runtime/v2";
-import { map, type Observable } from "rxjs";
+import { map, type Observable, tap } from "rxjs";
 
 /**
  * Les jetons d'une exécution d'un collègue IA intégré, comptés appel par appel au modèle (#69).
@@ -21,6 +21,16 @@ import { map, type Observable } from "rxjs";
  * (`finish` d'un flux, `usage` d'un `doGenerate`) ajoute ses jetons au compteur de l'exécution. Puis
  * l'événement de fin qui n'a pas d'`usage` reçoit celui du compteur. Un événement qui en a un le
  * garde : c'est celui du runtime, le même total.
+ *
+ * UNE EXÉCUTION EN ERREUR N'A PAS D'ÉVÉNEMENT DE FIN AU-DEHORS. Le runtime émet RUN_ERROR puis
+ * l'erreur, aussitôt. Mais la validation native (`nativeApprovalRun`) relit chaque événement par
+ * `runNextWithState` d'AG-UI 1.0.2, qui retarde chacun d'un `setTimeout(0)` dans un `concatMap` :
+ * l'erreur passe sans attendre, et ce RUN_ERROR en attente est perdu. Tout middleware qui passe par
+ * `runNextWithState` entre l'agent et son lecteur fait de même. L'usage compté est donc toujours
+ * confié à l'erreur elle-même, sans la modifier, dans une table à clés faibles que le serveur lit
+ * ({@link usageDeLErreur}) ; c'est au lecteur de ne pas le compter deux fois s'il a vu une fin qui
+ * le portait. Le flux d'événements n'est pas changé : les tours sans navigateur, les relais et le
+ * navigateur le reçoivent comme avant.
  *
  * Trois cas, dits tels quels sur l'événement :
  * - aucun appel au modèle (un tour refusé avant l'appel) : zéro jeton, mesuré ;
@@ -167,13 +177,36 @@ export function usageDuCompteur(
   ];
 }
 
+/** Un événement relayé d'un sous-agent : sa fin n'est pas celle de cette exécution. */
+function relaye(event: BaseEvent): boolean {
+  const id = (event as { subagentRunId?: unknown }).subagentRunId;
+  return typeof id === "string" && id.length > 0;
+}
+
 function estFin(event: BaseEvent) {
   return (
-    event.type === EventType.RUN_FINISHED || event.type === EventType.RUN_ERROR
+    (event.type === EventType.RUN_FINISHED ||
+      event.type === EventType.RUN_ERROR) &&
+    !relaye(event)
   );
 }
 
-/** L'exécution, son événement de fin complété de l'usage compté quand il n'en porte pas. */
+const usageDesErreurs = new WeakMap<object, TokenUsage[]>();
+
+/**
+ * L'usage compté d'une exécution qui a échoué, ou rien. Lu par le serveur sur l'erreur qui termine
+ * le flux (`server/src/consommation/enregistrement.ts`), quand aucune fin ne l'a porté jusqu'à lui.
+ */
+export function usageDeLErreur(error: unknown): TokenUsage[] | undefined {
+  return typeof error === "object" && error !== null
+    ? usageDesErreurs.get(error)
+    : undefined;
+}
+
+/**
+ * L'exécution, son événement de fin complété de l'usage compté quand il n'en porte pas. Si elle
+ * échoue, l'usage compté est aussi confié à l'erreur : sa fin a pu se perdre en chemin.
+ */
 export function completerUsage(
   run: Observable<BaseEvent>,
   compteur: CompteurJetons,
@@ -186,6 +219,15 @@ export function completerUsage(
       if (Array.isArray(porte) && porte.length > 0) return event;
       const usage = usageDuCompteur(compteur);
       return usage ? ({ ...event, usage } as BaseEvent) : event;
+    }),
+    tap({
+      error: (error: unknown) => {
+        if (typeof error !== "object" || error === null) return;
+        const usage = usageDuCompteur(compteur);
+        if (usage) usageDesErreurs.set(error, usage);
+        // Une erreur réutilisée ne garde pas l'usage d'une exécution précédente.
+        else usageDesErreurs.delete(error);
+      },
     }),
   );
 }

@@ -7,6 +7,7 @@ import {
   type RunAgentInput,
   type TokenUsage,
 } from "@ag-ui/client";
+import { usageDeLErreur } from "@openbot/toolkit/copilotkit/run-usage";
 import { finalize, tap } from "rxjs";
 import type { LigneConsommation } from "./store";
 
@@ -23,9 +24,17 @@ import type { LigneConsommation } from "./store";
  * (`toolkit/src/copilotkit/run-usage.ts`). Un collègue IA sur un agent externe l'y met s'il le
  * mesure. Sans usage, l'exécution est enregistrée comme inconnue.
  *
+ * Une exécution d'un collègue IA intégré qui échoue peut arriver ici sans événement de fin : son
+ * RUN_ERROR se perd dans tout middleware qui passe par `runNextWithState` d'AG-UI, dont la
+ * validation native du toolkit. Le toolkit confie donc aussi l'usage compté à l'erreur qui termine
+ * le flux ({@link usageDeLErreur}). Il n'est lu là que si aucune fin vue ici n'a porté d'usage :
+ * jamais deux fois.
+ *
  * Les événements relayés d'un sous-agent (`subagentRunId`) ne sont pas lus : le sous-agent est
  * construit par la même frontière et enregistre sa propre exécution. Une exécution qui n'a jamais
- * démarré (aucun RUN_STARTED) n'a rien consommé et n'est pas enregistrée.
+ * démarré (aucun RUN_STARTED) n'a rien consommé et n'est pas enregistrée, sauf si son erreur porte
+ * un usage compté : une exécution qui échoue avant de rendre la main à la boucle d'événements perd
+ * en chemin tous ses événements encore en attente, RUN_STARTED compris.
  *
  * Une écriture qui échoue est journalisée et ne fait jamais échouer le tour.
  */
@@ -101,16 +110,31 @@ export function middlewareConsommation(
 ): MiddlewareFunction {
   return (input: RunAgentInput, next) => {
     let demarree = false;
+    let finMesuree = false;
     const usage: TokenUsage[] = [];
     return next.run(input).pipe(
-      tap((event) => {
-        if (relaye(event)) return;
-        if (event.type === EventType.RUN_STARTED) demarree = true;
-        if (
-          event.type === EventType.RUN_FINISHED ||
-          event.type === EventType.RUN_ERROR
-        )
-          usage.push(...usageDe(event));
+      tap({
+        next: (event) => {
+          if (relaye(event)) return;
+          if (event.type === EventType.RUN_STARTED) demarree = true;
+          if (
+            event.type === EventType.RUN_FINISHED ||
+            event.type === EventType.RUN_ERROR
+          ) {
+            const porte = usageDe(event);
+            if (porte.length > 0) finMesuree = true;
+            usage.push(...porte);
+          }
+        },
+        error: (error: unknown) => {
+          // L'usage d'une fin déjà vue ici n'est pas compté une seconde fois.
+          if (finMesuree) return;
+          const porte = usageDeLErreur(error);
+          if (!porte) return;
+          // Elle a consommé : elle a donc démarré, même si son RUN_STARTED s'est perdu.
+          demarree = true;
+          usage.push(...porte);
+        },
       }),
       finalize(() => {
         if (!demarree) return;

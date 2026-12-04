@@ -5,7 +5,12 @@ import { resolve } from "node:path";
 import { type BaseEvent, EventType } from "@ag-ui/client";
 import type { BuiltInAgentConfiguration } from "@copilotkit/runtime/v2";
 import { BuiltInAgentWithSaneHistory } from "@openbot/toolkit/copilotkit/agents";
-import { of } from "rxjs";
+import {
+  completerUsage,
+  nouveauCompteur,
+} from "@openbot/toolkit/copilotkit/run-usage";
+import { parametersFor } from "@openbot/toolkit/granted-tool";
+import { concat, of, throwError } from "rxjs";
 import { loadConfig } from "../src/config";
 import {
   decision,
@@ -96,7 +101,10 @@ describe("les règles se lisent dans l'environnement", () => {
   });
 });
 
-const plafond = (n: number | null, inconnu: "autoriser" | "refuser" = "autoriser"): ReglesConsommation => ({
+const plafond = (
+  n: number | null,
+  inconnu: "autoriser" | "refuser" = "autoriser",
+): ReglesConsommation => ({
   plafondJournalier: n,
   usageInconnu: inconnu,
 });
@@ -137,7 +145,9 @@ describe("la décision", () => {
       mesure: true,
     });
     expect(refus).toBe(refusPlafond(200000, 200000));
-    expect(refus).toContain(`${nombre(200000)} jetons sur 24 heures glissantes`);
+    expect(refus).toContain(
+      `${nombre(200000)} jetons sur 24 heures glissantes`,
+    );
     expect(refus).toContain("ce tour n'a pas été lancé");
   });
 
@@ -162,7 +172,11 @@ describe("la décision", () => {
       }),
     ).toBe(REFUS_NON_MESURE);
     expect(
-      decision({ regles: plafond(null, "refuser"), consommes: 0, mesure: true }),
+      decision({
+        regles: plafond(null, "refuser"),
+        consommes: 0,
+        mesure: true,
+      }),
     ).toBeNull();
   });
 });
@@ -238,9 +252,9 @@ describe("la fonction commune aux deux portes", () => {
       erreurs.push(args.map(String).join(" "));
     };
     try {
-      expect(
-        await refusDeConsommation({ personneId: "p", agentId: "b" }),
-      ).toBe(REFUS_ILLISIBLE);
+      expect(await refusDeConsommation({ personneId: "p", agentId: "b" })).toBe(
+        REFUS_ILLISIBLE,
+      );
     } finally {
       console.error = original;
     }
@@ -384,6 +398,165 @@ describe("chaque exécution enregistre ses jetons", () => {
     ]);
   });
 
+  test("une exécution qui échoue enregistre les jetons des pas déjà faits", async () => {
+    // Un premier pas qui appelle un outil et rend son usage, puis un fournisseur qui coupe le flux.
+    let appel = 0;
+    const modele = {
+      specificationVersion: "v3" as const,
+      provider: "simule",
+      modelId: "modele-simule",
+      supportedUrls: {},
+      doGenerate: async () => {
+        throw new Error("Seulement en flux ici.");
+      },
+      doStream: async () => {
+        appel += 1;
+        const parts =
+          appel === 1
+            ? [
+                { type: "stream-start", warnings: [] },
+                {
+                  type: "tool-call",
+                  toolCallId: "appel-1",
+                  toolName: "chercher",
+                  input: "{}",
+                },
+                {
+                  type: "finish",
+                  finishReason: { unified: "tool-calls", raw: "tool_calls" },
+                  usage: {
+                    inputTokens: {
+                      total: 300,
+                      noCache: 300,
+                      cacheRead: undefined,
+                      cacheWrite: undefined,
+                    },
+                    outputTokens: { total: 30, text: 30, reasoning: undefined },
+                  },
+                },
+              ]
+            : [
+                { type: "stream-start", warnings: [] },
+                { type: "error", error: new Error("Le fournisseur a coupé.") },
+              ];
+        return {
+          stream: new ReadableStream({
+            start(controller) {
+              for (const part of parts) controller.enqueue(part);
+              controller.close();
+            },
+          }),
+        };
+      },
+    };
+    const ecrites: LigneConsommation[][] = [];
+    const agent = new BuiltInAgentWithSaneHistory(
+      {
+        model: modele as never,
+        prompt: "Cherche.",
+        maxSteps: 4,
+        tools: [
+          {
+            name: "chercher",
+            description: "Chercher.",
+            parameters: parametersFor({
+              type: "object",
+              properties: {},
+            } as never),
+            execute: async () => "Un résultat.",
+          },
+        ],
+      } as BuiltInAgentConfiguration,
+      { observe: (run) => run },
+    );
+    agent.use(
+      middlewareConsommation(
+        async (lignes) => {
+          ecrites.push(lignes);
+        },
+        "personne-1",
+        "collegue-1",
+      ),
+    );
+    agent.threadId = "conversation-1";
+    agent.setMessages([{ id: "q", role: "user", content: "Cherche." }]);
+    const original = console.error;
+    console.error = () => undefined;
+    try {
+      await agent.runAgent({ runId: "execution-1" }).catch(() => undefined);
+    } finally {
+      console.error = original;
+    }
+    expect(appel).toBe(2);
+    expect(ecrites.flat()).toEqual([
+      {
+        userId: "personne-1",
+        agentId: "collegue-1",
+        threadId: "conversation-1",
+        runId: "execution-1",
+        mesure: "mesure",
+        fournisseur: "simule",
+        modele: "modele-simule",
+        jetonsEntree: 300,
+        jetonsSortie: 30,
+      },
+    ]);
+  });
+
+  test("l'usage confié à l'erreur est lu si la fin s'est perdue, et jamais compté deux fois", async () => {
+    /** Une exécution du toolkit qui a compté 70/7 et échoue, sa fin vue ici ou perdue en chemin. */
+    async function echec(finVueIci: boolean) {
+      const compteur = nouveauCompteur();
+      compteur.actif = true;
+      compteur.appels = 1;
+      compteur.mesures = 1;
+      compteur.entree = 70;
+      compteur.sortie = 7;
+      const evenements = [
+        { type: EventType.RUN_STARTED } as BaseEvent,
+        ...(finVueIci
+          ? [{ type: EventType.RUN_ERROR, message: "coupé" } as BaseEvent]
+          : []),
+      ];
+      const ecrites: LigneConsommation[][] = [];
+      const middleware = middlewareConsommation(
+        async (lignes) => {
+          ecrites.push(lignes);
+        },
+        "p",
+        "b",
+      );
+      await new Promise<void>((done) =>
+        middleware(
+          {
+            threadId: "t",
+            runId: "r",
+            messages: [],
+            tools: [],
+            context: [],
+            state: {},
+            forwardedProps: {},
+          },
+          {
+            run: () =>
+              completerUsage(
+                concat(
+                  of(...evenements),
+                  throwError(() => new Error("coupé")),
+                ),
+                compteur,
+              ),
+          } as never,
+        ).subscribe({ complete: done, error: () => done() }),
+      );
+      return ecrites
+        .flat()
+        .map((l) => [l.mesure, l.jetonsEntree, l.jetonsSortie]);
+    }
+    expect(await echec(false)).toEqual([["mesure", 70, 7]]);
+    expect(await echec(true)).toEqual([["mesure", 70, 7]]);
+  });
+
   /** Passe ces événements par le middleware, comme le ferait un agent. */
   async function parLeMiddleware(evenements: BaseEvent[]) {
     const ecrites: LigneConsommation[][] = [];
@@ -396,7 +569,15 @@ describe("chaque exécution enregistre ses jetons", () => {
     );
     await new Promise<void>((done) =>
       middleware(
-        { threadId: "t", runId: "r", messages: [], tools: [], context: [], state: {}, forwardedProps: {} },
+        {
+          threadId: "t",
+          runId: "r",
+          messages: [],
+          tools: [],
+          context: [],
+          state: {},
+          forwardedProps: {},
+        },
         { run: () => of(...evenements) } as never,
       ).subscribe({ complete: done, error: () => done() }),
     );
@@ -416,9 +597,9 @@ describe("chaque exécution enregistre ses jetons", () => {
         usage: [{ inputTokens: 10, outputTokens: 1 }],
       } as BaseEvent,
     ]);
-    expect(ecrites.flat().map((l) => [l.jetonsEntree, l.jetonsSortie])).toEqual([
-      [10, 1],
-    ]);
+    expect(ecrites.flat().map((l) => [l.jetonsEntree, l.jetonsSortie])).toEqual(
+      [[10, 1]],
+    );
   });
 
   test("une exécution sans usage est enregistrée inconnue ; une exécution jamais démarrée, pas du tout", async () => {
@@ -428,7 +609,9 @@ describe("chaque exécution enregistre ses jetons", () => {
           { type: EventType.RUN_STARTED } as BaseEvent,
           { type: EventType.RUN_FINISHED } as BaseEvent,
         ])
-      ).flat().map((l) => l.mesure),
+      )
+        .flat()
+        .map((l) => l.mesure),
     ).toEqual(["inconnu"]);
     expect(await parLeMiddleware([])).toEqual([]);
   });
@@ -447,7 +630,15 @@ describe("chaque exécution enregistre ses jetons", () => {
       const vus: BaseEvent[] = [];
       await new Promise<void>((done, echec) =>
         middleware(
-          { threadId: "t", runId: "r", messages: [], tools: [], context: [], state: {}, forwardedProps: {} },
+          {
+            threadId: "t",
+            runId: "r",
+            messages: [],
+            tools: [],
+            context: [],
+            state: {},
+            forwardedProps: {},
+          },
           {
             run: () =>
               of(

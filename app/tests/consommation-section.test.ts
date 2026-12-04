@@ -40,12 +40,12 @@ const valeur = (lignes: ReturnType<typeof lignesConsommation>, titre: string) =>
 
 describe("la consommation de jetons", () => {
   test("dit le plafond en vigueur, ou qu'il n'y en a pas", () => {
-    expect(valeur(lignesConsommation(donnees(200_000)), "Plafond par personne")).toBe(
-      `${nombre(200_000)} jetons sur 24 heures glissantes`,
-    );
-    expect(valeur(lignesConsommation(donnees(null)), "Plafond par personne")).toBe(
-      "Aucun plafond",
-    );
+    expect(
+      valeur(lignesConsommation(donnees(200_000)), "Plafond par personne"),
+    ).toBe(`${nombre(200_000)} jetons sur 24 heures glissantes`);
+    expect(
+      valeur(lignesConsommation(donnees(null)), "Plafond par personne"),
+    ).toBe("Aucun plafond");
   });
 
   test("additionne l'entrée et la sortie, sur 24 heures et sur 30 jours", () => {

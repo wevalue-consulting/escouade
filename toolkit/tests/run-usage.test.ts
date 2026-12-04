@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
-import { type BaseEvent, EventType } from "@ag-ui/client";
+import {
+  type BaseEvent,
+  EventType,
+  type MiddlewareFunction,
+} from "@ag-ui/client";
 import type { BuiltInAgentConfiguration } from "@copilotkit/runtime/v2";
-import { of } from "rxjs";
+import { concat, of, tap, throwError } from "rxjs";
 import { BuiltInAgentWithSaneHistory } from "../src/copilotkit/agents";
 import {
   completerUsage,
   nouveauCompteur,
+  usageDeLErreur,
   usageDuCompteur,
 } from "../src/copilotkit/run-usage";
 import { parametersFor } from "../src/granted-tool";
@@ -48,7 +53,8 @@ const repondre = (u: ReturnType<typeof usage>): Pas => [
   { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage: u },
 ];
 
-const casser: Pas = [
+/** Une erreur neuve à chaque fois, comme un fournisseur en rend une par échec. */
+const casser = (): Pas => [
   { type: "stream-start", warnings: [] },
   { type: "error", error: new Error("Le fournisseur a coupé le flux.") },
 ];
@@ -95,28 +101,43 @@ function configuration(pas: Pas[]): BuiltInAgentConfiguration {
   } as BuiltInAgentConfiguration;
 }
 
-/** Les événements de fin d'une exécution, qu'elle finisse ou échoue. */
-async function fins(
-  agent: BuiltInAgentWithSaneHistory,
-): Promise<(BaseEvent & { usage?: unknown })[]> {
+type Issue = {
+  /** L'événement de fin vu au-dehors, s'il y en a un. */
+  fin?: BaseEvent & { usage?: unknown };
+  /** L'erreur qui a terminé le flux, s'il a échoué. */
+  erreur?: unknown;
+  /** L'usage que le serveur enregistrera : celui de la fin, ou celui confié à l'erreur. */
+  usage?: unknown;
+};
+
+/**
+ * Ce qu'une exécution laisse au-dehors, relevé par un middleware, là où le serveur le lit
+ * (`server/src/consommation/enregistrement.ts`). Une exécution en erreur n'y a pas d'événement de
+ * fin : son RUN_ERROR se perd dans la validation native (voir `run-usage.ts`), et son usage est sur
+ * l'erreur.
+ */
+async function issue(agent: BuiltInAgentWithSaneHistory): Promise<Issue> {
   agent.threadId = "conversation";
   agent.setMessages([{ id: "q", role: "user", content: "Cherche." }]);
-  const vus: BaseEvent[] = [];
-  await agent
-    .runAgent(
-      {},
-      {
-        onEvent: ({ event }: { event: BaseEvent }) => {
+  const vu: Issue = {};
+  const releve: MiddlewareFunction = (input, next) =>
+    next.run(input).pipe(
+      tap({
+        next: (event) => {
           if (
             event.type === EventType.RUN_FINISHED ||
             event.type === EventType.RUN_ERROR
           )
-            vus.push(event);
+            vu.fin = event;
         },
-      },
-    )
-    .catch(() => undefined);
-  return vus;
+        error: (error: unknown) => {
+          vu.erreur = error;
+        },
+      }),
+    );
+  agent.use(releve);
+  await agent.runAgent({}).catch(() => undefined);
+  return { ...vu, usage: vu.fin?.usage ?? usageDeLErreur(vu.erreur) };
 }
 
 describe("les jetons d'une exécution", () => {
@@ -125,21 +146,21 @@ describe("les jetons d'une exécution", () => {
       configuration([chercher(usage(100, 20)), repondre(usage(150, 30))]),
       { observe: (run) => run },
     );
-    const [fin] = await fins(agent);
+    const { fin, usage: compte } = await issue(agent);
     expect(fin?.type).toBe(EventType.RUN_FINISHED);
-    expect(fin?.usage).toEqual([
+    expect(compte).toEqual([
       expect.objectContaining({ inputTokens: 250, outputTokens: 50 }),
     ]);
   });
 
   test("une exécution en erreur garde les jetons des pas déjà faits", async () => {
     const agent = new BuiltInAgentWithSaneHistory(
-      configuration([chercher(usage(100, 20)), casser]),
+      configuration([chercher(usage(100, 20)), casser()]),
       { observe: (run) => run },
     );
-    const [fin] = await fins(agent);
-    expect(fin?.type).toBe(EventType.RUN_ERROR);
-    expect(fin?.usage).toEqual([
+    const { erreur, usage: compte } = await issue(agent);
+    expect(erreur).toBeInstanceOf(Error);
+    expect(compte).toEqual([
       expect.objectContaining({
         provider: "simule",
         model: "modele-simule",
@@ -154,35 +175,35 @@ describe("les jetons d'une exécution", () => {
       configuration([repondre(usage(100, 20))]),
       { observe: (run) => run, admitTools: () => "Trop d'outils." },
     );
-    const [fin] = await fins(agent);
+    const { fin, usage: compte } = await issue(agent);
     expect(fin?.type).toBe(EventType.RUN_ERROR);
-    expect(fin?.usage).toEqual([
+    expect(compte).toEqual([
       expect.objectContaining({ inputTokens: 0, outputTokens: 0 }),
     ]);
   });
 
   test("un modèle qui ne rend aucun usage laisse l'usage inconnu, jamais zéro", async () => {
     const agent = new BuiltInAgentWithSaneHistory(
-      configuration([
-        chercher(usage(undefined, undefined)),
-        casser,
-      ]),
+      configuration([chercher(usage(undefined, undefined)), casser()]),
       { observe: (run) => run },
     );
-    const [fin] = await fins(agent);
-    expect(fin?.type).toBe(EventType.RUN_ERROR);
-    expect(fin?.usage).toBeUndefined();
+    const { erreur, usage: compte } = await issue(agent);
+    expect(erreur).toBeInstanceOf(Error);
+    expect(compte).toBeUndefined();
   });
 
   test("chaque exécution compte à partir de rien", async () => {
     const agent = new BuiltInAgentWithSaneHistory(
-      configuration([chercher(usage(100, 20)), casser, casser]),
+      configuration([chercher(usage(100, 20)), casser(), casser()]),
       { observe: (run) => run },
     );
-    await fins(agent);
+    expect((await issue(agent)).usage).toEqual([
+      expect.objectContaining({ inputTokens: 100, outputTokens: 20 }),
+    ]);
     // La deuxième exécution n'a qu'un pas cassé : rien de mesuré, pas les 100 de la première.
-    const [fin] = await fins(agent);
-    expect(fin?.usage).toBeUndefined();
+    const { erreur, usage: compte } = await issue(agent);
+    expect(erreur).toBeInstanceOf(Error);
+    expect(compte).toBeUndefined();
   });
 
   test("l'usage que le runtime a mis sur l'événement est gardé tel quel", async () => {
@@ -203,6 +224,78 @@ describe("les jetons d'une exécution", () => {
       compteur,
     ).subscribe((event) => vus.push(event));
     expect((vus[0] as { usage?: unknown }).usage).toBe(porte);
+  });
+
+  test("l'erreur porte l'usage même après une fin : cette fin a pu se perdre plus loin, le lecteur choisit", () => {
+    const compteur = nouveauCompteur();
+    compteur.actif = true;
+    compteur.appels = 1;
+    compteur.mesures = 1;
+    compteur.entree = 5;
+    compteur.sortie = 1;
+    const erreur = new Error("coupé");
+    const vus: BaseEvent[] = [];
+    completerUsage(
+      concat(
+        of({ type: EventType.RUN_ERROR, message: "coupé" } as BaseEvent),
+        throwError(() => erreur),
+      ),
+      compteur,
+    ).subscribe({ next: (event) => vus.push(event), error: () => undefined });
+    expect((vus[0] as { usage?: unknown }).usage).toEqual([
+      expect.objectContaining({ inputTokens: 5, outputTokens: 1 }),
+    ]);
+    expect(usageDeLErreur(erreur)).toEqual([
+      expect.objectContaining({ inputTokens: 5, outputTokens: 1 }),
+    ]);
+  });
+
+  test("la fin relayée d'un sous-agent n'est pas celle de l'exécution : ni complétée, ni comptée comme fin", () => {
+    const compteur = nouveauCompteur();
+    compteur.actif = true;
+    compteur.appels = 1;
+    compteur.mesures = 1;
+    compteur.entree = 5;
+    compteur.sortie = 1;
+    const erreur = new Error("coupé");
+    const vus: BaseEvent[] = [];
+    completerUsage(
+      concat(
+        of({
+          type: EventType.RUN_FINISHED,
+          subagentRunId: "sous-agent",
+        } as BaseEvent),
+        throwError(() => erreur),
+      ),
+      compteur,
+    ).subscribe({ next: (event) => vus.push(event), error: () => undefined });
+    expect((vus[0] as { usage?: unknown }).usage).toBeUndefined();
+    expect(usageDeLErreur(erreur)).toEqual([
+      expect.objectContaining({ inputTokens: 5, outputTokens: 1 }),
+    ]);
+  });
+
+  test("une erreur réutilisée ne garde pas l'usage d'une exécution précédente", () => {
+    const erreur = new Error("coupé");
+    const echouer = (mesures: number) => {
+      const compteur = nouveauCompteur();
+      compteur.actif = true;
+      compteur.appels = 1;
+      compteur.mesures = mesures;
+      compteur.entree = 5;
+      compteur.sortie = 1;
+      completerUsage(
+        throwError(() => erreur),
+        compteur,
+      ).subscribe({ error: () => undefined });
+    };
+    echouer(1);
+    expect(usageDeLErreur(erreur)).toEqual([
+      expect.objectContaining({ inputTokens: 5, outputTokens: 1 }),
+    ]);
+    // La même erreur, rendue par une exécution qui n'a rien mesuré : plus aucun usage.
+    echouer(0);
+    expect(usageDeLErreur(erreur)).toBeUndefined();
   });
 
   test("un compteur inactif, faute de modèle enveloppé, n'affirme rien", () => {

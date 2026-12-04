@@ -119,8 +119,11 @@ ou à `0`, il n'y a aucun plafond.
 **L'usage inconnu.** Une exécution dont les jetons ne sont pas mesurés est enregistrée « sans
 mesure » et compte zéro dans le budget. C'est le cas d'un collègue IA relié à un agent externe, qui
 choisit son modèle et ne rend pas toujours sa consommation, ou d'une exécution coupée avant la fin
-de son premier pas. Pour refuser d'avance tout tour sur un collègue IA qu'Escouade ne mesure pas (un
-collègue IA qui n'est pas intégré) :
+de son premier pas. C'est aussi le cas d'un fournisseur qui ne rend pas les jetons de ses réponses
+en flux : Escouade les lui demande à chaque appel (`stream_options.include_usage`), mais ne peut pas
+l'y obliger. Le nombre d'« exécutions sans mesure » de l'écran le dit : avec un fournisseur qui rend
+ses jetons, il reste proche de zéro. Pour refuser d'avance tout tour sur un collègue IA qu'Escouade
+ne mesure pas (un collègue IA qui n'est pas intégré) :
 
 ```bash
 BOT_UNMETERED_TURNS=refuse
@@ -128,6 +131,12 @@ BOT_UNMETERED_TURNS=refuse
 
 Ce réglage n'est pas actif par défaut (`allow`). Il est prévu pour le bac à sable, où un quota qu'on
 ne peut pas tenir ne vaut rien.
+
+**Ce qui n'est pas compté.** Les appels au modèle faits hors d'un tour, sans collègue IA : le titre
+d'une nouvelle conversation, le résumé lu à voix haute, le choix du collègue IA qui répond (routeur),
+la relecture automatique des validations et le choix des outils proposés. Ce sont des appels courts,
+qui ne comptent pas dans le budget et n'apparaissent pas à l'écran. Les analyses de l'apprentissage
+ont leur propre compteur (voir « Apprentissage automatique »).
 
 ## Brancher Mistral en direct
 

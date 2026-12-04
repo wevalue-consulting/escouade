@@ -51,6 +51,7 @@ const STOPPED = "app/src/lib/copilot/stopped-turn.ts";
 
 const UNIT = "tests/consommation.test.ts";
 const INTEGRATION = "tests/consommation.integration.test.ts";
+const FOURNISSEUR = "tests/consommation-fournisseur.test.ts";
 const RESOLVER_TEST = "tests/agent-resolver.test.ts";
 const ROUTINES_TEST = "tests/routine-runner.test.ts";
 const TOOLKIT = "toolkit/tests/run-usage.test.ts";
@@ -64,7 +65,10 @@ const MUTANTS: Mutant[] = [
   {
     name: "porte HTTP : le budget n'est plus demandé",
     file: GATE,
-    edits: one('        if (run?.action === "run") {\n', "        if (false) {\n"),
+    edits: one(
+      '        if (run?.action === "run") {\n',
+      "        if (false) {\n",
+    ),
     suite: INTEGRATION,
   },
   {
@@ -88,10 +92,7 @@ const MUTANTS: Mutant[] = [
   {
     name: "porte HTTP : un résultat d'outil ne poursuit plus le tour",
     file: BUDGET,
-    edits: one(
-      '(dernier as { role?: unknown }).role === "tool"',
-      "false",
-    ),
+    edits: one('(dernier as { role?: unknown }).role === "tool"', "false"),
     suite: UNIT,
   },
   // --- Le refus sans navigateur (tâches programmées, relais, groupes, messageries).
@@ -153,7 +154,10 @@ const MUTANTS: Mutant[] = [
   {
     name: "décision : un tour en cours est contrôlé quand même",
     file: BUDGET,
-    edits: one("if (!installe || entree.enCours) return null;", "if (!installe) return null;"),
+    edits: one(
+      "if (!installe || entree.enCours) return null;",
+      "if (!installe) return null;",
+    ),
     suite: UNIT,
   },
   {
@@ -218,29 +222,74 @@ const MUTANTS: Mutant[] = [
     suite: TOOLKIT,
     where: ".",
   },
+  {
+    name: "usage inconnu : un fournisseur qui ne rend pas l'usage compte zéro jeton",
+    file: RUN_USAGE,
+    edits: one(
+      "  if (entree === undefined && sortie === undefined) return;\n",
+      "",
+    ),
+    suite: FOURNISSEUR,
+  },
   // --- L'enregistrement de l'usage.
   {
     name: "enregistrement : l'usage de l'événement de fin n'est pas lu",
     file: ENREGISTREMENT,
-    edits: one("          usage.push(...usageDe(event));", "          void usageDe;"),
+    edits: one(
+      "            const porte = usageDe(event);",
+      "            const porte: TokenUsage[] = [];",
+    ),
+    suite: UNIT,
+  },
+  {
+    name: "enregistrement : une fin vue ici et l'erreur qui suit comptent deux fois le même usage",
+    file: ENREGISTREMENT,
+    edits: one("          if (finMesuree) return;\n", ""),
+    suite: UNIT,
+  },
+  {
+    name: "enregistrement : une exécution qui a consommé mais perdu son RUN_STARTED n'est pas enregistrée",
+    file: ENREGISTREMENT,
+    edits: one(
+      "          demarree = true;\n          usage.push(...porte);",
+      "          usage.push(...porte);",
+    ),
+    suite: UNIT,
+  },
+  {
+    name: "enregistrement : l'usage confié à l'erreur d'une exécution en échec n'est pas lu",
+    file: ENREGISTREMENT,
+    edits: one(
+      "          const porte = usageDeLErreur(error);",
+      "          const porte = usageDeLErreur(undefined);",
+    ),
     suite: UNIT,
   },
   {
     name: "enregistrement : rien n'est écrit",
     file: ENREGISTREMENT,
-    edits: one("void enregistrer(lignes).catch(", "void Promise.resolve(lignes).catch("),
+    edits: one(
+      "void enregistrer(lignes).catch(",
+      "void Promise.resolve(lignes).catch(",
+    ),
     suite: UNIT,
   },
   {
     name: "enregistrement : rien n'est écrit en base, de bout en bout",
     file: ENREGISTREMENT,
-    edits: one("void enregistrer(lignes).catch(", "void Promise.resolve(lignes).catch("),
+    edits: one(
+      "void enregistrer(lignes).catch(",
+      "void Promise.resolve(lignes).catch(",
+    ),
     suite: INTEGRATION,
   },
   {
     name: "enregistrement : l'usage relayé d'un sous-agent est compté deux fois",
     file: ENREGISTREMENT,
-    edits: one("        if (relaye(event)) return;", "        if (false) return;"),
+    edits: one(
+      "        if (relaye(event)) return;",
+      "        if (false) return;",
+    ),
     suite: UNIT,
   },
   {
@@ -309,6 +358,32 @@ const MUTANTS: Mutant[] = [
     edits: one(
       '            if (part.type === "finish") ajouter(compteur, part.usage);',
       "            void ajouter;",
+    ),
+    suite: TOOLKIT,
+    where: ".",
+  },
+  {
+    name: "toolkit : une exécution en erreur perd les jetons de ses premiers pas",
+    file: RUN_USAGE,
+    edits: one(
+      "        if (usage) usageDesErreurs.set(error, usage);",
+      "        if (usage) void usage;",
+    ),
+    suite: UNIT,
+  },
+  {
+    name: "toolkit : une erreur réutilisée garde l'usage d'une exécution précédente",
+    file: RUN_USAGE,
+    edits: one("        else usageDesErreurs.delete(error);\n", ""),
+    suite: TOOLKIT,
+    where: ".",
+  },
+  {
+    name: "toolkit : la fin relayée d'un sous-agent passe pour la fin de l'exécution",
+    file: RUN_USAGE,
+    edits: one(
+      "      event.type === EventType.RUN_ERROR) &&\n    !relaye(event)",
+      "      event.type === EventType.RUN_ERROR)",
     ),
     suite: TOOLKIT,
     where: ".",

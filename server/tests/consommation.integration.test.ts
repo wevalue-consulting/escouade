@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import { AbstractAgent } from "@ag-ui/client";
 import type { BuiltInAgentConfiguration } from "@copilotkit/runtime/v2";
 import { BuiltInAgentWithSaneHistory } from "@openbot/toolkit/copilotkit/agents";
 import { createTurnRunner } from "@openbot/toolkit/run-turn";
 import { eq, like } from "drizzle-orm";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { EMPTY } from "rxjs";
 import {
   type EnterpriseControls,
@@ -16,7 +23,7 @@ import {
 import { createEnterpriseGate } from "../src/admin/gate";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
 import { createAuditStore } from "../src/audit";
-import type { AppVariables } from "../src/auth/guards";
+import type { AppVariables, AuthenticatedActor } from "../src/auth/guards";
 import {
   desinstallerConsommation,
   installerConsommation,
@@ -122,11 +129,11 @@ afterAll(async () => {
   await database.$client.end({ timeout: 5 });
 });
 
-function appPour(actor: { id: string; email: string; role: "admin" | "user" }) {
+function appPour(actor: AuthenticatedActor) {
   const app = new Hono<{ Variables: AppVariables }>();
-  const requireUser = async (
-    context: Parameters<Parameters<typeof app.use>[1]>[0],
-    next: () => Promise<void>,
+  const requireUser: MiddlewareHandler<{ Variables: AppVariables }> = async (
+    context,
+    next,
   ) => {
     context.set("actor", actor);
     await next();
@@ -187,7 +194,10 @@ function tourSansNavigateur(
   const intelligence = {
     getOrCreateThread: async () => ({ thread: { id: "t" }, created: false }),
     getThreadMessages: async () => ({ messages: [] }),
-    ɵacquireThreadLock: async (params: { threadId: string; runId: string }) => ({
+    ɵacquireThreadLock: async (params: {
+      threadId: string;
+      runId: string;
+    }) => ({
       threadId: params.threadId,
       runId: params.runId,
       joinToken: "j",
