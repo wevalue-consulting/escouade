@@ -465,6 +465,24 @@ const MUTANTS: Mutant[] = [
     to: "",
   },
   {
+    name: "ce qu'IDNA efface (U+00AD, U+200B) n'est pas retiré avant de lire l'hôte",
+    file: RULE,
+    from: '    .replace(IDNA_IGNORED, "")\n',
+    to: "",
+  },
+  {
+    name: "une catégorie fermée en « demander » ne nomme pas les sites que l'autorisation ouvre",
+    file: POLICY,
+    from: "    if (closed) return naming(closed);",
+    to: "    if (closed) return closed;",
+  },
+  {
+    name: "une carte « toujours » ne nomme pas les sites que l'autorisation ouvre",
+    file: POLICY,
+    from: '    return closed?.behaviour === "hand_off" ? closed : naming(always);',
+    to: '    return closed?.behaviour === "hand_off" ? closed : always;',
+  },
+  {
     name: "le point idéographique devant des identifiants n'est pas lu comme un point",
     file: RULE,
     from: '    .replaceAll(IDEOGRAPHIC_FULL_STOP, ".");',

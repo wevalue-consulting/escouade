@@ -973,9 +973,25 @@ export async function decideAction(input: {
       kind: safety.id,
       reason: safety.reason,
     };
+  /*
+   * Escouade : une carte qui passe avant la règle de la lecture web (une catégorie que
+   * l'administrateur a fermée en « demander », une action qui demande à chaque fois) nomme aussi,
+   * après un contenu tiers, les sites que l'autorisation ouvrira. Voir `outside-content.ts`.
+   */
+  const naming = (outcome: ApprovalPolicyOutcome): ApprovalPolicyOutcome => {
+    if (outcome.behaviour !== "ask") return outcome;
+    const outside = outsideContentAsks({
+      candidate,
+      messages: input.messages,
+      initiator: input.initiator,
+    });
+    return outside
+      ? { ...outcome, reason: `${outcome.reason} ${outside.reason}` }
+      : outcome;
+  };
   if (safety) {
     const closed = closedKind(safety.id, input.actionKinds);
-    if (closed) return closed;
+    if (closed) return naming(closed);
   }
   /*
    * A personal rule and a conversation answer are both the person's own standing answers, so a
@@ -1018,7 +1034,7 @@ export async function decideAction(input: {
     const closed = always.kind
       ? closedKind(always.kind, input.actionKinds)
       : undefined;
-    return closed?.behaviour === "hand_off" ? closed : always;
+    return closed?.behaviour === "hand_off" ? closed : naming(always);
   }
   /*
    * Une lecture web qui suit un contenu tiers : à la même place, pour la même raison. Elle ignore

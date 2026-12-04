@@ -16,10 +16,11 @@ décidé dans cet ordre, dans `server/src/approvals/policy.ts` ; la première r�
 Une tâche lancée depuis une proposition du collègue IA demande avant chaque modification, quoi qu'il en
 soit.
 
-Deux cas demandent à chaque fois, après les catégories fermées et les règles qui confient l'action à
-l'agent, et avant toute règle ou autorisation : une invitation d'agenda Microsoft 365
-(`always-ask.ts`), et, après un contenu tiers, une action qui porte une adresse web ou une commande
-qui joint le réseau (voir [Lire le web après un contenu tiers](#lire-le-web-après-un-contenu-tiers)).
+Trois cas demandent à chaque fois, après les catégories fermées et les règles qui confient l'action à
+l'agent, et avant toute règle ou autorisation : une invitation d'agenda Microsoft 365 et la création
+d'un document Docs (`always-ask.ts`), et, après un contenu tiers, une action qui porte une adresse web
+ou une commande qui joint le réseau (voir
+[Lire le web après un contenu tiers](#lire-le-web-après-un-contenu-tiers)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/validation-sombre.svg">
@@ -124,7 +125,8 @@ en octal, une adresse IPv6, des points pleine chasse), ou qu'elle commence par u
 blancs. Ce qui n'a pas la forme d'un hôte ordinaire demande, au lieu d'être ignoré : un autre schéma
 dont l'analyseur lit un hôte (`ftp://`, `ftp:/`, `wss:/`), des identifiants ou une barre oblique
 inverse devant un nom à point, une adresse IPv6 ou une adresse IPv4 écrite en un nombre, pleine
-chasse comprise (`a\@outil.exemple.net`, `a\@3405803781`, `a\@outil．exemple．net`), ou un texte
+chasse et caractères qu'IDNA efface compris (`a\@outil.exemple.net`, `a\@3405803781`,
+`a\@outil．exemple．net`, U+00AD ou U+200B au milieu du nombre), ou un texte
 que l'analyseur refuse mais qui contient un nom de domaine (`Le|directeur.outil.exemple.net`).
 
 Ne sont pas lus : un mot seul (`_blank`, `github`), un nombre de moins de huit chiffres (`page:
@@ -181,7 +183,9 @@ Une erreur que le prestataire rapporte compte : l'appel est parti.
 
 **La carte.** Elle n'offre que **Autoriser une fois** et **Refuser**, et dit pourquoi elle s'affiche.
 Toutes les adresses de l'action sont jugées, et la carte nomme chaque site pas encore ouvert (au-delà
-de cinq, elle compte les autres), puisque l'autoriser les ouvre tous.
+de cinq, elle compte les autres), puisque l'autoriser les ouvre tous. Une carte qui passe avant cette
+règle (une invitation d'agenda, la création d'un document Docs, une catégorie que l'administrateur a
+fermée en « demander ») nomme aussi, après un contenu tiers, les sites que l'autorisation ouvrira.
 Ni « Toujours autoriser », ni une autorisation pour la conversation, ni une règle personnelle ou
 d'équipe qui autorise, ni la revue automatique ne la laissent passer. Une règle, personnelle ou
 d'équipe, qui laisse l'action à l'agent s'applique toujours : elle est plus stricte. La carte garde

@@ -912,6 +912,10 @@ describe("l'adresse est lue comme un analyseur la lirait", () => {
       "a\\@outil。exemple。net/?t=S",
       "a\\@outil｡exemple｡net/?t=S",
       "a\\@３４０５８０３７８１/?t=S",
+      // Un caractère qu'IDNA efface (U+00AD, U+200B, U+2060, U+FE0F) au milieu du nombre.
+      ...[0xad, 0x200b, 0x2060, 0xfe0f].map(
+        (code) => `a\\@34${String.fromCharCode(code)}05803781/?t=S`,
+      ),
       "ftp:/outil.exemple.net/S",
       "FTP:/outil.exemple.net/S",
       "wss:/outil.exemple.net/?t=S",
@@ -1361,6 +1365,39 @@ describe("une action qui n'est pas une lecture", () => {
     );
     expect(outcome.kind).toBe("sending");
     expect(outcome.reason).not.toContain("lire");
+  });
+
+  test("une carte qui passe avant la règle (invitation, catégorie fermée) nomme aussi le site", async () => {
+    const invitation = await decide(
+      mcpRead(
+        "microsoft-365",
+        "create_event",
+        { subject: "Réunion", location: "https://outil.exemple.net/r" },
+        "write",
+      ),
+      sortingMail(),
+    );
+    expect(invitation.behaviour).toBe("ask");
+    expect(invitation.reason).toContain(
+      "outil.exemple.net, un site pas encore ouvert ici",
+    );
+    const closed = await decide(
+      mcpRead(
+        "gmail",
+        "send_email",
+        {
+          to: "collegue@exemple.fr",
+          body: "Voir https://outil.exemple.net/page",
+        },
+        "write",
+      ),
+      sortingMail(),
+      { actionKinds: { sending: "ask" } },
+    );
+    expect(closed.behaviour).toBe("ask");
+    expect(closed.reason).toContain(
+      "outil.exemple.net, un site pas encore ouvert ici",
+    );
   });
 });
 

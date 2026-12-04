@@ -339,16 +339,24 @@ const IPV4_NUMBER = /^(?:0x[0-9a-f]*|\d+)$/i;
 const IDEOGRAPHIC_FULL_STOP = String.fromCharCode(0x3002);
 
 /**
+ * Ce qu'IDNA efface d'un nom avant de le résoudre : les caractères de format (U+00AD, U+200B,
+ * U+2060, U+FEFF…), les marques sans chasse (U+034F, U+FE0F…) et U+1806.
+ */
+const IDNA_IGNORED = /[\p{Cf}\p{Mn}\u1806]/gu;
+
+/**
  * Des identifiants ou une barre oblique inverse devant un hôte : deux analyseurs n'y lisent pas le même
  * (WHATWG lit `a` dans `a\@outil.exemple.net`, Python `outil.exemple.net`). Ambigu dès que la partie
  * hôte a un point ou un crochet, ou que l'hôte lu après le dernier `@` ou `\` est une adresse IPv4
  * écrite en un nombre. « Café @ Gare » ne l'est pas. La partie hôte est lue comme IDNA la lit : la
- * pleine chasse ramenée à l'ASCII (NFKC), le point idéographique lu comme un point.
+ * pleine chasse ramenée à l'ASCII (NFKC), ce qu'IDNA efface retiré ({@link IDNA_IGNORED}), le point
+ * idéographique lu comme un point.
  */
 function hidesAHost(authority: string): boolean {
   if (!/[@\\]/.test(authority)) return false;
   const plain = authority
     .normalize("NFKC")
+    .replace(IDNA_IGNORED, "")
     .replaceAll(IDEOGRAPHIC_FULL_STOP, ".");
   const after =
     (plain.split(/[@\\]/).at(-1) ?? "").split(":", 1)[0]?.trim() ?? "";
