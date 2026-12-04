@@ -110,7 +110,7 @@ export async function analyserConversations(
       }
       // Tout est relu ici : interrupteur, propriétaire, membres, inactivité, plafonds de la personne.
       const conversation = await magasin.charger(threadId, userId);
-      if (!conversation) {
+      if (!conversation || conversation.userId !== userId) {
         await finir();
         continue;
       }

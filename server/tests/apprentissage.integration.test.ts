@@ -420,15 +420,23 @@ describe("1. jamais de proposition à partir des conversations d'autrui", () => 
 
   test("une offre forgée pour le fil de Bob au nom d'Alice n'atteint pas le modèle", async () => {
     await oublierAnalyses();
+    // Bob a activé lui aussi : sa conversation est prête, mais pour lui seul.
+    await activer(bob, true);
     appels.length = 0;
-    await queue.offer({
-      kind: APPRENTISSAGE_KIND,
-      key: `${fil.bob}:3:forgee`,
-      payload: { threadId: fil.bob, userId: alice },
-    });
-    await passage().analyser();
-    expect(appels).toHaveLength(0);
-    expect(await propositionsDe(alice)).toHaveLength(0);
+    try {
+      await queue.offer({
+        kind: APPRENTISSAGE_KIND,
+        key: `${fil.bob}:3:forgee`,
+        payload: { threadId: fil.bob, userId: alice },
+      });
+      await passage().analyser();
+      expect(appels).toHaveLength(0);
+      expect(await propositionsDe(alice)).toHaveLength(0);
+      expect(await analysesDe(alice)).toHaveLength(0);
+    } finally {
+      await activer(bob, false);
+      await oublierAnalyses();
+    }
   });
 
   test("le modèle ne reçoit que ce qu'Alice a écrit dans sa conversation", async () => {
@@ -498,8 +506,17 @@ describe("1. jamais de proposition à partir des conversations d'autrui", () => 
 describe("3. le refus est respecté", () => {
   test("une conversation déjà analysée dans cet état ne repart pas au modèle", async () => {
     appels.length = 0;
+    // La file oublie ses éléments finis au bout d'un jour : seule la trace de l'analyse retient.
+    await database
+      .delete(workItems)
+      .where(
+        and(
+          eq(workItems.kind, APPRENTISSAGE_KIND),
+          like(workItems.key, `%${suite}%`),
+        ),
+      );
     const { offrir, analyser } = passage();
-    await offrir();
+    expect(await offrir()).toBe(0);
     await analyser();
     expect(appels).toHaveLength(0);
     expect(await analysesDe(alice)).toHaveLength(1);
@@ -595,12 +612,20 @@ describe("4. aucun appel sortant autre que le modèle configuré", () => {
 
   test("plafond de l'instance atteint : rien n'est offert, une offre déjà faite attend", async () => {
     await oublierAnalyses();
-    const { offrir } = passage();
-    expect(await offrir()).toBe(1);
-    appels.length = 0;
+    await magasin.noterAnalyse({
+      threadId: fil.aliceAncienne,
+      userId: alice,
+      messagesPersonne: 3,
+      issue: "rien",
+      jetons: { entree: 0, caches: 0, sortie: 0 },
+    });
     const deja = await magasin.analysesDuJourInstance();
     const plafonne = passage({ ...config, analysesParInstance: deja });
     expect(await plafonne.offrir()).toBe(0);
+
+    // Offerte avant que le plafond soit atteint : elle attend, sans appel ni tentative perdue.
+    expect(await passage().offrir()).toBe(1);
+    appels.length = 0;
     await plafonne.analyser();
     expect(appels).toHaveLength(0);
     const [enAttente] = await database
@@ -613,6 +638,7 @@ describe("4. aucun appel sortant autre que le modèle configuré", () => {
         ),
       );
     expect(enAttente?.finishedAt ?? null).toBeNull();
+    expect(enAttente?.attempts).toBe(0);
   });
 
   test("instance coupée : rien n'est offert", async () => {
