@@ -232,14 +232,18 @@ describe("every curated entry is asked which credential it takes", () => {
   test("the catalogue's own entries decide it, whatever they are", async () => {
     expect(CATALOGUE.length).toBeGreaterThan(0);
     // Escouade : la recherche web est fermée par défaut ; elle est ouverte ici pour que chaque
-    // entrée soit jugée sur sa clé, et non refusée avant d'y arriver.
+    // entrée soit jugée sur sa clé, et non refusée avant d'y arriver. SearXNG aussi (#41).
     const before = process.env.OPENBOT_WEB_RESEARCH_VENDORS;
+    const searxngBefore = process.env.SEARXNG_URL;
     process.env.OPENBOT_WEB_RESEARCH_VENDORS = WEB_RESEARCH_VENDORS.join(",");
+    process.env.SEARXNG_URL = "http://searxng.test:8080";
     try {
       await everyEntryAsked();
     } finally {
       if (before === undefined) delete process.env.OPENBOT_WEB_RESEARCH_VENDORS;
       else process.env.OPENBOT_WEB_RESEARCH_VENDORS = before;
+      if (searxngBefore === undefined) delete process.env.SEARXNG_URL;
+      else process.env.SEARXNG_URL = searxngBefore;
     }
   });
 });

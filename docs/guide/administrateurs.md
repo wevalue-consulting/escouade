@@ -257,6 +257,33 @@ fois, quelles que soient ses règles ou celles de l'équipe ; seul « laisser l'
 est plus strict. Le registre inscrit chaque lecture et chaque écriture avec les identifiants touchés
 (message, événement, fichier, destinataires), jamais leur contenu.
 
+## Ouvrir la recherche sur le web
+
+**Disponible.** Un collègue IA cherche sur le web public par le SearXNG que le déploiement héberge :
+un métamoteur libre qui interroge, pour lui, les moteurs que l'exploitant a choisis. Seule la requête
+sort ; rien sur la personne ni sur le collègue IA. L'exploitant fait tourner SearXNG sur un réseau
+interne, sans port publié, et écrit son adresse dans `.env` :
+
+```bash
+SEARXNG_URL=http://searxng:8080
+```
+
+Puis **Administration → Applications**, ajout de **SearXNG** (sans adresse ni clé), et accordez son
+outil `web_search` sur la page du collègue IA (Veille, par exemple), avec une compétence de recherche
+comme `research-public-web`. Le collègue IA cherche avec cet outil, puis ouvre les pages retenues
+avec son navigateur et cite leurs adresses. Chaque recherche est inscrite au registre. Elle sert en
+conversation et dans une routine, pas dans un check-in, qui ne lit que les applications branchées par
+la personne elle-même. Sans
+`SEARXNG_URL`, SearXNG n'est pas proposé et un connecteur déjà ajouté est refusé à l'appel.
+
+La barre d'adresse de l'écran **Navigateur** cherche aussi dans ce SearXNG ; celle du navigateur d'un
+collègue IA, quand vous en prenez la main, cherche sur Qwant, car SearXNG n'est servi qu'à la
+barre de chaque personne. Tant que la politique réseau des collègues IA admet tout (le défaut), un
+collègue IA peut pourtant ouvrir SearXNG dans son navigateur. À fermer avant de poser `SEARXNG_URL` :
+par une politique réseau d'organisation en liste d'autorisation qui n'admet pas le réseau de SearXNG,
+ou par le correctif du contrôle de navigation (#63). Détail, ce qui part et les réglages attendus de l'instance (dont le
+journal d'accès coupé) : [Recherche sur le web public](../web-research.md).
+
 ## Ordinateur des collègues IA
 
 **Disponible.** `docker compose up -d agent-computer` démarre l'ordinateur partagé (navigateur,

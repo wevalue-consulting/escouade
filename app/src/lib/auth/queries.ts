@@ -28,6 +28,12 @@ export type AuthenticatedUser = {
    * `_authed` gate already makes brings it. Null when the server was built without one.
    */
   openbotVersion?: string | null;
+  /**
+   * Escouade : where the live screen's address bar sends words that are not an address, when this
+   * deployment runs its own SearXNG. Not the person's either; it rides here like `openbotVersion`.
+   * Null or absent sends them to the fallback in `lib/browser/address.ts`.
+   */
+  searchPage?: string | null;
 };
 
 /** Whether the gate holds: there is an onboarding to do and this person has not finished it. */
@@ -118,8 +124,13 @@ async function currentUser(): Promise<AuthenticatedUser | null> {
   const body = (await response.json()) as {
     user: AuthenticatedUser;
     version?: string | null;
+    searchPage?: string | null;
   };
-  return { ...body.user, openbotVersion: body.version ?? null };
+  return {
+    ...body.user,
+    openbotVersion: body.version ?? null,
+    searchPage: typeof body.searchPage === "string" ? body.searchPage : null,
+  };
 }
 
 export function currentUserQueryOptions() {

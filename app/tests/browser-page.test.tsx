@@ -40,6 +40,7 @@ import {
   OPEN_AND_RECORD,
 } from "@/components/browser/teach-steps";
 import { Toaster, toast } from "@/components/ui/toast";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import type { Recognition } from "@/lib/browser/narration";
 import { browserKeys } from "@/lib/browser/queries";
 import { queryClient } from "@/query-client";
@@ -125,6 +126,8 @@ let recordingSkills: RecordingSkills["skills"] = [];
 const skillsAsked: string[] = [];
 /** Learn now's refusal, in the server's sentence, while set. */
 let learnRefusal: string | null = null;
+/** Escouade : this deployment's SearXNG page, as /api/me gives it; null where it has none (#41). */
+let searchPage: string | null = null;
 
 /** A run of Learning over the person's recordings, made a minute after now. */
 function learningRun(
@@ -234,6 +237,7 @@ async function server(path: string, init?: RequestInit): Promise<Response> {
         role: "user",
         onboarding: null,
       },
+      searchPage,
     });
   if (path === "/api/settings/preferences") {
     if (method === "GET") {
@@ -457,6 +461,7 @@ beforeEach(() => {
   recordingSkills = [];
   skillsAsked.length = 0;
   learnRefusal = null;
+  searchPage = null;
   recordingRows = [];
   recordingsHeld = null;
   recordingsAsked = 0;
@@ -631,6 +636,40 @@ test("an empty tab shows a start page with one field to search or go to a site, 
   );
   // Sent, the field is cleared for the next place to go.
   expect((field as HTMLInputElement).value).toBe("");
+});
+
+test("with the deployment's own SearXNG, words typed on an empty tab's start page are looked up there too", async () => {
+  // Escouade (#41) : the start page goes where the address bar would, SearXNG included.
+  searchPage = "http://searxng:8080/search?q=";
+  state = {
+    ...screenState(),
+    tabs: [
+      { id: "tab-2", url: "about:blank", title: "about:blank", active: true },
+    ],
+  };
+  openAnswer = answerFor("screen");
+  const user = userEvent.setup({ document });
+  const view = draw(<BrowserPage />);
+  const field = await view.findByRole("textbox", {
+    name: "Search or go to a site",
+  });
+  await waitFor(() =>
+    expect(
+      queryClient.getQueryData(currentUserQueryOptions().queryKey),
+    ).toMatchObject({ searchPage }),
+  );
+  await user.type(field, "commande publique{Enter}");
+  await waitFor(() =>
+    expect(
+      writes.filter((write) => write.path === "/api/browser/navigate"),
+    ).toEqual([
+      {
+        path: "/api/browser/navigate",
+        method: "POST",
+        body: { url: "http://searxng:8080/search?q=commande%20publique" },
+      },
+    ]),
+  );
 });
 
 test("a tab with a page open shows the page and no start page", async () => {
@@ -1513,8 +1552,47 @@ test("on hosted OpenBot the page is the browser: its tabs, its address and its l
         path: "/api/browser/navigate",
         method: "POST",
         body: {
-          url: "https://www.google.com/search?q=how%20to%20file%20an%20expense%20report",
+          // Escouade : Qwant plutôt que Google quand le déploiement n'a pas de SearXNG (#41).
+          url: "https://www.qwant.com/?q=how%20to%20file%20an%20expense%20report",
         },
+      },
+    ]),
+  );
+});
+
+test("with the deployment's own SearXNG, words typed in the person's address bar are looked up there", async () => {
+  // Escouade (#41) : the person's own browser is the one whose network policy admits SearXNG's origin.
+  searchPage = "http://searxng:8080/search?q=";
+  state = screenState();
+  openAnswer = answerFor("screen");
+  const view = draw(<BrowserPage />);
+  await view.findByLabelText(SCREEN);
+  const user = userEvent.setup({ document });
+  const bar = view.getByRole("textbox", { name: "Address" });
+  // The page has read /api/me before the person types: the search page is what it gave.
+  await waitFor(() =>
+    expect(
+      queryClient.getQueryData(currentUserQueryOptions().queryKey),
+    ).toMatchObject({ searchPage }),
+  );
+  await user.clear(bar);
+  await user.type(bar, "marchés publics numérique{Enter}");
+  await user.type(bar, "service-public.fr{Enter}");
+  await waitFor(() =>
+    expect(
+      writes.filter((write) => write.path === "/api/browser/navigate"),
+    ).toEqual([
+      {
+        path: "/api/browser/navigate",
+        method: "POST",
+        body: {
+          url: "http://searxng:8080/search?q=march%C3%A9s%20publics%20num%C3%A9rique",
+        },
+      },
+      {
+        path: "/api/browser/navigate",
+        method: "POST",
+        body: { url: "https://service-public.fr" },
       },
     ]),
   );
