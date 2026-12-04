@@ -116,8 +116,9 @@ franchit le plafond : rien n'est contrôlé pendant le tour. De même, ne sont p
 d'un tour après une validation, le travail d'un sous-agent pour un tour en cours, la réponse d'un
 collègue IA interrogé par un relais quand elle revient dans la conversation, et l'avis qu'il n'a pas
 répondu. En revanche, le relais lui-même, qui lance le tour d'un autre collègue IA, est contrôlé :
-refusé, la personne en est prévenue dans sa conversation. Dans une messagerie, la personne lit la
-même phrase. Sans la variable, ou à `0`, il n'y a aucun plafond.
+refusé, la personne en est prévenue dans sa conversation. Dans Slack ou Teams, la personne lit la
+même phrase ; par SMS ou dans l'appli mobile, rien ne lui est encore renvoyé. Sans la variable, ou à
+`0`, il n'y a aucun plafond.
 
 **L'usage inconnu.** Une exécution dont les jetons ne sont pas mesurés est enregistrée « sans
 mesure » et compte zéro dans le budget. C'est le cas d'un collègue IA relié à un agent externe, qui
