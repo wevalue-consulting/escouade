@@ -514,12 +514,17 @@ for (const mutant of measured) {
       original.toString("utf8").replace(mutant.from, mutant.to),
     );
     const run = runSuites(mutant.suites);
+    const killed = run.failedTests > 0;
     results.push({
       n: mutant.n,
       name: mutant.name,
       group: mutant.group,
-      killed: run.failedTests > 0,
+      killed,
     });
+    // Au fil de l'eau : une série interrompue garde ce qu'elle a déjà mesuré.
+    console.log(
+      `${killed ? "tué    " : "SURVIT "} ${String(mutant.n).padStart(2)}. [${mutant.group}] ${mutant.name}`,
+    );
   } finally {
     restore();
     process.removeListener("SIGINT", restore);
@@ -530,11 +535,6 @@ for (const mutant of measured) {
   }
 }
 
-for (const { n, name, group, killed } of results) {
-  console.log(
-    `${killed ? "tué    " : "SURVIT "} ${String(n).padStart(2)}. [${group}] ${name}`,
-  );
-}
 const unmeasured = chosen.filter((mutant) => !measured.includes(mutant));
 for (const mutant of unmeasured) {
   console.log(

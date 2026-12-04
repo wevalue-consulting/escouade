@@ -30,7 +30,6 @@ server/tests/agent-handoff-endtoend.integration.test.ts: error TS2554: Expected 
 server/tests/agent-handoff-endtoend.integration.test.ts: error TS2769: No overload matches this call.
 server/tests/agent-handoff.integration.test.ts: error TS2554: Expected 2-3 arguments, but got 1.
 server/tests/agent-handoff.integration.test.ts: error TS2769: No overload matches this call.
-server/tests/agent-routes.test.ts: error TS2739: Type '{ list(receivedActor: AgentActor, hidden: boolean | undefined): Promise<AgentProfile[]>; get(receivedActor: AgentActor, id: string): Promise<...>; ... 6 more ...; softDelete(receivedActor: AgentActor, id: string): Promise<...>; }' is missing the following properties from type 'AgentProfileStore': issueCallbackToken, revokeCallbackToken, agentForCallbackToken
 server/tests/agent-routes.test.ts: error TS2769: No overload matches this call.
 server/tests/agent-routes.test.ts: error TS2769: No overload matches this call.
 server/tests/approvals-frontend.test.ts: error TS18048: 'message.toolCalls' is possibly 'undefined'.

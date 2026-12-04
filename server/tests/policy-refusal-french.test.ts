@@ -42,6 +42,8 @@ function context(overrides: Partial<PolicyContext>): PolicyContext {
     key: "",
     file: { path: "", name: "", extension: "" },
     mcp: { server: "", tool: "", effect: "read" },
+    // Une personne, comme tout contexte que la passerelle construit (voir computer-policy.test.ts).
+    initiator: { kind: "person", id: "" },
     ...overrides,
   };
 }

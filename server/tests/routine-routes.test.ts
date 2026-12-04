@@ -23,6 +23,7 @@ function summary(overrides: Partial<RoutineSummary> = {}): RoutineSummary {
     instruction: "Post the weather every weekday morning.",
     title: null,
     schedule: "Weekdays at 09:00",
+    scheduleFr: "Jours ouvrés à 09:00",
     timezone: "UTC",
     enabled: true,
     nextRunAt: new Date("2026-08-27T09:00:00.000Z"),
@@ -144,6 +145,8 @@ describe("GET /", () => {
           id: "routine-1",
           agentId: "agent-1",
           schedule: "Weekdays at 09:00",
+          // Escouade (#37) : la même fréquence en français, que l'interface choisit selon sa langue.
+          scheduleFr: "Jours ouvrés à 09:00",
           timezone: "UTC",
           instruction: "Post the weather every weekday morning.",
           title: null,

@@ -97,6 +97,19 @@ function fakeStore(
       calls.push(["externalHolder", id]);
       return { ownerRole: "admin", fromPackage: false };
     },
+    // Escouade : le faux magasin complet, pour que `server/tests` se vérifie sans ligne dans
+    // `typecheck-baseline.txt`. Aucune route testée ici ne s'en sert.
+    async issueCallbackToken(receivedActor, id) {
+      calls.push(["issueCallbackToken", receivedActor, id]);
+      return "callback-token";
+    },
+    async revokeCallbackToken(receivedActor, id) {
+      calls.push(["revokeCallbackToken", receivedActor, id]);
+    },
+    async agentForCallbackToken(hash) {
+      calls.push(["agentForCallbackToken", hash]);
+      return null;
+    },
   };
 
   return Object.assign(base, overrides, { calls });
