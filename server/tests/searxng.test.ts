@@ -402,6 +402,11 @@ describe("le transport", () => {
     const body = Object.fromEntries(new URLSearchParams(String(one.init.body)));
     expect(body.q).toBe("go g x en 3 marchés publics Yahoo! 2<3 site:gouv.fr");
     expect(body.language).toBe("fr");
+    // SearXNG coupe les mots avec le `\s` de Python, qui prend U+001C à U+001F et U+0085 pour des
+    // espaces, contrairement à celui de JavaScript : le préfixe qui suit l'un d'eux part aussi.
+    expect(plainQuery("x\u001c!go y")).toBe("x go y");
+    expect(plainQuery("x\u0085!!g y")).toBe("x g y");
+    expect(plainQuery("x\u001f:en <3 y")).toBe("x en 3 y");
     expect(plainQuery("  !!  ")).toBe("");
     // Rien d'autre que la syntaxe : une requête ordinaire part telle quelle.
     expect(plainQuery("rapport Cour des comptes 2026")).toBe(
@@ -430,6 +435,9 @@ describe("le transport", () => {
           { url: "http://localhost:3000/api/me", title: "piège 7" },
           { url: "http://searxng:8080/image_proxy?url=x", title: "piège 8" },
           { url: "http://[::1]:4100/", title: "piège 9" },
+          // Un nom à un seul mot, même avec un point au bout ou devant.
+          { url: "http://searxng.:8080/search?q=x", title: "piège 11" },
+          { url: "http://.searxng:8080/search?q=x", title: "piège 12" },
           // Un nom avec un point : seul le protocole l'écarte.
           { url: "javascript://exemple.test/%0Aalert(1)", title: "piège 10" },
           {

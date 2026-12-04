@@ -24,7 +24,7 @@ import type { EgressPolicy, EgressRule } from "../computer/policy-network";
  *
  * Escouade : plus le SearXNG du déploiement, quand `SEARXNG_URL` est posée. La barre d'adresse de ce navigateur y
  * envoie les mots qui ne sont pas une adresse (`searchPage` sur /api/me), et il tourne sur un réseau interne : son
- * origine seule, hôte et port, comme celles d'OpenBot, et rien de ce qui l'entoure.
+ * nom et les noms en dessous (règle de domaine), ou son adresse, sur son port seul, et rien de ce qui l'entoure.
  */
 export function personBrowserEgressPolicy(input: {
   /** The browser is a window on the person's own desktop. */

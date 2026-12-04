@@ -3,7 +3,7 @@
 /**
  * Mutants de la recherche par le SearXNG du déploiement (#41) : fermée sans `SEARXNG_URL` ; un seul
  * hôte, sans redirection ; aucune donnée d'identité, ni syntaxe de SearXNG qui choisirait les moteurs ;
- * un résultat piégé reste du contenu non fiable, sans adresse interne ni caractère invisible ; les
+ * un résultat piégé reste du contenu non fiable, sans adresse privée ni nom à un seul mot ni caractère invisible ; les
  * plafonds, la consigne au collègue IA, `/api/me`, la politique réseau du navigateur de la personne et
  * sa barre d'adresse, que seul ce navigateur tourne vers SearXNG.
  *
@@ -67,6 +67,10 @@ const PERSON_ROUTE = "SearXNG page|record, narrate, tabs, navigate";
 const PERSON_BAR = "SearXNG|the page is the browser";
 
 const one = (from: string, to: string) => [[from, to]] as const;
+
+/** Le refus d'un nom à un seul mot, dans `webAddress`, tel qu'il est écrit. */
+const SINGLE_WORD_CHECK =
+  'if (\n    !url.hostname.startsWith("[") &&\n    url.hostname.split(".").filter(Boolean).length < 2\n  )\n    return undefined;';
 
 const MUTANTS: Mutant[] = [
   // --- Fermée sans variable (exigé par #41).
@@ -212,6 +216,12 @@ const MUTANTS: Mutant[] = [
     suite: UNIT,
   },
   {
+    name: "syntaxe : un séparateur que seul Python prend pour un espace (U+001C, U+0085) cache `!go`",
+    file: TRANSPORT,
+    edits: one('.replace(/[\\p{Cc}\\p{Cf}\\p{Z}]+/gu, " ")', ""),
+    suite: UNIT,
+  },
+  {
     name: "syntaxe : la requête part sans passer par plainQuery",
     file: TRANSPORT,
     edits: one(
@@ -301,9 +311,15 @@ const MUTANTS: Mutant[] = [
   {
     name: "piège : une adresse à un seul mot (service interne) est gardée",
     file: TRANSPORT,
+    edits: one(SINGLE_WORD_CHECK, "if (false)\n    return undefined;"),
+    suite: UNIT,
+  },
+  {
+    name: "piège : un nom à un seul mot écrit avec un point au bout (`searxng.`) est gardé",
+    file: TRANSPORT,
     edits: one(
+      SINGLE_WORD_CHECK,
       'if (!url.hostname.startsWith("[") && !url.hostname.includes("."))\n    return undefined;',
-      "if (false)\n    return undefined;",
     ),
     suite: UNIT,
   },

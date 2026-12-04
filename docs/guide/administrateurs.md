@@ -252,8 +252,11 @@ la personne elle-même. Sans
 `SEARXNG_URL`, SearXNG n'est pas proposé et un connecteur déjà ajouté est refusé à l'appel.
 
 La barre d'adresse de l'écran **Navigateur** cherche aussi dans ce SearXNG ; celle du navigateur d'un
-collègue IA, quand vous en prenez la main, cherche sur Qwant, car SearXNG n'est ouvert qu'au
-navigateur de chaque personne. Détail, ce qui part et les réglages attendus de l'instance (dont le
+collègue IA, quand vous en prenez la main, cherche sur Qwant, car SearXNG n'est servi qu'à la
+barre de chaque personne. Tant que la politique réseau des collègues IA admet tout (le défaut), un
+collègue IA peut pourtant ouvrir SearXNG dans son navigateur. À fermer avant de poser `SEARXNG_URL` :
+par une politique réseau d'organisation en liste d'autorisation qui n'admet pas le réseau de SearXNG,
+ou par le correctif du contrôle de navigation (#63). Détail, ce qui part et les réglages attendus de l'instance (dont le
 journal d'accès coupé) : [Recherche sur le web public](../web-research.md).
 
 ## Ordinateur des collègues IA

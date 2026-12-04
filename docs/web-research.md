@@ -50,7 +50,10 @@ outil qui lirait une adresse donnée par le modèle.
   conversation, compte, jeton) ne part, ni aucun argument que le modèle ajouterait.
 - La syntaxe que SearXNG lit dans la requête est désarmée : en tête d'un mot, `!moteur` (même un
   moteur désactivé), `!!bang` (renvoi vers un site tiers), `?`, `:langue` et `<délai` perdent leur
-  préfixe. Une page lue par le collègue IA ne peut pas lui faire choisir les moteurs.
+  préfixe. SearXNG coupe les mots à tout espacement que Python reconnaît, dont des caractères de
+  contrôle (U+001C à U+001F, U+0085) : ceux-ci, et tout caractère de contrôle, de format ou
+  d'espacement, deviennent d'abord une espace ordinaire. Une page lue par le collègue IA ne peut pas
+  lui faire choisir les moteurs.
 - SearXNG transmet la requête aux moteurs qu'il interroge, depuis le déploiement. Les moteurs voient
   la requête et l'adresse IP du déploiement, jamais la personne.
 - Au plus 60 recherches de l'outil par minute et par processus serveur, pour ne pas faire bannir
@@ -61,9 +64,10 @@ outil qui lirait une adresse donnée par le modèle.
   passe par ce proxy, en clair si `SEARXNG_URL` est en http.
 
 **Contenu non fiable.** Les résultats sont des textes écrits par des tiers. Le serveur ne garde que les
-adresses http et https de l'internet public, sans identifiant (ni boucle locale, ni adresse privée, ni
-nom à un seul mot, ni métadonnées du nuage), retire les caractères de contrôle et les caractères
-invisibles ou de direction, coupe titres et extraits, et le collègue IA les reçoit dans l'enveloppe de contenu non fiable de tout connecteur, celle qui
+adresses http et https sans identifiant, et écarte la boucle locale, les adresses privées, les noms à
+un seul mot (même écrits avec un point au bout) et les métadonnées du nuage ; un nom interne à
+plusieurs mots (`*.svc.cluster.local`, `*.internal`) ne se reconnaît pas et passe. Il retire les
+caractères de contrôle et les caractères invisibles ou de direction, coupe titres et extraits, et le collègue IA les reçoit dans l'enveloppe de contenu non fiable de tout connecteur, celle qui
 empêche un texte trouvé sur le web de se faire passer pour une consigne.
 
 **Ce que l'instance SearXNG doit avoir.** `json` dans `search.formats` de son `settings.yml`, sans quoi
@@ -85,13 +89,15 @@ l'exploitant, hors de ce dépôt.
 que vers l'internet public sur les ports 80 et 443 : ajoutez l'adresse et le port de SearXNG à
 `networkPolicy.extraEgress` (serveur) et à `networkPolicy.computerExtraEgress` (postes, pour la barre
 d'adresse). Sans cela, la recherche échoue proprement et la barre tombe sur une page d'erreur.
+`computerExtraEgress` ouvre SearXNG à tous les postes, ceux des collègues IA compris : leur politique
+réseau d'organisation doit alors ne pas l'admettre (plus bas).
 
 **La barre d'adresse de l'écran Navigateur.** Des mots tapés qui ne sont pas une adresse y deviennent
 une recherche. Quand `SEARXNG_URL` est posée, cette recherche s'ouvre sur la page de résultats du
 SearXNG du déploiement. Ce navigateur, celui de la personne, tourne sur un poste du déploiement et
-ne sort que vers l'internet public et les adresses d'Escouade ; l'origine de SearXNG (son hôte et son
-port, rien d'autre sur son réseau) s'y ajoute. C'est cette politique réseau, et elle seule, qui lui
-ouvre SearXNG : la route de ce navigateur n'applique pas le contrôle de navigation des collègues IA,
+ne sort que vers l'internet public et les adresses d'Escouade ; le nom de SearXNG (et les noms en
+dessous, sur son port seulement ; rien d'autre sur son réseau) s'y ajoute. C'est cette politique
+réseau, et elle seule, qui lui ouvre SearXNG : la route de ce navigateur n'applique pas le contrôle de navigation des collègues IA,
 et un durcissement de ce contrôle ne la ferme pas. Le poste doit être sur le même réseau que
 SearXNG : c'est le cas dans l'image tout-en-un, où il tourne dans le conteneur du serveur.
 
@@ -101,9 +107,12 @@ européen, qui ne profile pas ses utilisateurs et répond en partie depuis son p
 Startpage, néerlandais, ne ferait que relayer la requête à Google.
 
 La barre du navigateur d'un collègue IA, quand une personne en prend la main, cherche toujours sur
-Qwant : ce navigateur sort sous la politique réseau du collègue IA, qui n'admet pas SearXNG, et ne
-doit pas l'admettre. Un collègue IA cherche par l'outil `web_search`, pas en ouvrant SearXNG dans son
-navigateur.
+Qwant : SearXNG n'est servi qu'à la barre de la personne. Un collègue IA cherche par l'outil
+`web_search`, pas en ouvrant SearXNG dans son navigateur. Rien ne l'en empêche pourtant tant que sa
+politique réseau admet tout, le défaut : le contrôle de navigation des collègues IA laisse passer un
+nom à un seul mot (#63), et il contournerait alors le budget de l'outil et la syntaxe désarmée. À fermer
+avant de poser `SEARXNG_URL` : par une politique réseau d'organisation en liste d'autorisation qui
+n'admet pas le réseau de SearXNG, ou par le correctif du contrôle de navigation (#63).
 
 ## Parallel, Exa et Firecrawl
 

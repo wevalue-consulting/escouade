@@ -91,7 +91,8 @@ export function searxngEndpoint(
  * null quand SearXNG est fermé. Les mots tapés s'y ajoutent, encodés.
  *
  * C'est le navigateur de la personne qui l'ouvre, sur un poste du déploiement : il atteint donc
- * l'adresse interne, et sa politique réseau admet cette origine seule (`personBrowserEgressPolicy`).
+ * l'adresse interne, et sa politique réseau admet ce nom, et les noms en dessous, sur ce port seul
+ * (`personBrowserEgressPolicy`).
  */
 export function searxngSearchPage(
   environment: Environment = process.env,

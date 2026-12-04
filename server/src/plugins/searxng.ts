@@ -25,8 +25,9 @@
  *
  * CE QUI REVIENT. Des titres, des adresses et des extraits écrits par des inconnus : du contenu non
  * fiable. Ce module n'en garde que quatre champs par résultat, en texte borné (sans caractères de
- * contrôle, ni caractères invisibles ou de direction), et seulement les adresses http et https de
- * l'internet public : ni adresse privée, ni nom à un seul mot, ni métadonnées du nuage. L'enveloppe « untrusted data » est posée ensuite, au même endroit que pour
+ * contrôle, ni caractères invisibles ou de direction), et seulement les adresses http et https, ni
+ * boucle locale, ni adresse privée, ni nom à un seul mot, ni métadonnées du nuage (un nom interne à
+ * plusieurs mots ne se reconnaît pas). L'enveloppe « untrusted data » est posée ensuite, au même endroit que pour
  * tout connecteur (`vendorAnswer` dans `./tools.ts`), qui neutralise aussi une balise fermante cachée
  * dans un titre. Le JSON rendu a la forme que l'app sait dessiner en cartes de sources
  * (`readResearchSources`).
@@ -156,9 +157,15 @@ function failure(message: string): McpCallResult {
  * tiers), `?`, `:langue` (remplace `language`) et `<délai`. Le mot reste, son préfixe part :
  * `!go marché` devient `go marché`. Les moteurs restent ceux de l'exploitant, jamais ceux qu'une page
  * lue par le collègue IA lui aurait soufflés.
+ *
+ * SearXNG coupe `q` en mots avec le `\s` de Python, qui prend aussi pour un espace U+001C à U+001F et
+ * U+0085, que le `\s` de JavaScript ignore : `marchés\u001c!go` y est deux mots, dont `!go`. Tout
+ * caractère de contrôle, de format ou d'espacement devient donc d'abord une espace ordinaire, et les
+ * préfixes sont cherchés après.
  */
 export function plainQuery(query: string): string {
   return query
+    .replace(/[\p{Cc}\p{Cf}\p{Z}]+/gu, " ")
     .replace(/(^|\s)[!?:<]+/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
@@ -180,10 +187,12 @@ function plain(value: unknown, max: number): string | undefined {
 }
 
 /**
- * L'adresse d'un résultat, seulement si c'est une page de l'internet public : ni `javascript:`, ni
+ * L'adresse d'un résultat, seulement si c'est une page http ou https : ni `javascript:`, ni
  * `data:`, ni `file:`, ni une adresse que le plancher du navigateur d'un collègue IA refuse
  * (`checkNavigationTarget` : boucle locale, adresses privées, métadonnées du nuage), ni un nom à un
- * seul mot (`http://searxng:8080/…`), qui désigne un service interne et jamais un site.
+ * seul mot (`http://searxng:8080/…`), qui désigne un service interne et jamais un site, même écrit
+ * avec un point final ou initial (`searxng.`). Un nom interne à plusieurs mots
+ * (`*.svc.cluster.local`, `*.internal`) n'est pas reconnu ici : rien ne le distingue d'un site.
  */
 function webAddress(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length > MAX_URL_CHARS)
@@ -196,7 +205,10 @@ function webAddress(value: unknown): string | undefined {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
   if (url.username || url.password) return undefined;
-  if (!url.hostname.startsWith("[") && !url.hostname.includes("."))
+  if (
+    !url.hostname.startsWith("[") &&
+    url.hostname.split(".").filter(Boolean).length < 2
+  )
     return undefined;
   if (!checkNavigationTarget(url.href).allowed) return undefined;
   return url.href;
