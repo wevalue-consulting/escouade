@@ -12,10 +12,10 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [01](01-equipe-de-collegues.md) | Une équipe de collègues IA : un chef d'équipe consulte des spécialistes | v1 |
 | [02](02-catalogue.md) | Catalogue de collègues IA préconfigurés | Pilote administration |
 | [03](03-premiere-connexion.md) | La première connexion | v1 |
-| [04](04-bac-a-sable.md) | Un bac à sable public | v1, à arbitrer |
+| [04](04-bac-a-sable.md) | Un bac à sable public | v1 |
 | [05](05-briques-publiques.md) | Grist sur l'instance, puis Docs | v1 (Grist), pilote (Docs) |
 | [06](06-evaluation-modeles.md) | Évaluer les modèles sur nos cas d'usage | Pilote administration |
 | [07](07-visuels.md) | Les visages des collègues IA | v1 |
 
-Statut de toutes : proposition de Yacine, à valider avec Félix. Une spec validée passe en
-« validée » dans son en-tête, puis ses issues entrent dans le Project.
+Toutes validées par Yacine le 4 décembre 2026. Une question ouverte se tranche avec la proposition
+de la spec, sauf avis contraire d'un mainteneur dans l'issue.

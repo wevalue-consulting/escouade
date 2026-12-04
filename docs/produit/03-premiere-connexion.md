@@ -3,7 +3,7 @@
 
 # Spec 03 · La première connexion
 
-Statut : proposition. Étape : v1. Lot : hors lot.
+Statut : validée (Yacine, 4 décembre 2026). Étape : v1. Lot : hors lot.
 
 ## Pourquoi
 

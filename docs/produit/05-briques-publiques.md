@@ -3,7 +3,7 @@
 
 # Spec 05 · Grist et La Suite numérique
 
-Statut : proposition. Étape : v1 pour Grist sur l'instance WeValue, pilote administration pour le
+Statut : validée (Yacine, 4 décembre 2026). Étape : v1 pour Grist sur l'instance WeValue, pilote administration pour le
 reste. Lot : briques publiques.
 
 ## Pourquoi
