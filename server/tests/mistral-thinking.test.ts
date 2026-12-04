@@ -14,7 +14,14 @@
  * - un collègue IA intégré, construit et lancé comme le fait le serveur ;
  * - les appels directs (titre, résumé vocal, routeur), qui lisent la réponse eux-mêmes.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { readFileSync } from "node:fs";
 import {
   type BuiltInAgentClassicConfig,
@@ -28,6 +35,7 @@ import {
   isChatCompletionsCall,
   normalizeChatCompletionsStream,
   withChatCompletionsNormalized,
+  withoutChatCompletionsNormalizer,
 } from "../src/chat-completions-content";
 import {
   chooseOpenAIApi,
@@ -75,14 +83,27 @@ const VARIABLES = [
 const saved = Object.fromEntries(
   VARIABLES.map((name) => [name, process.env[name]]),
 );
-const originalFetch = globalThis.fetch;
+/**
+ * Le `fetch` de ce fichier tel qu'il l'a trouvé, remis à la fin, et le `fetch` brut, sans normalisation, sur lequel
+ * chaque test part : les fichiers de test partagent un processus, et un fichier passé avant celui-ci a pu construire
+ * un collègue IA intégré, donc poser la normalisation.
+ */
+const foundFetch = globalThis.fetch;
+const originalFetch = withoutChatCompletionsNormalizer(foundFetch);
 let endpoint: OpenAICompatibleEndpoint | undefined;
 let uninstall: (() => void) | undefined;
+
+beforeEach(() => {
+  globalThis.fetch = originalFetch;
+});
+
+afterAll(() => {
+  globalThis.fetch = foundFetch;
+});
 
 afterEach(async () => {
   uninstall?.();
   uninstall = undefined;
-  // Un test qui casse ne laisse pas la normalisation posée sur les fichiers suivants.
   globalThis.fetch = originalFetch;
   for (const name of VARIABLES) {
     const value = saved[name];
@@ -230,7 +251,7 @@ describe("les blocs de Mistral, ramenés à la forme d'OpenAI", () => {
     ]);
   });
 
-  test("deux appels parallèles sur le même `index` gardent chacun le leur, et leurs suites les suivent", () => {
+  test("un nouvel appel sur le `index` d'un appel complet prend le suivant, et ses suites le suivent", () => {
     const normalize = chatCompletionNormalizer();
     const first = {
       choices: [
@@ -238,7 +259,7 @@ describe("les blocs de Mistral, ramenés à la forme d'OpenAI", () => {
           index: 0,
           delta: {
             tool_calls: [
-              { id: "a", index: 0, function: { name: "x", arguments: "{" } },
+              { id: "a", index: 0, function: { name: "x", arguments: "{}" } },
               { id: "b", index: 0, function: { name: "y", arguments: "{" } },
             ],
           },
@@ -442,6 +463,17 @@ describe("quelles requêtes sont normalisées", () => {
         method: "POST",
       }),
     ).toBe(elsewhere);
+    // Un faux `fetch` de test qui rend autre chose qu'une `Response` : rendu tel quel.
+    const plain = { ok: true, body: "pas une Response" };
+    const lenient = withChatCompletionsNormalized(
+      (async () => plain) as unknown as typeof fetch,
+      { OPENAI_BASE_URL: "https://api.eu.mistral.ai/v1" },
+    );
+    expect(
+      await lenient("https://api.eu.mistral.ai/v1/chat/completions", {
+        method: "POST",
+      }),
+    ).toBe(plain as unknown as Response);
   });
 
   test("posée deux fois, la normalisation ne s'empile pas, et se retire", () => {
@@ -600,9 +632,219 @@ describe("le client de l'AI SDK, comme le runtime le construit", () => {
   });
 });
 
+/** Un flux SSE écrit ici, chunk par chunk, avec sa fin `[DONE]`. */
+const sse = (...chunks: unknown[]) =>
+  `${chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("")}data: [DONE]\n\n`;
+
+/** Un chunk qui ne porte que des appels d'outil. */
+const toolChunk = (tool_calls: unknown[], finish: string | null = null) => ({
+  id: "chatcmpl-passerelle",
+  object: "chat.completion.chunk",
+  created: 1796384000,
+  model: "modele-passerelle",
+  choices: [{ index: 0, delta: { tool_calls }, finish_reason: finish }],
+});
+
+/** Le modèle du runtime sur un `fetch` qui répond `body`, avec ou sans la normalisation. */
+async function answeredWith(
+  body: string,
+  normalized: boolean,
+  contentType = "text/event-stream",
+) {
+  for (const name of VARIABLES) delete process.env[name];
+  process.env.OPENAI_BASE_URL = "https://passerelle.test/v1";
+  globalThis.fetch = (async () =>
+    new Response(body, {
+      headers: { "content-type": contentType },
+    })) as unknown as typeof fetch;
+  if (normalized) uninstall = installChatCompletionsNormalizer();
+  const parts = await streamed(runtimeModel());
+  return {
+    errors: parts.filter((part) => part.type === "error"),
+    text: textOf(parts),
+    calls: parts.flatMap((part): string[][] =>
+      part.type === "tool-call"
+        ? [[part.toolCallId, part.toolName, part.input]]
+        : [],
+    ),
+  };
+}
+
+describe("des appels d'outil que le SDK lit déjà bien ne changent pas", () => {
+  const cases: [string, string, string[][]][] = [
+    [
+      "OpenAI : deux appels parallèles, 0 puis 1, chacun avec ses suites",
+      sse(
+        toolChunk([
+          {
+            index: 0,
+            id: "call_a",
+            type: "function",
+            function: { name: "a", arguments: "" },
+          },
+        ]),
+        toolChunk([{ index: 0, function: { arguments: '{"q":' } }]),
+        toolChunk([{ index: 0, function: { arguments: "1}" } }]),
+        toolChunk([
+          {
+            index: 1,
+            id: "call_b",
+            type: "function",
+            function: { name: "b", arguments: "" },
+          },
+        ]),
+        toolChunk([{ index: 1, function: { arguments: "{}" } }], "tool_calls"),
+      ),
+      [
+        ["call_a", "a", '{"q":1}'],
+        ["call_b", "b", "{}"],
+      ],
+    ],
+    [
+      "une passerelle qui renvoie un `id` neuf à chaque suite",
+      sse(
+        toolChunk([
+          { index: 0, id: "x1", function: { name: "f", arguments: '{"a":' } },
+        ]),
+        toolChunk(
+          [{ index: 0, id: "x2", function: { arguments: "1}" } }],
+          "tool_calls",
+        ),
+      ),
+      [["x1", "f", '{"a":1}']],
+    ],
+    [
+      "une passerelle qui répète le nom et un `id` neuf sur une suite",
+      sse(
+        toolChunk([
+          { index: 0, id: "x1", function: { name: "f", arguments: '{"a":' } },
+        ]),
+        toolChunk(
+          [{ index: 0, id: "x2", function: { name: "f", arguments: "1}" } }],
+          "tool_calls",
+        ),
+      ),
+      [["x1", "f", '{"a":1}']],
+    ],
+    [
+      "le même `id` sur deux index : deux appels",
+      sse(
+        toolChunk([
+          { index: 0, id: "a", function: { name: "f", arguments: "{}" } },
+        ]),
+        toolChunk(
+          [{ index: 1, id: "a", function: { name: "g", arguments: "{}" } }],
+          "tool_calls",
+        ),
+      ),
+      [
+        ["a", "f", "{}"],
+        ["a", "g", "{}"],
+      ],
+    ],
+  ];
+
+  for (const [name, body, calls] of cases)
+    test.each([false, true])(
+      `${name} (normalisation posée : %p)`,
+      async (normalized) => {
+        const answer = await answeredWith(body, normalized);
+        expect(answer.errors).toEqual([]);
+        expect(answer.calls).toEqual(calls);
+      },
+    );
+
+  test("Mistral : deux appels complets sur le même index, que le SDK seul aurait collés en un", async () => {
+    const body = sse(
+      toolChunk([
+        { index: 0, id: "a", function: { name: "f", arguments: "{}" } },
+        { index: 0, id: "b", function: { name: "g", arguments: '{"x":1}' } },
+      ]),
+    );
+    expect((await answeredWith(body, false)).calls).toEqual([
+      ["a", "f", '{}{"x":1}'],
+    ]);
+    globalThis.fetch = originalFetch;
+    uninstall?.();
+    expect((await answeredWith(body, true)).calls).toEqual([
+      ["a", "f", "{}"],
+      ["b", "g", '{"x":1}'],
+    ]);
+  });
+
+  test("Mistral Small : du texte en chaîne, puis un appel d'outil, normalisation posée ou non", async () => {
+    const body = mistral("small-texte-puis-outil.sse").toString();
+    for (const normalized of [false, true]) {
+      globalThis.fetch = originalFetch;
+      uninstall?.();
+      const answer = await answeredWith(body, normalized);
+      expect(answer.errors).toEqual([]);
+      expect(answer.text).toBe("Je regarde la page.");
+      expect(answer.calls).toEqual([["Pq7rS9tU1", "computer_snapshot", "{}"]]);
+    }
+  });
+
+  test("un flux demandé mais étiqueté JSON est lu en flux", async () => {
+    const answer = await answeredWith(
+      mistral("large-raisonnement-texte.sse").toString(),
+      true,
+      "application/json",
+    );
+    expect(answer.errors).toEqual([]);
+    expect(answer.text).toBe(ANSWER);
+  });
+});
+
+describe("les fins de ligne du flux", () => {
+  const lf = mistral("large-raisonnement-texte.sse").toString();
+
+  test.each([
+    ["\r\n", "CRLF"],
+    ["\r", "CR seul"],
+  ])(
+    "%j (%s) : mêmes chunks qu'en LF, fins de ligne gardées",
+    async (ending) => {
+      const normalizedOf = async (text: string, size: number) =>
+        new TextDecoder().decode(
+          await bytesOf(
+            normalizeChatCompletionsStream(
+              chunked(new TextEncoder().encode(text), size),
+            ),
+          ),
+        );
+      const expected = await normalizedOf(lf, lf.length);
+      const other = lf.replaceAll("\n", ending);
+      for (const size of [1, 7, other.length]) {
+        const out = await normalizedOf(other, size);
+        expect(out).toBe(expected.replaceAll("\n", ending));
+      }
+    },
+  );
+
+  test("une ligne finie par un CR seul sort sans attendre la fin du flux", async () => {
+    let source!: ReadableStreamDefaultController<Uint8Array>;
+    const reader = normalizeChatCompletionsStream(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          source = controller;
+        },
+      }),
+    ).getReader();
+    source.enqueue(new TextEncoder().encode(`data: ${PRODUCTION_CHUNK}\r\r`));
+    const first = await reader.read();
+    expect(new TextDecoder().decode(first.value)).toStartWith(
+      'data: {"id":"f8f9…"',
+    );
+    expect(new TextDecoder().decode(first.value)).not.toContain("thinking");
+    source.close();
+    await reader.cancel();
+  });
+});
+
 /** Un tour d'un collègue IA intégré, construit et lancé comme le fait le serveur, avec un outil offert. */
-async function oneTurn(chatStream: string, normalized: boolean) {
-  mistralEndpoint({ chatStream }, normalized);
+async function oneTurn(chatStream: string) {
+  // Aucune pose explicite : construire un collègue IA intégré la pose (`builtInAgentConfiguration`).
+  mistralEndpoint({ chatStream }, false);
   process.env.BOT_MODEL = MISTRAL;
   const model: RuntimeModel = {
     provider: "openai",
@@ -652,24 +894,18 @@ async function oneTurn(chatStream: string, normalized: boolean) {
   };
 }
 
-describe("un collègue IA intégré sur Mistral Large en direct", () => {
-  test("sans la normalisation, le tour échoue : la panne de production", async () => {
-    const turn = await oneTurn(
-      "mistral-wire/large-raisonnement-texte.sse",
-      false,
-    );
-    expect(turn.answer).toBeUndefined();
-    expect(turn.failure).toContain("Type validation failed");
-    expect(turn.failure).toContain(
-      "Invalid input: expected string, received array",
-    );
+describe("un collègue IA intégré sur Mistral en direct", () => {
+  test("le construire pose la normalisation, une fois", async () => {
+    expect(globalThis.fetch).toBe(originalFetch);
+    await oneTurn("mistral-wire/small-texte.sse");
+    const installed = globalThis.fetch;
+    expect(installed).not.toBe(originalFetch);
+    await oneTurn("mistral-wire/small-texte.sse");
+    expect(globalThis.fetch).toBe(installed);
   });
 
   test("raisonnement puis texte : la personne lit la réponse, pas le raisonnement", async () => {
-    const turn = await oneTurn(
-      "mistral-wire/large-raisonnement-texte.sse",
-      true,
-    );
+    const turn = await oneTurn("mistral-wire/large-raisonnement-texte.sse");
     expect(turn.failure).toBeUndefined();
     expect(turn.requests).toEqual([
       {
@@ -682,16 +918,27 @@ describe("un collègue IA intégré sur Mistral Large en direct", () => {
   });
 
   test("raisonnement puis appel d'outil : l'appel arrive à l'application", async () => {
-    const turn = await oneTurn(
-      "mistral-wire/large-raisonnement-outil.sse",
-      true,
-    );
+    const turn = await oneTurn("mistral-wire/large-raisonnement-outil.sse");
     expect(turn.failure).toBeUndefined();
     expect(turn.last).toMatchObject({
       role: "assistant",
       toolCalls: [
         {
           id: "Xk9mPq2Lr",
+          function: { name: "computer_snapshot", arguments: "{}" },
+        },
+      ],
+    });
+  });
+
+  test("Mistral Small : du texte en chaîne, puis un appel d'outil", async () => {
+    const turn = await oneTurn("mistral-wire/small-texte-puis-outil.sse");
+    expect(turn.failure).toBeUndefined();
+    expect(turn.last).toMatchObject({
+      role: "assistant",
+      toolCalls: [
+        {
+          id: "Pq7rS9tU1",
           function: { name: "computer_snapshot", arguments: "{}" },
         },
       ],

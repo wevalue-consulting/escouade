@@ -1,7 +1,7 @@
-# Réponses de Mistral en direct (`/v1/chat/completions`)
-
 <!-- SPDX-License-Identifier: EUPL-1.2 -->
 <!-- Copyright (c) 2026 WeValue Consulting -->
+
+# Réponses de Mistral en direct (`/v1/chat/completions`)
 
 Ces fichiers rejouent ce que l'API de Mistral (`https://api.eu.mistral.ai/v1`) renvoie à un client
 compatible OpenAI, pour l'issue #52.
@@ -28,8 +28,14 @@ celle de production n'était disponible, et elle ne sert pas aux essais. Sources
 | `large-outils-paralleles.sse` | deux appels d'outil sur le même `index`, l'un avec `arguments` en objet |
 | `texte-seul-blocs.sse` | réponse en blocs `text` seulement, sans raisonnement, tableau vide à la fin |
 | `small-texte.sse` | `mistral-small-2603` sans raisonnement : `content` en chaîne, rien à changer |
+| `small-texte-puis-outil.sse` | `mistral-small-2603` : texte en chaîne, puis un appel d'outil avec son `index` |
 | `large-raisonnement-texte.json` | réponse hors flux : raisonnement puis texte |
 | `large-raisonnement-outil.json` | réponse hors flux : raisonnement puis appel d'outil, sans `type`, `arguments` en objet |
+
+Un fait observé en production le 2026-12-04 borne ces reconstitutions : `mistral-small-2603` appelle
+ses outils à travers le client de l'AI SDK sans normalisation. Ses appels d'outil en flux portent donc
+un `index`, comme ceux des fichiers ci-dessus ; les cas sans `index` ou sur un `index` réutilisé
+restent des précautions tirées du SDK de Mistral.
 
 Le jour où une clé d'essai existe, remplacer ces fichiers par des réponses enregistrées, comme
 `fixtures/openai-wire/`.

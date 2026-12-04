@@ -22,8 +22,10 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   commune à toutes les pages ne l'est pas).
 - **Mistral en direct** (`OPENAI_BASE_URL=https://api.eu.mistral.ai/v1`) : les modèles qui raisonnent
   (`mistral-large-4-0`) répondent de nouveau. Leurs blocs de raisonnement faisaient échouer tous les
-  tours ; ils sont retirés à l'arrivée, et la personne lit la réponse seule. Titres, résumé vocal,
-  routage, relecture des actions et choix des outils lisent aussi ces réponses (#52).
+  tours des collègues IA intégrés ; ils sont retirés à l'arrivée, et la personne lit la réponse
+  seule. Titres, résumé vocal, routage, relecture des actions et choix des outils lisent aussi ces
+  réponses. Les Bots externes (`agent-bot`, `agent-harness`, `agent-langgraph`) ne sont pas couverts
+  (#52).
 - **Documentation** : entièrement en français, au nom d'Escouade, schémas aux couleurs du site ;
   documentation d'OpenBot non retenue archivée dans `docs/amont-openbot/`.
 
