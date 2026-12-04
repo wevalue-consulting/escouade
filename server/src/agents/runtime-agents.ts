@@ -146,42 +146,44 @@ export function createRuntimeAgentLoader(
 }
 
 function selectActiveAgents(database: Database, actor: AgentActor) {
-  return database
-    .select({
-      id: agents.id,
-      name: agents.name,
-      type: agents.type,
-      configuration: agents.configuration,
-      title: agentProfiles.title,
-      roleDescription: agentProfiles.roleDescription,
-      // Qui le détient, pour la règle des adresses externes : voir `external-endpoint.ts`.
-      ownerUserId: agentProfiles.ownerUserId,
-      ownerIsAdmin: userRoles.role,
-      packageId: agents.packageId,
-    })
-    .from(agents)
-    .innerJoin(agentProfiles, eq(agentProfiles.agentId, agents.id))
-    // Le rôle comme le lit la garde des requêtes : administrateur dès qu'une ligne le dit.
-    .leftJoin(
-      userRoles,
-      and(
-        eq(userRoles.userId, agentProfiles.ownerUserId),
-        eq(userRoles.role, "admin"),
-      ),
-    )
-    .where(
-      and(
-        isNull(agentProfiles.deletedAt),
-        actor.role === "admin"
-          ? undefined
-          : or(
-              eq(agentProfiles.visibility, "public"),
-              eq(agentProfiles.ownerUserId, actor.id),
-              // The same Team Bot rule as the roster: see team-bots/access.ts.
-              teamBotAccess(actor.id, agentProfiles.agentId),
-            ),
-      ),
-    );
+  return (
+    database
+      .select({
+        id: agents.id,
+        name: agents.name,
+        type: agents.type,
+        configuration: agents.configuration,
+        title: agentProfiles.title,
+        roleDescription: agentProfiles.roleDescription,
+        // Qui le détient, pour la règle des adresses externes : voir `external-endpoint.ts`.
+        ownerUserId: agentProfiles.ownerUserId,
+        ownerIsAdmin: userRoles.role,
+        packageId: agents.packageId,
+      })
+      .from(agents)
+      .innerJoin(agentProfiles, eq(agentProfiles.agentId, agents.id))
+      // Le rôle comme le lit la garde des requêtes : administrateur dès qu'une ligne le dit.
+      .leftJoin(
+        userRoles,
+        and(
+          eq(userRoles.userId, agentProfiles.ownerUserId),
+          eq(userRoles.role, "admin"),
+        ),
+      )
+      .where(
+        and(
+          isNull(agentProfiles.deletedAt),
+          actor.role === "admin"
+            ? undefined
+            : or(
+                eq(agentProfiles.visibility, "public"),
+                eq(agentProfiles.ownerUserId, actor.id),
+                // The same Team Bot rule as the roster: see team-bots/access.ts.
+                teamBotAccess(actor.id, agentProfiles.agentId),
+              ),
+        ),
+      )
+  );
 }
 
 /**
