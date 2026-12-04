@@ -1,4 +1,5 @@
 import { declaredHarness } from "@openbot/shared/harnesses";
+import { productName } from "@openbot/shared/product-name";
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { AuditEventType, AuditStore } from "../audit";
@@ -174,7 +175,7 @@ export function parseAgentInput(
     if (!named)
       return {
         ok: false,
-        error: "OpenBot doesn't know that framework. Pick one from the list.",
+        error: `${productName()} doesn't know that framework. Pick one from the list.`,
       };
     if (endpoint) harness = named.id;
   }
@@ -728,7 +729,7 @@ export function createAgentRoutes(
   };
   /** Said where a deployment's computers cannot make one more. */
   const NO_ISOLATION =
-    "This OpenBot can't give a Bot a computer of its own, so it runs on yours.";
+    "This deployment can't give a Bot a computer of its own, so it runs on yours.";
 
   /*
    * Collègues IA à adresse externe : réservés aux administrateurs (voir `external-endpoint.ts`).

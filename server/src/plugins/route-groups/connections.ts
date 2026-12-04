@@ -1,3 +1,4 @@
+import { productName } from "@openbot/shared/product-name";
 import type { Context } from "hono";
 import { setCookie } from "hono/cookie";
 import type { AppVariables } from "../../auth/guards";
@@ -733,7 +734,7 @@ export function mountConnectionRoutes({
       if (kind === "unreadable") {
         return context.json(
           {
-            error: `OpenBot can't tell how ${row.title} connects, so no account was made. ${askAdminTo(`remove it under ${appsPage()} and add it again`)}.`,
+            error: `${productName()} can't tell how ${row.title} connects, so no account was made. ${askAdminTo(`remove it under ${appsPage()} and add it again`)}.`,
           },
           400,
         );
@@ -857,7 +858,7 @@ export function mountConnectionRoutes({
         if (confirmed.connected) return context.json(confirmed);
         return context.json(
           {
-            error: `OpenBot was told an account for ${row.title} is already connected, but found none when it checked. Nothing was connected. Press Connect again, or ask an admin if it keeps happening.`,
+            error: `${productName()} was told an account for ${row.title} is already connected, but found none when it checked. Nothing was connected. Press Connect again, or ask an admin if it keeps happening.`,
           },
           409,
         );
@@ -2030,8 +2031,8 @@ export function mountConnectionRoutes({
       return context.json(
         {
           error: freed
-            ? "The app started that authorization, but OpenBot couldn't record it, so nothing was connected. Press Authorize again. It's safe to start over."
-            : "The app started that authorization, but OpenBot couldn't record it, so nothing was connected. This attempt expires within fifteen minutes. You can start over after that.",
+            ? `The app started that authorization, but ${productName()} couldn't record it, so nothing was connected. Press Authorize again. It's safe to start over.`
+            : `The app started that authorization, but ${productName()} couldn't record it, so nothing was connected. This attempt expires within fifteen minutes. You can start over after that.`,
         },
         500,
       );
@@ -2390,8 +2391,7 @@ export function mountConnectionRoutes({
         }
         return context.json(
           {
-            error:
-              "OpenBot doesn't recognise you anymore, so nothing was recorded. Ask an admin to restore your access, then authorize again from the app's page.",
+            error: `${productName()} doesn't recognise you anymore, so nothing was recorded. Ask an admin to restore your access, then authorize again from the app's page.`,
           },
           403,
         );

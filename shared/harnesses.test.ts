@@ -144,12 +144,21 @@ test("reads a subtitle OpenBot wrote under earlier names the way it writes it no
   expect(withCurrentFrameworkNames("Errands. Powered by LangGraph.")).toBe(
     "Errands. Powered by LangChain.",
   );
+  // Escouade (#115) : la forme française que la fiche « Nouveau collègue IA » écrit suit aussi.
+  expect(
+    withCurrentFrameworkNames("Fonctionne avec LangChain (LangGraph)"),
+  ).toBe("Fonctionne avec LangChain");
+  expect(withCurrentFrameworkNames("Courses. Fonctionne avec LangGraph.")).toBe(
+    "Courses. Fonctionne avec LangChain.",
+  );
   // Already current, a Bot that runs here, or the person's own words: left as they are.
   for (const title of [
     langchain,
     "Everyday life. Powered by OpenBot.",
     "Everyday life.",
     "Errands. Powered by LangChain.",
+    "Fonctionne avec LangChain",
+    "Je préfère LangGraph pour la recherche.",
     "I like LangGraph for research.",
     "",
   ]) {

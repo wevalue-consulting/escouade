@@ -57,8 +57,18 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   figure aussi dans ses règles de validation et dans les notifications envoyées hors de l'interface
   (téléphone, SMS, Slack, Teams). Les étapes d'un collègue IA (« A ouvert la page », « Bloqué :
   Enregistrer un fichier »), l'indicateur « Réflexion… » et la raison d'un refus dans le rapport
-  d'activité sont en français. Un collègue IA créé avant garde le sous-titre « Powered by OpenBot » :
-  le modifier sur sa page.
+  d'activité sont en français.
+- **Suite de l'identité** (#115) :
+  - au démarrage, le sous-titre « Powered by OpenBot » d'un collègue IA créé avant #24 prend le nom
+    du produit, s'il est resté tel que le logiciel l'avait écrit. Un sous-titre réécrit par la
+    personne ne change pas ;
+  - les refus et erreurs d'outils que lit un collègue IA citent ce nom : navigation, application
+    partagée, nouvel essai, pièce jointe, mémoire, dossiers. Les erreurs du serveur affichées dans
+    l'interface le citent aussi : connexion d'une application, navigateur, collègues IA. Il est
+    enfin le `client_name` déclaré à un fournisseur OAuth ;
+  - « Rechercher sur le web » et « Lire des pages web » sont en français dans l'interface ;
+  - le sous-titre dit « Fonctionne avec » partout, et non plus « Fourni par » dans le paquet
+    `service-public`. Il suit aussi le renommage d'un framework.
 - **Navigateurs pris en charge** : Chrome et Edge 119, Firefox 121, Safari 17.4 au minimum (décision
   du 2026-12-04). Depuis #103, chaque conversation s'appuie sur `Promise.withResolvers()`,
   `toSorted()` et `toReversed()` ; la dictée exigeait déjà ces versions. **Exploitants** : vérifier

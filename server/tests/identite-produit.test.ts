@@ -15,11 +15,16 @@ import {
   setProductName,
 } from "@openbot/shared/product-name";
 import { frameworkOf } from "../src/agents/framework";
+import { ManagedAgentUnavailableError } from "../src/agents/profile-store";
+import { checkNavigationTarget } from "../src/computer/target";
 import {
   builtInAgentConfiguration,
   registeredAgentFromRow,
   standingRoleMessage,
 } from "../src/copilot";
+import { noFolders } from "../src/host-access/tools";
+import { MemoryUnavailableError } from "../src/memory/types";
+import { withReadRetries } from "../src/plugins/transient";
 import { pingText } from "../src/proactive/ping";
 import { loadTenantPackage } from "../src/tenant-package";
 
@@ -156,6 +161,41 @@ describe("l'identité d'un collègue IA", () => {
       },
     ]);
     expect(text).toEndWith("Start or hide it in Brigade.");
+  });
+
+  /*
+   * Escouade (#115) : les refus et les erreurs d'outils que le collègue IA lit, et qu'il peut répéter
+   * à la personne. Chacun est construit à l'appel : une phrase figée à l'import dirait Escouade ici.
+   */
+  test("reprend le nom de produit dans les refus et les erreurs d'outils", async () => {
+    setProductName("Brigade");
+    const said: string[] = [];
+    for (const address of [
+      "http://169.254.169.254/latest",
+      "http://10.0.0.5/",
+    ]) {
+      const verdict = checkNavigationTarget(address);
+      if (verdict.allowed) throw new Error(`${address} devait être refusée.`);
+      said.push(verdict.reason);
+    }
+    said.push(
+      new MemoryUnavailableError().message,
+      new ManagedAgentUnavailableError().message,
+      noFolders(),
+    );
+    const failure = Object.assign(new Error("The app is busy"), {
+      status: 503,
+    });
+    await withReadRetries(
+      async (): Promise<{ text: string; isError: boolean }> => {
+        throw failure;
+      },
+      async () => {},
+    ).catch(() => {});
+    said.push(failure.message);
+
+    expect(said.filter((text) => !text.includes("Brigade"))).toEqual([]);
+    expect(said.filter((text) => /OpenBot|Escouade/.test(text))).toEqual([]);
   });
 
   test("un nom vide garde le nom par défaut", () => {

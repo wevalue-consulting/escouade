@@ -287,7 +287,7 @@ function RestoringTranscript() {
  * It borrows the shimmer a running tool line uses, so "working on it" reads the same whether the
  * work is a tool call or a model that has not spoken yet.
  */
-function Thinking() {
+export function Thinking() {
   return (
     <p
       className="tool-line-running text-muted-foreground text-sm"

@@ -38,9 +38,17 @@ choisit sa tête (`avatar_seed: tete-01` à `tete-24`). Pour votre propre paquet
 Le nom du produit est `product_name` dans `brand.yaml` (Escouade par défaut). L'interface l'affiche,
 les collègues IA se présentent sous ce nom quand on leur demande qui ils sont, et leurs consignes le
 citent quand elles disent qui demande une validation. Les notifications envoyées hors
-de l'interface le citent aussi : téléphone, SMS, Slack et Teams. Un collègue IA créé avant la
-version qui a introduit ce nom (#24) garde le sous-titre « Powered by OpenBot » qu'il avait reçu :
-corrigez-le sur sa page si besoin.
+de l'interface le citent aussi : téléphone, SMS, Slack et Teams. Les refus et les erreurs que lit un
+collègue IA, les erreurs affichées dans l'interface et l'inscription auprès d'un fournisseur OAuth
+(`client_name`) le citent aussi.
+
+Un collègue IA créé avant la version qui a introduit ce nom (#24) avait reçu le sous-titre
+« Powered by OpenBot ». Au démarrage, ce sous-titre devient « Powered by » suivi du nom du produit,
+s'il est resté tel que le logiciel l'avait écrit. Un sous-titre que la personne a réécrit n'est pas
+touché. Rien ne change quand le produit s'appelle encore OpenBot.
+
+Les messages Slack et Teams demandent à la personne d'écrire à « l'application » du produit.
+Donnez donc à l'application Slack d'OpenTag le même nom que `product_name`.
 
 L'application s'installe aussi depuis le navigateur (manifeste et icône servis par le serveur,
 `app/public/`) : rien à distribuer sur les postes.

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
+import { productName } from "@openbot/shared/product-name";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { z } from "zod";
@@ -180,9 +181,10 @@ async function answer(
  * when in the personal edition (the one OpenBot Desktop runs) nobody but the person chooses a folder.
  */
 export function noFolders(): string {
+  const product = productName();
   return currentEdition() === "personal"
-    ? "This Bot has no folders it can read right now. Folder access ends when you stop OpenBot. To give it a folder, use Choose folder in Settings → Computer."
-    : "This Bot has no folders it can read right now. Folder access ends when OpenBot stops. An admin gives a Bot a folder with Choose folder in Admin → Computers.";
+    ? `This Bot has no folders it can read right now. Folder access ends when you stop ${product}. To give it a folder, use Choose folder in Settings → Computer.`
+    : `This Bot has no folders it can read right now. Folder access ends when ${product} stops. An admin gives a Bot a folder with Choose folder in Admin → Computers.`;
 }
 
 export function hostAccessTools(options: {

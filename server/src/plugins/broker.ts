@@ -27,6 +27,7 @@
 // every test and still fail at boot. The cycle is deliberate: passing `vendor` and `envVar` in
 // would scatter the vocabulary across every call site, which is what keeping `BROKERED_PROFILE` in
 // `access.ts` exists to prevent.
+import { productName } from "@openbot/shared/product-name";
 import { BROKERED_PROFILE, type BrokerProvider } from "./access";
 import type { AccountRef } from "./shared-accounts";
 
@@ -1049,8 +1050,8 @@ export class BrokerReturnUrlError extends BrokerRefusalError {
     const { vendor } = BROKERED_PROFILE[provider];
     super(
       address === "unbuilt"
-        ? "OpenBot has no address to bring you back to, so connecting didn't start. Nothing was asked of your account. Ask an admin to set OpenBot's address."
-        : "OpenBot's return address isn't a web address, so connecting didn't start. Nothing was asked of your account. Ask an admin to fix OpenBot's address.",
+        ? `${productName()} has no address to bring you back to, so connecting didn't start. Nothing was asked of your account. Ask an admin to set ${productName()}'s address.`
+        : `${productName()}'s return address isn't a web address, so connecting didn't start. Nothing was asked of your account. Ask an admin to fix ${productName()}'s address.`,
     );
     this.operatorMessage =
       address === "unbuilt"

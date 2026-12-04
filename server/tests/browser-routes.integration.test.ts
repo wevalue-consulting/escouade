@@ -106,7 +106,7 @@ const REAL_COMPUTER_PORT = 7815;
 const SHARED_COMPUTER_PORT = 7816;
 /** What the person is told when their browser cannot open for OpenBot's own setup. */
 const NOT_SET_UP =
-  "Your browser can't open right now. Ask an admin to check OpenBot's setup.";
+  "Your browser can't open right now. Ask an admin to check Escouade's setup.";
 /** The same, on a single-user OpenBot (OpenBot Desktop), where the person is the admin. */
 const NOT_SET_UP_SINGLE_USER =
   "Your browser can't open right now. Quit OpenBot, open it again, and try once more.";

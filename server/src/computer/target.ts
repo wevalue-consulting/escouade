@@ -13,6 +13,8 @@
  * of every action, which is where policy per Bot belongs; this is the floor that holds even without it.
  */
 
+import { productName } from "@openbot/shared/product-name";
+
 const ALLOWED_PROTOCOLS = new Set(["http:", "https:"]);
 
 /**
@@ -270,8 +272,7 @@ export function checkNavigationTarget(
   if (isNeverAllowedHostname(hostname)) {
     return {
       allowed: false,
-      reason:
-        "That address holds OpenBot's own cloud keys, so the Bot can never open it.",
+      reason: `That address holds ${productName()}'s own cloud keys, so the Bot can never open it.`,
     };
   }
 
@@ -289,8 +290,7 @@ export function checkNavigationTarget(
   ) {
     return {
       allowed: false,
-      reason:
-        "That address is inside OpenBot's own network, so the Bot can't open it.",
+      reason: `That address is inside ${productName()}'s own network, so the Bot can't open it.`,
     };
   }
 

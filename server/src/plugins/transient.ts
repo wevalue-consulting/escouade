@@ -12,6 +12,8 @@
  * called a read.
  */
 
+import { productName } from "@openbot/shared/product-name";
+
 /** How long to wait before each further try: twice, half a second and then a second and a half. */
 export const READ_RETRY_DELAYS_MS = [500, 1500] as const;
 
@@ -132,7 +134,7 @@ export function transientAnswer(answer: {
 function saysItWasTried(error: unknown, tries: number): unknown {
   if (error instanceof Error) {
     try {
-      error.message = `${error.message.trim().replace(/\.?$/, ".")} OpenBot tried it ${tries} times over a few seconds and it failed each time.`;
+      error.message = `${error.message.trim().replace(/\.?$/, ".")} ${productName()} tried it ${tries} times over a few seconds and it failed each time.`;
     } catch {
       // A message that cannot be written is given back as it was.
     }

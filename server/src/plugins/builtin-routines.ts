@@ -122,7 +122,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       "named by its instruction.",
       "",
       "To run one of your goals on a schedule, pass the goal's id, from `create_goal` or `list_goals`, as",
-      '`goalId`, and write the `instruction` as running it (`Run the goal "Track OpenBot releases"`). The',
+      '`goalId`, and write the `instruction` as running it (`Run the goal "Track supplier invoices"`). The',
       "routine is then the goal's: the goal repeats, so none of its runs completes it, and the Bot's page lists",
       "the two together. Leave `title` out unless the person named the routine.",
       "",

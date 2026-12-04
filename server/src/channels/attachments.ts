@@ -8,6 +8,7 @@ import {
   mediaTypeOf,
   namesNoFormat,
 } from "@openbot/shared/attachments";
+import { productName } from "@openbot/shared/product-name";
 import {
   and,
   eq,
@@ -847,7 +848,7 @@ export function createChannelAttachmentRoutes(
       const error =
         mimeType === "image/svg+xml"
           ? `'${name}' can't be attached. SVG files aren't accepted.`
-          : `'${name}' can't be attached. OpenBot can't read ${mimeType} images.`;
+          : `'${name}' can't be attached. ${productName()} can't read ${mimeType} images.`;
       return context.json({ error }, 415);
     }
 
@@ -859,7 +860,7 @@ export function createChannelAttachmentRoutes(
       }
       return context.json(
         {
-          error: `'${name}' isn't a file type OpenBot can read${describeType(mimeType)}.`,
+          error: `'${name}' isn't a file type ${productName()} can read${describeType(mimeType)}.`,
         },
         415,
       );

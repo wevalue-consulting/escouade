@@ -1,5 +1,5 @@
-import { appToolName } from "@openbot/shared/tool-name";
 import { t } from "@/lib/i18n";
+import { appToolName } from "@/lib/i18n/tool-words";
 
 /**
  * The actions an app's last refresh left out because no model could be offered their names.

@@ -108,7 +108,7 @@ agents:
   # Le collègue IA choisi à l'installation. La ligne disparaît tant qu'aucune adresse n'est écrite.
   - id: picked-harness
     name: ${PICKED_HARNESS_NAME:-Votre collègue IA}
-    title: Fourni par ${PICKED_HARNESS_NAME:-votre collègue IA}
+    title: Fonctionne avec ${PICKED_HARNESS_NAME:-votre collègue IA}
     role_description: Répond aux questions et fait le travail avec les outils qui lui sont accordés.
     avatar_seed: picked-harness
     type: ${PICKED_HARNESS_KIND:-remote-ag-ui}

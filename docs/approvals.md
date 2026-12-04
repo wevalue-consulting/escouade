@@ -79,10 +79,10 @@ Configuration recommandée pour une administration : **Demander à chaque fois**
 et la publication ; **L'agent le fait lui-même** pour le paiement et les paramètres de compte.
 
 L'agent n'est sollicité qu'une fois : un collègue IA exécuté par Escouade sait qu'Escouade demande
-avant ces actions, et n'affiche donc pas sa propre carte (`ASKING_GUIDANCE` dans `shared/bot-prompt.ts`).
+avant ces actions, et n'affiche donc pas sa propre carte (`askingGuidance()` dans `shared/bot-prompt.ts`).
 Un collègue IA externe est informé de même pour les outils fournis par Escouade, et doit demander
 lui-même avant qu'un de ses propres outils fasse quelque chose d'irréversible, car ceux-ci ne passent
-pas par cette politique (`BROUGHT_BOT_ASKING_GUIDANCE`).
+pas par cette politique (`broughtBotAskingGuidance()`).
 
 Une application peut aussi déclarer un outil destructif, quel que soit son nom : annotation
 `destructiveHint` d'un serveur MCP, par exemple. Escouade l'enregistre à l'inventaire des outils

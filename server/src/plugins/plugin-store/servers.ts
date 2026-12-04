@@ -1,3 +1,4 @@
+import { productName } from "@openbot/shared/product-name";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { recordAuditEvent } from "../../audit";
 import {
@@ -284,7 +285,7 @@ export function serverMethods(context: StoreContext) {
        */
       if (input.id === MEMORY_TOOLS_SERVER) {
         throw new CustomServerRefusedError(
-          `${input.id} is the name of OpenBot's own memory tools. Choose another.`,
+          `${input.id} is the name of ${productName()}'s own memory tools. Choose another.`,
         );
       }
 
@@ -305,7 +306,7 @@ export function serverMethods(context: StoreContext) {
       for (const [screen] of BROKERED_SCREEN_NAMES) {
         if (input.id === screen) {
           throw new CustomServerRefusedError(
-            `${screen} is the name of one of OpenBot's own screens, so a server added there could never be opened. Choose another.`,
+            `${screen} is the name of one of ${productName()}'s own screens, so a server added there could never be opened. Choose another.`,
           );
         }
       }
@@ -337,7 +338,7 @@ export function serverMethods(context: StoreContext) {
       for (const { idPrefix } of BROKERED_ID_PREFIXES) {
         if (input.id.startsWith(idPrefix)) {
           throw new CustomServerRefusedError(
-            `Names beginning ${idPrefix} are kept for the apps people connect through OpenBot, so ${input.id} can't be used for a server added by URL. Choose another.`,
+            `Names beginning ${idPrefix} are kept for the apps people connect through ${productName()}, so ${input.id} can't be used for a server added by URL. Choose another.`,
           );
         }
       }
