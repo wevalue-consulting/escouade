@@ -187,12 +187,13 @@ async function customFlow() {
   );
   return result;
 }
+// Escouade : aucun harnais tiers n'a plus d'image sur ce fork, il ne reste que l'agent qu'on fait déjà
+// tourner. L'étape du choix est sautée : on arrive directement sur l'adresse.
 async function connected(address = "https://agent.example.com/ag-ui") {
   const { view, user } = await customFlow();
-  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
-  await user.click(view.getByRole("button", { name: /LangChain/ }));
-  if (address)
-    await user.type(await view.findByLabelText("Agent address"), address);
+  const field = await view.findByLabelText("Agent address");
+  expect(view.queryByRole("button", { name: /LangChain/ })).toBeNull();
+  if (address) await user.type(field, address);
   return { view, user };
 }
 
@@ -251,19 +252,16 @@ test("unavailable hosting still permits the custom path", async () => {
     view.getByRole("button", { name: "Continue" }).hasAttribute("disabled"),
   ).toBe(false);
   await user.click(view.getByRole("button", { name: "Continue" }));
-  const framework = view.getByRole("button", { name: /LangChain/ });
-  expect(framework.hasAttribute("aria-pressed")).toBe(false);
-  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
-  await user.click(framework);
+  // Escouade : plus de liste de frameworks, l'adresse est demandée tout de suite.
   expect(await view.findByLabelText("Agent address")).toBeTruthy();
-  expect(view.getByText("LangChain")).toBeTruthy();
+  expect(view.queryByRole("button", { name: /LangChain/ })).toBeNull();
   await user.type(
     view.getByLabelText("Agent address"),
     "https://agent.example.test/ag-ui",
   );
   await user.click(view.getByRole("button", { name: "Create Bot" }));
   await waitFor(() => expect(creates).toHaveLength(1));
-  expect(creates[0]?.roleDescription).toBe("Connected from LangChain.");
+  expect(creates[0]?.roleDescription).toBe("Connected from AG-UI agent.");
 });
 
 test("Create fills in what was left blank, then hands over", async () => {
@@ -325,22 +323,16 @@ test("checks the connection then creates with its saved name and key", async () 
     name: "Expense Review",
     endpoint: "https://agent.example.com/ag-ui",
     auth: { header: "Authorization", value: "Bearer secret" },
-    // The framework picked from the list, by the name the list showed.
-    title: "Powered by LangChain",
-    // And by its id, so the Bot is told what runs it whatever its subtitle becomes.
-    harness: "langgraph",
   });
+  // Escouade : aucun framework n'a été choisi, donc aucun n'est déclaré ni écrit dans le sous-titre.
+  expect(creates[0]).not.toHaveProperty("harness");
+  expect(String(creates[0]?.title ?? "")).not.toContain("Powered by");
 });
 
 test("preserves every entry across back navigation and hosting switches", async () => {
   const { view, user } = await connected();
   await user.type(view.getByLabelText(/Key/), "Bearer secret");
-  await user.click(view.getByRole("button", { name: "Back" }));
-  expect(
-    view
-      .getByRole("button", { name: /LangChain/ })
-      .getAttribute("aria-pressed"),
-  ).toBeNull();
+  // Escouade : Retour depuis l'adresse ramène aux détails, l'étape du choix n'existant plus.
   await user.click(view.getByRole("button", { name: "Back" }));
   expect((view.getByLabelText("Name") as HTMLInputElement).value).toBe(
     "Expense Review",
@@ -353,14 +345,12 @@ test("preserves every entry across back navigation and hosting switches", async 
   await user.click(
     view.getByRole("button", { name: /^Connect a custom agent/ }),
   );
-  await user.click(view.getByRole("button", { name: /LangChain/ }));
-  expect((view.getByLabelText("Agent address") as HTMLInputElement).value).toBe(
-    "https://agent.example.com/ag-ui",
-  );
+  expect(
+    ((await view.findByLabelText("Agent address")) as HTMLInputElement).value,
+  ).toBe("https://agent.example.com/ag-ui");
   expect((view.getByLabelText(/Key/) as HTMLInputElement).value).toBe(
     "Bearer secret",
   );
-  await user.click(view.getByRole("button", { name: "Back" }));
   await user.click(view.getByRole("button", { name: "Back" }));
   await user.click(view.getByRole("button", { name: "Create Bot" }));
   await view.findByText("Expense Review is ready");
@@ -488,12 +478,12 @@ test("custom-agent selection validates the name before advancing", async () => {
     "Name is required.",
   );
   expect(document.activeElement).toBe(view.getByLabelText("Name"));
-  expect(view.queryByRole("button", { name: /LangChain/ })).toBeNull();
+  expect(view.queryByLabelText("Agent address")).toBeNull();
   await user.type(view.getByLabelText("Name"), "My Bot");
   await user.click(
     view.getByRole("button", { name: /^Connect a custom agent/ }),
   );
-  expect(await view.findByRole("button", { name: /LangChain/ })).toBeTruthy();
+  expect(await view.findByLabelText("Agent address")).toBeTruthy();
 });
 
 test("personal Bot creation hides team visibility and isolation controls and links to Business", async () => {
@@ -582,9 +572,23 @@ test("team: the sheet offers only the apps the person can give, ticked", async (
   expect(requested).not.toContain("/api/plugins");
 });
 
-test("the LangGraph harness is offered as LangChain, the name people know it by", async () => {
+// Escouade : les treize harnais tiers n'ont plus d'image depuis #21 ; le formulaire n'en propose aucun,
+// ni comme bouton, ni comme pastille au-dessus de l'adresse (celle de l'agent qu'on fait déjà tourner,
+// en anglais, n'apparaît plus non plus).
+test("Escouade : no third-party framework without an image is offered, and no framework chip", async () => {
   const { view } = await customFlow();
-  const framework = view.getByRole("button", { name: /^LangChain/ });
-  // LangChain's own name and a description that doesn't talk about graphs.
-  expect(framework.textContent).not.toMatch(/Graph/);
+  await view.findByLabelText("Agent address");
+  for (const name of [
+    "LangChain",
+    "Claude Agent SDK",
+    "Google ADK",
+    "Google Antigravity",
+    "CrewAI",
+    "LlamaIndex",
+    "Agno",
+    "An agent you already run",
+  ]) {
+    expect(view.queryByText(name)).toBeNull();
+  }
+  expect(view.container.textContent).not.toMatch(/Graph/);
 });

@@ -68,3 +68,65 @@ test("recent deliveries are listed, each by its kind and channel", async () => {
   expect(await view.findByText("Question")).toBeTruthy();
   expect(view.getByText(/^Push · Sent · /)).toBeTruthy();
 });
+
+// Escouade : sans application mobile ni canal configuré, ces deux sections n'ont rien à montrer ni à
+// faire ; elles disparaissent. Un appareil déjà inscrit, ou un envoi passé, les fait revenir.
+function servingNothing(devices: unknown[] = [], deliveries: unknown[] = []) {
+  requests.length = 0;
+  global.fetch = (async (input: RequestInfo | URL) => {
+    requests.push(`GET ${String(input)}`);
+    return Response.json({
+      bindings: [],
+      devices,
+      deliveries,
+      available: { slack: false, teams: false, sms: false, push: false },
+    });
+  }) as unknown as typeof fetch;
+}
+
+/** The answer has arrived and React has drawn what it draws with it. */
+async function answered() {
+  await waitFor(() => expect(requests.length).toBeGreaterThan(0));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+}
+
+test("Escouade : with no phone notifications and no device, Your devices is not shown", async () => {
+  servingNothing();
+  const view = draw(<NativeDevices />);
+  await answered();
+  expect(view.queryByText("Your devices")).toBeNull();
+  expect(view.container.textContent).toBe("");
+});
+
+test("Escouade : a device already registered stays listed, so it can be removed", async () => {
+  servingNothing([{ id: "d1", platform: "android", enabled: true }]);
+  const view = draw(<NativeDevices />);
+  expect(await view.findByText("Android")).toBeTruthy();
+  expect(view.getByRole("button", { name: "Remove" })).toBeTruthy();
+});
+
+test("Escouade : with no channel set up and nothing sent, Recent deliveries is not shown", async () => {
+  servingNothing();
+  const view = draw(<RecentDeliveries />);
+  await answered();
+  expect(view.queryByText("Recent deliveries")).toBeNull();
+  expect(view.container.textContent).toBe("");
+});
+
+test("Escouade : a past delivery keeps Recent deliveries, even with no channel left", async () => {
+  servingNothing(
+    [],
+    [
+      {
+        id: "y",
+        transport: "slack",
+        kind: "reply",
+        state: "delivered",
+        error: null,
+        createdAt: "2026-10-09T10:00:00Z",
+      },
+    ],
+  );
+  const view = draw(<RecentDeliveries />);
+  expect(await view.findByText("Progress")).toBeTruthy();
+});

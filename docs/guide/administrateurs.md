@@ -161,6 +161,24 @@ et chaque tentative est inscrite au registre (`bot.external_endpoint_refused`). 
 service, recréez-le à votre nom avec la même adresse et partagez-le. Voir le
 [guide du RSSI](rssi.md#ce-qui-sort-du-déploiement).
 
+Le formulaire demande directement l'adresse de l'agent et sa clé éventuelle. La liste des frameworks
+d'OpenBot (CrewAI, LangChain, Google ADK…) n'est plus proposée : Escouade ne livre aucun de leurs
+conteneurs.
+
+## Écrans masqués
+
+**Disponible.** Escouade ne montre pas les écrans d'OpenBot qui n'ont d'effet qu'avec l'application de
+bureau ou l'application mobile, qu'il ne livre pas :
+
+- **Réglages → Cet ordinateur** : une adresse tapée ou un ancien lien ramène aux réglages ;
+- **Administration → Ordinateurs → Dossiers de cet ordinateur** ;
+- **Réglages → Notifications → Vos appareils** et **Envois récents** : ils reviennent dès qu'un canal
+  est configuré (Slack, Microsoft Teams, SMS, ou notifications sur téléphone autorisées par
+  `OPENBOT_EXPO_PUSH`), ou pour montrer un appareil déjà inscrit, qu'on peut alors retirer, ou un envoi
+  passé.
+
+Les pages d'apprentissage ne sont pas concernées.
+
 ## Consulter le registre
 
 **Disponible.** **Administration → Registre** liste ce qui a été permis, refusé ou a échoué, avec pour chaque

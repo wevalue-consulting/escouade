@@ -71,6 +71,13 @@ export function NativeDevices() {
   const reach = useQuery(deliveryQueryOptions());
   const remove = useMutation(removePushDeviceMutationOptions(queryClient));
   const error = reach.error ?? remove.error;
+  /*
+   * Escouade : l'application mobile n'existe plus (#21) et les notifications sur téléphone sont
+   * fermées tant que l'exploitant ne les autorise pas (OPENBOT_EXPO_PUSH). Sans elles, la section
+   * n'invitait qu'à installer une application introuvable. Elle reste pour un appareil déjà inscrit,
+   * qu'on peut ainsi retirer.
+   */
+  if (!reach.data?.available.push && !reach.data?.devices.length) return null;
   return (
     <PageSection
       description={t(
@@ -129,6 +136,13 @@ export function NativeDevices() {
 /** What was sent to the person outside the web app, most recent first, with any failure. */
 export function RecentDeliveries() {
   const reach = useQuery(deliveryQueryOptions());
+  /*
+   * Escouade : sans aucun canal configuré (ni Slack, ni Teams, ni SMS, ni téléphone), rien ne peut
+   * partir ; « Où vont les nouvelles » le dit déjà. La section ne revient qu'avec un canal, ou pour
+   * montrer un envoi passé.
+   */
+  const anyChannel = Object.values(reach.data?.available ?? {}).some(Boolean);
+  if (!anyChannel && !reach.data?.deliveries.length) return null;
   return (
     <PageSection title={t("Envois récents", "Recent deliveries")}>
       {reach.error ? (
