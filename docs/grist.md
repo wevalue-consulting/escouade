@@ -333,28 +333,37 @@ Ce bac à sable a deux limites :
 - pour tourner dans un conteneur Docker sans privilège, ce gVisor a perdu les couches de protection
   qui demandent des privilèges, comme le dit le `Dockerfile` de Grist 1.7.23
   ([google/gvisor#4371](https://github.com/google/gvisor/issues/4371)).
-  Une formule qui en sortirait aurait les droits de l'utilisateur `grist` dans le conteneur : tous
-  les documents, la base d'accueil et ses clés d'API, les secrets de l'environnement de Grist ;
+  Une formule qui en sortirait aurait les droits de l'utilisateur `grist` dans le conteneur : lire
+  et modifier tous les documents et la base d'accueil (avec ses clés d'API), lire les secrets de
+  l'environnement de Grist, et joindre le réseau de Grist, dont rien ne filtre les sorties ;
 - c'est un fork de `release-20220309` (version relevée par la sonde), que l'image 1.7.23 reprend
-  encore : il ne suit pas les versions de gVisor publiées depuis avril 2022.
+  encore : il ne suit pas les versions de gVisor publiées après celle-là.
 
 Le risque premier est la formule : tout éditeur d'un document en écrit, et un document importé en
 apporte. Trois configurations restaient, comparées pour cette composition :
 
 | | **runc, gVisor de l'image** (retenue) | runc, `runsc` à jour dans le conteneur | runsc, bac à sable pyodide |
 |---|---|---|---|
-| Une formule malveillante veut lire les autres documents et les secrets | Elle doit sortir de ce gVisor : un noyau applicatif en Go qui intercepte chaque appel système, sans réseau ni fichiers du conteneur, mais ancien et privé de ses couches privilégiées. | Elle doit sortir d'un gVisor à jour, avec toutes ses couches. | Elle doit sortir de Pyodide dans V8 (WebAssembly ; le module `js` rend JavaScript joignable depuis Python) et des permissions de Deno (lecture et écriture retirées, pas de réseau). V8 et Deno sont ceux de l'image de Grist. |
+| Une formule malveillante veut lire les autres documents et les secrets | Elle doit sortir de ce gVisor : un noyau applicatif en Go qui intercepte chaque appel système, sans réseau ni fichiers du conteneur, mais ancien et privé de ses couches privilégiées. | Elle doit sortir d'un gVisor à jour ; ses couches de protection dépendent des privilèges donnés au conteneur, encore à établir. | Elle doit sortir de Pyodide dans V8 (WebAssembly ; le module `js` rend JavaScript joignable depuis Python) et des permissions de Deno (écriture retirée, lecture limitée au dossier d'import, pas de réseau). V8 et Deno sont ceux de l'image de Grist ; derrière eux, le même utilisateur `grist`. |
 | La même formule veut atteindre l'hôte | Puis l'isolement de Docker. | Puis l'isolement de Docker, avec les privilèges ajoutés pour `runsc`. | Puis un gVisor à jour. |
 | Un défaut de Grist ou de Node est exploité | Isolement de Docker seul : espaces de noms, seccomp par défaut, capacités réduites, `no-new-privileges`. | Isolement de Docker, avec plus de privilèges. | gVisor à jour. |
-| Coûts | gVisor de 2022, allégé. Node sans gVisor. | Une image dérivée de Grist, ou le `runsc` de l'hôte monté dans le conteneur, à suivre à chaque version ; des privilèges en plus pour le conteneur, que le `Dockerfile` de Grist ne nomme pas. | Grist dit le lancement par Deno encore peu essayé dans certains environnements, dont le bureau (compatibilité, pas sécurité) ; formules plus lentes ; `runsc` à installer sur chaque hôte. Ce n'est pas le bac à sable gVisor que demande la spec 05. |
+| Coûts | gVisor de 2022, allégé. Node sans gVisor. | Une image dérivée de Grist, ou le `runsc` de l'hôte monté dans le conteneur, à suivre à chaque version ; des privilèges en plus pour le conteneur, que le `Dockerfile` de Grist ne nomme pas. | Grist dit le lancement par Deno encore peu essayé dans certains environnements, dont le bureau (compatibilité, pas sécurité) ; `runsc` à installer sur chaque hôte. Ce n'est pas le bac à sable gVisor que demande la spec 05. |
 | Essai | Réussi (voir État). | Pas essayé. | Arrêté par le défaut du premier démarrage, commun à toutes ; pas repris. |
 
-La composition retient la première : c'est la configuration par défaut de l'image de Grist, le bac à
-sable gVisor que demande la spec 05, et la seule essayée avec succès. Ses limites sont écrites plus
-haut : un gVisor ancien et allégé devant les formules, l'isolement de Docker seul devant Node. La
-deuxième mettrait un gVisor complet et à jour devant les formules, au prix d'une image à suivre et
-de privilèges en plus : elle reste à décider et à essayer. Pour isoler Grist davantage, le RSSI peut
-lui dédier une machine ou une VM.
+La composition retient la première, pour trois raisons :
+
+- c'est le montage que Grist recommande, et pour lequel il livre son gVisor dans l'image ;
+- c'est le bac à sable gVisor que demande la spec 05 ;
+- c'est la seule configuration essayée avec succès.
+
+Ce montage ne vaut qu'avec `GRIST_SANDBOX_FLAVOR=gvisor`, que la composition écrit en dur : sans
+cette variable, l'image exécute les formules sans bac à sable.
+
+Ses limites sont écrites plus haut : un gVisor ancien et allégé devant les formules, l'isolement de
+Docker seul devant Node. La deuxième configuration pourrait mettre un gVisor à jour devant les
+formules, au prix d'une image à suivre et de privilèges en plus. Elle est remise à plus tard, sans
+essai, dans [#129](https://github.com/wevalue-consulting/escouade/issues/129). Pour isoler Grist
+davantage, le RSSI peut lui dédier une machine ou une VM.
 
 ## Clé de démarrage
 
@@ -407,10 +416,11 @@ l'accès au fournisseur.
   Grist s'arrête.
   - Processeur sans `XSAVE` : pas de solution sur cette machine.
   - `ptrace` refusé :
-    - Yama à `2`, ou profil seccomp plus strict que celui de Docker : la documentation de Grist
-      cite la capacité `SYS_PTRACE` ; l'essai la distingue avec `ESSAI_PTRACE=1` ;
-    - Yama à `3` : `ptrace` est fermé à tous jusqu'au redémarrage de la machine, et aucune capacité
-      ne le rouvre. Il faut une machine réglée à `0`, `1` ou `2`.
+    - profil seccomp qui refuse `ptrace` : la documentation de Grist cite la capacité
+      `SYS_PTRACE` ; l'essai la distingue avec `ESSAI_PTRACE=1` ;
+    - Yama à `2` ou `3` : il faut une machine réglée à `0` ou `1` (Prérequis). À `3`, `ptrace` est
+      fermé à tous jusqu'au redémarrage de la machine. À `2`, `SYS_PTRACE` n'est pas essayée, et
+      Grist lance gVisor sous un utilisateur sans capacité.
   - Conteneur placé sous `runsc` par un fichier de surcharge, ou runtime par défaut de Docker changé
     pour `runsc` : Grist n'écrit alors rien et n'est jamais prêt (voir
     [Pourquoi runc](#pourquoi-runc-et-pas-runsc)).

@@ -214,24 +214,30 @@ l'appelle pas encore : l'application Grist servie par Escouade arrive avec
   Grist, livré dans l'image, sans réseau ni fichiers du conteneur : une formule ne lit ni les autres
   documents, ni la base d'accueil, ni les secrets. Grist refuse de démarrer si ce bac à sable ne
   s'initialise pas. **Limites** : ce gVisor est un fork de 2022 (`release-20220309`), que l'image
-  1.7.23 reprend encore ; il ne suit pas les versions de gVisor publiées depuis avril 2022. Pour
+  1.7.23 reprend encore ; il ne suit pas les versions de gVisor publiées après celle-là. Pour
   tourner dans un conteneur ordinaire, il a perdu les couches de protection qui demandent des
-  privilèges, comme le dit le `Dockerfile` de Grist. Une formule qui en
-  sortirait aurait les droits de Grist dans le conteneur : tous les documents, la base d'accueil et
-  ses clés d'API, les secrets de l'environnement.
+  privilèges, comme le dit le `Dockerfile` de Grist. Une formule qui en sortirait aurait les droits
+  de Grist dans le conteneur : lire et modifier tous les documents et la base d'accueil (avec ses
+  clés d'API), lire les secrets de l'environnement, et joindre le réseau, dont rien ne filtre les
+  sorties.
 - **Grist lui-même sous runc, privilèges réduits** : toutes les capacités retirées sauf celles du
   démarrage (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID`), `no-new-privileges`, Grist sous
   un utilisateur sans privilège. Un défaut de Grist ou de Node exploité n'a donc que l'isolement de
   Docker entre lui et le noyau de l'hôte.
 - **Pourquoi pas runsc** : le gVisor de l'image ne démarre pas dans un autre gVisor (essai du
-  4/12/2026). La composition retient runc avec le bac à sable gVisor de Grist : c'est la
-  configuration par défaut de l'image, le bac à sable que demande la spec 05, et la seule essayée
-  avec succès. Ses coûts : un gVisor de 2022, allégé, devant les formules ; l'isolement de Docker
-  seul devant Node. Deux autres configurations sont comparées dans
-  [`docs/grist.md`](../grist.md#pourquoi-runc-et-pas-runsc) : un `runsc` à jour dans le conteneur
-  (gVisor complet devant les formules, mais une image à suivre et des privilèges en plus, pas
-  essayé), et runsc avec le bac à sable pyodide. Pour isoler Grist davantage, lui dédier une
-  machine ou une VM.
+  4/12/2026). La composition retient runc avec le bac à sable gVisor de Grist. C'est le montage que
+  Grist recommande, et pour lequel il livre son gVisor dans l'image ; il ne vaut qu'avec
+  `GRIST_SANDBOX_FLAVOR=gvisor`, écrit en dur, car sans cette variable l'image exécute les formules
+  sans bac à sable. C'est aussi le bac à sable que demande la spec 05, et la seule configuration
+  essayée avec succès. Ses coûts : un gVisor de 2022, allégé, devant les formules ; l'isolement de
+  Docker seul devant Node. Deux autres configurations sont comparées dans
+  [`docs/grist.md`](../grist.md#pourquoi-runc-et-pas-runsc) :
+  - un `runsc` à jour dans le conteneur : un gVisor à jour devant les formules, mais une image à
+    suivre et des privilèges en plus. Elle n'est pas essayée, et elle est remise à plus tard
+    ([#129](https://github.com/wevalue-consulting/escouade/issues/129)) ;
+  - runsc avec le bac à sable pyodide.
+
+  Pour isoler Grist davantage, lui dédier une machine ou une VM.
 - **Écrit en dur** dans `docker/grist/compose.yaml`, qu'aucun réglage du `.env` ni de la base de
   Grist ne change (vérifié par `tests/grist-compose.test.ts`) : le bac à sable gVisor, le runtime
   `runc` et ses privilèges réduits, la connexion par OIDC. Seul un autre fichier de composition le peut
@@ -383,7 +389,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     journal contient `gvisor check ok` ; pas de `COMPOSE_FILE` dans `.env`, pas de
     `compose.override.yaml` hors dépannage ;
   - `GRIST_ECOUTE` sur `127.0.0.1`, ou sur une adresse que seul le proxy TLS joint : sinon le proxy,
-    qui ferme `/boot` et l'en-tête `X-Boot-Key`, peut être contourné ;
+    qui ferme `/boot` et l'en-tête `X-Boot-Key`, peut être contourné. `docker compose port grist
+    8484` rend `127.0.0.1:8484` par défaut ;
   - `<GRIST_URL>/boot` refusé par le proxy (404) ; une requête avec l'en-tête `X-Boot-Key` dont la
     réponse ne contient pas `invalid Boot key` (le code 401 seul ne prouve rien) ; aucune ligne
     `BOOT KEY` dans le journal depuis le dernier démarrage ;
@@ -392,7 +399,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   - la destination S3 des sauvegardes, les droits de sa clé (sans suppression), le versionnage du
     bucket et sa règle de cycle de vie ;
   - une archive de moins de 24 heures, et qui lit le journal de la tâche cron : rien d'autre ne
-    signale une sauvegarde manquée.
+    signale une sauvegarde manquée. Les archives se listent par
+    `docker compose exec grist python3 /opt/escouade/grist.py lister` (volume local) et
+    `docker compose run --rm sauvegarde lister` (S3).
 
 ## L'apprentissage automatique
 
