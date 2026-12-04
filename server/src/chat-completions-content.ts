@@ -23,7 +23,8 @@
  *   Chat Completions : la personne voit la réponse, pas le raisonnement, comme derrière OpenRouter.
  *   Les autres blocs (`reference`, `image_url`…) sont retirés aussi : rien ne les lirait ;
  * - un appel d'outil reçoit ce que le schéma d'OpenAI exige : un `index` en flux (le SDK de Mistral le
- *   rend facultatif), un `type` hors flux, des `arguments` en chaîne. Un nouvel appel arrivé sur
+ *   rend facultatif), un `type` hors flux, des `arguments` en chaîne. Un nouvel appel (un nom, un `id`
+ *   jamais vu sous cet `index`, des `arguments` qui ouvrent un objet ou un autre nom) arrivé sur
  *   l'`index` d'un appel déjà complet reçoit le suivant libre ; tout le reste garde son `index` (voir
  *   {@link streamedToolCall}).
  *
@@ -281,6 +282,8 @@ export function normalizeChatCompletionsStream(
   let pending = "";
   /** Jusqu'où `pending` a déjà été parcouru sans fin de ligne : une longue ligne n'est lue qu'une fois. */
   let scanned = 0;
+  /** Si `pending` finit par un `\r` retenu, que le paquet suivant peut compléter en `\r\n`. */
+  let held = false;
 
   const rewrite = (line: string): string => {
     if (!line.startsWith("data:")) return line;
@@ -300,11 +303,15 @@ export function normalizeChatCompletionsStream(
     let out = "";
     let start = 0;
     let at = scanned;
+    held = false;
     for (; at < pending.length; at += 1) {
       const char = pending[at];
       if (char !== "\n" && char !== "\r") continue;
       // Un `\r` en fin de paquet est peut-être la moitié d'un `\r\n` : il attend le paquet suivant.
-      if (char === "\r" && at === pending.length - 1 && !final) break;
+      if (char === "\r" && at === pending.length - 1 && !final) {
+        held = true;
+        break;
+      }
       const end = char === "\r" && pending[at + 1] === "\n" ? at + 2 : at + 1;
       out += rewrite(pending.slice(start, at)) + pending.slice(at, end);
       start = end;
@@ -323,7 +330,12 @@ export function normalizeChatCompletionsStream(
   return body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
       transform(bytes, controller) {
-        pending += decoder.decode(bytes, { stream: true });
+        const text = decoder.decode(bytes, { stream: true });
+        pending += text;
+        // Un paquet sans fin de ligne n'achève aucune ligne, sauf un `\r` retenu : `pending` n'est
+        // pas relu. Lire, à chaque paquet, une chaîne construite par `+=` la recopie en entier : une
+        // longue ligne reçue en petits paquets coûtait le carré de sa longueur.
+        if (!held && !/[\r\n]/.test(text)) return;
         const out = complete(false);
         if (out) controller.enqueue(encoder.encode(out));
       },
