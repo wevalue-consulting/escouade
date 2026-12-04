@@ -123,7 +123,7 @@ export function matchingChannels(
  * recency order inside each group is whatever arrived.
  */
 export function pinnedFirst(channels: ChannelSummary[]): ChannelSummary[] {
-  return [...channels].sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  return channels.toSorted((a, b) => Number(b.pinned) - Number(a.pinned));
 }
 
 /**
