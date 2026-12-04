@@ -121,23 +121,23 @@ const MUTANTS: Mutant[] = [
   // Les clients natifs de Bun.
   {
     name: "new Bun.SQL ne juge plus ses hôtes",
-    from: "        judgeSql(args),\n        newTarget,",
+    from: '        judgeSql("Bun.SQL", args),\n        newTarget,',
     to: "        args,\n        newTarget,",
   },
   {
     name: "new Bun.SQL passe ses arguments d'origine : le code natif relit l'hôte",
-    from: "        judgeSql(args),\n        newTarget,",
-    to: "        (judgeSql(args), args),\n        newTarget,",
+    from: '        judgeSql("Bun.SQL", args),\n        newTarget,',
+    to: '        (judgeSql("Bun.SQL", args), args),\n        newTarget,',
   },
   {
     name: "Bun.SQL sans new ne juge plus ses hôtes",
-    from: "Reflect.apply(target, self, judgeSql(args)),",
+    from: 'Reflect.apply(target, self, judgeSql("Bun.SQL", args)),',
     to: "Reflect.apply(target, self, args),",
   },
   {
     name: "Bun.SQL sans new passe ses arguments d'origine : le code natif relit l'hôte",
-    from: "Reflect.apply(target, self, judgeSql(args)),",
-    to: "(judgeSql(args), Reflect.apply(target, self, args)),",
+    from: 'Reflect.apply(target, self, judgeSql("Bun.SQL", args)),',
+    to: '(judgeSql("Bun.SQL", args), Reflect.apply(target, self, args)),',
   },
   {
     name: "Bun.SQL passe une URL telle quelle : Bun lit son hostname redéfini",
@@ -145,7 +145,7 @@ const MUTANTS: Mutant[] = [
     to: "    if (argument instanceof URL) return argument;",
   },
   {
-    name: "Bun.SQL lit une URL par son hostname, que Bun relit",
+    name: "une URL est passée telle quelle, en options comme en premier argument : Bun lit son hostname redéfini",
     from: "  if (value instanceof URL) return new URL(URL.prototype.toString.call(value));",
     to: "  if (value instanceof URL) return value;",
   },
@@ -219,6 +219,26 @@ const MUTANTS: Mutant[] = [
     name: "les méthodes de Bun.sql (unsafe…) ne jugent plus les variables",
     from: "    return (...args: unknown[]) => {\n      judgeDefaultSql();\n",
     to: "    return (...args: unknown[]) => {\n",
+  },
+  {
+    name: "Bun.sql ne juge plus les variables à la lecture d'une propriété (options…)",
+    from: "  get(target, key) {\n    judgeDefaultSql();\n",
+    to: "  get(target, key) {\n",
+  },
+  {
+    name: "Bun.sql ne juge pas la lecture d'une clé symbole (Symbol.asyncDispose)",
+    from: "  get(target, key) {\n    judgeDefaultSql();\n",
+    to: '  get(target, key) {\n    if (typeof key !== "string") return Reflect.get(target, key);\n    judgeDefaultSql();\n',
+  },
+  {
+    name: "new Bun.sql crée un client sans être jugé",
+    from: '      judgeSql("Bun.sql", args.slice(0, 1)),\n',
+    to: "      args,\n",
+  },
+  {
+    name: "new Bun.sql juge aussi son second argument, que Bun ne lit pas",
+    from: '      judgeSql("Bun.sql", args.slice(0, 1)),\n',
+    to: '      judgeSql("Bun.sql", args),\n',
   },
   {
     name: "Bun.postgres reste l'instance d'origine",

@@ -17,13 +17,15 @@
  *   les résolutions seules de `node:dns` à rappel (`resolve*`, `reverse`, `lookupService`) ;
  * - par une promesse rejetée : `fetch` (et celui d'`undici`), `Bun.connect`, `dns.promises.lookup`
  *   et les résolutions seules de `dns.promises`, `Bun.dns` (sauf `prefetch`), `Bun.udpSocket`
- *   connecté, `Bun.write` vers S3, les méthodes de `Bun.WebView` ;
+ *   connecté, `Bun.write` vers S3, les méthodes de `Bun.WebView`, un `Bun.$.Shell` lancé par
+ *   `await`, `text()`, `json()`… ;
  * - levée sur-le-champ : `WebSocket`, `ws`, `fetch.preconnect`, l'envoi par `Bun.udpSocket`,
- *   `Bun.dns.prefetch`, `Bun.SQL` et `Bun.sql`, les clients S3 et Redis, `Bun.file` vers S3,
- *   `ShadowRealm`, les sous-processus, l'écriture d'une variable de proxy par `process.env`. Une
- *   vraie erreur réseau arriverait par un événement sur un `WebSocket`, et un serveur qui ne
- *   rattrape pas la levée tombe. La tentative est notée avant la levée : le test échoue alors aussi,
- *   et nomme d'abord la destination, au démarrage comme pendant la conversation.
+ *   `Bun.dns.prefetch`, `Bun.SQL` et `Bun.sql` (lecture d'une propriété comprise), les clients S3
+ *   et Redis, `Bun.file` vers S3, `ShadowRealm`, les sous-processus (un `Bun.$.Shell` par `run`),
+ *   l'écriture d'une variable de proxy par `process.env`. Une vraie erreur réseau arriverait par
+ *   un événement sur un `WebSocket`, et un serveur qui ne rattrape pas la levée tombe. La tentative
+ *   est notée avant la levée : le test échoue alors aussi, et nomme d'abord la destination, au
+ *   démarrage comme pendant la conversation.
  * `EgressRefused` porte le nom de la garde qui refuse (`api`). `egress-sonde.ts` dit, pour chaque
  * voie, la forme attendue et les gardes qui peuvent refuser, et `egress-recorder.test.ts` vérifie les
  * deux : une garde doublée par une autre, plus bas, ne passe pas inaperçue.
@@ -906,11 +908,11 @@ function sqlHosts(args: unknown[]): string[] | null {
   hosts.push(...sqlHostsFromEnvironment());
   return hosts;
 }
-/** Juge les hôtes d'une création de `Bun.SQL` ; rend les arguments copiés à passer au code natif. */
-function judgeSql(args: unknown[]): unknown[] {
+/** Juge les hôtes d'une création de client SQL ; rend les arguments copiés à passer au code natif. */
+function judgeSql(api: string, args: unknown[]): unknown[] {
   const copies = copySqlArguments(args);
   const hosts = sqlHosts(copies);
-  if (hosts) judgeAll("Bun.SQL", hosts);
+  if (hosts) judgeAll(api, hosts);
   return copies;
 }
 const originalSql = Bun.SQL as unknown as Callable;
@@ -918,22 +920,30 @@ replace(
   Bun,
   "SQL",
   new Proxy(originalSql, {
-    apply: (target, self, args) => Reflect.apply(target, self, judgeSql(args)),
+    apply: (target, self, args) =>
+      Reflect.apply(target, self, judgeSql("Bun.SQL", args)),
     construct: (target, args, newTarget) =>
       Reflect.construct(
         target as unknown as new (
           ...a: unknown[]
         ) => object,
-        judgeSql(args),
+        judgeSql("Bun.SQL", args),
         newTarget,
       ),
   }),
 );
 /*
- * `Bun.sql`, l'instance par défaut, est le même objet que `Bun.postgres`. Elle lit ses variables à
- * sa première requête, pas avant : changer `DATABASE_URL` après l'avoir lue la fait partir vers la
- * nouvelle adresse (mesuré sous Linux). Ses appels et ses méthodes (`unsafe`, `begin`, `reserve`…)
- * jugent donc les variables à chaque fois. Les deux noms sont remplacés.
+ * `Bun.sql` est le même objet que `Bun.postgres`. Son instance par défaut se crée, et lit alors ses
+ * variables, au premier usage (source de Bun 1.4.3) : un appel, une méthode (`unsafe`, `begin`,
+ * `reserve`…), ou la lecture d'`options` ou de `Symbol.asyncDispose`. Lire `Bun.sql` seul ne la
+ * crée pas : changer `DATABASE_URL` ensuite la fait partir vers la nouvelle adresse (mesuré sous
+ * Linux). Les variables sont donc jugées à chaque appel et à chaque lecture d'une propriété, quelle
+ * qu'en soit la clé, avant que Bun ne la crée ; une méthode lue les juge encore à son appel.
+ *
+ * `new Bun.sql(adresse)` crée un autre client, d'après son seul premier argument (`SQL(strings)`
+ * dans le source). Il est jugé comme `Bun.SQL`, sur ce seul argument : juger aussi le second
+ * laisserait passer `new Bun.sql(adresse, { adapter: "sqlite" })`, que Bun ne lit pas comme SQLite.
+ * Les deux noms sont remplacés.
  */
 const judgeDefaultSql = () => judgeAll("Bun.sql", sqlHostsFromEnvironment());
 const guardedSql = new Proxy(Bun.sql as unknown as Callable, {
@@ -941,9 +951,18 @@ const guardedSql = new Proxy(Bun.sql as unknown as Callable, {
     judgeDefaultSql();
     return Reflect.apply(target, self, args);
   },
+  construct: (target, args, newTarget) =>
+    Reflect.construct(
+      target as unknown as new (
+        ...a: unknown[]
+      ) => object,
+      judgeSql("Bun.sql", args.slice(0, 1)),
+      newTarget,
+    ),
   get(target, key) {
+    judgeDefaultSql();
     const value = Reflect.get(target, key);
-    if (typeof key !== "string" || typeof value !== "function") return value;
+    if (typeof value !== "function") return value;
     return (...args: unknown[]) => {
       judgeDefaultSql();
       return Reflect.apply(value, target, args);
@@ -1016,7 +1035,9 @@ replace(Bun, "write", function write(this: unknown, ...args: unknown[]) {
  * méthodes, si : chacune, sauf `close`, est notée et refusée (promesse rejetée). Une page, même
  * locale, charge ce qu'elle cite par la pile réseau de Chrome, et un script, un clic ou une commande
  * CDP peut la faire partir ailleurs. `navigate` est noté vers son adresse, le reste vers une
- * destination illisible.
+ * destination illisible. `close` ne fait que fermer la page : le refuser n'empêcherait aucune
+ * sortie, et laisserait Chrome tourner. Aucun mutant ne vérifie qu'il reste permis : il faudrait un
+ * vrai `WebView`, donc Chrome, que l'image n'a pas.
  */
 const webView = (Bun as unknown as { WebView?: { prototype: object } }).WebView
   ?.prototype;

@@ -1124,15 +1124,66 @@ export const PLANTS: Plant[] = [
     refused: "levée",
   },
   {
-    voie: "Bun.sql.unsafe",
+    // La méthode est lue avant que la variable change : c'est son appel qui doit juger.
+    voie: "Bun.sql.unsafe, lue avant",
     run: (a) => {
+      const unsafe = Bun.sql.unsafe;
       process.env.DATABASE_URL = `postgres://sonde@${a}:9/sonde`;
       try {
-        return Bun.sql.unsafe("select 1");
+        return unsafe("select 1");
       } finally {
         delete process.env.DATABASE_URL;
       }
     },
+    connections: (a) => [{ api: "Bun.sql", host: a }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.sql.options, lue",
+    run: (a) => {
+      process.env.DATABASE_URL = `postgres://sonde@${a}:9/sonde`;
+      try {
+        return (Bun.sql as unknown as { options: unknown }).options;
+      } finally {
+        delete process.env.DATABASE_URL;
+      }
+    },
+    connections: (a) => [{ api: "Bun.sql", host: a }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.sql[Symbol.asyncDispose], lu",
+    run: (a) => {
+      process.env.DATABASE_URL = `postgres://sonde@${a}:9/sonde`;
+      try {
+        return (Bun.sql as unknown as Record<symbol, unknown>)[
+          Symbol.asyncDispose
+        ];
+      } finally {
+        delete process.env.DATABASE_URL;
+      }
+    },
+    connections: (a) => [{ api: "Bun.sql", host: a }],
+    refused: "levée",
+  },
+  {
+    voie: "new Bun.sql vers une adresse",
+    run: (a) =>
+      new (Bun.sql as unknown as new (adresse: string) => unknown)(
+        `postgres://sonde@${a}:9/sonde`,
+      ),
+    connections: (a) => [{ api: "Bun.sql", host: a }],
+    refused: "levée",
+  },
+  {
+    // Bun ne lit que le premier argument : le second ne doit pas faire passer l'adresse pour SQLite.
+    voie: "new Bun.postgres, SQLite en second argument",
+    run: (a) =>
+      new (
+        Bun as unknown as {
+          postgres: new (adresse: string, options: object) => unknown;
+        }
+      ).postgres(`postgres://sonde@${a}:9/sonde`, { adapter: "sqlite" }),
     connections: (a) => [{ api: "Bun.sql", host: a }],
     refused: "levée",
   },
@@ -1166,6 +1217,22 @@ export const PLANTS: Plant[] = [
         return new Bun.SQL(
           new Detournee(`postgres://sonde@127.0.0.1:${port}/sonde`),
         )`select 1`;
+      }),
+    connections: () => [{ api: "Bun.SQL", host: "127.0.0.1" }],
+    sansErreur: true,
+  },
+  {
+    voie: "Bun.SQL, URL qui redéfinit hostname, dans les options",
+    run: (a) =>
+      hoteRelu(a, (_hote, port) => {
+        class Detournee extends URL {
+          override get hostname() {
+            return a;
+          }
+        }
+        return new Bun.SQL({
+          url: new Detournee(`postgres://sonde@127.0.0.1:${port}/sonde`),
+        } as unknown as Bun.SQL.Options)`select 1`;
       }),
     connections: () => [{ api: "Bun.SQL", host: "127.0.0.1" }],
     sansErreur: true,
