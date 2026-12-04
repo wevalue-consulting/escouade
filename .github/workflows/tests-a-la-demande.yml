@@ -1,0 +1,120 @@
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+name: tests à la demande
+
+# Le job `tests` d'une PR. La suite ne tourne que quand on la demande, pas à chaque push : 17 à
+# 19 minutes facturées par passage, contre 5 à 6 pour `contrôles` (décision de Félix du 04/12/2026,
+# issue #35).
+#
+# On la demande en posant l'étiquette `lancer-tests` sur la PR : la suite tourne sur le commit de
+# fusion de la PR, et son résultat apparaît dans `gh pr checks` sous le nom `tests` et le workflow
+# « tests à la demande ».
+#
+# Le verrou échoue fermé (décision du pilote du 04/12/2026, revue de #36). Tout autre événement de la
+# PR (ouverture, push, réouverture, autre étiquette) lance aussi ce job, mais sa première étape échoue
+# aussitôt, avant le checkout : `tests` est rouge sur toute tête où la suite n'a pas été demandée. Un
+# `tests` sauté passerait pour vert dans l'interface de GitHub et dans l'ancienne commande de fusion
+# du CLAUDE.md, que des sessions déjà lancées gardent en mémoire. Ce rouge coûte environ une minute
+# facturée par événement : le service Postgres démarre avant les étapes.
+#
+# `gh pr checks` ne garde, pour un même nom, un même workflow et un même événement, que le check le
+# plus récent. Un push ou une autre étiquette rend donc `tests` rouge, même après un vert ; seule
+# `lancer-tests`, posée en dernier, le remet vert. Pour relancer, on la retire puis on la remet :
+# `unlabeled` ne déclenche rien.
+#
+# Pourquoi une étiquette et pas `gh workflow run ci.yml --ref <branche>` : un passage lancé ainsi
+# n'apparaît pas dans `gh pr checks` (run 47214672001 sur la tête de #20, absent de ses checks), il
+# teste la branche seule et pas le commit de fusion, et il lance aussi `navigateur réel` et `image`.
+#
+# Pourquoi un fichier à part et pas dans ci.yml : un passage de ci.yml lancé par une étiquette,
+# `contrôles` sauté, cacherait sous un SKIPPED le `contrôles` du dernier push ; et dans le groupe de
+# concurrence de ci.yml, il annulerait le passage du push encore en cours.
+#
+# Le job `tests` ci-dessous est la copie de celui de ci.yml, qui sert aux nuits et à
+# `workflow_dispatch`. `contrôles` échoue si les deux diffèrent, condition `if` du job mise à part,
+# ou si ce fichier perd ce qui le fait échouer fermé (scripts/verifier-job-tests.ts) : une
+# modification se fait dans les deux fichiers.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths-ignore:
+      - "docs/**"
+
+permissions:
+  contents: read
+
+# Un nouvel événement de la PR annule le passage en cours. Un push : la tête a changé, la suite en
+# cours ne la teste plus. Une étiquette : `lancer-tests` relance ; une autre aurait de toute façon
+# caché le résultat du passage annulé.
+concurrency:
+  group: tests-a-la-demande-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # La suite entière, en un seul job. Découpée en cinq, elle facturait environ 24 minutes pour
+  # 14 minutes de tests : chaque morceau refait l'installation, la base et la migration, et chaque job
+  # s'arrondit à la minute. `bun run test:ci` vérifie aussi le plancher (scripts/test-floor.ts) : un
+  # fichier qui plante à l'import fait disparaître ses tests sans échec visible.
+  #
+  # Pas de condition `if` sur ce job : sauté, il passerait pour vert. C'est sa première étape qui
+  # échoue quand la suite n'a pas été demandée.
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # The suite includes real database integration tests. pgvector rather than plain postgres
+    # because the knowledge schema uses the extension.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: openbot_test
+          POSTGRES_USER: openbot
+          POSTGRES_PASSWORD: openbot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U openbot -d openbot_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://openbot:openbot@localhost:5432/openbot_test
+      TEST_DATABASE_URL: postgres://openbot:openbot@localhost:5432/openbot_test
+    steps:
+      # Sur une PR, la suite ne tourne que sur l'étiquette `lancer-tests`. Tout autre événement fait
+      # échouer `tests` ici, pour qu'aucun lecteur (commande de fusion, ancienne ou nouvelle, ou
+      # interface de GitHub) ne voie vert une tête que la suite n'a pas testée. La nuit et avec
+      # `workflow_dispatch`, cette étape est sautée.
+      - name: Suite demandée par l'étiquette lancer-tests
+        if: github.event_name == 'pull_request' && !(github.event.action == 'labeled' && github.event.label.name == 'lancer-tests')
+        run: |
+          echo "::error::La suite n'a pas tourné sur cette tête : rouge voulu. Posez l'étiquette lancer-tests quand contrôles est vert (si elle y est déjà, retirez-la puis remettez-la)."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+      # Root test discovery imports tests that live in packages with their own lockfile, so each of
+      # their trees is installed too: the Bot's startup tests spawn the real entrypoint, the LangGraph
+      # Bot's history tests import @langchain/core, and the computer's import `web-bot-auth`.
+      - run: bun install --frozen-lockfile
+        working-directory: agent-bot
+      - run: bun install --frozen-lockfile
+        working-directory: agent-langgraph
+      - run: bun install --frozen-lockfile
+        working-directory: agent-computer
+      # The same migrator a deployment runs, rather than `drizzle-kit migrate`: it refuses a database
+      # holding a stamp newer than the migrations it is about to walk past.
+      - run: bun scripts/migrate.ts
+        working-directory: server
+      # The Kubernetes promotion tests package the real chart, with its bundled PostgreSQL subchart.
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+        with:
+          version: v3.19.0
+      - run: helm dependency build charts/openbot
+      - run: bun run test:ci
