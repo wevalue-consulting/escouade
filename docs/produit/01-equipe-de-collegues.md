@@ -307,8 +307,8 @@ Toutes dans le dépôt `escouade`.
    Prérequis : issue 1.
 3. Consulter un collègue de l'équipe : `run_subagent` vers un collègue autorisé, liste blanche de
    lectures, délai, carte au nom du spécialiste et bouton « Demander à », mesure de charge (v1 ;
-   zone sensible si elle touche `server/src/approvals/`). Prérequis : issue 2. Confirmer avec Félix le comportement au
-   redémarrage.
+   zone sensible si elle touche `server/src/approvals/`). Prérequis : issue 2. Confirmer avec Félix
+   le comportement au redémarrage.
 4. Chaîne : identifiant créé à l'admission, migration du registre, registre filtré par chaîne (v1,
    zone sensible, migration). Prérequis : aucun.
 5. Coût par chaîne sur la conversation (v1). Prérequis : issue 4 et

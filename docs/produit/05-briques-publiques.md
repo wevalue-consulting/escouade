@@ -172,10 +172,10 @@ accepte. Avant d'engager le pilote :
 
 ## Découpage en issues
 
-1. Composition générique de Grist et de son serveur MCP, à versions figées, avec connexion et
-   sauvegarde (v1, dépôt `escouade`). Prérequis : aucun.
-2. Grist sur l'instance WeValue : espace réservé, clé de service, paquet de l'instance, guides
-   administrateurs et RSSI (v1 ; guides dans `escouade`, configuration de l'instance dans
-   `escouade-wevalue`). Prérequis : issue 1 et l'instance WeValue installée (#19).
+1. Composition générique de Grist et de son serveur MCP, à versions figées, avec connexion,
+   sauvegarde et gVisor ; guides administrateurs et RSSI (v1, dépôt `escouade`). Prérequis : aucun.
+2. Grist sur l'instance WeValue : espace réservé, compte Grist dédié et sa clé, application ajoutée
+   par un administrateur, restauration essayée (v1, dépôt `escouade-wevalue`). Prérequis : issue 1
+   et l'instance WeValue installée ([#19](https://github.com/wevalue-consulting/escouade/issues/19)).
 3. Docs avec ProConnect : vérification, repli, reconnexion quand le jeton d'accès expire (pilote
    administration, dépôt `escouade`). Prérequis : #64 fusionnée, ProConnect (#4).
