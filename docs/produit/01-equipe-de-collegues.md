@@ -45,13 +45,10 @@ Non-objectifs en v1 :
 - Un plafond de jetons par chaîne, et le coût d'une chaîne affiché sur la conversation (voir « Ce
   qu'on ajoute », 5).
 
-Deux termes reviennent dans cette spec :
-
-- **porte d'admission** : là où un tour est admis avant de tourner. Il y en a deux :
-  `server/src/admin/gate.ts` pour un tour lancé depuis le navigateur, `server/src/agents/turn-admission.ts`
-  pour un tour sans navigateur.
-- **porte de chaque appel** : là où chaque appel d'un outil d'application est vérifié avant de partir
-  (`server/src/plugins/plugin-store/calls.ts`).
+« Porte d'admission » et « porte de chaque appel » ont le sens du vocabulaire
+([`README.md`](README.md)) : les deux portes d'admission sont `server/src/admin/gate.ts` (tour lancé
+depuis le navigateur) et `server/src/agents/turn-admission.ts` (tour sans navigateur) ; la porte de
+chaque appel est `server/src/plugins/plugin-store/calls.ts`.
 
 ## Ce qui existe déjà
 
@@ -167,7 +164,9 @@ conversation.
   (`server/src/copilot.ts:835-839`). Le rôle dit ce que fait le collègue ; cette section dit comment
   il travaille avec son équipe. La liste de l'équipe y est relue à chaque tour : les collègues qu'il
   peut consulter (intégrés, visibles de la personne, pas en pause), avec leur identifiant et leur
-  rôle (`role_description`). Texte lu par le modèle :
+  rôle (`role_description`). La section arrive avec le paramètre `colleague` qu'elle nomme
+  (issue 3a) : sans lui, `run_subagent` ignorerait le collègue nommé et lancerait une copie du chef
+  d'équipe. Texte lu par le modèle :
 
   ```text
   Tu es chef d'équipe. Ton équipe :
@@ -564,12 +563,12 @@ Toutes dans le dépôt `escouade`.
 1. Format du paquet : marqueur et droits `bot` entre collègues du paquet, règle « le paquet
    l'emporte sur ce qu'il déclare », stockage du marqueur ; `chef-equipe` dans le paquet par défaut
    (v1, [#80](https://github.com/wevalue-consulting/escouade/issues/80)). Prérequis : aucun.
-2. Chef d'équipe : marqueur à l'écran, « Vient du paquet », consignes de coordination, équipe sur
-   l'écran des droits `bot` (v1, [#81](https://github.com/wevalue-consulting/escouade/issues/81)).
-   Prérequis : issue 1.
+2. Chef d'équipe : marqueur à l'écran, « Vient du paquet », équipe sur l'écran des droits `bot`
+   (v1, [#81](https://github.com/wevalue-consulting/escouade/issues/81)). Prérequis : issue 1.
 3. Consulter un collègue de l'équipe, en trois issues :
-   - 3a. Côté serveur : paramètre `colleague`, contrôles à chaque appel, initiateur `consultation`,
-     liste blanche, délai, messages de refus et d'échec, enveloppe de contenu non fiable (v1,
+   - 3a. Côté serveur : paramètre `colleague`, consignes de coordination (section `team_lead`),
+     contrôles à chaque appel, initiateur `consultation`, liste blanche, délai, messages de refus et
+     d'échec, enveloppe de contenu non fiable (v1,
      [#82](https://github.com/wevalue-consulting/escouade/issues/82) ; zone sensible si elle touche
      `server/src/approvals/`). Prérequis : issue 2.
    - 3b. Côté interface : carte au nom du spécialiste, bouton « Demander à » et ses textes, message
