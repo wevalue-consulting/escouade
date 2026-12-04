@@ -50,8 +50,15 @@ compréhension, conception, structure, style), relisent le document sans l'histo
 - 4 décembre 2026 : Yacine, mainteneur, tranche les points que la revue lui a laissés. Il retient
   le comportement au redémarrage d'une consultation (spec 01), qui corrige un arbitrage de #68 ; il
   passe au pilote l'envoi d'un avatar (spec 07) et à plus tard le coût par chaîne affiché (spec 01) ;
-  il garde le contrôle du compteur de #69 avant chaque tour, aux deux portes ; il met les specs v1
-  dans `docs/v1.md`, le bac à sable public en dernier.
+  il garde le contrôle du compteur de #69 avant chaque tour, aux deux portes d'admission ; il met
+  les specs v1 dans `docs/v1.md`, le bac à sable public en dernier.
+- 4 décembre 2026 : relecture des specs reprises par la session de pilotage de Félix, publiée sur la
+  PR qui ferme #68 (3 bloquants, points majeurs, faits inexacts). Félix confirme les décisions du
+  mainteneur, et Grist servi par Escouade à la place d'un serveur MCP (spec 05).
+- 4 décembre 2026 : troisième reprise, selon cette relecture. Yacine, mainteneur, tranche : le
+  paquet l'emporte sur ce qu'il déclare, l'écran ajoute (spec 01) ; une consultation dure au plus
+  4 minutes (spec 01) ; le bac à sable public a un administrateur qui entre par ProConnect et des
+  visiteurs en compte jetable (spec 04) ; les plafonds de départ du bac à sable (spec 04).
 
 ## Gabarit
 
@@ -92,6 +99,8 @@ Les mots de l'interface suivent le
 | Chaîne | Tout ce qu'une demande de l'agent déclenche : consultations, relais, actions, validations. | à créer (spec 01) ; sans rapport avec le `rootTaskId` de la télémétrie |
 | Tour | Tout ce qu'un collègue IA fait pour répondre à un message, jusqu'à sa réponse. « Par réponse », dans le code, veut dire par tour. | `run`, `turn` |
 | Pas | Un appel au modèle dans un tour, avec les outils qu'il demande ; un tour en compte plusieurs. | `step` |
+| Porte d'admission | L'endroit où le serveur accepte ou refuse un tour avant qu'il commence. Il y en a deux : celle des tours lancés depuis le navigateur, et celle des tours lancés sans navigateur (consultation, relais, reprise, routine). « Porte » ne s'emploie jamais seul. | `governRun` (`server/src/admin/gate.ts`), `serverTurnAdmission` (`server/src/agents/turn-admission.ts`) |
+| Porte de chaque appel | Le contrôle refait avant chaque appel d'outil : droits, validation, liste blanche. | `server/src/plugins/plugin-store/calls.ts` |
 | Validation | La réponse de l'agent à une carte de validation, avant une action. | `approval` |
 | Écriture | Toute action qui crée, modifie, envoie ou supprime. Une lecture ne change rien. | `effect: "write"` (`classifyTool`) |
 | Message de refus | Un message en français qui dit ce qui est refusé, pourquoi, et quoi faire. Jamais un code d'erreur seul. | `REFUSAL_MARKER` |
