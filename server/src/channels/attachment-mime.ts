@@ -1,5 +1,6 @@
 import {
   ACCEPTED_IMAGE_MIME,
+  ACCEPTED_PDF_MIME,
   ACCEPTED_TEXT_MIME,
   mediaTypeOf,
   namesNoFormat,
@@ -60,6 +61,23 @@ function sniffImageType(bytes: Uint8Array): string | null {
     return "image/webp";
   }
   return null;
+}
+
+/**
+ * Fork Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting) : la signature d'un PDF.
+ *
+ * `%PDF-` au tout premier octet, et nulle part ailleurs. La norme tolère des octets avant l'en-tête
+ * et certains lecteurs le cherchent dans le premier kilo-octet ; ici, non. Un fichier qui commence
+ * par autre chose puis contient `%PDF-` plus loin est le polyglotte classique (une image, une page
+ * HTML qui est aussi un PDF), et le servir sous un nom que ses premiers octets ne portent pas est
+ * exactement ce que cette fonction existe pour empêcher. Le coût : un PDF rare, précédé d'octets
+ * parasites, est refusé ; il suffit de l'enregistrer à nouveau.
+ */
+const PDF_SIGNATURE = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
+
+/** Exporté pour `extractPdfText`, qui revérifie avant d'analyser quoi que ce soit. */
+export function hasPdfSignature(bytes: Uint8Array): boolean {
+  return hasSignature(bytes, PDF_SIGNATURE);
 }
 
 // TextDecoder in "fatal" mode throws on invalid UTF-8 instead of substituting
@@ -144,6 +162,14 @@ export function sniffMimeType(bytes: Uint8Array, claimed: string): string {
   if (sniffedImage) return sniffedImage;
 
   /*
+   * Fork Escouade : la signature d'un PDF décide, comme celle d'une image, avant tout ce que dit le
+   * client. Placée AVANT la branche des types texte, parce qu'un PDF tout en ASCII est de l'UTF-8
+   * valide : annoncé `text/plain`, il serait rangé comme texte et lu brut, objets et flux compris,
+   * au lieu d'être analysé.
+   */
+  if (hasPdfSignature(bytes)) return ACCEPTED_PDF_MIME;
+
+  /*
    * `mediaTypeOf`, NOT A LOCAL COPY OF WHAT IT DOES.
    *
    * This line used to be `claimed.toLowerCase().split(";")[0].trim()` —
@@ -212,6 +238,16 @@ export function sniffMimeType(bytes: Uint8Array, claimed: string): string {
    * failure, which is the right direction for this to break in.
    */
   if ((ACCEPTED_IMAGE_MIME as readonly string[]).includes(normalizedClaim)) {
+    return "application/octet-stream";
+  }
+
+  /*
+   * Fork Escouade : même règle pour un PDF. La signature a été cherchée plus haut ; arriver ici avec
+   * `application/pdf` veut dire que les octets ne sont pas un PDF. Rendre le nom tel quel le ferait
+   * passer pour un PDF accepté (la branche `namesNoFormat` juste en dessous rend un type nommé sans
+   * le vérifier), et c'est le type usurpé que `server/tests/pdf-attachments.test.ts` essaie.
+   */
+  if (normalizedClaim === ACCEPTED_PDF_MIME) {
     return "application/octet-stream";
   }
 

@@ -13,7 +13,6 @@
  * the page opened it does not, because when it ran is not something the conversation says. The
  * record is still the audit trail on the server; this is the window beside the screen.
  */
-import { ownToolLabel } from "@openbot/shared/tool-name";
 import {
   IconArrowsVertical,
   IconCamera,
@@ -34,6 +33,7 @@ import {
   subscribeToActivity,
 } from "@/lib/computers/activity";
 import { intlLocale, t } from "@/lib/i18n";
+import { ownToolLabel } from "@/lib/i18n/tool-words";
 import { CommandOutput } from "./command-output";
 import { commandStatus, TerminalBlock } from "./terminal-block";
 
@@ -257,7 +257,7 @@ export function ActivityLog({ computerId }: { computerId: string }) {
   }
 
   // Newest first: what somebody watching wants is what just happened, without scrolling for it.
-  const newestFirst = [...entries].reverse();
+  const newestFirst = entries.toReversed();
 
   return (
     <ul className="min-w-0">

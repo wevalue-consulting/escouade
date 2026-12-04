@@ -6,7 +6,6 @@ import {
   EARLIER_HARNESS_NAMES,
   HARNESSES,
   type Harness,
-  OPENBOT_HARNESS_NAME,
 } from "@openbot/shared/harnesses";
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -923,12 +922,13 @@ function personalStarterSeed(
         ({ name, image }) => image !== null && name === picked.name,
       );
     // Starter copy is ordinary editable profile text, written only on the first seed.
-    // A Bot that runs here is powered by OpenBot itself, as examples/personal/agents.yaml says.
+    // A Bot that runs here is powered by the product itself, as examples/personal/agents.yaml says.
+    // Escouade (#24) : le produit du paquet, que la consigne du collègue IA nomme aussi.
     const harnessName = picked
       ? harness
         ? harness.name
         : null
-      : OPENBOT_HARNESS_NAME;
+      : tenantPackage.productName;
     const title = harnessName
       ? `Everyday life. Powered by ${harnessName}.`
       : "Everyday life.";

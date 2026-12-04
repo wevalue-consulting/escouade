@@ -17,6 +17,7 @@
  * turned off. A ping is a template filled from the items, never a model turn.
  */
 import { randomUUID } from "node:crypto";
+import { productName } from "@openbot/shared/product-name";
 import {
   and,
   asc,
@@ -102,8 +103,8 @@ export function pingText(items: readonly AttentionItem[]): {
     ...lines,
     ...andMore,
     items.length === 1
-      ? "Start or hide it in OpenBot."
-      : "Start or hide them in OpenBot.",
+      ? `Start or hide it in ${productName()}.`
+      : `Start or hide them in ${productName()}.`,
   ].join("\n");
   const pushBody = clip(
     [

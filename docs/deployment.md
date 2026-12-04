@@ -144,5 +144,13 @@ peuvent fonctionner. Sans superviseur, chaque réplica utilise le navigateur de 
 sur `agent-computer/package.json`.
 
 **Une CSP stricte exige une empreinte ou un nonce** : `app/index.html` exécute un petit script en ligne
-qui choisit le thème avant le premier affichage. Un en-tête `script-src` ajouté par un proxy doit
-l'autoriser (empreinte `'sha256-'` du script).
+qui choisit le thème, l'habillage et la langue avant le premier affichage. Un en-tête `script-src`
+ajouté par un proxy doit l'autoriser par son empreinte :
+
+```
+'sha256-u+kkE+iScE+2frGs+3OwYYkr4LW2Uq+LDs7Nd7dpESM='
+```
+
+L'empreinte change avec le script : vérifiez-la à chaque mise à jour d'Escouade.
+`app/tests/theme-preference.test.ts` échoue si cette page n'est plus à jour. Sans elle, le thème
+clignote au chargement et la page n'est plus marquée en anglais quand la personne a choisi l'anglais.

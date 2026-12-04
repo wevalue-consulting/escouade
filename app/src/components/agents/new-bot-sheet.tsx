@@ -1,5 +1,4 @@
 import {
-  OPENBOT_HARNESS_NAME,
   offeredOnThisFork,
   summaryFor,
   WEB_HARNESSES,
@@ -75,6 +74,7 @@ import { isComposing } from "@/lib/composing";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
+import { appConfig } from "@/lib/generated/application-config";
 import { t } from "@/lib/i18n";
 import {
   type PluginsPage,
@@ -158,17 +158,25 @@ function frameworkName(runtime: Runtime): string {
 }
 
 /**
- * The subtitle under a new Bot's name: what runs it. OpenBot itself for a Bot that runs here, the
+ * The subtitle under a new Bot's name: what runs it. The product itself for a Bot that runs here, the
  * framework for one picked from the list. Nothing for an agent somebody already runs, since OpenBot
  * cannot know what is behind its address.
+ *
+ * Escouade (#24) : le produit est celui du paquet (`appConfig.brand.productName`), comme dans
+ * l'identité que lit le collègue IA (`server/src/agents/framework.ts`), et le sous-titre est écrit
+ * dans la langue de l'interface.
  */
 function poweredBy(runtime: Runtime): string {
-  if (runtime.kind === "builtin") return `Powered by ${OPENBOT_HARNESS_NAME}`;
+  const product = appConfig.brand.productName;
+  if (runtime.kind === "builtin")
+    return t(`Fonctionne avec ${product}`, `Powered by ${product}`);
   if (runtime.harness === "byo-url") return "";
   const framework = WEB_HARNESSES.find(
     (harness) => harness.id === runtime.harness,
   );
-  return framework ? `Powered by ${framework.name}` : "";
+  return framework
+    ? t(`Fonctionne avec ${framework.name}`, `Powered by ${framework.name}`)
+    : "";
 }
 
 /**

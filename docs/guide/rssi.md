@@ -19,7 +19,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 
 | Flux | État |
 |---|---|
-| Télémétrie vers l'éditeur d'origine (CopilotKit, via Segment et PostHog) | **Coupée dans le code.** `server/src/sovereign-defaults.ts` est chargé avant tout le reste du serveur et force la désactivation ; aucune variable d'environnement ne la rallume. Le service computer de l'image reçoit aussi `DO_NOT_TRACK=1`, écrit en dur dans `docker/s6/s6-rc.d/computer/run`. |
+| Télémétrie vers l'éditeur d'origine (CopilotKit, via Segment et PostHog) | **Coupée dans le code.** `server/src/sovereign-defaults.ts` est chargé avant tout le reste du serveur et force la désactivation ; aucune variable d'environnement ne la rallume. Le service computer de l'image et le processus qui lit les PDF reçoivent aussi `DO_NOT_TRACK=1`, écrit en dur dans `docker/s6/s6-rc.d/computer/run` et dans `server/src/documents/pdf-text.ts`. |
 | Interface générative chargeant du code depuis un CDN public | **Fermée par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_GENERATIVE_UI=false` quand la variable est absente ou vide. Ouverte seulement par `OPENBOT_GENERATIVE_UI=true` ; toute autre valeur (`off`, `FALSE`, une faute de frappe) la laisse fermée. Une fois ouverte, le navigateur de la personne charge alors ce que le HTML généré demande. |
 | Catalogue des capacités de modèles (models.dev) | **Fermé par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_MODEL_CAPABILITIES_URL=off` quand la variable est absente ou vide. Ouvert seulement si l'exploitant y nomme une adresse (miroir interne, ou models.dev). |
 | Recherche web par SearXNG | **Fermée par défaut.** Ouverte par `SEARXNG_URL`, l'adresse interne du SearXNG que le déploiement héberge. Le serveur n'appelle que cette adresse, suivie de `/search` : ni l'adresse enregistrée en base, ni une redirection. Ce qui part : la requête, et au choix une langue et une période, dans le corps d'un `POST` ; aucune donnée sur la personne ni sur le collègue IA. La syntaxe de SearXNG dans la requête (`!moteur`, `!!bang`, `:langue`) est désarmée : les moteurs restent ceux que l'exploitant garde dans son `settings.yml` (`keep_only`), et SearXNG leur transmet la requête. Au plus 60 recherches par minute et par processus serveur (à plusieurs réplicas, une limite commune devant SearXNG). Une adresse mal écrite, ou celle des métadonnées du cloud, refuse le démarrage. Les résultats arrivent au collègue IA comme contenu non fiable, sans caractère invisible, et leurs adresses sans boucle locale, adresse privée, nom à un seul mot ni métadonnées du cloud (un nom interne à plusieurs mots ne se reconnaît pas) ; il lit les pages retenues avec son navigateur. Voir [Recherche sur le web public](../web-research.md). |
@@ -116,6 +116,88 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   - **À venir** : délégation ProConnect limitée à la session de l'agent pour l'accès aux services de
     l'État.
 
+## Les PDF joints
+
+Un PDF joint à un message vient de l'extérieur : il est traité comme du code non fiable.
+
+- **Rien n'est demandé au réseau.** Le texte est lu dans le conteneur du serveur, par pdf.js
+  (Mozilla, Apache-2.0) livré dans la bibliothèque unpdf (MIT). Aucune adresse n'est donnée à pdf.js
+  (ni polices, ni tables de caractères, ni modules WebAssembly à télécharger), et le processus de
+  lecture remplace par une erreur, avant de lire le moindre octet du PDF, les voies que pdf.js
+  pourrait prendre : `fetch`, `WebSocket`, `XMLHttpRequest`, `EventSource` et `Worker` (qui a son
+  propre `fetch`), plus `Bun.connect`, `Bun.listen`, `Bun.serve` et `Bun.spawn`. Un test essaie six
+  de ces voies (`fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `Worker` et `Bun.connect`)
+  vers un serveur local, depuis un processus de test qui ferme le réseau par la même fonction que le
+  vrai, et vérifie que rien n'y arrive ; un autre vérifie que le vrai processus l'appelle avant de lire
+  le PDF. Ce n'est pas une coupure du réseau par
+  le système : voir « La frontière réelle » plus bas.
+- **Un processus à part, sans secret dans son environnement.** Chaque lecture lance un processus Bun
+  distinct, sans aucune variable du serveur (ni adresse de la base, ni clé) : sa seule variable est
+  `DO_NOT_TRACK=1`, qui empêche Bun d'envoyer à bun.report le rapport d'un plantage, comme pour le
+  service computer. Il reçoit le PDF sur son
+  entrée et rend une ligne JSON. Le serveur vérifie cette réponse contre les limites avant de s'en
+  servir, et remplace par U+FFFD ce qui n'est pas du texte (demi-paires UTF-16 isolées, caractères
+  de contrôle hors tabulation et fins de ligne) : la base refuserait les uns, et JSON écrirait les
+  autres sur six caractères chacun. Un processus qui ne se lance pas donne « n'a pas pu être lu »,
+  jamais une erreur du tour. Sous Linux, le processus se désigne au noyau comme le premier à tuer en
+  cas de manque de mémoire.
+- **Des limites tenues par le serveur, pas par le processus qui lit** : 8 Mo par fichier, 20 secondes,
+  512 Mo de mémoire résidente (relevée toutes les 50 ms ; au-delà, le processus est tué), 300 pages,
+  120 000 caractères, deux lectures à la fois et seize en attente au plus (au-delà, la personne est
+  invitée à réessayer). Dans cette file, une personne n'a qu'une voie, qui n'y occupe qu'une place à
+  la fois : ses PDF y sont lus l'un après l'autre, huit au plus en cours ou en attente. Ses envois,
+  les PDF que ses tours relisent (même lancés en parallèle dans plusieurs conversations) et ses
+  lectures par `read_file` passent tous par cette voie, nommée d'après son identifiant. Une personne
+  ne peut donc pas remplir la file seule. Un tour relit ses PDF un par un, et huit au plus quand leur
+  texte n'est plus en mémoire (après un redémarrage) : les suivants deviennent une note pour ce tour,
+  et seront relus au tour d'après.
+  Mesure sur un poste de développement : une bombe de décompression de 1 Go est tuée en 0,3 seconde.
+- **Le budget de chaque tour compte le texte.** Le texte d'un PDF est compressé : quelques
+  kilo-octets en donnent 120 000 caractères. Chaque PDF remis au modèle coûte donc au budget du tour
+  (32 Mio) le plus grand de ses octets et de 120 000, si bien qu'un message qui nommerait des
+  milliers de fois un petit PDF ne fait pas passer plus de texte que ce budget.
+- **Pas d'exécution de code tiré du PDF.** pdf.js 6 ne compile plus de code à partir d'une police
+  (le chemin de CVE-2024-4367, corrigé en 4.2.67) ; un test vérifie que le paquet livré n'appelle ni
+  la fonction `eval` ni le constructeur `Function`. Les formulaires XFA, WebAssembly et les décodeurs
+  d'images ne sont pas appelés : seul le texte est demandé, jamais le rendu des pages.
+- **La frontière réelle.** Le processus de lecture tourne sous le même utilisateur que le serveur,
+  dans le même conteneur. Si le code qui lit le PDF était détourné (une faille de pdf.js donnant
+  l'exécution de JavaScript ; aucune n'est connue dans pdf.js 6), il pourrait encore ouvrir une
+  connexion par `Bun.fetch` (en lecture seule, il ne se remplace pas) ou par les modules de Bun
+  (`node:net`, `node:http`), lancer un programme (`node:child_process`), lire les fichiers que le
+  serveur lit, et lire les variables d'environnement du serveur dans `/proc/<pid du serveur>/environ`.
+  Ce qui tient : les limites de ressources ci-dessus, l'environnement sans secret, aucune adresse donnée à
+  pdf.js, les voies réseau qu'il pourrait prendre fermées, pdf.js 6 sans chemin `eval`, et les règles
+  réseau du déploiement (pare-feu, NetworkPolicy), qui s'appliquent à ce processus comme au serveur.
+  L'isolement par le noyau est « À venir ».
+- **Le type se lit dans les octets.** Un fichier est un PDF s'il commence par `%PDF-`, quoi qu'en
+  disent son nom et le navigateur. Un fichier annoncé PDF sans cette signature est refusé.
+- **Injection.** Le texte d'un PDF est remis au modèle dans la même enveloppe que les pages web
+  (`<untrusted_data>`, `server/src/untrusted-content.ts`) : une balise de fermeture glissée dans le
+  PDF est neutralisée. Les notes ajoutées par Escouade (pages non lues, texte coupé) sont hors de
+  l'enveloppe. Le nom du fichier, hors de l'enveloppe lui aussi, est ramené à une ligne sans caractère
+  de contrôle : il vient du navigateur de la personne qui a joint le PDF.
+- **Stockage.** Le PDF est gardé tel quel dans la base, comme les images, et resservi en
+  téléchargement (`Content-Disposition: attachment`), jamais affiché dans la page. Son texte n'est
+  pas écrit en base : il est gardé en mémoire (32 millions de caractères et 1 024 PDF au plus, de
+  quoi tenir tous les PDF d'un tour) et relu au besoin. Le cache ne sert qu'après le contrôle
+  d'accès du tour.
+- **Restrictions de l'auteur.** Un PDF dont l'auteur a interdit la copie du texte est refusé, même
+  s'il s'ouvre sans mot de passe. C'est un choix : il peut être revu.
+- **PDF de OneDrive et SharePoint.** L'outil `read_file` du connecteur Microsoft 365 lit les PDF par
+  le même lecteur, sous les mêmes limites, après le téléchargement : celui-ci garde ses règles
+  (Graph, puis `*.sharepoint.com` seulement, sans jeton), et aucun hôte n'est ajouté. Un PDF annoncé
+  par Graph au-delà de 8 Mo n'est pas téléchargé ; un téléchargement qui dépasse 8 Mo est coupé là,
+  et un téléchargement qui n'aboutit pas devient un constat pour le modèle (« Escouade n'a pas lu… »). Le texte rendu tient
+  dans un résultat d'outil (19 000 caractères) et passe, comme tout résultat de connecteur, dans
+  l'enveloppe des contenus non fiables.
+
+Licences : unpdf (MIT), pdf.js (Apache-2.0), et deux décodeurs embarqués par pdf.js, JBIG2 (BSD-3,
+issu de PDFium) et OpenJPEG (BSD-2), toutes compatibles avec l'EUPL ; leurs textes sont livrés dans
+`node_modules/unpdf/dist/licenses`. Les tests et leurs PDF piégés, construits en clair par
+`server/tests/fixtures/pdf.ts` : `server/tests/pdf-text.test.ts`, `pdf-attachments.test.ts`,
+`pdf-attachments-routes.test.ts` et `microsoft-graph-pdf.test.ts`.
+
 ## Le registre d'audit
 
 - Chaque action permise, refusée ou échouée est inscrite, avec l'agent, le collègue IA, la règle
@@ -199,8 +281,10 @@ et sort en erreur si l'un d'eux survit.
 - Connecteur de messagerie hébergé dans le déploiement (IMAP/SMTP, Exchange), envoi soumis à
   validation, refus de tout destinataire extérieur à l'organisation. Microsoft 365 (Exchange Online)
   est disponible en test, sans envoi.
-- Lecture des documents Office (Word, PowerPoint, Excel) depuis OneDrive et SharePoint : aujourd'hui
-  seuls les fichiers texte sont lus.
+- Lecture des documents Office (Word, PowerPoint, Excel), joints ou depuis OneDrive et SharePoint :
+  aujourd'hui seuls les fichiers texte et les PDF sont lus.
+- Lecture des PDF isolée par le noyau (espace de noms, utilisateur distinct ou conteneur à part), au
+  lieu d'un processus du même utilisateur dans le même conteneur.
 - Dossier d'homologation type, réseau fermé par défaut.
 - Correctifs issus de la [revue de l'amont v1.0.3](../securite/constats-amont-v1.0.3.md) : jetons
   Compose publiés par défaut, jeton du poste lisible par une commande, réseau des postes ouvert aux

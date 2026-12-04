@@ -3,6 +3,7 @@ import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
+  MAX_PDF_BYTES,
   mediaTypeOf,
   namesNoFormat,
 } from "@/lib/channels/attachments";
@@ -114,6 +115,21 @@ export function screenPickedFiles(
           t(
             `« ${file.name} » est trop volumineux pour un fichier texte. La limite est de ${formatBytes(MAX_FILE_BYTES)}.`,
             `'${file.name}' is too large for a text file. The limit is ${formatBytes(MAX_FILE_BYTES)}.`,
+          ),
+        ),
+      );
+      continue;
+    }
+
+    // Fork Escouade : un PDF a sa propre limite. Le serveur la revérifie, puis lit le PDF : c'est
+    // lui qui dira s'il est scanné, chiffré ou endommagé, ce qu'on ne peut pas savoir ici.
+    if (kind === "pdf" && file.size > MAX_PDF_BYTES) {
+      rejected.push(
+        reject(
+          file,
+          t(
+            `« ${file.name} » est trop volumineux pour un PDF. La limite est de ${formatBytes(MAX_PDF_BYTES)}.`,
+            `'${file.name}' is too large for a PDF. The limit is ${formatBytes(MAX_PDF_BYTES)}.`,
           ),
         ),
       );

@@ -1,3 +1,4 @@
+import type { OutcomeLanguage } from "@openbot/shared/approval-outcomes";
 import { and, asc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import type { Database } from "../db/client";
 import {
@@ -134,6 +135,8 @@ export type ComponentStore = {
   callFunction(
     functionName: string,
     args: Record<string, unknown>,
+    /** Escouade (#24) : la langue de la personne qui lira le résultat. Anglais par défaut. */
+    language?: OutcomeLanguage,
   ): Promise<unknown>;
   publish(name: string, by: string): Promise<void>;
   unpublish(name: string, by: string): Promise<void>;
@@ -507,13 +510,13 @@ export function createComponentStore(database: Database): ComponentStore {
       return Boolean(row);
     },
 
-    async callFunction(functionName, args) {
+    async callFunction(functionName, args, language = "en") {
       const fn = dataFunction(functionName);
       // Unreachable through the route, which resolves the function before asking about permission.
       // Kept because a store that runs whatever name it is handed is one refactor away from being the
       // hole this whole file exists to close.
       if (!fn) throw new ComponentNotFoundError(functionName);
-      return fn.run(database, args);
+      return fn.run(database, args, { language });
     },
 
     async saveDraft(name, description, by) {

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { Glob } from "bun";
 
 /*
  * The default look is theme.css's own shadcn tokens, so a customer changes it in one place. Light
@@ -60,6 +62,23 @@ function composite(color: string, ground: string, alpha: number) {
     )
     .join("")}`;
 }
+
+/*
+ * Les sources de l'app (`.ts`, `.tsx`, `.css`), lues une fois pour les tests qui les parcourent. Un
+ * délai plus long que les 5 s par défaut : sous Windows et sous charge, la lecture les dépasse.
+ */
+let sourceCache: [file: string, text: string][] | undefined;
+function sources() {
+  const root = new URL("../src/", import.meta.url);
+  sourceCache ??= [
+    ...new Glob("**/*.{ts,tsx,css}").scanSync(fileURLToPath(root)),
+  ].map((file) => {
+    const path = file.replaceAll("\\", "/");
+    return [path, readFileSync(new URL(path, root), "utf8")];
+  });
+  return sourceCache;
+}
+const SCAN_TIMEOUT = 30_000;
 
 /** shadcn's theme tokens: the color pairs, the chart and sidebar sets, and the radius. */
 const SHADCN_TOKEN =
@@ -230,6 +249,29 @@ describe("default look tokens", () => {
     );
   });
 
+  /*
+   * Aucun composant ne masque ni n'amincit sa barre de défilement (`no-scrollbar`, `scrollbar-thin`,
+   * `scrollbar-width: none`). Une seule exception, que le guide admet quand un autre moyen accessible
+   * de défiler existe : le rail des échanges, qui suit la conversation (voir transcript-rail.tsx).
+   */
+  test(
+    "aucun composant ne masque ni n'amincit sa barre de défilement",
+    () => {
+      const found: string[] = [];
+      for (const [file, text] of sources()) {
+        for (const match of text.matchAll(
+          /no-scrollbar|scrollbar-(thin|none)\b|scrollbar-width:\s*(thin|none)/g,
+        )) {
+          found.push(`${file} ${match[0]}`);
+        }
+      }
+      expect(found).toEqual([
+        "components/channels/transcript-rail.tsx scrollbar-width:none",
+      ]);
+    },
+    SCAN_TIMEOUT,
+  );
+
   // Les survols des boutons et des bulles sont ceux dont le contraste est vérifié ci-dessus.
   test("buttons and bubbles hover on the tints checked above", () => {
     const button = read("../src/components/ui/button.tsx");
@@ -343,6 +385,115 @@ describe("default look tokens", () => {
     },
   );
 
+  /*
+   * Le bord des champs et le curseur de défilement d'un habillage, à 3:1 sur chaque surface où ils
+   * sont posés, comme ceux du thème par défaut. En sombre, les mêmes remplissages en transparence
+   * (`--input/30`, `/50`, `/80`) que plus haut, composés sur la carte de l'habillage.
+   */
+  test.each(["openduet", "opendots", "openmuse"])(
+    "%s: le bord des champs à 3:1, en clair et en sombre",
+    (skin) => {
+      const css = read(`../src/skins/${skin}/skin.css`);
+      const failures: string[] = [];
+      const check = (
+        label: string,
+        fg: string,
+        bg: string,
+        minimum: number,
+      ) => {
+        const value = ratio(fg, bg);
+        if (value < minimum)
+          failures.push(`${label} ${value.toFixed(2)} < ${minimum}`);
+      };
+      for (const dark of [false, true]) {
+        const selector = `:root[data-skin="${skin}"]${dark ? ".dark" : ""}`;
+        const tokens = declared(css, selector);
+        const input = hex(tokens, "--input");
+        for (const surface of [
+          "--background",
+          "--card",
+          "--popover",
+          "--muted",
+          "--sidebar",
+        ]) {
+          check(
+            `${selector} --input sur ${surface}`,
+            input,
+            hex(tokens, surface),
+            NON_TEXT,
+          );
+        }
+        if (!dark) continue;
+        // Un champ est posé sur une carte, ou dans une fenêtre ou un panneau (`--popover`).
+        for (const ground of ["--card", "--popover"]) {
+          const under = hex(tokens, ground);
+          for (const [fg, tint] of [
+            ["--foreground", 0.3],
+            ["--muted-foreground", 0.3],
+            ["--foreground", 0.5],
+          ] as const) {
+            check(
+              `${selector} ${fg} sur --input/${tint * 100} (${ground})`,
+              hex(tokens, fg),
+              composite(input, under, tint),
+              TEXT,
+            );
+          }
+          check(
+            `${selector} --input/80 (interrupteur éteint) sur ${ground}`,
+            composite(input, under, 0.8),
+            under,
+            NON_TEXT,
+          );
+        }
+      }
+      expect(failures).toEqual([]);
+    },
+  );
+
+  /*
+   * Un lien se distingue du texte sans le survol (WCAG 2.2, 1.4.1) : il est souligné au repos. La
+   * couleur ne suffit pas : le violet des liens ne fait que 2,5:1 contre le texte en clair, et sous
+   * un habillage les liens prennent la couleur du texte (skins.css).
+   */
+  test(
+    "aucun lien ne se souligne seulement au survol",
+    () => {
+      const found = sources()
+        .filter(([, text]) => /(^|[\s"'`])hover:underline\b/m.test(text))
+        .map(([file]) => file);
+      expect(found).toEqual([]);
+      // Les liens que la PR #103 a soulignés au repos.
+      for (const [file, link] of [
+        [
+          "components/ui/button.tsx",
+          'link: "text-link underline underline-offset-4',
+        ],
+        [
+          "components/setup/setup-checklist.tsx",
+          "text-link underline underline-offset-2",
+        ],
+        [
+          "components/what-if/what-if-result.tsx",
+          "text-link underline underline-offset-2",
+        ],
+        [
+          "components/browser/browser-page.tsx",
+          "text-muted-foreground text-sm underline underline-offset-4",
+        ],
+        [
+          "components/routines/routines-app-hint.tsx",
+          "text-foreground underline underline-offset-2",
+        ],
+      ])
+        expect([file, read(`../src/${file}`).includes(link)]).toEqual([
+          file,
+          true,
+        ]);
+    },
+    SCAN_TIMEOUT,
+  );
+
   test("skins start with the empty-state pattern off", () => {
     expect(
       declared(read("../src/skins/skins.css"), ":root[data-skin]").get(
@@ -391,7 +542,35 @@ describe("fonts", () => {
         ?.filter((address) => !address.includes("www.w3.org/2000/svg"));
       expect([file, addresses ?? []]).toEqual([file, []]);
     }
-    expect(theme).toContain('--font-sans: "DM Sans"');
+    expect(theme).toMatch(/--font-sans:\s*"DM Sans"/);
+  });
+
+  /*
+   * Modern Web Guidance (« visually-stable-font-fallbacks ») : tant que DM Sans charge, le texte est
+   * dessiné dans une face de repli réglée sur ses mesures, pour que la page ne saute pas quand elle
+   * arrive. Une face pour DM Sans seule, faite de polices du poste : pas de `font-size-adjust`, qui
+   * redimensionnerait aussi Inter et le code.
+   */
+  test("DM Sans a une face de repli réglée, sans téléchargement", () => {
+    const face =
+      /@font-face\s*\{[^}]*font-family:\s*"DM Sans Fallback"[^}]*\}/.exec(
+        styles,
+      )?.[0] ?? "";
+    expect(face.replace(/\s+/g, " ")).toContain('src: local("Arial")');
+    expect(face).not.toContain("url(");
+    for (const descriptor of [
+      "size-adjust: 103.4%;",
+      "ascent-override: 95.9%;",
+      "descent-override: 30%;",
+      "line-gap-override: 0%;",
+    ])
+      expect(face).toContain(descriptor);
+    for (const stack of ["font-family:", "--font-heading:", "--font-sans:"])
+      expect(theme.replace(/\s+/g, " ")).toContain(
+        ` ${stack} "DM Sans", "DM Sans Fallback", ui-sans-serif`,
+      );
+    for (const css of [styles, theme])
+      expect(css).not.toMatch(/font-size-adjust\s*:/);
   });
 });
 

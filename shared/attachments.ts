@@ -101,6 +101,11 @@ export const MAX_EXTRACTED_CHARACTERS = 120_000;
  * so `size <= MAX_EXTRACTED_CHARACTERS` cannot be cut, and `size > ...` may be
  * (fewer characters for multi-byte scripts, hence "may"). Callers show a
  * warning, never a refusal — the server still accepts and reads the prefix.
+ *
+ * Fork Escouade : ne vaut que pour un fichier TEXTE. Le texte d'un PDF est compressé, si bien qu'un
+ * PDF de 100 Ko peut donner plus de 120 000 caractères, et un PDF de 8 Mo fait d'images aucun. Le
+ * composeur ne pose donc pas cet avertissement sur un PDF ; la coupe d'un PDF est dite au modèle par
+ * `extractPdfText`, qui sait où il s'est arrêté.
  */
 export function mayBeTruncatedForModel(sizeBytes: number): boolean {
   return sizeBytes > MAX_EXTRACTED_CHARACTERS;
@@ -126,6 +131,32 @@ export const ACCEPTED_TEXT_MIME = [
   "text/csv",
   "application/json",
 ] as const;
+
+/*
+ * Ajout du fork Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting) : les PDF.
+ *
+ * Le type annoncé ne suffit jamais : le serveur ne range un fichier sous ce type que si ses
+ * premiers octets sont `%PDF-` (`sniffMimeType`, `server/src/channels/attachment-mime.ts`). Le texte
+ * en est extrait dans le conteneur, hors du processus du serveur, par `extractPdfText`
+ * (`server/src/documents/pdf-text.ts`), qui porte les autres limites : pages, délai, mémoire.
+ */
+export const ACCEPTED_PDF_MIME = "application/pdf";
+
+/**
+ * Taille maximale d'un PDF joint : 8 Mo, la même que celle d'une image.
+ *
+ * Un PDF qui a une couche texte dépasse rarement cette taille, même long de quelques centaines de
+ * pages : ce qui le grossit, ce sont les images, dont on ne lit rien. Un PDF scanné, plus lourd, est
+ * de toute façon refusé, puisqu'il n'a pas de texte.
+ *
+ * ÉGALE À `MAX_IMAGE_BYTES`, ET PAS PLUS GRANDE, à dessein. Toutes les portes de l'envoi se règlent
+ * sur la plus grande des limites, et c'est aujourd'hui celle des images : le plafond du corps de la
+ * requête (`UPLOAD_BODY_LIMIT_BYTES`, `server/src/app.ts`), le `maxSize` du composeur, la limite
+ * lâche d'un fichier dont le navigateur ne dit pas le type (`picked-files.ts`), et la borne des
+ * octets en attente d'envoi (32 x 8 Mo). Monter cette valeur au-dessus demande de changer ces quatre
+ * endroits ensemble ; `shared/attachments.test.ts` échoue si on ne le fait qu'ici.
+ */
+export const MAX_PDF_BYTES = 8 * 1024 * 1024;
 
 /**
  * THE MEDIA TYPE ON ITS OWN: LOWER CASE, PARAMETERS GONE — AND THE ONLY FORM ANYTHING HERE COMPARES.
@@ -172,6 +203,7 @@ export function namesNoFormat(mimeType: string): boolean {
 export type AttachmentKind =
   | "image"
   | "text"
+  | "pdf"
   | "unsupported-image"
   | "unsupported";
 
@@ -203,6 +235,7 @@ export function classifyAttachment(mimeType: string): AttachmentKind {
   if ((ACCEPTED_TEXT_MIME as readonly string[]).includes(mediaType)) {
     return "text";
   }
+  if (mediaType === ACCEPTED_PDF_MIME) return "pdf";
   return "unsupported";
 }
 

@@ -1,0 +1,490 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * La lecture d'un PDF (`server/src/documents/pdf-text.ts`) : chaque cas que la personne peut
+ * rencontrer, chaque limite, et l'isolement du processus qui lit.
+ *
+ * Les PDF viennent de `fixtures/pdf.ts`, qui les construit en clair ; les enfants de remplacement
+ * (qui ne répondent pas, qui gonflent, qui mentent) de `fixtures/pdf-children/`.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { MAX_EXTRACTED_CHARACTERS } from "@openbot/shared/attachments";
+import { getResolvedPDFJS } from "unpdf";
+import {
+  createPdfExtractor,
+  extractPdfText,
+  PDF_LIMITS,
+  type PdfExtraction,
+  pdfCutNote,
+  pdfRefusalMessage,
+} from "../src/documents/pdf-text";
+import { pdfFixtures } from "./fixtures/pdf";
+
+const CHILDREN = join(import.meta.dir, "fixtures", "pdf-children");
+const child = (name: string) => join(CHILDREN, `${name}.ts`);
+
+function refusal(extraction: PdfExtraction): string {
+  return extraction.ok ? "lu" : extraction.reason;
+}
+
+describe("un PDF texte", () => {
+  test("rend son texte, page par page, avec le numéro de chaque page", async () => {
+    const read = await extractPdfText(pdfFixtures.text());
+    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+
+    expect(read.value.pages).toBe(2);
+    expect(read.value.pagesRead).toBe(2);
+    expect(read.value.truncated).toBe(false);
+    expect(read.value.text).toBe(
+      [
+        "[Page 1 sur 2]",
+        "Cahier des charges de la mission",
+        "Le prestataire livre un rapport d'étape.",
+        "",
+        "[Page 2 sur 2]",
+        "Annexe : calendrier prévisionnel, été 2027.",
+      ].join("\n"),
+    );
+  });
+
+  test("chiffré sans mot de passe d'ouverture et avec tous les droits, il se lit", async () => {
+    // Le chiffrement seul n'est pas un refus : beaucoup d'outils chiffrent par défaut, sans rien
+    // restreindre. Ce cas prouve aussi que le déchiffrement passe bien de bout en bout.
+    const read = await extractPdfText(pdfFixtures.encryptedOpen());
+    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+    expect(read.value.text).toContain("Chiffré, mais lisible par tous.");
+  });
+
+  test("des demi-paires UTF-16 isolées et des caractères de contrôle, dictés par les polices, deviennent U+FFFD", async () => {
+    // Le modèle et la colonne `jsonb` de `threads.messages` reçoivent du texte bien formé, de la
+    // même longueur : un pour un.
+    const read = await extractPdfText(pdfFixtures.oddCharacters());
+    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+    expect(read.value.text).toBe(
+      "[Page 1 sur 1]\nx\uFFFDy\uFFFDz\na\uFFFDb\uFFFDc",
+    );
+    expect(read.value.text.isWellFormed()).toBe(true);
+    expect(read.value.text).not.toContain("\u0000");
+  });
+
+  test("la fixture est bien piégée : pdf.js seul rend les demi-paires et les caractères de contrôle", async () => {
+    // Sans ce test, une fixture que pdf.js lirait proprement ferait passer le précédent sans rien
+    // prouver.
+    const pdfjs = await getResolvedPDFJS();
+    const document = await pdfjs.getDocument({
+      data: pdfFixtures.oddCharacters(),
+      verbosity: 0,
+    }).promise;
+    const page = await document.getPage(1);
+    const items = (await page.getTextContent()).items as { str?: string }[];
+    const raw = items.map((item) => item.str ?? "").join("");
+    expect(raw).toContain("x\uD800y\uDC00z");
+    expect(raw).toContain("a\u0000b\u001bc");
+    expect(raw.isWellFormed()).toBe(false);
+  });
+});
+
+describe("les PDF qu'on ne lit pas", () => {
+  test("scanné, sans couche texte : « ne contient que des images »", async () => {
+    expect(refusal(await extractPdfText(pdfFixtures.scanned()))).toBe(
+      "scanned",
+    );
+    expect(pdfRefusalMessage("scanned", "scan.pdf")).toContain(
+      "ce PDF ne contient que des images",
+    );
+  });
+
+  test("protégé par un mot de passe : chiffré", async () => {
+    expect(refusal(await extractPdfText(pdfFixtures.passwordProtected()))).toBe(
+      "encrypted",
+    );
+  });
+
+  test("la fixture chiffrée est juste : avec le bon mot de passe, son texte se relit", async () => {
+    // Sans ce test, un chiffrement raté dans la fixture rendrait un PDF illisible pour une autre
+    // raison, et le cas « chiffré » passerait sans rien prouver.
+    const pdfjs = await getResolvedPDFJS();
+    const document = await pdfjs.getDocument({
+      data: pdfFixtures.passwordProtected(),
+      password: "secret",
+      verbosity: 0,
+    }).promise;
+    const page = await document.getPage(1);
+    const items = (await page.getTextContent()).items as { str?: string }[];
+    expect(items.map((item) => item.str ?? "").join("")).toBe(
+      "Document confidentiel de la mission.",
+    );
+  });
+
+  test("copie du texte interdite par l'auteur : protégé", async () => {
+    expect(refusal(await extractPdfText(pdfFixtures.copyProtected()))).toBe(
+      "protected",
+    );
+  });
+
+  test("la fixture « copie interdite » s'ouvre sans mot de passe et n'accorde pas le droit de copier", async () => {
+    // Ce qui distingue ce cas du précédent : pdf.js l'ouvre, le texte est là, c'est l'auteur qui a
+    // retiré le droit (bit 5 de /P). Le refus vient de ce droit, pas d'un échec de lecture.
+    const pdfjs = await getResolvedPDFJS();
+    const document = await pdfjs.getDocument({
+      data: pdfFixtures.copyProtected(),
+      verbosity: 0,
+    }).promise;
+    const permissions = await document.getPermissions();
+    expect(permissions).not.toBeNull();
+    expect(
+      new Set(permissions as Iterable<number>).has(pdfjs.PermissionFlag.COPY),
+    ).toBe(false);
+    const page = await document.getPage(1);
+    const items = (await page.getTextContent()).items as { str?: string }[];
+    expect(items.map((item) => item.str ?? "").join("")).toBe(
+      "Texte dont la copie est interdite.",
+    );
+  });
+
+  test("malformé : un en-tête de PDF suivi de rien de lisible", async () => {
+    expect(refusal(await extractPdfText(pdfFixtures.malformed()))).toBe(
+      "malformed",
+    );
+  });
+
+  test("trop gros : refusé sur sa taille, sans qu'aucun enfant ne soit lancé", async () => {
+    // L'enfant de remplacement ne répond jamais : si la taille n'était pas vérifiée d'abord, la
+    // lecture finirait en délai dépassé, pas en « trop gros ».
+    const extract = createPdfExtractor({ timeoutMs: 2_000 }, child("silent"));
+    const bytes = new Uint8Array(PDF_LIMITS.maxBytes + 1);
+    bytes.set(new TextEncoder().encode("%PDF-1.7\n"));
+    expect(refusal(await extract(bytes))).toBe("too-large");
+  });
+
+  test("pas un PDF : refusé sur sa signature, même passé directement à la fonction", async () => {
+    // Le serveur vérifie la signature à l'arrivée ; un autre appelant (un connecteur) ne l'a pas
+    // forcément fait. La fonction revérifie, avant de lancer quoi que ce soit.
+    const extract = createPdfExtractor({ timeoutMs: 2_000 }, child("silent"));
+    const html = new TextEncoder().encode("<html>%PDF-1.7 plus loin</html>");
+    expect(refusal(await extract(html))).toBe("not-pdf");
+    const png = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ]);
+    expect(refusal(await extract(png))).toBe("not-pdf");
+  });
+});
+
+describe("les plafonds", () => {
+  test("caractères : on s'arrête à 120 000, en le disant, sans lire les pages suivantes", async () => {
+    const read = await extractPdfText(pdfFixtures.long());
+    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+
+    expect(read.value.text.length).toBeLessThanOrEqual(
+      MAX_EXTRACTED_CHARACTERS,
+    );
+    expect(read.value.text.length).toBeGreaterThan(
+      MAX_EXTRACTED_CHARACTERS - 200,
+    );
+    expect(read.value.truncated).toBe("characters");
+    // La lecture s'arrête dès la limite atteinte : 60 pages de 4 000 caractères, on n'en lit pas
+    // plus de la moitié. Sans cet arrêt, l'enfant lirait tout pour n'en garder qu'une part.
+    expect(read.value.pages).toBe(60);
+    expect(read.value.pagesRead).toBeLessThan(40);
+    expect(pdfCutNote(read.value)).toContain(
+      `lu jusqu'à la page ${read.value.pagesRead} sur 60`,
+    );
+  });
+
+  test("pages : au-delà du plafond, les pages ne sont pas lues, et la note le dit", async () => {
+    const extract = createPdfExtractor({ maxPages: 2 });
+    const read = await extract(pdfFixtures.manyPages(5));
+    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+
+    expect(read.value.pagesRead).toBe(2);
+    expect(read.value.truncated).toBe("pages");
+    expect(read.value.text).toContain("Page 2. Ligne de texte.");
+    expect(read.value.text).not.toContain("Page 3.");
+    expect(pdfCutNote(read.value)).toBe(
+      "[PDF coupé : seules les 2 premières pages sur 5 ont été lues.]",
+    );
+  });
+
+  test("un PDF lu en entier n'a pas de note de coupe", async () => {
+    const read = await extractPdfText(pdfFixtures.text());
+    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+    expect(pdfCutNote(read.value)).toBe("");
+  });
+
+  test(
+    "délai : un enfant qui ne répond pas est tué au bout du délai",
+    async () => {
+      const extract = createPdfExtractor({ timeoutMs: 500 }, child("silent"));
+      const started = performance.now();
+      expect(refusal(await extract(pdfFixtures.text()))).toBe("timeout");
+      expect(performance.now() - started).toBeLessThan(3_000);
+    },
+    { timeout: 8_000 },
+  );
+
+  test(
+    "mémoire : un enfant qui gonfle est tué au-delà du plafond",
+    async () => {
+      const extract = createPdfExtractor(
+        { maxMemoryBytes: 160 * 1024 * 1024, timeoutMs: 6_000 },
+        child("hungry"),
+      );
+      expect(refusal(await extract(pdfFixtures.text()))).toBe("memory");
+    },
+    { timeout: 10_000 },
+  );
+
+  test(
+    "mémoire : une bombe de décompression est arrêtée par le même plafond",
+    async () => {
+      // Une page dont le contenu, 300 Ko compressés, se décompresse en 300 Mo. Avec le vrai lecteur.
+      const extract = createPdfExtractor({
+        maxMemoryBytes: 160 * 1024 * 1024,
+        timeoutMs: 6_000,
+      });
+      expect(refusal(await extract(pdfFixtures.inflateBomb(300_000_000)))).toBe(
+        "memory",
+      );
+    },
+    { timeout: 10_000 },
+  );
+
+  test("sortie : un enfant qui inonde sa sortie est tué dès le plafond, pas au délai", async () => {
+    // « failed » et pas « timeout » : c'est le plafond de sortie qui l'a arrêté, pas l'horloge.
+    const extract = createPdfExtractor({ timeoutMs: 5_000 }, child("chatty"));
+    expect(refusal(await extract(pdfFixtures.text()))).toBe("failed");
+  });
+
+  test("réponse : un enfant qui ment sur ce qu'il a lu n'est pas cru", async () => {
+    // Chaque mensonge tient sous le plafond de sortie : c'est la vérification de la réponse, et elle
+    // seule, qui doit le rejeter.
+    const extract = createPdfExtractor({ maxCharacters: 1_000 }, child("liar"));
+    for (const lie of ["characters", "pages", "truncated", "refusal"]) {
+      const read = await extract(new TextEncoder().encode(`%PDF-lie:${lie}`));
+      expect({ lie, reason: refusal(read) }).toEqual({ lie, reason: "failed" });
+    }
+  });
+
+  test("un enfant qui ne se lance pas : « n'a pas pu être lu », jamais une exception", async () => {
+    // Son dossier n'existe pas : `Bun.spawn` lève, comme quand le système refuse un processus de
+    // plus. Une exception ferait échouer le tour qui relit un PDF de l'historique, et répondre 500 à
+    // l'envoi.
+    const extract = createPdfExtractor(
+      {},
+      join(CHILDREN, "absent", "enfant.ts"),
+    );
+    expect(refusal(await extract(pdfFixtures.text()))).toBe("failed");
+  });
+
+  test(
+    "file d'attente : au-delà des lectures en attente permises, on répond « réessayez »",
+    async () => {
+      const extract = createPdfExtractor(
+        { maxConcurrent: 1, maxWaiting: 1, timeoutMs: 1_000 },
+        child("silent"),
+      );
+      const bytes = pdfFixtures.text();
+      const running = extract(bytes);
+      const waiting = extract(bytes);
+      expect(refusal(await extract(bytes))).toBe("busy");
+      expect(refusal(await running)).toBe("timeout");
+      expect(refusal(await waiting)).toBe("timeout");
+    },
+    { timeout: 8_000 },
+  );
+
+  test(
+    "file d'attente : une personne n'y tient qu'une place à la fois, les autres passent",
+    async () => {
+      // Un créneau, une place en attente. Alice envoie trois PDF qui ne finissent jamais ; Bob arrive
+      // ensuite. Sans file par personne, Alice prenait le créneau et la place, et Bob entendait
+      // « réessayez ». Avec, les PDF d'Alice attendent derrière le premier, hors de la file.
+      const extract = createPdfExtractor(
+        { maxConcurrent: 1, maxWaiting: 1, timeoutMs: 400 },
+        child("silent"),
+      );
+      const bytes = pdfFixtures.text();
+      const alice = [1, 2, 3].map(() => extract(bytes, { reader: "alice" }));
+      expect(refusal(await extract(bytes, { reader: "bob" }))).toBe("timeout");
+      for (const read of alice) expect(refusal(await read)).toBe("timeout");
+    },
+    { timeout: 10_000 },
+  );
+
+  test(
+    "file d'attente : au-delà de ses lectures permises, une personne entend « réessayez »",
+    async () => {
+      const extract = createPdfExtractor(
+        { maxPerReader: 2, timeoutMs: 400 },
+        child("silent"),
+      );
+      const bytes = pdfFixtures.text();
+      const first = extract(bytes, { reader: "alice" });
+      const second = extract(bytes, { reader: "alice" });
+      expect(refusal(await extract(bytes, { reader: "alice" }))).toBe("busy");
+      expect(refusal(await first)).toBe("timeout");
+      expect(refusal(await second)).toBe("timeout");
+      // Ses lectures finies, sa place se libère.
+      expect(refusal(await extract(bytes, { reader: "alice" }))).toBe(
+        "timeout",
+      );
+    },
+    { timeout: 10_000 },
+  );
+});
+
+describe("l'isolement du processus qui lit", () => {
+  test("il ne reçoit aucune variable d'environnement du serveur, et reçoit DO_NOT_TRACK=1", async () => {
+    // Une variable posée ici, chez le parent, comme le serveur pose les siennes. Elle ne doit pas
+    // arriver chez l'enfant. Sous Linux (la production, la CI), l'enfant ne reçoit que
+    // `DO_NOT_TRACK=1`, qui coupe le rapport de plantage de Bun vers bun.report ; sous Windows, le
+    // système ajoute les siennes (SYSTEMROOT, PATH…) à tout processus lancé.
+    const sentinel = "ESCOUADE_TEST_SECRET_PDF";
+    process.env[sentinel] = "ne-doit-pas-sortir";
+    try {
+      const extract = createPdfExtractor({}, child("environment"));
+      const read = await extract(pdfFixtures.text());
+      if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+      const received = JSON.parse(read.value.text) as Record<string, string>;
+      expect(Object.keys(received)).not.toContain(sentinel);
+      expect(Object.keys(received)).not.toContain("DATABASE_URL");
+      expect(received.DO_NOT_TRACK).toBe("1");
+      if (process.platform !== "win32") {
+        expect(received).toEqual({ DO_NOT_TRACK: "1" });
+      }
+    } finally {
+      delete process.env[sentinel];
+    }
+  });
+
+  test("les voies réseau que pdf.js pourrait prendre y sont fermées, Worker compris : rien n'arrive", async () => {
+    // L'enfant essaie chaque voie fermée vers ce serveur. `Bun.fetch` (en lecture seule) et les
+    // modules `node:net` ou `node:http` ne sont pas fermés, et ce test ne prétend pas le contraire :
+    // voir l'en-tête de `pdf-text-child.ts`.
+    let received = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        received++;
+        return new Response("atteint");
+      },
+    });
+    try {
+      const extract = createPdfExtractor(
+        { timeoutMs: 10_000 },
+        child("network"),
+      );
+      const read = await extract(
+        new TextEncoder().encode(`%PDF-port:${server.port}`),
+      );
+      if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+      expect(JSON.parse(read.value.text)).toEqual({
+        fetch: "fermé",
+        XMLHttpRequest: "fermé",
+        WebSocket: "fermé",
+        EventSource: "fermé",
+        Worker: "fermé",
+        "Bun.connect": "fermé",
+      });
+      expect(received).toBe(0);
+    } finally {
+      server.stop(true);
+    }
+  }, 15_000);
+
+  test("le vrai enfant coupe le réseau et la console avant de charger pdf.js", () => {
+    // Le test précédent prouve que `closeTheNetwork` ferme le réseau ; celui-ci, que l'enfant de
+    // production l'appelle, et avant tout ce qui touche au PDF. Le lancer pour l'observer
+    // demanderait une porte d'entrée de test dans du code de production : on lit donc sa source.
+    const source = readFileSync(
+      join(import.meta.dir, "..", "src", "documents", "pdf-text-child.ts"),
+      "utf8",
+    );
+    const network = source.indexOf("\ncloseTheNetwork();");
+    const quiet = source.indexOf("\nsilenceTheConsole();");
+    const pdfjs = source.indexOf('await import("unpdf")');
+    const stdin = source.indexOf("Bun.stdin");
+    expect(network).toBeGreaterThan(-1);
+    expect(quiet).toBeGreaterThan(-1);
+    // `import("unpdf")` est dans `extract`, définie plus haut mais appelée après ces deux lignes ;
+    // ce qui compte est qu'aucun octet du PDF n'est lu avant elles.
+    expect(pdfjs).toBeGreaterThan(-1);
+    expect(stdin).toBeGreaterThan(Math.max(network, quiet));
+    expect(source).not.toMatch(/^import .* from "unpdf"/m);
+    // Les réglages qui gardent les décodeurs froids et n'ouvrent aucune adresse, lus dans l'appel à
+    // `getDocument` lui-même : l'en-tête du fichier les cite aussi, et un réglage renversé dans le
+    // code passerait si on les cherchait dans tout le fichier.
+    const call = /getDocument\(\{([\s\S]*?)\}\)/.exec(source)?.[1] ?? "";
+    expect(call).toContain("data: bytes");
+    for (const setting of [
+      "useWasm: false",
+      "useSystemFonts: false",
+      "disableFontFace: true",
+      "enableXfa: false",
+      "isImageDecoderSupported: false",
+      "isOffscreenCanvasSupported: false",
+      "useWorkerFetch: false",
+    ]) {
+      expect(call).toContain(setting);
+      // Une seule fois : une clé répétée plus loin, avec l'autre valeur, l'emporterait.
+      const key = setting.slice(0, setting.indexOf(":") + 1);
+      expect(call.split(key).length - 1).toBe(1);
+    }
+    // Pas d'objet étalé dans l'appel, qui pourrait renverser un réglage sans le nommer.
+    expect(call).not.toContain("...");
+    // Et aucune adresse donnée à pdf.js : ni le PDF, ni ses polices, ni ses tables, ni ses modules.
+    expect(source).not.toMatch(
+      /\b(url|cMapUrl|standardFontDataUrl|wasmUrl)\s*:/,
+    );
+  });
+
+  test("le module natif de canvas, que pdf.js chargerait dans l'enfant s'il le trouvait, n'est pas installé", () => {
+    // `@napi-rs/canvas` est une dépendance facultative d'unpdf. Installée par une autre dépendance,
+    // elle ferait entrer du code natif dans le processus qui lit des PDF hostiles.
+    expect(() =>
+      Bun.resolveSync("@napi-rs/canvas", join(import.meta.dir, "..")),
+    ).toThrow();
+  });
+
+  test("le pdf.js livré ne compile aucun code à partir de texte", () => {
+    // pdf.js < 4.2.67 compilait les glyphes d'une police en JavaScript (CVE-2024-4367). La version
+    // embarquée n'a plus ce chemin ; une mise à jour qui le réintroduirait échoue ici. Les deux
+    // motifs sont assemblés à partir de morceaux pour ne pas les écrire en toutes lettres.
+    const bundle = readFileSync(
+      join(import.meta.dir, "..", "node_modules", "unpdf", "dist", "pdfjs.mjs"),
+      "utf8",
+    );
+    const evalCall = new RegExp(`\\b${"ev"}al\\(`);
+    const functionConstructor = new RegExp(`${"new"} ${"Func"}tion\\(`);
+    expect(bundle).not.toMatch(evalCall);
+    expect(bundle).not.toMatch(functionConstructor);
+  });
+});
+
+describe("les phrases dites à la personne", () => {
+  test("chacune nomme le fichier, en français", () => {
+    for (const reason of [
+      "not-pdf",
+      "too-large",
+      "scanned",
+      "encrypted",
+      "protected",
+      "malformed",
+      "timeout",
+      "memory",
+      "busy",
+      "failed",
+    ] as const) {
+      expect(pdfRefusalMessage(reason, "devis.pdf")).toContain("« devis.pdf »");
+    }
+    expect(pdfRefusalMessage("encrypted", "x.pdf")).toContain("mot de passe");
+    expect(pdfRefusalMessage("protected", "x.pdf")).toContain(
+      "interdit la copie",
+    );
+    expect(pdfRefusalMessage("malformed", "x.pdf")).toContain("endommagé");
+    expect(pdfRefusalMessage("too-large", "x.pdf")).toContain("8 Mo");
+  });
+});

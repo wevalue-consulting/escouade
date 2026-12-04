@@ -52,7 +52,14 @@ export const TranscriptRail = memo(function TranscriptRail({
 }: RailProps) {
   const listRef = useRef<HTMLOListElement | null>(null);
 
-  /* A long conversation's rail scrolls; keep the current mark on it. */
+  /*
+   * A long conversation's rail scrolls; keep the current mark on it.
+   *
+   * Sans barre de défilement, par exception à Modern Web Guidance (« browser-ui-theming », qui
+   * l'admet quand un autre moyen accessible de défiler existe) : le rail reflète la conversation, qui
+   * a la sienne, et suit le repère courant quand on la fait défiler ; chaque repère est un bouton que
+   * le clavier atteint, et le navigateur fait défiler le rail jusqu'à lui.
+   */
   useEffect(() => {
     if (active === null) return;
     listRef.current

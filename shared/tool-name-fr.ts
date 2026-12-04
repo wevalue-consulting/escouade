@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+/**
+ * Escouade (#24) : les étapes propres d'un collègue IA (`OWN_TOOLS` de `tool-name.ts`), en français.
+ *
+ * Le fil et l'activité de l'ordinateur montraient « Opened page », « Read page », « Save a file » à
+ * une personne qui lit l'interface en français. `tool-name.ts` garde ses mots anglais, mot pour mot,
+ * pour le serveur (notifications, registre) et pour l'interface en anglais ; ses fonctions prennent
+ * une langue, comme `outcomeForPerson` (`approval-outcomes.ts`), et l'interface la leur passe par
+ * `app/src/lib/i18n/tool-words.ts`.
+ *
+ * Indexées par la phrase anglaise et non par l'outil : plusieurs outils disent la même chose (« Listing
+ * files » sur l'ordinateur du collègue IA comme dans un dossier de la personne), et le même mot doit
+ * se traduire de la même façon partout. Ce qui a été tenté (`attempted`) a sa propre table, parce
+ * que « Read a file » y est un infinitif (« Lire un fichier ») et ailleurs un passé (« A lu un
+ * fichier »).
+ *
+ * Mêmes formes que les lignes que l'interface écrit elle-même (`computer-tools.tsx`) : « A ouvert »,
+ * « A lu la page », « Enregistrer un fichier ». `shared/tool-name-fr.test.ts` vérifie que chaque mot
+ * de `OWN_TOOLS` a sa traduction.
+ */
+export type ToolLanguage = "en" | "fr";
+
+/** En cours et fait. */
+export const OWN_TOOL_WORDS_FR: ReadonlyMap<string, string> = new Map([
+  // Les objectifs.
+  ["Creating a goal", "Création d'un objectif"],
+  ["Created a goal", "A créé un objectif"],
+  ["Checking goals", "Consultation des objectifs"],
+  ["Checked goals", "A consulté les objectifs"],
+  ["Updating a goal", "Mise à jour d'un objectif"],
+  ["Updated a goal", "A mis à jour un objectif"],
+  ["Recording progress", "Enregistrement de l'avancement"],
+  ["Recorded progress", "A enregistré l'avancement"],
+  ["Starting a goal", "Lancement d'un objectif"],
+  ["Started a goal", "A lancé un objectif"],
+  ["Pausing a goal", "Mise en pause d'un objectif"],
+  ["Paused a goal", "A mis en pause un objectif"],
+  ["Resuming a goal", "Reprise d'un objectif"],
+  ["Resumed a goal", "A repris un objectif"],
+  ["Marking a goal complete", "Clôture d'un objectif"],
+  ["Marked a goal complete", "A clos un objectif"],
+  // Les applications et les outils.
+  ["Checking app access", "Vérification de l'accès aux applications"],
+  ["Checked app access", "A vérifié l'accès aux applications"],
+  ["Looking for a tool", "Recherche d'un outil"],
+  ["Looked for a tool", "A cherché un outil"],
+  // Faire intervenir quelqu'un d'autre.
+  ["Asking you", "Vous pose une question"],
+  ["Asked you", "Vous a posé une question"],
+  ["Asking another Bot", "Demande à un autre collègue IA"],
+  ["Asked another Bot", "A demandé à un autre collègue IA"],
+  ["Working on a subtask", "Travail sur une sous-tâche"],
+  ["Ran a subtask", "A mené une sous-tâche"],
+  ["Asking the Bot", "Demande au collègue IA"],
+  ["Asked the Bot", "A demandé au collègue IA"],
+  // Les compétences.
+  ["Using a skill", "Utilisation d'une compétence"],
+  ["Used a skill", "A utilisé une compétence"],
+  ["Reading a file from a skill", "Lecture d'un fichier d'une compétence"],
+  ["Read a file from a skill", "A lu un fichier d'une compétence"],
+  ["Checking existing skills", "Consultation des compétences existantes"],
+  ["Checked existing skills", "A consulté les compétences existantes"],
+  ["Reading a skill", "Lecture d'une compétence"],
+  ["Read a skill", "A lu une compétence"],
+  ["Checking available tools", "Consultation des outils disponibles"],
+  ["Checked available tools", "A consulté les outils disponibles"],
+  ["Proposing a skill", "Proposition d'une compétence"],
+  ["Proposed a skill", "A proposé une compétence"],
+  ["Drawing an interface", "Création d'une interface"],
+  ["Drew an interface", "A créé une interface"],
+  // Créer un collègue IA depuis une conversation.
+  ["Checking existing Bots", "Consultation des collègues IA existants"],
+  ["Checked existing Bots", "A consulté les collègues IA existants"],
+  ["Reading a Bot's instructions", "Lecture des consignes d'un collègue IA"],
+  ["Read a Bot's instructions", "A lu les consignes d'un collègue IA"],
+  ["Checking available skills", "Consultation des compétences disponibles"],
+  ["Checked available skills", "A consulté les compétences disponibles"],
+  ["Proposing a new Bot", "Proposition d'un nouveau collègue IA"],
+  ["Proposed a new Bot", "A proposé un nouveau collègue IA"],
+  // La mémoire.
+  ["Checking its memory of you", "Consultation de sa mémoire à votre sujet"],
+  ["Checked its memory of you", "A consulté sa mémoire à votre sujet"],
+  ["Saving a memory", "Enregistrement d'un souvenir"],
+  ["Saved a memory", "A enregistré un souvenir"],
+  ["Noting something about you", "Note d'une information à votre sujet"],
+  ["Noted something about you", "A noté une information à votre sujet"],
+  ["Forgetting a memory", "Oubli d'un souvenir"],
+  ["Forgot a memory", "A oublié un souvenir"],
+  // Relances, points de suivi et prochaines étapes.
+  ["Scheduling a follow-up", "Programmation d'une relance"],
+  ["Scheduled a follow-up", "A programmé une relance"],
+  ["Checking follow-ups", "Consultation des relances"],
+  ["Checked follow-ups", "A consulté les relances"],
+  ["Cancelling a follow-up", "Annulation d'une relance"],
+  ["Cancelled a follow-up", "A annulé une relance"],
+  ["Offering a check-in", "Proposition d'un point de suivi"],
+  ["Offered a check-in", "A proposé un point de suivi"],
+  ["Suggesting a next step", "Suggestion d'une prochaine étape"],
+  ["Suggested a next step", "A suggéré une prochaine étape"],
+  ["Clearing a next step", "Retrait d'une prochaine étape"],
+  ["Cleared a next step", "A retiré une prochaine étape"],
+  // Le navigateur.
+  ["Opening page", "Ouverture de la page"],
+  ["Opened page", "A ouvert la page"],
+  ["Reading page", "Lecture de la page"],
+  ["Read page", "A lu la page"],
+  ["Inspecting page", "Examen de la page"],
+  ["Inspected page", "A examiné la page"],
+  ["Clicking on page", "Clic sur la page"],
+  ["Clicked on page", "A cliqué sur la page"],
+  ["Filling in field", "Saisie dans un champ"],
+  ["Filled in field", "A rempli un champ"],
+  ["Pressing key", "Appui sur une touche"],
+  ["Pressed key", "A appuyé sur une touche"],
+  ["Scrolling page", "Défilement de la page"],
+  ["Scrolled page", "A fait défiler la page"],
+  ["Taking a screenshot", "Capture d'écran"],
+  ["Took a screenshot", "A fait une capture d'écran"],
+  // L'ordinateur du collègue IA, et les dossiers de la personne.
+  ["Listing files", "Liste des fichiers"],
+  ["Listed files", "A listé les fichiers"],
+  ["Reading a file", "Lecture d'un fichier"],
+  ["Read a file", "A lu un fichier"],
+  ["Saving a file", "Enregistrement d'un fichier"],
+  ["Saved a file", "A enregistré un fichier"],
+  ["Running a command", "Exécution d'une commande"],
+  ["Ran a command", "A exécuté une commande"],
+  ["Checking your folders", "Consultation de vos dossiers"],
+  ["Checked your folders", "A consulté vos dossiers"],
+  // Demander à la personne, depuis l'ordinateur.
+  ["Asking you for help", "Vous demande de l'aide"],
+  ["Asked you for help", "Vous a demandé de l'aide"],
+  [
+    "Waiting for you to fill in a field",
+    "Attend que vous remplissiez un champ",
+  ],
+  ["Asked you to fill in a field", "Vous a demandé de remplir un champ"],
+  ["Waiting for you to sign in", "Attend que vous vous connectiez"],
+  ["Asked you to sign in", "Vous a demandé de vous connecter"],
+  ["Noting a declined request", "Note d'une demande refusée"],
+  ["Noted a declined request", "A noté une demande refusée"],
+  // Un outil sans mots à lui (`readToolName`).
+  ["Using a tool", "Utilisation d'un outil"],
+  ["Used a tool", "A utilisé un outil"],
+  // La recherche sur le web (`RESEARCH_ROLE_LABELS`).
+  ["Search the web", "Rechercher sur le web"],
+  ["Read web pages", "Lire des pages web"],
+]);
+
+/** Ce qui a été tenté, pour une étape bloquée : un infinitif. */
+export const OWN_TOOL_ATTEMPTS_FR: ReadonlyMap<string, string> = new Map([
+  ["List files", "Lister les fichiers"],
+  ["Read a file", "Lire un fichier"],
+  ["Save a file", "Enregistrer un fichier"],
+  ["Run a command", "Exécuter une commande"],
+  ["Check your folders", "Consulter vos dossiers"],
+]);
+
+/** Une phrase de `OWN_TOOLS` dans la langue demandée ; inconnue, elle reste en anglais. */
+export function ownToolWords(
+  english: string,
+  language: ToolLanguage,
+  table: ReadonlyMap<string, string> = OWN_TOOL_WORDS_FR,
+): string {
+  return language === "fr" ? (table.get(english) ?? english) : english;
+}

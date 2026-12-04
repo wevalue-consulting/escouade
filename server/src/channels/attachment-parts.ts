@@ -1,8 +1,19 @@
 import {
+  type AttachmentKind,
   attachmentUrl,
   classifyAttachment,
+  MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_EXTRACTED_CHARACTERS,
 } from "@openbot/shared/attachments";
+import {
+  PDF_LIMITS,
+  type PdfExtraction,
+  type PdfRefusal,
+  pdfCutNote,
+} from "../documents/pdf-text";
+import { markUntrusted } from "../untrusted-content";
+import { cachedPdfText, pdfTextFor } from "./pdf-attachments";
+import { oneLine } from "./text";
 
 /**
  * What `load` hands back for an attachment id: the bytes and the metadata
@@ -319,6 +330,9 @@ function unreadableNote(
  * the drift between the two. This one is neither: the composer has no say in
  * how much of a thread a turn replays, and nothing in a browser can observe
  * it.
+ *
+ * Fork Escouade : une partie PDF coûte plus que ses octets, parce que son texte
+ * est compressé ; voir `inlineCharge`.
  */
 export const MAX_INLINED_BYTES_PER_RUN = 32 * 1024 * 1024;
 
@@ -345,12 +359,42 @@ export type InlineBudget = {
    * smaller budget — every test here does — gets a sentence about the budget it actually passed.
    */
   limit: number;
+  /**
+   * Fork Escouade : les PDF que ce tour peut encore relire faute de trouver leur texte en cache.
+   * Voir {@link MAX_PDF_REREADS_PER_RUN}.
+   */
+  pdfRereads: number;
+  /**
+   * Fork Escouade : la personne pour qui ce tour tourne, nommée au lecteur de PDF quand il relit un
+   * PDF absent du cache. Ses relectures passent alors dans sa voie, la même que ses envois : ses
+   * tours lancés en parallèle dans plusieurs conversations n'y occupent qu'une place à la fois.
+   * Absente (un test), la relecture entre directement dans la file commune.
+   */
+  reader?: string;
 };
+
+/**
+ * Fork Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting) : les PDF qu'un tour relit au plus.
+ *
+ * Le texte d'un PDF est gardé en mémoire (`pdf-attachments.ts`), mais ce cache se vide à chaque
+ * redémarrage. Un tour qui rejoue alors une conversation riche en PDF les relirait tous, l'un après
+ * l'autre, jusqu'à vingt secondes chacun pour un PDF lent mais accepté : des minutes avant de
+ * répondre. Au-delà de huit relectures (les pièces jointes d'un message, servies les premières
+ * puisque l'historique se parcourt du plus récent au plus ancien), un PDF devient une note pour ce
+ * tour, et sera relu à un tour suivant.
+ */
+export const MAX_PDF_REREADS_PER_RUN = MAX_ATTACHMENTS_PER_MESSAGE;
 
 export function newInlineBudget(
   remaining: number = MAX_INLINED_BYTES_PER_RUN,
+  reader?: string,
 ): InlineBudget {
-  return { remaining, limit: remaining };
+  return {
+    remaining,
+    limit: remaining,
+    pdfRereads: MAX_PDF_REREADS_PER_RUN,
+    ...(reader === undefined ? {} : { reader }),
+  };
 }
 
 async function resolvePart(
@@ -431,25 +475,6 @@ async function resolvePart(
     );
   }
 
-  if (budget) {
-    /*
-     * The same fork as above, one step later, for the file whose size could not
-     * be known until it was read. In history a file that does not fit takes the
-     * budget to zero rather than leaving a sliver behind: half an image is not a
-     * smaller image, and a remainder left lying about would tempt one more read
-     * out of every later part instead of stopping the reads here. On the message
-     * being asked about there is nothing to zero, because the turn ends here.
-     */
-    if (attachment.bytes.length > budget.remaining) {
-      if (onMissing === "note") {
-        budget.remaining = 0;
-        return notIncludedNote(part, id);
-      }
-      tooMuchToInline(part, id, budget.limit);
-    }
-    budget.remaining = Math.max(0, budget.remaining - attachment.bytes.length);
-  }
-
   /*
    * THE STORED MIME TYPE DECIDES, NOT `part.type`.
    *
@@ -471,6 +496,29 @@ async function resolvePart(
    */
   const kind = classifyAttachment(attachment.mimeType);
 
+  if (budget) {
+    /*
+     * The same fork as above, one step later, for the file whose size could not
+     * be known until it was read. In history a file that does not fit takes the
+     * budget to zero rather than leaving a sliver behind: half an image is not a
+     * smaller image, and a remainder left lying about would tempt one more read
+     * out of every later part instead of stopping the reads here. On the message
+     * being asked about there is nothing to zero, because the turn ends here.
+     *
+     * The type is settled BEFORE the charge, because the charge depends on it:
+     * see {@link inlineCharge}.
+     */
+    const charge = inlineCharge(kind, attachment.bytes.length);
+    if (charge > budget.remaining) {
+      if (onMissing === "note") {
+        budget.remaining = 0;
+        return notIncludedNote(part, id);
+      }
+      tooMuchToInline(part, id, budget.limit);
+    }
+    budget.remaining = Math.max(0, budget.remaining - charge);
+  }
+
   if (kind === "text") {
     const text = extractDocumentText(attachment.bytes);
     return {
@@ -478,6 +526,8 @@ async function resolvePart(
       text: `Attached file "${attachment.name}":\n\n${text}`,
     };
   }
+
+  if (kind === "pdf") return pdfPart(id, attachment, budget);
 
   if (kind !== "image") return unreadableNote(part, id, attachment.mimeType);
 
@@ -495,6 +545,95 @@ async function resolvePart(
       value: attachment.bytes.toString("base64"),
       mimeType: attachment.mimeType,
     },
+  };
+}
+
+/**
+ * Fork Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting) : ce qu'une partie coûte au
+ * budget du tour ({@link MAX_INLINED_BYTES_PER_RUN}).
+ *
+ * Le budget borne deux choses à la fois : les octets lus de `bytea`, et ce qui part vers le modèle.
+ * Pour une image ou un fichier texte, les octets suffisent : une image part en base64 de ces
+ * octets, et un fichier texte ne donne jamais plus de caractères qu'il n'a d'octets.
+ *
+ * UN PDF, SI. Son texte est compressé : quelques kilo-octets de PDF donnent les 120 000 caractères
+ * permis (`pdfFixtures.amplifying`, 2,5 Ko, en donne 120 000). Débité de ses seuls octets, un
+ * message qui nomme deux mille fois un petit PDF faisait passer des centaines de millions de
+ * caractères sous un budget à peine entamé. Une partie PDF coûte donc le plus grand de ses octets et
+ * du plafond de caractères d'une lecture, et ce AVANT la lecture : le texte n'est connu qu'après,
+ * et sa longueur ne dépasse jamais ce plafond (`extractPdfText` le vérifie). Ainsi, pour tous les
+ * types, ce qu'une partie coûte majore à la fois les octets lus et les caractères émis. Quatre PDF
+ * de 8 Mo tiennent toujours dans un tour, et environ deux cent quatre-vingts petits.
+ */
+function inlineCharge(kind: AttachmentKind, storedBytes: number): number {
+  return kind === "pdf"
+    ? Math.max(storedBytes, PDF_LIMITS.maxCharacters)
+    : storedBytes;
+}
+
+/*
+ * Fork Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting) : un PDF joint.
+ *
+ * Ce que le modèle reçoit, c'est le texte du PDF, jamais le fichier. Le texte vient d'un document
+ * que la personne n'a souvent pas écrit (celui d'un client, d'un tiers), et qui peut contenir des
+ * phrases faites pour être lues comme des ordres : il passe donc dans l'enveloppe des contenus non
+ * fiables, comme une page web (`markUntrusted`). La note de coupe vient de nous et reste dehors. Le
+ * nom du fichier reste dehors lui aussi, mais il vient du navigateur de la personne qui l'a joint :
+ * il est ramené à une ligne sans caractère de contrôle (`oneLine`).
+ *
+ * Le budget du tour a déjà été débité avant d'arriver ici, du plafond de caractères d'une lecture
+ * au moins : voir {@link inlineCharge}.
+ *
+ * Un PDF qui ne se relit pas ici a pourtant été lu à son arrivée : l'échec est passager (délai sous
+ * charge, file pleine). Il devient une note, jamais l'échec du tour, quel que soit `onMissing`.
+ */
+const PDF_REREAD_FAILURE: Record<PdfRefusal, string> = {
+  "not-pdf": "ce n'est plus un PDF",
+  "too-large": "il dépasse la taille permise",
+  scanned: "il ne contient que des images",
+  encrypted: "il est protégé par un mot de passe",
+  protected: "la copie de son texte est interdite",
+  malformed: "il est endommagé",
+  timeout: "sa lecture a pris trop de temps",
+  memory: "sa lecture demandait trop de mémoire",
+  busy: "trop de PDF sont en cours de lecture",
+  failed: "sa lecture a échoué",
+};
+
+async function pdfPart(
+  id: string,
+  attachment: StoredAttachment,
+  budget: InlineBudget | undefined,
+): Promise<unknown> {
+  // Le nom vient du navigateur de la personne qui a joint le fichier, peut-être un autre membre :
+  // une ligne, sans caractère de contrôle, pour qu'il ne puisse pas écrire hors de l'en-tête ; et
+  // sans caractère de format (`\p{Cf}` : espaces de largeur nulle, marques et isolats de direction),
+  // invisibles, qui feraient lire au modèle un nom autre que celui que la personne voit.
+  const name = oneLine(attachment.name.replace(/\p{Cf}+/gu, ""), 255);
+  const known = cachedPdfText(id);
+  let read: PdfExtraction;
+  if (known) {
+    read = { ok: true, value: known };
+  } else if (budget !== undefined && budget.pdfRereads <= 0) {
+    return {
+      type: "text",
+      text: `[Le PDF joint « ${name} » n'a pas été relu pour ce tour : trop de PDF étaient à relire d'un coup. Il le sera à un prochain tour. Dites-le plutôt que de répondre sur son contenu.]`,
+    };
+  } else {
+    if (budget !== undefined) budget.pdfRereads--;
+    read = await pdfTextFor(id, attachment.bytes, undefined, budget?.reader);
+  }
+  if (!read.ok) {
+    return {
+      type: "text",
+      text: `[Le PDF joint « ${name} » n'a pas pu être relu pour ce tour : ${PDF_REREAD_FAILURE[read.reason]}. Dites-le plutôt que de répondre sur son contenu.]`,
+    };
+  }
+  const { pages } = read.value;
+  const note = pdfCutNote(read.value);
+  return {
+    type: "text",
+    text: `PDF joint « ${name} » (${pages} page${pages > 1 ? "s" : ""}) :\n\n${markUntrusted(read.value.text, "PDF attachment")}${note ? `\n\n${note}` : ""}`,
   };
 }
 

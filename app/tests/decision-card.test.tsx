@@ -1,6 +1,12 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { cleanup, render, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   type DecisionAnswer,
@@ -115,6 +121,25 @@ test("the last row takes words instead, and Enter in it sends them", async () =>
     "Neither, wait for Monday{Enter}",
   );
   expect(sent).toEqual([[OTHER, "Neither, wait for Monday"]]);
+});
+
+/*
+ * Modern Web Guidance (« ime-safe-enter-submit ») : en japonais, en chinois ou en coréen, Entrée
+ * confirme le caractère en cours de composition. Chromium marque cette pression `isComposing`,
+ * WebKit l'envoie avec le code 229. Elle n'envoie pas la réponse, pas plus que le raccourci Entrée
+ * de la carte, vers lequel l'évènement remonte.
+ */
+test("Entrée qui confirme une composition (IME) n'envoie pas la réponse écrite", async () => {
+  const sent: [string, string][] = [];
+  const view = render(card(sent, { other: true }));
+  const field = view.getByRole("textbox", { name: "Your answer" });
+  const user = userEvent.setup({ document });
+  await user.type(field, "月曜日まで待つ");
+  fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+  fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+  expect(sent).toEqual([]);
+  fireEvent.keyDown(field, { key: "Enter", keyCode: 13 });
+  expect(sent).toEqual([[OTHER, "月曜日まで待つ"]]);
 });
 
 test("the words row needs words before it can be sent", async () => {

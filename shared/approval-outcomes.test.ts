@@ -29,6 +29,17 @@ test.each([
   expect(outcomeForPerson(sent)).toBe(read);
 });
 
+test("a request already waiting, as conversations saved before #24 hold it, still reads as the person's own", () => {
+  // Escouade (#24) : la phrase ne nomme plus OpenBot, mais l'historique garde l'ancienne.
+  const saved =
+    "An identical request is already waiting for the person's decision on the Bot's page in OpenBot, so this was not done and no second request was made. Do not repeat it; wait for their answer.";
+  expect(saved).not.toBe(ALREADY_WAITING);
+  expect(outcomeForPerson(saved)).toBe("It's already waiting for your answer.");
+  expect(outcomeForPerson(saved, "fr")).toBe(
+    "Cette demande attend déjà votre réponse.",
+  );
+});
+
 test("a step the person did themselves reads as theirs, and as done", () => {
   // Word for word what the server answers after "I did it myself". It was drawn as a red refusal
   // reading "Do not repeat it; continue from what they have done."

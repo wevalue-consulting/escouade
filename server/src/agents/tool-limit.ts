@@ -1,5 +1,6 @@
 import { resolveModel } from "@copilotkit/runtime/v2";
 import { MODEL_TOOL_LIMIT } from "@openbot/shared/model-tool-limit";
+import { productName } from "@openbot/shared/product-name";
 import {
   type AuditInitiator,
   type AuditStore,
@@ -74,7 +75,7 @@ export function toolLimitRefusal(
 ): string {
   const whose =
     limit.provider === OPENBOT_TOOL_LIMIT
-      ? `OpenBot sends at most ${limit.limit} at once`
+      ? `${productName()} sends at most ${limit.limit} at once`
       : `its model takes at most ${limit.limit} at once`;
   return `${botName} can't answer. It needs ${count} tools on every step, and ${whose}. Ask an admin to check this Bot's setup.`;
 }

@@ -5,6 +5,7 @@ import {
   IntelligenceAgentRunner,
 } from "@copilotkit/runtime/v2";
 import { computerGuidance } from "@openbot/shared/bot-prompt";
+import { setProductName } from "@openbot/shared/product-name";
 import { workOwner } from "@openbot/shared/work-owner";
 import {
   createTurnRunner,
@@ -168,6 +169,7 @@ import {
 } from "./config";
 import {
   chooseOpenAIApi,
+  type LoadAttachment,
   mountCopilotRuntime,
   normalizeModelBaseUrls,
   runtimeModelForEnvironment,
@@ -543,6 +545,9 @@ const agentProfileStore = createAgentProfileStore(
 // Read here rather than beside the synchronise below, because the package names the deployment and
 // the channel store needs that name before it can mint a thread id.
 const tenantPackage = await loadTenantPackage(config.tenantPackageDirectory);
+// Escouade (#24) : le nom du produit que lisent les collègues IA et les personnes, celui du paquet,
+// avant que quoi que ce soit ne construise une consigne ou une notification. Voir product-name.ts.
+setProductName(tenantPackage.productName);
 // The package's id unless DEPLOYMENT_ID says otherwise, and the id the deployment was set up under if
 // the package has since been renamed. See `deploymentNameOf`.
 const deploymentId =
@@ -2011,9 +2016,14 @@ const loadInstructionsForActor = (actorId: string) => () =>
  * A PURE READ. `attachedAt` is written by the send rather than by anything here; see
  * `markAttachmentsSentForActor` below.
  */
-const loadAttachmentForActor =
-  (actorId: string) => (id: string, threadId: string) =>
-    loadAttachmentForTurn(database, { actorId, threadId }, id);
+const loadAttachmentForActor = (actorId: string): LoadAttachment =>
+  // Escouade : `reader` porte la personne jusqu'au lecteur de PDF, pour que les PDF relus par ses
+  // tours passent dans sa voie (voir `LoadAttachment` dans copilot.ts).
+  Object.assign(
+    (id: string, threadId: string) =>
+      loadAttachmentForTurn(database, { actorId, threadId }, id),
+    { reader: actorId },
+  );
 
 /**
  * That the files on a message went out in it, recorded when a turn turns out to be a send.

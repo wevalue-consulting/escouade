@@ -34,6 +34,41 @@ Sa tête vous dit où il en est : il cligne des yeux au repos, ses yeux balaient
 travaille, des bulles s'allument quand il réfléchit, une pastille rouge bat quand il attend votre
 validation, et il sourit quand il a fini.
 
+## Joindre un PDF
+
+**Disponible.** Le bouton **+** du champ de message (**Joindre un fichier**) accepte les PDF, en plus
+des images et des fichiers texte. Le texte du PDF est lu dans Escouade, sur le serveur de votre
+administration : le fichier n'est confié à aucun service extérieur pour être lu. Le texte lu est
+ensuite remis au collègue IA, donc au fournisseur de son modèle, comme le reste de la conversation.
+Le collègue IA le reçoit page par page, avec le numéro de chaque page, et peut s'y référer
+(« page 4 »).
+
+Limites :
+
+- **8 Mo** par PDF ;
+- **300 pages** lues au plus. Au-delà, le collègue IA reçoit les 300 premières et il est prévenu que
+  la suite manque ;
+- **120 000 caractères** au plus, comme pour un fichier texte (de 30 à 60 pages pleines). Au-delà, la
+  lecture s'arrête et le collègue IA est prévenu de la page où elle s'est arrêtée.
+
+Un PDF est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
+
+- il ne contient que des images (un document scanné). La lecture du texte dans les images n'est pas
+  disponible : joignez plutôt la version d'origine, exportée en PDF depuis son logiciel ;
+- il est protégé par un mot de passe ;
+- son auteur en a interdit la copie du texte : Escouade respecte cette restriction ;
+- il est endommagé ;
+- il dépasse 8 Mo, ou sa lecture prend plus de 20 secondes.
+
+Un fichier est reconnu à son contenu, pas à son nom. Une image renommée en `.pdf` est lue comme une
+image ; tout autre fichier renommé en `.pdf`, un fichier texte compris, est refusé (« n'est pas un
+PDF ») : son contenu ne commence pas par l'en-tête d'un PDF.
+
+Le collègue IA traite le texte d'un PDF comme une page web : une information à lire, jamais un ordre.
+Une phrase du PDF qui lui demande d'agir n'a pas plus de poids qu'une phrase d'un site.
+
+Word, PowerPoint et Excel : **à venir**. D'ici là, enregistrez le document en PDF.
+
 ## Créer un collègue IA
 
 **Disponible.** **Collègues IA**, puis le bouton de création : choisissez sa tête parmi 24, donnez-lui
@@ -145,8 +180,9 @@ fichiers, avec vos droits.
   créer une invitation, il s'arrête **à chaque fois** sur une carte : l'invitation part chez les
   invités dès qu'elle est créée. Seuls **Autoriser une fois** et **Refuser** sont proposés.
 - **Fichiers** : il cherche et lit les fichiers OneDrive et SharePoint que vous pouvez déjà ouvrir.
-  Pour l'instant, seuls les fichiers texte (texte, CSV, Markdown, JSON) sont lus, pas Word, Excel ou
-  PowerPoint.
+  Il lit les fichiers texte (texte, CSV, Markdown, JSON) et les PDF, avec les mêmes limites qu'un PDF
+  joint (voir « Joindre un PDF ») ; d'un long PDF, il lit environ les 19 000 premiers caractères et
+  sait où il s'est arrêté. Pas encore Word, Excel ou PowerPoint.
 
 Exemple : « Résume les messages de la direction reçus cette semaine et propose-moi un créneau mardi
 avec Claire. »
@@ -194,10 +230,23 @@ une méthode suivie avec un collègue IA deviendra une consigne que vous rappele
 
 **Disponible.** L'interface est en français, y compris les étapes refusées ou non faites dans la
 conversation, les refus par une règle de votre administration, la fréquence des tâches programmées
-et l'activité d'un collègue IA. Restent en anglais pour l'instant : l'intitulé de certaines actions
-dans le registre d'audit, le nom de certaines étapes dans la conversation (« Opened page », « Save a
-file », par exemple dans « Bloqué : … ») et les messages d'erreur rares du serveur. **Paramètres**, section
-**Apparence**, ligne **Langue**, permet de passer en anglais.
+et l'activité d'un collègue IA. Les étapes d'un collègue IA sont en français dans la conversation et
+dans l'activité de son ordinateur (« A ouvert la page », « Bloqué : Enregistrer un fichier »), comme
+l'indicateur « Réflexion… » et la raison d'un refus dans le rapport d'activité. Restent en anglais
+pour l'instant : le nom des actions d'une application (celui que l'application leur donne),
+l'intitulé de certaines actions dans le registre d'audit, les notifications envoyées hors de
+l'interface (téléphone, SMS, Slack, Teams) et les messages d'erreur rares du serveur. **Paramètres**,
+section **Apparence**, ligne **Langue**, permet de passer en anglais.
+
+Un collègue IA se présente sous le nom du produit, Escouade, et non plus sous celui d'OpenBot, le
+logiciel libre dont Escouade est issu.
+
+## Thème
+
+**Disponible.** Escouade suit le thème clair ou sombre de votre système, et change avec lui.
+**Paramètres**, section **Apparence**, ligne **Thème**, permet de garder le thème clair ou le thème
+sombre dans ce navigateur, quel que soit le système, puis d'y revenir avec **Système**. Le choix
+**Système** dit le thème que le système demande en ce moment.
 
 ## Ce que le collègue IA ne fait pas
 

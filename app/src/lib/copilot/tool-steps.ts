@@ -141,10 +141,8 @@ export async function inStepOrder<T>(
     line.failedAt = Math.min(line.failedAt ?? at, at);
   };
   const before = line.tail;
-  let done = () => {};
-  line.tail = new Promise<void>((resolve) => {
-    done = resolve;
-  });
+  const { promise, resolve: done } = Promise.withResolvers<void>();
+  line.tail = promise;
   try {
     await before;
     if (

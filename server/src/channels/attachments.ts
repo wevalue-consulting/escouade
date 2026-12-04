@@ -1,8 +1,11 @@
 import {
+  ACCEPTED_PDF_MIME,
   classifyAttachment,
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
+  MAX_PDF_BYTES,
+  mediaTypeOf,
   namesNoFormat,
 } from "@openbot/shared/attachments";
 import {
@@ -26,8 +29,38 @@ import {
   channels,
   intelligenceChannelMappings,
 } from "../db/schema";
+import {
+  extractPdfText,
+  type PdfRefusal,
+  type PdfText,
+  pdfRefusalMessage,
+} from "../documents/pdf-text";
 import { sniffMimeType } from "./attachment-mime";
 import type { StoredAttachment } from "./attachment-parts";
+import { rememberPdfText } from "./pdf-attachments";
+
+/*
+ * Fork Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting) : le code HTTP de chaque refus d'un
+ * PDF. 413 et 415 comme pour les autres fichiers ; 422 pour un vrai PDF qu'on ne peut pas lire ; 503
+ * quand c'est la file d'attente qui est pleine, parce que là, réessayer suffit.
+ */
+const PDF_REFUSAL_STATUS: Record<PdfRefusal, 413 | 415 | 422 | 503> = {
+  "too-large": 413,
+  "not-pdf": 415,
+  scanned: 422,
+  encrypted: 422,
+  protected: 422,
+  malformed: 422,
+  timeout: 422,
+  memory: 422,
+  failed: 422,
+  busy: 503,
+};
+
+/** Un fichier qui se dit PDF, par son type annoncé ou par son nom. */
+function claimsToBePdf(claimedType: string, name: string): boolean {
+  return mediaTypeOf(claimedType) === ACCEPTED_PDF_MIME || /\.pdf$/i.test(name);
+}
 
 function megabytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(0)}MB`;
@@ -819,6 +852,11 @@ export function createChannelAttachmentRoutes(
     }
 
     if (kind === "unsupported") {
+      // Fork Escouade : un fichier qui se dit PDF sans en avoir la signature (`%PDF-` au premier
+      // octet) est refusé ici, avec une phrase en français qui dit pourquoi.
+      if (claimsToBePdf(file.type, name)) {
+        return context.json({ error: pdfRefusalMessage("not-pdf", name) }, 415);
+      }
       return context.json(
         {
           error: `'${name}' isn't a file type OpenBot can read${describeType(mimeType)}.`,
@@ -847,6 +885,32 @@ export function createChannelAttachmentRoutes(
         },
         413,
       );
+    }
+
+    /*
+     * Fork Escouade : un PDF est lu dès son arrivée, avant d'être rangé. C'est le seul moment où la
+     * personne peut apprendre qu'il est scanné, chiffré, protégé ou endommagé, et un PDF qu'on ne
+     * peut pas lire n'a rien à faire en base. La taille d'abord : on ne lance rien sur un fichier
+     * trop gros. Le texte lu est gardé (`rememberPdfText`) une fois la ligne écrite.
+     */
+    let pdfText: PdfText | null = null;
+    if (kind === "pdf") {
+      if (bytes.byteLength > MAX_PDF_BYTES) {
+        return context.json(
+          { error: pdfRefusalMessage("too-large", name) },
+          PDF_REFUSAL_STATUS["too-large"],
+        );
+      }
+      // `reader` : les PDF d'une même personne se lisent l'un après l'autre, sans occuper seuls la
+      // file commune (voir `maxPerReader`).
+      const read = await extractPdfText(bytes, { reader: actor.id });
+      if (!read.ok) {
+        return context.json(
+          { error: pdfRefusalMessage(read.reason, name) },
+          PDF_REFUSAL_STATUS[read.reason],
+        );
+      }
+      pdfText = read.value;
     }
 
     const uploadGroup = uploadGroupOf(formData);
@@ -1107,6 +1171,7 @@ export function createChannelAttachmentRoutes(
       );
     }
 
+    if (pdfText) rememberPdfText(outcome.inserted.id, pdfText);
     return context.json(outcome.inserted, 201);
   });
 

@@ -1,6 +1,7 @@
 import type { AttachmentsConfig } from "@copilotkit/react-core/v2";
 import {
   ACCEPTED_IMAGE_MIME,
+  ACCEPTED_PDF_MIME,
   ACCEPTED_TEXT_MIME,
   attachmentUrl,
   MAX_IMAGE_BYTES,
@@ -165,6 +166,9 @@ function isUploadedAttachment(body: unknown): body is UploadedAttachment {
 export const FILE_PICKER_ACCEPT = [
   ...ACCEPTED_IMAGE_MIME,
   ...ACCEPTED_TEXT_MIME,
+  // Fork Escouade : les PDF, dont le serveur extrait le texte.
+  ACCEPTED_PDF_MIME,
+  ".pdf",
   ".png",
   ".jpg",
   ".jpeg",

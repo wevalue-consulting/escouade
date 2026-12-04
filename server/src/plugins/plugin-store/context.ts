@@ -1,4 +1,5 @@
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
+import { productName } from "@openbot/shared/product-name";
 import { researchRoleOf } from "@openbot/shared/research";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { createAuditStore, recordAuditEvent } from "../../audit";
@@ -322,7 +323,7 @@ export function createStoreContext(options: PluginStoreOptions) {
       .limit(1);
     if (!dialled)
       return {
-        refusal: `OpenBot has no app called ${serverId}.`,
+        refusal: `${productName()} has no app called ${serverId}.`,
       };
     /*
      * THE NAME IS THE DIALLED ROW'S; THE ACCOUNT IS THE APP'S.
@@ -349,7 +350,7 @@ export function createStoreContext(options: PluginStoreOptions) {
     const app = toolkit ? await brokeredAppRow(toolkit) : null;
     if (toolkit && !app)
       return {
-        refusal: `OpenBot has no app called ${serverId}.`,
+        refusal: `${productName()} has no app called ${serverId}.`,
       };
     const row = app
       ? {

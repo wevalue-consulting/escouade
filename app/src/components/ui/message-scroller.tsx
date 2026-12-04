@@ -37,6 +37,12 @@ function MessageScrollerViewport({
   tabIndex,
   ...props
 }: React.ComponentProps<typeof MessageScrollerPrimitive.Viewport>) {
+  /*
+   * La barre de défilement garde la largeur du navigateur et son curseur, même pendant le défilement
+   * automatique d'une réponse (Modern Web Guidance, « browser-ui-theming » et « dark-mode ») : `thin`
+   * donnait une cible trop petite, et un curseur rendu transparent pendant ce défilement changeait
+   * `scrollbar-color`, ce qui fait clignoter la barre sous WebKit.
+   */
   // The primitive is always a tab stop so the keyboard can scroll it. One with nothing to scroll,
   // like a conversation that has not started, is a stop between the To: field and the composer.
   const scrollable = useMessageScrollerScrollable();
@@ -45,7 +51,7 @@ function MessageScrollerViewport({
       data-slot="message-scroller-viewport"
       tabIndex={tabIndex ?? (scrollable.start || scrollable.end ? 0 : -1)}
       className={cn(
-        "size-full min-h-0 min-w-0 scroll-fade-b scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-content data-autoscrolling:scrollbar-thumb-transparent data-autoscrolling:scrollbar-track-transparent",
+        "size-full min-h-0 min-w-0 scroll-fade-b scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-content",
         className,
       )}
       {...props}

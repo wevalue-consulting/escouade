@@ -6,8 +6,8 @@ import { HttpAgent } from "@ag-ui/client";
 import { LLMock } from "@copilotkit/aimock";
 import { BuiltInAgent } from "@copilotkit/runtime/v2";
 import {
-  ASKING_GUIDANCE,
-  BROUGHT_BOT_ASKING_GUIDANCE,
+  askingGuidance,
+  broughtBotAskingGuidance,
   COMPONENT_GUIDANCE,
   computerGuidance,
   HOW_TO_WORK_GUIDANCE,
@@ -48,7 +48,7 @@ import { testEnvironment } from "./support/environment";
 
 /** What every built-in Bot reads first: its name, and that a request for it is for it. */
 const identity = (name: string) =>
-  `You are ${name}, a Bot in OpenBot. ${selfAddressGuidance(name)}`;
+  `You are ${name}, a Bot in Escouade. ${selfAddressGuidance(name)}`;
 
 /** The tags of a prompt's sections, in the order the Bot reads them. */
 const sectionsOf = (prompt: string) =>
@@ -304,8 +304,8 @@ describe("registered Copilot agents", () => {
       type: "built_in",
       systemPrompt: "Be helpful.",
       title: "Everyday Work",
-      // What runs it, whatever its subtitle says.
-      framework: "OpenBot",
+      // What runs it, whatever its subtitle says: the product itself (#24).
+      framework: "Escouade",
     });
     expect(
       registeredAgentFromRow({
@@ -390,7 +390,7 @@ describe("registered Copilot agents", () => {
       `Be helpful.\n\n${ROLE_SCOPE_GUIDANCE}`,
     );
     expect(sectionOf(prompt, "how_to_work")).toBe(HOW_TO_WORK_GUIDANCE);
-    expect(sectionOf(prompt, "asking")).toBe(ASKING_GUIDANCE);
+    expect(sectionOf(prompt, "asking")).toBe(askingGuidance());
     expect(sectionOf(prompt, "sources")).toBe(PROVENANCE_GUIDANCE);
     expect(sectionOf(prompt, "untrusted_content")).toBe(UNTRUSTED_GUIDANCE);
     expect(sectionOf(prompt, "model_and_date")).toBe(
@@ -729,7 +729,7 @@ describe("standing agent roles", () => {
     );
     // Told OpenBot asks for what OpenBot gives it, and nothing about tools of its own.
     expect(sectionOf(message.content, "asking")).toBe(
-      BROUGHT_BOT_ASKING_GUIDANCE,
+      broughtBotAskingGuidance(),
     );
     expect(sectionOf(message.content, "sources")).toBe(PROVENANCE_GUIDANCE);
     expect(sectionOf(message.content, "answer_format")).toBe(
@@ -2096,7 +2096,7 @@ describe("a Claude Agent SDK Bot on a routine", () => {
         "The agent framework you run on is Claude Agent SDK.",
       );
       expect(sectionOf(role, "how_to_work")).toBe(HOW_TO_WORK_GUIDANCE);
-      expect(sectionOf(role, "asking")).toBe(BROUGHT_BOT_ASKING_GUIDANCE);
+      expect(sectionOf(role, "asking")).toBe(broughtBotAskingGuidance());
       expect(sectionOf(role, "run_mode")).toBe(runModeGuidance("routine"));
 
       const fixture = `${JSON.stringify({ messages: instructions }, null, 2)}\n`;
@@ -2247,7 +2247,7 @@ describe("when a Bot gives work to subagents", () => {
     expect(prompt.split(HOW_TO_WORK_GUIDANCE)).toHaveLength(2);
     expect(prompt).toStartWith("<identity>\nYou are Risk, Risk & Compliance.");
     // On OpenBot's runner every tool it holds is OpenBot's, so it is told OpenBot asks for all of them.
-    expect(sectionOf(prompt, "asking")).toBe(ASKING_GUIDANCE);
+    expect(sectionOf(prompt, "asking")).toBe(askingGuidance());
     expect(sectionsOf(prompt).filter((tag) => tag === "role")).toHaveLength(1);
   });
 });
@@ -3065,6 +3065,10 @@ describe("a chat turn is not sent a conversation the model API refuses", () => {
  * would otherwise kill the channel permanently.
  */
 describe("where an attachment reaches the model, and where it deliberately does not", () => {
+  /** Escouade : un chargeur nomme sa personne (`LoadAttachment.reader`), voir pdf-turn-reader.test.ts. */
+  const withReader = <Load extends object>(load: Load) =>
+    Object.assign(load, { reader: "personne-test" });
+
   const assistant = {
     id: "general-assistant",
     name: "General Assistant",
@@ -3185,7 +3189,7 @@ describe("where an attachment reaches the model, and where it deliberately does 
       undefined,
       undefined,
       undefined,
-      async () => null,
+      withReader(async () => null),
     );
     const error = await runToError(
       built(agents, "general-assistant"),
@@ -3220,7 +3224,7 @@ describe("where an attachment reaches the model, and where it deliberately does 
       undefined,
       undefined,
       undefined,
-      async () => null,
+      withReader(async () => null),
     );
     // Through `built`, not `agents.risk?.`, for the reason `built` was written: on an optional
     // chain a `buildAgents` that stopped returning this Bot makes `setMessages` a silent no-op and
@@ -3300,7 +3304,8 @@ describe("where an attachment reaches the model, and where it deliberately does 
       undefined,
       undefined,
       undefined,
-      loadAttachment,
+      // Escouade : un chargeur nomme sa personne (`LoadAttachment.reader`).
+      Object.assign(loadAttachment, { reader: "personne-test" }),
     );
     const failed = await runToCompletion(
       built(agents, "general-assistant"),
@@ -3341,7 +3346,13 @@ describe("where an attachment reaches the model, and where it deliberately does 
     bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
   };
 
-  async function builtInWith(loadAttachment: LoadAttachment) {
+  async function builtInWith(
+    load: (...args: Parameters<LoadAttachment>) => ReturnType<LoadAttachment>,
+  ) {
+    // Escouade : un chargeur nomme sa personne (`LoadAttachment.reader`).
+    const loadAttachment: LoadAttachment = Object.assign(load, {
+      reader: "personne-test",
+    });
     const agents = await buildAgents(
       [assistant],
       model,
@@ -3436,7 +3447,7 @@ describe("where an attachment reaches the model, and where it deliberately does 
       undefined,
       // Everything resolves, so nothing throws and every message in `twoTurns` is inlined — which
       // is exactly the condition under which a read-time stamp would have marked both of them.
-      async () => stored,
+      withReader(async () => stored),
       async (ids: readonly string[]) => {
         marked.push([...ids]);
       },
@@ -3485,12 +3496,16 @@ describe("where an attachment reaches the model, and where it deliberately does 
       undefined,
       // The message being asked about resolves cleanly — that is the point. It is the OLDER one,
       // reached after the stamp used to be written, whose read falls over.
-      async (id: string) => {
-        if (id === "old") {
-          throw new Error("connection terminated unexpectedly");
-        }
-        return stored;
-      },
+      // Escouade : un chargeur nomme sa personne (`LoadAttachment.reader`).
+      Object.assign(
+        async (id: string) => {
+          if (id === "old") {
+            throw new Error("connection terminated unexpectedly");
+          }
+          return stored;
+        },
+        { reader: "personne-test" },
+      ),
       async (ids: readonly string[]) => {
         marked.push([...ids]);
       },
@@ -3589,10 +3604,10 @@ describe("where an attachment reaches the model, and where it deliberately does 
       undefined,
       undefined,
       undefined,
-      async (_id: string, threadId: string) => {
+      withReader(async (_id: string, threadId: string) => {
         loadedOn.push(threadId);
         return stored;
-      },
+      }),
       async (_ids: readonly string[], threadId: string) => {
         markedOn.push(threadId);
       },
@@ -3647,7 +3662,7 @@ describe("where an attachment reaches the model, and where it deliberately does 
       undefined,
       undefined,
       undefined,
-      async () => stored,
+      withReader(async () => stored),
       async (ids: readonly string[]) => {
         throw new Error(
           `This turn was not run, because an attachment on your message could not be recorded as sent ("${ids.join('", "')}").`,
@@ -3697,7 +3712,7 @@ describe("where an attachment reaches the model, and where it deliberately does 
       undefined,
       undefined,
       undefined,
-      async () => stored,
+      withReader(async () => stored),
       // Not `async`: this throws on the call itself rather than returning a rejected promise, which
       // is the case a `.catch()` on the result would never have seen at all.
       (): Promise<void> => {

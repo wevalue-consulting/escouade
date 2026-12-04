@@ -148,7 +148,7 @@ describe("a Bot that runs on OpenBot", () => {
     await llm.stop();
   });
 
-  test("is told OpenBot and its model, with a subtitle that names neither", async () => {
+  test("is told the product it runs on (Escouade by default) and its model, with a subtitle that names neither", async () => {
     const agent = registeredAgentFromRow(
       row("built_in", { systemPrompt: "Help with everyday work." }),
     );
@@ -159,7 +159,7 @@ describe("a Bot that runs on OpenBot", () => {
     };
     await run(agent, runtime, catalogueFor(runtime));
     const sent = wire.join("\n");
-    expect(sent).toContain(framework("OpenBot"));
+    expect(sent).toContain(framework("Escouade"));
     expect(sent).toContain(model("GPT-6.1 Terra"));
   });
 });

@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterEach, describe, expect, test } from "bun:test";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  computerGuidance,
+  destructiveToolNote,
+} from "@openbot/shared/bot-prompt";
+import {
+  DEFAULT_PRODUCT_NAME,
+  productName,
+  setProductName,
+} from "@openbot/shared/product-name";
+import { frameworkOf } from "../src/agents/framework";
+import {
+  builtInAgentConfiguration,
+  registeredAgentFromRow,
+  standingRoleMessage,
+} from "../src/copilot";
+import { pingText } from "../src/proactive/ping";
+import { loadTenantPackage } from "../src/tenant-package";
+
+/**
+ * Escouade (#24) : un collègue IA dit qui il est avec le nom du produit que donne le paquet de
+ * déploiement (`tenant.product_name` dans `brand.yaml`), « Escouade » par défaut, et jamais
+ * « OpenBot ». Constaté en production le 2026-12-04 : à « qui es-tu ? », l'Assistant général
+ * répondait « l'Assistant général d'OpenBot ».
+ *
+ * Le paquet de ce test nomme le produit « Brigade », ni Escouade ni OpenBot : une consigne qui dirait
+ * encore l'un des deux montre une phrase oubliée, ou une constante de module figée sur le nom connu à
+ * l'import (voir `shared/product-name.ts`). D'où une vérification sur la consigne entière, et pas
+ * seulement sur sa première ligne.
+ */
+
+const SERVICE_PUBLIC = fileURLToPath(
+  new URL("../../examples/service-public", import.meta.url),
+);
+
+const temporary: string[] = [];
+
+afterEach(async () => {
+  setProductName(DEFAULT_PRODUCT_NAME);
+  for (const directory of temporary.splice(0)) {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+/** Le paquet par défaut d'Escouade, recopié avec un autre nom de produit. */
+async function packageNamed(product: string) {
+  const directory = await mkdtemp(join(tmpdir(), "escouade-produit-"));
+  temporary.push(directory);
+  await cp(SERVICE_PUBLIC, directory, { recursive: true });
+  const brand = join(directory, "brand.yaml");
+  const original = await readFile(brand, "utf8");
+  const renamed = original.replace(
+    /product_name: .*/,
+    `product_name: ${product}`,
+  );
+  expect(renamed).not.toBe(original);
+  await writeFile(brand, renamed);
+  return loadTenantPackage(directory);
+}
+
+/** La consigne entière d'un collègue IA intégré du paquet, pour une tâche programmée avec ordinateur. */
+function builtInPrompt(
+  agents: Awaited<ReturnType<typeof packageNamed>>["agents"],
+) {
+  const row = agents.find((agent) => agent.id === "general-assistant");
+  if (!row) throw new Error("le paquet ne livre pas l'Assistant général");
+  const agent = registeredAgentFromRow(row);
+  if (agent?.type !== "built_in")
+    throw new Error("l'Assistant général n'est pas un collègue IA intégré");
+  const configuration = builtInAgentConfiguration(
+    agent,
+    { provider: "openai", defaultModel: "gpt-5.5" },
+    "clé-de-test",
+    [],
+    computerGuidance,
+    [],
+    undefined,
+    undefined,
+    undefined,
+    new Set(),
+    new Date("2026-12-04T10:00:00Z"),
+    undefined,
+    undefined,
+    undefined,
+    // Une tâche programmée : ses règles nomment aussi le produit (`runModeGuidance`).
+    { mode: "routine" },
+  );
+  return {
+    name: row.name,
+    prompt: String((configuration as { prompt?: unknown }).prompt),
+  };
+}
+
+describe("l'identité d'un collègue IA", () => {
+  test("dit Escouade par défaut, sans paquet qui nomme le produit", () => {
+    expect(productName()).toBe("Escouade");
+    expect(frameworkOf({ type: "built_in", configuration: {} })).toBe(
+      "Escouade",
+    );
+  });
+
+  test("reprend le nom de produit du paquet, dans toute la consigne d'un collègue IA intégré", async () => {
+    const tenantPackage = await packageNamed("Brigade");
+    expect(tenantPackage.productName).toBe("Brigade");
+    // Ce que fait le démarrage (`server/src/index.ts`), juste après la lecture du paquet.
+    setProductName(tenantPackage.productName);
+
+    const { name, prompt } = builtInPrompt(tenantPackage.agents);
+    expect(prompt).toContain(`You are ${name}, a Bot in Brigade.`);
+    expect(prompt).toContain("The agent framework you run on is Brigade.");
+    expect(prompt).toContain("Brigade asks the person itself");
+    expect(prompt).toContain("Brigade will still ask the person");
+    expect(prompt).not.toContain("OpenBot");
+    expect(prompt).not.toContain("Escouade");
+  });
+
+  test("reprend le nom de produit du paquet dans les règles d'un collègue IA externe", async () => {
+    setProductName((await packageNamed("Brigade")).productName);
+    const role = standingRoleMessage(
+      {
+        id: "risque",
+        name: "Risque",
+        title: "Contrôle et conformité",
+        roleDescription: "Vérifie les dossiers avant leur envoi.",
+      },
+      undefined,
+      "LangChain",
+    );
+    expect(role.content).toContain(
+      "When you use the apps and tools Brigade gives you, Brigade asks the person itself",
+    );
+    expect(role.content).not.toContain("OpenBot");
+    expect(role.content).not.toContain("Escouade");
+  });
+
+  test("reprend le nom de produit du paquet sur un outil destructif et dans une notification", async () => {
+    setProductName((await packageNamed("Brigade")).productName);
+    expect(destructiveToolNote()).toContain("so Brigade asks the person");
+    expect(frameworkOf({ type: "built_in", configuration: {} })).toBe(
+      "Brigade",
+    );
+    const { text } = pingText([
+      {
+        suggestionId: "s1",
+        agentId: "courrier",
+        agentName: "Courrier",
+        title: "Répondre à la mairie.",
+        why: "Le dossier attend une réponse.",
+        sourceApp: null,
+      },
+    ]);
+    expect(text).toEndWith("Start or hide it in Brigade.");
+  });
+
+  test("un nom vide garde le nom par défaut", () => {
+    setProductName("   ");
+    expect(productName()).toBe("Escouade");
+  });
+});

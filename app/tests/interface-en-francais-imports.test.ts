@@ -10,18 +10,26 @@ import { join } from "node:path";
  * la dit en anglais par défaut. Un nouvel écran qui importerait la version anglaise remontrerait
  * « You declined it. » à une personne qui lit l'interface en français.
  *
+ * Escouade (#24) : de même pour les étapes d'un collègue IA (« Opened page », « Save a file »),
+ * lues par `@/lib/i18n/tool-words` et jamais directement par `@openbot/shared/tool-name`. Et côté
+ * serveur, que `app/src` ne voit pas : un appel à `outcomeForPerson` sans langue, dans `server/src`
+ * ou `shared`, renvoie l'anglais à une personne (la raison d'un refus montrée par un composant,
+ * `server/src/components/functions.ts`, l'a fait).
+ *
  * À part de `interface-en-francais.test.tsx` : là-bas, le DOM simulé est installé pour tout le
  * fichier, et lire les quelque 700 sources de l'app y prenait plus que le délai d'un test.
  */
 
-const SOURCE = join(import.meta.dir, "..", "src");
+const ROOT = join(import.meta.dir, "..", "..");
+const SOURCE = join(ROOT, "app", "src");
 
 function files(directory: string): string[] {
   return readdirSync(directory).flatMap((entry) => {
     const path = join(directory, entry);
+    if (entry === "node_modules") return [];
     return statSync(path).isDirectory()
       ? files(path)
-      : /\.(ts|tsx)$/.test(entry)
+      : /\.(ts|tsx)$/.test(entry) && !/\.test\.tsx?$/.test(entry)
         ? [path]
         : [];
   });
@@ -29,6 +37,16 @@ function files(directory: string): string[] {
 
 const DIRECT_IMPORT =
   /import\s*\{[^}]*\boutcomeForPerson\b[^}]*\}\s*from\s*"@openbot\/shared\/approval-outcomes"/;
+
+/** Les étapes en anglais : `readToolName`, `ownToolLabel` ou `ownToolAttempt` pris dans `shared`. */
+const DIRECT_TOOL_WORDS =
+  /import\s*\{[^}]*\b(readToolName|ownToolLabel|ownToolAttempt)\b[^}]*\}\s*from\s*"@openbot\/shared\/tool-name"/;
+
+/**
+ * Un appel à `outcomeForPerson` avec un seul argument : aucune virgule hors des parenthèses
+ * imbriquées (un niveau suffit pour `outcomeForPerson(text.trim())`).
+ */
+const WITHOUT_LANGUAGE = /\boutcomeForPerson\((?:[^(),]|\([^()]*\))*\)/;
 
 /**
  * Lire toutes les sources prend quelques dixièmes de seconde sous Linux, mais plus que les cinq
@@ -51,6 +69,19 @@ describe("le code de l'interface", () => {
     SCAN_TIMEOUT_MS,
   );
 
+  test(
+    "passe toujours par la version traduite des étapes d'un collègue IA",
+    () => {
+      const direct = files(SOURCE).filter(
+        (path) =>
+          !path.endsWith(join("lib", "i18n", "tool-words.ts")) &&
+          DIRECT_TOOL_WORDS.test(readFileSync(path, "utf8")),
+      );
+      expect(direct).toEqual([]);
+    },
+    SCAN_TIMEOUT_MS,
+  );
+
   test("le motif reconnaît bien un import direct", () => {
     expect(
       DIRECT_IMPORT.test(
@@ -62,5 +93,52 @@ describe("le code de l'interface", () => {
         'import { outcomeForPerson } from "@/lib/i18n/server-words";',
       ),
     ).toBe(false);
+    expect(
+      DIRECT_TOOL_WORDS.test(
+        'import {\n  answersTheModel,\n  readToolName,\n} from "@openbot/shared/tool-name";',
+      ),
+    ).toBe(true);
+    expect(
+      DIRECT_TOOL_WORDS.test(
+        'import { answersTheModel, humanise } from "@openbot/shared/tool-name";',
+      ),
+    ).toBe(false);
+    expect(
+      DIRECT_TOOL_WORDS.test(
+        'import { readToolName } from "@/lib/i18n/tool-words";',
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("le code du serveur et de shared", () => {
+  test(
+    "dit toujours dans quelle langue il rend l'issue d'une étape à une personne",
+    () => {
+      const sansLangue = [
+        ...files(join(ROOT, "server", "src")),
+        ...files(join(ROOT, "shared")),
+      ].filter(
+        (path) =>
+          // La définition, qui prend la langue en second paramètre.
+          !path.endsWith(join("shared", "approval-outcomes.ts")) &&
+          WITHOUT_LANGUAGE.test(readFileSync(path, "utf8")),
+      );
+      expect(sansLangue).toEqual([]);
+    },
+    SCAN_TIMEOUT_MS,
+  );
+
+  test("le motif reconnaît un appel sans langue, et pas un appel qui la donne", () => {
+    expect(WITHOUT_LANGUAGE.test("reason: outcomeForPerson(row.reason),")).toBe(
+      true,
+    );
+    expect(WITHOUT_LANGUAGE.test("outcomeForPerson(text.trim())")).toBe(true);
+    expect(
+      WITHOUT_LANGUAGE.test("outcomeForPerson(row.reason, language),"),
+    ).toBe(false);
+    expect(WITHOUT_LANGUAGE.test('outcomeForPerson(text.trim(), "fr")')).toBe(
+      false,
+    );
   });
 });

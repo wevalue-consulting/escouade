@@ -57,9 +57,9 @@ export function runReply(
       typeof message.content === "string" && message.content.trim() !== "",
   );
   if (said) return { id: said.id, text: String(said.content) };
-  for (const message of [...fresh].reverse()) {
+  for (const message of fresh.toReversed()) {
     const calls = Array.isArray(message.toolCalls) ? message.toolCalls : [];
-    for (const call of [...calls].reverse()) {
+    for (const call of calls.toReversed()) {
       const text = drawnLine(call, authored);
       if (text !== null) return { id: call.id, text };
     }
