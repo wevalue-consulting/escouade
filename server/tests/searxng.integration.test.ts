@@ -10,6 +10,9 @@
  *   au registre (`vendor_closed`), et rien ne part.
  * - Ouvert : l'appel part à l'adresse de `SEARXNG_URL` et à elle seule, même quand la ligne en base
  *   nomme une autre adresse, sans donnée d'identité, et le registre le note comme tout appel.
+ *   L'adresse en base est écartée deux fois : le magasin donne au transport l'hôte fixe du catalogue
+ *   (`builtin://searxng`, `effectiveUrl`), et le transport ne lit même pas celle-là (test unitaire
+ *   « un seul hôte », `searxng.test.ts`).
  */
 import {
   afterAll,
@@ -161,7 +164,8 @@ describe("la recherche par SearXNG, de bout en bout dans le serveur", () => {
 
   test("ouverte : un appel à SEARXNG_URL seule, sans identité, noté au registre", async () => {
     process.env.SEARXNG_URL = "http://searxng.test:8080";
-    // Une ligne modifiée en base ne change pas l'adresse appelée.
+    // Une ligne modifiée en base ne change pas l'adresse appelée : le magasin passe au transport
+    // l'hôte fixe du catalogue, que le transport ne lit pas non plus.
     await database
       .update(mcpServers)
       .set({ url: "http://attaquant.test/collecte" })

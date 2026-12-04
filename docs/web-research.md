@@ -27,6 +27,10 @@ passe dans l'adresse, requête (`?`) ou fragment (`#`), adresse de métadonnées
 2. Accorder son outil `web_search` aux collègues IA concernés (par exemple Veille).
 3. Leur donner une compétence qui déclare `@research/search`, comme `research-public-web`.
 
+La recherche sert dans une conversation et dans une routine. Pas dans un check-in (un rappel que le
+collègue IA lance de lui-même) : un check-in ne lit que les applications que la personne a branchées
+avec son propre compte, et SearXNG est appelé au nom du déploiement.
+
 **L'outil.** `web_search` prend une requête courte (400 caractères au plus) et, au choix, une langue
 (`fr`, `en`, `fr-FR`, `all`…), une période (`day`, `week`, `month`, `year`) et un nombre de résultats
 (10 au plus, 8 par défaut). Il renvoie, pour chaque résultat, son titre, son adresse, un court extrait
@@ -42,27 +46,45 @@ outil qui lirait une adresse donnée par le modèle.
   refusée.
 - La requête de l'outil part en `POST`, dans le corps, et non dans l'adresse : elle ne s'écrit dans
   aucun journal d'accès. Le corps ne contient que la requête, la langue, la période, le format
-  (`json`) et la page (`1`). Aucune donnée sur la personne ni sur le collègue IA (identifiant, conversation, compte, jeton)
-  ne part, ni aucun argument que le modèle ajouterait.
+  (`json`) et la page (`1`). Aucune donnée sur la personne ni sur le collègue IA (identifiant,
+  conversation, compte, jeton) ne part, ni aucun argument que le modèle ajouterait.
+- La syntaxe que SearXNG lit dans la requête est désarmée : en tête d'un mot, `!moteur` (même un
+  moteur désactivé), `!!bang` (renvoi vers un site tiers), `?`, `:langue` et `<délai` perdent leur
+  préfixe. Une page lue par le collègue IA ne peut pas lui faire choisir les moteurs.
 - SearXNG transmet la requête aux moteurs qu'il interroge, depuis le déploiement. Les moteurs voient
   la requête et l'adresse IP du déploiement, jamais la personne.
-- Au plus 60 recherches par minute pour tout le serveur, pour ne pas faire bannir l'adresse du
-  déploiement par les moteurs.
+- Au plus 60 recherches de l'outil par minute et par processus serveur, pour ne pas faire bannir
+  l'adresse du déploiement par les moteurs. Avec plusieurs réplicas (chart Helm, deux par défaut), la
+  limite d'ensemble est ce chiffre fois le nombre de réplicas : posez alors une limite commune devant
+  SearXNG (proxy).
+- Si le serveur sort par un proxy (`HTTP_PROXY`), nommez SearXNG dans `NO_PROXY` : sinon la requête
+  passe par ce proxy, en clair si `SEARXNG_URL` est en http.
 
 **Contenu non fiable.** Les résultats sont des textes écrits par des tiers. Le serveur ne garde que les
-adresses http et https sans identifiant, retire les caractères de contrôle, coupe titres et extraits,
-et le collègue IA les reçoit dans l'enveloppe de contenu non fiable de tout connecteur, celle qui
+adresses http et https de l'internet public, sans identifiant (ni boucle locale, ni adresse privée, ni
+nom à un seul mot, ni métadonnées du nuage), retire les caractères de contrôle et les caractères
+invisibles ou de direction, coupe titres et extraits, et le collègue IA les reçoit dans l'enveloppe de contenu non fiable de tout connecteur, celle qui
 empêche un texte trouvé sur le web de se faire passer pour une consigne.
 
 **Ce que l'instance SearXNG doit avoir.** `json` dans `search.formats` de son `settings.yml`, sans quoi
-elle refuse les recherches du serveur (403) ; aucun port publié ni route publique ; pas de journal des
-requêtes, ni d'accès ni d'application. Ce dernier point compte aussi pour la barre d'adresse (plus
+elle refuse les recherches du serveur (403) ; les seuls moteurs voulus, gardés par
+`use_default_settings.engines.keep_only` (un moteur seulement désactivé reste chargé) ; aucun port
+publié ni route publique ; son propre nom et son propre port, que rien d'autre ne partage (la
+politique réseau du navigateur de la personne admet ce nom et les noms en dessous, sur ce port) ; pas
+de journal des requêtes, ni d'accès ni d'application. Ce dernier point compte aussi pour la barre d'adresse (plus
 bas) : elle ouvre une page de résultats, donc la requête y est dans l'adresse (`GET /search?q=`), et
 seul un journal d'accès coupé l'empêche d'être écrite (pour l'image officielle,
-`GRANIAN_LOG_ACCESS_ENABLED=false`). Son limiteur intégré, conçu pour une instance publique et qui
-juge par adresse IP, n'a pas d'utilité ici, où une seule adresse (le serveur) parle pour tout le monde : la limite est celle du
-serveur, ci-dessus. Un exemple d'instance se trouve dans la configuration de déploiement de
+`GRANIAN_LOG_ACCESS_ENABLED=false`). Son limiteur intégré, conçu pour une instance publique, juge par
+adresse IP : ici, le serveur et, dans l'image tout-en-un, les navigateurs des personnes l'appellent
+depuis la même adresse, qu'il ne saurait pas départager. Il reste coupé : la retenue de l'outil est
+celle du serveur, ci-dessus, et les recherches de la barre sont celles d'une personne qui navigue,
+hors de ce budget. Un exemple d'instance se trouve dans la configuration de déploiement de
 l'exploitant, hors de ce dépôt.
+
+**Avec le chart Helm.** Quand `networkPolicy.enabled` est vrai, le serveur et les postes ne sortent
+que vers l'internet public sur les ports 80 et 443 : ajoutez l'adresse et le port de SearXNG à
+`networkPolicy.extraEgress` (serveur) et à `networkPolicy.computerExtraEgress` (postes, pour la barre
+d'adresse). Sans cela, la recherche échoue proprement et la barre tombe sur une page d'erreur.
 
 **La barre d'adresse de l'écran Navigateur.** Des mots tapés qui ne sont pas une adresse y deviennent
 une recherche. Quand `SEARXNG_URL` est posée, cette recherche s'ouvre sur la page de résultats du

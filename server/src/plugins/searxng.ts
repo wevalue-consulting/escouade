@@ -19,11 +19,14 @@
  * pour ne laisser la requête dans aucun journal d'accès), et `format=json`. Aucun en-tête choisi par
  * un appelant, aucun cookie, aucun jeton, et rien de la connexion : ni la personne (`actorId`), ni
  * le collègue IA, ni la conversation, ni le compte. Un argument que le modèle ajouterait (`engines`,
- * `url`, `format`…) n'est pas transmis : seuls les quatre champs de l'outil le sont, vérifiés.
+ * `url`, `format`…) n'est pas transmis : seuls les quatre champs de l'outil le sont, vérifiés. Et la
+ * syntaxe que SearXNG lit dans la requête elle-même (`!moteur`, `!!bang`, `:langue`, `<délai`) est
+ * désarmée : elle choisirait des moteurs à la place de l'exploitant (`plainQuery`).
  *
  * CE QUI REVIENT. Des titres, des adresses et des extraits écrits par des inconnus : du contenu non
- * fiable. Ce module n'en garde que quatre champs par résultat, en texte borné, et seulement les
- * adresses http et https. L'enveloppe « untrusted data » est posée ensuite, au même endroit que pour
+ * fiable. Ce module n'en garde que quatre champs par résultat, en texte borné (sans caractères de
+ * contrôle, ni caractères invisibles ou de direction), et seulement les adresses http et https de
+ * l'internet public : ni adresse privée, ni nom à un seul mot, ni métadonnées du nuage. L'enveloppe « untrusted data » est posée ensuite, au même endroit que pour
  * tout connecteur (`vendorAnswer` dans `./tools.ts`), qui neutralise aussi une balise fermante cachée
  * dans un titre. Le JSON rendu a la forme que l'app sait dessiner en cartes de sources
  * (`readResearchSources`).
@@ -34,6 +37,7 @@
  * de son ordinateur, l'audit, et rend le texte de la page dans la même enveloppe.
  */
 import { cutAtCodeUnits } from "../channels/text";
+import { checkNavigationTarget } from "../computer/target";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import { searxngEndpoint } from "./searxng-address";
 
@@ -67,12 +71,15 @@ const MAX_CONTENT_CHARS = 600;
 const MAX_URL_CHARS = 2_000;
 
 /**
- * Plafond de recherches pour tout le serveur, sur une minute glissante.
+ * Plafond de recherches de l'outil par processus serveur, sur une minute glissante. Un déploiement
+ * à plusieurs réplicas (chart Helm) en a un par réplica : sa limite d'ensemble est ce plafond fois le
+ * nombre de réplicas, et une limite commune se pose alors devant SearXNG (docs/web-research.md).
  *
- * Le `limiter` de SearXNG est fait pour une instance publique : il juge chaque adresse IP. Ici, une
- * seule adresse l'appelle, ce serveur, pour toutes les personnes ; il est donc coupé dans la
- * configuration de l'instance, et la retenue est ici. Elle protège la réputation de l'adresse de la
- * VM auprès des moteurs, qu'un collègue IA en boucle ferait bannir pour tout le monde.
+ * Le `limiter` de SearXNG est fait pour une instance publique : il juge chaque adresse IP. Ici, les
+ * recherches de tout le monde arrivent de la même adresse (le serveur, et dans l'image tout-en-un les
+ * navigateurs des personnes, dans le même conteneur) ; il ne les distinguerait pas, et la retenue de
+ * l'outil est ici. Elle protège la réputation de l'adresse de la VM auprès des moteurs, qu'un
+ * collègue IA en boucle ferait bannir pour tout le monde.
  */
 export const SEARCHES_PER_MINUTE = 60;
 const recentSearches: number[] = [];
@@ -143,17 +150,41 @@ function failure(message: string): McpCallResult {
   return { text: message, isError: true, truncated: false };
 }
 
-/** Une ligne de texte lisible : sans caractères de contrôle, espaces resserrés, bornée. */
+/**
+ * La requête, sans la syntaxe que SearXNG lit en tête d'un mot de `q` : `!moteur` ou `!catégorie`
+ * (choisit les moteurs, même un moteur que l'exploitant a désactivé), `!!bang` (renvoie vers un site
+ * tiers), `?`, `:langue` (remplace `language`) et `<délai`. Le mot reste, son préfixe part :
+ * `!go marché` devient `go marché`. Les moteurs restent ceux de l'exploitant, jamais ceux qu'une page
+ * lue par le collègue IA lui aurait soufflés.
+ */
+export function plainQuery(query: string): string {
+  return query
+    .replace(/(^|\s)[!?:<]+/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Une ligne de texte lisible : sans caractères de contrôle, espaces resserrés, bornée. Les caractères
+ * de format (`\p{Cf}` : espaces de largeur nulle, marques et isolats de direction, BOM) partent aussi :
+ * invisibles, ils feraient lire un titre autrement qu'il n'est écrit.
+ */
 function plain(value: unknown, max: number): string | undefined {
   if (typeof value !== "string") return undefined;
   // biome-ignore lint/suspicious/noControlCharactersInRegex: ce sont eux qu'on retire.
   const text = value.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ");
-  const tight = text.replace(/\s+/g, " ").trim();
+  const visible = text.replace(/\p{Cf}+/gu, "");
+  const tight = visible.replace(/\s+/g, " ").trim();
   if (!tight) return undefined;
   return tight.length > max ? `${cutAtCodeUnits(tight, max)}…` : tight;
 }
 
-/** L'adresse d'un résultat, seulement si c'est une page web : ni `javascript:`, ni `data:`, ni `file:`. */
+/**
+ * L'adresse d'un résultat, seulement si c'est une page de l'internet public : ni `javascript:`, ni
+ * `data:`, ni `file:`, ni une adresse que le plancher du navigateur d'un collègue IA refuse
+ * (`checkNavigationTarget` : boucle locale, adresses privées, métadonnées du nuage), ni un nom à un
+ * seul mot (`http://searxng:8080/…`), qui désigne un service interne et jamais un site.
+ */
 function webAddress(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length > MAX_URL_CHARS)
     return undefined;
@@ -165,6 +196,9 @@ function webAddress(value: unknown): string | undefined {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
   if (url.username || url.password) return undefined;
+  if (!url.hostname.startsWith("[") && !url.hostname.includes("."))
+    return undefined;
+  if (!checkNavigationTarget(url.href).allowed) return undefined;
   return url.href;
 }
 
@@ -270,7 +304,7 @@ export async function callTool(
       "SearXNG is not set up on this deployment (SEARXNG_URL), so nothing was sent.",
     );
 
-  const query = typeof args.query === "string" ? args.query.trim() : "";
+  const query = typeof args.query === "string" ? plainQuery(args.query) : "";
   if (!query) return failure("A search needs something to search for.");
   if (query.length > MAX_QUERY_CHARS)
     return failure(
@@ -346,7 +380,16 @@ export async function callTool(
     );
   }
 
-  const text = await boundedText(response).catch(() => null);
+  let text: string | null;
+  try {
+    text = await boundedText(response);
+  } catch (error) {
+    return failure(
+      error instanceof Error && error.name === "TimeoutError"
+        ? "SearXNG did not finish its answer in time."
+        : "SearXNG's answer could not be read.",
+    );
+  }
   if (text === null)
     return failure(
       "SearXNG's answer was too large to read, so it was dropped.",

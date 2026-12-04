@@ -2,9 +2,10 @@
 // Copyright (c) 2026 WeValue Consulting
 /**
  * Mutants de la recherche par le SearXNG du déploiement (#41) : fermée sans `SEARXNG_URL` ; un seul
- * hôte, sans redirection ; aucune donnée d'identité ; un résultat piégé reste du contenu non fiable ;
- * les plafonds, la consigne au collègue IA, `/api/me`, la politique réseau du navigateur de la personne
- * et sa barre d'adresse, que seul ce navigateur tourne vers SearXNG.
+ * hôte, sans redirection ; aucune donnée d'identité, ni syntaxe de SearXNG qui choisirait les moteurs ;
+ * un résultat piégé reste du contenu non fiable, sans adresse interne ni caractère invisible ; les
+ * plafonds, la consigne au collègue IA, `/api/me`, la politique réseau du navigateur de la personne et
+ * sa barre d'adresse, que seul ce navigateur tourne vers SearXNG.
  *
  *   cd server && TEST_DATABASE_URL=... bun scripts/mutants-searxng.ts
  *
@@ -12,11 +13,9 @@
  * remet le fichier tel qu'il était, quoi qu'il arrive (`finally`). Un mutant est tué quand la suite
  * échoue. Le script sort en erreur si une suite échoue sans mutant, ou si un mutant survit.
  *
- * CONTRE-ÉPREUVE. Un mutant marqué `vert` est l'inverse : un changement qui ne doit RIEN casser. Le
- * plancher de navigation des collègues IA (`checkNavigationTarget`) laisse passer un nom à un seul mot
- * comme `searxng` ; le fermer ne doit pas fermer SearXNG à la barre d'adresse de la personne, dont la
- * route n'applique pas ce plancher (seule sa politique réseau décide). Il sort en erreur si sa suite
- * rougit.
+ * La barre d'adresse de la personne atteint SearXNG par sa politique réseau seule : sa route
+ * n'applique pas le plancher des collègues IA (`checkNavigationTarget`). Le mutant qui l'y branche
+ * est tué : fermer ce plancher (#63) ne fermera pas SearXNG à la personne sans qu'un test rougisse.
  *
  * Sans `TEST_DATABASE_URL`, les mutants que seules les suites d'intégration voient sont annoncés non
  * mesurés et le script sort en erreur.
@@ -35,13 +34,11 @@ type Mutant = {
   file: string;
   /** Les passages remplacés, chacun présent une seule fois dans le fichier. */
   edits: readonly (readonly [from: string, to: string])[];
-  /** La suite qui doit rougir (ou rester verte, pour une contre-épreuve), et où la lancer. */
+  /** La suite qui doit rougir, et où la lancer. */
   suite: string;
   where?: Where;
   /** Les tests de la suite qui tiennent ce passage (`bun test -t`), quand la suite en a d'autres. */
   only?: string;
-  /** Contre-épreuve : la suite doit rester verte. */
-  vert?: true;
 };
 
 const ADDRESS = "server/src/plugins/searxng-address.ts";
@@ -53,7 +50,6 @@ const CONFIG = "server/src/config.ts";
 const APP = "server/src/app.ts";
 const EGRESS = "server/src/browser/egress.ts";
 const ROUTES = "server/src/browser/routes.ts";
-const TARGET = "server/src/computer/target.ts";
 const BAR = "app/src/components/browser/browser-bar.tsx";
 const SCREEN = "app/src/components/browser/browser-screen.tsx";
 const BOT_BROWSER = "app/src/components/computer/bot-browser.tsx";
@@ -118,7 +114,7 @@ const MUTANTS: Mutant[] = [
     suite: UNIT,
   },
   {
-    name: "hôte : l'adresse de la ligne en base, de bout en bout",
+    name: "hôte : le transport appelle l'adresse que lui passe le magasin, de bout en bout",
     file: TRANSPORT,
     edits: one(
       "response = await fetch(endpoint, {",
@@ -210,6 +206,21 @@ const MUTANTS: Mutant[] = [
     suite: UNIT,
   },
   {
+    name: "syntaxe : `!moteur`, `!!bang` et `:langue` partent dans la requête",
+    file: TRANSPORT,
+    edits: one('.replace(/(^|\\s)[!?:<]+/g, "$1")', ""),
+    suite: UNIT,
+  },
+  {
+    name: "syntaxe : la requête part sans passer par plainQuery",
+    file: TRANSPORT,
+    edits: one(
+      'const query = typeof args.query === "string" ? plainQuery(args.query) : "";',
+      'const query = typeof args.query === "string" ? args.query.trim() : "";',
+    ),
+    suite: UNIT,
+  },
+  {
     name: "identité : un jeton part en en-tête",
     file: TRANSPORT,
     edits: one(
@@ -231,12 +242,24 @@ const MUTANTS: Mutant[] = [
   },
   // --- Résultat piégé (exigé par #41).
   {
+    /*
+     * Le protocole est vérifié deux fois : par `webAddress` elle-même, et par le plancher
+     * (`checkNavigationTarget` n'admet que http et https). Retirer une seule des deux est un mutant
+     * équivalent ; les retirer ensemble doit laisser passer `javascript://exemple.test/…`, qu'aucune
+     * autre garde n'arrête.
+     */
     name: "piège : une adresse javascript:, data: ou file: est gardée",
     file: TRANSPORT,
-    edits: one(
-      'if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;',
-      "if (false) return undefined;",
-    ),
+    edits: [
+      [
+        'if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;',
+        "if (false) return undefined;",
+      ],
+      [
+        "if (!checkNavigationTarget(url.href).allowed) return undefined;",
+        "if (false) return undefined;",
+      ],
+    ],
     suite: UNIT,
   },
   {
@@ -263,6 +286,42 @@ const MUTANTS: Mutant[] = [
     edits: one(
       ': markUntrusted(result.text, "connector result");',
       ": result.text;",
+    ),
+    suite: UNIT,
+  },
+  {
+    name: "piège : les caractères invisibles et de direction restent",
+    file: TRANSPORT,
+    edits: one(
+      'const visible = text.replace(/\\p{Cf}+/gu, "");',
+      "const visible = text;",
+    ),
+    suite: UNIT,
+  },
+  {
+    name: "piège : une adresse à un seul mot (service interne) est gardée",
+    file: TRANSPORT,
+    edits: one(
+      'if (!url.hostname.startsWith("[") && !url.hostname.includes("."))\n    return undefined;',
+      "if (false)\n    return undefined;",
+    ),
+    suite: UNIT,
+  },
+  {
+    name: "piège : une adresse privée, en boucle locale ou de métadonnées est gardée",
+    file: TRANSPORT,
+    edits: one(
+      "if (!checkNavigationTarget(url.href).allowed) return undefined;",
+      "if (false) return undefined;",
+    ),
+    suite: UNIT,
+  },
+  {
+    name: "piège : une réponse coupée passe pour une réponse trop grande",
+    file: TRANSPORT,
+    edits: one(
+      `: "SearXNG's answer could not be read.",`,
+      `: "SearXNG's answer was too large to read, so it was dropped.",`,
     ),
     suite: UNIT,
   },
@@ -374,6 +433,17 @@ const MUTANTS: Mutant[] = [
     where: "app",
   },
   {
+    name: "la page d'un onglet vide ne cherche plus dans SearXNG",
+    file: SCREEN,
+    edits: one(
+      "const url = addressFrom(typed, user?.searchPage);",
+      "const url = addressFrom(typed);",
+    ),
+    suite: PERSON_PAGE,
+    only: PERSON_BAR,
+    where: "app",
+  },
+  {
     name: "la barre d'un collègue IA cherche dans SearXNG",
     file: BOT_BROWSER,
     edits: [
@@ -399,28 +469,6 @@ const MUTANTS: Mutant[] = [
     suite: PERSON_PAGE,
     only: PERSON_BAR,
     where: "app",
-  },
-  // --- Contre-épreuve : fermer le plancher des collègues IA ne ferme pas SearXNG à la personne.
-  {
-    name: "contre-épreuve : le plancher des collègues IA refuse les noms à un seul mot",
-    file: TARGET,
-    edits: one(
-      "    INTERNAL_HOSTNAMES.has(hostname) ||\n",
-      '    !hostname.includes(".") ||\n    INTERNAL_HOSTNAMES.has(hostname) ||\n',
-    ),
-    suite: BROWSER_ROUTES,
-    only: PERSON_ROUTE,
-    vert: true,
-  },
-  {
-    name: "contre-épreuve : idem, pour /api/me et la politique réseau",
-    file: TARGET,
-    edits: one(
-      "    INTERNAL_HOSTNAMES.has(hostname) ||\n",
-      '    !hostname.includes(".") ||\n    INTERNAL_HOSTNAMES.has(hostname) ||\n',
-    ),
-    suite: UNIT,
-    vert: true,
   },
 ];
 
@@ -454,7 +502,7 @@ for (const [run, { suite, where, only }] of runs) {
   }
 }
 
-const results: { name: string; ok: boolean; vert: boolean }[] = [];
+const results: { name: string; killed: boolean }[] = [];
 for (const mutant of measured) {
   const path = join(ROOT, mutant.file);
   const original = readFileSync(path, "utf8");
@@ -473,11 +521,9 @@ for (const mutant of measured) {
   process.once("SIGINT", restore);
   try {
     writeFileSync(path, mutated);
-    const green = runSuite(mutant.suite, mutant.where ?? "server", mutant.only);
     results.push({
       name: mutant.name,
-      ok: mutant.vert ? green : !green,
-      vert: Boolean(mutant.vert),
+      killed: !runSuite(mutant.suite, mutant.where ?? "server", mutant.only),
     });
   } finally {
     restore();
@@ -485,25 +531,15 @@ for (const mutant of measured) {
   }
 }
 
-for (const { name, ok, vert } of results) {
-  const label = vert
-    ? ok
-      ? "vert   "
-      : "ROUGIT "
-    : ok
-      ? "tué    "
-      : "SURVIT ";
-  console.log(`${label} ${name}`);
+for (const { name, killed } of results) {
+  console.log(`${killed ? "tué    " : "SURVIT "} ${name}`);
 }
 const unmeasured = MUTANTS.filter((mutant) => !measured.includes(mutant));
 for (const mutant of unmeasured) {
   console.log(`NON MESURÉ ${mutant.name} (TEST_DATABASE_URL absent)`);
 }
-const failed = results.filter((result) => !result.ok);
-const killed = results.filter((result) => !result.vert && result.ok).length;
-const mutants = results.filter((result) => !result.vert).length;
-const checks = results.filter((result) => result.vert);
+const survivors = results.filter((result) => !result.killed);
 console.log(
-  `\n${killed}/${mutants} mutants tués, ${checks.filter((check) => check.ok).length}/${checks.length} contre-épreuves vertes${unmeasured.length ? `, ${unmeasured.length} non mesurés` : ""}.`,
+  `\n${results.length - survivors.length}/${results.length} mutants tués${unmeasured.length ? `, ${unmeasured.length} non mesurés` : ""}.`,
 );
-process.exit(failed.length === 0 && unmeasured.length === 0 ? 0 : 1);
+process.exit(survivors.length === 0 && unmeasured.length === 0 ? 0 : 1);

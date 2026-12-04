@@ -27,6 +27,7 @@ import { StrictMode } from "react";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerView } from "@/components/computer/computer-view";
 import { Toaster, toast } from "@/components/ui/toast";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { queryClient } from "@/query-client";
 import { installChrome } from "./browser-narration.fixture";
 import { settleReactWork } from "./settle-react-work";
@@ -570,9 +571,11 @@ test("a Bot's bar looks words up on the public fallback, never on the deployment
   // Escouade (#41) : only the person's own browser is let in to SearXNG's internal origin (`personBrowserEgressPolicy`).
   searchPage = "http://searxng:8080/search?q=";
   const { dialog, user } = await openScreen();
-  // The page has read /api/me, so a SearXNG page was there to take.
+  // The page holds /api/me's answer, so a SearXNG page was there to take.
   await waitFor(() =>
-    expect(requests.some((sent) => sent.path === "/api/me")).toBe(true),
+    expect(
+      queryClient.getQueryData(currentUserQueryOptions().queryKey),
+    ).toMatchObject({ searchPage }),
   );
   await user.click(dialog.getByRole("button", { name: "Take control" }));
   await waitFor(() => expect(address(dialog).readOnly).toBe(false), {

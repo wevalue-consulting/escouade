@@ -638,6 +638,40 @@ test("an empty tab shows a start page with one field to search or go to a site, 
   expect((field as HTMLInputElement).value).toBe("");
 });
 
+test("with the deployment's own SearXNG, words typed on an empty tab's start page are looked up there too", async () => {
+  // Escouade (#41) : the start page goes where the address bar would, SearXNG included.
+  searchPage = "http://searxng:8080/search?q=";
+  state = {
+    ...screenState(),
+    tabs: [
+      { id: "tab-2", url: "about:blank", title: "about:blank", active: true },
+    ],
+  };
+  openAnswer = answerFor("screen");
+  const user = userEvent.setup({ document });
+  const view = draw(<BrowserPage />);
+  const field = await view.findByRole("textbox", {
+    name: "Search or go to a site",
+  });
+  await waitFor(() =>
+    expect(
+      queryClient.getQueryData(currentUserQueryOptions().queryKey),
+    ).toMatchObject({ searchPage }),
+  );
+  await user.type(field, "commande publique{Enter}");
+  await waitFor(() =>
+    expect(
+      writes.filter((write) => write.path === "/api/browser/navigate"),
+    ).toEqual([
+      {
+        path: "/api/browser/navigate",
+        method: "POST",
+        body: { url: "http://searxng:8080/search?q=commande%20publique" },
+      },
+    ]),
+  );
+});
+
 test("a tab with a page open shows the page and no start page", async () => {
   state = screenState();
   openAnswer = answerFor("screen");
@@ -1526,7 +1560,7 @@ test("on hosted OpenBot the page is the browser: its tabs, its address and its l
   );
 });
 
-test("with the deployment's own SearXNG, words typed in the person's browser are looked up there, from the bar and from a new tab", async () => {
+test("with the deployment's own SearXNG, words typed in the person's address bar are looked up there", async () => {
   // Escouade (#41) : the person's own browser is the one whose network policy admits SearXNG's origin.
   searchPage = "http://searxng:8080/search?q=";
   state = screenState();

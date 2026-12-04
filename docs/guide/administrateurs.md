@@ -246,7 +246,9 @@ SEARXNG_URL=http://searxng:8080
 Puis **Administration → Applications**, ajout de **SearXNG** (sans adresse ni clé), et accordez son
 outil `web_search` sur la page du collègue IA (Veille, par exemple), avec une compétence de recherche
 comme `research-public-web`. Le collègue IA cherche avec cet outil, puis ouvre les pages retenues
-avec son navigateur et cite leurs adresses. Chaque recherche est inscrite au registre. Sans
+avec son navigateur et cite leurs adresses. Chaque recherche est inscrite au registre. Elle sert en
+conversation et dans une routine, pas dans un check-in, qui ne lit que les applications branchées par
+la personne elle-même. Sans
 `SEARXNG_URL`, SearXNG n'est pas proposé et un connecteur déjà ajouté est refusé à l'appel.
 
 La barre d'adresse de l'écran **Navigateur** cherche aussi dans ce SearXNG ; celle du navigateur d'un
