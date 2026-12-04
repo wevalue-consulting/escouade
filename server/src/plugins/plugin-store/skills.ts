@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, ne, or } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { recordAuditEvent } from "../../audit";
 import {
   agentProfiles,
@@ -64,6 +64,20 @@ export function skillMethods(context: StoreContext) {
         grantedTo: grants.get(row.slug) ?? [],
         tools: declared.get(row.id) ?? [],
       }));
+    },
+
+    /**
+     * La propriétaire d'une compétence apprise qui n'a pas été partagée, ou null. Elle seule peut la
+     * poser sur un Bot : le partage passe par sa demande, validée par un admin
+     * (`docs/souverainete/apprentissage.md`, section 9).
+     */
+    async learnedSkillOwner(slug: string): Promise<string | null> {
+      const [row] = await database
+        .select({ ownerUserId: skills.ownerUserId })
+        .from(skills)
+        .where(and(eq(skills.slug, slug), eq(skills.origin, "apprentissage")))
+        .limit(1);
+      return row?.ownerUserId ?? null;
     },
 
     /** Whose a skill is, or `undefined` if there is no such skill. Null owner means the deployment's. */
@@ -253,7 +267,12 @@ export function skillMethods(context: StoreContext) {
              * it exists to prevent ("rather than the package silently replacing something somebody
              * wrote").
              */
-            origin: input.origin ?? "yours",
+            /*
+             * Sauf une compétence apprise (`docs/souverainete/apprentissage.md`) : la corriger ne
+             * change ni sa propriétaire ni sa nature. Sans cela, une correction depuis la page
+             * Compétences la sortirait de la livraison par personne et la montrerait aux admins.
+             */
+            origin: sql`CASE WHEN ${skills.origin} = 'apprentissage' THEN 'apprentissage' ELSE ${input.origin ?? "yours"} END`,
             updatedAt: new Date(),
           },
         });

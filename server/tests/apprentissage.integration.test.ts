@@ -2,7 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, like } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   APPRENTISSAGE_KIND,
@@ -97,9 +97,12 @@ const config: ApprentissageConfig = {
 type Appel = { url: string; corps: string };
 const appels: Appel[] = [];
 let prochaineReponse: unknown = { proposition: null };
+let statutModele = 200;
 
 const fauxFetch = (async (url: string | URL | Request, init?: RequestInit) => {
   appels.push({ url: String(url), corps: String(init?.body ?? "") });
+  if (statutModele !== 200)
+    return new Response("indisponible", { status: statutModele });
   return new Response(
     JSON.stringify({
       choices: [{ message: { content: JSON.stringify(prochaineReponse) } }],
@@ -624,6 +627,45 @@ describe("4. aucun appel sortant autre que le modèle configuré", () => {
     ]);
   });
 
+  test("trois échecs du fournisseur : l'analyse est notée en échec et n'est plus reprise", async () => {
+    await oublierAnalyses();
+    appels.length = 0;
+    statutModele = 503;
+    try {
+      const { offrir, analyser } = passage();
+      expect(await offrir()).toBe(1);
+      for (let tentative = 1; tentative <= 3; tentative++) {
+        await analyser();
+        // Le délai de dix minutes avant la reprise, raccourci pour le test.
+        await database
+          .update(workItems)
+          .set({ runAt: sql`now() - interval '1 second'` })
+          .where(
+            and(
+              eq(workItems.kind, APPRENTISSAGE_KIND),
+              like(workItems.key, `${fil.alice}:%`),
+            ),
+          );
+      }
+      expect(appels).toHaveLength(3);
+      expect((await analysesDe(alice)).map((a) => a.issue)).toEqual(["echec"]);
+      await analyser();
+      expect(appels).toHaveLength(3);
+      // La file oublie l'élément ; la trace de l'analyse empêche une nouvelle dépense.
+      await database
+        .delete(workItems)
+        .where(
+          and(
+            eq(workItems.kind, APPRENTISSAGE_KIND),
+            like(workItems.key, `%${suite}%`),
+          ),
+        );
+      expect(await offrir()).toBe(0);
+    } finally {
+      statutModele = 200;
+    }
+  });
+
   test("plafond de la personne atteint : rien n'est offert ni envoyé", async () => {
     await oublierAnalyses();
     await magasin.noterAnalyse({
@@ -726,6 +768,20 @@ describe("2. jamais de partage sans la validation d'un admin", () => {
     expect(vues.map((s) => s.slug)).not.toContain(slug);
     const siennes = await pluginStore.listSkills({ id: alice, isAdmin: false });
     expect(siennes.map((s) => s.slug)).toContain(slug);
+  });
+
+  test("un admin ne pose pas sur un Bot la compétence qu'Alice n'a pas demandé à partager : 403", async () => {
+    const reponse = await pluginRoutesPour("admin").request(
+      "/grants",
+      json({ kind: "skill", ref: slug, agentId: collegue }),
+    );
+    expect(reponse.status).toBe(403);
+    expect(
+      await database
+        .select()
+        .from(pluginGrants)
+        .where(and(eq(pluginGrants.kind, "skill"), eq(pluginGrants.ref, slug))),
+    ).toHaveLength(0);
   });
 
   test("Bob ne demande pas le partage de la compétence d'Alice", async () => {
@@ -868,6 +924,20 @@ describe("2. jamais de partage sans la validation d'un admin", () => {
       }),
     );
     expect(modifie.status).toBe(200);
+    // Corrigée, elle reste une compétence apprise : livrée à Alice, cachée aux admins.
+    const [corrigee] = await database
+      .select()
+      .from(skills)
+      .where(eq(skills.slug, slug));
+    expect(corrigee?.origin).toBe("apprentissage");
+    expect(
+      (await magasin.competencesApprisesDe(alice)).map((c) => c.slug),
+    ).toEqual([slug]);
+    expect(
+      (await pluginStore.listSkills({ id: admin, isAdmin: true })).map(
+        (s) => s.slug,
+      ),
+    ).not.toContain(slug);
 
     const reponse = await routesPour("admin").request(
       `/admin/partages/${demandeId}/valider`,
@@ -904,6 +974,14 @@ describe("2. jamais de partage sans la validation d'un admin", () => {
     expect(suppression.status).toBe(403);
     // Elle n'est plus apprise par Alice : elle arrive par les accords du collègue.
     expect(await magasin.competencesApprisesDe(alice)).toEqual([]);
+  });
+
+  test("partagée, la compétence se pose sur d'autres collègues comme toute compétence commune", async () => {
+    const reponse = await pluginRoutesPour("admin").request(
+      "/grants",
+      json({ kind: "skill", ref: slug, agentId: autreCollegue }),
+    );
+    expect(reponse.status).toBe(200);
   });
 
   test("valider deux fois : 409", async () => {

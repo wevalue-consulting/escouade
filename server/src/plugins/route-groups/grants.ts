@@ -267,6 +267,17 @@ export function mountGrantRoutes({
       return null;
     }
 
+    /*
+     * Une compétence apprise et pas encore partagée n'est posée sur un Bot que par sa propriétaire,
+     * même par un admin : son partage passe par la demande de la personne, la relecture et le texte
+     * figé que l'admin valide (`docs/souverainete/apprentissage.md`, section 9).
+     */
+    if (intent === "grant") {
+      const proprietaire = await store.learnedSkillOwner(ref);
+      if (proprietaire !== null && proprietaire !== actor.id)
+        return "Cette compétence apprise appartient à une personne : elle n'est partagée qu'à sa demande, validée par un admin.";
+    }
+
     if (actor.isAdmin) {
       // Taking something away is always allowed: see the note on `intent`.
       if (intent === "revoke") return null;
