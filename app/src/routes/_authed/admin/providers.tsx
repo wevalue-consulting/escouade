@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { ConsommationSection } from "@/components/admin/controls/consommation-section";
 import {
   ModelAllowlistSection,
   ModelChoiceSection,
@@ -44,6 +45,7 @@ export function ProvidersPage() {
       <ModelChoiceSection />
       {team ? <ModelAllowlistSection /> : null}
       <ModelUsageSection team={team} />
+      <ConsommationSection />
     </PageShell>
   );
 }

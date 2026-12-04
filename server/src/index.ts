@@ -167,6 +167,9 @@ import {
   loadConfig,
   requireIntelligence,
 } from "./config";
+import { installerConsommation } from "./consommation/budget";
+import { middlewareConsommation } from "./consommation/enregistrement";
+import { enregistrerExecution } from "./consommation/store";
 import {
   chooseOpenAIApi,
   type LoadAttachment,
@@ -421,6 +424,8 @@ const prepareProductRunInput = productHeadlessBoundary(productTelemetry);
 const profileStore = createProfileStore(database);
 // Every dispatch point asks this database whether its person paused the Bot. See agents/lifecycle.ts.
 configureBotLifecycle({ database });
+// Le budget de jetons, lu aux deux portes d'un tour (consommation/budget.ts, #69).
+installerConsommation({ database, regles: config.consommation });
 // The environment's container, until the boot check finds this Intelligence has no such container
 // (learning/auto-assign.ts). A name left over from a setup against another Intelligence then gives
 // way to automatic assignment instead of failing every new thread.
@@ -2333,6 +2338,13 @@ const subagents = createSubagents({
  */
 const actorAgentResolver = createActorAgentResolver({
   productTelemetry,
+  // Les jetons de chaque exécution, quelle que soit la surface (consommation/enregistrement.ts).
+  consommation: (personneId, agentId) =>
+    middlewareConsommation(
+      (lignes) => enregistrerExecution(database, lignes),
+      personneId,
+      agentId,
+    ),
   loadAgents: loadAgentsForActor,
   model: runtimeModel,
   resolveModelApiKey: resolveRuntimeModelApiKey,

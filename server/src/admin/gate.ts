@@ -13,6 +13,7 @@ import { eq } from "drizzle-orm";
 import type { Context, MiddlewareHandler } from "hono";
 import { recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
+import { poursuitUnTour, refusDeConsommation } from "../consommation/budget";
 import { agents } from "../db/schema";
 import { type Capability, capabilityRefusal } from "./capabilities";
 import { builtInModelFor, enterpriseControls } from "./controls";
@@ -176,6 +177,19 @@ export function createEnterpriseGate(
               { error: capabilityRefusal(capability), capability },
               403,
             );
+            return;
+          }
+        }
+        // The token budget, by the same function headless turns meet (consommation/budget.ts, #69).
+        // A run that carries on a turn already admitted is not cut.
+        if (run?.action === "run") {
+          const overBudget = await refusDeConsommation({
+            personneId: context.var.actor.id,
+            agentId: run.agentId,
+            enCours: poursuitUnTour(await body(context)),
+          });
+          if (overBudget) {
+            refused = context.json({ error: overBudget }, 403);
             return;
           }
         }

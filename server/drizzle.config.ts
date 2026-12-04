@@ -45,6 +45,7 @@ export default defineConfig({
     "./src/db/schema/recorder.ts",
     "./src/db/schema/threads.ts",
     "./src/db/schema/apprentissage.ts",
+    "./src/db/schema/consommation.ts",
   ],
   out: "./drizzle",
   dbCredentials: {

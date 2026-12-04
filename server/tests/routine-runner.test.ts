@@ -6,6 +6,7 @@ import type {
   ChannelActivity,
   ChannelStore,
 } from "../src/channels/routes";
+import { TourRefuseParLeBudget } from "../src/consommation/budget";
 import { createRoutineRunner } from "../src/routines/runner";
 import type {
   RoutineRunContext,
@@ -264,6 +265,26 @@ describe("createRoutineRunner", () => {
     expect(recorded.activity[0]?.activity.text).toBe(
       "This routine has failed ten times in a row, so I have switched it off. Ask me to turn it back on when whatever it needs is working.",
     );
+  });
+
+  // #69 : une tâche n'est pas coupée parce que sa personne a atteint son plafond de jetons du jour.
+  test("skips a firing over its person's token budget, which the fatigue rule never counts", async () => {
+    const sentence =
+      "Vous avez atteint votre plafond de 1 000 jetons sur 24 heures glissantes (1 000 consommés) : ce tour n'a pas été lancé.";
+    const { runner, recorded } = harness({
+      runTurn: async () => {
+        throw new TourRefuseParLeBudget(sentence);
+      },
+      failures: 10,
+    });
+
+    await runner.run(RUN_ID);
+
+    expect(recorded.finished).toEqual([
+      { runId: RUN_ID, status: "skipped", error: sentence },
+    ]);
+    expect(recorded.enabled).toEqual([]);
+    expect(recorded.activity).toEqual([]);
   });
 
   test("skips a firing whose channel is gone without running a turn", async () => {

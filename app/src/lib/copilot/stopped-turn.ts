@@ -30,6 +30,8 @@ export function stoppedReason(reported: unknown): string {
       : typeof reported === "string"
         ? reported
         : "";
+  const refused = serverRefusal(reported, said);
+  if (refused) return refused;
   const unreachable = backEndUnreachable(said);
   if (unreachable) return unreachable;
   return (
@@ -39,6 +41,35 @@ export function stoppedReason(reported: unknown): string {
       "The Bot stopped without saying why.",
     )
   );
+}
+
+/**
+ * Un tour que le serveur a refusé avant de le lancer : capacité coupée, modèle hors liste, plafond de
+ * jetons atteint (#69). Le client AG-UI le rapporte comme `HTTP 403: {"error":"…"}`, avec le corps
+ * déjà lu sur l'erreur (`payload`). La phrase du serveur est transmise telle quelle : elle dit déjà ce
+ * qui s'est passé et quoi faire (`server/src/admin/gate.ts`), là où le JSON brut ne le disait pas.
+ */
+const HTTP_FAILURE = /^HTTP \d{3}: /;
+
+function serverRefusal(reported: unknown, said: string): string | null {
+  const sentence = (body: unknown) => {
+    const error =
+      body && typeof body === "object"
+        ? (body as { error?: unknown }).error
+        : undefined;
+    return typeof error === "string" && error.trim() ? error.trim() : null;
+  };
+  if (reported && typeof reported === "object" && "payload" in reported) {
+    const fromPayload = sentence((reported as { payload?: unknown }).payload);
+    if (fromPayload) return fromPayload;
+  }
+  const match = HTTP_FAILURE.exec(said);
+  if (!match) return null;
+  try {
+    return sentence(JSON.parse(said.slice(match[0].length)));
+  } catch {
+    return null;
+  }
 }
 
 /**

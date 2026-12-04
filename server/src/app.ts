@@ -89,6 +89,7 @@ import type { PolicyStore } from "./computer/policy-store";
 import { createPolicyTranslateRoutes } from "./computer/policy-translate";
 import { createComputerRoutes } from "./computer/routes";
 import { configuredAuthProviders, type DeploymentConfig } from "./config";
+import { routesConsommation } from "./consommation/routes";
 import {
   type CredentialAdminService,
   type CredentialInput,
@@ -811,6 +812,7 @@ export function createApp(
   );
   app.route("/api/admin/enterprise", createEnterpriseAdminRoutes(requireUser));
   app.route("/api/admin/proactive", createProactiveAdminRoutes(requireUser));
+  app.route("/api/admin/consommation", routesConsommation(requireUser));
   app.on(["PUT", "PATCH", "DELETE"], "/api/auth/scim/*", (context) =>
     auth
       ? auth.handler(context.req.raw)

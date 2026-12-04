@@ -24,6 +24,10 @@ import { organizationAuthority } from "./auth/organization";
 import type { ActionPolicy } from "./computer/policy";
 import { parseActionPolicy } from "./computer/policy-store";
 import {
+  type ReglesConsommation,
+  reglesConsommation,
+} from "./consommation/regles";
+import {
   type TranscriptionConfig,
   transcriptionConfig,
 } from "./dictation/config";
@@ -529,6 +533,8 @@ export type DeploymentConfig = {
   browser?: { url: string; token?: string };
   /** How far one Bot handing work to another may go. */
   handoff: HandoffCaps;
+  /** Le budget de jetons par personne et la règle de l'usage inconnu (#69). Voir `consommation/`. */
+  consommation: ReglesConsommation;
   /**
    * The secret a Bot presents when it calls a tool back through this server.
    *
@@ -1910,6 +1916,7 @@ export function loadConfig(
     computer: computerConfig(environment),
     ...browserConfig(environment),
     handoff: handoffCaps(environment),
+    consommation: reglesConsommation(environment),
     ...(optional(environment, "AGENT_TOOL_TOKEN")
       ? { agentToolToken: optional(environment, "AGENT_TOOL_TOKEN") as string }
       : {}),

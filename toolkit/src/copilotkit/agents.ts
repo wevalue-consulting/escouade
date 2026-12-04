@@ -25,6 +25,13 @@ import {
 import { sanitizeSeededHistory } from "../history-sanitize";
 import { firingChecklist } from "./firing-checklist";
 import { answersOnLastStep, type RunSteps, startRun } from "./last-step";
+import {
+  type CompteurJetons,
+  compteLesJetons,
+  completerUsage,
+  nouveauCompteur,
+  remettreAZero,
+} from "./run-usage";
 import { oneMessagePerStep } from "./step-messages";
 import {
   type NativeRunScope,
@@ -232,6 +239,8 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
   private readonly scope: NativeRunScope;
   /** Where this run's steps began, so its last one is sent without tools. See `answersOnLastStep`. */
   private readonly steps: RunSteps;
+  /** Les jetons de cette exécution, posés sur son événement de fin (#69). Voir `run-usage.ts`. */
+  private readonly jetons: CompteurJetons;
 
   constructor(
     configuration: BuiltInAgentConfiguration,
@@ -239,13 +248,18 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
   ) {
     const scope = nativeRunScope();
     const steps: RunSteps = {};
+    const jetons = nouveauCompteur();
     super(
       toolsWithin(
-        // Outside the last step's wrapper, so a step it asks twice is still one message.
-        oneMessagePerStep(
-          answersOnLastStep(configuration, steps, {
-            unattended: hooks.unattended === true,
-          }),
+        // Outermost, so each step is counted once, as the runtime sees it.
+        compteLesJetons(
+          // Outside the last step's wrapper, so a step it asks twice is still one message.
+          oneMessagePerStep(
+            answersOnLastStep(configuration, steps, {
+              unattended: hooks.unattended === true,
+            }),
+          ),
+          jetons,
         ),
         scope,
       ),
@@ -254,6 +268,7 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     this.hooks = hooks;
     this.scope = scope;
     this.steps = steps;
+    this.jetons = jetons;
     /*
      * The runtime names where a model is hosted from its name, for its own telemetry, and a model
      * handed over already wrapped has no name to read. Named from the configuration it was given.
@@ -265,6 +280,12 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
   }
 
   run(input: RunAgentInput): Observable<BaseEvent> {
+    // Counted from nothing, and the count put on the run's last event when the runtime put none.
+    remettreAZero(this.jetons);
+    return completerUsage(this.runCounted(input), this.jetons);
+  }
+
+  private runCounted(input: RunAgentInput): Observable<BaseEvent> {
     /*
      * FIRST, before the history is touched or an attachment is stamped as sent. A run refused here
      * never started, and nothing downstream should record it as though it had.

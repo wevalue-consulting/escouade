@@ -4,6 +4,7 @@ export * from "./admin";
 export * from "./apprentissage";
 export * from "./approvals";
 export * from "./components";
+export * from "./consommation";
 export * from "./computer";
 export * from "./core";
 export * from "./coworker";

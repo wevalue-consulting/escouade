@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import {
+  type BaseEvent,
+  EventType,
+  type MiddlewareFunction,
+  type RunAgentInput,
+  type TokenUsage,
+} from "@ag-ui/client";
+import { finalize, tap } from "rxjs";
+import type { LigneConsommation } from "./store";
+
+/**
+ * L'enregistrement des jetons de chaque exécution (#69), en un seul endroit pour toutes les surfaces.
+ *
+ * Un middleware AG-UI posé par `agents/agent-resolver.ts` sur chaque collègue IA construit pour une
+ * personne, à côté de celui de la télémétrie produit. Tout tour passe par là, celui du navigateur
+ * comme celui d'une tâche programmée, d'un relais, d'un groupe ou d'une messagerie : c'est la frontière
+ * par laquelle chaque surface obtient ses collègues IA.
+ *
+ * L'usage est lu sur l'événement de fin de l'exécution (RUN_FINISHED ou RUN_ERROR), champ `usage`
+ * d'AG-UI : le runtime l'y met à la fin normale, et le toolkit le complète quand il manque
+ * (`toolkit/src/copilotkit/run-usage.ts`). Un collègue IA sur un agent externe l'y met s'il le
+ * mesure. Sans usage, l'exécution est enregistrée comme inconnue.
+ *
+ * Les événements relayés d'un sous-agent (`subagentRunId`) ne sont pas lus : le sous-agent est
+ * construit par la même frontière et enregistre sa propre exécution. Une exécution qui n'a jamais
+ * démarré (aucun RUN_STARTED) n'a rien consommé et n'est pas enregistrée.
+ *
+ * Une écriture qui échoue est journalisée et ne fait jamais échouer le tour.
+ */
+
+function compte(valeur: unknown): number | null {
+  return typeof valeur === "number" &&
+    Number.isFinite(valeur) &&
+    valeur >= 0 &&
+    Number.isSafeInteger(Math.round(valeur))
+    ? Math.round(valeur)
+    : null;
+}
+
+/** Les lignes d'une exécution : une par modèle mesuré, ou une seule, inconnue. */
+export function lignesDeLExecution(
+  base: Pick<LigneConsommation, "userId" | "agentId" | "threadId" | "runId">,
+  usage: readonly TokenUsage[],
+): LigneConsommation[] {
+  const mesurees = usage.flatMap((entree): LigneConsommation[] => {
+    const jetonsEntree = compte(entree.inputTokens);
+    const jetonsSortie = compte(entree.outputTokens);
+    if (jetonsEntree === null && jetonsSortie === null) return [];
+    return [
+      {
+        ...base,
+        mesure: "mesure",
+        fournisseur: entree.provider ?? null,
+        modele: entree.model ?? null,
+        jetonsEntree,
+        jetonsSortie,
+      },
+    ];
+  });
+  if (mesurees.length > 0) return mesurees;
+  return [
+    {
+      ...base,
+      mesure: "inconnu",
+      fournisseur: null,
+      modele: null,
+      jetonsEntree: null,
+      jetonsSortie: null,
+    },
+  ];
+}
+
+function relaye(event: BaseEvent): boolean {
+  const id = (event as { subagentRunId?: unknown }).subagentRunId;
+  return typeof id === "string" && id.length > 0;
+}
+
+function usageDe(event: BaseEvent): TokenUsage[] {
+  const usage = (event as { usage?: unknown }).usage;
+  if (!Array.isArray(usage)) return [];
+  return usage.filter(
+    (entree): entree is TokenUsage =>
+      typeof entree === "object" && entree !== null,
+  );
+}
+
+export type EnregistrerConsommation = (
+  lignes: LigneConsommation[],
+) => Promise<void>;
+
+/**
+ * Le middleware d'une personne et d'un collègue IA. `enregistrer` écrit les lignes ; il est appelé
+ * une fois, quand l'exécution se termine, de quelque façon qu'elle se termine.
+ */
+export function middlewareConsommation(
+  enregistrer: EnregistrerConsommation,
+  personneId: string,
+  agentId: string,
+): MiddlewareFunction {
+  return (input: RunAgentInput, next) => {
+    let demarree = false;
+    const usage: TokenUsage[] = [];
+    return next.run(input).pipe(
+      tap((event) => {
+        if (relaye(event)) return;
+        if (event.type === EventType.RUN_STARTED) demarree = true;
+        if (
+          event.type === EventType.RUN_FINISHED ||
+          event.type === EventType.RUN_ERROR
+        )
+          usage.push(...usageDe(event));
+      }),
+      finalize(() => {
+        if (!demarree) return;
+        const lignes = lignesDeLExecution(
+          {
+            userId: personneId,
+            agentId,
+            threadId: input.threadId || null,
+            runId: input.runId || null,
+          },
+          usage,
+        );
+        void enregistrer(lignes).catch((error: unknown) =>
+          console.error(
+            JSON.stringify({
+              type: "consommation-ecriture-echouee",
+              agentId,
+              erreur: error instanceof Error ? error.name : typeof error,
+            }),
+          ),
+        );
+      }),
+    );
+  };
+}

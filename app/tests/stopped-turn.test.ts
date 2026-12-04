@@ -65,4 +65,30 @@ describe("the reason a turn ended", () => {
       "The Bot stopped without saying why.",
     );
   });
+
+  /*
+   * Un tour que le serveur refuse avant de le lancer (plafond de jetons, #69 ; capacité ; modèle hors
+   * liste) arrive comme le client AG-UI rapporte une réponse HTTP en erreur : `HTTP 403: <corps>`,
+   * le corps lu sur l'erreur (`payload`). La personne lit la phrase du serveur, pas le JSON.
+   */
+  test("passes on the sentence a refused run came back with, not the raw HTTP failure", () => {
+    const sentence =
+      "Vous avez atteint votre plafond de 200 000 jetons sur 24 heures glissantes (200 004 consommés) : ce tour n'a pas été lancé.";
+    const body = { error: sentence };
+    const fromClient = Object.assign(
+      new Error(`HTTP 403: ${JSON.stringify(body)}`),
+      { status: 403, payload: body },
+    );
+    expect(stoppedReason(fromClient)).toBe(sentence);
+    // The same failure with only its message, as a wrapper that drops the payload would pass it on.
+    expect(stoppedReason(new Error(`HTTP 403: ${JSON.stringify(body)}`))).toBe(
+      sentence,
+    );
+  });
+
+  test("keeps an HTTP failure that carries no sentence in its own words", () => {
+    expect(stoppedReason(new Error("HTTP 502: Bad Gateway"))).toBe(
+      "HTTP 502: Bad Gateway",
+    );
+  });
 });

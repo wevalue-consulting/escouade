@@ -20,6 +20,12 @@ export type TurnAdmission = (input: {
   /** The conversation whose saved model the host should judge. Absent uses the default. */
   threadId?: string;
   signal?: AbortSignal;
+  /**
+   * Ce tour poursuit un tour déjà admis : la reprise après une validation, ou le tour d'un
+   * sous-agent pendant le tour qui l'a lancé. La pause et les capacités s'appliquent encore ; un
+   * budget de jetons, non : un tour en cours n'est pas coupé (#69).
+   */
+  continuing?: boolean;
 }) => Promise<AbortSignal>;
 
 /**

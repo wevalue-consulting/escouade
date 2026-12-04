@@ -294,3 +294,42 @@ test("runs carry the name only to built-in agents, including cloned agents", asy
     remote.mockRestore();
   }
 });
+
+/*
+ * Le compteur de jetons (#69) est posé ici, à la frontière par laquelle chaque surface obtient ses
+ * collègues IA : sur chacun, intégré ou distant, au nom de la personne qui le résout.
+ */
+test("every Bot built for a person carries the token meter, named for that person and that Bot", async () => {
+  const poses: [string, string][] = [];
+  const resolver = createActorAgentResolver({
+    loadAgents: async () => [
+      { id: "local", name: "Local", type: "built_in", systemPrompt: "Help." },
+      {
+        id: "custom",
+        name: "Custom",
+        type: "remote_ag_ui",
+        endpoint: "https://custom.test/ag-ui",
+        standingMessage: standingRoleMessage({
+          id: "custom",
+          name: "Custom",
+          roleDescription: "Help with tasks.",
+          title: "Custom agent",
+        }),
+      },
+    ],
+    model: { provider: "openai", defaultModel: "unused" },
+    resolveModelApiKey: async () => "synthetic-key",
+    consommation: (personneId, agentId) => {
+      poses.push([personneId, agentId]);
+      return (input, next) => next.run(input);
+    },
+  });
+  await resolver.resolveAgentsForActor({ id: "person", role: "user" });
+  expect(poses.sort()).toEqual([
+    ["person", "custom"],
+    ["person", "local"],
+  ]);
+  poses.length = 0;
+  await resolver.resolveAgentForActor({ id: "other", role: "user" }, "custom");
+  expect(poses).toEqual([["other", "custom"]]);
+});
