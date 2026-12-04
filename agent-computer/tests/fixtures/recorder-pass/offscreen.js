@@ -1,7 +1,8 @@
 /*
  * The fixture Recorder's offscreen document: it asks OpenBot for a recording's capture pass, as the
- * Recorder's own document does (`fetchGrant` in extension/src/offscreen/grant.ts), and answers the
- * worker with the status OpenBot's answer came back with, or null when nothing came back.
+ * Recorder's own document did until Escouade retired Learning (#32, `fetchGrant`, removed; the
+ * transport left is #139), and answers the worker with the status OpenBot's answer came back with,
+ * or null when nothing came back.
  */
 chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   if (message?.type !== "pass") return false;

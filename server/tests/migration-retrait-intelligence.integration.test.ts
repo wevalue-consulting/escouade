@@ -171,7 +171,7 @@ async function expectSchemaAtHead(client: postgres.Sql) {
     select conname, contype::text from pg_constraint
     where conrelid = 'public.channel_threads'::regclass order by conname
   `;
-  expect(constraints).toEqual([
+  expect([...constraints]).toEqual([
     { conname: "channel_threads_channel_id_channels_id_fk", contype: "f" },
     { conname: "channel_threads_user_id_channel_id_pk", contype: "p" },
     { conname: "channel_threads_user_id_users_id_fk", contype: "f" },
