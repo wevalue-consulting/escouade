@@ -95,11 +95,11 @@ function entries(log: string): Entry[] {
 const COPILOTKIT = /(^|\.)copilotkit\.(ai|com)$/i;
 
 /**
- * Le `.env` d'un ancien déploiement CopilotKit Intelligence : chaque variable que le code d'avant le
- * retrait lisait (#31, relevé dans `server/src`, `toolkit/src`, `shared`, `.env.example`, le compose
- * et le chart d'a58f3de), les adresses pointées vers les vrais services de CopilotKit, en https et
- * en wss. Plus la télémétrie rallumée, comme un ancien `.env` pouvait l'écrire :
- * `src/sovereign-defaults.ts` la coupe quoi qu'il écrive.
+ * Le `.env` d'un ancien déploiement CopilotKit Intelligence : les variables d'Intelligence, de
+ * Learning et de licence que lisait le code retiré par #31, relevées à 9367a84 dans `server/src`,
+ * `toolkit/src` et `shared`, et dans `.env.example`, le compose et le chart d'a58f3de. Les adresses
+ * pointent vers les vrais services de CopilotKit, en https et en wss. Plus la télémétrie rallumée,
+ * comme un ancien `.env` pouvait l'écrire : `src/sovereign-defaults.ts` la coupe quoi qu'il écrive.
  */
 const ANCIEN_ENV_INTELLIGENCE: Record<string, string> = {
   INTELLIGENCE_API_URL: "https://api.intelligence.copilotkit.ai",
@@ -119,6 +119,8 @@ const ANCIEN_ENV_INTELLIGENCE: Record<string, string> = {
   CPK_INTELLIGENCE_SKILLS_REVISION: "1",
   OPENBOT_LEARNING_AUTO_ASSIGN: "true",
   OPENBOT_LEARNING_MODEL_TOKEN: "jeton-de-modele-factice",
+  OPENBOT_LEARNING_MODEL_UNAVAILABLE: "plan",
+  COPILOTKIT_CONFIG_DIR: "/dossier/copilotkit/inexistant",
   OPENBOT_SELF_HOST_BANNER: "true",
   COPILOTKIT_TELEMETRY_DISABLED: "0",
   DO_NOT_TRACK: "0",
@@ -149,9 +151,11 @@ function expectNoEgress(log: string, from: number): Entry[] {
 
 /**
  * Démarre le serveur avec `extraEnv`, le laisse tourner 3 s, fait répondre un Bot, relit la
- * conversation, puis vérifie les trois exigences avant tout le reste.
+ * conversation, puis vérifie les trois exigences avant tout le reste. Rend ce que le serveur a écrit.
  */
-async function expectQuietConversation(extraEnv: Record<string, string>) {
+async function expectQuietConversation(
+  extraEnv: Record<string, string>,
+): Promise<string> {
   const log = join(RELEVE, `${randomUUID()}.jsonl`);
   const from = proxy.attempts.length;
   let server: Awaited<ReturnType<typeof startServer>>;
@@ -204,15 +208,28 @@ async function expectQuietConversation(extraEnv: Record<string, string>) {
   expect(read.status).toBe(200);
   expect(read.body).toContain("Reçu : Bonjour Escouade");
   expect(threads).toBeLessThan(500);
+  return server.output();
 }
+
+/** L'avertissement du démarrage sur les variables d'Intelligence ignorées (`index.ts`). */
+const IGNORED = "intelligence-variables-ignored";
 
 describe("aucun appel vers CopilotKit", () => {
   test("au démarrage et pendant une conversation, rien ne sort de la boucle locale", async () => {
-    await expectQuietConversation({});
+    const output = await expectQuietConversation({});
+    expect(output).not.toContain(IGNORED);
   }, 180_000);
 
-  test("avec le .env d'un ancien déploiement Intelligence, rien ne sort non plus", async () => {
-    await expectQuietConversation(ANCIEN_ENV_INTELLIGENCE);
+  test("avec le .env d'un ancien déploiement Intelligence, rien ne sort non plus, et le serveur le signale", async () => {
+    const output = await expectQuietConversation(ANCIEN_ENV_INTELLIGENCE);
+    // L'historique d'Intelligence n'est pas dans Postgres : le démarrage nomme les variables ignorées.
+    const warning = output.split("\n").find((line) => line.includes(IGNORED));
+    expect(warning).toBeDefined();
+    expect(warning).toContain("INTELLIGENCE_API_URL");
+    expect(warning).toContain("CPK_INTELLIGENCE_API_KEY");
+    // Les noms seulement, jamais les valeurs.
+    expect(warning).not.toContain("copilotkit.ai");
+    expect(warning).not.toContain("factice");
   }, 180_000);
 
   test("THREAD_STORE=intelligence refuse de démarrer, dit quoi corriger et ne tente rien au-dehors", async () => {
@@ -236,6 +253,8 @@ describe("aucun appel vers CopilotKit", () => {
       refused = String(error);
     }
 
+    // Le préchargement a tourné : il crée le relevé dès son chargement, même sans connexion.
+    expect(existsSync(log)).toBe(true);
     expectNoEgress(log, from);
     expect(refused).toContain("Le serveur n'a pas démarré");
     expect(refused).toContain(

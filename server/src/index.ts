@@ -156,7 +156,7 @@ import {
   describeComputerIsolation,
 } from "./computer/provider";
 import { createSnapshotStore } from "./computer/snapshot-store";
-import { loadConfig } from "./config";
+import { intelligenceLeftovers, loadConfig } from "./config";
 import { installerConsommation } from "./consommation/budget";
 import { middlewareConsommation } from "./consommation/enregistrement";
 import { enregistrerExecution } from "./consommation/store";
@@ -333,6 +333,20 @@ import { repeatAfterEach } from "./work/loop";
 import { createWorkQueue, type WorkOfferedListener } from "./work/queue";
 
 const config = loadConfig();
+// Escouade (#31) : un ancien déploiement CopilotKit Intelligence démarre ici sur Postgres, où ses
+// conversations ne sont pas. Le dire au démarrage, par le nom des variables seulement.
+{
+  const leftovers = intelligenceLeftovers(process.env);
+  if (leftovers.length > 0)
+    console.warn(
+      JSON.stringify({
+        type: "intelligence-variables-ignored",
+        variables: leftovers,
+        message:
+          "Ces variables de CopilotKit Intelligence ne sont plus lues : Escouade garde les conversations dans Postgres, où celles d'Intelligence ne sont pas. Retirez-les de la configuration.",
+      }),
+    );
+}
 // Before anything resolves a capability or reads an enterprise setting. See edition.ts.
 setEdition(config.edition);
 // One person on their own machine is shown every model their credential lists; nothing narrows it.

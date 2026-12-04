@@ -4,8 +4,9 @@ Escouade se déploie en un seul conteneur, qui embarque l'application, l'API et 
 collègues IA, et peut embarquer sa propre base PostgreSQL. Pour une équipe, le chart Helm déploie
 l'ensemble sur Kubernetes (`charts/openbot/`).
 
-> **Avant le lot 2, ne pas déployer en production** : le serveur dépend encore de CopilotKit
-> Intelligence pour conserver les conversations. Voir le
+> Le serveur ne dépend plus de CopilotKit Intelligence : les conversations sont dans la base du
+> déploiement, et le mode Intelligence est retiré du code (#31). Le chart Helm embarque encore le
+> sous-chart d'Intelligence, à retirer (#105). Voir le
 > [plan de retrait](souverainete/plan-retrait-intelligence.md).
 
 ```sh
@@ -84,7 +85,6 @@ Chromium est lancé avec `--disable-dev-shm-usage`.
 | Fournisseur d'identité | `PROCONNECT_CLIENT_ID`, `PROCONNECT_CLIENT_SECRET`, `PROCONNECT_DOMAIN`, avec `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` et `INITIAL_ADMIN_EMAILS`. Voir le [guide de l'administrateur](guide/administrateurs.md). |
 | `KEY_ENCRYPTION_KEY` | 32 octets en base64 (`openssl rand -base64 32`). La clé d'exemple est refusée en production. |
 | Modèles | `OPENAI_BASE_URL=https://albert.api.etalab.gouv.fr/v1`, `OPENAI_API_KEY` (clé Albert), `COPILOTKIT_OPENAI_API=chat`. |
-| `INTELLIGENCE_*` | Jusqu'au lot 2 uniquement. |
 
 `COMPUTER_TOKEN` est généré au démarrage s'il n'est pas défini.
 

@@ -1253,7 +1253,8 @@ function proconnectAuth(
  * rien). `THREAD_STORE=intelligence` est refusé : le mode CopilotKit Intelligence est retiré
  * d'Escouade, et un déploiement qui le demande encore doit l'apprendre au démarrage plutôt que
  * tourner sur un autre stockage sans le savoir. Les anciennes variables `INTELLIGENCE_*` et
- * `CPK_INTELLIGENCE_*` ne sont plus lues.
+ * `CPK_INTELLIGENCE_*` ne sont plus lues ; `intelligenceLeftovers` les nomme pour l'avertissement
+ * du démarrage.
  */
 function runtimeCapabilities(environment: Environment): RuntimeCapabilities {
   const store = optional(environment, "THREAD_STORE");
@@ -1266,6 +1267,29 @@ function runtimeCapabilities(environment: Environment): RuntimeCapabilities {
     throw new Error("THREAD_STORE n'accepte que « postgres ».");
   }
   return { mode: "postgres", durableHistory: true };
+}
+
+/** Les variables d'un déploiement CopilotKit Intelligence, que le serveur ne lit plus (#31). */
+const INTELLIGENCE_VARIABLE =
+  /^(INTELLIGENCE_|CPK_INTELLIGENCE_|OPENBOT_LEARNING_)|^COPILOTKIT_LICENSE_TOKEN$/;
+
+/**
+ * Les variables d'un ancien déploiement Intelligence encore posées, par leur nom seul, pour
+ * l'avertissement du démarrage (`index.ts`).
+ *
+ * Avant le retrait, un déploiement qui posait `INTELLIGENCE_API_URL`, `INTELLIGENCE_GATEWAY_WS_URL`
+ * et `CPK_INTELLIGENCE_API_KEY` sans `THREAD_STORE` tournait sur Intelligence. Il démarre
+ * maintenant sur Postgres, où ses anciennes conversations ne sont pas : le serveur le dit plutôt
+ * que de laisser croire à un historique perdu. Seuls les noms sont rendus : une valeur n'est
+ * regardée que pour écarter une variable vide, qui compte comme absente, et aucune ne change la
+ * configuration.
+ */
+export function intelligenceLeftovers(environment: Environment): string[] {
+  return Object.keys(environment)
+    .filter(
+      (name) => INTELLIGENCE_VARIABLE.test(name) && optional(environment, name),
+    )
+    .sort();
 }
 
 /**

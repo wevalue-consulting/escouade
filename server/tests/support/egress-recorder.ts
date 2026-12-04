@@ -126,6 +126,9 @@ const workerThreads =
   require("node:worker_threads") as typeof import("node:worker_threads");
 
 const log = process.env.ESCOUADE_EGRESS_LOG;
+// Le relevé existe dès que ce préchargement tourne, même vide : c'est le témoin qu'il a tourné dans
+// un serveur qui s'arrête avant toute connexion (un refus de démarrer, par exemple).
+if (log) appendFileSync(log, "");
 
 /** Les variables de proxy, que lisent `Bun.fetch` et `curl`, en majuscules et en minuscules. */
 const PROXY_VARIABLES = [

@@ -1,6 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { configuredAuthProviders, loadConfig } from "../src/config";
+import {
+  configuredAuthProviders,
+  intelligenceLeftovers,
+  loadConfig,
+} from "../src/config";
 
 // Le minimum pour qu'un déploiement démarre. Escouade n'a plus de variable CopilotKit : le seul mode
 // est THREAD_STORE=postgres, le défaut.
@@ -113,6 +117,35 @@ describe("deployment configuration", () => {
     });
     expect(config).toEqual(loadConfig(baseEnvironment));
     expect(JSON.stringify(config)).not.toContain("copilotkit.ai");
+  });
+
+  test("les variables d'un ancien déploiement Intelligence sont nommées pour l'avertissement du démarrage", () => {
+    expect(
+      intelligenceLeftovers({
+        ...baseEnvironment,
+        ...oldIntelligenceVariables,
+      }),
+    ).toEqual([
+      "COPILOTKIT_LICENSE_TOKEN",
+      "CPK_INTELLIGENCE_API_KEY",
+      "CPK_INTELLIGENCE_LEARNING_CONTAINER_ID",
+      "INTELLIGENCE_API_KEY",
+      "INTELLIGENCE_API_URL",
+      "INTELLIGENCE_GATEWAY_WS_URL",
+      "INTELLIGENCE_PROJECT_ID",
+      "INTELLIGENCE_SERVICE_TOKEN",
+      "OPENBOT_LEARNING_AUTO_ASSIGN",
+    ]);
+    expect(intelligenceLeftovers(baseEnvironment)).toEqual([]);
+    // Une ligne `X=` laissée dans un `.env` compte comme absente ; les noms voisins ne comptent pas.
+    expect(
+      intelligenceLeftovers({
+        ...baseEnvironment,
+        INTELLIGENCE_API_URL: " ",
+        COPILOTKIT_TELEMETRY_DISABLED: "1",
+        OPENBOT_SELF_HOST_BANNER: "true",
+      }),
+    ).toEqual([]);
   });
 
   test("THREAD_STORE=intelligence refuse de démarrer et dit quoi faire", () => {
