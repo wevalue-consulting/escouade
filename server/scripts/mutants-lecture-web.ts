@@ -61,6 +61,8 @@ const CONNECTOR_READ =
   "  return isConnectorAnswer(call.result) ? urlsIn(call.args, true) : [];";
 const CONNECTOR_ARGS =
   "  if (OWN_TOOLS.test(candidate.toolRef)) return [];\n  return urlsIn(candidate.args);";
+/** Le programme cherché sans ce que le shell, cmd et PowerShell retirent. */
+const STRIPPED = '    NETWORK_PROGRAM.test(spaced.replace(/[\'"\\\\^`]/g, ""))';
 const COMMANDS =
   "  if (COMMAND_TOOLS.has(candidate.toolRef)) {\n    const written = urlsIn(candidate.args);\n    return textsIn(candidate.args).some(callsTheNetwork)\n      ? [...written, NETWORK_COMMAND]\n      : written;\n  }\n";
 const INHERITS =
@@ -279,8 +281,8 @@ const MUTANTS: Mutant[] = [
   {
     name: "une commande qui joint le réseau passe à la décision",
     file: RULE,
-    from: "  if (address.startsWith(NETWORK_COMMAND))\n",
-    to: "  if (address.startsWith(NETWORK_COMMAND)) return undefined;\n  if (false)\n",
+    from: '  if (address.startsWith(NETWORK_COMMAND)) return { kind: "network" };',
+    to: "  if (address.startsWith(NETWORK_COMMAND)) return undefined;",
   },
   {
     name: "la commande sur l'ordinateur de la personne n'est pas reconnue",
@@ -307,16 +309,22 @@ const MUTANTS: Mutant[] = [
     to: "|",
   },
   {
-    name: "les programmes sont cherchés dans le JSON des arguments, où un retour à la ligne devient « \\n »",
+    name: "un \\n écrit en toutes lettres ($'…', echo -e, printf) cache le programme",
     file: RULE,
-    from: "    return textsIn(candidate.args).some(callsTheNetwork)",
-    to: '    return [JSON.stringify(candidate.args ?? "")].some(callsTheNetwork)',
+    from: String.raw`  const spaced = command.replace(/\\[ntrfv]/g, " ");`,
+    to: "  const spaced = command;",
   },
   {
     name: "des guillemets vides ou une barre oblique inverse cachent le programme",
     file: RULE,
-    from: String.raw`    NETWORK_PROGRAM.test(command.replace(/['"\\]/g, ""))`,
+    from: STRIPPED,
     to: "    false",
+  },
+  {
+    name: "^ (cmd) ou l'accent grave (PowerShell) cachent le programme",
+    file: RULE,
+    from: STRIPPED,
+    to: String.raw`    NETWORK_PROGRAM.test(spaced.replace(/['"\\]/g, ""))`,
   },
   {
     name: "les arguments d'un connecteur ne sont pas lus",
@@ -339,8 +347,8 @@ const MUTANTS: Mutant[] = [
   {
     name: "seules les valeurs du premier niveau sont lues",
     file: RULE,
-    from: "        walk(item, isAddressKey(key), depth + 1);",
-    to: "        if (depth === 0) walk(item, isAddressKey(key), depth + 1);",
+    from: "        walk(item, addressKeyOf(key), depth + 1);",
+    to: "        if (depth === 0) walk(item, addressKeyOf(key), depth + 1);",
   },
   {
     name: "des arguments trop profonds pour être lus passent",
@@ -351,8 +359,8 @@ const MUTANTS: Mutant[] = [
   {
     name: "une adresse sans https:// sous un argument d'adresse n'est pas lue",
     file: RULE,
-    from: "      if (keyed && !/^https?:/i.test(value) && LOOKS_LIKE_HOST.test(value))",
-    to: "      if (false)",
+    from: "      if (keyed) {",
+    to: "      if (false) {",
   },
   {
     name: "une adresse sans https:// n'est lue que si elle n'a aucun blanc",
@@ -361,15 +369,69 @@ const MUTANTS: Mutant[] = [
     to: String.raw`(?::\d{1,5})?(?:[/?#]\S*)?$/iu;`,
   },
   {
+    name: "une adresse sans https:// n'est lue que si elle commence par un hôte de forme ordinaire",
+    file: RULE,
+    from: String.raw`    return hostname.includes(".") && /[\p{L}\p{N}]/u.test(hostname)`,
+    to: "    return false",
+  },
+  {
+    name: 'un petit nombre sous un nom d\'adresse (page: "2") est lu comme une adresse IPv4',
+    file: RULE,
+    from: String.raw`  if (/^\d{1,7}(?:[/?#]|$)/.test(value)) return undefined;`,
+    to: "",
+  },
+  {
+    name: "une adresse de courriel n'est jamais lue, même sous url",
+    file: RULE,
+    from: '  if (key === "mailbox" && MAILBOX.test(value)) return undefined;',
+    to: "  if (MAILBOX.test(value)) return undefined;",
+  },
+  {
+    name: "un destinataire sous un nom address est lu comme un site",
+    file: RULE,
+    from: '  if (key === "mailbox" && MAILBOX.test(value)) return undefined;',
+    to: "",
+  },
+  {
+    name: "tout nom d'adresse est pris pour un nom de destinataire",
+    file: RULE,
+    from: '  return named.every((word) => word === "address") ? "mailbox" : "web";',
+    to: '  return "mailbox";',
+  },
+  {
     name: "un argument d'adresse est reconnu à n'importe lequel de ses mots",
     file: RULE,
-    from: "  return last !== undefined && ADDRESS_WORDS.has(last);",
-    to: "  return words.some((word) => ADDRESS_WORDS.has(word));",
+    from: '  const named = [words.at(-1) ?? "", words.slice(-2).join("")]',
+    to: '  const named = [...words, words.slice(-2).join("")]',
+  },
+  {
+    name: "un nom d'adresse en deux mots (hostName, web_hook) n'est pas reconnu",
+    file: RULE,
+    from: '  const named = [words.at(-1) ?? "", words.slice(-2).join("")]',
+    to: '  const named = [words.at(-1) ?? ""]',
+  },
+  {
+    name: "un nom d'adresse au pluriel n'est pas reconnu",
+    file: RULE,
+    from: '    .flatMap((word) => [word, word.replace(/s$/, ""), word.replace(/es$/, "")])',
+    to: "    .flatMap((word) => [word])",
   },
   {
     name: "un argument d'adresse écrit en camelCase n'est pas reconnu",
     file: RULE,
     from: `${String.raw`    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2")`}\n`,
+    to: "",
+  },
+  {
+    name: "un sigle en tête d'un nom d'adresse (IPAddress) n'est pas coupé",
+    file: RULE,
+    from: `${String.raw`    .replace(/(\p{Lu})(?=\p{Lu}\p{Ll})/gu, "$1 ")`}\n`,
+    to: "",
+  },
+  {
+    name: "une lecture par une adresse donnée seule (fetch par id) n'ouvre pas son site",
+    file: RULE,
+    from: String.raw`      else if (/^https?:\S*$/i.test(value)) found.push(readAddress(value));`,
     to: "",
   },
   {
@@ -404,15 +466,27 @@ const MUTANTS: Mutant[] = [
     to: "  return text.slice(start, end);",
   },
   {
+    name: "un blanc Unicode en tête (U+00A0, U+3000) n'est pas retiré avant de lire",
+    file: RULE,
+    from: String.raw`  text.charCodeAt(index) <= 0x20 || /\s/.test(text.charAt(index));`,
+    to: "  text.charCodeAt(index) <= 0x20;",
+  },
+  {
     name: "la ponctuation finale est retirée par une expression, au coût quadratique",
     file: RULE,
     from: "  let end = text.length;\n  while (end > 0 && TRAILING.has(text.charAt(end - 1))) end -= 1;\n  return text.slice(0, end);",
     to: String.raw`  return text.replace(/[.,;:!?'")\]}>]+$/, "");`,
   },
   {
-    name: "un long mot qui contient https: est lu, à chaque https:",
+    name: "chaque https: d'un mot est lu, sans borne",
     file: RULE,
-    from: "    if (word.length > MAX_WORD && /https?:/i.test(word)) {",
+    from: "      if (schemes > MAX_SCHEMES_PER_WORD) {",
+    to: "      if (false) {",
+  },
+  {
+    name: "le nombre d'adresses lues dans un texte n'est pas borné",
+    file: RULE,
+    from: "    if (found.length >= room) {",
     to: "    if (false) {",
   },
   {
@@ -431,20 +505,20 @@ const MUTANTS: Mutant[] = [
   {
     name: "une adresse qui ne se lit pas passe",
     file: RULE,
-    from: "  const host = hostOf(address);\n  if (!host)\n",
-    to: "  const host = hostOf(address);\n  if (!host) return undefined;\n  if (false)\n",
+    from: '  if (!host) return { kind: "unread" };',
+    to: "  if (!host) return undefined;",
   },
   {
     name: "un hôte nouveau passe",
     file: RULE,
-    from: "  if (!seen.has(host))\n",
-    to: "  if (false)\n",
+    from: '  if (!seen.has(host)) return { kind: "unseen", host };',
+    to: '  if (false) return { kind: "unseen", host };',
   },
   {
     name: "la chaîne de requête n'est plus regardée",
     file: RULE,
-    from: "  if (carried > LONG_QUERY)\n",
-    to: "  if (false)\n",
+    from: '  if (carried > LONG_QUERY) return { kind: "long", host, carried };',
+    to: '  if (false) return { kind: "long", host, carried };',
   },
   {
     name: "le seuil de la chaîne de requête change",
@@ -455,14 +529,33 @@ const MUTANTS: Mutant[] = [
   {
     name: "la limite elle-même demande",
     file: RULE,
-    from: "  if (carried > LONG_QUERY)\n",
-    to: "  if (carried >= LONG_QUERY)\n",
+    from: '  if (carried > LONG_QUERY) return { kind: "long", host, carried };',
+    to: '  if (carried >= LONG_QUERY) return { kind: "long", host, carried };',
   },
   {
     name: "le fragment de l'adresse ne compte pas",
     file: RULE,
     from: "  const carried = url.search.length + url.hash.length;",
     to: "  const carried = url.search.length;",
+  },
+  // La carte nomme ce qu'elle soumet.
+  {
+    name: "seule la première adresse de l'action est jugée",
+    file: RULE,
+    from: "  const whys = addresses.flatMap((address) => whyAsk(address, seen) ?? []);",
+    to: "  const whys = addresses\n    .slice(0, 1)\n    .flatMap((address) => whyAsk(address, seen) ?? []);",
+  },
+  {
+    name: "la carte ne nomme que le premier site qui demande",
+    file: RULE,
+    from: "  const reason = reasonFor(whys, reading);",
+    to: "  const reason = reasonFor(whys.slice(0, 1), reading);",
+  },
+  {
+    name: "la carte tait les sites au-delà des cinq premiers",
+    file: RULE,
+    from: "  const others = hosts.length - named.length;",
+    to: "  const others = 0;",
   },
   // La navigation que le navigateur envoie tout droit au poste.
   {

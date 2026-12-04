@@ -130,10 +130,12 @@ citent les autres participants. Les mots d'un message n'ouvrent aucun site. Test
 `server/tests/outside-content-web-read.test.ts`. Mutants : `server/scripts/mutants-lecture-web.ts`.
 Vérifié dans le code de la branche le 2026-12-04. Reste ouvert : des données dans le chemin, dans une
 requête courte ou dans le corps d'une requête vers un site déjà ouvert ; une redirection depuis un
-site déjà ouvert ; une commande qui joint le réseau sans programme reconnu, nom déguisé ou programme
-hors de la liste (politique réseau, constat 6) ; la saisie dans un formulaire de page ; la mémoire personnelle, un fichier joint par la
-personne et les lectures sur son ordinateur, non comptés comme contenu tiers ; un appel d'outil sans
-sa conversation ; le banc d'essais d'injection.
+site déjà ouvert ; une commande qui joint le réseau sans programme reconnu, nom déguisé, script écrit
+puis lancé ou programme hors de la liste (politique réseau, constat 6 ; sur l'ordinateur de la
+personne, le seul réglage des commandes) ; une adresse de courriel sous un argument `address` ; la
+saisie dans un formulaire de page ; la mémoire personnelle, un fichier joint par la personne et les
+lectures sur son ordinateur, non comptés comme contenu tiers ; un appel d'outil sans sa
+conversation ; le banc d'essais d'injection.
 
 ## 4. Jetons publiés par défaut — Moyenne
 

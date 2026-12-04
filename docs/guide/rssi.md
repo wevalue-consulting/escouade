@@ -104,14 +104,17 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   le navigateur envoie tout droit au poste), les liens suivis, les outils d'application quels que
   soient leur nom et leur effet déclaré, les envois qui portent un lien, les commandes du poste et de
   l'ordinateur de la personne, ainsi que pour un sous-agent, un collègue IA à qui le travail est
-  transmis, et un collègue IA d'un groupe qui lit ce qu'ont écrit les autres. Les mots d'un message
-  n'ouvrent aucun site. **Reste ouvert** : des données glissées dans
-  le chemin, dans une requête courte ou dans le corps d'une requête vers un site déjà ouvert ; une
-  redirection depuis un site déjà ouvert ; une commande qui joint le réseau sans programme reconnu
-  (nom déguisé, programme hors de la liste), que seule la politique réseau du poste en
-  `allowlist_only` retient ; la saisie dans un formulaire de page ; la mémoire personnelle, un fichier
-  joint par la personne et les lectures sur son ordinateur, non comptés comme contenu tiers ; un appel
-  d'outil qui arrive sans sa conversation (collègue IA externe). Détail :
+  transmis, et un collègue IA d'un groupe qui lit ce qu'ont écrit les autres. Une adresse qui n'a pas
+  la forme d'un hôte ordinaire est soumise, pas ignorée, et la carte nomme chaque site que
+  l'autorisation ouvrirait. Les mots d'un message n'ouvrent aucun site. **Reste ouvert** : des
+  données glissées dans le chemin, dans une requête courte ou dans le corps d'une requête vers un
+  site déjà ouvert ; une redirection depuis un site déjà ouvert ; une commande qui joint le réseau
+  sans programme reconnu (nom déguisé, script écrit puis lancé, programme hors de la liste), que
+  retient seule la politique réseau du poste en `allowlist_only`, ou, sur l'ordinateur de la
+  personne, le réglage des commandes qui demande avant chacune ; une adresse de courriel sous un
+  argument `address`, prise pour un destinataire ; la saisie dans un formulaire de page ; la mémoire
+  personnelle, un fichier joint par la personne et les lectures sur son ordinateur, non comptés comme
+  contenu tiers ; un appel d'outil qui arrive sans sa conversation (collègue IA externe). Détail :
   [Validations](../approvals.md#lire-le-web-après-un-contenu-tiers).
 - **Tâches programmées et responsabilités** : une routine agit avec les accès de la personne qui l'a
   créée, y compris en son absence. Le registre distingue ces actions (`initiator.kind`), et une règle

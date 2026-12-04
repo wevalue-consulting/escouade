@@ -43,19 +43,22 @@ import {
  *   ({@link NETWORK_PROGRAM}), quelle que soit l'adresse, écrite ou fabriquée, et sur quelque ligne
  *   de la commande qu'il soit.
  * - LA CARTE DEMANDE quand l'adresse va vers un hôte pas encore ouvert dans la conversation, ou porte
- *   une longue chaîne de requête ({@link LONG_QUERY}), ou ne se lit pas sans ambiguïté. Un hôte est
- *   ouvert quand une lecture précédente l'a réellement lu : une page rapportée par le poste, un lien
- *   suivi, l'adresse qu'un connecteur a lue et qui lui était donnée sous un nom d'adresse
- *   ({@link ADDRESS_WORDS}). Le lien cité dans le texte d'un courriel envoyé n'ouvre pas son site. Les
- *   mots d'un message ne rendent jamais un hôte ouvert, même ceux de la personne : un message « de la
- *   personne » peut recopier un texte écrit par un modèle (réponse à une question, transcription d'un
- *   groupe, tâche issue d'une proposition).
+ *   une longue chaîne de requête ({@link LONG_QUERY}), ou ne se lit pas sans ambiguïté. Toutes les
+ *   adresses de l'action sont jugées, et la carte nomme chaque site pas encore ouvert : l'autoriser
+ *   les ouvre tous. Un hôte est ouvert quand une lecture précédente l'a réellement lu : une page
+ *   rapportée par le poste, un lien suivi, l'adresse qu'un connecteur a lue, donnée sous un nom
+ *   d'adresse ({@link addressKeyOf}) ou seule dans sa valeur (`id: "https://www.notion.so/…"`). Le
+ *   lien cité dans le texte d'un courriel envoyé n'ouvre pas son site. Les mots d'un message ne
+ *   rendent jamais un hôte ouvert, même ceux de la personne : un message « de la personne » peut
+ *   recopier un texte écrit par un modèle (réponse à une question, transcription d'un groupe, tâche
+ *   issue d'une proposition).
  * - L'ADRESSE EST LUE COMME UN ANALYSEUR LA LIRAIT (`new URL`), et soumise quand deux analyseurs
  *   pourraient ne pas s'accorder sur l'hôte : identifiants, barre oblique inverse, guillemet ou blanc
- *   dans la partie hôte. Une valeur qui commence par `http:` ou `https:` est lue en entier, sans ses
- *   tabulations ni ses retours à la ligne, comme un outil qui la reçoit la lirait ; chaque `https:`
- *   d'un texte est lu aussi. Une valeur sans schéma rangée sous un nom d'adresse est lue depuis son
- *   hôte, blancs compris.
+ *   dans la partie hôte. Une valeur qui commence par `http:` ou `https:`, blancs Unicode des bords
+ *   retirés, est lue en entier, sans ses tabulations ni ses retours à la ligne, comme un outil qui la
+ *   reçoit la lirait ; chaque `https:` d'un texte est lu aussi. Une valeur sans schéma rangée sous un
+ *   nom d'adresse est lue dès qu'elle pourrait mener à un hôte ({@link completedAddress}) : ce qui
+ *   n'a pas la forme d'un hôte ordinaire est soumis, pas ignoré.
  *
  * Comme l'invitation Microsoft 365 (`always-ask.ts`), la carte est fermée : « Autoriser une fois » et
  * « Refuser » seulement. Aucune autorisation ne la contourne, ni règle personnelle ou d'équipe, ni
@@ -116,11 +119,14 @@ const SCHEME = /https?:/gi;
 const TRAILING = new Set(".,;:!?'\")]}>");
 
 /**
- * Au-delà de cette longueur, un mot d'un texte libre qui contient `http:` ou `https:` n'est pas lu :
- * l'action est soumise. Le lire coûterait trop cher (une lecture par `https:` qu'il contient), et une
- * adresse de cette taille porte de toute façon des données.
+ * Au-delà de ce nombre de `http:` ou `https:` dans un mot, la suite du mot n'est pas lue : l'action est
+ * soumise. Chaque lecture parcourt le reste du mot ; sans borne, un mot fait de `https:` répété
+ * coûterait le carré de sa longueur.
  */
-const MAX_WORD = 8_192;
+const MAX_SCHEMES_PER_WORD = 16;
+
+/** Au-delà de ce nombre d'adresses, les arguments d'une action ne sont plus lus : elle est soumise. */
+const MAX_ADDRESSES = 1_000;
 
 /**
  * La partie hôte d'une adresse, quand tout analyseur la lit de même : lettres, chiffres, point, tiret,
@@ -244,14 +250,69 @@ export function hasReadOutsideContent(run: Run): boolean {
   );
 }
 
-function isAddressKey(key: string): boolean {
+/**
+ * Ce qu'un argument tient d'après son nom : une adresse (`web`), une adresse qui peut être celle d'un
+ * destinataire de courriel (`mailbox`), ou rien de cela (`false`).
+ */
+type AddressKey = false | "web" | "mailbox";
+
+/**
+ * Un nom d'argument tient une adresse quand son dernier mot, ou ses deux derniers réunis (`hostName`,
+ * `web_hook`), est l'un des {@link ADDRESS_WORDS}, au singulier ou au pluriel (`webhooks`,
+ * `addresses`). Les mots sont coupés aux séparateurs, aux majuscules et aux sigles (`IPAddress`,
+ * `HTTPEndpoint`). Sous un nom qui finit par `address` seulement (`emailAddress`, `address`), une
+ * adresse de courriel est un destinataire et non un site ({@link MAILBOX}).
+ */
+function addressKeyOf(key: string): AddressKey {
   const words = key
+    .replace(/(\p{Lu})(?=\p{Lu}\p{Ll})/gu, "$1 ")
     .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2")
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
-  const last = words.at(-1);
-  return last !== undefined && ADDRESS_WORDS.has(last);
+  const named = [words.at(-1) ?? "", words.slice(-2).join("")]
+    .flatMap((word) => [word, word.replace(/s$/, ""), word.replace(/es$/, "")])
+    .filter((word) => ADDRESS_WORDS.has(word));
+  if (named.length === 0) return false;
+  return named.every((word) => word === "address") ? "mailbox" : "web";
+}
+
+/**
+ * Une adresse de courriel, nue ou avec son nom (« Jeanne <jeanne@exemple.fr> ») : un seul `@`, ni
+ * chemin, ni requête, ni barre oblique inverse.
+ */
+const MAILBOX = /^[^@/\\?#]*@[^@/\\?#\s]+$/u;
+
+/**
+ * Une valeur sans `http:` ni `https:`, rangée sous un nom d'adresse, lue comme un outil qui complète
+ * le schéma la lirait : `https://` devant, sans les `/` et `\` de tête.
+ *
+ * ELLE EST LUE DÈS QU'ELLE POURRAIT MENER À UN HÔTE : un hôte en tête suivi d'un blanc
+ * ({@link LOOKS_LIKE_HOST}), qu'un analyseur refuse mais qu'un outil indulgent coupe au blanc, ou
+ * toute valeur dont un analyseur lit l'hôte avec un point : identifiants (`a@outil.exemple.net`),
+ * `\`, points pleine chasse, adresse IPv4 écrite en un seul nombre ou en octal, point final, domaine
+ * `xn--`. La lecture rend alors {@link UNREAD} pour ce qui est ambigu (identifiants, `\`, `_`, points
+ * pleine chasse), et l'action est soumise. Ne sont pas lus : un mot seul sans point (`_blank`,
+ * `github`), un petit nombre (`page: "2"`, qu'un analyseur lirait 0.0.0.2), un texte que l'analyseur
+ * refuse (« Salle 3, bâtiment B »), et un destinataire sous un nom `address`.
+ */
+function completedAddress(
+  value: string,
+  key: "web" | "mailbox",
+): string | undefined {
+  if (!value || /^https?:/i.test(value)) return undefined;
+  if (key === "mailbox" && MAILBOX.test(value)) return undefined;
+  const written = `https://${value.replace(/^[/\\]+/, "")}`;
+  if (LOOKS_LIKE_HOST.test(value)) return readAddress(written);
+  if (/^\d{1,7}(?:[/?#]|$)/.test(value)) return undefined;
+  try {
+    const { hostname } = new URL(written);
+    return hostname.includes(".") && /[\p{L}\p{N}]/u.test(hostname)
+      ? readAddress(written)
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -285,20 +346,29 @@ function withoutTrailing(text: string): string {
   return text.slice(0, end);
 }
 
+/** Un caractère qu'un analyseur, ou un outil qui rogne la valeur (`trim()`), retire des bords. */
+const atEdge = (text: string, index: number) =>
+  text.charCodeAt(index) <= 0x20 || /\s/.test(text.charAt(index));
+
 /**
- * Une valeur telle qu'un analyseur d'adresses la lit : sans caractères de contrôle ni espaces aux
- * bords, et sans tabulation ni retour à la ligne nulle part (« ht\ttps:// » se lit « https:// »).
+ * Une valeur telle qu'un analyseur d'adresses la lit : sans caractères de contrôle ni blancs aux
+ * bords, blancs Unicode compris (U+00A0, U+3000, U+FEFF), et sans tabulation ni retour à la ligne
+ * nulle part (« ht\ttps:// » se lit « https:// »).
  */
 function asAParserReadsIt(text: string): string {
   let start = 0;
   let end = text.length;
-  while (start < end && text.charCodeAt(start) <= 0x20) start += 1;
-  while (end > start && text.charCodeAt(end - 1) <= 0x20) end -= 1;
+  while (start < end && atEdge(text, start)) start += 1;
+  while (end > start && atEdge(text, end - 1)) end -= 1;
   return text.slice(start, end).replace(/[\t\n\r]/g, "");
 }
 
-/** Les adresses écrites dans un texte : la valeur entière, et chaque `http:` ou `https:` jusqu'au blanc qui suit. */
-function addressesInText(text: string): string[] {
+/**
+ * Les adresses écrites dans un texte : la valeur entière, et chaque `http:` ou `https:` jusqu'au blanc
+ * qui suit. Au-delà de `room` adresses, ou de {@link MAX_SCHEMES_PER_WORD} dans un mot, la suite n'est
+ * pas lue : {@link UNREAD}.
+ */
+function addressesInText(text: string, room = MAX_ADDRESSES): string[] {
   const found: string[] = [];
   /*
    * La valeur entière, comme un outil qui la reçoit la lirait. Un blanc dans la partie hôte ne coupe
@@ -308,11 +378,17 @@ function addressesInText(text: string): string[] {
   const whole = asAParserReadsIt(text);
   if (/^https?:/i.test(whole)) found.push(readAddress(whole));
   for (const word of text.split(/[ \t\n\r\f\v]+/)) {
-    if (word.length > MAX_WORD && /https?:/i.test(word)) {
+    if (found.length >= room) {
       found.push(UNREAD);
-      continue;
+      break;
     }
+    let schemes = 0;
     for (const match of word.matchAll(SCHEME)) {
+      schemes += 1;
+      if (schemes > MAX_SCHEMES_PER_WORD) {
+        found.push(UNREAD);
+        break;
+      }
       const written = word.slice(match.index);
       // « https: » seul, dans une phrase, n'est pas une adresse.
       if (!withoutTrailing(written.slice(match[0].length))) continue;
@@ -324,24 +400,36 @@ function addressesInText(text: string): string[] {
 
 /**
  * Les adresses écrites dans une valeur : en entier partout, et sans `https://` sous un nom d'adresse.
- * Une chaîne qui contient du JSON est lue aussi comme du JSON. Avec `onlyNamed`, seulement celles
- * rangées sous un nom d'adresse : ce qu'une action a lu, et non le lien cité dans un texte qu'elle
- * envoie.
+ * Une chaîne qui contient du JSON est lue aussi comme du JSON. Avec `onlyNamed`, seulement ce qu'une
+ * action a lu : les adresses rangées sous un nom d'adresse, et une valeur qui est à elle seule une
+ * adresse (`id: "https://www.notion.so/…"`), mais pas le lien cité dans un texte qu'elle envoie.
  */
 function urlsIn(value: unknown, onlyNamed = false): string[] {
   const found: string[] = [];
   let nodes = 0;
-  const walk = (entry: unknown, keyed: boolean, depth: number) => {
+  const walk = (entry: unknown, keyed: AddressKey, depth: number) => {
     nodes += 1;
-    if (nodes > MAX_NODES || depth > MAX_DEPTH) {
+    if (
+      nodes > MAX_NODES ||
+      depth > MAX_DEPTH ||
+      found.length > MAX_ADDRESSES
+    ) {
       found.push(UNREAD);
       return;
     }
     if (typeof entry === "string") {
       const value = asAParserReadsIt(entry);
-      if (keyed || !onlyNamed) found.push(...addressesInText(entry));
-      if (keyed && !/^https?:/i.test(value) && LOOKS_LIKE_HOST.test(value))
-        found.push(readAddress(`https://${value.replace(/^\/\//, "")}`));
+      if (keyed || !onlyNamed)
+        for (const address of addressesInText(
+          entry,
+          MAX_ADDRESSES - found.length,
+        ))
+          found.push(address);
+      else if (/^https?:\S*$/i.test(value)) found.push(readAddress(value));
+      if (keyed) {
+        const completed = completedAddress(value, keyed);
+        if (completed !== undefined) found.push(completed);
+      }
       if (/^[[{]/.test(value)) {
         let parsed: unknown;
         try {
@@ -359,7 +447,7 @@ function urlsIn(value: unknown, onlyNamed = false): string[] {
     }
     if (entry !== null && typeof entry === "object")
       for (const [key, item] of Object.entries(entry))
-        walk(item, isAddressKey(key), depth + 1);
+        walk(item, addressKeyOf(key), depth + 1);
   };
   walk(value, false, 0);
   return found;
@@ -384,9 +472,13 @@ function textsIn(value: unknown): string[] {
 
 /** Un texte de commande qui appelle un programme ou une bibliothèque réseau ({@link NETWORK_PROGRAM}). */
 function callsTheNetwork(command: string): boolean {
+  // `\n` écrit en toutes lettres, que `$'…'`, `echo -e` ou `printf` changent en retour à la ligne.
+  const spaced = command.replace(/\\[ntrfv]/g, " ");
   return (
     NETWORK_PROGRAM.test(command) ||
-    NETWORK_PROGRAM.test(command.replace(/['"\\]/g, ""))
+    NETWORK_PROGRAM.test(spaced) ||
+    // Ce que le shell, cmd (`c^url`) ou PowerShell (``c`url``) retirent avant de lancer le programme.
+    NETWORK_PROGRAM.test(spaced.replace(/['"\\^`]/g, ""))
   );
 }
 
@@ -433,8 +525,8 @@ function isConnectorAnswer(result: string): boolean {
 /**
  * Les adresses qu'un appel précédent a réellement lues : celle demandée, jamais celle où une
  * redirection a mené (une redirection ouverte sur un hôte ouvert rendrait ouvert l'hôte de
- * l'attaquant). Un appel refusé, en attente ou en échec ne rapporte aucun contenu, et ne compte pas.
- * Le résultat est reconnu par sa forme, jamais par une phrase qu'il contiendrait : un outil qui
+ * l'attaquant). Un appel refusé, en attente, ou en échec avant de partir ne rapporte aucun contenu, et
+ * ne compte pas ; une erreur que le prestataire rapporte compte, car l'appel est parti. Le résultat est reconnu par sa forme, jamais par une phrase qu'il contiendrait : un outil qui
  * recopie ses arguments pourrait sinon s'en faire une.
  */
 function addressesRead(call: {
@@ -520,27 +612,84 @@ const READ_SOMETHING =
 const shown = (host: string) =>
   host.length > 80 ? `${host.slice(0, 80)}…` : host;
 
+/** Pourquoi une adresse est soumise. */
+type Why =
+  | { kind: "network" }
+  | { kind: "unread" }
+  | { kind: "unseen"; host: string }
+  | { kind: "long"; host: string; carried: number };
+
 /** Pourquoi cette adresse est soumise, ou rien si elle peut être lue sans demander. */
-function whyAsk(
-  address: string,
-  seen: ReadonlySet<string>,
-  reading: boolean,
-): string | undefined {
-  const action = reading ? "Cette lecture" : "Cette action";
-  if (address.startsWith(NETWORK_COMMAND))
-    return `${READ_SOMETHING} Il veut maintenant lancer une commande qui joint le réseau : elle peut emporter ce qu'il a lu n'importe où. Cette commande vous est soumise.`;
+function whyAsk(address: string, seen: ReadonlySet<string>): Why | undefined {
+  if (address.startsWith(NETWORK_COMMAND)) return { kind: "network" };
   const host = hostOf(address);
-  if (!host)
-    return `${READ_SOMETHING} L'adresse que porte cette action ne se lit pas sans ambiguïté (identifiants, caractères inhabituels ou adresse incomplète). ${action} vous est soumise.`;
-  if (!seen.has(host))
-    return reading
-      ? `${READ_SOMETHING} Il veut maintenant lire ${shown(host)}, un site pas encore ouvert ici : une adresse peut emporter vers ce site ce qu'il a lu. Cette lecture vous est soumise.`
-      : `${READ_SOMETHING} Cette action porte une adresse vers ${shown(host)}, un site pas encore ouvert ici : une adresse peut emporter vers ce site ce qu'il a lu. Cette action vous est soumise.`;
+  if (!host) return { kind: "unread" };
+  if (!seen.has(host)) return { kind: "unseen", host };
   const url = new URL(address);
   const carried = url.search.length + url.hash.length;
-  if (carried > LONG_QUERY)
-    return `${READ_SOMETHING} L'adresse vers ${shown(host)} porte une longue chaîne de requête (${carried} caractères), qui peut emporter ce qu'il a lu. ${action} vous est soumise.`;
+  if (carried > LONG_QUERY) return { kind: "long", host, carried };
   return undefined;
+}
+
+/** Au-delà, la carte compte les sites au lieu de les nommer. */
+const MAX_NAMED = 5;
+
+/** Des sites, nommés : « a.fr », « a.fr et b.fr », « a.fr, b.fr et 3 autres sites ». */
+function sites(hosts: readonly string[]): string {
+  const named = hosts.slice(0, MAX_NAMED).map(shown);
+  const others = hosts.length - named.length;
+  if (others > 0)
+    return `${named.join(", ")} et ${others} ${others > 1 ? "autres sites" : "autre site"}`;
+  return named.length > 1
+    ? `${named.slice(0, -1).join(", ")} et ${named.at(-1)}`
+    : (named[0] ?? "");
+}
+
+/**
+ * Ce que la carte dit, et ce que le registre garde : chaque raison de demander, et chaque site pas
+ * encore ouvert, nommé. Autoriser l'action les ouvre tous : la personne doit les voir.
+ */
+function reasonFor(whys: readonly Why[], reading: boolean): string {
+  const parts = [READ_SOMETHING];
+  if (whys.some((why) => why.kind === "network"))
+    parts.push(
+      "Il veut maintenant lancer une commande qui joint le réseau : elle peut emporter ce qu'il a lu n'importe où.",
+    );
+  if (whys.some((why) => why.kind === "unread"))
+    parts.push(
+      "Une adresse que porte cette action ne se lit pas sans ambiguïté (identifiants, caractères inhabituels ou adresse incomplète).",
+    );
+  const unseen = [
+    ...new Set(
+      whys.flatMap((why) => (why.kind === "unseen" ? [why.host] : [])),
+    ),
+  ];
+  if (unseen.length === 1)
+    parts.push(
+      reading
+        ? `Il veut maintenant lire ${sites(unseen)}, un site pas encore ouvert ici : une adresse peut emporter vers ce site ce qu'il a lu.`
+        : `Cette action porte une adresse vers ${sites(unseen)}, un site pas encore ouvert ici : une adresse peut emporter vers ce site ce qu'il a lu.`,
+    );
+  if (unseen.length > 1)
+    parts.push(
+      reading
+        ? `Il veut maintenant lire ${sites(unseen)}, des sites pas encore ouverts ici : une adresse peut emporter vers ces sites ce qu'il a lu.`
+        : `Cette action porte des adresses vers ${sites(unseen)}, des sites pas encore ouverts ici : une adresse peut emporter vers ces sites ce qu'il a lu.`,
+    );
+  for (const why of whys)
+    if (why.kind === "long") {
+      parts.push(
+        `L'adresse vers ${shown(why.host)} porte une longue chaîne de requête (${why.carried} caractères), qui peut emporter ce qu'il a lu.`,
+      );
+      break;
+    }
+  const what = whys.some((why) => why.kind === "network")
+    ? "Cette commande"
+    : reading
+      ? "Cette lecture"
+      : "Cette action";
+  parts.push(`${what} vous est soumise.`);
+  return parts.join(" ");
 }
 
 /**
@@ -558,12 +707,10 @@ export function outsideContentAsks(input: {
   if (!hasReadOutsideContent(run)) return undefined;
   const seen = seenHosts(run);
   const reading = input.candidate.effect === "read";
-  for (const address of addresses) {
-    const reason = whyAsk(address, seen, reading);
-    if (reason)
-      return { behaviour: "ask", source: "safety", closed: true, reason };
-  }
-  return undefined;
+  const whys = addresses.flatMap((address) => whyAsk(address, seen) ?? []);
+  if (whys.length === 0) return undefined;
+  const reason = reasonFor(whys, reading);
+  return { behaviour: "ask", source: "safety", closed: true, reason };
 }
 
 /**

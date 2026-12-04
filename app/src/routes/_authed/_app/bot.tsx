@@ -170,8 +170,11 @@ function BotChat({ agentId, name }: { agentId: string; name: string }) {
    * navigation the Bot asks for carries its conversation, which the server reads for outside content
    * read before it, and refuses without (`approvals/outside-content.ts`); a step a rule asks about
    * is sent to the gate with it. `useAgent` returns the shared instance the chat below binds to.
+   * No `updates`: the observer subscribes on its own, and this screen need not redraw on every
+   * streamed chunk. The hook still redraws when the runtime connects (`useCopilotKit`), which is
+   * when the shared instance replaces the provisional one.
    */
-  const { agent } = useAgent({ agentId });
+  const { agent } = useAgent({ agentId, updates: [] });
   useEffect(() => observeApprovalAgent(agent), [agent]);
   /*
    * Minted by this deployment rather than by the chat. `history` reports whether Intelligence
