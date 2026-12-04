@@ -9,10 +9,10 @@ import { InlineApproval } from "@/components/approvals/inline-approval";
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * Une carte fermée (toujours soumise, « Autoriser une fois » ou « Refuser ») montre dans la
- * conversation ce qui partira : le titre, le contenu et le parent d'un document Docs. Sans cela, la
- * personne validait une création qu'elle ne voyait que dans la liste d'attente. Une carte ordinaire
- * reste comme avant.
+ * Une carte sans réponse permanente (fermée, celle d'une tâche : seulement « Autoriser une fois » ou
+ * « Refuser ») montre dans la conversation ce qui partira : le titre, le contenu et le parent d'un
+ * document Docs. Sans cela, la personne validait une création qu'elle ne voyait que dans la liste
+ * d'attente. Une carte ordinaire reste comme avant.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -81,6 +81,16 @@ function serving() {
             },
           ),
           request(
+            "task",
+            "lasuite-docs/create_document",
+            { title: "Compte rendu de la tâche", content: "- Fait" },
+            {
+              behaviour: "ask",
+              source: "task",
+              reason: "Tasks started from a check-in ask before every change.",
+            },
+          ),
+          request(
             "file",
             "computer_write_file",
             { path: "notes.md" },
@@ -108,12 +118,15 @@ function draw(node: ReactNode) {
   );
 }
 
-test("a closed card shows the title, the content and the parent it would create under", async () => {
+test("a card with no standing answer shows what it would create; an ordinary card does not", async () => {
   serving();
   const view = draw(
     <>
       <section aria-label="docs">
         <InlineApproval toolCallId="docs-call" fallback={null} />
+      </section>
+      <section aria-label="task">
+        <InlineApproval toolCallId="task-call" fallback={null} />
       </section>
       <section aria-label="file">
         <InlineApproval toolCallId="file-call" fallback={null} />
@@ -130,6 +143,12 @@ test("a closed card shows the title, the content and the parent it would create 
   expect(
     docs.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label")),
   ).toEqual(["Allow once", "Deny"]);
+
+  // Une tâche n'offre pas non plus de réponse permanente : sa carte montre aussi ce qui partira.
+  const task = within(view.getByRole("region", { name: "task" }));
+  const taskDetails = within(task.getByLabelText("What it would send"));
+  expect(taskDetails.getByText("Compte rendu de la tâche")).toBeTruthy();
+  expect(taskDetails.getByText("- Fait")).toBeTruthy();
 
   // Une carte ordinaire ne change pas : pas de détail dans la conversation.
   const file = within(view.getByRole("region", { name: "file" }));

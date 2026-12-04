@@ -87,9 +87,10 @@ venir »).
 - **Docs : une seule écriture, soumise à chaque fois** : le connecteur Docs cherche, lit et crée ; il
   n'a aucun outil pour modifier, déplacer, partager ou supprimer un document. Créer un document est
   soumis à la personne à chaque fois, comme une invitation d'agenda, sur une carte qui montre le titre
-  et le contenu. Sous un document parent, visible aussitôt de ceux qui y ont accès, le contenu doit
-  tenir en entier sur la carte (2 000 caractères) ; au premier niveau, Docs crée le document en accès
-  restreint. Docs vérifie chaque jeton auprès du fournisseur d'identité (introspection) et n'admet que
+  et le contenu. Sous un document parent, visible aussitôt de ceux qui y ont accès, l'appel doit tenir
+  en entier sur la carte d'Escouade (rien de coupé au-delà de 2 000 caractères ou de 20 champs, rien de
+  masqué), sinon il est refusé avant elle (`mcp.call_rejected`, `refusal: not_shown_whole`). Au
+  premier niveau, Docs crée le document en accès restreint. Docs vérifie chaque jeton auprès du fournisseur d'identité (introspection) et n'admet que
   le client d'Escouade (`OIDC_RS_ALLOWED_AUDIENCES`) : l'exploitant de Docs garde la main sur l'accès.
   Déconnecter Docs efface le jeton dans Escouade sans le révoquer chez le fournisseur d'identité.
 - **Tâches programmées et responsabilités** : une routine agit avec les accès de la personne qui l'a

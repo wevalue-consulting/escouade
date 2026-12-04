@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { catalogueEntry } from "../plugins/catalogue";
-import type { ApprovalCandidate, ApprovalPolicyOutcome } from "./types";
+import { type CatalogueEntry, catalogueEntry } from "../plugins/catalogue";
+import {
+  APPROVAL_PREVIEW_CHARS,
+  type ApprovalCandidate,
+  type ApprovalPolicyOutcome,
+  shownWhole,
+} from "./types";
 
 /**
  * La règle par défaut des actions qui partent chez d'autres dès qu'elles existent : elles sont
@@ -44,4 +49,26 @@ export function alwaysAsks(
     // l'invitation sinon.
     reason: entry.alwaysAskReasons?.[tool] ?? ALWAYS_ASK_REASON,
   };
+}
+
+/**
+ * Escouade : le refus, avant la carte, d'un appel toujours soumis que la carte ne montrerait pas en
+ * entier alors que d'autres le verraient dès sa création. `null` quand l'appel peut être soumis.
+ *
+ * L'entrée nomme, par outil, l'argument qui rend la création visible à d'autres
+ * (`shownWholeWhen` : le parent d'un document Docs). Quand il est donné, les arguments doivent passer
+ * tels quels sur la carte (`shownWhole`) : sinon la personne validerait un texte coupé ou masqué. Le
+ * refus vient avant la carte, pour qu'elle n'ait jamais à valider ce qui serait refusé ensuite.
+ */
+export function notShownWholeRefusal(
+  entry: CatalogueEntry | null | undefined,
+  tool: string,
+  args: unknown,
+): string | null {
+  const argument = entry?.shownWholeWhen?.[tool];
+  if (!argument || !args || typeof args !== "object") return null;
+  const value = (args as Record<string, unknown>)[argument];
+  if (value === undefined || value === null || value === "") return null;
+  if (shownWhole(args)) return null;
+  return `Refused before asking the person: with ${argument}, what ${tool} creates is visible to other people at once, so the person must read all of it on the approval card. The card shows each text up to ${APPROVAL_PREVIEW_CHARS} characters and at most 20 fields, and hides anything that looks like a password, a key or a token. Shorten it and leave such values out, or leave ${argument} out.`;
 }

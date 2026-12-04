@@ -46,6 +46,8 @@ const DOCS = "src/plugins/lasuite-docs.ts";
 const TRANSPORT = "src/plugins/transport.ts";
 const POLICY = "src/approvals/policy.ts";
 const CARD = "src/components/approvals/inline-approval.tsx";
+const CALLS = "src/plugins/plugin-store/calls.ts";
+const TYPES = "src/approvals/types.ts";
 const CARD_SUITE = "tests/approval-closed-card-details.test.tsx";
 
 const MUTANTS: Mutant[] = [
@@ -189,9 +191,9 @@ const MUTANTS: Mutant[] = [
     suite: CONFIG_SUITE,
   },
   {
-    name: "la carte fermée ne montre plus ce qui sera créé",
+    name: "une carte sans réponse permanente ne montre plus ce qui sera créé",
     file: CARD,
-    from: "{...(request.action.policy?.closed",
+    from: "{...(!offersStandingRule(request.action)",
     to: "{...(false",
     suite: CARD_SUITE,
     workspace: "app",
@@ -255,11 +257,47 @@ const MUTANTS: Mutant[] = [
     suite: TRANSPORT_SUITE,
   },
   {
-    name: "sous un parent, un contenu plus long que la carte est envoyé",
+    name: "sous un parent, ce que la carte ne montre pas en entier est envoyé",
     file: DOCS,
-    from: "if (parentId && content.length > APPROVAL_PREVIEW_CHARS) {",
+    from: "if (parentId && !shownWhole(args)) {",
     to: "if (false) {",
     suite: TRANSPORT_SUITE,
+  },
+  // Montré en entier : refusé avant la carte, sinon la personne validerait un texte coupé ou masqué.
+  {
+    name: "l'appel qui ne tiendrait pas sur la carte n'est plus refusé avant elle",
+    file: CALLS,
+    from: "const notShown = notShownWholeRefusal(entry, toolName, vendorArgs);",
+    to: "const notShown = null;",
+    suite: INTEGRATION,
+  },
+  {
+    name: "la carte passe pour tout montrer, quoi qu'elle coupe ou masque",
+    file: TYPES,
+    from: "return isDeepStrictEqual(approvalPreview(args), args);",
+    to: "return true;",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "l'aperçu coupe un texte qui tient pile dans la limite",
+    file: TYPES,
+    from: "args.length > APPROVAL_PREVIEW_CHARS",
+    to: "args.length >= APPROVAL_PREVIEW_CHARS",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "Docs ne dit plus que le parent rend la création visible à d'autres",
+    file: CATALOGUE,
+    from: 'shownWholeWhen: Object.freeze({ create_document: "parentId" }),',
+    to: "",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "un parent vide passe pour un parent",
+    file: RULE,
+    from: 'if (value === undefined || value === null || value === "") return null;',
+    to: "if (value === undefined || value === null) return null;",
+    suite: CONFIG_SUITE,
   },
   {
     name: "une barre dans le titre n'est plus remplacée (Docs en perdrait le début)",

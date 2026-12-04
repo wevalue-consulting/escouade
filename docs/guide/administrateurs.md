@@ -270,9 +270,11 @@ l'hôte de `LASUITE_DOCS_URL`.
 **Ce que la personne voit.** La première fois qu'un collègue IA a besoin de Docs, une carte lui
 propose de connecter son compte (ou **Connexions → Docs**). Elle passe par l'écran de son fournisseur
 d'identité. Elle doit s'être déjà connectée une fois à Docs lui-même : sinon, le collègue IA le lui
-dit. À chaque création, une carte dans la conversation lui montre ce qui sera créé : le titre, le
-contenu (ses 2 000 premiers caractères) et, sous un document parent, l'identifiant de ce parent. Elle
-n'offre que **Autoriser une fois** et **Refuser**.
+dit. À chaque création, une carte dans la conversation d'Escouade lui montre ce qui sera créé : le
+titre, le contenu et, sous un document parent, l'identifiant de ce parent. Elle n'offre que
+**Autoriser une fois** et **Refuser**. La carte coupe un texte au-delà de 2 000 caractères et masque ce
+qui ressemble à un mot de passe, une clé ou un jeton : au premier niveau, la personne relit le
+document dans Docs avant de le partager.
 
 **Ce que le collègue IA fait** : chercher des documents par leur titre (ceux que la personne a reçus
 ou créés directement ; une sous-page ne se trouve qu'en listant les sous-pages de son parent), lister
@@ -283,15 +285,17 @@ n'existent pas. Chaque création est soumise à la personne à chaque fois, quel
 ou celles de l'équipe ; seul « laisser l'action à la personne » est plus strict, par une règle ou par
 le réglage des envois. Au premier niveau, Docs crée le document en accès restreint : seule la personne
 l'ouvre, jusqu'à ce qu'elle le partage. Sous un document parent, il est aussitôt visible de ceux qui
-ont accès au parent : son contenu doit alors tenir en entier sur la carte (2 000 caractères au plus),
-sinon le collègue IA le crée au premier niveau. Le registre inscrit chaque appel avec les
-identifiants des documents, jamais leur contenu.
+ont accès au parent : l'appel doit alors tenir en entier sur la carte, rien de coupé ni de masqué.
+Sinon, il est refusé avant la carte, et le collègue IA peut le raccourcir ou le proposer au premier
+niveau. Le registre inscrit chaque appel avec les identifiants des documents, jamais leur contenu.
 
 **Limites connues.**
 
 - Le titre d'un document créé avec son contenu finit par `.md` : Docs nomme un document importé
   d'après son fichier.
 - La carte montre l'identifiant du document parent, pas encore son titre.
+- Une carte reçue dans Slack ou Teams (OpenTag) en montre une version raccourcie : la règle « en
+  entier » vaut pour la carte d'Escouade.
 - Déconnecter Docs efface le jeton dans Escouade ; il n'est pas révoqué chez le fournisseur
   d'identité, où il expire à sa date.
 - ProConnect n'a pas été essayé de bout en bout (seul Keycloak l'a été). Sa connexion à Docs dure
@@ -329,7 +333,9 @@ Ce que le connecteur Microsoft 365 fait : chercher, lire et résumer les courrie
 brouillons, lire l'agenda, proposer des créneaux, créer une invitation, chercher et lire les fichiers.
 Il n'envoie aucun courriel : l'outil n'existe pas. Une invitation est soumise à la personne à chaque
 fois, quelles que soient ses règles ou celles de l'équipe ; seul « laisser l'action à la personne »
-est plus strict. Le registre inscrit chaque lecture et chaque écriture avec les identifiants touchés
+est plus strict, par une règle ou par le réglage des envois, qui vaut aussi pour un événement sans
+invités. La carte d'une invitation montre ses arguments, mais coupe un texte au-delà de 2 000
+caractères et une liste au-delà de 20 invités. Le registre inscrit chaque lecture et chaque écriture avec les identifiants touchés
 (message, événement, fichier, destinataires), jamais leur contenu.
 
 ## Ouvrir la recherche sur le web

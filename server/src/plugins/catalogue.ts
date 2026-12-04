@@ -215,6 +215,13 @@ export type CatalogueEntry = {
    */
   alwaysAskReasons?: Readonly<Record<string, string>>;
   /**
+   * Escouade : pour un outil de {@link CatalogueEntry.alwaysAsk}, l'argument qui rend aussitôt
+   * visible à d'autres ce qu'il crée (le parent d'un document Docs). Quand il est donné, l'appel doit
+   * tenir en entier sur la carte de validation, sinon il est refusé avant elle
+   * (`notShownWholeRefusal`, dans `approvals/always-ask.ts`).
+   */
+  shownWholeWhen?: Readonly<Record<string, string>>;
+  /**
    * L'appel part toujours sur le compte de la personne qui demande, jamais sur celui d'une autre.
    *
    * Sans ce drapeau, un Bot d'équipe publié à qui un administrateur a donné un connecteur personnel
@@ -803,6 +810,8 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
       create_document:
         "Le document est créé dans Docs à votre nom ; sous un document parent, il est aussitôt visible de ceux qui y ont accès. Chaque création vous est soumise.",
     }),
+    // Au premier niveau, Docs crée le document en accès restreint : seule la personne l'ouvre.
+    shownWholeWhen: Object.freeze({ create_document: "parentId" }),
     askerAccountOnly: true,
     docsUrl:
       "https://github.com/suitenumerique/docs/blob/v6.1.1/documentation/resource_server.md",

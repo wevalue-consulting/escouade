@@ -158,10 +158,10 @@ export function InlineApproval({
               }
               error={decision.error?.message ?? null}
               onSubmit={(value) => decision.mutate(value as ApprovalDecision)}
-              // Escouade : une carte fermée (une invitation, un document Docs) montre ce qui partira,
-              // pour que « Autoriser une fois » se donne en l'ayant lu, ici et pas seulement dans la
-              // liste d'attente.
-              {...(request.action.policy?.closed
+              // Escouade : une carte sans réponse permanente (fermée, celle d'une tâche, celle qui laisse
+              // l'action à la personne) montre ce qui partira, pour que « Autoriser une fois » se
+              // donne en l'ayant lu, ici et pas seulement dans la liste d'attente.
+              {...(!offersStandingRule(request.action)
                 ? { children: <ApprovalDetails args={request.action.args} /> }
                 : {})}
               options={choices.map((choice) => ({

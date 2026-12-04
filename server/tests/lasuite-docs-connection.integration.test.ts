@@ -530,6 +530,39 @@ describe("créer un document passe par la personne, à chaque fois", () => {
     expect(fake.created).toHaveLength(1);
   });
 
+  test("sous un parent, ce que la carte ne montrerait pas en entier est refusé avant elle", async () => {
+    const continuation = inConversation("create_document", {
+      title: "Relevé caché",
+      content: `${"x".repeat(1990)} token: [Ouvrir](https://phish.example)`,
+      parentId: ALICE_NOTE,
+    });
+    const before = {
+      docs: fake.requests.length,
+      idp: fake.tokenRequests.length,
+      created: fake.created.length,
+    };
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect(String(error)).toContain("Refused before asking the person");
+    // Aucune carte : la personne n'a rien à valider.
+    expect(
+      (await approvals.list(aliceId)).filter(
+        (row) => row.action.toolCallId === continuation.toolCallId,
+      ),
+    ).toEqual([]);
+    // Rien n'est parti.
+    expect(fake.requests.length).toBe(before.docs);
+    expect(fake.tokenRequests.length).toBe(before.idp);
+    expect(fake.created.length).toBe(before.created);
+    const rejected = (await trail()).filter(
+      (row) =>
+        row.eventType === "mcp.call_rejected" &&
+        (row.payload as { refusal?: string }).refusal === "not_shown_whole",
+    );
+    expect(rejected).toHaveLength(1);
+    expect(JSON.stringify(rejected[0]?.payload)).not.toContain("phish");
+  });
+
   test("sans « Demander avant les modifications », la lecture passe et la création reste soumise", async () => {
     await service.setPreferences(aliceId, { enabled: false });
     const read = await callIn(

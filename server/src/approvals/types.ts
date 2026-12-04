@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import {
   type ApprovalContinuation,
@@ -602,10 +603,20 @@ export function approvalAction(candidate: ApprovalCandidate): ApprovalAction {
 }
 
 /**
- * Escouade : le plus long texte qu'une carte de validation montre en entier ; au-delà, l'aperçu est
- * coupé. Le connecteur Docs s'y règle pour ce que d'autres voient aussitôt créé.
+ * Escouade : le plus long texte qu'une carte de validation montre en entier (en unités UTF-16) ;
+ * au-delà, l'aperçu est coupé. Voir {@link shownWhole}.
  */
 export const APPROVAL_PREVIEW_CHARS = 2000;
+
+/**
+ * Escouade : vrai quand la carte de validation montre ces arguments tels quels. Rien n'est coupé
+ * (texte trop long, plus de vingt champs ou éléments, trop de niveaux) et rien n'est masqué (une
+ * valeur qui ressemble à un mot de passe ou une clé). Ce que d'autres voient dès la création doit
+ * l'être : voir `notShownWholeRefusal` dans `always-ask.ts`.
+ */
+export function shownWhole(args: unknown): boolean {
+  return isDeepStrictEqual(approvalPreview(args), args);
+}
 
 export function approvalPreview(args: unknown, depth = 0): unknown {
   if (depth > 4) return "…";

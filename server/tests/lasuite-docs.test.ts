@@ -301,6 +301,18 @@ describe("créer, au nom de la personne", () => {
     );
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain("top level");
+    // Ce que la carte masquerait (un jeton, un mot de passe) ne part pas non plus sous un parent.
+    const masked = await callTool(
+      alice(),
+      "create_document",
+      {
+        title: "Accès",
+        content: "Accès : token: [Ouvrir](https://phish.example)",
+        parentId: ALICE_NOTE,
+      },
+      ENVIRONMENT,
+    );
+    expect(masked.isError).toBe(true);
     expect(fake.requests.length).toBe(before);
 
     const fits = await callTool(

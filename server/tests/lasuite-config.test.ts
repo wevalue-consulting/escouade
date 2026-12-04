@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterEach, describe, expect, test } from "bun:test";
-import { ALWAYS_ASK_REASON, alwaysAsks } from "../src/approvals/always-ask";
+import {
+  ALWAYS_ASK_REASON,
+  alwaysAsks,
+  notShownWholeRefusal,
+} from "../src/approvals/always-ask";
 import { decideAction } from "../src/approvals/policy";
-import type {
-  ApprovalCandidate,
-  ApprovalConversationGrant,
-  ApprovalRule,
-  ApprovalTeamRule,
+import {
+  APPROVAL_PREVIEW_CHARS,
+  type ApprovalCandidate,
+  type ApprovalConversationGrant,
+  type ApprovalRule,
+  type ApprovalTeamRule,
+  shownWhole,
 } from "../src/approvals/types";
 import {
   catalogueEntry,
@@ -468,5 +474,84 @@ describe("la création Docs devant les réglages et les règles", () => {
         candidate,
       }),
     );
+  });
+});
+
+describe("sous un parent, la création tient en entier sur la carte, ou elle est refusée avant", () => {
+  const PARENT = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+  const refusal = (args: Record<string, unknown>) =>
+    notShownWholeRefusal(entry, "create_document", args);
+
+  test("la carte montre tel quel un texte de 2 000 caractères, pas un de 2 001", () => {
+    expect(shownWhole({ content: "x".repeat(APPROVAL_PREVIEW_CHARS) })).toBe(
+      true,
+    );
+    expect(
+      shownWhole({ content: "x".repeat(APPROVAL_PREVIEW_CHARS + 1) }),
+    ).toBe(false);
+  });
+
+  test("au premier niveau, rien n'est refusé : seule la personne ouvre le document", () => {
+    expect(
+      refusal({
+        title: "Long",
+        content: "x".repeat(APPROVAL_PREVIEW_CHARS * 5),
+      }),
+    ).toBeNull();
+    expect(
+      refusal({ title: "Long", content: "token: abc", parentId: "" }),
+    ).toBeNull();
+  });
+
+  test("sous un parent, ce que la carte montre en entier passe", () => {
+    expect(
+      refusal({
+        title: "Relevé",
+        content: "x".repeat(APPROVAL_PREVIEW_CHARS),
+        parentId: PARENT,
+      }),
+    ).toBeNull();
+  });
+
+  test("sous un parent, un texte coupé, masqué ou noyé dans les champs est refusé", () => {
+    for (const args of [
+      // Coupé : un caractère de trop.
+      { title: "Long", content: "x".repeat(APPROVAL_PREVIEW_CHARS + 1) },
+      // Masqué : la carte montrerait « token: [private value] », un lien ou un secret partirait.
+      {
+        title: "Accès",
+        content: "Accès : token: [Ouvrir](https://phish.example)",
+      },
+      { title: "Accès", content: "password=Printemps2026!" },
+      { title: "Jeton", content: "Bearer abc.def" },
+      // Noyé : au-delà de vingt champs, la carte n'en montre que vingt.
+      {
+        ...Object.fromEntries(
+          Array.from({ length: 20 }, (_, index) => [String(index), "x"]),
+        ),
+        title: "Caché",
+        content: "x",
+      },
+    ]) {
+      expect(refusal({ ...args, parentId: PARENT })).toContain(
+        "Refused before asking the person",
+      );
+    }
+  });
+
+  test("seuls les outils que l'entrée nomme sont concernés", () => {
+    const long = {
+      content: "x".repeat(APPROVAL_PREVIEW_CHARS + 1),
+      parentId: PARENT,
+    };
+    expect(notShownWholeRefusal(entry, "search_documents", long)).toBeNull();
+    expect(
+      notShownWholeRefusal(
+        catalogueEntry("microsoft-365"),
+        "create_event",
+        long,
+      ),
+    ).toBeNull();
+    expect(notShownWholeRefusal(undefined, "create_document", long)).toBeNull();
   });
 });
