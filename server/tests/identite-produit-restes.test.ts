@@ -74,7 +74,7 @@ describe("les consignes des assistants d'administration nomment le produit du pa
 
   test("liste d'adresses du réseau", () => {
     namesBrigade(networkWriterPrompt("Seulement service-public.fr."));
-    namesBrigade(networkReaderPrompt("allowlist", []));
+    namesBrigade(networkReaderPrompt("allowlist_only", []));
   });
 
   test("consigne de la revue automatique", () => {
