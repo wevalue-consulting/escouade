@@ -7,15 +7,23 @@
  * Il travaille avec le proxy de `proxy-refusant.ts`, qui tourne dans le processus du test.
  *
  * Chargé avant `src/index.ts`, il remplace les points d'entrée réseau avant qu'aucun module ne les
- * lise. Une destination refusée échoue comme un réseau coupé : le serveur voit une erreur, rien ne
- * sort. Une destination qui ne se lit pas est refusée aussi. Chaque tentative, refusée ou non, est
- * ajoutée sur-le-champ au fichier `ESCOUADE_EGRESS_LOG`, une ligne JSON par tentative : le relevé
- * reste complet même si le processus est tué.
+ * lise. Une destination refusée reçoit `EgressRefused`, sous la forme que prend une erreur sur
+ * cette voie : levée sur-le-champ (`WebSocket`, `ws`, `tls.connect`, `dgram`, envoi par
+ * `Bun.udpSocket`), promesse rejetée (`fetch`, `Bun.connect`, `dns.promises.lookup`,
+ * `Bun.udpSocket` connecté) ou erreur passée au rappel ou à l'événement `error` (`node:net`,
+ * `node:http`, `node:http2`, `dns.lookup`). Une levée que le serveur ne rattrape pas peut le faire
+ * tomber : le test échoue aussi, et nomme d'abord la destination. Une destination qui ne se lit pas
+ * est refusée aussi. Les cas où une connexion part malgré tout sont dans « Non couvert ».
+ *
+ * Chaque tentative, refusée ou non, est ajoutée sur-le-champ au fichier `ESCOUADE_EGRESS_LOG`, une
+ * ligne JSON par tentative : le relevé reste complet même si le processus est tué.
  *
  * Voies couvertes, mesurées sous Bun 1.4.3 et macOS le 04/12/2026 par un appel planté pour chacune
  * vers une adresse non locale de la machine, où un écouteur notait ce qui lui arrivait.
- * `egress-recorder.test.ts` replante un appel par voie à chaque passage, sous Linux en CI.
- * - remplacées ici, notées `{ api, host }` et refusées :
+ * `egress-recorder.test.ts` replante un appel par voie à chaque passage, sous Linux en CI, et
+ * vérifie que chaque voie gardée ici a bien été refusée.
+ * - remplacées ici, notées `{ api, host }` et refusées, y compris par un import nommé
+ *   (`import { WebSocket } from "node:http"`, voir le chargement des modules plus bas) :
  *   - le `fetch` global ;
  *   - le `WebSocket` global, celui de `node:http` et celui d'`undici` ;
  *   - le `WebSocket` du module `ws`, en partie seulement. Bun refuse qu'on remplace ce module
@@ -24,22 +32,24 @@
  *     échoue. Mais elle est déjà partie : vers une adresse IP, l'écouteur a vu la connexion TCP
  *     s'ouvrir puis se fermer, sans recevoir de requête ; vers un nom, le résolveur natif de Bun
  *     (pas `node:dns`) a pu résoudre le nom et ouvrir la connexion avant la fermeture ;
- *   - `node:dns` (`lookup`, `promises.lookup`), où passent `node:net`, `node:http(s)`, `node:tls` et
- *     `node:http2` vers un nom d'hôte, y compris par import nommé ;
- *   - `net.Socket.prototype.connect` et `tls.connect`, les mêmes vers une adresse IP ;
+ *   - `net.Socket.prototype.connect` et `tls.connect`, où passent `node:net`, `node:http(s)`,
+ *     `node:tls` et `node:http2`, vers une adresse comme vers un nom : un nom y est refusé avant
+ *     d'être résolu ;
+ *   - `node:dns` (`lookup`, `promises.lookup`) : les résolutions demandées directement ;
  *   - `Bun.connect` ;
  *   - UDP : `dgram` (`send`, `connect`) et `Bun.udpSocket` (`send`, `sendMany`, `connect`) ;
- * - passées par le proxy du test : `Bun.fetch`, le `fetch` d'`undici`, un `fetch` lancé depuis un
- *   `Worker`, et les sous-processus qui lisent les variables de proxy, comme `curl` ;
- * - notés `{ api, command }` sans être arrêtés : les sous-processus (`Bun.spawn`, `Bun.spawnSync`,
- *   `Bun.$`, `node:child_process`) et les `Worker`, où ce préchargement ne tourne pas. Le test exige
- *   qu'il n'y en ait aucun.
+ * - passées par le proxy du test : `Bun.fetch`, le `fetch` d'`undici`, et les sous-processus qui
+ *   lisent les variables de proxy, comme `curl` ;
+ * - notés `{ api, command }` : les `Worker` (global et `node:worker_threads`), où ce préchargement est
+ *   ajouté à l'option `preload` pour qu'il y note et refuse comme ici ; les sous-processus
+ *   (`Bun.spawn`, `Bun.spawnSync`, `Bun.$`, `node:child_process`), où il ne tourne pas. Le test exige
+ *   qu'il n'y ait ni l'un ni l'autre.
  *
  * Non couvert :
  * - la connexion d'un `WebSocket` du module `ws` : notée, donc le test échoue, mais elle part avant
  *   d'être fermée (voir plus haut) ;
- * - un sous-processus ou un `Worker` qui se connecte sans lire les variables de proxy : il est noté,
- *   donc le test échoue, mais sa connexion part ;
+ * - un sous-processus qui se connecte sans lire les variables de proxy : il est noté, donc le test
+ *   échoue, mais sa connexion part ;
  * - un `Bun.fetch` ou un `fetch` d'`undici` qui reçoit son propre `proxy` ;
  * - les clients natifs de Bun : `Bun.SQL` (la base du test y passe), `Bun.S3Client`, `Bun.redis` ;
  * - une résolution DNS seule (`dns.resolve*`, `Bun.dns`) : elle n'ouvre aucune connexion, mais la
@@ -47,16 +57,26 @@
  * - le code natif (`bun:ffi`, modules `.node`).
  */
 
-import childProcess from "node:child_process";
-import dgram from "node:dgram";
-import dns from "node:dns";
 import { appendFileSync } from "node:fs";
-import http from "node:http";
-import { syncBuiltinESMExports } from "node:module";
 import net from "node:net";
-import tls from "node:tls";
-import workerThreads from "node:worker_threads";
 import { isLoopback } from "./boucle-locale";
+
+/*
+ * Les modules dont un export est remplacé plus bas sont chargés par `require`, jamais par `import`.
+ * Un `import` les fige : Bun construit les exports nommés d'un module intégré au premier `import`,
+ * et un `import { WebSocket } from "node:http"` du serveur recevrait alors l'original.
+ * `syncBuiltinESMExports()` n'y change rien sous Bun 1.4.3 (mesuré). Chargés par `require`, leurs
+ * exports nommés ne sont construits qu'au premier `import` du serveur, après les remplacements.
+ * `node:net` peut être importé : il n'est gardé que par son prototype (`Socket.prototype.connect`).
+ */
+const childProcess =
+  require("node:child_process") as typeof import("node:child_process");
+const dgram = require("node:dgram") as typeof import("node:dgram");
+const dns = require("node:dns") as typeof import("node:dns");
+const http = require("node:http") as typeof import("node:http");
+const tls = require("node:tls") as typeof import("node:tls");
+const workerThreads =
+  require("node:worker_threads") as typeof import("node:worker_threads");
 
 const log = process.env.ESCOUADE_EGRESS_LOG;
 
@@ -273,7 +293,7 @@ const originalDgramSend = dgram.Socket.prototype.send as Callable;
 replace(
   dgram.Socket.prototype,
   "send",
-  function send(this: dgram.Socket, ...args: unknown[]) {
+  function send(this: import("node:dgram").Socket, ...args: unknown[]) {
     // send(msg, port?, address?, cb?) ou send(msg, offset, length, port?, address?, cb?)
     const address =
       typeof args[2] === "number" && typeof args[3] === "number"
@@ -288,7 +308,7 @@ const originalDgramConnect = dgram.Socket.prototype.connect as Callable;
 replace(
   dgram.Socket.prototype,
   "connect",
-  function connect(this: dgram.Socket, ...args: unknown[]) {
+  function connect(this: import("node:dgram").Socket, ...args: unknown[]) {
     guardUdp("dgram.connect", args[1]);
     return originalDgramConnect.apply(this, args);
   },
@@ -339,11 +359,12 @@ function noted<T extends object>(
   api: string,
   original: T,
   command: (args: unknown[]) => string,
+  rewrite: (args: unknown[]) => unknown[] = (args) => args,
 ): T {
   return new Proxy(original, {
     apply(target, self, args) {
       note({ api, command: command(args) });
-      return Reflect.apply(target as Callable, self, args);
+      return Reflect.apply(target as Callable, self, rewrite(args));
     },
     construct(target, args, newTarget) {
       note({ api, command: command(args) });
@@ -351,11 +372,26 @@ function noted<T extends object>(
         target as new (
           ...a: unknown[]
         ) => object,
-        args,
+        rewrite(args),
         newTarget,
       );
     },
   });
+}
+
+/**
+ * Les arguments d'un `Worker`, avec ce préchargement en tête de son option `preload` (propre à
+ * Bun) : il tourne alors aussi dans le `Worker`, qui note et refuse comme le serveur.
+ */
+function withThisPreload(args: unknown[]): unknown[] {
+  const [target, options, ...rest] = args;
+  const given = (options as { preload?: string | string[] } | undefined)
+    ?.preload;
+  const preload = [
+    import.meta.path,
+    ...(given === undefined ? [] : [given].flat()),
+  ];
+  return [target, { ...(options as object | undefined), preload }, ...rest];
 }
 
 replace(
@@ -400,16 +436,20 @@ for (const key of [
 replace(
   globalThis,
   "Worker",
-  noted("Worker", globalThis.Worker, (args) => String(args[0])),
+  noted(
+    "Worker",
+    globalThis.Worker,
+    (args) => String(args[0]),
+    withThisPreload,
+  ),
 );
 replace(
   workerThreads,
   "Worker",
-  noted("worker_threads.Worker", workerThreads.Worker, (args) =>
-    String(args[0]),
+  noted(
+    "worker_threads.Worker",
+    workerThreads.Worker,
+    (args) => String(args[0]),
+    withThisPreload,
   ),
 );
-
-// Bun fige les exports nommés d'un module intégré à son premier chargement : ceci y reporte les
-// remplacements, pour qu'un `import { spawn } from "node:child_process"` reçoive le remplaçant.
-syncBuiltinESMExports();

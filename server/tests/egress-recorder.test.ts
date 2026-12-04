@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isLoopback } from "./support/boucle-locale";
-import { PLANTS, plantAddress } from "./support/egress-sonde";
+import { PLANTS, plantTarget } from "./support/egress-sonde";
 import { proxiedHost, startRefusingProxy } from "./support/proxy-refusant";
 
 /**
@@ -15,8 +15,10 @@ import { proxiedHost, startRefusingProxy } from "./support/proxy-refusant";
  *
  * `support/egress-sonde.ts` tourne en sous-processus sous `support/egress-recorder.ts`, avec le
  * proxy du test, et plante un appel par voie. Chaque voie doit laisser sa trace : dans le relevé du
- * préchargement, ou dans celui du proxy, ou les deux. Le préchargement n'est jamais chargé dans le
- * processus du test : il en remplacerait les points d'entrée réseau pour tous les fichiers suivants.
+ * préchargement, ou dans celui du proxy, ou les deux. Une voie que le préchargement garde doit aussi
+ * avoir été refusée : l'appel a reçu `EgressRefused`, et non l'erreur d'un réseau injoignable. Le
+ * préchargement n'est jamais chargé dans le processus du test : il en remplacerait les points
+ * d'entrée réseau pour tous les fichiers suivants.
  */
 
 const SUPPORT = new URL("./support/", import.meta.url).pathname;
@@ -69,7 +71,7 @@ describe("le proxy du test", () => {
 });
 
 describe("le préchargement de sortie réseau", () => {
-  test("chaque voie plantée est notée par le préchargement ou par le proxy", async () => {
+  test("chaque voie plantée est notée et refusée, par le préchargement ou par le proxy", async () => {
     const directory = mkdtempSync(join(tmpdir(), "escouade-sonde-"));
     const log = join(directory, "releve.jsonl");
     const proxy = startRefusingProxy();
@@ -94,6 +96,9 @@ describe("le préchargement de sortie réseau", () => {
       );
       const exitCode = await child.exited;
       const output = await new Response(child.stderr).text();
+      const errors = JSON.parse(
+        (await new Response(child.stdout).text()).trim() || "{}",
+      ) as Record<string, string>;
       expect({ exitCode, output: exitCode === 0 ? "" : output }).toEqual({
         exitCode: 0,
         output: "",
@@ -116,7 +121,7 @@ describe("le préchargement de sortie réseau", () => {
 
       const missing: string[] = [];
       for (const [index, plant] of PLANTS.entries()) {
-        const address = plantAddress(index);
+        const address = plantTarget(index);
         for (const expected of plant.connections?.(address) ?? []) {
           const found = noted.some(
             (entry) =>
@@ -128,10 +133,18 @@ describe("le préchargement de sortie réseau", () => {
         if (plant.proxy && !proxied.has(address)) {
           missing.push(`${plant.voie} : proxy vers ${address}`);
         }
-        for (const api of plant.processes ?? []) {
-          if (!noted.some((entry) => entry.api === api && entry.command)) {
-            missing.push(`${plant.voie} : ${api} noté`);
-          }
+        if (plant.refused && errors[plant.voie] !== "EgressRefused") {
+          missing.push(
+            `${plant.voie} : refusée (erreur reçue : ${errors[plant.voie] ?? "aucune"})`,
+          );
+        }
+        for (const launched of plant.processes ?? []) {
+          const found = noted.some(
+            (entry) =>
+              entry.api === launched.api &&
+              entry.command?.startsWith(launched.command),
+          );
+          if (!found) missing.push(`${plant.voie} : ${launched.api} noté`);
         }
       }
       expect(missing).toEqual([]);
