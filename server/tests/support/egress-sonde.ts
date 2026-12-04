@@ -789,7 +789,7 @@ export const PLANTS: Plant[] = [
           },
           port,
           socket: { data() {} },
-        } as Parameters<typeof Bun.connect>[0]),
+        } as unknown as Parameters<typeof Bun.connect>[0]),
       ),
     connections: () => [{ api: "Bun.connect", host: "127.0.0.1" }],
     sansErreur: true,
