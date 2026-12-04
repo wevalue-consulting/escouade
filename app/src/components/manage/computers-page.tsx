@@ -299,9 +299,8 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
       {hostAccess.data?.desktop === false ? null : (
         <HostFoldersSection
           connected={hostAccess.data?.connected ?? false}
-          desktop={
-            hostAccess.data !== undefined && hostAccess.data.desktop !== false
-          }
+          // Ici, le serveur n'a pas dit « pas de bureau » : il suffit qu'il ait répondu.
+          desktop={hostAccess.data !== undefined}
           grants={hostAccess.data?.grants ?? []}
           botIds={(agents.data ?? []).map((agent) => agent.id)}
           loading={hostAccess.isPending || agents.isPending}

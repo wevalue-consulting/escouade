@@ -534,8 +534,8 @@ const MUTANTS: Mutant[] = [
     name: "« hors ligne » est tu pour un serveur qui ne dit rien du bureau",
     group: "écrans",
     file: "app/src/components/manage/computers-page.tsx",
-    from: "hostAccess.data !== undefined && hostAccess.data.desktop !== false",
-    to: "hostAccess.data?.desktop === true",
+    from: "desktop={hostAccess.data !== undefined}",
+    to: "desktop={hostAccess.data?.desktop === true}",
     suites: [COMPUTERS_PAGE],
   },
 ];
