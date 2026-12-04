@@ -6,6 +6,10 @@
 vous connectez avec votre identité professionnelle habituelle, sans nouveau compte ni nouveau mot de
 passe.
 
+À la première connexion, deux écrans vous accueillent : **Bienvenue**, où l'interrupteur
+**Vigilance renforcée** fait demander votre accord avant chaque modification, puis le nom à vous
+donner, s'il n'est pas déjà connu. Rien n'y est chargé hors d'Escouade.
+
 ## Installer Escouade comme une application
 
 **Disponible.** Escouade s'installe depuis le navigateur, avec son icône dans le Dock ou le menu
