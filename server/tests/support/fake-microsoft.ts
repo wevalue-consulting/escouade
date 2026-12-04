@@ -38,8 +38,31 @@ export type FakeFile = {
   itemId: string;
   name: string;
   mimeType: string | null;
-  content: string;
+  content: string | Uint8Array;
+  /** La taille que Graph annonce. Par défaut celle du contenu ; un test peut la faire mentir. */
+  size?: number;
+  /**
+   * Un téléchargement qui ne finit jamais : 1 Mo toutes les 20 ms, qui commence comme un PDF. Ce
+   * qui l'arrête, c'est le lecteur qui cesse de lire, jamais le serveur.
+   */
+  endless?: boolean;
 };
+
+const byteLength = (content: string | Uint8Array) =>
+  typeof content === "string"
+    ? new TextEncoder().encode(content).byteLength
+    : content.byteLength;
+
+function endlessDownload(): ReadableStream<Uint8Array> {
+  const chunk = new Uint8Array(1024 * 1024);
+  chunk.set(new TextEncoder().encode("%PDF-1.7\n"));
+  return new ReadableStream({
+    async pull(controller) {
+      await Bun.sleep(20);
+      controller.enqueue(chunk);
+    },
+  });
+}
 
 export type FakeMailbox = {
   messages: FakeMessage[];
@@ -124,7 +147,14 @@ export function startFakeMicrosoft(input: {
         const file = mailbox.files.find(
           (f) => f.driveId === driveId && f.itemId === itemId,
         );
-        if (file) return new Response(file.content, { status: 200 });
+        if (file?.endless) return new Response(endlessDownload());
+        if (file) {
+          const body =
+            typeof file.content === "string"
+              ? file.content
+              : new Uint8Array(file.content);
+          return new Response(body, { status: 200 });
+        }
       }
       return new Response("gone", { status: 404 });
     },
@@ -312,7 +342,9 @@ export function startFakeMicrosoft(input: {
         const phrase = asked.requests[0]?.query.queryString.toLowerCase() ?? "";
         const hits = mailbox.files
           .filter((f) =>
-            `${f.name} ${f.content}`.toLowerCase().includes(phrase),
+            `${f.name} ${typeof f.content === "string" ? f.content : ""}`
+              .toLowerCase()
+              .includes(phrase),
           )
           .map((f) => ({
             resource: {
@@ -346,6 +378,7 @@ export function startFakeMicrosoft(input: {
           id: file.itemId,
           name: file.name,
           webUrl: `https://sharepoint.example.test/${file.itemId}`,
+          size: file.size ?? byteLength(file.content),
           ...(file.mimeType
             ? { file: { mimeType: file.mimeType } }
             : { folder: {} }),

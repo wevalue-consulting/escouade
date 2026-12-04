@@ -355,6 +355,44 @@ export const REGISTER: MutationEntry[] = [
     tests: ["server/tests/pdf-attachments.test.ts"],
     why: "#40 : le texte d'un PDF est un contenu non fiable, comme une page web ; sans l'enveloppe, il parle au modèle comme la personne.",
   },
+  // `read_file` du connecteur Microsoft 365 (#27) lit aussi les PDF, par le même lecteur.
+  {
+    id: "graph-pdf-read-as-text",
+    kind: "call-made",
+    path: "server/src/plugins/microsoft-graph.ts",
+    find: "if (pdf) return { ...(await pdfResult(name, response)), identifiers };",
+    replace:
+      "if (false) return { ...(await pdfResult(name, response)), identifiers };",
+    tests: ["server/tests/microsoft-graph-pdf.test.ts"],
+    why: "#40 : un PDF de SharePoint qui ne passe plus par le lecteur arrive au modèle en octets bruts, sans plafond de pages ni de temps.",
+  },
+  {
+    id: "graph-pdf-size-metadata-ignored",
+    kind: "call-made",
+    path: "server/src/plugins/microsoft-graph.ts",
+    find: 'pdf && typeof file.size === "number" && file.size > MAX_PDF_BYTES',
+    replace: "false",
+    tests: ["server/tests/microsoft-graph-pdf.test.ts"],
+    why: "#40 : un PDF que Graph annonce au-delà de 8 Mo est refusé avant d'être téléchargé.",
+  },
+  {
+    id: "graph-pdf-download-never-capped",
+    kind: "call-made",
+    path: "server/src/plugins/microsoft-graph.ts",
+    find: "if (received > maxBytes) return null;",
+    replace: "if (false) return null;",
+    tests: ["server/tests/microsoft-graph-pdf.test.ts"],
+    why: "#40 : le plafond sauté. Graph peut annoncer une petite taille et servir un corps sans fin ; c'est le plafond sur les octets reçus qui arrête le téléchargement.",
+  },
+  {
+    id: "pdf-extractor-ignores-per-call-cap",
+    kind: "call-made",
+    path: "server/src/documents/pdf-text.ts",
+    find: "? Math.min(limits.maxCharacters, asked)",
+    replace: "? limits.maxCharacters",
+    tests: ["server/tests/microsoft-graph-pdf.test.ts"],
+    why: "#40 : le texte d'un PDF lu par read_file doit tenir dans un résultat d'outil, coupé par le lecteur avec sa note, pas au hasard par la troncature générique.",
+  },
 ];
 
 /** Where in `source` the entry's expression starts, or a sentence saying why it cannot be found. */

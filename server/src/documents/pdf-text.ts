@@ -279,7 +279,16 @@ async function runChild(
   return { ok: false, reason: "failed" };
 }
 
-export type PdfExtractor = (bytes: Uint8Array) => Promise<PdfExtraction>;
+/**
+ * Ce qu'un appelant peut resserrer pour un seul appel, jamais élargir. Le connecteur Microsoft 365
+ * demande moins de caractères, pour que le texte tienne dans un résultat d'outil.
+ */
+export type PdfReadOptions = { maxCharacters?: number };
+
+export type PdfExtractor = (
+  bytes: Uint8Array,
+  options?: PdfReadOptions,
+) => Promise<PdfExtraction>;
 
 /**
  * Un lecteur de PDF avec sa propre file d'attente. La production n'en a qu'un, `extractPdfText` ;
@@ -292,7 +301,15 @@ export function createPdfExtractor(
   const limits: PdfLimits = { ...PDF_LIMITS, ...overrides };
   const queue = new PQueue({ concurrency: limits.maxConcurrent });
 
-  return async (bytes) => {
+  return async (bytes, options = {}) => {
+    const asked = options.maxCharacters;
+    const call: PdfLimits = {
+      ...limits,
+      maxCharacters:
+        typeof asked === "number" && Number.isInteger(asked) && asked > 0
+          ? Math.min(limits.maxCharacters, asked)
+          : limits.maxCharacters,
+    };
     // Avant toute analyse, et dans cet ordre : la taille d'abord, puis la signature. Le serveur l'a
     // déjà vérifiée à l'arrivée du fichier ; un autre appelant (un connecteur) ne l'a peut-être pas.
     if (bytes.byteLength > limits.maxBytes) {
@@ -300,7 +317,7 @@ export function createPdfExtractor(
     }
     if (!hasPdfSignature(bytes)) return { ok: false, reason: "not-pdf" };
     if (queue.size >= limits.maxWaiting) return { ok: false, reason: "busy" };
-    const outcome = await queue.add(() => runChild(bytes, limits, childScript));
+    const outcome = await queue.add(() => runChild(bytes, call, childScript));
     return outcome ?? { ok: false, reason: "failed" };
   };
 }
@@ -323,6 +340,28 @@ export function pdfCutNote(
     return `[PDF coupé : seules les ${read.pagesRead} premières pages sur ${read.pages} ont été lues.]`;
   }
   return "";
+}
+
+/**
+ * La phrase rendue au MODÈLE quand le PDF vient d'un connecteur (un fichier OneDrive ou SharePoint
+ * lu par `read_file`). Même cause que pour un PDF joint, mais rien à « joindre à nouveau » : le
+ * modèle doit dire à la personne ce qui s'est passé plutôt que d'inventer le contenu.
+ */
+export function pdfFileRefusal(reason: PdfRefusal, name: string): string {
+  const file = `« ${name} »`;
+  const cause: Record<PdfRefusal, string> = {
+    "too-large": `${file} dépasse la limite de ${Math.round(PDF_LIMITS.maxBytes / (1024 * 1024))} Mo pour un PDF : il n'a pas été lu.`,
+    "not-pdf": `${file} n'est pas un PDF : son contenu ne commence pas par l'en-tête d'un PDF, il n'a pas été lu.`,
+    scanned: `${file} : ce PDF ne contient que des images, sans texte à lire (c'est souvent un document scanné). La lecture du texte dans les images n'est pas disponible.`,
+    encrypted: `${file} : ce PDF est protégé par un mot de passe et ne peut pas être lu.`,
+    protected: `${file} : l'auteur de ce PDF en a interdit la copie du texte, et Escouade respecte cette restriction.`,
+    malformed: `${file} : ce PDF est endommagé ou mal formé, il n'a pas pu être lu.`,
+    timeout: `${file} : la lecture de ce PDF a pris plus de ${Math.round(PDF_LIMITS.timeoutMs / 1000)} secondes et a été arrêtée.`,
+    memory: `${file} : ce PDF demande trop de mémoire pour être lu, sa lecture a été arrêtée.`,
+    busy: `${file} n'a pas pu être lu pour l'instant : trop de PDF sont en cours de lecture.`,
+    failed: `${file} n'a pas pu être lu.`,
+  };
+  return `${cause[reason]} ${reason === "busy" ? "Réessayez dans un instant." : "Dites-le à la personne plutôt que de répondre sur son contenu."}`;
 }
 
 /** La phrase dite à la personne qui joint le PDF, en français, nommant le fichier. */

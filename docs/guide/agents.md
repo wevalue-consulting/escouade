@@ -138,8 +138,9 @@ fichiers, avec vos droits.
   créer une invitation, il s'arrête **à chaque fois** sur une carte : l'invitation part chez les
   invités dès qu'elle est créée. Seuls **Autoriser une fois** et **Refuser** sont proposés.
 - **Fichiers** : il cherche et lit les fichiers OneDrive et SharePoint que vous pouvez déjà ouvrir.
-  Pour l'instant, seuls les fichiers texte (texte, CSV, Markdown, JSON) sont lus, pas Word, Excel ou
-  PowerPoint.
+  Il lit les fichiers texte (texte, CSV, Markdown, JSON) et les PDF, avec les mêmes limites qu'un PDF
+  joint (voir « Joindre un PDF ») ; d'un long PDF, il lit environ les 19 000 premiers caractères et
+  sait où il s'est arrêté. Pas encore Word, Excel ou PowerPoint.
 
 Exemple : « Résume les messages de la direction reçus cette semaine et propose-moi un créneau mardi
 avec Claire. »

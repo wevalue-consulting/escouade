@@ -134,12 +134,18 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   pas écrit en base : il est gardé en mémoire (64 PDF au plus) et relu au besoin.
 - **Restrictions de l'auteur.** Un PDF dont l'auteur a interdit la copie du texte est refusé, même
   s'il s'ouvre sans mot de passe. C'est un choix : il peut être revu.
+- **PDF de OneDrive et SharePoint.** L'outil `read_file` du connecteur Microsoft 365 lit les PDF par
+  le même lecteur, sous les mêmes limites, après le téléchargement : celui-ci garde ses règles
+  (Graph, puis `*.sharepoint.com` seulement, sans jeton), et aucun hôte n'est ajouté. Un PDF annoncé
+  par Graph au-delà de 8 Mo n'est pas téléchargé ; un téléchargement qui dépasse 8 Mo est coupé là.
+  Le texte rendu tient dans un résultat d'outil (19 000 caractères) et passe, comme tout résultat de
+  connecteur, dans l'enveloppe des contenus non fiables.
 
 Licences : unpdf (MIT), pdf.js (Apache-2.0), et deux décodeurs embarqués par pdf.js, JBIG2 (BSD-3,
 issu de PDFium) et OpenJPEG (BSD-2), toutes compatibles avec l'EUPL ; leurs textes sont livrés dans
 `node_modules/unpdf/dist/licenses`. Les tests et leurs PDF piégés, construits en clair par
 `server/tests/fixtures/pdf.ts` : `server/tests/pdf-text.test.ts`, `pdf-attachments.test.ts`,
-`pdf-attachments-routes.test.ts`.
+`pdf-attachments-routes.test.ts` et `microsoft-graph-pdf.test.ts`.
 
 ## Le registre d'audit
 
