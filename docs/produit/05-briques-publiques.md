@@ -4,8 +4,9 @@
 # Spec 05 · Grist et Docs, briques de La Suite numérique
 
 Statut : validée par Yacine le 4 décembre 2026, reprise le même jour selon la revue et les arbitrages
-de Félix ([#68](https://github.com/wevalue-consulting/escouade/issues/68)). Étape : v1 pour Grist sur
-l'instance WeValue, pilote administration pour Docs. Lot : briques publiques.
+de Félix ([#68](https://github.com/wevalue-consulting/escouade/issues/68)), puis selon la seconde
+revue. Étape : v1 pour Grist sur l'instance WeValue, pilote administration pour Docs. Lot : briques
+publiques.
 
 ## Pourquoi
 
@@ -44,17 +45,21 @@ Non-objectifs :
   une seule écriture, `create_document`, sur une carte de validation fermée (« Autoriser une fois » ou
   « Refuser ») ; pas de suppression. Une pile locale reproductible, Docs et Keycloak
   (`docker/lasuite/`), et des tests contre un faux Docs. Essayée de bout en bout avec Keycloak, pas
-  avec ProConnect.
+  avec ProConnect. La PR établit que ProConnect n'offre pas `offline_access` et que ses jetons de
+  renouvellement sont courts : sous ProConnect, la personne se reconnecte à Docs quand le sien
+  expire.
 
 ## Ce qu'on ajoute
 
 ### 1. Grist sur l'instance WeValue (v1)
 
-- Grist et son serveur MCP déployés à côté de l'instance, sur le réseau interne, par la composition
-  de l'instance, dans le dépôt privé `escouade-wevalue`.
-- Des versions figées : une image Grist et une image du serveur MCP à version fixe, construites une
-  fois, sans téléchargement au démarrage.
-- Grist avec connexion des personnes, et une sauvegarde de ses documents, avec une procédure de
+- Une composition générique dans ce dépôt, sous `docker/` : Grist et son serveur MCP, à versions
+  figées (une image Grist et une image du serveur MCP construites une fois, sans téléchargement au
+  démarrage), avec connexion et sauvegarde. Toute administration peut la reprendre.
+- Sur l'instance WeValue, cette composition tourne à côté d'Escouade, sur le réseau interne. Ce qui
+  est propre à l'instance (adresses, secrets, espace réservé) vit dans le dépôt privé
+  `escouade-wevalue`.
+- La connexion des personnes à Grist, et une sauvegarde de ses documents, avec une procédure de
   restauration essayée une fois.
 - Une clé de service limitée à un espace Grist réservé à Escouade (arbitrage de Félix, #68). Un
   collègue IA ne voit que les documents de cet espace. La règle est écrite dans le guide RSSI
@@ -71,14 +76,16 @@ Non-objectifs :
 Le connecteur de #64 marche avec un fournisseur d'identité qui donne à Escouade un jeton que Docs
 accepte. Avant d'engager le pilote :
 
-- **Vérifier avec ProConnect** que la personne peut connecter son compte Docs à Escouade : client
-  OIDC d'Escouade accepté, portées demandées (dont `offline_access` pour un jeton de
-  renouvellement), jeton accepté par l'introspection de Docs.
+- **Vérifier avec ProConnect**, sur son environnement d'essai (« intégration »), que la personne peut
+  connecter son compte Docs à Escouade avec la seule portée `openid` : client OIDC d'Escouade
+  accepté, jeton de renouvellement rendu, jeton accepté par l'introspection de Docs. #64 liste ce
+  qui peut échouer (pas de `nonce` envoyé, `refresh_token` exigé).
 - **Repli** si ProConnect ne le permet pas : le fournisseur d'identité de l'administration, s'il
   sert aussi Docs ; sinon, Docs reste hors du pilote.
-- **Exécutions sans la personne** (tâches programmées, passages de relais, consultations) : l'outil
-  Docs s'en sert seulement si le jeton de la personne est valide ; sinon il refuse par une phrase qui
-  dit de reconnecter Docs.
+- **Jeton expiré.** Pendant un tour de la personne, consultations comprises (spec 01), l'outil Docs
+  refuse par une phrase, et la carte propose « Reconnecter Docs ». Pour une exécution sans la
+  personne (routine, passage de relais livré plus tard), la tâche s'arrête et le dit à la personne,
+  qui reconnecte Docs puis relance.
 
 ## Autres voies écartées
 
@@ -104,7 +111,7 @@ accepte. Avant d'engager le pilote :
 | Une écriture Grist mal formée par le modèle abîme un tableau. | Carte de validation qui montre ce qui sera écrit ; sauvegarde ; choix du modèle selon la spec 06. |
 | Une mise à jour de Grist ou du serveur MCP casse le branchement. | Versions figées, mises à jour à la main après essai. |
 | ProConnect ne permet pas la connexion de Docs. | Vérification avant le pilote, repli décrit plus haut. |
-| Le jeton de la personne expire pendant une tâche programmée. | Refus par une phrase, pas d'erreur muette. |
+| Le jeton de la personne expire, souvent sous ProConnect. | Refus par une phrase et « Reconnecter Docs » ; pas d'erreur muette. |
 
 ## Questions ouvertes
 
@@ -115,14 +122,19 @@ accepte. Avant d'engager le pilote :
 
 ## Terminé quand
 
-- Grist : sur l'instance WeValue, le collègue « Suivi des subventions » lit un tableau de l'espace
-  réservé sans demander et le met à jour après une carte de validation ; une restauration de
-  sauvegarde a été essayée ; guides administrateurs et RSSI à jour.
-- Docs : #64 fusionnée ; avec ProConnect en intégration, une personne connecte Docs, un collègue IA
-  crée un document après validation et le retrouve ; ou bien le repli est décidé et écrit dans cette
-  spec.
+- Grist : sur l'instance WeValue, un collègue IA livré par le paquet de l'instance lit un tableau de
+  l'espace réservé sans demander et le met à jour après une carte de validation ; une restauration
+  de sauvegarde a été essayée ; guides administrateurs et RSSI à jour.
+- La composition générique de Grist démarre sans téléchargement au démarrage, test à l'appui.
+- Docs : #64 fusionnée ; sur l'environnement d'intégration de ProConnect, une personne connecte
+  Docs, un collègue IA crée un document après validation et le retrouve ; ou bien le repli est
+  décidé et écrit dans cette spec.
 
 ## Découpage en issues
 
-1. Grist et son serveur MCP déployés à côté de l'instance WeValue (v1).
-2. Docs avec ProConnect : vérification, repli, exécutions sans la personne (pilote administration).
+1. Composition générique de Grist et de son serveur MCP, à versions figées, avec connexion et
+   sauvegarde (v1).
+2. Grist sur l'instance WeValue : espace réservé, clé de service, paquet de l'instance, guide RSSI
+   (v1 ; la configuration propre à l'instance va dans `escouade-wevalue`).
+3. Docs avec ProConnect : vérification, repli, reconnexion quand le jeton expire (pilote
+   administration).

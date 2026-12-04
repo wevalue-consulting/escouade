@@ -4,7 +4,8 @@
 # Spec 07 · Les visages des collègues IA
 
 Statut : validée par Yacine le 4 décembre 2026, reprise le même jour selon la revue et les arbitrages
-de Félix ([#68](https://github.com/wevalue-consulting/escouade/issues/68)). Étape : v1. Lot : hors lot.
+de Félix ([#68](https://github.com/wevalue-consulting/escouade/issues/68)), puis selon la seconde
+revue. Étape : v1 (béret et états), pilote administration (dépôt d'un avatar). Lot : hors lot.
 
 ## Pourquoi
 
@@ -15,11 +16,11 @@ lire qui est le chef d'équipe, et si un collègue travaille, attend sa validati
 
 Objectifs :
 
-- Le chef d'équipe se reconnaît partout à son béret.
+- Le chef d'équipe se reconnaît partout à son béret, sur une tête livrée comme sur une image déposée.
 - L'état d'un collègue IA se voit dans la conversation et dans la barre latérale, sans reposer sur la
   seule couleur.
-- Un administrateur choisit l'avatar d'un collègue IA, parmi les têtes livrées ou en déposant une
-  image.
+- Un administrateur choisit l'avatar d'un collègue IA parmi les têtes livrées (v1), ou en déposant
+  une image (pilote administration).
 
 Non-objectifs :
 
@@ -32,29 +33,38 @@ Non-objectifs :
   [#1](https://github.com/wevalue-consulting/escouade/pull/1)), au style des maquettes
   (`docs/maquettes/`). La tête vient d'une graine propre au collègue (`avatarSeed`), et un écran de
   choix existe (`face-picker.tsx`).
-- **Cinq états animés** dans le composant : au repos, au travail, réfléchit, attend une validation
+- **Cinq états animés** dans le composant (`idle`, `working`, `thinking`, `waiting`, `done`) : au repos, au travail, réfléchit, attend une validation
   (pastille rouge), a fini (pastille verte). Ils s'arrêtent sous `prefers-reduced-motion`. Mais la
   conversation et la barre latérale ne passent pas l'état au composant : on n'y voit que la tête au
-  repos.
+  repos. Le serveur sait déjà quels collègues travaillent dans un canal
+  (`server/src/channels/working.ts`).
 - **Le béret** est l'accessoire de deux têtes, dont `tete-06`, celle de l'Assistant général du paquet
-  par défaut. Il n'est lié à aucun rôle.
+  par défaut. Il n'est lié à aucun rôle. Chaque tête a un seul accessoire : dessiner le béret sur la
+  tête remplacerait des lunettes ou un chapeau.
 - **Le texte alternatif** est le nom du collègue, sans son état.
-- **Rien ne stocke de fichier déposé** par un administrateur aujourd'hui.
+- **Les pièces jointes** sont stockées par Escouade, avec un type reconnu sur le contenu
+  (`attachment-mime.ts` reconnaît le PNG) et des plafonds de taille. Elles sont servies depuis
+  l'origine de l'application.
+- **Rien ne stocke d'avatar déposé** aujourd'hui.
 
 ## Ce qu'on ajoute
 
-1. **Le béret devient le signe du chef d'équipe.** Il est dessiné sur la tête d'un collègue marqué
-   chef d'équipe (spec 01), quelle que soit sa tête, et retiré des têtes qui le portaient par défaut.
-   On le voit dans la barre latérale, dans la conversation, dans le catalogue (spec 02) et à l'étape
-   « Votre équipe » de la première connexion (spec 03).
+1. **Le béret devient le signe du chef d'équipe.** C'est une petite pastille en forme de béret,
+   superposée en haut de l'avatar d'un collègue marqué chef d'équipe (spec 01), sur toute tête livrée
+   comme sur une image déposée. Les têtes qui portaient un béret comme accessoire en reçoivent un
+   autre. On voit la pastille dans la barre latérale, dans la conversation et à l'étape « Votre
+   équipe » de la première connexion (spec 03), puis dans le catalogue quand il existera (spec 02).
 2. **L'état visible.** La conversation et la barre latérale passent l'état au composant. En plus de
    l'animation, un marqueur d'état est superposé à l'avatar : une forme par état (pas seulement une
    couleur), rouge pour « attend une validation » comme la carte. Ce marqueur marche aussi sur un
    avatar déposé.
-3. **Le texte alternatif dit l'état** : « Subventions, au travail ».
-4. **Déposer un avatar** : une image PNG seulement, carrée, 512 pixels au plus, 200 Ko au plus. Le
-   type et la taille sont vérifiés à partir du contenu du fichier, pas de son nom. Les fichiers sont
-   stockés par Escouade et servis depuis une origine séparée de celle de l'application.
+3. **Le texte alternatif dit le rôle et l'état** : « Subventions, au travail » ; « Chef d'équipe,
+   attend votre validation ».
+4. **Déposer un avatar** (pilote administration) : une image PNG seulement, carrée, 512 pixels au
+   plus, 200 Ko au plus. Le type et la taille sont vérifiés à partir du contenu du fichier, pas de son
+   nom, en reprenant la reconnaissance des pièces jointes. Les fichiers sont stockés par Escouade et
+   servis depuis une origine séparée de celle de l'application, avec un type imposé et sans
+   exécution possible.
 
 ## Autres voies écartées
 
@@ -65,12 +75,18 @@ Non-objectifs :
 3. **Dire l'état par l'expression du visage seule.** Écartée : un avatar déposé n'a pas d'expression,
    et une expression ne suffit pas à tous les agents. Le marqueur superposé marche pour tous.
 4. **Garder le béret sur deux têtes au choix.** Écartée : le béret ne dirait plus rien du rôle.
+5. **Dessiner le béret à la place de l'accessoire de la tête.** Écartée : il effacerait l'accessoire
+   et ne marcherait pas sur une image déposée.
+6. **Le dépôt d'avatar en v1.** Écartée : les 24 têtes suffisent à l'instance WeValue, et le dépôt
+   demande un stockage et une origine séparée. Il vient avec le pilote, pour les administrations qui
+   veulent leurs propres images.
 
 ## Risques et mesures
 
 | Risque | Mesure |
 |---|---|
-| Un fichier déposé piégé (script, image malformée). | PNG seulement, type vérifié sur le contenu, taille bornée, origine séparée. |
+| Un fichier déposé piégé (script, image malformée). | PNG seulement, type vérifié sur le contenu, taille bornée, origine séparée, type imposé à la lecture. |
+| La pastille du béret et le marqueur d'état se gênent sur un petit avatar. | Béret en haut, état en bas ; essai à la plus petite taille de la barre latérale. |
 | L'état ne se perçoit pas sans la couleur. | Une forme par état et un texte alternatif qui dit l'état. |
 | L'animation gêne une personne sensible au mouvement. | Arrêt sous `prefers-reduced-motion`, déjà en place. |
 | L'avatar d'une administration reprend la charte ou les dessins d'un autre produit. | Le guide administrateurs rappelle qu'on ne dépose que des images dont on a les droits. |
@@ -79,21 +95,24 @@ Non-objectifs :
 
 1. Quatre états visibles ou cinq ? « Réfléchit » et « au travail » se distinguent mal en petit.
    Proposition : un seul marqueur pour les deux (« au travail »), l'animation gardant la nuance.
-2. Où stocker les fichiers déposés ? Proposition : dans le même stockage que les pièces jointes, s'il
-   sert déjà depuis une origine séparée ; sinon le décider dans l'issue.
+2. Où stocker les fichiers déposés ? Proposition : dans le même stockage que les pièces jointes, servi
+   pour les avatars depuis une origine séparée, à créer (les pièces jointes sont servies depuis
+   l'origine de l'application).
 
 ## Terminé quand
 
-- Le chef d'équipe porte son béret dans la barre latérale, la conversation, le catalogue et l'étape
-  « Votre équipe ».
+- Le chef d'équipe porte sa pastille de béret dans la barre latérale, la conversation et l'étape
+  « Votre équipe », sur une tête livrée comme sur une image déposée.
 - Les états se voient dans la conversation et dans la barre latérale, par une forme et pas seulement
   par une couleur, test à l'appui.
-- Le texte alternatif d'un avatar dit le nom et l'état, test à l'appui.
-- Un administrateur change l'avatar d'un collègue IA, parmi les têtes ou en déposant un PNG ; un SVG
-  ou un fichier trop lourd est refusé par une phrase, test à l'appui.
+- Le texte alternatif d'un avatar dit le nom, le rôle de chef d'équipe s'il l'est, et l'état, test à
+  l'appui.
+- Pilote : un administrateur dépose un PNG comme avatar ; un SVG ou un fichier trop lourd est refusé
+  par une phrase, test à l'appui ; le fichier est servi depuis une origine séparée.
 - Page du guide `docs/guide/administrateurs.md` à jour.
 
 ## Découpage en issues
 
-1. Béret du chef d'équipe et états visibles dans la conversation et la barre latérale (v1).
-2. Dépôt d'un avatar en PNG, stockage et origine séparée (v1).
+1. Pastille du béret, états visibles dans la conversation et la barre latérale, texte alternatif
+   (v1).
+2. Dépôt d'un avatar en PNG, stockage et origine séparée (pilote administration).

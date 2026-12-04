@@ -4,7 +4,8 @@
 # Spec 03 · La première connexion
 
 Statut : validée par Yacine le 4 décembre 2026, reprise le même jour selon la revue et les arbitrages
-de Félix ([#68](https://github.com/wevalue-consulting/escouade/issues/68)). Étape : v1. Lot : hors lot.
+de Félix ([#68](https://github.com/wevalue-consulting/escouade/issues/68)), puis selon la seconde
+revue. Étape : v1. Lot : hors lot.
 
 ## Pourquoi
 
@@ -17,12 +18,14 @@ Objectifs :
 
 - Arriver dans la conversation de départ en trois clics au plus.
 - Y trouver des propositions de première tâche qui parlent des collègues IA installés.
-- Voir une vraie carte de validation, expliquée, à la première écriture.
+- Comprendre la carte de validation sur la première vraie carte qui s'affiche.
+- Revoir ces explications plus tard, sans les subir à chaque connexion.
 
 Non-objectifs :
 
 - Un tutoriel obligatoire : chaque étape se passe.
 - Une visite qui surligne l'interface élément par élément.
+- Une première tâche qui écrit dans des données partagées.
 
 ## Ce qui existe déjà
 
@@ -30,13 +33,16 @@ Non-objectifs :
   animation, la phrase de ce que les collègues IA demandent toujours (« avant de supprimer,
   d'envoyer, de partager, de publier ou de payer », `app/src/components/approvals/ask-first-copy.ts`)
   et l'interrupteur « Vigilance renforcée » (une validation avant toute modification) ; puis une
-  étape Nom, sautée quand le nom est déjà connu. Le reste attend l'application.
+  étape Nom, sautée quand le nom est déjà connu. Après ces deux étapes, la personne arrive dans
+  l'application.
 - **La conversation de départ** : créée une fois par personne (`starterTourChannelId`), avec des
   propositions cliquables (`app/src/components/starter-tour/suggestions.ts`). Leur contenu vient du
   projet d'origine : un graphique de Hacker News, une visite de Google Maps.
 - **La carte de validation** (`app/src/components/approvals/inline-approval.tsx`) : cinq choix,
   « Autoriser une fois », « Pour cette conversation », « Toujours ici », « Refuser » et « Je l'ai fait
-  moi-même ». Une carte fermée, pour les actions les plus sensibles, n'en propose que deux.
+  moi-même ». Chaque choix a déjà sa phrase (`CHOICE_WORDS`) : « Toujours ici », par exemple, dit
+  « Le collègue IA le fait maintenant, puis ici sans demander à l'avenir ». Une carte fermée, pour les
+  actions les plus sensibles, n'en propose que deux.
 - **L'entrée « Escouade pour les organisations »** dans la barre de navigation (dialogue
   `team-features`, « OpenBot for Business » dans le projet d'origine), et le lien vers l'édition
   commerciale de l'amont sur la page d'accueil (`business-link.tsx`). Elles présentent une offre
@@ -44,29 +50,33 @@ Non-objectifs :
 
 ## Ce qu'on ajoute
 
-1. **Bienvenue** : une phrase sur ce qu'est un collègue IA, en plus de ce qui existe. « Vigilance
-   renforcée » est activée par défaut quand le déploiement le demande ; le paquet par défaut d'une
-   administration le demande.
+1. **Bienvenue** : une phrase sur ce qu'est un collègue IA, en plus de ce qui existe. Le défaut de
+   « Vigilance renforcée » devient un réglage du déploiement (une variable d'environnement), que la
+   personne peut toujours changer.
 2. **Votre équipe** : une étape qui présente les collègues IA de l'administration, avec leur avatar et
    leur rôle en une ligne, le chef d'équipe en premier. Son bouton mène à la conversation de départ.
    Avec Bienvenue et Nom, cela fait trois clics au plus ; deux quand le nom est connu.
 3. **Première tâche guidée** : la conversation de départ propose trois tâches tirées des collègues IA
-   installés. Chaque collègue, ou chaque fiche du catalogue (spec 02), porte ses propositions ; sans
-   elles, trois propositions générales qui ne demandent aucune application. Les propositions du projet
-   d'origine disparaissent.
-4. **La carte expliquée** : à la première carte de validation de la personne, une bulle explique chacun
-   des choix affichés sur cette carte (cinq, ou deux sur une carte fermée). La bulle ne s'affiche
-   qu'une fois et se ferme au clavier.
-5. **Découvrir** : un menu qui rejoue chaque étape, à la demande.
+   installés. Un collègue porte jusqu'à trois propositions, écrites dans le paquet de l'instance (le
+   format s'étend pour cela, dans l'issue de ce parcours) ; une fiche du catalogue apporte les
+   siennes (spec 02, pilote). Sans propositions, trois tâches générales qui ne demandent aucune
+   application. Les propositions de départ ne font que lire : une première tâche n'écrit jamais dans
+   des données partagées. Les propositions du projet d'origine disparaissent.
+4. **La carte expliquée** : à la première carte de validation de la personne, quelle que soit la
+   demande qui l'ouvre, une bulle explique chacun des choix affichés sur cette carte (cinq, ou deux
+   sur une carte fermée) et ce qu'il autorise, en reprenant les phrases de `CHOICE_WORDS`. La bulle ne s'affiche qu'une fois et se ferme au
+   clavier.
+5. **Découvrir** : une entrée du menu d'aide qui rejoue Bienvenue, Votre équipe et la bulle de la
+   carte, à la demande.
 6. **Retrait** de l'entrée « Escouade pour les organisations » et du lien vers l'édition commerciale,
-   si la PR de ménage ([#57](https://github.com/wevalue-consulting/escouade/pull/57)) ne l'a pas déjà
-   fait.
+   si la PR de ménage ([#57](https://github.com/wevalue-consulting/escouade/pull/57), ouverte le
+   4 décembre 2026) ne l'a pas déjà fait.
 
 Contraintes :
 
 - Tout en français, selon le glossaire de `docs/souverainete/glossaire-interface.md`.
 - Rien de bloquant : chaque étape a un bouton « Passer ».
-- Accessible (RGAA) : chaque étape se fait au clavier, la bulle est lue par un lecteur d'écran, et
+- Accessible (RGAA, le référentiel d'accessibilité des services publics) : chaque étape se fait au clavier, la bulle est lue par un lecteur d'écran, et
   l'animation s'arrête sous `prefers-reduced-motion`, comme les têtes des collègues IA aujourd'hui.
 
 ## Autres voies écartées
@@ -84,7 +94,7 @@ Contraintes :
 
 | Risque | Mesure |
 |---|---|
-| La première écriture guidée touche une vraie donnée de l'administration. | Les propositions qui écrivent visent un document de la personne, pas un document partagé ; la bulle est affichée avant le choix, et « Refuser » ne coûte rien. |
+| La première carte touche une vraie donnée de l'administration. | Les propositions de départ ne font que lire ; la bulle s'affiche avant le choix, et « Refuser » ne coûte rien. |
 | La bulle habitue à cliquer « Toujours ici ». | La bulle dit ce que fait chaque choix, sans en recommander un, et rappelle que « Refuser » est sans conséquence. |
 | Une proposition vise un collègue dont l'application n'est pas connectée. | Ne proposer que des tâches dont les outils sont disponibles pour la personne. |
 | L'animation gêne une personne sensible au mouvement. | Arrêt sous `prefers-reduced-motion`. |
@@ -92,8 +102,8 @@ Contraintes :
 ## Questions ouvertes
 
 1. « Vigilance renforcée » par défaut : réglage du déploiement, ou toujours activée ? Proposition :
-   réglage du déploiement, activé dans le paquet par défaut d'une administration, laissé désactivé
-   pour l'instance WeValue.
+   réglage du déploiement, activé dans le profil `.env.souverain.example` d'une administration,
+   laissé désactivé pour l'instance WeValue.
 2. Que propose la conversation de départ quand aucun collègue n'a de propositions ? Proposition : trois
    tâches générales sur un texte collé par la personne (résumer, reformuler, extraire les dates), sans
    application.
@@ -105,13 +115,14 @@ Contraintes :
   d'équipe en premier, et aucune proposition du projet d'origine.
 - La première carte de validation de la personne affiche la bulle qui explique chacun de ses choix,
   test à l'appui.
-- Le menu « Découvrir » rejoue chaque étape.
+- L'entrée « Découvrir » rejoue Bienvenue, Votre équipe et la bulle de la carte.
 - Chaque étape se fait au clavier, et une vérification automatique d'accessibilité passe sur chacune.
 - L'entrée « Escouade pour les organisations » et le lien vers l'édition commerciale ont disparu.
 - Page du guide `docs/guide/agents.md` à jour.
 
 ## Découpage en issues
 
-1. Parcours de première connexion : Bienvenue, Votre équipe, propositions de départ, carte expliquée,
-   retrait de l'entrée commerciale (v1).
-2. Menu « Découvrir » (v1).
+1. Parcours de première connexion : Bienvenue, défaut de « Vigilance renforcée » par le déploiement,
+   Votre équipe, propositions de départ portées par le paquet, carte expliquée, retrait de l'entrée
+   commerciale (v1).
+2. Entrée « Découvrir » (v1).
