@@ -63,8 +63,6 @@ function app(input: {
   oauthClientFor?: () => Promise<{ clientId: string; clientSecret: string }>;
   /** L'adresse publique du déploiement ; un préfixe de chemin y est possible. */
   publicUrl?: string;
-  /** Mode mono-utilisateur : le cookie de lien n'est pas exigé. */
-  oneConnectingPerson?: boolean;
 }) {
   const store = {
     brokerProvider: "composio" as const,
@@ -93,7 +91,6 @@ function app(input: {
       appUrl: "https://app.example",
       encryptionKey: KEY,
       personHasAccess: input.personHasAccess ?? (async () => true),
-      ...(input.oneConnectingPerson ? { oneConnectingPerson: true } : {}),
     },
   );
   return new Hono().route("/api/plugins", routes);
@@ -283,22 +280,6 @@ describe("a consent finished in another browser", () => {
       expect(cleared).toContain("Max-Age=0");
       expect(cleared).toContain("Path=/api/plugins/oauth/callback");
     }
-  });
-
-  test("en mode mono-utilisateur, le cookie n'est pas exigé", async () => {
-    const recorded: Recorded[] = [];
-    const hono = app({ recorded, oneConnectingPerson: true });
-    const state = await sealConnectState(
-      { userId: "user-1", serverId: "notion", verifier: "v-1", binding: "b-1" },
-      KEY,
-    );
-    await withWillingVendor(async () => {
-      const response = await hono.request(callbackUrl(state));
-      expect(response.headers.get("location")).toBe(
-        "https://app.example/connections/notion",
-      );
-    });
-    expect(recorded.map((row) => row.userId)).toEqual(["user-1"]);
   });
 });
 

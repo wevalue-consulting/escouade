@@ -231,8 +231,8 @@ scellée dans l'état ; le retour exige les deux avant d'échanger le code. Un l
 et ouvert par une autre personne revient donc sans le cookie, et rien n'est enregistré : sans cela, son
 compte aurait été rangé sous le nom de celle qui a préparé le lien. Cela vaut pour tous les
 connecteurs par compte (Microsoft 365, Notion, Google Drive). Deux connexions à la même application
-lancées dans deux onglets : seule la dernière aboutit. En mode mono-utilisateur (`OPENBOT_SINGLE_USER`),
-le cookie n'est pas exigé.
+lancées dans deux onglets : seule la dernière aboutit. Le cookie est exigé aussi en mode mono-utilisateur
+(`OPENBOT_SINGLE_USER`) : il n'y a là qu'une identité, celle de quiconque atteint le serveur.
 
 Aucun serveur ne peut être ajouté par URL sur `graph.microsoft.com` ni sur `mcp.notion.com`, pas même
 par `MCP_ALLOWED_HOSTS` : il partirait avec le jeton saisi par l'administrateur, le même pour tout le

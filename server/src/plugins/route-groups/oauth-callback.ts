@@ -87,7 +87,9 @@ export function mountOAuthCallbackRoute({
        * code : un retour refusé n'a jamais rien tenu du fournisseur.
        *
        * Le cookie est effacé à chaque sortie, réussie ou non : il ne sert qu'une fois. Sa valeur n'est
-       * jamais journalisée. Pas de contrôle en mode mono-utilisateur (`oneConnectingPerson`).
+       * jamais journalisée. Exigé aussi en mode mono-utilisateur (`OPENBOT_SINGLE_USER`) : il n'y a
+       * là qu'une identité, celle de quiconque atteint le serveur, et un lien ouvert par une autre
+       * personne du réseau y rangerait son compte.
        */
       const cookieName = bindingCookieName(state.serverId);
       const cookiePath = bindingCookiePath(connect.publicUrl);
@@ -98,10 +100,7 @@ export function mountOAuthCallbackRoute({
         httpOnly: true,
         sameSite: "Lax",
       });
-      if (
-        !connect.oneConnectingPerson &&
-        !bindingMatches(presented, state.binding)
-      ) {
+      if (!bindingMatches(presented, state.binding)) {
         return context.redirect(failed);
       }
 
