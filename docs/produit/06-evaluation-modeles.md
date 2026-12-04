@@ -115,7 +115,7 @@ Modèles à passer : ceux qu'Albert publie dans sa liste de modèles à la date 
 citait gpt-oss-120b, Mistral Small 3.2, Ministral 3 8B et Qwen3 Coder 30B, liste à revérifier), et
 ceux en essai quand ils ouvrent. En référence, chacune sur sa propre instance : Mistral Large, par
 l'API de Mistral, et un modèle de pointe d'un fournisseur que le serveur sait déjà appeler
-(`anthropic` ou `openai`), choisi par un mainteneur (question 3). Avec vingt cas, trois passages et
+(`anthropic` ou `openai`) : le mieux classé au moment de la série, d'après un classement public cité, nommé avec sa version et la date dans les résultats et la grille (décision de Yacine, mainteneur, le 4 décembre 2026). Avec vingt cas, trois passages et
 six modèles, une série compte environ 360 exécutions ; sa durée est mesurée à la première série.
 
 ### Le format d'un cas
@@ -216,9 +216,9 @@ La grille de `docs/guide/modeles.md` se fait à partir des `resume.md` des trois
 2. Fait-on tourner l'évaluation dans la CI de nuit ? Proposition : non au départ ; un mainteneur la
    lance à la main, à chaque nouvelle version d'Albert. Plus tard, une passe de nuit qui rejoue des
    réponses enregistrées, sans appel de modèle.
-3. Quel modèle de pointe en référence ? Proposition : le plus récent modèle de premier rang du
-   fournisseur `anthropic` ou `openai` à la date de la série, choisi par un mainteneur, nommé et daté
-   dans `serie.json` et dans la grille.
+3. Quel modèle de pointe en référence ? Tranché (décision de Yacine, mainteneur, le 4 décembre 2026) : le mieux classé du fournisseur
+   `anthropic` ou `openai` au moment de la série, d'après un classement public cité, nommé avec sa
+   version et la date dans `serie.json` et dans la grille.
 
 ## Terminé quand
 

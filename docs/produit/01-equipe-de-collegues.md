@@ -386,7 +386,7 @@ conversation.
   sans migration : pour chaque appel `run_subagent` des messages de la conversation,
   `subagentThreadId(conversation, appel)` donne le fil. Dans un canal de groupe, cela vaut pour le
   fil de chaque collègue. La purge des comptes jetables
-  ([#89](https://github.com/wevalue-consulting/escouade/issues/89), spec 04) appelle la même
+  ([#125](https://github.com/wevalue-consulting/escouade/issues/125), spec 04) appelle la même
   fonction.
 
 ### 5. Chaîne, registre et coût
@@ -572,14 +572,15 @@ Toutes dans le dépôt `escouade`.
      [#82](https://github.com/wevalue-consulting/escouade/issues/82) ; zone sensible si elle touche
      `server/src/approvals/`). Prérequis : issue 2.
    - 3b. Côté interface : carte au nom du spécialiste, bouton « Demander à » et ses textes, message
-     d'attente (v1, à créer). Prérequis : 3a.
+     d'attente (v1, [#127](https://github.com/wevalue-consulting/escouade/issues/127)). Prérequis : 3a.
    - 3c. Mesure de charge d'une demande à cinq consultations sur l'instance WeValue, seuil d'arrêt
-     (v1, à créer). Prérequis : 3a et [#19](https://github.com/wevalue-consulting/escouade/issues/19).
+     (v1, [#128](https://github.com/wevalue-consulting/escouade/issues/128)). Prérequis : 3a et [#19](https://github.com/wevalue-consulting/escouade/issues/19).
 4. Chaîne : identifiant créé aux deux portes d'admission s'il manque, hérité par les sous-agents,
    les relais, les reprises et les relances, écrit dans le `payload` du registre, registre filtré
    par chaîne (v1, [#83](https://github.com/wevalue-consulting/escouade/issues/83) ; zone sensible,
    `server/src/approvals/`). Prérequis : aucun.
-5. Suppression des fils de sous-agent et de consultation avec leur conversation (v1, à créer).
+5. Suppression des fils de sous-agent et de consultation avec leur conversation (v1,
+   [#123](https://github.com/wevalue-consulting/escouade/issues/123)).
    Prérequis : aucun.
 6. Coût par chaîne sur la conversation (plus tard,
    [#101](https://github.com/wevalue-consulting/escouade/issues/101)). Prérequis : issue 4 et

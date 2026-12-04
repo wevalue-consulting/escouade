@@ -267,5 +267,5 @@ Toutes dans le dépôt `escouade`.
 1. Parcours de première connexion : Bienvenue, défaut de « Vigilance renforcée » par le déploiement,
    Vos collègues IA, propositions de départ portées par le paquet, carte expliquée, retrait de l'entrée
    commerciale (v1, zone sensible : la variable change une valeur lue dans `server/src/approvals/`).
-   Prérequis : spec 01, issues 1 et 2 (chef d'équipe à présenter).
-2. Entrée « Découvrir » (v1). Prérequis : issue 1.
+   Prérequis : spec 01, issues 1 et 2 (chef d'équipe à présenter). [#84](https://github.com/wevalue-consulting/escouade/issues/84).
+2. Entrée « Découvrir » (v1). Prérequis : issue 1. [#85](https://github.com/wevalue-consulting/escouade/issues/85).

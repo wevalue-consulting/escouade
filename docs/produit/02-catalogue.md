@@ -273,11 +273,11 @@ Toutes dans le dépôt `escouade`.
    (pilote administration, zone sensible : la règle qui refuse un élargissement décide d'une
    validation). Prérequis : spec 01, issue 1 ; pour qu'une fiche entre au catalogue livré, ses cas
    de la spec 06 (issue 2), et [#41](https://github.com/wevalue-consulting/escouade/issues/41) pour
-   « Veille ».
+   « Veille ». [#96](https://github.com/wevalue-consulting/escouade/issues/96).
 2. Écran Catalogue et installation : identifiant créé à l'installation, table `catalogue_installs`
    (migration), règles d'action écrites dans `approval_team_rules`, droits d'application montrés
    puis accordés, marque propre au catalogue (pilote administration, zone sensible
-   `server/src/approvals/`, migration). Prérequis : issue 1.
+   `server/src/approvals/`, migration). Prérequis : issue 1. [#97](https://github.com/wevalue-consulting/escouade/issues/97).
 3. Mise à jour avec différentiel, consignes en deux couches et écran de conflit, sans migration
    (pilote administration, zone sensible : elle révoque et réécrit des règles d'équipe). Prérequis :
-   issue 2.
+   issue 2. [#98](https://github.com/wevalue-consulting/escouade/issues/98).

@@ -174,7 +174,8 @@ que le routeur du runtime ne les ancre pas.
 | Tout autre chemin sous `/api/auth/`, dont `sso/*` et `scim/*` | refusé | | Aucun fournisseur ni annuaire ne se branche à chaud. |
 | `GET /api/capabilities` | autorisé | sans session | L'interface lit ce qui est ouvert. |
 | `GET /api/me` | autorisé | session | |
-| `/api/me/profile`, `/api/me/onboarding` | refusé | | Le compte jetable n'a pas de profil ; la première connexion de la spec 03 n'est pas montrée. |
+| `/api/me/onboarding` | autorisé | session | Le parcours de première connexion de la spec 03 est montré au visiteur, sans l'étape Nom (décision de Yacine, mainteneur, le 4 décembre 2026). Ses étapes s'écrivent sur le compte jetable et partent avec lui à la purge. |
+| `/api/me/profile` | refusé | | Le compte jetable n'a pas de profil : l'étape Nom est sautée. |
 | `…/agent/<id>/run`, `…/agent/<id>/connect`, `GET /api/copilotkit/info`, `GET /api/copilotkit/threads/<id>/messages` | autorisé | session | Les tours, dans les plafonds du point 6. |
 | `…/agent/<id>/suggest`, tout autre chemin sous `/api/copilotkit/` | refusé | | Une suggestion appelle le modèle hors d'un tour (point 6). |
 | `/api/channels` : lister, créer, lire, renommer (`PUT …/title`), épingler, marquer lu, supprimer, événements | autorisé | session, ses conversations | Créer une conversation passe par le plafond de conversations (point 6). |
@@ -446,7 +447,7 @@ sable public, on arrête l'instance.
   bac à sable, un usage inconnu est refusé).
 - Repli, s'il ne le rend pas : le serveur estime l'usage à un jeton pour trois caractères envoyés et
   reçus, arrondi au-dessus, et l'inscrit au compteur comme estimé. Le tour continue. L'estimation
-  compte large, pour rester du côté du budget.
+  compte large, pour rester du côté du budget (décision de Yacine, mainteneur, le 4 décembre 2026).
 
 #### Les messages de refus
 
@@ -655,28 +656,31 @@ Restent, chacun pour une durée écrite dans l'information RGPD :
 1. Mode bac à sable et listes blanches : filtre HTTP en refus par défaut, filtre des outils, registre
    des tâches de démarrage, les trois tableaux du point 2 et le test d'énumération, refus de
    démarrer, accès de l'administrateur par ProConnect seul (point 3), profil des capacités, titres sans
-   modèle (v1, dépôt `escouade`, zone sensible : authentification). Prérequis :
+   modèle (v1, dépôt `escouade`, [#89](https://github.com/wevalue-consulting/escouade/issues/89) ; zone sensible : authentification). Prérequis :
    [#9](https://github.com/wevalue-consulting/escouade/issues/9).
 2. Compte jetable : preuve de travail, greffon `anonymous` ou repli, domaine `.invalid`, table
-   `bac_a_sable_comptes`, expiration à 24 heures, compte actif (v1, dépôt `escouade`, zones
-   sensibles : authentification, migration). Prérequis : issue 1.
+   `bac_a_sable_comptes`, expiration à 24 heures, compte actif (v1, dépôt `escouade`,
+   [#124](https://github.com/wevalue-consulting/escouade/issues/124) ; zones sensibles : authentification, migration). Prérequis : issue 1.
 3. Données du bac à sable public : organisation Grist, copie à la création du compte, identifiant du
    document dans `bac_a_sable_comptes`, application Grist en mode bac à sable, octroi par le mode,
-   refusé ailleurs (v1, dépôt `escouade`). Prérequis : issue 2, spec 05 issue 2.
+   refusé ailleurs (v1, dépôt `escouade`, [#90](https://github.com/wevalue-consulting/escouade/issues/90)). Prérequis : issue 2, spec 05 issue 2
+   ([#88](https://github.com/wevalue-consulting/escouade/issues/88)).
 4. Plafonds du bac à sable public : tableau du point 6, contrôle aux deux points d'admission, pas et
    consultations, adresse du client et table des adresses, total de l'instance, vérification de
-   l'usage en flux et repli, textes de refus, route `etat`, chiffrage (v1, dépôt `escouade`, zone
-   sensible : migration). Prérequis : issue 2,
+   l'usage en flux et repli, textes de refus, route `etat`, chiffrage (v1, dépôt `escouade`,
+   [#91](https://github.com/wevalue-consulting/escouade/issues/91) ; zone sensible : migration). Prérequis : issue 2,
    [#69](https://github.com/wevalue-consulting/escouade/issues/69).
 5. Purge : la liste du point 7, Grist compris, documents orphelins, adresses et total de l'instance
-   après 7 jours, test sur toutes les tables (v1, dépôt `escouade`). Prérequis : issues 3 et 4, et
-   l'issue de la spec 01 qui supprime le fil d'un sous-agent ou d'une consultation avec sa
-   conversation.
+   après 7 jours, test sur toutes les tables (v1, dépôt `escouade`, [#125](https://github.com/wevalue-consulting/escouade/issues/125)). Prérequis : issues 3
+   et 4, et l'issue de la spec 01 qui supprime le fil d'un sous-agent ou d'une consultation avec sa
+   conversation ([#123](https://github.com/wevalue-consulting/escouade/issues/123)).
 6. Bandeau et page « Essayer » : bandeau permanent, page d'accès avec l'état « complet », liens vers
-   les mentions légales et l'information RGPD fournies par le déploiement (v1, dépôt `escouade`).
+   les mentions légales et l'information RGPD fournies par le déploiement (v1, dépôt `escouade`,
+   [#126](https://github.com/wevalue-consulting/escouade/issues/126)).
    Prérequis : issues 2 et 4.
 7. Bac à sable public déployé : paquet, configuration, proxy de confiance, sortie réseau limitée au
    niveau de l'instance, mentions légales et information RGPD, plafond chez le fournisseur,
-   conditions d'Albert ou de Mistral vérifiées (v1, dépôt `escouade-wevalue`). Prérequis : issues 1 à
-   6, spec 01 issues 1 à 3.
-8. Lien « Essayer » et information RGPD sur le site (v1, dépôt `escouade-site`). Prérequis : issue 7.
+   conditions d'Albert ou de Mistral vérifiées (v1, dépôt `escouade-wevalue`, [escouade-wevalue#37](https://github.com/wevalue-consulting/escouade-wevalue/issues/37)).
+   Prérequis : issues 1 à 6, spec 01 issues 1 à 3.
+8. Lien « Essayer » et information RGPD sur le site (v1, dépôt `escouade-site`,
+   [escouade-site#9](https://github.com/wevalue-consulting/escouade-site/issues/9)). Prérequis : issue 7.

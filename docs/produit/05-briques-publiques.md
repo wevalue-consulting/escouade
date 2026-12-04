@@ -108,7 +108,7 @@ Non-objectifs :
   téléchargement au démarrage, la connexion des personnes et une sauvegarde de ses documents. Grist
   exécute les formules en Python : il tourne avec son bac à sable gVisor, la fonction `REQUEST`
   coupée. Toute administration peut reprendre la composition. Elle n'a pas de serveur MCP. La
-  sauvegarde, choix de #117 à confirmer par Félix et Yacine : chaque jour, gardée 30 jours, copiée
+  sauvegarde, choix de #117 confirmé (décision de Yacine, mainteneur, le 4 décembre 2026) : chaque jour, gardée 30 jours, copiée
   vers un stockage S3 compatible si `SAUVEGARDE_S3_BUCKET` est posée, sinon sur le volume local, ce
   que le guide RSSI signale.
 - **Une application Grist servie par Escouade, à la place du serveur MCP** (arbitrage de Félix,
