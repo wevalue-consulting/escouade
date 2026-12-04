@@ -89,7 +89,6 @@ function builtInPrompt(
     [],
     undefined,
     undefined,
-    undefined,
     new Set(),
     new Date("2026-12-04T10:00:00Z"),
     undefined,
