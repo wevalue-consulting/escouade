@@ -138,6 +138,13 @@ peuvent fonctionner. Sans superviseur, chaque réplica utilise le navigateur de 
 - **Plateformes de conteneurs gérées** : prévoir au moins 2 Go de mémoire et un délai de requête long
   (l'écran en direct maintient une connexion ouverte).
 
+## Grist
+
+Grist ne fait pas partie de l'image d'Escouade. `docker/grist/` l'installe à côté, en images
+figées, avec la connexion des personnes par OIDC, gVisor et une sauvegarde quotidienne :
+[grist.md](grist.md) dit comment le démarrer, le sauvegarder et le restaurer. La pile de
+`docker/mcp/` n'est qu'un essai local, à ne pas déployer.
+
 ## Points d'attention
 
 **Les images de navigateur ne contiennent que Chromium.** La version de Playwright doit rester alignée

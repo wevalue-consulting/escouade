@@ -3,6 +3,12 @@
 
 # Outils souverains en local : Grist et son serveur MCP
 
+> **Pile d'essai locale, à ne jamais déployer.** Grist s'installe avec
+> [`docker/grist/`](../grist/compose.yaml) : images figées, connexion des personnes, sauvegarde,
+> gVisor ([`docs/grist.md`](../../docs/grist.md)). Cette pile reste le temps qu'Escouade appelle Grist
+> par son application, sans serveur MCP ([#88](https://github.com/wevalue-consulting/escouade/issues/88)),
+> qui la retire.
+
 Pile de test pour brancher Grist sur Escouade, sans rien d'extérieur une fois les images
 téléchargées.
 

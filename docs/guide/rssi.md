@@ -34,11 +34,12 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 | Conversations | **Dans la base PostgreSQL du déploiement uniquement** (`THREAD_STORE=postgres`, par défaut). Aucun appel à CopilotKit. |
 | Polices et icônes de l'interface | **Servies par le déploiement** (DM Sans, icône de l'application installable) : aucun appel à Google Fonts ni à un CDN. |
 | Étapes de l'accueil (première connexion) | **Rien ne sort des étapes.** Deux étapes au plus (Bienvenue, puis le nom s'il n'est pas déjà connu), servies par le déploiement. L'étape « Réserver une démonstration » de l'amont, qui intégrait le calendrier de réservation de l'éditeur d'origine (Calendly) pour une personne qui essayait le logiciel seule, est retirée. Vérifié par `app/tests/onboarding-route.test.tsx` : aucune adresse extérieure dans ce que les étapes dessinent, dans ce qu'elles demandent au réseau par `fetch`, ni dans le code de l'application qu'elles importent (hors commentaires ; les paquets npm ne sont pas lus). **Non couvert par ce test** : l'enveloppe de l'application, commune à toutes les pages et rendue aussi autour de l'accueil (`app/index.html`, `app/src/routes/__root.tsx`, `app/src/routes/_authed.tsx`), notamment le fournisseur CopilotKit et le dialogue « OpenBot for Business », fermé par défaut. |
-| Serveurs MCP internes (Grist) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
+| Serveurs MCP internes (pile d'essai Grist, `docker/mcp/`) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
 | Serveurs MCP publics ajoutés par adresse | **Sur décision d'un administrateur** (écran Connecteurs) : tout serveur public en https est admis, les adresses privées et celle des identifiants du cloud refusées. Rien n'est ajouté par défaut. |
 | Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts`. Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
 | Microsoft 365 (courriels, agenda, fichiers) | **Fermé par défaut.** Ouvert seulement quand l'exploitant nomme l'annuaire (`MICROSOFT_365_TENANT_ID`, à défaut `MICROSOFT_OAUTH_TENANT_ID` ; `common` refusé) et qu'un administrateur pose l'inscription Entra (**Administration → Applications**). Puis, avec le compte de chaque personne, vers `login.microsoftonline.com` (jetons), `graph.microsoft.com` (l'API) et l'hôte SharePoint de l'annuaire (téléchargement présigné, sans jeton, refusé vers tout hôte hors de `.sharepoint.com`). Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Permissions déléguées uniquement, jamais `Mail.Send`. Voir la [configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne). |
 | Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
+| Grist (composition `docker/grist/`) | Le serveur Grist appelle le fournisseur d'identité de `GRIST_OIDC_IDP_ISSUER` (découverte, jetons, profil). `REQUEST`, webhooks, télémétrie, vérification automatique des versions, liste de widgets et passage à l'édition complète sont coupés en dur (`tests/grist-compose.test.ts`). **Limites** : rien ne filtre ses sorties sur le réseau (réseau Docker par défaut) ; le bouton « Vérifier maintenant » du panneau d'administration envoie l'identifiant de l'installation et sa version à Grist Labs. Les formules n'ont pas de réseau. La copie des sauvegardes part du conteneur `sauvegarde`, vers le S3 de `SAUVEGARDE_S3_BUCKET` s'il est écrit. Escouade n'appelle pas encore Grist ([#88](https://github.com/wevalue-consulting/escouade/issues/88)). Voir [Grist](#grist). |
 | Connecteurs d'applications par courtier (Composio, Arcade) | **Fermés par défaut.** Aucun client n'est construit tant que `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` n'est pas posée ; une clé vide n'ouvre rien. Services tiers d'éditeurs américains : le profil souverain les laisse vides, et le fork les remplace par des connecteurs hébergés dans le déploiement. Ouvert, un courtier échappe aux garanties des connecteurs Microsoft 365 et Notion de cette page : il pourrait proposer Outlook avec envoi, ou Notion par un compte partagé. |
 | Notifications mobiles (Expo, `exp.host`) | **Fermées par défaut.** Ouvertes seulement par `OPENBOT_EXPO_PUSH=true` avec `EXPO_PROJECT_ID` ; le titre et le début du message partent alors chez Expo. L'application mobile n'est pas livrée par Escouade. |
 | Réception de mails par Amazon SES | **Fermée par défaut.** Ouverte seulement par `OPENBOT_INBOUND_EMAIL_DOMAIN` et `OPENBOT_INBOUND_EMAIL_SNS_TOPIC_ARNS` ; service d'Amazon Web Services, à laisser vide. |
@@ -222,6 +223,142 @@ issu de PDFium) et OpenJPEG (BSD-2), toutes compatibles avec l'EUPL ; leurs text
 `server/tests/fixtures/pdf.ts` : `server/tests/pdf-text.test.ts`, `pdf-attachments.test.ts`,
 `pdf-attachments-routes.test.ts` et `microsoft-graph-pdf.test.ts`.
 
+## Grist
+
+**Livré, essai réussi le 4/12/2026** ([#87](https://github.com/wevalue-consulting/escouade/issues/87)). La
+composition `docker/grist/` installe Grist pour une administration ; son exploitation (démarrer,
+sauvegarder, restaurer, changer la clé) est dans [`docs/grist.md`](../grist.md). Escouade ne
+l'appelle pas encore : l'application Grist servie par Escouade arrive avec
+[#88](https://github.com/wevalue-consulting/escouade/issues/88).
+
+- **Image figée** : `gristlabs/grist-oss` (Apache-2.0, sans le code de l'édition complète), version
+  et empreinte épinglées. Rien n'est téléchargé au démarrage. Une mise à jour passe par une PR et
+  par l'essai (`docker/grist/essai.sh`).
+- **Formules sous gVisor.** Chaque document exécute ses formules Python dans le bac à sable gVisor de
+  Grist, livré dans l'image, sans réseau ni fichiers du conteneur : une formule ne lit ni les autres
+  documents, ni la base d'accueil, ni les secrets. Grist refuse de démarrer si ce bac à sable ne
+  s'initialise pas. **Limites** : ce gVisor est un fork de 2022 (`release-20220309`), que l'image
+  1.7.23 reprend encore ; il ne suit pas les versions de gVisor publiées après celle-là. Pour
+  tourner dans un conteneur ordinaire, il a perdu les couches de protection qui demandent des
+  privilèges, comme le dit le `Dockerfile` de Grist. Une formule qui en sortirait aurait les droits
+  de Grist dans le conteneur : lire et modifier tous les documents et la base d'accueil (avec ses
+  clés d'API), lire les secrets de l'environnement, et joindre le réseau, dont rien ne filtre les
+  sorties.
+- **Grist lui-même sous runc, privilèges réduits** : toutes les capacités retirées sauf celles du
+  démarrage (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID`), `no-new-privileges`, Grist sous
+  un utilisateur sans privilège. Un défaut de Grist ou de Node exploité n'a donc que l'isolement de
+  Docker entre lui et le noyau de l'hôte.
+- **Pourquoi pas runsc** : le gVisor de l'image ne démarre pas dans un autre gVisor (essai du
+  4/12/2026). La composition retient runc avec le bac à sable gVisor de Grist. C'est le montage que
+  Grist recommande, et pour lequel il livre son gVisor dans l'image ; il ne vaut qu'avec
+  `GRIST_SANDBOX_FLAVOR=gvisor`, écrit en dur, car sans cette variable l'image exécute les formules
+  sans bac à sable. C'est aussi le bac à sable que demande la spec 05, et la seule configuration
+  essayée avec succès. Ses coûts : un gVisor de 2022, allégé, devant les formules ; l'isolement de
+  Docker seul devant Node. Deux autres configurations sont comparées dans
+  [`docs/grist.md`](../grist.md#pourquoi-runc-et-pas-runsc) :
+  - un `runsc` à jour dans le conteneur : un gVisor à jour devant les formules, mais une image à
+    suivre et des privilèges en plus. Elle n'est pas essayée, et elle est remise à plus tard
+    ([#129](https://github.com/wevalue-consulting/escouade/issues/129)) ;
+  - runsc avec le bac à sable pyodide.
+
+  Pour isoler Grist davantage, lui dédier une machine ou une VM.
+- **Écrit en dur** dans `docker/grist/compose.yaml`, qu'aucun réglage du `.env` ni de la base de
+  Grist ne change (vérifié par `tests/grist-compose.test.ts`) : le bac à sable gVisor, le runtime
+  `runc` et ses privilèges réduits, la connexion par OIDC. Seul un autre fichier de composition le peut
+  (`compose.override.yaml`, ou un fichier nommé par `COMPOSE_FILE`) : c'est l'affaire de qui
+  administre la machine. **Coupé en dur** de même : la fonction `REQUEST`, les
+  webhooks (aucun domaine admis), la télémétrie, la vérification automatique des versions, la liste
+  de widgets, le passage à l'édition complète (code téléchargé depuis grist-static.com), l'assistant
+  IA (aucune clé). Personne n'entre sans se connecter ; pas de site personnel, sauf le temps du
+  premier démarrage, que Grist 1.7.23 exige sur une base neuve ; seul l'administrateur de Grist crée
+  une organisation.
+- **Connexion des personnes** par OIDC, chez le fournisseur d'identité nommé dans `.env`
+  (proposition de la spec 05 : celui d'Escouade). `state`, `nonce` et PKCE sont demandés. Grist
+  refuse une adresse que le fournisseur ne dit pas vérifiée, sauf
+  `GRIST_OIDC_SP_IGNORE_EMAIL_VERIFIED=true` : le fournisseur garantit alors seul les adresses.
+- **Côté navigateur**, un widget personnalisé dont l'auteur d'un document colle l'adresse est chargé
+  par le navigateur de qui ouvre la page : Grist ne propose aucune liste de widgets, mais n'empêche
+  pas de coller une adresse.
+
+### L'espace réservé et le compte dédié
+
+- **Espace = organisation Grist** (site d'équipe) réservée à Escouade. Le compte dédié n'est membre
+  que d'elle : avec sa clé, Grist ne liste aucune autre organisation.
+- **Limite** : Grist ouvre aussi à ce compte, si l'on connaît leur identifiant, les documents qu'un
+  propriétaire rend publics, dans n'importe quelle organisation, et ceux qu'il partage directement
+  avec le login du compte (`…@serviceaccounts.invalid`). La séparation tient donc à la vérification
+  d'Escouade, qui n'ouvre que les documents de l'organisation réservée
+  ([#88](https://github.com/wevalue-consulting/escouade/issues/88), avec ses tests), pas à Grist seul.
+- **Règle** : ne mettre dans cette organisation que ce que tous les agents de l'instance peuvent voir
+  par un collègue IA. Ce qui y est, tout collègue IA à qui l'administrateur d'Escouade a accordé les
+  outils Grist peut le lire, quelle que soit la personne qui lui parle.
+- **Le compte dédié est un compte de service Grist**, créé par un administrateur durable de Grist :
+  lui seul change la clé, et elle est refusée si son compte est désactivé. Le compte de service n'a
+  qu'une clé d'API, ne se connecte pas à l'écran et n'existe pas chez le fournisseur d'identité. Il
+  est éditeur de l'organisation réservée : sa clé permet de lire, d'ajouter et de modifier dans ses
+  documents. Ce qu'Escouade en fait (lire, ajouter, mettre à jour, jamais supprimer ni toucher au
+  schéma ou aux formules) est borné par l'application d'Escouade (#88), pas par Grist.
+- **Toute personne connectée peut créer ses propres comptes de service** : Grist ne réserve pas
+  cette création à l'administrateur. Comme tout compte, un compte de service reçoit les droits que
+  lui donnent son créateur et les propriétaires qui lui partagent un document. Parmi les comptes de
+  service, seul le compte dédié est membre de l'organisation réservée : la liste de ses membres le
+  montre.
+- **Le registre de Grist ne voit que ce compte** : celui d'Escouade dit qui a demandé chaque écriture.
+- **Date d'expiration obligatoire** : passé cette date, la clé est refusée et les outils Grist
+  d'Escouade échouent. La noter, et la repousser avant.
+
+### Changer la clé du compte dédié
+
+Seule la personne qui a créé le compte le peut. Les commandes sont dans
+[`docs/grist.md`](../grist.md#changer-la-clé-du-compte-dédié).
+
+1. Nouvelle clé (`POST /api/service-accounts/<id>/apikey`) : l'ancienne est refusée aussitôt.
+2. La nouvelle clé dans la configuration du déploiement d'Escouade, puis Escouade redémarré. Entre
+   les deux, les outils Grist d'Escouade échouent : rien n'est écrit avec l'ancienne clé.
+3. En cas de fuite, avant tout : retirer la clé (`DELETE /api/service-accounts/<id>/apikey`). Plus
+   aucune clé n'est valide jusqu'à l'étape 1.
+
+À faire au moins à chaque départ d'une personne qui a pu lire la clé, à tout soupçon de fuite, et
+avant la date d'expiration.
+
+### Sauvegardes
+
+- **Chaque jour, conservées 30 jours, copiées vers un S3 compatible** si `SAUVEGARDE_S3_BUCKET` est
+  écrit. **Sans destination, elles restent sur le volume local, sur la même machine que Grist** : la
+  perte de la machine emporte Grist et ses sauvegardes.
+- **Une archive est un secret** : tous les documents, et la base d'accueil avec les clés d'API, que
+  Grist garde en clair, et la clé de démarrage si elle n'a pas été retirée. Elle n'est lisible que
+  par son propriétaire sur la machine. Elle n'est pas chiffrée par la composition.
+- **Sur S3**, la clé n'a besoin que de lire, lister et déposer, sans droit de supprimer. `rclone`
+  ne remplace rien, mais le droit de déposer permet d'écraser un objet du même nom : le bucket doit
+  donc garder les versions (versionnage, ou verrou d'objet), avec une règle de cycle de vie qui
+  expire à 30 jours le préfixe et ses versions anciennes. À ces conditions, une machine compromise
+  ne peut pas faire disparaître les sauvegardes avec cette clé.
+- **Restauration** : l'archive est vérifiée (contenu attendu, empreintes, intégrité, version de
+  Grist) avant l'arrêt de Grist, puis de nouveau avant de toucher aux données ; les données en place
+  sont gardées de côté, et [`docs/grist.md`](../grist.md#revenir-en-arrière) dit comment les
+  remettre.
+
+### Clé de démarrage
+
+Grist range au premier démarrage une clé de démarrage dans sa base, et l'écrit dans son journal à
+chaque démarrage (`BOOT KEY`). Tant qu'elle existe, qui la présente devient administrateur de
+l'installation **sans passer par OIDC**, même en service : par `/boot`, par l'en-tête `X-Boot-Key`
+sur toute requête de l'API, ou par la page `/admin?boot-key=<clé>`, qui envoie cet en-tête (lu dans
+la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12/2026). Exigences :
+
+- **Le proxy TLS retire l'en-tête `X-Boot-Key`** et **refuse `/boot`**, avec ou sans les préfixes
+  `/o/…/`, `/v/…/` et `/dw/…/` que Grist retire avant de router (exemples Caddy et nginx dans
+  [`docs/grist.md`](../grist.md#démarrer)). Sans cela, la clé sert depuis l'adresse publique.
+- **L'administrateur retire la clé de la base** à l'installation, puis redémarre Grist : Grist
+  refuse alors toute clé, par `/boot` comme par l'en-tête. Restaurer une archive faite avant ce
+  retrait la ramène.
+- **Jamais `GRIST_BOOT_KEY` vide** : Grist accepterait une clé vide. Une clé choisie se pose
+  seulement le temps d'un dépannage, et seulement si Grist démarre : s'il ne joint pas le
+  fournisseur d'identité, il ne démarre pas du tout.
+- Tant que la clé n'est pas retirée, le journal de Grist et les archives se gardent comme des
+  secrets.
+
 ## Le registre d'audit
 
 - Chaque action permise, refusée ou échouée est inscrite, avec l'agent, le collègue IA, la règle
@@ -270,6 +407,25 @@ issu de PDFium) et OpenJPEG (BSD-2), toutes compatibles avec l'EUPL ; leurs text
   `Mail.Send`), la date d'expiration du secret, et `MICROSOFT_365_TENANT_ID`.
 - Pour Docs : côté Docs, `OIDC_RS_ALLOWED_AUDIENCES` limité au client d'Escouade, et
   `document_access` et `document_invitation` fermés dans `EXTERNAL_API`.
+- Pour Grist :
+  - `docker inspect` sur le conteneur de Grist : runtime `runc`, `CapDrop` à `ALL`, `CapAdd` réduit
+    aux cinq capacités du démarrage, `no-new-privileges:true`, `GRIST_PERSONAL_ORGS=false` ; son
+    journal contient `gvisor check ok` ; pas de `COMPOSE_FILE` dans `.env`, pas de
+    `compose.override.yaml` hors dépannage ;
+  - `GRIST_ECOUTE` sur `127.0.0.1`, ou sur une adresse que seul le proxy TLS joint : sinon le proxy,
+    qui ferme `/boot` et l'en-tête `X-Boot-Key`, peut être contourné. `docker compose port grist
+    8484` rend `127.0.0.1:8484` par défaut ;
+  - `<GRIST_URL>/boot` refusé par le proxy (404) ; une requête avec l'en-tête `X-Boot-Key` dont la
+    réponse ne contient pas `invalid Boot key` (le code 401 seul ne prouve rien) ; aucune ligne
+    `BOOT KEY` dans le journal depuis le dernier démarrage ;
+  - les membres de l'organisation réservée ; avec la clé du compte de service, `GET /api/orgs` ne
+    liste que cette organisation ; la date d'expiration du compte et son créateur ;
+  - la destination S3 des sauvegardes, les droits de sa clé (sans suppression), le versionnage du
+    bucket et sa règle de cycle de vie ;
+  - une archive de moins de 24 heures, et qui lit le journal de la tâche cron : rien d'autre ne
+    signale une sauvegarde manquée. Les archives se listent par
+    `docker compose exec grist python3 /opt/escouade/grist.py lister` (volume local) et
+    `docker compose run --rm sauvegarde lister` (S3).
 
 ## L'apprentissage automatique
 
@@ -309,6 +465,9 @@ et sort en erreur si l'un d'eux survit.
   aujourd'hui seuls les fichiers texte et les PDF sont lus.
 - Lecture des PDF isolée par le noyau (espace de noms, utilisateur distinct ou conteneur à part), au
   lieu d'un processus du même utilisateur dans le même conteneur.
+- Grist servi par Escouade, avec la clé du compte dédié
+  ([#88](https://github.com/wevalue-consulting/escouade/issues/88)) ; archives de sauvegarde de
+  Grist chiffrées.
 - Dossier d'homologation type, réseau fermé par défaut.
 - Correctifs issus de la [revue de l'amont v1.0.3](../securite/constats-amont-v1.0.3.md) : jetons
   Compose publiés par défaut, jeton du poste lisible par une commande, réseau des postes ouvert aux
