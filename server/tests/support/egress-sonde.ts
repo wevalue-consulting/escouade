@@ -5,10 +5,11 @@
  * Un appel planté par voie de sortie réseau, pour `egress-recorder.test.ts`.
  *
  * Lancé seul (`bun --preload egress-recorder.ts egress-sonde.ts`), ce fichier fait chaque appel,
- * écrit sur sa sortie standard l'erreur que chacun a reçue (`{ voie: nom de l'erreur }`, en JSON),
- * puis s'arrête. Importé, il ne fait rien : le test n'en lit que la table `PLANTS`, qui dit ce que
- * chaque appel doit laisser dans le relevé du préchargement ou dans celui du proxy, et s'il doit
- * être refusé par le préchargement.
+ * écrit sur sa sortie standard l'erreur que chacun a reçue et sa forme (`{ voie: { name, form } }`,
+ * en JSON), puis s'arrête. Importé, il ne fait rien : le test n'en lit que la table `PLANTS`, qui
+ * dit ce que chaque appel doit laisser dans le relevé du préchargement ou dans celui du proxy, et
+ * sous quelle forme le préchargement doit le refuser : levée sur-le-champ, promesse rejetée, ou
+ * rappel et événement `error`.
  *
  * Chaque voie vise sa propre adresse de 192.0.2.0/24, plage réservée à la documentation
  * (RFC 5737) qu'Internet n'achemine pas, ou un nom en `.invalid`, que le DNS ne résout jamais
@@ -34,16 +35,25 @@ import { Worker as NamedThreadWorker } from "node:worker_threads";
 // @ts-expect-error `undici` est un module intégré de Bun, sans déclaration de types ici.
 import { fetch as namedUndiciFetch } from "undici";
 
+/** Comment un appel reçoit son erreur : levée sur-le-champ, promesse rejetée, rappel ou événement. */
+export type Form = "levée" | "promesse" | "événement";
+
 export type Plant = {
   voie: string;
-  /** L'appel. `refused` reçoit l'erreur d'un appel qui la signale par un événement. */
-  run: (target: string, refused: (error: unknown) => void) => unknown;
+  /**
+   * L'appel. `refused` reçoit l'erreur d'un appel qui la signale par un rappel ou un événement ; un
+   * appel qui lève dans une fonction asynchrone la lui passe avec la forme `"levée"`.
+   */
+  run: (
+    target: string,
+    refused: (error: unknown, form?: Form) => void,
+  ) => unknown;
   /** La cible, si ce n'est pas l'adresse de 192.0.2.0/24 que `plantTarget` lui donne. */
   target?: string;
   /** Les connexions que le préchargement doit noter, `{ api, host }`. */
   connections?: (target: string) => { api: string; host: string }[];
-  /** Vrai si le préchargement doit refuser l'appel : l'erreur reçue est `EgressRefused`. */
-  refused?: boolean;
+  /** Si le préchargement doit refuser l'appel : l'erreur reçue est `EgressRefused`, sous cette forme. */
+  refused?: Form;
   /** Vrai si l'appel ne doit recevoir aucune erreur : il vérifie lui-même ce qu'il a ouvert. */
   sansErreur?: boolean;
   /** Vrai si l'appel doit arriver au proxy du test. */
@@ -118,27 +128,27 @@ export const PLANTS: Plant[] = [
     voie: "fetch global",
     run: (a) => fetch(url(a)),
     connections: (a) => [{ api: "fetch", host: a }],
-    refused: true,
+    refused: "promesse",
   },
   { voie: "Bun.fetch", run: (a) => Bun.fetch(url(a)), proxy: true },
   {
     voie: "fetch d'undici",
     run: (a) => require("undici").fetch(url(a)),
     connections: (a) => [{ api: "fetch", host: a }],
-    refused: true,
+    refused: "promesse",
   },
   {
     voie: "fetch d'undici, import nommé",
     run: (a) => namedUndiciFetch(url(a)),
     connections: (a) => [{ api: "fetch", host: a }],
-    refused: true,
+    refused: "promesse",
   },
   {
     voie: "fetch, adresse dont le href ment",
     run: (a) =>
       fetch(menteuse("http://127.0.0.1:9/", url(a)) as unknown as string),
     connections: (a) => [{ api: "fetch", host: a }],
-    refused: true,
+    refused: "promesse",
   },
   {
     voie: "fetch, Request dont l'url ment",
@@ -151,7 +161,7 @@ export const PLANTS: Plant[] = [
       return fetch(new Menteuse(url(a)));
     },
     connections: (a) => [{ api: "fetch", host: a }],
-    refused: true,
+    refused: "promesse",
   },
   {
     // Lue une seule fois : la connexion vise la boucle locale, jamais l'adresse rendue ensuite.
@@ -167,7 +177,7 @@ export const PLANTS: Plant[] = [
         proxy: `http://${a}:9`,
       } as RequestInit),
     connections: (a) => [{ api: "fetch.proxy", host: a }],
-    refused: true,
+    refused: "promesse",
   },
   {
     voie: "fetch, proxy relu par le code natif",
@@ -187,7 +197,7 @@ export const PLANTS: Plant[] = [
     voie: "fetch.preconnect",
     run: (a) => fetch.preconnect(url(a)),
     connections: (a) => [{ api: "fetch.preconnect", host: a }],
-    refused: true,
+    refused: "levée",
   },
   {
     voie: "fetch dans un Worker",
@@ -247,7 +257,7 @@ export const PLANTS: Plant[] = [
     voie: "WebSocket global",
     run: (a) => new WebSocket(`ws://${a}:9/`),
     connections: (a) => [{ api: "WebSocket", host: a }],
-    refused: true,
+    refused: "levée",
   },
   {
     voie: "WebSocket, adresse dont le href ment",
@@ -256,7 +266,7 @@ export const PLANTS: Plant[] = [
         menteuse("ws://127.0.0.1:9/", `ws://${a}:9/`) as unknown as string,
       ),
     connections: (a) => [{ api: "WebSocket", host: a }],
-    refused: true,
+    refused: "levée",
   },
   {
     // Lue une seule fois : le WebSocket vise la boucle locale, jamais l'adresse rendue ensuite. Le
@@ -282,7 +292,7 @@ export const PLANTS: Plant[] = [
         proxy: `http://${a}:9`,
       } as unknown as string[]),
     connections: (a) => [{ api: "WebSocket.proxy", host: a }],
-    refused: true,
+    refused: "levée",
   },
   {
     voie: "WebSocket, proxy relu par le code natif",
@@ -297,33 +307,33 @@ export const PLANTS: Plant[] = [
     voie: "WebSocket d'undici",
     run: (a) => new (require("undici").WebSocket)(`ws://${a}:9/`),
     connections: (a) => [{ api: "WebSocket", host: a }],
-    refused: true,
+    refused: "levée",
   },
   {
     voie: "ws, export par défaut",
     run: (a) => new (require("ws"))(`ws://${a}:9/`).on("error", () => {}),
     connections: (a) => [{ api: "ws", host: a }],
-    refused: true,
+    refused: "levée",
   },
   {
     voie: "ws, export nommé",
     run: (a) =>
       new (require("ws").WebSocket)(`ws://${a}:9/`).on("error", () => {}),
     connections: (a) => [{ api: "ws", host: a }],
-    refused: true,
+    refused: "levée",
   },
   {
     voie: "http.get",
     run: (a, refused) => require("node:http").get(url(a)).on("error", refused),
     connections: (a) => [{ api: "net.Socket.connect", host: a }],
-    refused: true,
+    refused: "événement",
   },
   {
     voie: "http.get vers un nom",
     target: "sonde-nom.invalid",
     run: (a, refused) => require("node:http").get(url(a)).on("error", refused),
     connections: (a) => [{ api: "net.Socket.connect", host: a }],
-    refused: true,
+    refused: "événement",
   },
   {
     voie: "dns.lookup",
@@ -333,20 +343,20 @@ export const PLANTS: Plant[] = [
         if (error) refused(error);
       }),
     connections: (a) => [{ api: "dns.lookup", host: a }],
-    refused: true,
+    refused: "événement",
   },
   {
     voie: "dns.promises.lookup",
     target: "sonde-dns-promesse.invalid",
     run: (a) => require("node:dns").promises.lookup(a),
     connections: (a) => [{ api: "dns.promises.lookup", host: a }],
-    refused: true,
+    refused: "promesse",
   },
   {
     voie: "net.connect",
     run: (a, refused) => require("node:net").connect(9, a).on("error", refused),
     connections: (a) => [{ api: "net.Socket.connect", host: a }],
-    refused: true,
+    refused: "événement",
   },
   {
     // Noté par `tls.connect`, refusé dessous par `net.Socket.connect`, par l'événement `error`.
@@ -357,7 +367,7 @@ export const PLANTS: Plant[] = [
       { api: "tls.connect", host: a },
       { api: "net.Socket.connect", host: a },
     ],
-    refused: true,
+    refused: "événement",
   },
   {
     voie: "https.get",
@@ -367,53 +377,101 @@ export const PLANTS: Plant[] = [
       { api: "tls.connect", host: a },
       { api: "net.Socket.connect", host: a },
     ],
-    refused: true,
+    refused: "événement",
+  },
+  {
+    voie: "https.get vers un nom",
+    target: "sonde-https.invalid",
+    run: (a, refused) =>
+      require("node:https").get(`https://${a}:9/sonde`).on("error", refused),
+    connections: (a) => [
+      { api: "tls.connect", host: a },
+      { api: "net.Socket.connect", host: a },
+    ],
+    refused: "événement",
   },
   {
     voie: "http2.connect",
     run: (a, refused) =>
       require("node:http2").connect(`http://${a}:9`).on("error", refused),
     connections: (a) => [{ api: "net.Socket.connect", host: a }],
-    refused: true,
+    refused: "événement",
+  },
+  {
+    voie: "http2.connect en TLS",
+    run: (a, refused) =>
+      require("node:http2").connect(`https://${a}:9`).on("error", refused),
+    connections: (a) => [{ api: "net.Socket.connect", host: a }],
+    refused: "événement",
   },
   {
     voie: "Bun.connect",
     run: (a) => Bun.connect({ hostname: a, port: 9, socket: { data() {} } }),
     connections: (a) => [{ api: "Bun.connect", host: a }],
-    refused: true,
+    refused: "promesse",
   },
   {
-    voie: "dgram",
-    run: (a) =>
+    voie: "dgram, envoi avec rappel",
+    run: (a, refused) =>
       require("node:dgram")
         .createSocket("udp4")
-        .send("sonde", 9, a, () => {}),
+        .send("sonde", 9, a, (error: Error | null) => {
+          if (error) refused(error);
+        }),
     connections: (a) => [{ api: "dgram.send", host: a }],
-    refused: true,
+    refused: "événement",
+  },
+  {
+    voie: "dgram, envoi sans rappel",
+    run: (a, refused) =>
+      require("node:dgram")
+        .createSocket("udp4")
+        .on("error", refused)
+        .send("sonde", 9, a),
+    connections: (a) => [{ api: "dgram.send", host: a }],
+    refused: "événement",
   },
   {
     voie: "dgram connecté",
-    run: (a) => require("node:dgram").createSocket("udp4").connect(9, a),
+    run: (a, refused) =>
+      require("node:dgram")
+        .createSocket("udp4")
+        .on("error", refused)
+        .connect(9, a),
     connections: (a) => [{ api: "dgram.connect", host: a }],
-    refused: true,
+    refused: "événement",
   },
   {
     voie: "Bun.udpSocket, envoi",
-    run: async (a) => (await Bun.udpSocket({})).send("sonde", 9, a),
+    run: (a, refused) =>
+      Bun.udpSocket({}).then((socket) => {
+        try {
+          socket.send("sonde", 9, a);
+        } catch (error) {
+          refused(error, "levée");
+        }
+      }),
     connections: (a) => [{ api: "Bun.udpSocket.send", host: a }],
-    refused: true,
+    refused: "levée",
   },
   {
     voie: "Bun.udpSocket, envoi groupé",
-    run: async (a) => (await Bun.udpSocket({})).sendMany(["sonde", 9, a]),
+    run: (a, refused) =>
+      Bun.udpSocket({}).then((socket) => {
+        try {
+          socket.sendMany(["sonde", 9, a]);
+        } catch (error) {
+          refused(error, "levée");
+        }
+      }),
     connections: (a) => [{ api: "Bun.udpSocket.sendMany", host: a }],
-    refused: true,
+    refused: "levée",
   },
   {
     voie: "Bun.udpSocket, connecté",
     run: (a) => Bun.udpSocket({ connect: { hostname: a, port: 9 } }),
     connections: (a) => [{ api: "Bun.udpSocket", host: a }],
-    refused: true,
+    refused: "promesse",
   },
   // En HTTPS, le proxy reçoit un tunnel (`CONNECT`) et non une requête : les points d'accès de
   // CopilotKit sont en HTTPS.
@@ -426,13 +484,13 @@ export const PLANTS: Plant[] = [
     voie: "WebSocket de node:http, import nommé",
     run: (a) => new NamedHttpWebSocket(`ws://${a}:9/`),
     connections: (a) => [{ api: "WebSocket", host: a }],
-    refused: true,
+    refused: "levée",
   },
   {
     voie: "http.get, import nommé",
     run: (a, refused) => namedHttpGet(url(a)).on("error", refused),
     connections: (a) => [{ api: "net.Socket.connect", host: a }],
-    refused: true,
+    refused: "événement",
   },
   {
     voie: "dns.lookup, import nommé",
@@ -442,7 +500,7 @@ export const PLANTS: Plant[] = [
         if (error) refused(error);
       }),
     connections: (a) => [{ api: "dns.lookup", host: a }],
-    refused: true,
+    refused: "événement",
   },
   {
     voie: "worker_threads, import nommé",
@@ -505,12 +563,23 @@ export const PLANTS: Plant[] = [
     processes: [{ api: "worker_threads.Worker", command: "try" }],
   },
   {
+    voie: "Bun.fetch dans un Worker lancé sans variables",
+    run: (a) =>
+      new (require("node:worker_threads").Worker)(
+        `Bun.fetch(${JSON.stringify(url(a))}).catch(() => {});`,
+        { eval: true, env: {} },
+      ),
+    proxy: true,
+    processes: [{ api: "worker_threads.Worker", command: "Bun.fetch" }],
+  },
+  {
     voie: "ShadowRealm",
     run: () =>
       new (
         globalThis as unknown as { ShadowRealm: new () => object }
       ).ShadowRealm(),
     processes: [{ api: "ShadowRealm", command: "" }],
+    refused: "levée",
   },
   // Variables de proxy : un ajout sans effet sur les autres voies, qui ne visent pas ce nom.
   {
@@ -536,19 +605,22 @@ export function plantTarget(index: number): string {
 }
 
 if (import.meta.main) {
-  const errors: Record<string, string> = {};
+  const errors: Record<string, { name: string; form: Form }> = {};
   const plant = (aLaSortie: boolean) => {
     for (const [index, plant] of PLANTS.entries()) {
       if ((plant.aLaSortie ?? false) !== aLaSortie) continue;
-      const refused = (error: unknown) => {
-        errors[plant.voie] ??=
-          error instanceof Error ? error.name : String(error);
+      const refused = (error: unknown, form: Form = "événement") => {
+        errors[plant.voie] ??= {
+          name: error instanceof Error ? error.name : String(error),
+          form,
+        };
       };
       try {
         const value = plant.run(plantTarget(index), refused);
-        if (value instanceof Promise) value.catch(refused);
+        if (value instanceof Promise)
+          value.catch((error) => refused(error, "promesse"));
       } catch (error) {
-        refused(error);
+        refused(error, "levée");
       }
     }
   };

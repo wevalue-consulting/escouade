@@ -17,7 +17,8 @@ import { proxiedHost, startRefusingProxy } from "./support/proxy-refusant";
  * `support/egress-sonde.ts` tourne en sous-processus sous `support/egress-recorder.ts`, avec le
  * proxy du test, et plante un appel par voie. Chaque voie doit laisser sa trace : dans le relevé du
  * préchargement, ou dans celui du proxy, ou les deux. Une voie que le préchargement refuse doit
- * avoir reçu `EgressRefused`, et non l'erreur d'un réseau injoignable. Une voie qui n'est pas
+ * avoir reçu `EgressRefused`, et non l'erreur d'un réseau injoignable, sous la forme que la table
+ * attend (levée, promesse rejetée, rappel ou événement). Une voie qui n'est pas
  * attendue au proxy ne doit pas y arriver : le préchargement l'a arrêtée avant. Le préchargement
  * n'est jamais chargé dans le processus du test : il en remplacerait les points d'entrée réseau pour
  * tous les fichiers suivants.
@@ -100,7 +101,7 @@ describe("le préchargement de sortie réseau", () => {
       const output = await new Response(child.stderr).text();
       const errors = JSON.parse(
         (await new Response(child.stdout).text()).trim() || "{}",
-      ) as Record<string, string>;
+      ) as Record<string, { name: string; form: string }>;
       expect({ exitCode, output: exitCode === 0 ? "" : output }).toEqual({
         exitCode: 0,
         output: "",
@@ -140,12 +141,21 @@ describe("le préchargement de sortie réseau", () => {
         if (!plant.proxy && proxied.has(address)) {
           missing.push(`${plant.voie} : arrivée au proxy vers ${address}`);
         }
-        if (plant.sansErreur && errors[plant.voie] !== undefined) {
-          missing.push(`${plant.voie} : erreur ${errors[plant.voie]}`);
-        }
-        if (plant.refused && errors[plant.voie] !== "EgressRefused") {
+        const received = errors[plant.voie];
+        if (plant.sansErreur && received !== undefined) {
           missing.push(
-            `${plant.voie} : refusée (erreur reçue : ${errors[plant.voie] ?? "aucune"})`,
+            `${plant.voie} : erreur ${received.name}, ${received.form}`,
+          );
+        }
+        if (
+          plant.refused &&
+          (received?.name !== "EgressRefused" ||
+            received.form !== plant.refused)
+        ) {
+          missing.push(
+            `${plant.voie} : refusée par ${plant.refused} (reçu : ${
+              received ? `${received.name}, ${received.form}` : "rien"
+            })`,
           );
         }
         for (const launched of plant.processes ?? []) {
