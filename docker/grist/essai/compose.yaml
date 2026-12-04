@@ -83,6 +83,8 @@ services:
       ESSAI_GRIST: http://grist:8484
       ESSAI_COURRIEL: admin@essai.test
       ESSAI_MOT_DE_PASSE: essai-admin
+      # La clé de démarrage que Grist écrit dans son journal, relevée par essai.sh.
+      ESSAI_CLE_DEMARRAGE: ${ESSAI_CLE_DEMARRAGE:-}
     volumes:
       - ./essai/essai.py:/essai/essai.py:ro
       - essai-etat:/etat

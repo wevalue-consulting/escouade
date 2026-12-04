@@ -20,6 +20,11 @@ Escouade arrive avec [#88](https://github.com/wevalue-consulting/escouade/issues
 Volumes : `grist-donnees` (`/persist` : base d'accueil `home.sqlite3`, documents `docs/*.grist`)
 et `grist-sauvegardes` (`/sauvegardes` : les archives).
 
+Le runtime `runsc`, le bac à sable gVisor des formules, la connexion par OIDC et tout ce que la
+spec 05 coupe sont écrits en dur dans `compose.yaml` : ni le `.env`, ni une variable du shell, ni la
+base de Grist ne les changent (`tests/grist-compose.test.ts`). Changer l'un d'eux demande un
+`compose.override.yaml`, et c'est une décision du RSSI.
+
 ## Installer gVisor
 
 Une fois par machine, sans changer le runtime par défaut de Docker : `runsc` s'ajoute aux runtimes,
@@ -59,38 +64,76 @@ relit la configuration sans arrêter les conteneurs en service. `tar --zstd` dem
    adresses.
 2. **Dans `docker/grist/`** : `cp .env.example .env`, puis remplir `GRIST_URL`,
    `GRIST_SESSION_SECRET` (`openssl rand -hex 32`), `GRIST_ADMIN_EMAIL` et les trois
-   `GRIST_OIDC_IDP_*`. Le fichier commenté dit le reste.
+   `GRIST_OIDC_IDP_*`. Le fichier commenté dit le reste. Ne jamais y poser `GRIST_BOOT_KEY`, même
+   vide (voir [Clé de démarrage](#clé-de-démarrage)).
 3. **Démarrer** :
 
    ```sh
    docker compose up -d --wait
-   docker compose logs grist | grep 'gvisor check ok'
+   docker compose logs grist | grep -E 'gvisor check ok|OIDCConfig: initialized with issuer'
    ```
 
-   Grist refuse de démarrer si son bac à sable gVisor ne s'initialise pas (voir Dépanner). Les
-   images sont téléchargées une fois, avant le premier démarrage ; rien d'autre ne l'est ensuite.
+   Les deux lignes doivent sortir. Grist ne démarre pas si son bac à sable gVisor ne s'initialise
+   pas, ni s'il ne joint pas le fournisseur d'identité (voir Dépanner). Les images sont téléchargées
+   une fois, avant le premier démarrage ; rien d'autre ne l'est ensuite.
 4. **Le proxy TLS** de la machine sert `GRIST_URL` et renvoie vers `127.0.0.1:8484`, en transmettant
    les WebSockets (HTTP/1.1, en-têtes `Upgrade` et `Connection`). Grist n'est jamais exposé sans
-   lui.
+   lui. **Il refuse `/boot`** et ce qui suit, avec ou sans `/o/<organisation>` devant, sans tenir
+   compte de la casse (voir [Clé de démarrage](#clé-de-démarrage)). Avec Caddy :
+
+   ```
+   grist.ministere.fr {
+       @boot path_regexp (?i)^/(o/[^/]+/)?boot(/|$)
+       respond @boot 404
+       reverse_proxy 127.0.0.1:8484
+   }
+   ```
+
+   Avec nginx, dans le bloc `server` de Grist, à côté du `location /` qui renvoie vers Grist :
+
+   ```
+   location ~* ^/(o/[^/]+/)?boot(/|$) { return 404; }
+   ```
+
+   Vérifier depuis une autre machine : `curl -s -o /dev/null -w '%{http_code}\n' <GRIST_URL>/boot`
+   rend `404`, comme `<GRIST_URL>/o/escouade/boot/login`.
 5. **L'administrateur** se connecte une première fois par OIDC avec `GRIST_ADMIN_EMAIL`. Il est
    l'administrateur de l'installation (**Panneau d'administration**, `/admin`) et le seul à pouvoir
-   créer une organisation.
+   créer une organisation. Il crée sa clé d'API (**Paramètres du profil → API**), puis **retire la
+   clé de démarrage** de la base et redémarre Grist :
+
+   ```sh
+   GRIST=https://grist.ministere.fr
+   read -rs CLE_ADMIN        # la clé d'API de l'administrateur, collée sans écho
+   api() { curl -fsS -H "Authorization: Bearer $CLE_ADMIN" -H 'Content-Type: application/json' "$@"; }
+
+   api -X PATCH -d '{"envVars": {"GRIST_BOOT_KEY": null}}' "$GRIST/api/install/prefs"
+   ```
+
+   Puis, sur la machine :
+
+   ```sh
+   depuis="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+   docker compose restart grist && docker compose up -d --wait grist
+   docker compose logs --since "$depuis" grist | grep -c 'BOOT KEY'    # 0 attendu
+   ```
 
 ## L'organisation réservée à Escouade et son compte dédié
 
 L'espace réservé à Escouade est une **organisation Grist** (site d'équipe), et le compte dédié n'est
 membre que d'elle. Le compte dédié est un **compte de service** Grist : il n'a qu'une clé d'API, ne
 se connecte pas à l'écran et n'existe pas chez le fournisseur d'identité. La règle de ce qu'on met
-dans l'organisation est dans le [guide du RSSI](guide/rssi.md#grist).
+dans l'organisation, et les limites de cette séparation, sont dans le
+[guide du RSSI](guide/rssi.md#lespace-réservé-et-le-compte-dédié).
 
-L'administrateur crée sa clé d'API dans Grist (**Paramètres du profil → API**), puis, depuis une
-machine qui atteint Grist :
+Le compte de service dépend de la personne qui le crée : elle seule change sa clé, et si son compte
+est désactivé, la clé est refusée. **Le créer avec le compte d'un administrateur durable**, pas
+celui d'une personne de passage. Toute personne connectée peut créer ses propres comptes de service :
+Grist n'en réserve pas la création à l'administrateur.
+
+Avec la fonction `api` de l'étape 5 de Démarrer, depuis une machine qui atteint Grist :
 
 ```sh
-GRIST=https://grist.ministere.fr
-read -rs CLE_ADMIN        # la clé d'API de l'administrateur, collée sans écho
-api() { curl -fsS -H "Authorization: Bearer $CLE_ADMIN" -H 'Content-Type: application/json' "$@"; }
-
 # 1. L'organisation réservée (ou menu du compte → créer un site d'équipe). Rend son identifiant.
 api -d '{"name": "Escouade", "domain": "escouade"}' "$GRIST/api/orgs"
 
@@ -112,7 +155,7 @@ l'organisation (**Gérer les membres**).
 
 ### Changer la clé du compte dédié
 
-Seul l'administrateur qui a créé le compte de service peut changer sa clé.
+Seule la personne qui a créé le compte de service peut changer sa clé.
 
 ```sh
 api -X POST "$GRIST/api/service-accounts/<id du compte>/apikey"         # nouvelle clé ; l'ancienne est refusée aussitôt
@@ -127,11 +170,13 @@ redémarrer : entre les deux, les outils Grist d'Escouade échouent. Quand le fa
 
 ## Sauvegarder
 
-`sauvegarder.sh` copie la base d'accueil et chaque document par l'API de sauvegarde de SQLite,
-Grist en service, dans son conteneur et sous le même gVisor que lui (les verrous de SQLite ne
-traversent pas sûrement deux bacs à sable gVisor). Chaque copie est vérifiée (`PRAGMA
-integrity_check`) avant d'entrer dans l'archive `grist-AAAAMMJJTHHMMSSZ.tar.gz`, avec un manifeste
-(version de Grist, taille et empreinte SHA-256 de chaque fichier).
+`sauvegarder.sh` copie la base d'accueil et chaque document, copies de travail (forks) comprises,
+par l'API de sauvegarde de SQLite, Grist en service, dans son conteneur et sous le même gVisor que
+lui (les verrous de SQLite ne traversent pas sûrement deux bacs à sable gVisor). La copie avance par
+pas de 1024 pages, comme Grist copie ses propres bases : Grist continue d'écrire pendant ce temps.
+Chaque copie est vérifiée (`PRAGMA integrity_check`) avant d'entrer dans l'archive
+`grist-AAAAMMJJTHHMMSSZ.tar.gz`, avec un manifeste (version de Grist, taille et empreinte SHA-256 de
+chaque fichier).
 
 - **Chaque jour**, par cron sur la machine :
 
@@ -143,13 +188,18 @@ integrity_check`) avant d'entrer dans l'archive `grist-AAAAMMJJTHHMMSSZ.tar.gz`,
   retire les archives plus anciennes.
 - **Copiée vers un S3 compatible** si `SAUVEGARDE_S3_BUCKET` est écrit (avec
   `SAUVEGARDE_S3_ENDPOINT`, la région et la clé) : les archives de moins de 30 jours qui n'y sont
-  pas encore. Rien n'y est jamais supprimé ni remplacé : donner à la clé les droits de lire, lister
-  et déposer, **pas celui de supprimer**, et poser sur le bucket une règle de cycle de vie qui
-  expire le préfixe (`grist/` par défaut) à 30 jours.
+  pas encore. `rclone` n'y supprime ni ne remplace rien (`--immutable`), mais une clé qui peut
+  déposer peut aussi écraser un objet du même nom. Sur le bucket :
+  - le **versionnage**, ou un verrou d'objet (Object Lock), pour qu'un objet écrasé reste
+    récupérable ;
+  - une clé qui peut lire, lister et déposer, **pas supprimer** ;
+  - une règle de cycle de vie qui expire le préfixe (`grist/` par défaut) à 30 jours, **versions
+    anciennes comprises**.
 - **Sans destination S3, les sauvegardes restent sur le volume local**, sur la même machine que
   Grist : la perte de la machine emporte les deux. `envoyer` le dit à chaque passage.
-- Une archive contient tous les documents et la base d'accueil, **clés d'API comprises** : la
-  traiter comme un secret (guide du RSSI). Elle n'est lisible que par son propriétaire.
+- Une archive contient tous les documents et la base d'accueil, **clés d'API comprises**, et la clé
+  de démarrage si elle n'a pas été retirée : la traiter comme un secret (guide du RSSI). Elle n'est
+  lisible que par son propriétaire.
 
 Lister : `docker compose exec grist python3 /opt/escouade/grist.py lister` (volume local),
 `docker compose run --rm sauvegarde lister` (S3).
@@ -161,13 +211,14 @@ Lister : `docker compose exec grist python3 /opt/escouade/grist.py lister` (volu
 ```
 
 1. L'archive est prise sur le volume local, ou rapportée du S3.
-2. Grist est arrêté.
-3. L'archive est vérifiée avant de toucher aux données : rien d'autre que la base d'accueil, des
-   documents `docs/*.grist` et le manifeste ; empreintes ; intégrité de chaque base.
-4. Les données en place sont gardées dans `/persist/avant-restauration-<date>` (rien n'est
-   effacé), puis celles de l'archive sont installées.
-5. Grist redémarre. En cas d'échec après l'arrêt, il reste arrêté et le message dit où sont les
-   données.
+2. Elle est vérifiée, Grist encore en marche : rien d'autre que la base d'accueil, des documents
+   `docs/*.grist` et le manifeste ; empreintes ; intégrité de chaque base ; faite par la même
+   version de Grist que l'image, ou une plus ancienne. Une archive refusée n'arrête pas Grist.
+3. Grist est arrêté. L'archive est vérifiée de nouveau, les données en place sont gardées dans
+   `/persist/avant-restauration-<date>` (rien n'est effacé), puis celles de l'archive sont
+   installées.
+4. Grist redémarre, en cinq minutes au plus. Il ne redémarre pas tant que le fournisseur d'identité
+   est injoignable (voir Dépanner) : `restaurer.sh` échoue alors, données de l'archive en place.
 
 Vérifier (connexion, documents), puis retirer les anciennes données :
 
@@ -176,11 +227,41 @@ docker compose exec grist sh -c 'ls -d /persist/avant-restauration-*'
 docker compose exec grist rm -rf /persist/avant-restauration-<date>
 ```
 
+Une archive faite avant le retrait de la clé de démarrage la ramène : la retirer de nouveau (étape 5
+de Démarrer).
+
 **Sur une machine neuve** : la composition et son `.env` (avec la destination S3), gVisor installé,
 puis `./restaurer.sh <archive>`, qui démarre Grist sur les données rapportées.
 
-Une archive se restaure dans la même version de Grist ou une plus récente, pas dans une plus
-ancienne.
+### Revenir en arrière
+
+Si la restauration échoue après l'arrêt, ou si les données restaurées ne conviennent pas, remettre
+celles d'avant. D'abord regarder où elles sont, Grist arrêté :
+
+```sh
+docker compose stop grist
+docker compose run --rm --no-deps --entrypoint sh grist -c 'ls -la /persist /persist/avant-restauration-*'
+```
+
+Si `/persist` n'a plus de `home.sqlite3` (échec entre la mise de côté et l'installation), ne pas
+relancer Grist avant la suite : il démarrerait sur une base vide. Puis, avec la date du dossier :
+
+```sh
+docker compose run --rm --no-deps -T --entrypoint sh grist -c '
+  set -e
+  cd /persist
+  de_cote=avant-restauration-<date>
+  ecartees=ecartees-$(date -u +%Y%m%dT%H%M%SZ)
+  mkdir "$ecartees"
+  for f in home.sqlite3 home.sqlite3-journal home.sqlite3-wal home.sqlite3-shm docs; do
+    if [ -e "$f" ]; then mv "$f" "$ecartees/"; fi
+  done
+  mv "$de_cote"/* .
+  rmdir "$de_cote"'
+docker compose up -d --wait --wait-timeout 300 grist
+```
+
+Les données écartées restent dans `/persist/ecartees-<date>`, à retirer une fois Grist vérifié.
 
 ## Mettre à jour Grist
 
@@ -190,34 +271,86 @@ puis l'essai. Sur la machine : une sauvegarde, puis `docker compose up -d --wait
 
 ## Essayer
 
-`essai.sh` joue tout, de bout en bout, sur une machine Linux avec Docker et `runsc` : images
-téléchargées avant le démarrage, Grist démarré avec `--pull never` sur un réseau interne sans
-sortie, sous `runsc`, avec un Keycloak et un S3 d'essai ; connexion OIDC ; organisation réservée,
-compte de service et changement de sa clé ; bac à sable des formules (aucun fichier de `/etc`, pas
-de réseau) ; `REQUEST` coupée ; sauvegarde, copie vers S3, restauration depuis S3. Projet Compose
-`essai-grist`, aucun port publié, mémoire bornée, tout retiré à la fin (`docker compose down -v`).
+`essai.sh` joue tout, de bout en bout, sur une machine Linux avec Docker et `runsc` :
+- images téléchargées avant le démarrage, Grist démarré avec `--pull never` sur un réseau interne
+  sans sortie, sous `runsc`, avec un Keycloak et un S3 d'essai ;
+- connexion OIDC ; la clé de démarrage du journal, puis son retrait ;
+- organisation réservée, compte de service et changement de sa clé ;
+- bac à sable des formules : aucun fichier de `/etc`, une erreur de réseau et jamais une réponse,
+  `REQUEST` refusée (« REQUEST is not enabled ») ;
+- sauvegarde, copie vers S3, restauration depuis S3, puis les mêmes contrôles ; aucune clé de
+  démarrage dans le journal du redémarrage, et `/boot` qui refuse l'ancienne clé et une clé vide.
+
+Projet Compose `essai-grist`, aucun port publié, mémoire bornée, tout retiré à la fin
+(`docker compose down -v`).
 
 ```sh
 bash docker/grist/essai.sh
 ```
 
+Pour diagnostiquer un bac à sable gVisor qui ne démarre pas, et seulement pour cela :
+`ESSAI_RUNTIME=runc` (conteneur sous `runc`) ou `ESSAI_PTRACE=1` (capacité `SYS_PTRACE` ajoutée).
+Un fichier de surcharge temporaire les porte. Un tel essai finit par « ESSAI RÉUSSI EN DIAGNOSTIC » :
+il dit ce qui manque, la configuration de service reste à décider.
+
+## Clé de démarrage
+
+D'après la source de Grist 1.7.23 (l'essai le vérifie, pas encore joué) :
+
+- Au premier démarrage, Grist tire une clé de démarrage au hasard et la range dans la base
+  d'accueil. Il l'écrit dans son journal à **chaque** démarrage (`BOOT KEY`).
+- `/boot` reste ouvert en service. Avec cette clé, `POST /boot/login` ouvre une session
+  d'administrateur de l'installation, **sans passer par OIDC**.
+- Une clé vide posée dans l'environnement ou en base serait acceptée : jamais
+  `GRIST_BOOT_KEY` vide. `tests/grist-compose.test.ts` refuse toute `GRIST_BOOT_KEY` dans
+  `compose.yaml`.
+
+D'où, à l'installation : le proxy refuse `/boot` (étape 4 de Démarrer), et l'administrateur retire la
+clé de la base (étape 5). `/boot/login` refuse alors toute clé, et Grist n'en écrit plus dans son
+journal. Jusque-là, le journal de Grist et les archives se gardent comme des secrets.
+
+**Reprendre la main si la connexion OIDC refuse l'administrateur** alors que Grist démarre : poser
+une clé choisie, longue et aléatoire (`openssl rand -hex 24`), le temps du dépannage, dans un
+`compose.override.yaml` à côté de `compose.yaml` :
+
+```yaml
+services:
+  grist:
+    environment:
+      GRIST_BOOT_KEY: "<clé choisie>"
+```
+
+Puis `docker compose up -d --wait`, `/boot` par un tunnel SSH vers `127.0.0.1:8484` (le proxy le
+refuse), et, le dépannage fini, retirer le fichier et `docker compose up -d --wait`. Une clé posée
+ainsi l'emporte sur celle de la base tant qu'elle est là ; si la clé de la base n'a pas été retirée,
+elle vaut de nouveau ensuite. Le passage par le tunnel n'est pas encore essayé. Si Grist ne démarre
+pas du tout parce que le fournisseur d'identité est injoignable, la clé ne sert à rien : réparer
+d'abord l'accès au fournisseur.
+
 ## Dépanner
 
-- **`gvisor check failed`** au démarrage de Grist : son bac à sable gVisor ne s'initialise pas.
+- **`gvisor check failed`** au démarrage de Grist : son bac à sable gVisor ne s'initialise pas, et
+  Grist s'arrête.
   - Processeur sans `XSAVE` : pas de solution sur cette machine.
-  - Bac à sable de Grist sous le runtime `runsc` (gVisor dans gVisor) : `GRIST_RUNTIME=runc`
-    permet de le diagnostiquer. Les formules restent dans le bac à sable de Grist, mais le
-    conteneur n'est plus isolé du noyau de l'hôte : ce n'est pas une configuration de service, et
-    la garder est une décision du RSSI.
-  - Jamais `GRIST_SANDBOX_FLAVOR=unsandboxed` : une formule lirait tous les documents et les
-    secrets.
-- **`Error initializing login middleware`** dans le journal : Grist n'a pas joint le fournisseur
-  d'identité à son démarrage (il lit sa configuration à ce moment-là). Vérifier
-  `GRIST_OIDC_IDP_ISSUER` (`<émetteur>/.well-known/openid-configuration` doit répondre depuis la
-  machine), puis `docker compose restart grist`.
+  - Capacité `SYS_PTRACE` absente : la documentation de Grist la cite comme cause. L'essai le
+    distingue avec `ESSAI_PTRACE=1`.
+  - Bac à sable de Grist sous le runtime `runsc` (gVisor dans gVisor) : l'essai le distingue avec
+    `ESSAI_RUNTIME=runc`. Les formules restent alors dans le bac à sable de Grist, mais le conteneur
+    n'est plus isolé du noyau de l'hôte.
+
+  Garder l'un de ces réglages en service passe par un `compose.override.yaml` et une décision du
+  RSSI. Jamais `GRIST_SANDBOX_FLAVOR=unsandboxed` : une formule lirait tous les documents et les
+  secrets.
+- **Grist redémarre en boucle** sur `Failed to initialize OIDC client for issuer …` puis
+  `mergedServer failed to start` : il n'a pas joint le fournisseur d'identité à son démarrage. En
+  service, il ne démarre pas sans lui, et `docker compose up --wait` comme `restaurer.sh` échouent.
+  Vérifier depuis le conteneur que l'émetteur répond :
+
+  ```sh
+  docker compose run --rm --no-deps --entrypoint sh grist \
+    -c 'curl -fsS "$GRIST_OIDC_IDP_ISSUER/.well-known/openid-configuration" > /dev/null && echo joignable'
+  ```
+
+  Grist repart seul dès que le fournisseur répond (`restart: unless-stopped`). Le démarrage réussi
+  écrit `OIDCConfig: initialized with issuer`.
 - **« email not verified »** à la connexion : voir l'étape 1 de Démarrer.
-- **Clé de démarrage** (`BOOT KEY`) : Grist peut en écrire une dans son journal. Elle ouvre `/boot`
-  en administrateur de l'installation : le journal se garde comme un secret. Si OIDC ne marche plus,
-  l'administrateur reprend la main par `/boot`, depuis la machine : avec cette clé, ou avec une clé
-  choisie, posée le temps du dépannage dans l'environnement du service `grist`
-  (`GRIST_BOOT_KEY`, par un `compose.override.yaml`), puis retirée.

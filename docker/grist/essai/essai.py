@@ -3,13 +3,14 @@
 # Copyright (c) 2026 WeValue Consulting
 """Client de l'essai de docker/grist, lancé par ../essai.sh dans le service `essai`.
 
-  preparer  connexion OIDC de l'administrateur ; organisation réservée « escouade » et une
-            autre ; compte de service membre de la seule « escouade » ; document ; bac à sable
-            des formules, réseau et REQUEST ; isolement ; changement de clé. Écrit l'état dans
-            /etat/essai.json.
+  preparer  connexion OIDC de l'administrateur ; clé de démarrage du journal, puis son retrait ;
+            organisation réservée « escouade » et une autre ; compte de service membre de la
+            seule « escouade » ; document ; bac à sable des formules, réseau et REQUEST ;
+            isolement ; changement de clé. Écrit l'état dans /etat/essai.json.
   modifier  ajoute un enregistrement après la sauvegarde.
   verifier  après la restauration : l'enregistrement d'après la sauvegarde a disparu, le reste
-            est là, le bac à sable et la connexion marchent encore.
+            est là, le bac à sable et la connexion marchent encore, /boot refuse l'ancienne clé
+            de démarrage et une clé vide.
 
 Chaque vérification affiche « OK : … » ; la première qui échoue arrête l'essai (code 1).
 """
@@ -27,6 +28,7 @@ import urllib.request
 GRIST = os.environ.get("ESSAI_GRIST", "http://grist:8484").rstrip("/")
 COURRIEL = os.environ.get("ESSAI_COURRIEL", "admin@essai.test")
 MOT_DE_PASSE = os.environ.get("ESSAI_MOT_DE_PASSE", "essai-admin")
+CLE_DEMARRAGE = os.environ.get("ESSAI_CLE_DEMARRAGE", "")
 ETAT = "/etat/essai.json"
 TABLE = "Suivi"
 
@@ -135,6 +137,51 @@ def intitules(document, cle):
     return [r["fields"].get("Intitule") for r in enregistrements(document, cle)]
 
 
+def valeurs(document, cle, colonne):
+    return [r["fields"].get(colonne) for r in enregistrements(document, cle)]
+
+
+def attendre_derniere(document, cle, colonne, condition, delai=60):
+    """La valeur de la colonne dans la dernière ligne, dès qu'elle remplit la condition.
+
+    Une formule qui appelle REQUEST est calculée en deux temps : la valeur peut manquer, ou
+    être une erreur en attente, avant le résultat."""
+    fin = time.monotonic() + delai
+    while True:
+        valeur = valeurs(document, cle, colonne)[-1]
+        if condition(valeur) or time.monotonic() > fin:
+            return valeur
+        time.sleep(2)
+
+
+# Ce que rend la formule Reseau quand le bac à sable n'a pas de réseau : une erreur de
+# résolution ou de connexion. HTTPError voudrait dire qu'un serveur a répondu.
+ERREURS_RESEAU = {
+    "URLError",
+    "gaierror",
+    "OSError",
+    "TimeoutError",
+    "timeout",
+    "ConnectionRefusedError",
+    "ConnectionResetError",
+    "PermissionError",
+}
+
+
+def sans_reseau(valeur):
+    return isinstance(valeur, str) and valeur.split(":", 1)[0] in ERREURS_RESEAU
+
+
+def requete_coupee(valeur):
+    return isinstance(valeur, str) and valeur.startswith("HTTPError:") and "REQUEST is not enabled" in valeur
+
+
+def cle_demarrage_acceptee(cle):
+    """Ce que /boot répond à une clé de démarrage : le statut, et si elle ouvre la session."""
+    statut, corps = appel("POST", "/boot/verify-boot-key", corps={"bootKey": cle}, attendus=(200, 401, 403, 404))
+    return statut, statut == 200 and isinstance(corps, dict) and "adminEmail" in corps
+
+
 def domaines(cle):
     _, organisations = appel("GET", "/api/orgs", cle)
     return sorted(o.get("domain") for o in organisations)
@@ -145,6 +192,29 @@ def charger():
         return json.load(fichier)
 
 
+FORMULE_ETC = "len(__import__('glob').glob('/etc/*'))"
+FORMULE_RESEAU = """import urllib.request
+try:
+  return urllib.request.urlopen('http://grist:8484/status', timeout=5).status
+except Exception as e:
+  return type(e).__name__ + ': ' + str(getattr(e, 'reason', e))"""
+FORMULE_REQUETE = """try:
+  return REQUEST('http://grist:8484/status').status_code
+except Exception as e:
+  if type(e).__name__ != 'HTTPError':
+    raise
+  return 'HTTPError: ' + str(e)"""
+
+
+def verifier_bac_a_sable(document, cle, quand):
+    etc = valeurs(document, cle, "Etc")[-1]
+    exiger(etc == 0, f"{quand} : une formule ne voit aucun fichier de /etc", etc)
+    reseau = attendre_derniere(document, cle, "Reseau", sans_reseau, delai=20)
+    exiger(sans_reseau(reseau), f"{quand} : une formule n'atteint pas le réseau ({reseau})", reseau)
+    requete = attendre_derniere(document, cle, "Requete", requete_coupee)
+    exiger(requete_coupee(requete), f"{quand} : REQUEST coupée ({requete})", requete)
+
+
 def preparer():
     navigateur = connecter()
     _, profil = appel("GET", "/api/profile/user", navigateur=navigateur)
@@ -153,6 +223,20 @@ def preparer():
     _, cle_admin = appel("POST", "/api/profile/apikey", corps={"force": True}, navigateur=navigateur, brut=True)
     cle_admin = cle_admin.strip().strip('"')
     exiger(len(cle_admin) >= 20, "Clé d'API de l'administrateur créée")
+
+    # Clé de démarrage (guide RSSI) : celle du journal ouvre-t-elle /boot en service ? Puis
+    # l'administrateur la retire de la base ; verifier() la voit refusée après le redémarrage.
+    acceptee = False
+    if CLE_DEMARRAGE:
+        statut, acceptee = cle_demarrage_acceptee(CLE_DEMARRAGE)
+        if acceptee:
+            ok("La clé de démarrage du journal ouvre /boot en service : le proxy doit fermer /boot")
+        else:
+            print(f"Note : la clé de démarrage du journal n'ouvre pas /boot ({statut})", flush=True)
+    else:
+        print("Note : essai.sh n'a pas relevé de clé de démarrage dans le journal", flush=True)
+    appel("PATCH", "/api/install/prefs", cle_admin, {"envVars": {"GRIST_BOOT_KEY": None}})
+    ok("Clé de démarrage retirée de la base par l'administrateur")
 
     # L'espace réservé à Escouade est une organisation (site d'équipe). Une autre organisation
     # tient lieu de ce qu'Escouade ne doit pas voir.
@@ -194,26 +278,19 @@ def preparer():
     exiger(intitules(document, cle) == ["avant sauvegarde"], "Le compte de service écrit dans l'organisation réservée")
 
     # Bac à sable : une formule ne voit pas les fichiers du conteneur, n'a pas de réseau, et
-    # REQUEST est coupée. Sans bac à sable, /etc n'est pas vide et grist:8484 répond 200.
+    # REQUEST est coupée. Sans bac à sable, /etc n'est pas vide et grist:8484 répond 200 ; une
+    # REQUEST ouverte répondrait 200 aussi. Reseau rend le nom de l'erreur ; Requete ne rattrape
+    # que l'HTTPError de REQUEST et laisse passer le reste, dont l'exception interne par laquelle
+    # Grist fait la requête en deux temps.
     colonnes = {
         "columns": [
-            {"id": "Etc", "fields": {"isFormula": True, "formula": "len(__import__('glob').glob('/etc/*'))"}},
-            {
-                "id": "Reseau",
-                "fields": {
-                    "isFormula": True,
-                    "formula": "__import__('urllib.request').request.urlopen('http://grist:8484/status', timeout=5).status",
-                },
-            },
-            {"id": "Requete", "fields": {"isFormula": True, "formula": "REQUEST('http://grist:8484/status').status_code"}},
+            {"id": "Etc", "fields": {"isFormula": True, "formula": FORMULE_ETC}},
+            {"id": "Reseau", "fields": {"isFormula": True, "formula": FORMULE_RESEAU}},
+            {"id": "Requete", "fields": {"isFormula": True, "formula": FORMULE_REQUETE}},
         ]
     }
     appel("POST", f"/api/docs/{document}/tables/{TABLE}/columns", cle_admin, colonnes)
-    time.sleep(10)  # REQUEST répond après coup quand elle est ouverte : lui laisser le temps
-    champs = enregistrements(document, cle_admin)[0]["fields"]
-    exiger(champs.get("Etc") == 0, "Bac à sable : une formule ne voit aucun fichier de /etc", champs.get("Etc"))
-    exiger(champs.get("Reseau") != 200, "Bac à sable : une formule n'atteint pas le réseau", champs.get("Reseau"))
-    exiger(champs.get("Requete") != 200, "REQUEST coupée", champs.get("Requete"))
+    verifier_bac_a_sable(document, cle_admin, "Bac à sable")
 
     # Changement de la clé du compte de service (guide RSSI).
     _, nouveau = appel("POST", f"/api/service-accounts/{compte['id']}/apikey", cle_admin)
@@ -224,7 +301,7 @@ def preparer():
     exiger(domaines(nouvelle) == ["escouade"], "La nouvelle clé est acceptée")
 
     with open(ETAT, "w", encoding="utf-8") as fichier:
-        json.dump({"document": document, "cle": nouvelle}, fichier)
+        json.dump({"document": document, "cle": nouvelle, "cle_demarrage_acceptee": acceptee}, fichier)
 
 
 def modifier():
@@ -245,15 +322,16 @@ def verifier():
     # Une ligne nouvelle fait calculer ses formules par le Grist redémarré.
     corps = {"records": [{"fields": {"Intitule": "après restauration"}}]}
     appel("POST", f"/api/docs/{etat['document']}/tables/{TABLE}/records", etat["cle"], corps)
-    champs = enregistrements(etat["document"], etat["cle"])[-1]["fields"]
-    exiger(
-        champs.get("Etc") == 0 and champs.get("Reseau") != 200,
-        "Bac à sable toujours actif après le redémarrage",
-        (champs.get("Etc"), champs.get("Reseau")),
-    )
+    verifier_bac_a_sable(etat["document"], etat["cle"], "Après le redémarrage")
     navigateur = connecter()
     _, profil = appel("GET", "/api/profile/user", navigateur=navigateur)
     exiger(isinstance(profil, dict) and profil.get("email") == COURRIEL, "Connexion par OIDC après la restauration")
+    if etat.get("cle_demarrage_acceptee"):
+        for nom, essai in (("l'ancienne clé de démarrage", CLE_DEMARRAGE), ("une clé vide", "")):
+            statut, acceptee = cle_demarrage_acceptee(essai)
+            exiger(statut == 401 and not acceptee, f"Après son retrait et le redémarrage, /boot refuse {nom}", statut)
+    else:
+        print("Note : retrait de la clé de démarrage non vérifié, elle n'ouvrait pas /boot avant", flush=True)
 
 
 def main():

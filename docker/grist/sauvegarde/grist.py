@@ -13,9 +13,13 @@ Lancé par ../sauvegarder.sh et ../restaurer.sh (docs/grist.md) :
       SQLite y sont vus des deux côtés, ce qui n'est pas garanti depuis un autre conteneur.
       Le nom de l'archive va sur la sortie standard, le reste sur la sortie d'erreur.
 
+  python3 /opt/escouade/grist.py verifier grist-AAAAMMJJTHHMMSSZ.tar.gz
+      Vérifie l'archive sans rien toucher : contenu attendu, empreintes, intégrité de chaque base,
+      version de Grist pas plus récente que celle de l'image.
+
   python3 /opt/escouade/grist.py restaurer grist-AAAAMMJJTHHMMSSZ.tar.gz
-      Grist arrêté. Vérifie l'archive (contenu attendu, empreintes, intégrité), met les données
-      en place de côté dans /persist/avant-restauration-<date>, puis installe celles de l'archive.
+      Grist arrêté. Vérifie l'archive comme `verifier`, met les données en place de côté dans
+      /persist/avant-restauration-<date>, puis installe celles de l'archive.
 
   python3 /opt/escouade/grist.py lister
 """
@@ -43,8 +47,9 @@ ACCUEIL = os.environ.get("TYPEORM_DATABASE", os.path.join(PERSIST, "home.sqlite3
 SAUVEGARDES = os.environ.get("SAUVEGARDE_DOSSIER", "/sauvegardes")
 UTILISATEUR = os.environ.get("GRIST_DOCKER_USER", "grist")
 
-NOM_ARCHIVE = re.compile(r"^grist-(\d{8}T\d{6}Z)\.tar\.gz$")
-NOM_DOCUMENT = re.compile(r"^[A-Za-z0-9_-]+\.grist$")
+NOM_ARCHIVE = re.compile(r"grist-(\d{8}T\d{6}Z)\.tar\.gz")
+# Un document, ou une copie de travail (fork) : <document>~<copie>[~<personne>].grist.
+NOM_DOCUMENT = re.compile(r"[A-Za-z0-9_~-]+\.grist")
 FORMAT_DATE = "%Y%m%dT%H%M%SZ"
 MANIFESTE = "MANIFESTE.json"
 ACCUEIL_ARCHIVE = "home.sqlite3"
@@ -103,12 +108,17 @@ def verifier_base(connexion, nom):
 
 
 def copier_base(source, cible):
-    """Copie cohérente d'une base SQLite que Grist peut écrire au même moment."""
+    """Copie cohérente d'une base SQLite que Grist peut écrire au même moment.
+
+    Par pas de 1024 pages, avec une pause de 10 ms, comme Grist copie ses propres bases : entre
+    deux pas, Grist peut écrire (il attend au plus une seconde un verrou). Si la base change
+    pendant la copie, SQLite la reprend du début.
+    """
     if not os.path.isfile(source):
         raise Erreur(f"Base absente : {source}")
     with contextlib.closing(sqlite3.connect(source, timeout=60)) as depuis:
         with contextlib.closing(sqlite3.connect(cible)) as vers:
-            depuis.backup(vers)
+            depuis.backup(vers, pages=1024, sleep=0.01)
             verifier_base(vers, os.path.basename(source))
 
 
@@ -120,8 +130,15 @@ def version_grist():
         return None
 
 
+def numeros(version):
+    """« 1.7.23 » en (1, 7, 23) ; None si la version est absente ou d'une autre forme."""
+    if not isinstance(version, str) or not re.fullmatch(r"\d+(\.\d+)*", version):
+        return None
+    return tuple(int(n) for n in version.split("."))
+
+
 def date_archive(nom):
-    correspondance = NOM_ARCHIVE.match(nom)
+    correspondance = NOM_ARCHIVE.fullmatch(nom)
     if not correspondance:
         return None
     date = datetime.datetime.strptime(correspondance.group(1), FORMAT_DATE)
@@ -162,7 +179,7 @@ def sauvegarder():
         for document in documents:
             if not document.endswith(".grist"):
                 continue
-            if not NOM_DOCUMENT.match(document):
+            if not NOM_DOCUMENT.fullmatch(document):
                 dire(f"Ignoré, nom inattendu : {document}")
                 continue
             copier_base(os.path.join(DOCS, document), os.path.join(travail, "docs", document))
@@ -213,7 +230,7 @@ def lire_archive(chemin, cible):
             raise Erreur("Archive refusée : un nom y figure deux fois")
         for membre in membres:
             attendu = membre.name in (MANIFESTE, ACCUEIL_ARCHIVE) or (
-                membre.name.startswith("docs/") and NOM_DOCUMENT.match(membre.name[len("docs/") :])
+                membre.name.startswith("docs/") and NOM_DOCUMENT.fullmatch(membre.name[len("docs/") :])
             )
             if not attendu or not membre.isfile():
                 raise Erreur(f"Archive refusée : élément inattendu {membre.name!r}")
@@ -223,6 +240,12 @@ def lire_archive(chemin, cible):
         presents = set(noms) - {MANIFESTE}
         if set(manifeste.get("fichiers", {})) != presents or ACCUEIL_ARCHIVE not in presents:
             raise Erreur("Archive refusée : son contenu ne suit pas son manifeste")
+        de_l_archive, de_l_image = numeros(manifeste.get("grist")), numeros(version_grist())
+        if de_l_archive and de_l_image and de_l_archive > de_l_image:
+            raise Erreur(
+                f"Archive refusée : faite par Grist {manifeste.get('grist')}, plus récent que celui "
+                f"de l'image ({version_grist()})"
+            )
 
         os.mkdir(os.path.join(cible, "docs"))
         for membre in membres:
@@ -238,12 +261,33 @@ def lire_archive(chemin, cible):
     return manifeste
 
 
-def restaurer(nom):
+def chemin_archive(nom):
     if date_archive(nom or "") is None:
         raise Erreur("Nom attendu : grist-AAAAMMJJTHHMMSSZ.tar.gz, sans dossier")
     chemin = os.path.join(SAUVEGARDES, nom)
     if not os.path.isfile(chemin):
         raise Erreur(f"{nom} absente de {SAUVEGARDES}")
+    return chemin
+
+
+def verifier(nom):
+    chemin = chemin_archive(nom)
+    devenir_grist(SAUVEGARDES)
+    os.umask(0o077)
+    # Sur le volume des sauvegardes, pas dans /tmp : sous gVisor, /tmp peut être en mémoire.
+    attente = tempfile.mkdtemp(prefix=".verification-", dir=SAUVEGARDES)
+    try:
+        manifeste = lire_archive(chemin, attente)
+    finally:
+        shutil.rmtree(attente, ignore_errors=True)
+    dire(
+        f"Archive vérifiée : {nom} (Grist {manifeste.get('grist') or 'version inconnue'}, "
+        f"{len(manifeste['fichiers']) - 1} document(s))"
+    )
+
+
+def restaurer(nom):
+    chemin = chemin_archive(nom)
     accueil = os.path.relpath(ACCUEIL, PERSIST)
     docs = os.path.relpath(DOCS, PERSIST)
     for relatif in (accueil, docs):
@@ -283,6 +327,8 @@ def main(arguments):
     try:
         if commande == "sauvegarder" and len(arguments) == 1:
             sauvegarder()
+        elif commande == "verifier" and len(arguments) == 2:
+            verifier(arguments[1])
         elif commande == "restaurer" and len(arguments) == 2:
             restaurer(arguments[1])
         elif commande == "lister" and len(arguments) == 1:

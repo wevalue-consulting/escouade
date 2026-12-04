@@ -17,7 +17,11 @@
 # - gVisor deux fois : le conteneur tourne sous `runsc` (runtime Docker à installer, voir
 #   docs/grist.md), et Grist exécute les formules de chaque document dans son propre bac à
 #   sable gVisor, sans réseau.
-# - Ce que la spec 05 coupe est écrit en dur ici, pas dans .env : un .env ne peut pas le rouvrir.
+# - Ce que la spec 05 coupe, le runtime, le bac à sable et le mode de connexion sont écrits en
+#   dur ici : ni un .env, ni une variable du shell, ni un réglage gardé par Grist dans sa base ne
+#   les change. Un diagnostic passe par un compose.override.yaml (docs/grist.md, Dépanner).
+# - Clé de démarrage : le proxy TLS devant Grist refuse /boot, et l'administrateur retire la clé
+#   de la base à l'installation (docs/grist.md, Démarrer et Clé de démarrage).
 # - Sauvegarde : ./sauvegarder.sh (chaque jour par cron), copie vers un S3 compatible si
 #   SAUVEGARDE_S3_BUCKET est écrit. Restauration : ./restaurer.sh <archive>.
 name: grist
@@ -27,8 +31,8 @@ services:
     # Grist 1.7.23 (28/11/2026), index multi-architecture (amd64, arm64).
     image: gristlabs/grist-oss:1.7.23@sha256:42f456ed506b11a3cd32e8557af260c7627bfeae533a5cca7e8bf9049b4fba3a
     pull_policy: missing
-    # Le conteneur entier sous gVisor. `runc` ne sert qu'au diagnostic (docs/grist.md, Dépanner).
-    runtime: ${GRIST_RUNTIME:-runsc}
+    # Le conteneur entier sous gVisor.
+    runtime: runsc
     restart: unless-stopped
     environment:
       APP_HOME_URL: "${GRIST_URL:?GRIST_URL manque (adresse publique de Grist, par exemple https://grist.ministere.fr)}"
@@ -49,6 +53,9 @@ services:
       # Grist refuse une adresse que le fournisseur ne dit pas vérifiée (`email_verified`).
       GRIST_OIDC_SP_IGNORE_EMAIL_VERIFIED: ${GRIST_OIDC_SP_IGNORE_EMAIL_VERIFIED:-false}
       GRIST_OIDC_IDP_SKIP_END_SESSION_ENDPOINT: ${GRIST_OIDC_IDP_SKIP_END_SESSION_ENDPOINT:-false}
+      # OIDC seul : sans cette ligne, un choix enregistré dans la base de Grist (panneau
+      # d'administration) remplacerait OIDC au démarrage suivant.
+      GRIST_LOGIN_SYSTEM_TYPE: oidc
       # Personne n'entre sans se connecter ; seul l'administrateur crée une organisation (site
       # d'équipe) ; pas de site personnel. L'espace réservé à Escouade est une organisation.
       GRIST_FORCE_LOGIN: "true"
@@ -59,10 +66,11 @@ services:
       GRIST_ENABLE_SERVICE_ACCOUNTS: "true"
 
       # Formules : chaque document dans son bac à sable gVisor, sans réseau. Jamais `unsandboxed`.
-      GRIST_SANDBOX_FLAVOR: ${GRIST_SANDBOX_FLAVOR:-gvisor}
+      GRIST_SANDBOX_FLAVOR: gvisor
 
-      # Coupé (spec 05) : REQUEST, webhooks, télémétrie, vérification des versions, liste de
-      # widgets, passage à l'édition complète téléchargée depuis grist-static.com.
+      # Coupé (spec 05) : REQUEST, webhooks, télémétrie, vérification automatique des versions
+      # (le bouton « Vérifier maintenant » du panneau d'administration reste), liste de widgets,
+      # passage à l'édition complète téléchargée depuis grist-static.com.
       GRIST_ENABLE_REQUEST_FUNCTION: "false"
       ALLOWED_WEBHOOK_DOMAINS: ""
       GRIST_TELEMETRY_LEVEL: "off"

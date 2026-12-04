@@ -73,14 +73,12 @@ describe("docker/grist : images figées", () => {
 });
 
 describe("docker/grist : gVisor", () => {
-  test("le conteneur de Grist tourne sous runsc par défaut", () => {
-    expect(grist.runtime).toBe(parDefaut("GRIST_RUNTIME", "runsc"));
+  test("le conteneur de Grist tourne sous runsc, sans variable", () => {
+    expect(grist.runtime).toBe("runsc");
   });
 
-  test("les formules tournent dans le bac à sable gVisor de Grist par défaut", () => {
-    expect(env.GRIST_SANDBOX_FLAVOR).toBe(
-      parDefaut("GRIST_SANDBOX_FLAVOR", "gvisor"),
-    );
+  test("les formules tournent dans le bac à sable gVisor de Grist, sans variable", () => {
+    expect(env.GRIST_SANDBOX_FLAVOR).toBe("gvisor");
   });
 });
 
@@ -98,6 +96,7 @@ describe("docker/grist : ce qui est coupé est écrit en dur", () => {
     GRIST_PERSONAL_ORGS: "false",
     GRIST_ENABLE_SERVICE_ACCOUNTS: "true",
     GRIST_IN_SERVICE: "true",
+    GRIST_LOGIN_SYSTEM_TYPE: "oidc",
   };
   for (const [nom, valeur] of Object.entries(enDur)) {
     test(`${nom} vaut ${JSON.stringify(valeur)}, sans variable`, () => {
@@ -105,10 +104,10 @@ describe("docker/grist : ce qui est coupé est écrit en dur", () => {
     });
   }
 
-  test("ni organisation unique, ni identité par défaut, ni assistant IA, ni édition complète", () => {
+  test("ni organisation unique, ni identité par défaut, ni clé de démarrage, ni assistant IA, ni édition complète", () => {
     for (const nom of Object.keys(env)) {
       expect(nom).not.toMatch(
-        /^(GRIST_SINGLE_ORG|GRIST_DEFAULT_EMAIL|GRIST_TEST_LOGIN|GRIST_FORCE_ENABLE_ENTERPRISE|GRIST_ANON_PLAYGROUND|GRIST_PROXY_FOR_UNTRUSTED_URLS|ASSISTANT_|OPENAI_)/,
+        /^(GRIST_SINGLE_ORG|GRIST_DEFAULT_EMAIL|GRIST_BOOT_KEY|GRIST_TEST_LOGIN|GRIST_FORCE_ENABLE_ENTERPRISE|GRIST_ANON_PLAYGROUND|GRIST_PROXY_FOR_UNTRUSTED_URLS|ASSISTANT_|OPENAI_)/,
       );
     }
   });
