@@ -2,9 +2,10 @@
 // Copyright (c) 2026 WeValue Consulting
 /**
  * Mutants du refus des noms du réseau interne dans la navigation d'un collègue IA (#63) : la
- * reconnaissance d'un nom interne (`isInternalName`, `computer/target.ts`), la garde du client qui
- * l'applique avant d'appeler le poste (`computer/client.ts`), et le gateway qui lui passe la
- * politique réseau du collègue IA (`computer/gateway.ts`).
+ * reconnaissance d'un nom interne (`isInternalName`) et du SearXNG du déploiement (`isServiceHost`,
+ * `computer/target.ts`), la garde du client qui les applique avant d'appeler le poste
+ * (`computer/client.ts`), le gateway qui lui passe la politique réseau et le SearXNG
+ * (`computer/gateway.ts`), et le branchement de `index.ts` (`computer/bot-navigation.ts`).
  *
  *   cd server && bun scripts/mutants-plancher.ts
  *
@@ -13,8 +14,10 @@
  * (`finally`). Un mutant est tué quand la suite échoue. Le script sort en erreur si la suite échoue
  * sans mutant, si un texte à muter n'apparaît pas exactement une fois, ou si un mutant survit.
  *
- * Non couvert ici : le branchement de `index.ts` (la racine de composition, sans test unitaire). Le
- * retirer ne rouvre rien : sans politique connue, un nom interne est refusé.
+ * Non couvert ici : la ligne de `index.ts` qui passe `computerNavigationOptions` au gateway et à la
+ * poussée des politiques (la racine de composition, sans test unitaire). La retirer ne rouvre rien
+ * pour les noms internes (sans politique connue, ils sont refusés), mais rouvrirait SearXNG à un
+ * collègue IA sous « tout autoriser » s'il n'est pas lui-même un nom interne.
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -33,27 +36,15 @@ type Mutant = {
 const TARGET = "server/src/computer/target.ts";
 const CLIENT = "server/src/computer/client.ts";
 const GATEWAY = "server/src/computer/gateway.ts";
+const WIRING = "server/src/computer/bot-navigation.ts";
 const SUITE = "tests/computer-internal-name.test.ts";
 
 const one = (from: string, to: string) => [[from, to]] as const;
 
-const SUFFIXES =
-  'const INTERNAL_NAME_SUFFIXES = [".local", ".internal", ".lan", ".home.arpa"];';
-const withoutSuffix = (suffix: string) =>
-  one(
-    SUFFIXES,
-    SUFFIXES.replace(`"${suffix}", `, "").replace(`, "${suffix}"`, ""),
-  );
+const withoutSuffix = (suffix: string) => one(`\n  "${suffix}",\n`, "\n");
 
-const POLICY_VERDICT =
-  "return !(policy && RESTRICTING_MODES.has(policy.mode));";
-const MODES = `const RESTRICTING_MODES: ReadonlySet<EgressPolicy["mode"]> = new Set([
-  "allowlist_only",
-  "defaults_plus_allowlist",
-  "deny_all",
-]);`;
-const withoutMode = (mode: string) =>
-  one(MODES, MODES.replace(`\n  "${mode}",`, ""));
+const DOMAIN_VERDICT =
+  "return !egressDecision(policy, address.hostname, port).allowed;";
 
 const MUTANTS: Mutant[] = [
   {
@@ -72,26 +63,13 @@ const MUTANTS: Mutant[] = [
       'if (name.split(".").length < 2) return true;',
     ),
   },
-  {
-    name: "nom : `.local` (dont `*.svc.cluster.local`) n'est plus interne",
-    file: TARGET,
-    edits: withoutSuffix(".local"),
-  },
-  {
-    name: "nom : `.internal` n'est plus interne",
-    file: TARGET,
-    edits: withoutSuffix(".internal"),
-  },
-  {
-    name: "nom : `.lan` n'est plus interne",
-    file: TARGET,
-    edits: withoutSuffix(".lan"),
-  },
-  {
-    name: "nom : `.home.arpa` n'est plus interne",
-    file: TARGET,
-    edits: withoutSuffix(".home.arpa"),
-  },
+  ...[".local", ".svc", ".internal", ".lan", ".home.arpa", ".localdomain"].map(
+    (suffix): Mutant => ({
+      name: `nom : \`${suffix}\` n'est plus interne`,
+      file: TARGET,
+      edits: withoutSuffix(suffix),
+    }),
+  ),
   {
     name: "nom : sans forme canonique, `erp.internal.` (point final) passe",
     file: TARGET,
@@ -106,37 +84,71 @@ const MUTANTS: Mutant[] = [
     edits: one('if (name.includes(":")) return false;', ""),
   },
   {
-    name: "garde : la navigation n'applique plus le refus",
+    name: "SearXNG : un nom en dessous (`www.searxng`) n'est plus le SearXNG",
+    file: TARGET,
+    edits: one(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du source, tel qu'il est écrit.
+      "return name === service || name.endsWith(`.${service}`);",
+      "return name === service;",
+    ),
+  },
+  {
+    name: "SearXNG : sans forme canonique, `searxng.` ou l'IPv6 mappée passent",
+    file: TARGET,
+    edits: one(
+      "const name = canonicalHostname(hostname.toLowerCase());\n  return name === service",
+      "const name = hostname;\n  return name === service",
+    ),
+  },
+  {
+    name: "SearXNG : la navigation ne refuse plus le SearXNG du déploiement",
     file: CLIENT,
     edits: one(
-      "    if (await internalNameRefused(botId, verdict.url)) {\n      throw new NavigationRefusedError(INTERNAL_NAME_REFUSAL);\n    }\n",
-      "",
+      "throw new NavigationRefusedError(SEARCH_SERVICE_REFUSAL);",
+      "void SEARCH_SERVICE_REFUSAL;",
+    ),
+  },
+  {
+    name: "garde : la navigation n'applique plus le refus des noms internes",
+    file: CLIENT,
+    edits: one(
+      "throw new NavigationRefusedError(INTERNAL_NAME_REFUSAL);",
+      "void INTERNAL_NAME_REFUSAL;",
     ),
   },
   {
     name: "garde : « tout autoriser » laisse passer un nom interne",
     file: CLIENT,
-    edits: one(POLICY_VERDICT, "return !policy;"),
+    edits: one(
+      'if (!policy || policy.mode === "allow_all") return true;',
+      "if (!policy) return true;",
+    ),
   },
   {
-    name: "garde : une liste d'autorisation ne laisse plus rien passer",
+    name: "garde : le mode seul ouvre un nom interne (règle de plage, deny_all, nom non listé)",
     file: CLIENT,
-    edits: one(POLICY_VERDICT, "return true;"),
+    edits: one(DOMAIN_VERDICT, "return false;"),
   },
   {
-    name: "garde : `allowlist_only` n'est plus une politique restrictive",
+    name: "garde : une règle de domaine n'ouvre plus rien",
     file: CLIENT,
-    edits: withoutMode("allowlist_only"),
+    edits: one(DOMAIN_VERDICT, "return true;"),
   },
   {
-    name: "garde : `defaults_plus_allowlist` n'est plus une politique restrictive",
+    name: "garde : le port n'est plus celui de l'adresse",
     file: CLIENT,
-    edits: withoutMode("defaults_plus_allowlist"),
+    edits: one(
+      "const port = address.port\n      ? Number(address.port)",
+      "const port = address.port\n      ? 8080",
+    ),
   },
   {
-    name: "garde : `deny_all` n'est plus une politique restrictive",
+    name: "garde : le port par défaut de https est celui de http",
     file: CLIENT,
-    edits: withoutMode("deny_all"),
+    edits: one(
+      'address.protocol === "https:"\n        ? 443',
+      'address.protocol === "https:"\n        ? 80',
+    ),
   },
   {
     name: "garde : une politique illisible ouvre le nom interne",
@@ -165,6 +177,32 @@ const MUTANTS: Mutant[] = [
     edits: one(
       "    ...(options.networkPolicyFor\n      ? { networkPolicyFor: options.networkPolicyFor }\n      : {}),\n",
       "",
+    ),
+  },
+  {
+    name: "gateway : le SearXNG n'arrive plus au client",
+    file: GATEWAY,
+    edits: one(
+      "    ...(options.searchService ? { searchService: options.searchService } : {}),\n",
+      "",
+    ),
+  },
+  {
+    name: "branchement : tout poste reçoit la politique du navigateur de la personne",
+    file: WIRING,
+    edits: one("isPersonBrowserId(botId)\n", "true\n"),
+  },
+  {
+    name: "branchement : un collègue IA ne reçoit plus sa politique",
+    file: WIRING,
+    edits: one(": input.controls()?.policyForBot(botId),", ": undefined,"),
+  },
+  {
+    name: "branchement : le SearXNG du déploiement n'est plus donné",
+    file: WIRING,
+    edits: one(
+      "searchService: () => searxngEndpoint(input.environment ?? process.env),",
+      "searchService: () => null,",
     ),
   },
 ];

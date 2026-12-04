@@ -1,7 +1,8 @@
 import type { HandoffRequest } from "@openbot/shared/computer-control";
+import { egressDecision } from "../../../agent-computer/src/egress";
 import type { EgressPolicy } from "./policy-network";
 import type { NavigateResult } from "./schema";
-import { checkNavigationTarget, isInternalName } from "./target";
+import { checkNavigationTarget, isInternalName, isServiceHost } from "./target";
 
 /** The computer did not accept or answer a request. */
 export class ComputerUnavailableError extends Error {
@@ -186,28 +187,34 @@ export type ComputerTransportOptions = {
   /**
    * Escouade : la politique réseau effective d'un collègue IA, celle que son poste reçoit (#63).
    *
-   * Un nom interne (`isInternalName` : un seul mot, `.local`, `.internal`, `.lan`, `.home.arpa`) n'est
-   * ouvert à sa navigation que si cette politique restreint les destinations (liste d'autorisation,
-   * ou tout refusé) : là, seul ce qu'un administrateur a nommé passe, et le contrôle de
-   * `admin/controls.ts` comme le filtre du poste refusent le reste. Sous « tout autoriser », le défaut,
-   * le nom est refusé. Absente, sans réponse ou en erreur, la politique compte comme « tout
-   * autoriser » : le refus est le côté sûr.
+   * Un nom interne écrit tel quel (`isInternalName` : un seul mot, `.local`, `.svc`, `.internal`,
+   * `.lan`, `.home.arpa`, `.localdomain`) n'est ouvert à sa navigation que si une règle de domaine de
+   * cette politique le couvre, sur ce port (`erp.internal 8080` : l'usage prévu d'une organisation
+   * qui ouvre un site interne à ses collègues IA). Sans résolution : une règle de plage
+   * (`10.0.0.0/8`) n'ouvre aucun nom, `deny_all` et « tout autoriser » non plus. Absente, sans réponse
+   * ou en erreur, la politique n'ouvre rien : le refus est le côté sûr.
    */
   networkPolicyFor?: (
     botId: string,
   ) => Promise<EgressPolicy | undefined> | EgressPolicy | undefined;
+  /**
+   * Escouade : l'adresse du SearXNG du déploiement (`SEARXNG_URL`), relue à chaque navigation, ou rien
+   * (#41, #63). Son nom, et les noms en dessous, sont toujours refusés à un collègue IA, quelle que
+   * soit sa politique et même sur un poste de développement, comme les métadonnées du nuage : il
+   * cherche par l'outil `web_search`, qui désarme la syntaxe de SearXNG et tient le budget, jamais en
+   * ouvrant SearXNG lui-même. La barre d'adresse de la personne n'est pas concernée : elle ne passe
+   * pas par ce client.
+   */
+  searchService?: () => string | null | undefined;
 };
-
-/** Escouade : les modes où seul ce qu'un administrateur a nommé sort du poste (#63). */
-const RESTRICTING_MODES: ReadonlySet<EgressPolicy["mode"]> = new Set([
-  "allowlist_only",
-  "defaults_plus_allowlist",
-  "deny_all",
-]);
 
 /** Escouade : le refus d'un nom interne, dit à la personne et au collègue IA (#63). */
 export const INTERNAL_NAME_REFUSAL =
   "That name is inside OpenBot's own network, so the Bot can't open it. An admin can open it to Bots by listing it in a network allowlist.";
+
+/** Escouade : le refus du SearXNG du déploiement, dit à la personne et au collègue IA (#63). */
+export const SEARCH_SERVICE_REFUSAL =
+  "That address is this deployment's own search service. Bots search with their search tool and never open it.";
 
 /**
  * Which computer a request goes to, and the token that computer takes.
@@ -302,15 +309,16 @@ export function createComputerTransport(
   const defaultTimeoutMs = options.timeoutMs ?? 45_000;
 
   /**
-   * Escouade : vrai quand l'adresse est un nom interne que la politique réseau du collègue IA ne
-   * restreint pas (#63). Voir `networkPolicyFor`.
+   * Escouade : vrai quand l'adresse est un nom interne qu'aucune règle de domaine de la politique
+   * réseau du collègue IA ne couvre (#63). Voir `networkPolicyFor`.
    */
   async function internalNameRefused(
     botId: SeatAddress,
     url: string,
   ): Promise<boolean> {
     if (options.allowPrivateHosts) return false;
-    if (!isInternalName(new URL(url).hostname)) return false;
+    const address = new URL(url);
+    if (!isInternalName(address.hostname)) return false;
     const id = typeof botId === "string" ? botId : botId.botId;
     let policy: EgressPolicy | undefined;
     try {
@@ -318,7 +326,15 @@ export function createComputerTransport(
     } catch {
       policy = undefined;
     }
-    return !(policy && RESTRICTING_MODES.has(policy.mode));
+    if (!policy || policy.mode === "allow_all") return true;
+    // Sans adresses résolues, seule une règle de domaine peut admettre un nom : une règle de plage
+    // ne s'applique qu'à une adresse. `egressDecision` met le nom en forme (casse, point final).
+    const port = address.port
+      ? Number(address.port)
+      : address.protocol === "https:"
+        ? 443
+        : 80;
+    return !egressDecision(policy, address.hostname, port).allowed;
   }
 
   async function request(
@@ -480,6 +496,11 @@ export function createComputerTransport(
     });
     if (!verdict.allowed) {
       throw new NavigationRefusedError(verdict.reason);
+    }
+    if (
+      isServiceHost(new URL(verdict.url).hostname, options.searchService?.())
+    ) {
+      throw new NavigationRefusedError(SEARCH_SERVICE_REFUSAL);
     }
     if (await internalNameRefused(botId, verdict.url)) {
       throw new NavigationRefusedError(INTERNAL_NAME_REFUSAL);

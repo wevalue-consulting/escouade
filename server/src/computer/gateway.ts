@@ -161,6 +161,8 @@ export type ComputerGatewayOptions = {
    * `networkPolicyFor` dans client.ts. Absente, un nom interne est toujours refusé.
    */
   networkPolicyFor?: ComputerTransportOptions["networkPolicyFor"];
+  /** Escouade : le SearXNG du déploiement, qu'un collègue IA n'ouvre jamais (#63). Voir client.ts. */
+  searchService?: ComputerTransportOptions["searchService"];
   /**
    * The deployment's `COMPUTER_TOKEN`. What a call carries is the token of the computer it goes to,
    * which on a computer of one person's own is derived from this rather than this (computer-token.ts).
@@ -397,6 +399,7 @@ export function createComputerGateway(
     ...(options.networkPolicyFor
       ? { networkPolicyFor: options.networkPolicyFor }
       : {}),
+    ...(options.searchService ? { searchService: options.searchService } : {}),
   });
   /**
    * Where the snapshot a ref is resolved against lives.

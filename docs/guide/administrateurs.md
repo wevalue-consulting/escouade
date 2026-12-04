@@ -392,11 +392,12 @@ la personne elle-même. Sans
 
 La barre d'adresse de l'écran **Navigateur** cherche aussi dans ce SearXNG ; celle du navigateur d'un
 collègue IA, quand vous en prenez la main, cherche sur Qwant, car SearXNG n'est servi qu'à la
-barre de chaque personne. Un collègue IA ne l'ouvre pas non plus en tapant son adresse ou en suivant
-un lien : sa navigation refuse les noms du réseau interne (voir « Ordinateur des collègues IA »). Une
-page publique qui renverrait vers SearXNG reste possible sous la politique réseau par défaut : avant de
-poser `SEARXNG_URL`, donnez aux collègues IA une politique réseau d'organisation en liste
-d'autorisation qui n'admet pas le réseau de SearXNG. Détail, ce qui part et les réglages attendus de l'instance (dont le
+barre de chaque personne. La navigation d'un collègue IA (adresse tapée ou lien suivi) refuse
+toujours ce SearXNG, quelle que soit sa politique réseau. D'autres chemins y mènent encore sous la
+politique par défaut : un nom public qui pointe vers son adresse, une redirection ou un formulaire
+d'une page, le terminal (voir « Ordinateur des collègues IA »). Avant de poser `SEARXNG_URL`, donnez
+aux collègues IA une politique réseau d'organisation en liste d'autorisation qui n'admet pas le
+réseau de SearXNG, et coupez-leur le terminal ou sortez leur ordinateur du réseau de SearXNG. Détail, ce qui part et les réglages attendus de l'instance (dont le
 journal d'accès coupé) : [Recherche sur le web public](../web-research.md).
 
 ## Ordinateur des collègues IA
@@ -416,14 +417,23 @@ Ce n'est pas une frontière de sécurité : une commande lancée dans le termina
 dossiers. Pour séparer vraiment les personnes, donnez-leur un ordinateur chacune (superviseur).
 
 **Noms du réseau interne.** La navigation d'un collègue IA (adresse tapée ou lien suivi) refuse,
-avant de rien envoyer à son ordinateur, les adresses privées et les noms du réseau interne : un nom
-d'un seul mot, comme un service Docker Compose (`http://searxng:8080`), et les noms en `.local`
-(dont `*.svc.cluster.local`), `.internal`, `.lan` et `.home.arpa`. Pour qu'un collègue IA lise un site
-interne nommé ainsi (`erp.internal`), passez sa politique réseau en liste d'autorisation et nommez-y ce
-site : seuls les noms listés passent alors. Sous « Autoriser tout accès au réseau », ces noms restent
-refusés. Ce contrôle ne voit que ce que le collègue IA ouvre lui-même : une redirection ou une image
-d'une page publique vers le réseau interne n'est retenue que par la politique réseau de son
-ordinateur.
+avant de rien envoyer à son ordinateur, les adresses privées écrites en chiffres et les noms du réseau
+interne écrits tels quels : un nom d'un seul mot, comme un service Docker Compose
+(`http://searxng:8080`), et les noms en `.local` (dont `*.svc.cluster.local`), `.svc`, `.internal`,
+`.lan`, `.home.arpa` et `.localdomain`. Le SearXNG du déploiement est refusé dans tous les cas. Pour
+qu'un collègue IA lise un site interne nommé ainsi (`erp.internal`), passez sa politique réseau en
+liste d'autorisation et ajoutez-y une règle de domaine pour ce site, avec son port : un nom interne ne
+passe que si une règle de domaine le couvre. Une règle de plage (`10.0.0.0/8`) n'ouvre aucun nom, et
+sous « Autoriser tout accès au réseau » ces noms restent refusés.
+
+Ce contrôle juge l'adresse écrite, sans résolution DNS, et seulement ce que le collègue IA ouvre
+lui-même. Sous « Autoriser tout accès au réseau », l'ordinateur ne refuse ensuite que les métadonnées
+du nuage, et restent possibles : un nom public qui pointe vers une adresse privée (`*.nip.io`, *DNS
+rebinding*) ; ce qu'une page charge ou fait d'elle-même (redirection, image, script) ; les
+formulaires, boutons et saisies ; le terminal. Une politique en liste d'autorisation ferme le
+navigateur et les commandes qui passent par le proxy de l'ordinateur, pas une connexion directe du
+terminal (`curl --noproxy '*'`) : pour celle-ci, isolez l'ordinateur du réseau interne ou retirez le
+terminal (règle d'action `deny: intent == "run_command"`).
 
 Une instance déjà utilisée en équipe avec cette image garde ses anciens fichiers à la racine de
 `/workspace`, que les collègues IA ne voient plus une fois les dossiers séparés. Déplacez-les dans le

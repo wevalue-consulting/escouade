@@ -74,11 +74,20 @@ function isLocalhostName(hostname: string): boolean {
 
 /**
  * Escouade : les suffixes réservés à un réseau privé. `.local` est le mDNS (et couvre
- * `*.svc.cluster.local`, les services de Kubernetes), `.internal` et `.home.arpa` sont réservés à cet
- * usage, `.lan` est celui des box et des réseaux d'entreprise. La même liste que le classement des
- * adresses de `config.ts` (« A name rather than an address ») : les deux vont ensemble.
+ * `*.svc.cluster.local`, les services de Kubernetes), `.svc` leur forme courte
+ * (`searxng.escouade.svc`, résolue par les domaines de recherche du cluster), `.internal` et
+ * `.home.arpa` sont réservés à cet usage, `.lan` est celui des box et des réseaux d'entreprise,
+ * `.localdomain` celui des systèmes qui nomment la machine. La liste du classement des adresses de
+ * `config.ts` (« A name rather than an address »), plus `.svc` et `.localdomain`.
  */
-const INTERNAL_NAME_SUFFIXES = [".local", ".internal", ".lan", ".home.arpa"];
+const INTERNAL_NAME_SUFFIXES = [
+  ".local",
+  ".svc",
+  ".internal",
+  ".lan",
+  ".home.arpa",
+  ".localdomain",
+];
 
 /**
  * Escouade : un nom qui ne désigne qu'un service du réseau interne (#63).
@@ -98,6 +107,26 @@ export function isInternalName(hostname: string): boolean {
   if (name.includes(":")) return false;
   if (name.split(".").filter(Boolean).length < 2) return true;
   return INTERNAL_NAME_SUFFIXES.some((suffix) => name.endsWith(suffix));
+}
+
+/**
+ * Escouade : vrai quand `hostname` est le nom (ou l'adresse) du service à l'adresse `serviceUrl`, ou un
+ * nom en dessous, sur tout port (#63). Pour le SearXNG du déploiement, qu'aucun collègue IA n'ouvre.
+ * Les deux côtés sont mis sous la même forme canonique, point final et écritures IPv6 compris.
+ */
+export function isServiceHost(
+  hostname: string,
+  serviceUrl: string | null | undefined,
+): boolean {
+  if (!serviceUrl) return false;
+  let service: string;
+  try {
+    service = canonicalHostname(new URL(serviceUrl).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+  const name = canonicalHostname(hostname.toLowerCase());
+  return name === service || name.endsWith(`.${service}`);
 }
 
 export type TargetVerdict =

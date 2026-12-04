@@ -9,23 +9,29 @@
  * (« tout autoriser »), rien d'autre ne le retenait : le collègue IA ouvrait SearXNG lui-même, hors du
  * budget et de la syntaxe désarmée de l'outil de recherche.
  *
- * Ce qui est tenu ici :
- * - un nom interne (un seul mot, même avec un point au bout ou devant ; `.local`, `.internal`,
- *   `.lan`, `.home.arpa`) est refusé avant que rien ne parte vers le poste, sous « tout autoriser »,
- *   sans politique connue, ou quand la lecture de la politique échoue ;
- * - il passe quand la politique du collègue IA restreint ses destinations : un administrateur qui
- *   liste `erp.internal` pour ses collègues IA l'a voulu, et la politique refuse le reste ;
- * - l'option des postes de développement (`allowPrivateHosts`) le laisse passer, jamais les
- *   métadonnées du nuage ;
- * - un lien suivi est jugé comme une adresse tapée.
+ * Ce qui est tenu ici (décision de Félix, 2026-12-04, options b et c de la revue de la PR #107) :
+ * - un nom interne écrit tel quel (un seul mot, même avec un point au bout ou devant ; `.local`,
+ *   `.svc`, `.internal`, `.lan`, `.home.arpa`, `.localdomain`) est refusé avant que rien ne parte vers
+ *   le poste, sous « tout autoriser », sous `deny_all`, sans politique connue, quand la lecture de la
+ *   politique échoue, ou quand seule une règle de plage (`10.0.0.0/8`) pourrait le couvrir ;
+ * - il ne passe que si une règle de domaine de la politique du collègue IA le couvre, sur ce port :
+ *   un administrateur qui liste `erp.internal 8080` pour ses collègues IA l'a voulu ;
+ * - le SearXNG du déploiement est toujours refusé à un collègue IA, quelle que soit sa politique et
+ *   même sur un poste de développement ;
+ * - l'option des postes de développement (`allowPrivateHosts`) laisse passer un autre nom interne,
+ *   jamais les métadonnées du nuage ;
+ * - un lien suivi est jugé comme une adresse tapée ;
+ * - le branchement de `index.ts` (`computerNavigationOptions`) donne à chaque poste sa politique.
  */
 import { describe, expect, test } from "bun:test";
 import type { AuditStore } from "../src/audit";
+import { computerNavigationOptions } from "../src/computer/bot-navigation";
 import {
   type ComputerTransportOptions,
   createComputerTransport,
   INTERNAL_NAME_REFUSAL,
   NavigationRefusedError,
+  SEARCH_SERVICE_REFUSAL,
   type SeatAddress,
 } from "../src/computer/client";
 import { botSeat } from "../src/computer/computer-key";
@@ -33,7 +39,7 @@ import { createComputerGateway } from "../src/computer/gateway";
 import type { EgressPolicy } from "../src/computer/policy-network";
 import type { ComputerProvider } from "../src/computer/provider";
 import type { SnapshotResult } from "../src/computer/schema";
-import { isInternalName } from "../src/computer/target";
+import { isInternalName, isServiceHost } from "../src/computer/target";
 
 const COMPUTER = "http://agent-computer:4100";
 
@@ -47,11 +53,13 @@ const ERP_LISTED: EgressPolicy = {
 function navigation(
   policyFor?: ComputerTransportOptions["networkPolicyFor"],
   allowPrivateHosts = false,
+  searchService?: ComputerTransportOptions["searchService"],
 ) {
   const sent: string[] = [];
   const transport = createComputerTransport({
     allowPrivateHosts,
     ...(policyFor ? { networkPolicyFor: policyFor } : {}),
+    ...(searchService ? { searchService } : {}),
     fetchImpl: (async (_url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as { url: string };
       sent.push(body.url);
@@ -73,6 +81,8 @@ const INTERNAL = [
   "http://.searxng:8080/",
   "http://searxng..:8080/",
   "http://searxng.escouade.svc.cluster.local:8080/",
+  "http://searxng.escouade.svc:8080/",
+  "http://machine.localdomain/",
   "http://erp.internal:8080/invoices",
   "http://erp.internal.:8080/invoices",
   "http://nas.lan/",
@@ -89,6 +99,8 @@ describe("isInternalName", () => {
       ".searxng",
       "agent-computer",
       "x.svc.cluster.local",
+      "searxng.escouade.svc",
+      "machine.localdomain",
       "erp.internal",
       "erp.internal.",
       "nas.lan",
@@ -158,20 +170,74 @@ describe("la navigation d'un collègue IA vers un nom interne", () => {
     }
   });
 
-  test("passe quand la politique du collègue IA ne laisse sortir que ce qu'un administrateur a nommé", async () => {
-    for (const policy of [
-      ERP_LISTED,
-      { ...ERP_LISTED, mode: "defaults_plus_allowlist" as const },
-      { mode: "deny_all" as const, rules: [] },
-    ]) {
+  test("passe seulement quand une règle de domaine de sa politique le couvre, sur ce port", async () => {
+    const opened: Array<[EgressPolicy, string]> = [
+      [ERP_LISTED, "http://erp.internal:8080/invoices"],
+      [
+        { ...ERP_LISTED, mode: "defaults_plus_allowlist" },
+        "http://erp.internal:8080/invoices",
+      ],
+      // Une règle couvre les noms en dessous.
+      [
+        {
+          mode: "allowlist_only",
+          rules: [{ type: "domain", value: "intranet.lan" }],
+        },
+        "http://wiki.intranet.lan/accueil",
+      ],
+      // Sans port écrit, celui du protocole.
+      [
+        {
+          mode: "allowlist_only",
+          rules: [{ type: "domain", value: "erp.internal", ports: "443" }],
+        },
+        "https://erp.internal/factures",
+      ],
+    ];
+    for (const [policy, url] of opened) {
       const bot = navigation(async () => policy);
-      await expect(
-        bot.navigate("http://erp.internal:8080/invoices"),
-      ).resolves.toMatchObject({ title: "Page" });
-      expect({ mode: policy.mode, sent: bot.sent }).toEqual({
-        mode: policy.mode,
-        sent: ["http://erp.internal:8080/invoices"],
-      });
+      await expect(bot.navigate(url)).resolves.toMatchObject({ title: "Page" });
+      expect({ url, sent: bot.sent }).toEqual({ url, sent: [url] });
+    }
+  });
+
+  test("reste refusé sous deny_all, avec une règle de plage, ou hors du port et du nom listés", async () => {
+    const refused: Array<[EgressPolicy, string]> = [
+      [{ mode: "deny_all", rules: [] }, "http://erp.internal:8080/invoices"],
+      // Une règle de plage privée ne s'applique qu'à une adresse : elle n'ouvre aucun nom.
+      [
+        {
+          mode: "allowlist_only",
+          rules: [
+            { type: "cidr", value: "10.0.0.0/8" },
+            { type: "cidr", value: "172.16.0.0/12" },
+          ],
+        },
+        "http://searxng:8080/search?q=x",
+      ],
+      [
+        {
+          mode: "allowlist_only",
+          rules: [{ type: "cidr", value: "10.0.0.0/8" }],
+        },
+        "http://erp.internal:8080/invoices",
+      ],
+      [ERP_LISTED, "http://erp.internal:9090/invoices"],
+      [ERP_LISTED, "http://erp.internal/invoices"],
+      [ERP_LISTED, "http://autre.internal:8080/"],
+      [ERP_LISTED, "http://postgres:5432/"],
+      [
+        {
+          mode: "allowlist_only",
+          rules: [{ type: "domain", value: "erp.internal", ports: "443" }],
+        },
+        "http://erp.internal/factures",
+      ],
+    ];
+    for (const [policy, url] of refused) {
+      const bot = navigation(async () => policy);
+      await expect(bot.navigate(url)).rejects.toThrow(INTERNAL_NAME_REFUSAL);
+      expect({ url, sent: bot.sent }).toEqual({ url, sent: [] });
     }
   });
 
@@ -216,6 +282,177 @@ describe("la navigation d'un collègue IA vers un nom interne", () => {
   });
 });
 
+describe("les écritures qui ramènent à une adresse interne", () => {
+  test("sont refusées comme l'adresse qu'elles désignent, avant que rien ne parte", async () => {
+    const bot = navigation(() => ALLOW_ALL);
+    for (const url of [
+      // 127.0.0.1 en décimal, et en hexadécimal court : l'analyseur d'adresses les remet en forme.
+      "http://2130706433/",
+      "http://0x7f.1/",
+      // 0.0.0.0.
+      "http://0/",
+      // L'identifiant ne change pas le nom.
+      "http://u:p@searxng:8080/",
+      // Une arobase pleine chasse n'est pas une arobase : l'adresse n'en est pas une.
+      "http://u:p\uff20searxng:8080/",
+      // Un point pleine chasse est un point, après IDNA.
+      "http://erp\uff0einternal/",
+    ]) {
+      const error = await bot.navigate(url).then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+      expect({ url, refused: error instanceof NavigationRefusedError }).toEqual(
+        { url, refused: true },
+      );
+    }
+    expect(bot.sent).toEqual([]);
+  });
+});
+
+describe("le SearXNG du déploiement", () => {
+  const SEARXNG = "http://searxng:8080/search";
+  const EVERYTHING_LISTED: EgressPolicy = {
+    mode: "allowlist_only",
+    rules: [
+      { type: "domain", value: "searxng" },
+      { type: "domain", value: "10.0.0.5" },
+    ],
+  };
+
+  test("est refusé à un collègue IA même quand sa politique le nomme, et même sur un poste de développement", async () => {
+    for (const [policy, allowPrivateHosts] of [
+      [EVERYTHING_LISTED, false],
+      [ALLOW_ALL, true],
+      [EVERYTHING_LISTED, true],
+    ] as const) {
+      const bot = navigation(
+        () => policy,
+        allowPrivateHosts,
+        () => SEARXNG,
+      );
+      for (const url of [
+        "http://searxng:8080/search?q=!go%20x",
+        "http://SEARXNG.:8080/",
+        "http://searxng:9999/",
+        "https://searxng/",
+        "http://www.searxng:8080/",
+        "http://u:p@searxng:8080/",
+      ]) {
+        await expect(bot.navigate(url)).rejects.toThrow(SEARCH_SERVICE_REFUSAL);
+      }
+      expect({
+        policy: policy.mode,
+        allowPrivateHosts,
+        sent: bot.sent,
+      }).toEqual({
+        policy: policy.mode,
+        allowPrivateHosts,
+        sent: [],
+      });
+    }
+  });
+
+  test("écrit par son adresse, il est refusé sous toutes ses écritures", async () => {
+    const bot = navigation(
+      () => ALLOW_ALL,
+      true,
+      () => "http://10.0.0.5:8080/search",
+    );
+    for (const url of [
+      "http://10.0.0.5:8080/search?q=x",
+      "http://[::ffff:10.0.0.5]:8080/",
+      "http://167772165:8080/",
+    ])
+      await expect(bot.navigate(url)).rejects.toThrow(SEARCH_SERVICE_REFUSAL);
+    expect(bot.sent).toEqual([]);
+  });
+
+  test("sans SEARXNG_URL, ou pour un autre nom, rien de plus n'est refusé", async () => {
+    const without = navigation(
+      () => ALLOW_ALL,
+      true,
+      () => null,
+    );
+    await expect(
+      without.navigate("http://searxng:8080/"),
+    ).resolves.toMatchObject({ title: "Page" });
+    const other = navigation(
+      () => ALLOW_ALL,
+      true,
+      () => SEARXNG,
+    );
+    for (const url of [
+      "http://notsearxng:8080/",
+      "http://searxng.example.com/",
+      "https://www.service-public.fr/",
+    ])
+      await expect(other.navigate(url)).resolves.toMatchObject({
+        title: "Page",
+      });
+    expect(isServiceHost("searxng", "pas une adresse")).toBe(false);
+  });
+});
+
+describe("computerNavigationOptions, le branchement de index.ts", () => {
+  const PERSON_POLICY: EgressPolicy = {
+    mode: "allowlist_only",
+    rules: [{ type: "domain", value: "searxng", ports: "8080" }],
+  };
+  const PERSON = `person-${"a".repeat(32)}`;
+
+  test("donne à un collègue IA sa propre politique, et au navigateur d'une personne la sienne", async () => {
+    const asked: string[] = [];
+    const options = computerNavigationOptions({
+      personBrowserPolicy: PERSON_POLICY,
+      controls: () => ({
+        policyForBot: async (botId) => {
+          asked.push(botId);
+          return ALLOW_ALL;
+        },
+      }),
+      environment: {},
+    });
+    expect(await options.networkPolicyFor("bot-1")).toEqual(ALLOW_ALL);
+    expect(await options.networkPolicyFor(PERSON)).toEqual(PERSON_POLICY);
+    expect(asked).toEqual(["bot-1"]);
+  });
+
+  test("sans contrôles d'entreprise, un collègue IA n'a pas de politique, et un nom interne est refusé", async () => {
+    const options = computerNavigationOptions({
+      personBrowserPolicy: PERSON_POLICY,
+      controls: () => undefined,
+      environment: {},
+    });
+    expect(await options.networkPolicyFor("bot-1")).toBeUndefined();
+    const bot = navigation(options.networkPolicyFor);
+    await expect(bot.navigate("http://erp.internal:8080/")).rejects.toThrow(
+      INTERNAL_NAME_REFUSAL,
+    );
+  });
+
+  test("lit SEARXNG_URL à chaque appel, et la navigation d'un collègue IA refuse ce SearXNG", async () => {
+    const environment: Record<string, string | undefined> = {};
+    const options = computerNavigationOptions({
+      personBrowserPolicy: PERSON_POLICY,
+      controls: () => ({ policyForBot: async () => ALLOW_ALL }),
+      environment,
+    });
+    expect(options.searchService()).toBeNull();
+    environment.SEARXNG_URL = "http://searxng:8080";
+    expect(options.searchService()).toBe("http://searxng:8080/search");
+    const bot = navigation(
+      options.networkPolicyFor,
+      true,
+      options.searchService,
+    );
+    await expect(
+      bot.navigate("http://searxng:8080/search?q=!go"),
+    ).rejects.toThrow(SEARCH_SERVICE_REFUSAL);
+    expect(bot.sent).toEqual([]);
+  });
+});
+
 describe("un lien suivi par un collègue IA vers un nom interne", () => {
   const PAGE = "https://www.exemple.test/veille";
   const SNAPSHOT: SnapshotResult = {
@@ -240,7 +477,10 @@ describe("un lien suivi par un collègue IA vers un nom interne", () => {
   };
 
   /** Un gateway dont la politique réseau des collègues IA est `policy`, et ce qui atteint le poste. */
-  function gatewayUnder(policy: EgressPolicy) {
+  function gatewayUnder(
+    policy: EgressPolicy,
+    searchService?: () => string | null,
+  ) {
     const reached: { path: string; url?: string }[] = [];
     const provider: ComputerProvider = {
       name: "test",
@@ -258,6 +498,7 @@ describe("un lien suivi par un collègue IA vers un nom interne", () => {
       policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
       approvalGate: async () => undefined,
       networkPolicyFor: () => policy,
+      ...(searchService ? { searchService } : {}),
       fetchImpl: (async (url: string, init?: RequestInit) => {
         const path = new URL(url).pathname;
         if (path === "/snapshot") return Response.json(SNAPSHOT);
@@ -287,6 +528,18 @@ describe("un lien suivi par un collègue IA vers un nom interne", () => {
   test("est refusé comme l'adresse tapée, sans que le poste ne l'ouvre", async () => {
     const { click, reached } = gatewayUnder(ALLOW_ALL);
     await expect(click("e1")).rejects.toThrow(INTERNAL_NAME_REFUSAL);
+    expect(reached).toEqual([]);
+  });
+
+  test("vers le SearXNG du déploiement, est refusé même quand sa politique le nomme", async () => {
+    const { click, reached } = gatewayUnder(
+      {
+        mode: "allowlist_only",
+        rules: [{ type: "domain", value: "searxng", ports: "8080" }],
+      },
+      () => "http://searxng:8080/search",
+    );
+    await expect(click("e1")).rejects.toThrow(SEARCH_SERVICE_REFUSAL);
     expect(reached).toEqual([]);
   });
 

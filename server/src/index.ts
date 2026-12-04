@@ -5,7 +5,6 @@ import {
   IntelligenceAgentRunner,
 } from "@copilotkit/runtime/v2";
 import { computerGuidance } from "@openbot/shared/bot-prompt";
-import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
 import { workOwner } from "@openbot/shared/work-owner";
 import {
   createTurnRunner,
@@ -139,6 +138,7 @@ import { installChatCompletionsNormalizer } from "./chat-completions-content";
 import { headlessComponentCatalog } from "./components/headless";
 import { createSandboxedStore } from "./components/sandboxed";
 import { createComponentStore } from "./components/store";
+import { computerNavigationOptions } from "./computer/bot-navigation";
 import {
   botOwnership,
   createComputerSeatResolver,
@@ -706,6 +706,13 @@ const personBrowserPolicy = personBrowserEgressPolicy({
   // Escouade : la page de recherche que sa barre d'adresse ouvre, quand le déploiement a un SearXNG (#41).
   searchPage: searxngSearchPage(),
 });
+// Escouade : la politique réseau de chaque poste (la même pour la poussée et pour la navigation d'un collègue
+// IA, qui refuse un nom interne qu'aucune règle de domaine ne couvre) et le SearXNG qu'un collègue IA
+// n'ouvre jamais (#63). Voir computer/bot-navigation.ts.
+const computerNavigation = computerNavigationOptions({
+  personBrowserPolicy,
+  controls: enterpriseControls,
+});
 // Each computer is pushed its network policy on the way to the action that woke it, because a
 // computer refuses every connection until one arrives (see `withPolicyPushOnWake`). A person's own
 // browser is found where it runs (OPENBOT_BROWSER_URL, else the same provider) and pushed theirs.
@@ -717,10 +724,7 @@ const computerProvider = config.computer
         config.edition,
       ),
       {
-        policyForBot: (botId) =>
-          isPersonBrowserId(botId)
-            ? Promise.resolve(personBrowserPolicy)
-            : enterpriseControls()?.policyForBot(botId),
+        policyForBot: computerNavigation.networkPolicyFor,
         ...(config.computer.token ? { token: config.computer.token } : {}),
         ...(config.webBotAuth ? { webBotAuth: config.webBotAuth } : {}),
       },
@@ -1115,13 +1119,9 @@ const computerGateway = computerProvider
       // sentence on that button already promised.
       pageFrames: pageFrameStore,
       allowPrivateHosts: config.computer?.allowPrivateHosts,
-      // Escouade : la politique réseau de chaque collègue IA, celle que son poste reçoit, pour que sa
-      // navigation refuse un nom interne (`http://searxng:8080`) tant qu'aucune liste d'autorisation
-      // ne restreint ses destinations (#63).
-      networkPolicyFor: (botId) =>
-        isPersonBrowserId(botId)
-          ? personBrowserPolicy
-          : enterpriseControls()?.policyForBot(botId),
+      // Escouade : la navigation d'un collègue IA refuse un nom interne qu'aucune règle de domaine de sa
+      // politique ne couvre, et le SearXNG du déploiement toujours (#63).
+      ...computerNavigation,
       token: config.computer?.token,
     })
   : undefined;
