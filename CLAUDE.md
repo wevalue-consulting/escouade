@@ -86,14 +86,14 @@ gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVT
 
 `main` n'a aucune protection : le dépôt est privé, au plan gratuit, sans GitHub Team. Rien n'empêche techniquement une fusion. Les quatre règles qui suivent sont donc le seul verrou, et elles n'ont pas d'exception.
 
-1. **Jamais au rouge.** On ne fusionne qu'une PR verte sur son commit de tête : la commande ci-dessous donne `"fusion": "oui"`, c'est-à-dire `checks` supérieur à 0, `pas_verts` vide, et `contrôles` et `tests` en SUCCESS sur la tête. `tests` ne tourne pas à chaque push : on le lance avant de fusionner. Un check rouge, en attente ou absent, une CI qui ne tourne pas : on ne fusionne pas, la PR attend. Un échec « connu » ou « sans rapport » est rouge comme les autres.
+1. **Jamais au rouge.** On ne fusionne qu'une PR verte sur son commit de tête : la commande ci-dessous donne `"fusion": "oui"`, c'est-à-dire `checks` supérieur à 0, `pas_verts` vide, et `contrôles` et `tests` en SUCCESS sur la tête. La suite ne tourne pas à chaque push : `tests` reste rouge tant qu'on ne l'a pas lancée, avant de fusionner. Un check rouge, en attente ou absent, une CI qui ne tourne pas : on ne fusionne pas, la PR attend. Un échec « connu » ou « sans rapport » est rouge comme les autres.
 2. **Jamais `--auto`.** Ni `gh pr merge --auto`, ni `--admin`. Sans protection de branche, `--auto` fusionne tout de suite, que la CI ait tourné ou non.
 3. **Jamais de test mis de côté pour passer au vert** : ni `skip`, ni `todo`, ni quarantaine. On corrige le code ou le test.
 4. **Chacun fusionne ses propres PR**, en squash, et rien d'autre ne pousse sur `main`.
 
-À chaque push, seul `contrôles` tourne (5 minutes facturées). `tests` (19 minutes) tourne quand on pose l'étiquette `lancer-tests` sur la PR, sur le commit de fusion de la PR. Il apparaît dans `gh pr checks` sous le workflow « tests à la demande ». Aucun push ne le relance : un nouveau commit n'a pas de `tests` tant qu'on ne le redemande pas.
+À chaque push, `contrôles` tourne (5 à 6 minutes facturées). La suite de tests (17 à 19 minutes) ne tourne que quand on pose l'étiquette `lancer-tests` sur la PR, sur le commit de fusion de la PR. Son résultat apparaît dans `gh pr checks` sous le nom `tests` et le workflow « tests à la demande ». Partout ailleurs, ce `tests` est rouge exprès, en une minute environ : après un push, une ouverture, ou une autre étiquette posée après `lancer-tests`. Le verrou échoue ainsi fermé : l'interface de GitHub et une session qui garderait une ancienne commande de fusion voient rouge une tête que la suite n'a pas testée.
 
-Lancer `tests`, l'étiquette en dernier. Le résultat arrive au bout d'une vingtaine de minutes :
+Lancer `tests` quand `contrôles` est vert sur la tête, l'étiquette en dernier. Jamais par `gh pr create --label` : le `tests` rouge de l'ouverture peut annuler la suite. Le résultat arrive au bout d'une vingtaine de minutes :
 
 ```bash
 PR=<PR>
@@ -113,9 +113,9 @@ echo "$VERIF" | grep -q '"fusion":"oui"' && gh pr merge "$PR" --squash --delete-
 ```
 
 `gh pr checks` ne montre que les checks du commit de tête, et pour un même nom, workflow et événement, le plus récent seulement. D'où trois conséquences :
-- un `tests` vert sur un commit plus ancien ne compte pas ;
-- toute étiquette posée après `lancer-tests` produit un `tests` sauté, plus récent, qui cache le vert. La commande dit alors non, et on relance ;
-- le `tests` sauté du workflow CI ne compte pas. Un `tests` vert du workflow CI compte : sur une PR, il vient d'un passage d'avant #35, qui lançait la suite entière à chaque push, ou d'une PR qui change le `if` de ce job, ce que la revue de `zone-sensible` doit voir.
+- un `tests` vert sur un commit plus ancien ne compte pas : la nouvelle tête a son propre `tests`, rouge ;
+- toute étiquette posée après `lancer-tests` produit un `tests` rouge, plus récent, qui cache le vert. On relance ;
+- le `tests` du workflow CI est sauté sur une PR et ne compte pas. Un `tests` vert du workflow CI compte : sur une PR, il vient d'un passage d'avant la fusion de #36, quand la suite entière tournait à chaque push, ou d'une PR qui change le `if` de ce job, ce que la revue de `zone-sensible` doit voir.
 
 `--match-head-commit` ferme la fenêtre entre la vérification et la fusion : un push arrivé entre les deux fait refuser la fusion au lieu de fusionner une tête que personne n'a testée. Un passage lancé par `gh workflow run ci.yml --ref <branche>` n'apparaît pas dans `gh pr checks` et ne compte pas.
 

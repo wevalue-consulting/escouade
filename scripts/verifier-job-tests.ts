@@ -8,6 +8,12 @@
  * que rien ne le montre. Il compare aussi le `env` et le `defaults` de premier niveau des deux
  * fichiers, qui s'appliquent au job.
  *
+ * Il vérifie enfin que `tests-a-la-demande.yml` échoue fermé : le fichier se déclenche à chaque
+ * ouverture, push et réouverture de la PR, son job n'a pas de condition `if`, et sa première étape
+ * échoue quand la suite n'a pas été demandée par l'étiquette `lancer-tests`. Sans l'un des trois,
+ * une tête non testée aurait un `tests` sauté ou absent, que l'interface de GitHub et l'ancienne
+ * commande de fusion du CLAUDE.md comptent comme vert.
+ *
  * Lancé par `contrôles`, à la racine du dépôt : `bun scripts/verifier-job-tests.ts`.
  */
 import { readFileSync } from "node:fs";
@@ -19,6 +25,15 @@ const FICHIERS = [
 ] as const;
 
 type Lu = Record<string, unknown>;
+
+const DECLENCHEURS = ["opened", "synchronize", "reopened", "labeled"];
+const GARDE =
+  "github.event_name == 'pull_request' && !(github.event.action == 'labeled' && github.event.label.name == 'lancer-tests')";
+
+function erreur(message: string): never {
+  console.error(`::error::${message}`);
+  process.exit(1);
+}
 
 function lire(fichier: string): Lu {
   const workflow = parse(readFileSync(fichier, "utf8"));
@@ -43,6 +58,28 @@ function lire(fichier: string): Lu {
 }
 
 const [nuits, demande] = FICHIERS.map(lire) as [Lu, Lu];
+
+const aLaDemande = parse(readFileSync(FICHIERS[1], "utf8"));
+const types: unknown = aLaDemande?.on?.pull_request?.types;
+const manquants = DECLENCHEURS.filter(
+  (type) => !Array.isArray(types) || !types.includes(type),
+);
+if (manquants.length > 0) {
+  erreur(
+    `${FICHIERS[1]} ne se déclenche plus sur ${manquants.join(", ")} : une tête poussée sans la suite n'aurait pas de \`tests\` rouge.`,
+  );
+}
+if (aLaDemande.jobs.tests.if !== undefined) {
+  erreur(
+    `Le job \`tests\` de ${FICHIERS[1]} a une condition \`if\` : sauté, il passerait pour vert. C'est sa première étape qui doit échouer.`,
+  );
+}
+const premiere = aLaDemande.jobs.tests.steps?.[0];
+if (premiere?.if !== GARDE || !String(premiere?.run).includes("exit 1")) {
+  erreur(
+    `La première étape du job \`tests\` doit échouer (\`exit 1\`) sous la condition \`${GARDE}\`.`,
+  );
+}
 const cles = new Set([...Object.keys(nuits), ...Object.keys(demande)]);
 const differentes = [...cles].filter(
   (cle) => !Bun.deepEquals(nuits[cle], demande[cle], true),
