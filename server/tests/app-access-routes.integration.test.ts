@@ -32,6 +32,10 @@ import {
 import { setEdition } from "../src/edition";
 import type { AppAccess } from "../src/plugins/app-access";
 import type { BrokerApp } from "../src/plugins/broker";
+import {
+  GRIST_VARIABLES,
+  gristClosedForAdmin,
+} from "../src/plugins/grist-config";
 import type { AppAccessRequestRecord } from "../src/plugins/plugin-store/app-access";
 import { MAX_PENDING_REQUESTS } from "../src/plugins/route-groups/app-access";
 import { createPluginRoutes } from "../src/plugins/routes";
@@ -1017,6 +1021,74 @@ describe("answering a request", () => {
     expect(eventsOf("app_access.refused").at(-1)?.payload).toMatchObject({
       reason: "needs_admin_input",
     });
+  });
+
+  /*
+   * Escouade : Grist (#88) est réglé par la configuration du serveur, pas par un jeton posé sur sa
+   * page. Fermé, l'approbation d'une demande dit les variables à poser, et ce qui manque, que la
+   * ligne de Grist existe ou non : jamais « no token yet ».
+   */
+  test("Grist closed by the deployment's configuration: approving names the variables, not a token", async () => {
+    const [existing] = await database
+      .select({ id: mcpServers.id })
+      .from(mcpServers)
+      .where(eq(mcpServers.id, "grist"));
+    if (existing)
+      throw new Error("a grist row already exists in the test database");
+    const saved = GRIST_VARIABLES.map(
+      (name) => [name, process.env[name]] as const,
+    );
+    for (const name of GRIST_VARIABLES) delete process.env[name];
+    const closed = gristClosedForAdmin(
+      "LASUITE_GRIST_URL, LASUITE_GRIST_API_KEY et LASUITE_GRIST_ORG ne sont pas posées.",
+    );
+    const approve = (id: string) =>
+      appAs(admin, "admin").request(
+        `/api/plugins/access-requests/${id}/approve`,
+        { method: "POST" },
+      );
+    try {
+      const request = await file("grist");
+      expect(request.kind).toBe("enable");
+
+      // Sans ligne : rien à saisir sur la page, l'ajout est refusé, et rien n'est ajouté.
+      const absent = await approve(request.id);
+      expect(absent.status).toBe(400);
+      expect((await json<{ error: string }>(absent)).error).toBe(closed);
+      expect(
+        await database
+          .select({ id: mcpServers.id })
+          .from(mcpServers)
+          .where(eq(mcpServers.id, "grist")),
+      ).toEqual([]);
+
+      // Avec sa ligne, la configuration retirée depuis : la même phrase.
+      await database.insert(mcpServers).values({
+        id: "grist",
+        title: "Grist",
+        vendor: "La Suite numérique",
+        url: "https://grist.ailleurs.example/api",
+        provenance: "first-party",
+      });
+      const present = await approve(request.id);
+      expect(present.status).toBe(409);
+      const { error } = await json<{ error: string }>(present);
+      expect(error).toBe(closed);
+      expect(error).not.toContain("token");
+      const [row] = await database
+        .select({ status: appAccessRequests.status })
+        .from(appAccessRequests)
+        .where(eq(appAccessRequests.id, request.id));
+      expect(row?.status).toBe("pending");
+      expect(eventsOf("app_access.refused").at(-1)?.payload).toMatchObject({
+        reason: "token_missing",
+      });
+    } finally {
+      for (const [name, value] of saved)
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      await database.delete(mcpServers).where(eq(mcpServers.id, "grist"));
+    }
   });
 
   test("with no Composio key an enable request is refused with the setting to change", async () => {

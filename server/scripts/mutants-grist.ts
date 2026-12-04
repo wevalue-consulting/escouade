@@ -13,8 +13,8 @@
  *
  * Chaque mutant modifie une ligne de la règle, lance la suite qui doit la tenir, puis remet le fichier
  * tel qu'il était. Un mutant est tué quand la suite échoue. Le script sort en erreur si une suite
- * échoue sans mutant, ou si un mutant survit. Sans `TEST_DATABASE_URL`, les mutants que seule la
- * suite d'intégration voit sont annoncés non mesurés et le script sort en erreur.
+ * échoue sans mutant, ou si un mutant survit. Sans `TEST_DATABASE_URL`, les mutants que seules les
+ * suites d'intégration voient sont annoncés non mesurés et le script sort en erreur.
  *
  * Même forme que `mutants-lasuite.ts`. Une copie de travail aux fins de ligne CRLF (Windows,
  * `core.autocrlf`) est prise en compte : le texte à muter y est cherché avec les mêmes fins de ligne.
@@ -27,6 +27,8 @@ const SERVER = join(import.meta.dir, "..");
 const CONFIG_SUITE = "tests/grist-config.test.ts";
 const TRANSPORT_SUITE = "tests/grist.test.ts";
 const INTEGRATION = "tests/grist-connection.integration.test.ts";
+/** La route qui approuve une demande d'activation (`route-groups/app-access.ts`), sur une vraie base. */
+const ROUTE_SUITE = "tests/app-access-routes.integration.test.ts";
 
 type Mutant = {
   name: string;
@@ -214,6 +216,13 @@ const MUTANTS: Mutant[] = [
     from: "if (entry.host === null && entry.configuredBy === undefined)",
     to: "if (entry.host === null)",
     suite: CONFIG_SUITE,
+  },
+  {
+    name: "l'approbation d'une demande, Grist fermé, demande un jeton",
+    file: ROUTES,
+    from: "configurationRefusal(inspected.entry) ??",
+    to: "null ??",
+    suite: ROUTE_SUITE,
   },
 
   // Les outils : rangés, et les écritures soumises à chaque fois.
@@ -562,8 +571,9 @@ function runSuite(suite: string): boolean {
 }
 
 const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
+// Les suites d'intégration demandent une vraie base.
 const measured = MUTANTS.filter(
-  (mutant) => database || mutant.suite !== INTEGRATION,
+  (mutant) => database || !mutant.suite.endsWith(".integration.test.ts"),
 );
 for (const suite of new Set(measured.map((mutant) => mutant.suite))) {
   if (!runSuite(suite)) {
