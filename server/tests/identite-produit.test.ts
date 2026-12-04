@@ -16,6 +16,8 @@ import {
 } from "@openbot/shared/product-name";
 import { frameworkOf } from "../src/agents/framework";
 import { ManagedAgentUnavailableError } from "../src/agents/profile-store";
+import { SENTENCES as BOT_BROWSER_SENTENCES } from "../src/browser/bot-browser";
+import { SENTENCES as BROWSER_SENTENCES } from "../src/browser/routes";
 import { checkNavigationTarget } from "../src/computer/target";
 import {
   builtInAgentConfiguration,
@@ -182,6 +184,11 @@ describe("l'identité d'un collègue IA", () => {
       new MemoryUnavailableError().message,
       new ManagedAgentUnavailableError().message,
       noFolders(),
+      // Des accesseurs, dans un objet de module : une propriété simple y figerait le nom.
+      BROWSER_SENTENCES.notSetUp,
+      BROWSER_SENTENCES.clearedNotFinished,
+      BOT_BROWSER_SENTENCES.notSetUp,
+      BOT_BROWSER_SENTENCES.clearedNotFinished,
     );
     const failure = Object.assign(new Error("The app is busy"), {
       status: 503,

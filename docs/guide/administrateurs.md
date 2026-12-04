@@ -43,9 +43,12 @@ collègue IA, les erreurs affichées dans l'interface et l'inscription auprès d
 (`client_name`) le citent aussi.
 
 Un collègue IA créé avant la version qui a introduit ce nom (#24) avait reçu le sous-titre
-« Powered by OpenBot ». Au démarrage, ce sous-titre devient « Powered by » suivi du nom du produit,
-s'il est resté tel que le logiciel l'avait écrit. Un sous-titre que la personne a réécrit n'est pas
-touché. Rien ne change quand le produit s'appelle encore OpenBot.
+« Powered by OpenBot », ou « Everyday life. Powered by OpenBot. » pour le collègue IA de départ du
+paquet personnel. Au démarrage, ce sous-titre prend le nom du produit à la place d'OpenBot, s'il est
+resté tel que le logiciel l'avait écrit. Seuls changent les collègues IA qui tournent dans Escouade
+et que le paquet ne déclare pas : un collègue IA du paquet garde le sous-titre du paquet. Un
+sous-titre que la personne a réécrit n'est pas touché. Rien ne change quand le produit s'appelle
+encore OpenBot.
 
 Les messages Slack et Teams demandent à la personne d'écrire à « l'application » du produit.
 Donnez donc à l'application Slack d'OpenTag le même nom que `product_name`.

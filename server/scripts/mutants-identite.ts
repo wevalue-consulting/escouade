@@ -30,9 +30,10 @@ const OAUTH = "server/tests/plugin-oauth.test.ts";
 const HARNESSES = "shared/harnesses.test.ts";
 const APP_FRENCH = "app/tests/chemin-francais-24.test.tsx";
 const GUARD = "app/tests/interface-en-francais-imports.test.ts";
+const ATTACHMENTS = "server/tests/attachment-routes.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
-const NEEDS_DATABASE = new Set([TENANT]);
+const NEEDS_DATABASE = new Set([TENANT, ATTACHMENTS]);
 
 const PACKAGE = "server/src/tenant-package.ts";
 
@@ -55,6 +56,14 @@ const MUTANTS: Mutant[] = [
     file: PACKAGE,
     from: "  if (productName === OPENBOT_HARNESS_NAME) return [];",
     to: "  return [];",
+    suites: [TENANT],
+  },
+  {
+    name: "le paquet OpenBot a quand même des sous-titres à réécrire",
+    group: "#115",
+    file: PACKAGE,
+    from: "  if (productName === OPENBOT_HARNESS_NAME) return [];\n",
+    to: "",
     suites: [TENANT],
   },
   {
@@ -144,6 +153,36 @@ const MUTANTS: Mutant[] = [
     from: "        client_name: productName(),",
     to: '        client_name: "OpenBot",',
     suites: [OAUTH],
+  },
+  {
+    name: "une pièce jointe illisible dit OpenBot",
+    group: "#115",
+    file: "server/src/channels/attachments.ts",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    from: "isn't a file type ${productName()} can read",
+    to: "isn't a file type OpenBot can read",
+    suites: [ATTACHMENTS],
+  },
+  // #115 : un accesseur redevenu propriété lirait le nom à l'import.
+  {
+    name: "le navigateur de la personne fige le nom dans son refus",
+    group: "#115",
+    file: "server/src/browser/routes.ts",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    from: "  get notSetUp() {\n    return `Your browser can't open right now. Ask an admin to check ${productName()}'s setup.`;\n  },",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    to: "  notSetUp: `Your browser can't open right now. Ask an admin to check ${productName()}'s setup.`,",
+    suites: [IDENTITY],
+  },
+  {
+    name: "le navigateur d'un collègue IA fige le nom dans son refus",
+    group: "#115",
+    file: "server/src/browser/bot-browser.ts",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    from: "  get clearedNotFinished() {\n    return `The Bot's browser was cleared, but ${productName()} couldn't finish. Clear it again.`;\n  },",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    to: "  clearedNotFinished: `The Bot's browser was cleared, but ${productName()} couldn't finish. Clear it again.`,",
+    suites: [IDENTITY],
   },
   // #115 : les petits points de la revue de #113.
   {

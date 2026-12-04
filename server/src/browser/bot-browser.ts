@@ -70,8 +70,11 @@ import {
  * which revokes every connection and pushes the Bot its own policy. So the Bot never acts with the Recorder's way out.
  */
 
-/** What the person is told. Never a computer's setup sentence, and never "read the logs". */
-const SENTENCES = {
+/**
+ * What the person is told. Never a computer's setup sentence, and never "read the logs".
+ * Exportées pour `server/tests/identite-produit.test.ts` (#115).
+ */
+export const SENTENCES = {
   unreachable: "The Bot's browser could not be reached. Try again.",
   slow: "The Bot's browser is taking too long to answer. The page may still be loading.",
   // Escouade (#115) : un accesseur, pour lire le nom du produit à l'appel et non à l'import.

@@ -64,9 +64,11 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     personne ne change pas ;
   - les refus et erreurs d'outils que lit un collègue IA citent ce nom : navigation, application
     partagée, nouvel essai, pièce jointe, mémoire, dossiers. Les erreurs du serveur affichées dans
-    l'interface le citent aussi : connexion d'une application, navigateur, collègues IA. Il est
-    enfin le `client_name` déclaré à un fournisseur OAuth ;
-  - « Rechercher sur le web » et « Lire des pages web » sont en français dans l'interface ;
+    l'interface le citent aussi : connexion d'une application, navigateur, collègues IA. Celles qui
+    disaient « This OpenBot » disent « This deployment ». Le nom est enfin le `client_name` déclaré à
+    un fournisseur OAuth ;
+  - « Rechercher sur le web » et « Lire des pages web » sont en français dans la liste des outils
+    d'une application et dans l'avis sur les actions laissées de côté ;
   - le sous-titre dit « Fonctionne avec » partout, et non plus « Fourni par » dans le paquet
     `service-public`. Il suit aussi le renommage d'un framework.
 - **Navigateurs pris en charge** : Chrome et Edge 119, Firefox 121, Safari 17.4 au minimum (décision

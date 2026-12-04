@@ -34,6 +34,7 @@ import {
   expandEnvironment,
   type LoadedTenantPackage,
   loadTenantPackage,
+  subtitlesNamingFormerProduct,
   synchronizeTenantPackage,
   validateTenantPackage,
   validateThemeCss,
@@ -3121,15 +3122,19 @@ describe("le sous-titre écrit sous l'ancien nom du produit", () => {
     expect(await titleOf(written)).toBe("Powered by Brigade");
   });
 
-  test("ne change rien quand le paquet s'appelle encore OpenBot", async () => {
-    const written = await bot("built_in", "Powered by OpenBot", null);
-    const agent = packageAgent();
-    createdAgentIds.push(agent.id);
-    const row = await synchronizeTenantPackage(database, {
-      ...loadedPackage(agent),
-      productName: "OpenBot",
-    });
-    createdPackageIds.push(row.id);
-    expect(await titleOf(written)).toBe("Powered by OpenBot");
+  /*
+   * Quand le paquet s'appelle encore OpenBot, il n'y a rien à réécrire. En base, la réécriture
+   * changerait « Powered by OpenBot » en lui-même, ce qu'aucun test ne verrait : c'est donc la liste
+   * des sous-titres à réécrire qui est vérifiée.
+   */
+  test("ne réécrit rien quand le paquet s'appelle encore OpenBot", () => {
+    expect(subtitlesNamingFormerProduct("OpenBot")).toEqual([]);
+    expect(subtitlesNamingFormerProduct("Brigade")).toEqual([
+      ["Powered by OpenBot", "Powered by Brigade"],
+      [
+        "Everyday life. Powered by OpenBot.",
+        "Everyday life. Powered by Brigade.",
+      ],
+    ]);
   });
 });

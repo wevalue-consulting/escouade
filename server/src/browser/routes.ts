@@ -255,7 +255,8 @@ const DISCONNECT_TIMEOUT_MS = 5_000;
 const NARRATION_AHEAD_MS = 2 * 60_000;
 const NARRATION_BEHIND_MS = 10 * 60_000;
 
-const SENTENCES = {
+/** Ce que la personne lit. Exportées pour `server/tests/identite-produit.test.ts` (#115). */
+export const SENTENCES = {
   unavailable: "This deployment cannot open a browser for you.",
   // Escouade (#115) : un accesseur, pour lire le nom du produit à l'appel et non à l'import.
   get notSetUp() {
