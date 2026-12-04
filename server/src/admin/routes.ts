@@ -31,7 +31,7 @@ import {
 } from "./capabilities";
 import { ACTION_RECORD_RETENTION_DAYS, enterpriseControls } from "./controls";
 import { parseMetricsDays, proactiveMetrics } from "./proactive-metrics";
-import type { EnterpriseSettings } from "./settings-store";
+import { type EnterpriseSettings, fixedSettingKeys } from "./settings-store";
 
 /**
  * Strict readers for the two paged enterprise GETs, matching the shared `parsePageLimit`
@@ -206,6 +206,7 @@ export function createEnterpriseAdminRoutes(
         ),
       })),
       settings,
+      fixedSettings: fixedSettingKeys(),
       groups,
       network,
       defaultDestinations: DEFAULT_EGRESS_DESTINATIONS,
@@ -265,6 +266,18 @@ export function createEnterpriseAdminRoutes(
     const key = context.req.param("key") as keyof EnterpriseSettings;
     const schema = settingInputs[key];
     if (!schema) return context.json({ error: "Unknown setting." }, 400);
+    // Escouade (#29) : un réglage que la configuration fixe ne s'écrit pas d'ici, sinon l'écran
+    // montrerait une liste enregistrée que le serveur ne lit jamais.
+    if (fixedSettingKeys().includes(key))
+      return context.json(
+        {
+          error:
+            key === "modelAllowlist"
+              ? "La liste des modèles est fixée par la configuration du déploiement (MODEL_ALLOWLIST, ou le mode une personne, qui offre tous les modèles). Elle ne se modifie pas ici."
+              : "Ce réglage est fixé par la configuration du déploiement.",
+        },
+        409,
+      );
     const raw = (await context.req.json().catch(() => null)) as {
       value?: unknown;
     } | null;

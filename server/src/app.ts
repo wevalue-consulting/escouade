@@ -616,8 +616,9 @@ export function createApp(
             : config.selfHostBanner,
       /*
        * Whether this is somebody trying OpenBot on their own machine, not an organization's
-       * deployment. Onboarding reads it to explain where OpenBot can run, which only the person
-       * evaluating it needs and an organization's employees should never be pitched.
+       * deployment. The app reads it to offer signing out and to show the setup checklist
+       * (`app/src/lib/auth/sign-out-offered.ts`, `app/src/lib/setup/queries.ts`). Escouade : l'accueil
+       * ne le lit plus depuis le retrait de l'étape « Réserver une démonstration » (#25).
        *
        * Single-user mode, not a new switch: it is already true only with no identity provider and
        * no address anybody else can reach (see `singleUserAllowed` in config.ts), which is exactly
