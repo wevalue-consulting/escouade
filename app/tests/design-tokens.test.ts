@@ -463,7 +463,8 @@ describe("default look tokens", () => {
         .filter(([, text]) => /(^|[\s"'`])hover:underline\b/m.test(text))
         .map(([file]) => file);
       expect(found).toEqual([]);
-      // Les liens que la PR #103 a soulignés au repos.
+      // Les liens que la PR #103 a soulignés au repos. Celui de la page Montrer vers ce qu'ont appris
+      // les collègues IA est parti avec l'écran Apprentissage (#31).
       for (const [file, link] of [
         [
           "components/ui/button.tsx",
@@ -476,10 +477,6 @@ describe("default look tokens", () => {
         [
           "components/what-if/what-if-result.tsx",
           "text-link underline underline-offset-2",
-        ],
-        [
-          "components/browser/browser-page.tsx",
-          "text-muted-foreground text-sm underline underline-offset-4",
         ],
         [
           "components/routines/routines-app-hint.tsx",
