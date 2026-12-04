@@ -82,8 +82,6 @@ export type MemoryRecord = MemoryInput & {
   sourceLink: string | null;
   observedAt: Date | null;
   deletedAt: Date | null;
-  intelligenceMemoryId: string | null;
-  intelligenceDigest: string | null;
   createdAt: Date;
   updatedAt: Date;
 };

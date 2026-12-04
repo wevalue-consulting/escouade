@@ -17,7 +17,6 @@ import {
   browserTabsRequestSchema,
   type LauncherState,
 } from "@openbot/shared/openbot-browser";
-import type { RecordingRow } from "@openbot/shared/recorder-api";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -37,7 +36,6 @@ import {
 import { Toaster, toast } from "@/components/ui/toast";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import type { Recognition } from "@/lib/browser/narration";
-import { browserKeys } from "@/lib/browser/queries";
 import { PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 import { installChrome } from "./browser-narration.fixture";
@@ -93,10 +91,6 @@ let opening: Promise<void> | null = null;
 /** While set, reading the person's preferences waits for it; `preferencesFail` makes the read fail instead. */
 let preferencesHeld: Promise<void> | null = null;
 let preferencesFail = false;
-/** The recordings the list answers with, and a hold on the first answer, as a slow Intelligence makes one. */
-let recordingRows: RecordingRow[] = [];
-let recordingsHeld: Promise<void> | null = null;
-let recordingsAsked = 0;
 
 /** Escouade : this deployment's SearXNG page, as /api/me gives it; null where it has none (#41). */
 let searchPage: string | null = null;
@@ -191,11 +185,6 @@ async function server(path: string, init?: RequestInit): Promise<Response> {
         narration: narrationChoice,
       },
     });
-  }
-  if (path === "/api/recorder/recordings") {
-    recordingsAsked += 1;
-    await recordingsHeld;
-    return Response.json({ recordings: recordingRows, nextCursor: null });
   }
   if (path === browserApiPaths.state && method === "GET") {
     await stateHeld;
@@ -384,9 +373,6 @@ beforeEach(() => {
   preferencesHeld = null;
   preferencesFail = false;
   searchPage = null;
-  recordingRows = [];
-  recordingsHeld = null;
-  recordingsAsked = 0;
   state = nativeState();
   openAnswer = answerFor("native");
   // Past the introduction, as for anybody who has saved a recording: most tests start at naming the task.
@@ -408,14 +394,6 @@ afterEach(() => {
   globalThis.WebSocket = originalSocket;
   delete speechGlobals.SpeechRecognition;
   delete speechGlobals.webkitSpeechRecognition;
-});
-
-const recording = (title: string): RecordingRow => ({
-  id: title,
-  title,
-  recordedAt: "2026-11-02T14:30:00.000Z",
-  ended: "succeeded",
-  reason: null,
 });
 
 /** Drawn as the app draws it: strict mode, the app's one query client, a router, and its toasts. */
@@ -501,31 +479,6 @@ const narrationSwitch = (
   view: ReturnType<typeof draw>,
   user: ReturnType<typeof userEvent.setup>,
 ) => behindRecord(view, user, "switch", "Narration");
-
-test("your recordings show even when OpenBot can't run a browser", async () => {
-  state = { available: false, note: "No browser here." } as BrowserApiState;
-  recordingRows = [recording("Refund an order")];
-  const view = draw(<BrowserPage />);
-  expect(await view.findByText("No browser here.")).toBeTruthy();
-  expect(await view.findByText("Your recordings")).toBeTruthy();
-  expect(await view.findByText("Refund an order")).toBeTruthy();
-});
-
-test("your recordings show under a browser shown in the page", async () => {
-  state = screenState();
-  openAnswer = answerFor("screen");
-  recordingRows = [recording("Refund an order")];
-  const view = draw(<BrowserPage />);
-  expect(
-    await view.findByRole("heading", { name: "Teach a Bot" }),
-  ).toBeTruthy();
-  const recordings = await view.findByText("Your recordings");
-  // Its own scrolling strip in the room under the browser, so many rows never make the browser smaller.
-  expect(
-    recordings.closest('[data-slot="recordings-strip"]')?.className,
-  ).toContain("overflow-y-auto");
-  expect(await view.findByText("Refund an order")).toBeTruthy();
-});
 
 test("an empty tab shows a start page with one field to search or go to a site, which goes where the address bar would", async () => {
   state = {
@@ -617,110 +570,19 @@ test("Teach a Bot says what it is above the browser", async () => {
   expect(view.queryByRole("switch", { name: /automatically/i })).toBeNull();
 });
 
-test("under a browser shown in the page, no empty strip draws while the list loads", async () => {
+test("arriving from the Recorder's link opens no browser", async () => {
   state = screenState();
   openAnswer = answerFor("screen");
-  let release = () => {};
-  recordingsHeld = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const view = draw(<BrowserPage />);
-  expect(
-    await view.findByRole("heading", { name: "Teach a Bot" }),
-  ).toBeTruthy();
-  await waitFor(() => expect(recordingsAsked).toBeGreaterThan(0));
-  expect(
-    view.container.querySelector('[data-slot="recordings-strip"]'),
-  ).toBeNull();
-  release();
-  await view.findByText(/No recordings yet/);
-  expect(
-    view.container.querySelector('[data-slot="recordings-strip"]'),
-  ).not.toBeNull();
-});
-
-test("arriving from the Recorder's link shows the recordings and opens no browser", async () => {
-  state = screenState();
-  openAnswer = answerFor("screen");
-  recordingRows = [recording("Refund an order")];
   const view = draw(<BrowserPage />, "/?recordings=1");
-  expect(await view.findByText("Refund an order")).toBeTruthy();
+  expect(
+    await view.findByRole("button", { name: "Open browser" }),
+  ).toBeTruthy();
   expect(opens()).toBe(0);
   // The browser is one press away, not gone.
   await userEvent
     .setup({ document })
     .click(view.getByRole("button", { name: "Open browser" }));
   await waitFor(() => expect(opens()).toBe(1));
-});
-
-test("a recording that stops refreshes the list under the page", async () => {
-  state = nativeState();
-  state.recorder = {
-    connected: true,
-    phase: "recording",
-    actions: 3,
-    narration: "own",
-    title: "Refund an order",
-    recordingId: "rec-1",
-    startedAt: Date.now() - 5000,
-  } as BrowserApiState["recorder"];
-  const view = draw(<BrowserPage />);
-  await view.findByText(/No recordings yet/);
-  const before = recordingsAsked;
-  state = {
-    ...state,
-    recorder: { connected: true, phase: "idle", actions: 0, narration: "own" },
-  };
-  // As the page's own read does every second; asked at once here.
-  await queryClient.invalidateQueries({ queryKey: browserKeys.state });
-  await waitFor(() => expect(recordingsAsked).toBeGreaterThan(before));
-});
-
-test("a stopped recording the Recorder held lands later, and the list under the page shows it then", async () => {
-  // OpenBot Desktop, 2026-11-07: three held recordings reached the back end minutes after Stop, and the list showed
-  // none of them until the person left Teach a Bot and came back.
-  const held = {
-    recordingId: "rec-1",
-    title: "Refund an order",
-    stoppedAt: Date.now() - 60_000,
-    actions: 2,
-    phrases: 0,
-  };
-  state = nativeState();
-  state.recorder = {
-    connected: true,
-    phase: "idle",
-    actions: 0,
-    narration: "own",
-    lastStopped: { ...held, kept: "refused" },
-  } as BrowserApiState["recorder"];
-  const view = draw(<BrowserPage />);
-  await view.findByText(/No recordings yet/);
-  const before = recordingsAsked;
-  const recordedAt = new Date(held.stoppedAt - 30_000);
-  recordingRows = [
-    {
-      id: "t-1",
-      title: "Refund an order",
-      recordedAt: recordedAt.toISOString(),
-      ended: "succeeded",
-      reason: null,
-    },
-  ];
-  // The Recorder sent it: its report no longer says it is kept.
-  state = {
-    ...state,
-    recorder: {
-      connected: true,
-      phase: "idle",
-      actions: 0,
-      narration: "own",
-      lastStopped: held,
-    },
-  };
-  await queryClient.invalidateQueries({ queryKey: browserKeys.state });
-  await waitFor(() => expect(recordingsAsked).toBeGreaterThan(before));
-  expect(await view.findByText(recordedAt.toLocaleString())).toBeTruthy();
 });
 
 test("on OpenBot Desktop arriving opens nothing: the page offers the task's name and narration", async () => {

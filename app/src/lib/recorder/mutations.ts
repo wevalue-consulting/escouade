@@ -95,12 +95,9 @@ async function askRecorderHere(
 
 /** Record, from OpenBot, in the browser it is open in: the Recorder starts on this tab and follows every tab the person
  * uses. Then the Recorder is asked again, so the red dot and the popover read what it is doing now. */
-/** A recording that starts or stops changes the list of recordings (a new "Still sending" row, a final state). */
+/** A recording that starts or stops changes what the Recorder in this browser says it is doing. */
 function invalidateRecorderHere(queryClient: QueryClient) {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: recorderKeys.here() }),
-    queryClient.invalidateQueries({ queryKey: recorderKeys.recordings() }),
-  ]);
+  return queryClient.invalidateQueries({ queryKey: recorderKeys.here() });
 }
 
 export function recordHereMutationOptions(queryClient: QueryClient) {
