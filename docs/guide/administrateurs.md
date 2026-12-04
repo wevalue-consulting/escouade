@@ -10,6 +10,10 @@ processus).
 Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, PostgreSQL 16 ou plus avec l'extension
 pgvector.
 
+**Navigateurs pris en charge** sur les postes des agents : Chrome et Edge 119, Firefox 121,
+Safari 17.4 au minimum (décision du 2026-12-04). L'interface s'appuie sur des fonctions que les
+versions plus anciennes n'ont pas, dans chaque conversation comme pour la dictée.
+
 ## Installer pour un essai
 
 ```bash
