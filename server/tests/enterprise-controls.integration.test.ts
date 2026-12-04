@@ -477,12 +477,15 @@ describe("a model allowlist fixed by configuration", () => {
         stored.map((row) => (row.value as { value: unknown }).value),
       ).not.toContainEqual({ enabled: true, models: ["openai/gpt-test"] });
 
-      // Other settings stay the screen's.
+      // Other settings stay the screen's. A setting no other test reads back from the audit trail,
+      // so this write cannot be mistaken for theirs.
       expect(
         (
-          await put(asAdmin, "/api/admin/enterprise/settings/skillSharing", {
-            value: false,
-          })
+          await put(
+            asAdmin,
+            "/api/admin/enterprise/settings/inactiveComputerDays",
+            { value: 30 },
+          )
         ).status,
       ).toBe(200);
     } finally {

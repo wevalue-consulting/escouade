@@ -1,5 +1,5 @@
 import type { CapabilityKey } from "@/lib/enterprise/queries";
-import type { OfferRule } from "./bot-offer";
+import type { BotFacts, OfferRule } from "./bot-offer";
 
 /** Which computer tools this conversation offers the Bot. */
 export type ComputerToolsOffered = {
@@ -74,11 +74,18 @@ export function computerDrivable(
  * The rules above as offers, asked of the Bot whose run it is rather than the one on screen. See
  * `bot-offer.ts`.
  */
-export const offeredBrowser: OfferRule = (bot) =>
-  computerToolsOffered(bot).browser;
-export const offeredNavigate: OfferRule = (bot) =>
-  computerToolsOffered(bot).navigate;
-export const offeredComputer: OfferRule = (bot) =>
-  computerToolsOffered(bot).computer;
+/**
+ * Escouade (#23) : un outil que la politique d'action refuse sans condition n'est pas proposé, même
+ * à un collègue IA qui peut se servir de l'ordinateur. Le serveur le refuserait de toute façon.
+ */
+const notRefused = (bot: BotFacts, name: string) =>
+  !bot.refusedTools?.has(name);
+
+export const offeredBrowser: OfferRule = (bot, name) =>
+  computerToolsOffered(bot).browser && notRefused(bot, name);
+export const offeredNavigate: OfferRule = (bot, name) =>
+  computerToolsOffered(bot).navigate && notRefused(bot, name);
+export const offeredComputer: OfferRule = (bot, name) =>
+  computerToolsOffered(bot).computer && notRefused(bot, name);
 export const offeredDrivable: OfferRule = (bot) =>
   computerDrivable(bot.profile);
