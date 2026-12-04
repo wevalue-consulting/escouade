@@ -117,6 +117,13 @@ WeValue.
 - **Catalogue des frameworks** : `shared/harnesses.json` reste, lu par le serveur et l'interface
   (création d'un collègue IA, sous-titres). Le champ `image` y nomme des images que le dépôt ne
   construit plus.
+- **Outillage de publication d'OpenBot** : retiré avec les workflows qui le lançaient. Il publiait
+  les installateurs du desktop et leur miroir `downloads.copilotkit.ai` (`scripts/downloads-*`,
+  `release-attach-installers.sh`, `release-becomes-latest.sh`, `release-download-names.sh`,
+  `release-update-feed.sh`, `release-make-latest.sh`), et préparait une version d'OpenBot
+  (`release-prepare.ts`, `release-ci-gate.ts`, `release-candidate-check.ts`, `release-version.ts`).
+  Reste `scripts/release-manifest.ts`, qui écrit le manifeste de version que lit `scripts/update.ts` ;
+  les tests du chemin de mise à jour s'en servent. Son sort se décide avec celui de `update.ts`.
 - **Reste à retirer** : le code de l'interface et du serveur qui dialogue avec l'application de bureau
   (**Paramètres > Cet ordinateur**, `app/src/lib/desktop/`, `server/src/host-access/`,
   `desktop-connection-failure.ts`, forfait ChatGPT ou Claude par harnais dans `agents/plan-model.ts`),
