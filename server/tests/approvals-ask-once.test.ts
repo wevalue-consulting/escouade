@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
-  ASKING_GUIDANCE,
-  BROUGHT_BOT_ASKING_GUIDANCE,
-  DESTRUCTIVE_TOOL_NOTE,
+  askingGuidance,
+  broughtBotAskingGuidance,
+  destructiveToolNote,
 } from "@openbot/shared/bot-prompt";
 import { safetyRequirement } from "../src/approvals/policy";
 import type { ApprovalCandidate } from "../src/approvals/types";
@@ -47,8 +47,8 @@ const prompt = (() => {
 
 describe("a Bot OpenBot runs leaves the asking to OpenBot", () => {
   test("it is told OpenBot asks before consequential actions, and not to ask first", () => {
-    expect(prompt).toContain(ASKING_GUIDANCE);
-    expect(ASKING_GUIDANCE).toContain("do not ask them first");
+    expect(prompt).toContain(askingGuidance());
+    expect(askingGuidance()).toContain("do not ask them first");
   });
 
   test("a remote Bot is told so only for what OpenBot gives it: its own tools don't go through OpenBot's gate", () => {
@@ -58,15 +58,15 @@ describe("a Bot OpenBot runs leaves the asking to OpenBot", () => {
       title: "Risk desk",
       roleDescription: "Investigate policies.",
     });
-    expect(role.content).not.toContain(ASKING_GUIDANCE);
-    expect(role.content).toContain(BROUGHT_BOT_ASKING_GUIDANCE);
-    const said = BROUGHT_BOT_ASKING_GUIDANCE.replace(/\s+/g, " ");
+    expect(role.content).not.toContain(askingGuidance());
+    expect(role.content).toContain(broughtBotAskingGuidance());
+    const said = broughtBotAskingGuidance().replace(/\s+/g, " ");
     expect(said).toContain(
-      "When you use the apps and tools OpenBot gives you, OpenBot asks the person itself before you delete",
+      "When you use the apps and tools Escouade gives you, Escouade asks the person itself before you delete",
     );
     // Its own tools are not covered, so it still asks before one of them does something final.
     expect(said).toContain(
-      "Tools of your own that OpenBot did not give you are not covered: ask before one of those does something that cannot be undone.",
+      "Tools of your own that Escouade did not give you are not covered: ask before one of those does something that cannot be undone.",
     );
   });
 
@@ -81,7 +81,7 @@ describe("a Bot OpenBot runs leaves the asking to OpenBot", () => {
   ] as const)(
     "the guidance says OpenBot asks before you %s, and it does",
     (said, button, behaviour) => {
-      expect(ASKING_GUIDANCE.replace(/\s+/g, " ")).toContain(said);
+      expect(askingGuidance().replace(/\s+/g, " ")).toContain(said);
       expect(safetyRequirement(click(button))?.behaviour).toBe(behaviour);
     },
   );
@@ -98,7 +98,7 @@ describe("a Bot OpenBot runs leaves the asking to OpenBot", () => {
   });
 
   test("the guidance promises a card for deleting in the person's apps, never on the Bot's own computer", () => {
-    const guidance = ASKING_GUIDANCE.replace(/\s+/g, " ");
+    const guidance = askingGuidance().replace(/\s+/g, " ");
     expect(guidance).toContain(
       "before you delete, archive, send, share or post anything in their apps or on websites",
     );
@@ -120,7 +120,7 @@ describe("a Bot OpenBot runs leaves the asking to OpenBot", () => {
   });
 
   test("the guidance says OpenBot asks before you archive, and it does", () => {
-    expect(ASKING_GUIDANCE.replace(/\s+/g, " ")).toContain(
+    expect(askingGuidance().replace(/\s+/g, " ")).toContain(
       "delete, archive, send",
     );
     expect(safetyRequirement(app("HUBSPOT_ARCHIVE_CONTACT"))?.behaviour).toBe(
@@ -129,12 +129,12 @@ describe("a Bot OpenBot runs leaves the asking to OpenBot", () => {
   });
 
   test("a tool its app marks destructive says so on itself, in the words the guidance names, and OpenBot asks", () => {
-    const guidance = ASKING_GUIDANCE.replace(/\s+/g, " ");
+    const guidance = askingGuidance().replace(/\s+/g, " ");
     expect(guidance).toContain(
       "before you use a tool that says it deletes or overwrites something",
     );
-    expect(DESTRUCTIVE_TOOL_NOTE).toContain("deletes or overwrites something");
-    expect(DESTRUCTIVE_TOOL_NOTE).toContain("Don't ask them first.");
+    expect(destructiveToolNote()).toContain("deletes or overwrites something");
+    expect(destructiveToolNote()).toContain("Don't ask them first.");
     // Named like nothing, so only the mark can tell the Bot.
     expect(safetyRequirement(app("reset_pipeline"))).toBeUndefined();
     expect(safetyRequirement(app("reset_pipeline", true))?.behaviour).toBe(

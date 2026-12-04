@@ -3,7 +3,10 @@ import {
   CALLS_RECORDED_AS_CHANGES,
   OPENBOT_WORKING_EVENT_TYPES,
 } from "@openbot/shared/activity-rows";
-import { outcomeForPerson } from "@openbot/shared/approval-outcomes";
+import {
+  type OutcomeLanguage,
+  outcomeForPerson,
+} from "@openbot/shared/approval-outcomes";
 import { sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { currentEdition } from "../edition";
@@ -40,8 +43,21 @@ export type DataFunction = {
   description: string;
   /** What it reads, in a few words, for the Admin page and for the audit row. */
   reads: string;
-  run: (database: Database, args: Record<string, unknown>) => Promise<unknown>;
+  run: (
+    database: Database,
+    args: Record<string, unknown>,
+    /**
+     * Escouade (#24) : la langue de l'interface de la personne qui lira le résultat, pour ce qu'une
+     * fonction lui dit en mots (la raison d'un refus). Anglais quand l'appel n'en dit rien.
+     */
+    reader?: { language: OutcomeLanguage },
+  ) => Promise<unknown>;
 };
+
+/** Escouade (#24) : la langue envoyée par l'interface, validée ; anglais pour toute autre valeur. */
+export function readerLanguage(value: unknown): OutcomeLanguage {
+  return value === "fr" ? "fr" : "en";
+}
 
 /** A whole number from an untrusted body, clamped into a range it is safe to run. */
 function bounded(
@@ -145,7 +161,7 @@ export const DATA_FUNCTIONS: DataFunction[] = [
     description:
       "The most recent things this deployment refused, and the reason each was refused.",
     reads: "the audit trail",
-    async run(database, args) {
+    async run(database, args, reader) {
       const limit = bounded(args.limit, { fallback: 10, min: 1, max: 50 });
       const rows = await database.execute<{
         at: string;
@@ -167,11 +183,14 @@ export const DATA_FUNCTIONS: DataFunction[] = [
             order by created_at desc
             limit ${limit}`,
       );
-      // A person's denial carries the sentence the Bot was told; a component shows it to a person.
+      // A person's denial carries the sentence the Bot was told; a component shows it to a person,
+      // in the language they read the interface in (Escouade, #24).
+      const language = reader?.language ?? "en";
       return {
         rows: [...rows].map((row) => ({
           ...row,
-          reason: row.reason === null ? null : outcomeForPerson(row.reason),
+          reason:
+            row.reason === null ? null : outcomeForPerson(row.reason, language),
         })),
       };
     },

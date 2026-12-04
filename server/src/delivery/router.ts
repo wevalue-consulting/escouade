@@ -1,3 +1,4 @@
+import { productName } from "@openbot/shared/product-name";
 import type { DrawnComponent } from "@openbot/toolkit/run-turn";
 import {
   resolveUpdateRoute,
@@ -586,7 +587,7 @@ export function createDeliveryRouter(deps: {
         const [title, body] =
           row.kind === "attention"
             ? headedText(row.text)
-            : ["OpenBot", row.text];
+            : [productName(), row.text];
         result = await deps.providers.push.send({
           token: device.token,
           title,

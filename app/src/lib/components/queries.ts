@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client, tryClient } from "@/lib/client";
+import { locale, t } from "@/lib/i18n";
 
 /** A component as the Admin surface sees it: its state, its versions and who is held back from it. */
 export type ComponentRecord = {
@@ -131,7 +132,11 @@ export async function callComponentFunction(
   try {
     const response = await tryClient(
       `/api/components/${encodeURIComponent(component)}/call`,
-      { method: "POST", body: { agentId, args, function: functionName } },
+      // Escouade (#24) : la langue de l'interface, pour la raison d'un refus que la fonction renvoie.
+      {
+        method: "POST",
+        body: { agentId, args, function: functionName, language: locale() },
+      },
     );
     const payload = await response.json().catch(() => null);
     if (payload && typeof payload === "object") {
@@ -139,12 +144,18 @@ export async function callComponentFunction(
     }
     return {
       allowed: false,
-      reason: "OpenBot couldn't be asked for that data.",
+      reason: t(
+        "Escouade n'a pas pu répondre pour ces données.",
+        "OpenBot couldn't be asked for that data.",
+      ),
     };
   } catch {
     return {
       allowed: false,
-      reason: "OpenBot couldn't be reached to read that data.",
+      reason: t(
+        "Escouade ne répond pas : ces données n'ont pas pu être lues.",
+        "OpenBot couldn't be reached to read that data.",
+      ),
     };
   }
 }
@@ -168,16 +179,20 @@ export async function decideComponent(
     if (!response.ok) {
       return {
         allowed: false,
-        reason:
+        reason: t(
+          "Escouade n'a pas pu dire si ce composant est autorisé : il n'est pas affiché.",
           "OpenBot couldn't be asked whether that component is allowed, so it wasn't shown.",
+        ),
       };
     }
     return await response.json();
   } catch {
     return {
       allowed: false,
-      reason:
+      reason: t(
+        "Escouade ne répond pas : ce composant n'a pas pu être vérifié, il n'est pas affiché.",
         "OpenBot couldn't be reached to check whether that component is allowed, so it wasn't shown.",
+      ),
     };
   }
 }

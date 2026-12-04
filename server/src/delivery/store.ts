@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { productName } from "@openbot/shared/product-name";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { agents } from "../db/schema/core";
@@ -280,7 +281,7 @@ export function createDeliveryStore(database: Database) {
         .returning();
       if (!device)
         throw new DeliveryRefusedError(
-          "This device is already registered to another account. Sign out of OpenBot on it first.",
+          `This device is already registered to another account. Sign out of ${productName()} on it first.`,
         );
       return device;
     },

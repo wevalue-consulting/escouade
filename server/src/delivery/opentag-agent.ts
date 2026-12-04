@@ -7,6 +7,7 @@
  * runs.
  */
 import { randomUUID } from "node:crypto";
+import { productName } from "@openbot/shared/product-name";
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import type { DrawnComponent } from "@openbot/toolkit/run-turn";
 import { z } from "zod";
@@ -176,14 +177,15 @@ async function cancelReachabilityCode(deps: OpenTagAgentDeps, code: string) {
   );
 }
 
-const CANCELLED_IN_SHARED =
-  "That code was posted where others could see it, so I cancelled it. Create a new one in OpenBot and send it to me in a direct message.";
+const cancelledInShared = () =>
+  `That code was posted where others could see it, so I cancelled it. Create a new one in ${productName()} and send it to me in a direct message.`;
 
 const platformName = (transport: ChatTransport) =>
   transport === "teams" ? "Microsoft Teams" : "Slack";
 
 export function linkInstructions(transport: ChatTransport) {
-  return `I don't know who you are in OpenBot yet, so I did not run anything. In OpenBot, open the Bot's page, choose Reaching you and the conversation, pick ${platformName(transport)}, and send me the \`link <code>\` message it shows you.`;
+  const product = productName();
+  return `I don't know who you are in ${product} yet, so I did not run anything. In ${product}, open the Bot's page, choose Reaching you and the conversation, pick ${platformName(transport)}, and send me the \`link <code>\` message it shows you.`;
 }
 
 export async function handleOpenTagRun(
@@ -264,7 +266,7 @@ export async function handleOpenTagRun(
         message:
           error instanceof DeliveryRefusedError
             ? error.message
-            : "OpenBot could not complete this turn. Try again, or open the conversation in OpenBot.",
+            : `${productName()} could not complete this turn. Try again, or open the conversation in ${productName()}.`,
       });
     }
   });
@@ -294,7 +296,7 @@ async function answer(
   const sender = senderFromContext(input);
   if (!sender)
     return {
-      text: "OpenTag did not say who sent this message, so OpenBot did not run anything. Update OpenTag to a version that forwards the OpenBot sender context.",
+      text: `OpenTag did not say who sent this message, so ${productName()} did not run anything. Update OpenTag to a version that forwards the OpenBot sender context.`,
     };
   // Something to watch, not to answer: feed the owner's Slack triggers and stay quiet.
   if (sender.observe) {
@@ -356,14 +358,16 @@ async function answer(
     const card = await approvalCard(deps, result.binding, approvalId);
     if (result.extras.approvals.length > 1)
       parts.push(
-        `${result.extras.approvals.length - 1} more approval request(s) are waiting on the Bot's page in OpenBot.`,
+        `${result.extras.approvals.length - 1} more approval request(s) are waiting on the Bot's page in ${productName()}.`,
       );
     if (card) return { text: parts.join("\n\n"), interrupt: card };
     parts.push(
-      "Your Bot is waiting for an approval. Open the Bot's page in OpenBot to review it.",
+      `Your Bot is waiting for an approval. Open the Bot's page in ${productName()} to review it.`,
     );
   } else if (result.kind === "waiting" && !parts.length) {
-    parts.push("Your Bot is waiting for a person. Open OpenBot to continue.");
+    parts.push(
+      `Your Bot is waiting for a person. Open ${productName()} to continue.`,
+    );
   }
   return {
     text: parts.join("\n\n") || "Done.",
@@ -407,7 +411,7 @@ async function answerPrivately(
   for (const approvalId of result.extras.approvals)
     await deps.router.notify(scope, {
       id: approvalId,
-      text: `${bot?.name ?? "Your Bot"} is waiting for your approval. Open the Bot's page in OpenBot to review it.`,
+      text: `${bot?.name ?? "Your Bot"} is waiting for your approval. Open the Bot's page in ${productName()} to review it.`,
       kind: "approval",
       requestId: approvalId,
     });
@@ -452,7 +456,7 @@ async function link(
   // `personal` for a one-to-one chat, this rule could spend every code sent from Teams.
   if (challenge && sender.transport === "slack" && !sender.private) {
     await deps.store.consumeChallenge(code, challenge.ownerUserId);
-    return { text: CANCELLED_IN_SHARED };
+    return { text: cancelledInShared() };
   }
   if (!challenge && sender.transport === "slack" && deps.identity) {
     // Anyone else in a shared conversation has now seen the code and could send it first, binding
@@ -461,9 +465,9 @@ async function link(
     // `withoutLinkCodes`).
     if (!sender.private) {
       if (await deps.identity.discard(code))
-        return { text: CANCELLED_IN_SHARED };
+        return { text: cancelledInShared() };
       return {
-        text: "That link code expired, was already used, or is for another app. Create a new one in OpenBot.",
+        text: `That link code expired, was already used, or is for another app. Create a new one in ${productName()}.`,
       };
     }
     const outcome = await deps.identity.redeem(code, {
@@ -472,16 +476,16 @@ async function link(
     });
     if (outcome === "linked")
       return {
-        text: "Linked your Slack account to OpenBot. You can see it under Connections.",
+        text: `Linked your Slack account to ${productName()}. You can see it under Connections.`,
       };
     if (outcome === "conflict")
       return {
-        text: "This Slack account is already linked to another OpenBot user.",
+        text: `This Slack account is already linked to another ${productName()} user.`,
       };
   }
   if (!challenge || challenge.transport !== sender.transport)
     return {
-      text: "That link code expired, was already used, or is for another app. Create a new one in OpenBot.",
+      text: `That link code expired, was already used, or is for another app. Create a new one in ${productName()}.`,
     };
   const scope = await deps.scopeFor(
     challenge.ownerUserId,
@@ -494,7 +498,7 @@ async function link(
     !(await deps.store.consumeChallenge(code, challenge.ownerUserId))
   )
     return {
-      text: "That conversation changed. Create a new link code in OpenBot.",
+      text: `That conversation changed. Create a new link code in ${productName()}.`,
     };
   try {
     await deps.store.bind({
@@ -511,7 +515,7 @@ async function link(
   }
   const bot = await deps.store.botIdentity(scope.agentId);
   return {
-    text: `Linked. Messages you send me here now go to ${bot?.name ?? "your Bot"} in your OpenBot conversation, and its questions and approval requests will reach you here.`,
+    text: `Linked. Messages you send me here now go to ${bot?.name ?? "your Bot"} in your ${productName()} conversation, and its questions and approval requests will reach you here.`,
   };
 }
 
@@ -555,12 +559,12 @@ async function decideFromCard(
     };
   if (!deps.approvals)
     return {
-      text: "Approvals from chat are unavailable on this deployment. Decide on the Bot's page in OpenBot.",
+      text: `Approvals from chat are unavailable on this deployment. Decide on the Bot's page in ${productName()}.`,
     };
   const person = parseChannelUser(resume.by);
   if (!person)
     return {
-      text: "This approval card did not say who answered it, so nothing was decided. Update OpenTag, or decide on the Bot's page in OpenBot.",
+      text: `This approval card did not say who answered it, so nothing was decided. Update OpenTag, or decide on the Bot's page in ${productName()}.`,
     };
   // The clicker is mapped exactly like a message sender; OpenTag already refused anyone but the
   // named approver, and OpenBot then decides only as that binding's owner.
@@ -586,7 +590,7 @@ async function decideFromCard(
     };
   if (record.status !== "pending")
     return {
-      text: "That approval was already decided. Check its result in OpenBot.",
+      text: `That approval was already decided. Check its result in ${productName()}.`,
     };
   /*
    * Escouade : une action fermée (un document Docs, une invitation) ne s'autorise ici que si cette

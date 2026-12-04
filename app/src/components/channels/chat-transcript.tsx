@@ -11,12 +11,7 @@ import {
 } from "@openbot/shared/connect-prompt";
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
-import {
-  answersTheModel,
-  ownToolAttempt,
-  ownToolSubject,
-  readToolName,
-} from "@openbot/shared/tool-name";
+import { answersTheModel, ownToolSubject } from "@openbot/shared/tool-name";
 import { SEARCH_TOOLS, toolsFound } from "@openbot/shared/tool-search";
 import {
   IconAlertTriangle,
@@ -86,6 +81,7 @@ import {
 } from "@/lib/folders/folder-steps";
 import { t } from "@/lib/i18n";
 import { outcomeForPerson } from "@/lib/i18n/server-words";
+import { ownToolAttempt, readToolName } from "@/lib/i18n/tool-words";
 import {
   markdownComponents,
   markdownPlugins,
@@ -299,7 +295,8 @@ function Thinking() {
       // is doing. The text says it, so a screen reader is told the same thing the shimmer implies.
       role="status"
     >
-      Thinking
+      {/* Escouade (#24) : le même mot que le libellé de réflexion (`chat-labels.ts`). */}
+      {t("Réflexion…", "Thinking")}
     </p>
   );
 }

@@ -5,7 +5,7 @@
  * Bot told only that could name its framework only while the subtitle happened to. So the answer is
  * read from the Bot itself:
  *
- * - a Bot that runs here runs on OpenBot;
+ * - a Bot that runs here runs on the product itself (`productName()`, Escouade by default);
  * - the harness picked in setup runs the image this deployment started for it (`PICKED_HARNESS_IMAGE`),
  *   unless somebody brought it themselves (`PICKED_HARNESS_SOURCE=byo`);
  * - an agent somebody runs at their own address runs on the framework they named when they connected
@@ -14,11 +14,8 @@
  * Anything else, such as an agent connected by address with no framework named, has no answer here,
  * and the Bot is told none rather than a guess.
  */
-import {
-  declaredHarness,
-  harnessForImage,
-  OPENBOT_HARNESS_NAME,
-} from "@openbot/shared/harnesses";
+import { declaredHarness, harnessForImage } from "@openbot/shared/harnesses";
+import { productName } from "@openbot/shared/product-name";
 
 const trimmed = (url: string) => url.trim().replace(/\/+$/, "");
 
@@ -29,7 +26,8 @@ export function frameworkOf(
   },
   environment: Record<string, string | undefined> = process.env,
 ): string | undefined {
-  if (agent.type === "built_in") return OPENBOT_HARNESS_NAME;
+  // Escouade (#24) : un collègue IA qui tourne ici tourne sur le produit du paquet, pas sur OpenBot.
+  if (agent.type === "built_in") return productName();
   const configuration =
     agent.configuration && typeof agent.configuration === "object"
       ? (agent.configuration as Record<string, unknown>)

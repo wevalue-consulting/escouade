@@ -1,9 +1,10 @@
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
-import { humanise, readToolName } from "@openbot/shared/tool-name";
+import { humanise } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import { TurnInFlightContext } from "@/components/gallery/streaming";
 import { plural, t } from "@/lib/i18n";
+import { readToolName } from "@/lib/i18n/tool-words";
 import { subagentStepsQueryOptions } from "@/lib/subagents/queries";
 import { toVisibleChatItems, type VisibleChatItem } from "./chat-messages";
 import {

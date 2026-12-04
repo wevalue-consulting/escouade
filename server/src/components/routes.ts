@@ -6,7 +6,12 @@ import { DEPLOYMENT_INITIATOR, recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import { requireAdmin } from "../auth/guards";
 import { currentEdition } from "../edition";
-import { DATA_FUNCTIONS, dataFunction, functionRefusal } from "./functions";
+import {
+  DATA_FUNCTIONS,
+  dataFunction,
+  functionRefusal,
+  readerLanguage,
+} from "./functions";
 import { COMPONENT_DATA_FUNCTIONS, HEADLESS_COMPONENTS } from "./headless";
 import {
   SandboxedNotFoundError,
@@ -363,6 +368,8 @@ export function createComponentRoutes(
       function?: unknown;
       args?: unknown;
       agentId?: unknown;
+      /** Escouade (#24) : la langue de l'interface, hors des `args` du composant. */
+      language?: unknown;
     } | null;
     const functionName =
       typeof body?.function === "string" ? body.function : "";
@@ -422,6 +429,7 @@ export function createComponentRoutes(
       const data = await store.callFunction(
         functionName,
         (body?.args ?? {}) as Record<string, unknown>,
+        readerLanguage(body?.language),
       );
       await audit(context, "component.function_called", name, {
         bot: agentId,

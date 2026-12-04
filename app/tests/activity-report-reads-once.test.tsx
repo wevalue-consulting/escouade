@@ -143,8 +143,14 @@ test("an allowed call reads once, with its final arguments, and draws the figure
   await waitFor(() => expect(view.getByText("42")).toBeTruthy());
   expect(view.getByText("Personal Assistant")).toBeTruthy();
   expect(view.container.textContent).not.toContain("personal-assistant");
+  // Escouade (#24) : la langue de l'interface part avec l'appel, hors des arguments du composant.
   expect(reads).toEqual([
-    { agentId: "default", args: { days: 7 }, function: "botActivity" },
+    {
+      agentId: "default",
+      args: { days: 7 },
+      function: "botActivity",
+      language: "en",
+    },
   ]);
 });
 

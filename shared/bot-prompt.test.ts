@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
-  ASKING_GUIDANCE,
-  BROUGHT_BOT_ASKING_GUIDANCE,
+  askingGuidance,
+  broughtBotAskingGuidance,
   COMPONENT_GUIDANCE,
   computerGuidance,
   HOW_TO_WORK_GUIDANCE,
@@ -154,7 +154,7 @@ describe("computerGuidance", () => {
 
 describe("how a Bot asks, and how an unattended run ends", () => {
   test("asking is a closed test, not a preference", () => {
-    for (const guidance of [ASKING_GUIDANCE, BROUGHT_BOT_ASKING_GUIDANCE]) {
+    for (const guidance of [askingGuidance(), broughtBotAskingGuidance()]) {
       const said = flat(guidance);
       // The three cases a question is for, and what to do otherwise.
       expect(said).toContain("only when you cannot go on without them");
@@ -168,13 +168,16 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     }
   });
 
-  test("a brought Bot is told OpenBot asks only for what OpenBot gives it", () => {
-    const said = flat(BROUGHT_BOT_ASKING_GUIDANCE);
-    expect(said).toContain("when you use the apps and tools openbot gives you");
+  test("a brought Bot is told the product asks only for what the product gives it", () => {
+    // Escouade (#24) : le produit est celui du paquet, Escouade par défaut.
+    const said = flat(broughtBotAskingGuidance());
     expect(said).toContain(
-      "tools of your own that openbot did not give you are not covered",
+      "when you use the apps and tools escouade gives you",
     );
-    expect(flat(ASKING_GUIDANCE)).not.toContain("tools of your own");
+    expect(said).toContain(
+      "tools of your own that escouade did not give you are not covered",
+    );
+    expect(flat(askingGuidance())).not.toContain("tools of your own");
   });
 
   test("how to work: reuse, batch a few reads, act instead of announcing, retry once, deliver", () => {
@@ -242,8 +245,8 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     // "ID" is an acronym, not emphasis.
     for (const guidance of [
       HOW_TO_WORK_GUIDANCE,
-      ASKING_GUIDANCE,
-      BROUGHT_BOT_ASKING_GUIDANCE,
+      askingGuidance(),
+      broughtBotAskingGuidance(),
       PROVENANCE_GUIDANCE,
       COMPONENT_GUIDANCE,
       ORCHESTRATION_GUIDANCE,

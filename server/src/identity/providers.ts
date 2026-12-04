@@ -1,3 +1,4 @@
+import { productName } from "@openbot/shared/product-name";
 import { z } from "zod";
 import {
   type Identity,
@@ -26,7 +27,7 @@ export const PROVIDERS: Readonly<Record<IdentityProvider, ProviderSpec>> =
       title: "Slack",
       methods: ["challenge"],
       instruction: (code) =>
-        `Send this message to the OpenBot app in a direct message in Slack: link ${code}`,
+        `Send this message to the ${productName()} app in a direct message in Slack: link ${code}`,
     },
     github: {
       title: "GitHub",

@@ -34,6 +34,7 @@ import {
 } from "@/lib/agents/isolation";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { appConfig } from "@/lib/generated/application-config";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -276,10 +277,10 @@ test("Create fills in what was left blank, then hands over", async () => {
 
   expect(await view.findByText("Expense Review is ready")).toBeTruthy();
   expect(creates).toHaveLength(1);
-  // Its subtitle says what runs it: OpenBot itself.
+  // Its subtitle says what runs it: the product itself, as the package names it (#24).
   expect(creates[0]).toMatchObject({
     name: "Expense Review",
-    title: "Powered by OpenBot",
+    title: `Powered by ${appConfig.brand.productName}`,
     visibility: "private",
     endpoint: "",
   });

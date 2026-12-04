@@ -7,7 +7,7 @@ import {
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { DESTRUCTIVE_TOOL_NOTE } from "@openbot/shared/bot-prompt";
+import { destructiveToolNote } from "@openbot/shared/bot-prompt";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, eq, inArray } from "drizzle-orm";
@@ -967,12 +967,12 @@ describe("a tool its app marks destructive, called through the app", () => {
       offered.map((tool) => [tool.ref, tool.description]),
     );
     expect(described[`${APP}/reset_workspace`]).toEndWith(
-      DESTRUCTIVE_TOOL_NOTE,
+      destructiveToolNote(),
     );
     expect(described[`${APP}/rename_workspace`]).toBe("");
     // Either broker: flagged destructive carries the note, and silence doesn't.
     for (const { unsaid, flagged } of BROKERED) {
-      expect(described[`${APP}/${flagged}`]).toEndWith(DESTRUCTIVE_TOOL_NOTE);
+      expect(described[`${APP}/${flagged}`]).toEndWith(destructiveToolNote());
       expect(described[`${APP}/${unsaid}`]).toBe("");
     }
   });

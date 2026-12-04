@@ -9,12 +9,7 @@ import {
   SUBAGENT_TOOL,
   type SubagentResult,
 } from "@openbot/shared/subagent";
-import {
-  answersTheModel,
-  connectorName,
-  ownToolAttempt,
-  readToolName,
-} from "@openbot/shared/tool-name";
+import { answersTheModel, connectorName } from "@openbot/shared/tool-name";
 import {
   IconFileText,
   IconFolder,
@@ -42,6 +37,7 @@ import {
 } from "@/lib/folders/folder-steps";
 import { plural, t } from "@/lib/i18n";
 import { outcomeForPerson } from "@/lib/i18n/server-words";
+import { ownToolAttempt, readToolName } from "@/lib/i18n/tool-words";
 import { markdownComponents, markdownPlugins } from "@/lib/markdown";
 import {
   RESEARCH_RESULTS_LABELS,

@@ -418,7 +418,7 @@ describe("a ping", () => {
       "2 things need you",
       "• Inbox Bot: Reply to Dana about Friday. Dana asked about Friday. (from Mail)",
       "• Calendar Bot: Move the standup. The room is double-booked. (from Mail)",
-      "Start or hide them in OpenBot.",
+      "Start or hide them in Escouade.",
     ]);
     expect(
       chatSends.find((send) => send.transport === "teams")?.sender,
@@ -483,7 +483,7 @@ describe("a ping", () => {
     await drain();
     expect(pushSends).toHaveLength(2);
     expect(pushSends[0]).toMatchObject({
-      title: "OpenBot",
+      title: "Escouade",
       body: "Drafted the reply to Dana.",
       data: {
         kind: "reply",
