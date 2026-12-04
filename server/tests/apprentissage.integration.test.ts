@@ -77,7 +77,8 @@ const fil = {
   aliceRecente: `thread_appr_recente_${suite}`,
   aliceAncienne: `thread_appr_ancienne_${suite}`,
   serveur: `thread_appr_serveur_${suite}`,
-  aliceAutreBot: `thread_appr_alice2_${suite}`,
+  aliceQuittee: `thread_appr_quittee_${suite}`,
+  rattacheABob: `thread_appr_rattache_${suite}`,
 };
 
 const config: ApprentissageConfig = {
@@ -275,6 +276,25 @@ beforeAll(async () => {
     marque: "ANCIENNE",
     misAJour: ilYA(48 * HEURE),
   });
+  // Une conversation à deux qu'Alice a quittée : Bob y reste seul, le fil d'Alice porte ce qu'il a
+  // écrit.
+  await conversation({
+    threadId: fil.aliceQuittee,
+    ownerId: alice,
+    membres: [bob],
+    correspondance: alice,
+    marque: "QUITTEE",
+    misAJour: terminee,
+  });
+  // Un fil d'Alice que la correspondance rattache à Bob : incohérent, donc jamais lu.
+  await conversation({
+    threadId: fil.rattacheABob,
+    ownerId: alice,
+    membres: [alice],
+    correspondance: bob,
+    marque: "RATTACHE",
+    misAJour: terminee,
+  });
   // Un fil du propriétaire serveur, rangé dans la conversation privée d'Alice.
   await conversation({
     threadId: fil.serveur,
@@ -413,6 +433,8 @@ describe("1. jamais de proposition à partir des conversations d'autrui", () => 
     expect(await magasin.charger(fil.bob, bob)).toBeNull();
     expect(await magasin.charger(fil.alice, bob)).toBeNull();
     expect(await magasin.charger(fil.aliceAPlusieurs, alice)).toBeNull();
+    expect(await magasin.charger(fil.aliceQuittee, alice)).toBeNull();
+    expect(await magasin.charger(fil.rattacheABob, alice)).toBeNull();
     expect(await magasin.charger(fil.serveur, alice)).toBeNull();
     expect(await magasin.charger(fil.serveur, `server_${suite}`)).toBeNull();
     expect((await magasin.charger(fil.alice, alice))?.messages).toHaveLength(5);
@@ -454,7 +476,15 @@ describe("1. jamais de proposition à partir des conversations d'autrui", () => 
     expect(appels).toHaveLength(1);
     const corps = appels[0]?.corps ?? "";
     expect(corps).toContain("ALICE message 1");
-    for (const autre of ["BOB", "A-DEUX", "RECENTE", "ANCIENNE", "SERVEUR"])
+    for (const autre of [
+      "BOB",
+      "A-DEUX",
+      "QUITTEE",
+      "RATTACHE",
+      "RECENTE",
+      "ANCIENNE",
+      "SERVEUR",
+    ])
       expect(corps).not.toContain(`${autre} message`);
 
     const [faite] = await propositionsDe(alice);
