@@ -175,7 +175,7 @@ Non-objectifs :
 - **`agents.override` n'est pas réutilisée.** Elle n'est ni lue ni écrite, mais son nom ne dit pas ce
   qu'on y rangerait, et un JSON par collègue ne porte ni la suppression en cascade ni le lien entre
   les collègues d'une même équipe. On la laisse telle quelle ; sa suppression, avec
-  `channels.override`, relève d'un ménage à part.
+  `channels.override`, relève d'un ménage à part ([#133](https://github.com/wevalue-consulting/escouade/issues/133), plus tard).
 - Un collègue se découpe en parties, comparées une à une : nom, avatar, modèle, chaque compétence,
   chaque outil, chaque règle d'action, chaque membre de l'équipe, et les deux couches de consignes.
   Si une nouvelle version retire un spécialiste de l'équipe, le droit `bot` est retiré et le
@@ -298,7 +298,7 @@ Toutes dans le dépôt `escouade`.
    (migration), règles d'action écrites dans `approval_team_rules`, droits d'application montrés
    puis accordés, marque propre au catalogue (pilote administration, zone sensible
    `server/src/approvals/`, migration). Prérequis : issue 1, et la carte fermée d'une règle d'équipe
-   (spec 03, issue 1). [#97](https://github.com/wevalue-consulting/escouade/issues/97).
+   (spec 03, issue 1a, [#132](https://github.com/wevalue-consulting/escouade/issues/132)). [#97](https://github.com/wevalue-consulting/escouade/issues/97).
 3. Mise à jour avec différentiel, consignes en deux couches et écran de conflit, sans migration
    (pilote administration, zone sensible : elle révoque et réécrit des règles d'équipe). Prérequis :
    issue 2. [#98](https://github.com/wevalue-consulting/escouade/issues/98).

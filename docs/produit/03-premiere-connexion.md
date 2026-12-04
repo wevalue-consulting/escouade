@@ -284,10 +284,11 @@ Contraintes :
 
 Toutes dans le dépôt `escouade`.
 
-1. Parcours de première connexion : Bienvenue, défaut de « Vigilance renforcée » par le déploiement,
-   Vos collègues IA, propositions de départ portées par le paquet, carte expliquée, retrait de l'entrée
-   commerciale, carte fermée pour une règle d'équipe qui demande (v1, zone sensible : la variable
-   change une valeur lue dans `server/src/approvals/`, et la carte fermée change une décision de
-   `policy.ts`).
-   Prérequis : spec 01, issues 1 et 2 (chef d'équipe à présenter). [#84](https://github.com/wevalue-consulting/escouade/issues/84).
-2. Entrée « Découvrir » (v1). Prérequis : issue 1. [#85](https://github.com/wevalue-consulting/escouade/issues/85).
+1. En deux issues, pour que le parcours reste hors zone sensible :
+   - 1a. Validations : défaut de « Vigilance renforcée » par le déploiement, carte fermée pour une
+     règle d'équipe qui demande (v1, [#132](https://github.com/wevalue-consulting/escouade/issues/132) ; zone sensible : `server/src/approvals/`). Prérequis :
+     aucun.
+   - 1b. Parcours de première connexion : Bienvenue, Vos collègues IA, propositions de départ portées
+     par le paquet, carte expliquée, retrait de l'entrée commerciale (v1, [#84](https://github.com/wevalue-consulting/escouade/issues/84)). Prérequis :
+     spec 01, issues 1 et 2 (chef d'équipe à présenter), et 1a.
+2. Entrée « Découvrir » (v1). Prérequis : 1b. [#85](https://github.com/wevalue-consulting/escouade/issues/85).

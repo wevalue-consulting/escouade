@@ -71,6 +71,9 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   de la fiche ; une proposition de départ part au spécialiste, pas au chef d'équipe. Décision du
   pilotage : une règle d'équipe qui demande ouvre une carte fermée (spec 03). Les clés du paquet
   restent en anglais (`action_rules`, `starter_suggestions`).
+- 4 décembre 2026 : Yacine, mainteneur, détache de #84 ce qui touche la décision de validation
+  (#132, zone sensible), pour garder le parcours de première connexion hors zone sensible, et ouvre
+  le ménage des colonnes `agents.override` et `channels.override` (#133, plus tard).
 
 ## Gabarit
 
