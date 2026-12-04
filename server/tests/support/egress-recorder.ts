@@ -111,14 +111,15 @@
  *   non configurable), et sa création lance Chrome (« Failed to spawn Chrome » dans l'image, qui
  *   n'en a pas), où ce préchargement ne tourne pas. Ce que Chrome ferait de lui-même à son lancement
  *   échappe au relevé ;
- * - un `dgram.Socket` créé par `new` avec un `lookup` personnalisé : seul `createSocket`, que la
- *   documentation de Node demande, garde le `lookup` ;
+ * - un `dgram.Socket` créé par `new` avec un `lookup` personnalisé (non mesuré) : seul
+ *   `createSocket`, que la documentation de Node demande, garde le `lookup` ;
  * - le code natif (`bun:ffi`, modules `.node`) : ses connexions ne passent par aucune API que ce
  *   préchargement remplace. Le serveur s'en sert lui-même (`bun:ffi`, pour `flock`, dans
  *   `src/provider-oauth-lock.ts`) : un refus casserait cette voie, et une note ne dirait rien des
  *   connexions ;
- * - ce que le serveur ferait après les quelque 5 s que le test observe : le préchargement note et
- *   refuse tant que le processus vit, mais le test l'arrête.
+ * - ce que le serveur ferait après les quelque 5 s que le test observe. C'est une limite du scénario
+ *   du test, pas une mesure : le préchargement note et refuse tant que le processus vit, mais le
+ *   test l'arrête.
  */
 
 import { appendFileSync } from "node:fs";
