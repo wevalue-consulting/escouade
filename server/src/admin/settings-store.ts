@@ -104,9 +104,17 @@ let fixed: Partial<EnterpriseSettings> = {};
  * One person on their own machine (`OPENBOT_SINGLE_USER`) is shown every model their credential
  * lists, so nothing stored, by an earlier team deployment or anybody, narrows it: the model
  * allowlist is off for them, as it is for the personal edition.
+ *
+ * Escouade : une équipe dont la configuration pose `MODEL_ALLOWLIST` a sa liste fixée de la même
+ * façon, et l'écran d'administration ne peut plus l'écrire (`fixedSettingKeys`).
  */
 export function fixSettings(settings: Partial<EnterpriseSettings>) {
   fixed = settings;
+}
+
+/** Les réglages que la configuration fixe : lus tels quels, jamais écrits depuis l'écran. */
+export function fixedSettingKeys(): (keyof EnterpriseSettings)[] {
+  return Object.keys(fixed) as (keyof EnterpriseSettings)[];
 }
 
 /** Stored as `{ value }` so every key is a JSON object, which the jsonb column type requires. */
