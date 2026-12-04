@@ -13,7 +13,7 @@ import { jsonb } from "./json";
 /*
  * Les tables d'Automatic Learning, retiré d'Escouade avec le mode CopilotKit Intelligence. Plus aucun
  * code ne les lit ni ne les écrit. Leur schéma reste ici jusqu'à la migration qui les supprime
- * (issue #9, dernier lot) : sans lui, le prochain `drizzle-kit generate` d'une autre branche
+ * (issue #32) : sans lui, le prochain `drizzle-kit generate` d'une autre branche
  * produirait ces suppressions sans qu'on les ait décidées.
  */
 export const learningSettings = pgTable("learning_settings", {
