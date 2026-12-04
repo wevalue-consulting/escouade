@@ -31,9 +31,10 @@ const HARNESSES = "shared/harnesses.test.ts";
 const APP_FRENCH = "app/tests/chemin-francais-24.test.tsx";
 const GUARD = "app/tests/interface-en-francais-imports.test.ts";
 const ATTACHMENTS = "server/tests/attachment-routes.test.ts";
+const VOCABULARY = "server/tests/store-vendor-vocabulary.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
-const NEEDS_DATABASE = new Set([TENANT, ATTACHMENTS]);
+const NEEDS_DATABASE = new Set([TENANT, ATTACHMENTS, VOCABULARY]);
 
 const PACKAGE = "server/src/tenant-package.ts";
 
@@ -162,6 +163,15 @@ const MUTANTS: Mutant[] = [
     from: "isn't a file type ${productName()} can read",
     to: "isn't a file type OpenBot can read",
     suites: [ATTACHMENTS],
+  },
+  {
+    name: "le refus d'un nom réservé à une application connectée dit OpenBot",
+    group: "#115",
+    file: "server/src/plugins/plugin-store/context.ts",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    from: "is an app people connect through ${productName()}, and people",
+    to: "is an app people connect through OpenBot, and people",
+    suites: [VOCABULARY],
   },
   // #115 : un accesseur redevenu propriété lirait le nom à l'import.
   {

@@ -145,7 +145,8 @@ describe("the brokered-name collision names no vendor", () => {
         );
 
       expect(refused).not.toBeNull();
-      expect(refused).toContain("through OpenBot");
+      // Escouade (#115) : le nom du produit, Escouade par défaut, et jamais celui d'un fournisseur.
+      expect(refused).toContain("through Escouade");
       expect(refused).not.toMatch(/\b(Composio|Arcade)\b/);
     });
   }
