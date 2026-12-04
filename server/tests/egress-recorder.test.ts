@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isLoopback } from "./support/boucle-locale";
 import { PLANTS, plantTarget } from "./support/egress-sonde";
 import { proxiedHost, startRefusingProxy } from "./support/proxy-refusant";
@@ -21,7 +22,7 @@ import { proxiedHost, startRefusingProxy } from "./support/proxy-refusant";
  * d'entrée réseau pour tous les fichiers suivants.
  */
 
-const SUPPORT = new URL("./support/", import.meta.url).pathname;
+const SUPPORT = fileURLToPath(new URL("./support/", import.meta.url));
 
 describe("la boucle locale", () => {
   test.each([

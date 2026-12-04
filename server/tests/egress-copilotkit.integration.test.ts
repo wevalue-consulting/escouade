@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isLoopback } from "./support/boucle-locale";
 import {
   type RefusingProxy,
@@ -51,8 +52,9 @@ import {
 const PROFIL_SOUVERAIN = { OPENBOT_MODEL_CAPABILITIES_URL: "off" };
 
 const RELEVE = mkdtempSync(join(tmpdir(), "escouade-egress-"));
-const RECORDER = new URL("./support/egress-recorder.ts", import.meta.url)
-  .pathname;
+const RECORDER = fileURLToPath(
+  new URL("./support/egress-recorder.ts", import.meta.url),
+);
 
 let model: ReturnType<typeof startFakeModel>;
 let database: BootDatabase;
