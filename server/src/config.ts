@@ -278,6 +278,12 @@ export type DeploymentConfig = {
    * build signed with another key. From OPENBOT_RECORDER_EXTRA_EXTENSION_IDS, never from NODE_ENV.
    */
   recorder: { extraExtensionIds: string[] };
+  /**
+   * Escouade : la liste des modèles qu'une équipe peut choisir, fixée par la configuration
+   * (`MODEL_ALLOWLIST`, `fournisseur/modèle` séparés par des virgules). Absente : la liste se règle
+   * dans l'écran d'administration, comme avant. Voir `modelAllowlistFromEnvironment`.
+   */
+  modelAllowlist?: string[];
   /** Optional environment default. A saved Admin setting takes precedence. */
   learning?: LearningTarget;
   /**
@@ -968,6 +974,34 @@ function githubAppConfig(
   }
 
   return clientId && clientSecret ? { clientId, clientSecret } : undefined;
+}
+
+/**
+ * Escouade (#29) : `MODEL_ALLOWLIST`, la liste blanche des modèles écrite dans la configuration.
+ *
+ * Le choix des modèles dit vers quel fournisseur part chaque conversation : une décision de
+ * souveraineté, qui doit se relire en PR avec le reste de la configuration d'une instance, et
+ * survivre à une base reconstruite. Posée, elle fixe la liste au démarrage et l'écran
+ * d'administration ne peut plus la changer (`fixSettings`). Chaque entrée a la forme de la liste de
+ * l'écran : `<fournisseur>/<modèle>`, par exemple `openai/gpt-4.1` ou
+ * `openrouter/mistralai/mistral-large`. Une entrée sans `/` est refusée au démarrage plutôt que
+ * d'ouvrir une liste qui ne laisserait passer aucun modèle sans le dire.
+ */
+export function modelAllowlistFromEnvironment(environment: Environment): {
+  modelAllowlist?: string[];
+} {
+  const entries = commaSeparated(environment, "MODEL_ALLOWLIST");
+  if (entries.length === 0) return {};
+  const malformed = entries.filter((entry) => {
+    const slash = entry.indexOf("/");
+    return slash <= 0 || slash === entry.length - 1 || /\s/.test(entry);
+  });
+  if (malformed.length > 0) {
+    throw new Error(
+      `MODEL_ALLOWLIST lists ${malformed.map((entry) => `\`${entry}\``).join(", ")}, which is not <provider>/<model>. Write each model as the Models screen lists it, such as openai/gpt-4.1, separated by commas.`,
+    );
+  }
+  return { modelAllowlist: [...new Set(entries)] };
 }
 
 function commaSeparated(environment: Environment, name: string): string[] {
@@ -1842,6 +1876,7 @@ export function loadConfig(
       "../examples/service-public",
     runtime: runtimeCapabilities(environment),
     recorder: { extraExtensionIds: recorderExtraExtensionIds(environment) },
+    ...modelAllowlistFromEnvironment(environment),
     learning: learningDefault(environment),
     learningAutoAssign: learningAutoAssignEnabled(environment),
     ...learningSetupCredential(environment),

@@ -31,6 +31,13 @@ Commencer par le [README](../README.md) puis le [guide](guide/README.md).
   CopilotKit Intelligence, lots.
 - [Brief pour Claude Code](souverainete/brief-claude-code.md) : prochaines tâches de développement.
 
+## Sécurité
+
+- [Revue de l'amont v1.0.3](securite/constats-amont-v1.0.3.md) : failles héritées d'OpenBot v1.0.3,
+  par gravité, avec leur état dans Escouade.
+- [Veille de l'amont après v1.0.3](securite/amont-apres-v1.0.3.md) : versions et commits publiés
+  depuis, à reprendre ou à ignorer.
+
 ## Documentation d'origine d'OpenBot
 
 [amont-openbot/](amont-openbot/README.md) conserve, en anglais, la documentation d'OpenBot qui ne

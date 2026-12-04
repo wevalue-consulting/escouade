@@ -86,15 +86,38 @@ gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVT
 
 `main` n'a aucune protection : le dépôt est privé, au plan gratuit, sans GitHub Team. Rien n'empêche techniquement une fusion. Les quatre règles qui suivent sont donc le seul verrou, et elles n'ont pas d'exception.
 
-1. **Jamais au rouge.** On ne fusionne qu'une PR verte : la commande ci-dessous donne `checks` supérieur à 0 et `pas_verts` vide. Un check rouge, en attente ou absent, une CI qui ne tourne pas : on ne fusionne pas, la PR attend. Un échec « connu » ou « sans rapport » est rouge comme les autres.
+1. **Jamais au rouge.** On ne fusionne qu'une PR verte sur son commit de tête : la commande ci-dessous donne `"fusion": "oui"`, c'est-à-dire `checks` supérieur à 0, `pas_verts` vide, et `contrôles` et `tests` en SUCCESS sur la tête. La suite ne tourne pas à chaque push : `tests` reste rouge tant qu'on ne l'a pas lancée, avant de fusionner. Un check rouge, en attente ou absent, une CI qui ne tourne pas : on ne fusionne pas, la PR attend. Un échec « connu » ou « sans rapport » est rouge comme les autres.
 2. **Jamais `--auto`.** Ni `gh pr merge --auto`, ni `--admin`. Sans protection de branche, `--auto` fusionne tout de suite, que la CI ait tourné ou non.
 3. **Jamais de test mis de côté pour passer au vert** : ni `skip`, ni `todo`, ni quarantaine. On corrige le code ou le test.
-4. **Chacun fusionne ses propres PR**, en squash, et rien d'autre ne pousse sur `main`.
+4. **Seule la session de pilotage fusionne**, en squash, et rien d'autre ne pousse sur `main`. Chaque humain a la sienne : elle fusionne les PR des sessions qu'elle a lancées, après les avoir relues. La session qui a écrit le code ne fusionne jamais sa PR, même verte : elle en rend compte à sa session de pilotage et s'arrête.
+
+À chaque push, `contrôles` tourne (5 à 6 minutes facturées). La suite de tests (17 à 19 minutes) ne tourne que quand on pose l'étiquette `lancer-tests` sur la PR, sur le commit de fusion de la PR. Son résultat apparaît dans `gh pr checks` sous le nom `tests` et le workflow « tests à la demande ». Partout ailleurs, ce `tests` est rouge exprès, en une minute environ : après un push, une ouverture, ou une autre étiquette posée après `lancer-tests`. Le verrou échoue ainsi fermé : l'interface de GitHub et une session qui garderait une ancienne commande de fusion voient rouge une tête que la suite n'a pas testée.
+
+Lancer `tests` quand `contrôles` est vert sur la tête, l'étiquette en dernier. Jamais par `gh pr create --label` : le `tests` rouge de l'ouverture peut annuler la suite. Le résultat arrive au bout d'une vingtaine de minutes :
 
 ```bash
-gh pr checks <PR> --json name,state --jq '[.[] | select(.name | startswith("Vercel") | not)] | {checks: length, pas_verts: [.[] | select(.state | IN("SUCCESS","SKIPPED","NEUTRAL") | not) | .name]}'
-gh pr merge <PR> --squash --delete-branch
+PR=<PR>
+gh pr edit "$PR" --add-label lancer-tests
+# Pour relancer (nouveau push, échec, autre étiquette posée après) : la retirer, puis la remettre.
+gh pr edit "$PR" --remove-label lancer-tests && gh pr edit "$PR" --add-label lancer-tests
 ```
+
+Quand `tests` a fini, lire la tête, vérifier, et ne fusionner que sur `"fusion":"oui"`. La fusion est refusée si la tête n'est plus `$TETE`.
+
+```bash
+PR=<PR>
+TETE=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
+VERIF=$(gh pr checks "$PR" --json name,state,workflow --jq '[.[] | select(.name | startswith("Vercel") | not)] | {checks: length, pas_verts: [.[] | select(.state | IN("SUCCESS","SKIPPED","NEUTRAL") | not) | .name], controles: any(.[]; .workflow == "CI" and (.name | startswith("contrôles")) and .state == "SUCCESS"), tests: any(.[]; .name == "tests" and (.workflow | IN("CI", "tests à la demande")) and .state == "SUCCESS")} | .fusion = (if .checks > 0 and .pas_verts == [] and .controles and .tests then "oui" else "non" end)')
+echo "tête $TETE : $VERIF"
+echo "$VERIF" | grep -q '"fusion":"oui"' && gh pr merge "$PR" --squash --delete-branch --match-head-commit "$TETE"
+```
+
+`gh pr checks` ne montre que les checks du commit de tête, et pour un même nom, workflow et événement, le plus récent seulement. D'où trois conséquences :
+- un `tests` vert sur un commit plus ancien ne compte pas : la nouvelle tête a son propre `tests`, rouge ;
+- toute étiquette posée après `lancer-tests` produit un `tests` rouge, plus récent, qui cache le vert. On relance ;
+- le `tests` du workflow CI est sauté sur une PR et ne compte pas. Un `tests` vert du workflow CI compte : sur une PR, il vient d'un passage d'avant la fusion de #36, quand la suite entière tournait à chaque push, ou d'une PR qui change le `if` de ce job, ce que la revue de `zone-sensible` doit voir.
+
+`--match-head-commit` ferme la fenêtre entre la vérification et la fusion : un push arrivé entre les deux fait refuser la fusion au lieu de fusionner une tête que personne n'a testée. Un passage lancé par `gh workflow run ci.yml --ref <branche>` n'apparaît pas dans `gh pr checks` et ne compte pas.
 
 Vercel est mis à part : il déploie le site, ce n'est pas la CI. `main` est vert depuis `a58f3de` (#28, le 2026-12-04) : un échec sur une PR rebasée sur `main` est le sien. La CI ne tourne plus sur un push vers `main` (seulement sur les PR, la nuit et à la demande) : après une fusion, la session de pilotage la relance avec `gh workflow run ci.yml --ref main` avant de poser un tag.
 
@@ -111,7 +134,7 @@ Une PR qui touche l'une de ces zones porte le label `zone-sensible` et attend un
 - sortie réseau : `server/src/sovereign-defaults.ts`, `server/src/computer/policy-network.ts`, `server/src/admin/network-*`, tout nouvel appel vers l'extérieur ;
 - `supervisor/` ;
 - migrations : `server/drizzle/` ;
-- `.github/`.
+- `.github/`, et ce qui décide de son verdict : `scripts/verifier-job-tests.ts`, `scripts/test-ci.ts`, `scripts/test-floor.ts`, le script `test:ci` de `package.json`.
 
 La revue vient d'une session qui n'a pas écrit le code (par exemple `/code-review` ou `/security-review` sur la PR, dans une session neuve). Elle publie sur la PR un commentaire qui commence par `## Revue d'agent` et porte une ligne `Verdict : OK` ou `Verdict : à corriger`. On ne fusionne que si le dernier de ces commentaires dit OK et date d'après le dernier commit :
 

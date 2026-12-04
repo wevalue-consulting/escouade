@@ -5,6 +5,7 @@ import {
   IconCloud,
   IconCube,
   IconKey,
+  IconLock,
   IconSearch,
   IconShieldLock,
 } from "@tabler/icons-react";
@@ -235,9 +236,35 @@ export function ModelAllowlistSection() {
     >
       {({ data, setSetting, saving }) => {
         const { modelAllowlist } = data.settings;
+        // Escouade (#29) : posée par MODEL_ALLOWLIST, la liste se lit ici mais se change dans la configuration.
+        const fixed = data.fixedSettings?.includes("modelAllowlist") ?? false;
         return (
           <>
             <PageRows>
+              {fixed ? (
+                <>
+                  <Item size="sm">
+                    <ItemMedia variant="icon">
+                      <IconLock />
+                    </ItemMedia>
+                    <ItemContent>
+                      <ItemTitle>
+                        {t(
+                          "Fixée par la configuration",
+                          "Set by the configuration",
+                        )}
+                      </ItemTitle>
+                      <ItemDescription>
+                        {t(
+                          "La configuration du déploiement (MODEL_ALLOWLIST) fait foi : cette liste ne se modifie pas ici.",
+                          "The deployment's configuration (MODEL_ALLOWLIST) decides: this list can't be changed here.",
+                        )}
+                      </ItemDescription>
+                    </ItemContent>
+                  </Item>
+                  <Separator />
+                </>
+              ) : null}
               <Item size="sm">
                 <ItemMedia variant="icon">
                   <IconShieldLock />
@@ -265,7 +292,7 @@ export function ModelAllowlistSection() {
                       "Only allowed models",
                     )}
                     checked={modelAllowlist.enabled}
-                    disabled={saving}
+                    disabled={saving || fixed}
                     onCheckedChange={(enabled) =>
                       setSetting("modelAllowlist", {
                         ...modelAllowlist,
@@ -277,7 +304,13 @@ export function ModelAllowlistSection() {
               </Item>
               <Separator />
               <Item
-                render={<button onClick={() => setOpen(true)} type="button" />}
+                render={
+                  <button
+                    disabled={fixed}
+                    onClick={() => setOpen(true)}
+                    type="button"
+                  />
+                }
                 size="sm"
               >
                 <ItemMedia variant="icon">
@@ -291,13 +324,15 @@ export function ModelAllowlistSection() {
                     {allowedSummary(modelAllowlist.models)}
                   </ItemDescription>
                 </ItemContent>
-                <ItemActions>
-                  <IconChevronRight className="size-4 text-muted-foreground" />
-                </ItemActions>
+                {fixed ? null : (
+                  <ItemActions>
+                    <IconChevronRight className="size-4 text-muted-foreground" />
+                  </ItemActions>
+                )}
               </Item>
             </PageRows>
             {/* A fresh draft on each open, from the latest saved allowlist. */}
-            {open ? (
+            {open && !fixed ? (
               <AllowedModelsDialog
                 builtInModel={data.builtInModel}
                 initial={modelAllowlist.models}

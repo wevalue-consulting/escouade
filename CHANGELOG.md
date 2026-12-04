@@ -9,6 +9,16 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   profil Albert (`.env.souverain.example`).
 - **Lot 2, partie 1** : conversations conservées dans PostgreSQL (`PostgresAgentRunner`, migration
   `0089_local_threads`) ; branchement au serveur en cours.
+- **Image tout-en-un** : un dossier par collègue IA (`COMPUTER_SEPARATE_WORKSPACES=on`) par défaut
+  dès qu'un fournisseur d'identité est configuré. Une instance déjà utilisée en équipe avec cette
+  image doit déplacer ses anciens fichiers de la racine de `/workspace`, ou poser la variable à `off`.
+- **Modèles** : `MODEL_ALLOWLIST` fixe par la configuration la liste des modèles qu'une équipe peut
+  choisir ; l'écran d'administration la montre sans pouvoir la modifier. Absente, rien ne change.
+- **Règles d'action** : un outil de l'ordinateur qu'une règle `deny` refuse sans condition
+  (`intent == "run_command"`) n'est plus proposé aux collègues IA ; le refus à l'exécution reste.
+- **Accueil** : l'étape « Réserver une démonstration » (OpenBot for Business, calendrier Calendly
+  intégré), proposée en mode mono-utilisateur, est retirée. L'accueil tient en deux écrans au plus
+  et ne charge plus rien hors du déploiement.
 - **Documentation** : entièrement en français, au nom d'Escouade, schémas aux couleurs du site ;
   documentation d'OpenBot non retenue archivée dans `docs/amont-openbot/`.
 
