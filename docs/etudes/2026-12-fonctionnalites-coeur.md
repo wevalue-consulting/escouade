@@ -93,8 +93,9 @@ Chaque idée retenue sert le cabinet et garde une voie publique, sans flux nouve
    - Voie publique : la même extraction, locale, sur Fichiers et Docs.
    - Effort M, dans le prolongement de #40. McKinsey a buté sur le même manque [B3].
 2. **Compte rendu tiré de la réunion (idée 3).**
-   - Cabinet : la transcription Teams donne décisions, actions et brouillon de diffusion. C'est le
-     besoin le plus partagé [B5].
+   - Cabinet : la transcription Teams donne décisions, actions et brouillon de diffusion. Le compte
+     rendu revient des deux côtés : Transcripts et Visio dans l'État [E1], une heure gagnée par
+     heure de réunion au Royaume-Uni [E6].
    - Voie publique : Visio écrit déjà le compte rendu dans Docs [S4]. Le collègue IA lit un
      document, aucun son ne sort.
    - La question 2 se tranche d'abord.
@@ -111,7 +112,7 @@ Chaque idée retenue sert le cabinet et garde une voie publique, sans flux nouve
    - Effort L, après l'idée 1. Commencer par le téléchargement.
 5. **Espace de mission (idée 4).**
    - Cabinet : une mission, ses membres, ses collègues IA, ses consignes et sa mémoire.
-   - Voie publique : le travail à plusieurs que l'Assistant de l'État ne fait pas [E2].
+   - Voie publique : le travail à plusieurs, que les agents demandent à l'Assistant de l'État [E2].
    - Dust et Grok Bot vont dans ce sens [D1][K3]. Effort L : commencer par une mission pilote.
 
 **En parallèle, hors classement : les retours et mesures locales (idée 7).** Ce n'est pas une
@@ -125,7 +126,7 @@ conception [E5].
 - la **recherche fédérée (idée 12)**, qui suppose l'idée 1.
 
 **La Suite n'est pas classée** parce que #7 est en cours. C'est elle qui donne leur voie publique
-aux idées 1, 3, 5 et 12.
+aux idées 1, 3, 4, 5, 9 et 12.
 
 ## Questions à trancher
 
@@ -145,9 +146,9 @@ aux idées 1, 3, 5 et 12.
    marchés, relances, suivi de production), ou reste-t-il à côté ?
 7. **Code fermé de l'amont.** Réécrit-on les tâches de fond et les Artifacts, ou choisit-on des
    versions plus simples ?
-8. **Face à l'État.** L'Assistant n'automatise rien encore, et sa liaison aux autres outils de La Suite
-   est prévue pour 2027 [S7]. Se place-t-on à côté de lui, avec le travail d'équipe, les actions
-   validées et Tchap ?
+8. **Face à l'État.** L'Assistant s'oriente vers des fonctions agentiques [E1], et sa liaison aux
+   autres outils de La Suite est prévue pour 2027 [S7]. Se place-t-on à côté de lui, avec le travail
+   d'équipe, les actions validées et Tchap ? Ou s'y branche-t-on ?
 9. **Mesures.** Quelles trois mesures suit-on dès l'ouverture aux Valuers, et qui les lit ?
 10. **Yacine.** Où s'insèrent ses idées dans cette liste ?
 
@@ -241,12 +242,12 @@ l'organisation au 2026-12-04.
 | Vibe de Mistral (ex-Le Chat) | Un plan validé avant d'agir, des tâches programmées, une mémoire en pages qu'on corrige, des présentations | Plan validé (idée 13), mémoire lisible (idée 8) | [M1] 2026-05-28, [M2] 2026-09-22, [M3] 2026-12-03 |
 | Microsoft Copilot | Actions dans Word, Excel et PowerPoint, avec un aperçu des changements encore limité | Pour l'agent qui manipule l'ordinateur, Microsoft prévient : la relecture humaine ne suffit pas comme seul garde-fou. Il arrête une tâche dont la validation expire | [C1] 2026-04-22, [C3] 2026-10-20 |
 | ChatGPT Enterprise | Tâches programmées, aussi pour une équipe. Quatre niveaux de permission par application. Enregistrement de réunion | Routines d'équipe (idée 4), consentement (idée 3) | [O1], [O2], [O3] |
-| dots d'OpenAI | Agents permanents, chacun avec son ordinateur dans le nuage. Règles « autoriser, demander, bloquer ». Recherche proactive en lecture seule. Agents spécialisés dont la DSI fournit l'identité | Les check-ins d'Escouade sont déjà en lecture seule. L'identité de service fournie par la DSI vaut pour l'idée 11. Activé par défaut en entreprise, sans résidence des données dans l'UE annoncée | [P1] 2026-09-29, [P2], [P3] 2026-12-02 |
-| Grok Bot de SpaceXAI (ex-xAI) | Agents permanents par rôle, chacun avec son ordinateur dans le nuage. Bots d'équipe à mémoire partagée. Routine apprise en regardant faire. Présence dans Slack, Teams et les visioconférences | Bot d'équipe (idée 4). Demande de validation qui expire au bout de 30 min, mail d'une routine laissé en brouillon (idées 9 et 11). Démonstration : #32, #39. Hébergé aux États-Unis seulement | [K1] 2026-11-11, [K2], [K3] 2026-09-28 |
+| dots d'OpenAI | Agents permanents, chacun avec son ordinateur dans le nuage. Règles « autoriser, demander, bloquer ». Recherche proactive en lecture seule. Agents spécialisés dont la DSI fournit l'identité | Les check-ins d'Escouade sont déjà en lecture seule. L'identité de service fournie par la DSI vaut pour l'idée 11. Activé par défaut en entreprise depuis le 2026-11-18, sans résidence des données dans l'UE annoncée | [P1] 2026-09-29, [P2], [P3] 2026-12-02 |
+| Grok Bot de SpaceX Super Intelligence (ex-xAI) | Agents permanents par rôle, qui partagent un ordinateur dans le nuage rattaché au compte de la personne. Bot d'équipe qui partage fichiers, compétences et contexte, avec une mémoire par personne. Compétence tirée d'une tâche montrée dans le navigateur. Présence dans Slack, Teams et les visioconférences | Bot d'équipe (idée 4). Demande de validation levée en arrière-plan qui expire au bout de 30 min, mail d'une routine laissé en brouillon (idées 9 et 11). Tâche montrée : #32, #39. Hébergé aux États-Unis seulement | [K1] 2026-11-11, [K2], [K3] 2026-09-28, [K4], [K5] |
 | Dust | Un espace (« Pod ») par client ou mission, partagé entre personnes et agents. Transcriptions Teams | Espace de mission (idée 4), compte rendu (idée 3) | [D1] 2026-04-14, 2026-05-29 |
 | Glean | Aperçu de l'écriture, champs modifiables, avant l'action. Mémoire qui montre ce qui a servi | Carte corrigeable (idée 2), mémoire visible (idée 8) | [G1] 2026-05-06, [G2] 2026-12-01 |
 | LightOn Suite | Recherche qui cite document, section, page et date, sous les droits de l'annuaire | Citation précise (idée 6) | [L1], [L2] 2026-10-13 |
-| Assistant IA de l'État | Assistant pour un peu plus d'un million d'agents. Projets individuels, dont les agents demandent le partage. Aucune automatisation pour l'instant | Ne pas concurrencer le chat individuel, gratuit. Occuper le travail à plusieurs et les actions validées dans plusieurs outils | [E1], [E2] 2026-06-16, [S7] |
+| Assistant IA de l'État | Assistant pour un peu plus d'un million d'agents. Projets individuels, dont les agents demandent le partage. Fonctions agentiques annoncées (MCP, appels d'outils), liaison aux autres outils de La Suite en 2027 | Ne pas concurrencer le chat individuel, gratuit. Occuper le travail à plusieurs et les actions validées dans plusieurs outils | [E1], [E2] 2026-06-16, [S7] |
 | OpenBot, l'amont | Lecture de Word, Excel et PowerPoint (v1.1.1). Travail qui continue page fermée (v1.2.2). Livrables versionnés exportés en Office, les « Artifacts » (v1.2.5). Souvenir confirmé avant usage (v1.2.10). Sous-agent sur un autre modèle (v1.2.11) | Repris dans les idées 1, 5, 8, 13 et 16. Serveur fermé depuis v1.1.0 : tout est à réécrire (`docs/securite/amont-apres-v1.0.3.md`). Aucune feuille de route publique au 2026-12-04 | [A1] 2026-11-17 à 2026-12-04 |
 
 **« OpenAI dot » est dots**, nom exact, lancé le 2026-09-29. Trois candidats sont écartés :
@@ -257,7 +258,8 @@ l'organisation au 2026-12-04.
 
 **Ce qu'Escouade fait déjà mieux.**
 
-- Elle s'héberge dans le déploiement. Grok Bot et dots tournent dans le nuage de leur éditeur.
+- Elle s'héberge dans le déploiement. Grok Bot et dots tournent dans un nuage que le client ne
+  choisit pas.
 - La validation est imposée par la passerelle, pas laissée au modèle, et le refus est le défaut.
 - Les connecteurs sont délégués et n'envoient aucun mail.
 - Le registre dit sous quelle autorité chaque action a eu lieu.
@@ -277,24 +279,26 @@ avant toute action à effet de bord, moindre privilège, exécution isolée.
 - Transcripts.
 
 Docs, Fichiers, Visio et l'Assistant sont sous licence MIT et s'auto-hébergent (`suitenumerique/*`).
-En production, les mainteneurs ne prennent en charge que Kubernetes.
+En production, Docs et Fichiers ne sont pris en charge qu'en Kubernetes ; Visio accepte aussi Docker
+Compose.
 
 Les instances de la DINUM sont réservées aux agents de l'État, et à leurs partenaires pour une mission
-de service public [S1]. Les collectivités passent par La Suite territoriale de l'ANCT.
+de service public. Toute autre organisation peut héberger sa propre instance [S1]. Les petites
+collectivités ont La Suite territoriale de l'ANCT [S12].
 
 | Brique | Ce qu'un tiers peut faire | IA déjà présente |
 |---|---|---|
 | Docs | API externe `/external_api/v1.0/` : lister, lire la fiche, créer, sous-pages. D'autres actions s'ouvrent par configuration [S2] | Assistant d'écriture dans le document |
-| Fichiers | API externe : créer, déposer, ranger, chercher, partager [S3] | — |
+| Fichiers | API externe : créer, déposer, lister. Déplacer, chercher et partager s'ouvrent par configuration [S3] | — |
 | Visio | API des salles seulement | Transcription et compte rendu, écrits comme documents Docs, en bêta [S4] |
 | Assistant | — | Crée des documents Docs au nom de l'agent, avec son jeton ProConnect [S11]. Liaison aux autres outils de La Suite prévue en 2027 [S7] |
 
 **L'accès passe par le jeton de la personne.** Un tiers présente le jeton OIDC de la personne et agit
 en son nom. L'exploitant de l'instance doit accepter ce client (`OIDC_RS_ALLOWED_AUDIENCES`) [S2].
 
-**Pas de MCP officiel.** Les serveurs MCP communautaires pour Docs sont des prototypes. L'un se
-connecte avec un cookie de session copié. Aucun n'a été vérifié depuis Docs v6.0.0 (2026-10-05), qui
-a changé de serveur temps réel [S9][S10].
+**Pas de MCP officiel.** Les serveurs MCP pour Docs sont communautaires. L'un se connecte avec un
+cookie de session copié, et son client temps réel date d'avant Docs v6.0.0 (2026-10-05), qui a changé
+de serveur temps réel [S9][S10].
 
 **Pourquoi #7 avait été mise de côté.** Trois raisons :
 
@@ -302,9 +306,9 @@ a changé de serveur temps réel [S9][S10].
 - une instance de test lourde (fournisseur d'identité, stockage S3, serveur temps réel) ;
 - Grist passait d'abord.
 
-Elle a été reprise le 2026-12-04, à la demande de Félix, par une autre session. Sa piste, en cours et
-pas décidée : un connecteur par compte dans le serveur, comme Microsoft 365, sur l'API externe de
-Docs, plutôt qu'un serveur MCP. L'étude n'écrit pas de code ; elle situe La Suite.
+Elle a été reprise le 2026-12-04, à la demande de Félix. Le choix entre un serveur MCP et un
+connecteur par compte dans le serveur, comme Microsoft 365, se fait dans #7. L'étude n'écrit pas de
+code ; elle situe La Suite.
 
 **Deux voies.**
 
@@ -323,8 +327,9 @@ Docs, plutôt qu'un serveur MCP. L'étude n'écrit pas de code ; elle situe La S
 Chaque écriture passe par la carte de validation, puisque le jeton porte tous les droits de la
 personne [S3].
 
-L'Assistant de l'État n'automatise rien encore. Escouade y gagne une place : des actions validées
-dans plusieurs outils, à plusieurs.
+L'Assistant de l'État s'oriente vers des fonctions agentiques [E1], mais ne se reliera aux autres
+outils de La Suite qu'en 2027 [S7]. Escouade y garde une place : des actions validées par la
+passerelle dans plusieurs outils, à plusieurs.
 
 ## 6. Les besoins, croisés avec l'existant
 
@@ -412,8 +417,8 @@ d'Escouade.
 
 #### 3. Compte rendu tiré de la réunion
 
-- **Problème, pour qui.** Le collègue IA Compte rendu attend des notes collées. C'est pourtant le
-  besoin le plus partagé, au cabinet comme dans l'État.
+- **Problème, pour qui.** Le collègue IA Compte rendu attend des notes collées. C'est pourtant un
+  besoin commun au cabinet et à l'État.
 - **Dans la journée.** Après la réunion, le collègue IA lit la transcription. Il rend les décisions, les
   actions et les points ouverts, et prépare le brouillon de diffusion.
 - **Sur quoi bâtir.**
@@ -577,7 +582,7 @@ d'Escouade.
   - les réglages imposés par l'administrateur (`docs/approvals.md`) ;
   - `decideAction` ;
   - la carte corrigeable (idée 2) ;
-  - pour un collègue IA de service, une identité fournie par la DSI, comme les dots spécialisés [P2].
+  - pour un collègue IA de service, une identité fournie par la DSI, comme les dots spécialisés [P1].
 - **Effort.** L : routage, notification, échéance, double ligne au registre, migration.
 - **Risques.** Zone sensible. Le second valideur ne reçoit jamais plus de droits que l'action.
 - **Dépend de.** Idée 2 ; #5 ou #10 pour prévenir.
@@ -592,7 +597,8 @@ d'Escouade.
 - **Sur quoi bâtir.**
   - `search_files`, recherche Graph déléguée (`server/src/plugins/microsoft-graph.ts:197`) ;
   - la recherche Notion ;
-  - pour l'administration, la recherche de Fichiers [S3] et les collections Albert (#11) ;
+  - pour l'administration, la recherche de Fichiers si l'exploitant l'ouvre [S3], et les collections
+    Albert (#11) ;
   - la leçon de `knowledge.yaml`, retiré (`server/src/tenant-package.ts:237-246`). Son connecteur
     indexait un Drive avec un compte de service : chacun recevait les réponses du déploiement, pas les
     siennes.
@@ -718,9 +724,11 @@ Consultées le 2026-12-04. Date de publication entre parenthèses quand la page 
 - [P1] OpenAI, « Introducing dots » (2026-09-29) : https://openai.com/index/introducing-dots/
 - [P2] OpenAI, « Getting started with your dot » : https://help.openai.com/en/articles/20001530-getting-started-with-your-dot
 - [P3] OpenAI, notes de version de ChatGPT (ouverture en Europe, 2026-12-02) : https://help.openai.com/en/articles/6825453-chatgpt-release-notes
-- [K1] SpaceXAI, « Grok Bot 1.0 » (2026-11-11) : https://grok.com/news/grok-bot-1-0
+- [K1] SpaceX Super Intelligence, « Grok Bot 1.0 » (2026-11-11) : https://grok.com/news/grok-bot-1-0
 - [K2] Grok Bot, « Approvals, security and privacy » : https://docs.grok.com/grok-bot/approvals-security-and-privacy
-- [K3] SpaceXAI, « Team Bots » (2026-09-28) : https://grok.com/news/team-bots
+- [K3] SpaceX Super Intelligence, « Team Bots » (2026-09-28) : https://grok.com/news/team-bots
+- [K4] Grok Bot, FAQ (« Teach a task ») : https://docs.grok.com/grok-bot/faq
+- [K5] Grok Bot, FAQ de sécurité (hébergement) : https://docs.grok.com/grok-bot/security-faq
 - [D1] Dust, journal des versions (Teams 2026-04-14, Pods 2026-05-29) : https://docs.dust.tt/changelog
 - [G1] Glean, notes de version de mai 2026 (2026-05-06) : https://docs.glean.com/release-notes/releases/2026-05-06-may-release
 - [G2] Glean, mémoire et personnalisation (mise à jour 2026-12-01) : https://docs.glean.com/user-guide/assistant/memory-personalization
@@ -741,6 +749,7 @@ Consultées le 2026-12-04. Date de publication entre parenthèses quand la page 
 - [S9] Docs, CHANGELOG (v6.0.0, 2026-10-05) : https://github.com/suitenumerique/docs/blob/main/CHANGELOG.md
 - [S10] Serveurs MCP communautaires pour Docs : https://github.com/CoopCodeCommun/lasuite-docs-mcp, https://github.com/nic01asFr/docs-mcp-server, https://github.com/JonasDoebertin/lasuite-docs-mcp
 - [S11] Assistant IA (Conversations), interopérabilités (2026-11-17) : https://github.com/suitenumerique/conversations/blob/main/docs/interoperabilities.md
+- [S12] ANCT, La Suite territoriale : https://suiteterritoriale.anct.gouv.fr/
 
 **État et administration**
 
@@ -760,7 +769,7 @@ Consultées le 2026-12-04. Date de publication entre parenthèses quand la page 
 - [B1] Atlassian, « State of Teams 2025 » (2025) : https://www.atlassian.com/blog/state-of-teams-2025
 - [B2] McKinsey, « Rewiring the way McKinsey works with Lilli » : https://www.mckinsey.com/capabilities/tech-and-ai/how-we-help-clients/rewiring-the-way-mckinsey-works-with-lilli
 - [B3] Business Insider, repris par AOL, sur les outils d'IA de McKinsey, BCG et Deloitte (2025-05-02) : https://www.aol.com/news/inside-ai-boom-thats-transforming-094401885.html
-- [B4] Loopio, « RFP Trends Report 2026 » (2026-03-11 ; le chiffre est dans le rapport PDF lié) : https://loopio.com/trends-report/
+- [B4] Loopio, « RFP Trends Report 2026 » (2026-03-11 ; le chiffre est dans le rapport PDF, derrière un formulaire) : https://loopio.com/trends-report/
 - [B5] Microsoft WorkLab, « Breaking down the infinite workday » (2025-06-17) : https://www.microsoft.com/en-us/worklab/work-trend-index/breaking-down-infinite-workday
 - [B6] Consultor, « Confidentialité dans le conseil : enquête sur une coutume tenace » (2019-07-25) : https://www.consultor.fr/articles/confidentialite-dans-le-conseil-enquete-sur-une-coutume-tenace
 - [B7] Consultancy.uk, enquête PAC pour Unit4 (2026-06-03) : https://www.consultancy.uk/news/44370/operational-inefficiencies-and-legacy-it-slow-down-professional-services-firms
