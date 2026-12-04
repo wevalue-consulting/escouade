@@ -296,6 +296,12 @@ test("une demande de partage attend la case cochée, puis envoie le texte figé"
       },
     }),
   );
+  // La commande est relue avec le texte : elle se lit avec la demande.
+  expect(
+    ecritures().find(
+      (r) => r.chemin === "/api/apprentissage/partages/relecture",
+    )?.corps,
+  ).toMatchObject({ commande: "atelier" });
 });
 
 test("l'administrateur valide vers les collègues IA choisis, sans voir la conversation", async () => {
