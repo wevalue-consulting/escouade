@@ -1566,7 +1566,10 @@ const apprentissage = cablerApprentissage({
   resolveApiKey: resolveRuntimeModelApiKey,
   owner: workOwner("apprentissage"),
 });
-demarrerBalayage(apprentissage.passe);
+const balayageApprentissage = demarrerBalayage(apprentissage.passe);
+// Arrêtée avec les autres boucles : ce gestionnaire passe avant celui du bas de ce fichier, qui sort.
+for (const signal of ["SIGINT", "SIGTERM"] as const)
+  process.on(signal, () => balayageApprentissage.stop());
 
 /**
  * The models a person may pick for a Bot's run, and how hard each can think, asked of whatever

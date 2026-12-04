@@ -5,7 +5,7 @@
 
 État : **conception approuvée** par le pilote le 2026-12-04 (section 15). Serveur, migration, pages et
 guide livrés par la PR #44 (issue #39), sans câblage. **Câblé dans #61**, après le lot B (section 15,
-points 6 et 7).
+point 6). Trois choix du câblage attendent la validation du pilote (section 16).
 
 Décision de Félix (2026-12-04) : réécrire l'apprentissage pour la v1, **par personne, partage
 validé**. À partir des conversations terminées d'une personne, le modèle par défaut de l'instance lui
@@ -616,12 +616,19 @@ Précisions : les plafonds par personne et par instance se règlent par variable
    et les tests de livraison passent dans #61, après #31. D'ici là, la fonction est inerte : rien
    n'est monté sous `/api/apprentissage`, aucun balayage ne tourne, et les sections des pages
    Compétences restent masquées, car elles ne s'affichent que si le réglage répond.
-7. **Câblage (#61).** Fait après le lot B. Trois choix pris dans la PR, réversibles :
-   - la livraison ne sert qu'aux collègues IA que l'instance fait tourner (`built_in`), comme les
-     consignes permanentes : chez un collègue IA à une adresse externe, les consignes partiraient vers
-     une adresse autre que le modèle configuré ;
-   - l'interrupteur de la personne coupe la lecture et l'analyse, comme le dit la section 10 ; les
-     compétences déjà acceptées restent livrées, jusqu'à leur suppression ;
-   - les analyses ne passent pas par le budget de jetons de #69 (`consommation_jetons` attend un
-     collègue IA, et chaque ligne y compte comme une exécution) : elles gardent leurs plafonds et
-     leur compteur.
+
+## 16. Câblage (#61) : choix proposés, en attente de validation
+
+Ces trois choix ne sont pas des décisions du pilote : la PR du câblage les propose, chacun réversible.
+
+1. **Livraison aux seuls collègues IA que l'instance fait tourner (`built_in`)**, comme les consignes
+   permanentes. Chez un collègue IA à une adresse externe, les consignes partiraient vers une adresse
+   autre que le modèle configuré. Pour revenir dessus : retirer le contrôle de `agent.type` dans
+   `buildAgents` (`copilot.ts`) et dans `menuDesCompetencesApprises` (`apprentissage/livraison.ts`).
+2. **L'interrupteur de la personne coupe la lecture et l'analyse**, comme le dit la section 10. Les
+   compétences déjà acceptées restent livrées, jusqu'à leur suppression. Pour qu'il coupe aussi la
+   livraison : lire le réglage dans `competencesApprisesDe` (`apprentissage/store.ts`).
+3. **Les analyses restent hors du budget de jetons de #69.** `consommation_jetons` attend un collègue
+   IA, et chaque ligne y compte comme une exécution. Elles gardent leurs plafonds et leur compteur
+   (`apprentissage_analyses`). Les y faire entrer demande une colonne `agent_id` facultative et une
+   migration.
