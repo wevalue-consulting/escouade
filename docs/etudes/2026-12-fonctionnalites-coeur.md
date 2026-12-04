@@ -242,8 +242,8 @@ l'organisation au 2026-12-04.
 | Vibe de Mistral (ex-Le Chat) | Un plan validé avant d'agir, des tâches programmées, une mémoire en pages qu'on corrige, des présentations | Plan validé (idée 13), mémoire lisible (idée 8) | [M1] 2026-05-28, [M2] 2026-09-22, [M3] 2026-12-03 |
 | Microsoft Copilot | Actions dans Word, Excel et PowerPoint, avec un aperçu des changements encore limité | Pour l'agent qui manipule l'ordinateur, Microsoft prévient : la relecture humaine ne suffit pas comme seul garde-fou. Il arrête une tâche dont la validation expire | [C1] 2026-04-22, [C3] 2026-10-20 |
 | ChatGPT Enterprise | Tâches programmées, aussi pour une équipe. Quatre niveaux de permission par application. Enregistrement de réunion | Routines d'équipe (idée 4), consentement (idée 3) | [O1], [O2], [O3] |
-| dots d'OpenAI | Agents permanents, chacun avec son ordinateur dans le nuage. Règles « autoriser, demander, bloquer ». Recherche proactive en lecture seule. Agents spécialisés dont la DSI fournit l'identité | Les check-ins d'Escouade sont déjà en lecture seule. L'identité de service fournie par la DSI vaut pour l'idée 11. Activé par défaut en entreprise depuis le 2026-11-18, sans résidence des données dans l'UE annoncée | [P1] 2026-09-29, [P2], [P3] 2026-12-02 |
-| Grok Bot de SpaceX Super Intelligence (ex-xAI) | Agents permanents par rôle, qui partagent un ordinateur dans le nuage rattaché au compte de la personne. Bot d'équipe qui partage fichiers, compétences et contexte, avec une mémoire par personne. Compétence tirée d'une tâche montrée dans le navigateur. Présence dans Slack, Teams et les visioconférences | Bot d'équipe (idée 4). Demande de validation levée en arrière-plan qui expire au bout de 30 min, mail d'une routine laissé en brouillon (idées 9 et 11). Tâche montrée : #32, #39. Hébergé aux États-Unis seulement | [K1] 2026-11-11, [K2], [K3] 2026-09-28, [K4], [K5] |
+| dots d'OpenAI | Agents permanents, chacun avec son ordinateur dans le nuage. Règles « autoriser, demander, bloquer ». Recherche proactive en lecture seule. Agents spécialisés dont la DSI fournit l'identité | Consultant : veille et préparation de réunion sans risque d'action. Agent public : aucune résidence des données dans l'UE annoncée, et activé par défaut en entreprise depuis le 2026-11-18. Pour Escouade : les check-ins sont déjà en lecture seule ; l'identité de service fournie par la DSI vaut pour l'idée 11 | [P1] 2026-09-29, [P2], [P3] 2026-12-02 |
+| Grok Bot de SpaceX Super Intelligence (ex-xAI) | Agents permanents par rôle, qui partagent un ordinateur dans le nuage rattaché au compte de la personne. Bot d'équipe qui partage fichiers, compétences et contexte, avec une mémoire par personne. Compétence tirée d'une tâche montrée dans le navigateur. Présence dans Slack, Teams et les visioconférences | Consultant : un bot par tâche (veille, relances, préparation de dossiers), présent en réunion. Agent public : inutilisable en l'état, hébergé aux États-Unis seulement. Pour Escouade : bot d'équipe (idée 4) ; demande de validation levée en arrière-plan qui expire au bout de 30 min, mail d'une routine laissé en brouillon (idées 9 et 11) ; tâche montrée (#32, #39) | [K1] 2026-11-11, [K2], [K3] 2026-09-28, [K4], [K5] |
 | Dust | Un espace (« Pod ») par client ou mission, partagé entre personnes et agents. Transcriptions Teams | Espace de mission (idée 4), compte rendu (idée 3) | [D1] 2026-04-14, 2026-05-29 |
 | Glean | Aperçu de l'écriture, champs modifiables, avant l'action. Mémoire qui montre ce qui a servi | Carte corrigeable (idée 2), mémoire visible (idée 8) | [G1] 2026-05-06, [G2] 2026-12-01 |
 | LightOn Suite | Recherche qui cite document, section, page et date, sous les droits de l'annuaire | Citation précise (idée 6) | [L1], [L2] 2026-10-13 |
@@ -255,6 +255,18 @@ l'organisation au 2026-12-04.
 - l'application Dot de New Computer, fermée en 2025 ;
 - l'appareil d'OpenAI conçu avec Jony Ive, sans nom annoncé ;
 - ChatGPT Pulse, qui porte un autre nom.
+
+**L'amont, au-delà des idées** [A1] :
+
+- **Pas encore pris par Escouade** :
+  - l'API v2 et les clés d'API ;
+  - la recherche dans tout l'historique ;
+  - les réglages changés par la conversation ;
+  - la suppression de son compte en libre-service ;
+  - les notifications push du navigateur, qui passent par les services des navigateurs.
+- **Laissés de côté parce qu'ils sortent du déploiement** : la recherche web par des fournisseurs
+  extérieurs, les images générées.
+- **Écartées** : les organisations multiples, une instance servant un seul client.
 
 **Ce qu'Escouade fait déjà mieux.**
 
