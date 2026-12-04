@@ -38,6 +38,7 @@ import {
   type FakePort,
   installChromeFake,
 } from "./support/chrome-fake";
+import { gatewayDestination } from "./support/capture-destination";
 import { type FakeGateway, startFakeGateway } from "./support/fake-gateway";
 import { fakeMicrophone, fakeSpeech } from "./support/fake-speech";
 
@@ -93,16 +94,7 @@ function route(request: Request): Response | null {
   const path = new URL(request.url).pathname;
   if (path.startsWith("/api/recorder/"))
     return Response.json({ error: "Not found." }, { status: 404 });
-  const pass = /^\/api\/copilotkit\/trajectory\/([^/]+)\/connect$/.exec(path);
-  if (!pass || request.method !== "POST") return null;
-  const trajectoryId = decodeURIComponent(pass[1] ?? "");
-  return Response.json({
-    joinToken: gateway.mintToken(trajectoryId),
-    realtime: {
-      clientUrl: `${gateway.url}/client`,
-      topic: `trajectory:${trajectoryId}`,
-    },
-  });
+  return null;
 }
 const sent = (trajectoryId: string) =>
   gateway.events(trajectoryId).map((entry) => entry.raw as CapturedEvent);
@@ -203,6 +195,7 @@ function runDocument(): void {
     createOffscreenController({
       openOutbox: () => openOutbox(databaseName),
       connectPort: () => chrome.runtime.connect({ name: PORT_OFFSCREEN }),
+      destination: gatewayDestination(() => gateway),
       now: () => clock,
       timers,
       voice: {
@@ -245,6 +238,7 @@ function startWorker() {
       allowedIntelligenceUrls: null,
     }),
     hasHostPermission: async () => true,
+    recordingHasDestination: () => true,
     now: () => clock,
     // The controller's own waits (the ready timeout, the stop watchdog, the connection check) never fire here.
     timers: { set: () => 0, clear: () => {} },

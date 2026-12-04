@@ -164,7 +164,8 @@ Décidé par Félix le 03/12 (#9), en trois lots :
     (`trajectory/<id>/connect`) : un enregistrement déjà gardé dans le navigateur y reste, sans
     destination, et peut être effacé. Le transport vers la passerelle (`streamer.ts`,
     `phoenix-session.ts`) reste dans le code, sans destination en production
-    (`extension/src/shared/destination.ts`) : le retirer, ou lui en donner une, est une suite de #32.
+    (`extension/src/shared/destination.ts`) : le retirer, ou lui en donner une, est la suite de #32
+    (#139).
 
 ## Inventaire du couplage à Intelligence (serveur v1.0.3)
 

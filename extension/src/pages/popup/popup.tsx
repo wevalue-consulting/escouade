@@ -1,5 +1,4 @@
 import { installOnDeviceSpeech } from "@openbot/shared/on-device-speech";
-import type { LearningSpaceState } from "@openbot/shared/recorder-api";
 import { IconAlertTriangle } from "@tabler/icons-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -14,11 +13,7 @@ import { ask as askBackground } from "../ui/runtime";
 import { desktopSentence } from "./desktop-sentence";
 import { Notices } from "./notices";
 import { RecordForm } from "./record-form";
-import {
-  AfterStop,
-  afterStopLearningSentence,
-  RecordingView,
-} from "./recording-view";
+import { AfterStop, RecordingView } from "./recording-view";
 import {
   microphoneState as defaultMicrophoneState,
   pageLanguage as defaultPageLanguage,
@@ -56,9 +51,9 @@ const openTab = (url: string) => {
 
 /**
  * The toolbar popup. Signed out: how to connect, plus any recordings kept in this browser (with Discard). Connected:
- * the title and Record (every recording goes into the person's own Learning space); while recording, time, actions,
- * the capture rows, Stop and Start over; after Stop, that the recording went to Intelligence and into their Learning
- * space, and what is still sending or kept.
+ * the title and Record; while recording, time, actions, the capture rows, Stop and Start over; after Stop, what is
+ * still sending or kept. In Escouade a recording has no destination (`shared/destination.ts`): Record answers with the
+ * sentence that says so, and a recording kept from before stays here until the person discards it.
  */
 export function Popup({ deps }: { deps?: Partial<PopupDeps> }) {
   const ask = deps?.ask ?? askBackground;
@@ -78,7 +73,6 @@ export function Popup({ deps }: { deps?: Partial<PopupDeps> }) {
   const getSpeech = (language: string) =>
     void installOnDeviceSpeech(Recognition, language);
   const [view, setView] = useState<PageStateResponse | null>(null);
-  const [learning, setLearning] = useState<LearningSpaceState | null>(null);
   const [desktop, setDesktop] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -92,11 +86,7 @@ export function Popup({ deps }: { deps?: Partial<PopupDeps> }) {
     }
     if (!("state" in answer)) return;
     setView(answer);
-    if (answer.connection) {
-      const space = await ask<PageResponse>({ type: "page.learning" });
-      if (space.ok && "learning" in space) setLearning(space.learning);
-      else if (!space.ok) setError(space.error);
-    } else {
+    if (!answer.connection) {
       const probe = await ask<PageResponse>({
         type: "page.desktop.available",
       });
@@ -296,10 +286,8 @@ export function Popup({ deps }: { deps?: Partial<PopupDeps> }) {
       )}
       {state.phase === "idle" ? (
         <RecordForm
-          learning={learning}
           busy={busy}
           onRecord={record}
-          learningShown={afterStopLearningSentence(state, true)}
           microphoneBlocked={microphone === "denied" || microphone === "prompt"}
           onAllowMicrophone={allowMicrophone}
           narration={view.narration}

@@ -38,6 +38,10 @@ import {
   installChromeFake,
 } from "./support/chrome-fake";
 import { type ContextTimers, contextTimers } from "./support/context-timers";
+import {
+  gatewayDestination,
+  type PassAsk,
+} from "./support/capture-destination";
 import { type FakeGateway, startFakeGateway } from "./support/fake-gateway";
 import { fakeMicrophone, fakeSpeech } from "./support/fake-speech";
 
@@ -126,17 +130,10 @@ function route(request: Request): Response | Promise<Response> | null {
       : signedOut();
   if (path.startsWith("/api/recorder/"))
     return Response.json({ error: "Not found." }, { status: 404 });
-  const pass = /^\/api\/copilotkit\/trajectory\/([^/]+)\/connect$/.exec(path);
-  if (!pass || request.method !== "POST") return null;
-  const trajectoryId = decodeURIComponent(pass[1] ?? "");
-  return Response.json({
-    joinToken: gateway.mintToken(trajectoryId),
-    realtime: {
-      clientUrl: `${gateway.url}/client`,
-      topic: `trajectory:${trajectoryId}`,
-    },
-  });
+  return null;
 }
+/** Every pass the documents asked for, in order: the test's own destination (support/capture-destination.ts). */
+let asks: PassAsk[] = [];
 
 // ---- Time, and the two contexts ---------------------------------------------------------------
 
@@ -183,6 +180,7 @@ function runDocument(): void {
     createOffscreenController({
       openOutbox: () => openOutbox(databaseName),
       connectPort: () => chrome.runtime.connect({ name: PORT_OFFSCREEN }),
+      destination: gatewayDestination(() => gateway, { asks }),
       now: () => clock,
       timers,
       voice: {
@@ -214,6 +212,7 @@ function startWorker(): void {
     }),
     acceptPageNetworkEvent: () => null,
     hasHostPermission: async () => true,
+    recordingHasDestination: () => true,
     now: () => clock,
     timers: workerTimers,
     stepTimers: workerTimers,
@@ -296,6 +295,7 @@ beforeEach(async () => {
   documents = [];
   liveTokens = new Set([LAUNCHER_TOKEN]);
   reports = [];
+  asks = [];
   activityAnswer = "ok";
   gateway = await startFakeGateway({ extraRoutes: route });
   fake = installChromeFake({
@@ -378,34 +378,24 @@ test("a recording made from the popup tells OpenBot what it records: each phase,
  *
  * `bun test` runs every file in one process, and the document used to be handed plain `setTimeout`, cleared before the
  * gateway stopped. Stopping it drops the stream's socket, so the streamer scheduled a reconnect after the clearing, and
- * that reconnect then backed off and retried, `POST .../trajectory/<id>/connect`, for the rest of the run. A later file
- * that replaced the global `fetch` to watch its own requests (server/tests/composio-adapter.test.ts) recorded those as
- * its own and failed. Closing the document is now what afterEach does first; this test closes it the same way and
- * watches past the streamer's first two backoffs (1 s, then 2 s).
+ * that reconnect then backed off and retried, asking for a pass (`POST .../trajectory/<id>/connect` before #32), for the
+ * rest of the run. A later file that replaced the global `fetch` to watch its own requests
+ * (server/tests/composio-adapter.test.ts) recorded those as its own and failed. Closing the document is now what
+ * afterEach does first; this test closes it the same way and watches past the streamer's first two backoffs (1 s, then
+ * 2 s). Since #32 the pass is asked of the test's own destination, which counts the asks.
  */
 test("once the test closes its document, a stream it had open never asks for a pass again", async () => {
   connectedThroughDesktop();
   await recordFromPopup("Archive order 1043");
   await until(() => gateway.joins.some((join) => join.ok), "the stream");
 
-  const asked: string[] = [];
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = ((input: Parameters<typeof fetch>[0], init) => {
-    const url = input instanceof Request ? input.url : String(input);
-    // This test's own OpenBot only: another file's leftovers are not this file's to answer for.
-    if (url.startsWith(gateway.httpUrl)) asked.push(url);
-    return realFetch(input, init);
-  }) as typeof fetch;
-  try {
-    for (const document of documents) document.end();
-    await gateway.stop();
-    await sleep(3_500);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
+  const before = asks.length;
+  for (const document of documents) document.end();
+  await gateway.stop();
+  await sleep(3_500);
   // At most the one attempt the dropped socket makes at once, which is a direct call and not a timer: anything after
   // it is a retry, and a closed document has nothing left to retry with.
-  expect(asked.length).toBeLessThanOrEqual(1);
+  expect(asks.length - before).toBeLessThanOrEqual(1);
 }, 15_000);
 
 test("an OpenBot browser's connection reports too, with the bearer its launcher handed in, and Start over reports the new recording", async () => {

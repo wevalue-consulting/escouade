@@ -97,7 +97,6 @@ test("recording messages from the extension's own pages go to the recording hand
   installRouter(handlers);
   const messages: PageToBackground[] = [
     { type: "page.state" },
-    { type: "page.learning" },
     {
       type: "page.record",
       title: "t",

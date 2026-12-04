@@ -16,11 +16,7 @@ import {
   type LauncherState,
   type Narration,
 } from "@openbot/shared/openbot-browser";
-import {
-  joinedLearningContainer,
-  type RecorderMe,
-  recorderPaths,
-} from "@openbot/shared/recorder-api";
+import { type RecorderMe, recorderPaths } from "@openbot/shared/recorder-api";
 import type { PageResponse, RecorderState } from "../protocol/messages";
 import { OpenBotError, openbotJson } from "../shared/openbot-client";
 import { normaliseOpenBotOrigin } from "../shared/origin";
@@ -187,9 +183,9 @@ function voiceOf(state: RecorderState): NonNullable<LauncherState["voice"]> {
 }
 
 /** The recording Stop ended last, by name and with what it held, once it went to Intelligence (a Disconnect or a
- * failed send leaves none), and not when the person's own Learning space is known not to take it: OpenBot confirms it
- * went there, or says it held nothing. One stopped by an earlier build, which did not count, is not reported: OpenBot
- * would say it held nothing. OpenBot's own page reads it the same way (openbot-page.ts). */
+ * failed send leaves none): OpenBot confirms it went there, or says it held nothing. One stopped by an earlier build,
+ * which did not count, is not reported: OpenBot would say it held nothing. OpenBot's own page reads it the same way
+ * (openbot-page.ts). */
 export function lastStopped(
   state: RecorderState,
 ): LauncherState["lastStopped"] {
@@ -200,8 +196,6 @@ export function lastStopped(
     stopped.actions === undefined ||
     stopped.phrases === undefined
   )
-    return undefined;
-  if (state.learning && joinedLearningContainer(state.learning) === null)
     return undefined;
   return {
     recordingId: stopped.recordingId,

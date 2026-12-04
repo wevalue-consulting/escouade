@@ -1,4 +1,3 @@
-import type { LearningSpaceState } from "@openbot/shared/recorder-api";
 import {
   IconMicrophone,
   IconMicrophoneOff,
@@ -23,7 +22,6 @@ import type {
   RecorderState,
   VoiceCapture,
 } from "../../protocol/messages";
-import { learningSentence } from "../popup/record-form";
 
 const LEADING_STATUS = /^Learning capture is (?:paused|off):\s*/;
 const HELD_LINE =
@@ -37,11 +35,6 @@ export function stripCaptureStatus(reason: string): string {
   const line = reason.replace(LEADING_STATUS, "");
   return line.charAt(0).toUpperCase() + line.slice(1);
 }
-
-const NOT_IN_A_SPACE = new Set<LearningSpaceState["state"]>([
-  "unassigned",
-  "missing",
-]);
 
 const INTELLIGENCE_STATUS: Record<CaptureStatus["intelligence"], string> = {
   off: "Off",
@@ -83,22 +76,8 @@ function keptText(parked: boolean, reason: string | undefined): RowText {
   };
 }
 
-/** What the row says about the recording's Learning space, after the capture status, so neither hides the other. */
-function spaceLines(learning: LearningSpaceState | undefined): string[] {
-  const sentence = learning ? learningSentence(learning) : null;
-  return [
-    ...(learning && NOT_IN_A_SPACE.has(learning.state)
-      ? ["Not into a Learning space"]
-      : []),
-    ...(sentence ? [sentence] : []),
-  ];
-}
-
-/** Learning capture's title and description lines for a running recording's capture status and Learning space. */
-function captureText(
-  capture: CaptureStatus,
-  learning: LearningSpaceState | undefined,
-): RowText {
+/** Learning capture's title and description lines for a running recording's capture status. */
+function captureText(capture: CaptureStatus): RowText {
   const status =
     capture.intelligence === "held" || capture.intelligence === "parked"
       ? keptText(capture.intelligence === "parked", capture.intelligenceReason)
@@ -117,7 +96,6 @@ function captureText(
     title: status.title,
     lines: [
       ...status.lines,
-      ...spaceLines(learning),
       ...(rejected > 0
         ? [
             `${plural(rejected, "event was", "events were")} refused by OpenBot's backend`,
@@ -149,14 +127,8 @@ function LearningRow({ title, lines }: RowText) {
 }
 
 /** The Learning capture row of a running recording. */
-function LearningCaptureRow({
-  capture,
-  learning,
-}: {
-  capture: CaptureStatus;
-  learning?: LearningSpaceState;
-}) {
-  return <LearningRow {...captureText(capture, learning)} />;
+function LearningCaptureRow({ capture }: { capture: CaptureStatus }) {
+  return <LearningRow {...captureText(capture)} />;
 }
 
 /**
@@ -164,25 +136,14 @@ function LearningCaptureRow({
  * is back to idle (the service worker ignores the document's status once nothing records), so this reads the drains
  * instead; without kept events it says the rest is still sending.
  */
-export function SendingLearningRow({
-  kept,
-  learning,
-}: {
-  kept: RecorderState["kept"];
-  learning?: LearningSpaceState;
-}) {
+export function SendingLearningRow({ kept }: { kept: RecorderState["kept"] }) {
   const status = kept
     ? keptText(kept.parked, kept.reason)
     : {
         title: "Learning capture",
         lines: ["Sending the rest of this recording to OpenBot's backend"],
       };
-  return (
-    <LearningRow
-      title={status.title}
-      lines={[...status.lines, ...spaceLines(learning)]}
-    />
-  );
+  return <LearningRow title={status.title} lines={status.lines} />;
 }
 
 const NETWORK_STATUS: Record<CaptureStatus["network"], string> = {
@@ -299,17 +260,10 @@ export function VoiceRow({
 }
 
 /** Learning capture and Network: what the Recorder is keeping, and why anything is off. */
-export function CaptureRows({
-  capture,
-  learning,
-}: {
-  capture: CaptureStatus;
-  /** The recording's Learning space, so "streaming" never hides one that could not be confirmed. */
-  learning?: LearningSpaceState;
-}) {
+export function CaptureRows({ capture }: { capture: CaptureStatus }) {
   return (
     <PageRows>
-      <LearningCaptureRow capture={capture} learning={learning} />
+      <LearningCaptureRow capture={capture} />
       <Separator />
       <Item size="sm">
         <ItemMedia variant="icon">

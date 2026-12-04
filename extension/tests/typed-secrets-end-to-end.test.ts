@@ -308,6 +308,7 @@ async function recordInWorker(firstPage: string) {
       allowedIntelligenceUrls: null,
     }),
     hasHostPermission: async () => true,
+    recordingHasDestination: () => true,
     now: () => now,
     timers: { set: () => 0, clear: () => {} },
   };
