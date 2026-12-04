@@ -3,7 +3,9 @@
 Fork souverain d'OpenBot v1.0.3 (MIT, CopilotKit) pour les agents publics.
 
 Avant toute tâche, lire :
-- `docs/souverainete/brief-claude-code.md` : les prochaines tâches, dans l'ordre.
+- la section « Travail en équipe » ci-dessous, et le Project « Escouade » : https://github.com/orgs/wevalue-consulting/projects/2.
+- `docs/v1.md` : ce qui fait la v1, et donc ce qui passe en premier.
+- `docs/souverainete/brief-claude-code.md` : le détail des tâches techniques. Leur ordre est celui du Project, pas celui du brief.
 - `FORK.md` : objectifs du fork.
 - `docs/souverainete/plan-retrait-intelligence.md` : état, inventaire du couplage à CopilotKit Intelligence, lots suivants.
 
@@ -15,6 +17,128 @@ Règles du fork :
 - Chaque fonction livrée met à jour sa page du guide (`docs/guide/`) dans le même commit.
 - Chaque changement de comportement vient avec ses tests (`bun test` dans `server/`), et `bunx tsc --noEmit` passe dans `server/` et `app/`.
 
-Lot 2 terminé : conversations dans Postgres (`THREAD_STORE=postgres`, défaut). Interface en français (`t(fr, en)` de `app/src/lib/i18n`, glossaire `docs/souverainete/glossaire-interface.md`), thème des maquettes (`docs/maquettes/`). Prochaines tâches : voir le brief et le plan.
+Lot 2 terminé : conversations dans Postgres (`THREAD_STORE=postgres`, défaut). Interface en français (`t(fr, en)` de `app/src/lib/i18n`, glossaire `docs/souverainete/glossaire-interface.md`), thème des maquettes (`docs/maquettes/`). Prochaines tâches : les issues « À faire » du Project, dans leur ordre (voir « Le Project »).
 
 Tests d'intégration : `TEST_DATABASE_URL=postgres://openbot:openbot@127.0.0.1:5432/openbot_test bun test` dans `server/`, base migrée avec `DATABASE_URL=... bun scripts/migrate.ts` (pgvector requis).
+
+## Travail en équipe
+
+Félix, Yacine (mainteneur) et Clément (CI, sécurité) font travailler des agents dans ce dépôt en même temps. Personne ne relit le code : la CI et la revue d'agent sont les seuls garde-fous.
+
+### Une issue, une branche, un worktree, une PR
+
+- Tout travail part d'une issue du dépôt. S'il n'y en a pas, la créer et la ranger dans le Project avec son lot (commandes plus bas).
+- Une issue assignée = une branche = un worktree = une PR. Aucun commit direct sur `main`.
+- La branche poussée porte le numéro de l'issue : `<préfixe>/<numéro>-<sujet>`, par exemple `claude/13-verrou-postgres`. Depuis un worktree de l'app : `git push -u origin HEAD:claude/13-verrou-postgres`.
+- Branches courtes : quelques jours au plus, rebasées sur `origin/main` avant la PR. Fusion en squash.
+
+### Prendre une issue
+
+Avant de coder. Deux sessions d'une même personne partagent son compte GitHub : l'assignation ne les distingue pas, le commentaire « Prise par » le fait.
+
+```bash
+N=13   # numéro de l'issue
+gh issue view $N --json assignees,comments --jq '{assignees: [.assignees[].login], prises: [.comments[] | select(.body | startswith("Prise par")) | .body]}'
+git ls-remote --heads origin "*/$N-*"   # doit être vide
+gh issue edit $N --add-assignee @me
+gh issue comment $N --body "Prise par la session <worktree>, branche <branche>."
+ITEM=$(gh project item-add 2 --owner wevalue-consulting --url https://github.com/wevalue-consulting/escouade/issues/$N --format json --jq .id)
+gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhsjVNc --single-select-option-id 47fc9ee4   # En cours
+gh issue view $N --json comments --jq '[.comments[] | select(.body | startswith("Prise par"))][0].body'
+```
+
+La dernière commande relit l'issue : le premier « Prise par » gagne. Si ce n'est pas le sien, ou si une branche `*/<N>-*` existait déjà, la session laisse l'issue et en prend une autre. Elle ne retire son assignation que si la session gagnante tourne sous un autre compte.
+
+### Le Project
+
+Colonnes (champ Status) : À faire, En cours, PR ouverte, Fait. Le champ Étape fixe la priorité : v1 d'abord (`docs/v1.md`), puis le pilote administration, puis le reste. Le champ Lot renvoie aux « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md`. Le Project suit les issues ; `gh project item-add` renvoie l'item existant, on le relance pour retrouver `$ITEM`. Si `gh project` refuse, lancer `gh auth refresh -s project`.
+
+| Champ | id | Options |
+|---|---|---|
+| Status | `PVTSSF_lADOD_eNUc4BufCCzhsjVNc` | À faire `f75ad846`, En cours `47fc9ee4`, PR ouverte `b447ef7b`, Fait `98236657` |
+| Étape | `PVTSSF_lADOD_eNUc4BufCCzhsjcEg` | v1 : instance WeValue `b86e378f`, Pilote administration `e208d023`, Plus tard `c79bf4a6` |
+| Lot | `PVTSSF_lADOD_eNUc4BufCCzhsjVb8` | Mémoire locale `982e1d5f`, Nettoyage Intelligence `e20ede3b`, Briques publiques `2aef454a`, Homologation `7f19e05a`, Hors lot `9a2dce43` |
+
+On prend la première issue libre de cette liste, qui suit l'ordre du Project. Un agent ne change pas cet ordre de lui-même : il le demande à un humain.
+
+```bash
+gh api graphql -f query='query{organization(login:"wevalue-consulting"){projectV2(number:2){items(first:100){nodes{content{... on Issue{number title}} status: fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}} etape: fieldValueByName(name:"Étape"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}' --jq '.data.organization.projectV2.items.nodes[] | select(.status.name=="À faire") | "#\(.content.number) [\(.etape.name)] \(.content.title)"'
+```
+
+Nouvelle issue (elle arrive en fin de liste) :
+
+```bash
+URL=$(gh issue create --title "<titre>" --body "<contexte, à faire, terminé quand>")
+ITEM=$(gh project item-add 2 --owner wevalue-consulting --url $URL --format json --jq .id)
+gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhsjVNc --single-select-option-id f75ad846   # À faire
+gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhsjcEg --single-select-option-id <option de l'étape>
+gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhsjVb8 --single-select-option-id <option du lot>
+```
+
+PR ouverte : le corps de la PR contient `Closes #<N>`, puis l'issue passe en « PR ouverte ». À la fusion, `Closes` ferme l'issue et le Project la passe à Fait tout seul ; sans cette ligne, elle reste ouverte.
+
+```bash
+gh pr create --title "<titre>" --body "Closes #$N ..."
+gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhsjVNc --single-select-option-id b447ef7b   # PR ouverte
+```
+
+### Fusionner : le seul verrou
+
+`main` n'a aucune protection : le dépôt est privé, au plan gratuit, sans GitHub Team. Rien n'empêche techniquement une fusion. Les quatre règles qui suivent sont donc le seul verrou, et elles n'ont pas d'exception.
+
+1. **Jamais au rouge.** On ne fusionne qu'une PR verte : la commande ci-dessous donne `checks` supérieur à 0 et `pas_verts` vide. Un check rouge, en attente ou absent, une CI qui ne tourne pas : on ne fusionne pas, la PR attend. Un échec « connu » ou « sans rapport » est rouge comme les autres.
+2. **Jamais `--auto`.** Ni `gh pr merge --auto`, ni `--admin`. Sans protection de branche, `--auto` fusionne tout de suite, que la CI ait tourné ou non.
+3. **Jamais de test mis de côté pour passer au vert** : ni `skip`, ni `todo`, ni quarantaine. On corrige le code ou le test.
+4. **Chacun fusionne ses propres PR**, en squash, et rien d'autre ne pousse sur `main`.
+
+```bash
+gh pr checks <PR> --json name,state --jq '[.[] | select(.name | startswith("Vercel") | not)] | {checks: length, pas_verts: [.[] | select(.state | IN("SUCCESS","SKIPPED","NEUTRAL") | not) | .name]}'
+gh pr merge <PR> --squash --delete-branch
+```
+
+Vercel est mis à part : il déploie le site, ce n'est pas la CI. `main` est vert depuis `a58f3de` (#28, le 2026-12-04) : un échec sur une PR rebasée sur `main` est le sien. La CI ne tourne plus sur un push vers `main` (seulement sur les PR, la nuit et à la demande) : après une fusion, la session de pilotage la relance avec `gh workflow run ci.yml --ref main` avant de poser un tag.
+
+### Versions
+
+Les tags sont posés par la session principale de Félix, quand `main` est vert et vérifié. Aucune autre session ne pose de tag ni ne publie de release.
+
+### Zones sensibles
+
+Une PR qui touche l'une de ces zones porte le label `zone-sensible` et attend une revue d'agent explicite :
+
+- authentification : `server/src/auth/`, `server/src/identity/` ;
+- règles d'approbation : `server/src/approvals/` ;
+- sortie réseau : `server/src/sovereign-defaults.ts`, `server/src/computer/policy-network.ts`, `server/src/admin/network-*`, tout nouvel appel vers l'extérieur ;
+- `supervisor/` ;
+- migrations : `server/drizzle/` ;
+- `.github/`.
+
+La revue vient d'une session qui n'a pas écrit le code (par exemple `/code-review` ou `/security-review` sur la PR, dans une session neuve). Elle publie sur la PR un commentaire qui commence par `## Revue d'agent` et porte une ligne `Verdict : OK` ou `Verdict : à corriger`. On ne fusionne que si le dernier de ces commentaires dit OK et date d'après le dernier commit :
+
+```bash
+gh pr view <PR> --json comments,commits --jq '{revue: ([.comments[] | select(.body | startswith("## Revue d"))] | last | {createdAt, body}), dernier_commit: (.commits | last | .committedDate)}'
+```
+
+### Migrations Drizzle
+
+Une seule session à la fois ajoute une migration (`server/drizzle/NNNN_*.sql`, `server/drizzle/meta/_journal.json` et le snapshot).
+
+- Avant de générer : `gh pr list --label migration --state open` doit être vide. Dès le premier commit, ouvrir la PR en brouillon avec le label `migration` (`gh pr create --draft --label migration`) : elle réserve le tour. Relire la liste ensuite : s'il y en a deux, la plus ancienne garde le tour.
+- Si `main` reçoit une migration entre-temps : supprimer la sienne, rebaser, la régénérer. Ne jamais renuméroter ni fusionner `_journal.json` à la main.
+
+### `bun.lock`
+
+Un conflit sur `bun.lock` ne se résout jamais à la main : on le régénère.
+
+```bash
+git checkout origin/main -- bun.lock && bun install && git add bun.lock
+```
+
+### Commits
+
+- Sous l'identité git (`user.name`, `user.email`) de l'humain qui fait tourner la session, jamais sous celle d'un robot.
+- Chaque commit écrit par un agent finit par le trailer `Co-Authored-By: Claude <noreply@anthropic.com>` (le nom du modèle peut suivre « Claude »).
+
+### Clients
+
+Rien de nominatif sur un client dans ce dépôt : ni nom, ni domaine, ni configuration, ni données. La configuration d'un client vit dans un dépôt privé à part. WeValue : `wevalue-consulting/escouade-wevalue` (à créer).
