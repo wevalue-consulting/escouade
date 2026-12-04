@@ -1,0 +1,33 @@
+{
+  "id": "1a2b3c4d5e6f708192a3b4c5d6e7f809",
+  "object": "chat.completion",
+  "created": 1796383850,
+  "model": "mistral-large-4-0",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": [{ "type": "text", "text": "Je lis la page d'abord." }]
+          }
+        ],
+        "tool_calls": [
+          {
+            "id": "Xk9mPq2Lr",
+            "function": { "name": "computer_snapshot", "arguments": {} }
+          }
+        ],
+        "prefix": false
+      },
+      "finish_reason": "tool_calls"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 1342,
+    "total_tokens": 1401,
+    "completion_tokens": 59
+  }
+}

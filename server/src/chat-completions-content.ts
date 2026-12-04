@@ -1,0 +1,350 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Les réponses de `/chat/completions` ramenées à la forme d'OpenAI, avant que quiconque les lise.
+ *
+ * MISTRAL EN DIRECT (`OPENAI_BASE_URL=https://api.eu.mistral.ai/v1`) NE RÉPOND PAS COMME OPENAI. Un
+ * modèle qui raisonne (`mistral-large-4-0` raisonne toujours) met son raisonnement dans `content`,
+ * sous forme de tableau de blocs, en flux comme hors flux :
+ *
+ *   {"type":"thinking","thinking":[{"type":"text","text":"…"}],"closed":true}
+ *   {"type":"text","text":"…"}
+ *
+ * puis, en flux, la réponse en chaîne une fois le raisonnement fini. Le client compatible OpenAI de
+ * l'AI SDK (`@ai-sdk/openai`, que `resolveModel` du runtime CopilotKit construit pour les collègues IA
+ * intégrés) n'accepte qu'une chaîne : le premier bloc faisait échouer le tour entier
+ * (`AI_TypeValidationError … expected string, received array`, 2026-12-04, issue #52). OpenRouter
+ * aplatissait ces blocs, c'est pourquoi la panne n'apparaissait qu'en direct.
+ *
+ * Ce que fait la normalisation, et rien de plus :
+ *
+ * - les blocs `text` sont joints en une chaîne ;
+ * - les blocs `thinking` sont retirés. Le client de l'AI SDK ne lit aucun champ de raisonnement sur
+ *   Chat Completions : la personne voit la réponse, pas le raisonnement, comme derrière OpenRouter.
+ *   Les autres blocs (`reference`, `image_url`…) sont retirés aussi : rien ne les lirait ;
+ * - un appel d'outil reçoit ce que le schéma d'OpenAI exige : un `index` en flux (le SDK de Mistral le
+ *   rend facultatif, et deux appels parallèles peuvent arriver sur le même), un `type` hors flux, des
+ *   `arguments` en chaîne.
+ *
+ * Tout le reste passe tel quel, octet pour octet : une réponse d'OpenAI, d'OpenRouter ou d'Albert n'a
+ * jamais de tableau dans `content`, et une ligne qu'il n'y a pas lieu de réécrire n'est pas réécrite.
+ *
+ * POURQUOI SUR `fetch`. `resolveModel` construit le client sans option `fetch`, et l'AI SDK lit
+ * `globalThis.fetch` à chaque appel : c'est le seul endroit où passer avant la validation, pour les
+ * collègues IA intégrés et pour tout ce qui enveloppe leur modèle (`withToolSearch`,
+ * `answersOnLastStep`, `oneMessagePerStep`). Seules les requêtes POST vers `/chat/completions` sous
+ * `OPENAI_BASE_URL` sont touchées ; sans `OPENAI_BASE_URL` (OpenAI lui-même), rien ne l'est. Aucun
+ * appel n'est ajouté : la normalisation lit une réponse déjà demandée.
+ *
+ * Les appels directs (titre, résumé vocal, routeur) lisent aussi `content` avec
+ * {@link chatContentText}, pour ne pas dépendre de l'ordre de démarrage ni d'un `fetch` injecté.
+ */
+
+/**
+ * Le texte d'un `content` de Chat Completions : la chaîne elle-même, ou les blocs `text` d'un tableau
+ * joints, sans le raisonnement. Undefined pour tout le reste (null, absent, autre type).
+ */
+export function chatContentText(content: unknown): string | undefined {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return undefined;
+  return content
+    .flatMap((block) =>
+      isRecord(block) && block.type === "text" && typeof block.text === "string"
+        ? [block.text]
+        : [],
+    )
+    .join("");
+}
+
+/** Ce qu'un flux retient d'un chunk à l'autre, pour numéroter ses appels d'outil. */
+type ToolCallIndexes = {
+  /** L'index attribué à chaque appel, par son `id`. */
+  byId: Map<string, number>;
+  /** L'index attribué au dernier appel ouvert sous chaque index reçu. */
+  byReceived: Map<number, number>;
+  /** Les index déjà pris. */
+  used: Set<number>;
+  /** L'index du dernier appel ouvert, pour une suite qui ne porte ni `id` ni `index`. */
+  last?: number;
+};
+
+/**
+ * Une fonction qui normalise sur place un chunk de flux ou une réponse entière, et dit si elle l'a
+ * modifié. Une par flux : la numérotation des appels d'outil vaut pour tout le flux.
+ */
+export function chatCompletionNormalizer(): (body: unknown) => boolean {
+  const indexes = new Map<number, ToolCallIndexes>();
+  const indexesOf = (choice: number) => {
+    let found = indexes.get(choice);
+    if (!found) {
+      found = { byId: new Map(), byReceived: new Map(), used: new Set() };
+      indexes.set(choice, found);
+    }
+    return found;
+  };
+
+  return (body) => {
+    if (!isRecord(body) || !Array.isArray(body.choices)) return false;
+    let changed = false;
+    for (const [position, choice] of body.choices.entries()) {
+      if (!isRecord(choice)) continue;
+      const choiceIndex =
+        typeof choice.index === "number" ? choice.index : position;
+      if (isRecord(choice.delta)) {
+        changed = flattenContent(choice.delta, "delta") || changed;
+        if (Array.isArray(choice.delta.tool_calls))
+          for (const call of choice.delta.tool_calls)
+            changed = streamedToolCall(call, indexesOf(choiceIndex)) || changed;
+      }
+      if (isRecord(choice.message)) {
+        changed = flattenContent(choice.message, "message") || changed;
+        if (Array.isArray(choice.message.tool_calls))
+          for (const call of choice.message.tool_calls)
+            changed = completeToolCall(call) || changed;
+      }
+    }
+    return changed;
+  };
+}
+
+/**
+ * `content` en tableau ramené à une chaîne. Sans aucun bloc `text` (un chunk de raisonnement seul),
+ * `content` est retiré d'un delta, pour qu'aucun bloc de texte vide ne s'ouvre avant un appel d'outil,
+ * et vaut null dans un message entier, comme chez OpenAI pour un message qui n'appelle que des outils.
+ */
+function flattenContent(
+  holder: Record<string, unknown>,
+  kind: "delta" | "message",
+): boolean {
+  if (!Array.isArray(holder.content)) return false;
+  const hasText = holder.content.some(
+    (block) => isRecord(block) && block.type === "text",
+  );
+  if (hasText) holder.content = chatContentText(holder.content);
+  else if (kind === "message") holder.content = null;
+  else delete holder.content;
+  return true;
+}
+
+/** Un appel d'outil en flux : `arguments` en chaîne, et un `index` qui ne mélange pas deux appels. */
+function streamedToolCall(call: unknown, seen: ToolCallIndexes): boolean {
+  if (!isRecord(call)) return false;
+  let changed = argumentsAsText(call);
+  const received = typeof call.index === "number" ? call.index : undefined;
+  let index: number;
+  if (typeof call.id === "string" && call.id.length > 0) {
+    const known = seen.byId.get(call.id);
+    if (known !== undefined) index = known;
+    else {
+      // Un nouvel appel garde l'index reçu s'il est libre : un flux d'OpenAI n'est jamais renuméroté.
+      index =
+        received !== undefined && !seen.used.has(received)
+          ? received
+          : nextFree(seen.used);
+      seen.byId.set(call.id, index);
+      seen.used.add(index);
+      if (received !== undefined) seen.byReceived.set(received, index);
+    }
+    seen.last = index;
+  } else {
+    // La suite d'un appel déjà ouvert : sous l'index où il a été rangé.
+    index =
+      received !== undefined
+        ? (seen.byReceived.get(received) ?? received)
+        : (seen.last ?? 0);
+  }
+  if (call.index !== index) {
+    call.index = index;
+    changed = true;
+  }
+  return changed;
+}
+
+/** Un appel d'outil d'une réponse entière : le `type` que le schéma d'OpenAI exige, `arguments` en chaîne. */
+function completeToolCall(call: unknown): boolean {
+  if (!isRecord(call)) return false;
+  let changed = argumentsAsText(call);
+  if (call.type == null) {
+    call.type = "function";
+    changed = true;
+  }
+  return changed;
+}
+
+/** Le SDK de Mistral admet des `arguments` en objet ; OpenAI les envoie toujours en chaîne JSON. */
+function argumentsAsText(call: Record<string, unknown>): boolean {
+  const fn = call.function;
+  if (!isRecord(fn) || !isRecord(fn.arguments)) return false;
+  fn.arguments = JSON.stringify(fn.arguments);
+  return true;
+}
+
+function nextFree(used: Set<number>): number {
+  let index = 0;
+  while (used.has(index)) index += 1;
+  return index;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Un flux SSE de Chat Completions, normalisé ligne à ligne. Une ligne `data:` n'est réécrite que si
+ * son chunk a changé ; toutes les autres (`[DONE]`, commentaires, lignes vides) passent telles quelles.
+ * Le décodage tient les caractères coupés entre deux paquets réseau.
+ */
+export function normalizeChatCompletionsStream(
+  body: ReadableStream<Uint8Array>,
+): ReadableStream<Uint8Array> {
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  const encoder = new TextEncoder();
+  const normalize = chatCompletionNormalizer();
+  let pending = "";
+
+  const rewrite = (line: string): string => {
+    const cr = line.endsWith("\r");
+    const field = cr ? line.slice(0, -1) : line;
+    if (!field.startsWith("data:")) return line;
+    const payload = field.slice("data:".length).trimStart();
+    if (!payload.startsWith("{")) return line;
+    let chunk: unknown;
+    try {
+      chunk = JSON.parse(payload);
+    } catch {
+      return line;
+    }
+    if (!normalize(chunk)) return line;
+    return `data: ${JSON.stringify(chunk)}${cr ? "\r" : ""}`;
+  };
+
+  return body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(bytes, controller) {
+        pending += decoder.decode(bytes, { stream: true });
+        const lines = pending.split("\n");
+        pending = lines.pop() ?? "";
+        if (lines.length > 0)
+          controller.enqueue(
+            encoder.encode(`${lines.map(rewrite).join("\n")}\n`),
+          );
+      },
+      flush(controller) {
+        pending += decoder.decode();
+        if (pending) controller.enqueue(encoder.encode(rewrite(pending)));
+      },
+    }),
+  );
+}
+
+/**
+ * Une réponse de `/chat/completions` normalisée : le flux réécrit au fil de l'eau, le JSON réécrit
+ * s'il le faut. Une erreur HTTP, ou une réponse qui n'a rien à changer, est rendue telle quelle.
+ */
+export async function normalizeChatCompletionsResponse(
+  response: Response,
+): Promise<Response> {
+  if (!response.ok || !response.body) return response;
+  const type = response.headers.get("content-type") ?? "";
+  if (type.includes("text/event-stream"))
+    return new Response(normalizeChatCompletionsStream(response.body), {
+      status: response.status,
+      statusText: response.statusText,
+      headers: rewrittenHeaders(response.headers),
+    });
+  if (!type.includes("json")) return response;
+  let body: unknown;
+  try {
+    body = JSON.parse(await response.clone().text());
+  } catch {
+    return response;
+  }
+  if (!chatCompletionNormalizer()(body)) return response;
+  await response.body.cancel().catch(() => {});
+  return new Response(JSON.stringify(body), {
+    status: response.status,
+    statusText: response.statusText,
+    headers: rewrittenHeaders(response.headers),
+  });
+}
+
+/** Le corps n'est plus celui qui a été reçu : ni sa longueur ni son encodage ne valent plus. */
+function rewrittenHeaders(headers: Headers): Headers {
+  const copy = new Headers(headers);
+  copy.delete("content-length");
+  copy.delete("content-encoding");
+  return copy;
+}
+
+/** Si cette requête est un appel de `/chat/completions` sous `OPENAI_BASE_URL`. */
+export function isChatCompletionsCall(
+  url: string,
+  method: string,
+  environment: Record<string, string | undefined>,
+): boolean {
+  if (method.toUpperCase() !== "POST") return false;
+  const base = environment.OPENAI_BASE_URL?.trim();
+  if (!base) return false;
+  let target: URL;
+  let root: URL;
+  try {
+    target = new URL(url);
+    root = new URL(base);
+  } catch {
+    return false;
+  }
+  const prefix = root.pathname.replace(/\/+$/, "");
+  return (
+    target.origin === root.origin &&
+    (target.pathname === prefix || target.pathname.startsWith(`${prefix}/`)) &&
+    target.pathname.endsWith("/chat/completions")
+  );
+}
+
+const INSTALLED = Symbol.for("escouade.chat-completions-content");
+
+type Fetch = typeof fetch & { [INSTALLED]?: true };
+
+/** `fetchImpl`, avec les réponses de `/chat/completions` sous `OPENAI_BASE_URL` normalisées. */
+export function withChatCompletionsNormalized(
+  fetchImpl: typeof fetch,
+  environment: Record<string, string | undefined> = process.env,
+): typeof fetch {
+  const normalized = async (
+    input: Parameters<typeof fetch>[0],
+    init?: Parameters<typeof fetch>[1],
+  ): Promise<Response> => {
+    const response = await fetchImpl(input, init);
+    const url =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+    const method =
+      init?.method ?? (input instanceof Request ? input.method : "GET");
+    return isChatCompletionsCall(url, method, environment)
+      ? normalizeChatCompletionsResponse(response)
+      : response;
+  };
+  return Object.assign(normalized, {
+    preconnect: fetchImpl.preconnect?.bind(fetchImpl),
+    [INSTALLED]: true as const,
+  }) as typeof fetch;
+}
+
+/**
+ * Pose la normalisation sur `globalThis.fetch`, une fois : un second appel ne l'empile pas. Rend de
+ * quoi la retirer, pour un test. `OPENAI_BASE_URL` est relu à chaque appel.
+ */
+export function installChatCompletionsNormalizer(
+  environment: Record<string, string | undefined> = process.env,
+): () => void {
+  const current = globalThis.fetch as Fetch;
+  if (current[INSTALLED]) return () => {};
+  const wrapped = withChatCompletionsNormalized(current, environment);
+  globalThis.fetch = wrapped;
+  return () => {
+    if (globalThis.fetch === wrapped) globalThis.fetch = current;
+  };
+}

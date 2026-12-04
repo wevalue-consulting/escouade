@@ -79,6 +79,27 @@ dans l'écran, qui le dit. Un modèle hors liste n'est ni proposé ni exécuté.
 rendre la main à l'écran ; la liste enregistrée auparavant revient alors. Sans effet pour une personne
 seule (`OPENBOT_SINGLE_USER=true`), qui voit tous les modèles de son fournisseur.
 
+## Brancher Mistral en direct
+
+**Disponible.** L'API de Mistral se branche comme Albert, par son adresse européenne :
+
+```bash
+OPENAI_BASE_URL=https://api.eu.mistral.ai/v1
+OPENAI_API_KEY=<votre clé Mistral>
+BOT_PROVIDER=openai
+BOT_MODEL=mistral-large-4-0
+```
+
+Les modèles de Mistral qui raisonnent (`mistral-large-4-0` raisonne toujours) ne répondent pas tout
+à fait comme OpenAI : leur réponse arrive en blocs, le raisonnement d'abord, puis le texte. Escouade
+ramène ces réponses à la forme d'OpenAI dès leur arrivée, pour les collègues IA comme pour les titres
+des conversations, le résumé vocal, le routage, la relecture des actions et le choix des outils. Le
+raisonnement n'est pas affiché : la personne lit la réponse, et les appels d'outil se font comme avec
+n'importe quel modèle.
+
+Seules les réponses de `/chat/completions` à l'adresse de `OPENAI_BASE_URL` sont touchées, et une
+réponse déjà au format d'OpenAI (OpenAI, OpenRouter, Albert) passe telle quelle.
+
 ## Brancher ProConnect
 
 **Disponible.** Le parcours de connexion :
