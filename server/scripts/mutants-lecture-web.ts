@@ -57,8 +57,8 @@ const READ_SO_FAR =
   '  if (run.initiator?.kind === "handoff") return true;\n  const messages = run.messages ?? [];\n  if (';
 const NOTICE_OR_INHERITED =
   "        carriesUntrustedNotice(text) ||\n        text.includes(OUTSIDE_CONTENT_INHERITED) ||\n        text.includes(GROUP_TRANSCRIPT)\n      );";
-const CONNECTOR_READ =
-  "  return isConnectorAnswer(call.result) ? urlsIn(call.args, true) : [];";
+const CONNECTOR_ANSWERED = "  if (!isConnectorAnswer(call.result)) return [];";
+const CONNECTOR_READ = "  const read = urlsIn(call.args, true);";
 const CONNECTOR_ARGS =
   "  if (OWN_TOOLS.test(candidate.toolRef)) return [];\n  return urlsIn(candidate.args);";
 /** Le programme cherché sans ce que le shell, cmd et PowerShell retirent. */
@@ -232,26 +232,26 @@ const MUTANTS: Mutant[] = [
   {
     name: "un appel de connecteur refusé ou en échec ouvre le site",
     file: RULE,
-    from: CONNECTOR_READ,
-    to: "  return urlsIn(call.args, true);",
+    from: CONNECTOR_ANSWERED,
+    to: "",
   },
   {
     name: "une réponse de connecteur est reconnue à la phrase de l'enveloppe, où qu'elle soit",
     file: RULE,
-    from: CONNECTOR_READ,
-    to: "  return carriesUntrustedNotice(call.result) ? urlsIn(call.args, true) : [];",
+    from: CONNECTOR_ANSWERED,
+    to: "  if (!carriesUntrustedNotice(call.result)) return [];",
   },
   {
     name: "un lien cité dans le texte d'un envoi ouvre son site",
     file: RULE,
     from: CONNECTOR_READ,
-    to: "  return isConnectorAnswer(call.result) ? urlsIn(call.args) : [];",
+    to: "  const read = urlsIn(call.args);",
   },
   {
     name: "un connecteur qui a répondu n'ouvre pas le site",
     file: RULE,
     from: CONNECTOR_READ,
-    to: "  return [];",
+    to: "  const read: string[] = [];",
   },
   {
     name: "la réponse d'erreur d'un connecteur n'ouvre pas le site",
@@ -299,7 +299,7 @@ const MUTANTS: Mutant[] = [
   {
     name: "une bibliothèque réseau dans un script n'est pas reconnue",
     file: RULE,
-    from: String.raw`|urllib|requests\.|httpx|aiohttp|http\.client|socket\.|fetch\(|xmlhttprequest|net::http|lwp::|webclient|httpclient|node-fetch|axios/i;`,
+    from: String.raw`|urllib|requests\.|httpx|aiohttp|http\.client|socket\.|fetch\(|xmlhttprequest|net::http|lwp::|io::socket|webclient|httpclient|node-fetch|axios/i;`,
     to: "/i;",
   },
   {
@@ -311,8 +311,26 @@ const MUTANTS: Mutant[] = [
   {
     name: "un \\n écrit en toutes lettres ($'…', echo -e, printf) cache le programme",
     file: RULE,
-    from: String.raw`  const spaced = command.replace(/\\[ntrfv]/g, " ");`,
-    to: "  const spaced = command;",
+    from: String.raw`    .replace(/\\[ntrfv]/g, " ");`,
+    to: String.raw`    .replace(/\\q/g, " ");`,
+  },
+  {
+    name: "un caractère écrit en hexadécimal ou en octal (\\x63, \\143) cache le programme",
+    file: RULE,
+    from: String.raw`    .replace(/\\x([0-9a-f]{2})|\\([0-7]{3})/gi, (_, hex, octal) =>`,
+    to: String.raw`    .replace(/\\q(x)(y)/gi, (_, hex, octal) =>`,
+  },
+  {
+    name: "wget2 n'est pas reconnu",
+    file: RULE,
+    from: "(?:curl|wget2?|nc|",
+    to: "(?:curl|wget|nc|",
+  },
+  {
+    name: "IO::Socket de Perl n'est pas reconnu",
+    file: RULE,
+    from: "|lwp::|io::socket|",
+    to: "|lwp::|",
   },
   {
     name: "des guillemets vides ou une barre oblique inverse cachent le programme",
@@ -359,7 +377,7 @@ const MUTANTS: Mutant[] = [
   {
     name: "une adresse sans https:// sous un argument d'adresse n'est pas lue",
     file: RULE,
-    from: "      if (keyed) {",
+    from: "      if (named) {",
     to: "      if (false) {",
   },
   {
@@ -371,8 +389,32 @@ const MUTANTS: Mutant[] = [
   {
     name: "une adresse sans https:// n'est lue que si elle commence par un hôte de forme ordinaire",
     file: RULE,
-    from: String.raw`    return hostname.includes(".") && /[\p{L}\p{N}]/u.test(hostname)`,
-    to: "    return false",
+    from: "    return SINGLE_LABEL.test(new URL(written).hostname)",
+    to: "    return true",
+  },
+  {
+    name: "une adresse IPv6 sans https:// n'est pas lue (seul un hôte à point l'est)",
+    file: RULE,
+    from: String.raw`const SINGLE_LABEL = /^[\p{L}\p{N}_-]+$/u;`,
+    to: "const SINGLE_LABEL = /^[^.]+$/u;",
+  },
+  {
+    name: "des identifiants derrière une barre oblique inverse (a\\@outil.exemple.net) passent",
+    file: RULE,
+    from: String.raw`  if (/[@\\]/.test(authority) && /[.[]/.test(authority)) return UNREAD;`,
+    to: "",
+  },
+  {
+    name: "un texte refusé par l'analyseur qui contient un nom de domaine passe",
+    file: RULE,
+    from: "    return DOMAIN_IN_TEXT.test(authority) ? UNREAD : undefined;",
+    to: "    return undefined;",
+  },
+  {
+    name: "un nombre à point dans un texte (Salle B.204) est pris pour un nom de domaine",
+    file: RULE,
+    from: String.raw`const DOMAIN_IN_TEXT = /\.\p{L}{2,63}(?![\p{L}\p{N}-])/u;`,
+    to: String.raw`const DOMAIN_IN_TEXT = /\.[\p{L}\p{N}]{2,63}(?![\p{L}\p{N}-])/u;`,
   },
   {
     name: 'un petit nombre sous un nom d\'adresse (page: "2") est lu comme une adresse IPv4',
@@ -395,26 +437,38 @@ const MUTANTS: Mutant[] = [
   {
     name: "tout nom d'adresse est pris pour un nom de destinataire",
     file: RULE,
-    from: '  return named.every((word) => word === "address") ? "mailbox" : "web";',
-    to: '  return "mailbox";',
+    from: '  return named.every((word) => word === "address") &&',
+    to: "  return true ||",
+  },
+  {
+    name: "un autre mot d'adresse devant address (serverAddress) en fait un destinataire",
+    file: RULE,
+    from: '    before !== "web" &&\n    addressWord(before) === undefined',
+    to: '    before !== "web"',
+  },
+  {
+    name: "une adresse de courriel accepte n'importe quel texte avant le @",
+    file: RULE,
+    from: String.raw`const MAILBOX = /^(?:[^<>@]*<)?[^\s<>@/\\?#]+@[\p{L}\p{N}.-]+>?$/u;`,
+    to: String.raw`const MAILBOX = /^[^@/\\?#]*@[^@/\\?#\s]+$/u;`,
   },
   {
     name: "un argument d'adresse est reconnu à n'importe lequel de ses mots",
     file: RULE,
-    from: '  const named = [words.at(-1) ?? "", words.slice(-2).join("")]',
-    to: '  const named = [...words, words.slice(-2).join("")]',
+    from: '  const named = [last, words.slice(-2).join("")].flatMap(',
+    to: '  const named = [...words, words.slice(-2).join("")].flatMap(',
   },
   {
     name: "un nom d'adresse en deux mots (hostName, web_hook) n'est pas reconnu",
     file: RULE,
-    from: '  const named = [words.at(-1) ?? "", words.slice(-2).join("")]',
-    to: '  const named = [words.at(-1) ?? ""]',
+    from: '  const named = [last, words.slice(-2).join("")].flatMap(',
+    to: "  const named = [last].flatMap(",
   },
   {
     name: "un nom d'adresse au pluriel n'est pas reconnu",
     file: RULE,
-    from: '    .flatMap((word) => [word, word.replace(/s$/, ""), word.replace(/es$/, "")])',
-    to: "    .flatMap((word) => [word])",
+    from: '  return [word, word.replace(/s$/, ""), word.replace(/es$/, "")].find(',
+    to: "  return [word].find(",
   },
   {
     name: "un argument d'adresse écrit en camelCase n'est pas reconnu",
@@ -431,7 +485,31 @@ const MUTANTS: Mutant[] = [
   {
     name: "une lecture par une adresse donnée seule (fetch par id) n'ouvre pas son site",
     file: RULE,
-    from: String.raw`      else if (/^https?:\S*$/i.test(value)) found.push(readAddress(value));`,
+    from: String.raw`      else if (keyed === "id" && /^https?:\S*$/i.test(value))`,
+    to: "      else if (false)",
+  },
+  {
+    name: "une valeur faite d'une seule adresse ouvre son site sous tout nom, corps d'un envoi compris",
+    file: RULE,
+    from: String.raw`      else if (keyed === "id" && /^https?:\S*$/i.test(value))`,
+    to: String.raw`      else if (/^https?:\S*$/i.test(value))`,
+  },
+  {
+    name: "un nom d'identifiant (id, page_id) n'est pas reconnu",
+    file: RULE,
+    from: '  if (named.length === 0) return last === "id" || last === "ids" ? "id" : false;',
+    to: "  if (named.length === 0) return false;",
+  },
+  {
+    name: "une action aux adresses trop nombreuses pour être nommées ouvre ses sites",
+    file: RULE,
+    from: "  return urlsIn(call.args).includes(TOO_MANY) ? [] : read;",
+    to: "  return read;",
+  },
+  {
+    name: "la carte ne dit pas que les adresses sont trop nombreuses pour être lues",
+    file: RULE,
+    from: '  if (address === TOO_MANY) return { kind: "too-many" };',
     to: "",
   },
   {
@@ -468,8 +546,14 @@ const MUTANTS: Mutant[] = [
   {
     name: "un blanc Unicode en tête (U+00A0, U+3000) n'est pas retiré avant de lire",
     file: RULE,
-    from: String.raw`  text.charCodeAt(index) <= 0x20 || /\s/.test(text.charAt(index));`,
-    to: "  text.charCodeAt(index) <= 0x20;",
+    from: String.raw`  /[\s\p{White_Space}]/u.test(text.charAt(index));`,
+    to: "  false;",
+  },
+  {
+    name: "U+0085 en tête, que \\s ne reconnaît pas, n'est pas retiré avant de lire",
+    file: RULE,
+    from: String.raw`  /[\s\p{White_Space}]/u.test(text.charAt(index));`,
+    to: String.raw`  /\s/u.test(text.charAt(index));`,
   },
   {
     name: "la ponctuation finale est retirée par une expression, au coût quadratique",

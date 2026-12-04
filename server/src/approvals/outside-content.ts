@@ -47,8 +47,9 @@ import {
  *   adresses de l'action sont jugées, et la carte nomme chaque site pas encore ouvert : l'autoriser
  *   les ouvre tous. Un hôte est ouvert quand une lecture précédente l'a réellement lu : une page
  *   rapportée par le poste, un lien suivi, l'adresse qu'un connecteur a lue, donnée sous un nom
- *   d'adresse ({@link addressKeyOf}) ou seule dans sa valeur (`id: "https://www.notion.so/…"`). Le
- *   lien cité dans le texte d'un courriel envoyé n'ouvre pas son site. Les mots d'un message ne
+ *   d'adresse ({@link addressKeyOf}) ou seule sous un identifiant (`id: "https://www.notion.so/…"`).
+ *   Le lien cité dans un courriel envoyé, même seul dans son corps, n'ouvre pas son site, et une
+ *   action aux adresses trop nombreuses pour être nommées n'en ouvre aucun. Les mots d'un message ne
  *   rendent jamais un hôte ouvert, même ceux de la personne : un message « de la personne » peut
  *   recopier un texte écrit par un modèle (réponse à une question, transcription d'un groupe, tâche
  *   issue d'une proposition).
@@ -110,7 +111,7 @@ const COMMAND_TOOLS = new Set(["computer_run_command", "host/run_command"]);
  * ainsi relève de la politique réseau du poste.
  */
 const NETWORK_PROGRAM =
-  /(?:(?:^|[\s;&|(){}`$'"/\\=<>])(?:curl|wget|nc|ncat|netcat|telnet|ssh|scp|sftp|ftp|tftp|rsync|socat|openssl|dig|nslookup|host|ping|http|https|httpie|xh|aria2c|lynx|w3m|elinks|websocat|invoke-webrequest|iwr|invoke-restmethod|irm|start-bitstransfer|certutil|bitsadmin)(?:\.exe)?(?=$|[\s;&|(){}`$'"=<>]))|\/dev\/(?:tcp|udp)\/|urllib|requests\.|httpx|aiohttp|http\.client|socket\.|fetch\(|xmlhttprequest|net::http|lwp::|webclient|httpclient|node-fetch|axios/i;
+  /(?:(?:^|[\s;&|(){}`$'"/\\=<>])(?:curl|wget2?|nc|ncat|netcat|telnet|ssh|scp|sftp|ftp|tftp|rsync|socat|openssl|dig|nslookup|host|ping|http|https|httpie|xh|aria2c|lynx|w3m|elinks|websocat|invoke-webrequest|iwr|invoke-restmethod|irm|start-bitstransfer|certutil|bitsadmin)(?:\.exe)?(?=$|[\s;&|(){}`$'"=<>]))|\/dev\/(?:tcp|udp)\/|urllib|requests\.|httpx|aiohttp|http\.client|socket\.|fetch\(|xmlhttprequest|net::http|lwp::|io::socket|webclient|httpclient|node-fetch|axios/i;
 
 /** Le début d'une adresse dans un texte, avec ou sans `//` : un analyseur lit aussi `https:/x` et `https:x`. */
 const SCHEME = /https?:/gi;
@@ -184,6 +185,9 @@ const MAX_DEPTH = 64;
 /** Ce qui tient lieu d'adresse quand elle n'a pas pu être lue sans ambiguïté. */
 const UNREAD = "";
 
+/** Ce qui tient lieu des adresses au-delà de {@link MAX_ADDRESSES} : elles ne sont pas lues une à une. */
+const TOO_MANY = "too-many-addresses:";
+
 /** Ce qui tient lieu d'adresse pour une commande qui joint le réseau. */
 const NETWORK_COMMAND = "network-command:";
 
@@ -252,16 +256,29 @@ export function hasReadOutsideContent(run: Run): boolean {
 
 /**
  * Ce qu'un argument tient d'après son nom : une adresse (`web`), une adresse qui peut être celle d'un
- * destinataire de courriel (`mailbox`), ou rien de cela (`false`).
+ * destinataire de courriel (`mailbox`), un identifiant qui peut être une adresse (`id`), ou rien de
+ * cela (`false`).
  */
-type AddressKey = false | "web" | "mailbox";
+type AddressKey = false | "web" | "mailbox" | "id";
+
+/** Un mot d'adresse, au singulier ou au pluriel, ou rien. */
+function addressWord(word: string): string | undefined {
+  return [word, word.replace(/s$/, ""), word.replace(/es$/, "")].find(
+    (candidate) => ADDRESS_WORDS.has(candidate),
+  );
+}
 
 /**
  * Un nom d'argument tient une adresse quand son dernier mot, ou ses deux derniers réunis (`hostName`,
  * `web_hook`), est l'un des {@link ADDRESS_WORDS}, au singulier ou au pluriel (`webhooks`,
  * `addresses`). Les mots sont coupés aux séparateurs, aux majuscules et aux sigles (`IPAddress`,
- * `HTTPEndpoint`). Sous un nom qui finit par `address` seulement (`emailAddress`, `address`), une
- * adresse de courriel est un destinataire et non un site ({@link MAILBOX}).
+ * `HTTPEndpoint`).
+ *
+ * Sous un nom qui finit par `address` sans qu'un autre mot d'adresse le précède (`emailAddress`,
+ * `address`, mais pas `serverAddress` ni `IPAddress`), une adresse de courriel est un destinataire et
+ * non un site ({@link MAILBOX}). Un nom qui finit par `id` (`id`, `page_id`, `ids`) tient un
+ * identifiant, qu'un connecteur peut recevoir sous la forme d'une adresse (`id:
+ * "https://www.notion.so/…"`).
  */
 function addressKeyOf(key: string): AddressKey {
   const words = key
@@ -270,31 +287,49 @@ function addressKeyOf(key: string): AddressKey {
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
-  const named = [words.at(-1) ?? "", words.slice(-2).join("")]
-    .flatMap((word) => [word, word.replace(/s$/, ""), word.replace(/es$/, "")])
-    .filter((word) => ADDRESS_WORDS.has(word));
-  if (named.length === 0) return false;
-  return named.every((word) => word === "address") ? "mailbox" : "web";
+  const last = words.at(-1) ?? "";
+  const named = [last, words.slice(-2).join("")].flatMap(
+    (word) => addressWord(word) ?? [],
+  );
+  if (named.length === 0) return last === "id" || last === "ids" ? "id" : false;
+  const before = words.at(-2) ?? "";
+  return named.every((word) => word === "address") &&
+    before !== "web" &&
+    addressWord(before) === undefined
+    ? "mailbox"
+    : "web";
 }
 
 /**
- * Une adresse de courriel, nue ou avec son nom (« Jeanne <jeanne@exemple.fr> ») : un seul `@`, ni
- * chemin, ni requête, ni barre oblique inverse.
+ * Une adresse de courriel, nue ou avec son nom (« Jeanne <jeanne@exemple.fr> ») : une boîte sans
+ * blanc, un `@`, un domaine fait de lettres, de chiffres, de points et de tirets, rien d'autre.
  */
-const MAILBOX = /^[^@/\\?#]*@[^@/\\?#\s]+$/u;
+const MAILBOX = /^(?:[^<>@]*<)?[^\s<>@/\\?#]+@[\p{L}\p{N}.-]+>?$/u;
+
+/** Un hôte d'un seul mot, sans point (`_blank`, `github`) : il ne mène à aucun site sur Internet. */
+const SINGLE_LABEL = /^[\p{L}\p{N}_-]+$/u;
+
+/** Un nom de domaine dans un texte : un point suivi de lettres, comme `.net` ou `.gouv.fr`. */
+const DOMAIN_IN_TEXT = /\.\p{L}{2,63}(?![\p{L}\p{N}-])/u;
 
 /**
  * Une valeur sans `http:` ni `https:`, rangée sous un nom d'adresse, lue comme un outil qui complète
  * le schéma la lirait : `https://` devant, sans les `/` et `\` de tête.
  *
- * ELLE EST LUE DÈS QU'ELLE POURRAIT MENER À UN HÔTE : un hôte en tête suivi d'un blanc
- * ({@link LOOKS_LIKE_HOST}), qu'un analyseur refuse mais qu'un outil indulgent coupe au blanc, ou
- * toute valeur dont un analyseur lit l'hôte avec un point : identifiants (`a@outil.exemple.net`),
- * `\`, points pleine chasse, adresse IPv4 écrite en un seul nombre ou en octal, point final, domaine
- * `xn--`. La lecture rend alors {@link UNREAD} pour ce qui est ambigu (identifiants, `\`, `_`, points
- * pleine chasse), et l'action est soumise. Ne sont pas lus : un mot seul sans point (`_blank`,
- * `github`), un petit nombre (`page: "2"`, qu'un analyseur lirait 0.0.0.2), un texte que l'analyseur
- * refuse (« Salle 3, bâtiment B »), et un destinataire sous un nom `address`.
+ * ELLE EST LUE, SAUF SI ELLE NE PEUT MENER À AUCUN SITE. Elle est lue quand elle commence par un hôte
+ * suivi d'un blanc ({@link LOOKS_LIKE_HOST}), qu'un analyseur refuse mais qu'un outil indulgent coupe
+ * au blanc, et quand l'analyseur y lit tout autre hôte qu'un mot seul : nom à point, adresse IPv4
+ * écrite en un seul nombre ou en octal, adresse IPv6, points pleine chasse. La lecture rend alors
+ * {@link UNREAD} pour ce qui est ambigu, et l'action est soumise. Des identifiants ou une barre
+ * oblique inverse devant un nom à point ou une adresse IPv6 (`a\@outil.exemple.net`) sont ambigus
+ * d'emblée : deux analyseurs n'y lisent pas le même hôte. Un texte que l'analyseur refuse est ambigu
+ * s'il contient un nom de domaine (`Le|directeur.outil.exemple.net`), qu'un résolveur indulgent
+ * enverrait.
+ *
+ * Ne sont pas lus : un mot seul (`_blank`, `github`), un nombre de moins de huit chiffres (`page:
+ * "2"`, qu'un analyseur lirait 0.0.0.2, adresse qui ne sort pas du poste), un texte que l'analyseur
+ * refuse et qui ne contient aucun nom de domaine (« Salle 3, bâtiment B »), et un destinataire sous
+ * un nom `address`.
  */
 function completedAddress(
   value: string,
@@ -302,16 +337,18 @@ function completedAddress(
 ): string | undefined {
   if (!value || /^https?:/i.test(value)) return undefined;
   if (key === "mailbox" && MAILBOX.test(value)) return undefined;
-  const written = `https://${value.replace(/^[/\\]+/, "")}`;
+  const bare = value.replace(/^[/\\]+/, "");
+  const written = `https://${bare}`;
   if (LOOKS_LIKE_HOST.test(value)) return readAddress(written);
   if (/^\d{1,7}(?:[/?#]|$)/.test(value)) return undefined;
+  const authority = bare.split(/[/?#]/, 1)[0] ?? "";
+  if (/[@\\]/.test(authority) && /[.[]/.test(authority)) return UNREAD;
   try {
-    const { hostname } = new URL(written);
-    return hostname.includes(".") && /[\p{L}\p{N}]/u.test(hostname)
-      ? readAddress(written)
-      : undefined;
+    return SINGLE_LABEL.test(new URL(written).hostname)
+      ? undefined
+      : readAddress(written);
   } catch {
-    return undefined;
+    return DOMAIN_IN_TEXT.test(authority) ? UNREAD : undefined;
   }
 }
 
@@ -348,7 +385,8 @@ function withoutTrailing(text: string): string {
 
 /** Un caractère qu'un analyseur, ou un outil qui rogne la valeur (`trim()`), retire des bords. */
 const atEdge = (text: string, index: number) =>
-  text.charCodeAt(index) <= 0x20 || /\s/.test(text.charAt(index));
+  text.charCodeAt(index) <= 0x20 ||
+  /[\s\p{White_Space}]/u.test(text.charAt(index));
 
 /**
  * Une valeur telle qu'un analyseur d'adresses la lit : sans caractères de contrôle ni blancs aux
@@ -379,7 +417,7 @@ function addressesInText(text: string, room = MAX_ADDRESSES): string[] {
   if (/^https?:/i.test(whole)) found.push(readAddress(whole));
   for (const word of text.split(/[ \t\n\r\f\v]+/)) {
     if (found.length >= room) {
-      found.push(UNREAD);
+      found.push(TOO_MANY);
       break;
     }
     let schemes = 0;
@@ -409,25 +447,23 @@ function urlsIn(value: unknown, onlyNamed = false): string[] {
   let nodes = 0;
   const walk = (entry: unknown, keyed: AddressKey, depth: number) => {
     nodes += 1;
-    if (
-      nodes > MAX_NODES ||
-      depth > MAX_DEPTH ||
-      found.length > MAX_ADDRESSES
-    ) {
+    if (nodes > MAX_NODES || depth > MAX_DEPTH) {
       found.push(UNREAD);
       return;
     }
     if (typeof entry === "string") {
       const value = asAParserReadsIt(entry);
-      if (keyed || !onlyNamed)
+      const named = keyed === "web" || keyed === "mailbox" ? keyed : undefined;
+      if (named || !onlyNamed)
         for (const address of addressesInText(
           entry,
           MAX_ADDRESSES - found.length,
         ))
           found.push(address);
-      else if (/^https?:\S*$/i.test(value)) found.push(readAddress(value));
-      if (keyed) {
-        const completed = completedAddress(value, keyed);
+      else if (keyed === "id" && /^https?:\S*$/i.test(value))
+        found.push(readAddress(value));
+      if (named) {
+        const completed = completedAddress(value, named);
         if (completed !== undefined) found.push(completed);
       }
       if (/^[[{]/.test(value)) {
@@ -472,8 +508,17 @@ function textsIn(value: unknown): string[] {
 
 /** Un texte de commande qui appelle un programme ou une bibliothèque réseau ({@link NETWORK_PROGRAM}). */
 function callsTheNetwork(command: string): boolean {
-  // `\n` écrit en toutes lettres, que `$'…'`, `echo -e` ou `printf` changent en retour à la ligne.
-  const spaced = command.replace(/\\[ntrfv]/g, " ");
+  /*
+   * Ce que `$'…'`, `echo -e` ou `printf` changent : un caractère écrit en hexadécimal ou en octal
+   * (`\x63`, `\143`), puis `\n` écrit en toutes lettres, lu comme un retour à la ligne.
+   */
+  const spaced = command
+    .replace(/\\x([0-9a-f]{2})|\\([0-7]{3})/gi, (_, hex, octal) =>
+      String.fromCharCode(
+        hex ? Number.parseInt(hex, 16) : Number.parseInt(octal, 8),
+      ),
+    )
+    .replace(/\\[ntrfv]/g, " ");
   return (
     NETWORK_PROGRAM.test(command) ||
     NETWORK_PROGRAM.test(spaced) ||
@@ -526,8 +571,9 @@ function isConnectorAnswer(result: string): boolean {
  * Les adresses qu'un appel précédent a réellement lues : celle demandée, jamais celle où une
  * redirection a mené (une redirection ouverte sur un hôte ouvert rendrait ouvert l'hôte de
  * l'attaquant). Un appel refusé, en attente, ou en échec avant de partir ne rapporte aucun contenu, et
- * ne compte pas ; une erreur que le prestataire rapporte compte, car l'appel est parti. Le résultat est reconnu par sa forme, jamais par une phrase qu'il contiendrait : un outil qui
- * recopie ses arguments pourrait sinon s'en faire une.
+ * ne compte pas ; une erreur que le prestataire rapporte compte, car l'appel est parti. Le résultat
+ * est reconnu par sa forme, jamais par une phrase qu'il contiendrait : un outil qui recopie ses
+ * arguments pourrait sinon s'en faire une.
  */
 function addressesRead(call: {
   name: string;
@@ -555,10 +601,15 @@ function addressesRead(call: {
     return [];
   /*
    * Un connecteur : seule sa propre réponse enveloppée dit que l'appel est parti. Seules les adresses
-   * rangées sous un nom d'adresse (`url`, `link`…) sont des sites qu'il a lus : le lien cité dans le
-   * corps d'un courriel envoyé n'ouvre pas son site.
+   * rangées sous un nom d'adresse (`url`, `link`…) ou données seules sous un identifiant (`id`) sont
+   * des sites qu'il a lus : le lien cité dans le corps d'un courriel envoyé n'ouvre pas son site. Des
+   * arguments trop chargés pour être lus une à une n'ouvrent rien : la carte n'a pas pu les nommer.
    */
-  return isConnectorAnswer(call.result) ? urlsIn(call.args, true) : [];
+  if (!isConnectorAnswer(call.result)) return [];
+  const read = urlsIn(call.args, true);
+  if (read.length === 0) return read;
+  // Lus comme la carte les a lus : si elle n'a pas pu les nommer tous, rien n'est ouvert.
+  return urlsIn(call.args).includes(TOO_MANY) ? [] : read;
 }
 
 /**
@@ -615,6 +666,7 @@ const shown = (host: string) =>
 /** Pourquoi une adresse est soumise. */
 type Why =
   | { kind: "network" }
+  | { kind: "too-many" }
   | { kind: "unread" }
   | { kind: "unseen"; host: string }
   | { kind: "long"; host: string; carried: number };
@@ -622,6 +674,7 @@ type Why =
 /** Pourquoi cette adresse est soumise, ou rien si elle peut être lue sans demander. */
 function whyAsk(address: string, seen: ReadonlySet<string>): Why | undefined {
   if (address.startsWith(NETWORK_COMMAND)) return { kind: "network" };
+  if (address === TOO_MANY) return { kind: "too-many" };
   const host = hostOf(address);
   if (!host) return { kind: "unread" };
   if (!seen.has(host)) return { kind: "unseen", host };
@@ -654,6 +707,10 @@ function reasonFor(whys: readonly Why[], reading: boolean): string {
   if (whys.some((why) => why.kind === "network"))
     parts.push(
       "Il veut maintenant lancer une commande qui joint le réseau : elle peut emporter ce qu'il a lu n'importe où.",
+    );
+  if (whys.some((why) => why.kind === "too-many"))
+    parts.push(
+      `Cette action porte plus de ${MAX_ADDRESSES} adresses : elles ne peuvent pas être lues une à une, et l'autoriser n'ouvre aucun site.`,
     );
   if (whys.some((why) => why.kind === "unread"))
     parts.push(

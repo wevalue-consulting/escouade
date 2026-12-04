@@ -113,17 +113,25 @@ adresse (`web_fetch_exa`, `firecrawl_scrape`, l'outil d'un serveur MCP, mais aus
 brouillon qui porte un lien), quels que soient son nom et l'effet qu'il déclare. L'adresse est
 cherchée partout dans les arguments, y compris rangée dans du JSON écrit en chaîne. Elle est lue comme
 un outil qui la reçoit la lirait : une valeur qui commence par `http:` ou `https:`, blancs des bords
-retirés (U+00A0 et U+3000 compris), est lue en entier, sans ses tabulations ni ses retours à la ligne,
-et chaque `https:` d'un texte est lu aussi.
+retirés (U+00A0, U+3000 et U+0085 compris), est lue en entier, sans ses tabulations ni ses retours à
+la ligne, et chaque `https:` d'un texte est lu aussi. Au-delà de 1 000 adresses, ou de 16 `https:`
+dans un mot, la suite n'est pas lue : l'action demande.
 
-Écrite sans `https://`, elle est lue sous un argument qui tient une adresse, dès qu'elle pourrait mener
-à un site : `https://` mis devant, un programme y lit un hôte avec un point (`outil.exemple.net/…`,
-`a@outil.exemple.net`, une adresse IPv4 écrite en un seul nombre, des points pleine chasse), ou elle
-commence par un hôte suivi de blancs. Ce qui n'a pas la forme d'un hôte ordinaire demande, au lieu
-d'être ignoré. Ne sont pas lus : un mot seul sans point (`_blank`), un nombre de moins de huit
-chiffres (`page: "2"`), un texte qu'aucun programme ne lit comme une adresse (« Salle 3, bâtiment
-B »), et une adresse de courriel sous un argument dont le nom finit par `address` (`emailAddress`) :
-c'est un destinataire.
+Écrite sans `https://`, elle est lue sous un argument qui tient une adresse, sauf si elle ne peut
+mener à aucun site. `https://` mis devant, elle est lue dès qu'un programme y lit un autre hôte qu'un
+mot seul (`outil.exemple.net/…`, `a@outil.exemple.net`, une adresse IPv4 écrite en un seul nombre ou
+en octal, une adresse IPv6, des points pleine chasse), ou qu'elle commence par un hôte suivi de
+blancs. Ce qui n'a pas la forme d'un hôte ordinaire demande, au lieu d'être ignoré : des
+identifiants ou une barre oblique inverse devant un nom à point (`a\@outil.exemple.net`), ou un texte
+que l'analyseur refuse mais qui contient un nom de domaine (`Le|directeur.outil.exemple.net`).
+
+Ne sont pas lus : un mot seul (`_blank`, `github`), un nombre de moins de huit chiffres (`page:
+"2"`), un texte que l'analyseur d'adresses (WHATWG) refuse et qui ne contient aucun nom de domaine
+(« Salle 3, bâtiment B », « Salle B.204 »), et une adresse de courriel sous un argument dont le nom
+finit par `address` sans qu'un autre mot d'adresse le précède (`address`, `emailAddress`, mais pas
+`serverAddress` ni `IPAddress`) : c'est un destinataire. Le prix de cette lecture : un nom de fichier
+ou un nombre à point sous un argument d'adresse (`src: "image.png"`, `location: "3.14"`) demande
+aussi.
 
 Un argument tient une adresse quand le dernier mot de son nom, ou ses deux derniers mots réunis, est
 `url`, `uri`, `link`, `href`, `site`, `website`, `domain`, `page`, `address`, `endpoint`, `host`,
@@ -144,22 +152,23 @@ L'action demande quand une de ses adresses va vers :
 Une commande, sur le poste du collègue IA ou sur l'ordinateur de l'agent, demande dès qu'elle appelle
 un programme qui joint le réseau (`curl`, `wget`, `ssh`, `nslookup`…), ouvre `/dev/tcp`, ou appelle
 une bibliothèque réseau dans un script (`urllib`, `requests`…), quelle que soit l'adresse, écrite ou
-fabriquée. Le programme est cherché sur chaque ligne de la commande, tel qu'il est écrit, avec un `\n`
-écrit en toutes lettres lu comme un retour à la ligne (`$'…'`, `echo -e`, `printf`), et sans
-guillemets, barres obliques inverses, `^` (cmd) ni accent grave (PowerShell) : `c''url`, `c\url`,
-`c^url` et ``c`url`` se lisent `curl`.
+fabriquée. Le programme est cherché sur chaque ligne de la commande, tel qu'il est écrit, avec ce que
+`$'…'`, `echo -e` ou `printf` décodent (un `\n` écrit en toutes lettres, un caractère écrit `\x63`
+ou `\143`), et sans guillemets, barres obliques inverses, `^` (cmd) ni accent grave (PowerShell) :
+`c''url`, `c\url`, `c^url`, ``c`url`` et `$'\x63url'` se lisent `curl`.
 
 Un site est déjà ouvert quand une lecture précédente l'a réellement lu : le poste en a lu une page,
 un lien suivi y a mené, ou un connecteur a répondu pour une adresse qui lui était donnée sous un
-argument qui tient une adresse, ou seule dans sa valeur (une page Notion lue par son adresse,
-`id: "https://www.notion.so/…"`). Le lien cité dans le texte d'un courriel envoyé n'ouvre pas son
-site : l'envoi ne l'a pas lu. Une action autorisée ouvre les sites que la carte a nommés : une fois
-la lecture autorisée et faite, la suite de la lecture sur ces sites ne redemande pas ; une écriture
-autorisée dont l'adresse est rangée sous un argument d'adresse (`location`, `webhook_url`) ouvre aussi
-son site. Les
-mots d'un message n'ouvrent jamais un site, même ceux de l'agent : un message de l'agent peut
-recopier un texte écrit par un modèle (sa réponse à une question du collègue IA, une tâche issue
-d'une proposition). Une adresse que l'agent donne lui-même demande donc une fois. Ne comptent pas non
+argument qui tient une adresse, ou seule sous un argument d'identifiant (`id`, `page_id` : une page
+Notion lue par son adresse, `id: "https://www.notion.so/…"`). Le lien cité dans un courriel envoyé,
+même seul dans son corps, n'ouvre pas son site : l'envoi ne l'a pas lu. Une action autorisée ouvre
+les sites que la carte a nommés : une fois la lecture autorisée et faite, la suite de la lecture sur
+ces sites ne redemande pas ; une écriture autorisée dont l'adresse est rangée sous un argument
+d'adresse (`location`, `webhook_url`) ouvre aussi son site. Une action qui porte plus de 1 000
+adresses n'en ouvre aucune : la carte n'a pas pu les nommer. Les mots d'un message n'ouvrent jamais
+un site, même ceux de l'agent : un message de l'agent peut recopier un texte écrit par un modèle (sa
+réponse à une question du collègue IA, une tâche issue d'une proposition). Une adresse que l'agent
+donne lui-même demande donc une fois. Ne comptent pas non
 plus : la destination d'une redirection, une lecture refusée, en attente, ou en échec avant de partir,
 et un résultat d'outil qui ressemble à une page ou à une réponse de connecteur sans en avoir la forme.
 Une erreur que le prestataire rapporte compte : l'appel est parti.
@@ -194,8 +203,11 @@ manque, la navigation n'a pas lieu et repasse par la route des validations, qui 
   (`allowlist_only`, constat 6 de la [revue de l'amont](securite/constats-amont-v1.0.3.md)). Sur
   l'ordinateur de l'agent (`host/run_command`), cette politique ne s'applique pas : seul le réglage
   des commandes de l'accès à l'ordinateur la retient, quand il demande avant chaque commande.
-- Une adresse de courriel sous un argument dont le nom finit par `address` : elle est prise pour un
-  destinataire, même si l'outil l'ouvrait comme un site.
+- Une adresse de courriel sous un argument dont le nom finit par `address` sans autre mot d'adresse
+  devant (`address`, `emailAddress`) : elle est prise pour un destinataire, même si l'outil l'ouvrait
+  comme un site.
+- Une adresse sans `https://` sous un argument dont le nom n'est pas dans la liste (`id`, `path`,
+  `resource`, `image`, `proxy`) : elle n'est lue que si elle commence par `http:` ou `https:`.
 - Un texte saisi dans le formulaire d'une page déjà ouverte.
 - La mémoire personnelle, qui n'est pas comptée comme contenu tiers.
 - Un fichier joint par l'agent dans la conversation, et ce que le collègue IA lit ou lance sur
