@@ -23,7 +23,8 @@
  * ISOLEMENT. L'analyse tourne dans un processus enfant (`pdf-text-child.ts`), du même utilisateur
  * et dans le même conteneur que le serveur : ce qui suit borne ses ressources et ne lui confie aucun
  * secret, mais ce n'est pas un bac à sable du noyau (voir l'en-tête de l'enfant). Il est :
- *  - lancé sans variable d'environnement, sans `.env`, sans installation automatique de Bun
+ *  - lancé sans les variables d'environnement du serveur (sa seule variable : `DO_NOT_TRACK=1`, voir
+ *    `runChild`), sans `.env`, sans installation automatique de Bun
  *    (`--no-install`, sans quoi un module manquant déclencherait un appel au registre npm), et sans
  *    shell : la commande est une liste d'arguments, le PDF passe par l'entrée standard ;
  *  - tué au bout de `timeoutMs` ;
@@ -35,7 +36,8 @@
  *  - dont la sortie est bornée, et dont le résultat est revérifié ici (forme, longueur) ;
  *  - à raison de `maxConcurrent` à la fois, `maxWaiting` en file au plus : au-delà, on répond
  *    « réessayez » plutôt que d'empiler des PDF que personne n'attendra. Et une seule place à la
- *    fois par personne dans cette file (`maxPerReader`), pour qu'aucune ne la remplisse seule.
+ *    fois par voie dans cette file (`maxPerReader`, voir `PDF_LIMITS`), pour qu'aucune personne ne
+ *    la remplisse seule.
  */
 import { dirname, join } from "node:path";
 import {
@@ -63,8 +65,8 @@ export type PdfLimits = {
   /** Lectures en attente au-delà desquelles on refuse (« réessayez »). */
   maxWaiting: number;
   /**
-   * Lectures d'une même personne en cours ou en attente au plus, au-delà desquelles on refuse.
-   * Une personne n'occupe jamais qu'une place à la fois dans la file commune : ses autres PDF
+   * Lectures d'une même voie (`reader`) en cours ou en attente au plus, au-delà desquelles on
+   * refuse. Une voie n'occupe jamais qu'une place à la fois dans la file commune : ses autres PDF
    * attendent derrière le premier.
    */
   maxPerReader: number;
@@ -83,13 +85,18 @@ export type PdfLimits = {
  * - 512 Mo : Bun seul en prend une cinquantaine ; pdf.js reste sous 200 Mo pour un PDF de 8 Mo, même
  *   chargé de dessins vectoriels. Deux lectures simultanées, soit 1 Go au pire.
  * - 2 lectures à la fois, 16 en attente : sans laisser une rafale occuper tous les processeurs.
- * - Une place à la fois par personne dans cette file, quand l'appelant la nomme (`reader` : l'envoi
- *   d'une pièce jointe, `read_file`), et 8 lectures d'une même personne au plus (les huit pièces
- *   jointes d'un message, que le composeur envoie d'un coup) : ses PDF sont lus l'un après l'autre.
- *   Sans cela, une seule personne qui joint des PDF lents remplissait les deux créneaux et les seize
- *   places, et tout le monde recevait « réessayez » pendant vingt secondes. Un tour qui relit
- *   l'historique ne la nomme pas : il relit ses PDF un par un, huit au plus
- *   (`MAX_PDF_REREADS_PER_RUN`), et n'occupe donc qu'une place à la fois.
+ * - Une place à la fois par voie dans cette file, et 8 lectures d'une même voie au plus (les huit
+ *   pièces jointes d'un message, que le composeur envoie d'un coup) : ses PDF sont lus l'un après
+ *   l'autre. Sans cela, une seule personne qui joint des PDF lents remplissait les deux créneaux et
+ *   les seize places, et tout le monde recevait « réessayez » pendant vingt secondes. L'appelant
+ *   nomme la voie (`reader`) :
+ *     - l'envoi d'une pièce jointe et la relecture de l'historique par un tour : l'identifiant de la
+ *       personne, si bien que ses tours lancés en parallèle dans plusieurs conversations se
+ *       partagent sa voie ;
+ *     - `read_file` : l'empreinte du jeton Microsoft 365 de la personne, seul lien qu'il ait avec
+ *       elle. Une personne a donc au plus deux voies (trois le temps qu'un jeton renouvelé remplace
+ *       l'ancien), jamais assez pour remplir la file.
+ *   Un appel qui ne nomme pas de voie (un test) passe directement dans la file commune.
  */
 export const PDF_LIMITS: Readonly<PdfLimits> = Object.freeze({
   maxBytes: MAX_PDF_BYTES,
@@ -240,7 +247,11 @@ async function runChild(
     ],
     {
       cwd: dirname(childScript),
-      env: {},
+      // Une seule variable, et aucune du serveur : `DO_NOT_TRACK=1`, que `sovereign-defaults.ts` ne
+      // pose que dans le processus du serveur. Sans elle, Bun enverrait le rapport d'un plantage à
+      // bun.report, et l'enfant est le processus qui lit l'entrée hostile, donc celui qui risque le
+      // plus de planter. Le service computer la reçoit de la même façon (docker/s6/…/computer/run).
+      env: { DO_NOT_TRACK: "1" },
       stdin: bytes,
       stdout: "pipe",
       stderr: "ignore",
@@ -329,8 +340,9 @@ async function runChild(
  * Ce qu'un appelant peut resserrer pour un seul appel, jamais élargir. Le connecteur Microsoft 365
  * demande moins de caractères, pour que le texte tienne dans un résultat d'outil.
  *
- * `reader` nomme la personne pour qui on lit (son identifiant) : ses lectures passent l'une après
- * l'autre, voir `maxPerReader`. Sans lui, la lecture entre directement dans la file commune.
+ * `reader` nomme la voie de la personne pour qui on lit (son identifiant, ou pour `read_file`
+ * l'empreinte de son jeton) : ses lectures passent l'une après l'autre, voir `maxPerReader` et
+ * `PDF_LIMITS`. Sans lui, la lecture entre directement dans la file commune.
  */
 export type PdfReadOptions = { maxCharacters?: number; reader?: string };
 

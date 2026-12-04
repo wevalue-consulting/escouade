@@ -74,15 +74,19 @@ export function cachedPdfText(attachmentId: string): PdfText | undefined {
   return known;
 }
 
-/** Le texte d'un PDF déjà chargé (donc déjà autorisé), du cache ou relu. */
+/**
+ * Le texte d'un PDF déjà chargé (donc déjà autorisé), du cache ou relu. `reader` : la voie de la
+ * personne dont le tour relit le PDF (voir `PDF_LIMITS` dans `documents/pdf-text.ts`).
+ */
 export async function pdfTextFor(
   attachmentId: string,
   bytes: Uint8Array,
   extract: PdfExtractor = extractPdfText,
+  reader?: string,
 ): Promise<PdfExtraction> {
   const known = cachedPdfText(attachmentId);
   if (known) return { ok: true, value: known };
-  const read = await extract(bytes);
+  const read = await extract(bytes, reader === undefined ? {} : { reader });
   if (read.ok) rememberPdfText(attachmentId, read.value);
   return read;
 }

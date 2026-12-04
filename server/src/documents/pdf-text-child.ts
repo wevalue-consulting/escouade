@@ -2,21 +2,22 @@
 // Copyright (c) 2026 WeValue Consulting
 /**
  * Le processus enfant qui lit un PDF. Jamais importé : `pdf-text.ts` le lance avec
- * `bun --smol --no-env-file --no-install`, sans aucune variable d'environnement, lui passe le PDF
+ * `bun --smol --no-env-file --no-install`, sans les variables du serveur (sa seule variable :
+ * `DO_NOT_TRACK=1`, qui coupe le rapport de plantage de Bun vers bun.report), lui passe le PDF
  * sur son entrée standard et lit une seule ligne JSON sur sa sortie.
  *
  * Tout ce qui est ici tourne sur des octets venus de l'extérieur, et un PDF est un format riche :
  * polices, flux compressés, références croisées. D'où un processus à part plutôt qu'un fil du
  * serveur : s'il boucle, s'il gonfle ou s'il plante, c'est lui que le parent tue, et il ne partage
  * ni la mémoire du serveur, ni ses connexions à la base, ni ses variables d'environnement (il est
- * lancé avec un environnement vide).
+ * lancé avec la seule variable `DO_NOT_TRACK`).
  *
  * CE N'EST PAS UN BAC À SABLE DU NOYAU. Ce processus a le même utilisateur que le serveur, dans le
  * même conteneur. Un code détourné ici (une faille de pdf.js qui donnerait l'exécution de
  * JavaScript ; aucune n'est connue dans pdf.js 6, qui ne compile plus rien) atteindrait encore
  * `node:net`, `Bun.spawn`, le système de fichiers, et `/proc/<pid du parent>/environ`, qui contient
  * les variables du serveur. La frontière réelle : les limites tenues par le parent, l'environnement
- * vide, les API réseau du web fermées, aucune adresse donnée à pdf.js, et pdf.js 6 sans chemin
+ * sans secret, les API réseau du web fermées, aucune adresse donnée à pdf.js, et pdf.js 6 sans chemin
  * `eval`. L'isolement par le noyau (espace de noms, utilisateur distinct, conteneur à part) est « À
  * venir » dans `docs/guide/rssi.md`.
  *

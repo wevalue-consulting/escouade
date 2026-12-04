@@ -37,9 +37,11 @@ validation, et il sourit quand il a fini.
 ## Joindre un PDF
 
 **Disponible.** Le bouton **+** du champ de message (**Joindre un fichier**) accepte les PDF, en plus
-des images et des fichiers texte. Le texte du PDF est lu dans Escouade, sur le serveur de votre administration : le fichier ne
-part vers aucun service extérieur. Le collègue IA reçoit ce texte, page par page, avec le numéro de
-chaque page, et peut s'y référer (« page 4 »).
+des images et des fichiers texte. Le texte du PDF est lu dans Escouade, sur le serveur de votre
+administration : le fichier n'est confié à aucun service extérieur pour être lu. Le texte lu est
+ensuite remis au collègue IA, donc au fournisseur de son modèle, comme le reste de la conversation.
+Le collègue IA le reçoit page par page, avec le numéro de chaque page, et peut s'y référer
+(« page 4 »).
 
 Limites :
 

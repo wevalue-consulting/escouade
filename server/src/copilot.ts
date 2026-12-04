@@ -1113,11 +1113,17 @@ export type LoadInstructions = () => Promise<string | null>;
  * `LoadAttachment` is deliberately NOT assignable to it, and the binding that adapts one to the
  * other is the line where the thread id has to be named. A caller that omits it does not compile.
  * Mirrors {@link SignRun}, which takes the thread for the same class of reason.
+ *
+ * Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting) : `reader`, l'identifiant de la
+ * personne à qui la fermeture est liée. {@link inlineAttachments} le passe au budget du tour, pour
+ * que les PDF relus par ce tour passent dans la voie de cette personne chez le lecteur de PDF
+ * (`PDF_LIMITS` dans `documents/pdf-text.ts`) : ses tours lancés en parallèle n'y occupent qu'une
+ * place à la fois. Absent, une relecture entre directement dans la file commune.
  */
-export type LoadAttachment = (
+export type LoadAttachment = ((
   id: string,
   threadId: string,
-) => Promise<StoredAttachment | null>;
+) => Promise<StoredAttachment | null>) & { readonly reader?: string };
 
 /**
  * Records that these attachments went out in a message somebody sent.
@@ -1233,7 +1239,8 @@ async function inlineAttachments(
     (latest, message, index) => (message.role === "user" ? index : latest),
     -1,
   );
-  const budget = newInlineBudget();
+  // Escouade : `load.reader`, pour que les PDF relus passent dans la voie de la personne.
+  const budget = newInlineBudget(undefined, load.reader);
   const inlined = [...messages];
   /**
    * The ids to stamp once the whole walk has come back, or none.

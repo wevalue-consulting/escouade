@@ -23,7 +23,11 @@ import {
   pdfTextFor,
   rememberPdfText,
 } from "../src/channels/pdf-attachments";
-import { PDF_LIMITS, type PdfExtractor } from "../src/documents/pdf-text";
+import {
+  extractPdfText,
+  PDF_LIMITS,
+  type PdfExtractor,
+} from "../src/documents/pdf-text";
 import { isMarkedUntrusted, UNTRUSTED_TAG } from "../src/untrusted-content";
 import { pdfFixtures } from "./fixtures/pdf";
 
@@ -295,6 +299,47 @@ describe("ce qu'un tour relit au plus", () => {
       expect(
         second.filter((part) => part.text.startsWith("PDF joint")).length,
       ).toBe(parts.length);
+    },
+    { timeout: 30_000 },
+  );
+
+  test(
+    "un tour relit dans la voie de sa personne : ses autres lectures la remplissent, elle seule reçoit une note",
+    async () => {
+      // Sans voie, une personne qui lance des tours en parallèle dans plusieurs conversations
+      // relisait autant de PDF à la fois dans la file commune, et la remplissait seule.
+      const alice = `alice-${randomUUID()}`;
+      const held = Array.from({ length: PDF_LIMITS.maxPerReader }, () =>
+        extractPdfText(pdfFixtures.text(), { reader: alice }),
+      );
+      try {
+        const reread = async (reader: string) => {
+          const id = randomUUID();
+          const [part] = (await resolveAttachmentParts(
+            [pdfPart(id, "cahier.pdf")],
+            loadFrom({
+              [id]: {
+                mimeType: "application/pdf",
+                name: "cahier.pdf",
+                bytes: Buffer.from(pdfFixtures.text()),
+              },
+            }),
+            "note",
+            newInlineBudget(undefined, reader),
+          )) as Array<{ type: string; text: string }>;
+          return part.text;
+        };
+        const [hers, bobs] = await Promise.all([
+          reread(alice),
+          reread(`bob-${randomUUID()}`),
+        ]);
+        expect(hers).toContain(
+          "n'a pas pu être relu pour ce tour : trop de PDF sont en cours de lecture",
+        );
+        expect(bobs.startsWith("PDF joint « cahier.pdf »")).toBe(true);
+      } finally {
+        await Promise.all(held);
+      }
     },
     { timeout: 30_000 },
   );

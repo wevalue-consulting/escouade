@@ -20,7 +20,7 @@ venir »).
 
 | Flux | État |
 |---|---|
-| Télémétrie vers l'éditeur d'origine (CopilotKit, via Segment et PostHog) | **Coupée dans le code.** `server/src/sovereign-defaults.ts` est chargé avant tout le reste du serveur et force la désactivation ; aucune variable d'environnement ne la rallume. Le service computer de l'image reçoit aussi `DO_NOT_TRACK=1`, écrit en dur dans `docker/s6/s6-rc.d/computer/run`. |
+| Télémétrie vers l'éditeur d'origine (CopilotKit, via Segment et PostHog) | **Coupée dans le code.** `server/src/sovereign-defaults.ts` est chargé avant tout le reste du serveur et force la désactivation ; aucune variable d'environnement ne la rallume. Le service computer de l'image et le processus qui lit les PDF reçoivent aussi `DO_NOT_TRACK=1`, écrit en dur dans `docker/s6/s6-rc.d/computer/run` et dans `server/src/documents/pdf-text.ts`. |
 | Interface générative chargeant du code depuis un CDN public | **Fermée par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_GENERATIVE_UI=false` quand la variable est absente ou vide. Ouverte seulement par `OPENBOT_GENERATIVE_UI=true` ; toute autre valeur (`off`, `FALSE`, une faute de frappe) la laisse fermée. Une fois ouverte, le navigateur de la personne charge alors ce que le HTML généré demande. |
 | Catalogue des capacités de modèles (models.dev) | **Fermé par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_MODEL_CAPABILITIES_URL=off` quand la variable est absente ou vide. Ouvert seulement si l'exploitant y nomme une adresse (miroir interne, ou models.dev). |
 | Recherche web par Parallel, Exa ou Firecrawl | **Fermée par défaut.** Ces entrées du catalogue ne sont offertes (écran, ajout, édition personnelle au premier démarrage) que si l'exploitant les nomme dans `OPENBOT_WEB_RESEARCH_VENDORS`. Un connecteur de ces fournisseurs déjà présent dans la base (ajouté avant cette règle, ou par une édition personnelle) reste affiché, mais ses appels et la relecture de ses outils sont refusés tant que son fournisseur n'est pas nommé. Voir [Recherche sur le web public](../web-research.md). |
@@ -116,7 +116,9 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   voies vers un serveur local et vérifie que rien n'y arrive. Ce n'est pas une coupure du réseau par
   le système : voir « La frontière réelle » plus bas.
 - **Un processus à part, sans secret dans son environnement.** Chaque lecture lance un processus Bun
-  distinct, avec un environnement vide (ni adresse de la base, ni clé), qui reçoit le PDF sur son
+  distinct, sans aucune variable du serveur (ni adresse de la base, ni clé) : sa seule variable est
+  `DO_NOT_TRACK=1`, qui empêche Bun d'envoyer à bun.report le rapport d'un plantage, comme pour le
+  service computer. Il reçoit le PDF sur son
   entrée et rend une ligne JSON. Le serveur vérifie cette réponse contre les limites avant de s'en
   servir, et remplace par U+FFFD ce qui n'est pas du texte (demi-paires UTF-16 isolées, caractères
   de contrôle hors tabulation et fins de ligne) : la base refuserait les uns, et JSON écrirait les
@@ -126,11 +128,14 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
 - **Des limites tenues par le serveur, pas par le processus qui lit** : 8 Mo par fichier, 20 secondes,
   512 Mo de mémoire résidente (relevée toutes les 50 ms ; au-delà, le processus est tué), 300 pages,
   120 000 caractères, deux lectures à la fois et seize en attente au plus (au-delà, la personne est
-  invitée à réessayer). À l'envoi et par `read_file`, une personne n'occupe qu'une place à la fois
-  dans cette file : ses PDF sont lus l'un après l'autre, huit au plus en cours ou en attente, et elle
-  ne peut pas la remplir seule. Un tour qui rejoue la conversation relit ses PDF un par un, et huit
-  au plus quand leur texte n'est plus en mémoire (après un redémarrage) : les suivants deviennent une
-  note pour ce tour, et seront relus au tour d'après.
+  invitée à réessayer). Dans cette file, une personne passe par deux voies au plus, et chaque voie
+  n'y occupe qu'une place à la fois : ses PDF y sont lus l'un après l'autre, huit au plus en cours ou
+  en attente par voie. La première sert à ses envois et aux PDF que ses tours relisent, même lancés
+  en parallèle dans plusieurs conversations ; la seconde à `read_file`, qui ne connaît d'elle que son
+  jeton Microsoft 365 (une troisième le temps qu'un jeton renouvelé remplace l'ancien). Une personne
+  ne peut donc pas remplir la file seule. Un tour relit ses PDF un par un, et huit au plus quand leur
+  texte n'est plus en mémoire (après un redémarrage) : les suivants deviennent une note pour ce tour,
+  et seront relus au tour d'après.
   Mesure sur un poste de développement : une bombe de décompression de 1 Go est tuée en 0,3 seconde.
 - **Le budget de chaque tour compte le texte.** Le texte d'un PDF est compressé : quelques
   kilo-octets en donnent 120 000 caractères. Chaque PDF remis au modèle coûte donc au budget du tour
@@ -146,7 +151,7 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   connexion par `Bun.fetch` (en lecture seule, il ne se remplace pas) ou par les modules de Bun
   (`node:net`, `node:http`), lancer un programme (`node:child_process`), lire les fichiers que le
   serveur lit, et lire les variables d'environnement du serveur dans `/proc/<pid du serveur>/environ`.
-  Ce qui tient : les limites de ressources ci-dessus, l'environnement vide, aucune adresse donnée à
+  Ce qui tient : les limites de ressources ci-dessus, l'environnement sans secret, aucune adresse donnée à
   pdf.js, les voies réseau qu'il pourrait prendre fermées, pdf.js 6 sans chemin `eval`, et les règles
   réseau du déploiement (pare-feu, NetworkPolicy), qui s'appliquent à ce processus comme au serveur.
   L'isolement par le noyau est « À venir ».

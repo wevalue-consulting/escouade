@@ -364,6 +364,13 @@ export type InlineBudget = {
    * Voir {@link MAX_PDF_REREADS_PER_RUN}.
    */
   pdfRereads: number;
+  /**
+   * Fork Escouade : la personne pour qui ce tour tourne, nommée au lecteur de PDF quand il relit un
+   * PDF absent du cache. Ses relectures passent alors dans sa voie, la même que ses envois : ses
+   * tours lancés en parallèle dans plusieurs conversations n'y occupent qu'une place à la fois.
+   * Absente (un test), la relecture entre directement dans la file commune.
+   */
+  reader?: string;
 };
 
 /**
@@ -380,8 +387,14 @@ export const MAX_PDF_REREADS_PER_RUN = MAX_ATTACHMENTS_PER_MESSAGE;
 
 export function newInlineBudget(
   remaining: number = MAX_INLINED_BYTES_PER_RUN,
+  reader?: string,
 ): InlineBudget {
-  return { remaining, limit: remaining, pdfRereads: MAX_PDF_REREADS_PER_RUN };
+  return {
+    remaining,
+    limit: remaining,
+    pdfRereads: MAX_PDF_REREADS_PER_RUN,
+    ...(reader === undefined ? {} : { reader }),
+  };
 }
 
 async function resolvePart(
@@ -606,7 +619,7 @@ async function pdfPart(
     };
   } else {
     if (budget !== undefined) budget.pdfRereads--;
-    read = await pdfTextFor(id, attachment.bytes);
+    read = await pdfTextFor(id, attachment.bytes, undefined, budget?.reader);
   }
   if (!read.ok) {
     return {

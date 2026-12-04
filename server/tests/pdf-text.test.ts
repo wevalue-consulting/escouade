@@ -336,20 +336,24 @@ describe("les plafonds", () => {
 });
 
 describe("l'isolement du processus qui lit", () => {
-  test("il ne reçoit aucune variable d'environnement du serveur : ni base, ni clé", async () => {
+  test("il ne reçoit aucune variable d'environnement du serveur, et reçoit DO_NOT_TRACK=1", async () => {
     // Une variable posée ici, chez le parent, comme le serveur pose les siennes. Elle ne doit pas
-    // arriver chez l'enfant. Sous Linux (la production, la CI), l'enfant ne reçoit rien du tout ;
-    // sous Windows, le système ajoute les siennes (SYSTEMROOT, PATH…) à tout processus lancé.
+    // arriver chez l'enfant. Sous Linux (la production, la CI), l'enfant ne reçoit que
+    // `DO_NOT_TRACK=1`, qui coupe le rapport de plantage de Bun vers bun.report ; sous Windows, le
+    // système ajoute les siennes (SYSTEMROOT, PATH…) à tout processus lancé.
     const sentinel = "ESCOUADE_TEST_SECRET_PDF";
     process.env[sentinel] = "ne-doit-pas-sortir";
     try {
       const extract = createPdfExtractor({}, child("environment"));
       const read = await extract(pdfFixtures.text());
       if (!read.ok) throw new Error(`refusé : ${read.reason}`);
-      const names = JSON.parse(read.value.text) as string[];
-      expect(names).not.toContain(sentinel);
-      expect(names).not.toContain("DATABASE_URL");
-      if (process.platform !== "win32") expect(names).toEqual([]);
+      const received = JSON.parse(read.value.text) as Record<string, string>;
+      expect(Object.keys(received)).not.toContain(sentinel);
+      expect(Object.keys(received)).not.toContain("DATABASE_URL");
+      expect(received.DO_NOT_TRACK).toBe("1");
+      if (process.platform !== "win32") {
+        expect(received).toEqual({ DO_NOT_TRACK: "1" });
+      }
     } finally {
       delete process.env[sentinel];
     }
@@ -425,7 +429,12 @@ describe("l'isolement du processus qui lit", () => {
       "useWorkerFetch: false",
     ]) {
       expect(call).toContain(setting);
+      // Une seule fois : une clé répétée plus loin, avec l'autre valeur, l'emporterait.
+      const key = setting.slice(0, setting.indexOf(":") + 1);
+      expect(call.split(key).length - 1).toBe(1);
     }
+    // Pas d'objet étalé dans l'appel, qui pourrait renverser un réglage sans le nommer.
+    expect(call).not.toContain("...");
     // Et aucune adresse donnée à pdf.js : ni le PDF, ni ses polices, ni ses tables, ni ses modules.
     expect(source).not.toMatch(
       /\b(url|cMapUrl|standardFontDataUrl|wasmUrl)\s*:/,
