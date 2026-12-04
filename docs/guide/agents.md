@@ -133,9 +133,11 @@ organisation.
 
 ## Apprendre de vos conversations
 
-**Disponible, désactivé tant que vous ne l'activez pas.** Escouade peut relire vos conversations
-privées terminées et vous proposer d'en tirer des compétences : une méthode suivie avec un collègue
-IA devient une consigne que vous rappelez avec `/`.
+**À venir.** Le code est en place, mais il n'est pas encore branché
+([#61](https://github.com/wevalue-consulting/escouade/issues/61)) : la section n'apparaît pas encore
+dans vos pages. Une fois branché, il restera désactivé tant que vous ne l'activez pas. Escouade
+pourra alors relire vos conversations privées terminées et vous proposer d'en tirer des compétences :
+une méthode suivie avec un collègue IA deviendra une consigne que vous rappelez avec `/`.
 
 - **Activer.** **Capacités > Compétences**, section **Apprentissage automatique**, ligne **Me
   proposer des compétences**. Seules les conversations terminées après l'activation sont relues. Une
@@ -145,7 +147,8 @@ IA devient une consigne que vous rappelez avec `/`.
   ailleurs. Une conversation est terminée après quatre heures sans message.
 - **Accepter ou refuser.** Les propositions arrivent dans la section **Propositions**. Ouvrez-en une
   pour la corriger, l'accepter ou la refuser. Acceptée, elle devient l'une de vos compétences,
-  marquée **Apprise**, que vos collègues IA suivent quand vous la choisissez. Personne d'autre ne la
+  marquée **Apprise**, que tous vos collègues IA suivent quand vous la choisissez, dans vos propres
+  conversations. Elle ne se pose sur aucun collègue IA en particulier. Personne d'autre ne la
   voit, pas même l'administrateur. Refusée, elle ne vous est plus proposée.
 - **Partager avec l'équipe.** Dans le menu d'une compétence apprise, **Demander le partage**.
   Escouade relit le texte et signale ce qui ressemble à une donnée de mission (nom, courriel,

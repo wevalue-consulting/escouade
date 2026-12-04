@@ -97,7 +97,23 @@ export function EditSkill({ slug }: { slug: string }) {
          * still saves on its own the instant a button is pressed — `SkillFields` keeps it out of the
          * form's state and only decides where it sits.
          */
-        footer={<SkillAgents grantedTo={skill.grantedTo} slug={skill.slug} />}
+        footer={
+          skill.origin === "apprentissage" ? (
+            /*
+             * Une compétence apprise ne se pose sur aucun collègue IA : elle sert à sa propriétaire,
+             * dans ses conversations. Pour la donner aux autres, il faut la demande de partage et la
+             * validation d'un admin (`docs/souverainete/apprentissage.md`, sections 7 et 8).
+             */
+            <p className="text-muted-foreground text-xs">
+              {t(
+                "Compétence apprise : elle sert dans vos conversations, avec tous vos collègues IA. Pour la donner à l'équipe, demandez son partage.",
+                "Learned skill: it works in your conversations, with all your Bots. To give it to your team, ask to share it.",
+              )}
+            </p>
+          ) : (
+            <SkillAgents grantedTo={skill.grantedTo} slug={skill.slug} />
+          )
+        }
         onSubmit={async (values) => {
           await saveSkill.mutateAsync(values);
           await navigate({ search: {}, to: "/capabilities/skills" });

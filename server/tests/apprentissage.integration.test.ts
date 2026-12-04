@@ -61,6 +61,8 @@ const bob = `user_appr_bob_${suite}`;
 const admin = `user_appr_admin_${suite}`;
 const collegue = `agent_appr_${suite}`;
 const autreCollegue = `agent_appr_autre_${suite}`;
+/** Un collègue IA qu'Alice possède : elle y pose ses compétences écrites à la main. */
+const collegueDAlice = `agent_appr_a_alice_${suite}`;
 const ADRESSE_MODELE = `https://modele-${suite}.exemple.test/v1`;
 
 const acteur = {
@@ -223,13 +225,13 @@ beforeAll(async () => {
     await database
       .insert(users)
       .values({ id, email, name: id.replace(`_${suite}`, "") });
-  for (const id of [collegue, autreCollegue]) {
+  for (const id of [collegue, autreCollegue, collegueDAlice]) {
     await database
       .insert(agents)
       .values({ id, name: id, type: "remote_ag_ui", configuration: {} });
     await database.insert(agentProfiles).values({
       agentId: id,
-      ownerUserId: null,
+      ownerUserId: id === collegueDAlice ? alice : null,
       title: id,
       roleDescription: "Pour un test.",
       avatarSeed: id,
@@ -319,7 +321,9 @@ afterAll(async () => {
   await database.delete(skills).where(like(skills.slug, `%${suite}%`));
   await database
     .delete(pluginGrants)
-    .where(inArray(pluginGrants.agentId, [collegue, autreCollegue]));
+    .where(
+      inArray(pluginGrants.agentId, [collegue, autreCollegue, collegueDAlice]),
+    );
   await database
     .delete(localThreads)
     .where(inArray(localThreads.id, Object.values(fil)));
@@ -328,7 +332,7 @@ afterAll(async () => {
     .where(like(channels.id, `channel_thread_appr_%${suite}`));
   await database
     .delete(agents)
-    .where(inArray(agents.id, [collegue, autreCollegue]));
+    .where(inArray(agents.id, [collegue, autreCollegue, collegueDAlice]));
   await database.delete(users).where(inArray(users.id, [alice, bob, admin]));
   await database.$client.close();
 });
@@ -784,6 +788,52 @@ describe("2. jamais de partage sans la validation d'un admin", () => {
         .from(pluginGrants)
         .where(and(eq(pluginGrants.kind, "skill"), eq(pluginGrants.ref, slug))),
     ).toHaveLength(0);
+  });
+
+  test("Alice ne pose pas non plus sa compétence apprise sur son propre collègue IA : 403", async () => {
+    /*
+     * Les accords d'un collègue se lisent par `GET /for/:agentId`, ouvert à tout admin et à
+     * quiconque peut le lancer, et servent dans leurs runs. Posée là, la compétence d'Alice serait
+     * lue par d'autres qu'elle, sans demande ni validation.
+     */
+    const aLaMain = `a-la-main-${suite}`;
+    const ecrite = await pluginRoutesPour("alice").request(
+      "/skills",
+      json({
+        slug: aLaMain,
+        title: "Écrite à la main",
+        instructions: "Des consignes écrites par Alice.",
+      }),
+    );
+    expect(ecrite.status).toBe(200);
+    // Témoin : sa compétence écrite à la main se pose sur ce collègue, qui est bien le sien.
+    const temoin = await pluginRoutesPour("alice").request(
+      "/grants",
+      json({ kind: "skill", ref: aLaMain, agentId: collegueDAlice }),
+    );
+    expect(temoin.status).toBe(200);
+
+    const reponse = await pluginRoutesPour("alice").request(
+      "/grants",
+      json({ kind: "skill", ref: slug, agentId: collegueDAlice }),
+    );
+    expect(reponse.status).toBe(403);
+    expect(
+      await database
+        .select()
+        .from(pluginGrants)
+        .where(and(eq(pluginGrants.kind, "skill"), eq(pluginGrants.ref, slug))),
+    ).toHaveLength(0);
+
+    // Ce que lit un admin des accords de ce collègue : la compétence écrite, pas l'apprise.
+    const tenus = await pluginRoutesPour("admin").request(
+      `/for/${collegueDAlice}`,
+    );
+    expect(tenus.status).toBe(200);
+    const texte = await tenus.text();
+    expect(texte).toContain(aLaMain);
+    expect(texte).not.toContain(slug);
+    expect(texte).not.toContain("Liste les participants");
   });
 
   test("Bob ne demande pas le partage de la compétence d'Alice", async () => {

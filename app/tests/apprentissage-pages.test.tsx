@@ -30,6 +30,7 @@ import {
   ApprentissagePersonne,
   DemandePartageDialog,
 } from "@/components/apprentissage/apprentissage-personne";
+import { EditSkill } from "@/components/skills/edit-skill";
 import { setLocale } from "@/lib/i18n";
 
 /**
@@ -42,11 +43,18 @@ beforeAll(() => {
   setLocale("fr");
 });
 afterEach(cleanup);
-afterAll(() => GlobalRegistrator.unregister());
+afterAll(() => {
+  // La langue des tests hérités, comme le demande `preload.ts` : sans elle, les fichiers qui
+  // tournent après celui-ci dans le même processus lisent leurs textes anglais en français.
+  setLocale("en");
+  GlobalRegistrator.unregister();
+});
 
 type Requete = { methode: string; chemin: string; corps: unknown };
 let requetes: Requete[] = [];
 let reponses: Record<string, unknown> = {};
+/** Le statut d'une réponse, 200 par défaut. */
+let statuts: Record<string, number> = {};
 const originalFetch = global.fetch;
 
 const instance = {
@@ -59,6 +67,7 @@ const instance = {
 beforeEach(() => {
   requetes = [];
   reponses = {};
+  statuts = {};
   global.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const chemin = String(input).split("?")[0] ?? "";
@@ -71,6 +80,7 @@ beforeEach(() => {
       const cle = `${methode} ${chemin}`;
       const corps = cle in reponses ? reponses[cle] : { ok: true };
       return new Response(JSON.stringify(corps), {
+        status: statuts[cle] ?? 200,
         headers: { "content-type": "application/json" },
       });
     },
@@ -112,6 +122,50 @@ test("instance coupée : rien ne s'affiche chez la personne", async () => {
   );
   expect(page.queryByText("Apprentissage automatique")).toBeNull();
   expect(page.queryByRole("switch")).toBeNull();
+});
+
+test("routes absentes, avant le câblage (#61) : rien ne s'affiche, chez la personne comme chez l'administrateur", async () => {
+  statuts["GET /api/apprentissage/reglage"] = 404;
+  reponses["GET /api/apprentissage/reglage"] = { error: "Not Found" };
+  for (const Component of [ApprentissagePersonne, ApprentissageAdmin]) {
+    requetes = [];
+    const page = rendre(Component);
+    await waitFor(() =>
+      expect(requetes.map((r) => r.chemin)).toContain(
+        "/api/apprentissage/reglage",
+      ),
+    );
+    await waitFor(() => expect(page.container.textContent).toBe(""));
+    expect(page.queryByRole("switch")).toBeNull();
+    page.unmount();
+  }
+});
+
+test("une compétence apprise ne propose aucun collègue IA à sa page de modification", async () => {
+  reponses["GET /api/plugins"] = {
+    catalogue: [],
+    servers: [],
+    botsMayCallBack: true,
+    redirectUri: null,
+    skills: [
+      {
+        id: "atelier",
+        slug: "atelier",
+        ownerUserId: "moi",
+        title: "Atelier",
+        summary: "",
+        instructions: "Des consignes.",
+        origin: "apprentissage",
+        installedBy: null,
+        grantedTo: [],
+        tools: [],
+      },
+    ],
+  };
+  const page = rendre(() => <EditSkill slug="atelier" />);
+  await page.findByText("Compétence apprise", { exact: false });
+  expect(page.queryByText("Collègues IA")).toBeNull();
+  expect(requetes.map((r) => r.chemin)).not.toContain("/api/agents");
 });
 
 test("activer envoie le réglage de la personne, et rien d'autre", async () => {

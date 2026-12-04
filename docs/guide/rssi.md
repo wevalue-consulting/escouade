@@ -140,6 +140,10 @@ venir »).
 
 ## L'apprentissage automatique
 
+**À venir** : code, migration et pages en place, pas encore branchés
+([#61](https://github.com/wevalue-consulting/escouade/issues/61)). Aucun flux ne part tant que ce
+n'est pas fait.
+
 L'apprentissage propose à une personne des compétences tirées de ses propres conversations. Il ajoute
 un flux : le texte d'une conversation privée terminée part au **modèle par défaut de l'instance**,
 celui des conversations, et à aucune autre adresse. Conception :
@@ -151,7 +155,7 @@ celui des conversations, et à aucune autre adresse. Conception :
 | Ce qui part | Ce que la personne a écrit et les réponses écrites du collègue IA, dans 24 000 caractères au plus. Ni pièces jointes, ni résultats d'outils, ni consignes système. La conversation est enveloppée comme un contenu non fiable. |
 | Quelles conversations | Celles de la personne, dans une conversation dont elle est le seul membre, terminées après l'activation. Jamais un groupe, une conversation quittée, ni un fil du serveur (tâches programmées, relais). |
 | Combien | 5 analyses par personne et 50 par instance et par jour, par défaut, réglables. |
-| Qui voit une compétence apprise | Sa propriétaire seule. L'administrateur ne la voit pas et ne peut pas la poser sur un collègue IA. |
+| Qui voit une compétence apprise | Sa propriétaire seule, dans ses propres conversations. L'administrateur ne la voit pas. Personne ne la pose sur un collègue IA, elle non plus : les accords d'un collègue IA se lisent par l'administrateur et par quiconque peut le lancer. |
 | Partage | Sur demande de la personne, après une relecture qui signale les données de mission et une case qu'elle coche. L'administrateur valide le texte figé de la demande, sans accès à la conversation d'origine. Rien n'est partagé sans lui. |
 | Traces | Registre d'audit : acceptation, demande, validation, refus. Les analyses ne gardent que l'issue et les jetons. |
 

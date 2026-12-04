@@ -268,15 +268,17 @@ export function mountGrantRoutes({
     }
 
     /*
-     * Une compétence apprise et pas encore partagée n'est posée sur un Bot que par sa propriétaire,
-     * même par un admin : son partage passe par la demande de la personne, la relecture et le texte
-     * figé que l'admin valide (`docs/souverainete/apprentissage.md`, section 9).
+     * Une compétence apprise et pas encore partagée ne se pose sur AUCUN Bot : ni par un admin, ni
+     * par sa propriétaire (`docs/souverainete/apprentissage.md`, sections 8 et 9).
+     *
+     * Elle ne sert qu'à sa propriétaire, par la livraison par personne, dans ses propres runs. Posée
+     * sur un Bot, même le sien, elle serait lue par `GET /for/:agentId`, ouvert à tout admin et à
+     * quiconque peut lancer ce Bot (`canAccessAgent`), et servie dans leurs runs : un admin lirait
+     * ainsi ce qu'il ne voit pas dans la liste des compétences. Elle ne devient commune que par la
+     * demande de la personne, la relecture et le texte figé que l'admin valide.
      */
-    if (intent === "grant") {
-      const proprietaire = await store.learnedSkillOwner(ref);
-      if (proprietaire !== null && proprietaire !== actor.id)
-        return "Cette compétence apprise appartient à une personne : elle n'est partagée qu'à sa demande, validée par l'administrateur.";
-    }
+    if (intent === "grant" && (await store.learnedSkillOwner(ref)) !== null)
+      return "Une compétence apprise ne se pose sur aucun collègue IA tant qu'elle n'est pas partagée : elle ne sert qu'à sa propriétaire. Le partage se demande depuis ses compétences, et l'administrateur le valide.";
 
     if (actor.isAdmin) {
       // Taking something away is always allowed: see the note on `intent`.

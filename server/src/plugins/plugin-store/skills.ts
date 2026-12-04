@@ -67,9 +67,9 @@ export function skillMethods(context: StoreContext) {
     },
 
     /**
-     * La propriétaire d'une compétence apprise qui n'a pas été partagée, ou null. Elle seule peut la
-     * poser sur un Bot : le partage passe par sa demande, validée par un admin
-     * (`docs/souverainete/apprentissage.md`, section 9).
+     * La propriétaire d'une compétence apprise qui n'a pas été partagée, ou null. Une telle
+     * compétence ne se pose sur aucun Bot, pas même par elle : le partage passe par sa demande,
+     * validée par un admin (`docs/souverainete/apprentissage.md`, section 9).
      */
     async learnedSkillOwner(slug: string): Promise<string | null> {
       const [row] = await database

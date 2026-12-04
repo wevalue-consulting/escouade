@@ -3,8 +3,9 @@
 
 # Apprentissage : des compétences proposées à chacun, partagées après validation
 
-État : **conception approuvée** par le pilote le 2026-12-04 (section 15), en cours d'implémentation
-(issue #39).
+État : **conception approuvée** par le pilote le 2026-12-04 (section 15). Serveur, migration, pages et
+guide livrés par la PR #44 (issue #39), **sans câblage** : le câblage suit le lot B, dans #61
+(section 15, point 6).
 
 Décision de Félix (2026-12-04) : réécrire l'apprentissage pour la v1, **par personne, partage
 validé**. À partir des conversations terminées d'une personne, le modèle par défaut de l'instance lui
@@ -410,7 +411,11 @@ autre, marquée `origin = 'apprentissage'`. Les tables `apprentissage_*` ne gard
 | `GET /api/admin/apprentissage/consommation` | admin | Totaux d'instance |
 
 **La seule écriture qui met `owner_user_id = NULL` sur une compétence apprise est la route de
-validation de l'admin.** Une demande de partage n'écrit que dans `apprentissage_partages`. Un admin
+validation de l'admin.** Tant qu'elle n'est pas partagée, une compétence apprise ne se pose sur
+**aucun** collègue IA, ni par un admin ni par sa propriétaire (`route-groups/grants.ts`) : elle sert
+par la livraison par personne (section 8), jamais par les accords. Les accords d'un collègue IA se
+lisent par `GET /api/plugins/for/:agentId`, ouvert à tout admin et à quiconque peut lancer ce
+collègue, et ils servent dans les runs de tous ceux qui le lancent. Une demande de partage n'écrit que dans `apprentissage_partages`. Un admin
 qui est aussi une personne voit ses propres propositions comme une personne, jamais celles des autres.
 
 Édition personnelle (une seule personne) : pas de partage, la section n'est pas montrée.
@@ -552,3 +557,9 @@ La conception est approuvée. Réponses aux questions posées :
 
 Précisions : les plafonds par personne et par instance se règlent par variable d'environnement
 (défauts 5 et 50). Le coût est compté à partir des mesures du banc du 2026-12-04 (section 4).
+
+6. **Livrer sans câblage (décision du 2026-12-04, après la reprise sur le poste Windows).** Le lot B
+   n'était pas encore une PR. La PR #44 est donc livrée sans le câblage, en `Refs #39`. Le câblage
+   et les tests de livraison passent dans #61, après #31. D'ici là, la fonction est inerte : rien
+   n'est monté sous `/api/apprentissage`, aucun balayage ne tourne, et les sections des pages
+   Compétences restent masquées, car elles ne s'affichent que si le réglage répond.
