@@ -112,9 +112,10 @@ Qwant : SearXNG n'est servi qu'à la barre de la personne. Un collègue IA cherc
 navigation (adresse tapée ou lien suivi) refuse donc, sur tout port et quelle que soit sa politique
 réseau : le nom de `SEARXNG_URL` et les noms en dessous ; les noms internes qui commencent par le même
 mot (avec `http://searxng:8080` : `searxng.<espace>.svc`, `searxng.<espace>.svc.cluster.local`,
-`searxng.internal`) ; et son adresse quand `SEARXNG_URL` en est une. Ses autres noms ne sont tenus que
-par la règle suivante ou par le filtre réseau du poste : `searxng.<espace>`, ou un nom public qui
-pointe vers son adresse. Le nom de `SEARXNG_URL` doit donc être propre à SearXNG : tout cet hôte est
+`searxng.internal`) ; et son adresse quand `SEARXNG_URL` en est une. Ses autres noms,
+`searxng.<espace>` ou un nom public qui pointe vers son adresse (`*.nip.io`), ne sont pas des noms
+internes : ni ce refus ni la règle suivante ne les retiennent, seul le filtre réseau du poste le
+pourra (#112). Le nom de `SEARXNG_URL` doit donc être propre à SearXNG : tout cet hôte est
 refusé aux collègues IA.
 
 Elle refuse aussi un nom du réseau interne écrit tel quel (un seul mot comme `searxng`, même écrit

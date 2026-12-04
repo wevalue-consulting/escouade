@@ -432,6 +432,11 @@ describe("le SearXNG du déploiement", () => {
       ["http://SEARXNG.:8080/search", "http://searxng:8080/"],
       ["http://searxng/search", "http://searxng:8080/search?q=x"],
       ["http://[::ffff:10.0.0.5]:8080/search", "http://10.0.0.5:8080/"],
+      // Un nom public à plusieurs mots : sans mise en forme, son point final le ferait passer.
+      [
+        "http://searxng.example.org.:8080/search",
+        "http://searxng.example.org:8080/",
+      ],
     ] as const) {
       const bot = navigation(
         () => ALLOW_ALL,

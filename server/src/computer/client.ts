@@ -191,7 +191,7 @@ export type ComputerTransportOptions = {
    * `.lan`, `.home.arpa`, `.localdomain`) n'est ouvert à sa navigation que si une règle de domaine de
    * cette politique le couvre, sur ce port (`erp.internal 8080` : l'usage prévu d'une organisation
    * qui ouvre un site interne à ses collègues IA). Sans résolution : une règle de plage
-   * (`10.0.0.0/8`) n'ouvre aucun nom, `deny_all` et « tout autoriser » non plus. Absente, sans réponse
+   * (`10.0.0.0/8`) n'ouvre aucun nom interne, `deny_all` et « tout autoriser » non plus. Absente, sans réponse
    * ou en erreur, la politique n'ouvre rien : le refus est le côté sûr.
    */
   networkPolicyFor?: (
