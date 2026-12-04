@@ -276,8 +276,14 @@ function YourSkills({ agentId }: { agentId: string }) {
   const page = useQuery(pluginsPageQueryOptions());
   const held = useQuery(agentPluginsQueryOptions(agentId));
   const grant = useMutation(setPluginGrantMutationOptions(queryClient));
+  /*
+   * Sans les compétences apprises : elles ne se posent sur aucun collègue IA, pas même par leur
+   * propriétaire. Les accords d'un collègue se lisent par `GET /api/plugins/for/:agentId`, ouvert à
+   * un admin et à qui peut lancer ce collègue ; le serveur refuse (`route-groups/grants.ts`).
+   */
   const skills = (page.data?.skills ?? []).filter(
-    (skill) => me && skill.ownerUserId === me.id,
+    (skill) =>
+      me && skill.ownerUserId === me.id && skill.origin !== "apprentissage",
   );
   const carried = new Set((held.data?.skills ?? []).map((skill) => skill.slug));
   return (

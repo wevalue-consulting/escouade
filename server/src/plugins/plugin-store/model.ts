@@ -480,6 +480,18 @@ export class PluginRefusedError extends Error {
   }
 }
 
+/**
+ * Escouade : rien n'a été écrit, parce que la compétence n'est pas, au moment de l'écriture, à qui
+ * veut la changer. Soit une demande de partage a été validée entre la vérification de la route et
+ * l'écriture, soit c'est la compétence apprise d'une autre personne, pas encore partagée.
+ */
+export class SkillNotEditableError extends Error {
+  constructor(readonly slug: string) {
+    super(`${slug} is somebody else's skill.`);
+    this.name = "SkillNotEditableError";
+  }
+}
+
 export class CatalogueEntryUnknownError extends Error {
   constructor(key: string) {
     super(`${key} is not a server this deployment will connect to.`);
@@ -998,7 +1010,10 @@ export function effectiveUrl(
   row: { id: string; url: string },
   entry: CatalogueEntry | null,
 ): string {
-  if (!entry || entry.host === null) return row.url;
+  // Escouade : La Suite suit sa configuration, pas l'adresse gardée en base. Sans configuration,
+  // `closedEntryRefusal` refuse avant tout appel, et le transport refuse toute autre adresse.
+  if (!entry || (entry.host === null && entry.configuredBy === undefined))
+    return row.url;
   return resolveServerUrl(row.id)?.url ?? row.url;
 }
 

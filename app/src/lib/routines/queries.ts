@@ -16,6 +16,8 @@ export type RoutineRecord = {
   /** Which Bot carries it out, so a Bot's own dialog can show only its routines. */
   agentId: string;
   schedule: string;
+  /** Escouade : la même fréquence en français, écrite par le serveur. Voir {@link routineSchedule}. */
+  scheduleFr?: string;
   timezone: string;
   instruction: string;
   /** What the person called it, or null when they named it nothing: then its schedule heads the row. */
@@ -115,4 +117,11 @@ export function routinesQueryOptions() {
       };
     },
   });
+}
+
+/** Escouade : la fréquence d'une tâche programmée dans la langue de l'interface. */
+export function routineSchedule(
+  routine: Pick<RoutineRecord, "schedule" | "scheduleFr">,
+): string {
+  return t(routine.scheduleFr ?? routine.schedule, routine.schedule);
 }

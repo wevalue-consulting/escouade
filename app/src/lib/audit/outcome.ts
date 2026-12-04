@@ -47,6 +47,8 @@ export const REFUSED_EVENT_TYPES = [
   "session.refused",
   /** A Bot asked for a computer of its own by somebody without "Isolated Bots", or that has no owner. */
   "bot.isolation_refused",
+  /** Un collègue IA à adresse externe demandé ou lancé sans être administrateur. */
+  "bot.external_endpoint_refused",
   /** A run that would have sent more tools than its model accepts, never sent to it. */
   "agent.tool_limit_refused",
 ] as const;

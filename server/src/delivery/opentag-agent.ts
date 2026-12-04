@@ -37,6 +37,7 @@ import {
   parseOpenTagRunInput,
   resumeFromInput,
   senderFromContext,
+  shownWholeInChat,
   textEvents,
 } from "./opentag";
 import type { DeliveryRouter } from "./router";
@@ -586,6 +587,20 @@ async function decideFromCard(
   if (record.status !== "pending")
     return {
       text: "That approval was already decided. Check its result in OpenBot.",
+    };
+  /*
+   * Escouade : une action fermée (un document Docs, une invitation) ne s'autorise ici que si cette
+   * carte l'a montrée en entier, alors qu'elle coupe au-delà de dix lignes et de 300 caractères.
+   * Sinon la personne autoriserait ce qu'elle n'a pas lu : elle décide dans Escouade, dont la carte
+   * montre tout. Refuser reste possible ici.
+   */
+  if (
+    resume.confirmed &&
+    record.action.policy?.closed &&
+    !shownWholeInChat(record.action.args)
+  )
+    return {
+      text: "Cette carte ne pouvait pas montrer tout ce qui serait envoyé, donc rien n'a été décidé. Lisez-le et décidez dans Escouade.",
     };
   // An older card may still offer "Always allow" on a check-in task's approval: that is once.
   const decision: ApprovalDecision = !resume.confirmed

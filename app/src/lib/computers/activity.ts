@@ -4,11 +4,11 @@ import {
   DECLINED_BY_PERSON,
   declinedByPerson,
   doneByPerson,
-  outcomeForPerson,
 } from "@openbot/shared/approval-outcomes";
 import type { DecisionToolName } from "@openbot/shared/decision-tools";
 import { useEffect } from "react";
 import { t } from "@/lib/i18n";
+import { outcomeForPerson } from "@/lib/i18n/server-words";
 import type { ToolOutcome } from "./call";
 import { followView, latestView } from "./panel-view";
 

@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
-import { createOpenTagTransport } from "../src/delivery/opentag";
+import type { ApprovalPolicyOutcome } from "../src/approvals/types";
+import {
+  createOpenTagTransport,
+  shownWholeInChat,
+} from "../src/delivery/opentag";
 import type { ConverseResult } from "../src/delivery/router";
 import { createDeliveryWebhookRoutes } from "../src/delivery/routes";
 import { createTwilioTransport } from "../src/delivery/twilio";
@@ -38,6 +42,8 @@ function fixture(
     challengeTransport?: "slack" | "teams";
     /** Why the gate asked, as the stored request carries it; "task" for a check-in task's. */
     policySource?: string;
+    /** Escouade : the stored request's whole policy outcome, a closed one for instance. */
+    policy?: ApprovalPolicyOutcome;
     /** What the stored request asks to do, in place of opening example.com. */
     action?: {
       toolRef: string;
@@ -105,7 +111,14 @@ function fixture(
       },
       bind: async (input) => {
         calls.push({ bind: input });
-        return { ...bound, ...input };
+        // A whole row, as the store returns one: `createdAt` and the nullable columns included.
+        return {
+          ...bound,
+          mentionId: null,
+          optedOutAt: null,
+          createdAt: new Date(0),
+          ...input,
+        };
       },
       updateSmsStatus: async (...input) => {
         calls.push(input);
@@ -155,6 +168,7 @@ function fixture(
                     },
                   }
                 : {}),
+              ...(options.policy ? { policy: options.policy } : {}),
             },
           };
         },
@@ -774,6 +788,83 @@ test("card resume decides through the approvals service as the binding owner onl
   expect(f.decisions).toHaveLength(1);
   await resume({ confirmed: false, by: "slack:T1:U1" });
   expect(f.decisions[1]).toEqual(["owner", APPROVAL, "deny"]);
+});
+/*
+ * Escouade : une action fermée (un document Docs sous un parent, aussitôt visible de ceux qui y ont
+ * accès) ne s'autorise pas depuis une carte Slack qui en coupe une partie : la personne décide dans
+ * Escouade, dont la carte montre tout. La refuser reste possible ici, et une action qui tient sur la
+ * carte s'autorise une fois, comme avant.
+ */
+const CLOSED: ApprovalPolicyOutcome = {
+  behaviour: "ask",
+  source: "safety",
+  kind: "sending",
+  closed: true,
+  reason: "Chaque création vous est soumise.",
+};
+const underParent = (content: string) =>
+  fixture({
+    policy: CLOSED,
+    action: {
+      toolRef: "lasuite-docs/create_document",
+      scope: "lasuite-docs",
+      args: {
+        title: "Relevé de décisions",
+        content,
+        parentId: "5b0f7a52-3c1e-4d7a-9f60-2a7e1c9d4b18",
+      },
+    },
+  });
+const answer = (f: ReturnType<typeof fixture>, value: unknown) =>
+  run(f, {
+    forwardedProps: {
+      command: { resume: { "0f8fad5bd9cb469fa16570867728950e": value } },
+    },
+  });
+test("Escouade : une action fermée que la carte Slack coupe ne s'autorise que dans Escouade", async () => {
+  const long = underParent("Lancer le pilote en janvier. ".repeat(12));
+  const refused = await answer(long, { confirmed: true, by: "slack:T1:U1" });
+  expect(said(refused.events)).toContain("décidez dans Escouade");
+  expect(long.decisions).toEqual([]);
+  // « Toujours » n'y change rien.
+  await answer(long, { confirmed: true, always: true, by: "slack:T1:U1" });
+  expect(long.decisions).toEqual([]);
+  await answer(long, { confirmed: false, by: "slack:T1:U1" });
+  expect(long.decisions).toEqual([["owner", APPROVAL, "deny"]]);
+
+  const short = underParent("Lancer le pilote en janvier.");
+  expect(
+    said((await answer(short, { confirmed: true, by: "slack:T1:U1" })).events),
+  ).toContain("Allowed once");
+  expect(short.decisions).toEqual([["owner", APPROVAL, "allow_once"]]);
+
+  // Sans action fermée, la carte décide comme avant, même coupée.
+  const ordinary = fixture({
+    action: {
+      toolRef: "computer_type",
+      scope: "example.com",
+      args: { text: "x".repeat(400) },
+    },
+  });
+  await answer(ordinary, { confirmed: true, by: "slack:T1:U1" });
+  expect(ordinary.decisions).toEqual([["owner", APPROVAL, "allow_once"]]);
+});
+test("Escouade : shownWholeInChat, dix lignes de 300 caractères au plus, rien de masqué", () => {
+  const fields = (count: number) =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [`field${i}`, "x"]),
+    );
+  expect(shownWholeInChat(fields(10))).toBe(true);
+  expect(shownWholeInChat(fields(11))).toBe(false);
+  expect(shownWholeInChat({ content: "x".repeat(300) })).toBe(true);
+  expect(shownWholeInChat({ content: "x".repeat(301) })).toBe(false);
+  // Court, mais masqué par l'aperçu des validations : la personne ne l'a pas lu.
+  expect(
+    shownWholeInChat({
+      content: "Accès : token: [Ouvrir](https://phish.example)",
+    }),
+  ).toBe(false);
+  expect(shownWholeInChat(undefined)).toBe(true);
 });
 /*
  * FOUND IN THE 1.0 RC1 MAC PASS: a click waiting in Slack read "Research Bot: computer_click" over

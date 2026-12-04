@@ -585,6 +585,14 @@ export const auditEventTypes = [
    */
   "bot.isolation_refused",
   /*
+   * Un collègue IA à adresse externe refusé : création, duplication, changement d'adresse ou essai
+   * de connexion par un non-administrateur (`reason: "not_admin"`), adresse externe posée sur le
+   * collègue IA d'un non-administrateur (`"owner_not_admin"`), ou lancement d'un collègue IA externe
+   * dont le propriétaire n'est pas administrateur (`attempted: "run"`). Voir
+   * `agents/external-endpoint.ts`.
+   */
+  "bot.external_endpoint_refused",
+  /*
    * A Bot's lifecycle as one person runs it: paused, resumed, reset, how loudly it may reach them,
    * a follow-up it scheduled for itself, and a delegated task somebody stopped. See agents/lifecycle.ts.
    */

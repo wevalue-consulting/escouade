@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { recordAuditEvent } from "../../audit";
 import { mcpTools, pluginGrants, skills } from "../../db/schema";
 import { catalogueEntry, classifyTool } from "../catalogue";
@@ -289,7 +289,22 @@ export function grantMethods(context: StoreContext) {
           : await database
               .select()
               .from(skills)
-              .where(inArray(skills.slug, skillSlugs));
+              .where(
+                and(
+                  inArray(skills.slug, skillSlugs),
+                  /*
+                   * Escouade : jamais une compétence apprise pas encore partagée, même si un accord
+                   * la nomme. Aucune route n'en pose (`enablementRefusal`), mais un accord resté sur
+                   * une commande, ou celui que l'édition personnelle pose d'office, la ferait lire
+                   * ici par d'autres que sa propriétaire et servir dans leurs runs. Elle ne sert
+                   * qu'à elle, par la livraison par personne (`docs/souverainete/apprentissage.md`).
+                   */
+                  or(
+                    ne(skills.origin, "apprentissage"),
+                    isNull(skills.ownerUserId),
+                  ),
+                ),
+              );
 
       /*
        * What each skill says it needs, carried alongside rather than folded into `tools`.

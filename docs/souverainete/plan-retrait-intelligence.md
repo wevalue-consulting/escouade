@@ -148,12 +148,14 @@ WeValue.
 3. **Nettoyage** : en mode `postgres`, entitlement, bannière, checklist et Learning sont déjà
    coupés et le démarrage se fait sans clé CopilotKit. Reste à retirer le code et les variables
    `INTELLIGENCE_*` eux-mêmes, et le mode `intelligence` si on n'en veut plus.
-4. **Briques publiques** : Tchap (canal de discussion), La Suite (Docs, Fichiers) via MCP (Grist
-   est branché en test), messagerie de l'agent (IMAP/SMTP, Exchange) par un serveur MCP hébergé dans
-   le déploiement, recherche documentaire par les collections Albert. Docs n'a pas de serveur MCP
-   officiel ; deux serveurs communautaires existent (`CoopCodeCommun/lasuite-docs-mcp`,
-   `nic01asFr/docs-mcp-server`), et une instance Docs de test demande Keycloak, MinIO et le serveur
-   temps réel. **Mis de côté** pour le moment : trop lourd, Grist d'abord.
+4. **Briques publiques** : Tchap (canal de discussion), La Suite (Docs, Fichiers), messagerie de
+   l'agent (IMAP/SMTP, Exchange) par un serveur MCP hébergé dans le déploiement, recherche
+   documentaire par les collections Albert. Grist est branché en test par MCP. **Docs est branché en
+   test (#7)**, sans serveur MCP : un connecteur dans le déploiement appelle l'API externe de Docs
+   avec le jeton de chaque personne (Docs en serveur de ressources OIDC), comme le fait l'assistant de
+   La Suite. Les deux serveurs MCP communautaires (`CoopCodeCommun/lasuite-docs-mcp`,
+   `nic01asFr/docs-mcp-server`) ne savent pas agir au nom de chaque personne. Pile de test :
+   `docker/lasuite/` (Docs v6.1.1, Keycloak). Reste Fichiers (Drive), voir #7.
 5. **Homologation** : bouton ProConnect officiel, journal d'audit exportable, durcissement réseau
    (egress fermé par défaut), dossier de sécurité.
 

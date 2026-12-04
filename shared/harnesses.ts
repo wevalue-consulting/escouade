@@ -95,6 +95,22 @@ export const WEB_HARNESSES: readonly Harness[] = HARNESSES.filter(
   (harness) => harness.webCreate,
 ).sort((a, b) => webRank(a) - webRank(b));
 
+/*
+ * Escouade : les images de harnais que ce fork construit encore, par dossier. #21 a retiré les
+ * dossiers des treize harnais tiers (agent-crewai, agent-adk…) : aucun n'est plus construit, et le
+ * formulaire de création ne propose plus que ce qui sert. `harnesses.test.ts` vérifie que cette liste
+ * suit les dossiers du dépôt : un harnais dont on remet le dossier doit y être ajouté pour revenir.
+ */
+export const FORK_HARNESS_IMAGES: readonly string[] = [];
+
+/**
+ * Escouade : ce que le formulaire de création propose sur ce fork. Un harnais tiers dont l'image n'est
+ * plus construite n'y figure plus ; « An agent you already run », qui n'a pas d'image, reste.
+ */
+export function offeredOnThisFork(harness: Harness): boolean {
+  return harness.image === null || FORK_HARNESS_IMAGES.includes(harness.image);
+}
+
 /** The sentence to draw on a web surface: the override where there is one, else the installer's. */
 export function summaryFor(harness: Harness): string {
   return harness.webSummary ?? harness.summary;

@@ -8,6 +8,7 @@ import {
   agentProfiles,
   agents,
   deploymentPackages,
+  userRoles,
 } from "../db/schema";
 import { teamBotPublications } from "../db/schema/team-bots";
 import {
@@ -25,6 +26,7 @@ import {
   mintCallbackToken,
   sameToken,
 } from "./callback-token";
+import { type ExternalHolder, ownerRoleOf } from "./external-endpoint";
 import { frameworkOf } from "./framework";
 import { mayIsolate } from "./isolation";
 import { canManageAgent } from "./profile-policy";
@@ -100,6 +102,13 @@ export type AgentProfileStore = {
    * presenting a credential, and the credential is the whole of its claim.
    */
   agentForCallbackToken(hash: string): Promise<{ id: string } | null>;
+  /**
+   * Qui détient ce collègue IA, pour savoir s'il peut avoir une adresse externe : le rôle actuel de
+   * son propriétaire et s'il vient du paquet de l'exploitant. `null` s'il n'existe pas. Sans filtre
+   * d'accès : la route a déjà vérifié que la personne voit ce collègue IA. Voir
+   * `external-endpoint.ts`.
+   */
+  externalHolder(id: string): Promise<ExternalHolder | null>;
 };
 
 export class AgentNotFoundError extends Error {
@@ -334,7 +343,7 @@ function endpointOf(configuration: unknown): string | null {
  * text, renaming the personal starter repointed it at that copy and counted it as the person's own
  * connection, so the next provider change left it dialling a harness that no longer runs.
  */
-function sameAddress(edited: string, stored: string | null): boolean {
+export function sameAddress(edited: string, stored: string | null): boolean {
   if (stored === null) return false;
   try {
     return new URL(edited).toString() === new URL(stored).toString();
@@ -554,7 +563,10 @@ export function createAgentProfileStore(
    * agent with a key then simply cannot be created, which is better than storing it in the clear.
    */
   vault?: { store: CredentialStore; encryptionKey: string },
+  /** `singleUser` : la seule personne est administrateur (voir `ownerRoleOf`, `externalHolder`). */
+  options: { singleUser?: boolean } = {},
 ): AgentProfileStore {
+  const singleUser = options.singleUser === true;
   const managedConfiguration = managedAgentAgUiUrl
     ? { endpoint: managedAgentAgUiUrl.toString() }
     : undefined;
@@ -1033,6 +1045,38 @@ export function createAgentProfileStore(
 
     agentForCallbackToken(hash) {
       return findByTokenHash(database, hash);
+    },
+
+    async externalHolder(id) {
+      /*
+       * Le rôle comme le lit la garde des requêtes (`auth/guards.ts`) : administrateur dès qu'une
+       * ligne de `user_roles` le dit, lu maintenant, si bien qu'un rôle retiré compte tout de suite.
+       */
+      const [row] = await database
+        .select({
+          ownerUserId: agentProfiles.ownerUserId,
+          adminRole: userRoles.role,
+          packageId: agents.packageId,
+        })
+        .from(agentProfiles)
+        .innerJoin(agents, eq(agents.id, agentProfiles.agentId))
+        .leftJoin(
+          userRoles,
+          and(
+            eq(userRoles.userId, agentProfiles.ownerUserId),
+            eq(userRoles.role, "admin"),
+          ),
+        )
+        .where(eq(agentProfiles.agentId, id))
+        .limit(1);
+      if (!row) return null;
+      return {
+        ownerRole: ownerRoleOf(
+          { userId: row.ownerUserId, adminRow: row.adminRole !== null },
+          singleUser,
+        ),
+        fromPackage: row.packageId !== null,
+      };
     },
   };
 }

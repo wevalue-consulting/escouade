@@ -1,0 +1,604 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
+import { laSuiteFor } from "./catalogue";
+import { asResult } from "./google-drive-rest";
+import type { McpCallResult, McpTool } from "./mcp";
+
+/**
+ * Docs (La Suite numérique) par son API externe : le serveur d'outils du connecteur, dans le
+ * processus.
+ *
+ * Même contrat que `microsoft-graph.ts` (`listTools`, `callTool`), choisi par l'entrée
+ * `lasuite-docs` du catalogue. Chaque appel part avec le jeton d'accès de la personne qui demande,
+ * délivré à ce déploiement par le fournisseur d'identité de l'administration et obtenu par le magasin
+ * à partir de SON jeton de rafraîchissement. Docs le fait vérifier par ce fournisseur (introspection),
+ * retrouve la personne et applique ses droits : un appel ne voit que ce qu'elle voit.
+ *
+ * Côté Docs, l'exploitant de l'instance ouvre le serveur de ressources (`OIDC_RESOURCE_SERVER_ENABLED`),
+ * admet ce déploiement (`OIDC_RS_ALLOWED_AUDIENCES`), ajoute `formatted_content` aux actions de
+ * `EXTERNAL_API` pour la lecture, et `CONVERSION_UPLOAD_ENABLED` pour créer un document avec son
+ * contenu. Voir `docs/guide/administrateurs.md`.
+ *
+ * CE QUE CE MODULE NE FAIT PAS, ET C'EST VOULU :
+ * - aucune modification, suppression, déplacement ni duplication d'un document existant ;
+ * - aucun partage : ni accès, ni invitation, ni réglage du lien ;
+ * - aucune requête libre : les chemins sont écrits ici, les identifiants venus du modèle sont des
+ *   UUID vérifiés, et aucune adresse de page suivante n'est suivie ;
+ * - aucune autre adresse que l'API de la configuration : une connexion qui en nomme une autre est
+ *   refusée avant le réseau, et une redirection n'est jamais suivie, pour que le jeton ne parte
+ *   jamais ailleurs que chez Docs.
+ *
+ * La seule écriture, `create_document`, est soumise à la personne à chaque fois (`alwaysAsk` de
+ * l'entrée). Les descriptions et les résultats sont écrits pour le modèle, en anglais comme ceux des
+ * autres connecteurs. Chaque résultat porte les identifiants touchés (`identifiers`), que le registre
+ * d'audit garde à la place du contenu.
+ */
+
+/** Assez long pour une conversion de document, assez court pour ne pas tenir un tour ouvert. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
+/** Combien de documents une liste rend. */
+const PAGE_SIZE = 25;
+
+/**
+ * Le plus long titre accepté : Docs en garde 255 caractères, et un document créé avec son contenu
+ * prend pour titre le nom du fichier envoyé, extension `.md` comprise (voir {@link markdownFileName}).
+ */
+const MAX_TITLE_LENGTH = 252;
+
+/** Le plus long contenu qu'on envoie à la création (Docs refuse au-delà de 2,5 Mo par défaut). */
+const MAX_CONTENT_CHARS = 1_000_000;
+
+const TOOLS: readonly McpTool[] = Object.freeze([
+  {
+    name: "search_documents",
+    description:
+      "Search, by words in their title, the Docs documents the person was given access to directly (usually top-level ones). A sub-page reached only through its parent is not searched: use list_child_documents on the parent. Returns titles, links, last update and the documentId that read_document takes. Reads only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description: "Words to look for in document titles.",
+        },
+      },
+      required: ["query"],
+    },
+  },
+  {
+    name: "list_recent_documents",
+    description:
+      "List the Docs documents the person can open, most recently updated first, with titles, links and documentId. Only top-level documents are listed; use list_child_documents for the documents under one. Reads only.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "read_document",
+    description:
+      "Read one Docs document by its documentId: title, dates and its content as Markdown. Reads only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        documentId: {
+          type: "string",
+          description: "The document's id, from a search or a list.",
+        },
+      },
+      required: ["documentId"],
+    },
+  },
+  {
+    name: "list_child_documents",
+    description:
+      "List the documents directly under one Docs document (its sub-pages), with titles, links and documentId. Reads only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        documentId: {
+          type: "string",
+          description: "The parent document's id.",
+        },
+      },
+      required: ["documentId"],
+    },
+  },
+  {
+    name: "create_document",
+    description: `Create a new Docs document in the person's name, with a title and Markdown content, at the top level of their Docs or under a parent document. The person is always asked to approve this first, and reads the title and content on the approval card. At the top level, only the person can open the document until they share it in Docs. Under a parent, everybody who can open the parent can open it at once, so all of it must fit on the card: at most ${APPROVAL_PREVIEW_CHARS} characters of content and nothing that looks like a password, a key or a token; put a longer document at the top level. It cannot change, move, share or delete any document.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: {
+          type: "string",
+          description:
+            "The document's title. With content, Docs names the document after the uploaded Markdown file, so its title ends in .md.",
+        },
+        content: {
+          type: "string",
+          description:
+            "The document's content, in Markdown (headings, lists, tables, links).",
+        },
+        parentId: {
+          type: "string",
+          description:
+            "The documentId of the document to create it under. Leave out to create it at the top level.",
+        },
+      },
+      required: ["title"],
+    },
+  },
+]);
+
+type Connection = { url: string; token?: string };
+type Environment = Record<string, string | undefined>;
+
+/** La liste est ce fichier : nul besoin d'un jeton pour la connaître. */
+export const listNeedsCredential = false;
+
+/** Ce fichier est la liste : chaque démarrage remet la copie enregistrée à jour. */
+export const listIsThisCode = true;
+
+export async function listTools(_connection: Connection): Promise<McpTool[]> {
+  return TOOLS.map((tool) => ({ ...tool }));
+}
+
+/** Un résultat d'erreur, que le modèle lit. */
+const failure = (message: string): McpCallResult => ({
+  text: message,
+  isError: true,
+  truncated: false,
+});
+
+/**
+ * Un identifiant de document Docs venu du modèle, ou null. Docs identifie ses documents par des UUID :
+ * rien d'autre n'est admis, si bien qu'un identifiant ne peut ni changer de segment ni remonter le
+ * chemin.
+ */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function documentIdSegment(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return UUID.test(trimmed) ? trimmed.toLowerCase() : null;
+}
+
+/** Un texte non vide, ou null. */
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+
+/** Ce que Docs dit d'une requête refusée, pour le modèle, sans recopier une page entière. */
+function refusalFor(status: number, detail: string): string {
+  if (status === 401) {
+    return "Docs did not accept this person's sign-in. If they have never opened Docs, they must sign in to Docs once; otherwise they reconnect Docs on Connections.";
+  }
+  if (status === 403) {
+    return `Docs refused this request (403)${detail ? `: ${detail}` : ""}. Either the person cannot do this on this document, or the Docs instance does not open this action to its external API (EXTERNAL_API).`;
+  }
+  if (status === 404) {
+    return "Docs has no document with this id that the person can open.";
+  }
+  if (status === 429) {
+    return "Docs is limiting requests right now. Try again in a moment.";
+  }
+  return `Docs refused this request (${status})${detail ? `: ${detail}` : ""}.`;
+}
+
+/**
+ * Le plus long corps de réponse que le serveur lit de Docs, en caractères. `response.json()` gardait
+ * toute la réponse en mémoire, quelle qu'en soit la taille, dans le processus qui sert tout le monde.
+ * Un document lu en Markdown y tient largement ; le modèle n'en voit de toute façon que le début
+ * (`MAX_RESULT_CHARS`).
+ */
+export const MAX_DOCS_RESPONSE_CHARS = 2_000_000;
+/** Le plus long corps d'une réponse d'erreur lu : son détail est coupé à 300 caractères. */
+const MAX_DOCS_ERROR_CHARS = 20_000;
+
+/**
+ * Le JSON d'une réponse, lu par morceaux. Au-delà de `max` caractères, la lecture s'arrête et le
+ * reste n'est pas téléchargé. Décodé comme `response.json()` le décode : UTF-8, sans marque d'ordre.
+ */
+async function jsonWithin(
+  response: Response,
+  max: number,
+): Promise<{ ok: true; value: unknown } | { ok: false; tooLong: boolean }> {
+  if (!response.body) return { ok: false, tooLong: false };
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+      if (text.length > max) return { ok: false, tooLong: true };
+    }
+    text += decoder.decode();
+  } catch {
+    return { ok: false, tooLong: false };
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false, tooLong: false };
+  }
+}
+
+/** Le détail d'une réponse d'erreur de Docs (Django REST framework), court. */
+async function errorDetail(response: Response): Promise<string> {
+  const read = await jsonWithin(response, MAX_DOCS_ERROR_CHARS);
+  const body = read.ok ? read.value : null;
+  if (body === null || typeof body !== "object") return "";
+  const parts: string[] = [];
+  for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
+    const said = Array.isArray(value)
+      ? value.filter((item) => typeof item === "string").join(" ")
+      : typeof value === "string"
+        ? value
+        : "";
+    if (said) parts.push(key === "detail" ? said : `${key}: ${said}`);
+  }
+  return parts.join("; ").slice(0, 300);
+}
+
+/**
+ * Une requête à l'API externe de Docs, avec le jeton de la personne, sur un chemin écrit ici.
+ *
+ * L'adresse de la connexion doit être celle de la configuration La Suite : une autre, venue d'une
+ * ligne de la base ou d'un appelant, est refusée avant le réseau. Les redirections ne sont pas
+ * suivies, et une réponse 3xx est une erreur : le jeton ne part jamais ailleurs que chez Docs.
+ */
+async function docs(
+  connection: Connection,
+  environment: Environment,
+  method: "GET" | "POST",
+  path: string,
+  options: { query?: Record<string, string>; body?: FormData | object } = {},
+): Promise<{ ok: true; body: unknown } | { ok: false; message: string }> {
+  const configuration = laSuiteFor(environment);
+  if (!configuration) {
+    return {
+      ok: false,
+      message:
+        "Docs is not set up on this deployment, so nothing was sent to it.",
+    };
+  }
+  if (connection.url.replace(/\/+$/, "") !== configuration.docsApiUrl) {
+    return {
+      ok: false,
+      message:
+        "This connection does not point at this deployment's Docs, so nothing was sent.",
+    };
+  }
+  if (!connection.token) {
+    return { ok: false, message: "No credential was available for this call." };
+  }
+
+  const url = new URL(`${configuration.docsApiUrl}${path}`);
+  for (const [key, value] of Object.entries(options.query ?? {})) {
+    url.searchParams.set(key, value);
+  }
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${connection.token}`,
+    accept: "application/json",
+  };
+  let body: FormData | string | undefined;
+  if (options.body instanceof FormData) {
+    body = options.body;
+  } else if (options.body !== undefined) {
+    headers["content-type"] = "application/json";
+    body = JSON.stringify(options.body);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method,
+      headers,
+      ...(body !== undefined ? { body } : {}),
+      redirect: "manual",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      message:
+        error instanceof Error && error.name === "TimeoutError"
+          ? "Docs did not answer in time."
+          : `Docs could not be reached: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+  if (response.status >= 300 && response.status < 400) {
+    return {
+      ok: false,
+      message: `Docs answered with a redirect (${response.status}), which was not followed.`,
+    };
+  }
+  if (!response.ok) {
+    return {
+      ok: false,
+      message: refusalFor(response.status, await errorDetail(response)),
+    };
+  }
+  const parsed = await jsonWithin(response, MAX_DOCS_RESPONSE_CHARS);
+  if (!parsed.ok) {
+    return {
+      ok: false,
+      message: parsed.tooLong
+        ? `Docs answered with more than ${MAX_DOCS_RESPONSE_CHARS} characters, which this deployment does not read.`
+        : "Docs answered with something other than JSON.",
+    };
+  }
+  if (parsed.value === null) {
+    return {
+      ok: false,
+      message: "Docs answered with something other than JSON.",
+    };
+  }
+  return { ok: true, body: parsed.value };
+}
+
+type ListedDocument = {
+  id?: unknown;
+  title?: unknown;
+  updated_at?: unknown;
+  numchild?: unknown;
+};
+
+/** Le lien d'un document dans l'interface de Docs. */
+function documentLink(origin: string, id: string): string {
+  return `${origin}/docs/${id}/`;
+}
+
+/** Un titre lisible dans un lien Markdown. */
+function linkText(title: string): string {
+  return title.replace(/[[\]\n\r]/g, " ").trim() || "(untitled)";
+}
+
+/** Une ligne de liste par document, et les identifiants listés. */
+function documentLines(
+  origin: string,
+  documents: readonly ListedDocument[],
+): { lines: string[]; ids: string[] } {
+  const lines: string[] = [];
+  const ids: string[] = [];
+  for (const document of documents.slice(0, PAGE_SIZE)) {
+    const id = documentIdSegment(document.id);
+    if (!id) continue;
+    ids.push(id);
+    const title = typeof document.title === "string" ? document.title : "";
+    const parts = [
+      `[${linkText(title)}](${documentLink(origin, id)})`,
+      `documentId: ${id}`,
+    ];
+    if (typeof document.updated_at === "string")
+      parts.push(`updated: ${document.updated_at}`);
+    if (typeof document.numchild === "number" && document.numchild > 0)
+      parts.push(`sub-pages: ${document.numchild}`);
+    lines.push(`- ${parts.join(" — ")}`);
+  }
+  return { lines, ids };
+}
+
+/** Les documents d'une réponse de liste de Docs (paginée ou non). */
+function listedDocuments(body: unknown): ListedDocument[] {
+  if (Array.isArray(body)) return body as ListedDocument[];
+  if (body !== null && typeof body === "object") {
+    const results = (body as { results?: unknown }).results;
+    if (Array.isArray(results)) return results as ListedDocument[];
+  }
+  return [];
+}
+
+async function listResult(
+  connection: Connection,
+  environment: Environment,
+  path: string,
+  query: Record<string, string>,
+  empty: string,
+): Promise<McpCallResult> {
+  const result = await docs(connection, environment, "GET", path, { query });
+  if (!result.ok) return failure(result.message);
+  const origin = laSuiteFor(environment)?.docsOrigin ?? "";
+  const { lines, ids } = documentLines(origin, listedDocuments(result.body));
+  if (lines.length === 0) return asResult(empty);
+  return { ...asResult(lines.join("\n")), identifiers: { documentIds: ids } };
+}
+
+/**
+ * Un titre de document venu du modèle, prêt pour Docs, ou null.
+ *
+ * Docs prend le titre d'un document importé dans le nom de son fichier, dont Django ne garde que ce
+ * qui suit la dernière barre : une barre est donc remplacée par un tiret, pour que « Compte rendu
+ * 2026/12 » ne devienne pas « 12 ».
+ */
+export function documentTitle(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = value
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: les retirer est le but.
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+    .replace(/[/\\]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (cleaned === "" || cleaned.length > MAX_TITLE_LENGTH) return null;
+  return cleaned;
+}
+
+/**
+ * Le nom du fichier Markdown qui porte le contenu d'un document à créer.
+ *
+ * Docs v6.1.1 refuse un fichier dont l'extension n'est pas `.md` ou `.docx`
+ * (`CONVERSION_FILE_EXTENSIONS_ALLOWED`) et donne au document le nom du fichier tel quel : le titre
+ * d'un document créé avec son contenu finit donc par `.md`. Docs ne laisse pas, dans le même appel,
+ * choisir un autre titre (`_apply_uploaded_file_conversion` écrase `title`).
+ */
+export function markdownFileName(title: string): string {
+  return /\.md$/i.test(title) ? title : `${title}.md`;
+}
+
+export async function callTool(
+  connection: Connection,
+  toolName: string,
+  args: Record<string, unknown>,
+  environment: Environment = process.env,
+): Promise<McpCallResult> {
+  if (toolName === "search_documents") {
+    const query = text(args.query)?.trim();
+    if (!query) return failure("A search needs something to search for.");
+    return await listResult(
+      connection,
+      environment,
+      "/documents/",
+      { title: query.slice(0, 200), ordering: "-updated_at" },
+      `No Docs document that the person can open has "${query.slice(0, 200)}" in its title.`,
+    );
+  }
+
+  if (toolName === "list_recent_documents") {
+    return await listResult(
+      connection,
+      environment,
+      "/documents/",
+      { ordering: "-updated_at" },
+      "The person has no Docs document yet.",
+    );
+  }
+
+  if (toolName === "list_child_documents") {
+    const id = documentIdSegment(args.documentId);
+    if (!id)
+      return failure(
+        "list_child_documents needs the documentId that a search or a list returned.",
+      );
+    return await listResult(
+      connection,
+      environment,
+      `/documents/${id}/children/`,
+      {},
+      "This document has no sub-pages.",
+    );
+  }
+
+  if (toolName === "read_document") {
+    const id = documentIdSegment(args.documentId);
+    if (!id)
+      return failure(
+        "read_document needs the documentId that a search or a list returned.",
+      );
+    const result = await docs(
+      connection,
+      environment,
+      "GET",
+      `/documents/${id}/formatted-content/`,
+      { query: { content_format: "markdown" } },
+    );
+    if (!result.ok) return failure(result.message);
+    const document = result.body as {
+      id?: unknown;
+      title?: unknown;
+      content?: unknown;
+      created_at?: unknown;
+      updated_at?: unknown;
+    };
+    const origin = laSuiteFor(environment)?.docsOrigin ?? "";
+    const title = typeof document.title === "string" ? document.title : "";
+    const lines = [`[${linkText(title)}](${documentLink(origin, id)})`];
+    if (typeof document.created_at === "string")
+      lines.push(`created: ${document.created_at}`);
+    if (typeof document.updated_at === "string")
+      lines.push(`updated: ${document.updated_at}`);
+    lines.push(`documentId: ${id}`, "");
+    lines.push(
+      typeof document.content === "string" && document.content.trim() !== ""
+        ? document.content
+        : "(This document is empty.)",
+    );
+    return { ...asResult(lines.join("\n")), identifiers: { documentId: id } };
+  }
+
+  if (toolName === "create_document") {
+    const title = documentTitle(args.title);
+    if (!title)
+      return failure(
+        `create_document needs a title of 1 to ${MAX_TITLE_LENGTH} characters.`,
+      );
+    let parentId: string | null = null;
+    if (
+      args.parentId !== undefined &&
+      args.parentId !== null &&
+      args.parentId !== ""
+    ) {
+      parentId = documentIdSegment(args.parentId);
+      if (!parentId)
+        return failure(
+          "parentId must be the documentId of an existing document, from a search or a list.",
+        );
+    }
+    const content = typeof args.content === "string" ? args.content : "";
+    if (content.length > MAX_CONTENT_CHARS) {
+      return failure(
+        `The content is too long for one document (${content.length} characters, at most ${MAX_CONTENT_CHARS}).`,
+      );
+    }
+    /*
+     * Sous un parent, le document est aussitôt visible de ceux qui ont accès au parent : la personne
+     * doit l'avoir lu en entier sur la carte de validation, qui coupe au-delà de
+     * `APPROVAL_PREVIEW_CHARS` et masque ce qui ressemble à un secret. L'appel est déjà refusé avant
+     * la carte (`shownWholeWhen` de l'entrée) ; ceci tient la même règle au dernier moment. Au premier
+     * niveau, Docs le crée en accès restreint (seule la personne l'ouvre, `link_reach` restreint par
+     * défaut) : elle le relit dans Docs avant de le partager.
+     */
+    if (parentId && !shownWhole(args)) {
+      return failure(
+        `Under a parent document, the person must read all of it on the approval card: at most ${APPROVAL_PREVIEW_CHARS} characters of content, and nothing that looks like a password, a key or a token. Nothing was created. Create it at the top level instead, where only the person can open it until they share it, or shorten it.`,
+      );
+    }
+
+    /*
+     * Avec un contenu : un fichier Markdown, que Docs convertit (son service de conversion) et dont
+     * il prend le nom pour titre, `.md` compris. Sans contenu : un document vide, avec son titre.
+     */
+    let body: FormData | object;
+    if (content.trim() !== "") {
+      const form = new FormData();
+      form.append(
+        "file",
+        new File([content], markdownFileName(title), { type: "text/markdown" }),
+      );
+      body = form;
+    } else {
+      body = { title };
+    }
+    const path = parentId ? `/documents/${parentId}/children/` : "/documents/";
+    const result = await docs(connection, environment, "POST", path, { body });
+    if (!result.ok) {
+      if (result.message.includes("file upload is not allowed")) {
+        return failure(
+          "This Docs instance does not accept content when a document is created (CONVERSION_UPLOAD_ENABLED is off). Create it without content, or ask the Docs administrator to turn it on.",
+        );
+      }
+      return failure(result.message);
+    }
+    const created = result.body as { id?: unknown; title?: unknown };
+    const id = documentIdSegment(created.id);
+    if (!id) return failure("Docs answered without the new document's id.");
+    const origin = laSuiteFor(environment)?.docsOrigin ?? "";
+    const createdTitle =
+      typeof created.title === "string" && created.title.trim() !== ""
+        ? created.title
+        : title;
+    return {
+      ...asResult(
+        [
+          `Created [${linkText(createdTitle)}](${documentLink(origin, id)})`,
+          `documentId: ${id}`,
+          parentId ? `under: ${parentId}` : "at the top level",
+        ].join("\n"),
+      ),
+      identifiers: parentId ? { documentId: id, parentId } : { documentId: id },
+    };
+  }
+
+  return failure(`Docs has no tool called ${toolName}.`);
+}

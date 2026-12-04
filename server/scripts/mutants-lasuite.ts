@@ -1,0 +1,444 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Mutants des règles du connecteur Docs (La Suite) : fermé tant que la configuration manque ou ne
+ * vaut rien ; l'hôte de Docs et les adresses du fournisseur d'identité sont ceux de la configuration,
+ * jamais ceux d'un appelant ou de la base ; le jeton ne part que vers l'API de Docs, sans suivre de
+ * redirection ; la création d'un document est une écriture, soumise à la personne à chaque fois ; un
+ * appel ne part jamais sur le compte d'une autre personne ; une carte Slack ou Teams qui coupe une
+ * action fermée ne l'autorise pas.
+ *
+ *   cd server && TEST_DATABASE_URL=... bun scripts/mutants-lasuite.ts
+ *
+ * Chaque mutant modifie une ligne de la règle, lance la suite qui doit la tenir, puis remet le fichier
+ * tel qu'il était. Un mutant est tué quand la suite échoue. Le script sort en erreur si une suite
+ * échoue sans mutant, ou si un mutant survit. Sans `TEST_DATABASE_URL`, les mutants que seule la
+ * suite d'intégration voit sont annoncés non mesurés et le script sort en erreur.
+ *
+ * Même forme que `mutants-invitation.ts`. Une copie de travail aux fins de ligne CRLF (Windows,
+ * `core.autocrlf`) est prise en compte : le texte à muter y est cherché avec les mêmes fins de ligne.
+ */
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const SERVER = join(import.meta.dir, "..");
+const APP = join(SERVER, "..", "app");
+const CONFIG_SUITE = "tests/lasuite-config.test.ts";
+const TRANSPORT_SUITE = "tests/lasuite-docs.test.ts";
+const INTEGRATION = "tests/lasuite-docs-connection.integration.test.ts";
+
+type Mutant = {
+  name: string;
+  file: string;
+  from: string;
+  to: string;
+  /** La suite qui doit rougir. */
+  suite: string;
+  /** Le dossier d'où lancer la suite, et auquel `file` se rapporte : `server/` par défaut. */
+  workspace?: "app";
+};
+
+const CONFIG = "src/plugins/lasuite.ts";
+const CATALOGUE = "src/plugins/catalogue.ts";
+const RULE = "src/approvals/always-ask.ts";
+const MODEL = "src/plugins/plugin-store/model.ts";
+const DOCS = "src/plugins/lasuite-docs.ts";
+const TRANSPORT = "src/plugins/transport.ts";
+const POLICY = "src/approvals/policy.ts";
+const CARD = "src/components/approvals/inline-approval.tsx";
+const CALLS = "src/plugins/plugin-store/calls.ts";
+const TYPES = "src/approvals/types.ts";
+const CARD_SUITE = "tests/approval-closed-card-details.test.tsx";
+const CHAT = "src/delivery/opentag.ts";
+const CHAT_AGENT = "src/delivery/opentag-agent.ts";
+const CHAT_SUITE = "tests/delivery-routes.test.ts";
+
+const MUTANTS: Mutant[] = [
+  // La configuration : une adresse douteuse ferme, elle n'est jamais admise.
+  {
+    name: "http est admis sans que l'hôte soit nommé dans MCP_ALLOWED_HOSTS",
+    file: CONFIG,
+    from: '    url.protocol === "http:" &&',
+    to: "    false &&",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "une adresse qui porte un identifiant est admise",
+    file: CONFIG,
+    from: "if (url.username || url.password) {",
+    to: "if (false) {",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "une adresse qui porte un paramètre ou un fragment est admise",
+    file: CONFIG,
+    from: 'if (url.search || url.hash || raw.includes("?") || raw.includes("#")) {',
+    to: "if (false) {",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "l'adresse des identifiants du cloud est admise quand elle est nommée",
+    file: CONFIG,
+    from: "if (isNeverAllowedHostname(host)) {",
+    to: "if (false) {",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "l'origine de Docs peut porter un chemin",
+    file: CONFIG,
+    from: 'if (shape === "origin" && url.pathname !== "/") {',
+    to: "if (false) {",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "les scopes écrits peuvent se passer d'openid",
+    file: CONFIG,
+    from: 'if (!scopes.includes("openid")) {',
+    to: "if (false) {",
+    suite: CONFIG_SUITE,
+  },
+  // Le catalogue : fermé sans configuration, l'hôte et les adresses OAuth de la configuration.
+  {
+    name: "Docs reste ouvert sans configuration",
+    file: CATALOGUE,
+    from: 'if (entry?.configuredBy === "lasuite") {',
+    to: "if (false) {",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "les adresses OAuth de La Suite ne viennent plus de la configuration",
+    file: CATALOGUE,
+    from: 'if (auth.issuer === "lasuite") {',
+    to: "if (false) {",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "le consentement demande les scopes de l'entrée au lieu de ceux de la configuration",
+    file: CATALOGUE,
+    from: "scopes: endpoints.scopes ?? auth.scopes,",
+    to: "scopes: auth.scopes,",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "l'adresse de l'appelant passe avant celle de la configuration",
+    file: CATALOGUE,
+    from: "      ? (laSuiteFor(environment)?.docsOrigin ?? null)\n      : (entry.host ?? instanceHost ?? null);",
+    to: "      ? (instanceHost ?? laSuiteFor(environment)?.docsOrigin ?? null)\n      : (entry.host ?? instanceHost ?? null);",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "tout hôte est admis pour Docs",
+    file: CATALOGUE,
+    from: "return laSuiteFor(environment)?.docsOrigin === host;",
+    to: "return true;",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "l'hôte de Docs s'ajoute comme un serveur MCP par une adresse saisie",
+    file: CATALOGUE,
+    from: "        ? (laSuiteFor(environment)?.docsOrigin ?? null)\n        : entry.host;",
+    to: "        ? null\n        : entry.host;",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "une ligne modifiée en base garde son adresse pour Docs (le jeton part vers elle)",
+    file: MODEL,
+    from: "if (!entry || (entry.host === null && entry.configuredBy === undefined))",
+    to: "if (!entry || entry.host === null)",
+    suite: INTEGRATION,
+  },
+  // L'écriture : déclarée, soumise à chaque fois, sur le compte de la personne.
+  {
+    name: "le catalogue ne soumet plus la création à la personne",
+    file: CATALOGUE,
+    from: 'alwaysAsk: Object.freeze(["create_document"]),',
+    to: "alwaysAsk: Object.freeze([]),",
+    suite: INTEGRATION,
+  },
+  {
+    // Sans effet sur l'appel (un outil que l'entrée ne range pas est une écriture), mais l'entrée doit
+    // ranger chaque outil du transport : c'est ce que la suite de configuration vérifie.
+    name: "la création n'est plus déclarée comme une écriture",
+    file: CATALOGUE,
+    from: 'writeTools: Object.freeze(["create_document"]),',
+    to: "writeTools: Object.freeze([]),",
+    suite: CONFIG_SUITE,
+  },
+  {
+    // La liste des écritures l'emporte sur celle des lectures (`classifyTool`) : il faut changer les deux.
+    name: "la création passe des écritures aux lectures",
+    file: CATALOGUE,
+    from: 'writeTools: Object.freeze(["create_document"]),\n    /*\n     * Tous les outils de `lasuite-docs.ts` qui ne font que lire. Un outil ajouté plus tard au\n     * transport est une écriture tant qu\'il n\'est pas nommé ici.\n     */\n    readTools: Object.freeze([\n      "search_documents",',
+    to: 'writeTools: Object.freeze([]),\n    readTools: Object.freeze([\n      "create_document",\n      "search_documents",',
+    suite: INTEGRATION,
+  },
+  {
+    name: "la carte de Docs prend la phrase de l'invitation",
+    file: RULE,
+    from: "reason: entry.alwaysAskReasons?.[tool] ?? ALWAYS_ASK_REASON,",
+    to: "reason: ALWAYS_ASK_REASON,",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "un administrateur qui laisse les envois à la personne ne l'emporte plus sur la règle",
+    file: POLICY,
+    from: 'return closed?.behaviour === "hand_off" ? closed : always;',
+    to: "return always;",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "un administrateur qui fait demander les envois remplace la phrase de Docs",
+    file: POLICY,
+    from: 'return closed?.behaviour === "hand_off" ? closed : always;',
+    to: "return closed ?? always;",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "une carte sans réponse permanente ne montre plus ce qui sera créé",
+    file: CARD,
+    from: "{...(!offersStandingRule(request.action)",
+    to: "{...(false",
+    suite: CARD_SUITE,
+    workspace: "app",
+  },
+  {
+    name: "Docs n'est plus réservé au compte de la personne",
+    file: CATALOGUE,
+    from: '    askerAccountOnly: true,\n    docsUrl:\n      "https://github.com/suitenumerique/docs/',
+    to: '    docsUrl:\n      "https://github.com/suitenumerique/docs/',
+    suite: INTEGRATION,
+  },
+  {
+    name: "le registre donne à Docs le transport de Microsoft 365",
+    file: TRANSPORT,
+    from: '"lasuite-docs": laSuiteDocs,',
+    to: '"lasuite-docs": microsoftGraph,',
+    suite: INTEGRATION,
+  },
+  // Le transport : le jeton ne part que vers l'API de la configuration.
+  {
+    name: "une connexion qui nomme une autre adresse est appelée",
+    file: DOCS,
+    from: 'if (connection.url.replace(/\\/+$/, "") !== configuration.docsApiUrl) {',
+    to: "if (false) {",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "une redirection est suivie",
+    file: DOCS,
+    from: 'redirect: "manual",',
+    to: 'redirect: "follow",',
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "une réponse 3xx n'est pas dite comme une redirection",
+    file: DOCS,
+    from: "if (response.status >= 300 && response.status < 400) {",
+    to: "if (false) {",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "un appel part sans jeton",
+    file: DOCS,
+    from: "if (!connection.token) {",
+    to: "if (false) {",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "un identifiant venu du modèle n'est plus vérifié comme UUID",
+    file: DOCS,
+    from: "return UUID.test(trimmed) ? trimmed.toLowerCase() : null;",
+    to: "return trimmed;",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "le fichier envoyé n'a plus l'extension .md que Docs exige",
+    file: DOCS,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte à muter est ce code, tel quel.
+    from: "return /\\.md$/i.test(title) ? title : `${title}.md`;",
+    to: "return title;",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "sous un parent, ce que la carte ne montre pas en entier est envoyé",
+    file: DOCS,
+    from: "if (parentId && !shownWhole(args)) {",
+    to: "if (false) {",
+    suite: TRANSPORT_SUITE,
+  },
+  // Montré en entier : refusé avant la carte, sinon la personne validerait un texte coupé ou masqué.
+  {
+    name: "l'appel qui ne tiendrait pas sur la carte n'est plus refusé avant elle",
+    file: CALLS,
+    from: "const notShown = notShownWholeRefusal(entry, toolName, vendorArgs);",
+    to: "const notShown = null;",
+    suite: INTEGRATION,
+  },
+  {
+    name: "la carte passe pour tout montrer, quoi qu'elle coupe ou masque",
+    file: TYPES,
+    from: "return isDeepStrictEqual(approvalPreview(args), args);",
+    to: "return true;",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "l'aperçu coupe un texte qui tient pile dans la limite",
+    file: TYPES,
+    from: "args.length > APPROVAL_PREVIEW_CHARS",
+    to: "args.length >= APPROVAL_PREVIEW_CHARS",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "Docs ne dit plus que le parent rend la création visible à d'autres",
+    file: CATALOGUE,
+    from: 'shownWholeWhen: Object.freeze({ create_document: "parentId" }),',
+    to: "",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "un parent vide passe pour un parent",
+    file: RULE,
+    from: 'if (value === undefined || value === null || value === "") return null;',
+    to: "if (value === undefined || value === null) return null;",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "une barre dans le titre n'est plus remplacée (Docs en perdrait le début)",
+    file: DOCS,
+    from: '    .replace(/[/\\\\]/g, "-")\n',
+    to: "",
+    suite: TRANSPORT_SUITE,
+  },
+  // Les gardes que la revue d'agent a trouvées sans mutant.
+  {
+    name: "une adresse qui n'est ni https ni http est admise",
+    file: CONFIG,
+    from: 'if (url.protocol !== "https:" && url.protocol !== "http:") {',
+    to: "if (false) {",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "un point final sur l'hôte est admis (l'ajout par adresse ne reconnaît plus Docs)",
+    file: CONFIG,
+    from: 'if (url.hostname.endsWith(".")) {',
+    to: "if (false) {",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "le transport appelle Docs sans configuration",
+    file: DOCS,
+    from: "if (!configuration) {",
+    to: "if (false) {",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "une réponse de Docs est lue quelle que soit sa taille",
+    file: DOCS,
+    from: "if (text.length > max) return { ok: false, tooLong: true };",
+    to: "",
+    suite: TRANSPORT_SUITE,
+  },
+  // Slack et Teams : une carte qui coupe une action fermée ne l'autorise pas.
+  {
+    name: "une carte Slack qui coupe une action fermée l'autorise quand même",
+    file: CHAT_AGENT,
+    from: "    !shownWholeInChat(record.action.args)",
+    to: "    false",
+    suite: CHAT_SUITE,
+  },
+  {
+    name: "la garde vaut pour toute action, fermée ou non",
+    file: CHAT_AGENT,
+    from: "    record.action.policy?.closed &&",
+    to: "    true &&",
+    suite: CHAT_SUITE,
+  },
+  {
+    name: "ce que l'aperçu masque passe pour montré en entier dans Slack",
+    file: CHAT,
+    from: "  if (!shownWhole(args)) return false;",
+    to: "",
+    suite: CHAT_SUITE,
+  },
+  {
+    name: "plus de dix lignes passent pour montrées en entier dans Slack",
+    file: CHAT,
+    from: "    details.length <= CHAT_CARD_FIELDS &&",
+    to: "",
+    suite: CHAT_SUITE,
+  },
+  {
+    name: "une valeur coupée à 300 caractères passe pour montrée en entier dans Slack",
+    file: CHAT,
+    from: "        value.length <= CHAT_CARD_VALUE_CHARS,",
+    to: "        true,",
+    suite: CHAT_SUITE,
+  },
+];
+
+function runSuite(suite: string, workspace?: "app"): boolean {
+  const run = spawnSync(process.execPath, ["test", suite], {
+    cwd: workspace === "app" ? APP : SERVER,
+    encoding: "utf8",
+  });
+  return run.status === 0;
+}
+
+const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
+const measured = MUTANTS.filter(
+  (mutant) => database || mutant.suite !== INTEGRATION,
+);
+const suites = new Map(
+  measured.map((mutant) => [
+    `${mutant.workspace ?? ""}:${mutant.suite}`,
+    mutant,
+  ]),
+);
+for (const { suite, workspace } of suites.values()) {
+  if (!runSuite(suite, workspace)) {
+    console.error(`${suite} échoue sans mutant : rien à mesurer.`);
+    process.exit(1);
+  }
+}
+
+const results: { name: string; killed: boolean }[] = [];
+for (const mutant of measured) {
+  const path = join(mutant.workspace === "app" ? APP : SERVER, mutant.file);
+  const original = readFileSync(path, "utf8");
+  const eol = original.includes("\r\n") ? "\r\n" : "\n";
+  const from = mutant.from.replace(/\n/g, eol);
+  const to = mutant.to.replace(/\n/g, eol);
+  const count = original.split(from).length - 1;
+  if (count !== 1) {
+    console.error(
+      `${mutant.name} : le texte à muter apparaît ${count} fois dans ${mutant.file}.`,
+    );
+    process.exit(1);
+  }
+  const restore = () => writeFileSync(path, original);
+  process.once("SIGINT", restore);
+  try {
+    writeFileSync(path, original.replace(from, to));
+    results.push({
+      name: mutant.name,
+      killed: !runSuite(mutant.suite, mutant.workspace),
+    });
+  } finally {
+    restore();
+    process.removeListener("SIGINT", restore);
+  }
+}
+
+for (const { name, killed } of results) {
+  console.log(`${killed ? "tué    " : "SURVIT "} ${name}`);
+}
+const unmeasured = MUTANTS.filter((mutant) => !measured.includes(mutant));
+for (const mutant of unmeasured) {
+  console.log(`NON MESURÉ ${mutant.name} (TEST_DATABASE_URL absent)`);
+}
+const survivors = results.filter((result) => !result.killed);
+console.log(
+  `\n${results.length - survivors.length}/${results.length} mutants tués${unmeasured.length ? `, ${unmeasured.length} non mesurés` : ""}.`,
+);
+process.exit(survivors.length === 0 && unmeasured.length === 0 ? 0 : 1);

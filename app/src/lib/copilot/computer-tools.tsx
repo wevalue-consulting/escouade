@@ -1,4 +1,3 @@
-import { outcomeForPerson } from "@openbot/shared/approval-outcomes";
 import { z } from "zod";
 import { ToolLine } from "@/components/channels/tool-line";
 import { ComputerView } from "@/components/computer/computer-view";
@@ -17,6 +16,7 @@ import {
   runNavigation,
 } from "@/lib/computers/handoff";
 import { plural, t } from "@/lib/i18n";
+import { outcomeForPerson } from "@/lib/i18n/server-words";
 import {
   type ToolCallContext,
   useActiveBotHolder,

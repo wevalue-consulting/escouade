@@ -1,5 +1,6 @@
 import {
   OPENBOT_HARNESS_NAME,
+  offeredOnThisFork,
   summaryFor,
   WEB_HARNESSES,
 } from "@openbot/shared/harnesses";
@@ -69,6 +70,7 @@ import {
   type GiveableApp,
   giveableAppsQueryOptions,
 } from "@/lib/app-access/queries";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isComposing } from "@/lib/composing";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -123,10 +125,18 @@ export function NewBotSheet({
  * Advancing from the endpoint also tests it, so there is no separate Test action to forget.
  */
 const STEPS = ["about", "runtime", "endpoint"] as const;
+// Escouade : seuls les harnais dont ce fork construit l'image, et l'agent qu'on fait déjà tourner.
+const OFFERED = WEB_HARNESSES.filter(offeredOnThisFork);
 const CONNECTION_OPTIONS = [
-  ...WEB_HARNESSES.filter((harness) => harness.id === "byo-url"),
-  ...WEB_HARNESSES.filter((harness) => harness.id !== "byo-url"),
+  ...OFFERED.filter((harness) => harness.id === "byo-url"),
+  ...OFFERED.filter((harness) => harness.id !== "byo-url"),
 ];
+/**
+ * Escouade : quand il ne reste qu'une façon de se connecter, l'étape qui la ferait choisir est sautée
+ * et l'adresse est demandée tout de suite.
+ */
+const ONLY_CONNECTION =
+  CONNECTION_OPTIONS.length === 1 ? CONNECTION_OPTIONS[0] : undefined;
 type Step = (typeof STEPS)[number];
 
 /**
@@ -194,6 +204,12 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
    */
   const { data: capabilities } = useQuery(agentCapabilitiesQueryOptions());
   const builtInAvailable = capabilities?.builtInAvailable ?? true;
+  /*
+   * Escouade : un collègue IA à adresse externe est réservé aux administrateurs, et le serveur le
+   * refuse à tout autre (server/src/agents/external-endpoint.ts). Le bouton n'est donc proposé qu'à
+   * eux ; caché tant que la réponse n'est pas là, puisque l'offrir pour le retirer serait pire.
+   */
+  const admin = useQuery(currentUserQueryOptions()).data?.role === "admin";
   /*
    * A computer of its own: whether this deployment can make one, and whether an administrator lets
    * this person ask. Unavailable until the deployment says otherwise, since promising a computer
@@ -333,17 +349,25 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
     setCreatedId(agent.id);
   };
 
+  /** Toward an agent somebody runs: its framework first, or straight to its address when only one is left. */
+  const toConnection = () => {
+    if (!ONLY_CONNECTION) return go("runtime");
+    setRuntime({ kind: "managed", harness: ONLY_CONNECTION.id });
+    go("endpoint");
+  };
+
   const advance = () => {
     if (step === "runtime" && runtime) {
       return go("endpoint");
     }
     if (step === "endpoint") return connect();
     if (step === "about")
-      return custom ? go("runtime") : create({ kind: "builtin" });
+      return custom ? toConnection() : create({ kind: "builtin" });
   };
 
   /** Back returns to the previous screen without resetting any answers. */
-  const previous = (): Step => (step === "endpoint" ? "runtime" : "about");
+  const previous = (): Step =>
+    step === "endpoint" && !ONLY_CONNECTION ? "runtime" : "about";
 
   /** Verify the endpoint before creating a custom Bot. */
   const connect = async () => {
@@ -534,7 +558,7 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
           </Button>
         )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          {step === "about" && builtInAvailable && (
+          {step === "about" && builtInAvailable && admin && (
             <Button
               type="button"
               variant="outline"
@@ -548,7 +572,7 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
                   return;
                 }
                 setNameError(undefined);
-                go("runtime");
+                toConnection();
               }}
             >
               <IconPlugConnected className="size-4" />
@@ -1063,7 +1087,11 @@ function EndpointStep({
   onEndpoint: (value: string) => void;
   onKey: (value: string) => void;
 }) {
-  const chosen = WEB_HARNESSES.find((entry) => entry.id === harness);
+  // Escouade : « An agent you already run » ne nomme aucun framework ; il n'a plus de pastille, et
+  // c'est désormais le seul choix, fait sans que la personne ait eu à le faire.
+  const chosen = WEB_HARNESSES.find(
+    (entry) => entry.id === harness && entry.id !== "byo-url",
+  );
 
   return (
     <div className="flex flex-col gap-6">

@@ -141,6 +141,8 @@ export type RoutineSummary = {
    * and the sweep both derive from the expression itself.
    */
   schedule: string;
+  /** Escouade : la même fréquence en français, pour l'interface (`describeCron(cron, "fr")`). */
+  scheduleFr: string;
   timezone: string;
   enabled: boolean;
   nextRunAt: Date;
@@ -966,6 +968,7 @@ export function createRoutineStore(database: Database): RoutineStore {
           instruction: routine.instruction,
           title: routine.title,
           schedule: describeCron(routine.cron),
+          scheduleFr: describeCron(routine.cron, "fr"),
           timezone: routine.timezone,
           enabled: routine.enabled,
           nextRunAt: routine.nextRunAt,
