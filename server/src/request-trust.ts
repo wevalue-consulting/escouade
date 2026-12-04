@@ -1,3 +1,4 @@
+import { productName } from "@openbot/shared/product-name";
 import {
   extensionIdFromOrigin,
   recorderExtensionIds,
@@ -56,16 +57,20 @@ export function callerOf(context: Context): NetworkCaller | undefined {
 }
 
 /** What a page from another site is told. The person reads it when something they did not start was stopped. */
-export const CROSS_SITE_REFUSAL =
-  "OpenBot only takes this from its own pages. Open OpenBot and try again there.";
+export function crossSiteRefusal(): string {
+  const product = productName();
+  return `${product} only takes this from its own pages. Open ${product} and try again there.`;
+}
 
 /** What a single-user OpenBot says to a request addressed to a name it does not answer to. */
-export const SINGLE_USER_HOST_REFUSAL =
-  "OpenBot doesn't answer at this address. Open it at localhost or 127.0.0.1 on this computer.";
+export function singleUserHostRefusal(): string {
+  return `${productName()} doesn't answer at this address. Open it at localhost or 127.0.0.1 on this computer.`;
+}
 
 /** What a single-user OpenBot on somebody's own machine says to another machine. */
-export const SINGLE_USER_MACHINE_REFUSAL =
-  "This OpenBot only answers on the computer it runs on. Open it there, or set up sign-in so other people can use it.";
+export function singleUserMachineRefusal(): string {
+  return "This deployment only answers on the computer it runs on. Open it there, or set up sign-in so other people can use it.";
+}
 
 /**
  * Whether a browser origin is one of this deployment's own pages, or the Recorder extension.
@@ -167,7 +172,7 @@ export function createOriginGuard(
       (context.req.method === "POST" &&
         paths.every((path) => path === "/api/recorder/connections"));
     if (!exempt && crossSiteRequest(context.req.raw, trusted))
-      return context.json({ error: CROSS_SITE_REFUSAL }, 403);
+      return context.json({ error: crossSiteRefusal() }, 403);
     return next();
   };
 }
@@ -225,7 +230,7 @@ export function singleUserRefusal(
     thisMachineOnly &&
     !(caller.address !== null && isLoopbackHost(caller.address))
   )
-    return SINGLE_USER_MACHINE_REFUSAL;
+    return singleUserMachineRefusal();
   const host = hostName(request);
   if (
     host === null ||
@@ -235,7 +240,7 @@ export function singleUserRefusal(
       (!thisMachineOnly && isAddressLiteral(host))
     )
   )
-    return SINGLE_USER_HOST_REFUSAL;
+    return singleUserHostRefusal();
   return null;
 }
 

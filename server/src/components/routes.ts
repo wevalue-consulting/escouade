@@ -241,7 +241,7 @@ export function createComponentRoutes(
             name,
             {
               functions: given,
-              note: "Given by OpenBot Personal, where everything it reads is yours.",
+              note: "Given by the personal edition, where everything it reads is yours.",
             },
             DEPLOYMENT_INITIATOR,
           );

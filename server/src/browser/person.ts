@@ -2,6 +2,7 @@ import {
   isPersonBrowserId,
   PERSON_BROWSER_PREFIX,
 } from "@openbot/shared/openbot-browser";
+import { productName } from "@openbot/shared/product-name";
 import { personDigest } from "../learning/personal-space";
 
 /**
@@ -21,6 +22,14 @@ export function personBrowserId(userId: string): string {
  */
 export function personBrowserInstallId(computerId: string): string {
   return computerId.slice(PERSON_BROWSER_PREFIX.length);
+}
+
+/**
+ * What the person sees their own browser called in Settings, Browsers, and what its connection's trail names.
+ * Escouade (#118) : nommé d'après le produit du paquet, lu à l'appel (`shared/product-name.ts`).
+ */
+export function personBrowserLabel(): string {
+  return `${productName()} browser`;
 }
 
 /**

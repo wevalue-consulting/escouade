@@ -18,6 +18,7 @@
  * forgery primitive pointed at the deployment's own network.
  */
 
+import { productName } from "@openbot/shared/product-name";
 import {
   type ResearchRole,
   researchRoleOfTool,
@@ -819,7 +820,10 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
   {
     key: "routines",
     title: "Routines",
-    vendor: "OpenBot",
+    // Escouade (#118) : le produit du paquet, lu à l'appel ; le catalogue est figé à l'import.
+    get vendor() {
+      return productName();
+    },
     summary:
       "Standing instructions a Bot runs on a schedule, as whoever scheduled them.",
     personalSummary: "Standing instructions your Bots run on a schedule.",

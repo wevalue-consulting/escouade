@@ -868,7 +868,7 @@ describe("a routine reaches the system as its person, with nobody in the browser
       .insert(users)
       .values({ id: danId, email: email("dan"), name: "dan" });
     expect(await backgroundCall(newEntra(), danId)).toBe(
-      `${REFUSAL_MARKER} HR uses your Microsoft account, and OpenBot doesn't have your Microsoft sign-in. Sign in to OpenBot with Microsoft in the browser once, then ask again.`,
+      `${REFUSAL_MARKER} HR uses your Microsoft account, and Escouade doesn't have your Microsoft sign-in. Sign in to Escouade with Microsoft in the browser once, then ask again.`,
     );
   });
 
@@ -882,7 +882,7 @@ describe("a routine reaches the system as its person, with nobody in the browser
     expect((await storedRefreshToken(ivyId)).raw).toBeNull();
     // Their routine runs later, in a process that never saw that token (a restart, say).
     expect(await backgroundCall(newEntra(), ivyId)).toBe(
-      `${REFUSAL_MARKER} HR uses your Microsoft account, and OpenBot doesn't have your Microsoft sign-in. Sign in to OpenBot with Microsoft in the browser once, then ask again.`,
+      `${REFUSAL_MARKER} HR uses your Microsoft account, and Escouade doesn't have your Microsoft sign-in. Sign in to Escouade with Microsoft in the browser once, then ask again.`,
     );
   });
 
@@ -897,7 +897,7 @@ describe("a routine reaches the system as its person, with nobody in the browser
     const asked = entra.requests.length;
     const calls = reached.length;
     expect(await backgroundCall(tokens, joId)).toBe(
-      `${REFUSAL_MARKER} You no longer have access to OpenBot, so HR wasn't used.`,
+      `${REFUSAL_MARKER} You no longer have access to Escouade, so HR wasn't used.`,
     );
     // Neither the held token nor Entra was asked: nothing reached the system as them.
     expect(entra.requests.length).toBe(asked);
@@ -930,7 +930,7 @@ describe("a routine reaches the system as its person, with nobody in the browser
 
     const fayId = await signedInWithMicrosoft(person("fay"));
     expect(await backgroundCall(newEntra(), fayId, PAYROLL)).toBe(
-      `${REFUSAL_MARKER} An admin hasn't given OpenBot access to Payroll in Microsoft Entra. Ask an admin to grant it.`,
+      `${REFUSAL_MARKER} An admin hasn't given Escouade access to Payroll in Microsoft Entra. Ask an admin to grant it.`,
     );
   });
 
@@ -940,7 +940,7 @@ describe("a routine reaches the system as its person, with nobody in the browser
     entra.apiConsented = false;
     try {
       expect(await backgroundCall(newEntra(), halId)).toBe(
-        `${REFUSAL_MARKER} OpenBot doesn't have consent for its own API in Microsoft Entra, so it can't reach HR as you. Ask an admin to grant it.`,
+        `${REFUSAL_MARKER} Escouade doesn't have consent for its own API in Microsoft Entra, so it can't reach HR as you. Ask an admin to grant it.`,
       );
     } finally {
       entra.apiConsented = true;
@@ -953,7 +953,7 @@ describe("a routine reaches the system as its person, with nobody in the browser
     entra.apiExposed = false;
     try {
       expect(await backgroundCall(newEntra(), gusId)).toBe(
-        `${REFUSAL_MARKER} OpenBot isn't set up in Microsoft Entra to reach HR as you. Ask an admin to expose OpenBot's API there.`,
+        `${REFUSAL_MARKER} Escouade isn't set up in Microsoft Entra to reach HR as you. Ask an admin to expose Escouade's API there.`,
       );
     } finally {
       entra.apiExposed = true;

@@ -156,8 +156,8 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
   [
     OUTCOME_UNKNOWN,
     {
-      en: "It started, but OpenBot can't tell whether it finished. It wasn't run again.",
-      fr: "L'action a commencé, mais Escouade ne sait pas si elle a abouti. Elle n'a pas été relancée.",
+      en: "It started, but there's no telling whether it finished. It wasn't run again.",
+      fr: "L'action a commencé, mais on ne sait pas si elle a abouti. Elle n'a pas été relancée.",
     },
   ],
   [NOT_DONE, { en: NOT_DONE, fr: "Non fait." }],

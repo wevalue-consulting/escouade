@@ -74,19 +74,19 @@ import {
 function entraRefusal(reason: EntraRefusal, title: string): string {
   switch (reason) {
     case "not-admitted":
-      return `You no longer have access to OpenBot, so ${title} wasn't used.`;
+      return `You no longer have access to ${productName()}, so ${title} wasn't used.`;
     case "no-sign-in":
-      return `${title} uses your Microsoft account, and OpenBot doesn't have your Microsoft sign-in. Sign in to OpenBot with Microsoft in the browser once, then ask again.`;
+      return `${title} uses your Microsoft account, and ${productName()} doesn't have your Microsoft sign-in. Sign in to ${productName()} with Microsoft in the browser once, then ask again.`;
     case "sign-in-expired":
       return `Your Microsoft sign-in has expired, so ${title} wasn't used. Sign in with Microsoft again and ask again.`;
     case "no-consent":
-      return `An admin hasn't given OpenBot access to ${title} in Microsoft Entra. Ask an admin to grant it.`;
+      return `An admin hasn't given ${productName()} access to ${title} in Microsoft Entra. Ask an admin to grant it.`;
     case "no-api-consent":
-      return `OpenBot doesn't have consent for its own API in Microsoft Entra, so it can't reach ${title} as you. Ask an admin to grant it.`;
+      return `${productName()} doesn't have consent for its own API in Microsoft Entra, so it can't reach ${title} as you. Ask an admin to grant it.`;
     case "no-api":
-      return `OpenBot isn't set up in Microsoft Entra to reach ${title} as you. Ask an admin to expose OpenBot's API there.`;
+      return `${productName()} isn't set up in Microsoft Entra to reach ${title} as you. Ask an admin to expose ${productName()}'s API there.`;
     case "refused":
-      return `Microsoft wouldn't let OpenBot reach ${title} as you. Try again, or ask an admin if it keeps happening.`;
+      return `Microsoft wouldn't let ${productName()} reach ${title} as you. Try again, or ask an admin if it keeps happening.`;
   }
 }
 

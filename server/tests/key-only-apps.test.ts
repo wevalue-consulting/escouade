@@ -169,7 +169,7 @@ describe("the broker's name never reaches the form", () => {
    * Instantly's own help sentence, verbatim from Composio's catalogue on 2026-11-08, names the
    * broker to the person filling the box in.
    */
-  test("a provider's help sentence naming it says OpenBot instead", () => {
+  test("a provider's help sentence naming it says the product's name instead", () => {
     const [field] = fieldsForPerson("instantly", [
       {
         name: "generic_api_key",
@@ -180,7 +180,7 @@ describe("the broker's name never reaches the form", () => {
       },
     ]);
     expect(field?.help).not.toMatch(/composio/i);
-    expect(field?.help).toContain("lets OpenBot access your campaigns");
+    expect(field?.help).toContain("lets Escouade access your campaigns");
   });
 
   test("no guide in the map names it or links to it", () => {

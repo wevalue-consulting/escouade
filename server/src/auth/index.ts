@@ -1,3 +1,4 @@
+import { productName } from "@openbot/shared/product-name";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { electron } from "@better-auth/electron";
 import { expo } from "@better-auth/expo";
@@ -27,7 +28,7 @@ import {
   users,
   verifications,
 } from "../db/schema";
-import { DOMAIN_REFUSAL_MESSAGE, emailDomainAllowed } from "./email-domain";
+import { domainRefusalMessage, emailDomainAllowed } from "./email-domain";
 import { encryptSsoConfig } from "./encrypt-sso-config";
 import { SIGN_OUT_UNFINISHED } from "./organization";
 import { applyConfiguredAdmin, isConfiguredAdmin, seedRole } from "./roles";
@@ -475,7 +476,7 @@ export function createAuth(
                 },
               });
               throw new APIError("FORBIDDEN", {
-                message: DOMAIN_REFUSAL_MESSAGE,
+                message: domainRefusalMessage(),
               });
             }
             if (await isRevoked?.(user.email)) {
@@ -490,7 +491,7 @@ export function createAuth(
                 },
               });
               throw new APIError("FORBIDDEN", {
-                message: "Your access to OpenBot has been removed.",
+                message: `Your access to ${productName()} has been removed.`,
               });
             }
             return { data: user };
@@ -545,7 +546,7 @@ export function createAuth(
                 },
               });
               throw new APIError("FORBIDDEN", {
-                message: DOMAIN_REFUSAL_MESSAGE,
+                message: domainRefusalMessage(),
               });
             }
             if (user && (await isRevoked?.(user.email))) {
@@ -560,7 +561,7 @@ export function createAuth(
                 },
               });
               throw new APIError("FORBIDDEN", {
-                message: "Your access to OpenBot has been removed.",
+                message: `Your access to ${productName()} has been removed.`,
               });
             }
             return { data: session };

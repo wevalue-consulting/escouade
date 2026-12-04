@@ -43,10 +43,11 @@ import { reasonWithoutStatement } from "../db/query-failure";
 import { recorderAudit, recorderConnected } from "../recorder/connected";
 import type { ReportingConnection } from "../recorder/connections";
 import type { RecorderExtensionDeps } from "../recorder/wiring";
-import { personBrowserId, personBrowserInstallId } from "./person";
-
-/** What the person sees their OpenBot browser called in Settings, Browsers, and what its connection's trail names. */
-export const OPENBOT_BROWSER_LABEL = "OpenBot browser";
+import {
+  personBrowserId,
+  personBrowserInstallId,
+  personBrowserLabel,
+} from "./person";
 
 /** Where people's browsers run here: the computers carry them as they carry Bots' (browser/host.ts). */
 export type BrowserComputers = {
@@ -1288,7 +1289,7 @@ export function createBrowserRoutes(deps: BrowserRouteDeps) {
     try {
       made = await deps.recorder.connections.exchange({
         code: minted.code,
-        label: OPENBOT_BROWSER_LABEL,
+        label: personBrowserLabel(),
         extensionId: RECORDER_EXTENSION_ID,
         installId: personBrowserInstallId(computerId),
       });
