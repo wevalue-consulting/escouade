@@ -44,8 +44,10 @@ const PRODUCT = appConfig.brand.productName;
  * opens the app.
  *
  * Escouade : l'étape « Réserver une démonstration » de l'amont (OpenBot for Business, calendrier
- * Calendly intégré) est retirée (#25), y compris pour une personne qui essaie Escouade seule
- * (`localEvaluation`). Aucune étape ne charge de ressource hors du déploiement.
+ * Calendly intégré) est retirée (#25). Aucune étape ne charge de ressource hors du déploiement. Le
+ * test porte sur la route de l'accueil seule : l'enveloppe de l'application (`index.html`, la route
+ * racine `__root.tsx` et `_authed.tsx`, avec le fournisseur CopilotKit) n'est pas rendue, chacune
+ * des deux routes étant remplacée par un `Outlet`.
  */
 
 // Un cadre ne charge jamais son adresse : même si une régression en remettait un, aucun test ne sortirait.
@@ -91,11 +93,6 @@ let saves: number[];
 let completed: boolean;
 let completeFail: boolean;
 let named: string | null;
-/**
- * What `/api/capabilities` says: true for somebody trying it alone (single-user mode), the only
- * person the retired demo step was ever shown to. The route no longer asks.
- */
-let localEvaluation: boolean;
 /** What `GET /api/setup` answers. */
 let checklist: { audience: string; rows: unknown[] };
 /** Ask before making changes, as `GET /api/approvals` says it, and every change asked for. */
@@ -118,7 +115,6 @@ beforeEach(() => {
   completed = false;
   completeFail = false;
   named = null;
-  localEvaluation = false;
   checklist = {
     audience: "admin",
     rows: [{ ...NO_COMPUTER, status: "ready", ready: true }],
@@ -170,7 +166,13 @@ beforeEach(() => {
         });
       }
       if (path === "/api/capabilities")
-        return Response.json({ localEvaluation });
+        /*
+         * La route ne le demande plus. Il répond comme pour une personne qui essaie Escouade seule
+         * (mode mono-utilisateur), la seule à qui l'amont montrait l'étape retirée (#25) : si une
+         * étape réservée à ce public revenait, chaque test de ce fichier la verrait. Les tests du
+         * nombre et de la liste des étapes restent la preuve principale.
+         */
+        return Response.json({ localEvaluation: true });
       if (path.startsWith("/api/agents"))
         return Response.json({ agents: [BOT] });
       if (path === "/api/setup") return Response.json({ checklist });
@@ -401,19 +403,8 @@ test("Continue adds a step to the address and to history, and saves it", async (
   await waitFor(() => expect(saves).toContain(3));
 });
 
-test("an organization's person has two steps: Welcome, then the name", async () => {
-  const view = open("/onboarding?step=welcome");
-  await heading(view, `Welcome to ${PRODUCT}`);
-
-  expect(stepNames(await openSteps(view))).toEqual([
-    `Welcome to ${PRODUCT}`,
-    "What should we call you?",
-  ]);
-});
-
-// #25 : l'amont ajoutait ici « Réserver une démonstration », et seulement pour cette personne-là.
-test("somebody trying it alone has the same two steps, and is never offered a demo", async () => {
-  localEvaluation = true;
+// #25 : l'amont ajoutait ici « Réserver une démonstration » pour une personne qui essayait seule.
+test("there are two steps, Welcome then the name, and no demo is offered", async () => {
   const view = open("/onboarding?step=welcome");
   await heading(view, `Welcome to ${PRODUCT}`);
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
@@ -734,9 +725,8 @@ test.each([
   ["in the address", "/onboarding?step=selfhost", 0],
   ["saved", "/onboarding", 2],
 ])(
-  "the retired demo step %s opens Welcome, even for somebody trying it alone, and is never saved again",
+  "the retired demo step %s opens Welcome, and is never saved again",
   async (_label, path, stored) => {
-    localEvaluation = true;
     saved = stored;
     const view = open(path);
 
@@ -753,35 +743,28 @@ test.each([
  * finishes onboarding in its place.
  */
 
-test.each([
-  ["an organization's person", false],
-  ["somebody trying it alone", true],
-])(
-  "%s whose name is known sees only Welcome, and Get started opens the app",
-  async (_who, alone) => {
-    named = "Maya";
-    localEvaluation = alone;
-    const view = open("/onboarding?step=welcome");
-    await heading(view, `Welcome to ${PRODUCT}`);
+test("somebody whose name is known sees only Welcome, and Get started opens the app", async () => {
+  named = "Maya";
+  const view = open("/onboarding?step=welcome");
+  await heading(view, `Welcome to ${PRODUCT}`);
 
-    const start = await ready(view, "Get started");
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect(footerButtons(view)).toEqual(["Get started"]);
-    // One step: nothing to say where somebody is.
-    expect(view.container.querySelector("[data-onboarding-steps]")).toBeNull();
-    expect(view.queryByRole("progressbar")).toBeNull();
-    expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
-    expectNoDemoStep(view);
+  const start = await ready(view, "Get started");
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  expect(footerButtons(view)).toEqual(["Get started"]);
+  // One step: nothing to say where somebody is.
+  expect(view.container.querySelector("[data-onboarding-steps]")).toBeNull();
+  expect(view.queryByRole("progressbar")).toBeNull();
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
+  expectNoDemoStep(view);
 
-    fireEvent.click(start);
+  fireEvent.click(start);
 
-    await waitFor(() => expect(completed).toBe(true));
-    await waitFor(() => expect(view.getByText("Home")).toBeTruthy(), {
-      timeout: 3000,
-    });
-    expect(view.router.state.location.pathname).toBe("/");
-  },
-);
+  await waitFor(() => expect(completed).toBe(true));
+  await waitFor(() => expect(view.getByText("Home")).toBeTruthy(), {
+    timeout: 3000,
+  });
+  expect(view.router.state.location.pathname).toBe("/");
+});
 
 test("a name step in the address, once the name is known, opens the last step there is", async () => {
   named = "Maya";
@@ -819,31 +802,26 @@ test("a completion that fails on the last step says so, stays, and can be presse
 
 /*
  * RIEN HORS DU DÉPLOIEMENT (#25). L'accueil de l'amont intégrait le calendrier de réservation d'un
- * tiers (Calendly) et renvoyait vers la page commerciale de l'éditeur d'origine. Aucune page de
- * l'accueil ne charge plus de ressource venue d'ailleurs : ni dans ce qu'elle dessine, ni dans ce
- * qu'elle demande au réseau, ni dans le code qu'elle exécute.
+ * tiers (Calendly) et renvoyait vers la page commerciale de l'éditeur d'origine. Les étapes de
+ * l'accueil ne chargent plus de ressource venue d'ailleurs : ni dans ce qu'elles dessinent, ni dans
+ * ce qu'elles demandent au réseau par `fetch`, ni dans le code de l'app qu'elles importent.
+ * L'enveloppe de l'application (`index.html`, `__root.tsx`, `_authed.tsx`), commune à toutes les
+ * pages, n'est pas rendue ici.
  */
 
-test.each([
-  ["an organization's person", false],
-  ["somebody trying it alone", true],
-])(
-  "for %s, no step of onboarding loads anything from outside the deployment",
-  async (_who, alone) => {
-    localEvaluation = alone;
-    const view = open("/onboarding?step=welcome");
-    await heading(view, `Welcome to ${PRODUCT}`);
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expectNothingOutside();
+test("no step of onboarding loads anything from outside the deployment", async () => {
+  const view = open("/onboarding?step=welcome");
+  await heading(view, `Welcome to ${PRODUCT}`);
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  expectNothingOutside();
 
-    fireEvent.click(await continueButton(view));
-    await heading(view, "What should we call you?");
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expectNothingOutside();
-    // Something was asked of the deployment, so the check on requests is not empty-handed.
-    expect(requested).toContain("/api/me");
-  },
-);
+  fireEvent.click(await continueButton(view));
+  await heading(view, "What should we call you?");
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  expectNothingOutside();
+  // Something was asked of the deployment, so the check on requests is not empty-handed.
+  expect(requested).toContain("/api/me");
+});
 
 test("the check above sees an address outside the deployment, and an embedded page", () => {
   const probe = document.createElement("div");
@@ -869,7 +847,8 @@ test("the check above sees an address outside the deployment, and an embedded pa
 /**
  * Le code de l'accueil, et tout ce qu'il importe dans l'app : la route, puis chaque fichier de
  * `app/src` atteint par ses imports (`@/…` ou relatifs), et tout `components/onboarding`. Les
- * paquets (`react`, `motion`…) ne sont pas lus : le test du rendu ci-dessus les couvre.
+ * paquets (`react`, `motion`…) ne sont pas lus : le test du rendu ci-dessus voit ce qu'ils
+ * dessinent et ce qu'ils demandent par `fetch`.
  */
 function onboardingSources(): string[] {
   const src = join(import.meta.dir, "..", "src");

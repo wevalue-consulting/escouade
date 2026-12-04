@@ -32,7 +32,6 @@ function NameStepOnScreen({ finished }: { finished: boolean }) {
       initialStepId="name"
       steps={[
         { id: "welcome", title: "Welcome to OpenBot", intro: () => null },
-        { id: "selfhost", title: "Talk to us", intro: () => null },
         name,
       ]}
     />
