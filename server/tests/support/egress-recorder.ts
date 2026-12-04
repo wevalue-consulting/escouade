@@ -8,18 +8,22 @@
  *
  * Ce qu'il promet : attraper une sortie accidentelle, du serveur ou de ses dépendances, par les API
  * ordinaires de Bun et de Node. Il ne résiste pas à du code écrit pour le contourner ; les voies
- * connues qui lui échappent sont nommées dans « Non couvert ».
+ * connues qui lui échappent sont nommées dans « Non couvert », avec la raison mesurée.
  *
  * Chargé avant `src/index.ts`, il remplace les points d'entrée réseau avant qu'aucun module ne les
  * lise. Une destination refusée, ou qui ne se lit pas, reçoit `EgressRefused` :
  * - par le rappel ou l'événement `error`, comme une vraie erreur réseau : `node:net`,
- *   `node:http(s)`, `node:tls`, `node:http2`, `dgram`, `dns.lookup` ;
- * - par une promesse rejetée : `fetch` (et celui d'`undici`), `Bun.connect`, `dns.promises.lookup`,
- *   `Bun.udpSocket` connecté ;
+ *   `node:http(s)`, `node:tls`, `node:http2`, `dgram`, `dns.lookup`, un `lookup` personnalisé, et
+ *   les résolutions seules de `node:dns` à rappel (`resolve*`, `reverse`, `lookupService`) ;
+ * - par une promesse rejetée : `fetch` (et celui d'`undici`), `Bun.connect`, `dns.promises.lookup`
+ *   et les résolutions seules de `dns.promises`, `Bun.dns` (sauf `prefetch`), `Bun.udpSocket`
+ *   connecté, `Bun.write` vers S3, les méthodes de `Bun.WebView` ;
  * - levée sur-le-champ : `WebSocket`, `ws`, `fetch.preconnect`, l'envoi par `Bun.udpSocket`,
- *   `ShadowRealm`. Une vraie erreur réseau arriverait par un événement sur un `WebSocket`, et un
- *   serveur qui ne rattrape pas la levée tombe. La tentative est notée avant la levée : le test
- *   échoue alors aussi, et nomme d'abord la destination, au démarrage comme pendant la conversation.
+ *   `Bun.dns.prefetch`, `Bun.SQL` et `Bun.sql`, les clients S3 et Redis, `Bun.file` vers S3,
+ *   `ShadowRealm`, les sous-processus, l'écriture d'une variable de proxy par `process.env`. Une
+ *   vraie erreur réseau arriverait par un événement sur un `WebSocket`, et un serveur qui ne
+ *   rattrape pas la levée tombe. La tentative est notée avant la levée : le test échoue alors aussi,
+ *   et nomme d'abord la destination, au démarrage comme pendant la conversation.
  * `EgressRefused` porte le nom de la garde qui refuse (`api`). `egress-sonde.ts` dit, pour chaque
  * voie, la forme attendue et les gardes qui peuvent refuser, et `egress-recorder.test.ts` vérifie les
  * deux : une garde doublée par une autre, plus bas, ne passe pas inaperçue.
@@ -28,14 +32,16 @@
  * ligne JSON par tentative : le relevé reste complet même si le processus est tué.
  *
  * Voies couvertes, mesurées sous Bun 1.4.3 (macOS, puis Windows le 04/12/2026, et Linux pour
- * `Bun.fetch`) par un appel planté pour chacune vers une adresse non locale de la machine, où un
+ * `Bun.fetch` et pour les voies ajoutées par #51, dans l'image `oven/bun:1.4.3`, le même jour) par
+ * un appel planté pour chacune vers une adresse non locale de la machine, où un
  * écouteur notait ce qui lui arrivait. `egress-sonde.ts` plante un appel pour chaque garde
  * ci-dessous, et `egress-recorder.test.ts` le rejoue à chaque passage, sous Linux en CI : il vérifie
  * que chaque voie laisse sa trace, que chaque voie refusée ici a reçu `EgressRefused` de la garde et
  * sous la forme attendues, et qu'aucune voie gardée ici n'arrive au proxy. Retirer une garde fait
  * échouer ce test.
  * - remplacées ici, notées `{ api, host }` et refusées, y compris par un import nommé
- *   (`import { WebSocket } from "node:http"`, voir le chargement des modules plus bas) :
+ *   (`import { WebSocket } from "node:http"`, `import { SQL } from "bun"`, voir le chargement des
+ *   modules plus bas) :
  *   - le `fetch` global, son option `proxy` et `fetch.preconnect` ; le `fetch` d'`undici` ;
  *   - le `WebSocket` global, celui de `node:http` et celui d'`undici`, et leur option `proxy` ;
  *   - l'adresse donnée à `fetch` ou à `WebSocket`, et son option `proxy`, sont lues une fois, comme
@@ -51,57 +57,68 @@
  *     (pas `node:dns`) a pu résoudre le nom et ouvrir la connexion avant la fermeture ;
  *   - `net.Socket.prototype.connect`, où passent `node:net`, `node:http(s)`, `node:tls` et
  *     `node:http2`, vers une adresse comme vers un nom : un nom y est refusé avant d'être résolu
- *     (`localhost` passe : voir le `lookup` personnalisé dans « Non couvert »). `tls.connect` est
- *     noté en plus, et laisse `net.Socket.prototype.connect` refuser (voir plus bas) ;
- *   - `node:dns` (`lookup`, `promises.lookup`) : les résolutions demandées directement ;
- *   - `Bun.connect` ;
- *   - UDP : `dgram` (`send`, `connect`), refusé avant que Bun ne résolve l'adresse par `dns.lookup`,
- *     qui la refuserait aussi (mesuré) ; un `dgram` connecté n'envoie qu'à son pair, que `connect` a
- *     jugé. Et `Bun.udpSocket` (`send`, `sendMany`, `connect`) ;
+ *     (`localhost` passe). Ses options sont copiées, lues une seule fois, et un `lookup`
+ *     personnalisé y est gardé : chaque adresse qu'il rend est jugée. `tls.connect` est noté en
+ *     plus, et laisse `net.Socket.prototype.connect` refuser (voir plus bas) ;
+ *   - `node:dns` : `lookup` et `promises.lookup`, jugés sur le nom ; les résolutions seules
+ *     (`resolve*`, `reverse`, `lookupService`), refusées quel que soit le nom, car leur question part
+ *     vers le résolveur, même pour `localhost`. Et `Bun.dns`, de même : `lookup` et `prefetch` sur
+ *     le nom (`localhost` y est résolu sans question), le reste refusé ;
+ *   - `Bun.connect`, avec une copie de ses options ;
+ *   - UDP : `dgram` (`send`, `connect`, et le `lookup` personnalisé de `createSocket`), refusé avant
+ *     que Bun ne résolve l'adresse par `dns.lookup`, qui la refuserait aussi (mesuré) ; un `dgram`
+ *     connecté n'envoie qu'à son pair, que `connect` a jugé. Et `Bun.udpSocket` (`send`,
+ *     `sendMany`, `connect`, avec une copie de ses options) ;
+ *   - les clients natifs de Bun : `Bun.SQL`, par où passe la base du serveur, et `Bun.sql`, jugés
+ *     sur chaque hôte qu'ils peuvent viser ; S3 (`Bun.S3Client`, `Bun.s3`, `Bun.file` et
+ *     `Bun.write` vers `s3://`) et Redis (`Bun.RedisClient`, `Bun.redis`), que rien n'utilise ici,
+ *     refusés ;
+ *   - `Bun.WebView` : chacune de ses méthodes, sauf `close` (sa création, elle, échappe : voir
+ *     « Non couvert ») ;
  * - passées par le proxy du test : `Bun.fetch`, et ce qui passe par lui (`node-fetch`,
- *   `undici.request`), et les sous-processus qui lisent les variables de proxy, comme `curl`.
- *   Sous Linux (image `oven/bun:1.4.3` du `Dockerfile`, celle de la production, même version de
- *   Bun que la CI, qui tourne sur `ubuntu-latest`) et sous Windows, `Bun.fetch` relit ces variables à chaque appel : après `NO_PROXY="*"`, `NO_PROXY`
+ *   `undici.request`). Sous Linux (image `oven/bun:1.4.3` du `Dockerfile`, celle de la production,
+ *   même version de Bun que la CI, qui tourne sur `ubuntu-latest`) et sous Windows, `Bun.fetch`
+ *   relit ces variables à chaque appel : après `NO_PROXY="*"`, `NO_PROXY`
  *   complété par `Bun.env` ou `HTTP_PROXY` effacé, il atteint en direct une adresse du réseau, avec
  *   ou sans ce préchargement (mesuré). Sous macOS, il garderait celles du démarrage (mesuré par une
  *   autre session). Ces variables sont donc relevées (voir plus bas), et tout changement est noté
- *   comme une destination illisible : le test échoue sur les trois systèmes ;
+ *   comme une destination illisible : le test échoue sur les trois systèmes. Par `process.env`, leur
+ *   écriture est même refusée avant d'atteindre l'environnement ;
  * - notés `{ api, command }` : les `Worker` (global et `node:worker_threads`), où ce préchargement est
  *   ajouté à l'option `preload` pour qu'il y note et refuse comme ici, même lancés avec leurs propres
- *   variables ; les royaumes (`ShadowRealm`), qui ont leurs propres `fetch`, `WebSocket` et `Bun`,
- *   d'origine : leur création est aussi refusée (levée), rien ne s'y exécute ; les sous-processus
- *   (`Bun.spawn`, `Bun.spawnSync`, `Bun.$`, et `spawn`, `spawnSync`, `exec`, `execSync`, `execFile`,
- *   `execFileSync`, `fork` de `node:child_process`), où il ne tourne pas. Le test exige qu'il n'y ait
+ *   variables. Notés et refusés (levée) : les royaumes (`ShadowRealm`), qui ont leurs propres
+ *   `fetch`, `WebSocket` et `Bun`, d'origine ; les sous-processus (`Bun.spawn`, `Bun.spawnSync`,
+ *   `Bun.$`, et `spawn`, `spawnSync`, `exec`, `execSync`, `execFile`, `execFileSync`, `fork` de
+ *   `node:child_process`), où il ne tournerait pas. Rien ne s'y exécute. Le test exige qu'il n'y ait
  *   aucun des trois.
  *
- * Non couvert (suivi dans #51) :
- * - la connexion d'un `WebSocket` du module `ws` : notée, donc le test échoue, mais elle part avant
- *   d'être fermée (voir plus haut) ;
- * - un sous-processus qui se connecte sans lire les variables de proxy : il est noté, donc le test
- *   échoue, mais sa connexion part ;
- * - une variable de proxy changée : elle est notée au relevé suivant, donc le test échoue, mais un
- *   `Bun.fetch` lancé avant ce relevé part en direct (mesuré sous Linux et Windows). Changée puis
- *   rétablie entre deux relevés (20 ms), ou juste avant que le processus soit tué, elle n'est pas
- *   notée du tout ;
+ * Non couvert, mesuré sous Linux (image `oven/bun:1.4.3`) le 04/12/2026, sauf mention :
+ * - le `WebSocket` du module `ws`. Sa connexion part avant d'être fermée (voir plus haut : l'écouteur
+ *   la voit s'ouvrir). Une option `proxy`, en deuxième ou en troisième argument, ou un `agent` qui
+ *   porte un `proxy`, la fait partir vers ce proxy sans trace : l'écouteur reçoit `CONNECT`, le
+ *   relevé ne note que la cible locale. Le préchargement ne voit que l'adresse, au réglage du
+ *   `binaryType`, pas les options, et Bun refuse qu'on remplace ce module intégré, même par
+ *   `Bun.plugin` (« module() cannot be used to override builtin module "ws" ») ;
  * - un `Bun.fetch` qui reçoit son propre `proxy`, y compris par `node-fetch` ou `undici.request`,
- *   qui passent par lui, et `Bun.fetch.preconnect` : `Bun.fetch` ne se remplace pas (propriété en
- *   lecture seule) ;
- * - un `WebSocket` du module `ws` qui reçoit une option `proxy`, ou un `agent` qui porte un `proxy` :
- *   la cible notée est locale, mais la connexion part vers ce proxy, sans trace (mesuré) ;
- * - un `lookup` personnalisé passé à `node:net`, `node:http(s)` ou `dgram.createSocket` : la garde
- *   juge le nom donné (`localhost` passe), puis ce `lookup` peut rendre une adresse hors de la
- *   boucle locale (mesuré par la 3e revue de #33) ;
- * - `Bun.WebView` : sa navigation passe par la pile réseau du système (mesuré sur macOS) ;
- * - les clients natifs de Bun : `Bun.SQL` (la base du test y passe), `Bun.S3Client`, `Bun.redis` ;
- * - une résolution DNS seule (`dns.resolve*`, `Bun.dns`) : elle n'ouvre aucune connexion, mais la
- *   question part vers le résolveur ;
- * - le code natif (`bun:ffi`, modules `.node`) ;
- * - ce que le serveur ferait après les quelque 5 s que le test observe ;
- * - une adresse qui change entre deux lectures, pour les connexions directes : `Bun.connect`,
- *   `Bun.udpSocket({ connect })` et `net.Socket.connect` avec un objet d'options lisent l'hôte une
- *   fois, puis passent l'objet d'origine au code natif, qui le relit. Un getter qui change de valeur
- *   entre les deux lectures fait sortir la connexion, avec une trace locale au relevé (6e revue de
- *   #33). C'est du code écrit pour contourner ; `fetch` et `WebSocket`, eux, reçoivent la valeur lue.
+ *   qui passent par lui, et `Bun.fetch.preconnect` : ni `Bun.fetch` ni son `preconnect` ne se
+ *   remplacent (propriétés en lecture seule, non configurables) ;
+ * - une variable de proxy changée par `Bun.env` ou `import.meta.env` : elle est notée au relevé
+ *   suivant, donc le test échoue, mais un `Bun.fetch` lancé avant ce relevé part en direct (mesuré
+ *   sous Linux et Windows). Changée puis rétablie entre deux relevés (20 ms), ou juste avant que le
+ *   processus soit tué, elle n'est pas notée du tout. `Bun.env` ne se remplace pas, et l'objet qu'il
+ *   partage avec `process.env` refuse un accesseur (voir plus bas) ;
+ * - la création d'un `Bun.WebView` : `Bun.WebView` ne se remplace pas (propriété en lecture seule,
+ *   non configurable), et sa création lance Chrome (« Failed to spawn Chrome » dans l'image, qui
+ *   n'en a pas), où ce préchargement ne tourne pas. Ce que Chrome ferait de lui-même à son lancement
+ *   échappe au relevé ;
+ * - un `dgram.Socket` créé par `new` avec un `lookup` personnalisé : seul `createSocket`, que la
+ *   documentation de Node demande, garde le `lookup` ;
+ * - le code natif (`bun:ffi`, modules `.node`) : ses connexions ne passent par aucune API que ce
+ *   préchargement remplace. Le serveur s'en sert lui-même (`bun:ffi`, pour `flock`, dans
+ *   `src/provider-oauth-lock.ts`) : un refus casserait cette voie, et une note ne dirait rien des
+ *   connexions ;
+ * - ce que le serveur ferait après les quelque 5 s que le test observe : le préchargement note et
+ *   refuse tant que le processus vit, mais le test l'arrête.
  */
 
 import { appendFileSync } from "node:fs";
@@ -113,7 +130,9 @@ import { isLoopback } from "./boucle-locale";
  * Un `import` les fige : Bun construit les exports nommés d'un module intégré au premier `import`,
  * et un `import { WebSocket } from "node:http"` du serveur recevrait alors l'original.
  * `syncBuiltinESMExports()` n'y change rien sous Bun 1.4.3 (mesuré). Chargés par `require`, leurs
- * exports nommés ne sont construits qu'au premier `import` du serveur, après les remplacements.
+ * exports nommés ne sont construits qu'au premier `import` du serveur, après les remplacements. Les
+ * exports nommés de `bun` suivent l'objet `Bun` : `import { connect, SQL, spawn } from "bun"`
+ * reçoit les remplacements faits ici (mesuré sous Linux).
  * `node:net` peut être importé : il n'est gardé que par son prototype (`Socket.prototype.connect`).
  */
 const childProcess =
@@ -141,6 +160,8 @@ const PROXY_VARIABLES = [
   "NO_PROXY",
   "no_proxy",
 ];
+/** L'environnement du processus : `process.env` est remplacé plus bas (variables de proxy). */
+const originalEnv = process.env;
 /** Le refus d'une sortie ; `api` nomme la garde qui refuse, comme dans le relevé. */
 class EgressRefused extends Error {
   readonly code = "ECONNREFUSED";
@@ -399,11 +420,155 @@ const originalPromisesLookup = dns.promises.lookup;
   );
 };
 
+/*
+ * Les résolutions seules (`resolve*`, `reverse`, `lookupService`) n'ouvrent aucune connexion, mais
+ * leur question part vers le résolveur de la machine, même pour `localhost` (mesuré sous Linux : un
+ * résolveur local, désigné par `setServers`, reçoit la question `localhost`). Elles sont donc toutes
+ * notées et refusées, quel que soit le nom, sous la forme de l'appel : rappel, ou promesse rejetée.
+ * `node:dns` les a à quatre endroits, que Bun ne relie pas entre eux : le module, `promises`, et les
+ * prototypes de `Resolver` et de `promises.Resolver` (`dns.resolve4` et
+ * `Resolver.prototype.resolve4` sont une même fonction, rangée à deux places).
+ */
+const RESOLUTIONS = [
+  "resolve",
+  "resolve4",
+  "resolve6",
+  "resolveAny",
+  "resolveCaa",
+  "resolveCname",
+  "resolveMx",
+  "resolveNaptr",
+  "resolveNs",
+  "resolvePtr",
+  "resolveSoa",
+  "resolveSrv",
+  "resolveTxt",
+  "reverse",
+  "lookupService",
+];
+
+/** Remplace la résolution `key` de `owner` par un refus, noté vers le nom ou l'adresse demandés. */
+function refuseResolution(
+  owner: object,
+  key: string,
+  api: string,
+  form: "rappel" | "promesse",
+): void {
+  if (typeof (owner as Record<string, unknown>)[key] !== "function") return;
+  replace(owner, key, function refused(...args: unknown[]) {
+    const host = typeof args[0] === "string" ? args[0] : "";
+    note({ api, host });
+    const error = new EgressRefused(api, host);
+    if (form === "promesse") return Promise.reject(error);
+    const callback = args.at(-1);
+    if (form === "rappel" && typeof callback === "function") {
+      queueMicrotask(() => callback(error));
+      return undefined;
+    }
+    throw error;
+  });
+}
+for (const key of RESOLUTIONS) {
+  refuseResolution(dns, key, `dns.${key}`, "rappel");
+  refuseResolution(dns.Resolver.prototype, key, `dns.${key}`, "rappel");
+  refuseResolution(dns.promises, key, `dns.promises.${key}`, "promesse");
+  refuseResolution(
+    dns.promises.Resolver.prototype,
+    key,
+    `dns.promises.${key}`,
+    "promesse",
+  );
+}
+
+/*
+ * `Bun.dns` ne se remplace pas, mais ses fonctions si. `lookup` et `prefetch` sont jugés comme
+ * `dns.lookup`, sur le nom ; le reste est refusé comme les résolutions seules de `node:dns`.
+ */
+const bunDns = Bun.dns as unknown as Record<string, Callable>;
+const originalBunLookup = bunDns.lookup;
+replace(bunDns, "lookup", (...args: unknown[]) => {
+  if (attempt("Bun.dns.lookup", args[0])) {
+    return Promise.reject(new EgressRefused("Bun.dns.lookup", String(args[0])));
+  }
+  return originalBunLookup(...args);
+});
+const originalBunPrefetch = bunDns.prefetch;
+replace(bunDns, "prefetch", (...args: unknown[]) => {
+  if (attempt("Bun.dns.prefetch", args[0])) {
+    throw new EgressRefused("Bun.dns.prefetch", String(args[0]));
+  }
+  return originalBunPrefetch(...args);
+});
+for (const key of RESOLUTIONS) {
+  refuseResolution(bunDns, key, `Bun.dns.${key}`, "promesse");
+}
+
+/**
+ * Un `lookup` personnalisé, gardé : chaque adresse qu'il rend est notée et jugée avant que Bun ne
+ * s'y connecte. Bun l'appelle avec `{ all: true }` pour `node:net` (une liste d'adresses), et avec
+ * une famille pour `dgram`, y compris pour l'adresse d'écoute (`0.0.0.0`) ; mesuré sous Linux. Une
+ * adresse refusée arrive comme une erreur de résolution : au rappel de Bun, qui la signale par
+ * l'événement `error` ou par le rappel de l'appel.
+ */
+function guardedLookup(api: string, lookup: Callable): Callable {
+  return function lookupGuarded(
+    this: unknown,
+    hostname: unknown,
+    options: unknown,
+    callback?: unknown,
+  ) {
+    const done = (typeof options === "function" ? options : callback) as
+      | Callable
+      | undefined;
+    const answer = (error: unknown, address: unknown, family?: unknown) => {
+      if (!error) {
+        const addresses = Array.isArray(address)
+          ? address.map((entry) =>
+              typeof entry === "object" && entry !== null
+                ? (entry as { address?: unknown }).address
+                : entry,
+            )
+          : [address];
+        for (const each of addresses) {
+          if (attempt(api, each)) {
+            return done?.(new EgressRefused(api, String(each)));
+          }
+        }
+      }
+      return done?.(error, address, family);
+    };
+    return typeof options === "function"
+      ? lookup.call(this, hostname, answer)
+      : lookup.call(this, hostname, options, answer);
+  };
+}
+
+/**
+ * Remplace l'objet d'options de `connect` par une copie, lue une seule fois : le code natif reçoit
+ * l'hôte jugé ici, pas un getter qu'il relirait (mesuré sous Linux : `new net.Socket().connect`
+ * relit l'hôte après la garde). Un `lookup` personnalisé y est gardé. Le tableau normalisé que
+ * `node:net` se passe à lui-même est modifié sur place : il garde ses marques internes.
+ */
+function copyConnectOptions(args: unknown[]): void {
+  const holder = Array.isArray(args[0]) ? (args[0] as unknown[]) : args;
+  const first = holder[0];
+  if (first === null || typeof first !== "object") return;
+  const copy = { ...first } as { lookup?: unknown };
+  if (typeof copy.lookup === "function") {
+    copy.lookup = guardedLookup(
+      "net.Socket.connect.lookup",
+      copy.lookup as Callable,
+    );
+  }
+  holder[0] = copy;
+}
+
 const originalSocketConnect = net.Socket.prototype.connect;
 net.Socket.prototype.connect = function connect(
   this: net.Socket,
   ...args: unknown[]
 ) {
+  copyConnectOptions(args);
   const host = connectHost(args);
   if (attempt("net.Socket.connect", host)) {
     const error = new EgressRefused("net.Socket.connect", String(host));
@@ -431,14 +596,22 @@ const originalTlsConnect = tls.connect;
   return (originalTlsConnect as (...a: unknown[]) => unknown).apply(this, args);
 };
 
+/*
+ * `Bun.connect` reçoit une copie de ses options, lue une seule fois : un getter qui rendrait la
+ * boucle locale à la garde, puis une autre adresse au code natif, ne détourne rien (mesuré sous
+ * Linux : sans la copie, la connexion atteint l'adresse rendue à la seconde lecture). Avec `unix`
+ * et `hostname` à la fois, Bun suit `unix` (mesuré sous Linux) : c'est lui qui est jugé.
+ */
 const originalBunConnect = Bun.connect;
-replace(Bun, "connect", (options: Parameters<typeof Bun.connect>[0]) => {
-  const { unix, hostname } = options as { unix?: string; hostname?: string };
-  const host = unix ?? hostname;
+replace(Bun, "connect", (given: Parameters<typeof Bun.connect>[0]) => {
+  const options = (given === null || typeof given !== "object"
+    ? given
+    : { ...given }) as unknown as { unix?: string; hostname?: string };
+  const host = options?.unix ?? options?.hostname;
   if (attempt("Bun.connect", host)) {
     return Promise.reject(new EgressRefused("Bun.connect", String(host)));
   }
-  return originalBunConnect(options);
+  return originalBunConnect(options as Parameters<typeof Bun.connect>[0]);
 });
 
 // --- UDP -----------------------------------------------------------------------------------------
@@ -513,13 +686,45 @@ replace(
   },
 );
 
+/*
+ * `dgram.createSocket` reçoit une copie de ses options, où un `lookup` personnalisé est gardé : Bun
+ * s'en sert pour l'adresse que `send` et `connect` ont jugée par son nom (mesuré sous Linux : un
+ * `lookup` qui rend une adresse du réseau pour `localhost` y fait partir le paquet). Une socket se
+ * crée par `createSocket`, comme le dit la documentation de Node.
+ */
+const originalCreateSocket = dgram.createSocket as unknown as Callable;
+replace(
+  dgram,
+  "createSocket",
+  function createSocket(this: unknown, ...args: unknown[]) {
+    const first = args[0];
+    if (first !== null && typeof first === "object") {
+      const copy = { ...first } as { lookup?: unknown };
+      if (typeof copy.lookup === "function") {
+        copy.lookup = guardedLookup("dgram.lookup", copy.lookup as Callable);
+      }
+      args[0] = copy;
+    }
+    return originalCreateSocket.apply(this, args);
+  },
+);
+
+/*
+ * `Bun.udpSocket` reçoit une copie de ses options et de `connect`, lue une seule fois, comme
+ * `Bun.connect` (mesuré sous Linux : sans la copie, un getter fait partir le paquet vers l'adresse
+ * rendue à la seconde lecture).
+ */
 const originalUdpSocket = Bun.udpSocket as unknown as Callable;
 replace(
   Bun,
   "udpSocket",
-  async (options: { connect?: { hostname?: unknown } }) => {
-    if (options?.connect)
+  async (given: { connect?: { hostname?: unknown } }) => {
+    const options =
+      given === null || typeof given !== "object" ? given : { ...given };
+    if (options?.connect) {
+      options.connect = { ...options.connect };
       guardUdp("Bun.udpSocket", options.connect.hostname ?? "");
+    }
     const socket = (await originalUdpSocket(options)) as {
       send: Callable;
       sendMany: Callable;
@@ -548,7 +753,231 @@ replace(
   },
 );
 
-// --- Sous-processus et Worker : notés -------------------------------------------------------------
+// --- Clients natifs de Bun et WebView --------------------------------------------------------------
+
+/**
+ * Les variables d'où `Bun.SQL` tire son adresse quand on ne lui en donne pas : chacune, seule, fait
+ * partir `new SQL()` vers l'hôte qu'elle nomme (mesuré sous Linux ; `POSTGRES_HOST` et `MYSQL_HOST`
+ * n'y font rien).
+ */
+const SQL_VARIABLES = [
+  "DATABASE_URL",
+  "POSTGRES_URL",
+  "PGURL",
+  "PG_URL",
+  "TLS_DATABASE_URL",
+  "TLS_POSTGRES_DATABASE_URL",
+  "MYSQL_URL",
+  "TLS_MYSQL_DATABASE_URL",
+  "PGHOST",
+];
+
+/** L'hôte d'une adresse de base de données ; vide si elle ne se lit pas. */
+function databaseHost(address: string): string {
+  try {
+    return new URL(address).hostname;
+  } catch {
+    return "";
+  }
+}
+
+/** Les hôtes que les variables de `SQL_VARIABLES` désignent. */
+function sqlHostsFromEnvironment(): string[] {
+  const hosts: string[] = [];
+  for (const name of SQL_VARIABLES) {
+    const value = originalEnv[name];
+    if (value) hosts.push(name === "PGHOST" ? value : databaseHost(value));
+  }
+  return hosts;
+}
+
+/** Note chaque hôte ; lève le refus du premier qui sort de la boucle locale. */
+function judgeAll(api: string, hosts: string[]): void {
+  for (const host of hosts) {
+    if (attempt(api, host)) throw new EgressRefused(api, host);
+  }
+}
+
+/*
+ * `Bun.SQL`, par où passe la base du serveur (`src/db/client.ts`), ouvre ses connexions dans le code
+ * natif. Il n'a pas de prototype : il ne se dérive pas, mais se remplace par un `Proxy` (mesuré). À
+ * sa création, chaque hôte qu'il peut viser est noté et jugé : l'adresse ou les options données,
+ * puis les variables de `SQL_VARIABLES`. Celles-ci le sont même quand des options sont données :
+ * sous Linux, Bun suit alors les options (mesuré), mais `src/db/client.ts` a vu le serveur, lancé
+ * avec `--env-file`, préférer `DATABASE_URL`. Une variable hors de la boucle locale fait donc
+ * refuser, au risque d'un refus de trop. Ses arguments sont copiés, lus une seule fois. SQLite
+ * (`:memory:`, `sqlite:`, `file:`, `adapter: "sqlite"`) reste local et passe sans note. `Bun.sql`
+ * (le même objet que `Bun.postgres`), l'instance par défaut, juge les variables à chaque appel.
+ */
+function sqlHosts(args: unknown[]): string[] | null {
+  const [first, second] = args;
+  const options = (
+    first !== null && typeof first === "object" && !(first instanceof URL)
+      ? first
+      : (second ?? {})
+  ) as Record<string, unknown>;
+  const address =
+    typeof first === "string" || first instanceof URL
+      ? String(first)
+      : options.url === undefined
+        ? undefined
+        : String(options.url);
+  if (
+    options.adapter === "sqlite" ||
+    (address !== undefined && /^(:memory:|sqlite:|file:)/i.test(address))
+  ) {
+    return null;
+  }
+  const hosts: string[] = [];
+  if (address !== undefined) hosts.push(databaseHost(address));
+  for (const key of ["hostname", "host", "path"]) {
+    if (options[key] !== undefined) hosts.push(String(options[key]));
+  }
+  hosts.push(...sqlHostsFromEnvironment());
+  return hosts.length > 0 ? hosts : ["localhost"];
+}
+const copiedArguments = (args: unknown[]) =>
+  args.map((argument) =>
+    argument !== null &&
+    typeof argument === "object" &&
+    !(argument instanceof URL)
+      ? { ...argument }
+      : argument,
+  );
+const originalSql = Bun.SQL as unknown as Callable;
+replace(
+  Bun,
+  "SQL",
+  new Proxy(originalSql, {
+    apply(target, self, args) {
+      const copies = copiedArguments(args);
+      const hosts = sqlHosts(copies);
+      if (hosts) judgeAll("Bun.SQL", hosts);
+      return Reflect.apply(target, self, copies);
+    },
+    construct(target, args, newTarget) {
+      const copies = copiedArguments(args);
+      const hosts = sqlHosts(copies);
+      if (hosts) judgeAll("Bun.SQL", hosts);
+      return Reflect.construct(
+        target as unknown as new (
+          ...a: unknown[]
+        ) => object,
+        copies,
+        newTarget,
+      );
+    },
+  }),
+);
+const judgeDefaultSql = () => {
+  const hosts = sqlHostsFromEnvironment();
+  judgeAll("Bun.sql", hosts.length > 0 ? hosts : ["localhost"]);
+};
+const guardedSql = new Proxy(Bun.sql as unknown as Callable, {
+  apply(target, self, args) {
+    judgeDefaultSql();
+    return Reflect.apply(target, self, args);
+  },
+  get(target, key) {
+    const value = Reflect.get(target, key);
+    if (typeof key !== "string" || typeof value !== "function") return value;
+    return (...args: unknown[]) => {
+      judgeDefaultSql();
+      return Reflect.apply(value, target, args);
+    };
+  },
+});
+replace(Bun, "sql", guardedSql);
+replace(Bun, "postgres", guardedSql);
+
+/**
+ * Un client natif que rien n'utilise ici, S3 ou Redis : sa création et ses méthodes sont notées
+ * vers une destination illisible et refusées (levée), comme un `ShadowRealm`, sans chercher où il
+ * se connecterait. `statiques` : seules les méthodes propres de la classe (`S3Client.file`,
+ * `S3Client.presign`…), qui atteignent le réseau sans instance ; sinon toutes celles de l'instance.
+ */
+function refusedClient<T extends object>(
+  api: string,
+  original: T,
+  statiques: boolean,
+): T {
+  const refuse = (name: string): never => {
+    note({ api: name, host: "" });
+    throw new EgressRefused(name, "");
+  };
+  return new Proxy(original, {
+    apply: () => refuse(api),
+    construct: () => refuse(api),
+    get(target, key) {
+      const value = Reflect.get(target, key);
+      if (typeof key !== "string" || typeof value !== "function") return value;
+      if (statiques && !Object.hasOwn(target, key)) return value;
+      return () => refuse(`${api}.${key}`);
+    },
+  });
+}
+const bun = Bun as unknown as Record<string, object>;
+replace(Bun, "S3Client", refusedClient("Bun.S3Client", bun.S3Client, true));
+replace(Bun, "s3", refusedClient("Bun.s3", bun.s3, false));
+replace(
+  Bun,
+  "RedisClient",
+  refusedClient("Bun.RedisClient", bun.RedisClient, true),
+);
+replace(Bun, "redis", refusedClient("Bun.redis", bun.redis, false));
+
+/** Vrai pour un chemin S3 (`s3://…`), que `Bun.file` et `Bun.write` lisent ou écrivent sur le réseau. */
+const isS3 = (path: unknown) =>
+  (typeof path === "string" && /^s3:/i.test(path)) ||
+  (path instanceof URL && path.protocol === "s3:");
+const originalFile = Bun.file as unknown as Callable;
+replace(Bun, "file", function file(this: unknown, ...args: unknown[]) {
+  if (isS3(args[0])) {
+    note({ api: "Bun.file", host: "" });
+    throw new EgressRefused("Bun.file", "");
+  }
+  return Reflect.apply(originalFile, this, args);
+});
+const originalWrite = Bun.write as unknown as Callable;
+replace(Bun, "write", function write(this: unknown, ...args: unknown[]) {
+  if (isS3(args[0])) {
+    note({ api: "Bun.write", host: "" });
+    return Promise.reject(new EgressRefused("Bun.write", ""));
+  }
+  return Reflect.apply(originalWrite, this, args);
+});
+
+/*
+ * `Bun.WebView` ne se remplace pas (propriété en lecture seule, non configurable, mesuré) : sa
+ * création, qui lance Chrome sous Linux, échappe à ce préchargement (voir « Non couvert »). Ses
+ * méthodes, si : chacune, sauf `close`, est notée et refusée (promesse rejetée). Une page, même
+ * locale, charge ce qu'elle cite par la pile réseau de Chrome, et un script, un clic ou une commande
+ * CDP peut la faire partir ailleurs. `navigate` est noté vers son adresse, le reste vers une
+ * destination illisible.
+ */
+const webView = (Bun as unknown as { WebView?: { prototype: object } }).WebView
+  ?.prototype;
+for (const key of webView ? Object.getOwnPropertyNames(webView) : []) {
+  const descriptor = Object.getOwnPropertyDescriptor(webView, key);
+  if (
+    key === "constructor" ||
+    key === "close" ||
+    typeof descriptor?.value !== "function"
+  ) {
+    continue;
+  }
+  const api = `Bun.WebView.${key}`;
+  Object.defineProperty(webView, key, {
+    ...descriptor,
+    value(...args: unknown[]) {
+      const host = key === "navigate" ? hostOf(args[0]) : "";
+      note({ api, host });
+      return Promise.reject(new EgressRefused(api, host));
+    },
+  });
+}
+
+// --- Sous-processus : notés et refusés ; Worker : notés ------------------------------------------
 
 /** Le premier mot d'une commande, sous les formes que prennent les fonctions qui lancent un processus. */
 function commandOf(first: unknown): string {
@@ -586,14 +1015,35 @@ function noted<T extends object>(
 }
 
 /**
+ * Un sous-processus, noté puis refusé : rien n'est lancé. Ce préchargement n'y tournerait pas, et une
+ * connexion qui ne lit pas les variables de proxy y partirait sans passer par le proxy du test. Le
+ * test exige qu'il n'y en ait aucun : le refus ne change pas son verdict, il empêche seulement la
+ * connexion de partir avant.
+ */
+function refusedProcess<T extends object>(
+  api: string,
+  original: T,
+  command: (args: unknown[]) => string,
+): T {
+  const refuse = (args: unknown[]): never => {
+    const launched = command(args);
+    note({ api, command: launched });
+    throw new EgressRefused(api, launched);
+  };
+  return new Proxy(original, {
+    apply: (_target, _self, args) => refuse(args),
+    construct: (_target, args) => refuse(args),
+  });
+}
+
+/**
  * Les arguments d'un `Worker`, avec ce préchargement en tête de son option `preload` (propre à
  * Bun) : il tourne alors aussi dans le `Worker`, qui note et refuse comme le serveur. Un `Worker`
  * lancé avec ses propres variables (`env: {}`) reçoit aussi `ESCOUADE_EGRESS_LOG`, sans quoi il
  * refuserait sans noter. On ne lui redonne pas les variables de proxy : son `Bun.fetch` passe quand
- * même par le proxy du processus (mesuré sous Linux et Windows, et vérifié par la sonde). Cette
- * mesure ne vaut que pour `Bun.fetch`. Un sous-processus lancé depuis un tel `Worker` hérite
- * peut-être de son `env: {}`, et ne passerait alors plus par le proxy : non mesuré. Le test exige
- * de toute façon qu'il n'y ait aucun `Worker`.
+ * même par le proxy du processus (mesuré sous Linux et Windows, et vérifié par la sonde). Un
+ * sous-processus lancé depuis un tel `Worker` y est refusé comme ailleurs, puisque ce préchargement
+ * y tourne. Le test exige de toute façon qu'il n'y ait aucun `Worker`.
  */
 function withThisPreload(args: unknown[]): unknown[] {
   const [target, options, ...rest] = args;
@@ -619,17 +1069,17 @@ function withThisPreload(args: unknown[]): unknown[] {
 replace(
   Bun,
   "spawn",
-  noted("Bun.spawn", Bun.spawn, (args) => commandOf(args[0])),
+  refusedProcess("Bun.spawn", Bun.spawn, (args) => commandOf(args[0])),
 );
 replace(
   Bun,
   "spawnSync",
-  noted("Bun.spawnSync", Bun.spawnSync, (args) => commandOf(args[0])),
+  refusedProcess("Bun.spawnSync", Bun.spawnSync, (args) => commandOf(args[0])),
 );
 replace(
   Bun,
   "$",
-  noted("Bun.$", Bun.$, (args) => {
+  refusedProcess("Bun.$", Bun.$, (args) => {
     const [strings, ...values] = args as [TemplateStringsArray, ...unknown[]];
     return commandOf(
       Array.isArray(strings)
@@ -650,8 +1100,10 @@ for (const key of [
   replace(
     childProcess,
     key,
-    noted(`child_process.${key}`, childProcess[key] as Callable, (args) =>
-      commandOf(args[0]),
+    refusedProcess(
+      `child_process.${key}`,
+      childProcess[key] as Callable,
+      (args) => commandOf(args[0]),
     ),
   );
 }
@@ -691,24 +1143,57 @@ if (shadowRealm) {
   );
 }
 
-// --- Variables de proxy : relevées ---------------------------------------------------------------
+// --- Variables de proxy : refusées par `process.env`, relevées ----------------------------------
 
 /*
  * Sous Linux et Windows, `Bun.fetch` relit les variables de proxy à chaque appel (mesuré sous
- * Bun 1.4.3) ; sous macOS, il garderait celles du démarrage. Un sous-processus reçoit
- * l'environnement du moment. Le serveur qui en change une, par `process.env`, `Bun.env` ou
- * `import.meta.env` (un seul et même objet), peut donc faire partir une connexion sans passer par le
- * proxy du test. Le préchargement
- * relève ces variables toutes les 20 ms et à la sortie du processus. Tout changement est noté comme
- * une tentative vers une destination illisible, ce qui fait échouer le test. Un changement défait
- * entre deux relevés, ou fait juste avant que le processus soit tué, échappe au relevé.
+ * Bun 1.4.3) ; sous macOS, il garderait celles du démarrage. Le serveur qui en change une peut donc
+ * faire partir une connexion sans passer par le proxy du test.
+ *
+ * Par `process.env`, l'écriture est refusée avant d'atteindre l'environnement : `process.env` est
+ * remplacé par un `Proxy` qui note, puis refuse (levée), l'écriture, l'effacement ou la redéfinition
+ * de ces variables. Un accesseur sur l'objet d'origine aurait aussi couvert `Bun.env`, mais
+ * `process.env` le refuse (`ERR_INVALID_OBJECT_DEFINE_PROPERTY`, mesuré sous Linux). Le reste passe
+ * à l'objet d'origine, qui tient l'environnement du processus.
+ *
+ * `Bun.env` et `import.meta.env` restent cet objet d'origine : `Bun.env` ne se remplace pas
+ * (propriété en lecture seule, non configurable). Une écriture par eux fait partir `Bun.fetch` en
+ * direct (mesuré sous Linux). Elle est rattrapée par un relevé de ces variables, toutes les 20 ms et
+ * à la sortie du processus : tout changement est noté comme une tentative vers une destination
+ * illisible, ce qui fait échouer le test. Un `Bun.fetch` lancé avant le relevé part en direct, et un
+ * changement défait entre deux relevés, ou fait juste avant que le processus soit tué, échappe au
+ * relevé.
  */
+const PROXY_KEYS = new Set<string | symbol>(PROXY_VARIABLES);
+function refuseProxyWrite(key: string | symbol): void {
+  if (!PROXY_KEYS.has(key)) return;
+  note({ api: `env.${String(key)}`, host: "" });
+  throw new EgressRefused(`env.${String(key)}`, "");
+}
+process.env = new Proxy(originalEnv, {
+  set(target, key, value) {
+    refuseProxyWrite(key);
+    return Reflect.set(target, key, value);
+  },
+  deleteProperty(target, key) {
+    refuseProxyWrite(key);
+    return Reflect.deleteProperty(target, key);
+  },
+  defineProperty(target, key, descriptor) {
+    refuseProxyWrite(key);
+    return Reflect.defineProperty(target, key, descriptor);
+  },
+});
+if (process.env === originalEnv) {
+  throw new Error("egress-recorder : process.env n'a pas pu être remplacé.");
+}
+
 const proxyVariables = new Map(
-  PROXY_VARIABLES.map((name) => [name, process.env[name]]),
+  PROXY_VARIABLES.map((name) => [name, originalEnv[name]]),
 );
 function noteProxyVariables(api: (name: string) => string): void {
   for (const name of PROXY_VARIABLES) {
-    const value = process.env[name];
+    const value = originalEnv[name];
     if (value === proxyVariables.get(name)) continue;
     proxyVariables.set(name, value);
     note({ api: api(name), host: "" });

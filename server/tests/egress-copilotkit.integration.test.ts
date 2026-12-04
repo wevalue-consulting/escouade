@@ -27,12 +27,13 @@ import {
  *
  * Le serveur complet tourne en sous-processus sous `support/egress-recorder.ts`, qui note chaque
  * tentative de connexion et refuse toute destination hors de la boucle locale, dans le serveur et
- * dans ses `Worker`. Les voies que ce préchargement ne peut pas remplacer (`Bun.fetch`, et
- * `node-fetch` ou `undici.request` qui passent par lui, un sous-processus) passent par
- * `support/proxy-refusant.ts`, qui note et refuse à son tour. Le préchargement note aussi tout
- * changement des variables de proxy. Le test attrape ainsi une sortie accidentelle par les API
- * ordinaires de Bun et de Node, pas du code écrit pour le contourner. L'en-tête du préchargement
- * liste les voies couvertes, mesurées une par une, et celles qui ne le sont pas (suivies dans #51).
+ * dans ses `Worker`. La voie que ce préchargement ne peut pas remplacer (`Bun.fetch`, et
+ * `node-fetch` ou `undici.request` qui passent par lui) passe par `support/proxy-refusant.ts`, qui
+ * note et refuse à son tour. Le préchargement refuse aussi qu'on change les variables de proxy par
+ * `process.env`, et note tout autre changement. Le test attrape ainsi une sortie accidentelle par
+ * les API ordinaires de Bun et de Node, pas du code écrit pour le contourner. L'en-tête du
+ * préchargement liste les voies couvertes, mesurées une par une, et celles qui ne le sont pas, avec
+ * la raison mesurée (#51).
  *
  * Le test démarre le serveur, le laisse tourner 3 s, fait répondre un Bot, relit la conversation,
  * puis lit les deux relevés. Il observe ainsi environ 5 s de la vie du serveur : une sortie
@@ -43,8 +44,8 @@ import {
  *   variables de proxy en est une) : le seul modèle et la seule base de ce test y sont. Une
  *   destination nouvelle fait échouer le test, qui la nomme ;
  * - aucun sous-processus, `Worker` ni `ShadowRealm`. Le préchargement ne tourne pas dans un
- *   sous-processus, où une connexion qui ne lit pas les variables de proxy partirait sans être
- *   arrêtée. Un `ShadowRealm` a ses propres `fetch` et `WebSocket` : sa création est refusée. Un
+ *   sous-processus, où une connexion qui ne lit pas les variables de proxy partirait : il refuse le
+ *   lancement. Un `ShadowRealm` a ses propres `fetch` et `WebSocket` : sa création est refusée. Un
  *   `Worker` est gardé, mais le serveur n'en lance aucun aujourd'hui : en voir un est un changement
  *   à regarder. Le test nomme la commande.
  *
