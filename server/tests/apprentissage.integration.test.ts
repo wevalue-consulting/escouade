@@ -214,14 +214,15 @@ async function oublierAnalyses() {
 }
 
 beforeAll(async () => {
-  for (const [id, email, role] of [
-    [alice, acteur.alice.email, "user"],
-    [bob, acteur.bob.email, "user"],
-    [admin, acteur.admin.email, "admin"],
+  // Le rôle n'est pas une colonne de `users` : l'administrateur l'est par l'acteur des routes.
+  for (const [id, email] of [
+    [alice, acteur.alice.email],
+    [bob, acteur.bob.email],
+    [admin, acteur.admin.email],
   ] as const)
     await database
       .insert(users)
-      .values({ id, email, name: id.replace(`_${suite}`, ""), role });
+      .values({ id, email, name: id.replace(`_${suite}`, "") });
   for (const id of [collegue, autreCollegue]) {
     await database
       .insert(agents)
@@ -401,7 +402,7 @@ const pluginStore = createPluginStore({
   brokerProvider: "composio",
   database,
   auditStore,
-  credentials: { readSecret: async () => null },
+  credentials: { readSecret: async () => null } as never,
   encryptionKey: "x".repeat(44),
   policy: () => policy,
 });
