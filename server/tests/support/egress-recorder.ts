@@ -69,10 +69,10 @@
  *     que Bun ne résolve l'adresse par `dns.lookup`, qui la refuserait aussi (mesuré) ; un `dgram`
  *     connecté n'envoie qu'à son pair, que `connect` a jugé. Et `Bun.udpSocket` (`send`,
  *     `sendMany`, `connect`, avec une copie de ses options) ;
- *   - les clients natifs de Bun : `Bun.SQL`, par où passe la base du serveur, et `Bun.sql`, jugés
- *     sur chaque hôte qu'ils peuvent viser ; S3 (`Bun.S3Client`, `Bun.s3`, `Bun.file` et
- *     `Bun.write` vers `s3://`) et Redis (`Bun.RedisClient`, `Bun.redis`), que rien n'utilise ici,
- *     refusés ;
+ *   - les clients natifs de Bun : `Bun.SQL`, par où passe la base du serveur, et `Bun.sql`
+ *     (`Bun.postgres`), jugés sur chaque hôte qu'ils peuvent viser, variables d'environnement
+ *     comprises ; S3 (`Bun.S3Client`, `Bun.s3`, `Bun.file` et `Bun.write` vers `s3://`) et Redis
+ *     (`Bun.RedisClient`, `Bun.redis`), que rien n'utilise ici, refusés ;
  *   - `Bun.WebView` : chacune de ses méthodes, sauf `close` (sa création, elle, échappe : voir
  *     « Non couvert ») ;
  * - passées par le proxy du test : `Bun.fetch`, et ce qui passe par lui (`node-fetch`,
@@ -88,9 +88,9 @@
  *   ajouté à l'option `preload` pour qu'il y note et refuse comme ici, même lancés avec leurs propres
  *   variables. Notés et refusés (levée) : les royaumes (`ShadowRealm`), qui ont leurs propres
  *   `fetch`, `WebSocket` et `Bun`, d'origine ; les sous-processus (`Bun.spawn`, `Bun.spawnSync`,
- *   `Bun.$`, et `spawn`, `spawnSync`, `exec`, `execSync`, `execFile`, `execFileSync`, `fork` de
- *   `node:child_process`), où il ne tournerait pas. Rien ne s'y exécute. Le test exige qu'il n'y ait
- *   aucun des trois.
+ *   `Bun.$` et tout lancement d'un `Bun.$.Shell`, et `spawn`, `spawnSync`, `exec`, `execSync`,
+ *   `execFile`, `execFileSync`, `fork` de `node:child_process`), où il ne tournerait pas. Rien ne
+ *   s'y exécute. Le test exige qu'il n'y ait aucun des trois.
  *
  * Non couvert, mesuré sous Linux (image `oven/bun:1.4.3`) le 04/12/2026, sauf mention :
  * - le `WebSocket` du module `ws`. Sa connexion part avant d'être fermée (voir plus haut : l'écouteur
@@ -757,123 +757,185 @@ replace(
 // --- Clients natifs de Bun et WebView --------------------------------------------------------------
 
 /**
- * Les variables d'où `Bun.SQL` tire son adresse quand on ne lui en donne pas : chacune, seule, fait
- * partir `new SQL()` vers l'hôte qu'elle nomme (mesuré sous Linux ; `POSTGRES_HOST` et `MYSQL_HOST`
- * n'y font rien).
+ * Les variables d'où `Bun.SQL` tire une adresse complète (`postgres://…`, `mysql://…`) quand on ne
+ * lui en donne pas, selon l'adaptateur. La liste vient du source de `Bun.SQL` que porte Bun 1.4.3
+ * (`getConnectionDetailsFromEnvironment`), et chaque variable a été mesurée sous Linux : seule, elle
+ * fait partir `new SQL()` vers l'hôte qu'elle nomme. `SQLITE_URL` et `SQLITEURL` mènent à SQLite
+ * (mesuré) et n'y sont pas.
  */
-const SQL_VARIABLES = [
+const SQL_URL_VARIABLES = [
   "DATABASE_URL",
+  "DATABASEURL",
+  "TLS_DATABASE_URL",
   "POSTGRES_URL",
   "PGURL",
   "PG_URL",
-  "TLS_DATABASE_URL",
   "TLS_POSTGRES_DATABASE_URL",
   "MYSQL_URL",
+  "MYSQLURL",
   "TLS_MYSQL_DATABASE_URL",
-  "PGHOST",
+  "MARIADB_URL",
+  "MARIADBURL",
+  "TLS_MARIADB_DATABASE_URL",
 ];
+/**
+ * Celles d'un hôte seul, quand l'adresse n'en donne pas. Même source, même mesure : celles de
+ * PostgreSQL valent aussi sans adaptateur, celles de MySQL et de MariaDB avec le leur.
+ */
+const SQL_HOST_VARIABLES = [
+  "PG_HOST",
+  "PGHOST",
+  "MYSQL_HOST",
+  "MYSQLHOST",
+  "MARIADB_HOST",
+  "MARIADBHOST",
+];
+/** Les adresses que Bun prend pour SQLite sans les lire (`parseDefinitelySqliteUrl`). */
+const SQLITE_MEMORY = [":memory:", "sqlite://:memory:", "sqlite:memory"];
+const SQLITE_PREFIXES = ["sqlite://", "sqlite:", "file://", "file:"];
+const definitelySqlite = (address: unknown) => {
+  const text = String(address);
+  return (
+    SQLITE_MEMORY.includes(text) ||
+    SQLITE_PREFIXES.some((prefix) => text.startsWith(prefix))
+  );
+};
 
-/** L'hôte d'une adresse de base de données ; vide si elle ne se lit pas. */
-function databaseHost(address: string): string {
+/**
+ * L'hôte d'une adresse de base de données, lue comme Bun la lit : sans `://`, il la préfixe de
+ * `postgres://` (mesuré : `sonde@hôte:port/base` part vers l'hôte). Vide si elle ne se lit pas, et
+ * Bun lève alors, ou si elle ne nomme pas d'hôte, et Bun prend alors celui des options, des
+ * variables ou `localhost`, tous jugés.
+ */
+function databaseHost(address: unknown): string {
+  const text = String(address);
   try {
-    return new URL(address).hostname;
+    return new URL(text.includes("://") ? text : `postgres://${text}`).hostname;
   } catch {
     return "";
   }
 }
 
-/** Les hôtes que les variables de `SQL_VARIABLES` désignent. */
+/** Les hôtes que nomment les variables de `SQL_URL_VARIABLES` et de `SQL_HOST_VARIABLES`. */
 function sqlHostsFromEnvironment(): string[] {
   const hosts: string[] = [];
-  for (const name of SQL_VARIABLES) {
+  for (const name of SQL_URL_VARIABLES) {
     const value = originalEnv[name];
-    if (value) hosts.push(name === "PGHOST" ? value : databaseHost(value));
+    if (value) hosts.push(databaseHost(value));
+  }
+  for (const name of SQL_HOST_VARIABLES) {
+    const value = originalEnv[name];
+    if (value) hosts.push(value);
   }
   return hosts;
 }
 
-/** Note chaque hôte ; lève le refus du premier qui sort de la boucle locale. */
+/**
+ * Note chaque hôte nommé, ou `localhost`, où Bun va sans hôte nommé ; lève le refus du premier qui
+ * sort de la boucle locale.
+ */
 function judgeAll(api: string, hosts: string[]): void {
-  for (const host of hosts) {
+  const named = hosts.filter((host) => host !== "");
+  for (const host of named.length > 0 ? named : ["localhost"]) {
     if (attempt(api, host)) throw new EgressRefused(api, host);
   }
+}
+
+/** Une valeur lue une seule fois : une `URL` par son adresse interne, un autre objet par `String()`. */
+function readOnce(value: unknown): unknown {
+  if (value instanceof URL) return new URL(URL.prototype.toString.call(value));
+  return value !== null && typeof value === "object" ? String(value) : value;
+}
+const SQL_ADDRESS_KEYS = ["url", "filename", "hostname", "host", "path"];
+/** Les arguments de `Bun.SQL`, copiés : ses options, et leurs adresses lues une seule fois. */
+function copySqlArguments(args: unknown[]): unknown[] {
+  return args.map((argument) => {
+    if (argument instanceof URL) return readOnce(argument);
+    if (argument === null || typeof argument !== "object") return argument;
+    const copy: Record<string, unknown> = { ...argument };
+    for (const key of SQL_ADDRESS_KEYS) {
+      if (key in copy) copy[key] = readOnce(copy[key]);
+    }
+    return copy;
+  });
 }
 
 /*
  * `Bun.SQL`, par où passe la base du serveur (`src/db/client.ts`), ouvre ses connexions dans le code
  * natif. Il n'a pas de prototype : il ne se dérive pas, mais se remplace par un `Proxy` (mesuré). À
- * sa création, chaque hôte qu'il peut viser est noté et jugé : l'adresse ou les options données,
- * puis les variables de `SQL_VARIABLES`. Celles-ci le sont même quand des options sont données :
- * sous Linux, Bun suit alors les options (mesuré), mais `src/db/client.ts` a vu le serveur, lancé
- * avec `--env-file`, préférer `DATABASE_URL`. Une variable hors de la boucle locale fait donc
- * refuser, au risque d'un refus de trop. Ses arguments sont copiés, lus une seule fois. SQLite
- * (`:memory:`, `sqlite:`, `file:`, `adapter: "sqlite"`) reste local et passe sans note. `Bun.sql`
- * (le même objet que `Bun.postgres`), l'instance par défaut, juge les variables à chaque appel.
+ * sa création, avec ou sans `new`, chaque hôte qu'il peut viser est noté et jugé :
+ * - l'adresse donnée, `url` et `filename` des options, leurs `hostname`, `host` et `path` ;
+ * - les variables de `SQL_URL_VARIABLES` et `SQL_HOST_VARIABLES`, toutes, quel que soit
+ *   l'adaptateur et même quand une adresse est donnée.
+ *
+ * Bun ne lit qu'une partie de ces variables, selon ce qu'on lui donne. Mais `src/db/client.ts` a vu
+ * le serveur, lancé avec `--env-file`, préférer `DATABASE_URL`. Une variable hors de la boucle
+ * locale fait donc refuser, au risque d'un refus de trop.
+ *
+ * Ses arguments sont copiés par `copySqlArguments` : les options, dont un accesseur pourrait rendre
+ * une autre valeur au code natif, et leurs adresses. Une `URL` est lue par son adresse interne,
+ * car une sous-classe peut redéfinir `hostname`, que Bun lit.
+ *
+ * SQLite reste local et passe sans note dans les cas où Bun le choisit sans lire l'adresse (source
+ * de Bun 1.4.3) : `adapter: "sqlite"`, ou, sans adaptateur, une adresse retenue en `:memory:`,
+ * `sqlite:` ou `file:`. L'adresse retenue est celle que Bun retient : `filename` des options sans
+ * adaptateur, sinon leur `url`, sinon l'adresse donnée. Avec `":memory:"` et une `url` dans les
+ * options, Bun suit l'`url` (mesuré).
  */
 function sqlHosts(args: unknown[]): string[] | null {
   const [first, second] = args;
-  const options = (
-    first !== null && typeof first === "object" && !(first instanceof URL)
-      ? first
-      : (second ?? {})
-  ) as Record<string, unknown>;
-  const address =
-    typeof first === "string" || first instanceof URL
-      ? String(first)
-      : options.url === undefined
-        ? undefined
-        : String(options.url);
-  if (
-    options.adapter === "sqlite" ||
-    (address !== undefined && /^(:memory:|sqlite:|file:)/i.test(address))
-  ) {
+  const given =
+    typeof first === "string" || first instanceof URL ? first : undefined;
+  const options = ((given === undefined && first
+    ? { ...(first as object), ...(second as object | undefined) }
+    : second) ?? {}) as Record<string, unknown>;
+  const adapter = options.adapter;
+  if (adapter === "sqlite") return null;
+  let address: unknown = given;
+  if (!adapter && options.filename) address = options.filename;
+  else if (options.url) address = options.url;
+  if (!adapter && address !== undefined && definitelySqlite(address)) {
     return null;
   }
-  const hosts: string[] = [];
-  if (address !== undefined) hosts.push(databaseHost(address));
+  const hosts = [given, options.url, options.filename]
+    .filter((value) => value !== undefined && value !== null && value !== "")
+    .map(databaseHost);
   for (const key of ["hostname", "host", "path"]) {
-    if (options[key] !== undefined) hosts.push(String(options[key]));
+    if (options[key]) hosts.push(String(options[key]));
   }
   hosts.push(...sqlHostsFromEnvironment());
-  return hosts.length > 0 ? hosts : ["localhost"];
+  return hosts;
 }
-const copiedArguments = (args: unknown[]) =>
-  args.map((argument) =>
-    argument !== null &&
-    typeof argument === "object" &&
-    !(argument instanceof URL)
-      ? { ...argument }
-      : argument,
-  );
+/** Juge les hôtes d'une création de `Bun.SQL` ; rend les arguments copiés à passer au code natif. */
+function judgeSql(args: unknown[]): unknown[] {
+  const copies = copySqlArguments(args);
+  const hosts = sqlHosts(copies);
+  if (hosts) judgeAll("Bun.SQL", hosts);
+  return copies;
+}
 const originalSql = Bun.SQL as unknown as Callable;
 replace(
   Bun,
   "SQL",
   new Proxy(originalSql, {
-    apply(target, self, args) {
-      const copies = copiedArguments(args);
-      const hosts = sqlHosts(copies);
-      if (hosts) judgeAll("Bun.SQL", hosts);
-      return Reflect.apply(target, self, copies);
-    },
-    construct(target, args, newTarget) {
-      const copies = copiedArguments(args);
-      const hosts = sqlHosts(copies);
-      if (hosts) judgeAll("Bun.SQL", hosts);
-      return Reflect.construct(
+    apply: (target, self, args) => Reflect.apply(target, self, judgeSql(args)),
+    construct: (target, args, newTarget) =>
+      Reflect.construct(
         target as unknown as new (
           ...a: unknown[]
         ) => object,
-        copies,
+        judgeSql(args),
         newTarget,
-      );
-    },
+      ),
   }),
 );
-const judgeDefaultSql = () => {
-  const hosts = sqlHostsFromEnvironment();
-  judgeAll("Bun.sql", hosts.length > 0 ? hosts : ["localhost"]);
-};
+/*
+ * `Bun.sql`, l'instance par défaut, est le même objet que `Bun.postgres`. Elle lit ses variables à
+ * sa première requête, pas avant : changer `DATABASE_URL` après l'avoir lue la fait partir vers la
+ * nouvelle adresse (mesuré sous Linux). Ses appels et ses méthodes (`unsafe`, `begin`, `reserve`…)
+ * jugent donc les variables à chaque fois. Les deux noms sont remplacés.
+ */
+const judgeDefaultSql = () => judgeAll("Bun.sql", sqlHostsFromEnvironment());
 const guardedSql = new Proxy(Bun.sql as unknown as Callable, {
   apply(target, self, args) {
     judgeDefaultSql();
@@ -1089,6 +1151,23 @@ replace(
     );
   }),
 );
+/*
+ * `new Bun.$.Shell()` rend un autre `$`, que le `Proxy` de `Bun.$` ne voit pas. Et `Bun.$.Shell` ne
+ * se remplace pas : propriété en lecture seule, non configurable (mesuré). Mais tout lancement, par
+ * n'importe quel `$`, passe par `run` ou `then` de `ShellPromise.prototype` (source de Bun 1.4.3) :
+ * `await`, `text()`, `json()`… appellent `then`. Les deux sont remplacés, et tout lancement est noté
+ * puis refusé, sans la commande, que la promesse garde pour elle (mesuré sous Linux).
+ */
+const shellPromise = (
+  Bun.$ as unknown as { ShellPromise: { prototype: object } }
+).ShellPromise.prototype;
+for (const key of ["run", "then"]) {
+  const api = `Bun.$.ShellPromise.${key}`;
+  replace(shellPromise, key, () => {
+    note({ api, command: "" });
+    throw new EgressRefused(api, "");
+  });
+}
 for (const key of [
   "spawn",
   "spawnSync",
@@ -1165,9 +1244,14 @@ if (shadowRealm) {
  * changement défait entre deux relevés, ou fait juste avant que le processus soit tué, échappe au
  * relevé.
  */
-const PROXY_KEYS = new Set<string | symbol>(PROXY_VARIABLES);
+/*
+ * Le nom est comparé sans la casse : sous Windows, l'environnement n'en tient pas compte, et
+ * `process.env.Http_Proxy` y change `HTTP_PROXY` (relevé par la revue d'agent). Sous Linux, ce
+ * serait une autre variable : la refuser est de trop, sans effet.
+ */
+const PROXY_KEYS = new Set(PROXY_VARIABLES.map((name) => name.toLowerCase()));
 function refuseProxyWrite(key: string | symbol): void {
-  if (!PROXY_KEYS.has(key)) return;
+  if (typeof key !== "string" || !PROXY_KEYS.has(key.toLowerCase())) return;
   note({ api: `env.${String(key)}`, host: "" });
   throw new EgressRefused(`env.${String(key)}`, "");
 }

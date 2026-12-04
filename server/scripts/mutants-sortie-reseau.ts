@@ -121,18 +121,59 @@ const MUTANTS: Mutant[] = [
   // Les clients natifs de Bun.
   {
     name: "new Bun.SQL ne juge plus ses hôtes",
-    from: '      if (hosts) judgeAll("Bun.SQL", hosts);\n      return Reflect.construct(',
-    to: "      return Reflect.construct(",
-  },
-  {
-    name: "Bun.SQL sans new ne juge plus ses hôtes",
-    from: '      if (hosts) judgeAll("Bun.SQL", hosts);\n      return Reflect.apply(',
-    to: "      return Reflect.apply(",
+    from: "        judgeSql(args),\n        newTarget,",
+    to: "        args,\n        newTarget,",
   },
   {
     name: "new Bun.SQL passe ses arguments d'origine : le code natif relit l'hôte",
-    from: "        copies,\n        newTarget,",
-    to: "        args,\n        newTarget,",
+    from: "        judgeSql(args),\n        newTarget,",
+    to: "        (judgeSql(args), args),\n        newTarget,",
+  },
+  {
+    name: "Bun.SQL sans new ne juge plus ses hôtes",
+    from: "Reflect.apply(target, self, judgeSql(args)),",
+    to: "Reflect.apply(target, self, args),",
+  },
+  {
+    name: "Bun.SQL sans new passe ses arguments d'origine : le code natif relit l'hôte",
+    from: "Reflect.apply(target, self, judgeSql(args)),",
+    to: "(judgeSql(args), Reflect.apply(target, self, args)),",
+  },
+  {
+    name: "Bun.SQL passe une URL telle quelle : Bun lit son hostname redéfini",
+    from: "    if (argument instanceof URL) return readOnce(argument);",
+    to: "    if (argument instanceof URL) return argument;",
+  },
+  {
+    name: "Bun.SQL lit une URL par son hostname, que Bun relit",
+    from: "  if (value instanceof URL) return new URL(URL.prototype.toString.call(value));",
+    to: "  if (value instanceof URL) return value;",
+  },
+  {
+    name: "Bun.SQL passe une adresse objet telle quelle : Bun la relit par String()",
+    from: '  return value !== null && typeof value === "object" ? String(value) : value;',
+    to: "  return value;",
+  },
+  {
+    name: "Bun.SQL lit une adresse sans protocole sans la préfixer : son hôte est perdu",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    from: '    return new URL(text.includes("://") ? text : `postgres://${text}`).hostname;',
+    to: "    return new URL(text).hostname;",
+  },
+  {
+    name: "Bun.SQL ne juge plus le filename des options",
+    from: "  const hosts = [given, options.url, options.filename]",
+    to: "  const hosts = [given, options.url]",
+  },
+  {
+    name: "Bun.SQL ne voit pas que filename passe avant l'url",
+    from: "  if (!adapter && options.filename) address = options.filename;\n  else if (options.url)",
+    to: "  if (options.url)",
+  },
+  {
+    name: "Bun.SQL ne voit pas que l'url des options passe avant l'adresse donnée",
+    from: "  else if (options.url) address = options.url;\n",
+    to: "",
   },
   {
     name: "Bun.SQL oublie les variables d'environnement",
@@ -140,14 +181,49 @@ const MUTANTS: Mutant[] = [
     to: "",
   },
   {
-    name: "Bun.SQL refuse aussi SQLite",
-    from: '    options.adapter === "sqlite" ||\n    (address !== undefined && /^(:memory:|sqlite:|file:)/i.test(address))',
-    to: "    false",
+    name: "Bun.SQL oublie les variables d'un hôte seul",
+    from: "  for (const name of SQL_HOST_VARIABLES) {\n",
+    to: "  for (const name of [] as string[]) {\n",
+  },
+  {
+    name: "Bun.SQL oublie MARIADB_URL",
+    from: '  "MARIADB_URL",\n',
+    to: "",
+  },
+  {
+    name: "Bun.SQL oublie DATABASEURL",
+    from: '  "DATABASEURL",\n',
+    to: "",
+  },
+  {
+    name: "Bun.SQL oublie MYSQL_HOST",
+    from: '  "MYSQL_HOST",\n',
+    to: "",
+  },
+  {
+    name: "Bun.SQL refuse aussi SQLite par son adaptateur",
+    from: '  if (adapter === "sqlite") return null;\n',
+    to: "",
+  },
+  {
+    name: "Bun.SQL refuse aussi SQLite par son adresse",
+    from: "  if (!adapter && address !== undefined && definitelySqlite(address)) {",
+    to: "  if (false) {",
   },
   {
     name: "Bun.sql ne juge plus les variables d'environnement",
     from: "  apply(target, self, args) {\n    judgeDefaultSql();\n",
     to: "  apply(target, self, args) {\n",
+  },
+  {
+    name: "les méthodes de Bun.sql (unsafe…) ne jugent plus les variables",
+    from: "    return (...args: unknown[]) => {\n      judgeDefaultSql();\n",
+    to: "    return (...args: unknown[]) => {\n",
+  },
+  {
+    name: "Bun.postgres reste l'instance d'origine",
+    from: 'replace(Bun, "postgres", guardedSql);\n',
+    to: "",
   },
   {
     name: "Bun.S3Client se crée",
@@ -202,6 +278,16 @@ const MUTANTS: Mutant[] = [
     to: "    return launched as never;\n  };\n  return new Proxy(original, {\n    apply: (_target, self, args) => (refuse(args), Reflect.apply(original as Callable, self, args)),",
   },
   {
+    name: "un Bun.$.Shell se lance par run",
+    from: 'for (const key of ["run", "then"]) {',
+    to: 'for (const key of ["then"]) {',
+  },
+  {
+    name: "un Bun.$.Shell se lance par then (await, text…)",
+    from: 'for (const key of ["run", "then"]) {',
+    to: 'for (const key of ["run"]) {',
+  },
+  {
     name: "process.env accepte l'écriture d'une variable de proxy",
     from: "  set(target, key, value) {\n    refuseProxyWrite(key);\n",
     to: "  set(target, key, value) {\n",
@@ -215,6 +301,11 @@ const MUTANTS: Mutant[] = [
     name: "process.env accepte la redéfinition d'une variable de proxy",
     from: "  defineProperty(target, key, descriptor) {\n    refuseProxyWrite(key);\n",
     to: "  defineProperty(target, key, descriptor) {\n",
+  },
+  {
+    name: "process.env compare la casse : Http_Proxy passe (sous Windows, c'est HTTP_PROXY)",
+    from: '  if (typeof key !== "string" || !PROXY_KEYS.has(key.toLowerCase())) return;',
+    to: '  if (typeof key !== "string" || !PROXY_VARIABLES.includes(key)) return;',
   },
   {
     name: "le relevé de sortie ne note plus un changement par Bun.env",
