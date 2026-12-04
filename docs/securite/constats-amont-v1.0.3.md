@@ -28,7 +28,7 @@ Les liens de code pointent vers le tag `v1.0.3`, lu le 2026-12-04.
 |---|---|---|---|---|
 | 1 | Un membre partage avec tous un collègue IA dont l'agent est sur son propre serveur | Haute | 1. Séparation | Corrigé par #57 (issue #42) |
 | 2 | Le retour de connexion OAuth (Notion, Google Drive) n'est pas lié au navigateur qui l'a commencé | Haute | 2. OAuth | Corrigé par #27 |
-| 3 | Une injection dans un mail ou une page peut faire sortir des données par une lecture web, sans carte | Haute | 3. Validation | Ouvert, issue #48 |
+| 3 | Une injection dans un mail ou une page peut faire sortir des données par une lecture web, sans carte | Haute | 3. Validation | Corrigé en partie, issue #48 |
 | 4 | Jetons du poste et du superviseur publiés par défaut dans `docker-compose.yml` et `start.sh` | Moyenne | 5. Déploiement | Ouvert |
 | 5 | Le jeton du poste reste dans l'environnement du processus, lisible par une commande | Moyenne | 3. Validation | Ouvert |
 | 6 | Réseau du poste ouvert par défaut : réseau interne et services voisins joignables | Moyenne | 2. SSRF | Ouvert |
@@ -117,6 +117,25 @@ les modèles visés n'ont pas été testés contre ce cas (À vérifier).
   la recherche passe par SearXNG (recherche, pas lecture d'une adresse au choix).
 - Politique réseau du poste en `allowlist_only` pour les collègues IA qui lisent le mail (voir 6).
 - Un banc d'essais d'injection par collègue IA (mail et page qui demandent d'agir pour un tiers).
+
+**Dans Escouade.** Corrigé en partie par l'issue #48 (`server/src/approvals/outside-content.ts`) :
+après un contenu tiers, une action qui porte une adresse vers un site pas encore réellement lu dans
+la conversation, dont l'adresse porte plus de 64 caractères de requête et de fragment, ou dont l'hôte
+est ambigu, demande une carte fermée aux réponses permanentes ; une commande qui appelle un programme
+ou une bibliothèque réseau aussi. Cela couvre la navigation du poste (y compris celle que le
+navigateur envoie tout droit), les liens suivis, les outils d'application quels que soient leur nom et
+leur effet déclaré, les envois qui portent un lien, les commandes du poste et de l'ordinateur de la
+personne, les sous-agents, les travaux transmis par un autre collègue IA et les tours de groupe qui
+citent les autres participants. Les mots d'un message n'ouvrent aucun site. Tests :
+`server/tests/outside-content-web-read.test.ts`. Mutants : `server/scripts/mutants-lecture-web.ts`.
+Vérifié dans le code de la branche le 2026-12-04. Reste ouvert : des données dans le chemin, dans une
+requête courte ou dans le corps d'une requête vers un site déjà ouvert ; une redirection depuis un
+site déjà ouvert ; une commande qui joint le réseau sans programme reconnu, nom déguisé, script écrit
+puis lancé ou programme hors de la liste (politique réseau, constat 6 ; sur l'ordinateur de la
+personne, le seul réglage des commandes) ; une adresse de courriel sous un argument `address` ; la
+saisie dans un formulaire de page ; la mémoire personnelle et les lectures sur son ordinateur, non
+comptées comme contenu tiers (un fichier joint à un message, lui, compte) ; un appel d'outil sans sa
+conversation ; le banc d'essais d'injection.
 
 ## 4. Jetons publiés par défaut — Moyenne
 

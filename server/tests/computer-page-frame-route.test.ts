@@ -6,6 +6,7 @@ import type { ComputerGateway } from "../src/computer/gateway";
 import type { PageFrameStore } from "../src/computer/page-frames";
 import type { PolicyStore } from "../src/computer/policy-store";
 import { createComputerRoutes } from "../src/computer/routes";
+import { navigationConversation } from "./support/navigation-conversation";
 
 /**
  * The frame is taken where the navigation happens.
@@ -110,7 +111,16 @@ function navigate(
   return routes.request("http://openbot.test/bot-9/navigate", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ url, ...(toolCallId ? { toolCallId } : {}) }),
+    body: JSON.stringify({
+      url,
+      // Ce que le navigateur joint à une navigation du collègue IA : sans elle, la route la renvoie.
+      ...(toolCallId
+        ? {
+            toolCallId,
+            conversation: navigationConversation(url, toolCallId),
+          }
+        : {}),
+    }),
   });
 }
 

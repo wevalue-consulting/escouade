@@ -1,4 +1,7 @@
-import "./bot-route-default-agent.fixture";
+import {
+  botChatAgent,
+  provideBotChatAgent,
+} from "./bot-route-default-agent.fixture";
 
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -19,12 +22,15 @@ import {
   within,
 } from "@testing-library/react";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { frontendApprovalSnapshot } from "@/lib/copilot/approval-context";
 import { Route as BotRoute } from "@/routes/_authed/_app/bot";
 
 let originalRect: typeof HTMLElement.prototype.getBoundingClientRect;
 beforeAll(() => {
   GlobalRegistrator.register();
   originalRect = HTMLElement.prototype.getBoundingClientRect;
+  // The Bot's shared agent, for this file only: the files that follow get the real `useAgent`.
+  provideBotChatAgent(true);
 });
 
 const originalFetch = global.fetch;
@@ -35,7 +41,10 @@ afterEach(() => {
   HTMLElement.prototype.getBoundingClientRect = originalRect;
 });
 
-afterAll(() => GlobalRegistrator.unregister());
+afterAll(() => {
+  provideBotChatAgent(false);
+  GlobalRegistrator.unregister();
+});
 
 function agent(
   overrides: Partial<AgentProfile> & { id: string },
@@ -162,6 +171,49 @@ const PICKED_HARNESS = agent({
   id: "picked-harness",
   name: "LangGraph",
   title: "LangGraph",
+});
+
+test("/bot observes its Bot's runs, so a navigation the Bot asks for carries its conversation", async () => {
+  type SnapshotContext = Parameters<typeof frontendApprovalSnapshot>[0];
+  const call = {
+    agent: botChatAgent,
+    toolCall: {
+      id: "call-nav",
+      type: "function",
+      function: {
+        name: "computer_navigate",
+        arguments: JSON.stringify({ url: "https://example.com" }),
+      },
+    },
+  } as unknown as SnapshotContext;
+  const view = renderBot(
+    queryClientWithAgents([GENERAL_ASSISTANT]),
+    "/bot?agent=general-assistant",
+  );
+  await view.findByTestId("copilot-chat");
+  await waitFor(() => expect(botChatAgent.subscribers.length).toBe(1));
+  for (const subscriber of botChatAgent.subscribers)
+    subscriber.onRunInitialized?.({
+      input: {
+        threadId: botChatAgent.threadId,
+        runId: "run-1",
+        context: [],
+        forwardedProps: {},
+      },
+      messages: [],
+    });
+  // What `conversationOf` in `computer-tools.tsx` joins to the navigation.
+  expect(frontendApprovalSnapshot(call)).toMatchObject({
+    threadId: "thread-bot",
+    runId: "run-1",
+    toolCallId: "call-nav",
+    toolName: "computer_navigate",
+    args: { url: "https://example.com" },
+  });
+  // Leaving the screen with no turn in flight lets the agent go.
+  view.unmount();
+  expect(botChatAgent.subscribers.length).toBe(0);
+  expect(() => frontendApprovalSnapshot(call)).toThrow();
 });
 
 test("/bot defaults to the picked harness when this setup selected one", async () => {

@@ -116,6 +116,14 @@ réponse.
 Pour un mot de passe à saisir sur un site, le collègue IA ne le fait jamais à votre place : la carte
 vous propose **Je l'ai fait moi-même** ou **Ne pas le faire**.
 
+Après avoir lu un courriel, une page ou un fichier reçu, le collègue IA vous demande aussi avant
+d'ouvrir un site qu'il n'a pas encore ouvert dans la conversation, ou une adresse à rallonge, avant
+d'envoyer un lien vers un tel site, et avant de lancer une commande qui joint le réseau : un message
+piégé peut lui faire glisser ce qu'il a lu dans une adresse. La carte dit pourquoi, et nomme chaque
+site que l'action ouvrirait ; seuls **Autoriser une fois** et **Refuser** sont proposés. Un site que
+vous lui donnez vous-même demande
+aussi, une fois : une fois ouvert, la suite de la lecture sur ce site ne redemande pas.
+
 ## Reprendre la main
 
 **Disponible.** Si le collègue IA bute sur une page de connexion ou une double authentification, il

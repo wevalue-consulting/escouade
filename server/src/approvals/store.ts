@@ -186,9 +186,11 @@ export function createApprovalStore(database: Database): ApprovalStore {
           (decision === "allow_always" || decision === "allow_conversation") &&
           !offersStandingRule(request.action)
         )
+          // Escouade : une carte fermée vient d'un réglage de l'administrateur, d'une action qui demande à
+          // chaque fois ou de la lecture web après un contenu tiers. La phrase ne nomme donc pas l'administrateur.
           throw new ApprovalRefusedError(
             request.action.policy?.closed
-              ? "Your admin set this to ask every time. Allow it once, or deny it."
+              ? "This action is set to ask every time. Allow it once, or deny it."
               : "Tasks started from a check-in ask before every change. Allow this once, or deny it.",
           );
         // The kind the card was for, so the answer reaches later actions of that kind and no other.

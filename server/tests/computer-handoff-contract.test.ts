@@ -9,6 +9,7 @@ import { createComputerGateway } from "../src/computer/gateway";
 import type { PolicyStore } from "../src/computer/policy-store";
 import type { ComputerProvider } from "../src/computer/provider";
 import { createComputerRoutes } from "../src/computer/routes";
+import { navigationConversation } from "./support/navigation-conversation";
 
 const state: ComputerControlState = {
   holder: "bot",
@@ -166,6 +167,7 @@ test("navigation carries tool identity and challenge; read and snapshot preserve
   const navigation = await post("/navigate", {
     url: "https://example.com",
     toolCallId: "call-1",
+    conversation: navigationConversation("https://example.com", "call-1"),
   });
   expect((await navigation.json()).challenge).toEqual(challenge);
   const sent = requests.find((r) => r.path === "/navigate");

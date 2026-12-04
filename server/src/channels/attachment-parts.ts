@@ -11,6 +11,7 @@ import {
   type PdfRefusal,
   pdfCutNote,
 } from "../documents/pdf-text";
+import { ATTACHED_FILE } from "../approvals/outside-content";
 import { markUntrusted } from "../untrusted-content";
 import { cachedPdfText, pdfTextFor } from "./pdf-attachments";
 import { oneLine } from "./text";
@@ -523,7 +524,8 @@ async function resolvePart(
     const text = extractDocumentText(attachment.bytes);
     return {
       type: "text",
-      text: `Attached file "${attachment.name}":\n\n${text}`,
+      // L'en-tête par lequel la règle de la lecture web reconnaît un fichier joint (`outside-content.ts`).
+      text: `${ATTACHED_FILE}"${attachment.name}":\n\n${text}`,
     };
   }
 

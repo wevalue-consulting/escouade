@@ -3,6 +3,7 @@ import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { BotAccessCheck } from "../agents/profile-policy";
+import { directNavigationNeedsConversation } from "../approvals/outside-content";
 import { ApprovalNeedsConversationError } from "../approvals/types";
 import { type AuditReader, type AuditStore, recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
@@ -335,6 +336,7 @@ export function createComputerRoutes(
     const body = (await context.req.json().catch(() => null)) as {
       url?: unknown;
       toolCallId?: unknown;
+      conversation?: unknown;
     } | null;
     if (typeof body?.url !== "string" || !body.url.trim()) {
       return context.json({ error: "A web address is required." }, 400);
@@ -348,6 +350,23 @@ export function createComputerRoutes(
 
     try {
       const seat = await seatOf(context);
+      /*
+       * Une navigation demandée par le collègue IA, que le navigateur envoie tout droit au poste. La
+       * règle des lectures après un contenu tiers a besoin de la conversation, que le navigateur joint
+       * (`approvals/outside-content.ts`). Sans elle, ou quand la règle demanderait, l'appel repasse par
+       * la route des validations, qui pose la question et l'inscrit au registre.
+       */
+      if (
+        toolCallId &&
+        directNavigationNeedsConversation({
+          actorId: context.var.actor.id,
+          botId: seat.botId,
+          url: body.url,
+          toolCallId,
+          conversation: body.conversation,
+        })
+      )
+        throw new ApprovalNeedsConversationError();
       const result = await gateway.navigate(
         seat,
         {

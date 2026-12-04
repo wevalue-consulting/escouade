@@ -22,6 +22,7 @@ import {
   useActiveBotHolder,
   useBotOfCall,
 } from "./active-bot";
+import { frontendApprovalSnapshot } from "./approval-context";
 import { useFrontendTool } from "./approval-tools";
 import { type OfferRule, useOfferedTo } from "./bot-offer";
 import {
@@ -97,6 +98,23 @@ type ComputerOutcome = {
   url?: string;
   title?: string;
 };
+
+/**
+ * La conversation d'un appel, jointe à une navigation que le navigateur envoie tout droit au poste :
+ * le serveur y cherche un contenu tiers lu avant elle (règle des lectures web, issue #48). Rien sur
+ * une surface sans conversation observée : le serveur renvoie alors l'appel vers la route des
+ * validations.
+ */
+function conversationOf(context: ToolCallContext): unknown {
+  if (!context.agent || !context.toolCall) return undefined;
+  try {
+    return frontendApprovalSnapshot(
+      context as Parameters<typeof frontendApprovalSnapshot>[0],
+    );
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Read the SDK-render result string so the transcript can distinguish success, refusal, failure and
@@ -350,10 +368,17 @@ export function ComputerTools() {
     handler: async (
       { url }: { url: string },
       // Context is optional in the SDK.
-      { signal, toolCall, agent }: ToolCallContext = {},
+      context: ToolCallContext = {},
     ) => {
+      const { signal, toolCall, agent } = context;
       const computerId = botOf(agent);
-      const result = await runNavigation(computerId, url, toolCall?.id, signal);
+      const result = await runNavigation(
+        computerId,
+        url,
+        toolCall?.id,
+        signal,
+        conversationOf(context),
+      );
       if (result.ok) noteBrowsed(computerId);
       return result;
     },

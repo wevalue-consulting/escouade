@@ -202,6 +202,7 @@ export function createApprovalService(
     const outcome = await decideAction({
       candidate,
       messages: continuation?.messages,
+      ...(continuation?.initiator ? { initiator: continuation.initiator } : {}),
       team: teamRules,
       personal,
       conversation,

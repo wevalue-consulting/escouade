@@ -94,6 +94,29 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   Escouade. Au premier niveau, Docs crée le document en accès restreint. Docs vérifie chaque jeton auprès du fournisseur d'identité (introspection) et n'admet que
   le client d'Escouade (`OIDC_RS_ALLOWED_AUDIENCES`) : l'exploitant de Docs garde la main sur l'accès.
   Déconnecter Docs efface le jeton dans Escouade sans le révoquer chez le fournisseur d'identité.
+- **Lecture web après un contenu tiers** : une fois qu'une conversation a lu un courriel, une page ou
+  un fichier reçu, toute action qui porte une adresse vers un site pas encore réellement lu dans
+  cette conversation, ou une adresse qui porte plus de 64 caractères de chaîne de requête et de
+  fragment, ou une adresse ambiguë (identifiants, caractères inhabituels dans l'hôte), est soumise à
+  la personne à chaque fois, avec la même fermeture que l'invitation d'agenda. Une commande qui
+  appelle un programme ou une bibliothèque réseau l'est aussi, quelle que soit l'adresse. La décision
+  et sa raison sont inscrites au registre. Cela vaut pour la navigation du poste (y compris celle que
+  le navigateur envoie tout droit au poste), les liens suivis, les outils d'application quels que
+  soient leur nom et leur effet déclaré, les envois qui portent un lien, les commandes du poste et de
+  l'ordinateur de la personne, ainsi que pour un sous-agent, un collègue IA à qui le travail est
+  transmis, et un collègue IA d'un groupe qui lit ce qu'ont écrit les autres. Une adresse qui n'a pas
+  la forme d'un hôte ordinaire est soumise, pas ignorée, et la carte nomme chaque site que
+  l'autorisation ouvrirait. Les mots d'un message n'ouvrent aucun site. **Reste ouvert** : des
+  données glissées dans le chemin, dans une requête courte ou dans le corps d'une requête vers un
+  site déjà ouvert ; une redirection depuis un site déjà ouvert ; une commande qui joint le réseau
+  sans programme reconnu (nom déguisé, script écrit puis lancé, programme hors de la liste), que
+  retient seule la politique réseau du poste en `allowlist_only`, ou, sur l'ordinateur de la
+  personne, le réglage des commandes qui demande avant chacune ; une adresse de courriel sous un
+  argument `address`, prise pour un destinataire ; la saisie dans un formulaire de page ; la mémoire
+  personnelle et les lectures sur son ordinateur, non comptées comme contenu tiers ; un appel d'outil
+  qui arrive sans sa conversation (collègue IA externe). Un fichier joint à un message, image
+  comprise, compte comme contenu tiers. Détail :
+  [Validations](../approvals.md#lire-le-web-après-un-contenu-tiers).
 - **Tâches programmées et responsabilités** : une routine agit avec les accès de la personne qui l'a
   créée, y compris en son absence. Le registre distingue ces actions (`initiator.kind`), et une règle
   peut les restreindre, par exemple `initiator.kind == "routine" && intent == "write_tool"`. Cela vaut
@@ -288,6 +311,5 @@ et sort en erreur si l'un d'eux survit.
 - Dossier d'homologation type, réseau fermé par défaut.
 - Correctifs issus de la [revue de l'amont v1.0.3](../securite/constats-amont-v1.0.3.md) : jetons
   Compose publiés par défaut, jeton du poste lisible par une commande, réseau des postes ouvert aux
-  adresses privées, carte de validation avant une lecture web qui suit un contenu tiers, revue des
-  collègues IA partagés. La [veille de l'amont](../securite/amont-apres-v1.0.3.md) dit ce qu'il faut
+  adresses privées, revue des collègues IA partagés. La [veille de l'amont](../securite/amont-apres-v1.0.3.md) dit ce qu'il faut
   reprendre des versions publiées depuis.
