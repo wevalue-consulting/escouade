@@ -131,6 +131,9 @@ test("on a phone, Back sits in the top bar and the button is pinned below the st
   }
   // One way on: no second button beside it.
   expect(footerButtons(view)).toHaveLength(1);
+  // Full width and round on a phone, easy to reach with a thumb.
+  for (const shape of ["h-[52px]", "w-full", "rounded-full"])
+    expect(primary(view).className).toContain(shape);
 });
 
 test("the step's words and its picture sit in their own panes, words first", () => {

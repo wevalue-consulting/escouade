@@ -8,8 +8,8 @@ passe.
 
 À la première connexion, l'écran **Bienvenue dans Escouade** vous accueille : son interrupteur
 **Vigilance renforcée** fait demander votre accord avant chaque modification. Si votre nom n'est pas
-déjà connu (ProConnect le fournit d'ordinaire), un second écran vous le demande. Ces écrans ne
-chargent rien venu d'ailleurs qu'Escouade.
+déjà connu (ProConnect le fournit d'ordinaire), un second écran vous le demande. Les étapes de
+l'accueil ne chargent rien hors d'Escouade.
 
 ## Installer Escouade comme une application
 

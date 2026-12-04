@@ -45,8 +45,9 @@ const PRODUCT = appConfig.brand.productName;
  *
  * Escouade : l'étape « Réserver une démonstration » de l'amont (OpenBot for Business, calendrier
  * Calendly intégré) est retirée (#25). Aucune étape ne charge de ressource hors du déploiement. Le
- * test porte sur la route de l'accueil seule : l'enveloppe commune aux pages connectées (`_authed`,
- * avec CopilotKit) est remplacée par un `Outlet`.
+ * test porte sur la route de l'accueil seule : l'enveloppe de l'application (`index.html`, la route
+ * racine `__root.tsx` et `_authed.tsx`, avec le fournisseur CopilotKit) n'est pas rendue, chacune
+ * des deux routes étant remplacée par un `Outlet`.
  */
 
 // Un cadre ne charge jamais son adresse : même si une régression en remettait un, aucun test ne sortirait.
@@ -168,7 +169,8 @@ beforeEach(() => {
         /*
          * La route ne le demande plus. Il répond comme pour une personne qui essaie Escouade seule
          * (mode mono-utilisateur), la seule à qui l'amont montrait l'étape retirée (#25) : si une
-         * étape soumise à cette réponse revenait, chaque test de ce fichier la verrait.
+         * étape réservée à ce public revenait, chaque test de ce fichier la verrait. Les tests du
+         * nombre et de la liste des étapes restent la preuve principale.
          */
         return Response.json({ localEvaluation: true });
       if (path.startsWith("/api/agents"))
@@ -803,7 +805,8 @@ test("a completion that fails on the last step says so, stays, and can be presse
  * tiers (Calendly) et renvoyait vers la page commerciale de l'éditeur d'origine. Les étapes de
  * l'accueil ne chargent plus de ressource venue d'ailleurs : ni dans ce qu'elles dessinent, ni dans
  * ce qu'elles demandent au réseau par `fetch`, ni dans le code de l'app qu'elles importent.
- * L'enveloppe `_authed`, commune à toutes les pages connectées, n'est pas rendue ici.
+ * L'enveloppe de l'application (`index.html`, `__root.tsx`, `_authed.tsx`), commune à toutes les
+ * pages, n'est pas rendue ici.
  */
 
 test("no step of onboarding loads anything from outside the deployment", async () => {
