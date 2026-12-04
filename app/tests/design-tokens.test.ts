@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { Glob } from "bun";
 
 /*
  * The default look is theme.css's own shadcn tokens, so a customer changes it in one place. Light
@@ -228,6 +230,32 @@ describe("default look tokens", () => {
     expect(theme).toMatch(
       /@supports not \(scrollbar-color: auto\) \{\s*::-webkit-scrollbar \{/,
     );
+  });
+
+  /*
+   * Aucun composant ne masque ni n'amincit sa barre de défilement (`no-scrollbar`, `scrollbar-thin`,
+   * `scrollbar-width: none`). Une seule exception, que le guide admet quand un autre moyen accessible
+   * de défiler existe : le rail des échanges, qui suit la conversation (voir transcript-rail.tsx).
+   */
+  test("aucun composant ne masque ni n'amincit sa barre de défilement", () => {
+    const source = new URL("../src/", import.meta.url);
+    const found: string[] = [];
+    for (const file of new Glob("**/*.{ts,tsx,css}").scanSync(
+      fileURLToPath(source),
+    )) {
+      const text = readFileSync(
+        new URL(file.replaceAll("\\", "/"), source),
+        "utf8",
+      );
+      for (const match of text.matchAll(
+        /no-scrollbar|scrollbar-(thin|none)|scrollbar-width:\s*(thin|none)/g,
+      )) {
+        found.push(`${file.replaceAll("\\", "/")} ${match[0]}`);
+      }
+    }
+    expect(found).toEqual([
+      "components/channels/transcript-rail.tsx scrollbar-width:none",
+    ]);
   });
 
   // Les survols des boutons et des bulles sont ceux dont le contraste est vérifié ci-dessus.
