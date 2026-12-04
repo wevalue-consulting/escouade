@@ -66,6 +66,11 @@ export type ActivityItem = {
   kind: ActivityKind;
   title: string;
   detail: string | null;
+  /**
+   * Escouade : le même détail en français, quand le serveur l'écrit avec des mots qu'il est seul à
+   * savoir dire (la fréquence d'une tâche programmée). Absent ailleurs : l'interface traduit.
+   */
+  detailFr?: string;
   /** A short state a person reads: running, waiting for you, queued, succeeded, failed… */
   status: string;
   /** When it started, is due, or ended, depending on the section. ISO-8601. */
@@ -225,6 +230,7 @@ export function createActivityStore(database: Database) {
             title: routine.title || routine.instruction || "Routine",
             // In words, by the helper the Routines page uses, so the two screens say it the same way.
             detail: `${describeCron(routine.cron)} (${routine.timezone})`,
+            detailFr: `${describeCron(routine.cron, "fr")} (${routine.timezone})`,
             status: "scheduled",
             at: iso(routine.nextRunAt),
             channelId: routine.channelId,
@@ -329,11 +335,30 @@ export function createActivityStore(database: Database) {
             : []),
           ...(wakesOn.length ? [`Wakes on ${wakesOn.join(", ")}`] : []),
         ];
+        // Escouade : les mêmes départs en français, dans le même ordre.
+        const startsFr = [
+          ...(runBy.length
+            ? [
+                `${runBy
+                  .map(
+                    (routine) =>
+                      `${describeCron(routine.cron, "fr")} (${routine.timezone})`,
+                  )
+                  .join(
+                    " ; ",
+                  )}, par ${runBy.length === 1 ? "sa tâche programmée" : "ses tâches programmées"}`,
+              ]
+            : []),
+          ...(wakesOn.length ? [`Se réveille sur ${wakesOn.join(", ")}`] : []),
+        ];
         (starts.length ? activity.scheduled : activity.onDemand).push({
           id: `responsibility:${goal.id}`,
           kind: "responsibility",
           title: goal.title,
           detail: starts.length ? starts.join(" · ") : "Runs when asked",
+          detailFr: startsFr.length
+            ? startsFr.join(" · ")
+            : "S'exécute à la demande",
           status: "active",
           at: iso(runBy[0]?.nextRunAt ?? goal.updatedAt),
           channelId: goal.channelId,

@@ -1,5 +1,4 @@
 import { CopilotKitContext } from "@copilotkit/react-core/v2/context";
-import { outcomeForPerson } from "@openbot/shared/approval-outcomes";
 import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
@@ -42,6 +41,7 @@ import {
   folderStepSubject,
 } from "@/lib/folders/folder-steps";
 import { plural, t } from "@/lib/i18n";
+import { outcomeForPerson } from "@/lib/i18n/server-words";
 import { markdownComponents, markdownPlugins } from "@/lib/markdown";
 import {
   RESEARCH_RESULTS_LABELS,

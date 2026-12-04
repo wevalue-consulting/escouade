@@ -238,3 +238,31 @@ describe("describeCron", () => {
     expect(describeCron("not a cron expression")).toBe("not a cron expression");
   });
 });
+
+/*
+ * Escouade (#37) : la page Tâches programmées et l'activité d'un collègue IA disent la fréquence en
+ * français. Chaque forme reconnue a sa phrase française ; l'expression brute reste telle quelle.
+ */
+describe("describeCron en français", () => {
+  test.each([
+    ["*/20 * * * *", "Toutes les 20 minutes"],
+    ["0,30 9 * * *", "Tous les jours à 09:00 et 09:30"],
+    ["0 * * * *", "Toutes les heures"],
+    ["15 * * * *", "Toutes les heures, à la minute 15"],
+    ["0 10 * * *", "Tous les jours à 10:00"],
+    ["0 9 * * 1-5", "Tous les jours ouvrés à 09:00"],
+    ["0 9 * * 3", "Tous les mercredis à 09:00"],
+    ["0 9 * * 1,4", "Tous les lundis et jeudis à 09:00"],
+    ["0 9 * * 7", "Tous les dimanches à 09:00"],
+    ["0 8 1 * *", "Le 1er de chaque mois à 08:00"],
+    ["0 8 15 * *", "Le 15 de chaque mois à 08:00"],
+    ["0 9 * 1 1", "0 9 * 1 1"],
+  ])("%s", (cron, french) => {
+    expect(describeCron(cron, "fr")).toBe(french);
+  });
+
+  test("l'anglais reste celui d'origine", () => {
+    expect(describeCron("0 10 * * *")).toBe("Every day at 10:00");
+    expect(describeCron("0 10 * * *", "en")).toBe("Every day at 10:00");
+  });
+});

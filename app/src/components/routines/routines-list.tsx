@@ -48,6 +48,7 @@ import {
   type RoutineRecord,
   type RoutineRunRecord,
   routineRunsQueryOptions,
+  routineSchedule,
   routinesQueryOptions,
 } from "@/lib/routines/queries";
 import { cn } from "@/lib/utils";
@@ -362,12 +363,12 @@ export function RoutinesList({
                       <>
                         <ItemTitle>{routine.title}</ItemTitle>
                         <p className="text-muted-foreground text-xs">
-                          {routine.schedule} · {routine.timezone}
+                          {routineSchedule(routine)} · {routine.timezone}
                         </p>
                       </>
                     ) : (
                       <ItemTitle>
-                        {routine.schedule}
+                        {routineSchedule(routine)}
                         <span className="font-normal text-muted-foreground text-xs">
                           {routine.timezone}
                         </span>
@@ -384,7 +385,7 @@ export function RoutinesList({
                      */}
                     <Switch
                       aria-label={t(
-                        `Activer la tâche programmée ${routine.schedule}`,
+                        `Activer la tâche programmée ${routineSchedule(routine)}`,
                         `Enable the routine scheduled ${routine.schedule}`,
                       )}
                       checked={routine.enabled}
@@ -488,7 +489,7 @@ export function RoutinesList({
                        */}
                       <Button
                         aria-label={t(
-                          `Lancer maintenant la tâche programmée ${routine.schedule}`,
+                          `Lancer maintenant la tâche programmée ${routineSchedule(routine)}`,
                           `Run the routine scheduled ${routine.schedule} now`,
                         )}
                         disabled={
@@ -521,7 +522,7 @@ export function RoutinesList({
                       <Button
                         aria-expanded={historyId === routine.id}
                         aria-label={t(
-                          `Historique des exécutions de la tâche programmée ${routine.schedule}`,
+                          `Historique des exécutions de la tâche programmée ${routineSchedule(routine)}`,
                           `Run history for the routine scheduled ${routine.schedule}`,
                         )}
                         onClick={() =>
@@ -538,7 +539,7 @@ export function RoutinesList({
                       </Button>
                       <Button
                         aria-label={t(
-                          `Supprimer la tâche programmée ${routine.schedule}`,
+                          `Supprimer la tâche programmée ${routineSchedule(routine)}`,
                           `Delete the routine scheduled ${routine.schedule}`,
                         )}
                         onClick={() => {
@@ -584,7 +585,7 @@ export function RoutinesList({
           <DialogHeader>
             <DialogTitle>
               {t(
-                `Supprimer « ${confirming?.schedule} » ?`,
+                `Supprimer « ${confirming ? routineSchedule(confirming) : ""} » ?`,
                 `Delete "${confirming?.schedule}"?`,
               )}
             </DialogTitle>

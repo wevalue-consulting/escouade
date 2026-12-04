@@ -15,6 +15,12 @@
  * defeated by a broader rule that grants it, or a company cannot reason about what it has forbidden.
  */
 import { evaluate, parse } from "cel-js";
+import {
+  POLICY_CONTROLS_UNCHECKED,
+  POLICY_NO_RULE_PERMITS,
+  POLICY_PERMITTED,
+  policyRefusal,
+} from "@openbot/shared/policy-refusal";
 import type { AuditInitiator, AuditInitiatorKind } from "../audit";
 
 export type PolicyMode = "dry-run" | "enforce";
@@ -345,8 +351,7 @@ function enterpriseDecision(context: PolicyContext): PolicyDecision | null {
       matched: "enterprise:unavailable",
       source: "deny",
       forward: false,
-      reason:
-        "This deployment's enterprise controls could not be checked, so the action was refused.",
+      reason: POLICY_CONTROLS_UNCHECKED,
     };
   }
 }
@@ -401,7 +406,7 @@ export function evaluateBoundaryRules(
         ...nameOf(policy, expression),
         source: "allow",
         forward: true,
-        reason: "Permitted by policy.",
+        reason: POLICY_PERMITTED,
       };
     }
   }
@@ -412,9 +417,7 @@ export function evaluateBoundaryRules(
     matched: null,
     source: "default",
     forward: mode === "dry-run",
-    reason:
-      "No rule in this deployment's policy permits that action, so it was refused. " +
-      "An administrator can add one.",
+    reason: POLICY_NO_RULE_PERMITS,
   };
 }
 
@@ -443,9 +446,9 @@ function describeRefusal(context: PolicyContext, expression: string): string {
   // A command is described by the command. Falling through to the page branch below would produce
   // "a run_command action on " with an empty host, because a shell call has no page.
   if (context.command) {
-    return (
-      `This deployment's policy does not allow that: the command \`${context.command}\` ` +
-      `is blocked by the rule \`${expression}\`.`
+    return policyRefusal(
+      { kind: "command", command: context.command },
+      expression,
     );
   }
 
@@ -455,25 +458,25 @@ function describeRefusal(context: PolicyContext, expression: string): string {
   // refused read ":  on  is blocked" — two empty strings where the element and page belonged. A real
   // tool call always names its server and its tool, so those are what the branch keys on.
   if (context.mcp?.server || context.mcp?.tool) {
-    return (
-      `This deployment's policy does not allow that: ${context.mcp.tool} on ` +
-      `${context.mcp.server} is blocked by the rule \`${expression}\`.`
+    return policyRefusal(
+      { kind: "tool", tool: context.mcp.tool, server: context.mcp.server },
+      expression,
     );
   }
   // A file refusal must not be phrased as happening "on <host>": the workspace has nothing to do with
   // whatever page the browser happens to be showing, and saying so sends somebody to the wrong place.
   if (context.file?.path) {
-    return (
-      `This deployment's policy does not allow that: the file ${context.file.path} ` +
-      `is blocked by the rule \`${expression}\`.`
-    );
+    return policyRefusal({ kind: "file", path: context.file.path }, expression);
   }
-  const what = context.element?.name
-    ? `“${context.element.name}”`
-    : `a ${context.tool.name.replace("computer_", "")} action`;
-  return (
-    `This deployment's policy does not allow that: ${what} on ${context.page.host} ` +
-    `is blocked by the rule \`${expression}\`.`
+  // Escouade : la phrase est écrite par `shared/policy-refusal.ts`, que l'interface relit en français.
+  return policyRefusal(
+    {
+      kind: "page",
+      host: context.page.host,
+      ...(context.element?.name ? { element: context.element.name } : {}),
+      action: context.tool.name.replace("computer_", ""),
+    },
+    expression,
   );
 }
 

@@ -1,3 +1,5 @@
+import { t } from "@/lib/i18n";
+import { serverWords } from "@/lib/i18n/server-words";
 /**
  * The one place the browser talks to the API server.
  *
@@ -93,7 +95,14 @@ export async function client<T>(
       .json()
       .then((body: { error?: string }) => body.error)
       .catch(() => undefined);
-    throw new Error(message ?? options.fallback ?? "That request failed.");
+    // Escouade : une phrase du serveur connue est montrée en français (`lib/i18n/server-words`).
+    throw new Error(
+      serverWords(
+        message ??
+          options.fallback ??
+          t("La requête a échoué.", "That request failed."),
+      ),
+    );
   }
 
   if (key === undefined) return response;
@@ -102,7 +111,9 @@ export async function client<T>(
   // a TypeError on property access. Malformed success is a failed request with the fallback.
   const body = (await response.json().catch(() => null)) as unknown;
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    throw new Error(options.fallback ?? "That request failed.");
+    throw new Error(
+      options.fallback ?? t("La requête a échoué.", "That request failed."),
+    );
   }
   return (body as Record<string, T>)[key];
 }

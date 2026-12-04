@@ -1,3 +1,5 @@
+import { policyRefusalForPerson } from "./policy-refusal";
+
 /**
  * What a Bot is told when a step it asked for was not carried out by it, and what the person sees
  * for the same step.
@@ -89,36 +91,123 @@ export function notCarriedOut(reason: string): string {
   return `Not done: this action could not be carried out (${reason.slice(0, 300)}). Check whether it happened before asking the person again.`;
 }
 
-const FOR_PERSON = new Map<string, string>([
-  [DECLINED_BY_PERSON, "You declined it."],
-  [ALREADY_WAITING, "It's already waiting for your answer."],
-  [WITHDRAWN_APPROVALS_OFF, "Withdrawn. You turned off asking before changes."],
-  [WITHDRAWN_RULE_ALLOWS, "Withdrawn. A rule you saved now allows it."],
-  [HANDLED_BY_PERSON, "You did it yourself."],
+/**
+ * Escouade : la langue dans laquelle une personne lit l'issue d'une étape. L'anglais reste celui
+ * d'origine, mot pour mot ; le français est celui de l'interface (`app/src/lib/i18n`). Le collègue
+ * IA, lui, reçoit toujours les phrases anglaises ci-dessus.
+ */
+export type OutcomeLanguage = "en" | "fr";
+
+const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
+  [DECLINED_BY_PERSON, { en: "You declined it.", fr: "Vous l'avez refusé." }],
+  [
+    ALREADY_WAITING,
+    {
+      en: "It's already waiting for your answer.",
+      fr: "Cette demande attend déjà votre réponse.",
+    },
+  ],
+  [
+    WITHDRAWN_APPROVALS_OFF,
+    {
+      en: "Withdrawn. You turned off asking before changes.",
+      fr: "Retiré. Vous avez désactivé la validation avant les modifications.",
+    },
+  ],
+  [
+    WITHDRAWN_RULE_ALLOWS,
+    {
+      en: "Withdrawn. A rule you saved now allows it.",
+      fr: "Retiré. Une règle que vous avez enregistrée l'autorise désormais.",
+    },
+  ],
+  [
+    HANDLED_BY_PERSON,
+    { en: "You did it yourself.", fr: "Vous l'avez fait vous-même." },
+  ],
   [
     NOT_RUN_WHILE_WAITING,
-    "Not done. The Bot stopped to wait for you on another step.",
+    {
+      en: "Not done. The Bot stopped to wait for you on another step.",
+      fr: "Non fait. Le collègue IA s'est arrêté pour attendre votre réponse sur une autre étape.",
+    },
   ],
-  [NOT_RUN_AFTER_FAILURE, "Not done. A step before it didn't work."],
+  [
+    NOT_RUN_AFTER_FAILURE,
+    {
+      en: "Not done. A step before it didn't work.",
+      fr: "Non fait. Une étape précédente n'a pas fonctionné.",
+    },
+  ],
   [
     OUTCOME_UNKNOWN,
-    "It started, but OpenBot can't tell whether it finished. It wasn't run again.",
+    {
+      en: "It started, but OpenBot can't tell whether it finished. It wasn't run again.",
+      fr: "L'action a commencé, mais Escouade ne sait pas si elle a abouti. Elle n'a pas été relancée.",
+    },
+  ],
+  [NOT_DONE, { en: NOT_DONE, fr: "Non fait." }],
+]);
+
+/**
+ * Escouade : les raisons connues d'un « Not done: <why> » ou « Not run: <why> », en français. Celles
+ * du contrôle juste avant l'exécution (`server/src/approvals/service.ts`) et celle d'une étape restée
+ * sans réponse (`NO_ANSWER_CAME`, `shared/bot-prompt.ts`). Une raison inconnue se lit « Non fait. ».
+ */
+const WHY_FR = new Map<string, string>([
+  [
+    "The rule that allowed this was removed before it ran.",
+    "la règle qui l'autorisait a été retirée avant l'exécution.",
+  ],
+  [
+    "The approved action or resolved target has changed.",
+    "l'action validée ou sa cible a changé entre-temps.",
+  ],
+  [
+    "no result came back, because the person did not answer this and the run it belonged to has ended.",
+    "aucun résultat n'est revenu : la personne n'a pas répondu et l'exécution est terminée.",
   ],
 ]);
+
+/** Escouade : la première phrase d'un « Not done: » ou « Not run: », en français. */
+function notDoneForPerson(first: string): string {
+  const run = first.startsWith("Not run:");
+  const label = run ? "Non exécuté" : "Non fait";
+  const why = first.slice(run ? "Not run:".length : "Not done:".length).trim();
+  const carried = why.match(
+    /^this action could not be carried out \(([\s\S]*)\)\.$/,
+  )?.[1];
+  if (carried !== undefined)
+    return `${label} : cette action n'a pas pu être menée à bien (${carried}).`;
+  const known = WHY_FR.get(why);
+  return known ? `${label} : ${known}` : `${label}.`;
+}
 
 /**
  * The sentence a person reads for a step the Bot did not carry out. A known sentence is replaced
  * whole. Any other "Not done: <why>." or "Not run: <why>." keeps its first sentence and loses what follows it, which is
  * the Bot's next step ("Ask the person again if it is still needed."). Anything else is a boundary
  * or the computer speaking, already written for a person, and is returned as it is.
+ *
+ * Escouade : en français (`language: "fr"`), un refus par la politique du déploiement est redit en
+ * français (`shared/policy-refusal.ts`), et un « Not done: » ou « Not run: » aussi, raison comprise
+ * quand elle est connue.
  */
-export function outcomeForPerson(text: string): string {
+export function outcomeForPerson(
+  text: string,
+  language: OutcomeLanguage = "en",
+): string {
   const known = FOR_PERSON.get(text.trim());
-  if (known) return known;
+  if (known) return known[language];
+  if (language === "fr") {
+    const policy = policyRefusalForPerson(text);
+    if (policy) return policy;
+  }
   if (!text.startsWith("Not done:") && !text.startsWith("Not run:"))
     return text;
   const end = firstSentenceEnd(text);
-  return end === -1 ? text : text.slice(0, end + 1);
+  const first = end === -1 ? text : text.slice(0, end + 1);
+  return language === "fr" ? notDoneForPerson(first) : first;
 }
 
 /**

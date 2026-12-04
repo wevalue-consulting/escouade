@@ -5,7 +5,6 @@ import {
   useRenderActivityMessage,
   useRenderToolCall,
 } from "@copilotkit/react-core/v2";
-import { outcomeForPerson } from "@openbot/shared/approval-outcomes";
 import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
@@ -86,6 +85,7 @@ import {
   folderStepSubject,
 } from "@/lib/folders/folder-steps";
 import { t } from "@/lib/i18n";
+import { outcomeForPerson } from "@/lib/i18n/server-words";
 import {
   markdownComponents,
   markdownPlugins,

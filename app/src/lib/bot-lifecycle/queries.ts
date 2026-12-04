@@ -57,6 +57,8 @@ export type ActivityItem = {
   kind: ActivityKind;
   title: string;
   detail: string | null;
+  /** Escouade : le détail en français, quand le serveur l'écrit (fréquence d'une tâche programmée). */
+  detailFr?: string;
   status: string;
   at: string;
   channelId: string | null;

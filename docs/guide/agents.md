@@ -132,8 +132,11 @@ organisation.
 
 ## Langue
 
-**Disponible.** L'interface est en français. **Paramètres**, section **Apparence**, ligne **Langue**,
-permet de passer en anglais.
+**Disponible.** L'interface est en français, y compris les étapes refusées ou non faites dans la
+conversation, les refus par une règle de votre administration, la fréquence des tâches programmées
+et l'activité d'un collègue IA. Restent en anglais pour l'instant : l'intitulé de certaines actions
+dans le registre d'audit et les messages d'erreur rares du serveur. **Paramètres**, section
+**Apparence**, ligne **Langue**, permet de passer en anglais.
 
 ## Ce que le collègue IA ne fait pas
 

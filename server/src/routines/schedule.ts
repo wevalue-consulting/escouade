@@ -214,6 +214,64 @@ function joinWords(words: string[]): string {
   return `${rest.join(", ")} and ${last}`;
 }
 
+/** Escouade : la langue d'une fréquence dite en mots. L'anglais reste celui d'origine. */
+export type ScheduleLanguage = "en" | "fr";
+
+const WEEKDAY_NAMES_FR = [
+  "dimanche",
+  "lundi",
+  "mardi",
+  "mercredi",
+  "jeudi",
+  "vendredi",
+  "samedi",
+];
+
+/** « A », « A et B », « A, B et C ». */
+function joinWordsFr(words: string[]): string {
+  if (words.length === 1) return words[0];
+  return `${words.slice(0, -1).join(", ")} et ${words[words.length - 1]}`;
+}
+
+/**
+ * Escouade : chaque forme que {@link describeCron} reconnaît, dans chaque langue. Le français suit
+ * le sélecteur de la page Tâches programmées (`app/src/lib/routines/form.ts`).
+ */
+const SCHEDULE_WORDS: Record<
+  ScheduleLanguage,
+  {
+    everyMinutes: (step: number) => string;
+    everyDayAt: (times: string[]) => string;
+    everyHour: string;
+    everyHourAt: (minute: number) => string;
+    weekdaysAt: (time: string) => string;
+    daysAt: (days: number[], time: string) => string;
+    monthDayAt: (day: number, time: string) => string;
+  }
+> = {
+  en: {
+    everyMinutes: (step) => `Every ${step} minutes`,
+    everyDayAt: (times) => `Every day at ${joinWords(times)}`,
+    everyHour: "Every hour",
+    everyHourAt: (minute) => `Every hour at ${pad2(minute)} past`,
+    weekdaysAt: (time) => `Weekdays at ${time}`,
+    daysAt: (days, time) =>
+      `${joinWords(days.map((day) => `${WEEKDAY_NAMES[day]}s`))} at ${time}`,
+    monthDayAt: (day, time) => `On the ${ordinal(day)} of the month at ${time}`,
+  },
+  fr: {
+    everyMinutes: (step) => `Toutes les ${step} minutes`,
+    everyDayAt: (times) => `Tous les jours à ${joinWordsFr(times)}`,
+    everyHour: "Toutes les heures",
+    everyHourAt: (minute) => `Toutes les heures, à la minute ${pad2(minute)}`,
+    weekdaysAt: (time) => `Tous les jours ouvrés à ${time}`,
+    daysAt: (days, time) =>
+      `Tous les ${joinWordsFr(days.map((day) => `${WEEKDAY_NAMES_FR[day]}s`))} à ${time}`,
+    monthDayAt: (day, time) =>
+      `Le ${day === 1 ? "1er" : day} de chaque mois à ${time}`,
+  },
+};
+
 /**
  * The days a plain day-of-week field names, or null when it is not one.
  *
@@ -251,7 +309,11 @@ function parsePlainInt(field: string, min: number, max: number): number | null {
  * so unrecognized shapes fall back to the raw expression rather than raising anything, and the
  * whole body is wrapped in a belt-and-suspenders try/catch to guarantee it.
  */
-export function describeCron(cron: string): string {
+export function describeCron(
+  cron: string,
+  language: ScheduleLanguage = "en",
+): string {
+  const words = SCHEDULE_WORDS[language];
   try {
     const fields = cron.trim().split(/\s+/);
     if (fields.length !== 5) return cron;
@@ -282,7 +344,7 @@ export function describeCron(cron: string): string {
         // create-time floor refuses it, and would otherwise render the ungrammatical "Every 1
         // minutes". Anything that fails this falls back to the raw expression.
         if (Number.isInteger(step) && step > 1 && 60 % step === 0) {
-          return `Every ${step} minutes`;
+          return words.everyMinutes(step);
         }
       }
     }
@@ -303,13 +365,13 @@ export function describeCron(cron: string): string {
         const times = [...new Set(minutes)]
           .sort((a, b) => a - b)
           .map((value) => `${pad2(hour)}:${pad2(value)}`);
-        return `Every day at ${joinWords(times)}`;
+        return words.everyDayAt(times);
       }
     }
 
     // "0 * * * *": once an hour, at one plain minute. The Routines page offers it as Every hour.
     if (wideOpen && hourField === "*" && minute !== null) {
-      return minute === 0 ? "Every hour" : `Every hour at ${pad2(minute)} past`;
+      return minute === 0 ? words.everyHour : words.everyHourAt(minute);
     }
 
     if (minute === null || hour === null) return cron;
@@ -318,25 +380,24 @@ export function describeCron(cron: string): string {
 
     if (dayOfMonthField === "*" && monthField === "*") {
       if (dayOfWeekField === "*") {
-        return `Every day at ${time}`;
+        return words.everyDayAt([time]);
       }
       if (dayOfWeekField === "1-5") {
-        return `Weekdays at ${time}`;
+        return words.weekdaysAt(time);
       }
       const days = weekdays(dayOfWeekField);
       if (days?.length === 1) {
-        return `${WEEKDAY_NAMES[days[0] as number]}s at ${time}`;
+        return words.daysAt(days, time);
       }
       if (days && days.length > 1) {
-        const names = days.map((day) => `${WEEKDAY_NAMES[day]}s`);
-        return `${joinWords(names)} at ${time}`;
+        return words.daysAt(days, time);
       }
     }
 
     if (monthField === "*" && dayOfWeekField === "*") {
       const day = parsePlainInt(dayOfMonthField, 1, 31);
       if (day !== null) {
-        return `On the ${ordinal(day)} of the month at ${time}`;
+        return words.monthDayAt(day, time);
       }
     }
 
