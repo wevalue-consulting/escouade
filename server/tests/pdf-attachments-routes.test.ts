@@ -27,6 +27,7 @@ import {
 } from "../src/db/schema";
 import { pdfFixtures } from "./fixtures/pdf";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { fillPdfLane } from "./support/pdf-lane";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const prefix = `pdf-routes-${randomUUID()}`;
@@ -310,4 +311,37 @@ describe("les PDF refusés à l'envoi, chacun avec sa phrase, et rien d'écrit e
       "n'est pas un PDF",
     );
   });
+});
+
+describe("la voie de la personne, à l'envoi", () => {
+  test(
+    "ses lectures remplissent sa voie : son envoi suivant reçoit 503, celui d'une autre personne passe",
+    async () => {
+      // La route nomme la personne qui envoie (`reader: actor.id`). Sans elle, l'envoi entrerait
+      // directement dans la file commune, et une personne seule pourrait la remplir.
+      const alice = await memberChannel();
+      const bob = await memberChannel();
+      const held = fillPdfLane(alice.userId);
+      try {
+        const [hers, his] = await Promise.all([
+          upload(
+            alice.userId,
+            alice.channelId,
+            pdfFixtures.text(),
+            "cahier.pdf",
+          ),
+          upload(bob.userId, bob.channelId, pdfFixtures.text(), "cahier.pdf"),
+        ]);
+        expect(hers.status).toBe(503);
+        expect(((await hers.json()) as { error: string }).error).toContain(
+          "Trop de PDF sont en cours de lecture",
+        );
+        expect(await rowsIn(alice.channelId)).toEqual([]);
+        expect(his.status).toBe(201);
+      } finally {
+        await held;
+      }
+    },
+    { timeout: 30_000 },
+  );
 });

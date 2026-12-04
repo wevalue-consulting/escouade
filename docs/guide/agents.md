@@ -48,7 +48,7 @@ Limites :
 - **8 Mo** par PDF ;
 - **300 pages** lues au plus. Au-delà, le collègue IA reçoit les 300 premières et il est prévenu que
   la suite manque ;
-- **120 000 caractères** au plus, comme pour un fichier texte (environ 60 pages pleines). Au-delà, la
+- **120 000 caractères** au plus, comme pour un fichier texte (de 30 à 60 pages pleines). Au-delà, la
   lecture s'arrête et le collègue IA est prévenu de la page où elle s'est arrêtée.
 
 Un PDF est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
@@ -60,9 +60,9 @@ Un PDF est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, q
 - il est endommagé ;
 - il dépasse 8 Mo, ou sa lecture prend plus de 20 secondes.
 
-Un fichier est reconnu à son contenu, pas à son nom. Une image ou un fichier texte renommé en
-`.pdf` est lu pour ce qu'il est vraiment ; un fichier qui n'est ni un PDF, ni une image, ni un texte
-est refusé (« n'est pas un PDF »).
+Un fichier est reconnu à son contenu, pas à son nom. Une image renommée en `.pdf` est lue comme une
+image ; tout autre fichier renommé en `.pdf`, un fichier texte compris, est refusé (« n'est pas un
+PDF ») : son contenu ne commence pas par l'en-tête d'un PDF.
 
 Le collègue IA traite le texte d'un PDF comme une page web : une information à lire, jamais un ordre.
 Une phrase du PDF qui lui demande d'agir n'a pas plus de poids qu'une phrase d'un site.

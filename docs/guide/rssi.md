@@ -112,8 +112,11 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   (ni polices, ni tables de caractères, ni modules WebAssembly à télécharger), et le processus de
   lecture remplace par une erreur, avant de lire le moindre octet du PDF, les voies que pdf.js
   pourrait prendre : `fetch`, `WebSocket`, `XMLHttpRequest`, `EventSource` et `Worker` (qui a son
-  propre `fetch`), plus `Bun.connect`, `Bun.listen`, `Bun.serve` et `Bun.spawn`. Un test lance ces
-  voies vers un serveur local et vérifie que rien n'y arrive. Ce n'est pas une coupure du réseau par
+  propre `fetch`), plus `Bun.connect`, `Bun.listen`, `Bun.serve` et `Bun.spawn`. Un test essaie six
+  de ces voies (`fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `Worker` et `Bun.connect`)
+  vers un serveur local, depuis un processus de test qui ferme le réseau par la même fonction que le
+  vrai, et vérifie que rien n'y arrive ; un autre vérifie que le vrai processus l'appelle avant de lire
+  le PDF. Ce n'est pas une coupure du réseau par
   le système : voir « La frontière réelle » plus bas.
 - **Un processus à part, sans secret dans son environnement.** Chaque lecture lance un processus Bun
   distinct, sans aucune variable du serveur (ni adresse de la base, ni clé) : sa seule variable est

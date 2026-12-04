@@ -77,7 +77,7 @@ export type PdfLimits = {
  *
  * - 8 Mo : celle d'une image, voir `MAX_PDF_BYTES` dans `shared/attachments.ts`.
  * - 300 pages : bien plus que ce que 120 000 caractères couvrent pour un document écrit (une page
- *   pleine fait 2 000 à 4 000 caractères, on s'arrête donc vers la 40e) ; la limite ne sert qu'à
+ *   pleine fait 2 000 à 4 000 caractères, on s'arrête donc entre la 30e et la 60e) ; la limite ne sert qu'à
  *   borner le temps passé sur un PDF de pages vides ou presque.
  * - 120 000 caractères : la même que pour un fichier texte, environ 30 000 jetons.
  * - 20 s : un PDF texte de 8 Mo se lit en une à deux secondes ; au-delà, c'est un PDF fait pour

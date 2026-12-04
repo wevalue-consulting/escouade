@@ -3065,6 +3065,10 @@ describe("a chat turn is not sent a conversation the model API refuses", () => {
  * would otherwise kill the channel permanently.
  */
 describe("where an attachment reaches the model, and where it deliberately does not", () => {
+  /** Escouade : un chargeur nomme sa personne (`LoadAttachment.reader`), voir pdf-turn-reader.test.ts. */
+  const withReader = <Load extends object>(load: Load) =>
+    Object.assign(load, { reader: "personne-test" });
+
   const assistant = {
     id: "general-assistant",
     name: "General Assistant",
@@ -3185,7 +3189,7 @@ describe("where an attachment reaches the model, and where it deliberately does 
       undefined,
       undefined,
       undefined,
-      async () => null,
+      withReader(async () => null),
     );
     const error = await runToError(
       built(agents, "general-assistant"),
@@ -3220,7 +3224,7 @@ describe("where an attachment reaches the model, and where it deliberately does 
       undefined,
       undefined,
       undefined,
-      async () => null,
+      withReader(async () => null),
     );
     // Through `built`, not `agents.risk?.`, for the reason `built` was written: on an optional
     // chain a `buildAgents` that stopped returning this Bot makes `setMessages` a silent no-op and
@@ -3300,7 +3304,8 @@ describe("where an attachment reaches the model, and where it deliberately does 
       undefined,
       undefined,
       undefined,
-      loadAttachment,
+      // Escouade : un chargeur nomme sa personne (`LoadAttachment.reader`).
+      Object.assign(loadAttachment, { reader: "personne-test" }),
     );
     const failed = await runToCompletion(
       built(agents, "general-assistant"),
@@ -3341,7 +3346,13 @@ describe("where an attachment reaches the model, and where it deliberately does 
     bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
   };
 
-  async function builtInWith(loadAttachment: LoadAttachment) {
+  async function builtInWith(
+    load: (...args: Parameters<LoadAttachment>) => ReturnType<LoadAttachment>,
+  ) {
+    // Escouade : un chargeur nomme sa personne (`LoadAttachment.reader`).
+    const loadAttachment: LoadAttachment = Object.assign(load, {
+      reader: "personne-test",
+    });
     const agents = await buildAgents(
       [assistant],
       model,
@@ -3436,7 +3447,7 @@ describe("where an attachment reaches the model, and where it deliberately does 
       undefined,
       // Everything resolves, so nothing throws and every message in `twoTurns` is inlined — which
       // is exactly the condition under which a read-time stamp would have marked both of them.
-      async () => stored,
+      withReader(async () => stored),
       async (ids: readonly string[]) => {
         marked.push([...ids]);
       },
@@ -3485,12 +3496,16 @@ describe("where an attachment reaches the model, and where it deliberately does 
       undefined,
       // The message being asked about resolves cleanly — that is the point. It is the OLDER one,
       // reached after the stamp used to be written, whose read falls over.
-      async (id: string) => {
-        if (id === "old") {
-          throw new Error("connection terminated unexpectedly");
-        }
-        return stored;
-      },
+      // Escouade : un chargeur nomme sa personne (`LoadAttachment.reader`).
+      Object.assign(
+        async (id: string) => {
+          if (id === "old") {
+            throw new Error("connection terminated unexpectedly");
+          }
+          return stored;
+        },
+        { reader: "personne-test" },
+      ),
       async (ids: readonly string[]) => {
         marked.push([...ids]);
       },
@@ -3589,10 +3604,10 @@ describe("where an attachment reaches the model, and where it deliberately does 
       undefined,
       undefined,
       undefined,
-      async (_id: string, threadId: string) => {
+      withReader(async (_id: string, threadId: string) => {
         loadedOn.push(threadId);
         return stored;
-      },
+      }),
       async (_ids: readonly string[], threadId: string) => {
         markedOn.push(threadId);
       },
@@ -3647,7 +3662,7 @@ describe("where an attachment reaches the model, and where it deliberately does 
       undefined,
       undefined,
       undefined,
-      async () => stored,
+      withReader(async () => stored),
       async (ids: readonly string[]) => {
         throw new Error(
           `This turn was not run, because an attachment on your message could not be recorded as sent ("${ids.join('", "')}").`,
@@ -3697,7 +3712,7 @@ describe("where an attachment reaches the model, and where it deliberately does 
       undefined,
       undefined,
       undefined,
-      async () => stored,
+      withReader(async () => stored),
       // Not `async`: this throws on the call itself rather than returning a rejected promise, which
       // is the case a `.catch()` on the result would never have seen at all.
       (): Promise<void> => {

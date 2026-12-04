@@ -9,11 +9,13 @@
  * résultat d'outil ; et le téléchargement garde ses portes de #27 (SharePoint seulement, sans jeton).
  */
 import { afterAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { MAX_PDF_BYTES } from "@openbot/shared/attachments";
 import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
 import { callTool } from "../src/plugins/microsoft-graph";
 import { pdfFixtures } from "./fixtures/pdf";
 import { type FakeFile, startFakeMicrosoft } from "./support/fake-microsoft";
+import { fillPdfLane } from "./support/pdf-lane";
 
 const DRIVE = "b!driveAlice";
 const pdf = (
@@ -160,4 +162,34 @@ describe("read_file et les PDF", () => {
       fake.redirectDownloadsTo("127.0.0.1");
     }
   });
+});
+
+describe("la voie de la personne, dans read_file", () => {
+  test(
+    "sa voie pleine (celle de son jeton), sa lecture reçoit « occupé » ; une autre connexion est servie",
+    async () => {
+      // `read_file` ne connaît de la personne que son jeton : sa voie en est l'empreinte. Sans
+      // elle, chaque lecture entrerait directement dans la file commune.
+      const lane = `microsoft-365:${createHash("sha256").update(alice.token).digest("hex")}`;
+      const other = {
+        url: fake.graphUrl,
+        token: fake.issueAccessToken("alice"),
+      };
+      expect(other.token).not.toBe(alice.token);
+      const held = fillPdfLane(lane);
+      try {
+        const [hers, theirs] = await Promise.all([
+          read("01PDFTEXT"),
+          callTool(other, "read_file", { driveId: DRIVE, itemId: "01PDFTEXT" }),
+        ]);
+        expect(hers.isError).toBe(true);
+        expect(hers.text).toContain("trop de PDF étaient en cours de lecture");
+        expect(theirs.isError).toBe(false);
+        expect(theirs.text).toContain("[Page 1 sur 2]");
+      } finally {
+        await held;
+      }
+    },
+    { timeout: 30_000 },
+  );
 });

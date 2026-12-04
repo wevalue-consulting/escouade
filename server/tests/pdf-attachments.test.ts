@@ -23,13 +23,10 @@ import {
   pdfTextFor,
   rememberPdfText,
 } from "../src/channels/pdf-attachments";
-import {
-  extractPdfText,
-  PDF_LIMITS,
-  type PdfExtractor,
-} from "../src/documents/pdf-text";
+import { PDF_LIMITS, type PdfExtractor } from "../src/documents/pdf-text";
 import { isMarkedUntrusted, UNTRUSTED_TAG } from "../src/untrusted-content";
 import { pdfFixtures } from "./fixtures/pdf";
+import { fillPdfLane } from "./support/pdf-lane";
 
 afterEach(() => forgetPdfTexts());
 
@@ -309,9 +306,7 @@ describe("ce qu'un tour relit au plus", () => {
       // Sans voie, une personne qui lance des tours en parallèle dans plusieurs conversations
       // relisait autant de PDF à la fois dans la file commune, et la remplissait seule.
       const alice = `alice-${randomUUID()}`;
-      const held = Array.from({ length: PDF_LIMITS.maxPerReader }, () =>
-        extractPdfText(pdfFixtures.text(), { reader: alice }),
-      );
+      const held = fillPdfLane(alice);
       try {
         const reread = async (reader: string) => {
           const id = randomUUID();
@@ -338,7 +333,7 @@ describe("ce qu'un tour relit au plus", () => {
         );
         expect(bobs.startsWith("PDF joint « cahier.pdf »")).toBe(true);
       } finally {
-        await Promise.all(held);
+        await held;
       }
     },
     { timeout: 30_000 },

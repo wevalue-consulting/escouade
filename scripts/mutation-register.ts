@@ -521,6 +521,33 @@ export const REGISTER: MutationEntry[] = [
     tests: ["server/tests/pdf-attachments.test.ts"],
     why: "#40, déni de service : le budget du tour porte la personne jusqu'aux relectures de PDF.",
   },
+  {
+    id: "pdf-upload-reader-dropped",
+    kind: "query-scope",
+    path: "server/src/channels/attachments.ts",
+    find: "extractPdfText(bytes, { reader: actor.id })",
+    replace: "extractPdfText(bytes, {})",
+    tests: ["server/tests/pdf-attachments-routes.test.ts"],
+    why: "#40, déni de service : l'envoi nomme la voie de la personne ; sans elle, une personne seule remplit la file commune.",
+  },
+  {
+    id: "pdf-turn-budget-without-reader",
+    kind: "query-scope",
+    path: "server/src/copilot.ts",
+    find: "newInlineBudget(undefined, load.reader)",
+    replace: "newInlineBudget()",
+    tests: ["server/tests/pdf-turn-reader.test.ts"],
+    why: "#40, déni de service : un tour relit ses PDF dans la voie de sa personne ; sans elle, ses tours parallèles remplissent la file commune.",
+  },
+  {
+    id: "graph-pdf-reader-dropped",
+    kind: "query-scope",
+    path: "server/src/plugins/microsoft-graph.ts",
+    find: "pdfResult(name, response, pdfReader(connection))",
+    replace: "pdfResult(name, response, undefined)",
+    tests: ["server/tests/microsoft-graph-pdf.test.ts"],
+    why: "#40, déni de service : read_file lit dans la voie du jeton de la personne ; sans elle, chaque lecture entre directement dans la file commune.",
+  },
 ];
 
 /** Where in `source` the entry's expression starts, or a sentence saying why it cannot be found. */

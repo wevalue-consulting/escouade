@@ -1118,12 +1118,14 @@ export type LoadInstructions = () => Promise<string | null>;
  * personne à qui la fermeture est liée. {@link inlineAttachments} le passe au budget du tour, pour
  * que les PDF relus par ce tour passent dans la voie de cette personne chez le lecteur de PDF
  * (`PDF_LIMITS` dans `documents/pdf-text.ts`) : ses tours lancés en parallèle n'y occupent qu'une
- * place à la fois. Absent, une relecture entre directement dans la file commune.
+ * place à la fois. OBLIGATOIRE, pour la même raison que le fil plus haut : un chargeur qui
+ * l'oublierait ne compile pas, au lieu de relire dans la file commune sans que rien ne le montre
+ * (`server/tests/pdf-turn-reader.test.ts`).
  */
 export type LoadAttachment = ((
   id: string,
   threadId: string,
-) => Promise<StoredAttachment | null>) & { readonly reader?: string };
+) => Promise<StoredAttachment | null>) & { readonly reader: string };
 
 /**
  * Records that these attachments went out in a message somebody sent.
