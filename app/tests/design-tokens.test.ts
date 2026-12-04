@@ -208,6 +208,17 @@ describe("default look tokens", () => {
   });
 
   /*
+   * Une liste déroulante survolée en sombre prend `--input/50`. Le texte y est vérifié ci-dessus, mais
+   * pas l'indication (`--muted-foreground`), qui y tomberait à 3,58:1 : survolée, elle prend la
+   * couleur du texte.
+   */
+  test("une liste déroulante survolée en sombre écrit son indication en couleur de texte", () => {
+    const select = read("../src/components/ui/select.tsx");
+    expect(select).toContain("dark:hover:bg-input/50");
+    expect(select).toContain("dark:hover:data-placeholder:text-foreground");
+  });
+
+  /*
    * Barres de défilement (Modern Web Guidance, « browser-ui-theming ») : la largeur du navigateur,
    * jamais `thin`, et un curseur sur `--input`, dont le contraste est vérifié ci-dessus.
    */

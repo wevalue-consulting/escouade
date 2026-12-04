@@ -209,6 +209,7 @@ test("the primary button dims to 80% of the primary token on hover", () => {
     /button\.primary:hover\s*\{([^}]*)\}/.exec(style)?.[1] ?? "";
   expect(hoverRule).toContain("var(--primary) 80%");
   // Escouade : vers le noir, pas vers la page, pour que le blanc du libellé reste au-dessus de 4,5:1.
-  expect(hoverRule).toContain("#000");
+  // `#000` opaque : `#0000` (noir transparent) laisserait voir la page, comme l'ancien défaut.
+  expect(hoverRule).toMatch(/var\(--primary\) 80%, #000(?![0-9a-f])/i);
   expect(hoverRule).not.toMatch(/oklch\(\d/);
 });

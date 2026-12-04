@@ -233,7 +233,8 @@ test("the Save button darkens on hover, so its white label keeps its contrast", 
   const css = mark.root.querySelector("style")?.textContent ?? "";
   const hoverRule =
     /button\[data-action="save"\]:hover\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-  expect(hoverRule).toContain("var(--primary) 85%, #000");
+  // `#000` opaque : `#0000` (noir transparent) laisserait voir la page, comme l'ancien défaut.
+  expect(hoverRule).toMatch(/var\(--primary\) 85%, #000(?![0-9a-f])/i);
   expect(hoverRule).not.toContain("transparent");
   mark.remove();
 });
