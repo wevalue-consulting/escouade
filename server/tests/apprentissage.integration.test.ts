@@ -330,6 +330,7 @@ afterAll(async () => {
     .delete(agents)
     .where(inArray(agents.id, [collegue, autreCollegue]));
   await database.delete(users).where(inArray(users.id, [alice, bob, admin]));
+  await database.$client.close();
 });
 
 const passage = (reglages: ApprentissageConfig = config) => {
