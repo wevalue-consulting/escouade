@@ -84,6 +84,17 @@ describe("le format du paquet : team_lead et can_ask", () => {
     ).toThrow('agent "chef" names "a" twice in can_ask');
   });
 
+  test("le can_ask d'un collègue distant sans adresse est vérifié quand même", () => {
+    expect(() =>
+      validate([remote("distant", "", ", can_ask: [inconnu]")]),
+    ).toThrow(
+      'agent "distant" can_ask names "inconnu", which this package does not declare',
+    );
+    expect(() =>
+      validate([remote("distant", "", ", can_ask: pas-une-liste")]),
+    ).toThrow('agent "distant" can_ask must be an array of strings');
+  });
+
   test("un collègue distant déclaré sans adresse sort de can_ask, comme d'un canal", () => {
     const loaded = validate([
       builtIn("chef", ", can_ask: [a, distant]"),

@@ -56,8 +56,8 @@ solliciter :
   collègue distant marqué ainsi fait refuser le paquet au démarrage, avec son identifiant.
 - `can_ask` donne ses droits `bot` : les collègues du même paquet qu'il peut solliciter. Un
   identifiant que le paquet ne déclare pas fait refuser le paquet, avec son nom. Un collègue distant
-  laissé sans adresse sort simplement de la liste. Un droit `bot` n'ouvre aucun compte : le collègue
-  sollicité n'agit qu'avec ses propres droits.
+  laissé sans adresse sort simplement de la liste ; son propre `can_ask` est vérifié quand même.
+  Un droit `bot` n'ouvre aucun compte : le collègue sollicité n'agit qu'avec ses propres droits.
 
 Le paquet par défaut livre `chef-equipe` (« Chef d'équipe », tête `tete-19`), qui a pour équipe
 Courrier, Subventions, Veille et Documentation. Ni l'Assistant général, ni les collègues distants
@@ -69,11 +69,15 @@ l'écran ajoute :
   qu'il ne déclare plus est repris ;
 - un droit `bot` qu'un administrateur ajoute reste, même si le paquet ne le déclare pas ;
 - un chef d'équipe que le paquet déclare le redevient à chaque démarrage. Un collègue du paquet
-  marqué chef d'équipe par un administrateur le reste. Un collègue que le paquet déclarait chef
-  d'équipe et ne déclare plus cesse de l'être au démarrage suivant.
+  marqué chef d'équipe par un administrateur le reste, même si le paquet le déclare ensuite puis
+  cesse de le déclarer : le marqueur reste alors à l'administrateur. Un collègue que le paquet
+  déclarait chef d'équipe et ne déclare plus, ou qu'il ne déclare plus du tout (retiré ou renommé),
+  cesse de l'être au démarrage suivant ;
+- un collègue que le paquet déclare distant n'est jamais chef d'équipe, même marqué à l'écran.
 
-Le marqueur est enregistré dans la configuration du collègue (`teamLead`), avec `teamLeadFromPackage`
-quand il vient du paquet. Les droits du paquet sont marqués `tenant-package` dans `plugin_grants`,
+Le marqueur est enregistré dans la configuration du collègue (`teamLead`). `teamLeadFromPackage`
+vaut `true` quand il vient du paquet, `false` quand un administrateur l'avait posé avant que le
+paquet le déclare. Les droits du paquet sont marqués `tenant-package` dans `plugin_grants`,
 comme ses droits de compétence.
 
 Le nom du produit est `product_name` dans `brand.yaml` (Escouade par défaut). L'interface l'affiche,

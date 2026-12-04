@@ -243,6 +243,8 @@ describe("marqueur de chef d'équipe", () => {
     expect(kept.teamLeadFromPackage).toBeUndefined();
     // Le reste de la configuration vient toujours du paquet.
     expect(kept.systemPrompt).toBe("Aide.");
+    // Un collègue sans marqueur n'en reçoit aucun, pas même `teamLead: null`.
+    expect(await configurationOf(ids.b)).toEqual({ systemPrompt: "Aide." });
   });
 
   test("un marqueur posé à l'écran reste aussi dans une configuration enregistrée en chaîne JSON", async () => {
@@ -273,5 +275,98 @@ describe("marqueur de chef d'équipe", () => {
     expect(removed.teamLead).toBeUndefined();
     expect(removed.teamLeadFromPackage).toBeUndefined();
     expect(removed.systemPrompt).toBe("Aide.");
+  });
+
+  test("un chef d'équipe retiré du paquet perd le marqueur que le paquet lui avait donné", async () => {
+    const { ids, loaded } = team();
+    await synchronizeTenantPackage(database, loaded);
+    await synchronizeTenantPackage(database, {
+      ...loaded,
+      checksum: randomUUID(),
+      agents: loaded.agents.filter(({ id }) => id !== ids.chef),
+    });
+    expect(await configurationOf(ids.chef)).toEqual({ systemPrompt: "Aide." });
+    expect(await botGrantsOf(ids.chef)).toEqual([]);
+  });
+
+  test("un chef d'équipe renommé : l'ancien identifiant perd le marqueur, le nouveau l'a", async () => {
+    const { ids, loaded } = team();
+    await synchronizeTenantPackage(database, loaded);
+    const renamed = `${ids.chef}-bis`;
+    createdAgentIds.push(renamed);
+    await synchronizeTenantPackage(
+      database,
+      withAgents(loaded, (row) =>
+        row.id === ids.chef ? { ...row, id: renamed } : row,
+      ),
+    );
+    expect(await configurationOf(ids.chef)).toEqual({ systemPrompt: "Aide." });
+    expect(await configurationOf(renamed)).toMatchObject({
+      teamLead: true,
+      teamLeadFromPackage: true,
+    });
+  });
+
+  test("un collègue sorti du paquet garde le marqueur qu'un administrateur lui a posé", async () => {
+    const { ids, loaded } = team();
+    await synchronizeTenantPackage(database, loaded);
+    await setConfiguration(ids.a, { systemPrompt: "Aide.", teamLead: true });
+    await synchronizeTenantPackage(database, {
+      ...loaded,
+      checksum: randomUUID(),
+      agents: loaded.agents.filter(({ id }) => id !== ids.a),
+    });
+    expect((await configurationOf(ids.a)).teamLead).toBe(true);
+  });
+
+  test("écran, déclaré, plus déclaré : le marqueur de l'administrateur reste", async () => {
+    const { ids, loaded } = team();
+    await synchronizeTenantPackage(database, loaded);
+    await setConfiguration(ids.a, { systemPrompt: "Aide.", teamLead: true });
+
+    // Le paquet déclare ensuite le même marqueur : le crédit reste à l'administrateur.
+    const declared = withAgents(loaded, (row) =>
+      row.id === ids.a ? { ...row, teamLead: true } : row,
+    );
+    await synchronizeTenantPackage(database, declared);
+    expect(await configurationOf(ids.a)).toEqual({
+      systemPrompt: "Aide.",
+      teamLead: true,
+      teamLeadFromPackage: false,
+    });
+    // Un second démarrage ne change pas le crédit.
+    await synchronizeTenantPackage(database, {
+      ...declared,
+      checksum: randomUUID(),
+    });
+    expect((await configurationOf(ids.a)).teamLeadFromPackage).toBe(false);
+
+    // Le paquet cesse de le déclarer : le marqueur posé à l'écran reste.
+    await synchronizeTenantPackage(database, {
+      ...loaded,
+      checksum: randomUUID(),
+    });
+    expect((await configurationOf(ids.a)).teamLead).toBe(true);
+  });
+
+  test("un collègue passé en distant ne garde pas le marqueur posé à l'écran", async () => {
+    const { ids, loaded } = team();
+    await synchronizeTenantPackage(database, loaded);
+    await setConfiguration(ids.a, { systemPrompt: "Aide.", teamLead: true });
+    await synchronizeTenantPackage(
+      database,
+      withAgents(loaded, (row) =>
+        row.id === ids.a
+          ? {
+              ...row,
+              type: "remote_ag_ui",
+              configuration: { endpoint: "http://distant:4000" },
+            }
+          : row,
+      ),
+    );
+    expect(await configurationOf(ids.a)).toEqual({
+      endpoint: "http://distant:4000",
+    });
   });
 });

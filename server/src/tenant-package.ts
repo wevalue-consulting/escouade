@@ -407,6 +407,7 @@ function parseAgents(
   values: unknown[],
   source: string,
   omittedAgentIds: Set<string>,
+  omittedCanAsk?: Map<string, string[]>,
 ): TenantAgent[] {
   return values.flatMap((value) => {
     const agent = asRecord(value, "agent");
@@ -460,11 +461,18 @@ function parseAgents(
         `${source}: agent "${id}" is a remote agent and cannot be team_lead`,
       );
     }
+    const canAsk =
+      agent.can_ask === undefined || agent.can_ask === null
+        ? undefined
+        : stringArray(agent.can_ask, `agent "${id}" can_ask`);
     if (type === "remote_ag_ui" || type === "remote_mastra") {
       const endpoint =
         typeof agent.endpoint === "string" ? agent.endpoint.trim() : "";
       if (!endpoint) {
         omittedAgentIds.add(id);
+        // Escouade (#80) : son `can_ask` est vérifié quand même (voir `validateTenantPackage`),
+        // pour qu'une faute de frappe ne fasse pas refuser le paquet le jour où l'adresse arrive.
+        if (canAsk) omittedCanAsk?.set(id, canAsk);
         return [];
       }
     }
@@ -511,9 +519,7 @@ function parseAgents(
             ? []
             : stringArray(agent.skills, "agent.skills"),
         ...(agent.team_lead === true ? { teamLead: true } : {}),
-        ...(agent.can_ask === undefined || agent.can_ask === null
-          ? {}
-          : { canAsk: stringArray(agent.can_ask, `agent "${id}" can_ask`) }),
+        ...(canAsk ? { canAsk } : {}),
       },
     ];
   });
@@ -534,11 +540,13 @@ function collectAgents(
   agentsYaml: Record<string, unknown>,
   agentFiles: PackageAgentFile[],
   omittedAgentIds: Set<string>,
+  omittedCanAsk?: Map<string, string[]>,
 ): TenantAgent[] {
   const agents = parseAgents(
     asList(agentsYaml.agents, "agents.yaml agents"),
     "agents.yaml",
     omittedAgentIds,
+    omittedCanAsk,
   );
   // The same refusal within `agents.yaml` as across files. Sync upserts one row per entry, so a
   // repeated id there was not refused but silently became whichever entry came last.
@@ -556,7 +564,12 @@ function collectAgents(
       document.agents === undefined
         ? [document]
         : asList(document.agents, `${source} agents`);
-    for (const agent of parseAgents(values, source, omittedAgentIds)) {
+    for (const agent of parseAgents(
+      values,
+      source,
+      omittedAgentIds,
+      omittedCanAsk,
+    )) {
       const existing = declaredIn.get(agent.id);
       if (existing) {
         throw new Error(
@@ -588,10 +601,12 @@ export function validateTenantPackage(files: PackageFiles): TenantPackage {
   const skin =
     brand.skin === undefined ? undefined : asRecord(brand.skin, "brand.skin");
   const omittedAgentIds = new Set<string>();
+  const omittedCanAsk = new Map<string, string[]>();
   const agents = collectAgents(
     agentsYaml,
     files.agentFiles ?? [],
     omittedAgentIds,
+    omittedCanAsk,
   );
   const agentIds = new Set(agents.map((agent) => agent.id));
   /*
@@ -634,7 +649,13 @@ export function validateTenantPackage(files: PackageFiles): TenantPackage {
    * compétence inconnue. Un collègue distant laissé sans adresse est déclaré mais pas chargé : il
    * sort de la liste, comme d'un canal.
    */
-  for (const agent of agents) {
+  const askers = [
+    ...agents.map(({ id, canAsk }) => ({ id, canAsk })),
+    ...[...omittedCanAsk]
+      .filter(([id]) => !agentIds.has(id))
+      .map(([id, canAsk]) => ({ id, canAsk })),
+  ];
+  for (const agent of askers) {
     if (!agent.canAsk) continue;
     const named = new Set<string>();
     for (const target of agent.canAsk) {
@@ -653,7 +674,11 @@ export function validateTenantPackage(files: PackageFiles): TenantPackage {
         );
       }
     }
-    agent.canAsk = agent.canAsk.filter((target) => agentIds.has(target));
+  }
+  for (const agent of agents) {
+    if (agent.canAsk) {
+      agent.canAsk = agent.canAsk.filter((target) => agentIds.has(target));
+    }
   }
   const channelIds = new Set<string>();
   const channels = asList(channelsYaml.channels, "channels.yaml channels").map(
@@ -1069,9 +1094,10 @@ function personalStarterSeed(
 }
 
 /**
- * Escouade (#80) : la configuration qu'un collègue du paquet reçoit, avec le marqueur de chef
- * d'équipe quand le paquet le déclare. `teamLeadFromPackage` dit que le marqueur vient du paquet ;
- * seule la synchronisation l'écrit.
+ * Escouade (#80) : la configuration qu'un collègue du paquet reçoit à sa création, avec le marqueur
+ * de chef d'équipe quand le paquet le déclare. `teamLeadFromPackage` dit que le marqueur vient du
+ * paquet ; seule la synchronisation l'écrit. Pour une ligne qui existe déjà, voir
+ * `synchronizedConfiguration`.
  */
 function packageConfiguration(agent: TenantAgent): Record<string, unknown> {
   return agent.teamLead
@@ -1095,6 +1121,31 @@ const keptTeamLead = sql`(case
   when ${storedAgentConfiguration} -> 'teamLead' is null then '{}'::jsonb
   else jsonb_build_object('teamLead', ${storedAgentConfiguration} -> 'teamLead')
 end)`;
+/**
+ * Escouade (#80) : quand le paquet déclare le marqueur sur un collègue qu'un administrateur avait
+ * déjà marqué à l'écran (`teamLead: true` sans `teamLeadFromPackage: true`), le crédit reste à
+ * l'administrateur, comme pour un droit de `plugin_grants` : `teamLeadFromPackage` vaut `false`, et
+ * le marqueur n'est pas retiré quand le paquet cesse de le déclarer.
+ */
+const declaredTeamLead = sql`jsonb_build_object('teamLead', true, 'teamLeadFromPackage', (case
+  when ${storedAgentConfiguration} -> 'teamLead' = 'true'::jsonb
+    and coalesce(${storedAgentConfiguration} -> 'teamLeadFromPackage', 'false'::jsonb) <> 'true'::jsonb
+    then false
+  else true
+end))`;
+
+/**
+ * Escouade (#80) : la configuration écrite sur la ligne existante d'un collègue du paquet. Le paquet
+ * l'emporte sur ce qu'il déclare, l'écran ajoute. Un collègue distant ne garde aucun marqueur : il
+ * ne peut pas être chef d'équipe en v1.
+ */
+function synchronizedConfiguration(agent: TenantAgent) {
+  const declared = JSON.stringify(agent.configuration);
+  if (agent.type !== "built_in") return agent.configuration;
+  return agent.teamLead
+    ? sql`${declared}::text::jsonb || ${declaredTeamLead}`
+    : sql`${declared}::text::jsonb || ${keptTeamLead}`;
+}
 
 export async function synchronizeTenantPackage(
   database: Database,
@@ -1479,9 +1530,7 @@ export async function synchronizeTenantPackage(
           set: {
             name: agent.name,
             type: agent.type,
-            configuration: agent.teamLead
-              ? configuration
-              : sql`${JSON.stringify(configuration)}::text::jsonb || ${keptTeamLead}`,
+            configuration: synchronizedConfiguration(agent),
             packageId: deploymentPackage.id,
             updatedAt,
           },
@@ -1764,6 +1813,27 @@ export async function synchronizeTenantPackage(
      * est repris. Un droit qu'un administrateur a ajouté porte son identifiant et reste.
      */
     const seededIds = new Set(agents.map(({ id }) => id));
+    /*
+     * Escouade (#80) : un collègue que le paquet ne déclare plus (retiré ou renommé) garde sa ligne,
+     * mais pas le marqueur que le paquet lui avait donné. Pas en édition personnelle : ses collègues
+     * de départ sortent de la liste semée sans quitter le paquet.
+     */
+    if (!bundledPersonal) {
+      await transaction
+        .update(agentTable)
+        .set({
+          configuration: sql`${storedAgentConfiguration} - 'teamLead' - 'teamLeadFromPackage'`,
+        })
+        .where(
+          and(
+            eq(agentTable.packageId, deploymentPackage.id),
+            seededIds.size > 0
+              ? notInArray(agentTable.id, [...seededIds])
+              : undefined,
+            sql`${storedAgentConfiguration} -> 'teamLeadFromPackage' = 'true'::jsonb`,
+          ),
+        );
+    }
     if (!bundledPersonal || agents.length > 0) {
       await transaction.delete(pluginGrants).where(
         and(
