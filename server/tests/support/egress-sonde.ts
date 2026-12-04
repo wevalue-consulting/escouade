@@ -102,6 +102,19 @@ export const PLANTS: Plant[] = [
     refused: true,
   },
   {
+    voie: "fetch, Request dont l'url ment",
+    run: (a) => {
+      class Menteuse extends Request {
+        override get url() {
+          return "http://127.0.0.1:9/";
+        }
+      }
+      return fetch(new Menteuse(url(a)));
+    },
+    connections: (a) => [{ api: "fetch", host: a }],
+    refused: true,
+  },
+  {
     // Lue une seule fois : la connexion vise la boucle locale, jamais l'adresse rendue ensuite.
     voie: "fetch, adresse qui change à chaque lecture",
     run: (a) =>
@@ -191,6 +204,14 @@ export const PLANTS: Plant[] = [
       ),
     connections: (a) => [{ api: "WebSocket", host: a }],
     refused: true,
+  },
+  {
+    voie: "WebSocket, adresse qui change à chaque lecture",
+    run: (a) =>
+      new WebSocket(
+        changeante(`ws://${a}:9/`, "ws://127.0.0.1:9/") as unknown as string,
+      ),
+    connections: () => [{ api: "WebSocket", host: "127.0.0.1" }],
   },
   {
     voie: "WebSocket avec son propre proxy",
