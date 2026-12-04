@@ -100,6 +100,8 @@ export function ScreenBrowser({
   const navigate = useMutation(navigateBrowserMutationOptions(queryClient));
   const clear = useMutation(clearBrowserMutationOptions(queryClient));
   const clearing = useClearBrowserData(clear);
+  // Escouade : this deployment's SearXNG page, which this browser's network policy admits (#41).
+  const { data: user } = useQuery(currentUserQueryOptions());
   const active = state.tabs.find((tab) => tab.active);
   const newTab = useOpenedTab(active?.id);
   const ids = useId();
@@ -164,6 +166,8 @@ export function ScreenBrowser({
                   onFocused={newTab.onFocused}
                   onGo={go}
                   onMove={(action) => navigate.mutate({ action })}
+                  // Escouade : the person's own browser is the one whose network policy admits SearXNG.
+                  searchPage={user?.searchPage}
                   // Open or closed, or not answering (often why it is cleared), its data is there to wipe. A recording that is
                   // starting or stopping is let finish first; one that is running is ended by the clear itself.
                   clear={{

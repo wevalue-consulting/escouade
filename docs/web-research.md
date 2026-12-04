@@ -40,9 +40,9 @@ outil qui lirait une adresse donnée par le modèle.
 - Le serveur appelle une seule adresse : celle de `SEARXNG_URL`, suivie de `/search`. L'adresse
   enregistrée en base pour le connecteur n'est pas lue, et une redirection n'est pas suivie : elle est
   refusée.
-- La requête part en `POST`, dans le corps, et non dans l'adresse : elle ne s'écrit dans aucun journal
-  d'accès. Le corps ne contient que la requête, la langue, la période, le format (`json`) et la page
-  (`1`). Aucune donnée sur la personne ni sur le collègue IA (identifiant, conversation, compte, jeton)
+- La requête de l'outil part en `POST`, dans le corps, et non dans l'adresse : elle ne s'écrit dans
+  aucun journal d'accès. Le corps ne contient que la requête, la langue, la période, le format
+  (`json`) et la page (`1`). Aucune donnée sur la personne ni sur le collègue IA (identifiant, conversation, compte, jeton)
   ne part, ni aucun argument que le modèle ajouterait.
 - SearXNG transmet la requête aux moteurs qu'il interroge, depuis le déploiement. Les moteurs voient
   la requête et l'adresse IP du déploiement, jamais la personne.
@@ -56,8 +56,11 @@ empêche un texte trouvé sur le web de se faire passer pour une consigne.
 
 **Ce que l'instance SearXNG doit avoir.** `json` dans `search.formats` de son `settings.yml`, sans quoi
 elle refuse les recherches du serveur (403) ; aucun port publié ni route publique ; pas de journal des
-requêtes. Son limiteur intégré, conçu pour une instance publique et qui juge par adresse IP, n'a pas
-d'utilité ici, où une seule adresse (le serveur) parle pour tout le monde : la limite est celle du
+requêtes, ni d'accès ni d'application. Ce dernier point compte aussi pour la barre d'adresse (plus
+bas) : elle ouvre une page de résultats, donc la requête y est dans l'adresse (`GET /search?q=`), et
+seul un journal d'accès coupé l'empêche d'être écrite (pour l'image officielle,
+`GRANIAN_LOG_ACCESS_ENABLED=false`). Son limiteur intégré, conçu pour une instance publique et qui
+juge par adresse IP, n'a pas d'utilité ici, où une seule adresse (le serveur) parle pour tout le monde : la limite est celle du
 serveur, ci-dessus. Un exemple d'instance se trouve dans la configuration de déploiement de
 l'exploitant, hors de ce dépôt.
 
@@ -65,10 +68,20 @@ l'exploitant, hors de ce dépôt.
 une recherche. Quand `SEARXNG_URL` est posée, cette recherche s'ouvre sur la page de résultats du
 SearXNG du déploiement. Ce navigateur, celui de la personne, tourne sur un poste du déploiement et
 ne sort que vers l'internet public et les adresses d'Escouade ; l'origine de SearXNG (son hôte et son
-port, rien d'autre sur son réseau) s'y ajoute. Sinon, la recherche s'ouvre sur **Qwant**, et non sur le moteur par défaut de Chrome : Google, Bing et
-DuckDuckGo sont des sociétés américaines ; Qwant est une société française, de droit européen, qui ne
-profile pas ses utilisateurs et répond en partie depuis son propre index ; Startpage, néerlandais, ne
-ferait que relayer la requête à Google.
+port, rien d'autre sur son réseau) s'y ajoute. C'est cette politique réseau, et elle seule, qui lui
+ouvre SearXNG : la route de ce navigateur n'applique pas le contrôle de navigation des collègues IA,
+et un durcissement de ce contrôle ne la ferme pas. Le poste doit être sur le même réseau que
+SearXNG : c'est le cas dans l'image tout-en-un, où il tourne dans le conteneur du serveur.
+
+Sans `SEARXNG_URL`, la recherche s'ouvre sur **Qwant**, et non sur le moteur par défaut de Chrome :
+Google, Bing et DuckDuckGo sont des sociétés américaines ; Qwant est une société française, de droit
+européen, qui ne profile pas ses utilisateurs et répond en partie depuis son propre index ;
+Startpage, néerlandais, ne ferait que relayer la requête à Google.
+
+La barre du navigateur d'un collègue IA, quand une personne en prend la main, cherche toujours sur
+Qwant : ce navigateur sort sous la politique réseau du collègue IA, qui n'admet pas SearXNG, et ne
+doit pas l'admettre. Un collègue IA cherche par l'outil `web_search`, pas en ouvrant SearXNG dans son
+navigateur.
 
 ## Parallel, Exa et Firecrawl
 

@@ -9,7 +9,7 @@ import {
   IconWorld,
   IconX,
 } from "@tabler/icons-react";
-import { type UseMutationResult, useQuery } from "@tanstack/react-query";
+import type { UseMutationResult } from "@tanstack/react-query";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -34,7 +34,6 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { toast } from "@/components/ui/toast";
-import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { addressFrom } from "@/lib/browser/address";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -305,6 +304,11 @@ export function TabPanel({
  *
  * `clear` draws Clear browser data beside reload, which asks first (`ClearBrowserDialog`). Only the button is here: the
  * bar is drawn again for each tab and each change of the wheel, and the question must not close with it.
+ *
+ * Escouade : `searchPage` is where words that are not an address are looked up, when the browser behind the bar can
+ * reach this deployment's own SearXNG (`searchPage` on /api/me). Only the person's own browser is given it, because only
+ * its network policy lets that internal origin in (`personBrowserEgressPolicy` on the server). A Bot's browser runs
+ * under the Bot's policy, which does not, so its bar is given none and searches on the public fallback.
  */
 export function AddressBar({
   address,
@@ -315,6 +319,7 @@ export function AddressBar({
   onGo,
   onMove,
   clear,
+  searchPage,
   className,
 }: {
   address: string;
@@ -325,12 +330,13 @@ export function AddressBar({
   onGo: (url: string) => void;
   onMove: (action: "back" | "forward" | "reload") => void;
   clear?: { disabled: boolean; ask: () => void };
+  /** Escouade : the deployment's search page, for the person's own browser only; absent searches the fallback. */
+  searchPage?: string | null;
   /** Where the bar shares its row with other controls, the row draws the border instead. */
   className?: string;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const { data: user } = useQuery(currentUserQueryOptions());
   const still = disabled || readOnly;
   useEffect(() => {
     if (!focus || still) return;
@@ -347,7 +353,7 @@ export function AddressBar({
       onSubmit={(event) => {
         event.preventDefault();
         if (still) return;
-        const url = addressFrom(draft ?? address, user?.searchPage);
+        const url = addressFrom(draft ?? address, searchPage);
         if (!url) return;
         setDraft(null);
         // Away from the bar, as Chrome's address bar goes: the next click in it selects the address to type over.

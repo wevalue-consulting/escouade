@@ -1117,6 +1117,35 @@ describe("opening a person's own browser", () => {
     ).toBe(415);
   });
 
+  /*
+   * Escouade (#41) : the Browser screen's bar sends words to this deployment's SearXNG, an internal address by design
+   * (`searchPage` on /api/me). What lets the person's browser reach it is its network policy, which admits that origin
+   * alone (`personBrowserEgressPolicy`), never a navigation floor here. The Bots' floor (`checkNavigationTarget`) lets a
+   * one-word name such as `searxng` through today; closing that must not close this route to SearXNG.
+   */
+  test("the deployment's SearXNG page reaches the person's browser as it is, by name or by address: no Bot floor on this route", async () => {
+    await open(openbot, "ada");
+    const post = (path: string, json: unknown) =>
+      call(openbot, path, { method: "POST", as: "ada", json });
+    for (const url of [
+      "http://searxng:8080/search?q=march%C3%A9s%20publics",
+      "http://10.0.0.5:8080/search?q=march%C3%A9s%20publics",
+      "http://localhost:8888/search?q=march%C3%A9s%20publics",
+    ]) {
+      const went = await post("/api/browser/navigate", { url });
+      expect(went.status).toBe(200);
+      expect(
+        ((await went.json()) as BrowserApiState).tabs.find((tab) => tab.active)
+          ?.url,
+      ).toBe(url);
+      const tab = await post("/api/browser/tabs", { action: "new", url });
+      expect(tab.status).toBe(200);
+      expect(((await tab.json()) as BrowserApiState).tabs.at(-1)?.url).toBe(
+        url,
+      );
+    }
+  });
+
   test("the computer's refusals reach the person as theirs, and its own failings never read as the person's", async () => {
     // No Chrome or Edge here, in the computer's own words (agent-computer's browser-host.ts answers it 503): OpenBot's
     // setup, which the person is told is why their browser cannot open, and who can see to it.

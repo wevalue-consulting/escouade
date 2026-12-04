@@ -247,8 +247,12 @@ Puis **Administration → Applications**, ajout de **SearXNG** (sans adresse ni 
 outil `web_search` sur la page du collègue IA (Veille, par exemple), avec une compétence de recherche
 comme `research-public-web`. Le collègue IA cherche avec cet outil, puis ouvre les pages retenues
 avec son navigateur et cite leurs adresses. Chaque recherche est inscrite au registre. Sans
-`SEARXNG_URL`, SearXNG n'est pas proposé et un connecteur déjà ajouté est refusé à l'appel. Détail,
-ce qui part et les réglages attendus de l'instance : [Recherche sur le web public](../web-research.md).
+`SEARXNG_URL`, SearXNG n'est pas proposé et un connecteur déjà ajouté est refusé à l'appel.
+
+La barre d'adresse de l'écran **Navigateur** cherche aussi dans ce SearXNG ; celle du navigateur d'un
+collègue IA, quand vous en prenez la main, cherche sur Qwant, car SearXNG n'est ouvert qu'au
+navigateur de chaque personne. Détail, ce qui part et les réglages attendus de l'instance (dont le
+journal d'accès coupé) : [Recherche sur le web public](../web-research.md).
 
 ## Ordinateur des collègues IA
 
