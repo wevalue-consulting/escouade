@@ -10,7 +10,10 @@ import {
   nouveauCompteur,
 } from "@openbot/toolkit/copilotkit/run-usage";
 import { parametersFor } from "@openbot/toolkit/granted-tool";
-import { concat, of, throwError } from "rxjs";
+import type { TurnAdmission } from "@openbot/toolkit/ports";
+import { concat, Observable, of, throwError } from "rxjs";
+import { createHandoffDelivery } from "../src/agents/handoff-delivery";
+import type { HandoffWork } from "../src/agents/handoff-runner";
 import { loadConfig } from "../src/config";
 import {
   decision,
@@ -316,6 +319,14 @@ describe("les lignes d'une exécution", () => {
           jetonsSortie: null,
         },
       ]);
+  });
+
+  test("un compte plus grand qu'une colonne integer est ramené au maximum plutôt que de faire échouer l'écriture", () => {
+    expect(
+      lignesDeLExecution(base, [
+        { inputTokens: 5_000_000_000, outputTokens: 3 },
+      ]).map((ligne) => [ligne.jetonsEntree, ligne.jetonsSortie]),
+    ).toEqual([[2_147_483_647, 3]]);
   });
 });
 
@@ -657,5 +668,86 @@ describe("chaque exécution enregistre ses jetons", () => {
     } finally {
       console.error = original;
     }
+  });
+});
+
+describe("un relais qui revient vers la personne", () => {
+  test("la réponse et l'avis d'échec achèvent un tour admis, le budget ne les coupe pas ; un pas vers l'avant est contrôlé", async () => {
+    const admissions: Parameters<TurnAdmission>[0][] = [];
+    const livraison = createHandoffDelivery({
+      admission: async (entree) => {
+        admissions.push(entree);
+        return new AbortController().signal;
+      },
+      agentFor: async () => {
+        const agent = {
+          threadId: "",
+          messages: [] as unknown[],
+          setMessages(messages: unknown[]) {
+            agent.messages = messages;
+          },
+        };
+        return agent as never;
+      },
+      history: async () => [],
+      newRunId: () => "execution-2",
+      mintThreadId: () => "brouillon",
+      lock: {
+        acquire: async () => ({ runId: "execution-plateforme" }),
+        renew: async () => {},
+        release: async () => {},
+      },
+      runner: {
+        run: () =>
+          new Observable<BaseEvent>((abonne) => {
+            abonne.next({ type: EventType.RUN_FINISHED } as BaseEvent);
+            abonne.complete();
+          }),
+      },
+    });
+    const pas: HandoffWork = {
+      fromBotId: "assistant",
+      toBotId: "chercheur",
+      actorId: "personne-1",
+      threadId: "conversation-1",
+      runId: "execution-1",
+      depth: 1,
+      task: "trouver la fenêtre de la panne",
+    };
+    // Vers l'avant : le tour d'un autre collègue IA commence, le budget le contrôle.
+    await livraison.deliver({
+      work: pas,
+      message: "m",
+      shown: "s",
+      assertion: "s",
+    });
+    // Retour : la réponse déjà payée, dite sans modèle.
+    await livraison.deliver({
+      work: {
+        ...pas,
+        fromBotId: "chercheur",
+        toBotId: "assistant",
+        answerIn: "conversation-1",
+        answer: "Entre 2 h et 3 h.",
+      },
+      message: "m",
+      assertion: "s",
+    });
+    // Retour : l'avis que le collègue IA interrogé n'a pas répondu.
+    await livraison.deliver({
+      work: {
+        ...pas,
+        fromBotId: "chercheur",
+        toBotId: "assistant",
+        answerIn: "conversation-1",
+      },
+      message: "m",
+      assertion: "s",
+    });
+    expect(admissions.map((entree) => entree.continuing === true)).toEqual([
+      false,
+      true,
+      true,
+    ]);
   });
 });

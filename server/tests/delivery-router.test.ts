@@ -1,4 +1,8 @@
 import { expect, test } from "bun:test";
+import {
+  refusPlafond,
+  TourRefuseParLeBudget,
+} from "../src/consommation/budget";
 import { createDeliveryRouter } from "../src/delivery/router";
 import {
   type DeliveryBinding,
@@ -353,6 +357,33 @@ test("a suspended governed turn reports its pending approval", async () => {
     }),
   ).toMatchObject({ kind: "waiting", extras: { approvals: ["a9"] } });
   expect(f.statuses.at(-1)).toMatchObject({ state: "accepted" });
+});
+// Escouade (#69) : la personne au plafond lit la phrase qui le nomme, pas un échec anonyme en anglais.
+test("un tour refusé par le budget de jetons dit le plafond à la personne", async () => {
+  const f = fixture();
+  const phrase = refusPlafond(200_000, 200_004);
+  const router = createDeliveryRouter({
+    store: f.store,
+    queue: f.queue,
+    owner: "w",
+    authoriseScope: async () => true,
+    scopeFor: async () => null,
+    runTurn: async () => {
+      throw new TourRefuseParLeBudget(phrase);
+    },
+    providers: {},
+  });
+  expect(
+    await router.converse({
+      transport: "slack",
+      realm: "T",
+      identity: "U",
+      externalId: "m4",
+      text: "go",
+      signal: new AbortController().signal,
+    }),
+  ).toMatchObject({ kind: "failed", message: phrase });
+  expect(f.statuses.at(-1)).toMatchObject({ state: "failed" });
 });
 test("chat sends carry the Bot's identity; SMS after STOP is recorded opted out, not sent", async () => {
   const f = fixture();

@@ -112,9 +112,12 @@ BOT_DAILY_TOKEN_BUDGET=200000
 Le plafond compte les jetons d'entrée et de sortie d'une personne, tous collègues IA confondus, sur
 24 heures glissantes. Une fois atteint, le tour suivant est refusé avant de partir, et la personne lit
 une phrase qui nomme le plafond et ce qu'elle a consommé. Un tour déjà lancé va au bout, même s'il
-franchit le plafond : rien n'est contrôlé pendant le tour. De même, la reprise d'un tour après une
-validation, ou le travail d'un sous-agent pour un tour en cours, ne sont pas coupés. Sans la variable,
-ou à `0`, il n'y a aucun plafond.
+franchit le plafond : rien n'est contrôlé pendant le tour. De même, ne sont pas coupés : la reprise
+d'un tour après une validation, le travail d'un sous-agent pour un tour en cours, la réponse d'un
+collègue IA interrogé par un relais quand elle revient dans la conversation, et l'avis qu'il n'a pas
+répondu. En revanche, le relais lui-même, qui lance le tour d'un autre collègue IA, est contrôlé :
+refusé, la personne en est prévenue dans sa conversation. Dans une messagerie, la personne lit la
+même phrase. Sans la variable, ou à `0`, il n'y a aucun plafond.
 
 **L'usage inconnu.** Une exécution dont les jetons ne sont pas mesurés est enregistrée « sans
 mesure » et compte zéro dans le budget. C'est le cas d'un collègue IA relié à un agent externe, qui

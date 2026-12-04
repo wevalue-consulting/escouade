@@ -21,9 +21,10 @@ export type TurnAdmission = (input: {
   threadId?: string;
   signal?: AbortSignal;
   /**
-   * Ce tour poursuit un tour déjà admis : la reprise après une validation, ou le tour d'un
-   * sous-agent pendant le tour qui l'a lancé. La pause et les capacités s'appliquent encore ; un
-   * budget de jetons, non : un tour en cours n'est pas coupé (#69).
+   * Ce tour poursuit un tour déjà admis : la reprise après une validation, le tour d'un sous-agent
+   * pendant le tour qui l'a lancé, ou un pas de relais qui revient dans la conversation de la
+   * personne. La pause et les capacités s'appliquent encore ; un budget de jetons, non : un tour en
+   * cours n'est pas coupé (#69).
    */
   continuing?: boolean;
 }) => Promise<AbortSignal>;

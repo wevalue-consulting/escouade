@@ -393,6 +393,18 @@ describe("le budget par personne refuse le tour suivant, aux deux portes", () =>
     });
   });
 
+  test("des comptes énormes ne font pas déborder la somme : le plafond refuse, la base reste lisible", async () => {
+    regles({ plafondJournalier: 1000, usageInconnu: "autoriser" });
+    // Chacun tient dans une colonne integer ; leur somme, non.
+    await consommer(agente.id, 2_000_000_000, 2_000_000_000);
+    const refuse = await tour(commeAgente, integre);
+    expect(refuse.status).toBe(403);
+    expect((await refuse.json()).error).toBe(refusPlafond(1000, 4_000_000_000));
+    const reponse = await commeAdmin.request("/api/admin/consommation");
+    expect(reponse.status).toBe(200);
+    expect((await reponse.json()).jour.plusForte).toBe(4_000_000_000);
+  });
+
   test("un usage inconnu compte zéro", async () => {
     regles({ plafondJournalier: 1000, usageInconnu: "autoriser" });
     await enregistrerExecution(database, [

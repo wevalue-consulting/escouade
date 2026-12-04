@@ -48,10 +48,13 @@ const ENREGISTREMENT = "server/src/consommation/enregistrement.ts";
 const ROUTES = "server/src/consommation/routes.ts";
 const INDEX = "server/src/index.ts";
 const STOPPED = "app/src/lib/copilot/stopped-turn.ts";
+const HANDOFF = "server/src/agents/handoff-delivery.ts";
+const ROUTER = "server/src/delivery/router.ts";
 
 const UNIT = "tests/consommation.test.ts";
 const INTEGRATION = "tests/consommation.integration.test.ts";
 const FOURNISSEUR = "tests/consommation-fournisseur.test.ts";
+const ROUTER_TEST = "tests/delivery-router.test.ts";
 const RESOLVER_TEST = "tests/agent-resolver.test.ts";
 const ROUTINES_TEST = "tests/routine-runner.test.ts";
 const TOOLKIT = "toolkit/tests/run-usage.test.ts";
@@ -387,6 +390,41 @@ const MUTANTS: Mutant[] = [
     ),
     suite: TOOLKIT,
     where: ".",
+  },
+  // --- Les relais, les messageries, les comptes énormes (revue d'agent de la PR #120).
+  {
+    name: "relais : la réponse qui revient vers la personne est coupée par le budget",
+    file: HANDOFF,
+    edits: one("        ...(work.answerIn ? { continuing: true } : {}),\n", ""),
+    suite: UNIT,
+  },
+  {
+    name: "messagerie : la personne au plafond lit un échec anonyme",
+    file: ROUTER,
+    edits: one(
+      "        error instanceof DeliveryRefusedError ||\n        // Escouade (#69) : la phrase du budget de jetons, qui nomme le plafond.\n        error instanceof TourRefuseParLeBudget",
+      "        error instanceof DeliveryRefusedError",
+    ),
+    suite: ROUTER_TEST,
+  },
+  {
+    name: "comptes énormes : la somme déborde et la base devient illisible",
+    file: STORE,
+    // Le texte du gabarit SQL tel qu'il est écrit dans le fichier, `${` compris.
+    edits: one(
+      `0)::bigint + coalesce(${"$"}{consommationJetons.jetonsSortie}, 0)::bigint), 0)`,
+      `0) + coalesce(${"$"}{consommationJetons.jetonsSortie}, 0)), 0)`,
+    ),
+    suite: INTEGRATION,
+  },
+  {
+    name: "comptes énormes : un compte trop grand fait échouer l'écriture",
+    file: ENREGISTREMENT,
+    edits: one(
+      "    ? Math.min(Math.round(valeur), ENTIER_MAX)",
+      "    ? Math.round(valeur)",
+    ),
+    suite: UNIT,
   },
   // --- Ce que lisent la personne refusée et l'administrateur.
   {

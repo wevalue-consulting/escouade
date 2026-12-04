@@ -39,12 +39,20 @@ import type { LigneConsommation } from "./store";
  * Une écriture qui échoue est journalisée et ne fait jamais échouer le tour.
  */
 
+/** Le plus grand nombre qu'une colonne `integer` de Postgres accepte. */
+const ENTIER_MAX = 2_147_483_647;
+
+/**
+ * Un nombre de jetons tel qu'il s'écrit en base. Au-delà de ce qu'une colonne `integer` tient (un
+ * agent externe qui rend un usage absurde), il est ramené au maximum : refusée, l'écriture aurait
+ * perdu toute la ligne, et l'exécution n'aurait laissé aucune trace.
+ */
 function compte(valeur: unknown): number | null {
   return typeof valeur === "number" &&
     Number.isFinite(valeur) &&
     valeur >= 0 &&
     Number.isSafeInteger(Math.round(valeur))
-    ? Math.round(valeur)
+    ? Math.min(Math.round(valeur), ENTIER_MAX)
     : null;
 }
 

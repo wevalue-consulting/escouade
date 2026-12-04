@@ -33,7 +33,8 @@ export async function jetonsDepuis(
 ): Promise<number> {
   const [ligne] = await database
     .select({
-      total: sql<string>`coalesce(sum(coalesce(${consommationJetons.jetonsEntree}, 0) + coalesce(${consommationJetons.jetonsSortie}, 0)), 0)`,
+      // En bigint avant l'addition : deux colonnes integer s'additionnent en integer, qui déborde.
+      total: sql<string>`coalesce(sum(coalesce(${consommationJetons.jetonsEntree}, 0)::bigint + coalesce(${consommationJetons.jetonsSortie}, 0)::bigint), 0)`,
     })
     .from(consommationJetons)
     .where(
@@ -100,7 +101,7 @@ export async function totauxParPersonne(
   database: Database,
   depuis: Date,
 ): Promise<number[]> {
-  const total = sql<string>`sum(coalesce(${consommationJetons.jetonsEntree}, 0) + coalesce(${consommationJetons.jetonsSortie}, 0))`;
+  const total = sql<string>`sum(coalesce(${consommationJetons.jetonsEntree}, 0)::bigint + coalesce(${consommationJetons.jetonsSortie}, 0)::bigint)`;
   const lignes = await database
     .select({ total })
     .from(consommationJetons)

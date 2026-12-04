@@ -240,6 +240,14 @@ export function createHandoffDelivery(options: {
         ownerUserId: work.actorId,
         agentId: work.toBotId,
         threadId: work.answerIn ?? undefined,
+        /*
+         * Escouade (#69) : un pas qui revient dans la conversation de la personne (`answerIn`) achève
+         * un tour déjà admis, sans le recommencer. C'est la réponse du collègue IA interrogé, déjà
+         * payée et dite sans modèle, ou l'avis qu'il n'a pas répondu. Le budget de jetons ne le coupe
+         * pas : refusé, ce pas serait perdu pour de bon, et la personne n'en saurait rien. Un pas
+         * vers l'avant, lui, lance le tour d'un autre collègue IA, et le budget le contrôle.
+         */
+        ...(work.answerIn ? { continuing: true } : {}),
       });
       /*
        * An answer going home is said, not generated. The Bot that was asked has already answered;
