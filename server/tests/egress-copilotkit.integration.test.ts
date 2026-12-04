@@ -257,7 +257,15 @@ describe("aucun appel vers CopilotKit", () => {
     expect(existsSync(log)).toBe(true);
     expectNoEgress(log, from);
     expect(refused).toContain("Le serveur n'a pas démarré");
-    expect(refused).toContain(
+    // La raison est la ligne « error: … » que Bun écrit sous les lignes de source autour du
+    // `throw`. Seule cette ligne compte : ces lignes de source peuvent citer un refus voisin.
+    const reasons = refused
+      .split("\n")
+      .filter((line) => line.includes("error: "))
+      .map((line) =>
+        line.slice(line.indexOf("error: ") + "error: ".length).trim(),
+      );
+    expect(reasons).toContain(
       "THREAD_STORE=intelligence n'existe plus : Escouade garde les conversations dans Postgres, et seulement là. Retirez THREAD_STORE ou mettez « postgres ».",
     );
   }, 180_000);

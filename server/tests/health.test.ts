@@ -127,18 +127,26 @@ describe("runtime capabilities", () => {
     expect((await response.json()).browserDictation).toBe(false);
   });
 
-  // Escouade n'affiche jamais la bannière de CopilotKit, même si l'ancienne variable la demande.
+  // Escouade n'affiche jamais la bannière de CopilotKit, même si l'ancienne variable la demande,
+  // dans la configuration comme dans l'environnement du processus, où l'amont la lisait.
   test("reports the self-host banner as off, whatever the old variable says", async () => {
-    const disabled = createApp(
-      loadConfig(testEnvironment({ OPENBOT_SELF_HOST_BANNER: "true" })),
-    );
+    const before = process.env.OPENBOT_SELF_HOST_BANNER;
+    process.env.OPENBOT_SELF_HOST_BANNER = "true";
+    try {
+      const disabled = createApp(
+        loadConfig(testEnvironment({ OPENBOT_SELF_HOST_BANNER: "true" })),
+      );
 
-    const response = await disabled.request(
-      "http://openbot.local/api/capabilities",
-    );
+      const response = await disabled.request(
+        "http://openbot.local/api/capabilities",
+      );
 
-    expect(response.status).toBe(200);
-    expect((await response.json()).selfHostBanner).toBe(false);
+      expect(response.status).toBe(200);
+      expect((await response.json()).selfHostBanner).toBe(false);
+    } finally {
+      if (before === undefined) delete process.env.OPENBOT_SELF_HOST_BANNER;
+      else process.env.OPENBOT_SELF_HOST_BANNER = before;
+    }
   });
 
   // One person running it for themselves is not somebody to offer help running it for a company.
