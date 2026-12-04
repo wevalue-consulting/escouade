@@ -63,8 +63,11 @@
  *   d'être fermée (voir plus haut) ;
  * - un sous-processus qui se connecte sans lire les variables de proxy : il est noté, donc le test
  *   échoue, mais sa connexion part ;
- * - une variable de proxy changée puis rétablie entre deux relevés (20 ms), ou changée juste avant
- *   que le processus soit tué : un `Bun.fetch` lancé entre-temps part en direct, sans trace ;
+ * - une connexion ouverte dans un `ShadowRealm` : le royaume est noté, donc le test échoue, mais un
+ *   `WebSocket` ou un `Bun.connect` lancé dedans part ;
+ * - une variable de proxy changée : elle est notée au relevé suivant, donc le test échoue, mais un
+ *   `Bun.fetch` lancé avant ce relevé part en direct. Changée puis rétablie entre deux relevés
+ *   (20 ms), ou juste avant que le processus soit tué, elle n'est pas notée du tout ;
  * - un `Bun.fetch` qui reçoit son propre `proxy`, et `Bun.fetch.preconnect` : `Bun.fetch` ne se
  *   remplace pas (propriété en lecture seule) ;
  * - un `lookup` personnalisé passé à `node:net`, `node:http(s)` ou `dgram.createSocket` : la garde
