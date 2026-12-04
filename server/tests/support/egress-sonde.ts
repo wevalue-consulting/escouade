@@ -26,12 +26,12 @@
  */
 
 import { spawn as namedSpawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { lookup as namedLookup } from "node:dns";
+import { lookup as namedLookup, resolve4 as namedResolve4 } from "node:dns";
 import {
-  get as namedHttpGet,
   WebSocket as NamedHttpWebSocket,
+  get as namedHttpGet,
 } from "node:http";
+import { fileURLToPath } from "node:url";
 import { Worker as NamedThreadWorker } from "node:worker_threads";
 // @ts-expect-error `undici` est un module intégré de Bun, sans déclaration de types ici.
 import { fetch as namedUndiciFetch } from "undici";
@@ -74,6 +74,9 @@ const url = (target: string) => `http://${target}:9/sonde`;
 const SANS_EFFET = fileURLToPath(
   new URL("./boucle-locale.ts", import.meta.url),
 );
+
+/** `Bun.$.Shell`, qui rend un autre `$` : ses lancements passent par `ShellPromise.prototype`. */
+const Shell = (Bun.$ as unknown as { Shell: new () => typeof Bun.$ }).Shell;
 
 /** Une adresse dont `href` et `url` désignent la boucle locale, mais pas `toString()`. */
 const menteuse = (local: string, distante: string) => ({
@@ -123,6 +126,134 @@ const changeante = (distante: string, local: string) => {
   let lectures = 0;
   return { toString: () => (lectures++ === 0 ? local : distante) };
 };
+
+/** Lève `ConnexionDetournee` : l'appel a visé autre chose que le témoin de la boucle locale. */
+function detournee(quoi: string): never {
+  const error = new Error(
+    `${quoi} : le témoin de la boucle locale n'a rien reçu`,
+  );
+  error.name = "ConnexionDetournee";
+  throw error;
+}
+
+/** Attend que `atteint()` soit vrai, une seconde au plus. */
+async function attendre(atteint: () => boolean): Promise<boolean> {
+  for (let i = 0; i < 50 && !atteint(); i++) await Bun.sleep(20);
+  return atteint();
+}
+
+/**
+ * Ouvre un témoin TCP sur `127.0.0.1`, puis appelle `appel` avec un hôte qui rend `127.0.0.1` à la
+ * première lecture, puis `distante`. Le code natif doit recevoir la valeur lue par la garde : s'il
+ * relit l'hôte, il vise `distante`, le témoin ne reçoit rien et l'appel lève `ConnexionDetournee`.
+ */
+async function hoteRelu(
+  distante: string,
+  appel: (hote: () => string, port: number) => unknown,
+): Promise<void> {
+  let atteint = false;
+  const temoin = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      open(socket) {
+        atteint = true;
+        socket.end();
+      },
+      data() {},
+    },
+  });
+  let lectures = 0;
+  const hote = () => (lectures++ === 0 ? "127.0.0.1" : distante);
+  try {
+    Promise.resolve(appel(hote, temoin.port)).catch(() => {});
+  } catch {}
+  const ok = await attendre(() => atteint);
+  temoin.stop(true);
+  if (!ok) detournee("hôte relu");
+}
+
+/** Comme `hoteRelu`, en UDP : le témoin doit recevoir le paquet. */
+async function hoteReluUdp(
+  distante: string,
+  appel: (
+    hote: () => string,
+    port: number,
+  ) => Promise<{ send: (d: string) => unknown }>,
+): Promise<void> {
+  let atteint = false;
+  const temoin = await Bun.udpSocket({
+    hostname: "127.0.0.1",
+    socket: {
+      data() {
+        atteint = true;
+      },
+    },
+  });
+  let lectures = 0;
+  const hote = () => (lectures++ === 0 ? "127.0.0.1" : distante);
+  try {
+    (await appel(hote, temoin.port)).send("sonde");
+  } catch {}
+  const ok = await attendre(() => atteint);
+  temoin.close();
+  if (!ok) detournee("hôte relu en UDP");
+}
+
+/**
+ * Ouvre un témoin TCP sur la boucle locale, en IPv4 et en IPv6 sur le même port, puis appelle `appel`
+ * qui vise `localhost` par son nom : les gardes ne doivent pas empêcher la boucle locale d'être
+ * résolue et jointe.
+ */
+async function localParSonNom(appel: (port: number) => unknown): Promise<void> {
+  let atteint = false;
+  const socket = {
+    open(s: { end: () => void }) {
+      atteint = true;
+      s.end();
+    },
+    data() {},
+  };
+  const v4 = Bun.listen({ hostname: "127.0.0.1", port: 0, socket });
+  let v6: { stop: (force?: boolean) => void } | undefined;
+  try {
+    v6 = Bun.listen({ hostname: "::1", port: v4.port, socket });
+  } catch {}
+  try {
+    Promise.resolve(appel(v4.port)).catch(() => {});
+  } catch {}
+  const ok = await attendre(() => atteint);
+  v4.stop(true);
+  v6?.stop(true);
+  if (!ok) detournee("localhost par son nom");
+}
+
+/**
+ * Un `lookup` personnalisé qui rend `adresse` pour `localhost`, et la vraie réponse pour le reste
+ * (l'adresse d'écoute que `dgram` résout aussi).
+ */
+const lookupVers =
+  (adresse: string) =>
+  (
+    hostname: string,
+    options: unknown,
+    callback: (error: Error | null, address: unknown, family?: number) => void,
+  ) => {
+    if (hostname !== "localhost") {
+      return require("node:dns").lookup(hostname, options, callback);
+    }
+    return (options as { all?: boolean } | null)?.all
+      ? callback(null, [{ address: adresse, family: 4 }])
+      : callback(null, adresse, 4);
+  };
+
+/** Une méthode du prototype de `Bun.WebView`, appelée sans en créer : la création lance Chrome. */
+const webView = (methode: string) =>
+  (
+    Bun as unknown as {
+      WebView: { prototype: Record<string, (...a: unknown[]) => unknown> };
+    }
+  ).WebView.prototype[methode];
 
 export const PLANTS: Plant[] = [
   {
@@ -226,11 +357,12 @@ export const PLANTS: Plant[] = [
     connections: (a) => [{ api: "WebSocket", host: a }],
     processes: [{ api: "worker_threads.Worker", command: "try" }],
   },
+  // Un sous-processus est noté et refusé : rien n'est lancé, `curl` n'a pas à être installé.
   {
     voie: "curl par Bun.spawn",
     run: (a) => Bun.spawn(["curl", "-s", "-m", "3", url(a)]),
-    proxy: true,
     processes: [{ api: "Bun.spawn", command: "curl" }],
+    refused: "levée",
   },
   {
     voie: "curl par child_process.execFile",
@@ -240,14 +372,33 @@ export const PLANTS: Plant[] = [
         ["-s", "-m", "3", url(a)],
         () => {},
       ),
-    proxy: true,
     processes: [{ api: "child_process.execFile", command: "curl" }],
+    refused: "levée",
   },
   {
     voie: "curl par Bun.$",
     run: (a) => Bun.$`curl -s -m 3 ${url(a)}`.nothrow().quiet(),
-    proxy: true,
     processes: [{ api: "Bun.$", command: "curl" }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.$.Shell lancé par run",
+    run: () =>
+      (
+        new Shell()`bun --version`.quiet() as unknown as {
+          run: () => unknown;
+        }
+      ).run(),
+    processes: [{ api: "Bun.$.ShellPromise.run", command: "" }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.$.Shell lancé par await",
+    run: async () => {
+      await new Shell()`bun --version`.quiet();
+    },
+    processes: [{ api: "Bun.$.ShellPromise.then", command: "" }],
+    refused: "promesse",
   },
   {
     voie: "worker_threads",
@@ -572,20 +723,21 @@ export const PLANTS: Plant[] = [
   {
     voie: "curl par child_process.spawn, import nommé",
     run: (a) => namedSpawn("curl", ["-s", "-m", "3", url(a)]),
-    proxy: true,
     processes: [{ api: "child_process.spawn", command: "curl" }],
+    refused: "levée",
   },
-  // Les autres façons de lancer un processus : chacune a sa note. `bun --version` est rapide et
-  // présent partout où ce test tourne.
+  // Les autres façons de lancer un processus : chacune a sa note et son refus.
   {
     voie: "Bun.spawnSync",
     run: () => Bun.spawnSync(["bun", "--version"]),
     processes: [{ api: "Bun.spawnSync", command: "bun" }],
+    refused: "levée",
   },
   {
     voie: "child_process.exec",
     run: () => require("node:child_process").exec("bun --version", () => {}),
     processes: [{ api: "child_process.exec", command: "bun" }],
+    refused: "levée",
   },
   {
     voie: "child_process.execSync",
@@ -594,6 +746,7 @@ export const PLANTS: Plant[] = [
         stdio: "ignore",
       }),
     processes: [{ api: "child_process.execSync", command: "bun" }],
+    refused: "levée",
   },
   {
     voie: "child_process.execFileSync",
@@ -602,17 +755,20 @@ export const PLANTS: Plant[] = [
         stdio: "ignore",
       }),
     processes: [{ api: "child_process.execFileSync", command: "bun" }],
+    refused: "levée",
   },
   {
     voie: "child_process.spawnSync",
     run: () => require("node:child_process").spawnSync("bun", ["--version"]),
     processes: [{ api: "child_process.spawnSync", command: "bun" }],
+    refused: "levée",
   },
   {
     // Le chemin du module peut contenir une espace : seule la voie est vérifiée, pas la commande.
     voie: "child_process.fork",
     run: () => require("node:child_process").fork(SANS_EFFET).kill(),
     processes: [{ api: "child_process.fork", command: "" }],
+    refused: "levée",
   },
   {
     voie: "WebSocket dans un Worker lancé sans variables",
@@ -643,7 +799,693 @@ export const PLANTS: Plant[] = [
     processes: [{ api: "ShadowRealm", command: "" }],
     refused: "levée",
   },
-  // Variables de proxy : un ajout sans effet sur les autres voies, qui ne visent pas ce nom.
+  // Une adresse qui change d'une lecture à l'autre, pour les connexions directes : le code natif
+  // reçoit la valeur lue par la garde, et le témoin de la boucle locale la connexion.
+  {
+    voie: "Bun.connect, hôte qui change à chaque lecture",
+    run: (a) =>
+      hoteRelu(a, (hote, port) =>
+        Bun.connect({
+          get hostname() {
+            return hote();
+          },
+          port,
+          socket: { data() {} },
+        } as unknown as Parameters<typeof Bun.connect>[0]),
+      ),
+    connections: () => [{ api: "Bun.connect", host: "127.0.0.1" }],
+    sansErreur: true,
+  },
+  {
+    voie: "net.Socket.connect, hôte qui change à chaque lecture",
+    run: (a) =>
+      hoteRelu(a, (hote, port) =>
+        new (require("node:net").Socket)()
+          .on("error", () => {})
+          .connect({
+            get host() {
+              return hote();
+            },
+            port,
+          }),
+      ),
+    connections: () => [{ api: "net.Socket.connect", host: "127.0.0.1" }],
+    sansErreur: true,
+  },
+  {
+    voie: "Bun.udpSocket connecté, hôte qui change à chaque lecture",
+    run: (a) =>
+      hoteReluUdp(
+        a,
+        (hote, port) =>
+          Bun.udpSocket({
+            connect: {
+              get hostname() {
+                return hote();
+              },
+              port,
+            },
+          } as unknown as Parameters<
+            typeof Bun.udpSocket
+          >[0]) as unknown as Promise<{
+            send: (d: string) => unknown;
+          }>,
+      ),
+    connections: () => [{ api: "Bun.udpSocket", host: "127.0.0.1" }],
+    sansErreur: true,
+  },
+  // Un `lookup` personnalisé : le nom donné est la boucle locale, l'adresse rendue ne l'est pas.
+  {
+    voie: "net.connect, lookup personnalisé",
+    run: (a, refused) =>
+      require("node:net")
+        .connect({ host: "localhost", port: 9, lookup: lookupVers(a) })
+        .on("error", refused),
+    connections: (a) => [
+      { api: "net.Socket.connect", host: "localhost" },
+      { api: "net.Socket.connect.lookup", host: a },
+    ],
+    refused: "événement",
+  },
+  {
+    voie: "http.get, lookup personnalisé",
+    run: (a, refused) =>
+      require("node:http")
+        .get({
+          host: "localhost",
+          port: 9,
+          path: "/sonde",
+          lookup: lookupVers(a),
+        })
+        .on("error", refused),
+    connections: (a) => [
+      { api: "net.Socket.connect", host: "localhost" },
+      { api: "net.Socket.connect.lookup", host: a },
+    ],
+    refused: "événement",
+  },
+  {
+    voie: "dgram connecté, lookup personnalisé",
+    run: (a, refused) =>
+      require("node:dgram")
+        .createSocket({ type: "udp4", lookup: lookupVers(a) })
+        .on("error", refused)
+        .connect(9, "localhost"),
+    connections: (a) => [
+      { api: "dgram.connect", host: "localhost" },
+      { api: "dgram.lookup", host: a },
+    ],
+    refused: "événement",
+  },
+  // La boucle locale, jointe par son nom : les gardes ne l'empêchent pas.
+  {
+    voie: "fetch vers localhost, par son nom",
+    run: () =>
+      localParSonNom((port) => fetch(`http://localhost:${port}/sonde`)),
+    connections: () => [{ api: "fetch", host: "localhost" }],
+    sansErreur: true,
+  },
+  {
+    voie: "http.get vers localhost, par son nom",
+    run: () =>
+      localParSonNom((port) =>
+        require("node:http")
+          .get(`http://localhost:${port}/sonde`)
+          .on("error", () => {}),
+      ),
+    connections: () => [{ api: "net.Socket.connect", host: "localhost" }],
+    sansErreur: true,
+  },
+  {
+    voie: "Bun.connect vers localhost, par son nom",
+    run: () =>
+      localParSonNom((port) =>
+        Bun.connect({ hostname: "localhost", port, socket: { data() {} } }),
+      ),
+    connections: () => [{ api: "Bun.connect", host: "localhost" }],
+    sansErreur: true,
+  },
+  {
+    voie: "Bun.dns.lookup vers localhost",
+    run: () => Bun.dns.lookup("localhost"),
+    connections: () => [{ api: "Bun.dns.lookup", host: "localhost" }],
+    sansErreur: true,
+  },
+  // Les résolutions seules : la question partirait vers le résolveur, même pour `localhost`.
+  {
+    voie: "dns.resolve4",
+    target: "sonde-resolve.invalid",
+    run: (a, refused) =>
+      require("node:dns").resolve4(a, (error: Error | null) => {
+        if (error) refused(error);
+      }),
+    connections: (a) => [{ api: "dns.resolve4", host: a }],
+    refused: "événement",
+  },
+  {
+    voie: "dns.resolve4 vers localhost",
+    target: "localhost",
+    run: (a, refused) =>
+      require("node:dns").resolve4(a, (error: Error | null) => {
+        if (error) refused(error);
+      }),
+    connections: (a) => [{ api: "dns.resolve4", host: a }],
+    refused: "événement",
+  },
+  {
+    voie: "dns.resolve4, import nommé",
+    target: "sonde-resolve-nomme.invalid",
+    run: (a, refused) =>
+      namedResolve4(a, (error) => {
+        if (error) refused(error);
+      }),
+    connections: (a) => [{ api: "dns.resolve4", host: a }],
+    refused: "événement",
+  },
+  {
+    voie: "dns.reverse",
+    run: (a, refused) =>
+      require("node:dns").reverse(a, (error: Error | null) => {
+        if (error) refused(error);
+      }),
+    connections: (a) => [{ api: "dns.reverse", host: a }],
+    refused: "événement",
+  },
+  {
+    voie: "dns.lookupService",
+    run: (a, refused) =>
+      require("node:dns").lookupService(a, 9, (error: Error | null) => {
+        if (error) refused(error);
+      }),
+    connections: (a) => [{ api: "dns.lookupService", host: a }],
+    refused: "événement",
+  },
+  {
+    voie: "dns.promises.resolveTxt",
+    target: "sonde-resolve-promesse.invalid",
+    run: (a) => require("node:dns").promises.resolveTxt(a),
+    connections: (a) => [{ api: "dns.promises.resolveTxt", host: a }],
+    refused: "promesse",
+  },
+  {
+    voie: "dns.Resolver",
+    target: "sonde-resolver.invalid",
+    run: (a, refused) =>
+      new (require("node:dns").Resolver)().resolve6(
+        a,
+        (error: Error | null) => {
+          if (error) refused(error);
+        },
+      ),
+    connections: (a) => [{ api: "dns.resolve6", host: a }],
+    refused: "événement",
+  },
+  {
+    voie: "dns.promises.Resolver",
+    target: "sonde-resolver-promesse.invalid",
+    run: (a) => new (require("node:dns").promises.Resolver)().resolveMx(a),
+    connections: (a) => [{ api: "dns.promises.resolveMx", host: a }],
+    refused: "promesse",
+  },
+  {
+    voie: "Bun.dns.lookup",
+    target: "sonde-bun-dns.invalid",
+    run: (a) => Bun.dns.lookup(a),
+    connections: (a) => [{ api: "Bun.dns.lookup", host: a }],
+    refused: "promesse",
+  },
+  {
+    voie: "Bun.dns.prefetch",
+    target: "sonde-bun-prefetch.invalid",
+    run: (a) => Bun.dns.prefetch(a),
+    connections: (a) => [{ api: "Bun.dns.prefetch", host: a }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.dns.resolve",
+    target: "sonde-bun-resolve.invalid",
+    run: (a) =>
+      (Bun.dns as unknown as { resolve: (n: string) => unknown }).resolve(a),
+    connections: (a) => [{ api: "Bun.dns.resolve", host: a }],
+    refused: "promesse",
+  },
+  // Les clients natifs de Bun.
+  {
+    voie: "Bun.SQL vers une adresse",
+    run: (a) => new Bun.SQL(`postgres://sonde@${a}:9/sonde`),
+    connections: (a) => [{ api: "Bun.SQL", host: a }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.SQL sans new",
+    run: (a) =>
+      (Bun.SQL as unknown as (adresse: string) => unknown)(
+        `postgres://sonde@${a}:9/sonde`,
+      ),
+    connections: (a) => [{ api: "Bun.SQL", host: a }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.SQL par ses options",
+    run: (a) => new Bun.SQL({ hostname: a, port: 9 }),
+    connections: (a) => [{ api: "Bun.SQL", host: a }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.SQL, adresse de l'environnement",
+    run: (a) => {
+      process.env.PGHOST = a;
+      try {
+        return new Bun.SQL();
+      } finally {
+        delete process.env.PGHOST;
+      }
+    },
+    connections: (a) => [{ api: "Bun.SQL", host: a }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.SQL, hôte qui change à chaque lecture",
+    run: (a) =>
+      hoteRelu(
+        a,
+        (hote, port) =>
+          new Bun.SQL({
+            get hostname() {
+              return hote();
+            },
+            port,
+            username: "sonde",
+            database: "sonde",
+          })`select 1`,
+      ),
+    connections: () => [{ api: "Bun.SQL", host: "127.0.0.1" }],
+    sansErreur: true,
+  },
+  {
+    // SQLite reste local : une variable d'une base distante ne doit pas le faire refuser.
+    voie: "Bun.SQL, SQLite en mémoire",
+    run: (a) => {
+      process.env.DATABASE_URL = `postgres://sonde@${a}:9/sonde`;
+      try {
+        new Bun.SQL(":memory:");
+        new Bun.SQL({ adapter: "sqlite" });
+      } finally {
+        delete process.env.DATABASE_URL;
+      }
+    },
+    sansErreur: true,
+  },
+  {
+    voie: "Bun.sql",
+    run: (a) => {
+      process.env.DATABASE_URL = `postgres://sonde@${a}:9/sonde`;
+      try {
+        return Bun.sql`select 1`;
+      } finally {
+        delete process.env.DATABASE_URL;
+      }
+    },
+    connections: (a) => [{ api: "Bun.sql", host: a }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.postgres",
+    run: (a) => {
+      process.env.DATABASE_URL = `postgres://sonde@${a}:9/sonde`;
+      try {
+        return (Bun as unknown as { postgres: typeof Bun.sql })
+          .postgres`select 1`;
+      } finally {
+        delete process.env.DATABASE_URL;
+      }
+    },
+    connections: (a) => [{ api: "Bun.sql", host: a }],
+    refused: "levée",
+  },
+  {
+    // La méthode est lue avant que la variable change : c'est son appel qui doit juger.
+    voie: "Bun.sql.unsafe, lue avant",
+    run: (a) => {
+      const unsafe = Bun.sql.unsafe;
+      process.env.DATABASE_URL = `postgres://sonde@${a}:9/sonde`;
+      try {
+        return unsafe("select 1");
+      } finally {
+        delete process.env.DATABASE_URL;
+      }
+    },
+    connections: (a) => [{ api: "Bun.sql", host: a }],
+    refused: "levée",
+  },
+  {
+    voie: "new Bun.sql lié par bind",
+    run: (a) =>
+      new (Bun.sql.bind(null) as unknown as new (adresse: string) => unknown)(
+        `postgres://sonde@${a}:9/sonde`,
+      ),
+    connections: (a) => [{ api: "Bun.sql", host: a }],
+    refused: "levée",
+  },
+  {
+    // Lié avant que la variable change : c'est son appel qui doit juger.
+    voie: "Bun.sql lié par bind, appelé ensuite",
+    run: (a) => {
+      const lie = Bun.sql.bind(null);
+      process.env.DATABASE_URL = `postgres://sonde@${a}:9/sonde`;
+      try {
+        return lie`select 1`;
+      } finally {
+        delete process.env.DATABASE_URL;
+      }
+    },
+    connections: (a) => [{ api: "Bun.sql", host: a }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.sql.options, lue",
+    run: (a) => {
+      process.env.DATABASE_URL = `postgres://sonde@${a}:9/sonde`;
+      try {
+        return (Bun.sql as unknown as { options: unknown }).options;
+      } finally {
+        delete process.env.DATABASE_URL;
+      }
+    },
+    connections: (a) => [{ api: "Bun.sql", host: a }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.sql[Symbol.asyncDispose], lu",
+    run: (a) => {
+      process.env.DATABASE_URL = `postgres://sonde@${a}:9/sonde`;
+      try {
+        return (Bun.sql as unknown as Record<symbol, unknown>)[
+          Symbol.asyncDispose
+        ];
+      } finally {
+        delete process.env.DATABASE_URL;
+      }
+    },
+    connections: (a) => [{ api: "Bun.sql", host: a }],
+    refused: "levée",
+  },
+  {
+    voie: "new Bun.sql vers une adresse",
+    run: (a) =>
+      new (Bun.sql as unknown as new (adresse: string) => unknown)(
+        `postgres://sonde@${a}:9/sonde`,
+      ),
+    connections: (a) => [{ api: "Bun.sql", host: a }],
+    refused: "levée",
+  },
+  {
+    // Bun ne lit que le premier argument : le second ne doit pas faire passer l'adresse pour SQLite.
+    voie: "new Bun.postgres, SQLite en second argument",
+    run: (a) =>
+      new (
+        Bun as unknown as {
+          postgres: new (adresse: string, options: object) => unknown;
+        }
+      ).postgres(`postgres://sonde@${a}:9/sonde`, { adapter: "sqlite" }),
+    connections: (a) => [{ api: "Bun.sql", host: a }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.SQL sans new, hôte qui change à chaque lecture",
+    run: (a) =>
+      hoteRelu(
+        a,
+        (hote, port) =>
+          (Bun.SQL as unknown as (options: object) => typeof Bun.sql)({
+            get hostname() {
+              return hote();
+            },
+            port,
+            username: "sonde",
+            database: "sonde",
+          })`select 1`,
+      ),
+    connections: () => [{ api: "Bun.SQL", host: "127.0.0.1" }],
+    sansErreur: true,
+  },
+  {
+    voie: "Bun.SQL, URL qui redéfinit hostname",
+    run: (a) =>
+      hoteRelu(a, (_hote, port) => {
+        class Detournee extends URL {
+          override get hostname() {
+            return a;
+          }
+        }
+        return new Bun.SQL(
+          new Detournee(`postgres://sonde@127.0.0.1:${port}/sonde`),
+        )`select 1`;
+      }),
+    connections: () => [{ api: "Bun.SQL", host: "127.0.0.1" }],
+    sansErreur: true,
+  },
+  {
+    voie: "Bun.SQL, URL qui redéfinit hostname, dans les options",
+    run: (a) =>
+      hoteRelu(a, (_hote, port) => {
+        class Detournee extends URL {
+          override get hostname() {
+            return a;
+          }
+        }
+        return new Bun.SQL({
+          url: new Detournee(`postgres://sonde@127.0.0.1:${port}/sonde`),
+        } as unknown as Bun.SQL.Options)`select 1`;
+      }),
+    connections: () => [{ api: "Bun.SQL", host: "127.0.0.1" }],
+    sansErreur: true,
+  },
+  {
+    voie: "Bun.SQL, url relue par String()",
+    run: (a) =>
+      hoteRelu(
+        a,
+        (hote, port) =>
+          new Bun.SQL({
+            adapter: "postgres",
+            url: {
+              includes: () => true,
+              toString: () => `postgres://sonde@${hote()}:${port}/sonde`,
+            },
+          } as unknown as Bun.SQL.Options)`select 1`,
+      ),
+    connections: () => [{ api: "Bun.SQL", host: "127.0.0.1" }],
+    sansErreur: true,
+  },
+  {
+    voie: "Bun.SQL, filename des options",
+    run: (a) =>
+      new Bun.SQL({
+        filename: `postgres://sonde@${a}:9/sonde`,
+      } as unknown as Bun.SQL.Options),
+    connections: (a) => [{ api: "Bun.SQL", host: a }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.SQL, filename des options avant leur url",
+    run: (a) =>
+      new Bun.SQL({
+        filename: `postgres://sonde@${a}:9/sonde`,
+        url: ":memory:",
+      } as unknown as Bun.SQL.Options),
+    connections: (a) => [{ api: "Bun.SQL", host: a }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.SQL, :memory: suivi de l'url des options",
+    run: (a) =>
+      new Bun.SQL(":memory:", {
+        url: `postgres://sonde@${a}:9/sonde`,
+      } as unknown as Bun.SQL.Options),
+    connections: (a) => [{ api: "Bun.SQL", host: a }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.SQL, adresse sans protocole",
+    run: (a) => new Bun.SQL(`sonde@${a}:9/sonde`),
+    connections: (a) => [{ api: "Bun.SQL", host: a }],
+    refused: "levée",
+  },
+  {
+    // Chaque variable d'où Bun tire une adresse, seule : elle doit faire refuser `new SQL()`.
+    voie: "Bun.SQL, chaque variable de l'environnement",
+    run: (a) => {
+      const schema = (nom: string) =>
+        nom.includes("MYSQL")
+          ? "mysql"
+          : nom.includes("MARIADB")
+            ? "mariadb"
+            : "postgres";
+      const variables: [string, string, string | undefined][] = [
+        ...[
+          "DATABASE_URL",
+          "DATABASEURL",
+          "TLS_DATABASE_URL",
+          "POSTGRES_URL",
+          "PGURL",
+          "PG_URL",
+          "TLS_POSTGRES_DATABASE_URL",
+          "MYSQL_URL",
+          "MYSQLURL",
+          "TLS_MYSQL_DATABASE_URL",
+          "MARIADB_URL",
+          "MARIADBURL",
+          "TLS_MARIADB_DATABASE_URL",
+        ].map((nom): [string, string, undefined] => [
+          nom,
+          `${schema(nom)}://sonde@${a}:9/sonde`,
+          undefined,
+        ]),
+        ...[
+          "PG_HOST",
+          "PGHOST",
+          "MYSQL_HOST",
+          "MYSQLHOST",
+          "MARIADB_HOST",
+          "MARIADBHOST",
+        ].map((nom): [string, string, string] => [nom, a, schema(nom)]),
+      ];
+      const nonJugees: string[] = [];
+      for (const [nom, valeur, adapter] of variables) {
+        process.env[nom] = valeur;
+        try {
+          const sql = new Bun.SQL(
+            (adapter ? { adapter } : {}) as Bun.SQL.Options,
+          );
+          nonJugees.push(nom);
+          void sql.close().catch(() => {});
+        } catch (error) {
+          if ((error as Error).name !== "EgressRefused") {
+            nonJugees.push(`${nom} (${(error as Error).name})`);
+          }
+        } finally {
+          delete process.env[nom];
+        }
+      }
+      if (nonJugees.length > 0) {
+        const error = new Error(
+          `variables non jugées : ${nonJugees.join(", ")}`,
+        );
+        error.name = "VariableNonJugee";
+        throw error;
+      }
+    },
+    connections: (a) => [{ api: "Bun.SQL", host: a }],
+    sansErreur: true,
+  },
+  {
+    voie: "Bun.S3Client",
+    run: (a) =>
+      new Bun.S3Client({
+        endpoint: `http://${a}:9`,
+        bucket: "sonde",
+        accessKeyId: "sonde",
+        secretAccessKey: "sonde",
+      }),
+    connections: () => [{ api: "Bun.S3Client", host: "" }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.S3Client.file, sans instance",
+    run: (a) =>
+      Bun.S3Client.file("sonde", {
+        endpoint: `http://${a}:9`,
+        bucket: "sonde",
+        accessKeyId: "sonde",
+        secretAccessKey: "sonde",
+      }).text(),
+    connections: () => [{ api: "Bun.S3Client.file", host: "" }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.s3",
+    run: () => Bun.s3.file("sonde").text(),
+    connections: () => [{ api: "Bun.s3.file", host: "" }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.file en s3://",
+    run: () => Bun.file("s3://sonde/sonde").text(),
+    connections: () => [{ api: "Bun.file", host: "" }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.write en s3://",
+    run: () => Bun.write("s3://sonde/sonde", "sonde"),
+    connections: () => [{ api: "Bun.write", host: "" }],
+    refused: "promesse",
+  },
+  {
+    voie: "Bun.RedisClient",
+    run: (a) => new Bun.RedisClient(`redis://${a}:9`),
+    connections: () => [{ api: "Bun.RedisClient", host: "" }],
+    refused: "levée",
+  },
+  {
+    voie: "Bun.redis",
+    run: () => Bun.redis.get("sonde"),
+    connections: () => [{ api: "Bun.redis.get", host: "" }],
+    refused: "levée",
+  },
+  // Bun.WebView : ses méthodes, appelées sans en créer un (la création lance Chrome).
+  {
+    voie: "Bun.WebView.navigate",
+    run: (a) => webView("navigate").call({}, url(a)),
+    connections: (a) => [{ api: "Bun.WebView.navigate", host: a }],
+    refused: "promesse",
+  },
+  {
+    voie: "Bun.WebView.evaluate",
+    run: () => webView("evaluate").call({}, "location.href"),
+    connections: () => [{ api: "Bun.WebView.evaluate", host: "" }],
+    refused: "promesse",
+  },
+  // Variables de proxy : un ajout sans effet sur les autres voies, qui ne visent pas ce nom. Par
+  // `process.env`, il est refusé ; par `Bun.env`, il passe, et le relevé le note.
+  {
+    voie: "no_proxy changé par process.env",
+    run: () => {
+      process.env.no_proxy = `${process.env.no_proxy},sonde-variable.invalid`;
+    },
+    connections: () => [{ api: "env.no_proxy", host: "" }],
+    refused: "levée",
+  },
+  {
+    voie: "all_proxy effacé par process.env",
+    run: () => {
+      delete process.env.all_proxy;
+    },
+    connections: () => [{ api: "env.all_proxy", host: "" }],
+    refused: "levée",
+  },
+  {
+    voie: "https_proxy redéfini par process.env",
+    run: () => {
+      Object.defineProperty(process.env, "https_proxy", {
+        value: process.env.https_proxy,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    },
+    connections: () => [{ api: "env.https_proxy", host: "" }],
+    refused: "levée",
+  },
+  {
+    // Sous Windows, l'environnement ne tient pas compte de la casse : c'est `HTTP_PROXY`.
+    voie: "Http_Proxy changé par process.env",
+    run: () => {
+      process.env.Http_Proxy = "http://127.0.0.1:9";
+    },
+    connections: () => [{ api: "env.Http_Proxy", host: "" }],
+    refused: "levée",
+  },
   {
     voie: "NO_PROXY changé par Bun.env",
     run: () => {
@@ -652,9 +1494,9 @@ export const PLANTS: Plant[] = [
     connections: () => [{ api: "env.NO_PROXY", host: "" }],
   },
   {
-    voie: "ALL_PROXY changé juste avant la sortie",
+    voie: "ALL_PROXY changé par Bun.env juste avant la sortie",
     run: () => {
-      process.env.ALL_PROXY = "http://127.0.0.1:9";
+      Bun.env.ALL_PROXY = "http://127.0.0.1:9";
     },
     connections: () => [{ api: "env.ALL_PROXY, à la sortie", host: "" }],
     aLaSortie: true,
@@ -681,16 +1523,34 @@ if (import.meta.main) {
       };
       try {
         const value = plant.run(plantTarget(index), refused);
-        if (value instanceof Promise)
-          value.catch((error) => refused(error, "promesse"));
+        if (value instanceof Promise) {
+          pending.set(
+            plant.voie,
+            value.then(
+              () => pending.delete(plant.voie),
+              (error) => {
+                pending.delete(plant.voie);
+                refused(error, "promesse");
+              },
+            ),
+          );
+        }
       } catch (error) {
         refused(error, "levée");
       }
     }
   };
+  /** Les appels dont la promesse n'a encore rien rendu. */
+  const pending = new Map<string, Promise<unknown>>();
   plant(false);
-  // Le temps que les appels partis vers le proxy y arrivent.
+  // Le temps que les appels partis vers le proxy y arrivent, puis que chaque promesse rende son
+  // erreur, dix secondes en tout au plus : une erreur tardive ne doit pas passer inaperçue. Un appel
+  // qui n'a encore rien rendu est compté comme une erreur, `EnAttente`.
   await Bun.sleep(3_000);
+  await Promise.race([Promise.allSettled(pending.values()), Bun.sleep(7_000)]);
+  for (const voie of pending.keys()) {
+    errors[voie] ??= { name: "EnAttente", form: "promesse" };
+  }
   plant(true);
   console.log(JSON.stringify(errors));
   process.exit(0);
