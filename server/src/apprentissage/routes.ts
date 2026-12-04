@@ -31,7 +31,11 @@ const schemaAccepter = z.strictObject({
   consignes: texte.consignes.optional(),
   commande: z.string().max(60).optional(),
 });
-const schemaTexte = z.strictObject(texte);
+/** La commande se relit avec le texte : elle part avec lui, et se lit avec la demande. */
+const schemaRelecture = z.strictObject({
+  ...texte,
+  commande: z.string().max(60).optional(),
+});
 const schemaDemande = z.strictObject({
   slug: z.string().min(1).max(60),
   ...texte,
@@ -45,12 +49,30 @@ const schemaValider = z.strictObject({
   collegues: z.array(z.string().min(1).max(200)).min(1).max(50),
 });
 const schemaRefuser = z.strictObject({ motif: z.string().max(1_000) });
-const STATUTS: readonly StatutPartage[] = [
-  "demandee",
-  "validee",
-  "refusee",
-  "retiree",
-];
+/** Ce que l'admin peut filtrer. Une demande retirée n'est plus à lui (`magasin.demandes`). */
+const STATUTS: readonly StatutPartage[] = ["demandee", "validee", "refusee"];
+
+/** Les identifiants de propositions et de demandes sont des UUID. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * L'identifiant du chemin, ou un 404 qui dit ce qui n'existe pas. Sans ce contrôle, un identifiant
+ * qui n'a pas la forme d'un UUID arrive à Postgres, qui le refuse : une erreur 500.
+ */
+function identifiant(
+  context: Context<Variables>,
+  quoi: "proposition" | "demande",
+): string {
+  const id = context.req.param("id") ?? "";
+  if (!UUID.test(id))
+    throw new RefusApprentissage(
+      404,
+      quoi === "proposition"
+        ? "Cette proposition n'existe pas."
+        : "Cette demande n'existe pas.",
+    );
+  return id;
+}
 
 async function corps<T>(
   context: Context<Variables>,
@@ -137,27 +159,31 @@ export function apprentissageRoutes(options: ApprentissageRoutesOptions) {
       );
     const { slug } = await magasin.accepter(
       acteur(context),
-      context.req.param("id"),
+      identifiant(context, "proposition"),
       lu,
     );
     return context.json({ slug });
   });
 
   app.post("/propositions/:id/refuser", async (context) => {
-    await magasin.refuser(context.var.actor.id, context.req.param("id"));
+    await magasin.refuser(
+      context.var.actor.id,
+      identifiant(context, "proposition"),
+    );
     return context.json({ ok: true });
   });
 
   app.post("/partages/relecture", async (context) => {
     const refus = sansPartage(context);
     if (refus) return refus;
-    const lu = await corps(context, schemaTexte);
+    const lu = await corps(context, schemaRelecture);
     if (!lu)
       return context.json(
         { error: "Envoyez le titre, le résumé et les consignes." },
         400,
       );
-    return context.json({ alertes: await magasin.relire(lu) });
+    const { commande, ...aRelire } = lu;
+    return context.json({ alertes: await magasin.relire(aRelire, commande) });
   });
 
   app.get("/partages", async (context) => {
@@ -196,7 +222,10 @@ export function apprentissageRoutes(options: ApprentissageRoutesOptions) {
   app.delete("/partages/:id", async (context) => {
     const refus = sansPartage(context);
     if (refus) return refus;
-    await magasin.retirerDemande(context.var.actor.id, context.req.param("id"));
+    await magasin.retirerDemande(
+      context.var.actor.id,
+      identifiant(context, "demande"),
+    );
     return context.json({ ok: true });
   });
 
@@ -232,7 +261,7 @@ export function apprentissageRoutes(options: ApprentissageRoutesOptions) {
     return context.json({
       demande: await magasin.validerPartage(
         acteur(context),
-        context.req.param("id"),
+        identifiant(context, "demande"),
         {
           ...corrections,
           collegues,
@@ -253,7 +282,7 @@ export function apprentissageRoutes(options: ApprentissageRoutesOptions) {
     return context.json({
       demande: await magasin.refuserPartage(
         acteur(context),
-        context.req.param("id"),
+        identifiant(context, "demande"),
         lu.motif,
       ),
     });

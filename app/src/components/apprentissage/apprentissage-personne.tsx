@@ -416,10 +416,13 @@ export function DemandePartageDialog({
   const [confirme, setConfirme] = React.useState(false);
   const demander = useMutation(demanderPartageMutationOptions(queryClient));
 
-  const relire = React.useCallback(async (aRelire: TexteCompetence) => {
-    setAlertes(await relireAvantPartage(aRelire));
-    setRelu(aRelire);
-  }, []);
+  const relire = React.useCallback(
+    async (aRelire: TexteCompetence) => {
+      setAlertes(await relireAvantPartage(aRelire, competence.slug));
+      setRelu(aRelire);
+    },
+    [competence.slug],
+  );
 
   // Une première relecture à l'ouverture, sur le texte de la compétence.
   React.useEffect(() => {

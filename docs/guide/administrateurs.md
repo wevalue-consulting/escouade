@@ -281,19 +281,22 @@ et 500 en sortie. Aux tarifs mesurés au banc du 4 décembre 2026 pour Mistral L
 0,007 $ par analyse, et au plus 0,40 $ par jour au plafond de 50. Cette dépense passe par la même clé
 que les conversations : réglez le plafond de l'instance en conséquence. **Administration >
 Compétences**, section **Apprentissage automatique**, affiche les totaux du jour et du mois, sans
-détail par personne.
+détail par personne. Si une seule personne a activé l'apprentissage, ces totaux sont les siens.
 
 **Valider un partage.** **Administration > Compétences**, section **Demandes de partage**. Vous voyez
 le texte figé de la demande, les passages relevés par la relecture, qui la fait et quand, mais jamais
 la conversation d'origine. Corrigez le texte si besoin, cochez au moins un collègue IA, puis
 **Valider et partager** : la compétence devient celle de l'instance, avec ce texte, et la personne ne
-peut plus la modifier. **Refuser…** demande un motif, que la personne lit. Une compétence apprise qui
-n'a pas été partagée n'apparaît pas dans votre liste, et personne ne peut la poser sur un collègue
-IA, ni vous ni sa propriétaire : elle ne sert qu'à elle, dans ses conversations. Sans cette règle,
+peut plus la modifier. **Refuser…** demande un motif, que la personne lit. Une demande que la personne a
+retirée disparaît de la liste. Une compétence apprise qui n'a pas été partagée n'apparaît pas dans
+votre liste, vous ne pouvez ni la modifier ni la supprimer, et personne ne peut la poser sur un
+collègue IA, ni vous ni sa propriétaire : elle ne sert qu'à elle, dans ses conversations. Sans cette règle,
 l'administrateur, ou quiconque peut lancer ce collègue IA, lirait son texte dans les accords du
 collègue.
 
 **Traces.** Le registre note chaque compétence acceptée, chaque demande, chaque validation et chaque
-refus (`configuration.changed`, cible `skill`). Les analyses ne gardent que leur issue et leurs
-jetons, tant que la conversation existe. Le texte d'une proposition décidée est effacé au bout de 30
-jours.
+refus (`configuration.changed`). Une acceptation nomme la proposition (cible
+`apprentissage_proposition`), pas la commande : la compétence n'est pas encore partagée. Les
+demandes, validations et refus nomment la compétence (cible `skill`). Les analyses ne gardent que
+leur issue et leurs jetons, tant que la conversation existe. Le texte et la commande d'une
+proposition décidée sont effacés au bout de 30 jours.

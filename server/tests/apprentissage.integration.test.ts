@@ -24,12 +24,14 @@ import {
   apprentissagePartages,
   apprentissagePropositions,
   apprentissageReglages,
+  auditEvents,
   channelMemberships,
   channels,
   intelligenceChannelMappings,
   localThreads,
   pluginGrants,
   skills,
+  skillTools,
   users,
   workItems,
 } from "../src/db/schema";
@@ -760,6 +762,23 @@ describe("2. jamais de partage sans la validation d'un admin", () => {
     expect(ecrite?.instructions).toBe(
       "1. Fixe l'objectif. 2. Liste les participants.",
     );
+    // Au registre d'audit, que lisent les admins : la proposition, pas la commande.
+    const traces = await database
+      .select({
+        targetType: auditEvents.targetType,
+        targetId: auditEvents.targetId,
+        payload: auditEvents.payload,
+      })
+      .from(auditEvents)
+      .where(eq(auditEvents.actorUserId, alice));
+    expect(
+      traces.some(
+        (trace) =>
+          trace.targetType === "apprentissage_proposition" &&
+          trace.targetId === faite?.id,
+      ),
+    ).toBe(true);
+    expect(JSON.stringify(traces)).not.toContain(slug);
   });
 
   test("ses compétences apprises ne servent qu'à elle", async () => {
@@ -836,6 +855,41 @@ describe("2. jamais de partage sans la validation d'un admin", () => {
     expect(texte).not.toContain("Liste les participants");
   });
 
+  test("Bob qui essaie de la poser n'apprend pas qu'elle est apprise", async () => {
+    const reponse = await pluginRoutesPour("bob").request(
+      "/grants",
+      json({ kind: "skill", ref: slug, agentId: collegueDAlice }),
+    );
+    expect(reponse.status).toBe(403);
+    // La réponse de toute compétence personnelle d'autrui, sans un mot de l'apprentissage.
+    expect(((await reponse.json()) as { error: string }).error).toBe(
+      `${slug} is somebody else's skill.`,
+    );
+  });
+
+  test("un accord posé hors des routes sur une compétence apprise n'est pas lu par GET /for", async () => {
+    await database.insert(pluginGrants).values({
+      kind: "skill",
+      ref: slug,
+      agentId: collegueDAlice,
+      grantedBy: "hors-des-routes",
+      grantedAs: "admin",
+    });
+    try {
+      const tenus = await pluginRoutesPour("admin").request(
+        `/for/${collegueDAlice}`,
+      );
+      expect(tenus.status).toBe(200);
+      const texte = await tenus.text();
+      expect(texte).not.toContain(slug);
+      expect(texte).not.toContain("Liste les participants");
+    } finally {
+      await database
+        .delete(pluginGrants)
+        .where(and(eq(pluginGrants.kind, "skill"), eq(pluginGrants.ref, slug)));
+    }
+  });
+
   test("Bob ne demande pas le partage de la compétence d'Alice", async () => {
     const reponse = await routesPour("bob").request(
       "/partages",
@@ -873,6 +927,19 @@ describe("2. jamais de partage sans la validation d'un admin", () => {
     const genres = alertes.map((a) => a.genre);
     expect(genres).toContain("courriel");
     expect(genres).toContain("terme sensible");
+
+    // La commande aussi : elle se lit avec la demande, et se tape après `/`.
+    const commande = await routesPour("alice").request(
+      "/partages/relecture",
+      json({
+        titre: "Relance",
+        resume: "",
+        consignes: "Relancer après une semaine.",
+        commande: `relance-acme${suite}`,
+      }),
+    );
+    const lue = (await commande.json()) as { alertes: { genre: string }[] };
+    expect(lue.alertes.map((a) => a.genre)).toContain("terme sensible");
   });
 
   test("une demande ne change pas le propriétaire de la compétence", async () => {
@@ -990,12 +1057,24 @@ describe("2. jamais de partage sans la validation d'un admin", () => {
         (s) => s.slug,
       ),
     ).not.toContain(slug);
+    // Un outil qu'Alice a déclaré sur sa compétence : il ne fait pas partie de la demande.
+    await database.insert(skillTools).values({
+      skillId: slug,
+      ref: `serveur-${suite}/outil`,
+      declaredBy: acteur.alice.email,
+    });
 
     const reponse = await routesPour("admin").request(
       `/admin/partages/${demandeId}/valider`,
       json({ collegues: [collegue] }),
     );
     expect(reponse.status).toBe(200);
+    expect(
+      await database
+        .select()
+        .from(skillTools)
+        .where(eq(skillTools.skillId, slug)),
+    ).toHaveLength(0);
 
     const [partagee] = await database
       .select()
@@ -1026,6 +1105,42 @@ describe("2. jamais de partage sans la validation d'un admin", () => {
     expect(suppression.status).toBe(403);
     // Elle n'est plus apprise par Alice : elle arrive par les accords du collègue.
     expect(await magasin.competencesApprisesDe(alice)).toEqual([]);
+  });
+
+  test("une correction ou une suppression partie avant la validation n'écrase pas le texte validé", async () => {
+    /*
+     * La route a vérifié que la compétence était à Alice, puis l'admin a validé avant que l'écriture
+     * arrive. C'est l'écriture elle-même qui relit à qui est la compétence.
+     */
+    const elle = { id: alice, isAdmin: false };
+    await expect(
+      pluginStore.installSkill({
+        slug,
+        title: "Course",
+        summary: "",
+        instructions: "TEXTE-DE-LA-COURSE",
+        ownerUserId: alice,
+        by: acteur.alice.email,
+        editableBy: elle,
+      }),
+    ).rejects.toThrow("is somebody else's skill");
+    await expect(
+      pluginStore.uninstallSkill(slug, acteur.alice.email, elle),
+    ).rejects.toThrow("is somebody else's skill");
+    const [partagee] = await database
+      .select()
+      .from(skills)
+      .where(eq(skills.slug, slug));
+    expect(partagee?.ownerUserId).toBeNull();
+    expect(partagee?.instructions).toBe(
+      "TEXTE-FIGE : 1. Fixe l'objectif. 2. Liste les participants.",
+    );
+    expect(
+      await database
+        .select()
+        .from(pluginGrants)
+        .where(and(eq(pluginGrants.kind, "skill"), eq(pluginGrants.ref, slug))),
+    ).toHaveLength(1);
   });
 
   test("partagée, la compétence se pose sur d'autres collègues comme toute compétence commune", async () => {
@@ -1138,6 +1253,162 @@ describe("2. jamais de partage sans la validation d'un admin", () => {
       (await routesPour("alice").request("/admin/consommation")).status,
     ).toBe(403);
   });
+
+  test("un admin ne modifie ni ne supprime la compétence apprise d'Alice, pas encore partagée : 403", async () => {
+    const autre = `autre-${suite}`;
+    const ecrite = await pluginRoutesPour("admin").request(
+      "/skills",
+      json({
+        slug: autre,
+        title: "Reprise par l'admin",
+        instructions: "TEXTE-DE-L-ADMIN",
+        global: true,
+      }),
+    );
+    expect(ecrite.status).toBe(403);
+    const suppression = await pluginRoutesPour("admin").request(
+      `/skills/${autre}`,
+      { method: "DELETE" },
+    );
+    expect(suppression.status).toBe(403);
+    const [gardee] = await database
+      .select()
+      .from(skills)
+      .where(eq(skills.slug, autre));
+    expect(gardee?.ownerUserId).toBe(alice);
+    expect(gardee?.instructions).toBe("Des consignes.");
+
+    // Témoin : la compétence qu'Alice a écrite à la main, l'admin la modifie comme avant.
+    const temoin = await pluginRoutesPour("admin").request(
+      "/skills",
+      json({
+        slug: `a-la-main-${suite}`,
+        title: "Revue par l'admin",
+        instructions: "Des consignes revues.",
+      }),
+    );
+    expect(temoin.status).toBe(200);
+  });
+
+  test("une demande retirée par Alice n'est plus montrée à l'admin", async () => {
+    const reprise = `reprise-${suite}`;
+    await database.insert(skills).values({
+      id: reprise,
+      slug: reprise,
+      ownerUserId: alice,
+      title: `Méthode reprise ${suite}`,
+      summary: "",
+      instructions: "TEXTE-REPRIS",
+      origin: "apprentissage",
+      installedBy: acteur.alice.email,
+    });
+    const demande = await magasin.demanderPartage(acteur.alice, reprise, {
+      titre: `Méthode reprise ${suite}`,
+      resume: "",
+      consignes: "TEXTE-REPRIS",
+    });
+    const retrait = await routesPour("alice").request(
+      `/partages/${demande.id}`,
+      { method: "DELETE" },
+    );
+    expect(retrait.status).toBe(200);
+
+    const vues = await routesPour("admin").request("/admin/partages");
+    expect(vues.status).toBe(200);
+    const texte = await vues.text();
+    expect(texte).not.toContain(demande.id);
+    expect(texte).not.toContain("TEXTE-REPRIS");
+    expect(
+      (await routesPour("admin").request("/admin/partages?statut=retiree"))
+        .status,
+    ).toBe(400);
+    // Alice, elle, voit toujours sa demande retirée.
+    const { demandes } = (await (
+      await routesPour("alice").request("/partages")
+    ).json()) as { demandes: { id: string; statut: string }[] };
+    expect(demandes.find((d) => d.id === demande.id)?.statut).toBe("retiree");
+  });
+
+  test("la commande est relue avec le texte de la demande", async () => {
+    const commande = `relance-acme${suite}`;
+    await database.insert(skills).values({
+      id: commande,
+      slug: commande,
+      ownerUserId: alice,
+      title: "Relancer un partenaire",
+      summary: "",
+      instructions: "Relancer après une semaine.",
+      origin: "apprentissage",
+      installedBy: acteur.alice.email,
+    });
+    const demande = await magasin.demanderPartage(acteur.alice, commande, {
+      titre: "Relancer un partenaire",
+      resume: "",
+      consignes: "Relancer après une semaine.",
+    });
+    expect(demande.alertes.map((a) => a.genre)).toContain("terme sensible");
+  });
+
+  test("un accord resté sur une commande ne passe pas à la compétence apprise qui la prend", async () => {
+    /*
+     * Les accords nomment une commande, sans clé vers la compétence : une compétence supprimée avec
+     * sa propriétaire laisse les siens. La compétence qu'Alice accepte sous cette commande n'en
+     * hérite pas.
+     */
+    const reste = `reste-${suite}`;
+    await database.insert(pluginGrants).values({
+      kind: "skill",
+      ref: reste,
+      agentId: collegue,
+      grantedBy: "une-ancienne-competence",
+      grantedAs: "admin",
+    });
+    const [enAttente] = await database
+      .insert(apprentissagePropositions)
+      .values({
+        userId: alice,
+        threadId: null,
+        titre: `Relancer un fournisseur ${suite}`,
+        resume: "",
+        consignes: "Des consignes de relance.",
+        commande: reste,
+        empreinte: `reste-${suite}`,
+      })
+      .returning();
+    const reponse = await routesPour("alice").request(
+      `/propositions/${enAttente?.id}/accepter`,
+      json({}),
+    );
+    expect(reponse.status).toBe(200);
+    expect(await reponse.json()).toEqual({ slug: reste });
+    expect(
+      await database
+        .select()
+        .from(pluginGrants)
+        .where(
+          and(eq(pluginGrants.kind, "skill"), eq(pluginGrants.ref, reste)),
+        ),
+    ).toHaveLength(0);
+  });
+
+  test("un identifiant qui n'a pas la forme d'un UUID : 404, pas 500", async () => {
+    const routes = routesPour("alice");
+    expect(
+      (await routes.request("/propositions/pas-un-uuid/refuser", json({})))
+        .status,
+    ).toBe(404);
+    expect(
+      (await routes.request("/partages/1", { method: "DELETE" })).status,
+    ).toBe(404);
+    expect(
+      (
+        await routesPour("admin").request(
+          "/admin/partages/pas-un-uuid/refuser",
+          json({ motif: "non" }),
+        )
+      ).status,
+    ).toBe(404);
+  });
 });
 
 describe("l'entretien", () => {
@@ -1151,6 +1422,8 @@ describe("l'entretien", () => {
         titre: "Vieille",
         resume: "",
         consignes: "Des consignes.",
+        commande: `vieille-${suite}`,
+        skillSlug: `vieille-${suite}`,
         empreinte: "x",
         createdAt: ilYA(31 * 24 * HEURE),
       })
@@ -1174,6 +1447,9 @@ describe("l'entretien", () => {
       .where(eq(apprentissagePropositions.id, vieille?.id ?? ""));
     expect(effacee?.titre).toBeNull();
     expect(effacee?.consignes).toBeNull();
+    // La commande est tirée du titre et en dit autant que lui.
+    expect(effacee?.commande).toBeNull();
+    expect(effacee?.skillSlug).toBeNull();
     expect(effacee?.empreinte).toBe("x");
   });
 });

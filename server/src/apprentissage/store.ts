@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { type AuditStore, recordAuditEvent } from "../audit";
 import type { Database } from "../db/client";
 import {
@@ -14,7 +14,7 @@ import {
 } from "../db/schema/apprentissage";
 import { agents, users } from "../db/schema/core";
 import { agentProfiles } from "../db/schema/coworker";
-import { pluginGrants, skills } from "../db/schema/plugins";
+import { pluginGrants, skills, skillTools } from "../db/schema/plugins";
 import {
   type ApprentissageConfig,
   MESSAGES_PERSONNE_MIN,
@@ -229,12 +229,26 @@ export function creerMagasin(
     return row?.n ?? 0;
   }
 
-  async function relireTexte(texte: TexteCompetence): Promise<AlertePartage[]> {
+  /**
+   * La relecture d'un texte, et de sa commande quand il y en a une. La commande se lit avec la
+   * demande et se tape après `/` dans les conversations de ceux qui reçoivent la compétence : un nom
+   * de client y fuit autant que dans les consignes. Ses tirets sont lus comme des espaces, pour
+   * qu'un « Jean Dupont » se retrouve dans `relance-jean-dupont`.
+   */
+  async function relireTexte(
+    texte: TexteCompetence,
+    commande?: string,
+  ): Promise<AlertePartage[]> {
     const personnes = await database
       .select({ nom: users.name, email: users.email })
       .from(users);
     return relire(
-      [texte.titre, texte.resume, texte.consignes].join("\n"),
+      [
+        commande?.replaceAll("-", " ") ?? "",
+        texte.titre,
+        texte.resume,
+        texte.consignes,
+      ].join("\n"),
       personnes,
       config.termesSensibles,
     );
@@ -245,10 +259,11 @@ export function creerMagasin(
     change: string,
     targetId: string,
     payload: Record<string, unknown>,
+    targetType = "skill",
   ) {
     await recordAuditEvent(auditStore, {
       eventType: "configuration.changed",
-      targetType: "skill",
+      targetType,
       targetId,
       actorUserId: actor.id,
       payload: { actor: actor.email, change, ...payload },
@@ -537,16 +552,34 @@ export function creerMagasin(
             409,
             "Aucune commande libre n'a été trouvée : choisissez-en une autre.",
           );
+        /*
+         * Un accord peut être resté sur cette commande : les accords nomment une commande, sans clé
+         * vers la compétence, et une compétence supprimée avec sa propriétaire laisse les siens. La
+         * nouvelle compétence en hériterait, posée sur un collègue IA sans que personne l'ait voulu.
+         */
+        await transaction
+          .delete(pluginGrants)
+          .where(
+            and(eq(pluginGrants.kind, "skill"), eq(pluginGrants.ref, pris)),
+          );
         await transaction
           .update(apprentissagePropositions)
           .set({ statut: "acceptee", skillSlug: pris, decidedAt: sql`now()` })
           .where(eq(apprentissagePropositions.id, proposition.id));
         return pris;
       });
-      await auditer(actor, "skill_installed", slug, {
-        skill: slug,
-        origin: "apprentissage",
-      });
+      /*
+       * Ni la commande ni le texte au registre d'audit, que lisent les admins : la compétence n'est
+       * pas partagée. L'événement nomme la proposition. Une correction faite ensuite depuis la page
+       * Compétences y inscrit la commande, comme pour toute compétence personnelle (`installSkill`).
+       */
+      await auditer(
+        actor,
+        "apprentissage_proposition_acceptee",
+        id,
+        { proposition: id },
+        "apprentissage_proposition",
+      );
       return { slug };
     },
 
@@ -594,7 +627,7 @@ export function creerMagasin(
           404,
           "Vous n'avez pas de compétence personnelle sous cette commande.",
         );
-      const alertes = await relireTexte(texte);
+      const alertes = await relireTexte(texte, slug);
       const ecrites = await database
         .insert(apprentissagePartages)
         .values({
@@ -650,6 +683,10 @@ export function creerMagasin(
 
     // --- Partage : l'admin ---------------------------------------------------------------------
 
+    /**
+     * Les demandes, pour l'admin. Jamais une demande retirée : la personne a repris son texte, peut-être
+     * parce qu'il portait une donnée de mission, et il n'est plus à l'admin de le lire.
+     */
     async demandes(statut?: StatutPartage): Promise<DemandeAdmin[]> {
       const rows = await database
         .select({
@@ -659,7 +696,12 @@ export function creerMagasin(
         })
         .from(apprentissagePartages)
         .leftJoin(users, eq(users.id, apprentissagePartages.demandeurId))
-        .where(statut ? eq(apprentissagePartages.statut, statut) : undefined)
+        .where(
+          and(
+            ne(apprentissagePartages.statut, "retiree"),
+            statut ? eq(apprentissagePartages.statut, statut) : undefined,
+          ),
+        )
         .orderBy(
           statut === "demandee"
             ? asc(apprentissagePartages.createdAt)
@@ -741,13 +783,23 @@ export function creerMagasin(
                   eq(skills.ownerUserId, demande.demandeurId),
                 ),
               )
-              .returning({ slug: skills.slug })
+              .returning({ id: skills.id })
           : [];
-        if (passees.length === 0)
+        const [passee] = passees;
+        if (!passee)
           throw new RefusApprentissage(
             409,
             "La compétence n'existe plus ou n'appartient plus à la personne qui l'a proposée.",
           );
+        /*
+         * Ce qui est partagé, c'est le texte figé et rien d'autre. Les outils que la personne a pu
+         * déclarer sur sa compétence ne font pas partie de la demande que l'admin a lue : ils
+         * partent (`docs/souverainete/apprentissage.md`, section 5 : aucune déclaration d'outils
+         * sur une compétence apprise en v1).
+         */
+        await transaction
+          .delete(skillTools)
+          .where(eq(skillTools.skillId, passee.id));
         for (const agentId of collegues) {
           await transaction
             .insert(pluginGrants)
@@ -895,7 +947,8 @@ export function creerMagasin(
 
     /**
      * Les propositions en attente depuis 30 jours expirent ; le texte des propositions décidées depuis
-     * 30 jours est effacé, l'empreinte reste. Rejouer ne change rien.
+     * 30 jours est effacé, commande comprise, et l'empreinte reste. La commande est tirée du titre et
+     * en dit autant que lui. Rejouer ne change rien.
      */
     async entretenir(): Promise<void> {
       await database
@@ -909,7 +962,13 @@ export function creerMagasin(
         );
       await database
         .update(apprentissagePropositions)
-        .set({ titre: null, resume: null, consignes: null })
+        .set({
+          titre: null,
+          resume: null,
+          consignes: null,
+          commande: null,
+          skillSlug: null,
+        })
         .where(
           and(
             inArray(apprentissagePropositions.statut, [

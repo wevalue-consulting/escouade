@@ -276,13 +276,21 @@ export function mountGrantRoutes({
      * quiconque peut lancer ce Bot (`canAccessAgent`), et servie dans leurs runs : un admin lirait
      * ainsi ce qu'il ne voit pas dans la liste des compétences. Elle ne devient commune que par la
      * demande de la personne, la relecture et le texte figé que l'admin valide.
+     *
+     * Demandé à l'admin ici, et aux autres après la question « à qui est-elle ? » plus bas : quelqu'un
+     * d'autre que la propriétaire reçoit « somebody else's skill », comme pour toute compétence
+     * personnelle, et n'apprend pas que cette commande est une compétence apprise.
      */
-    if (intent === "grant" && (await store.learnedSkillOwner(ref)) !== null)
-      return "Une compétence apprise ne se pose sur aucun collègue IA tant qu'elle n'est pas partagée : elle ne sert qu'à sa propriétaire. Le partage se demande depuis ses compétences, et l'administrateur le valide.";
+    const apprise = async () =>
+      intent === "grant" && (await store.learnedSkillOwner(ref)) !== null
+        ? "Une compétence apprise ne se pose sur aucun collègue IA tant qu'elle n'est pas partagée : elle ne sert qu'à sa propriétaire. Le partage se demande depuis ses compétences, et l'administrateur le valide."
+        : null;
 
     if (actor.isAdmin) {
       // Taking something away is always allowed: see the note on `intent`.
       if (intent === "revoke") return null;
+      const refusApprise = await apprise();
+      if (refusApprise) return refusApprise;
       /*
        * A grant naming no skill is refused for an administrator too, as the `mcp` branch refuses a
        * grant naming no app. `store.grant` is a bare upsert and a Bot's skills are read by slug
@@ -308,6 +316,8 @@ export function mountGrantRoutes({
         ? `${ref} belongs to everyone. Only an admin can choose which Bots use it.`
         : `${ref} is somebody else's skill.`;
     }
+    const refusApprise = await apprise();
+    if (refusApprise) return refusApprise;
 
     const botOwner = await store.agentOwner(agentId);
     if (botOwner === undefined) return "There is no such Bot.";

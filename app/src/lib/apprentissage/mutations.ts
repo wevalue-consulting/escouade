@@ -142,12 +142,14 @@ export function refuserPartageMutationOptions(queryClient: QueryClient) {
  */
 export async function relireAvantPartage(
   texte: TexteCompetence,
+  /** La commande de la compétence, relue avec le texte : elle se lit avec la demande. */
+  commande?: string,
 ): Promise<AlertePartage[] | null> {
   try {
     return await client<AlertePartage[]>(
       "/api/apprentissage/partages/relecture",
       "alertes",
-      { method: "POST", body: texte, fallback: FALLBACK },
+      { method: "POST", body: { ...texte, commande }, fallback: FALLBACK },
     );
   } catch {
     return null;

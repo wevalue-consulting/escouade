@@ -265,9 +265,9 @@ Clé primaire `(thread_id, messages_personne)`, index `(user_id, created_at)` po
 | `user_id` | text, FK `users` cascade | La seule personne qui la voit |
 | `thread_id` | text, FK `local_threads`, `set null` | Lien vers la conversation, pour elle seule |
 | `titre`, `resume`, `consignes`, `commande` | text | Effacés 30 jours après la décision |
-| `empreinte` | text | Titre normalisé, gardé pour ne pas reproposer |
+| `empreinte` | text | Empreinte SHA-256 des mots du titre, gardée pour ne pas reproposer |
 | `statut` | text : `en_attente`, `acceptee`, `refusee`, `expiree` | |
-| `skill_slug` | text, nul | La compétence née de l'acceptation |
+| `skill_slug` | text, nul | La compétence née de l'acceptation ; effacée avec le texte |
 | `created_at`, `decided_at` | timestamptz | |
 
 Index `(user_id, statut)` et `(user_id, empreinte)`.
@@ -297,15 +297,25 @@ n'est jamais écrasée au démarrage.
 1. la demande est encore `demandee`, et la compétence existe et appartient encore au demandeur ;
 2. la ligne `skills` passe à l'instance (`owner_user_id = NULL`), **avec le texte figé** de la demande,
    corrigé par l'admin s'il l'a fait ;
-3. la compétence est accordée aux collègues IA choisis par l'admin (au moins un) ;
-4. la demande passe à `validee` ; une ligne d'audit est écrite.
+3. les outils que la personne a pu déclarer sur sa compétence (`skill_tools`) sont retirés : ils ne
+   font pas partie de la demande que l'admin a lue ;
+4. la compétence est accordée aux collègues IA choisis par l'admin (au moins un) ;
+5. la demande passe à `validee` ; une ligne d'audit est écrite.
 
 La commande reste la même : pas de doublon dans le menu `/`. La personne n'est plus propriétaire, et
 la règle existante (`skillRefusal`) lui refuse toute modification : seul un admin modifie une
 compétence de l'instance. Ce qu'elle a modifié entre sa demande et la validation n'est pas partagé :
-**ce qui est partagé est exactement ce que l'admin a validé.**
+**ce qui est partagé est exactement ce que l'admin a validé.** Une correction ou une suppression
+envoyée pendant la validation ne passe pas non plus : l'écriture elle-même relit à qui est la
+compétence (`modifiablePar`, `plugin-store/skills.ts`), et pas seulement la route avant elle.
 
-**Rétention.** Propositions refusées ou expirées : texte effacé après 30 jours, empreinte gardée.
+Une compétence apprise prend une commande libre. Un accord resté sur cette commande (les accords
+nomment une commande, sans clé vers la compétence) est effacé à l'acceptation : la nouvelle
+compétence n'en hérite pas.
+
+**Rétention.** Propositions décidées (acceptées, refusées ou expirées) : texte et commande effacés
+après 30 jours, empreinte gardée. La commande est tirée du titre et en dit autant que lui : passé
+30 jours, une proposition refusée n'est plus reconnue que par l'empreinte de son titre.
 Propositions en attente : expirées après 30 jours. Analyses : gardées tant que la conversation
 existe, et supprimées avec elle. Elles ne portent ni texte ni extrait, seulement l'issue et les
 jetons ; sans elles, une conversation analysée puis oubliée par la file serait analysée et payée une
@@ -337,6 +347,9 @@ l'extrait d'un livrable) vers les autres Valuers. Six barrières, dans l'ordre d
    - les termes sensibles listés par l'instance (`APPRENTISSAGE_TERMES_SENSIBLES`, facultatif). Pour
      WeValue, la liste des clients vit dans `escouade-wevalue`, jamais dans ce dépôt.
 
+   La commande est relue avec le texte, ses tirets lus comme des espaces : elle se lit avec la
+   demande, et se tape après `/` chez tous ceux qui reçoivent la compétence.
+
    Les alertes ne bloquent pas, mais elles sont montrées à la personne, puis à l'admin. La personne
    doit cocher « Ce texte ne contient aucune donnée de mission » pour envoyer sa demande.
 6. **Validation par un admin.** Rien ne devient commun sans elle (section 9, droits).
@@ -347,10 +360,14 @@ l'extrait d'un livrable) vers les autres Valuers. Six barrières, dans l'ordre d
 - les alertes de la relecture ;
 - qui demande, et quand.
 
+Une demande que la personne a retirée n'est plus montrée à l'admin : elle a peut-être repris son
+texte parce qu'il portait une donnée de mission.
+
 **Ce qu'il ne voit jamais** : la conversation d'origine, son identifiant, un extrait, la proposition
 d'origine (avant les corrections de la personne), le nombre de conversations ou de propositions
 d'une personne. Pour suivre le coût, il voit des **totaux d'instance** : analyses et jetons du jour et
-du mois, sans détail par personne.
+du mois, sans détail par personne. Limite : sur une instance où une seule personne a activé
+l'apprentissage, ces totaux sont les siens.
 
 ## 8. Livraison d'une compétence acceptée : décision à prendre
 
@@ -403,20 +420,29 @@ autre, marquée `origin = 'apprentissage'`. Les tables `apprentissage_*` ne gard
 | `GET /api/apprentissage/propositions` | la personne | Les siennes : en attente, refusées depuis 30 jours |
 | `POST …/propositions/:id/accepter` | la personne | 404 si la proposition n'est pas la sienne |
 | `POST …/propositions/:id/refuser` | la personne | Même règle |
+| `POST /api/apprentissage/partages/relecture` | la personne | La relecture d'un texte et de sa commande, sans rien écrire |
 | `GET/POST /api/apprentissage/partages` | la personne | Ses demandes ; une demande sur sa compétence, avec la case cochée |
 | `DELETE …/partages/:id` | la personne | Retire sa demande en attente |
-| `GET /api/admin/apprentissage/partages` | admin | Les demandes, sans provenance |
-| `POST …/partages/:id/valider` | admin | Texte corrigé facultatif, au moins un collègue IA |
-| `POST …/partages/:id/refuser` | admin | Motif obligatoire |
-| `GET /api/admin/apprentissage/consommation` | admin | Totaux d'instance |
+| `GET /api/apprentissage/admin/partages` | admin | Les demandes, sans provenance ni demande retirée |
+| `POST …/admin/partages/:id/valider` | admin | Texte corrigé facultatif, au moins un collègue IA |
+| `POST …/admin/partages/:id/refuser` | admin | Motif obligatoire |
+| `GET /api/apprentissage/admin/consommation` | admin | Totaux d'instance |
+
+Un identifiant qui n'a pas la forme d'un UUID répond 404, comme une proposition ou une demande qui
+n'existe pas.
 
 **La seule écriture qui met `owner_user_id = NULL` sur une compétence apprise est la route de
 validation de l'admin.** Tant qu'elle n'est pas partagée, une compétence apprise ne se pose sur
 **aucun** collègue IA, ni par un admin ni par sa propriétaire (`route-groups/grants.ts`) : elle sert
 par la livraison par personne (section 8), jamais par les accords. Les accords d'un collègue IA se
 lisent par `GET /api/plugins/for/:agentId`, ouvert à tout admin et à quiconque peut lancer ce
-collègue, et ils servent dans les runs de tous ceux qui le lancent. Une demande de partage n'écrit que dans `apprentissage_partages`. Un admin
-qui est aussi une personne voit ses propres propositions comme une personne, jamais celles des autres.
+collègue, et ils servent dans les runs de tous ceux qui le lancent. Un accord qui la nommerait quand
+même (resté d'une ancienne compétence, ou posé d'office par l'édition personnelle) n'y est pas lu :
+`listForAgent` l'écarte. Quelqu'un d'autre que sa propriétaire qui essaie de la poser reçoit « somebody
+else's skill », comme pour toute compétence personnelle : la réponse ne dit pas qu'elle est apprise.
+Un admin ne la modifie ni ne la supprime non plus. Une demande de partage n'écrit que dans
+`apprentissage_partages`. Un admin qui est aussi une personne voit ses propres propositions comme une
+personne, jamais celles des autres.
 
 Édition personnelle (une seule personne) : pas de partage, la section n'est pas montrée.
 
@@ -425,8 +451,10 @@ qui est aussi une personne voit ses propres propositions comme une personne, jam
 Les décisions sont écrites au journal d'audit : demande de partage, validation, refus par un admin.
 Elles utilisent l'événement existant `configuration.changed` (`change: "apprentissage_…"`), avec des
 identifiants et jamais de texte. Le lot B retire les types `learning.*`, et un nouveau type serait
-modifié aux mêmes lignes que lui. L'acceptation passe par `installSkill`, qui écrit déjà
-`skill_installed`. Une analyse n'est pas un événement d'audit : elle est notée dans
+modifié aux mêmes lignes que lui. L'acceptation écrit `apprentissage_proposition_acceptee`, qui
+nomme la proposition, pas la commande : la compétence n'est pas partagée, et les admins lisent le
+journal. Une correction faite ensuite depuis la page Compétences y inscrit la commande, comme pour
+toute compétence personnelle (`skill_installed`). Une analyse n'est pas un événement d'audit : elle est notée dans
 `apprentissage_analyses`.
 
 ## 10. Interrupteur par personne
