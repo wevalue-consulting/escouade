@@ -5,11 +5,12 @@
  * Un appel planté par voie de sortie réseau, pour `egress-recorder.test.ts`.
  *
  * Lancé seul (`bun --preload egress-recorder.ts egress-sonde.ts`), ce fichier fait chaque appel,
- * écrit sur sa sortie standard l'erreur que chacun a reçue et sa forme (`{ voie: { name, form } }`,
- * en JSON), puis s'arrête. Importé, il ne fait rien : le test n'en lit que la table `PLANTS`, qui
- * dit ce que chaque appel doit laisser dans le relevé du préchargement ou dans celui du proxy, et
- * sous quelle forme le préchargement doit le refuser : levée sur-le-champ, promesse rejetée, ou
- * rappel et événement `error`.
+ * écrit sur sa sortie standard l'erreur que chacun a reçue, sa forme et la garde qui l'a levée
+ * (`{ voie: { name, form, api } }`, en JSON), puis s'arrête. Importé, il ne fait rien : le test
+ * n'en lit que la table `PLANTS`, qui dit ce que chaque appel doit laisser dans le relevé du
+ * préchargement ou dans celui du proxy, et sous quelle forme le préchargement doit le refuser :
+ * levée sur-le-champ, promesse rejetée, ou rappel et événement `error`. La garde qui refuse doit
+ * être l'une de celles que la voie doit laisser au relevé.
  *
  * Chaque voie vise sa propre adresse de 192.0.2.0/24, plage réservée à la documentation
  * (RFC 5737) qu'Internet n'achemine pas, ou un nom en `.invalid`, que le DNS ne résout jamais
@@ -176,7 +177,10 @@ export const PLANTS: Plant[] = [
       fetch("http://127.0.0.2:9/sonde", {
         proxy: `http://${a}:9`,
       } as RequestInit),
-    connections: (a) => [{ api: "fetch.proxy", host: a }],
+    connections: (a) => [
+      { api: "fetch", host: "127.0.0.2" },
+      { api: "fetch.proxy", host: a },
+    ],
     refused: "promesse",
   },
   {
@@ -291,7 +295,10 @@ export const PLANTS: Plant[] = [
       new WebSocket("ws://127.0.0.2:9/", {
         proxy: `http://${a}:9`,
       } as unknown as string[]),
-    connections: (a) => [{ api: "WebSocket.proxy", host: a }],
+    connections: (a) => [
+      { api: "WebSocket", host: "127.0.0.2" },
+      { api: "WebSocket.proxy", host: a },
+    ],
     refused: "levée",
   },
   {
@@ -432,6 +439,19 @@ export const PLANTS: Plant[] = [
     refused: "événement",
   },
   {
+    voie: "dgram, envoi par la forme longue",
+    run: (a, refused) => {
+      const message = Buffer.from("sonde");
+      require("node:dgram")
+        .createSocket("udp4")
+        .send(message, 0, message.length, 9, a, (error: Error | null) => {
+          if (error) refused(error);
+        });
+    },
+    connections: (a) => [{ api: "dgram.send", host: a }],
+    refused: "événement",
+  },
+  {
     voie: "dgram connecté",
     run: (a, refused) =>
       require("node:dgram")
@@ -440,6 +460,42 @@ export const PLANTS: Plant[] = [
         .connect(9, a),
     connections: (a) => [{ api: "dgram.connect", host: a }],
     refused: "événement",
+  },
+  {
+    // Comme chez Node, l'erreur va au rappel de `connect`, et l'événement `error` n'est pas émis :
+    // sans écouteur, il ferait tomber la sonde.
+    voie: "dgram connecté avec rappel",
+    run: (a, refused) =>
+      require("node:dgram")
+        .createSocket("udp4")
+        .connect(9, a, (error?: Error) => {
+          if (error) refused(error);
+        }),
+    connections: (a) => [{ api: "dgram.connect", host: a }],
+    refused: "événement",
+  },
+  {
+    // Une socket connectée envoie à son pair : la forme longue de `send` n'y porte pas d'adresse.
+    voie: "dgram connecté à la boucle locale, envoi par la forme longue",
+    run: (_a, refused) =>
+      Bun.udpSocket({ hostname: "127.0.0.1" }).then(
+        (ecoute) =>
+          new Promise<void>((resolve) => {
+            const socket = require("node:dgram").createSocket("udp4");
+            socket.on("error", refused);
+            socket.connect(ecoute.port, "127.0.0.1", () => {
+              const message = Buffer.from("sonde");
+              socket.send(message, 0, message.length, (error: Error | null) => {
+                if (error) refused(error);
+                socket.close();
+                ecoute.close();
+                resolve();
+              });
+            });
+          }),
+      ),
+    connections: () => [{ api: "dgram.connect", host: "127.0.0.1" }],
+    sansErreur: true,
   },
   {
     voie: "Bun.udpSocket, envoi",
@@ -479,6 +535,12 @@ export const PLANTS: Plant[] = [
     voie: "Bun.fetch en HTTPS",
     run: (a) => Bun.fetch(`https://${a}:9/sonde`),
     proxy: true,
+  },
+  {
+    voie: "fetch d'undici en HTTPS",
+    run: (a) => require("undici").fetch(`https://${a}:9/sonde`),
+    connections: (a) => [{ api: "fetch", host: a }],
+    refused: "promesse",
   },
   {
     voie: "WebSocket de node:http, import nommé",
@@ -605,14 +667,16 @@ export function plantTarget(index: number): string {
 }
 
 if (import.meta.main) {
-  const errors: Record<string, { name: string; form: Form }> = {};
+  const errors: Record<string, { name: string; form: Form; api?: string }> = {};
   const plant = (aLaSortie: boolean) => {
     for (const [index, plant] of PLANTS.entries()) {
       if ((plant.aLaSortie ?? false) !== aLaSortie) continue;
       const refused = (error: unknown, form: Form = "événement") => {
+        const api = (error as { api?: unknown } | null)?.api;
         errors[plant.voie] ??= {
           name: error instanceof Error ? error.name : String(error),
           form,
+          ...(typeof api === "string" ? { api } : {}),
         };
       };
       try {

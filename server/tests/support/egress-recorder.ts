@@ -20,17 +20,20 @@
  *   `ShadowRealm`. Une vraie erreur réseau arriverait par un événement sur un `WebSocket`, et un
  *   serveur qui ne rattrape pas la levée tombe. La tentative est notée avant la levée : le test
  *   échoue alors aussi, et nomme d'abord la destination, au démarrage comme pendant la conversation.
- * `egress-sonde.ts` dit la forme attendue pour chaque voie, et `egress-recorder.test.ts` la vérifie.
+ * `EgressRefused` porte le nom de la garde qui refuse (`api`). `egress-sonde.ts` dit, pour chaque
+ * voie, la forme attendue et les gardes qui peuvent refuser, et `egress-recorder.test.ts` vérifie les
+ * deux : une garde doublée par une autre, plus bas, ne passe pas inaperçue.
  *
  * Chaque tentative, refusée ou non, est ajoutée sur-le-champ au fichier `ESCOUADE_EGRESS_LOG`, une
  * ligne JSON par tentative : le relevé reste complet même si le processus est tué.
  *
- * Voies couvertes, mesurées sous Bun 1.4.3 (macOS, puis Windows le 04/12/2026) par un appel planté
- * pour chacune vers une adresse non locale de la machine, où un écouteur notait ce qui lui
- * arrivait. `egress-sonde.ts` plante un appel pour chaque garde ci-dessous, et
- * `egress-recorder.test.ts` le rejoue à chaque passage, sous Linux en CI : il vérifie que chaque
- * voie laisse sa trace, que chaque voie refusée ici a reçu `EgressRefused` sous la forme attendue,
- * et qu'aucune voie gardée ici n'arrive au proxy. Retirer une garde fait échouer ce test.
+ * Voies couvertes, mesurées sous Bun 1.4.3 (macOS, puis Windows le 04/12/2026, et Linux pour
+ * `Bun.fetch`) par un appel planté pour chacune vers une adresse non locale de la machine, où un
+ * écouteur notait ce qui lui arrivait. `egress-sonde.ts` plante un appel pour chaque garde
+ * ci-dessous, et `egress-recorder.test.ts` le rejoue à chaque passage, sous Linux en CI : il vérifie
+ * que chaque voie laisse sa trace, que chaque voie refusée ici a reçu `EgressRefused` de la garde et
+ * sous la forme attendues, et qu'aucune voie gardée ici n'arrive au proxy. Retirer une garde fait
+ * échouer ce test.
  * - remplacées ici, notées `{ api, host }` et refusées, y compris par un import nommé
  *   (`import { WebSocket } from "node:http"`, voir le chargement des modules plus bas) :
  *   - le `fetch` global, son option `proxy` et `fetch.preconnect` ; le `fetch` d'`undici` ;
@@ -52,13 +55,17 @@
  *     noté en plus, et laisse `net.Socket.prototype.connect` refuser (voir plus bas) ;
  *   - `node:dns` (`lookup`, `promises.lookup`) : les résolutions demandées directement ;
  *   - `Bun.connect` ;
- *   - UDP : `dgram` (`send`, `connect`) et `Bun.udpSocket` (`send`, `sendMany`, `connect`) ;
+ *   - UDP : `dgram` (`send`, `connect`), refusé avant que Bun ne résolve l'adresse par `dns.lookup`,
+ *     qui la refuserait aussi (mesuré) ; un `dgram` connecté n'envoie qu'à son pair, que `connect` a
+ *     jugé. Et `Bun.udpSocket` (`send`, `sendMany`, `connect`) ;
  * - passées par le proxy du test : `Bun.fetch`, et ce qui passe par lui (`node-fetch`,
  *   `undici.request`), et les sous-processus qui lisent les variables de proxy, comme `curl`.
- *   Sous Windows, `Bun.fetch` relit ces variables à chaque appel : après `NO_PROXY="*"`, il atteint
- *   en direct un écouteur du réseau local. Sous macOS, il garde celles du démarrage. Linux, où tourne
- *   la CI, n'a pas été mesuré. Elles sont donc relevées (voir plus bas), et tout changement est noté
- *   comme une destination illisible ;
+ *   Sous Linux (image `oven/bun:1.4.3` du dépôt, celle de la CI et de la production) et sous
+ *   Windows, `Bun.fetch` relit ces variables à chaque appel : après `NO_PROXY="*"`, `NO_PROXY`
+ *   complété par `Bun.env` ou `HTTP_PROXY` effacé, il atteint en direct une adresse du réseau, avec
+ *   ou sans ce préchargement (mesuré). Sous macOS, il garderait celles du démarrage (mesuré par une
+ *   autre session). Ces variables sont donc relevées (voir plus bas), et tout changement est noté
+ *   comme une destination illisible : le test échoue sur les trois systèmes ;
  * - notés `{ api, command }` : les `Worker` (global et `node:worker_threads`), où ce préchargement est
  *   ajouté à l'option `preload` pour qu'il y note et refuse comme ici, même lancés avec leurs propres
  *   variables ; les royaumes (`ShadowRealm`), qui ont leurs propres `fetch`, `WebSocket` et `Bun`,
@@ -73,9 +80,9 @@
  * - un sous-processus qui se connecte sans lire les variables de proxy : il est noté, donc le test
  *   échoue, mais sa connexion part ;
  * - une variable de proxy changée : elle est notée au relevé suivant, donc le test échoue, mais un
- *   `Bun.fetch` lancé avant ce relevé part en direct là où il relit ces variables (Windows).
- *   Changée puis rétablie entre deux relevés (20 ms), ou juste avant que le processus soit tué, elle
- *   n'est pas notée du tout ;
+ *   `Bun.fetch` lancé avant ce relevé part en direct (mesuré sous Linux et Windows). Changée puis
+ *   rétablie entre deux relevés (20 ms), ou juste avant que le processus soit tué, elle n'est pas
+ *   notée du tout ;
  * - un `Bun.fetch` qui reçoit son propre `proxy`, y compris par `node-fetch` ou `undici.request`,
  *   qui passent par lui, et `Bun.fetch.preconnect` : `Bun.fetch` ne se remplace pas (propriété en
  *   lecture seule) ;
@@ -83,7 +90,7 @@
  *   la cible notée est locale, mais la connexion part vers ce proxy, sans trace (mesuré) ;
  * - un `lookup` personnalisé passé à `node:net`, `node:http(s)` ou `dgram.createSocket` : la garde
  *   juge le nom donné (`localhost` passe), puis ce `lookup` peut rendre une adresse hors de la
- *   boucle locale ;
+ *   boucle locale (mesuré par la 3e revue de #33) ;
  * - `Bun.WebView` : sa navigation passe par la pile réseau du système (mesuré sur macOS) ;
  * - les clients natifs de Bun : `Bun.SQL` (la base du test y passe), `Bun.S3Client`, `Bun.redis` ;
  * - une résolution DNS seule (`dns.resolve*`, `Bun.dns`) : elle n'ouvre aucune connexion, mais la
@@ -126,19 +133,14 @@ const PROXY_VARIABLES = [
   "NO_PROXY",
   "no_proxy",
 ];
-/** Leurs valeurs au démarrage, données aux `Worker` lancés avec leurs propres variables. */
-const proxyAtStart: Record<string, string> = Object.fromEntries(
-  PROXY_VARIABLES.flatMap((name) => {
-    const value = process.env[name];
-    return value === undefined ? [] : [[name, value]];
-  }),
-);
-
+/** Le refus d'une sortie ; `api` nomme la garde qui refuse, comme dans le relevé. */
 class EgressRefused extends Error {
   readonly code = "ECONNREFUSED";
+  readonly api: string;
   constructor(api: string, host: string) {
     super(`Sortie réseau refusée par le test (${api} vers « ${host} »).`);
     this.name = "EgressRefused";
+    this.api = api;
   }
 }
 
@@ -464,17 +466,27 @@ function refuseDgram(
   );
 }
 
+/** Vrai si la socket est connectée : elle n'envoie alors qu'à son pair, que `connect` a jugé. */
+function isConnected(socket: import("node:dgram").Socket): boolean {
+  try {
+    socket.remoteAddress();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const originalDgramSend = dgram.Socket.prototype.send as Callable;
 replace(
   dgram.Socket.prototype,
   "send",
   function send(this: import("node:dgram").Socket, ...args: unknown[]) {
-    // send(msg, port?, address?, cb?) ou send(msg, offset, length, port?, address?, cb?)
-    const address =
-      typeof args[2] === "number" && typeof args[3] === "number"
-        ? args[4]
-        : args[2];
-    const error = refusedUdp("dgram.send", address);
+    if (isConnected(this)) return originalDgramSend.apply(this, args);
+    // Comme Node : send(msg, offset, length, port, address?, cb?) quand une adresse, ou un port qui
+    // n'est pas un rappel, suit la longueur ; send(msg, port, address?, cb?) sinon.
+    const long =
+      Boolean(args[4]) || (Boolean(args[3]) && typeof args[3] !== "function");
+    const error = refusedUdp("dgram.send", long ? args[4] : args[2]);
     if (error) return refuseDgram(this, error, args.at(-1));
     return originalDgramSend.apply(this, args);
   },
@@ -485,9 +497,10 @@ replace(
   dgram.Socket.prototype,
   "connect",
   function connect(this: import("node:dgram").Socket, ...args: unknown[]) {
-    // Le rappel de `connect` écoute la connexion, pas l'erreur : le refus passe par `error`.
+    // connect(port, address?, cb?) : comme chez Node, une erreur va au rappel s'il y en a un, sinon à
+    // l'événement `error`. Sans adresse (rappel en deuxième), la cible est `localhost`.
     const error = refusedUdp("dgram.connect", args[1]);
-    if (error) return refuseDgram(this, error, undefined);
+    if (error) return refuseDgram(this, error, args[2]);
     return originalDgramConnect.apply(this, args);
   },
 );
@@ -502,15 +515,22 @@ replace(
     const socket = (await originalUdpSocket(options)) as {
       send: Callable;
       sendMany: Callable;
+      remoteAddress?: unknown;
     };
+    /*
+     * Une socket qui a un pair envoie sans adresse, à ce pair : il a été jugé à sa création
+     * (`connect`), ou par la garde de `dgram.connect`, que Bun relaie par une méthode interne. Rien
+     * d'autre ne lui donne de pair : `reload({ connect })` n'en donne pas (mesuré).
+     */
+    const peer = () => Boolean(options?.connect || socket.remoteAddress);
     const send = socket.send.bind(socket);
     socket.send = (...args: unknown[]) => {
-      if (!options?.connect) guardUdp("Bun.udpSocket.send", args[2] ?? "");
+      if (!peer()) guardUdp("Bun.udpSocket.send", args[2] ?? "");
       return send(...args);
     };
     const sendMany = socket.sendMany.bind(socket);
     socket.sendMany = (packets: unknown) => {
-      if (!options?.connect && Array.isArray(packets)) {
+      if (!peer() && Array.isArray(packets)) {
         for (let i = 2; i < packets.length; i += 3)
           guardUdp("Bun.udpSocket.sendMany", packets[i]);
       }
@@ -561,8 +581,8 @@ function noted<T extends object>(
  * Les arguments d'un `Worker`, avec ce préchargement en tête de son option `preload` (propre à
  * Bun) : il tourne alors aussi dans le `Worker`, qui note et refuse comme le serveur. Un `Worker`
  * lancé avec ses propres variables (`env: {}`) reçoit aussi `ESCOUADE_EGRESS_LOG`, sans quoi il
- * refuserait sans noter, et les variables de proxy du démarrage : son `Bun.fetch` passe ainsi par
- * le proxy du test là où il lirait ses propres variables.
+ * refuserait sans noter. Son `Bun.fetch` garde le proxy du processus, sans qu'on lui redonne les
+ * variables de proxy (mesuré sous Linux et Windows) : la sonde le vérifie.
  */
 function withThisPreload(args: unknown[]): unknown[] {
   const [target, options, ...rest] = args;
@@ -574,19 +594,13 @@ function withThisPreload(args: unknown[]): unknown[] {
     import.meta.path,
     ...(given === undefined ? [] : [given].flat()),
   ];
-  const ownEnv =
-    env !== null && typeof env === "object"
-      ? {
-          env: {
-            ...env,
-            ...proxyAtStart,
-            ...(log ? { ESCOUADE_EGRESS_LOG: log } : {}),
-          },
-        }
+  const withLog =
+    log && env !== null && typeof env === "object"
+      ? { env: { ...env, ESCOUADE_EGRESS_LOG: log } }
       : {};
   return [
     target,
-    { ...(options as object | undefined), preload, ...ownEnv },
+    { ...(options as object | undefined), preload, ...withLog },
     ...rest,
   ];
 }
@@ -669,10 +683,11 @@ if (shadowRealm) {
 // --- Variables de proxy : relevées ---------------------------------------------------------------
 
 /*
- * Sous Windows, `Bun.fetch` relit les variables de proxy à chaque appel (mesuré sous Bun 1.4.3) ;
- * sous macOS, il garde celles du démarrage. Un sous-processus reçoit l'environnement du moment. Le
- * serveur qui en change une, par `process.env`, `Bun.env` ou `import.meta.env` (un seul et même
- * objet), peut donc faire partir une connexion sans passer par le proxy du test. Le préchargement
+ * Sous Linux et Windows, `Bun.fetch` relit les variables de proxy à chaque appel (mesuré sous
+ * Bun 1.4.3) ; sous macOS, il garderait celles du démarrage. Un sous-processus reçoit
+ * l'environnement du moment. Le serveur qui en change une, par `process.env`, `Bun.env` ou
+ * `import.meta.env` (un seul et même objet), peut donc faire partir une connexion sans passer par le
+ * proxy du test. Le préchargement
  * relève ces variables toutes les 20 ms et à la sortie du processus. Tout changement est noté comme
  * une tentative vers une destination illisible, ce qui fait échouer le test. Un changement défait
  * entre deux relevés, ou fait juste avant que le processus soit tué, échappe au relevé.

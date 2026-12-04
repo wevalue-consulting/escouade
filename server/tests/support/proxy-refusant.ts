@@ -8,8 +8,8 @@
  * Deux voies du serveur ne passent par aucun point que le préchargement peut remplacer :
  * `Bun.fetch` (propriété en lecture seule), avec ce qui passe par lui (`node-fetch`,
  * `undici.request`), et un sous-processus comme `curl` (le préchargement n'y tourne pas). Toutes
- * deux lisent les variables de proxy : `Bun.fetch` à chaque appel sous Windows, au démarrage sous
- * macOS ; un sous-processus à son lancement. Le préchargement note tout changement de ces
+ * deux lisent les variables de proxy : `Bun.fetch` à chaque appel sous Linux et Windows, au
+ * démarrage sous macOS ; un sous-processus à son lancement. Le préchargement note tout changement de ces
  * variables (voir son en-tête). `env` les pointe sur ce proxy, en majuscules et en minuscules
  * (`curl` ne lit que `http_proxy` pour une adresse `http:`), et `NO_PROXY` laisse en direct la
  * boucle locale, où sont la base et le faux modèle du test. Le proxy note l'hôte de chaque requête,

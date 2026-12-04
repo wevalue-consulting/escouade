@@ -18,7 +18,8 @@ import { proxiedHost, startRefusingProxy } from "./support/proxy-refusant";
  * proxy du test, et plante un appel par voie. Chaque voie doit laisser sa trace : dans le relevé du
  * préchargement, ou dans celui du proxy, ou les deux. Une voie que le préchargement refuse doit
  * avoir reçu `EgressRefused`, et non l'erreur d'un réseau injoignable, sous la forme que la table
- * attend (levée, promesse rejetée, rappel ou événement). Une voie qui n'est pas
+ * attend (levée, promesse rejetée, rappel ou événement), d'une garde qu'elle attend au relevé. Une
+ * voie qui n'est pas
  * attendue au proxy ne doit pas y arriver : le préchargement l'a arrêtée avant. Le préchargement
  * n'est jamais chargé dans le processus du test : il en remplacerait les points d'entrée réseau pour
  * tous les fichiers suivants.
@@ -101,7 +102,7 @@ describe("le préchargement de sortie réseau", () => {
       const output = await new Response(child.stderr).text();
       const errors = JSON.parse(
         (await new Response(child.stdout).text()).trim() || "{}",
-      ) as Record<string, { name: string; form: string }>;
+      ) as Record<string, { name: string; form: string; api?: string }>;
       expect({ exitCode, output: exitCode === 0 ? "" : output }).toEqual({
         exitCode: 0,
         output: "",
@@ -147,14 +148,23 @@ describe("le préchargement de sortie réseau", () => {
             `${plant.voie} : erreur ${received.name}, ${received.form}`,
           );
         }
+        // La garde qui refuse doit être l'une de celles que la voie laisse au relevé : une garde
+        // doublée par une autre, plus bas, ne passe pas inaperçue.
+        const guards = [
+          ...(plant.connections?.(address) ?? []),
+          ...(plant.processes ?? []),
+        ].map((expected) => expected.api);
         if (
           plant.refused &&
           (received?.name !== "EgressRefused" ||
-            received.form !== plant.refused)
+            received.form !== plant.refused ||
+            !guards.includes(received.api ?? ""))
         ) {
           missing.push(
-            `${plant.voie} : refusée par ${plant.refused} (reçu : ${
-              received ? `${received.name}, ${received.form}` : "rien"
+            `${plant.voie} : refusée par ${plant.refused}, garde ${guards.join(" ou ")} (reçu : ${
+              received
+                ? `${received.name}, ${received.form}, ${received.api ?? "?"}`
+                : "rien"
             })`,
           );
         }
