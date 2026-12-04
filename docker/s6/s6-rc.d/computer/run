@@ -57,6 +57,10 @@ if [ -n "${COMPUTER_SHELL_ENV:-}" ]; then
   IFS=$oldifs
 fi
 
+# Escouade : DO_NOT_TRACK=1 est écrit après "$@", si bien qu'aucune variable transmise ne le
+# rouvre. `env -i` ne laisse rien passer d'autre, et sovereign-defaults.ts ne le pose que dans le
+# processus de l'API.
 exec s6-setuidgid pwuser env -i "$@" \
   HOME=/home/pwuser PORT=4100 WORKSPACE_DIR=/workspace PROFILES_DIR="${PROFILES_DIR:-/profiles}" \
+  DO_NOT_TRACK=1 \
   /usr/local/bin/bun src/index.ts

@@ -107,7 +107,17 @@ async function forgetParallel() {
     .where(eq(enterpriseSettings.key, DEFAULT_APPS_SETTING));
 }
 
+// Escouade : Parallel n'est offert que nommé dans OPENBOT_WEB_RESEARCH_VENDORS. Ces tests décrivent
+// un déploiement qui l'a ouvert ; web-research-closed.test.ts décrit celui qui ne l'a pas fait.
+const researchBefore = process.env.OPENBOT_WEB_RESEARCH_VENDORS;
+afterAll(() => {
+  if (researchBefore === undefined)
+    delete process.env.OPENBOT_WEB_RESEARCH_VENDORS;
+  else process.env.OPENBOT_WEB_RESEARCH_VENDORS = researchBefore;
+});
+
 beforeAll(async () => {
+  process.env.OPENBOT_WEB_RESEARCH_VENDORS = "parallel";
   mock.addTool({
     name: "web_search",
     description: "Search the public web.",

@@ -60,6 +60,8 @@ deux droits.
 | `NODE_ENV` | non défini | `production` refuse la clé de chiffrement d'exemple et `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS=true`. |
 | `TENANT_PACKAGE_DIR` | `../examples/service-public` | Dossier du paquet de configuration, relatif à `server/`. `examples/fintech` reste l'exemple d'origine d'OpenBot. |
 | `MCP_ALLOWED_HOSTS` | non défini | Serveurs MCP internes admis (`hôte` ou `hôte:port`, séparés par des virgules). Non défini : seuls les serveurs MCP publics en https sont admis. Pour ces hôtes, le http est accepté. Voir [`docker/mcp/`](../docker/mcp/README.md). |
+| `OPENBOT_WEB_RESEARCH_VENDORS` | non défini (fermé) | Fournisseurs de recherche sur le web public offerts dans les connecteurs : `parallel`, `exa`, `firecrawl`, séparés par des virgules. Non défini : aucun. Services hors de l'Union européenne ; voir [Recherche sur le web public](web-research.md). |
+| `OPENBOT_EXPO_PUSH` | non défini (fermé) | Notifications vers l'application mobile, par le service d'Expo (`exp.host`, États-Unis). `EXPO_PROJECT_ID` ne suffit pas : seule la valeur `true` les ouvre. Sans elle, aucun appareil ne s'inscrit et rien n'est envoyé. |
 | `DEPLOYMENT_ID` | identifiant du paquet | Nomme le déploiement. |
 | `AUDIT_RETENTION_DAYS` | non défini | Durée de conservation du registre d'audit en jours (au moins `1`). Non défini : conservation illimitée. À fixer selon la politique d'archivage de l'administration. |
 | `AGENT_STALL_TIMEOUT_MS` | non défini | Durée maximale sans production d'un collègue IA avant que son tour soit clos (`agent.stream_stalled` au registre). `.env.example` propose `60000`. |
@@ -68,7 +70,8 @@ deux droits.
 | `WORKER_SHARED_SECRET` | valeur locale fixe avec `start.sh`, générée par le chart Helm | Secret du planificateur de routines. **À définir en production.** |
 | `SERVER_INTERNAL_URL` | | Lue par le planificateur : adresse du serveur vue depuis lui. |
 | `APP_DIST_DIR` | non défini | Emplacement de l'application compilée, dans l'image de conteneur. |
-| `OPENBOT_GENERATIVE_UI` | activé | `false` empêche les collègues IA de répondre par des interfaces générées. Le HTML généré peut charger des bibliothèques depuis un CDN public : **désactivé dans le profil souverain**. |
+| `OPENBOT_GENERATIVE_UI` | `false` (fermé par défaut) | Réponses des collègues IA sous forme d'interfaces qu'ils écrivent eux-mêmes. Le HTML généré peut charger des bibliothèques depuis un CDN public : `server/src/sovereign-defaults.ts` écrit `false` si la variable est absente ou vide. Seule la valeur `true` les ouvre, sur décision de l'exploitant ; toute autre (`off`, `FALSE`, une faute de frappe) les laisse fermées. |
+| `VOICE_BASE_URL` | non défini | Adresse du service de voix en direct au protocole OpenAI, par exemple `https://api.openai.com/v1`. **Obligatoire** avec `VOICE_PROVIDER=openai-realtime` : sans elle, le serveur refuse de démarrer, et `OPENAI_BASE_URL` ne sert pas de repli. Inutile avec `xai-realtime`, qui nomme xAI. Les autres `VOICE_*` sont décrites dans la [référence d'origine](amont-openbot/configuration-reference.md). |
 | `OPENBOT_SELF_HOST_BANNER` | `false` (imposé) | Bandeau commercial de CopilotKit ; toujours masqué dans Escouade. |
 | `OPENBOT_PRODUCT_TELEMETRY` | `0` (imposé) | Télémétrie ; toujours désactivée dans Escouade. Voir [TELEMETRY.md](TELEMETRY.md). |
 
@@ -88,7 +91,7 @@ Albert est compatible avec l'API d'OpenAI. Escouade l'utilise par `OPENAI_BASE_U
 | `BOT_MODEL` | identifiant Albert | Modèle des collègues IA ; il doit accepter les appels d'outils. |
 | `ROUTER_MODEL` | non défini | Modèle qui choisit le collègue IA destinataire d'un message non adressé. Derrière `OPENAI_BASE_URL`, il prend par défaut le modèle des collègues IA. |
 | `OPENAI_CONTAINER_BASE_URL` | non défini | Remplace `OPENAI_BASE_URL` dans les conteneurs seulement, s'ils atteignent l'endpoint par une autre route. |
-| `OPENBOT_MODEL_CAPABILITIES_URL` | `off` | Source des niveaux de réflexion et des prix des modèles. Par défaut `https://models.dev/api.json`, **appel sortant : désactivé dans le profil souverain**. |
+| `OPENBOT_MODEL_CAPABILITIES_URL` | `off` (fermé par défaut) | Source des niveaux de réflexion et des prix des modèles. `server/src/sovereign-defaults.ts` écrit `off` si la variable est absente ou vide : rien n'est lu. Pour l'ouvrir, nommer un miroir interne ou `https://models.dev/api.json` (appel sortant, lu au démarrage puis toutes les six heures). Sans elle, la liste des modèles reste celle du fournisseur, sans les niveaux de réflexion qu'il ne publie pas lui-même. |
 
 `scripts/albert-models.sh` liste les modèles du compte :
 
@@ -103,6 +106,18 @@ l'environnement, puis la ligne du collègue IA dans ce fichier, puis le modèle 
 **Liste des modèles proposés.** Dans une équipe, les agents choisissent parmi les modèles autorisés par
 un administrateur dans **Admin → Providers** ; tant qu'aucun n'est autorisé, tous
 utilisent le modèle par défaut. La liste est relue au démarrage puis toutes les six heures.
+
+**Pas de liste implicite chez OpenAI.** La liste des modèles et la vérification du modèle au
+démarrage sont demandées à l'endpoint écrit dans `OPENAI_BASE_URL`, avec la clé. Sans cette
+variable, elles ne sont pas demandées à `api.openai.com`, et le sélecteur ne propose que le modèle
+configuré. Un déploiement sur OpenAI en direct l'écrit en toutes lettres :
+`OPENAI_BASE_URL=https://api.openai.com/v1`.
+
+**Limite connue.** Cela ne ferme que la liste et la vérification. Avec une clé posée sans
+`OPENAI_BASE_URL`, les conversations, les titres, le choix du destinataire et le résumé d'un appel
+vocal partent encore vers `api.openai.com`, l'adresse par défaut de la bibliothèque : écrire
+toujours `OPENAI_BASE_URL` (le profil souverain la pose sur Albert). Le refus au démarrage est prévu
+(voir le [guide du RSSI](guide/rssi.md), « À venir »).
 
 Dans `model.yaml` du paquet de configuration :
 

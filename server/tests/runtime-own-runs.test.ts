@@ -467,6 +467,9 @@ beforeAll(async () => {
       testEnvironment({
         INTELLIGENCE_API_URL: `http://127.0.0.1:${platform.port}`,
         INTELLIGENCE_GATEWAY_WS_URL: `ws://127.0.0.1:${platform.port}`,
+        // Escouade : les interfaces générées sont fermées par défaut ; ce fichier vérifie ce qu'un
+        // tour envoie quand elles sont ouvertes, comme dans l'amont.
+        OPENBOT_GENERATIVE_UI: "true",
       }),
     ),
     resolver,

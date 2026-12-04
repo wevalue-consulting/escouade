@@ -29,6 +29,7 @@ import {
 import {
   catalogueEntry,
   classifyTool,
+  closedEntryRefusal,
   customUrlRefusal,
   labelledRead,
   resolveServerUrl,
@@ -58,6 +59,7 @@ import {
   LISTING_REVISION,
   MEMORY_TOOLS_SERVER,
   PluginInvariantError,
+  PluginRefusedError,
   type ServerAddress,
   type ServerRecord,
   type StorableTool,
@@ -1565,6 +1567,11 @@ export function serverMethods(context: StoreContext) {
        */
       let listed: ListedTool[];
       try {
+        // Escouade : la relecture d'un connecteur fermé ne part pas non plus chez son fournisseur.
+        // Refusée ici, elle est notée dans `lastError`, que la page des connecteurs affiche.
+        const closed = closedEntryRefusal(entry);
+        if (closed) throw new PluginRefusedError(closed, null);
+
         /*
          * A credential only when listing actually needs one.
          *

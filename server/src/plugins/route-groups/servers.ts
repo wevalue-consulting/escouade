@@ -2,7 +2,7 @@ import { requireAdmin } from "../../auth/guards";
 import { reasonWithoutStatement } from "../../db/query-failure";
 import { BROKERED_PROFILE } from "../access";
 import { brokerSentence, schemeKind } from "../broker";
-import { CATALOGUE, summaryFor } from "../catalogue";
+import { offeredCatalogue, summaryFor } from "../catalogue";
 import { vendorSentence } from "../composio";
 import { redirectUriFor } from "../oauth";
 import { ALWAYS_ON_REFUSAL, isAlwaysOn } from "../personal-defaults";
@@ -33,7 +33,7 @@ export function mountServerRoutes({
   /** Everything the Plugins page draws: the catalogue, what is added, and the skills. */
   routes.get("/", requireUser, async (context) =>
     context.json({
-      catalogue: CATALOGUE.map((entry) => ({
+      catalogue: offeredCatalogue().map((entry) => ({
         key: entry.key,
         title: entry.title,
         vendor: entry.vendor,

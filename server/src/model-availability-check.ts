@@ -121,6 +121,9 @@ export async function reportModelAvailability(options: {
       : environment.OPENAI_BASE_URL;
   if (customBase?.trim() && !isProvidersOwn(provider, customBase))
     return { kind: "skipped" };
+  // Escouade : jamais d'appel implicite à api.openai.com (voir `listingRequest` dans
+  // model-catalogue.ts). OpenAI en direct s'ouvre en écrivant son adresse dans OPENAI_BASE_URL.
+  if (provider === "openai" && !customBase?.trim()) return { kind: "skipped" };
 
   let outcome: ModelCheckOutcome;
   try {

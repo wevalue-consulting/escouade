@@ -556,6 +556,52 @@ export function catalogueEntry(key: string): CatalogueEntry | null {
 }
 
 /**
+ * Escouade : les fournisseurs de recherche sur le web public, tous hors de l'Union européenne.
+ * Leurs entrées, avec ou sans clé, ne sont offertes que si l'exploitant les nomme dans
+ * `OPENBOT_WEB_RESEARCH_VENDORS` (par exemple `parallel,exa`). Sans elle, ni l'écran des
+ * connecteurs, ni l'ajout, ni l'édition personnelle au premier démarrage ne les proposent.
+ */
+export const WEB_RESEARCH_VENDORS: readonly string[] = Object.freeze([
+  "parallel",
+  "exa",
+  "firecrawl",
+]);
+
+/** Si cette entrée est offerte par ce déploiement. Lu à chaque appel, jamais mis en cache. */
+export function catalogueOffered(
+  entry: CatalogueEntry,
+  environment: Record<string, string | undefined> = process.env,
+): boolean {
+  const vendor = entry.vendor.toLowerCase();
+  if (!WEB_RESEARCH_VENDORS.includes(vendor)) return true;
+  return (environment.OPENBOT_WEB_RESEARCH_VENDORS ?? "")
+    .split(",")
+    .map((name) => name.trim().toLowerCase())
+    .includes(vendor);
+}
+
+/** Le catalogue que ce déploiement offre : le catalogue figé, moins ce qui n'est pas ouvert. */
+export function offeredCatalogue(
+  environment: Record<string, string | undefined> = process.env,
+): CatalogueEntry[] {
+  return CATALOGUE.filter((entry) => catalogueOffered(entry, environment));
+}
+
+/**
+ * Escouade : la raison de ne pas appeler le fournisseur d'un connecteur déjà en base dont l'entrée
+ * n'est plus offerte (`catalogueOffered`), ou null s'il peut l'être. Une telle ligne, ajoutée avant
+ * la règle ou par l'édition personnelle à son premier démarrage, reste affichée, mais ni ses outils
+ * ni leur relecture ne partent chez le fournisseur tant que l'exploitant ne l'a pas nommé.
+ */
+export function closedEntryRefusal(
+  entry: CatalogueEntry | null,
+  environment: Record<string, string | undefined> = process.env,
+): string | null {
+  if (!entry || catalogueOffered(entry, environment)) return null;
+  return `${entry.title} is closed on this deployment: its vendor is not named in OPENBOT_WEB_RESEARCH_VENDORS, so nothing was sent to it.`;
+}
+
+/**
  * The summary a person reads in this edition: the personal one where the entry has one and the
  * personal edition is running, the team one everywhere else. For the browser only; nothing a model
  * reads goes through here.
@@ -591,9 +637,10 @@ export function hostAdmissible(entry: CatalogueEntry, host: string): boolean {
 export function resolveServerUrl(
   key: string,
   instanceHost?: string,
+  environment: Record<string, string | undefined> = process.env,
 ): { url: string; entry: CatalogueEntry } | null {
   const entry = catalogueEntry(key);
-  if (!entry) return null;
+  if (!entry || !catalogueOffered(entry, environment)) return null;
 
   const host = entry.host ?? instanceHost ?? null;
   if (host === null) return null;

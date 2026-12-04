@@ -21,6 +21,7 @@ import {
 import { isProactiveInitiator } from "../../proactive/initiator";
 import {
   classifyTool,
+  closedEntryRefusal,
   labelledRead,
   reviewedRead,
   tokenHeaderFor,
@@ -159,6 +160,29 @@ export function callMethods(context: StoreContext) {
       }
 
       const { row, entry, access, app } = await requireServer(serverId);
+
+      /*
+       * Escouade : un connecteur dont l'entrée n'est plus offerte n'appelle pas son fournisseur.
+       * Refusé ici, avant le coffre, la règle et toute validation : personne n'a à approuver un appel
+       * qui ne partira pas.
+       */
+      const closed = closedEntryRefusal(entry);
+      if (closed) {
+        await recordAuditEvent(auditStore, {
+          eventType: "mcp.call_rejected",
+          targetType: "mcp_tool",
+          targetId: input.ref,
+          ...(input.initiator ? { initiator: input.initiator } : {}),
+          payload: {
+            actor: auditActor,
+            bot: input.botId,
+            server: serverId,
+            tool: toolName,
+            refusal: "vendor_closed",
+          },
+        });
+        throw new PluginRefusedError(closed, null);
+      }
 
       const advertised = await database
         .select({

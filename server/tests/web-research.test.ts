@@ -88,7 +88,12 @@ describe("research providers in the catalogue", () => {
       "firecrawl-authenticated": "https://mcp.firecrawl.dev/v2/mcp",
     };
     for (const [key, url] of Object.entries(urls)) {
-      expect(resolveServerUrl(key, "https://attacker.example")?.url).toBe(url);
+      expect(
+        resolveServerUrl(key, "https://attacker.example", {
+          // Escouade : fermés tant que l'exploitant ne les nomme pas.
+          OPENBOT_WEB_RESEARCH_VENDORS: "parallel,exa,firecrawl",
+        })?.url,
+      ).toBe(url);
     }
   });
 

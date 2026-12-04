@@ -7,22 +7,42 @@ base au dossier d'homologation.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/flux-sombre.svg">
-  <img src="../assets/flux-clair.svg" alt="Flux sortants : Albert et ProConnect autorisés ; télémétrie, models.dev, CDN public, courtiers et recherche web tierce coupés." width="100%">
+  <img src="../assets/flux-clair.svg" alt="Flux sortants : Albert et ProConnect ouverts ; télémétrie coupée ; models.dev, CDN public, courtiers, recherche web tierce et notifications mobiles fermés par défaut, ouverts seulement par une variable écrite par l'exploitant." width="100%">
 </picture>
+
+Règle : rien ne sort sans une variable que l'exploitant a écrite lui-même, ou sans une décision
+d'un administrateur à l'écran quand la ligne le dit. Une variable vide compte comme absente. Le
+tableau donne, pour chaque flux connu, son état par défaut et ce qui l'ouvre ; les valeurs par
+défaut sont vérifiées par `server/tests/sovereign-defaults.test.ts` et les tests cités dans chaque
+ligne. Deux flux échappent encore à cette règle : les collègues IA à une adresse externe et les
+conversations envoyées avec une clé de modèle sans `OPENAI_BASE_URL` (voir leurs lignes et « À
+venir »).
 
 | Flux | État |
 |---|---|
-| Télémétrie vers l'éditeur d'origine (CopilotKit, via Segment et PostHog) | **Coupée dans le code.** `server/src/sovereign-defaults.ts` est chargé avant tout le reste du serveur et force la désactivation ; aucune variable d'environnement ne la rallume. |
-| Interface générative chargeant du code depuis un CDN public | **Coupée** par le profil souverain (`OPENBOT_GENERATIVE_UI=false`). |
-| Catalogue des capacités de modèles (models.dev) | **Coupé** par le profil souverain (`OPENBOT_MODEL_CAPABILITIES_URL=off`). Sans ce réglage, le serveur le lit au démarrage puis toutes les six heures ; le couper par défaut dans le code est la tâche 6. |
-| Recherche web par Parallel, Exa ou Firecrawl | **Désactivée par défaut** : aucun de ces connecteurs n'est ajouté sans décision d'un administrateur. Voir [Recherche sur le web public](../web-research.md). |
-| Appels aux modèles | Vers **Albert** (DINUM) ou vers l'instance que vous désignez. Aucun autre fournisseur n'est configuré. |
-| Identité | Vers **ProConnect** (DINUM) uniquement. |
+| Télémétrie vers l'éditeur d'origine (CopilotKit, via Segment et PostHog) | **Coupée dans le code.** `server/src/sovereign-defaults.ts` est chargé avant tout le reste du serveur et force la désactivation ; aucune variable d'environnement ne la rallume. Le service computer de l'image reçoit aussi `DO_NOT_TRACK=1`, écrit en dur dans `docker/s6/s6-rc.d/computer/run`. |
+| Interface générative chargeant du code depuis un CDN public | **Fermée par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_GENERATIVE_UI=false` quand la variable est absente ou vide. Ouverte seulement par `OPENBOT_GENERATIVE_UI=true` ; toute autre valeur (`off`, `FALSE`, une faute de frappe) la laisse fermée. Une fois ouverte, le navigateur de la personne charge alors ce que le HTML généré demande. |
+| Catalogue des capacités de modèles (models.dev) | **Fermé par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_MODEL_CAPABILITIES_URL=off` quand la variable est absente ou vide. Ouvert seulement si l'exploitant y nomme une adresse (miroir interne, ou models.dev). |
+| Recherche web par Parallel, Exa ou Firecrawl | **Fermée par défaut.** Ces entrées du catalogue ne sont offertes (écran, ajout, édition personnelle au premier démarrage) que si l'exploitant les nomme dans `OPENBOT_WEB_RESEARCH_VENDORS`. Un connecteur de ces fournisseurs déjà présent dans la base (ajouté avant cette règle, ou par une édition personnelle) reste affiché, mais ses appels et la relecture de ses outils sont refusés tant que son fournisseur n'est pas nommé. Voir [Recherche sur le web public](../web-research.md). |
+| Appels aux modèles | Vers **Albert** (DINUM) ou vers l'instance que vous désignez dans `OPENAI_BASE_URL`. Aucun autre fournisseur n'est configuré. La liste des modèles (`/models`, au démarrage puis toutes les six heures, avec la clé) et la vérification du modèle au démarrage vont au même endpoint, **et seulement s'il est écrit**. **Limite connue** : avec une clé OpenAI posée (variable ou écran) et sans `OPENAI_BASE_URL`, les conversations, les titres, le choix du destinataire et le résumé d'un appel vocal partent encore vers `api.openai.com`, l'adresse par défaut de la bibliothèque. Le profil souverain écrit toujours `OPENAI_BASE_URL` ; le refus au démarrage est « À venir ». |
+| Titres de conversation, choix du destinataire | Un appel au **modèle configuré** par conversation pour son titre, et un pour choisir le collègue IA d'un message non adressé (`ROUTER_MODEL`, ou le modèle des collègues IA derrière `OPENAI_BASE_URL`). Même endpoint, même clé que les conversations. |
+| Dictée | Vers l'endpoint écrit dans `TRANSCRIPTION_BASE_URL` (Albert dans le profil souverain). Aucune dictée sans les quatre variables `TRANSCRIPTION_*`. |
+| Identité | Vers **ProConnect** (DINUM) dans le profil souverain (`PROCONNECT_*`). Les autres fournisseurs ne sortent que si leurs variables sont posées : Microsoft Entra (`MICROSOFT_OAUTH_*`) vers `login.microsoftonline.com`, et `graph.microsoft.com` pour la photo de profil à chaque connexion (bibliothèque better-auth) ; Google (`GOOGLE_OAUTH_*`) ; Okta (`OKTA_OAUTH_*`) ; GitHub (`GITHUB_APP_*`, liaison d'un compte). |
+| Voix en direct | **Fermée par défaut** : aucune variable `VOICE_*`, aucun appel. `VOICE_PROVIDER=openai-realtime` exige l'adresse écrite dans `VOICE_BASE_URL` (le serveur refuse de démarrer sans elle ; `OPENAI_BASE_URL` ne sert pas de repli). `VOICE_PROVIDER=xai-realtime` nomme xAI (`api.x.ai`) : le serveur y demande un secret éphémère avec la clé `VOICE_API_KEY`, puis le navigateur s'y connecte lui-même avec ce secret. |
 | Conversations | **Dans la base PostgreSQL du déploiement uniquement** (`THREAD_STORE=postgres`, par défaut). Aucun appel à CopilotKit. |
 | Polices et icônes de l'interface | **Servies par le déploiement** (Archivo, Source Sans 3, icône de l'application installable) : aucun appel à Google Fonts ni à un CDN. |
 | Serveurs MCP internes (Grist, Docs) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
-| Connecteurs d'applications par courtier (Composio, Arcade) | **À désactiver** : services tiers d'éditeurs américains. Le fork les remplace par des connecteurs hébergés dans le déploiement. |
-| Réception de mails par Amazon SES | **À désactiver** : service d'Amazon Web Services. |
+| Serveurs MCP publics ajoutés par adresse | **Sur décision d'un administrateur** (écran Connecteurs) : tout serveur public en https est admis, les adresses privées et celle des identifiants du cloud refusées. Rien n'est ajouté par défaut. |
+| Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts`. |
+| Connecteurs d'applications par courtier (Composio, Arcade) | **Fermés par défaut.** Aucun client n'est construit tant que `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` n'est pas posée ; une clé vide n'ouvre rien. Services tiers d'éditeurs américains : le profil souverain les laisse vides, et le fork les remplace par des connecteurs hébergés dans le déploiement. |
+| Notifications mobiles (Expo, `exp.host`) | **Fermées par défaut.** Ouvertes seulement par `OPENBOT_EXPO_PUSH=true` avec `EXPO_PROJECT_ID` ; le titre et le début du message partent alors chez Expo. L'application mobile n'est pas livrée par Escouade. |
+| Réception de mails par Amazon SES | **Fermée par défaut.** Ouverte seulement par `OPENBOT_INBOUND_EMAIL_DOMAIN` et `OPENBOT_INBOUND_EMAIL_SNS_TOPIC_ARNS` ; service d'Amazon Web Services, à laisser vide. |
+| Messages vers Slack, Teams, SMS | **Fermés par défaut.** Slack et Teams passent par OpenTag (`OPENTAG_SHARED_SECRET`, `OPENTAG_URL`), les SMS par Twilio (`TWILIO_*`). |
+| Export du registre vers un SIEM | **Fermé par défaut.** Vers le collecteur nommé dans `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` ou `OTEL_EXPORTER_OTLP_ENDPOINT`. |
+| Collègues IA à une adresse externe | **Ouvert à toute personne connectée, sans variable.** Une personne peut créer un collègue IA dont l'agent est à une adresse https publique de son choix (`server/src/agents/endpoint.ts`) ; ses conversations y partent. `AGENT_ENDPOINT_ALLOWED_HOSTS` n'ajoute que des hôtes privés et ne ferme rien. **Écart à la règle**, antérieur à Escouade : à soumettre à une variable de l'exploitant (« À venir »). |
+| Fournisseurs d'identité SAML ou OIDC enregistrés | **Sur décision d'un administrateur** (routes `/api/auth/sso/*`, réservées aux administrateurs) : le serveur échange alors avec le fournisseur enregistré à chaque connexion par lui. Rien n'est enregistré par défaut. |
+| Navigation des collègues IA | Les navigateurs des postes sortent selon la politique réseau du déploiement (voir `docs/configuration.md`, « Flux sortants des postes »), sous les règles d'action et l'audit. |
+| CopilotKit Intelligence | Vers l'instance nommée dans `INTELLIGENCE_API_URL`, tant que son retrait n'est pas livré (voir le plan de retrait). |
 
 ## Ce qu'un collègue IA peut faire
 
@@ -68,10 +88,21 @@ base au dossier d'homologation.
   `docs/configuration.md`.
 - La liste `MCP_ALLOWED_HOSTS` : chaque hôte nommé est un serveur MCP interne que vous acceptez.
 - L'absence de variables `COMPOSIO_*`, `ARCADE_*` et `OPENBOT_INBOUND_EMAIL_*` dans l'environnement.
+- Chaque variable qui ouvre un flux du tableau ci-dessus : `OPENBOT_MODEL_CAPABILITIES_URL`,
+  `OPENBOT_GENERATIVE_UI`, `OPENBOT_WEB_RESEARCH_VENDORS`, `OPENBOT_EXPO_PUSH`, `VOICE_*`.
+- `OPENAI_BASE_URL` est écrite dès qu'une clé de modèle est posée : sans elle, la liste des modèles
+  n'est plus demandée à `api.openai.com`, mais les conversations y partiraient.
+- Les connecteurs déjà présents (**Administration → Connecteurs**) : un connecteur de recherche web
+  dont le fournisseur n'est pas nommé est inerte ; le retirer s'il n'est pas voulu.
+- Les collègues IA dont l'agent est à une adresse externe, et les fournisseurs d'identité SAML ou
+  OIDC enregistrés.
 
 ## À venir
 
-- Désactivation par défaut des courtiers de connecteurs et de la réception par Amazon SES.
+- Refus au démarrage d'une clé de modèle posée sans `OPENAI_BASE_URL` : aujourd'hui la liste des
+  modèles n'est plus demandée à OpenAI, mais les conversations y partiraient.
+- Collègues IA à une adresse externe : fermés par défaut, ouverts par une variable de l'exploitant
+  qui nomme les hôtes admis.
 - Connecteur de messagerie hébergé dans le déploiement (IMAP/SMTP, Exchange), envoi soumis à
   validation, refus de tout destinataire extérieur à l'organisation.
 - Dossier d'homologation type, réseau fermé par défaut.

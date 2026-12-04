@@ -44,10 +44,11 @@ import {
 } from "../app-access";
 import type { BrokerApp, BrokerConnection } from "../broker";
 import {
-  CATALOGUE,
   type CatalogueEntry,
   catalogueEntry,
+  catalogueOffered,
   classifyTool,
+  offeredCatalogue,
 } from "../catalogue";
 import type { StoreContext } from "./context";
 import { iso } from "./model";
@@ -350,7 +351,8 @@ export function appAccessMethods(context: StoreContext) {
     listed: BrokerApp[] | null | undefined,
   ): Promise<AppCandidate | null> {
     const entry = catalogueEntry(key);
-    if (entry)
+    // Escouade : une entrée fermée (`catalogueOffered`) n'est pas une app qu'on peut demander.
+    if (entry && catalogueOffered(entry))
       return absent({
         key: entry.key,
         title: entry.title,
@@ -424,7 +426,7 @@ export function appAccessMethods(context: StoreContext) {
         if (candidate.toolkit === wanted) return candidate;
 
     const keyed = catalogueEntry(lower);
-    if (keyed)
+    if (keyed && catalogueOffered(keyed))
       return byRow.get(keyed.key) ?? absentFor(keyed.key, undefined, null);
 
     const titled = enabled.filter(
@@ -435,7 +437,9 @@ export function appAccessMethods(context: StoreContext) {
     );
     if (held ?? titled[0]) return held ?? titled[0] ?? null;
 
-    const entry = CATALOGUE.find((item) => item.title.toLowerCase() === lower);
+    const entry = offeredCatalogue().find(
+      (item) => item.title.toLowerCase() === lower,
+    );
     if (entry) return absentFor(entry.key, undefined, null);
 
     const listed = await readDirectory(directory);

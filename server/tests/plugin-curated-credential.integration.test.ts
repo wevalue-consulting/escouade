@@ -5,7 +5,11 @@ import { createAuditStore } from "../src/audit";
 import { encryptSecret } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { credentials, mcpServers, mcpTools } from "../src/db/schema";
-import { CATALOGUE, serverCredentialKind } from "../src/plugins/catalogue";
+import {
+  CATALOGUE,
+  serverCredentialKind,
+  WEB_RESEARCH_VENDORS,
+} from "../src/plugins/catalogue";
 import {
   CustomServerRefusedError,
   createPluginStore,
@@ -227,25 +231,25 @@ describe("a curated server may only be pointed at its own kind of credential", (
 describe("every curated entry is asked which credential it takes", () => {
   test("the catalogue's own entries decide it, whatever they are", async () => {
     expect(CATALOGUE.length).toBeGreaterThan(0);
+    // Escouade : la recherche web est fermée par défaut ; elle est ouverte ici pour que chaque
+    // entrée soit jugée sur sa clé, et non refusée avant d'y arriver.
+    const before = process.env.OPENBOT_WEB_RESEARCH_VENDORS;
+    process.env.OPENBOT_WEB_RESEARCH_VENDORS = WEB_RESEARCH_VENDORS.join(",");
+    try {
+      await everyEntryAsked();
+    } finally {
+      if (before === undefined) delete process.env.OPENBOT_WEB_RESEARCH_VENDORS;
+      else process.env.OPENBOT_WEB_RESEARCH_VENDORS = before;
+    }
+  });
+});
 
-    for (const entry of CATALOGUE) {
-      const kind = serverCredentialKind(entry);
+async function everyEntryAsked() {
+  for (const entry of CATALOGUE) {
+    const kind = serverCredentialKind(entry);
 
-      if (kind === null) {
-        // Takes none from the caller, so any id is refused, including one of the right kind.
-        await expect(
-          store.addServer({
-            key: entry.key,
-            credentialId: deploymentCredentialId,
-            by: "admin@example.com",
-          }),
-        ).rejects.toBeInstanceOf(CustomServerRefusedError);
-        continue;
-      }
-
-      // A shared-token entry takes the deployment's token for that server and nothing else. The
-      // fixture credential belongs to a different server, so it is refused on ownership, which is
-      // the branch a wrong pointer would take.
+    if (kind === null) {
+      // Takes none from the caller, so any id is refused, including one of the right kind.
       await expect(
         store.addServer({
           key: entry.key,
@@ -253,9 +257,21 @@ describe("every curated entry is asked which credential it takes", () => {
           by: "admin@example.com",
         }),
       ).rejects.toBeInstanceOf(CustomServerRefusedError);
+      continue;
     }
-  });
-});
+
+    // A shared-token entry takes the deployment's token for that server and nothing else. The
+    // fixture credential belongs to a different server, so it is refused on ownership, which is
+    // the branch a wrong pointer would take.
+    await expect(
+      store.addServer({
+        key: entry.key,
+        credentialId: deploymentCredentialId,
+        by: "admin@example.com",
+      }),
+    ).rejects.toBeInstanceOf(CustomServerRefusedError);
+  }
+}
 
 afterAll(async () => {
   await database.$client.close();

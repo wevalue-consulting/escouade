@@ -66,7 +66,27 @@ describe("what the provider's answer means", () => {
   });
 });
 
+/**
+ * OpenAI en direct, écrit en toutes lettres. Escouade ne demande rien à api.openai.com tant que
+ * `OPENAI_BASE_URL` ne le nomme pas.
+ */
+const OPENAI_DIRECT = { OPENAI_BASE_URL: "https://api.openai.com/v1" };
+
 describe("asking at boot", () => {
+  test("Escouade : sans OPENAI_BASE_URL, rien n'est demandé à OpenAI, même avec une clé", async () => {
+    const { fetcher, calls } = fakeFetch(200);
+    const outcome = await reportModelAvailability({
+      provider: "openai",
+      model: "gpt-x",
+      apiKey: async () => KEY,
+      environment: {},
+      fetch: fetcher,
+      log: () => {},
+    });
+    expect(outcome).toEqual({ kind: "skipped" });
+    expect(calls).toHaveLength(0);
+  });
+
   test("asks OpenAI for the one model, with the key as a bearer token, and logs nothing when it is there", async () => {
     const { fetcher, calls } = fakeFetch(200);
     const lines: string[] = [];
@@ -74,7 +94,7 @@ describe("asking at boot", () => {
       provider: "openai",
       model: "gpt-5.6-terra",
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
       log: (line) => lines.push(line),
     });
@@ -110,7 +130,7 @@ describe("asking at boot", () => {
       provider: "openai",
       model: "gpt-5.6-terra",
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
       log: (line) => lines.push(line),
     });
@@ -181,7 +201,7 @@ describe("asking at boot", () => {
       provider: "openai",
       model: "gpt-x",
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: (async () => {
         throw new Error("getaddrinfo ENOTFOUND api.openai.com");
       }) as unknown as typeof fetch,

@@ -595,6 +595,11 @@ const REFUSALS: Record<
     layer: null,
     summary: "What it would have sent held a password or a key.",
   },
+  // Escouade : un connecteur dont le fournisseur n'est pas ouvert (OPENBOT_WEB_RESEARCH_VENDORS).
+  vendor_closed: {
+    layer: null,
+    summary: "This deployment hasn't opened the app's vendor.",
+  },
   private_share_pending: {
     layer: null,
     summary:
