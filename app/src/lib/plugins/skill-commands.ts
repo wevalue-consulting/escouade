@@ -8,7 +8,9 @@ import {
 } from "@/lib/plugins/queries";
 
 /** One granted skill as a `/` menu command. */
-function toCommand(skill: GrantedPlugins["skills"][number]): CommandOption {
+function toCommand(
+  skill: Pick<GrantedPlugins["skills"][number], "slug" | "title" | "summary">,
+): CommandOption {
   return {
     id: skill.slug,
     // Its name, not its command: the menu and the chip read as what the skill is called.
@@ -30,12 +32,27 @@ function toCommand(skill: GrantedPlugins["skills"][number]): CommandOption {
 }
 
 /**
+ * Escouade : ce que le `/` de ce collègue IA propose. Ses compétences, puis les compétences apprises
+ * de la personne qui lit (#61), que le serveur lui livre dans ses propres conversations avec ce
+ * collègue. À commande égale, celle du collègue passe d'abord, comme sur le serveur
+ * (`apprentissage/livraison.ts`, `fusionnerCompetences`).
+ */
+function commandsOf(data: GrantedPlugins | undefined) {
+  const held = data?.skills ?? [];
+  const taken = new Set(held.map((skill) => skill.slug));
+  return [
+    ...held,
+    ...(data?.apprises ?? []).filter((skill) => !taken.has(skill.slug)),
+  ];
+}
+
+/**
  * Granted skills as `/` menu commands. Each one inserts a chip, not composer text.
  */
 export function useSkillCommands(agentId: string): CommandOption[] {
   const { data } = useQuery(agentPluginsQueryOptions(agentId));
 
-  return useMemo(() => (data?.skills ?? []).map(toCommand), [data]);
+  return useMemo(() => commandsOf(data).map(toCommand), [data]);
 }
 
 /**
@@ -62,7 +79,7 @@ export function useAnyBotSkillCommands(agentIds: readonly string[]): {
       results.forEach((result, index) => {
         const agentId = ids[index];
         if (!agentId) return;
-        for (const skill of result.data?.skills ?? []) {
+        for (const skill of commandsOf(result.data)) {
           if (!commands.has(skill.slug))
             commands.set(skill.slug, toCommand(skill));
           bots.set(skill.slug, [...(bots.get(skill.slug) ?? []), agentId]);

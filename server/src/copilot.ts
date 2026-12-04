@@ -75,6 +75,7 @@ import {
   withToolSearch,
 } from "./agents/tool-search";
 import { sayingWhenUnreachable } from "./agents/unreachable";
+import { fusionnerCompetences } from "./apprentissage/livraison";
 import {
   type DecisionWaits,
   watchDecisionWaits,
@@ -989,6 +990,12 @@ export async function buildAgents(
   ),
   /** The apps each Bot holds, as they stand for the person asking. Absent says nothing about apps. */
   loadApps?: LoadAppsForBot,
+  /**
+   * Escouade : les compétences apprises de la personne qui lance ce run (#61). Dernier, pour la
+   * raison positionnelle que donne `loadInstructions`. Absent : aucune, ce qui est la réponse pour
+   * tout run qui n'est pas celui de la personne (`estUnRunDeLaPersonne`, `agent-resolver.ts`).
+   */
+  loadPersonalSkills?: LoadPersonalSkills,
 ): Promise<Record<string, AbstractAgent>> {
   let vendors: readonly string[] = [];
   try {
@@ -1025,6 +1032,29 @@ export async function buildAgents(
       });
     }
   }
+  /*
+   * Escouade : les compétences apprises de la personne, lues une fois par construction comme ses
+   * consignes, et pour les collègues IA intégrés seulement. Un collègue sur un agent externe compose
+   * son prompt à une adresse que l'instance ne fait pas tourner : le texte, tiré des conversations de
+   * la personne, y partirait (`docs/souverainete/apprentissage.md`, section 8). Une lecture qui
+   * échoue coûte le choix par `/` de ces compétences, jamais le run.
+   */
+  let apprises: readonly SelectableSkill[] = [];
+  if (loadPersonalSkills && agents.some((agent) => agent.type === "built_in")) {
+    try {
+      apprises = await loadPersonalSkills();
+    } catch {
+      // Jamais la valeur levée : une erreur de base peut porter le texte des compétences.
+      console.error({
+        error: "personal_skill_read_failed",
+        context: {
+          operation: "loadPersonalSkills",
+          agentCount: agents.length,
+        },
+        timestamp: new Date().toISOString(),
+      });
+    }
+  }
   return Object.fromEntries(
     await Promise.all(
       agents.map(async (agent) => {
@@ -1049,6 +1079,7 @@ export async function buildAgents(
           pickedModel,
           botNames,
           loadApps,
+          agent.type === "built_in" ? apprises : [],
         );
         if (loadPersonalMemory)
           built.use(new PersonalMemoryMiddleware(agent.id, loadPersonalMemory));
@@ -1066,6 +1097,13 @@ export async function buildAgents(
  * serve everybody the first person's preferences. Null means they have written none.
  */
 export type LoadInstructions = () => Promise<string | null>;
+
+/**
+ * Escouade : les compétences apprises de la personne à qui ce run appartient (#61), pour ses
+ * propres runs. Une fermeture liée à une personne, comme {@link LoadInstructions}. Elles ne servent
+ * qu'au choix par `/` et ne déclarent aucun outil : elles n'ajoutent aucune capacité.
+ */
+export type LoadPersonalSkills = () => Promise<readonly SelectableSkill[]>;
 
 /**
  * The bytes behind one stored attachment, fetched when a turn turns out to refer to it.
@@ -1337,6 +1375,8 @@ async function buildAgent(
   botNames: ReadonlyMap<string, string> = new Map(),
   /** The apps this Bot holds, as they stand for the person asking. See {@link buildAgents}. */
   loadApps?: LoadAppsForBot,
+  /** Escouade : les compétences apprises de la personne, déjà lues. See {@link buildAgents}. */
+  apprises: readonly SelectableSkill[] = [],
 ): Promise<AbstractAgent> {
   if (agent.type === "unavailable") {
     return new UnavailableAgent(agent);
@@ -1391,10 +1431,16 @@ async function buildAgent(
   /*
    * The skill this run's message picked, among the ones this Bot holds, as the Bot is told it. Read
    * from the same grants narrowing reads, fresh per request. See `picked-skill.ts`.
+   *
+   * Escouade : et parmi les compétences apprises de la personne (#61), après celles du collègue IA.
+   * Pour ce choix seulement : elles restent hors de `skills`, que la sélection des outils envoie au
+   * modèle et dont elle inscrit le choix au registre d'audit, que lisent les admins. Une compétence
+   * apprise ne déclare aucun outil : elle n'a rien à y faire.
    */
+  const choisissables = fusionnerCompetences(skills, apprises);
   const pickedSkillFor = (input: RunAgentInput) =>
-    pickedSkillGuidance(input, skills);
-  const holdsInstructions = skills.some((skill) => skill.instructions);
+    pickedSkillGuidance(input, choisissables);
+  const holdsInstructions = choisissables.some((skill) => skill.instructions);
   const narrowing =
     selection &&
     skills.some((skill) => skill.tools.length > 0) &&
@@ -2675,6 +2721,8 @@ export async function resolveRuntimeAgents(
   pickedModel?: PickedModel,
   /** Appended last for the positional reason `loadInstructions` gives. See {@link buildAgents}. */
   loadApps?: LoadAppsForBot,
+  /** Escouade : après `loadApps`, pour la même raison. See {@link buildAgents}. */
+  loadPersonalSkills?: LoadPersonalSkills,
 ): Promise<Record<string, AbstractAgent>> {
   const all = await loadAgents();
   if (all.length === 0) {
@@ -2720,6 +2768,7 @@ export async function resolveRuntimeAgents(
     // of theirs.
     new Map(all.map((agent) => [agent.id, agent.name])),
     loadApps,
+    loadPersonalSkills,
   );
 }
 

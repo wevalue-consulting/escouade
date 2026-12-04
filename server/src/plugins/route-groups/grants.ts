@@ -77,6 +77,7 @@ export function mountGrantRoutes({
   composio,
   actorEmail,
   skillActor,
+  apprises: competencesApprises,
 }: PluginRouteContext) {
   /**
    * Grant and revoke, for both kinds, through one pair of endpoints.
@@ -632,7 +633,16 @@ export function mountGrantRoutes({
     if (!(await canUseBot(context.var.actor, agentId))) {
       return context.json({ error: "There is no such Bot." }, 404);
     }
-    return context.json(await store.listForAgent(agentId));
+    const held = await store.listForAgent(agentId);
+    /*
+     * Escouade : les compétences apprises de la personne qui lit, pour son menu `/` (#61). À part de
+     * `skills`, qui dit ce que le collègue IA tient et que lisent aussi sa page, ses réglages et un
+     * admin : elles ne sont qu'à elle, et lui servent avec ce collègue dans ses propres runs. Lues
+     * pour l'identité de la session, jamais pour le propriétaire du collègue.
+     */
+    const apprises =
+      (await competencesApprises?.(context.var.actor.id, agentId)) ?? [];
+    return context.json(apprises.length > 0 ? { ...held, apprises } : held);
   });
 
   /**

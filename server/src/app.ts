@@ -28,6 +28,10 @@ import {
 import type { BotAccessCheck } from "./agents/profile-policy";
 import type { AgentProfileStore } from "./agents/profile-store";
 import { createAgentRoutes } from "./agents/routes";
+import type { ApprentissageConfig } from "./apprentissage/config";
+import type { CompetenceDuMenu } from "./apprentissage/livraison";
+import { apprentissageRoutes } from "./apprentissage/routes";
+import type { ApprentissageStore } from "./apprentissage/store";
 import { createReviewerGuidanceRoutes } from "./approvals/reviewer-guidance";
 import { createApprovalRoutes } from "./approvals/routes";
 import { createApprovalRuleDraftRoutes } from "./approvals/rule-translate";
@@ -440,6 +444,20 @@ export function createApp(
   coworker?: {
     productTelemetry?: ProductTelemetry;
     approvals?: ApprovalService;
+    /**
+     * Escouade : l'apprentissage par personne (#61). Ses routes sous `/api/apprentissage`, et ce que
+     * le menu `/` d'un collègue IA ajoute pour la personne qui demande (`GET /api/plugins/for/:id`,
+     * champ `apprises`). Absent, rien n'est monté et les sections des pages Compétences restent
+     * masquées.
+     */
+    apprentissage?: {
+      magasin: ApprentissageStore;
+      config: ApprentissageConfig;
+      menu: (
+        personneId: string,
+        agentId: string,
+      ) => Promise<CompetenceDuMenu[]>;
+    };
     /** The Recorder extension's routes and guards (recorder/wiring.ts). Absent, nothing about it is mounted. */
     recorder?: RecorderExtensionDeps;
     /** A person's own OpenBot browser, with the Recorder in it already connected (browser/routes.ts). Absent, nothing
@@ -783,6 +801,17 @@ export function createApp(
   app.route("/api/admin/enterprise", createEnterpriseAdminRoutes(requireUser));
   app.route("/api/admin/proactive", createProactiveAdminRoutes(requireUser));
   app.route("/api/admin/consommation", routesConsommation(requireUser));
+  // Escouade : l'apprentissage par personne (#61). Pas de partage dans l'édition personnelle.
+  if (coworker?.apprentissage)
+    app.route(
+      "/api/apprentissage",
+      apprentissageRoutes({
+        requireUser,
+        magasin: coworker.apprentissage.magasin,
+        config: coworker.apprentissage.config,
+        partage: config.edition !== "personal",
+      }),
+    );
   app.on(["PUT", "PATCH", "DELETE"], "/api/auth/scim/*", (context) =>
     auth
       ? auth.handler(context.req.raw)
@@ -2056,6 +2085,7 @@ export function createApp(
         },
         composio,
         coworker?.shared,
+        coworker?.apprentissage?.menu,
       ),
     );
   }

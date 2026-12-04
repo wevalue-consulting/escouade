@@ -97,6 +97,13 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   n'a que depuis sa version 139 (#110). Firefox ne l'a que depuis sa version 160 : de la 121 à la
   159, pas de dictée du navigateur. **Exploitants** : vérifier les navigateurs des postes avant la
   mise à jour.
+- **Apprentissage** (#61) : branché. Chaque personne l'active pour elle-même dans Capacités >
+  Compétences (coupé par défaut) ; ses conversations privées terminées partent au modèle par défaut,
+  et nulle part ailleurs, au plus 5 analyses par personne et 50 par instance et par jour. Une
+  compétence acceptée sert dans ses propres conversations, avec les collègues IA que l'instance fait
+  tourner, et s'ajoute à son menu `/`. Le partage passe par la validation d'un administrateur ; il
+  n'existe pas dans l'édition personnelle. Ces analyses ne comptent pas dans le budget de jetons par
+  personne. `APPRENTISSAGE=coupe` l'éteint pour toute l'instance.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

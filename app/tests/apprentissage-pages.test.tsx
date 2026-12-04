@@ -124,7 +124,7 @@ test("instance coupée : rien ne s'affiche chez la personne", async () => {
   expect(page.queryByRole("switch")).toBeNull();
 });
 
-test("routes absentes, avant le câblage (#61) : rien ne s'affiche, chez la personne comme chez l'administrateur", async () => {
+test("routes absentes (serveur sans câblage, ou plus ancien) : rien ne s'affiche, chez la personne comme chez l'administrateur", async () => {
   statuts["GET /api/apprentissage/reglage"] = 404;
   reponses["GET /api/apprentissage/reglage"] = { error: "Not Found" };
   for (const Component of [ApprentissagePersonne, ApprentissageAdmin]) {

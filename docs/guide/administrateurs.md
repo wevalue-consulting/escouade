@@ -233,7 +233,8 @@ ne peut pas tenir ne vaut rien.
 d'une nouvelle conversation, le résumé lu à voix haute, le choix du collègue IA qui répond (routeur),
 la relecture automatique des validations et le choix des outils proposés. Ce sont des appels courts,
 qui ne comptent pas dans le budget et n'apparaissent pas à l'écran. Les analyses de l'apprentissage
-ont leur propre compteur (voir « Apprentissage automatique »).
+n'y comptent pas non plus : elles ont leurs propres plafonds et leur propre compteur (voir
+« Apprentissage automatique »).
 
 ## Brancher Mistral en direct
 
@@ -661,13 +662,14 @@ bon dossier, ou posez `COMPUTER_SEPARATE_WORKSPACES=off` le temps de le faire.
 
 ## Apprentissage automatique
 
-**À venir.** Le serveur, la migration et les pages sont en place, mais rien n'est encore branché
-([#61](https://github.com/wevalue-consulting/escouade/issues/61), après le retrait d'Intelligence) :
-aucune analyse ne tourne, les routes `/api/apprentissage` ne répondent pas, les sections restent
-masquées, et les variables ci-dessous n'ont pas encore d'effet. Une fois branché, chaque personne
-active l'apprentissage pour elle-même, dans **Capacités > Compétences** (désactivé par défaut). Le modèle par défaut de l'instance relit alors ses
-conversations privées terminées et lui propose des compétences, qu'elle accepte ou refuse. Rien
-n'est partagé sans sa demande et votre validation. Conception et garanties :
+**Disponible**, désactivé par défaut pour chaque personne
+([#61](https://github.com/wevalue-consulting/escouade/issues/61)). Chaque personne active
+l'apprentissage pour elle-même, dans **Capacités > Compétences**. Le modèle par défaut de l'instance
+relit alors ses conversations privées terminées et lui propose des compétences, qu'elle accepte ou
+refuse. Une compétence acceptée lui sert avec les collègues IA que l'instance fait tourner, dans ses
+propres conversations, quand elle la choisit avec `/` ; un collègue IA à une adresse externe ne la
+reçoit pas. Rien n'est partagé sans sa demande et votre validation. Dans l'édition personnelle, il
+n'y a pas de partage. Conception et garanties :
 [`apprentissage.md`](../souverainete/apprentissage.md).
 
 Variables, toutes facultatives :
@@ -686,9 +688,25 @@ Une valeur illisible garde le défaut, et le serveur le signale au démarrage.
 **Coût.** Une analyse est un appel au modèle par défaut : environ 8 000 jetons en entrée, sans cache,
 et 500 en sortie. Aux tarifs mesurés au banc du 4 décembre 2026 pour Mistral Large, cela fait environ
 0,007 $ par analyse, et au plus 0,40 $ par jour au plafond de 50. Cette dépense passe par la même clé
-que les conversations : réglez le plafond de l'instance en conséquence. **Administration >
-Compétences**, section **Apprentissage automatique**, affiche les totaux du jour et du mois, sans
-détail par personne. Si une seule personne a activé l'apprentissage, ces totaux sont les siens.
+que les conversations : réglez le plafond de l'instance en conséquence. Elle ne passe ni par le
+budget de jetons par personne (`BOT_DAILY_TOKEN_BUDGET`) ni par l'écran de consommation des collègues
+IA : ses plafonds la bornent. **Administration > Compétences**, section **Apprentissage
+automatique**, affiche les totaux du jour et du mois, sans détail par personne. Si une seule personne
+a activé l'apprentissage, ces totaux sont les siens.
+
+Chaque réplica du serveur fait un balayage toutes les cinq minutes. Sans conversation à analyser, un
+balayage ne fait aucun appel au modèle et ne lit pas la clé : six requêtes à la base environ. Avec un
+forfait (Claude ou ChatGPT) comme modèle de l'instance, rien n'est analysé.
+
+**Limites connues.**
+- Une conversation trop courte pour une analyse compte dans les plafonds du jour, sans appel au
+  modèle.
+- Supprimer une conversation efface ses analyses : elles ne comptent plus dans les plafonds du jour.
+- Un appel refusé par le fournisseur est retenté deux fois, dix minutes plus tard, et seul le dernier
+  échec est noté : une analyse peut coûter jusqu'à trois appels. Un appel coupé par son délai, que le
+  fournisseur a pu facturer, est noté et n'est jamais retenté.
+- Une personne qui coupe son interrupteur garde les compétences qu'elle a déjà acceptées : elle les
+  supprime dans **Capacités > Compétences**.
 
 **Valider un partage.** **Administration > Compétences**, section **Demandes de partage**. Vous voyez
 le texte figé de la demande, les passages relevés par la relecture, qui la fait et quand, mais jamais

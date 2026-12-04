@@ -1,5 +1,6 @@
 import type { AbstractAgent, MiddlewareFunction } from "@ag-ui/client";
 import type { ComputerGuidance } from "@openbot/shared/bot-prompt";
+import { estUnRunDeLaPersonne } from "../apprentissage/livraison";
 import type { AuditInitiator } from "../audit";
 import type { AgentFetch, StallGuard } from "../channels/stall-guard";
 import {
@@ -9,6 +10,7 @@ import {
   type LoadAttachment,
   type LoadInstructions,
   type LoadAppsForBot,
+  type LoadPersonalSkills,
   type LoadToolsForBot,
   type MarkAttachmentsSent,
   onOpenBotRunner,
@@ -106,6 +108,12 @@ export type ActorAgentResolverDependencies = {
     actorId: string,
     initiator?: AuditInitiator,
   ) => RecordToolLimitRefusal;
+  /**
+   * Escouade : les compétences apprises d'une personne (#61). Demandé seulement pour un run de cette
+   * personne ({@link estUnRunDeLaPersonne}) : jamais un relais, une tâche programmée, un objectif, un
+   * sous-agent ni un run du serveur.
+   */
+  loadPersonalSkillsForActor?: (actorId: string) => LoadPersonalSkills;
 };
 
 /**
@@ -165,6 +173,9 @@ export function createActorAgentResolver(
       context?.holdsTools,
       deps.pickedModelForActor?.(actor.id, context?.initiator),
       deps.loadAppsForActor?.(actor.id),
+      estUnRunDeLaPersonne(context)
+        ? deps.loadPersonalSkillsForActor?.(actor.id)
+        : undefined,
     ).then((agents) => {
       const loadName = deps.loadNameForActor;
       if (loadName) {
