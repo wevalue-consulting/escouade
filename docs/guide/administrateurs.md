@@ -676,7 +676,7 @@ Variables, toutes facultatives :
 
 | Variable | Défaut | Effet |
 |---|---|---|
-| `APPRENTISSAGE` | `actif` | `coupe` arrête toute analyse et retire la section des pages des personnes. |
+| `APPRENTISSAGE` | `actif` | `coupe` arrête toute analyse et retire la section des pages des personnes. Les compétences déjà acceptées restent servies. |
 | `APPRENTISSAGE_INACTIVITE_MINUTES` | 240 | Une conversation est terminée après ce délai sans message. |
 | `APPRENTISSAGE_ANALYSES_PAR_PERSONNE` | 5 | Analyses par personne et par jour, heure de Paris. `0` arrête tout. |
 | `APPRENTISSAGE_ANALYSES_PAR_INSTANCE` | 50 | Analyses par jour pour toute l'instance. |
@@ -695,7 +695,9 @@ automatique**, affiche les totaux du jour et du mois, sans détail par personne.
 a activé l'apprentissage, ces totaux sont les siens.
 
 Chaque réplica du serveur fait un balayage toutes les cinq minutes. Sans conversation à analyser, un
-balayage ne fait aucun appel au modèle et ne lit pas la clé : six requêtes à la base environ. Avec un
+balayage ne fait aucun appel au modèle et ne lit pas la clé : six requêtes à la base environ. La
+recherche des conversations prêtes parcourt celles des personnes qui ont activé l'apprentissage,
+depuis leur activation : son temps grandit avec cet historique. Avec un
 forfait (Claude ou ChatGPT) comme modèle de l'instance, rien n'est analysé.
 
 **Limites connues.**
@@ -704,7 +706,9 @@ forfait (Claude ou ChatGPT) comme modèle de l'instance, rien n'est analysé.
 - Supprimer une conversation efface ses analyses : elles ne comptent plus dans les plafonds du jour.
 - Un appel refusé par le fournisseur est retenté deux fois, dix minutes plus tard, et seul le dernier
   échec est noté : une analyse peut coûter jusqu'à trois appels. Un appel coupé par son délai, que le
-  fournisseur a pu facturer, est noté et n'est jamais retenté.
+  fournisseur a pu facturer, est noté et n'est jamais retenté. Un serveur arrêté pendant un appel
+  laisse l'analyse reprise par un autre balayage : cet appel-là peut être payé deux fois, dans la
+  même limite de trois.
 - Une personne qui coupe son interrupteur garde les compétences qu'elle a déjà acceptées : elle les
   supprime dans **Capacités > Compétences**.
 

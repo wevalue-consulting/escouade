@@ -103,7 +103,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   compétence acceptée sert dans ses propres conversations, avec les collègues IA que l'instance fait
   tourner, et s'ajoute à son menu `/`. Le partage passe par la validation d'un administrateur ; il
   n'existe pas dans l'édition personnelle. Ces analyses ne comptent pas dans le budget de jetons par
-  personne. `APPRENTISSAGE=coupe` l'éteint pour toute l'instance.
+  personne. `APPRENTISSAGE=coupe` arrête toute analyse pour l'instance ; les compétences déjà
+  acceptées restent servies.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

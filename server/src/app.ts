@@ -29,7 +29,10 @@ import type { BotAccessCheck } from "./agents/profile-policy";
 import type { AgentProfileStore } from "./agents/profile-store";
 import { createAgentRoutes } from "./agents/routes";
 import type { ApprentissageConfig } from "./apprentissage/config";
-import type { CompetenceDuMenu } from "./apprentissage/livraison";
+import {
+  type CompetenceDuMenu,
+  commandesPourLeRoutage,
+} from "./apprentissage/livraison";
 import { apprentissageRoutes } from "./apprentissage/routes";
 import type { ApprentissageStore } from "./apprentissage/store";
 import { createReviewerGuidanceRoutes } from "./approvals/reviewer-guidance";
@@ -1730,11 +1733,15 @@ export function createApp(
             store: agentProfileStore,
             router: intentRouter,
             auditStore,
+            // Escouade : et les compétences apprises de la personne qui écrit (#61).
             skillsFor: pluginStore
-              ? async (agentId) =>
-                  (await pluginStore.listForAgent(agentId)).skills.map(
-                    (skill) => skill.slug,
-                  )
+              ? commandesPourLeRoutage(
+                  async (agentId) =>
+                    (await pluginStore.listForAgent(agentId)).skills.map(
+                      (skill) => skill.slug,
+                    ),
+                  coworker?.apprentissage?.menu,
+                )
               : undefined,
             /*
              * Which vendors each coworker holds tools for, so the router weighs what a coworker can

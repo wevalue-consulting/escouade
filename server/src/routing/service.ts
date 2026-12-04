@@ -78,7 +78,11 @@ export type CreateCoworkerRoutingServiceOptions = {
   router: IntentRouter;
   auditStore?: AuditStore;
   reachableSystems?: (agentId: string) => Promise<readonly string[]>;
-  skillsFor?: (agentId: string) => Promise<readonly string[]>;
+  /**
+   * The skill commands a Bot accepts for the person writing. Escouade: with the person's id, for the
+   * learned skills she alone may pick on a built-in Bot (#61, `apprentissage/livraison.ts`).
+   */
+  skillsFor?: (agentId: string, actorId: string) => Promise<readonly string[]>;
 };
 
 /** Normalize people-facing names before matching, without making matching fuzzy. */
@@ -416,7 +420,8 @@ export function createCoworkerRoutingService(
     if (required.length > 0) {
       const eligible = await Promise.all(
         roster.map(async (profile) => {
-          const held = (await options.skillsFor?.(profile.id)) ?? [];
+          const held =
+            (await options.skillsFor?.(profile.id, input.actor.id)) ?? [];
           return required.every((slug) => held.includes(slug));
         }),
       );

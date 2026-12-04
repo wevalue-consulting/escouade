@@ -11,13 +11,18 @@ import {
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import type { AgentProfileStore } from "../src/agents/profile-store";
+import type { AgentProfile } from "../src/agents/profile-types";
 import {
   APPRENTISSAGE_KIND,
   offrirConversations,
 } from "../src/apprentissage/analyse";
 import { cablerApprentissage } from "../src/apprentissage/cablage";
 import { type ApprentissageConfig, DEFAUTS } from "../src/apprentissage/config";
-import { menuDesCompetencesApprises } from "../src/apprentissage/livraison";
+import {
+  commandesPourLeRoutage,
+  menuDesCompetencesApprises,
+} from "../src/apprentissage/livraison";
 import { apprentissageRoutes } from "../src/apprentissage/routes";
 import { createAuditStore } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
@@ -39,6 +44,8 @@ import {
 } from "../src/db/schema";
 import { createPluginRoutes } from "../src/plugins/routes";
 import { createPluginStore } from "../src/plugins/store";
+import type { IntentRouter } from "../src/routing/classify";
+import { createCoworkerRoutingService } from "../src/routing/service";
 import { createWorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
@@ -608,6 +615,73 @@ describe("le menu `/` : les compétences apprises de la personne qui lit", () =>
       await pluginRoutesPour(P).request(`/for/${externe}`)
     ).text();
     expect(texte).not.toContain(commande);
+  });
+
+  /**
+   * L'accueil route un message sans `@` vers un collègue IA qui accepte toutes les commandes choisies
+   * (`/api/route`, `skillSlugs`). Une compétence apprise choisie dans le menu `/` de l'accueil doit y
+   * trouver les collègues qui la reçoivent : ceux du menu, pour la personne qui écrit.
+   */
+  function routagePour(annuaire: string[]) {
+    const profil = (id: string) =>
+      ({
+        id,
+        name: id,
+        roleDescription: id,
+        visibility: "public",
+        deletedAt: null,
+        ownerUserId: ADMIN,
+      }) as AgentProfile;
+    const candidats: string[][] = [];
+    const service = createCoworkerRoutingService({
+      store: {
+        list: async () => annuaire.map(profil),
+      } as unknown as AgentProfileStore,
+      router: {
+        route: async (
+          _texte: string,
+          liste: { id: string; name: string }[],
+        ) => {
+          candidats.push(liste.map((candidat) => candidat.id));
+          return {
+            agentId: liste[0]?.id ?? "",
+            name: liste[0]?.name ?? "",
+            reason: "le premier",
+            fallback: false,
+            undecided: null,
+          };
+        },
+      } as unknown as IntentRouter,
+      skillsFor: commandesPourLeRoutage(
+        async (agentId) =>
+          (await pluginStore.listForAgent(agentId)).skills.map((s) => s.slug),
+        menuDesCompetencesApprises(database, cabler().magasin),
+      ),
+    });
+    const router = (qui: string) =>
+      service.route({
+        actor: { id: qui, email: email(qui), role: "user" },
+        text: "Prépare l'atelier de jeudi",
+        skillSlugs: [commande],
+      });
+    return { router, candidats };
+  }
+
+  test("l'accueil route la compétence apprise de P vers les collègues IA intégrés, et seulement pour P", async () => {
+    const { router, candidats } = routagePour([integre, externe]);
+    expect(await router(P)).toMatchObject({
+      kind: "selected",
+      agentId: integre,
+    });
+    // Le collègue externe n'est pas candidat : son run ne la recevrait pas.
+    expect(candidats).toEqual([[integre]]);
+    expect(await router(Q)).toEqual({ kind: "none" });
+    expect(candidats).toHaveLength(1);
+  });
+
+  test("l'accueil, avec le seul collègue IA externe : personne pour la compétence apprise", async () => {
+    const { router } = routagePour([externe]);
+    expect(await router(P)).toEqual({ kind: "none" });
   });
 });
 

@@ -386,8 +386,11 @@ collègues de l'instance. Deux options :
   points d'accroche :
   - **serveur** : à côté de `loadInstructions` (lu une fois par personne et par construction des
     Bots), un `loadPersonalSkills` ajoute ses compétences apprises à `skills` dans `buildAgent`
-    (`copilot.ts`). Le câblage se fait dans `index.ts` ;
-  - **menu `/`** : la réponse des compétences d'un Bot pour la personne qui demande les ajoute aussi.
+    (`copilot.ts`). Le câblage se fait dans `index.ts`. *Fait autrement dans #61 : elles restent à
+    côté de `skills` et ne servent qu'au choix par `/`, hors de la sélection des outils, dont la
+    consigne part au modèle et le choix au registre d'audit* ;
+  - **menu `/`** : la réponse des compétences d'un Bot pour la personne qui demande les ajoute aussi
+    (champ `apprises` dans #61), et le routage de l'accueil les compte pour elle.
 
   Pas de livraison dans un run qui n'est pas celui de la personne : relais, routines, runs du
   serveur.
@@ -539,8 +542,9 @@ injecté par `fetchImpl`.
 | | Interrupteur coupé entre l'offre et la passe : clos sans appel ; instance coupée : l'effacement à 30 jours tourne | Entretien suspendu avec l'instance |
 | | Un forfait : aucune analyse ; la file est purgée | Forfait ignoré ; purge retirée |
 | | Bail perdu : pas de second appel ; délai dépassé : noté, jamais retenté ; échec final noté même si la conversation a été reprise | Bail non renouvelé ; délai retenté ; échec relu par `charger` |
+| | L'accueil route une compétence apprise choisie avec `/` vers les collègues IA intégrés, pour sa personne seulement | Routage sans les compétences apprises ; lues pour le propriétaire du collègue IA |
 
-Les mutants sont rejoués par `server/scripts/mutants-apprentissage.ts` (53 à la fusion de #44, 82
+Les mutants sont rejoués par `server/scripts/mutants-apprentissage.ts` (53 à la fusion de #44, 85
 après #61).
 - Le script vérifie d'abord que chaque ancre apparaît une seule fois : `--ancres` s'arrête là, sans
   base.
@@ -626,9 +630,15 @@ Ces trois choix ne sont pas des décisions du pilote : la PR du câblage les pro
    autre que le modèle configuré. Pour revenir dessus : retirer le contrôle de `agent.type` dans
    `buildAgents` (`copilot.ts`) et dans `menuDesCompetencesApprises` (`apprentissage/livraison.ts`).
 2. **L'interrupteur de la personne coupe la lecture et l'analyse**, comme le dit la section 10. Les
-   compétences déjà acceptées restent livrées, jusqu'à leur suppression. Pour qu'il coupe aussi la
-   livraison : lire le réglage dans `competencesApprisesDe` (`apprentissage/store.ts`).
+   compétences déjà acceptées restent livrées, jusqu'à leur suppression. De même, `APPRENTISSAGE=coupe`
+   arrête toute analyse et masque les sections, mais ne retire pas les compétences déjà acceptées.
+   Pour que l'un ou l'autre coupe aussi la livraison : lire le réglage et la configuration dans
+   `competencesApprisesDe` (`apprentissage/store.ts`).
 3. **Les analyses restent hors du budget de jetons de #69.** `consommation_jetons` attend un collègue
    IA, et chaque ligne y compte comme une exécution. Elles gardent leurs plafonds et leur compteur
    (`apprentissage_analyses`). Les y faire entrer demande une colonne `agent_id` facultative et une
    migration.
+4. **Aucun marquage particulier dans le prompt** pour une compétence apprise (question laissée par la
+   revue de #44). Elle est celle de la personne, qu'elle a acceptée et qu'elle choisit avec `/`
+   dans son propre run : le collègue IA la reçoit comme une compétence qu'il tient. Pour la marquer :
+   `pickedSkillGuidance` (`plugins/picked-skill.ts`).

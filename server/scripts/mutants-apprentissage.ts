@@ -63,6 +63,7 @@ const RESOLVEUR = "src/agents/agent-resolver.ts";
 const COPILOT = "src/copilot.ts";
 const APP = "src/app.ts";
 const MENU_APP = "../app/src/lib/plugins/skill-commands.ts";
+const ROUTAGE = "src/routing/service.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -837,6 +838,39 @@ const MUTANTS: Mutant[] = [
         file: MENU_APP,
         from: "...(data?.apprises ?? []).filter((skill) => !taken.has(skill.slug)),",
         to: "...(data?.apprises ?? []),",
+      },
+    ],
+  },
+  {
+    name: "5. Accueil : le routage ignore les compétences apprises (une commande choisie ne trouve personne)",
+    edits: [
+      {
+        file: APP,
+        from: `                    ),
+                  coworker?.apprentissage?.menu,
+                )`,
+        to: `                    ),
+                )`,
+      },
+    ],
+  },
+  {
+    name: "5. Accueil : le routage ne lit que ce que le collègue IA tient",
+    edits: [
+      {
+        file: LIVRAISON,
+        from: "? (await menu(personneId, agentId)).map((competence) => competence.slug)",
+        to: "? []",
+      },
+    ],
+  },
+  {
+    name: "5. Accueil : le routage lit les compétences apprises du propriétaire du collègue IA, pas de qui écrit",
+    edits: [
+      {
+        file: ROUTAGE,
+        from: "options.skillsFor?.(profile.id, input.actor.id)",
+        to: "options.skillsFor?.(profile.id, profile.ownerUserId)",
       },
     ],
   },

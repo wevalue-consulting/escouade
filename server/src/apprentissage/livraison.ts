@@ -81,4 +81,26 @@ export function menuDesCompetencesApprises(
   };
 }
 
+/**
+ * Les commandes qu'un collègue IA accepte pour la personne qui écrit, quand l'accueil route un
+ * message sans `@` (`/api/route`, `skillSlugs`) : celles qu'il tient, puis les compétences apprises
+ * de cette personne que son menu `/` lui propose sur ce collègue (`menu`, collègue IA intégré
+ * seulement). Sans elles, une compétence apprise choisie sur l'accueil ne trouverait aucun collègue.
+ * Le routage n'inscrit que le collègue choisi au registre, jamais la commande.
+ */
+export function commandesPourLeRoutage(
+  tenues: (agentId: string) => Promise<readonly string[]>,
+  menu?: (
+    personneId: string,
+    agentId: string,
+  ) => Promise<readonly CompetenceDuMenu[]>,
+) {
+  return async (agentId: string, personneId: string): Promise<string[]> => [
+    ...(await tenues(agentId)),
+    ...(menu
+      ? (await menu(personneId, agentId)).map((competence) => competence.slug)
+      : []),
+  ];
+}
+
 export type { CompetenceApprise };
