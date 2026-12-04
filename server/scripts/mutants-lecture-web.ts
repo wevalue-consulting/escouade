@@ -48,6 +48,7 @@ const ENVELOPE = "src/untrusted-content.ts";
 const SUBAGENT = "src/agents/subagent.ts";
 const ROUTES = "src/computer/routes.ts";
 const GROUP = "src/channels/group.ts";
+const PARTS = "src/channels/attachment-parts.ts";
 const BROWSER = "../app/src/lib/computers/handoff.ts";
 
 const CARD = "  if (outside) return { ...outside, ...kindOf };";
@@ -173,6 +174,24 @@ const MUTANTS: Mutant[] = [
     file: RULE,
     from: "      if (attachesAFile(message)) return true;\n",
     to: "",
+  },
+  {
+    name: "une part qui n'est pas du texte (pièce, image en données) ne compte pas",
+    file: RULE,
+    from: '    if (type !== "text") return true;',
+    to: '    if (type !== "text") return false;',
+  },
+  {
+    name: "un fichier texte joint, sous l'en-tête du serveur, ne compte pas",
+    file: RULE,
+    from: '    return typeof text === "string" && text.startsWith(',
+    to: "    return false && text.startsWith(",
+  },
+  {
+    name: "le serveur écrit l'en-tête d'un fichier texte sans la constante de la règle",
+    file: PARTS,
+    from: 'import { ATTACHED_FILE } from "../approvals/outside-content";',
+    to: 'const ATTACHED_FILE = "Attached document ";',
   },
   {
     name: "la transcription d'un groupe ne compte pas comme contenu tiers",
