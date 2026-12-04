@@ -149,3 +149,8 @@ venir »).
 - Lecture des documents Office (Word, PowerPoint, Excel) depuis OneDrive et SharePoint : aujourd'hui
   seuls les fichiers texte sont lus.
 - Dossier d'homologation type, réseau fermé par défaut.
+- Correctifs issus de la [revue de l'amont v1.0.3](../securite/constats-amont-v1.0.3.md) : jetons
+  Compose publiés par défaut, jeton du poste lisible par une commande, réseau des postes ouvert aux
+  adresses privées, carte de validation avant une lecture web qui suit un contenu tiers, revue des
+  collègues IA partagés. La [veille de l'amont](../securite/amont-apres-v1.0.3.md) dit ce qu'il faut
+  reprendre des versions publiées depuis.
