@@ -101,6 +101,7 @@ import {
   type StoredAttachment,
 } from "./channels/attachment-parts";
 import type { AgentFetch, StallGuard } from "./channels/stall-guard";
+import { installChatCompletionsNormalizer } from "./chat-completions-content";
 import { type DeploymentConfig, intelligenceSettingsOf } from "./config";
 import { observeModelConnection } from "./desktop-connection-failure";
 import { desktopTelemetryProperties } from "./desktop-telemetry";
@@ -741,6 +742,14 @@ export function builtInAgentConfiguration(
     };
   }
 
+  /*
+   * Escouade : les réponses de `/chat/completions` sous OPENAI_BASE_URL ramenées à la forme d'OpenAI
+   * (blocs « thinking » de Mistral, issue #52). Le démarrage la pose déjà ; la poser ici aussi, une
+   * seule fois, garantit qu'aucun collègue IA intégré n'appelle le modèle sans elle, d'où qu'il soit
+   * construit.
+   */
+  if (!planModel && model.provider === "openai")
+    installChatCompletionsNormalizer();
   const standing = standingInstructionsGuidance(standingInstructions);
   /*
    * The model, wrapped when some tools wait, so each step is sent only what it has found.

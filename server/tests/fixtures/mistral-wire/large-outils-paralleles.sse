@@ -1,0 +1,8 @@
+data: {"id":"9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d","object":"chat.completion.chunk","created":1796383650,"model":"mistral-large-4-0","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d","object":"chat.completion.chunk","created":1796383650,"model":"mistral-large-4-0","choices":[{"index":0,"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":"Il me faut la page et l'onglet."}],"closed":true}]},"finish_reason":null}],"p":"abcdef"}
+
+data: {"id":"9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d","object":"chat.completion.chunk","created":1796383650,"model":"mistral-large-4-0","choices":[{"index":0,"delta":{"content":"","tool_calls":[{"id":"Ab3dE5gH7","function":{"name":"computer_snapshot","arguments":"{}"},"index":0},{"id":"Jk1mN3pQ5","function":{"name":"computer_tabs","arguments":{"actives":true}},"index":0}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1388,"total_tokens":1460,"completion_tokens":72},"p":"abc"}
+
+data: [DONE]
+
