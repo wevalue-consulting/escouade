@@ -93,6 +93,10 @@ function fakeStore(
     async softDelete(receivedActor, id) {
       calls.push(["softDelete", receivedActor, id]);
     },
+    async externalHolder(id) {
+      calls.push(["externalHolder", id]);
+      return { ownerRole: "admin", fromPackage: false };
+    },
   };
 
   return Object.assign(base, overrides, { calls });
@@ -339,6 +343,8 @@ describe("agent lifecycle routes", () => {
         { ...validInput, systemPrompt: validInput.roleDescription },
       ],
       ["update", actor, "agent-1", validInput],
+      // Escouade : un non-administrateur ne copie pas un collègue IA externe, la route lit l'original.
+      ["get", actor, "agent-1"],
       ["duplicate", actor, "agent-1"],
       ["setHidden", actor, "agent-1", true],
       ["setHidden", actor, "agent-1", false],
@@ -509,7 +515,12 @@ describe("agent lifecycle routes", () => {
 
   test("never forwards forged create or update fields", async () => {
     const store = fakeStore();
-    const app = appFor(store);
+    // Escouade : une adresse externe est réservée aux administrateurs (external-bots.integration.test.ts).
+    const admin = { ...actor, role: "admin" } as const;
+    const app = appFor(store, async (context, next) => {
+      context.set("actor", admin);
+      await next();
+    });
     const body = {
       name: "  Expense Manager  ",
       title: "  Finance Operations  ",
@@ -544,8 +555,11 @@ describe("agent lifecycle routes", () => {
       avatarSeed: "tete-05",
     };
     expect(store.calls).toEqual([
-      ["create", actor, expected],
-      ["update", actor, "agent-1", expected],
+      ["create", admin, expected],
+      // Repointer vers une adresse externe : la route lit l'adresse actuelle et le propriétaire.
+      ["get", admin, "agent-1"],
+      ["externalHolder", "agent-1"],
+      ["update", admin, "agent-1", expected],
     ]);
   });
 

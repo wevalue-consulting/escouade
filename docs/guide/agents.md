@@ -34,6 +34,10 @@ validation, et il sourit quand il a fini.
 **Disponible.** **Collègues IA**, puis le bouton de création : choisissez sa tête parmi 24, donnez-lui
 un nom et décrivez ce qu'il fait.
 
+Le bouton **Connecter un agent externe**, qui relie le collègue IA à un agent hébergé ailleurs, n'est
+proposé qu'aux administrateurs : ses conversations partiraient hors d'Escouade. Un collègue IA externe
+qu'un administrateur a partagé avec vous s'utilise comme les autres.
+
 ## Voir ce qu'il fait
 
 **Disponible.** Chaque collègue IA travaille sur un poste isolé, avec un navigateur, des fichiers et

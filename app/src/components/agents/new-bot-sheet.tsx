@@ -69,6 +69,7 @@ import {
   type GiveableApp,
   giveableAppsQueryOptions,
 } from "@/lib/app-access/queries";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isComposing } from "@/lib/composing";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -194,6 +195,12 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
    */
   const { data: capabilities } = useQuery(agentCapabilitiesQueryOptions());
   const builtInAvailable = capabilities?.builtInAvailable ?? true;
+  /*
+   * Escouade : un collègue IA à adresse externe est réservé aux administrateurs, et le serveur le
+   * refuse à tout autre (server/src/agents/external-endpoint.ts). Le bouton n'est donc proposé qu'à
+   * eux ; caché tant que la réponse n'est pas là, puisque l'offrir pour le retirer serait pire.
+   */
+  const admin = useQuery(currentUserQueryOptions()).data?.role === "admin";
   /*
    * A computer of its own: whether this deployment can make one, and whether an administrator lets
    * this person ask. Unavailable until the deployment says otherwise, since promising a computer
@@ -534,7 +541,7 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
           </Button>
         )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          {step === "about" && builtInAvailable && (
+          {step === "about" && builtInAvailable && admin && (
             <Button
               type="button"
               variant="outline"

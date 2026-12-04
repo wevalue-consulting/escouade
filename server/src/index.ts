@@ -571,6 +571,29 @@ const loadAgentsForActor = createRuntimeAgentLoader(
   database,
   agentVault,
   config.managedAgent,
+  /*
+   * Un collègue IA à adresse externe refusé au lancement (son propriétaire n'est pas
+   * administrateur), au registre comme les refus de création. Jamais bloquant : le lancement est déjà
+   * refusé quand ceci tourne. Voir `agents/external-endpoint.ts`.
+   */
+  ({ actor, agentId, endpoint }) => {
+    void recordAuditEvent(bootAuditStore, {
+      eventType: "bot.external_endpoint_refused",
+      targetType: "agent",
+      targetId: agentId,
+      // Le compte de développement local n'est pas toujours une ligne de `users`.
+      ...(actor.id !== DEV_ACTOR.id ? { actorUserId: actor.id } : {}),
+      payload: {
+        bot: agentId,
+        actor: actor.id,
+        reason: "owner_not_admin",
+        attempted: "run",
+        endpoint,
+      },
+    }).catch((error) => {
+      console.error("Could not record a refused external Bot run.", error);
+    });
+  },
 );
 await synchronizeTenantPackage(database, tenantPackage);
 /*

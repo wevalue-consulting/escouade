@@ -36,6 +36,8 @@ function app(overrides: Record<string, unknown> = {}) {
     softDelete: async () => undefined,
     issueCallbackToken: async () => "the-token-nobody-records",
     revokeCallbackToken: async () => undefined,
+    // Escouade : repointer vers une adresse externe lit le propriétaire, ici administrateur.
+    externalHolder: async () => ({ ownerRole: "admin", fromPackage: false }),
     ...overrides,
   } as never;
 

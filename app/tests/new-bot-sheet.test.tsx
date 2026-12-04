@@ -32,6 +32,7 @@ import {
   ISOLATION_NOT_ALLOWED,
   ISOLATION_UNAVAILABLE,
 } from "@/lib/agents/isolation";
+import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { settleReactWork } from "./settle-react-work";
 
@@ -66,6 +67,8 @@ afterAll(async () => {
 
 const originalFetch = global.fetch;
 let builtInAvailable = true;
+/** Escouade : la personne qui ouvre la fiche. Seul un administrateur relie une adresse externe. */
+let role: "admin" | "user" = "admin";
 /** Whether the deployment can make a computer for one Bot, and whether the person holds the switch. */
 let isolationAvailable = true;
 let mayIsolate = true;
@@ -89,6 +92,7 @@ let requested: string[] = [];
 
 beforeEach(() => {
   builtInAvailable = true;
+  role = "admin";
   isolationAvailable = true;
   mayIsolate = true;
   verdict = { ok: true, events: ["RUN_STARTED"] };
@@ -145,6 +149,12 @@ function draw(screen: ReactNode, edition: "team" | "personal" = "team") {
     defaultOptions: { queries: { retry: false } },
   });
   queryClient.setQueryData(deploymentKeys.capabilities(), { edition });
+  queryClient.setQueryData(authKeys.currentUser(), {
+    id: "person",
+    email: "person@example.test",
+    role,
+    onboarding: null,
+  });
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: createRootRoute({ component: () => screen }),
@@ -209,6 +219,20 @@ test("opens on New Bot details and creates locally without another screen", asyn
   expect(
     view.getByRole("button", { name: "Create Bot" }).hasAttribute("disabled"),
   ).toBe(false);
+});
+
+test("Escouade : un non-administrateur ne se voit pas proposer d'agent externe, et crée toujours son collègue IA", async () => {
+  role = "user";
+  const { view, user } = await opened();
+  await settle();
+  expect(
+    view.queryByRole("button", { name: /^Connect a custom agent/ }),
+  ).toBeNull();
+  await user.type(view.getByLabelText("Name"), "Expense Review");
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(creates).toHaveLength(1));
+  // Sans adresse : le serveur le fait tourner ici, et ne le prend pas pour externe.
+  expect(creates[0]?.endpoint ?? "").toBe("");
 });
 
 test("unavailable hosting still permits the custom path", async () => {

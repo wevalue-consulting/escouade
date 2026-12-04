@@ -8,6 +8,14 @@ import { afterExposureChange } from "../plugins/exposure-change";
 import type { SharedUseStore } from "../plugins/shared-use-store";
 import { testAgentConnection } from "./connection-test";
 import { checkAgentEndpoint } from "./endpoint";
+import {
+  EXTERNAL_ENDPOINT_NOT_ADMIN,
+  EXTERNAL_ENDPOINT_OWNER_NOT_ADMIN,
+  type ExternalRefusalReason,
+  isExternalEndpoint,
+  mayChooseExternalEndpoint,
+  mayRunExternalBot,
+} from "./external-endpoint";
 import { takesModelChoice } from "./harness-model";
 import { isolationState, mayIsolate } from "./isolation";
 import { isManagedEndpoint } from "./managed-endpoint";
@@ -20,6 +28,7 @@ import {
   IsolationRefusedError,
   ManagedAgentUnavailableError,
   ProtectedAgentError,
+  sameAddress,
 } from "./profile-store";
 import type {
   AgentActor,
@@ -576,6 +585,23 @@ export function createAgentRoutes(
       return context.json({ error: parsed.error }, 400);
     }
     /*
+     * Essayer une adresse externe, c'est déjà faire partir une requête vers un hôte choisi par la
+     * personne, avec les en-têtes qu'elle a tapés : réservé aux administrateurs, comme la création.
+     */
+    if (
+      typeof body?.endpoint === "string" &&
+      external(body.endpoint) &&
+      !mayChooseExternalEndpoint(context.var.actor.role)
+    ) {
+      return refuseExternal(
+        context,
+        "not_admin",
+        "test",
+        undefined,
+        body.endpoint.trim().slice(0, 2048),
+      );
+    }
+    /*
      * An address this deployment runs is knocked on with this deployment's token.
      *
      * Nobody types that token — the run path attaches it by recognising the address — so a test
@@ -688,6 +714,47 @@ export function createAgentRoutes(
   const NO_ISOLATION =
     "This OpenBot can't give a Bot a computer of its own, so it runs on yours.";
 
+  /*
+   * Collègues IA à adresse externe : réservés aux administrateurs (voir `external-endpoint.ts`).
+   *
+   * Les adresses que ce déploiement fait tourner lui-même ne sont pas externes : le collègue IA
+   * intégré, que la création écrit pour un collègue IA sans adresse, et le harnais choisi à
+   * l'installation. Toutes les autres le sont.
+   */
+  const ownEndpoints = [...(managedRun?.endpoints ?? []), managedEndpoint];
+  const external = (endpoint: string | null | undefined) =>
+    isExternalEndpoint(endpoint, ownEndpoints);
+  /**
+   * Un collègue IA à adresse externe refusé, au registre et dans la réponse.
+   *
+   * Inscrit parce que rien d'autre n'en garderait trace : le collègue IA n'est pas créé ou pas
+   * changé. Contre le collègue IA visé, ou contre aucun pour une création. 403 avec `refusal`, pour
+   * qu'un écran distingue ce refus d'une adresse invalide.
+   */
+  const refuseExternal = async (
+    context: Context<{ Variables: AppVariables }>,
+    reason: ExternalRefusalReason,
+    attempted: "create" | "update" | "duplicate" | "test",
+    agentId: string | undefined,
+    endpoint: string | null | undefined,
+  ): Promise<Response> => {
+    await record(context, "bot.external_endpoint_refused", agentId, {
+      reason,
+      attempted,
+      ...(endpoint ? { endpoint } : {}),
+    });
+    return context.json(
+      {
+        error:
+          reason === "not_admin"
+            ? EXTERNAL_ENDPOINT_NOT_ADMIN
+            : EXTERNAL_ENDPOINT_OWNER_NOT_ADMIN,
+        refusal: "external_endpoint",
+      },
+      403,
+    );
+  };
+
   routes.post("/", requireUser, async (context) => {
     // Malformed JSON is a recoverable client-input error and is validated by the same parser.
     const parsed = parseAgentInput(
@@ -704,6 +771,20 @@ export function createAgentRoutes(
         NO_ISOLATION,
         undefined,
         parsed.value.name,
+      );
+    }
+    // Créé par la personne qui le demande : elle en sera la propriétaire, il faut donc qu'elle soit
+    // administrateur pour lui donner une adresse externe.
+    if (
+      external(parsed.value.endpoint) &&
+      !mayChooseExternalEndpoint(context.var.actor.role)
+    ) {
+      return refuseExternal(
+        context,
+        "not_admin",
+        "create",
+        undefined,
+        parsed.value.endpoint,
       );
     }
 
@@ -779,6 +860,38 @@ export function createAgentRoutes(
     }
 
     try {
+      /*
+       * Repointer vers une adresse externe, et seulement repointer. Le formulaire renvoie l'adresse
+       * enregistrée telle quelle : un ancien collègue IA externe reste modifiable par son
+       * propriétaire (son nom, sa visibilité), et il reste refusé au lancement. Une nouvelle adresse
+       * externe demande un administrateur, et un propriétaire administrateur, faute de quoi le
+       * collègue IA serait enregistré pour ne jamais partir.
+       */
+      const agentId = context.req.param("agentId");
+      const asked = parsed.value.endpoint;
+      if (asked !== undefined && external(asked)) {
+        const current = await store.get(context.var.actor, agentId);
+        if (current && !sameAddress(asked, current.endpoint)) {
+          if (!mayChooseExternalEndpoint(context.var.actor.role)) {
+            return refuseExternal(
+              context,
+              "not_admin",
+              "update",
+              agentId,
+              asked,
+            );
+          }
+          if (!mayRunExternalBot(await store.externalHolder(agentId))) {
+            return refuseExternal(
+              context,
+              "owner_not_admin",
+              "update",
+              agentId,
+              asked,
+            );
+          }
+        }
+      }
       const agent = await store.update(
         context.var.actor,
         context.req.param("agentId"),
@@ -844,6 +957,25 @@ export function createAgentRoutes(
       return context.json({ error: "A Bot id is required." }, 400);
     }
     try {
+      /*
+       * Une copie garde l'adresse de l'original et appartient à qui la fait : copier le collègue IA
+       * externe d'un administrateur ne doit pas donner un collègue IA externe à un non-administrateur.
+       */
+      if (!mayChooseExternalEndpoint(context.var.actor.role)) {
+        const source = await store.get(
+          context.var.actor,
+          context.req.param("agentId"),
+        );
+        if (source && external(source.endpoint)) {
+          return refuseExternal(
+            context,
+            "not_admin",
+            "duplicate",
+            source.id,
+            source.endpoint,
+          );
+        }
+      }
       const agent = await store.duplicate(
         context.var.actor,
         context.req.param("agentId"),

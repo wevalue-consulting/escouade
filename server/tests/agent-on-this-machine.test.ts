@@ -145,7 +145,12 @@ const requireUser: MiddlewareHandler<{ Variables: AppVariables }> = async (
   context,
   next,
 ) => {
-  context.set("actor", { id: "person", email: "p@openbot.test", role: "user" });
+  // Essayer une adresse externe est réservé aux administrateurs (tests/external-bots.integration.test.ts).
+  context.set("actor", {
+    id: "person",
+    email: "p@openbot.test",
+    role: "admin",
+  });
   await next();
 };
 

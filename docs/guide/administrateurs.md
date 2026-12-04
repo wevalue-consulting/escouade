@@ -149,6 +149,18 @@ Exemple : interdire le terminal aux tâches lancées sans personne devant l'écr
 administrateur et de couper un accès (la session en cours se termine). Chaque changement est inscrit
 au registre.
 
+## Relier un collègue IA à un agent externe
+
+**Disponible, réservé aux administrateurs.** À la création d'un collègue IA, **Connecter un agent
+externe** le relie à un agent AG-UI hébergé ailleurs : chaque conversation avec lui part vers cette
+adresse. Seul un administrateur peut le faire, et le collègue IA est à son nom ; partagez-le pour que
+d'autres s'en servent. Il ne part que tant que son propriétaire reste administrateur.
+
+Un collègue IA externe créé par une autre personne avant cette règle est refusé à chaque lancement,
+et chaque tentative est inscrite au registre (`bot.external_endpoint_refused`). Pour le remettre en
+service, recréez-le à votre nom avec la même adresse et partagez-le. Voir le
+[guide du RSSI](rssi.md#ce-qui-sort-du-déploiement).
+
 ## Consulter le registre
 
 **Disponible.** **Administration → Registre** liste ce qui a été permis, refusé ou a échoué, avec pour chaque

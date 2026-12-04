@@ -9,9 +9,15 @@ import {
   channelAgents,
   channelMemberships,
   channels,
+  userRoles,
 } from "../db/schema";
 import { teamBotAccess } from "../team-bots/access";
 import { agentAuthHeaders, authFromConfiguration } from "./auth-header";
+import {
+  externalBotLaunchRefusal,
+  isExternalEndpoint,
+  mayRunExternalBot,
+} from "./external-endpoint";
 import { isManagedEndpoint } from "./managed-endpoint";
 import type { AgentActor } from "./profile-types";
 
@@ -28,7 +34,18 @@ export function createRuntimeAgentLoader(
   vault?: { reader: CredentialSecretReader; encryptionKey: string },
   /** Secret for the deployment-managed Bot. Never sent to customer-owned endpoints. */
   managedAgent?: ManagedAgentConfig,
+  /**
+   * Inscrit au registre le lancement refusé d'un collègue IA à adresse externe (voir
+   * `external-endpoint.ts`). Appelé quand le collègue IA est lancé, pas quand il est chargé : ce
+   * chargeur tourne à chaque requête, et une ligne par requête noierait le registre.
+   */
+  onExternalRunRefused?: (refusal: {
+    actor: AgentActor;
+    agentId: string;
+    endpoint: string;
+  }) => void,
 ) {
+  const ownEndpoints = [managedAgent?.endpoint, managedAgent?.alsoRun];
   return async (actor: AgentActor): Promise<RegisteredAgent[]> => {
     const [active, tombstones] = await Promise.all([
       selectActiveAgents(database, actor),
@@ -43,6 +60,43 @@ export function createRuntimeAgentLoader(
       if (!agent) continue;
       const isRemoteAgent =
         agent.type === "remote_ag_ui" || agent.type === "remote_mastra";
+      /*
+       * UN COLLÈGUE IA EXTERNE NE PART QUE SI SON PROPRIÉTAIRE EST ADMINISTRATEUR, MAINTENANT.
+       *
+       * Le seul endroit où une ligne devient un agent qu'on peut lancer : toutes les surfaces (une
+       * conversation, une tâche programmée, un point de suivi, un passage de relais, Slack) passent
+       * par ce chargeur. Refusé ici sans contacter l'adresse, qu'il ait été créé avant cette règle,
+       * par un non-administrateur, ou écrit directement en base. Enregistré comme indisponible plutôt
+       * que retiré : la personne qui lui parle lit pourquoi au lieu d'un collègue IA disparu.
+       */
+      if (
+        isRemoteAgent &&
+        isExternalEndpoint(agent.endpoint, ownEndpoints) &&
+        !mayRunExternalBot({
+          ownerRole:
+            row.ownerUserId === null
+              ? null
+              : row.ownerIsAdmin
+                ? "admin"
+                : "user",
+          fromPackage: row.packageId !== null,
+        })
+      ) {
+        const endpoint = agent.endpoint;
+        registered.set(agent.id, {
+          id: agent.id,
+          name: agent.name,
+          type: "unavailable",
+          reason: externalBotLaunchRefusal(agent.name),
+          ...(onExternalRunRefused
+            ? {
+                onRun: () =>
+                  onExternalRunRefused({ actor, agentId: agent.id, endpoint }),
+              }
+            : {}),
+        });
+        continue;
+      }
       // The key is resolved per load, rather than being cached on the row: revoking a
       // credential then takes effect on the next run rather than on the next restart.
       if (isRemoteAgent && vault) {
@@ -100,9 +154,21 @@ function selectActiveAgents(database: Database, actor: AgentActor) {
       configuration: agents.configuration,
       title: agentProfiles.title,
       roleDescription: agentProfiles.roleDescription,
+      // Qui le détient, pour la règle des adresses externes : voir `external-endpoint.ts`.
+      ownerUserId: agentProfiles.ownerUserId,
+      ownerIsAdmin: userRoles.role,
+      packageId: agents.packageId,
     })
     .from(agents)
     .innerJoin(agentProfiles, eq(agentProfiles.agentId, agents.id))
+    // Le rôle comme le lit la garde des requêtes : administrateur dès qu'une ligne le dit.
+    .leftJoin(
+      userRoles,
+      and(
+        eq(userRoles.userId, agentProfiles.ownerUserId),
+        eq(userRoles.role, "admin"),
+      ),
+    )
     .where(
       and(
         isNull(agentProfiles.deletedAt),
