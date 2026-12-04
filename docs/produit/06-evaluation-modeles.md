@@ -3,7 +3,7 @@
 
 # Spec 06 · Évaluer les modèles sur nos cas d'usage
 
-Statut : proposition. Étape : pilote administration. Lot : hors lot.
+Statut : validée (Yacine, 4 décembre 2026). Étape : pilote administration. Lot : hors lot.
 
 ## Pourquoi
 

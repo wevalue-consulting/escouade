@@ -3,7 +3,7 @@
 
 # Spec 02 · Catalogue de collègues IA préconfigurés
 
-Statut : proposition. Étape : pilote administration. Lot : briques publiques.
+Statut : validée (Yacine, 4 décembre 2026). Étape : pilote administration. Lot : briques publiques.
 
 ## Pourquoi
 

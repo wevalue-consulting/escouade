@@ -3,7 +3,7 @@
 
 # Spec 01 · Une équipe de collègues IA : un chef d'équipe et des spécialistes
 
-Statut : proposition, à valider par Yacine et Félix. Étape : v1. Lot : hors lot.
+Statut : validée (Yacine, 4 décembre 2026). Étape : v1. Lot : hors lot.
 
 ## Pourquoi
 

@@ -3,7 +3,7 @@
 
 # Spec 04 · Un bac à sable public
 
-Statut : proposition, à arbitrer. Étape : v1. Lot : hors lot.
+Statut : validée (Yacine, 4 décembre 2026). Les questions ouvertes se tranchent avant de coder. Étape : v1. Lot : hors lot.
 
 ## Pourquoi
 
