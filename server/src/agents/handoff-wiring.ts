@@ -16,10 +16,7 @@ import {
   intelligenceChannelMappings,
 } from "../db/schema";
 import type { ProductTelemetry } from "../telemetry/product";
-import {
-  productHandoffAnalyticsContext,
-  productHandoffInput,
-} from "../telemetry/product-boundaries";
+import { productHandoffInput } from "../telemetry/product-boundaries";
 import { repeatAfterEach } from "../work/loop";
 import {
   createWorkQueue,
@@ -145,13 +142,6 @@ export async function startHandoffDelivery(deps: {
                 work.runId,
               ),
             onKnownStop: productTelemetry.stopKnown,
-            analyticsContextFor: (run, work) =>
-              productHandoffAnalyticsContext(
-                productTelemetry,
-                run,
-                work.actorId,
-                work.runId,
-              ),
           }
         : {}),
       admission: serverTurnAdmission,
@@ -175,7 +165,6 @@ export async function startHandoffDelivery(deps: {
       },
       history: copilotRuntime.history,
       lock: copilotRuntime.threadLock,
-      recordStopFor: copilotRuntime.stopRecorder,
       /*
        * A scratch thread of the addressed Bot's own, one per hop.
        *

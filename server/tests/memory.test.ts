@@ -178,11 +178,6 @@ test("the personal edition puts no memory in a Bot's turn and its sweep reads no
         calls.push("sync");
       },
     },
-    store: {
-      mirrorPending: async () => {
-        calls.push("mirror");
-      },
-    },
   } as unknown as Omit<Parameters<typeof createMemoryRuntime>[0], "edition">;
 
   const personal = createMemoryRuntime({ edition: "personal", ...parts });
@@ -193,7 +188,8 @@ test("the personal edition puts no memory in a Bot's turn and its sweep reads no
   const team = createMemoryRuntime({ edition: "team", ...parts });
   expect(await team.loadForActor?.("u1")("bot")).toBe("Prefers mornings");
   await team.sweep();
-  expect(calls).toEqual(["adopt u1 bot", "context", "sync", "mirror"]);
+  // Escouade : plus de recopie vers Intelligence (#9), le balayage ne fait que lire les sources.
+  expect(calls).toEqual(["adopt u1 bot", "context", "sync"]);
 });
 
 test("a source sync a connector's policy refuses answers 400 with the reason, not 503", async () => {

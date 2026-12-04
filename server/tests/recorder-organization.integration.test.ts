@@ -67,10 +67,6 @@ const pastTheCache = () => {
 const config = loadConfig({
   DATABASE_URL: "postgres://openbot:openbot@127.0.0.1:5432/openbot",
   KEY_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-  INTELLIGENCE_API_URL: "http://127.0.0.1:7100",
-  INTELLIGENCE_GATEWAY_WS_URL: "ws://127.0.0.1:7103",
-  INTELLIGENCE_API_KEY: "tenant-api-key",
-  COPILOTKIT_LICENSE_TOKEN: "license-token",
   OPENBOT_ORGANIZATION_AUTH_URL: `http://127.0.0.1:${authorityPort}`,
 });
 const audits: AuditEventInput[] = [];
@@ -163,11 +159,6 @@ beforeAll(() => {
     organizationAuth,
     roleRepository,
     peopleStore: { isRevoked: async () => false },
-    personalSpaces: {
-      containerFor: (userId) => `space-of-${userId}`,
-      state: async () => ({ state: "unassigned", containerId: null }),
-      kick: () => {},
-    },
     auditStore,
   });
   /*
@@ -183,7 +174,7 @@ beforeAll(() => {
   args[2] = roleRepository;
   args[12] = auditStore;
   args[27] = HOST_TOKEN;
-  args[34] = { recorder };
+  args[33] = { recorder };
   app = createApp(...args);
 });
 afterAll(async () => {

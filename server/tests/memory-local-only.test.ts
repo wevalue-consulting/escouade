@@ -1,39 +1,39 @@
 import { describe, expect, test } from "bun:test";
 import { loadConfig } from "../src/config";
-import { intelligenceMemoryFor } from "../src/memory/intelligence";
 import { testEnvironment } from "./support/environment";
 
-/** L'environnement de test sans aucune variable Intelligence ni clé CopilotKit. */
-function postgresEnvironment() {
-  const environment = testEnvironment();
-  for (const name of Object.keys(environment)) {
-    if (name.includes("INTELLIGENCE") || name.startsWith("COPILOTKIT")) {
-      delete environment[name];
-    }
-  }
-  return environment;
-}
-
-describe("mémoire personnelle selon THREAD_STORE", () => {
-  test("en mode postgres, aucune mémoire Intelligence ni client construit : le store local seul", () => {
-    const config = loadConfig(postgresEnvironment());
-    let built = 0;
-    const memory = intelligenceMemoryFor(config.runtime, () => {
-      built += 1;
-      return {} as never;
-    });
-    expect(memory).toBeUndefined();
-    expect(built).toBe(0);
+/**
+ * La mémoire personnelle n'a qu'un store, local (`memory/store.ts`, qui ne prend que la base) : il
+ * n'y a plus de mode où elle serait recopiée ailleurs. Ce test garde le seul aiguillage qui reste,
+ * THREAD_STORE.
+ */
+describe("mémoire personnelle et THREAD_STORE", () => {
+  test("les anciennes variables Intelligence ne changent rien : le mode est postgres", () => {
+    const config = loadConfig(
+      testEnvironment({
+        INTELLIGENCE_API_URL: "https://api.intelligence.copilotkit.ai",
+        INTELLIGENCE_GATEWAY_WS_URL:
+          "wss://realtime.intelligence.copilotkit.ai",
+        INTELLIGENCE_API_KEY: "cle-de-projet",
+        CPK_INTELLIGENCE_API_KEY: "cle-de-projet",
+        COPILOTKIT_LICENSE_TOKEN: "jeton-de-licence",
+      }),
+    );
+    expect(config.runtime).toEqual({ mode: "postgres", durableHistory: true });
   });
 
-  test("en mode Intelligence, la mémoire est construite sur les réglages du déploiement", () => {
-    const config = loadConfig(testEnvironment());
-    const seen: string[] = [];
-    const memory = intelligenceMemoryFor(config.runtime, (settings) => {
-      seen.push(settings.apiUrl);
-      return {} as never;
-    });
-    expect(memory).toBeDefined();
-    expect(seen).toEqual(["http://localhost:7100"]);
+  test("THREAD_STORE=intelligence est refusé au démarrage", () => {
+    expect(() =>
+      loadConfig(testEnvironment({ THREAD_STORE: "intelligence" })),
+    ).toThrow("THREAD_STORE=intelligence n'existe plus");
+  });
+
+  test("THREAD_STORE n'accepte que postgres", () => {
+    expect(() =>
+      loadConfig(testEnvironment({ THREAD_STORE: "redis" })),
+    ).toThrow("THREAD_STORE n'accepte que « postgres ».");
+    expect(
+      loadConfig(testEnvironment({ THREAD_STORE: "postgres" })).runtime.mode,
+    ).toBe("postgres");
   });
 });

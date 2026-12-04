@@ -59,7 +59,7 @@ import {
   type ComputerProvider,
   createSharedComputerProvider,
 } from "../src/computer/provider";
-import { loadConfig, requireIntelligence } from "../src/config";
+import { loadConfig } from "../src/config";
 import { decryptSecret } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { users } from "../src/db/schema/core";
@@ -93,7 +93,8 @@ const admin = {
 const PEOPLE = { ada, ben, admin } as const;
 const COMPUTER_TOKEN = "browser-routes-computer-token";
 const PUBLIC = "https://openbot.example.com";
-const GATEWAY = "wss://gateway.example.com/socket";
+/** L'adresse qu'avait la passerelle CopilotKit Intelligence, retirée : un déploiement qui la garde ne l'ouvre plus. */
+const OLD_GATEWAY = "wss://gateway.example.com/socket";
 // Their own ports: the stand-in computer, the server the live screen is proxied through, the organization's sign-in
 // server, and a port nothing listens on.
 const COMPUTER_PORT = 7761;
@@ -419,11 +420,6 @@ const roleRepository = {
   rolesForUser: async (id: string) =>
     id === admin.id ? ["admin" as const] : ["user" as const],
 };
-const personalSpaces = {
-  containerFor: (userId: string) => `space-of-${userId}`,
-  state: async () => ({ state: "unassigned" as const, containerId: null }),
-  kick: () => {},
-};
 
 /** The person a test cookie signs in. */
 function personOf(cookie: string | null) {
@@ -460,7 +456,8 @@ function build(
 ) {
   const base = {
     OPENBOT_PUBLIC_URL: PUBLIC,
-    INTELLIGENCE_GATEWAY_WS_URL: GATEWAY,
+    // L'ancienne variable, que loadConfig ignore désormais.
+    INTELLIGENCE_GATEWAY_WS_URL: OLD_GATEWAY,
     AGENT_COMPUTER_URL: `http://127.0.0.1:${COMPUTER_PORT}`,
     COMPUTER_TOKEN,
     ...environment,
@@ -471,9 +468,6 @@ function build(
       ? {
           DATABASE_URL: "postgres://openbot:openbot@127.0.0.1:5432/openbot",
           KEY_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-          INTELLIGENCE_API_URL: "http://127.0.0.1:7100",
-          INTELLIGENCE_API_KEY: "tenant-api-key",
-          COPILOTKIT_LICENSE_TOKEN: "license-token",
           ...base,
         }
       : testEnvironment(base),
@@ -482,7 +476,6 @@ function build(
     native: config.browser !== undefined,
     allowPrivateHosts: false,
     openbotUrls: [config.publicUrl, config.appUrl],
-    gatewayUrl: requireIntelligence(config.runtime).gatewayWsUrl,
   });
   const provider = withPolicyPushOnWake(
     withPersonBrowsers(
@@ -508,7 +501,6 @@ function build(
     organizationAuth: options.organizationAuth,
     roleRepository,
     peopleStore: { isRevoked: async () => false },
-    personalSpaces,
     sessionLifetimeMs: SESSION_LIFETIME_MS,
     auditStore,
   });
@@ -524,7 +516,7 @@ function build(
     edition: config.edition,
     computers: () => gatewayBrowserComputers(gateway, config.browser?.url),
   });
-  args[34] = {
+  args[33] = {
     recorder,
     browser: {
       ...(options.computers === false ? {} : place),
@@ -788,7 +780,6 @@ describe("opening a person's own browser", () => {
           ).browser !== undefined,
         allowPrivateHosts: false,
         openbotUrls: [],
-        gatewayUrl: GATEWAY,
       }),
     ).toEqual({ mode: "allow_all", rules: [] });
   });
@@ -845,8 +836,8 @@ describe("opening a person's own browser", () => {
       )?.payload,
     ).toMatchObject({ via: "openbot-browser", label: "Escouade browser" });
 
-    // The browser's network policy went to its computer ahead of the browser: the open web and this OpenBot and the
-    // Intelligence gateway by name on their own ports, nothing inside the deployment.
+    // The browser's network policy went to its computer ahead of the browser: the open web and this OpenBot by name on
+    // its own ports, nothing inside the deployment.
     const policy = policies.get(computerId) as {
       mode: string;
       rules: { type: string; value: string; ports?: string }[];
@@ -857,11 +848,10 @@ describe("opening a person's own browser", () => {
       value: "openbot.example.com",
       ports: "443",
     });
-    expect(policy.rules).toContainEqual({
-      type: "domain",
-      value: "gateway.example.com",
-      ports: "443",
-    });
+    // L'ancienne passerelle Intelligence, encore nommée par INTELLIGENCE_GATEWAY_WS_URL, n'a aucune règle.
+    expect(
+      policy.rules.filter((rule) => rule.value === "gateway.example.com"),
+    ).toEqual([]);
     expect(policy.rules.some((rule) => rule.value.startsWith("10."))).toBe(
       false,
     );

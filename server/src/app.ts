@@ -109,20 +109,6 @@ import type { HostAccessBroker } from "./host-access/broker";
 import { createHostAccessRoutes } from "./host-access/routes";
 import { identityRoutes } from "./identity/routes";
 import type { IdentityStore } from "./identity/store";
-import { createIntelligenceClient } from "./intelligence-client";
-import { createCapturePassOrigin } from "./intelligence-gateway-proxy";
-import {
-  type LearningModelEndpoint,
-  mountLearningModelEndpoint,
-} from "./learning/model-endpoint";
-import {
-  createLearningRoutes,
-  type LearningAdminDependencies,
-} from "./learning/routes";
-import {
-  createPersonalLearningRoutes,
-  type PersonalLearningRouteDeps,
-} from "./learning/sharing-routes";
 import type { MemoryIngestion } from "./memory/ingestion";
 import { createMemoryRoutes } from "./memory/routes";
 import type { MemoryStore } from "./memory/store";
@@ -178,7 +164,6 @@ import type { ModelCompleter } from "./routing/model";
 import { createRoutingRoutes } from "./routing/routes";
 import { createCoworkerRoutingService } from "./routing/service";
 import { getLocalThread } from "./runtime/local-thread-platform";
-import type { SelfHostBanner } from "./self-host-banner";
 import { createSetupRoutes, type SetupSources } from "./setup/checklist";
 import { createTaskRoutes } from "./tasks/routes";
 import type { TaskRunner } from "./tasks/runner";
@@ -451,7 +436,6 @@ export function createApp(
   modelProviderProxy?: ModelProviderProxy,
   userPreferences?: UserPreferencesStore,
   voiceSessions?: VoiceSessionServices,
-  learning?: LearningAdminDependencies,
   coworker?: {
     productTelemetry?: ProductTelemetry;
     approvals?: ApprovalService;
@@ -466,8 +450,6 @@ export function createApp(
       BotBrowserRouteDeps,
       "gateway" | "auditStore" | "botName"
     >;
-    /** Settings, Learning: who else's Bots use a person's own learned Skills. Absent, the screen has nothing to read. */
-    personalLearning?: PersonalLearningRouteDeps;
     /**
      * Shared apps: who may use an app's one team account, and the switch that makes an app Shared.
      *
@@ -518,11 +500,6 @@ export function createApp(
     /** Each person's pick per conversation. Absent, `/api/channels/:id/model` is not mounted. */
     modelChoices?: ModelChoices;
     /**
-     * The model local Intelligence's Learning agent is pointed at on a Claude or ChatGPT plan. See
-     * learning/model-endpoint.ts. Absent, nothing is mounted.
-     */
-    learningModel?: LearningModelEndpoint;
-    /**
      * The deployment's own model, for writing a boundary from an admin's description
      * (computer/policy-translate.ts), team approval rules from one (approvals/rule-translate.ts), a
      * Bot's actions in one app from one (plugins/grant-translate.ts), the network allowlist from
@@ -560,12 +537,6 @@ export function createApp(
       event: (id: string) => Promise<AuditEvent | null>;
     };
   },
-  /**
-   * Whether to offer help self-hosting, which also hides it from a deployment that pays for
-   * Intelligence. Absent falls back to the operator's switch alone, so a test or a build without the
-   * resolver still answers from `config.selfHostBanner` rather than asking the network.
-   */
-  selfHostBanner?: SelfHostBanner,
   /** A person's own linked accounts. Absent answers 503 on /api/identity. */
   identity?: IdentityStore,
   /** The GitHub sign-in callback, built by the caller; mounted behind requireUser ahead of /api/identity. */
@@ -578,7 +549,6 @@ export function createApp(
   app.use("/api/*", createOriginGuard(config));
   mountDesktopConnectionFailure(app, desktopHostToken);
   mountProviderOAuthProxy(app, modelProviderProxy);
-  mountLearningModelEndpoint(app, coworker?.learningModel);
 
   app.get("/health", (context) => context.json({ status: "ok" }));
   app.route("/", createReleaseStatusRoutes());
@@ -590,9 +560,8 @@ export function createApp(
       webBotAuthDirectory(context.req.raw, webBotAuth),
     );
   }
-  // Projected, never the raw runtime. config.runtime carries the Intelligence contract, including
-  // INTELLIGENCE_API_KEY and the licence token, and this endpoint is reachable by anyone. Returning
-  // the object wholesale would serve deployment secrets to the browser. Add fields here explicitly.
+  // Projected, never the raw config: this endpoint is reachable by anyone, and the config carries
+  // deployment secrets. Add fields here explicitly.
   app.get("/api/capabilities", async (context) =>
     context.json({
       mode: config.runtime.mode,
@@ -607,15 +576,9 @@ export function createApp(
        * both halves, so off means off.
        */
       generativeUi: config.generativeUi,
-      // Whether to offer help self-hosting OpenBot. A fork running it for its own people turns it off,
-      // and a deployment that pays for Intelligence never sees it. See self-host-banner.ts.
-      // Never in the personal edition: one person running it for themselves is not the audience.
-      selfHostBanner:
-        config.edition === "personal"
-          ? false
-          : selfHostBanner
-            ? await selfHostBanner.shown()
-            : config.selfHostBanner,
+      // La bannière qui proposait d'aider à auto-héberger OpenBot n'est jamais montrée : elle dépendait
+      // du plan CopilotKit Intelligence du déploiement, retiré d'Escouade. Gardé pour l'app, à false.
+      selfHostBanner: false,
       /*
        * Whether this is somebody trying OpenBot on their own machine, not an organization's
        * deployment. The app reads it to offer signing out and to show the setup checklist
@@ -842,10 +805,6 @@ export function createApp(
       channelStore,
       agentProfileStore,
       voiceSessions,
-      learning?.status
-        ? async (agentId) =>
-            (await learning.status?.(agentId))?.configured ?? false
-        : undefined,
     ),
   );
 
@@ -1033,20 +992,6 @@ export function createApp(
 
     return context.json({ instructions: saved });
   });
-  if (learning) {
-    app.route(
-      "/api/admin/learning",
-      createLearningRoutes(
-        learning,
-        requireUser,
-        [
-          ...(config.auth?.trustedOrigins ?? []),
-          ...(config.appUrl ? [config.appUrl] : []),
-        ],
-        auditStore,
-      ),
-    );
-  }
   app.get("/api/admin/status", requireUser, (context) => {
     const denied = requireAdmin(context);
     return denied ?? context.json({ status: "ok" });
@@ -1601,13 +1546,6 @@ export function createApp(
           ),
         ),
       );
-    /*
-     * The Recorder's capture pass names the Intelligence gateway's socket, and where this server
-     * carries that socket with no public URL to write before it, as over a `kubectl port-forward`, the
-     * address is a path. The page resolves a path against itself; the Recorder is not on the page, so
-     * its pass is answered knowing this server's own origin as the Recorder reached it.
-     */
-    app.use("/api/copilotkit/*", createCapturePassOrigin(config));
     // Mounted at the ROOT with the handler carrying its own basePath. Mounting it at
     // "/api/copilotkit" as well double-prefixes it: Hono strips the prefix before the handler sees
     // the path, so every route lands at /api/copilotkit/api/copilotkit/* and /info 404s. The browser
@@ -1911,14 +1849,6 @@ export function createApp(
     app.route(
       "/api/browser",
       createBrowserRoutes({ ...coworker.browser, requireUser, auditStore }),
-    );
-  if (coworker?.personalLearning)
-    app.route(
-      "/api/settings/learning",
-      createPersonalLearningRoutes(
-        { ...coworker.personalLearning, auditStore },
-        requireUser,
-      ),
     );
   if (coworker?.lifecycle)
     app.route(
@@ -2306,13 +2236,8 @@ export function createApp(
       createThreadRoutes(
         threadIdentity,
         requireUser,
-        // Intelligence when the deployment chose it; otherwise the runtime's own store, which the
-        // durable runner fills at boot (THREAD_STORE=postgres).
-        createThreadReader(
-          config.runtime.mode === "intelligence"
-            ? createIntelligenceClient(config.runtime.intelligence)
-            : { getThread: getLocalThread },
-        ),
+        // The runtime's own store, which the durable runner fills at boot.
+        createThreadReader({ getThread: getLocalThread }),
       ),
     );
   }

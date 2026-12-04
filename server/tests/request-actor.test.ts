@@ -2,7 +2,6 @@
 import { describe, expect, test } from "bun:test";
 import { DEV_ACTOR } from "../src/auth/dev-actor";
 import type { OpenBotRole } from "../src/auth/roles";
-import type { RecorderResolver } from "../src/recorder/guard";
 import { actorName, createRequestActor } from "../src/request-actor";
 
 type User = {
@@ -16,11 +15,9 @@ function actorFor(options: {
   singleUser?: boolean;
   user?: User;
   roles?: OpenBotRole[];
-  resolveRecorder?: RecorderResolver;
 }) {
   const calls = { getSession: 0, rolesForUser: 0 };
   const functions = createRequestActor({
-    resolveRecorder: options.resolveRecorder,
     singleUser: options.singleUser ?? false,
     async getSession() {
       calls.getSession += 1;
@@ -131,116 +128,59 @@ describe("createRequestActor", () => {
   });
 
   describe("a Recorder bearer", () => {
+    /*
+     * Escouade : le jeton du Recorder n'ouvrait que la passe de capture vers Learning
+     * (`/trajectory/<id>/connect`), retirée avec le mode Intelligence. Il est désormais refusé sur
+     * toute route du runtime, l'ancienne passe comprise, sans jamais retomber sur la session ni sur
+     * l'acteur unique.
+     */
     const bearer = `Bearer obr_${"a".repeat(43)}`;
-    const passRequest = (pathname = "/api/copilotkit/trajectory/t-1/connect") =>
-      new Request(`http://127.0.0.1${pathname}`, {
-        method: "POST",
-        headers: { authorization: bearer },
-      });
-    const recorderActor = {
-      id: "r1",
-      name: "Rae",
-      email: "rae@example.test",
-      image: null,
-      role: "user" as const,
-      connectionId: "c1",
-    };
+    const capturePass =
+      "/api/copilotkit/trajectory/11111111-1111-4111-8111-111111111111/connect";
+    const withHeaders = (pathname: string, headers: Record<string, string>) =>
+      new Request(`http://127.0.0.1${pathname}`, { method: "POST", headers });
 
-    test("is answered on the capture pass through the resolver, before single-user mode", async () => {
+    test("is refused on every run path, the old capture pass included, whoever else the request would be", async () => {
       for (const singleUser of [false, true]) {
-        const seen: Request[] = [];
-        const { resolveRequestActor, calls } = actorFor({
-          singleUser,
-          resolveRecorder: async (request) => {
-            seen.push(request);
-            return { actor: recorderActor };
-          },
-        });
-        expect(await resolveRequestActor(passRequest())).toEqual({
-          id: "r1",
-          name: "Rae",
-          role: "user",
-        });
-        expect(seen).toHaveLength(1);
-        expect(calls.getSession).toBe(0);
-      }
-    });
+        for (const path of [capturePass, "/api/copilotkit/agent/bot/run"]) {
+          const { resolveRequestActor, identifyUser, identifyActor, calls } =
+            actorFor({ singleUser, user: { id: "u1", role: "admin" } });
+          // Le témoin : la même requête sans le jeton du Recorder est bien résolue.
+          expect((await resolveRequestActor(withHeaders(path, {}))).id).toBe(
+            singleUser ? DEV_ACTOR.id : "u1",
+          );
+          const before = calls.getSession;
 
-    test("is refused on any other path without asking the resolver", async () => {
-      for (const singleUser of [false, true]) {
-        let asked = 0;
-        const { resolveRequestActor, identifyActor } = actorFor({
-          singleUser,
-          resolveRecorder: async () => {
-            asked += 1;
-            return { actor: recorderActor };
-          },
-        });
-        for (const path of [
-          "/api/copilotkit/agent/bot/run",
-          "/api/copilotkit/trajectory/t-1/connect/extra",
-          "/api/copilotkit/trajectory/connect",
-          // The id the runtime would decode: one that does not decode is no trajectory.
-          "/api/copilotkit/trajectory/%E0%A4%A/connect",
-        ]) {
-          await expect(resolveRequestActor(passRequest(path))).rejects.toThrow(
+          const withRecorderBearer = () =>
+            withHeaders(path, { authorization: bearer });
+          await expect(
+            resolveRequestActor(withRecorderBearer()),
+          ).rejects.toThrow("A CopilotKit run requires a signed-in user.");
+          await expect(identifyUser(withRecorderBearer())).rejects.toThrow(
             "A CopilotKit run requires a signed-in user.",
           );
-          expect(await identifyActor(passRequest(path))).toEqual({
+          expect(await identifyActor(withRecorderBearer())).toEqual({
             id: "",
             role: "user",
           });
+          // Ni la session ni l'acteur unique ne sont consultés pour un jeton du Recorder.
+          expect(calls.getSession).toBe(before);
         }
-        expect(asked).toBe(0);
       }
-    });
-
-    test("is refused when the resolver refuses, is unavailable or has no answer", async () => {
-      for (const resolution of [
-        { refused: "unknown" as const },
-        { refused: "organization" as const, userId: "r1" },
-        { unavailable: true as const },
-        null,
-      ]) {
-        const { resolveRequestActor } = actorFor({
-          user: { id: "u1", role: "admin" },
-          resolveRecorder: async () => resolution,
-        });
-        await expect(resolveRequestActor(passRequest())).rejects.toThrow(
-          "A CopilotKit run requires a signed-in user.",
-        );
-      }
-    });
-
-    test("never falls through to the cookie session or the dev actor", async () => {
-      const { resolveRequestActor, calls } = actorFor({
-        singleUser: true,
-        resolveRecorder: async () => ({ refused: "removed" }),
-      });
-      await expect(resolveRequestActor(passRequest())).rejects.toThrow();
-      expect(calls.getSession).toBe(0);
-    });
-
-    test("with no resolver wired is refused", async () => {
-      const { resolveRequestActor } = actorFor({
-        user: { id: "u1", role: "admin" },
-      });
-      await expect(resolveRequestActor(passRequest())).rejects.toThrow(
-        "A CopilotKit run requires a signed-in user.",
-      );
     });
   });
 
-  test("a request without a Recorder bearer is unchanged when a resolver is wired", async () => {
-    let asked = 0;
+  test("a bearer that is not the Recorder's is answered as before", async () => {
     const { resolveRequestActor } = actorFor({
-      singleUser: true,
-      resolveRecorder: async () => {
-        asked += 1;
-        return null;
-      },
+      user: { id: "u1", name: "Ada", role: "user" },
     });
-    expect((await resolveRequestActor(request())).id).toBe(DEV_ACTOR.id);
-    expect(asked).toBe(0);
+    expect(
+      await resolveRequestActor(
+        new Request("http://127.0.0.1/api/copilotkit/agent/bot/run", {
+          method: "POST",
+          headers: { authorization: "Bearer xyz" },
+        }),
+      ),
+    ).toEqual({ id: "u1", name: "Ada", role: "user" });
   });
 });

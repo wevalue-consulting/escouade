@@ -2,14 +2,16 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { RunAgentInput } from "@ag-ui/client";
 import { type ChatCompletionRequest, LLMock } from "@copilotkit/aimock";
+import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import { createStallGuard } from "../src/channels/stall-guard";
 import { loadConfig } from "../src/config";
 import { mountCopilotRuntime, type RegisteredAgent } from "../src/copilot";
 import { testEnvironment } from "./support/environment";
+import { runnerSansBase, sseEvents } from "./support/runner-local";
 
 /**
- * A Bot that runs three shell commands in a row, each one a follow-up run, on two replicas.
+ * A Bot that runs three shell commands in a row, each one a follow-up run.
  *
  * Found on a fresh Helm install: General Assistant ran two of three commands and stopped, with no
  * third command and no answer. A Bot's computer tools run in the browser, so every command ends the
@@ -19,37 +21,30 @@ import { testEnvironment } from "./support/environment";
  * browser 409, and the browser gave up (AgentThreadLockedError). The base client never waited on it
  * either; the run before just usually let go in time.
  *
- * The runtime now holds a run's lock until the run's last events and lets go of it itself when the
- * run ends (CopilotKit #8236), so the follow-up finds the conversation free. What must hold either
- * way: every follow-up runs, and no run leaves the conversation locked behind it.
+ * What must hold: every follow-up runs, and no run leaves the conversation locked behind it.
  *
- * Real: the runtime as copilot.ts mounts it, twice, its run route, the built-in Bot, the runner
- * streaming over the platform's Phoenix socket. Faked: the model (`@copilotkit/aimock`), and the
- * platform, whose lock is held by one run at a time and let go `RELEASE_LAG_MS` after that run's
- * RUN_FINISHED reaches it, answering with its own THREAD_LOCK_FAILED envelope meanwhile, and let go
- * at once when the run releases it itself.
+ * Escouade : ni plateforme ni verrou distant. Le navigateur lit la réponse SSE d'un run jusqu'à sa
+ * fin, puis lance aussitôt le suivant ; le runner durable doit alors tenir la conversation pour
+ * libre : plus de run en cours dans le store du runtime, aucun verrou de `ThreadLocks`. Un seul
+ * runtime, car le verrou local vaut pour le processus et le déploiement visé n'a qu'un réplica
+ * (`runtime/local-thread-platform.ts`).
+ *
+ * Réel : le runtime tel que copilot.ts le monte, sa route de run, le Bot intégré et le runner
+ * durable (ici sans base). Simulé : le modèle (`@copilotkit/aimock`).
  */
 
-const RELEASE_LAG_MS = 400;
 const person = { id: "dev-local-user", name: "Dev" };
 const BOT = "general-assistant";
 const COMMANDS = ["uname -a", "whoami", "df -h"];
 const FINAL = "All three ran: Linux, pwuser, and the disk is 40% full.";
-const TITLE_PROMPT = "Generate a short title for the conversation above.";
 
 const realFetch = globalThis.fetch;
 const llm = new LLMock({ host: "127.0.0.1", port: 0 });
 let relay: ReturnType<typeof Bun.serve>;
-let platform: ReturnType<typeof Bun.serve>;
 const guard = createStallGuard({ stallMs: 0 });
 let environmentBefore: Record<string, string | undefined> = {};
-
-/** Every event the runner published, as the platform received it. */
-const delivered: Record<string, unknown>[] = [];
-/** The run holding each thread's lock, and every run that let go of its own while it held it. */
-const holders = new Map<string, string>();
-const released: string[] = [];
-const created = new Set<string>();
+/** Le runner durable du runtime, sans base. */
+const runner = runnerSansBase();
 
 const shell = {
   name: "run_shell",
@@ -65,18 +60,8 @@ function toolResults(request: ChatCompletionRequest): number {
   return request.messages.filter((message) => message.role === "tool").length;
 }
 
-async function until(done: () => boolean, what: string) {
-  const deadline = Date.now() + 15_000;
-  while (!done()) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-    await Bun.sleep(5);
-  }
-}
-
 beforeAll(async () => {
   llm.on({ predicate: () => true }, async (request) => {
-    const said = JSON.stringify(request.messages);
-    if (said.includes(TITLE_PROMPT)) return { content: '{"title":"Shell"}' };
     const done = toolResults(request);
     return done < COMMANDS.length
       ? {
@@ -121,115 +106,6 @@ beforeAll(async () => {
     },
   });
 
-  type Frame = [string | null, string | null, string, string, unknown];
-  const finished = (event: Record<string, unknown>) => {
-    delivered.push(event);
-    if (event.type !== "RUN_FINISHED" && event.type !== "RUN_ERROR") return;
-    const { runId } = event as { runId?: string };
-    // The platform lets go of the lock a moment after the run's end reaches it.
-    setTimeout(() => {
-      for (const [thread, holder] of holders)
-        if (holder === runId) holders.delete(thread);
-    }, RELEASE_LAG_MS);
-  };
-  platform = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request, server) {
-      const url = new URL(request.url);
-      if (url.pathname === "/runner/websocket")
-        return server.upgrade(request, {
-          data: undefined,
-          headers: { "Sec-WebSocket-Protocol": "phoenix" },
-        })
-          ? undefined
-          : new Response("upgrade failed", { status: 400 });
-      const raw = await request.text();
-      const body = (raw ? JSON.parse(raw) : {}) as Record<string, unknown>;
-      const [, api, threads, threadId, rest] = url.pathname.split("/");
-      if (api !== "api" || threads !== "threads")
-        return Response.json({ error: "not found" }, { status: 404 });
-      if (!threadId && request.method === "POST") {
-        created.add(String(body.threadId));
-        return Response.json(
-          { thread: { id: body.threadId, name: null } },
-          { status: 201 },
-        );
-      }
-      if (threadId && rest === undefined && request.method === "GET")
-        return created.has(threadId)
-          ? Response.json({ thread: { id: threadId, name: null } })
-          : Response.json(
-              {
-                error: {
-                  code: "THREAD_NOT_FOUND",
-                  message: "Thread not found.",
-                  category: "not_found",
-                  retryable: false,
-                },
-              },
-              { status: 404 },
-            );
-      if (threadId && rest === undefined && request.method === "PATCH")
-        return Response.json({ thread: { id: threadId, name: body.name } });
-      if (rest === "messages") return Response.json({ messages: [] });
-      if (rest === "lock" && request.method === "POST") {
-        const holder = holders.get(threadId as string);
-        if (holder && holder !== body.runId) {
-          return Response.json(
-            {
-              error: {
-                code: "THREAD_LOCK_FAILED",
-                message: "Thread is already locked by another runner.",
-                category: "conflict",
-                retryable: true,
-              },
-            },
-            { status: 409 },
-          );
-        }
-        holders.set(threadId as string, String(body.runId));
-        return Response.json({
-          threadId,
-          runId: body.runId,
-          joinToken: "join-token",
-          ttlSeconds: 20,
-        });
-      }
-      if (rest === "lock" && request.method === "PATCH")
-        return Response.json({ ttlSeconds: 20 });
-      if (rest === "lock" && request.method === "DELETE") {
-        if (holders.get(threadId as string) === body.runId) {
-          holders.delete(threadId as string);
-          released.push(String(body.runId));
-        }
-        return new Response(null, { status: 204 });
-      }
-      return Response.json({ error: "not found" }, { status: 404 });
-    },
-    websocket: {
-      message(socket, message) {
-        const [joinRef, ref, topic, event, payload] = JSON.parse(
-          String(message),
-        ) as Frame;
-        if (event === "event") finished(payload as Record<string, unknown>);
-        if (event === "events")
-          for (const one of (payload as { events?: Record<string, unknown>[] })
-            .events ?? [])
-            finished(one);
-        socket.send(
-          JSON.stringify([
-            joinRef,
-            ref,
-            topic,
-            "phx_reply",
-            { status: "ok", response: {} },
-          ]),
-        );
-      },
-    },
-  });
-
   environmentBefore = {
     OPENAI_BASE_URL: process.env.OPENAI_BASE_URL,
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
@@ -243,7 +119,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await llm.stop();
   relay.stop(true);
-  platform.stop(true);
+  runner.dispose();
   guard.stop();
   for (const [name, value] of Object.entries(environmentBefore)) {
     if (value === undefined) delete process.env[name];
@@ -251,8 +127,8 @@ afterAll(async () => {
   }
 });
 
-/** One replica: the runtime, mounted the way index.ts mounts it, against the shared platform. */
-function replica() {
+/** Le runtime, monté comme index.ts le monte, sur le runner durable. */
+function mount() {
   const roster: RegisteredAgent[] = [
     {
       id: BOT,
@@ -262,12 +138,7 @@ function replica() {
     },
   ];
   return mountCopilotRuntime(
-    loadConfig(
-      testEnvironment({
-        INTELLIGENCE_API_URL: `http://127.0.0.1:${platform.port}`,
-        INTELLIGENCE_GATEWAY_WS_URL: `ws://127.0.0.1:${platform.port}`,
-      }),
-    ),
+    loadConfig(testEnvironment()),
     createActorAgentResolver({
       loadAgents: async () => roster,
       model: { provider: "openai", defaultModel: "gpt-5.5" },
@@ -276,11 +147,12 @@ function replica() {
     }),
     async () => person,
     async () => ({ id: person.id, role: "admin" }),
+    { runner },
   );
 }
 
-test("three commands in a row, each a follow-up run on the other replica, all run and the Bot answers", async () => {
-  const replicas = [replica(), replica()];
+test("three commands in a row, each a follow-up run started at once, all run and the Bot answers", async () => {
+  const runtime = mount();
   const threadId = randomUUID();
   const messages: Record<string, unknown>[] = [
     {
@@ -290,14 +162,11 @@ test("three commands in a row, each a follow-up run on the other replica, all ru
     },
   ];
   const ran: string[] = [];
-  const runs: string[] = [];
   let answer = "";
   for (let turn = 0; turn < COMMANDS.length + 1; turn++) {
     const runId = randomUUID();
-    runs.push(runId);
-    const from = delivered.length;
     // The browser, which runs the computer tool and starts the next run with its result at once.
-    const response = await replicas[turn % 2]?.handler.fetch(
+    const response = await runtime.handler.fetch(
       new Request(`http://127.0.0.1/api/copilotkit/agent/${BOT}/run`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -312,22 +181,14 @@ test("three commands in a row, each a follow-up run on the other replica, all ru
         } as unknown as RunAgentInput),
       }),
     );
-    expect([turn, response?.status]).toEqual([turn, 200]);
-    await until(
-      () =>
-        delivered
-          .slice(from)
-          .some(
-            (event) =>
-              event.runId === runId &&
-              (event.type === "RUN_FINISHED" || event.type === "RUN_ERROR"),
-          ),
-      `run ${turn} to finish`,
-    );
-    const events = delivered.slice(from);
-    const call = events.find((event) => event.type === "TOOL_CALL_START") as
-      | { toolCallId: string; toolCallName: string }
-      | undefined;
+    expect([turn, response.status]).toEqual([turn, 200]);
+    // Le navigateur lit la réponse jusqu'à la fin du run : c'est là qu'il lance le suivant.
+    const events = await sseEvents(response);
+    if (!events.some((event) => event.type === "RUN_FINISHED"))
+      throw new Error(
+        `run ${turn} never finished: ${JSON.stringify(events.map(({ type, message }) => ({ type, message })))}`,
+      );
+    const call = events.find((event) => event.type === "TOOL_CALL_START");
     if (!call) {
       answer = events
         .filter((event) => event.type === "TEXT_MESSAGE_CONTENT")
@@ -335,11 +196,11 @@ test("three commands in a row, each a follow-up run on the other replica, all ru
         .join("");
       break;
     }
+    const toolCallId = String(call.toolCallId);
     const args = events
       .filter(
         (event) =>
-          event.type === "TOOL_CALL_ARGS" &&
-          event.toolCallId === call.toolCallId,
+          event.type === "TOOL_CALL_ARGS" && event.toolCallId === toolCallId,
       )
       .map((event) => String(event.delta ?? ""))
       .join("");
@@ -351,28 +212,34 @@ test("three commands in a row, each a follow-up run on the other replica, all ru
         role: "assistant",
         toolCalls: [
           {
-            id: call.toolCallId,
+            id: toolCallId,
             type: "function",
-            function: { name: call.toolCallName, arguments: args },
+            function: { name: String(call.toolCallName), arguments: args },
           },
         ],
       },
       {
         id: randomUUID(),
         role: "tool",
-        toolCallId: call.toolCallId,
+        toolCallId,
         content: `ran ${command}`,
       },
     );
   }
   expect(ran).toEqual(COMMANDS);
   expect(answer).toBe(FINAL);
-  // Every run let go of the conversation itself when it ended, while it still held it, and nothing
-  // holds it now.
-  await until(
-    () => runs.every((runId) => released.includes(runId)),
-    "every run to release its own lock",
-  );
-  expect(released).toEqual(runs);
-  expect(holders.has(threadId)).toBe(false);
+  // Rien ne retient la conversation : aucun run en cours dans le store du runtime, aucun verrou.
+  expect(ɵGLOBAL_STORE.peek(threadId)?.isRunning).toBe(false);
+  expect(runner.locks.blocks(threadId, randomUUID())).toBe(false);
+  // Un tour lancé par le serveur (relais, routine) la prend aussitôt.
+  const next = randomUUID();
+  expect(
+    await runtime.threadLock.acquire({
+      threadId,
+      runId: next,
+      userId: person.id,
+      agentId: BOT,
+    }),
+  ).toEqual({ runId: next });
+  await runtime.threadLock.release({ threadId, runId: next });
 }, 30_000);

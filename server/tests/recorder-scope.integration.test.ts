@@ -1,9 +1,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { CopilotKitIntelligence } from "@copilotkit/runtime/v2";
 import type { ExchangeResponse } from "@openbot/shared/recorder-api";
 import { RECORDER_EXTENSION_ID } from "@openbot/shared/recorder-extension";
-import { IntelligenceKnowingANewThread } from "@openbot/toolkit/copilotkit/agents";
 import { count, eq, inArray } from "drizzle-orm";
 import { GATED_ROUTES, runtimeRun } from "../src/admin/gate";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
@@ -11,23 +9,17 @@ import { createApp } from "../src/app";
 import type { AuditEventInput } from "../src/audit";
 import type { RoleRepository } from "../src/auth/guards";
 import { createStallGuard } from "../src/channels/stall-guard";
-import { loadConfig, requireIntelligence } from "../src/config";
+import { loadConfig } from "../src/config";
 import { mountCopilotRuntime } from "../src/copilot";
 import { createDatabase } from "../src/db/client";
 import { agents, users } from "../src/db/schema/core";
 import { routines } from "../src/db/schema/coworker";
-import {
-  learningOpenSkills,
-  learningSkillSharing,
-} from "../src/db/schema/learning";
 import { skills } from "../src/db/schema/plugins";
-import { createSkillApprovalStore } from "../src/learning/approvals";
-import { createLearningSettingsStore } from "../src/learning/settings";
-import { createLearningSharingStore } from "../src/learning/sharing";
 import { createRecorderExtension } from "../src/recorder/wiring";
 import { createRequestActor } from "../src/request-actor";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { SESSION_LIFETIME_MS, testEnvironment } from "./support/environment";
+import { runnerSansBase } from "./support/runner-local";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const prefix = `recorder-scope-${randomUUID()}`;
@@ -61,11 +53,6 @@ const recorder = createRecorderExtension({
   organizationAuth: undefined,
   roleRepository,
   peopleStore: { isRevoked: async () => false },
-  personalSpaces: {
-    containerFor: (userId) => `space-of-${userId}`,
-    state: async () => ({ state: "unassigned", containerId: null }),
-    kick: () => {},
-  },
   sessionLifetimeMs: SESSION_LIFETIME_MS,
   auditStore,
 });
@@ -73,20 +60,17 @@ const recorder = createRecorderExtension({
 // The agent resolver records every actor a run asks it to load Bots for, and serves the Bot to every
 // one of them, anonymous included: the worst case, a Bot anyone can reach, so only identity refuses.
 const loadedFor: string[] = [];
-// Who Intelligence was asked to open a thread for. Reaching it is a run starting.
-const threadsFor: string[] = [];
-// Every fetch, refused: nothing in this file may dial Intelligence (or anything else).
+// Chaque fetch, refusé : rien dans ce fichier ne sort vers le réseau. Le run du témoin tente l'appel
+// au modèle, et c'est ainsi qu'on sait qu'un run a vraiment commencé.
 const dialled: string[] = [];
 const spies: Array<{ mockRestore(): void }> = [];
 const guard = createStallGuard({ stallMs: 0 });
+// Le runner de production, sans base : ses écritures échouent sans bruit (support/runner-local.ts).
+const runner = runnerSansBase();
 const { identifyUser, identifyActor } = createRequestActor({
   singleUser: false,
-  resolveRecorder: recorder.resolve,
   getSession: async (headers) => getSession({ headers }),
   rolesForUser: (id) => roleRepository.rolesForUser(id),
-});
-const learningSettings = createLearningSettingsStore(undefined, {
-  containerId: "general",
 });
 const runtime = mountCopilotRuntime(
   config,
@@ -103,7 +87,7 @@ const runtime = mountCopilotRuntime(
   }),
   identifyUser,
   identifyActor,
-  { learningSettings, trajectoryCapture: recorder.trajectoryCapture },
+  { runner },
 );
 
 /*
@@ -124,18 +108,8 @@ args[2] = roleRepository;
 args[6] = runtime.handler;
 args[9] = agentProfileStore;
 args[12] = auditStore;
-const skillApprovals = createSkillApprovalStore(database);
-args[34] = {
+args[33] = {
   recorder,
-  personalLearning: {
-    store: createLearningSharingStore(database),
-    approvals: skillApprovals,
-    skillsOf: async () => ({ skills: [] }),
-    invalidate: () => {},
-    sharingAllowed: async () => true,
-    settings: learningSettings,
-    scopesFor: async () => [],
-  },
   approvals: {} as never,
 };
 const app = createApp(...args);
@@ -153,18 +127,11 @@ const call = (path: string, init: RequestInit & { json?: unknown } = {}) => {
 };
 
 async function counts() {
-  const of = async (
-    table:
-      | typeof routines
-      | typeof skills
-      | typeof learningSkillSharing
-      | typeof learningOpenSkills,
-  ) => (await database.select({ n: count() }).from(table))[0]?.n ?? 0;
+  const of = async (table: typeof routines | typeof skills) =>
+    (await database.select({ n: count() }).from(table))[0]?.n ?? 0;
   return {
     routines: await of(routines),
     skills: await of(skills),
-    sharing: await of(learningSkillSharing),
-    openSkills: await of(learningOpenSkills),
   };
 }
 
@@ -172,24 +139,6 @@ let token = "";
 
 beforeAll(async () => {
   spies.push(
-    spyOn(
-      CopilotKitIntelligence.prototype,
-      "getOrCreateThread",
-    ).mockImplementation(async (input) => {
-      threadsFor.push(input.userId);
-      throw new Error("No thread is opened in this test.");
-    }),
-    // The Learning assignment asks whether the thread exists first: it does not. Asked of the
-    // runtime's own client class, which answers that question itself (copilot.ts).
-    spyOn(
-      IntelligenceKnowingANewThread.prototype,
-      "getThread",
-    ).mockImplementation(async () => {
-      const error = new Error("Missing synthetic Thread");
-      error.name = "PlatformRequestError";
-      Object.assign(error, { status: 404 });
-      throw error;
-    }),
     // `typeof fetch` carries Bun's `preconnect` as well as the call, so the stand-in has one too.
     spyOn(globalThis, "fetch").mockImplementation(
       Object.assign(
@@ -224,6 +173,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const spy of spies) spy.mockRestore();
   guard.stop();
+  runner.dispose();
   await database.delete(agents).where(eq(agents.id, BOT));
   await database.delete(users).where(inArray(users.id, [owner]));
   await database.$client.close();
@@ -243,10 +193,6 @@ describe("a recorder bearer works only on the Recorder's own routes", () => {
       ["GET", "/api/agents"],
       ["POST", "/api/agents", { name: "Sneaky" }],
       ["GET", "/api/approvals"],
-      // Who else's Bots use the person's Skills is theirs to change in Settings, never the Recorder's.
-      ["GET", "/api/settings/learning"],
-      ["PUT", "/api/settings/learning/mode", { mode: "open" }],
-      ["PUT", "/api/settings/learning/skills/refund", { open: true }],
     ];
     for (const [method, path, json] of routes) {
       const answer = await call(path, {
@@ -277,18 +223,24 @@ describe("a recorder bearer works only on the Recorder's own routes", () => {
           forwardedProps: {},
         },
       });
+    // Un run commencé appelle le modèle du Bot (refusé par le fetch de ce fichier) : c'est le signe
+    // qu'il a démarré, le runner local ne passant par aucun service.
+    const modelCalls = () =>
+      dialled.filter((url) => new URL(url).hostname === "api.openai.com")
+        .length;
     // The control: the person's own session reaches the Bot and starts a run as them.
-    await run(COOKIE);
+    const control = await run(COOKIE);
+    expect(control.status).toBe(200);
+    await control.text();
     expect(loadedFor).toContain(owner);
-    expect(threadsFor).toEqual([owner]);
+    const calledByControl = modelCalls();
+    expect(calledByControl).toBeGreaterThan(0);
     const loaded = loadedFor.length;
     const answer = await run({ authorization: `Bearer ${token}` });
     expect(answer.ok).toBe(false);
-    expect(threadsFor).toEqual([owner]);
     expect(loadedFor.slice(loaded)).not.toContain(owner);
-    const intelligence = requireIntelligence(config.runtime).apiUrl;
-    expect(dialled.filter((url) => url.startsWith(intelligence))).toEqual([]);
-  });
+    expect(modelCalls()).toBe(calledByControl);
+  }, 15_000);
 
   test("no gate rule matches a recorder path", () => {
     for (const path of ["/api/recorder/me", "/api/recorder/learning"]) {

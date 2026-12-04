@@ -21,7 +21,6 @@ export const FORCED: Readonly<Record<string, string>> = Object.freeze({
   COPILOTKIT_TELEMETRY_DISABLED: "1",
   DO_NOT_TRACK: "1",
   OPENBOT_PRODUCT_TELEMETRY: "0",
-  OPENBOT_SELF_HOST_BANNER: "false",
 });
 
 /** Valeur posée seulement si l'exploitant n'en a écrit aucune. */

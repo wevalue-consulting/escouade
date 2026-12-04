@@ -172,7 +172,7 @@ if [[ "$args" == *"/internal/routines/run"* ]]; then
   exit 0
 fi
 if [[ "$args" == *"/api/copilotkit/info"* ]]; then
-  printf '{"licenseStatus":"valid","mode":"test","agents":{"analyst":{}}}'
+  printf '{"mode":"test","telemetryDisabled":true,"agents":{"analyst":{}}}'
   exit 0
 fi
 if [[ "$args" == *"http://localhost:3010/"* ]]; then
@@ -206,10 +206,9 @@ exit 0
   );
   // The runtime health check is a script piped into `bun run -`, so that one invocation is the real
   // Bun: it is what decides whether the run carries on. Everything else Bun would start is faked.
-  // The Learning container check answers with one line, which start.sh relays.
   await writeExecutable(
     join(fakeBin, "bun"),
-    '#!/usr/bin/env bash\nif [ "$1" = run ] && [ "$2" = - ]; then\n  if [ -n "$BROKER_ENVIRONMENT_PROBE" ]; then "$REAL_BUN" --env-file=.env scripts/probe-broker-environment.ts; fi\n  exec "$REAL_BUN" "$@"\nfi\nif [ "$1" = scripts/setup-learning.ts ]; then echo "noise"; echo "LEARNING-CHECK $*"; fi\nif [ "$1" = scripts/setup-composio.ts ]; then\n  if [ "$TEST_COMPOSIO_SETUP" = real-helper ] || [ "$TEST_COMPOSIO_SETUP" = real-cli ]; then exec "$REAL_BUN" "$@"; fi\n  if [ "$TEST_COMPOSIO_SETUP" = failed ]; then echo "Composio setup failed. Sign in and retry." >&2; exit 1; fi\n  if [ "$TEST_COMPOSIO_SETUP" = configured ]; then printf "COMPOSIO_API_KEY=synthetic-project-key\\n" >> .env; echo "COMPOSIO-CONFIGURED"; fi\nfi\nexit 0\n',
+    '#!/usr/bin/env bash\nif [ "$1" = run ] && [ "$2" = - ]; then\n  if [ -n "$BROKER_ENVIRONMENT_PROBE" ]; then "$REAL_BUN" --env-file=.env scripts/probe-broker-environment.ts; fi\n  exec "$REAL_BUN" "$@"\nfi\nif [ "$1" = scripts/setup-composio.ts ]; then\n  if [ "$TEST_COMPOSIO_SETUP" = real-helper ] || [ "$TEST_COMPOSIO_SETUP" = real-cli ]; then exec "$REAL_BUN" "$@"; fi\n  if [ "$TEST_COMPOSIO_SETUP" = failed ]; then echo "Composio setup failed. Sign in and retry." >&2; exit 1; fi\n  if [ "$TEST_COMPOSIO_SETUP" = configured ]; then printf "COMPOSIO_API_KEY=synthetic-project-key\\n" >> .env; echo "COMPOSIO-CONFIGURED"; fi\nfi\nexit 0\n',
   );
   // What `python3` is on a stock Windows machine: the Microsoft Store alias, which runs nothing. A
   // script that still needed it would stop at the health check in every test in this file.
@@ -346,7 +345,7 @@ describe("start.sh automatic Composio setup", () => {
     },
   );
 
-  test("provisions without Learning configuration and restarts a server to reload its environment", async () => {
+  test("provisions and restarts a server to reload its environment", async () => {
     const result = await runStartWithStaleServerProbe(401, {
       composioSetup: "configured",
     });
@@ -355,11 +354,10 @@ describe("start.sh automatic Composio setup", () => {
     expect(result.stdout).toContain(
       "a secret was generated this run, so the server is restarted",
     );
-    expect(result.stdout).not.toContain("LEARNING-CHECK");
   });
 
   /**
-   * PROVISIONING IS BEST-EFFORT, LIKE LEARNING. It ran under `set -e`, so a checkout with no
+   * PROVISIONING IS BEST-EFFORT. It ran under `set -e`, so a checkout with no
    * Composio key could not start at all while offline, signed out of the CLI, on a CLI without
    * `integrations composio provision`, or against an Ops without the provisioning service.
    */
@@ -415,23 +413,21 @@ describe("start.sh automatic Composio setup", () => {
 
 describe("start.sh runtime health", () => {
   /**
-   * THE LICENCE IS CHECKED WITHOUT PYTHON.
+   * THE RUNTIME IS CHECKED WITHOUT PYTHON.
    *
    * The check used to be a `python3` heredoc. On Windows `python3` is usually the Microsoft Store
    * alias, which exits 49, so `set -e` ended the run at "3/4 Runtime health" with the server and
    * worker already up and the app never started. The fake `python3` beside this file's other fakes
    * is that alias; the line below is only printed if the check ran, in Bun, and passed.
    */
-  test("checks the licence and names the Bots without python3", async () => {
+  test("names the Bots without python3", async () => {
     const result = await runStartWithStaleServerProbe(401);
 
     expect({ exitCode: result.exitCode, stderr: result.stderr }).toEqual({
       exitCode: 0,
       stderr: "",
     });
-    expect(result.stdout).toContain(
-      "licence valid · mode test · Bots: analyst",
-    );
+    expect(result.stdout).toContain("mode test · Bots: analyst");
   });
 });
 
@@ -550,50 +546,6 @@ describe("start.sh one computer each", () => {
         "compose up -d --build postgres supervisor agent-computer agent-bot agent-langgraph",
       );
     }
-  });
-});
-
-describe("start.sh Learning container check", () => {
-  /**
-   * The server assigns `openbot` once it exists, but its runtime key cannot create it. start.sh asks
-   * the setup helper, without a browser or a prompt, to make sure it exists, and relays its last line.
-   */
-  test.each(["INTELLIGENCE_API_KEY", "CPK_INTELLIGENCE_API_KEY"])(
-    "runs the non-interactive check when %s is set",
-    async (keyName) => {
-      const result = await runStartWithStaleServerProbe(401, {
-        settings: { [keyName]: "cpk-synthetic" },
-      });
-
-      expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain(
-        "LEARNING-CHECK scripts/setup-learning.ts --non-interactive",
-      );
-      expect(result.stdout).not.toContain("noise");
-    },
-  );
-
-  test.each([
-    [
-      "a container is named",
-      { CPK_INTELLIGENCE_LEARNING_CONTAINER_ID: "mine" },
-    ],
-    ["it is switched off", { OPENBOT_LEARNING_AUTO_ASSIGN: "false" }],
-    ["it is switched off with 0", { OPENBOT_LEARNING_AUTO_ASSIGN: "0" }],
-  ])("is skipped when %s", async (_, settings) => {
-    const result = await runStartWithStaleServerProbe(401, {
-      settings: { INTELLIGENCE_API_KEY: "cpk-synthetic", ...settings },
-    });
-
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).not.toContain("LEARNING-CHECK");
-  });
-
-  test("is skipped without a runtime key", async () => {
-    const result = await runStartWithStaleServerProbe(401);
-
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).not.toContain("LEARNING-CHECK");
   });
 });
 

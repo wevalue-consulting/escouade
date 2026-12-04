@@ -1,11 +1,7 @@
 import { DEV_ACTOR } from "./auth/dev-actor";
 import type { OpenBotRole } from "./auth/roles";
 import type { IdentifyActor, IdentifyUser } from "./copilot";
-import {
-  RECORDER_BEARER_PREFIX,
-  type RecorderResolver,
-} from "./recorder/guard";
-import { isTrajectoryConnectPath } from "./recorder/trajectory-gate";
+import { RECORDER_BEARER_PREFIX } from "./recorder/guard";
 
 type RequestActor = { id: string; name: string; role: OpenBotRole };
 
@@ -46,7 +42,6 @@ export function actorName(user: {
  */
 export function createRequestActor(deps: {
   singleUser: boolean;
-  resolveRecorder?: RecorderResolver;
   getSession(headers: Headers): Promise<SessionLike | null | undefined>;
   rolesForUser(userId: string): Promise<OpenBotRole[]>;
 }): {
@@ -55,20 +50,11 @@ export function createRequestActor(deps: {
   identifyActor: IdentifyActor;
 } {
   async function resolveRequestActor(request: Request): Promise<RequestActor> {
-    // A Recorder token is answered only on the capture pass, in every auth mode: it can never run a Bot.
+    // Un jeton du Recorder ne fait jamais tourner un Bot, dans aucun mode. Il n'ouvrait que la passe
+    // de capture vers Learning, retirée d'Escouade avec le mode Intelligence.
     if (
       request.headers.get("authorization")?.startsWith(RECORDER_BEARER_PREFIX)
     ) {
-      if (
-        deps.resolveRecorder &&
-        isTrajectoryConnectPath(new URL(request.url).pathname)
-      ) {
-        const resolution = await deps.resolveRecorder(request);
-        if (resolution && "actor" in resolution) {
-          const { actor } = resolution;
-          return { id: actor.id, name: actorName(actor), role: actor.role };
-        }
-      }
       throw new Error("A CopilotKit run requires a signed-in user.");
     }
     if (deps.singleUser) {
@@ -90,7 +76,7 @@ export function createRequestActor(deps: {
     };
   }
 
-  /** The Intelligence projection of {@link resolveRequestActor}: threads are scoped to this person. */
+  /** The runtime's projection of {@link resolveRequestActor}: threads are scoped to this person. */
   const identifyUser: IdentifyUser = async (request) => {
     const { id, name } = await resolveRequestActor(request);
     return { id, name };

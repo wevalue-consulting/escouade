@@ -309,16 +309,4 @@ describe("runtime en mode THREAD_STORE=postgres", () => {
     expect(JSON.stringify(info)).not.toContain("ws://");
     expect(JSON.stringify(info)).not.toContain("wss://");
   });
-
-  test("le mode postgres refuse de monter le runtime sans runner durable", () => {
-    const config = loadConfig(postgresEnvironment());
-    expect(() =>
-      mountCopilotRuntime(
-        config,
-        {} as never,
-        async () => ({ id: "x", name: "x" }),
-        async () => ({ id: "x", role: "user" }),
-      ),
-    ).toThrow("THREAD_STORE=postgres");
-  });
 });

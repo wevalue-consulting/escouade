@@ -26,7 +26,7 @@ import type { ComputerGateway } from "../computer/gateway";
 import type { EgressPolicy } from "../computer/policy-network";
 import { actorOf } from "../computer/routes";
 import { reasonWithoutStatement } from "../db/query-failure";
-import { recorderAudit, recorderConnected } from "../recorder/connected";
+import { recorderAudit } from "../recorder/connected";
 import type {
   BotBrowserRevokeReason,
   RecorderConnectionStore,
@@ -63,8 +63,8 @@ import {
  * left behind, and is revoked the next time the server reads this Bot's browser, mints another for it, or hands its wheel
  * back to the Bot. Each is in Settings, Browsers while it lives, named for the Bot, and can be disconnected there.
  *
- * THE BOT'S NETWORK FOLLOWS THE CONNECTIONS. While one is live the Bot's computer is pushed its policy with OpenBot's and
- * the gateway's origins let through (`botBrowserNetwork`), which the Recorder needs and the Bot does not. The Bot cannot
+ * THE BOT'S NETWORK FOLLOWS THE CONNECTIONS. While one is live the Bot's computer is pushed its policy with OpenBot's
+ * origins let through (`botBrowserNetwork`), which the Recorder needs and the Bot does not. The Bot cannot
  * act while a person holds its wheel, and after a person has held it the Bot acts again only once that person hands it
  * back through these routes (a restart or a stop leaves the computer waiting for a person: agent-computer's control.ts),
  * which revokes every connection and pushes the Bot its own policy. So the Bot never acts with the Recorder's way out.
@@ -117,7 +117,7 @@ const CONTROL_PATH = "/control";
  *   STATE_TIMEOUT_MS all told, and Bun's own 10 s kept. A browser that does not answer in it is said to be slow (504),
  *   and the screen keeps showing what it last read.
  * - Record and Stop: a start connects the Recorder and records (up to START_TIMEOUT_MS), and Stop waits on the computer
- *   for the last of the recording to reach Intelligence before it disconnects the Recorder.
+ *   for the last of the recording before it disconnects the Recorder.
  * - The bar and narration: the computer's own wait for a page.
  * - Clear: a recording there ends and the last of it is waited for, the browser closes and its profile goes, and it
  *   starts again (up to CLEAR_TIMEOUT_MS on the computer).
@@ -219,8 +219,8 @@ async function heldConnections(
 }
 
 /**
- * A Bot's network policy as it must be now (admin/controls.ts `duringRecording`): its own, with OpenBot's and the
- * Intelligence gateway's origins let through while its browser holds a Recorder connection, which is from Record until
+ * A Bot's network policy as it must be now (admin/controls.ts `duringRecording`): its own, with OpenBot's origins let
+ * through while its browser holds a Recorder connection, which is from Record until
  * the recording is stopped or found left behind. Read from the database, so every replica's push says the same, the
  * periodic one included, and a recording started through one server is not cut off by another's push.
  */
@@ -228,8 +228,6 @@ export function botBrowserNetwork(input: {
   connections: Pick<RecorderConnectionStore, "atInstall">;
   /** This OpenBot's addresses (its public URL and its app's). */
   openbotUrls: readonly (string | undefined)[];
-  /** INTELLIGENCE_GATEWAY_WS_URL ; absent sans Intelligence (THREAD_STORE=postgres). */
-  gatewayUrl?: string;
 }): (botId: string, policy: EgressPolicy) => Promise<EgressPolicy> {
   const rules = recorderOriginRules(input);
   return async (botId, policy) =>
@@ -252,7 +250,7 @@ export type BotBrowserRouteDeps = {
   /** The Recorder's connections and what goes with them (recorder/wiring.ts). */
   recorder: Pick<
     RecorderExtensionDeps,
-    "connections" | "user" | "sealOrganizationSession" | "onConnected"
+    "connections" | "user" | "sealOrganizationSession"
   >;
   /** The address the Recorder reaches this OpenBot at (browser/address.ts), from the request's Origin. */
   openbotUrl: (requestOrigin: string | undefined) => string | null;
@@ -747,10 +745,6 @@ export function createBotBrowser(deps: BotBrowserRouteDeps): BotBrowser {
     }
     if (!made)
       return Response.json({ error: SENTENCES.notConnected }, { status: 500 });
-    recorderConnected({
-      userId: made.userId,
-      onConnected: deps.recorder.onConnected,
-    });
     const mine = { ...made.connection, userId: actor.id };
     /** The start did not happen: its connection goes, and with it the Bot's wider policy. */
     const unmade = async (response: Response) => {

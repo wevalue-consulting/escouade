@@ -46,11 +46,8 @@ type Harness = ReturnType<typeof build>;
 function build(
   extra: Record<string, string | undefined> = {},
   options: {
-    kickThrows?: boolean;
     /** The trail refuses every row written with a connection (connections.ts writes them in its transaction). */
     auditFails?: boolean;
-    /** What Intelligence answers for trajectory summaries. */
-    intelligenceFetch?: typeof fetch;
   } = {},
 ) {
   const config = loadConfig(
@@ -68,30 +65,14 @@ function build(
     },
   };
   const roleRepository = { rolesForUser: async () => ["user" as const] };
-  /** The person's own Learning space, faked: what the Recorder is told, and whose browsers connected. */
-  const kicked: string[] = [];
   const recorder = createRecorderExtension({
     config,
     database,
     organizationAuth: undefined,
     roleRepository,
     peopleStore: { isRevoked: async () => false },
-    personalSpaces: {
-      containerFor: (userId) => `space-of-${userId}`,
-      state: async (userId) => ({
-        state: "assigned",
-        containerId: `space-of-${userId}`,
-      }),
-      kick: (userId) => {
-        kicked.push(userId);
-        if (options.kickThrows) throw new Error("credential store down");
-      },
-    },
     sessionLifetimeMs: SESSION_LIFETIME_MS,
     auditStore,
-    ...(options.intelligenceFetch
-      ? { intelligenceFetch: options.intelligenceFetch }
-      : {}),
     ...(options.auditFails
       ? {
           auditFor: () => ({
@@ -129,9 +110,9 @@ function build(
   } as never;
   args[2] = roleRepository;
   args[12] = auditStore;
-  args[34] = { recorder };
+  args[33] = { recorder };
   const app = createApp(...args);
-  return { app, audits, config, kicked };
+  return { app, audits, config };
 }
 
 const call = (
@@ -351,13 +332,6 @@ describe("connecting", () => {
     expect(again.status).toBe(400);
   });
 
-  test("connecting still succeeds when starting the person's Learning space fails", async () => {
-    const h = build({}, { kickThrows: true });
-    const made = await connect(h, "7".repeat(32));
-    expect(made.token).toMatch(/^obr_/);
-    expect(h.kicked).toEqual([owner]);
-  });
-
   test("the same copy connecting again replaces its older connection", async () => {
     const h = build();
     const first = await connect(h, "d".repeat(32));
@@ -468,11 +442,9 @@ describe("using the bearer", () => {
     );
   });
 
-  test("me, the person's own Learning space and the connections list", async () => {
+  test("me, the person's (absent) Learning space and the connections list", async () => {
     const h = build();
     const made = await connect(h, "1".repeat(32));
-    // Connecting the browser starts making the person's space, so it is there before the first recording.
-    expect(h.kicked).toEqual([owner]);
     const me = await call(h, "/api/recorder/me", {
       headers: bearer(made.token),
     });
@@ -492,9 +464,10 @@ describe("using the bearer", () => {
     expect(LEARNING_SPACE_STATES as readonly string[]).toContain(
       answer.learning.state,
     );
+    // Learning est retiré d'Escouade : aucun espace, la réponse que l'extension lit comme « Learning coupé ».
     expect(answer.learning).toEqual({
-      state: "assigned",
-      containerId: `space-of-${owner}`,
+      state: "unassigned",
+      containerId: null,
     });
     // There is no Bot list any more: a recording is the person's, not a Bot's.
     expect(
@@ -637,38 +610,24 @@ describe("using the bearer", () => {
 });
 
 describe("recordings", () => {
-  test("a person sees only their own recordings, newest first, 50 at a time", async () => {
+  /*
+   * Escouade : les résumés des enregistrements venaient de CopilotKit Intelligence, retiré. La liste
+   * d'une personne qui a des enregistrements répond donc « indisponible », sans rien appeler (le
+   * câblage ne prend plus de fetch), et ne montre aucune ligne. Ce que chacun voit de ses seuls
+   * enregistrements, 50 par page, est éprouvé sur le magasin lui-même
+   * (recorder-trajectory-bindings.integration.test.ts).
+   */
+  test("a person's recordings are unavailable, and a bad page is refused", async () => {
     const mine = Array.from({ length: 51 }, () => randomUUID());
-    const theirs = randomUUID();
     const base = Date.parse("2026-01-01T00:00:00.000Z");
-    await database.insert(recorderTrajectoryBindings).values([
-      ...mine.map((trajectoryId, index) => ({
+    await database.insert(recorderTrajectoryBindings).values(
+      mine.map((trajectoryId, index) => ({
         trajectoryId,
         userId: owner,
         createdAt: new Date(base + index * 1_000),
       })),
-      { trajectoryId: theirs, userId: busy, createdAt: new Date(base) },
-    ]);
-    const asked: string[] = [];
-    const intelligenceFetch = (async (input: Request | string | URL) => {
-      const url = String(input);
-      asked.push(url);
-      const ids = (new URL(url).searchParams.get("ids") ?? "")
-        .split(",")
-        .filter(Boolean);
-      return Response.json({
-        items: ids.map((trajectoryId) => ({
-          trajectoryId,
-          createdAt: new Date(base).toISOString(),
-          firstEventAt: new Date(base).toISOString(),
-          lastEventAt: new Date(base).toISOString(),
-          eventCount: 3,
-          workflow: "Send the report",
-          outcome: { phase: "succeeded", reason: null },
-        })),
-      });
-    }) as unknown as typeof fetch;
-    const h = build({}, { intelligenceFetch });
+    );
+    const h = build();
 
     const anonymous = await call(h, "/api/recorder/recordings");
     expect(anonymous.status).toBe(401);
@@ -677,24 +636,27 @@ describe("recordings", () => {
       headers: COOKIE,
     });
     expect(first.status).toBe(200);
-    const page1 = (await first.json()) as RecordingsPage;
-    expect(page1.recordings).toHaveLength(50);
-    expect(page1.recordings.map((row) => row.id)).toEqual(
-      [...mine].reverse().slice(0, 50),
-    );
-    expect(page1.nextCursor).not.toBeNull();
+    expect((await first.json()) as RecordingsPage).toEqual({
+      recordings: [],
+      nextCursor: null,
+      unavailable: "unavailable",
+    });
 
+    // Une page suivante garde son curseur, pour que « Show more » puisse la redemander.
+    const later = Buffer.from(
+      `${new Date(base + 10_000).toISOString()}|${mine[10]}`,
+    ).toString("base64url");
     const second = await call(
       h,
-      `/api/recorder/recordings?cursor=${encodeURIComponent(page1.nextCursor ?? "")}`,
+      `/api/recorder/recordings?cursor=${encodeURIComponent(later)}`,
       { headers: COOKIE },
     );
-    const page2 = (await second.json()) as RecordingsPage;
-    expect(page2.recordings.map((row) => row.id)).toEqual([mine[0]]);
-    expect(page2.nextCursor).toBeNull();
-
-    expect(asked.join(" ")).not.toContain(theirs);
-    expect(JSON.stringify([page1, page2])).not.toContain(theirs);
+    expect(second.status).toBe(200);
+    expect((await second.json()) as RecordingsPage).toEqual({
+      recordings: [],
+      nextCursor: later,
+      unavailable: "unavailable",
+    });
 
     const bad = await call(h, "/api/recorder/recordings?cursor=nonsense", {
       headers: COOKIE,

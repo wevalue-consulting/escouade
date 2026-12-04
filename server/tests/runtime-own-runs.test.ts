@@ -20,6 +20,7 @@ import {
   registeredAgentFromRow,
 } from "../src/copilot";
 import { testEnvironment } from "./support/environment";
+import { runnerSansBase, sseEvents } from "./support/runner-local";
 
 /**
  * The runs the CopilotKit runtime makes for itself on a Bot hold none of the Bot's tools.
@@ -33,8 +34,11 @@ import { testEnvironment } from "./support/environment";
  * Driven through the real path: the handler `mountCopilotRuntime` returns, the real resolver
  * building a built-in Bot and a remote AG-UI Bot, the real subagent tool wired the way
  * `server/src/index.ts` wires it, and the runtime's own thread naming. The fakes are the model
- * (`@copilotkit/aimock`), the remote Bot's endpoint, and the Intelligence platform (REST and the
- * runner's Phoenix channel), all on 127.0.0.1.
+ * (`@copilotkit/aimock`) and the remote Bot's endpoint, all on 127.0.0.1.
+ *
+ * Escouade : le runtime tourne en SSE sur son runner durable (ici sans base). Le nommage d'une
+ * conversation par le runtime n'existe qu'en mode Intelligence ; les cas ci-dessous gardent la
+ * garantie qui compte : aucun run de titre n'atteint le modèle ni un Bot.
  */
 
 /**
@@ -65,9 +69,6 @@ const modelRequests: ChatCompletionRequest[] = [];
 const remoteRequests: RunAgentInput[] = [];
 /** Each request the endpoint received, as the bytes it was sent. */
 const remoteBodies: string[] = [];
-const named = new Map<string, string>();
-const created = new Set<string>();
-const delivered: { runId?: string; type?: string }[] = [];
 /** How many times each kind of run has asked the model (or the endpoint) to name a thread. */
 const namingCalls = { model: 0, remote: 0 };
 /** Whether the first naming call asks for a subagent. */
@@ -114,11 +115,10 @@ const llm = new LLMock({ host: "127.0.0.1", port: 0 });
 let relay: ReturnType<typeof Bun.serve>;
 
 /* ------------------------------------------------------------------------------------------------
- * The remote Bot's endpoint, and the Intelligence platform.
+ * The remote Bot's endpoint.
  * ---------------------------------------------------------------------------------------------- */
 
 let endpoint: ReturnType<typeof Bun.serve>;
-let platform: ReturnType<typeof Bun.serve>;
 
 function sse(events: Record<string, unknown>[]) {
   return new Response(
@@ -227,14 +227,8 @@ const resolver = createActorAgentResolver({
   ],
 });
 let runtime: ReturnType<typeof mountCopilotRuntime>;
-
-async function until(done: () => boolean, what: string) {
-  const deadline = Date.now() + 15_000;
-  while (!done()) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-    await Bun.sleep(10);
-  }
-}
+/** Le runner durable du runtime, sans base : chaque run se lit dans sa réponse SSE. */
+const runner = runnerSansBase();
 
 /** A person's message to a Bot in a new conversation, through the runtime's run route. */
 async function personAsks(
@@ -260,13 +254,12 @@ async function personAsks(
     }),
   );
   expect(response.status).toBe(200);
-  await until(
-    () =>
-      delivered.some(
-        (event) => event.runId === runId && event.type === "RUN_FINISHED",
-      ),
-    "the person's run to finish",
-  );
+  // La réponse SSE porte les événements de ce seul run : la lire jusqu'au bout, c'est attendre sa fin.
+  const events = await sseEvents(response);
+  if (!events.some((event) => event.type === "RUN_FINISHED"))
+    throw new Error(
+      `the person's run never finished: ${JSON.stringify(events.map(({ type, message }) => ({ type, message })))}`,
+    );
   // The runtime once named a new conversation beside the person's run, as a run of its own started
   // as the thread was made. Long enough for one to reach the model or the endpoint, had it started.
   await new Promise((resolve) => setTimeout(resolve, NAMING_WINDOW_MS));
@@ -350,77 +343,6 @@ beforeAll(async () => {
     },
   });
 
-  type Frame = [string | null, string | null, string, string, unknown];
-  platform = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request, server) {
-      const url = new URL(request.url);
-      if (url.pathname === "/runner/websocket")
-        return server.upgrade(request, {
-          data: undefined,
-          headers: { "Sec-WebSocket-Protocol": "phoenix" },
-        })
-          ? undefined
-          : new Response("upgrade failed", { status: 400 });
-      const raw = await request.text();
-      const body = (raw ? JSON.parse(raw) : {}) as Record<string, unknown>;
-      const [, api, threads, threadId, rest] = url.pathname.split("/");
-      if (api !== "api" || threads !== "threads")
-        return Response.json({ error: "not found" }, { status: 404 });
-      // A thread nobody has run yet does not exist, so the runtime creates it and names it.
-      if (!threadId && request.method === "POST") {
-        created.add(String(body.threadId));
-        return Response.json({ thread: { id: body.threadId, name: null } });
-      }
-      if (threadId && rest === undefined && request.method === "GET")
-        return created.has(threadId)
-          ? Response.json({
-              thread: { id: threadId, name: named.get(threadId) ?? null },
-            })
-          : Response.json({ error: "THREAD_NOT_FOUND" }, { status: 404 });
-      if (threadId && rest === undefined && request.method === "PATCH") {
-        named.set(threadId, String(body.name));
-        return Response.json({ thread: { id: threadId, name: body.name } });
-      }
-      if (rest === "messages") return Response.json({ messages: [] });
-      if (rest === "lock" && request.method === "POST")
-        return Response.json({
-          threadId,
-          runId: body.runId,
-          joinToken: "join-token",
-          ttlSeconds: 20,
-        });
-      if (rest === "lock" && request.method === "PATCH")
-        return Response.json({ ttlSeconds: 20 });
-      if (rest === "lock" && request.method === "DELETE")
-        return new Response(null, { status: 204 });
-      return Response.json({ error: "not found" }, { status: 404 });
-    },
-    websocket: {
-      message(socket, message) {
-        const [joinRef, ref, topic, event, payload] = JSON.parse(
-          String(message),
-        ) as Frame;
-        if (event === "event")
-          delivered.push(payload as (typeof delivered)[number]);
-        if (event === "events")
-          delivered.push(
-            ...((payload as { events: typeof delivered }).events ?? []),
-          );
-        socket.send(
-          JSON.stringify([
-            joinRef,
-            ref,
-            topic,
-            "phx_reply",
-            { status: "ok", response: {} },
-          ]),
-        );
-      },
-    },
-  });
-
   environmentBefore = {
     OPENAI_BASE_URL: process.env.OPENAI_BASE_URL,
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
@@ -465,8 +387,6 @@ beforeAll(async () => {
   runtime = mountCopilotRuntime(
     loadConfig(
       testEnvironment({
-        INTELLIGENCE_API_URL: `http://127.0.0.1:${platform.port}`,
-        INTELLIGENCE_GATEWAY_WS_URL: `ws://127.0.0.1:${platform.port}`,
         // Escouade : les interfaces générées sont fermées par défaut ; ce fichier vérifie ce qu'un
         // tour envoie quand elles sont ouvertes, comme dans l'amont.
         OPENBOT_GENERATIVE_UI: "true",
@@ -475,6 +395,7 @@ beforeAll(async () => {
     resolver,
     async () => person,
     async () => ({ id: person.id, role: "user" }),
+    { runner },
   );
 });
 
@@ -494,7 +415,7 @@ afterAll(async () => {
   await llm.stop();
   relay.stop(true);
   endpoint.stop(true);
-  platform.stop(true);
+  runner.dispose();
   globalThis.fetch = realFetch;
   for (const [name, value] of Object.entries(environmentBefore)) {
     if (value === undefined) delete process.env[name];
@@ -517,11 +438,10 @@ test("a harness Bot's first message reaches the harness exactly once: no title r
   expect(remoteRequests.filter((input) => isNaming(input.messages))).toEqual(
     [],
   );
-  expect(named.has(threadId)).toBe(false);
 });
 
 test("somebody's own agent gets the person's one run, and no title run on the deployment's model either", async () => {
-  const { threadId } = await personAsks(REMOTE, "Plan the team offsite.");
+  await personAsks(REMOTE, "Plan the team offsite.");
 
   expect(remoteRequests).toHaveLength(1);
   expect(remoteRequests.filter((input) => isNaming(input.messages))).toEqual(
@@ -530,17 +450,15 @@ test("somebody's own agent gets the person's one run, and no title run on the de
   expect(modelRequests.filter((request) => isNaming(request.messages))).toEqual(
     [],
   );
-  expect(named.has(threadId)).toBe(false);
 });
 
 test("a built-in Bot's first message asks the model once, with no title run, so nothing can start a subagent nobody asked for", async () => {
-  const { threadId } = await personAsks(BUILT_IN, "Plan the team offsite.");
+  await personAsks(BUILT_IN, "Plan the team offsite.");
 
   expect(modelRequests.filter((request) => isNaming(request.messages))).toEqual(
     [],
   );
   expect(subagentsStarted).toEqual([]);
-  expect(named.has(threadId)).toBe(false);
 });
 
 test("a turn sends the endpoint the component catalog once, as the guide, and not the browser's envelope as well", async () => {

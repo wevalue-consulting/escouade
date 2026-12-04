@@ -1,16 +1,7 @@
 import type { Message, RunAgentInput } from "@ag-ui/client";
 import { type AbstractAgent, HttpAgent } from "@ag-ui/client";
-import type {
-  BuiltInAgentConfiguration,
-  CopilotRuntimeHooks,
-  GetTrajectoryLearningContainerIds,
-} from "@copilotkit/runtime/v2";
-import {
-  type CopilotKitIntelligence,
-  CopilotRuntime,
-  IntelligenceAgentRunner,
-  resolveModel,
-} from "@copilotkit/runtime/v2";
+import type { BuiltInAgentConfiguration } from "@copilotkit/runtime/v2";
+import { CopilotRuntime, resolveModel } from "@copilotkit/runtime/v2";
 import { createCopilotHonoHandler } from "@copilotkit/runtime/v2/hono";
 import {
   type ComputerGuidance,
@@ -35,26 +26,19 @@ import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import {
   BuiltInAgentWithSaneHistory,
   CloningRemoteAgent,
-  IntelligenceKnowingANewThread,
   RUNTIME_STATE_TOOLS,
   RunBuiltAgent,
   UnavailableAgent,
 } from "@openbot/toolkit/copilotkit/agents";
 import { firingChecklist } from "@openbot/toolkit/copilotkit/firing-checklist";
 import { UNATTENDED_STEPS } from "@openbot/toolkit/copilotkit/last-step";
-import { createIntelligenceThreadLock } from "@openbot/toolkit/copilotkit/thread-lock";
 import type { GrantedTool, ToolExecution } from "@openbot/toolkit/granted-tool";
 import { parametersFor } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolsMiddleware } from "@openbot/toolkit/headless-tools";
 import { sanitizeSeededHistory } from "@openbot/toolkit/history-sanitize";
 import { executeNativeApprovalTool } from "@openbot/toolkit/native-approval";
-import {
-  observeDetachedRun,
-  type PlatformRun,
-  stopRecorder,
-} from "@openbot/toolkit/run-stop";
+import { observeDetachedRun } from "@openbot/toolkit/run-stop";
 import type { RunnerLike } from "@openbot/toolkit/run-turn";
-import { historyOrEmpty } from "@openbot/toolkit/thread-history";
 import { defer, from, switchMap } from "rxjs";
 import { z } from "zod";
 import {
@@ -103,25 +87,10 @@ import {
 } from "./channels/attachment-parts";
 import type { AgentFetch, StallGuard } from "./channels/stall-guard";
 import { installChatCompletionsNormalizer } from "./chat-completions-content";
-import { type DeploymentConfig, intelligenceSettingsOf } from "./config";
+import type { DeploymentConfig } from "./config";
 import { observeModelConnection } from "./desktop-connection-failure";
 import { desktopTelemetryProperties } from "./desktop-telemetry";
 import { currentEdition } from "./edition";
-import { observeIntelligenceAuthentication } from "./intelligence-client";
-import { capturePassOrigin } from "./intelligence-gateway-proxy";
-import {
-  LEARNED_SKILL_TOOL_COUNT,
-  RemoteLearnedSkillsMiddleware,
-} from "./learning/remote";
-import {
-  type AcquireLearnedSkills,
-  createLearningRuntime,
-  LEARNED_SKILL_TOOL_NAMES,
-  type LearnedSkillInvocation,
-  type LearningRuntime,
-  type PersonalSkillSources,
-} from "./learning/runtime";
-import type { LearningSettingsStore } from "./learning/settings";
 import {
   type LoadPersonalMemory,
   PersonalMemoryMiddleware,
@@ -156,17 +125,16 @@ import { inlineToolImages } from "./tool-images";
 import { UNTRUSTED_GUIDANCE } from "./untrusted-content";
 
 /**
- * The CopilotKit runtime, always in Intelligence mode.
+ * The CopilotKit runtime, in SSE mode on the deployment's own durable runner.
  *
  * Package-declared built-in Bots run as CopilotKit `BuiltInAgent` instances. External Bots are
  * reached over AG-UI as `HttpAgent` instances, so anything that speaks the protocol remains a Bot
  * with no framework adapter here: LangGraph, Pydantic-AI, CrewAI, Mastra, ADK, or a hand-written
  * server.
  *
- * There is no SSE branch. Intelligence is a requirement of the product, not a tier: it owns
- * durable threads, memory and learning, and a deployment without it silently forgets every
- * conversation. config.ts refuses to boot without the full contract, so by the time this runs the
- * settings are present and this file has one mode.
+ * Fork souverain : les conversations vivent dans la base du déploiement
+ * (`runtime/postgres-agent-runner.ts`). Le mode CopilotKit Intelligence et son code ont été
+ * retirés (lot 3) : aucun appel ne part vers un service CopilotKit.
  */
 
 /** Resolve the signed-in person for a request. Threads and memory are scoped to whoever this returns. */
@@ -707,7 +675,6 @@ export function builtInAgentConfiguration(
    */
   standingInstructions?: string | null,
   planModel?: PlanModel,
-  learnedSkills?: LearnedSkillInvocation,
   /**
    * Which of `tools` wait behind `search_tools` instead of being sent on every step, decided by
    * `planToolSearch`. Empty sends everything, which is every Bot at or under the floor.
@@ -791,19 +758,13 @@ export function builtInAgentConfiguration(
     ...(searching
       ? [searchToolsTool(tools.filter((tool) => waiting.has(tool.name)))]
       : []),
-    ...(learnedSkills?.tools.map((tool) => ({
-      name: tool.name,
-      description: tool.description,
-      parameters: parametersFor(tool.parameters),
-      execute: (args: unknown) => learnedSkills.execute(tool.name, args),
-    })) ?? []),
   ];
 
   return {
     model: wrapped ?? planModel ?? `${model.provider}/${model.defaultModel}`,
     /*
      * Tagged sections in a fixed order: who it is, its role, the person's own instructions, the
-     * working rules every Bot gets, what this Bot holds, its computer, its learned skills, then
+     * working rules every Bot gets, what this Bot holds, its computer, then
      * what this run is (unattended or not), the model and the date, and the picked skill.
      *
      * The grants go BEFORE the computer prose on purpose. That prose is long and about the browser
@@ -861,7 +822,6 @@ export function builtInAgentConfiguration(
             }),
           )
         : []),
-      ...promptSection("learned_skills", learnedSkills?.catalog),
       // A routine or a check-in, with nobody watching. Nothing for a person's own turn.
       ...promptSection("run_mode", runModeGuidance(run.mode ?? "attended")),
       /*
@@ -1004,7 +964,6 @@ export async function buildAgents(
    * `loadAttachment` for the positional reason it gives. Absent means nothing is recorded.
    */
   markAttachmentsSent?: MarkAttachmentsSent,
-  acquireLearnedSkills?: AcquireLearnedSkills,
   loadPersonalMemory?: LoadPersonalMemory,
   /** How a run refused for holding too many tools is put on record. Absent writes no row. */
   recordToolLimitRefusal?: RecordToolLimitRefusal,
@@ -1083,7 +1042,6 @@ export async function buildAgents(
           initiator,
           loadAttachment,
           markAttachmentsSent,
-          acquireLearnedSkills,
           recordToolLimitRefusal,
           holdsTools,
           pickedModel,
@@ -1367,7 +1325,6 @@ async function buildAgent(
   loadAttachment?: LoadAttachment,
   /** How this run records that those files were sent. See {@link buildAgents}. */
   markAttachmentsSent?: MarkAttachmentsSent,
-  acquireLearnedSkills?: AcquireLearnedSkills,
   /** How a run refused by `admitTools` below is put on record. See {@link buildAgents}. */
   recordToolLimitRefusal?: RecordToolLimitRefusal,
   /** Which runs may hold the Bot's tools. See {@link buildAgents}. */
@@ -1538,7 +1495,6 @@ async function buildAgent(
         (await selectionFor(input, undefined, limit)).offered,
       loadAttachment,
       markAttachmentsSent,
-      acquireLearnedSkills,
       handoff,
       initiator,
       holdsTools,
@@ -1646,7 +1602,6 @@ async function buildAgent(
     tools: GrantedTool[],
     input?: RunAgentInput,
     signal?: AbortSignal,
-    learnedSkills?: LearnedSkillInvocation,
     pinned?: ReadonlySet<string>,
     /** The model this run asked for and was allowed, or the deployment's. */
     runModel: RuntimeModel = model,
@@ -1657,15 +1612,12 @@ async function buildAgent(
   ) => {
     /*
      * What waits behind a search, decided where the run's tools are final. The count includes what
-     * this configuration does not list but the provider is sent anyway: learned skills, the client's
-     * tools when the request is known, and the runtime's two.
+     * this configuration does not list but the provider is sent anyway: the client's tools when the
+     * request is known, and the runtime's two.
      */
     const waiting = planToolSearch(tools, {
       ...(pinned ? { pinned } : {}),
-      alsoSent:
-        (learnedSkills?.tools.length ?? 0) +
-        (input?.tools.length ?? 0) +
-        RUNTIME_STATE_TOOLS.length,
+      alsoSent: (input?.tools.length ?? 0) + RUNTIME_STATE_TOOLS.length,
     });
     const configuration = builtInAgentConfiguration(
       agent,
@@ -1685,7 +1637,6 @@ async function buildAgent(
             planChoice(runModel),
           )
         : undefined,
-      learnedSkills,
       waiting,
       undefined,
       timeZone,
@@ -1753,7 +1704,6 @@ async function buildAgent(
     !narrowing &&
     !handoff &&
     !model.plan &&
-    !acquireLearnedSkills &&
     !holdsTools &&
     !holdsInstructions &&
     !granted.some((tool) => tool.searchable)
@@ -1781,28 +1731,8 @@ async function buildAgent(
        * It still answers on the conversation's model, which is the one the gate judged and recorded.
        */
       if (holdsTools && !holdsTools(input))
-        return withTools(
-          [],
-          input,
-          signal,
-          undefined,
-          undefined,
-          runModel,
-          timeZone,
-        );
+        return withTools([], input, signal, undefined, runModel, timeZone);
       const pickedSkill = pickedSkillFor(input);
-      const learnedSkills = await acquireLearnedSkills?.(agent.id, signal);
-      signal.throwIfAborted();
-      if (
-        learnedSkills &&
-        [...granted, ...input.tools].some((tool) =>
-          LEARNED_SKILL_TOOL_NAMES.has(tool.name),
-        )
-      ) {
-        throw new Error(
-          "Learned Skill tool names are reserved by Automatic Learning.",
-        );
-      }
       const { offered, pinned } = narrowing
         ? await selectionFor(input, signal)
         : { offered: granted, pinned: new Set<string>() };
@@ -1830,7 +1760,6 @@ async function buildAgent(
       // built for this request keeps that path allocation-for-allocation what it was.
       return !model.plan &&
         runModel === model &&
-        !learnedSkills &&
         tools.length === granted.length &&
         passing.length === 0 &&
         pinned.size === 0 &&
@@ -1844,7 +1773,6 @@ async function buildAgent(
             tools,
             input,
             signal,
-            learnedSkills,
             pinned,
             runModel,
             timeZone,
@@ -2224,7 +2152,6 @@ function remoteAgentWithStandingRole(
   loadAttachment?: LoadAttachment,
   /** How this run records that those files were sent. See {@link buildAgents}. */
   markAttachmentsSent?: MarkAttachmentsSent,
-  acquireLearnedSkills?: AcquireLearnedSkills,
   coordination?: HandoffForRun,
   initiator?: AuditInitiator,
   /** Which runs may hold the Bot's tools. See {@link buildAgents}. */
@@ -2557,16 +2484,15 @@ function remoteAgentWithStandingRole(
   };
 
   /*
-   * The tools a run gains after this middleware, so the Bot's grants leave room for them: a learned
-   * skill's two, and the generative UI tool the runtime makes from the browser's catalog.
+   * The tools a run gains after this middleware, so the Bot's grants leave room for them: the
+   * generative UI tool the runtime makes from the browser's catalog.
    */
   const toolsAddedAfter = (input: RunAgentInput) =>
-    (acquireLearnedSkills ? LEARNED_SKILL_TOOL_COUNT : 0) +
-    (isPlainObject(input.forwardedProps) &&
+    isPlainObject(input.forwardedProps) &&
     isPlainObject(input.forwardedProps.copilotkit) &&
     Object.hasOwn(input.forwardedProps.copilotkit, "ui")
       ? 1
-      : 0);
+      : 0;
 
   /*
    * Deferred, because choosing the tools is a model call and middleware has to answer with a stream
@@ -2628,18 +2554,6 @@ function remoteAgentWithStandingRole(
         owned ? ourProvider : undefined,
       );
     });
-    if (acquireLearnedSkills) {
-      const learned = new RemoteLearnedSkillsMiddleware(
-        agent.id,
-        acquireLearnedSkills,
-      );
-      target.use(
-        holdsTools
-          ? (input, next) =>
-              holdsTools(input) ? learned.run(input, next) : next.run(input)
-          : learned,
-      );
-    }
   });
 }
 
@@ -2649,7 +2563,6 @@ const RESERVED_MASTRA_CONTEXT_DESCRIPTIONS = new Set([
   "OpenBot Bot id",
   "OpenBot deployment tools",
   "OpenBot signed run assertion",
-  "OpenBot learned skills",
 ]);
 
 function callerMastraContext(context: AgentContext[]): AgentContext[] {
@@ -2746,7 +2659,6 @@ export async function resolveRuntimeAgents(
    * same positional reason. Absent means nothing is recorded.
    */
   markAttachmentsSent?: MarkAttachmentsSent,
-  acquireLearnedSkills?: AcquireLearnedSkills,
   loadPersonalMemory?: LoadPersonalMemory,
   /** Appended after `loadPersonalMemory`, for the positional reason `loadInstructions` gives. */
   recordToolLimitRefusal?: RecordToolLimitRefusal,
@@ -2796,7 +2708,6 @@ export async function resolveRuntimeAgents(
     initiator,
     loadAttachment,
     markAttachmentsSent,
-    acquireLearnedSkills,
     loadPersonalMemory,
     recordToolLimitRefusal,
     holdsTools,
@@ -3067,48 +2978,20 @@ export function mountCopilotRuntime(
      */
     decisionWaits?: DecisionWaits;
     basePath?: string;
-    /** Le runner durable, en mode `THREAD_STORE=postgres`. Ignoré en mode Intelligence. */
-    runner?: PostgresAgentRunner;
+    /** Le runner durable : les conversations dans la base du déploiement. */
+    runner: PostgresAgentRunner;
     onRunBusy?: (input: { threadId: string; busy: boolean }) => void;
-    learningSettings?: LearningSettingsStore;
-    /** A Learning container found missing on this Intelligence (the environment's, or the saved default). See learning/runtime.ts. */
-    learningContainerForgotten?: (containerId: string) => boolean;
-    /**
-     * Each person's own Learning space and everyone's opened Skills, which join the Bot's own in every run
-     * (learning/runtime.ts). Absent, a run gets only the Bot's own learned Skills.
-     */
-    personalSkills?: PersonalSkillSources;
-    /**
-     * The Recorder's capture pass (`trajectory/connect`): the gate that lets only a connected browser through, and
-     * the selector that assigns the trajectory to its person's own Learning space (`recorder/wiring.ts`). Absent, the
-     * route is the runtime's own: any person identifyUser resolves gets a pass that joins no Learning space.
-     * `index.ts` always passes it.
-     */
-    trajectoryCapture?: {
-      gate: NonNullable<CopilotRuntimeHooks["onBeforeHandler"]>;
-      selectLearningContainers: GetTrajectoryLearningContainerIds;
-    };
-  } = {},
+  },
 ) {
   /*
-   * Fork souverain : `THREAD_STORE=postgres` fait tourner le runtime en SSE sur le runner durable
-   * (`runtime/postgres-agent-runner.ts`), sans client Intelligence. Le mode Intelligence reste
-   * disponible quand le déploiement le choisit explicitement (config.ts).
+   * Fork souverain : le runtime tourne en SSE sur le runner durable
+   * (`runtime/postgres-agent-runner.ts`). Aucun client CopilotKit, aucun appel à un service
+   * CopilotKit : le mode Intelligence a été retiré (lot 3).
    */
-  const intelligence = intelligenceSettingsOf(config.runtime);
-  const localRunner = options.runner;
-  if (!intelligence && !localRunner) {
-    throw new Error(
-      "THREAD_STORE=postgres : le runner durable doit être fourni à mountCopilotRuntime.",
-    );
-  }
   const {
     basePath = "/api/copilotkit",
     onRunBusy,
-    learningSettings,
-    learningContainerForgotten,
-    personalSkills,
-    trajectoryCapture,
+    runner: localRunner,
   } = options;
 
   /**
@@ -3144,85 +3027,14 @@ export function mountCopilotRuntime(
     }
   };
 
-  /*
-   * One client, used by the runtime and by anything reading a thread beside it, so a hop reads the
-   * history a person's run would read rather than a second view of it that could disagree.
-   */
-  const intelligenceClient: CopilotKitIntelligence | undefined =
-    intelligence &&
-    observeIntelligenceAuthentication(
-      new IntelligenceKnowingANewThread({
-        apiUrl: intelligence.apiUrl,
-        wsUrl: intelligence.gatewayWsUrl,
-        browserWsUrl: intelligence.browserGatewayWsUrl,
-        // Where the browser's address is a path (this server carries the socket, and has no public
-        // URL), the Recorder's capture pass is handed it whole. See intelligence-gateway-proxy.ts.
-        ownOrigin: capturePassOrigin,
-        apiKey: intelligence.apiKey,
-        getLearningContainerId: async ({
-          agentId,
-          input,
-          user,
-        }): Promise<string | undefined> => {
-          if (!user)
-            throw new Error(
-              "Learning Thread assignment requires a verified user.",
-            );
-          return learning?.containerForThread({
-            agentId,
-            threadId: input.threadId,
-            userId: user.id,
-          });
-        },
-        ...(trajectoryCapture
-          ? {
-              getTrajectoryLearningContainerIds:
-                trajectoryCapture.selectLearningContainers,
-            }
-          : {}),
-      }),
-    );
-
-  // Automatic Learning vit dans Intelligence : sans client, il est désactivé.
-  const learning: LearningRuntime | undefined =
-    learningSettings && intelligenceClient
-      ? createLearningRuntime({
-          store: learningSettings,
-          client: intelligenceClient,
-          ...(personalSkills ? { people: personalSkills } : {}),
-          ...(learningContainerForgotten
-            ? { forgotten: learningContainerForgotten }
-            : {}),
-        })
-      : undefined;
-
   const runtime = new CopilotRuntime({
-    // `mode` is inferred from the presence of `intelligence`; passing it is a type error.
-    //
-    // identifyUser is NOT optional in practice. Threads and memory are scoped to the user it
-    // returns, so omitting it puts every person in the deployment in the same thread space and one
-    // person's conversations become another's.
+    // identifyUser is NOT optional in practice. Threads are scoped to the user it returns, so
+    // omitting it puts every person in the deployment in the same thread space and one person's
+    // conversations become another's.
     identifyUser,
-    ...(intelligenceClient
-      ? {
-          // The subclass, not the base: a thread nobody has run yet reads as empty rather than as
-          // a 500. See IntelligenceKnowingANewThread.
-          intelligence: intelligenceClient,
-          /*
-           * NO TITLE RUNS. On a thread's first run the runtime would name it by running the same Bot again
-           * on a title prompt, beside the person's run. On a harness that was a second run on the
-           * harness at the same moment as the first, on every first message: two `run-model` lines and two
-           * POSTs, with the person's answer garbled where the two overlapped. OpenBot names its
-           * conversations itself, after the fact and on its own model (`channels/summary.ts`), and that is
-           * the title people see. The runtime's name only ever reached a Learning proposal's evidence,
-           * whose title is optional and now empty for a conversation.
-           */
-          generateThreadNames: false,
-          licenseToken: intelligence?.licenseToken,
-        }
-      : // Mode SSE : le runtime fait tourner les Bots dans le processus, sur le runner durable,
-        // et applique la propriété des threads par `identifyUser`.
-        { runner: localRunner }),
+    // Le runtime fait tourner les Bots dans le processus, sur le runner durable, et applique la
+    // propriété des threads par `identifyUser`.
+    runner: localRunner,
     // Carried on the events the runtime already sends, so OpenBot's traffic is separable from any
     // other deployment's. Adds no events of its own.
     telemetryProperties: {
@@ -3264,14 +3076,14 @@ export function mountCopilotRuntime(
      * is read as no allowlist at all, and forwards both.
      */
     forwardHeaders: { deny: ["authorization"], denyPrefixes: ["x-"] },
-    // `identifyUser` is the Intelligence projection of the same person `identifyActor` returns:
-    // one resolver decides both whose threads these are and whose coworkers exist.
+    // `identifyUser` is the runtime's view of the same person `identifyActor` returns: one
+    // resolver decides both whose threads these are and whose coworkers exist.
     agents: createRequestAgents(identifyActor, resolver) as never,
   } as ConstructorParameters<typeof CopilotRuntime>[0]);
 
   /*
-   * A person's Stop on a browser run, as this server learns of it: Intelligence relays the Stop to
-   * the runtime's runner, which detaches the run's agent. Marked, so the run's product terminal reads
+   * A person's Stop on a browser run, as this server learns of it: the runtime's stop route reaches
+   * its runner, which detaches the run's agent. Marked, so the run's product terminal reads
    * cancelled rather than as a run that ended with no outcome. The runtime builds its runner itself
    * and starts a run through `runWithStartupBoundary` where the runner has it, `run` otherwise, so
    * each run's agent is observed at both as the runner is handed it.
@@ -3321,13 +3133,12 @@ export function mountCopilotRuntime(
       cors: { origin: corsOrigin(config) },
       hooks: {
         onBeforeHandler: async (context) => {
-          const gated = await trajectoryCapture?.gate(context);
           const prepared = options.productTelemetry
-            ? ((await productRuntimeHook(
+            ? await productRuntimeHook(
                 options.productTelemetry,
                 identifyActor,
-              )({ ...context, request: gated ?? context.request })) ?? gated)
-            : gated;
+              )(context)
+            : undefined;
           // Last, so nothing after it can drop the mark. See `isAskedRun`.
           return (
             (await markAskedRun(prepared ?? context.request, context.route)) ??
@@ -3336,77 +3147,22 @@ export function mountCopilotRuntime(
         },
       },
     }),
-    learning,
     /**
      * The runner a run this server starts itself is driven through (Bot-to-Bot hops, routines,
-     * check-ins). See `local-thread-platform.ts` for the postgres mode.
-     *
-     * In Intelligence mode, TAKEN FROM THE CLIENT, NOT FROM CONFIGURATION, and this is the whole of a
-     * bug that only a real gateway could show. Built from `gatewayWsUrl` and the deployment's API
-     * key, every join was refused with `active_lock_mismatch`: a thread's active run is a lock the
-     * platform issues, and the token that holds it is not the API key. The runtime asks the client
-     * for both, so anything else driving a run has to ask the same client the same way.
+     * check-ins): the durable runner, seen through `serverRunnerView` (`local-thread-platform.ts`).
      */
-    serverRunner: (): RunnerLike =>
-      intelligenceClient
-        ? (new IntelligenceAgentRunner({
-            url: intelligenceClient.ɵgetRunnerWsUrl(),
-            authToken: intelligenceClient.ɵgetRunnerAuthToken(),
-          }) as unknown as RunnerLike)
-        : serverRunnerView(localRunner as PostgresAgentRunner),
-    /** What a run this server drives reads and locks threads with, in place of Intelligence. */
-    threadPlatform: intelligenceClient
-      ? undefined
-      : createLocalThreadPlatform(localRunner as PostgresAgentRunner),
-    threadLock: intelligenceClient
-      ? createIntelligenceThreadLock({
-          client: intelligenceClient,
-          learning,
-          onRunBusy,
-        })
-      : createLocalThreadLock({
-          locks: (localRunner as PostgresAgentRunner).locks,
-          onRunBusy,
-        }),
-    /**
-     * A run's `recordStop` on this client, for a run this server drives itself. See run-stop.ts.
-     * Nothing to record in postgres mode: the local runner applies the stop itself.
-     */
-    stopRecorder: (run: PlatformRun, holdsLock: () => boolean) =>
-      intelligenceClient
-        ? stopRecorder(intelligenceClient, run, holdsLock)
-        : undefined,
+    serverRunner: (): RunnerLike => serverRunnerView(localRunner),
+    /** What a run this server drives reads and locks threads with. */
+    threadPlatform: createLocalThreadPlatform(localRunner),
+    threadLock: createLocalThreadLock({ locks: localRunner.locks, onRunBusy }),
     agentFor,
     /**
-     * A thread's messages, as the platform holds them.
-     *
-     * The same client the runtime uses, so a hop reads the history a person's run would read rather
-     * than a second view of it that could disagree.
+     * A thread's messages, as the durable runner holds them: the history a person's run would read.
      */
-    history: async (input: { threadId: string; actorId: string }) => {
-      /*
-       * The platform's own message type rather than AG-UI's, inferred rather than named: the two are
-       * compatible where it matters and naming the wrong one here would mean converting a history
-       * that does not need converting.
-       */
-      type Read = Awaited<
-        ReturnType<CopilotKitIntelligence["getThreadMessages"]>
-      >;
-      if (!intelligenceClient) {
-        return (localRunner as PostgresAgentRunner)
-          .getThreadMessages(input.threadId, { ownerId: input.actorId })
-          .map(toThreadMessage) as unknown as Read["messages"];
-      }
-      const read = await historyOrEmpty<Read>(
-        () =>
-          intelligenceClient.getThreadMessages({
-            threadId: input.threadId,
-            userId: input.actorId,
-          }),
-        { messages: [] } as Read,
-      );
-      return read.messages;
-    },
+    history: async (input: { threadId: string; actorId: string }) =>
+      localRunner
+        .getThreadMessages(input.threadId, { ownerId: input.actorId })
+        .map(toThreadMessage),
   };
 }
 

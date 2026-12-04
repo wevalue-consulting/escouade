@@ -8,6 +8,7 @@ import type { AppVariables } from "../src/auth/guards";
 import { loadConfig } from "../src/config";
 import { mountCopilotRuntime, registeredAgentFromRow } from "../src/copilot";
 import { testEnvironment } from "./support/environment";
+import { runnerSansBase, sseEvents } from "./support/runner-local";
 
 /**
  * An agent a person runs on their own machine, registered at its loopback address.
@@ -32,11 +33,10 @@ const SETTING = "OPENBOT_THIS_MACHINE_HOST";
 
 /** The `Host` each request to the agent arrived with. */
 const hosts: string[] = [];
-/** AG-UI events the runner delivered to the platform, so a run can be awaited to its end. */
-const delivered: { runId?: string; type?: string }[] = [];
 
 let agent: ReturnType<typeof Bun.serve>;
-let platform: ReturnType<typeof Bun.serve>;
+/** Le runner durable du runtime, sans base : les runs se lisent dans la réponse SSE. */
+const runner = runnerSansBase();
 
 beforeAll(() => {
   agent = Bun.serve({
@@ -58,86 +58,17 @@ beforeAll(() => {
       );
     },
   });
-
-  // Intelligence, as small as a run needs: the thread, its lock, and the runner's channel, every
-  // push acknowledged. The same fake copilot-forwarded-headers.test.ts drives a remote run with.
-  type Frame = [
-    string | null,
-    string | null,
-    string,
-    string,
-    Record<string, unknown>,
-  ];
-  platform = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request, server) {
-      const url = new URL(request.url);
-      if (url.pathname === "/runner/websocket") {
-        return server.upgrade(request, {
-          data: undefined,
-          headers: { "Sec-WebSocket-Protocol": "phoenix" },
-        })
-          ? undefined
-          : new Response("upgrade failed", { status: 400 });
-      }
-      const [, api, threads, threadId, rest] = url.pathname.split("/");
-      if (api === "api" && threads === "threads" && threadId) {
-        if (rest === undefined && request.method === "GET")
-          return Response.json({ thread: { id: threadId, name: "Mine" } });
-        if (rest === "messages" && request.method === "GET")
-          return Response.json({ messages: [] });
-        if (rest === "lock" && request.method === "POST") {
-          const body = (await request.json()) as { runId: string };
-          return Response.json({
-            threadId,
-            runId: body.runId,
-            joinToken: "join-token",
-            ttlSeconds: 20,
-          });
-        }
-        if (rest === "lock" && request.method === "PATCH")
-          return Response.json({ ttlSeconds: 20 });
-        if (rest === "lock" && request.method === "DELETE")
-          return new Response(null, { status: 204 });
-      }
-      return Response.json({ error: "not found" }, { status: 404 });
-    },
-    websocket: {
-      message(socket, message) {
-        const [joinRef, ref, topic, event, payload] = JSON.parse(
-          String(message),
-        ) as Frame;
-        if (event === "event") delivered.push(payload);
-        if (event === "events")
-          delivered.push(...(payload.events as typeof delivered));
-        socket.send(
-          JSON.stringify([
-            joinRef,
-            ref,
-            topic,
-            "phx_reply",
-            { status: "ok", response: {} },
-          ]),
-        );
-      },
-    },
-  });
 });
 
 afterAll(() => {
   agent.stop(true);
-  platform.stop(true);
+  runner.dispose();
 });
 
 /** The deployment's configuration, with or without the Desktop's setting. */
 function configWith(thisMachineHost: string | undefined) {
   return loadConfig(
-    testEnvironment({
-      INTELLIGENCE_API_URL: `http://127.0.0.1:${platform.port}`,
-      INTELLIGENCE_GATEWAY_WS_URL: `ws://127.0.0.1:${platform.port}`,
-      ...(thisMachineHost ? { [SETTING]: thisMachineHost } : {}),
-    }),
+    testEnvironment(thisMachineHost ? { [SETTING]: thisMachineHost } : {}),
   );
 }
 
@@ -293,6 +224,7 @@ describe("running a Bot whose agent is on the person's own machine", () => {
       }),
       async () => person,
       async () => ({ id: person.id, role: "user" }),
+      { runner },
     );
     const runId = `run-${crypto.randomUUID()}`;
     const response = await runtime.handler.fetch(
@@ -311,14 +243,12 @@ describe("running a Bot whose agent is on the person's own machine", () => {
       }),
     );
     expect(response.status).toBe(200);
-    const deadline = Date.now() + 8_000;
-    while (
-      !delivered.some(
-        (event) => event.runId === runId && event.type === "RUN_FINISHED",
-      )
-    ) {
-      if (Date.now() > deadline) throw new Error("the run never finished");
-      await Bun.sleep(10);
+    // La réponse SSE porte les événements de ce seul run ; la lire jusqu'au bout, c'est attendre sa fin.
+    const events = await sseEvents(response);
+    if (!events.some((event) => event.type === "RUN_FINISHED")) {
+      throw new Error(
+        `the run never finished: ${JSON.stringify(events.map(({ type, message }) => ({ type, message })))}`,
+      );
     }
   }
 

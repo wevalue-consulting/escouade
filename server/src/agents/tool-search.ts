@@ -118,7 +118,7 @@ export function planToolSearch(
   options: {
     /** Names `selectTools` chose for this run. Kept in front of the model when there is room. */
     pinned?: ReadonlySet<string>;
-    /** Tools the run is sent that are not in `tools`: learned skills, the runtime's, the client's. */
+    /** Tools the run is sent that are not in `tools`: the runtime's, the client's. */
     alsoSent?: number;
   } = {},
 ): ReadonlySet<string> {

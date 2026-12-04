@@ -56,7 +56,6 @@ test("startup closes updater pipes while its background services remain live", a
     join(root, ".env"),
     [
       "OPENBOT_ONE_COMPUTER_EACH=false",
-      "OPENBOT_LEARNING_AUTO_ASSIGN=false",
       "COMPOSIO_API_KEY=synthetic-configured-key",
       "OPENBOT_BROKER_PROVIDER=composio",
       "MANAGED_AGENT_TOKEN=synthetic-managed-token",
@@ -86,7 +85,7 @@ test("startup closes updater pipes while its background services remain live", a
     `case "$*" in
   *"/api/copilotkit/info"*)
     [ -f "$TEST_ROOT/server.pid" ] || exit 7
-    printf '{"licenseStatus":"valid","mode":"test","agents":{"test":{}}}' ;;
+    printf '{"mode":"test","telemetryDisabled":true,"agents":{"test":{}}}' ;;
   *"http://localhost:3010/"*)
     [ -f "$TEST_ROOT/app.pid" ] || exit 7
     printf '<title>OpenBot</title>' ;;

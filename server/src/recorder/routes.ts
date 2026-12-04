@@ -18,7 +18,7 @@ import { bodyLimit } from "hono/body-limit";
 import { type AuditStore, DEPLOYMENT_INITIATOR } from "../audit";
 import type { AppVariables, AuthenticatedActor } from "../auth/guards";
 import { reasonWithoutStatement } from "../db/query-failure";
-import { recorderAudit, recorderConnected } from "./connected";
+import { recorderAudit } from "./connected";
 import type {
   RecorderConnectionStore,
   SealedOrganizationSession,
@@ -31,10 +31,8 @@ export type RecorderRouteDeps = {
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>;
   requireRecorder: MiddlewareHandler<{ Variables: RecorderVariables }>;
   allowedExtensionIds: () => string[];
-  /** Whether this person's recordings land in their own Learning space (made on first need). Never throws. */
+  /** L'espace Learning de la personne : Learning est retiré d'Escouade, la réponse est toujours « aucun ». Never throws. */
   learningSpace: (actor: AuthenticatedActor) => Promise<LearningSpaceState>;
-  /** A browser connected as this person: make their Learning space in the background. Never throws or waits. */
-  onConnected?: (userId: string) => void;
   /** The person revoked one of their connections from OpenBot (Settings, Browsers): the browser holding it is told, where
    * OpenBot can reach it (their own OpenBot browser, browser/routes.ts). Awaited, briefly; never throws. */
   onRevoked?: (userId: string, connection: RecorderConnection) => Promise<void>;
@@ -204,7 +202,6 @@ export function createRecorderRoutes(deps: RecorderRouteDeps) {
         400,
       );
     }
-    recorderConnected({ userId: made.userId, onConnected: deps.onConnected });
     const user = await deps.user(made.userId);
     if (!user) {
       return context.json(

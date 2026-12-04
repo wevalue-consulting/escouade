@@ -18,7 +18,6 @@ import {
   type RunAgentInput,
 } from "@ag-ui/client";
 import { answeredBy, answerMessageId } from "@openbot/shared/handoff-markers";
-import { THREAD_LOCK_TTL_SECONDS } from "@openbot/toolkit/copilotkit/thread-lock";
 import { keepLease } from "@openbot/toolkit/lease";
 import type { ThreadLock, TurnAdmission } from "@openbot/toolkit/ports";
 import {
@@ -28,6 +27,7 @@ import {
 } from "@openbot/toolkit/run-stop";
 import { from, type Observable } from "rxjs";
 import type { AuditInitiator } from "../audit";
+import { LOCAL_THREAD_LOCK_TTL_SECONDS } from "../runtime/local-thread-platform";
 import type { HandoffDelivery, HandoffWork } from "./handoff-runner";
 import { textOf } from "./message-text";
 
@@ -73,10 +73,6 @@ export function createHandoffDelivery(options: {
     work: import("./handoff-runner").HandoffWork,
   ) => Promise<unknown>;
   /**
-   * The hop's analytics context, for the thread lock alone. Asked for before the lock, since the
-   * lock is what starts the run on the platform; the run input never carries it.
-   */
-  /**
    * The run's `recordStop`, so a hop stopped here (a pause, the deadline) reads as cancelled on the
    * platform. Absent, or answering undefined, where the client cannot record a stop.
    */
@@ -90,10 +86,6 @@ export function createHandoffDelivery(options: {
     runId: string,
     reason: "cancelled",
   ) => Promise<void>;
-  analyticsContextFor?: (
-    run: { threadId: string; runId: string },
-    work: import("./handoff-runner").HandoffWork,
-  ) => Promise<Record<string, unknown> | undefined>;
   /**
    * The addressed Bot, built for the person whose conversation this is.
    *
@@ -222,7 +214,7 @@ export function createHandoffDelivery(options: {
     deadlineMs = DEFAULT_DELIVERY_DEADLINE_MS,
     busyWaitMs = BUSY_WAIT_MS,
     renewEveryMs = LOCK_RENEW_EVERY_MS,
-    lockLifetimeMs = THREAD_LOCK_TTL_SECONDS * 1000,
+    lockLifetimeMs = LOCAL_THREAD_LOCK_TTL_SECONDS * 1000,
   } = options;
 
   return {
@@ -400,23 +392,12 @@ export function createHandoffDelivery(options: {
          * be a run that does not exist.
          */
         const requested = { threadId: where.threadId, runId: newRunId() };
-        const analyticsContext = await options
-          .analyticsContextFor?.(requested, work)
-          .catch(() => {
-            console.warn(
-              JSON.stringify({
-                type: "product-telemetry",
-                reason: "handoff_context_failed",
-              }),
-            );
-            return undefined;
-          });
         /*
          * Waited for, a little, when somebody else is running in it. An answer going home usually
          * lands while the Bot that asked is still finishing the sentence that said it had asked,
          * which is seconds: taking the lock the moment it is free puts the answer on screen then,
-         * rather than after a trip round the queue, and keeps the platform's refusal what it is, an
-         * ordinary "not yet" (IntelligenceKnowingANewThread does not print it).
+         * rather than after a trip round the queue, and keeps the lock's refusal what it is, an
+         * ordinary "not yet".
          */
         const held = await acquireWhenFree(
           () =>
@@ -424,7 +405,6 @@ export function createHandoffDelivery(options: {
               ...requested,
               userId: work.actorId,
               agentId: work.toBotId,
-              ...(analyticsContext ? { analyticsContext } : {}),
             }),
           busyWaitMs,
           paused,
