@@ -1,6 +1,23 @@
 import "./english-locale.fixture-setup";
 import { mock } from "bun:test";
+import * as copilotKit from "@copilotkit/react-core/v2";
 import { useState } from "react";
+
+/*
+ * The real `useAgent`, kept before the module is mocked below. A module mock is not this file's to
+ * keep: bun cannot take one back off, so it stands for the whole module in every test file walked
+ * into the same process after this one (CI runs them all in one), and a fake agent there — one with
+ * no `use()` — broke every chat test that followed (`agent.use is not a function`). So the fake is
+ * handed out only while this file's tests run (`provideBotChatAgent`), and every other caller, in
+ * every other file, gets the real hook.
+ */
+const realUseAgent = copilotKit.useAgent;
+let botChatAgentProvided = false;
+
+/** Hands out {@link botChatAgent} from `useAgent`, for this file's tests only: `false` puts the real hook back. */
+export function provideBotChatAgent(provided: boolean) {
+  botChatAgentProvided = provided;
+}
 
 type Subscriber = {
   onRunInitialized?: (params: {
@@ -28,7 +45,8 @@ export const botChatAgent = {
 };
 
 mock.module("@copilotkit/react-core/v2", () => ({
-  useAgent: () => ({ agent: botChatAgent }),
+  useAgent: (...args: Parameters<typeof realUseAgent>) =>
+    botChatAgentProvided ? { agent: botChatAgent } : realUseAgent(...args),
   CopilotChat: ({
     agentId,
     threadId,

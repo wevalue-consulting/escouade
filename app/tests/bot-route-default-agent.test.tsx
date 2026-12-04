@@ -1,4 +1,7 @@
-import { botChatAgent } from "./bot-route-default-agent.fixture";
+import {
+  botChatAgent,
+  provideBotChatAgent,
+} from "./bot-route-default-agent.fixture";
 
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -26,6 +29,8 @@ let originalRect: typeof HTMLElement.prototype.getBoundingClientRect;
 beforeAll(() => {
   GlobalRegistrator.register();
   originalRect = HTMLElement.prototype.getBoundingClientRect;
+  // The Bot's shared agent, for this file only: the files that follow get the real `useAgent`.
+  provideBotChatAgent(true);
 });
 
 const originalFetch = global.fetch;
@@ -36,7 +41,10 @@ afterEach(() => {
   HTMLElement.prototype.getBoundingClientRect = originalRect;
 });
 
-afterAll(() => GlobalRegistrator.unregister());
+afterAll(() => {
+  provideBotChatAgent(false);
+  GlobalRegistrator.unregister();
+});
 
 function agent(
   overrides: Partial<AgentProfile> & { id: string },
