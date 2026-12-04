@@ -5,7 +5,10 @@
 
 Statut : en revue. Version d'origine validée par Yacine le 4 décembre 2026, reprise le même jour
 selon les arbitrages de Félix ([#68](https://github.com/wevalue-consulting/escouade/issues/68)) et
-les deux revues Elephant-Goldfish.
+les deux revues Elephant-Goldfish, puis selon le retour de Félix sur la PR
+[#72](https://github.com/wevalue-consulting/escouade/pull/72) : défaut de « Vigilance renforcée »
+(§1), format et destination des propositions (§3), choix de la carte et bulle déjà vue (§4), outil
+de vérification d'accessibilité.
 
 Étape : v1. Lot : hors lot.
 
@@ -34,52 +37,155 @@ Non-objectifs :
 - **Le parcours d'accueil** (`app/src/routes/_authed/onboarding.tsx`) : une étape Bienvenue, avec une
   animation, la phrase de ce que les collègues IA demandent toujours (« avant de supprimer,
   d'envoyer, de partager, de publier ou de payer », `app/src/components/approvals/ask-first-copy.ts`)
-  et l'interrupteur « Vigilance renforcée » (une validation avant toute modification) ; puis une
-  étape Nom, sautée quand le nom est déjà connu. Après ces deux étapes, la personne arrive dans
-  l'application.
-- **La conversation de départ** : créée une fois par personne (`starterTourChannelId`), avec des
-  propositions cliquables (`app/src/components/starter-tour/suggestions.ts`). Leur contenu vient du
-  projet d'origine : un graphique de Hacker News, une visite de Google Maps.
-- **La carte de validation** (`app/src/components/approvals/inline-approval.tsx`) : cinq choix,
-  « Autoriser une fois », « Pour cette conversation », « Toujours ici », « Refuser » et « Je l'ai fait
-  moi-même ». Chaque choix a déjà sa phrase (`CHOICE_WORDS`) : « Toujours ici », par exemple, dit
-  « Le collègue IA le fait maintenant, puis ici sans demander à l'avenir ». Une carte fermée, pour les
-  actions les plus sensibles, n'en propose que deux.
+  et l'interrupteur « Vigilance renforcée » ; puis une étape Nom, sautée quand le nom est déjà connu.
+  Après ces deux étapes, la personne arrive dans l'application.
+- **« Vigilance renforcée »** est `approval_preferences.enabled` (`server/src/db/schema/approvals.ts:27`),
+  une ligne par personne. Activée, toute action qui n'est pas une lecture demande une validation.
+  Sans ligne, le serveur lit une valeur par défaut, `false` dans les deux éditions
+  (`server/src/approvals/store.ts:30-43`), à deux endroits : l'interrupteur et la file des
+  demandes (`store.ts:92-104`), et la décision de validation (`store.ts:408-420`). L'interrupteur de
+  Bienvenue n'écrit que quand on le bascule (`app/src/components/onboarding/ask-first-switch.tsx:58`).
+  Une ligne naît aussi quand la personne change un autre réglage des validations : elle reprend
+  alors la valeur lue à ce moment (`store.ts:443-451`).
+- **La conversation de départ** : la première conversation d'une personne avec un seul des deux
+  collègues intégrés de départ (`shared/starter-tour.ts:2-4`) est retenue dans `users.preferences`,
+  sous `starterTourChannelId` (`server/src/user-preferences.ts:34-50`,
+  `server/src/channels/routes.ts:1480-1486`). Elle montre des propositions cliquables, chacune un
+  titre et un message envoyé comme un message de la personne
+  (`app/src/components/starter-tour/suggestions.ts`). Leur contenu vient du projet d'origine : un
+  graphique de Hacker News, une visite de Google Maps.
+- **La carte de validation** (`app/src/components/approvals/inline-approval.tsx:112-122`) montre au
+  plus quatre choix :
+  - une carte ordinaire : « Autoriser une fois », « Pour cette conversation », « Toujours ici » et
+    « Refuser » ;
+  - une carte fermée : « Autoriser une fois » et « Refuser » (`shared/standing-rule.ts:21-31`). Elle
+    s'ouvre pour un outil que le catalogue fait toujours demander
+    (`server/src/approvals/always-ask.ts:35-50`), pour un genre d'action que l'administration a fermé
+    (`server/src/approvals/policy.ts:915-930`), ou pour l'action d'une tâche ;
+  - une carte « à faire soi-même » (comportement `hand_off`) : « Je l'ai fait moi-même » et « Ne pas
+    le faire ».
+
+  Chaque choix a déjà sa phrase (`CHOICE_WORDS`, `inline-approval.tsx:26-78`) : « Toujours ici »,
+  par exemple, dit « Le collègue IA le fait maintenant, puis ici sans demander à l'avenir ».
+- **Un réglage « déjà vu » par personne existe** : `selfHostBannerDismissed`, un booléen de
+  `users.preferences` (`shared/user-preferences.ts:34-35`), que la route des préférences accepte
+  (`server/src/user-preferences-routes.ts:15`).
 - **L'entrée « Escouade pour les organisations »** dans la barre de navigation (dialogue
   `team-features`, « OpenBot for Business » dans le projet d'origine), et le lien vers l'édition
   commerciale de l'amont sur la page d'accueil (`business-link.tsx`). Elles présentent une offre
   qu'Escouade n'a pas.
+- **Des tests de l'app lancent déjà Chromium** par `playwright-core`
+  (`app/tests/onboarding-orb-room.test.tsx:81-83`, `package.json:48`). Aucun outil de vérification
+  d'accessibilité n'est installé.
 
 ## Ce qu'on ajoute
 
-1. **Bienvenue** : une phrase sur ce qu'est un collègue IA, en plus de ce qui existe. Le défaut de
-   « Vigilance renforcée » devient un réglage du déploiement (une variable d'environnement), que la
-   personne peut toujours changer.
-2. **Vos collègues IA** : une étape qui présente les collègues IA de l'administration, avec leur avatar et
-   leur rôle en une ligne, le chef d'équipe en premier. Son bouton mène à la conversation de départ.
-   Avec Bienvenue et Nom, cela fait trois clics au plus ; deux quand le nom est connu.
-3. **Première tâche guidée** : la conversation de départ propose trois tâches tirées des collègues IA
-   installés. Un collègue porte jusqu'à trois propositions, écrites dans le paquet de l'instance (le
-   format s'étend pour cela, dans l'issue de ce parcours) ; une fiche du catalogue apporte les
-   siennes (spec 02, pilote). Sans propositions, trois tâches générales qui ne demandent aucune
-   application. Les propositions de départ ne font que lire : une première tâche n'écrit jamais dans
-   des données partagées. Les propositions du projet d'origine disparaissent.
-4. **La carte expliquée** : à la première carte de validation de la personne, quelle que soit la
-   demande qui l'ouvre, une bulle explique chacun des choix affichés sur cette carte (cinq, ou deux
-   sur une carte fermée) et ce qu'il autorise, en reprenant les phrases de `CHOICE_WORDS`. La bulle ne s'affiche qu'une fois et se ferme au
-   clavier.
-5. **Découvrir** : une entrée du menu d'aide qui rejoue Bienvenue, Vos collègues IA et la bulle de la
-   carte, à la demande.
-6. **Retrait** de l'entrée « Escouade pour les organisations » et du lien vers l'édition commerciale,
-   si la PR de ménage ([#57](https://github.com/wevalue-consulting/escouade/pull/57), ouverte le
-   4 décembre 2026) ne l'a pas déjà fait.
+### 1. Bienvenue
+
+- Une phrase sur ce qu'est un collègue IA, en plus de ce qui existe.
+- **Le défaut de « Vigilance renforcée » devient un réglage du déploiement**, la variable
+  `OPENBOT_ASK_BEFORE_CHANGES_DEFAULT`, lue dans `server/src/config.ts` comme
+  `OPENBOT_GENERATIVE_UI` :
+  - `true` ou `1` : activée par défaut ; `false` ou `0` : désactivée par défaut ;
+  - absente : `false`, la valeur d'aujourd'hui ;
+  - toute autre valeur : le serveur refuse de démarrer, avec, pour la valeur `oui` : « La valeur
+    “oui” de OPENBOT_ASK_BEFORE_CHANGES_DEFAULT n'est pas reconnue : les valeurs admises sont true, 1,
+    false et 0. »
+- **Portée** : la variable remplace la valeur par défaut des deux éditions, aux deux endroits où le
+  serveur la lit. Elle vaut pour toute personne sans ligne dans `approval_preferences`, au moment de
+  la lecture. Elle n'écrit ni ne réécrit jamais une ligne. Une personne qui a basculé l'interrupteur,
+  ou changé un autre réglage des validations, a sa ligne : changer la variable ne la touche plus.
+  « Passer » n'écrit rien.
+- **Valeurs livrées** :
+  - le profil `.env.souverain.example` d'une administration : `true` ;
+  - l'instance WeValue (dépôt `escouade-wevalue`) : `false`. C'est possible parce que les écritures
+    Grist demandent toujours une validation, marquées `alwaysAsk` dans l'entrée revue
+    (`server/src/plugins/catalogue.ts:211`), comme le prévoit la spec 05 §1
+    ([#88](https://github.com/wevalue-consulting/escouade/issues/88)). Sans ce marquage, une
+    écriture Grist passerait sans carte, et la valeur de l'instance resterait `true`.
+- La personne peut toujours changer l'interrupteur, sur Bienvenue ou dans les Paramètres.
+
+### 2. Vos collègues IA
+
+- Une étape qui présente les collègues IA de l'administration, avec leur avatar et leur rôle en une
+  ligne, le chef d'équipe en premier (spec 01). Sans paquet, elle présente les collègues intégrés.
+- Son bouton ouvre une nouvelle conversation avec le chef d'équipe, ou, sans chef d'équipe, avec le
+  premier collègue du paquet. Avec Bienvenue et Nom, cela fait trois clics au plus ; deux quand le nom
+  est connu.
+
+### 3. Première tâche guidée
+
+- **Format.** Dans le paquet de l'instance, un collègue porte une liste `propositions`, trois au
+  plus. Chacune a trois champs :
+  - `titre` : le texte du bouton, 60 caractères au plus ;
+  - `message` : ce qui part au collègue, comme un message de la personne ;
+  - `outils` : les outils que la tâche demande, chacun `serveur/outil` ; une liste vide pour une
+    tâche sans application.
+
+  Une fiche du catalogue porte le même champ (spec 02). Les propositions du projet d'origine
+  disparaissent.
+- **Ne faire que lire.** Chaque outil d'une proposition doit passer `reviewedRead`
+  (`server/src/plugins/catalogue.ts:1149-1157`) : il figure dans la liste de lecture relue
+  (`readTools`) de son application, pas dans sa liste d'écriture, et l'application ne le dit pas
+  destructeur. Un outil intégré, sans entrée au catalogue des applications, ne passe pas : une
+  proposition ne peut pas l'exiger.
+- **Au chargement du paquet**, une proposition dont un outil n'est pas dans une liste de lecture
+  relue est écartée, le serveur démarre, et le journal du serveur le dit : « Proposition “Lister les
+  subventions” écartée : elle demande grist/add_records, qui n'est pas une lecture relue. » Un test
+  charge le paquet livré et échoue si une proposition est écartée.
+- **Pour chaque personne**, le serveur ne retient qu'une proposition dont chaque outil est accordé au
+  collègue et utilisable par elle : l'application est active, et connectée par la personne si elle
+  demande son propre compte. Le serveur calcule la liste ; le navigateur ne filtre rien.
+- **Les trois montrées** : la première proposition retenue de chaque collègue, le chef d'équipe en
+  premier puis dans l'ordre du paquet, puis les deuxièmes, jusqu'à trois. Sans aucune proposition
+  retenue, trois tâches générales sans application (question ouverte 1), adressées au collègue de la
+  conversation.
+- **Destination.** Chaque proposition montre l'avatar et le nom du collègue qui la porte. La choisir
+  envoie son message à ce collègue, dans une conversation avec lui seul. Si c'est un autre collègue que
+  celui de la conversation ouverte, la nouvelle conversation passe à lui avant l'envoi. Le message va
+  au spécialiste lui-même, pas au chef d'équipe : une première tâche ne dépend pas d'une délégation.
+- **La conversation de départ.** La première conversation avec un seul collègue qui porte une
+  proposition retenue devient la conversation de départ, retenue par `starterTourChannelId` comme
+  aujourd'hui. Le test de `shared/starter-tour.ts` s'étend à ces collègues ; les deux collègues
+  intégrés gardent leur place quand il n'y a pas de paquet. Une fois la conversation retenue, elle ne
+  montre plus que les propositions de son collègue.
+
+### 4. La carte expliquée
+
+- À la première carte de validation de la personne, quelle que soit la demande qui l'ouvre, une
+  bulle explique chacun des choix affichés sur cette carte, et seulement ceux-là : quatre sur une
+  carte ordinaire, deux sur une carte fermée ou « à faire soi-même ». Elle reprend les phrases de
+  `CHOICE_WORDS` et rappelle que « Refuser » est sans conséquence.
+- La bulle ne bloque pas la carte : la personne peut répondre sans la fermer. Elle est reliée à la
+  carte pour un lecteur d'écran, se ferme par Échap ou par son bouton, et rend alors le focus à la
+  carte.
+- **Bulle déjà vue** : un booléen `approvalCardExplained` dans `users.preferences`, faux par défaut,
+  comme `selfHostBannerDismissed`. Il passe à vrai quand la personne ferme la bulle ou répond à la
+  carte. Une bulle affichée puis perdue par un rechargement, sans réponse, se remontre.
+
+### 5. Découvrir
+
+- Une entrée du menu d'aide qui rejoue Bienvenue, Vos collègues IA et la bulle de la carte, à la
+  demande, sans changer `approvalCardExplained` ni la conversation de départ.
+
+### 6. Retrait
+
+- Retrait de l'entrée « Escouade pour les organisations » et du lien vers l'édition commerciale, si
+  la PR de ménage ([#57](https://github.com/wevalue-consulting/escouade/pull/57), ouverte le
+  4 décembre 2026) ne l'a pas déjà fait.
 
 Contraintes :
 
 - Tout en français, selon le glossaire de `docs/souverainete/glossaire-interface.md`.
 - Rien de bloquant : chaque étape a un bouton « Passer ».
-- Accessible (RGAA, le référentiel d'accessibilité des services publics) : chaque étape se fait au clavier, la bulle est lue par un lecteur d'écran, et
-  l'animation s'arrête sous `prefers-reduced-motion`, comme les têtes des collègues IA aujourd'hui.
+- Accessible (RGAA, le référentiel d'accessibilité des services publics) : chaque étape se fait au
+  clavier, la bulle est lue par un lecteur d'écran, et l'animation s'arrête sous
+  `prefers-reduced-motion`, comme les têtes des collègues IA aujourd'hui.
+- **Outil de vérification d'accessibilité** : `axe-core` par `@axe-core/playwright` (licence
+  MPL-2.0), ajouté en dépendance de développement de `app/`, avec le Chromium que les tests lancent
+  déjà. Le script vient de `node_modules`, jamais d'un CDN. Il vérifie les règles WCAG 2.1 A et AA
+  (étiquettes `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`). Il ne remplace pas un audit RGAA, qui
+  relève du lot Homologation.
 
 ## Autres voies écartées
 
@@ -91,45 +197,68 @@ Contraintes :
    de Google Maps, et demandent un navigateur qu'une administration peut ne pas ouvrir.
 4. **Expliquer la carte de validation dès l'accueil, sur une carte factice.** Écartée : une carte vue
    hors contexte ne s'apprend pas ; la vraie carte, à la première écriture, est le bon moment.
+5. **Écrire le défaut de « Vigilance renforcée » dans une ligne à la première connexion.** Écartée :
+   une ligne écrite pour chaque personne figerait la valeur du jour, et changer la variable ne
+   toucherait plus personne.
+6. **Envoyer toutes les propositions au chef d'équipe, qui délègue.** Écartée : la première tâche
+   dépendrait d'une délégation réussie, et la proposition d'un spécialiste serait vérifiée sur des
+   outils que le chef d'équipe n'a pas.
 
 ## Risques et mesures
 
 | Risque | Mesure |
 |---|---|
-| La première carte touche une vraie donnée de l'administration. | Les propositions de départ ne font que lire ; la bulle s'affiche avant le choix, et « Refuser » ne coûte rien. |
+| La première carte touche une vraie donnée de l'administration. | Une proposition n'exige que des lectures relues ; la bulle s'affiche avant le choix, et « Refuser » ne coûte rien. |
+| Le modèle tente quand même une écriture pendant une première tâche. | Les règles habituelles s'appliquent : une écriture Grist ou Docs demande toujours une validation (`alwaysAsk`), et une écriture qui supprime, envoie, partage, publie ou paie aussi. |
 | La bulle habitue à cliquer « Toujours ici ». | La bulle dit ce que fait chaque choix, sans en recommander un, et rappelle que « Refuser » est sans conséquence. |
-| Une proposition vise un collègue dont l'application n'est pas connectée. | Ne proposer que des tâches dont les outils sont disponibles pour la personne. |
+| Une proposition vise un collègue dont l'application n'est pas connectée. | Le serveur ne retient que les propositions dont chaque outil est accordé au collègue et utilisable par la personne. |
+| Changer la variable de vigilance surprend des personnes qui avaient choisi. | La variable ne touche que les personnes sans ligne ; une personne qui a choisi garde son choix, test à l'appui. |
 | L'animation gêne une personne sensible au mouvement. | Arrêt sous `prefers-reduced-motion`. |
 
 ## Questions ouvertes
 
-1. Avec quelle valeur le défaut de « Vigilance renforcée » (point 1) est-il livré ? Proposition :
-   activé dans le profil `.env.souverain.example` d'une administration, désactivé pour l'instance
-   WeValue.
-2. Quelles tâches générales quand aucun collègue n'a de propositions (point 3) ? Proposition : trois
-   tâches sur un texte collé par la personne (résumer, reformuler, extraire les dates), sans
+1. Quelles tâches générales quand aucun collègue n'a de proposition retenue (point 3) ? Proposition :
+   trois tâches sur un texte collé par la personne (résumer, reformuler, extraire les dates), sans
    application.
 
 ## Terminé quand
 
-- Une personne nouvelle arrive dans la conversation de départ en trois clics au plus, test à l'appui.
-- Bienvenue dit ce qu'est un collègue IA, et « Vigilance renforcée » y est activée ou non selon le
-  réglage du déploiement, test à l'appui.
+- Une personne nouvelle arrive dans la conversation de départ en trois clics au plus, deux quand son
+  nom est connu, test à l'appui.
+- Bienvenue dit ce qu'est un collègue IA, test à l'appui.
+- Avec `OPENBOT_ASK_BEFORE_CHANGES_DEFAULT=true`, une personne sans ligne voit l'interrupteur activé et
+  une écriture ordinaire lui demande une validation ; variable absente, ni l'un ni l'autre ; valeur
+  invalide, le serveur refuse de démarrer avec le message du point 1 ; une personne qui a déjà sa
+  ligne garde sa valeur quand la variable change, test à l'appui pour chaque cas.
+- `.env.souverain.example` porte `OPENBOT_ASK_BEFORE_CHANGES_DEFAULT=true`.
 - L'étape « Vos collègues IA » présente les collègues installés, le chef d'équipe en premier, test à
   l'appui.
-- La conversation de départ montre trois propositions tirées des collègues IA installés, qui ne font
-  que lire et dont les outils sont disponibles pour la personne ; sans propositions, les trois
-  tâches générales ; aucune proposition du projet d'origine, test à l'appui.
-- La première carte de validation de la personne affiche la bulle qui explique chacun de ses choix,
-  une seule fois, test à l'appui.
-- Chaque étape a un bouton « Passer », test à l'appui.
-- L'entrée « Découvrir » rejoue Bienvenue, Vos collègues IA et la bulle de la carte, démonstration
-  enregistrée.
-- Chaque étape se fait au clavier, l'animation s'arrête sous `prefers-reduced-motion`, et une
-  vérification automatique d'accessibilité passe sur chacune.
+- Un paquet dont une proposition exige un outil hors des lectures relues charge sans elle, et le
+  journal le dit ; le paquet livré charge sans proposition écartée, test à l'appui.
+- La conversation de départ montre au plus trois propositions, dans l'ordre du point 3, chacune avec
+  l'avatar et le nom de son collègue, et seulement celles dont les outils sont accordés et
+  utilisables par la personne ; sans proposition retenue, les trois tâches générales ; aucune
+  proposition du projet d'origine, test à l'appui.
+- Choisir la proposition d'un spécialiste envoie son message à ce spécialiste, dans une conversation
+  avec lui seul, retenue comme conversation de départ, test à l'appui.
+- La première carte de validation de la personne affiche la bulle, qui explique les choix de cette
+  carte et seulement eux : quatre sur une carte ordinaire, « Autoriser une fois » et « Refuser » sur
+  une carte fermée, « Je l'ai fait moi-même » et « Ne pas le faire » sur une carte « à faire
+  soi-même », test à l'appui pour les trois.
+- Une fois la bulle fermée ou la carte répondue, `approvalCardExplained` vaut vrai et la bulle ne
+  revient plus, test à l'appui.
+- Chaque étape a un bouton « Passer », et « Passer » sur Bienvenue n'écrit aucune ligne dans
+  `approval_preferences`, test à l'appui.
+- L'entrée « Découvrir » rejoue Bienvenue, Vos collègues IA et la bulle de la carte, sans changer
+  `approvalCardExplained`, démonstration enregistrée.
+- Chaque étape et la bulle se font au clavier ; la bulle se ferme par Échap et rend le focus à la
+  carte ; l'animation s'arrête sous `prefers-reduced-motion` ; `@axe-core/playwright` ne trouve
+  aucune violation d'impact « serious » ou « critical » sur Bienvenue, Nom, Vos collègues IA, la
+  conversation de départ et la bulle, test à l'appui.
 - L'entrée « Escouade pour les organisations » et le lien vers l'édition commerciale ont disparu,
   test à l'appui.
-- Page du guide `docs/guide/agents.md` à jour.
+- Page du guide `docs/guide/agents.md` à jour, et la variable décrite dans
+  `docs/guide/administrateurs.md`.
 
 ## Découpage en issues
 
@@ -137,5 +266,6 @@ Toutes dans le dépôt `escouade`.
 
 1. Parcours de première connexion : Bienvenue, défaut de « Vigilance renforcée » par le déploiement,
    Vos collègues IA, propositions de départ portées par le paquet, carte expliquée, retrait de l'entrée
-   commerciale (v1). Prérequis : spec 01, issues 1 et 2 (chef d'équipe à présenter).
+   commerciale (v1, zone sensible : la variable change une valeur lue dans `server/src/approvals/`).
+   Prérequis : spec 01, issues 1 et 2 (chef d'équipe à présenter).
 2. Entrée « Découvrir » (v1). Prérequis : issue 1.

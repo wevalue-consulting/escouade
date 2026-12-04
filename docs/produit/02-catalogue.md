@@ -5,7 +5,9 @@
 
 Statut : en revue. Version d'origine validée par Yacine le 4 décembre 2026, reprise le même jour
 selon les arbitrages de Félix ([#68](https://github.com/wevalue-consulting/escouade/issues/68)) et
-les deux revues Elephant-Goldfish.
+les deux revues Elephant-Goldfish, puis selon le retour de Félix sur la PR
+[#72](https://github.com/wevalue-consulting/escouade/pull/72) : format, destination et refus des
+règles d'action (§1), modèle de données et consignes en deux couches (§4).
 
 Étape : pilote administration. Lot : briques publiques.
 
@@ -49,6 +51,18 @@ Non-objectifs :
 - **Les adresses des services sont des variables** (`${NAME}`), si bien qu'un même paquet sert en
   local, en recette et en production. Une variable absente fait échouer le chargement du paquet.
 - **Un paquet par instance**, aujourd'hui `examples/service-public` par défaut.
+- **Les règles d'équipe** (`approval_team_rules`, `server/src/db/schema/approvals.ts:172-200`) : des
+  règles qu'un administrateur pose pour tout le monde, de la même forme qu'une règle personnelle
+  (`botId`, `toolRef`, `effect`, `scope`, chacun valeur exacte ou motif `*`, et un comportement
+  `allow`, `pre_approved`, `ask` ou `hand_off`). La plus stricte l'emporte, et une règle d'équipe qui
+  demande ou passe la main bat toute autorisation de la personne (`server/src/approvals/policy.ts:140-144`).
+  Une règle d'équipe `allow` passe en revanche avant les demandes de sécurité : elle autorise sans
+  carte une action qui supprime ou envoie (`policy.ts:1053-1062` et `1120-1128`).
+- **Les consignes d'un collègue intégré** sont une seule chaîne, `configuration.systemPrompt`
+  (`server/src/agents/profile-store.ts:307-308`). Le prompt la place dans la section « rôle », juste
+  après l'identité et avant les consignes propres de la personne (`server/src/copilot.ts:834-839`).
+- **La colonne `agents.override`** (JSON, `server/src/db/schema/core.ts:279`) n'est ni lue ni écrite
+  nulle part ; `channels.override` (l.305) non plus.
 
 ## Ce qu'on ajoute
 
@@ -68,8 +82,25 @@ Non-objectifs :
   « Grist »), pas par une adresse ni par une variable du déploiement.
 - Une fiche ne peut que resserrer les règles d'action de l'instance (la liste de ce qui demande
   toujours une validation, et « Vigilance renforcée » si elle est activée), jamais autoriser une
-  écriture sans validation. Une fiche qui tente de les élargir est refusée au chargement du
-  catalogue.
+  écriture sans validation.
+- **Format des règles d'action.** Chaque collègue de la fiche porte une liste `regles_action`, de la
+  forme d'une règle d'équipe sans `botId`, qui sera le sien : pour chacune, l'outil (`toolRef`, par
+  exemple `grist/add_records`, ou un motif `*`), l'effet, la portée et le comportement. Seuls `ask`
+  (demander une validation) et `hand_off` (la personne le fait elle-même) sont admis.
+- **Élargir**, c'est écrire `allow` ou `pre_approved` : une telle règle d'équipe passerait avant les
+  demandes de sécurité. Une fiche ne touche pas non plus à « Vigilance renforcée » ni aux réglages
+  d'équipe des validations (`approval_team_settings`) : le format n'a pas de champ pour cela.
+- **Destination.** À l'installation (point 2), chaque règle est écrite dans `approval_team_rules`,
+  avec `botId` égal à l'identifiant créé pour le collègue et `createdBy` égal à l'administrateur qui
+  installe. Elle vaut pour toutes les personnes, comme une règle posée à l'écran Validations. Les
+  règles d'une fiche s'écrivent ensemble, avec une seule ligne au journal d'audit, comme le fait déjà
+  `createTeamRules` (`server/src/approvals/store.ts:537-567`).
+- **Effet d'un refus au chargement : la fiche est écartée, le serveur démarre.** Une fiche fautive ne
+  doit pas priver l'instance de son serveur. L'écran Catalogue la montre « écartée », avec la raison,
+  et ne propose pas de l'installer : « Fiche écartée : la règle 2 autorise grist/add_records sans
+  validation. Une fiche ne peut que demander une validation ou laisser la personne le faire
+  elle-même. » Un test charge chaque fiche livrée et échoue si l'une est écartée : une fiche fautive
+  est arrêtée par la CI avant d'être livrée.
 
 ### 2. L'écran Catalogue
 
@@ -77,7 +108,15 @@ Non-objectifs :
   pour chaque application demandée, si elle est branchée sur l'instance.
 - **Installer** crée le collègue IA, ou l'équipe avec les droits `bot` du chef d'équipe, à partir de
   la fiche. Le collègue reçoit un identifiant créé à l'installation ; l'identifiant et la version de
-  la fiche sont gardés comme son origine. Ses droits portent une marque propre au catalogue.
+  la fiche sont gardés comme son origine, dans la table du point 4, créée avec cette installation.
+  Ses droits portent une marque propre au catalogue.
+- L'installation écrit aussi les règles d'action de la fiche dans `approval_team_rules` (point 1),
+  et garde leurs identifiants avec l'origine, pour qu'une mise à jour ne retire que les siennes. Une
+  règle qu'un administrateur ajoute ensuite à la main sur ce collègue reste à lui. L'écran
+  d'installation montre ces règles avant la confirmation. Le collègue, son origine et ses règles
+  s'écrivent ensemble ou pas du tout.
+- `botId` n'est pas une clé étrangère (`server/src/db/schema/approvals.ts:181`) : supprimer un
+  collègue installé révoque aussi les règles de `rule_ids`, sans quoi elles resteraient en base.
 - L'installation accorde aussi les droits d'application que la fiche demande, ce que le paquet de
   l'instance ne fait pas. C'est acceptable parce que l'installation est un geste de l'administrateur,
   sur un écran qui lui montre chaque application et chaque outil accordé avant qu'il confirme.
@@ -97,18 +136,46 @@ Non-objectifs :
 
 ### 4. La mise à jour
 
-- À l'installation, la version livrée de la fiche est gardée à part, en base, pour chaque fiche
-  installée (une table de plus, donc une migration). La colonne `agents.override` (JSON), qui existe
-  et n'est lue nulle part, est à examiner dans l'issue avant d'ajouter la table.
+- **Le modèle de données.** Une table `catalogue_installs`, une ligne par collègue installé :
+
+  | Colonne | Contenu |
+  |---|---|
+  | `agent_id` | clé, référence `agents.id`, supprimée avec le collègue (`ON DELETE CASCADE`) |
+  | `install_id` | identifiant commun aux collègues d'une même installation (une équipe) |
+  | `entry_id` | identifiant de la fiche |
+  | `member_key` | la place du collègue dans la fiche : le chef d'équipe ou tel spécialiste |
+  | `version` | la version de la fiche installée, puis la dernière appliquée |
+  | `shipped` | JSON : le collègue tel que la fiche le livre à cette version, découpé en parties |
+  | `rule_ids` | les identifiants des règles d'équipe écrites par la fiche pour ce collègue |
+  | `installed_by` | référence `users.id`, mise à nul si la personne est supprimée |
+  | `installed_at`, `updated_at` | dates |
+
+  La table arrive avec l'installation (issue 2), et sa migration avec elle : l'origine doit exister
+  dès le premier collègue installé, et une mise à jour a besoin de la version livrée comme point de
+  départ. L'issue 3 n'ajoute pas de migration.
+- **`agents.override` n'est pas réutilisée.** Elle n'est ni lue ni écrite, mais son nom ne dit pas ce
+  qu'on y rangerait, et un JSON par collègue ne porte ni la suppression en cascade ni le lien entre
+  les collègues d'une même équipe. On la laisse telle quelle ; sa suppression, avec
+  `channels.override`, relève d'un ménage à part.
 - Un collègue se découpe en parties, comparées une à une : nom, avatar, modèle, chaque compétence,
-  chaque outil, chaque règle d'action, chaque membre de l'équipe, et les consignes. Si une nouvelle
-  version retire un spécialiste de l'équipe, le droit `bot` est retiré et le spécialiste installé
-  reste, sans équipe, jusqu'à ce que l'administrateur le supprime.
-- Les consignes ont deux couches : celles de la fiche, et celles que l'administrateur ajoute. Une
+  chaque outil, chaque règle d'action, chaque membre de l'équipe, et les deux couches de consignes.
+  Si une nouvelle version retire un spécialiste de l'équipe, le droit `bot` est retiré et le
+  spécialiste installé reste, sans équipe, jusqu'à ce que l'administrateur le supprime.
+- **Les consignes ont deux couches**, rangées dans `agents.configuration`, sans migration :
+  - la couche de la fiche reste dans `configuration.systemPrompt`, là où sont aujourd'hui les
+    consignes d'un collègue intégré ;
+  - la couche de l'administrateur va dans une nouvelle clé, `configuration.addedInstructions`.
+- **Ordre d'assemblage.** La section « rôle » du prompt devient : les consignes de la fiche, puis,
+  s'il y en a, les consignes ajoutées, introduites par « Consignes ajoutées par l'administration de
+  ce déploiement. Là où elles contredisent celles du dessus, elles l'emportent. », puis la phrase de
+  portée du rôle (`ROLE_SCOPE_GUIDANCE`) comme aujourd'hui. Les consignes propres de la personne
+  suivent, inchangées. Un collègue créé à la main n'a pas de seconde couche : rien ne change pour lui.
+- La page du collègue montre deux champs, « Consignes de la fiche » et « Consignes ajoutées ». Une
   mise à jour remplace la couche de la fiche et garde l'autre. Si l'administrateur a modifié la
   couche de la fiche elle-même, c'est un conflit.
 - Les modifications de l'administrateur sont les parties qui diffèrent entre la version gardée et le
-  collègue IA tel qu'il est.
+  collègue IA tel qu'il est. Une règle de la fiche que l'administrateur modifie ou révoque à l'écran
+  Validations compte comme une modification locale.
 - Quand le catalogue livre une nouvelle version, l'écran montre ce qui change entre les deux
   versions livrées. En appliquant, Escouade reporte les changements qui ne touchent pas une partie
   modifiée localement, et montre les autres sur un écran de conflit où l'administrateur choisit,
@@ -153,7 +220,8 @@ application que l'instance WeValue n'a pas (Docs, qui demande ProConnect, spec 0
 | Risque | Mesure |
 |---|---|
 | Une fusion mal faite écrase une modification locale. | Rien n'est appliqué sans être montré ; un conflit se tranche partie par partie ; tests sur des cas de conflit. |
-| Une fiche élargit les règles d'action. | Refus au chargement ; l'écran d'installation affiche les règles de la fiche. |
+| Une fiche élargit les règles d'action, par exemple une règle `allow` qui passerait avant les demandes de sécurité. | Seuls `ask` et `hand_off` sont admis ; une fiche fautive est écartée au chargement, et un test sur les fiches livrées l'arrête en CI ; l'écran d'installation affiche les règles de la fiche. |
+| Une mise à jour retire une règle qu'un administrateur a posée à la main. | Une mise à jour ne révoque que les règles dont l'identifiant est dans `rule_ids`, test à l'appui. |
 | Le redémarrage efface ou modifie un collègue installé depuis le catalogue. | Ni `packageId` ni marque du paquet ; test de non-régression sur la synchronisation du paquet. |
 | Une installation empêche le serveur de démarrer. | Identifiant créé à l'installation ; test avec un paquet et une fiche qui décrivent le même rôle. |
 | Une fiche promet une application qui ne fonctionne pas. | Colonne « État » ; une fiche n'entre dans le catalogue livré qu'après essai sur une instance réelle. |
@@ -171,7 +239,8 @@ application que l'instance WeValue n'a pas (Docs, qui demande ProConnect, spec 0
 ## Terminé quand
 
 - Installer une fiche depuis l'écran crée le collègue IA, ou l'équipe, avec un identifiant neuf, ses
-  droits marqués « catalogue » et l'origine de la fiche, test à l'appui.
+  droits marqués « catalogue », sa ligne dans `catalogue_installs` et ses règles d'équipe, test à
+  l'appui. Supprimer ce collègue supprime sa ligne et révoque ses règles, test à l'appui.
 - Un redémarrage, avec synchronisation du paquet de l'instance, ne modifie aucun collègue installé
   depuis le catalogue et démarre même si une fiche installée décrit le même rôle qu'un collègue du
   paquet, test à l'appui.
@@ -182,20 +251,33 @@ application que l'instance WeValue n'a pas (Docs, qui demande ProConnect, spec 0
   accordé, démonstration enregistrée.
 - Le catalogue livré contient l'équipe des subventions, « Suivi des subventions » et « Veille », et
   les fiches « à venir » n'y sont pas, test à l'appui.
-- Une fiche qui élargit les règles d'action est refusée au chargement, test à l'appui.
+- Une fiche qui porte une règle `allow` ou `pre_approved` est écartée au chargement, le serveur
+  démarre, et l'écran Catalogue dit pourquoi, test à l'appui. Chaque fiche livrée se charge sans être
+  écartée, test à l'appui.
+- Les règles d'action d'une fiche installée s'appliquent à son collègue : une action qu'elles visent
+  ouvre une carte de validation, ou demande à la personne de le faire elle-même, pour toute personne,
+  test à l'appui.
+- Les consignes ajoutées par l'administrateur arrivent dans le prompt après celles de la fiche, dans
+  la section « rôle », test à l'appui.
 - Une mise à jour montre le différentiel, reporte les changements sans conflit, garde les consignes
-  ajoutées et les autres modifications locales, et fait trancher les conflits, test à l'appui.
+  ajoutées, les règles posées à la main et les autres modifications locales, et fait trancher les
+  conflits, test à l'appui.
 - Page du guide `docs/guide/administrateurs.md` à jour.
 
 ## Découpage en issues
 
 Toutes dans le dépôt `escouade`.
 
-1. Format des fiches (applications par type, règles d'action, description), dossier `catalogue/` et
-   premières fiches montrables (pilote administration). Prérequis : spec 01, issue 1 ; pour qu'une
-   fiche entre au catalogue livré, ses cas de la spec 06 (issue 2), et
-   [#41](https://github.com/wevalue-consulting/escouade/issues/41) pour « Veille ».
-2. Écran Catalogue et installation, identifiant créé à l'installation, droits d'application montrés
-   puis accordés, marque propre au catalogue (pilote administration). Prérequis : issue 1.
-3. Mise à jour avec différentiel, version livrée gardée en base, consignes en deux couches et écran
-   de conflit (pilote administration, migration). Prérequis : issue 2.
+1. Format des fiches (applications par type, règles d'action limitées à `ask` et `hand_off`,
+   description), fiche écartée au chargement, dossier `catalogue/` et premières fiches montrables
+   (pilote administration, zone sensible : la règle qui refuse un élargissement décide d'une
+   validation). Prérequis : spec 01, issue 1 ; pour qu'une fiche entre au catalogue livré, ses cas
+   de la spec 06 (issue 2), et [#41](https://github.com/wevalue-consulting/escouade/issues/41) pour
+   « Veille ».
+2. Écran Catalogue et installation : identifiant créé à l'installation, table `catalogue_installs`
+   (migration), règles d'action écrites dans `approval_team_rules`, droits d'application montrés
+   puis accordés, marque propre au catalogue (pilote administration, zone sensible
+   `server/src/approvals/`, migration). Prérequis : issue 1.
+3. Mise à jour avec différentiel, consignes en deux couches et écran de conflit, sans migration
+   (pilote administration, zone sensible : elle révoque et réécrit des règles d'équipe). Prérequis :
+   issue 2.
