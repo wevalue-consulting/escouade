@@ -108,12 +108,11 @@ export function deploymentCapabilitiesQueryOptions() {
  * Whether this deployment offers memory: what a person's Bots remember about them, and the apps a
  * Bot learns it from. Every memory screen, row and link reads this.
  *
- * NOT IN THE PERSONAL EDITION. OpenBot Desktop runs a local Intelligence whose licence leaves memory
- * out, so the personal edition has no memory to show. Read from the edition, not from Intelligence's
- * entitlement: the server's entitlement read only chooses where memory is kept (Intelligence, or
- * OpenBot's own tables when Intelligence is unlicensed or unreachable), and it changes from one
- * minute to the next while Intelligence starts. A screen gated on it would come and go, and a team
- * deployment that keeps memory in its own tables would lose screens that work.
+ * NOT IN THE PERSONAL EDITION: the personal edition has no memory to show. Read from the edition,
+ * as the server does (`editionHasMemory` in `server/src/edition.ts`).
+ *
+ * Escouade (#31) : la mémoire vit dans les tables du déploiement ; aucun droit d'Intelligence ne
+ * décide plus où elle est gardée.
  *
  * An edition that could not be read is the team edition, as everywhere else.
  */

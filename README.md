@@ -122,8 +122,9 @@ La configuration d'Albert et de ProConnect est détaillée dans le
 ## Configuration essentielle
 
 Le serveur refuse de démarrer sans `DATABASE_URL` et `KEY_ENCRYPTION_KEY`. Les conversations sont
-conservées dans la base (`THREAD_STORE=postgres`, par défaut) ; `THREAD_STORE=intelligence` et les
-variables `INTELLIGENCE_*` ne servent plus qu'à l'ancien mode, retiré au lot 3. Le paquet de
+conservées dans la base (`THREAD_STORE=postgres`, par défaut, le seul mode). L'ancien mode
+CopilotKit Intelligence est retiré : `THREAD_STORE=intelligence` refuse de démarrer, et les
+variables `INTELLIGENCE_*` sont ignorées (le serveur les nomme au démarrage). Le paquet de
 déploiement par défaut est `examples/service-public` (`TENANT_PACKAGE_DIR`). Les serveurs MCP
 internes (Grist) se déclarent dans `MCP_ALLOWED_HOSTS` ; voir [`docker/mcp/`](docker/mcp/README.md).
 Docs (La Suite) se branche par `LASUITE_*`, avec le compte de chaque personne ; voir
