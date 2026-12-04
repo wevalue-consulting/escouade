@@ -29,11 +29,14 @@ bash scripts/start.sh
 | `DATABASE_URL` | Chaîne de connexion PostgreSQL. |
 | `KEY_ENCRYPTION_KEY` | Clé de 32 octets en base64 qui chiffre les identifiants stockés. `openssl rand -base64 32`. |
 
-`THREAD_STORE` choisit où vivent les conversations : `postgres` (défaut) les garde dans la base du
-déploiement, sans aucun service CopilotKit. `intelligence` est l'ancien mode d'OpenBot et demande
-`INTELLIGENCE_API_URL`, `INTELLIGENCE_GATEWAY_WS_URL` et `CPK_INTELLIGENCE_API_KEY` ; sans
-`THREAD_STORE`, ce mode n'est retenu que si les trois sont fournies, et un jeu partiel est refusé. Il
-sera retiré au lot 3.
+Les conversations vivent dans la base du déploiement, sans aucun service CopilotKit :
+`THREAD_STORE=postgres`, ou rien, est le seul mode. `THREAD_STORE=intelligence`, l'ancien mode
+d'OpenBot, est retiré du code (#31) : le serveur refuse de démarrer et dit quoi corriger. Les
+variables `INTELLIGENCE_*`, `CPK_INTELLIGENCE_*`, `COPILOTKIT_LICENSE_TOKEN` et `OPENBOT_LEARNING_*`
+ne servent plus : le code d'Escouade ne les lit plus, et s'il en trouve, le serveur le signale au
+démarrage, car un déploiement qui tournait sur Intelligence retrouve alors un historique vide. Le
+runtime CopilotKit lit encore `COPILOTKIT_LICENSE_TOKEN` pour décrire sa propre télémétrie, qui est
+coupée (`COPILOTKIT_TELEMETRY_DISABLED`, imposée) : rien ne sort.
 
 `MANAGED_AGENT_AG_UI_URL` désigne l'endpoint par défaut des collègues IA créés dans l'interface ; il
 exige `MANAGED_AGENT_TOKEN`. Sans lui, un collègue IA sans endpoint propre s'exécute dans le serveur.
@@ -86,7 +89,6 @@ et poser un budget ».
 | `OPENBOT_BROWSER_DICTATION` | `false` (fermé par défaut) | Dictée du navigateur (Web Speech API) quand aucun fournisseur de transcription n'est configuré : `server/src/sovereign-defaults.ts` écrit `false` si la variable est absente ou vide. `true` l'ouvre, sur l'appareil seulement ; toute autre valeur refuse le démarrage. Voir [Dictée du navigateur](#dictée-du-navigateur). |
 | `OPENBOT_GENERATIVE_UI` | `false` (fermé par défaut) | Réponses des collègues IA sous forme d'interfaces qu'ils écrivent eux-mêmes. Le HTML généré peut charger des bibliothèques depuis un CDN public : `server/src/sovereign-defaults.ts` écrit `false` si la variable est absente ou vide. Seule la valeur `true` les ouvre, sur décision de l'exploitant ; toute autre (`off`, `FALSE`, une faute de frappe) les laisse fermées. |
 | `VOICE_BASE_URL` | non défini | Adresse du service de voix en direct au protocole OpenAI, par exemple `https://api.openai.com/v1`. **Obligatoire** avec `VOICE_PROVIDER=openai-realtime` : sans elle, le serveur refuse de démarrer, et `OPENAI_BASE_URL` ne sert pas de repli. Inutile avec `xai-realtime`, qui nomme xAI. Les autres `VOICE_*` sont décrites dans la [référence d'origine](amont-openbot/configuration-reference.md). |
-| `OPENBOT_SELF_HOST_BANNER` | `false` (imposé) | Bandeau commercial de CopilotKit ; toujours masqué dans Escouade. |
 | `OPENBOT_PRODUCT_TELEMETRY` | `0` (imposé) | Télémétrie ; toujours désactivée dans Escouade. Voir [TELEMETRY.md](TELEMETRY.md). |
 
 `AGENT_TOOL_TOKEN` et `MANAGED_AGENT_TOKEN` forment une paire non interchangeable : le second prouve

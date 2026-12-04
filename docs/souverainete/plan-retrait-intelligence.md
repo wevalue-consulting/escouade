@@ -74,7 +74,8 @@ Limites connues :
 - Le verrou de thread est local au processus : un seul réplica serveur. Plusieurs réplicas
   demanderont un verrou en base (advisory lock Postgres).
 - Le store du runtime est relu entièrement au démarrage (borné par `maxThreads`, `maxBytes`).
-- Le code Intelligence reste présent pour `THREAD_STORE=intelligence` ; son retrait est le lot 3.
+- Le code Intelligence restait présent pour `THREAD_STORE=intelligence` ; son retrait est le lot 3
+  (voir plus bas).
 
 ## Fait (interface et outils, décembre 2026)
 
@@ -128,6 +129,28 @@ WeValue.
   (**Paramètres > Cet ordinateur**, `app/src/lib/desktop/`, `server/src/host-access/`,
   `desktop-connection-failure.ts`, forfait ChatGPT ou Claude par harnais dans `agents/plan-model.ts`),
   et l'envoi de notifications à l'application mobile par Expo (désactivé sans `EXPO_PROJECT_ID`).
+
+## Lot 3 : retrait du mode Intelligence (décembre 2026)
+
+Décidé par Félix le 03/12 (#9), en trois lots :
+
+- **A (#30)** : un test démarre le serveur complet sous un préchargement qui note et refuse toute
+  sortie, et vérifie qu'aucun appel ne part vers CopilotKit, au démarrage ni pendant une
+  conversation (`server/tests/egress-copilotkit.integration.test.ts`).
+- **B (#31)** : le code du mode Intelligence et de Learning est retiré. `THREAD_STORE=postgres` est
+  le seul mode, `THREAD_STORE=intelligence` refuse de démarrer, et les variables `INTELLIGENCE_*`,
+  `CPK_INTELLIGENCE_*`, `COPILOTKIT_LICENSE_TOKEN` et `OPENBOT_LEARNING_*` ne sont plus lues : le
+  test de A démarre aussi le serveur avec elles, pointées vers CopilotKit. Partis : le client
+  Intelligence, la vérification de licence, la bannière côté serveur (l'app ne l'affiche plus), la
+  ligne Intelligence de la checklist, la passerelle WebSocket du navigateur, Learning (serveur, app,
+  scripts), la recopie des mémoires vers Intelligence. L'app masque les entrées qui menaient à un
+  enregistrement, qui n'a plus de destination. Restent pour #32 : le schéma `learning_*`, les
+  colonnes `intelligence_*` de `personal_memories`, et la table `intelligence_channel_mappings`, qui
+  sert encore de lien entre un canal et sa conversation et devra être renommée plutôt que supprimée.
+  Restent aussi les noms hérités de l'interface du client (`IntelligenceLike`,
+  `routineIntelligence`), et le code de l'application de bureau (voir l'élagage ci-dessus).
+- **C (#32)** : le Recorder sans Learning, et la migration qui retire les tables d'Intelligence
+  (avec des `DROP`, montrée à Félix avant la fusion).
 
 ## Inventaire du couplage à Intelligence (serveur v1.0.3)
 

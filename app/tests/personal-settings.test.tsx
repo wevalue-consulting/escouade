@@ -32,7 +32,6 @@ import {
 } from "@/lib/deployment/queries";
 import type { PluginsPage } from "@/lib/plugins/queries";
 import { Route as PersonalSettingsRoute } from "@/routes/_authed/settings/_personal";
-import { Route as LearningRoute } from "@/routes/_authed/settings/learning";
 import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
@@ -96,15 +95,6 @@ describe("the Settings sidebar", () => {
     expect(settingsSidebarItems("team").map((item) => item.title)).toContain(
       "Passwords",
     );
-  });
-
-  test("Learning shows in the personal edition's settings", () => {
-    for (const edition of ["personal", "team"] as const) {
-      expect(settingsSidebarItems(edition).map((item) => item.title)).toContain(
-        "Learning",
-      );
-    }
-    expect(LearningRoute.options.beforeLoad).toBeUndefined();
   });
 
   test("lists none of it in the team edition", () => {

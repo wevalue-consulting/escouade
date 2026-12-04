@@ -183,7 +183,7 @@ describe("deployment model selection", () => {
     environment: Record<string, string | undefined>,
   ) {
     const config = loadConfig({ ...testEnvironment(), ...environment });
-    expect(config.runtime.mode).toBe("intelligence");
+    expect(config.runtime.mode).toBe("postgres");
     const tenantPackage = await loadTenantPackage(packagePath);
     const model = runtimeModelForEnvironment(tenantPackage.model, environment);
     const recorder = new LLMock();
@@ -365,7 +365,6 @@ describe("registered Copilot agents", () => {
       [],
       undefined,
       [],
-      undefined,
       undefined,
       undefined,
       new Set(),
@@ -1341,7 +1340,7 @@ describe("which apps a Bot is told it can use", () => {
     ...appTools("composio-notion", 10),
   ];
   const instructionsFor = (
-    apps?: Parameters<typeof builtInAgentConfiguration>[13],
+    apps?: Parameters<typeof builtInAgentConfiguration>[12],
   ) =>
     String(
       (
@@ -1358,7 +1357,6 @@ describe("which apps a Bot is told it can use", () => {
           computerGuidance,
           ["composio-gmail", "composio-googlecalendar", "composio-notion"],
           null,
-          undefined,
           undefined,
           new Set(
             apps?.length
@@ -1522,7 +1520,6 @@ describe("where each app stands, as the Bot's page says it", () => {
             computerGuidance,
             connectedSystems(servers),
             null,
-            undefined,
             undefined,
             deferred,
             new Date("2026-11-08T12:00:00Z"),
@@ -2282,7 +2279,6 @@ describe("what day it is", () => {
       [],
       undefined,
       undefined,
-      undefined,
       new Set(),
       now,
     );
@@ -2475,7 +2471,6 @@ describe("a person's standing instructions", () => {
       undefined,
       [],
       instructions,
-      undefined,
       undefined,
       new Set(),
       NOW,

@@ -60,8 +60,8 @@
  *     jugé. Et `Bun.udpSocket` (`send`, `sendMany`, `connect`) ;
  * - passées par le proxy du test : `Bun.fetch`, et ce qui passe par lui (`node-fetch`,
  *   `undici.request`), et les sous-processus qui lisent les variables de proxy, comme `curl`.
- *   Sous Linux (image `oven/bun:1.4.3` du dépôt, celle de la CI et de la production) et sous
- *   Windows, `Bun.fetch` relit ces variables à chaque appel : après `NO_PROXY="*"`, `NO_PROXY`
+ *   Sous Linux (image `oven/bun:1.4.3` du `Dockerfile`, celle de la production, même version de
+ *   Bun que la CI, qui tourne sur `ubuntu-latest`) et sous Windows, `Bun.fetch` relit ces variables à chaque appel : après `NO_PROXY="*"`, `NO_PROXY`
  *   complété par `Bun.env` ou `HTTP_PROXY` effacé, il atteint en direct une adresse du réseau, avec
  *   ou sans ce préchargement (mesuré). Sous macOS, il garderait celles du démarrage (mesuré par une
  *   autre session). Ces variables sont donc relevées (voir plus bas), et tout changement est noté
@@ -96,7 +96,12 @@
  * - une résolution DNS seule (`dns.resolve*`, `Bun.dns`) : elle n'ouvre aucune connexion, mais la
  *   question part vers le résolveur ;
  * - le code natif (`bun:ffi`, modules `.node`) ;
- * - ce que le serveur ferait après les quelque 5 s que le test observe.
+ * - ce que le serveur ferait après les quelque 5 s que le test observe ;
+ * - une adresse qui change entre deux lectures, pour les connexions directes : `Bun.connect`,
+ *   `Bun.udpSocket({ connect })` et `net.Socket.connect` avec un objet d'options lisent l'hôte une
+ *   fois, puis passent l'objet d'origine au code natif, qui le relit. Un getter qui change de valeur
+ *   entre les deux lectures fait sortir la connexion, avec une trace locale au relevé (6e revue de
+ *   #33). C'est du code écrit pour contourner ; `fetch` et `WebSocket`, eux, reçoivent la valeur lue.
  */
 
 import { appendFileSync } from "node:fs";
@@ -121,6 +126,9 @@ const workerThreads =
   require("node:worker_threads") as typeof import("node:worker_threads");
 
 const log = process.env.ESCOUADE_EGRESS_LOG;
+// Le relevé existe dès que ce préchargement tourne, même vide : c'est le témoin qu'il a tourné dans
+// un serveur qui s'arrête avant toute connexion (un refus de démarrer, par exemple).
+if (log) appendFileSync(log, "");
 
 /** Les variables de proxy, que lisent `Bun.fetch` et `curl`, en majuscules et en minuscules. */
 const PROXY_VARIABLES = [
@@ -581,8 +589,11 @@ function noted<T extends object>(
  * Les arguments d'un `Worker`, avec ce préchargement en tête de son option `preload` (propre à
  * Bun) : il tourne alors aussi dans le `Worker`, qui note et refuse comme le serveur. Un `Worker`
  * lancé avec ses propres variables (`env: {}`) reçoit aussi `ESCOUADE_EGRESS_LOG`, sans quoi il
- * refuserait sans noter. Son `Bun.fetch` garde le proxy du processus, sans qu'on lui redonne les
- * variables de proxy (mesuré sous Linux et Windows) : la sonde le vérifie.
+ * refuserait sans noter. On ne lui redonne pas les variables de proxy : son `Bun.fetch` passe quand
+ * même par le proxy du processus (mesuré sous Linux et Windows, et vérifié par la sonde). Cette
+ * mesure ne vaut que pour `Bun.fetch`. Un sous-processus lancé depuis un tel `Worker` hérite
+ * peut-être de son `env: {}`, et ne passerait alors plus par le proxy : non mesuré. Le test exige
+ * de toute façon qu'il n'y ait aucun `Worker`.
  */
 function withThisPreload(args: unknown[]): unknown[] {
   const [target, options, ...rest] = args;

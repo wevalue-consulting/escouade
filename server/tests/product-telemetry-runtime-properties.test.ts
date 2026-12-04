@@ -6,6 +6,7 @@ import { loadConfig } from "../src/config";
 import { mountCopilotRuntime, registeredAgentFromRow } from "../src/copilot";
 import { createProductTelemetry } from "../src/telemetry/product";
 import { testEnvironment } from "./support/environment";
+import { runnerSansBase } from "./support/runner-local";
 
 /**
  * CopilotKit's own runtime events, not OpenBot's product events, carry `app_id=openbot` always and
@@ -14,8 +15,9 @@ import { testEnvironment } from "./support/environment";
  * Through the real runtime: the handler `mountCopilotRuntime` returns, answering a run request,
  * which the runtime records as `oss.runtime.copilot_request_created` with the properties OpenBot set
  * on it. What the runtime hands its telemetry transport is captured in place of the network send,
- * so nothing leaves this machine. The Intelligence platform is a fake on 127.0.0.1 that refuses
- * everything; the event is recorded before the run reaches it.
+ * so nothing leaves this machine. Le runtime tourne en SSE sur le runner durable d'Escouade
+ * (`PostgresAgentRunner`, sans base ici). Le Bot est un serveur sur 127.0.0.1 qui finit chaque run
+ * sans rien dire ; l'événement est enregistré dès la requête, avant que le run ne l'atteigne.
  */
 
 const captured: LambdaSendOptions[] = [];
@@ -24,7 +26,9 @@ const disabled = {
   COPILOTKIT_TELEMETRY_DISABLED: process.env.COPILOTKIT_TELEMETRY_DISABLED,
   DO_NOT_TRACK: process.env.DO_NOT_TRACK,
 };
-let platform: ReturnType<typeof Bun.serve>;
+/** Le point d'accès du Bot, qui finit chaque run sans rien dire. */
+let silentBot: ReturnType<typeof Bun.serve>;
+const runner = runnerSansBase();
 
 beforeAll(() => {
   // The runtime records its events only where its own telemetry is not switched off.
@@ -33,16 +37,28 @@ beforeAll(() => {
   lambdaClient.send = async (event) => {
     captured.push(event);
   };
-  platform = Bun.serve({
+  silentBot = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: () => Response.json({ error: "unavailable" }, { status: 503 }),
+    async fetch(request) {
+      const { threadId, runId } = (await request.json()) as RunAgentInput;
+      return new Response(
+        [
+          { type: "RUN_STARTED", threadId, runId },
+          { type: "RUN_FINISHED", threadId, runId },
+        ]
+          .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+          .join(""),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    },
   });
 });
 
 afterAll(() => {
   lambdaClient.send = transport;
-  platform.stop(true);
+  silentBot.stop(true);
+  runner.dispose();
   for (const [name, value] of Object.entries(disabled))
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
@@ -71,18 +87,13 @@ async function runtimeEventProperties(
     id: "standup",
     name: "Standup",
     type: "remote_ag_ui",
-    configuration: { endpoint: `http://127.0.0.1:${platform.port}/ag-ui` },
+    configuration: { endpoint: `http://127.0.0.1:${silentBot.port}/ag-ui` },
     title: "Standup Bot",
     roleDescription: "Write the standup.",
   });
   if (!bot) throw new Error("the Bot did not parse");
   const runtime = mountCopilotRuntime(
-    loadConfig(
-      testEnvironment({
-        INTELLIGENCE_API_URL: `http://127.0.0.1:${platform.port}`,
-        INTELLIGENCE_GATEWAY_WS_URL: `ws://127.0.0.1:${platform.port}`,
-      }),
-    ),
+    loadConfig(testEnvironment()),
     createActorAgentResolver({
       model: { provider: "openai", defaultModel: "unused" },
       loadAgents: async () => [bot],
@@ -90,10 +101,10 @@ async function runtimeEventProperties(
     }),
     async () => ({ id: "colleague", name: "Colleague" }),
     async () => ({ id: "colleague", role: "user" }),
-    { productTelemetry },
+    { productTelemetry, runner },
   );
   const before = captured.length;
-  await runtime.handler.fetch(
+  const response = await runtime.handler.fetch(
     new Request("http://127.0.0.1/api/copilotkit/agent/standup/run", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -108,6 +119,8 @@ async function runtimeEventProperties(
       } satisfies RunAgentInput),
     }),
   );
+  // Lu jusqu'au bout, pour qu'aucun run ne tourne encore à la fin du fichier.
+  await response.text();
   const requested = () =>
     captured
       .slice(before)

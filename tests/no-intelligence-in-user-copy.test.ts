@@ -22,48 +22,7 @@ const WORD = /\bIntelligence\b/;
  * refused before the server serves anything. Each entry must still match, so one that goes stale
  * is removed rather than kept as a hole.
  */
-const NOT_SHOWN: { file: string; text: string; why: string }[] = [
-  {
-    file: "server/src/config.ts",
-    text: "CopilotKit Intelligence is required and is not configured",
-    why: "a boot refusal, printed to the operator's terminal before the server listens",
-  },
-  {
-    file: "server/src/config.ts",
-    text: "both say where the browser reaches the Intelligence gateway",
-    why: "a boot refusal, printed before the server listens",
-  },
-  {
-    file: "server/src/config.ts",
-    text: "must be the Intelligence project's numeric ID",
-    why: "a boot refusal, printed before the server listens",
-  },
-  {
-    file: "server/src/intelligence-entitlement-check.ts",
-    text: "Intelligence has no valid licence. Give Intelligence's own deployment",
-    why: "the boot log's advice, which names the Helm keys an operator sets",
-  },
-  {
-    file: "server/src/intelligence-entitlement-check.ts",
-    text: "Intelligence's licence has expired. Renew it and replace COPILOTKIT_LICENSE_TOKEN",
-    why: "the boot log's advice",
-  },
-  {
-    file: "server/src/intelligence-entitlement-check.ts",
-    text: "Managed Intelligence could not resolve this project's entitlement",
-    why: "the boot log's advice",
-  },
-  {
-    file: "server/src/intelligence-entitlement-check.ts",
-    text: "Intelligence answers that this deployment's entitlement is not active",
-    why: "the boot log's advice",
-  },
-  {
-    file: "server/src/intelligence-entitlement-check.ts",
-    text: "Intelligence did not confirm this deployment's entitlement",
-    why: "the boot log's advice",
-  },
-];
+const NOT_SHOWN: { file: string; text: string; why: string }[] = [];
 
 /** Calls whose arguments are written to a log, never shown. */
 const LOGGING =
@@ -171,19 +130,9 @@ const COPILOTKIT = /(?<!OpenBot\s+by\s+)(?<![\w/.-])CopilotKit(?![\w/-])/;
  */
 const COPILOTKIT_ALLOWED: { file: string; text: string; why: string }[] = [
   {
-    file: "server/src/config.ts",
-    text: "CopilotKit Intelligence is required and is not configured",
-    why: "a boot refusal, printed to the operator's terminal before the server listens",
-  },
-  {
     file: "server/src/request-actor.ts",
     text: "A CopilotKit run requires",
     why: "a refusal of a run with no signed-in user, which the signed-in app never makes",
-  },
-  {
-    file: "server/src/learning/ensure-container.ts",
-    text: "CopilotKit",
-    why: "the operator's Learning setup, which names the CopilotKit CLI the operator runs",
   },
 ];
 

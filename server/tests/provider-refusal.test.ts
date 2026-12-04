@@ -12,14 +12,15 @@ import {
 import { clearDesktopConnectionFailure } from "../src/desktop-connection-failure";
 import { currentEdition, setEdition } from "../src/edition";
 import { testEnvironment } from "./support/environment";
+import { runnerSansBase, sseEvents } from "./support/runner-local";
 
 /**
  * A model provider refusing a run, as the person reading the conversation is told.
  *
  * Seen on OpenBot Desktop: a Bot on the LangGraph harness ended its turn in red with "Error code: 400
  * - Invalid 'tools': array too long. Expected an array with maximum length 128, but got an array with
- * length 202 instead." Each run here goes through the real runtime to a fake Intelligence, and the
- * RUN_ERROR that reaches it is what both surfaces draw and what a reload replays.
+ * length 202 instead." Each run here goes through the real runtime, and the RUN_ERROR it streams back
+ * is what both surfaces draw and what a reload replays.
  *
  * Two paths. A built-in Bot calls the provider itself, through the AI SDK, so its runs go to a stub
  * answering with each provider's real error body: OpenAI's captured from its API on 2026-11-07, and
@@ -179,15 +180,8 @@ const said = {
     `${p} turned down the request. Try again, or choose another model if it keeps happening.`,
 };
 
-/** AG-UI events the runner delivered to the platform. */
-const delivered: {
-  runId?: string;
-  type?: string;
-  message?: string;
-  code?: string;
-}[] = [];
-
-let platform: ReturnType<typeof Bun.serve>;
+/** Le runner durable du runtime, sans base : chaque run se lit dans sa réponse SSE. */
+const runner = runnerSansBase();
 let provider: ReturnType<typeof Bun.serve>;
 let harness: ReturnType<typeof Bun.serve>;
 /** What the stub provider answers next. */
@@ -203,70 +197,6 @@ const saved = {
 };
 
 beforeAll(() => {
-  // Intelligence, as small as a run needs: the thread, its lock, and the runner's channel, every
-  // push acknowledged. The same fake unreachable-bot.test.ts drives a run with.
-  type Frame = [
-    string | null,
-    string | null,
-    string,
-    string,
-    Record<string, unknown>,
-  ];
-  platform = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request, server) {
-      const url = new URL(request.url);
-      if (url.pathname === "/runner/websocket") {
-        return server.upgrade(request, {
-          data: undefined,
-          headers: { "Sec-WebSocket-Protocol": "phoenix" },
-        })
-          ? undefined
-          : new Response("upgrade failed", { status: 400 });
-      }
-      const [, api, threads, threadId, rest] = url.pathname.split("/");
-      if (api === "api" && threads === "threads" && threadId) {
-        if (rest === undefined && request.method === "GET")
-          return Response.json({ thread: { id: threadId, name: "Mine" } });
-        if (rest === "messages" && request.method === "GET")
-          return Response.json({ messages: [] });
-        if (rest === "lock" && request.method === "POST") {
-          const body = (await request.json()) as { runId: string };
-          return Response.json({
-            threadId,
-            runId: body.runId,
-            joinToken: "join-token",
-            ttlSeconds: 20,
-          });
-        }
-        if (rest === "lock" && request.method === "PATCH")
-          return Response.json({ ttlSeconds: 20 });
-        if (rest === "lock" && request.method === "DELETE")
-          return new Response(null, { status: 204 });
-      }
-      return Response.json({ error: "not found" }, { status: 404 });
-    },
-    websocket: {
-      message(socket, message) {
-        const [joinRef, ref, topic, event, payload] = JSON.parse(
-          String(message),
-        ) as Frame;
-        if (event === "event") delivered.push(payload);
-        if (event === "events")
-          delivered.push(...(payload.events as typeof delivered));
-        socket.send(
-          JSON.stringify([
-            joinRef,
-            ref,
-            topic,
-            "phx_reply",
-            { status: "ok", response: {} },
-          ]),
-        );
-      },
-    },
-  });
   provider = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -314,7 +244,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  platform.stop(true);
+  runner.dispose();
   provider.stop(true);
   harness.stop(true);
 });
@@ -324,12 +254,7 @@ async function runError(
   bot: RegisteredAgent,
   model: RuntimeModel,
 ): Promise<{ message?: string; code?: string; logged: string[] }> {
-  const config = loadConfig(
-    testEnvironment({
-      INTELLIGENCE_API_URL: `http://127.0.0.1:${platform.port}`,
-      INTELLIGENCE_GATEWAY_WS_URL: `ws://127.0.0.1:${platform.port}`,
-    }),
-  );
+  const config = loadConfig(testEnvironment());
   const person = { id: "person", name: "Person" };
   const runtime = mountCopilotRuntime(
     config,
@@ -341,6 +266,7 @@ async function runError(
     }),
     async () => person,
     async () => ({ id: person.id, role: "user" }),
+    { runner },
   );
   const logged: string[] = [];
   const log = spyOn(console, "error").mockImplementation((...line) => {
@@ -364,21 +290,15 @@ async function runError(
       }),
     );
     expect(response.status).toBe(200);
-    const deadline = Date.now() + 10_000;
-    const failure = () =>
-      delivered.find(
-        (event) => event.runId === runId && event.type === "RUN_ERROR",
-      );
-    while (!failure()) {
-      if (Date.now() > deadline)
-        throw new Error(
-          `the run never failed: ${JSON.stringify(delivered.filter((event) => event.runId === runId))}`,
-        );
-      await Bun.sleep(10);
-    }
+    // Lu dans le `try` : le run se déroule pendant la lecture, et ce qu'il écrit au journal avec.
+    // La réponse ne porte que les événements de ce run ; un RUN_ERROR en SSE n'a pas de runId.
+    const events = await sseEvents(response);
+    const failure = events.find((event) => event.type === "RUN_ERROR");
+    if (!failure)
+      throw new Error(`the run never failed: ${JSON.stringify(events)}`);
     return {
-      message: failure()?.message,
-      code: failure()?.code,
+      message: failure.message,
+      code: typeof failure.code === "string" ? failure.code : undefined,
       logged: logged.filter((line) => line.includes("model-provider-refused")),
     };
   } finally {

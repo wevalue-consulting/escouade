@@ -84,7 +84,7 @@ export function createThreadRoutes(
         console.error(
           JSON.stringify({
             type: "thread-status-check-failed",
-            note: "Could not determine whether Intelligence still has this thread.",
+            note: "Could not determine whether the database still has this thread.",
           }),
         );
         return context.json({ error: "Could not check thread status." }, 502);

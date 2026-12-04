@@ -11,11 +11,12 @@ télémétrie de CopilotKit (exécutions acceptées et terminées, usage des cap
 copie des réponses). Dans Escouade :
 
 - `server/src/sovereign-defaults.ts`, importé en premier par le serveur, fixe
-  `COPILOTKIT_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1`, `OPENBOT_PRODUCT_TELEMETRY=0` et
-  `OPENBOT_SELF_HOST_BANNER=false` avant le chargement de toute autre dépendance ;
+  `COPILOTKIT_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1` et `OPENBOT_PRODUCT_TELEMETRY=0` avant le
+  chargement de toute autre dépendance ;
 - `productExportEnabled()` (`server/src/telemetry/product.ts`) renvoie toujours `false`, quelle que
   soit la configuration : aucune variable d'environnement ne permet de réactiver l'export ;
-- le contexte analytique transmis à CopilotKit Intelligence n'est plus construit ;
+- le contexte analytique transmis à CopilotKit Intelligence n'est plus construit, et le mode
+  Intelligence est retiré du code (#31) ;
 - la route `POST /api/telemetry/product-events` répond `204` sans rien transmettre.
 
 L'ancien fichier de requêtes PostHog (`telemetry-queries.sql`) est conservé dans
@@ -58,7 +59,8 @@ Le service computer de l'image reçoit `DO_NOT_TRACK=1`, écrit en dur dans
 par défaut `ghcr.io/wevalue-consulting/escouade`, qu'aucun workflow ne publie aujourd'hui.
 L'exploitant construit l'image depuis ce dépôt, la pousse dans son registre et écrit son adresse
 dans `image.repository`. Le sous-chart CopilotKit Intelligence, lui, vient encore de
-`oci://ghcr.io/copilotkit/charts` et reste actif par défaut jusqu'à son retrait.
+`oci://ghcr.io/copilotkit/charts` et reste actif par défaut jusqu'à son retrait (#105), même si le
+serveur ne l'appelle plus.
 
 ## Ce qui reste local
 
@@ -72,5 +74,6 @@ Les flux sortants connus d'un déploiement sont listés dans le [guide du RSSI](
 la variable qui ouvre chacun, et celui qui échappe encore à la règle (conversations avec une clé
 sans `OPENAI_BASE_URL`). Un collègue IA à une adresse externe n'y échappe plus : seul un
 administrateur l'ouvre. Pour le contrôler en pratique, filtrer le trafic sortant du serveur et
-constater que seules les adresses d'Albert, de ProConnect, de ce que l'exploitant a ouvert et, jusqu'à
-son retrait, de CopilotKit Intelligence sont sollicitées.
+constater que seules les adresses d'Albert, de ProConnect et de ce que l'exploitant a ouvert sont
+sollicitées par le serveur. Le sous-chart d'Intelligence, tant que le chart Helm l'installe (#105),
+a ses propres flux.

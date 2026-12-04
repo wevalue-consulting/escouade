@@ -67,7 +67,6 @@ describe("the team features dialog", () => {
           "Sign-in with Google, Microsoft or Okta",
           "People, roles and admins",
           "Bots shared with your whole team",
-          "Learning shared across the team",
         ],
       ],
       [

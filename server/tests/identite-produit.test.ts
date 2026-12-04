@@ -25,7 +25,6 @@ import {
   standingRoleMessage,
 } from "../src/copilot";
 import { noFolders } from "../src/host-access/tools";
-import { MemoryUnavailableError } from "../src/memory/types";
 import { withReadRetries } from "../src/plugins/transient";
 import { pingText } from "../src/proactive/ping";
 import { loadTenantPackage } from "../src/tenant-package";
@@ -87,7 +86,6 @@ function builtInPrompt(
     [],
     computerGuidance,
     [],
-    undefined,
     undefined,
     undefined,
     new Set(),
@@ -181,7 +179,6 @@ describe("l'identité d'un collègue IA", () => {
       said.push(verdict.reason);
     }
     said.push(
-      new MemoryUnavailableError().message,
       new ManagedAgentUnavailableError().message,
       noFolders(),
       // Des accesseurs, dans un objet de module : une propriété simple y figerait le nom.

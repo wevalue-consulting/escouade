@@ -109,13 +109,11 @@ describe("la télémétrie est forcée", () => {
       COPILOTKIT_TELEMETRY_DISABLED: "0",
       DO_NOT_TRACK: "0",
       OPENBOT_PRODUCT_TELEMETRY: "1",
-      OPENBOT_SELF_HOST_BANNER: "true",
     });
     expect(environment).toMatchObject({
       COPILOTKIT_TELEMETRY_DISABLED: "1",
       DO_NOT_TRACK: "1",
       OPENBOT_PRODUCT_TELEMETRY: "0",
-      OPENBOT_SELF_HOST_BANNER: "false",
     });
   });
 });

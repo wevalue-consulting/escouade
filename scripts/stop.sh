@@ -76,7 +76,7 @@ identifies_as_openbot() {
   case "$name" in
     server)
       curl -fsS --max-time 3 "http://localhost:$port/api/copilotkit/info" 2>/dev/null \
-        | grep -q '"licenseStatus"'
+        | grep -q '"telemetryDisabled"'
       ;;
     app)
       curl -fsS --max-time 3 "http://localhost:$port/" 2>/dev/null \

@@ -139,15 +139,6 @@ const MUTANTS: Mutant[] = [
     suites: [IDENTITY],
   },
   {
-    name: "la mémoire injoignable dit OpenBot",
-    group: "#115",
-    file: "server/src/memory/types.ts",
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
-    from: "      `This memory is kept in ${productName()}'s backend, which cannot be reached right now. Try again.`,",
-    to: "      `This memory is kept in OpenBot's backend, which cannot be reached right now. Try again.`,",
-    suites: [IDENTITY],
-  },
-  {
     name: "le fournisseur OAuth lit OpenBot",
     group: "#115",
     file: "server/src/plugins/oauth.ts",

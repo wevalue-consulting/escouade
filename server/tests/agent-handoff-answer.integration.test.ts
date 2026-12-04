@@ -10,8 +10,6 @@ import {
 import { randomUUID } from "node:crypto";
 import type { AbstractAgent, BaseEvent } from "@ag-ui/client";
 import { answeredBy, answerMessageId } from "@openbot/shared/handoff-markers";
-import { IntelligenceKnowingANewThread } from "@openbot/toolkit/copilotkit/agents";
-import { createIntelligenceThreadLock } from "@openbot/toolkit/copilotkit/thread-lock";
 import { and, eq, gte, like, sql } from "drizzle-orm";
 import { Observable } from "rxjs";
 import { z } from "zod";
@@ -44,7 +42,10 @@ import {
   pluginGrants,
   workItems,
 } from "../src/db/schema";
-import { observeIntelligenceAuthentication } from "../src/intelligence-client";
+import {
+  createLocalThreadLock,
+  ThreadLocks,
+} from "../src/runtime/local-thread-platform";
 import { loadTenantPackage } from "../src/tenant-package";
 import { createWorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
@@ -248,99 +249,36 @@ function platform() {
 }
 
 /**
- * Intelligence's thread and lock routes over HTTP, as `apps/app-api/src/routes/threads-routes.ts`
- * answers them: one run holds a thread's lock, and anybody else asking is refused with
- * `THREAD_LOCK_FAILED`, a 409 the platform marks retryable.
+ * Le verrou des conversations, celui du runtime d'Escouade (`createLocalThreadLock`) : un run tient
+ * la conversation, et un autre qui la demande reçoit « occupée » (`null`), ce que le relais attend.
  */
-function lockingIntelligence() {
-  const threads = new Set<string>();
+function lockingConversations() {
+  const locks = new ThreadLocks();
+  const local = createLocalThreadLock({ locks });
   const holders = new Map<string, string>();
   const refused: string[] = [];
-  const envelope = (code: string, message: string, retryable: boolean) => ({
-    error: { code, message, category: "x", retryable },
-    requestId: "request-test",
-    traceId: "trace-test",
-  });
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      const url = new URL(request.url);
-      if (request.method === "POST" && url.pathname === "/api/threads") {
-        const { threadId } = (await request.json()) as { threadId: string };
-        threads.add(threadId);
-        return Response.json(
-          { thread: { id: threadId, name: null } },
-          { status: 201 },
-        );
-      }
-      const [, , , id, tail] = url.pathname.split("/");
-      const threadId = decodeURIComponent(id ?? "");
-      if (request.method === "GET" && tail === undefined) {
-        return threads.has(threadId)
-          ? Response.json({ thread: { id: threadId, name: null } })
-          : Response.json(
-              envelope("THREAD_NOT_FOUND", "Thread not found.", false),
-              { status: 404 },
-            );
-      }
-      if (tail === "lock") {
-        const { runId } = (await request.json()) as { runId: string };
-        if (request.method === "POST") {
-          threads.add(threadId);
-          if (holders.has(threadId)) {
-            refused.push(threadId);
-            return Response.json(
-              envelope(
-                "THREAD_LOCK_FAILED",
-                "Thread is already locked by another runner.",
-                true,
-              ),
-              { status: 409 },
-            );
-          }
-          holders.set(threadId, runId);
-          return Response.json({
-            threadId,
-            runId,
-            joinToken: "join",
-            ttlSeconds: 120,
-          });
-        }
-        if (request.method === "PATCH")
-          return Response.json({ ttlSeconds: 120 });
-        if (request.method === "DELETE") {
-          if (holders.get(threadId) === runId) holders.delete(threadId);
-          return new Response(null, { status: 204 });
-        }
-      }
-      return new Response(null, { status: 404 });
-    },
-  });
   return {
-    /** The lock a hop takes, on the client copilot.ts builds for the runtime and its hops. */
-    lock: createIntelligenceThreadLock({
-      client: observeIntelligenceAuthentication(
-        new IntelligenceKnowingANewThread({
-          apiUrl: `http://127.0.0.1:${server.port}`,
-          wsUrl: `ws://127.0.0.1:${server.port}`,
-          apiKey: "cpk-test-key",
-          // The hop's own wait is what these tests drive; the client's few seconds of asking again
-          // (follow-up-run-lock.test.ts) would only stretch each busy try.
-          lockConflictWaitMs: 0,
-        }),
-      ),
-    }),
-    /** A person's run, or the asking Bot's, holding a conversation. */
+    /** Le verrou que prend un relais, noté quand il est refusé. */
+    lock: {
+      ...local,
+      acquire: async (input: Parameters<typeof local.acquire>[0]) => {
+        const held = await local.acquire(input);
+        if (held === null) refused.push(input.threadId);
+        return held;
+      },
+    },
+    /** Le run d'une personne, ou celui du Bot qui a demandé, qui tient une conversation. */
     hold(threadId: string, runId: string) {
-      threads.add(threadId);
+      locks.acquire({ threadId, runId, userId: ACTOR, agentId: ASKER });
       holders.set(threadId, runId);
     },
     free(threadId: string) {
+      const runId = holders.get(threadId);
+      if (runId) locks.release({ threadId, runId });
       holders.delete(threadId);
     },
     refused,
-    stop: () => server.stop(true),
+    stop: () => {},
   };
 }
 
@@ -761,14 +699,9 @@ describe("one Bot asking another, on two replicas", () => {
  * platform's "not yet" is not printed as a failure.
  */
 describe("an answer that comes home while the asking Bot is still finishing", () => {
+  // Une conversation occupée n'est pas une panne : rien ne s'imprime en erreur.
   const failedPrints = (printed: { mock: { calls: unknown[][] } }) =>
-    printed.mock.calls.filter((call) =>
-      call.some(
-        (part) =>
-          typeof part === "string" &&
-          part.includes("Intelligence platform request failed"),
-      ),
-    );
+    printed.mock.calls;
   const answersIn = (
     intelligence: ReturnType<typeof platform>,
     threadId: string,
@@ -842,7 +775,7 @@ describe("an answer that comes home while the asking Bot is still finishing", ()
     intelligence.seed(THREAD, [
       { id: "person-1", role: "user", content: PERSON },
     ]);
-    const locks = lockingIntelligence();
+    const locks = lockingConversations();
     stops.push(locks.stop);
     const replica = (owner: string, busyWaitMs?: number) =>
       createHandoffRunner({

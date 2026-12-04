@@ -1,6 +1,8 @@
 // Where a person's own OpenBot browser may go, judged by the computer's own filter rule (agent-computer/src/egress.ts,
-// which the server imports rather than copies) against real addresses: the open web, OpenBot and the Intelligence
-// gateway by name, and nothing a person's laptop could not reach.
+// which the server imports rather than copies) against real addresses: the open web, OpenBot by name, and nothing a
+// person's laptop could not reach.
+// Escouade : la passerelle CopilotKit Intelligence est retirée. Son ancienne adresse n'est plus jamais ouverte, même
+// quand elle résout dans le réseau interne.
 import { describe, expect, test } from "bun:test";
 import {
   personBrowserEgressPolicy,
@@ -15,7 +17,6 @@ const cloud = personBrowserEgressPolicy({
   native: false,
   allowPrivateHosts: false,
   openbotUrls: ["https://openbot.example.com", "https://app.example.com/"],
-  gatewayUrl: "wss://gateway.example.com/socket",
 });
 const allowed = (host: string, resolved: string[] = []) =>
   egressDecision(cloud, host, 443, resolved).allowed;
@@ -72,28 +73,28 @@ describe("a person's browser on a computer in the cloud", () => {
     expect(allowed("split.example", ["93.184.215.14", "10.1.2.3"])).toBe(false);
   });
 
-  test("reaches OpenBot and the Intelligence gateway by name wherever they resolve, and only those names", () => {
+  test("reaches OpenBot by name wherever it resolves, and only those names: never an old Intelligence gateway's", () => {
     expect(allowed("openbot.example.com", ["10.0.0.7"])).toBe(true);
     expect(allowed("app.example.com", ["10.0.0.8"])).toBe(true);
-    expect(allowed("gateway.example.com", ["172.20.1.1"])).toBe(true);
+    // L'ancienne passerelle Intelligence, résolue dans le réseau interne : refusée comme tout autre nom.
+    expect(allowed("gateway.example.com", ["172.20.1.1"])).toBe(false);
     expect(allowed("evil.example.com", ["10.0.0.7"])).toBe(false);
     // A cloud's metadata endpoint stays out whatever a name says.
     expect(allowed("openbot.example.com", ["169.254.169.254"])).toBe(false);
   });
 
-  test("OpenBot and the gateway by name are allowed on their own ports, never the name's others", () => {
+  test("OpenBot by name is allowed on its own ports, never the name's others, and an old gateway on none", () => {
     // Resolving inside the deployment, where the public ranges do not already allow them: a name on its own port only.
     const port = (host: string, to: number, resolved: string[]) =>
       egressDecision(cloud, host, to, resolved).allowed;
     expect(port("openbot.example.com", 443, ["10.0.0.7"])).toBe(true);
     expect(port("openbot.example.com", 8443, ["10.0.0.7"])).toBe(false);
-    expect(port("gateway.example.com", 443, ["172.20.1.1"])).toBe(true);
+    expect(port("gateway.example.com", 443, ["172.20.1.1"])).toBe(false);
     expect(port("gateway.example.com", 5432, ["172.20.1.1"])).toBe(false);
     const ported = personBrowserEgressPolicy({
       native: false,
       allowPrivateHosts: false,
       openbotUrls: ["http://openbot.internal:3001"],
-      gatewayUrl: "ws://gateway.internal:7103/socket",
     });
     expect(
       egressDecision(ported, "openbot.internal", 3001, ["10.0.0.7"]).allowed,
@@ -101,9 +102,10 @@ describe("a person's browser on a computer in the cloud", () => {
     expect(
       egressDecision(ported, "openbot.internal", 80, ["10.0.0.7"]).allowed,
     ).toBe(false);
+    // Le port de l'ancienne passerelle (INTELLIGENCE_GATEWAY_WS_URL) n'est plus ouvert.
     expect(
       egressDecision(ported, "gateway.internal", 7103, ["10.0.0.8"]).allowed,
-    ).toBe(true);
+    ).toBe(false);
     expect(
       egressDecision(ported, "gateway.internal", 3001, ["10.0.0.8"]).allowed,
     ).toBe(false);
@@ -114,10 +116,9 @@ describe("a person's browser on a computer in the cloud", () => {
       native: false,
       allowPrivateHosts: false,
       openbotUrls: ["http://10.0.0.9:3001"],
-      gatewayUrl: "ws://[fd00::9]:7103",
     });
     expect(egressDecision(literal, "10.0.0.9", 3001).allowed).toBe(true);
-    expect(egressDecision(literal, "fd00::9", 7103).allowed).toBe(true);
+    expect(egressDecision(literal, "fd00::9", 7103).allowed).toBe(false);
     expect(egressDecision(literal, "10.0.0.10", 3001).allowed).toBe(false);
     expect(egressDecision(literal, "10.0.0.9", 5432).allowed).toBe(false);
     expect(egressDecision(literal, "fd00::9", 3001).allowed).toBe(false);
@@ -125,18 +126,17 @@ describe("a person's browser on a computer in the cloud", () => {
 
   // The end-to-end run's hosted OpenBot: it and the gateway both on 127.0.0.1, and the person's browser loaded the
   // Intelligence UI on 7555 and a probe on 7498 because the address was allowed on every port.
-  test("OpenBot and the gateway on one address let the browser reach those two ports, never the address's others", () => {
+  test("OpenBot on an address it shares lets the browser reach its port only, never the address's others", () => {
     const shared = personBrowserEgressPolicy({
       native: false,
       allowPrivateHosts: false,
       openbotUrls: [undefined, "http://127.0.0.1:7460"],
-      gatewayUrl: "ws://127.0.0.1:7053/socket",
     });
     const reach = (host: string, port: number, resolved: string[] = []) =>
       egressDecision(shared, host, port, resolved).allowed;
     expect(reach("127.0.0.1", 7460)).toBe(true);
-    expect(reach("127.0.0.1", 7053)).toBe(true);
-    for (const port of [7555, 7498, 7050, 80, 443, 5432])
+    // 7053 : le port de l'ancienne passerelle Intelligence sur la même adresse, fermé comme les autres.
+    for (const port of [7053, 7555, 7498, 7050, 80, 443, 5432])
       expect([port, reach("127.0.0.1", port)]).toEqual([port, false]);
     // Nor by a name that resolves there, nor by its neighbours.
     expect(reach("intelligence.test", 7555, ["127.0.0.1"])).toBe(false);
@@ -153,13 +153,13 @@ describe("a person's browser on a computer in the cloud", () => {
       native: false,
       allowPrivateHosts: false,
       openbotUrls: ["https://10.0.0.9", "http://localhost:3010"],
-      gatewayUrl: "wss://[fd00::9]/socket",
     });
     const reach = (host: string, port: number, resolved: string[] = []) =>
       egressDecision(defaults, host, port, resolved).allowed;
     expect(reach("10.0.0.9", 443)).toBe(true);
     expect(reach("10.0.0.9", 80)).toBe(false);
-    expect(reach("fd00::9", 443)).toBe(true);
+    // L'adresse qu'avait l'ancienne passerelle (wss://[fd00::9]) n'est plus ouverte, sur aucun port.
+    expect(reach("fd00::9", 443)).toBe(false);
     expect(reach("fd00::9", 80)).toBe(false);
     // The browser dialling localhost resolves it, and each address it resolves to must be allowed on that port.
     expect(reach("127.0.0.1", 3010)).toBe(true);
@@ -186,22 +186,6 @@ describe("a person's browser on a computer in the cloud", () => {
   });
 });
 
-describe("sans Intelligence (THREAD_STORE=postgres)", () => {
-  test("seules les adresses d'OpenBot sont ouvertes dans le réseau interne, aucune passerelle", () => {
-    const local = personBrowserEgressPolicy({
-      native: false,
-      allowPrivateHosts: false,
-      openbotUrls: ["http://openbot.internal:3001"],
-    });
-    expect(
-      egressDecision(local, "openbot.internal", 3001, ["10.0.0.7"]).allowed,
-    ).toBe(true);
-    expect(
-      egressDecision(local, "gateway.internal", 7103, ["10.0.0.8"]).allowed,
-    ).toBe(false);
-  });
-});
-
 describe("a person's browser that may go everywhere", () => {
   test("on their own desktop, and where the deployment lets Bots reach private hosts", () => {
     for (const policy of [
@@ -209,13 +193,11 @@ describe("a person's browser that may go everywhere", () => {
         native: true,
         allowPrivateHosts: false,
         openbotUrls: [],
-        gatewayUrl: "wss://gateway.example.com",
       }),
       personBrowserEgressPolicy({
         native: false,
         allowPrivateHosts: true,
         openbotUrls: [],
-        gatewayUrl: "wss://gateway.example.com",
       }),
     ]) {
       expect(policy).toEqual({ mode: "allow_all", rules: [] });

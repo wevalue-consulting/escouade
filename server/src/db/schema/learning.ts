@@ -1,7 +1,3 @@
-import type {
-  LearningSettings,
-  LearningSharingMode,
-} from "@openbot/shared/learning";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -14,9 +10,15 @@ import {
 import { users } from "./core";
 import { jsonb } from "./json";
 
+/*
+ * Les tables d'Automatic Learning, retiré d'Escouade avec le mode CopilotKit Intelligence. Plus aucun
+ * code ne les lit ni ne les écrit. Leur schéma reste ici jusqu'à la migration qui les supprime
+ * (issue #32) : sans lui, le prochain `drizzle-kit generate` d'une autre branche
+ * produirait ces suppressions sans qu'on les ait décidées.
+ */
 export const learningSettings = pgTable("learning_settings", {
   id: text("id").primaryKey(),
-  settings: jsonb("settings").$type<LearningSettings>().notNull(),
+  settings: jsonb("settings").$type<Record<string, unknown>>().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -63,7 +65,7 @@ export const learningSkillSharing = pgTable(
     userId: text("user_id")
       .primaryKey()
       .references(() => users.id, { onDelete: "cascade" }),
-    mode: text("mode").$type<LearningSharingMode>().notNull().default("closed"),
+    mode: text("mode").$type<string>().notNull().default("closed"),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

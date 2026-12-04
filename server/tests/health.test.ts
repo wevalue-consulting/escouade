@@ -37,18 +37,18 @@ describe("runtime capabilities", () => {
     expect(JSON.parse(body).transcription).toBe(true);
     expect(body).not.toContain("private");
   });
-  test("reports the Intelligence runtime without exposing configuration secrets", async () => {
+  test("reports the runtime without exposing configuration secrets", async () => {
     const response = await app.request("http://openbot.local/api/capabilities");
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
-      mode: "intelligence",
+      mode: "postgres",
       durableHistory: true,
       // Opened above (Escouade: off by default). The browser reads this to decide whether to offer
       // the tool that generates an interface, so it has to be here and not only in the runtime.
       generativeUi: true,
-      // Default-on: a fresh clone is somebody evaluating the template.
-      selfHostBanner: true,
+      // Escouade : jamais, la bannière était celle de CopilotKit.
+      selfHostBanner: false,
       // Off: this deployment has an identity provider, so it is not somebody's local trial.
       localEvaluation: false,
       // Which product this is. The app trims its screens for the personal edition.
@@ -67,15 +67,14 @@ describe("runtime capabilities", () => {
     });
   });
 
-  // The runtime object holds the Intelligence API key and licence token. This endpoint has no
-  // authentication, so a projection bug here publishes deployment secrets to anyone who asks.
-  test("never serves the Intelligence credentials", async () => {
+  // This endpoint has no authentication, so a projection bug here publishes deployment secrets to
+  // anyone who asks.
+  test("never serves the deployment's credentials", async () => {
     const response = await app.request("http://openbot.local/api/capabilities");
     const body = await response.text();
     const parsed = (await new Response(body).json()) as Record<string, unknown>;
 
-    expect(body).not.toContain("tenant-api-key");
-    expect(body).not.toContain("license-token");
+    expect(body).not.toContain("managed-agent-token");
     // The settings object itself must not be projected, whatever it happens to hold today.
     expect(Object.keys(parsed)).toEqual([
       "mode",
@@ -128,18 +127,26 @@ describe("runtime capabilities", () => {
     expect((await response.json()).browserDictation).toBe(false);
   });
 
-  // A fork running OpenBot for its own people turns the banner off, and the browser has to hear it.
-  test("reports the self-host banner as off when the deployment opts out", async () => {
-    const disabled = createApp(
-      loadConfig(testEnvironment({ OPENBOT_SELF_HOST_BANNER: "false" })),
-    );
+  // Escouade n'affiche jamais la bannière de CopilotKit, même si l'ancienne variable la demande,
+  // dans la configuration comme dans l'environnement du processus, où l'amont la lisait.
+  test("reports the self-host banner as off, whatever the old variable says", async () => {
+    const before = process.env.OPENBOT_SELF_HOST_BANNER;
+    process.env.OPENBOT_SELF_HOST_BANNER = "true";
+    try {
+      const disabled = createApp(
+        loadConfig(testEnvironment({ OPENBOT_SELF_HOST_BANNER: "true" })),
+      );
 
-    const response = await disabled.request(
-      "http://openbot.local/api/capabilities",
-    );
+      const response = await disabled.request(
+        "http://openbot.local/api/capabilities",
+      );
 
-    expect(response.status).toBe(200);
-    expect((await response.json()).selfHostBanner).toBe(false);
+      expect(response.status).toBe(200);
+      expect((await response.json()).selfHostBanner).toBe(false);
+    } finally {
+      if (before === undefined) delete process.env.OPENBOT_SELF_HOST_BANNER;
+      else process.env.OPENBOT_SELF_HOST_BANNER = before;
+    }
   });
 
   // One person running it for themselves is not somebody to offer help running it for a company.

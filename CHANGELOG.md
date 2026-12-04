@@ -9,6 +9,20 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   profil Albert (`.env.souverain.example`).
 - **Lot 2, partie 1** : conversations conservées dans PostgreSQL (`PostgresAgentRunner`, migration
   `0089_local_threads`) ; branchement au serveur en cours.
+- **Lot 3, B** (#31) : le mode CopilotKit Intelligence et Learning sont retirés du code. Les
+  conversations vivent dans PostgreSQL, et seulement là.
+  - **`THREAD_STORE=intelligence` refuse de démarrer**, avec un message qui dit quoi corriger :
+    retirer `THREAD_STORE` ou le mettre à `postgres`.
+  - **Un ancien déploiement Intelligence sans `THREAD_STORE` repart avec un historique vide** : ses
+    conversations sont restées chez Intelligence. Le serveur le signale au démarrage en nommant les
+    variables trouvées, jamais leurs valeurs (journal `intelligence-variables-ignored`).
+  - Les variables `INTELLIGENCE_*`, `CPK_INTELLIGENCE_*` et `OPENBOT_LEARNING_*` sont ignorées.
+    `COPILOTKIT_LICENSE_TOKEN` n'est plus lue par Escouade ; le runtime CopilotKit la lit encore pour
+    décrire sa propre télémétrie, coupée et imposée (`COPILOTKIT_TELEMETRY_DISABLED`).
+  - Les écrans de Learning (`/settings/learning`, `/admin/learning`), leurs routes, le réglage
+    d'administration `skillSharing` et le lien de la page Montrer vers ces écrans sont retirés. Les
+    entrées qui mènent à un enregistrement sans destination sont masquées.
+  - Les tables de Learning restent en base : la migration qui les retire viendra avec #32.
 - **Image tout-en-un** : un dossier par collègue IA (`COMPUTER_SEPARATE_WORKSPACES=on`) par défaut
   dès qu'un fournisseur d'identité est configuré. Une instance déjà utilisée en équipe avec cette
   image doit déplacer ses anciens fichiers de la racine de `/workspace`, ou poser la variable à `off`.

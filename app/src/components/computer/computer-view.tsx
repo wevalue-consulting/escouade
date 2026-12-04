@@ -20,6 +20,7 @@ import {
 } from "@/lib/computers/screen";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { t } from "@/lib/i18n";
+import { recordingHasDestination } from "@/lib/recorder/destination";
 import { queryClient } from "@/query-client";
 import { ChannelAvatar } from "../channels/avatar";
 import { BotBrowserBar, BotRecordPanel } from "./bot-browser";
@@ -1280,8 +1281,10 @@ export function ComputerView({
                   {/*
                   Record, under the wheel, because it is only for the person holding it. Branched on
                   the data first, so a read that fails after one has answered keeps what it showed.
+                  Not drawn while a recording has nowhere to go (lib/recorder/destination.ts).
                 */}
-                  {settled ? null : botBrowser.data ? (
+                  {settled ||
+                  !recordingHasDestination() ? null : botBrowser.data ? (
                     <BotRecordPanel
                       botId={computerId}
                       state={botBrowser.data}

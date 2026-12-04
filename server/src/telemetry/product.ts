@@ -43,26 +43,9 @@ export type ProductRunContext = {
   purpose: "ordinary" | "setup" | "unknown";
 };
 /**
- * What Intelligence is told about a run: the shared contract, version 1 ("OpenBot telemetry:
- * Intelligence build" in Notion). Only these fields, and only pseudonyms: no name, prompt, URL or
- * raw identifier of a person or a task.
- */
-export type AppAnalyticsContext = {
-  app_context_version: 1;
-  app_id: "openbot";
-  deployment_id: string;
-  app_user_hash: string;
-  trigger: ProductTrigger;
-  surface: ProductSurface;
-  environment: ProductRunContext["environment"];
-  purpose: ProductRunContext["purpose"];
-  root_task_id: string | null;
-  parent_run_id?: string;
-  attempt: number | null;
-};
-/**
- * Where CopilotKit's runtime looks for an app's analytics context. It takes it off the run's
- * forwardedProps and sends it, as `analyticsContext`, on the request that locks the run's thread.
+ * La clé où le runtime CopilotKit lit un contexte d'analyse dans les forwardedProps d'un run.
+ * Escouade n'en pose aucun ; celui qu'un client y mettrait est retiré à la frontière, pour que rien
+ * de ce qu'il déclare n'atteigne le runtime.
  */
 export const ANALYTICS_CONTEXT_KEY = "__copilotkitAnalyticsContext";
 export type RunPreparation = {
@@ -82,7 +65,6 @@ export type RunPreparation = {
   purpose?: ProductRunContext["purpose"];
 };
 const taskHash = /^[0-9a-f]{64}$/;
-const contractDeploymentId = /^[A-Za-z0-9_:.-]{1,128}$/;
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -122,13 +104,7 @@ function stableId(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
 type Milestone = {
-  capability:
-    | "connection"
-    | "approval"
-    | "bot"
-    | "routine"
-    | "computer"
-    | "learning";
+  capability: "connection" | "approval" | "bot" | "routine" | "computer";
   stage: "setup" | "use" | "intervention";
   outcome:
     | "attempted"
@@ -216,15 +192,6 @@ milestones("computer", "intervention", "automation", {
 });
 milestones("computer", "intervention", "unknown", {
   requested: ["computer.help_requested"],
-});
-milestones("learning", "setup", "human", {
-  completed: [
-    "learning.sharing_changed",
-    "learning.skill_opened",
-    "learning.skill_closed",
-    "learning.sharing_requested",
-    "learning.sharing_decided",
-  ],
 });
 export function projectAuditMilestone(
   event: Pick<AuditTapEvent, "eventType" | "payload">,
@@ -361,7 +328,7 @@ export async function createProductTelemetry(options: {
           packageName: "@openbot/server",
           packageVersion: "0.2.0",
           telemetryId: env.CPK_TELEMETRY_ID ?? env.COPILOTKIT_TELEMETRY_ID,
-          licenseToken: env.COPILOTKIT_LICENSE_TOKEN,
+          // Escouade : aucun jeton de licence CopilotKit n'est lu (#9).
         }),
       )
       .catch(() => report("send_failed"))
@@ -584,8 +551,7 @@ export async function createProductTelemetry(options: {
   /**
    * The root task and surface of the run whose forwardedProps these are, when this deployment stated
    * them there for this same person: what a subagent or a resumed turn carries on. Read from
-   * `openbotTelemetry`, which stays on the run's input wherever the run goes; the analytics key is
-   * taken off before the agent sees it.
+   * `openbotTelemetry`, which stays on the run's input wherever the run goes.
    */
   function lineageOf(
     actorUserId: string,
@@ -654,31 +620,10 @@ export async function createProductTelemetry(options: {
     },
   };
 }
-/** The contract's projection of a prepared run. Nothing outside the contract is carried. */
-export function appAnalyticsContext(
-  context: ProductRunContext | undefined,
-): AppAnalyticsContext | undefined {
-  if (!context) return;
-  return {
-    app_context_version: 1,
-    app_id: context.app_id,
-    deployment_id: contractDeploymentId.test(context.deployment_id)
-      ? context.deployment_id
-      : "unknown",
-    app_user_hash: context.user_id,
-    trigger: context.trigger,
-    surface: context.surface,
-    environment: context.environment,
-    purpose: context.purpose,
-    root_task_id: context.root_task_id,
-    ...(context.parent_run_id ? { parent_run_id: context.parent_run_id } : {}),
-    attempt: context.attempt,
-  };
-}
 /**
  * A run's forwardedProps carrying this deployment's own context, and nothing a client sent under
- * the same two keys. `openbotTelemetry` is read back by the product middleware; the analytics key
- * is for the thread lock. With telemetry off there is no context, and neither key is present.
+ * `openbotTelemetry` or {@link ANALYTICS_CONTEXT_KEY}. `openbotTelemetry` is read back by the
+ * product middleware. With telemetry off there is no context, and neither key is present.
  */
 export function productRunForwardedProps(
   forwardedProps: unknown,
@@ -689,11 +634,9 @@ export function productRunForwardedProps(
       ([key]) => key !== "openbotTelemetry" && key !== ANALYTICS_CONTEXT_KEY,
     ),
   );
-  const analytics = appAnalyticsContext(context);
   return {
     ...own,
     ...(context ? { openbotTelemetry: context } : {}),
-    ...(analytics ? { [ANALYTICS_CONTEXT_KEY]: analytics } : {}),
   };
 }
 export function triggerForInitiator(

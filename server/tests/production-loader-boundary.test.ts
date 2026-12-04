@@ -27,9 +27,6 @@ async function runProductionEntry() {
       "COMPUTER_TOKEN=synthetic-computer-token",
       "WORKER_SHARED_SECRET=synthetic-worker-secret",
       "AGENT_TOOL_TOKEN=synthetic-tool-token",
-      "INTELLIGENCE_API_URL=http://127.0.0.1:59991",
-      "INTELLIGENCE_GATEWAY_WS_URL=ws://127.0.0.1:59992",
-      "INTELLIGENCE_API_KEY=synthetic-intelligence-key",
       "TENANT_PACKAGE_DIR=../examples/fintech",
       "PORT=39999",
       "",
@@ -80,7 +77,8 @@ describe("production server loader boundary", () => {
     expect(result.exitCode).not.toBe(0);
     expect(output).not.toContain("require() async module");
     expect(output).not.toContain("OPENBOT_SERVER_LOADER_SMOKE");
-    expect(output).toContain("Failed query: insert into");
+    // La première requête du serveur est la relecture des conversations par le runner durable.
+    expect(output).toContain("Failed query: select");
     expect(output).toMatch(
       /Connection closed|Failed to connect|ERR_POSTGRES_CONNECTION_REFUSED/,
     );

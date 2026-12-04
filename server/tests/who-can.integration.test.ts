@@ -142,7 +142,7 @@ function appFor(options: { model?: string; role?: "admin" | "user" } = {}) {
   args[2] = { rolesForUser: async () => [options.role ?? "admin"] } as never;
   args[3] = createAuditReader(database) as never;
   args[12] = auditStore as never;
-  args[34] = {
+  args[33] = {
     boundaryWriter: createModelCompleter({
       model: {
         provider: "openai",

@@ -211,21 +211,16 @@ function MemoryRow({
     enabled?: boolean;
     reviewState?: "confirmed";
   }) => save.mutate({ id: memory.id, input });
-  // Intelligence keeps only the words of a memory it holds for this person, so it can be edited or
-  // forgotten here but not paused or reviewed.
-  const heldByIntelligence = memory.formedBy === "intelligence";
-  const status = heldByIntelligence
-    ? t("Conservé sur le serveur", "Kept in the backend")
-    : !memory.enabled
-      ? t("Désactivé", "Turned off")
-      : memory.formedBy === "bot"
-        ? t(
-            `Formé par ${botName}${memory.reviewState === "unreviewed" ? " · à vérifier" : ""}`,
-            `Formed by ${botName}${memory.reviewState === "unreviewed" ? " · needs review" : ""}`,
-          )
-        : memory.reviewState === "unreviewed"
-          ? t("Importé · à vérifier", "Imported · needs review")
-          : t("Vérifié", "Reviewed");
+  const status = !memory.enabled
+    ? t("Désactivé", "Turned off")
+    : memory.formedBy === "bot"
+      ? t(
+          `Formé par ${botName}${memory.reviewState === "unreviewed" ? " · à vérifier" : ""}`,
+          `Formed by ${botName}${memory.reviewState === "unreviewed" ? " · needs review" : ""}`,
+        )
+      : memory.reviewState === "unreviewed"
+        ? t("Importé · à vérifier", "Imported · needs review")
+        : t("Vérifié", "Reviewed");
   return (
     <Item size="sm">
       <ItemMedia variant="icon">
@@ -296,20 +291,18 @@ function MemoryRow({
           </p>
         )}
       </ItemContent>
-      {heldByIntelligence ? null : (
-        <ItemActions>
-          {/* Binary and immediate: Bots stop or start using it when switched. */}
-          <Switch
-            aria-label={t(
-              `Utiliser ce souvenir : ${clip(memory.content)}`,
-              `Use this memory: ${clip(memory.content)}`,
-            )}
-            checked={memory.enabled}
-            disabled={save.isPending}
-            onCheckedChange={(enabled) => update({ enabled })}
-          />
-        </ItemActions>
-      )}
+      <ItemActions>
+        {/* Binary and immediate: Bots stop or start using it when switched. */}
+        <Switch
+          aria-label={t(
+            `Utiliser ce souvenir : ${clip(memory.content)}`,
+            `Use this memory: ${clip(memory.content)}`,
+          )}
+          checked={memory.enabled}
+          disabled={save.isPending}
+          onCheckedChange={(enabled) => update({ enabled })}
+        />
+      </ItemActions>
       {editing ? (
         <EditMemoryDialog
           memory={memory}

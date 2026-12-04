@@ -1,15 +1,20 @@
+import { createHash } from "node:crypto";
 import {
   isPersonBrowserId,
   PERSON_BROWSER_PREFIX,
 } from "@openbot/shared/openbot-browser";
 import { productName } from "@openbot/shared/product-name";
-import { personDigest } from "../learning/personal-space";
+
+/** The first 32 hex digits of the SHA-256 of an OpenBot user id: what a person's OpenBot browser id is built on. */
+export function personDigest(userId: string): string {
+  return createHash("sha256").update(userId).digest("hex").slice(0, 32);
+}
 
 /**
- * A person's own OpenBot browser, as a computer: `person-` and the same 32 hex digits their Learning space is named with
- * (learning/personal-space.ts). Hashed rather than copied for the same reasons: a user id is any text, the same person
- * always gets the same browser on every replica with nothing to look up, and two people never share one. Every way of
- * reaching a computer then carries it unchanged, with the id in `x-openbot-bot-id` as a Bot's is.
+ * A person's own OpenBot browser, as a computer: `person-` and 32 hex digits of their user id (`personDigest`). Hashed
+ * rather than copied: a user id is any text, the same person always gets the same browser on every replica with
+ * nothing to look up, and two people never share one. Every way of reaching a computer then carries it unchanged, with
+ * the id in `x-openbot-bot-id` as a Bot's is.
  */
 export function personBrowserId(userId: string): string {
   return `${PERSON_BROWSER_PREFIX}${personDigest(userId)}`;

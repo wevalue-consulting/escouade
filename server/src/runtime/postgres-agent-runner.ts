@@ -5,6 +5,7 @@ import {
   ThreadAlreadyRunningError,
   ɵGLOBAL_STORE,
 } from "@copilotkit/runtime/v2";
+import { signalRunnerStop } from "@openbot/toolkit/run-stop";
 import { asc, eq, inArray } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { localThreadRuns, localThreads } from "../db/schema/threads";
@@ -191,6 +192,56 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
       throw new ThreadAlreadyRunningError();
     }
     return super.run(request);
+  }
+
+  /**
+   * Un arrêt demandé au runner, signalé aux observateurs du run (`observeDetachedRun`) juste avant
+   * que l'agent ne soit interrompu.
+   *
+   * Le runner d'Intelligence détachait l'agent quand on lui demandait d'arrêter un run, et le
+   * serveur lisait ce détachement comme le Stop de quelqu'un. Celui du runtime interrompt l'agent
+   * (`abortRun`) sans le détacher : sans ce signal, le Stop d'une personne se lirait comme un run
+   * fini sans issue. Le signal part de l'`abortRun` que `stop` appelle, donc seulement pour un arrêt
+   * que le runner accepte ; un run remplacé par un autre (`onConcurrentRun: "supersede"`) est
+   * interrompu par `run`, et ne le déclenche pas.
+   *
+   * Tout arrêt accepté est signalé : le Stop d'une personne par la route d'arrêt du runtime, mais
+   * aussi l'arrêt qu'un tour du serveur demande lui-même (pause, délai, verrou perdu). Les
+   * observateurs trient : celui d'un tour sait quels arrêts sont les siens, et celui des runs du
+   * navigateur ne suit pas les tours du serveur (`isServerRun`, `local-thread-platform.ts`).
+   *
+   * Suppose que `InMemoryAgentRunner.stop` appelle `abortRun` de façon synchrone (`in-memory.mjs`
+   * de `@copilotkit/runtime`, version figée dans `server/package.json`) : l'`abortRun` provisoire
+   * est rendu avant que tout autre code ne tourne. `product-telemetry-stop-outcome.test.ts` verrait
+   * un changement (le Stop d'une personne, sur le navigateur et sur un tour sans navigateur).
+   */
+  override stop(request: Parameters<InMemoryAgentRunner["stop"]>[0]) {
+    const agent = (
+      ɵGLOBAL_STORE.peek(request.threadId) as { agent?: unknown } | undefined
+    )?.agent as { abortRun: () => void } | null | undefined;
+    if (!agent || typeof agent.abortRun !== "function")
+      return super.stop(request);
+    const own = Object.hasOwn(agent, "abortRun");
+    const abortRun = agent.abortRun;
+    agent.abortRun = () => {
+      try {
+        signalRunnerStop(agent);
+      } catch (error) {
+        // Un observateur qui lève ne doit pas faire perdre l'arrêt : `super.stop` lirait l'erreur
+        // comme un échec d'`abortRun`, et le run continuerait.
+        console.error(
+          `Conversation ${request.threadId} : un observateur de l'arrêt a échoué ; le run est arrêté quand même.`,
+          error,
+        );
+      }
+      abortRun.call(agent);
+    };
+    try {
+      return super.stop(request);
+    } finally {
+      if (own) agent.abortRun = abortRun;
+      else delete (agent as { abortRun?: unknown }).abortRun;
+    }
   }
 
   /** Efface aussi en base les threads que le runtime vient d'effacer pour ce propriétaire. */

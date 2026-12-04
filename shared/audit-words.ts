@@ -208,11 +208,6 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "recorder.revoked": "Disconnect the Recorder",
   "recorder.sign_out_failed": "Sign the Recorder out",
   "recorder.trajectory_refused": "Save a recording",
-  "learning.sharing_changed": "Change what is shared for learning",
-  "learning.skill_opened": "Open a skill for review",
-  "learning.skill_closed": "Close a skill review",
-  "learning.sharing_requested": "Ask to share a learned skill",
-  "learning.sharing_decided": "Answer a request to share a learned skill",
 };
 
 /**
@@ -275,8 +270,6 @@ const CHANGES: Readonly<Record<string, string>> = {
   host_folder_granted: "Give a Bot a folder",
   host_folder_revoked: "Take a folder from a Bot",
   host_access_stopped: "Stop folder access",
-  // OpenBot choosing the Learning space every Bot learns into, at its first start.
-  default_container_assigned_automatically: "Set up Learning",
 };
 
 /**

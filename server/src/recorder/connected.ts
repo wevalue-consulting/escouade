@@ -29,25 +29,3 @@ export function recorderAudit(
         })
       : Promise.resolve();
 }
-
-/**
- * What follows every new Recorder connection, however it was made (Connect this browser's exchange, or OpenBot opening
- * the person's own OpenBot browser or recording in a Bot's browser), once its rows are written with it: the person's
- * Learning space made in the background.
- */
-export function recorderConnected(input: {
-  userId: string;
-  onConnected?: (userId: string) => void;
-}): void {
-  try {
-    input.onConnected?.(input.userId);
-  } catch (error) {
-    // Making the person's Learning space is a nicety here: the capture pass makes it too. Never fatal to connecting.
-    console.error(
-      JSON.stringify({
-        type: "recorder-learning-space-kick-failed",
-        error: String(error),
-      }),
-    );
-  }
-}

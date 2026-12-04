@@ -17,11 +17,6 @@ Reporter dans `.env` les lignes de [`.env.souverain.example`](../.env.souverain.
 les modèles, ProConnect pour la connexion, appels externes désactivés. `scripts/albert-models.sh`
 liste les modèles Albert disponibles avec la clé configurée.
 
-Jusqu'à la fin du lot 2, le serveur exige encore les paramètres de CopilotKit Intelligence
-(`INTELLIGENCE_API_URL`, `INTELLIGENCE_GATEWAY_WS_URL`, `CPK_INTELLIGENCE_API_KEY`). Une instance
-locale gratuite s'obtient avec `npx copilotkit@latest local connect` ; voir le
-[plan de retrait](souverainete/plan-retrait-intelligence.md).
-
 Démarrer l'ensemble :
 
 ```sh
