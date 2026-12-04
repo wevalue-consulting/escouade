@@ -178,8 +178,15 @@ export type CatalogueItem = {
    * can collect. `user-oauth` is reached as whoever is asking, so each person connects their own
    * account and there is no token to type here. `builtin` is a first-party capability that runs
    * inside this deployment — there is nothing to connect and nothing to type.
+   * Escouade : `deployment-config` (Grist) prend sa clé dans la configuration du serveur ; rien à
+   * taper ici non plus, et la page l'ajoute comme une application sans clé.
    */
-  auth: "none" | "deployment-bearer" | "user-oauth" | "builtin";
+  auth:
+    | "none"
+    | "deployment-bearer"
+    | "deployment-config"
+    | "user-oauth"
+    | "builtin";
   /** True for a vendor that gives every customer their own hostname. */
   perInstance: boolean;
   /**

@@ -9,7 +9,7 @@ import type {
   OwnerGrants,
   Unavailable,
 } from "../app-access";
-import type { CatalogueEntry } from "../catalogue";
+import { type CatalogueEntry, configurationRefusal } from "../catalogue";
 import {
   approveOwnersSharedUse,
   ownerAppsAllowed,
@@ -55,8 +55,10 @@ export const MAX_PENDING_REQUESTS = 20;
  * token; an OAuth client that does not register itself needs the client. Approving a request
  * cannot invent any of those, so it says which one is missing and leaves the request pending.
  */
-function adminInputFor(entry: CatalogueEntry): string | null {
-  if (entry.host === null) return `the address of your ${entry.title} instance`;
+export function adminInputFor(entry: CatalogueEntry): string | null {
+  // Escouade : une entrée réglée par le déploiement (`configuredBy`) n'a pas d'adresse à saisir.
+  if (entry.host === null && entry.configuredBy === undefined)
+    return `the address of your ${entry.title} instance`;
   if (entry.auth.kind === "deployment-bearer")
     return "the token it is reached with";
   if (
@@ -255,12 +257,14 @@ export function mountAppAccessRoutes({
       if (inspected.unavailable !== "absent")
         return deny(
           inspected.unavailable,
-          unavailableSentence(
-            inspected.unavailable,
-            title,
-            activeProvider,
-            again,
-          ),
+          // Escouade : Grist dit les variables à poser, pas une page où ajouter un jeton.
+          configurationRefusal(inspected.entry) ??
+            unavailableSentence(
+              inspected.unavailable,
+              title,
+              activeProvider,
+              again,
+            ),
           inspected.unavailable === "composio_unconfigured" ? 503 : 409,
         );
       if (inspected.toolkit) {

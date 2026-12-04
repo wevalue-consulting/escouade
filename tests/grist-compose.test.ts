@@ -23,11 +23,15 @@ type Service = {
   command?: unknown;
   entrypoint?: unknown;
   environment?: Record<string, string>;
+  networks?: string[];
 };
 
 type Composition = {
   services: Record<string, Service>;
-  networks?: Record<string, { internal?: boolean }>;
+  networks?: Record<
+    string,
+    { internal?: boolean; external?: boolean; name?: string } | null
+  >;
 };
 
 const dossier = join(import.meta.dir, "..", "docker", "grist");
@@ -121,6 +125,8 @@ describe("docker/grist : ce qui est coupé est écrit en dur", () => {
     GRIST_ENABLE_SERVICE_ACCOUNTS: "true",
     GRIST_IN_SERVICE: "true",
     GRIST_LOGIN_SYSTEM_TYPE: "oidc",
+    // Escouade appelle Grist à son adresse interne : l'organisation se lit dans le chemin (#88).
+    GRIST_ORG_IN_PATH: "true",
   };
   for (const [nom, valeur] of Object.entries(enDur)) {
     test(`${nom} vaut ${JSON.stringify(valeur)}, sans variable`, () => {
@@ -172,9 +178,26 @@ describe("docker/grist : réseau, sauvegarde, essai", () => {
     expect(composition.sauvegarde.profiles).toEqual(["sauvegarde"]);
   });
 
-  test("l'essai ne publie aucun port et tourne sur un réseau sans sortie", () => {
+  // Le réseau qu'Escouade rejoint pour appeler Grist (#88) : Grist seul, ni Postgres ni la copie
+  // vers S3, qui porte les clés du S3. docs/guide/rssi.md, Grist.
+  test("Grist est seul sur son réseau, que rejoint le serveur d'Escouade", () => {
+    expect(grist.networks).toEqual(["grist"]);
+    for (const [nom, service] of Object.entries(composition)) {
+      if (nom === "grist") continue;
+      expect(service.networks ?? ["default"], nom).not.toContain("grist");
+    }
+    expect(composition.sauvegarde.networks).toEqual(["default"]);
+    // Un réseau de la composition, ni externe ni renommé : grist_grist pour Docker.
+    expect(lire("compose.yaml").networks).toEqual({ grist: null });
+  });
+
+  test("l'essai ne publie aucun port et tourne sur des réseaux sans sortie", () => {
     const texte = readFileSync(join(dossier, "essai", "compose.yaml"), "utf8");
     expect(texte).toContain("ports: !reset []");
-    expect(lire("essai/compose.yaml").networks?.default?.internal).toBe(true);
+    const essai = lire("essai/compose.yaml");
+    expect(essai.networks?.default?.internal).toBe(true);
+    expect(essai.networks?.grist?.internal).toBe(true);
+    // Grist rejoint le réseau de Keycloak et du client d'essai, en plus du sien.
+    expect(essai.services.grist.networks).toEqual(["default"]);
   });
 });

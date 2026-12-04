@@ -22,6 +22,12 @@ const LASUITE_HTTPS = {
   LASUITE_OIDC_TOKEN_URL:
     "https://auth.ministere.example/realms/agents/protocol/openid-connect/token",
 };
+/** Escouade : la configuration Grist (`grist-config.ts`), en https. */
+const GRIST_HTTPS = {
+  LASUITE_GRIST_URL: "https://grist.ministere.example",
+  LASUITE_GRIST_API_KEY: "0123456789abcdef0123456789abcdef01234567",
+  LASUITE_GRIST_ORG: "escouade",
+};
 
 /**
  * The catalogue decides two things that are worth being sure about: which addresses this deployment
@@ -111,15 +117,23 @@ describe("which servers this deployment will talk to", () => {
     for (const entry of CATALOGUE) {
       if (entry.configuredBy !== undefined) {
         // Escouade : l'hôte est celui que l'exploitant écrit (`LASUITE_DOCS_URL`, vérifiée par
-        // `lasuite.ts`), et lui seul. Sans configuration, l'entrée ne mène nulle part, quel que soit
-        // l'hôte proposé ; avec elle, l'hôte proposé est ignoré.
+        // `lasuite.ts` ; `LASUITE_GRIST_URL`, vérifiée par `grist-config.ts`), et lui seul. Sans
+        // configuration, l'entrée ne mène nulle part, quel que soit l'hôte proposé ; avec elle,
+        // l'hôte proposé est ignoré.
         expect(entry.host).toBeNull();
         expect(entry.hostPattern).toBeUndefined();
         expect(resolveServerUrl(entry.key, "https://evil.test", {})).toBeNull();
         expect(hostAdmissible(entry, "https://evil.test", {})).toBe(false);
+        const configured =
+          entry.configuredBy === "grist"
+            ? `${GRIST_HTTPS.LASUITE_GRIST_URL}${entry.path}`
+            : `${LASUITE_HTTPS.LASUITE_DOCS_URL}${entry.path}`;
         expect(
-          resolveServerUrl(entry.key, "https://evil.test", LASUITE_HTTPS)?.url,
-        ).toBe(`${LASUITE_HTTPS.LASUITE_DOCS_URL}${entry.path}`);
+          resolveServerUrl(entry.key, "https://evil.test", {
+            ...LASUITE_HTTPS,
+            ...GRIST_HTTPS,
+          })?.url,
+        ).toBe(configured);
         continue;
       }
       if (entry.host === null) {
@@ -150,9 +164,14 @@ describe("whose credential a server uses", () => {
     // whose, and a reader who guessed would guess the deployment's, which for a user-oauth vendor
     // is the one answer that breaks the promise the connector exists to keep.
     for (const entry of CATALOGUE) {
-      expect(["none", "deployment-bearer", "user-oauth", "builtin"]).toContain(
-        entry.auth.kind,
-      );
+      // Escouade : `deployment-config`, la clé de la configuration du serveur (Grist).
+      expect([
+        "none",
+        "deployment-bearer",
+        "deployment-config",
+        "user-oauth",
+        "builtin",
+      ]).toContain(entry.auth.kind);
     }
   });
 

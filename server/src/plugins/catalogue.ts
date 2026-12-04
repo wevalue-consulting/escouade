@@ -36,6 +36,13 @@ import {
 import { isNeverAllowedHostname } from "../computer/target";
 // `edition.ts` imports only types, so asking it which edition is running adds no cycle.
 import { currentEdition } from "../edition";
+// Escouade : la configuration Grist du déploiement. `grist-config.ts` n'importe pas le catalogue.
+import {
+  type GristConfiguration,
+  gristClosedForAdmin,
+  gristClosedForModel,
+  gristConfiguration,
+} from "./grist-config";
 // Escouade : la configuration La Suite du déploiement. `lasuite.ts` n'importe pas le catalogue.
 import { type LaSuiteConfiguration, laSuiteConfiguration } from "./lasuite";
 // Escouade : l'adresse de SearXNG. Le module n'importe que `target.ts`, donc aucun cycle.
@@ -61,6 +68,16 @@ export type CatalogueAuth =
    * to: the call runs against this deployment's own tables, as the person whose turn it is.
    */
   | { kind: "builtin" }
+  /**
+   * Escouade : une clé que le déploiement tient pour tout le monde, écrite dans la configuration du
+   * serveur et relue par le transport à chaque appel. Elle ne passe ni par la base, ni par le coffre
+   * des clés, ni par un écran : aucun administrateur ne la saisit, et aucune ligne de la base ne peut
+   * la pointer ailleurs (spec 05, voie écartée 6). Le magasin ne choisit donc aucun jeton pour ces
+   * appels ; le transport prend la clé dans la configuration, et ne l'envoie qu'à l'adresse lue au
+   * même endroit. Aujourd'hui, Grist seul (`grist-config.ts`), comme Docs prend ses adresses OAuth
+   * dans la configuration La Suite.
+   */
+  | { kind: "deployment-config" }
   /**
    * The asker's own grant. The deployment registers an OAuth client; each person consents once and
    * the call runs on their token, so the vendor decides what comes back.
@@ -140,11 +157,12 @@ export type CatalogueEntry = {
   hostPattern?: string;
   /**
    * Escouade : l'hôte n'est ni épinglé ni tapé par un administrateur, il est celui que l'exploitant a
-   * écrit dans la configuration La Suite du déploiement (`LASUITE_DOCS_URL`), relue à chaque usage.
+   * écrit dans la configuration du déploiement, relue à chaque usage : celle de La Suite pour Docs
+   * (`LASUITE_DOCS_URL`), celle de Grist pour Grist (`LASUITE_GRIST_URL`, `grist-config.ts`).
    * `host` est alors null, et aucun hôte venu d'un appelant ou de la base n'est jamais pris à sa place
    * (voir {@link hostAdmissible} et {@link resolveServerUrl}).
    */
-  configuredBy?: "lasuite";
+  configuredBy?: "lasuite" | "grist";
   /** The path the MCP endpoint is served at. Frozen here, never taken from a caller. */
   path: string;
   /**
@@ -359,6 +377,34 @@ export function laSuiteSetupRefusal(
   );
 }
 
+/**
+ * Escouade : la configuration Grist de ce déploiement, ou null quand elle manque ou ne vaut rien.
+ * Le seul chemin du catalogue vers `LASUITE_GRIST_*` ; `MCP_ALLOWED_HOSTS` y décide du http.
+ */
+export function gristFor(
+  environment: Record<string, string | undefined> = process.env,
+): GristConfiguration | null {
+  const read = gristConfiguration(
+    environment,
+    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
+  );
+  return read.ok ? read.configuration : null;
+}
+
+/**
+ * Escouade : ce qui manque à la configuration Grist, en une phrase qui nomme la variable, ou null
+ * quand Grist peut servir.
+ */
+export function gristSetupCause(
+  environment: Record<string, string | undefined> = process.env,
+): string | null {
+  const read = gristConfiguration(
+    environment,
+    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
+  );
+  return read.ok ? null : read.cause;
+}
+
 /** The research role a granted `serverId/toolName` ref plays, or null when it plays none. */
 export function researchRoleFor(ref: string): ResearchRole | null {
   // A tool without a ref plays no role. Bot instructions are built from this, so it never throws.
@@ -367,6 +413,10 @@ export function researchRoleFor(ref: string): ResearchRole | null {
   if (slash <= 0) return null;
   return researchRoleOfTool(ref.slice(0, slash), ref.slice(slash + 1));
 }
+
+/** Escouade : la phrase de la carte d'une écriture Grist (spec 05). */
+export const GRIST_WRITE_REASON =
+  "L'enregistrement est écrit dans Grist et aussitôt visible de toutes les personnes qui ont accès au document. Chaque écriture vous est soumise.";
 
 /** Exa's research and multi-step agent tools spend credits, so only the three that read are reads. */
 const EXA_READ_TOOLS = Object.freeze([
@@ -817,6 +867,56 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     docsUrl:
       "https://github.com/suitenumerique/docs/blob/v6.1.1/documentation/resource_server.md",
   },
+  /*
+   * Escouade : Grist, les tableaux de La Suite numérique, dans l'organisation Grist réservée à ce
+   * déploiement (spec 05, « Ce qu'on ajoute », 1).
+   *
+   * Servi dans le processus (`grist.ts`), à la place du serveur MCP communautaire : sans entrée
+   * revue, ses outils étaient tous des écritures (`classifyTool`), qui passaient sans carte quand la
+   * Vigilance renforcée est désactivée, et qu'un spécialiste consulté ne voyait pas (`reviewedRead`).
+   *
+   * L'hôte, la clé du compte de service et l'organisation sont ceux de la configuration
+   * (`grist-config.ts`), relue à chaque usage : fermé tant qu'elle manque. La clé est celle d'un
+   * compte de service, la même pour tout le monde (`deployment-config`) : un collègue IA ne voit que
+   * l'organisation réservée, vérifiée à chaque appel auprès de Grist. Lecture libre ; les deux
+   * écritures sont soumises à la personne à chaque fois (`alwaysAsk`). Ni suppression, ni schéma, ni
+   * formule : ces outils n'existent pas.
+   */
+  {
+    key: "grist",
+    title: "Grist",
+    vendor: "La Suite numérique",
+    summary:
+      "Tableaux Grist de l'espace réservé à ce déploiement : lire, ajouter et mettre à jour des enregistrements. Chaque écriture est soumise à la personne qui la demande.",
+    personalSummary:
+      "Vos tableaux Grist de l'espace réservé : lire, ajouter et mettre à jour des enregistrements. Chaque écriture vous est soumise.",
+    host: null,
+    configuredBy: "grist",
+    path: "/api",
+    transport: "grist",
+    // La clé du compte de service, lue dans la configuration à chaque appel : ni base, ni coffre.
+    auth: Object.freeze({ kind: "deployment-config" }),
+    writeTools: Object.freeze(["add_records", "update_records"]),
+    /*
+     * Tous les outils de `grist.ts` qui ne font que lire. Un outil ajouté plus tard au transport est
+     * une écriture tant qu'il n'est pas nommé ici.
+     */
+    readTools: Object.freeze(["list_documents", "list_tables", "read_records"]),
+    alwaysAsk: Object.freeze(["add_records", "update_records"]),
+    alwaysAskReasons: Object.freeze({
+      add_records: GRIST_WRITE_REASON,
+      update_records: GRIST_WRITE_REASON,
+    }),
+    /*
+     * `docId` est toujours donné : une écriture que la carte ne montrerait pas en entier est donc
+     * toujours refusée avant elle. La personne ne valide jamais un tableau coupé.
+     */
+    shownWholeWhen: Object.freeze({
+      add_records: "docId",
+      update_records: "docId",
+    }),
+    docsUrl: "https://support.getgrist.com/api/",
+  },
   {
     key: "routines",
     title: "Routines",
@@ -873,6 +973,7 @@ const PATTERNS = new Map(
  * kind it names. A server needing no credential takes none.
  */
 export function serverCredentialKind(entry: CatalogueEntry): "mcp" | null {
+  // Escouade : `deployment-config` n'en prend aucune non plus, sa clé est celle de la configuration.
   return entry.auth.kind === "deployment-bearer" ? "mcp" : null;
 }
 
@@ -942,7 +1043,22 @@ export function offeredCatalogue(
 export function closedEntryRefusal(
   entry: CatalogueEntry | null,
   environment: Record<string, string | undefined> = process.env,
+  /**
+   * Qui lit la phrase : le modèle, à qui un appel refusé la rend après `Refused.`, ou
+   * l'administrateur, dans Administration > Applications (relecture des outils, ajout de
+   * l'application). Seul Grist leur dit deux choses différentes (spec 05).
+   */
+  reader: "model" | "admin" = "model",
 ): string | null {
+  // Escouade : Grist est fermé tant que sa configuration manque ou ne vaut rien. La phrase nomme la
+  // variable en cause.
+  if (entry?.configuredBy === "grist") {
+    const cause = gristSetupCause(environment);
+    if (cause)
+      return reader === "admin"
+        ? gristClosedForAdmin(cause)
+        : gristClosedForModel(cause);
+  }
   // Escouade : La Suite est fermée tant que sa configuration manque ou ne vaut rien.
   if (entry?.configuredBy === "lasuite") {
     const refusal = laSuiteSetupRefusal(environment);
@@ -952,6 +1068,20 @@ export function closedEntryRefusal(
   if (entry.vendor.toLowerCase() === SEARXNG_VENDOR)
     return `${entry.title} is closed on this deployment: ${SEARXNG_URL_VARIABLE} is not set to a usable address, so nothing was sent.`;
   return `${entry.title} is closed on this deployment: its vendor is not named in OPENBOT_WEB_RESEARCH_VENDORS, so nothing was sent to it.`;
+}
+
+/**
+ * Escouade : ce que lit l'administrateur d'une application dont la clé est dans la configuration du
+ * serveur (`deployment-config`, Grist) quand cette configuration manque : les variables à poser,
+ * pas une page où ajouter un jeton. Null pour toute autre entrée, ou quand la configuration est là.
+ */
+export function configurationRefusal(
+  entry: CatalogueEntry | null | undefined,
+  environment: Record<string, string | undefined> = process.env,
+): string | null {
+  return entry?.auth.kind === "deployment-config"
+    ? closedEntryRefusal(entry, environment, "admin")
+    : null;
 }
 
 /**
@@ -980,6 +1110,9 @@ export function hostAdmissible(
 ): boolean {
   if (entry.host !== null) return entry.host === host;
   // Escouade : l'origine écrite par l'exploitant, et elle seule ; rien sans configuration.
+  if (entry.configuredBy === "grist") {
+    return gristFor(environment)?.origin === host;
+  }
   if (entry.configuredBy === "lasuite") {
     return laSuiteFor(environment)?.docsOrigin === host;
   }
@@ -1002,6 +1135,14 @@ export function resolveServerUrl(
 ): { url: string; entry: CatalogueEntry } | null {
   const entry = catalogueEntry(key);
   if (!entry || !catalogueOffered(entry, environment)) return null;
+
+  // Escouade : pour Grist, l'origine de sa configuration ; celle d'un appelant n'est jamais lue.
+  if (entry.configuredBy === "grist") {
+    const origin = gristFor(environment)?.origin ?? null;
+    if (origin === null || !hostAdmissible(entry, origin, environment))
+      return null;
+    return { url: `${origin}${entry.path}`, entry };
+  }
 
   // Escouade : pour La Suite, l'hôte de la configuration ; celui d'un appelant n'est jamais lu.
   const host =

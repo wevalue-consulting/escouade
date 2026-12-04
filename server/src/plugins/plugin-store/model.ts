@@ -493,8 +493,12 @@ export class SkillNotEditableError extends Error {
 }
 
 export class CatalogueEntryUnknownError extends Error {
-  constructor(key: string) {
-    super(`${key} is not a server this deployment will connect to.`);
+  /**
+   * `closed` : Escouade, la phrase d'une entrée que la configuration du déploiement ferme (Grist :
+   * les variables à poser), dite à l'administrateur à la place de la phrase générale.
+   */
+  constructor(key: string, closed?: string | null) {
+    super(closed ?? `${key} is not a server this deployment will connect to.`);
     this.name = "CatalogueEntryUnknownError";
   }
 }

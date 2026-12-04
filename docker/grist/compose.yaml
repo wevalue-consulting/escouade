@@ -3,7 +3,7 @@
 #
 # Grist en images figées, pour toute administration : connexion des personnes par OIDC, bac à
 # sable gVisor, sauvegarde quotidienne et restauration. Pas de serveur MCP : Escouade appelle
-# l'API de Grist par son application (#88).
+# l'API de Grist par son application (#88), sur le réseau `grist` de cette composition.
 #
 #   cp .env.example .env    # puis remplir .env
 #   docker compose -f compose.yaml -f premier-demarrage.yaml up -d --wait --wait-timeout 300
@@ -29,6 +29,9 @@
 #   démarrage).
 # - Sauvegarde : ./sauvegarder.sh (chaque jour par cron), copie vers un S3 compatible si
 #   SAUVEGARDE_S3_BUCKET est écrit. Restauration : ./restaurer.sh <archive>.
+# - Réseau : Grist seul sur le réseau `grist` (grist_grist pour Docker), que le serveur d'Escouade
+#   rejoint pour appeler l'API (docs/guide/administrateurs.md, Brancher Grist). Ni Postgres ni
+#   aucun autre service n'y est : la copie vers S3 reste sur le réseau par défaut.
 name: grist
 
 services:
@@ -78,6 +81,11 @@ services:
       # Le compte Grist dédié à Escouade est un compte de service, membre de la seule
       # organisation réservée.
       GRIST_ENABLE_SERVICE_ACCOUNTS: "true"
+      # L'organisation se lit dans le chemin (/o/<nom>/), jamais dans le nom d'hôte : Escouade
+      # appelle Grist à son adresse interne, http://grist:8484, autre que GRIST_URL. C'est la
+      # valeur de l'image 1.7.23 (Dockerfile:181), écrite ici pour qu'une autre image ne la change
+      # pas.
+      GRIST_ORG_IN_PATH: "true"
 
       # Formules : chaque document dans son bac à sable gVisor, sans réseau. Jamais `unsandboxed`.
       GRIST_SANDBOX_FLAVOR: gvisor
@@ -103,6 +111,8 @@ services:
     # Écoute locale par défaut : le proxy TLS de l'hôte vient devant.
     ports:
       - "${GRIST_ECOUTE:-127.0.0.1:8484}:8484"
+    # Son réseau, et lui seul (voir `networks` en fin de fichier).
+    networks: [grist]
     mem_limit: ${GRIST_MEMOIRE:-2g}
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8484/status"]
@@ -133,7 +143,17 @@ services:
     volumes:
       - grist-sauvegardes:/sauvegardes
       - ./sauvegarde:/opt/escouade:ro
+    # Pas sur le réseau de Grist : elle porte les clés du S3, et n'a rien à demander à Grist.
+    networks: [default]
     mem_limit: 256m
+
+networks:
+  # Le réseau de Grist. Le serveur d'Escouade le rejoint (réseau externe `grist_grist`) pour
+  # appeler l'API à http://grist:8484 ; c'est le seul autre conteneur à y entrer. Une formule qui
+  # sortirait du bac à sable gVisor n'y trouverait que Grist et le serveur d'Escouade : ni
+  # Postgres, ni les collègues IA, ni la copie vers S3 (docs/guide/rssi.md, Grist). La sortie
+  # vers l'extérieur reste ouverte : Grist joint son fournisseur d'identité.
+  grist:
 
 volumes:
   grist-donnees:

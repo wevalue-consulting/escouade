@@ -10,14 +10,14 @@ Ce que Grist garantit, et ce qu'il faut vérifier, est dans le [guide du RSSI](g
 
 **État** : essai de bout en bout réussi le 4/12/2026 sur la VM de l'instance WeValue
 (`docker/grist/essai.sh`, résultat dans
-[#87](https://github.com/wevalue-consulting/escouade/issues/87)). Escouade n'appelle pas encore ce
-Grist : l'application Grist servie par Escouade arrive avec
-[#88](https://github.com/wevalue-consulting/escouade/issues/88).
+[#87](https://github.com/wevalue-consulting/escouade/issues/87)). Escouade appelle ce Grist par son
+application ([#88](https://github.com/wevalue-consulting/escouade/issues/88)), sur le réseau Docker
+`grist` : voir [Brancher Grist](guide/administrateurs.md#brancher-grist).
 
 | Service | Image | Rôle |
 |---|---|---|
-| `grist` | `gristlabs/grist-oss:1.7.23`, épinglée par son empreinte | Grist (Apache-2.0). Formules dans le bac à sable gVisor de Grist, livré dans l'image. Conteneur sous `runc`, privilèges réduits. Écoute sur `127.0.0.1:8484` par défaut. |
-| `sauvegarde` | `rclone/rclone:1.76.0`, épinglée par son empreinte | Copie des archives vers un S3 compatible, et retour. Ne tourne que lancé par `sauvegarder.sh` ou `restaurer.sh`. |
+| `grist` | `gristlabs/grist-oss:1.7.23`, épinglée par son empreinte | Grist (Apache-2.0). Formules dans le bac à sable gVisor de Grist, livré dans l'image. Conteneur sous `runc`, privilèges réduits. Écoute sur `127.0.0.1:8484` par défaut. Seul sur le réseau `grist` (`grist_grist`), que le serveur d'Escouade rejoint. |
+| `sauvegarde` | `rclone/rclone:1.76.0`, épinglée par son empreinte | Copie des archives vers un S3 compatible, et retour. Ne tourne que lancé par `sauvegarder.sh` ou `restaurer.sh`. Sur le réseau par défaut, pas sur celui de Grist. |
 
 Volumes : `grist-donnees` (`/persist` : base d'accueil `home.sqlite3`, documents `docs/*.grist`)
 et `grist-sauvegardes` (`/sauvegardes` : les archives).
@@ -156,7 +156,7 @@ api -d '{"name": "Escouade", "domain": "escouade"}' "$GRIST/api/orgs"
 
 # 2. Le compte de service, avec une date d'expiration. Rend son identifiant, son login
 #    (…@serviceaccounts.invalid) et sa clé : la ranger tout de suite dans les secrets du
-#    déploiement d'Escouade.
+#    déploiement d'Escouade (LASUITE_GRIST_API_KEY ; LASUITE_GRIST_ORG=escouade).
 api -d '{"label": "Escouade", "description": "Clé de service pour Escouade", "expiresAt": "2027-12-31"}' \
   "$GRIST/api/service-accounts"
 
@@ -181,8 +181,8 @@ api -X PATCH -d '{"expiresAt": "2028-12-31"}' "$GRIST/api/service-accounts/<id d
 api "$GRIST/api/service-accounts"                                        # les comptes, leur expiration, s'ils ont une clé
 ```
 
-Après un changement, écrire la nouvelle clé dans la configuration du déploiement d'Escouade et le
-redémarrer : entre les deux, les outils Grist d'Escouade échouent. Quand le faire : voir le
+Après un changement, écrire la nouvelle clé dans la configuration du déploiement d'Escouade
+(`LASUITE_GRIST_API_KEY`) et le redémarrer : entre les deux, les outils Grist d'Escouade échouent. Quand le faire : voir le
 [guide du RSSI](guide/rssi.md#changer-la-clé-du-compte-dédié).
 
 ## Sauvegarder
@@ -335,9 +335,11 @@ Ce bac à sable a deux limites :
   ([google/gvisor#4371](https://github.com/google/gvisor/issues/4371)).
   Une formule qui en sortirait aurait les droits de l'utilisateur `grist` dans le conteneur : lire
   et modifier tous les documents et la base d'accueil (avec ses clés d'API), lire les secrets de
-  l'environnement de Grist, et joindre le réseau de Grist, dont rien ne filtre les sorties ;
-- c'est un fork de `release-20220309` (version relevée par la sonde), que l'image 1.7.23 reprend
-  encore : il ne suit pas les versions de gVisor publiées après celle-là.
+  l'environnement de Grist, et joindre le réseau de Grist, dont rien ne filtre les sorties. Sur ce
+  réseau, elle ne trouverait que le serveur d'Escouade ;
+- c'est un fork que l'image 1.7.23 reprend encore. La sonde lit
+  `release-20220309.0-11-g134df272d531` : c'est le code de `release-20220314.0`, plus deux commits de
+  Grist Labs (mars 2022) ; il ne suit pas les versions publiées à partir de `release-20220321.0`.
 
 Le risque premier est la formule : tout éditeur d'un document en écrit, et un document importé en
 apporte. Trois configurations restaient, comparées pour cette composition :
@@ -352,12 +354,15 @@ apporte. Trois configurations restaient, comparées pour cette composition :
 
 La composition retient la première, pour trois raisons :
 
-- c'est le montage que Grist recommande, et pour lequel il livre son gVisor dans l'image ;
+- c'est le montage que Grist
+  [recommande](https://support.getgrist.com/self-managed/#how-do-i-sandbox-documents), et pour
+  lequel il livre son gVisor dans l'image ;
 - c'est le bac à sable gVisor que demande la spec 05 ;
 - c'est la seule configuration essayée avec succès.
 
 Ce montage ne vaut qu'avec `GRIST_SANDBOX_FLAVOR=gvisor`, que la composition écrit en dur : sans
-cette variable, l'image exécute les formules sans bac à sable.
+cette variable, l'image exécute les formules sans bac à sable (`ICreate.ts` et `NSandbox.ts` de
+Grist 1.7.23).
 
 Ses limites sont écrites plus haut : un gVisor ancien et allégé devant les formules, l'isolement de
 Docker seul devant Node. La deuxième configuration pourrait mettre un gVisor à jour devant les

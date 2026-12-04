@@ -95,7 +95,7 @@ Limites connues :
 - **Serveurs MCP internes** : `MCP_ALLOWED_HOSTS` ouvre, hôte par hôte, les serveurs MCP du réseau
   interne (refusés sinon). **Grist** branché en test (`docker/mcp/`, serveur communautaire
   `grist-mcp-server` derrière supergateway) : lecture vérifiée avec `qwen3:8b`, écriture soumise à
-  validation.
+  validation. Remplacé depuis par l'application Grist servie par Escouade (#88).
 - **Flux de conversation** : Bun coupait un run resté muet plus de 10 s (modèle qui réfléchit) ;
   le délai d'inactivité est levé pour les requêtes `text/event-stream`.
 
