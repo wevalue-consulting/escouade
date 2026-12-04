@@ -5,6 +5,7 @@ import {
   ThreadAlreadyRunningError,
   ɵGLOBAL_STORE,
 } from "@copilotkit/runtime/v2";
+import { signalRunnerStop } from "@openbot/toolkit/run-stop";
 import { asc, eq, inArray } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { localThreadRuns, localThreads } from "../db/schema/threads";
@@ -191,6 +192,37 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
       throw new ThreadAlreadyRunningError();
     }
     return super.run(request);
+  }
+
+  /**
+   * L'arrêt demandé au runner (la route d'arrêt du runtime, le Stop d'une personne), signalé aux
+   * observateurs du run (`observeDetachedRun`) juste avant que l'agent ne soit interrompu.
+   *
+   * Le runner d'Intelligence détachait l'agent quand on lui demandait d'arrêter un run, et le
+   * serveur lisait ce détachement comme le Stop de quelqu'un. Celui du runtime interrompt l'agent
+   * (`abortRun`) sans le détacher : sans ce signal, le Stop d'une personne se lirait comme un run
+   * fini sans issue. Le signal part de l'`abortRun` que `stop` appelle, donc seulement pour un arrêt
+   * que le runner accepte ; un run remplacé par un autre (`onConcurrentRun: "supersede"`) est
+   * interrompu par `run`, et ne le déclenche pas.
+   */
+  override stop(request: Parameters<InMemoryAgentRunner["stop"]>[0]) {
+    const agent = (
+      ɵGLOBAL_STORE.peek(request.threadId) as { agent?: unknown } | undefined
+    )?.agent as { abortRun: () => void } | null | undefined;
+    if (!agent || typeof agent.abortRun !== "function")
+      return super.stop(request);
+    const own = Object.hasOwn(agent, "abortRun");
+    const abortRun = agent.abortRun;
+    agent.abortRun = () => {
+      signalRunnerStop(agent);
+      abortRun.call(agent);
+    };
+    try {
+      return super.stop(request);
+    } finally {
+      if (own) agent.abortRun = abortRun;
+      else delete (agent as { abortRun?: unknown }).abortRun;
+    }
   }
 
   /** Efface aussi en base les threads que le runtime vient d'effacer pour ce propriétaire. */

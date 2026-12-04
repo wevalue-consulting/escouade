@@ -53,23 +53,58 @@ export function stopRecorder(
 }
 
 /**
- * Tell `onStopped` when the runner detaches this agent's run for a stop the caller did not make.
+ * Escouade : où le runner local signale qu'on lui a demandé d'arrêter un run (`signalRunnerStop`).
+ * Un symbole partagé du processus, pour que le runner du serveur et les observateurs du toolkit
+ * parlent du même champ sans dépendre l'un de l'autre.
+ */
+const RUNNER_STOP = Symbol.for("escouade.run-stop.runner-stop");
+
+type ObservedAgent = {
+  detachActiveRun?: () => Promise<void>;
+  [RUNNER_STOP]?: () => void;
+};
+
+/**
+ * Tell `onStopped` when the runner stops this agent's run for a stop the caller did not make.
  *
- * An Intelligence runner detaches the run's agent (`detachActiveRun`) only when it is asked to stop the
- * run: a person's Stop that Intelligence relays to it, or the runtime's stop route. It does not detach
- * on a lost lock or a broken socket, which only abort the agent. So a detach the caller did not ask
- * for is somebody's Stop. `stoppedHere` says whether the caller is stopping the run itself, in which
- * case it already knows why. The mark is made before the agent is detached.
+ * An Intelligence runner detached the run's agent (`detachActiveRun`) only when it was asked to stop
+ * the run: a person's Stop that Intelligence relayed to it, or the runtime's stop route. It did not
+ * detach on a lost lock or a broken socket, which only abort the agent. So a detach the caller did not
+ * ask for is somebody's Stop.
+ *
+ * Escouade : le runner local (`PostgresAgentRunner`, sur `InMemoryAgentRunner` du runtime) ne détache
+ * pas l'agent quand on lui demande d'arrêter un run, il l'interrompt (`abortRun`). Il appelle donc
+ * `signalRunnerStop` juste avant : c'est la même demande d'arrêt, et elle est lue de la même façon.
+ *
+ * `stoppedHere` says whether the caller is stopping the run itself, in which case it already knows
+ * why. The mark is made before the agent is detached or aborted.
  */
 export function observeDetachedRun(
-  agent: { detachActiveRun?: () => Promise<void> },
+  agent: ObservedAgent,
   stoppedHere: () => boolean,
   onStopped: () => void,
 ): void {
+  const somebodysStop = () => {
+    if (!stoppedHere()) onStopped();
+  };
+  const previous = agent[RUNNER_STOP];
+  agent[RUNNER_STOP] = () => {
+    previous?.();
+    somebodysStop();
+  };
   const detach = agent.detachActiveRun;
   if (typeof detach !== "function") return;
   agent.detachActiveRun = () => {
-    if (!stoppedHere()) onStopped();
+    somebodysStop();
     return detach.call(agent);
   };
+}
+
+/**
+ * Escouade : ce que le runner local appelle quand on lui demande d'arrêter le run de cet agent, avant
+ * de l'interrompre. Les observateurs posés par `observeDetachedRun` le lisent comme le détachement
+ * du runner d'Intelligence. Sans observateur, rien.
+ */
+export function signalRunnerStop(agent: object): void {
+  (agent as ObservedAgent)[RUNNER_STOP]?.();
 }

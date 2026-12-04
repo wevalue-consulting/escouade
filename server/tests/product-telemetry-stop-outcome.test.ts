@@ -175,16 +175,6 @@ async function ending(product: Telemetry, runId: string) {
   return { stop: stops.get(runId) ?? null, sent: [...sent] };
 }
 
-/*
- * ÉCART CONNU depuis le retrait d'Intelligence (#9) : en local, le Stop d'une personne n'est pas
- * reconnu comme une annulation. Le serveur le repère quand le runner DÉTACHE l'agent du run
- * (`detachActiveRun`, guetté par `observeDetachedRun` dans `mountCopilotRuntime` et dans
- * `run-turn.ts`), et seul le runner d'Intelligence le faisait. `InMemoryAgentRunner.stop`, sous
- * `PostgresAgentRunner`, appelle `agent.abortRun()` sans détacher : l'arrêt passe, mais le serveur
- * ne sait pas qu'il était voulu. Les deux cas concernés gardent l'attente juste et sont marqués
- * `test.failing` jusqu'à ce que la source repère l'arrêt local ; ils repasseront alors en `test`.
- */
-
 /* ------------------------------------------------------------------------------------------------
  * Browser runs, through the mounted runtime.
  * --------------------------------------------------------------------------------------------- */
@@ -249,8 +239,7 @@ async function browserRun(product: Telemetry, bot: string, runId: string) {
   return { runtime, events: sseEvents(response) };
 }
 
-// Écart connu : voir le commentaire « ÉCART CONNU » plus haut.
-test.failing("le Stop d'une personne sur une exécution du navigateur est une annulation, et rien ne sort", async () => {
+test("le Stop d'une personne sur une exécution du navigateur est une annulation, et rien ne sort", async () => {
   const product = await telemetry();
   const { runtime, events } = await browserRun(
     product,
@@ -430,8 +419,7 @@ test("un tour arrêté à son délai est un dépassement de délai, et rien ne s
   });
 });
 
-// Écart connu : voir le commentaire « ÉCART CONNU » plus haut.
-test.failing("le Stop d'une personne sur le fil d'un tour sans navigateur est une annulation, et rien ne sort", async () => {
+test("le Stop d'une personne sur le fil d'un tour sans navigateur est une annulation, et rien ne sort", async () => {
   const product = await telemetry();
   const turn = headlessTurn(product, "run-relayed");
   await until(started("run-relayed"), "the Bot to start");
