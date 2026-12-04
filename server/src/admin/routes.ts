@@ -267,7 +267,7 @@ export function createEnterpriseAdminRoutes(
         {
           error:
             key === "modelAllowlist"
-              ? "La liste des modèles est fixée par la configuration du déploiement (MODEL_ALLOWLIST). Modifiez-la là."
+              ? "La liste des modèles est fixée par la configuration du déploiement (MODEL_ALLOWLIST, ou le mode une personne, qui offre tous les modèles). Elle ne se modifie pas ici."
               : "Ce réglage est fixé par la configuration du déploiement.",
         },
         409,

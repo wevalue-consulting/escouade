@@ -25,6 +25,10 @@ import {
   skillSharingAllowed,
   skillSharingInSnapshot,
 } from "./admin/controls";
+import {
+  modelAllowlistProblems,
+  modelSettingsFixedBy,
+} from "./admin/model-allowlist-config";
 import { fixSettings } from "./admin/settings-store";
 import {
   CoworkerUnavailableError,
@@ -380,13 +384,11 @@ const config = loadConfig();
 // Before anything resolves a capability or reads an enterprise setting. See edition.ts.
 setEdition(config.edition);
 // One person on their own machine is shown every model their credential lists; nothing narrows it.
-if (config.singleUser)
-  fixSettings({ modelAllowlist: { enabled: false, models: [] } });
 // Escouade (#29) : en équipe, MODEL_ALLOWLIST fixe la liste des modèles ; l'écran ne la change plus.
-else if (config.modelAllowlist)
-  fixSettings({
-    modelAllowlist: { enabled: true, models: config.modelAllowlist },
-  });
+{
+  const fixedModels = modelSettingsFixedBy(config);
+  if (fixedModels) fixSettings(fixedModels);
+}
 // The environment seeds local policy once. The SDK fallback must not reapply an old revision
 // after an administrator clears a pin to follow the latest published Skills.
 clearLearningRevisionFallback();
@@ -848,13 +850,14 @@ const storedApprovals = createApprovalStore(database);
 normalizeModelBaseUrls();
 const runtimeModel = runtimeModelForEnvironment(tenantPackage.model);
 /*
- * Escouade (#29) : une entrée de MODEL_ALLOWLIST qui nomme un autre fournisseur que celui des
- * collègues IA ne laissera jamais passer aucun modèle. Dit au démarrage plutôt que découvert quand
- * personne ne peut choisir.
+ * Escouade (#29) : ce qui, dans MODEL_ALLOWLIST, ferait refuser sans le dire : une entrée d'un autre
+ * fournisseur ne laisse jamais passer aucun modèle, et un modèle par défaut absent fait refuser
+ * chaque collègue IA intégré qui l'utilise. Dit au démarrage plutôt que découvert à l'usage.
  */
 if (!config.singleUser && config.modelAllowlist) {
-  const foreign = config.modelAllowlist.filter(
-    (entry) => !entry.startsWith(`${runtimeModel.provider}/`),
+  const { foreign, defaultMissing } = modelAllowlistProblems(
+    config.modelAllowlist,
+    runtimeModel,
   );
   if (foreign.length > 0)
     console.warn(
@@ -863,6 +866,14 @@ if (!config.singleUser && config.modelAllowlist) {
         provider: runtimeModel.provider,
         entries: foreign,
         message: `MODEL_ALLOWLIST names models of another provider than ${runtimeModel.provider}: they will never be offered.`,
+      }),
+    );
+  if (defaultMissing)
+    console.warn(
+      JSON.stringify({
+        type: "model-allowlist-default-missing",
+        model: `${runtimeModel.provider}/${runtimeModel.defaultModel}`,
+        message: `MODEL_ALLOWLIST does not list ${runtimeModel.provider}/${runtimeModel.defaultModel}, the built-in Bots' default model: every built-in Bot on it will be refused.`,
       }),
     );
 }
