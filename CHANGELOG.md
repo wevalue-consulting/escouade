@@ -17,8 +17,15 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
 - **Règles d'action** : un outil de l'ordinateur qu'une règle `deny` refuse sans condition
   (`intent == "run_command"`) n'est plus proposé aux collègues IA ; le refus à l'exécution reste.
 - **Accueil** : l'étape « Réserver une démonstration » (OpenBot for Business, calendrier Calendly
-  intégré), proposée en mode mono-utilisateur, est retirée. L'accueil tient en deux écrans au plus
-  et ne charge plus rien hors du déploiement.
+  intégré), proposée en mode mono-utilisateur, est retirée. L'accueil tient en deux étapes au plus,
+  qui ne chargent plus rien hors du déploiement (vérifié sur les étapes elles-mêmes ; l'enveloppe
+  commune à toutes les pages ne l'est pas).
+- **Mistral en direct** (`OPENAI_BASE_URL=https://api.eu.mistral.ai/v1`) : les modèles qui raisonnent
+  (`mistral-large-4-0`) répondent de nouveau. Leurs blocs de raisonnement faisaient échouer tous les
+  tours des collègues IA intégrés ; ils sont retirés à l'arrivée, et la personne lit la réponse
+  seule. Titres, résumé vocal, routage, relecture des actions et choix des outils lisent aussi ces
+  réponses. Les Bots externes (`agent-bot`, `agent-harness`, `agent-langgraph`) ne sont pas couverts
+  (#52).
 - **Documentation** : entièrement en français, au nom d'Escouade, schémas aux couleurs du site ;
   documentation d'OpenBot non retenue archivée dans `docs/amont-openbot/`.
 

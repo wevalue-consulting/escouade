@@ -132,6 +132,7 @@ import {
 } from "./channels/summary";
 import { createThreadIdentity } from "./channels/thread-identity";
 import { createChannelTitler } from "./channels/titler";
+import { installChatCompletionsNormalizer } from "./chat-completions-content";
 import { headlessComponentCatalog } from "./components/headless";
 import { createSandboxedStore } from "./components/sandboxed";
 import { createComponentStore } from "./components/store";
@@ -852,6 +853,9 @@ const authoriseQuestion = async (question: PersonQuestion) => {
 const storedApprovals = createApprovalStore(database);
 // Before anything reads the model environment: blank base URLs removed, Anthropic given its `/v1`.
 normalizeModelBaseUrls();
+// Escouade : avant le premier appel du modèle, les réponses de `/chat/completions` sous
+// OPENAI_BASE_URL ramenées à la forme d'OpenAI (blocs « thinking » de Mistral, issue #52).
+installChatCompletionsNormalizer();
 const runtimeModel = runtimeModelForEnvironment(tenantPackage.model);
 /*
  * Escouade (#29) : ce qui, dans MODEL_ALLOWLIST, ferait refuser sans le dire : une entrée d'un autre

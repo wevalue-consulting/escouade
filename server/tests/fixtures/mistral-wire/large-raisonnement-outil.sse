@@ -1,0 +1,8 @@
+data: {"id":"3c1e7a9b0d2f4e6a8b5c7d9e1f3a5b7c","object":"chat.completion.chunk","created":1796383601,"model":"mistral-large-4-0","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"3c1e7a9b0d2f4e6a8b5c7d9e1f3a5b7c","object":"chat.completion.chunk","created":1796383601,"model":"mistral-large-4-0","choices":[{"index":0,"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":"La personne demande la page ouverte."}],"closed":false}]},"finish_reason":null}],"p":"abcdefgh"}
+
+data: {"id":"3c1e7a9b0d2f4e6a8b5c7d9e1f3a5b7c","object":"chat.completion.chunk","created":1796383601,"model":"mistral-large-4-0","choices":[{"index":0,"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":" Je lis la page d'abord."}],"closed":true}],"tool_calls":[{"id":"Xk9mPq2Lr","function":{"name":"computer_snapshot","arguments":"{}"},"index":0}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1342,"total_tokens":1401,"completion_tokens":59,"prompt_audio_seconds":null},"p":"abcde"}
+
+data: [DONE]
+

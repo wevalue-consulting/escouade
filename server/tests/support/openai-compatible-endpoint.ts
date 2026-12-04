@@ -16,6 +16,9 @@ import { readFileSync } from "node:fs";
  * OpenAI's rules to the model after the last slash, because a gateway that publishes `openai/gpt-5.6-terra` hands
  * OpenAI `gpt-5.6-terra`. With `responsesApi: false` it is a server that only speaks Chat Completions, which answers
  * the Responses API's path as OpenAI answers a path it does not serve: 404, no body.
+ *
+ * Escouade : `chatStream` et `chatJson` lui font répondre autre chose sur Chat Completions, par exemple Mistral en
+ * direct (`fixtures/mistral-wire/`, reconstitué : voir le README de ce dossier), en flux et hors flux.
  */
 
 /** `gpt-5.6-*` and `gpt-6*`: 400 on `/v1/chat/completions` with function tools, unless reasoning is turned off. */
@@ -50,6 +53,10 @@ const NOT_ON_CHAT: Record<string, string> = {
 
 const fixture = (name: string) =>
   readFileSync(new URL(`../fixtures/openai-wire/${name}`, import.meta.url));
+
+/** A file under `fixtures/`, for an answer that is not OpenAI's. */
+const anyFixture = (path: string) =>
+  readFileSync(new URL(`../fixtures/${path}`, import.meta.url));
 
 /** What a Bot asked this endpoint for. */
 export type EndpointRequest = {
@@ -101,6 +108,13 @@ export function startOpenAICompatibleEndpoint(
      * recorded answer above.
      */
     responses?: readonly string[];
+    /**
+     * What a streamed Chat Completions request is answered with instead of OpenAI's recorded stream: a file under
+     * `fixtures/`, such as `mistral-wire/large-raisonnement-texte.sse`. The model's own rules above still apply.
+     */
+    chatStream?: string;
+    /** What a Chat Completions request without `stream: true` is answered with, as JSON: a file under `fixtures/`. */
+    chatJson?: string;
   } = {},
 ): OpenAICompatibleEndpoint {
   const responsesApi = options.responsesApi ?? true;
@@ -128,6 +142,7 @@ export function startOpenAICompatibleEndpoint(
         reasoning_effort?: unknown;
         input?: unknown;
         messages?: unknown;
+        stream?: unknown;
       };
       const model = typeof body.model === "string" ? body.model : "";
       // Chat Completions nests a tool's name under `function`; the Responses API does not.
@@ -164,6 +179,14 @@ export function startOpenAICompatibleEndpoint(
           `Function tools with reasoning_effort are not supported for ${name} in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.`,
           "reasoning_effort",
         );
+      if (body.stream !== true && options.chatJson)
+        return new Response(anyFixture(options.chatJson), {
+          headers: { "content-type": "application/json" },
+        });
+      if (options.chatStream)
+        return new Response(anyFixture(options.chatStream), {
+          headers: { "content-type": "text/event-stream; charset=utf-8" },
+        });
       return stream("chat-stream.sse");
     },
   });
