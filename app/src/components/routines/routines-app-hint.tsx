@@ -16,7 +16,7 @@ export function RoutinesAppHint() {
         )}
       </span>
       <Link
-        className="shrink-0 font-medium text-foreground underline-offset-2 hover:underline"
+        className="shrink-0 font-medium text-foreground underline underline-offset-2 hover:decoration-2"
         to="/routines"
       >
         {t("Ouvrir les tâches programmées", "Open Routines")}

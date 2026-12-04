@@ -28,7 +28,12 @@
   --destructive: #aa4a45;
   --success: #189a58;
   --border: #eeeef0;
-  --input: #e6e8ea;
+  /*
+   * Escouade : le bord des champs et le curseur de défilement à 3:1 au moins sur chaque surface
+   * (WCAG 2.2, 1.4.11 ; Modern Web Guidance, « browser-ui-theming »), vérifié par
+   * app/tests/design-tokens.test.ts. Le filet d'origine (#e6e8ea) ne faisait pas 1,5:1.
+   */
+  --input: #84898b;
   --ring: #7fbde9;
   --chart-1: #1473c8;
   --chart-2: #6aaee0;
@@ -100,13 +105,18 @@
   --secondary: #1d2428;
   --secondary-foreground: #e8edef;
   --muted: #1b2226;
-  --muted-foreground: #8d989e;
+  --muted-foreground: #9aa3a9;
   --accent: #142530;
   --accent-foreground: #e8edef;
   --destructive: #e07a73;
   --success: #4cc38a;
   --border: #232b30;
-  --input: #2a3338;
+  /*
+   * Escouade : le bord des champs à 3:1, et l'interrupteur éteint (`--input/80`).
+   * En sombre, un champ est rempli de `--input/30` : l'indication passe de #8d989e
+   * à #9aa3a9 pour y rester à 4,5:1.
+   */
+  --input: #747c7f;
   --ring: #3f7fae;
   --chart-1: #6fb6f0;
   --chart-2: #3d9bde;

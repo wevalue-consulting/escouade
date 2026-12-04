@@ -248,7 +248,7 @@ describe("default look tokens", () => {
         "utf8",
       );
       for (const match of text.matchAll(
-        /no-scrollbar|scrollbar-(thin|none)|scrollbar-width:\s*(thin|none)/g,
+        /no-scrollbar|scrollbar-(thin|none)\b|scrollbar-width:\s*(thin|none)/g,
       )) {
         found.push(`${file.replaceAll("\\", "/")} ${match[0]}`);
       }
@@ -370,6 +370,93 @@ describe("default look tokens", () => {
       expect(failures).toEqual([]);
     },
   );
+
+  /*
+   * Le bord des champs et le curseur de défilement d'un habillage, à 3:1 sur chaque surface où ils
+   * sont posés, comme ceux du thème par défaut. En sombre, les mêmes remplissages en transparence
+   * (`--input/30`, `/50`, `/80`) que plus haut, composés sur la carte de l'habillage.
+   */
+  test.each(["openduet", "opendots", "openmuse"])(
+    "%s: le bord des champs à 3:1, en clair et en sombre",
+    (skin) => {
+      const css = read(`../src/skins/${skin}/skin.css`);
+      const failures: string[] = [];
+      const check = (
+        label: string,
+        fg: string,
+        bg: string,
+        minimum: number,
+      ) => {
+        const value = ratio(fg, bg);
+        if (value < minimum)
+          failures.push(`${label} ${value.toFixed(2)} < ${minimum}`);
+      };
+      for (const dark of [false, true]) {
+        const selector = `:root[data-skin="${skin}"]${dark ? ".dark" : ""}`;
+        const tokens = declared(css, selector);
+        const input = hex(tokens, "--input");
+        for (const surface of [
+          "--background",
+          "--card",
+          "--popover",
+          "--muted",
+          "--sidebar",
+        ]) {
+          check(
+            `${selector} --input sur ${surface}`,
+            input,
+            hex(tokens, surface),
+            NON_TEXT,
+          );
+        }
+        if (!dark) continue;
+        const card = hex(tokens, "--card");
+        for (const [fg, tint] of [
+          ["--foreground", 0.3],
+          ["--muted-foreground", 0.3],
+          ["--foreground", 0.5],
+        ] as const) {
+          check(
+            `${selector} ${fg} sur --input/${tint * 100} (carte)`,
+            hex(tokens, fg),
+            composite(input, card, tint),
+            TEXT,
+          );
+        }
+        check(
+          `${selector} --input/80 (interrupteur éteint) sur --card`,
+          composite(input, card, 0.8),
+          card,
+          NON_TEXT,
+        );
+      }
+      expect(failures).toEqual([]);
+    },
+  );
+
+  /*
+   * Un lien se distingue du texte sans le survol (WCAG 2.2, 1.4.1) : il est souligné au repos. La
+   * couleur ne suffit pas : le violet des liens ne fait que 2,5:1 contre le texte en clair, et sous
+   * un habillage les liens prennent la couleur du texte (skins.css).
+   */
+  test("aucun lien ne se souligne seulement au survol", () => {
+    const source = new URL("../src/", import.meta.url);
+    const found: string[] = [];
+    for (const file of new Glob("**/*.{ts,tsx}").scanSync(
+      fileURLToPath(source),
+    )) {
+      const text = readFileSync(
+        new URL(file.replaceAll("\\", "/"), source),
+        "utf8",
+      );
+      if (/(^|[\s"'`])hover:underline\b/m.test(text))
+        found.push(file.replaceAll("\\", "/"));
+    }
+    expect(found).toEqual([]);
+    expect(read("../src/components/ui/button.tsx")).toContain(
+      'link: "text-link underline underline-offset-4',
+    );
+  });
 
   test("skins start with the empty-state pattern off", () => {
     expect(
