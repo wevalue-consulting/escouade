@@ -476,6 +476,41 @@ describe("quelles requêtes sont normalisées", () => {
     ).toBe(plain as unknown as Response);
   });
 
+  test('hors flux, un schéma d\'outil qui contient `"stream": true` ne fait pas lire le JSON en flux', async () => {
+    const wrapped = withChatCompletionsNormalized(
+      (async () =>
+        new Response(mistral("large-raisonnement-texte.json"), {
+          headers: { "content-type": "application/json" },
+        })) as unknown as typeof fetch,
+      { OPENAI_BASE_URL: "https://api.eu.mistral.ai/v1" },
+    );
+    const tools = [
+      {
+        type: "function",
+        function: {
+          name: "lire",
+          parameters: {
+            type: "object",
+            properties: {
+              options: { type: "object", default: { stream: true } },
+            },
+          },
+        },
+      },
+    ];
+    const response = await wrapped(
+      "https://api.eu.mistral.ai/v1/chat/completions",
+      {
+        method: "POST",
+        body: JSON.stringify({ model: MISTRAL, messages: [], tools }),
+      },
+    );
+    const body = (await response.json()) as {
+      choices: { message: { content: unknown } }[];
+    };
+    expect(body.choices[0]?.message.content).toBe(TITLE);
+  });
+
   test("posée deux fois, la normalisation ne s'empile pas, et se retire", () => {
     const before = globalThis.fetch;
     uninstall = installChatCompletionsNormalizer({});
@@ -742,6 +777,62 @@ describe("des appels d'outil que le SDK lit déjà bien ne changent pas", () => 
         ["a", "g", "{}"],
       ],
     ],
+    [
+      "le même `id` sur deux index, répété à chaque suite : chacun garde ses `arguments`",
+      sse(
+        toolChunk([
+          { index: 0, id: "dup", function: { name: "envoyer", arguments: "" } },
+        ]),
+        toolChunk([
+          {
+            index: 1,
+            id: "dup",
+            function: { name: "supprimer", arguments: "" },
+          },
+        ]),
+        toolChunk([
+          { index: 0, id: "dup", function: { arguments: '{"a":"x"}' } },
+        ]),
+        toolChunk(
+          [{ index: 1, id: "dup", function: { arguments: "{}" } }],
+          "tool_calls",
+        ),
+      ),
+      [
+        ["dup", "envoyer", '{"a":"x"}'],
+        ["dup", "supprimer", "{}"],
+      ],
+    ],
+    [
+      "une passerelle qui répète le nom avec un `id` neuf, jusqu'à une suite vide",
+      sse(
+        toolChunk([
+          { index: 0, id: "x1", function: { name: "f", arguments: '{"a":' } },
+        ]),
+        toolChunk([
+          { index: 0, id: "x2", function: { name: "f", arguments: "1}" } },
+        ]),
+        toolChunk(
+          [{ index: 0, id: "x3", function: { name: "f", arguments: "" } }],
+          "tool_calls",
+        ),
+      ),
+      [["x1", "f", '{"a":1}']],
+    ],
+    [
+      "un appel complet d'un coup, puis une suite blanche qui répète le nom avec un `id` neuf",
+      sse(
+        toolChunk([
+          { index: 0, id: "x1", function: { name: "f", arguments: '{"a":1}' } },
+        ]),
+        toolChunk(
+          [{ index: 0, id: "x2", function: { name: "f", arguments: " " } }],
+          "tool_calls",
+        ),
+      ),
+      // Le SDK met l'espace bout à bout, avec ou sans la normalisation : un seul appel.
+      [["x1", "f", '{"a":1} ']],
+    ],
   ];
 
   for (const [name, body, calls] of cases)
@@ -769,6 +860,27 @@ describe("des appels d'outil que le SDK lit déjà bien ne changent pas", () => 
     expect((await answeredWith(body, true)).calls).toEqual([
       ["a", "f", "{}"],
       ["b", "g", '{"x":1}'],
+    ]);
+  });
+
+  test("après deux appels de Mistral sur le même index, un index neuf ouvre un troisième appel", async () => {
+    const body = sse(
+      toolChunk([
+        { index: 0, id: "a", function: { name: "f", arguments: "{}" } },
+        { index: 0, id: "b", function: { name: "g", arguments: '{"x":1}' } },
+      ]),
+      // L'index 1 n'a encore jamais été reçu, mais la renumérotation l'a donné à « b ».
+      toolChunk([
+        { index: 1, id: "c", function: { name: "g", arguments: "" } },
+      ]),
+      toolChunk([{ index: 1, function: { arguments: "{}" } }], "tool_calls"),
+    );
+    const answer = await answeredWith(body, true);
+    expect(answer.errors).toEqual([]);
+    expect(answer.calls).toEqual([
+      ["a", "f", "{}"],
+      ["b", "g", '{"x":1}'],
+      ["c", "g", "{}"],
     ]);
   });
 
@@ -820,6 +932,43 @@ describe("les fins de ligne du flux", () => {
       }
     },
   );
+
+  test("une longue ligne reçue en petits paquets ressort comme reçue d'un bloc", async () => {
+    const long = sse({
+      id: "long",
+      object: "chat.completion.chunk",
+      created: 1796384000,
+      model: MISTRAL,
+      choices: [
+        {
+          index: 0,
+          delta: {
+            content: [
+              {
+                type: "thinking",
+                thinking: [{ type: "text", text: "réfléchir ".repeat(30_000) }],
+              },
+              { type: "text", text: "Fin." },
+            ],
+          },
+          finish_reason: null,
+        },
+      ],
+    }).replaceAll("\n", "\r\n");
+    const bytes = new TextEncoder().encode(long);
+    const whole = new TextDecoder().decode(
+      await bytesOf(
+        normalizeChatCompletionsStream(chunked(bytes, bytes.length)),
+      ),
+    );
+    const small = new TextDecoder().decode(
+      await bytesOf(normalizeChatCompletionsStream(chunked(bytes, 1000))),
+    );
+    expect(small).toBe(whole);
+    expect(whole).not.toContain("réfléchir");
+    expect(whole).toContain('"content":"Fin."');
+    expect(whole.endsWith("data: [DONE]\r\n\r\n")).toBe(true);
+  });
 
   test("une ligne finie par un CR seul sort sans attendre la fin du flux", async () => {
     let source!: ReadableStreamDefaultController<Uint8Array>;

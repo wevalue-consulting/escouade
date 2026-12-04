@@ -64,10 +64,18 @@ export function chatContentText(content: unknown): string | undefined {
 
 /** Ce qu'un flux retient d'un chunk à l'autre, pour numéroter ses appels d'outil. */
 type ToolCallIndexes = {
-  /** L'index attribué à chaque appel, par son `id`. */
+  /** L'index attribué à chaque appel, par son `id` : pour une suite qui ne porte pas d'`index`. */
   byId: Map<string, number>;
+  /**
+   * Le même, par `index reçu:id` : un `id` ne vaut que sous l'index où il a été ouvert. Un serveur
+   * qui donne le même `id` à deux appels parallèles ne fait ainsi pas passer les `arguments` de l'un
+   * dans l'autre.
+   */
+  byReceivedId: Map<string, number>;
   /** L'index attribué au dernier appel ouvert sous chaque index reçu. */
   byReceived: Map<number, number>;
+  /** Le nom de l'appel ouvert sous chaque index attribué. */
+  names: Map<number, string>;
   /** Les `arguments` reçus jusqu'ici, par index attribué : ceux que le SDK met bout à bout. */
   args: Map<number, string>;
   /** L'index du dernier appel ouvert, pour une suite qui ne porte ni `id` ni `index`. */
@@ -83,7 +91,13 @@ export function chatCompletionNormalizer(): (body: unknown) => boolean {
   const indexesOf = (choice: number) => {
     let found = indexes.get(choice);
     if (!found) {
-      found = { byId: new Map(), byReceived: new Map(), args: new Map() };
+      found = {
+        byId: new Map(),
+        byReceivedId: new Map(),
+        byReceived: new Map(),
+        names: new Map(),
+        args: new Map(),
+      };
       indexes.set(choice, found);
     }
     return found;
@@ -141,12 +155,15 @@ function flattenContent(
  * à un flux qu'il lit déjà bien (OpenAI, OpenRouter, Albert, une passerelle qui renvoie un `id` neuf à
  * chaque suite) :
  *
- * - un `index` reçu encore libre est gardé, quel que soit l'`id` ;
- * - un `index` reçu déjà pris par un appel aux `arguments` complets (du JSON entier), porté par un
- *   nouvel appel (un nom et un `id` inconnu), reçoit le suivant libre : deux appels parallèles envoyés
- *   sur le même `index`, que le SDK aurait collés en un seul (`{}{}`) ;
- * - tout le reste est la suite d'un appel : celui de son `id` s'il est connu, sinon le dernier ouvert
- *   sous cet `index` ;
+ * - un `index` reçu pour la première fois ouvre un appel, sous cet `index` s'il est libre, sous le
+ *   suivant libre si une renumérotation l'a déjà pris ;
+ * - un `index` déjà reçu, dont l'appel a des `arguments` complets (du JSON entier), reçoit le suivant
+ *   libre pour un nouvel appel : un nom, un `id` jamais vu sous cet `index`, et des `arguments` qui
+ *   ouvrent un objet ou un autre nom. Ce sont deux appels parallèles envoyés sur le même `index`, que
+ *   le SDK aurait collés en un seul (`{}{}`). Une passerelle qui répète le nom avec un `id` neuf sur
+ *   une suite vide n'ouvre ainsi pas d'appel fantôme ;
+ * - tout le reste est la suite d'un appel : celui de son `id` sous cet `index` s'il est connu, sinon
+ *   le dernier ouvert sous cet `index` ;
  * - sans `index` (le schéma l'exige, le SDK de Mistral le rend facultatif) : l'appel de son `id` s'il
  *   est connu, un nouvel index s'il porte un nom, sinon le dernier appel ouvert.
  */
@@ -157,12 +174,16 @@ function streamedToolCall(call: unknown, seen: ToolCallIndexes): boolean {
   const named = typeof fn?.name === "string" && fn.name.length > 0;
   const id =
     typeof call.id === "string" && call.id.length > 0 ? call.id : undefined;
-  const known = id === undefined ? undefined : seen.byId.get(id);
   const received = typeof call.index === "number" ? call.index : undefined;
 
   const open = (index: number) => {
-    if (id !== undefined) seen.byId.set(id, index);
+    if (id !== undefined) {
+      seen.byId.set(id, index);
+      if (received !== undefined)
+        seen.byReceivedId.set(`${received}:${id}`, index);
+    }
     if (received !== undefined) seen.byReceived.set(received, index);
+    if (named) seen.names.set(index, fn.name as string);
     seen.args.set(index, "");
     seen.last = index;
     return index;
@@ -170,20 +191,26 @@ function streamedToolCall(call: unknown, seen: ToolCallIndexes): boolean {
 
   let index: number;
   if (received !== undefined) {
-    const holder = seen.byReceived.get(received) ?? received;
-    if (!seen.args.has(received) && !seen.byReceived.has(received))
-      index = open(received);
+    const holder = seen.byReceived.get(received);
+    const knownHere =
+      id === undefined ? undefined : seen.byReceivedId.get(`${received}:${id}`);
+    if (holder === undefined)
+      index = open(seen.args.has(received) ? nextFree(seen.args) : received);
     else if (
       named &&
       id !== undefined &&
-      known === undefined &&
+      knownHere === undefined &&
+      (opensObject(fn.arguments) || seen.names.get(holder) !== fn.name) &&
       isCompleteJson(seen.args.get(holder))
     )
       index = open(nextFree(seen.args));
-    else index = known ?? holder;
-  } else if (known !== undefined) index = known;
-  else if (named) index = open(nextFree(seen.args));
-  else index = seen.last ?? 0;
+    else index = knownHere ?? holder;
+  } else {
+    const known = id === undefined ? undefined : seen.byId.get(id);
+    if (known !== undefined) index = known;
+    else if (named) index = open(nextFree(seen.args));
+    else index = seen.last ?? 0;
+  }
 
   if (typeof fn?.arguments === "string")
     seen.args.set(index, (seen.args.get(index) ?? "") + fn.arguments);
@@ -192,6 +219,11 @@ function streamedToolCall(call: unknown, seen: ToolCallIndexes): boolean {
     changed = true;
   }
   return changed;
+}
+
+/** Si des `arguments` reçus ouvrent un objet JSON : le début d'un appel, pas la suite d'un autre. */
+function opensObject(text: unknown): boolean {
+  return typeof text === "string" && text.trimStart().startsWith("{");
 }
 
 /** Si des `arguments` forment déjà un objet JSON entier : l'appel qu'ils portent est complet. */
@@ -247,6 +279,8 @@ export function normalizeChatCompletionsStream(
   const encoder = new TextEncoder();
   const normalize = chatCompletionNormalizer();
   let pending = "";
+  /** Jusqu'où `pending` a déjà été parcouru sans fin de ligne : une longue ligne n'est lue qu'une fois. */
+  let scanned = 0;
 
   const rewrite = (line: string): string => {
     if (!line.startsWith("data:")) return line;
@@ -265,7 +299,8 @@ export function normalizeChatCompletionsStream(
   const complete = (final: boolean): string => {
     let out = "";
     let start = 0;
-    for (let at = 0; at < pending.length; at += 1) {
+    let at = scanned;
+    for (; at < pending.length; at += 1) {
       const char = pending[at];
       if (char !== "\n" && char !== "\r") continue;
       // Un `\r` en fin de paquet est peut-être la moitié d'un `\r\n` : il attend le paquet suivant.
@@ -275,6 +310,8 @@ export function normalizeChatCompletionsStream(
       start = end;
       at = end - 1;
     }
+    // Reprise au `\r` retenu, ou après le dernier caractère lu.
+    scanned = Math.max(0, at - start);
     pending = pending.slice(start);
     if (final && pending) {
       out += rewrite(pending);
@@ -367,9 +404,20 @@ export function isChatCompletionsCall(
   );
 }
 
-/** Si le corps de la requête demande un flux : le JSON qu'envoient l'AI SDK et ses semblables. */
+/**
+ * Si le corps de la requête demande un flux : le JSON qu'envoient l'AI SDK et ses semblables. Le
+ * corps n'est lu que s'il contient `"stream": true` quelque part, et seule la clé du haut compte : un
+ * schéma d'outil peut contenir les mêmes mots.
+ */
 function asksForStream(body: unknown): boolean {
-  return typeof body === "string" && /"stream"\s*:\s*true/.test(body);
+  if (typeof body !== "string" || !/"stream"\s*:\s*true/.test(body))
+    return false;
+  try {
+    const request: unknown = JSON.parse(body);
+    return isRecord(request) && request.stream === true;
+  } catch {
+    return false;
+  }
 }
 
 const INSTALLED = Symbol.for("escouade.chat-completions-content");
