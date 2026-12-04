@@ -31,6 +31,7 @@ import {
   WebSocket as NamedHttpWebSocket,
 } from "node:http";
 import { Worker as NamedThreadWorker } from "node:worker_threads";
+// @ts-expect-error `undici` est un module intégré de Bun, sans déclaration de types ici.
 import { fetch as namedUndiciFetch } from "undici";
 
 export type Plant = {
