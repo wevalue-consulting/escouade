@@ -31,6 +31,12 @@ Commencer par le [README](../README.md) puis le [guide](guide/README.md).
   CopilotKit Intelligence, lots.
 - [Brief pour Claude Code](souverainete/brief-claude-code.md) : prochaines tâches de développement.
 
+## Études
+
+- [Fonctionnalités du cœur](etudes/2026-12-fonctionnalites-coeur.md) : ce qu'on pourrait ajouter aux
+  collègues IA, comparé aux outils de 2026 et aux besoins d'un cabinet et d'une administration. Base
+  de discussion, décembre 2026.
+
 ## Sécurité
 
 - [Revue de l'amont v1.0.3](securite/constats-amont-v1.0.3.md) : failles héritées d'OpenBot v1.0.3,
