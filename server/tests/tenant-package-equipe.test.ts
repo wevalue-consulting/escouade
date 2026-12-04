@@ -45,8 +45,9 @@ describe("le format du paquet : team_lead et can_ask", () => {
     expect(chef?.teamLead).toBe(true);
     expect(chef?.canAsk).toEqual(["a", "b"]);
     const a = loaded.agents.find(({ id }) => id === "a");
-    expect(a?.teamLead).toBeUndefined();
-    expect(a?.canAsk).toBeUndefined();
+    expect(a).toBeDefined();
+    expect(a).not.toHaveProperty("teamLead");
+    expect(a).not.toHaveProperty("canAsk");
   });
 
   test("can_ask vers un identifiant que le paquet ne déclare pas : refusé, en le nommant", () => {
@@ -152,8 +153,8 @@ describe("le chef d'équipe du paquet par défaut", () => {
       // Aucun autre collègue du paquet n'est chef d'équipe ni n'a d'équipe.
       for (const agent of loaded.agents) {
         if (agent.id === "chef-equipe") continue;
-        expect(agent.teamLead).toBeUndefined();
-        expect(agent.canAsk).toBeUndefined();
+        expect(agent).not.toHaveProperty("teamLead");
+        expect(agent).not.toHaveProperty("canAsk");
       }
     } finally {
       if (saved.managed === undefined)

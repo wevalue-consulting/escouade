@@ -1823,6 +1823,7 @@ export async function synchronizeTenantPackage(
         .update(agentTable)
         .set({
           configuration: sql`${storedAgentConfiguration} - 'teamLead' - 'teamLeadFromPackage'`,
+          updatedAt: new Date(),
         })
         .where(
           and(

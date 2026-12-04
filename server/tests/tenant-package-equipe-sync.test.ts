@@ -210,9 +210,7 @@ describe("marqueur de chef d'équipe", () => {
       teamLead: true,
       teamLeadFromPackage: true,
     });
-    const specialist = await configurationOf(ids.a);
-    expect(specialist.teamLead).toBeUndefined();
-    expect(specialist.teamLeadFromPackage).toBeUndefined();
+    expect(await configurationOf(ids.a)).toEqual({ systemPrompt: "Aide." });
   });
 
   test("un marqueur que le paquet déclare revient s'il a été retiré à la main", async () => {
@@ -240,7 +238,7 @@ describe("marqueur de chef d'équipe", () => {
     });
     const kept = await configurationOf(ids.a);
     expect(kept.teamLead).toBe(true);
-    expect(kept.teamLeadFromPackage).toBeUndefined();
+    expect(kept).not.toHaveProperty("teamLeadFromPackage");
     // Le reste de la configuration vient toujours du paquet.
     expect(kept.systemPrompt).toBe("Aide.");
     // Un collègue sans marqueur n'en reçoit aucun, pas même `teamLead: null`.
@@ -272,8 +270,8 @@ describe("marqueur de chef d'équipe", () => {
       withAgents(loaded, (row) => ({ ...row, teamLead: undefined })),
     );
     const removed = await configurationOf(ids.chef);
-    expect(removed.teamLead).toBeUndefined();
-    expect(removed.teamLeadFromPackage).toBeUndefined();
+    expect(removed).not.toHaveProperty("teamLead");
+    expect(removed).not.toHaveProperty("teamLeadFromPackage");
     expect(removed.systemPrompt).toBe("Aide.");
   });
 
