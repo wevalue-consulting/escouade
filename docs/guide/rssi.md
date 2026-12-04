@@ -133,11 +133,10 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
 - **Des limites tenues par le serveur, pas par le processus qui lit** : 8 Mo par fichier, 20 secondes,
   512 Mo de mémoire résidente (relevée toutes les 50 ms ; au-delà, le processus est tué), 300 pages,
   120 000 caractères, deux lectures à la fois et seize en attente au plus (au-delà, la personne est
-  invitée à réessayer). Dans cette file, une personne passe par deux voies au plus, et chaque voie
-  n'y occupe qu'une place à la fois : ses PDF y sont lus l'un après l'autre, huit au plus en cours ou
-  en attente par voie. La première sert à ses envois et aux PDF que ses tours relisent, même lancés
-  en parallèle dans plusieurs conversations ; la seconde à `read_file`, qui ne connaît d'elle que son
-  jeton Microsoft 365 (une troisième le temps qu'un jeton renouvelé remplace l'ancien). Une personne
+  invitée à réessayer). Dans cette file, une personne n'a qu'une voie, qui n'y occupe qu'une place à
+  la fois : ses PDF y sont lus l'un après l'autre, huit au plus en cours ou en attente. Ses envois,
+  les PDF que ses tours relisent (même lancés en parallèle dans plusieurs conversations) et ses
+  lectures par `read_file` passent tous par cette voie, nommée d'après son identifiant. Une personne
   ne peut donc pas remplir la file seule. Un tour relit ses PDF un par un, et huit au plus quand leur
   texte n'est plus en mémoire (après un redémarrage) : les suivants deviennent une note pour ce tour,
   et seront relus au tour d'après.

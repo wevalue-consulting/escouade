@@ -9,7 +9,6 @@
  * résultat d'outil ; et le téléchargement garde ses portes de #27 (SharePoint seulement, sans jeton).
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { MAX_PDF_BYTES } from "@openbot/shared/attachments";
 import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
 import { callTool } from "../src/plugins/microsoft-graph";
@@ -166,26 +165,36 @@ describe("read_file et les PDF", () => {
 
 describe("la voie de la personne, dans read_file", () => {
   test(
-    "sa voie pleine (celle de son jeton), sa lecture reçoit « occupé » ; une autre connexion est servie",
+    "sa voie pleine, sa lecture reçoit « occupé » même avec un jeton neuf ; une autre personne est servie",
     async () => {
-      // `read_file` ne connaît de la personne que son jeton : sa voie en est l'empreinte. Sans
-      // elle, chaque lecture entrerait directement dans la file commune.
-      const lane = `microsoft-365:${createHash("sha256").update(alice.token).digest("hex")}`;
-      const other = {
+      // La voie est la personne (`actorId`, passé par le transport), pas le jeton : Microsoft 365
+      // en émet un neuf à chaque appel, et une voie par jeton serait une voie par lecture.
+      const person = `alice-${crypto.randomUUID()}`;
+      const hers = {
         url: fake.graphUrl,
         token: fake.issueAccessToken("alice"),
+        actorId: person,
       };
-      expect(other.token).not.toBe(alice.token);
-      const held = fillPdfLane(lane);
+      const someoneElse = {
+        url: fake.graphUrl,
+        token: fake.issueAccessToken("alice"),
+        actorId: `bob-${crypto.randomUUID()}`,
+      };
+      const held = fillPdfLane(person);
       try {
-        const [hers, theirs] = await Promise.all([
-          read("01PDFTEXT"),
-          callTool(other, "read_file", { driveId: DRIVE, itemId: "01PDFTEXT" }),
+        const [forHer, forThem] = await Promise.all([
+          callTool(hers, "read_file", { driveId: DRIVE, itemId: "01PDFTEXT" }),
+          callTool(someoneElse, "read_file", {
+            driveId: DRIVE,
+            itemId: "01PDFTEXT",
+          }),
         ]);
-        expect(hers.isError).toBe(true);
-        expect(hers.text).toContain("trop de PDF étaient en cours de lecture");
-        expect(theirs.isError).toBe(false);
-        expect(theirs.text).toContain("[Page 1 sur 2]");
+        expect(forHer.isError).toBe(true);
+        expect(forHer.text).toContain(
+          "trop de PDF étaient en cours de lecture",
+        );
+        expect(forThem.isError).toBe(false);
+        expect(forThem.text).toContain("[Page 1 sur 2]");
       } finally {
         await held;
       }

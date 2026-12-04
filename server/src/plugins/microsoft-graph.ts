@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { createHash } from "node:crypto";
 import {
   ACCEPTED_PDF_MIME,
   MAX_PDF_BYTES,
@@ -234,7 +233,11 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
 ]);
 
-type Connection = { url: string; token?: string };
+/**
+ * `actorId` : la personne pour qui l'appel est fait, que le transport passe à chaque connecteur
+ * (`plugin-store/calls.ts`). Seule la lecture des PDF s'en sert, pour nommer sa voie (`pdfReader`).
+ */
+type Connection = { url: string; token?: string; actorId?: string };
 
 /** La liste est ce fichier : nul besoin d'un jeton pour la connaître. */
 export const listNeedsCredential = false;
@@ -647,14 +650,17 @@ async function readBytesAtMost(
 }
 
 /**
- * La clé de file de la personne pour qui on lit : ses PDF passent l'un après l'autre dans la file
- * commune du lecteur (`maxPerReader`). Le connecteur ne connaît d'elle que son jeton délégué ; la
- * clé en est l'empreinte, jamais le jeton lui-même, et elle ne sort pas de la mémoire du lecteur.
+ * La voie de la personne pour qui on lit, chez le lecteur de PDF : son identifiant, la même voie que
+ * ses envois et ses tours (`PDF_LIMITS` dans `documents/pdf-text.ts`). Ses PDF passent l'un après
+ * l'autre, et elle n'occupe qu'une place à la fois dans la file commune.
+ *
+ * PAS LE JETON : Microsoft 365 en émet un neuf à chaque appel (`plugin-store/context.ts`), si bien
+ * qu'une voie par jeton serait une voie par lecture, et une personne seule remplirait la file en
+ * lançant ses lectures en parallèle. Sans personne (un appel qui n'en nomme pas), la lecture entre
+ * directement dans la file commune.
  */
 function pdfReader(connection: Connection): string | undefined {
-  return connection.token
-    ? `microsoft-365:${createHash("sha256").update(connection.token).digest("hex")}`
-    : undefined;
+  return connection.actorId;
 }
 
 /** Le texte d'un PDF téléchargé, ou une phrase en français qui dit au modèle pourquoi il n'y en a pas. */

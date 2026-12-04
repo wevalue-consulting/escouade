@@ -89,14 +89,11 @@ export type PdfLimits = {
  *   pièces jointes d'un message, que le composeur envoie d'un coup) : ses PDF sont lus l'un après
  *   l'autre. Sans cela, une seule personne qui joint des PDF lents remplissait les deux créneaux et
  *   les seize places, et tout le monde recevait « réessayez » pendant vingt secondes. L'appelant
- *   nomme la voie (`reader`) :
- *     - l'envoi d'une pièce jointe et la relecture de l'historique par un tour : l'identifiant de la
- *       personne, si bien que ses tours lancés en parallèle dans plusieurs conversations se
- *       partagent sa voie ;
- *     - `read_file` : l'empreinte du jeton Microsoft 365 de la personne, seul lien qu'il ait avec
- *       elle. Une personne a donc au plus deux voies (trois le temps qu'un jeton renouvelé remplace
- *       l'ancien), jamais assez pour remplir la file.
- *   Un appel qui ne nomme pas de voie (un test) passe directement dans la file commune.
+ *   nomme la voie (`reader`), et c'est toujours l'identifiant de la personne : à l'envoi d'une
+ *   pièce jointe, à la relecture de l'historique par un tour, et dans `read_file` (que le transport
+ *   des connecteurs lui passe). Une personne n'a donc qu'une voie, que ses envois, ses tours lancés
+ *   en parallèle dans plusieurs conversations et ses lectures de OneDrive se partagent. Un appel qui
+ *   ne nomme pas de voie (un test) passe directement dans la file commune.
  */
 export const PDF_LIMITS: Readonly<PdfLimits> = Object.freeze({
   maxBytes: MAX_PDF_BYTES,
@@ -340,9 +337,9 @@ async function runChild(
  * Ce qu'un appelant peut resserrer pour un seul appel, jamais élargir. Le connecteur Microsoft 365
  * demande moins de caractères, pour que le texte tienne dans un résultat d'outil.
  *
- * `reader` nomme la voie de la personne pour qui on lit (son identifiant, ou pour `read_file`
- * l'empreinte de son jeton) : ses lectures passent l'une après l'autre, voir `maxPerReader` et
- * `PDF_LIMITS`. Sans lui, la lecture entre directement dans la file commune.
+ * `reader` nomme la voie de la personne pour qui on lit (son identifiant) : ses lectures passent
+ * l'une après l'autre, voir `maxPerReader` et `PDF_LIMITS`. Sans lui, la lecture entre directement
+ * dans la file commune.
  */
 export type PdfReadOptions = { maxCharacters?: number; reader?: string };
 

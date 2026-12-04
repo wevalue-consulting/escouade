@@ -45,13 +45,27 @@ export const MAX_CACHED_PDFS = 1024;
 const cache = new Map<string, PdfText>();
 let cachedCharacters = 0;
 
+/**
+ * La clé d'une pièce jointe dans le cache : son identifiant sous sa forme canonique. La colonne est
+ * un `uuid`, et Postgres lit la même ligne pour `A0EEBC99-…`, `a0eebc99…` sans tirets ou entre
+ * accolades ; l'identifiant vient de l'adresse écrite dans le message, donc de n'importe laquelle
+ * de ces graphies. Sans forme canonique, chacune manquerait le cache et forcerait une relecture, de
+ * quoi en chasser les textes des autres. Ce qui n'est pas un uuid reste tel quel : il ne se charge pas.
+ */
+function cacheKey(attachmentId: string): string {
+  const hex = attachmentId.toLowerCase().replace(/[{}-]/g, "");
+  if (!/^[0-9a-f]{32}$/.test(hex)) return attachmentId;
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export function rememberPdfText(attachmentId: string, text: PdfText): void {
-  const previous = cache.get(attachmentId);
+  const key = cacheKey(attachmentId);
+  const previous = cache.get(key);
   if (previous) {
-    cache.delete(attachmentId);
+    cache.delete(key);
     cachedCharacters -= previous.text.length;
   }
-  cache.set(attachmentId, text);
+  cache.set(key, text);
   cachedCharacters += text.text.length;
   while (
     cache.size > MAX_CACHED_PDFS ||
@@ -69,7 +83,7 @@ export function rememberPdfText(attachmentId: string, text: PdfText): void {
  * pièce jointe chargée, donc autorisée.
  */
 export function cachedPdfText(attachmentId: string): PdfText | undefined {
-  const known = cache.get(attachmentId);
+  const known = cache.get(cacheKey(attachmentId));
   if (known) rememberPdfText(attachmentId, known);
   return known;
 }

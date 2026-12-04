@@ -606,8 +606,10 @@ async function pdfPart(
   budget: InlineBudget | undefined,
 ): Promise<unknown> {
   // Le nom vient du navigateur de la personne qui a joint le fichier, peut-être un autre membre :
-  // une ligne, sans caractère de contrôle, pour qu'il ne puisse pas écrire hors de l'en-tête.
-  const name = oneLine(attachment.name, 255);
+  // une ligne, sans caractère de contrôle, pour qu'il ne puisse pas écrire hors de l'en-tête ; et
+  // sans caractère de format (`\p{Cf}` : espaces de largeur nulle, marques et isolats de direction),
+  // invisibles, qui feraient lire au modèle un nom autre que celui que la personne voit.
+  const name = oneLine(attachment.name.replace(/\p{Cf}+/gu, ""), 255);
   const known = cachedPdfText(id);
   let read: PdfExtraction;
   if (known) {
