@@ -76,8 +76,10 @@ async function asksEveryStep(
  * authenticated run". Nothing in this handler may depend on render-time state for that reason.
  *
  * A LOOK GOES STRAIGHT TO THE COMPUTER, AND COMES BACK THROUGH THE GATE WHEN A RULE ASKS ABOUT IT. A
- * navigation or a snapshot is usually allowed, and sending each one with the whole conversation would
- * be paid on every step of every page. A rule can still ask about one ("ask before opening pages"),
+ * snapshot is usually allowed, and sending each one with the whole conversation would be paid on
+ * every step of every page. A navigation does carry its conversation (`computer-tools.tsx`): the
+ * server needs it to know whether outside content was read before it (issue #48), and answers
+ * `needsConversation` when it is missing. A rule can still ask about one ("ask before opening pages"),
  * and that call arrives with no conversation to ask in, so the computer answers `needsConversation`
  * having done nothing. It is sent again here through the gate, where the person is asked; before
  * this, the Bot was handed the refusal and could only apologise for a card nobody was shown. In a

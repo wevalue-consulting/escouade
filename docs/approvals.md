@@ -111,22 +111,32 @@ lecture en hérite. Sans contenu tiers lu, rien ne change.
 lecture ou non : navigation du poste, lien suivi, outil d'application dont un argument contient une
 adresse (`web_fetch_exa`, `firecrawl_scrape`, l'outil d'un serveur MCP, mais aussi un envoi ou un
 brouillon qui porte un lien), quels que soient son nom et l'effet qu'il déclare. L'adresse est
-cherchée partout dans les arguments, y compris écrite sans `https://` sous un argument qui tient une
-adresse (`url`, `host`, `pageUrl`…) ou rangée dans du JSON écrit en chaîne. L'action demande quand
-l'adresse va vers :
+cherchée partout dans les arguments, y compris rangée dans du JSON écrit en chaîne. Elle est lue comme
+un outil qui la reçoit la lirait : une valeur qui commence par `http:` ou `https:` est lue en entier,
+sans ses tabulations ni ses retours à la ligne, et chaque `https:` d'un texte est lu aussi. Écrite
+sans `https://`, elle est lue sous un argument qui tient une adresse, depuis son hôte et même suivie
+de blancs. Un argument tient une adresse quand le dernier mot de son nom est `url`, `uri`, `link`,
+`href`, `site`, `website`, `domain`, `page`, `address`, `endpoint`, `host`, `hostname`, `server`,
+`src`, `location`, `origin`, `target`, `webhook`, `callback` ou `ip`, ou leur pluriel : `pageUrl`,
+`host` et `callback_url` en tiennent une, `page_title` non. L'action demande quand l'adresse va vers :
 
 - un site pas encore ouvert dans la conversation ;
 - un site déjà ouvert, avec plus de 64 caractères de chaîne de requête et de fragment ;
 - une adresse que le serveur ne lit pas sans ambiguïté : identifiants (`https://site@autre`), barre
-  oblique inverse, guillemet ou blanc inhabituel dans la partie hôte, adresse incomplète. Deux
-  programmes pourraient y lire deux sites différents.
+  oblique inverse, guillemet ou blanc dans la partie hôte, adresse incomplète. Deux programmes
+  pourraient y lire deux sites différents. Une valeur qui commence par une adresse suivie de mots
+  (« https://site.fr est le bon ») demande donc aussi.
 
 Une commande, sur le poste du collègue IA ou sur l'ordinateur de l'agent, demande dès qu'elle appelle
-un programme qui joint le réseau (`curl`, `wget`, `ssh`, `nslookup`…) ou une bibliothèque réseau dans
-un script (`urllib`, `requests`…), quelle que soit l'adresse, écrite ou fabriquée.
+un programme qui joint le réseau (`curl`, `wget`, `ssh`, `nslookup`…), ouvre `/dev/tcp`, ou appelle
+une bibliothèque réseau dans un script (`urllib`, `requests`…), quelle que soit l'adresse, écrite ou
+fabriquée. Le programme est cherché sur chaque ligne de la commande, tel qu'il est écrit et sans
+guillemets ni barres obliques inverses : `c''url` et `c\url` se lisent `curl`.
 
 Un site est déjà ouvert quand une lecture précédente l'a réellement lu : le poste en a lu une page,
-un lien suivi y a mené, ou un connecteur a répondu pour cette adresse. Une fois la lecture autorisée
+un lien suivi y a mené, ou un connecteur a répondu pour une adresse qui lui était donnée sous un
+argument qui tient une adresse. Le lien cité dans le texte d'un courriel envoyé n'ouvre pas son site :
+l'envoi ne l'a pas lu. Une fois la lecture autorisée
 et faite, le site compte comme ouvert, et la suite de la lecture sur ce site ne redemande pas. Les
 mots d'un message n'ouvrent jamais un site, même ceux de l'agent : un message de l'agent peut
 recopier un texte écrit par un modèle (sa réponse à une question du collègue IA, une tâche issue
@@ -144,16 +154,20 @@ registre garde la raison. Une lecture refusée redemande si le collègue IA la r
 modification refusée attend le message suivant de l'agent, comme toute modification refusée.
 
 **La navigation du poste.** Le navigateur envoie au poste la navigation que le collègue IA demande,
-avec la conversation de l'appel. Le serveur y applique la règle ; quand elle demande, ou quand la
-conversation manque, la navigation repasse par la route des validations, qui ouvre la carte.
+avec la conversation de l'appel : l'écran d'un collègue IA et celui d'un canal suivent leur
+conversation pour cela. Le serveur y applique la règle ; quand elle demande, ou quand la conversation
+manque, la navigation n'a pas lieu et repasse par la route des validations, qui ouvre la carte.
 
 **Ce qu'elle laisse passer.**
 
 - Des données glissées dans le chemin de l'adresse d'un site déjà ouvert, dans une chaîne de requête
   de 64 caractères au plus, ou dans le corps d'une requête vers un site déjà ouvert.
-- Une commande qui joint le réseau sans programme ni bibliothèque reconnus (un programme copié sur le
-  poste, un langage dont la bibliothèque n'est pas dans la liste) : la politique réseau du poste
-  doit la retenir (`allowlist_only`, constat 6 de la
+- Une redirection depuis un site déjà ouvert : son adresse de redirection, avec une chaîne de requête
+  courte, mène ailleurs sans demander.
+- Une commande qui joint le réseau sans programme ni bibliothèque reconnus : un nom déguisé
+  (`/usr/bin/cur?`, `$(printf …)`), un programme copié sur le poste, un programme hors de la liste
+  (`git` vers un serveur SSH, un gestionnaire de paquets), un langage dont la bibliothèque n'est pas
+  dans la liste. La politique réseau du poste doit la retenir (`allowlist_only`, constat 6 de la
   [revue de l'amont](securite/constats-amont-v1.0.3.md)).
 - Un texte saisi dans le formulaire d'une page déjà ouverte.
 - La mémoire personnelle, qui n'est pas comptée comme contenu tiers.

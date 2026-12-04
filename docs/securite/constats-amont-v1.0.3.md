@@ -126,11 +126,12 @@ ou une bibliothèque réseau aussi. Cela couvre la navigation du poste (y compri
 navigateur envoie tout droit), les liens suivis, les outils d'application quels que soient leur nom et
 leur effet déclaré, les envois qui portent un lien, les commandes du poste et de l'ordinateur de la
 personne, les sous-agents, les travaux transmis par un autre collègue IA et les tours de groupe qui
-citent les autres participants. Les mots d'un message n'ouvrent aucun site. Tests : `server/tests/outside-content-web-read.test.ts`. Mutants :
-`server/scripts/mutants-lecture-web.ts`. Vérifié dans le code de la branche le 2026-12-04. Reste
-ouvert : des données dans le chemin, dans une requête courte ou dans le corps d'une requête vers un
-site déjà ouvert ; une commande qui joint le réseau sans programme reconnu (politique réseau,
-constat 6) ; la saisie dans un formulaire de page ; la mémoire personnelle, un fichier joint par la
+citent les autres participants. Les mots d'un message n'ouvrent aucun site. Tests :
+`server/tests/outside-content-web-read.test.ts`. Mutants : `server/scripts/mutants-lecture-web.ts`.
+Vérifié dans le code de la branche le 2026-12-04. Reste ouvert : des données dans le chemin, dans une
+requête courte ou dans le corps d'une requête vers un site déjà ouvert ; une redirection depuis un
+site déjà ouvert ; une commande qui joint le réseau sans programme reconnu, nom déguisé ou programme
+hors de la liste (politique réseau, constat 6) ; la saisie dans un formulaire de page ; la mémoire personnelle, un fichier joint par la
 personne et les lectures sur son ordinateur, non comptés comme contenu tiers ; un appel d'outil sans
 sa conversation ; le banc d'essais d'injection.
 

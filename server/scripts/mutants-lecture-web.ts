@@ -58,11 +58,11 @@ const READ_SO_FAR =
 const NOTICE_OR_INHERITED =
   "        carriesUntrustedNotice(text) ||\n        text.includes(OUTSIDE_CONTENT_INHERITED) ||\n        text.includes(GROUP_TRANSCRIPT)\n      );";
 const CONNECTOR_READ =
-  "  return isConnectorAnswer(call.result) ? urlsIn(call.args) : [];";
+  "  return isConnectorAnswer(call.result) ? urlsIn(call.args, true) : [];";
 const CONNECTOR_ARGS =
   "  if (OWN_TOOLS.test(candidate.toolRef)) return [];\n  return urlsIn(candidate.args);";
 const COMMANDS =
-  '  if (COMMAND_TOOLS.has(candidate.toolRef)) {\n    const written = urlsIn(candidate.args);\n    return JSON.stringify(candidate.args ?? "").match(NETWORK_PROGRAM)\n      ? [...written, NETWORK_COMMAND]\n      : written;\n  }\n';
+  "  if (COMMAND_TOOLS.has(candidate.toolRef)) {\n    const written = urlsIn(candidate.args);\n    return textsIn(candidate.args).some(callsTheNetwork)\n      ? [...written, NETWORK_COMMAND]\n      : written;\n  }\n";
 const INHERITS =
   "            parentContext === undefined || hasReadOutsideContent(parentContext);";
 
@@ -228,16 +228,22 @@ const MUTANTS: Mutant[] = [
     to: "    return [];",
   },
   {
-    name: "un connecteur refusé ou sans réponse ouvre le site",
+    name: "un appel de connecteur refusé ou en échec ouvre le site",
     file: RULE,
     from: CONNECTOR_READ,
-    to: "  return urlsIn(call.args);",
+    to: "  return urlsIn(call.args, true);",
   },
   {
     name: "une réponse de connecteur est reconnue à la phrase de l'enveloppe, où qu'elle soit",
     file: RULE,
     from: CONNECTOR_READ,
-    to: "  return carriesUntrustedNotice(call.result) ? urlsIn(call.args) : [];",
+    to: "  return carriesUntrustedNotice(call.result) ? urlsIn(call.args, true) : [];",
+  },
+  {
+    name: "un lien cité dans le texte d'un envoi ouvre son site",
+    file: RULE,
+    from: CONNECTOR_READ,
+    to: "  return isConnectorAnswer(call.result) ? urlsIn(call.args) : [];",
   },
   {
     name: "un connecteur qui a répondu n'ouvre pas le site",
@@ -256,7 +262,7 @@ const MUTANTS: Mutant[] = [
     name: "une navigation est jugée sur ses arguments plutôt que sur l'adresse ouverte",
     file: RULE,
     from: '  if (candidate.toolRef === "computer_navigate") {\n    const page',
-    to: '  if (candidate.toolRef === "computer_navigate") return urlsIn(candidate.args);\n  {\n    const page',
+    to: '  if (candidate.toolRef === "computer_navigate") return urlsIn(candidate.args);\n  if (false) {\n    const page',
   },
   {
     name: "les commandes ne sont pas lues",
@@ -285,14 +291,32 @@ const MUTANTS: Mutant[] = [
   {
     name: "un programme réseau appelé par son chemin n'est pas reconnu",
     file: RULE,
-    from: String.raw`$'"/\\=])(?:curl`,
-    to: "$'\"=])(?:curl",
+    from: String.raw`$'"/\\=<>])(?:curl`,
+    to: "$'\"=<>])(?:curl",
   },
   {
     name: "une bibliothèque réseau dans un script n'est pas reconnue",
     file: RULE,
-    from: String.raw`)|urllib|requests\.|httpx|aiohttp|http\.client|socket\.|fetch\(|xmlhttprequest|net::http|lwp::|webclient|httpclient|node-fetch|axios/i;`,
-    to: ")/i;",
+    from: String.raw`|urllib|requests\.|httpx|aiohttp|http\.client|socket\.|fetch\(|xmlhttprequest|net::http|lwp::|webclient|httpclient|node-fetch|axios/i;`,
+    to: "/i;",
+  },
+  {
+    name: "/dev/tcp n'est pas reconnu",
+    file: RULE,
+    from: String.raw`|\/dev\/(?:tcp|udp)\/|`,
+    to: "|",
+  },
+  {
+    name: "les programmes sont cherchés dans le JSON des arguments, où un retour à la ligne devient « \\n »",
+    file: RULE,
+    from: "    return textsIn(candidate.args).some(callsTheNetwork)",
+    to: '    return [JSON.stringify(candidate.args ?? "")].some(callsTheNetwork)',
+  },
+  {
+    name: "des guillemets vides ou une barre oblique inverse cachent le programme",
+    file: RULE,
+    from: String.raw`    NETWORK_PROGRAM.test(command.replace(/['"\\]/g, ""))`,
+    to: "    false",
   },
   {
     name: "les arguments d'un connecteur ne sont pas lus",
@@ -327,8 +351,14 @@ const MUTANTS: Mutant[] = [
   {
     name: "une adresse sans https:// sous un argument d'adresse n'est pas lue",
     file: RULE,
-    from: "      if (keyed && written.length === 0 && LOOKS_LIKE_HOST.test(value))",
+    from: "      if (keyed && !/^https?:/i.test(value) && LOOKS_LIKE_HOST.test(value))",
     to: "      if (false)",
+  },
+  {
+    name: "une adresse sans https:// n'est lue que si elle n'a aucun blanc",
+    file: RULE,
+    from: String.raw`(?::\d{1,5})?(?=$|[/?#\s])/iu;`,
+    to: String.raw`(?::\d{1,5})?(?:[/?#]\S*)?$/iu;`,
   },
   {
     name: "un argument d'adresse est reconnu à n'importe lequel de ses mots",
@@ -358,14 +388,32 @@ const MUTANTS: Mutant[] = [
   {
     name: "une parenthèse coupe l'adresse",
     file: RULE,
-    from: String.raw`  for (const token of text.split(/[ \t\n\r\f\v]+/))`,
-    to: String.raw`  for (const token of text.split(/[ \t\n\r\f\v)]+/))`,
+    from: String.raw`  for (const word of text.split(/[ \t\n\r\f\v]+/)) {`,
+    to: String.raw`  for (const word of text.split(/[ \t\n\r\f\v)]+/)) {`,
   },
   {
-    name: "une tabulation coupe l'hôte",
+    name: "une adresse donnée en entier n'est lue en entier que si elle contient une tabulation",
     file: RULE,
-    from: String.raw`  if (/^https?:/i.test(whole) && /[\t\n\r]/.test(whole) && URL.canParse(whole))`,
-    to: "  if (false)",
+    from: "  if (/^https?:/i.test(whole)) found.push(readAddress(whole));",
+    to: String.raw`  if (/^https?:/i.test(whole) && /[\t\n\r]/.test(text)) found.push(readAddress(whole));`,
+  },
+  {
+    name: "les tabulations et retours à la ligne ne sont pas retirés avant de lire",
+    file: RULE,
+    from: String.raw`  return text.slice(start, end).replace(/[\t\n\r]/g, "");`,
+    to: "  return text.slice(start, end);",
+  },
+  {
+    name: "la ponctuation finale est retirée par une expression, au coût quadratique",
+    file: RULE,
+    from: "  let end = text.length;\n  while (end > 0 && TRAILING.has(text.charAt(end - 1))) end -= 1;\n  return text.slice(0, end);",
+    to: String.raw`  return text.replace(/[.,;:!?'")\]}>]+$/, "");`,
+  },
+  {
+    name: "un long mot qui contient https: est lu, à chaque https:",
+    file: RULE,
+    from: "    if (word.length > MAX_WORD && /https?:/i.test(word)) {",
+    to: "    if (false) {",
   },
   {
     name: "une adresse écrite sans « // » n'est pas lue",
@@ -376,7 +424,7 @@ const MUTANTS: Mutant[] = [
   {
     name: "« https: » dans une phrase est pris pour une adresse",
     file: RULE,
-    from: '      if (!written.slice(match[0].length).replace(TRAILING, "")) continue;\n',
+    from: "      if (!withoutTrailing(written.slice(match[0].length))) continue;\n",
     to: "",
   },
   // La décision sur une adresse.

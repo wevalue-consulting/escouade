@@ -40,16 +40,22 @@ import {
  *   (connecteur, outil MCP de lecture d'adresse, transfert à un autre collègue IA) dont les arguments
  *   en portent une, quels que soient son nom et son effet déclaré. Une commande (`computer_run_command`
  *   ou `host/run_command`) est soumise dès qu'elle appelle un programme qui joint le réseau
- *   ({@link NETWORK_PROGRAM}), quelle que soit l'adresse, écrite ou fabriquée.
+ *   ({@link NETWORK_PROGRAM}), quelle que soit l'adresse, écrite ou fabriquée, et sur quelque ligne
+ *   de la commande qu'il soit.
  * - LA CARTE DEMANDE quand l'adresse va vers un hôte pas encore ouvert dans la conversation, ou porte
  *   une longue chaîne de requête ({@link LONG_QUERY}), ou ne se lit pas sans ambiguïté. Un hôte est
  *   ouvert quand une lecture précédente l'a réellement lu : une page rapportée par le poste, un lien
- *   suivi, la réponse d'un connecteur. Les mots d'un message ne rendent jamais un hôte ouvert, même
- *   ceux de la personne : un message « de la personne » peut recopier un texte écrit par un modèle
- *   (réponse à une question, transcription d'un groupe, tâche issue d'une proposition).
+ *   suivi, l'adresse qu'un connecteur a lue et qui lui était donnée sous un nom d'adresse
+ *   ({@link ADDRESS_WORDS}). Le lien cité dans le texte d'un courriel envoyé n'ouvre pas son site. Les
+ *   mots d'un message ne rendent jamais un hôte ouvert, même ceux de la personne : un message « de la
+ *   personne » peut recopier un texte écrit par un modèle (réponse à une question, transcription d'un
+ *   groupe, tâche issue d'une proposition).
  * - L'ADRESSE EST LUE COMME UN ANALYSEUR LA LIRAIT (`new URL`), et soumise quand deux analyseurs
  *   pourraient ne pas s'accorder sur l'hôte : identifiants, barre oblique inverse, guillemet ou blanc
- *   dans la partie hôte.
+ *   dans la partie hôte. Une valeur qui commence par `http:` ou `https:` est lue en entier, sans ses
+ *   tabulations ni ses retours à la ligne, comme un outil qui la reçoit la lirait ; chaque `https:`
+ *   d'un texte est lu aussi. Une valeur sans schéma rangée sous un nom d'adresse est lue depuis son
+ *   hôte, blancs compris.
  *
  * Comme l'invitation Microsoft 365 (`always-ask.ts`), la carte est fermée : « Autoriser une fois » et
  * « Refuser » seulement. Aucune autorisation ne la contourne, ni règle personnelle ou d'équipe, ni
@@ -95,16 +101,26 @@ const COMMAND_TOOLS = new Set(["computer_run_command", "host/run_command"]);
 /**
  * Un programme qui joint le réseau, ou une bibliothèque qui le fait depuis un script. Une commande qui
  * en appelle un peut emporter ce qu'elle veut, où elle veut, sans écrire d'adresse lisible : elle est
- * soumise entière. Ce qui joint le réseau autrement relève de la politique réseau du poste.
+ * soumise entière. Cherché dans chaque texte des arguments, tel quel et sans guillemets ni barres
+ * obliques inverses (`c''url` et `c\url` se lisent `curl` pour un shell). Un nom déguisé autrement
+ * (`/usr/bin/cur?`, `$(printf …)`, un programme copié) n'est pas reconnu : ce qui joint le réseau
+ * ainsi relève de la politique réseau du poste.
  */
 const NETWORK_PROGRAM =
-  /(?:(?:^|[\s;&|(){}`$'"/\\=])(?:curl|wget|nc|ncat|netcat|telnet|ssh|scp|sftp|ftp|tftp|rsync|socat|openssl|dig|nslookup|host|ping|http|https|httpie|xh|aria2c|lynx|w3m|elinks|websocat|invoke-webrequest|iwr|invoke-restmethod|irm|start-bitstransfer|certutil|bitsadmin)(?:\.exe)?(?=$|[\s;&|(){}`$'"=]))|urllib|requests\.|httpx|aiohttp|http\.client|socket\.|fetch\(|xmlhttprequest|net::http|lwp::|webclient|httpclient|node-fetch|axios/i;
+  /(?:(?:^|[\s;&|(){}`$'"/\\=<>])(?:curl|wget|nc|ncat|netcat|telnet|ssh|scp|sftp|ftp|tftp|rsync|socat|openssl|dig|nslookup|host|ping|http|https|httpie|xh|aria2c|lynx|w3m|elinks|websocat|invoke-webrequest|iwr|invoke-restmethod|irm|start-bitstransfer|certutil|bitsadmin)(?:\.exe)?(?=$|[\s;&|(){}`$'"=<>]))|\/dev\/(?:tcp|udp)\/|urllib|requests\.|httpx|aiohttp|http\.client|socket\.|fetch\(|xmlhttprequest|net::http|lwp::|webclient|httpclient|node-fetch|axios/i;
 
 /** Le début d'une adresse dans un texte, avec ou sans `//` : un analyseur lit aussi `https:/x` et `https:x`. */
 const SCHEME = /https?:/gi;
 
 /** Ce qui termine une phrase plutôt qu'une adresse : retiré de la fin avant de lire l'adresse. */
-const TRAILING = /[.,;:!?'")\]}>]+$/;
+const TRAILING = new Set(".,;:!?'\")]}>");
+
+/**
+ * Au-delà de cette longueur, un mot d'un texte libre qui contient `http:` ou `https:` n'est pas lu :
+ * l'action est soumise. Le lire coûterait trop cher (une lecture par `https:` qu'il contient), et une
+ * adresse de cette taille porte de toute façon des données.
+ */
+const MAX_WORD = 8_192;
 
 /**
  * La partie hôte d'une adresse, quand tout analyseur la lit de même : lettres, chiffres, point, tiret,
@@ -115,8 +131,8 @@ const PLAIN_AUTHORITY = /^[\p{L}\p{N}.\-:[\]]+$/u;
 
 /**
  * Le dernier mot d'un nom d'argument qui dit qu'il tient une adresse, même écrite sans `https://` :
- * `url`, `pageUrl`, `link`, `page`… Le dernier mot seulement : `page_title` ou `pageToken` n'en
- * tiennent pas.
+ * `url`, `pageUrl`, `link`, `page`, `webhook`… Le dernier mot seulement : `page_title` ou `pageToken`
+ * n'en tiennent pas.
  */
 const ADDRESS_WORDS = new Set([
   "url",
@@ -134,15 +150,26 @@ const ADDRESS_WORDS = new Set([
   "address",
   "endpoint",
   "host",
+  "hosts",
   "hostname",
+  "server",
+  "servers",
   "src",
   "location",
   "origin",
+  "target",
+  "webhook",
+  "callback",
+  "ip",
 ]);
 
-/** Une valeur qui se lit comme un hôte, avec ou sans chemin : « outil.exemple.net/?t=… », « 203.0.113.5 ». */
+/**
+ * Une valeur qui commence par un hôte, avec ou sans chemin ni blanc après : « outil.exemple.net/?t=… »,
+ * « 203.0.113.5 », « outil.exemple.net/?t=Le directeur annonce… ». Un outil qui complète le schéma
+ * l'ouvrira.
+ */
 const LOOKS_LIKE_HOST =
-  /^(?:\/\/)?(?:(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,63}|\d{1,3}(?:\.\d{1,3}){3}|localhost|\[[0-9a-f:.]+\])(?::\d{1,5})?(?:[/?#]\S*)?$/iu;
+  /^(?:\/\/)?(?:(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,63}|\d{1,3}(?:\.\d{1,3}){3}|localhost|\[[0-9a-f:.]+\])(?::\d{1,5})?(?=$|[/?#\s])/iu;
 
 /** Au-delà, les arguments ne sont pas lus jusqu'au bout : l'action est soumise plutôt que permise. */
 const MAX_NODES = 20_000;
@@ -232,14 +259,14 @@ function isAddressKey(key: string): boolean {
  * qu'elle ne se lit pas. `written` commence par `http:` ou `https:`.
  */
 function readAddress(written: string): string {
-  const trimmed = written.replace(TRAILING, "");
+  const trimmed = withoutTrailing(written);
   const scheme = /^https?:/i.exec(trimmed)?.[0] ?? "";
-  const authority = (
+  const authority = withoutTrailing(
     trimmed
       .slice(scheme.length)
       .replace(/^[/\\]+/, "")
-      .split(/[/?#]/, 1)[0] ?? ""
-  ).replace(TRAILING, "");
+      .split(/[/?#]/, 1)[0] ?? "",
+  );
   if (!PLAIN_AUTHORITY.test(authority)) return UNREAD;
   try {
     const url = new URL(trimmed);
@@ -251,41 +278,57 @@ function readAddress(written: string): string {
   }
 }
 
-/** Ce qu'un analyseur d'adresses retire au début et à la fin : caractères de contrôle et espaces. */
-function trimmedLikeAParser(text: string): string {
+/** Le texte sans la ponctuation qui termine une phrase. Une boucle : une expression serait quadratique. */
+function withoutTrailing(text: string): string {
+  let end = text.length;
+  while (end > 0 && TRAILING.has(text.charAt(end - 1))) end -= 1;
+  return text.slice(0, end);
+}
+
+/**
+ * Une valeur telle qu'un analyseur d'adresses la lit : sans caractères de contrôle ni espaces aux
+ * bords, et sans tabulation ni retour à la ligne nulle part (« ht\ttps:// » se lit « https:// »).
+ */
+function asAParserReadsIt(text: string): string {
   let start = 0;
   let end = text.length;
   while (start < end && text.charCodeAt(start) <= 0x20) start += 1;
   while (end > start && text.charCodeAt(end - 1) <= 0x20) end -= 1;
-  return text.slice(start, end);
+  return text.slice(start, end).replace(/[\t\n\r]/g, "");
 }
 
-/** Les adresses écrites dans un texte : chaque `http:` ou `https:`, jusqu'au blanc qui suit. */
+/** Les adresses écrites dans un texte : la valeur entière, et chaque `http:` ou `https:` jusqu'au blanc qui suit. */
 function addressesInText(text: string): string[] {
   const found: string[] = [];
   /*
-   * La valeur entière, comme un outil qui la reçoit la lirait : un analyseur retire les tabulations et
-   * les retours à la ligne, qui ne coupent donc pas l'adresse (« https://site.vu\t.attaquant.net »).
-   * Seulement si elle se lit comme une adresse : sinon aucun outil ne l'ouvrira.
+   * La valeur entière, comme un outil qui la reçoit la lirait. Un blanc dans la partie hôte ne coupe
+   * pas l'adresse pour un analyseur (« https://site.vu @attaquant.net » va chez l'attaquant) : lue
+   * entière, elle est soumise. Le prix : un texte qui commence par un site suivi de mots demande aussi.
    */
-  const whole = trimmedLikeAParser(text);
-  if (/^https?:/i.test(whole) && /[\t\n\r]/.test(whole) && URL.canParse(whole))
-    found.push(readAddress(whole.replace(/[\t\n\r]/g, "")));
-  for (const token of text.split(/[ \t\n\r\f\v]+/))
-    for (const match of token.matchAll(SCHEME)) {
-      const written = token.slice(match.index);
+  const whole = asAParserReadsIt(text);
+  if (/^https?:/i.test(whole)) found.push(readAddress(whole));
+  for (const word of text.split(/[ \t\n\r\f\v]+/)) {
+    if (word.length > MAX_WORD && /https?:/i.test(word)) {
+      found.push(UNREAD);
+      continue;
+    }
+    for (const match of word.matchAll(SCHEME)) {
+      const written = word.slice(match.index);
       // « https: » seul, dans une phrase, n'est pas une adresse.
-      if (!written.slice(match[0].length).replace(TRAILING, "")) continue;
+      if (!withoutTrailing(written.slice(match[0].length))) continue;
       found.push(readAddress(written));
     }
+  }
   return found;
 }
 
 /**
  * Les adresses écrites dans une valeur : en entier partout, et sans `https://` sous un nom d'adresse.
- * Une chaîne qui contient du JSON est lue aussi comme du JSON.
+ * Une chaîne qui contient du JSON est lue aussi comme du JSON. Avec `onlyNamed`, seulement celles
+ * rangées sous un nom d'adresse : ce qu'une action a lu, et non le lien cité dans un texte qu'elle
+ * envoie.
  */
-function urlsIn(value: unknown): string[] {
+function urlsIn(value: unknown, onlyNamed = false): string[] {
   const found: string[] = [];
   let nodes = 0;
   const walk = (entry: unknown, keyed: boolean, depth: number) => {
@@ -295,10 +338,9 @@ function urlsIn(value: unknown): string[] {
       return;
     }
     if (typeof entry === "string") {
-      const written = addressesInText(entry);
-      found.push(...written);
-      const value = entry.trim();
-      if (keyed && written.length === 0 && LOOKS_LIKE_HOST.test(value))
+      const value = asAParserReadsIt(entry);
+      if (keyed || !onlyNamed) found.push(...addressesInText(entry));
+      if (keyed && !/^https?:/i.test(value) && LOOKS_LIKE_HOST.test(value))
         found.push(readAddress(`https://${value.replace(/^\/\//, "")}`));
       if (/^[[{]/.test(value)) {
         let parsed: unknown;
@@ -321,6 +363,31 @@ function urlsIn(value: unknown): string[] {
   };
   walk(value, false, 0);
   return found;
+}
+
+/** Les textes d'une valeur, à toute profondeur, dans la limite de lecture d'{@link urlsIn}. */
+function textsIn(value: unknown): string[] {
+  const found: string[] = [];
+  let nodes = 0;
+  const walk = (entry: unknown, depth: number) => {
+    nodes += 1;
+    if (nodes > MAX_NODES || depth > MAX_DEPTH) return;
+    if (typeof entry === "string") found.push(entry);
+    else if (Array.isArray(entry))
+      for (const item of entry) walk(item, depth + 1);
+    else if (entry !== null && typeof entry === "object")
+      for (const item of Object.values(entry)) walk(item, depth + 1);
+  };
+  walk(value, 0);
+  return found;
+}
+
+/** Un texte de commande qui appelle un programme ou une bibliothèque réseau ({@link NETWORK_PROGRAM}). */
+function callsTheNetwork(command: string): boolean {
+  return (
+    NETWORK_PROGRAM.test(command) ||
+    NETWORK_PROGRAM.test(command.replace(/['"\\]/g, ""))
+  );
 }
 
 /** L'hôte d'une adresse lue, tel qu'on le compare : minuscules, sans `www.` ni point final. */
@@ -394,8 +461,12 @@ function addressesRead(call: {
   }
   if (call.name.startsWith("computer_") || call.name === SUBAGENT_TOOL)
     return [];
-  // Un connecteur : seule sa propre réponse enveloppée dit que l'appel est parti.
-  return isConnectorAnswer(call.result) ? urlsIn(call.args) : [];
+  /*
+   * Un connecteur : seule sa propre réponse enveloppée dit que l'appel est parti. Seules les adresses
+   * rangées sous un nom d'adresse (`url`, `link`…) sont des sites qu'il a lus : le lien cité dans le
+   * corps d'un courriel envoyé n'ouvre pas son site.
+   */
+  return isConnectorAnswer(call.result) ? urlsIn(call.args, true) : [];
 }
 
 /**
@@ -433,7 +504,7 @@ export function addressesOf(candidate: ApprovalCandidate): string[] {
   }
   if (COMMAND_TOOLS.has(candidate.toolRef)) {
     const written = urlsIn(candidate.args);
-    return JSON.stringify(candidate.args ?? "").match(NETWORK_PROGRAM)
+    return textsIn(candidate.args).some(callsTheNetwork)
       ? [...written, NETWORK_COMMAND]
       : written;
   }

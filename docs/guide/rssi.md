@@ -107,7 +107,8 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   transmis, et un collègue IA d'un groupe qui lit ce qu'ont écrit les autres. Les mots d'un message
   n'ouvrent aucun site. **Reste ouvert** : des données glissées dans
   le chemin, dans une requête courte ou dans le corps d'une requête vers un site déjà ouvert ; une
-  commande qui joint le réseau sans programme reconnu, que seule la politique réseau du poste en
+  redirection depuis un site déjà ouvert ; une commande qui joint le réseau sans programme reconnu
+  (nom déguisé, programme hors de la liste), que seule la politique réseau du poste en
   `allowlist_only` retient ; la saisie dans un formulaire de page ; la mémoire personnelle, un fichier
   joint par la personne et les lectures sur son ordinateur, non comptés comme contenu tiers ; un appel
   d'outil qui arrive sans sa conversation (collègue IA externe). Détail :

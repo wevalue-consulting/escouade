@@ -2,7 +2,33 @@ import "./english-locale.fixture-setup";
 import { mock } from "bun:test";
 import { useState } from "react";
 
+type Subscriber = {
+  onRunInitialized?: (params: {
+    input: Record<string, unknown>;
+    messages: { role: string }[];
+  }) => unknown;
+};
+
+/** The Bot's shared agent, as `useAgent` hands it to the screen. The approval observer subscribes to it. */
+export const botChatAgent = {
+  threadId: "thread-bot",
+  messages: [] as { role: string }[],
+  state: {},
+  subscribers: [] as Subscriber[],
+  subscribe(subscriber: Subscriber) {
+    this.subscribers.push(subscriber);
+    return {
+      unsubscribe: () => {
+        this.subscribers = this.subscribers.filter(
+          (other) => other !== subscriber,
+        );
+      },
+    };
+  },
+};
+
 mock.module("@copilotkit/react-core/v2", () => ({
+  useAgent: () => ({ agent: botChatAgent }),
   CopilotChat: ({
     agentId,
     threadId,

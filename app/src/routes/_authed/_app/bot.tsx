@@ -1,7 +1,8 @@
-import { CopilotChat } from "@copilotkit/react-core/v2";
+import { CopilotChat, useAgent } from "@copilotkit/react-core/v2";
 import { IconPlus } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
 import { TelemetryAssistantMessage } from "@/components/channels/telemetry-assistant-message";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
@@ -18,6 +19,7 @@ import {
 import { tryClient } from "@/lib/client";
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import { useActiveBot } from "@/lib/copilot/active-bot";
+import { observeApprovalAgent } from "@/lib/copilot/approval-context";
 import { useBotActivity } from "@/lib/copilot/bot-activity";
 import { useBotThread } from "@/lib/copilot/bot-thread";
 import { chatLabels } from "@/lib/copilot/chat-labels";
@@ -163,6 +165,14 @@ function RouteComponent() {
 function BotChat({ agentId, name }: { agentId: string; name: string }) {
   // Tool calls here act on this Bot's own computer.
   useActiveBot(agentId);
+  /*
+   * The Bot's runs are observed for the approval gate, as a channel's are (`channel-chat.tsx`). A
+   * navigation the Bot asks for carries its conversation, which the server reads for outside content
+   * read before it, and refuses without (`approvals/outside-content.ts`); a step a rule asks about
+   * is sent to the gate with it. `useAgent` returns the shared instance the chat below binds to.
+   */
+  const { agent } = useAgent({ agentId });
+  useEffect(() => observeApprovalAgent(agent), [agent]);
   /*
    * Minted by this deployment rather than by the chat. `history` reports whether Intelligence
    * still recognised the thread this browser remembered from a previous visit; when it did not,
