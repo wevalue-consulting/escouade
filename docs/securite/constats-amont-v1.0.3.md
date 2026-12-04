@@ -28,7 +28,7 @@ Les liens de code pointent vers le tag `v1.0.3`, lu le 2026-12-04.
 |---|---|---|---|---|
 | 1 | Un membre partage avec tous un collègue IA dont l'agent est sur son propre serveur | Haute | 1. Séparation | Corrigé par #57 (issue #42) |
 | 2 | Le retour de connexion OAuth (Notion, Google Drive) n'est pas lié au navigateur qui l'a commencé | Haute | 2. OAuth | Corrigé par #27 |
-| 3 | Une injection dans un mail ou une page peut faire sortir des données par une lecture web, sans carte | Haute | 3. Validation | Ouvert, issue #48 |
+| 3 | Une injection dans un mail ou une page peut faire sortir des données par une lecture web, sans carte | Haute | 3. Validation | Corrigé en partie, issue #48 |
 | 4 | Jetons du poste et du superviseur publiés par défaut dans `docker-compose.yml` et `start.sh` | Moyenne | 5. Déploiement | Ouvert |
 | 5 | Le jeton du poste reste dans l'environnement du processus, lisible par une commande | Moyenne | 3. Validation | Ouvert |
 | 6 | Réseau du poste ouvert par défaut : réseau interne et services voisins joignables | Moyenne | 2. SSRF | Ouvert |
@@ -117,6 +117,17 @@ les modèles visés n'ont pas été testés contre ce cas (À vérifier).
   la recherche passe par SearXNG (recherche, pas lecture d'une adresse au choix).
 - Politique réseau du poste en `allowlist_only` pour les collègues IA qui lisent le mail (voir 6).
 - Un banc d'essais d'injection par collègue IA (mail et page qui demandent d'agir pour un tiers).
+
+**Dans Escouade.** Corrigé en partie par l'issue #48 (`server/src/approvals/outside-content.ts`) :
+après un contenu tiers, une lecture web vers un site pas encore ouvert dans la conversation, ou dont
+l'adresse porte plus de 64 caractères de requête, de fragment et d'identifiants, demande une carte
+fermée aux réponses permanentes. Cela couvre la navigation du poste, les liens suivis, les outils
+d'application qui lisent une adresse, `curl` écrit en clair, les sous-agents et les travaux transmis
+par un autre collègue IA. Tests : `server/tests/outside-content-web-read.test.ts`. Mutants :
+`server/scripts/mutants-lecture-web.ts`. Vérifié dans le code de la branche le 2026-12-04. Reste
+ouvert : des données dans le chemin, ou dans une requête courte, vers un site déjà ouvert ; une adresse
+construite par une commande (politique réseau, constat 6) ; la saisie dans un formulaire de page ; la
+mémoire personnelle, non comptée comme contenu tiers ; le banc d'essais d'injection.
 
 ## 4. Jetons publiés par défaut — Moyenne
 

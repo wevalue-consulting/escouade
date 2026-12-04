@@ -1,6 +1,8 @@
 import type { Message } from "@ag-ui/client";
 import { z } from "zod";
+import type { AuditInitiator } from "../audit";
 import { alwaysAsks } from "./always-ask";
+import { outsideContentAsks } from "./outside-content";
 import type {
   ActionKind,
   ActionKindPolicy,
@@ -947,6 +949,8 @@ export function closedKind(
 export async function decideAction(input: {
   candidate: ApprovalCandidate;
   messages?: readonly Message[];
+  /** Qui a lancé le run : un travail transmis par un autre collègue IA compte comme contenu tiers. */
+  initiator?: AuditInitiator;
   team: readonly ApprovalTeamRule[];
   personal: readonly ApprovalRule[];
   /** This person's "Allow for this conversation" answers in the conversation the action is in. */
@@ -1016,6 +1020,16 @@ export async function decideAction(input: {
       : undefined;
     return closed?.behaviour === "hand_off" ? closed : always;
   }
+  /*
+   * Une lecture web qui suit un contenu tiers : à la même place, pour la même raison. Elle ignore
+   * l'effet déclaré, car ouvrir une page est une lecture. Voir `outside-content.ts`.
+   */
+  const outside = outsideContentAsks({
+    candidate,
+    messages: input.messages,
+    initiator: input.initiator,
+  });
+  if (outside) return outside;
   const review =
     (input.autoReview && reviewable(candidate)) ||
     matched?.rule.behaviour === "pre_approved"

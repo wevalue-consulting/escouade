@@ -33,6 +33,10 @@ import type { GrantedTool, ToolExecution } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { createTurnRunner } from "@openbot/toolkit/run-turn";
 import { z } from "zod";
+import {
+  hasReadOutsideContent,
+  OUTSIDE_CONTENT_INHERITED,
+} from "../approvals/outside-content";
 import { currentApprovalContext } from "../approvals/types";
 import type { AuditInitiator } from "../audit";
 import type { ProductSurface } from "../telemetry/product";
@@ -80,10 +84,13 @@ type TurnOptions = Parameters<typeof createTurnRunner>[0];
  * Written for the model. It is a user message rather than a prompt, so the Bot's own prompt, role
  * and standing instructions are exactly what they are in the conversation.
  */
-function framed(task: string, answer: string): string {
+function framed(task: string, answer: string, inherited: boolean): string {
   return [
     "You are a subagent: you were given one part of a larger piece of work, to do on your own. Nobody is watching this run and you cannot ask the person anything. Do the work with your tools, then reply with the answer asked for and nothing else.",
     "If an action needs the person's approval, it is handed back to the main conversation; do not look for another way to do it.",
+    // Écrite par le serveur, jamais par un modèle : la règle des lectures web la retrouve dans la
+    // conversation du sous-agent (approvals/outside-content.ts).
+    ...(inherited ? [OUTSIDE_CONTENT_INHERITED] : []),
     `Task: ${task}`,
     `Answer wanted: ${answer}`,
   ].join("\n\n");
@@ -166,6 +173,14 @@ export function createSubagents(options: {
             execution?.toolCallId ??
             currentApprovalContext()?.toolCallId ??
             crypto.randomUUID();
+          /*
+           * La conversation qui lance le sous-agent a-t-elle lu un contenu tiers ? Il en hérite : sinon
+           * un collègue IA qui a lu un courriel piégé ferait lire l'adresse par un sous-agent qui, lui,
+           * n'a rien lu. Sans conversation pour le dire, il en hérite aussi.
+           */
+          const parentContext = currentApprovalContext();
+          const inherited =
+            parentContext === undefined || hasReadOutsideContent(parentContext);
           const threadId = await subagentThreadId(parent.threadId, toolCallId);
           const runId = crypto.randomUUID();
           let agent: AbstractAgent | undefined;
@@ -195,7 +210,11 @@ export function createSubagents(options: {
               userMessage: {
                 id: crypto.randomUUID(),
                 role: "user",
-                content: framed(parsed.data.task, parsed.data.answer),
+                content: framed(
+                  parsed.data.task,
+                  parsed.data.answer,
+                  inherited,
+                ),
               },
               initiator: parent.initiator,
               depth: (parent.depth ?? 0) + 1,
