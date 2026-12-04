@@ -40,6 +40,7 @@ import { appConfig } from "@/lib/generated/application-config";
 import { t } from "@/lib/i18n";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
+import { recordingHasDestination } from "@/lib/recorder/destination";
 import { relativeTimeShort } from "@/lib/relative-time";
 import {
   type MessageListEmphasis,
@@ -386,8 +387,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 </SidebarMenuButton>
               </SidebarMenuItem>
             ))}
-          {/* Your own browser, with the Recorder in it. Drawn only where OpenBot can run one for you. */}
-          <BrowserNavItem />
+          {/*
+           * Your own browser, with the Recorder in it. Drawn only where OpenBot can run one for you,
+           * and only while a recording has somewhere to go (lib/recorder/destination.ts).
+           */}
+          {recordingHasDestination() ? <BrowserNavItem /> : null}
           <SidebarMenuItem>
             <DropdownMenu>
               <DropdownMenuTrigger

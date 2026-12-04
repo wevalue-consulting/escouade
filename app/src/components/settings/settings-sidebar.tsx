@@ -31,6 +31,7 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { plural, t } from "@/lib/i18n";
 import { managePaths } from "@/lib/manage-paths";
+import { recordingHasDestination } from "@/lib/recorder/destination";
 import { mayOpenSetup, setupChecklistQueryOptions } from "@/lib/setup/queries";
 
 const appLinkOptions = { to: "/" } satisfies LinkOptions;
@@ -72,7 +73,10 @@ export const SETTINGS_SIDEBAR_ITEMS: SettingsSidebarItem[] = [
     linkOptions: { to: "/settings/approvals" },
   },
   {
-    /* The browsers signed in to the Recorder extension as you; each can be disconnected here. */
+    /*
+     * The browsers signed in to the Recorder extension as you; each can be disconnected here. Shown
+     * only while a recording has somewhere to go (`settingsSidebarItems`, lib/recorder/destination.ts).
+     */
     title: t("Navigateurs", "Browsers"),
     icon: IconBrowser,
     linkOptions: { to: "/settings/browsers" },
@@ -137,10 +141,15 @@ const PERSONAL_SETTINGS_SIDEBAR_ITEMS: SettingsSidebarItem[] = [
 export function settingsSidebarItems(
   edition: "team" | "personal",
 ): SettingsSidebarItem[] {
+  // Escouade : connecter le Recorder sert à enregistrer, et un enregistrement n'a plus de destination.
+  const shown = SETTINGS_SIDEBAR_ITEMS.filter(
+    (item) =>
+      recordingHasDestination() || item.linkOptions.to !== "/settings/browsers",
+  );
   // Passwords is called Saved logins there, as on Connections.
   return edition === "personal"
     ? [
-        ...SETTINGS_SIDEBAR_ITEMS.map((item) =>
+        ...shown.map((item) =>
           item.linkOptions.to === "/settings/passwords"
             ? {
                 ...item,
@@ -150,7 +159,7 @@ export function settingsSidebarItems(
         ),
         ...PERSONAL_SETTINGS_SIDEBAR_ITEMS,
       ]
-    : SETTINGS_SIDEBAR_ITEMS;
+    : shown;
 }
 
 export function SettingsSidebar({

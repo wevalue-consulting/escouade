@@ -4,6 +4,8 @@ import {
   beforeAll,
   beforeEach,
   expect,
+  type Mock,
+  spyOn,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -27,6 +29,7 @@ import { StrictMode } from "react";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerView } from "@/components/computer/computer-view";
 import { Toaster, toast } from "@/components/ui/toast";
+import * as destination from "@/lib/recorder/destination";
 import { queryClient } from "@/query-client";
 import { installChrome } from "./browser-narration.fixture";
 import { settleReactWork } from "./settle-react-work";
@@ -354,7 +357,16 @@ const speechGlobals = globalThis as {
   webkitSpeechRecognition?: unknown;
 };
 
+/*
+ * Escouade : « Enregistrer une tâche » est masqué tant qu'un enregistrement n'a pas de destination
+ * (#9, `lib/recorder/destination.ts`). Ces cas rallument l'entrée pour éprouver le code qui reste,
+ * jusqu'à ce que #32 décide de son sort ; le dernier vérifie qu'elle n'apparaît pas.
+ */
+let hasDestination: Mock<() => boolean>;
+
 beforeEach(() => {
+  hasDestination = spyOn(destination, "recordingHasDestination");
+  hasDestination.mockReturnValue(true);
   queryClient.clear();
   bots += 1;
   botId = `sales-${bots}`;
@@ -395,6 +407,7 @@ beforeEach(() => {
   delete speechGlobals.webkitSpeechRecognition;
 });
 afterEach(() => {
+  hasDestination.mockRestore();
   cleanup();
   global.fetch = originalFetch;
   globalThis.WebSocket = originalSocket;
@@ -499,6 +512,19 @@ test("where the Bots share one computer, the screen says why it cannot record, a
   expect(panel.queryByRole("switch", { name: "Narration" })).toBeNull();
   // The bar is the person's while they hold the wheel, as anywhere else.
   await waitFor(() => expect(address(dialog).readOnly).toBe(false));
+  expect(writes()).toEqual([]);
+});
+
+test("tant qu'un enregistrement n'a pas de destination, l'écran d'un collègue IA n'offre pas « Enregistrer une tâche », et la barre marche", async () => {
+  hasDestination.mockReturnValue(false);
+  control = heldBy(ME);
+  const { dialog } = await openScreen();
+  // La barre est à la personne qui a la main, comme ailleurs.
+  await waitFor(() => expect(address(dialog).readOnly).toBe(false));
+  expect(dialog.queryByRole("region", { name: "Record a task" })).toBeNull();
+  expect(dialog.queryByRole("button", { name: "Record" })).toBeNull();
+  expect(dialog.queryByRole("textbox", { name: "Task name" })).toBeNull();
+  expect(dialog.queryByText(/Learning space/)).toBeNull();
   expect(writes()).toEqual([]);
 });
 

@@ -1,5 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { BrowserPage } from "@/components/browser/browser-page";
+import { recordingHasDestination } from "@/lib/recorder/destination";
 
 /**
  * The person's own browser, with the OpenBot Recorder in it.
@@ -9,5 +10,9 @@ import { BrowserPage } from "@/components/browser/browser-page";
  * can run a browser for the person.
  */
 export const Route = createFileRoute("/_authed/_app/browser")({
+  // Escouade : la page sert à enregistrer, et un enregistrement n'a plus de destination.
+  beforeLoad: () => {
+    if (!recordingHasDestination()) throw redirect({ to: "/" });
+  },
   component: BrowserPage,
 });

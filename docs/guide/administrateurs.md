@@ -8,8 +8,11 @@ Intelligence est retiré du code. Le serveur démarre sans aucune variable `INTE
 CopilotKit, et ignore celles qu'un ancien `.env` contiendrait ; `THREAD_STORE=intelligence` l'empêche
 de démarrer, avec un message qui dit quoi corriger. L'apprentissage automatique (Learning), la
 vérification de licence et la bannière d'aide de CopilotKit sont partis avec lui : l'écran
-**Configuration** des paramètres n'a plus de ligne pour eux. Limite actuelle : un seul réplica du
-serveur (le verrou des conversations est local au processus).
+**Configuration** des paramètres n'a plus de ligne pour eux. Enregistrer une tâche pour l'apprendre
+à un collègue IA envoyait l'enregistrement à Learning : tant qu'il n'a pas d'autre destination,
+l'application masque **Former un collègue IA**, **Paramètres > Navigateurs** (qui sert à connecter
+l'Enregistreur) et **Enregistrer une tâche** sous l'écran d'un collègue IA. Limite actuelle : un
+seul réplica du serveur (le verrou des conversations est local au processus).
 
 Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, PostgreSQL 16 ou plus avec l'extension
 pgvector.
