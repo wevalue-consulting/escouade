@@ -14,9 +14,11 @@ import {
 import { teamBotAccess } from "../team-bots/access";
 import { agentAuthHeaders, authFromConfiguration } from "./auth-header";
 import {
+  endpointForRecord,
   externalBotLaunchRefusal,
   isExternalEndpoint,
   mayRunExternalBot,
+  ownerRoleOf,
 } from "./external-endpoint";
 import { isManagedEndpoint } from "./managed-endpoint";
 import type { AgentActor } from "./profile-types";
@@ -44,8 +46,11 @@ export function createRuntimeAgentLoader(
     agentId: string;
     endpoint: string;
   }) => void,
+  /** `singleUser` : la seule personne est administrateur (voir `ownerRoleOf`). */
+  options: { singleUser?: boolean } = {},
 ) {
   const ownEndpoints = [managedAgent?.endpoint, managedAgent?.alsoRun];
+  const singleUser = options.singleUser === true;
   return async (actor: AgentActor): Promise<RegisteredAgent[]> => {
     const [active, tombstones] = await Promise.all([
       selectActiveAgents(database, actor),
@@ -73,16 +78,15 @@ export function createRuntimeAgentLoader(
         isRemoteAgent &&
         isExternalEndpoint(agent.endpoint, ownEndpoints) &&
         !mayRunExternalBot({
-          ownerRole:
-            row.ownerUserId === null
-              ? null
-              : row.ownerIsAdmin
-                ? "admin"
-                : "user",
+          ownerRole: ownerRoleOf(
+            { userId: row.ownerUserId, adminRow: row.ownerIsAdmin !== null },
+            singleUser,
+          ),
           fromPackage: row.packageId !== null,
         })
       ) {
-        const endpoint = agent.endpoint;
+        // Sans identifiants ni chaîne de requête : c'est ce que le registre en garde.
+        const endpoint = endpointForRecord(agent.endpoint);
         registered.set(agent.id, {
           id: agent.id,
           name: agent.name,

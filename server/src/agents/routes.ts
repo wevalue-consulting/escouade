@@ -12,10 +12,22 @@ import {
   EXTERNAL_ENDPOINT_NOT_ADMIN,
   EXTERNAL_ENDPOINT_OWNER_NOT_ADMIN,
   type ExternalRefusalReason,
+  endpointForRecord,
   isExternalEndpoint,
   mayChooseExternalEndpoint,
   mayRunExternalBot,
 } from "./external-endpoint";
+
+/** Une adresse http(s) lisible : la seule qu'un essai de connexion puisse contacter. */
+function readsAsHttpUrl(endpoint: string): boolean {
+  try {
+    const { protocol } = new URL(endpoint.trim());
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 import { takesModelChoice } from "./harness-model";
 import { isolationState, mayIsolate } from "./isolation";
 import { isManagedEndpoint } from "./managed-endpoint";
@@ -587,9 +599,13 @@ export function createAgentRoutes(
     /*
      * Essayer une adresse externe, c'est déjà faire partir une requête vers un hôte choisi par la
      * personne, avec les en-têtes qu'elle a tapés : réservé aux administrateurs, comme la création.
+     *
+     * Seulement pour une adresse http(s) lisible : une coquille (`htp://…`) n'envoie rien, et
+     * l'essai ci-dessous en donne la vraie raison plutôt que « réservé aux administrateurs ».
      */
     if (
       typeof body?.endpoint === "string" &&
+      readsAsHttpUrl(body.endpoint) &&
       external(body.endpoint) &&
       !mayChooseExternalEndpoint(context.var.actor.role)
     ) {
@@ -598,7 +614,7 @@ export function createAgentRoutes(
         "not_admin",
         "test",
         undefined,
-        body.endpoint.trim().slice(0, 2048),
+        body.endpoint,
       );
     }
     /*
@@ -729,7 +745,8 @@ export function createAgentRoutes(
    *
    * Inscrit parce que rien d'autre n'en garderait trace : le collègue IA n'est pas créé ou pas
    * changé. Contre le collègue IA visé, ou contre aucun pour une création. 403 avec `refusal`, pour
-   * qu'un écran distingue ce refus d'une adresse invalide.
+   * qu'un écran distingue ce refus d'une adresse invalide. L'adresse est inscrite sans identifiants
+   * ni chaîne de requête (`endpointForRecord`).
    */
   const refuseExternal = async (
     context: Context<{ Variables: AppVariables }>,
@@ -741,7 +758,7 @@ export function createAgentRoutes(
     await record(context, "bot.external_endpoint_refused", agentId, {
       reason,
       attempted,
-      ...(endpoint ? { endpoint } : {}),
+      ...(endpoint ? { endpoint: endpointForRecord(endpoint) } : {}),
     });
     return context.json(
       {

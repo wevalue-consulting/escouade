@@ -9,8 +9,10 @@ import { Hono } from "hono";
 import {
   EXTERNAL_ENDPOINT_NOT_ADMIN,
   EXTERNAL_ENDPOINT_OWNER_NOT_ADMIN,
+  endpointForRecord,
   isExternalEndpoint,
   mayRunExternalBot,
+  ownerRoleOf,
 } from "../src/agents/external-endpoint";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import { createAgentRoutes } from "../src/agents/routes";
@@ -114,7 +116,7 @@ afterAll(async () => {
   await database.$client.end({ timeout: 5 });
 });
 
-function appFor(actor: Actor) {
+function appFor(actor: Actor, routesStore = store) {
   const app = new Hono<{ Variables: AppVariables }>();
   const requireUser: MiddlewareHandler<{ Variables: AppVariables }> = async (
     context,
@@ -126,7 +128,7 @@ function appFor(actor: Actor) {
   app.route(
     "/api/agents",
     createAgentRoutes(
-      store,
+      routesStore,
       requireUser,
       false,
       auditStore,
@@ -141,8 +143,14 @@ function appFor(actor: Actor) {
   return app;
 }
 
-const call = (actor: Actor, method: string, path: string, body?: unknown) =>
-  appFor(actor).request(`http://openbot.test${path}`, {
+const call = (
+  actor: Actor,
+  method: string,
+  path: string,
+  body?: unknown,
+  routesStore = store,
+) =>
+  appFor(actor, routesStore).request(`http://openbot.test${path}`, {
     method,
     headers: { "content-type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -204,6 +212,22 @@ describe("la règle", () => {
     expect(isExternalEndpoint(null, [managedEndpoint])).toBe(false);
     // Sans collègue IA intégré, toute adresse est externe.
     expect(isExternalEndpoint(outside, [undefined])).toBe(true);
+  });
+
+  test("le registre garde l'adresse sans identifiants ni chaîne de requête", () => {
+    expect(
+      endpointForRecord(
+        "https://user:secret@agent.example.com/ag-ui?api_key=k#x",
+      ),
+    ).toBe("https://agent.example.com/ag-ui");
+    expect(endpointForRecord(" pas une adresse ")).toBe("pas une adresse");
+  });
+
+  test("en mode mono-utilisateur, le propriétaire est administrateur", () => {
+    expect(ownerRoleOf({ userId: "p", adminRow: false }, true)).toBe("admin");
+    expect(ownerRoleOf({ userId: "p", adminRow: false }, false)).toBe("user");
+    expect(ownerRoleOf({ userId: "p", adminRow: true }, false)).toBe("admin");
+    expect(ownerRoleOf({ userId: null, adminRow: false }, true)).toBe(null);
   });
 
   test("fermée par défaut au lancement", () => {
@@ -330,6 +354,16 @@ describe("un non-administrateur", () => {
     expect(response.status).toBe(403);
     expect((await refusals(member.id, "test")).length).toBe(before.length + 1);
   });
+
+  test("une coquille à l'essai de connexion donne la vraie raison, sans refus au registre", async () => {
+    const before = await refusals(member.id, "test");
+    const response = await call(member, "POST", "/api/agents/test-connection", {
+      endpoint: "htp://agent.example.com/ag-ui",
+    });
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { ok: boolean }).ok).toBe(false);
+    expect((await refusals(member.id, "test")).length).toBe(before.length);
+  });
 });
 
 describe("un administrateur", () => {
@@ -399,13 +433,16 @@ describe("au lancement, quelle que soit l'origine de la ligne", () => {
   /** Une ligne écrite sans passer par les routes : ancienne donnée, import, écriture directe. */
   async function insertExternal(
     ownerUserId: string | null,
-    options: { packageId?: string } = {},
+    options: {
+      packageId?: string;
+      type?: "remote_ag_ui" | "remote_mastra";
+    } = {},
   ) {
     const id = `ext-${suite}-${randomUUID().slice(0, 8)}`;
     await database.insert(agents).values({
       id,
       name: `Ancien ${id}`,
-      type: "remote_ag_ui",
+      type: options.type ?? "remote_ag_ui",
       configuration: { endpoint: outside },
       ...(options.packageId ? { packageId: options.packageId } : {}),
     });
@@ -456,6 +493,11 @@ describe("au lancement, quelle que soit l'origine de la ligne", () => {
     expect((await registered(member, id))?.type).toBe("unavailable");
   });
 
+  test("un collègue IA externe Mastra d'un non-administrateur est refusé aussi", async () => {
+    const id = await insertExternal(member.id, { type: "remote_mastra" });
+    expect((await registered(member, id))?.type).toBe("unavailable");
+  });
+
   test("un collègue IA externe sans propriétaire ni paquet est refusé", async () => {
     const id = await insertExternal(null);
     expect((await registered(admin, id))?.type).toBe("unavailable");
@@ -499,5 +541,84 @@ describe("au lancement, quelle que soit l'origine de la ligne", () => {
       .values({ userId: demoted.id, role: "user" });
     expect((await registered(admin, id))?.type).toBe("unavailable");
     await database.delete(agents).where(eq(agents.id, id));
+  });
+});
+
+/**
+ * Le mode mono-utilisateur (`OPENBOT_SINGLE_USER`, celui de `.env.example`) : la seule personne est
+ * un administrateur sans ligne dans `user_roles` (`auth/dev-actor.ts`). Ses collègues IA externes
+ * partent, et elle peut les repointer ; hors de ce mode, la même ligne serait refusée.
+ */
+describe("en mode mono-utilisateur", () => {
+  const solo = {
+    id: `ext-solo-${suite}`,
+    email: `ext-solo-${suite}@example.test`,
+    role: "admin" as const,
+  };
+  const soloStore = createAgentProfileStore(
+    database,
+    managedEndpoint,
+    undefined,
+    { singleUser: true },
+  );
+  const soloLoader = createRuntimeAgentLoader(
+    database,
+    undefined,
+    {
+      endpoint: managedEndpoint,
+      token: "managed-token",
+      alsoRun: pickedHarness,
+    },
+    undefined,
+    { singleUser: true },
+  );
+  const made: string[] = [];
+
+  beforeAll(async () => {
+    await database
+      .insert(users)
+      .values({ id: solo.id, email: solo.email, name: solo.id });
+  });
+  afterAll(async () => {
+    if (made.length)
+      await database.delete(agents).where(inArray(agents.id, made));
+  });
+
+  test("la seule personne lance et repointe son collègue IA externe ; hors de ce mode, elle serait refusée", async () => {
+    const created = await call(
+      solo,
+      "POST",
+      "/api/agents",
+      form(`Solo ${suite}`, { endpoint: outside }),
+      soloStore,
+    );
+    expect(created.status).toBe(201);
+    const bot = ((await created.json()) as { agent: { id: string } }).agent;
+    made.push(bot.id);
+    const loaded = (await soloLoader(solo)).find(
+      (agent) => agent.id === bot.id,
+    );
+    expect(loaded?.type).toBe("remote_ag_ui");
+    const repointed = await call(
+      solo,
+      "PATCH",
+      `/api/agents/${bot.id}`,
+      form(`Solo ${suite}`, { endpoint: "https://other.example.com/ag-ui" }),
+      soloStore,
+    );
+    expect(repointed.status).toBe(200);
+
+    // En équipe, sans ligne de rôle, la même personne n'est pas administrateur.
+    expect((await registered(solo, bot.id))?.type).toBe("unavailable");
+    const refused = await call(
+      solo,
+      "PATCH",
+      `/api/agents/${bot.id}`,
+      form(`Solo ${suite}`, { endpoint: outside }),
+    );
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { error: string }).error).toBe(
+      EXTERNAL_ENDPOINT_OWNER_NOT_ADMIN,
+    );
   });
 });

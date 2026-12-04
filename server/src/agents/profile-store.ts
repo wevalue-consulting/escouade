@@ -26,7 +26,7 @@ import {
   mintCallbackToken,
   sameToken,
 } from "./callback-token";
-import type { ExternalHolder } from "./external-endpoint";
+import { type ExternalHolder, ownerRoleOf } from "./external-endpoint";
 import { frameworkOf } from "./framework";
 import { mayIsolate } from "./isolation";
 import { canManageAgent } from "./profile-policy";
@@ -563,7 +563,10 @@ export function createAgentProfileStore(
    * agent with a key then simply cannot be created, which is better than storing it in the clear.
    */
   vault?: { store: CredentialStore; encryptionKey: string },
+  /** `singleUser` : la seule personne est administrateur (voir `ownerRoleOf`, `externalHolder`). */
+  options: { singleUser?: boolean } = {},
 ): AgentProfileStore {
+  const singleUser = options.singleUser === true;
   const managedConfiguration = managedAgentAgUiUrl
     ? { endpoint: managedAgentAgUiUrl.toString() }
     : undefined;
@@ -1068,8 +1071,10 @@ export function createAgentProfileStore(
         .limit(1);
       if (!row) return null;
       return {
-        ownerRole:
-          row.ownerUserId === null ? null : row.adminRole ? "admin" : "user",
+        ownerRole: ownerRoleOf(
+          { userId: row.ownerUserId, adminRow: row.adminRole !== null },
+          singleUser,
+        ),
         fromPackage: row.packageId !== null,
       };
     },

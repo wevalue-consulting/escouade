@@ -151,8 +151,11 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
 
 /**
  * Escouade : les raisons connues d'un « Not done: <why> » ou « Not run: <why> », en français. Celles
- * du contrôle juste avant l'exécution (`server/src/approvals/service.ts`) et celle d'une étape restée
- * sans réponse (`NO_ANSWER_CAME`, `shared/bot-prompt.ts`). Une raison inconnue se lit « Non fait. ».
+ * du contrôle juste avant l'exécution (`server/src/approvals/service.ts`, `permanentReason` compris)
+ * et celle d'une étape restée sans réponse (`NO_ANSWER_CAME`, `shared/bot-prompt.ts`).
+ *
+ * Une raison inconnue est gardée telle quelle, après « Non fait : » : elle vient souvent de l'outil
+ * lui-même, et la taire laisserait la personne sans aucune explication là où l'anglais en donne une.
  */
 const WHY_FR = new Map<string, string>([
   [
@@ -167,6 +170,18 @@ const WHY_FR = new Map<string, string>([
     "no result came back, because the person did not answer this and the run it belonged to has ended.",
     "aucun résultat n'est revenu : la personne n'a pas répondu et l'exécution est terminée.",
   ],
+  [
+    "it is waiting for another decision first.",
+    "elle attend d'abord une autre décision.",
+  ],
+  [
+    "the saved request no longer has a valid shape.",
+    "la demande enregistrée n'a plus une forme valide.",
+  ],
+  [
+    "the app it needs is no longer available.",
+    "l'application dont elle a besoin n'est plus disponible.",
+  ],
 ]);
 
 /** Escouade : la première phrase d'un « Not done: » ou « Not run: », en français. */
@@ -179,8 +194,8 @@ function notDoneForPerson(first: string): string {
   )?.[1];
   if (carried !== undefined)
     return `${label} : cette action n'a pas pu être menée à bien (${carried}).`;
-  const known = WHY_FR.get(why);
-  return known ? `${label} : ${known}` : `${label}.`;
+  if (why === "") return `${label}.`;
+  return `${label} : ${WHY_FR.get(why) ?? why}`;
 }
 
 /**

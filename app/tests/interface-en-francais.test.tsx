@@ -128,9 +128,13 @@ describe("l'issue d'une étape que le collègue IA n'a pas faite", () => {
       outcomes.notDoneOnRecheck(
         "The approved action or resolved target has changed.",
       ),
-      outcomes.notDoneOnRecheck("A reason nobody has translated yet."),
+      // Les raisons de `permanentReason` (server/src/approvals/service.ts).
+      outcomes.notDoneOnRecheck("it is waiting for another decision first."),
+      outcomes.notDoneOnRecheck(
+        "the saved request no longer has a valid shape.",
+      ),
+      outcomes.notDoneOnRecheck("the app it needs is no longer available."),
       outcomes.notCarriedOut("disk full"),
-      outcomes.notRun("something new happened."),
     ])
       expectFrench(outcomeForPerson(sentence));
     expect(outcomeForPerson(outcomes.DECLINED_BY_PERSON)).toBe(
@@ -138,6 +142,17 @@ describe("l'issue d'une étape que le collègue IA n'a pas faite", () => {
     );
     expect(outcomeForPerson(outcomes.notCarriedOut("disk full"))).toBe(
       "Non fait : cette action n'a pas pu être menée à bien (disk full).",
+    );
+  });
+
+  test("une raison qu'on ne sait pas traduire est gardée, plutôt que tue", () => {
+    expect(
+      outcomeForPerson(
+        outcomes.notDoneOnRecheck("The calendar refused the invitation."),
+      ),
+    ).toBe("Non fait : The calendar refused the invitation.");
+    expect(outcomeForPerson(outcomes.notRun("something new happened."))).toBe(
+      "Non exécuté : something new happened.",
     );
   });
 });

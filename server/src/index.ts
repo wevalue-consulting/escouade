@@ -532,6 +532,8 @@ const agentProfileStore = createAgentProfileStore(
   database,
   config.managedAgent?.endpoint,
   agentVault,
+  // Escouade (#42) : la seule personne du mode mono-utilisateur est administrateur. Voir `ownerRoleOf`.
+  { singleUser: config.singleUser },
 );
 // Read here rather than beside the synchronise below, because the package names the deployment and
 // the channel store needs that name before it can mint a thread id.
@@ -602,6 +604,7 @@ const loadAgentsForActor = createRuntimeAgentLoader(
       console.error("Could not record a refused external Bot run.", error);
     });
   },
+  { singleUser: config.singleUser },
 );
 await synchronizeTenantPackage(database, tenantPackage);
 /*

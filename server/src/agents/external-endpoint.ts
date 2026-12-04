@@ -65,6 +65,37 @@ export function mayRunExternalBot(holder: ExternalHolder | null): boolean {
   return holder.fromPackage || holder.ownerRole === "admin";
 }
 
+/**
+ * Le rôle du propriétaire, tel que la règle le compte : `null` sans propriétaire, `"admin"` si une
+ * ligne de `user_roles` le dit (comme la garde des requêtes, `auth/guards.ts`), `"user"` sinon.
+ *
+ * EN MODE MONO-UTILISATEUR (`OPENBOT_SINGLE_USER`), LE PROPRIÉTAIRE EST ADMINISTRATEUR. La seule
+ * personne y est un administrateur sans ligne dans `user_roles` (`auth/dev-actor.ts`) : lire la
+ * table seule refuserait au lancement ses propres collègues IA externes, qu'elle a pu créer. C'est
+ * la règle qu'`actorFor` (`index.ts`) applique déjà au propriétaire d'une tâche programmée.
+ */
+export function ownerRoleOf(
+  owner: { userId: string | null; adminRow: boolean },
+  singleUser: boolean,
+): "admin" | "user" | null {
+  if (owner.userId === null) return null;
+  return singleUser || owner.adminRow ? "admin" : "user";
+}
+
+/**
+ * L'adresse telle que le registre la garde : l'origine et le chemin, sans identifiants (`user:pass@`)
+ * ni chaîne de requête (`?api_key=`), qui peuvent porter un secret. Une adresse illisible n'est
+ * gardée que sur ses 200 premiers caractères.
+ */
+export function endpointForRecord(endpoint: string): string {
+  try {
+    const url = new URL(endpoint.trim());
+    return `${url.origin}${url.pathname}`;
+  } catch {
+    return endpoint.trim().slice(0, 200);
+  }
+}
+
 /** Pourquoi un refus, pour le registre (`bot.external_endpoint_refused`, `payload.reason`). */
 export type ExternalRefusalReason = "not_admin" | "owner_not_admin";
 

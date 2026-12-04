@@ -27,7 +27,11 @@ const SERVER_WORDS_FR = new Map<string, string>([
   ],
   ["That request is too large.", "Cette demande est trop volumineuse."],
   ["Authentication required.", "Connectez-vous pour continuer."],
-  ["Authorization required.", "Connectez-vous pour continuer."],
+  // Le 403 de la garde (`auth/guards.ts`) : connecté, mais sans rôle. Se reconnecter n'y change rien.
+  [
+    "Authorization required.",
+    "Votre compte n'a pas encore accès : demandez à un administrateur.",
+  ],
   ["Only an admin can do this.", "Seul un administrateur peut faire cela."],
   ["There is no such Bot.", "Ce collègue IA n'existe pas."],
   ["Couldn't find that Bot.", "Ce collègue IA est introuvable."],
