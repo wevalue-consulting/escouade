@@ -16,8 +16,10 @@
  *   politique échoue, ou quand seule une règle de plage (`10.0.0.0/8`) pourrait le couvrir ;
  * - il ne passe que si une règle de domaine de la politique du collègue IA le couvre, sur ce port :
  *   un administrateur qui liste `erp.internal 8080` pour ses collègues IA l'a voulu ;
- * - le SearXNG du déploiement est toujours refusé à un collègue IA, quelle que soit sa politique et
- *   même sur un poste de développement ;
+ * - le nom de `SEARXNG_URL`, les noms en dessous et les noms internes qui commencent par le même mot
+ *   sont toujours refusés à un collègue IA, quelle que soit sa politique et même sur un poste de
+ *   développement ; un nom public ou `searxng.<espace>` ne le sont pas (rien ne les distingue d'un
+ *   site) ;
  * - l'option des postes de développement (`allowPrivateHosts`) laisse passer un autre nom interne,
  *   jamais les métadonnées du nuage ;
  * - un lien suivi est jugé comme une adresse tapée ;
@@ -368,6 +370,79 @@ describe("le SearXNG du déploiement", () => {
     expect(bot.sent).toEqual([]);
   });
 
+  test("ses autres noms internes, qui commencent par le même mot, sont refusés même quand une règle de domaine les couvre", async () => {
+    const internalNames: EgressPolicy = {
+      mode: "allowlist_only",
+      rules: [
+        { type: "domain", value: "*.svc.cluster.local" },
+        { type: "domain", value: "svc" },
+        { type: "domain", value: "internal" },
+        { type: "domain", value: "lan" },
+      ],
+    };
+    const bot = navigation(
+      () => internalNames,
+      false,
+      () => SEARXNG,
+    );
+    for (const url of [
+      "http://searxng.escouade.svc:8080/search?q=!go%20x",
+      "http://searxng.escouade.svc.cluster.local:8080/search?q=!go%20x",
+      "http://searxng.internal:8080/",
+      "http://searxng.lan/",
+      "http://.searxng.lan/",
+    ])
+      await expect(bot.navigate(url)).rejects.toThrow(SEARCH_SERVICE_REFUSAL);
+    expect(bot.sent).toEqual([]);
+    // Un autre service interne que la même règle couvre passe.
+    await expect(
+      bot.navigate("http://erp.escouade.svc.cluster.local:8080/"),
+    ).resolves.toMatchObject({ title: "Page" });
+  });
+
+  test("écrit par son nom complet, ses noms courts sont refusés aussi", async () => {
+    const bot = navigation(
+      () => ALLOW_ALL,
+      true,
+      () => "http://searxng.escouade.svc.cluster.local:8080/search",
+    );
+    for (const url of [
+      "http://searxng:8080/",
+      "http://searxng.escouade.svc:8080/",
+      "http://searxng.escouade.svc.cluster.local/",
+    ])
+      await expect(bot.navigate(url)).rejects.toThrow(SEARCH_SERVICE_REFUSAL);
+    expect(bot.sent).toEqual([]);
+  });
+
+  test("un nom public qui commence par le même mot n'est pas visé, ni un nom à deux mots non réservé", async () => {
+    const bot = navigation(
+      () => ALLOW_ALL,
+      false,
+      () => SEARXNG,
+    );
+    // `searxng.escouade` (un service et son espace de noms) passe ce contrôle : rien dans l'écriture
+    // ne le distingue de `searxng.org`. Seul le filtre du poste peut le retenir (#112).
+    for (const url of ["https://searxng.org/", "http://searxng.escouade:8080/"])
+      await expect(bot.navigate(url)).resolves.toMatchObject({ title: "Page" });
+  });
+
+  test("SEARXNG_URL est mise en forme : casse, point final, port implicite, IPv6 mappée", async () => {
+    for (const [service, url] of [
+      ["http://SEARXNG.:8080/search", "http://searxng:8080/"],
+      ["http://searxng/search", "http://searxng:8080/search?q=x"],
+      ["http://[::ffff:10.0.0.5]:8080/search", "http://10.0.0.5:8080/"],
+    ] as const) {
+      const bot = navigation(
+        () => ALLOW_ALL,
+        true,
+        () => service,
+      );
+      await expect(bot.navigate(url)).rejects.toThrow(SEARCH_SERVICE_REFUSAL);
+      expect({ service, sent: bot.sent }).toEqual({ service, sent: [] });
+    }
+  });
+
   test("sans SEARXNG_URL, ou pour un autre nom, rien de plus n'est refusé", async () => {
     const without = navigation(
       () => ALLOW_ALL,
@@ -429,6 +504,23 @@ describe("computerNavigationOptions, le branchement de index.ts", () => {
     await expect(bot.navigate("http://erp.internal:8080/")).rejects.toThrow(
       INTERNAL_NAME_REFUSAL,
     );
+  });
+
+  test("sans environnement donné, comme dans index.ts, lit SEARXNG_URL dans process.env", () => {
+    const before = process.env.SEARXNG_URL;
+    try {
+      process.env.SEARXNG_URL = "http://searxng:8080";
+      const options = computerNavigationOptions({
+        personBrowserPolicy: PERSON_POLICY,
+        controls: () => undefined,
+      });
+      expect(options.searchService()).toBe("http://searxng:8080/search");
+      delete process.env.SEARXNG_URL;
+      expect(options.searchService()).toBeNull();
+    } finally {
+      if (before === undefined) delete process.env.SEARXNG_URL;
+      else process.env.SEARXNG_URL = before;
+    }
   });
 
   test("lit SEARXNG_URL à chaque appel, et la navigation d'un collègue IA refuse ce SearXNG", async () => {

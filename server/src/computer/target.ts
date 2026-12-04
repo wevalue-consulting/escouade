@@ -110,9 +110,17 @@ export function isInternalName(hostname: string): boolean {
 }
 
 /**
- * Escouade : vrai quand `hostname` est le nom (ou l'adresse) du service à l'adresse `serviceUrl`, ou un
- * nom en dessous, sur tout port (#63). Pour le SearXNG du déploiement, qu'aucun collègue IA n'ouvre.
- * Les deux côtés sont mis sous la même forme canonique, point final et écritures IPv6 compris.
+ * Escouade : vrai quand `hostname` désigne le service à l'adresse `serviceUrl` (#63). Pour le SearXNG
+ * du déploiement, qu'aucun collègue IA n'ouvre. Sur tout port, et :
+ * - son nom (ou son adresse), et les noms en dessous ;
+ * - tout nom interne (`isInternalName`) dont le premier mot est celui de ce nom : avec `http://searxng:8080`, `searxng.escouade.svc`, `searxng.escouade.svc.cluster.local`
+ *   ou `searxng.internal`, les autres noms du même service dans Kubernetes ou sur un réseau local.
+ *   Refuser à tort un autre service interne qui commence par ce mot est le côté sûr (décision du
+ *   pilotage, 2026-12-04).
+ *
+ * Un nom public qui commence par ce mot (`searxng.org`) n'est pas visé, ni un nom à deux mots dont le
+ * second n'est pas un suffixe réservé (`searxng.escouade`) : rien dans l'écriture ne le distingue d'un
+ * site. Les deux côtés sont mis sous la même forme canonique, point final et écritures IPv6 compris.
  */
 export function isServiceHost(
   hostname: string,
@@ -126,7 +134,9 @@ export function isServiceHost(
     return false;
   }
   const name = canonicalHostname(hostname.toLowerCase());
-  return name === service || name.endsWith(`.${service}`);
+  if (name === service || name.endsWith(`.${service}`)) return true;
+  const [label] = service.split(".").filter(Boolean);
+  return isInternalName(name) && name.split(".").filter(Boolean)[0] === label;
 }
 
 export type TargetVerdict =

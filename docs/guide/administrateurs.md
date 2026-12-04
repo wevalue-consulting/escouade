@@ -392,12 +392,14 @@ la personne elle-même. Sans
 
 La barre d'adresse de l'écran **Navigateur** cherche aussi dans ce SearXNG ; celle du navigateur d'un
 collègue IA, quand vous en prenez la main, cherche sur Qwant, car SearXNG n'est servi qu'à la
-barre de chaque personne. La navigation d'un collègue IA (adresse tapée ou lien suivi) refuse
-toujours ce SearXNG, quelle que soit sa politique réseau. D'autres chemins y mènent encore sous la
-politique par défaut : un nom public qui pointe vers son adresse, une redirection ou un formulaire
-d'une page, le terminal (voir « Ordinateur des collègues IA »). Avant de poser `SEARXNG_URL`, donnez
-aux collègues IA une politique réseau d'organisation en liste d'autorisation qui n'admet pas le
-réseau de SearXNG, et coupez-leur le terminal ou sortez leur ordinateur du réseau de SearXNG. Détail, ce qui part et les réglages attendus de l'instance (dont le
+barre de chaque personne. La navigation d'un collègue IA (adresse tapée ou lien suivi) refuse,
+quelle que soit sa politique réseau, le nom de `SEARXNG_URL`, les noms en dessous et les noms internes
+qui commencent par le même mot (`searxng.<espace>.svc.cluster.local`). D'autres chemins y mènent
+encore : un autre de ses noms (`searxng.<espace>`), un nom public qui pointe vers son adresse, une
+redirection ou un formulaire d'une page, le terminal (voir « Ordinateur des collègues IA »). Avant de
+poser `SEARXNG_URL`, donnez aux collègues IA une politique réseau d'organisation en liste
+d'autorisation qui n'admet ni l'adresse de SearXNG ni aucun de ses noms, et coupez-leur le terminal ou
+sortez leur ordinateur du réseau de SearXNG. Détail, ce qui part et les réglages attendus de l'instance (dont le
 journal d'accès coupé) : [Recherche sur le web public](../web-research.md).
 
 ## Ordinateur des collègues IA
@@ -420,17 +422,21 @@ dossiers. Pour séparer vraiment les personnes, donnez-leur un ordinateur chacun
 avant de rien envoyer à son ordinateur, les adresses privées écrites en chiffres et les noms du réseau
 interne écrits tels quels : un nom d'un seul mot, comme un service Docker Compose
 (`http://searxng:8080`), et les noms en `.local` (dont `*.svc.cluster.local`), `.svc`, `.internal`,
-`.lan`, `.home.arpa` et `.localdomain`. Le SearXNG du déploiement est refusé dans tous les cas. Pour
-qu'un collègue IA lise un site interne nommé ainsi (`erp.internal`), passez sa politique réseau en
-liste d'autorisation et ajoutez-y une règle de domaine pour ce site, avec son port : un nom interne ne
-passe que si une règle de domaine le couvre. Une règle de plage (`10.0.0.0/8`) n'ouvre aucun nom, et
-sous « Autoriser tout accès au réseau » ces noms restent refusés.
+`.lan`, `.home.arpa` et `.localdomain`. Le nom de `SEARXNG_URL`, les noms en dessous et les noms
+internes qui commencent par le même mot sont refusés quelle que soit la politique. Pour qu'un collègue
+IA lise un site interne nommé ainsi (`erp.internal`), passez sa politique réseau en liste
+d'autorisation et ajoutez-y une règle de domaine pour ce site, avec son port : un nom interne ne passe
+que si une règle de domaine le couvre, et sous « Autoriser tout accès au réseau » ces noms restent
+refusés. Une règle de plage (`10.0.0.0/8`) n'ouvre aucun nom interne à ce contrôle, mais l'ordinateur
+admet tout autre nom qui se résout dans la plage (`*.nip.io`, un nom d'intranet).
 
 Ce contrôle juge l'adresse écrite, sans résolution DNS, et seulement ce que le collègue IA ouvre
 lui-même. Sous « Autoriser tout accès au réseau », l'ordinateur ne refuse ensuite que les métadonnées
 du nuage, et restent possibles : un nom public qui pointe vers une adresse privée (`*.nip.io`, *DNS
 rebinding*) ; ce qu'une page charge ou fait d'elle-même (redirection, image, script) ; les
-formulaires, boutons et saisies ; le terminal. Une politique en liste d'autorisation ferme le
+formulaires, boutons et saisies ; le terminal. Une politique en liste d'autorisation ne ferme un
+service interne que si elle n'admet ni son adresse (aucune plage qui la contient) ni aucun de ses noms
+(aucune règle de domaine qui les couvre, joker ou domaine sans point compris). Elle ferme alors le
 navigateur et les commandes qui passent par le proxy de l'ordinateur, pas une connexion directe du
 terminal (`curl --noproxy '*'`) : pour celle-ci, isolez l'ordinateur du réseau interne ou retirez le
 terminal (règle d'action `deny: intent == "run_command"`).

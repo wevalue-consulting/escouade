@@ -88,16 +88,40 @@ const MUTANTS: Mutant[] = [
     file: TARGET,
     edits: one(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du source, tel qu'il est écrit.
-      "return name === service || name.endsWith(`.${service}`);",
-      "return name === service;",
+      "if (name === service || name.endsWith(`.${service}`)) return true;",
+      "if (name === service) return true;",
     ),
   },
   {
-    name: "SearXNG : sans forme canonique, `searxng.` ou l'IPv6 mappée passent",
+    name: "SearXNG : sans forme canonique, l'IPv6 mappée de son adresse passe",
     file: TARGET,
     edits: one(
-      "const name = canonicalHostname(hostname.toLowerCase());\n  return name === service",
-      "const name = hostname;\n  return name === service",
+      "const name = canonicalHostname(hostname.toLowerCase());\n  if (name === service",
+      "const name = hostname;\n  if (name === service",
+    ),
+  },
+  {
+    name: "SearXNG : `SEARXNG_URL` n'est plus mise en forme",
+    file: TARGET,
+    edits: one(
+      "service = canonicalHostname(new URL(serviceUrl).hostname.toLowerCase());",
+      "service = new URL(serviceUrl).hostname;",
+    ),
+  },
+  {
+    name: "SearXNG : ses autres noms internes (même premier mot) ne sont plus refusés",
+    file: TARGET,
+    edits: one(
+      'return isInternalName(name) && name.split(".").filter(Boolean)[0] === label;',
+      "return false;",
+    ),
+  },
+  {
+    name: "SearXNG : un nom public qui commence par le même mot est refusé",
+    file: TARGET,
+    edits: one(
+      'return isInternalName(name) && name.split(".").filter(Boolean)[0] === label;',
+      'return name.split(".").filter(Boolean)[0] === label;',
     ),
   },
   {
@@ -203,6 +227,14 @@ const MUTANTS: Mutant[] = [
     edits: one(
       "searchService: () => searxngEndpoint(input.environment ?? process.env),",
       "searchService: () => null,",
+    ),
+  },
+  {
+    name: "branchement : sans environnement donné (index.ts), `process.env` n'est plus lu",
+    file: WIRING,
+    edits: one(
+      "searxngEndpoint(input.environment ?? process.env)",
+      "searxngEndpoint(input.environment ?? {})",
     ),
   },
 ];
