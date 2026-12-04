@@ -9,7 +9,7 @@ import {
   IconWorld,
   IconX,
 } from "@tabler/icons-react";
-import type { UseMutationResult } from "@tanstack/react-query";
+import { type UseMutationResult, useQuery } from "@tanstack/react-query";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -34,6 +34,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { toast } from "@/components/ui/toast";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { addressFrom } from "@/lib/browser/address";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -329,6 +330,7 @@ export function AddressBar({
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const { data: user } = useQuery(currentUserQueryOptions());
   const still = disabled || readOnly;
   useEffect(() => {
     if (!focus || still) return;
@@ -345,7 +347,7 @@ export function AddressBar({
       onSubmit={(event) => {
         event.preventDefault();
         if (still) return;
-        const url = addressFrom(draft ?? address);
+        const url = addressFrom(draft ?? address, user?.searchPage);
         if (!url) return;
         setDraft(null);
         // Away from the bar, as Chrome's address bar goes: the next click in it selects the address to type over.

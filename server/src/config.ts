@@ -30,6 +30,7 @@ import {
 import { type Edition, parseEdition } from "./edition";
 import { proxiedClientSocketUrl } from "./intelligence-gateway-proxy";
 import type { BrokerProvider } from "./plugins/access";
+import { searxngAddressProblem } from "./plugins/searxng-address";
 import { type VoiceConfig, voiceConfig } from "./voice/config";
 import { type WebBotAuth, webBotAuthFromEnv } from "./web-bot-auth";
 
@@ -1788,6 +1789,16 @@ export function loadConfig(
   if (githubApp && !publicUrl) {
     throw new Error(
       "GITHUB_APP_CLIENT_ID needs OPENBOT_PUBLIC_URL (or BETTER_AUTH_URL) so GitHub can send people back to this server.",
+    );
+  }
+  /*
+   * Escouade : une adresse de SearXNG posée mais inutilisable laisserait la recherche fermée sans le
+   * dire. Refusée au démarrage, comme VOICE_BASE_URL ; absente ou vide, elle ferme la recherche.
+   */
+  const searxngProblem = searxngAddressProblem(environment);
+  if (searxngProblem) {
+    throw new Error(
+      `${searxngProblem} Write the internal address of this deployment's SearXNG, such as http://searxng:8080, or leave it empty to keep web search closed.`,
     );
   }
   const workerSharedSecret = optional(environment, "WORKER_SHARED_SECRET");

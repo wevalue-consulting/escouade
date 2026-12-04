@@ -21,6 +21,10 @@ import type { EgressPolicy, EgressRule } from "../computer/policy-network";
  *
  * A deployment that lets Bots reach private addresses (AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS, local development only) lets a
  * person's cloud browser reach everything too.
+ *
+ * Escouade : plus le SearXNG du déploiement, quand `SEARXNG_URL` est posée. La barre d'adresse de ce navigateur y
+ * envoie les mots qui ne sont pas une adresse (`searchPage` sur /api/me), et il tourne sur un réseau interne : son
+ * origine seule, hôte et port, comme celles d'OpenBot, et rien de ce qui l'entoure.
  */
 export function personBrowserEgressPolicy(input: {
   /** The browser is a window on the person's own desktop. */
@@ -30,13 +34,19 @@ export function personBrowserEgressPolicy(input: {
   openbotUrls: readonly (string | undefined)[];
   /** INTELLIGENCE_GATEWAY_WS_URL ; absent sans Intelligence (THREAD_STORE=postgres). */
   gatewayUrl?: string;
+  /** Escouade : la page de recherche du SearXNG du déploiement (`searxngSearchPage`), ou rien. */
+  searchPage?: string | null;
 }): EgressPolicy {
   if (input.native || input.allowPrivateHosts)
     return { mode: "allow_all", rules: [] };
+  const search = originOf(input.searchPage ?? undefined);
   return {
     mode: "allowlist_only",
     rules: [
-      ...recorderOriginRules(input),
+      ...uniqueRules([
+        ...recorderOriginRules(input),
+        ...(search ? rulesFor(search) : []),
+      ]),
       ...publicInternetRanges().map(
         (value): EgressRule => ({ type: "cidr", value }),
       ),

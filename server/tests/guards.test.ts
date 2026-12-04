@@ -75,6 +75,8 @@ describe("server authorization", () => {
       },
       // The release the server runs rides beside the person; this test config sets none.
       version: null,
+      // Escouade : la page de recherche du SearXNG du déploiement ; aucun ici (#41).
+      searchPage: null,
     });
   });
 

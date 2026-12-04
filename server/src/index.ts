@@ -284,6 +284,7 @@ import {
   storedProvider,
 } from "./plugins/provider-wiring";
 import { startBrokeredRelist } from "./plugins/relist";
+import { searxngSearchPage } from "./plugins/searxng-address";
 import {
   createSharedUseGate,
   createSharedUseStore,
@@ -681,6 +682,8 @@ const personBrowserPolicy = personBrowserEgressPolicy({
   allowPrivateHosts: config.computer?.allowPrivateHosts ?? false,
   openbotUrls: [config.publicUrl, config.appUrl],
   gatewayUrl: intelligenceSettingsOf(config.runtime)?.gatewayWsUrl,
+  // Escouade : la page de recherche que sa barre d'adresse ouvre, quand le déploiement a un SearXNG (#41).
+  searchPage: searxngSearchPage(),
 });
 // Each computer is pushed its network policy on the way to the action that woke it, because a
 // computer refuses every connection until one arrives (see `withPolicyPushOnWake`). A person's own

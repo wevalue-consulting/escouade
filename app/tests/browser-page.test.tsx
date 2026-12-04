@@ -1513,7 +1513,8 @@ test("on hosted OpenBot the page is the browser: its tabs, its address and its l
         path: "/api/browser/navigate",
         method: "POST",
         body: {
-          url: "https://www.google.com/search?q=how%20to%20file%20an%20expense%20report",
+          // Escouade : Qwant plutôt que Google quand le déploiement n'a pas de SearXNG (#41).
+          url: "https://www.qwant.com/?q=how%20to%20file%20an%20expense%20report",
         },
       },
     ]),

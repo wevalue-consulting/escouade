@@ -35,6 +35,8 @@ import {
 import { isNeverAllowedHostname } from "../computer/target";
 // `edition.ts` imports only types, so asking it which edition is running adds no cycle.
 import { currentEdition } from "../edition";
+// Escouade : l'adresse de SearXNG. Le module n'importe que `target.ts`, donc aucun cycle.
+import { SEARXNG_URL_VARIABLE, searxngEndpoint } from "./searxng-address";
 // Type-only, so naming the transport here creates no import cycle with the registry that resolves it.
 import type { CuratedTransportKind } from "./transport";
 
@@ -397,6 +399,31 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     readTools: FIRECRAWL_READ_TOOLS,
     docsUrl: "https://docs.firecrawl.dev/mcp-server",
   },
+  /*
+   * Escouade : la recherche sur le web public par un SearXNG que l'exploitant fait tourner dans le
+   * déploiement. Offerte seulement quand `SEARXNG_URL` est posée (`catalogueOffered`).
+   *
+   * L'hôte est un nom fixe, comme celui des Routines, et non l'adresse de SearXNG : celle-ci dépend du
+   * déploiement, elle n'est rangée nulle part et le transport la relit dans `SEARXNG_URL` à chaque
+   * appel (`./searxng.ts`). Aucune adresse ne se saisit à l'ajout, et la ligne en base ne peut rien
+   * rediriger.
+   *
+   * Aucun identifiant : l'appel est fait au nom du déploiement, jamais d'une personne, et ne porte
+   * rien qui la désigne. Un seul outil, qui lit.
+   */
+  {
+    key: "searxng",
+    title: "SearXNG",
+    vendor: "SearXNG",
+    summary:
+      "Recherche sur le web public par le SearXNG de ce déploiement. Seule la requête sort, envoyée par SearXNG aux moteurs qu'il interroge.",
+    host: "builtin://searxng",
+    path: "/",
+    transport: "searxng",
+    auth: Object.freeze({ kind: "none" }),
+    writeTools: Object.freeze([]),
+    docsUrl: "https://docs.searxng.org/dev/search_api.html",
+  },
 
   {
     key: "google-drive",
@@ -719,12 +746,20 @@ export const WEB_RESEARCH_VENDORS: readonly string[] = Object.freeze([
   "firecrawl",
 ]);
 
+/**
+ * Escouade : le fournisseur de recherche hébergé dans le déploiement lui-même. Son entrée n'est
+ * offerte que si l'exploitant donne son adresse interne dans `SEARXNG_URL`, recevable
+ * (`./searxng-address.ts`). Absente, vide ou mal écrite : fermée, comme les trois autres.
+ */
+export const SEARXNG_VENDOR = "searxng";
+
 /** Si cette entrée est offerte par ce déploiement. Lu à chaque appel, jamais mis en cache. */
 export function catalogueOffered(
   entry: CatalogueEntry,
   environment: Record<string, string | undefined> = process.env,
 ): boolean {
   const vendor = entry.vendor.toLowerCase();
+  if (vendor === SEARXNG_VENDOR) return searxngEndpoint(environment) !== null;
   if (!WEB_RESEARCH_VENDORS.includes(vendor)) return true;
   return (environment.OPENBOT_WEB_RESEARCH_VENDORS ?? "")
     .split(",")
@@ -750,6 +785,8 @@ export function closedEntryRefusal(
   environment: Record<string, string | undefined> = process.env,
 ): string | null {
   if (!entry || catalogueOffered(entry, environment)) return null;
+  if (entry.vendor.toLowerCase() === SEARXNG_VENDOR)
+    return `${entry.title} is closed on this deployment: ${SEARXNG_URL_VARIABLE} is not set to a usable address, so nothing was sent.`;
   return `${entry.title} is closed on this deployment: its vendor is not named in OPENBOT_WEB_RESEARCH_VENDORS, so nothing was sent to it.`;
 }
 

@@ -406,8 +406,11 @@ function notNamedExamples(apps: readonly BotApp[] | undefined): string {
 type ResearchProvider = {
   entry: CatalogueEntry;
   search: GrantedTool;
-  fetch: GrantedTool;
-};
+} & (
+  | { fetch: GrantedTool; reader?: undefined }
+  /** Escouade : a provider that only searches; `reader` is the tool that reads what it finds. */
+  | { fetch?: undefined; reader: string }
+);
 
 /**
  * Whether these tools include one that finds sources, from any research provider.
@@ -421,7 +424,8 @@ export function holdsWebSearch(tools: readonly GrantedTool[]): boolean {
 }
 
 /**
- * The research providers this Bot can actually use: a search tool and a fetch tool from one server.
+ * The research providers this Bot can actually use: a search tool and a fetch tool from one server,
+ * or, for a provider that only searches (SearXNG), its search tool alone, read with its `reader`.
  *
  * One per vendor. A deployment that added a vendor twice, once free and once with its key, has
  * granted the keyed one for its limits, so that is the one the Bot is told about.
@@ -440,8 +444,13 @@ function researchProviders(tools: GrantedTool[]): ResearchProvider[] {
   const byVendor = new Map<string, ResearchProvider>();
   for (const [server, held] of byServer) {
     const entry = catalogueEntry(server);
-    if (!entry || !held.search || !held.fetch) continue;
-    const provider = { entry, search: held.search, fetch: held.fetch };
+    if (!entry || !held.search) continue;
+    const reader = RESEARCH_TOOLS[entry.key]?.reader;
+    let provider: ResearchProvider;
+    if (held.fetch)
+      provider = { entry, search: held.search, fetch: held.fetch };
+    else if (reader) provider = { entry, search: held.search, reader };
+    else continue;
     const existing = byVendor.get(entry.vendor);
     if (!existing || entry.auth.kind === "deployment-bearer")
       byVendor.set(entry.vendor, provider);
@@ -463,9 +472,10 @@ function researchGuidance(providers: ResearchProvider[]): string[] {
   if (providers.length === 0) return [];
   return [
     "For public-web research you can use:",
-    ...providers.map(
-      ({ entry, search, fetch }) =>
-        `- ${entry.vendor}: ${search.name} finds sources and ${fetch.name} reads selected pages.`,
+    ...providers.map(({ entry, search, fetch, reader }) =>
+      fetch
+        ? `- ${entry.vendor}: ${search.name} finds sources and ${fetch.name} reads selected pages.`
+        : `- ${entry.vendor}: ${search.name} finds sources; open the pages you select with ${reader}, which returns their readable text. If you cannot open pages, say that you read only the excerpts.`,
     ),
     ...(providers.length > 1
       ? [

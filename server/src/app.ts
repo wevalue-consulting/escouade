@@ -140,6 +140,7 @@ import type { AccountModeSwitch } from "./plugins/account-mode";
 import type { ComposioBroker } from "./plugins/broker";
 import { createAppGrantDraftRoutes } from "./plugins/grant-translate";
 import { createPluginRoutes } from "./plugins/routes";
+import { searxngSearchPage } from "./plugins/searxng-address";
 import { createSharedUseRoutes } from "./plugins/shared-use-routes";
 import type { SharedUseStore } from "./plugins/shared-use-store";
 import {
@@ -859,6 +860,13 @@ export function createApp(
        * handed to whoever can reach the port. Null when the build has none, such as in development.
        */
       version: config.version ?? null,
+      /*
+       * Escouade : where the Browser screen's address bar sends words that are not an address, when
+       * this deployment runs its own SearXNG (`SEARXNG_URL`); null sends them to the app's fallback.
+       * Here rather than on /api/capabilities for the reason `version` is: an internal address is
+       * not handed to whoever can reach the port.
+       */
+      searchPage: searxngSearchPage(),
     }),
   );
   app.route("/api/me/profile", createProfileRoutes(requireUser, profileStore));

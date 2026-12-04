@@ -5,6 +5,7 @@ import * as driveRest from "./google-drive-rest";
 import type { ListedTool, McpCallResult } from "./mcp";
 import * as mcp from "./mcp";
 import * as microsoftGraph from "./microsoft-graph";
+import * as searxng from "./searxng";
 
 /**
  * How this deployment reaches one vendor: which protocol, from the kind `./access` resolved.
@@ -146,7 +147,9 @@ export type TransportKind =
   | "microsoft-graph"
   | "builtin-routines"
   | "composio"
-  | "arcade";
+  | "arcade"
+  // Escouade : le SearXNG de ce déploiement, à l'adresse de SEARXNG_URL (voir ./searxng.ts).
+  | "searxng";
 
 /**
  * The kinds a CATALOGUE ENTRY may name, which is every one except the broker's.
@@ -177,6 +180,7 @@ const TRANSPORTS: Record<TransportKind, VendorTransport> = {
   "builtin-routines": builtinRoutines,
   composio,
   arcade,
+  searxng,
 };
 
 /**

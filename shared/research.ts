@@ -11,12 +11,20 @@ export type ResearchRole = "search" | "fetch";
 /**
  * One provider's public-web research tools.
  *
- * `search` finds sources for a query and `fetch` reads pages by URL. Both are required, because a
- * Bot that can find a page and cannot read it has links and no evidence.
+ * `search` finds sources for a query and `fetch` reads pages by URL. A Bot that can find a page and
+ * cannot read it has links and no evidence, so a provider without a `fetch` of its own names the tool
+ * that reads its results instead, in `reader`.
  */
 export type ResearchTools = {
   search: string;
-  fetch: string;
+  /** Absent for a provider that only searches; `reader` then says what reads the pages it finds. */
+  fetch?: string;
+  /**
+   * Escouade : the tool, outside this provider, that reads the pages its search finds. SearXNG only
+   * searches; a Bot opens the results it picks in its own browser, `computer_navigate`, which returns
+   * the page's readable text marked as untrusted, under the computer's network policy and audit.
+   */
+  reader?: string;
   /** How this provider's own parameters are best used, added to the shared guidance verbatim. */
   notes?: readonly string[];
 };
@@ -40,6 +48,16 @@ const FIRECRAWL: ResearchTools = Object.freeze({
   fetch: "firecrawl_scrape",
 });
 
+/** Escouade : the deployment's own SearXNG, which searches and reads nothing. */
+const SEARXNG: ResearchTools = Object.freeze({
+  search: "web_search",
+  reader: "computer_navigate",
+  notes: Object.freeze([
+    "Its web_search returns titles, addresses and short excerpts only. Open the few results you rely on with computer_navigate and answer from the page text, not from an excerpt.",
+    "Pass language (fr for French sources) and time_range (day, week, month or year) when the question is about recent news.",
+  ]),
+});
+
 /**
  * The research tools on each catalogue entry, by the entry's key.
  *
@@ -55,6 +73,7 @@ export const RESEARCH_TOOLS: Readonly<Record<string, ResearchTools>> =
     "exa-authenticated": EXA,
     firecrawl: FIRECRAWL,
     "firecrawl-authenticated": FIRECRAWL,
+    searxng: SEARXNG,
   });
 
 /** What a research call is called on screen, whichever provider made it. */
@@ -119,6 +138,8 @@ export function researchRoleOfToolName(name: string): ResearchRole | null {
  * entry's title is a test failure, so the list cannot drift from the catalogue.
  */
 export const RESEARCH_APP_NAMES: readonly string[] = Object.freeze([
+  // Escouade : first, because it is the one a deployment can open without leaving the EU.
+  "SearXNG",
   "Parallel Search",
   "Exa Search",
   "Firecrawl",

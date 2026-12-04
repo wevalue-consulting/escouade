@@ -33,8 +33,9 @@ describe("le catalogue offert", () => {
   test("sans variable, aucun fournisseur de recherche web", () => {
     const offered = keys({});
     for (const key of RESEARCH_KEYS) expect(offered).not.toContain(key);
-    // Le reste du catalogue est intact.
-    expect(offered.length).toBe(CATALOGUE.length - RESEARCH_KEYS.length);
+    // Le reste du catalogue est intact, SearXNG à part : il a sa propre variable, SEARXNG_URL (#41).
+    expect(offered).not.toContain("searxng");
+    expect(offered.length).toBe(CATALOGUE.length - RESEARCH_KEYS.length - 1);
   });
 
   test("une variable vide n'ouvre rien", () => {
