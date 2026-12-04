@@ -483,6 +483,9 @@ export type DeploymentConfig = {
    * On by default. A deployment that cannot allow generated interfaces can explicitly opt out with
    * OPENBOT_GENERATIVE_UI=false or OPENBOT_GENERATIVE_UI=0.
    *
+   * Escouade : fermé par défaut, ouvert par OPENBOT_GENERATIVE_UI=true seul (voir
+   * `generativeUiEnabled`).
+   *
    * What it runs is sandboxed by the SDK, in an iframe with no same-origin access to this app, so a
    * generated interface reaches this deployment's data only through what the host hands it. This
    * deployment hands it nothing. It can load libraries from a CDN, which is the part a deployment
@@ -1675,8 +1678,13 @@ function accessibilityEnabled(environment: Environment): boolean {
  * interface that nothing renders. See DeploymentConfig.generativeUi.
  */
 function generativeUiEnabled(environment: Environment): boolean {
-  const value = optional(environment, "OPENBOT_GENERATIVE_UI");
-  return value !== "false" && value !== "0";
+  /*
+   * Escouade : la règle s'inverse. Le HTML généré peut charger des bibliothèques depuis un CDN
+   * public, donc une faute de frappe (`off`, `FALSE`) doit laisser fermé, pas ouvrir : seule la
+   * valeur `true`, écrite par l'exploitant, allume les interfaces, comme OPENBOT_EXPO_PUSH.
+   * `sovereign-defaults.ts` écrit aussi `false` quand rien n'est écrit.
+   */
+  return optional(environment, "OPENBOT_GENERATIVE_UI") === "true";
 }
 
 /** Same rule as generated interfaces: on unless explicitly "false" or "0". */

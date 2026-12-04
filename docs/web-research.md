@@ -25,8 +25,9 @@ n'utilise le navigateur du collègue IA.
 ## Activer la recherche
 
 0. L'exploitant nomme les fournisseurs admis, séparés par des virgules :
-   `OPENBOT_WEB_RESEARCH_VENDORS=parallel,exa,firecrawl` (ou une partie). Un serveur déjà ajouté
-   avant reste en place jusqu'à ce qu'un administrateur le retire.
+   `OPENBOT_WEB_RESEARCH_VENDORS=parallel,exa,firecrawl` (ou une partie). Un connecteur déjà
+   ajouté dont le fournisseur n'est pas nommé reste affiché, mais ses appels et la relecture de ses
+   outils sont refusés, et la raison s'affiche sur sa ligne ; le retirer s'il n'est pas voulu.
 1. En tant qu'administrateur, ouvrir Connecteurs et ajouter un fournisseur du catalogue. Pour les
    entrées avec clé, saisir la clé ; elle est stockée dans le coffre du serveur.
 2. Accorder les outils de recherche et de lecture aux collègues IA concernés.

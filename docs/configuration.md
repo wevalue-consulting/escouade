@@ -70,7 +70,8 @@ deux droits.
 | `WORKER_SHARED_SECRET` | valeur locale fixe avec `start.sh`, générée par le chart Helm | Secret du planificateur de routines. **À définir en production.** |
 | `SERVER_INTERNAL_URL` | | Lue par le planificateur : adresse du serveur vue depuis lui. |
 | `APP_DIST_DIR` | non défini | Emplacement de l'application compilée, dans l'image de conteneur. |
-| `OPENBOT_GENERATIVE_UI` | `false` (fermé par défaut) | Réponses des collègues IA sous forme d'interfaces qu'ils écrivent eux-mêmes. Le HTML généré peut charger des bibliothèques depuis un CDN public : `server/src/sovereign-defaults.ts` écrit `false` si la variable est absente ou vide. `true` les ouvre, sur décision de l'exploitant. |
+| `OPENBOT_GENERATIVE_UI` | `false` (fermé par défaut) | Réponses des collègues IA sous forme d'interfaces qu'ils écrivent eux-mêmes. Le HTML généré peut charger des bibliothèques depuis un CDN public : `server/src/sovereign-defaults.ts` écrit `false` si la variable est absente ou vide. Seule la valeur `true` les ouvre, sur décision de l'exploitant ; toute autre (`off`, `FALSE`, une faute de frappe) les laisse fermées. |
+| `VOICE_BASE_URL` | non défini | Adresse du service de voix en direct au protocole OpenAI, par exemple `https://api.openai.com/v1`. **Obligatoire** avec `VOICE_PROVIDER=openai-realtime` : sans elle, le serveur refuse de démarrer, et `OPENAI_BASE_URL` ne sert pas de repli. Inutile avec `xai-realtime`, qui nomme xAI. Les autres `VOICE_*` sont décrites dans la [référence d'origine](amont-openbot/configuration-reference.md). |
 | `OPENBOT_SELF_HOST_BANNER` | `false` (imposé) | Bandeau commercial de CopilotKit ; toujours masqué dans Escouade. |
 | `OPENBOT_PRODUCT_TELEMETRY` | `0` (imposé) | Télémétrie ; toujours désactivée dans Escouade. Voir [TELEMETRY.md](TELEMETRY.md). |
 
@@ -106,11 +107,17 @@ l'environnement, puis la ligne du collègue IA dans ce fichier, puis le modèle 
 un administrateur dans **Admin → Providers** ; tant qu'aucun n'est autorisé, tous
 utilisent le modèle par défaut. La liste est relue au démarrage puis toutes les six heures.
 
-**Aucun appel implicite à OpenAI.** La liste des modèles et la vérification du modèle au démarrage
-sont demandées à l'endpoint écrit dans `OPENAI_BASE_URL`, avec la clé. Sans cette variable, rien
-n'est demandé à `api.openai.com` : une clé Albert posée sans adresse n'y part pas, et le sélecteur ne
-propose que le modèle configuré. Un déploiement sur OpenAI en direct l'écrit en toutes lettres :
+**Pas de liste implicite chez OpenAI.** La liste des modèles et la vérification du modèle au
+démarrage sont demandées à l'endpoint écrit dans `OPENAI_BASE_URL`, avec la clé. Sans cette
+variable, elles ne sont pas demandées à `api.openai.com`, et le sélecteur ne propose que le modèle
+configuré. Un déploiement sur OpenAI en direct l'écrit en toutes lettres :
 `OPENAI_BASE_URL=https://api.openai.com/v1`.
+
+**Limite connue.** Cela ne ferme que la liste et la vérification. Avec une clé posée sans
+`OPENAI_BASE_URL`, les conversations, les titres, le choix du destinataire et le résumé d'un appel
+vocal partent encore vers `api.openai.com`, l'adresse par défaut de la bibliothèque : écrire
+toujours `OPENAI_BASE_URL` (le profil souverain la pose sur Albert). Le refus au démarrage est prévu
+(voir le [guide du RSSI](guide/rssi.md), « À venir »).
 
 Dans `model.yaml` du paquet de configuration :
 

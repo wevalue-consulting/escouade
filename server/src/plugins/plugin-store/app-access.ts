@@ -351,7 +351,8 @@ export function appAccessMethods(context: StoreContext) {
     listed: BrokerApp[] | null | undefined,
   ): Promise<AppCandidate | null> {
     const entry = catalogueEntry(key);
-    if (entry)
+    // Escouade : une entrée fermée (`catalogueOffered`) n'est pas une app qu'on peut demander.
+    if (entry && catalogueOffered(entry))
       return absent({
         key: entry.key,
         title: entry.title,

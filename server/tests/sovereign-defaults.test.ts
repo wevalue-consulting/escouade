@@ -8,7 +8,9 @@
  * si le consommateur rouvre le flux de lui-même.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { loadConfig } from "../src/config";
 import { configuredDeliveryProviders } from "../src/delivery/routes";
 import { createModelCatalogue } from "../src/model-catalogue";
@@ -50,6 +52,39 @@ function defaults(
 }
 
 describe("le module est chargé avant tout le reste du serveur", () => {
+  /*
+   * Ce que fait la production : importer le module, sans rien appeler. Dans un processus à part,
+   * lancé hors du dépôt avec un environnement vide (sinon Bun chargerait un `.env` ou un
+   * `bunfig.toml` de la machine), et qui imprime ce que l'import a laissé dans process.env.
+   */
+  test("l'importer applique les défauts à process.env", () => {
+    const empty = mkdtempSync(join(tmpdir(), "escouade-defauts-"));
+    try {
+      const module = join(import.meta.dir, "../src/sovereign-defaults.ts");
+      const child = Bun.spawnSync({
+        cmd: [
+          process.execPath,
+          "-e",
+          `await import(${JSON.stringify(module)}); console.log(JSON.stringify(process.env));`,
+        ],
+        cwd: empty,
+        env: { PATH: process.env.PATH ?? "" },
+      });
+      expect(child.exitCode).toBe(0);
+      const seen = JSON.parse(child.stdout.toString()) as Record<
+        string,
+        string
+      >;
+      for (const [name, value] of Object.entries({
+        ...FORCED,
+        ...CLOSED_BY_DEFAULT,
+      }))
+        expect(seen[name]).toBe(value);
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  });
+
   test("première importation de index.ts", () => {
     const source = readFileSync(`${import.meta.dir}/../src/index.ts`, "utf8");
     const first = source.match(/^import\s[^;]*;/m)?.[0];
@@ -142,6 +177,11 @@ describe("interfaces générées : fermées par défaut", () => {
 
   test("allumées par l'exploitant qui écrit true", () => {
     expect(generativeUi({ OPENBOT_GENERATIVE_UI: "true" })).toBe(true);
+  });
+
+  test("une valeur mal écrite les laisse éteintes", () => {
+    for (const value of ["off", "FALSE", "False", "no", "1", "oui"])
+      expect(generativeUi({ OPENBOT_GENERATIVE_UI: value })).toBe(false);
   });
 });
 

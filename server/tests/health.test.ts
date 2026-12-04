@@ -5,7 +5,9 @@ import { testEnvironment } from "./support/environment";
 
 const app = createApp(
   loadConfig({
-    ...testEnvironment(),
+    // Escouade : les interfaces générées sont fermées par défaut ; ce test les ouvre pour lire ce
+    // que le navigateur reçoit quand elles le sont.
+    ...testEnvironment({ OPENBOT_GENERATIVE_UI: "true" }),
   }),
 );
 
@@ -42,8 +44,8 @@ describe("runtime capabilities", () => {
     await expect(response.json()).resolves.toEqual({
       mode: "intelligence",
       durableHistory: true,
-      // Default-on. The browser reads this to decide whether to offer the tool that generates an
-      // interface, so it has to be here and not only in the runtime.
+      // Opened above (Escouade: off by default). The browser reads this to decide whether to offer
+      // the tool that generates an interface, so it has to be here and not only in the runtime.
       generativeUi: true,
       // Default-on: a fresh clone is somebody evaluating the template.
       selfHostBanner: true,
