@@ -102,6 +102,9 @@ function sending(
 }
 
 beforeAll(() => {
+  // The app's query client is one module for the whole run: a file before this one can leave the
+  // signed-in person in it, without the email the call widget reads. Start as this file does alone.
+  queryClient.clear();
   gateway = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,

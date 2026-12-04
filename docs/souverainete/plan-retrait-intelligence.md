@@ -9,7 +9,8 @@ il est livré en image binaire.
 | Brique | Licence | Statut dans le fork |
 |---|---|---|
 | Serveur (passerelle, politiques CEL, audit, identité) | MIT (v1.0.3), redistribué sous EUPL v1.2 | Dans le dépôt, maintenu par nous |
-| Interfaces web, desktop, mobile, extension | MIT | Dans le dépôt |
+| Interface web, extension Recorder | MIT | Dans le dépôt |
+| Applications de bureau (Tauri) et mobile (Expo), harnais de frameworks tiers | MIT | Retirés du dépôt (décembre 2026) |
 | Paquets npm `@copilotkit/*` (runtime, core, react, channels, learning) | MIT | Dépendances, inchangées |
 | Service CopilotKit Intelligence (threads, mémoire, learning, passerelle temps réel) | Propriétaire, licence séparée | À retirer |
 | Télémétrie CopilotKit (Segment / PostHog) | n/a | Coupée dans le code |
@@ -97,6 +98,37 @@ Limites connues :
 - **Flux de conversation** : Bun coupait un run resté muet plus de 10 s (modèle qui réfléchit) ;
   le délai d'inactivité est levé pour les requêtes `text/event-stream`.
 
+## Fait (élagage, décembre 2026)
+
+L'amont OpenBot ne publie plus le code du serveur depuis la v1.1.0 : le fork ne suivra plus ses
+versions. Le dépôt ne garde que ce qui sert un déploiement pour une administration ou l'instance
+WeValue.
+
+- **Retirés** : l'application de bureau (`desktop/`, Tauri), l'application mobile (`mobile/`, Expo),
+  et 13 harnais de frameworks tiers que ni `docker-compose.yml`, ni les charts, ni le serveur ne
+  construisent (`agent-adk`, `agent-ag2`, `agent-agno`, `agent-antigravity`, `agent-claude-sdk`,
+  `agent-crewai`, `agent-langgraph-agui`, `agent-langroid`, `agent-llamaindex`, `agent-mastra`,
+  `agent-microsoft`, `agent-pydantic-ai`, `agent-strands`). Les tests qui lisaient leurs fichiers ont
+  été retirés ou ramenés à ce qui reste dans le dépôt.
+- **Gardés** : `agent-computer`, `agent-bot`, `agent-langgraph` (lancés par le compose) ; l'extension
+  Recorder (`extension/`), que `agent-computer` construit dans son image pour ouvrir le navigateur
+  d'une personne. Le Recorder envoie ses enregistrements à Learning, donc à Intelligence : son sort se
+  règle avec le lot 3.
+- **Catalogue des frameworks** : `shared/harnesses.json` reste, lu par le serveur et l'interface
+  (création d'un collègue IA, sous-titres). Le champ `image` y nomme des images que le dépôt ne
+  construit plus.
+- **Outillage de publication d'OpenBot** : retiré avec les workflows qui le lançaient. Il publiait
+  les installateurs du desktop et leur miroir `downloads.copilotkit.ai` (`scripts/downloads-*`,
+  `release-attach-installers.sh`, `release-becomes-latest.sh`, `release-download-names.sh`,
+  `release-update-feed.sh`, `release-make-latest.sh`), et préparait une version d'OpenBot
+  (`release-prepare.ts`, `release-ci-gate.ts`, `release-candidate-check.ts`, `release-version.ts`).
+  Reste `scripts/release-manifest.ts`, qui écrit le manifeste de version que lit `scripts/update.ts` ;
+  les tests du chemin de mise à jour s'en servent. Son sort se décide avec celui de `update.ts`.
+- **Reste à retirer** : le code de l'interface et du serveur qui dialogue avec l'application de bureau
+  (**Paramètres > Cet ordinateur**, `app/src/lib/desktop/`, `server/src/host-access/`,
+  `desktop-connection-failure.ts`, forfait ChatGPT ou Claude par harnais dans `agents/plan-model.ts`),
+  et l'envoi de notifications à l'application mobile par Expo (désactivé sans `EXPO_PROJECT_ID`).
+
 ## Inventaire du couplage à Intelligence (serveur v1.0.3)
 
 76 fichiers sur 409 citent Intelligence. Cinq fonctions en dépendent :
@@ -107,7 +139,7 @@ Limites connues :
 | Mémoire personnelle | `memory/store.ts`, `memory/intelligence.ts` | Le store a déjà une table locale (`personal_memories`) : la rendre seule source, rappel par pgvector et embeddings Albert |
 | Automatic Learning | `learning/*` | Désactivé dans un premier temps ; réécriture éventuelle plus tard |
 | Contrôle de licence et d'entitlement | `intelligence-entitlement-check.ts`, `intelligence-startup.ts`, `setup/checklist.ts`, `self-host-banner.ts` | Supprimés |
-| Desktop (Intelligence locale via la CLI CopilotKit) | `desktop/` | Hors périmètre : la cible est un serveur Kubernetes en hébergement qualifié |
+| Desktop (Intelligence locale via la CLI CopilotKit) | `desktop/` | Retiré du dépôt en décembre 2026 : la cible est un serveur Kubernetes en hébergement qualifié |
 
 ## Lots suivants
 

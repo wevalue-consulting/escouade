@@ -175,8 +175,15 @@ test("cut to what a crowded request has room for, the Bot is still sent the acti
     parameters: held[0]?.parameters as never,
     execute: async () => "",
   }));
+  // Whatever else the Bot holds is sent as well, and keeps its own room: Routines stays in front on
+  // every step, and the personal edition gives this Bot any server another suite left in the shared
+  // test database. Gmail's eleven places are the room the report is about.
+  const others = held.filter((tool) => !tool.ref.startsWith(`${serverId}/`));
   const sent = (text: string) =>
-    fitToolLimit([...own, ...held], { limit: own.length + 11, text })
+    fitToolLimit([...own, ...held], {
+      limit: own.length + others.length + 11,
+      text,
+    })
       .map((tool) => tool.ref)
       .filter((ref) => ref.startsWith(`${serverId}/`))
       .map((ref) => ref.slice(serverId.length + 1));

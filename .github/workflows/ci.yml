@@ -272,18 +272,13 @@ jobs:
       - run: bun install --frozen-lockfile
       # Root test discovery imports tests that live in packages with their own lockfile, so each of
       # their trees is installed too: the Bot's startup tests spawn the real entrypoint, the LangGraph
-      # Bot's history tests import @langchain/core, the computer's import `web-bot-auth`, the Mastra
-      # Bot's load Mastra, and the desktop's React tests pin their JSX runtime in its lockfile.
+      # Bot's history tests import @langchain/core, and the computer's import `web-bot-auth`.
       - run: bun install --frozen-lockfile
         working-directory: agent-bot
       - run: bun install --frozen-lockfile
         working-directory: agent-langgraph
       - run: bun install --frozen-lockfile
         working-directory: agent-computer
-      - run: bun install --frozen-lockfile
-        working-directory: agent-mastra
-      - run: bun install --frozen-lockfile
-        working-directory: desktop
       # The same migrator a deployment runs, rather than `drizzle-kit migrate`: it refuses a database
       # holding a stamp newer than the migrations it is about to walk past.
       - run: bun scripts/migrate.ts

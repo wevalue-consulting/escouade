@@ -6,8 +6,6 @@ import {
   expect,
   test,
 } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { ConnectPrompt } from "@openbot/shared/connect-prompt";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -27,7 +25,7 @@ import { appAccess } from "./app-access-fixture";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * ONE PRESS ON THE CHAT CARD, IN THE DESKTOP, FOR AN APP NOBODY HAS TURNED ON.
+ * ONE PRESS ON THE CHAT CARD, FOR AN APP NOBODY HAS TURNED ON.
  *
  * OpenBot Personal on a fresh install: a Bot asked for Gmail, which nobody had turned on, and drew
  * this card. The press turned Gmail on and stopped there. The card swapped to "You haven't connected
@@ -35,19 +33,9 @@ import { settleReactWork } from "./settle-react-work";
  *
  * Drawn here as it is in a conversation: the real card, the real query client its writes refresh,
  * the route answers in the shapes the server gives them (`app-access-routes.integration.test.ts`),
- * and the window shim the Desktop injects (`desktop/src-tauri/src/outside-links.js`), which hands
- * the sign-in to the person's own browser.
+ * and the browser tab the card claims on the press. (Escouade dropped OpenBot Desktop and the window
+ * shim it injected; the tab a browser hands back is the path every deployment takes now.)
  */
-
-const SHIM = readFileSync(
-  join(import.meta.dir, "../../desktop/src-tauri/src/outside-links.js"),
-  "utf8",
-);
-
-type DesktopPage = Window & {
-  __openbotNavigate?: (to: string) => void;
-  __openbotOutsideLinks?: boolean;
-};
 
 const CONSENT = "https://backend.composio.dev/api/v3/s/abc123";
 
@@ -69,23 +57,30 @@ afterEach(() => {
   queryClient.clear();
   global.fetch = originalFetch;
   window.open = originalOpen;
-  const page = window as DesktopPage;
-  page.__openbotOutsideLinks = false;
-  page.__openbotNavigate = undefined;
 });
 afterAll(async () => {
   await settleReactWork();
   GlobalRegistrator.unregister();
 });
 
-/** The Desktop window: its shim installed, and every address it hands the browser recorded. */
-function inTheDesktop() {
+/**
+ * A browser: the tab the card claims on the press (`window.open("", "_blank")`, see
+ * `connect-in-new-tab.ts`), recording every address the card sends it to.
+ */
+function inABrowser() {
   const browser: string[] = [];
-  const page = window as DesktopPage;
-  page.__openbotOutsideLinks = false;
-  page.__openbotNavigate = (to) => browser.push(to);
-  // biome-ignore lint/security/noGlobalEval: the desktop window evaluates this shim in the page's global scope; the test must run it the same way.
-  globalThis.eval(SHIM);
+  const send = (to: string | URL) => {
+    const href = String(to);
+    if (href && href !== "about:blank") browser.push(href);
+  };
+  window.open = (() =>
+    ({
+      opener: null,
+      closed: false,
+      close() {},
+      focus() {},
+      location: { assign: send, replace: send },
+    }) as unknown as Window) as typeof window.open;
   return browser;
 }
 
@@ -203,7 +198,7 @@ test.each([
 ])(
   "one press turns Gmail on and opens its sign-in in the person's browser: %s",
   async (_, before, label) => {
-    const browser = inTheDesktop();
+    const browser = inABrowser();
     let answer: () => void = () => {};
     const writes = serving(
       before,

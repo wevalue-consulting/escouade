@@ -17,14 +17,13 @@ const ROOTS = [
   "app/tests",
   "agent-computer/src",
   "agent-computer/tests",
-  "desktop/src-tauri/src",
   "extension/src",
   "extension/tests",
   "server/src",
   "server/tests",
   "shared",
 ];
-const SOURCE = /\.(ts|tsx|rs)$/;
+const SOURCE = /\.(ts|tsx)$/;
 /** Review history standing in for a reason. */
 const HISTORY =
   /code[- ]owner(?:'s)? review|review fixes|blocker \d of the|the review's blocker/i;
