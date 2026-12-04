@@ -61,7 +61,7 @@ const footer = (view: ReturnType<typeof render>) => {
   return found;
 };
 
-/** The primary and the second button, in the footer, without the desktop's Back. */
+/** The footer's buttons without the desktop's Back: the primary alone. */
 const footerButtons = (view: ReturnType<typeof render>) =>
   Array.from(footer(view).querySelectorAll("button")).filter(
     (button) => !button.hasAttribute("data-onboarding-back"),
@@ -129,8 +129,8 @@ test("on a phone, Back sits in the top bar and the button is pinned below the st
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   }
-  // No step here is optional, so nothing offers to skip it.
-  expect(view.queryByRole("button", { name: "Not now" })).toBeNull();
+  // One way on: no second button beside it.
+  expect(footerButtons(view)).toHaveLength(1);
 });
 
 test("the step's words and its picture sit in their own panes, words first", () => {
@@ -227,58 +227,17 @@ test("a step that joins the list later does not move somebody off theirs", () =>
   expect(progress(view).getAttribute("aria-valuetext")).toBe("Step 2 of 4");
 });
 
-/** Three steps where the second is optional, the way Talk to us is. */
-const OPTIONAL: OnboardingStep[] = [
+/** Three plain steps, for what a step's own primary does. */
+const THREE: OnboardingStep[] = [
   plain("one", "One"),
-  {
-    ...plain("apps", "Connect your apps"),
-    secondary: { label: "Not now" },
-    footnote: "You can connect more apps later.",
-  },
+  plain("apps", "Connect your apps"),
   plain("three", "Three"),
 ];
 
-test("an optional step says Continue, with Not now beside it, the same size", () => {
-  const view = draw({ initialStepId: "apps", steps: OPTIONAL });
-
-  const [continueButton, notNow] = footerButtons(view);
-  expect(footerButtons(view)).toHaveLength(2);
-  expect(continueButton?.textContent).toBe("Continue");
-  expect(notNow?.textContent).toBe("Not now");
-  // Under the primary on a phone, in the same column, and drawn the same height and shape.
-  expect(continueButton?.parentElement).toBe(notNow?.parentElement ?? null);
-  expect(
-    continueButton &&
-      notNow &&
-      continueButton.compareDocumentPosition(notNow) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  for (const shape of ["h-[52px]", "w-full", "rounded-full"]) {
-    expect(continueButton?.className).toContain(shape);
-    expect(notNow?.className).toContain(shape);
-  }
-});
-
-test("the footnote sits just above the buttons", () => {
-  const view = draw({ initialStepId: "apps", steps: OPTIONAL });
-
-  const footnote = view.getByText("You can connect more apps later.");
-  expect(footnote.closest("footer")).not.toBeNull();
-  expect(
-    footnote.compareDocumentPosition(primary(view)) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-});
-
-test("Continue and Not now both move on", async () => {
-  const continued = draw({ initialStepId: "apps", steps: OPTIONAL });
-  fireEvent.click(continued.getByRole("button", { name: "Continue" }));
-  expect(await continued.findByRole("heading", { name: "Three" })).toBeTruthy();
-  cleanup();
-
-  const skipped = draw({ initialStepId: "apps", steps: OPTIONAL });
-  fireEvent.click(skipped.getByRole("button", { name: "Not now" }));
-  expect(await skipped.findByRole("heading", { name: "Three" })).toBeTruthy();
+test("Continue moves on", async () => {
+  const view = draw({ initialStepId: "apps", steps: THREE });
+  fireEvent.click(view.getByRole("button", { name: "Continue" }));
+  expect(await view.findByRole("heading", { name: "Three" })).toBeTruthy();
 });
 
 test("a step's own action decides when to move on", async () => {
@@ -286,15 +245,15 @@ test("a step's own action decides when to move on", async () => {
   const view = draw({
     initialStepId: "apps",
     steps: [
-      OPTIONAL[0] as OnboardingStep,
+      THREE[0] as OnboardingStep,
       {
-        ...(OPTIONAL[1] as OnboardingStep),
+        ...(THREE[1] as OnboardingStep),
         primaryLabel: "Turn on notifications",
         onPrimary: (next) => {
           handed = next;
         },
       },
-      OPTIONAL[2] as OnboardingStep,
+      THREE[2] as OnboardingStep,
     ],
   });
 
@@ -310,14 +269,14 @@ test("a move handed out on one step does nothing once somebody has left it", asy
   const view = draw({
     initialStepId: "apps",
     steps: [
-      OPTIONAL[0] as OnboardingStep,
+      THREE[0] as OnboardingStep,
       {
-        ...(OPTIONAL[1] as OnboardingStep),
+        ...(THREE[1] as OnboardingStep),
         onPrimary: (next) => {
           handed = next;
         },
       },
-      OPTIONAL[2] as OnboardingStep,
+      THREE[2] as OnboardingStep,
     ],
   });
 
@@ -333,13 +292,13 @@ test("a done primary reads green with a check", () => {
   const view = draw({
     initialStepId: "apps",
     steps: [
-      OPTIONAL[0] as OnboardingStep,
+      THREE[0] as OnboardingStep,
       {
         ...plain("apps", "Get notified"),
         primaryLabel: "Notifications on",
         primaryDone: true,
       },
-      OPTIONAL[2] as OnboardingStep,
+      THREE[2] as OnboardingStep,
     ],
   });
 
@@ -350,39 +309,17 @@ test("a done primary reads green with a check", () => {
   expect(done?.className).toContain("bg-emerald-500/10");
 });
 
-test("an optional step keeps Not now's place when it goes, so the primary doesn't move", () => {
-  const view = draw({
-    initialStepId: "apps",
-    steps: [
-      OPTIONAL[0] as OnboardingStep,
-      {
-        ...plain("apps", "Get notified"),
-        primaryLabel: "Notifications on",
-        primaryDone: true,
-        optional: true,
-      },
-      OPTIONAL[2] as OnboardingStep,
-    ],
-  });
-
-  expect(footerButtons(view)).toHaveLength(1);
-  const slot = footer(view).querySelector("[data-onboarding-secondary-slot]");
-  expect(slot?.className).toContain("h-[52px]");
-  expect(slot?.getAttribute("aria-hidden")).toBe("true");
-});
-
 test("a waiting primary shows a spinner, says it is busy, and can't be pressed again", () => {
   const view = draw({
     initialStepId: "apps",
     steps: [
-      OPTIONAL[0] as OnboardingStep,
+      THREE[0] as OnboardingStep,
       {
         ...plain("apps", "Get notified"),
         primaryLabel: "Turn on notifications",
         primaryPending: true,
-        secondary: { label: "Not now" },
       },
-      OPTIONAL[2] as OnboardingStep,
+      THREE[2] as OnboardingStep,
     ],
   });
 
@@ -439,7 +376,7 @@ test("held by its caller, it asks to move and draws whatever step it is handed",
     <OnboardingWizard
       onMove={(to, way) => asked.push([to, way])}
       stepId="apps"
-      steps={OPTIONAL}
+      steps={THREE}
     />,
   );
 
@@ -456,7 +393,7 @@ test("held by its caller, it asks to move and draws whatever step it is handed",
     <OnboardingWizard
       onMove={(to, way) => asked.push([to, way])}
       stepId="one"
-      steps={OPTIONAL}
+      steps={THREE}
     />,
   );
   const heading = await view.findByRole("heading", { name: "One" });
