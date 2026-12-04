@@ -138,7 +138,9 @@ function appFor(actor: Actor, available = true) {
       new Set(),
       undefined,
       true,
-      undefined,
+      // Comme app.ts : l'adresse du collègue IA intégré, que la création écrit pour un collègue IA
+      // sans adresse, n'est pas externe (external-bots.integration.test.ts).
+      "https://managed.example.test/ag-ui",
       undefined,
       undefined,
       { available },

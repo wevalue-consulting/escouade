@@ -308,6 +308,114 @@ URI de redirection. Chaque personne connecte son propre espace et choisit, sur l
 pages qu'elle ouvre. Notion n'a pas de permission en lecture seule : les écritures sont repérées par
 Escouade et passent par les règles de validation.
 
+## Docs (La Suite numérique) : le compte de chaque personne
+
+Le collègue IA cherche, lit et crée des documents dans l'instance Docs de l'administration, avec le
+compte de la personne qui demande. Docs y est un **serveur de ressources OIDC** : son API externe
+(`/external_api/v1.0`) reçoit le jeton d'accès que le fournisseur d'identité de l'administration a
+délivré à Escouade pour cette personne, le fait vérifier par ce fournisseur (introspection) et
+n'ouvre que les documents que la personne peut ouvrir. Comme pour Microsoft 365, le jeton de
+rafraîchissement de la personne est chiffré dans le coffre, et aucun serveur MCP tiers ne voit le
+jeton : le connecteur est servi dans le déploiement (`server/src/plugins/lasuite-docs.ts`).
+
+**Ce que le collègue IA fait** : chercher des documents par leur titre, lister les plus récents, lire
+un document (en Markdown), lister ses sous-pages, et créer un document, au premier niveau ou sous un
+document parent. **Chaque création est soumise à la personne, à chaque fois** : seuls « Autoriser une
+fois » et « Refuser » sont proposés, quelles que soient ses règles ou celles de l'équipe. **Il ne
+modifie, ne déplace, ne partage et ne supprime aucun document** : ces outils n'existent pas.
+
+### Variables
+
+Fermé par défaut : sans les trois premières variables, aucun appel ne part, ni vers Docs ni vers le
+fournisseur d'identité. Une variable posée mais invalide ferme aussi le connecteur ; elle n'est
+jamais complétée ni devinée.
+
+| Variable | Signification |
+|---|---|
+| `LASUITE_DOCS_URL` | L'adresse de l'instance Docs, sans chemin : `https://docs.ministere.fr`. Le chemin de l'API est celui du code. |
+| `LASUITE_OIDC_AUTHORIZATION_URL` | Le point d'autorisation du fournisseur d'identité, où la personne consent. |
+| `LASUITE_OIDC_TOKEN_URL` | Son point de jetons, où Escouade échange le code puis renouvelle le jeton. |
+| `LASUITE_OIDC_SCOPES` | Facultatif. Les scopes demandés, séparés par des espaces ; `openid` est obligatoire. Par défaut `openid offline_access`. Avec ProConnect, qui ne connaît pas `offline_access` : `openid`. |
+
+Les trois adresses sont en https, sans identifiant, paramètre ni fragment. Une adresse en http n'est
+admise que si son hôte est nommé dans `MCP_ALLOWED_HOSTS` (une pile de test, un réseau interne).
+L'adresse des identifiants du cloud est toujours refusée.
+
+### Le fournisseur d'identité
+
+Docs et Escouade doivent dépendre du **même fournisseur d'identité** : celui avec lequel les agents se
+connectent à Docs. Escouade y est un client OIDC confidentiel, distinct de celui de Docs :
+
+1. Créer le client (Keycloak : un client `openid-connect` confidentiel, flux standard, PKCE `S256`) et
+   déclarer l'URI de redirection `<OPENBOT_PUBLIC_URL>/api/plugins/oauth/callback`, au caractère près.
+   La page **Administration → Plugins → Docs** affiche la valeur exacte du déploiement.
+2. Keycloak : les personnes doivent avoir le rôle `offline_access` (il fait partie des rôles par
+   défaut d'un royaume ; un import de royaume qui déclare ses utilisateurs doit le leur donner), sans
+   quoi Keycloak refuse le jeton hors ligne et la connexion échoue.
+3. Coller l'identifiant et le secret du client dans **Administration → Plugins → Docs**.
+
+**ProConnect.** Docs s'appuie sur ProConnect dans l'administration. Trois limites, relevées le
+04/12/2026 dans la documentation et le code de ProConnect :
+
+- Escouade doit être déclaré comme fournisseur de services ProConnect, et Docs doit accepter son
+  identifiant de client (`OIDC_RS_ALLOWED_AUDIENCES`, ci-dessous).
+- ProConnect ne connaît pas `offline_access` : écrire `LASUITE_OIDC_SCOPES=openid`. Son jeton de
+  rafraîchissement a une durée de vie courte (quelques heures) : la personne reconnecte Docs ensuite,
+  et une tâche programmée la nuit ne peut pas lire Docs.
+- ProConnect n'offre pas l'échange de jeton (RFC 8693) : un même jeton ne peut pas servir à la fois à
+  la connexion à Escouade et à Docs. La personne connecte donc Docs une fois, en plus de sa connexion
+  à Escouade.
+
+Une organisation qui n'est pas une administration (un prestataire, par exemple) ne peut pas utiliser
+ProConnect pour ses propres agents : elle met Docs et Escouade derrière son propre fournisseur
+(Keycloak, éventuellement fédéré à son annuaire). Le fournisseur doit offrir l'introspection
+(RFC 7662), que Docs utilise pour vérifier chaque jeton.
+
+### Côté Docs
+
+L'exploitant de l'instance Docs (v6.1.1 testée) pose dans l'environnement du backend :
+
+| Variable de Docs | Valeur |
+|---|---|
+| `OIDC_RESOURCE_SERVER_ENABLED` | `True` |
+| `OIDC_OP_URL`, `OIDC_OP_INTROSPECTION_ENDPOINT` | L'émetteur et le point d'introspection du fournisseur. |
+| `OIDC_RS_CLIENT_ID`, `OIDC_RS_CLIENT_SECRET` | Le client avec lequel Docs interroge l'introspection (celui de Docs suffit). |
+| `OIDC_RS_AUDIENCE_CLAIM` | `client_id` avec Keycloak : le client à qui le jeton a été délivré. |
+| `OIDC_RS_ALLOWED_AUDIENCES` | L'identifiant du client d'Escouade. Un jeton délivré à un autre client est refusé. |
+| `EXTERNAL_API` | Les actions ouvertes à l'API externe. Celles par défaut, plus `formatted_content` pour la lecture. Un dictionnaire **Python**, pas du JSON (`True`, pas `true`) : `{"documents": {"enabled": True, "actions": ["list", "retrieve", "create", "children", "formatted_content"]}, "document_access": {"enabled": False, "actions": []}, "document_invitation": {"enabled": False, "actions": []}, "users": {"enabled": True, "actions": ["get_me"]}}` |
+| `CONVERSION_UPLOAD_ENABLED` | `true`, pour créer un document avec son contenu (Docs convertit le Markdown). Sans elle, seule la création d'un document vide passe. |
+
+Laisser `document_access` et `document_invitation` fermés : Escouade n'en a pas besoin, et ils
+ouvriraient le partage à tout client admis.
+
+Deux comportements de Docs à connaître :
+
+- **Une personne doit s'être connectée une fois à Docs** avant que son collègue IA puisse l'utiliser :
+  Docs ne crée pas de compte depuis l'API externe. Sinon, Docs répond 401 et le collègue IA le dit.
+- **Le titre d'un document créé avec son contenu finit par `.md`** : Docs nomme un document importé
+  d'après le fichier envoyé, extension comprise, et n'accepte que `.md` ou `.docx`. La personne peut
+  renommer le document dans Docs.
+
+### Flux sortants
+
+Du serveur Escouade : le point de jetons (`LASUITE_OIDC_TOKEN_URL`) et l'API de Docs
+(`LASUITE_DOCS_URL` + `/external_api/v1.0`). Aucune redirection n'est suivie : une réponse 3xx de Docs
+est une erreur, et le jeton ne part jamais vers une autre adresse. L'adresse enregistrée en base pour
+le connecteur est ignorée : chaque appel part vers celle de la configuration. Le navigateur de la
+personne va chez le fournisseur d'identité pour consentir (`LASUITE_OIDC_AUTHORIZATION_URL`).
+Déconnecter Docs efface le jeton dans Escouade sans le révoquer chez le fournisseur d'identité, où il
+expire à sa date.
+
+Aucun serveur ne peut être ajouté par adresse sur l'hôte de `LASUITE_DOCS_URL`, même nommé dans
+`MCP_ALLOWED_HOSTS` : ce serait un jeton commun, donc une intégration partagée. Ce refus est vérifié à
+l'ajout, une fois `LASUITE_DOCS_URL` écrite : un serveur ajouté sur cet hôte avant la configuration
+reste, à retirer à la main dans **Administration → Plugins**.
+
+### Pile de test
+
+[`docker/lasuite/`](../docker/lasuite/README.md) démarre Docs v6.1.1 et Keycloak sur la machine, avec
+deux personnes de test, et décrit le branchement d'Escouade.
+
 ## Export du registre vers un SIEM
 
 Chaque ligne du registre d'audit est aussi émise en enregistrement OTLP sur HTTP, pour un SIEM ou un
@@ -342,7 +450,7 @@ base reste la référence. Désactivé tant qu'aucun endpoint n'est défini.
 | `COMPUTER_BROWSER_MODE` | `headed` (par défaut sous Linux, sur un écran virtuel Xvfb) ou `headless`. |
 | `AGENT_COMPUTER_POLICY` | Règles d'action en JSON : `{"mode":"enforce","deny":[...],"allow":[...]}`. `mode` vaut `enforce` ou `dry-run`. Un JSON invalide empêche le démarrage. |
 | `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` | `true` autorise la navigation vers des adresses privées et vers les noms du réseau interne (un seul mot, `.local`, `.internal`, `.lan`, `.home.arpa`). Développement local uniquement ; refusé en production. Sans elle, un tel nom ne passe que si la politique réseau du collègue IA est une liste d'autorisation. |
-| `AGENT_ENDPOINT_ALLOWED_HOSTS` | Adresses privées où un agent externe peut être déclaré, séparées par des virgules. Hôte, avec port facultatif ; correspondance exacte. |
+| `AGENT_ENDPOINT_ALLOWED_HOSTS` | Adresses privées où un agent externe peut être déclaré, séparées par des virgules. Hôte, avec port facultatif ; correspondance exacte. Réservé aux administrateurs : seul un administrateur crée, repointe, duplique ou essaie un collègue IA sur l'un de ces hôtes, comme sur toute adresse que le déploiement ne fait pas tourner lui-même (voir le [guide du RSSI](guide/rssi.md)). |
 | `OPENBOT_ONE_COMPUTER_EACH` | `false` avec `start.sh` : un poste partagé au lieu d'un par personne. |
 
 Exemple de règles d'action pour une administration :

@@ -14,9 +14,8 @@ Règle : rien ne sort sans une variable que l'exploitant a écrite lui-même, ou
 d'un administrateur à l'écran quand la ligne le dit. Une variable vide compte comme absente. Le
 tableau donne, pour chaque flux connu, son état par défaut et ce qui l'ouvre ; les valeurs par
 défaut sont vérifiées par `server/tests/sovereign-defaults.test.ts` et les tests cités dans chaque
-ligne. Deux flux échappent encore à cette règle : les collègues IA à une adresse externe et les
-conversations envoyées avec une clé de modèle sans `OPENAI_BASE_URL` (voir leurs lignes et « À
-venir »).
+ligne. Un flux échappe encore à cette règle : les conversations envoyées avec une clé de modèle sans
+`OPENAI_BASE_URL` (voir sa ligne et « À venir »).
 
 | Flux | État |
 |---|---|
@@ -34,16 +33,17 @@ venir »).
 | Conversations | **Dans la base PostgreSQL du déploiement uniquement** (`THREAD_STORE=postgres`, par défaut). Aucun appel à CopilotKit. |
 | Polices et icônes de l'interface | **Servies par le déploiement** (DM Sans, icône de l'application installable) : aucun appel à Google Fonts ni à un CDN. |
 | Étapes de l'accueil (première connexion) | **Rien ne sort des étapes.** Deux étapes au plus (Bienvenue, puis le nom s'il n'est pas déjà connu), servies par le déploiement. L'étape « Réserver une démonstration » de l'amont, qui intégrait le calendrier de réservation de l'éditeur d'origine (Calendly) pour une personne qui essayait le logiciel seule, est retirée. Vérifié par `app/tests/onboarding-route.test.tsx` : aucune adresse extérieure dans ce que les étapes dessinent, dans ce qu'elles demandent au réseau par `fetch`, ni dans le code de l'application qu'elles importent (hors commentaires ; les paquets npm ne sont pas lus). **Non couvert par ce test** : l'enveloppe de l'application, commune à toutes les pages et rendue aussi autour de l'accueil (`app/index.html`, `app/src/routes/__root.tsx`, `app/src/routes/_authed.tsx`), notamment le fournisseur CopilotKit et le dialogue « OpenBot for Business », fermé par défaut. |
-| Serveurs MCP internes (Grist, Docs) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
+| Serveurs MCP internes (Grist) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
 | Serveurs MCP publics ajoutés par adresse | **Sur décision d'un administrateur** (écran Connecteurs) : tout serveur public en https est admis, les adresses privées et celle des identifiants du cloud refusées. Rien n'est ajouté par défaut. |
 | Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts`. Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
 | Microsoft 365 (courriels, agenda, fichiers) | **Fermé par défaut.** Ouvert seulement quand l'exploitant nomme l'annuaire (`MICROSOFT_365_TENANT_ID`, à défaut `MICROSOFT_OAUTH_TENANT_ID` ; `common` refusé) et qu'un administrateur pose l'inscription Entra (**Administration → Applications**). Puis, avec le compte de chaque personne, vers `login.microsoftonline.com` (jetons), `graph.microsoft.com` (l'API) et l'hôte SharePoint de l'annuaire (téléchargement présigné, sans jeton, refusé vers tout hôte hors de `.sharepoint.com`). Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Permissions déléguées uniquement, jamais `Mail.Send`. Voir la [configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne). |
+| Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
 | Connecteurs d'applications par courtier (Composio, Arcade) | **Fermés par défaut.** Aucun client n'est construit tant que `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` n'est pas posée ; une clé vide n'ouvre rien. Services tiers d'éditeurs américains : le profil souverain les laisse vides, et le fork les remplace par des connecteurs hébergés dans le déploiement. Ouvert, un courtier échappe aux garanties des connecteurs Microsoft 365 et Notion de cette page : il pourrait proposer Outlook avec envoi, ou Notion par un compte partagé. |
 | Notifications mobiles (Expo, `exp.host`) | **Fermées par défaut.** Ouvertes seulement par `OPENBOT_EXPO_PUSH=true` avec `EXPO_PROJECT_ID` ; le titre et le début du message partent alors chez Expo. L'application mobile n'est pas livrée par Escouade. |
 | Réception de mails par Amazon SES | **Fermée par défaut.** Ouverte seulement par `OPENBOT_INBOUND_EMAIL_DOMAIN` et `OPENBOT_INBOUND_EMAIL_SNS_TOPIC_ARNS` ; service d'Amazon Web Services, à laisser vide. |
 | Messages vers Slack, Teams, SMS | **Fermés par défaut.** Slack et Teams passent par OpenTag (`OPENTAG_SHARED_SECRET`, `OPENTAG_URL`), les SMS par Twilio (`TWILIO_*`). |
 | Export du registre vers un SIEM | **Fermé par défaut.** Vers le collecteur nommé dans `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` ou `OTEL_EXPORTER_OTLP_ENDPOINT`. |
-| Collègues IA à une adresse externe | **Ouvert à toute personne connectée, sans variable.** Une personne peut créer un collègue IA dont l'agent est à une adresse https publique de son choix (`server/src/agents/endpoint.ts`) ; ses conversations y partent. `AGENT_ENDPOINT_ALLOWED_HOSTS` n'ajoute que des hôtes privés et ne ferme rien. **Écart à la règle**, antérieur à Escouade : à soumettre à une variable de l'exploitant (« À venir »). |
+| Collègues IA à une adresse externe | **Sur décision d'un administrateur.** Seul un administrateur crée, duplique, repointe ou essaie un collègue IA dont l'agent est à une adresse externe : toute adresse que le déploiement ne fait pas tourner lui-même, y compris un hôte privé nommé dans `AGENT_ENDPOINT_ALLOWED_HOSTS`. Ses conversations y partent, pour chaque personne à qui il le partage. Le serveur refuse toute autre personne, en français, et inscrit le refus au registre (`bot.external_endpoint_refused`). Au lancement, un collègue IA externe ne part que si son propriétaire est administrateur **à ce moment**, ou s'il vient du paquet de l'exploitant ; sinon il est refusé à chaque lancement, et chaque tentative est inscrite (`attempted: "run"`). Le registre garde l'adresse sans identifiants ni chaîne de requête, pour un refus comme pour une création ou une modification (`bot.created`, `bot.updated`). En mode mono-utilisateur (`OPENBOT_SINGLE_USER`), la seule personne est administrateur. Aucune variable ne rouvre ce flux aux autres personnes. Règle : `server/src/agents/external-endpoint.ts` ; tests : `server/tests/external-bots.integration.test.ts`. |
 | Fournisseurs d'identité SAML ou OIDC enregistrés | **Sur décision d'un administrateur** (routes `/api/auth/sso/*`, réservées aux administrateurs) : le serveur échange alors avec le fournisseur enregistré à chaque connexion par lui. Rien n'est enregistré par défaut. |
 | Navigation des collègues IA | Les navigateurs des postes sortent selon la politique réseau du déploiement (voir `docs/configuration.md`, « Flux sortants des postes »), sous les règles d'action et l'audit. |
 | CopilotKit Intelligence | Vers l'instance nommée dans `INTELLIGENCE_API_URL`, tant que son retrait n'est pas livré (voir le plan de retrait). |
@@ -67,22 +67,33 @@ venir »).
   interdire au collègue IA de faire l'action.
 - **Secrets** : stockés chiffrés, jamais renvoyés par l'API, jamais montrés au modèle. Le registre
   note qu'un secret a été demandé et sa longueur, pas sa valeur.
-- **Comptes personnels (Microsoft 365, Notion)** : chaque appel part avec le jeton de la personne qui
+- **Comptes personnels (Microsoft 365, Notion, Docs)** : chaque appel part avec le jeton de la personne qui
   demande, jamais celui d'une autre. Un collègue IA d'équipe publié ne prête jamais le compte de son
   propriétaire : il prend celui de la personne qui lui parle, avec son accord. Un appel qui nommerait
   le compte d'une autre personne est refusé avant tout échange de jeton et inscrit au registre
   (`refusal: "another_persons_account"`). Une connexion ne se termine que dans le navigateur qui l'a
   commencée (cookie lié à l'état) : un lien de consentement transmis à une autre personne ne range
   jamais son compte sous le nom de la première. Aucun serveur ne peut être ajouté par adresse sur
-  `graph.microsoft.com` ni sur `mcp.notion.com`, même par `MCP_ALLOWED_HOSTS` : ce serait un jeton
-  commun, donc une intégration partagée. Ces garanties portent sur les connecteurs `microsoft-365` et
-  `notion` du catalogue, pas sur un courtier : Composio ou Arcade, si sa clé est posée, pourrait encore
+  `graph.microsoft.com`, sur `mcp.notion.com` ni sur l'hôte de `LASUITE_DOCS_URL`, même par
+  `MCP_ALLOWED_HOSTS` : ce serait un jeton commun, donc une intégration partagée. Ces garanties portent
+  sur les connecteurs `microsoft-365`, `notion` et `lasuite-docs` du catalogue, pas sur un courtier : Composio ou Arcade, si sa clé est posée, pourrait encore
   proposer Outlook avec envoi, ou Notion par un compte partagé. C'est la décision d'un administrateur ;
   laissez `COMPOSIO_API_KEY` et `ARCADE_API_KEY` vides.
 - **Pas d'envoi de courriel** : le connecteur Microsoft 365 n'a aucun outil d'envoi et ne demande pas
   `Mail.Send`. Une invitation d'agenda, qui part chez les invités dès sa création, est soumise à la
   personne à chaque fois : ni « Toujours autoriser », ni autorisation pour la conversation, ni règle
   d'équipe ne la laissent passer.
+- **Docs : une seule écriture, soumise à chaque fois** : le connecteur Docs cherche, lit et crée ; il
+  n'a aucun outil pour modifier, déplacer, partager ou supprimer un document. Créer un document est
+  soumis à la personne à chaque fois, comme une invitation d'agenda, sur une carte qui montre le titre
+  et le contenu. Sous un document parent, visible aussitôt de ceux qui y ont accès, l'appel doit tenir
+  en entier sur la carte d'Escouade (rien de coupé au-delà de 2 000 caractères ou de 20 champs, rien de
+  masqué), sinon il est refusé avant elle (`mcp.call_rejected`, `refusal: not_shown_whole`). Une
+  carte Slack ou Teams (OpenTag), qui montre dix lignes de 300 caractères au plus, ne peut autoriser
+  une action toujours soumise qu'elle n'a pas montrée en entier : la personne décide alors dans
+  Escouade. Au premier niveau, Docs crée le document en accès restreint. Docs vérifie chaque jeton auprès du fournisseur d'identité (introspection) et n'admet que
+  le client d'Escouade (`OIDC_RS_ALLOWED_AUDIENCES`) : l'exploitant de Docs garde la main sur l'accès.
+  Déconnecter Docs efface le jeton dans Escouade sans le révoquer chez le fournisseur d'identité.
 - **Tâches programmées et responsabilités** : une routine agit avec les accès de la personne qui l'a
   créée, y compris en son absence. Le registre distingue ces actions (`initiator.kind`), et une règle
   peut les restreindre, par exemple `initiator.kind == "routine" && intent == "write_tool"`. Cela vaut
@@ -113,6 +124,8 @@ venir »).
 - Les appels à Microsoft 365 apparaissent avec la personne, l'outil et les identifiants touchés
   (message, dossier, brouillon, événement, fichier, adresses des destinataires et des invités), jamais
   le texte d'un courriel ni le contenu d'un fichier.
+- Les appels à Docs apparaissent avec la personne, l'outil et les identifiants des documents (lu,
+  listés, créé, parent), jamais leur titre ni leur contenu.
 - Les prises de contrôle par un agent sont inscrites (`computer.control_taken`,
   `computer.control_released`).
 - Le registre est en ajout seul dans la base : une contrainte empêche de modifier ou supprimer une
@@ -130,23 +143,59 @@ venir »).
 - L'absence de variables `COMPOSIO_*`, `ARCADE_*` et `OPENBOT_INBOUND_EMAIL_*` dans l'environnement.
 - Chaque variable qui ouvre un flux du tableau ci-dessus : `OPENBOT_MODEL_CAPABILITIES_URL`,
   `OPENBOT_GENERATIVE_UI`, `OPENBOT_WEB_RESEARCH_VENDORS`, `SEARXNG_URL`, `OPENBOT_EXPO_PUSH`,
-  `VOICE_*`, `MICROSOFT_365_TENANT_ID` (à défaut `MICROSOFT_OAUTH_TENANT_ID`). Pour `SEARXNG_URL`, la
-  liste des moteurs de l'instance (`settings.yml`) dit où partent les requêtes.
+  `VOICE_*`, `MICROSOFT_365_TENANT_ID` (à défaut `MICROSOFT_OAUTH_TENANT_ID`), `LASUITE_DOCS_URL` et
+  `LASUITE_OIDC_*`. Pour `SEARXNG_URL`, la liste des moteurs de l'instance (`settings.yml`) dit où
+  partent les requêtes.
 - `OPENAI_BASE_URL` est écrite dès qu'une clé de modèle est posée : sans elle, la liste des modèles
   n'est plus demandée à `api.openai.com`, mais les conversations y partiraient.
 - Les connecteurs déjà présents (**Administration → Connecteurs**) : un connecteur de recherche web
   dont le fournisseur n'est pas nommé est inerte ; le retirer s'il n'est pas voulu.
-- Les collègues IA dont l'agent est à une adresse externe, et les fournisseurs d'identité SAML ou
-  OIDC enregistrés.
+- Les fournisseurs d'identité SAML ou OIDC enregistrés.
+- Les collègues IA dont l'agent est à une adresse externe : chacun doit appartenir à un
+  administrateur. Ceux qu'une autre personne a créés avant cette règle, ou qu'un import a écrits
+  directement en base, restent en base mais **sont refusés à chaque lancement** : la personne lit
+  « … ne peut pas être lancé : son adresse est externe… » et le registre note la tentative
+  (`bot.external_endpoint_refused`, `attempted: "run"`). Aucune migration n'est nécessaire : la règle
+  lit le rôle du propriétaire à chaque chargement, et un administrateur qui perd son rôle voit les
+  siens refusés au lancement suivant. Pour en remettre un en service, un administrateur le recrée à
+  son nom avec la même adresse, puis le partage. Le registre, filtré sur
+  `bot.external_endpoint_refused`, montre chaque tentative refusée et le collègue IA en cause.
 - Pour Microsoft 365 : l'inscription Entra (locataire unique, permissions déléguées seules, pas de
   `Mail.Send`), la date d'expiration du secret, et `MICROSOFT_365_TENANT_ID`.
+- Pour Docs : côté Docs, `OIDC_RS_ALLOWED_AUDIENCES` limité au client d'Escouade, et
+  `document_access` et `document_invitation` fermés dans `EXTERNAL_API`.
+
+## L'apprentissage automatique
+
+**À venir** : code, migration et pages en place, pas encore branchés
+([#61](https://github.com/wevalue-consulting/escouade/issues/61)). Aucun flux ne part tant que ce
+n'est pas fait.
+
+L'apprentissage propose à une personne des compétences tirées de ses propres conversations. Il ajoute
+un flux : le texte d'une conversation privée terminée part au **modèle par défaut de l'instance**,
+celui des conversations, et à aucune autre adresse. Conception :
+[`apprentissage.md`](../souverainete/apprentissage.md).
+
+| Question | Réponse |
+|---|---|
+| Qui l'ouvre | Chaque personne pour elle-même, désactivé par défaut. `APPRENTISSAGE=coupe` le ferme pour toute l'instance. |
+| Ce qui part | Ce que la personne a écrit et les réponses écrites du collègue IA, dans 24 000 caractères au plus. Ni pièces jointes, ni résultats d'outils, ni consignes système. La conversation est enveloppée comme un contenu non fiable. |
+| Quelles conversations | Celles de la personne, dans une conversation dont elle est le seul membre, terminées après l'activation. Jamais un groupe, une conversation quittée, ni un fil du serveur (tâches programmées, relais). |
+| Combien | 5 analyses par personne et 50 par instance et par jour, par défaut, réglables. |
+| Qui voit une compétence apprise | Sa propriétaire seule, dans ses propres conversations. L'administrateur ne la voit pas, ne la modifie pas et ne la supprime pas. Personne ne la pose sur un collègue IA, elle non plus : les accords d'un collègue IA se lisent par l'administrateur et par quiconque peut le lancer. Un accord qui la nommerait quand même n'y est pas lu. |
+| Partage | Sur demande de la personne, après une relecture du texte et de la commande qui signale les données de mission, et une case qu'elle coche. L'administrateur valide le texte figé de la demande, sans accès à la conversation d'origine. Rien n'est partagé sans lui. Une demande retirée par la personne, ou dont elle a supprimé la compétence, ne lui est plus montrée. |
+| Traces | Registre d'audit : acceptation (sans la commande), demande, validation, refus. Les analyses ne gardent que l'issue et les jetons. Le texte et la commande d'une proposition décidée sont effacés au bout de 30 jours. |
+| Limite connue | Les totaux de consommation que voit l'administrateur sont ceux d'une seule personne si elle est la seule à avoir activé l'apprentissage. |
+
+Ces garanties sont tenues par des tests d'intégration sur une vraie base
+(`server/tests/apprentissage.integration.test.ts`). Chaque contrôle a été retiré un à un pour
+vérifier qu'un test échoue sans lui : `server/scripts/mutants-apprentissage.ts` rejoue ces mutants,
+et sort en erreur si l'un d'eux survit.
 
 ## À venir
 
 - Refus au démarrage d'une clé de modèle posée sans `OPENAI_BASE_URL` : aujourd'hui la liste des
   modèles n'est plus demandée à OpenAI, mais les conversations y partiraient.
-- Collègues IA à une adresse externe : fermés par défaut, ouverts par une variable de l'exploitant
-  qui nomme les hôtes admis.
 - Connecteur de messagerie hébergé dans le déploiement (IMAP/SMTP, Exchange), envoi soumis à
   validation, refus de tout destinataire extérieur à l'organisation. Microsoft 365 (Exchange Online)
   est disponible en test, sans envoi.

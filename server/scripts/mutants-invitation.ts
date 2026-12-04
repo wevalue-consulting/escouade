@@ -100,14 +100,14 @@ const MUTANTS: Mutant[] = [
   {
     name: "decideAction ne consulte plus la règle",
     file: POLICY,
-    from: "  if (always) return always;",
-    to: "",
+    from: "  if (always) {",
+    to: "  if (false) {",
   },
   {
     name: "une règle qui autorise passe avant la règle",
     file: POLICY,
-    from: "  if (always) return always;",
-    to: "  if (always && !matched) return always;",
+    from: "  if (always) {",
+    to: "  if (always && !matched) {",
   },
   {
     name: "un outil déclaré en lecture échappe à la règle",
@@ -226,15 +226,15 @@ const MUTANTS: Mutant[] = [
   {
     name: "une ligne modifiée en base garde son adresse (le jeton part vers elle)",
     file: MODEL,
-    from: "if (!entry || entry.host === null) return row.url;",
-    to: "return row.url;",
+    from: "if (!entry || (entry.host === null && entry.configuredBy === undefined))",
+    to: "if (true)",
     suite: DIRECTORY,
   },
   {
     name: "l'adresse de l'appelant passe avant celle du catalogue",
     file: CATALOGUE,
-    from: "const host = entry.host ?? instanceHost ?? null;",
-    to: "const host = instanceHost ?? entry.host ?? null;",
+    from: ": (entry.host ?? instanceHost ?? null);",
+    to: ": (instanceHost ?? entry.host ?? null);",
     suite: DIRECTORY,
   },
   // La sortie réseau : un hôte hors liste accepté.
@@ -262,15 +262,15 @@ const MUTANTS: Mutant[] = [
   {
     name: "un serveur ajouté par URL prend l'hôte de Graph ou de Notion",
     file: CATALOGUE,
-    from: "const personal = askerAccountOnlyEntryAt(host);",
+    from: "const personal = askerAccountOnlyEntryAt(host, environment);",
     to: "const personal = null;",
     suite: DIRECTORY,
   },
   {
     name: "MCP_ALLOWED_HOSTS ouvre l'hôte de Graph ou de Notion à un serveur ajouté par URL",
     file: CATALOGUE,
-    from: "const personal = askerAccountOnlyEntryAt(host);",
-    to: "const personal = listed ? null : askerAccountOnlyEntryAt(host);",
+    from: "const personal = askerAccountOnlyEntryAt(host, environment);",
+    to: "const personal = listed ? null : askerAccountOnlyEntryAt(host, environment);",
     suite: DIRECTORY,
   },
   // Le compte d'autrui par le retour OAuth : le parcours finit dans le navigateur qui l'a commencé.
@@ -300,10 +300,10 @@ const MUTANTS: Mutant[] = [
 ];
 
 function runSuite(suite: string): boolean {
-  const run = spawnSync("bun", ["test", suite], {
+  // Le Bun qui lance ce script, pas le premier `bun` du PATH, qui peut être une autre version.
+  const run = spawnSync(process.execPath, ["test", suite], {
     cwd: SERVER,
     encoding: "utf8",
-    shell: process.platform === "win32",
   });
   return run.status === 0;
 }
@@ -323,7 +323,11 @@ const results: { name: string; killed: boolean }[] = [];
 for (const mutant of measured) {
   const path = join(SERVER, mutant.file);
   const original = readFileSync(path, "utf8");
-  const count = original.split(mutant.from).length - 1;
+  // Une copie de travail aux fins de ligne CRLF (Windows, `core.autocrlf`) : les mêmes dans le texte.
+  const eol = original.includes("\r\n") ? "\r\n" : "\n";
+  const from = mutant.from.replace(/\n/g, eol);
+  const to = mutant.to.replace(/\n/g, eol);
+  const count = original.split(from).length - 1;
   if (count !== 1) {
     console.error(
       `${mutant.name} : le texte à muter apparaît ${count} fois dans ${mutant.file}.`,
@@ -333,7 +337,7 @@ for (const mutant of measured) {
   const restore = () => writeFileSync(path, original);
   process.once("SIGINT", restore);
   try {
-    writeFileSync(path, original.replace(mutant.from, mutant.to));
+    writeFileSync(path, original.replace(from, to));
     results.push({
       name: mutant.name,
       killed: !runSuite(mutant.suite ?? SUITE),

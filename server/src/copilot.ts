@@ -223,6 +223,8 @@ type RegisteredUnavailableAgent = {
   name: string;
   type: "unavailable";
   reason: string;
+  /** Appelé quand on le lance quand même, avant le refus : pour l'inscrire au registre. */
+  onRun?: () => void;
 };
 
 export type RegisteredAgent =

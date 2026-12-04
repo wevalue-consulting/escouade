@@ -233,17 +233,27 @@ describe("every curated entry is asked which credential it takes", () => {
     expect(CATALOGUE.length).toBeGreaterThan(0);
     // Escouade : la recherche web est fermée par défaut ; elle est ouverte ici pour que chaque
     // entrée soit jugée sur sa clé, et non refusée avant d'y arriver. SearXNG aussi (#41).
-    const before = process.env.OPENBOT_WEB_RESEARCH_VENDORS;
-    const searxngBefore = process.env.SEARXNG_URL;
-    process.env.OPENBOT_WEB_RESEARCH_VENDORS = WEB_RESEARCH_VENDORS.join(",");
-    process.env.SEARXNG_URL = "http://searxng.test:8080";
+    // Docs (La Suite) n'existe que configuré : une configuration https, pour la même raison.
+    const opened: Record<string, string> = {
+      OPENBOT_WEB_RESEARCH_VENDORS: WEB_RESEARCH_VENDORS.join(","),
+      SEARXNG_URL: "http://searxng.test:8080",
+      LASUITE_DOCS_URL: "https://docs.ministere.example",
+      LASUITE_OIDC_AUTHORIZATION_URL:
+        "https://auth.ministere.example/realms/agents/protocol/openid-connect/auth",
+      LASUITE_OIDC_TOKEN_URL:
+        "https://auth.ministere.example/realms/agents/protocol/openid-connect/token",
+    };
+    const before = Object.fromEntries(
+      Object.keys(opened).map((name) => [name, process.env[name]]),
+    );
+    Object.assign(process.env, opened);
     try {
       await everyEntryAsked();
     } finally {
-      if (before === undefined) delete process.env.OPENBOT_WEB_RESEARCH_VENDORS;
-      else process.env.OPENBOT_WEB_RESEARCH_VENDORS = before;
-      if (searxngBefore === undefined) delete process.env.SEARXNG_URL;
-      else process.env.SEARXNG_URL = searxngBefore;
+      for (const [name, value] of Object.entries(before)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
     }
   });
 });

@@ -184,7 +184,7 @@ milestones("bot", "setup", "human", {
     "bot.resumed",
     "bot.deleted",
   ],
-  rejected: ["bot.isolation_refused"],
+  rejected: ["bot.isolation_refused", "bot.external_endpoint_refused"],
 });
 milestones("bot", "use", "automation", { rejected: ["bot.declined"] });
 milestones("routine", "setup", "human", {

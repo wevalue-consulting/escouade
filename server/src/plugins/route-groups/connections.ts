@@ -17,7 +17,11 @@ import {
   type SchemeKind,
   schemeKind,
 } from "../broker";
-import { catalogueEntry, oauthEndpointsFor } from "../catalogue";
+import {
+  catalogueEntry,
+  consentAuthFor,
+  oauthEndpointsFor,
+} from "../catalogue";
 import {
   sharedAccountOnly,
   sharedAccountOnlySentence,
@@ -1050,7 +1054,8 @@ export function mountConnectionRoutes({
     });
     return context.json({
       authorizationUrl: authorizationUrlFor({
-        auth: { ...entry.auth, authorizationUrl: endpoints.authorizationUrl },
+        // Escouade : l'adresse et les scopes effectifs (ceux de la configuration La Suite, pour Docs).
+        auth: consentAuthFor(entry.auth, endpoints),
         clientId: client.clientId,
         redirectUri: redirectUriFor(connect.publicUrl),
         state: await sealConnectState(

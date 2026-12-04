@@ -1008,7 +1008,14 @@ export async function decideAction(input: {
    * avant tout ce qui pourrait l'autoriser. Voir `always-ask.ts`.
    */
   const always = alwaysAsks(candidate);
-  if (always) return always;
+  if (always) {
+    // Escouade : le réglage d'administrateur de son type peut la rendre plus stricte (laisser
+    // l'action à la personne), jamais l'ouvrir ; s'il demande aussi, la phrase de la règle reste.
+    const closed = always.kind
+      ? closedKind(always.kind, input.actionKinds)
+      : undefined;
+    return closed?.behaviour === "hand_off" ? closed : always;
+  }
   const review =
     (input.autoReview && reviewable(candidate)) ||
     matched?.rule.behaviour === "pre_approved"

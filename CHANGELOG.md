@@ -16,6 +16,19 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   choisir ; l'écran d'administration la montre sans pouvoir la modifier. Absente, rien ne change.
 - **Règles d'action** : un outil de l'ordinateur qu'une règle `deny` refuse sans condition
   (`intent == "run_command"`) n'est plus proposé aux collègues IA ; le refus à l'exécution reste.
+- **Collègues IA à adresse externe** : réservés aux administrateurs (création, copie, changement
+  d'adresse, essai de connexion). Au lancement, un collègue IA externe ne part que si son
+  propriétaire est administrateur, ou s'il vient du paquet de l'exploitant : **un collègue IA
+  externe existant d'un non-administrateur est refusé** à chaque lancement, refus inscrit au
+  registre (`bot.external_endpoint_refused`). Pour le remettre en service, un administrateur le
+  recrée à son nom et le partage.
+- **Interface en français** : refus de validation (« Vous l'avez refusé. »), refus par la politique
+  du déploiement (quatre variantes et trois raisons), étapes non faites, fréquence des tâches
+  programmées, activité des collègues IA et erreurs courantes. Le texte rendu au modèle ne change
+  pas.
+- **Écrans sans effet masqués** hors de l'application de bureau : Réglages → Cet ordinateur, la
+  section « Dossiers de cet ordinateur », le choix d'un harnais sans image, et les appareils de
+  notification quand aucun canal n'est configuré.
 - **Accueil** : l'étape « Réserver une démonstration » (OpenBot for Business, calendrier Calendly
   intégré), proposée en mode mono-utilisateur, est retirée. L'accueil tient en deux étapes au plus,
   qui ne chargent plus rien hors du déploiement (vérifié sur les étapes elles-mêmes ; l'enveloppe

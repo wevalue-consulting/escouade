@@ -203,6 +203,38 @@ l'exécution reste la garantie dans tous les cas.
 administrateur et de couper un accès (la session en cours se termine). Chaque changement est inscrit
 au registre.
 
+## Relier un collègue IA à un agent externe
+
+**Disponible, réservé aux administrateurs.** À la création d'un collègue IA, **Connecter un agent
+externe** le relie à un agent AG-UI hébergé ailleurs : chaque conversation avec lui part vers cette
+adresse. Seul un administrateur peut le faire, et le collègue IA est à son nom ; partagez-le pour que
+d'autres s'en servent. Il ne part que tant que son propriétaire reste administrateur.
+
+Un collègue IA externe créé par une autre personne avant cette règle est refusé à chaque lancement,
+et chaque tentative est inscrite au registre (`bot.external_endpoint_refused`). Pour le remettre en
+service, recréez-le à votre nom avec la même adresse et partagez-le. Voir le
+[guide du RSSI](rssi.md#ce-qui-sort-du-déploiement).
+
+Le formulaire demande directement l'adresse de l'agent et sa clé éventuelle. La liste des frameworks
+d'OpenBot (CrewAI, LangChain, Google ADK…) n'est plus proposée : Escouade ne livre aucun de leurs
+conteneurs.
+
+## Écrans masqués
+
+**Disponible.** Escouade ne montre pas les écrans d'OpenBot qui n'ont d'effet qu'avec l'application de
+bureau ou l'application mobile, qu'il ne livre pas :
+
+- **Réglages → Cet ordinateur** : une adresse tapée ou un ancien lien ramène aux réglages ;
+- **Administration → Ordinateurs → Dossiers de cet ordinateur** ;
+- **Réglages → Notifications → Vos appareils** et **Envois récents** : ils reviennent dès qu'un canal
+  est configuré (Slack, Microsoft Teams, SMS, ou notifications sur téléphone autorisées par
+  `OPENBOT_EXPO_PUSH`), ou pour montrer un appareil déjà inscrit, qu'on peut alors retirer, ou un envoi
+  passé.
+
+Si le serveur ne répond pas, ces sections restent affichées avec le message d'erreur.
+
+Les pages d'apprentissage ne sont pas concernées.
+
 ## Consulter le registre
 
 **Disponible.** **Administration → Registre** liste ce qui a été permis, refusé ou a échoué, avec pour chaque
@@ -223,7 +255,87 @@ du collègue IA. Une pile de test locale (Grist et son serveur MCP) est décrite
 [`docker/mcp/README.md`](../../docker/mcp/README.md). Les écritures dans Grist passent par la carte de
 validation.
 
-**À venir** : Docs, par le même chemin.
+Docs ne passe pas par ce chemin : voir la section suivante.
+
+## Brancher Docs (La Suite numérique)
+
+**Disponible en test.** Un collègue IA cherche, lit et crée des documents dans l'instance Docs de
+votre administration, avec le compte de la personne qui lui parle et ses droits. Docs n'est pas
+branché par un serveur MCP : un serveur MCP à part devrait recevoir le jeton de la personne et le
+repasser à Docs, ce que la spécification MCP interdit. Escouade appelle directement l'API externe de
+Docs, comme le fait l'assistant de La Suite.
+
+**Ce qu'il faut.** Docs et Escouade derrière le même fournisseur d'identité (ProConnect ou Keycloak),
+et l'accord de l'exploitant de l'instance Docs, qui ouvre son API externe à Escouade.
+
+1. **Chez le fournisseur d'identité** : un client OIDC confidentiel pour Escouade, avec l'URI de
+   redirection `<OPENBOT_PUBLIC_URL>/api/plugins/oauth/callback`. Avec Keycloak, les personnes doivent
+   avoir le rôle `offline_access`.
+2. **Chez Docs** (v6.1.1 testée) : `OIDC_RESOURCE_SERVER_ENABLED=True`, l'introspection du
+   fournisseur, `OIDC_RS_ALLOWED_AUDIENCES=<identifiant du client d'Escouade>`, `formatted_content`
+   ajouté aux actions de `EXTERNAL_API` (un dictionnaire Python : `True`, pas `true`) et
+   `CONVERSION_UPLOAD_ENABLED=true`.
+3. **Dans `.env`** d'Escouade, puis redémarrer :
+
+```bash
+LASUITE_DOCS_URL=https://docs.ministere.fr
+LASUITE_OIDC_AUTHORIZATION_URL=https://<fournisseur>/.../auth
+LASUITE_OIDC_TOKEN_URL=https://<fournisseur>/.../token
+# Avec ProConnect, qui ne connaît pas offline_access :
+# LASUITE_OIDC_SCOPES=openid
+```
+
+4. **Administration → Plugins → Docs** : activer Docs, coller l'identifiant et le secret du
+   client. La page affiche l'URI de redirection exacte à déclarer.
+5. Accorder les outils voulus aux collègues IA : sur la même page, **Donner des outils…**.
+
+Le détail des variables, de chaque réglage de Docs et des limites de ProConnect est dans
+[la configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). Une
+pile de test (Docs et Keycloak sur votre machine) est dans
+[`docker/lasuite/`](../../docker/lasuite/README.md).
+
+**Les droits.** Le collègue IA ne voit que ce que la personne qui lui parle peut ouvrir dans Docs :
+c'est Docs qui décide, avec son jeton. Un collègue IA d'équipe publié prend le compte de la personne
+qui lui parle, avec son accord, jamais celui de son propriétaire. L'ajout par adresse est refusé sur
+l'hôte de `LASUITE_DOCS_URL`.
+
+**Ce que la personne voit.** La première fois qu'un collègue IA a besoin de Docs, une carte lui
+propose de connecter son compte (ou **Connexions → Docs**). Elle passe par l'écran de son fournisseur
+d'identité. Elle doit s'être déjà connectée une fois à Docs lui-même : sinon, le collègue IA le lui
+dit. À chaque création, une carte dans la conversation d'Escouade lui montre ce qui sera créé : le
+titre, le contenu et, sous un document parent, l'identifiant de ce parent. Elle n'offre que
+**Autoriser une fois** et **Refuser**. La carte coupe un texte au-delà de 2 000 caractères et masque ce
+qui ressemble à un mot de passe, une clé ou un jeton : au premier niveau, la personne relit le
+document dans Docs avant de le partager.
+
+**Ce que le collègue IA fait** : chercher des documents par leur titre (ceux que la personne a reçus
+ou créés directement ; une sous-page ne se trouve qu'en listant les sous-pages de son parent), lister
+les plus récents, lire un document, lister ses sous-pages, créer un document au premier niveau ou
+sous un document parent.
+**Ce qu'il ne fait pas** : modifier, déplacer, partager ou supprimer un document ; ces outils
+n'existent pas. Chaque création est soumise à la personne à chaque fois, quelles que soient ses règles
+ou celles de l'équipe ; seul « laisser l'action à la personne » est plus strict, par une règle ou par
+le réglage des envois. Au premier niveau, Docs crée le document en accès restreint : seule la personne
+l'ouvre, jusqu'à ce qu'elle le partage. Sous un document parent, il est aussitôt visible de ceux qui
+ont accès au parent : l'appel doit alors tenir en entier sur la carte, rien de coupé ni de masqué.
+Sinon, il est refusé avant la carte, et le collègue IA peut le raccourcir ou le proposer au premier
+niveau. Le registre inscrit chaque appel avec les identifiants des documents, jamais leur contenu.
+
+**Limites connues.**
+
+- Le titre d'un document créé avec son contenu finit par `.md` : Docs nomme un document importé
+  d'après son fichier.
+- La carte montre l'identifiant du document parent, pas encore son titre.
+- Une carte reçue dans Slack ou Teams (OpenTag) montre dix lignes de 300 caractères au plus. Une
+  action toujours soumise qu'elle ne montre pas en entier s'y refuse, mais ne s'y autorise pas : la
+  personne décide dans Escouade.
+- Déconnecter Docs efface le jeton dans Escouade ; il n'est pas révoqué chez le fournisseur
+  d'identité, où il expire à sa date.
+- ProConnect n'a pas été essayé de bout en bout (seul Keycloak l'a été). Sa connexion à Docs dure
+  quelques heures, puis la personne reconnecte Docs ; une tâche programmée ne lit pas Docs en son
+  absence.
+
+**À venir** : Fichiers (Drive de La Suite).
 
 ## Brancher Microsoft 365 et Notion
 
@@ -254,7 +366,9 @@ Ce que le connecteur Microsoft 365 fait : chercher, lire et résumer les courrie
 brouillons, lire l'agenda, proposer des créneaux, créer une invitation, chercher et lire les fichiers.
 Il n'envoie aucun courriel : l'outil n'existe pas. Une invitation est soumise à la personne à chaque
 fois, quelles que soient ses règles ou celles de l'équipe ; seul « laisser l'action à la personne »
-est plus strict. Le registre inscrit chaque lecture et chaque écriture avec les identifiants touchés
+est plus strict, par une règle ou par le réglage des envois, qui vaut aussi pour un événement sans
+invités. La carte d'une invitation montre ses arguments, mais coupe un texte au-delà de 2 000
+caractères et une liste au-delà de 20 invités. Le registre inscrit chaque lecture et chaque écriture avec les identifiants touchés
 (message, événement, fichier, destinataires), jamais leur contenu.
 
 ## Ouvrir la recherche sur le web
@@ -314,3 +428,52 @@ ordinateur.
 Une instance déjà utilisée en équipe avec cette image garde ses anciens fichiers à la racine de
 `/workspace`, que les collègues IA ne voient plus une fois les dossiers séparés. Déplacez-les dans le
 bon dossier, ou posez `COMPUTER_SEPARATE_WORKSPACES=off` le temps de le faire.
+
+## Apprentissage automatique
+
+**À venir.** Le serveur, la migration et les pages sont en place, mais rien n'est encore branché
+([#61](https://github.com/wevalue-consulting/escouade/issues/61), après le retrait d'Intelligence) :
+aucune analyse ne tourne, les routes `/api/apprentissage` ne répondent pas, les sections restent
+masquées, et les variables ci-dessous n'ont pas encore d'effet. Une fois branché, chaque personne
+active l'apprentissage pour elle-même, dans **Capacités > Compétences** (désactivé par défaut). Le modèle par défaut de l'instance relit alors ses
+conversations privées terminées et lui propose des compétences, qu'elle accepte ou refuse. Rien
+n'est partagé sans sa demande et votre validation. Conception et garanties :
+[`apprentissage.md`](../souverainete/apprentissage.md).
+
+Variables, toutes facultatives :
+
+| Variable | Défaut | Effet |
+|---|---|---|
+| `APPRENTISSAGE` | `actif` | `coupe` arrête toute analyse et retire la section des pages des personnes. |
+| `APPRENTISSAGE_INACTIVITE_MINUTES` | 240 | Une conversation est terminée après ce délai sans message. |
+| `APPRENTISSAGE_ANALYSES_PAR_PERSONNE` | 5 | Analyses par personne et par jour, heure de Paris. `0` arrête tout. |
+| `APPRENTISSAGE_ANALYSES_PAR_INSTANCE` | 50 | Analyses par jour pour toute l'instance. |
+| `APPRENTISSAGE_PROPOSITIONS_EN_ATTENTE` | 10 | Au-delà, plus d'analyse pour la personne tant qu'elle n'a pas décidé. |
+| `APPRENTISSAGE_TERMES_SENSIBLES` | vide | Noms de clients ou de projets, séparés par des virgules, que la relecture signale avant un partage. |
+
+Une valeur illisible garde le défaut, et le serveur le signale au démarrage.
+
+**Coût.** Une analyse est un appel au modèle par défaut : environ 8 000 jetons en entrée, sans cache,
+et 500 en sortie. Aux tarifs mesurés au banc du 4 décembre 2026 pour Mistral Large, cela fait environ
+0,007 $ par analyse, et au plus 0,40 $ par jour au plafond de 50. Cette dépense passe par la même clé
+que les conversations : réglez le plafond de l'instance en conséquence. **Administration >
+Compétences**, section **Apprentissage automatique**, affiche les totaux du jour et du mois, sans
+détail par personne. Si une seule personne a activé l'apprentissage, ces totaux sont les siens.
+
+**Valider un partage.** **Administration > Compétences**, section **Demandes de partage**. Vous voyez
+le texte figé de la demande, les passages relevés par la relecture, qui la fait et quand, mais jamais
+la conversation d'origine. Corrigez le texte si besoin, cochez au moins un collègue IA, puis
+**Valider et partager** : la compétence devient celle de l'instance, avec ce texte, et la personne ne
+peut plus la modifier. **Refuser…** demande un motif, que la personne lit. Une demande que la personne a
+retirée disparaît de la liste, comme celle d'une compétence qu'elle a supprimée. Une compétence apprise qui n'a pas été partagée n'apparaît pas dans
+votre liste, vous ne pouvez ni la modifier ni la supprimer, et personne ne peut la poser sur un
+collègue IA, ni vous ni sa propriétaire : elle ne sert qu'à elle, dans ses conversations. Sans cette règle,
+l'administrateur, ou quiconque peut lancer ce collègue IA, lirait son texte dans les accords du
+collègue.
+
+**Traces.** Le registre note chaque compétence acceptée, chaque demande, chaque validation et chaque
+refus (`configuration.changed`). Une acceptation nomme la proposition (cible
+`apprentissage_proposition`), pas la commande : la compétence n'est pas encore partagée. Les
+demandes, validations et refus nomment la compétence (cible `skill`). Les analyses ne gardent que
+leur issue et leurs jetons, tant que la conversation existe. Le texte et la commande d'une
+proposition décidée sont effacés au bout de 30 jours.

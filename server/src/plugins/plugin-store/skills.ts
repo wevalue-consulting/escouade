@@ -1,8 +1,9 @@
-import { and, asc, eq, isNull, ne, or } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { recordAuditEvent } from "../../audit";
 import {
   agentProfiles,
   agents,
+  apprentissagePartages,
   mcpServers,
   mcpTools,
   pluginGrants,
@@ -12,7 +13,33 @@ import {
 } from "../../db/schema";
 import { currentEdition } from "../../edition";
 import type { StoreContext } from "./context";
-import { PluginRefusedError, type SkillActor, type SkillRecord } from "./model";
+import {
+  PluginRefusedError,
+  type SkillActor,
+  SkillNotEditableError,
+  type SkillRecord,
+} from "./model";
+
+/**
+ * Escouade : qui peut récrire ou supprimer une compétence, dit en SQL pour que l'écriture elle-même
+ * le relise.
+ *
+ * La route le vérifie avant d'écrire (`skillRefusal`). Mais une demande de partage validée entre
+ * cette vérification et l'écriture fait passer la compétence à l'instance. Sans cette condition, la
+ * correction de la personne écraserait le texte que l'admin vient de valider, et sa suppression
+ * retirerait la compétence partagée. Un admin récrit tout, sauf la compétence apprise d'une autre
+ * personne tant qu'elle n'est pas partagée : il ne la voit pas (`listSkills`) et ne la change pas
+ * (`docs/souverainete/apprentissage.md`, section 9).
+ */
+function modifiablePar(editeur: SkillActor) {
+  return editeur.isAdmin
+    ? or(
+        ne(skills.origin, "apprentissage"),
+        isNull(skills.ownerUserId),
+        eq(skills.ownerUserId, editeur.id),
+      )
+    : eq(skills.ownerUserId, editeur.id);
+}
 
 /** Skills, and what the store answers about Bots and servers for the routes and the desk. */
 export function skillMethods(context: StoreContext) {
@@ -26,9 +53,21 @@ export function skillMethods(context: StoreContext) {
      * governing what Bots are told is the job of the surface they are looking at.
      */
     async listSkills(actor?: SkillActor): Promise<SkillRecord[]> {
-      const visible =
-        !actor || actor.isAdmin
-          ? undefined
+      /*
+       * Escouade : sauf les compétences apprises d'une autre personne, tant qu'elles ne sont pas
+       * partagées. Tirées de ses conversations, elles peuvent porter des données de mission, et
+       * elles ne servent qu'à elle, dans ses propres runs : il n'y a rien à gouverner ici. L'admin
+       * ne les voit qu'une fois partagées, après avoir validé leur texte
+       * (`docs/souverainete/apprentissage.md`, section 7).
+       */
+      const visible = !actor
+        ? undefined
+        : actor.isAdmin
+          ? or(
+              isNull(skills.ownerUserId),
+              eq(skills.ownerUserId, actor.id),
+              ne(skills.origin, "apprentissage"),
+            )
           : or(isNull(skills.ownerUserId), eq(skills.ownerUserId, actor.id));
       const rows = await database
         .select()
@@ -52,6 +91,20 @@ export function skillMethods(context: StoreContext) {
         grantedTo: grants.get(row.slug) ?? [],
         tools: declared.get(row.id) ?? [],
       }));
+    },
+
+    /**
+     * La propriétaire d'une compétence apprise qui n'a pas été partagée, ou null. Une telle
+     * compétence ne se pose sur aucun Bot, pas même par elle : le partage passe par sa demande,
+     * validée par un admin (`docs/souverainete/apprentissage.md`, section 9).
+     */
+    async learnedSkillOwner(slug: string): Promise<string | null> {
+      const [row] = await database
+        .select({ ownerUserId: skills.ownerUserId })
+        .from(skills)
+        .where(and(eq(skills.slug, slug), eq(skills.origin, "apprentissage")))
+        .limit(1);
+      return row?.ownerUserId ?? null;
     },
 
     /** Whose a skill is, or `undefined` if there is no such skill. Null owner means the deployment's. */
@@ -185,6 +238,12 @@ export function skillMethods(context: StoreContext) {
        */
       tools?: string[];
       by: string;
+      /**
+       * Escouade : la personne qui écrit, depuis une route (voir `modifiablePar`). Absent pour les
+       * écritures du serveur lui-même, comme le paquet au démarrage, qui ne passent pas par cette
+       * règle.
+       */
+      editableBy?: SkillActor;
     }): Promise<void> {
       /*
        * Checked before anything is written, so a save is all-or-nothing from the caller's side: a
@@ -208,7 +267,7 @@ export function skillMethods(context: StoreContext) {
         }
       }
 
-      await database
+      const written = await database
         .insert(skills)
         .values({
           id: input.slug,
@@ -241,10 +300,22 @@ export function skillMethods(context: StoreContext) {
              * it exists to prevent ("rather than the package silently replacing something somebody
              * wrote").
              */
-            origin: input.origin ?? "yours",
+            /*
+             * Sauf une compétence apprise (`docs/souverainete/apprentissage.md`) : la corriger ne
+             * change ni sa propriétaire ni sa nature. Sans cela, une correction depuis la page
+             * Compétences la sortirait de la livraison par personne et la montrerait aux admins.
+             */
+            origin: sql`CASE WHEN ${skills.origin} = 'apprentissage' THEN 'apprentissage' ELSE ${input.origin ?? "yours"} END`,
             updatedAt: new Date(),
           },
-        });
+          ...(input.editableBy
+            ? { setWhere: modifiablePar(input.editableBy) }
+            : {}),
+        })
+        .returning({ slug: skills.slug });
+      // Une ligne qui existe et que la condition ci-dessus a gardée : rien n'est écrit, ni les
+      // déclarations d'outils ni le registre d'audit.
+      if (written.length === 0) throw new SkillNotEditableError(input.slug);
 
       /*
        * Replaced wholesale rather than merged. What a skill needs is a set the author is editing, so
@@ -280,14 +351,54 @@ export function skillMethods(context: StoreContext) {
       });
     },
 
-    async uninstallSkill(slug: string, by: string): Promise<void> {
+    async uninstallSkill(
+      slug: string,
+      by: string,
+      /** Escouade : la personne qui supprime, depuis une route (voir `modifiablePar`). */
+      editableBy?: SkillActor,
+    ): Promise<void> {
       await database.transaction(async (transaction) => {
+        const removed = await transaction
+          .delete(skills)
+          .where(
+            and(
+              eq(skills.slug, slug),
+              editableBy ? modifiablePar(editableBy) : undefined,
+            ),
+          )
+          .returning({ slug: skills.slug, ownerUserId: skills.ownerUserId });
+        if (removed.length === 0 && editableBy) {
+          const [kept] = await transaction
+            .select({ slug: skills.slug })
+            .from(skills)
+            .where(eq(skills.slug, slug))
+            .limit(1);
+          // Elle existe, et n'est pas à cette personne : ses accords restent avec elle.
+          if (kept) throw new SkillNotEditableError(slug);
+        }
+        /*
+         * Escouade : la demande de partage encore ouverte sur cette compétence part avec elle
+         * (statut `retiree`). Sans cela, l'admin lirait toujours le texte figé d'une compétence que
+         * sa propriétaire a supprimée, et pourrait la valider sur la commande, reprise entre-temps
+         * par une autre personne (`docs/souverainete/apprentissage.md`, section 6).
+         */
+        const proprietaire = removed[0]?.ownerUserId;
+        if (proprietaire)
+          await transaction
+            .update(apprentissagePartages)
+            .set({ statut: "retiree", decidedAt: sql`now()` })
+            .where(
+              and(
+                eq(apprentissagePartages.skillSlug, slug),
+                eq(apprentissagePartages.demandeurId, proprietaire),
+                eq(apprentissagePartages.statut, "demandee"),
+              ),
+            );
         await transaction
           .delete(pluginGrants)
           .where(
             and(eq(pluginGrants.kind, "skill"), eq(pluginGrants.ref, slug)),
           );
-        await transaction.delete(skills).where(eq(skills.slug, slug));
       });
       await recordAuditEvent(auditStore, {
         eventType: "configuration.changed",

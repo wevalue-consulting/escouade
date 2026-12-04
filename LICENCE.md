@@ -37,6 +37,11 @@ CopilotKit sous licence MIT. La licence MIT autorise cette redistribution sous E
 conserver sa mention : elle figure dans [LICENSES/MIT-OpenBot.txt](LICENSES/MIT-OpenBot.txt). Les
 paquets `@copilotkit/*` utilisés comme dépendances restent sous leur propre licence MIT.
 
+La pile de test de La Suite (`docker/lasuite/`) reprend des fichiers de
+[Docs](https://github.com/suitenumerique/docs) v6.1.1 (DINUM, licence MIT) : `compose.yaml` et
+`docs/docs.conf.template` en sont tirés. Leur mention figure dans
+[LICENSES/MIT-LaSuite-Docs.txt](LICENSES/MIT-LaSuite-Docs.txt).
+
 Les fichiers écrits pour Escouade portent l'en-tête `SPDX-License-Identifier: EUPL-1.2`. Les
 paquets du dépôt sont déclarés `EUPL-1.2 AND MIT`.
 

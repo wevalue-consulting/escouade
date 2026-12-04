@@ -134,7 +134,7 @@ function QuestionRow({
  * What an approval would send, a labelled line each: "Text: hello". Nothing when it sends nothing
  * the title has not said already, as a click does: its ref and snapshot are handles for the model.
  */
-function ApprovalDetails({
+export function ApprovalDetails({
   args,
   className,
 }: {

@@ -45,6 +45,13 @@ variable que l'exploitant écrit lui-même, et une variable vide compte comme ab
 | Notifications mobiles (Expo) | `OPENBOT_EXPO_PUSH=true` avec `EXPO_PROJECT_ID` |
 | Microsoft 365 (Entra, Graph, SharePoint) | `MICROSOFT_365_TENANT_ID` (à défaut `MICROSOFT_OAUTH_TENANT_ID`), puis l'inscription Entra posée par un administrateur ; sans annuaire nommé, ni consentement ni jeton ne partent, et `common` est refusé |
 
+L'apprentissage automatique ajoutera, une fois branché
+([#61](https://github.com/wevalue-consulting/escouade/issues/61)), un flux vers le modèle par défaut,
+la même adresse que les conversations : le texte d'une conversation privée terminée, pour en proposer une compétence à la
+personne. Il n'est ouvert par aucune variable : chaque personne l'active pour elle-même, et il est
+désactivé par défaut. `APPRENTISSAGE=coupe` le ferme pour toute l'instance. Voir le
+[guide du RSSI](guide/rssi.md#lapprentissage-automatique).
+
 Le service computer de l'image reçoit `DO_NOT_TRACK=1`, écrit en dur dans
 `docker/s6/s6-rc.d/computer/run`. L'image du chart Helm n'est plus celle de l'éditeur d'origine :
 par défaut `ghcr.io/wevalue-consulting/escouade`, qu'aucun workflow ne publie aujourd'hui.
@@ -61,7 +68,8 @@ personne.
 ## Vérifier
 
 Les flux sortants connus d'un déploiement sont listés dans le [guide du RSSI](guide/rssi.md), avec
-la variable qui ouvre chacun, et les deux qui échappent encore à la règle (collègues IA à une
-adresse externe, conversations avec une clé sans `OPENAI_BASE_URL`). Pour le contrôler en pratique, filtrer le trafic sortant du serveur et
+la variable qui ouvre chacun, et celui qui échappe encore à la règle (conversations avec une clé
+sans `OPENAI_BASE_URL`). Un collègue IA à une adresse externe n'y échappe plus : seul un
+administrateur l'ouvre. Pour le contrôler en pratique, filtrer le trafic sortant du serveur et
 constater que seules les adresses d'Albert, de ProConnect, de ce que l'exploitant a ouvert et, jusqu'à
 son retrait, de CopilotKit Intelligence sont sollicitées.

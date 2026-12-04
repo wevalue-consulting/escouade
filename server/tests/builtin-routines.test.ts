@@ -56,6 +56,7 @@ const SUMMARY: RoutineSummary = {
   instruction: "Post the standup summary.",
   title: null,
   schedule: "Weekdays at 09:00",
+  scheduleFr: "Jours ouvrés à 09:00",
   timezone: "Europe/Madrid",
   enabled: true,
   nextRunAt: new Date("2026-01-05T08:00:00.000Z"),

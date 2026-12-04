@@ -20,6 +20,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { approvalDetails } from "@openbot/shared/tool-name";
 import { z } from "zod";
+import { shownWhole } from "../approvals/types";
 import { cutAtCodeUnits } from "../channels/text";
 import { DELIVERY_REQUEST_TIMEOUT_MS } from "../timeouts";
 import {
@@ -380,6 +381,13 @@ export function confirmWriteInterrupt(input: {
   };
 }
 
+/** At most this many rows on a Slack/Teams approval card. */
+const CHAT_CARD_FIELDS = 10;
+/** A row's label on that card is cut past this many characters. */
+const CHAT_CARD_LABEL_CHARS = 60;
+/** A row's value on that card is cut past this many characters. */
+const CHAT_CARD_VALUE_CHARS = 300;
+
 /** Approver-readable rows from an already-redacted approval preview. */
 export function approvalFields(preview: unknown) {
   if (!preview || typeof preview !== "object" || Array.isArray(preview))
@@ -388,13 +396,36 @@ export function approvalFields(preview: unknown) {
       : [{ label: "Arguments", value: clip(JSON.stringify(preview)) }];
   // Labelled as the card in OpenBot labels them, without the page handles a click carries.
   return approvalDetails(preview)
-    .slice(0, 10)
+    .slice(0, CHAT_CARD_FIELDS)
     .map(({ label, value }) => ({
-      label: clip(label, 60),
+      label: clip(label, CHAT_CARD_LABEL_CHARS),
       value: clip(value),
     }));
 }
-function clip(value: string | undefined, max = 300) {
+
+/**
+ * Escouade : vrai quand la carte Slack/Teams montre ces arguments tels quels. L'aperçu des
+ * validations n'en coupe ni n'en masque rien (`shownWhole`), et ses lignes tiennent sur la carte :
+ * dix au plus, sans libellé ni valeur coupés ({@link approvalFields}). Une action fermée qui ne tient
+ * pas ne s'autorise pas depuis cette carte : voir `decideFromCard`, dans `opentag-agent.ts`.
+ */
+export function shownWholeInChat(args: unknown): boolean {
+  if (!shownWhole(args)) return false;
+  if (args === undefined) return true;
+  if (!args || typeof args !== "object" || Array.isArray(args))
+    return JSON.stringify(args).length <= CHAT_CARD_VALUE_CHARS;
+  const details = approvalDetails(args);
+  return (
+    details.length <= CHAT_CARD_FIELDS &&
+    details.every(
+      ({ label, value }) =>
+        label.length <= CHAT_CARD_LABEL_CHARS &&
+        value.length <= CHAT_CARD_VALUE_CHARS,
+    )
+  );
+}
+
+function clip(value: string | undefined, max = CHAT_CARD_VALUE_CHARS) {
   const text = value ?? "";
   return text.length <= max ? text : `${cutAtCodeUnits(text, max - 1)}…`;
 }

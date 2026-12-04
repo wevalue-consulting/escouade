@@ -1,6 +1,7 @@
 import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
 import { and, eq } from "drizzle-orm";
+import { notShownWholeRefusal } from "../../approvals/always-ask";
 import { safetyRequirement } from "../../approvals/policy";
 import {
   ApprovalAlreadyAnsweredError,
@@ -523,6 +524,27 @@ export function callMethods(context: StoreContext) {
             : "The tool call was refused because its arguments could not be inspected safely.",
           null,
         );
+      }
+
+      /*
+       * Escouade : un outil toujours soumis dont la création est aussitôt visible à d'autres (un
+       * document Docs sous un parent) doit tenir en entier sur la carte. Sinon, refusé ici, avant la
+       * carte : la personne ne valide jamais un texte coupé ou masqué. Voir `always-ask.ts`.
+       */
+      const notShown = notShownWholeRefusal(entry, toolName, vendorArgs);
+      if (notShown) {
+        await recordAuditEvent(auditStore, {
+          eventType: "mcp.call_rejected",
+          targetType: "mcp_tool",
+          targetId: input.ref,
+          ...(input.initiator ? { initiator: input.initiator } : {}),
+          payload: {
+            ...decided,
+            decision: { ...decided.decision, carriedOut: false },
+            refusal: "not_shown_whole",
+          },
+        });
+        throw new PluginRefusedError(notShown, null);
       }
 
       /*

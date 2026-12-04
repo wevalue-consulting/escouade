@@ -1,5 +1,5 @@
 import { currentEdition } from "../../edition";
-import { PluginRefusedError } from "../store";
+import { PluginRefusedError, SkillNotEditableError } from "../store";
 import type { PluginRouteContext } from "./context";
 
 /** Writing and deleting skills. */
@@ -123,8 +123,18 @@ export function mountSkillRoutes({
         ownerUserId: forEverybody ? null : actor.id,
         ...(tools === undefined ? {} : { tools }),
         by: actorEmail(context),
+        // Escouade : relu par l'écriture elle-même (`modifiablePar`), pas seulement ci-dessus.
+        editableBy: actor,
       });
     } catch (error) {
+      if (error instanceof SkillNotEditableError) {
+        return context.json(
+          {
+            error: (await skillRefusal(context, body.slug)) ?? error.message,
+          },
+          403,
+        );
+      }
       // A ref naming no tool this deployment has seen. Answered rather than thrown, because it is
       // something the person writing the skill can fix and the message says what to fix.
       if (error instanceof PluginRefusedError) {
@@ -140,7 +150,21 @@ export function mountSkillRoutes({
     const refusal = await skillRefusal(context, slug);
     if (refusal) return context.json({ error: refusal }, 403);
 
-    await store.uninstallSkill(slug, actorEmail(context));
+    try {
+      await store.uninstallSkill(
+        slug,
+        actorEmail(context),
+        skillActor(context),
+      );
+    } catch (error) {
+      if (error instanceof SkillNotEditableError) {
+        return context.json(
+          { error: (await skillRefusal(context, slug)) ?? error.message },
+          403,
+        );
+      }
+      throw error;
+    }
     return context.json({ ok: true });
   });
 }

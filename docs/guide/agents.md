@@ -39,6 +39,10 @@ validation, et il sourit quand il a fini.
 **Disponible.** **Collègues IA**, puis le bouton de création : choisissez sa tête parmi 24, donnez-lui
 un nom et décrivez ce qu'il fait.
 
+Le bouton **Connecter un agent externe**, qui relie le collègue IA à un agent hébergé ailleurs, n'est
+proposé qu'aux administrateurs : ses conversations partiraient hors d'Escouade. Un collègue IA externe
+qu'un administrateur a partagé avec vous s'utilise comme les autres.
+
 ## Voir ce qu'il fait
 
 **Disponible.** Chaque collègue IA travaille sur un poste isolé, avec un navigateur, des fichiers et
@@ -107,8 +111,26 @@ sur ce même moteur, ou sur Qwant s'il n'y en a pas.
 
 ## Docs
 
-**À venir.** Lire, rédiger et compléter des documents dans Docs, avec validation avant toute
-modification.
+**Disponible en test**, si votre administration l'a branché. La première fois qu'un collègue IA en a
+besoin, une carte vous propose de connecter votre compte Docs : vous passez par l'écran de connexion
+habituel de votre administration. Vous devez vous être déjà connecté une fois à Docs lui-même. Le
+collègue IA ne voit ensuite que les documents que vous pouvez ouvrir.
+
+- **Lire** : il cherche par leur titre les documents que vous avez créés ou reçus directement, liste
+  les plus récents, lit un document et ses sous-pages, sans vous déranger. Une sous-page se trouve en
+  listant les sous-pages de son parent.
+- **Créer** : il rédige un document et le crée dans votre Docs, à votre nom, au premier niveau ou sous
+  un document existant. Il s'arrête **à chaque fois** sur une carte qui montre le titre et le contenu ;
+  seuls **Autoriser une fois** et **Refuser** sont proposés. Au premier niveau, vous seul ouvrez le
+  document jusqu'à ce que vous le partagiez : relisez-le dans Docs, car la carte coupe un texte long.
+  Sous un document existant, le nouveau est aussitôt visible de ceux qui y ont accès : la carte
+  d'Escouade le montre alors en entier, sinon il n'est pas proposé. Dans Slack ou Teams, la carte
+  coupe un texte long : vous pouvez y refuser, mais ce qu'elle ne montre pas en entier s'autorise
+  dans Escouade. Créé avec un contenu, son titre finit par `.md` : vous pouvez le renommer dans Docs.
+- **Jamais** : il ne modifie, ne déplace, ne partage ni ne supprime un document.
+
+Exemple : « Lis la note de cadrage du projet Pivot et rédige le compte rendu de la réunion d'hier dans
+Docs. »
 
 ## Microsoft 365 : courriels, agenda, fichiers
 
@@ -140,10 +162,42 @@ choisissez, sur l'écran de Notion, les pages que le collègue IA peut ouvrir.
 des brouillons. Jamais d'envoi sans votre validation, ni d'écriture à une adresse extérieure à votre
 organisation.
 
+## Apprendre de vos conversations
+
+**À venir.** Le code est en place, mais il n'est pas encore branché
+([#61](https://github.com/wevalue-consulting/escouade/issues/61)) : la section n'apparaît pas encore
+dans vos pages. Une fois branché, il restera désactivé tant que vous ne l'activez pas. Escouade
+pourra alors relire vos conversations privées terminées et vous proposer d'en tirer des compétences :
+une méthode suivie avec un collègue IA deviendra une consigne que vous rappelez avec `/`.
+
+- **Activer.** **Capacités > Compétences**, section **Apprentissage automatique**, ligne **Me
+  proposer des compétences**. Seules les conversations terminées après l'activation sont relues. Une
+  conversation avec d'autres personnes ne l'est jamais. Désactiver arrête tout de suite.
+- **Ce qui est relu.** Ce que vous avez écrit et les réponses écrites du collègue IA, pas les
+  pièces jointes ni les résultats d'outils. La conversation part au modèle d'Escouade, et nulle part
+  ailleurs. Une conversation est terminée après quatre heures sans message.
+- **Accepter ou refuser.** Les propositions arrivent dans la section **Propositions**. Ouvrez-en une
+  pour la corriger, l'accepter ou la refuser. Acceptée, elle devient l'une de vos compétences,
+  marquée **Apprise**, que tous vos collègues IA suivent quand vous la choisissez, dans vos propres
+  conversations. Elle ne se pose sur aucun collègue IA en particulier. Personne d'autre ne la
+  voit, pas même l'administrateur. Refusée, elle ne vous est plus proposée.
+- **Partager avec l'équipe.** Dans le menu d'une compétence apprise, **Demander le partage**.
+  Escouade relit le texte et signale ce qui ressemble à une donnée de mission (nom, courriel,
+  montant, date, lien) : retirez-le, puis cochez **Ce texte ne contient aucune donnée de mission**.
+  L'administrateur lit ce texte et lui seul ; il ne voit pas la conversation d'origine. S'il valide,
+  la compétence devient celle de l'équipe et vous ne la modifiez plus. S'il refuse, vous lisez son
+  motif dans **Demandes de partage**.
+- **Limites.** Cinq analyses par personne et par jour au plus ; l'administrateur peut changer ce
+  nombre ou couper l'apprentissage pour tout le monde.
+
 ## Langue
 
-**Disponible.** L'interface est en français. **Paramètres**, section **Apparence**, ligne **Langue**,
-permet de passer en anglais.
+**Disponible.** L'interface est en français, y compris les étapes refusées ou non faites dans la
+conversation, les refus par une règle de votre administration, la fréquence des tâches programmées
+et l'activité d'un collègue IA. Restent en anglais pour l'instant : l'intitulé de certaines actions
+dans le registre d'audit, le nom de certaines étapes dans la conversation (« Opened page », « Save a
+file », par exemple dans « Bloqué : … ») et les messages d'erreur rares du serveur. **Paramètres**, section
+**Apparence**, ligne **Langue**, permet de passer en anglais.
 
 ## Ce que le collègue IA ne fait pas
 

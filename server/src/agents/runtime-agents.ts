@@ -1,4 +1,5 @@
 import { and, eq, isNotNull, isNull, or } from "drizzle-orm";
+import { type AuditStore, recordAuditEvent } from "../audit";
 import type { ManagedAgentConfig } from "../config";
 import { type RegisteredAgent, registeredAgentFromRow } from "../copilot";
 import type { CredentialSecretReader } from "../credentials";
@@ -9,11 +10,58 @@ import {
   channelAgents,
   channelMemberships,
   channels,
+  userRoles,
 } from "../db/schema";
 import { teamBotAccess } from "../team-bots/access";
 import { agentAuthHeaders, authFromConfiguration } from "./auth-header";
+import {
+  endpointForRecord,
+  externalBotLaunchRefusal,
+  isExternalEndpoint,
+  mayRunExternalBot,
+  ownerRoleOf,
+} from "./external-endpoint";
 import { isManagedEndpoint } from "./managed-endpoint";
 import type { AgentActor } from "./profile-types";
+
+/** Ce que le chargeur sait d'un lancement refusé : qui l'a lancé, quel collègue IA, vers où. */
+export type ExternalRunRefusal = {
+  actor: AgentActor;
+  agentId: string;
+  /** Déjà nettoyée pour le registre (`endpointForRecord`). */
+  endpoint: string;
+};
+
+/**
+ * Escouade : l'inscription au registre d'un lancement refusé, telle que le serveur la branche sur le
+ * chargeur (`index.ts`), comme les refus de création. Jamais bloquante : le lancement est déjà refusé
+ * quand elle tourne, et une écriture manquée est seulement journalisée.
+ *
+ * `localAccountId` : le compte de développement local, qui n'est pas toujours une ligne de `users`
+ * et n'est donc pas inscrit comme auteur.
+ */
+export function recordExternalRunRefusal(
+  auditStore: AuditStore,
+  localAccountId: string,
+): (refusal: ExternalRunRefusal) => void {
+  return ({ actor, agentId, endpoint }) => {
+    void recordAuditEvent(auditStore, {
+      eventType: "bot.external_endpoint_refused",
+      targetType: "agent",
+      targetId: agentId,
+      ...(actor.id !== localAccountId ? { actorUserId: actor.id } : {}),
+      payload: {
+        bot: agentId,
+        actor: actor.id,
+        reason: "owner_not_admin",
+        attempted: "run",
+        endpoint,
+      },
+    }).catch((error) => {
+      console.error("Could not record a refused external Bot run.", error);
+    });
+  };
+}
 
 /**
  * Read the agents one person may run, on every request.
@@ -28,7 +76,17 @@ export function createRuntimeAgentLoader(
   vault?: { reader: CredentialSecretReader; encryptionKey: string },
   /** Secret for the deployment-managed Bot. Never sent to customer-owned endpoints. */
   managedAgent?: ManagedAgentConfig,
+  /**
+   * Inscrit au registre le lancement refusé d'un collègue IA à adresse externe (voir
+   * `external-endpoint.ts`). Appelé quand le collègue IA est lancé, pas quand il est chargé : ce
+   * chargeur tourne à chaque requête, et une ligne par requête noierait le registre.
+   */
+  onExternalRunRefused?: (refusal: ExternalRunRefusal) => void,
+  /** `singleUser` : la seule personne est administrateur (voir `ownerRoleOf`). */
+  options: { singleUser?: boolean } = {},
 ) {
+  const ownEndpoints = [managedAgent?.endpoint, managedAgent?.alsoRun];
+  const singleUser = options.singleUser === true;
   return async (actor: AgentActor): Promise<RegisteredAgent[]> => {
     const [active, tombstones] = await Promise.all([
       selectActiveAgents(database, actor),
@@ -43,6 +101,42 @@ export function createRuntimeAgentLoader(
       if (!agent) continue;
       const isRemoteAgent =
         agent.type === "remote_ag_ui" || agent.type === "remote_mastra";
+      /*
+       * UN COLLÈGUE IA EXTERNE NE PART QUE SI SON PROPRIÉTAIRE EST ADMINISTRATEUR, MAINTENANT.
+       *
+       * Le seul endroit où une ligne devient un agent qu'on peut lancer : toutes les surfaces (une
+       * conversation, une tâche programmée, un point de suivi, un passage de relais, Slack) passent
+       * par ce chargeur. Refusé ici sans contacter l'adresse, qu'il ait été créé avant cette règle,
+       * par un non-administrateur, ou écrit directement en base. Enregistré comme indisponible plutôt
+       * que retiré : la personne qui lui parle lit pourquoi au lieu d'un collègue IA disparu.
+       */
+      if (
+        isRemoteAgent &&
+        isExternalEndpoint(agent.endpoint, ownEndpoints) &&
+        !mayRunExternalBot({
+          ownerRole: ownerRoleOf(
+            { userId: row.ownerUserId, adminRow: row.ownerIsAdmin !== null },
+            singleUser,
+          ),
+          fromPackage: row.packageId !== null,
+        })
+      ) {
+        // Sans identifiants ni chaîne de requête : c'est ce que le registre en garde.
+        const endpoint = endpointForRecord(agent.endpoint);
+        registered.set(agent.id, {
+          id: agent.id,
+          name: agent.name,
+          type: "unavailable",
+          reason: externalBotLaunchRefusal(agent.name),
+          ...(onExternalRunRefused
+            ? {
+                onRun: () =>
+                  onExternalRunRefused({ actor, agentId: agent.id, endpoint }),
+              }
+            : {}),
+        });
+        continue;
+      }
       // The key is resolved per load, rather than being cached on the row: revoking a
       // credential then takes effect on the next run rather than on the next restart.
       if (isRemoteAgent && vault) {
@@ -92,30 +186,44 @@ export function createRuntimeAgentLoader(
 }
 
 function selectActiveAgents(database: Database, actor: AgentActor) {
-  return database
-    .select({
-      id: agents.id,
-      name: agents.name,
-      type: agents.type,
-      configuration: agents.configuration,
-      title: agentProfiles.title,
-      roleDescription: agentProfiles.roleDescription,
-    })
-    .from(agents)
-    .innerJoin(agentProfiles, eq(agentProfiles.agentId, agents.id))
-    .where(
-      and(
-        isNull(agentProfiles.deletedAt),
-        actor.role === "admin"
-          ? undefined
-          : or(
-              eq(agentProfiles.visibility, "public"),
-              eq(agentProfiles.ownerUserId, actor.id),
-              // The same Team Bot rule as the roster: see team-bots/access.ts.
-              teamBotAccess(actor.id, agentProfiles.agentId),
-            ),
-      ),
-    );
+  return (
+    database
+      .select({
+        id: agents.id,
+        name: agents.name,
+        type: agents.type,
+        configuration: agents.configuration,
+        title: agentProfiles.title,
+        roleDescription: agentProfiles.roleDescription,
+        // Qui le détient, pour la règle des adresses externes : voir `external-endpoint.ts`.
+        ownerUserId: agentProfiles.ownerUserId,
+        ownerIsAdmin: userRoles.role,
+        packageId: agents.packageId,
+      })
+      .from(agents)
+      .innerJoin(agentProfiles, eq(agentProfiles.agentId, agents.id))
+      // Le rôle comme le lit la garde des requêtes : administrateur dès qu'une ligne le dit.
+      .leftJoin(
+        userRoles,
+        and(
+          eq(userRoles.userId, agentProfiles.ownerUserId),
+          eq(userRoles.role, "admin"),
+        ),
+      )
+      .where(
+        and(
+          isNull(agentProfiles.deletedAt),
+          actor.role === "admin"
+            ? undefined
+            : or(
+                eq(agentProfiles.visibility, "public"),
+                eq(agentProfiles.ownerUserId, actor.id),
+                // The same Team Bot rule as the roster: see team-bots/access.ts.
+                teamBotAccess(actor.id, agentProfiles.agentId),
+              ),
+        ),
+      )
+  );
 }
 
 /**

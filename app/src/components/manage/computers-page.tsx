@@ -293,31 +293,37 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
         </p>
       ) : null}
 
-      <HostFoldersSection
-        connected={hostAccess.data?.connected ?? false}
-        desktop={hostAccess.data?.desktop !== false}
-        grants={hostAccess.data?.grants ?? []}
-        botIds={(agents.data ?? []).map((agent) => agent.id)}
-        loading={hostAccess.isPending || agents.isPending}
-        nameFor={nameFor}
-        onGrant={(botId) => requestGrant.mutate({ botId })}
-        onRevoke={(grantId) => revokeGrant.mutate({ grantId })}
-        onStop={() => stopHostAccess.mutate()}
-        pending={hostAccess.data?.pending ?? []}
-        personal={personal}
-        problem={hostProblem}
-        requestingBotId={
-          requestGrant.isPending
-            ? (requestGrant.variables?.botId ?? null)
-            : null
-        }
-        revokingGrantId={
-          revokeGrant.isPending
-            ? (revokeGrant.variables?.grantId ?? null)
-            : null
-        }
-        stopping={stopHostAccess.isPending}
-      />
+      {/* Escouade : sans l'application de bureau, aucun hôte ne répondra jamais ; la section ne
+          servirait qu'à dire ce qui manque. Elle n'apparaît que si le serveur ne dit pas « pas de
+          bureau » (pendant le chargement et en cas d'erreur, elle reste, pour montrer l'erreur). */}
+      {hostAccess.data?.desktop === false ? null : (
+        <HostFoldersSection
+          connected={hostAccess.data?.connected ?? false}
+          // Ici, le serveur n'a pas dit « pas de bureau » : il suffit qu'il ait répondu.
+          desktop={hostAccess.data !== undefined}
+          grants={hostAccess.data?.grants ?? []}
+          botIds={(agents.data ?? []).map((agent) => agent.id)}
+          loading={hostAccess.isPending || agents.isPending}
+          nameFor={nameFor}
+          onGrant={(botId) => requestGrant.mutate({ botId })}
+          onRevoke={(grantId) => revokeGrant.mutate({ grantId })}
+          onStop={() => stopHostAccess.mutate()}
+          pending={hostAccess.data?.pending ?? []}
+          personal={personal}
+          problem={hostProblem}
+          requestingBotId={
+            requestGrant.isPending
+              ? (requestGrant.variables?.botId ?? null)
+              : null
+          }
+          revokingGrantId={
+            revokeGrant.isPending
+              ? (revokeGrant.variables?.grantId ?? null)
+              : null
+          }
+          stopping={stopHostAccess.isPending}
+        />
+      )}
 
       <PageSection
         title={
@@ -625,7 +631,11 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
 type HostFoldersSectionProps = {
   botIds: string[];
   connected: boolean;
-  /** This OpenBot runs in OpenBot Desktop. Without it no folder can ever be chosen here. */
+  /**
+   * Escouade : le serveur a répondu, et ne dit pas « pas de bureau » (un serveur plus ancien ne le
+   * dit pas du tout : c'est oui). Faux sans réponse (chargement, erreur) : « l'application de bureau
+   * est hors ligne » ne vaut qu'avec une réponse.
+   */
   desktop: boolean;
   grants: HostFolderGrant[];
   loading: boolean;
@@ -698,20 +708,7 @@ function HostFoldersSection({
         </p>
       ) : null}
 
-      {loading ? null : !desktop ? (
-        <PageEmpty
-          icon={IconDeviceDesktop}
-          title={t(
-            "Nécessite l'application de bureau Escouade",
-            "Needs OpenBot Desktop",
-          )}
-        >
-          {t(
-            "Ce déploiement d'Escouade ne tourne pas dans l'application de bureau. Utilisez l'application de bureau Escouade pour permettre aux collègues IA de lire des dossiers sur cet ordinateur.",
-            "This OpenBot isn't running in the desktop app. Use OpenBot Desktop to let Bots read folders on this computer.",
-          )}
-        </PageEmpty>
-      ) : botIds.length === 0 ? (
+      {loading ? null : botIds.length === 0 ? (
         <PageEmpty
           icon={IconBolt}
           title={t("Aucun collègue IA pour l'instant", "No Bots yet")}
@@ -759,31 +756,29 @@ function HostFoldersSection({
         </PageRows>
       )}
 
-      {desktop ? (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-muted-foreground text-sm">
-          <p>
-            {t(
-              "Les dossiers sont en lecture seule. Quand un collègue IA doit écrire, l'application de bureau vous le demande d'abord.",
-              "Folders are read-only. When a Bot needs to write, the desktop app asks you first.",
-            )}
-          </p>
-          <div className="flex items-center gap-3">
-            <Button
-              disabled={!connected || stopping}
-              onClick={onStop}
-              size="sm"
-              variant="outline"
-            >
-              {stopping
-                ? t("Arrêt…", "Stopping…")
-                : t("Arrêter l'accès aux dossiers", "Stop folder access")}
-            </Button>
-            <Link className="underline" {...paths.audit()}>
-              {t(`Ouvrir ${paths.auditLabel}`, `Open ${paths.auditLabel}`)}
-            </Link>
-          </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-muted-foreground text-sm">
+        <p>
+          {t(
+            "Les dossiers sont en lecture seule. Quand un collègue IA doit écrire, l'application de bureau vous le demande d'abord.",
+            "Folders are read-only. When a Bot needs to write, the desktop app asks you first.",
+          )}
+        </p>
+        <div className="flex items-center gap-3">
+          <Button
+            disabled={!connected || stopping}
+            onClick={onStop}
+            size="sm"
+            variant="outline"
+          >
+            {stopping
+              ? t("Arrêt…", "Stopping…")
+              : t("Arrêter l'accès aux dossiers", "Stop folder access")}
+          </Button>
+          <Link className="underline" {...paths.audit()}>
+            {t(`Ouvrir ${paths.auditLabel}`, `Open ${paths.auditLabel}`)}
+          </Link>
         </div>
-      ) : null}
+      </div>
     </PageSection>
   );
 }

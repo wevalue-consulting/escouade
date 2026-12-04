@@ -2,6 +2,7 @@ import { IconChevronRight, IconFileText, IconPlus } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import * as React from "react";
+import { ApprentissageAdmin } from "@/components/apprentissage/apprentissage-admin";
 import {
   PageEmpty,
   PageRows,
@@ -147,6 +148,8 @@ export function SkillsPage() {
           </PageRows>
         )}
       </PageSection>
+      {/* Les demandes de partage et la consommation de l'apprentissage, en édition équipe. */}
+      {personal ? null : <ApprentissageAdmin />}
     </PageShell>
   );
 }

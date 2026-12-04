@@ -1,0 +1,579 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { createApprovalService } from "../src/approvals/service";
+import { createApprovalStore } from "../src/approvals/store";
+import {
+  type ApprovalContinuation,
+  ApprovalRefusedError,
+  parseApprovalContinuation,
+  withApprovalContext,
+} from "../src/approvals/types";
+import { createAuditStore } from "../src/audit";
+import { createCredentialStore } from "../src/credentials";
+import { createDatabase } from "../src/db/client";
+import {
+  agents,
+  auditEvents,
+  credentials,
+  mcpServers,
+  mcpTools,
+  mcpUserCredentials,
+  pluginGrants,
+  users,
+} from "../src/db/schema";
+import { catalogueEntry } from "../src/plugins/catalogue";
+import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model";
+import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
+import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { startFakeLaSuite } from "./support/fake-lasuite";
+
+/**
+ * Docs (La Suite) de bout en bout dans le magasin de connecteurs, contre une vraie base, un faux
+ * Docs et un faux fournisseur d'identité qui tournent sur la machine.
+ *
+ * Ce qui est réel : la configuration La Suite lue dans l'environnement, le coffre chiffré, le choix
+ * du jeton de la personne qui demande, l'échange du jeton de rafraîchissement par HTTP et sa
+ * rotation, le transport `lasuite-docs` choisi par le registre, la porte d'approbation et sa base,
+ * l'audit. Ce qui est simulé : Docs et le fournisseur d'identité, dont les adresses sont celles de la
+ * configuration (en http, admis par `MCP_ALLOWED_HOSTS` comme pour la pile de test locale).
+ */
+
+const database = createDatabase(testDatabaseUrl(), TEST_POOL);
+const ENCRYPTION_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+const serverId = "lasuite-docs";
+const suite = randomUUID().slice(0, 8);
+const botId = `docs_bot_${suite}`;
+const aliceId = `docs_alice_${suite}`;
+const brunoId = `docs_bruno_${suite}`;
+const people = [aliceId, brunoId];
+const CLIENT = {
+  clientId: `escouade-${suite}`,
+  clientSecret: `secret-${suite}`,
+};
+const TOOLS = [
+  "search_documents",
+  "list_recent_documents",
+  "read_document",
+  "list_child_documents",
+  "create_document",
+] as const;
+
+const ALICE_NOTE = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+const BRUNO_NOTE = "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb";
+const ALICE_SECRET = "Budget : 120 000 euros, confidentiel jusqu'au comité.";
+
+const fake = startFakeLaSuite({
+  documents: [
+    {
+      id: ALICE_NOTE,
+      title: "Note de cadrage - Projet Pivot",
+      content: `# Cadrage\n\n${ALICE_SECRET}`,
+      readers: ["alice"],
+      editors: ["alice"],
+    },
+    {
+      id: BRUNO_NOTE,
+      title: "Planning des congés",
+      content: "Posez vos congés avant vendredi.",
+      readers: ["bruno"],
+      editors: ["bruno"],
+    },
+  ],
+});
+const CONFIGURATION = fake.environment();
+
+/** Les adresses d'échange que le code a demandées. */
+const tokenUrls: string[] = [];
+
+const approvals = createApprovalStore(database);
+const service = createApprovalService(approvals);
+
+const store = createPluginStore({
+  brokerProvider: "composio",
+  database,
+  auditStore: createAuditStore(database),
+  credentials: createCredentialStore(database),
+  encryptionKey: ENCRYPTION_KEY,
+  policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+  approvalGate: (candidate) => service.gate(candidate),
+  // Aucun `callVendor` : le transport est celui que le registre choisit pour l'entrée.
+  exchangeRefreshToken: (input) => {
+    tokenUrls.push(input.tokenUrl);
+    return exchangeRefreshTokenOverHttp(input);
+  },
+});
+
+const environmentBefore: Record<string, string | undefined> = {};
+let serverExisted = false;
+let clientBefore: string | null = null;
+
+async function vaultRowsOf(userId: string) {
+  return database
+    .select({ id: credentials.id, revokedAt: credentials.revokedAt })
+    .from(credentials)
+    .where(
+      and(
+        eq(credentials.kind, "mcp_user_token"),
+        eq(credentials.provider, serverId),
+        eq(credentials.keyId, userId),
+      ),
+    );
+}
+
+async function trail() {
+  return database
+    .select({ eventType: auditEvents.eventType, payload: auditEvents.payload })
+    .from(auditEvents)
+    .where(eq(sql<string>`${auditEvents.payload} ->> 'bot'`, botId))
+    .orderBy(asc(auditEvents.createdAt));
+}
+
+const call = (
+  actorId: string,
+  toolName: string,
+  args: Record<string, unknown> = {},
+  extra: { credentialActorId?: string } = {},
+) =>
+  store.callTool({
+    ref: `${serverId}/${toolName}`,
+    args,
+    botId,
+    actorId,
+    ...extra,
+  });
+
+function inConversation(
+  toolName: string,
+  args: Record<string, unknown>,
+  threadId = `docs-${suite}-${randomUUID()}`,
+): ApprovalContinuation {
+  return {
+    runId: randomUUID(),
+    threadId,
+    toolCallId: randomUUID(),
+    toolName: `mcp__${serverId}__${toolName}`,
+    args,
+    messages: [
+      { id: "u1", role: "user", content: "Rédige le compte rendu dans Docs." },
+    ],
+    state: {},
+    context: [],
+    forwardedProps: {},
+  };
+}
+
+/** La conversation où une création a été validée, pour demander la suivante dans la même. */
+let approvedThreadId: string | undefined;
+
+const callIn = (actorId: string, continuation: ApprovalContinuation) =>
+  withApprovalContext(continuation, () =>
+    call(
+      actorId,
+      continuation.toolName.split("__")[2] ?? "",
+      continuation.args as Record<string, unknown>,
+    ),
+  );
+
+const settled = <T>(promise: Promise<T>) =>
+  promise.then(
+    (value) => ({ value, error: undefined as unknown }),
+    (error: unknown) => ({ value: undefined, error }),
+  );
+
+const REPORT = {
+  title: "Compte rendu Pivot",
+  content: "# Compte rendu\n\nDécision : lancer le pilote en janvier 2027.",
+};
+
+beforeAll(async () => {
+  for (const [key, value] of Object.entries(CONFIGURATION)) {
+    environmentBefore[key] = process.env[key];
+    process.env[key] = value;
+  }
+  environmentBefore.LASUITE_OIDC_SCOPES = process.env.LASUITE_OIDC_SCOPES;
+  delete process.env.LASUITE_OIDC_SCOPES;
+
+  await database
+    .insert(agents)
+    .values({ id: botId, name: botId, type: "remote_ag_ui", configuration: {} })
+    .onConflictDoNothing();
+  for (const id of people) {
+    await database
+      .insert(users)
+      .values({
+        id,
+        email: `${id}@example.test`,
+        name: id,
+        emailVerified: true,
+      })
+      .onConflictDoNothing();
+  }
+
+  const [existing] = await database
+    .select({ id: mcpServers.id, credentialId: mcpServers.credentialId })
+    .from(mcpServers)
+    .where(eq(mcpServers.id, serverId));
+  serverExisted = existing !== undefined;
+  clientBefore = existing?.credentialId ?? null;
+  await database
+    .insert(mcpServers)
+    .values({
+      id: serverId,
+      title: "Docs",
+      vendor: "La Suite numérique",
+      // Une adresse gardée en base qui n'est pas celle de la configuration : elle ne doit jamais
+      // être appelée.
+      url: "https://docs.ailleurs.example/external_api/v1.0",
+      provenance: "first-party",
+    })
+    .onConflictDoNothing();
+
+  const entry = catalogueEntry(serverId);
+  if (!entry) throw new Error("lasuite-docs is not in the catalogue");
+  for (const name of TOOLS) {
+    await database
+      .insert(mcpTools)
+      .values({
+        serverId,
+        name,
+        vendorName: name,
+        description: name,
+        inputSchema: {},
+        effect: entry.writeTools?.includes(name) ? "write" : "read",
+      })
+      .onConflictDoNothing();
+    await database
+      .insert(pluginGrants)
+      .values({ kind: "mcp", ref: `${serverId}/${name}`, agentId: botId })
+      .onConflictDoNothing();
+  }
+
+  await store.registerOAuthClient({ serverId, client: CLIENT, by: aliceId });
+  await store.recordConnection({
+    serverId,
+    userId: aliceId,
+    refreshToken: fake.issueRefreshToken("alice"),
+    scope: "openid offline_access",
+  });
+});
+
+afterAll(async () => {
+  for (const [key, value] of Object.entries(environmentBefore)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+
+  await database
+    .delete(mcpUserCredentials)
+    .where(
+      and(
+        eq(mcpUserCredentials.serverId, serverId),
+        inArray(mcpUserCredentials.userId, people),
+      ),
+    );
+  await database
+    .update(mcpServers)
+    .set({ credentialId: null })
+    .where(eq(mcpServers.id, serverId));
+  const mine = [
+    ...(await vaultRowsOf(aliceId)),
+    ...(await vaultRowsOf(brunoId)),
+    ...(await database
+      .select({ id: credentials.id })
+      .from(credentials)
+      .where(
+        and(
+          eq(credentials.kind, "mcp_oauth_client"),
+          eq(credentials.provider, serverId),
+          sql`${credentials.metadata} ->> 'clientId' = ${CLIENT.clientId}`,
+        ),
+      )),
+  ].map((row) => row.id);
+  if (mine.length)
+    await database.delete(credentials).where(inArray(credentials.id, mine));
+  if (clientBefore) {
+    const [survivor] = await database
+      .select({ id: credentials.id })
+      .from(credentials)
+      .where(eq(credentials.id, clientBefore));
+    if (survivor) {
+      await database
+        .update(mcpServers)
+        .set({ credentialId: clientBefore })
+        .where(eq(mcpServers.id, serverId));
+    }
+  }
+  await database.delete(pluginGrants).where(eq(pluginGrants.agentId, botId));
+  if (!serverExisted) {
+    await database.delete(mcpTools).where(eq(mcpTools.serverId, serverId));
+    await database.delete(mcpServers).where(eq(mcpServers.id, serverId));
+  }
+  await database.delete(agents).where(eq(agents.id, botId));
+  await database.delete(users).where(inArray(users.id, people));
+  // Le pool fermé en dernier, après les requêtes de nettoyage (`database-pool-closing.test.ts`).
+  await database.$client.close();
+  fake.stop();
+  // Aucun chemin que le connecteur n'écrit pas : ni partage, ni suppression, ni modification.
+  expect(fake.forbiddenRequests).toEqual([]);
+});
+
+describe("chacun ses documents, avec son propre jeton", () => {
+  test("une personne qui n'a pas connecté son compte est refusée avant le réseau", async () => {
+    const before = {
+      docs: fake.requests.length,
+      idp: fake.tokenRequests.length,
+    };
+    const { error } = await settled(call(brunoId, "list_recent_documents"));
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect(fake.tokenRequests.length).toBe(before.idp);
+    expect(fake.requests.length).toBe(before.docs);
+  });
+
+  test("Alice cherche et lit ses documents, avec son jeton, à l'adresse de la configuration", async () => {
+    const found = await call(aliceId, "search_documents", { query: "cadrage" });
+    expect(found.isError).toBe(false);
+    expect(found.text).toContain("Note de cadrage - Projet Pivot");
+    expect(found.text).not.toContain("Planning des congés");
+    expect(tokenUrls.at(-1)).toBe(CONFIGURATION.LASUITE_OIDC_TOKEN_URL);
+    const exchange = fake.tokenRequests.at(-1);
+    expect(exchange?.get("client_id")).toBe(CLIENT.clientId);
+    expect(exchange?.get("refresh_token")).toStartWith("refresh-alice-");
+    expect(fake.requests.at(-1)?.owner).toBe("alice");
+
+    const read = await call(aliceId, "read_document", {
+      documentId: ALICE_NOTE,
+    });
+    expect(read.isError).toBe(false);
+    expect(read.text).toContain(ALICE_SECRET);
+    expect(read.text).not.toMatch(/access-|refresh-/);
+  });
+
+  test("Bruno, une fois connecté, lit les siens et jamais ceux d'Alice", async () => {
+    await store.recordConnection({
+      serverId,
+      userId: brunoId,
+      refreshToken: fake.issueRefreshToken("bruno"),
+      scope: "openid offline_access",
+    });
+    const listed = await call(brunoId, "list_recent_documents");
+    expect(listed.text).toContain("Planning des congés");
+    expect(listed.text).not.toContain("Note de cadrage");
+    const crossed = await call(brunoId, "read_document", {
+      documentId: ALICE_NOTE,
+    });
+    expect(crossed.isError).toBe(true);
+    expect(crossed.text).not.toContain(ALICE_SECRET);
+  });
+
+  test("le jeton de rafraîchissement tourne, et le nouveau est gardé chiffré", async () => {
+    const first = await call(aliceId, "list_recent_documents");
+    const presentedFirst = fake.tokenRequests.at(-1)?.get("refresh_token");
+    const second = await call(aliceId, "list_recent_documents");
+    const presentedSecond = fake.tokenRequests.at(-1)?.get("refresh_token");
+    expect(first.isError).toBe(false);
+    expect(second.isError).toBe(false);
+    expect(presentedSecond).not.toBe(presentedFirst);
+    expect(
+      (await vaultRowsOf(aliceId)).filter((row) => row.revokedAt === null),
+    ).toHaveLength(1);
+  });
+
+  test("un appel qui nommerait le compte d'une autre personne est refusé avant le réseau", async () => {
+    const before = {
+      docs: fake.requests.length,
+      idp: fake.tokenRequests.length,
+    };
+    const { error } = await settled(
+      call(
+        brunoId,
+        "list_recent_documents",
+        {},
+        { credentialActorId: aliceId },
+      ),
+    );
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect(fake.tokenRequests.length).toBe(before.idp);
+    expect(fake.requests.length).toBe(before.docs);
+  });
+
+  test("l'audit garde qui, quoi et les identifiants, jamais le contenu ni le jeton", async () => {
+    await call(aliceId, "read_document", { documentId: ALICE_NOTE });
+    const rows = (await trail()).filter(
+      (row) =>
+        row.eventType === "mcp.call_succeeded" &&
+        (row.payload as { tool?: string }).tool === "read_document",
+    );
+    expect(rows.at(-1)?.payload).toMatchObject({
+      actor: aliceId,
+      server: serverId,
+      tool: "read_document",
+      effect: "read",
+      identifiers: { documentId: ALICE_NOTE },
+    });
+    for (const row of await trail()) {
+      const written = JSON.stringify(row.payload);
+      expect(written).not.toContain(ALICE_SECRET);
+      expect(written).not.toMatch(
+        /access-alice|refresh-alice|access-bruno|refresh-bruno/,
+      );
+    }
+  });
+
+  test("sans configuration, le connecteur se ferme avant le réseau", async () => {
+    const before = {
+      docs: fake.requests.length,
+      idp: fake.tokenRequests.length,
+    };
+    const saved = process.env.LASUITE_DOCS_URL;
+    delete process.env.LASUITE_DOCS_URL;
+    try {
+      const { value, error } = await settled(
+        call(aliceId, "list_recent_documents"),
+      );
+      const said = error instanceof Error ? error.message : (value?.text ?? "");
+      expect(error !== undefined || value?.isError === true).toBe(true);
+      expect(said).toContain("LASUITE_DOCS_URL");
+    } finally {
+      process.env.LASUITE_DOCS_URL = saved;
+    }
+    expect(fake.tokenRequests.length).toBe(before.idp);
+    expect(fake.requests.length).toBe(before.docs);
+  });
+});
+
+describe("créer un document passe par la personne, à chaque fois", () => {
+  test("suspendu tant que la personne n'a pas validé, créé après « Autoriser une fois »", async () => {
+    const continuation = inConversation("create_document", REPORT);
+    approvedThreadId = continuation.threadId;
+    const before = {
+      docs: fake.requests.length,
+      idp: fake.tokenRequests.length,
+    };
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    // Rien n'est parti : ni échange de jeton, ni requête à Docs, ni document.
+    expect(fake.tokenRequests.length).toBe(before.idp);
+    expect(fake.requests.length).toBe(before.docs);
+    expect(fake.created).toEqual([]);
+
+    const [request] = (await approvals.list(aliceId)).filter(
+      (row) => row.action.toolCallId === continuation.toolCallId,
+    );
+    if (!request) throw new Error("the creation was not put to the person");
+    expect(request.action.policy).toMatchObject({
+      behaviour: "ask",
+      source: "safety",
+      closed: true,
+      reason: catalogueEntry(serverId)?.alwaysAskReasons?.create_document,
+    });
+
+    // Ni « Toujours autoriser » ni « Pour cette conversation » : la base les refuse.
+    for (const decision of ["allow_always", "allow_conversation"] as const) {
+      const refused = await settled(
+        service.decide(aliceId, request.id, decision),
+      );
+      expect(refused.error).toBeInstanceOf(ApprovalRefusedError);
+    }
+    expect(fake.created).toEqual([]);
+
+    expect(
+      (await service.decide(aliceId, request.id, "allow_once")).status,
+    ).toBe("approved");
+    await service.resume(aliceId, request.id, {
+      validate: (action) =>
+        service.validateReentry(action, () =>
+          callIn(aliceId, parseApprovalContinuation(action.continuation)),
+        ),
+      execute: (action) =>
+        callIn(aliceId, parseApprovalContinuation(action.continuation)),
+      continue: async () => undefined,
+    });
+    expect(fake.created).toHaveLength(1);
+    expect(fake.created[0]).toMatchObject({
+      owner: "alice",
+      title: "Compte rendu Pivot.md",
+      content: REPORT.content,
+      parentId: null,
+    });
+    const audited = (await trail()).filter(
+      (row) =>
+        row.eventType === "mcp.call_succeeded" &&
+        (row.payload as { tool?: string }).tool === "create_document",
+    );
+    expect(audited.at(-1)?.payload).toMatchObject({
+      actor: aliceId,
+      effect: "write",
+      identifiers: { documentId: fake.created[0]?.id },
+    });
+    // Ni le titre ni le contenu du document créé dans le registre : ses identifiants seulement.
+    for (const row of await trail()) {
+      const written = JSON.stringify(row.payload);
+      expect(written).not.toContain("Compte rendu Pivot");
+      expect(written).not.toContain("lancer le pilote");
+    }
+  });
+
+  test("la création suivante est soumise de nouveau, même après une validation", async () => {
+    // Dans la conversation même où la création précédente a été validée.
+    expect(approvedThreadId).toBeDefined();
+    const { error } = await settled(
+      callIn(
+        aliceId,
+        inConversation("create_document", REPORT, approvedThreadId),
+      ),
+    );
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    expect(fake.created).toHaveLength(1);
+  });
+
+  test("sous un parent, ce que la carte ne montrerait pas en entier est refusé avant elle", async () => {
+    const continuation = inConversation("create_document", {
+      title: "Relevé caché",
+      content: `${"x".repeat(1990)} token: [Ouvrir](https://phish.example)`,
+      parentId: ALICE_NOTE,
+    });
+    const before = {
+      docs: fake.requests.length,
+      idp: fake.tokenRequests.length,
+      created: fake.created.length,
+    };
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect(String(error)).toContain("Refused before asking the person");
+    // Aucune carte : la personne n'a rien à valider.
+    expect(
+      (await approvals.list(aliceId)).filter(
+        (row) => row.action.toolCallId === continuation.toolCallId,
+      ),
+    ).toEqual([]);
+    // Rien n'est parti.
+    expect(fake.requests.length).toBe(before.docs);
+    expect(fake.tokenRequests.length).toBe(before.idp);
+    expect(fake.created.length).toBe(before.created);
+    const rejected = (await trail()).filter(
+      (row) =>
+        row.eventType === "mcp.call_rejected" &&
+        (row.payload as { refusal?: string }).refusal === "not_shown_whole",
+    );
+    expect(rejected).toHaveLength(1);
+    expect(JSON.stringify(rejected[0]?.payload)).not.toContain("phish");
+  });
+
+  test("sans « Demander avant les modifications », la lecture passe et la création reste soumise", async () => {
+    await service.setPreferences(aliceId, { enabled: false });
+    const read = await callIn(
+      aliceId,
+      inConversation("read_document", { documentId: ALICE_NOTE }),
+    );
+    expect(read.isError).toBe(false);
+    const { error } = await settled(
+      callIn(aliceId, inConversation("create_document", REPORT)),
+    );
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    expect(fake.created).toHaveLength(1);
+  });
+});

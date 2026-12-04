@@ -497,22 +497,36 @@ export class RunBuiltAgent extends AbstractAgent {
 
 export class UnavailableAgent extends AbstractAgent {
   private reason: string;
+  private onRun: (() => void) | undefined;
 
-  constructor(agent: { id: string; name: string; reason: string }) {
+  constructor(agent: {
+    id: string;
+    name: string;
+    reason: string;
+    /** Called on every refused run, before the refusal, e.g. to record it. Must not throw. */
+    onRun?: () => void;
+  }) {
     super({ agentId: agent.id, description: agent.name });
     this.reason = agent.reason;
+    this.onRun = agent.onRun;
   }
 
   clone(): UnavailableAgent {
     const cloned = super.clone() as UnavailableAgent;
     // The runtime clones before running; the base clone only carries base-class fields.
     cloned.reason = this.reason;
+    cloned.onRun = this.onRun;
     return cloned;
   }
 
   // Refused here rather than at the endpoint: a deleted coworker has no endpoint worth contacting,
   // and the person is owed the reason rather than a transport error.
   run(): never {
+    try {
+      this.onRun?.();
+    } catch {
+      // Recording a refusal must never turn it into something else.
+    }
     throw new Error(this.reason);
   }
 }

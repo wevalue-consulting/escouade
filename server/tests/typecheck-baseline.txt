@@ -26,11 +26,8 @@ server/tests/agent-endpoint.test.ts: error TS2769: No overload matches this call
 server/tests/agent-endpoint.test.ts: error TS2769: No overload matches this call.
 server/tests/agent-endpoint.test.ts: error TS7006: Parameter 'value' implicitly has an 'any' type.
 server/tests/agent-endpoint.test.ts: error TS7006: Parameter 'value' implicitly has an 'any' type.
-server/tests/agent-handoff-endtoend.integration.test.ts: error TS2554: Expected 2-3 arguments, but got 1.
 server/tests/agent-handoff-endtoend.integration.test.ts: error TS2769: No overload matches this call.
-server/tests/agent-handoff.integration.test.ts: error TS2554: Expected 2-3 arguments, but got 1.
 server/tests/agent-handoff.integration.test.ts: error TS2769: No overload matches this call.
-server/tests/agent-routes.test.ts: error TS2739: Type '{ list(receivedActor: AgentActor, hidden: boolean | undefined): Promise<AgentProfile[]>; get(receivedActor: AgentActor, id: string): Promise<...>; ... 6 more ...; softDelete(receivedActor: AgentActor, id: string): Promise<...>; }' is missing the following properties from type 'AgentProfileStore': issueCallbackToken, revokeCallbackToken, agentForCallbackToken
 server/tests/agent-routes.test.ts: error TS2769: No overload matches this call.
 server/tests/agent-routes.test.ts: error TS2769: No overload matches this call.
 server/tests/approvals-frontend.test.ts: error TS18048: 'message.toolCalls' is possibly 'undefined'.
@@ -114,7 +111,6 @@ server/tests/delivery-router.test.ts: error TS2322: Type '{ findBinding: (_sourc
 server/tests/delivery-router.test.ts: error TS2322: Type '{ findBinding: (_source: string, realm: string, identity: string, address?: string) => Promise<{ ownerUserId: string; channelId: string; agentId: string; threadId: string; id: string; ... 6 more ...; optedOutAt?: Date | null; } | null>; ... 17 more ...; botIdentity: (agentId: string) => Promise<...>; }' is not assignable to type 'RouterStore'.
 server/tests/delivery-router.test.ts: error TS2322: Type '{ findBinding: (_source: string, realm: string, identity: string, address?: string) => Promise<{ ownerUserId: string; channelId: string; agentId: string; threadId: string; id: string; ... 6 more ...; optedOutAt?: Date | null; } | null>; ... 17 more ...; botIdentity: (agentId: string) => Promise<...>; }' is not assignable to type 'RouterStore'.
 server/tests/delivery-router.test.ts: error TS2322: Type '{ findBinding: (_source: string, realm: string, identity: string, address?: string) => Promise<{ ownerUserId: string; channelId: string; agentId: string; threadId: string; id: string; ... 6 more ...; optedOutAt?: Date | null; } | null>; ... 17 more ...; botIdentity: (agentId: string) => Promise<...>; }' is not assignable to type 'RouterStore'.
-server/tests/delivery-routes.test.ts: error TS2322: Type '(input: Omit<DeliveryBinding, "id" | "enabled">) => Promise<{ identity: string; agentId: string; threadId: string; ownerUserId: string; channelId: string; transport: BindingTransport; ... 5 more ...; enabled: boolean; }>' is not assignable to type '(input: Omit<DeliveryBinding, "id" | "enabled">) => Promise<{ identity: string; id: string; createdAt: Date; agentId: string; threadId: string; ownerUserId: string; ... 6 more ...; optedOutAt: Date | null; }>'.
 server/tests/delivery-routes.test.ts: error TS2322: Type 'Promise<DeliveryBinding | null>' is not assignable to type 'Promise<{ transport: BindingTransport; identity: string; realm: string; address: string; mentionId: string | null; enabled: boolean; optedOutAt: Date | null; createdAt: Date; ... 4 more ...; id: string; }>'.
 server/tests/delivery-turn.test.ts: error TS2322: Type 'string | ContentPart[]' is not assignable to type 'string'.
 server/tests/dictation-routes.test.ts: error TS2739: Type 'Response & TypedResponse<{ error: string; }, 401, "json">' is missing the following properties from type 'Promise<void | Response>': then, catch, finally, [Symbol.toStringTag]
@@ -186,7 +182,6 @@ server/tests/policy-dry-run.test.ts: error TS2739: Type '{ id: string; actorUser
 server/tests/remote-approval-context.test.ts: error TS2345: Argument of type '(input: RunAgentInput) => Observable<{ type: string; threadId: string; runId: string; } | { type: string; snapshot: { real: string; }; } | { type: string; toolCallId: string; toolCallName: string; parentMessageId: string; } | { ...; } | { ...; } | { ...; } | { ...; }>' is not assignable to parameter of type '(input: RunAgentInput) => Observable<BaseEvent>'.
 server/tests/remote-bot-handoff.integration.test.ts: error TS2322: Type 'Promise<undefined>' is not assignable to type 'Promise<AuthConfigOutcome>'.
 server/tests/remote-bot-handoff.integration.test.ts: error TS2322: Type '{ readSecret: () => Promise<null>; create: () => Promise<never>; updateSecret: () => Promise<never>; revoke: () => Promise<never>; }' is not assignable to type 'CredentialSecretReader & CredentialStore'.
-server/tests/remote-bot-handoff.integration.test.ts: error TS2554: Expected 2-3 arguments, but got 1.
 server/tests/remote-bot-handoff.integration.test.ts: error TS2769: No overload matches this call.
 server/tests/remote-coordination.integration.test.ts: error TS2769: No overload matches this call.
 server/tests/responsibility-triggers.test.ts: error TS2353: Object literal may only specify known properties, and 'agentId' does not exist in type 'ResolvedTrigger'.
