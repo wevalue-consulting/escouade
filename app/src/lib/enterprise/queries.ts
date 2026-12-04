@@ -64,6 +64,8 @@ export type EnterpriseSettings = {
 export type EnterpriseOverview = {
   capabilities: CapabilitySetting[];
   settings: EnterpriseSettings;
+  /** Escouade : les réglages que la configuration du déploiement fixe (`MODEL_ALLOWLIST`). */
+  fixedSettings?: (keyof EnterpriseSettings)[];
   groups: string[];
   network: NetworkPolicy[];
   defaultDestinations: string[];
