@@ -28,9 +28,10 @@ L'ancien fichier de requêtes PostHog (`telemetry-queries.sql`) est conservé da
 
 ## Ce qui est fermé par défaut
 
-La télémétrie est coupée sans retour possible. Les autres flux qui quittaient le déploiement sans
-décision de personne sont fermés par défaut : chacun ne s'ouvre que par une variable que
-l'exploitant écrit lui-même, et une variable vide compte comme absente.
+La télémétrie est coupée sans retour possible. Les flux du tableau ci-dessous, qui quittaient le
+déploiement sans décision de personne, sont fermés par défaut : chacun ne s'ouvre que par une
+variable que l'exploitant écrit lui-même, et une variable vide compte comme absente. Deux flux
+échappent encore à cette règle ; ils sont nommés plus bas, dans « Vérifier ».
 
 | Flux | Ouvert par |
 |---|---|

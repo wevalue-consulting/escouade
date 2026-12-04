@@ -1687,7 +1687,7 @@ function generativeUiEnabled(environment: Environment): boolean {
   return optional(environment, "OPENBOT_GENERATIVE_UI") === "true";
 }
 
-/** Same rule as generated interfaces: on unless explicitly "false" or "0". */
+/** On unless explicitly "false" or "0" (Escouade forces it to "false" in sovereign-defaults.ts). */
 function selfHostBannerEnabled(environment: Environment): boolean {
   const value = optional(environment, "OPENBOT_SELF_HOST_BANNER");
   return value !== "false" && value !== "0";
