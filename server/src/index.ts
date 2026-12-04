@@ -122,7 +122,10 @@ import {
 import { createModelChoices } from "./channels/model-choice";
 import { type ChannelStore, createChannelStore } from "./channels/routes";
 import { createStallGuard } from "./channels/stall-guard";
-import { purgingSubthreadsOnDelete } from "./channels/subthreads";
+import {
+  purgingSubthreadsOnDelete,
+  subagentGuard,
+} from "./channels/subthreads";
 import {
   forgetSettledSummaries,
   offerChannelsAwaitingSummary,
@@ -2075,6 +2078,11 @@ const subagents = createSubagents({
   asksEveryStep: async (ownerUserId, threadId) =>
     (await approvalService.store.asksEveryChange?.(ownerUserId, threadId)) ===
     true,
+  // Une conversation supprimée ne lance plus de sous-agent, et perd ceux qui finissent après.
+  deletedConversations: subagentGuard({
+    database,
+    ...(durableRunner ? { memory: durableRunner } : {}),
+  }),
 });
 
 /**

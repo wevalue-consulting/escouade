@@ -264,15 +264,23 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
   }
 
   /**
-   * Les messages d'un thread tels que la mémoire les tient, et son propriétaire, ou `undefined` si
-   * le thread n'y est pas. Plus frais que la base quand une écriture est encore en file.
+   * Un thread tel que la mémoire le tient, ou `undefined` s'il n'y est pas : son propriétaire, ses
+   * messages (le dernier instantané, et ceux du run en cours) et les événements du run en cours.
+   * Plus frais que la base : un appel lancé par un run qui n'a pas fini n'est encore que là.
    */
   peekThread(
     threadId: string,
-  ): { ownerId: string; messages: unknown[] } | undefined {
+  ):
+    | { ownerId: string; messages: unknown[]; currentEvents: unknown[] }
+    | undefined {
     const store = ɵGLOBAL_STORE.peek(threadId);
     if (!store) return undefined;
-    return { ownerId: store.ownerId, messages: [...store.messagesSnapshot] };
+    const live = store.isRunning ? (store.agent?.messages ?? []) : [];
+    return {
+      ownerId: store.ownerId,
+      messages: [...store.messagesSnapshot, ...live],
+      currentEvents: [...(store.currentEvents ?? [])],
+    };
   }
 
   /**
