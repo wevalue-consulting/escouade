@@ -15,7 +15,12 @@ import {
   offerItsOwnTools,
   useOfferedTo,
 } from "@/lib/copilot/bot-offer";
-import { computerToolsOffered } from "@/lib/copilot/computer-available";
+import {
+  computerToolsOffered,
+  offeredBrowser,
+  offeredComputer,
+  offeredNavigate,
+} from "@/lib/copilot/computer-available";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
 import { agentPluginsQueryOptions } from "@/lib/plugins/queries";
 import { settleReactWork } from "./settle-react-work";
@@ -222,4 +227,40 @@ test("a copy of an agent that already carries the offer is narrowed once a step"
   expect(offered).toEqual(["probe_tool"]);
   expect(asked).toBe(1);
   registered.unmount();
+});
+
+/*
+ * Escouade (#23) : un outil que la politique d'action refuse sans condition n'est pas proposé, même
+ * à un collègue IA qui peut se servir de l'ordinateur ; le serveur le dit dans `/me`.
+ */
+test("a computer tool the policy refuses outright is not offered, and the others still are", async () => {
+  answering((path) =>
+    path === "/api/admin/enterprise/me"
+      ? Response.json({
+          capabilities: {},
+          enforced: false,
+          refusedTools: ["computer_run_command"],
+        })
+      : ordinaryAnswer(path),
+  );
+  const queries = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const bot = await factsFor(queries, BOT);
+  expect(bot.refusedTools?.has("computer_run_command")).toBe(true);
+  expect(offeredComputer(bot, "computer_run_command")).toBe(false);
+  expect(offeredComputer(bot, "computer_write_file")).toBe(true);
+  expect(offeredBrowser(bot, "computer_click")).toBe(true);
+  expect(offeredNavigate(bot, "computer_navigate")).toBe(true);
+});
+
+test("a server that says nothing of refused tools offers them all, as before", () => {
+  const bot = facts();
+  expect(offeredComputer(bot, "computer_run_command")).toBe(true);
+  expect(
+    offeredBrowser(
+      facts({ refusedTools: new Set(["computer_click"]) }),
+      "computer_click",
+    ),
+  ).toBe(false);
 });

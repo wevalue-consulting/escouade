@@ -147,6 +147,7 @@ import {
   createPolicyStore,
   DEFAULT_ACTION_POLICY,
 } from "./computer/policy-store";
+import { setActionPolicySource } from "./computer/policy-withheld";
 import {
   createComputerProvider,
   describeComputerIsolation,
@@ -720,6 +721,9 @@ const policyStore = createPolicyStore(
 // A boundary an administrator set is read back before the first action is decided, so a restart no
 // longer silently returns to the configured default.
 const policySource = await policyStore.load();
+// Escouade (#23) : les outils refusés sans condition par la politique en vigueur ne sont pas proposés
+// au modèle. Voir computer/policy-withheld.ts.
+setActionPolicySource(() => policyStore.get());
 /*
  * And kept current afterwards.
  *

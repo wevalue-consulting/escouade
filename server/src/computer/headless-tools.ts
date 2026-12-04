@@ -12,6 +12,7 @@ import {
   ComputerStillStartingError,
   HumanHasControlError,
 } from "./gateway";
+import { computerToolsRefusedOutright } from "./policy-withheld";
 import type { ControlState } from "./schema";
 
 /** What the headless sign-in tool needs from the passwords module. See passwords/service.ts. */
@@ -334,5 +335,12 @@ export function createHeadlessComputerTools(options: {
         },
       ),
     );
-  return tools;
+  /*
+   * Escouade (#23) : un outil que la politique d'action refuse sans condition n'est pas proposé au
+   * modèle. Le refus à l'exécution reste la garantie ; voir policy-withheld.ts.
+   */
+  const refused = computerToolsRefusedOutright();
+  return refused.size === 0
+    ? tools
+    : tools.filter((entry) => !refused.has(entry.definition.name));
 }

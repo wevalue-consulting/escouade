@@ -45,6 +45,8 @@ export type BotFacts = {
   profile: { visibility: string; canManage: boolean } | undefined;
   /** What this deployment lets the person do at all. Undefined: could not be read. */
   capabilities: Partial<Record<CapabilityKey, boolean>> | undefined;
+  /** Escouade (#23) : les outils de l'ordinateur que la politique refuse sans condition. */
+  refusedTools?: ReadonlySet<string>;
   /** The skills this Bot holds, by slug. */
   skills: ReadonlySet<string>;
 };
@@ -186,6 +188,7 @@ export async function factsFor(
       : undefined,
     profile: owner,
     capabilities: allowed?.capabilities,
+    refusedTools: new Set(allowed?.refusedTools ?? []),
     skills: new Set((granted?.skills ?? []).map((skill) => skill.slug)),
   };
 }
