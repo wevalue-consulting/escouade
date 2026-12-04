@@ -506,7 +506,35 @@ describe("fonts", () => {
         ?.filter((address) => !address.includes("www.w3.org/2000/svg"));
       expect([file, addresses ?? []]).toEqual([file, []]);
     }
-    expect(theme).toContain('--font-sans: "DM Sans"');
+    expect(theme).toMatch(/--font-sans:\s*"DM Sans"/);
+  });
+
+  /*
+   * Modern Web Guidance (« visually-stable-font-fallbacks ») : tant que DM Sans charge, le texte est
+   * dessiné dans une face de repli réglée sur ses mesures, pour que la page ne saute pas quand elle
+   * arrive. Une face pour DM Sans seule, faite de polices du poste : pas de `font-size-adjust`, qui
+   * redimensionnerait aussi Inter et le code.
+   */
+  test("DM Sans a une face de repli réglée, sans téléchargement", () => {
+    const face =
+      /@font-face\s*\{[^}]*font-family:\s*"DM Sans Fallback"[^}]*\}/.exec(
+        styles,
+      )?.[0] ?? "";
+    expect(face.replace(/\s+/g, " ")).toContain('src: local("Arial")');
+    expect(face).not.toContain("url(");
+    for (const descriptor of [
+      "size-adjust: 103.4%;",
+      "ascent-override: 95.9%;",
+      "descent-override: 30%;",
+      "line-gap-override: 0%;",
+    ])
+      expect(face).toContain(descriptor);
+    for (const stack of ["font-family:", "--font-heading:", "--font-sans:"])
+      expect(theme.replace(/\s+/g, " ")).toContain(
+        ` ${stack} "DM Sans", "DM Sans Fallback", ui-sans-serif`,
+      );
+    for (const css of [styles, theme])
+      expect(css).not.toMatch(/font-size-adjust\s*:/);
   });
 });
 
