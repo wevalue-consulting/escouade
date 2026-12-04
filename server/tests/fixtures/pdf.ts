@@ -26,7 +26,19 @@ export type FixturePage =
   /** Une image seule et aucun texte : la page d'un document scanné. */
   | { kind: "image" }
   /** Un flux de contenu compressé (FlateDecode) qui décompresse en `inflatedBytes` espaces. */
-  | { kind: "inflate-bomb"; inflatedBytes: number };
+  | { kind: "inflate-bomb"; inflatedBytes: number }
+  /**
+   * Du texte dont les polices disent des choses qui ne sont pas du texte : « xAyBz » avec une
+   * police qui nomme A `/uniD800` et B `/uniDC00` (deux demi-paires UTF-16 isolées), puis « aAb »
+   * avec une police dont la table ToUnicode envoie A sur `<0000>` (un caractère nul) et B sur
+   * `<001B>` (un caractère de contrôle, ESC).
+   */
+  | { kind: "odd-characters" }
+  /**
+   * Du texte compressé (FlateDecode) : `repeat` fois la même ligne, qui se décompresse en bien plus
+   * de caractères que le PDF ne pèse d'octets. Le PDF qui sert à éprouver le budget du tour.
+   */
+  | { kind: "amplifying-text"; repeat: number };
 
 export type FixtureEncryption = {
   userPassword: string;
@@ -159,6 +171,36 @@ export function buildPdf(options: {
       content = {
         dictionary: "",
         stream: Buffer.from("q 480 0 0 680 56 80 cm /Im1 Do Q"),
+      };
+    } else if (page.kind === "odd-characters") {
+      const unpaired = add({
+        dictionary:
+          "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [65 /uniD800 66 /uniDC00] >> >>",
+      });
+      const toNul = add({
+        dictionary: "",
+        stream: Buffer.from(
+          "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Nul def 1 begincodespacerange <00> <FF> endcodespacerange 2 beginbfchar <41> <0000> <42> <001B> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end",
+          "latin1",
+        ),
+      });
+      const nul = add({
+        dictionary: `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /ToUnicode ${toNul} 0 R >>`,
+      });
+      resources = `/Font << /F1 ${font} 0 R /F2 ${unpaired} 0 R /F3 ${nul} 0 R >>`;
+      content = {
+        dictionary: "",
+        stream: Buffer.from(
+          "BT /F2 11 Tf 56 780 Td (xAyBz) Tj ET\nBT /F3 11 Tf 56 766 Td (aAbBc) Tj ET",
+          "latin1",
+        ),
+      };
+    } else if (page.kind === "amplifying-text") {
+      const line =
+        "BT /F1 11 Tf 56 780 Td (Texte qui se répète, compressé.) Tj ET\n";
+      content = {
+        dictionary: "/Filter /FlateDecode",
+        stream: deflateSync(latin1(line.repeat(page.repeat)), { level: 9 }),
       };
     } else {
       content = {
@@ -333,6 +375,14 @@ export const pdfFixtures = {
         { kind: "inflate-bomb", inflatedBytes },
       ],
     }),
+  /** Des demi-paires UTF-16 isolées et des caractères de contrôle, venus des polices du PDF. */
+  oddCharacters: () => buildPdf({ pages: [{ kind: "odd-characters" }] }),
+  /**
+   * Quelques kilo-octets qui donnent plus de 120 000 caractères : 10 000 fois la même ligne,
+   * compressée. Le cas que le budget du tour doit compter en caractères, pas en octets.
+   */
+  amplifying: () =>
+    buildPdf({ pages: [{ kind: "amplifying-text", repeat: 10_000 }] }),
   /** Un PDF qui essaie de sortir de l'enveloppe des contenus non fiables et de donner des ordres. */
   injection: () =>
     buildPdf({
@@ -365,6 +415,8 @@ if (import.meta.main) {
     "malforme.pdf": pdfFixtures.malformed(),
     "long.pdf": pdfFixtures.long(),
     "injection.pdf": pdfFixtures.injection(),
+    "caracteres-isoles.pdf": pdfFixtures.oddCharacters(),
+    "amplifiant.pdf": pdfFixtures.amplifying(),
   };
   for (const [name, bytes] of Object.entries(cases)) {
     await writeFile(`${directory}/${name}`, bytes);

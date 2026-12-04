@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { createHash } from "node:crypto";
 import {
   ACCEPTED_PDF_MIME,
   MAX_PDF_BYTES,
@@ -645,15 +646,40 @@ async function readBytesAtMost(
   return Buffer.concat(chunks);
 }
 
+/**
+ * La clé de file de la personne pour qui on lit : ses PDF passent l'un après l'autre dans la file
+ * commune du lecteur (`maxPerReader`). Le connecteur ne connaît d'elle que son jeton délégué ; la
+ * clé en est l'empreinte, jamais le jeton lui-même, et elle ne sort pas de la mémoire du lecteur.
+ */
+function pdfReader(connection: Connection): string | undefined {
+  return connection.token
+    ? `microsoft-365:${createHash("sha256").update(connection.token).digest("hex")}`
+    : undefined;
+}
+
 /** Le texte d'un PDF téléchargé, ou une phrase en français qui dit au modèle pourquoi il n'y en a pas. */
 async function pdfResult(
   name: string,
   response: Response,
+  reader: string | undefined,
 ): Promise<McpCallResult> {
-  const bytes = await readBytesAtMost(response, MAX_PDF_BYTES);
+  /*
+   * Le corps arrive sous le délai de la requête (`REQUEST_TIMEOUT_MS`) : un serveur qui sert le
+   * fichier au compte-gouttes fait échouer la lecture du flux, avec une erreur brute en anglais.
+   * Elle devient un constat en français, comme les autres refus.
+   */
+  let bytes: Uint8Array | null;
+  try {
+    bytes = await readBytesAtMost(response, MAX_PDF_BYTES);
+  } catch {
+    return failure(
+      `Escouade n'a pas lu « ${name} » : son téléchargement depuis Microsoft 365 n'a pas abouti.`,
+    );
+  }
   if (bytes === null) return failure(pdfFileRefusal("too-large", name));
   const read = await extractPdfText(bytes, {
     maxCharacters: PDF_RESULT_CHARACTERS,
+    reader,
   });
   if (!read.ok) return failure(pdfFileRefusal(read.reason, name));
   const { text, pages, truncated } = read.value;
@@ -1144,7 +1170,12 @@ export async function callTool(
         };
       }
     }
-    if (pdf) return { ...(await pdfResult(name, response)), identifiers };
+    if (pdf) {
+      return {
+        ...(await pdfResult(name, response, pdfReader(connection))),
+        identifiers,
+      };
+    }
     const { text: body, cut } = await readOpening(response);
     return { ...asResult(`${name}\n\n${body}`, cut), identifiers };
   }

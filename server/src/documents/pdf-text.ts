@@ -4,8 +4,8 @@
  * Lire le texte d'un PDF, dans le conteneur, sans rien envoyer nulle part.
  *
  * `extractPdfText` est la seule porte : les pièces jointes des conversations s'en servent, et le
- * `read_file` du connecteur Microsoft 365 pourra s'en servir de la même façon (il reçoit des octets,
- * il rend du texte ou une raison de refus). Rien ici ne dépend d'une conversation ni d'une base.
+ * `read_file` du connecteur Microsoft 365 aussi (il reçoit des octets, il rend du texte ou une raison
+ * de refus). Rien ici ne dépend d'une conversation ni d'une base.
  *
  * BIBLIOTHÈQUE : unpdf 2.2.3 (MIT), qui embarque pdf.js 6.5.438 de Mozilla (Apache-2.0) dans une
  * version « serverless » sans dépendance. Retenue contre :
@@ -17,9 +17,12 @@
  * ci-dessous bornent, pas une corruption de mémoire. Le revers : un correctif de pdf.js n'arrive ici
  * qu'une fois repris par unpdf, d'où la version épinglée et sa mise à jour suivie par Renovate.
  * Licences : unpdf MIT, pdf.js Apache-2.0, décodeurs JBIG2 et OpenJPEG embarqués BSD (jamais appelés
- * ici : on ne décode aucune image) ; toutes compatibles avec l'EUPL-1.2, voir NOTICE.
+ * ici : on ne décode aucune image) ; toutes compatibles avec l'EUPL-1.2. Leurs textes sont livrés
+ * avec le paquet, dans `unpdf/dist/licenses`.
  *
- * ISOLEMENT. L'analyse tourne dans un processus enfant (`pdf-text-child.ts`) :
+ * ISOLEMENT. L'analyse tourne dans un processus enfant (`pdf-text-child.ts`), du même utilisateur
+ * et dans le même conteneur que le serveur : ce qui suit borne ses ressources et ne lui confie aucun
+ * secret, mais ce n'est pas un bac à sable du noyau (voir l'en-tête de l'enfant). Il est :
  *  - lancé sans variable d'environnement, sans `.env`, sans installation automatique de Bun
  *    (`--no-install`, sans quoi un module manquant déclencherait un appel au registre npm), et sans
  *    shell : la commande est une liste d'arguments, le PDF passe par l'entrée standard ;
@@ -31,10 +34,12 @@
  *    dépasser un peu ; c'est pourquoi il se désigne aussi au noyau comme premier à tuer ;
  *  - dont la sortie est bornée, et dont le résultat est revérifié ici (forme, longueur) ;
  *  - à raison de `maxConcurrent` à la fois, `maxWaiting` en file au plus : au-delà, on répond
- *    « réessayez » plutôt que d'empiler des PDF que personne n'attendra.
+ *    « réessayez » plutôt que d'empiler des PDF que personne n'attendra. Et une seule place à la
+ *    fois par personne dans cette file (`maxPerReader`), pour qu'aucune ne la remplisse seule.
  */
 import { dirname, join } from "node:path";
 import {
+  MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_EXTRACTED_CHARACTERS,
   MAX_PDF_BYTES,
 } from "@openbot/shared/attachments";
@@ -57,6 +62,12 @@ export type PdfLimits = {
   maxConcurrent: number;
   /** Lectures en attente au-delà desquelles on refuse (« réessayez »). */
   maxWaiting: number;
+  /**
+   * Lectures d'une même personne en cours ou en attente au plus, au-delà desquelles on refuse.
+   * Une personne n'occupe jamais qu'une place à la fois dans la file commune : ses autres PDF
+   * attendent derrière le premier.
+   */
+  maxPerReader: number;
 };
 
 /**
@@ -71,8 +82,14 @@ export type PdfLimits = {
  *   occuper la machine.
  * - 512 Mo : Bun seul en prend une cinquantaine ; pdf.js reste sous 200 Mo pour un PDF de 8 Mo, même
  *   chargé de dessins vectoriels. Deux lectures simultanées, soit 1 Go au pire.
- * - 2 lectures à la fois, 16 en attente : de quoi absorber huit PDF joints d'un coup par deux
- *   personnes, sans laisser une rafale occuper tous les processeurs.
+ * - 2 lectures à la fois, 16 en attente : sans laisser une rafale occuper tous les processeurs.
+ * - Une place à la fois par personne dans cette file, quand l'appelant la nomme (`reader` : l'envoi
+ *   d'une pièce jointe, `read_file`), et 8 lectures d'une même personne au plus (les huit pièces
+ *   jointes d'un message, que le composeur envoie d'un coup) : ses PDF sont lus l'un après l'autre.
+ *   Sans cela, une seule personne qui joint des PDF lents remplissait les deux créneaux et les seize
+ *   places, et tout le monde recevait « réessayez » pendant vingt secondes. Un tour qui relit
+ *   l'historique ne la nomme pas : il relit ses PDF un par un, huit au plus
+ *   (`MAX_PDF_REREADS_PER_RUN`), et n'occupe donc qu'une place à la fois.
  */
 export const PDF_LIMITS: Readonly<PdfLimits> = Object.freeze({
   maxBytes: MAX_PDF_BYTES,
@@ -82,6 +99,7 @@ export const PDF_LIMITS: Readonly<PdfLimits> = Object.freeze({
   maxMemoryBytes: 512 * 1024 * 1024,
   maxConcurrent: 2,
   maxWaiting: 16,
+  maxPerReader: MAX_ATTACHMENTS_PER_MESSAGE,
 });
 
 /** Le texte lu, avec ce qu'il faut pour dire au modèle ce qui manque. */
@@ -166,6 +184,29 @@ function isPdfText(value: unknown, limits: PdfLimits): value is PdfText {
   );
 }
 
+/**
+ * Le texte tel qu'il peut aller au modèle et en base.
+ *
+ * pdf.js rend ce que disent les polices du PDF, et c'est l'auteur du PDF qui les écrit : un glyphe
+ * nommé `/uniD800` donne une demi-paire UTF-16 isolée, une table ToUnicode qui pointe vers `<0000>`
+ * ou `<001B>` un caractère de contrôle. Rien de cela n'est du texte :
+ *  - un fournisseur de modèle peut refuser la requête qui porte une demi-paire isolée ;
+ *  - Postgres refuse une demi-paire isolée comme un caractère nul dans une colonne `jsonb`, et
+ *    `threads.messages`, où le résultat de `read_file` est rangé, ne s'écrirait plus ;
+ *  - JSON écrit chaque caractère de contrôle sur six (`\u001b`) : 120 000 caractères de contrôle en
+ *    pèseraient 720 000 dans chaque requête au modèle.
+ * Chacun devient U+FFFD, un pour un, sauf la tabulation et les fins de ligne : la longueur ne change
+ * pas, et le plafond de caractères vérifié juste avant tient toujours.
+ */
+function cleanText(text: string): string {
+  return (
+    text
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: les remplacer est le but.
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "�")
+      .toWellFormed()
+  );
+}
+
 const CHILD_REFUSALS: ReadonlySet<string> = new Set([
   "encrypted",
   "protected",
@@ -245,6 +286,9 @@ async function runChild(
   } finally {
     clearTimeout(timer);
     clearInterval(watchdog);
+    // Si la lecture de sa sortie a levé une erreur, l'enfant tourne encore, et plus rien ne le
+    // surveille : il ne survit pas à ses limites.
+    if (child.exitCode === null) child.kill("SIGKILL");
   }
 
   if (killedFor !== null) return { ok: false, reason: killedFor };
@@ -274,7 +318,9 @@ async function runChild(
       pagesRead: reply.pagesRead,
       truncated: reply.truncated,
     };
-    if (isPdfText(value, limits)) return { ok: true, value };
+    if (isPdfText(value, limits)) {
+      return { ok: true, value: { ...value, text: cleanText(value.text) } };
+    }
   }
   return { ok: false, reason: "failed" };
 }
@@ -282,8 +328,11 @@ async function runChild(
 /**
  * Ce qu'un appelant peut resserrer pour un seul appel, jamais élargir. Le connecteur Microsoft 365
  * demande moins de caractères, pour que le texte tienne dans un résultat d'outil.
+ *
+ * `reader` nomme la personne pour qui on lit (son identifiant) : ses lectures passent l'une après
+ * l'autre, voir `maxPerReader`. Sans lui, la lecture entre directement dans la file commune.
  */
-export type PdfReadOptions = { maxCharacters?: number };
+export type PdfReadOptions = { maxCharacters?: number; reader?: string };
 
 export type PdfExtractor = (
   bytes: Uint8Array,
@@ -300,6 +349,28 @@ export function createPdfExtractor(
 ): PdfExtractor {
   const limits: PdfLimits = { ...PDF_LIMITS, ...overrides };
   const queue = new PQueue({ concurrency: limits.maxConcurrent });
+  /** Par personne : ses lectures en cours ou en attente, et la dernière, derrière laquelle passer. */
+  const lanes = new Map<string, { pending: number; tail: Promise<unknown> }>();
+
+  const enqueue = async (
+    bytes: Uint8Array,
+    call: PdfLimits,
+  ): Promise<PdfExtraction> => {
+    if (queue.size >= limits.maxWaiting) return { ok: false, reason: "busy" };
+    /*
+     * Toute erreur devient « failed » : un enfant qui ne se lance pas (plus de processus permis,
+     * plus de mémoire) ne fait ni échouer le tour qui relit un PDF de l'historique, ni répondre 500
+     * à l'envoi. Chaque appelant sait dire « n'a pas pu être lu ».
+     */
+    const outcome = await queue.add(async (): Promise<PdfExtraction> => {
+      try {
+        return await runChild(bytes, call, childScript);
+      } catch {
+        return { ok: false, reason: "failed" };
+      }
+    });
+    return outcome ?? { ok: false, reason: "failed" };
+  };
 
   return async (bytes, options = {}) => {
     const asked = options.maxCharacters;
@@ -316,9 +387,27 @@ export function createPdfExtractor(
       return { ok: false, reason: "too-large" };
     }
     if (!hasPdfSignature(bytes)) return { ok: false, reason: "not-pdf" };
-    if (queue.size >= limits.maxWaiting) return { ok: false, reason: "busy" };
-    const outcome = await queue.add(() => runChild(bytes, call, childScript));
-    return outcome ?? { ok: false, reason: "failed" };
+
+    const reader = options.reader;
+    if (reader === undefined) return enqueue(bytes, call);
+    /*
+     * Une place à la fois dans la file commune pour une même personne : sa lecture suivante attend
+     * la fin de la précédente, hors de la file. Les autres ne voient donc jamais qu'une lecture de
+     * cette personne devant eux, quelle que soit la quantité de PDF qu'elle envoie.
+     */
+    const lane = lanes.get(reader) ?? { pending: 0, tail: Promise.resolve() };
+    if (lane.pending >= limits.maxPerReader)
+      return { ok: false, reason: "busy" };
+    lane.pending++;
+    lanes.set(reader, lane);
+    const turn = lane.tail.then(() => enqueue(bytes, call));
+    lane.tail = turn.catch(() => undefined);
+    try {
+      return await turn;
+    } finally {
+      lane.pending--;
+      if (lane.pending === 0) lanes.delete(reader);
+    }
   };
 }
 
@@ -343,25 +432,26 @@ export function pdfCutNote(
 }
 
 /**
- * La phrase rendue au MODÈLE quand le PDF vient d'un connecteur (un fichier OneDrive ou SharePoint
- * lu par `read_file`). Même cause que pour un PDF joint, mais rien à « joindre à nouveau » : le
- * modèle doit dire à la personne ce qui s'est passé plutôt que d'inventer le contenu.
+ * Ce que le MODÈLE apprend quand un PDF venu d'un connecteur (un fichier OneDrive ou SharePoint lu
+ * par `read_file`) n'a pas été lu. Un constat, pas une consigne : le résultat d'un outil est une
+ * donnée, et la phrase dit ce qui s'est passé, comme les autres refus du connecteur. L'appelant le
+ * rend avec `isError`, ce qui suffit au modèle pour ne pas répondre comme s'il avait lu le fichier.
  */
 export function pdfFileRefusal(reason: PdfRefusal, name: string): string {
-  const file = `« ${name} »`;
+  const unread = `Escouade n'a pas lu « ${name} »`;
   const cause: Record<PdfRefusal, string> = {
-    "too-large": `${file} dépasse la limite de ${Math.round(PDF_LIMITS.maxBytes / (1024 * 1024))} Mo pour un PDF : il n'a pas été lu.`,
-    "not-pdf": `${file} n'est pas un PDF : son contenu ne commence pas par l'en-tête d'un PDF, il n'a pas été lu.`,
-    scanned: `${file} : ce PDF ne contient que des images, sans texte à lire (c'est souvent un document scanné). La lecture du texte dans les images n'est pas disponible.`,
-    encrypted: `${file} : ce PDF est protégé par un mot de passe et ne peut pas être lu.`,
-    protected: `${file} : l'auteur de ce PDF en a interdit la copie du texte, et Escouade respecte cette restriction.`,
-    malformed: `${file} : ce PDF est endommagé ou mal formé, il n'a pas pu être lu.`,
-    timeout: `${file} : la lecture de ce PDF a pris plus de ${Math.round(PDF_LIMITS.timeoutMs / 1000)} secondes et a été arrêtée.`,
-    memory: `${file} : ce PDF demande trop de mémoire pour être lu, sa lecture a été arrêtée.`,
-    busy: `${file} n'a pas pu être lu pour l'instant : trop de PDF sont en cours de lecture.`,
-    failed: `${file} n'a pas pu être lu.`,
+    "too-large": `${unread} : il dépasse la limite de ${Math.round(PDF_LIMITS.maxBytes / (1024 * 1024))} Mo pour un PDF.`,
+    "not-pdf": `${unread} : ce n'est pas un PDF, son contenu ne commence pas par l'en-tête d'un PDF.`,
+    scanned: `${unread} : ce PDF ne contient que des images, sans texte (c'est souvent un document scanné), et la lecture du texte dans les images n'est pas disponible.`,
+    encrypted: `${unread} : ce PDF est protégé par un mot de passe.`,
+    protected: `${unread} : l'auteur de ce PDF en a interdit la copie du texte, et Escouade respecte cette restriction.`,
+    malformed: `${unread} : ce PDF est endommagé ou mal formé.`,
+    timeout: `${unread} : sa lecture a pris plus de ${Math.round(PDF_LIMITS.timeoutMs / 1000)} secondes et a été arrêtée.`,
+    memory: `${unread} : sa lecture demandait trop de mémoire et a été arrêtée.`,
+    busy: `${unread} pour l'instant : trop de PDF étaient en cours de lecture. Un nouvel essai dans un instant peut aboutir.`,
+    failed: `${unread} : sa lecture a échoué.`,
   };
-  return `${cause[reason]} ${reason === "busy" ? "Réessayez dans un instant." : "Dites-le à la personne plutôt que de répondre sur son contenu."}`;
+  return cause[reason];
 }
 
 /** La phrase dite à la personne qui joint le PDF, en français, nommant le fichier. */

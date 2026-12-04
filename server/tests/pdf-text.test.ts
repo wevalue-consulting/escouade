@@ -56,6 +56,34 @@ describe("un PDF texte", () => {
     if (!read.ok) throw new Error(`refusé : ${read.reason}`);
     expect(read.value.text).toContain("Chiffré, mais lisible par tous.");
   });
+
+  test("des demi-paires UTF-16 isolées et des caractères de contrôle, dictés par les polices, deviennent U+FFFD", async () => {
+    // Le modèle et la colonne `jsonb` de `threads.messages` reçoivent du texte bien formé, de la
+    // même longueur : un pour un.
+    const read = await extractPdfText(pdfFixtures.oddCharacters());
+    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+    expect(read.value.text).toBe(
+      "[Page 1 sur 1]\nx\uFFFDy\uFFFDz\na\uFFFDb\uFFFDc",
+    );
+    expect(read.value.text.isWellFormed()).toBe(true);
+    expect(read.value.text).not.toContain("\u0000");
+  });
+
+  test("la fixture est bien piégée : pdf.js seul rend les demi-paires et les caractères de contrôle", async () => {
+    // Sans ce test, une fixture que pdf.js lirait proprement ferait passer le précédent sans rien
+    // prouver.
+    const pdfjs = await getResolvedPDFJS();
+    const document = await pdfjs.getDocument({
+      data: pdfFixtures.oddCharacters(),
+      verbosity: 0,
+    }).promise;
+    const page = await document.getPage(1);
+    const items = (await page.getTextContent()).items as { str?: string }[];
+    const raw = items.map((item) => item.str ?? "").join("");
+    expect(raw).toContain("x\uD800y\uDC00z");
+    expect(raw).toContain("a\u0000b\u001bc");
+    expect(raw.isWellFormed()).toBe(false);
+  });
 });
 
 describe("les PDF qu'on ne lit pas", () => {
@@ -239,6 +267,17 @@ describe("les plafonds", () => {
     }
   });
 
+  test("un enfant qui ne se lance pas : « n'a pas pu être lu », jamais une exception", async () => {
+    // Son dossier n'existe pas : `Bun.spawn` lève, comme quand le système refuse un processus de
+    // plus. Une exception ferait échouer le tour qui relit un PDF de l'historique, et répondre 500 à
+    // l'envoi.
+    const extract = createPdfExtractor(
+      {},
+      join(CHILDREN, "absent", "enfant.ts"),
+    );
+    expect(refusal(await extract(pdfFixtures.text()))).toBe("failed");
+  });
+
   test(
     "file d'attente : au-delà des lectures en attente permises, on répond « réessayez »",
     async () => {
@@ -255,22 +294,102 @@ describe("les plafonds", () => {
     },
     { timeout: 8_000 },
   );
+
+  test(
+    "file d'attente : une personne n'y tient qu'une place à la fois, les autres passent",
+    async () => {
+      // Un créneau, une place en attente. Alice envoie trois PDF qui ne finissent jamais ; Bob arrive
+      // ensuite. Sans file par personne, Alice prenait le créneau et la place, et Bob entendait
+      // « réessayez ». Avec, les PDF d'Alice attendent derrière le premier, hors de la file.
+      const extract = createPdfExtractor(
+        { maxConcurrent: 1, maxWaiting: 1, timeoutMs: 400 },
+        child("silent"),
+      );
+      const bytes = pdfFixtures.text();
+      const alice = [1, 2, 3].map(() => extract(bytes, { reader: "alice" }));
+      expect(refusal(await extract(bytes, { reader: "bob" }))).toBe("timeout");
+      for (const read of alice) expect(refusal(await read)).toBe("timeout");
+    },
+    { timeout: 10_000 },
+  );
+
+  test(
+    "file d'attente : au-delà de ses lectures permises, une personne entend « réessayez »",
+    async () => {
+      const extract = createPdfExtractor(
+        { maxPerReader: 2, timeoutMs: 400 },
+        child("silent"),
+      );
+      const bytes = pdfFixtures.text();
+      const first = extract(bytes, { reader: "alice" });
+      const second = extract(bytes, { reader: "alice" });
+      expect(refusal(await extract(bytes, { reader: "alice" }))).toBe("busy");
+      expect(refusal(await first)).toBe("timeout");
+      expect(refusal(await second)).toBe("timeout");
+      // Ses lectures finies, sa place se libère.
+      expect(refusal(await extract(bytes, { reader: "alice" }))).toBe(
+        "timeout",
+      );
+    },
+    { timeout: 10_000 },
+  );
 });
 
 describe("l'isolement du processus qui lit", () => {
-  test("il ne reçoit aucune variable d'environnement : ni base, ni clé", async () => {
-    const extract = createPdfExtractor({}, child("environment"));
-    const read = await extract(pdfFixtures.text());
-    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
-    expect(JSON.parse(read.value.text)).toEqual([]);
+  test("il ne reçoit aucune variable d'environnement du serveur : ni base, ni clé", async () => {
+    // Une variable posée ici, chez le parent, comme le serveur pose les siennes. Elle ne doit pas
+    // arriver chez l'enfant. Sous Linux (la production, la CI), l'enfant ne reçoit rien du tout ;
+    // sous Windows, le système ajoute les siennes (SYSTEMROOT, PATH…) à tout processus lancé.
+    const sentinel = "ESCOUADE_TEST_SECRET_PDF";
+    process.env[sentinel] = "ne-doit-pas-sortir";
+    try {
+      const extract = createPdfExtractor({}, child("environment"));
+      const read = await extract(pdfFixtures.text());
+      if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+      const names = JSON.parse(read.value.text) as string[];
+      expect(names).not.toContain(sentinel);
+      expect(names).not.toContain("DATABASE_URL");
+      if (process.platform !== "win32") expect(names).toEqual([]);
+    } finally {
+      delete process.env[sentinel];
+    }
   });
 
-  test("il n'a pas de réseau", async () => {
-    const extract = createPdfExtractor({}, child("network"));
-    const read = await extract(pdfFixtures.text());
-    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
-    expect(read.value.text).toBe("fermé");
-  });
+  test("les voies réseau que pdf.js pourrait prendre y sont fermées, Worker compris : rien n'arrive", async () => {
+    // L'enfant essaie chaque voie fermée vers ce serveur. `Bun.fetch` (en lecture seule) et les
+    // modules `node:net` ou `node:http` ne sont pas fermés, et ce test ne prétend pas le contraire :
+    // voir l'en-tête de `pdf-text-child.ts`.
+    let received = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        received++;
+        return new Response("atteint");
+      },
+    });
+    try {
+      const extract = createPdfExtractor(
+        { timeoutMs: 10_000 },
+        child("network"),
+      );
+      const read = await extract(
+        new TextEncoder().encode(`%PDF-port:${server.port}`),
+      );
+      if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+      expect(JSON.parse(read.value.text)).toEqual({
+        fetch: "fermé",
+        XMLHttpRequest: "fermé",
+        WebSocket: "fermé",
+        EventSource: "fermé",
+        Worker: "fermé",
+        "Bun.connect": "fermé",
+      });
+      expect(received).toBe(0);
+    } finally {
+      server.stop(true);
+    }
+  }, 15_000);
 
   test("le vrai enfant coupe le réseau et la console avant de charger pdf.js", () => {
     // Le test précédent prouve que `closeTheNetwork` ferme le réseau ; celui-ci, que l'enfant de
@@ -291,6 +410,30 @@ describe("l'isolement du processus qui lit", () => {
     expect(pdfjs).toBeGreaterThan(-1);
     expect(stdin).toBeGreaterThan(Math.max(network, quiet));
     expect(source).not.toMatch(/^import .* from "unpdf"/m);
+    // Les réglages qui gardent les décodeurs froids et n'ouvrent aucune adresse.
+    for (const setting of [
+      "useWasm: false",
+      "useSystemFonts: false",
+      "disableFontFace: true",
+      "enableXfa: false",
+      "isImageDecoderSupported: false",
+      "isOffscreenCanvasSupported: false",
+      "useWorkerFetch: false",
+    ]) {
+      expect(source).toContain(setting);
+    }
+    // Et aucune adresse donnée à pdf.js : ni le PDF, ni ses polices, ni ses tables, ni ses modules.
+    expect(source).not.toMatch(
+      /\b(url|cMapUrl|standardFontDataUrl|wasmUrl)\s*:/,
+    );
+  });
+
+  test("le module natif de canvas, que pdf.js chargerait dans l'enfant s'il le trouvait, n'est pas installé", () => {
+    // `@napi-rs/canvas` est une dépendance facultative d'unpdf. Installée par une autre dépendance,
+    // elle ferait entrer du code natif dans le processus qui lit des PDF hostiles.
+    expect(() =>
+      Bun.resolveSync("@napi-rs/canvas", join(import.meta.dir, "..")),
+    ).toThrow();
   });
 
   test("le pdf.js livré ne compile aucun code à partir de texte", () => {

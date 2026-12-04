@@ -104,16 +104,6 @@ export type DroppedAttachments = {
   attachments: readonly Attachment[];
 };
 
-/**
- * WHAT A STAGED ATTACHMENT ACTUALLY IS, rather than what the browser called it when it was picked
- * up. See the `images` memo for the whole account, and `attachmentModality` in `chat-messages.ts`
- * for the rule itself — the send path and the parked tiles ask this same question the same way, and
- * a second copy of the rule here would be a second thing to get wrong.
- *
- * A one-line function rather than an inline expression because BOTH halves of the strip call it and
- * they are complements: `images` keeps what this calls an image and `files` keeps everything else,
- * so the two must never be able to drift into disagreeing about one attachment.
- */
 /** Fork Escouade : un PDF, selon le type que le serveur a reconnu à ses octets. */
 function isServerSniffedPdf(attachment: Attachment): boolean {
   const { source } = attachment;
@@ -124,6 +114,16 @@ function isServerSniffedPdf(attachment: Attachment): boolean {
   );
 }
 
+/**
+ * WHAT A STAGED ATTACHMENT ACTUALLY IS, rather than what the browser called it when it was picked
+ * up. See the `images` memo for the whole account, and `attachmentModality` in `chat-messages.ts`
+ * for the rule itself — the send path and the parked tiles ask this same question the same way, and
+ * a second copy of the rule here would be a second thing to get wrong.
+ *
+ * A one-line function rather than an inline expression because BOTH halves of the strip call it and
+ * they are complements: `images` keeps what this calls an image and `files` keeps everything else,
+ * so the two must never be able to drift into disagreeing about one attachment.
+ */
 function stagedModality(attachment: Attachment) {
   const { source } = attachment;
   // Only a `url` source has been past the server, which sniffed the bytes. A `data` source's

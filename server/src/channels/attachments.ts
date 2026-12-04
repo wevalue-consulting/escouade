@@ -901,7 +901,9 @@ export function createChannelAttachmentRoutes(
           PDF_REFUSAL_STATUS["too-large"],
         );
       }
-      const read = await extractPdfText(bytes);
+      // `reader` : les PDF d'une même personne se lisent l'un après l'autre, sans occuper seuls la
+      // file commune (voir `maxPerReader`).
+      const read = await extractPdfText(bytes, { reader: actor.id });
       if (!read.ok) {
         return context.json(
           { error: pdfRefusalMessage(read.reason, name) },

@@ -7,12 +7,25 @@
  *
  * Tout ce qui est ici tourne sur des octets venus de l'extérieur, et un PDF est un format riche :
  * polices, flux compressés, références croisées. D'où un processus à part plutôt qu'un fil du
- * serveur : s'il boucle, s'il gonfle ou s'il plante, c'est lui que le parent tue, et il ne voit ni la
- * base, ni les clés, ni la mémoire du serveur.
+ * serveur : s'il boucle, s'il gonfle ou s'il plante, c'est lui que le parent tue, et il ne partage
+ * ni la mémoire du serveur, ni ses connexions à la base, ni ses variables d'environnement (il est
+ * lancé avec un environnement vide).
+ *
+ * CE N'EST PAS UN BAC À SABLE DU NOYAU. Ce processus a le même utilisateur que le serveur, dans le
+ * même conteneur. Un code détourné ici (une faille de pdf.js qui donnerait l'exécution de
+ * JavaScript ; aucune n'est connue dans pdf.js 6, qui ne compile plus rien) atteindrait encore
+ * `node:net`, `Bun.spawn`, le système de fichiers, et `/proc/<pid du parent>/environ`, qui contient
+ * les variables du serveur. La frontière réelle : les limites tenues par le parent, l'environnement
+ * vide, les API réseau du web fermées, aucune adresse donnée à pdf.js, et pdf.js 6 sans chemin
+ * `eval`. L'isolement par le noyau (espace de noms, utilisateur distinct, conteneur à part) est « À
+ * venir » dans `docs/guide/rssi.md`.
  *
  * Ce que ce fichier fait de lui-même, avant de toucher au PDF :
- *  - il coupe le réseau des API web (fetch, WebSocket, XMLHttpRequest, EventSource). pdf.js ne s'en
- *    sert que si on lui donne une adresse, et on ne lui en donne aucune ; la coupure le garantit ;
+ *  - il ferme les voies réseau que pdf.js pourrait prendre (fetch, WebSocket, XMLHttpRequest,
+ *    EventSource, Worker) et celles de Bun qui se laissent remplacer (voir `closeTheNetwork`).
+ *    pdf.js ne s'en sert que si on lui donne une adresse, et on ne lui en donne aucune ; la
+ *    fermeture le garantit pour pdf.js, pas pour un code qui irait chercher `Bun.fetch` (en lecture
+ *    seule) ou les modules réseau de Bun ;
  *  - il fait taire la console, pour que rien d'autre que le résultat n'arrive sur la sortie ;
  *  - sous Linux, il se désigne au noyau comme le premier processus à tuer en cas de manque de
  *    mémoire (`oom_score_adj` à 1000), pour que ce soit lui qui tombe, pas le serveur.

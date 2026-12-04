@@ -50,6 +50,8 @@ const fake = startFakeMicrosoft({
         }),
         // Graph annonce une petite taille, mais le téléchargement ne finit jamais.
         pdf("01PDFSANSFIN", "sans-fin.pdf", "", { size: 1024, endless: true }),
+        // Le téléchargement commence, puis la connexion tombe.
+        pdf("01PDFCOUPE", "coupe.pdf", "", { size: 1024, broken: true }),
       ],
     },
   },
@@ -88,11 +90,11 @@ describe("read_file et les PDF", () => {
     expect(result.text).toContain("[Page 1 sur 2]");
   });
 
-  test("chiffré : une phrase en français pour le modèle, pas une erreur brute", async () => {
+  test("chiffré : un constat en français pour le modèle, pas une erreur brute", async () => {
     const result = await read("01PDFSECRET");
     expect(result.isError).toBe(true);
     expect(result.text).toBe(
-      "« secret.pdf » : ce PDF est protégé par un mot de passe et ne peut pas être lu. Dites-le à la personne plutôt que de répondre sur son contenu.",
+      "Escouade n'a pas lu « secret.pdf » : ce PDF est protégé par un mot de passe.",
     );
   });
 
@@ -107,7 +109,9 @@ describe("read_file et les PDF", () => {
     const before = fake.downloads.length;
     const result = await read("01PDFGROS");
     expect(result.isError).toBe(true);
-    expect(result.text).toContain("« enorme.pdf » dépasse la limite de 8 Mo");
+    expect(result.text).toBe(
+      "Escouade n'a pas lu « enorme.pdf » : il dépasse la limite de 8 Mo pour un PDF.",
+    );
     expect(fake.downloads.length).toBe(before);
   });
 
@@ -117,8 +121,19 @@ describe("read_file et les PDF", () => {
     const started = Date.now();
     const result = await read("01PDFSANSFIN");
     expect(result.isError).toBe(true);
-    expect(result.text).toContain("« sans-fin.pdf » dépasse la limite de 8 Mo");
+    expect(result.text).toContain(
+      "Escouade n'a pas lu « sans-fin.pdf » : il dépasse la limite de 8 Mo",
+    );
     expect(Date.now() - started).toBeLessThan(4_000);
+  });
+
+  test("un téléchargement qui tombe en route : un constat en français, pas l'erreur du flux", async () => {
+    // Le même chemin que l'abandon au bout du délai de la requête (30 s), sans les attendre.
+    const result = await read("01PDFCOUPE");
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      "Escouade n'a pas lu « coupe.pdf » : son téléchargement depuis Microsoft 365 n'a pas abouti.",
+    );
   });
 
   test("un long PDF tient dans un résultat d'outil, et la note dit où la lecture s'est arrêtée", async () => {

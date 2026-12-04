@@ -46,7 +46,19 @@ export type FakeFile = {
    * qui l'arrête, c'est le lecteur qui cesse de lire, jamais le serveur.
    */
   endless?: boolean;
+  /** Un téléchargement coupé en route : l'en-tête d'un PDF, puis la connexion tombe. */
+  broken?: boolean;
 };
+
+function brokenDownload(): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    async start(controller) {
+      controller.enqueue(new TextEncoder().encode("%PDF-1.7\n"));
+      await Bun.sleep(20);
+      controller.error(new Error("connexion coupée exprès par le faux Graph"));
+    },
+  });
+}
 
 const byteLength = (content: string | Uint8Array) =>
   typeof content === "string"
@@ -148,6 +160,7 @@ export function startFakeMicrosoft(input: {
           (f) => f.driveId === driveId && f.itemId === itemId,
         );
         if (file?.endless) return new Response(endlessDownload());
+        if (file?.broken) return new Response(brokenDownload());
         if (file) {
           const body =
             typeof file.content === "string"

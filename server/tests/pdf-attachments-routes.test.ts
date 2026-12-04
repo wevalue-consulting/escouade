@@ -188,6 +188,50 @@ describe("joindre un PDF", () => {
     expect(part.text).toStartWith("PDF joint « cahier.pdf » (2 pages) :");
     expect(part.text).toContain("Le prestataire livre un rapport d'étape.");
   });
+
+  test("le cache chaud ne dispense pas du contrôle d'accès : un non-membre n'a pas le texte", async () => {
+    const { userId, channelId } = await memberChannel();
+    const response = await upload(
+      userId,
+      channelId,
+      pdfFixtures.text(),
+      "cahier.pdf",
+    );
+    const { id } = (await response.json()) as { id: string };
+    // L'envoi vient de lire le PDF : son texte est en cache, sous cet identifiant.
+
+    const outsider = `${prefix}-user-${randomUUID()}`;
+    await database
+      .insert(users)
+      .values({ id: outsider, email: `${outsider}@example.test` });
+    createdUserIds.push(outsider);
+    const part = {
+      type: "document",
+      source: {
+        type: "url",
+        value: `/api/attachments/${id}`,
+        mimeType: "application/pdf",
+      },
+      metadata: { attachmentId: id, filename: "cahier.pdf" },
+    };
+    const loadAs = (actorId: string) => (attachmentId: string) =>
+      loadAttachmentForTurn(
+        database,
+        { actorId, threadId: channelId },
+        attachmentId,
+      );
+
+    await expect(
+      resolveAttachmentParts([part], loadAs(outsider)),
+    ).rejects.toThrow("could not be loaded");
+    const [note] = (await resolveAttachmentParts(
+      [part],
+      loadAs(outsider),
+      "note",
+    )) as Array<{ type: string; text: string }>;
+    expect(note.text).toBe('[attachment "cahier.pdf" is no longer available]');
+    expect(note.text).not.toContain("Le prestataire");
+  });
 });
 
 describe("les PDF refusés à l'envoi, chacun avec sa phrase, et rien d'écrit en base", () => {

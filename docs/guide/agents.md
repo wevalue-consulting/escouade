@@ -55,8 +55,12 @@ Un PDF est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, q
   disponible : joignez plutôt la version d'origine, exportée en PDF depuis son logiciel ;
 - il est protégé par un mot de passe ;
 - son auteur en a interdit la copie du texte : Escouade respecte cette restriction ;
-- il est endommagé, ou ce n'est pas vraiment un PDF (un fichier renommé en `.pdf`) ;
+- il est endommagé ;
 - il dépasse 8 Mo, ou sa lecture prend plus de 20 secondes.
+
+Un fichier est reconnu à son contenu, pas à son nom. Une image ou un fichier texte renommé en
+`.pdf` est lu pour ce qu'il est vraiment ; un fichier qui n'est ni un PDF, ni une image, ni un texte
+est refusé (« n'est pas un PDF »).
 
 Le collègue IA traite le texte d'un PDF comme une page web : une information à lire, jamais un ordre.
 Une phrase du PDF qui lui demande d'agir n'a pas plus de poids qu'une phrase d'un site.
