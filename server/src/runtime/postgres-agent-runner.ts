@@ -263,6 +263,42 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     }
   }
 
+  /**
+   * Les messages d'un thread tels que la mémoire les tient, et son propriétaire, ou `undefined` si
+   * le thread n'y est pas. Plus frais que la base quand une écriture est encore en file.
+   */
+  peekThread(
+    threadId: string,
+  ): { ownerId: string; messages: unknown[] } | undefined {
+    const store = ɵGLOBAL_STORE.peek(threadId);
+    if (!store) return undefined;
+    return { ownerId: store.ownerId, messages: [...store.messagesSnapshot] };
+  }
+
+  /**
+   * Retire des threads de la mémoire et attend les écritures déjà en file pour eux. L'appelant les
+   * supprime ensuite en base (`channels/subthreads.ts`) : rien ne les y réécrira.
+   *
+   * Le store ne propose que `clear` par propriétaire ; on passe par sa méthode `removeThread`,
+   * privée en TypeScript, qui garde la trace du propriétaire : l'identifiant ne peut pas être
+   * repris par une autre personne. Un run encore en cours sur un thread retiré n'est plus accepté
+   * par le store (`appendRun`), donc jamais écrit en base.
+   */
+  async forgetThreads(threadIds: readonly string[]): Promise<void> {
+    const store = ɵGLOBAL_STORE as unknown as {
+      removeThread?: (threadId: string, thread: EventStore) => void;
+    };
+    const unique = [...new Set(threadIds)];
+    for (const threadId of unique) {
+      const thread = ɵGLOBAL_STORE.peek(threadId);
+      if (!thread) continue;
+      if (typeof store.removeThread !== "function")
+        throw new Error("Le store du runtime ne sait plus retirer un thread.");
+      store.removeThread.call(ɵGLOBAL_STORE, threadId, thread);
+    }
+    await Promise.all(unique.map((threadId) => this.#queues.get(threadId)));
+  }
+
   /** Attend que toutes les écritures en cours soient faites. Pour les tests et l'arrêt propre. */
   async flush(): Promise<void> {
     while (this.#queues.size > 0) {
