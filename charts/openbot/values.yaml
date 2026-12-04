@@ -11,7 +11,11 @@ nameOverride: ""
 fullnameOverride: ""
 
 image:
-  repository: ghcr.io/copilotkit/openbot
+  # Escouade : plus l'image de l'éditeur d'origine. Le nom par défaut est celui de ce dépôt, mais
+  # aucun workflow ne publie l'image aujourd'hui : l'exploitant la construit depuis ce dépôt, la
+  # pousse dans son registre et écrit ici son adresse (avec `imagePullSecrets` si le registre est
+  # privé).
+  repository: ghcr.io/wevalue-consulting/escouade
   # Empty means the chart's appVersion prefixed with `v` (the form published tags take), so an
   # upgrade of the chart moves the image with it. A value set here is used verbatim.
   tag: ""
@@ -306,6 +310,9 @@ config:
   #
   # Setting `projectId`, the app's EAS project UUID, switches both on; the server refuses anything
   # that is not a UUID. `secrets.expoAccessToken` is optional and sent to Expo's push service when set.
+  #
+  # Escouade : `projectId` ne suffit plus pour les notifications. Rien ne part vers Expo sans
+  # `OPENBOT_EXPO_PUSH=true`, à ajouter par `config.extraEnv`.
   push:
     projectId: ""
 

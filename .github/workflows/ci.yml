@@ -5,8 +5,12 @@ name: CI
 # Le dépôt est privé, l'org est au plan gratuit : chaque minute de runner est facturée, arrondie à la
 # minute supérieure par job, et il n'y a pas de protection de branche. Cette CI est donc le seul
 # garde-fou des agents qui fusionnent leurs PR vertes, et elle doit coûter peu. D'où :
-# - deux jobs sur chaque PR, `contrôles` et `tests`, sur ubuntu-latest. Un job par vérification
+# - un seul job à chaque push d'une PR, `contrôles`, sur ubuntu-latest. Un job par vérification
 #   coûtait une minute arrondie chacun pour quelques secondes de travail ;
+# - la suite de tests (17 à 19 minutes facturées, contre 5 à 6 pour `contrôles`) ne tourne sur une PR
+#   que lorsqu'on la demande, avant la fusion, par l'étiquette `lancer-tests` : voir
+#   tests-a-la-demande.yml, dont le `tests` est rouge sur toute tête où on ne l'a pas demandée. Ici,
+#   elle tourne la nuit et avec `workflow_dispatch` ;
 # - l'image et les tests en vrai navigateur, longs, seulement à la demande (étiquette `full-ci` sur la
 #   PR, ou `gh workflow run ci.yml --ref <branche>`) et le lundi dans la nuit sur main ;
 # - pas de passage à chaque push sur main : la PR a déjà testé le commit de fusion. Une nuit sur main,
@@ -66,6 +70,10 @@ jobs:
         working-directory: agent-computer
       - run: bun install --frozen-lockfile
         working-directory: supervisor
+      # Le job `tests` ci-dessous et celui de tests-a-la-demande.yml doivent rester identiques, à leur
+      # condition `if` près : sinon les PR et les nuits ne lanceraient pas la même suite.
+      - name: Job tests identique dans ci.yml et tests-a-la-demande.yml
+        run: bun scripts/verifier-job-tests.ts
       - name: Format
         run: bun run format:check
       - name: Lint
@@ -235,12 +243,17 @@ jobs:
       - name: Build
         run: bun run build
 
+  # Sur une PR, ce job est sauté : le `tests` d'une PR est celui de tests-a-la-demande.yml, qui en
+  # porte la copie, rouge tant qu'on n'a pas posé l'étiquette `lancer-tests`. Ici, il tourne la nuit
+  # et avec `workflow_dispatch`. Sa première étape, copiée elle aussi, y est sautée.
+  #
   # La suite entière, en un seul job. Découpée en cinq, elle facturait environ 24 minutes pour
   # 14 minutes de tests : chaque morceau refait l'installation, la base et la migration, et chaque job
   # s'arrondit à la minute. `bun run test:ci` vérifie aussi le plancher (scripts/test-floor.ts) : un
   # fichier qui plante à l'import fait disparaître ses tests sans échec visible.
   tests:
     name: tests
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # The suite includes real database integration tests. pgvector rather than plain postgres
@@ -263,6 +276,15 @@ jobs:
       DATABASE_URL: postgres://openbot:openbot@localhost:5432/openbot_test
       TEST_DATABASE_URL: postgres://openbot:openbot@localhost:5432/openbot_test
     steps:
+      # Sur une PR, la suite ne tourne que sur l'étiquette `lancer-tests`. Tout autre événement fait
+      # échouer `tests` ici, pour qu'aucun lecteur (commande de fusion, ancienne ou nouvelle, ou
+      # interface de GitHub) ne voie vert une tête que la suite n'a pas testée. La nuit et avec
+      # `workflow_dispatch`, cette étape est sautée.
+      - name: Suite demandée par l'étiquette lancer-tests
+        if: github.event_name == 'pull_request' && !(github.event.action == 'labeled' && github.event.label.name == 'lancer-tests')
+        run: |
+          echo "::error::La suite n'a pas tourné sur cette tête : rouge voulu. Posez l'étiquette lancer-tests quand contrôles est vert (si elle y est déjà, retirez-la puis remettez-la)."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -272,18 +294,13 @@ jobs:
       - run: bun install --frozen-lockfile
       # Root test discovery imports tests that live in packages with their own lockfile, so each of
       # their trees is installed too: the Bot's startup tests spawn the real entrypoint, the LangGraph
-      # Bot's history tests import @langchain/core, the computer's import `web-bot-auth`, the Mastra
-      # Bot's load Mastra, and the desktop's React tests pin their JSX runtime in its lockfile.
+      # Bot's history tests import @langchain/core, and the computer's import `web-bot-auth`.
       - run: bun install --frozen-lockfile
         working-directory: agent-bot
       - run: bun install --frozen-lockfile
         working-directory: agent-langgraph
       - run: bun install --frozen-lockfile
         working-directory: agent-computer
-      - run: bun install --frozen-lockfile
-        working-directory: agent-mastra
-      - run: bun install --frozen-lockfile
-        working-directory: desktop
       # The same migrator a deployment runs, rather than `drizzle-kit migrate`: it refuses a database
       # holding a stamp newer than the migrations it is about to walk past.
       - run: bun scripts/migrate.ts

@@ -60,6 +60,8 @@ deux droits.
 | `NODE_ENV` | non défini | `production` refuse la clé de chiffrement d'exemple et `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS=true`. |
 | `TENANT_PACKAGE_DIR` | `../examples/service-public` | Dossier du paquet de configuration, relatif à `server/`. `examples/fintech` reste l'exemple d'origine d'OpenBot. |
 | `MCP_ALLOWED_HOSTS` | non défini | Serveurs MCP internes admis (`hôte` ou `hôte:port`, séparés par des virgules). Non défini : seuls les serveurs MCP publics en https sont admis. Pour ces hôtes, le http est accepté. Voir [`docker/mcp/`](../docker/mcp/README.md). |
+| `OPENBOT_WEB_RESEARCH_VENDORS` | non défini (fermé) | Fournisseurs de recherche sur le web public offerts dans les connecteurs : `parallel`, `exa`, `firecrawl`, séparés par des virgules. Non défini : aucun. Services hors de l'Union européenne ; voir [Recherche sur le web public](web-research.md). |
+| `OPENBOT_EXPO_PUSH` | non défini (fermé) | Notifications vers l'application mobile, par le service d'Expo (`exp.host`, États-Unis). `EXPO_PROJECT_ID` ne suffit pas : seule la valeur `true` les ouvre. Sans elle, aucun appareil ne s'inscrit et rien n'est envoyé. |
 | `DEPLOYMENT_ID` | identifiant du paquet | Nomme le déploiement. |
 | `AUDIT_RETENTION_DAYS` | non défini | Durée de conservation du registre d'audit en jours (au moins `1`). Non défini : conservation illimitée. À fixer selon la politique d'archivage de l'administration. |
 | `AGENT_STALL_TIMEOUT_MS` | non défini | Durée maximale sans production d'un collègue IA avant que son tour soit clos (`agent.stream_stalled` au registre). `.env.example` propose `60000`. |
@@ -68,7 +70,8 @@ deux droits.
 | `WORKER_SHARED_SECRET` | valeur locale fixe avec `start.sh`, générée par le chart Helm | Secret du planificateur de routines. **À définir en production.** |
 | `SERVER_INTERNAL_URL` | | Lue par le planificateur : adresse du serveur vue depuis lui. |
 | `APP_DIST_DIR` | non défini | Emplacement de l'application compilée, dans l'image de conteneur. |
-| `OPENBOT_GENERATIVE_UI` | activé | `false` empêche les collègues IA de répondre par des interfaces générées. Le HTML généré peut charger des bibliothèques depuis un CDN public : **désactivé dans le profil souverain**. |
+| `OPENBOT_GENERATIVE_UI` | `false` (fermé par défaut) | Réponses des collègues IA sous forme d'interfaces qu'ils écrivent eux-mêmes. Le HTML généré peut charger des bibliothèques depuis un CDN public : `server/src/sovereign-defaults.ts` écrit `false` si la variable est absente ou vide. Seule la valeur `true` les ouvre, sur décision de l'exploitant ; toute autre (`off`, `FALSE`, une faute de frappe) les laisse fermées. |
+| `VOICE_BASE_URL` | non défini | Adresse du service de voix en direct au protocole OpenAI, par exemple `https://api.openai.com/v1`. **Obligatoire** avec `VOICE_PROVIDER=openai-realtime` : sans elle, le serveur refuse de démarrer, et `OPENAI_BASE_URL` ne sert pas de repli. Inutile avec `xai-realtime`, qui nomme xAI. Les autres `VOICE_*` sont décrites dans la [référence d'origine](amont-openbot/configuration-reference.md). |
 | `OPENBOT_SELF_HOST_BANNER` | `false` (imposé) | Bandeau commercial de CopilotKit ; toujours masqué dans Escouade. |
 | `OPENBOT_PRODUCT_TELEMETRY` | `0` (imposé) | Télémétrie ; toujours désactivée dans Escouade. Voir [TELEMETRY.md](TELEMETRY.md). |
 
@@ -88,7 +91,7 @@ Albert est compatible avec l'API d'OpenAI. Escouade l'utilise par `OPENAI_BASE_U
 | `BOT_MODEL` | identifiant Albert | Modèle des collègues IA ; il doit accepter les appels d'outils. |
 | `ROUTER_MODEL` | non défini | Modèle qui choisit le collègue IA destinataire d'un message non adressé. Derrière `OPENAI_BASE_URL`, il prend par défaut le modèle des collègues IA. |
 | `OPENAI_CONTAINER_BASE_URL` | non défini | Remplace `OPENAI_BASE_URL` dans les conteneurs seulement, s'ils atteignent l'endpoint par une autre route. |
-| `OPENBOT_MODEL_CAPABILITIES_URL` | `off` | Source des niveaux de réflexion et des prix des modèles. Par défaut `https://models.dev/api.json`, **appel sortant : désactivé dans le profil souverain**. |
+| `OPENBOT_MODEL_CAPABILITIES_URL` | `off` (fermé par défaut) | Source des niveaux de réflexion et des prix des modèles. `server/src/sovereign-defaults.ts` écrit `off` si la variable est absente ou vide : rien n'est lu. Pour l'ouvrir, nommer un miroir interne ou `https://models.dev/api.json` (appel sortant, lu au démarrage puis toutes les six heures). Sans elle, la liste des modèles reste celle du fournisseur, sans les niveaux de réflexion qu'il ne publie pas lui-même. |
 
 `scripts/albert-models.sh` liste les modèles du compte :
 
@@ -103,6 +106,18 @@ l'environnement, puis la ligne du collègue IA dans ce fichier, puis le modèle 
 **Liste des modèles proposés.** Dans une équipe, les agents choisissent parmi les modèles autorisés par
 un administrateur dans **Admin → Providers** ; tant qu'aucun n'est autorisé, tous
 utilisent le modèle par défaut. La liste est relue au démarrage puis toutes les six heures.
+
+**Pas de liste implicite chez OpenAI.** La liste des modèles et la vérification du modèle au
+démarrage sont demandées à l'endpoint écrit dans `OPENAI_BASE_URL`, avec la clé. Sans cette
+variable, elles ne sont pas demandées à `api.openai.com`, et le sélecteur ne propose que le modèle
+configuré. Un déploiement sur OpenAI en direct l'écrit en toutes lettres :
+`OPENAI_BASE_URL=https://api.openai.com/v1`.
+
+**Limite connue.** Cela ne ferme que la liste et la vérification. Avec une clé posée sans
+`OPENAI_BASE_URL`, les conversations, les titres, le choix du destinataire et le résumé d'un appel
+vocal partent encore vers `api.openai.com`, l'adresse par défaut de la bibliothèque : écrire
+toujours `OPENAI_BASE_URL` (le profil souverain la pose sur Albert). Le refus au démarrage est prévu
+(voir le [guide du RSSI](guide/rssi.md), « À venir »).
 
 Dans `model.yaml` du paquet de configuration :
 
@@ -201,6 +216,96 @@ Une personne créée par l'annuaire reçoit le rôle `user` (ou `admin` si elle 
 deviennent ses groupes Escouade. Une désactivation met fin à ses sessions, refuse son adresse, retire
 les identifiants qu'elle a accordés et arrête les postes de ses collègues IA.
 
+## Microsoft 365 et Notion : le compte de chaque personne
+
+Les deux connecteurs passent par le compte de la personne qui demande, jamais par un compte partagé.
+Chacune connecte son compte et consent pour elle-même. Son jeton de rafraîchissement est chiffré dans
+le coffre du déploiement (`KEY_ENCRYPTION_KEY`), échangé à chaque appel contre un jeton d'accès jeté
+après usage, et jamais montré au modèle. Un appel ne voit que ce que le compte de la personne voit.
+Un collègue IA d'équipe publié prend lui aussi le compte de la personne qui lui parle, avec son
+accord, jamais celui de son propriétaire.
+
+Une connexion se termine dans le navigateur qui l'a commencée. « Connecter » pose un cookie
+(`HttpOnly`, `SameSite=Lax`, dix minutes, limité au chemin de l'URI de retour) dont la valeur est aussi
+scellée dans l'état ; le retour exige les deux avant d'échanger le code. Un lien de consentement copié
+et ouvert par une autre personne revient donc sans le cookie, et rien n'est enregistré : sans cela, son
+compte aurait été rangé sous le nom de celle qui a préparé le lien. Cela vaut pour tous les
+connecteurs par compte (Microsoft 365, Notion, Google Drive). Deux connexions à la même application
+lancées dans deux onglets : seule la dernière aboutit. Le cookie est exigé aussi en mode mono-utilisateur
+(`OPENBOT_SINGLE_USER`) : il n'y a là qu'une identité, celle de quiconque atteint le serveur.
+
+Aucun serveur ne peut être ajouté par URL sur `graph.microsoft.com` ni sur `mcp.notion.com`, pas même
+par `MCP_ALLOWED_HOSTS` : il partirait avec le jeton saisi par l'administrateur, le même pour tout le
+monde, c'est-à-dire une intégration partagée. Les courtiers (Composio, Arcade) restent fermés tant que
+`COMPOSIO_API_KEY` et `ARCADE_API_KEY` ne sont pas posées ; une instance qui les pose peut y activer une
+app Notion partagée, ce que ces règles ne couvrent pas.
+
+### Microsoft 365
+
+Le collègue IA cherche, lit et résume les courriels, prépare des brouillons, lit l'agenda, propose des
+créneaux, crée des invitations, cherche et lit les fichiers OneDrive et SharePoint de la personne.
+**Il n'envoie aucun courriel** : l'outil n'existe pas, et la permission `Mail.Send` n'est pas demandée,
+si bien que Microsoft refuserait un envoi. Une invitation part chez les invités dès que l'événement
+existe : elle est soumise à la personne **à chaque fois**, sans « Toujours autoriser » possible. Seul un
+réglage plus strict (laisser l'action à la personne) l'emporte.
+
+| Variable | Signification |
+|---|---|
+| `MICROSOFT_365_TENANT_ID` | Annuaire Entra de l'inscription : son identifiant (GUID) ou un domaine vérifié. À défaut, `MICROSOFT_OAUTH_TENANT_ID` s'il nomme un annuaire. `common`, `organizations`, `consumers` et toute valeur qui n'est ni un GUID ni un domaine sont refusés. Sans annuaire valide, le connecteur refuse de se connecter et rien ne part vers Microsoft : c'est la variable qui ouvre ce flux, fermé par défaut (voir le [guide du RSSI](guide/rssi.md)). |
+
+Inscription dans le centre d'administration Entra, **Inscriptions d'applications → Nouvelle
+inscription** :
+
+1. **Types de comptes** : comptes de cet annuaire uniquement (locataire unique).
+2. **URI de redirection**, plateforme **Web**, au caractère près et sans barre finale :
+   `<OPENBOT_PUBLIC_URL>/api/plugins/oauth/callback` (`BETTER_AUTH_URL` si `OPENBOT_PUBLIC_URL` n'est
+   pas défini). La page **Administration → Applications → Microsoft 365** affiche la valeur exacte du
+   déploiement. Si la même inscription sert aussi à la connexion par Microsoft (`MICROSOFT_OAUTH_*`),
+   ajouter `<BETTER_AUTH_URL>/api/auth/callback/microsoft`. Deux inscriptions séparées marchent aussi.
+3. **Certificats et secrets** : créer un secret client et noter sa date d'expiration. À cette date,
+   plus aucun appel ne passe : le renouveler avant, puis le recoller dans Escouade.
+4. **API autorisées → Microsoft Graph → Autorisations déléguées** : les cinq ci-dessous, aucune
+   autorisation d'application.
+
+| Permission déléguée | Pour quoi | Consentement |
+|---|---|---|
+| `offline_access` | Le jeton de rafraîchissement ; sans lui, la personne se reconnecte toutes les heures. | La personne peut consentir. |
+| `Mail.Read` | Lire un message. | Administrateur, dans un annuaire réglé par défaut. |
+| `Mail.ReadWrite` | Chercher, lister, créer un brouillon. N'inclut pas l'envoi. | Administrateur, dans un annuaire réglé par défaut. |
+| `Calendars.ReadWrite` | Lire l'agenda, les disponibilités, créer une invitation. | Administrateur, dans un annuaire réglé par défaut. |
+| `Files.Read.All` | Chercher et lire les fichiers auxquels la personne a déjà accès. | Administrateur, dans un annuaire réglé par défaut. |
+
+La référence des permissions de Microsoft marque chacune « consentement administrateur requis : non »
+pour la variante déléguée. Mais la politique de consentement par défaut, gérée par Microsoft, interdit
+aux utilisateurs de consentir eux-mêmes aux courriels, à l'agenda et aux fichiers. Dans un annuaire
+réglé par défaut, un administrateur clique donc **Accorder un consentement d'administrateur** sur
+l'inscription. Le droit reste délégué : chaque personne doit encore connecter son compte, et chaque
+appel part avec son jeton. Ce consentement retire seulement l'écran de consentement individuel. Une
+administration qui veut que chacun consente lui-même adapte sa politique de consentement dans Entra.
+
+Puis, dans Escouade :
+
+1. Définir `MICROSOFT_365_TENANT_ID` et redémarrer le serveur.
+2. **Administration → Applications → Microsoft 365** : coller l'identifiant d'application (client) et
+   le secret.
+3. Accorder les outils voulus sur la page du collègue IA. La première fois qu'il en a besoin, une
+   carte propose à la personne de connecter son compte Microsoft.
+
+Flux sortants du serveur : `login.microsoftonline.com` (échange des jetons), `graph.microsoft.com`
+(l'API) et l'hôte SharePoint de l'annuaire (`<annuaire>.sharepoint.com`,
+`<annuaire>-my.sharepoint.com`), vers lequel Microsoft redirige le téléchargement d'un fichier.
+Escouade suit cette redirection sans envoyer de jeton, l'adresse étant présignée par Microsoft, et
+seulement vers un hôte en `.sharepoint.com` : une redirection vers tout autre hôte est refusée et le
+fichier n'est pas lu.
+
+### Notion
+
+Rien à poser chez Notion ni dans Entra. Escouade passe par le serveur MCP officiel hébergé par Notion
+(`mcp.notion.com`) et s'y enregistre lui-même (enregistrement dynamique du client, PKCE), avec la même
+URI de redirection. Chaque personne connecte son propre espace et choisit, sur l'écran de Notion, les
+pages qu'elle ouvre. Notion n'a pas de permission en lecture seule : les écritures sont repérées par
+Escouade et passent par les règles de validation.
+
 ## Export du registre vers un SIEM
 
 Chaque ligne du registre d'audit est aussi émise en enregistrement OTLP sur HTTP, pour un SIEM ou un
@@ -227,7 +332,7 @@ base reste la référence. Désactivé tant qu'aucun endpoint n'est défini.
 | `SUPERVISOR_TOKEN` | Jeton exigé par le superviseur. |
 | `COMPUTER_RUNTIME` | `runsc` pour exécuter les postes sous gVisor. |
 | `COMPUTER_SANDBOX` | `on` active le bac à sable de Chromium lorsque l'hôte le permet. |
-| `COMPUTER_SEPARATE_WORKSPACES` | `on` donne à chaque collègue IA son dossier sur un poste partagé. Les commandes peuvent toutefois lire les autres dossiers : pour séparer les personnes, utiliser un poste par personne. |
+| `COMPUTER_SEPARATE_WORKSPACES` | `on` donne à chaque collègue IA son dossier sur un poste partagé. Les commandes peuvent toutefois lire les autres dossiers : pour séparer les personnes, utiliser un poste par personne. Dans l'image tout-en-un, absente ou vide, elle vaut `on` dès qu'un fournisseur d'identité est configuré, et `off` pour une personne seule (`OPENBOT_SINGLE_USER=true` sans fournisseur). |
 | `COMPUTER_MAX_BROWSERS` | Nombre de navigateurs ouverts simultanément. `8` par défaut. |
 | `COMPUTER_BROWSER_IDLE_MS` | Durée de conservation d'un navigateur inutilisé. 30 minutes par défaut. |
 | `COMPUTER_MEMORY_HIGH_PERCENT` | Seuil de mémoire à partir duquel les navigateurs inutilisés sont fermés. `85` par défaut, `0` désactive. |

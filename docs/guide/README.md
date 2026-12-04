@@ -37,8 +37,9 @@ Points d'attention à ce stade :
   Quelques messages d'erreur venus du serveur sont encore en anglais.
 - **Les conversations sont conservées dans la base de l'administration** (`THREAD_STORE=postgres`,
   par défaut) : le serveur démarre sans aucun service CopilotKit.
-- **ProConnect** et le **thème DSFR** (réservé aux clients de l'État) sont en cours ; **Grist** est
-  branché en test, **Docs** et la **messagerie** sont à venir.
+- **ProConnect** et le **thème DSFR** (réservé aux clients de l'État) sont en cours ; **Grist**,
+  **Microsoft 365** (sans envoi de courriel) et **Notion** sont branchés en test, avec le compte de
+  chaque personne ; **Docs** et la messagerie **IMAP** sont à venir.
 
 ## Règle de mise à jour
 

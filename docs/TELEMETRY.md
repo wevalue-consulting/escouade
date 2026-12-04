@@ -23,8 +23,33 @@ L'ancien fichier de requêtes PostHog (`telemetry-queries.sql`) est conservé da
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/flux-sombre.svg">
-  <img src="assets/flux-clair.svg" alt="Flux sortants : Albert et ProConnect autorisés ; télémétrie, models.dev, CDN public, courtiers et recherche web tierce coupés ; CopilotKit Intelligence jusqu'au lot 2." width="100%">
+  <img src="assets/flux-clair.svg" alt="Flux sortants : Albert et ProConnect ouverts ; télémétrie coupée ; models.dev, CDN public, courtiers, recherche web tierce et notifications mobiles fermés par défaut ; CopilotKit Intelligence jusqu'à son retrait." width="100%">
 </picture>
+
+## Ce qui est fermé par défaut
+
+La télémétrie est coupée sans retour possible. Les flux du tableau ci-dessous, qui quittaient le
+déploiement sans décision de personne, sont fermés par défaut : chacun ne s'ouvre que par une
+variable que l'exploitant écrit lui-même, et une variable vide compte comme absente. Deux flux
+échappent encore à cette règle ; ils sont nommés plus bas, dans « Vérifier ».
+
+| Flux | Ouvert par |
+|---|---|
+| Capacités des modèles (models.dev) | `OPENBOT_MODEL_CAPABILITIES_URL=<adresse>` (`off` est écrit par `sovereign-defaults.ts`) |
+| Interfaces générées, qui peuvent charger un CDN public | `OPENBOT_GENERATIVE_UI=true`, et cette valeur seule (`false` est écrit par `sovereign-defaults.ts`) |
+| Liste des modèles et vérification au démarrage chez OpenAI | `OPENAI_BASE_URL=https://api.openai.com/v1` ; sans elle, ni la liste ni la vérification ne partent vers `api.openai.com` (les conversations, si : voir le guide du RSSI) |
+| Voix en direct au protocole OpenAI | `VOICE_PROVIDER=openai-realtime` avec `VOICE_BASE_URL`, obligatoire |
+| Recherche web (Parallel, Exa, Firecrawl) | `OPENBOT_WEB_RESEARCH_VENDORS=parallel,exa,firecrawl` (ou une partie) ; un connecteur déjà en base dont le fournisseur n'est pas nommé est refusé à l'appel |
+| Courtiers (Composio, Arcade) | `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` |
+| Notifications mobiles (Expo) | `OPENBOT_EXPO_PUSH=true` avec `EXPO_PROJECT_ID` |
+| Microsoft 365 (Entra, Graph, SharePoint) | `MICROSOFT_365_TENANT_ID` (à défaut `MICROSOFT_OAUTH_TENANT_ID`), puis l'inscription Entra posée par un administrateur ; sans annuaire nommé, ni consentement ni jeton ne partent, et `common` est refusé |
+
+Le service computer de l'image reçoit `DO_NOT_TRACK=1`, écrit en dur dans
+`docker/s6/s6-rc.d/computer/run`. L'image du chart Helm n'est plus celle de l'éditeur d'origine :
+par défaut `ghcr.io/wevalue-consulting/escouade`, qu'aucun workflow ne publie aujourd'hui.
+L'exploitant construit l'image depuis ce dépôt, la pousse dans son registre et écrit son adresse
+dans `image.repository`. Le sous-chart CopilotKit Intelligence, lui, vient encore de
+`oci://ghcr.io/copilotkit/charts` et reste actif par défaut jusqu'à son retrait.
 
 ## Ce qui reste local
 
@@ -34,6 +59,8 @@ personne.
 
 ## Vérifier
 
-Les flux sortants d'un déploiement sont listés dans le [guide du RSSI](guide/rssi.md). Pour le
-contrôler en pratique, filtrer le trafic sortant du serveur et constater que seules les adresses
-d'Albert, de ProConnect et, jusqu'au lot 2, de CopilotKit Intelligence sont sollicitées.
+Les flux sortants connus d'un déploiement sont listés dans le [guide du RSSI](guide/rssi.md), avec
+la variable qui ouvre chacun, et les deux qui échappent encore à la règle (collègues IA à une
+adresse externe, conversations avec une clé sans `OPENAI_BASE_URL`). Pour le contrôler en pratique, filtrer le trafic sortant du serveur et
+constater que seules les adresses d'Albert, de ProConnect, de ce que l'exploitant a ouvert et, jusqu'à
+son retrait, de CopilotKit Intelligence sont sollicitées.

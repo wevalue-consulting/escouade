@@ -278,8 +278,11 @@ describe("connecting an app that lists its tools only as a person", () => {
       authorizationUrl: string;
     };
     const state = new URL(authorizationUrl).searchParams.get("state") ?? "";
+    // Le même navigateur revient : il présente le cookie que `/connect` a posé.
+    const cookie = (started.headers.get("set-cookie") ?? "").split(";")[0];
     const back = await hono.request(
       `http://t/api/plugins/oauth/callback?code=code-${suite}&state=${encodeURIComponent(state)}`,
+      { headers: { cookie } },
     );
     expect(back.headers.get("location")).toBe(
       `${APP_URL}/connections/${SERVER}`,

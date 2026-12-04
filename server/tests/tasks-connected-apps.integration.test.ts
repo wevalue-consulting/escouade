@@ -268,6 +268,13 @@ const answeredSinceAsk = (request: ChatCompletionRequest) => {
 const realFetch = globalThis.fetch;
 let environmentBefore: Record<string, string | undefined> = {};
 
+/*
+ * Escouade : la recherche web est fermée par défaut (OPENBOT_WEB_RESEARCH_VENDORS). Ce fichier se sert
+ * d'Exa comme exemple d'app du déploiement : il l'ouvre, et rend la variable à la fin.
+ */
+const researchVendorsBefore = process.env.OPENBOT_WEB_RESEARCH_VENDORS;
+process.env.OPENBOT_WEB_RESEARCH_VENDORS = EXA;
+
 beforeAll(async () => {
   llm.on({ predicate: () => true }, (request) => script(request));
   const model = await llm.start();
@@ -694,6 +701,9 @@ beforeEach(() => {
 });
 
 afterAll(async () => {
+  if (researchVendorsBefore === undefined)
+    delete process.env.OPENBOT_WEB_RESEARCH_VENDORS;
+  else process.env.OPENBOT_WEB_RESEARCH_VENDORS = researchVendorsBefore;
   await tasks.idle();
   try {
     await llm.stop();

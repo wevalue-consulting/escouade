@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { seal, unseal } from "../auth/signed-value";
 import { OAUTH_REQUEST_TIMEOUT_MS } from "../timeouts";
 import type { CatalogueAuth } from "./catalogue";
@@ -74,6 +74,16 @@ export type ConnectState = {
   verifier: string;
   /** Where to go back to. Absent reads as `settings`, which is where every flow used to end. */
   returnTo?: ConnectOrigin;
+  /**
+   * Escouade : le lien entre ce parcours et le navigateur qui l'a commencé.
+   *
+   * La même valeur aléatoire part dans un cookie posé par `/connect` (voir
+   * {@link bindingCookieName}), et le retour exige les deux. Sans elle, l'état prouvait qui avait
+   * COMMENCÉ le parcours, pas quel navigateur le TERMINAIT : un lien de consentement préparé par
+   * Alice et ouvert par Bruno rangeait le compte de Bruno sous le nom d'Alice. Requise : un état
+   * sans elle n'est pas lu.
+   */
+  binding: string;
 };
 
 /**
@@ -184,6 +194,42 @@ export function createVerifier(): string {
   return randomBytes(48).toString("base64url");
 }
 
+/** Escouade : une valeur fraîche pour lier un parcours au navigateur, voir `ConnectState.binding`. */
+export function createBinding(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+/**
+ * Le cookie qui porte ce lien, un par serveur, pour que deux connexions à deux applications ouvertes
+ * en même temps ne s'écrasent pas. Deux connexions à la même application dans deux onglets : la
+ * seconde remplace le cookie, et la première échoue proprement (« connexion échouée »).
+ */
+export function bindingCookieName(serverId: string): string {
+  return `openbot_connect_${serverId.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+}
+
+/**
+ * Le chemin du cookie : celui de l'URI de retour, tiré de l'adresse publique, préfixe compris
+ * (`https://exemple.fr/escouade/api/plugins/oauth/callback`). Le cookie ne part que vers le retour.
+ */
+export function bindingCookiePath(publicUrl: string): string {
+  return new URL(redirectUriFor(publicUrl)).pathname;
+}
+
+/** Combien de temps le cookie vit : autant que l'état qu'il accompagne. */
+export const BINDING_COOKIE_MAX_AGE_SECONDS = STATE_TTL_MS / 1000;
+
+/** Le cookie présenté est-il celui de l'état ? Comparé en temps constant ; absent, c'est non. */
+export function bindingMatches(
+  presented: string | undefined,
+  sealed: string,
+): boolean {
+  if (!presented || !sealed) return false;
+  const a = Buffer.from(presented);
+  const b = Buffer.from(sealed);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 /** The S256 challenge for a verifier. Never `plain`, which would make the challenge worthless. */
 export function challengeFor(verifier: string): string {
   return createHash("sha256").update(verifier).digest("base64url");
@@ -230,6 +276,8 @@ export async function readConnectState(
       !payload.serverId ||
       typeof payload.verifier !== "string" ||
       !payload.verifier ||
+      typeof payload.binding !== "string" ||
+      !payload.binding ||
       typeof payload.exp !== "number" ||
       payload.exp <= now
     ) {
@@ -242,6 +290,7 @@ export async function readConnectState(
       verifier: payload.verifier,
       // Only the one name is recognised; anything else becomes the default rather than being carried.
       returnTo: payload.returnTo === "admin" ? "admin" : "settings",
+      binding: payload.binding,
     };
   } catch {
     return null;

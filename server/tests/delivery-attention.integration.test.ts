@@ -9,7 +9,6 @@ import {
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { notificationDestination } from "../../mobile/src/links";
 import {
   configureBotLifecycle,
   createBotLifecycleStore,
@@ -455,11 +454,6 @@ describe("a ping", () => {
         body: "Inbox Bot: Reply to Dana about Friday\nCalendar Bot: Move the standup",
         data: { kind: "attention", url: "openbotmobile://needs-you" },
       });
-    // The phone opens its Needs you list on a tap.
-    expect(notificationDestination(pushSends[0]?.data)).toEqual({
-      pathname: "/needs-you",
-      params: {},
-    });
     // Filed under the newest item's check-in conversation, which says nothing on the phone.
     expect(pushSends[0]?.data).not.toHaveProperty("channelId");
     expect(

@@ -1,5 +1,4 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, render } from "@testing-library/react";
 import { OnboardingFrame } from "@/components/onboarding/onboarding-frame";
@@ -15,20 +14,12 @@ import { OnboardingFrame } from "@/components/onboarding/onboarding-frame";
  * The mark is bare, as the sidebar's is. Tauri's drag script (tauri 2.12, window/scripts/drag.js)
  * drags on a bare mark only when the press lands on the marked element itself, and never on a
  * button without a mark of its own. So the header's own strip drags, and Back and the steps inside
- * it stay buttons. The script is the shell's own, read from its source and run on the real frame.
+ * it stay buttons.
+ *
+ * Escouade dropped OpenBot Desktop, and with it the shell script this file used to read from
+ * `main.rs` and run on the real frame. What is left to hold is the page's side: without that
+ * script, as in every browser, nothing on onboarding is marked to drag.
  */
-
-const script = (() => {
-  const source = readFileSync(
-    new URL("../../desktop/src-tauri/src/main.rs", import.meta.url),
-    "utf8",
-  );
-  const found = source.match(
-    /const OVERLAY_TITLE_BAR_PAGE: &str = r#"([\s\S]*?)"#;/,
-  );
-  if (!found?.[1]) throw new Error("OVERLAY_TITLE_BAR_PAGE is not in main.rs");
-  return found[1];
-})();
 
 const DRAG = "data-tauri-drag-region";
 
@@ -57,45 +48,7 @@ function frame(index: number) {
   );
 }
 
-const nextFrame = () =>
-  new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
-
 test("without the desktop's macOS script, as on Windows or in a browser, nothing drags", () => {
   const view = render(frame(1));
   expect(view.container.querySelectorAll(`[${DRAG}]`)).toHaveLength(0);
-});
-
-test("the desktop's macOS script makes onboarding's header the drag handle, and nothing inside it", async () => {
-  // Onboarding draws after the page loads, as it does after the shell runs the script.
-  // The shell evaluates this same text in the page.
-  new Function(script)();
-  const view = render(frame(1));
-  await nextFrame();
-  await nextFrame();
-
-  expect(document.documentElement.dataset.desktopTitlebar).toBe("overlay");
-  const header = view.container.querySelector(
-    "[data-onboarding-frame] > header",
-  ) as HTMLElement;
-  // Bare: only a press on the header itself, its strip below the window's buttons, drags.
-  expect(header.getAttribute(DRAG)).toBe("");
-  expect(header.querySelectorAll(`[${DRAG}]`)).toHaveLength(0);
-  // Back stays a button with no mark of its own, which Tauri never drags from.
-  const back = header.querySelector(
-    '[data-onboarding-back="phone"]',
-  ) as HTMLElement;
-  expect(back.tagName).toBe("BUTTON");
-  expect(back.hasAttribute(DRAG)).toBe(false);
-  // Nothing else on the page moves the window.
-  expect(document.querySelectorAll(`[${DRAG}]`)).toHaveLength(1);
-
-  // The next step draws a new frame, and its header is marked too.
-  view.rerender(<div key="next">{frame(2)}</div>);
-  await nextFrame();
-  await nextFrame();
-  const next = view.container.querySelector(
-    "[data-onboarding-frame] > header",
-  ) as HTMLElement;
-  expect(next).not.toBe(header);
-  expect(next.getAttribute(DRAG)).toBe("");
 });

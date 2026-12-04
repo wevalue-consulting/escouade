@@ -504,6 +504,12 @@ export type McpCallResult = {
    * the account holds nothing for the app, which is {@link accountGone} reached by asking.
    */
   actionNotAllowed?: true;
+  /**
+   * Ce que l'appel a touché, par identifiants : messages, brouillon, événement, fichiers,
+   * destinataires. Jamais un sujet, un corps ou un texte de recherche. Le registre d'audit le garde
+   * à la place du résultat, qu'il ne garde pas. Seul le transport Microsoft Graph le remplit.
+   */
+  identifiers?: Readonly<Record<string, string | readonly string[]>>;
 };
 
 /**

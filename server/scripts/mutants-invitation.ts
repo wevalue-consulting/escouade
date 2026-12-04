@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Mutants des règles de Microsoft 365 et de Notion : l'invitation est soumise à la personne à chaque
+ * fois ; un appel ne part jamais sur le compte d'une autre personne ; aucun envoi de courriel, des
+ * fichiers en lecture seule, un annuaire Entra nommé ; la sortie réseau : le jeton ne part que vers
+ * Graph ou Notion, à l'hôte du catalogue, et le téléchargement SharePoint ne suit aucun autre hôte ;
+ * et un consentement ne se termine que dans le navigateur qui l'a commencé.
+ *
+ *   cd server && TEST_DATABASE_URL=... bun scripts/mutants-invitation.ts
+ *
+ * Chaque mutant modifie une ligne de la règle (ou de son branchement, ou de l'entrée du catalogue),
+ * lance la suite qui doit la tenir, puis remet le fichier tel qu'il était. Un mutant est tué quand la
+ * suite échoue. Le script sort en erreur si une suite échoue sans mutant, ou si un mutant survit : une
+ * règle qu'on peut casser sans qu'un test rougisse n'est pas tenue par ses tests. Sans
+ * `TEST_DATABASE_URL`, les mutants du compte d'autrui, que seule la suite d'intégration voit, sont
+ * annoncés non mesurés et le script sort en erreur.
+ */
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const SERVER = join(import.meta.dir, "..");
+const SUITE = "tests/microsoft-365-invitation.test.ts";
+const INTEGRATION = "tests/microsoft-365-connection.integration.test.ts";
+const DIRECTORY = "tests/microsoft-365-directory.test.ts";
+
+type Mutant = {
+  name: string;
+  file: string;
+  from: string;
+  to: string;
+  /** La suite qui doit rougir ; par défaut celle de la règle d'invitation. */
+  suite?: string;
+};
+
+const RULE = "src/approvals/always-ask.ts";
+const POLICY = "src/approvals/policy.ts";
+const CATALOGUE = "src/plugins/catalogue.ts";
+const CALLS = "src/plugins/plugin-store/calls.ts";
+const TEAM_BOTS = "src/team-bots/team-bots.ts";
+const APP_ACCESS = "src/plugins/plugin-store/app-access.ts";
+const GRAPH = "src/plugins/microsoft-graph.ts";
+const MODEL = "src/plugins/plugin-store/model.ts";
+const GRAPH_SUITE = "tests/microsoft-graph.test.ts";
+const CALLBACK = "src/plugins/route-groups/oauth-callback.ts";
+const OAUTH = "src/plugins/oauth.ts";
+const CALLBACK_SUITE = "tests/plugin-oauth-callback.test.ts";
+const STATE_SUITE = "tests/plugin-oauth.test.ts";
+
+const MUTANTS: Mutant[] = [
+  {
+    name: "la règle ne s'applique jamais",
+    file: RULE,
+    from: "if (!entry?.alwaysAsk?.includes(tool)) return undefined;",
+    to: "if (true) return undefined;",
+  },
+  {
+    name: "la règle autorise au lieu de demander",
+    file: RULE,
+    from: 'behaviour: "ask",',
+    to: 'behaviour: "allow",',
+  },
+  {
+    name: "la règle n'est plus fermée aux réponses permanentes",
+    file: RULE,
+    from: "closed: true,",
+    to: "",
+  },
+  {
+    name: "la règle prend la source « default », que « Toujours autoriser » retire",
+    file: RULE,
+    from: 'source: "safety",',
+    to: 'source: "default",',
+  },
+  {
+    name: "la règle ne dit plus que c'est un envoi",
+    file: RULE,
+    from: 'kind: "sending",',
+    to: "",
+  },
+  {
+    name: "la règle ignore le connecteur et prend celui de Microsoft 365 pour tous",
+    file: RULE,
+    from: "catalogueEntry(candidate.toolRef.slice(0, slash))",
+    to: 'catalogueEntry("microsoft-365")',
+  },
+  {
+    name: "la règle s'applique à tous les outils du connecteur (brouillon compris)",
+    file: RULE,
+    from: "const tool = candidate.toolRef.slice(slash + 1);",
+    to: 'const tool = "create_event";',
+  },
+  {
+    name: "le catalogue ne nomme plus l'invitation",
+    file: CATALOGUE,
+    from: 'alwaysAsk: Object.freeze(["create_event"]),',
+    to: "alwaysAsk: Object.freeze([]),",
+  },
+  {
+    name: "decideAction ne consulte plus la règle",
+    file: POLICY,
+    from: "  if (always) return always;",
+    to: "",
+  },
+  {
+    name: "une règle qui autorise passe avant la règle",
+    file: POLICY,
+    from: "  if (always) return always;",
+    to: "  if (always && !matched) return always;",
+  },
+  {
+    name: "un outil déclaré en lecture échappe à la règle",
+    file: POLICY,
+    from: "const always = alwaysAsks(candidate);",
+    to: 'const always = candidate.effect === "read" ? undefined : alwaysAsks(candidate);',
+  },
+  {
+    name: "la règle ne vaut qu'avec des invités",
+    file: RULE,
+    from: "if (!entry?.alwaysAsk?.includes(tool)) return undefined;",
+    to: 'if (!entry?.alwaysAsk?.includes(tool) || !JSON.stringify(candidate).includes("attendees")) return undefined;',
+  },
+  // Le compte d'autrui.
+  {
+    name: "callTool laisse passer un appel qui nomme le compte d'un autre",
+    file: CALLS,
+    from: "input.credentialActorId !== input.actorId",
+    to: "false",
+    suite: INTEGRATION,
+  },
+  {
+    name: "le Bot d'équipe reprend le compte de son propriétaire",
+    file: TEAM_BOTS,
+    from: `          !catalogueEntry(serverId)?.askerAccountOnly &&
+          (await connectedServers(owner)).has(serverId)
+        )
+          return owner;`,
+    to: `          (await connectedServers(owner)).has(serverId)
+        )
+          return owner;`,
+    suite: INTEGRATION,
+  },
+  {
+    name: "un point de suivi du Bot d'équipe ne voit plus le compte de la personne",
+    file: TEAM_BOTS,
+    from: `          !catalogueEntry(serverId)?.askerAccountOnly &&
+          (await connectedServers(owner)).has(serverId)
+        )
+          return false;`,
+    to: `          (await connectedServers(owner)).has(serverId)
+        )
+          return false;`,
+    suite: INTEGRATION,
+  },
+  {
+    name: "la fiche du connecteur annonce le compte du propriétaire",
+    file: APP_ACCESS,
+    from: " && !app.entry?.askerAccountOnly",
+    to: "",
+    suite: INTEGRATION,
+  },
+  {
+    name: "Microsoft 365 n'est plus réservé au compte de la personne",
+    file: CATALOGUE,
+    from: `alwaysAsk: Object.freeze(["create_event"]),
+    askerAccountOnly: true,`,
+    to: 'alwaysAsk: Object.freeze(["create_event"]),',
+    suite: INTEGRATION,
+  },
+  {
+    name: "Notion n'est plus réservé au compte de la personne",
+    file: CATALOGUE,
+    from: `    // Escouade : l'espace Notion de la personne qui demande, jamais celui d'un autre.
+    askerAccountOnly: true,`,
+    to: "",
+    suite: DIRECTORY,
+  },
+  // Les exigences : aucun envoi, fichiers en lecture seule, annuaire nommé.
+  {
+    name: "le brouillon de réponse est envoyé (`/reply` au lieu de `/createReply`)",
+    file: GRAPH,
+    from: "/createReply`,",
+    to: "/reply`,",
+    suite: GRAPH_SUITE,
+  },
+  {
+    name: "OneDrive et SharePoint passent en écriture (Files.ReadWrite.All)",
+    file: CATALOGUE,
+    from: '"Files.Read.All",',
+    to: '"Files.ReadWrite.All",',
+    suite: DIRECTORY,
+  },
+  {
+    name: "l'annuaire `common` (ou toute valeur) est accepté",
+    file: CATALOGUE,
+    from: "if (DIRECTORY_GUID.test(value) || DIRECTORY_DOMAIN.test(value)) {",
+    to: "if (value) {",
+    suite: DIRECTORY,
+  },
+  {
+    name: "un annuaire invalide est remplacé en silence par celui de la connexion",
+    file: CATALOGUE,
+    from: '    if (name === "MICROSOFT_365_TENANT_ID") return null;\n',
+    to: "",
+    suite: DIRECTORY,
+  },
+  // La sortie réseau : un jeton envoyé à un autre hôte que Graph ou Notion.
+  {
+    name: "le téléchargement SharePoint part avec le jeton",
+    file: GRAPH,
+    from: `        response = await fetch(target, {
+          redirect: "manual",`,
+    to: `        response = await fetch(target, {
+          headers: { authorization: \`Bearer \${connection.token}\` },
+          redirect: "manual",`,
+    suite: GRAPH_SUITE,
+  },
+  {
+    name: "les requêtes Graph suivent elles-mêmes les redirections",
+    file: GRAPH,
+    from: '\n      redirect: "manual",',
+    to: '\n      redirect: "follow",',
+    suite: GRAPH_SUITE,
+  },
+  {
+    name: "une ligne modifiée en base garde son adresse (le jeton part vers elle)",
+    file: MODEL,
+    from: "if (!entry || entry.host === null) return row.url;",
+    to: "return row.url;",
+    suite: DIRECTORY,
+  },
+  {
+    name: "l'adresse de l'appelant passe avant celle du catalogue",
+    file: CATALOGUE,
+    from: "const host = entry.host ?? instanceHost ?? null;",
+    to: "const host = instanceHost ?? entry.host ?? null;",
+    suite: DIRECTORY,
+  },
+  // La sortie réseau : un hôte hors liste accepté.
+  {
+    name: "un hôte qui commence comme celui du catalogue est admis",
+    file: CATALOGUE,
+    from: "if (entry.host !== null) return entry.host === host;",
+    to: "if (entry.host !== null) return host.startsWith(entry.host);",
+    suite: DIRECTORY,
+  },
+  {
+    name: "le téléchargement suit un hôte hors de SharePoint",
+    file: GRAPH,
+    from: "      if (!downloadHostAllowed(target, connection.url)) {",
+    to: "      if (false) {",
+    suite: GRAPH_SUITE,
+  },
+  {
+    name: "la liste de téléchargement admet tout hôte qui finit par « sharepoint.com »",
+    file: GRAPH,
+    from: "host.endsWith(DOWNLOAD_HOST_SUFFIX) &&",
+    to: 'host.endsWith("sharepoint.com") &&',
+    suite: GRAPH_SUITE,
+  },
+  {
+    name: "un serveur ajouté par URL prend l'hôte de Graph ou de Notion",
+    file: CATALOGUE,
+    from: "const personal = askerAccountOnlyEntryAt(host);",
+    to: "const personal = null;",
+    suite: DIRECTORY,
+  },
+  {
+    name: "MCP_ALLOWED_HOSTS ouvre l'hôte de Graph ou de Notion à un serveur ajouté par URL",
+    file: CATALOGUE,
+    from: "const personal = askerAccountOnlyEntryAt(host);",
+    to: "const personal = listed ? null : askerAccountOnlyEntryAt(host);",
+    suite: DIRECTORY,
+  },
+  // Le compte d'autrui par le retour OAuth : le parcours finit dans le navigateur qui l'a commencé.
+  {
+    name: "le retour OAuth ne vérifie plus le cookie du navigateur",
+    file: CALLBACK,
+    from: "!bindingMatches(presented, state.binding)",
+    to: "false",
+    suite: CALLBACK_SUITE,
+  },
+  {
+    name: "n'importe quel cookie présenté passe pour celui de l'état",
+    file: OAUTH,
+    from: "return a.length === b.length && timingSafeEqual(a, b);",
+    to: "return true;",
+    suite: CALLBACK_SUITE,
+  },
+  {
+    name: "un état sans lien au navigateur est lu",
+    file: OAUTH,
+    from: `      typeof payload.binding !== "string" ||
+      !payload.binding ||
+`,
+    to: "",
+    suite: STATE_SUITE,
+  },
+];
+
+function runSuite(suite: string): boolean {
+  const run = spawnSync("bun", ["test", suite], {
+    cwd: SERVER,
+    encoding: "utf8",
+    shell: process.platform === "win32",
+  });
+  return run.status === 0;
+}
+
+const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
+const measured = MUTANTS.filter(
+  (mutant) => database || (mutant.suite ?? SUITE) !== INTEGRATION,
+);
+for (const suite of new Set(measured.map((mutant) => mutant.suite ?? SUITE))) {
+  if (!runSuite(suite)) {
+    console.error(`${suite} échoue sans mutant : rien à mesurer.`);
+    process.exit(1);
+  }
+}
+
+const results: { name: string; killed: boolean }[] = [];
+for (const mutant of measured) {
+  const path = join(SERVER, mutant.file);
+  const original = readFileSync(path, "utf8");
+  const count = original.split(mutant.from).length - 1;
+  if (count !== 1) {
+    console.error(
+      `${mutant.name} : le texte à muter apparaît ${count} fois dans ${mutant.file}.`,
+    );
+    process.exit(1);
+  }
+  const restore = () => writeFileSync(path, original);
+  process.once("SIGINT", restore);
+  try {
+    writeFileSync(path, original.replace(mutant.from, mutant.to));
+    results.push({
+      name: mutant.name,
+      killed: !runSuite(mutant.suite ?? SUITE),
+    });
+  } finally {
+    restore();
+    process.removeListener("SIGINT", restore);
+  }
+}
+
+for (const { name, killed } of results) {
+  console.log(`${killed ? "tué    " : "SURVIT "} ${name}`);
+}
+const unmeasured = MUTANTS.filter((mutant) => !measured.includes(mutant));
+for (const mutant of unmeasured) {
+  console.log(`NON MESURÉ ${mutant.name} (TEST_DATABASE_URL absent)`);
+}
+const survivors = results.filter((result) => !result.killed);
+console.log(
+  `\n${results.length - survivors.length}/${results.length} mutants tués${unmeasured.length ? `, ${unmeasured.length} non mesurés` : ""}.`,
+);
+process.exit(survivors.length === 0 && unmeasured.length === 0 ? 0 : 1);

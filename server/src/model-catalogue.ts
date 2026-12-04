@@ -380,6 +380,13 @@ function listingRequest(
         "anthropic-version": ANTHROPIC_VERSION,
       },
     };
+  /*
+   * Escouade : aucun appel implicite à api.openai.com. `OPENAI_API_KEY` sert à tout endpoint
+   * compatible (Albert, une passerelle) ; sans `OPENAI_BASE_URL`, rien ne dit où l'envoyer, et une
+   * clé Albert partirait chez OpenAI. OpenAI en direct s'ouvre en l'écrivant :
+   * `OPENAI_BASE_URL=https://api.openai.com/v1`.
+   */
+  if (!environment.OPENAI_BASE_URL?.trim()) return null;
   const url = modelsUrl("openai", environment);
   return {
     url:

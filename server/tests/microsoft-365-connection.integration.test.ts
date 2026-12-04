@@ -1,0 +1,682 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { ALWAYS_ASK_REASON } from "../src/approvals/always-ask";
+import { createAgentProfileStore } from "../src/agents/profile-store";
+import { createApprovalService } from "../src/approvals/service";
+import { createApprovalStore } from "../src/approvals/store";
+import {
+  type ApprovalContinuation,
+  ApprovalRefusedError,
+  parseApprovalContinuation,
+  withApprovalContext,
+} from "../src/approvals/types";
+import { createAuditStore } from "../src/audit";
+import { createCredentialStore } from "../src/credentials";
+import { createDatabase } from "../src/db/client";
+import {
+  agentProfiles,
+  agents,
+  auditEvents,
+  credentials,
+  mcpServers,
+  mcpTools,
+  mcpUserCredentials,
+  pluginGrants,
+  teamBotConsents,
+  teamBotPublications,
+  users,
+} from "../src/db/schema";
+import { catalogueEntry } from "../src/plugins/catalogue";
+import * as microsoftGraph from "../src/plugins/microsoft-graph";
+import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model";
+import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
+import {
+  createTeamBots,
+  TEAM_BOT_CONSENT_MARKER,
+} from "../src/team-bots/team-bots";
+import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { startFakeMicrosoft } from "./support/fake-microsoft";
+
+/**
+ * Microsoft 365 de bout en bout dans le magasin de connecteurs, contre une vraie base et un faux
+ * Microsoft (Graph et Entra) qui tourne sur la machine.
+ *
+ * Ce qui est réel : le coffre chiffré, le choix du jeton de la personne qui demande, l'échange du
+ * jeton de rafraîchissement par HTTP et sa rotation, l'adaptateur Graph, la porte d'approbation et sa
+ * base, l'audit. Ce qui est simulé : les deux hôtes de Microsoft, dont les adresses sont remplacées
+ * au dernier moment, après avoir vérifié que le code allait bien vers `login.microsoftonline.com`
+ * et `graph.microsoft.com`.
+ */
+
+const database = createDatabase(testDatabaseUrl(), TEST_POOL);
+const ENCRYPTION_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+const TENANT = "8f3c1a2b-4d5e-4f60-9a7b-0c1d2e3f4a5b";
+const serverId = "microsoft-365";
+const suite = randomUUID().slice(0, 8);
+const botId = `m365_bot_${suite}`;
+const aliceId = `m365_alice_${suite}`;
+const brunoId = `m365_bruno_${suite}`;
+const people = [aliceId, brunoId];
+const CLIENT = { clientId: `client-${suite}`, clientSecret: `secret-${suite}` };
+const TOOLS = [
+  "list_recent_mail",
+  "read_mail",
+  "create_draft",
+  "create_event",
+] as const;
+
+const ALICE_SECRET_LINE = "Le budget 2027 reste confidentiel jusqu'au comité.";
+const fake = startFakeMicrosoft({
+  mailboxes: {
+    alice: {
+      messages: [
+        {
+          id: "AAMkAlice-1=",
+          subject: "Budget 2027",
+          from: "direction@example.test",
+          to: ["alice@example.test"],
+          body: ALICE_SECRET_LINE,
+          receivedDateTime: "2026-12-02T08:00:00Z",
+          folderId: "inbox-alice",
+        },
+      ],
+      events: [],
+      files: [],
+    },
+    bruno: {
+      messages: [
+        {
+          id: "AAMkBruno-1=",
+          subject: "Planning des congés",
+          from: "rh@example.test",
+          to: ["bruno@example.test"],
+          body: "Merci de poser vos congés avant vendredi.",
+          receivedDateTime: "2026-12-02T09:00:00Z",
+          folderId: "inbox-bruno",
+        },
+      ],
+      events: [],
+      files: [],
+    },
+  },
+});
+
+/** Les adresses d'échange que le code a demandées, avant qu'on les tourne vers le faux Entra. */
+const tokenUrls: string[] = [];
+
+const approvals = createApprovalStore(database);
+const service = createApprovalService(approvals);
+
+const store = createPluginStore({
+  brokerProvider: "composio",
+  database,
+  auditStore: createAuditStore(database),
+  credentials: createCredentialStore(database),
+  encryptionKey: ENCRYPTION_KEY,
+  policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+  approvalGate: (candidate) => service.gate(candidate),
+  // Le vrai adaptateur, vers le faux Graph : seule l'adresse change.
+  callVendor: (connection, toolName, args) => {
+    expect(connection.url).toBe("https://graph.microsoft.com/v1.0");
+    return microsoftGraph.callTool(
+      { ...connection, url: fake.graphUrl },
+      toolName,
+      args,
+    );
+  },
+  // Le vrai échange HTTP, vers le faux Entra : seule l'adresse change.
+  exchangeRefreshToken: (input) => {
+    tokenUrls.push(input.tokenUrl);
+    return exchangeRefreshTokenOverHttp({ ...input, tokenUrl: fake.tokenUrl });
+  },
+});
+
+/** Les serveurs où chacun a connecté son propre compte, lus comme `index.ts` les lit. */
+const teamBots = createTeamBots({
+  database,
+  connectedServers: async (userId) =>
+    new Set(
+      (await store.connectionsFor(userId)).map(
+        (connection) => connection.serverId,
+      ),
+    ),
+});
+const profiles = createAgentProfileStore(
+  database,
+  new URL("https://managed.example.test/ag-ui"),
+);
+const teamBotIds: string[] = [];
+
+let tenantBefore: string | undefined;
+let serverExisted = false;
+let clientBefore: string | null = null;
+
+/** Ce que la base garde pour une personne : ses lignes de coffre, révoquées comprises. */
+async function vaultRowsOf(userId: string) {
+  return database
+    .select({ id: credentials.id, revokedAt: credentials.revokedAt })
+    .from(credentials)
+    .where(
+      and(
+        eq(credentials.kind, "mcp_user_token"),
+        eq(credentials.provider, serverId),
+        eq(credentials.keyId, userId),
+      ),
+    );
+}
+
+async function trail() {
+  return database
+    .select({ eventType: auditEvents.eventType, payload: auditEvents.payload })
+    .from(auditEvents)
+    .where(eq(sql<string>`${auditEvents.payload} ->> 'bot'`, botId))
+    .orderBy(asc(auditEvents.createdAt));
+}
+
+const call = (
+  actorId: string,
+  toolName: string,
+  args: Record<string, unknown> = {},
+  extra: { credentialActorId?: string } = {},
+) =>
+  store.callTool({
+    ref: `${serverId}/${toolName}`,
+    args,
+    botId,
+    actorId,
+    ...extra,
+  });
+
+/** Un appel dans une conversation, comme le fait un Bot : la porte d'approbation y a son contexte. */
+function inConversation(
+  toolName: string,
+  args: Record<string, unknown>,
+): ApprovalContinuation {
+  return {
+    runId: randomUUID(),
+    threadId: `m365-${suite}-${randomUUID()}`,
+    toolCallId: randomUUID(),
+    toolName: `mcp__${serverId}__${toolName}`,
+    args,
+    messages: [
+      { id: "u1", role: "user", content: "Cale un point budget mardi à 9 h." },
+    ],
+    state: {},
+    context: [],
+    forwardedProps: {},
+  };
+}
+
+const callIn = (actorId: string, continuation: ApprovalContinuation) =>
+  withApprovalContext(continuation, () =>
+    call(
+      actorId,
+      continuation.toolName.split("__")[2] ?? "",
+      continuation.args as Record<string, unknown>,
+    ),
+  );
+
+const settled = <T>(promise: Promise<T>) =>
+  promise.then(
+    (value) => ({ value, error: undefined as unknown }),
+    (error: unknown) => ({ value: undefined, error }),
+  );
+
+const INVITATION = {
+  subject: "Point budget",
+  start: "2026-12-08T09:00:00Z",
+  end: "2026-12-08T09:30:00Z",
+  attendees: ["directrice@example.test"],
+};
+
+beforeAll(async () => {
+  tenantBefore = process.env.MICROSOFT_365_TENANT_ID;
+  process.env.MICROSOFT_365_TENANT_ID = TENANT;
+
+  await database
+    .insert(agents)
+    .values({ id: botId, name: botId, type: "remote_ag_ui", configuration: {} })
+    .onConflictDoNothing();
+  for (const id of people) {
+    await database
+      .insert(users)
+      .values({
+        id,
+        email: `${id}@example.test`,
+        name: id,
+        emailVerified: true,
+      })
+      .onConflictDoNothing();
+  }
+
+  const [existing] = await database
+    .select({ id: mcpServers.id, credentialId: mcpServers.credentialId })
+    .from(mcpServers)
+    .where(eq(mcpServers.id, serverId));
+  serverExisted = existing !== undefined;
+  clientBefore = existing?.credentialId ?? null;
+  await database
+    .insert(mcpServers)
+    .values({
+      id: serverId,
+      title: "Microsoft 365",
+      vendor: "Microsoft",
+      url: "https://graph.microsoft.com/v1.0",
+      provenance: "first-party",
+    })
+    .onConflictDoNothing();
+
+  const entry = catalogueEntry(serverId);
+  if (!entry) throw new Error("microsoft-365 is not in the catalogue");
+  for (const name of TOOLS) {
+    await database
+      .insert(mcpTools)
+      .values({
+        serverId,
+        name,
+        vendorName: name,
+        description: name,
+        inputSchema: {},
+        effect: entry.writeTools?.includes(name) ? "write" : "read",
+      })
+      .onConflictDoNothing();
+    await database
+      .insert(pluginGrants)
+      .values({ kind: "mcp", ref: `${serverId}/${name}`, agentId: botId })
+      .onConflictDoNothing();
+  }
+
+  await store.registerOAuthClient({ serverId, client: CLIENT, by: aliceId });
+  await store.recordConnection({
+    serverId,
+    userId: aliceId,
+    refreshToken: fake.issueRefreshToken("alice"),
+    scope:
+      "offline_access Mail.Read Mail.ReadWrite Calendars.ReadWrite Files.Read.All",
+  });
+});
+
+afterAll(async () => {
+  if (tenantBefore === undefined) delete process.env.MICROSOFT_365_TENANT_ID;
+  else process.env.MICROSOFT_365_TENANT_ID = tenantBefore;
+
+  await database
+    .delete(mcpUserCredentials)
+    .where(
+      and(
+        eq(mcpUserCredentials.serverId, serverId),
+        inArray(mcpUserCredentials.userId, people),
+      ),
+    );
+  // Le pointeur vers le client d'abord : la clé étrangère refuse de supprimer ce qu'il nomme.
+  await database
+    .update(mcpServers)
+    .set({ credentialId: null })
+    .where(eq(mcpServers.id, serverId));
+  const mine = [
+    ...(await vaultRowsOf(aliceId)),
+    ...(await vaultRowsOf(brunoId)),
+    ...(await database
+      .select({ id: credentials.id })
+      .from(credentials)
+      .where(
+        and(
+          eq(credentials.kind, "mcp_oauth_client"),
+          eq(credentials.provider, serverId),
+          sql`${credentials.metadata} ->> 'clientId' = ${CLIENT.clientId}`,
+        ),
+      )),
+  ].map((row) => row.id);
+  if (mine.length)
+    await database.delete(credentials).where(inArray(credentials.id, mine));
+  if (clientBefore) {
+    const [survivor] = await database
+      .select({ id: credentials.id })
+      .from(credentials)
+      .where(eq(credentials.id, clientBefore));
+    if (survivor) {
+      await database
+        .update(mcpServers)
+        .set({ credentialId: clientBefore })
+        .where(eq(mcpServers.id, serverId));
+    }
+  }
+  await database
+    .delete(teamBotConsents)
+    .where(inArray(teamBotConsents.userId, people));
+  if (teamBotIds.length) {
+    await database
+      .delete(teamBotPublications)
+      .where(inArray(teamBotPublications.agentId, teamBotIds));
+    await database
+      .delete(pluginGrants)
+      .where(inArray(pluginGrants.agentId, teamBotIds));
+    await database
+      .delete(agentProfiles)
+      .where(inArray(agentProfiles.agentId, teamBotIds));
+    await database.delete(agents).where(inArray(agents.id, teamBotIds));
+  }
+  await database.delete(pluginGrants).where(eq(pluginGrants.agentId, botId));
+  if (!serverExisted) {
+    await database.delete(mcpTools).where(eq(mcpTools.serverId, serverId));
+    await database.delete(mcpServers).where(eq(mcpServers.id, serverId));
+  }
+  await database.delete(agents).where(eq(agents.id, botId));
+  await database.delete(users).where(inArray(users.id, people));
+  // Le pool fermé en dernier, après les requêtes de nettoyage (`database-pool-closing.test.ts`).
+  await database.$client.close();
+  fake.stop();
+  // Aucun test n'a envoyé quoi que ce soit, par aucun chemin.
+  expect(fake.sendingRequests()).toEqual([]);
+});
+
+describe("chacun sa boîte, avec son propre jeton", () => {
+  test("une personne qui n'a pas connecté son compte est refusée avant le réseau", async () => {
+    const before = {
+      graph: fake.requests.length,
+      entra: fake.tokenRequests.length,
+    };
+    const { error } = await settled(call(brunoId, "list_recent_mail"));
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    // Ni le jeton d'Alice, ni celui du déploiement : rien n'est parti.
+    expect(fake.tokenRequests.length).toBe(before.entra);
+    expect(fake.requests.length).toBe(before.graph);
+  });
+
+  test("Alice lit sa boîte, avec son jeton, par l'annuaire configuré", async () => {
+    const result = await call(aliceId, "list_recent_mail");
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("Budget 2027");
+    expect(result.text).not.toContain("Planning des congés");
+    expect(tokenUrls.at(-1)).toBe(
+      `https://login.microsoftonline.com/${TENANT}/oauth2/v2.0/token`,
+    );
+    const exchange = fake.tokenRequests.at(-1);
+    expect(exchange?.get("client_id")).toBe(CLIENT.clientId);
+    expect(exchange?.get("refresh_token")).toStartWith("refresh-alice-");
+    expect(fake.requests.at(-1)?.owner).toBe("alice");
+    // Le jeton ne revient jamais au modèle.
+    expect(result.text).not.toMatch(/access-|refresh-/);
+  });
+
+  test("Bruno, une fois connecté, lit la sienne et jamais celle d'Alice", async () => {
+    await store.recordConnection({
+      serverId,
+      userId: brunoId,
+      refreshToken: fake.issueRefreshToken("bruno"),
+      scope: "offline_access Mail.Read",
+    });
+    const result = await call(brunoId, "list_recent_mail");
+    expect(result.text).toContain("Planning des congés");
+    expect(result.text).not.toContain("Budget 2027");
+    expect(fake.tokenRequests.at(-1)?.get("refresh_token")).toStartWith(
+      "refresh-bruno-",
+    );
+
+    // Le message d'Alice, demandé par Bruno avec son propre jeton : Graph ne le trouve pas.
+    const crossed = await call(brunoId, "read_mail", {
+      messageId: "AAMkAlice-1=",
+    });
+    expect(crossed.isError).toBe(true);
+    expect(crossed.text).not.toContain(ALICE_SECRET_LINE);
+  });
+
+  test("le jeton de rafraîchissement tourne, et le nouveau est gardé chiffré", async () => {
+    const first = await call(aliceId, "list_recent_mail");
+    const presentedFirst = fake.tokenRequests.at(-1)?.get("refresh_token");
+    const second = await call(aliceId, "list_recent_mail");
+    const presentedSecond = fake.tokenRequests.at(-1)?.get("refresh_token");
+    // Le faux Entra oublie le jeton présenté : le second appel ne passe que si le coffre a gardé
+    // celui que le premier échange a rendu.
+    expect(first.isError).toBe(false);
+    expect(second.isError).toBe(false);
+    expect(presentedSecond).not.toBe(presentedFirst);
+    // Une seule ligne vivante pour Alice, et elle est chiffrée : aucun jeton en clair dans la base.
+    expect(
+      (await vaultRowsOf(aliceId)).filter((row) => row.revokedAt === null),
+    ).toHaveLength(1);
+    const [stored] = await database
+      .select({ value: credentials.encryptedValue })
+      .from(credentials)
+      .where(
+        and(
+          eq(credentials.kind, "mcp_user_token"),
+          eq(credentials.provider, serverId),
+          eq(credentials.keyId, aliceId),
+        ),
+      );
+    expect(String(stored?.value)).not.toContain("refresh-alice-");
+  });
+
+  test("un appel qui nommerait le compte d'une autre personne est refusé avant le réseau", async () => {
+    // Ce que ferait un Bot d'équipe publié, s'il prenait le compte de son propriétaire.
+    const before = {
+      graph: fake.requests.length,
+      entra: fake.tokenRequests.length,
+    };
+    const { error } = await settled(
+      call(brunoId, "list_recent_mail", {}, { credentialActorId: aliceId }),
+    );
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect((error as Error).message).toContain(
+      "only works with your own account",
+    );
+    expect(fake.tokenRequests.length).toBe(before.entra);
+    expect(fake.requests.length).toBe(before.graph);
+    const refused = (await trail()).filter(
+      (row) =>
+        (row.payload as { refusal?: string }).refusal ===
+        "another_persons_account",
+    );
+    expect(refused).toHaveLength(1);
+    expect(refused[0]?.payload).toMatchObject({
+      actor: brunoId,
+      tool: "list_recent_mail",
+    });
+  });
+
+  test("sans annuaire nommé, le connecteur refuse avant le réseau plutôt que d'appeler /common", async () => {
+    const before = fake.tokenRequests.length;
+    process.env.MICROSOFT_365_TENANT_ID = "common";
+    try {
+      const { error } = await settled(call(aliceId, "list_recent_mail"));
+      expect(error).toBeInstanceOf(PluginRefusedError);
+      expect((error as Error).message).toContain("isn't set up yet");
+    } finally {
+      process.env.MICROSOFT_365_TENANT_ID = TENANT;
+    }
+    expect(fake.tokenRequests.length).toBe(before);
+  });
+
+  test("l'audit garde qui, quoi et les identifiants, jamais le contenu ni le jeton", async () => {
+    const result = await call(aliceId, "read_mail", {
+      messageId: "AAMkAlice-1=",
+    });
+    expect(result.text).toContain(ALICE_SECRET_LINE);
+    const rows = (await trail()).filter(
+      (row) =>
+        row.eventType === "mcp.call_succeeded" &&
+        (row.payload as { tool?: string }).tool === "read_mail",
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.payload).toMatchObject({
+      actor: aliceId,
+      reachedAs: aliceId,
+      server: serverId,
+      tool: "read_mail",
+      effect: "read",
+      identifiers: { messageId: "AAMkAlice-1=", folderId: "inbox-alice" },
+    });
+    for (const row of await trail()) {
+      const written = JSON.stringify(row.payload);
+      expect(written).not.toContain(ALICE_SECRET_LINE);
+      expect(written).not.toContain("Budget 2027");
+      expect(written).not.toMatch(
+        /access-alice|refresh-alice|access-bruno|refresh-bruno/,
+      );
+    }
+  });
+});
+
+describe("un Bot d'équipe ne prête jamais la boîte de son propriétaire", () => {
+  test("un collègue passe par son propre compte, avec son accord, jamais par celui du propriétaire", async () => {
+    // Alice crée le Bot, un administrateur lui donne Microsoft 365, Alice le publie à l'équipe.
+    // Alice et Bruno ont tous deux connecté leur compte.
+    const { id: teamBot } = await profiles.create(
+      { id: aliceId, role: "user" },
+      {
+        name: `Assistant ${suite}`,
+        title: "Assistant",
+        roleDescription: "Prépare les réunions.",
+        visibility: "private",
+      },
+    );
+    teamBotIds.push(teamBot);
+    const ref = `${serverId}/list_recent_mail`;
+    await database
+      .insert(pluginGrants)
+      .values({ kind: "mcp", ref, agentId: teamBot });
+    await teamBots.publish({ id: aliceId, role: "user" }, teamBot, {
+      audience: "team",
+      emails: [],
+      groups: [],
+    });
+
+    // Sans son accord, Bruno se voit demander de prêter SON compte : jamais celui d'Alice.
+    const asked = await settled(
+      teamBots.credentialActorFor(brunoId, teamBot)(ref),
+    );
+    expect(asked.error).toBeInstanceOf(PluginRefusedError);
+    expect((asked.error as Error).message).toStartWith(TEAM_BOT_CONSENT_MARKER);
+    expect(
+      await (await teamBots.unaskedOwnAccount(brunoId, teamBot))?.(ref),
+    ).toBe(false);
+
+    await teamBots.consent(
+      { id: brunoId, role: "user" },
+      teamBot,
+      serverId,
+      "allow_always",
+    );
+    expect(await teamBots.credentialActorFor(brunoId, teamBot)(ref)).toBe(
+      brunoId,
+    );
+    expect(
+      await (await teamBots.unaskedOwnAccount(brunoId, teamBot))?.(ref),
+    ).toBe(true);
+    // Alice, elle, passe par le sien, comme sur n'importe quel Bot à elle.
+    expect(await teamBots.credentialActorFor(aliceId, teamBot)(ref)).toBe(
+      aliceId,
+    );
+
+    // La fiche du connecteur dit la même chose à Bruno : c'est son compte.
+    const inspected = await store.inspectApp({
+      app: serverId,
+      agentId: teamBot,
+      userId: brunoId,
+      composioConfigured: false,
+    });
+    expect(inspected?.access.accountHolder).toBe("you");
+
+    // Et l'appel lit la boîte de Bruno.
+    const result = await store.callTool({
+      ref,
+      args: {},
+      botId: teamBot,
+      actorId: brunoId,
+      credentialActorId: await teamBots.credentialActorFor(
+        brunoId,
+        teamBot,
+      )(ref),
+    });
+    expect(result.text).toContain("Planning des congés");
+    expect(result.text).not.toContain("Budget 2027");
+  });
+});
+
+describe("l'invitation passe par la personne, à chaque fois", () => {
+  test("refusée tant que la personne n'a pas validé, envoyée après « Autoriser une fois »", async () => {
+    const continuation = inConversation("create_event", INVITATION);
+    const before = {
+      graph: fake.requests.length,
+      entra: fake.tokenRequests.length,
+    };
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    // Rien n'est parti : ni échange de jeton, ni requête Graph, ni événement.
+    expect(fake.tokenRequests.length).toBe(before.entra);
+    expect(fake.requests.length).toBe(before.graph);
+    expect(fake.createdEvents).toEqual([]);
+
+    const [request] = (await approvals.list(aliceId)).filter(
+      (row) => row.action.toolCallId === continuation.toolCallId,
+    );
+    if (!request) throw new Error("the invitation was not put to the person");
+    expect(request.action.policy).toMatchObject({
+      behaviour: "ask",
+      source: "safety",
+      kind: "sending",
+      closed: true,
+      reason: ALWAYS_ASK_REASON,
+    });
+
+    // Ni « Toujours autoriser » ni « Pour cette conversation » : la base les refuse.
+    for (const decision of ["allow_always", "allow_conversation"] as const) {
+      const refused = await settled(
+        service.decide(aliceId, request.id, decision),
+      );
+      expect(refused.error).toBeInstanceOf(ApprovalRefusedError);
+    }
+    expect(fake.createdEvents).toEqual([]);
+
+    expect(
+      (await service.decide(aliceId, request.id, "allow_once")).status,
+    ).toBe("approved");
+    await service.resume(aliceId, request.id, {
+      validate: (action) =>
+        service.validateReentry(action, () =>
+          callIn(aliceId, parseApprovalContinuation(action.continuation)),
+        ),
+      execute: (action) =>
+        callIn(aliceId, parseApprovalContinuation(action.continuation)),
+      continue: async () => undefined,
+    });
+    expect(fake.createdEvents).toHaveLength(1);
+    expect(fake.createdEvents[0]?.owner).toBe("alice");
+    expect(fake.createdEvents[0]?.body).toMatchObject({
+      subject: "Point budget",
+    });
+  });
+
+  test("l'invitation suivante est soumise de nouveau, même après une validation", async () => {
+    const { error } = await settled(
+      callIn(aliceId, inConversation("create_event", INVITATION)),
+    );
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    expect(fake.createdEvents).toHaveLength(1);
+  });
+
+  test("sans « Demander avant les modifications », le brouillon passe et l'invitation reste soumise", async () => {
+    await service.setPreferences(aliceId, { enabled: false });
+    const drafted = await callIn(
+      aliceId,
+      inConversation("create_draft", {
+        to: ["directrice@example.test"],
+        subject: "Point budget",
+        body: "Bonjour, je vous propose mardi 9 h.",
+      }),
+    );
+    expect(drafted.isError).toBe(false);
+    expect(fake.drafts.at(-1)?.owner).toBe("alice");
+
+    const { error } = await settled(
+      callIn(aliceId, inConversation("create_event", INVITATION)),
+    );
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    expect(fake.createdEvents).toHaveLength(1);
+  });
+});

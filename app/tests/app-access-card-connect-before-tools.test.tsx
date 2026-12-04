@@ -7,8 +7,6 @@ import {
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { ConnectPrompt } from "@openbot/shared/connect-prompt";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -44,16 +42,6 @@ import { settleReactWork } from "./settle-react-work";
  * the RFC 7591 shape its hosted server registers a client with, and nothing else of Notion's is
  * reached before the sign-in.
  */
-
-const SHIM = readFileSync(
-  join(import.meta.dir, "../../desktop/src-tauri/src/outside-links.js"),
-  "utf8",
-);
-
-type DesktopPage = Window & {
-  __openbotNavigate?: (to: string) => void;
-  __openbotOutsideLinks?: boolean;
-};
 
 const suite = randomUUID().slice(0, 8);
 const server = personalPluginRoutes({ suite, apps: ["notion"] });
@@ -106,14 +94,24 @@ function serving() {
   }) as unknown as typeof fetch;
 }
 
-/** The Desktop window: its shim installed, and every address it hands the browser recorded. */
-function inTheDesktop() {
+/**
+ * A browser: the tab the card claims on the press (`window.open("", "_blank")`, see
+ * `connect-in-new-tab.ts`), recording every address the card sends it to.
+ */
+function inABrowser() {
   const browser: string[] = [];
-  const page = window as DesktopPage;
-  page.__openbotOutsideLinks = false;
-  page.__openbotNavigate = (to) => browser.push(to);
-  // biome-ignore lint/security/noGlobalEval: the desktop window evaluates this shim in the page's global scope; the test must run it the same way.
-  globalThis.eval(SHIM);
+  const send = (to: string | URL) => {
+    const href = String(to);
+    if (href && href !== "about:blank") browser.push(href);
+  };
+  window.open = (() =>
+    ({
+      opener: null,
+      closed: false,
+      close() {},
+      focus() {},
+      location: { assign: send, replace: send },
+    }) as unknown as Window) as typeof window.open;
   return browser;
 }
 
@@ -165,9 +163,6 @@ afterEach(() => {
   queryClient.clear();
   globalThis.fetch = originalFetch;
   window.open = originalOpen;
-  const page = window as DesktopPage;
-  page.__openbotOutsideLinks = false;
-  page.__openbotNavigate = undefined;
 });
 afterAll(async () => {
   await settleReactWork();
@@ -183,7 +178,7 @@ test.each([
   "one press on Connect opens Notion's sign-in in the person's browser: %s",
   async (_, turnedOnAlready) => {
     if (turnedOnAlready) await server.addApp("notion");
-    const browser = inTheDesktop();
+    const browser = inABrowser();
     serving();
     const view = drawCard();
 

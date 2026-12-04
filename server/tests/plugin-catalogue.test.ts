@@ -135,7 +135,12 @@ describe("whose credential a server uses", () => {
       // person's authorization code and receives their refresh token at.
       expect(entry.auth.authorizationUrl.startsWith("https://")).toBe(true);
       expect(entry.auth.tokenUrl.startsWith("https://")).toBe(true);
-      expect(entry.auth.revokeUrl.startsWith("https://")).toBe(true);
+      // Absent seulement pour un fournisseur sans point de révocation (Microsoft Entra).
+      if (entry.auth.revokeUrl !== undefined) {
+        expect(entry.auth.revokeUrl.startsWith("https://")).toBe(true);
+      } else {
+        expect(entry.auth.directory).toBe("microsoft-entra");
+      }
       // No scopes means consent to nothing, which would fail at the vendor with a message that
       // does not name us — except for a vendor whose consent screen itself is the scoping
       // (Notion, with dynamic client registration), where a scope string would assert a control

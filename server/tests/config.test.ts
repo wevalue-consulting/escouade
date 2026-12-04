@@ -1140,32 +1140,29 @@ describe("accessibility", () => {
  * too, so a value that silently failed to mean "off" would leave Bots generating interfaces nothing
  * renders rather than merely leaving a capability on.
  */
+// Escouade : fermées par défaut, et ouvertes par `true` seul. Une faute de frappe laisse fermé.
 describe("generated interfaces", () => {
-  test("are on when nothing is set", () => {
-    expect(loadConfig(baseEnvironment).generativeUi).toBe(true);
+  test("are off when nothing is set", () => {
+    expect(loadConfig(baseEnvironment).generativeUi).toBe(false);
   });
 
-  test.each(["true", "1"])("stay on for OPENBOT_GENERATIVE_UI=%p", (value) => {
-    expect(
-      loadConfig({ ...baseEnvironment, OPENBOT_GENERATIVE_UI: value })
-        .generativeUi,
-    ).toBe(true);
-  });
-
-  test.each(["false", "0"])("are off for OPENBOT_GENERATIVE_UI=%p", (value) => {
-    expect(
-      loadConfig({ ...baseEnvironment, OPENBOT_GENERATIVE_UI: value })
-        .generativeUi,
-    ).toBe(false);
-  });
-
-  test.each(["no", "", "yes", "TRUE", "on"])(
-    "stay on for OPENBOT_GENERATIVE_UI=%p",
+  test.each(["true", " true "])(
+    "are on for OPENBOT_GENERATIVE_UI=%p",
     (value) => {
       expect(
         loadConfig({ ...baseEnvironment, OPENBOT_GENERATIVE_UI: value })
           .generativeUi,
       ).toBe(true);
+    },
+  );
+
+  test.each(["false", "0", "no", "", "off", "yes", "TRUE", "True", "on", "1"])(
+    "stay off for OPENBOT_GENERATIVE_UI=%p",
+    (value) => {
+      expect(
+        loadConfig({ ...baseEnvironment, OPENBOT_GENERATIVE_UI: value })
+          .generativeUi,
+      ).toBe(false);
     },
   );
 
@@ -1176,6 +1173,13 @@ describe("generated interfaces", () => {
       loadConfig({
         ...baseEnvironment,
         OPENBOT_GENERATIVE_UI_DISABLED: "false",
+      }).generativeUi,
+    ).toBe(false);
+    expect(
+      loadConfig({
+        ...baseEnvironment,
+        OPENBOT_GENERATIVE_UI: "true",
+        OPENBOT_GENERATIVE_UI_DISABLED: "true",
       }).generativeUi,
     ).toBe(true);
   });

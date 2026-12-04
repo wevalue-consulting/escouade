@@ -35,7 +35,12 @@ const NOW = 1_770_000_000_000;
 describe("the state that travels through the vendor", () => {
   test("carries who, which server, and the verifier, and reads back exactly", async () => {
     const sealed = await sealConnectState(
-      { userId: "user-1", serverId: "google-drive", verifier: "v-1" },
+      {
+        userId: "user-1",
+        serverId: "google-drive",
+        verifier: "v-1",
+        binding: "b-1",
+      },
       KEY,
       NOW,
     );
@@ -46,7 +51,24 @@ describe("the state that travels through the vendor", () => {
       // Absent on the way in, and a definite answer on the way out: a state written before this
       // field existed still reads as the destination every flow used to have.
       returnTo: "settings",
+      binding: "b-1",
     });
+  });
+
+  test("Escouade : un état sans lien au navigateur n'est pas lu", async () => {
+    for (const binding of ["", undefined]) {
+      const sealed = await sealConnectState(
+        {
+          userId: "user-1",
+          serverId: "google-drive",
+          verifier: "v-1",
+          binding: binding as string,
+        },
+        KEY,
+        NOW,
+      );
+      expect(await readConnectState(sealed, KEY, NOW)).toBeNull();
+    }
   });
 
   test("the screen to return to survives the round trip", async () => {
@@ -56,6 +78,7 @@ describe("the state that travels through the vendor", () => {
         serverId: "google-drive",
         verifier: "v-1",
         returnTo: "admin",
+        binding: "b-1",
       },
       KEY,
       NOW,
@@ -86,6 +109,7 @@ describe("the state that travels through the vendor", () => {
           serverId: "google-drive",
           verifier: "v-1",
           returnTo: hostile as "admin",
+          binding: "b-1",
         },
         KEY,
         NOW,
@@ -98,7 +122,12 @@ describe("the state that travels through the vendor", () => {
 
   test("is refused once a character of it changes", async () => {
     const sealed = await sealConnectState(
-      { userId: "user-1", serverId: "google-drive", verifier: "v-1" },
+      {
+        userId: "user-1",
+        serverId: "google-drive",
+        verifier: "v-1",
+        binding: "b-1",
+      },
       KEY,
       NOW,
     );
@@ -116,7 +145,12 @@ describe("the state that travels through the vendor", () => {
 
   test("is refused when sealed with a different key", async () => {
     const sealed = await sealConnectState(
-      { userId: "user-1", serverId: "google-drive", verifier: "v-1" },
+      {
+        userId: "user-1",
+        serverId: "google-drive",
+        verifier: "v-1",
+        binding: "b-1",
+      },
       "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
       NOW,
     );
@@ -127,7 +161,12 @@ describe("the state that travels through the vendor", () => {
     // The expiry rides INSIDE the sealed value, where nobody can move it — but it still has to be
     // checked on the way out, which is the half that encrypting does not do for you.
     const sealed = await sealConnectState(
-      { userId: "user-1", serverId: "google-drive", verifier: "v-1" },
+      {
+        userId: "user-1",
+        serverId: "google-drive",
+        verifier: "v-1",
+        binding: "b-1",
+      },
       KEY,
       NOW,
     );
@@ -169,7 +208,7 @@ describe("the state that travels through the vendor", () => {
   test("does not carry the PKCE verifier where a reader without the key can find it", async () => {
     const verifier = createVerifier();
     const state = await sealConnectState(
-      { userId: "user-1", serverId: "notion", verifier },
+      { userId: "user-1", serverId: "notion", verifier, binding: "b-1" },
       KEY,
       NOW,
     );
@@ -193,6 +232,7 @@ describe("the state that travels through the vendor", () => {
         userId: crypto.randomUUID(),
         serverId: "google-drive",
         verifier: createVerifier(),
+        binding: "b-1",
       },
       KEY,
       NOW,

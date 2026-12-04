@@ -272,8 +272,24 @@ const claudePlan = {
 };
 
 describe("every sign-in the Desktop offers has a model to pick", () => {
-  test("an OpenAI API key: OpenAI's own listing, on its current middle", async () => {
-    const { read } = await catalogueFor({ OPENAI_API_KEY: OPENAI_KEY });
+  /*
+   * Escouade : le Desktop n'écrit qu'OPENAI_API_KEY pour cette ligne (env.rs). Sans OPENAI_BASE_URL,
+   * rien n'est demandé à api.openai.com, donc il n'y a pas de liste et pas de sélecteur : seul le
+   * modèle configuré. L'adresse d'OpenAI écrite en toutes lettres rend la liste.
+   */
+  test("an OpenAI API key: Escouade lists nothing until OPENAI_BASE_URL is written", async () => {
+    const { read, asked } = await catalogueFor({ OPENAI_API_KEY: OPENAI_KEY });
+    expect(read.choosable).toBe(false);
+    expect(asked.map((call) => new URL(call.url).host)).not.toContain(
+      "api.openai.com",
+    );
+  });
+
+  test("an OpenAI API key with OpenAI's address written: OpenAI's own listing, on its current middle", async () => {
+    const { read } = await catalogueFor({
+      OPENAI_API_KEY: OPENAI_KEY,
+      OPENAI_BASE_URL: "https://api.openai.com/v1",
+    });
     expect(read.source).toBe("openai");
     expect(read.choosable).toBe(true);
     expect(read.default).toBe("gpt-6.1-terra");

@@ -7,6 +7,7 @@ const config: VoiceConfig = {
   model: "voice-model",
   apiKey: "voice-secret",
   voice: "marin",
+  baseUrl: "https://api.openai.com/v1",
 };
 const offer = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n";
 const input = {
@@ -52,6 +53,7 @@ describe("independent live voice configuration", () => {
         VOICE_PROVIDER: "openai-realtime",
         VOICE_MODEL: "voice-model",
         VOICE_API_KEY: "voice-secret",
+        VOICE_BASE_URL: "https://api.openai.com/v1/",
       }),
     ).toEqual(config);
     expect(
@@ -59,9 +61,70 @@ describe("independent live voice configuration", () => {
         VOICE_PROVIDER: "openai-realtime",
         VOICE_MODEL: "voice-model",
         VOICE_API_KEY: "voice-secret",
+        VOICE_BASE_URL: "https://api.openai.com/v1",
         VOICE_NAME: "cedar",
       })?.voice,
     ).toBe("cedar");
+  });
+});
+
+describe("Escouade : la voix en direct ne part que vers l'adresse écrite", () => {
+  const openai = {
+    VOICE_PROVIDER: "openai-realtime",
+    VOICE_MODEL: "voice-model",
+    VOICE_API_KEY: "voice-secret",
+  };
+
+  test("openai-realtime sans VOICE_BASE_URL refuse de démarrer", () => {
+    expect(() => voiceConfig(openai)).toThrow("VOICE_BASE_URL");
+    expect(() => voiceConfig({ ...openai, VOICE_BASE_URL: " " })).toThrow(
+      "VOICE_BASE_URL",
+    );
+    expect(() =>
+      voiceConfig({ ...openai, VOICE_BASE_URL: "api.openai.com/v1" }),
+    ).toThrow("VOICE_BASE_URL");
+  });
+
+  test("OPENAI_BASE_URL ne sert pas de repli : la clé de la voix n'y part pas", () => {
+    expect(() =>
+      voiceConfig({ ...openai, OPENAI_BASE_URL: "https://passerelle.test/v1" }),
+    ).toThrow("VOICE_BASE_URL");
+  });
+
+  test("l'appel part vers VOICE_BASE_URL, et nulle part ailleurs", async () => {
+    const asked: string[] = [];
+    const configured = voiceConfig({
+      ...openai,
+      VOICE_BASE_URL: "https://voix.ministere.test/v1",
+    });
+    if (!configured) throw new Error("Expected a voice configuration");
+    const provider = createVoiceProvider(configured, async (url) => {
+      asked.push(url);
+      return new Response(offer, {
+        headers: { "content-type": "application/sdp" },
+      });
+    });
+    await provider.connect(input);
+    expect(asked).toEqual(["https://voix.ministere.test/v1/realtime/calls"]);
+  });
+
+  test("une configuration sans adresse n'appelle rien", async () => {
+    let called = false;
+    const { baseUrl: _omitted, ...withoutBase } = config;
+    const provider = createVoiceProvider(withoutBase, async () => {
+      called = true;
+      return new Response(offer);
+    });
+    await expect(provider.connect(input)).rejects.toThrow(
+      "The voice service is not configured.",
+    );
+    expect(called).toBe(false);
+  });
+
+  test("VOICE_BASE_URL seule n'allume rien sans fournisseur", () => {
+    expect(() =>
+      voiceConfig({ VOICE_BASE_URL: "https://api.openai.com/v1" }),
+    ).toThrow("VOICE_PROVIDER");
   });
 });
 

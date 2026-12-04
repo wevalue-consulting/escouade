@@ -1,0 +1,1075 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { appsPage } from "../edition";
+import { asResult, isTextual, readOpening } from "./google-drive-rest";
+import type { McpCallResult, McpTool } from "./mcp";
+
+/**
+ * Microsoft 365 par Microsoft Graph : le serveur d'outils du connecteur, hébergé dans le processus.
+ *
+ * Même contrat que `google-drive-rest.ts` (`listTools`, `callTool`), choisi par l'entrée
+ * `microsoft-365` du catalogue. Chaque appel part avec le jeton d'accès de la personne qui demande,
+ * obtenu par le magasin à partir de SON jeton de rafraîchissement : Graph applique ses droits, et la
+ * boîte, l'agenda et les fichiers lus sont les siens.
+ *
+ * CE QUE CE MODULE NE FAIT PAS, ET C'EST VOULU :
+ * - aucun envoi : pas d'outil `send`, `reply`, `forward`, et aucune adresse Graph qui envoie
+ *   (`/send`, `/sendMail`, `/reply`, `/replyAll`, `/forward`). Un brouillon reste dans les
+ *   brouillons ; la personne l'envoie elle-même depuis Outlook. Le connecteur ne demande d'ailleurs
+ *   pas `Mail.Send`, si bien que Graph refuserait un envoi ;
+ * - aucune requête Graph libre : les chemins sont écrits ici, les identifiants venus du modèle sont
+ *   vérifiés puis encodés, et aucune adresse de page suivante ne vient du modèle ;
+ * - aucun accès à la boîte ou à l'agenda d'un autre : seulement `/me/...` ; les fichiers d'autres
+ *   espaces (SharePoint) par leur identifiant, et Graph n'ouvre que ceux que la personne peut lire ;
+ * - aucune modification ni suppression d'événement, aucune réponse à une invitation (accepter ou
+ *   refuser écrit à l'organisateur).
+ *
+ * L'invitation (`create_event`) part chez les invités dès sa création (« the server sends
+ * invitations to all attendees », non configurable) : elle est déclarée écriture, et l'entrée du
+ * catalogue la soumet à la validation de la personne à chaque fois (`alwaysAsk`).
+ *
+ * Les descriptions d'outils et les résultats sont écrits pour le modèle, en anglais comme ceux des
+ * autres connecteurs. Chaque résultat porte les identifiants touchés (`identifiers`), que le
+ * registre d'audit garde à la place du contenu.
+ */
+
+/** Assez long pour une recherche lente, assez court pour ne pas tenir un tour ouvert. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
+/** Combien de messages, d'événements ou de fichiers une liste rend. */
+const PAGE_SIZE = 25;
+
+/** Combien d'événements on lit pour calculer des disponibilités. */
+const BUSY_PAGE_SIZE = 100;
+
+/** Une fenêtre d'agenda plus longue n'est plus une question d'agenda. */
+const MAX_WINDOW_DAYS = 62;
+
+/** Destinataires ou invités au plus, par appel. */
+const MAX_PEOPLE = 50;
+
+/** Combien de créneaux on propose. */
+const MAX_SLOTS = 10;
+
+/** Pas entre deux créneaux candidats. */
+const SLOT_STEP_MS = 30 * 60_000;
+
+/** Combien d'identifiants une ligne d'audit garde par liste. */
+const MAX_AUDITED_IDS = 50;
+
+const TOOLS: readonly McpTool[] = Object.freeze([
+  {
+    name: "list_recent_mail",
+    description:
+      "List the most recent messages in the person's Outlook inbox, newest first, with sender, subject, date and id. Reads only.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "search_mail",
+    description:
+      "Search the person's Outlook mailbox (subject, body, sender). Returns matching messages with sender, subject, date and id. Reads only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description:
+            "Words to look for, for example a name, a subject or a phrase.",
+        },
+      },
+      required: ["query"],
+    },
+  },
+  {
+    name: "read_mail",
+    description:
+      "Read one message from the person's Outlook mailbox by its id: sender, recipients, date, body as text and the names of its attachments. Reads only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        messageId: { type: "string", description: "The message id." },
+      },
+      required: ["messageId"],
+    },
+  },
+  {
+    name: "create_draft",
+    description:
+      "Save a draft in the person's Outlook Drafts folder: a new message, or a reply to a message when replyToMessageId is given. It is NOT sent: the person reviews and sends it from Outlook. This connector cannot send mail.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        to: {
+          type: "array",
+          items: { type: "string" },
+          description: "Recipients' email addresses (new message only).",
+        },
+        cc: {
+          type: "array",
+          items: { type: "string" },
+          description: "Copy recipients' email addresses (new message only).",
+        },
+        subject: {
+          type: "string",
+          description: "The subject (new message only).",
+        },
+        body: { type: "string", description: "The text of the message." },
+        replyToMessageId: {
+          type: "string",
+          description:
+            "The id of the message to reply to. The draft then goes to its sender, with the original quoted.",
+        },
+      },
+      required: ["body"],
+    },
+  },
+  {
+    name: "list_events",
+    description:
+      "List the events in the person's Outlook calendar between two times (ISO 8601, at most 62 days apart). Times are returned in UTC. Reads only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        start: {
+          type: "string",
+          description:
+            "Start of the window, ISO 8601 with a time zone, e.g. 2026-12-07T08:00:00+01:00.",
+        },
+        end: { type: "string", description: "End of the window, ISO 8601." },
+      },
+      required: ["start", "end"],
+    },
+  },
+  {
+    name: "find_free_slots",
+    description:
+      "Propose time slots when the person, and any colleagues named, are all free, within a window you choose (keep it inside working hours). Uses the person's calendar and their colleagues' free/busy. Times in UTC. Reads only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        start: {
+          type: "string",
+          description: "Start of the window, ISO 8601.",
+        },
+        end: { type: "string", description: "End of the window, ISO 8601." },
+        durationMinutes: {
+          type: "number",
+          description: "How long the meeting lasts, in minutes.",
+        },
+        attendees: {
+          type: "array",
+          items: { type: "string" },
+          description: "Colleagues' email addresses whose free/busy to check.",
+        },
+      },
+      required: ["start", "end", "durationMinutes"],
+    },
+  },
+  {
+    name: "create_event",
+    description:
+      "Create an event in the person's Outlook calendar. If attendees are given, Outlook sends them the invitation as soon as the event is created, so the person is always asked to approve this first.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subject: { type: "string", description: "The event's title." },
+        start: {
+          type: "string",
+          description: "Start, ISO 8601 with a time zone.",
+        },
+        end: { type: "string", description: "End, ISO 8601 with a time zone." },
+        attendees: {
+          type: "array",
+          items: { type: "string" },
+          description: "Attendees' email addresses.",
+        },
+        body: { type: "string", description: "The invitation's text." },
+        location: { type: "string", description: "Where it takes place." },
+        teams: {
+          type: "boolean",
+          description: "Add a Microsoft Teams meeting link.",
+        },
+      },
+      required: ["subject", "start", "end"],
+    },
+  },
+  {
+    name: "search_files",
+    description:
+      "Search the OneDrive and SharePoint files the person can already open. Returns names, links, dates and the driveId and itemId that read_file takes. Reads only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description: "Words to look for in file names and contents.",
+        },
+      },
+      required: ["query"],
+    },
+  },
+  {
+    name: "read_file",
+    description:
+      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files only; for other formats, the name and link are returned. Reads only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        driveId: { type: "string", description: "The file's driveId." },
+        itemId: { type: "string", description: "The file's itemId." },
+      },
+      required: ["driveId", "itemId"],
+    },
+  },
+]);
+
+type Connection = { url: string; token?: string };
+
+/** La liste est ce fichier : nul besoin d'un jeton pour la connaître. */
+export const listNeedsCredential = false;
+
+/** Ce fichier est la liste : chaque démarrage remet la copie enregistrée à jour. */
+export const listIsThisCode = true;
+
+export async function listTools(_connection: Connection): Promise<McpTool[]> {
+  return TOOLS.map((tool) => ({ ...tool }));
+}
+
+/** Un résultat d'erreur, que le modèle lit. */
+const failure = (message: string): McpCallResult => ({
+  text: message,
+  isError: true,
+  truncated: false,
+});
+
+/**
+ * Un identifiant Graph (message, événement, lecteur, élément) venu du modèle, ou null.
+ *
+ * Les identifiants Graph sont du base64 « sûr pour les adresses » (`-`, `_`, `=`) ; ceux de
+ * SharePoint commencent par `b!`. Rien d'autre n'est admis : ni `/`, ni `.`, ni `%`, si bien qu'un
+ * identifiant ne peut ni changer de segment ni remonter le chemin (`../sendMail`). Encodé ensuite
+ * quand même.
+ */
+const GRAPH_ID = /^[A-Za-z0-9!_=-]{1,1024}$/;
+export function graphIdSegment(value: unknown): string | null {
+  if (typeof value !== "string" || !GRAPH_ID.test(value)) return null;
+  return encodeURIComponent(value);
+}
+
+/**
+ * Les hôtes où Graph renvoie le téléchargement d'un fichier : SharePoint et OneDrive professionnel,
+ * `<annuaire>.sharepoint.com` et `<annuaire>-my.sharepoint.com`. L'adresse pré-signée est suivie sans
+ * le jeton ; même ainsi, une adresse hors de cette liste est refusée, pour que le serveur n'aille
+ * jamais chercher un fichier ailleurs que là où le guide RSSI dit qu'il va.
+ */
+const DOWNLOAD_HOST_SUFFIX = ".sharepoint.com";
+
+/**
+ * L'adresse de téléchargement est-elle chez SharePoint ?
+ *
+ * Le nom d'hôte, en minuscules et sans point final, doit finir par `.sharepoint.com` après au moins
+ * un label. Seul autre hôte admis : celui de Graph lui-même (`graph.microsoft.com`), où le faux Graph
+ * des tests sert ses téléchargements.
+ */
+export function downloadHostAllowed(target: URL, graphUrl: string): boolean {
+  const host = target.hostname.toLowerCase().replace(/\.$/, "");
+  if (
+    host.endsWith(DOWNLOAD_HOST_SUFFIX) &&
+    host.length > DOWNLOAD_HOST_SUFFIX.length
+  ) {
+    return true;
+  }
+  return host === new URL(graphUrl).hostname.toLowerCase();
+}
+
+/** Une adresse électronique, au sens large : un `@` entre deux mots sans espace. */
+const ADDRESS = /^[^\s@<>"(),;:]+@[^\s@<>"(),;:]+\.[^\s@<>"(),;:]+$/;
+
+/** Une liste d'adresses, ou l'erreur à rendre au modèle. */
+function addresses(
+  value: unknown,
+  field: string,
+): { ok: true; list: string[] } | { ok: false; message: string } {
+  if (value === undefined || value === null) return { ok: true, list: [] };
+  const raw = typeof value === "string" ? [value] : value;
+  if (!Array.isArray(raw)) {
+    return {
+      ok: false,
+      message: `${field} must be a list of email addresses.`,
+    };
+  }
+  const list = raw.map((entry) =>
+    typeof entry === "string" ? entry.trim() : "",
+  );
+  const wrong = list.find((entry) => !ADDRESS.test(entry));
+  if (wrong !== undefined) {
+    return {
+      ok: false,
+      message: `${field} holds something that is not an email address${wrong ? `: ${wrong}` : ""}.`,
+    };
+  }
+  if (list.length > MAX_PEOPLE) {
+    return {
+      ok: false,
+      message: `${field} names more than ${MAX_PEOPLE} people.`,
+    };
+  }
+  return { ok: true, list };
+}
+
+/** Un instant ISO 8601 venu du modèle, ou null. Sans fuseau, il est lu en UTC. */
+function instant(value: unknown): Date | null {
+  if (typeof value !== "string" || value.trim() === "") return null;
+  const text = value.trim();
+  const withZone = /([zZ]|[+-]\d{2}:?\d{2})$/.test(text) ? text : `${text}Z`;
+  const date = new Date(withZone);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** Une fenêtre de temps valide, ou l'erreur à rendre au modèle. */
+function timeWindow(
+  args: Record<string, unknown>,
+): { ok: true; start: Date; end: Date } | { ok: false; message: string } {
+  const start = instant(args.start);
+  const end = instant(args.end);
+  if (!start || !end) {
+    return { ok: false, message: "start and end must be ISO 8601 date-times." };
+  }
+  if (end.getTime() <= start.getTime()) {
+    return { ok: false, message: "end must be after start." };
+  }
+  if (end.getTime() - start.getTime() > MAX_WINDOW_DAYS * 86_400_000) {
+    return {
+      ok: false,
+      message: `The window is longer than ${MAX_WINDOW_DAYS} days. Ask for a shorter one.`,
+    };
+  }
+  return { ok: true, start, end };
+}
+
+/** Une date pour Graph : sans fuseau ni millisecondes, accompagnée de `timeZone: "UTC"`. */
+const graphDateTime = (date: Date) => ({
+  dateTime: date.toISOString().slice(0, 19),
+  timeZone: "UTC",
+});
+
+/** Une date renvoyée par Graph en UTC (sans `Z`), relue comme un instant. */
+function fromGraph(value: { dateTime?: string } | undefined): Date | null {
+  return value?.dateTime ? instant(value.dateTime) : null;
+}
+
+/** Un texte non vide, ou null. */
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+
+/**
+ * Une requête à Graph, avec le jeton de la personne, sur un chemin écrit dans ce fichier.
+ *
+ * Les redirections ne sont pas suivies : une réponse 3xx est rendue telle quelle à l'appelant, pour
+ * que le jeton ne parte jamais vers une autre adresse que Graph.
+ */
+async function graph(
+  connection: Connection,
+  method: "GET" | "POST",
+  path: string,
+  options: {
+    query?: Record<string, string>;
+    body?: unknown;
+    prefer?: string;
+  } = {},
+): Promise<{ ok: true; response: Response } | { ok: false; message: string }> {
+  if (!connection.token) {
+    return { ok: false, message: "No credential was available for this call." };
+  }
+  const url = new URL(`${connection.url.replace(/\/+$/, "")}${path}`);
+  for (const [key, value] of Object.entries(options.query ?? {})) {
+    url.searchParams.set(key, value);
+  }
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${connection.token}`,
+    accept: "application/json",
+  };
+  if (options.body !== undefined) headers["content-type"] = "application/json";
+  if (options.prefer) headers.prefer = options.prefer;
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method,
+      headers,
+      ...(options.body !== undefined
+        ? { body: JSON.stringify(options.body) }
+        : {}),
+      redirect: "manual",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      message:
+        error instanceof Error && error.name === "TimeoutError"
+          ? "Microsoft 365 did not answer in time."
+          : `Microsoft 365 could not be reached: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+  if (response.status >= 300 && response.status < 400) {
+    return { ok: true, response };
+  }
+  if (!response.ok) {
+    // La phrase de Microsoft, gardée : pour un 403 c'est elle qui nomme la permission qui manque.
+    const body = (await response.json().catch(() => null)) as {
+      error?: { code?: unknown; message?: unknown };
+    } | null;
+    const detail =
+      typeof body?.error?.message === "string"
+        ? body.error.message.slice(0, 300)
+        : "";
+    return {
+      ok: false,
+      message: detail
+        ? `Microsoft 365 refused this request (${response.status}): ${detail}`
+        : `Microsoft 365 refused this request (${response.status}).`,
+    };
+  }
+  return { ok: true, response };
+}
+
+/** Le JSON d'une réponse réussie, ou null quand ce n'en est pas. */
+async function json<T>(response: Response): Promise<T | null> {
+  return (await response.json().catch(() => null)) as T | null;
+}
+
+type Recipient = { emailAddress?: { name?: string; address?: string } };
+type Message = {
+  id?: string;
+  subject?: string;
+  from?: Recipient;
+  toRecipients?: Recipient[];
+  ccRecipients?: Recipient[];
+  receivedDateTime?: string;
+  isRead?: boolean;
+  hasAttachments?: boolean;
+  bodyPreview?: string;
+  body?: { contentType?: string; content?: string };
+  webLink?: string;
+  parentFolderId?: string;
+};
+type Event = {
+  id?: string;
+  subject?: string;
+  start?: { dateTime?: string };
+  end?: { dateTime?: string };
+  location?: { displayName?: string };
+  organizer?: Recipient;
+  attendees?: (Recipient & { status?: { response?: string } })[];
+  showAs?: string;
+  isCancelled?: boolean;
+  webLink?: string;
+};
+
+const who = (recipient: Recipient | undefined) => {
+  const name = recipient?.emailAddress?.name;
+  const address = recipient?.emailAddress?.address;
+  if (name && address && name !== address) return `${name} <${address}>`;
+  return address ?? name ?? "(unknown)";
+};
+
+/** Le texte d'un lien markdown, sans crochets qui le refermeraient trop tôt. */
+const linkText = (value: string) =>
+  value.replace(/\[/g, "\\[").replace(/\]/g, "\\]");
+
+function messageLine(message: Message): string {
+  const subject = message.subject?.trim() || "(no subject)";
+  const parts = [
+    message.webLink ? `[${linkText(subject)}](${message.webLink})` : subject,
+    `from ${who(message.from)}`,
+  ];
+  if (message.receivedDateTime) parts.push(message.receivedDateTime);
+  if (message.isRead === false) parts.push("unread");
+  if (message.hasAttachments) parts.push("attachments");
+  if (message.id) parts.push(`id: ${message.id}`);
+  const preview = message.bodyPreview?.replace(/\s+/g, " ").trim();
+  return `- ${parts.join(" · ")}${preview ? `\n  ${preview.slice(0, 200)}` : ""}`;
+}
+
+function eventLine(event: Event): string {
+  const subject = event.subject?.trim() || "(no title)";
+  const parts = [
+    event.webLink ? `[${linkText(subject)}](${event.webLink})` : subject,
+    `${event.start?.dateTime ?? "?"}Z → ${event.end?.dateTime ?? "?"}Z`,
+  ];
+  if (event.location?.displayName)
+    parts.push(`at ${event.location.displayName}`);
+  if (event.organizer) parts.push(`organizer ${who(event.organizer)}`);
+  if (event.showAs) parts.push(`shown as ${event.showAs}`);
+  if (event.isCancelled) parts.push("cancelled");
+  const attendees = (event.attendees ?? []).map(who);
+  if (attendees.length > 0) parts.push(`attendees: ${attendees.join(", ")}`);
+  if (event.id) parts.push(`id: ${event.id}`);
+  return `- ${parts.join(" · ")}`;
+}
+
+/** Les identifiants gardés par l'audit : bornés, jamais vides. */
+const capped = (ids: (string | undefined)[]) =>
+  ids
+    .filter((id): id is string => typeof id === "string" && id !== "")
+    .slice(0, MAX_AUDITED_IDS);
+
+const MESSAGE_FIELDS =
+  "id,subject,from,receivedDateTime,isRead,hasAttachments,bodyPreview,webLink,parentFolderId";
+
+async function listMessages(
+  connection: Connection,
+  path: string,
+  query: Record<string, string>,
+): Promise<McpCallResult> {
+  const result = await graph(connection, "GET", path, {
+    query: { $top: String(PAGE_SIZE), $select: MESSAGE_FIELDS, ...query },
+  });
+  if (!result.ok) return failure(result.message);
+  const body = await json<{ value?: Message[] }>(result.response);
+  const messages = body?.value ?? [];
+  return {
+    ...asResult(messages.map(messageLine).join("\n")),
+    identifiers: { messageIds: capped(messages.map((message) => message.id)) },
+  };
+}
+
+/** Les événements d'une fenêtre, en UTC. */
+async function eventsBetween(
+  connection: Connection,
+  start: Date,
+  end: Date,
+  top: number,
+): Promise<
+  { ok: true; events: Event[]; more: boolean } | { ok: false; message: string }
+> {
+  const result = await graph(connection, "GET", "/me/calendarView", {
+    query: {
+      startDateTime: start.toISOString(),
+      endDateTime: end.toISOString(),
+      $top: String(top),
+      $orderby: "start/dateTime",
+      $select:
+        "id,subject,start,end,location,organizer,attendees,showAs,isCancelled,webLink",
+    },
+    prefer: 'outlook.timezone="UTC"',
+  });
+  if (!result.ok) return result;
+  const body = await json<{ value?: Event[]; "@odata.nextLink"?: string }>(
+    result.response,
+  );
+  return {
+    ok: true,
+    events: body?.value ?? [],
+    more: typeof body?.["@odata.nextLink"] === "string",
+  };
+}
+
+type Interval = [number, number];
+
+/** Les créneaux libres pour tous dans la fenêtre, au plus {@link MAX_SLOTS}. */
+export function freeSlots(
+  start: Date,
+  end: Date,
+  durationMs: number,
+  busy: readonly Interval[],
+): Interval[] {
+  const slots: Interval[] = [];
+  let at = Math.ceil(start.getTime() / SLOT_STEP_MS) * SLOT_STEP_MS;
+  while (at + durationMs <= end.getTime() && slots.length < MAX_SLOTS) {
+    const until = at + durationMs;
+    const clash = busy.some(([from, to]) => from < until && to > at);
+    if (clash) {
+      at += SLOT_STEP_MS;
+      continue;
+    }
+    slots.push([at, until]);
+    // Le créneau suivant commence après celui-ci, pour proposer des choix distincts.
+    at = Math.ceil(until / SLOT_STEP_MS) * SLOT_STEP_MS;
+  }
+  return slots;
+}
+
+type DriveHit = {
+  resource?: {
+    id?: string;
+    name?: string;
+    webUrl?: string;
+    lastModifiedDateTime?: string;
+    size?: number;
+    file?: { mimeType?: string };
+    parentReference?: { driveId?: string };
+  };
+  summary?: string;
+};
+
+export async function callTool(
+  connection: Connection,
+  toolName: string,
+  args: Record<string, unknown>,
+): Promise<McpCallResult> {
+  if (toolName === "list_recent_mail") {
+    return await listMessages(connection, "/me/mailFolders/inbox/messages", {
+      $orderby: "receivedDateTime desc",
+    });
+  }
+
+  if (toolName === "search_mail") {
+    const query = text(args.query);
+    if (!query) return failure("A search needs something to search for.");
+    // Entre guillemets pour Graph ; un guillemet dans la recherche fermerait la phrase.
+    const phrase = query.replace(/["\\]/g, " ").trim();
+    if (!phrase) return failure("A search needs something to search for.");
+    return await listMessages(connection, "/me/messages", {
+      $search: `"${phrase}"`,
+    });
+  }
+
+  if (toolName === "read_mail") {
+    const id = graphIdSegment(args.messageId);
+    if (!id)
+      return failure(
+        "read_mail needs the message id that a list or a search returned.",
+      );
+    const result = await graph(connection, "GET", `/me/messages/${id}`, {
+      query: {
+        $select:
+          "id,subject,from,toRecipients,ccRecipients,receivedDateTime,body,hasAttachments,webLink,parentFolderId",
+      },
+      // Le corps en texte, pas en HTML : moins de jetons, et pas de balises à interpréter.
+      prefer: 'outlook.body-content-type="text"',
+    });
+    if (!result.ok) return failure(result.message);
+    const message = await json<Message>(result.response);
+    if (!message)
+      return failure(
+        "Microsoft 365 answered with something other than a message.",
+      );
+
+    let attachments: string[] = [];
+    if (message.hasAttachments) {
+      const listed = await graph(
+        connection,
+        "GET",
+        `/me/messages/${id}/attachments`,
+        {
+          query: { $select: "name,contentType,size" },
+        },
+      );
+      if (listed.ok) {
+        const body = await json<{
+          value?: { name?: string; contentType?: string; size?: number }[];
+        }>(listed.response);
+        attachments = (body?.value ?? []).map(
+          (attachment) =>
+            `${attachment.name ?? "(unnamed)"}${attachment.contentType ? ` (${attachment.contentType}` : ""}${attachment.size ? `, ${attachment.size} bytes)` : attachment.contentType ? ")" : ""}`,
+        );
+      }
+    }
+
+    const subject = message.subject?.trim() || "(no subject)";
+    const lines = [
+      message.webLink ? `[${linkText(subject)}](${message.webLink})` : subject,
+      `from: ${who(message.from)}`,
+      `to: ${(message.toRecipients ?? []).map(who).join(", ") || "(nobody)"}`,
+    ];
+    if ((message.ccRecipients ?? []).length > 0) {
+      lines.push(`cc: ${(message.ccRecipients ?? []).map(who).join(", ")}`);
+    }
+    if (message.receivedDateTime)
+      lines.push(`received: ${message.receivedDateTime}`);
+    if (attachments.length > 0)
+      lines.push(`attachments: ${attachments.join("; ")}`);
+    lines.push(
+      `id: ${message.id ?? args.messageId}`,
+      "",
+      message.body?.content ?? "",
+    );
+    return {
+      ...asResult(lines.join("\n")),
+      identifiers: {
+        messageId: message.id ?? String(args.messageId),
+        ...(message.parentFolderId ? { folderId: message.parentFolderId } : {}),
+      },
+    };
+  }
+
+  if (toolName === "create_draft") {
+    const body = typeof args.body === "string" ? args.body : null;
+    if (body === null) return failure("A draft needs a body.");
+
+    if (args.replyToMessageId !== undefined && args.replyToMessageId !== null) {
+      const id = graphIdSegment(args.replyToMessageId);
+      if (!id)
+        return failure(
+          "replyToMessageId must be the id of a message from this mailbox.",
+        );
+      // `createReply` enregistre un brouillon de réponse ; `reply` l'enverrait, et n'est jamais appelé.
+      const result = await graph(
+        connection,
+        "POST",
+        `/me/messages/${id}/createReply`,
+        {
+          body: { comment: body },
+        },
+      );
+      if (!result.ok) return failure(result.message);
+      const draft = await json<Message>(result.response);
+      return {
+        text: `Reply draft saved in Drafts${draft?.webLink ? `: ${draft.webLink}` : ""}${draft?.id ? ` (id: ${draft.id})` : ""}. It has not been sent: the person reviews and sends it from Outlook.`,
+        isError: false,
+        truncated: false,
+        identifiers: {
+          draftId: draft?.id ?? "",
+          inReplyTo: String(args.replyToMessageId),
+          recipients: capped(
+            (draft?.toRecipients ?? []).map((r) => r.emailAddress?.address),
+          ),
+        },
+      };
+    }
+
+    const to = addresses(args.to, "to");
+    if (!to.ok) return failure(to.message);
+    const cc = addresses(args.cc, "cc");
+    if (!cc.ok) return failure(cc.message);
+    const subject = typeof args.subject === "string" ? args.subject : "";
+    const recipient = (address: string) => ({ emailAddress: { address } });
+    const result = await graph(connection, "POST", "/me/messages", {
+      body: {
+        subject,
+        body: { contentType: "Text", content: body },
+        toRecipients: to.list.map(recipient),
+        ccRecipients: cc.list.map(recipient),
+      },
+    });
+    if (!result.ok) return failure(result.message);
+    const draft = await json<Message>(result.response);
+    return {
+      text: `Draft saved in Drafts${draft?.webLink ? `: ${draft.webLink}` : ""}${draft?.id ? ` (id: ${draft.id})` : ""}. It has not been sent: the person reviews and sends it from Outlook.`,
+      isError: false,
+      truncated: false,
+      identifiers: {
+        draftId: draft?.id ?? "",
+        recipients: capped([...to.list, ...cc.list]),
+      },
+    };
+  }
+
+  if (toolName === "list_events") {
+    const span = timeWindow(args);
+    if (!span.ok) return failure(span.message);
+    const listed = await eventsBetween(
+      connection,
+      span.start,
+      span.end,
+      PAGE_SIZE * 2,
+    );
+    if (!listed.ok) return failure(listed.message);
+    const lines = listed.events.map(eventLine);
+    if (listed.more)
+      lines.push("[more events exist in this window: ask for a shorter one]");
+    return {
+      ...asResult(lines.join("\n")),
+      identifiers: { eventIds: capped(listed.events.map((event) => event.id)) },
+    };
+  }
+
+  if (toolName === "find_free_slots") {
+    const span = timeWindow(args);
+    if (!span.ok) return failure(span.message);
+    const minutes =
+      typeof args.durationMinutes === "number"
+        ? args.durationMinutes
+        : Number.NaN;
+    if (!Number.isFinite(minutes) || minutes < 5 || minutes > 8 * 60) {
+      return failure(
+        "durationMinutes must be a number of minutes between 5 and 480.",
+      );
+    }
+    const people = addresses(args.attendees, "attendees");
+    if (!people.ok) return failure(people.message);
+
+    const own = await eventsBetween(
+      connection,
+      span.start,
+      span.end,
+      BUSY_PAGE_SIZE,
+    );
+    if (!own.ok) return failure(own.message);
+    const busy: Interval[] = [];
+    for (const event of own.events) {
+      if (event.isCancelled || event.showAs === "free") continue;
+      const from = fromGraph(event.start);
+      const to = fromGraph(event.end);
+      if (from && to) busy.push([from.getTime(), to.getTime()]);
+    }
+
+    const unknown: string[] = [];
+    if (people.list.length > 0) {
+      const schedule = await graph(
+        connection,
+        "POST",
+        "/me/calendar/getSchedule",
+        {
+          body: {
+            schedules: people.list,
+            startTime: graphDateTime(span.start),
+            endTime: graphDateTime(span.end),
+            availabilityViewInterval: 30,
+          },
+          prefer: 'outlook.timezone="UTC"',
+        },
+      );
+      if (!schedule.ok) return failure(schedule.message);
+      const body = await json<{
+        value?: {
+          scheduleId?: string;
+          error?: unknown;
+          scheduleItems?: {
+            status?: string;
+            start?: { dateTime?: string };
+            end?: { dateTime?: string };
+          }[];
+        }[];
+      }>(schedule.response);
+      for (const person of body?.value ?? []) {
+        if (person.error) {
+          unknown.push(person.scheduleId ?? "(someone)");
+          continue;
+        }
+        for (const item of person.scheduleItems ?? []) {
+          if (item.status === "free") continue;
+          const from = fromGraph(item.start);
+          const to = fromGraph(item.end);
+          if (from && to) busy.push([from.getTime(), to.getTime()]);
+        }
+      }
+    }
+
+    const slots = freeSlots(span.start, span.end, minutes * 60_000, busy);
+    const lines = slots.map(
+      ([from, to]) =>
+        `- ${new Date(from).toISOString()} → ${new Date(to).toISOString()}`,
+    );
+    if (slots.length === 0)
+      lines.push("No slot in this window suits everybody.");
+    if (own.more)
+      lines.push(
+        "[the person's calendar has more events than were read: check the slots before proposing them]",
+      );
+    if (unknown.length > 0)
+      lines.push(`Free/busy unknown for: ${unknown.join(", ")}.`);
+    return {
+      text: lines.join("\n"),
+      isError: false,
+      truncated: false,
+      identifiers: { attendees: capped(people.list) },
+    };
+  }
+
+  if (toolName === "create_event") {
+    const subject = text(args.subject);
+    if (!subject) return failure("An event needs a subject.");
+    const span = timeWindow(args);
+    if (!span.ok) return failure(span.message);
+    const people = addresses(args.attendees, "attendees");
+    if (!people.ok) return failure(people.message);
+    const teams = args.teams === true;
+    const result = await graph(connection, "POST", "/me/events", {
+      body: {
+        subject,
+        start: graphDateTime(span.start),
+        end: graphDateTime(span.end),
+        ...(typeof args.body === "string"
+          ? { body: { contentType: "Text", content: args.body } }
+          : {}),
+        ...(text(args.location)
+          ? { location: { displayName: args.location } }
+          : {}),
+        attendees: people.list.map((address) => ({
+          emailAddress: { address },
+          type: "required",
+        })),
+        ...(teams
+          ? { isOnlineMeeting: true, onlineMeetingProvider: "teamsForBusiness" }
+          : {}),
+      },
+    });
+    if (!result.ok) return failure(result.message);
+    const event = await json<Event>(result.response);
+    return {
+      text: `Event created${event?.webLink ? `: ${event.webLink}` : ""}${event?.id ? ` (id: ${event.id})` : ""}.${people.list.length > 0 ? ` Outlook sent the invitation to ${people.list.length} ${people.list.length === 1 ? "person" : "people"}.` : ""}`,
+      isError: false,
+      truncated: false,
+      identifiers: { eventId: event?.id ?? "", attendees: capped(people.list) },
+    };
+  }
+
+  if (toolName === "search_files") {
+    const query = text(args.query);
+    if (!query) return failure("A search needs something to search for.");
+    const result = await graph(connection, "POST", "/search/query", {
+      body: {
+        requests: [
+          {
+            entityTypes: ["driveItem"],
+            query: { queryString: query.slice(0, 500) },
+            from: 0,
+            size: PAGE_SIZE,
+          },
+        ],
+      },
+    });
+    if (!result.ok) return failure(result.message);
+    const body = await json<{
+      value?: { hitsContainers?: { hits?: DriveHit[] }[] }[];
+    }>(result.response);
+    const hits = (body?.value ?? []).flatMap((answer) =>
+      (answer.hitsContainers ?? []).flatMap(
+        (container) => container.hits ?? [],
+      ),
+    );
+    const lines = hits.map(({ resource }) => {
+      const name = resource?.name ?? "(untitled)";
+      const parts = [
+        resource?.webUrl ? `[${linkText(name)}](${resource.webUrl})` : name,
+      ];
+      if (resource?.file?.mimeType) parts.push(resource.file.mimeType);
+      if (resource?.lastModifiedDateTime)
+        parts.push(`modified ${resource.lastModifiedDateTime}`);
+      if (resource?.parentReference?.driveId)
+        parts.push(`driveId: ${resource.parentReference.driveId}`);
+      if (resource?.id) parts.push(`itemId: ${resource.id}`);
+      return `- ${parts.join(" · ")}`;
+    });
+    return {
+      ...asResult(lines.join("\n")),
+      identifiers: {
+        files: capped(
+          hits.map(({ resource }) =>
+            resource?.id
+              ? `${resource.parentReference?.driveId ?? "?"}/${resource.id}`
+              : undefined,
+          ),
+        ),
+      },
+    };
+  }
+
+  if (toolName === "read_file") {
+    const drive = graphIdSegment(args.driveId);
+    const item = graphIdSegment(args.itemId);
+    if (!drive || !item) {
+      return failure(
+        "read_file needs the driveId and itemId that search_files returned.",
+      );
+    }
+    const identifiers = {
+      file: `${String(args.driveId)}/${String(args.itemId)}`,
+    };
+    const metadata = await graph(
+      connection,
+      "GET",
+      `/drives/${drive}/items/${item}`,
+      {
+        query: { $select: "id,name,file,size,webUrl" },
+      },
+    );
+    if (!metadata.ok) return { ...failure(metadata.message), identifiers };
+    const file = await json<{
+      name?: string;
+      webUrl?: string;
+      file?: { mimeType?: string };
+    }>(metadata.response);
+    const name = file?.name ?? String(args.itemId);
+    if (!file?.file) {
+      return {
+        ...failure(
+          `${name} is a folder or not a file, so it has no text to read.`,
+        ),
+        identifiers,
+      };
+    }
+    if (!isTextual(file.file.mimeType)) {
+      return {
+        ...failure(
+          `${name} is a ${file.file.mimeType ?? "binary"} file, which this connector cannot read as text.${file.webUrl ? ` Its link: ${file.webUrl}` : ""}`,
+        ),
+        identifiers,
+      };
+    }
+
+    const content = await graph(
+      connection,
+      "GET",
+      `/drives/${drive}/items/${item}/content`,
+    );
+    if (!content.ok) return { ...failure(content.message), identifiers };
+    let response = content.response;
+    if (response.status >= 300 && response.status < 400) {
+      /*
+       * Graph renvoie vers une adresse de téléchargement pré-signée (SharePoint). Suivie ici, SANS
+       * le jeton : elle n'en a pas besoin, et il ne doit aller nulle part ailleurs que chez Graph.
+       * Et seulement chez SharePoint (`downloadHostAllowed`).
+       */
+      const location = response.headers.get("location");
+      if (!location || !URL.canParse(location, connection.url)) {
+        return {
+          ...failure(
+            "Microsoft 365 gave no address to download this file from.",
+          ),
+          identifiers,
+        };
+      }
+      const target = new URL(location, connection.url);
+      // En https, ou dans le protocole de Graph lui-même (le faux Graph des tests parle http).
+      if (
+        target.protocol !== "https:" &&
+        target.protocol !== new URL(connection.url).protocol
+      ) {
+        return {
+          ...failure(
+            "Microsoft 365 gave a download address that is not https.",
+          ),
+          identifiers,
+        };
+      }
+      if (!downloadHostAllowed(target, connection.url)) {
+        return {
+          ...failure(
+            "Microsoft 365 gave a download address outside SharePoint, so the file was not downloaded.",
+          ),
+          identifiers,
+        };
+      }
+      try {
+        response = await fetch(target, {
+          redirect: "manual",
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+      } catch (error) {
+        return {
+          ...failure(
+            `The file could not be downloaded: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+          identifiers,
+        };
+      }
+      if (!response.ok) {
+        return {
+          ...failure(`The file could not be downloaded (${response.status}).`),
+          identifiers,
+        };
+      }
+    }
+    const { text: body, cut } = await readOpening(response);
+    return { ...asResult(`${name}\n\n${body}`, cut), identifiers };
+  }
+
+  return failure(
+    `${toolName} is not a tool this connector implements. The stored tool list is out of date; refresh it on the ${appsPage()} page.`,
+  );
+}

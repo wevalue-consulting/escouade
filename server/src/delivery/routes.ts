@@ -446,11 +446,18 @@ export function configuredDeliveryProviders(
     "TWILIO_VERIFY_SERVICE_SID",
     "TWILIO_FROM_NUMBER",
   ]);
-  const pushProjectId = env.EXPO_PROJECT_ID?.trim();
-  if (pushProjectId && !z.uuid().safeParse(pushProjectId).success)
+  const nativeProjectId = env.EXPO_PROJECT_ID?.trim();
+  if (nativeProjectId && !z.uuid().safeParse(nativeProjectId).success)
     throw new Error(
       "EXPO_PROJECT_ID must be the native app's EAS project UUID.",
     );
+  /*
+   * Escouade : les notifications passent par Expo (exp.host, États-Unis). EXPO_PROJECT_ID ne suffit
+   * plus : l'exploitant les autorise en toutes lettres avec OPENBOT_EXPO_PUSH=true. Sans elle, aucun
+   * transport, et aucun appareil ne s'inscrit pour en recevoir.
+   */
+  const pushProjectId =
+    env.OPENBOT_EXPO_PUSH?.trim() === "true" ? nativeProjectId : undefined;
   return {
     // Slack and Teams share the OpenTag pairing: inbound turns, cards and proactive delivery.
     slack: opentag,

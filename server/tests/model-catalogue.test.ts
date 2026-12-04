@@ -196,6 +196,11 @@ describe("where the listing is read from", () => {
 const FIXTURES = `${import.meta.dir}/fixtures/model-listings/`;
 const fixture = (name: string) => Bun.file(FIXTURES + name).json();
 const MODELS_DEV = "https://models.dev/api.json";
+/**
+ * OpenAI en direct, écrit en toutes lettres. Escouade ne demande rien à api.openai.com tant que
+ * `OPENAI_BASE_URL` ne le nomme pas : ces tests décrivent un déploiement qui l'a fait.
+ */
+const OPENAI_DIRECT = { OPENAI_BASE_URL: "https://api.openai.com/v1" };
 
 /**
  * The web as the catalogue sees it: each URL answers what its owner answers, and every request is
@@ -236,7 +241,7 @@ describe("the default and the thinking levels, from the providers' own data", ()
       // The configured model is stale on purpose: the middle replaces it.
       model: { provider: "openai", defaultModel: "gpt-5.5" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
     });
     const read = await catalogue.read();
@@ -566,7 +571,7 @@ describe("the default and the thinking levels, from the providers' own data", ()
     const catalogue = createModelCatalogue({
       model: { provider: "openai", defaultModel: "gpt-5.5" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
     });
     const read = await catalogue.read();
@@ -591,7 +596,7 @@ describe("the default and the thinking levels, from the providers' own data", ()
     const catalogue = createModelCatalogue({
       model: { provider: "openai", defaultModel: "gpt-6.1-terra" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
       log: () => undefined,
     });
@@ -637,7 +642,7 @@ describe("whose model is the default", () => {
     return createModelCatalogue({
       model: { provider: "openai", ...model },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
     });
   }
@@ -704,7 +709,7 @@ describe("a run's model and effort", () => {
     return createModelCatalogue({
       model: { provider: "openai", defaultModel: "gpt-5.5" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
     });
   }
@@ -791,7 +796,7 @@ describe("keeping the list current without a release", () => {
     const catalogue = createModelCatalogue({
       model: { provider: "openai", defaultModel: "gpt-5.5" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: site.fetcher,
       now: () => clock,
       log: () => undefined,
@@ -968,7 +973,7 @@ describe("the catalogue a deployment offers", () => {
     const catalogue = createModelCatalogue({
       model: { provider: "openai", defaultModel: "gpt-5.5" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
       capabilitiesUrl: null,
     });
@@ -994,7 +999,7 @@ describe("the catalogue a deployment offers", () => {
     const catalogue = createModelCatalogue({
       model: { provider: "openai", defaultModel: "gpt-5.5" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
       capabilitiesUrl: null,
     });
@@ -1009,7 +1014,7 @@ describe("the catalogue a deployment offers", () => {
     const catalogue = createModelCatalogue({
       model: { provider: "openai", defaultModel: "gpt-5.5" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
       capabilitiesUrl: null,
       now: () => clock,
@@ -1089,7 +1094,7 @@ describe("the catalogue a deployment offers", () => {
     const catalogue = createModelCatalogue({
       model: { provider: "openai", defaultModel: "gpt-5.5" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
       capabilitiesUrl: null,
     });
@@ -1194,7 +1199,7 @@ describe("the catalogue a deployment offers", () => {
     const catalogue = createModelCatalogue({
       model: { provider: "openai", defaultModel: "gpt-5.5" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
       capabilitiesUrl: null,
       log: (line) => logged.push(line),
@@ -1223,7 +1228,7 @@ describe("the catalogue a deployment offers", () => {
     const catalogue = createModelCatalogue({
       model: { provider: "openai", defaultModel: "gpt-5.5" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
       capabilitiesUrl: null,
       allowlist: () => allowlist,
@@ -1247,7 +1252,7 @@ describe("the catalogue a deployment offers", () => {
     const catalogue = createModelCatalogue({
       model: { provider: "openai", defaultModel: "gpt-5.5" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
       capabilitiesUrl: null,
       // Whether "Only allowed models" is on is the gate's business; the picker reads the list.
@@ -1274,7 +1279,7 @@ describe("the catalogue a deployment offers", () => {
     const catalogue = createModelCatalogue({
       model: { provider: "openai", defaultModel: "gpt-5.5" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
       capabilitiesUrl: null,
     });
@@ -1294,7 +1299,7 @@ describe("the catalogue a deployment offers", () => {
     const catalogue = createModelCatalogue({
       model: { provider: "openai", defaultModel: "gpt-5.5" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
       capabilitiesUrl: null,
       allowlist: () => ({ enabled: true, models: ["openai/gpt-6-sol"] }),
@@ -1321,7 +1326,7 @@ describe("the catalogue a deployment offers", () => {
     const catalogue = createModelCatalogue({
       model: { provider: "openai", defaultModel: "gpt-5.5" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
       capabilitiesUrl: null,
       allowlist: () => ({ enabled: true, models: ["openai/gpt-5.5"] }),
@@ -1339,7 +1344,7 @@ describe("the catalogue a deployment offers", () => {
     const catalogue = createModelCatalogue({
       model: { provider: "openai", defaultModel: "gpt-5.5" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
       capabilitiesUrl: null,
       allowlist: () => ({ enabled: true, models: ["openai/gpt-5.5"] }),
@@ -1363,7 +1368,7 @@ describe("the catalogue a deployment offers", () => {
     const catalogue = createModelCatalogue({
       model: { provider: "openai", defaultModel: "gpt-5.5" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: fetcher,
       capabilitiesUrl: null,
       log: () => undefined,
@@ -1383,7 +1388,7 @@ describe("GET /api/models/available", () => {
   const catalogue = createModelCatalogue({
     model: { provider: "openai", defaultModel: "gpt-5.5" },
     apiKey: async () => KEY,
-    environment: {},
+    environment: { ...OPENAI_DIRECT },
     fetch: provider(openAIListing(["gpt-4o", "gpt-5.5"])).fetcher,
     capabilitiesUrl: null,
     allowlist: () => ({ enabled: true, models: ["openai/gpt-5.5"] }),
@@ -1412,5 +1417,42 @@ describe("GET /api/models/available", () => {
       "/available",
     );
     expect(response.status).toBe(403);
+  });
+});
+
+describe("Escouade : aucun appel implicite à api.openai.com", () => {
+  test("sans OPENAI_BASE_URL, la liste n'est demandée nulle part, même avec une clé", async () => {
+    const { fetcher, calls } = web({
+      "https://api.openai.com/v1/models": await fixture("openai-models.json"),
+    });
+    const catalogue = createModelCatalogue({
+      model: { provider: "openai", defaultModel: "modele-configure" },
+      apiKey: async () => KEY,
+      environment: { OPENBOT_MODEL_CAPABILITIES_URL: "off" },
+      fetch: fetcher,
+      log: () => {},
+    });
+    const read = await catalogue.read();
+    expect(calls).toEqual([]);
+    expect(read.default).toBe("modele-configure");
+    expect(read.choosable).toBe(false);
+  });
+
+  test("l'adresse d'OpenAI écrite dans OPENAI_BASE_URL l'ouvre", async () => {
+    const { fetcher, asked } = web({
+      "https://api.openai.com/v1/models": await fixture("openai-models.json"),
+    });
+    const catalogue = createModelCatalogue({
+      model: { provider: "openai", defaultModel: "gpt-5.5" },
+      apiKey: async () => KEY,
+      environment: {
+        ...OPENAI_DIRECT,
+        OPENBOT_MODEL_CAPABILITIES_URL: "off",
+      },
+      fetch: fetcher,
+      log: () => {},
+    });
+    await catalogue.read();
+    expect(asked("https://api.openai.com/v1/models")).toBe(1);
   });
 });

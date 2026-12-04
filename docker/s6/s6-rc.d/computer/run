@@ -24,6 +24,14 @@ if [ "${EMBEDDED_COMPUTER:-on}" != "on" ]; then
 fi
 cd /app/agent-computer
 
+# Escouade : un dossier par collègue IA dès que plusieurs personnes se connectent, sauf si
+# l'exploitant a posé la variable lui-même (une valeur vide compte comme absente).
+# Voir scripts/separate-workspaces.sh (#26).
+if [ -z "${COMPUTER_SEPARATE_WORKSPACES:-}" ]; then
+  COMPUTER_SEPARATE_WORKSPACES=$(/etc/s6-overlay/scripts/separate-workspaces.sh)
+  export COMPUTER_SEPARATE_WORKSPACES
+fi
+
 set --
 for name in \
   PATH LANG LANGUAGE TERM TERMINFO COLORTERM DISPLAY \
@@ -57,6 +65,10 @@ if [ -n "${COMPUTER_SHELL_ENV:-}" ]; then
   IFS=$oldifs
 fi
 
+# Escouade : DO_NOT_TRACK=1 est écrit après "$@", si bien qu'aucune variable transmise ne le
+# rouvre. `env -i` ne laisse rien passer d'autre, et sovereign-defaults.ts ne le pose que dans le
+# processus de l'API.
 exec s6-setuidgid pwuser env -i "$@" \
   HOME=/home/pwuser PORT=4100 WORKSPACE_DIR=/workspace PROFILES_DIR="${PROFILES_DIR:-/profiles}" \
+  DO_NOT_TRACK=1 \
   /usr/local/bin/bun src/index.ts

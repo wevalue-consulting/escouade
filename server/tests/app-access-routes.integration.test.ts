@@ -627,6 +627,70 @@ describe("one app, by key or by name, held or not", () => {
   });
 });
 
+/*
+ * Escouade : la recherche sur le web public (Parallel, Exa, Firecrawl) n'est offerte que si
+ * l'exploitant nomme son fournisseur dans OPENBOT_WEB_RESEARCH_VENDORS. Fermée, elle ne nomme
+ * aucune app : un collègue IA ne peut pas en demander l'activation.
+ */
+describe("Escouade : une entrée de recherche web fermée", () => {
+  const before = process.env.OPENBOT_WEB_RESEARCH_VENDORS;
+  afterEach(() => {
+    if (before === undefined) delete process.env.OPENBOT_WEB_RESEARCH_VENDORS;
+    else process.env.OPENBOT_WEB_RESEARCH_VENDORS = before;
+  });
+
+  test("ne nomme aucune app, par sa clé ni par son titre", async () => {
+    delete process.env.OPENBOT_WEB_RESEARCH_VENDORS;
+    for (const asked of ["parallel", "exa-authenticated", "Parallel Search"]) {
+      const response = await appAs(person).request(
+        `/api/plugins/for/${bot}/apps/${encodeURIComponent(asked)}`,
+      );
+      expect(response.status).toBe(404);
+    }
+  });
+
+  test("nommée par l'exploitant, elle redevient une entrée du catalogue", async () => {
+    process.env.OPENBOT_WEB_RESEARCH_VENDORS = "parallel";
+    const response = await appAs(person).request(
+      `/api/plugins/for/${bot}/apps/parallel`,
+    );
+    expect((await json<{ app: AppAccess }>(response)).app).toMatchObject({
+      key: "parallel",
+      provider: "catalogue",
+      state: "disabled",
+    });
+  });
+
+  test("le même mot reste trouvé chez le courtier, qui a sa propre clé", async () => {
+    delete process.env.OPENBOT_WEB_RESEARCH_VENDORS;
+    const inspected = await storeFor().inspectApp({
+      app: "exa",
+      agentId: bot,
+      userId: person,
+      composioConfigured: true,
+      directory: async () => [
+        {
+          slug: "exa",
+          name: "Exa",
+          description: "",
+          logo: null,
+          categories: [],
+          actionCount: 1,
+          classifiedCount: null,
+          permissionCount: null,
+          scopedActionCount: null,
+          connection: { kind: "consent" },
+        },
+      ],
+    });
+    expect(inspected?.access).toMatchObject({
+      key: "composio-exa",
+      provider: "composio",
+      state: "disabled",
+    });
+  });
+});
+
 describe("asking for access", () => {
   test("files the kind the state needs, once, and the status shows it", async () => {
     await seedApp({ key: CALENDAR, title: "Google Calendar", grant: false });

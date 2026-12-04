@@ -9,6 +9,11 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   profil Albert (`.env.souverain.example`).
 - **Lot 2, partie 1** : conversations conservées dans PostgreSQL (`PostgresAgentRunner`, migration
   `0089_local_threads`) ; branchement au serveur en cours.
+- **Image tout-en-un** : un dossier par collègue IA (`COMPUTER_SEPARATE_WORKSPACES=on`) par défaut
+  dès qu'un fournisseur d'identité est configuré. Une instance déjà utilisée en équipe avec cette
+  image doit déplacer ses anciens fichiers de la racine de `/workspace`, ou poser la variable à `off`.
+- **Règles d'action** : un outil de l'ordinateur qu'une règle `deny` refuse sans condition
+  (`intent == "run_command"`) n'est plus proposé aux collègues IA ; le refus à l'exécution reste.
 - **Documentation** : entièrement en français, au nom d'Escouade, schémas aux couleurs du site ;
   documentation d'OpenBot non retenue archivée dans `docs/amont-openbot/`.
 

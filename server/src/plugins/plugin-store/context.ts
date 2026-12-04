@@ -33,7 +33,11 @@ import {
   toolkitOfFor,
 } from "../access";
 import { type Decides, type SchemeKind, schemeKind } from "../broker";
-import { type CatalogueEntry, catalogueEntry } from "../catalogue";
+import {
+  type CatalogueEntry,
+  catalogueEntry,
+  oauthEndpointsFor,
+} from "../catalogue";
 import { registerDynamicClient } from "../oauth";
 import {
   type AccountAnswer,
@@ -908,8 +912,19 @@ export function createStoreContext(options: PluginStoreOptions) {
 
     // Held before the critical section, because narrowing does not survive into a closure and this
     // is where the entry is known to be a `user-oauth` one.
-    const { tokenUrl } = entry.auth;
     const { title } = entry;
+    /*
+     * L'adresse de renouvellement, résolue ici : pour Microsoft 365, celle de l'annuaire nommé.
+     * Sans annuaire, refusé avant le réseau, avec la phrase d'un connecteur pas encore installé.
+     */
+    const endpoints = oauthEndpointsFor(entry.auth);
+    if (!endpoints) {
+      throw new PluginRefusedError(
+        `${title} isn't set up yet, so this can't be done. Ask an admin to finish setting it up.`,
+        null,
+      );
+    }
+    const { tokenUrl } = endpoints;
     /*
      * Where to register again, for a vendor that issues its own clients — and undefined for one an
      * administrator registered with by hand, where there is nothing this deployment could do about a

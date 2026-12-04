@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import { setCookie } from "hono/cookie";
 import type { AppVariables } from "../../auth/guards";
 import { reasonWithoutStatement } from "../../db/query-failure";
 import { appsPage, askAdminTo } from "../../edition";
@@ -16,7 +17,7 @@ import {
   type SchemeKind,
   schemeKind,
 } from "../broker";
-import { catalogueEntry } from "../catalogue";
+import { catalogueEntry, oauthEndpointsFor } from "../catalogue";
 import {
   sharedAccountOnly,
   sharedAccountOnlySentence,
@@ -24,9 +25,13 @@ import {
 import { connectionGuide, fieldsForPerson } from "../key-guides";
 import {
   authorizationUrlFor,
+  BINDING_COOKIE_MAX_AGE_SECONDS,
+  bindingCookieName,
+  bindingCookiePath,
   type ConnectOrigin,
   challengeFor,
   connectedAccountsUrlFor,
+  createBinding,
   createVerifier,
   desktopReturnUrlFor,
   redirectUriFor,
@@ -1012,14 +1017,50 @@ export function mountConnectionRoutes({
     const returnTo =
       context.req.query("returnTo") === "admin" ? "admin" : "settings";
 
+    /*
+     * Les adresses du fournisseur, résolues ici : pour Microsoft 365, l'annuaire que l'exploitant a
+     * nommé. Sans annuaire, le même 409 qu'un client absent : c'est à un administrateur d'agir.
+     */
+    const endpoints = oauthEndpointsFor(entry.auth);
+    if (!endpoints) {
+      return context.json(
+        {
+          error: `${entry.title} isn't set up yet. Ask an admin to finish setting it up.`,
+        },
+        409,
+      );
+    }
+
     const verifier = createVerifier();
+    /*
+     * Escouade : le parcours est lié à ce navigateur. La même valeur part scellée dans l'état et dans
+     * un cookie que seul le retour reçoit ; le retour exige les deux (`ConnectState.binding`). Un lien
+     * de consentement copié et ouvert par quelqu'un d'autre revient sans le cookie, et rien n'est
+     * enregistré.
+     */
+    const binding = createBinding();
+    setCookie(context, bindingCookieName(serverId), binding, {
+      httpOnly: true,
+      // Lax : le cookie part sur la navigation de retour depuis le fournisseur (un GET de premier
+      // niveau), jamais sur une requête qu'un autre site ferait en arrière-plan.
+      sameSite: "Lax",
+      secure: connect.publicUrl.startsWith("https:"),
+      path: bindingCookiePath(connect.publicUrl),
+      maxAge: BINDING_COOKIE_MAX_AGE_SECONDS,
+    });
     return context.json({
       authorizationUrl: authorizationUrlFor({
-        auth: entry.auth,
+        auth: { ...entry.auth, authorizationUrl: endpoints.authorizationUrl },
         clientId: client.clientId,
         redirectUri: redirectUriFor(connect.publicUrl),
         state: await sealConnectState(
-          { userId: context.var.actor.id, serverId, verifier, returnTo },
+          {
+            userId: context.var.actor.id,
+            serverId,
+            verifier,
+            returnTo,
+            binding,
+          },
           connect.encryptionKey,
         ),
         codeChallenge: challengeFor(verifier),

@@ -70,6 +70,8 @@ async function conversation(userId: string) {
 const FIXTURES = `${import.meta.dir}/fixtures/model-listings/`;
 const listing = await Bun.file(`${FIXTURES}openai-models.json`).json();
 const modelsDev = await Bun.file(`${FIXTURES}models-dev-api.json`).json();
+/** Escouade asks api.openai.com only once `OPENAI_BASE_URL` names it, as a deployment on OpenAI does. */
+const OPENAI_DIRECT = { OPENAI_BASE_URL: "https://api.openai.com/v1" };
 
 function choices(
   options: {
@@ -86,7 +88,7 @@ function choices(
   const catalogue = createModelCatalogue({
     model,
     apiKey: async () => "synthetic-key",
-    environment: {},
+    environment: { ...OPENAI_DIRECT },
     fetch: (async (url: string | URL | Request) =>
       Response.json(
         String(url) === "https://models.dev/api.json" ? modelsDev : listing,
@@ -309,7 +311,7 @@ describe("who decides which models people may pick", () => {
     const catalogue = createModelCatalogue({
       model,
       apiKey: async () => "synthetic-key",
-      environment: {},
+      environment: { ...OPENAI_DIRECT },
       fetch: (async (url: string | URL | Request) =>
         Response.json(
           String(url) === "https://models.dev/api.json" ? modelsDev : listing,
@@ -406,7 +408,7 @@ describe("who decides which models people may pick", () => {
       catalogue: createModelCatalogue({
         model: { provider: "openai", defaultModel: "gpt-5.5" },
         apiKey: async () => "synthetic-key",
-        environment: {},
+        environment: { ...OPENAI_DIRECT },
         fetch: (async (url: string | URL | Request) =>
           Response.json(
             String(url) === "https://models.dev/api.json" ? modelsDev : listing,

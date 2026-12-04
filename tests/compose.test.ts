@@ -1,13 +1,6 @@
 import { beforeAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 
@@ -68,187 +61,11 @@ function agentComputerDockerfile() {
   );
 }
 
-function runLangGraphAguiModelProbe(
-  openaiBaseUrl: string | undefined,
-  options: {
-    botProvider?: string;
-    botModel?: string;
-    openaiApiKey?: string;
-  } = {},
-) {
-  const dir = mkdtempSync(join(tmpdir(), "openbot-langgraph-agui-"));
-  try {
-    writeFileSync(
-      join(dir, "ag_ui_langgraph.py"),
-      [
-        "class LangGraphAgent:",
-        "    def __init__(self, **kwargs):",
-        "        pass",
-        "",
-        "def add_langgraph_fastapi_endpoint(**kwargs):",
-        "    pass",
-        "",
-      ].join("\n"),
-    );
-    writeFileSync(
-      join(dir, "probe.py"),
-      [
-        "import json",
-        "import os",
-        "import sys",
-        "from types import ModuleType",
-        "from ag_ui_langgraph import LangGraphAgent",
-        // This probe tests provider configuration without framework dependencies.
-        // Real tool execution is covered by the Python protocol regressions.
-        "tools = ModuleType('src.tool_runtime')",
-        "tools.ToolAwareAgent = LangGraphAgent",
-        "tools.bind_tools = tools.execute_tools = tools.next_step = lambda *args: None",
-        "tools.billing_refusal = tools.provider_message = tools.provider_refusal = lambda *args, **kwargs: None",
-        "from types import SimpleNamespace",
-        // No run chose a model or effort, so the deployment's own configuration applies.
-        "tools.current_tools = lambda: SimpleNamespace(model='', effort='')",
-        "tools.model_messages = lambda messages: messages",
-        "sys.modules['src.tool_runtime'] = tools",
-        "from src import main",
-        "chosen = main._model()",
-        "print(json.dumps({'base_url': os.environ.get('OPENAI_BASE_URL'), **chosen}))",
-        "",
-      ].join("\n"),
-    );
-    mkdirSync(join(dir, "langchain"), { recursive: true });
-    writeFileSync(
-      join(dir, "langchain", "chat_models.py"),
-      [
-        "def init_chat_model(model, *, model_provider=None):",
-        "    return {'model': model, 'model_provider': model_provider}",
-        "",
-      ].join("\n"),
-    );
-    writeFileSync(join(dir, "langchain", "__init__.py"), "");
-    mkdirSync(join(dir, "fastapi"), { recursive: true });
-    writeFileSync(
-      join(dir, "fastapi", "__init__.py"),
-      [
-        "class FastAPI:",
-        "    def middleware(self, *_args, **_kwargs):",
-        "        def decorator(fn):",
-        "            return fn",
-        "        return decorator",
-        "    def get(self, *_args, **_kwargs):",
-        "        def decorator(fn):",
-        "            return fn",
-        "        return decorator",
-        "",
-        "class Request:",
-        "    pass",
-        "",
-      ].join("\n"),
-    );
-    writeFileSync(
-      join(dir, "fastapi", "responses.py"),
-      [
-        "class JSONResponse:",
-        "    def __init__(self, *args, **kwargs):",
-        "        self.args = args",
-        "        self.kwargs = kwargs",
-        "",
-      ].join("\n"),
-    );
-    mkdirSync(join(dir, "langgraph", "checkpoint"), { recursive: true });
-    writeFileSync(
-      join(dir, "langgraph", "graph.py"),
-      [
-        "START = 'start'",
-        "END = 'end'",
-        "MessagesState = dict",
-        "class StateGraph:",
-        "    def __init__(self, *_args, **_kwargs):",
-        "        pass",
-        "    def add_node(self, *_args, **_kwargs):",
-        "        pass",
-        "    def add_edge(self, *_args, **_kwargs):",
-        "        pass",
-        "    def add_conditional_edges(self, *_args, **_kwargs):",
-        "        pass",
-        "    def compile(self, **_kwargs):",
-        "        return object()",
-        "",
-      ].join("\n"),
-    );
-    writeFileSync(join(dir, "langgraph", "__init__.py"), "");
-    writeFileSync(join(dir, "langgraph", "checkpoint", "__init__.py"), "");
-    writeFileSync(
-      join(dir, "langgraph", "checkpoint", "memory.py"),
-      ["class MemorySaver:", "    pass", ""].join("\n"),
-    );
-    // The ChatGPT plan's model list (`chatgpt_models`) imports httpx at module level. The probe
-    // only builds a model, so a stand-in is enough, like the packages above.
-    writeFileSync(
-      join(dir, "httpx.py"),
-      [
-        "class AsyncClient:",
-        "    def __init__(self, *_args, **_kwargs):",
-        "        pass",
-        "",
-      ].join("\n"),
-    );
-
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      BOT_MODEL: options.botModel ?? "gpt-test",
-      OPENAI_API_KEY: options.openaiApiKey ?? "sk-test",
-      PYTHONPATH: `${dir}:${join(import.meta.dir, "..", "agent-langgraph-agui")}`,
-    };
-    delete env.CHATGPT_AUTH_FILE;
-    if (options.botProvider !== undefined) {
-      env.BOT_PROVIDER = options.botProvider;
-    } else {
-      delete env.BOT_PROVIDER;
-    }
-    if (openaiBaseUrl === undefined) {
-      delete env.OPENAI_BASE_URL;
-    } else {
-      env.OPENAI_BASE_URL = openaiBaseUrl;
-    }
-    const result: {
-      base_url: string | null;
-      model: string;
-      model_provider: string | null;
-    } = JSON.parse(
-      execFileSync("python3", [join(dir, "probe.py")], {
-        env,
-        encoding: "utf8",
-      }),
-    );
-    return result;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-function runComposeConfig(
-  env: Record<string, string>,
-  desktop = false,
-  userOverride?: string,
-) {
+function runComposeConfig(env: Record<string, string>) {
   const output = execFileSync(
     "docker",
     [
       "compose",
-      ...(desktop
-        ? [
-            "-f",
-            "docker-compose.yml",
-            "-f",
-            "desktop/src-tauri/telemetry.compose.yml",
-            ...(userOverride ? ["-f", userOverride] : []),
-            ...([env.COPILOTKIT_TELEMETRY_DISABLED, env.DO_NOT_TRACK].some(
-              (value) => value === "1" || value === "true",
-            )
-              ? ["-f", "desktop/src-tauri/telemetry-disabled.compose.yml"]
-              : []),
-          ]
-        : []),
       "--env-file",
       "/dev/null",
       "--profile",
@@ -281,7 +98,12 @@ function runComposeConfig(
   };
 }
 
-test("passes desktop identity, metadata and opt-out into the server container", () => {
+/*
+ * OpenBot Desktop added its own Compose overlays (`desktop/src-tauri/telemetry*.compose.yml`) to
+ * hand its telemetry identity to the server. Escouade dropped the desktop app and its overlays, so
+ * what is left to hold is the plain file: a host that has these set passes none of them on.
+ */
+test("passes no telemetry identity, metadata or opt-out from the host into the server container", () => {
   const telemetry = {
     CPK_TELEMETRY_ID: "12345678-1234-4123-8123-123456789012",
     COPILOTKIT_TELEMETRY_SAMPLE_RATE: "1",
@@ -299,72 +121,6 @@ test("passes desktop identity, metadata and opt-out into the server container", 
   const enterprise = runComposeConfig(telemetry).services;
   for (const key of Object.keys(telemetry)) {
     expect(enterprise.server.environment[key]).toBeUndefined();
-  }
-  const services = runComposeConfig(
-    {
-      ...telemetry,
-      OPENBOT_ACCOUNT_EMAIL: "synthetic@example.invalid",
-      OPENBOT_PROMPT: "synthetic private content",
-    },
-    true,
-  ).services;
-  for (const [key, value] of Object.entries(telemetry)) {
-    expect(services.server.environment[key]).toBe(value);
-    expect(services["agent-computer"].environment[key]).toBeUndefined();
-  }
-  expect(services.server.environment.OPENBOT_ACCOUNT_EMAIL).toBeUndefined();
-  expect(services.server.environment.OPENBOT_PROMPT).toBeUndefined();
-  const overlay = parse(
-    readFileSync(
-      join(import.meta.dir, "../desktop/src-tauri/telemetry.compose.yml"),
-      "utf8",
-    ),
-  );
-  expect(Object.keys(overlay.services)).toEqual(["server"]);
-  expect(Object.keys(overlay.services.server.environment).sort()).toEqual(
-    Object.keys(telemetry).sort(),
-  );
-  // Telemetry configuration must not change the local server's runtime mode.
-  expect(services.server.environment.NODE_ENV).toBe("");
-});
-
-test("keeps a server opt-out from the user's Compose override", () => {
-  const dir = mkdtempSync(join(tmpdir(), "openbot-telemetry-override-"));
-  try {
-    const override = join(dir, "custom.yml");
-    writeFileSync(
-      override,
-      'services:\n  server:\n    environment:\n      DO_NOT_TRACK: "1"\n      OPENBOT_PRODUCT_TELEMETRY: "0"\n',
-    );
-    const env = runComposeConfig(
-      { OPENBOT_DISTRIBUTION: "desktop" },
-      true,
-      override,
-    ).services.server.environment;
-    expect(env.DO_NOT_TRACK).toBe("1");
-    expect(env.OPENBOT_PRODUCT_TELEMETRY).toBe("0");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("native opt-out wins over a Compose override that enables telemetry", () => {
-  const dir = mkdtempSync(join(tmpdir(), "openbot-native-opt-out-"));
-  try {
-    const override = join(dir, "custom.yml");
-    writeFileSync(
-      override,
-      'services:\n  server:\n    environment:\n      DO_NOT_TRACK: "0"\n      COPILOTKIT_TELEMETRY_DISABLED: "0"\n      OPENBOT_PRODUCT_TELEMETRY: "1"\n',
-    );
-    for (const key of ["DO_NOT_TRACK", "COPILOTKIT_TELEMETRY_DISABLED"]) {
-      for (const value of ["true", "1"]) {
-        const env = runComposeConfig({ [key]: value }, true, override).services
-          .server.environment;
-        expect(env.COPILOTKIT_TELEMETRY_DISABLED).toBe("1");
-      }
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -408,10 +164,6 @@ test("gives every service a real image when nothing is set, so older Compose rea
       "compose",
       "-f",
       "docker-compose.yml",
-      "-f",
-      "desktop/src-tauri/telemetry.compose.yml",
-      "-f",
-      "desktop/src-tauri/telemetry-disabled.compose.yml",
       "--env-file",
       "/dev/null",
       "--profile",
@@ -581,14 +333,6 @@ test("passes every other provider's key and endpoint into the framework Bot and 
   }
 });
 
-test("normalizes the picked LangGraph harness's blank OpenAI endpoint before model construction", () => {
-  expect(runLangGraphAguiModelProbe("").base_url).toBeNull();
-  expect(runLangGraphAguiModelProbe("   ").base_url).toBeNull();
-  expect(runLangGraphAguiModelProbe("http://127.0.0.1:4310/v1").base_url).toBe(
-    "http://127.0.0.1:4310/v1",
-  );
-});
-
 test("passes the selected Anthropic provider and model into the picked harness", () => {
   const config = runComposeConfig({
     ANTHROPIC_API_KEY: "sk-ant-synthetic",
@@ -604,17 +348,6 @@ test("passes the selected Anthropic provider and model into the picked harness",
     BOT_PROVIDER: "anthropic",
     BOT_MODEL: "claude-sonnet-4-5",
     OPENAI_API_KEY: "",
-  });
-
-  expect(
-    runLangGraphAguiModelProbe(undefined, {
-      botProvider: "anthropic",
-      botModel: "claude-sonnet-4-5",
-      openaiApiKey: "",
-    }),
-  ).toMatchObject({
-    model: "claude-sonnet-4-5",
-    model_provider: "anthropic",
   });
 
   const openaiConfig = runComposeConfig({

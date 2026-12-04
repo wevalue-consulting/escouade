@@ -115,8 +115,10 @@ explains every value the bundle sets.
 
 Four things this chart assumes and does not create.
 
-**An image the cluster can pull.** A release publishes `ghcr.io/copilotkit/openbot:vX.Y.Z`
-publicly, and that tag is what `image.tag` wants. Left empty, `image.tag` is `v` followed by the
+**An image the cluster can pull.** The chart's default `image.repository` is `ghcr.io/wevalue-consulting/escouade`,
+but no workflow publishes that image today: build it from this repository, push it to your own
+registry, write its address in `image.repository`, and set `imagePullSecrets` if the registry is
+private. Tag it `vX.Y.Z`: that tag is what `image.tag` wants. Left empty, `image.tag` is `v` followed by the
 chart's `appVersion` (`appVersion: "1.0.1"` deploys `v1.0.1`), so upgrading the chart moves the
 image with it. It is built for **`linux/amd64` only**, so an
 arm64 node group (Graviton on EKS, Tau T2A on GKE, Ampere on AKS) cannot run it: the pods sit in
@@ -125,7 +127,7 @@ node pool being the wrong shape is the last thing anybody checks. Either run amd
 architecture you have and push it somewhere the cluster can reach. Check before assuming:
 
 ```sh
-docker manifest inspect ghcr.io/copilotkit/openbot:v1.0.1 | grep architecture
+docker manifest inspect ghcr.io/wevalue-consulting/escouade:v1.0.1 | grep architecture
 ```
 
 **On kind, on an Apple Silicon Mac**, the node is arm64 and the vanilla install has two amd64-only
@@ -682,7 +684,7 @@ the key in the last column.
 | -------------------------------- | ------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------- |
 | Slack and Teams, through OpenTag | `config.opentag.enabled`                          | `url`, `botIconUrlTemplate`                               | `opentag-shared-secret` (required, 32+ characters)             |
 | Text messages, through Twilio    | `config.sms.enabled`                              | `accountSid`, `verifyServiceSid`, `fromNumber` (all three) | `twilio-auth-token` (required)                                 |
-| Push and native-app sign-in      | `config.push.projectId` (the EAS project UUID)    |                                                           | `expo-access-token` (optional)                                 |
+| Push and native-app sign-in      | `config.push.projectId` (the EAS project UUID); Escouade: push also needs `OPENBOT_EXPO_PUSH=true` in `config.extraEnv` |                                                           | `expo-access-token` (optional)                                 |
 | Where Twilio calls back          | `config.deliveryPublicUrl`                        | defaults to `config.publicUrl`                            |                                                                |
 | SCIM provisioning                | `config.scim.enabled`                             | `connectionId`                                            | `scim-bearer-token` (required), `scim-bearer-token-next` (optional) |
 | Inbound email triggers           | `config.inboundEmail.domain` and `snsTopicArns`   | both needed, or the route is not mounted                  |                                                                |

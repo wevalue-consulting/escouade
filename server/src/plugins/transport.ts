@@ -4,6 +4,7 @@ import * as composio from "./composio";
 import * as driveRest from "./google-drive-rest";
 import type { ListedTool, McpCallResult } from "./mcp";
 import * as mcp from "./mcp";
+import * as microsoftGraph from "./microsoft-graph";
 
 /**
  * How this deployment reaches one vendor: which protocol, from the kind `./access` resolved.
@@ -142,6 +143,7 @@ export type VendorTransport = {
 export type TransportKind =
   | "mcp"
   | "google-drive-rest"
+  | "microsoft-graph"
   | "builtin-routines"
   | "composio"
   | "arcade";
@@ -171,6 +173,7 @@ export type CuratedTransportKind = Exclude<
 const TRANSPORTS: Record<TransportKind, VendorTransport> = {
   mcp,
   "google-drive-rest": driveRest,
+  "microsoft-graph": microsoftGraph,
   "builtin-routines": builtinRoutines,
   composio,
   arcade,

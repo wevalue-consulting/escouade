@@ -19,6 +19,7 @@ import {
   DEFAULT_EGRESS_DESTINATIONS,
   parseEgressRules,
 } from "../computer/policy-network";
+import { computerToolsRefusedOutright } from "../computer/policy-withheld";
 import { mcpServers } from "../db/schema";
 import { parsePageLimit } from "../paging";
 import { otelConfigured } from "../telemetry/otel";
@@ -138,15 +139,20 @@ export function createEnterpriseAdminRoutes(
 
   routes.get("/me", async (context) => {
     const controls = enterpriseControls();
+    // Escouade (#23) : les outils de l'ordinateur que la politique refuse sans condition, pour que
+    // l'app ne les propose pas au modèle. Voir computer/policy-withheld.ts.
+    const refusedTools = [...computerToolsRefusedOutright()];
     if (!controls) {
       return context.json({
         capabilities: DEFAULT_CAPABILITIES,
         enforced: false,
+        refusedTools,
       });
     }
     return context.json({
       capabilities: await controls.capabilitiesFor(context.var.actor.id),
       enforced: true,
+      refusedTools,
     });
   });
 

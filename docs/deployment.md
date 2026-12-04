@@ -49,8 +49,9 @@ Avec une base gérée, définir `DATABASE_URL` et laisser `EMBEDDED_POSTGRES` d�
 
 - **Le superviseur.** Il crée un conteneur par personne et exige la socket Docker, qu'aucune
   plateforme de conteneurs sans serveur ne fournit. Sans lui, tous les collègues IA partagent le même
-  poste, chacun avec son profil et son dossier : acceptable pour une équipe, pas comme frontière entre
-  services.
+  poste, chacun avec son profil et son dossier (`COMPUTER_SEPARATE_WORKSPACES`, allumé par défaut
+  dès qu'un fournisseur d'identité est configuré) : acceptable pour une équipe, pas comme frontière
+  entre services.
 - **Le planificateur de routines.** Le balayage est `bun scripts/fire-routines.ts` depuis
   `/app/server`, une passe puis sortie. Il doit être lancé par un ordonnanceur externe, avec
   l'environnement complet du serveur plus `SERVER_INTERNAL_URL` et `WORKER_SHARED_SECRET`. Sans lui,
