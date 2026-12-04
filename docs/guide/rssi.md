@@ -248,10 +248,10 @@ issu de PDFium) et OpenJPEG (BSD-2), toutes compatibles avec l'EUPL ; leurs text
 - La liste `MCP_ALLOWED_HOSTS` : chaque hôte nommé est un serveur MCP interne que vous acceptez.
 - L'absence de variables `COMPOSIO_*`, `ARCADE_*` et `OPENBOT_INBOUND_EMAIL_*` dans l'environnement.
 - Chaque variable qui ouvre un flux du tableau ci-dessus : `OPENBOT_MODEL_CAPABILITIES_URL`,
-  `OPENBOT_GENERATIVE_UI`, `OPENBOT_WEB_RESEARCH_VENDORS`, `SEARXNG_URL`, `OPENBOT_EXPO_PUSH`,
-  `VOICE_*`, `MICROSOFT_365_TENANT_ID` (à défaut `MICROSOFT_OAUTH_TENANT_ID`), `LASUITE_DOCS_URL` et
-  `LASUITE_OIDC_*`. Pour `SEARXNG_URL`, la liste des moteurs de l'instance (`settings.yml`) dit où
-  partent les requêtes.
+  `OPENBOT_GENERATIVE_UI`, `OPENBOT_BROWSER_DICTATION`, `OPENBOT_WEB_RESEARCH_VENDORS`, `SEARXNG_URL`,
+  `OPENBOT_EXPO_PUSH`, `VOICE_*`, `MICROSOFT_365_TENANT_ID` (à défaut `MICROSOFT_OAUTH_TENANT_ID`),
+  `LASUITE_DOCS_URL` et `LASUITE_OIDC_*`. Pour `SEARXNG_URL`, la liste des moteurs de l'instance
+  (`settings.yml`) dit où partent les requêtes.
 - `OPENAI_BASE_URL` est écrite dès qu'une clé de modèle est posée : sans elle, la liste des modèles
   n'est plus demandée à `api.openai.com`, mais les conversations y partiraient.
 - Les connecteurs déjà présents (**Administration → Connecteurs**) : un connecteur de recherche web
