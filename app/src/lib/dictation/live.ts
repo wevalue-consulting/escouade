@@ -15,7 +15,7 @@
  *   device only. Escouade (#110) : sans `processLocally`, Chrome envoie l'audio au service de
  *   reconnaissance de son éditeur. Chaque reconnaissance le pose donc (`keepOnDevice`), et le micro
  *   n'apparaît que dans un navigateur qui sait garder la parole sur l'appareil
- *   (@openbot/shared/on-device-speech) : ni Firefox, ni Safari, ni un Edge ou un Chrome qui n'en a
+ *   (@openbot/shared/on-device-speech) : ni Safari, ni un Edge, un Chrome ou un Firefox qui n'en a
  *   pas les moyens. Le clic sur le micro demande la langue au navigateur (`install()`), qui la
  *   télécharge la première fois ; aucune reconnaissance ne démarre avant qu'elle soit là.
  *

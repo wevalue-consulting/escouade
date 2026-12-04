@@ -176,10 +176,11 @@ qui ne l'annonce pas, ou qu'on n'a pas pu lire, vaut coupé.
 Avec `true`, chaque reconnaissance pose `processLocally` : la parole est reconnue sur l'appareil de la
 personne, ou pas du tout. Le micro n'apparaît que dans un navigateur qui sait le faire pour la langue
 de la personne. Escouade le demande au navigateur (`available()`, `install()`, `processLocally`), sans
-regarder son nom : aujourd'hui, cela revient à Chrome de bureau (Windows, macOS, Linux). Firefox et
-Safari n'ont pas de micro, ni Edge, dont le modèle local est encore en préversion derrière un drapeau. Au
-premier clic, le navigateur télécharge le modèle de la langue auprès de son éditeur ; une langue
-absente de l'appareil fait échouer la dictée au lieu de l'envoyer ailleurs.
+regarder son nom : aujourd'hui, cela revient à Chrome de bureau 139 ou plus (Windows, macOS, Linux)
+et à Firefox de bureau 160 ou plus, d'après les notes de version de Firefox. Safari n'a pas de micro,
+ni Edge, dont le modèle local est encore en préversion derrière un drapeau. Au premier clic, le
+navigateur télécharge le modèle de la langue auprès de son éditeur ; une langue absente de
+l'appareil fait échouer la dictée au lieu de l'envoyer ailleurs.
 
 Le réglage vaut aussi pour la fenêtre OpenBot Desktop, dont la dictée passe par l'app de bureau, sur
 l'appareil. Il ne touche pas la dictée par le serveur : posées, les variables `TRANSCRIPTION_*`

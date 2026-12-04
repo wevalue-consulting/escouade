@@ -17,7 +17,7 @@ Règles du fork :
 - Chaque fonction livrée met à jour sa page du guide (`docs/guide/`) dans le même commit.
 - Chaque changement de comportement vient avec ses tests (`bun test` dans `server/`), et `bunx tsc --noEmit` passe dans `server/` et `app/`.
 - Avant de toucher à l'interface web (HTML, CSS, JavaScript du navigateur, dans `app/`, `extension/` ou toute page servie), consulter Modern Web Guidance : le skill `modern-web-guidance`, ou `npx -y modern-web-guidance@1.0.3 search "<besoin>"` puis `retrieve <guide>` (`npx.cmd` sous Windows). La version est épinglée : on la monte par une PR, pas en la laissant suivre `latest`. Suivre le guide, ou dire dans la PR pourquoi on s'en écarte.
-- Navigateurs pris en charge : Chrome et Edge 119, Firefox 121, Safari 17.4 au minimum (décision du 2026-12-04, PR 103). Une API plus récente se signale dans la PR et monte ce plancher par décision.
+- Navigateurs pris en charge : Chrome et Edge 139, Firefox 121, Safari 17.4 au minimum (décision du 2026-12-04, PR 103 ; Chrome et Edge montés de 119 à 139 le même jour, PR 116, pour la reconnaissance vocale sur l'appareil, `processLocally`). Une API plus récente se signale dans la PR et monte ce plancher par décision.
 
 Lot 2 terminé : conversations dans Postgres (`THREAD_STORE=postgres`, défaut). Interface en français (`t(fr, en)` de `app/src/lib/i18n`, glossaire `docs/souverainete/glossaire-interface.md`), thème des maquettes (`docs/maquettes/`). Prochaines tâches : les issues « À faire » du Project, dans leur ordre (voir « Le Project »).
 
