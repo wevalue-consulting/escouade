@@ -7,54 +7,75 @@
  * Il travaille avec le proxy de `proxy-refusant.ts`, qui tourne dans le processus du test.
  *
  * Chargé avant `src/index.ts`, il remplace les points d'entrée réseau avant qu'aucun module ne les
- * lise. Une destination refusée reçoit `EgressRefused`, sous la forme que prend une erreur sur
- * cette voie : levée sur-le-champ (`WebSocket`, `ws`, `tls.connect`, `dgram`, envoi par
- * `Bun.udpSocket`), promesse rejetée (`fetch`, `Bun.connect`, `dns.promises.lookup`,
- * `Bun.udpSocket` connecté) ou erreur passée au rappel ou à l'événement `error` (`node:net`,
- * `node:http`, `node:http2`, `dns.lookup`). Une levée que le serveur ne rattrape pas peut le faire
- * tomber : le test échoue aussi, et nomme d'abord la destination. Une destination qui ne se lit pas
- * est refusée aussi. Les cas où une connexion part malgré tout sont dans « Non couvert ».
+ * lise. Une destination refusée, ou qui ne se lit pas, reçoit `EgressRefused` :
+ * - levé sur-le-champ : `WebSocket`, `ws`, `fetch.preconnect`, `dgram`, envoi par `Bun.udpSocket` ;
+ * - par une promesse rejetée : `fetch` (et celui d'`undici`), `Bun.connect`, `dns.promises.lookup`,
+ *   `Bun.udpSocket` connecté ;
+ * - par le rappel ou l'événement `error` : `node:net`, `node:http(s)`, `node:tls`, `node:http2`,
+ *   `dns.lookup`.
+ * Ce n'est pas toujours la forme qu'aurait une erreur réseau : sans préchargement, un `WebSocket`
+ * signale un échec par son événement `error`, et `dgram` par son rappel. Une levée que le serveur ne
+ * rattrape pas peut le faire tomber : le test échoue alors dans `startServer`, et la destination se
+ * lit dans la sortie du serveur qu'il affiche.
  *
  * Chaque tentative, refusée ou non, est ajoutée sur-le-champ au fichier `ESCOUADE_EGRESS_LOG`, une
  * ligne JSON par tentative : le relevé reste complet même si le processus est tué.
  *
- * Voies couvertes, mesurées sous Bun 1.4.3 et macOS le 04/12/2026 par un appel planté pour chacune
- * vers une adresse non locale de la machine, où un écouteur notait ce qui lui arrivait.
- * `egress-recorder.test.ts` replante un appel par voie à chaque passage, sous Linux en CI, et
- * vérifie que chaque voie gardée ici a bien été refusée.
+ * Voies couvertes, mesurées sous Bun 1.4.3 (macOS, puis Windows le 04/12/2026) par un appel planté
+ * pour chacune vers une adresse non locale de la machine, où un écouteur notait ce qui lui
+ * arrivait. `egress-sonde.ts` plante un appel pour chaque garde ci-dessous, et
+ * `egress-recorder.test.ts` le rejoue à chaque passage, sous Linux en CI : il vérifie que chaque
+ * voie laisse sa trace, que chaque voie refusée ici a reçu `EgressRefused`, et qu'aucune voie gardée
+ * ici n'arrive au proxy. Retirer une garde fait échouer ce test.
  * - remplacées ici, notées `{ api, host }` et refusées, y compris par un import nommé
  *   (`import { WebSocket } from "node:http"`, voir le chargement des modules plus bas) :
- *   - le `fetch` global ;
- *   - le `WebSocket` global, celui de `node:http` et celui d'`undici` ;
+ *   - le `fetch` global, son option `proxy` et `fetch.preconnect` ; le `fetch` d'`undici` ;
+ *   - le `WebSocket` global, celui de `node:http` et celui d'`undici`, et leur option `proxy` ;
+ *   - l'adresse donnée à `fetch` ou à `WebSocket` est lue une fois, comme le code natif la lit :
+ *     une `Request` par son adresse interne, toute autre forme par `String()`. Cette chaîne est
+ *     vérifiée, puis passée telle quelle : un `href` qui ment, ou une adresse qui change d'une
+ *     lecture à l'autre, ne détourne rien ;
  *   - le `WebSocket` du module `ws`, en partie seulement. Bun refuse qu'on remplace ce module
  *     intégré, et sa classe crée le `WebSocket` natif sans passer par le global. Elle règle aussitôt
  *     son `binaryType` : c'est là que la connexion est notée, fermée et refusée, donc le test
  *     échoue. Mais elle est déjà partie : vers une adresse IP, l'écouteur a vu la connexion TCP
  *     s'ouvrir puis se fermer, sans recevoir de requête ; vers un nom, le résolveur natif de Bun
  *     (pas `node:dns`) a pu résoudre le nom et ouvrir la connexion avant la fermeture ;
- *   - `net.Socket.prototype.connect` et `tls.connect`, où passent `node:net`, `node:http(s)`,
- *     `node:tls` et `node:http2`, vers une adresse comme vers un nom : un nom y est refusé avant
- *     d'être résolu ;
+ *   - `net.Socket.prototype.connect`, où passent `node:net`, `node:http(s)`, `node:tls` et
+ *     `node:http2`, vers une adresse comme vers un nom : un nom y est refusé avant d'être résolu
+ *     (`localhost` passe : voir le `lookup` personnalisé dans « Non couvert »). `tls.connect` est
+ *     noté en plus, et laisse `net.Socket.prototype.connect` refuser (voir plus bas) ;
  *   - `node:dns` (`lookup`, `promises.lookup`) : les résolutions demandées directement ;
  *   - `Bun.connect` ;
  *   - UDP : `dgram` (`send`, `connect`) et `Bun.udpSocket` (`send`, `sendMany`, `connect`) ;
- * - passées par le proxy du test : `Bun.fetch`, le `fetch` d'`undici`, et les sous-processus qui
- *   lisent les variables de proxy, comme `curl` ;
+ * - passées par le proxy du test : `Bun.fetch`, et les sous-processus qui lisent les variables de
+ *   proxy, comme `curl`. `Bun.fetch` relit ces variables à chaque appel : elles sont donc relevées
+ *   (voir plus bas), et tout changement est noté comme une destination illisible ;
  * - notés `{ api, command }` : les `Worker` (global et `node:worker_threads`), où ce préchargement est
- *   ajouté à l'option `preload` pour qu'il y note et refuse comme ici ; les sous-processus
- *   (`Bun.spawn`, `Bun.spawnSync`, `Bun.$`, `node:child_process`), où il ne tourne pas. Le test exige
- *   qu'il n'y ait ni l'un ni l'autre.
+ *   ajouté à l'option `preload` pour qu'il y note et refuse comme ici, même lancés avec leurs propres
+ *   variables ; les royaumes (`ShadowRealm`), qui ont leurs propres `fetch` et `WebSocket`, d'origine ;
+ *   les sous-processus (`Bun.spawn`, `Bun.spawnSync`, `Bun.$`, et `spawn`, `spawnSync`, `exec`,
+ *   `execSync`, `execFile`, `execFileSync`, `fork` de `node:child_process`), où il ne tourne pas. Le
+ *   test exige qu'il n'y ait aucun des trois.
  *
- * Non couvert :
+ * Non couvert (suivi dans #51) :
  * - la connexion d'un `WebSocket` du module `ws` : notée, donc le test échoue, mais elle part avant
  *   d'être fermée (voir plus haut) ;
  * - un sous-processus qui se connecte sans lire les variables de proxy : il est noté, donc le test
  *   échoue, mais sa connexion part ;
- * - un `Bun.fetch` ou un `fetch` d'`undici` qui reçoit son propre `proxy` ;
+ * - une variable de proxy changée puis rétablie entre deux relevés (20 ms), ou changée juste avant
+ *   que le processus soit tué : un `Bun.fetch` lancé entre-temps part en direct, sans trace ;
+ * - un `Bun.fetch` qui reçoit son propre `proxy`, et `Bun.fetch.preconnect` : `Bun.fetch` ne se
+ *   remplace pas (propriété en lecture seule) ;
+ * - un `lookup` personnalisé passé à `node:net`, `node:http(s)` ou `dgram.createSocket` : la garde
+ *   juge le nom donné (`localhost` passe), puis ce `lookup` peut rendre une adresse hors de la
+ *   boucle locale ;
+ * - `Bun.WebView` : sa navigation passe par la pile réseau du système (mesuré sur macOS) ;
  * - les clients natifs de Bun : `Bun.SQL` (la base du test y passe), `Bun.S3Client`, `Bun.redis` ;
  * - une résolution DNS seule (`dns.resolve*`, `Bun.dns`) : elle n'ouvre aucune connexion, mais la
  *   question part vers le résolveur ;
- * - le code natif (`bun:ffi`, modules `.node`).
+ * - le code natif (`bun:ffi`, modules `.node`) ;
+ * - ce que le serveur ferait après les quelque 5 s que le test observe.
  */
 
 import { appendFileSync } from "node:fs";
@@ -319,15 +340,18 @@ net.Socket.prototype.connect = function connect(
   );
 } as typeof net.Socket.prototype.connect;
 
+/*
+ * `tls.connect` est noté, pas refusé : la connexion passe ensuite par `net.Socket.prototype.connect`,
+ * qui la refuse avant toute résolution et la signale par l'événement `error`, comme le ferait une
+ * erreur réseau (mesuré pour `tls.connect`, `https.request` et `http2.connect` en `https:`). Le
+ * refuser ici le ferait lever sur-le-champ, ce qu'un serveur qui écoute `error` ne rattrape pas.
+ */
 const originalTlsConnect = tls.connect;
 (tls as { connect: unknown }).connect = function connect(
   this: unknown,
   ...args: unknown[]
 ) {
-  const host = connectHost(args);
-  if (attempt("tls.connect", host)) {
-    throw new EgressRefused("tls.connect", String(host));
-  }
+  attempt("tls.connect", connectHost(args));
   return (originalTlsConnect as (...a: unknown[]) => unknown).apply(this, args);
 };
 

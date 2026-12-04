@@ -27,10 +27,10 @@ import {
  *
  * Le serveur complet tourne en sous-processus sous `support/egress-recorder.ts`, qui note chaque
  * tentative de connexion et refuse toute destination hors de la boucle locale, dans le serveur et
- * dans ses `Worker`. Les voies que ce préchargement ne peut pas remplacer (`Bun.fetch`, le `fetch`
- * d'`undici`, un sous-processus) passent par `support/proxy-refusant.ts`, qui note et refuse à son
- * tour. L'en-tête du préchargement liste les voies couvertes, mesurées une par une, et celles qui ne
- * le sont pas.
+ * dans ses `Worker`. Les voies que ce préchargement ne peut pas remplacer (`Bun.fetch`, un
+ * sous-processus) passent par `support/proxy-refusant.ts`, qui note et refuse à son tour. Le
+ * préchargement note aussi tout changement des variables de proxy. Son en-tête liste les voies
+ * couvertes, mesurées une par une, et celles qui ne le sont pas (suivies dans #51).
  *
  * Le test démarre le serveur, le laisse tourner 3 s, fait répondre un Bot, relit la conversation,
  * puis lit les deux relevés. Il observe ainsi environ 5 s de la vie du serveur : une sortie
@@ -38,8 +38,9 @@ import {
  * - aucune tentative vers un hôte CopilotKit (`*.copilotkit.ai`, `*.copilotkit.com`) ;
  * - aucune tentative hors de la boucle locale, ni vers une destination illisible : le seul modèle et
  *   la seule base de ce test y sont. Une destination nouvelle fait échouer le test, qui la nomme ;
- * - aucun sous-processus ni `Worker`. Le préchargement ne tourne pas dans un sous-processus : une
- *   connexion qui n'y lit pas les variables de proxy partirait sans être arrêtée. Un `Worker` est
+ * - aucun sous-processus, `Worker` ni `ShadowRealm`. Le préchargement ne tourne ni dans un
+ *   sous-processus, où une connexion qui ne lit pas les variables de proxy partirait sans être
+ *   arrêtée, ni dans un `ShadowRealm`, qui a ses propres `fetch` et `WebSocket`. Un `Worker` est
  *   gardé, mais le serveur n'en lance aucun aujourd'hui : en voir un est un changement à regarder.
  *   Le test nomme la commande.
  *

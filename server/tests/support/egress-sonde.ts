@@ -43,6 +43,8 @@ export type Plant = {
   connections?: (target: string) => { api: string; host: string }[];
   /** Vrai si le préchargement doit refuser l'appel : l'erreur reçue est `EgressRefused`. */
   refused?: boolean;
+  /** Vrai si l'appel ne doit recevoir aucune erreur : il vérifie lui-même ce qu'il a ouvert. */
+  sansErreur?: boolean;
   /** Vrai si l'appel doit arriver au proxy du test. */
   proxy?: boolean;
   /** Les processus ou `Worker` que le préchargement doit noter : `api` et début de `command`. */
@@ -206,12 +208,21 @@ export const PLANTS: Plant[] = [
     refused: true,
   },
   {
+    // Lue une seule fois : le WebSocket vise la boucle locale, jamais l'adresse rendue ensuite. Le
+    // WebSocket natif ne passe pas par le proxy : l'appel lit lui-même l'adresse qu'il a ouverte.
     voie: "WebSocket, adresse qui change à chaque lecture",
-    run: (a) =>
-      new WebSocket(
+    run: (a) => {
+      const socket = new WebSocket(
         changeante(`ws://${a}:9/`, "ws://127.0.0.1:9/") as unknown as string,
-      ),
+      );
+      if (new URL(socket.url).hostname !== "127.0.0.1") {
+        const error = new Error(`WebSocket ouvert vers ${socket.url}`);
+        error.name = "ConnexionDetournee";
+        throw error;
+      }
+    },
     connections: () => [{ api: "WebSocket", host: "127.0.0.1" }],
+    sansErreur: true,
   },
   {
     voie: "WebSocket avec son propre proxy",
@@ -278,10 +289,24 @@ export const PLANTS: Plant[] = [
     refused: true,
   },
   {
+    // Noté par `tls.connect`, refusé dessous par `net.Socket.connect`, par l'événement `error`.
     voie: "tls.connect",
     run: (a, refused) =>
       require("node:tls").connect({ host: a, port: 9 }).on("error", refused),
-    connections: (a) => [{ api: "tls.connect", host: a }],
+    connections: (a) => [
+      { api: "tls.connect", host: a },
+      { api: "net.Socket.connect", host: a },
+    ],
+    refused: true,
+  },
+  {
+    voie: "https.get",
+    run: (a, refused) =>
+      require("node:https").get(`https://${a}:9/sonde`).on("error", refused),
+    connections: (a) => [
+      { api: "tls.connect", host: a },
+      { api: "net.Socket.connect", host: a },
+    ],
     refused: true,
   },
   {

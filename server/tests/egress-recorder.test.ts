@@ -140,6 +140,9 @@ describe("le préchargement de sortie réseau", () => {
         if (!plant.proxy && proxied.has(address)) {
           missing.push(`${plant.voie} : arrivée au proxy vers ${address}`);
         }
+        if (plant.sansErreur && errors[plant.voie] !== undefined) {
+          missing.push(`${plant.voie} : erreur ${errors[plant.voie]}`);
+        }
         if (plant.refused && errors[plant.voie] !== "EgressRefused") {
           missing.push(
             `${plant.voie} : refusée (erreur reçue : ${errors[plant.voie] ?? "aucune"})`,
