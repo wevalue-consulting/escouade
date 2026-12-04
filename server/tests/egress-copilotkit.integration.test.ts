@@ -27,8 +27,8 @@ import {
  *
  * Le serveur complet tourne en sous-processus sous `support/egress-recorder.ts`, qui note chaque
  * tentative de connexion et refuse toute destination hors de la boucle locale, dans le serveur et
- * dans ses `Worker`. Les voies que ce préchargement ne peut pas remplacer (`Bun.fetch`, un
- * sous-processus) passent par `support/proxy-refusant.ts`, qui note et refuse à son tour. Le
+ * dans ses `Worker`. Les voies que ce préchargement ne peut pas remplacer (`Bun.fetch`,
+ * `node-fetch`, `undici.request`, un sous-processus) passent par `support/proxy-refusant.ts`, qui note et refuse à son tour. Le
  * préchargement note aussi tout changement des variables de proxy. Son en-tête liste les voies
  * couvertes, mesurées une par une, et celles qui ne le sont pas (suivies dans #51).
  *

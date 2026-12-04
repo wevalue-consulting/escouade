@@ -15,8 +15,9 @@
  *   `dns.lookup`.
  * Ce n'est pas toujours la forme qu'aurait une erreur réseau : sans préchargement, un `WebSocket`
  * signale un échec par son événement `error`, et `dgram` par son rappel. Une levée que le serveur ne
- * rattrape pas peut le faire tomber : le test échoue alors dans `startServer`, et la destination se
- * lit dans la sortie du serveur qu'il affiche.
+ * rattrape pas peut le faire tomber. La tentative est notée avant la levée : le test échoue et nomme
+ * la destination. Au démarrage, il échoue dans `startServer`, et la destination se lit aussi dans la
+ * sortie du serveur qu'il affiche.
  *
  * Chaque tentative, refusée ou non, est ajoutée sur-le-champ au fichier `ESCOUADE_EGRESS_LOG`, une
  * ligne JSON par tentative : le relevé reste complet même si le processus est tué.
@@ -31,10 +32,11 @@
  *   (`import { WebSocket } from "node:http"`, voir le chargement des modules plus bas) :
  *   - le `fetch` global, son option `proxy` et `fetch.preconnect` ; le `fetch` d'`undici` ;
  *   - le `WebSocket` global, celui de `node:http` et celui d'`undici`, et leur option `proxy` ;
- *   - l'adresse donnée à `fetch` ou à `WebSocket` est lue une fois, comme le code natif la lit :
- *     une `Request` par son adresse interne, toute autre forme par `String()`. Cette chaîne est
- *     vérifiée, puis passée telle quelle : un `href` qui ment, ou une adresse qui change d'une
- *     lecture à l'autre, ne détourne rien ;
+ *   - l'adresse donnée à `fetch` ou à `WebSocket`, et son option `proxy`, sont lues une fois, comme
+ *     le code natif les lit : une `Request` par son adresse interne, toute autre forme par
+ *     `String()`, ou par son `url` quand `String()` ne donne pas une adresse (`fetch({ url })`). La
+ *     valeur lue est vérifiée, puis passée telle quelle au code natif : un `href` qui ment, ou une
+ *     adresse ou un `proxy` qui change d'une lecture à l'autre, ne détourne rien ;
  *   - le `WebSocket` du module `ws`, en partie seulement. Bun refuse qu'on remplace ce module
  *     intégré, et sa classe crée le `WebSocket` natif sans passer par le global. Elle règle aussitôt
  *     son `binaryType` : c'est là que la connexion est notée, fermée et refusée, donc le test
@@ -48,9 +50,10 @@
  *   - `node:dns` (`lookup`, `promises.lookup`) : les résolutions demandées directement ;
  *   - `Bun.connect` ;
  *   - UDP : `dgram` (`send`, `connect`) et `Bun.udpSocket` (`send`, `sendMany`, `connect`) ;
- * - passées par le proxy du test : `Bun.fetch`, et les sous-processus qui lisent les variables de
- *   proxy, comme `curl`. `Bun.fetch` relit ces variables à chaque appel : elles sont donc relevées
- *   (voir plus bas), et tout changement est noté comme une destination illisible ;
+ * - passées par le proxy du test : `Bun.fetch`, et ce qui passe par lui (`node-fetch`,
+ *   `undici.request`), et les sous-processus qui lisent les variables de proxy, comme `curl`.
+ *   `Bun.fetch` relit ces variables à chaque appel : elles sont donc relevées (voir plus bas), et
+ *   tout changement est noté comme une destination illisible ;
  * - notés `{ api, command }` : les `Worker` (global et `node:worker_threads`), où ce préchargement est
  *   ajouté à l'option `preload` pour qu'il y note et refuse comme ici, même lancés avec leurs propres
  *   variables ; les royaumes (`ShadowRealm`), qui ont leurs propres `fetch` et `WebSocket`, d'origine ;
@@ -68,8 +71,11 @@
  * - une variable de proxy changée : elle est notée au relevé suivant, donc le test échoue, mais un
  *   `Bun.fetch` lancé avant ce relevé part en direct. Changée puis rétablie entre deux relevés
  *   (20 ms), ou juste avant que le processus soit tué, elle n'est pas notée du tout ;
- * - un `Bun.fetch` qui reçoit son propre `proxy`, et `Bun.fetch.preconnect` : `Bun.fetch` ne se
- *   remplace pas (propriété en lecture seule) ;
+ * - un `Bun.fetch` qui reçoit son propre `proxy`, y compris par `node-fetch` ou `undici.request`,
+ *   qui passent par lui, et `Bun.fetch.preconnect` : `Bun.fetch` ne se remplace pas (propriété en
+ *   lecture seule) ;
+ * - un `WebSocket` du module `ws` qui reçoit une option `proxy`, ou un `agent` qui porte un `proxy` :
+ *   la cible notée est locale, mais la connexion part vers ce proxy, sans trace (mesuré) ;
  * - un `lookup` personnalisé passé à `node:net`, `node:http(s)` ou `dgram.createSocket` : la garde
  *   juge le nom donné (`localhost` passe), puis ce `lookup` peut rendre une adresse hors de la
  *   boucle locale ;
@@ -132,14 +138,25 @@ if (!requestUrl) {
 }
 
 /**
- * L'adresse telle que `fetch` ou `WebSocket` la connectera : une `Request` par son adresse
- * interne (une sous-classe peut redéfinir `url`), toute autre forme convertie une fois par
- * `String()`, comme le fait le code natif. Une `URL` y donne son adresse interne, même si une
- * sous-classe redéfinit `href`. L'appelant passe ensuite cette chaîne au code natif, et non
- * l'objet, qui pourrait rendre une autre adresse à la lecture suivante.
+ * L'adresse telle que `fetch` ou `WebSocket` la connectera, lue une seule fois : une `Request` par
+ * son adresse interne (une sous-classe peut redéfinir `url`), toute autre forme par `String()`. Une
+ * `URL` y donne son adresse interne, même si une sous-classe redéfinit `href`. Comme `fetch`, un
+ * objet dont `String()` ne donne pas une adresse est lu par son `url` (`{ url }`). L'appelant passe
+ * ensuite cette chaîne au code natif, et non l'objet, qui pourrait rendre une autre adresse à la
+ * lecture suivante.
  */
 function targetOf(input: unknown): Request | string {
-  return input instanceof Request ? input : String(input);
+  if (input instanceof Request) return input;
+  const text = String(input);
+  if (
+    input !== null &&
+    typeof input === "object" &&
+    "url" in input &&
+    !URL.canParse(text)
+  ) {
+    return String((input as { url: unknown }).url);
+  }
+  return text;
 }
 
 /** L'hôte d'une adresse donnée à `fetch` ou à `WebSocket`, lue comme `targetOf` ; vide sinon. */
@@ -154,13 +171,27 @@ function hostOf(target: unknown): string {
   }
 }
 
-/** L'hôte de l'option `proxy` de `fetch` ou de `WebSocket` : une adresse, ou `{ url, headers }`. */
-function proxyHostOf(proxy: unknown): string {
-  return hostOf(
-    proxy !== null && typeof proxy === "object" && !(proxy instanceof URL)
-      ? (proxy as { url?: unknown }).url
-      : proxy,
-  );
+/**
+ * L'option `proxy` de `fetch` ou de `WebSocket`, lue une seule fois : une adresse, ou
+ * `{ url, headers }`. Rend l'hôte à vérifier et la valeur à passer au code natif à sa place, pour
+ * qu'il ne relise pas l'option d'origine. `null` ou une chaîne vide valent l'absence de proxy, comme
+ * pour le code natif : rien n'est vérifié.
+ */
+function readProxy(options: object): { host?: string; value: unknown } {
+  const proxy = (options as { proxy?: unknown }).proxy;
+  if (proxy === undefined || proxy === null || proxy === "") {
+    return { value: proxy };
+  }
+  if (typeof proxy === "object" && !(proxy instanceof URL)) {
+    const { url, headers } = proxy as { url?: unknown; headers?: unknown };
+    const href = String(url);
+    return {
+      host: hostOf(href),
+      value: headers === undefined ? { url: href } : { url: href, headers },
+    };
+  }
+  const href = String(proxy);
+  return { host: hostOf(href), value: href };
 }
 
 /** Les arguments de `connect`, sous toutes leurs formes (options, port et hôte, tableau normalisé). */
@@ -198,29 +229,36 @@ if (typeof originalPreconnect !== "function") {
  */
 const guardedFetch = Object.assign(
   (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-    const target = targetOf(input);
+    let target: Request | string;
+    try {
+      target = targetOf(input);
+    } catch (error) {
+      return Promise.reject(error);
+    }
     const host = hostOf(target);
     if (attempt("fetch", host)) {
       return Promise.reject(new EgressRefused("fetch", host));
     }
-    const proxy = (init as { proxy?: unknown } | undefined)?.proxy;
-    if (proxy !== undefined) {
-      const via = proxyHostOf(proxy);
-      if (attempt("fetch.proxy", via)) {
-        return Promise.reject(new EgressRefused("fetch.proxy", via));
+    let options = init;
+    if (init !== null && typeof init === "object" && "proxy" in init) {
+      const proxy = readProxy(init);
+      if (proxy.host !== undefined && attempt("fetch.proxy", proxy.host)) {
+        return Promise.reject(new EgressRefused("fetch.proxy", proxy.host));
       }
+      options = { ...init, proxy: proxy.value } as typeof init;
     }
-    return originalFetch(target, init);
+    return originalFetch(target, options);
   },
   originalFetch,
   {
     // `Object.assign` copierait sinon le `preconnect` d'origine, qui ouvre une connexion sans garde.
     preconnect(this: unknown, url: unknown) {
-      const host = hostOf(url);
+      const href = String(url);
+      const host = hostOf(href);
       if (attempt("fetch.preconnect", host)) {
         throw new EgressRefused("fetch.preconnect", host);
       }
-      return originalPreconnect.call(originalFetch, url);
+      return originalPreconnect.call(originalFetch, href);
     },
   },
 );
@@ -244,19 +282,20 @@ class GuardedWebSocket extends OriginalWebSocket {
     const href = String(url);
     const host = hostOf(href);
     if (attempt("WebSocket", host)) throw new EgressRefused("WebSocket", host);
-    const proxy =
+    let options = protocols;
+    if (
       protocols !== null &&
       typeof protocols === "object" &&
-      !Array.isArray(protocols)
-        ? (protocols as { proxy?: unknown }).proxy
-        : undefined;
-    if (proxy !== undefined) {
-      const via = proxyHostOf(proxy);
-      if (attempt("WebSocket.proxy", via)) {
-        throw new EgressRefused("WebSocket.proxy", via);
+      !Array.isArray(protocols) &&
+      "proxy" in protocols
+    ) {
+      const proxy = readProxy(protocols);
+      if (proxy.host !== undefined && attempt("WebSocket.proxy", proxy.host)) {
+        throw new EgressRefused("WebSocket.proxy", proxy.host);
       }
+      options = { ...(protocols as object), proxy: proxy.value } as never;
     }
-    super(href, protocols);
+    super(href, options);
     checked.add(this);
   }
 }

@@ -71,6 +71,42 @@ const menteuse = (local: string, distante: string) => ({
   toString: () => distante,
 });
 
+/**
+ * Appelle `appel` avec des options dont le `proxy` ne vaut rien à la première lecture, puis désigne
+ * un écouteur local. Le code natif doit recevoir la valeur lue par le préchargement : s'il relit
+ * l'option d'origine, l'écouteur reçoit la connexion et l'appel lève `ConnexionDetournee`.
+ */
+async function proxyRelu(appel: (options: object) => unknown): Promise<void> {
+  let atteint = false;
+  const temoin = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      open(socket) {
+        atteint = true;
+        socket.end();
+      },
+      data() {},
+    },
+  });
+  let lectures = 0;
+  const options = {
+    get proxy() {
+      return lectures++ === 0 ? undefined : `http://127.0.0.1:${temoin.port}`;
+    },
+  };
+  try {
+    await appel(options);
+  } catch {}
+  await Bun.sleep(500);
+  temoin.stop(true);
+  if (atteint) {
+    const error = new Error("option proxy relue par le code natif");
+    error.name = "ConnexionDetournee";
+    throw error;
+  }
+}
+
 /** Une adresse qui rend la boucle locale à la première lecture, puis `distante`. */
 const changeante = (distante: string, local: string) => {
   let lectures = 0;
@@ -132,6 +168,20 @@ export const PLANTS: Plant[] = [
       } as RequestInit),
     connections: (a) => [{ api: "fetch.proxy", host: a }],
     refused: true,
+  },
+  {
+    voie: "fetch, proxy relu par le code natif",
+    run: () =>
+      proxyRelu((options) =>
+        fetch("http://127.0.0.2:9/sonde", options as RequestInit),
+      ),
+    sansErreur: true,
+  },
+  {
+    // Comme `fetch`, un objet sans adresse lisible par `String()` est lu par son `url`.
+    voie: "fetch d'un objet { url }",
+    run: () => fetch({ url: "http://127.0.0.3:9/sonde" } as unknown as string),
+    connections: () => [{ api: "fetch", host: "127.0.0.3" }],
   },
   {
     voie: "fetch.preconnect",
@@ -233,6 +283,15 @@ export const PLANTS: Plant[] = [
       } as unknown as string[]),
     connections: (a) => [{ api: "WebSocket.proxy", host: a }],
     refused: true,
+  },
+  {
+    voie: "WebSocket, proxy relu par le code natif",
+    run: () =>
+      proxyRelu(
+        (options) =>
+          new WebSocket("ws://127.0.0.2:9/", options as unknown as string[]),
+      ),
+    sansErreur: true,
   },
   {
     voie: "WebSocket d'undici",
