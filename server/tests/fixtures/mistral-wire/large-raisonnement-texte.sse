@@ -1,0 +1,18 @@
+data: {"id":"f8f9…","object":"chat.completion.chunk","created":1796383553,"model":"mistral-large-4-0","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"f8f9…","object":"chat.completion.chunk","created":1796383553,"model":"mistral-large-4-0","choices":[{"index":0,"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":"The user is testing"}],"closed":true}]},"finish_reason":null}],"p":"abcde"}
+
+data: {"id":"f8f9…","object":"chat.completion.chunk","created":1796383553,"model":"mistral-large-4-0","choices":[{"index":0,"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":" whether I answer in French."}],"closed":false}]},"finish_reason":null}],"p":"abcdefghij"}
+
+data: {"id":"f8f9…","object":"chat.completion.chunk","created":1796383553,"model":"mistral-large-4-0","choices":[{"index":0,"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":" Je réponds."}],"closed":true},{"type":"text","text":"Bonjour, "}]},"finish_reason":null}],"p":"abc"}
+
+data: {"id":"f8f9…","object":"chat.completion.chunk","created":1796383553,"model":"mistral-large-4-0","choices":[{"index":0,"delta":{"content":"je réponds "},"finish_reason":null}],"p":"abcdefg"}
+
+data: {"id":"f8f9…","object":"chat.completion.chunk","created":1796383553,"model":"mistral-large-4-0","choices":[{"index":0,"delta":{"content":"en français, "},"finish_reason":null}],"p":"ab"}
+
+data: {"id":"f8f9…","object":"chat.completion.chunk","created":1796383553,"model":"mistral-large-4-0","choices":[{"index":0,"delta":{"content":"à votre service."},"finish_reason":null}],"p":"abcdef"}
+
+data: {"id":"f8f9…","object":"chat.completion.chunk","created":1796383553,"model":"mistral-large-4-0","choices":[{"index":0,"delta":{"content":""},"finish_reason":"stop"}],"usage":{"prompt_tokens":1203,"total_tokens":1290,"completion_tokens":87,"prompt_audio_seconds":null,"prompt_tokens_details":{"cached_tokens":0}},"p":"abcd"}
+
+data: [DONE]
+

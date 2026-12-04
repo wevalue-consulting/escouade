@@ -1,0 +1,8 @@
+data: {"id":"2b4d6f8a0c1e3a5b7d9f1b3d5f7a9c1e","object":"chat.completion.chunk","created":1796383900,"model":"mistral-small-2603","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"2b4d6f8a0c1e3a5b7d9f1b3d5f7a9c1e","object":"chat.completion.chunk","created":1796383900,"model":"mistral-small-2603","choices":[{"index":0,"delta":{"content":"Je regarde la page."},"finish_reason":null}],"p":"abcdef"}
+
+data: {"id":"2b4d6f8a0c1e3a5b7d9f1b3d5f7a9c1e","object":"chat.completion.chunk","created":1796383900,"model":"mistral-small-2603","choices":[{"index":0,"delta":{"content":"","tool_calls":[{"id":"Pq7rS9tU1","function":{"name":"computer_snapshot","arguments":"{}"},"index":0}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1290,"total_tokens":1311,"completion_tokens":21},"p":"abc"}
+
+data: [DONE]
+

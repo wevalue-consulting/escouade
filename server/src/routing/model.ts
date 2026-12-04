@@ -1,4 +1,5 @@
 import { PlanModel, type PlanModelConfig } from "../agents/plan-model";
+import { chatContentText } from "../chat-completions-content";
 import type { RuntimeModel } from "../copilot";
 
 /**
@@ -113,7 +114,8 @@ export function createModelCompleter(deps: {
           )
           .map((block) => block.text)
           .join("") || undefined
-      : body.choices?.[0]?.message?.content;
+      : // Mistral en direct : `content` en blocs, raisonnement compris (issue #52).
+        chatContentText(body.choices?.[0]?.message?.content);
     if (typeof content !== "string")
       throw new Error("router model returned no text");
     return content;

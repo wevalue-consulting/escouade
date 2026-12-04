@@ -1,6 +1,7 @@
 import type { VoiceTranscriptEntry } from "@openbot/shared/voice-session";
 import { PlanModel } from "../agents/plan-model";
 import type { TitlerOptions } from "../channels/titler";
+import { chatContentText } from "../chat-completions-content";
 import type { RuntimeModel } from "../copilot";
 import { anthropicMessagesUrl, chatCompletionsUrl } from "../routing/model";
 
@@ -121,7 +122,8 @@ export function createVoiceSummarizer(
                 .join("")
             : undefined
           : "choices" in body && Array.isArray(body.choices)
-            ? body.choices[0]?.message?.content
+            ? // Mistral en direct : `content` en blocs, raisonnement compris (issue #52).
+              chatContentText(body.choices[0]?.message?.content)
             : undefined
         : undefined;
     return validatedSummary(answer);
