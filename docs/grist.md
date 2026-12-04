@@ -8,49 +8,36 @@ personnes par OIDC, gVisor, une sauvegarde quotidienne et sa restauration. Toute
 la reprendre telle quelle ; ce qui est propre à une instance (adresses, secrets) va dans son `.env`.
 Ce que Grist garantit, et ce qu'il faut vérifier, est dans le [guide du RSSI](guide/rssi.md#grist).
 
-**État** : composition écrite, essai de bout en bout prêt (`docker/grist/essai.sh`), pas encore
-joué sur une machine. Escouade n'appelle pas encore ce Grist : l'application Grist servie par
-Escouade arrive avec [#88](https://github.com/wevalue-consulting/escouade/issues/88).
+**État** : essai de bout en bout réussi le 4/12/2026 sur la VM de l'instance WeValue
+(`docker/grist/essai.sh`, résultat dans
+[#87](https://github.com/wevalue-consulting/escouade/issues/87)). Escouade n'appelle pas encore ce
+Grist : l'application Grist servie par Escouade arrive avec
+[#88](https://github.com/wevalue-consulting/escouade/issues/88).
 
 | Service | Image | Rôle |
 |---|---|---|
-| `grist` | `gristlabs/grist-oss:1.7.23`, épinglée par son empreinte | Grist (Apache-2.0), sous le runtime `runsc`. Formules dans le bac à sable gVisor de Grist. Écoute sur `127.0.0.1:8484` par défaut. |
+| `grist` | `gristlabs/grist-oss:1.7.23`, épinglée par son empreinte | Grist (Apache-2.0). Formules dans le bac à sable gVisor de Grist, livré dans l'image. Conteneur sous `runc`, privilèges réduits. Écoute sur `127.0.0.1:8484` par défaut. |
 | `sauvegarde` | `rclone/rclone:1.76.0`, épinglée par son empreinte | Copie des archives vers un S3 compatible, et retour. Ne tourne que lancé par `sauvegarder.sh` ou `restaurer.sh`. |
 
 Volumes : `grist-donnees` (`/persist` : base d'accueil `home.sqlite3`, documents `docs/*.grist`)
 et `grist-sauvegardes` (`/sauvegardes` : les archives).
 
-Le runtime `runsc`, le bac à sable gVisor des formules, la connexion par OIDC et tout ce que la
-spec 05 coupe sont écrits en dur dans `compose.yaml` : aucun réglage du `.env` ni de la base de
-Grist ne les change (`tests/grist-compose.test.ts`). Seul un autre fichier de composition le peut
-(un `compose.override.yaml`, ou un fichier nommé par `COMPOSE_FILE`) : c'est l'affaire de qui
-administre la machine, et une décision du RSSI.
+Le bac à sable gVisor des formules, le runtime `runc` et ses privilèges réduits, la connexion par
+OIDC et tout ce que la spec 05 coupe sont écrits en dur dans `compose.yaml` : aucun réglage du
+`.env` ni de la base de Grist ne les change (`tests/grist-compose.test.ts`). Seul un autre fichier
+de composition le peut (un `compose.override.yaml`, ou un fichier nommé par `COMPOSE_FILE`) : c'est
+l'affaire de qui administre la machine, et une décision du RSSI.
 
-## Installer gVisor
+## Prérequis
 
-Une fois par machine, sans changer le runtime par défaut de Docker : `runsc` s'ajoute aux runtimes,
-et seuls les conteneurs qui le demandent l'utilisent.
+- Linux, Docker et Docker Compose v2.
+- Un processeur x86_64 avec `XSAVE` (Sandy Bridge ou plus récent), ou arm64 :
+  `grep -qw xsave /proc/cpuinfo && echo "XSAVE présent"`.
+- `ptrace` permis par le noyau d'un processus sur ses enfants, ce qui est le cas par défaut avec
+  Docker : `cat /proc/sys/kernel/yama/ptrace_scope` rend `0` ou `1`, ou le fichier n'existe pas.
 
-```sh
-grep -qw xsave /proc/cpuinfo && echo "XSAVE présent" || echo "XSAVE absent : le bac à sable de Grist ne démarrera pas"
-(
-  set -e
-  ARCH=$(uname -m)
-  URL=https://storage.googleapis.com/gvisor/releases/release/20261130/${ARCH}
-  cd "$(mktemp -d)"
-  wget -q ${URL}/gvisor.tar.zstd ${URL}/gvisor.tar.zstd.sha512
-  sha512sum -c gvisor.tar.zstd.sha512
-  sudo tar --zstd -xf gvisor.tar.zstd -C /usr/local/bin
-)
-sudo cp -p /etc/docker/daemon.json /etc/docker/daemon.json.avant-runsc 2> /dev/null || true
-sudo /usr/local/bin/runsc install
-sudo systemctl reload docker
-docker info --format '{{.DefaultRuntime}} {{json .Runtimes}}'
-```
-
-Attendu : `runc` en premier (le défaut ne change pas), et `runsc` dans la liste. `systemctl reload`
-relit la configuration sans arrêter les conteneurs en service. `tar --zstd` demande le paquet
-`zstd`.
+Rien d'autre à installer : le gVisor du bac à sable des formules est dans l'image de Grist. Le
+runtime `runsc` n'est pas employé ([Pourquoi runc](#pourquoi-runc-et-pas-runsc)).
 
 ## Démarrer
 
@@ -67,16 +54,23 @@ relit la configuration sans arrêter les conteneurs en service. `tar --zstd` dem
    `GRIST_SESSION_SECRET` (`openssl rand -hex 32`), `GRIST_ADMIN_EMAIL` et les trois
    `GRIST_OIDC_IDP_*`. Le fichier commenté dit le reste. Ne jamais y poser `GRIST_BOOT_KEY`, même
    vide (voir [Clé de démarrage](#clé-de-démarrage)).
-3. **Démarrer** :
+3. **Démarrer**, la première fois avec `premier-demarrage.yaml`, puis sans lui :
 
    ```sh
+   docker compose -f compose.yaml -f premier-demarrage.yaml up -d --wait --wait-timeout 300
    docker compose up -d --wait --wait-timeout 300
    docker compose logs grist | grep -E 'gvisor check ok|OIDCConfig: initialized with issuer'
    ```
 
-   Les deux lignes doivent sortir. Grist ne démarre pas si son bac à sable gVisor ne s'initialise
-   pas, ni s'il ne joint pas le fournisseur d'identité (voir Dépanner). Les images sont téléchargées
-   une fois, avant le premier démarrage ; rien d'autre ne l'est ensuite.
+   Les deux lignes doivent sortir. Grist 1.7.23 ne démarre pas sur une base neuve quand les sites
+   personnels sont fermés (« No example workspace available ») : `premier-demarrage.yaml` les ouvre
+   le temps du premier démarrage, et la deuxième commande recrée Grist sites personnels fermés. Ne
+   pas se connecter entre les deux. Ensuite, et après une restauration, toujours la deuxième
+   commande seule.
+
+   Grist ne démarre pas si son bac à sable gVisor ne s'initialise pas, ni s'il ne joint pas le
+   fournisseur d'identité (voir Dépanner). Les images sont téléchargées une fois, avant le premier
+   démarrage ; rien d'autre ne l'est ensuite.
 4. **Le proxy TLS** de la machine sert `GRIST_URL` et renvoie vers `127.0.0.1:8484`, en transmettant
    les WebSockets (HTTP/1.1, en-têtes `Upgrade` et `Connection`). Grist n'est jamais exposé sans
    lui. Pour la [clé de démarrage](#clé-de-démarrage), **il retire l'en-tête `X-Boot-Key`** de
@@ -194,8 +188,8 @@ redémarrer : entre les deux, les outils Grist d'Escouade échouent. Quand le fa
 ## Sauvegarder
 
 `sauvegarder.sh` copie la base d'accueil et chaque document, copies de travail (forks) comprises,
-par l'API de sauvegarde de SQLite, Grist en service, dans son conteneur et sous le même gVisor que
-lui (les verrous de SQLite ne traversent pas sûrement deux bacs à sable gVisor). La copie avance par
+par l'API de sauvegarde de SQLite, Grist en service, dans son conteneur : SQLite y voit les verrous
+de Grist, quel que soit le runtime. La copie avance par
 pas de 1024 pages, comme Grist copie ses propres bases : Grist continue d'écrire pendant ce temps.
 Chaque copie est vérifiée (`PRAGMA integrity_check`) avant d'entrer dans l'archive
 `grist-AAAAMMJJTHHMMSSZ.tar.gz`, avec un manifeste (version de Grist, taille et empreinte SHA-256 de
@@ -295,9 +289,11 @@ puis l'essai. Sur la machine : une sauvegarde, puis
 
 ## Essayer
 
-`essai.sh` joue tout, de bout en bout, sur une machine Linux avec Docker et `runsc` :
-- images téléchargées avant le démarrage, Grist démarré avec `--pull never` sur un réseau interne
-  sans sortie, sous `runsc`, avec un Keycloak et un S3 d'essai ;
+`essai.sh` joue tout, de bout en bout, sur une machine qui remplit les [prérequis](#prérequis) :
+- images téléchargées avant le démarrage ; premier démarrage puis configuration de service, avec
+  `--pull never`, sur un réseau interne sans sortie, avec un Keycloak et un S3 d'essai ;
+- conteneur sous `runc`, capacités retirées, `no-new-privileges`, sites personnels fermés ; ligne
+  `gvisor check ok` ;
 - connexion OIDC ; la clé de démarrage du journal, qui ouvre `/boot` et l'API par l'en-tête
   `X-Boot-Key`, puis son retrait ;
 - organisation réservée, compte de service et changement de sa clé ;
@@ -315,13 +311,40 @@ bash docker/grist/essai.sh
 ```
 
 Pour diagnostiquer un bac à sable gVisor qui ne démarre pas, et seulement pour cela :
-`ESSAI_RUNTIME=runc` (conteneur sous `runc`) ou `ESSAI_PTRACE=1` (capacité `SYS_PTRACE` ajoutée).
-Un fichier de surcharge temporaire les porte. Un tel essai finit par « ESSAI RÉUSSI EN DIAGNOSTIC » :
-il dit ce qui manque, la configuration de service reste à décider.
+`ESSAI_PTRACE=1` ajoute la capacité `SYS_PTRACE`, par un fichier de surcharge temporaire. Un tel
+essai finit par « ESSAI RÉUSSI EN DIAGNOSTIC » : il dit ce qui manque, la configuration de service
+reste à décider.
+
+## Pourquoi runc, et pas runsc
+
+La composition faisait d'abord tourner tout le conteneur de Grist sous `runsc`, en plus du bac à
+sable gVisor des formules. L'essai du 4/12/2026, sur la VM de l'instance WeValue (gVisor
+`release-20261130` installé comme runtime supplémentaire), l'a écarté :
+
+- le bac à sable des formules est un gVisor livré dans l'image de Grist : un fork de Grist Labs
+  (`release-20220309`), avec la seule plateforme `ptrace` ;
+- dans un conteneur sous `runsc`, son contrôle `runsc do true` ne rend pas la main (plus de 40 s,
+  avec ou sans `SYS_PTRACE`). Les autres réglages échouent aussitôt : `systrap` inconnu de ce fork,
+  cgroups, mode `rootless`. Grist n'écrit rien dans son journal et n'est jamais prêt.
+
+Restaient deux configurations, comparées pour cette composition :
+
+| | **runc, bac à sable gVisor de Grist** (retenue) | runsc, bac à sable pyodide |
+|---|---|---|
+| Une formule malveillante veut lire les autres documents et les secrets | Elle doit sortir de gVisor : un noyau applicatif en Go, qui intercepte chaque appel système, sans réseau ni fichiers du conteneur. | Elle doit sortir de V8 (WebAssembly, et JavaScript joignable depuis Python par le module `js`) et des permissions de Deno. Les failles de V8 sont bien plus fréquentes que celles de gVisor. |
+| La même formule veut atteindre l'hôte | gVisor, puis l'isolement de Docker. | V8 et Deno, puis un gVisor à jour. |
+| Un défaut de Grist ou de Node est exploité | Isolement de Docker seul : espaces de noms, seccomp par défaut, capacités réduites, `no-new-privileges`. | gVisor à jour. |
+| Coûts | Le gVisor de l'image date de 2022 ; il n'est mis à jour qu'avec l'image de Grist. | Bac à sable « pas encore largement essayé » d'après Grist, formules plus lentes, `runsc` à installer sur chaque hôte. La spec 05 demande le bac à sable gVisor de Grist. |
+| Essai | Réussi (voir État). | Arrêté par le défaut du premier démarrage, commun aux deux ; pas repris. |
+
+Le risque premier est la formule : tout éditeur d'un document en écrit, et un document importé en
+apporte. La configuration retenue met là la barrière la plus forte, celle que Grist documente et
+que la spec 05 demande. Son coût est l'isolement de Node, que le RSSI peut renforcer en dédiant à
+Grist une machine ou une VM.
 
 ## Clé de démarrage
 
-D'après la source de Grist 1.7.23 (l'essai le vérifie, pas encore joué) :
+D'après la source de Grist 1.7.23 ; l'essai du 4/12/2026 a vérifié `/boot` et l'en-tête :
 
 - Au premier démarrage, Grist tire une clé de démarrage au hasard et la range dans la base
   d'accueil. Il l'écrit dans son journal à **chaque** démarrage (`BOOT KEY`).
@@ -369,15 +392,18 @@ l'accès au fournisseur.
 - **`gvisor check failed`** au démarrage de Grist : son bac à sable gVisor ne s'initialise pas, et
   Grist s'arrête.
   - Processeur sans `XSAVE` : pas de solution sur cette machine.
-  - Capacité `SYS_PTRACE` absente : la documentation de Grist la cite comme cause. L'essai le
-    distingue avec `ESSAI_PTRACE=1`.
-  - Bac à sable de Grist sous le runtime `runsc` (gVisor dans gVisor) : l'essai le distingue avec
-    `ESSAI_RUNTIME=runc`. Les formules restent alors dans le bac à sable de Grist, mais le conteneur
-    n'est plus isolé du noyau de l'hôte.
+  - `ptrace` refusé (Yama à `2` ou `3`, ou profil seccomp plus strict que celui de Docker) : la
+    documentation de Grist cite la capacité `SYS_PTRACE` ; l'essai la distingue avec
+    `ESSAI_PTRACE=1`.
+  - Conteneur placé sous `runsc` par un fichier de surcharge, ou runtime par défaut de Docker changé
+    pour `runsc` : Grist n'écrit alors rien et n'est jamais prêt (voir
+    [Pourquoi runc](#pourquoi-runc-et-pas-runsc)).
 
-  Garder l'un de ces réglages en service passe par un `compose.override.yaml` et une décision du
-  RSSI. Jamais `GRIST_SANDBOX_FLAVOR=unsandboxed` : une formule lirait tous les documents et les
+  Garder un réglage de diagnostic en service passe par un `compose.override.yaml` et une décision
+  du RSSI. Jamais `GRIST_SANDBOX_FLAVOR=unsandboxed` : une formule lirait tous les documents et les
   secrets.
+- **`No example workspace available`** au démarrage, puis redémarrages en boucle : premier démarrage
+  sur une base neuve sans `premier-demarrage.yaml`. Le reprendre comme à l'étape 3 de Démarrer.
 - **Grist redémarre en boucle** sur `Failed to initialize OIDC client for issuer …` puis
   `mergedServer failed to start` : il n'a pas joint le fournisseur d'identité à son démarrage. En
   service, il ne démarre pas sans lui, et `docker compose up --wait` comme `restaurer.sh` échouent.

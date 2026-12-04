@@ -201,7 +201,7 @@ issu de PDFium) et OpenJPEG (BSD-2), toutes compatibles avec l'EUPL ; leurs text
 
 ## Grist
 
-**Livré, essai en attente** ([#87](https://github.com/wevalue-consulting/escouade/issues/87)). La
+**Livré, essai réussi le 4/12/2026** ([#87](https://github.com/wevalue-consulting/escouade/issues/87)). La
 composition `docker/grist/` installe Grist pour une administration ; son exploitation (démarrer,
 sauvegarder, restaurer, changer la clé) est dans [`docs/grist.md`](../grist.md). Escouade ne
 l'appelle pas encore : l'application Grist servie par Escouade arrive avec
@@ -210,21 +210,31 @@ l'appelle pas encore : l'application Grist servie par Escouade arrive avec
 - **Image figée** : `gristlabs/grist-oss` (Apache-2.0, sans le code de l'édition complète), version
   et empreinte épinglées. Rien n'est téléchargé au démarrage. Une mise à jour passe par une PR et
   par l'essai (`docker/grist/essai.sh`).
-- **gVisor, deux fois.** Le conteneur de Grist tourne sous le runtime `runsc` : un défaut de Grist ou
-  de Node atteint le noyau de gVisor, pas celui de l'hôte. Et chaque document exécute ses formules
-  Python dans le bac à sable gVisor de Grist, sans réseau ni fichiers du conteneur : une formule ne
-  lit ni les autres documents, ni la base d'accueil, ni les secrets. Grist refuse de démarrer si ce
-  bac à sable ne s'initialise pas. **gVisor dans gVisor n'est pas encore essayé** : si l'essai
-  échoue, garder le conteneur sous `runc` est une décision du RSSI ([`docs/grist.md`](../grist.md#dépanner)).
+- **Formules sous gVisor.** Chaque document exécute ses formules Python dans le bac à sable gVisor de
+  Grist, livré dans l'image, sans réseau ni fichiers du conteneur : une formule ne lit ni les autres
+  documents, ni la base d'accueil, ni les secrets. Grist refuse de démarrer si ce bac à sable ne
+  s'initialise pas.
+- **Grist lui-même sous runc, privilèges réduits** : toutes les capacités retirées sauf celles du
+  démarrage (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID`), `no-new-privileges`, Grist sous
+  un utilisateur sans privilège. Un défaut de Grist ou de Node exploité n'a donc que l'isolement de
+  Docker entre lui et le noyau de l'hôte.
+- **Pourquoi pas runsc** : le gVisor de l'image ne démarre pas dans un autre gVisor (essai du
+  4/12/2026). Entre runc avec le bac à sable gVisor de Grist et runsc avec le bac à sable pyodide,
+  la composition retient le premier : il met la barrière la plus forte devant le risque premier, une
+  formule écrite par un éditeur ou apportée par un document importé, et c'est celui que demande la
+  spec 05. Ses coûts : ce gVisor date de 2022 et ne suit que les mises à jour de l'image de Grist ;
+  Node n'a pas gVisor. Pour isoler Grist davantage, lui dédier une machine ou une VM. La
+  comparaison est dans [`docs/grist.md`](../grist.md#pourquoi-runc-et-pas-runsc).
 - **Écrit en dur** dans `docker/grist/compose.yaml`, qu'aucun réglage du `.env` ni de la base de
-  Grist ne change (vérifié par `tests/grist-compose.test.ts`) : le runtime `runsc`, le bac à sable
-  gVisor, la connexion par OIDC. Seul un autre fichier de composition le peut
+  Grist ne change (vérifié par `tests/grist-compose.test.ts`) : le bac à sable gVisor, le runtime
+  `runc` et ses privilèges réduits, la connexion par OIDC. Seul un autre fichier de composition le peut
   (`compose.override.yaml`, ou un fichier nommé par `COMPOSE_FILE`) : c'est l'affaire de qui
   administre la machine. **Coupé en dur** de même : la fonction `REQUEST`, les
   webhooks (aucun domaine admis), la télémétrie, la vérification automatique des versions, la liste
   de widgets, le passage à l'édition complète (code téléchargé depuis grist-static.com), l'assistant
-  IA (aucune clé). Personne n'entre sans se connecter ; pas de site personnel ; seul
-  l'administrateur de Grist crée une organisation.
+  IA (aucune clé). Personne n'entre sans se connecter ; pas de site personnel, sauf le temps du
+  premier démarrage, que Grist 1.7.23 exige sur une base neuve ; seul l'administrateur de Grist crée
+  une organisation.
 - **Connexion des personnes** par OIDC, chez le fournisseur d'identité nommé dans `.env`
   (proposition de la spec 05 : celui d'Escouade). `state`, `nonce` et PKCE sont demandés. Grist
   refuse une adresse que le fournisseur ne dit pas vérifiée, sauf
@@ -298,7 +308,7 @@ Grist range au premier démarrage une clé de démarrage dans sa base, et l'écr
 chaque démarrage (`BOOT KEY`). Tant qu'elle existe, qui la présente devient administrateur de
 l'installation **sans passer par OIDC**, même en service : par `/boot`, par l'en-tête `X-Boot-Key`
 sur toute requête de l'API, ou par la page `/admin?boot-key=<clé>`, qui envoie cet en-tête (lu dans
-la source de Grist 1.7.23 ; l'essai le vérifie, pas encore joué). Exigences :
+la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12/2026). Exigences :
 
 - **Le proxy TLS retire l'en-tête `X-Boot-Key`** et **refuse `/boot`**, avec ou sans les préfixes
   `/o/…/`, `/v/…/` et `/dw/…/` que Grist retire avant de router (exemples Caddy et nginx dans
@@ -361,7 +371,8 @@ la source de Grist 1.7.23 ; l'essai le vérifie, pas encore joué). Exigences :
 - Pour Docs : côté Docs, `OIDC_RS_ALLOWED_AUDIENCES` limité au client d'Escouade, et
   `document_access` et `document_invitation` fermés dans `EXTERNAL_API`.
 - Pour Grist :
-  - `docker inspect -f '{{.HostConfig.Runtime}}'` sur le conteneur de Grist rend `runsc`, et son
+  - `docker inspect` sur le conteneur de Grist : runtime `runc`, `CapDrop` à `ALL`, `CapAdd` réduit
+    aux cinq capacités du démarrage, `no-new-privileges:true`, `GRIST_PERSONAL_ORGS=false` ; son
     journal contient `gvisor check ok` ; pas de `COMPOSE_FILE` dans `.env`, pas de
     `compose.override.yaml` hors dépannage ;
   - `<GRIST_URL>/boot` refusé par le proxy (404) ; une requête avec l'en-tête `X-Boot-Key` dont la

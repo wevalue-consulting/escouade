@@ -10,11 +10,14 @@ import { parse } from "yaml";
 // chaque `${...}` y est encore du texte. Ce que la spec 05 coupe y est écrit en dur, pour qu'un .env
 // ne puisse pas le rouvrir ; ces tests empêchent qu'une modification le fasse passer dans une
 // variable, ou remplace une image figée par une étiquette mobile. L'essai de bout en bout, qui
-// démarre la composition sous gVisor, est docker/grist/essai.sh.
+// démarre la composition et le bac à sable gVisor de Grist, est docker/grist/essai.sh.
 
 type Service = {
   image?: string;
   runtime?: string;
+  security_opt?: string[];
+  cap_drop?: string[];
+  cap_add?: string[];
   profiles?: string[];
   ports?: string[];
   command?: unknown;
@@ -72,13 +75,34 @@ describe("docker/grist : images figées", () => {
   });
 });
 
-describe("docker/grist : gVisor", () => {
-  test("le conteneur de Grist tourne sous runsc, sans variable", () => {
-    expect(grist.runtime).toBe("runsc");
-  });
-
+describe("docker/grist : bac à sable et privilèges", () => {
   test("les formules tournent dans le bac à sable gVisor de Grist, sans variable", () => {
     expect(env.GRIST_SANDBOX_FLAVOR).toBe("gvisor");
+  });
+
+  // Le gVisor de l'image ne démarre pas sous runsc (essai du 4/12/2026, docs/grist.md).
+  test("le conteneur de Grist tourne sous runc, sans variable", () => {
+    expect(grist.runtime).toBe("runc");
+  });
+
+  test("le conteneur de Grist n'a que les capacités du démarrage, sans nouveau privilège", () => {
+    expect(grist.security_opt).toEqual(["no-new-privileges:true"]);
+    expect(grist.cap_drop).toEqual(["ALL"]);
+    expect([...(grist.cap_add ?? [])].sort()).toEqual([
+      "CHOWN",
+      "DAC_OVERRIDE",
+      "FOWNER",
+      "SETGID",
+      "SETUID",
+    ]);
+  });
+
+  test("le premier démarrage n'ouvre que les sites personnels, rien d'autre", () => {
+    const premier = lire("premier-demarrage.yaml").services;
+    expect(Object.keys(premier)).toEqual(["grist"]);
+    expect(premier.grist).toEqual({
+      environment: { GRIST_PERSONAL_ORGS: "true" },
+    });
   });
 });
 

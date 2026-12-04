@@ -14,6 +14,7 @@ quotidienne et restauration. Pas de serveur MCP. Le mode d'emploi est dans
 |---|---|
 | `compose.yaml` | La composition : Grist, et le service de copie vers S3. |
 | `.env.example` | Les réglages, à copier en `.env`. |
+| `premier-demarrage.yaml` | Le premier démarrage, une seule fois, sur une base neuve. |
 | `sauvegarder.sh` | Sauvegarde du jour, par cron. |
 | `restaurer.sh` | Restauration d'une archive. |
 | `sauvegarde/grist.py` | Copie, vérification, archive et restauration, dans le conteneur de Grist. |

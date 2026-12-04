@@ -3,13 +3,14 @@
 # Copyright (c) 2026 WeValue Consulting
 #
 # Essai de bout en bout de la composition Grist (compose.yaml), sur une machine Linux avec Docker
-# et runsc déclaré comme runtime supplémentaire (docs/grist.md, Installer gVisor) :
+# (docs/grist.md, Prérequis) :
 #   1. les images épinglées sont téléchargées avant tout démarrage ;
-#   2. Grist démarre sous runsc avec --pull never, sur un réseau interne sans sortie, à côté d'un
-#      Keycloak et d'un S3 d'essai (essai/compose.yaml) ;
-#   3. runtime, contrôle gVisor de Grist, connexion OIDC, clé de démarrage du journal et son
-#      retrait, organisation réservée, compte de service et changement de sa clé, bac à sable des
-#      formules, REQUEST coupée (essai/essai.py) ;
+#   2. premier démarrage (premier-demarrage.yaml), puis Grist dans sa configuration de service,
+#      avec --pull never, sur un réseau interne sans sortie, à côté d'un Keycloak et d'un S3
+#      d'essai (essai/compose.yaml) ;
+#   3. runtime runc et privilèges réduits du conteneur, contrôle gVisor de Grist, connexion OIDC,
+#      clé de démarrage du journal et son retrait, organisation réservée, compte de service et
+#      changement de sa clé, bac à sable des formules, REQUEST coupée (essai/essai.py) ;
 #   4. sauvegarde, copie vers S3, modification, copie locale effacée, restauration depuis S3,
 #      vérification (dont /boot et l'en-tête X-Boot-Key, qui refusent l'ancienne clé de
 #      démarrage).
@@ -19,12 +20,10 @@
 #
 #   bash docker/grist/essai.sh
 #
-# Diagnostic seulement, si le bac à sable gVisor de Grist ne démarre pas (docs/grist.md, Dépanner),
-# par un fichier de surcharge temporaire, sans toucher à compose.yaml :
-#   ESSAI_RUNTIME=runc   le conteneur sous runc au lieu de runsc ;
-#   ESSAI_PTRACE=1       la capacité SYS_PTRACE ajoutée au conteneur.
-# Le bac à sable gVisor des formules reste exigé. Un tel essai finit par « ESSAI RÉUSSI EN
-# DIAGNOSTIC » : il dit ce qui manque, la configuration de service reste à décider.
+# Diagnostic seulement, si le bac à sable gVisor de Grist ne démarre pas (docs/grist.md, Dépanner) :
+# ESSAI_PTRACE=1 ajoute la capacité SYS_PTRACE au conteneur, par un fichier de surcharge
+# temporaire, sans toucher à compose.yaml. Un tel essai finit par « ESSAI RÉUSSI EN DIAGNOSTIC » :
+# il dit ce qui manque, la configuration de service reste à décider.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -44,7 +43,6 @@ export SAUVEGARDE_S3_ENDPOINT=http://s3:9000
 export SAUVEGARDE_S3_FOURNISSEUR=Minio
 export SAUVEGARDE_S3_ACCESS_KEY_ID=essai
 export SAUVEGARDE_S3_SECRET_ACCESS_KEY=essai-s3-secret
-runtime="${ESSAI_RUNTIME:-runsc}"
 ptrace="${ESSAI_PTRACE:-0}"
 diagnostic=""
 
@@ -61,7 +59,7 @@ echec() {
   exit 1
 }
 
-# Journal de Grist sans la clé de démarrage qu'il peut y écrire.
+# Journal de Grist sans la clé de démarrage qu'il y écrit.
 journal_grist() {
   docker compose logs --no-color grist 2> /dev/null | grep -v 'BOOT KEY' || true
 }
@@ -77,7 +75,7 @@ fin() {
   tout down -v --remove-orphans > /dev/null 2>&1 || true
   [ -z "$diagnostic" ] || rm -f "$diagnostic"
   if [ "$code" -eq 0 ] && [ -n "$diagnostic" ]; then
-    echo "ESSAI RÉUSSI EN DIAGNOSTIC (conteneur sous $runtime, SYS_PTRACE : $ptrace) : pas la configuration de service"
+    echo "ESSAI RÉUSSI EN DIAGNOSTIC (SYS_PTRACE ajoutée) : pas la configuration de service"
   elif [ "$code" -eq 0 ]; then
     echo "ESSAI RÉUSSI"
   else
@@ -90,47 +88,54 @@ etape "Prérequis"
 if [ -f .env ]; then
   echec "docker/grist/.env existe : l'essai le lirait. Le lancer depuis une copie sans .env."
 fi
-case "$runtime" in
-  runsc | runc) ;;
-  *) echec "ESSAI_RUNTIME vaut runsc (par défaut) ou runc, pas « $runtime »" ;;
-esac
 case "$ptrace" in
   0 | 1) ;;
   *) echec "ESSAI_PTRACE vaut 0 (par défaut) ou 1, pas « $ptrace »" ;;
 esac
-runtimes="$(docker info --format '{{json .Runtimes}}')"
-if [ "$runtime" = runsc ] && ! grep -q '"runsc"' <<< "$runtimes"; then
-  echec "runsc n'est pas un runtime de Docker sur cette machine (docs/grist.md, Installer gVisor)."
-fi
 if ! grep -qw xsave /proc/cpuinfo; then
   echo "Attention : processeur sans XSAVE ; le bac à sable gVisor de Grist peut refuser de démarrer."
+fi
+# Le bac à sable gVisor de Grist suit ses processus par ptrace, sans la capacité SYS_PTRACE : le
+# noyau doit le permettre à un parent sur ses enfants (Yama 0 ou 1).
+if [ -r /proc/sys/kernel/yama/ptrace_scope ]; then
+  echo "Yama ptrace_scope : $(cat /proc/sys/kernel/yama/ptrace_scope) (0 ou 1 attendu)"
 fi
 docker compose version
 tout down -v --remove-orphans > /dev/null 2>&1 || true
 trap fin EXIT
-if [ "$runtime" != runsc ] || [ "$ptrace" = 1 ]; then
+if [ "$ptrace" = 1 ]; then
   diagnostic="$(mktemp --suffix .yaml essai/diagnostic.XXXXXX)"
-  {
-    printf 'services:\n  grist:\n    runtime: %s\n' "$runtime"
-    if [ "$ptrace" = 1 ]; then printf '    cap_add: [SYS_PTRACE]\n'; fi
-  } > "$diagnostic"
+  printf 'services:\n  grist:\n    cap_add: [SYS_PTRACE]\n' > "$diagnostic"
   export COMPOSE_FILE="$COMPOSE_FILE:$diagnostic"
-  echo "DIAGNOSTIC : $diagnostic, retiré à la fin"
+  echo "DIAGNOSTIC : SYS_PTRACE ajoutée ($diagnostic, retiré à la fin)"
 fi
-echo "Conteneur de Grist sous $runtime, SYS_PTRACE : $ptrace ; bac à sable des formules : gvisor"
 
 etape "Images épinglées, téléchargées avant tout démarrage"
 tout pull --quiet
 
-etape "Démarrage sans téléchargement (--pull never), sur un réseau interne sans sortie"
-docker compose up -d --pull never --wait --wait-timeout 300 s3 grist
+etape "Premier démarrage (premier-demarrage.yaml), sans téléchargement, réseau interne sans sortie"
+COMPOSE_FILE="$COMPOSE_FILE:premier-demarrage.yaml" \
+  docker compose up -d --pull never --wait --wait-timeout 300 s3 grist
 docker compose run --rm -T s3-seau
 
-etape "Runtime, bac à sable et connexion au démarrage"
+etape "Grist dans sa configuration de service"
+docker compose up -d --pull never --wait --wait-timeout 300 grist
+
+etape "Runtime, privilèges, bac à sable et connexion au démarrage"
 conteneur="$(docker compose ps -q grist)"
 utilise="$(docker inspect -f '{{.HostConfig.Runtime}}' "$conteneur")"
-[ "$utilise" = "$runtime" ] || echec "Grist tourne sous $utilise, pas sous $runtime"
-echo "OK : Grist tourne sous $utilise"
+[ "$utilise" = runc ] || echec "Grist tourne sous $utilise, pas sous runc"
+echo "OK : Grist tourne sous runc"
+privileges="$(docker inspect -f 'drop={{.HostConfig.CapDrop}} add={{.HostConfig.CapAdd}} opt={{.HostConfig.SecurityOpt}} privilégié={{.HostConfig.Privileged}}' "$conteneur")"
+echo "Privilèges du conteneur : $privileges"
+grep -Eq 'drop=\[(CAP_)?ALL\]' <<< "$privileges" || echec "toutes les capacités ne sont pas retirées"
+grep -q 'no-new-privileges:true' <<< "$privileges" || echec "no-new-privileges absent"
+grep -q 'privilégié=false' <<< "$privileges" || echec "conteneur privilégié"
+echo "OK : privilèges réduits"
+environnement="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$conteneur")"
+grep -qx 'GRIST_PERSONAL_ORGS=false' <<< "$environnement" \
+  || echec "Grist ne tourne pas avec GRIST_PERSONAL_ORGS=false après le premier démarrage"
+echo "OK : sites personnels fermés après le premier démarrage"
 journal="$(journal_grist)"
 grep -q 'gvisor check ok' <<< "$journal" || echec "Grist n'a pas écrit « gvisor check ok »"
 echo "OK : contrôle gVisor de Grist : $(grep -m 1 -o 'gvisor check ok.*' <<< "$journal")"

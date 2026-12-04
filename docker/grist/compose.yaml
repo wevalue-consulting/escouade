@@ -6,7 +6,8 @@
 # l'API de Grist par son application (#88).
 #
 #   cp .env.example .env    # puis remplir .env
-#   docker compose up -d --wait --wait-timeout 300
+#   docker compose -f compose.yaml -f premier-demarrage.yaml up -d --wait --wait-timeout 300
+#   docker compose up -d --wait --wait-timeout 300    # ensuite, toujours celle-ci
 #
 # Exploitation (démarrer, sauvegarder, restaurer, changer la clé du compte dédié) :
 # docs/grist.md. Guide du RSSI : docs/guide/rssi.md, section « Grist ».
@@ -14,9 +15,11 @@
 # - Image : gristlabs/grist-oss (Apache-2.0, sans le code de l'édition complète), épinglée par sa
 #   version et son empreinte. Rien n'est téléchargé au démarrage : ni paquet, ni extension, ni
 #   liste de widgets.
-# - gVisor deux fois : le conteneur tourne sous `runsc` (runtime Docker à installer, voir
-#   docs/grist.md), et Grist exécute les formules de chaque document dans son propre bac à
-#   sable gVisor, sans réseau.
+# - Formules : Grist exécute celles de chaque document dans son bac à sable gVisor, sans réseau
+#   ni fichiers du conteneur. Ce gVisor est livré dans l'image : rien à installer sur l'hôte.
+# - Conteneur sous runc, privilèges réduits (no-new-privileges, capacités au strict nécessaire).
+#   Pas sous runsc : le gVisor de l'image (fork de 2022, plateforme ptrace seule) ne démarre pas
+#   dans un autre gVisor, essai du 4/12/2026 (docs/grist.md, Dépanner).
 # - Ce que la spec 05 coupe, le runtime, le bac à sable et le mode de connexion sont écrits en
 #   dur ici : aucun réglage du .env ni de la base de Grist ne les change. Seul un autre fichier
 #   de composition le peut (compose.override.yaml, COMPOSE_FILE) : diagnostic, ou décision du
@@ -33,9 +36,17 @@ services:
     # Grist 1.7.23 (28/11/2026), index multi-architecture (amd64, arm64).
     image: gristlabs/grist-oss:1.7.23@sha256:42f456ed506b11a3cd32e8557af260c7627bfeae533a5cca7e8bf9049b4fba3a
     pull_policy: missing
-    # Le conteneur entier sous gVisor.
-    runtime: runsc
+    # runc, pas runsc : le bac à sable gVisor des formules ne démarre pas sous gVisor.
+    runtime: runc
     restart: unless-stopped
+    # Privilèges réduits. Grist démarre en root le temps de donner /persist à l'utilisateur
+    # grist (CHOWN, DAC_OVERRIDE, FOWNER), puis devient cet utilisateur (SETUID, SETGID) ;
+    # sauvegarde/grist.py fait de même. Le bac à sable gVisor des formules n'a besoin d'aucune
+    # autre capacité.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     environment:
       APP_HOME_URL: "${GRIST_URL:?GRIST_URL manque (adresse publique de Grist, par exemple https://grist.ministere.fr)}"
       GRIST_SESSION_SECRET: ${GRIST_SESSION_SECRET:?GRIST_SESSION_SECRET manque (openssl rand -hex 32)}
@@ -59,7 +70,8 @@ services:
       # d'administration) remplacerait OIDC au démarrage suivant.
       GRIST_LOGIN_SYSTEM_TYPE: oidc
       # Personne n'entre sans se connecter ; seul l'administrateur crée une organisation (site
-      # d'équipe) ; pas de site personnel. L'espace réservé à Escouade est une organisation.
+      # d'équipe) ; pas de site personnel (sauf au premier démarrage, premier-demarrage.yaml).
+      # L'espace réservé à Escouade est une organisation.
       GRIST_FORCE_LOGIN: "true"
       GRIST_ORG_CREATION_ANYONE: "false"
       GRIST_PERSONAL_ORGS: "false"

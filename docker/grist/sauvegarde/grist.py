@@ -9,8 +9,8 @@ Lancé par ../sauvegarder.sh et ../restaurer.sh (docs/grist.md) :
       Grist en service. Copie cohérente de la base d'accueil et de chaque document par l'API de
       sauvegarde de SQLite, vérification de chaque copie (PRAGMA integrity_check), archive dans
       /sauvegardes, puis purge des archives de plus de SAUVEGARDE_JOURS jours (30 par défaut).
-      La copie se fait dans le conteneur de Grist, sous le même gVisor que lui : les verrous de
-      SQLite y sont vus des deux côtés, ce qui n'est pas garanti depuis un autre conteneur.
+      La copie se fait dans le conteneur de Grist, à côté de lui : les verrous de SQLite y sont
+      vus des deux côtés, quel que soit le runtime du conteneur.
       Le nom de l'archive va sur la sortie standard, le reste sur la sortie d'erreur.
 
   python3 /opt/escouade/grist.py verifier grist-AAAAMMJJTHHMMSSZ.tar.gz
@@ -279,7 +279,7 @@ def verifier(nom):
     chemin = chemin_archive(nom)
     devenir_grist(SAUVEGARDES)
     os.umask(0o077)
-    # Sur le volume des sauvegardes, pas dans /tmp : sous gVisor, /tmp peut être en mémoire.
+    # Sur le volume des sauvegardes, pas dans /tmp, qui peut être en mémoire.
     attente = tempfile.mkdtemp(prefix=".verification-", dir=SAUVEGARDES)
     try:
         manifeste = lire_archive(chemin, attente)

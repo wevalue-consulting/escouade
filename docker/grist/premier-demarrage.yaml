@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+#
+# Premier démarrage de Grist, une seule fois, sur une base d'accueil neuve (docs/grist.md,
+# Démarrer) :
+#
+#   docker compose -f compose.yaml -f premier-demarrage.yaml up -d --wait --wait-timeout 300
+#   docker compose up -d --wait --wait-timeout 300
+#
+# Grist 1.7.23 ne démarre pas sur une base neuve quand les sites personnels sont fermés : il y
+# cherche l'espace d'exemples du compte « support », qu'il ne crée qu'avec un site personnel
+# (« No example workspace available », HomeDBManager.initializeSpecialIds). Ce fichier les ouvre le
+# temps du premier démarrage ; la seconde commande recrée Grist sans lui, sites personnels fermés.
+# Ne s'emploie jamais ensuite : ni une restauration ni une mise à jour n'en ont besoin.
+services:
+  grist:
+    environment:
+      GRIST_PERSONAL_ORGS: "true"
