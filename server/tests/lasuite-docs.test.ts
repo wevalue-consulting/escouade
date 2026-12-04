@@ -1,0 +1,447 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, describe, expect, test } from "bun:test";
+import {
+  callTool,
+  documentIdSegment,
+  documentTitle,
+  markdownFileName,
+} from "../src/plugins/lasuite-docs";
+import { startFakeLaSuite } from "./support/fake-lasuite";
+
+/**
+ * Le serveur d'outils Docs, contre un faux Docs (API externe, serveur de ressources OIDC).
+ *
+ * Deux personnes, Alice et Bruno, chacune avec ses documents. Chaque appel part avec le jeton
+ * d'accès d'une personne ; le faux Docs n'ouvre que ce qu'elle peut ouvrir. Ce que ces tests tiennent :
+ * la recherche, la lecture, les sous-pages, la création (avec ou sans contenu, sous un parent ou
+ * non), et ce qui n'arrive jamais : aucun chemin hors de ceux du module, aucun appel vers une autre
+ * adresse que celle de la configuration, aucune redirection suivie.
+ */
+
+const ALICE_NOTE = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+const ALICE_CHILD = "aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa";
+const BRUNO_NOTE = "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb";
+const ALICE_SECRET =
+  "Budget : 120 000 euros, à ne pas diffuser avant le comité.";
+
+const fake = startFakeLaSuite({
+  documents: [
+    {
+      id: ALICE_NOTE,
+      title: "Note de cadrage - Projet Pivot",
+      content: `# Cadrage\n\n${ALICE_SECRET}`,
+      readers: ["alice"],
+      editors: ["alice"],
+      updatedAt: "2026-12-03T09:00:00Z",
+    },
+    {
+      id: ALICE_CHILD,
+      title: "Annexe budgétaire",
+      content: "Détail des coûts.",
+      readers: ["alice"],
+      editors: ["alice"],
+      parentId: ALICE_NOTE,
+    },
+    {
+      id: BRUNO_NOTE,
+      title: "Note de Bruno",
+      content: "Planning des congés.",
+      readers: ["bruno"],
+      editors: ["bruno"],
+    },
+  ],
+});
+const ENVIRONMENT = fake.environment();
+const alice = () => ({
+  url: fake.docsApiUrl,
+  token: fake.issueAccessToken("alice"),
+});
+const bruno = () => ({
+  url: fake.docsApiUrl,
+  token: fake.issueAccessToken("bruno"),
+});
+
+afterAll(() => {
+  fake.stop();
+  // Aucun test n'a demandé un chemin que le module n'écrit pas : partage, suppression, modification.
+  expect(fake.forbiddenRequests).toEqual([]);
+});
+
+describe("lire, avec le jeton de la personne", () => {
+  test("Alice cherche par titre et ne trouve que les siens", async () => {
+    const result = await callTool(
+      alice(),
+      "search_documents",
+      { query: "note" },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("Note de cadrage - Projet Pivot");
+    expect(result.text).toContain(`${fake.docsOrigin}/docs/${ALICE_NOTE}/`);
+    expect(result.text).not.toContain("Note de Bruno");
+    expect(result.identifiers).toEqual({ documentIds: [ALICE_NOTE] });
+    const sent = fake.requests.at(-1);
+    expect(sent).toMatchObject({
+      method: "GET",
+      path: "/external_api/v1.0/documents/",
+      query: { title: "note", ordering: "-updated_at" },
+      owner: "alice",
+    });
+    expect(sent?.authorization).toStartWith("Bearer access-alice-");
+  });
+
+  test("une recherche sans résultat le dit, sans erreur", async () => {
+    const result = await callTool(
+      alice(),
+      "search_documents",
+      { query: "introuvable" },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("No Docs document");
+  });
+
+  test("une recherche vide est refusée avant le réseau", async () => {
+    const before = fake.requests.length;
+    const result = await callTool(
+      alice(),
+      "search_documents",
+      { query: "  " },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(fake.requests.length).toBe(before);
+  });
+
+  test("les documents récents : ceux de premier niveau de la personne", async () => {
+    const result = await callTool(
+      alice(),
+      "list_recent_documents",
+      {},
+      ENVIRONMENT,
+    );
+    expect(result.text).toContain("Note de cadrage - Projet Pivot");
+    expect(result.text).toContain("sub-pages: 1");
+    expect(result.text).not.toContain("Annexe budgétaire");
+    expect(result.text).not.toContain("Note de Bruno");
+  });
+
+  test("Alice lit son document, en Markdown, et l'audit n'en garde que l'identifiant", async () => {
+    const result = await callTool(
+      alice(),
+      "read_document",
+      { documentId: ALICE_NOTE },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain(ALICE_SECRET);
+    expect(result.text).toContain(`documentId: ${ALICE_NOTE}`);
+    expect(result.identifiers).toEqual({ documentId: ALICE_NOTE });
+    expect(fake.requests.at(-1)).toMatchObject({
+      path: `/external_api/v1.0/documents/${ALICE_NOTE}/formatted-content/`,
+      query: { content_format: "markdown" },
+      owner: "alice",
+    });
+    // Le jeton ne revient jamais au modèle.
+    expect(result.text).not.toMatch(/access-|refresh-|Bearer/);
+  });
+
+  test("Bruno, avec son propre jeton, ne lit pas le document d'Alice", async () => {
+    const result = await callTool(
+      bruno(),
+      "read_document",
+      { documentId: ALICE_NOTE },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("403");
+    expect(result.text).not.toContain(ALICE_SECRET);
+  });
+
+  test("les sous-pages d'un document", async () => {
+    const result = await callTool(
+      alice(),
+      "list_child_documents",
+      { documentId: ALICE_NOTE },
+      ENVIRONMENT,
+    );
+    expect(result.text).toContain("Annexe budgétaire");
+    expect(result.identifiers).toEqual({ documentIds: [ALICE_CHILD] });
+  });
+
+  test("un identifiant qui n'est pas un UUID est refusé avant le réseau", async () => {
+    const before = fake.requests.length;
+    for (const documentId of [
+      "../users/me",
+      `${ALICE_NOTE}/accesses`,
+      `${ALICE_NOTE}?x=1`,
+      "1234",
+      42,
+      undefined,
+    ]) {
+      for (const tool of ["read_document", "list_child_documents"]) {
+        const result = await callTool(
+          alice(),
+          tool,
+          { documentId },
+          ENVIRONMENT,
+        );
+        expect(result.isError).toBe(true);
+      }
+    }
+    expect(fake.requests.length).toBe(before);
+  });
+
+  test("un document inconnu : Docs le dit, sans rien d'autre", async () => {
+    const result = await callTool(
+      alice(),
+      "read_document",
+      { documentId: "cccccccc-1111-4111-8111-cccccccccccc" },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("no document with this id");
+  });
+});
+
+describe("créer, au nom de la personne", () => {
+  test("avec un contenu : un fichier Markdown, dont Docs tire le titre", async () => {
+    const result = await callTool(
+      alice(),
+      "create_document",
+      {
+        title: "Compte rendu 2026/12",
+        content: "# Compte rendu\n\nDécision : lancer le pilote.",
+      },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    const made = fake.created.at(-1);
+    expect(made).toMatchObject({
+      owner: "alice",
+      via: "multipart",
+      // La barre aurait fait perdre le début du titre à Docs (Django ne garde que le nom de base).
+      fileName: "Compte rendu 2026-12.md",
+      title: "Compte rendu 2026-12.md",
+      content: "# Compte rendu\n\nDécision : lancer le pilote.",
+      parentId: null,
+    });
+    expect(result.text).toContain(
+      `Created [Compte rendu 2026-12.md](${fake.docsOrigin}/docs/${made?.id}/)`,
+    );
+    expect(result.text).toContain("at the top level");
+    expect(result.identifiers).toEqual({ documentId: String(made?.id) });
+    expect(fake.requests.at(-1)).toMatchObject({
+      method: "POST",
+      path: "/external_api/v1.0/documents/",
+    });
+  });
+
+  test("sans contenu : un document vide, avec son titre tel quel", async () => {
+    const result = await callTool(
+      alice(),
+      "create_document",
+      { title: "Brouillon" },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(fake.created.at(-1)).toMatchObject({
+      owner: "alice",
+      via: "json",
+      title: "Brouillon",
+    });
+    expect(fake.requests.at(-1)?.contentType).toBe("application/json");
+  });
+
+  test("sous un parent : le chemin des enfants, et le parent dans l'audit", async () => {
+    const result = await callTool(
+      alice(),
+      "create_document",
+      { title: "Relevé de décisions", content: "- Go", parentId: ALICE_NOTE },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    const made = fake.created.at(-1);
+    expect(made).toMatchObject({ owner: "alice", parentId: ALICE_NOTE });
+    expect(fake.requests.at(-1)?.path).toBe(
+      `/external_api/v1.0/documents/${ALICE_NOTE}/children/`,
+    );
+    expect(result.identifiers).toEqual({
+      documentId: String(made?.id),
+      parentId: ALICE_NOTE,
+    });
+  });
+
+  test("Bruno ne crée rien sous le document d'Alice", async () => {
+    const count = fake.created.length;
+    const result = await callTool(
+      bruno(),
+      "create_document",
+      { title: "Intrus", content: "x", parentId: ALICE_NOTE },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(fake.created.length).toBe(count);
+  });
+
+  test("un titre ou un parent douteux est refusé avant le réseau", async () => {
+    const before = fake.requests.length;
+    for (const args of [
+      { title: "" },
+      { title: "   " },
+      { title: 42 },
+      { title: "x".repeat(253) },
+      { title: "Ok", parentId: "../users/me" },
+      { title: "Ok", content: "x".repeat(1_000_001) },
+    ]) {
+      const result = await callTool(
+        alice(),
+        "create_document",
+        args,
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+    }
+    expect(fake.requests.length).toBe(before);
+  });
+
+  test("Docs sans conversion : la phrase dit quoi faire", async () => {
+    fake.setConversionUploadEnabled(false);
+    try {
+      const result = await callTool(
+        alice(),
+        "create_document",
+        { title: "Avec contenu", content: "x" },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain("CONVERSION_UPLOAD_ENABLED");
+    } finally {
+      fake.setConversionUploadEnabled(true);
+    }
+  });
+});
+
+describe("le jeton ne part que vers le Docs de la configuration", () => {
+  test("sans configuration, rien n'est envoyé", async () => {
+    const before = fake.requests.length;
+    const result = await callTool(alice(), "list_recent_documents", {}, {});
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("not set up");
+    expect(fake.requests.length).toBe(before);
+  });
+
+  test("une connexion qui nomme une autre adresse est refusée avant le réseau", async () => {
+    const other = startFakeLaSuite({ documents: [] });
+    try {
+      for (const url of [
+        other.docsApiUrl,
+        `${fake.docsOrigin}/api/v1.0`,
+        `${fake.docsApiUrl}/documents`,
+        fake.docsOrigin,
+      ]) {
+        const result = await callTool(
+          { url, token: fake.issueAccessToken("alice") },
+          "list_recent_documents",
+          {},
+          ENVIRONMENT,
+        );
+        expect(result.isError).toBe(true);
+        expect(result.text).toContain(
+          "does not point at this deployment's Docs",
+        );
+      }
+      expect(other.requests).toEqual([]);
+    } finally {
+      other.stop();
+    }
+  });
+
+  test("une barre finale sur l'adresse de la connexion reste la même adresse", async () => {
+    const result = await callTool(
+      { url: `${fake.docsApiUrl}/`, token: fake.issueAccessToken("alice") },
+      "list_recent_documents",
+      {},
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+  });
+
+  test("une redirection n'est jamais suivie : le jeton ne part pas ailleurs", async () => {
+    const elsewhere = startFakeLaSuite({ documents: [] });
+    fake.redirectEverythingTo(elsewhere.docsOrigin);
+    try {
+      const result = await callTool(
+        alice(),
+        "list_recent_documents",
+        {},
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain("redirect");
+      expect(elsewhere.requests).toEqual([]);
+    } finally {
+      fake.redirectEverythingTo(null);
+      elsewhere.stop();
+    }
+  });
+
+  test("sans jeton, rien n'est envoyé", async () => {
+    const before = fake.requests.length;
+    const result = await callTool(
+      { url: fake.docsApiUrl },
+      "list_recent_documents",
+      {},
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(fake.requests.length).toBe(before);
+  });
+
+  test("un jeton que Docs refuse : la personne sait quoi faire", async () => {
+    const result = await callTool(
+      { url: fake.docsApiUrl, token: "jeton-inconnu" },
+      "list_recent_documents",
+      {},
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("sign in to Docs once");
+  });
+
+  test("un outil inconnu n'appelle rien", async () => {
+    const before = fake.requests.length;
+    const result = await callTool(
+      alice(),
+      "delete_document",
+      { documentId: ALICE_NOTE },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(fake.requests.length).toBe(before);
+  });
+});
+
+describe("les morceaux", () => {
+  test("documentIdSegment : un UUID, en minuscules, rien d'autre", () => {
+    expect(documentIdSegment(` ${ALICE_NOTE.toUpperCase()} `)).toBe(ALICE_NOTE);
+    expect(documentIdSegment("../x")).toBeNull();
+    expect(documentIdSegment(`${ALICE_NOTE}/`)).toBeNull();
+  });
+
+  test("documentTitle : sans caractère de contrôle ni barre, ni trop long", () => {
+    expect(documentTitle("Ligne\u0000un\ndeux\u0085 a/b\\c")).toBe(
+      "Ligne un deux a-b-c",
+    );
+    expect(documentTitle("x".repeat(252))).toHaveLength(252);
+    expect(documentTitle("x".repeat(253))).toBeNull();
+    expect(documentTitle(" \n ")).toBeNull();
+  });
+
+  test("markdownFileName : .md ajouté une fois", () => {
+    expect(markdownFileName("Compte rendu")).toBe("Compte rendu.md");
+    expect(markdownFileName("notes.MD")).toBe("notes.MD");
+    expect(markdownFileName("x".repeat(252))).toHaveLength(255);
+  });
+});

@@ -2,6 +2,7 @@ import * as arcade from "./arcade";
 import * as builtinRoutines from "./builtin-routines";
 import * as composio from "./composio";
 import * as driveRest from "./google-drive-rest";
+import * as laSuiteDocs from "./lasuite-docs";
 import type { ListedTool, McpCallResult } from "./mcp";
 import * as mcp from "./mcp";
 import * as microsoftGraph from "./microsoft-graph";
@@ -145,6 +146,7 @@ export type TransportKind =
   | "mcp"
   | "google-drive-rest"
   | "microsoft-graph"
+  | "lasuite-docs"
   | "builtin-routines"
   | "composio"
   | "arcade"
@@ -177,6 +179,7 @@ const TRANSPORTS: Record<TransportKind, VendorTransport> = {
   mcp,
   "google-drive-rest": driveRest,
   "microsoft-graph": microsoftGraph,
+  "lasuite-docs": laSuiteDocs,
   "builtin-routines": builtinRoutines,
   composio,
   arcade,

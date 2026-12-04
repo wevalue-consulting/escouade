@@ -35,6 +35,8 @@ import {
 import { isNeverAllowedHostname } from "../computer/target";
 // `edition.ts` imports only types, so asking it which edition is running adds no cycle.
 import { currentEdition } from "../edition";
+// Escouade : la configuration La Suite du déploiement. `lasuite.ts` n'importe pas le catalogue.
+import { type LaSuiteConfiguration, laSuiteConfiguration } from "./lasuite";
 // Escouade : l'adresse de SearXNG. Le module n'importe que `target.ts`, donc aucun cycle.
 import { SEARXNG_URL_VARIABLE, searxngEndpoint } from "./searxng-address";
 // Type-only, so naming the transport here creates no import cycle with the registry that resolves it.
@@ -82,6 +84,15 @@ export type CatalogueAuth =
        */
       directory?: "microsoft-entra";
       /**
+       * Escouade : les adresses du fournisseur d'identité ne sont pas écrites ici, mais dans la
+       * configuration La Suite du déploiement (`LASUITE_OIDC_AUTHORIZATION_URL`,
+       * `LASUITE_OIDC_TOKEN_URL`, voir `lasuite.ts`), comme ses scopes (`LASUITE_OIDC_SCOPES`). Chaque
+       * administration a le sien (ProConnect, Keycloak) : aucun hôte ne peut être épinglé pour toutes.
+       * `authorizationUrl` et `tokenUrl` restent alors vides, et {@link oauthEndpointsFor} est le seul
+       * à rendre les vraies, ou null quand la configuration manque.
+       */
+      issuer?: "lasuite";
+      /**
        * What to ask a person to consent to. Narrow on purpose: a scope granted by everybody who
        * connects and used by nothing is a permission nobody remembers agreeing to. Empty for a
        * vendor whose consent screen itself is the scoping (Notion), where scope strings would
@@ -126,6 +137,13 @@ export type CatalogueEntry = {
    * anchored at both ends so it cannot match a host that merely ends in the vendor's domain.
    */
   hostPattern?: string;
+  /**
+   * Escouade : l'hôte n'est ni épinglé ni tapé par un administrateur, il est celui que l'exploitant a
+   * écrit dans la configuration La Suite du déploiement (`LASUITE_DOCS_URL`), relue à chaque usage.
+   * `host` est alors null, et aucun hôte venu d'un appelant ou de la base n'est jamais pris à sa place
+   * (voir {@link hostAdmissible} et {@link resolveServerUrl}).
+   */
+  configuredBy?: "lasuite";
   /** The path the MCP endpoint is served at. Frozen here, never taken from a caller. */
   path: string;
   /**
@@ -192,6 +210,11 @@ export type CatalogueEntry = {
    */
   alwaysAsk?: readonly string[];
   /**
+   * La phrase que la carte montre pour un outil de {@link CatalogueEntry.alwaysAsk}, quand ce n'est
+   * pas une invitation. Absente : la phrase de l'invitation (`ALWAYS_ASK_REASON`).
+   */
+  alwaysAskReasons?: Readonly<Record<string, string>>;
+  /**
    * L'appel part toujours sur le compte de la personne qui demande, jamais sur celui d'une autre.
    *
    * Sans ce drapeau, un Bot d'équipe publié à qui un administrateur a donné un connecteur personnel
@@ -252,7 +275,22 @@ export function microsoftDirectory(
 export function oauthEndpointsFor(
   auth: Extract<CatalogueAuth, { kind: "user-oauth" }>,
   environment: Record<string, string | undefined> = process.env,
-): { authorizationUrl: string; tokenUrl: string } | null {
+): {
+  authorizationUrl: string;
+  tokenUrl: string;
+  /** Escouade : les scopes à demander, quand ils viennent de la configuration et non de l'entrée. */
+  scopes?: readonly string[];
+} | null {
+  // Escouade : La Suite, dont les adresses sont celles de la configuration, ou aucune.
+  if (auth.issuer === "lasuite") {
+    const configuration = laSuiteFor(environment);
+    if (!configuration) return null;
+    return {
+      authorizationUrl: configuration.authorizationUrl,
+      tokenUrl: configuration.tokenUrl,
+      scopes: configuration.scopes,
+    };
+  }
   if (auth.directory === undefined) {
     return { authorizationUrl: auth.authorizationUrl, tokenUrl: auth.tokenUrl };
   }
@@ -263,6 +301,54 @@ export function oauthEndpointsFor(
     authorizationUrl: auth.authorizationUrl.replace(DIRECTORY_SEGMENT, segment),
     tokenUrl: auth.tokenUrl.replace(DIRECTORY_SEGMENT, segment),
   };
+}
+
+/**
+ * Escouade : l'entrée telle qu'on la présente au consentement, avec l'adresse et les scopes que
+ * {@link oauthEndpointsFor} a rendus. Les scopes de l'entrée ne servent que quand la configuration
+ * n'en donne pas : pour Docs, ce sont ceux de `LASUITE_OIDC_SCOPES` (ou `openid offline_access`).
+ */
+export function consentAuthFor(
+  auth: Extract<CatalogueAuth, { kind: "user-oauth" }>,
+  endpoints: NonNullable<ReturnType<typeof oauthEndpointsFor>>,
+): Extract<CatalogueAuth, { kind: "user-oauth" }> {
+  return {
+    ...auth,
+    authorizationUrl: endpoints.authorizationUrl,
+    scopes: endpoints.scopes ?? auth.scopes,
+  };
+}
+
+/**
+ * Escouade : la configuration La Suite de ce déploiement, ou null quand elle manque ou ne vaut rien.
+ * Le seul chemin du catalogue vers `LASUITE_*` ; `MCP_ALLOWED_HOSTS` y décide du http.
+ */
+export function laSuiteFor(
+  environment: Record<string, string | undefined> = process.env,
+): LaSuiteConfiguration | null {
+  const read = laSuiteConfiguration(
+    environment,
+    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
+  );
+  return read.ok ? read.configuration : null;
+}
+
+/**
+ * Escouade : pourquoi le connecteur La Suite ne peut pas servir sur ce déploiement, ou null s'il le
+ * peut. La phrase nomme la variable à poser ou à corriger.
+ */
+export function laSuiteSetupRefusal(
+  environment: Record<string, string | undefined> = process.env,
+): string | null {
+  const read = laSuiteConfiguration(
+    environment,
+    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
+  );
+  if (read.ok) return null;
+  return (
+    read.refusal ??
+    "Docs is not set up on this deployment: LASUITE_DOCS_URL, LASUITE_OIDC_AUTHORIZATION_URL and LASUITE_OIDC_TOKEN_URL are not set."
+  );
 }
 
 /** The research role a granted `serverId/toolName` ref plays, or null when it plays none. */
@@ -665,6 +751,62 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     askerAccountOnly: true,
     docsUrl: "https://learn.microsoft.com/en-us/graph/permissions-reference",
   },
+  /*
+   * Escouade : Docs, l'éditeur de La Suite numérique, avec le compte de la personne qui demande.
+   *
+   * Par l'API externe de Docs (`/external_api/v1.0`), où Docs est un serveur de ressources OIDC : il
+   * reçoit le jeton d'accès que le fournisseur d'identité de l'administration (ProConnect, Keycloak) a
+   * délivré à ce déploiement pour la personne, le fait vérifier par ce fournisseur, et n'ouvre que les
+   * documents que la personne peut ouvrir. Servi dans le processus (`lasuite-docs.ts`), comme
+   * Microsoft 365, et pas par un serveur MCP : un serveur MCP à part devrait recevoir ce jeton et le
+   * repasser à Docs, ce que la spécification MCP interdit, ou l'échanger, ce que ProConnect n'offre
+   * pas. L'assistant de La Suite (Conversations) appelle Docs de la même façon.
+   *
+   * L'hôte et les adresses OAuth sont ceux de la configuration (`lasuite.ts`) : fermé tant qu'elle
+   * manque. Lecture libre ; la seule écriture, créer un document, est soumise à la personne à chaque
+   * fois (`alwaysAsk`). Ni suppression, ni partage, ni modification d'un document existant.
+   */
+  {
+    key: "lasuite-docs",
+    title: "Docs",
+    vendor: "La Suite numérique",
+    summary:
+      "Documents Docs (La Suite numérique) de la personne qui demande : chercher, lire, créer. Chaque création lui est soumise.",
+    personalSummary:
+      "Vos documents Docs (La Suite numérique) : chercher, lire, créer. Chaque création vous est soumise.",
+    host: null,
+    configuredBy: "lasuite",
+    path: "/external_api/v1.0",
+    transport: "lasuite-docs",
+    auth: {
+      kind: "user-oauth",
+      // Vides : les adresses sont celles de la configuration, rendues par `oauthEndpointsFor`.
+      authorizationUrl: "",
+      tokenUrl: "",
+      issuer: "lasuite",
+      // Remplacés par ceux de la configuration (`LASUITE_OIDC_SCOPES`, `openid offline_access` sinon).
+      scopes: Object.freeze(["openid"]),
+    },
+    writeTools: Object.freeze(["create_document"]),
+    /*
+     * Tous les outils de `lasuite-docs.ts` qui ne font que lire. Un outil ajouté plus tard au
+     * transport est une écriture tant qu'il n'est pas nommé ici.
+     */
+    readTools: Object.freeze([
+      "search_documents",
+      "list_recent_documents",
+      "read_document",
+      "list_child_documents",
+    ]),
+    alwaysAsk: Object.freeze(["create_document"]),
+    alwaysAskReasons: Object.freeze({
+      create_document:
+        "Le document est créé dans Docs à votre nom ; sous un document parent, il est aussitôt visible de ceux qui y ont accès. Chaque création vous est soumise.",
+    }),
+    askerAccountOnly: true,
+    docsUrl:
+      "https://github.com/suitenumerique/docs/blob/v6.1.1/documentation/resource_server.md",
+  },
   {
     key: "routines",
     title: "Routines",
@@ -784,6 +926,11 @@ export function closedEntryRefusal(
   entry: CatalogueEntry | null,
   environment: Record<string, string | undefined> = process.env,
 ): string | null {
+  // Escouade : La Suite est fermée tant que sa configuration manque ou ne vaut rien.
+  if (entry?.configuredBy === "lasuite") {
+    const refusal = laSuiteSetupRefusal(environment);
+    if (refusal) return `${refusal} Nothing was sent to Docs.`;
+  }
   if (!entry || catalogueOffered(entry, environment)) return null;
   if (entry.vendor.toLowerCase() === SEARXNG_VENDOR)
     return `${entry.title} is closed on this deployment: ${SEARXNG_URL_VARIABLE} is not set to a usable address, so nothing was sent.`;
@@ -809,8 +956,16 @@ export function summaryFor(entry: CatalogueEntry): string {
  * falling through, because the failure mode of the opposite arrangement is a deployment reaching an
  * address nobody chose.
  */
-export function hostAdmissible(entry: CatalogueEntry, host: string): boolean {
+export function hostAdmissible(
+  entry: CatalogueEntry,
+  host: string,
+  environment: Record<string, string | undefined> = process.env,
+): boolean {
   if (entry.host !== null) return entry.host === host;
+  // Escouade : l'origine écrite par l'exploitant, et elle seule ; rien sans configuration.
+  if (entry.configuredBy === "lasuite") {
+    return laSuiteFor(environment)?.docsOrigin === host;
+  }
   const pattern = PATTERNS.get(entry.key);
   if (!pattern) return false;
   return pattern.test(host);
@@ -831,9 +986,13 @@ export function resolveServerUrl(
   const entry = catalogueEntry(key);
   if (!entry || !catalogueOffered(entry, environment)) return null;
 
-  const host = entry.host ?? instanceHost ?? null;
+  // Escouade : pour La Suite, l'hôte de la configuration ; celui d'un appelant n'est jamais lu.
+  const host =
+    entry.configuredBy === "lasuite"
+      ? (laSuiteFor(environment)?.docsOrigin ?? null)
+      : (entry.host ?? instanceHost ?? null);
   if (host === null) return null;
-  if (!hostAdmissible(entry, host)) return null;
+  if (!hostAdmissible(entry, host, environment)) return null;
 
   // The path is joined rather than concatenated blindly so a root path does not produce a double
   // slash, which some servers treat as a different route.
@@ -1084,10 +1243,19 @@ export function parseMcpAllowedHosts(value: string | undefined): Set<string> {
  * l'administrateur a saisi, le même pour tout le monde : une intégration partagée, ou des droits
  * d'application sur toutes les boîtes. C'est exactement ce que ces deux connecteurs excluent.
  */
-function askerAccountOnlyEntryAt(host: string): CatalogueEntry | null {
+function askerAccountOnlyEntryAt(
+  host: string,
+  environment: Record<string, string | undefined> = process.env,
+): CatalogueEntry | null {
   for (const entry of CATALOGUE) {
-    if (!entry.askerAccountOnly || entry.host === null) continue;
-    if (new URL(entry.host).hostname.toLowerCase() === host) return entry;
+    if (!entry.askerAccountOnly) continue;
+    // Escouade : l'hôte de Docs est celui de la configuration La Suite, quand il y en a une.
+    const pinned =
+      entry.configuredBy === "lasuite"
+        ? (laSuiteFor(environment)?.docsOrigin ?? null)
+        : entry.host;
+    if (pinned === null) continue;
+    if (new URL(pinned).hostname.toLowerCase() === host) return entry;
   }
   return null;
 }
@@ -1097,6 +1265,7 @@ export function customUrlRefusal(
   allowedHosts: ReadonlySet<string> = parseMcpAllowedHosts(
     process.env.MCP_ALLOWED_HOSTS,
   ),
+  environment: Record<string, string | undefined> = process.env,
 ): string | null {
   let url: URL;
   try {
@@ -1156,9 +1325,9 @@ export function customUrlRefusal(
   // function refuses walks straight through it.
   const host = url.hostname.toLowerCase().replace(/\.+$/, "");
 
-  // Escouade : ni Microsoft Graph ni Notion par une adresse saisie, même listée dans
-  // `MCP_ALLOWED_HOSTS` (voir `askerAccountOnlyEntryAt`).
-  const personal = askerAccountOnlyEntryAt(host);
+  // Escouade : ni Microsoft Graph, ni Notion, ni le Docs de la configuration La Suite par une adresse
+  // saisie, même listée dans `MCP_ALLOWED_HOSTS` (voir `askerAccountOnlyEntryAt`).
+  const personal = askerAccountOnlyEntryAt(host, environment);
   if (personal) {
     return `That address is ${personal.title}'s, which only works with each person's own account. Add ${personal.title} from the apps list instead.`;
   }

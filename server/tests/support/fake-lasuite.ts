@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Un faux La Suite pour les tests du connecteur Docs : l'API externe de Docs (un serveur de
+ * ressources OIDC, `/external_api/v1.0`) et le point de jetons du fournisseur d'identité, chacun sur
+ * son port local.
+ *
+ * Ce faux suit Docs v6.1.1 sur ce que le connecteur utilise, et seulement là :
+ * - un jeton d'accès désigne une personne ; inconnu, il reçoit un 401, comme le fait Docs quand
+ *   l'introspection le refuse ;
+ * - une personne ne voit que les documents auxquels elle a accès ; un document qu'elle ne peut pas
+ *   ouvrir répond 403, un document inconnu 404 ;
+ * - une liste est paginée (`{count, next, previous, results}`) et ne montre que les documents de
+ *   premier niveau ; `?title=` filtre sur le titre, sans tenir compte de la casse ;
+ * - créer avec un fichier : l'extension doit être `.md` ou `.docx`, et le titre du document est le
+ *   nom du fichier, extension comprise ; sans fichier, le titre envoyé ;
+ * - sous un parent, il faut pouvoir modifier le parent, et l'enfant hérite de ses accès.
+ *
+ * Tout ce qui arrive est enregistré, y compris ce qui est refusé, pour vérifier ce qui n'a PAS été
+ * appelé. Les chemins que le connecteur n'utilise jamais (partage, suppression, modification)
+ * répondent 405 et sont gardés à part.
+ */
+
+export type FakeDocument = {
+  id: string;
+  title: string;
+  /** Le Markdown du document. */
+  content: string;
+  /** Les personnes qui peuvent l'ouvrir. La première en est propriétaire. */
+  readers: string[];
+  /** Les personnes qui peuvent le modifier, et donc y créer un sous-document. */
+  editors: string[];
+  parentId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type DocsRequest = {
+  method: string;
+  path: string;
+  query: Record<string, string>;
+  /** La personne du jeton, ou null quand il est inconnu ou absent. */
+  owner: string | null;
+  authorization: string | null;
+  contentType: string | null;
+};
+
+export type CreatedDocument = {
+  owner: string;
+  id: string;
+  title: string;
+  content: string;
+  parentId: string | null;
+  /** `multipart` : un fichier converti ; `json` : un titre seul. */
+  via: "multipart" | "json";
+  fileName: string | null;
+};
+
+const API = "/external_api/v1.0";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function startFakeLaSuite(input: {
+  documents: FakeDocument[];
+  /** Docs sans `CONVERSION_UPLOAD_ENABLED` : un fichier envoyé est refusé. */
+  conversionUploadEnabled?: boolean;
+}) {
+  const documents = new Map(
+    input.documents.map((document) => [document.id, { ...document }]),
+  );
+  const requests: DocsRequest[] = [];
+  const forbiddenRequests: DocsRequest[] = [];
+  const created: CreatedDocument[] = [];
+  const tokenRequests: URLSearchParams[] = [];
+  let conversionUploadEnabled = input.conversionUploadEnabled ?? true;
+  /** Quand une adresse est posée, chaque requête à Docs y est renvoyée (302). */
+  let redirectEverythingTo: string | null = null;
+
+  const accessTokens = new Map<string, string>();
+  const refreshTokens = new Map<string, string>();
+  let minted = 0;
+  const issueAccessToken = (owner: string) => {
+    minted += 1;
+    const token = `access-${owner}-${minted}`;
+    accessTokens.set(token, owner);
+    return token;
+  };
+  const issueRefreshToken = (owner: string) => {
+    minted += 1;
+    const token = `refresh-${owner}-${minted}`;
+    refreshTokens.set(token, owner);
+    return token;
+  };
+
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+
+  const summary = (document: FakeDocument) => ({
+    id: document.id,
+    title: document.title,
+    numchild: [...documents.values()].filter(
+      (child) => child.parentId === document.id,
+    ).length,
+    created_at: document.createdAt ?? "2026-12-01T09:00:00Z",
+    updated_at: document.updatedAt ?? "2026-12-01T09:00:00Z",
+  });
+  const page = (items: FakeDocument[]) =>
+    json(200, {
+      count: items.length,
+      next: null,
+      previous: null,
+      results: items.map(summary),
+    });
+
+  const docs = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(request) {
+      const url = new URL(request.url);
+      const authorization = request.headers.get("authorization");
+      const token = authorization?.startsWith("Bearer ")
+        ? authorization.slice("Bearer ".length)
+        : null;
+      const owner = token ? (accessTokens.get(token) ?? null) : null;
+      const record: DocsRequest = {
+        method: request.method,
+        path: url.pathname,
+        query: Object.fromEntries(url.searchParams),
+        owner,
+        authorization,
+        contentType: request.headers.get("content-type"),
+      };
+      requests.push(record);
+
+      if (redirectEverythingTo) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: `${redirectEverythingTo}${url.pathname}` },
+        });
+      }
+      if (!url.pathname.startsWith(`${API}/`)) {
+        return json(404, { detail: "Not found." });
+      }
+      if (!owner) {
+        return json(401, {
+          detail: "Authentication credentials were not provided.",
+        });
+      }
+
+      const rest = url.pathname.slice(API.length);
+      const segments = rest.split("/").filter(Boolean);
+      const canRead = (document: FakeDocument) =>
+        document.readers.includes(owner);
+      const canEdit = (document: FakeDocument) =>
+        document.editors.includes(owner);
+
+      // GET /documents/
+      if (
+        request.method === "GET" &&
+        segments.length === 1 &&
+        segments[0] === "documents"
+      ) {
+        const title = url.searchParams.get("title")?.toLowerCase() ?? "";
+        const visible = [...documents.values()]
+          .filter((document) => !document.parentId && canRead(document))
+          .filter((document) => document.title.toLowerCase().includes(title))
+          .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+        return page(visible);
+      }
+
+      // POST /documents/ et POST /documents/{id}/children/
+      const createsAtTop = segments.length === 1 && segments[0] === "documents";
+      const createsUnder =
+        segments.length === 3 &&
+        segments[0] === "documents" &&
+        segments[2] === "children";
+      if (request.method === "POST" && (createsAtTop || createsUnder)) {
+        let parent: FakeDocument | undefined;
+        if (createsUnder) {
+          parent = documents.get(segments[1] ?? "");
+          if (!parent)
+            return json(404, {
+              detail: "No Document matches the given query.",
+            });
+          if (!canEdit(parent)) {
+            return json(403, {
+              detail: "You do not have permission to perform this action.",
+            });
+          }
+        }
+        let title = "";
+        let content = "";
+        let via: CreatedDocument["via"] = "json";
+        let fileName: string | null = null;
+        if (record.contentType?.startsWith("multipart/form-data")) {
+          via = "multipart";
+          const form = await request.formData();
+          const file = form.get("file");
+          if (!(file instanceof File)) {
+            return json(400, { file: ["No file was submitted."] });
+          }
+          if (!conversionUploadEnabled) {
+            return json(400, { file: ["file upload is not allowed"] });
+          }
+          fileName = file.name;
+          const extension = file.name.includes(".")
+            ? file.name.slice(file.name.lastIndexOf(".")).toLowerCase()
+            : "";
+          if (extension !== ".md" && extension !== ".docx") {
+            return json(400, {
+              file: [
+                `File extension ${extension} is not allowed. Allowed extensions are: ['.docx', '.md'].`,
+              ],
+            });
+          }
+          title = file.name;
+          content = await file.text();
+        } else {
+          const body = (await request.json().catch(() => null)) as {
+            title?: unknown;
+          } | null;
+          if (typeof body?.title !== "string" || body.title === "") {
+            return json(400, { title: ["This field is required."] });
+          }
+          title = body.title;
+        }
+        minted += 1;
+        const id = `00000000-0000-4000-8000-${String(minted).padStart(12, "0")}`;
+        const document: FakeDocument = {
+          id,
+          title,
+          content,
+          readers: parent ? [...new Set([owner, ...parent.readers])] : [owner],
+          editors: parent ? [...new Set([owner, ...parent.editors])] : [owner],
+          ...(parent ? { parentId: parent.id } : {}),
+          createdAt: "2026-12-04T10:00:00Z",
+          updatedAt: "2026-12-04T10:00:00Z",
+        };
+        documents.set(id, document);
+        created.push({
+          owner,
+          id,
+          title,
+          content,
+          parentId: parent?.id ?? null,
+          via,
+          fileName,
+        });
+        return json(201, { ...summary(document), id, title });
+      }
+
+      // GET /documents/{id}/formatted-content/ et GET /documents/{id}/children/
+      if (
+        request.method === "GET" &&
+        segments.length === 3 &&
+        segments[0] === "documents" &&
+        UUID.test(segments[1] ?? "")
+      ) {
+        const document = documents.get(segments[1] ?? "");
+        if (!document) {
+          return json(404, { detail: "No Document matches the given query." });
+        }
+        if (!canRead(document)) {
+          return json(403, {
+            detail: "You do not have permission to perform this action.",
+          });
+        }
+        if (segments[2] === "formatted-content") {
+          if (url.searchParams.get("content_format") !== "markdown") {
+            return json(400, { content_format: ["Unsupported format."] });
+          }
+          return json(200, {
+            id: document.id,
+            title: document.title,
+            content: document.content,
+            created_at: document.createdAt ?? "2026-12-01T09:00:00Z",
+            updated_at: document.updatedAt ?? "2026-12-01T09:00:00Z",
+          });
+        }
+        if (segments[2] === "children") {
+          return page(
+            [...documents.values()].filter(
+              (child) => child.parentId === document.id && canRead(child),
+            ),
+          );
+        }
+      }
+
+      // Tout le reste : ce que le connecteur ne doit jamais demander.
+      forbiddenRequests.push(record);
+      return json(405, { detail: `Method "${request.method}" not allowed.` });
+    },
+  });
+
+  const idp = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(request) {
+      const form = new URLSearchParams(await request.text());
+      tokenRequests.push(form);
+      if (form.get("grant_type") !== "refresh_token") {
+        return json(400, { error: "unsupported_grant_type" });
+      }
+      const presented = form.get("refresh_token") ?? "";
+      const owner = refreshTokens.get(presented);
+      if (!owner) return json(400, { error: "invalid_grant" });
+      // Rotation : le jeton présenté ne servira plus.
+      refreshTokens.delete(presented);
+      return json(200, {
+        token_type: "Bearer",
+        expires_in: 300,
+        access_token: issueAccessToken(owner),
+        refresh_token: issueRefreshToken(owner),
+        scope: "openid offline_access",
+      });
+    },
+  });
+
+  const docsOrigin = `http://127.0.0.1:${docs.port}`;
+  const idpOrigin = `http://127.0.0.1:${idp.port}`;
+  return {
+    docsOrigin,
+    docsApiUrl: `${docsOrigin}${API}`,
+    authorizationUrl: `${idpOrigin}/realms/lasuite/protocol/openid-connect/auth`,
+    tokenUrl: `${idpOrigin}/realms/lasuite/protocol/openid-connect/token`,
+    /** `MCP_ALLOWED_HOSTS` qui admet les deux faux en http. */
+    allowedHosts: `127.0.0.1:${docs.port},127.0.0.1:${idp.port}`,
+    /** La configuration La Suite qui désigne ce faux. */
+    environment(): Record<string, string> {
+      return {
+        LASUITE_DOCS_URL: docsOrigin,
+        LASUITE_OIDC_AUTHORIZATION_URL: `${idpOrigin}/realms/lasuite/protocol/openid-connect/auth`,
+        LASUITE_OIDC_TOKEN_URL: `${idpOrigin}/realms/lasuite/protocol/openid-connect/token`,
+        MCP_ALLOWED_HOSTS: `127.0.0.1:${docs.port},127.0.0.1:${idp.port}`,
+      };
+    },
+    documents,
+    requests,
+    forbiddenRequests,
+    created,
+    tokenRequests,
+    issueAccessToken,
+    issueRefreshToken,
+    setConversionUploadEnabled(enabled: boolean) {
+      conversionUploadEnabled = enabled;
+    },
+    redirectEverythingTo(origin: string | null) {
+      redirectEverythingTo = origin;
+    },
+    stop() {
+      docs.stop(true);
+      idp.stop(true);
+    },
+  };
+}

@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { isNeverAllowedHostname } from "../computer/target";
+
+/**
+ * La configuration La Suite du déploiement : où est l'instance Docs, et où la personne consent.
+ *
+ * Docs (La Suite numérique) n'a pas d'hôte unique : chaque administration héberge le sien, derrière
+ * son fournisseur d'identité (ProConnect, Keycloak). L'entrée `lasuite-docs` du catalogue n'épingle
+ * donc ni son hôte ni ses adresses OAuth dans le code : l'exploitant les écrit dans `.env`, et ce
+ * module est le seul à les lire. Lu à chaque usage, jamais mis en cache.
+ *
+ * FERMÉ PAR DÉFAUT. Tant que les trois variables ne sont pas posées et valides, aucune adresse
+ * n'existe : ni consentement, ni échange de jeton, ni appel à Docs. Une variable posée mais invalide
+ * ferme tout, elle n'est jamais complétée ni devinée.
+ *
+ * Les règles d'une adresse, les mêmes pour les trois :
+ * - https, sauf pour un hôte que l'exploitant a nommé dans `MCP_ALLOWED_HOSTS` (une pile de test
+ *   locale, un réseau interne) : la même liste, et le même sens, que pour un serveur MCP interne ;
+ * - aucun identifiant dans l'adresse, aucun paramètre, aucun fragment : rien de secret ne s'y glisse,
+ *   et l'adresse dite est l'adresse appelée ;
+ * - jamais l'adresse des identifiants du cloud, même nommée.
+ * Celle de Docs est une origine (`https://docs.ministere.fr`), sans chemin : le chemin de l'API
+ * (`/external_api/v1.0`) est celui du code.
+ */
+
+export type LaSuiteConfiguration = {
+  /** L'origine de l'instance Docs, sans barre finale : `https://docs.ministere.fr`. */
+  docsOrigin: string;
+  /** L'API externe de Docs, celle d'un serveur de ressources OIDC : origine + {@link DOCS_API_PATH}. */
+  docsApiUrl: string;
+  /** Où la personne consent, dans son navigateur. */
+  authorizationUrl: string;
+  /** Où le déploiement échange le code et renouvelle le jeton. */
+  tokenUrl: string;
+  /** Ce que le déploiement demande au consentement. Contient toujours `openid`. */
+  scopes: readonly string[];
+};
+
+/** Le chemin de l'API externe de Docs, version 1.0. Jamais lu d'ailleurs. */
+export const DOCS_API_PATH = "/external_api/v1.0";
+
+/** Les trois variables qui ouvrent le connecteur, toutes requises. */
+export const LASUITE_VARIABLES = [
+  "LASUITE_DOCS_URL",
+  "LASUITE_OIDC_AUTHORIZATION_URL",
+  "LASUITE_OIDC_TOKEN_URL",
+] as const;
+
+/**
+ * Les scopes demandés sans `LASUITE_OIDC_SCOPES` : `openid`, que Docs exige par défaut
+ * (`OIDC_RS_SCOPES`), et `offline_access`, sans lequel Keycloak ne délivre qu'un jeton de
+ * rafraîchissement lié à la session de connexion. ProConnect ne connaît pas `offline_access` : un
+ * déploiement ProConnect écrit `LASUITE_OIDC_SCOPES=openid`.
+ */
+export const DEFAULT_LASUITE_SCOPES: readonly string[] = Object.freeze([
+  "openid",
+  "offline_access",
+]);
+
+/** Un scope OAuth (RFC 6749, 3.3) : des caractères imprimables, sans espace, ni guillemet, ni `\`. */
+const SCOPE_TOKEN = /^[\x21\x23-\x5B\x5D-\x7E]{1,128}$/;
+
+/**
+ * Pourquoi cette adresse ne peut pas servir, ou null si elle le peut.
+ *
+ * `allowedHosts` est `MCP_ALLOWED_HOSTS` déjà lu (`parseMcpAllowedHosts`), passé par l'appelant pour
+ * que ce module n'importe pas le catalogue qui l'importe.
+ */
+export function laSuiteUrlRefusal(
+  name: string,
+  raw: string,
+  allowedHosts: ReadonlySet<string>,
+  shape: "origin" | "endpoint",
+): string | null {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return `${name} is not a URL.`;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    return `${name} must be an https address.`;
+  }
+  const host = url.hostname.toLowerCase().replace(/\.+$/, "");
+  if (
+    url.protocol === "http:" &&
+    !allowedHosts.has(url.host.toLowerCase()) &&
+    !allowedHosts.has(host)
+  ) {
+    return `${name} must be an https address, unless its host is named in MCP_ALLOWED_HOSTS.`;
+  }
+  if (url.username || url.password) {
+    return `${name} must not carry a user name or a password.`;
+  }
+  if (url.search || url.hash || raw.includes("?") || raw.includes("#")) {
+    return `${name} must not carry parameters or a fragment.`;
+  }
+  if (isNeverAllowedHostname(host)) {
+    return `${name} names the address that holds this deployment's own cloud credentials.`;
+  }
+  if (shape === "origin" && url.pathname !== "/") {
+    return `${name} must be the address of the Docs instance alone, without a path.`;
+  }
+  return null;
+}
+
+/**
+ * La configuration La Suite de ce déploiement, ou la raison pour laquelle il n'en a pas.
+ *
+ * `null` quand aucune des trois variables n'est posée : le connecteur n'est simplement pas installé.
+ * Une raison quand l'exploitant en a posé une partie, ou une invalide : c'est ce qu'il doit corriger.
+ */
+export function laSuiteConfiguration(
+  environment: Record<string, string | undefined>,
+  allowedHosts: ReadonlySet<string>,
+):
+  | { ok: true; configuration: LaSuiteConfiguration }
+  | { ok: false; refusal: string | null } {
+  const values = LASUITE_VARIABLES.map(
+    (name) => [name, environment[name]?.trim() ?? ""] as const,
+  );
+  if (values.every(([, value]) => value === "")) {
+    return { ok: false, refusal: null };
+  }
+  const missing = values.filter(([, value]) => value === "");
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      refusal: `Docs is not set up on this deployment: ${missing.map(([name]) => name).join(", ")} ${missing.length > 1 ? "are" : "is"} not set.`,
+    };
+  }
+  const [[, docs], [, authorization], [, token]] = values;
+  for (const [name, value, shape] of [
+    ["LASUITE_DOCS_URL", docs, "origin"],
+    ["LASUITE_OIDC_AUTHORIZATION_URL", authorization, "endpoint"],
+    ["LASUITE_OIDC_TOKEN_URL", token, "endpoint"],
+  ] as const) {
+    const refusal = laSuiteUrlRefusal(name, value, allowedHosts, shape);
+    if (refusal) {
+      return { ok: false, refusal: `Docs is not set up correctly: ${refusal}` };
+    }
+  }
+
+  const written = environment.LASUITE_OIDC_SCOPES?.trim() ?? "";
+  const scopes = written === "" ? DEFAULT_LASUITE_SCOPES : written.split(/\s+/);
+  if (!scopes.every((scope) => SCOPE_TOKEN.test(scope))) {
+    return {
+      ok: false,
+      refusal:
+        "Docs is not set up correctly: LASUITE_OIDC_SCOPES holds something that is not an OAuth scope.",
+    };
+  }
+  if (!scopes.includes("openid")) {
+    return {
+      ok: false,
+      refusal:
+        "Docs is not set up correctly: LASUITE_OIDC_SCOPES must include openid, which Docs requires.",
+    };
+  }
+
+  const docsOrigin = new URL(docs).origin;
+  return {
+    ok: true,
+    configuration: {
+      docsOrigin,
+      docsApiUrl: `${docsOrigin}${DOCS_API_PATH}`,
+      authorizationUrl: new URL(authorization).href,
+      tokenUrl: new URL(token).href,
+      scopes: Object.freeze([...new Set(scopes)]),
+    },
+  };
+}

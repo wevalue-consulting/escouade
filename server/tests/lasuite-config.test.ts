@@ -1,0 +1,356 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterEach, describe, expect, test } from "bun:test";
+import { ALWAYS_ASK_REASON, alwaysAsks } from "../src/approvals/always-ask";
+import {
+  catalogueEntry,
+  closedEntryRefusal,
+  consentAuthFor,
+  customUrlRefusal,
+  hostAdmissible,
+  laSuiteFor,
+  laSuiteSetupRefusal,
+  oauthEndpointsFor,
+  parseMcpAllowedHosts,
+  resolveServerUrl,
+} from "../src/plugins/catalogue";
+import * as laSuiteDocs from "../src/plugins/lasuite-docs";
+import {
+  DEFAULT_LASUITE_SCOPES,
+  laSuiteConfiguration,
+  laSuiteUrlRefusal,
+} from "../src/plugins/lasuite";
+import { authorizationUrlFor } from "../src/plugins/oauth";
+import { effectiveUrl } from "../src/plugins/plugin-store/model";
+
+/**
+ * La configuration La Suite et l'entrée `lasuite-docs` du catalogue.
+ *
+ * Ce que ces tests tiennent : le connecteur est fermé tant que l'exploitant n'a pas écrit les trois
+ * adresses, et une adresse douteuse le ferme au lieu d'être corrigée ; l'hôte de Docs est celui de la
+ * configuration et jamais celui d'un appelant ou de la base ; la création d'un document est soumise à
+ * la personne à chaque fois, sur une carte fermée.
+ */
+
+const NONE = new Set<string>();
+const PUBLIC = {
+  LASUITE_DOCS_URL: "https://docs.ministere.example",
+  LASUITE_OIDC_AUTHORIZATION_URL:
+    "https://auth.ministere.example/realms/agents/protocol/openid-connect/auth",
+  LASUITE_OIDC_TOKEN_URL:
+    "https://auth.ministere.example/realms/agents/protocol/openid-connect/token",
+};
+
+const entry = catalogueEntry("lasuite-docs");
+if (!entry) throw new Error("lasuite-docs is not in the catalogue");
+if (entry.auth.kind !== "user-oauth")
+  throw new Error("lasuite-docs is not per person");
+const auth = entry.auth;
+
+describe("la configuration La Suite", () => {
+  test("sans aucune variable, le connecteur n'existe pas, sans reproche", () => {
+    expect(laSuiteConfiguration({}, NONE)).toEqual({
+      ok: false,
+      refusal: null,
+    });
+    expect(laSuiteFor({})).toBeNull();
+    expect(laSuiteSetupRefusal({})).toContain("LASUITE_DOCS_URL");
+  });
+
+  test("une variable manquante est nommée, et rien n'est complété", () => {
+    const read = laSuiteConfiguration(
+      { LASUITE_DOCS_URL: PUBLIC.LASUITE_DOCS_URL },
+      NONE,
+    );
+    expect(read.ok).toBe(false);
+    if (read.ok) return;
+    expect(read.refusal).toContain("LASUITE_OIDC_AUTHORIZATION_URL");
+    expect(read.refusal).toContain("LASUITE_OIDC_TOKEN_URL");
+    expect(read.refusal).not.toContain("LASUITE_DOCS_URL,");
+  });
+
+  test("trois adresses https : l'API est l'origine suivie du chemin du code", () => {
+    const read = laSuiteConfiguration(PUBLIC, NONE);
+    expect(read).toEqual({
+      ok: true,
+      configuration: {
+        docsOrigin: "https://docs.ministere.example",
+        docsApiUrl: "https://docs.ministere.example/external_api/v1.0",
+        authorizationUrl: PUBLIC.LASUITE_OIDC_AUTHORIZATION_URL,
+        tokenUrl: PUBLIC.LASUITE_OIDC_TOKEN_URL,
+        scopes: DEFAULT_LASUITE_SCOPES,
+      },
+    });
+    expect(DEFAULT_LASUITE_SCOPES).toEqual(["openid", "offline_access"]);
+  });
+
+  test("une barre finale sur l'origine est admise, un chemin ne l'est pas", () => {
+    expect(
+      laSuiteConfiguration(
+        { ...PUBLIC, LASUITE_DOCS_URL: "https://docs.ministere.example/" },
+        NONE,
+      ).ok,
+    ).toBe(true);
+    const read = laSuiteConfiguration(
+      {
+        ...PUBLIC,
+        LASUITE_DOCS_URL: "https://docs.ministere.example/external_api/v1.0",
+      },
+      NONE,
+    );
+    expect(read.ok).toBe(false);
+    if (!read.ok) expect(read.refusal).toContain("without a path");
+  });
+
+  test("http n'est admis que pour un hôte nommé dans MCP_ALLOWED_HOSTS", () => {
+    const local = {
+      LASUITE_DOCS_URL: "http://localhost:8071",
+      LASUITE_OIDC_AUTHORIZATION_URL:
+        "http://localhost:8083/realms/lasuite/protocol/openid-connect/auth",
+      LASUITE_OIDC_TOKEN_URL:
+        "http://localhost:8083/realms/lasuite/protocol/openid-connect/token",
+    };
+    const refused = laSuiteConfiguration(local, NONE);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.refusal).toContain("MCP_ALLOWED_HOSTS");
+    // L'hôte de Docs seul ne suffit pas : celui du fournisseur d'identité doit l'être aussi.
+    expect(
+      laSuiteConfiguration(local, parseMcpAllowedHosts("localhost:8071")).ok,
+    ).toBe(false);
+    expect(
+      laSuiteConfiguration(
+        local,
+        parseMcpAllowedHosts("localhost:8071,localhost:8083"),
+      ).ok,
+    ).toBe(true);
+  });
+
+  test("une adresse qui porte un identifiant, un paramètre ou un fragment ferme tout", () => {
+    for (const raw of [
+      "https://alice:secret@docs.ministere.example",
+      "https://docs.ministere.example?next=https://ailleurs.example",
+      "https://docs.ministere.example#x",
+      "https://docs.ministere.example?",
+    ]) {
+      expect(
+        laSuiteUrlRefusal("LASUITE_DOCS_URL", raw, NONE, "origin"),
+      ).not.toBeNull();
+    }
+    expect(
+      laSuiteUrlRefusal(
+        "LASUITE_OIDC_TOKEN_URL",
+        "https://auth.ministere.example/token?client_secret=x",
+        NONE,
+        "endpoint",
+      ),
+    ).toContain("parameters");
+  });
+
+  test("ni une autre forme d'adresse, ni l'adresse des identifiants du cloud, même nommée", () => {
+    expect(
+      laSuiteUrlRefusal(
+        "LASUITE_DOCS_URL",
+        "ftp://docs.example",
+        NONE,
+        "origin",
+      ),
+    ).toContain("https");
+    expect(
+      laSuiteUrlRefusal("LASUITE_DOCS_URL", "pas une adresse", NONE, "origin"),
+    ).toContain("not a URL");
+    expect(
+      laSuiteUrlRefusal(
+        "LASUITE_DOCS_URL",
+        "http://169.254.169.254",
+        parseMcpAllowedHosts("169.254.169.254"),
+        "origin",
+      ),
+    ).toContain("cloud credentials");
+  });
+
+  test("les scopes : ceux écrits, à condition d'y trouver openid et rien d'autre qu'un scope", () => {
+    const proconnect = laSuiteConfiguration(
+      { ...PUBLIC, LASUITE_OIDC_SCOPES: "openid" },
+      NONE,
+    );
+    expect(proconnect.ok && proconnect.configuration.scopes).toEqual([
+      "openid",
+    ]);
+    const withoutOpenid = laSuiteConfiguration(
+      { ...PUBLIC, LASUITE_OIDC_SCOPES: "offline_access" },
+      NONE,
+    );
+    expect(withoutOpenid.ok).toBe(false);
+    if (!withoutOpenid.ok) expect(withoutOpenid.refusal).toContain("openid");
+    const injected = laSuiteConfiguration(
+      { ...PUBLIC, LASUITE_OIDC_SCOPES: 'openid "x"' },
+      NONE,
+    );
+    expect(injected.ok).toBe(false);
+    const doubled = laSuiteConfiguration(
+      { ...PUBLIC, LASUITE_OIDC_SCOPES: "openid  openid email" },
+      NONE,
+    );
+    expect(doubled.ok && doubled.configuration.scopes).toEqual([
+      "openid",
+      "email",
+    ]);
+  });
+});
+
+describe("l'entrée Docs du catalogue", () => {
+  test("par personne, jamais par une adresse saisie, et sans hôte écrit dans le code", () => {
+    expect(entry.host).toBeNull();
+    expect(entry.configuredBy).toBe("lasuite");
+    expect(entry.askerAccountOnly).toBe(true);
+    expect(entry.transport).toBe("lasuite-docs");
+    expect(auth.issuer).toBe("lasuite");
+    expect(auth.authorizationUrl).toBe("");
+    expect(auth.tokenUrl).toBe("");
+  });
+
+  test("chaque outil du transport est rangé, et seule la création écrit", async () => {
+    const tools = (await laSuiteDocs.listTools({ url: "" })).map(
+      (tool) => tool.name,
+    );
+    expect(new Set(tools)).toEqual(
+      new Set([...(entry.readTools ?? []), ...(entry.writeTools ?? [])]),
+    );
+    expect(entry.writeTools).toEqual(["create_document"]);
+    expect(entry.alwaysAsk).toEqual(["create_document"]);
+  });
+
+  test("fermée sans configuration : rien n'est envoyé à Docs", () => {
+    expect(closedEntryRefusal(entry, {})).toContain(
+      "Nothing was sent to Docs.",
+    );
+    expect(oauthEndpointsFor(auth, {})).toBeNull();
+    expect(resolveServerUrl("lasuite-docs", undefined, {})).toBeNull();
+    expect(hostAdmissible(entry, "https://docs.ministere.example", {})).toBe(
+      false,
+    );
+  });
+
+  test("une configuration invalide ferme aussi, avec la variable à corriger", () => {
+    const refusal = closedEntryRefusal(entry, {
+      ...PUBLIC,
+      LASUITE_DOCS_URL: "http://docs.ministere.example",
+    });
+    expect(refusal).toContain("LASUITE_DOCS_URL");
+    expect(refusal).toContain("Nothing was sent to Docs.");
+  });
+
+  test("configurée : les adresses OAuth et les scopes viennent de la configuration", () => {
+    expect(closedEntryRefusal(entry, PUBLIC)).toBeNull();
+    expect(oauthEndpointsFor(auth, PUBLIC)).toEqual({
+      authorizationUrl: PUBLIC.LASUITE_OIDC_AUTHORIZATION_URL,
+      tokenUrl: PUBLIC.LASUITE_OIDC_TOKEN_URL,
+      scopes: ["openid", "offline_access"],
+    });
+  });
+
+  test("le consentement part chez le fournisseur de la configuration, avec ses scopes", () => {
+    const consent = (environment: Record<string, string>) => {
+      const endpoints = oauthEndpointsFor(auth, environment);
+      if (!endpoints) throw new Error("not configured");
+      return new URL(
+        authorizationUrlFor({
+          auth: consentAuthFor(auth, endpoints),
+          clientId: "escouade",
+          redirectUri: "https://escouade.example/api/plugins/oauth/callback",
+          state: "etat",
+          codeChallenge: "defi",
+        }),
+      );
+    };
+    const keycloak = consent(PUBLIC);
+    expect(`${keycloak.origin}${keycloak.pathname}`).toBe(
+      PUBLIC.LASUITE_OIDC_AUTHORIZATION_URL,
+    );
+    expect(keycloak.searchParams.get("scope")).toBe("openid offline_access");
+    // ProConnect ne connaît pas offline_access : l'exploitant écrit openid seul, et c'est ce qui part.
+    expect(
+      consent({ ...PUBLIC, LASUITE_OIDC_SCOPES: "openid" }).searchParams.get(
+        "scope",
+      ),
+    ).toBe("openid");
+  });
+
+  test("l'hôte de Docs est celui de la configuration, jamais celui d'un appelant", () => {
+    expect(resolveServerUrl("lasuite-docs", undefined, PUBLIC)?.url).toBe(
+      "https://docs.ministere.example/external_api/v1.0",
+    );
+    expect(
+      resolveServerUrl("lasuite-docs", "https://ailleurs.example", PUBLIC)?.url,
+    ).toBe("https://docs.ministere.example/external_api/v1.0");
+    expect(hostAdmissible(entry, "https://ailleurs.example", PUBLIC)).toBe(
+      false,
+    );
+    expect(
+      hostAdmissible(entry, "https://docs.ministere.example", PUBLIC),
+    ).toBe(true);
+  });
+
+  test("l'adresse de Docs ne s'ajoute pas comme un serveur MCP, même listée", () => {
+    const listed = parseMcpAllowedHosts("docs.ministere.example");
+    expect(
+      customUrlRefusal(
+        "https://docs.ministere.example/external_api/v1.0",
+        listed,
+        PUBLIC,
+      ),
+    ).toContain("Docs");
+    // Sans configuration, cet hôte n'est celui d'aucun connecteur : la règle ordinaire s'applique.
+    expect(
+      customUrlRefusal("https://docs.ministere.example/mcp", NONE, {}),
+    ).toBeNull();
+  });
+
+  describe("l'adresse appelée suit la configuration, pas la ligne en base", () => {
+    const saved = { ...process.env };
+    afterEach(() => {
+      for (const key of [...Object.keys(PUBLIC), "MCP_ALLOWED_HOSTS"]) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    });
+
+    test("une ligne modifiée en base ne détourne pas le jeton", () => {
+      Object.assign(process.env, PUBLIC);
+      expect(
+        effectiveUrl(
+          {
+            id: "lasuite-docs",
+            url: "https://ailleurs.example/external_api/v1.0",
+          },
+          entry,
+        ),
+      ).toBe("https://docs.ministere.example/external_api/v1.0");
+    });
+  });
+});
+
+describe("créer un document est soumis à la personne, à chaque fois", () => {
+  test("une carte fermée, avec la phrase de Docs", () => {
+    expect(alwaysAsks({ toolRef: "lasuite-docs/create_document" })).toEqual({
+      behaviour: "ask",
+      source: "safety",
+      kind: "sending",
+      closed: true,
+      reason: entry.alwaysAskReasons?.create_document ?? "",
+    });
+    expect(entry.alwaysAskReasons?.create_document).toContain("Docs");
+  });
+
+  test("les lectures ne demandent rien de plus que d'habitude", () => {
+    for (const tool of entry.readTools ?? []) {
+      expect(alwaysAsks({ toolRef: `lasuite-docs/${tool}` })).toBeUndefined();
+    }
+  });
+
+  test("l'invitation Microsoft 365 garde sa propre phrase", () => {
+    expect(alwaysAsks({ toolRef: "microsoft-365/create_event" })?.reason).toBe(
+      ALWAYS_ASK_REASON,
+    );
+  });
+});

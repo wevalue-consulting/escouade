@@ -46,7 +46,8 @@ export function mountServerRoutes({
          * Plugins page.
          */
         auth: entry.auth.kind,
-        perInstance: entry.host === null,
+        // Escouade : l'hôte de La Suite vient de la configuration, rien n'est tapé.
+        perInstance: entry.host === null && entry.configuredBy === undefined,
         /*
          * Whether connecting needs nothing typed first: no account at all, or an OAuth vendor this
          * deployment registers itself with. The personal edition lists only these on Connections.

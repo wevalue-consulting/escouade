@@ -49,7 +49,7 @@ Albert pour les modèles et ProConnect pour la connexion.
 | 1 | Télémétrie supprimée, connexion ProConnect, profil Albert | **Livré** |
 | 2 | Conversations conservées dans PostgreSQL, sans service CopilotKit | Fait |
 | 3 | Mémoire des collègues IA en local, recherche avec Albert | À venir |
-| 4 | Messagerie, Tchap, Docs, Grist, Fichiers | En cours : Grist branché en test (MCP interne) |
+| 4 | Messagerie, Tchap, Docs, Grist, Fichiers | En cours : Grist (MCP interne) et Docs (compte de chaque personne) branchés en test |
 | 5 | Interface en français, dossier d'homologation type, réseau fermé par défaut | En cours : interface en français et thème des maquettes faits |
 
 Le serveur conserve les conversations dans sa propre base et démarre sans aucun service CopilotKit
@@ -125,7 +125,9 @@ Le serveur refuse de démarrer sans `DATABASE_URL` et `KEY_ENCRYPTION_KEY`. Les 
 conservées dans la base (`THREAD_STORE=postgres`, par défaut) ; `THREAD_STORE=intelligence` et les
 variables `INTELLIGENCE_*` ne servent plus qu'à l'ancien mode, retiré au lot 3. Le paquet de
 déploiement par défaut est `examples/service-public` (`TENANT_PACKAGE_DIR`). Les serveurs MCP
-internes (Grist, Docs) se déclarent dans `MCP_ALLOWED_HOSTS` ; voir [`docker/mcp/`](docker/mcp/README.md).
+internes (Grist) se déclarent dans `MCP_ALLOWED_HOSTS` ; voir [`docker/mcp/`](docker/mcp/README.md).
+Docs (La Suite) se branche par `LASUITE_*`, avec le compte de chaque personne ; voir
+[`docker/lasuite/`](docker/lasuite/README.md).
 
 Les variables d'environnement conservent leur préfixe d'origine `OPENBOT_` : seul le nom du produit
 change.
