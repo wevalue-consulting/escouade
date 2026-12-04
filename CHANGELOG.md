@@ -52,6 +52,13 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     empreinte (CSP `script-src`) doit prendre la nouvelle, donnée dans `docs/deployment.md`.
 - **Documentation** : entièrement en français, au nom d'Escouade, schémas aux couleurs du site ;
   documentation d'OpenBot non retenue archivée dans `docs/amont-openbot/`.
+- **Identité des collègues IA** (#24) : un collègue IA se présente sous le nom du produit du paquet
+  (`product_name` de `brand.yaml`, Escouade par défaut) et non plus sous celui d'OpenBot. Ce nom
+  figure aussi dans ses règles de validation et dans les notifications envoyées hors de l'interface
+  (téléphone, SMS, Slack, Teams). Les étapes d'un collègue IA (« A ouvert la page », « Bloqué :
+  Enregistrer un fichier »), l'indicateur « Réflexion… » et la raison d'un refus dans le rapport
+  d'activité sont en français. Un collègue IA créé avant garde le sous-titre « Powered by OpenBot » :
+  le modifier sur sa page.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
