@@ -19,6 +19,7 @@ import { createHash } from "node:crypto";
 import { type AuditStore, recordAuditEvent } from "../audit";
 import type { WorkQueue } from "../work/queue";
 import type { RunAssertion } from "./callback-token";
+import { chaineCourante } from "./chaine";
 import { isBotPaused } from "./lifecycle";
 import type { AgentProfileStore } from "./profile-store";
 import type { AgentActor, AgentProfile } from "./profile-types";
@@ -458,6 +459,7 @@ export function createHandoffDesk(options: {
         .digest("hex")
         .slice(0, 32)}`;
 
+      const chaine = from.chaine ?? chaineCourante();
       const offered = await queue.offer({
         kind: HANDOFF_KIND,
         key,
@@ -479,6 +481,8 @@ export function createHandoffDesk(options: {
            */
           depth: depth + 1,
           ...(from.initiator ? { initiator: from.initiator } : {}),
+          // Escouade (#83) : le relais reste dans la chaîne de la demande qui le lance.
+          ...(chaine ? { chaine } : {}),
           /*
            * The asking Bot's display name, resolved here against the same roster the target was.
            *

@@ -1,0 +1,556 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import {
+  AbstractAgent,
+  type BaseEvent,
+  type Message,
+  type RunAgentInput,
+} from "@ag-ui/client";
+import { withApprovalContext } from "@openbot/toolkit/continuation";
+import { createTurnRunner } from "@openbot/toolkit/run-turn";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
+import { Hono, type MiddlewareHandler } from "hono";
+import { EMPTY, Observable } from "rxjs";
+import {
+  type EnterpriseControls,
+  installEnterpriseControls,
+} from "../src/admin/controls";
+import { createEnterpriseGate } from "../src/admin/gate";
+import {
+  avecChaine,
+  CHAINE_PROP,
+  installerLecteurDeReprise,
+  REPRISE_PROP,
+} from "../src/agents/chaine";
+import { HANDOFF_KIND } from "../src/agents/handoff";
+import {
+  createHandoffRunner,
+  type HandoffWork,
+} from "../src/agents/handoff-runner";
+import { serverTurnAdmission } from "../src/agents/turn-admission";
+import {
+  createWakeUpRunner,
+  createWakeUpStore,
+  WAKE_UP_KIND,
+} from "../src/agents/wake-up";
+import { lireChaineDeReprise } from "../src/approvals/chaine-reprise";
+import {
+  DECISION_KIND,
+  type DecisionPayload,
+} from "../src/approvals/decision-waits";
+import { createApprovalService } from "../src/approvals/service";
+import { createApprovalStore } from "../src/approvals/store";
+import { approvalAction } from "../src/approvals/types";
+import {
+  createAuditReader,
+  createAuditStore,
+  recordAuditEvent,
+} from "../src/audit";
+import type { AppVariables } from "../src/auth/guards";
+import { createDatabase } from "../src/db/client";
+import {
+  agents,
+  approvalRequests,
+  auditEvents,
+  users,
+  workItems,
+} from "../src/db/schema";
+import { createWorkQueue } from "../src/work/queue";
+import { TEST_POOL, testDatabaseUrl } from "./support/database";
+
+/**
+ * Escouade (#83) : la chaîne d'une demande contre une vraie PostgreSQL. Une carte validée et sa
+ * reprise, un relais et une relance depuis le navigateur restent dans une seule chaîne ; le
+ * registre filtré par chaîne montre ce que la demande a déclenché et rien d'autre ; une demande
+ * d'une autre personne ou d'une autre conversation n'est pas reprise ; un suivi ouvre sa chaîne.
+ */
+const database = createDatabase(testDatabaseUrl(), TEST_POOL);
+const suite = randomUUID().slice(0, 8);
+const personne = `ch-personne-${suite}`;
+const autre = `ch-autre-${suite}`;
+const bot = `ch-bot-${suite}`;
+const conversation = `ch-conversation-${suite}`;
+const auditStore = createAuditStore(database);
+const reader = createAuditReader(database);
+const store = createApprovalStore(database);
+const service = createApprovalService(store);
+let controls: EnterpriseControls;
+
+beforeAll(async () => {
+  await database.insert(users).values([
+    { id: personne, email: `${personne}@acme.test`, name: "Agente" },
+    { id: autre, email: `${autre}@acme.test`, name: "Autre" },
+  ]);
+  await database
+    .insert(agents)
+    .values({ id: bot, name: "Collègue", type: "built_in", configuration: {} });
+  controls = await installEnterpriseControls({
+    database,
+    databaseUrl: testDatabaseUrl(),
+    auditStore,
+    builtInModel: "openai/gpt-test",
+    env: {},
+  });
+  installerLecteurDeReprise(lireChaineDeReprise(database));
+});
+
+afterAll(async () => {
+  installerLecteurDeReprise(undefined);
+  await controls?.stop();
+  await database
+    .delete(workItems)
+    .where(
+      inArray(workItems.kind, [
+        "approval.resume",
+        "person.decision",
+        HANDOFF_KIND,
+        WAKE_UP_KIND,
+      ]),
+    );
+  await database
+    .delete(approvalRequests)
+    .where(inArray(approvalRequests.ownerUserId, [personne, autre]));
+  // Le registre est en ajout seul : ses entrées restent, sous des identifiants propres à la suite.
+  await database.delete(agents).where(like(agents.id, `ch-%${suite}%`));
+  await database.delete(users).where(like(users.id, `ch-%${suite}%`));
+  await database.$client.end({ timeout: 5 });
+});
+
+/** Les entrées du registre filtrées par cette chaîne, de la plus ancienne à la plus récente. */
+async function registreDe(chaine: string) {
+  const { events } = await reader.list({ limit: 100, chaine });
+  return events.reverse();
+}
+
+/** La porte du navigateur, contrôles installés, et un runtime qui écrit une entrée par run. */
+function porte(personneId: string) {
+  const recu: Record<string, unknown>[] = [];
+  const app = new Hono<{ Variables: AppVariables }>();
+  const requireUser: MiddlewareHandler<{ Variables: AppVariables }> = async (
+    context,
+    next,
+  ) => {
+    context.set("actor", {
+      id: personneId,
+      email: `${personneId}@acme.test`,
+      role: "user",
+    } as never);
+    await next();
+  };
+  app.use("/api/*", createEnterpriseGate(requireUser));
+  app.route(
+    "/",
+    new Hono().basePath("/api/copilotkit").all("*", async (context) => {
+      const corps = (await context.req.raw.json()) as Record<string, unknown>;
+      recu.push(corps);
+      // Un appel d'outil du run, comme le collègue IA intégré l'exécute : dans son contexte.
+      await withApprovalContext(
+        {
+          runId: String(corps.runId),
+          threadId: String(corps.threadId),
+          toolCallId: "appel-relance",
+          toolName: "lire",
+          args: {},
+          messages: [],
+          state: {},
+          context: [],
+          forwardedProps: corps.forwardedProps,
+        },
+        () =>
+          recordAuditEvent(auditStore, {
+            eventType: "mcp.call_succeeded",
+            targetType: "mcp_tool",
+            targetId: `ch-lire-${suite}`,
+            actorUserId: personneId,
+            payload: { tool: "lire", bot },
+          }),
+      );
+      return context.json({ ran: true });
+    }),
+  );
+  return {
+    recu,
+    run: (corps: Record<string, unknown> = {}) =>
+      app.request(`/api/copilotkit/agent/${bot}/run`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          threadId: conversation,
+          runId: randomUUID(),
+          messages: [{ id: "m", role: "user", content: "Bonjour" }],
+          ...corps,
+        }),
+      }),
+  };
+}
+
+const chaineDe = (corps: Record<string, unknown> | undefined) =>
+  (corps?.forwardedProps as Record<string, string> | undefined)?.[CHAINE_PROP];
+
+/** La chaîne posée sur un tour, telle que son coureur l'a reçue. */
+function chaineDuTour(input: { forwardedProps?: unknown } | undefined) {
+  return (input?.forwardedProps as Record<string, string> | undefined)?.[
+    CHAINE_PROP
+  ];
+}
+
+class Silencieux extends AbstractAgent {
+  run() {
+    return EMPTY;
+  }
+}
+
+/** Le coureur de tours sans navigateur, porte du serveur ; chaque tour écrit une entrée. */
+function coureur() {
+  const inputs: RunAgentInput[] = [];
+  const runTurn = createTurnRunner({
+    admission: serverTurnAdmission,
+    intelligence: {
+      getOrCreateThread: async () => undefined,
+      getThreadMessages: async () => ({ messages: [] }),
+      ɵacquireThreadLock: async () => undefined,
+      ɵrenewThreadLock: async () => undefined,
+      ɵcleanupThreadLock: async () => undefined,
+    } as never,
+    runner: {
+      run: (request: { agent: AbstractAgent; input: RunAgentInput }) => {
+        inputs.push(request.input);
+        return new Observable<BaseEvent>((subscriber) => {
+          void withApprovalContext(
+            {
+              runId: request.input.runId,
+              threadId: request.input.threadId,
+              toolCallId: "appel-tour",
+              toolName: "repondre",
+              args: {},
+              messages: [],
+              state: {},
+              context: [],
+              forwardedProps: request.input.forwardedProps,
+            },
+            () =>
+              recordAuditEvent(auditStore, {
+                eventType: "mcp.call_succeeded",
+                targetType: "mcp_tool",
+                targetId: `ch-repondre-${suite}`,
+                actorUserId: personne,
+                payload: { tool: "repondre", bot },
+              }),
+          ).then(() => {
+            request.agent.messages = [
+              ...request.agent.messages,
+              { id: randomUUID(), role: "assistant", content: "Fait." },
+            ] as Message[];
+            subscriber.complete();
+          });
+        });
+      },
+      stop: async () => true,
+    } as never,
+    buildAgentFor: async () => new Silencieux(),
+  });
+  return { inputs, runTurn };
+}
+
+describe("un tour lancé depuis le navigateur, contrôles installés", () => {
+  test("ouvre une chaîne, et une chaîne envoyée par le navigateur n'est pas lue", async () => {
+    const { recu, run } = porte(personne);
+    const forgee = randomUUID();
+    expect(
+      (await run({ forwardedProps: { [CHAINE_PROP]: forgee } })).status,
+    ).toBe(200);
+    expect(chaineDe(recu[0])).toMatch(/^[0-9a-f-]{36}$/);
+    expect(chaineDe(recu[0])).not.toBe(forgee);
+    expect(await registreDe(forgee)).toEqual([]);
+  });
+});
+
+describe("une carte validée, sa reprise et une relance restent dans une chaîne", () => {
+  test("le registre filtré ne montre que la demande, de la validation à la relance", async () => {
+    // La demande de l'agent : un tour du navigateur, qui ouvre la chaîne.
+    const { recu, run } = porte(personne);
+    await run();
+    const chaine = chaineDe(recu[0]) as string;
+    const runId = randomUUID();
+    const snapshot = {
+      runId,
+      threadId: conversation,
+      toolCallId: randomUUID(),
+      toolName: "envoyer",
+      args: { a: "dupont@acme.test" },
+      messages: [],
+      state: {},
+      context: [],
+      forwardedProps: { [CHAINE_PROP]: chaine },
+    };
+    // L'action qui demande une validation, dans le tour : sa demande garde la chaîne.
+    const action = await withApprovalContext(snapshot, async () => {
+      await store.policy?.recordDecision({
+        ownerUserId: personne,
+        botId: bot,
+        toolRef: "mcp/gmail/send",
+        effect: "write",
+        scope: "*",
+        outcome: { behaviour: "ask", source: "default" } as never,
+      });
+      return approvalAction({
+        actorId: personne,
+        botId: bot,
+        toolRef: "mcp/gmail/send",
+        effect: "write",
+        scope: "*",
+        args: snapshot.args,
+      });
+    });
+    expect(action.chaine).toBe(chaine);
+    const demande = await store.open(action);
+    expect((await store.get(personne, demande.id)).action.chaine).toBe(chaine);
+    await store.decide(personne, demande.id, "allow_once");
+
+    // Sa reprise : l'action validée, puis le tour qui reprend la conversation.
+    const { inputs, runTurn } = coureur();
+    await service.resume(personne, demande.id, {
+      validate: async (current) => current,
+      execute: async () => {
+        await recordAuditEvent(auditStore, {
+          eventType: "mcp.call_succeeded",
+          targetType: "mcp_tool",
+          targetId: `ch-envoyer-${suite}`,
+          actorUserId: personne,
+          payload: { tool: "envoyer", bot },
+        });
+        return "Envoyé.";
+      },
+      continue: async ({ continuation, result, messageId }) => {
+        await runTurn({
+          ownerUserId: personne,
+          routineId: "approval",
+          agentId: bot,
+          threadId: conversation,
+          instruction: "",
+          initiator: { kind: "person" },
+          continuation: { snapshot: continuation, result, messageId },
+          chain: action.chaine,
+        });
+      },
+    });
+    expect(chaineDuTour(inputs[0])).toBe(chaine);
+
+    // Une relance depuis le navigateur, qui nomme la demande reprise.
+    await run({ forwardedProps: { [REPRISE_PROP]: demande.id } });
+    expect(chaineDe(recu[1])).toBe(chaine);
+
+    const lignes = await registreDe(chaine);
+    expect(lignes.map((ligne) => ligne.eventType)).toEqual([
+      "mcp.call_succeeded", // le premier tour du navigateur
+      "approval.evaluated",
+      "approval.person_decided",
+      "mcp.call_succeeded", // l'action validée
+      "mcp.call_succeeded", // le tour de reprise
+      "mcp.call_succeeded", // la relance du navigateur
+    ]);
+    expect(new Set(lignes.map((ligne) => ligne.payload.chaine))).toEqual(
+      new Set([chaine]),
+    );
+  });
+
+  test("une demande d'une autre personne ou d'une autre conversation n'est pas reprise", async () => {
+    const chaine = randomUUID();
+    const action = await withApprovalContext(
+      {
+        runId: randomUUID(),
+        threadId: conversation,
+        toolCallId: randomUUID(),
+        toolName: "envoyer",
+        args: {},
+        messages: [],
+        state: {},
+        context: [],
+        forwardedProps: { [CHAINE_PROP]: chaine },
+      },
+      async () =>
+        approvalAction({
+          actorId: personne,
+          botId: bot,
+          toolRef: "mcp/gmail/send",
+          effect: "write",
+          scope: "*",
+          args: { n: 2 },
+        }),
+    );
+    const demande = await store.open(action);
+
+    const intrus = porte(autre);
+    await intrus.run({ forwardedProps: { [REPRISE_PROP]: demande.id } });
+    expect(chaineDe(intrus.recu[0])).not.toBe(chaine);
+
+    const ailleurs = porte(personne);
+    await ailleurs.run({
+      threadId: `ch-ailleurs-${suite}`,
+      forwardedProps: { [REPRISE_PROP]: demande.id },
+    });
+    expect(chaineDe(ailleurs.recu[0])).not.toBe(chaine);
+
+    // Ni la carte d'une autre personne : la même vérification sur `person.decision`, gardée comme
+    // `createDecisionWaits(...).opened` la garde.
+    await database.insert(workItems).values({
+      kind: DECISION_KIND,
+      key: `${conversation}:carte-1`,
+      payload: {
+        actorId: personne,
+        botId: bot,
+        threadId: conversation,
+        channelId: `ch-canal-${suite}`,
+        runId: randomUUID(),
+        toolCallId: "carte-1",
+        toolName: "askApproval",
+        title: "OK ?",
+        chaine,
+      } satisfies DecisionPayload,
+    });
+    const carte = {
+      messages: [
+        {
+          id: "a",
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: "carte-1",
+              type: "function",
+              function: { name: "askApproval", arguments: "{}" },
+            },
+          ],
+        },
+        { id: "t", role: "tool", toolCallId: "carte-1", content: "oui" },
+      ],
+    };
+    await intrus.run(carte);
+    expect(chaineDe(intrus.recu[1])).not.toBe(chaine);
+    const elle = porte(personne);
+    await elle.run(carte);
+    expect(chaineDe(elle.recu[0])).toBe(chaine);
+  });
+});
+
+describe("un relais reste dans la chaîne de la demande", () => {
+  test("la livraison et le retour de la réponse la portent", async () => {
+    const chaine = randomUUID();
+    const queue = createWorkQueue(database);
+    const work: HandoffWork = {
+      fromBotId: bot,
+      toBotId: `ch-bot-2-${suite}`,
+      actorId: personne,
+      threadId: conversation,
+      runId: randomUUID(),
+      depth: 1,
+      task: "Trouver la date.",
+      chaine,
+    };
+    await queue.offer({
+      kind: HANDOFF_KIND,
+      key: `ch-hop-${suite}`,
+      payload: work as unknown as Record<string, unknown>,
+    });
+    const livres: HandoffWork[] = [];
+    const runner = createHandoffRunner({
+      queue,
+      owner: `ch-replica-${suite}`,
+      sign: () => "signee",
+      auditStore,
+      delivery: {
+        deliver: async ({ work: livre }) => {
+          livres.push(livre);
+          return { answer: "Le 3 mars." };
+        },
+      },
+    });
+    await runner.sweep();
+    await runner.sweep();
+    expect(livres.map((livre) => livre.chaine)).toEqual([chaine, chaine]);
+    const lignes = await registreDe(chaine);
+    expect(lignes.map((ligne) => ligne.eventType)).toContain(
+      "agent.handoff_delivered",
+    );
+  });
+});
+
+describe("un suivi programmé pendant une demande ouvre sa propre chaîne", () => {
+  test("la programmation est dans la chaîne de la demande, le tour du suivi dans une autre", async () => {
+    const chaine = randomUUID();
+    const hier = new Date(Date.now() - 24 * 60 * 60_000);
+    const wakeUps = createWakeUpStore(database, {
+      auditStore,
+      now: () => hier,
+    });
+    await avecChaine(chaine, () =>
+      wakeUps.schedule({
+        ownerUserId: personne,
+        agentId: bot,
+        reason: "Relancer M. Dupont.",
+        dueAt: new Date(hier.getTime() + 5 * 60_000),
+      }),
+    );
+    const { inputs, runTurn } = coureur();
+    const runner = createWakeUpRunner({
+      queue: createWorkQueue(database),
+      store: wakeUps,
+      owner: `ch-reveil-${suite}`,
+      actorFor: async (id) => ({ id, role: "user" }) as never,
+      channels: {
+        get: async () => null,
+        direct: async () =>
+          ({ id: `ch-canal-${suite}`, threadId: conversation }) as never,
+        recordActivity: async () => undefined,
+      },
+      runTurn,
+    });
+    expect((await runner.sweep()).ran).toHaveLength(1);
+    const duSuivi = chaineDuTour(inputs[0]) ?? "";
+    expect(duSuivi).toMatch(/^[0-9a-f-]{36}$/);
+    expect(duSuivi).not.toBe(chaine);
+    expect((await registreDe(chaine)).map((ligne) => ligne.eventType)).toEqual([
+      "bot.follow_up_scheduled",
+    ]);
+    expect(
+      (await registreDe(duSuivi)).map((ligne) => ligne.eventType),
+    ).toContain("mcp.call_succeeded");
+  });
+});
+
+describe("le filtre du registre", () => {
+  test("une valeur qui n'est pas une chaîne ne trouve rien, plutôt que tout", async () => {
+    const { events } = await reader.list({ limit: 5, chaine: "n'importe" });
+    expect(events).toEqual([]);
+  });
+
+  test("les entrées gardées avec un relais d'une autre demande n'y sont pas", async () => {
+    const une = randomUUID();
+    const autreChaine = randomUUID();
+    for (const chaine of [une, autreChaine])
+      await avecChaine(chaine, () =>
+        recordAuditEvent(auditStore, {
+          eventType: "agent.handoff_offered",
+          targetType: "agent",
+          targetId: `ch-cible-${suite}`,
+          actorUserId: personne,
+          payload: { bot },
+        }),
+      );
+    const lignes = await registreDe(une);
+    expect(lignes).toHaveLength(1);
+    expect(lignes[0]?.payload.chaine).toBe(une);
+    const [ligne] = await database
+      .select({ id: auditEvents.id })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.targetId, `ch-cible-${suite}`),
+          sql`${auditEvents.payload} ->> 'chaine' = ${autreChaine}`,
+        ),
+      );
+    expect(ligne).toBeDefined();
+  });
+});

@@ -164,8 +164,10 @@ describe("turning a hop into a turn", () => {
       assertion: "signed-assertion",
     });
 
+    // Et la chaîne de la demande, que la porte d'admission a ouverte ici (#83).
     expect(requests[0]?.input.forwardedProps).toEqual({
       openbotRun: "signed-assertion",
+      escouadeChaine: expect.stringMatching(/^[0-9a-f-]{36}$/),
     });
     // The addressed Bot's own conversation, because a thread has exactly one agent.
     expect(requests[0]?.threadId).toBe("scratch-thread");

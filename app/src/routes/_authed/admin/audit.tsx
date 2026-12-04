@@ -12,7 +12,11 @@ import { AuditPage } from "@/components/manage/audit-page";
  * to one Bot, which is how a Bot's own Activity page links here.
  */
 export const Route = createFileRoute("/_authed/admin/audit")({
-  validateSearch: z.object({ bot: z.string().optional() }),
+  // `chaine` : tout ce qu'une demande a déclenché (#83), comme « Suivre cette demande » le pose.
+  validateSearch: z.object({
+    bot: z.string().optional(),
+    chaine: z.string().optional(),
+  }),
   component: AdminAuditPage,
 });
 
@@ -23,12 +27,16 @@ export const Route = createFileRoute("/_authed/admin/audit")({
  * another name, as the audit tests do. The route's own `validateSearch` has already checked it.
  */
 function AdminAuditPage() {
-  const { bot } = useSearch({ strict: false }) as { bot?: string };
+  const { bot, chaine } = useSearch({ strict: false }) as {
+    bot?: string;
+    chaine?: string;
+  };
   const navigate = useNavigate();
   return (
     <AuditPage
       ask
       bot={bot}
+      chaine={chaine}
       onClearBot={() => navigate({ to: "/admin/audit" })}
     >
       <RecordingSection />

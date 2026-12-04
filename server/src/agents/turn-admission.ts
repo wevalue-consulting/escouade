@@ -4,6 +4,7 @@ import {
   refusDeConsommation,
   TourRefuseParLeBudget,
 } from "../consommation/budget";
+import { ouvrirChaine } from "./chaine";
 import { guardBotTurn } from "./lifecycle";
 
 /**
@@ -19,6 +20,7 @@ export const serverTurnAdmission: TurnAdmission = async ({
   threadId,
   signal,
   continuing,
+  chain,
 }) => {
   // Paused Bots do not start; a pause while running aborts this signal. See agents/lifecycle.ts.
   const admitted = await guardBotTurn({ ownerUserId, agentId, signal });
@@ -38,5 +40,8 @@ export const serverTurnAdmission: TurnAdmission = async ({
     enCours: continuing === true,
   });
   if (overBudget) throw new TourRefuseParLeBudget(overBudget);
-  return admitted;
+  // Escouade (#83) : la chaîne du tour, par la fonction commune aux deux portes d'admission. Un tour
+  // qui en porte une la garde ; un tour qui n'en porte pas (routine, point de suivi, tâche,
+  // conversation de groupe, suivi programmé) en ouvre une.
+  return { signal: admitted, chain: ouvrirChaine(chain) };
 };

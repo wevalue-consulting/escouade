@@ -1,4 +1,5 @@
 import { currentApprovalContext } from "@openbot/toolkit/continuation";
+import { chaineCourante, estUneChaine } from "./agents/chaine";
 import type { AuditInitiator } from "@openbot/toolkit/initiator";
 import {
   and,
@@ -22,6 +23,7 @@ import {
   effectCondition,
   intentCondition,
   ruleCondition,
+  chaineCondition,
   toolCondition,
 } from "./audit-filters";
 import type { Database } from "./db/client";
@@ -953,6 +955,11 @@ export type AuditEventQuery = {
   intent?: string;
   /** Refusals by this boundary rule, its text exactly as recorded. One: a rule can hold commas. */
   rule?: string;
+  /**
+   * Escouade (#83) : les entrées d'une chaîne, tout ce qu'une demande de l'agent a déclenché
+   * (`payload.chaine`). Voir `chaineCondition` dans `audit-filters.ts`.
+   */
+  chaine?: string;
   from?: string;
   to?: string;
 };
@@ -1003,8 +1010,24 @@ export async function recordAuditEvent(
 ) {
   await store.insert({
     ...event,
-    payload: redactAuditPayload(event.payload) as Record<string, unknown>,
+    payload: redactAuditPayload(dansLaChaine(event.payload)) as Record<
+      string,
+      unknown
+    >,
   });
+}
+
+/**
+ * Escouade (#83) : le `payload` d'une entrée, avec la chaîne de la demande en cours quand il n'en
+ * nomme pas une lui-même. C'est ce qui relie dans le registre tout ce qu'une demande a déclenché ;
+ * voir `agents/chaine.ts`.
+ */
+export function dansLaChaine(
+  payload: Record<string, unknown>,
+): Record<string, unknown> {
+  if (estUneChaine(payload.chaine)) return payload;
+  const chaine = chaineCourante();
+  return chaine ? { ...payload, chaine } : payload;
 }
 
 /**
@@ -1068,7 +1091,10 @@ export function createAuditStore(database: Database): AuditStore {
       const row = {
         ...event,
         ...initiatorColumns(initiator),
-        payload: redactAuditPayload(event.payload) as Record<string, unknown>,
+        payload: redactAuditPayload(dansLaChaine(event.payload)) as Record<
+          string,
+          unknown
+        >,
       };
       const [persisted] = await database
         .insert(auditEvents)
@@ -1283,6 +1309,7 @@ export function createAuditReader(database: Database): AuditReader {
         effectCondition(query.effect?.trim()),
         intentCondition(requestedValues(query.intent)),
         ruleCondition(query.rule),
+        chaineCondition(query.chaine),
         query.from
           ? gt(auditEvents.createdAt, new Date(query.from))
           : undefined,
@@ -1394,6 +1421,7 @@ export function auditQueryFromUrl(url: URL): AuditEventQuery {
     effect: optional("effect"),
     intent: optional("intent"),
     rule: optional("rule"),
+    chaine: optional("chaine"),
     from,
     to,
   };

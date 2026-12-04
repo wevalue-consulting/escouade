@@ -32,6 +32,11 @@ export type HandoffWork = {
   depth: number;
   /** What started the original run, preserved across queued delivery and relay hops. */
   initiator?: AuditInitiator;
+  /**
+   * Escouade (#83) : la chaîne de la demande qui a lancé ce relais, gardée à travers la file et les
+   * pas de retour, pour que le registre filtré par chaîne montre le relais avec la demande.
+   */
+  chaine?: string;
   task: string;
   constraints?: string;
   expecting?: string;
@@ -202,6 +207,7 @@ export function createHandoffRunner(options: {
         from: work.fromBotId,
         to: work.toBotId,
         run: work.runId,
+        ...(work.chaine ? { chaine: work.chaine } : {}),
         attempt: item.attempts,
         reason: `not delivered: ${reason}`,
         final: true,
@@ -264,6 +270,7 @@ export function createHandoffRunner(options: {
         runId: work.runId,
         depth: work.depth,
         ...(work.initiator ? { initiator: work.initiator } : {}),
+        ...(work.chaine ? { chaine: work.chaine } : {}),
         ...(work.toName ? { fromName: work.toName } : {}),
         ...(work.fromName ? { toName: work.fromName } : {}),
         answerIn: work.threadId,
@@ -298,6 +305,7 @@ export function createHandoffRunner(options: {
         runId: work.runId,
         depth: work.depth,
         ...(work.initiator ? { initiator: work.initiator } : {}),
+        ...(work.chaine ? { chaine: work.chaine } : {}),
         answerIn: work.threadId,
         task: `You asked ${work.toBotId} to help with this and it never answered: ${forThePerson(reason)}. Tell the person plainly that it did not come back, say what you had asked it for, and offer what you can do yourself.`,
       } as unknown as Record<string, unknown>,
@@ -413,6 +421,7 @@ export function createHandoffRunner(options: {
                 from: work.fromBotId,
                 to: work.toBotId,
                 run: work.runId,
+                ...(work.chaine ? { chaine: work.chaine } : {}),
                 attempt: item.attempts,
                 note: "A previous attempt may already have run this Bot.",
               },
@@ -490,6 +499,7 @@ export function createHandoffRunner(options: {
                   from: work.fromBotId,
                   to: work.toBotId,
                   run: work.runId,
+                  ...(work.chaine ? { chaine: work.chaine } : {}),
                   attempt: item.attempts,
                   note: "This replica delivered a hop whose lease had already gone elsewhere. Another may have delivered it too.",
                 },
@@ -528,6 +538,7 @@ export function createHandoffRunner(options: {
                 from: work.fromBotId,
                 to: work.toBotId,
                 run: work.runId,
+                ...(work.chaine ? { chaine: work.chaine } : {}),
                 depth: work.depth,
                 ms: Date.now() - startedAt,
               },
@@ -628,6 +639,7 @@ export function createHandoffRunner(options: {
                 from: work.fromBotId,
                 to: work.toBotId,
                 run: work.runId,
+                ...(work.chaine ? { chaine: work.chaine } : {}),
                 attempt: item.attempts,
                 reason,
                 ms: Date.now() - startedAt,

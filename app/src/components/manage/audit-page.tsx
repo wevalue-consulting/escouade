@@ -14,7 +14,7 @@ import {
   useInfiniteQuery,
   useQuery,
 } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { AskTheTrail, AuditAnswerNote } from "@/components/audit/ask-the-trail";
 import type { AuditEvent } from "@/components/audit/audit-cells";
 import {
@@ -159,6 +159,7 @@ const NO_LABELS: AuditFilterLabels = {
 export function AuditPage({
   ask = false,
   bot,
+  chaine,
   children,
   description = ADMIN_DESCRIPTION,
   onClearBot,
@@ -169,6 +170,8 @@ export function AuditPage({
    */
   ask?: boolean;
   bot?: string;
+  /** Escouade (#83) : une demande à suivre dès l'ouverture, en chip comme `bot`. */
+  chaine?: string;
   children?: ReactNode;
   description?: string;
   onClearBot?: () => void;
@@ -181,7 +184,7 @@ export function AuditPage({
    * filter there is the chip, and taking it off takes it out of the address too.
    */
   const [chips, setChipState] = useState<ChipFilters>(() =>
-    ask && bot ? { bot } : {},
+    ask ? { ...(bot ? { bot } : {}), ...(chaine ? { chaine } : {}) } : {},
   );
   useEffect(() => {
     if (ask && bot)
@@ -193,6 +196,39 @@ export function AuditPage({
     setChipState(next);
     if (bot && next.bot !== bot) onClearBot?.();
   };
+  /*
+   * Escouade (#83) : sous la décision d'une entrée, « Suivre cette demande » montre tout ce que la
+   * demande de l'agent a déclenché (consultations, relais, actions, validations), et rien d'autre.
+   */
+  const suivie = chips.chaine;
+  const rowAction = useCallback(
+    (event: AuditEvent) => {
+      const chaine =
+        typeof event.payload?.chaine === "string"
+          ? event.payload.chaine
+          : undefined;
+      return (
+        <>
+          {whyFor(event)}
+          {chaine && chaine !== suivie ? (
+            <Button
+              className="text-muted-foreground"
+              onClick={() => {
+                setView(FILTERS[0].search);
+                setChipState({ chaine });
+                if (bot) onClearBot?.();
+              }}
+              size="xs"
+              variant="ghost"
+            >
+              {t("Suivre cette demande", "Follow this request")}
+            </Button>
+          ) : null}
+        </>
+      );
+    },
+    [suivie, bot, onClearBot],
+  );
   const [answer, setAnswer] = useState<
     (AuditAnswer & { question: string }) | null
   >(null);
@@ -356,7 +392,7 @@ export function AuditPage({
               nameFor={nameFor}
               query={query}
               storedNames={edition !== "personal"}
-              {...(ask ? { rowAction: whyFor } : {})}
+              {...(ask ? { rowAction } : {})}
               toolbar={({ count, filters }) => (
                 <div className="flex shrink-0 flex-col gap-3 border-border border-b px-4 pb-3">
                   {/*

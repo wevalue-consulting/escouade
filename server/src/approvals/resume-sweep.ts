@@ -151,6 +151,10 @@ export function createApprovalResumeTick(deps: {
                     instruction: "",
                     initiator: snapshot.initiator ?? PERSON_INITIATOR,
                     continuation: { snapshot, result, messageId },
+                    // Escouade (#83) : la reprise reprend la chaîne gardée avec la demande.
+                    ...(request.action.chaine
+                      ? { chain: request.action.chaine }
+                      : {}),
                   }),
               );
             } catch (error) {

@@ -18,6 +18,7 @@ import {
   defaultModelFor,
   requiresResponsesApi,
 } from "@openbot/shared/model-providers";
+import { chaineDesProps } from "@openbot/shared/chaine";
 import { MODEL_TOOL_LIMIT } from "@openbot/shared/model-tool-limit";
 import { runTimeZone } from "@openbot/shared/person-time-zone";
 import { productName } from "@openbot/shared/product-name";
@@ -2250,6 +2251,8 @@ function remoteAgentWithStandingRole(
             input.runId,
             input.threadId,
             input.forwardedProps?.openbotRun,
+            // Escouade (#83) : la chaîne que le serveur a posée sur ce tour, signée avec le reste.
+            chaineDesProps(input.forwardedProps),
           )
         : undefined;
     // Governed vendor/host calls use the actual AG-UI client lifecycle, so approvals capture
@@ -2848,6 +2851,8 @@ export type SignRun = (
   threadId: string,
   /** A prior signed delegation, verified by the deployment signer before being preserved. */
   previousAssertion?: unknown,
+  /** Escouade (#83) : la chaîne de la demande que ce tour sert, posée par le serveur. */
+  chaine?: string,
 ) => string;
 
 /** Who is asking. Agent visibility is decided per person, so a run has to know this first. */

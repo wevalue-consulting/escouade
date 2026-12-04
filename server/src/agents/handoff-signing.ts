@@ -22,6 +22,8 @@ export function handoffDeliveryRunAssertion(
     depth: work.depth,
     ...(work.initiator ? { initiator: work.initiator } : {}),
     ...(claim ? { handoff: claim } : {}),
+    // Escouade (#83) : le tour du collègue IA interrogé reste dans la chaîne de la demande.
+    ...(work.chaine ? { chaine: work.chaine } : {}),
   };
 }
 

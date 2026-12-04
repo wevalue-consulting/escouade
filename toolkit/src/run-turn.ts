@@ -56,6 +56,7 @@ import type {
 } from "@ag-ui/client";
 import { EventType } from "@ag-ui/client";
 import { NOT_RUN_WHILE_WAITING } from "@openbot/shared/approval-outcomes";
+import { chaineDesProps, propsAvecChaine } from "@openbot/shared/chaine";
 import { NOT_SHOWN } from "@openbot/shared/component-markers";
 import { frameFiring } from "@openbot/shared/routine-firing";
 import type { ApprovalContinuation } from "./continuation";
@@ -70,7 +71,11 @@ import { sanitizeSeededHistory } from "./history-sanitize";
 import type { AuditInitiator } from "./initiator";
 import { keepLease } from "./lease";
 import { TURN_LIMITS } from "./limits";
-import type { ComponentCatalog, TurnAdmission } from "./ports";
+import {
+  admittedTurn,
+  type ComponentCatalog,
+  type TurnAdmission,
+} from "./ports";
 import {
   observeDetachedRun,
   type StopRecorder,
@@ -97,6 +102,12 @@ export type TurnRunner = (input: {
   runId?: string;
   /** How deep in a Bot-to-Bot chain this turn is. Absent is a person's own turn, depth zero. */
   depth?: number;
+  /**
+   * Escouade (#83) : la chaîne dont ce tour hérite (une consultation, un relais). Absente, une
+   * reprise après validation reprend celle de la demande qu'elle continue, et tout autre tour en
+   * ouvre une à son admission.
+   */
+  chain?: string;
   /** Trusted host context, never a browser-provided analytics claim. */
   telemetry?: {
     trigger: "human" | "routine" | "followup" | "subagent" | "unknown";
@@ -717,13 +728,22 @@ export function createTurnRunner(options: {
     // A continuation or a subagent's turn carries on a turn already admitted (#69).
     const continuing =
       continuation !== undefined || hostTurn.telemetry?.trigger === "subagent";
-    signal = await admission({
-      ownerUserId,
-      agentId,
-      threadId,
-      signal,
-      ...(continuing ? { continuing } : {}),
-    });
+    // La chaîne portée : celle dont le tour hérite, ou celle de la validation qu'il reprend (#83).
+    const carriedChain =
+      hostTurn.chain ?? chaineDesProps(continuation?.snapshot.forwardedProps);
+    const admitted = admittedTurn(
+      await admission({
+        ownerUserId,
+        agentId,
+        threadId,
+        signal,
+        ...(continuing ? { continuing } : {}),
+        ...(carriedChain ? { chain: carriedChain } : {}),
+      }),
+      carriedChain,
+    );
+    signal = admitted.signal;
+    const chain = admitted.chain;
     if (continuation && continuation.snapshot.threadId !== threadId)
       throw new Error(
         "The interrupted conversation does not match this thread.",
@@ -882,6 +902,13 @@ export function createTurnRunner(options: {
         );
       }
     }
+    // La chaîne du tour, posée par l'hôte et nulle part ailleurs : ses appels d'outils la lisent (#83).
+    if (chain)
+      input = {
+        ...input,
+        forwardedProps: propsAvecChaine(input.forwardedProps, chain),
+      };
+
     /*
      * The reply is recovered by diffing the agent, because the runner throws away what `runAgent`
      * returns (`intelligence.mjs:309` awaits it and discards the `RunAgentResult`), so `newMessages`

@@ -1,3 +1,4 @@
+import { avecChaine, sansChaine } from "../agents/chaine";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -248,6 +249,8 @@ export function createApprovalService(
         );
       const snapshot = parseApprovalContinuation(input);
       snapshot.initiator = PERSON_INITIATOR;
+      // Escouade (#83) : une chaîne écrite par le navigateur n'est jamais lue.
+      snapshot.forwardedProps = sansChaine(snapshot.forwardedProps);
       if (!snapshot.toolName.startsWith("computer_"))
         throw new ApprovalRefusedError(
           "That tool cannot be called through this computer request.",
@@ -729,7 +732,11 @@ export function createApprovalService(
                     digest: approved.actionDigest,
                     owner: ownerUserId,
                   },
-                  () => dependencies.execute(approved),
+                  // Escouade (#83) : l'action validée s'inscrit dans la chaîne de sa demande.
+                  () =>
+                    avecChaine(request.action.chaine, () =>
+                      dependencies.execute(approved),
+                    ),
                 ),
               );
               const content =

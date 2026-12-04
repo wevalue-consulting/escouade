@@ -218,7 +218,11 @@ describe("headless AG-UI client tools", () => {
     ]);
     expect(remote.requests[0]?.state).toEqual(snapshot.state);
     expect(remote.requests[0]?.context).toEqual(snapshot.context);
-    expect(remote.requests[0]?.forwardedProps).toEqual(snapshot.forwardedProps);
+    // Avec la chaîne de la demande, que la reprise reprend ou ouvre à son admission (#83).
+    expect(remote.requests[0]?.forwardedProps).toEqual({
+      ...(snapshot.forwardedProps as Record<string, unknown>),
+      escouadeChaine: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    });
     expect(remote.requests[0]?.resume).toEqual([
       { interruptId: "approved-call", status: "resolved", payload: "saved" },
     ]);

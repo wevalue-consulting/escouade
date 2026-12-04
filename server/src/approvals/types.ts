@@ -6,6 +6,7 @@ import {
   currentApprovalContext,
   withApprovalContext,
 } from "@openbot/toolkit/continuation";
+import { chaineCourante, chaineDesProps } from "../agents/chaine";
 import type { AuditEventInput, AuditInitiator } from "../audit";
 import { cutAtCodeUnits } from "../channels/text";
 
@@ -169,6 +170,12 @@ export type ApprovalAction = ApprovalCandidate & {
   equivalence?: string;
   /** How many times the person had spoken in the conversation when this was asked. */
   userTurns?: number;
+  /**
+   * Escouade (#83) : la chaîne de la demande qui a demandé cette validation, gardée ici pour que la
+   * reprise, et une relance depuis le navigateur, la reprennent. Hors de l'empreinte : ce n'est pas
+   * ce que la personne valide.
+   */
+  chaine?: string;
 };
 export type ApprovalRecord = {
   id: string;
@@ -592,6 +599,8 @@ export function approvalAction(candidate: ApprovalCandidate): ApprovalAction {
       }),
     )
     .digest("hex");
+  const chaine =
+    chaineDesProps(continuation.forwardedProps) ?? chaineCourante();
   return {
     ...candidate,
     continuation,
@@ -599,6 +608,7 @@ export function approvalAction(candidate: ApprovalCandidate): ApprovalAction {
     threadId: continuation.threadId,
     toolCallId: continuation.toolCallId,
     actionDigest,
+    ...(chaine ? { chaine } : {}),
   };
 }
 

@@ -55,6 +55,7 @@ import {
 } from "./agents/runtime-agents";
 import { createSubagents, SUBAGENT_HANDED_BACK } from "./agents/subagent";
 import { toolLimitRecorder } from "./agents/tool-limit";
+import { installerLecteurDeReprise } from "./agents/chaine";
 import { serverTurnAdmission } from "./agents/turn-admission";
 import {
   createWakeUpRunner,
@@ -70,6 +71,7 @@ import {
   questionConversationBot,
 } from "./approvals/questions";
 import { waitForReplyInTranscript } from "./approvals/reply-in-transcript";
+import { lireChaineDeReprise } from "./approvals/chaine-reprise";
 import { createApprovalResumeTick } from "./approvals/resume-sweep";
 import { loadRuleVocabulary } from "./approvals/rule-vocabulary";
 import { createApprovalStore } from "./approvals/store";
@@ -373,6 +375,8 @@ const prepareProductRunInput = productHeadlessBoundary(productTelemetry);
 const profileStore = createProfileStore(database);
 // Every dispatch point asks this database whether its person paused the Bot. See agents/lifecycle.ts.
 configureBotLifecycle({ database });
+// Escouade (#83) : où la porte du navigateur lit la chaîne d'une demande qu'une relance reprend.
+installerLecteurDeReprise(lireChaineDeReprise(database));
 // Le budget de jetons, lu aux deux portes d'un tour (consommation/budget.ts, #69).
 installerConsommation({ database, regles: config.consommation });
 await initializeDevActorUser(database, config.singleUser);
@@ -1825,6 +1829,7 @@ const signRunForActor =
     runId: string,
     threadId?: string,
     previousAssertion?: unknown,
+    chaine?: string,
   ) => {
     const previous = readRunAssertion(
       previousAssertion,
@@ -1845,6 +1850,7 @@ const signRunForActor =
         threadId,
         initiator,
         ...(depth ? { depth } : {}),
+        ...(chaine ? { chaine } : {}),
       },
       config.keyEncryptionKey,
     );
