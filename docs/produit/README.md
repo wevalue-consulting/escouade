@@ -30,7 +30,7 @@ Prérequis communs :
   specs 01, 02, 03 et 04.
 
 Les specs à l'étape v1 viennent après le point 5 de [`docs/v1.md`](../v1.md) (instance WeValue
-installée), dans l'ordre du Project. Elles ajoutent une vingtaine d'issues à la v1, sur trois dépôts.
+installée), dans l'ordre du Project. Elles ajoutent une quinzaine d'issues à la v1, sur trois dépôts, plus #69.
 `docs/v1.md` ne les liste pas encore : un mainteneur le met à jour, ou passe certaines au pilote,
 avant que les issues v1 soient créées. Chaque découpage donne les prérequis de chaque issue et le
 dépôt où elle vit.
