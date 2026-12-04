@@ -25,10 +25,11 @@ import {
  * conversation.
  *
  * Le serveur complet tourne en sous-processus sous `support/egress-recorder.ts`, qui note chaque
- * tentative de connexion et refuse toute destination hors de la boucle locale. Les voies que ce
- * préchargement ne peut pas remplacer (`Bun.fetch`, le `fetch` d'`undici`, un `Worker`, un
- * sous-processus) passent par `support/proxy-refusant.ts`, qui note et refuse à son tour. L'en-tête
- * du préchargement liste les voies couvertes, mesurées une par une, et celles qui ne le sont pas.
+ * tentative de connexion et refuse toute destination hors de la boucle locale, dans le serveur et
+ * dans ses `Worker`. Les voies que ce préchargement ne peut pas remplacer (`Bun.fetch`, le `fetch`
+ * d'`undici`, un sous-processus) passent par `support/proxy-refusant.ts`, qui note et refuse à son
+ * tour. L'en-tête du préchargement liste les voies couvertes, mesurées une par une, et celles qui ne
+ * le sont pas.
  *
  * Le test démarre le serveur, le laisse tourner 3 s, fait répondre un Bot, relit la conversation,
  * puis lit les deux relevés. Il observe ainsi environ 5 s de la vie du serveur : une sortie
@@ -36,8 +37,10 @@ import {
  * - aucune tentative vers un hôte CopilotKit (`*.copilotkit.ai`, `*.copilotkit.com`) ;
  * - aucune tentative hors de la boucle locale, ni vers une destination illisible : le seul modèle et
  *   la seule base de ce test y sont. Une destination nouvelle fait échouer le test, qui la nomme ;
- * - aucun sous-processus ni `Worker` : le préchargement n'y tourne pas, et une connexion qui ne lit
- *   pas les variables de proxy en partirait sans être arrêtée. Le test nomme la commande.
+ * - aucun sous-processus ni `Worker`. Le préchargement ne tourne pas dans un sous-processus : une
+ *   connexion qui n'y lit pas les variables de proxy partirait sans être arrêtée. Un `Worker` est
+ *   gardé, mais le serveur n'en lance aucun aujourd'hui : en voir un est un changement à regarder.
+ *   Le test nomme la commande.
  *
  * Le serveur tourne avec le réglage du profil souverain (`.env.souverain.example`) qui coupe la
  * lecture de models.dev : sans lui, le catalogue des modèles lit `https://models.dev/api.json` au
@@ -96,12 +99,14 @@ describe("aucun appel vers CopilotKit", () => {
     });
     const threadId = randomUUID();
     const base = `http://127.0.0.1:${server.port}`;
-    // Les réponses sont vérifiées après le relevé : une sortie refusée fait souvent échouer la
-    // conversation, et le test doit d'abord nommer la destination.
-    let info: number;
-    let asked: Awaited<ReturnType<typeof say>>;
-    let read: Awaited<ReturnType<typeof messages>>;
-    let threads: number;
+    // Les réponses, et l'erreur qui aurait interrompu la conversation, sont vérifiées après le
+    // relevé : une sortie refusée fait souvent échouer la conversation, voire tomber le serveur, et
+    // le test doit d'abord nommer la destination.
+    let info = 0;
+    let asked = { status: 0, body: "" };
+    let read = { status: 0, body: "" };
+    let threads = 0;
+    let interrupted: string | null = null;
     try {
       // Les tâches lancées après le démarrage (vérifications, balayages) ont le temps de partir.
       await Bun.sleep(3_000);
@@ -109,6 +114,8 @@ describe("aucun appel vers CopilotKit", () => {
       asked = await say(server.port, threadId, "Bonjour Escouade");
       read = await messages(server.port, threadId);
       threads = (await fetch(`${base}/api/threads`)).status;
+    } catch (error) {
+      interrupted = `${error}\n--- sortie du serveur ---\n${server.output().slice(-3_000)}`;
     } finally {
       await server.stop();
     }
@@ -116,9 +123,6 @@ describe("aucun appel vers CopilotKit", () => {
     const seen: Entry[] = [...entries(log), ...proxy.attempts];
     const connections = seen.filter((entry) => entry.command === undefined);
     const processes = seen.filter((entry) => entry.command !== undefined);
-
-    // Le relevé a bien tourné : il a vu l'appel au faux modèle.
-    expect(connections).toContainEqual({ api: "fetch", host: "127.0.0.1" });
 
     const toCopilotKit = connections.filter((entry) =>
       COPILOTKIT.test(entry.host ?? ""),
@@ -132,6 +136,10 @@ describe("aucun appel vers CopilotKit", () => {
 
     expect(processes).toEqual([]);
 
+    // Le relevé a bien tourné : il a vu l'appel au faux modèle.
+    expect(connections).toContainEqual({ api: "fetch", host: "127.0.0.1" });
+
+    expect(interrupted).toBeNull();
     expect(info).toBe(200);
     expect(asked.status).toBe(200);
     expect(asked.body).toContain("Reçu : Bonjour Escouade");

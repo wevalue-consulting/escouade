@@ -7,10 +7,10 @@
  *
  * Certaines voies du serveur ne passent par aucun point que le préchargement peut remplacer :
  * `Bun.fetch` (propriété en lecture seule), le `fetch` d'`undici` (il garde le `fetch` natif), un
- * `fetch` lancé depuis un `Worker` (le préchargement n'y tourne pas), un sous-processus comme `curl`.
- * Toutes lisent les variables de proxy. `env` les pointe sur ce proxy, en majuscules et en
- * minuscules (`curl` ne lit que `http_proxy` pour une adresse `http:`), et `NO_PROXY` laisse en direct
- * la boucle locale, où sont la base et le faux modèle du test. Le proxy note l'hôte de chaque
+ * sous-processus comme `curl` (le préchargement n'y tourne pas). Toutes lisent les variables de
+ * proxy. `env` les pointe sur ce proxy, en majuscules et en minuscules (`curl` ne lit que
+ * `http_proxy` pour une adresse `http:`), et `NO_PROXY` laisse en direct la boucle locale, où sont
+ * la base et le faux modèle du test. Le proxy note l'hôte de chaque
  * requête, répond 403 et n'ouvre jamais de connexion vers lui.
  *
  * Il tourne dans le processus du test et non dans le serveur : un sous-processus du serveur le joint
