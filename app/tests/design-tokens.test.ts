@@ -63,6 +63,23 @@ function composite(color: string, ground: string, alpha: number) {
     .join("")}`;
 }
 
+/*
+ * Les sources de l'app (`.ts`, `.tsx`, `.css`), lues une fois pour les tests qui les parcourent. Un
+ * délai plus long que les 5 s par défaut : sous Windows et sous charge, la lecture les dépasse.
+ */
+let sourceCache: [file: string, text: string][] | undefined;
+function sources() {
+  const root = new URL("../src/", import.meta.url);
+  sourceCache ??= [
+    ...new Glob("**/*.{ts,tsx,css}").scanSync(fileURLToPath(root)),
+  ].map((file) => {
+    const path = file.replaceAll("\\", "/");
+    return [path, readFileSync(new URL(path, root), "utf8")];
+  });
+  return sourceCache;
+}
+const SCAN_TIMEOUT = 30_000;
+
 /** shadcn's theme tokens: the color pairs, the chart and sidebar sets, and the radius. */
 const SHADCN_TOKEN =
   /^--((background|foreground|border|input|ring|radius)|(card|popover|primary|secondary|muted|accent|destructive)(-foreground)?|chart-[1-5]|sidebar(-(foreground|primary|primary-foreground|accent|accent-foreground|border|ring))?)$/;
@@ -237,26 +254,23 @@ describe("default look tokens", () => {
    * `scrollbar-width: none`). Une seule exception, que le guide admet quand un autre moyen accessible
    * de défiler existe : le rail des échanges, qui suit la conversation (voir transcript-rail.tsx).
    */
-  test("aucun composant ne masque ni n'amincit sa barre de défilement", () => {
-    const source = new URL("../src/", import.meta.url);
-    const found: string[] = [];
-    for (const file of new Glob("**/*.{ts,tsx,css}").scanSync(
-      fileURLToPath(source),
-    )) {
-      const text = readFileSync(
-        new URL(file.replaceAll("\\", "/"), source),
-        "utf8",
-      );
-      for (const match of text.matchAll(
-        /no-scrollbar|scrollbar-(thin|none)\b|scrollbar-width:\s*(thin|none)/g,
-      )) {
-        found.push(`${file.replaceAll("\\", "/")} ${match[0]}`);
+  test(
+    "aucun composant ne masque ni n'amincit sa barre de défilement",
+    () => {
+      const found: string[] = [];
+      for (const [file, text] of sources()) {
+        for (const match of text.matchAll(
+          /no-scrollbar|scrollbar-(thin|none)\b|scrollbar-width:\s*(thin|none)/g,
+        )) {
+          found.push(`${file} ${match[0]}`);
+        }
       }
-    }
-    expect(found).toEqual([
-      "components/channels/transcript-rail.tsx scrollbar-width:none",
-    ]);
-  });
+      expect(found).toEqual([
+        "components/channels/transcript-rail.tsx scrollbar-width:none",
+      ]);
+    },
+    SCAN_TIMEOUT,
+  );
 
   // Les survols des boutons et des bulles sont ceux dont le contraste est vérifié ci-dessus.
   test("buttons and bubbles hover on the tints checked above", () => {
@@ -439,24 +453,19 @@ describe("default look tokens", () => {
    * couleur ne suffit pas : le violet des liens ne fait que 2,5:1 contre le texte en clair, et sous
    * un habillage les liens prennent la couleur du texte (skins.css).
    */
-  test("aucun lien ne se souligne seulement au survol", () => {
-    const source = new URL("../src/", import.meta.url);
-    const found: string[] = [];
-    for (const file of new Glob("**/*.{ts,tsx}").scanSync(
-      fileURLToPath(source),
-    )) {
-      const text = readFileSync(
-        new URL(file.replaceAll("\\", "/"), source),
-        "utf8",
+  test(
+    "aucun lien ne se souligne seulement au survol",
+    () => {
+      const found = sources()
+        .filter(([, text]) => /(^|[\s"'`])hover:underline\b/m.test(text))
+        .map(([file]) => file);
+      expect(found).toEqual([]);
+      expect(read("../src/components/ui/button.tsx")).toContain(
+        'link: "text-link underline underline-offset-4',
       );
-      if (/(^|[\s"'`])hover:underline\b/m.test(text))
-        found.push(file.replaceAll("\\", "/"));
-    }
-    expect(found).toEqual([]);
-    expect(read("../src/components/ui/button.tsx")).toContain(
-      'link: "text-link underline underline-offset-4',
-    );
-  });
+    },
+    SCAN_TIMEOUT,
+  );
 
   test("skins start with the empty-state pattern off", () => {
     expect(
