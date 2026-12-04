@@ -312,6 +312,31 @@ describe("le contenu tiers, tel que le serveur l'enveloppe", () => {
     );
   });
 
+  test("un fichier joint compte aussi tel que le navigateur le garde : une pièce, sans son texte", async () => {
+    // La part que `toAttachmentPart` (`channel-chat.tsx`) écrit, image comprise.
+    for (const type of ["document", "image"]) {
+      const messages = [
+        system(),
+        {
+          id: "u1",
+          role: "user",
+          content: [
+            { type: "text", text: "Lis ce devis." },
+            {
+              type,
+              source: { type: "url", value: "/api/attachments/att-1" },
+              metadata: { attachmentId: "att-1", filename: "devis.pdf" },
+            },
+          ],
+        } as Message,
+      ];
+      expectAsked(
+        await decide(fetchExa("https://outil.exemple.net/"), messages),
+        /outil\.exemple\.net, un site pas encore ouvert ici/,
+      );
+    }
+  });
+
   test("la consigne du prompt, qui parle aussi de contenu « untrusted », ne compte pas", () => {
     expect(carriesUntrustedNotice(UNTRUSTED_GUIDANCE)).toBe(false);
     expect(
@@ -1442,6 +1467,24 @@ describe("une navigation envoyée tout droit par le navigateur", () => {
     expect(ask({ ...clean, toolName: "computer_click" })).toBe(true);
     expect(
       ask({ ...clean, args: { url: "https://legifrance.gouv.fr/" } }),
+    ).toBe(true);
+  });
+
+  test("après un fichier joint, que le navigateur ne voit que comme une pièce, elle repasse aussi", () => {
+    const attached = {
+      id: "u1",
+      role: "user",
+      content: [
+        { type: "text", text: "Lis ce devis." },
+        {
+          type: "document",
+          source: { type: "url", value: "/api/attachments/att-1" },
+          metadata: { attachmentId: "att-1", filename: "devis.pdf" },
+        },
+      ],
+    } as Message;
+    expect(
+      ask(navigationConversation(url, "call-nav", [system(), attached])),
     ).toBe(true);
   });
 

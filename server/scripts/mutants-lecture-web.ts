@@ -169,6 +169,12 @@ const MUTANTS: Mutant[] = [
     to: "        carriesUntrustedNotice(text) ||\n        text.includes(GROUP_TRANSCRIPT)\n      );",
   },
   {
+    name: "un fichier joint (une pièce dans la conversation du navigateur) ne compte pas comme contenu tiers",
+    file: RULE,
+    from: "      if (attachesAFile(message)) return true;\n",
+    to: "",
+  },
+  {
     name: "la transcription d'un groupe ne compte pas comme contenu tiers",
     file: RULE,
     from: NOTICE_OR_INHERITED,

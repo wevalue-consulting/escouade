@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import type { Message } from "@ag-ui/client";
+import { attachmentUrl } from "@openbot/shared/attachments";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import type { AuditInitiator } from "../audit";
 import {
@@ -229,17 +230,40 @@ function parsedArguments(text: string | undefined): unknown {
   }
 }
 
+/** Le début de l'adresse d'un fichier joint à un message (`/api/attachments/<id>`). */
+const ATTACHMENT_URL = attachmentUrl("");
+
 /**
- * Le modèle a-t-il sous les yeux un contenu tiers : une enveloppe du serveur, la réponse d'un
- * sous-agent, un héritage de la conversation qui l'a lancé, ou un travail transmis par un autre
- * collègue IA. La phrase de l'enveloppe est cherchée partout : la trouver à tort rend la règle plus
- * stricte, jamais plus souple.
+ * Un message qui joint un fichier, quel qu'il soit, image comprise. Le navigateur garde la part qui
+ * nomme la pièce (`toAttachmentPart`, `channel-chat.tsx`) ; le serveur la remplace pour le modèle par
+ * son texte, enveloppé pour un PDF (`channels/attachment-parts.ts`). La règle juge parfois sur la
+ * conversation du navigateur (la navigation qu'il envoie au poste, une action du poste soumise à la
+ * passerelle) : un fichier joint compte donc à la pièce, sans attendre son texte.
+ */
+function attachesAFile(message: Message): boolean {
+  const content = (message as { content?: unknown }).content;
+  if (!Array.isArray(content)) return false;
+  return content.some((part) => {
+    const source = (part as { source?: { value?: unknown } } | null)?.source;
+    return (
+      typeof source?.value === "string" &&
+      source.value.startsWith(ATTACHMENT_URL)
+    );
+  });
+}
+
+/**
+ * Le modèle a-t-il sous les yeux un contenu tiers : une enveloppe du serveur, un fichier joint, la
+ * réponse d'un sous-agent, un héritage de la conversation qui l'a lancé, ou un travail transmis par
+ * un autre collègue IA. La phrase de l'enveloppe est cherchée partout : la trouver à tort rend la
+ * règle plus stricte, jamais plus souple.
  */
 export function hasReadOutsideContent(run: Run): boolean {
   if (run.initiator?.kind === "handoff") return true;
   const messages = run.messages ?? [];
   if (
     messages.some((message) => {
+      if (attachesAFile(message)) return true;
       const text = textOf(message);
       return (
         carriesUntrustedNotice(text) ||
