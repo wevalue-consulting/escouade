@@ -173,7 +173,6 @@ describe("l'entrée du catalogue", () => {
     expect(serverCredentialKind(entry)).toBeNull();
     const access = accessFor(
       {
-        id: "searxng",
         url: "builtin://searxng",
         provenance: "first-party",
         authScheme: null,
