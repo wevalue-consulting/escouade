@@ -177,15 +177,6 @@ const KEPT = [
       bot: BOT,
     },
   }),
-  row("learning", 8, {
-    eventType: "configuration.changed",
-    targetType: "learning",
-    initiatorKind: "deployment",
-    payload: {
-      change: "default_container_assigned_automatically",
-      defaultContainerId: "openbot",
-    },
-  }),
 ];
 
 async function renderPage(
@@ -273,11 +264,6 @@ test("Activity asks without routing, a build's components or the computer's star
     {
       what: ["Give a Bot a skill", "Find a document"],
       who: ["Personal Assistant", openbot],
-      decision: ["Configuration changed"],
-    },
-    {
-      what: ["Set up Learning"],
-      who: ["-", openbot],
       decision: ["Configuration changed"],
     },
   ]);

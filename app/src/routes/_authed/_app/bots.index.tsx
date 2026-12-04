@@ -108,8 +108,8 @@ function WhatYourBotsKnow() {
             <ItemTitle>{t("Compétences", "Skills")}</ItemTitle>
             <ItemDescription>
               {t(
-                "Des instructions pas à pas que vous avez écrites ou que vos collègues IA ont apprises.",
-                "Step-by-step instructions you wrote or your Bots learned.",
+                "Des instructions pas à pas que vous avez écrites.",
+                "Step-by-step instructions you wrote.",
               )}
             </ItemDescription>
           </ItemContent>

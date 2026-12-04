@@ -4,7 +4,7 @@ import type {
   RealBrowserOpenResponse,
 } from "@openbot/shared/openbot-browser";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useSearch } from "@tanstack/react-router";
+import { useSearch } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { PageEmpty, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
@@ -23,24 +23,6 @@ const DESCRIPTION = t(
   "Montrez à vos collègues IA comment faire une tâche. Appuyez sur Enregistrer, nommez la tâche et faites-la une fois dans le navigateur.",
   "Show your Bots how to do a task. Press Record, name the task, and do it once in the browser.",
 );
-
-/**
- * The way from what was taught to what it became: the skills a Bot learned from recordings are in Settings, Learning,
- * with automatic learning and sharing. A link there, so this page stays the place to teach and the settings stay there.
- */
-function LearnedLink() {
-  return (
-    <Link
-      className="text-muted-foreground text-sm underline underline-offset-4 hover:text-foreground hover:decoration-2"
-      to="/settings/learning"
-    >
-      {t(
-        "Voir ce que vos collègues IA ont appris",
-        "See what your Bots learned",
-      )}
-    </Link>
-  );
-}
 
 /**
  * What Teach a Bot is for, above the browser it is done in: the page's title and the whole of how, in one sentence.
@@ -95,7 +77,7 @@ export function BrowserPage() {
             "Couldn't load your browser. Reload the page.",
           )}
         </p>
-        <YourRecordings action={<LearnedLink />} />
+        <YourRecordings />
       </PageShell>
     );
   }
@@ -110,7 +92,7 @@ export function BrowserPage() {
               "OpenBot isn't set up to run a browser for you. Ask an admin.",
             )}
         </PageEmpty>
-        <YourRecordings action={<LearnedLink />} />
+        <YourRecordings />
       </PageShell>
     );
   }
@@ -153,7 +135,6 @@ function OpenedBrowser({ state }: { state: BrowserApiState }) {
           problem={said}
         >
           <YourRecordings
-            action={<LearnedLink />}
             variant="pane"
             waiting={recordingOnItsWay(state.recorder?.lastStopped)}
           />
@@ -182,7 +163,6 @@ function OpenedBrowser({ state }: { state: BrowserApiState }) {
           </div>
         ) : null}
         <YourRecordings
-          action={<LearnedLink />}
           waiting={recordingOnItsWay(state.recorder?.lastStopped)}
         />
       </PageShell>
@@ -201,7 +181,6 @@ function OpenedBrowser({ state }: { state: BrowserApiState }) {
         reopening={reopen.isPending}
       >
         <YourRecordings
-          action={<LearnedLink />}
           variant="pane"
           waiting={recordingOnItsWay(state.recorder?.lastStopped)}
         />
@@ -223,7 +202,6 @@ function NativeBrowser({ state }: { state: BrowserApiState }) {
     <PageShell title={TITLE}>
       <TeachSteps state={state} />
       <YourRecordings
-        action={<LearnedLink />}
         waiting={recordingOnItsWay(state.recorder?.lastStopped)}
       />
     </PageShell>

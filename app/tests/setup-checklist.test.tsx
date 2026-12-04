@@ -76,16 +76,10 @@ const ROW = (row: Partial<SetupRow> & Pick<SetupRow, "id">): SetupRow => ({
   ...row,
 });
 
-/** What an admin is sent: Intelligence ready, the model key missing, no computer, Slack unset. */
+/** What an admin is sent: the model key missing, no computer, more apps ready, Slack unset. */
 const ADMIN: Checklist = {
   audience: "admin",
   rows: [
-    ROW({
-      id: "intelligence",
-      title: "Backend",
-      required: true,
-      detail: `Keeps your conversations and what ${PRODUCT} remembers.`,
-    }),
     ROW({
       id: "model",
       title: "AI model",
@@ -166,8 +160,8 @@ test("Ready and Needs setup rows come from the server's answer", async () => {
     Array.from(view.container.querySelectorAll("[data-setup-row]")).map((row) =>
       row.getAttribute("data-setup-row"),
     ),
-  ).toEqual(["intelligence", "model", "computer", "apps", "chat"]);
-  expect(rowOf(view, "intelligence").getByText("Ready")).not.toBeNull();
+  ).toEqual(["model", "computer", "apps", "chat"]);
+  expect(rowOf(view, "apps").getByText("Ready")).not.toBeNull();
   expect(rowOf(view, "model").getByText("Needs setup")).not.toBeNull();
   expect(rowOf(view, "model").getByText("Required")).not.toBeNull();
   expect(
@@ -258,7 +252,7 @@ test("a member's gaps are one neutral line: no amber or red pill, no Required, n
   expect(list.innerHTML).not.toContain("text-destructive");
   expect(list.innerHTML).not.toContain("text-amber-600");
   // What works still says so.
-  expect(rowOf(view, "intelligence").getByText("Ready")).not.toBeNull();
+  expect(rowOf(view, "apps").getByText("Ready")).not.toBeNull();
   expect(view.getByRole("status").textContent).toBe(
     "Your admin sets up anything that isn't ready yet.",
   );
@@ -352,7 +346,7 @@ test("the summary counts in the singular and the plural", () => {
   expect(summaryOf([gap("chat")])).toBe(
     `${PRODUCT} is ready to use. 1 optional feature isn't set up yet. Each says how to add it.`,
   );
-  expect(summaryOf([gap("model", true), gap("intelligence", true)])).toBe(
+  expect(summaryOf([gap("model", true), gap("computer", true)])).toBe(
     "2 things need setup, and 2 are required. Set up the required ones first.",
   );
   expect(summaryOf([gap("model", true)])).toBe(

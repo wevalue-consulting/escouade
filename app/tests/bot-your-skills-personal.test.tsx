@@ -178,7 +178,6 @@ function memoryStore() {
     rememberSkillsGiven: async (agentId) => {
       given.add(agentId);
     },
-    includeEveryBotInLearning: async () => [],
   };
   return {
     store: withPersonalDefaults(store, deps),

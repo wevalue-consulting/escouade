@@ -1,7 +1,6 @@
 import type { BrowserApiState } from "@openbot/shared/openbot-browser";
 import { IconArrowLeft, IconPlayerRecordFilled } from "@tabler/icons-react";
 import { useMutation } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
@@ -12,21 +11,9 @@ import { openBrowserMutationOptions } from "@/lib/browser/mutations";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
-import {
-  LearningNextRow,
-  learningNextWords,
-  savedToLearning,
-  useLearningNext,
-  YOUR_SKILLS,
-} from "./learning-next";
 import { NativeNarrationRow } from "./narration";
 import { NarrationChoiceDialog, useNarrationChoice } from "./narration-choice";
-import {
-  RecordingRow,
-  type Stopped,
-  StoppedRow,
-  useRecording,
-} from "./recording";
+import { RecordingRow, StoppedRow, useRecording } from "./recording";
 
 /** Kept once the person has saved a recording: from then on the page opens on naming the task, past the introduction. */
 export const INTRODUCED_KEY = "openbot.teach-a-bot.introduced";
@@ -58,7 +45,7 @@ function rememberIntroduced() {
  * Teach a Bot where the person's browser is a window on their desktop (a host-side computer of people's browsers), as three steps on one stage:
  * what it does, naming the task (with narration), and opening the browser already recording. While a recording runs the
  * third step is the recording itself, with Show browser and Stop; once it stops it says what became of it, with Record
- * another, and once it is saved, what Learning does with it next (`SavedStep`). The introduction shows until the person has saved a recording, and Back always reaches it.
+ * another. The introduction shows until the person has saved a recording, and Back always reaches it.
  */
 export function TeachSteps({ state }: { state: BrowserApiState }) {
   const choice = useNarrationChoice();
@@ -225,8 +212,6 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
         </div>
       </Slide>
     );
-  } else if (recording.stopped && savedToLearning(recording.stopped)) {
-    body = <SavedStep stopped={recording.stopped} another={() => setStep(2)} />;
   } else if (recording.stopped) {
     const stopped = recording.stopped;
     body = (
@@ -296,49 +281,6 @@ function StepDots({ step }: { step: Step }) {
         />
       ))}
     </div>
-  );
-}
-
-/**
- * The last step once a recording is saved: what it held, what Learning does with it next (Learn now, then Review or
- * Try it once a skill from it is there), and the way on from here, to the skills in Settings, Learning or another
- * recording. A saved recording is not a skill yet, so the step says what turns it into one.
- */
-function SavedStep({
-  stopped,
-  another,
-}: {
-  stopped: Stopped;
-  another: () => void;
-}) {
-  const learning = useLearningNext(stopped);
-  const { heading, sentence } = learningNextWords(learning, stopped.title);
-  const learned = learning.next.kind === "learned";
-  return (
-    <Slide
-      title={heading}
-      description={sentence}
-      action={
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" render={<Link to={YOUR_SKILLS} />}>
-            {t("Voir vos compétences", "See your skills")}
-          </Button>
-          <Button variant={learned ? "outline" : "default"} onClick={another}>
-            {t("Enregistrer une autre tâche", "Record another")}
-          </Button>
-        </div>
-      }
-    >
-      <PageRows className="mt-0 w-full max-w-md shadow-lg">
-        <StoppedRow stopped={stopped} />
-        {learning.loaded ? (
-          <>
-            <Separator />
-            <LearningNextRow learning={learning} title={stopped.title} />
-          </>
-        ) : null}
-      </PageRows>
-    </Slide>
   );
 }
 

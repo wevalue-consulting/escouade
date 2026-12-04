@@ -140,15 +140,6 @@ const SECTIONS: {
         linkOptions: { to: "/admin/skills" },
       },
       {
-        title: t("Apprentissage automatique", "Automatic learning"),
-        description: t(
-          "Apprenez des conversations terminées, examinez les compétences proposées, et choisissez si les agents peuvent partager les leurs.",
-          "Learn from finished conversations, review the skills it proposes, and choose whether people may share theirs.",
-        ),
-        icon: IconFileText,
-        linkOptions: { to: "/admin/learning" },
-      },
-      {
         title: t("Points de suivi", "Check-ins"),
         description: t(
           "Activez ou désactivez les points de suivi, limitez-les, et voyez à quelle fréquence les agents donnent suite à ce que les collègues IA proposent.",
