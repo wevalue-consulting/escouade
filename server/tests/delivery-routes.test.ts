@@ -105,7 +105,14 @@ function fixture(
       },
       bind: async (input) => {
         calls.push({ bind: input });
-        return { ...bound, ...input };
+        // A whole row, as the store returns one: `createdAt` and the nullable columns included.
+        return {
+          ...bound,
+          mentionId: null,
+          optedOutAt: null,
+          createdAt: new Date(0),
+          ...input,
+        };
       },
       updateSmsStatus: async (...input) => {
         calls.push(input);
