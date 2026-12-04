@@ -311,9 +311,26 @@ type ServerRunnable = {
 };
 
 /**
+ * La marque d'une demande de run passée par `serverRunnerView`. Un symbole du processus, posé sur la
+ * demande que reçoit le runner : rien ne l'écrit en base ni ne l'envoie.
+ */
+const SERVER_RUN = Symbol.for("escouade.local-thread-platform.server-run");
+
+/**
+ * Vrai pour un run qu'un tour du serveur a lancé par `serverRunnerView` : routine, sous-agent,
+ * passage de Bot à Bot. Un tel tour observe lui-même son agent et sait quels arrêts sont les siens
+ * (pause, délai, verrou perdu) ; l'observateur des runs du navigateur (`mountCopilotRuntime`), posé
+ * sur le même runner, le laisse donc de côté.
+ */
+export function isServerRun(request: object): boolean {
+  return (request as Record<symbol, unknown>)[SERVER_RUN] === true;
+}
+
+/**
  * Le runner tel que les tours du serveur l'appellent. Ils passent le thread et le run, jamais le
  * propriétaire : la vue le reprend du verrou qu'ils ont pris, sinon du store. Sans cela, le runner
- * local attribuerait la conversation au serveur et la personne ne la verrait plus.
+ * local attribuerait la conversation au serveur et la personne ne la verrait plus. Chaque demande
+ * de run porte aussi la marque d'un tour du serveur (`isServerRun`).
  */
 export function serverRunnerView(runner: ServerRunnable): RunnerLike {
   const ownerOf = (threadId: string) =>
@@ -321,7 +338,11 @@ export function serverRunnerView(runner: ServerRunnable): RunnerLike {
   return {
     run: (request) => {
       const ownerId = ownerOf(request.threadId);
-      return runner.run({ ...request, ...(ownerId ? { ownerId } : {}) }) as {
+      const marked = Object.assign(
+        { ...request, ...(ownerId ? { ownerId } : {}) },
+        { [SERVER_RUN]: true },
+      );
+      return runner.run(marked) as {
         subscribe(observer: {
           next: (event: BaseEvent) => void;
           error: (error: unknown) => void;

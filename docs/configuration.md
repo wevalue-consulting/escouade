@@ -33,8 +33,10 @@ Les conversations vivent dans la base du déploiement, sans aucun service Copilo
 `THREAD_STORE=postgres`, ou rien, est le seul mode. `THREAD_STORE=intelligence`, l'ancien mode
 d'OpenBot, est retiré du code (#31) : le serveur refuse de démarrer et dit quoi corriger. Les
 variables `INTELLIGENCE_*`, `CPK_INTELLIGENCE_*`, `COPILOTKIT_LICENSE_TOKEN` et `OPENBOT_LEARNING_*`
-ne sont plus lues ; s'il en trouve, le serveur le signale au démarrage, car un déploiement qui
-tournait sur Intelligence retrouve alors un historique vide.
+ne servent plus : le code d'Escouade ne les lit plus, et s'il en trouve, le serveur le signale au
+démarrage, car un déploiement qui tournait sur Intelligence retrouve alors un historique vide. Le
+runtime CopilotKit lit encore `COPILOTKIT_LICENSE_TOKEN` pour décrire sa propre télémétrie, qui est
+coupée (`COPILOTKIT_TELEMETRY_DISABLED`, imposée) : rien ne sort.
 
 `MANAGED_AGENT_AG_UI_URL` désigne l'endpoint par défaut des collègues IA créés dans l'interface ; il
 exige `MANAGED_AGENT_TOKEN`. Sans lui, un collègue IA sans endpoint propre s'exécute dans le serveur.

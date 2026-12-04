@@ -115,6 +115,7 @@ import { corsOrigin } from "./request-trust";
 import {
   createLocalThreadLock,
   createLocalThreadPlatform,
+  isServerRun,
   serverRunnerView,
   toThreadMessage,
 } from "./runtime/local-thread-platform";
@@ -3082,11 +3083,17 @@ export function mountCopilotRuntime(
   } as ConstructorParameters<typeof CopilotRuntime>[0]);
 
   /*
-   * A person's Stop on a browser run, as this server learns of it: the runtime's stop route reaches
-   * its runner, which detaches the run's agent. Marked, so the run's product terminal reads
-   * cancelled rather than as a run that ended with no outcome. The runtime builds its runner itself
-   * and starts a run through `runWithStartupBoundary` where the runner has it, `run` otherwise, so
-   * each run's agent is observed at both as the runner is handed it.
+   * A person's Stop on a browser run, as this server learns of it. Marked, so the run's product
+   * terminal reads cancelled rather than as a run that ended with no outcome. The runtime starts a
+   * run through `runWithStartupBoundary` where the runner has it, `run` otherwise, so each run's
+   * agent is observed at both as the runner is handed it.
+   *
+   * Escouade : la route d'arrêt du runtime atteint le runner durable, qui signale l'arrêt aux
+   * observateurs du run juste avant d'interrompre l'agent (`PostgresAgentRunner.stop`). Ce runner
+   * sert aussi aux tours que le serveur lance lui-même (index.ts, par `serverRunnerView`), et ils
+   * passent par ce `run` enveloppé. Ceux-là ne sont pas observés ici (`isServerRun`) : chaque tour
+   * observe son agent et trie ses propres arrêts (`run-turn.ts`, `handoff-delivery.ts`), et un
+   * verrou perdu n'y est pas une annulation.
    */
   const productTelemetry = options.productTelemetry;
   if (productTelemetry) {
@@ -3094,12 +3101,14 @@ export function mountCopilotRuntime(
     const runner = runtime.runner as typeof runtime.runner & {
       runWithStartupBoundary?: (request: RunRequest) => unknown;
     };
-    const observed = (request: RunRequest) =>
+    const observed = (request: RunRequest) => {
+      if (isServerRun(request)) return;
       observeDetachedRun(
         request.agent,
         () => false,
         () => productTelemetry.markStopped(request.input.runId, "cancelled"),
       );
+    };
     const run = runner.run.bind(runner);
     runner.run = (request) => {
       observed(request);

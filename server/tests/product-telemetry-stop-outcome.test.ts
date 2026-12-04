@@ -42,13 +42,14 @@ import { runnerSansBase, sseEvents } from "./support/runner-local";
  * - rien ne quitte le déploiement : aucun événement n'est envoyé, ni au début, ni à la fin, ni à
  *   l'arrêt.
  *
- * Depuis le retrait d'Intelligence (#9), chaque exécution passe par le chemin local d'Escouade : une
- * exécution du navigateur par le handler que rend `mountCopilotRuntime`, en SSE sur le runner
- * durable (`PostgresAgentRunner`, sans base ici) ; un tour sans navigateur et un passage de Bot à Bot
- * par un runner du même type vu par `serverRunnerView`, avec le verrou local
- * (`local-thread-platform.ts`), comme index.ts les branche. Le Stop d'une personne arrive par la
- * route d'arrêt du runtime, qui appelle `runner.stop`. Models are stand-ins: a slow model for the
- * built-in Bot, a Bot endpoint that drops its stream, and a Bot that works until it is stopped.
+ * Depuis le retrait d'Intelligence (#9), chaque exécution passe par le chemin local d'Escouade, sur
+ * un seul runner durable (`PostgresAgentRunner`, sans base ici), branché comme index.ts le branche :
+ * une exécution du navigateur par le handler que rend `mountCopilotRuntime`, en SSE ; un tour sans
+ * navigateur et un passage de Bot à Bot par le même runner vu par `serverRunnerView`, avec le verrou
+ * local (`local-thread-platform.ts`). Ces tours passent donc aussi par ce que le montage pose sur le
+ * runner. Le Stop d'une personne arrive par la route d'arrêt du runtime, qui appelle `runner.stop`.
+ * Models are stand-ins: a slow model for the built-in Bot, a Bot endpoint that drops its stream, and
+ * a Bot that works until it is stopped.
  */
 
 const sent: LambdaSendOptions[] = [];
@@ -61,13 +62,14 @@ const ACTOR = "colleague";
 const KEY = "synthetic-privacy-key";
 
 /**
- * Les runners des exécutions du navigateur, un par montage : `mountCopilotRuntime` enveloppe le
- * `run` du runner qu'on lui donne, et des montages successifs sur le même runner s'empileraient.
+ * Le runner durable, un seul comme dans index.ts : le runtime y est monté une fois, pour les
+ * exécutions du navigateur, et les tours lancés par le serveur (routines, sous-agents, passages de
+ * Bot à Bot) l'appellent par `serverRunnerView`.
  */
-const browserRunners: PostgresAgentRunner[] = [];
-/** Le runner des tours lancés par le serveur : routines, sous-agents, passages de Bot à Bot. */
-const serverRunner = runnerSansBase();
-const platform = createLocalThreadPlatform(serverRunner);
+const durableRunner = runnerSansBase();
+const platform = createLocalThreadPlatform(durableRunner);
+/** Le runtime monté sur ce runner au démarrage, et la télémétrie produit qu'il a reçue. */
+let browser: { runtime: ReturnType<typeof mount>; product: Telemetry };
 
 beforeAll(async () => {
   // The runtime's own telemetry goes nowhere from a test. OpenBot's is given its own env below.
@@ -97,11 +99,13 @@ beforeAll(async () => {
       );
     },
   });
+  // Monté une fois, avant tout tour, comme au démarrage du serveur.
+  const product = await telemetry();
+  browser = { runtime: mount(product, durableRunner), product };
 });
 
 afterAll(async () => {
-  for (const runner of browserRunners) runner.dispose();
-  serverRunner.dispose();
+  durableRunner.dispose();
   droppingBot.stop(true);
   await model.stop();
   if (runtimeTelemetry === undefined)
@@ -213,14 +217,12 @@ function mount(product: Telemetry, runner: PostgresAgentRunner) {
 }
 
 /**
- * Une exécution du navigateur, sur un runtime monté pour elle. Le corps de la réponse ne se ferme
- * qu'à la fin du run : ses événements sont rendus comme une promesse, que le cas attend.
+ * Une exécution du navigateur, par le runtime monté sur le runner durable. Le corps de la réponse ne
+ * se ferme qu'à la fin du run : ses événements sont rendus comme une promesse, que le cas attend.
+ * Dans un objet, pour que la fonction ne l'attende pas elle-même.
  */
-async function browserRun(product: Telemetry, bot: string, runId: string) {
-  const runner = runnerSansBase();
-  browserRunners.push(runner);
-  const runtime = mount(product, runner);
-  const response = await runtime.handler.fetch(
+async function browserRun(bot: string, runId: string) {
+  const response = await browser.runtime.handler.fetch(
     new Request(`http://127.0.0.1/api/copilotkit/agent/${bot}/run`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -236,16 +238,12 @@ async function browserRun(product: Telemetry, bot: string, runId: string) {
     }),
   );
   expect(response.status).toBe(200);
-  return { runtime, events: sseEvents(response) };
+  return { events: sseEvents(response) };
 }
 
 test("le Stop d'une personne sur une exécution du navigateur est une annulation, et rien ne sort", async () => {
-  const product = await telemetry();
-  const { runtime, events } = await browserRun(
-    product,
-    "general-assistant",
-    "run-browser-stop",
-  );
+  const { runtime, product } = browser;
+  const { events } = await browserRun("general-assistant", "run-browser-stop");
   await until(
     () =>
       ɵGLOBAL_STORE
@@ -275,8 +273,8 @@ test("le Stop d'une personne sur une exécution du navigateur est une annulation
 }, 15_000);
 
 test("un flux du navigateur coupé sans fin ni arrêt n'est pas une annulation, et rien ne sort", async () => {
-  const product = await telemetry();
-  const { events } = await browserRun(product, "dropping", "run-dropped");
+  const { product } = browser;
+  const { events } = await browserRun("dropping", "run-dropped");
   await events;
   expect(await ending(product, "run-dropped")).toEqual({
     stop: null,
@@ -323,7 +321,7 @@ function turnOptions(
       (async ({ signal }: { signal?: AbortSignal }) =>
         signal ?? new AbortController().signal),
     intelligence: platform,
-    runner: serverRunnerView(serverRunner),
+    runner: serverRunnerView(durableRunner),
     heartbeatMs: 20,
   };
 }
@@ -379,7 +377,7 @@ const started = (runId: string) => () => WorkingAgent.started.includes(runId);
  * pour ne pas attendre les deux minutes par défaut.
  */
 function loseLock(threadId: string, runId: string) {
-  serverRunner.locks.release({ threadId, runId });
+  durableRunner.locks.release({ threadId, runId });
 }
 
 test("un tour sans navigateur que son hôte annule est une annulation, et rien ne sort", async () => {
@@ -425,7 +423,7 @@ test("le Stop d'une personne sur le fil d'un tour sans navigateur est une annula
   await until(started("run-relayed"), "the Bot to start");
   // Ce que fait la route d'arrêt du runtime une fois la personne reconnue (`handleStopAgent`).
   expect(
-    await serverRunner.stop({
+    await durableRunner.stop({
       threadId: "thread-run-relayed",
       runId: "run-relayed",
       ownerId: ACTOR,
@@ -502,8 +500,8 @@ function hop(
     history: async () => [],
     newRunId: () => runId,
     mintThreadId: () => threadId,
-    lock: createLocalThreadLock({ locks: serverRunner.locks }),
-    runner: serverRunnerView(serverRunner) as never,
+    lock: createLocalThreadLock({ locks: durableRunner.locks }),
+    runner: serverRunnerView(durableRunner) as never,
     renewEveryMs: 20,
     ...(options.lockLifetimeMs
       ? { lockLifetimeMs: options.lockLifetimeMs }

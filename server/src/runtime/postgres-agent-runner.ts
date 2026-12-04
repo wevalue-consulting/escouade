@@ -195,8 +195,8 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
   }
 
   /**
-   * L'arrêt demandé au runner (la route d'arrêt du runtime, le Stop d'une personne), signalé aux
-   * observateurs du run (`observeDetachedRun`) juste avant que l'agent ne soit interrompu.
+   * Un arrêt demandé au runner, signalé aux observateurs du run (`observeDetachedRun`) juste avant
+   * que l'agent ne soit interrompu.
    *
    * Le runner d'Intelligence détachait l'agent quand on lui demandait d'arrêter un run, et le
    * serveur lisait ce détachement comme le Stop de quelqu'un. Celui du runtime interrompt l'agent
@@ -204,6 +204,16 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
    * fini sans issue. Le signal part de l'`abortRun` que `stop` appelle, donc seulement pour un arrêt
    * que le runner accepte ; un run remplacé par un autre (`onConcurrentRun: "supersede"`) est
    * interrompu par `run`, et ne le déclenche pas.
+   *
+   * Tout arrêt accepté est signalé : le Stop d'une personne par la route d'arrêt du runtime, mais
+   * aussi l'arrêt qu'un tour du serveur demande lui-même (pause, délai, verrou perdu). Les
+   * observateurs trient : celui d'un tour sait quels arrêts sont les siens, et celui des runs du
+   * navigateur ne suit pas les tours du serveur (`isServerRun`, `local-thread-platform.ts`).
+   *
+   * Suppose que `InMemoryAgentRunner.stop` appelle `abortRun` de façon synchrone (`in-memory.mjs`
+   * de `@copilotkit/runtime`, version figée dans `server/package.json`) : l'`abortRun` provisoire
+   * est rendu avant que tout autre code ne tourne. `product-telemetry-stop-outcome.test.ts` verrait
+   * un changement (le Stop d'une personne, sur le navigateur et sur un tour sans navigateur).
    */
   override stop(request: Parameters<InMemoryAgentRunner["stop"]>[0]) {
     const agent = (
@@ -214,7 +224,16 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     const own = Object.hasOwn(agent, "abortRun");
     const abortRun = agent.abortRun;
     agent.abortRun = () => {
-      signalRunnerStop(agent);
+      try {
+        signalRunnerStop(agent);
+      } catch (error) {
+        // Un observateur qui lève ne doit pas faire perdre l'arrêt : `super.stop` lirait l'erreur
+        // comme un échec d'`abortRun`, et le run continuerait.
+        console.error(
+          `Conversation ${request.threadId} : un observateur de l'arrêt a échoué ; le run est arrêté quand même.`,
+          error,
+        );
+      }
       abortRun.call(agent);
     };
     try {

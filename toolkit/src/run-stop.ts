@@ -89,8 +89,12 @@ export function observeDetachedRun(
   };
   const previous = agent[RUNNER_STOP];
   agent[RUNNER_STOP] = () => {
-    previous?.();
-    somebodysStop();
+    // Chaque observateur est prévenu, même si un précédent lève.
+    try {
+      previous?.();
+    } finally {
+      somebodysStop();
+    }
   };
   const detach = agent.detachActiveRun;
   if (typeof detach !== "function") return;
