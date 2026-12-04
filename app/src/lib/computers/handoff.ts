@@ -258,6 +258,12 @@ export async function runNavigation(
   url: string,
   toolCallId?: string,
   signal?: AbortSignal,
+  /*
+   * La conversation de l'appel, telle que la route des validations la reçoit
+   * (`frontendApprovalSnapshot`). Le serveur y cherche un contenu tiers lu avant cette navigation ;
+   * sans elle, il renvoie l'appel vers la route des validations (`needsConversation`).
+   */
+  conversation?: unknown,
 ): Promise<ToolOutcome> {
   const stored = pendingHandoff(botId);
   if (toolCallId && stored?.toolCallId === toolCallId)
@@ -265,7 +271,14 @@ export async function runNavigation(
   const result = await callComputer(
     botId,
     "/navigate",
-    { method: "POST", body: { url, ...(toolCallId ? { toolCallId } : {}) } },
+    {
+      method: "POST",
+      body: {
+        url,
+        ...(toolCallId ? { toolCallId } : {}),
+        ...(toolCallId && conversation ? { conversation } : {}),
+      },
+    },
     signal,
   );
   const challenge = challengeFrom(result);

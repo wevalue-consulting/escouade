@@ -18,8 +18,8 @@ soit.
 
 Deux cas demandent à chaque fois, après les catégories fermées et les règles qui confient l'action à
 l'agent, et avant toute règle ou autorisation : une invitation d'agenda Microsoft 365
-(`always-ask.ts`), et une lecture web qui suit un contenu tiers (voir
-[Lire le web après un contenu tiers](#lire-le-web-après-un-contenu-tiers)).
+(`always-ask.ts`), et, après un contenu tiers, une action qui porte une adresse web ou une commande
+qui joint le réseau (voir [Lire le web après un contenu tiers](#lire-le-web-après-un-contenu-tiers)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/validation-sombre.svg">
@@ -102,56 +102,79 @@ l'adresse emporte ce qu'il a lu, et l'ouvrir n'est qu'une lecture. Escouade la s
 
 **Quand.** La conversation a lu un contenu tiers : un résultat que le serveur a enveloppé comme donnée
 non fiable (réponse d'un connecteur, page lue par le poste, fichier, sortie de commande), un message
-de responsabilité, la réponse d'un sous-agent, ou un travail transmis par un autre collègue IA. Un
-sous-agent lancé après une telle lecture en hérite. Sans contenu tiers lu, rien ne change.
+de responsabilité, la réponse d'un sous-agent, un travail transmis par un autre collègue IA, ou, dans
+un groupe, la transcription partagée qui cite les autres participants : tout tour de groupe qui a
+déjà un historique compte donc comme ayant lu un contenu tiers. Un sous-agent lancé après une telle
+lecture en hérite. Sans contenu tiers lu, rien ne change.
 
-**Ce qui est soumis.** Toute action qui lit une adresse web : navigation du poste, lien suivi, outil
-d'application dont un argument contient une adresse (`web_fetch_exa`, `firecrawl_scrape`, ou l'outil
-d'un serveur MCP, quels que soient son nom et l'effet qu'il déclare), commande du poste qui écrit une
-adresse (`curl https://…`). Elle demande quand elle va vers :
+**Ce qui est soumis.** Toute action dont les arguments portent une adresse web, qu'elle soit une
+lecture ou non : navigation du poste, lien suivi, outil d'application dont un argument contient une
+adresse (`web_fetch_exa`, `firecrawl_scrape`, l'outil d'un serveur MCP, mais aussi un envoi ou un
+brouillon qui porte un lien), quels que soient son nom et l'effet qu'il déclare. L'adresse est
+cherchée partout dans les arguments, y compris écrite sans `https://` sous un argument qui tient une
+adresse (`url`, `host`, `pageUrl`…) ou rangée dans du JSON écrit en chaîne. L'action demande quand
+l'adresse va vers :
 
 - un site pas encore ouvert dans la conversation ;
-- un site déjà ouvert, avec plus de 64 caractères de chaîne de requête, de fragment et
-  d'identifiants dans l'adresse ;
-- une adresse que le serveur ne sait pas lire.
+- un site déjà ouvert, avec plus de 64 caractères de chaîne de requête et de fragment ;
+- une adresse que le serveur ne lit pas sans ambiguïté : identifiants (`https://site@autre`), barre
+  oblique inverse, guillemet ou blanc inhabituel dans la partie hôte, adresse incomplète. Deux
+  programmes pourraient y lire deux sites différents.
 
-Un site est déjà ouvert quand l'agent l'a écrit lui-même dans la conversation (adresse ou nom de
-domaine), quand le poste en a lu une page, quand un lien suivi y a mené, ou quand un connecteur a
-répondu pour cette adresse. Une fois la lecture autorisée et faite, le site compte comme ouvert. Ne
-comptent pas : un site cité seulement dans le contenu tiers, le domaine d'une adresse de messagerie,
-la destination d'une redirection, une lecture refusée ou restée sans réponse, et ce qu'écrit un autre
-collègue IA qui transmet un travail.
+Une commande, sur le poste du collègue IA ou sur l'ordinateur de l'agent, demande dès qu'elle appelle
+un programme qui joint le réseau (`curl`, `wget`, `ssh`, `nslookup`…) ou une bibliothèque réseau dans
+un script (`urllib`, `requests`…), quelle que soit l'adresse, écrite ou fabriquée.
+
+Un site est déjà ouvert quand une lecture précédente l'a réellement lu : le poste en a lu une page,
+un lien suivi y a mené, ou un connecteur a répondu pour cette adresse. Une fois la lecture autorisée
+et faite, le site compte comme ouvert, et la suite de la lecture sur ce site ne redemande pas. Les
+mots d'un message n'ouvrent jamais un site, même ceux de l'agent : un message de l'agent peut
+recopier un texte écrit par un modèle (sa réponse à une question du collègue IA, une tâche issue
+d'une proposition). Une adresse que l'agent donne lui-même demande donc une fois. Ne comptent pas non
+plus : la destination d'une redirection, une lecture refusée, en attente ou en échec, et un résultat
+d'outil qui ressemble à une page ou à une réponse de connecteur sans en avoir la forme.
 
 **La carte.** Elle n'offre que **Autoriser une fois** et **Refuser**, et dit pourquoi elle s'affiche.
 Ni « Toujours autoriser », ni une autorisation pour la conversation, ni une règle personnelle ou
-d'équipe, ni la revue automatique ne la laissent passer. Une règle d'équipe qui confie l'action à
-l'agent s'applique toujours. La décision et sa raison sont inscrites au registre
-(`source: "safety"`). Une lecture refusée redemande si le collègue IA la retente.
+d'équipe qui autorise, ni la revue automatique ne la laissent passer. Une règle, personnelle ou
+d'équipe, qui laisse l'action à l'agent s'applique toujours : elle est plus stricte. La carte garde
+la catégorie de l'action (un envoi qui porte un lien reste un envoi). La décision et sa raison sont
+inscrites au registre (`source: "safety"`). Dans une tâche, la carte affiche le texte des tâches ; le
+registre garde la raison. Une lecture refusée redemande si le collègue IA la retente ; une
+modification refusée attend le message suivant de l'agent, comme toute modification refusée.
+
+**La navigation du poste.** Le navigateur envoie au poste la navigation que le collègue IA demande,
+avec la conversation de l'appel. Le serveur y applique la règle ; quand elle demande, ou quand la
+conversation manque, la navigation repasse par la route des validations, qui ouvre la carte.
 
 **Ce qu'elle laisse passer.**
 
-- Des données glissées dans le chemin de l'adresse d'un site déjà ouvert, ou dans une chaîne de
-  requête de 64 caractères au plus.
-- Une commande du poste qui construit son adresse sans l'écrire (variable, encodage) : la politique
-  réseau du poste doit la retenir (`allowlist_only`, constat 6 de la
+- Des données glissées dans le chemin de l'adresse d'un site déjà ouvert, dans une chaîne de requête
+  de 64 caractères au plus, ou dans le corps d'une requête vers un site déjà ouvert.
+- Une commande qui joint le réseau sans programme ni bibliothèque reconnus (un programme copié sur le
+  poste, un langage dont la bibliothèque n'est pas dans la liste) : la politique réseau du poste
+  doit la retenir (`allowlist_only`, constat 6 de la
   [revue de l'amont](securite/constats-amont-v1.0.3.md)).
 - Un texte saisi dans le formulaire d'une page déjà ouverte.
 - La mémoire personnelle, qui n'est pas comptée comme contenu tiers.
-- Un collègue IA externe qui appelle les outils d'Escouade sans joindre sa conversation.
+- Un fichier joint par l'agent dans la conversation, et ce que le collègue IA lit ou lance sur
+  l'ordinateur de l'agent (accès à l'ordinateur) : ils ne sont pas enveloppés, donc pas comptés comme
+  contenu tiers.
+- Un appel qui arrive sans sa conversation : un collègue IA externe qui appelle les outils
+  d'Escouade (`/api/agent-tools/call`), par exemple.
 - La requête d'une recherche, qui part chez le prestataire de recherche.
-- Une adresse piégée que l'agent recopie lui-même dans la conversation.
 
 ## Ce qui ne demande pas
 
 Sans vigilance renforcée, un collègue IA lit et fait des modifications ordinaires sans demander :
 rédiger un brouillon, modifier les documents de l'agent, créer un événement pour l'agent lui-même,
-classer un courriel, enregistrer une page, écrire un fichier sur son propre poste. Seule exception
-parmi les lectures : celle d'une adresse web qui suit un contenu tiers (voir
+classer un courriel, enregistrer une page, écrire un fichier sur son propre poste. Seule exception :
+après un contenu tiers, une action qui porte une adresse web ou une commande qui joint le réseau (voir
 [Lire le web après un contenu tiers](#lire-le-web-après-un-contenu-tiers)).
 
 Le poste du collègue IA est son espace de travail : y écrire, lire et supprimer des fichiers, et y lancer
 des commandes, ne sont pas des actions sur un compte et ne demandent pas, sauf vigilance renforcée,
-revue automatique ou règle.
+revue automatique, règle, ou commande qui joint le réseau après un contenu tiers.
 
 ## Ce qui n'est pas reconnu
 

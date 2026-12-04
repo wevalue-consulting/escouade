@@ -119,15 +119,20 @@ les modèles visés n'ont pas été testés contre ce cas (À vérifier).
 - Un banc d'essais d'injection par collègue IA (mail et page qui demandent d'agir pour un tiers).
 
 **Dans Escouade.** Corrigé en partie par l'issue #48 (`server/src/approvals/outside-content.ts`) :
-après un contenu tiers, une lecture web vers un site pas encore ouvert dans la conversation, ou dont
-l'adresse porte plus de 64 caractères de requête, de fragment et d'identifiants, demande une carte
-fermée aux réponses permanentes. Cela couvre la navigation du poste, les liens suivis, les outils
-d'application qui lisent une adresse, `curl` écrit en clair, les sous-agents et les travaux transmis
-par un autre collègue IA. Tests : `server/tests/outside-content-web-read.test.ts`. Mutants :
+après un contenu tiers, une action qui porte une adresse vers un site pas encore réellement lu dans
+la conversation, dont l'adresse porte plus de 64 caractères de requête et de fragment, ou dont l'hôte
+est ambigu, demande une carte fermée aux réponses permanentes ; une commande qui appelle un programme
+ou une bibliothèque réseau aussi. Cela couvre la navigation du poste (y compris celle que le
+navigateur envoie tout droit), les liens suivis, les outils d'application quels que soient leur nom et
+leur effet déclaré, les envois qui portent un lien, les commandes du poste et de l'ordinateur de la
+personne, les sous-agents, les travaux transmis par un autre collègue IA et les tours de groupe qui
+citent les autres participants. Les mots d'un message n'ouvrent aucun site. Tests : `server/tests/outside-content-web-read.test.ts`. Mutants :
 `server/scripts/mutants-lecture-web.ts`. Vérifié dans le code de la branche le 2026-12-04. Reste
-ouvert : des données dans le chemin, ou dans une requête courte, vers un site déjà ouvert ; une adresse
-construite par une commande (politique réseau, constat 6) ; la saisie dans un formulaire de page ; la
-mémoire personnelle, non comptée comme contenu tiers ; le banc d'essais d'injection.
+ouvert : des données dans le chemin, dans une requête courte ou dans le corps d'une requête vers un
+site déjà ouvert ; une commande qui joint le réseau sans programme reconnu (politique réseau,
+constat 6) ; la saisie dans un formulaire de page ; la mémoire personnelle, un fichier joint par la
+personne et les lectures sur son ordinateur, non comptés comme contenu tiers ; un appel d'outil sans
+sa conversation ; le banc d'essais d'injection.
 
 ## 4. Jetons publiés par défaut — Moyenne
 

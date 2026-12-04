@@ -95,15 +95,22 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   le client d'Escouade (`OIDC_RS_ALLOWED_AUDIENCES`) : l'exploitant de Docs garde la main sur l'accès.
   Déconnecter Docs efface le jeton dans Escouade sans le révoquer chez le fournisseur d'identité.
 - **Lecture web après un contenu tiers** : une fois qu'une conversation a lu un courriel, une page ou
-  un fichier reçu, ouvrir un site pas encore ouvert dans cette conversation, ou une adresse qui porte
-  plus de 64 caractères de chaîne de requête, est soumis à la personne à chaque fois, avec la même
-  fermeture que l'invitation d'agenda. La décision et sa raison sont inscrites au registre. Cela vaut
-  pour la navigation du poste, les liens suivis, les outils d'application qui lisent une adresse et
-  une commande `curl` écrite en clair, ainsi que pour un sous-agent ou un collègue IA à qui le travail
-  est transmis. **Reste ouvert** : des données glissées dans le chemin, ou dans une requête courte, vers
-  un site déjà ouvert ; une adresse construite par une commande, que seule la politique réseau du poste
-  en `allowlist_only` retient ; la saisie dans un formulaire de page ; la mémoire personnelle, qui
-  n'est pas comptée comme contenu tiers. Détail :
+  un fichier reçu, toute action qui porte une adresse vers un site pas encore réellement lu dans
+  cette conversation, ou une adresse qui porte plus de 64 caractères de chaîne de requête et de
+  fragment, ou une adresse ambiguë (identifiants, caractères inhabituels dans l'hôte), est soumise à
+  la personne à chaque fois, avec la même fermeture que l'invitation d'agenda. Une commande qui
+  appelle un programme ou une bibliothèque réseau l'est aussi, quelle que soit l'adresse. La décision
+  et sa raison sont inscrites au registre. Cela vaut pour la navigation du poste (y compris celle que
+  le navigateur envoie tout droit au poste), les liens suivis, les outils d'application quels que
+  soient leur nom et leur effet déclaré, les envois qui portent un lien, les commandes du poste et de
+  l'ordinateur de la personne, ainsi que pour un sous-agent, un collègue IA à qui le travail est
+  transmis, et un collègue IA d'un groupe qui lit ce qu'ont écrit les autres. Les mots d'un message
+  n'ouvrent aucun site. **Reste ouvert** : des données glissées dans
+  le chemin, dans une requête courte ou dans le corps d'une requête vers un site déjà ouvert ; une
+  commande qui joint le réseau sans programme reconnu, que seule la politique réseau du poste en
+  `allowlist_only` retient ; la saisie dans un formulaire de page ; la mémoire personnelle, un fichier
+  joint par la personne et les lectures sur son ordinateur, non comptés comme contenu tiers ; un appel
+  d'outil qui arrive sans sa conversation (collègue IA externe). Détail :
   [Validations](../approvals.md#lire-le-web-après-un-contenu-tiers).
 - **Tâches programmées et responsabilités** : une routine agit avec les accès de la personne qui l'a
   créée, y compris en son absence. Le registre distingue ces actions (`initiator.kind`), et une règle

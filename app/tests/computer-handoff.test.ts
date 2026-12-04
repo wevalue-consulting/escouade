@@ -152,6 +152,37 @@ test("navigation challenge joins existing request and preserves challenge metada
   expect(requests.some((r) => r.path.endsWith("/control/request"))).toBe(false);
 });
 
+test("a navigation the Bot asked for carries its conversation, for the server's web-read rule", async () => {
+  serve((path) =>
+    path.endsWith("/navigate")
+      ? { url: "https://example.com", title: "Example" }
+      : state("completed"),
+  );
+  const conversation = { threadId: "thread-1", toolCallId: "tool-1" };
+  await runNavigation(
+    "bot-1",
+    "https://example.com",
+    "tool-1",
+    undefined,
+    conversation,
+  );
+  expect(requests[0]?.body).toEqual({
+    url: "https://example.com",
+    toolCallId: "tool-1",
+    conversation,
+  });
+  // Without a tool call there is no conversation to send: the person's own navigation.
+  requests.length = 0;
+  await runNavigation(
+    "bot-1",
+    "https://example.com",
+    undefined,
+    undefined,
+    conversation,
+  );
+  expect(requests[0]?.body).toEqual({ url: "https://example.com" });
+});
+
 test("help uses the original tool call as its idempotency key", async () => {
   serve((path) =>
     path.endsWith("/snapshot") ? { snapshotId: 12 } : state("completed"),

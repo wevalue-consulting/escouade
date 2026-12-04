@@ -1022,14 +1022,15 @@ export async function decideAction(input: {
   }
   /*
    * Une lecture web qui suit un contenu tiers : à la même place, pour la même raison. Elle ignore
-   * l'effet déclaré, car ouvrir une page est une lecture. Voir `outside-content.ts`.
+   * l'effet déclaré, car un outil qui lit une adresse peut se dire écriture. La carte garde la
+   * catégorie de l'action (un envoi qui porte un lien reste un envoi). Voir `outside-content.ts`.
    */
   const outside = outsideContentAsks({
     candidate,
     messages: input.messages,
     initiator: input.initiator,
   });
-  if (outside) return outside;
+  if (outside) return { ...outside, ...kindOf };
   const review =
     (input.autoReview && reviewable(candidate)) ||
     matched?.rule.behaviour === "pre_approved"

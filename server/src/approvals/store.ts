@@ -188,7 +188,7 @@ export function createApprovalStore(database: Database): ApprovalStore {
         )
           throw new ApprovalRefusedError(
             request.action.policy?.closed
-              ? "Your admin set this to ask every time. Allow it once, or deny it."
+              ? "This action asks every time. Allow it once, or deny it."
               : "Tasks started from a check-in ask before every change. Allow this once, or deny it.",
           );
         // The kind the card was for, so the answer reaches later actions of that kind and no other.

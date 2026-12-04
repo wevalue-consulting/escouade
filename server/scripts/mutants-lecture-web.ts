@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 /**
- * Mutants de la règle « lecture web après un contenu tiers » (issue #48, constat 3) : une lecture
- * web ou une navigation qui suit un contenu tiers, vers un hôte pas encore vu ou avec une longue
+ * Mutants de la règle « lecture web après un contenu tiers » (issue #48, constat 3) : une action qui
+ * ferait lire une adresse, après un contenu tiers, vers un hôte pas encore ouvert ou avec une longue
  * chaîne de requête, est soumise à la personne.
  *
- *   cd server && bun scripts/mutants-lecture-web.ts
+ *   cd server && bun scripts/mutants-lecture-web.ts [mot du nom d'un mutant…]
  *
  * Chaque mutant modifie une ligne de la règle (ou de son branchement : la décision, la passerelle,
- * le détecteur d'enveloppe, le sous-agent), lance la suite qui doit la tenir, puis remet le fichier
- * tel qu'il était. Un mutant est tué quand la suite échoue ; il est invalide quand le code muté ne se
- * charge plus (erreur de syntaxe ou nom inconnu), ce qui ne dit rien des tests. Le script sort en
- * erreur si la suite échoue sans mutant, si un texte à muter n'apparaît pas exactement une fois, ou si
- * un mutant survit ou est invalide : une règle qu'on peut casser sans qu'un test rougisse n'est pas
- * tenue par ses tests.
+ * le détecteur d'enveloppe, le sous-agent, la route du poste, le navigateur), lance la suite qui doit
+ * la tenir, puis remet le fichier tel qu'il était. Un mutant est tué quand la suite échoue ; il est
+ * invalide quand le code muté ne se charge plus (erreur de syntaxe ou nom inconnu), ce qui ne dit rien
+ * des tests. Le script sort en erreur si une suite échoue sans mutant, si un texte à muter n'apparaît
+ * pas exactement une fois, ou si un mutant survit ou est invalide : une règle qu'on peut casser sans
+ * qu'un test rougisse n'est pas tenue par ses tests.
  * Aucune base de données n'est nécessaire.
  */
 import { spawnSync } from "node:child_process";
@@ -21,29 +21,70 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const SERVER = join(import.meta.dir, "..");
-const SUITE = "tests/outside-content-web-read.test.ts";
 
-type Mutant = { name: string; file: string; from: string; to: string };
+type Suite = { cwd: string; file: string };
+const RULE_SUITE: Suite = {
+  cwd: SERVER,
+  file: "tests/outside-content-web-read.test.ts",
+};
+const BROWSER_SUITE: Suite = {
+  cwd: join(SERVER, "..", "app"),
+  file: "tests/computer-handoff.test.ts",
+};
+
+/** `file` est relatif à `server/`. Sans `suite`, c'est la suite de la règle qui doit le tuer. */
+type Mutant = {
+  name: string;
+  file: string;
+  from: string;
+  to: string;
+  suite?: Suite;
+};
 
 const RULE = "src/approvals/outside-content.ts";
 const POLICY = "src/approvals/policy.ts";
 const SERVICE = "src/approvals/service.ts";
 const ENVELOPE = "src/untrusted-content.ts";
 const SUBAGENT = "src/agents/subagent.ts";
+const ROUTES = "src/computer/routes.ts";
+const GROUP = "src/channels/group.ts";
+const BROWSER = "../app/src/lib/computers/handoff.ts";
+
+const CARD = "  if (outside) return { ...outside, ...kindOf };";
+const ASKS =
+  'return { behaviour: "ask", source: "safety", closed: true, reason };';
+const READ_SO_FAR =
+  '  if (run.initiator?.kind === "handoff") return true;\n  const messages = run.messages ?? [];\n  if (';
+const NOTICE_OR_INHERITED =
+  "        carriesUntrustedNotice(text) ||\n        text.includes(OUTSIDE_CONTENT_INHERITED) ||\n        text.includes(GROUP_TRANSCRIPT)\n      );";
+const CONNECTOR_READ =
+  "  return isConnectorAnswer(call.result) ? urlsIn(call.args) : [];";
+const CONNECTOR_ARGS =
+  "  if (OWN_TOOLS.test(candidate.toolRef)) return [];\n  return urlsIn(candidate.args);";
+const COMMANDS =
+  '  if (COMMAND_TOOLS.has(candidate.toolRef)) {\n    const written = urlsIn(candidate.args);\n    return JSON.stringify(candidate.args ?? "").match(NETWORK_PROGRAM)\n      ? [...written, NETWORK_COMMAND]\n      : written;\n  }\n';
+const INHERITS =
+  "            parentContext === undefined || hasReadOutsideContent(parentContext);";
 
 const MUTANTS: Mutant[] = [
   // Le branchement dans la décision.
   {
     name: "decideAction ne consulte plus la règle",
     file: POLICY,
-    from: "  if (outside) return outside;",
+    from: CARD,
     to: "",
   },
   {
     name: "une règle ou une autorisation passe avant la règle",
     file: POLICY,
-    from: "  if (outside) return outside;",
-    to: "  if (outside && !matched) return outside;",
+    from: CARD,
+    to: "  if (outside && !matched) return { ...outside, ...kindOf };",
+  },
+  {
+    name: "la carte perd la catégorie de l'action",
+    file: POLICY,
+    from: CARD,
+    to: "  if (outside) return outside;",
   },
   {
     name: "decideAction ne passe plus l'initiateur à la règle",
@@ -61,19 +102,19 @@ const MUTANTS: Mutant[] = [
   {
     name: "la règle autorise au lieu de demander",
     file: RULE,
-    from: 'return { behaviour: "ask", source: "safety", closed: true, reason };',
+    from: ASKS,
     to: 'return { behaviour: "allow", source: "safety", closed: true, reason };',
   },
   {
     name: "la carte n'est plus fermée aux réponses permanentes",
     file: RULE,
-    from: 'return { behaviour: "ask", source: "safety", closed: true, reason };',
+    from: ASKS,
     to: 'return { behaviour: "ask", source: "safety", reason };',
   },
   {
     name: "la règle prend la source « default », que « Toujours autoriser » retire",
     file: RULE,
-    from: 'return { behaviour: "ask", source: "safety", closed: true, reason };',
+    from: ASKS,
     to: 'return { behaviour: "ask", source: "default", closed: true, reason };',
   },
   {
@@ -88,36 +129,54 @@ const MUTANTS: Mutant[] = [
     from: "  if (addresses.length === 0) return undefined;",
     to: '  if (addresses.length === 0 || input.candidate.effect === "read") return undefined;',
   },
+  {
+    name: "la raison parle de lecture pour un envoi",
+    file: RULE,
+    from: '  const reading = input.candidate.effect === "read";',
+    to: "  const reading = true;",
+  },
   // Le contenu tiers.
   {
     name: "aucun contenu tiers n'est jamais reconnu",
     file: RULE,
-    from: '  if (run.initiator?.kind === "handoff") return true;\n  const messages = run.messages ?? [];\n  if (',
+    from: READ_SO_FAR,
     to: "  return false;\n  const messages = run.messages ?? [];\n  if (",
   },
   {
     name: "toute conversation compte comme ayant lu un contenu tiers",
     file: RULE,
-    from: '  if (run.initiator?.kind === "handoff") return true;\n  const messages = run.messages ?? [];\n  if (',
+    from: READ_SO_FAR,
     to: "  return true;\n  const messages = run.messages ?? [];\n  if (",
-  },
-  {
-    name: "le détecteur d'enveloppe prend la consigne du prompt pour du contenu tiers",
-    file: ENVELOPE,
-    from: "  return new RegExp(`",
-    to: "  if (/untrusted data/i.test(text)) return true;\n  return new RegExp(`",
-  },
-  {
-    name: "le détecteur ignore le nom du contenu",
-    file: ENVELOPE,
-    from: '  const named = what === undefined ? "[^\\\\n]{1,200}?" : literal(what);',
-    to: '  const named = "[^\\\\n]{1,200}?";',
   },
   {
     name: "un travail transmis par un autre collègue IA ne compte pas comme contenu tiers",
     file: RULE,
-    from: '  if (run.initiator?.kind === "handoff") return true;\n  const messages = run.messages ?? [];\n  if (',
+    from: READ_SO_FAR,
     to: "  const messages = run.messages ?? [];\n  if (",
+  },
+  {
+    name: "l'enveloppe du serveur n'est plus reconnue",
+    file: RULE,
+    from: NOTICE_OR_INHERITED,
+    to: "        text.includes(OUTSIDE_CONTENT_INHERITED) ||\n        text.includes(GROUP_TRANSCRIPT)\n      );",
+  },
+  {
+    name: "l'héritage d'un sous-agent n'est plus reconnu",
+    file: RULE,
+    from: NOTICE_OR_INHERITED,
+    to: "        carriesUntrustedNotice(text) ||\n        text.includes(GROUP_TRANSCRIPT)\n      );",
+  },
+  {
+    name: "la transcription d'un groupe ne compte pas comme contenu tiers",
+    file: RULE,
+    from: NOTICE_OR_INHERITED,
+    to: "        carriesUntrustedNotice(text) ||\n        text.includes(OUTSIDE_CONTENT_INHERITED)\n      );",
+  },
+  {
+    name: "un tour de groupe cite la transcription sous un autre en-tête",
+    file: GROUP,
+    from: 'import { GROUP_TRANSCRIPT } from "../approvals/outside-content";',
+    to: 'const GROUP_TRANSCRIPT = "Shared group transcript:";',
   },
   {
     name: "la réponse d'un sous-agent ne compte pas comme contenu tiers",
@@ -126,41 +185,17 @@ const MUTANTS: Mutant[] = [
     to: "    () => false,",
   },
   {
-    name: "l'héritage d'un sous-agent n'est plus reconnu",
-    file: RULE,
-    from: "        carriesUntrustedNotice(text) || text.includes(OUTSIDE_CONTENT_INHERITED)\n      );",
-    to: "        carriesUntrustedNotice(text)\n      );",
+    name: "le détecteur d'enveloppe prend la consigne du prompt pour du contenu tiers",
+    file: ENVELOPE,
+    from: "  return notice.test(text);",
+    to: "  if (/untrusted data/i.test(text)) return true;\n  return notice.test(text);",
   },
-  // Les hôtes vus.
+  // Les hôtes ouverts.
   {
-    name: "un hôte cité dans le contenu tiers devient vu",
+    name: "les mots d'un message de la personne ouvrent les sites qu'ils citent",
     file: RULE,
-    from: '    if (message.role !== "user" || fromAnotherBot) continue;\n    const text = textOf(message);\n    if (\n      carriesUntrustedNotice(text) ||\n      text.includes(OUTSIDE_CONTENT_INHERITED)\n    )\n      continue;',
-    to: "    const text = textOf(message);",
-  },
-  {
-    name: "un message enveloppé de la personne (responsabilité, héritage) rend ses hôtes vus",
-    file: RULE,
-    from: "    if (\n      carriesUntrustedNotice(text) ||\n      text.includes(OUTSIDE_CONTENT_INHERITED)\n    )\n      continue;",
-    to: "",
-  },
-  {
-    name: "le message d'un autre collègue IA compte comme les mots de la personne",
-    file: RULE,
-    from: '  const fromAnotherBot = run.initiator?.kind === "handoff";',
-    to: "  const fromAnotherBot = false;",
-  },
-  {
-    name: "un nom de domaine écrit seul par la personne ne compte pas",
-    file: RULE,
-    from: "    ...(text.match(BARE_DOMAIN) ?? [])",
-    to: "    ...([] as string[])",
-  },
-  {
-    name: "le domaine d'une adresse de messagerie devient vu",
-    file: RULE,
-    from: "/(?<![\\w@.-])(?:[a-z0-9]",
-    to: "/(?<![\\w.-])(?:[a-z0-9]",
+    from: "  return seen;\n}",
+    to: '  for (const message of run.messages ?? [])\n    if (message.role === "user")\n      for (const address of addressesInText(textOf(message))) {\n        const host = hostOf(address);\n        if (host) seen.add(host);\n      }\n  return seen;\n}',
   },
   {
     name: "« www. » n'est plus retiré de l'hôte",
@@ -169,58 +204,106 @@ const MUTANTS: Mutant[] = [
     to: ";",
   },
   {
-    name: "une navigation refusée ou en échec rend l'hôte vu",
+    name: "une navigation refusée ou en échec ouvre le site",
     file: RULE,
-    from: '    return carriesUntrustedNotice(call.result, "web page content") &&\n      typeof args.url === "string"',
+    from: '    return typeof untrusted === "string" &&\n      untrusted.startsWith(untrustedNotice("web page content")) &&\n      typeof args.url === "string"',
     to: '    return typeof args.url === "string"',
   },
   {
-    name: "la destination d'une redirection devient vue",
+    name: "une navigation est reconnue à la phrase de l'enveloppe, où qu'elle soit",
     file: RULE,
-    from: "      ? [args.url]\n      : [];",
-    to: "      ? [args.url, String((JSON.parse(call.result) as { url?: unknown }).url)]\n      : [];",
+    from: '    return typeof untrusted === "string" &&\n      untrusted.startsWith(untrustedNotice("web page content")) &&',
+    to: "    return carriesUntrustedNotice(call.result) &&",
   },
   {
-    name: "un lien suivi plus tôt ne rend pas son hôte vu",
+    name: "la destination d'une redirection devient ouverte",
     file: RULE,
-    from: '      return typeof opened === "string" ? [opened] : [];',
-    to: "      return [];",
+    from: "      ? [readAddress(addressOfPage(args.url))]\n      : [];",
+    to: "      ? [readAddress(addressOfPage(args.url)), String(resultObject(call.result)?.url)]\n      : [];",
   },
   {
-    name: "un connecteur refusé ou sans réponse rend l'hôte vu",
+    name: "un lien suivi plus tôt n'ouvre pas son site",
     file: RULE,
-    from: '  return carriesUntrustedNotice(call.result, "connector result content") ||\n    carriesUntrustedNotice(call.result, "connector error content")\n    ? urlsIn',
-    to: "  return true\n    ? urlsIn",
+    from: '    return typeof opened === "string"\n      ? [readAddress(addressOfPage(opened))]\n      : [];',
+    to: "    return [];",
   },
   {
-    name: "un connecteur qui a répondu ne rend pas l'hôte vu",
+    name: "un connecteur refusé ou sans réponse ouvre le site",
     file: RULE,
-    from: "    ? urlsIn(call.args).filter((address) => address !== UNREAD)\n    : [];",
-    to: "    ? []\n    : [];",
+    from: CONNECTOR_READ,
+    to: "  return urlsIn(call.args);",
+  },
+  {
+    name: "une réponse de connecteur est reconnue à la phrase de l'enveloppe, où qu'elle soit",
+    file: RULE,
+    from: CONNECTOR_READ,
+    to: "  return carriesUntrustedNotice(call.result) ? urlsIn(call.args) : [];",
+  },
+  {
+    name: "un connecteur qui a répondu n'ouvre pas le site",
+    file: RULE,
+    from: CONNECTOR_READ,
+    to: "  return [];",
+  },
+  {
+    name: "la réponse d'erreur d'un connecteur n'ouvre pas le site",
+    file: RULE,
+    from: '      isMarkedUntrusted(\n        result.slice(CONNECTOR_ERROR_PREFIX.length),\n        "connector error",\n      ))',
+    to: "      false)",
   },
   // Les adresses de l'action.
   {
-    name: "un lien suivi est jugé sur les arguments du clic",
+    name: "une navigation est jugée sur ses arguments plutôt que sur l'adresse ouverte",
     file: RULE,
-    from: '    return [typeof page === "string" ? page : UNREAD];',
-    to: "    return urlsIn(candidate.args);",
+    from: '  if (candidate.toolRef === "computer_navigate") {\n    const page',
+    to: '  if (candidate.toolRef === "computer_navigate") return urlsIn(candidate.args);\n  {\n    const page',
   },
   {
-    name: "les commandes du poste ne sont pas lues",
+    name: "les commandes ne sont pas lues",
     file: RULE,
-    from: '  if (candidate.toolRef === "computer_run_command")\n    return urlsIn(candidate.args);\n',
+    from: COMMANDS,
     to: "",
+  },
+  {
+    name: "une commande qui joint le réseau sans adresse écrite passe",
+    file: RULE,
+    from: "      ? [...written, NETWORK_COMMAND]",
+    to: "      ? written",
+  },
+  {
+    name: "une commande qui joint le réseau passe à la décision",
+    file: RULE,
+    from: "  if (address.startsWith(NETWORK_COMMAND))\n",
+    to: "  if (address.startsWith(NETWORK_COMMAND)) return undefined;\n  if (false)\n",
+  },
+  {
+    name: "la commande sur l'ordinateur de la personne n'est pas reconnue",
+    file: RULE,
+    from: 'const COMMAND_TOOLS = new Set(["computer_run_command", "host/run_command"]);',
+    to: 'const COMMAND_TOOLS = new Set(["computer_run_command"]);',
+  },
+  {
+    name: "un programme réseau appelé par son chemin n'est pas reconnu",
+    file: RULE,
+    from: String.raw`$'"/\\=])(?:curl`,
+    to: "$'\"=])(?:curl",
+  },
+  {
+    name: "une bibliothèque réseau dans un script n'est pas reconnue",
+    file: RULE,
+    from: String.raw`)|urllib|requests\.|httpx|aiohttp|http\.client|socket\.|fetch\(|xmlhttprequest|net::http|lwp::|webclient|httpclient|node-fetch|axios/i;`,
+    to: ")/i;",
   },
   {
     name: "les arguments d'un connecteur ne sont pas lus",
     file: RULE,
-    from: "  if (OWN_TOOLS.test(candidate.toolRef)) return [];\n  return urlsIn(candidate.args);",
+    from: CONNECTOR_ARGS,
     to: "  if (OWN_TOOLS.test(candidate.toolRef)) return [];\n  return [];",
   },
   {
     name: "l'adresse du serveur MCP est lue au lieu des arguments",
     file: RULE,
-    from: "  if (OWN_TOOLS.test(candidate.toolRef)) return [];\n  return urlsIn(candidate.args);",
+    from: CONNECTOR_ARGS,
     to: "  if (OWN_TOOLS.test(candidate.toolRef)) return [];\n  return urlsIn(candidate.target);",
   },
   {
@@ -232,8 +315,8 @@ const MUTANTS: Mutant[] = [
   {
     name: "seules les valeurs du premier niveau sont lues",
     file: RULE,
-    from: "        walk(item, ADDRESS_KEY.test(key), depth + 1);",
-    to: "        if (depth === 0) walk(item, ADDRESS_KEY.test(key), depth + 1);",
+    from: "        walk(item, isAddressKey(key), depth + 1);",
+    to: "        if (depth === 0) walk(item, isAddressKey(key), depth + 1);",
   },
   {
     name: "des arguments trop profonds pour être lus passent",
@@ -244,8 +327,57 @@ const MUTANTS: Mutant[] = [
   {
     name: "une adresse sans https:// sous un argument d'adresse n'est pas lue",
     file: RULE,
-    from: "      if (keyed && written.length === 0 && LOOKS_LIKE_HOST.test(entry.trim()))",
+    from: "      if (keyed && written.length === 0 && LOOKS_LIKE_HOST.test(value))",
     to: "      if (false)",
+  },
+  {
+    name: "un argument d'adresse est reconnu à n'importe lequel de ses mots",
+    file: RULE,
+    from: "  return last !== undefined && ADDRESS_WORDS.has(last);",
+    to: "  return words.some((word) => ADDRESS_WORDS.has(word));",
+  },
+  {
+    name: "un argument d'adresse écrit en camelCase n'est pas reconnu",
+    file: RULE,
+    from: `${String.raw`    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2")`}\n`,
+    to: "",
+  },
+  {
+    name: "une adresse rangée dans du JSON écrit en chaîne n'est pas lue",
+    file: RULE,
+    from: "      if (/^[[{]/.test(value)) {",
+    to: "      if (false) {",
+  },
+  // La lecture d'une adresse.
+  {
+    name: "la partie hôte n'est plus vérifiée avant l'analyseur",
+    file: RULE,
+    from: "  if (!PLAIN_AUTHORITY.test(authority)) return UNREAD;\n",
+    to: "",
+  },
+  {
+    name: "une parenthèse coupe l'adresse",
+    file: RULE,
+    from: String.raw`  for (const token of text.split(/[ \t\n\r\f\v]+/))`,
+    to: String.raw`  for (const token of text.split(/[ \t\n\r\f\v)]+/))`,
+  },
+  {
+    name: "une tabulation coupe l'hôte",
+    file: RULE,
+    from: String.raw`  if (/^https?:/i.test(whole) && /[\t\n\r]/.test(whole) && URL.canParse(whole))`,
+    to: "  if (false)",
+  },
+  {
+    name: "une adresse écrite sans « // » n'est pas lue",
+    file: RULE,
+    from: "const SCHEME = /https?:/gi;",
+    to: String.raw`const SCHEME = /https?:\/\//gi;`,
+  },
+  {
+    name: "« https: » dans une phrase est pris pour une adresse",
+    file: RULE,
+    from: '      if (!written.slice(match[0].length).replace(TRAILING, "")) continue;\n',
+    to: "",
   },
   // La décision sur une adresse.
   {
@@ -279,10 +411,48 @@ const MUTANTS: Mutant[] = [
     to: "  if (carried >= LONG_QUERY)\n",
   },
   {
-    name: "le fragment et les identifiants de l'adresse ne comptent pas",
+    name: "le fragment de l'adresse ne compte pas",
     file: RULE,
-    from: "    url.search.length +\n    url.hash.length +\n    url.username.length +\n    url.password.length;",
-    to: "    url.search.length;",
+    from: "  const carried = url.search.length + url.hash.length;",
+    to: "  const carried = url.search.length;",
+  },
+  // La navigation que le navigateur envoie tout droit au poste.
+  {
+    name: "la route du poste ne consulte plus la règle",
+    file: ROUTES,
+    from: "        toolCallId &&\n        directNavigationNeedsConversation({",
+    to: "        false &&\n        directNavigationNeedsConversation({",
+  },
+  {
+    name: "sans conversation jointe, la navigation part tout droit",
+    file: RULE,
+    from: "    conversation = parseApprovalContinuation(input.conversation);\n  } catch {\n    return true;",
+    to: "    conversation = parseApprovalContinuation(input.conversation);\n  } catch {\n    return false;",
+  },
+  {
+    name: "la conversation d'un autre appel compte",
+    file: RULE,
+    from: "    conversation.toolCallId !== input.toolCallId ||\n",
+    to: "",
+  },
+  {
+    name: "la conversation d'un autre outil compte",
+    file: RULE,
+    from: '    conversation.toolName !== "computer_navigate" ||\n',
+    to: "",
+  },
+  {
+    name: "la conversation d'une autre adresse compte",
+    file: RULE,
+    from: '    typeof args?.url !== "string" ||\n    args.url.trim() !== input.url.trim()\n',
+    to: "    false\n",
+  },
+  {
+    name: "le navigateur ne joint plus la conversation",
+    file: BROWSER,
+    from: "        ...(toolCallId && conversation ? { conversation } : {}),\n",
+    to: "",
+    suite: BROWSER_SUITE,
   },
   // Le sous-agent.
   {
@@ -294,13 +464,13 @@ const MUTANTS: Mutant[] = [
   {
     name: "le sous-agent n'hérite jamais, même lancé après le courriel",
     file: SUBAGENT,
-    from: "            parentContext === undefined || hasReadOutsideContent(parentContext);",
+    from: INHERITS,
     to: "            parentContext === undefined;",
   },
   {
     name: "le sous-agent lancé hors conversation n'hérite pas",
     file: SUBAGENT,
-    from: "            parentContext === undefined || hasReadOutsideContent(parentContext);",
+    from: INHERITS,
     to: "            parentContext !== undefined && hasReadOutsideContent(parentContext);",
   },
 ];
@@ -311,9 +481,9 @@ type Verdict = "passe" | "tué" | "invalide";
  * La suite, et ce qu'elle dit du code. « invalide » : le code ne se charge plus (erreur de syntaxe ou
  * nom inconnu), ce qui ne prouve rien sur les tests ; un tel mutant est à réécrire.
  */
-function runSuite(): Verdict {
-  const run = spawnSync("bun", ["test", SUITE], {
-    cwd: SERVER,
+function runSuite(suite: Suite): Verdict {
+  const run = spawnSync("bun", ["test", suite.file], {
+    cwd: suite.cwd,
     encoding: "utf8",
     shell: process.platform === "win32",
     // Un mutant qui boucle compte comme tué : la suite n'a pas passé.
@@ -324,15 +494,16 @@ function runSuite(): Verdict {
   return /SyntaxError|ReferenceError/.test(output) ? "invalide" : "tué";
 }
 
-if (runSuite() !== "passe") {
-  console.error(`${SUITE} échoue sans mutant : rien à mesurer.`);
-  process.exit(1);
-}
-
 const only = process.argv.slice(2);
 const measured = only.length
   ? MUTANTS.filter((mutant) => only.some((word) => mutant.name.includes(word)))
   : MUTANTS;
+
+for (const suite of new Set(measured.map((m) => m.suite ?? RULE_SUITE)))
+  if (runSuite(suite) !== "passe") {
+    console.error(`${suite.file} échoue sans mutant : rien à mesurer.`);
+    process.exit(1);
+  }
 
 const results: { name: string; verdict: Verdict }[] = [];
 for (const mutant of measured) {
@@ -354,7 +525,10 @@ for (const mutant of measured) {
     // Une fonction, pour que `$` dans le texte de remplacement reste littéral.
     const mutated = text.replace(mutant.from, () => mutant.to);
     writeFileSync(path, crlf ? mutated.replaceAll("\n", "\r\n") : mutated);
-    results.push({ name: mutant.name, verdict: runSuite() });
+    results.push({
+      name: mutant.name,
+      verdict: runSuite(mutant.suite ?? RULE_SUITE),
+    });
   } finally {
     restore();
     process.removeListener("SIGINT", restore);
