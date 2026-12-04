@@ -6,7 +6,7 @@
 # l'API de Grist par son application (#88).
 #
 #   cp .env.example .env    # puis remplir .env
-#   docker compose up -d --wait
+#   docker compose up -d --wait --wait-timeout 300
 #
 # Exploitation (démarrer, sauvegarder, restaurer, changer la clé du compte dédié) :
 # docs/grist.md. Guide du RSSI : docs/guide/rssi.md, section « Grist ».
@@ -18,10 +18,12 @@
 #   docs/grist.md), et Grist exécute les formules de chaque document dans son propre bac à
 #   sable gVisor, sans réseau.
 # - Ce que la spec 05 coupe, le runtime, le bac à sable et le mode de connexion sont écrits en
-#   dur ici : ni un .env, ni une variable du shell, ni un réglage gardé par Grist dans sa base ne
-#   les change. Un diagnostic passe par un compose.override.yaml (docs/grist.md, Dépanner).
-# - Clé de démarrage : le proxy TLS devant Grist refuse /boot, et l'administrateur retire la clé
-#   de la base à l'installation (docs/grist.md, Démarrer et Clé de démarrage).
+#   dur ici : aucun réglage du .env ni de la base de Grist ne les change. Seul un autre fichier
+#   de composition le peut (compose.override.yaml, COMPOSE_FILE) : diagnostic, ou décision du
+#   RSSI (docs/grist.md, Dépanner).
+# - Clé de démarrage : le proxy TLS devant Grist retire l'en-tête X-Boot-Key et refuse /boot, et
+#   l'administrateur retire la clé de la base à l'installation (docs/grist.md, Démarrer et Clé de
+#   démarrage).
 # - Sauvegarde : ./sauvegarder.sh (chaque jour par cron), copie vers un S3 compatible si
 #   SAUVEGARDE_S3_BUCKET est écrit. Restauration : ./restaurer.sh <archive>.
 name: grist

@@ -216,9 +216,11 @@ l'appelle pas encore : l'application Grist servie par Escouade arrive avec
   lit ni les autres documents, ni la base d'accueil, ni les secrets. Grist refuse de démarrer si ce
   bac à sable ne s'initialise pas. **gVisor dans gVisor n'est pas encore essayé** : si l'essai
   échoue, garder le conteneur sous `runc` est une décision du RSSI ([`docs/grist.md`](../grist.md#dépanner)).
-- **Écrit en dur** dans `docker/grist/compose.yaml`, que ni un `.env`, ni une variable du shell, ni
-  la base de Grist ne changent (vérifié par `tests/grist-compose.test.ts`) : le runtime `runsc`, le
-  bac à sable gVisor, la connexion par OIDC. **Coupé en dur** de même : la fonction `REQUEST`, les
+- **Écrit en dur** dans `docker/grist/compose.yaml`, qu'aucun réglage du `.env` ni de la base de
+  Grist ne change (vérifié par `tests/grist-compose.test.ts`) : le runtime `runsc`, le bac à sable
+  gVisor, la connexion par OIDC. Seul un autre fichier de composition le peut
+  (`compose.override.yaml`, ou un fichier nommé par `COMPOSE_FILE`) : c'est l'affaire de qui
+  administre la machine. **Coupé en dur** de même : la fonction `REQUEST`, les
   webhooks (aucun domaine admis), la télémétrie, la vérification automatique des versions, la liste
   de widgets, le passage à l'édition complète (code téléchargé depuis grist-static.com), l'assistant
   IA (aucune clé). Personne n'entre sans se connecter ; pas de site personnel ; seul
@@ -250,9 +252,10 @@ l'appelle pas encore : l'application Grist servie par Escouade arrive avec
   documents. Ce qu'Escouade en fait (lire, ajouter, mettre à jour, jamais supprimer ni toucher au
   schéma ou aux formules) est borné par l'application d'Escouade (#88), pas par Grist.
 - **Toute personne connectée peut créer ses propres comptes de service** : Grist ne réserve pas
-  cette création à l'administrateur. Ils n'ont que les droits que leur créateur leur donne. Parmi
-  les comptes de service, seul le compte dédié est membre de l'organisation réservée : la liste de
-  ses membres le montre.
+  cette création à l'administrateur. Comme tout compte, un compte de service reçoit les droits que
+  lui donnent son créateur et les propriétaires qui lui partagent un document. Parmi les comptes de
+  service, seul le compte dédié est membre de l'organisation réservée : la liste de ses membres le
+  montre.
 - **Le registre de Grist ne voit que ce compte** : celui d'Escouade dit qui a demandé chaque écriture.
 - **Date d'expiration obligatoire** : passé cette date, la clé est refusée et les outils Grist
   d'Escouade échouent. La noter, et la repousser avant.
@@ -292,14 +295,17 @@ avant la date d'expiration.
 ### Clé de démarrage
 
 Grist range au premier démarrage une clé de démarrage dans sa base, et l'écrit dans son journal à
-chaque démarrage (`BOOT KEY`). Avec elle, `/boot` ouvre une session d'administrateur de
-l'installation **sans passer par OIDC**, même en service (lu dans la source de Grist 1.7.23 ;
-l'essai le vérifie, pas encore joué). Exigences :
+chaque démarrage (`BOOT KEY`). Tant qu'elle existe, qui la présente devient administrateur de
+l'installation **sans passer par OIDC**, même en service : par `/boot`, par l'en-tête `X-Boot-Key`
+sur toute requête de l'API, ou par la page `/admin?boot-key=<clé>`, qui envoie cet en-tête (lu dans
+la source de Grist 1.7.23 ; l'essai le vérifie, pas encore joué). Exigences :
 
-- **Le proxy TLS refuse `/boot`**, `/boot/…` et `/o/<organisation>/boot…` (exemples Caddy et nginx
-  dans [`docs/grist.md`](../grist.md#démarrer)).
-- **L'administrateur retire la clé de la base** à l'installation, puis redémarre Grist : `/boot`
-  refuse alors toute clé. Restaurer une archive faite avant ce retrait la ramène.
+- **Le proxy TLS retire l'en-tête `X-Boot-Key`** et **refuse `/boot`**, avec ou sans les préfixes
+  `/o/…/`, `/v/…/` et `/dw/…/` que Grist retire avant de router (exemples Caddy et nginx dans
+  [`docs/grist.md`](../grist.md#démarrer)). Sans cela, la clé sert depuis l'adresse publique.
+- **L'administrateur retire la clé de la base** à l'installation, puis redémarre Grist : Grist
+  refuse alors toute clé, par `/boot` comme par l'en-tête. Restaurer une archive faite avant ce
+  retrait la ramène.
 - **Jamais `GRIST_BOOT_KEY` vide** : Grist accepterait une clé vide. Une clé choisie se pose
   seulement le temps d'un dépannage, et seulement si Grist démarre : s'il ne joint pas le
   fournisseur d'identité, il ne démarre pas du tout.
@@ -354,12 +360,17 @@ l'essai le vérifie, pas encore joué). Exigences :
   `Mail.Send`), la date d'expiration du secret, et `MICROSOFT_365_TENANT_ID`.
 - Pour Docs : côté Docs, `OIDC_RS_ALLOWED_AUDIENCES` limité au client d'Escouade, et
   `document_access` et `document_invitation` fermés dans `EXTERNAL_API`.
-- Pour Grist : `runsc` parmi les runtimes de Docker et la ligne `gvisor check ok` dans le journal de
-  Grist ; `<GRIST_URL>/boot` refusé par le proxy (404), et aucune ligne `BOOT KEY` dans le journal
-  depuis le dernier démarrage ; les membres de l'organisation réservée ; avec la clé du compte de
-  service, `GET /api/orgs` ne liste que cette organisation ; la date d'expiration du compte et son
-  créateur ; la destination S3 des sauvegardes, les droits de sa clé (sans suppression), le
-  versionnage du bucket et sa règle de cycle de vie.
+- Pour Grist :
+  - `docker inspect -f '{{.HostConfig.Runtime}}'` sur le conteneur de Grist rend `runsc`, et son
+    journal contient `gvisor check ok` ; pas de `COMPOSE_FILE` dans `.env`, pas de
+    `compose.override.yaml` hors dépannage ;
+  - `<GRIST_URL>/boot` refusé par le proxy (404) ; une requête avec l'en-tête `X-Boot-Key` dont la
+    réponse ne contient pas `invalid Boot key` (le code 401 seul ne prouve rien) ; aucune ligne
+    `BOOT KEY` dans le journal depuis le dernier démarrage ;
+  - les membres de l'organisation réservée ; avec la clé du compte de service, `GET /api/orgs` ne
+    liste que cette organisation ; la date d'expiration du compte et son créateur ;
+  - la destination S3 des sauvegardes, les droits de sa clé (sans suppression), le versionnage du
+    bucket et sa règle de cycle de vie.
 
 ## L'apprentissage automatique
 

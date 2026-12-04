@@ -3,18 +3,20 @@
 # Copyright (c) 2026 WeValue Consulting
 """Client de l'essai de docker/grist, lancé par ../essai.sh dans le service `essai`.
 
-  preparer  connexion OIDC de l'administrateur ; clé de démarrage du journal, puis son retrait ;
+  preparer  connexion OIDC de l'administrateur ; clé de démarrage du journal (/boot et en-tête
+            X-Boot-Key), puis son retrait ;
             organisation réservée « escouade » et une autre ; compte de service membre de la
             seule « escouade » ; document ; bac à sable des formules, réseau et REQUEST ;
             isolement ; changement de clé. Écrit l'état dans /etat/essai.json.
   modifier  ajoute un enregistrement après la sauvegarde.
   verifier  après la restauration : l'enregistrement d'après la sauvegarde a disparu, le reste
-            est là, le bac à sable et la connexion marchent encore, /boot refuse l'ancienne clé
-            de démarrage et une clé vide.
+            est là, le bac à sable et la connexion marchent encore, /boot et l'en-tête
+            X-Boot-Key refusent l'ancienne clé de démarrage, /boot refuse une clé vide.
 
 Chaque vérification affiche « OK : … » ; la première qui échoue arrête l'essai (code 1).
 """
 
+import datetime
 import html.parser
 import http.cookiejar
 import json
@@ -103,7 +105,7 @@ def connecter():
     return navigateur
 
 
-def appel(methode, chemin, cle=None, corps=None, navigateur=None, attendus=(200,), brut=False):
+def appel(methode, chemin, cle=None, corps=None, navigateur=None, attendus=(200,), brut=False, entetes=None):
     donnees = None if corps is None else json.dumps(corps).encode()
     requete = urllib.request.Request(GRIST + chemin, data=donnees, method=methode)
     # Grist exige l'un de ces en-têtes pour une écriture authentifiée par le seul cookie de session.
@@ -112,6 +114,8 @@ def appel(methode, chemin, cle=None, corps=None, navigateur=None, attendus=(200,
         requete.add_header("Content-Type", "application/json")
     if cle:
         requete.add_header("Authorization", f"Bearer {cle}")
+    for nom, valeur in (entetes or {}).items():
+        requete.add_header(nom, valeur)
     ouvreur = navigateur or urllib.request.build_opener()
     try:
         with ouvreur.open(requete, timeout=60) as reponse:
@@ -176,6 +180,11 @@ def requete_coupee(valeur):
     return isinstance(valeur, str) and valeur.startswith("HTTPError:") and "REQUEST is not enabled" in valeur
 
 
+def par_en_tete(cle):
+    """Ce que l'API répond à une clé de démarrage passée dans l'en-tête X-Boot-Key."""
+    return appel("GET", "/api/orgs", entetes={"X-Boot-Key": cle}, attendus=(200, 401, 403))
+
+
 def cle_demarrage_acceptee(cle):
     """Ce que /boot répond à une clé de démarrage : le statut, et si elle ouvre la session."""
     statut, corps = appel("POST", "/boot/verify-boot-key", corps={"bootKey": cle}, attendus=(200, 401, 403, 404))
@@ -224,17 +233,18 @@ def preparer():
     cle_admin = cle_admin.strip().strip('"')
     exiger(len(cle_admin) >= 20, "Clé d'API de l'administrateur créée")
 
-    # Clé de démarrage (guide RSSI) : celle du journal ouvre-t-elle /boot en service ? Puis
-    # l'administrateur la retire de la base ; verifier() la voit refusée après le redémarrage.
-    acceptee = False
-    if CLE_DEMARRAGE:
-        statut, acceptee = cle_demarrage_acceptee(CLE_DEMARRAGE)
-        if acceptee:
-            ok("La clé de démarrage du journal ouvre /boot en service : le proxy doit fermer /boot")
-        else:
-            print(f"Note : la clé de démarrage du journal n'ouvre pas /boot ({statut})", flush=True)
-    else:
-        print("Note : essai.sh n'a pas relevé de clé de démarrage dans le journal", flush=True)
+    # Clé de démarrage (guide RSSI) : celle du journal ouvre /boot et, par l'en-tête X-Boot-Key,
+    # l'API en administrateur, en service et sans OIDC. Puis l'administrateur la retire de la
+    # base ; verifier() la voit refusée après le redémarrage.
+    exiger(CLE_DEMARRAGE, "essai.sh a relevé la clé de démarrage du journal")
+    statut, acceptee = cle_demarrage_acceptee(CLE_DEMARRAGE)
+    exiger(acceptee, "La clé de démarrage du journal ouvre /boot en service, sans OIDC", statut)
+    statut, reponse = par_en_tete(CLE_DEMARRAGE)
+    exiger(
+        statut == 200 and isinstance(reponse, list),
+        "La clé de démarrage, dans l'en-tête X-Boot-Key, ouvre l'API en administrateur",
+        statut,
+    )
     appel("PATCH", "/api/install/prefs", cle_admin, {"envVars": {"GRIST_BOOT_KEY": None}})
     ok("Clé de démarrage retirée de la base par l'administrateur")
 
@@ -253,11 +263,12 @@ def preparer():
     ok("Documents créés dans les deux organisations")
 
     # Le compte Grist dédié : un compte de service, membre de la seule organisation réservée.
+    dans_un_an = (datetime.date.today() + datetime.timedelta(days=365)).isoformat()
     _, compte = appel(
         "POST",
         "/api/service-accounts",
         cle_admin,
-        {"label": "Escouade", "description": "Clé de service d'Escouade (essai)", "expiresAt": "2027-12-31"},
+        {"label": "Escouade", "description": "Clé de service d'Escouade (essai)", "expiresAt": dans_un_an},
     )
     exiger(
         str(compte.get("login", "")).endswith("@serviceaccounts.invalid") and compte.get("key"),
@@ -301,7 +312,7 @@ def preparer():
     exiger(domaines(nouvelle) == ["escouade"], "La nouvelle clé est acceptée")
 
     with open(ETAT, "w", encoding="utf-8") as fichier:
-        json.dump({"document": document, "cle": nouvelle, "cle_demarrage_acceptee": acceptee}, fichier)
+        json.dump({"document": document, "cle": nouvelle}, fichier)
 
 
 def modifier():
@@ -326,12 +337,16 @@ def verifier():
     navigateur = connecter()
     _, profil = appel("GET", "/api/profile/user", navigateur=navigateur)
     exiger(isinstance(profil, dict) and profil.get("email") == COURRIEL, "Connexion par OIDC après la restauration")
-    if etat.get("cle_demarrage_acceptee"):
-        for nom, essai in (("l'ancienne clé de démarrage", CLE_DEMARRAGE), ("une clé vide", "")):
-            statut, acceptee = cle_demarrage_acceptee(essai)
-            exiger(statut == 401 and not acceptee, f"Après son retrait et le redémarrage, /boot refuse {nom}", statut)
-    else:
-        print("Note : retrait de la clé de démarrage non vérifié, elle n'ouvrait pas /boot avant", flush=True)
+    exiger(CLE_DEMARRAGE, "essai.sh a transmis la clé de démarrage d'avant")
+    for nom, essai in (("l'ancienne clé de démarrage", CLE_DEMARRAGE), ("une clé vide", "")):
+        statut, acceptee = cle_demarrage_acceptee(essai)
+        exiger(statut == 401 and not acceptee, f"Après son retrait et le redémarrage, /boot refuse {nom}", statut)
+    statut, reponse = par_en_tete(CLE_DEMARRAGE)
+    exiger(
+        statut == 401 and "invalid Boot key" in str(reponse),
+        "Après son retrait et le redémarrage, l'en-tête X-Boot-Key refuse l'ancienne clé",
+        statut,
+    )
 
 
 def main():

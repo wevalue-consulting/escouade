@@ -21,9 +21,10 @@ Volumes : `grist-donnees` (`/persist` : base d'accueil `home.sqlite3`, documents
 et `grist-sauvegardes` (`/sauvegardes` : les archives).
 
 Le runtime `runsc`, le bac à sable gVisor des formules, la connexion par OIDC et tout ce que la
-spec 05 coupe sont écrits en dur dans `compose.yaml` : ni le `.env`, ni une variable du shell, ni la
-base de Grist ne les changent (`tests/grist-compose.test.ts`). Changer l'un d'eux demande un
-`compose.override.yaml`, et c'est une décision du RSSI.
+spec 05 coupe sont écrits en dur dans `compose.yaml` : aucun réglage du `.env` ni de la base de
+Grist ne les change (`tests/grist-compose.test.ts`). Seul un autre fichier de composition le peut
+(un `compose.override.yaml`, ou un fichier nommé par `COMPOSE_FILE`) : c'est l'affaire de qui
+administre la machine, et une décision du RSSI.
 
 ## Installer gVisor
 
@@ -69,7 +70,7 @@ relit la configuration sans arrêter les conteneurs en service. `tar --zstd` dem
 3. **Démarrer** :
 
    ```sh
-   docker compose up -d --wait
+   docker compose up -d --wait --wait-timeout 300
    docker compose logs grist | grep -E 'gvisor check ok|OIDCConfig: initialized with issuer'
    ```
 
@@ -78,25 +79,47 @@ relit la configuration sans arrêter les conteneurs en service. `tar --zstd` dem
    une fois, avant le premier démarrage ; rien d'autre ne l'est ensuite.
 4. **Le proxy TLS** de la machine sert `GRIST_URL` et renvoie vers `127.0.0.1:8484`, en transmettant
    les WebSockets (HTTP/1.1, en-têtes `Upgrade` et `Connection`). Grist n'est jamais exposé sans
-   lui. **Il refuse `/boot`** et ce qui suit, avec ou sans `/o/<organisation>` devant, sans tenir
-   compte de la casse (voir [Clé de démarrage](#clé-de-démarrage)). Avec Caddy :
+   lui. Pour la [clé de démarrage](#clé-de-démarrage), **il retire l'en-tête `X-Boot-Key`** de
+   chaque requête, **et refuse `/boot`** et ce qui suit, sans tenir compte de la casse, avec ou sans
+   les préfixes que Grist retire avant de router (`/o/<organisation>/`, `/v/<version>/`,
+   `/dw/<…>/`). Avec Caddy :
 
    ```
    grist.ministere.fr {
-       @boot path_regexp (?i)^/(o/[^/]+/)?boot(/|$)
+       @boot path_regexp (?i)^/((o|v|dw)/[^/]+/)*boot(/|$)
        respond @boot 404
-       reverse_proxy 127.0.0.1:8484
+       reverse_proxy 127.0.0.1:8484 {
+           header_up -X-Boot-Key
+       }
    }
    ```
 
-   Avec nginx, dans le bloc `server` de Grist, à côté du `location /` qui renvoie vers Grist :
+   Avec nginx, dans le bloc `server` de Grist. L'en-tête se retire dans le `location /` même :
+   nginx n'y reprend aucun `proxy_set_header` d'un niveau plus haut dès qu'il en contient un.
 
    ```
-   location ~* ^/(o/[^/]+/)?boot(/|$) { return 404; }
+   location ~* ^/((o|v|dw)/[^/]+/)*boot(/|$) { return 404; }
+
+   location / {
+       proxy_pass http://127.0.0.1:8484;
+       proxy_http_version 1.1;
+       proxy_set_header Upgrade $http_upgrade;
+       proxy_set_header Connection "upgrade";
+       proxy_set_header Host $host;
+       proxy_set_header X-Boot-Key "";
+   }
    ```
 
-   Vérifier depuis une autre machine : `curl -s -o /dev/null -w '%{http_code}\n' <GRIST_URL>/boot`
-   rend `404`, comme `<GRIST_URL>/o/escouade/boot/login`.
+   Vérifier depuis une autre machine :
+
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' <GRIST_URL>/boot           # 404
+   curl -s -o /dev/null -w '%{http_code}\n' <GRIST_URL>/dw/x/boot/login # 404
+   curl -s -H 'X-Boot-Key: x' <GRIST_URL>/api/orgs | grep -c 'invalid Boot key'   # 0
+   ```
+
+   Pour l'en-tête, c'est le contenu de la réponse qui compte, pas son code : sans le retrait, Grist
+   répond aussi 401, avec `invalid Boot key`.
 5. **L'administrateur** se connecte une première fois par OIDC avec `GRIST_ADMIN_EMAIL`. Il est
    l'administrateur de l'installation (**Panneau d'administration**, `/admin`) et le seul à pouvoir
    créer une organisation. Il crée sa clé d'API (**Paramètres du profil → API**), puis **retire la
@@ -114,7 +137,7 @@ relit la configuration sans arrêter les conteneurs en service. `tar --zstd` dem
 
    ```sh
    depuis="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-   docker compose restart grist && docker compose up -d --wait grist
+   docker compose restart grist && docker compose up -d --wait --wait-timeout 300 grist
    docker compose logs --since "$depuis" grist | grep -c 'BOOT KEY'    # 0 attendu
    ```
 
@@ -267,19 +290,22 @@ Les données écartées restent dans `/persist/ecartees-<date>`, à retirer une 
 
 Par une PR : la nouvelle version et son empreinte dans `compose.yaml` et `essai/compose.yaml`
 (`docker buildx imagetools inspect gristlabs/grist-oss:<version>` donne l'empreinte de l'index),
-puis l'essai. Sur la machine : une sauvegarde, puis `docker compose up -d --wait`.
+puis l'essai. Sur la machine : une sauvegarde, puis
+`docker compose up -d --wait --wait-timeout 300`.
 
 ## Essayer
 
 `essai.sh` joue tout, de bout en bout, sur une machine Linux avec Docker et `runsc` :
 - images téléchargées avant le démarrage, Grist démarré avec `--pull never` sur un réseau interne
   sans sortie, sous `runsc`, avec un Keycloak et un S3 d'essai ;
-- connexion OIDC ; la clé de démarrage du journal, puis son retrait ;
+- connexion OIDC ; la clé de démarrage du journal, qui ouvre `/boot` et l'API par l'en-tête
+  `X-Boot-Key`, puis son retrait ;
 - organisation réservée, compte de service et changement de sa clé ;
 - bac à sable des formules : aucun fichier de `/etc`, une erreur de réseau et jamais une réponse,
   `REQUEST` refusée (« REQUEST is not enabled ») ;
 - sauvegarde, copie vers S3, restauration depuis S3, puis les mêmes contrôles ; aucune clé de
-  démarrage dans le journal du redémarrage, et `/boot` qui refuse l'ancienne clé et une clé vide.
+  démarrage dans le journal du redémarrage, `/boot` et l'en-tête `X-Boot-Key` qui refusent
+  l'ancienne clé, `/boot` qui refuse une clé vide.
 
 Projet Compose `essai-grist`, aucun port publié, mémoire bornée, tout retiré à la fin
 (`docker compose down -v`).
@@ -299,15 +325,24 @@ D'après la source de Grist 1.7.23 (l'essai le vérifie, pas encore joué) :
 
 - Au premier démarrage, Grist tire une clé de démarrage au hasard et la range dans la base
   d'accueil. Il l'écrit dans son journal à **chaque** démarrage (`BOOT KEY`).
-- `/boot` reste ouvert en service. Avec cette clé, `POST /boot/login` ouvre une session
-  d'administrateur de l'installation, **sans passer par OIDC**.
+- Tant qu'elle existe, cette clé fait de qui la présente l'administrateur de l'installation,
+  **sans passer par OIDC**, même en service, de trois façons :
+  - `POST /boot/login` ouvre une session ;
+  - l'en-tête `X-Boot-Key` est accepté sur toute requête de l'API ;
+  - la page `/admin?boot-key=<clé>` envoie elle-même cet en-tête : un navigateur suffit.
 - Une clé vide posée dans l'environnement ou en base serait acceptée : jamais
   `GRIST_BOOT_KEY` vide. `tests/grist-compose.test.ts` refuse toute `GRIST_BOOT_KEY` dans
   `compose.yaml`.
 
-D'où, à l'installation : le proxy refuse `/boot` (étape 4 de Démarrer), et l'administrateur retire la
-clé de la base (étape 5). `/boot/login` refuse alors toute clé, et Grist n'en écrit plus dans son
-journal. Jusque-là, le journal de Grist et les archives se gardent comme des secrets.
+D'où, à l'installation :
+
+- le proxy retire l'en-tête `X-Boot-Key` et refuse `/boot` (étape 4 de Démarrer) : la clé ne sert
+  plus depuis l'adresse publique ;
+- l'administrateur retire la clé de la base (étape 5) : Grist refuse alors toute clé, par `/boot`
+  comme par l'en-tête, et n'en écrit plus dans son journal.
+
+Jusqu'à ce retrait, et après la restauration d'une archive faite avant lui, le journal de Grist et
+les archives se gardent comme des secrets : la clé y est.
 
 **Reprendre la main si la connexion OIDC refuse l'administrateur** alors que Grist démarre : poser
 une clé choisie, longue et aléatoire (`openssl rand -hex 24`), le temps du dépannage, dans un
@@ -320,12 +355,14 @@ services:
       GRIST_BOOT_KEY: "<clé choisie>"
 ```
 
-Puis `docker compose up -d --wait`, `/boot` par un tunnel SSH vers `127.0.0.1:8484` (le proxy le
-refuse), et, le dépannage fini, retirer le fichier et `docker compose up -d --wait`. Une clé posée
-ainsi l'emporte sur celle de la base tant qu'elle est là ; si la clé de la base n'a pas été retirée,
-elle vaut de nouveau ensuite. Le passage par le tunnel n'est pas encore essayé. Si Grist ne démarre
-pas du tout parce que le fournisseur d'identité est injoignable, la clé ne sert à rien : réparer
-d'abord l'accès au fournisseur.
+Puis `docker compose up -d --wait --wait-timeout 300`, et la clé depuis la machine, sans passer
+par le proxy qui la retire : l'en-tête `X-Boot-Key` sur `127.0.0.1:8484`, ou
+`/admin?boot-key=<clé>` par un tunnel SSH. Ce passage n'est pas encore essayé. Le dépannage fini,
+retirer le fichier et `docker compose up -d --wait --wait-timeout 300`. Une clé posée ainsi
+l'emporte sur celle de la base tant qu'elle est là ; si la clé de la base n'a pas été retirée, elle
+vaut de nouveau ensuite. Si Grist ne démarre pas
+du tout parce que le fournisseur d'identité est injoignable, la clé ne sert à rien : réparer d'abord
+l'accès au fournisseur.
 
 ## Dépanner
 

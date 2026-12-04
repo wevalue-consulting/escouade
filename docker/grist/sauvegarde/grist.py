@@ -246,6 +246,11 @@ def lire_archive(chemin, cible):
                 f"Archive refusée : faite par Grist {manifeste.get('grist')}, plus récent que celui "
                 f"de l'image ({version_grist()})"
             )
+        if not (de_l_archive and de_l_image):
+            dire(
+                f"Attention : version de Grist illisible (archive : {manifeste.get('grist')!r}, image : "
+                f"{version_grist()!r}) ; versions non comparées"
+            )
 
         os.mkdir(os.path.join(cible, "docs"))
         for membre in membres:

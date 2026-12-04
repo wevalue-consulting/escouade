@@ -11,7 +11,8 @@
 #      retrait, organisation réservée, compte de service et changement de sa clé, bac à sable des
 #      formules, REQUEST coupée (essai/essai.py) ;
 #   4. sauvegarde, copie vers S3, modification, copie locale effacée, restauration depuis S3,
-#      vérification (dont /boot, qui refuse l'ancienne clé de démarrage).
+#      vérification (dont /boot et l'en-tête X-Boot-Key, qui refusent l'ancienne clé de
+#      démarrage).
 # Projet Compose `essai-grist`, aucun port publié, mémoire bornée (Grist 1 Go, Keycloak 1 Go, S3
 # 512 Mo, clients 256 Mo). Tout est retiré à la fin, même en cas d'échec : docker compose down -v.
 # Sortie : « ESSAI RÉUSSI » et le code 0, ou « ÉCHEC » et les journaux utiles.
@@ -141,11 +142,8 @@ echo "OK : $(grep -m 1 -o 'OIDCConfig: initialized with issuer.*' <<< "$journal"
 brut="$(docker compose logs --no-color grist 2> /dev/null)"
 ligne="$(grep -m 1 -o 'BOOT KEY: [0-9a-f]*' <<< "$brut" || true)"
 export ESSAI_CLE_DEMARRAGE="${ligne#BOOT KEY: }"
-if [ -n "$ESSAI_CLE_DEMARRAGE" ]; then
-  echo "Note : Grist a écrit sa clé de démarrage (BOOT KEY) dans son journal, comme le dit sa source"
-else
-  echo "Note : aucune clé de démarrage dans le journal de Grist, contrairement à ce que dit sa source"
-fi
+[ -n "$ESSAI_CLE_DEMARRAGE" ] || echec "Grist n'a pas écrit de clé de démarrage (BOOT KEY), contrairement à sa source"
+echo "OK : Grist a écrit sa clé de démarrage (BOOT KEY) dans son journal, comme le dit sa source"
 
 etape "Connexion, organisation réservée, compte de service, bac à sable, REQUEST"
 docker compose run --rm -T essai preparer
