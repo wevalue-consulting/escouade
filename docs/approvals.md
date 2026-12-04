@@ -121,17 +121,21 @@ dans un mot, la suite n'est pas lue : l'action demande.
 mener à aucun site. `https://` mis devant, elle est lue dès qu'un programme y lit un autre hôte qu'un
 mot seul (`outil.exemple.net/…`, `a@outil.exemple.net`, une adresse IPv4 écrite en un seul nombre ou
 en octal, une adresse IPv6, des points pleine chasse), ou qu'elle commence par un hôte suivi de
-blancs. Ce qui n'a pas la forme d'un hôte ordinaire demande, au lieu d'être ignoré : des
-identifiants ou une barre oblique inverse devant un nom à point (`a\@outil.exemple.net`), ou un texte
+blancs. Ce qui n'a pas la forme d'un hôte ordinaire demande, au lieu d'être ignoré : un autre schéma
+(`ftp://`, `wss://`), des identifiants ou une barre oblique inverse devant un nom à point, une adresse
+IPv6 ou une adresse IPv4 écrite en un nombre (`a\@outil.exemple.net`, `a\@3405803781`), ou un texte
 que l'analyseur refuse mais qui contient un nom de domaine (`Le|directeur.outil.exemple.net`).
 
 Ne sont pas lus : un mot seul (`_blank`, `github`), un nombre de moins de huit chiffres (`page:
 "2"`), un texte que l'analyseur d'adresses (WHATWG) refuse et qui ne contient aucun nom de domaine
-(« Salle 3, bâtiment B », « Salle B.204 »), et une adresse de courriel sous un argument dont le nom
-finit par `address` sans qu'un autre mot d'adresse le précède (`address`, `emailAddress`, mais pas
-`serverAddress` ni `IPAddress`) : c'est un destinataire. Le prix de cette lecture : un nom de fichier
-ou un nombre à point sous un argument d'adresse (`src: "image.png"`, `location: "3.14"`) demande
-aussi.
+(« Salle 3, bâtiment B », « Salle B.204 »), et une adresse de courriel sous un argument nommé
+`address`, ou dont le nom finit par `address` après un mot de destinataire (`email`, `mail`,
+`sender`, `recipient`, `from`, `to`, `cc`, `bcc`, `reply`, `contact`) : c'est un destinataire. Sous
+`serverAddress`, `IPAddress` ou `remoteAddress`, elle est lue. Une adresse de courriel n'a ni `/`, ni
+`?`, ni `#`, même dans le nom affiché : `outil.exemple.net/?t=… <a@b.fr>` est lue. Le prix de cette
+lecture : un nom de fichier ou un nombre à point sous un argument d'adresse (`src: "image.png"`,
+`location: "3.14"`), ou un lieu qui contient un point suivi de lettres (`location: "Chez M.Dupont"`),
+demande aussi.
 
 Un argument tient une adresse quand le dernier mot de son nom, ou ses deux derniers mots réunis, est
 `url`, `uri`, `link`, `href`, `site`, `website`, `domain`, `page`, `address`, `endpoint`, `host`,
@@ -153,9 +157,10 @@ Une commande, sur le poste du collègue IA ou sur l'ordinateur de l'agent, deman
 un programme qui joint le réseau (`curl`, `wget`, `ssh`, `nslookup`…), ouvre `/dev/tcp`, ou appelle
 une bibliothèque réseau dans un script (`urllib`, `requests`…), quelle que soit l'adresse, écrite ou
 fabriquée. Le programme est cherché sur chaque ligne de la commande, tel qu'il est écrit, avec ce que
-`$'…'`, `echo -e` ou `printf` décodent (un `\n` écrit en toutes lettres, un caractère écrit `\x63`
-ou `\143`), et sans guillemets, barres obliques inverses, `^` (cmd) ni accent grave (PowerShell) :
-`c''url`, `c\url`, `c^url`, ``c`url`` et `$'\x63url'` se lisent `curl`.
+`$'…'`, `echo -e`, `printf` ou PowerShell décodent (un `\n` écrit en toutes lettres, un caractère
+écrit `\x63`, `\143`, `c`, `\U00000063` ou `` `u{63} ``), et sans guillemets, barres obliques
+inverses, `^` (cmd) ni accent grave (PowerShell) : `c''url`, `c\url`, `c^url`, ``c`url`` et
+`$'\x63url'` se lisent `curl`.
 
 Un site est déjà ouvert quand une lecture précédente l'a réellement lu : le poste en a lu une page,
 un lien suivi y a mené, ou un connecteur a répondu pour une adresse qui lui était donnée sous un
@@ -203,9 +208,9 @@ manque, la navigation n'a pas lieu et repasse par la route des validations, qui 
   (`allowlist_only`, constat 6 de la [revue de l'amont](securite/constats-amont-v1.0.3.md)). Sur
   l'ordinateur de l'agent (`host/run_command`), cette politique ne s'applique pas : seul le réglage
   des commandes de l'accès à l'ordinateur la retient, quand il demande avant chaque commande.
-- Une adresse de courriel sous un argument dont le nom finit par `address` sans autre mot d'adresse
-  devant (`address`, `emailAddress`) : elle est prise pour un destinataire, même si l'outil l'ouvrait
-  comme un site.
+- Une adresse de courriel sous `address`, ou sous un nom qui finit par `address` après un mot de
+  destinataire (`emailAddress`, `toAddress`) : elle est prise pour un destinataire, même si l'outil
+  l'ouvrait comme un site.
 - Une adresse sans `https://` sous un argument dont le nom n'est pas dans la liste (`id`, `path`,
   `resource`, `image`, `proxy`) : elle n'est lue que si elle commence par `http:` ou `https:`.
 - Un texte saisi dans le formulaire d'une page déjà ouverte.

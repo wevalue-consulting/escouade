@@ -293,24 +293,60 @@ function addressKeyOf(key: string): AddressKey {
   );
   if (named.length === 0) return last === "id" || last === "ids" ? "id" : false;
   const before = words.at(-2) ?? "";
-  return named.every((word) => word === "address") &&
-    before !== "web" &&
-    addressWord(before) === undefined
+  return named.every((word) => word === "address") && MAILBOX_WORDS.has(before)
     ? "mailbox"
     : "web";
 }
 
 /**
- * Une adresse de courriel, nue ou avec son nom (« Jeanne <jeanne@exemple.fr> ») : une boîte sans
- * blanc, un `@`, un domaine fait de lettres, de chiffres, de points et de tirets, rien d'autre.
+ * Les mots qui, devant `address`, disent un destinataire de courriel (`emailAddress`, `toAddress`,
+ * `address` seul) : une liste fermée, car tout autre mot (`serverAddress`, `remoteAddress`) peut
+ * désigner un site.
  */
-const MAILBOX = /^(?:[^<>@]*<)?[^\s<>@/\\?#]+@[\p{L}\p{N}.-]+>?$/u;
+const MAILBOX_WORDS = new Set([
+  "",
+  "e",
+  "email",
+  "mail",
+  "sender",
+  "recipient",
+  "from",
+  "to",
+  "cc",
+  "bcc",
+  "reply",
+  "contact",
+]);
+
+/**
+ * Une adresse de courriel, nue ou avec son nom (« Jeanne <jeanne@exemple.fr> ») : une boîte sans
+ * blanc, un `@`, un domaine fait de lettres, de chiffres, de points et de tirets, rien d'autre. Le nom
+ * n'a ni `/`, ni `\`, ni `?`, ni `#` : une adresse de site ne s'y cache pas.
+ */
+const MAILBOX = /^(?:[^<>@/\\?#]*<)?[^\s<>@/\\?#]+@[\p{L}\p{N}.-]+>?$/u;
 
 /** Un hôte d'un seul mot, sans point (`_blank`, `github`) : il ne mène à aucun site sur Internet. */
 const SINGLE_LABEL = /^[\p{L}\p{N}_-]+$/u;
 
-/** Un nom de domaine dans un texte : un point suivi de lettres, comme `.net` ou `.gouv.fr`. */
-const DOMAIN_IN_TEXT = /\.\p{L}{2,63}(?![\p{L}\p{N}-])/u;
+/** Un nom de domaine dans un texte : un point suivi de lettres, ou d'un domaine `xn--`. */
+const DOMAIN_IN_TEXT =
+  /\.(?:\p{L}{2,63}|xn--[\p{L}\p{N}-]{1,59})(?![\p{L}\p{N}-])/u;
+
+/** Une adresse IPv4 écrite en un seul nombre, décimal, octal ou hexadécimal (3405803781, 0xcb007105). */
+const IPV4_NUMBER = /^(?:0x[0-9a-f]*|\d+)$/i;
+
+/**
+ * Des identifiants ou une barre oblique inverse devant un hôte : deux analyseurs n'y lisent pas le même
+ * (WHATWG lit `a` dans `a\@outil.exemple.net`, Python `outil.exemple.net`). Ambigu dès que la partie
+ * hôte a un point ou un crochet, ou que l'hôte lu après le dernier `@` ou `\` est une adresse IPv4
+ * écrite en un nombre. « Café @ Gare » ne l'est pas.
+ */
+function hidesAHost(authority: string): boolean {
+  if (!/[@\\]/.test(authority)) return false;
+  const after =
+    (authority.split(/[@\\]/).at(-1) ?? "").split(":", 1)[0]?.trim() ?? "";
+  return /[.[]/.test(authority) || IPV4_NUMBER.test(after);
+}
 
 /**
  * Une valeur sans `http:` ni `https:`, rangée sous un nom d'adresse, lue comme un outil qui complète
@@ -320,11 +356,11 @@ const DOMAIN_IN_TEXT = /\.\p{L}{2,63}(?![\p{L}\p{N}-])/u;
  * suivi d'un blanc ({@link LOOKS_LIKE_HOST}), qu'un analyseur refuse mais qu'un outil indulgent coupe
  * au blanc, et quand l'analyseur y lit tout autre hôte qu'un mot seul : nom à point, adresse IPv4
  * écrite en un seul nombre ou en octal, adresse IPv6, points pleine chasse. La lecture rend alors
- * {@link UNREAD} pour ce qui est ambigu, et l'action est soumise. Des identifiants ou une barre
- * oblique inverse devant un nom à point ou une adresse IPv6 (`a\@outil.exemple.net`) sont ambigus
- * d'emblée : deux analyseurs n'y lisent pas le même hôte. Un texte que l'analyseur refuse est ambigu
- * s'il contient un nom de domaine (`Le|directeur.outil.exemple.net`), qu'un résolveur indulgent
- * enverrait.
+ * {@link UNREAD} pour ce qui est ambigu, et l'action est soumise. Sont ambigus d'emblée : un autre
+ * schéma (`ftp://`, `wss://`), qu'un outil suivrait sans rien compléter ; des identifiants ou une
+ * barre oblique inverse devant un hôte ({@link hidesAHost}), où deux analyseurs ne lisent pas le même ;
+ * un texte que l'analyseur refuse et qui contient un nom de domaine (`Le|directeur.outil.exemple.net`),
+ * qu'un résolveur indulgent enverrait.
  *
  * Ne sont pas lus : un mot seul (`_blank`, `github`), un nombre de moins de huit chiffres (`page:
  * "2"`, qu'un analyseur lirait 0.0.0.2, adresse qui ne sort pas du poste), un texte que l'analyseur
@@ -336,13 +372,14 @@ function completedAddress(
   key: "web" | "mailbox",
 ): string | undefined {
   if (!value || /^https?:/i.test(value)) return undefined;
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(value)) return UNREAD;
   if (key === "mailbox" && MAILBOX.test(value)) return undefined;
   const bare = value.replace(/^[/\\]+/, "");
   const written = `https://${bare}`;
   if (LOOKS_LIKE_HOST.test(value)) return readAddress(written);
   if (/^\d{1,7}(?:[/?#]|$)/.test(value)) return undefined;
   const authority = bare.split(/[/?#]/, 1)[0] ?? "";
-  if (/[@\\]/.test(authority) && /[.[]/.test(authority)) return UNREAD;
+  if (hidesAHost(authority)) return UNREAD;
   try {
     return SINGLE_LABEL.test(new URL(written).hostname)
       ? undefined
@@ -390,7 +427,7 @@ const atEdge = (text: string, index: number) =>
 
 /**
  * Une valeur telle qu'un analyseur d'adresses la lit : sans caractères de contrôle ni blancs aux
- * bords, blancs Unicode compris (U+00A0, U+3000, U+FEFF), et sans tabulation ni retour à la ligne
+ * bords, blancs Unicode compris (U+00A0, U+3000, U+FEFF, U+0085), et sans tabulation ni retour à la ligne
  * nulle part (« ht\ttps:// » se lit « https:// »).
  */
 function asAParserReadsIt(text: string): string {
@@ -403,8 +440,8 @@ function asAParserReadsIt(text: string): string {
 
 /**
  * Les adresses écrites dans un texte : la valeur entière, et chaque `http:` ou `https:` jusqu'au blanc
- * qui suit. Au-delà de `room` adresses, ou de {@link MAX_SCHEMES_PER_WORD} dans un mot, la suite n'est
- * pas lue : {@link UNREAD}.
+ * qui suit. Au-delà de `room` adresses, la suite n'est pas lue ({@link TOO_MANY}) ; au-delà de
+ * {@link MAX_SCHEMES_PER_WORD} dans un mot, la suite du mot n'est pas lue ({@link UNREAD}).
  */
 function addressesInText(text: string, room = MAX_ADDRESSES): string[] {
   const found: string[] = [];
@@ -440,7 +477,8 @@ function addressesInText(text: string, room = MAX_ADDRESSES): string[] {
  * Les adresses écrites dans une valeur : en entier partout, et sans `https://` sous un nom d'adresse.
  * Une chaîne qui contient du JSON est lue aussi comme du JSON. Avec `onlyNamed`, seulement ce qu'une
  * action a lu : les adresses rangées sous un nom d'adresse, et une valeur qui est à elle seule une
- * adresse (`id: "https://www.notion.so/…"`), mais pas le lien cité dans un texte qu'elle envoie.
+ * adresse sous un identifiant (`id: "https://www.notion.so/…"`), mais pas le lien cité dans un texte
+ * qu'elle envoie, même seul dans son corps.
  */
 function urlsIn(value: unknown, onlyNamed = false): string[] {
   const found: string[] = [];
@@ -506,19 +544,30 @@ function textsIn(value: unknown): string[] {
   return found;
 }
 
+/**
+ * Un caractère écrit par son code, comme `$'…'`, `echo -e`, `printf` (`\x63`, `\143`, `c`,
+ * `\U00000063`) ou PowerShell (`` `u{63} ``) l'écrivent.
+ */
+const ESCAPED =
+  /\\x([0-9a-f]{2})|\\([0-7]{3})|\\U([0-9a-f]{8})|\\u([0-9a-f]{4})|`u\{([0-9a-f]{1,6})\}/gi;
+
+/** Le texte, ses caractères écrits par leur code remplacés par eux-mêmes. */
+function decoded(command: string): string {
+  return command.replace(
+    ESCAPED,
+    (written, hex, octal, long, short, braced) => {
+      const code = octal
+        ? Number.parseInt(octal, 8)
+        : Number.parseInt(hex ?? long ?? short ?? braced, 16);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : written;
+    },
+  );
+}
+
 /** Un texte de commande qui appelle un programme ou une bibliothèque réseau ({@link NETWORK_PROGRAM}). */
 function callsTheNetwork(command: string): boolean {
-  /*
-   * Ce que `$'…'`, `echo -e` ou `printf` changent : un caractère écrit en hexadécimal ou en octal
-   * (`\x63`, `\143`), puis `\n` écrit en toutes lettres, lu comme un retour à la ligne.
-   */
-  const spaced = command
-    .replace(/\\x([0-9a-f]{2})|\\([0-7]{3})/gi, (_, hex, octal) =>
-      String.fromCharCode(
-        hex ? Number.parseInt(hex, 16) : Number.parseInt(octal, 8),
-      ),
-    )
-    .replace(/\\[ntrfv]/g, " ");
+  // Les caractères écrits par leur code, puis `\n` écrit en toutes lettres, lu comme un retour à la ligne.
+  const spaced = decoded(command).replace(/\\[ntrfv]/g, " ");
   return (
     NETWORK_PROGRAM.test(command) ||
     NETWORK_PROGRAM.test(spaced) ||
@@ -607,7 +656,7 @@ function addressesRead(call: {
    */
   if (!isConnectorAnswer(call.result)) return [];
   const read = urlsIn(call.args, true);
-  if (read.length === 0) return read;
+  if (!read.some((address) => hostOf(address) !== undefined)) return [];
   // Lus comme la carte les a lus : si elle n'a pas pu les nommer tous, rien n'est ouvert.
   return urlsIn(call.args).includes(TOO_MANY) ? [] : read;
 }
@@ -659,9 +708,12 @@ export function addressesOf(candidate: ApprovalCandidate): string[] {
 const READ_SOMETHING =
   "Ce collègue IA a lu un contenu tiers dans cette conversation (courriel, page ou fichier reçu).";
 
-/** L'hôte tel qu'on l'affiche : court, car un sous-domaine peut lui-même porter des données. */
+/**
+ * L'hôte tel qu'on l'affiche : court, car un sous-domaine peut lui-même porter des données, et coupé
+ * par le début, car l'attaquant choisit le début et le domaine enregistré est à la fin.
+ */
 const shown = (host: string) =>
-  host.length > 80 ? `${host.slice(0, 80)}…` : host;
+  host.length > 80 ? `…${host.slice(-80)}` : host;
 
 /** Pourquoi une adresse est soumise. */
 type Why =

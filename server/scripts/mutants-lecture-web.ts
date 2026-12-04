@@ -311,14 +311,32 @@ const MUTANTS: Mutant[] = [
   {
     name: "un \\n écrit en toutes lettres ($'…', echo -e, printf) cache le programme",
     file: RULE,
-    from: String.raw`    .replace(/\\[ntrfv]/g, " ");`,
-    to: String.raw`    .replace(/\\q/g, " ");`,
+    from: String.raw`  const spaced = decoded(command).replace(/\\[ntrfv]/g, " ");`,
+    to: String.raw`  const spaced = decoded(command).replace(/\\q/g, " ");`,
   },
   {
     name: "un caractère écrit en hexadécimal ou en octal (\\x63, \\143) cache le programme",
     file: RULE,
-    from: String.raw`    .replace(/\\x([0-9a-f]{2})|\\([0-7]{3})/gi, (_, hex, octal) =>`,
-    to: String.raw`    .replace(/\\q(x)(y)/gi, (_, hex, octal) =>`,
+    from: String.raw`  /\\x([0-9a-f]{2})|\\([0-7]{3})|\\U(`,
+    to: String.raw`  /(?!)()|(?!)()|\\U(`,
+  },
+  {
+    name: "un caractère écrit \\u0063 ou \\U00000063 cache le programme",
+    file: RULE,
+    from: String.raw`|\\U([0-9a-f]{8})|\\u([0-9a-f]{4})|`,
+    to: "|(?!)()|(?!)()|",
+  },
+  {
+    name: "un caractère écrit `u{63} (PowerShell) cache le programme",
+    file: RULE,
+    from: String.raw`|${"`"}u\{([0-9a-f]{1,6})\}/gi;`,
+    to: "|(?!)()/gi;",
+  },
+  {
+    name: "les caractères écrits par leur code ne sont pas décodés",
+    file: RULE,
+    from: "  const spaced = decoded(command).replace(",
+    to: "  const spaced = command.replace(",
   },
   {
     name: "wget2 n'est pas reconnu",
@@ -401,7 +419,25 @@ const MUTANTS: Mutant[] = [
   {
     name: "des identifiants derrière une barre oblique inverse (a\\@outil.exemple.net) passent",
     file: RULE,
-    from: String.raw`  if (/[@\\]/.test(authority) && /[.[]/.test(authority)) return UNREAD;`,
+    from: "  if (hidesAHost(authority)) return UNREAD;",
+    to: "",
+  },
+  {
+    name: "des identifiants devant une adresse IPv4 écrite en un nombre (a\\@3405803781) passent",
+    file: RULE,
+    from: "  return /[.[]/.test(authority) || IPV4_NUMBER.test(after);",
+    to: "  return /[.[]/.test(authority);",
+  },
+  {
+    name: "des identifiants devant un nom à point ne rendent plus l'adresse ambiguë",
+    file: RULE,
+    from: "  return /[.[]/.test(authority) || IPV4_NUMBER.test(after);",
+    to: "  return IPV4_NUMBER.test(after);",
+  },
+  {
+    name: "un autre schéma (ftp://, wss://) sous un nom d'adresse passe",
+    file: RULE,
+    from: String.raw`  if (/^[a-z][a-z\d+.-]*:\/\//i.test(value)) return UNREAD;`,
     to: "",
   },
   {
@@ -413,8 +449,14 @@ const MUTANTS: Mutant[] = [
   {
     name: "un nombre à point dans un texte (Salle B.204) est pris pour un nom de domaine",
     file: RULE,
-    from: String.raw`const DOMAIN_IN_TEXT = /\.\p{L}{2,63}(?![\p{L}\p{N}-])/u;`,
-    to: String.raw`const DOMAIN_IN_TEXT = /\.[\p{L}\p{N}]{2,63}(?![\p{L}\p{N}-])/u;`,
+    from: String.raw`  /\.(?:\p{L}{2,63}|xn--`,
+    to: String.raw`  /\.(?:[\p{L}\p{N}]{2,63}|xn--`,
+  },
+  {
+    name: "un domaine xn-- dans un texte refusé n'est pas reconnu",
+    file: RULE,
+    from: String.raw`|xn--[\p{L}\p{N}-]{1,59})(?!`,
+    to: ")(?!",
   },
   {
     name: 'un petit nombre sous un nom d\'adresse (page: "2") est lu comme une adresse IPv4',
@@ -437,20 +479,32 @@ const MUTANTS: Mutant[] = [
   {
     name: "tout nom d'adresse est pris pour un nom de destinataire",
     file: RULE,
-    from: '  return named.every((word) => word === "address") &&',
-    to: "  return true ||",
+    from: '  return named.every((word) => word === "address") && MAILBOX_WORDS.has(before)',
+    to: "  return true || MAILBOX_WORDS.has(before)",
   },
   {
-    name: "un autre mot d'adresse devant address (serverAddress) en fait un destinataire",
+    name: "tout mot devant address qui n'est pas un mot d'adresse en fait un destinataire (remoteAddress)",
     file: RULE,
-    from: '    before !== "web" &&\n    addressWord(before) === undefined',
-    to: '    before !== "web"',
+    from: '  return named.every((word) => word === "address") && MAILBOX_WORDS.has(before)',
+    to: '  return named.every((word) => word === "address") && addressWord(before) === undefined',
   },
   {
     name: "une adresse de courriel accepte n'importe quel texte avant le @",
     file: RULE,
-    from: String.raw`const MAILBOX = /^(?:[^<>@]*<)?[^\s<>@/\\?#]+@[\p{L}\p{N}.-]+>?$/u;`,
+    from: String.raw`const MAILBOX = /^(?:[^<>@/\\?#]*<)?[^\s<>@/\\?#]+@[\p{L}\p{N}.-]+>?$/u;`,
     to: String.raw`const MAILBOX = /^[^@/\\?#]*@[^@/\\?#\s]+$/u;`,
+  },
+  {
+    name: "le nom affiché d'une adresse de courriel peut cacher une adresse de site",
+    file: RULE,
+    from: String.raw`const MAILBOX = /^(?:[^<>@/\\?#]*<)?[^\s<>@/\\?#]+@[\p{L}\p{N}.-]+>?$/u;`,
+    to: String.raw`const MAILBOX = /^(?:[^<>@]*<)?[^\s<>@/\\?#]+@[\p{L}\p{N}.-]+>?$/u;`,
+  },
+  {
+    name: "la carte coupe un long hôte par la fin, où est le domaine enregistré",
+    file: RULE,
+    from: "host.slice(-80)",
+    to: "host.slice(0, 80)",
   },
   {
     name: "un argument d'adresse est reconnu à n'importe lequel de ses mots",
