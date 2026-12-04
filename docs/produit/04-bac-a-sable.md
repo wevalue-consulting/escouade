@@ -3,31 +3,35 @@
 
 # Spec 04 · Un bac à sable public
 
-Statut : validée par Yacine le 4 décembre 2026, reprise le même jour selon la revue et les arbitrages
-de Félix ([#68](https://github.com/wevalue-consulting/escouade/issues/68)), puis selon la seconde
-revue. Étape : v1. Lot : hors lot.
+Statut : en revue. Version d'origine validée par Yacine le 4 décembre 2026, reprise le même jour
+selon les arbitrages de Félix ([#68](https://github.com/wevalue-consulting/escouade/issues/68)) et
+les deux revues Elephant-Goldfish.
+
+Étape : v1. Lot : hors lot.
 
 ## Pourquoi
 
 Le visiteur du site d'Escouade doit pouvoir essayer tout de suite, sans rendez-vous ni compte
-nominatif. Une instance de démonstration ouverte au public le permet, à condition qu'un inconnu ne
-puisse ni s'en servir contre nous ou contre d'autres, ni lire ce qu'un autre visiteur a fait, ni faire
-exploser la facture.
+nominatif. Une instance ouverte au public, le bac à sable public, le permet, à condition qu'un inconnu
+ne puisse ni s'en servir contre l'exploitant ou contre d'autres, ni lire ce qu'un autre visiteur a
+fait, ni dépasser le budget.
 
 ## Objectifs et non-objectifs
 
 Objectifs :
 
 - Un visiteur essaie une équipe de collègues IA sur des données fictives, sans donner d'e-mail.
-- Son compte et ses données disparaissent au bout de 24 heures.
-- Le coût de la démonstration est borné, par visiteur et en tout.
+- Son compte et ses données disparaissent au plus tard 25 heures après la création.
+- Le coût du bac à sable public est borné, par visiteur et en tout.
 
 Non-objectifs :
 
-- L'ordinateur du collègue IA (navigateur, shell) : coupé dans le bac à sable.
+- L'ordinateur du collègue IA (navigateur, shell) : coupé en mode bac à sable.
 - Les applications réelles d'un visiteur (messagerie, Microsoft 365, Notion, Docs).
-- Un modèle hébergé hors de France : seulement Albert ou Mistral.
+- Un modèle hors d'Albert et de Mistral (arbitrage de Félix,
+  [#68](https://github.com/wevalue-consulting/escouade/issues/68)).
 - Garder quoi que ce soit d'un visiteur au-delà des durées annoncées (« Ce qui est affiché »).
+- Un administrateur parmi les visiteurs.
 
 ## Ce qui existe déjà
 
@@ -37,17 +41,22 @@ Non-objectifs :
   proxy : une socket brute qui l'ignore n'est pas arrêtée (`docs/configuration.md`). Les ordinateurs
   peuvent tourner sous gVisor (`COMPUTER_RUNTIME=runsc`).
 - **L'identité** : le serveur refuse de démarrer sans fournisseur d'identité, sauf en mode un seul
-  administrateur (`server/src/auth/dev-actor.ts`). Un compte a un e-mail unique et non nul
-  (`users.email`, `server/src/db/schema/core.ts`).
+  administrateur (`OPENBOT_SINGLE_USER`, `server/src/auth/dev-actor.ts`), où chaque personne qui
+  arrive est administrateur. Un compte a un e-mail unique et non nul (`users.email`,
+  `server/src/db/schema/core.ts`). Better Auth, la bibliothèque d'authentification du serveur,
+  propose un greffon `anonymous` qui crée un compte avec une adresse générée.
 - **D'autres fonctions qui sortent du déploiement ou agissent sans la personne** que l'ordinateur :
   les applications (serveurs MCP), les agents externes branchés par adresse, les routines et les
-  points de suivi (check-ins), les notifications, la téléphonie, la dictée et la voix. La liste
-  s'allonge à chaque version.
+  points de suivi, les notifications, la téléphonie, la dictée et la voix. La liste s'allonge à
+  chaque version.
+- **Le paquet de l'instance** livre des collègues et des compétences, mais refuse d'accorder un droit
+  d'application (`server/src/tenant-package.ts`) : il faut aujourd'hui un administrateur pour
+  brancher une application et en accorder les outils.
 - **Les conversations** sont dans Postgres par défaut (`THREAD_STORE=postgres`) ; l'autre mode les
   confie à CopilotKit Intelligence, un service de l'amont que la v1 retire
   ([#9](https://github.com/wevalue-consulting/escouade/issues/9)).
-- **Better Auth**, la bibliothèque d'authentification du serveur, propose un greffon `anonymous` qui
-  crée un compte avec une adresse générée.
+- **Le registre** (`audit_events`) refuse toute suppression hors de sa durée de conservation
+  (`AUDIT_RETENTION_DAYS`, migration 0007) : on ne peut pas en retirer les entrées d'un seul compte.
 - **La liste blanche des modèles** par la configuration (`MODEL_ALLOWLIST`,
   [#49](https://github.com/wevalue-consulting/escouade/pull/49)).
 - **Rien ne compte les jetons** aujourd'hui : c'est l'objet de
@@ -57,10 +66,11 @@ Non-objectifs :
 
 ### 1. Une instance à part
 
-Une instance de démonstration à son adresse propre, jamais l'instance WeValue : sa base, ses secrets
+Le bac à sable public a son adresse propre et n'est jamais l'instance WeValue : sa base, ses secrets
 et ses clés de modèle sont séparés. WeValue l'opère : sa configuration et son paquet vivent donc dans
-le dépôt privé `escouade-wevalue`. Le dépôt public d'Escouade ne reçoit que le mode générique décrit
-ci-dessous.
+le dépôt privé `escouade-wevalue`. Le dépôt d'Escouade ne reçoit que le mode bac à sable, générique,
+décrit ci-dessous. Personne ne l'administre depuis l'interface : sa configuration change par un
+redéploiement.
 
 ### 2. Ce que le mode bac à sable impose
 
@@ -68,139 +78,189 @@ Un réglage du déploiement active le mode bac à sable. Le mode est une liste b
 suit fonctionne, et toute autre fonction est coupée, y compris une fonction ajoutée par une version
 future tant qu'elle n'est pas ajoutée à cette liste.
 
-- les conversations avec les collègues IA, les sous-agents et les consultations (spec 01) ;
-- l'application Grist de la démonstration, et aucune autre ;
+- les conversations avec les collègues IA, les sous-agents et les consultations (spec 01), avec deux
+  consultations par tour au plus et moins de pas par tour qu'ailleurs ;
+- l'application Grist du bac à sable public (point 4), et aucune autre ;
 - les pièces jointes, dans les plafonds du point 5 ;
 - les modèles d'Albert ou de Mistral ;
 - le compte jetable comme seul accès.
 
-Le serveur refuse de démarrer si la configuration contredit ce mode : un ordinateur du collègue IA
-(sa sortie réseau est en plus fermée, `deny_all`), une autre application, un agent externe, une
-routine ou un point de suivi activé, une notification, la téléphonie, la dictée ou la voix, un
-fournisseur d'identité réel, un modèle hors de la liste, un stockage des conversations autre que
-`THREAD_STORE=postgres`, ou un compte administrateur ouvert aux visiteurs.
+Le serveur refuse de démarrer si la configuration contredit ce mode :
+
+- un ordinateur du collègue IA (sa sortie réseau est en plus fermée, `deny_all`) ;
+- une autre application, un agent externe, une routine ou un point de suivi activé ;
+- une notification, la téléphonie, la dictée ou la voix ;
+- un fournisseur d'identité réel, `OPENBOT_SINGLE_USER` ou `INITIAL_ADMIN_EMAILS` ;
+- un modèle hors de la liste ;
+- un stockage des conversations autre que `THREAD_STORE=postgres` ;
+- une durée de conservation du registre absente ou plus longue que celle de la question 3.
 
 ### 3. Le compte jetable
 
-- Un lien « Essayer » sur le site (dépôt `escouade-site`) ouvre la page d'accès de la démonstration.
-- Le visiteur passe une preuve de travail calculée par son navigateur, sans service tiers, avec une
-  bibliothèque libre existante.
+- Un lien « Essayer » sur le site (dépôt `escouade-site`) ouvre la page d'accès du bac à sable
+  public.
+- Le visiteur passe une preuve de travail : un calcul de quelques secondes demandé à son navigateur,
+  qui freine la création de comptes en masse, sans service tiers. Elle vient d'une bibliothèque libre
+  existante, par exemple ALTCHA (licence MIT), à confirmer dans l'issue.
 - Le serveur crée un compte sans e-mail réel, par le greffon `anonymous` de Better Auth s'il
   convient : l'adresse est générée, unique, sur un domaine réservé qui ne reçoit rien. Ce chemin de
   connexion n'existe qu'en mode bac à sable.
 - Le compte vit 24 heures. L'expiration est vérifiée à chaque requête : passé ce délai, la session est
-  refusée avec une phrase qui le dit.
+  refusée par un message de refus.
 
 ### 4. Les données fictives, une copie par compte
 
 - Une préfecture imaginaire, un tableau Grist de suivi de subventions et quelques documents texte
   joints à la conversation de départ.
 - À la création du compte, le serveur lui attribue une copie du tableau Grist, prise dans une réserve
-  de copies préparées à l'avance dans un espace Grist réservé à la démonstration, pour que la
+  de copies préparées à l'avance dans un espace Grist réservé au bac à sable public, pour que la
   création du compte n'attende pas Grist. La réserve se remplit en tâche de fond.
-- Le connecteur Grist du bac à sable est servi par Escouade, comme celui de Docs
-  ([#64](https://github.com/wevalue-consulting/escouade/pull/64)). Il prend l'identifiant du document
-  dans la session du compte, jamais dans ce que demande le modèle, et n'a aucun outil qui liste ou
-  ouvre un autre document. Sa clé de service n'a accès qu'à l'espace de la démonstration. Un visiteur
-  ne lit ni ne modifie donc le document d'un autre.
-- L'équipe est livrée par le paquet de l'instance de démonstration (format étendu par la spec 01) :
-  un chef d'équipe et « Suivi des subventions ». Aucun administrateur n'a à l'installer.
+- L'application Grist du bac à sable public est servie par Escouade, comme celle de Docs
+  ([#64](https://github.com/wevalue-consulting/escouade/pull/64)), et réglée par le déploiement. Elle
+  prend l'identifiant du document dans la session du compte, jamais dans ce que demande le modèle.
+  Elle n'offre que la lecture et la mise à jour d'enregistrements : aucun outil qui liste ou ouvre un
+  autre document, qui supprime, ou qui touche au schéma et aux formules. Sa clé de service appartient
+  à un compte Grist dédié, membre du seul espace du bac à sable public.
+- Grist exécute les formules en Python : il tourne avec son bac à sable gVisor, la fonction `REQUEST`
+  coupée et sans sortie réseau.
+- L'équipe est livrée par le paquet du bac à sable public (format étendu par la spec 01) : un chef
+  d'équipe et « Suivi des subventions ». Le mode accorde l'application Grist du bac à sable public à
+  ces collègues : elle n'atteint le compte d'aucune personne réelle, et aucun administrateur n'a à
+  intervenir.
 
 ### 5. Les plafonds
 
-- Par compte : des jetons par jour et un nombre de conversations, contrôlés avant le tour suivant par
-  le compteur de #69 ; une taille et un nombre de pièces jointes, plus bas que les plafonds actuels.
-  Un appel dont le fournisseur ne rend pas le nombre de jetons est compté au maximum permis pour un
-  appel, jamais à zéro.
-- Pour l'instance : un budget global de jetons par jour ; quand il est atteint, la page « Essayer » dit
-  que la démonstration est complète pour aujourd'hui.
-- Par adresse IP : un nombre de comptes créés par jour.
-- Côté fournisseur : un plafond de dépense posé sur la clé de la démonstration.
-- Un visiteur qui atteint un plafond reçoit une phrase claire, pas une erreur.
+- Par compte : des jetons par jour et un nombre de conversations, contrôlés par le compteur de #69 ;
+  une taille et un nombre de pièces jointes, plus bas que les plafonds actuels. Un appel dont le
+  fournisseur ne rend pas le nombre de jetons est compté au maximum permis pour un appel, jamais à
+  zéro.
+- À l'admission d'un tour, le bac à sable public réserve sur le budget le maximum qu'un tour peut
+  coûter, et rend le reste après. Des visiteurs simultanés ne passent donc pas tous le contrôle en
+  même temps.
+- Pour l'instance : un budget global de jetons par jour, et un nombre de comptes actifs en même temps
+  (chaque document Grist ouvert lance son propre moteur). Quand l'un est atteint, la page « Essayer »
+  dit que le bac à sable public est complet pour le moment.
+- Par adresse : un nombre de comptes créés par jour, compté par adresse IPv4 et par bloc IPv6 /64,
+  avec une liste d'exceptions réglable pour une administration derrière une seule adresse.
+- Côté fournisseur : les quotas de la clé d'Albert, ou un plafond de dépense sur la clé de Mistral
+  s'il existe. Sinon cette mesure tombe, et le budget global reste le seul rempart.
+- Le chiffrage se fait avant d'ouvrir, dans l'issue des plafonds : jetons d'un tour moyen et au pire,
+  visiteurs par jour visés, budget en euros, mémoire d'un document Grist ouvert.
+- Un visiteur qui atteint un plafond reçoit un message de refus qui nomme le plafond et dit quand il
+  se rouvre.
 
 ### 6. La purge
 
 Toutes les heures, une tâche supprime les comptes expirés et tout ce qui leur appartient :
 conversations, fils de sous-agents, de consultations et de relais, pièces jointes, documents Grist
-copiés, et ce que les collègues IA ont mémorisé pour ce compte. Comme le mode impose
-`THREAD_STORE=postgres`, aucune conversation n'est tenue ailleurs. Un compte et ses données
-disparaissent donc au plus tard 25 heures après la création. Seules les entrées du registre restent,
-sans le contenu des conversations, pour la durée de la question 3.
+copiés (supprimés pour de bon, corbeille et instantanés compris), et ce que les collègues IA ont
+mémorisé pour ce compte. Comme le mode impose `THREAD_STORE=postgres`, aucune conversation n'est
+tenue ailleurs. Un compte et ses données disparaissent donc au plus tard 25 heures après la création.
+
+Restent, chacun pour une durée écrite dans l'information RGPD :
+
+- le registre, que la base ne laisse pas purger compte par compte : il suit la durée de conservation
+  de l'instance (question 3), et il garde ce qu'il garde partout, actions et arguments d'outils
+  compris ;
+- les adresses IP, pour la même durée ;
+- les journaux du serveur et les sauvegardes de la base, pour une durée au plus égale ;
+- ce que garde le fournisseur de modèles, selon ses conditions.
 
 ### 7. Ce qui est affiché
 
 - Un bandeau permanent : « Bac à sable public : n'y mettez aucune donnée personnelle ni
   professionnelle. »
-- Des mentions légales et une information RGPD, sur la démonstration et sur le site : aucune donnée
-  personnelle demandée, adresse IP gardée pour limiter les abus, durées de conservation (compte et
-  données : 24 heures ; registre et adresses IP : la durée de la question 3).
+- Des mentions légales et une information RGPD, sur le bac à sable public et sur le site : aucune
+  donnée personnelle demandée, adresse IP gardée pour limiter les abus, durée de chaque copie
+  (point 6).
 
 ## Autres voies écartées
 
-1. **Garder le navigateur, limité à une liste de sites publics.** Écartée (arbitrage de Félix, #68) :
-   le navigateur fait partie d'un ordinateur qui a un shell, et la liste blanche passe par un proxy
-   qu'une socket brute contourne. N'importe qui pourrait faire visiter n'importe quel site depuis notre
-   serveur.
-2. **Un modèle hébergé hors de France, signalé sur le bandeau.** Écartée : un bandeau ne rend pas la
-   démonstration cohérente avec ce qu'elle démontre. Albert ou Mistral, ou pas de bac à sable.
+1. **Garder le navigateur, limité à une liste de sites publics.** Écartée (arbitrage de Félix,
+   [#68](https://github.com/wevalue-consulting/escouade/issues/68)) : le navigateur fait partie d'un
+   ordinateur qui a un shell, et la liste blanche passe par un proxy qu'une socket brute contourne.
+   N'importe qui pourrait faire visiter n'importe quel site depuis le serveur du bac à sable public.
+2. **Un modèle d'un autre fournisseur, signalé sur le bandeau.** Écartée (même arbitrage) : un bandeau
+   n'efface pas la contradiction d'un bac à sable souverain servi par un modèle étranger.
 3. **Des données fictives communes à tous les visiteurs.** Écartée : un visiteur lirait et modifierait
    ce qu'un autre a fait, et pourrait y laisser un texte piégé pour le collègue IA du suivant.
 4. **Des comptes nominatifs, par e-mail ou ProConnect.** Écartée : de la friction, des données
    personnelles à gérer, et ProConnect n'est ouvert qu'aux agents publics.
 5. **Un espace de démonstration dans l'instance WeValue.** Écartée : des visiteurs anonymes à côté des
    données réelles des Valuers.
-6. **Une purge seulement la nuit.** Écartée : un compte vivrait jusqu'à 48 heures, contre les
-   24 heures annoncées.
+6. **Une purge seulement la nuit.** Écartée : un compte vivrait jusqu'à 48 heures.
 7. **Une liste des fonctions à couper.** Écartée : chaque version ajoute des fonctions qui sortent du
    déploiement, et une liste noire en oublie. Le mode est une liste blanche.
-8. **Un connecteur Grist qui filtre les identifiants que demande le modèle.** Écartée : il suffit
-   d'une erreur de filtre pour qu'un visiteur lise le document d'un autre. Le document vient de la
-   session, pas du modèle.
+8. **Le serveur MCP communautaire de Grist, avec un filtre sur les identifiants que demande le
+   modèle.** Écartée : il n'a qu'une clé pour tout l'espace, il offre des outils de liste, de schéma
+   et de formule, et il suffit d'une erreur de filtre pour qu'un visiteur lise le document d'un
+   autre. Le document vient de la session, pas du modèle.
+9. **Une clé Grist par compte jetable.** Écartée : il faudrait créer un compte Grist par visiteur et
+   le purger avec lui, pour l'isolement que donne déjà le document pris dans la session.
+10. **Le mode un seul administrateur pour se passer de fournisseur d'identité.** Écartée : chaque
+    visiteur y serait administrateur.
 
 ## Risques et mesures
 
 | Risque | Mesure |
 |---|---|
-| Notre serveur sert de relais anonyme vers Internet. | Mode en liste blanche ; pas d'ordinateur du collègue IA, sortie réseau fermée en plus ; le serveur refuse de démarrer sinon. |
-| Un visiteur lit ou modifie les données d'un autre, ou y laisse un texte piégé. | Une copie des données par compte ; document pris dans la session, pas dans la demande du modèle ; clé limitée à l'espace de la démonstration. |
-| Un tour coûteux dépasse le plafond d'un compte, contrôlé seulement avant le tour suivant. | Dépassement borné à un tour ; budget global et plafond chez le fournisseur en dernier rempart. |
-| Le nouveau chemin de connexion ouvre une porte sur une vraie instance. | Il n'existe qu'en mode bac à sable, et ce mode refuse de démarrer avec un fournisseur d'identité réel. Revue de zone sensible (`server/src/auth/`). |
-| Des comptes en masse épuisent le budget (déni de service). | Preuve de travail, comptes par adresse IP, budget global, plafond chez le fournisseur. |
-| Un visiteur saisit des données réelles. | Bandeau permanent, purge à 24 heures. |
-| Un visiteur fait produire au collègue IA un contenu illicite sous notre nom. | Mentions légales ; registre gardé pour traiter un abus (question 3) ; modération du fournisseur de modèles. |
-| Une purge incomplète garde des données au-delà de la durée annoncée. | La purge suit une liste de ce qu'un compte possède ; un test crée un compte complet et vérifie qu'il ne reste rien. |
+| Le serveur du bac à sable public sert de relais anonyme vers Internet. | Mode en liste blanche ; pas d'ordinateur du collègue IA, sortie réseau fermée en plus ; le serveur refuse de démarrer sinon. |
+| Un visiteur lit ou modifie les données d'un autre, ou y laisse un texte piégé. | Une copie des données par compte ; document pris dans la session ; aucun outil de liste ; clé d'un compte Grist limité à l'espace du bac à sable public. |
+| Une formule Grist, écrite par un visiteur ou un contenu piégé, exécute du code. | Outils de schéma et de formule absents ; Grist sous gVisor, sans `REQUEST` ni sortie réseau. |
+| Un tour coûteux dépasse le plafond d'un compte, ou des visiteurs simultanés dépassent le budget global. | Réservation du maximum d'un tour à l'admission ; deux consultations par tour au plus ; budget global et quotas du fournisseur en dernier rempart. |
+| Trop de documents Grist ouverts épuisent la mémoire. | Plafond de comptes actifs ; « complet pour le moment » au-delà. |
+| Le nouveau chemin de connexion ouvre une porte sur une vraie instance. | Il n'existe qu'en mode bac à sable, et ce mode refuse de démarrer avec un fournisseur d'identité réel ou un administrateur. Revue de zone sensible (`server/src/auth/`). |
+| Des comptes en masse épuisent le budget (déni de service). | Preuve de travail, comptes par adresse IPv4 et par bloc IPv6 /64, budget global. |
+| Une administration derrière une seule adresse est bloquée. | Liste d'exceptions réglable. |
+| Un visiteur saisit des données réelles. | Bandeau permanent, purge à 25 heures au plus. |
+| Un visiteur fait produire au collègue IA un contenu illicite. | Ce contenu n'est vu que de lui : pas de partage. Mentions légales ; registre gardé pour traiter un abus (question 3). Aucune modération n'est garantie par le fournisseur (question 4). |
+| Une donnée survit à la purge. | La purge suit une liste de ce qu'un compte possède ; chaque copie restante a une durée écrite ; un test crée un compte complet et vérifie qu'il ne reste rien hors du registre. |
 
 ## Questions ouvertes
 
 1. Ouvre-t-on avant ou après que l'instance WeValue a servi quelques semaines ? Proposition : après,
    une fois le parcours de la spec 03 et le compteur de #69 en place.
-2. Albert ou Mistral ? Proposition : Albert si ses conditions d'utilisation permettent une
-   démonstration publique ouverte par un prestataire ; Mistral sinon. À vérifier avant d'ouvrir.
-3. Combien de temps garder le registre et l'adresse IP d'un compte expiré, pour traiter un abus ?
-   Proposition : sept jours, sans le contenu des conversations.
+2. Albert ou Mistral ? Proposition : Albert si ses conditions d'utilisation permettent un bac à sable
+   public ouvert par un prestataire ; Mistral sinon, après avoir cité, avec leur date, le lieu
+   d'hébergement et les conditions de l'offre retenue. Vérifié dans l'issue 4, avant d'ouvrir.
+3. Combien de temps garder le registre et les adresses IP, pour traiter un abus ? Proposition : sept
+   jours (`AUDIT_RETENTION_DAYS=7`).
+4. Faut-il un filtre de contenu dans Escouade, faute de modération garantie chez le fournisseur ?
+   Proposition : non en v1, puisque rien n'est partagé ; à revoir au premier abus.
 
 ## Terminé quand
 
 - Un visiteur essaie sans compte nominatif ; passé 24 heures, sa session est refusée, et ses données
-  ont disparu dans l'heure qui suit, test à l'appui (horloge simulée).
-- En mode bac à sable, seules les fonctions de la liste blanche marchent, et le serveur refuse de
-  démarrer avec une configuration contraire, test à l'appui.
+  ont disparu dans l'heure qui suit, hors du registre, test à l'appui (horloge simulée).
+- En mode bac à sable, seules les fonctions de la liste blanche fonctionnent ; le serveur refuse de
+  démarrer pour chaque configuration contraire du point 2, un test par cas.
 - Un visiteur ne lit ni ne modifie les données d'un autre, même quand le modèle demande le document
-  d'un autre compte, test à l'appui.
-- Un visiteur qui dépasse un plafond reçoit une phrase claire, test à l'appui.
-- Quand le budget global est atteint, la page « Essayer » le dit.
-- Mentions légales et information RGPD publiées, sur la démonstration et sur le site.
+  d'un autre compte ; aucun outil de liste, de suppression, de schéma ou de formule n'est offert,
+  test à l'appui.
+- La preuve de travail est exigée, et le plafond par adresse compte un bloc IPv6 /64 comme une seule
+  adresse, test à l'appui.
+- Un appel sans nombre de jetons est compté au maximum, test à l'appui.
+- Un visiteur qui dépasse un plafond reçoit un message de refus qui le nomme, test à l'appui.
+- Quand le budget global ou le plafond de comptes actifs est atteint, la page « Essayer » le dit,
+  démonstration enregistrée.
+- Le bandeau s'affiche sur chaque écran, démonstration enregistrée.
+- Le chiffrage du point 5 est écrit dans l'issue des plafonds, et le plafond chez le fournisseur est
+  posé ou déclaré absent avant d'ouvrir.
+- Mentions légales et information RGPD publiées, sur le bac à sable public et sur le site.
+- Pages du guide `docs/guide/administrateurs.md` (le mode bac à sable, ses plafonds, sa purge) et
+  `docs/guide/rssi.md` (son modèle de menace) à jour.
 
 ## Découpage en issues
 
-Prérequis : [#69](https://github.com/wevalue-consulting/escouade/issues/69), compteur de jetons.
-
-Prérequis aussi : l'issue « Format du paquet » de la spec 01, pour livrer l'équipe.
-
 1. Mode bac à sable et compte jetable : liste blanche, refus de démarrer, preuve de travail,
-   expiration, purge (v1, zone sensible).
-2. Connecteur Grist du bac à sable : copie par compte, réserve de copies, document pris dans la
-   session (v1, zone sensible : nouvel appel sortant).
-3. Plafonds du bac à sable (v1).
-4. Instance de démonstration déployée, paquet de la démonstration, bandeau, mentions, lien
-   « Essayer » sur le site (v1).
+   expiration, purge, bandeau (v1, dépôt `escouade`, zone sensible : authentification). Prérequis :
+   aucun.
+2. Application Grist du bac à sable public : servie par Escouade, document pris dans la session,
+   réserve de copies, Grist sous gVisor (v1, dépôt `escouade`, zone sensible : nouvel appel
+   sortant). Prérequis : spec 05, issue 1.
+3. Plafonds du bac à sable public, réservation à l'admission, chiffrage (v1, dépôt `escouade`).
+   Prérequis : [#69](https://github.com/wevalue-consulting/escouade/issues/69).
+4. Bac à sable public déployé : paquet, configuration, mentions légales et information RGPD,
+   plafond chez le fournisseur, conditions d'Albert ou de Mistral vérifiées (v1, dépôt
+   `escouade-wevalue`). Prérequis : issues 1 à 3, spec 01 issue 1.
+5. Lien « Essayer » et information RGPD sur le site (v1, dépôt `escouade-site`). Prérequis : issue 4.

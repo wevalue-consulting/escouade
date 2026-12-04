@@ -3,14 +3,16 @@
 
 # Spec 03 · La première connexion
 
-Statut : validée par Yacine le 4 décembre 2026, reprise le même jour selon la revue et les arbitrages
-de Félix ([#68](https://github.com/wevalue-consulting/escouade/issues/68)), puis selon la seconde
-revue. Étape : v1. Lot : hors lot.
+Statut : en revue. Version d'origine validée par Yacine le 4 décembre 2026, reprise le même jour
+selon les arbitrages de Félix ([#68](https://github.com/wevalue-consulting/escouade/issues/68)) et
+les deux revues Elephant-Goldfish.
+
+Étape : v1. Lot : hors lot.
 
 ## Pourquoi
 
 Un agent qui arrive sur Escouade doit comprendre en une minute ce que fait un collègue IA, ce qui lui
-sera toujours demandé avant d'agir, et réussir une première tâche. Sinon il ne revient pas.
+sera toujours demandé avant d'agir, et réussir une première tâche.
 
 ## Objectifs et non-objectifs
 
@@ -53,7 +55,7 @@ Non-objectifs :
 1. **Bienvenue** : une phrase sur ce qu'est un collègue IA, en plus de ce qui existe. Le défaut de
    « Vigilance renforcée » devient un réglage du déploiement (une variable d'environnement), que la
    personne peut toujours changer.
-2. **Votre équipe** : une étape qui présente les collègues IA de l'administration, avec leur avatar et
+2. **Vos collègues IA** : une étape qui présente les collègues IA de l'administration, avec leur avatar et
    leur rôle en une ligne, le chef d'équipe en premier. Son bouton mène à la conversation de départ.
    Avec Bienvenue et Nom, cela fait trois clics au plus ; deux quand le nom est connu.
 3. **Première tâche guidée** : la conversation de départ propose trois tâches tirées des collègues IA
@@ -66,7 +68,7 @@ Non-objectifs :
    demande qui l'ouvre, une bulle explique chacun des choix affichés sur cette carte (cinq, ou deux
    sur une carte fermée) et ce qu'il autorise, en reprenant les phrases de `CHOICE_WORDS`. La bulle ne s'affiche qu'une fois et se ferme au
    clavier.
-5. **Découvrir** : une entrée du menu d'aide qui rejoue Bienvenue, Votre équipe et la bulle de la
+5. **Découvrir** : une entrée du menu d'aide qui rejoue Bienvenue, Vos collègues IA et la bulle de la
    carte, à la demande.
 6. **Retrait** de l'entrée « Escouade pour les organisations » et du lien vers l'édition commerciale,
    si la PR de ménage ([#57](https://github.com/wevalue-consulting/escouade/pull/57), ouverte le
@@ -101,28 +103,39 @@ Contraintes :
 
 ## Questions ouvertes
 
-1. « Vigilance renforcée » par défaut : réglage du déploiement, ou toujours activée ? Proposition :
-   réglage du déploiement, activé dans le profil `.env.souverain.example` d'une administration,
-   laissé désactivé pour l'instance WeValue.
-2. Que propose la conversation de départ quand aucun collègue n'a de propositions ? Proposition : trois
-   tâches générales sur un texte collé par la personne (résumer, reformuler, extraire les dates), sans
+1. Avec quelle valeur le défaut de « Vigilance renforcée » (point 1) est-il livré ? Proposition :
+   activé dans le profil `.env.souverain.example` d'une administration, désactivé pour l'instance
+   WeValue.
+2. Quelles tâches générales quand aucun collègue n'a de propositions (point 3) ? Proposition : trois
+   tâches sur un texte collé par la personne (résumer, reformuler, extraire les dates), sans
    application.
 
 ## Terminé quand
 
 - Une personne nouvelle arrive dans la conversation de départ en trois clics au plus, test à l'appui.
-- La conversation de départ montre trois propositions tirées des collègues IA installés, le chef
-  d'équipe en premier, et aucune proposition du projet d'origine.
+- Bienvenue dit ce qu'est un collègue IA, et « Vigilance renforcée » y est activée ou non selon le
+  réglage du déploiement, test à l'appui.
+- L'étape « Vos collègues IA » présente les collègues installés, le chef d'équipe en premier, test à
+  l'appui.
+- La conversation de départ montre trois propositions tirées des collègues IA installés, qui ne font
+  que lire et dont les outils sont disponibles pour la personne ; sans propositions, les trois
+  tâches générales ; aucune proposition du projet d'origine, test à l'appui.
 - La première carte de validation de la personne affiche la bulle qui explique chacun de ses choix,
+  une seule fois, test à l'appui.
+- Chaque étape a un bouton « Passer », test à l'appui.
+- L'entrée « Découvrir » rejoue Bienvenue, Vos collègues IA et la bulle de la carte, démonstration
+  enregistrée.
+- Chaque étape se fait au clavier, l'animation s'arrête sous `prefers-reduced-motion`, et une
+  vérification automatique d'accessibilité passe sur chacune.
+- L'entrée « Escouade pour les organisations » et le lien vers l'édition commerciale ont disparu,
   test à l'appui.
-- L'entrée « Découvrir » rejoue Bienvenue, Votre équipe et la bulle de la carte.
-- Chaque étape se fait au clavier, et une vérification automatique d'accessibilité passe sur chacune.
-- L'entrée « Escouade pour les organisations » et le lien vers l'édition commerciale ont disparu.
 - Page du guide `docs/guide/agents.md` à jour.
 
 ## Découpage en issues
 
+Toutes dans le dépôt `escouade`.
+
 1. Parcours de première connexion : Bienvenue, défaut de « Vigilance renforcée » par le déploiement,
-   Votre équipe, propositions de départ portées par le paquet, carte expliquée, retrait de l'entrée
-   commerciale (v1).
-2. Entrée « Découvrir » (v1).
+   Vos collègues IA, propositions de départ portées par le paquet, carte expliquée, retrait de l'entrée
+   commerciale (v1). Prérequis : spec 01, issues 1 et 2 (chef d'équipe à présenter).
+2. Entrée « Découvrir » (v1). Prérequis : issue 1.

@@ -3,13 +3,16 @@
 
 # Spec 02 · Catalogue de collègues IA préconfigurés
 
-Statut : validée par Yacine le 4 décembre 2026, reprise le même jour selon la revue et les arbitrages
-de Félix ([#68](https://github.com/wevalue-consulting/escouade/issues/68)), puis selon la seconde
-revue. Étape : pilote administration. Lot : briques publiques.
+Statut : en revue. Version d'origine validée par Yacine le 4 décembre 2026, reprise le même jour
+selon les arbitrages de Félix ([#68](https://github.com/wevalue-consulting/escouade/issues/68)) et
+les deux revues Elephant-Goldfish.
+
+Étape : pilote administration. Lot : briques publiques.
 
 ## Pourquoi
 
-Une administration qui ouvre Escouade ne doit pas partir d'une page blanche. Elle choisit des
+Une administration qui ouvre Escouade ne doit pas configurer ses premiers collègues IA à partir de
+rien. Elle choisit des
 collègues IA prêts pour un usage précis, déjà réglés (rôle, consignes, outils, règles d'action), et
 les installe en un clic. Chaque fiche du catalogue est aussi un cas d'usage qu'on sait montrer en
 démonstration.
@@ -28,7 +31,7 @@ Non-objectifs :
 - Une place de marché en ligne : rien ne sort du déploiement.
 - Un format à part : une fiche reprend le format des paquets, étendu par la spec 01 (marqueur chef
   d'équipe, droits `bot`) et par cette spec (règles d'action, description pour l'écran).
-- Des fiches qui autorisent une action sans validation.
+- Des fiches qui autorisent une écriture sans validation.
 - Des dossiers de fiches propres à une administration : plus tard, quand une administration pilote
   en demandera.
 
@@ -41,7 +44,8 @@ Non-objectifs :
   créé à la main, le serveur refuse de démarrer.
 - **Les droits d'un paquet portent sa marque** (`plugin_grants.granted_by = "tenant-package"`). Un
   redéploiement ne reprend que ces droits-là. Un paquet n'accorde aujourd'hui que des droits de
-  compétence (`kind: "skill"`).
+  compétence (`kind: "skill"`) : il refuse exprès d'accorder un droit d'application, qui atteindrait
+  le compte d'une personne sans qu'un administrateur l'ait décidé.
 - **Les adresses des services sont des variables** (`${NAME}`), si bien qu'un même paquet sert en
   local, en recette et en production. Une variable absente fait échouer le chargement du paquet.
 - **Un paquet par instance**, aujourd'hui `examples/service-public` par défaut.
@@ -53,15 +57,19 @@ Non-objectifs :
 - Un dossier `catalogue/` livré avec Escouade, sous EUPL, versionné avec Escouade. Une fiche est un
   petit paquet : un collègue IA ou une équipe (un chef d'équipe et ses spécialistes, spec 01), ses
   compétences et ses règles d'action, plus une description pour l'écran.
-- Le format des paquets s'étend pour porter les règles d'action et la description. L'extension pour
-  le marqueur et les droits `bot` vient de la spec 01.
+- Le format des paquets s'étend, champ par champ : le marqueur chef d'équipe et les droits `bot`
+  (spec 01) ; les applications demandées, par type ; les règles d'action ; la description pour
+  l'écran ; les propositions de première tâche (déjà portées par le paquet de l'instance avec la
+  spec 03) ; un identifiant et une version de fiche.
 - La description dit : le nom, l'avatar, ce que fait le collègue en trois lignes, les applications
   dont il a besoin (Grist, Docs, messagerie…), ce qu'il lit sans demander, ce qu'il ne fait qu'après
   validation, et trois propositions de première tâche (reprises par la spec 03).
 - Une fiche désigne une application par son type dans le catalogue des applications (par exemple
   « Grist »), pas par une adresse ni par une variable du déploiement.
-- Une fiche ne peut que resserrer les règles d'action par défaut, jamais autoriser une écriture sans
-  validation. Une fiche qui tente de les élargir est refusée au chargement du catalogue.
+- Une fiche ne peut que resserrer les règles d'action de l'instance (la liste de ce qui demande
+  toujours une validation, et « Vigilance renforcée » si elle est activée), jamais autoriser une
+  écriture sans validation. Une fiche qui tente de les élargir est refusée au chargement du
+  catalogue.
 
 ### 2. L'écran Catalogue
 
@@ -70,6 +78,9 @@ Non-objectifs :
 - **Installer** crée le collègue IA, ou l'équipe avec les droits `bot` du chef d'équipe, à partir de
   la fiche. Le collègue reçoit un identifiant créé à l'installation ; l'identifiant et la version de
   la fiche sont gardés comme son origine. Ses droits portent une marque propre au catalogue.
+- L'installation accorde aussi les droits d'application que la fiche demande, ce que le paquet de
+  l'instance ne fait pas. C'est acceptable parce que l'installation est un geste de l'administrateur,
+  sur un écran qui lui montre chaque application et chaque outil accordé avant qu'il confirme.
 - Si une application manque, la fiche s'installe sans les outils correspondants, et l'écran dit
   lesquels manquent et renvoie vers Administration > Applications. Une application absente n'est donc
   pas une erreur, contrairement à une variable absente du paquet de l'instance.
@@ -86,9 +97,12 @@ Non-objectifs :
 
 ### 4. La mise à jour
 
-- À l'installation, la version livrée de la fiche est gardée à part, pour chaque fiche installée.
+- À l'installation, la version livrée de la fiche est gardée à part, en base, pour chaque fiche
+  installée (une table de plus, donc une migration).
 - Un collègue se découpe en parties, comparées une à une : nom, avatar, modèle, chaque compétence,
-  chaque outil, chaque règle d'action, chaque membre de l'équipe, et les consignes.
+  chaque outil, chaque règle d'action, chaque membre de l'équipe, et les consignes. Si une nouvelle
+  version retire un spécialiste de l'équipe, le droit `bot` est retiré et le spécialiste installé
+  reste, sans équipe, jusqu'à ce que l'administrateur le supprime.
 - Les consignes ont deux couches : celles de la fiche, et celles que l'administrateur ajoute. Une
   mise à jour remplace la couche de la fiche et garde l'autre. Si l'administrateur a modifié la
   couche de la fiche elle-même, c'est un conflit.
@@ -103,14 +117,15 @@ Non-objectifs :
 
 | Fiche | Rôle | Applications | État |
 |---|---|---|---|
-| Chef d'équipe | Reçoit la demande, consulte les spécialistes, synthétise | aucune | montrable après la spec 01 |
+| Équipe des subventions | Un chef d'équipe et « Suivi des subventions », avec le droit `bot` entre eux | Grist | montrable après la spec 01 et la spec 05 §1 |
 | Suivi des subventions | Lit et met à jour un tableau de suivi | Grist | montrable après la spec 05 §1 |
 | Veille | Suit des sources publiques et résume | recherche web ([#41](https://github.com/wevalue-consulting/escouade/issues/41)) | montrable après #41 |
 | Rédaction administrative | Rédige courriers, notes et comptes rendus au bon format | Docs | à venir : Docs en revue ([#64](https://github.com/wevalue-consulting/escouade/pull/64)) |
 | Courrier entrant | Trie, résume, propose une réponse, n'envoie jamais seul | messagerie | à venir : messagerie ([#5](https://github.com/wevalue-consulting/escouade/issues/5)) |
 
-Une fiche « à venir » n'apparaît pas dans le catalogue livré tant que son application ne marche pas
-sur l'instance WeValue.
+Une fiche « à venir » n'apparaît pas dans le catalogue livré tant que son application ne fonctionne pas
+sur une instance réelle : l'instance WeValue, ou celle d'une administration pilote pour une
+application que l'instance WeValue n'a pas (Docs, qui demande ProConnect, spec 05).
 
 ## Autres voies écartées
 
@@ -140,12 +155,13 @@ sur l'instance WeValue.
 | Une fiche élargit les règles d'action. | Refus au chargement ; l'écran d'installation affiche les règles de la fiche. |
 | Le redémarrage efface ou modifie un collègue installé depuis le catalogue. | Ni `packageId` ni marque du paquet ; test de non-régression sur la synchronisation du paquet. |
 | Une installation empêche le serveur de démarrer. | Identifiant créé à l'installation ; test avec un paquet et une fiche qui décrivent le même rôle. |
-| Une fiche promet une application qui ne marche pas. | Colonne « État » ; une fiche n'entre dans le catalogue livré qu'après essai sur l'instance WeValue. |
+| Une fiche promet une application qui ne fonctionne pas. | Colonne « État » ; une fiche n'entre dans le catalogue livré qu'après essai sur une instance réelle. |
+| L'installation accorde un droit d'application qu'un administrateur n'a pas vu. | L'écran montre chaque application et chaque outil avant la confirmation. |
 
 ## Questions ouvertes
 
 1. Qui écrit les fiches ? Proposition : WeValue pour le catalogue livré. Dans l'ordre : la fiche est
-   écrite, ses cas d'évaluation en sont tirés (spec 06), elle est essayée sur l'instance WeValue, et
+   écrite, ses cas d'évaluation en sont tirés (spec 06), elle est essayée sur une instance réelle, et
    elle entre au catalogue livré quand ses cas passent.
 2. Des fiches par métier (RH, marchés, juridique) dès le pilote, ou par application ? Proposition : par
    application pour le pilote, parce que ce sont celles qu'on sait montrer ; des fiches par métier
@@ -158,7 +174,13 @@ sur l'instance WeValue.
 - Un redémarrage, avec synchronisation du paquet de l'instance, ne modifie aucun collègue installé
   depuis le catalogue et démarre même si une fiche installée décrit le même rôle qu'un collègue du
   paquet, test à l'appui.
-- Une fiche dont une application manque s'installe sans ses outils, et l'écran dit lesquels manquent.
+- Une fiche dont une application manque s'installe sans ses outils, et l'écran dit lesquels manquent,
+  test à l'appui.
+- L'écran d'une fiche montre sa description (nom, avatar, trois lignes, applications, lectures sans
+  demande, écritures après validation, trois propositions) et, avant l'installation, chaque droit
+  accordé, démonstration enregistrée.
+- Le catalogue livré contient l'équipe des subventions, « Suivi des subventions » et « Veille », et
+  les fiches « à venir » n'y sont pas.
 - Une fiche qui élargit les règles d'action est refusée au chargement, test à l'appui.
 - Une mise à jour montre le différentiel, reporte les changements sans conflit, garde les consignes
   ajoutées et les autres modifications locales, et fait trancher les conflits, test à l'appui.
@@ -166,11 +188,11 @@ sur l'instance WeValue.
 
 ## Découpage en issues
 
-Prérequis : l'issue « Format du paquet » de la spec 01.
+Toutes dans le dépôt `escouade`.
 
-1. Format des fiches (règles d'action, description, applications par type), dossier `catalogue/` et
-   premières fiches montrables (pilote administration).
-2. Écran Catalogue et installation, identifiant créé à l'installation, marque propre au catalogue
-   (pilote administration).
-3. Mise à jour avec différentiel, consignes en deux couches et écran de conflit (pilote
-   administration).
+1. Format des fiches (applications par type, règles d'action, description), dossier `catalogue/` et
+   premières fiches montrables (pilote administration). Prérequis : spec 01, issue 1.
+2. Écran Catalogue et installation, identifiant créé à l'installation, droits d'application montrés
+   puis accordés, marque propre au catalogue (pilote administration). Prérequis : issue 1.
+3. Mise à jour avec différentiel, version livrée gardée en base, consignes en deux couches et écran
+   de conflit (pilote administration, migration). Prérequis : issue 2.
