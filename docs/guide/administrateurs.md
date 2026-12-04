@@ -216,3 +216,17 @@ est plus strict. Le registre inscrit chaque lecture et chaque écriture avec les
 **Disponible.** `docker compose up -d agent-computer` démarre l'ordinateur partagé (navigateur,
 fichiers, terminal) ; dans `.env`, `AGENT_COMPUTER_URL=http://localhost:4100` et `COMPUTER_TOKEN`. En
 production, un ordinateur par personne passe par le superviseur (`COMPUTER_SUPERVISOR_URL`).
+
+**Image tout-en-un.** Son ordinateur sert tous les collègues IA de toutes les personnes. Dès qu'un
+fournisseur d'identité est configuré, chaque collègue IA d'une personne range ses fichiers dans son
+propre dossier (`/workspace/computers/<personne>~<collègue>/`) : un collègue IA ne liste ni ne lit
+les fichiers d'un autre avec ses outils de fichiers. Seule une personne seule sur son poste
+(`OPENBOT_SINGLE_USER=true` sans fournisseur) garde un dossier unique. `COMPUTER_SEPARATE_WORKSPACES`
+posé à `on` ou `off` l'emporte.
+
+Ce n'est pas une frontière de sécurité : une commande lancée dans le terminal peut lire les autres
+dossiers. Pour séparer vraiment les personnes, donnez-leur un ordinateur chacune (superviseur).
+
+Une instance déjà utilisée en équipe avec cette image garde ses anciens fichiers à la racine de
+`/workspace`, que les collègues IA ne voient plus une fois les dossiers séparés. Déplacez-les dans le
+bon dossier, ou posez `COMPUTER_SEPARATE_WORKSPACES=off` le temps de le faire.

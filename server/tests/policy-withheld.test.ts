@@ -52,6 +52,9 @@ describe("les règles qui refusent une intention sans condition", () => {
       "true",
       'contains(intent, "run")',
       'intent == "run_command" == false',
+      // Jamais vraie : rien ne doit être retiré à tort. Tue le mutant qui oublierait le séparateur.
+      'intent == "run_command" && intent == "read"',
+      'intent == "run_command" ? true : false',
       "",
     ])
       expect([rule, intentsRefusedBy(rule)]).toEqual([rule, []]);

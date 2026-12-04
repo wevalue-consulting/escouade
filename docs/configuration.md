@@ -332,7 +332,7 @@ base reste la référence. Désactivé tant qu'aucun endpoint n'est défini.
 | `SUPERVISOR_TOKEN` | Jeton exigé par le superviseur. |
 | `COMPUTER_RUNTIME` | `runsc` pour exécuter les postes sous gVisor. |
 | `COMPUTER_SANDBOX` | `on` active le bac à sable de Chromium lorsque l'hôte le permet. |
-| `COMPUTER_SEPARATE_WORKSPACES` | `on` donne à chaque collègue IA son dossier sur un poste partagé. Les commandes peuvent toutefois lire les autres dossiers : pour séparer les personnes, utiliser un poste par personne. |
+| `COMPUTER_SEPARATE_WORKSPACES` | `on` donne à chaque collègue IA son dossier sur un poste partagé. Les commandes peuvent toutefois lire les autres dossiers : pour séparer les personnes, utiliser un poste par personne. Dans l'image tout-en-un, absente ou vide, elle vaut `on` dès qu'un fournisseur d'identité est configuré, et `off` pour une personne seule (`OPENBOT_SINGLE_USER=true` sans fournisseur). |
 | `COMPUTER_MAX_BROWSERS` | Nombre de navigateurs ouverts simultanément. `8` par défaut. |
 | `COMPUTER_BROWSER_IDLE_MS` | Durée de conservation d'un navigateur inutilisé. 30 minutes par défaut. |
 | `COMPUTER_MEMORY_HIGH_PERCENT` | Seuil de mémoire à partir duquel les navigateurs inutilisés sont fermés. `85` par défaut, `0` désactive. |
