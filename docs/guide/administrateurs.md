@@ -171,6 +171,38 @@ validation.
 
 **À venir** : Docs, par le même chemin.
 
+## Brancher Microsoft 365 et Notion
+
+**Disponible en test.** Chaque personne connecte son propre compte ; le collègue IA ne voit que sa
+boîte, son agenda, ses fichiers ou ses pages Notion, avec ses droits.
+
+Pour Microsoft 365, vous posez trois choses :
+
+1. Une inscription d'application dans Entra, locataire unique, avec l'URI de redirection
+   `<OPENBOT_PUBLIC_URL>/api/plugins/oauth/callback` (plateforme Web) et cinq permissions déléguées
+   Microsoft Graph : `offline_access`, `Mail.Read`, `Mail.ReadWrite`, `Calendars.ReadWrite`,
+   `Files.Read.All`. Jamais `Mail.Send`. Dans un annuaire réglé par défaut, cliquez **Accorder un
+   consentement d'administrateur** : la politique de Microsoft interdit aux utilisateurs de consentir
+   eux-mêmes aux courriels, à l'agenda et aux fichiers.
+2. `MICROSOFT_365_TENANT_ID` dans `.env` : l'identifiant de l'annuaire ou un domaine vérifié.
+3. L'identifiant d'application et le secret dans **Administration → Applications → Microsoft 365**.
+   Notez la date d'expiration du secret.
+
+Le pas à pas, le détail des permissions et les flux sortants sont dans
+[la configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne).
+
+Pour Notion, rien à poser : Escouade s'enregistre lui-même auprès du serveur MCP de Notion.
+
+L'ajout par adresse est refusé sur `graph.microsoft.com` et `mcp.notion.com` : ces deux connecteurs ne
+passent que par le compte de chaque personne, jamais par un jeton saisi pour tout le monde.
+
+Ce que le connecteur Microsoft 365 fait : chercher, lire et résumer les courriels, préparer des
+brouillons, lire l'agenda, proposer des créneaux, créer une invitation, chercher et lire les fichiers.
+Il n'envoie aucun courriel : l'outil n'existe pas. Une invitation est soumise à la personne à chaque
+fois, quelles que soient ses règles ou celles de l'équipe ; seul « laisser l'action à la personne »
+est plus strict. Le registre inscrit chaque lecture et chaque écriture avec les identifiants touchés
+(message, événement, fichier, destinataires), jamais leur contenu.
+
 ## Ordinateur des collègues IA
 
 **Disponible.** `docker compose up -d agent-computer` démarre l'ordinateur partagé (navigateur,

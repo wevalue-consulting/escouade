@@ -96,11 +96,35 @@ carte de validation.
 **À venir.** Lire, rédiger et compléter des documents dans Docs, avec validation avant toute
 modification.
 
-## Messagerie
+## Microsoft 365 : courriels, agenda, fichiers
 
-**À venir.** Le collègue IA pourra chercher, lire, résumer et préparer des brouillons dans votre
-messagerie professionnelle. Il ne pourra jamais envoyer un message sans votre validation, ni écrire à
-une adresse extérieure à votre organisation.
+**Disponible en test**, si votre administration l'a branché. La première fois qu'un collègue IA en a
+besoin, une carte vous propose de connecter votre compte Microsoft : vous vous connectez chez
+Microsoft, avec votre compte. Le collègue IA ne voit ensuite que votre boîte, votre agenda et vos
+fichiers, avec vos droits.
+
+- **Courriels** : il cherche, lit, résume et prépare des brouillons, rangés dans vos Brouillons
+  Outlook. **Il n'envoie jamais un courriel** : c'est vous qui relisez et envoyez depuis Outlook.
+- **Agenda** : il lit votre agenda et propose des créneaux libres, pour vous et vos collègues. Pour
+  créer une invitation, il s'arrête **à chaque fois** sur une carte : l'invitation part chez les
+  invités dès qu'elle est créée. Seuls **Autoriser une fois** et **Refuser** sont proposés.
+- **Fichiers** : il cherche et lit les fichiers OneDrive et SharePoint que vous pouvez déjà ouvrir.
+  Pour l'instant, seuls les fichiers texte (texte, CSV, Markdown, JSON) sont lus, pas Word, Excel ou
+  PowerPoint.
+
+Exemple : « Résume les messages de la direction reçus cette semaine et propose-moi un créneau mardi
+avec Claire. »
+
+## Notion
+
+**Disponible en test.** Comme pour Microsoft 365, vous connectez votre propre espace Notion et
+choisissez, sur l'écran de Notion, les pages que le collègue IA peut ouvrir.
+
+## Messagerie IMAP
+
+**À venir.** Pour les messageries qui ne sont pas Microsoft 365 : chercher, lire, résumer et préparer
+des brouillons. Jamais d'envoi sans votre validation, ni d'écriture à une adresse extérieure à votre
+organisation.
 
 ## Langue
 

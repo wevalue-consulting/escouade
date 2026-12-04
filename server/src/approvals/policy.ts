@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/client";
 import { z } from "zod";
+import { alwaysAsks } from "./always-ask";
 import type {
   ActionKind,
   ActionKindPolicy,
@@ -1002,6 +1003,12 @@ export async function decideAction(input: {
       reason: "A rule hands this kind of action to the person.",
       ...kindOf,
     };
+  /*
+   * Une action qui demande à chaque fois (l'invitation Microsoft 365) : après ce qui est plus strict,
+   * avant tout ce qui pourrait l'autoriser. Voir `always-ask.ts`.
+   */
+  const always = alwaysAsks(candidate);
+  if (always) return always;
   const review =
     (input.autoReview && reviewable(candidate)) ||
     matched?.rule.behaviour === "pre_approved"

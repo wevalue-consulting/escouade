@@ -64,8 +64,21 @@ export type CatalogueAuth =
       kind: "user-oauth";
       authorizationUrl: string;
       tokenUrl: string;
-      /** Where a disconnect is sent, so revocation happens at the vendor and not just here. */
-      revokeUrl: string;
+      /**
+       * Where a disconnect is sent, so revocation happens at the vendor and not just here.
+       *
+       * Absent pour un fournisseur qui n'a pas de point de révocation OAuth : Microsoft Entra n'en
+       * publie aucun. La déconnexion y retire le jeton du coffre du déploiement ; la personne retire
+       * son consentement dans son compte Microsoft (« Mes applications »).
+       */
+      revokeUrl?: string;
+      /**
+       * Les adresses portent le segment `{directory}`, remplacé à l'usage par l'annuaire que
+       * l'exploitant a nommé (voir {@link oauthEndpointsFor}). Microsoft Entra : une inscription
+       * « locataire unique » refuse `/common` (AADSTS50194), il faut l'adresse de l'annuaire.
+       * Seul ce segment varie : l'hôte reste épinglé ici.
+       */
+      directory?: "microsoft-entra";
       /**
        * What to ask a person to consent to. Narrow on purpose: a scope granted by everybody who
        * connects and used by nothing is a permission nobody remembers agreeing to. Empty for a
@@ -167,8 +180,88 @@ export type CatalogueEntry = {
    * monitor deletion nobody listed would otherwise classify as a read.
    */
   readTools?: readonly string[];
+  /**
+   * Les outils qui demandent la validation de la personne à chaque appel, quelles que soient les
+   * règles : aucun « Toujours autoriser », aucune autorisation pour la conversation, aucune règle
+   * d'équipe ne les laisse passer. Seule une règle plus stricte (laisser à la personne) l'emporte.
+   *
+   * Pour une action qui part chez d'autres dès qu'elle existe : une invitation Outlook est envoyée
+   * aux invités au moment où l'événement est créé. Lu par `approvals/always-ask.ts`.
+   */
+  alwaysAsk?: readonly string[];
+  /**
+   * L'appel part toujours sur le compte de la personne qui demande, jamais sur celui d'une autre.
+   *
+   * Sans ce drapeau, un Bot d'équipe publié à qui un administrateur a donné un connecteur personnel
+   * passe par le compte de son propriétaire quand un collègue lui parle (`credentialActorFor` dans
+   * `team-bots/team-bots.ts`). Pour une boîte aux lettres ou un espace Notion, ce serait lire le
+   * compte d'une personne au profit d'une autre : le Bot d'équipe prend alors le compte de celle qui
+   * demande, avec son accord, et `callTool` refuse tout appel qui nommerait le compte d'un autre.
+   */
+  askerAccountOnly?: true;
   docsUrl: string;
 };
+
+/** Le segment des adresses OAuth qu'un fournisseur par annuaire remplace par l'annuaire nommé. */
+export const DIRECTORY_SEGMENT = "{directory}";
+
+/** Un identifiant d'annuaire Entra : un GUID. */
+const DIRECTORY_GUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Un domaine vérifié de l'annuaire (`ministere.gouv.fr`). Au moins un point, ce qui écarte `common`,
+ * `organizations` et `consumers` : ces trois-là ne nomment aucun annuaire.
+ */
+const DIRECTORY_DOMAIN =
+  /^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
+
+/**
+ * L'annuaire Microsoft Entra du connecteur Microsoft 365, ou null s'il n'est pas nommé.
+ *
+ * `MICROSOFT_365_TENANT_ID` d'abord ; à défaut `MICROSOFT_OAUTH_TENANT_ID`, celui de la connexion
+ * Microsoft, quand il nomme un annuaire. Lu à chaque usage, jamais mis en cache. Une valeur qui n'est
+ * ni un GUID ni un domaine est refusée : elle finirait dans l'adresse où partent le code et le secret.
+ */
+export function microsoftDirectory(
+  environment: Record<string, string | undefined> = process.env,
+): string | null {
+  for (const name of ["MICROSOFT_365_TENANT_ID", "MICROSOFT_OAUTH_TENANT_ID"]) {
+    const value = environment[name]?.trim();
+    if (!value) continue;
+    if (DIRECTORY_GUID.test(value) || DIRECTORY_DOMAIN.test(value)) {
+      return value.toLowerCase();
+    }
+    // Une valeur posée mais inutilisable n'est pas remplacée par la suivante : l'exploitant a
+    // nommé un annuaire, et en prendre un autre en silence connecterait les gens ailleurs.
+    if (name === "MICROSOFT_365_TENANT_ID") return null;
+  }
+  return null;
+}
+
+/**
+ * Les adresses OAuth d'une entrée `user-oauth`, prêtes à l'emploi, ou null quand elles ne le sont pas.
+ *
+ * Le seul endroit qui les lit : la page de consentement, l'échange du code et le renouvellement du
+ * jeton passent tous par ici. Pour un fournisseur par annuaire, seul le segment `{directory}` change,
+ * par une valeur déjà validée, si bien que l'hôte reste celui de l'entrée. Sans annuaire nommé, null :
+ * le connecteur refuse plutôt que d'appeler `/common`.
+ */
+export function oauthEndpointsFor(
+  auth: Extract<CatalogueAuth, { kind: "user-oauth" }>,
+  environment: Record<string, string | undefined> = process.env,
+): { authorizationUrl: string; tokenUrl: string } | null {
+  if (auth.directory === undefined) {
+    return { authorizationUrl: auth.authorizationUrl, tokenUrl: auth.tokenUrl };
+  }
+  const directory = microsoftDirectory(environment);
+  if (directory === null) return null;
+  const segment = encodeURIComponent(directory);
+  return {
+    authorizationUrl: auth.authorizationUrl.replace(DIRECTORY_SEGMENT, segment),
+    tokenUrl: auth.tokenUrl.replace(DIRECTORY_SEGMENT, segment),
+  };
+}
 
 /** The research role a granted `serverId/toolName` ref plays, or null when it plays none. */
 export function researchRoleFor(ref: string): ResearchRole | null {
@@ -484,7 +577,66 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
       "notion-calendar-list-calendar-resources",
       "notion-calendar-list-contacts",
     ]),
+    // Escouade : l'espace Notion de la personne qui demande, jamais celui d'un autre.
+    askerAccountOnly: true,
     docsUrl: "https://developers.notion.com/guides/mcp/build-mcp-client",
+  },
+  /*
+   * Microsoft 365 (Outlook, agenda, OneDrive, SharePoint) par Microsoft Graph, avec les droits
+   * délégués de la personne qui demande : chacune connecte son compte et consent pour elle-même, et
+   * l'appel ne voit que ce que son compte voit. Pas de permission d'application.
+   *
+   * Servi dans le processus (`microsoft-graph.ts`), comme Drive : le jeton d'accès ne quitte pas le
+   * serveur pour un autre service MCP, ce que la spécification MCP interdit d'ailleurs (« The MCP
+   * server MUST NOT pass through the token it received »).
+   *
+   * Les permissions sont les plus étroites que les pages Microsoft Graph citent pour chaque appel
+   * (lues le 03/12/2026). Jamais `Mail.Send` : aucun outil n'envoie de courriel, et Graph refuserait
+   * un envoi même si le code en contenait un.
+   */
+  {
+    key: "microsoft-365",
+    title: "Microsoft 365",
+    vendor: "Microsoft",
+    summary:
+      "Courriels, agenda et fichiers (Outlook, OneDrive, SharePoint) de la personne qui demande. Aucun envoi de courriel.",
+    personalSummary:
+      "Vos courriels, votre agenda et vos fichiers (Outlook, OneDrive, SharePoint). Aucun envoi de courriel.",
+    host: "https://graph.microsoft.com",
+    path: "/v1.0",
+    transport: "microsoft-graph",
+    auth: {
+      kind: "user-oauth",
+      authorizationUrl: `https://login.microsoftonline.com/${DIRECTORY_SEGMENT}/oauth2/v2.0/authorize`,
+      tokenUrl: `https://login.microsoftonline.com/${DIRECTORY_SEGMENT}/oauth2/v2.0/token`,
+      directory: "microsoft-entra",
+      scopes: Object.freeze([
+        // Le jeton de rafraîchissement : sans lui, la personne se reconnecte toutes les heures.
+        "offline_access",
+        // `GET /me/messages/{id}` ne cite que Mail.ReadBasic et Mail.Read.
+        "Mail.Read",
+        // Chercher, lister, créer un brouillon : `POST /me/messages` ne cite que Mail.ReadWrite.
+        // Mail.ReadWrite « does not include permission to send mail ».
+        "Mail.ReadWrite",
+        // Agenda, disponibilités (`getSchedule`) et invitation (`POST /me/events`).
+        "Calendars.ReadWrite",
+        // Les fichiers OneDrive et SharePoint auxquels la personne a déjà accès, et leur recherche.
+        "Files.Read.All",
+      ]),
+    },
+    writeTools: Object.freeze(["create_draft", "create_event"]),
+    readTools: Object.freeze([
+      "list_recent_mail",
+      "search_mail",
+      "read_mail",
+      "list_events",
+      "find_free_slots",
+      "search_files",
+      "read_file",
+    ]),
+    alwaysAsk: Object.freeze(["create_event"]),
+    askerAccountOnly: true,
+    docsUrl: "https://learn.microsoft.com/en-us/graph/permissions-reference",
   },
   {
     key: "routines",
@@ -887,6 +1039,22 @@ export function parseMcpAllowedHosts(value: string | undefined): Set<string> {
   );
 }
 
+/**
+ * Escouade : le connecteur réservé au compte de chaque personne dont c'est l'hôte, ou null.
+ *
+ * Microsoft 365 et Notion ne passent que par le compte de la personne qui demande
+ * (`askerAccountOnly`). Un serveur ajouté par URL sur leur hôte partirait avec le jeton que
+ * l'administrateur a saisi, le même pour tout le monde : une intégration partagée, ou des droits
+ * d'application sur toutes les boîtes. C'est exactement ce que ces deux connecteurs excluent.
+ */
+function askerAccountOnlyEntryAt(host: string): CatalogueEntry | null {
+  for (const entry of CATALOGUE) {
+    if (!entry.askerAccountOnly || entry.host === null) continue;
+    if (new URL(entry.host).hostname.toLowerCase() === host) return entry;
+  }
+  return null;
+}
+
 export function customUrlRefusal(
   raw: string,
   allowedHosts: ReadonlySet<string> = parseMcpAllowedHosts(
@@ -950,6 +1118,13 @@ export function customUrlRefusal(
   // the dot that the single-label test keys on, so the fully qualified form of every name this
   // function refuses walks straight through it.
   const host = url.hostname.toLowerCase().replace(/\.+$/, "");
+
+  // Escouade : ni Microsoft Graph ni Notion par une adresse saisie, même listée dans
+  // `MCP_ALLOWED_HOSTS` (voir `askerAccountOnlyEntryAt`).
+  const personal = askerAccountOnlyEntryAt(host);
+  if (personal) {
+    return `That address is ${personal.title}'s, which only works with each person's own account. Add ${personal.title} from the apps list instead.`;
+  }
 
   // Un hôte interne autorisé par l'exploitant : les règles d'hôte ci-dessous ne s'appliquent pas,
   // sauf l'adresse des identifiants du cloud, qu'aucune liste n'ouvre.

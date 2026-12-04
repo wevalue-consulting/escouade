@@ -184,6 +184,31 @@ export function callMethods(context: StoreContext) {
         throw new PluginRefusedError(closed, null);
       }
 
+      // Escouade : un connecteur réservé au compte de la personne qui demande ne part jamais sur
+      // celui d'un autre, quel que soit le chemin qui l'a nommé (`askerAccountOnly`, catalogue.ts).
+      if (
+        entry?.askerAccountOnly &&
+        input.credentialActorId !== undefined &&
+        input.credentialActorId !== input.actorId
+      ) {
+        const reason = `${row.title} only works with your own account, so nothing was done.`;
+        await recordAuditEvent(auditStore, {
+          eventType: "mcp.call_rejected",
+          targetType: "mcp_tool",
+          targetId: input.ref,
+          ...(input.initiator ? { initiator: input.initiator } : {}),
+          payload: {
+            actor: auditActor,
+            bot: input.botId,
+            server: serverId,
+            tool: toolName,
+            refusal: "another_persons_account",
+            reason,
+          },
+        });
+        throw new PluginRefusedError(reason, null);
+      }
+
       const advertised = await database
         .select({
           name: mcpTools.name,
@@ -789,13 +814,20 @@ export function callMethods(context: StoreContext) {
            *
            * Capped, because the failure branch is not a promise about length.
            */
-          payload: result.isError
-            ? {
-                ...decided,
-                failure:
-                  result.text.slice(0, 400) || "the tool reported an error",
-              }
-            : decided,
+          payload: {
+            ...decided,
+            ...(result.isError
+              ? {
+                  failure:
+                    result.text.slice(0, 400) || "the tool reported an error",
+                }
+              : {}),
+            /*
+             * Ce que l'appel a touché, par identifiants seulement (messages, événement, fichiers,
+             * destinataires), quand le transport le dit. Le contenu, lui, ne vient jamais ici.
+             */
+            ...(result.identifiers ? { identifiers: result.identifiers } : {}),
+          },
         });
         const answer = { text: result.text, isError: result.isError };
         await approval?.complete(answer);

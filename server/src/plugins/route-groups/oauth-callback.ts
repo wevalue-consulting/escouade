@@ -1,6 +1,10 @@
+import { deleteCookie, getCookie } from "hono/cookie";
 import { reasonWithoutStatement } from "../../db/query-failure";
-import { catalogueEntry } from "../catalogue";
+import { catalogueEntry, oauthEndpointsFor } from "../catalogue";
 import {
+  bindingCookieName,
+  bindingCookiePath,
+  bindingMatches,
   connectedAccountsUrlFor,
   readConnectState,
   redeemAuthorizationCode,
@@ -21,6 +25,9 @@ export function mountOAuthCallbackRoute({
    * server, and whose connection this is comes from the sealed state rather than from whatever
    * session the browser happens to be carrying — which is what stops a callback delivered to the
    * wrong browser from attaching one person's Google account to another person's row.
+   *
+   * Escouade : l'état seul ne suffisait pas. Il dit qui a commencé, pas quel navigateur termine ; le
+   * cookie de lien (`ConnectState.binding`) le dit, et il est exigé plus bas.
    *
    * Having no session is what makes the access check below necessary. Every other route asks the
    * question by being behind a guard; this one has to ask it out loud.
@@ -71,6 +78,33 @@ export function mountOAuthCallbackRoute({
       if (!code || !state) return context.redirect(failed);
 
       /*
+       * Escouade : le navigateur qui revient est-il celui qui a commencé ?
+       *
+       * L'état dit qui a COMMENCÉ le parcours ; seul le cookie posé par `/connect` dit que c'est ce
+       * navigateur qui le TERMINE. Sans ce contrôle, Alice copiait le lien de consentement qu'on lui
+       * donnait, l'envoyait à Bruno, et si Bruno cliquait (sans écran à valider, son consentement
+       * étant déjà donné), son compte était rangé sous le nom d'Alice. Vérifié avant de racheter le
+       * code : un retour refusé n'a jamais rien tenu du fournisseur.
+       *
+       * Le cookie est effacé à chaque sortie, réussie ou non : il ne sert qu'une fois. Sa valeur n'est
+       * jamais journalisée. Exigé aussi en mode mono-utilisateur (`OPENBOT_SINGLE_USER`) : il n'y a
+       * là qu'une identité, celle de quiconque atteint le serveur, et un lien ouvert par une autre
+       * personne du réseau y rangerait son compte.
+       */
+      const cookieName = bindingCookieName(state.serverId);
+      const cookiePath = bindingCookiePath(connect.publicUrl);
+      const presented = getCookie(context, cookieName);
+      deleteCookie(context, cookieName, {
+        path: cookiePath,
+        secure: connect.publicUrl.startsWith("https:"),
+        httpOnly: true,
+        sameSite: "Lax",
+      });
+      if (!bindingMatches(presented, state.binding)) {
+        return context.redirect(failed);
+      }
+
+      /*
        * Is the person in the state still somebody here?
        *
        * Asked here, before the code is redeemed and before anything is written, because a state is
@@ -93,8 +127,12 @@ export function mountOAuthCallbackRoute({
       const client = await store.oauthClientFor(state.serverId);
       if (!client) return context.redirect(failed);
 
+      // L'annuaire a pu disparaître de la configuration depuis le début du parcours.
+      const endpoints = oauthEndpointsFor(entry.auth);
+      if (!endpoints) return context.redirect(failed);
+
       const grant = await redeemAuthorizationCode({
-        tokenUrl: entry.auth.tokenUrl,
+        tokenUrl: endpoints.tokenUrl,
         clientId: client.clientId,
         clientSecret: client.clientSecret,
         code,

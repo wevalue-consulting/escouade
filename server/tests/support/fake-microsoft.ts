@@ -1,0 +1,414 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Un faux Microsoft pour les tests du connecteur Microsoft 365 : Graph, le point de jetons d'Entra
+ * et l'hôte de téléchargement de SharePoint, chacun sur son port local.
+ *
+ * Chaque boîte appartient à une personne. Un jeton d'accès n'ouvre que la boîte de la personne à
+ * qui il a été délivré ; un jeton inconnu reçoit un 401, comme chez Graph. Le point de jetons fait
+ * tourner les jetons de rafraîchissement : l'ancien est refusé dès qu'il a servi, ce qui prouve que
+ * le déploiement garde le nouveau.
+ *
+ * Tout ce qui arrive est enregistré, pour vérifier ce qui n'a PAS été appelé : aucun envoi, aucun
+ * jeton chez l'hôte de téléchargement.
+ */
+
+export type FakeMessage = {
+  id: string;
+  subject: string;
+  from: string;
+  to: string[];
+  body: string;
+  receivedDateTime: string;
+  folderId: string;
+  attachments?: { name: string; contentType: string; size: number }[];
+};
+
+export type FakeEvent = {
+  id: string;
+  subject: string;
+  start: string;
+  end: string;
+  showAs?: string;
+  attendees?: string[];
+};
+
+export type FakeFile = {
+  driveId: string;
+  itemId: string;
+  name: string;
+  mimeType: string | null;
+  content: string;
+};
+
+export type FakeMailbox = {
+  messages: FakeMessage[];
+  events: FakeEvent[];
+  files: FakeFile[];
+};
+
+export type GraphRequest = {
+  method: string;
+  path: string;
+  query: Record<string, string>;
+  owner: string | null;
+  token: string | null;
+  prefer: string | null;
+  body: unknown;
+};
+
+/** Les chemins Graph qui envoient quelque chose. Aucun test ne doit en voir passer. */
+export const SENDING_PATHS =
+  /\/(send|sendMail|reply|replyAll|forward|accept|decline|tentativelyAccept|cancel)$/i;
+
+export function startFakeMicrosoft(input: {
+  mailboxes: Record<string, FakeMailbox>;
+  /** La disponibilité de collègues, par adresse : leurs créneaux occupés, en UTC. */
+  freeBusy?: Record<string, { start: string; end: string }[]>;
+}) {
+  const requests: GraphRequest[] = [];
+  const downloads: { path: string; authorization: string | null }[] = [];
+  const tokenRequests: URLSearchParams[] = [];
+  const drafts: { owner: string; body: unknown; id: string }[] = [];
+  /** L'hôte où le faux Graph renvoie un téléchargement : le sien, sauf quand un test en choisit un autre. */
+  let downloadRedirectHost = "127.0.0.1";
+  const createdEvents: { owner: string; body: unknown; id: string }[] = [];
+
+  /** Jetons d'accès vivants : jeton → personne. */
+  const accessTokens = new Map<string, string>();
+  /** Jetons de rafraîchissement vivants : jeton → personne. */
+  const refreshTokens = new Map<string, string>();
+  let minted = 0;
+
+  const issueAccessToken = (owner: string) => {
+    minted += 1;
+    const token = `access-${owner}-${minted}`;
+    accessTokens.set(token, owner);
+    return token;
+  };
+  const issueRefreshToken = (owner: string) => {
+    minted += 1;
+    const token = `refresh-${owner}-${minted}`;
+    refreshTokens.set(token, owner);
+    return token;
+  };
+
+  const json = (
+    status: number,
+    body: unknown,
+    headers: Record<string, string> = {},
+  ) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json", ...headers },
+    });
+  const notFound = () =>
+    json(404, {
+      error: {
+        code: "ErrorItemNotFound",
+        message: "The specified object was not found in the store.",
+      },
+    });
+
+  const download = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch(request) {
+      const url = new URL(request.url);
+      downloads.push({
+        path: url.pathname,
+        authorization: request.headers.get("authorization"),
+      });
+      const [, , driveId, itemId] = url.pathname.split("/");
+      for (const mailbox of Object.values(input.mailboxes)) {
+        const file = mailbox.files.find(
+          (f) => f.driveId === driveId && f.itemId === itemId,
+        );
+        if (file) return new Response(file.content, { status: 200 });
+      }
+      return new Response("gone", { status: 404 });
+    },
+  });
+
+  const recipient = (address: string) => ({
+    emailAddress: { address, name: address },
+  });
+  const asMessage = (message: FakeMessage, full: boolean) => ({
+    id: message.id,
+    subject: message.subject,
+    from: recipient(message.from),
+    receivedDateTime: message.receivedDateTime,
+    hasAttachments: (message.attachments ?? []).length > 0,
+    bodyPreview: message.body.slice(0, 40),
+    webLink: `https://outlook.example.test/mail/${message.id}`,
+    parentFolderId: message.folderId,
+    ...(full
+      ? {
+          toRecipients: message.to.map(recipient),
+          ccRecipients: [],
+          body: { contentType: "text", content: message.body },
+        }
+      : {}),
+  });
+  const asEvent = (event: FakeEvent) => ({
+    id: event.id,
+    subject: event.subject,
+    start: { dateTime: event.start, timeZone: "UTC" },
+    end: { dateTime: event.end, timeZone: "UTC" },
+    showAs: event.showAs ?? "busy",
+    isCancelled: false,
+    attendees: (event.attendees ?? []).map(recipient),
+    webLink: `https://outlook.example.test/calendar/${event.id}`,
+  });
+  const at = (value: string) =>
+    new Date(/Z$/.test(value) ? value : `${value}Z`).getTime();
+
+  const graph = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(request) {
+      const url = new URL(request.url);
+      const path = url.pathname.replace(/^\/v1\.0/, "");
+      const header = request.headers.get("authorization");
+      const token = header?.match(/^Bearer (.+)$/)?.[1] ?? null;
+      const owner = token ? (accessTokens.get(token) ?? null) : null;
+      const raw = request.method === "POST" ? await request.text() : "";
+      let body: unknown = null;
+      try {
+        body = raw ? JSON.parse(raw) : null;
+      } catch {
+        body = raw;
+      }
+      requests.push({
+        method: request.method,
+        path,
+        query: Object.fromEntries(url.searchParams),
+        owner,
+        token,
+        prefer: request.headers.get("prefer"),
+        body,
+      });
+
+      if (!owner) {
+        return json(401, {
+          error: {
+            code: "InvalidAuthenticationToken",
+            message: "Access token is empty or invalid.",
+          },
+        });
+      }
+      const mailbox = input.mailboxes[owner];
+      if (!mailbox) return notFound();
+
+      if (
+        request.method === "GET" &&
+        path === "/me/mailFolders/inbox/messages"
+      ) {
+        return json(200, {
+          value: mailbox.messages.map((m) => asMessage(m, false)),
+        });
+      }
+      if (request.method === "GET" && path === "/me/messages") {
+        const phrase = (url.searchParams.get("$search") ?? "")
+          .replace(/^"|"$/g, "")
+          .toLowerCase();
+        return json(200, {
+          value: mailbox.messages
+            .filter((m) =>
+              `${m.subject} ${m.body} ${m.from}`.toLowerCase().includes(phrase),
+            )
+            .map((m) => asMessage(m, false)),
+        });
+      }
+      let match = path.match(/^\/me\/messages\/([^/]+)$/);
+      if (request.method === "GET" && match) {
+        const message = mailbox.messages.find(
+          (m) => m.id === decodeURIComponent(match?.[1] ?? ""),
+        );
+        return message ? json(200, asMessage(message, true)) : notFound();
+      }
+      match = path.match(/^\/me\/messages\/([^/]+)\/attachments$/);
+      if (request.method === "GET" && match) {
+        const message = mailbox.messages.find(
+          (m) => m.id === decodeURIComponent(match?.[1] ?? ""),
+        );
+        return message
+          ? json(200, { value: message.attachments ?? [] })
+          : notFound();
+      }
+      if (request.method === "POST" && path === "/me/messages") {
+        const id = `draft-${owner}-${drafts.length + 1}`;
+        drafts.push({ owner, body, id });
+        const sent = body as { toRecipients?: unknown };
+        return json(201, {
+          id,
+          webLink: `https://outlook.example.test/mail/${id}`,
+          toRecipients: sent.toRecipients ?? [],
+        });
+      }
+      match = path.match(/^\/me\/messages\/([^/]+)\/createReply$/);
+      if (request.method === "POST" && match) {
+        const original = mailbox.messages.find(
+          (m) => m.id === decodeURIComponent(match?.[1] ?? ""),
+        );
+        if (!original) return notFound();
+        const id = `draft-${owner}-${drafts.length + 1}`;
+        drafts.push({ owner, body, id });
+        return json(201, {
+          id,
+          webLink: `https://outlook.example.test/mail/${id}`,
+          toRecipients: [recipient(original.from)],
+        });
+      }
+      if (request.method === "GET" && path === "/me/calendarView") {
+        const from = at(url.searchParams.get("startDateTime") ?? "");
+        const to = at(url.searchParams.get("endDateTime") ?? "");
+        return json(200, {
+          value: mailbox.events
+            .filter((event) => at(event.start) < to && at(event.end) > from)
+            .map(asEvent),
+        });
+      }
+      if (request.method === "POST" && path === "/me/calendar/getSchedule") {
+        const asked = body as { schedules: string[] };
+        return json(200, {
+          value: asked.schedules.map((address) => {
+            const busy = input.freeBusy?.[address];
+            if (!busy) {
+              return {
+                scheduleId: address,
+                error: {
+                  message: "Not found",
+                  responseCode: "ErrorMailRecipientNotFound",
+                },
+              };
+            }
+            return {
+              scheduleId: address,
+              scheduleItems: busy.map((item) => ({
+                status: "busy",
+                start: {
+                  dateTime: item.start.replace(/Z$/, ""),
+                  timeZone: "UTC",
+                },
+                end: { dateTime: item.end.replace(/Z$/, ""), timeZone: "UTC" },
+              })),
+            };
+          }),
+        });
+      }
+      if (request.method === "POST" && path === "/me/events") {
+        const id = `event-${owner}-${createdEvents.length + 1}`;
+        createdEvents.push({ owner, body, id });
+        return json(201, {
+          id,
+          webLink: `https://outlook.example.test/calendar/${id}`,
+        });
+      }
+      if (request.method === "POST" && path === "/search/query") {
+        const asked = body as {
+          requests: { query: { queryString: string } }[];
+        };
+        const phrase = asked.requests[0]?.query.queryString.toLowerCase() ?? "";
+        const hits = mailbox.files
+          .filter((f) =>
+            `${f.name} ${f.content}`.toLowerCase().includes(phrase),
+          )
+          .map((f) => ({
+            resource: {
+              id: f.itemId,
+              name: f.name,
+              webUrl: `https://sharepoint.example.test/${f.itemId}`,
+              lastModifiedDateTime: "2026-11-30T10:00:00Z",
+              file: f.mimeType ? { mimeType: f.mimeType } : undefined,
+              parentReference: { driveId: f.driveId },
+            },
+          }));
+        return json(200, { value: [{ hitsContainers: [{ hits }] }] });
+      }
+      match = path.match(/^\/drives\/([^/]+)\/items\/([^/]+)(\/content)?$/);
+      if (request.method === "GET" && match) {
+        const file = mailbox.files.find(
+          (f) =>
+            f.driveId === decodeURIComponent(match?.[1] ?? "") &&
+            f.itemId === decodeURIComponent(match?.[2] ?? ""),
+        );
+        if (!file) return notFound();
+        if (match[3]) {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location: `http://${downloadRedirectHost}:${download.port}/download/${file.driveId}/${file.itemId}`,
+            },
+          });
+        }
+        return json(200, {
+          id: file.itemId,
+          name: file.name,
+          webUrl: `https://sharepoint.example.test/${file.itemId}`,
+          ...(file.mimeType
+            ? { file: { mimeType: file.mimeType } }
+            : { folder: {} }),
+        });
+      }
+      return json(404, {
+        error: {
+          code: "notFound",
+          message: `No route ${request.method} ${path}`,
+        },
+      });
+    },
+  });
+
+  const entra = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(request) {
+      const form = new URLSearchParams(await request.text());
+      tokenRequests.push(form);
+      if (form.get("grant_type") !== "refresh_token") {
+        return json(400, { error: "unsupported_grant_type" });
+      }
+      const presented = form.get("refresh_token") ?? "";
+      const owner = refreshTokens.get(presented);
+      if (!owner)
+        return json(400, { error: "invalid_grant", error_codes: [70000] });
+      // Rotation : le jeton présenté ne servira plus.
+      refreshTokens.delete(presented);
+      return json(200, {
+        token_type: "Bearer",
+        expires_in: 3600,
+        access_token: issueAccessToken(owner),
+        refresh_token: issueRefreshToken(owner),
+      });
+    },
+  });
+
+  return {
+    graphUrl: `http://127.0.0.1:${graph.port}/v1.0`,
+    tokenUrl: `http://127.0.0.1:${entra.port}/token`,
+    downloadHost: `127.0.0.1:${download.port}`,
+    requests,
+    downloads,
+    tokenRequests,
+    drafts,
+    createdEvents,
+    issueAccessToken,
+    issueRefreshToken,
+    /**
+     * Renvoie les téléchargements vers un autre nom d'hôte, qui mène au même serveur de
+     * téléchargement : `localhost` au lieu de `127.0.0.1`. Ce que le serveur refuse se voit alors à
+     * `downloads`, qui ne grandit pas.
+     */
+    redirectDownloadsTo(hostname: string) {
+      downloadRedirectHost = hostname;
+    },
+    /** Les requêtes qui auraient envoyé quelque chose, s'il y en a eu. */
+    sendingRequests: () => requests.filter((r) => SENDING_PATHS.test(r.path)),
+    stop() {
+      graph.stop(true);
+      entra.stop(true);
+      download.stop(true);
+    },
+  };
+}

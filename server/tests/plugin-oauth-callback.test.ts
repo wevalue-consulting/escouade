@@ -3,6 +3,7 @@ import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { AppVariables } from "../src/auth/guards";
 import {
+  bindingCookieName,
   challengeFor,
   redeemAuthorizationCode,
   sealConnectState,
@@ -60,6 +61,8 @@ function app(input: {
    * that nothing above it was ever going to catch.
    */
   oauthClientFor?: () => Promise<{ clientId: string; clientSecret: string }>;
+  /** L'adresse publique du déploiement ; un préfixe de chemin y est possible. */
+  publicUrl?: string;
 }) {
   const store = {
     brokerProvider: "composio" as const,
@@ -84,7 +87,7 @@ function app(input: {
     signedIn(),
     async () => true,
     {
-      publicUrl: "https://openbot.example",
+      publicUrl: input.publicUrl ?? "https://openbot.example",
       appUrl: "https://app.example",
       encryptionKey: KEY,
       personHasAccess: input.personHasAccess ?? (async () => true),
@@ -113,6 +116,14 @@ async function withWillingVendor<T>(
   }
 }
 
+/**
+ * Le cookie que `/connect` aurait posé dans ce navigateur, pour un état scellé avec `binding: "b-1"`.
+ * Sans lui, le retour refuse (voir « a consent finished in another browser »).
+ */
+function bound(binding = "b-1", serverId = "notion"): RequestInit {
+  return { headers: { cookie: `${bindingCookieName(serverId)}=${binding}` } };
+}
+
 function callbackUrl(state: string): string {
   return `${CALLBACK}?code=code-1&state=${encodeURIComponent(state)}`;
 }
@@ -132,8 +143,12 @@ describe("a consent that came back the way it left", () => {
     const authorization = new URL(authorizationUrl);
     const state = authorization.searchParams.get("state") ?? "";
 
+    // Le même navigateur revient, avec le cookie que `/connect` a posé.
+    const cookie = (started.headers.get("set-cookie") ?? "").split(";")[0];
     const asked = await withWillingVendor(async (asked) => {
-      const response = await hono.request(callbackUrl(state));
+      const response = await hono.request(callbackUrl(state), {
+        headers: { cookie },
+      });
       expect(response.headers.get("location")).toBe(
         "https://app.example/connections/notion",
       );
@@ -163,6 +178,111 @@ describe("a consent that came back the way it left", () => {
   });
 });
 
+/*
+ * Escouade : un parcours de consentement ne se termine que dans le navigateur qui l'a commencé.
+ *
+ * LE TROU QUE CELA FERME. L'état scellé dit qui a commencé, pas quel navigateur termine. Alice
+ * demandait un lien de consentement pour elle-même, l'envoyait à Bruno, et si Bruno cliquait — sans
+ * écran à valider, son consentement étant déjà donné — son compte Microsoft était rangé sous le nom
+ * d'Alice. Ses collègues IA lisaient alors la boîte de Bruno. `/connect` pose désormais un cookie
+ * dont la valeur est aussi scellée dans l'état, et le retour exige les deux avant même de racheter le
+ * code.
+ */
+describe("a consent finished in another browser", () => {
+  async function aliceStarts(hono: Hono) {
+    const started = await hono.request(
+      "http://t/api/plugins/servers/notion/connect",
+      { method: "POST" },
+    );
+    const { authorizationUrl } = (await started.json()) as {
+      authorizationUrl: string;
+    };
+    return {
+      state: new URL(authorizationUrl).searchParams.get("state") ?? "",
+      setCookie: started.headers.get("set-cookie") ?? "",
+    };
+  }
+
+  test("connect lie le parcours à ce navigateur par un cookie étroit", async () => {
+    const { setCookie } = await aliceStarts(app({ recorded: [] }));
+    const [pair, ...attributes] = setCookie
+      .split(";")
+      .map((part) => part.trim());
+    expect(pair).toMatch(/^openbot_connect_notion=[A-Za-z0-9_-]{43}$/);
+    expect(attributes).toEqual(
+      expect.arrayContaining([
+        "Max-Age=600",
+        "Path=/api/plugins/oauth/callback",
+        "HttpOnly",
+        "Secure",
+        "SameSite=Lax",
+      ]),
+    );
+  });
+
+  test("sous une adresse publique avec un préfixe, le cookie suit le chemin du retour", async () => {
+    const { setCookie } = await aliceStarts(
+      app({ recorded: [], publicUrl: "https://openbot.example/escouade/" }),
+    );
+    expect(setCookie).toContain("Path=/escouade/api/plugins/oauth/callback");
+  });
+
+  for (const [why, init] of [
+    ["sans le cookie (le lien ouvert par quelqu'un d'autre)", undefined],
+    ["avec un autre cookie", bound("une-autre-valeur")],
+    ["avec le cookie d'une autre application", bound("b-1", "google-drive")],
+  ] as const) {
+    test(`${why} : rien n'est enregistré, et le fournisseur n'est même pas appelé`, async () => {
+      const recorded: Recorded[] = [];
+      const hono = app({ recorded });
+      const state = await sealConnectState(
+        {
+          userId: "alice",
+          serverId: "notion",
+          verifier: "v-1",
+          binding: "b-1",
+        },
+        KEY,
+      );
+      const requests = await withWillingVendor(async (requests) => {
+        const response = await hono.request(callbackUrl(state), init);
+        expect(response.headers.get("location")).toBe(FAILED);
+        return requests;
+      });
+      expect(recorded).toEqual([]);
+      expect(requests).toEqual([]);
+    });
+  }
+
+  test("le parcours d'Alice, terminé par un navigateur qui n'a pas son cookie, est refusé", async () => {
+    const recorded: Recorded[] = [];
+    const hono = app({ recorded });
+    const { state } = await aliceStarts(hono);
+    const requests = await withWillingVendor(async (requests) => {
+      const response = await hono.request(callbackUrl(state));
+      expect(response.headers.get("location")).toBe(FAILED);
+      return requests;
+    });
+    expect(recorded).toEqual([]);
+    expect(requests).toEqual([]);
+  });
+
+  test("le cookie est effacé au retour, réussi ou non : il ne sert qu'une fois", async () => {
+    const hono = app({ recorded: [] });
+    const { state, setCookie } = await aliceStarts(hono);
+    const cookie = setCookie.split(";")[0];
+    for (const init of [{ headers: { cookie } }, undefined]) {
+      const cleared = await withWillingVendor(async () => {
+        const response = await hono.request(callbackUrl(state), init);
+        return response.headers.get("set-cookie") ?? "";
+      });
+      expect(cleared).toContain("openbot_connect_notion=;");
+      expect(cleared).toContain("Max-Age=0");
+      expect(cleared).toContain("Path=/api/plugins/oauth/callback");
+    }
+  });
+});
+
 describe("a consent that outlived the person's access", () => {
   /*
    * THE HOLE THIS CLOSES. Removing somebody deny-lists their address, deletes their sessions and
@@ -183,12 +303,17 @@ describe("a consent that outlived the person's access", () => {
       },
     });
     const state = await sealConnectState(
-      { userId: "removed-user", serverId: "notion", verifier: "v-1" },
+      {
+        userId: "removed-user",
+        serverId: "notion",
+        verifier: "v-1",
+        binding: "b-1",
+      },
       KEY,
     );
 
     const requests = await withWillingVendor(async (requests) => {
-      const response = await hono.request(callbackUrl(state));
+      const response = await hono.request(callbackUrl(state), bound());
       expect(response.headers.get("location")).toBe(FAILED);
       return requests;
     });
@@ -204,12 +329,17 @@ describe("a consent that outlived the person's access", () => {
     const recorded: Recorded[] = [];
     const hono = app({ recorded, personHasAccess: async () => false });
     const state = await sealConnectState(
-      { userId: "never-existed", serverId: "notion", verifier: "v-1" },
+      {
+        userId: "never-existed",
+        serverId: "notion",
+        verifier: "v-1",
+        binding: "b-1",
+      },
       KEY,
     );
 
     await withWillingVendor(async () => {
-      const response = await hono.request(callbackUrl(state));
+      const response = await hono.request(callbackUrl(state), bound());
       expect(response.headers.get("location")).toBe(FAILED);
     });
     expect(recorded).toEqual([]);
@@ -221,14 +351,14 @@ describe("a consent this deployment did not start", () => {
     const recorded: Recorded[] = [];
     const hono = app({ recorded });
     const sealed = await sealConnectState(
-      { userId: "user-1", serverId: "notion", verifier: "v-1" },
+      { userId: "user-1", serverId: "notion", verifier: "v-1", binding: "b-1" },
       KEY,
     );
     const at = Math.floor(sealed.length / 2);
     const tampered = `${sealed.slice(0, at)}${sealed[at] === "A" ? "B" : "A"}${sealed.slice(at + 1)}`;
 
     await withWillingVendor(async () => {
-      const response = await hono.request(callbackUrl(tampered));
+      const response = await hono.request(callbackUrl(tampered), bound());
       expect(response.headers.get("location")).toBe(FAILED);
     });
     expect(recorded).toEqual([]);
@@ -240,13 +370,13 @@ describe("a consent this deployment did not start", () => {
     // Sealed as if the flow had started half an hour ago: the expiry rides inside the state, so this
     // is the same value the browser would still be holding.
     const stale = await sealConnectState(
-      { userId: "user-1", serverId: "notion", verifier: "v-1" },
+      { userId: "user-1", serverId: "notion", verifier: "v-1", binding: "b-1" },
       KEY,
       Date.now() - 30 * 60_000,
     );
 
     await withWillingVendor(async () => {
-      const response = await hono.request(callbackUrl(stale));
+      const response = await hono.request(callbackUrl(stale), bound());
       expect(response.headers.get("location")).toBe(FAILED);
     });
     expect(recorded).toEqual([]);
@@ -264,7 +394,7 @@ describe("a consent this deployment did not start", () => {
 describe("a vendor that could not be reached for the redemption", () => {
   async function sealed(): Promise<string> {
     return await sealConnectState(
-      { userId: "user-1", serverId: "notion", verifier: "v-1" },
+      { userId: "user-1", serverId: "notion", verifier: "v-1", binding: "b-1" },
       KEY,
     );
   }
@@ -308,7 +438,7 @@ describe("a vendor that could not be reached for the redemption", () => {
         );
       },
       async () => {
-        const response = await hono.request(callbackUrl(state));
+        const response = await hono.request(callbackUrl(state), bound());
         // Both halves of the promise the handler makes, and the status is the half that was broken:
         // a throw out of the redemption left Hono answering 500 with no Location at all.
         expect(response.status).toBe(302);
@@ -329,7 +459,7 @@ describe("a vendor that could not be reached for the redemption", () => {
         throw new DOMException("The operation timed out.", "TimeoutError");
       },
       async () => {
-        const response = await hono.request(callbackUrl(state));
+        const response = await hono.request(callbackUrl(state), bound());
         expect(response.status).toBe(302);
         expect(response.headers.get("location")).toBe(FAILED);
       },
@@ -368,7 +498,7 @@ describe("a vendor that could not be reached for the redemption", () => {
           throw new TypeError("Unable to connect.");
         },
         async () => {
-          const response = await hono.request(callbackUrl(state));
+          const response = await hono.request(callbackUrl(state), bound());
           expect(response.status).toBe(302);
           expect(response.headers.get("location")).toBe(FAILED);
         },
@@ -406,7 +536,7 @@ describe("a grant the vault would not take", () => {
       },
     });
     const state = await sealConnectState(
-      { userId: "user-1", serverId: "notion", verifier: "v-1" },
+      { userId: "user-1", serverId: "notion", verifier: "v-1", binding: "b-1" },
       KEY,
     );
     const said: string[] = [];
@@ -417,7 +547,7 @@ describe("a grant the vault would not take", () => {
 
     try {
       await withWillingVendor(async () => {
-        const response = await hono.request(callbackUrl(state));
+        const response = await hono.request(callbackUrl(state), bound());
         expect(response.status).toBe(302);
         expect(response.headers.get("location")).toBe(FAILED);
       });
@@ -500,7 +630,7 @@ describe("a callback whose own checks failed", () => {
       },
     });
     const state = await sealConnectState(
-      { userId: "user-1", serverId: "notion", verifier: "v-1" },
+      { userId: "user-1", serverId: "notion", verifier: "v-1", binding: "b-1" },
       KEY,
     );
     const said: string[] = [];
@@ -511,7 +641,7 @@ describe("a callback whose own checks failed", () => {
 
     try {
       await withWillingVendor(async (asked) => {
-        const response = await hono.request(callbackUrl(state));
+        const response = await hono.request(callbackUrl(state), bound());
         expect(response.status).toBe(302);
         expect(response.headers.get("location")).toBe(FAILED);
         // Refused before the code was redeemed, exactly as a deny-listed person is: a check that
@@ -539,7 +669,7 @@ describe("a callback whose own checks failed", () => {
       },
     });
     const state = await sealConnectState(
-      { userId: "user-1", serverId: "notion", verifier: "v-1" },
+      { userId: "user-1", serverId: "notion", verifier: "v-1", binding: "b-1" },
       KEY,
     );
     const realError = console.error;
@@ -547,7 +677,7 @@ describe("a callback whose own checks failed", () => {
 
     try {
       await withWillingVendor(async () => {
-        const response = await hono.request(callbackUrl(state));
+        const response = await hono.request(callbackUrl(state), bound());
         expect(response.status).toBe(302);
         expect(response.headers.get("location")).toBe(FAILED);
       });

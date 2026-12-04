@@ -1,0 +1,535 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { catalogueEntry } from "../src/plugins/catalogue";
+import {
+  callTool,
+  downloadHostAllowed,
+  freeSlots,
+  graphIdSegment,
+  listTools,
+} from "../src/plugins/microsoft-graph";
+import { startFakeMicrosoft } from "./support/fake-microsoft";
+
+/**
+ * Le serveur d'outils Microsoft 365, contre un faux Graph.
+ *
+ * Deux boîtes, celle d'Alice et celle de Bruno. Chaque appel part avec un jeton d'accès ; le faux
+ * Graph n'ouvre que la boîte de la personne à qui ce jeton a été délivré. Ce que ces tests tiennent :
+ * la lecture, le brouillon, l'invitation, les fichiers, et surtout ce qui n'arrive jamais : aucun
+ * envoi, aucun chemin hors de ceux écrits dans le module, aucun jeton chez l'hôte de téléchargement.
+ */
+
+const fake = startFakeMicrosoft({
+  mailboxes: {
+    alice: {
+      messages: [
+        {
+          id: "AAMkAlice-1=",
+          subject: "Budget 2027 du programme",
+          from: "directrice@example.test",
+          to: ["alice@example.test"],
+          body: "Le budget est validé sous réserve du comité du 12.",
+          receivedDateTime: "2026-12-01T09:00:00Z",
+          folderId: "inbox-alice",
+          attachments: [
+            {
+              name: "budget.xlsx",
+              contentType: "application/vnd.ms-excel",
+              size: 2048,
+            },
+          ],
+        },
+        {
+          id: "AAMkAlice-2=",
+          subject: "Déjeuner",
+          from: "collegue@example.test",
+          to: ["alice@example.test"],
+          body: "Jeudi ?",
+          receivedDateTime: "2026-12-02T09:00:00Z",
+          folderId: "inbox-alice",
+        },
+      ],
+      events: [
+        {
+          id: "event-alice-1",
+          subject: "Comité",
+          start: "2026-12-07T09:00:00",
+          end: "2026-12-07T10:00:00",
+        },
+        {
+          id: "event-alice-free",
+          subject: "Bloc libre",
+          start: "2026-12-07T10:00:00",
+          end: "2026-12-07T11:00:00",
+          showAs: "free",
+        },
+      ],
+      files: [
+        {
+          driveId: "b!driveAlice",
+          itemId: "01ITEMNOTES",
+          name: "notes-comite.md",
+          mimeType: "text/markdown",
+          content: "# Comité\nDécision : budget validé.",
+        },
+        {
+          driveId: "b!driveAlice",
+          itemId: "01ITEMDECK",
+          name: "presentation.pptx",
+          mimeType:
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          content: "PK\u0003\u0004",
+        },
+      ],
+    },
+    bruno: {
+      messages: [
+        {
+          id: "AAMkBruno-1=",
+          subject: "Budget confidentiel de Bruno",
+          from: "rh@example.test",
+          to: ["bruno@example.test"],
+          body: "Ne pas diffuser.",
+          receivedDateTime: "2026-12-01T09:00:00Z",
+          folderId: "inbox-bruno",
+        },
+      ],
+      events: [],
+      files: [],
+    },
+  },
+  freeBusy: {
+    "collegue@example.test": [
+      { start: "2026-12-07T11:00:00Z", end: "2026-12-07T12:00:00Z" },
+    ],
+  },
+});
+
+const alice = { url: fake.graphUrl, token: fake.issueAccessToken("alice") };
+const bruno = { url: fake.graphUrl, token: fake.issueAccessToken("bruno") };
+
+afterAll(() => {
+  // Sur toute la suite : rien n'a jamais demandé d'envoyer quoi que ce soit.
+  expect(fake.sendingRequests()).toEqual([]);
+  fake.stop();
+});
+
+describe("ce que le connecteur propose", () => {
+  test("exactement ces outils, et aucun qui envoie, réponde, transfère ou supprime", async () => {
+    const names = (await listTools({ url: fake.graphUrl })).map(
+      (tool) => tool.name,
+    );
+    expect(names.sort()).toEqual(
+      [
+        "create_draft",
+        "create_event",
+        "find_free_slots",
+        "list_events",
+        "list_recent_mail",
+        "read_file",
+        "read_mail",
+        "search_files",
+        "search_mail",
+      ].sort(),
+    );
+    for (const name of names) {
+      expect(name).not.toMatch(
+        /send|reply|forward|respond|accept|decline|delete|move|share|update/i,
+      );
+    }
+  });
+
+  test("le catalogue déclare chaque outil en lecture ou en écriture, et rien d'autre", async () => {
+    const entry = catalogueEntry("microsoft-365");
+    expect(entry).not.toBeNull();
+    const names = (await listTools({ url: fake.graphUrl })).map(
+      (tool) => tool.name,
+    );
+    const declared = [
+      ...(entry?.readTools ?? []),
+      ...(entry?.writeTools ?? []),
+    ].sort();
+    expect(declared).toEqual([...names].sort());
+    expect(entry?.writeTools).toEqual(["create_draft", "create_event"]);
+  });
+
+  test("le connecteur ne demande pas le droit d'envoyer", () => {
+    const entry = catalogueEntry("microsoft-365");
+    if (entry?.auth.kind !== "user-oauth") throw new Error("not user-oauth");
+    expect(entry.auth.scopes).not.toContain("Mail.Send");
+    expect(
+      entry.auth.scopes.some((scope) =>
+        /send|\.default|Directory|Sites\./i.test(scope),
+      ),
+    ).toBe(false);
+  });
+
+  test("le code n'écrit aucun chemin Graph qui envoie", () => {
+    const source = readFileSync(
+      join(import.meta.dir, "../src/plugins/microsoft-graph.ts"),
+      "utf8",
+    );
+    // Les chemins sont des littéraux du module ; aucun ne doit nommer un envoi.
+    const paths = [
+      ...source.matchAll(/["`](\/(?:me|drives|search)[^"`]*)["`]/g),
+    ].map((m) => m[1]);
+    expect(paths.length).toBeGreaterThan(5);
+    for (const path of paths) {
+      expect(path).not.toMatch(
+        /\/(send|sendMail|reply|replyAll|forward|accept|decline|cancel)\b/,
+      );
+    }
+  });
+});
+
+describe("lire", () => {
+  test("la boîte de réception de la personne, et seulement la sienne", async () => {
+    const result = await callTool(alice, "list_recent_mail", {});
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("Budget 2027 du programme");
+    expect(result.text).toContain("id: AAMkAlice-1=");
+    expect(result.text).not.toContain("Bruno");
+    expect(result.identifiers).toEqual({
+      messageIds: ["AAMkAlice-1=", "AAMkAlice-2="],
+    });
+  });
+
+  test("une recherche passe à Graph entre guillemets, et ne voit que la boîte du jeton", async () => {
+    const asAlice = await callTool(alice, "search_mail", { query: 'budget"' });
+    expect(asAlice.text).toContain("Budget 2027 du programme");
+    expect(asAlice.text).not.toContain("confidentiel");
+    expect(fake.requests.at(-1)?.query.$search).toBe('"budget"');
+
+    const asBruno = await callTool(bruno, "search_mail", { query: "budget" });
+    expect(asBruno.text).toContain("Budget confidentiel de Bruno");
+    expect(asBruno.text).not.toContain("programme");
+  });
+
+  test("un message en texte, avec ses pièces jointes nommées et ses identifiants pour l'audit", async () => {
+    const result = await callTool(alice, "read_mail", {
+      messageId: "AAMkAlice-1=",
+    });
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("Le budget est validé");
+    expect(result.text).toContain("budget.xlsx");
+    const read = fake.requests.find(
+      (r) =>
+        r.path === "/me/messages/AAMkAlice-1%3D" ||
+        r.path === "/me/messages/AAMkAlice-1=",
+    );
+    expect(read?.prefer).toBe('outlook.body-content-type="text"');
+    // L'audit garde l'identifiant et le dossier, jamais le sujet ni le corps.
+    expect(result.identifiers).toEqual({
+      messageId: "AAMkAlice-1=",
+      folderId: "inbox-alice",
+    });
+    expect(JSON.stringify(result.identifiers)).not.toContain("budget");
+    // Le jeton n'apparaît jamais dans ce que le modèle lit.
+    expect(result.text).not.toContain(alice.token);
+  });
+
+  test("le message d'un autre n'est pas lisible avec son propre jeton", async () => {
+    const result = await callTool(alice, "read_mail", {
+      messageId: "AAMkBruno-1=",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("404");
+    expect(result.text).not.toContain("Ne pas diffuser");
+  });
+
+  test("un jeton que Graph ne connaît pas est refusé", async () => {
+    const result = await callTool(
+      { url: fake.graphUrl, token: "jeton-forge" },
+      "list_recent_mail",
+      {},
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("401");
+  });
+
+  test("sans jeton, aucun appel ne part", async () => {
+    const before = fake.requests.length;
+    const result = await callTool(
+      { url: fake.graphUrl },
+      "list_recent_mail",
+      {},
+    );
+    expect(result.isError).toBe(true);
+    expect(fake.requests.length).toBe(before);
+  });
+});
+
+describe("un identifiant venu du modèle", () => {
+  test("ne peut ni changer de segment ni remonter le chemin, et rien ne part", async () => {
+    const before = fake.requests.length;
+    for (const messageId of [
+      "../../sendMail",
+      "x/../../sendMail",
+      "..",
+      "%2e%2e",
+      "AAMk?x=1",
+      "AAMk#frag",
+      "",
+      42,
+    ]) {
+      const result = await callTool(alice, "read_mail", { messageId });
+      expect(result.isError).toBe(true);
+    }
+    for (const replyToMessageId of ["../send", "id/send"]) {
+      const result = await callTool(alice, "create_draft", {
+        body: "x",
+        replyToMessageId,
+      });
+      expect(result.isError).toBe(true);
+    }
+    expect(fake.requests.length).toBe(before);
+  });
+
+  test("les identifiants Graph réels passent, encodés", () => {
+    expect(graphIdSegment("AAMkAGI2T-_x=")).toBe("AAMkAGI2T-_x%3D");
+    expect(
+      graphIdSegment("b!-RIj2DuyvEyV1T4NlOaMHk8XkS_I8MdFlUCq1BlcjgmhRfAj3"),
+    ).toBe("b!-RIj2DuyvEyV1T4NlOaMHk8XkS_I8MdFlUCq1BlcjgmhRfAj3");
+    expect(graphIdSegment("a/b")).toBeNull();
+    expect(graphIdSegment("a.b")).toBeNull();
+  });
+});
+
+describe("préparer un brouillon", () => {
+  test("enregistre un nouveau message dans les brouillons, sans l'envoyer", async () => {
+    const result = await callTool(alice, "create_draft", {
+      to: ["directrice@example.test"],
+      cc: ["collegue@example.test"],
+      subject: "Re: Budget",
+      body: "Merci, je confirme pour le comité.",
+    });
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("has not been sent");
+    const draft = fake.drafts.at(-1);
+    expect(draft?.owner).toBe("alice");
+    expect(draft?.body).toEqual({
+      subject: "Re: Budget",
+      body: {
+        contentType: "Text",
+        content: "Merci, je confirme pour le comité.",
+      },
+      toRecipients: [{ emailAddress: { address: "directrice@example.test" } }],
+      ccRecipients: [{ emailAddress: { address: "collegue@example.test" } }],
+    });
+    expect(result.identifiers).toEqual({
+      draftId: draft?.id ?? "",
+      recipients: ["directrice@example.test", "collegue@example.test"],
+    });
+    expect(JSON.stringify(result.identifiers)).not.toContain("comité");
+  });
+
+  test("une réponse passe par createReply, jamais par reply", async () => {
+    const result = await callTool(alice, "create_draft", {
+      body: "Bien reçu.",
+      replyToMessageId: "AAMkAlice-1=",
+    });
+    expect(result.isError).toBe(false);
+    const call = fake.requests.at(-1);
+    expect(call?.method).toBe("POST");
+    expect(call?.path).toMatch(
+      /^\/me\/messages\/AAMkAlice-1(=|%3D)\/createReply$/,
+    );
+    expect(call?.body).toEqual({ comment: "Bien reçu." });
+    expect(result.identifiers?.recipients).toEqual(["directrice@example.test"]);
+  });
+
+  test("une adresse qui n'en est pas une est refusée avant Graph", async () => {
+    const before = fake.requests.length;
+    const result = await callTool(alice, "create_draft", {
+      to: ["pas une adresse"],
+      body: "x",
+    });
+    expect(result.isError).toBe(true);
+    expect(fake.requests.length).toBe(before);
+  });
+});
+
+describe("l'agenda", () => {
+  test("lit une fenêtre, en UTC", async () => {
+    const result = await callTool(alice, "list_events", {
+      start: "2026-12-07T00:00:00Z",
+      end: "2026-12-08T00:00:00Z",
+    });
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("Comité");
+    expect(fake.requests.at(-1)?.prefer).toBe('outlook.timezone="UTC"');
+    expect(result.identifiers).toEqual({
+      eventIds: ["event-alice-1", "event-alice-free"],
+    });
+  });
+
+  test("refuse une fenêtre à l'envers ou trop longue", async () => {
+    for (const span of [
+      { start: "2026-12-08T00:00:00Z", end: "2026-12-07T00:00:00Z" },
+      { start: "2026-01-01T00:00:00Z", end: "2026-06-01T00:00:00Z" },
+      { start: "demain", end: "après-demain" },
+    ]) {
+      expect((await callTool(alice, "list_events", span)).isError).toBe(true);
+    }
+  });
+
+  test("propose des créneaux où la personne et ses collègues sont libres", async () => {
+    const result = await callTool(alice, "find_free_slots", {
+      start: "2026-12-07T08:00:00Z",
+      end: "2026-12-07T13:00:00Z",
+      durationMinutes: 60,
+      attendees: ["collegue@example.test", "inconnu@example.test"],
+    });
+    expect(result.isError).toBe(false);
+    // 9-10 pris par Alice, 11-12 par la collègue ; « libre » ne bloque rien.
+    expect(result.text).toContain(
+      "2026-12-07T08:00:00.000Z → 2026-12-07T09:00:00.000Z",
+    );
+    expect(result.text).toContain(
+      "2026-12-07T10:00:00.000Z → 2026-12-07T11:00:00.000Z",
+    );
+    expect(result.text).toContain(
+      "2026-12-07T12:00:00.000Z → 2026-12-07T13:00:00.000Z",
+    );
+    expect(result.text).not.toContain("T09:00:00.000Z → 2026-12-07T10");
+    expect(result.text).not.toContain("T11:00:00.000Z → 2026-12-07T12");
+    expect(result.text).toContain(
+      "Free/busy unknown for: inconnu@example.test",
+    );
+    expect(result.identifiers).toEqual({
+      attendees: ["collegue@example.test", "inconnu@example.test"],
+    });
+  });
+
+  test("le calcul des créneaux ne propose rien qui chevauche un créneau occupé", () => {
+    const start = new Date("2026-12-07T08:00:00Z");
+    const end = new Date("2026-12-07T12:00:00Z");
+    const busy: [number, number][] = [
+      [Date.parse("2026-12-07T08:30:00Z"), Date.parse("2026-12-07T09:15:00Z")],
+    ];
+    const slots = freeSlots(start, end, 30 * 60_000, busy);
+    for (const [from, to] of slots) {
+      expect(busy.some(([b, e]) => b < to && e > from)).toBe(false);
+    }
+    expect(new Date(slots[0]?.[0] ?? 0).toISOString()).toBe(
+      "2026-12-07T08:00:00.000Z",
+    );
+    expect(new Date(slots[1]?.[0] ?? 0).toISOString()).toBe(
+      "2026-12-07T09:30:00.000Z",
+    );
+  });
+
+  test("crée une invitation dans le calendrier de la personne, en UTC", async () => {
+    const result = await callTool(alice, "create_event", {
+      subject: "Point budget",
+      start: "2026-12-08T10:00:00+01:00",
+      end: "2026-12-08T10:30:00+01:00",
+      attendees: ["directrice@example.test"],
+      body: "Ordre du jour : budget.",
+      teams: true,
+    });
+    expect(result.isError).toBe(false);
+    const created = fake.createdEvents.at(-1);
+    expect(created?.owner).toBe("alice");
+    expect(created?.body).toMatchObject({
+      subject: "Point budget",
+      start: { dateTime: "2026-12-08T09:00:00", timeZone: "UTC" },
+      end: { dateTime: "2026-12-08T09:30:00", timeZone: "UTC" },
+      attendees: [
+        {
+          emailAddress: { address: "directrice@example.test" },
+          type: "required",
+        },
+      ],
+      isOnlineMeeting: true,
+    });
+    expect(result.identifiers).toEqual({
+      eventId: created?.id ?? "",
+      attendees: ["directrice@example.test"],
+    });
+  });
+});
+
+describe("les fichiers", () => {
+  test("cherche ceux que la personne peut ouvrir, avec de quoi les lire", async () => {
+    const result = await callTool(alice, "search_files", { query: "comité" });
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("notes-comite.md");
+    expect(result.text).toContain("driveId: b!driveAlice");
+    expect(result.text).toContain("itemId: 01ITEMNOTES");
+    expect(result.identifiers).toEqual({ files: ["b!driveAlice/01ITEMNOTES"] });
+  });
+
+  test("lit un fichier texte, sans jamais envoyer le jeton à l'hôte de téléchargement", async () => {
+    const result = await callTool(alice, "read_file", {
+      driveId: "b!driveAlice",
+      itemId: "01ITEMNOTES",
+    });
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("Décision : budget validé.");
+    expect(fake.downloads.length).toBeGreaterThan(0);
+    for (const download of fake.downloads)
+      expect(download.authorization).toBeNull();
+    expect(result.identifiers).toEqual({ file: "b!driveAlice/01ITEMNOTES" });
+  });
+
+  test("ne suit pas un téléchargement renvoyé hors de SharePoint", async () => {
+    const before = fake.downloads.length;
+    fake.redirectDownloadsTo("localhost");
+    try {
+      const result = await callTool(alice, "read_file", {
+        driveId: "b!driveAlice",
+        itemId: "01ITEMNOTES",
+      });
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain("outside SharePoint");
+      expect(result.text).not.toContain("Décision : budget validé.");
+      expect(fake.downloads.length).toBe(before);
+      expect(result.identifiers).toEqual({ file: "b!driveAlice/01ITEMNOTES" });
+    } finally {
+      fake.redirectDownloadsTo("127.0.0.1");
+    }
+  });
+
+  test("la liste des hôtes de téléchargement : SharePoint, et rien qui lui ressemble", () => {
+    const graph = "https://graph.microsoft.com/v1.0";
+    for (const allowed of [
+      "https://contoso.sharepoint.com/sites/x/_layouts/15/download.aspx?tempauth=t",
+      "https://contoso-my.sharepoint.com/personal/a/_layouts/15/download.aspx",
+      "https://CONTOSO.SharePoint.com./x",
+      "https://graph.microsoft.com/v1.0/x",
+    ]) {
+      expect({
+        allowed,
+        ok: downloadHostAllowed(new URL(allowed), graph),
+      }).toEqual({ allowed, ok: true });
+    }
+    for (const refused of [
+      "https://sharepoint.com/x",
+      "https://evilsharepoint.com/x",
+      "https://contoso.sharepoint.com.evil.example/x",
+      "https://evil.example/contoso.sharepoint.com",
+      "https://169.254.169.254/latest/meta-data",
+      "https://graph.microsoft.com.evil.example/x",
+    ]) {
+      expect({
+        refused,
+        ok: downloadHostAllowed(new URL(refused), graph),
+      }).toEqual({ refused, ok: false });
+    }
+  });
+
+  test("décline un format qu'il ne sait pas lire en texte, avec son lien", async () => {
+    const before = fake.downloads.length;
+    const result = await callTool(alice, "read_file", {
+      driveId: "b!driveAlice",
+      itemId: "01ITEMDECK",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("presentation.pptx");
+    expect(fake.downloads.length).toBe(before);
+  });
+});

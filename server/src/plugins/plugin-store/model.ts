@@ -1293,6 +1293,8 @@ export type PluginStoreOptions = {
     isError: boolean;
     accountGone?: true;
     actionNotAllowed?: true;
+    /** Les identifiants touchés, gardés par l'audit ; voir `McpCallResult.identifiers`. */
+    identifiers?: Readonly<Record<string, string | readonly string[]>>;
   }>;
   /** Trading a refresh token for a short-lived access token. Defaults to a real HTTP exchange. */
   exchangeRefreshToken?: (input: {

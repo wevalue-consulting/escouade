@@ -752,8 +752,9 @@ export function appAccessMethods(context: StoreContext) {
           : undefined;
         const sharedUsable = teamAccount?.usable === true;
         const own = personalIn(connections, app);
+        // Escouade : jamais le compte du propriétaire pour un connecteur réservé à celui qui demande.
         const owners =
-          ownerConnections && !givenByOwner
+          ownerConnections && !givenByOwner && !app.entry?.askerAccountOnly
             ? personalIn(ownerConnections, app)
             : undefined;
         const personal = owners ?? own;
