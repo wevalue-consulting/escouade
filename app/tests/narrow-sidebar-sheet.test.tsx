@@ -133,7 +133,7 @@ function renderNarrowApp(start = "/channel/models") {
     bots: [],
     lastPingId: null,
   });
-  // OpenBot can run a browser here, so Teach a Bot is in the sidebar.
+  // OpenBot can run a browser here: Teach a Bot would be in the sidebar if a recording had somewhere to go.
   queryClient.setQueryDefaults(browserKeys.state, { refetchInterval: false });
   queryClient.setQueryData(browserKeys.state, {
     available: true,
@@ -205,7 +205,6 @@ test.each([
   ],
   ["Bots", "link", /^Bots/, "/bots"],
   ["Connections", "link", /^Connections/, "/connections"],
-  ["Teach a Bot", "link", /^Teach a Bot/, "/browser"],
   // A link drawn as a button: it still goes somewhere.
   ["New conversation", "button", /^New conversation$/, "/channel/new"],
 ] as const)(
@@ -218,6 +217,16 @@ test.each([
     expect(app.router.state.location.pathname).toBe(path);
   },
 );
+
+test("tant qu'un enregistrement n'a pas de destination, la barre latérale n'offre pas « Teach a Bot », même là où un navigateur peut tourner", async () => {
+  const app = renderNarrowApp();
+  const sheet = await app.openSheet();
+  await within(sheet).findByRole("link", { name: /^Bots/ });
+  expect(within(sheet).queryByRole("link", { name: /Teach a Bot/ })).toBeNull();
+  expect(
+    within(sheet).queryByRole("link", { name: /Former un collègue IA/ }),
+  ).toBeNull();
+});
 
 test("Settings in the account menu closes the sheet and opens Settings", async () => {
   const app = renderNarrowApp();
