@@ -28,7 +28,7 @@ import {
   agents,
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   users,
   workItems,
 } from "../src/db/schema";
@@ -65,8 +65,8 @@ afterEach(async () => {
   for (const channelId of createdChannelIds.splice(0)) {
     await database.delete(workItems).where(eq(workItems.key, channelId));
     await database
-      .delete(intelligenceChannelMappings)
-      .where(eq(intelligenceChannelMappings.channelId, channelId));
+      .delete(channelThreads)
+      .where(eq(channelThreads.channelId, channelId));
     await database.delete(channels).where(eq(channels.id, channelId));
   }
   for (const agentId of createdAgentIds.splice(0)) {
@@ -279,7 +279,7 @@ describe("who may rename a conversation", () => {
     await database
       .insert(channelMemberships)
       .values({ channelId, userId: member.id });
-    await database.insert(intelligenceChannelMappings).values({
+    await database.insert(channelThreads).values({
       userId: member.id,
       channelId,
       threadId: `thread-${randomUUID()}`,

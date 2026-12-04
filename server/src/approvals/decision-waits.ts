@@ -31,7 +31,7 @@ import {
 import { chaineDesProps } from "@openbot/shared/chaine";
 import { eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
-import { intelligenceChannelMappings } from "../db/schema/core";
+import { channelThreads } from "../db/schema/core";
 import { workItems } from "../db/schema/work";
 
 export const DECISION_KIND = "person.decision";
@@ -150,11 +150,11 @@ export function createDecisionWaits(database: Database) {
       if (input.calls.length === 0) return;
       const [conversation] = await database
         .select({
-          userId: intelligenceChannelMappings.userId,
-          channelId: intelligenceChannelMappings.channelId,
+          userId: channelThreads.userId,
+          channelId: channelThreads.channelId,
         })
-        .from(intelligenceChannelMappings)
-        .where(eq(intelligenceChannelMappings.threadId, input.threadId))
+        .from(channelThreads)
+        .where(eq(channelThreads.threadId, input.threadId))
         .limit(1);
       // A thread no conversation shows has nobody to tell and nowhere to send them.
       if (!conversation) return;

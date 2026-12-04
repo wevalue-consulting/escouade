@@ -195,7 +195,7 @@ import {
   channelAgents,
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   recorderConnections,
   users,
 } from "./db/schema";
@@ -698,8 +698,8 @@ const channelSourceForRun = async (run: RunAssertion) => {
   if (!run.threadId) return null;
   const sources = await database
     .select({ channelId: channels.id, botId: channelAgents.agentId })
-    .from(intelligenceChannelMappings)
-    .innerJoin(channels, eq(channels.id, intelligenceChannelMappings.channelId))
+    .from(channelThreads)
+    .innerJoin(channels, eq(channels.id, channelThreads.channelId))
     .innerJoin(
       channelMemberships,
       and(
@@ -710,8 +710,8 @@ const channelSourceForRun = async (run: RunAssertion) => {
     .innerJoin(channelAgents, eq(channelAgents.channelId, channels.id))
     .where(
       and(
-        eq(intelligenceChannelMappings.threadId, run.threadId),
-        eq(intelligenceChannelMappings.userId, run.actorId),
+        eq(channelThreads.threadId, run.threadId),
+        eq(channelThreads.userId, run.actorId),
         isNull(channels.deletedAt),
       ),
     );

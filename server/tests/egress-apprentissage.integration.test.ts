@@ -16,7 +16,7 @@ import {
   apprentissageReglages,
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   localThreads,
   users,
 } from "../src/db/schema";
@@ -140,7 +140,7 @@ beforeAll(async () => {
       .insert(channelMemberships)
       .values({ channelId: CANAL, userId: PERSONNE });
     await base
-      .insert(intelligenceChannelMappings)
+      .insert(channelThreads)
       .values({ userId: PERSONNE, channelId: CANAL, threadId: FIL });
     await base.insert(localThreads).values({
       id: FIL,

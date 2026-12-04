@@ -13,7 +13,7 @@ Dans le code et l'API, un collègue IA s'appelle un « Bot ».
 | Liste personnelle | `agent_preferences` | État masqué ou épinglé, propre à chaque personne. |
 | Publication à l'équipe | `team_bot_publications` | Collègue IA publié par son propriétaire à toute l'équipe ou à des personnes et groupes nommés. |
 | Conversation | `channels` | Membres de la conversation et collègue IA associé. |
-| Fil de conversation | `intelligence_channel_mappings` | Correspondance conversation ↔ fil (stocké dans PostgreSQL à partir du lot 2). |
+| Fil de conversation | `channel_threads` | Correspondance conversation ↔ fil (stocké dans PostgreSQL à partir du lot 2). |
 
 Les collègues IA fournis par le paquet de configuration sont publics et sans propriétaire. Ceux créés
 dans l'interface appartiennent à leur créateur.

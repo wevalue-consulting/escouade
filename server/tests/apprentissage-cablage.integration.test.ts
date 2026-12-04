@@ -36,7 +36,7 @@ import {
   apprentissageReglages,
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   localThreads,
   skills,
   users,
@@ -155,7 +155,7 @@ async function conversation(threadId: string, marque: string, misAJour: Date) {
     .values({ id: channelId, name: threadId, description: "" });
   await database.insert(channelMemberships).values({ channelId, userId: P });
   await database
-    .insert(intelligenceChannelMappings)
+    .insert(channelThreads)
     .values({ userId: P, channelId, threadId });
   await database.insert(localThreads).values({
     id: threadId,

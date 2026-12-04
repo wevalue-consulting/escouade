@@ -9,7 +9,7 @@ import {
   channelAgents,
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   mcpServers,
   pluginGrants,
   responsibilities,
@@ -71,19 +71,19 @@ const pluginStore = createPluginStore({
 const goalStore = createResponsibilityStore(database, {
   resolveTarget: async (ownerUserId, agentId, channelId) => {
     const [row] = await database
-      .select({ threadId: intelligenceChannelMappings.threadId })
-      .from(intelligenceChannelMappings)
+      .select({ threadId: channelThreads.threadId })
+      .from(channelThreads)
       .innerJoin(
         channelAgents,
         and(
-          eq(channelAgents.channelId, intelligenceChannelMappings.channelId),
+          eq(channelAgents.channelId, channelThreads.channelId),
           eq(channelAgents.agentId, agentId),
         ),
       )
       .where(
         and(
-          eq(intelligenceChannelMappings.userId, ownerUserId),
-          eq(intelligenceChannelMappings.channelId, channelId),
+          eq(channelThreads.userId, ownerUserId),
+          eq(channelThreads.channelId, channelId),
         ),
       );
     return row ? { threadId: row.threadId } : null;
@@ -107,8 +107,8 @@ async function clean() {
     .where(eq(responsibilities.ownerUserId, OWNER));
   const ids = CONVERSATIONS.map((conversation) => conversation.id);
   await database
-    .delete(intelligenceChannelMappings)
-    .where(inArray(intelligenceChannelMappings.channelId, ids));
+    .delete(channelThreads)
+    .where(inArray(channelThreads.channelId, ids));
   await database.delete(channels).where(inArray(channels.id, ids));
   await database.delete(pluginGrants).where(eq(pluginGrants.agentId, BOT));
   await database.delete(agentProfiles).where(eq(agentProfiles.agentId, BOT));
@@ -155,7 +155,7 @@ beforeEach(async () => {
     await database
       .insert(channelAgents)
       .values({ channelId: conversation.id, agentId: BOT });
-    await database.insert(intelligenceChannelMappings).values({
+    await database.insert(channelThreads).values({
       userId: OWNER,
       channelId: conversation.id,
       threadId: conversation.threadId,

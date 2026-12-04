@@ -36,7 +36,7 @@ import {
   channelAgents,
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   proactivePings,
   proactiveSuggestions,
   responsibilities,
@@ -120,12 +120,12 @@ const COMPLETED_LIMIT = 25;
 const inListedTask = (ownerUserId: string, channelId: SQL, threadId: SQL) =>
   sql`exists (
     select 1 from ${botTasks}
-    left join ${intelligenceChannelMappings}
-      on ${intelligenceChannelMappings.channelId} = ${botTasks.channelId}
-      and ${intelligenceChannelMappings.userId} = ${ownerUserId}
+    left join ${channelThreads}
+      on ${channelThreads.channelId} = ${botTasks.channelId}
+      and ${channelThreads.userId} = ${ownerUserId}
     where ${botTasks.ownerUserId} = ${ownerUserId}
       and ${listedTask}
-      and (${botTasks.channelId} = ${channelId} or ${intelligenceChannelMappings.threadId} = ${threadId})
+      and (${botTasks.channelId} = ${channelId} or ${channelThreads.threadId} = ${threadId})
   )`;
 /** The conversation a waiting card was asked in is still there: a deleted one has nothing to answer. */
 const inOpenConversation = (channelId: SQL) =>
@@ -183,11 +183,11 @@ export function createActivityStore(database: Database) {
     if (unique.length === 0) return new Map();
     const rows = await database
       .select({
-        threadId: intelligenceChannelMappings.threadId,
-        channelId: intelligenceChannelMappings.channelId,
+        threadId: channelThreads.threadId,
+        channelId: channelThreads.channelId,
       })
-      .from(intelligenceChannelMappings)
-      .where(inArray(intelligenceChannelMappings.threadId, unique));
+      .from(channelThreads)
+      .where(inArray(channelThreads.threadId, unique));
     return new Map(rows.map((row) => [row.threadId, row.channelId]));
   }
 

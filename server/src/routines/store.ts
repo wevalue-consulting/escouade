@@ -47,7 +47,7 @@ import {
   channelAgents,
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   responsibilities,
   routineRuns,
   routineSweeps,
@@ -559,11 +559,11 @@ export function createRoutineStore(database: Database): RoutineStore {
   ): Promise<string | null> {
     const [row] = await handle
       .select({ id: channels.id })
-      .from(intelligenceChannelMappings)
+      .from(channelThreads)
       .innerJoin(
         channels,
         and(
-          eq(channels.id, intelligenceChannelMappings.channelId),
+          eq(channels.id, channelThreads.channelId),
           isNull(channels.deletedAt),
         ),
       )
@@ -583,8 +583,8 @@ export function createRoutineStore(database: Database): RoutineStore {
       )
       .where(
         and(
-          eq(intelligenceChannelMappings.threadId, threadId),
-          eq(intelligenceChannelMappings.userId, ownerUserId),
+          eq(channelThreads.threadId, threadId),
+          eq(channelThreads.userId, ownerUserId),
         ),
       )
       .limit(1);

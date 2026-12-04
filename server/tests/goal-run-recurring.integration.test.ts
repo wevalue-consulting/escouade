@@ -21,7 +21,7 @@ import {
   channelAgents,
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   mcpServers,
   pluginGrants,
   responsibilities,
@@ -82,19 +82,19 @@ const pluginStore = createPluginStore({
 const goalStore = createResponsibilityStore(database, {
   resolveTarget: async (ownerUserId, agentId, channelId) => {
     const [row] = await database
-      .select({ threadId: intelligenceChannelMappings.threadId })
-      .from(intelligenceChannelMappings)
+      .select({ threadId: channelThreads.threadId })
+      .from(channelThreads)
       .innerJoin(
         channelAgents,
         and(
-          eq(channelAgents.channelId, intelligenceChannelMappings.channelId),
+          eq(channelAgents.channelId, channelThreads.channelId),
           eq(channelAgents.agentId, agentId),
         ),
       )
       .where(
         and(
-          eq(intelligenceChannelMappings.userId, ownerUserId),
-          eq(intelligenceChannelMappings.channelId, channelId),
+          eq(channelThreads.userId, ownerUserId),
+          eq(channelThreads.channelId, channelId),
         ),
       );
     return row ? { threadId: row.threadId } : null;
@@ -360,8 +360,8 @@ async function clean() {
     .delete(responsibilities)
     .where(eq(responsibilities.ownerUserId, OWNER));
   await database
-    .delete(intelligenceChannelMappings)
-    .where(eq(intelligenceChannelMappings.channelId, CONVERSATION.id));
+    .delete(channelThreads)
+    .where(eq(channelThreads.channelId, CONVERSATION.id));
   await database.delete(channels).where(eq(channels.id, CONVERSATION.id));
   await database.delete(pluginGrants).where(eq(pluginGrants.agentId, BOT));
   await database.delete(agentProfiles).where(eq(agentProfiles.agentId, BOT));
@@ -404,7 +404,7 @@ beforeEach(async () => {
   await database
     .insert(channelAgents)
     .values({ channelId: CONVERSATION.id, agentId: BOT });
-  await database.insert(intelligenceChannelMappings).values({
+  await database.insert(channelThreads).values({
     userId: OWNER,
     channelId: CONVERSATION.id,
     threadId: CONVERSATION.threadId,

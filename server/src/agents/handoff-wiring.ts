@@ -18,7 +18,7 @@ import {
   agents,
   channels,
   groupBotThreads,
-  intelligenceChannelMappings,
+  channelThreads,
 } from "../db/schema";
 import type { ProductTelemetry } from "../telemetry/product";
 import { productHandoffInput } from "../telemetry/product-boundaries";
@@ -101,12 +101,9 @@ export function answerGoneFrom(database: Database) {
     if (bot?.deletedAt) return "the Bot it was to speak as was deleted";
     const [direct] = await database
       .select({ deletedAt: channels.deletedAt })
-      .from(intelligenceChannelMappings)
-      .innerJoin(
-        channels,
-        eq(channels.id, intelligenceChannelMappings.channelId),
-      )
-      .where(eq(intelligenceChannelMappings.threadId, threadId))
+      .from(channelThreads)
+      .innerJoin(channels, eq(channels.id, channelThreads.channelId))
+      .where(eq(channelThreads.threadId, threadId))
       .limit(1);
     const [group] = direct
       ? []
@@ -224,9 +221,9 @@ export async function startHandoffDelivery(deps: {
        */
       announce: async (input) => {
         const [mapped] = await database
-          .select({ channelId: intelligenceChannelMappings.channelId })
-          .from(intelligenceChannelMappings)
-          .where(eq(intelligenceChannelMappings.threadId, input.threadId))
+          .select({ channelId: channelThreads.channelId })
+          .from(channelThreads)
+          .where(eq(channelThreads.threadId, input.threadId))
           .limit(1);
         // A Bot's group thread maps to no channel; its answer goes to the shared transcript, marked
         // as the answering Bot's rather than the thread's own.
