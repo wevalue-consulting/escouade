@@ -56,8 +56,16 @@ Non-objectifs :
   (`botId`, `toolRef`, `effect`, `scope`, chacun valeur exacte ou motif `*`, et un comportement
   `allow`, `pre_approved`, `ask` ou `hand_off`). La plus stricte l'emporte, et une règle d'équipe qui
   demande ou passe la main bat toute autorisation de la personne (`server/src/approvals/policy.ts:140-144`).
-  Une règle d'équipe `allow` passe en revanche avant les demandes de sécurité : elle autorise sans
-  carte une action qui supprime ou envoie (`policy.ts:1053-1062` et `1120-1128`).
+  Une règle d'équipe n'a pas de genre d'action (`kind`, `server/src/approvals/types.ts:226`) : un
+  `allow` d'équipe n'atteint donc jamais une suppression, un envoi, un partage, une publication, un
+  paiement ni un réglage de compte (`reachesKind`, `policy.ts:67-71`), et un outil toujours soumis
+  passe avant toute autorisation (`policy.ts:1030`). Ce qu'il contourne, c'est « Vigilance
+  renforcée » : il fait passer sans carte une écriture ordinaire, même pour une personne qui l'a
+  activée (`policy.ts:1151-1159`, avant `1169-1175`).
+- **Une règle d'équipe `ask` ouvre une carte ordinaire** (`policy.ts:1123-1131`, sans `closed`),
+  avec « Pour cette conversation » et « Toujours ici », que le serveur accepte. Mais elle bat toute
+  autorisation de la personne (`policy.ts:142-145`) : la réponse gardée ne prend jamais effet, et la
+  carte revient. C'est déjà le cas d'une règle posée à l'écran Validations.
 - **Les consignes d'un collègue intégré** sont une seule chaîne, `configuration.systemPrompt`
   (`server/src/agents/profile-store.ts:307-308`). Le prompt la place dans la section « rôle », juste
   après l'identité et avant les consignes propres de la personne (`server/src/copilot.ts:834-839`).
@@ -83,12 +91,12 @@ Non-objectifs :
 - Une fiche ne peut que resserrer les règles d'action de l'instance (la liste de ce qui demande
   toujours une validation, et « Vigilance renforcée » si elle est activée), jamais autoriser une
   écriture sans validation.
-- **Format des règles d'action.** Chaque collègue de la fiche porte une liste `regles_action`, de la
+- **Format des règles d'action.** Chaque collègue de la fiche porte une liste `action_rules`, de la
   forme d'une règle d'équipe sans `botId`, qui sera le sien : pour chacune, l'outil (`toolRef`, par
   exemple `grist/add_records`, ou un motif `*`), l'effet, la portée et le comportement. Seuls `ask`
   (demander une validation) et `hand_off` (la personne le fait elle-même) sont admis.
-- **Élargir**, c'est écrire `allow` ou `pre_approved` : une telle règle d'équipe passerait avant les
-  demandes de sécurité. Une fiche ne touche pas non plus à « Vigilance renforcée » ni aux réglages
+- **Élargir**, c'est écrire `allow` ou `pre_approved` : une telle règle d'équipe ferait passer sans
+  carte une écriture ordinaire, même pour une personne qui a activé « Vigilance renforcée ». Une fiche ne touche pas non plus à « Vigilance renforcée » ni aux réglages
   d'équipe des validations (`approval_team_settings`) : le format n'a pas de champ pour cela.
 - **Destination.** À l'installation (point 2), chaque règle est écrite dans `approval_team_rules`,
   avec `botId` égal à l'identifiant créé pour le collègue et `createdBy` égal à l'administrateur qui
@@ -101,6 +109,9 @@ Non-objectifs :
   validation. Une fiche ne peut que demander une validation ou laisser la personne le faire
   elle-même. » Un test charge chaque fiche livrée et échoue si l'une est écartée : une fiche fautive
   est arrêtée par la CI avant d'être livrée.
+- **Une proposition de première tâche qui ne fait pas que lire** est écartée seule, comme dans le
+  paquet de l'instance (spec 03 §3) : la fiche reste installable, et l'écran Catalogue dit quelle
+  proposition est écartée et pourquoi.
 
 ### 2. L'écran Catalogue
 
@@ -114,9 +125,17 @@ Non-objectifs :
   et garde leurs identifiants avec l'origine, pour qu'une mise à jour ne retire que les siennes. Une
   règle qu'un administrateur ajoute ensuite à la main sur ce collègue reste à lui. L'écran
   d'installation montre ces règles avant la confirmation. Le collègue, son origine et ses règles
-  s'écrivent ensemble ou pas du tout.
-- `botId` n'est pas une clé étrangère (`server/src/db/schema/approvals.ts:181`) : supprimer un
-  collègue installé révoque aussi les règles de `rule_ids`, sans quoi elles resteraient en base.
+  s'écrivent ensemble ou pas du tout. `createTeamRules` ouvre sa propre transaction
+  (`server/src/approvals/store.ts:537-538`) : l'issue lui fait accepter celle de l'installation.
+- **Une règle de fiche ouvre une carte fermée** (« Autoriser une fois » et « Refuser »), comme toute
+  règle d'équipe qui demande : la spec 03 (§4) ferme la carte d'une règle d'équipe `ask`, pour ne
+  plus montrer un choix qui ne prend jamais effet.
+- **Supprimer un collègue installé.** La suppression d'un collègue est douce : elle remplit
+  `agent_profiles.deleted_at` et garde la ligne `agents` (`softDelete`,
+  `server/src/agents/profile-store.ts:952`). Un `ON DELETE CASCADE` ne se déclenche donc jamais, et
+  `botId` n'est pas une clé étrangère (`server/src/db/schema/approvals.ts:181`). La suppression d'un
+  collègue installé retire donc elle-même sa ligne de `catalogue_installs` et révoque les règles de
+  `rule_ids`, dans la transaction de `softDelete`.
 - L'installation accorde aussi les droits d'application que la fiche demande, ce que le paquet de
   l'instance ne fait pas. C'est acceptable parce que l'installation est un geste de l'administrateur,
   sur un écran qui lui montre chaque application et chaque outil accordé avant qu'il confirme.
@@ -140,7 +159,7 @@ Non-objectifs :
 
   | Colonne | Contenu |
   |---|---|
-  | `agent_id` | clé, référence `agents.id`, supprimée avec le collègue (`ON DELETE CASCADE`) |
+  | `agent_id` | clé, référence `agents.id` ; la ligne est retirée par la suppression du collègue (point 2) |
   | `install_id` | identifiant commun aux collègues d'une même installation (une équipe) |
   | `entry_id` | identifiant de la fiche |
   | `member_key` | la place du collègue dans la fiche : le chef d'équipe ou tel spécialiste |
@@ -220,7 +239,7 @@ application que l'instance WeValue n'a pas (Docs, qui demande ProConnect, spec 0
 | Risque | Mesure |
 |---|---|
 | Une fusion mal faite écrase une modification locale. | Rien n'est appliqué sans être montré ; un conflit se tranche partie par partie ; tests sur des cas de conflit. |
-| Une fiche élargit les règles d'action, par exemple une règle `allow` qui passerait avant les demandes de sécurité. | Seuls `ask` et `hand_off` sont admis ; une fiche fautive est écartée au chargement, et un test sur les fiches livrées l'arrête en CI ; l'écran d'installation affiche les règles de la fiche. |
+| Une fiche élargit les règles d'action, par exemple une règle `allow` qui ferait passer sans carte une écriture ordinaire malgré « Vigilance renforcée ». | Seuls `ask` et `hand_off` sont admis ; une fiche fautive est écartée au chargement, et un test sur les fiches livrées l'arrête en CI ; l'écran d'installation affiche les règles de la fiche. |
 | Une mise à jour retire une règle qu'un administrateur a posée à la main. | Une mise à jour ne révoque que les règles dont l'identifiant est dans `rule_ids`, test à l'appui. |
 | Le redémarrage efface ou modifie un collègue installé depuis le catalogue. | Ni `packageId` ni marque du paquet ; test de non-régression sur la synchronisation du paquet. |
 | Une installation empêche le serveur de démarrer. | Identifiant créé à l'installation ; test avec un paquet et une fiche qui décrivent le même rôle. |
@@ -240,7 +259,8 @@ application que l'instance WeValue n'a pas (Docs, qui demande ProConnect, spec 0
 
 - Installer une fiche depuis l'écran crée le collègue IA, ou l'équipe, avec un identifiant neuf, ses
   droits marqués « catalogue », sa ligne dans `catalogue_installs` et ses règles d'équipe, test à
-  l'appui. Supprimer ce collègue supprime sa ligne et révoque ses règles, test à l'appui.
+  l'appui. Supprimer ce collègue depuis l'écran, par la suppression douce, retire sa ligne et
+  révoque ses règles dans la même transaction, test à l'appui.
 - Un redémarrage, avec synchronisation du paquet de l'instance, ne modifie aucun collègue installé
   depuis le catalogue et démarre même si une fiche installée décrit le même rôle qu'un collègue du
   paquet, test à l'appui.
@@ -253,9 +273,9 @@ application que l'instance WeValue n'a pas (Docs, qui demande ProConnect, spec 0
   les fiches « à venir » n'y sont pas, test à l'appui.
 - Une fiche qui porte une règle `allow` ou `pre_approved` est écartée au chargement, le serveur
   démarre, et l'écran Catalogue dit pourquoi, test à l'appui. Chaque fiche livrée se charge sans être
-  écartée, test à l'appui.
+  écartée, et sans qu'aucune de ses propositions le soit, test à l'appui.
 - Les règles d'action d'une fiche installée s'appliquent à son collègue : une action qu'elles visent
-  ouvre une carte de validation, ou demande à la personne de le faire elle-même, pour toute personne,
+  ouvre une carte de validation fermée, ou demande à la personne de le faire elle-même, pour toute personne,
   test à l'appui.
 - Les consignes ajoutées par l'administrateur arrivent dans le prompt après celles de la fiche, dans
   la section « rôle », test à l'appui.
@@ -277,7 +297,8 @@ Toutes dans le dépôt `escouade`.
 2. Écran Catalogue et installation : identifiant créé à l'installation, table `catalogue_installs`
    (migration), règles d'action écrites dans `approval_team_rules`, droits d'application montrés
    puis accordés, marque propre au catalogue (pilote administration, zone sensible
-   `server/src/approvals/`, migration). Prérequis : issue 1. [#97](https://github.com/wevalue-consulting/escouade/issues/97).
+   `server/src/approvals/`, migration). Prérequis : issue 1, et la carte fermée d'une règle d'équipe
+   (spec 03, issue 1). [#97](https://github.com/wevalue-consulting/escouade/issues/97).
 3. Mise à jour avec différentiel, consignes en deux couches et écran de conflit, sans migration
    (pilote administration, zone sensible : elle révoque et réécrit des règles d'équipe). Prérequis :
    issue 2. [#98](https://github.com/wevalue-consulting/escouade/issues/98).

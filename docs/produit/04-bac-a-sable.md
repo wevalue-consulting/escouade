@@ -550,8 +550,8 @@ Restent, chacun pour une durée écrite dans l'information RGPD :
 3. **Des données fictives communes à tous les visiteurs.** Écartée : un visiteur lirait et modifierait
    ce qu'un autre a fait, et pourrait y laisser un texte piégé pour le collègue IA du suivant.
 4. **Des comptes nominatifs pour les visiteurs, par e-mail ou ProConnect.** Écartée : de la friction,
-   des données personnelles à gérer, et ProConnect n'est ouvert qu'aux agents publics. ProConnect ne
-   sert qu'à l'administrateur.
+   des données personnelles à gérer, et ProConnect demande un compte professionnel rattaché à un
+   SIRET, qu'un visiteur quelconque n'a pas. ProConnect ne sert qu'à l'administrateur.
 5. **Un espace de démonstration dans l'instance WeValue.** Écartée : des visiteurs anonymes à côté des
    données réelles des Valuers.
 6. **Une purge seulement la nuit.** Écartée : un compte vivrait jusqu'à 48 heures.
@@ -609,6 +609,12 @@ Restent, chacun pour une durée écrite dans l'information RGPD :
    (`AUDIT_RETENTION_DAYS=7`), la durée des adresses IP.
 4. Faut-il un filtre de contenu dans Escouade, faute de modération garantie chez le fournisseur ?
    Proposition : non en v1, puisque rien n'est partagé ; à revoir au premier abus.
+5. L'administrateur entre-t-il par ProConnect (point 3) ? Décision de Yacine, à confirmer par Félix :
+   elle touche l'authentification, en zone sensible. ProConnect identifie les professionnels du
+   public comme du privé, avec un compte rattaché au SIRET de leur organisation ; un consultant de
+   WeValue peut donc en avoir un. Reste à vérifier, avant #89, que le bac à sable public peut être
+   déclaré comme fournisseur de service ProConnect, et à quelles conditions. Sinon, le point 3 est à
+   reprendre avec un autre fournisseur pour l'administrateur.
 
 ## Terminé quand
 

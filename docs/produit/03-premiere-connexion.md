@@ -61,7 +61,10 @@ Non-objectifs :
   - une carte fermée : « Autoriser une fois » et « Refuser » (`shared/standing-rule.ts:21-31`). Elle
     s'ouvre pour un outil que le catalogue fait toujours demander
     (`server/src/approvals/always-ask.ts:35-50`), pour un genre d'action que l'administration a fermé
-    (`server/src/approvals/policy.ts:915-930`), ou pour l'action d'une tâche ;
+    (`server/src/approvals/policy.ts:915-930`), ou pour l'action d'une tâche. Une règle d'équipe qui
+    demande ouvre en revanche une carte ordinaire (`policy.ts:1123-1131`), alors qu'elle bat toute
+    autorisation de la personne (`policy.ts:142-145`) : « Pour cette conversation » et « Toujours
+    ici » n'y prennent jamais effet, et la carte revient ;
   - une carte « à faire soi-même » (comportement `hand_off`) : « Je l'ai fait moi-même » et « Ne pas
     le faire ».
 
@@ -84,8 +87,10 @@ Non-objectifs :
 
 - Une phrase sur ce qu'est un collègue IA, en plus de ce qui existe.
 - **Le défaut de « Vigilance renforcée » devient un réglage du déploiement**, la variable
-  `OPENBOT_ASK_BEFORE_CHANGES_DEFAULT`, lue dans `server/src/config.ts` comme
-  `OPENBOT_GENERATIVE_UI` :
+  `OPENBOT_ASK_BEFORE_CHANGES_DEFAULT`, lue dans `server/src/config.ts`. Le refus d'une valeur mal
+  écrite est une règle nouvelle : aucune variable booléenne ne refuse aujourd'hui de démarrer
+  (`OPENBOT_GENERATIVE_UI`, par exemple, ne s'ouvre que sur `true` et reste fermée sur toute autre
+  valeur, `config.ts:1715-1723`) :
   - `true` ou `1` : activée par défaut ; `false` ou `0` : désactivée par défaut ;
   - absente : `false`, la valeur d'aujourd'hui ;
   - toute autre valeur : le serveur refuse de démarrer, avec, pour la valeur `oui` : « La valeur
@@ -98,11 +103,12 @@ Non-objectifs :
   « Passer » n'écrit rien.
 - **Valeurs livrées** :
   - le profil `.env.souverain.example` d'une administration : `true` ;
-  - l'instance WeValue (dépôt `escouade-wevalue`) : `false`. C'est possible parce que les écritures
-    Grist demandent toujours une validation, marquées `alwaysAsk` dans l'entrée revue
-    (`server/src/plugins/catalogue.ts:211`), comme le prévoit la spec 05 §1
-    ([#88](https://github.com/wevalue-consulting/escouade/issues/88)). Sans ce marquage, une
-    écriture Grist passerait sans carte, et la valeur de l'instance resterait `true`.
+  - l'instance WeValue (dépôt `escouade-wevalue`) : `true` d'abord, puis `false` une fois
+    [#88](https://github.com/wevalue-consulting/escouade/issues/88) livrée. Aucune entrée Grist
+    n'existe sur `main` : c'est #88 qui la crée et y marque les écritures `alwaysAsk` (spec 05 §1 ;
+    `server/src/plugins/catalogue.ts:211` est le champ du type). Avant #88, une écriture Grist
+    passerait sans carte ; après, elle demandera toujours une validation, même vigilance
+    désactivée. `false` ne se pose dans `escouade-wevalue` qu'après #88.
 - La personne peut toujours changer l'interrupteur, sur Bienvenue ou dans les Paramètres.
 
 ### 2. Vos collègues IA
@@ -115,11 +121,12 @@ Non-objectifs :
 
 ### 3. Première tâche guidée
 
-- **Format.** Dans le paquet de l'instance, un collègue porte une liste `propositions`, trois au
-  plus. Chacune a trois champs :
-  - `titre` : le texte du bouton, 60 caractères au plus ;
+- **Format.** Dans le paquet de l'instance, un collègue porte une liste `starter_suggestions`, trois
+  au plus. Ses clés sont en anglais, comme celles du paquet (`system_prompt`, `role_description`).
+  Chacune a trois champs :
+  - `title` : le texte du bouton, 60 caractères au plus ;
   - `message` : ce qui part au collègue, comme un message de la personne ;
-  - `outils` : les outils que la tâche demande, chacun `serveur/outil` ; une liste vide pour une
+  - `tools` : les outils que la tâche demande, chacun `serveur/outil` ; une liste vide pour une
     tâche sans application.
 
   Une fiche du catalogue porte le même champ (spec 02). Les propositions du projet d'origine
@@ -139,7 +146,7 @@ Non-objectifs :
 - **Les trois montrées** : la première proposition retenue de chaque collègue, le chef d'équipe en
   premier puis dans l'ordre du paquet, puis les deuxièmes, jusqu'à trois. Sans aucune proposition
   retenue, trois tâches générales sans application (question ouverte 1), adressées au collègue de la
-  conversation.
+  conversation de départ.
 - **Destination.** Chaque proposition montre l'avatar et le nom du collègue qui la porte. La choisir
   envoie son message à ce collègue, dans une conversation avec lui seul. Si c'est un autre collègue que
   celui de la conversation ouverte, la nouvelle conversation passe à lui avant l'envoi. Le message va
@@ -149,9 +156,19 @@ Non-objectifs :
   aujourd'hui. Le test de `shared/starter-tour.ts` s'étend à ces collègues ; les deux collègues
   intégrés gardent leur place quand il n'y a pas de paquet. Une fois la conversation retenue, elle ne
   montre plus que les propositions de son collègue.
+- **Sans proposition retenue**, la conversation de départ est la première qu'ouvre le bouton de « Vos
+  collègues IA » ; elle montre les trois tâches générales. Aujourd'hui, les propositions ne
+  s'affichent que pour un collègue de départ (`isStarterTourAgent`,
+  `app/src/components/starter-tour/starter-suggestions.tsx:24`) : sans cette règle, les tâches
+  générales ne s'afficheraient nulle part.
 
 ### 4. La carte expliquée
 
+- **Une règle d'équipe qui demande ouvre une carte fermée**, « Autoriser une fois » et « Refuser »,
+  comme un outil toujours soumis : montrer un choix qui ne prend jamais effet n'est pas acceptable.
+  Cela vaut pour une règle posée à l'écran Validations comme pour une règle de fiche (spec 02).
+  Décision de la session de pilotage de Félix, le 4 décembre 2026. Le serveur refuse alors « Pour
+  cette conversation » et « Toujours ici » sur cette carte, comme sur les autres cartes fermées.
 - À la première carte de validation de la personne, quelle que soit la demande qui l'ouvre, une
   bulle explique chacun des choix affichés sur cette carte, et seulement ceux-là : quatre sur une
   carte ordinaire, deux sur une carte fermée ou « à faire soi-même ». Elle reprend les phrases de
@@ -237,14 +254,17 @@ Contraintes :
   journal le dit ; le paquet livré charge sans proposition écartée, test à l'appui.
 - La conversation de départ montre au plus trois propositions, dans l'ordre du point 3, chacune avec
   l'avatar et le nom de son collègue, et seulement celles dont les outils sont accordés et
-  utilisables par la personne ; sans proposition retenue, les trois tâches générales ; aucune
-  proposition du projet d'origine, test à l'appui.
+  utilisables par la personne ; sans proposition retenue, les trois tâches générales, dans la
+  première conversation ouverte par le bouton de « Vos collègues IA » ; aucune proposition du projet
+  d'origine, test à l'appui.
 - Choisir la proposition d'un spécialiste envoie son message à ce spécialiste, dans une conversation
   avec lui seul, retenue comme conversation de départ, test à l'appui.
 - La première carte de validation de la personne affiche la bulle, qui explique les choix de cette
   carte et seulement eux : quatre sur une carte ordinaire, « Autoriser une fois » et « Refuser » sur
   une carte fermée, « Je l'ai fait moi-même » et « Ne pas le faire » sur une carte « à faire
   soi-même », test à l'appui pour les trois.
+- Une règle d'équipe qui demande ouvre une carte fermée, et le serveur refuse « Pour cette
+  conversation » et « Toujours ici » sur cette carte, test à l'appui.
 - Une fois la bulle fermée ou la carte répondue, `approvalCardExplained` vaut vrai et la bulle ne
   revient plus, test à l'appui.
 - Chaque étape a un bouton « Passer », et « Passer » sur Bienvenue n'écrit aucune ligne dans
@@ -266,6 +286,8 @@ Toutes dans le dépôt `escouade`.
 
 1. Parcours de première connexion : Bienvenue, défaut de « Vigilance renforcée » par le déploiement,
    Vos collègues IA, propositions de départ portées par le paquet, carte expliquée, retrait de l'entrée
-   commerciale (v1, zone sensible : la variable change une valeur lue dans `server/src/approvals/`).
+   commerciale, carte fermée pour une règle d'équipe qui demande (v1, zone sensible : la variable
+   change une valeur lue dans `server/src/approvals/`, et la carte fermée change une décision de
+   `policy.ts`).
    Prérequis : spec 01, issues 1 et 2 (chef d'équipe à présenter). [#84](https://github.com/wevalue-consulting/escouade/issues/84).
 2. Entrée « Découvrir » (v1). Prérequis : issue 1. [#85](https://github.com/wevalue-consulting/escouade/issues/85).

@@ -63,7 +63,14 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   par estimation quand le fournisseur ne rend pas l'usage (spec 04) ; le modèle de référence de
   l'évaluation est le mieux classé au moment de la série (spec 06) ; la sauvegarde de Grist reste
   celle de #117, chaque jour, gardée 30 jours (spec 05). Les issues du découpage sont reprises, et
-  #123 à #128 créées.
+  #123 à #128 créées. Ces décisions sont à confirmer par Félix ; l'accès de l'administrateur du bac
+  à sable par ProConnect, qui touche l'authentification, l'attend avant #89 (spec 04, question 5).
+- 4 décembre 2026 : relecture des specs 02 et 03 par la session de pilotage de Félix, publiée sur la
+  PR qui ferme #68. Décisions du mainteneur acceptées par le pilotage : une fiche fautive est
+  écartée et le serveur démarre ; les consignes ajoutées par l'administrateur l'emportent sur celles
+  de la fiche ; une proposition de départ part au spécialiste, pas au chef d'équipe. Décision du
+  pilotage : une règle d'équipe qui demande ouvre une carte fermée (spec 03). Les clés du paquet
+  restent en anglais (`action_rules`, `starter_suggestions`).
 
 ## Gabarit
 
@@ -80,9 +87,11 @@ Terminé quand ; Découpage en issues. Une section sans contenu le dit (« Aucun
   Chaque fonction livrée met à jour sa page du guide (`docs/guide/`) dans le même commit (CLAUDE.md).
 - **Zone sensible.** Le découpage marque une issue qui touchera une zone sensible de `CLAUDE.md` ; sa
   PR portera le label `zone-sensible`.
-- **Niveau de détail.** Une spec dit quoi et pourquoi. Les noms de variables, de fonctions et de
-  commandes sont donnés quand ils existent déjà dans le code ; les nouveaux se choisissent dans
-  l'issue.
+- **Niveau de détail.** Une spec dit quoi et pourquoi. Les noms qui existent déjà dans le code sont
+  donnés tels quels. Un nom nouveau (variable, table, colonne, clé, route) donné par une spec est une
+  proposition : l'issue le confirme ou le change, et le dit. Les clés du paquet suivent son format,
+  en anglais (`system_prompt`, `role_description`) ; les textes lus par une personne sont en
+  français.
 
 ## Vocabulaire
 
