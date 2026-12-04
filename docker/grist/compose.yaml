@@ -19,7 +19,7 @@
 #   ni fichiers du conteneur. Ce gVisor est livré dans l'image : rien à installer sur l'hôte.
 # - Conteneur sous runc, privilèges réduits (no-new-privileges, capacités au strict nécessaire).
 #   Pas sous runsc : le gVisor de l'image (fork de 2022, plateforme ptrace seule) ne démarre pas
-#   dans un autre gVisor, essai du 4/12/2026 (docs/grist.md, Dépanner).
+#   dans un autre gVisor, essai du 4/12/2026 (docs/grist.md, Pourquoi runc).
 # - Ce que la spec 05 coupe, le runtime, le bac à sable et le mode de connexion sont écrits en
 #   dur ici : aucun réglage du .env ni de la base de Grist ne les change. Seul un autre fichier
 #   de composition le peut (compose.override.yaml, COMPOSE_FILE) : diagnostic, ou décision du

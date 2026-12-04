@@ -247,8 +247,9 @@ docker compose exec grist rm -rf /persist/avant-restauration-<date>
 Une archive faite avant le retrait de la clé de démarrage la ramène : la retirer de nouveau (étape 5
 de Démarrer).
 
-**Sur une machine neuve** : la composition et son `.env` (avec la destination S3), gVisor installé,
-puis `./restaurer.sh <archive>`, qui démarre Grist sur les données rapportées.
+**Sur une machine neuve** : la composition et son `.env` (avec la destination S3), les
+[prérequis](#prérequis), puis `./restaurer.sh <archive>`, qui démarre Grist sur les données
+rapportées.
 
 ### Revenir en arrière
 
@@ -327,20 +328,33 @@ sable gVisor des formules. L'essai du 4/12/2026, sur la VM de l'instance WeValue
   avec ou sans `SYS_PTRACE`). Les autres réglages échouent aussitôt : `systrap` inconnu de ce fork,
   cgroups, mode `rootless`. Grist n'écrit rien dans son journal et n'est jamais prêt.
 
-Restaient deux configurations, comparées pour cette composition :
+Ce bac à sable a deux limites :
 
-| | **runc, bac à sable gVisor de Grist** (retenue) | runsc, bac à sable pyodide |
-|---|---|---|
-| Une formule malveillante veut lire les autres documents et les secrets | Elle doit sortir de gVisor : un noyau applicatif en Go, qui intercepte chaque appel système, sans réseau ni fichiers du conteneur. | Elle doit sortir de V8 (WebAssembly, et JavaScript joignable depuis Python par le module `js`) et des permissions de Deno. Les failles de V8 sont bien plus fréquentes que celles de gVisor. |
-| La même formule veut atteindre l'hôte | gVisor, puis l'isolement de Docker. | V8 et Deno, puis un gVisor à jour. |
-| Un défaut de Grist ou de Node est exploité | Isolement de Docker seul : espaces de noms, seccomp par défaut, capacités réduites, `no-new-privileges`. | gVisor à jour. |
-| Coûts | Le gVisor de l'image date de 2022 ; il n'est mis à jour qu'avec l'image de Grist. | Bac à sable « pas encore largement essayé » d'après Grist, formules plus lentes, `runsc` à installer sur chaque hôte. La spec 05 demande le bac à sable gVisor de Grist. |
-| Essai | Réussi (voir État). | Arrêté par le défaut du premier démarrage, commun aux deux ; pas repris. |
+- pour tourner dans un conteneur Docker sans privilège, ce gVisor a perdu les couches de protection
+  qui demandent des privilèges, comme le dit le `Dockerfile` de Grist 1.7.23
+  ([google/gvisor#4371](https://github.com/google/gvisor/issues/4371)).
+  Une formule qui en sortirait aurait les droits de l'utilisateur `grist` dans le conteneur : tous
+  les documents, la base d'accueil et ses clés d'API, les secrets de l'environnement de Grist ;
+- c'est un fork de `release-20220309` (version relevée par la sonde), que l'image 1.7.23 reprend
+  encore : il ne suit pas les versions de gVisor publiées depuis avril 2022.
 
 Le risque premier est la formule : tout éditeur d'un document en écrit, et un document importé en
-apporte. La configuration retenue met là la barrière la plus forte, celle que Grist documente et
-que la spec 05 demande. Son coût est l'isolement de Node, que le RSSI peut renforcer en dédiant à
-Grist une machine ou une VM.
+apporte. Trois configurations restaient, comparées pour cette composition :
+
+| | **runc, gVisor de l'image** (retenue) | runc, `runsc` à jour dans le conteneur | runsc, bac à sable pyodide |
+|---|---|---|---|
+| Une formule malveillante veut lire les autres documents et les secrets | Elle doit sortir de ce gVisor : un noyau applicatif en Go qui intercepte chaque appel système, sans réseau ni fichiers du conteneur, mais ancien et privé de ses couches privilégiées. | Elle doit sortir d'un gVisor à jour, avec toutes ses couches. | Elle doit sortir de Pyodide dans V8 (WebAssembly ; le module `js` rend JavaScript joignable depuis Python) et des permissions de Deno (lecture et écriture retirées, pas de réseau). V8 et Deno sont ceux de l'image de Grist. |
+| La même formule veut atteindre l'hôte | Puis l'isolement de Docker. | Puis l'isolement de Docker, avec les privilèges ajoutés pour `runsc`. | Puis un gVisor à jour. |
+| Un défaut de Grist ou de Node est exploité | Isolement de Docker seul : espaces de noms, seccomp par défaut, capacités réduites, `no-new-privileges`. | Isolement de Docker, avec plus de privilèges. | gVisor à jour. |
+| Coûts | gVisor de 2022, allégé. Node sans gVisor. | Une image dérivée de Grist, ou le `runsc` de l'hôte monté dans le conteneur, à suivre à chaque version ; des privilèges en plus pour le conteneur, que le `Dockerfile` de Grist ne nomme pas. | Grist dit le lancement par Deno encore peu essayé dans certains environnements, dont le bureau (compatibilité, pas sécurité) ; formules plus lentes ; `runsc` à installer sur chaque hôte. Ce n'est pas le bac à sable gVisor que demande la spec 05. |
+| Essai | Réussi (voir État). | Pas essayé. | Arrêté par le défaut du premier démarrage, commun à toutes ; pas repris. |
+
+La composition retient la première : c'est la configuration par défaut de l'image de Grist, le bac à
+sable gVisor que demande la spec 05, et la seule essayée avec succès. Ses limites sont écrites plus
+haut : un gVisor ancien et allégé devant les formules, l'isolement de Docker seul devant Node. La
+deuxième mettrait un gVisor complet et à jour devant les formules, au prix d'une image à suivre et
+de privilèges en plus : elle reste à décider et à essayer. Pour isoler Grist davantage, le RSSI peut
+lui dédier une machine ou une VM.
 
 ## Clé de démarrage
 
@@ -392,9 +406,11 @@ l'accès au fournisseur.
 - **`gvisor check failed`** au démarrage de Grist : son bac à sable gVisor ne s'initialise pas, et
   Grist s'arrête.
   - Processeur sans `XSAVE` : pas de solution sur cette machine.
-  - `ptrace` refusé (Yama à `2` ou `3`, ou profil seccomp plus strict que celui de Docker) : la
-    documentation de Grist cite la capacité `SYS_PTRACE` ; l'essai la distingue avec
-    `ESSAI_PTRACE=1`.
+  - `ptrace` refusé :
+    - Yama à `2`, ou profil seccomp plus strict que celui de Docker : la documentation de Grist
+      cite la capacité `SYS_PTRACE` ; l'essai la distingue avec `ESSAI_PTRACE=1` ;
+    - Yama à `3` : `ptrace` est fermé à tous jusqu'au redémarrage de la machine, et aucune capacité
+      ne le rouvre. Il faut une machine réglée à `0`, `1` ou `2`.
   - Conteneur placé sous `runsc` par un fichier de surcharge, ou runtime par défaut de Docker changé
     pour `runsc` : Grist n'écrit alors rien et n'est jamais prêt (voir
     [Pourquoi runc](#pourquoi-runc-et-pas-runsc)).

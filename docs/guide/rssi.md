@@ -213,18 +213,25 @@ l'appelle pas encore : l'application Grist servie par Escouade arrive avec
 - **Formules sous gVisor.** Chaque document exécute ses formules Python dans le bac à sable gVisor de
   Grist, livré dans l'image, sans réseau ni fichiers du conteneur : une formule ne lit ni les autres
   documents, ni la base d'accueil, ni les secrets. Grist refuse de démarrer si ce bac à sable ne
-  s'initialise pas.
+  s'initialise pas. **Limites** : ce gVisor est un fork de 2022 (`release-20220309`), que l'image
+  1.7.23 reprend encore ; il ne suit pas les versions de gVisor publiées depuis avril 2022. Pour
+  tourner dans un conteneur ordinaire, il a perdu les couches de protection qui demandent des
+  privilèges, comme le dit le `Dockerfile` de Grist. Une formule qui en
+  sortirait aurait les droits de Grist dans le conteneur : tous les documents, la base d'accueil et
+  ses clés d'API, les secrets de l'environnement.
 - **Grist lui-même sous runc, privilèges réduits** : toutes les capacités retirées sauf celles du
   démarrage (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID`), `no-new-privileges`, Grist sous
   un utilisateur sans privilège. Un défaut de Grist ou de Node exploité n'a donc que l'isolement de
   Docker entre lui et le noyau de l'hôte.
 - **Pourquoi pas runsc** : le gVisor de l'image ne démarre pas dans un autre gVisor (essai du
-  4/12/2026). Entre runc avec le bac à sable gVisor de Grist et runsc avec le bac à sable pyodide,
-  la composition retient le premier : il met la barrière la plus forte devant le risque premier, une
-  formule écrite par un éditeur ou apportée par un document importé, et c'est celui que demande la
-  spec 05. Ses coûts : ce gVisor date de 2022 et ne suit que les mises à jour de l'image de Grist ;
-  Node n'a pas gVisor. Pour isoler Grist davantage, lui dédier une machine ou une VM. La
-  comparaison est dans [`docs/grist.md`](../grist.md#pourquoi-runc-et-pas-runsc).
+  4/12/2026). La composition retient runc avec le bac à sable gVisor de Grist : c'est la
+  configuration par défaut de l'image, le bac à sable que demande la spec 05, et la seule essayée
+  avec succès. Ses coûts : un gVisor de 2022, allégé, devant les formules ; l'isolement de Docker
+  seul devant Node. Deux autres configurations sont comparées dans
+  [`docs/grist.md`](../grist.md#pourquoi-runc-et-pas-runsc) : un `runsc` à jour dans le conteneur
+  (gVisor complet devant les formules, mais une image à suivre et des privilèges en plus, pas
+  essayé), et runsc avec le bac à sable pyodide. Pour isoler Grist davantage, lui dédier une
+  machine ou une VM.
 - **Écrit en dur** dans `docker/grist/compose.yaml`, qu'aucun réglage du `.env` ni de la base de
   Grist ne change (vérifié par `tests/grist-compose.test.ts`) : le bac à sable gVisor, le runtime
   `runc` et ses privilèges réduits, la connexion par OIDC. Seul un autre fichier de composition le peut
@@ -375,13 +382,17 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     aux cinq capacités du démarrage, `no-new-privileges:true`, `GRIST_PERSONAL_ORGS=false` ; son
     journal contient `gvisor check ok` ; pas de `COMPOSE_FILE` dans `.env`, pas de
     `compose.override.yaml` hors dépannage ;
+  - `GRIST_ECOUTE` sur `127.0.0.1`, ou sur une adresse que seul le proxy TLS joint : sinon le proxy,
+    qui ferme `/boot` et l'en-tête `X-Boot-Key`, peut être contourné ;
   - `<GRIST_URL>/boot` refusé par le proxy (404) ; une requête avec l'en-tête `X-Boot-Key` dont la
     réponse ne contient pas `invalid Boot key` (le code 401 seul ne prouve rien) ; aucune ligne
     `BOOT KEY` dans le journal depuis le dernier démarrage ;
   - les membres de l'organisation réservée ; avec la clé du compte de service, `GET /api/orgs` ne
     liste que cette organisation ; la date d'expiration du compte et son créateur ;
   - la destination S3 des sauvegardes, les droits de sa clé (sans suppression), le versionnage du
-    bucket et sa règle de cycle de vie.
+    bucket et sa règle de cycle de vie ;
+  - une archive de moins de 24 heures, et qui lit le journal de la tâche cron : rien d'autre ne
+    signale une sauvegarde manquée.
 
 ## L'apprentissage automatique
 
