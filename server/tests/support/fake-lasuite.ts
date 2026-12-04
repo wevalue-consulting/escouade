@@ -74,6 +74,8 @@ export function startFakeLaSuite(input: {
   let conversionUploadEnabled = input.conversionUploadEnabled ?? true;
   /** Quand une adresse est posée, chaque requête à Docs y est renvoyée (302). */
   let redirectEverythingTo: string | null = null;
+  /** Quand une réponse est posée, chaque requête à Docs la reçoit : un JSON de `size` caractères. */
+  let answerEverythingWith: { status: number; size: number } | null = null;
 
   const accessTokens = new Map<string, string>();
   const refreshTokens = new Map<string, string>();
@@ -139,6 +141,21 @@ export function startFakeLaSuite(input: {
           status: 302,
           headers: { location: `${redirectEverythingTo}${url.pathname}` },
         });
+      }
+      if (answerEverythingWith) {
+        // Un JSON valide, pour que seule sa taille le fasse refuser.
+        const wrapping = '{"detail":""}'.length;
+        return new Response(
+          JSON.stringify({
+            detail: "x".repeat(
+              Math.max(0, answerEverythingWith.size - wrapping),
+            ),
+          }),
+          {
+            status: answerEverythingWith.status,
+            headers: { "content-type": "application/json" },
+          },
+        );
       }
       if (!url.pathname.startsWith(`${API}/`)) {
         return json(404, { detail: "Not found." });
@@ -348,6 +365,9 @@ export function startFakeLaSuite(input: {
     },
     redirectEverythingTo(origin: string | null) {
       redirectEverythingTo = origin;
+    },
+    answerEverythingWith(answer: { status: number; size: number } | null) {
+      answerEverythingWith = answer;
     },
     stop() {
       docs.stop(true);

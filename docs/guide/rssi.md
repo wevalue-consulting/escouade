@@ -89,8 +89,10 @@ venir »).
   soumis à la personne à chaque fois, comme une invitation d'agenda, sur une carte qui montre le titre
   et le contenu. Sous un document parent, visible aussitôt de ceux qui y ont accès, l'appel doit tenir
   en entier sur la carte d'Escouade (rien de coupé au-delà de 2 000 caractères ou de 20 champs, rien de
-  masqué), sinon il est refusé avant elle (`mcp.call_rejected`, `refusal: not_shown_whole`). Au
-  premier niveau, Docs crée le document en accès restreint. Docs vérifie chaque jeton auprès du fournisseur d'identité (introspection) et n'admet que
+  masqué), sinon il est refusé avant elle (`mcp.call_rejected`, `refusal: not_shown_whole`). Une
+  carte Slack ou Teams (OpenTag), qui montre dix lignes de 300 caractères au plus, ne peut autoriser
+  une action toujours soumise qu'elle n'a pas montrée en entier : la personne décide alors dans
+  Escouade. Au premier niveau, Docs crée le document en accès restreint. Docs vérifie chaque jeton auprès du fournisseur d'identité (introspection) et n'admet que
   le client d'Escouade (`OIDC_RS_ALLOWED_AUDIENCES`) : l'exploitant de Docs garde la main sur l'accès.
   Déconnecter Docs efface le jeton dans Escouade sans le révoquer chez le fournisseur d'identité.
 - **Tâches programmées et responsabilités** : une routine agit avec les accès de la personne qui l'a

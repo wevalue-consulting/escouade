@@ -5,7 +5,8 @@
  * vaut rien ; l'hôte de Docs et les adresses du fournisseur d'identité sont ceux de la configuration,
  * jamais ceux d'un appelant ou de la base ; le jeton ne part que vers l'API de Docs, sans suivre de
  * redirection ; la création d'un document est une écriture, soumise à la personne à chaque fois ; un
- * appel ne part jamais sur le compte d'une autre personne.
+ * appel ne part jamais sur le compte d'une autre personne ; une carte Slack ou Teams qui coupe une
+ * action fermée ne l'autorise pas.
  *
  *   cd server && TEST_DATABASE_URL=... bun scripts/mutants-lasuite.ts
  *
@@ -49,6 +50,9 @@ const CARD = "src/components/approvals/inline-approval.tsx";
 const CALLS = "src/plugins/plugin-store/calls.ts";
 const TYPES = "src/approvals/types.ts";
 const CARD_SUITE = "tests/approval-closed-card-details.test.tsx";
+const CHAT = "src/delivery/opentag.ts";
+const CHAT_AGENT = "src/delivery/opentag-agent.ts";
+const CHAT_SUITE = "tests/delivery-routes.test.ts";
 
 const MUTANTS: Mutant[] = [
   // La configuration : une adresse douteuse ferme, elle n'est jamais admise.
@@ -305,6 +309,71 @@ const MUTANTS: Mutant[] = [
     from: '    .replace(/[/\\\\]/g, "-")\n',
     to: "",
     suite: TRANSPORT_SUITE,
+  },
+  // Les gardes que la revue d'agent a trouvées sans mutant.
+  {
+    name: "une adresse qui n'est ni https ni http est admise",
+    file: CONFIG,
+    from: 'if (url.protocol !== "https:" && url.protocol !== "http:") {',
+    to: "if (false) {",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "un point final sur l'hôte est admis (l'ajout par adresse ne reconnaît plus Docs)",
+    file: CONFIG,
+    from: 'if (url.hostname.endsWith(".")) {',
+    to: "if (false) {",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "le transport appelle Docs sans configuration",
+    file: DOCS,
+    from: "if (!configuration) {",
+    to: "if (false) {",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "une réponse de Docs est lue quelle que soit sa taille",
+    file: DOCS,
+    from: "if (text.length > max) return { ok: false, tooLong: true };",
+    to: "",
+    suite: TRANSPORT_SUITE,
+  },
+  // Slack et Teams : une carte qui coupe une action fermée ne l'autorise pas.
+  {
+    name: "une carte Slack qui coupe une action fermée l'autorise quand même",
+    file: CHAT_AGENT,
+    from: "    !shownWholeInChat(record.action.args)",
+    to: "    false",
+    suite: CHAT_SUITE,
+  },
+  {
+    name: "la garde vaut pour toute action, fermée ou non",
+    file: CHAT_AGENT,
+    from: "    record.action.policy?.closed &&",
+    to: "    true &&",
+    suite: CHAT_SUITE,
+  },
+  {
+    name: "ce que l'aperçu masque passe pour montré en entier dans Slack",
+    file: CHAT,
+    from: "  if (!shownWhole(args)) return false;",
+    to: "",
+    suite: CHAT_SUITE,
+  },
+  {
+    name: "plus de dix lignes passent pour montrées en entier dans Slack",
+    file: CHAT,
+    from: "    details.length <= CHAT_CARD_FIELDS &&",
+    to: "",
+    suite: CHAT_SUITE,
+  },
+  {
+    name: "une valeur coupée à 300 caractères passe pour montrée en entier dans Slack",
+    file: CHAT,
+    from: "        value.length <= CHAT_CARD_VALUE_CHARS,",
+    to: "        true,",
+    suite: CHAT_SUITE,
   },
 ];
 

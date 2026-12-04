@@ -6,6 +6,7 @@ import {
   callTool,
   documentIdSegment,
   documentTitle,
+  MAX_DOCS_RESPONSE_CHARS,
   markdownFileName,
 } from "../src/plugins/lasuite-docs";
 import { startFakeLaSuite } from "./support/fake-lasuite";
@@ -441,6 +442,48 @@ describe("le jeton ne part que vers le Docs de la configuration", () => {
     } finally {
       fake.redirectEverythingTo(null);
       elsewhere.stop();
+    }
+  });
+
+  test("une réponse démesurée n'est pas lue au-delà de sa limite", async () => {
+    try {
+      fake.answerEverythingWith({ status: 200, size: MAX_DOCS_RESPONSE_CHARS });
+      const fits = await callTool(
+        alice(),
+        "list_recent_documents",
+        {},
+        ENVIRONMENT,
+      );
+      expect(fits.text).not.toContain("does not read");
+
+      fake.answerEverythingWith({
+        status: 200,
+        size: MAX_DOCS_RESPONSE_CHARS + 1,
+      });
+      const tooLong = await callTool(
+        alice(),
+        "list_recent_documents",
+        {},
+        ENVIRONMENT,
+      );
+      expect(tooLong.isError).toBe(true);
+      expect(tooLong.text).toContain(
+        `more than ${MAX_DOCS_RESPONSE_CHARS} characters`,
+      );
+
+      // Une erreur démesurée : refusée sans son détail.
+      fake.answerEverythingWith({ status: 400, size: 1_000_000 });
+      const error = await callTool(
+        alice(),
+        "list_recent_documents",
+        {},
+        ENVIRONMENT,
+      );
+      expect(error.isError).toBe(true);
+      expect(error.text).toContain("Docs refused this request (400)");
+      expect(error.text).not.toContain("xxx");
+    } finally {
+      fake.answerEverythingWith(null);
     }
   });
 

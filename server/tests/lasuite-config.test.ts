@@ -171,6 +171,20 @@ describe("la configuration La Suite", () => {
     expect(
       laSuiteUrlRefusal("LASUITE_DOCS_URL", "pas une adresse", NONE, "origin"),
     ).toContain("not a URL");
+    // Un point final écrit autrement le même hôte, que l'ajout par adresse ne reconnaîtrait pas.
+    for (const raw of [
+      "https://docs.ministere.example.",
+      "https://docs.ministere.example../",
+    ]) {
+      expect(
+        laSuiteUrlRefusal("LASUITE_DOCS_URL", raw, NONE, "origin"),
+      ).toContain("final dot");
+    }
+    const dotted = laSuiteConfiguration(
+      { ...PUBLIC, LASUITE_DOCS_URL: "https://docs.ministere.example." },
+      NONE,
+    );
+    expect(dotted.ok).toBe(false);
     expect(
       laSuiteUrlRefusal(
         "LASUITE_DOCS_URL",

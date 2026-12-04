@@ -183,9 +183,52 @@ function refusalFor(status: number, detail: string): string {
   return `Docs refused this request (${status})${detail ? `: ${detail}` : ""}.`;
 }
 
+/**
+ * Le plus long corps de réponse que le serveur lit de Docs, en caractères. `response.json()` gardait
+ * toute la réponse en mémoire, quelle qu'en soit la taille, dans le processus qui sert tout le monde.
+ * Un document lu en Markdown y tient largement ; le modèle n'en voit de toute façon que le début
+ * (`MAX_RESULT_CHARS`).
+ */
+export const MAX_DOCS_RESPONSE_CHARS = 2_000_000;
+/** Le plus long corps d'une réponse d'erreur lu : son détail est coupé à 300 caractères. */
+const MAX_DOCS_ERROR_CHARS = 20_000;
+
+/**
+ * Le JSON d'une réponse, lu par morceaux. Au-delà de `max` caractères, la lecture s'arrête et le
+ * reste n'est pas téléchargé. Décodé comme `response.json()` le décode : UTF-8, sans marque d'ordre.
+ */
+async function jsonWithin(
+  response: Response,
+  max: number,
+): Promise<{ ok: true; value: unknown } | { ok: false; tooLong: boolean }> {
+  if (!response.body) return { ok: false, tooLong: false };
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+      if (text.length > max) return { ok: false, tooLong: true };
+    }
+    text += decoder.decode();
+  } catch {
+    return { ok: false, tooLong: false };
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false, tooLong: false };
+  }
+}
+
 /** Le détail d'une réponse d'erreur de Docs (Django REST framework), court. */
 async function errorDetail(response: Response): Promise<string> {
-  const body = (await response.json().catch(() => null)) as unknown;
+  const read = await jsonWithin(response, MAX_DOCS_ERROR_CHARS);
+  const body = read.ok ? read.value : null;
   if (body === null || typeof body !== "object") return "";
   const parts: string[] = [];
   for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
@@ -278,14 +321,22 @@ async function docs(
       message: refusalFor(response.status, await errorDetail(response)),
     };
   }
-  const parsed = await response.json().catch(() => null);
-  if (parsed === null) {
+  const parsed = await jsonWithin(response, MAX_DOCS_RESPONSE_CHARS);
+  if (!parsed.ok) {
+    return {
+      ok: false,
+      message: parsed.tooLong
+        ? `Docs answered with more than ${MAX_DOCS_RESPONSE_CHARS} characters, which this deployment does not read.`
+        : "Docs answered with something other than JSON.",
+    };
+  }
+  if (parsed.value === null) {
     return {
       ok: false,
       message: "Docs answered with something other than JSON.",
     };
   }
-  return { ok: true, body: parsed };
+  return { ok: true, body: parsed.value };
 }
 
 type ListedDocument = {

@@ -82,6 +82,12 @@ export function laSuiteUrlRefusal(
   if (url.protocol !== "https:" && url.protocol !== "http:") {
     return `${name} must be an https address.`;
   }
+  // Un point final écrit autrement le même hôte, que les comparaisons d'hôte (l'ajout par adresse,
+  // `askerAccountOnlyEntryAt`) ne reconnaîtraient pas : `https://docs.ministere.fr.` laisserait
+  // ajouter par adresse un serveur sur l'hôte de Docs.
+  if (url.hostname.endsWith(".")) {
+    return `${name} must name its host without a final dot.`;
+  }
   const host = url.hostname.toLowerCase().replace(/\.+$/, "");
   if (
     url.protocol === "http:" &&

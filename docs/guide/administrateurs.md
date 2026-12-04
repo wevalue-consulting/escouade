@@ -294,8 +294,9 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
 - Le titre d'un document créé avec son contenu finit par `.md` : Docs nomme un document importé
   d'après son fichier.
 - La carte montre l'identifiant du document parent, pas encore son titre.
-- Une carte reçue dans Slack ou Teams (OpenTag) en montre une version raccourcie : la règle « en
-  entier » vaut pour la carte d'Escouade.
+- Une carte reçue dans Slack ou Teams (OpenTag) montre dix lignes de 300 caractères au plus. Une
+  action toujours soumise qu'elle ne montre pas en entier s'y refuse, mais ne s'y autorise pas : la
+  personne décide dans Escouade.
 - Déconnecter Docs efface le jeton dans Escouade ; il n'est pas révoqué chez le fournisseur
   d'identité, où il expire à sa date.
 - ProConnect n'a pas été essayé de bout en bout (seul Keycloak l'a été). Sa connexion à Docs dure
