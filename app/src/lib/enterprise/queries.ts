@@ -64,6 +64,8 @@ export type EnterpriseSettings = {
 export type EnterpriseOverview = {
   capabilities: CapabilitySetting[];
   settings: EnterpriseSettings;
+  /** Escouade : les réglages que la configuration du déploiement fixe (`MODEL_ALLOWLIST`). */
+  fixedSettings?: (keyof EnterpriseSettings)[];
   groups: string[];
   network: NetworkPolicy[];
   defaultDestinations: string[];
@@ -297,6 +299,11 @@ export type MyCapabilities = {
   capabilities: Partial<Record<CapabilityKey, boolean>>;
   /** False on a deployment running without enterprise controls, where the defaults stand. */
   enforced: boolean;
+  /**
+   * Escouade (#23) : les outils de l'ordinateur que la politique d'action refuse sans condition. Ils
+   * ne sont pas proposés au modèle ; le refus à l'exécution reste la garantie.
+   */
+  refusedTools?: string[];
 };
 
 /**

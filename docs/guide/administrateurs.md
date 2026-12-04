@@ -58,6 +58,27 @@ ALBERT_API_KEY=<votre jeton> bash scripts/albert-models.sh
 Choisissez pour `BOT_MODEL` un modèle qui accepte les appels d'outils (function calling) : sans eux,
 le collègue IA ne peut pas agir. La dictée passe aussi par Albert (`TRANSCRIPTION_*` dans le profil).
 
+### Fixer la liste des modèles dans la configuration
+
+**Disponible.** En équipe, une personne ne choisit que parmi les modèles qu'un administrateur a
+autorisés (Administration, Fournisseurs), plus le modèle par défaut. Cette liste vit dans la base.
+Pour qu'elle soit versionnée avec le reste de la configuration de l'instance, et qu'une base
+reconstruite ne la perde pas, posez-la dans `.env` :
+
+```bash
+MODEL_ALLOWLIST=openai/albert-large,openai/albert-small
+```
+
+Chaque entrée s'écrit comme dans l'écran : `<fournisseur>/<modèle>`, séparées par des virgules. Le
+fournisseur est celui des collègues IA (`BOT_PROVIDER`) ; derrière une passerelle, le modèle garde son
+propre préfixe (`openai/mistralai/mistral-large`). Une entrée sans `/` empêche le serveur de démarrer,
+et une entrée d'un autre fournisseur est signalée au démarrage (`model-allowlist-foreign-provider`).
+
+Posée, la variable fait foi : « Modèles autorisés uniquement » est activé, la liste ne se modifie plus
+dans l'écran, qui le dit. Un modèle hors liste n'est ni proposé ni exécuté. Retirez la variable pour
+rendre la main à l'écran ; la liste enregistrée auparavant revient alors. Sans effet pour une personne
+seule (`OPENBOT_SINGLE_USER=true`), qui voit tous les modèles de son fournisseur.
+
 ## Brancher ProConnect
 
 **Disponible.** Le parcours de connexion :
@@ -142,6 +163,14 @@ Champs utilisables : `tool.name`, `intent` (`read`, `navigate`, `type`, `activat
 
 Exemple : interdire le terminal aux tâches lancées sans personne devant l'écran :
 `initiator.kind == "routine" && intent == "run_command"`.
+
+Un outil qu'une règle `deny` refuse sans condition n'est même plus proposé aux collègues IA, en
+conversation comme dans les tâches sans écran : avec `intent == "run_command"`, le terminal disparaît
+de leurs outils, au lieu d'être tenté puis refusé. Seules comptent les règles faites uniquement de
+`intent == "…"` reliés par `||`, en mode `enforce`. Une règle avec une autre condition (comme
+l'exemple ci-dessus) laisse l'outil proposé, et le refus se fait à l'exécution. `computer_type` et
+`computer_key` restent toujours proposés : leur intention dépend de la touche. Le refus à
+l'exécution reste la garantie dans tous les cas.
 
 ## Gérer les personnes
 
@@ -238,3 +267,17 @@ est plus strict. Le registre inscrit chaque lecture et chaque écriture avec les
 **Disponible.** `docker compose up -d agent-computer` démarre l'ordinateur partagé (navigateur,
 fichiers, terminal) ; dans `.env`, `AGENT_COMPUTER_URL=http://localhost:4100` et `COMPUTER_TOKEN`. En
 production, un ordinateur par personne passe par le superviseur (`COMPUTER_SUPERVISOR_URL`).
+
+**Image tout-en-un.** Son ordinateur sert tous les collègues IA de toutes les personnes. Dès qu'un
+fournisseur d'identité est configuré, chaque collègue IA d'une personne range ses fichiers dans son
+propre dossier (`/workspace/computers/<personne>~<collègue>/`) : un collègue IA ne liste ni ne lit
+les fichiers d'un autre avec ses outils de fichiers. Seule une personne seule sur son poste
+(`OPENBOT_SINGLE_USER=true` sans fournisseur) garde un dossier unique. `COMPUTER_SEPARATE_WORKSPACES`
+posé à `on` ou `off` l'emporte.
+
+Ce n'est pas une frontière de sécurité : une commande lancée dans le terminal peut lire les autres
+dossiers. Pour séparer vraiment les personnes, donnez-leur un ordinateur chacune (superviseur).
+
+Une instance déjà utilisée en équipe avec cette image garde ses anciens fichiers à la racine de
+`/workspace`, que les collègues IA ne voient plus une fois les dossiers séparés. Déplacez-les dans le
+bon dossier, ou posez `COMPUTER_SEPARATE_WORKSPACES=off` le temps de le faire.
