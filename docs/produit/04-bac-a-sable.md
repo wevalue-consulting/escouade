@@ -151,10 +151,11 @@ ne croie pas actif un réglage que le mode coupe :
   arrête le tour.
 - Le contrôle se fait avant chaque tour, aux deux portes d'admission (spec 01, point 5) : un tour
   lancé depuis le navigateur y passe comme les autres. Un plafond ne coupe pas un tour en cours
-  (arbitrage de Félix, #69) : le dépassement est borné à un tour par compte actif, par les limites
-  d'un tour en mode bac à sable et par le plafond de comptes actifs. Un contrôle à chaque pas, dans
-  l'enveloppe du modèle qui additionne déjà l'usage de chaque pas
-  (`toolkit/src/copilotkit/last-step.ts`), le réduirait à un pas : c'est à proposer dans #69.
+  (#69, décision de Yacine, mainteneur, le 4 décembre 2026) : le dépassement est borné à un tour par
+  compte actif, par les limites d'un tour en mode bac à sable et par le plafond de comptes actifs.
+  Un contrôle à chaque pas, dans l'enveloppe du modèle qui additionne déjà l'usage de chaque pas
+  (`toolkit/src/copilotkit/last-step.ts`), le réduirait à un pas : écarté pour la v1, à reprendre
+  si le dépassement se révèle coûteux.
 - Pour l'instance : un budget global de jetons par jour, et un nombre de comptes actifs en même temps
   (chaque document Grist ouvert lance son propre moteur). Quand l'un est atteint, la page « Essayer »
   dit que le bac à sable public est complet pour le moment.

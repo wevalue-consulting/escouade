@@ -22,22 +22,21 @@ Prérequis communs :
 
 - le compteur de jetons par exécution, [#69](https://github.com/wevalue-consulting/escouade/issues/69),
   pour les plafonds du bac à sable public (spec 04), l'évaluation (spec 06) et, plus tard, le coût
-  par chaîne (spec 01). Il doit donc être à l'étape v1 du Project. Il place aujourd'hui son contrôle
-  dans `server/src/agents/turn-admission.ts`, par où un tour lancé depuis le navigateur ne passe
-  pas : il doit contrôler aux deux portes d'admission (spec 01, point 5). Un contrôle à chaque pas,
-  plutôt qu'avant le tour suivant, est à proposer à Félix dans #69 (spec 04, point 5) ;
+  par chaîne (spec 01). Il est à l'étape v1, point 6 de [`docs/v1.md`](../v1.md). Il contrôle avant
+  chaque tour, aux deux portes d'admission (spec 01, point 5), y compris pour un tour lancé depuis
+  le navigateur ;
 - le format du paquet étendu au chef d'équipe et à ses droits `bot` (spec 01, issue 1), pour les
   specs 01, 02, 03 et 04.
 
 Les specs à l'étape v1 viennent après le point 5 de [`docs/v1.md`](../v1.md) (instance WeValue
-installée), dans l'ordre du Project. Elles ajoutent une quinzaine d'issues à la v1, sur trois dépôts, plus #69.
-`docs/v1.md` ne les liste pas encore : un mainteneur le met à jour, ou passe certaines au pilote,
-avant que les issues v1 soient créées. Chaque découpage donne les prérequis de chaque issue et le
-dépôt où elle vit.
+installée), dans l'ordre du Project, et `docs/v1.md` les liste (points 6 à 11). Elles ajoutent une
+quinzaine d'issues à la v1, sur trois dépôts, plus #69. Chaque découpage donne les prérequis de
+chaque issue et le dépôt où elle vit.
 
 ## Historique
 
-Félix et Yacine maintiennent Escouade chez WeValue Consulting. Elephant-Goldfish est une méthode de
+Yacine est le mainteneur d'Escouade chez WeValue Consulting ; Félix et Clément (CI, sécurité) y
+contribuent. Elephant-Goldfish est une méthode de
 relecture publiée par Google : des relecteurs neufs, chacun avec un angle (vue d'ensemble,
 compréhension, conception, structure, style), relisent le document sans l'historique de son
 écriture.
@@ -47,10 +46,12 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   [#68](https://github.com/wevalue-consulting/escouade/issues/68). Les arbitrages remplacent la
   proposition d'origine quand ils diffèrent.
 - 4 décembre 2026 : specs reprises selon #68, puis seconde revue Elephant-Goldfish des specs
-  reprises, publiée sur la PR qui ferme #68. Deux points attendent un mainteneur : une correction
-  contredit un arbitrage, le comportement au redémarrage d'une consultation (spec 01), à confirmer
-  par Félix ; et l'envoi d'un avatar passe de la v1 au pilote (spec 07). Avant de créer les issues
-  v1, `docs/v1.md` est à mettre à jour et #69 à corriger (« Prérequis communs »).
+  reprises, publiée sur la PR qui ferme #68.
+- 4 décembre 2026 : Yacine, mainteneur, tranche les points que la revue lui a laissés. Il retient
+  le comportement au redémarrage d'une consultation (spec 01), qui corrige un arbitrage de #68 ; il
+  passe au pilote l'envoi d'un avatar (spec 07) et à plus tard le coût par chaîne affiché (spec 01) ;
+  il garde le contrôle du compteur de #69 avant chaque tour, aux deux portes ; il met les specs v1
+  dans `docs/v1.md`, le bac à sable public en dernier.
 
 ## Gabarit
 

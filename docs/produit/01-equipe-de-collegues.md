@@ -151,7 +151,7 @@ demande a déclenché ; le paquet ne sait pas livrer une équipe.
   comme il coupe aujourd'hui tout tour en cours : l'agent voit la réponse s'interrompre et relance sa
   demande. Rien n'a été écrit, puisque les spécialistes ne font que lire. L'arbitrage de #68 disait
   « l'appel échoue et le chef le dit » ; ce n'est pas possible, le chef d'équipe s'arrêtant avec ses
-  consultations. Ce point est à confirmer par Félix dans l'issue de la consultation.
+  consultations. Yacine, mainteneur, a retenu ce comportement le 4 décembre 2026.
 
 ### 3. En lecture seule en v1
 
@@ -321,8 +321,7 @@ Toutes dans le dépôt `escouade`.
    Prérequis : issue 1.
 3. Consulter un collègue de l'équipe : `run_subagent` vers un collègue autorisé, liste blanche de
    lectures, délai, carte au nom du spécialiste et bouton « Demander à », mesure de charge (v1 ;
-   zone sensible si elle touche `server/src/approvals/`). Prérequis : issue 2. Confirmer avec Félix
-   le comportement au redémarrage.
+   zone sensible si elle touche `server/src/approvals/`). Prérequis : issue 2.
 4. Chaîne : identifiant créé aux deux portes d'admission, écrit dans le `payload` du registre,
    registre filtré par chaîne (v1 ; zone sensible si elle touche `server/src/approvals/`). Prérequis :
    aucun.
