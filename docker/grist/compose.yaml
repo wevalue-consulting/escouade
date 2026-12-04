@@ -1,0 +1,118 @@
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+#
+# Grist en images figées, pour toute administration : connexion des personnes par OIDC, bac à
+# sable gVisor, sauvegarde quotidienne et restauration. Pas de serveur MCP : Escouade appelle
+# l'API de Grist par son application (#88).
+#
+#   cp .env.example .env    # puis remplir .env
+#   docker compose up -d --wait
+#
+# Exploitation (démarrer, sauvegarder, restaurer, changer la clé du compte dédié) :
+# docs/grist.md. Guide du RSSI : docs/guide/rssi.md, section « Grist ».
+#
+# - Image : gristlabs/grist-oss (Apache-2.0, sans le code de l'édition complète), épinglée par sa
+#   version et son empreinte. Rien n'est téléchargé au démarrage : ni paquet, ni extension, ni
+#   liste de widgets.
+# - gVisor deux fois : le conteneur tourne sous `runsc` (runtime Docker à installer, voir
+#   docs/grist.md), et Grist exécute les formules de chaque document dans son propre bac à
+#   sable gVisor, sans réseau.
+# - Ce que la spec 05 coupe est écrit en dur ici, pas dans .env : un .env ne peut pas le rouvrir.
+# - Sauvegarde : ./sauvegarder.sh (chaque jour par cron), copie vers un S3 compatible si
+#   SAUVEGARDE_S3_BUCKET est écrit. Restauration : ./restaurer.sh <archive>.
+name: grist
+
+services:
+  grist:
+    # Grist 1.7.23 (28/11/2026), index multi-architecture (amd64, arm64).
+    image: gristlabs/grist-oss:1.7.23@sha256:42f456ed506b11a3cd32e8557af260c7627bfeae533a5cca7e8bf9049b4fba3a
+    pull_policy: missing
+    # Le conteneur entier sous gVisor. `runc` ne sert qu'au diagnostic (docs/grist.md, Dépanner).
+    runtime: ${GRIST_RUNTIME:-runsc}
+    restart: unless-stopped
+    environment:
+      APP_HOME_URL: "${GRIST_URL:?GRIST_URL manque (adresse publique de Grist, par exemple https://grist.ministere.fr)}"
+      GRIST_SESSION_SECRET: ${GRIST_SESSION_SECRET:?GRIST_SESSION_SECRET manque (openssl rand -hex 32)}
+      # L'administrateur de l'installation : il se connecte par OIDC avec cette adresse.
+      GRIST_ADMIN_EMAIL: ${GRIST_ADMIN_EMAIL:?GRIST_ADMIN_EMAIL manque}
+      GRIST_IN_SERVICE: "true"
+      GRIST_DEFAULT_LOCALE: fr
+
+      # Connexion des personnes : OIDC (https://support.getgrist.com/install/oidc/). Retour du
+      # fournisseur d'identité sur <GRIST_URL>/oauth2/callback.
+      GRIST_OIDC_SP_HOST: ${GRIST_URL}
+      GRIST_OIDC_IDP_ISSUER: ${GRIST_OIDC_IDP_ISSUER:?GRIST_OIDC_IDP_ISSUER manque}
+      GRIST_OIDC_IDP_CLIENT_ID: ${GRIST_OIDC_IDP_CLIENT_ID:?GRIST_OIDC_IDP_CLIENT_ID manque}
+      GRIST_OIDC_IDP_CLIENT_SECRET: ${GRIST_OIDC_IDP_CLIENT_SECRET:?GRIST_OIDC_IDP_CLIENT_SECRET manque}
+      GRIST_OIDC_IDP_SCOPES: ${GRIST_OIDC_IDP_SCOPES:-openid email profile}
+      GRIST_OIDC_IDP_ENABLED_PROTECTIONS: ${GRIST_OIDC_IDP_ENABLED_PROTECTIONS:-PKCE,STATE,NONCE}
+      # Grist refuse une adresse que le fournisseur ne dit pas vérifiée (`email_verified`).
+      GRIST_OIDC_SP_IGNORE_EMAIL_VERIFIED: ${GRIST_OIDC_SP_IGNORE_EMAIL_VERIFIED:-false}
+      GRIST_OIDC_IDP_SKIP_END_SESSION_ENDPOINT: ${GRIST_OIDC_IDP_SKIP_END_SESSION_ENDPOINT:-false}
+      # Personne n'entre sans se connecter ; seul l'administrateur crée une organisation (site
+      # d'équipe) ; pas de site personnel. L'espace réservé à Escouade est une organisation.
+      GRIST_FORCE_LOGIN: "true"
+      GRIST_ORG_CREATION_ANYONE: "false"
+      GRIST_PERSONAL_ORGS: "false"
+      # Le compte Grist dédié à Escouade est un compte de service, membre de la seule
+      # organisation réservée.
+      GRIST_ENABLE_SERVICE_ACCOUNTS: "true"
+
+      # Formules : chaque document dans son bac à sable gVisor, sans réseau. Jamais `unsandboxed`.
+      GRIST_SANDBOX_FLAVOR: ${GRIST_SANDBOX_FLAVOR:-gvisor}
+
+      # Coupé (spec 05) : REQUEST, webhooks, télémétrie, vérification des versions, liste de
+      # widgets, passage à l'édition complète téléchargée depuis grist-static.com.
+      GRIST_ENABLE_REQUEST_FUNCTION: "false"
+      ALLOWED_WEBHOOK_DOMAINS: ""
+      GRIST_TELEMETRY_LEVEL: "off"
+      GRIST_ALLOW_AUTOMATIC_VERSION_CHECKING: "false"
+      GRIST_WIDGET_LIST_URL: ""
+      GRIST_SERVER_EDITION: community
+      GRIST_EXT_FULL_EDITION_BASE_URL: ""
+      GRIST_HIDE_UI_ELEMENTS: billing,templates,tutorials,supportGrist,sendToDrive,importFromAirtable
+
+      # Lu par sauvegarde/grist.py (docker compose exec), pas par Grist.
+      SAUVEGARDE_JOURS: ${SAUVEGARDE_JOURS:-30}
+    volumes:
+      - grist-donnees:/persist
+      - grist-sauvegardes:/sauvegardes
+      - ./sauvegarde:/opt/escouade:ro
+    # Écoute locale par défaut : le proxy TLS de l'hôte vient devant.
+    ports:
+      - "${GRIST_ECOUTE:-127.0.0.1:8484}:8484"
+    mem_limit: ${GRIST_MEMOIRE:-2g}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8484/status"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # Copie des sauvegardes vers un S3 compatible, et retour pour une restauration. Ne tourne que
+  # lancé par sauvegarder.sh ou restaurer.sh (`docker compose run`).
+  sauvegarde:
+    image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
+    pull_policy: missing
+    profiles: [sauvegarde]
+    entrypoint: ["sh", "/opt/escouade/s3.sh"]
+    environment:
+      SAUVEGARDE_JOURS: ${SAUVEGARDE_JOURS:-30}
+      SAUVEGARDE_S3_BUCKET: ${SAUVEGARDE_S3_BUCKET:-}
+      SAUVEGARDE_S3_PREFIXE: ${SAUVEGARDE_S3_PREFIXE:-grist}
+      RCLONE_CONFIG_DEST_TYPE: s3
+      RCLONE_CONFIG_DEST_PROVIDER: ${SAUVEGARDE_S3_FOURNISSEUR:-Other}
+      RCLONE_CONFIG_DEST_ENDPOINT: ${SAUVEGARDE_S3_ENDPOINT:-}
+      RCLONE_CONFIG_DEST_REGION: ${SAUVEGARDE_S3_REGION:-}
+      RCLONE_CONFIG_DEST_ACCESS_KEY_ID: ${SAUVEGARDE_S3_ACCESS_KEY_ID:-}
+      RCLONE_CONFIG_DEST_SECRET_ACCESS_KEY: ${SAUVEGARDE_S3_SECRET_ACCESS_KEY:-}
+      RCLONE_CONFIG_DEST_ENV_AUTH: "false"
+      RCLONE_CONFIG_DEST_NO_CHECK_BUCKET: "true"
+    volumes:
+      - grist-sauvegardes:/sauvegardes
+      - ./sauvegarde:/opt/escouade:ro
+    mem_limit: 256m
+
+volumes:
+  grist-donnees:
+  grist-sauvegardes:

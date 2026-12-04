@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+"""Client de l'essai de docker/grist, lancé par ../essai.sh dans le service `essai`.
+
+  preparer  connexion OIDC de l'administrateur ; organisation réservée « escouade » et une
+            autre ; compte de service membre de la seule « escouade » ; document ; bac à sable
+            des formules, réseau et REQUEST ; isolement ; changement de clé. Écrit l'état dans
+            /etat/essai.json.
+  modifier  ajoute un enregistrement après la sauvegarde.
+  verifier  après la restauration : l'enregistrement d'après la sauvegarde a disparu, le reste
+            est là, le bac à sable et la connexion marchent encore.
+
+Chaque vérification affiche « OK : … » ; la première qui échoue arrête l'essai (code 1).
+"""
+
+import html.parser
+import http.cookiejar
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+GRIST = os.environ.get("ESSAI_GRIST", "http://grist:8484").rstrip("/")
+COURRIEL = os.environ.get("ESSAI_COURRIEL", "admin@essai.test")
+MOT_DE_PASSE = os.environ.get("ESSAI_MOT_DE_PASSE", "essai-admin")
+ETAT = "/etat/essai.json"
+TABLE = "Suivi"
+
+
+class Echec(Exception):
+    pass
+
+
+def ok(message):
+    print(f"OK : {message}", flush=True)
+
+
+def exiger(condition, message, detail=None):
+    if not condition:
+        raise Echec(message if detail is None else f"{message} ({detail})")
+    ok(message)
+
+
+class PolitiqueEssai(http.cookiejar.DefaultCookiePolicy):
+    """Le réseau d'essai est en http : un cookie marqué Secure doit quand même repartir."""
+
+    def return_ok_secure(self, cookie, request):
+        return True
+
+
+class Suivi(urllib.request.HTTPRedirectHandler):
+    """Garde les adresses des redirections, pour voir par où passe la connexion."""
+
+    def __init__(self):
+        super().__init__()
+        self.adresses = []
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        self.adresses.append(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class FormulaireKeycloak(html.parser.HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.action = None
+
+    def handle_starttag(self, tag, attrs):
+        attributs = dict(attrs)
+        if tag == "form" and attributs.get("id") == "kc-form-login":
+            self.action = attributs.get("action")
+
+
+def connecter():
+    """Connexion par OIDC comme le ferait un navigateur : Grist, Keycloak, retour sur Grist."""
+    jarre = http.cookiejar.CookieJar(policy=PolitiqueEssai())
+    suivi = Suivi()
+    navigateur = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jarre), suivi)
+    with navigateur.open(f"{GRIST}/login", timeout=30) as reponse:
+        page = reponse.read().decode("utf-8", "replace")
+    autorisation = next((a for a in suivi.adresses if "/protocol/openid-connect/auth" in a), None)
+    exiger(autorisation, "Grist envoie la personne au fournisseur d'identité", suivi.adresses)
+    parametres = urllib.parse.parse_qs(urllib.parse.urlsplit(autorisation).query)
+    attendus = ("client_id", "redirect_uri", "state", "nonce", "code_challenge")
+    manquants = [nom for nom in attendus if nom not in parametres]
+    exiger(not manquants, "Demande d'autorisation avec state, nonce et PKCE", f"manquent {manquants}")
+
+    formulaire = FormulaireKeycloak()
+    formulaire.feed(page)
+    exiger(formulaire.action, "Page de connexion du fournisseur reçue", page[:300])
+    suivi.adresses.clear()
+    champs = {"username": COURRIEL, "password": MOT_DE_PASSE, "credentialId": ""}
+    with navigateur.open(formulaire.action, data=urllib.parse.urlencode(champs).encode(), timeout=60) as reponse:
+        page = reponse.read().decode("utf-8", "replace")
+    retour = any("/oauth2/callback" in adresse for adresse in suivi.adresses)
+    exiger(retour, "Retour du fournisseur sur /oauth2/callback", page[:300])
+    return navigateur
+
+
+def appel(methode, chemin, cle=None, corps=None, navigateur=None, attendus=(200,), brut=False):
+    donnees = None if corps is None else json.dumps(corps).encode()
+    requete = urllib.request.Request(GRIST + chemin, data=donnees, method=methode)
+    # Grist exige l'un de ces en-têtes pour une écriture authentifiée par le seul cookie de session.
+    requete.add_header("X-Requested-With", "XMLHttpRequest")
+    if donnees is not None:
+        requete.add_header("Content-Type", "application/json")
+    if cle:
+        requete.add_header("Authorization", f"Bearer {cle}")
+    ouvreur = navigateur or urllib.request.build_opener()
+    try:
+        with ouvreur.open(requete, timeout=60) as reponse:
+            statut, texte = reponse.status, reponse.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as erreur:
+        statut, texte = erreur.code, erreur.read().decode("utf-8", "replace")
+    if statut not in attendus:
+        raise Echec(f"{methode} {chemin} : {statut}, attendu {attendus} ({texte[:300]})")
+    if brut or not texte:
+        return statut, texte
+    try:
+        return statut, json.loads(texte)
+    except ValueError:
+        return statut, texte
+
+
+def enregistrements(document, cle):
+    _, reponse = appel("GET", f"/api/docs/{document}/tables/{TABLE}/records", cle)
+    return sorted(reponse["records"], key=lambda r: r["id"])
+
+
+def intitules(document, cle):
+    return [r["fields"].get("Intitule") for r in enregistrements(document, cle)]
+
+
+def domaines(cle):
+    _, organisations = appel("GET", "/api/orgs", cle)
+    return sorted(o.get("domain") for o in organisations)
+
+
+def charger():
+    with open(ETAT, encoding="utf-8") as fichier:
+        return json.load(fichier)
+
+
+def preparer():
+    navigateur = connecter()
+    _, profil = appel("GET", "/api/profile/user", navigateur=navigateur)
+    courriel = profil.get("email") if isinstance(profil, dict) else profil
+    exiger(courriel == COURRIEL, "Connexion par OIDC : Grist reconnaît la personne", courriel)
+    _, cle_admin = appel("POST", "/api/profile/apikey", corps={"force": True}, navigateur=navigateur, brut=True)
+    cle_admin = cle_admin.strip().strip('"')
+    exiger(len(cle_admin) >= 20, "Clé d'API de l'administrateur créée")
+
+    # L'espace réservé à Escouade est une organisation (site d'équipe). Une autre organisation
+    # tient lieu de ce qu'Escouade ne doit pas voir.
+    _, org = appel("POST", "/api/orgs", cle_admin, {"name": "Escouade", "domain": "escouade"})
+    _, autre = appel("POST", "/api/orgs", cle_admin, {"name": "Autre service", "domain": "autre"})
+    exiger(isinstance(org, int) and isinstance(autre, int), "Organisations créées par l'administrateur")
+    _, dossier = appel("POST", f"/api/orgs/{org}/workspaces", cle_admin, {"name": "Essai"})
+    _, document = appel("POST", f"/api/workspaces/{dossier}/docs", cle_admin, {"name": "Suivi"})
+    _, dossier_autre = appel("POST", f"/api/orgs/{autre}/workspaces", cle_admin, {"name": "Interne"})
+    _, document_autre = appel("POST", f"/api/workspaces/{dossier_autre}/docs", cle_admin, {"name": "Confidentiel"})
+    table = {"tables": [{"id": TABLE, "columns": [{"id": "Intitule"}]}]}
+    appel("POST", f"/api/docs/{document}/tables", cle_admin, table)
+    appel("POST", f"/api/docs/{document_autre}/tables", cle_admin, table)
+    ok("Documents créés dans les deux organisations")
+
+    # Le compte Grist dédié : un compte de service, membre de la seule organisation réservée.
+    _, compte = appel(
+        "POST",
+        "/api/service-accounts",
+        cle_admin,
+        {"label": "Escouade", "description": "Clé de service d'Escouade (essai)", "expiresAt": "2027-12-31"},
+    )
+    exiger(
+        str(compte.get("login", "")).endswith("@serviceaccounts.invalid") and compte.get("key"),
+        "Compte de service créé avec sa clé",
+        compte.get("login"),
+    )
+    appel("PATCH", f"/api/orgs/{org}/access", cle_admin, {"delta": {"users": {compte["login"]: "editors"}}})
+    cle = compte["key"]
+    exiger(domaines(cle) == ["escouade"], "La clé du compte de service ne voit que l'organisation réservée", domaines(cle))
+    refus = [
+        appel("GET", f"/api/docs/{document_autre}", cle, attendus=(403, 404))[0],
+        appel("GET", f"/api/docs/{document_autre}/tables/{TABLE}/records", cle, attendus=(403, 404))[0],
+    ]
+    ok(f"Un document d'une autre organisation lui est refusé ({refus})")
+
+    corps = {"records": [{"fields": {"Intitule": "avant sauvegarde"}}]}
+    appel("POST", f"/api/docs/{document}/tables/{TABLE}/records", cle, corps)
+    exiger(intitules(document, cle) == ["avant sauvegarde"], "Le compte de service écrit dans l'organisation réservée")
+
+    # Bac à sable : une formule ne voit pas les fichiers du conteneur, n'a pas de réseau, et
+    # REQUEST est coupée. Sans bac à sable, /etc n'est pas vide et grist:8484 répond 200.
+    colonnes = {
+        "columns": [
+            {"id": "Etc", "fields": {"isFormula": True, "formula": "len(__import__('glob').glob('/etc/*'))"}},
+            {
+                "id": "Reseau",
+                "fields": {
+                    "isFormula": True,
+                    "formula": "__import__('urllib.request').request.urlopen('http://grist:8484/status', timeout=5).status",
+                },
+            },
+            {"id": "Requete", "fields": {"isFormula": True, "formula": "REQUEST('http://grist:8484/status').status_code"}},
+        ]
+    }
+    appel("POST", f"/api/docs/{document}/tables/{TABLE}/columns", cle_admin, colonnes)
+    time.sleep(10)  # REQUEST répond après coup quand elle est ouverte : lui laisser le temps
+    champs = enregistrements(document, cle_admin)[0]["fields"]
+    exiger(champs.get("Etc") == 0, "Bac à sable : une formule ne voit aucun fichier de /etc", champs.get("Etc"))
+    exiger(champs.get("Reseau") != 200, "Bac à sable : une formule n'atteint pas le réseau", champs.get("Reseau"))
+    exiger(champs.get("Requete") != 200, "REQUEST coupée", champs.get("Requete"))
+
+    # Changement de la clé du compte de service (guide RSSI).
+    _, nouveau = appel("POST", f"/api/service-accounts/{compte['id']}/apikey", cle_admin)
+    nouvelle = nouveau.get("key")
+    exiger(nouvelle and nouvelle != cle, "Clé du compte de service changée")
+    appel("GET", "/api/orgs", cle, attendus=(401, 403))
+    ok("L'ancienne clé est refusée")
+    exiger(domaines(nouvelle) == ["escouade"], "La nouvelle clé est acceptée")
+
+    with open(ETAT, "w", encoding="utf-8") as fichier:
+        json.dump({"document": document, "cle": nouvelle}, fichier)
+
+
+def modifier():
+    etat = charger()
+    corps = {"records": [{"fields": {"Intitule": "après sauvegarde"}}]}
+    appel("POST", f"/api/docs/{etat['document']}/tables/{TABLE}/records", etat["cle"], corps)
+    exiger(
+        intitules(etat["document"], etat["cle"]) == ["avant sauvegarde", "après sauvegarde"],
+        "Enregistrement ajouté après la sauvegarde",
+    )
+
+
+def verifier():
+    etat = charger()
+    avant = intitules(etat["document"], etat["cle"])
+    exiger(avant == ["avant sauvegarde"], "Après la restauration, le document est revenu à l'état de la sauvegarde", avant)
+    exiger(domaines(etat["cle"]) == ["escouade"], "Le compte de service n'a toujours que l'organisation réservée")
+    # Une ligne nouvelle fait calculer ses formules par le Grist redémarré.
+    corps = {"records": [{"fields": {"Intitule": "après restauration"}}]}
+    appel("POST", f"/api/docs/{etat['document']}/tables/{TABLE}/records", etat["cle"], corps)
+    champs = enregistrements(etat["document"], etat["cle"])[-1]["fields"]
+    exiger(
+        champs.get("Etc") == 0 and champs.get("Reseau") != 200,
+        "Bac à sable toujours actif après le redémarrage",
+        (champs.get("Etc"), champs.get("Reseau")),
+    )
+    navigateur = connecter()
+    _, profil = appel("GET", "/api/profile/user", navigateur=navigateur)
+    exiger(isinstance(profil, dict) and profil.get("email") == COURRIEL, "Connexion par OIDC après la restauration")
+
+
+def main():
+    phases = {"preparer": preparer, "modifier": modifier, "verifier": verifier}
+    if len(sys.argv) != 2 or sys.argv[1] not in phases:
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        phases[sys.argv[1]]()
+    except (Echec, urllib.error.URLError, OSError, KeyError, ValueError) as erreur:
+        print(f"ÉCHEC : {erreur}", file=sys.stderr)
+        return 1
+    print(f"Phase {sys.argv[1]} réussie.", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

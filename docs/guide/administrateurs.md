@@ -266,6 +266,12 @@ du collègue IA. Une pile de test locale (Grist et son serveur MCP) est décrite
 [`docker/mcp/README.md`](../../docker/mcp/README.md). Les écritures dans Grist passent par la carte de
 validation.
 
+**Installer Grist lui-même** : `docker/grist/`, en images figées, avec la connexion des personnes par
+OIDC, gVisor et une sauvegarde quotidienne ([`docs/grist.md`](../grist.md)). L'organisation Grist
+réservée à Escouade et son compte de service y sont décrits. **À venir**
+([#88](https://github.com/wevalue-consulting/escouade/issues/88)) : Escouade appelle ce Grist par son
+application, sans serveur MCP, et cette section sera réécrite.
+
 Docs ne passe pas par ce chemin : voir la section suivante.
 
 ## Brancher Docs (La Suite numérique)

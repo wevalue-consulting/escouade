@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+#
+# Essai de la composition Grist : ajouté à ../compose.yaml par ../essai.sh, jamais en service.
+#
+# - Réseau interne, sans sortie vers l'extérieur : Grist démarre et sert sans rien télécharger.
+# - Aucun port publié. Le client d'essai (service `essai`) parle à Grist et à Keycloak sur ce réseau.
+# - Keycloak tient lieu de fournisseur d'identité, un S3 local (Silo) de destination des
+#   sauvegardes.
+# - Mémoire bornée pour chaque service.
+#
+# Les chemins sont relatifs à docker/grist, le dossier du premier fichier de la composition.
+# Tous les secrets d'ici et de ../essai.sh sont des valeurs d'essai, à ne jamais réutiliser.
+services:
+  grist:
+    ports: !reset []
+    depends_on:
+      keycloak:
+        condition: service_healthy
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.1.3@sha256:2ce6c7c70994c70dbbd70b372a5422c3b4eebb32583175eac03751320609e52c
+    pull_policy: missing
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_HOSTNAME: http://keycloak:8080
+      KC_HTTP_ENABLED: "true"
+    volumes:
+      - ./essai/realm-essai.json:/opt/keycloak/data/import/realm-essai.json:ro
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf 'GET /realms/essai/.well-known/openid-configuration HTTP/1.0\r\nHost: keycloak:8080\r\n\r\n' >&3 &&
+          read -r ligne <&3 &&
+          case "$$ligne" in *" 200 "*) exit 0 ;; *) exit 1 ;; esac
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 20s
+    mem_limit: 1g
+
+  s3:
+    image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
+    pull_policy: missing
+    entrypoint: ""
+    command: silo server /data
+    environment:
+      MINIO_ROOT_USER: essai
+      MINIO_ROOT_PASSWORD: essai-s3-secret
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 2s
+      timeout: 20s
+      retries: 60
+    mem_limit: 512m
+
+  s3-seau:
+    image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
+    pull_policy: missing
+    profiles: [essai]
+    depends_on:
+      s3:
+        condition: service_healthy
+    entrypoint: ""
+    command:
+      - sh
+      - -c
+      - mc alias set local http://s3:9000 essai essai-s3-secret && mc mb --ignore-existing local/grist-sauvegardes
+    mem_limit: 256m
+
+  # Le client d'essai : l'image de Grist pour son Python, hors gVisor (ce n'est pas Grist).
+  essai:
+    image: gristlabs/grist-oss:1.7.23@sha256:42f456ed506b11a3cd32e8557af260c7627bfeae533a5cca7e8bf9049b4fba3a
+    pull_policy: missing
+    runtime: runc
+    profiles: [essai]
+    entrypoint: ["python3", "/essai/essai.py"]
+    environment:
+      ESSAI_GRIST: http://grist:8484
+      ESSAI_COURRIEL: admin@essai.test
+      ESSAI_MOT_DE_PASSE: essai-admin
+    volumes:
+      - ./essai/essai.py:/essai/essai.py:ro
+      - essai-etat:/etat
+    mem_limit: 256m
+
+networks:
+  default:
+    internal: true
+
+volumes:
+  essai-etat:
