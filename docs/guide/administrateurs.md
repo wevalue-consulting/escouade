@@ -208,3 +208,44 @@ est plus strict. Le registre inscrit chaque lecture et chaque écriture avec les
 **Disponible.** `docker compose up -d agent-computer` démarre l'ordinateur partagé (navigateur,
 fichiers, terminal) ; dans `.env`, `AGENT_COMPUTER_URL=http://localhost:4100` et `COMPUTER_TOKEN`. En
 production, un ordinateur par personne passe par le superviseur (`COMPUTER_SUPERVISOR_URL`).
+
+## Apprentissage automatique
+
+**Disponible.** Chaque personne active l'apprentissage pour elle-même, dans **Capacités >
+Compétences** (désactivé par défaut). Le modèle par défaut de l'instance relit alors ses
+conversations privées terminées et lui propose des compétences, qu'elle accepte ou refuse. Rien
+n'est partagé sans sa demande et votre validation. Conception et garanties :
+[`apprentissage.md`](../souverainete/apprentissage.md).
+
+Variables, toutes facultatives :
+
+| Variable | Défaut | Effet |
+|---|---|---|
+| `APPRENTISSAGE` | `actif` | `coupe` arrête toute analyse et retire la section des pages des personnes. |
+| `APPRENTISSAGE_INACTIVITE_MINUTES` | 240 | Une conversation est terminée après ce délai sans message. |
+| `APPRENTISSAGE_ANALYSES_PAR_PERSONNE` | 5 | Analyses par personne et par jour, heure de Paris. `0` arrête tout. |
+| `APPRENTISSAGE_ANALYSES_PAR_INSTANCE` | 50 | Analyses par jour pour toute l'instance. |
+| `APPRENTISSAGE_PROPOSITIONS_EN_ATTENTE` | 10 | Au-delà, plus d'analyse pour la personne tant qu'elle n'a pas décidé. |
+| `APPRENTISSAGE_TERMES_SENSIBLES` | vide | Noms de clients ou de projets, séparés par des virgules, que la relecture signale avant un partage. |
+
+Une valeur illisible garde le défaut, et le serveur le signale au démarrage.
+
+**Coût.** Une analyse est un appel au modèle par défaut : environ 8 000 jetons en entrée, sans cache,
+et 500 en sortie. Aux tarifs mesurés au banc du 4 décembre 2026 pour Mistral Large, cela fait environ
+0,007 $ par analyse, et au plus 0,40 $ par jour au plafond de 50. Cette dépense passe par la même clé
+que les conversations : réglez le plafond de l'instance en conséquence. **Administration >
+Compétences**, section **Apprentissage automatique**, affiche les totaux du jour et du mois, sans
+détail par personne.
+
+**Valider un partage.** **Administration > Compétences**, section **Demandes de partage**. Vous voyez
+le texte figé de la demande, les passages relevés par la relecture, qui la fait et quand, mais jamais
+la conversation d'origine. Corrigez le texte si besoin, cochez au moins un collègue IA, puis
+**Valider et partager** : la compétence devient celle de l'instance, avec ce texte, et la personne ne
+peut plus la modifier. **Refuser…** demande un motif, que la personne lit. Une compétence apprise qui
+n'a pas été partagée n'apparaît pas dans votre liste, et personne d'autre que sa propriétaire ne peut
+la poser sur un collègue IA, pas même un administrateur.
+
+**Traces.** Le registre note chaque compétence acceptée, chaque demande, chaque validation et chaque
+refus (`configuration.changed`, cible `skill`). Les analyses ne gardent que leur issue et leurs
+jetons, tant que la conversation existe. Le texte d'une proposition décidée est effacé au bout de 30
+jours.

@@ -137,6 +137,27 @@ venir »).
 - Pour Microsoft 365 : l'inscription Entra (locataire unique, permissions déléguées seules, pas de
   `Mail.Send`), la date d'expiration du secret, et `MICROSOFT_365_TENANT_ID`.
 
+## L'apprentissage automatique
+
+L'apprentissage propose à une personne des compétences tirées de ses propres conversations. Il ajoute
+un flux : le texte d'une conversation privée terminée part au **modèle par défaut de l'instance**,
+celui des conversations, et à aucune autre adresse. Conception :
+[`apprentissage.md`](../souverainete/apprentissage.md).
+
+| Question | Réponse |
+|---|---|
+| Qui l'ouvre | Chaque personne pour elle-même, désactivé par défaut. `APPRENTISSAGE=coupe` le ferme pour toute l'instance. |
+| Ce qui part | Ce que la personne a écrit et les réponses écrites du collègue IA, dans 24 000 caractères au plus. Ni pièces jointes, ni résultats d'outils, ni consignes système. La conversation est enveloppée comme un contenu non fiable. |
+| Quelles conversations | Celles de la personne, dans une conversation dont elle est le seul membre, terminées après l'activation. Jamais un groupe, une conversation quittée, ni un fil du serveur (tâches programmées, relais). |
+| Combien | 5 analyses par personne et 50 par instance et par jour, par défaut, réglables. |
+| Qui voit une compétence apprise | Sa propriétaire seule. L'administrateur ne la voit pas et ne peut pas la poser sur un collègue IA. |
+| Partage | Sur demande de la personne, après une relecture qui signale les données de mission et une case qu'elle coche. L'administrateur valide le texte figé de la demande, sans accès à la conversation d'origine. Rien n'est partagé sans lui. |
+| Traces | Registre d'audit : acceptation, demande, validation, refus. Les analyses ne gardent que l'issue et les jetons. |
+
+Ces garanties sont tenues par des tests d'intégration sur une vraie base
+(`server/tests/apprentissage.integration.test.ts`). Chaque contrôle a été retiré un à un pour
+vérifier qu'un test échoue sans lui.
+
 ## À venir
 
 - Refus au démarrage d'une clé de modèle posée sans `OPENAI_BASE_URL` : aujourd'hui la liste des

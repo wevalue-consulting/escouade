@@ -305,7 +305,10 @@ compétence de l'instance. Ce qu'elle a modifié entre sa demande et la validati
 **ce qui est partagé est exactement ce que l'admin a validé.**
 
 **Rétention.** Propositions refusées ou expirées : texte effacé après 30 jours, empreinte gardée.
-Propositions en attente : expirées après 30 jours. Analyses : 90 jours. Départ d'une personne :
+Propositions en attente : expirées après 30 jours. Analyses : gardées tant que la conversation
+existe, et supprimées avec elle. Elles ne portent ni texte ni extrait, seulement l'issue et les
+jetons ; sans elles, une conversation analysée puis oubliée par la file serait analysée et payée une
+seconde fois. Départ d'une personne :
 réglage, analyses, propositions et compétences personnelles partent avec elle. Ses compétences déjà
 partagées restent à l'instance.
 
