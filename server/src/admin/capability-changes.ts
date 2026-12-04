@@ -12,6 +12,7 @@
  *   so it can never disagree with the switches it previews. For a permission somebody loses, their
  *   own recent use of it, where the trail records that use ({@link CAPABILITY_ACTIVITY}).
  */
+import { productName } from "@openbot/shared/product-name";
 import type { AuditEvent, AuditEventQuery, AuditReader } from "../audit";
 import {
   CAPABILITIES,
@@ -116,7 +117,7 @@ export function checkCapabilityChanges(
         "scope",
         groups.length > 0
           ? `There's no group called "${change.scopeId}". The groups are ${list(groups)}.`
-          : `There's no group called "${change.scopeId}". OpenBot has no groups yet.`,
+          : `There's no group called "${change.scopeId}". ${productName()} has no groups yet.`,
       );
     if (change.scopeKind === "group" && change.allowed === false)
       problem(

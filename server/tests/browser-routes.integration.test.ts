@@ -831,7 +831,7 @@ describe("opening a person's own browser", () => {
     );
     expect(mine).toEqual([
       expect.objectContaining({
-        label: "OpenBot browser",
+        label: "Escouade browser",
         via: "openbot-browser",
         extensionId: RECORDER_EXTENSION_ID,
         installId: computerId.slice("person-".length),
@@ -843,7 +843,7 @@ describe("opening a person's own browser", () => {
           event.eventType === "recorder.connected" &&
           event.targetId === connection.connectionId,
       )?.payload,
-    ).toMatchObject({ via: "openbot-browser", label: "OpenBot browser" });
+    ).toMatchObject({ via: "openbot-browser", label: "Escouade browser" });
 
     // The browser's network policy went to its computer ahead of the browser: the open web and this OpenBot and the
     // Intelligence gateway by name on their own ports, nothing inside the deployment.

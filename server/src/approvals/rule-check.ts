@@ -9,6 +9,7 @@
  * ({@link globMatches}) and the tools, effects and Bots this OpenBot has, and says what is wrong with
  * each in words a model can act on and an admin can read.
  */
+import { productName } from "@openbot/shared/product-name";
 import { globMatches } from "./policy";
 import {
   type RuleVocabulary,
@@ -112,10 +113,10 @@ function rowProblems(
       rule.toolRef.startsWith("mcp/")
         ? `"${rule.toolRef}" matches no tool: no tool here starts with mcp/. An app's tool is <app id>/<tool>, such as ${example}/*.`
         : rule.toolRef.includes("*")
-          ? `"${rule.toolRef}" matches no tool OpenBot has.${apps.length ? ` Apps set up: ${list(apps)}.` : " No apps are set up."}`
+          ? `"${rule.toolRef}" matches no tool ${productName()} has.${apps.length ? ` Apps set up: ${list(apps)}.` : " No apps are set up."}`
           : apps.includes(prefix) || rule.toolRef.includes("/")
-            ? `"${rule.toolRef}" is not a tool OpenBot has.${apps.includes(prefix) ? ` ${prefix} has: ${list(tools.filter((tool) => tool.scope.kind === "app" && tool.scope.app === prefix).map((tool) => tool.ref.slice(prefix.length + 1)))}.` : apps.length ? ` Apps set up: ${list(apps)}.` : " No apps are set up."}`
-            : `"${rule.toolRef}" is not a tool OpenBot has. Name an app's tool as <app id>/<tool>, or one of OpenBot's own, such as computer_click.`,
+            ? `"${rule.toolRef}" is not a tool ${productName()} has.${apps.includes(prefix) ? ` ${prefix} has: ${list(tools.filter((tool) => tool.scope.kind === "app" && tool.scope.app === prefix).map((tool) => tool.ref.slice(prefix.length + 1)))}.` : apps.length ? ` Apps set up: ${list(apps)}.` : " No apps are set up."}`
+            : `"${rule.toolRef}" is not a tool ${productName()} has. Name an app's tool as <app id>/<tool>, or one of ${productName()}'s own, such as computer_click.`,
     );
     return problems;
   }

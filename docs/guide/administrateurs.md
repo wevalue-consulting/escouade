@@ -59,6 +59,32 @@ L'application s'installe aussi depuis le navigateur (manifeste et icône servis 
 **À venir** : un chart Helm documenté pour Kubernetes, en cloud qualifié SecNumCloud ou dans le
 datacenter du ministère.
 
+### Où le nom du produit apparaît encore
+
+Le `product_name` du paquet est aussi le nom que citent :
+- les assistants d'administration, dans leurs consignes au modèle et dans leurs erreurs (par exemple
+  « Escouade needs a model key… ») ; ce sont les assistants des droits, de la liste d'adresses du
+  réseau, des règles d'approbation, de la consigne de revue automatique, des limites, des actions
+  d'une application, des questions au registre et de « Et si… ? » ;
+- les refus à la connexion : domaine de courriel non admis, accès retiré par un administrateur,
+  connexion d'organisation, requête venue d'un autre site ;
+- les refus Microsoft Entra (Microsoft 365), inutilisés avec ProConnect ;
+- le navigateur propre d'une personne (« Escouade browser » dans Réglages, Navigateurs, et dans le
+  registre), et le fournisseur des Routines dans le catalogue des applications.
+
+Une connexion de navigateur déjà enregistrée garde son ancien libellé « OpenBot browser » jusqu'à la
+prochaine ouverture de ce navigateur, qui la remplace.
+
+Là où un nom de produit serait faux, le texte n'en dit aucun : « This deployment… » pour une
+instance, « the personal edition » pour l'édition personnelle, et « on ne sait pas si elle a abouti »
+pour une action dont l'issue est inconnue.
+
+Restent sous le nom OpenBot :
+- l'application de bureau et sa page de connexion ;
+- l'extension Recorder ;
+- l'apprentissage, en cours de retrait ;
+- le texte anglais de l'interface (#121).
+
 ## Brancher Albert
 
 **Disponible.** Albert est compatible avec l'API d'OpenAI. Dans `.env` :

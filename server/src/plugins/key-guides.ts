@@ -1,3 +1,4 @@
+import { productName } from "@openbot/shared/product-name";
 import type { BrokerField } from "./broker";
 
 /**
@@ -222,7 +223,8 @@ const PLAIN_LABELS: Record<string, string> = {
 const BROKER_NAME = /\bcomposio\b/gi;
 
 function forPerson(text: string): string {
-  return text.replace(BROKER_NAME, "OpenBot");
+  // Une fonction, pour qu'un « $ » dans le nom du produit ne soit pas lu comme un motif de remplacement.
+  return text.replace(BROKER_NAME, () => productName());
 }
 
 /** The form's boxes, each labelled and explained for a person. Names and order are untouched. */

@@ -31,6 +31,7 @@
  * which one settles it. The ones a real action would never reach are marked so.
  */
 
+import { productName } from "@openbot/shared/product-name";
 import { appToolName, connectorName } from "@openbot/shared/tool-name";
 import type {
   WhatIfLayer,
@@ -209,7 +210,7 @@ function capabilitySource(answer: CapabilityAnswer): string {
     case "organization":
       return "set for everybody";
     default:
-      return "OpenBot's default";
+      return `${productName()}'s default`;
   }
 }
 
@@ -261,7 +262,7 @@ function enterpriseLayers(
   const installed = readers.enterprise();
   const isApp = Boolean(context.mcp?.server);
   if (!installed) {
-    const none = "No admin controls are set up on this OpenBot.";
+    const none = "No admin controls are set up on this deployment.";
     return {
       capabilities: layer("capabilities", "allows", none),
       ...(isApp
@@ -282,7 +283,7 @@ function enterpriseLayers(
       layers.capabilities = layer(
         "capabilities",
         "refuses",
-        "The admin controls haven't loaded, so OpenBot refuses every action until they do.",
+        `The admin controls haven't loaded, so ${productName()} refuses every action until they do.`,
         { page: "/admin/permissions" },
       );
     } else if (check.control === "app_allowlist") {
@@ -453,7 +454,7 @@ async function approvalLayers(
       approvals: layer(
         "approvals",
         "allows",
-        "Approvals aren't set up on this OpenBot.",
+        "Approvals aren't set up on this deployment.",
       ),
     };
 
@@ -544,7 +545,7 @@ async function approvalLayers(
       "approvals",
       "allows",
       group
-        ? "No rule asks about this, with OpenBot's default settings for a member."
+        ? `No rule asks about this, with ${productName()}'s default settings for a member.`
         : "No rule or setting asks about this.",
       ruleExtra,
     );

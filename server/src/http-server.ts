@@ -18,7 +18,7 @@ import {
   openGatewaySocket,
 } from "./intelligence-gateway-proxy";
 import {
-  CROSS_SITE_REFUSAL,
+  crossSiteRefusal,
   crossSiteRequest,
   type FrontDoorBindings,
   isWebSocketUpgrade,
@@ -285,7 +285,7 @@ export function startHttpServer(deps: {
         isWebSocketUpgrade(request.headers) &&
         crossSiteRequest(request, trusted)
       ) {
-        return Response.json({ error: CROSS_SITE_REFUSAL }, { status: 403 });
+        return Response.json({ error: crossSiteRefusal() }, { status: 403 });
       }
       if (url.pathname === "/api/audio/transcriptions") {
         server.timeout(request, DICTATION_HTTP_IDLE_SECONDS);
