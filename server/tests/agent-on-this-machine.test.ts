@@ -141,28 +141,39 @@ function configWith(thisMachineHost: string | undefined) {
   );
 }
 
-const requireUser: MiddlewareHandler<{ Variables: AppVariables }> = async (
-  context,
-  next,
-) => {
-  // Essayer une adresse externe est réservé aux administrateurs (tests/external-bots.integration.test.ts).
-  context.set("actor", {
-    id: "person",
-    email: "p@openbot.test",
-    role: "admin",
-  });
-  await next();
-};
+/**
+ * The person, signed in. Escouade : essayer une adresse externe est réservé aux administrateurs
+ * (tests/external-bots.integration.test.ts) ; les tests de ce fichier essaient en administrateur,
+ * sauf celui qui montre le refus.
+ */
+function signedInAs(
+  role: "admin" | "user",
+): MiddlewareHandler<{ Variables: AppVariables }> {
+  return async (context, next) => {
+    context.set("actor", { id: "person", email: "p@openbot.test", role });
+    await next();
+  };
+}
 
 /** POST /test-connection, wired from configuration the way app.ts wires it, on a laptop. */
 async function testConnection(
   thisMachineHost: string | undefined,
   endpoint: string,
 ) {
+  const response = await tryConnection(thisMachineHost, endpoint, "admin");
+  return (await response.json()) as { ok: boolean; reason?: string };
+}
+
+/** The same request, as `role`, with the whole answer. */
+async function tryConnection(
+  thisMachineHost: string | undefined,
+  endpoint: string,
+  role: "admin" | "user",
+) {
   const config = configWith(thisMachineHost);
   const routes = createAgentRoutes(
     {} as never,
-    requireUser,
+    signedInAs(role),
     true,
     undefined,
     new Set(),
@@ -176,12 +187,11 @@ async function testConnection(
       ? { thisMachineHost: config.thisMachineHost }
       : undefined,
   );
-  const response = await routes.request("http://openbot.test/test-connection", {
+  return routes.request("http://openbot.test/test-connection", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ endpoint }),
   });
-  return (await response.json()) as { ok: boolean; reason?: string };
 }
 
 describe("testing an agent on the person's own machine", () => {
@@ -193,6 +203,23 @@ describe("testing an agent on the person's own machine", () => {
     );
     expect(result).toMatchObject({ ok: true });
     expect(hosts).toEqual([`127.0.0.1:${agent.port}`]);
+  });
+
+  // Escouade (#42) : hors mode mono-utilisateur, un agent sur la machine de la personne est une
+  // adresse externe comme une autre. Seul un administrateur l'essaie ; pour un autre, le refus vient
+  // avant tout appel, et l'agent, qui répond à l'administrateur juste au-dessus, ne reçoit rien.
+  test("a person who is not an admin cannot try an agent on their own machine, and nothing reaches it", async () => {
+    hosts.length = 0;
+    const response = await tryConnection(
+      "127.0.0.1",
+      `http://127.0.0.2:${agent.port}/ag-ui`,
+      "user",
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      refusal: "external_endpoint",
+    });
+    expect(hosts).toEqual([]);
   });
 
   test("the address the person typed is the one moved", async () => {

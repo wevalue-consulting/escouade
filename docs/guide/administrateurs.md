@@ -206,6 +206,8 @@ bureau ou l'application mobile, qu'il ne livre pas :
   `OPENBOT_EXPO_PUSH`), ou pour montrer un appareil déjà inscrit, qu'on peut alors retirer, ou un envoi
   passé.
 
+Si le serveur ne répond pas, ces sections restent affichées avec le message d'erreur.
+
 Les pages d'apprentissage ne sont pas concernées.
 
 ## Consulter le registre

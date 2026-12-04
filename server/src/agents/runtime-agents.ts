@@ -1,4 +1,5 @@
 import { and, eq, isNotNull, isNull, or } from "drizzle-orm";
+import { type AuditStore, recordAuditEvent } from "../audit";
 import type { ManagedAgentConfig } from "../config";
 import { type RegisteredAgent, registeredAgentFromRow } from "../copilot";
 import type { CredentialSecretReader } from "../credentials";
@@ -23,6 +24,45 @@ import {
 import { isManagedEndpoint } from "./managed-endpoint";
 import type { AgentActor } from "./profile-types";
 
+/** Ce que le chargeur sait d'un lancement refusé : qui l'a lancé, quel collègue IA, vers où. */
+export type ExternalRunRefusal = {
+  actor: AgentActor;
+  agentId: string;
+  /** Déjà nettoyée pour le registre (`endpointForRecord`). */
+  endpoint: string;
+};
+
+/**
+ * Escouade : l'inscription au registre d'un lancement refusé, telle que le serveur la branche sur le
+ * chargeur (`index.ts`), comme les refus de création. Jamais bloquante : le lancement est déjà refusé
+ * quand elle tourne, et une écriture manquée est seulement journalisée.
+ *
+ * `localAccountId` : le compte de développement local, qui n'est pas toujours une ligne de `users`
+ * et n'est donc pas inscrit comme auteur.
+ */
+export function recordExternalRunRefusal(
+  auditStore: AuditStore,
+  localAccountId: string,
+): (refusal: ExternalRunRefusal) => void {
+  return ({ actor, agentId, endpoint }) => {
+    void recordAuditEvent(auditStore, {
+      eventType: "bot.external_endpoint_refused",
+      targetType: "agent",
+      targetId: agentId,
+      ...(actor.id !== localAccountId ? { actorUserId: actor.id } : {}),
+      payload: {
+        bot: agentId,
+        actor: actor.id,
+        reason: "owner_not_admin",
+        attempted: "run",
+        endpoint,
+      },
+    }).catch((error) => {
+      console.error("Could not record a refused external Bot run.", error);
+    });
+  };
+}
+
 /**
  * Read the agents one person may run, on every request.
  *
@@ -41,11 +81,7 @@ export function createRuntimeAgentLoader(
    * `external-endpoint.ts`). Appelé quand le collègue IA est lancé, pas quand il est chargé : ce
    * chargeur tourne à chaque requête, et une ligne par requête noierait le registre.
    */
-  onExternalRunRefused?: (refusal: {
-    actor: AgentActor;
-    agentId: string;
-    endpoint: string;
-  }) => void,
+  onExternalRunRefused?: (refusal: ExternalRunRefusal) => void,
   /** `singleUser` : la seule personne est administrateur (voir `ownerRoleOf`). */
   options: { singleUser?: boolean } = {},
 ) {

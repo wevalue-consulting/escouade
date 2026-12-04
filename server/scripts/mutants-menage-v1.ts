@@ -37,6 +37,9 @@ const APP_FRENCH = "app/tests/interface-en-francais.test.tsx";
 const NEW_BOT = "app/tests/new-bot-sheet.test.tsx";
 const THIS_COMPUTER = "app/tests/this-computer-hors-bureau.test.ts";
 const DEVICES = "app/tests/devices-settings.test.tsx";
+const COMPUTERS_PAGE = "app/tests/personal-settings.test.tsx";
+const BOT_AUDIT = "server/tests/bot-lifecycle-audit.test.ts";
+const ON_THIS_MACHINE = "server/tests/agent-on-this-machine.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([EXTERNAL_BOTS]);
@@ -163,6 +166,14 @@ const MUTANTS: Mutant[] = [
     suites: [EXTERNAL_BOTS],
   },
   {
+    name: "un non-administrateur essaie un agent sur sa propre machine, et la requête part",
+    group: "#42",
+    file: ROUTES,
+    from: "external(body.endpoint) &&",
+    to: "false &&",
+    suites: [ON_THIS_MACHINE],
+  },
+  {
     name: "la modification ne vérifie plus une nouvelle adresse externe",
     group: "#42",
     file: ROUTES,
@@ -209,6 +220,55 @@ const MUTANTS: Mutant[] = [
     from: "const ownEndpoints = [...(managedRun?.endpoints ?? []), managedEndpoint];",
     to: "const ownEndpoints = [managedEndpoint];",
     suites: [EXTERNAL_BOTS, AGENT_ROUTES],
+  },
+  // #42 : le registre garde l'adresse sans secret.
+  {
+    name: "la création inscrit l'adresse avec ses identifiants et sa chaîne de requête",
+    group: "#42",
+    file: ROUTES,
+    from: "? { endpoint: endpointForRecord(parsed.value.endpoint) }\n          : {}),\n        hasKey:",
+    to: "? { endpoint: parsed.value.endpoint }\n          : {}),\n        hasKey:",
+    suites: [BOT_AUDIT],
+  },
+  {
+    name: "la modification inscrit l'adresse avec ses identifiants et sa chaîne de requête",
+    group: "#42",
+    file: ROUTES,
+    from: "? { endpoint: endpointForRecord(parsed.value.endpoint) }\n          : {}),\n        ...(parsed.value.auth",
+    to: "? { endpoint: parsed.value.endpoint }\n          : {}),\n        ...(parsed.value.auth",
+    suites: [BOT_AUDIT],
+  },
+  {
+    name: "le lancement refusé inscrit l'adresse avec ses identifiants et sa chaîne de requête",
+    group: "#42",
+    file: LOADER,
+    from: "const endpoint = endpointForRecord(agent.endpoint);",
+    to: "const endpoint = agent.endpoint;",
+    suites: [EXTERNAL_BOTS],
+  },
+  {
+    name: "le serveur inscrit un lancement refusé sous une autre action",
+    group: "#42",
+    file: LOADER,
+    from: 'eventType: "bot.external_endpoint_refused",',
+    to: 'eventType: "bot.isolation_refused",',
+    suites: [EXTERNAL_BOTS],
+  },
+  {
+    name: "le serveur inscrit un lancement refusé comme une création",
+    group: "#42",
+    file: LOADER,
+    from: 'attempted: "run",',
+    to: 'attempted: "create",',
+    suites: [EXTERNAL_BOTS],
+  },
+  {
+    name: "le serveur inscrit le compte local comme auteur du lancement",
+    group: "#42",
+    file: LOADER,
+    from: "...(actor.id !== localAccountId ? { actorUserId: actor.id } : {}),",
+    to: "...{ actorUserId: actor.id },",
+    suites: [EXTERNAL_BOTS],
   },
   // #42 : au lancement, quelle que soit l'origine de la ligne.
   {
@@ -434,17 +494,49 @@ const MUTANTS: Mutant[] = [
     name: "« Vos appareils » reste affiché sans notification ni appareil",
     group: "écrans",
     file: "app/src/components/settings/devices.tsx",
-    from: "if (!reach.data?.available.push && !reach.data?.devices.length) return null;",
-    to: "",
+    from: "if (reach.data && !reach.data.available.push && !reach.data.devices.length)",
+    to: "if (false)",
+    suites: [DEVICES],
+  },
+  {
+    name: "« Vos appareils » disparaît quand les notifications ne se lisent pas",
+    group: "écrans",
+    file: "app/src/components/settings/devices.tsx",
+    from: "if (reach.data && !reach.data.available.push && !reach.data.devices.length)",
+    to: "if (!reach.data?.available.push && !reach.data?.devices.length)",
     suites: [DEVICES],
   },
   {
     name: "« Envois récents » reste affiché sans canal ni envoi",
     group: "écrans",
     file: "app/src/components/settings/devices.tsx",
-    from: "if (!anyChannel && !reach.data?.deliveries.length) return null;",
+    from: "if (reach.data && !anyChannel && !reach.data.deliveries.length) return null;",
     to: "",
     suites: [DEVICES],
+  },
+  {
+    name: "« Envois récents » disparaît quand les notifications ne se lisent pas",
+    group: "écrans",
+    file: "app/src/components/settings/devices.tsx",
+    from: "if (reach.data && !anyChannel && !reach.data.deliveries.length) return null;",
+    to: "if (!anyChannel && !reach.data?.deliveries.length) return null;",
+    suites: [DEVICES],
+  },
+  {
+    name: "« L'application de bureau est hors ligne » s'affiche sans réponse du serveur",
+    group: "écrans",
+    file: "app/src/components/manage/computers-page.tsx",
+    from: "{desktop && !connected && !loading ? (",
+    to: "{!connected && !loading ? (",
+    suites: [COMPUTERS_PAGE],
+  },
+  {
+    name: "« hors ligne » est tu pour un serveur qui ne dit rien du bureau",
+    group: "écrans",
+    file: "app/src/components/manage/computers-page.tsx",
+    from: "hostAccess.data !== undefined && hostAccess.data.desktop !== false",
+    to: "hostAccess.data?.desktop === true",
+    suites: [COMPUTERS_PAGE],
   },
 ];
 

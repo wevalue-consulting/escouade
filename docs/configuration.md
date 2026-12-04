@@ -341,7 +341,7 @@ base reste la référence. Désactivé tant qu'aucun endpoint n'est défini.
 | `COMPUTER_BROWSER_MODE` | `headed` (par défaut sous Linux, sur un écran virtuel Xvfb) ou `headless`. |
 | `AGENT_COMPUTER_POLICY` | Règles d'action en JSON : `{"mode":"enforce","deny":[...],"allow":[...]}`. `mode` vaut `enforce` ou `dry-run`. Un JSON invalide empêche le démarrage. |
 | `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` | `true` autorise la navigation vers des adresses privées. Développement local uniquement ; refusé en production. |
-| `AGENT_ENDPOINT_ALLOWED_HOSTS` | Adresses privées où un agent externe peut être déclaré, séparées par des virgules. Hôte, avec port facultatif ; correspondance exacte. |
+| `AGENT_ENDPOINT_ALLOWED_HOSTS` | Adresses privées où un agent externe peut être déclaré, séparées par des virgules. Hôte, avec port facultatif ; correspondance exacte. Réservé aux administrateurs : seul un administrateur crée, repointe, duplique ou essaie un collègue IA sur l'un de ces hôtes, comme sur toute adresse que le déploiement ne fait pas tourner lui-même (voir le [guide du RSSI](guide/rssi.md)). |
 | `OPENBOT_ONE_COMPUTER_EACH` | `false` avec `start.sh` : un poste partagé au lieu d'un par personne. |
 
 Exemple de règles d'action pour une administration :

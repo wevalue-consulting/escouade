@@ -299,6 +299,9 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
       {hostAccess.data?.desktop === false ? null : (
         <HostFoldersSection
           connected={hostAccess.data?.connected ?? false}
+          desktop={
+            hostAccess.data !== undefined && hostAccess.data.desktop !== false
+          }
           grants={hostAccess.data?.grants ?? []}
           botIds={(agents.data ?? []).map((agent) => agent.id)}
           loading={hostAccess.isPending || agents.isPending}
@@ -629,6 +632,12 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
 type HostFoldersSectionProps = {
   botIds: string[];
   connected: boolean;
+  /**
+   * Escouade : le serveur a répondu, et ne dit pas « pas de bureau » (un serveur plus ancien ne le
+   * dit pas du tout : c'est oui). Faux sans réponse (chargement, erreur) : « l'application de bureau
+   * est hors ligne » ne vaut qu'avec une réponse.
+   */
+  desktop: boolean;
   grants: HostFolderGrant[];
   loading: boolean;
   nameFor: (botId: string) => string;
@@ -650,6 +659,7 @@ type HostFoldersSectionProps = {
 function HostFoldersSection({
   botIds: knownBotIds,
   connected,
+  desktop,
   grants,
   loading,
   nameFor,
@@ -690,7 +700,7 @@ function HostFoldersSection({
         </p>
       ) : null}
 
-      {!connected && !loading ? (
+      {desktop && !connected && !loading ? (
         <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
           {t(
             "L'application de bureau est hors ligne. Ouvrez-la pour valider des dossiers ou lancer des commandes.",

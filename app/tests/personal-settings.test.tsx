@@ -239,7 +239,8 @@ describe("the Computer page", () => {
 
   async function renderPage(
     edition: "team" | "personal",
-    host: HostAccessStatus = hostAccess,
+    /** `null` : le serveur ne répond pas, la page lit l'erreur. */
+    host: HostAccessStatus | null = hostAccess,
     computers: ComputerFleet = fleet,
   ) {
     const client = clientFor(edition);
@@ -249,7 +250,7 @@ describe("the Computer page", () => {
     client.setQueryData(computerKeys.fleet(), computers);
     // No Bot is hidden: a name not on the list is then a Bot that is gone.
     client.setQueryData(agentKeys.list(true), []);
-    client.setQueryData(hostAccessKeys.status(), host);
+    if (host) client.setQueryData(hostAccessKeys.status(), host);
     client.setQueryData(agentKeys.list(false), [assistant]);
     const router = createRouter({
       history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -436,6 +437,42 @@ describe("the Computer page", () => {
     expect(
       view.getByRole("heading", { name: "Your Bots' browsers" }),
     ).toBeTruthy();
+  });
+
+  // Escouade (#71) : « hors ligne » ne se dit qu'avec une réponse du serveur, et un serveur qui ne
+  // dit rien du bureau (plus ancien) compte comme le bureau.
+  test("with the desktop app offline, the folders section says so", async () => {
+    for (const host of [
+      { ...hostAccess, desktop: true },
+      hostAccess,
+    ] satisfies HostAccessStatus[]) {
+      const view = await renderPage("personal", host);
+      expect(foldersSection(view).textContent).toContain(
+        "The desktop app is offline.",
+      );
+      cleanup();
+    }
+  });
+
+  test("when folder access cannot be read, shows the error and not that the desktop app is offline", async () => {
+    const originalFetch = global.fetch;
+    global.fetch = (async (input: RequestInfo | URL) =>
+      String(input).includes("/api/host-access")
+        ? Response.json(
+            { error: "Folder access could not be read." },
+            { status: 500 },
+          )
+        : Response.json({}, { status: 404 })) as unknown as typeof fetch;
+    try {
+      const view = await renderPage("personal", null);
+      const folders = foldersSection(view);
+      expect((await within(folders).findByRole("alert")).textContent).toBe(
+        "Folder access could not be read.",
+      );
+      expect(folders.textContent).not.toContain("The desktop app is offline.");
+    } finally {
+      global.fetch = originalFetch;
+    }
   });
 
   /** A folder request still open, as `GET /api/host-access` lists it. */

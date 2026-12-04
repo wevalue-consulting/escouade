@@ -55,7 +55,10 @@ import { createBotReset } from "./agents/lifecycle-reset";
 import { createAgentProfileStore } from "./agents/profile-store";
 import type { AgentActor } from "./agents/profile-types";
 import { isUnattended, runModeOf } from "./agents/run-mode";
-import { createRuntimeAgentLoader } from "./agents/runtime-agents";
+import {
+  createRuntimeAgentLoader,
+  recordExternalRunRefusal,
+} from "./agents/runtime-agents";
 import { createSubagents, SUBAGENT_HANDED_BACK } from "./agents/subagent";
 import { toolLimitRecorder } from "./agents/tool-limit";
 import { serverTurnAdmission } from "./agents/turn-admission";
@@ -582,28 +585,11 @@ const loadAgentsForActor = createRuntimeAgentLoader(
   agentVault,
   config.managedAgent,
   /*
-   * Un collègue IA à adresse externe refusé au lancement (son propriétaire n'est pas
-   * administrateur), au registre comme les refus de création. Jamais bloquant : le lancement est déjà
-   * refusé quand ceci tourne. Voir `agents/external-endpoint.ts`.
+   * Un collègue IA à adresse externe refusé au lancement, au registre (voir `external-endpoint.ts`).
+   * Son propre magasin du registre : `bootAuditStore` n'est construit que plus bas, et un magasin ne
+   * garde rien d'autre que la base.
    */
-  ({ actor, agentId, endpoint }) => {
-    void recordAuditEvent(bootAuditStore, {
-      eventType: "bot.external_endpoint_refused",
-      targetType: "agent",
-      targetId: agentId,
-      // Le compte de développement local n'est pas toujours une ligne de `users`.
-      ...(actor.id !== DEV_ACTOR.id ? { actorUserId: actor.id } : {}),
-      payload: {
-        bot: agentId,
-        actor: actor.id,
-        reason: "owner_not_admin",
-        attempted: "run",
-        endpoint,
-      },
-    }).catch((error) => {
-      console.error("Could not record a refused external Bot run.", error);
-    });
-  },
+  recordExternalRunRefusal(createAuditStore(database), DEV_ACTOR.id),
   { singleUser: config.singleUser },
 );
 await synchronizeTenantPackage(database, tenantPackage);

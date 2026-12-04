@@ -130,3 +130,34 @@ test("Escouade : a past delivery keeps Recent deliveries, even with no channel l
   const view = draw(<RecentDeliveries />);
   expect(await view.findByText("Progress")).toBeTruthy();
 });
+
+// Escouade (#71) : sans réponse du serveur, rien ne dit qu'il n'y a ni canal ni appareil. Les deux
+// sections restent, pour montrer l'erreur au lieu de disparaître sans un mot.
+function failing() {
+  requests.length = 0;
+  global.fetch = (async (input: RequestInfo | URL) => {
+    requests.push(`GET ${String(input)}`);
+    return Response.json(
+      { error: "Notifications could not be read." },
+      { status: 500 },
+    );
+  }) as unknown as typeof fetch;
+}
+
+test("Escouade : when notifications cannot be read, Your devices stays to show the error", async () => {
+  failing();
+  const view = draw(<NativeDevices />);
+  expect((await view.findByRole("alert")).textContent).toBe(
+    "Notifications could not be read.",
+  );
+  expect(view.getByText("Your devices")).toBeTruthy();
+});
+
+test("Escouade : when notifications cannot be read, Recent deliveries stays to show the error", async () => {
+  failing();
+  const view = draw(<RecentDeliveries />);
+  expect((await view.findByRole("alert")).textContent).toBe(
+    "Notifications could not be read.",
+  );
+  expect(view.getByText("Recent deliveries")).toBeTruthy();
+});

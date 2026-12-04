@@ -16,7 +16,10 @@ import {
 } from "../src/agents/external-endpoint";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import { createAgentRoutes } from "../src/agents/routes";
-import { createRuntimeAgentLoader } from "../src/agents/runtime-agents";
+import {
+  createRuntimeAgentLoader,
+  recordExternalRunRefusal,
+} from "../src/agents/runtime-agents";
 import { createAuditStore } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
 import { createDatabase } from "../src/db/client";
@@ -346,7 +349,8 @@ describe("un non-administrateur", () => {
     expect(copies).toEqual([]);
   });
 
-  test("n'essaie pas une adresse externe, et rien ne part", async () => {
+  // Qu'aucune requête ne parte, `agent-on-this-machine.test.ts` le montre avec un agent qui écoute.
+  test("n'essaie pas une adresse externe : 403, et le refus est au registre", async () => {
     const before = await refusals(member.id, "test");
     const response = await call(member, "POST", "/api/agents/test-connection", {
       endpoint: outside,
@@ -436,6 +440,7 @@ describe("au lancement, quelle que soit l'origine de la ligne", () => {
     options: {
       packageId?: string;
       type?: "remote_ag_ui" | "remote_mastra";
+      endpoint?: string;
     } = {},
   ) {
     const id = `ext-${suite}-${randomUUID().slice(0, 8)}`;
@@ -443,7 +448,7 @@ describe("au lancement, quelle que soit l'origine de la ligne", () => {
       id,
       name: `Ancien ${id}`,
       type: options.type ?? "remote_ag_ui",
-      configuration: { endpoint: outside },
+      configuration: { endpoint: options.endpoint ?? outside },
       ...(options.packageId ? { packageId: options.packageId } : {}),
     });
     await database.insert(agentProfiles).values({
@@ -475,6 +480,70 @@ describe("au lancement, quelle que soit l'origine de la ligne", () => {
     expect(launchRefusals.filter((row) => row.agentId === id)).toEqual([
       { agentId: id, endpoint: outside },
     ]);
+  });
+
+  /*
+   * Le registre tel que le serveur le branche (`recordExternalRunRefusal`, `index.ts`), et non un
+   * rappel du test : une ligne par lancement, l'adresse sans secret, l'auteur sauf le compte local.
+   */
+  test("par le branchement du serveur, chaque lancement refusé est au registre", async () => {
+    const localAccount = colleague.id;
+    const production = createRuntimeAgentLoader(
+      database,
+      undefined,
+      {
+        endpoint: managedEndpoint,
+        token: "managed-token",
+        alsoRun: pickedHarness,
+      },
+      recordExternalRunRefusal(auditStore, localAccount),
+    );
+    const id = await insertExternal(member.id, {
+      endpoint: "https://user:secret@agent.example.com/ag-ui?token=abc",
+    });
+    const launched = async () =>
+      (
+        await database
+          .select()
+          .from(auditEvents)
+          .where(
+            and(
+              eq(auditEvents.eventType, "bot.external_endpoint_refused"),
+              eq(auditEvents.targetId, id),
+            ),
+          )
+      ).map((row) => ({
+        targetType: row.targetType,
+        actorUserId: row.actorUserId,
+        payload: row.payload,
+      }));
+    for (const actor of [member, colleague]) {
+      const agent = (await production(actor)).find((one) => one.id === id);
+      if (agent?.type !== "unavailable") throw new Error("not refused");
+      expect(() => new UnavailableAgent(agent).clone().run()).toThrow(
+        agent.reason,
+      );
+    }
+    // L'écriture ne bloque pas le refus : on l'attend en relisant la base.
+    let rows = await launched();
+    for (let tries = 0; rows.length < 2 && tries < 100; tries += 1) {
+      await Bun.sleep(20);
+      rows = await launched();
+    }
+    const of = (actorId: string) => ({
+      targetType: "agent",
+      actorUserId: actorId === localAccount ? null : actorId,
+      payload: {
+        bot: id,
+        actor: actorId,
+        reason: "owner_not_admin",
+        attempted: "run",
+        endpoint: "https://agent.example.com/ag-ui",
+      },
+    });
+    expect(rows).toHaveLength(2);
+    expect(rows).toContainEqual(of(member.id));
+    expect(rows).toContainEqual(of(colleague.id));
   });
 
   test("son propriétaire peut encore le renommer sans le repointer, et il reste refusé", async () => {

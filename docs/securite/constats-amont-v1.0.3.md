@@ -26,7 +26,7 @@ Les liens de code pointent vers le tag `v1.0.3`, lu le 2026-12-04.
 
 | # | Constat | Gravité | Surface | Dans Escouade |
 |---|---|---|---|---|
-| 1 | Un membre partage avec tous un collègue IA dont l'agent est sur son propre serveur | Haute | 1. Séparation | Ouvert, issue #42 |
+| 1 | Un membre partage avec tous un collègue IA dont l'agent est sur son propre serveur | Haute | 1. Séparation | Corrigé par #57 (issue #42) |
 | 2 | Le retour de connexion OAuth (Notion, Google Drive) n'est pas lié au navigateur qui l'a commencé | Haute | 2. OAuth | Corrigé par #27 |
 | 3 | Une injection dans un mail ou une page peut faire sortir des données par une lecture web, sans carte | Haute | 3. Validation | Ouvert, issue #48 |
 | 4 | Jetons du poste et du superviseur publiés par défaut dans `docker-compose.yml` et `start.sh` | Moyenne | 5. Déploiement | Ouvert |
@@ -36,7 +36,7 @@ Les liens de code pointent vers le tag `v1.0.3`, lu le 2026-12-04.
 | 8 | Serveur MCP ajouté par adresse : contrôle sur le nom seul, redirections suivies | Basse | 2. SSRF | Ouvert |
 | 9 | Vérifications sans constat : conversations, pièces jointes, mémoire, mots de passe, fichiers du poste | — | 1, 4, 5 | — |
 
-## 1. Collègue IA sur un serveur externe, partagé avec tous — Haute
+## 1. Collègue IA sur un serveur externe, partagé avec tous — Haute (corrigé dans Escouade)
 
 **Où.** `server/src/agents/routes.ts`, création `POST /api/agents` ligne 674 et modification
 `PATCH /api/agents/:agentId` ligne 745 : `requireUser` seul, la visibilité `public` est acceptée
@@ -59,6 +59,14 @@ dans l'image serveur, pas dans le dépôt public.
 **Correctif.** Celui de l'issue #42 d'Escouade : adresse externe réservée aux administrateurs, contrôlée
 par le serveur à la création, à la duplication, à la modification et au lancement. Ajouter un test
 qui vérifie qu'un collègue IA externe non admis ne reçoit jamais `openbotRun`.
+
+**Dans Escouade.** Corrigé par la PR #57 (issue #42). Seul un administrateur crée, duplique,
+repointe ou essaie un collègue IA à une adresse externe ; le serveur refuse les autres et inscrit
+chaque refus au registre. Au lancement, un collègue IA externe dont le propriétaire n'est pas
+administrateur, ni venu du paquet de l'exploitant, est enregistré comme indisponible sans que son
+adresse soit contactée : il ne reçoit ni la conversation ni `openbotRun`. Règle :
+`server/src/agents/external-endpoint.ts` ; tests : `server/tests/external-bots.integration.test.ts`
+et `server/tests/agent-on-this-machine.test.ts`.
 
 ## 2. Retour OAuth non lié au navigateur — Haute (corrigé dans Escouade)
 

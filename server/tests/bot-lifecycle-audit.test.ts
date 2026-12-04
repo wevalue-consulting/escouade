@@ -94,6 +94,36 @@ describe("what a Bot is, on the trail", () => {
     expect(rows[0]?.payload.endpoint).toBe("https://elsewhere.example/ag-ui");
   });
 
+  // Escouade : une adresse peut porter un secret (identifiants, jeton en chaîne de requête). Le
+  // registre garde où elle mène, sans le secret, à la création comme à la modification.
+  test("creating one records the endpoint without its credentials or query", async () => {
+    const { rows, hono } = app();
+
+    await hono.request(
+      "http://t/api/agents",
+      json({
+        endpoint: "https://user:secret@partner.example/ag-ui?token=abc#x",
+      }),
+    );
+
+    expect(rows[0]?.eventType).toBe("bot.created");
+    expect(rows[0]?.payload.endpoint).toBe("https://partner.example/ag-ui");
+  });
+
+  test("repointing one records where to, without credentials or query", async () => {
+    const { rows, hono } = app();
+
+    await hono.request("http://t/api/agents/bot-1", {
+      ...json({
+        endpoint: "https://user:secret@elsewhere.example/ag-ui?token=abc",
+      }),
+      method: "PATCH",
+    });
+
+    expect(rows[0]?.eventType).toBe("bot.updated");
+    expect(rows[0]?.payload.endpoint).toBe("https://elsewhere.example/ag-ui");
+  });
+
   /*
    * The other dangerous edit, and the one the trail was silent about.
    *

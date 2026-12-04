@@ -834,7 +834,10 @@ export function createAgentRoutes(
       await record(context, "bot.created", agent.id, {
         name: parsed.value.name,
         visibility: parsed.value.visibility,
-        ...(parsed.value.endpoint ? { endpoint: parsed.value.endpoint } : {}),
+        // Escouade : sans identifiants ni chaîne de requête, comme pour un refus.
+        ...(parsed.value.endpoint
+          ? { endpoint: endpointForRecord(parsed.value.endpoint) }
+          : {}),
         hasKey: Boolean(parsed.value.auth),
         // Which computer it runs on is who it can reach, so a computer of its own is worth naming.
         ...(parsed.value.isolated ? { isolated: true } : {}),
@@ -930,7 +933,10 @@ export function createAgentRoutes(
       await record(context, "bot.updated", agent.id, {
         name: parsed.value.name,
         visibility: parsed.value.visibility,
-        ...(parsed.value.endpoint ? { endpoint: parsed.value.endpoint } : {}),
+        // Escouade : sans identifiants ni chaîne de requête, comme pour un refus.
+        ...(parsed.value.endpoint
+          ? { endpoint: endpointForRecord(parsed.value.endpoint) }
+          : {}),
         ...(parsed.value.auth ? { keyReplaced: true } : {}),
         // Only when the edit said, since absent leaves it as it was and the route has no before.
         ...(parsed.value.isolated === undefined
