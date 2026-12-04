@@ -1,8 +1,18 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import {
+  ACCEPTED_PDF_MIME,
+  MAX_PDF_BYTES,
+  mediaTypeOf,
+} from "@openbot/shared/attachments";
+import {
+  extractPdfText,
+  pdfCutNote,
+  pdfFileRefusal,
+} from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
-import type { McpCallResult, McpTool } from "./mcp";
+import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 
 /**
  * Microsoft 365 par Microsoft Graph : le serveur d'outils du connecteur, hébergé dans le processus.
@@ -211,7 +221,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files only; for other formats, the name and link are returned. Reads only.",
+      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files and PDFs (text with page numbers); for other formats, the name and link are returned. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -223,7 +233,11 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
 ]);
 
-type Connection = { url: string; token?: string };
+/**
+ * `actorId` : la personne pour qui l'appel est fait, que le transport passe à chaque connecteur
+ * (`plugin-store/calls.ts`). Seule la lecture des PDF s'en sert, pour nommer sa voie (`pdfReader`).
+ */
+type Connection = { url: string; token?: string; actorId?: string };
 
 /** La liste est ce fichier : nul besoin d'un jeton pour la connaître. */
 export const listNeedsCredential = false;
@@ -590,6 +604,97 @@ export function freeSlots(
     at = Math.ceil(until / SLOT_STEP_MS) * SLOT_STEP_MS;
   }
   return slots;
+}
+
+/**
+ * Fork Escouade (#40) : un PDF de OneDrive ou SharePoint se lit comme un PDF joint, par le même
+ * lecteur isolé (`server/src/documents/pdf-text.ts`) et sous les mêmes plafonds : 8 Mo, 300 pages,
+ * 20 secondes, 512 Mo de mémoire. La lecture se fait APRÈS le téléchargement, qui garde toutes ses
+ * portes (Graph, puis SharePoint seulement, sans jeton) : aucun hôte nouveau. Le texte doit tenir
+ * dans un résultat d'outil ({@link MAX_RESULT_CHARS}) : la lecture s'arrête avant, de quoi laisser
+ * la place au nom et à la note de coupe, et le dit.
+ */
+const PDF_RESULT_CHARACTERS = MAX_RESULT_CHARS - 1_000;
+
+/** Annoncé PDF par Graph, ou nommé `.pdf`. La signature tranche ensuite, dans `extractPdfText`. */
+function looksLikePdf(mimeType: string | undefined, name: string): boolean {
+  return (
+    mediaTypeOf(mimeType ?? "") === ACCEPTED_PDF_MIME || /\.pdf$/i.test(name)
+  );
+}
+
+/**
+ * Les octets d'un téléchargement, ou `null` dès qu'ils dépassent `maxBytes` : la suite n'est pas
+ * téléchargée. La taille donnée par Graph a déjà été vérifiée, mais c'est le corps reçu qui compte.
+ */
+async function readBytesAtMost(
+  response: Response,
+  maxBytes: number,
+): Promise<Uint8Array | null> {
+  if (!response.body) return new Uint8Array(0);
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > maxBytes) return null;
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return Buffer.concat(chunks);
+}
+
+/**
+ * La voie de la personne pour qui on lit, chez le lecteur de PDF : son identifiant, la même voie que
+ * ses envois et ses tours (`PDF_LIMITS` dans `documents/pdf-text.ts`). Ses PDF passent l'un après
+ * l'autre, et elle n'occupe qu'une place à la fois dans la file commune.
+ *
+ * PAS LE JETON : Microsoft 365 en émet un neuf à chaque appel (`plugin-store/context.ts`), si bien
+ * qu'une voie par jeton serait une voie par lecture, et une personne seule remplirait la file en
+ * lançant ses lectures en parallèle. Sans personne (un appel qui n'en nomme pas), la lecture entre
+ * directement dans la file commune.
+ */
+function pdfReader(connection: Connection): string | undefined {
+  return connection.actorId;
+}
+
+/** Le texte d'un PDF téléchargé, ou une phrase en français qui dit au modèle pourquoi il n'y en a pas. */
+async function pdfResult(
+  name: string,
+  response: Response,
+  reader: string | undefined,
+): Promise<McpCallResult> {
+  /*
+   * Le corps arrive sous le délai de la requête (`REQUEST_TIMEOUT_MS`) : un serveur qui sert le
+   * fichier au compte-gouttes fait échouer la lecture du flux, avec une erreur brute en anglais.
+   * Elle devient un constat en français, comme les autres refus.
+   */
+  let bytes: Uint8Array | null;
+  try {
+    bytes = await readBytesAtMost(response, MAX_PDF_BYTES);
+  } catch {
+    return failure(
+      `Escouade n'a pas lu « ${name} » : son téléchargement depuis Microsoft 365 n'a pas abouti.`,
+    );
+  }
+  if (bytes === null) return failure(pdfFileRefusal("too-large", name));
+  const read = await extractPdfText(bytes, {
+    maxCharacters: PDF_RESULT_CHARACTERS,
+    reader,
+  });
+  if (!read.ok) return failure(pdfFileRefusal(read.reason, name));
+  const { text, pages, truncated } = read.value;
+  const note = pdfCutNote(read.value, { maxCharacters: PDF_RESULT_CHARACTERS });
+  return {
+    text: `${name} (PDF, ${pages} page${pages > 1 ? "s" : ""})\n\n${text}${note ? `\n\n${note}` : ""}`,
+    isError: false,
+    truncated: truncated !== false,
+  };
 }
 
 type DriveHit = {
@@ -982,6 +1087,7 @@ export async function callTool(
     const file = await json<{
       name?: string;
       webUrl?: string;
+      size?: number;
       file?: { mimeType?: string };
     }>(metadata.response);
     const name = file?.name ?? String(args.itemId);
@@ -993,13 +1099,18 @@ export async function callTool(
         identifiers,
       };
     }
-    if (!isTextual(file.file.mimeType)) {
+    const pdf = looksLikePdf(file.file.mimeType, name);
+    if (!pdf && !isTextual(file.file.mimeType)) {
       return {
         ...failure(
           `${name} is a ${file.file.mimeType ?? "binary"} file, which this connector cannot read as text.${file.webUrl ? ` Its link: ${file.webUrl}` : ""}`,
         ),
         identifiers,
       };
+    }
+    // Trop gros d'après Graph : refusé avant tout téléchargement.
+    if (pdf && typeof file.size === "number" && file.size > MAX_PDF_BYTES) {
+      return { ...failure(pdfFileRefusal("too-large", name)), identifiers };
     }
 
     const content = await graph(
@@ -1064,6 +1175,12 @@ export async function callTool(
           identifiers,
         };
       }
+    }
+    if (pdf) {
+      return {
+        ...(await pdfResult(name, response, pdfReader(connection))),
+        identifiers,
+      };
     }
     const { text: body, cut } = await readOpening(response);
     return { ...asResult(`${name}\n\n${body}`, cut), identifiers };

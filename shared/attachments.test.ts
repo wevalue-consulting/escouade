@@ -4,6 +4,8 @@ import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_EXTRACTED_CHARACTERS,
   MAX_FILE_BYTES,
+  MAX_IMAGE_BYTES,
+  MAX_PDF_BYTES,
   mayBeTruncatedForModel,
   mediaTypeOf,
   namesNoFormat,
@@ -304,5 +306,27 @@ describe("an unnamed claim is unsupported AND unnamed, which is what defers to t
       expect(classifyAttachment(claim)).toBe("unsupported");
       expect(namesNoFormat(claim)).toBe(false);
     }
+  });
+});
+
+/*
+ * Fork Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting) : les PDF.
+ */
+describe("les PDF", () => {
+  test("application/pdf est un PDF, quels que soient la casse et les paramètres", () => {
+    expect(classifyAttachment("application/pdf")).toBe("pdf");
+    expect(classifyAttachment("Application/PDF; name=x")).toBe("pdf");
+  });
+
+  test("un type voisin n'est pas un PDF", () => {
+    expect(classifyAttachment("application/x-pdf")).toBe("unsupported");
+    expect(classifyAttachment("application/pdf-x")).toBe("unsupported");
+  });
+
+  test("un PDF ne dépasse pas la plus grande limite sur laquelle se règlent les portes de l'envoi", () => {
+    // Le plafond du corps de la requête, le maxSize du composeur et la limite lâche d'un fichier sans
+    // type sont réglés sur MAX_IMAGE_BYTES. Un PDF plus gros que cela serait coupé à la porte avec
+    // une phrase sur les images : monter MAX_PDF_BYTES demande de les changer avec lui.
+    expect(MAX_PDF_BYTES).toBeLessThanOrEqual(MAX_IMAGE_BYTES);
   });
 });

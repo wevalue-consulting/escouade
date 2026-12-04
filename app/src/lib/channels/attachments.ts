@@ -7,6 +7,7 @@
  */
 export {
   ACCEPTED_IMAGE_MIME,
+  ACCEPTED_PDF_MIME,
   ACCEPTED_TEXT_MIME,
   type AttachmentKind,
   type AttachmentPart,
@@ -17,6 +18,7 @@ export {
   MAX_EXTRACTED_CHARACTERS,
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
+  MAX_PDF_BYTES,
   mayBeTruncatedForModel,
   mediaTypeOf,
   namesNoFormat,

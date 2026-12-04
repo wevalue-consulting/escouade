@@ -168,6 +168,7 @@ import {
 } from "./config";
 import {
   chooseOpenAIApi,
+  type LoadAttachment,
   mountCopilotRuntime,
   normalizeModelBaseUrls,
   runtimeModelForEnvironment,
@@ -2004,9 +2005,14 @@ const loadInstructionsForActor = (actorId: string) => () =>
  * A PURE READ. `attachedAt` is written by the send rather than by anything here; see
  * `markAttachmentsSentForActor` below.
  */
-const loadAttachmentForActor =
-  (actorId: string) => (id: string, threadId: string) =>
-    loadAttachmentForTurn(database, { actorId, threadId }, id);
+const loadAttachmentForActor = (actorId: string): LoadAttachment =>
+  // Escouade : `reader` porte la personne jusqu'au lecteur de PDF, pour que les PDF relus par ses
+  // tours passent dans sa voie (voir `LoadAttachment` dans copilot.ts).
+  Object.assign(
+    (id: string, threadId: string) =>
+      loadAttachmentForTurn(database, { actorId, threadId }, id),
+    { reader: actorId },
+  );
 
 /**
  * That the files on a message went out in it, recorded when a turn turns out to be a send.
