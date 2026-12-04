@@ -10,9 +10,13 @@ processus).
 Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, PostgreSQL 16 ou plus avec l'extension
 pgvector.
 
-**Navigateurs pris en charge** sur les postes des agents : Chrome et Edge 119, Firefox 121,
+**Navigateurs pris en charge** sur les postes des agents : Chrome et Edge 139, Firefox 121,
 Safari 17.4 au minimum (décision du 2026-12-04). L'interface s'appuie sur des fonctions que les
-versions plus anciennes n'ont pas, dans chaque conversation comme pour la dictée.
+versions plus anciennes n'ont pas, dans chaque conversation comme pour la dictée. Chrome 139 est la
+première version de Chrome qui reconnaît la parole sur l'appareil, pour la dictée du navigateur
+([Régler la dictée](#régler-la-dictée)). Edge, construit sur le même moteur, suit le même
+plancher, même s'il n'affiche pas encore de micro. Firefox reconnaît la parole sur l'appareil depuis
+sa version 160 : de la 121 à la 159, l'interface marche, sans dictée du navigateur.
 
 ## Installer pour un essai
 
@@ -104,7 +108,8 @@ ALBERT_API_KEY=<votre jeton> bash scripts/albert-models.sh
 ```
 
 Choisissez pour `BOT_MODEL` un modèle qui accepte les appels d'outils (function calling) : sans eux,
-le collègue IA ne peut pas agir. La dictée passe aussi par Albert (`TRANSCRIPTION_*` dans le profil).
+le collègue IA ne peut pas agir. La dictée passe aussi par Albert (`TRANSCRIPTION_*` dans le profil ;
+voir [Régler la dictée](#régler-la-dictée)).
 
 ### Fixer la liste des modèles dans la configuration
 
@@ -203,6 +208,34 @@ processus du serveur. Une réponse au format d'OpenAI (OpenAI, OpenRouter, Alber
 **Pas encore couverts** : les Bots externes qui appellent le modèle eux-mêmes (`agent-bot`,
 `agent-harness`, `agent-langgraph` dans `docker-compose.yml`). Ne les branchez pas sur un modèle de
 Mistral qui raisonne.
+
+## Régler la dictée
+
+**Disponible.** Le micro du composeur dicte de deux façons.
+
+- **Par le serveur**, avec les quatre variables `TRANSCRIPTION_*` (Albert dans le profil souverain,
+  voir la [configuration](../configuration.md#dictée--albert)). Le composeur enregistre, le serveur
+  transcrit. Posées, elles l'emportent toujours.
+- **Par le navigateur**, sans `TRANSCRIPTION_*` : la reconnaissance vocale du navigateur (Web Speech
+  API) écrit les mots dans la zone de saisie pendant que la personne parle. **Coupée par défaut** : le
+  profil souverain écrit `OPENBOT_BROWSER_DICTATION=false`, et le composeur n'affiche aucun micro.
+
+Pour ouvrir la dictée du navigateur, remplacez dans `.env` la ligne `OPENBOT_BROWSER_DICTATION=false`
+reprise du profil souverain par celle-ci, sans garder les deux :
+
+```bash
+OPENBOT_BROWSER_DICTATION=true
+```
+
+Elle ne reconnaît alors la parole que sur l'appareil de la personne. Le micro n'apparaît que dans un
+navigateur qui le permet pour sa langue. Escouade le vérifie auprès du navigateur lui-même, pas par
+son nom : aujourd'hui, cela revient à Chrome de bureau 139 ou plus, sous Windows, macOS ou Linux,
+et à Firefox de bureau 160 ou plus, d'après les notes de version de Firefox. Safari n'a pas de
+micro, ni Edge, dont le modèle local est encore en préversion. Au premier clic, le navigateur
+télécharge la reconnaissance de la langue auprès de son éditeur, ce qui peut prendre un moment ; la
+voix, elle, ne quitte pas l'appareil. Seules `true` et `false` sont admises : toute autre valeur
+refuse le démarrage. Le réglage vaut aussi pour la fenêtre OpenBot Desktop. Ce qui sort, et ce que
+le déploiement ne peut pas vérifier : [guide du RSSI](rssi.md).
 
 ## Brancher ProConnect
 

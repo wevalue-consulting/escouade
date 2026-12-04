@@ -504,6 +504,19 @@ export type DeploymentConfig = {
    */
   generativeUi: boolean;
   /**
+   * Escouade (#110) : si le composeur peut dicter sans fournisseur de transcription, avec la
+   * reconnaissance vocale du navigateur (Web Speech API) ou celle de la fenêtre OpenBot Desktop.
+   *
+   * Projeté sur /api/capabilities : c'est le navigateur qui décide d'afficher le micro « live ».
+   * Faux, aucun micro « live » ; le mode `recording` (TRANSCRIPTION_*) n'en dépend pas. Vrai, le
+   * navigateur ne reconnaît la parole que sur l'appareil (`processLocally`) et le micro n'apparaît
+   * que là où il en est capable (app/src/lib/dictation/live.ts).
+   *
+   * Lu de OPENBOT_BROWSER_DICTATION (voir `browserDictationEnabled`) : vrai sans variable, comme
+   * l'amont, mais `sovereign-defaults.ts` écrit `false` quand rien n'est écrit.
+   */
+  browserDictation: boolean;
+  /**
    * Whether the signed-in app shows the banner offering help self-hosting OpenBot.
    *
    * On by default, because a fresh clone is somebody evaluating the template. A fork that runs
@@ -1728,6 +1741,24 @@ function generativeUiEnabled(environment: Environment): boolean {
   return optional(environment, "OPENBOT_GENERATIVE_UI") === "true";
 }
 
+/**
+ * Escouade (#110) : la dictée du navigateur, sans fournisseur de transcription.
+ *
+ * Sans variable, ouverte : c'est le comportement de l'amont, que garde un `loadConfig` appelé seul.
+ * Le serveur d'Escouade ne la voit jamais absente : `sovereign-defaults.ts`, chargé avant lui, écrit
+ * `false` quand rien n'est écrit. Seules `true` et `false` sont admises. Toute autre valeur refuse
+ * le démarrage : une faute de frappe (`off`, `FALSE`) ne doit ni rouvrir la dictée sous le profil
+ * souverain, ni la couper sans le dire.
+ */
+function browserDictationEnabled(environment: Environment): boolean {
+  const value = optional(environment, "OPENBOT_BROWSER_DICTATION");
+  if (value === undefined || value === "true") return true;
+  if (value === "false") return false;
+  throw new Error(
+    "OPENBOT_BROWSER_DICTATION must be true or false. Write false to keep dictation through the browser's speech recognition closed, or true to allow it on the person's own device.",
+  );
+}
+
 /** On unless explicitly "false" or "0" (Escouade forces it to "false" in sovereign-defaults.ts). */
 function selfHostBannerEnabled(environment: Environment): boolean {
   const value = optional(environment, "OPENBOT_SELF_HOST_BANNER");
@@ -1909,6 +1940,7 @@ export function loadConfig(
     edition,
     accessibility: accessibilityEnabled(environment),
     generativeUi: generativeUiEnabled(environment),
+    browserDictation: browserDictationEnabled(environment),
     selfHostBanner: selfHostBannerEnabled(environment),
     ...(optional(environment, "APP_DIST_DIR")
       ? { appDistDir: optional(environment, "APP_DIST_DIR") as string }

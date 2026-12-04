@@ -1,7 +1,12 @@
+import {
+  type OnDeviceSpeech,
+  onDeviceSpeech,
+} from "@openbot/shared/on-device-speech";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { LiveDictation, liveDictationSource } from "@/lib/dictation/live";
+import { type DictationMode, dictationMode } from "@/lib/dictation/mode";
 import {
   recordingSupported,
   startRecording,
@@ -14,14 +19,14 @@ import {
 import { intlLocale } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
-/**
- * How this composer dictates:
- * - `recording`: OpenBot has a transcription provider. The composer records, then the server
- *   transcribes. This wins whenever a provider is configured.
- * - `live`: no provider, but this computer or browser recognises speech. Words stream into the box.
- * - null: neither, and there is no microphone button.
- */
-export type DictationMode = "recording" | "live" | null;
+export type { DictationMode };
+
+/** The language live dictation listens in: the browser's, else the app's. */
+function dictationLanguage(): string {
+  return (
+    (typeof navigator !== "undefined" && navigator.language) || intlLocale()
+  );
+}
 
 export function useDictation(
   handlers: {
@@ -31,7 +36,7 @@ export function useDictation(
   },
   disabled: boolean,
 ) {
-  const { data, isError } = useQuery(
+  const { data } = useQuery(
     { ...deploymentCapabilitiesQueryOptions(), enabled: !disabled },
     queryClient,
   );
@@ -51,9 +56,7 @@ export function useDictation(
     () =>
       new LiveDictation({
         source: () => source,
-        language: () =>
-          (typeof navigator !== "undefined" && navigator.language) ||
-          intlLocale(),
+        language: dictationLanguage,
         onStart: () => handlersRef.current.onLiveStart(),
         onText: (text) => handlersRef.current.onLiveText(text),
       }),
@@ -68,12 +71,31 @@ export function useDictation(
     live.getSnapshot,
     live.getSnapshot,
   );
-  const mode: DictationMode =
-    data?.transcription === true
-      ? "recording"
-      : (data || isError) && source
-        ? "live"
-        : null;
+  /*
+   * Escouade (#110) : dans un navigateur, le micro « live » attend que le navigateur dise qu'il sait
+   * reconnaître la langue sur l'appareil. Demandé seulement quand le serveur permet cette dictée et
+   * n'a pas de fournisseur de transcription.
+   */
+  const browserRecognition =
+    source?.platform === "browser" ? source.Recognition : null;
+  const asksOnDevice =
+    !disabled &&
+    browserRecognition !== null &&
+    data?.transcription !== true &&
+    data?.browserDictation === true;
+  const language = dictationLanguage();
+  const [onDevice, setOnDevice] = useState<OnDeviceSpeech>();
+  useEffect(() => {
+    if (!asksOnDevice || !browserRecognition) return;
+    let current = true;
+    void onDeviceSpeech(browserRecognition, language).then((status) => {
+      if (current) setOnDevice(status);
+    });
+    return () => {
+      current = false;
+    };
+  }, [asksOnDevice, browserRecognition, language]);
+  const mode: DictationMode = dictationMode(data, source, onDevice);
   useEffect(() => {
     if (disabled || mode !== "recording") session.cancel();
     if (disabled || mode !== "live") live.release();

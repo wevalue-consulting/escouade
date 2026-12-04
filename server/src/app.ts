@@ -630,6 +630,12 @@ export function createApp(
       // Which product this is: the app shows the personal edition's screens instead of Admin.
       edition: config.edition,
       transcription: Boolean(config.transcription),
+      /*
+       * Escouade (#110) : si le composeur peut dicter avec la reconnaissance vocale du navigateur,
+       * sans fournisseur de transcription. Le navigateur n'affiche le micro « live » que sur un
+       * `true` lu ici : un serveur qui ne l'annonce pas, ou qu'on n'a pas pu lire, n'en a pas.
+       */
+      browserDictation: config.browserDictation,
       voice: Boolean(config.voice),
       /*
        * Which identity providers this deployment can sign somebody in with.

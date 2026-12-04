@@ -83,6 +83,7 @@ et poser un budget ».
 | `WORKER_SHARED_SECRET` | valeur locale fixe avec `start.sh`, générée par le chart Helm | Secret du planificateur de routines. **À définir en production.** |
 | `SERVER_INTERNAL_URL` | | Lue par le planificateur : adresse du serveur vue depuis lui. |
 | `APP_DIST_DIR` | non défini | Emplacement de l'application compilée, dans l'image de conteneur. |
+| `OPENBOT_BROWSER_DICTATION` | `false` (fermé par défaut) | Dictée du navigateur (Web Speech API) quand aucun fournisseur de transcription n'est configuré : `server/src/sovereign-defaults.ts` écrit `false` si la variable est absente ou vide. `true` l'ouvre, sur l'appareil seulement ; toute autre valeur refuse le démarrage. Voir [Dictée du navigateur](#dictée-du-navigateur). |
 | `OPENBOT_GENERATIVE_UI` | `false` (fermé par défaut) | Réponses des collègues IA sous forme d'interfaces qu'ils écrivent eux-mêmes. Le HTML généré peut charger des bibliothèques depuis un CDN public : `server/src/sovereign-defaults.ts` écrit `false` si la variable est absente ou vide. Seule la valeur `true` les ouvre, sur décision de l'exploitant ; toute autre (`off`, `FALSE`, une faute de frappe) les laisse fermées. |
 | `VOICE_BASE_URL` | non défini | Adresse du service de voix en direct au protocole OpenAI, par exemple `https://api.openai.com/v1`. **Obligatoire** avec `VOICE_PROVIDER=openai-realtime` : sans elle, le serveur refuse de démarrer, et `OPENAI_BASE_URL` ne sert pas de repli. Inutile avec `xai-realtime`, qui nomme xAI. Les autres `VOICE_*` sont décrites dans la [référence d'origine](amont-openbot/configuration-reference.md). |
 | `OPENBOT_SELF_HOST_BANNER` | `false` (imposé) | Bandeau commercial de CopilotKit ; toujours masqué dans Escouade. |
@@ -155,8 +156,39 @@ indépendante du fournisseur de modèles : aucune variable n'est héritée.
 | `TRANSCRIPTION_API_KEY` | Jeton Albert. |
 
 Renseigner les quatre ensemble : une seule définie sans les autres empêche le démarrage. Toutes
-absentes, la dictée est désactivée. L'enregistrement s'arrête à deux minutes, le fichier est limité à
+absentes, la dictée par le serveur est désactivée. L'enregistrement s'arrête à deux minutes, le fichier est limité à
 10 Mio, et l'audio n'est conservé qu'en mémoire. L'accès au micro exige HTTPS ou `localhost`.
+
+### Dictée du navigateur
+
+Sans les variables `TRANSCRIPTION_*`, le composeur peut dicter avec la reconnaissance vocale du
+navigateur (Web Speech API) : les mots arrivent dans la zone de saisie pendant que la personne parle.
+Par défaut, Chrome envoie alors la voix au service de reconnaissance de son éditeur. Escouade la
+coupe donc par défaut.
+
+| Variable | Signification |
+|---|---|
+| `OPENBOT_BROWSER_DICTATION` | `false` : aucun micro sans fournisseur de transcription. Écrit par `server/src/sovereign-defaults.ts` quand la variable est absente ou vide. `true` : la dictée du navigateur est permise, sur l'appareil seulement. Toute autre valeur refuse le démarrage. |
+
+Le serveur annonce le réglage au navigateur (`browserDictation` sur `/api/capabilities`). Un serveur
+qui ne l'annonce pas, ou qu'on n'a pas pu lire, vaut coupé.
+
+Avec `true`, chaque reconnaissance pose `processLocally` : la parole est reconnue sur l'appareil de la
+personne, ou pas du tout. Le micro n'apparaît que dans un navigateur qui sait le faire pour la langue
+de la personne. Escouade le demande au navigateur (`available()`, `install()`, `processLocally`), sans
+regarder son nom : aujourd'hui, cela revient à Chrome de bureau 139 ou plus (Windows, macOS, Linux)
+et à Firefox de bureau 160 ou plus, d'après les notes de version de Firefox. Safari n'a pas de micro,
+ni Edge, dont le modèle local est encore en préversion derrière un drapeau. Au premier clic, le
+navigateur télécharge le modèle de la langue auprès de son éditeur ; une langue absente de
+l'appareil fait échouer la dictée au lieu de l'envoyer ailleurs.
+
+Le réglage vaut aussi pour la fenêtre OpenBot Desktop, dont la dictée passe par l'app de bureau, sur
+l'appareil. Il ne touche pas la dictée par le serveur : posées, les variables `TRANSCRIPTION_*`
+l'emportent toujours.
+
+Hors du serveur d'Escouade (un `loadConfig` appelé seul, comme dans l'amont et les tests), la
+variable absente vaut `true`. Le serveur ne la voit jamais absente : `sovereign-defaults.ts` est
+chargé avant lui.
 
 ## Authentification
 

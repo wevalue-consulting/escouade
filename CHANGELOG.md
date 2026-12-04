@@ -71,10 +71,18 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     d'une application et dans l'avis sur les actions laissées de côté ;
   - le sous-titre dit « Fonctionne avec » partout, et non plus « Fourni par » dans le paquet
     `service-public`. Il suit aussi le renommage d'un framework.
-- **Navigateurs pris en charge** : Chrome et Edge 119, Firefox 121, Safari 17.4 au minimum (décision
-  du 2026-12-04). Depuis #103, chaque conversation s'appuie sur `Promise.withResolvers()`,
-  `toSorted()` et `toReversed()` ; la dictée exigeait déjà ces versions. **Exploitants** : vérifier
-  les navigateurs des postes avant la mise à jour.
+- **Dictée du navigateur** (#110) : sans `TRANSCRIPTION_*`, le micro du composeur dictait avec la
+  reconnaissance vocale du navigateur, et Chrome envoyait la voix au service de son éditeur, sans
+  réglage pour la couper. Le serveur la coupe désormais par défaut (`sovereign-defaults.ts` écrit
+  `OPENBOT_BROWSER_DICTATION=false`) ; `true` la rouvre, sur l'appareil seulement (`processLocally`),
+  dans Chrome de bureau 139 ou plus et Firefox de bureau 160 ou plus. **Exploitants** : une instance
+  sans `TRANSCRIPTION_*` n'a plus de micro après la mise à jour.
+- **Navigateurs pris en charge** : Chrome et Edge 139, Firefox 121, Safari 17.4 au minimum (décision
+  du 2026-12-04). Chaque conversation s'appuie sur `Promise.withResolvers()`, `toSorted()` et
+  `toReversed()` (#103), et la dictée du navigateur sur la reconnaissance sur l'appareil, que Chrome
+  n'a que depuis sa version 139 (#110). Firefox ne l'a que depuis sa version 160 : de la 121 à la
+  159, pas de dictée du navigateur. **Exploitants** : vérifier les navigateurs des postes avant la
+  mise à jour.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

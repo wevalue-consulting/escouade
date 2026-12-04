@@ -31,6 +31,10 @@ export const CLOSED_BY_DEFAULT: Readonly<Record<string, string>> =
     OPENBOT_MODEL_CAPABILITIES_URL: "off",
     // Interfaces générées : leur HTML peut charger des bibliothèques depuis un CDN public.
     OPENBOT_GENERATIVE_UI: "false",
+    // Dictée du navigateur (Web Speech API) sans TRANSCRIPTION_* : ouverte, elle ne reconnaît la
+    // parole que sur l'appareil, mais c'est le navigateur qui tient cette promesse, pas le
+    // déploiement (#110).
+    OPENBOT_BROWSER_DICTATION: "false",
   });
 
 export function applySovereignDefaults(environment: Environment): void {
