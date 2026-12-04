@@ -3,6 +3,9 @@
 #
 # Pile de test locale des outils souverains d'Escouade : Grist (édition libre) et son serveur MCP.
 #
+# À NE JAMAIS DÉPLOYER : `latest`, paquets npm téléchargés à chaque démarrage, ni connexion ni
+# sauvegarde. Grist s'installe avec docker/grist/ (docs/grist.md). Cette pile disparaît avec #88.
+#
 #   docker compose -f docker/mcp/docker-compose.yml up -d
 #
 # - Grist : http://localhost:8484, un seul utilisateur (GRIST_DEFAULT_EMAIL), sans connexion.
