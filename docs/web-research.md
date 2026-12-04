@@ -39,6 +39,12 @@ avec son navigateur (`computer_navigate`), sous la politique réseau des postes,
 l'audit habituels, et répond à partir du texte de la page, pas de l'extrait. Le serveur n'a donc aucun
 outil qui lirait une adresse donnée par le modèle.
 
+**Après une recherche, chaque nouveau site demande une fois.** Les titres et extraits des résultats sont
+écrits par des inconnus : la réponse de `web_search` compte comme un contenu tiers. Ouvrir ensuite un
+site pas encore lu dans la conversation demande donc à la personne, une fois par site ; la suite de la
+lecture sur ce site ne redemande pas. Une requête qui porte elle-même une adresse `https:` demande
+aussi. Voir [Lire le web après un contenu tiers](approvals.md#lire-le-web-après-un-contenu-tiers).
+
 **Ce qui part, et vers où.**
 
 - Le serveur appelle une seule adresse : celle de `SEARXNG_URL`, suivie de `/search`. L'adresse

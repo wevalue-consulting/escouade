@@ -122,8 +122,9 @@ mener à aucun site. `https://` mis devant, elle est lue dès qu'un programme y 
 mot seul (`outil.exemple.net/…`, `a@outil.exemple.net`, une adresse IPv4 écrite en un seul nombre ou
 en octal, une adresse IPv6, des points pleine chasse), ou qu'elle commence par un hôte suivi de
 blancs. Ce qui n'a pas la forme d'un hôte ordinaire demande, au lieu d'être ignoré : un autre schéma
-(`ftp://`, `wss://`), des identifiants ou une barre oblique inverse devant un nom à point, une adresse
-IPv6 ou une adresse IPv4 écrite en un nombre (`a\@outil.exemple.net`, `a\@3405803781`), ou un texte
+dont l'analyseur lit un hôte (`ftp://`, `ftp:/`, `wss:/`), des identifiants ou une barre oblique
+inverse devant un nom à point, une adresse IPv6 ou une adresse IPv4 écrite en un nombre, pleine
+chasse comprise (`a\@outil.exemple.net`, `a\@3405803781`, `a\@outil．exemple．net`), ou un texte
 que l'analyseur refuse mais qui contient un nom de domaine (`Le|directeur.outil.exemple.net`).
 
 Ne sont pas lus : un mot seul (`_blank`, `github`), un nombre de moins de huit chiffres (`page:
@@ -158,9 +159,9 @@ un programme qui joint le réseau (`curl`, `wget`, `ssh`, `nslookup`…), ouvre 
 une bibliothèque réseau dans un script (`urllib`, `requests`…), quelle que soit l'adresse, écrite ou
 fabriquée. Le programme est cherché sur chaque ligne de la commande, tel qu'il est écrit, avec ce que
 `$'…'`, `echo -e`, `printf` ou PowerShell décodent (un `\n` écrit en toutes lettres, un caractère
-écrit `\x63`, `\143`, `c`, `\U00000063` ou `` `u{63} ``), et sans guillemets, barres obliques
-inverses, `^` (cmd) ni accent grave (PowerShell) : `c''url`, `c\url`, `c^url`, ``c`url`` et
-`$'\x63url'` se lisent `curl`.
+écrit `\x63`, `\143`, `\0143`, `\u0063`, `\u63`, `\U00000063`, `\U63` ou `` `u{63} ``), et sans
+guillemets, barres obliques inverses, `^` (cmd) ni accent grave (PowerShell) : `c''url`, `c\url`,
+`c^url`, ``c`url`` et `$'\x63url'` se lisent `curl`.
 
 Un site est déjà ouvert quand une lecture précédente l'a réellement lu : le poste en a lu une page,
 un lien suivi y a mené, ou un connecteur a répondu pour une adresse qui lui était donnée sous un

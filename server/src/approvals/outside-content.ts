@@ -335,17 +335,36 @@ const DOMAIN_IN_TEXT =
 /** Une adresse IPv4 écrite en un seul nombre, décimal, octal ou hexadécimal (3405803781, 0xcb007105). */
 const IPV4_NUMBER = /^(?:0x[0-9a-f]*|\d+)$/i;
 
+/** Le point idéographique, qu'IDNA lit comme un point (U+3002 ; NFKC y ramène U+FF61). */
+const IDEOGRAPHIC_FULL_STOP = String.fromCharCode(0x3002);
+
 /**
  * Des identifiants ou une barre oblique inverse devant un hôte : deux analyseurs n'y lisent pas le même
  * (WHATWG lit `a` dans `a\@outil.exemple.net`, Python `outil.exemple.net`). Ambigu dès que la partie
  * hôte a un point ou un crochet, ou que l'hôte lu après le dernier `@` ou `\` est une adresse IPv4
- * écrite en un nombre. « Café @ Gare » ne l'est pas.
+ * écrite en un nombre. « Café @ Gare » ne l'est pas. La partie hôte est lue comme IDNA la lit : la
+ * pleine chasse ramenée à l'ASCII (NFKC), le point idéographique lu comme un point.
  */
 function hidesAHost(authority: string): boolean {
   if (!/[@\\]/.test(authority)) return false;
+  const plain = authority
+    .normalize("NFKC")
+    .replaceAll(IDEOGRAPHIC_FULL_STOP, ".");
   const after =
-    (authority.split(/[@\\]/).at(-1) ?? "").split(":", 1)[0]?.trim() ?? "";
-  return /[.[]/.test(authority) || IPV4_NUMBER.test(after);
+    (plain.split(/[@\\]/).at(-1) ?? "").split(":", 1)[0]?.trim() ?? "";
+  return /[.[]/.test(plain) || IPV4_NUMBER.test(after);
+}
+
+/**
+ * Une valeur que WHATWG lit comme l'adresse d'un hôte sous un autre schéma que `http(s)` : `ftp:/hôte`
+ * et `wss:\hôte` se lisent `ftp://hôte`. `mailto:…`, « Visio: Teams » ou « Bureau:3e » n'ont pas d'hôte.
+ */
+function otherSchemeHost(value: string): boolean {
+  try {
+    return new URL(value).host !== "";
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -372,7 +391,7 @@ function completedAddress(
   key: "web" | "mailbox",
 ): string | undefined {
   if (!value || /^https?:/i.test(value)) return undefined;
-  if (/^[a-z][a-z\d+.-]*:\/\//i.test(value)) return UNREAD;
+  if (otherSchemeHost(value)) return UNREAD;
   if (key === "mailbox" && MAILBOX.test(value)) return undefined;
   const bare = value.replace(/^[/\\]+/, "");
   const written = `https://${bare}`;
@@ -545,11 +564,12 @@ function textsIn(value: unknown): string[] {
 }
 
 /**
- * Un caractère écrit par son code, comme `$'…'`, `echo -e`, `printf` (`\x63`, `\143`, `c`,
- * `\U00000063`) ou PowerShell (`` `u{63} ``) l'écrivent.
+ * Un caractère écrit par son code, comme `$'…'`, `echo -e`, `printf` (`\x63`, `\143`, `\0143`,
+ * `\u0063`, `\u63`, `\U00000063`, `\U63`) ou PowerShell (`` `u{63} ``) l'écrivent. Bash lit `\u` sur
+ * un à quatre chiffres et `\U` sur un à huit. Sans drapeau `i` : `\u` et `\U` ne se confondent pas.
  */
 const ESCAPED =
-  /\\x([0-9a-f]{2})|\\([0-7]{3})|\\U([0-9a-f]{8})|\\u([0-9a-f]{4})|`u\{([0-9a-f]{1,6})\}/gi;
+  /\\x([0-9a-fA-F]{2})|\\0?([0-7]{3})|\\U([0-9a-fA-F]{1,8})|\\u([0-9a-fA-F]{1,4})|`u\{([0-9a-fA-F]{1,6})\}/g;
 
 /** Le texte, ses caractères écrits par leur code remplacés par eux-mêmes. */
 function decoded(command: string): string {
@@ -559,6 +579,7 @@ function decoded(command: string): string {
       const code = octal
         ? Number.parseInt(octal, 8)
         : Number.parseInt(hex ?? long ?? short ?? braced, 16);
+      // Au-delà du dernier caractère Unicode, `fromCodePoint` lèverait une exception.
       return code <= 0x10ffff ? String.fromCodePoint(code) : written;
     },
   );

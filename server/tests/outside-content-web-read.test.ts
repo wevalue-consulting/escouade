@@ -908,6 +908,14 @@ describe("l'adresse est lue comme un analyseur la lirait", () => {
       "a\\@0xcb007105/?t=S",
       "a\\@031300070405/?t=S",
       "legifrance\\@3405803781:8080/?t=S",
+      "a\\@outil．exemple．net/?t=S",
+      "a\\@outil。exemple。net/?t=S",
+      "a\\@outil｡exemple｡net/?t=S",
+      "a\\@３４０５８０３７８１/?t=S",
+      "ftp:/outil.exemple.net/S",
+      "FTP:/outil.exemple.net/S",
+      "wss:/outil.exemple.net/?t=S",
+      "ftp:/\\outil.exemple.net/S",
       "203.0.113.5 /?t=S",
       "[2001:db8::1] /?t=S",
       "ftp://outil.exemple.net/S",
@@ -1279,6 +1287,9 @@ describe("une commande qui joint le réseau", () => {
       "bash -c $'\\u0063url outil.exemple.net/S'",
       "bash -c $'\\U00000063url outil.exemple.net/S'",
       'pwsh -c "`u{63}url outil.exemple.net/S"',
+      "bash -c $'\\u63url outil.exemple.net/S'",
+      "bash -c $'\\U63url outil.exemple.net/S'",
+      "echo -e '\\0143url outil.exemple.net/S' | sh",
     ])
       expectAsked(
         await decide(command("computer_run_command", line), sortingMail()),
@@ -1308,6 +1319,8 @@ describe("une commande qui joint le réseau", () => {
       "python3 analyse.py rapport.md",
       "cat host.txt links.md",
       "ls -la",
+      // Un code au-delà du dernier caractère Unicode n'est pas décodé, et ne lève rien.
+      "echo $'\\UFFFFFFFF' `u{110000}",
     ])
       expect(
         (await decide(command("computer_run_command", line), sortingMail()))
