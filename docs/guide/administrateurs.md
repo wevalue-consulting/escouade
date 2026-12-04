@@ -143,6 +143,14 @@ Champs utilisables : `tool.name`, `intent` (`read`, `navigate`, `type`, `activat
 Exemple : interdire le terminal aux tâches lancées sans personne devant l'écran :
 `initiator.kind == "routine" && intent == "run_command"`.
 
+Un outil qu'une règle `deny` refuse sans condition n'est même plus proposé aux collègues IA, en
+conversation comme dans les tâches sans écran : avec `intent == "run_command"`, le terminal disparaît
+de leurs outils, au lieu d'être tenté puis refusé. Seules comptent les règles faites uniquement de
+`intent == "…"` reliés par `||`, en mode `enforce`. Une règle avec une autre condition (comme
+l'exemple ci-dessus) laisse l'outil proposé, et le refus se fait à l'exécution. `computer_type` et
+`computer_key` restent toujours proposés : leur intention dépend de la touche. Le refus à
+l'exécution reste la garantie dans tous les cas.
+
 ## Gérer les personnes
 
 **Disponible.** **Admin → People** liste les personnes connectées, permet de nommer ou retirer un
