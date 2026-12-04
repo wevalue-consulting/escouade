@@ -125,6 +125,10 @@ import { createModelChoices } from "./channels/model-choice";
 import { type ChannelStore, createChannelStore } from "./channels/routes";
 import { createStallGuard } from "./channels/stall-guard";
 import {
+  purgingSubthreadsOnDelete,
+  subagentGuard,
+} from "./channels/subthreads";
+import {
   forgetSettledSummaries,
   offerChannelsAwaitingSummary,
   summariseClaimedChannels,
@@ -417,13 +421,20 @@ const baseChannelStore = createChannelStore(
  * a conversation with one Bot switches on that Bot's research and memory sources for this person.
  */
 let personSpoke: ((ownerUserId: string, channelId: string) => void) | undefined;
-const channelStore: ChannelStore = {
-  ...baseChannelStore,
-  async recordActivity(actor, channelId, activity, source) {
-    await baseChannelStore.recordActivity(actor, channelId, activity, source);
-    if (activity.agentId === null) personSpoke?.(actor.id, channelId);
+/*
+ * Supprimer une conversation supprime aussi les fils de ses sous-agents et consultations, de la
+ * mémoire du runner durable et de la base (channels/subthreads.ts).
+ */
+const channelStore: ChannelStore = purgingSubthreadsOnDelete(
+  {
+    ...baseChannelStore,
+    async recordActivity(actor, channelId, activity, source) {
+      await baseChannelStore.recordActivity(actor, channelId, activity, source);
+      if (activity.agentId === null) personSpoke?.(actor.id, channelId);
+    },
   },
-};
+  { database, ...(durableRunner ? { memory: durableRunner } : {}) },
+);
 const channelEvents = createChannelEventHub();
 /**
  * Which components each Bot may answer with.
@@ -2073,6 +2084,11 @@ const subagents = createSubagents({
   asksEveryStep: async (ownerUserId, threadId) =>
     (await approvalService.store.asksEveryChange?.(ownerUserId, threadId)) ===
     true,
+  // Une conversation supprimée ne lance plus de sous-agent, et perd ceux qui finissent après.
+  deletedConversations: subagentGuard({
+    database,
+    ...(durableRunner ? { memory: durableRunner } : {}),
+  }),
 });
 
 /**

@@ -263,6 +263,50 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     }
   }
 
+  /**
+   * Un thread tel que la mémoire le tient, ou `undefined` s'il n'y est pas : son propriétaire, ses
+   * messages (le dernier instantané, et ceux du run en cours) et les événements du run en cours.
+   * Plus frais que la base : un appel lancé par un run qui n'a pas fini n'est encore que là.
+   */
+  peekThread(
+    threadId: string,
+  ):
+    | { ownerId: string; messages: unknown[]; currentEvents: unknown[] }
+    | undefined {
+    const store = ɵGLOBAL_STORE.peek(threadId);
+    if (!store) return undefined;
+    const live = store.isRunning ? (store.agent?.messages ?? []) : [];
+    return {
+      ownerId: store.ownerId,
+      messages: [...store.messagesSnapshot, ...live],
+      currentEvents: [...(store.currentEvents ?? [])],
+    };
+  }
+
+  /**
+   * Retire des threads de la mémoire et attend les écritures déjà en file pour eux. L'appelant les
+   * supprime ensuite en base (`channels/subthreads.ts`) : rien ne les y réécrira.
+   *
+   * Le store ne propose que `clear` par propriétaire ; on passe par sa méthode `removeThread`,
+   * privée en TypeScript, qui garde la trace du propriétaire : l'identifiant ne peut pas être
+   * repris par une autre personne. Un run encore en cours sur un thread retiré n'est plus accepté
+   * par le store (`appendRun`), donc jamais écrit en base.
+   */
+  async forgetThreads(threadIds: readonly string[]): Promise<void> {
+    const store = ɵGLOBAL_STORE as unknown as {
+      removeThread?: (threadId: string, thread: EventStore) => void;
+    };
+    const unique = [...new Set(threadIds)];
+    for (const threadId of unique) {
+      const thread = ɵGLOBAL_STORE.peek(threadId);
+      if (!thread) continue;
+      if (typeof store.removeThread !== "function")
+        throw new Error("Le store du runtime ne sait plus retirer un thread.");
+      store.removeThread.call(ɵGLOBAL_STORE, threadId, thread);
+    }
+    await Promise.all(unique.map((threadId) => this.#queues.get(threadId)));
+  }
+
   /** Attend que toutes les écritures en cours soient faites. Pour les tests et l'arrêt propre. */
   async flush(): Promise<void> {
     while (this.#queues.size > 0) {

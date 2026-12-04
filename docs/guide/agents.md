@@ -136,6 +136,21 @@ main**. Pendant que vous conduisez, il ne peut rien faire.
 et seulement là ; elles restent après un redémarrage du serveur. Chaque conversation n'est visible
 que par vous. Son titre, proposé par le modèle, est en français.
 
+### Supprimer une conversation
+
+**Disponible.** Une conversation supprimée disparaît de votre liste et de celle des autres membres.
+Les fils de travail qu'elle a lancés sont supprimés avec elle : ceux des sous-agents, à qui le
+collègue IA a confié une partie de la tâche, et ceux des collègues qu'il a consultés. Ils ne sont
+plus lisibles par personne, même par leur adresse. Dans une conversation à plusieurs, cela vaut
+pour le fil de chaque collègue IA et de chaque membre.
+
+Un sous-agent ou un collègue consulté encore au travail au moment de la suppression peut finir sa
+tâche, mais son fil est effacé dès qu'il a fini. Aucun nouveau sous-agent ni aucune nouvelle
+consultation ne se lance dans une conversation supprimée. Si l'effacement échoue (base
+indisponible), l'incident est journalisé et la conversation reste supprimée.
+
+Le registre d'activité garde ses entrées : ce qui a été fait reste tracé.
+
 ## Grist
 
 **Disponible en test.** Un collègue IA à qui l'administrateur a accordé les outils Grist lit vos

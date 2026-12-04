@@ -40,8 +40,8 @@ import {
 import { currentApprovalContext } from "../approvals/types";
 import { chaineCourante, chaineDesProps } from "./chaine";
 import type { AuditInitiator } from "../audit";
-import type { ProductSurface } from "../telemetry/product";
 import { REFUSAL_MARKER } from "../plugins/tools";
+import type { ProductSurface } from "../telemetry/product";
 
 const parameters = z.object({
   task: z
@@ -133,6 +133,16 @@ export function createSubagents(options: {
    * kept in the conversation: a subagent's own thread is not one the gate knows to ask in that way.
    */
   asksEveryStep?: (ownerUserId: string, threadId: string) => Promise<boolean>;
+  /**
+   * La conversation supprimée pendant que ses sous-agents travaillent (`channels/subthreads.ts`).
+   * La purge faite à la suppression ne voit pas un fil qui n'existe pas encore : on refuse donc de
+   * lancer un sous-agent dans une conversation supprimée, et on efface le fil d'un sous-agent qui
+   * finit après la suppression.
+   */
+  deletedConversations?: {
+    deleted: (ownerUserId: string, threadId: string) => Promise<boolean>;
+    discard: (ownerUserId: string, threadId: string) => Promise<void>;
+  };
   perAnswer?: number;
 }) {
   const perAnswer = options.perAnswer ?? SUBAGENTS_PER_ANSWER;
@@ -169,6 +179,9 @@ export function createSubagents(options: {
           started += 1;
           if (await options.asksEveryStep?.(parent.actorId, parent.threadId))
             return `${REFUSAL_MARKER} No subagent was started: in a task from a check-in, every step is checked with the person in this conversation. Do this part yourself.`;
+          const gone = options.deletedConversations;
+          if (await gone?.deleted(parent.actorId, parent.threadId))
+            return `${REFUSAL_MARKER} No subagent was started: this conversation has been deleted. Stop here.`;
 
           const toolCallId =
             execution?.toolCallId ??
@@ -257,6 +270,25 @@ export function createSubagents(options: {
               threadId,
               steps: stepsIn(messages()),
             });
+          } finally {
+            /*
+             * La conversation a pu être supprimée pendant que le sous-agent travaillait : son fil,
+             * écrit à la fin du run, part alors avec elle. Quelle que soit l'issue du run.
+             */
+            if (gone) {
+              try {
+                if (await gone.deleted(parent.actorId, parent.threadId))
+                  await gone.discard(parent.actorId, threadId);
+              } catch (error) {
+                console.error(
+                  JSON.stringify({
+                    type: "subthread-discard-failed",
+                    threadId,
+                    error: String(error),
+                  }),
+                );
+              }
+            }
           }
         },
       };
