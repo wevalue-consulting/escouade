@@ -410,7 +410,11 @@ describe("l'isolement du processus qui lit", () => {
     expect(pdfjs).toBeGreaterThan(-1);
     expect(stdin).toBeGreaterThan(Math.max(network, quiet));
     expect(source).not.toMatch(/^import .* from "unpdf"/m);
-    // Les réglages qui gardent les décodeurs froids et n'ouvrent aucune adresse.
+    // Les réglages qui gardent les décodeurs froids et n'ouvrent aucune adresse, lus dans l'appel à
+    // `getDocument` lui-même : l'en-tête du fichier les cite aussi, et un réglage renversé dans le
+    // code passerait si on les cherchait dans tout le fichier.
+    const call = /getDocument\(\{([\s\S]*?)\}\)/.exec(source)?.[1] ?? "";
+    expect(call).toContain("data: bytes");
     for (const setting of [
       "useWasm: false",
       "useSystemFonts: false",
@@ -420,7 +424,7 @@ describe("l'isolement du processus qui lit", () => {
       "isOffscreenCanvasSupported: false",
       "useWorkerFetch: false",
     ]) {
-      expect(source).toContain(setting);
+      expect(call).toContain(setting);
     }
     // Et aucune adresse donnée à pdf.js : ni le PDF, ni ses polices, ni ses tables, ni ses modules.
     expect(source).not.toMatch(
