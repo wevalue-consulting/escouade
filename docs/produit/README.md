@@ -58,7 +58,12 @@ compréhension, conception, structure, style), relisent le document sans l'histo
 - 4 décembre 2026 : troisième reprise, selon cette relecture. Yacine, mainteneur, tranche : le
   paquet l'emporte sur ce qu'il déclare, l'écran ajoute (spec 01) ; une consultation dure au plus
   4 minutes (spec 01) ; le bac à sable public a un administrateur qui entre par ProConnect et des
-  visiteurs en compte jetable (spec 04) ; les plafonds de départ du bac à sable (spec 04).
+  visiteurs en compte jetable (spec 04) ; les plafonds de départ du bac à sable (spec 04). Puis :
+  le bac à sable montre le parcours de première connexion, sans l'étape Nom (spec 04) ; il compte
+  par estimation quand le fournisseur ne rend pas l'usage (spec 04) ; le modèle de référence de
+  l'évaluation est le mieux classé au moment de la série (spec 06) ; la sauvegarde de Grist reste
+  celle de #117, chaque jour, gardée 30 jours (spec 05). Les issues du découpage sont reprises, et
+  #123 à #128 créées.
 
 ## Gabarit
 
