@@ -1,57 +1,128 @@
 <!-- SPDX-License-Identifier: EUPL-1.2 -->
 <!-- Copyright (c) 2026 WeValue Consulting -->
 
-# Spec 05 · Grist et La Suite numérique
+# Spec 05 · Grist et Docs, briques de La Suite numérique
 
-Statut : validée (Yacine, 4 décembre 2026). Étape : v1 pour Grist sur l'instance WeValue, pilote administration pour le
-reste. Lot : briques publiques.
+Statut : validée par Yacine le 4 décembre 2026, reprise le même jour selon la revue et les arbitrages
+de Félix ([#68](https://github.com/wevalue-consulting/escouade/issues/68)). Étape : v1 pour Grist sur
+l'instance WeValue, pilote administration pour Docs. Lot : briques publiques.
 
 ## Pourquoi
 
-C'est ce qui distingue Escouade : des collègues IA qui travaillent dans les outils de l'État, pas dans
-ceux d'un éditeur américain.
+Une administration veut des collègues IA qui travaillent dans les outils qu'elle utilise déjà, ceux de
+La Suite numérique, plutôt que dans ceux d'un éditeur étranger. Grist (tableaux) et Docs (documents)
+sont les deux premiers.
 
-## Où on en est
+## Objectifs et non-objectifs
 
-- **Grist** marche en local : `docker/mcp/` lance Grist et un serveur MCP communautaire, et un
-  collègue lit sans validation et écrit après validation. Testé avec un petit modèle local.
-- **Grist sur app.escouade.wevalue.consulting** ne marche pas encore : la pile `docker/mcp/` ne
-  tourne que sur un poste. Rien n'est déployé à côté de l'instance, donc il n'y a rien à brancher
-  dans Administration > Applications.
-- **Docs** : pas commencé. Son API externe exige que Docs tourne en serveur de ressources OIDC
-  (`OIDC_RESOURCE_SERVER_ENABLED`, `OIDC_OP_URL`, liste `EXTERNAL_API`), avec un jeton Bearer, d'où un
-  fournisseur d'identité à monter.
+Objectifs :
 
-## Ce qu'on veut
+- Grist sur l'instance WeValue : un collègue IA lit un tableau sans demander et le met à jour après
+  validation.
+- Docs pour le pilote : un collègue IA lit et crée des documents avec le compte de la personne, en
+  passant par ProConnect.
+
+Non-objectifs :
+
+- Supprimer quoi que ce soit dans Grist ou Docs.
+- Fichiers, Tchap et Visio : une spec chacun, plus tard, dans cet ordre.
+
+## Ce qui existe déjà
+
+- **Grist en local** : `docker/mcp/` lance Grist et un serveur MCP communautaire
+  (`grist-mcp-server`). Un collègue IA y lit sans validation et écrit après validation. C'est une
+  pile d'essai : image `grist:latest`, paquet npm téléchargé à chaque démarrage, Grist sans
+  connexion (un seul utilisateur), pas de sauvegarde. L'écriture n'a été essayée qu'avec un petit
+  modèle local, qui remplit mal les paramètres d'écriture.
+- **Le branchement d'une application** : un hôte nommé dans `MCP_ALLOWED_HOSTS`, puis l'application
+  ajoutée dans Administration > Applications, ou par le paquet de l'instance.
+- **Les identifiants par personne** : Escouade sait garder un identifiant par personne pour une
+  application (`mcp_user_token`, mode de compte par personne).
+- **Docs** : la PR [#64](https://github.com/wevalue-consulting/escouade/pull/64), en revue, qui ferme
+  [#7](https://github.com/wevalue-consulting/escouade/issues/7). Un connecteur servi par Escouade, sans
+  serveur MCP, qui présente le jeton OIDC de la personne à l'API externe de Docs. Lectures libres ;
+  une seule écriture, `create_document`, sur une carte de validation fermée (« Autoriser une fois » ou
+  « Refuser ») ; pas de suppression. Une pile locale reproductible, Docs et Keycloak
+  (`docker/lasuite/`), et des tests contre un faux Docs. Essayée de bout en bout avec Keycloak, pas
+  avec ProConnect.
+
+## Ce qu'on ajoute
 
 ### 1. Grist sur l'instance WeValue (v1)
 
-- Grist et son serveur MCP déployés à côté de l'instance, sur le réseau interne, avec le
-  `docker-compose` de l'instance (dépôt privé `escouade-wevalue`, pas ce dépôt).
-- `MCP_ALLOWED_HOSTS` nomme l'hôte du serveur MCP ; l'application Grist est ajoutée une fois par
-  l'administrateur, ou par le package de l'instance.
-- Une clé d'API Grist par personne plutôt qu'une clé partagée, pour que le registre de Grist dise qui
-  a écrit. À vérifier avec le serveur MCP retenu ; à défaut, une clé de service et le registre
-  d'Escouade fait foi.
-- Le guide administrateurs explique la manipulation pas à pas, avec captures.
+- Grist et son serveur MCP déployés à côté de l'instance, sur le réseau interne, par la composition
+  de l'instance, dans le dépôt privé `escouade-wevalue`.
+- Des versions figées : une image Grist et une image du serveur MCP à version fixe, construites une
+  fois, sans téléchargement au démarrage.
+- Grist avec connexion des personnes, et une sauvegarde de ses documents, avec une procédure de
+  restauration essayée une fois.
+- Une clé de service limitée à un espace Grist réservé à Escouade (arbitrage de Félix, #68). Un
+  collègue IA ne voit que les documents de cet espace. La règle est écrite dans le guide RSSI
+  (`docs/guide/rssi.md`) : ne mettre dans cet espace que ce que tous les agents de l'instance peuvent
+  voir par un collègue IA.
+- Le registre d'Escouade dit qui a demandé chaque écriture ; celui de Grist n'en voit que la clé de
+  service.
+- `MCP_ALLOWED_HOSTS` nomme l'hôte du serveur MCP ; l'application Grist est ajoutée par le paquet de
+  l'instance.
+- Le guide administrateurs explique le branchement pas à pas, avec captures.
 
-### 2. Docs (pilote)
+### 2. Docs avec ProConnect (pilote administration)
 
-- Pile locale dans `docker/mcp/` : Docs, Keycloak comme fournisseur d'identité de test, et un serveur
-  MCP Docs. Deux candidats : `nic01asFr/docs-mcp-server` (31 outils, édition du contenu via Yjs) et
-  `lasuite-docs-mcp` (API externe officielle). Choisir sur trois critères : licence, passage par l'API
-  officielle, écriture du contenu d'un document.
-- En production, le fournisseur d'identité est ProConnect, ou celui de l'administration, et le jeton
-  est celui de la personne : un collègue IA ne voit que les documents de l'agent qui l'utilise.
-- Lire sans validation ; créer, modifier, partager après validation ; jamais supprimer.
+Le connecteur de #64 marche avec un fournisseur d'identité qui donne à Escouade un jeton que Docs
+accepte. Avant d'engager le pilote :
 
-### 3. Ensuite
+- **Vérifier avec ProConnect** que la personne peut connecter son compte Docs à Escouade : client
+  OIDC d'Escouade accepté, portées demandées (dont `offline_access` pour un jeton de
+  renouvellement), jeton accepté par l'introspection de Docs.
+- **Repli** si ProConnect ne le permet pas : le fournisseur d'identité de l'administration, s'il
+  sert aussi Docs ; sinon, Docs reste hors du pilote.
+- **Exécutions sans la personne** (tâches programmées, passages de relais, consultations) : l'outil
+  Docs s'en sert seulement si le jeton de la personne est valide ; sinon il refuse par une phrase qui
+  dit de reconnecter Docs.
 
-Fichiers, Tchap, Visio (comptes rendus), dans cet ordre, une spec chacun.
+## Autres voies écartées
+
+1. **Une clé d'API Grist par personne.** Le registre de Grist dirait qui a écrit. Écartée pour la v1
+   (arbitrage de Félix, #68) : chaque Valuer devrait créer sa clé dans Grist et la coller dans
+   Escouade, et le serveur MCP retenu n'a pas été vérifié sur ce point. La clé de service limitée à un
+   espace réservé borne ce que voit un collègue IA sans cette étape. À reprendre pour le pilote si
+   une administration exige le registre de Grist.
+2. **Une clé de service sur tout Grist.** Écartée : un collègue IA verrait tous les documents de
+   l'instance, quels que soient les droits de la personne.
+3. **Déployer la pile `docker/mcp/` telle quelle.** Écartée : pas de connexion, pas de sauvegarde,
+   des versions qui changent à chaque démarrage.
+4. **Un serveur MCP pour Docs.** Écartée par #64 : les deux serveurs communautaires demandent soit
+   les cookies de session de la personne, soit un jeton partagé ; le serveur officiel n'est pas
+   fusionné et demande des portées que ProConnect n'annonce pas.
+
+## Risques et mesures
+
+| Risque | Mesure |
+|---|---|
+| Un collègue IA lit un document Grist qu'une personne ne devrait pas voir. | Espace réservé à Escouade ; règle écrite dans le guide RSSI. |
+| Le registre de Grist ne dit pas qui a écrit. | Le registre d'Escouade fait foi : personne, collègue IA, document, validation. |
+| Une écriture Grist mal formée par le modèle abîme un tableau. | Carte de validation qui montre ce qui sera écrit ; sauvegarde ; choix du modèle selon la spec 06. |
+| Une mise à jour de Grist ou du serveur MCP casse le branchement. | Versions figées, mises à jour à la main après essai. |
+| ProConnect ne permet pas la connexion de Docs. | Vérification avant le pilote, repli décrit plus haut. |
+| Le jeton de la personne expire pendant une tâche programmée. | Refus par une phrase, pas d'erreur muette. |
+
+## Questions ouvertes
+
+1. Grist se connecte-t-il par le même fournisseur d'identité qu'Escouade sur l'instance WeValue ?
+   Proposition : oui, pour que les Valuers n'aient pas un compte de plus.
+2. Le paquet de l'instance WeValue ajoute-t-il l'application Grist, ou l'administrateur à la main ?
+   Proposition : le paquet, pour que l'instance se reconstruise sans manipulation.
 
 ## Terminé quand
 
-- Grist : sur l'instance WeValue, le collègue « Suivi des subventions » lit et met à jour un
-  document, l'écriture passe par une carte de validation, guide à jour.
-- Docs : en local, un collègue crée un document après validation et le retrouve ; la pile démarre
-  avec une commande et un fichier `.env`.
+- Grist : sur l'instance WeValue, le collègue « Suivi des subventions » lit un tableau de l'espace
+  réservé sans demander et le met à jour après une carte de validation ; une restauration de
+  sauvegarde a été essayée ; guides administrateurs et RSSI à jour.
+- Docs : #64 fusionnée ; avec ProConnect en intégration, une personne connecte Docs, un collègue IA
+  crée un document après validation et le retrouve ; ou bien le repli est décidé et écrit dans cette
+  spec.
+
+## Découpage en issues
+
+1. Grist et son serveur MCP déployés à côté de l'instance WeValue (v1).
+2. Docs avec ProConnect : vérification, repli, exécutions sans la personne (pilote administration).
