@@ -9,9 +9,11 @@
  *
  * Chaque mutant modifie une ligne de la règle (ou de son branchement : la décision, la passerelle,
  * le détecteur d'enveloppe, le sous-agent), lance la suite qui doit la tenir, puis remet le fichier
- * tel qu'il était. Un mutant est tué quand la suite échoue. Le script sort en erreur si la suite
- * échoue sans mutant, si un texte à muter n'apparaît pas exactement une fois, ou si un mutant
- * survit : une règle qu'on peut casser sans qu'un test rougisse n'est pas tenue par ses tests.
+ * tel qu'il était. Un mutant est tué quand la suite échoue ; il est invalide quand le code muté ne se
+ * charge plus (erreur de syntaxe ou nom inconnu), ce qui ne dit rien des tests. Le script sort en
+ * erreur si la suite échoue sans mutant, si un texte à muter n'apparaît pas exactement une fois, ou si
+ * un mutant survit ou est invalide : une règle qu'on peut casser sans qu'un test rougisse n'est pas
+ * tenue par ses tests.
  * Aucune base de données n'est nécessaire.
  */
 import { spawnSync } from "node:child_process";
@@ -303,7 +305,13 @@ const MUTANTS: Mutant[] = [
   },
 ];
 
-function runSuite(): boolean {
+type Verdict = "passe" | "tué" | "invalide";
+
+/**
+ * La suite, et ce qu'elle dit du code. « invalide » : le code ne se charge plus (erreur de syntaxe ou
+ * nom inconnu), ce qui ne prouve rien sur les tests ; un tel mutant est à réécrire.
+ */
+function runSuite(): Verdict {
   const run = spawnSync("bun", ["test", SUITE], {
     cwd: SERVER,
     encoding: "utf8",
@@ -311,10 +319,12 @@ function runSuite(): boolean {
     // Un mutant qui boucle compte comme tué : la suite n'a pas passé.
     timeout: 180_000,
   });
-  return run.status === 0;
+  if (run.status === 0) return "passe";
+  const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
+  return /SyntaxError|ReferenceError/.test(output) ? "invalide" : "tué";
 }
 
-if (!runSuite()) {
+if (runSuite() !== "passe") {
   console.error(`${SUITE} échoue sans mutant : rien à mesurer.`);
   process.exit(1);
 }
@@ -324,7 +334,7 @@ const measured = only.length
   ? MUTANTS.filter((mutant) => only.some((word) => mutant.name.includes(word)))
   : MUTANTS;
 
-const results: { name: string; killed: boolean }[] = [];
+const results: { name: string; verdict: Verdict }[] = [];
 for (const mutant of measured) {
   const path = join(SERVER, mutant.file);
   const original = readFileSync(path, "utf8");
@@ -344,18 +354,17 @@ for (const mutant of measured) {
     // Une fonction, pour que `$` dans le texte de remplacement reste littéral.
     const mutated = text.replace(mutant.from, () => mutant.to);
     writeFileSync(path, crlf ? mutated.replaceAll("\n", "\r\n") : mutated);
-    results.push({ name: mutant.name, killed: !runSuite() });
+    results.push({ name: mutant.name, verdict: runSuite() });
   } finally {
     restore();
     process.removeListener("SIGINT", restore);
   }
 }
 
-for (const { name, killed } of results) {
-  console.log(`${killed ? "tué    " : "SURVIT "} ${name}`);
+const shown = { tué: "tué     ", passe: "SURVIT  ", invalide: "INVALIDE" };
+for (const { name, verdict } of results) {
+  console.log(`${shown[verdict]} ${name}`);
 }
-const survivors = results.filter((result) => !result.killed);
-console.log(
-  `\n${results.length - survivors.length}/${results.length} mutants tués.`,
-);
-process.exit(survivors.length === 0 ? 0 : 1);
+const killed = results.filter((result) => result.verdict === "tué").length;
+console.log(`\n${killed}/${results.length} mutants tués.`);
+process.exit(killed === results.length ? 0 : 1);
