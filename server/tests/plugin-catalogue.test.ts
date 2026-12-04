@@ -109,6 +109,11 @@ describe("which servers this deployment will talk to", () => {
         // https requirement below does not apply. Asserted positively instead, so this branch
         // cannot quietly become a loophole for a future entry that DOES dial a real host.
         expect(entry.host).toBe("builtin://routines");
+      } else if (entry.transport === "searxng") {
+        // Escouade (#41) : l'adresse appelée est SEARXNG_URL, contrôlée au démarrage
+        // (`searxngAddressProblem`), jamais celle de la ligne. Le nom est fixe, et affirmé ici pour
+        // la même raison que ci-dessus.
+        expect(entry.host).toBe("builtin://searxng");
       } else {
         expect(entry.host.startsWith("https://")).toBe(true);
       }

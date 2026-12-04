@@ -1,6 +1,6 @@
 import type { BrowserApiState } from "@openbot/shared/openbot-browser";
 import { IconSearch } from "@tabler/icons-react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useId, useRef, useState } from "react";
 import {
   LiveScreen,
@@ -14,6 +14,7 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { addressFrom } from "@/lib/browser/address";
 import {
   browserTabsMutationOptions,
@@ -99,6 +100,8 @@ export function ScreenBrowser({
   const navigate = useMutation(navigateBrowserMutationOptions(queryClient));
   const clear = useMutation(clearBrowserMutationOptions(queryClient));
   const clearing = useClearBrowserData(clear);
+  // Escouade : this deployment's SearXNG page, which this browser's network policy admits (#41).
+  const { data: user } = useQuery(currentUserQueryOptions());
   const active = state.tabs.find((tab) => tab.active);
   const newTab = useOpenedTab(active?.id);
   const ids = useId();
@@ -163,6 +166,8 @@ export function ScreenBrowser({
                   onFocused={newTab.onFocused}
                   onGo={go}
                   onMove={(action) => navigate.mutate({ action })}
+                  // Escouade : the person's own browser is the one whose network policy admits SearXNG.
+                  searchPage={user?.searchPage}
                   // Open or closed, or not answering (often why it is cleared), its data is there to wipe. A recording that is
                   // starting or stopping is let finish first; one that is running is ended by the clear itself.
                   clear={{
@@ -460,6 +465,7 @@ function Screen({
  */
 function StartPage({ onGo }: { onGo: (url: string) => void }) {
   const [typed, setTyped] = useState("");
+  const { data: user } = useQuery(currentUserQueryOptions());
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 bg-background px-6">
       <OpenBotLogo className="size-14 drop-shadow-[0_8px_24px_rgb(120_100_220/0.35)]" />
@@ -471,7 +477,7 @@ function StartPage({ onGo }: { onGo: (url: string) => void }) {
         className="w-full max-w-lg"
         onSubmit={(event) => {
           event.preventDefault();
-          const url = addressFrom(typed);
+          const url = addressFrom(typed, user?.searchPage);
           if (!url) return;
           setTyped("");
           onGo(url);

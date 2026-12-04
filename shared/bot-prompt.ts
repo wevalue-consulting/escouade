@@ -53,7 +53,8 @@ const WITH_SEARCH_LINES = [
   "look something up, find the latest on a subject or find a few examples of something, use your",
   "search tool and answer from what it returns. Do not open a search engine in your browser.",
   "Use the computer for what a search tool cannot do: signing in, clicking through a site, filling in",
-  "a form, or opening a page the person asked to see.",
+  "a form, opening a page the person asked to see, or reading a page your search found when your",
+  "search tool gives only excerpts.",
 ];
 
 const WITHOUT_SEARCH_LINES = [

@@ -131,6 +131,15 @@ tableaux, cherche des lignes et en ajoute. Exemple : « Ajoute au suivi les doss
 semaine. » Les lectures se font sans vous déranger ; chaque ajout ou modification s'arrête sur une
 carte de validation.
 
+## Recherche sur le web
+
+**Disponible**, quand l'administrateur l'a ouverte. Un collègue IA comme Veille cherche des sources
+récentes sur le web public, ouvre celles qu'il retient et vous répond en citant leurs adresses.
+Exemple : « Fais-moi une veille de la semaine sur la commande publique et l'IA. » La recherche passe
+par le moteur du déploiement : les moteurs interrogés voient la requête, jamais votre nom. Dans la
+barre d'adresse de votre écran Navigateur, des mots qui ne sont pas une adresse lancent une recherche
+sur ce même moteur, ou sur Qwant s'il n'y en a pas.
+
 ## Docs
 
 **À venir.** Lire, rédiger et compléter des documents dans Docs, avec validation avant toute

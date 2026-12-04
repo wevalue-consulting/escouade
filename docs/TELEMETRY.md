@@ -39,6 +39,7 @@ variable que l'exploitant écrit lui-même, et une variable vide compte comme ab
 | Interfaces générées, qui peuvent charger un CDN public | `OPENBOT_GENERATIVE_UI=true`, et cette valeur seule (`false` est écrit par `sovereign-defaults.ts`) |
 | Liste des modèles et vérification au démarrage chez OpenAI | `OPENAI_BASE_URL=https://api.openai.com/v1` ; sans elle, ni la liste ni la vérification ne partent vers `api.openai.com` (les conversations, si : voir le guide du RSSI) |
 | Voix en direct au protocole OpenAI | `VOICE_PROVIDER=openai-realtime` avec `VOICE_BASE_URL`, obligatoire |
+| Recherche web par le SearXNG du déploiement | `SEARXNG_URL`, l'adresse interne de l'instance ; seule la requête part, et SearXNG la transmet aux moteurs de son `settings.yml` |
 | Recherche web (Parallel, Exa, Firecrawl) | `OPENBOT_WEB_RESEARCH_VENDORS=parallel,exa,firecrawl` (ou une partie) ; un connecteur déjà en base dont le fournisseur n'est pas nommé est refusé à l'appel |
 | Courtiers (Composio, Arcade) | `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` |
 | Notifications mobiles (Expo) | `OPENBOT_EXPO_PUSH=true` avec `EXPO_PROJECT_ID` |

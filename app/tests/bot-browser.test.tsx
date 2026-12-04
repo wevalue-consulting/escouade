@@ -27,6 +27,7 @@ import { StrictMode } from "react";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerView } from "@/components/computer/computer-view";
 import { Toaster, toast } from "@/components/ui/toast";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { queryClient } from "@/query-client";
 import { installChrome } from "./browser-narration.fixture";
 import { settleReactWork } from "./settle-react-work";
@@ -67,6 +68,8 @@ let phrasesPassed = 0;
 let narrationChoice: "on" | "off" | null = "on";
 /** What the server says in place of Record where every Bot shares one computer; unset where Record can run. */
 let recordRefused: string | undefined;
+/** Escouade : this deployment's SearXNG page, as /api/me gives it; null where it has none (#41). */
+let searchPage: string | null = null;
 
 function idle(extra?: Partial<LauncherState>): LauncherState {
   return {
@@ -159,6 +162,7 @@ async function server(path: string, init?: RequestInit): Promise<Response> {
   if (path === "/api/me")
     return Response.json({
       user: { id: ME, email: "me@example.com", role: "user", onboarding: null },
+      searchPage,
     });
   if (path === "/api/settings/preferences") {
     // As the server's own route takes it: one preference at a time, merged into the rest.
@@ -363,6 +367,7 @@ beforeEach(() => {
   phrasesPassed = 0;
   narrationChoice = "on";
   recordRefused = undefined;
+  searchPage = null;
   socketsOpen = false;
   screenSent.length = 0;
   control = heldBy(null);
@@ -560,6 +565,35 @@ test("taking control makes the bar live at once, and it works the Bot's browser 
     ]),
   );
   expect(dialog.queryByRole("alert")).toBeNull();
+});
+
+test("a Bot's bar looks words up on the public fallback, never on the deployment's SearXNG, which the Bot's network does not admit", async () => {
+  // Escouade (#41) : only the person's own browser is let in to SearXNG's internal origin (`personBrowserEgressPolicy`).
+  searchPage = "http://searxng:8080/search?q=";
+  const { dialog, user } = await openScreen();
+  // The page holds /api/me's answer, so a SearXNG page was there to take.
+  await waitFor(() =>
+    expect(
+      queryClient.getQueryData(currentUserQueryOptions().queryKey),
+    ).toMatchObject({ searchPage }),
+  );
+  await user.click(dialog.getByRole("button", { name: "Take control" }));
+  await waitFor(() => expect(address(dialog).readOnly).toBe(false), {
+    timeout: 900,
+  });
+  await user.clear(address(dialog));
+  await user.type(address(dialog), "marchés publics numérique{Enter}");
+  await waitFor(() =>
+    expect(writes()).toEqual([
+      {
+        path: botBrowserApiPaths.navigate(botId),
+        method: "POST",
+        body: {
+          url: "https://www.qwant.com/?q=march%C3%A9s%20publics%20num%C3%A9rique",
+        },
+      },
+    ]),
+  );
 });
 
 test("Record names the task, runs while the person holds the wheel, and Stop says it went to their Learning space", async () => {

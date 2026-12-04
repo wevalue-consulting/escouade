@@ -27,16 +27,37 @@ test("a bare host, with or without a port and a path, goes as https", () => {
   expect(addressFrom("[::1]:7740")).toBe("https://[::1]:7740");
 });
 
-test("anything else is a search", () => {
+test("anything else is a search, on Qwant when the deployment has no search page, never on Google", () => {
   expect(addressFrom("how to file an expense report")).toBe(
-    "https://www.google.com/search?q=how%20to%20file%20an%20expense%20report",
+    "https://www.qwant.com/?q=how%20to%20file%20an%20expense%20report",
   );
-  expect(addressFrom("expenses")).toBe(
-    "https://www.google.com/search?q=expenses",
+  expect(addressFrom("expenses", null)).toBe(
+    "https://www.qwant.com/?q=expenses",
   );
   expect(addressFrom("what is 2.5% of 80")).toBe(
-    "https://www.google.com/search?q=what%20is%202.5%25%20of%2080",
+    "https://www.qwant.com/?q=what%20is%202.5%25%20of%2080",
   );
+  expect(addressFrom("expenses")).not.toContain("google");
+});
+
+test("Escouade : a search goes to the deployment's own SearXNG when the server gives its page", () => {
+  const page = "http://searxng:8080/search?q=";
+  expect(addressFrom("marchés publics IA", page)).toBe(
+    "http://searxng:8080/search?q=march%C3%A9s%20publics%20IA",
+  );
+  // An address is still an address, SearXNG or not.
+  expect(addressFrom("service-public.fr", page)).toBe(
+    "https://service-public.fr",
+  );
+  // A page that is not one the server would give falls back rather than being trusted.
+  for (const odd of [
+    "javascript:alert(1)//?q=",
+    "http://searxng:8080/search",
+    "",
+  ])
+    expect(addressFrom("expenses", odd)).toBe(
+      "https://www.qwant.com/?q=expenses",
+    );
 });
 
 test("nothing typed goes nowhere", () => {

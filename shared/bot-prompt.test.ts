@@ -75,7 +75,12 @@ describe("computerGuidance", () => {
     expect(guidance).toContain("do not open a search engine in your browser");
     // What the computer is still for.
     expect(guidance).toContain(
-      "signing in, clicking through a site, filling in a form, or opening a page the person asked to see",
+      "signing in, clicking through a site, filling in a form, opening a page the person asked to see",
+    );
+    // Escouade : a search tool that gives only excerpts (SearXNG) leaves reading its results to the
+    // browser, so that is said here rather than left to contradict "not a job for your computer".
+    expect(guidance).toContain(
+      "reading a page your search found when your search tool gives only excerpts",
     );
     // Never told to navigate for a search, and never told it cannot search.
     expect(guidance).not.toMatch(/search[^.]*call computer_navigate/);
