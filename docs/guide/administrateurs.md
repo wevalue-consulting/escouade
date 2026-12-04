@@ -278,10 +278,11 @@ la personne elle-même. Sans
 
 La barre d'adresse de l'écran **Navigateur** cherche aussi dans ce SearXNG ; celle du navigateur d'un
 collègue IA, quand vous en prenez la main, cherche sur Qwant, car SearXNG n'est servi qu'à la
-barre de chaque personne. Tant que la politique réseau des collègues IA admet tout (le défaut), un
-collègue IA peut pourtant ouvrir SearXNG dans son navigateur. À fermer avant de poser `SEARXNG_URL` :
-par une politique réseau d'organisation en liste d'autorisation qui n'admet pas le réseau de SearXNG,
-ou par le correctif du contrôle de navigation (#63). Détail, ce qui part et les réglages attendus de l'instance (dont le
+barre de chaque personne. Un collègue IA ne l'ouvre pas non plus en tapant son adresse ou en suivant
+un lien : sa navigation refuse les noms du réseau interne (voir « Ordinateur des collègues IA »). Une
+page publique qui renverrait vers SearXNG reste possible sous la politique réseau par défaut : avant de
+poser `SEARXNG_URL`, donnez aux collègues IA une politique réseau d'organisation en liste
+d'autorisation qui n'admet pas le réseau de SearXNG. Détail, ce qui part et les réglages attendus de l'instance (dont le
 journal d'accès coupé) : [Recherche sur le web public](../web-research.md).
 
 ## Ordinateur des collègues IA
@@ -299,6 +300,16 @@ posé à `on` ou `off` l'emporte.
 
 Ce n'est pas une frontière de sécurité : une commande lancée dans le terminal peut lire les autres
 dossiers. Pour séparer vraiment les personnes, donnez-leur un ordinateur chacune (superviseur).
+
+**Noms du réseau interne.** La navigation d'un collègue IA (adresse tapée ou lien suivi) refuse,
+avant de rien envoyer à son ordinateur, les adresses privées et les noms du réseau interne : un nom
+d'un seul mot, comme un service Docker Compose (`http://searxng:8080`), et les noms en `.local`
+(dont `*.svc.cluster.local`), `.internal`, `.lan` et `.home.arpa`. Pour qu'un collègue IA lise un site
+interne nommé ainsi (`erp.internal`), passez sa politique réseau en liste d'autorisation et nommez-y ce
+site : seuls les noms listés passent alors. Sous « Autoriser tout accès au réseau », ces noms restent
+refusés. Ce contrôle ne voit que ce que le collègue IA ouvre lui-même : une redirection ou une image
+d'une page publique vers le réseau interne n'est retenue que par la politique réseau de son
+ordinateur.
 
 Une instance déjà utilisée en équipe avec cette image garde ses anciens fichiers à la racine de
 `/workspace`, que les collègues IA ne voient plus une fois les dossiers séparés. Déplacez-les dans le

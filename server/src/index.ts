@@ -1103,6 +1103,13 @@ const computerGateway = computerProvider
       // sentence on that button already promised.
       pageFrames: pageFrameStore,
       allowPrivateHosts: config.computer?.allowPrivateHosts,
+      // Escouade : la politique réseau de chaque collègue IA, celle que son poste reçoit, pour que sa
+      // navigation refuse un nom interne (`http://searxng:8080`) tant qu'aucune liste d'autorisation
+      // ne restreint ses destinations (#63).
+      networkPolicyFor: (botId) =>
+        isPersonBrowserId(botId)
+          ? personBrowserPolicy
+          : enterpriseControls()?.policyForBot(botId),
       token: config.computer?.token,
     })
   : undefined;

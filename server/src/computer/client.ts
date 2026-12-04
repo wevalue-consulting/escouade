@@ -1,6 +1,7 @@
 import type { HandoffRequest } from "@openbot/shared/computer-control";
+import type { EgressPolicy } from "./policy-network";
 import type { NavigateResult } from "./schema";
-import { checkNavigationTarget } from "./target";
+import { checkNavigationTarget, isInternalName } from "./target";
 
 /** The computer did not accept or answer a request. */
 export class ComputerUnavailableError extends Error {
@@ -182,7 +183,31 @@ export type ComputerTransportOptions = {
   allowPrivateHosts?: boolean;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  /**
+   * Escouade : la politique réseau effective d'un collègue IA, celle que son poste reçoit (#63).
+   *
+   * Un nom interne (`isInternalName` : un seul mot, `.local`, `.internal`, `.lan`, `.home.arpa`) n'est
+   * ouvert à sa navigation que si cette politique restreint les destinations (liste d'autorisation,
+   * ou tout refusé) : là, seul ce qu'un administrateur a nommé passe, et le contrôle de
+   * `admin/controls.ts` comme le filtre du poste refusent le reste. Sous « tout autoriser », le défaut,
+   * le nom est refusé. Absente, sans réponse ou en erreur, la politique compte comme « tout
+   * autoriser » : le refus est le côté sûr.
+   */
+  networkPolicyFor?: (
+    botId: string,
+  ) => Promise<EgressPolicy | undefined> | EgressPolicy | undefined;
 };
+
+/** Escouade : les modes où seul ce qu'un administrateur a nommé sort du poste (#63). */
+const RESTRICTING_MODES: ReadonlySet<EgressPolicy["mode"]> = new Set([
+  "allowlist_only",
+  "defaults_plus_allowlist",
+  "deny_all",
+]);
+
+/** Escouade : le refus d'un nom interne, dit à la personne et au collègue IA (#63). */
+export const INTERNAL_NAME_REFUSAL =
+  "That name is inside OpenBot's own network, so the Bot can't open it. An admin can open it to Bots by listing it in a network allowlist.";
 
 /**
  * Which computer a request goes to, and the token that computer takes.
@@ -275,6 +300,26 @@ export function createComputerTransport(
 ): ComputerTransport {
   const doFetch = options.fetchImpl ?? fetch;
   const defaultTimeoutMs = options.timeoutMs ?? 45_000;
+
+  /**
+   * Escouade : vrai quand l'adresse est un nom interne que la politique réseau du collègue IA ne
+   * restreint pas (#63). Voir `networkPolicyFor`.
+   */
+  async function internalNameRefused(
+    botId: SeatAddress,
+    url: string,
+  ): Promise<boolean> {
+    if (options.allowPrivateHosts) return false;
+    if (!isInternalName(new URL(url).hostname)) return false;
+    const id = typeof botId === "string" ? botId : botId.botId;
+    let policy: EgressPolicy | undefined;
+    try {
+      policy = await options.networkPolicyFor?.(id);
+    } catch {
+      policy = undefined;
+    }
+    return !(policy && RESTRICTING_MODES.has(policy.mode));
+  }
 
   async function request(
     computer: ComputerEndpoint,
@@ -435,6 +480,9 @@ export function createComputerTransport(
     });
     if (!verdict.allowed) {
       throw new NavigationRefusedError(verdict.reason);
+    }
+    if (await internalNameRefused(botId, verdict.url)) {
+      throw new NavigationRefusedError(INTERNAL_NAME_REFUSAL);
     }
     const citation = navigateOptions?.citation;
     return post<NavigateResult>(

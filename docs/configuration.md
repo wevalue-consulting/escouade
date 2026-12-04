@@ -341,7 +341,7 @@ base reste la référence. Désactivé tant qu'aucun endpoint n'est défini.
 | `COMPUTER_TAB_IDLE_MS` | Durée avant fermeture d'un onglet d'arrière-plan. 10 minutes par défaut. |
 | `COMPUTER_BROWSER_MODE` | `headed` (par défaut sous Linux, sur un écran virtuel Xvfb) ou `headless`. |
 | `AGENT_COMPUTER_POLICY` | Règles d'action en JSON : `{"mode":"enforce","deny":[...],"allow":[...]}`. `mode` vaut `enforce` ou `dry-run`. Un JSON invalide empêche le démarrage. |
-| `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` | `true` autorise la navigation vers des adresses privées. Développement local uniquement ; refusé en production. |
+| `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` | `true` autorise la navigation vers des adresses privées et vers les noms du réseau interne (un seul mot, `.local`, `.internal`, `.lan`, `.home.arpa`). Développement local uniquement ; refusé en production. Sans elle, un tel nom ne passe que si la politique réseau du collègue IA est une liste d'autorisation. |
 | `AGENT_ENDPOINT_ALLOWED_HOSTS` | Adresses privées où un agent externe peut être déclaré, séparées par des virgules. Hôte, avec port facultatif ; correspondance exacte. |
 | `OPENBOT_ONE_COMPUTER_EACH` | `false` avec `start.sh` : un poste partagé au lieu d'un par personne. |
 

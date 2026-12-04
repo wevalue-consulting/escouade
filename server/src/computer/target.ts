@@ -72,6 +72,34 @@ function isLocalhostName(hostname: string): boolean {
   return hostname === "localhost" || hostname.endsWith(".localhost");
 }
 
+/**
+ * Escouade : les suffixes réservés à un réseau privé. `.local` est le mDNS (et couvre
+ * `*.svc.cluster.local`, les services de Kubernetes), `.internal` et `.home.arpa` sont réservés à cet
+ * usage, `.lan` est celui des box et des réseaux d'entreprise. La même liste que le classement des
+ * adresses de `config.ts` (« A name rather than an address ») : les deux vont ensemble.
+ */
+const INTERNAL_NAME_SUFFIXES = [".local", ".internal", ".lan", ".home.arpa"];
+
+/**
+ * Escouade : un nom qui ne désigne qu'un service du réseau interne (#63).
+ *
+ * Un nom à un seul mot (`searxng`, `server`, `agent-computer`) est un service Docker Compose ou un nom
+ * de réseau local : aucun résolveur public n'y répond, celui du déploiement si. Écrit avec un point
+ * au bout ou devant (`searxng.`, `.searxng`), c'est toujours un seul mot. Sans résolution DNS, comme
+ * le reste de ce fichier : seule l'écriture du nom compte. Un nom interne à plusieurs mots dont le
+ * dernier n'est pas réservé (`searxng.escouade`, un service et son espace de noms Kubernetes) n'est pas
+ * reconnu ici : seule la politique réseau du poste le retient.
+ *
+ * Une adresse IP n'est pas un nom : les listes plus haut en jugent. Une IPv4 a quatre mots et aucun
+ * suffixe réservé, elle n'est donc jamais prise pour un nom interne ; une IPv6 est écartée d'abord.
+ */
+export function isInternalName(hostname: string): boolean {
+  const name = canonicalHostname(hostname.toLowerCase());
+  if (name.includes(":")) return false;
+  if (name.split(".").filter(Boolean).length < 2) return true;
+  return INTERNAL_NAME_SUFFIXES.some((suffix) => name.endsWith(suffix));
+}
+
 export type TargetVerdict =
   | { allowed: true; url: string }
   | { allowed: false; reason: string };

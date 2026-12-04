@@ -45,6 +45,7 @@ import { withUntrustedNotice } from "../untrusted-content";
 import {
   ComputerStillStartingError,
   ComputerStoppedError,
+  type ComputerTransportOptions,
   ComputerUnavailableError,
   createComputerTransport,
   StaleSnapshotError,
@@ -154,6 +155,12 @@ export type ComputerGatewayOptions = {
   policy: () => ActionPolicy | undefined;
   /** True on a laptop, where browsing private network addresses is required. */
   allowPrivateHosts?: boolean;
+  /**
+   * Escouade : la politique réseau effective de chaque collègue IA, pour que sa navigation refuse un
+   * nom interne tant qu'une liste d'autorisation ne restreint pas ses destinations (#63). Voir
+   * `networkPolicyFor` dans client.ts. Absente, un nom interne est toujours refusé.
+   */
+  networkPolicyFor?: ComputerTransportOptions["networkPolicyFor"];
   /**
    * The deployment's `COMPUTER_TOKEN`. What a call carries is the token of the computer it goes to,
    * which on a computer of one person's own is derived from this rather than this (computer-token.ts).
@@ -387,6 +394,9 @@ export function createComputerGateway(
       ? { allowPrivateHosts: options.allowPrivateHosts }
       : {}),
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    ...(options.networkPolicyFor
+      ? { networkPolicyFor: options.networkPolicyFor }
+      : {}),
   });
   /**
    * Where the snapshot a ref is resolved against lives.
