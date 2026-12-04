@@ -114,6 +114,16 @@ export type DroppedAttachments = {
  * they are complements: `images` keeps what this calls an image and `files` keeps everything else,
  * so the two must never be able to drift into disagreeing about one attachment.
  */
+/** Fork Escouade : un PDF, selon le type que le serveur a reconnu à ses octets. */
+function isServerSniffedPdf(attachment: Attachment): boolean {
+  const { source } = attachment;
+  return (
+    source.type === "url" &&
+    source.mimeType !== undefined &&
+    classifyAttachment(source.mimeType) === "pdf"
+  );
+}
+
 function stagedModality(attachment: Attachment) {
   const { source } = attachment;
   // Only a `url` source has been past the server, which sniffed the bytes. A `data` source's
@@ -1123,9 +1133,16 @@ export function Composer({
            * browser called a PNG and the server read as text lands in this strip,
            * goes down the extraction path, and is exactly the one that gets cut.
            */
+          /*
+           * Fork Escouade : jamais sur un PDF. La règle des octets ne vaut que pour du texte (un
+           * PDF compressé donne bien plus de caractères que d'octets, un PDF d'images aucun) ; la
+           * coupe d'un PDF est dite au modèle par le serveur, qui sait où il s'est arrêté. Le type
+           * est celui que le serveur a reconnu aux octets, porté par la source `url`.
+           */
           mayTruncate:
             attachment.status !== "uploading" &&
             attachment.size !== undefined &&
+            !isServerSniffedPdf(attachment) &&
             mayBeTruncatedForModel(attachment.size),
         })),
     [staged],

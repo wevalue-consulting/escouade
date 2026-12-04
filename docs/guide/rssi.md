@@ -102,6 +102,45 @@ venir »).
   - **À venir** : délégation ProConnect limitée à la session de l'agent pour l'accès aux services de
     l'État.
 
+## Les PDF joints
+
+Un PDF joint à un message vient de l'extérieur : il est traité comme du code non fiable.
+
+- **Aucun flux sortant.** Le texte est lu dans le conteneur du serveur, par pdf.js (Mozilla,
+  Apache-2.0) livré dans la bibliothèque unpdf (MIT). Aucune adresse n'est donnée à pdf.js (ni
+  polices, ni tables de caractères, ni modules WebAssembly à télécharger), et le processus de lecture
+  remplace `fetch`, `WebSocket`, `XMLHttpRequest` et `EventSource` par une erreur avant de lire le
+  moindre octet du PDF.
+- **Un processus à part.** Chaque lecture lance un processus Bun distinct, sans aucune variable
+  d'environnement (ni adresse de la base, ni clé), qui reçoit le PDF sur son entrée et rend une ligne
+  JSON. Le serveur vérifie cette réponse contre les limites avant de s'en servir. Sous Linux, le
+  processus se désigne au noyau comme le premier à tuer en cas de manque de mémoire.
+- **Des limites tenues par le serveur, pas par le processus qui lit** : 8 Mo par fichier, 20 secondes,
+  512 Mo de mémoire résidente (relevée toutes les 50 ms ; au-delà, le processus est tué), 300 pages,
+  120 000 caractères, deux lectures à la fois et seize en attente au plus (au-delà, la personne est
+  invitée à réessayer). Mesure sur un poste de développement : une bombe de décompression de 1 Go est tuée en 0,3 seconde.
+- **Pas d'exécution de code tiré du PDF.** pdf.js 6 ne compile plus de code à partir d'une police
+  (le chemin de CVE-2024-4367, corrigé en 4.2.67) ; un test vérifie que le paquet livré n'appelle ni
+  la fonction `eval` ni le constructeur `Function`. Les formulaires XFA et les décodeurs d'images ne
+  sont pas appelés : seul le texte est demandé, jamais le rendu des pages.
+- **Le type se lit dans les octets.** Un fichier est un PDF s'il commence par `%PDF-`, quoi qu'en
+  disent son nom et le navigateur. Un fichier annoncé PDF sans cette signature est refusé.
+- **Injection.** Le texte d'un PDF est remis au modèle dans la même enveloppe que les pages web
+  (`<untrusted_data>`, `server/src/untrusted-content.ts`) : une balise de fermeture glissée dans le
+  PDF est neutralisée. Les notes ajoutées par Escouade (pages non lues, texte coupé) sont hors de
+  l'enveloppe.
+- **Stockage.** Le PDF est gardé tel quel dans la base, comme les images, et resservi en
+  téléchargement (`Content-Disposition: attachment`), jamais affiché dans la page. Son texte n'est
+  pas écrit en base : il est gardé en mémoire (64 PDF au plus) et relu au besoin.
+- **Restrictions de l'auteur.** Un PDF dont l'auteur a interdit la copie du texte est refusé, même
+  s'il s'ouvre sans mot de passe. C'est un choix : il peut être revu.
+
+Licences : unpdf (MIT), pdf.js (Apache-2.0), et deux décodeurs embarqués par pdf.js, JBIG2 (BSD-3,
+issu de PDFium) et OpenJPEG (BSD-2), toutes compatibles avec l'EUPL ; leurs textes sont livrés dans
+`node_modules/unpdf/dist/licenses`. Les tests et leurs PDF piégés, construits en clair par
+`server/tests/fixtures/pdf.ts` : `server/tests/pdf-text.test.ts`, `pdf-attachments.test.ts`,
+`pdf-attachments-routes.test.ts`.
+
 ## Le registre d'audit
 
 - Chaque action permise, refusée ou échouée est inscrite, avec l'agent, le collègue IA, la règle

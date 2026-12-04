@@ -29,6 +29,35 @@ Sa tête vous dit où il en est : il cligne des yeux au repos, ses yeux balaient
 travaille, des bulles s'allument quand il réfléchit, une pastille rouge bat quand il attend votre
 validation, et il sourit quand il a fini.
 
+## Joindre un PDF
+
+**Disponible.** Le bouton **+** du champ de message (**Joindre un fichier**) accepte les PDF, en plus
+des images et des fichiers texte. Le texte du PDF est lu dans Escouade, sur le serveur de votre administration : le fichier ne
+part vers aucun service extérieur. Le collègue IA reçoit ce texte, page par page, avec le numéro de
+chaque page, et peut s'y référer (« page 4 »).
+
+Limites :
+
+- **8 Mo** par PDF ;
+- **300 pages** lues au plus. Au-delà, le collègue IA reçoit les 300 premières et il est prévenu que
+  la suite manque ;
+- **120 000 caractères** au plus, comme pour un fichier texte (environ 60 pages pleines). Au-delà, la
+  lecture s'arrête et le collègue IA est prévenu de la page où elle s'est arrêtée.
+
+Un PDF est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
+
+- il ne contient que des images (un document scanné). La lecture du texte dans les images n'est pas
+  disponible : joignez plutôt la version d'origine, exportée en PDF depuis son logiciel ;
+- il est protégé par un mot de passe ;
+- son auteur en a interdit la copie du texte : Escouade respecte cette restriction ;
+- il est endommagé, ou ce n'est pas vraiment un PDF (un fichier renommé en `.pdf`) ;
+- il dépasse 8 Mo, ou sa lecture prend plus de 20 secondes.
+
+Le collègue IA traite le texte d'un PDF comme une page web : une information à lire, jamais un ordre.
+Une phrase du PDF qui lui demande d'agir n'a pas plus de poids qu'une phrase d'un site.
+
+Word, PowerPoint et Excel : **à venir**. D'ici là, enregistrez le document en PDF.
+
 ## Créer un collègue IA
 
 **Disponible.** **Collègues IA**, puis le bouton de création : choisissez sa tête parmi 24, donnez-lui

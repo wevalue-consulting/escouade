@@ -3,7 +3,9 @@ import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
+  MAX_PDF_BYTES,
 } from "@/lib/channels/attachments";
+import { FILE_PICKER_ACCEPT } from "./attachments";
 import { screenPickedFiles } from "./picked-files";
 
 function file(name: string, type: string, size = 3): File {
@@ -200,5 +202,33 @@ describe("screenPickedFiles", () => {
     expect(result.accepted).toEqual([good1, good2]);
     expect(result.rejected).toHaveLength(1);
     expect(result.rejected[0].name).toBe("bad.svg");
+  });
+});
+
+/*
+ * Fork Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting) : les PDF.
+ */
+describe("screenPickedFiles et les PDF", () => {
+  test("accepte un PDF sous la limite", () => {
+    const pdf = file("cahier-des-charges.pdf", "application/pdf");
+    const result = screenPickedFiles([pdf], { alreadyStaged: 0 });
+
+    expect(result.accepted).toEqual([pdf]);
+    expect(result.rejected).toEqual([]);
+  });
+
+  test("refuse un PDF trop gros, en nommant le PDF et la limite", () => {
+    const big = file("rapport.pdf", "application/pdf", MAX_PDF_BYTES + 1);
+    const result = screenPickedFiles([big], { alreadyStaged: 0 });
+
+    expect(result.accepted).toEqual([]);
+    expect(result.rejected).toHaveLength(1);
+    expect(result.rejected[0].reason).toMatch(/PDF/);
+    expect(result.rejected[0].reason).toMatch(/8/);
+  });
+
+  test("le sélecteur de fichiers propose les PDF", () => {
+    expect(FILE_PICKER_ACCEPT.split(",")).toContain("application/pdf");
+    expect(FILE_PICKER_ACCEPT.split(",")).toContain(".pdf");
   });
 });

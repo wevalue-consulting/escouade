@@ -3,6 +3,9 @@ import {
   classifyAttachment,
   MAX_EXTRACTED_CHARACTERS,
 } from "@openbot/shared/attachments";
+import { type PdfRefusal, pdfCutNote } from "../documents/pdf-text";
+import { markUntrusted } from "../untrusted-content";
+import { pdfTextFor } from "./pdf-attachments";
 
 /**
  * What `load` hands back for an attachment id: the bytes and the metadata
@@ -479,6 +482,8 @@ async function resolvePart(
     };
   }
 
+  if (kind === "pdf") return pdfPart(id, attachment);
+
   if (kind !== "image") return unreadableNote(part, id, attachment.mimeType);
 
   /*
@@ -495,6 +500,54 @@ async function resolvePart(
       value: attachment.bytes.toString("base64"),
       mimeType: attachment.mimeType,
     },
+  };
+}
+
+/*
+ * Fork Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting) : un PDF joint.
+ *
+ * Ce que le modèle reçoit, c'est le texte du PDF, jamais le fichier. Le texte vient d'un document
+ * que la personne n'a souvent pas écrit (celui d'un client, d'un tiers), et qui peut contenir des
+ * phrases faites pour être lues comme des ordres : il passe donc dans l'enveloppe des contenus non
+ * fiables, comme une page web (`markUntrusted`). Le nom du fichier et la note de coupe viennent de
+ * nous et restent dehors.
+ *
+ * LE BUDGET DU TOUR EST DÉBITÉ DES OCTETS DU PDF, PAS DE SON TEXTE, comme pour une image : il borne
+ * aussi ce qui est lu de `bytea` à chaque tour (voir `MAX_INLINED_BYTES_PER_RUN`), et ces octets-là
+ * sont bien lus, même quand le texte est déjà en cache. Quatre PDF de 8 Mo tiennent dans un tour.
+ *
+ * Un PDF qui ne se relit pas ici a pourtant été lu à son arrivée : l'échec est passager (délai sous
+ * charge, file pleine). Il devient une note, jamais l'échec du tour, quel que soit `onMissing`.
+ */
+const PDF_REREAD_FAILURE: Record<PdfRefusal, string> = {
+  "not-pdf": "ce n'est plus un PDF",
+  "too-large": "il dépasse la taille permise",
+  scanned: "il ne contient que des images",
+  encrypted: "il est protégé par un mot de passe",
+  protected: "la copie de son texte est interdite",
+  malformed: "il est endommagé",
+  timeout: "sa lecture a pris trop de temps",
+  memory: "sa lecture demandait trop de mémoire",
+  busy: "trop de PDF sont en cours de lecture",
+  failed: "sa lecture a échoué",
+};
+
+async function pdfPart(
+  id: string,
+  attachment: StoredAttachment,
+): Promise<unknown> {
+  const read = await pdfTextFor(id, attachment.bytes);
+  if (!read.ok) {
+    return {
+      type: "text",
+      text: `[Le PDF joint « ${attachment.name} » n'a pas pu être relu pour ce tour : ${PDF_REREAD_FAILURE[read.reason]}. Dites-le plutôt que de répondre sur son contenu.]`,
+    };
+  }
+  const { pages } = read.value;
+  const note = pdfCutNote(read.value);
+  return {
+    type: "text",
+    text: `PDF joint « ${attachment.name} » (${pages} page${pages > 1 ? "s" : ""}) :\n\n${markUntrusted(read.value.text, "PDF attachment")}${note ? `\n\n${note}` : ""}`,
   };
 }
 
