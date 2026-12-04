@@ -248,7 +248,7 @@ button[hidden] { display: none; }
 /* The two buttons that end the recording read as such: Stop with a border, and Save as the answer it expects. */
 button[data-action="stop"] { flex: none; border-color: var(--border); }
 button[data-action="save"] { flex: none; background: var(--primary); color: var(--primary-foreground); }
-button[data-action="save"]:hover { background: color-mix(in oklch, var(--primary) 85%, transparent); }
+button[data-action="save"]:hover { background: color-mix(in oklch, var(--primary) 85%, #000); }
 button[data-action="discard"], button[data-action="back"] { flex: none; }
 button:disabled { opacity: 0.5; cursor: default; }
 button:focus-visible { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent); }

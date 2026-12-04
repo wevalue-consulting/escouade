@@ -8,11 +8,15 @@ escouade.wevalue.consulting, sur un exemple fictif (une préfecture, l'agente Ca
 collègues IA). Ce dossier sert aux tâches 3 (thème DSFR) et 5 (interface en français) du
 [brief](../souverainete/brief-claude-code.md).
 
+Depuis l'issue #38, les couleurs, la police et les coins de l'application sont ceux du site
+escouade-site, et non plus ceux des captures de ce dossier. Les maquettes restent la référence de la
+disposition, des libellés, des avatars et des états.
+
 | Fichier | Contenu |
 |---|---|
 | `ecrans/<écran>-clair.png`, `ecrans/<écran>-sombre.png` | Capture de chaque écran, thèmes clair et sombre |
 | `maquettes.html` | Les cinq écrans en HTML et CSS, avec les avatars des collègues IA ; s'ouvre sans réseau. `?theme=dark` pour le sombre |
-| `polices/` | Archivo et Source Sans 3 (licence SIL OFL 1.1), utilisées par le thème Escouade |
+| `polices/` | Archivo et Source Sans 3, les polices des maquettes, avec leurs licences (SIL OFL 1.1). L'application utilise DM Sans, comme le site (`app/src/assets/fonts/dm-sans.woff2`, licence `app/public/fonts/OFL-DMSans.txt`, livrée avec l'app) |
 
 ## Les cinq écrans
 
@@ -30,9 +34,9 @@ Le DSFR est réservé aux sites et applications de l'État (ministères, adminis
 préfectures). Il ne peut pas être le thème par défaut : une collectivité, un opérateur ou une démo de
 WeValue n'y ont pas droit. D'où deux thèmes :
 
-1. **Thème Escouade, par défaut** : celui des maquettes. Polices Archivo (titres) et Source Sans 3
-   (texte), servies depuis le déploiement (`@fontsource-variable/archivo`, `@fontsource/source-sans-3`),
-   jamais depuis Google Fonts. Couleurs ci-dessous.
+1. **Thème Escouade, par défaut** : celui du site escouade-site. Police DM Sans (texte et titres),
+   le fichier du site servi par le déploiement (`app/src/assets/fonts/dm-sans.woff2`), jamais depuis
+   Google Fonts ni un CDN. Couleurs ci-dessous, aucune de la Marque État.
 2. **Thème DSFR**, activé par `OPENBOT_THEME=dsfr` pour un client de l'État (tâche 3) : composants,
    couleurs et police Marianne du paquet `@gouvfr/dsfr`, servis depuis le déploiement, jamais depuis un
    CDN.
@@ -43,21 +47,33 @@ priment sur le dessin des maquettes ; le tableau de correspondance indique lesqu
 
 ### Couleurs du thème Escouade
 
-| Rôle | Clair | Sombre |
-|---|---|---|
-| Fond | `#ffffff` | `#10101c` |
-| Texte | `#141428` | `#ececf6` |
-| Texte secondaire | `#3d3d55` | `#c4c4d8` |
-| Bleu (aplats, bouton principal, bandeau) | `#000091` | `#000091` |
-| Bleu (texte, liens) | `#000091` | `#9a9aff` |
-| Survol du bouton principal | `#1212ff` | `#1212ff` |
-| Rouge (validation requise, refus) | `#e1000f`, texte `#ce0500` | `#e1000f`, texte `#ff7b7b` |
-| Vert (autorisé, règle appliquée) | `#18753c` | `#3fc27a` |
-| Filet | `#dcdce6` | `#2e2e44` |
-| Fond gris (barre latérale, en-têtes de tableau) | `#f6f6f6` | `#16161f` |
+Les jetons du site (`escouade-site/public/index.html`), posés sur ceux de shadcn dans
+`app/src/theme.css`. Le test `app/tests/design-tokens.test.ts` les fige et vérifie le contraste AA
+de chaque paire.
 
-Angles droits partout, pas d'ombre sauf sur la fenêtre principale, filets de 1 px. Le rouge est
-réservé à ce qui attend une décision ou a été refusé.
+| Rôle | Jeton du site | Clair | Sombre |
+|---|---|---|---|
+| Fond | `--bg` | `#ffffff` | `#0a1b27` |
+| Carte, menu | `--card` | `#ffffff` | `#122a3b` |
+| Texte | `--ink` | `#0e2c3f` | `#e6edf3` |
+| Texte secondaire | `--soft` | `#4d5d77` | `#a9b8c8` |
+| Fond gris (barre latérale, boutons secondaires) | `--surface` | `#f4f6f8` | `#0e2433` |
+| Fond violet pâle (ligne survolée) | `--accent-bg` | `#efedff` | `#1d2652` |
+| Violet (texte, liens, focus) | `--accent` | `#5a45f5` | `#aa9fff` |
+| Bouton principal | `--btn` | `#6450fb`, survol `#4f3ae8` | `#6b58ff`, survol `#4f3ae8` |
+| Vert (autorisé, validé) | `--ok-ink` | `#05704f` | `#5ff0bd` |
+| Orange (validation requise : filets et pastilles) | `--orange`, `--wait-bg` | `#fb5f24`, fond `#ffece3` | `#fb5f24`, fond `#41210f` |
+| Refusé, destructif (texte) | `--wait-ink` | `#a33a08` | `#ffb08e` |
+| Filet | `--line` | `#dfe4ea` | `#28465f` |
+| Bandeau | `--night` | `#0e2c3f` | `#0e2c3f` |
+
+Un écart au site : le bouton principal passe à `#6b58ff` en sombre, pour se détacher à 3:1 d'une
+carte sombre (`#6450fb` y fait 2,87:1) en gardant le blanc à 4,5:1. L'orange n'est jamais une
+couleur de texte (3,1:1 sur blanc).
+
+Coins arrondis (`--radius` 0,875 rem ; boutons en pilule, comme ceux du site), ombre du site
+sur les menus et les fenêtres, filets de 1 px. Le logo et le favicon sont ceux du site : un carré
+bleu nuit, un point menthe, deux points violets.
 
 ### Correspondance avec le DSFR
 

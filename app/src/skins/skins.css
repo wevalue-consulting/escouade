@@ -36,3 +36,16 @@
 :root[data-skin] {
   --empty-pattern-opacity: 0;
 }
+
+/*
+ * Escouade : le thème par défaut survole le bouton principal sur `--primary-hover`, écrit ses liens
+ * en `--link` et arrondit ses boutons en pilule (`--button-radius`). Un habillage ne déclare aucun de
+ * ces jetons, et il les tire ici des siens : le bouton survolé à 80 % de son `--primary`, comme avant,
+ * ses boutons aux coins de son `--radius`, comme avant, et ses liens dans sa couleur de texte (ils
+ * étaient en `--primary`, presque la même sous OpenDuet et OpenDots, illisible sous OpenMuse).
+ */
+:root[data-skin] {
+  --primary-hover: color-mix(in srgb, var(--primary) 80%, var(--background));
+  --link: var(--foreground);
+  --button-radius: var(--radius);
+}

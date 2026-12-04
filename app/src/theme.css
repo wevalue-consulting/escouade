@@ -3,98 +3,112 @@
 :root {
   color-scheme: light;
   /*
-   * Thème Escouade (docs/maquettes/README.md) : blanc dominant, bleu de l'État en aplats francs,
-   * rouge réservé à ce qui attend une décision ou a été refusé, angles droits, filets de 1 px.
-   * Seulement les jetons de shadcn, pour qu'un thème DSFR (OPENBOT_THEME=dsfr) puisse les remplacer.
+   * Thème Escouade : celui du site escouade-site (https://escouade.wevalue.consulting), jeton pour
+   * jeton. Encre bleu nuit sur blanc, accent violet, vert et orange pour les états, coins arrondis,
+   * DM Sans. Aucune couleur de la Marque État : le DSFR reste un thème à part (OPENBOT_THEME=dsfr).
+   * Seulement les jetons de shadcn, pour qu'un thème DSFR puisse les remplacer.
+   *
+   * Correspondance avec le site : --bg → --background, --ink → les *-foreground, --card → --card et
+   * --popover, --surface → --secondary, --muted et --sidebar, --soft → --muted-foreground,
+   * --accent-bg → --accent (fond des lignes survolées), --accent → --link et --ring, --btn →
+   * --primary, --line → --border, --ok-ink → --success, --wait-* → --destructive et --decision-surface,
+   * --orange → --decision, --night → --band. Contrastes vérifiés par app/tests/design-tokens.test.ts.
    */
   --background: #ffffff;
-  --foreground: #141428;
+  --foreground: #0e2c3f;
   --card: #ffffff;
-  --card-foreground: #141428;
+  --card-foreground: #0e2c3f;
   --popover: #ffffff;
-  --popover-foreground: #141428;
-  --primary: #000091;
+  --popover-foreground: #0e2c3f;
+  --primary: #6450fb;
   --primary-foreground: #ffffff;
-  --primary-hover: #1212ff;
-  --secondary: #f6f6f6;
-  --secondary-foreground: #141428;
-  --muted: #f6f6f6;
-  --muted-foreground: #3d3d55;
-  --accent: #f5f5fe;
-  --accent-foreground: #141428;
-  --destructive: #ce0500;
-  --decision: #e1000f;
-  --decision-surface: #fff6f5;
-  --success: #18753c;
-  --link: #000091;
-  --border: #dcdce6;
-  --input: #dcdce6;
-  --ring: #0a76f6;
-  --chart-1: #000091;
-  --chart-2: #6a6af4;
-  --chart-3: #18753c;
-  --chart-4: #a94645;
-  --chart-5: #3d3d55;
-  --radius: 0rem;
+  --primary-hover: #4f3ae8;
+  --secondary: #f4f6f8;
+  --secondary-foreground: #0e2c3f;
+  --muted: #f4f6f8;
+  --muted-foreground: #4d5d77;
+  --accent: #efedff;
+  --accent-foreground: #0e2c3f;
+  /* Le site n'a pas de rouge : ce qui est refusé ou détruit prend l'encre « en attente » (--wait-ink). */
+  --destructive: #a33a08;
+  /* L'orange des décisions sert aux filets et aux pastilles, jamais au texte (3,1:1 sur blanc). */
+  --decision: #fb5f24;
+  --decision-surface: #ffece3;
+  --success: #05704f;
+  --link: #5a45f5;
+  --border: #dfe4ea;
+  --input: #dfe4ea;
+  --ring: #5a45f5;
+  --chart-1: #6450fb;
+  --chart-2: #00936a;
+  --chart-3: #fb5f24;
+  --chart-4: #2f6a91;
+  --chart-5: #4d5d77;
+  --radius: 0.875rem;
+  /* Les boutons en pilule, comme ceux du site. Un habillage reprend ses coins (skins.css). */
+  --button-radius: 9999px;
   /* Le motif des états vides n'appartient pas au thème Escouade. */
   --empty-pattern: url("./assets/patterns/dot-matrix.svg");
-  --empty-pattern-color: #000091;
+  --empty-pattern-color: #6450fb;
   --empty-pattern-opacity: 0;
-  --sidebar: #f6f6f6;
-  --sidebar-foreground: #141428;
-  --sidebar-primary: #000091;
+  --sidebar: #f4f6f8;
+  --sidebar-foreground: #0e2c3f;
+  --sidebar-primary: #6450fb;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #ffffff;
-  --sidebar-accent-foreground: #141428;
-  --sidebar-border: #dcdce6;
-  --sidebar-ring: #0a76f6;
-  /* Le bandeau bleu « Escouade » en tête de l'application. */
-  --band: #000091;
+  --sidebar-accent-foreground: #0e2c3f;
+  --sidebar-border: #dfe4ea;
+  --sidebar-ring: #5a45f5;
+  /* Le bandeau bleu nuit en tête de l'application, celui que le site dessine sur ses écrans. */
+  --band: #0e2c3f;
   --band-foreground: #ffffff;
 }
 
 .dark {
   color-scheme: dark;
-  /* Nuit : bleu encre. Le bleu des aplats reste celui de l'État ; le bleu du texte s'éclaircit. */
-  --background: #10101c;
-  --foreground: #ececf6;
-  --card: #181826;
-  --card-foreground: #ececf6;
-  --popover: #181826;
-  --popover-foreground: #ececf6;
-  --primary: #000091;
+  /*
+   * Nuit : les valeurs sombres du site. Un écart : le bouton principal passe de #6450fb à #6b58ff,
+   * pour qu'un bouton ou une case cochée se détache à 3:1 d'une carte sombre, le blanc restant à 4,5:1.
+   */
+  --background: #0a1b27;
+  --foreground: #e6edf3;
+  --card: #122a3b;
+  --card-foreground: #e6edf3;
+  --popover: #122a3b;
+  --popover-foreground: #e6edf3;
+  --primary: #6b58ff;
   --primary-foreground: #ffffff;
-  --primary-hover: #1212ff;
-  --secondary: #16161f;
-  --secondary-foreground: #ececf6;
-  --muted: #16161f;
-  --muted-foreground: #c4c4d8;
-  --accent: #17172a;
-  --accent-foreground: #ececf6;
-  --destructive: #ff7b7b;
-  --decision: #e1000f;
-  --decision-surface: #2a1418;
-  --success: #3fc27a;
-  --link: #9a9aff;
-  --border: #2e2e44;
-  --input: #2e2e44;
-  --ring: #78a9ff;
-  --chart-1: #9a9aff;
-  --chart-2: #6a6af4;
-  --chart-3: #3fc27a;
-  --chart-4: #ff9a9e;
-  --chart-5: #c4c4d8;
-  --empty-pattern-color: #9a9aff;
+  --primary-hover: #4f3ae8;
+  --secondary: #0e2433;
+  --secondary-foreground: #e6edf3;
+  --muted: #0e2433;
+  --muted-foreground: #a9b8c8;
+  --accent: #1d2652;
+  --accent-foreground: #e6edf3;
+  --destructive: #ffb08e;
+  --decision: #fb5f24;
+  --decision-surface: #41210f;
+  --success: #5ff0bd;
+  --link: #aa9fff;
+  --border: #28465f;
+  --input: #28465f;
+  --ring: #aa9fff;
+  --chart-1: #aa9fff;
+  --chart-2: #5ff0bd;
+  --chart-3: #ffb08e;
+  --chart-4: #7fb4d8;
+  --chart-5: #a9b8c8;
+  --empty-pattern-color: #aa9fff;
   --empty-pattern-opacity: 0;
-  --sidebar: #16161f;
-  --sidebar-foreground: #ececf6;
-  --sidebar-primary: #9a9aff;
-  --sidebar-primary-foreground: #10101c;
-  --sidebar-accent: #181826;
-  --sidebar-accent-foreground: #ececf6;
-  --sidebar-border: #2e2e44;
-  --sidebar-ring: #78a9ff;
-  --band: #000091;
+  --sidebar: #0e2433;
+  --sidebar-foreground: #e6edf3;
+  --sidebar-primary: #aa9fff;
+  --sidebar-primary-foreground: #0a1b27;
+  --sidebar-accent: #122a3b;
+  --sidebar-accent-foreground: #e6edf3;
+  --sidebar-border: #28465f;
+  --sidebar-ring: #aa9fff;
+  --band: #0e2c3f;
   --band-foreground: #ffffff;
 }
 
@@ -109,8 +123,8 @@ body {
   min-height: 100vh;
   background: var(--background);
   color: var(--foreground);
-  /* Source Sans 3 pour le texte, Archivo pour les titres : servies par le déploiement (@fontsource). */
-  font-family: "Source Sans 3", ui-sans-serif, system-ui, sans-serif;
+  /* DM Sans, comme le site, servie par le déploiement (`@font-face` dans styles.css). */
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
 }
 
 /*
@@ -128,8 +142,8 @@ body {
  */
 
 /*
- * Texte sur la base de 16 px de Tailwind : Source Sans 3 dessine plus petit qu'Inter, qu'OpenBot
- * réduisait à 15 px. Les hauteurs de ligne restent les rapports de Tailwind.
+ * Texte sur la base de 16 px de Tailwind, qu'OpenBot réduisait à 15 px. Les hauteurs de ligne
+ * restent les rapports de Tailwind.
  */
 @theme inline {
   --text-xs: 0.75rem; /* 12px */
@@ -140,8 +154,13 @@ body {
   --text-2xl: 1.5rem; /* 24px */
   --text-3xl: 1.875rem; /* 30px */
   --text-4xl: 2.25rem; /* 36px */
-  --font-heading: "Archivo Variable", "Source Sans 3", sans-serif;
-  --font-sans: "Source Sans 3", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  /* L'ombre du site (--shadow), sur les menus, les fenêtres et les cartes qui flottent. */
+  --shadow-md:
+    0 1px 2px rgb(14 44 63 / 0.06), 0 18px 40px -12px rgb(14 44 63 / 0.22);
+  --shadow-lg:
+    0 1px 2px rgb(14 44 63 / 0.06), 0 18px 40px -12px rgb(14 44 63 / 0.22);
   --color-primary-hover: var(--primary-hover);
   --color-decision: var(--decision);
   --color-decision-surface: var(--decision-surface);
@@ -199,14 +218,13 @@ body {
   html {
     @apply font-sans;
   }
-  /* Titres en Archivo élargi, comme les maquettes. */
+  /* Titres serrés, comme ceux du site. DM Sans n'a pas d'axe de largeur : pas de font-stretch. */
   h1,
   h2,
   h3,
   [data-slot$="-title"] {
     font-family: var(--font-heading);
-    font-stretch: 108%;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.02em;
   }
   h1 {
     font-weight: 800;
@@ -323,8 +341,9 @@ body {
 }
 
 /*
- * Le bandeau bleu « Escouade » (`escouade-band.tsx`) et la barre latérale des maquettes : fond gris,
- * titres de section en petites capitales, ligne choisie sur fond blanc avec un filet bleu à gauche.
+ * Le bandeau bleu nuit « Escouade » (`escouade-band.tsx`), avec le logo du site, et la barre latérale :
+ * fond gris, titres de section en petites capitales, ligne choisie sur fond de carte avec un filet
+ * violet à gauche, comme la liste des collègues IA du site.
  */
 :root {
   --band-height: 3rem;
@@ -341,11 +360,23 @@ body {
   background: var(--band);
   color: var(--band-foreground);
 }
+/* En sombre, le bandeau et la barre latérale sont presque du même bleu : un filet les sépare. */
+.dark .escouade-band {
+  box-shadow: inset 0 -1px 0 var(--border);
+}
 .escouade-band-name {
-  font: 800 1.25rem / 1 var(--font-heading);
-  font-stretch: 112%;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  font: 800 1.3125rem / 1 var(--font-heading);
+  letter-spacing: -0.02em;
   color: inherit;
   text-decoration: none;
+}
+/* Le logo sur le bandeau : le carré bleu nuit du logo se lit grâce à un filet clair. */
+.escouade-band-name svg {
+  border-radius: 0.5rem;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.28);
 }
 .escouade-band-person {
   margin-left: auto;
@@ -383,6 +414,7 @@ body {
   [data-slot="sidebar-inset"] {
     margin: 0;
     border-width: 0 0 0 1px;
+    border-radius: 0;
     box-shadow: none;
   }
 }

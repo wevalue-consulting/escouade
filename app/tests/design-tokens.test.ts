@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 /*
  * The default look is theme.css's own shadcn tokens, so a customer changes it in one place. Light
@@ -25,6 +25,42 @@ function declared(css: string, selector: string) {
   return tokens;
 }
 
+/** Une couleur `#rrggbb` d'un thème ; un jeton absent ou d'une autre forme fait échouer le test. */
+function hex(tokens: Map<string, string>, token: string) {
+  const value = tokens.get(token) ?? "";
+  if (!/^#[0-9a-f]{6}$/i.test(value)) throw new Error(`${token}: ${value}`);
+  return value;
+}
+
+const channels = (color: string) =>
+  [1, 3, 5].map((index) => Number.parseInt(color.slice(index, index + 2), 16));
+
+/** Luminance relative, WCAG 2.2. */
+function luminance(color: string) {
+  const [r, g, b] = channels(color).map((channel) => {
+    const c = channel / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function ratio(a: string, b: string) {
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+}
+
+/** `color` posée à `alpha` sur `ground`, comme `bg-color/10` sur une carte. */
+function composite(color: string, ground: string, alpha: number) {
+  const under = channels(ground);
+  return `#${channels(color)
+    .map((channel, index) =>
+      Math.round(channel * alpha + under[index] * (1 - alpha))
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+}
+
 /** shadcn's theme tokens: the color pairs, the chart and sidebar sets, and the radius. */
 const SHADCN_TOKEN =
   /^--((background|foreground|border|input|ring|radius)|(card|popover|primary|secondary|muted|accent|destructive)(-foreground)?|chart-[1-5]|sidebar(-(foreground|primary|primary-foreground|accent|accent-foreground|border|ring))?)$/;
@@ -43,24 +79,30 @@ describe("default look tokens", () => {
   });
 
   /*
-   * Escouade : les couleurs du README des maquettes (docs/maquettes/README.md), au chiffre près.
+   * Escouade : les couleurs du site escouade-site, reprises dans docs/maquettes/README.md, au chiffre
+   * près. Un seul écart, le bouton principal en sombre (voir theme.css).
    */
-  test("les couleurs sont celles des maquettes, en clair et en sombre", () => {
+  test("les couleurs sont celles du site, en clair et en sombre", () => {
     const [, light] = THEMES[0];
     const [, dark] = THEMES[1];
     const expected = {
-      "--background": ["#ffffff", "#10101c"],
-      "--foreground": ["#141428", "#ececf6"],
-      "--muted-foreground": ["#3d3d55", "#c4c4d8"],
-      "--primary": ["#000091", "#000091"],
-      "--link": ["#000091", "#9a9aff"],
-      "--primary-hover": ["#1212ff", "#1212ff"],
-      "--decision": ["#e1000f", "#e1000f"],
-      "--destructive": ["#ce0500", "#ff7b7b"],
-      "--success": ["#18753c", "#3fc27a"],
-      "--border": ["#dcdce6", "#2e2e44"],
-      "--sidebar": ["#f6f6f6", "#16161f"],
-      "--radius": ["0rem", undefined],
+      "--background": ["#ffffff", "#0a1b27"],
+      "--foreground": ["#0e2c3f", "#e6edf3"],
+      "--card": ["#ffffff", "#122a3b"],
+      "--secondary": ["#f4f6f8", "#0e2433"],
+      "--muted-foreground": ["#4d5d77", "#a9b8c8"],
+      "--accent": ["#efedff", "#1d2652"],
+      "--primary": ["#6450fb", "#6b58ff"],
+      "--primary-hover": ["#4f3ae8", "#4f3ae8"],
+      "--link": ["#5a45f5", "#aa9fff"],
+      "--decision": ["#fb5f24", "#fb5f24"],
+      "--decision-surface": ["#ffece3", "#41210f"],
+      "--destructive": ["#a33a08", "#ffb08e"],
+      "--success": ["#05704f", "#5ff0bd"],
+      "--border": ["#dfe4ea", "#28465f"],
+      "--sidebar": ["#f4f6f8", "#0e2433"],
+      "--band": ["#0e2c3f", "#0e2c3f"],
+      "--radius": ["0.875rem", undefined],
     } as const;
     for (const [token, [inLight, inDark]] of Object.entries(expected)) {
       expect([token, light.get(token)]).toEqual([token, inLight]);
@@ -68,6 +110,88 @@ describe("default look tokens", () => {
     }
   });
 
+  /*
+   * Contraste AA (WCAG 2.2), calculé sur les jetons eux-mêmes : 4,5:1 pour le texte, 3:1 pour ce qui
+   * n'est pas du texte (bouton plein sur une carte, anneau de focus). Au repos et au survol. Les fonds
+   * en transparence du bouton destructif (`bg-destructive/10` et `/20` au survol en clair, `/20` et
+   * `/25` en sombre) sont composés sur la carte.
+   */
+  const TEXT = 4.5;
+  const NON_TEXT = 3;
+  const CONTRAST: [foreground: string, background: string, minimum: number][] =
+    [
+      ["--foreground", "--background", TEXT],
+      ["--card-foreground", "--card", TEXT],
+      ["--popover-foreground", "--popover", TEXT],
+      ["--secondary-foreground", "--secondary", TEXT],
+      ["--accent-foreground", "--accent", TEXT],
+      ["--muted-foreground", "--background", TEXT],
+      ["--muted-foreground", "--card", TEXT],
+      ["--muted-foreground", "--muted", TEXT],
+      ["--muted-foreground", "--accent", TEXT],
+      ["--primary-foreground", "--primary", TEXT],
+      ["--primary-foreground", "--primary-hover", TEXT],
+      ["--link", "--background", TEXT],
+      ["--link", "--card", TEXT],
+      ["--link", "--muted", TEXT],
+      ["--success", "--background", TEXT],
+      ["--success", "--card", TEXT],
+      ["--destructive", "--background", TEXT],
+      ["--destructive", "--card", TEXT],
+      ["--destructive", "--decision-surface", TEXT],
+      ["--band-foreground", "--band", TEXT],
+      ["--sidebar-foreground", "--sidebar", TEXT],
+      ["--sidebar-accent-foreground", "--sidebar-accent", TEXT],
+      // L'heure du dernier message, dans la liste des conversations.
+      ["--muted-foreground", "--sidebar", TEXT],
+      ["--muted-foreground", "--sidebar-accent", TEXT],
+      ["--primary", "--card", NON_TEXT],
+      ["--primary", "--background", NON_TEXT],
+      ["--ring", "--background", NON_TEXT],
+      ["--ring", "--card", NON_TEXT],
+    ];
+
+  test.each(THEMES)("%s: contraste AA des paires de jetons", (name, tokens) => {
+    const failures: string[] = [];
+    const check = (label: string, fg: string, bg: string, minimum: number) => {
+      const value = ratio(fg, bg);
+      if (value < minimum)
+        failures.push(`${label} ${value.toFixed(2)} < ${minimum}`);
+    };
+    for (const [fg, bg, minimum] of CONTRAST) {
+      check(`${fg} sur ${bg}`, hex(tokens, fg), hex(tokens, bg), minimum);
+    }
+    // Le bouton destructif : son texte sur sa teinte, posée sur la carte, au repos puis au survol.
+    const tints = name === "dark" ? [0.2, 0.25] : [0.1, 0.2];
+    const destructive = hex(tokens, "--destructive");
+    for (const tint of tints) {
+      check(
+        `--destructive sur --destructive/${tint * 100} (carte)`,
+        destructive,
+        composite(destructive, hex(tokens, "--card"), tint),
+        TEXT,
+      );
+    }
+    expect(failures).toEqual([]);
+  });
+
+  // Les survols des boutons et des bulles sont ceux dont le contraste est vérifié ci-dessus.
+  test("buttons and bubbles hover on the tints checked above", () => {
+    const button = read("../src/components/ui/button.tsx");
+    const bubble = read("../src/components/ui/bubble.tsx");
+    expect(button).toContain("hover:bg-primary-hover");
+    expect(button).toContain(" hover:bg-destructive/20");
+    expect(button).toContain("dark:hover:bg-destructive/25");
+    expect(button).toContain("rounded-(--button-radius)");
+    expect(bubble).toContain(":hover]:bg-primary-hover");
+    expect(bubble).toContain(
+      "dark:[&>[data-slot=bubble-content]:is(button,a):hover]:bg-destructive/25",
+    );
+    for (const source of [button, bubble]) {
+      expect(source).not.toMatch(/bg-primary\/\d/);
+      expect(source).not.toMatch(/bg-destructive\/30/);
+    }
+  });
   /*
    * Menus, pickers and comboboxes mark the highlighted row with `--accent` on `--popover`, and some
    * rows sit straight on `--background`. When the accent equals either surface the highlight
@@ -100,6 +224,7 @@ describe("default look tokens", () => {
           "--band",
           "--band-foreground",
           "--band-height",
+          "--button-radius",
         ].includes(token),
     );
     expect(extra).toEqual([]);
@@ -111,6 +236,55 @@ describe("default look tokens", () => {
     (_, tokens) => {
       expect(tokens.get("--secondary")).not.toBe(tokens.get("--card"));
       expect(tokens.get("--muted")).not.toBe(tokens.get("--card"));
+    },
+  );
+
+  /*
+   * Escouade : un habillage ne déclare ni `--primary-hover`, ni `--link`, ni `--button-radius`.
+   * skins.css les lui donne, tirés de ses propres jetons ; sans eux, il hériterait du violet et des
+   * pilules du thème par défaut, et son bouton survolé tomberait sous 3:1.
+   */
+  test("skins derive the hover, link and button radius from their own tokens", () => {
+    const skins = declared(read("../src/skins/skins.css"), ":root[data-skin]");
+    expect(skins.get("--primary-hover")).toBe(
+      "color-mix(in srgb, var(--primary) 80%, var(--background))",
+    );
+    expect(skins.get("--link")).toBe("var(--foreground)");
+    expect(skins.get("--button-radius")).toBe("var(--radius)");
+  });
+
+  test.each(["openduet", "opendots", "openmuse"])(
+    "%s: contraste AA du bouton survolé et des liens, en clair et en sombre",
+    (skin) => {
+      const css = read(`../src/skins/${skin}/skin.css`);
+      const failures: string[] = [];
+      for (const selector of [
+        `:root[data-skin="${skin}"]`,
+        `:root[data-skin="${skin}"].dark`,
+      ]) {
+        const tokens = declared(css, selector);
+        const background = hex(tokens, "--background");
+        // color-mix(in srgb, primary 80%, background), comme skins.css.
+        const hover = composite(hex(tokens, "--primary"), background, 0.8);
+        const pairs: [string, string, string][] = [
+          [
+            "--primary-foreground sur le survol",
+            hex(tokens, "--primary-foreground"),
+            hover,
+          ],
+          [
+            "lien (--foreground) sur --background",
+            hex(tokens, "--foreground"),
+            background,
+          ],
+        ];
+        for (const [label, fg, bg] of pairs) {
+          const value = ratio(fg, bg);
+          if (value < TEXT)
+            failures.push(`${selector} ${label} ${value.toFixed(2)}`);
+        }
+      }
+      expect(failures).toEqual([]);
     },
   );
 
@@ -129,6 +303,40 @@ describe("fonts", () => {
   // OpenDuet is set in Inter.
   test("Inter still loads", () => {
     expect(styles).toContain('@import "@fontsource-variable/inter"');
+  });
+
+  /*
+   * DM Sans, la police du site, est servie par le déploiement : le fichier et sa licence OFL sont dans
+   * le dépôt, et aucune police ne vient d'une adresse extérieure (Google Fonts, CDN).
+   */
+  test("DM Sans est servie par le déploiement, avec sa licence OFL", () => {
+    const face = /@font-face\s*\{[^}]*font-family:\s*"DM Sans"[^}]*\}/.exec(
+      styles,
+    )?.[0];
+    expect(face).toBeDefined();
+    expect(face).toContain('url("./assets/fonts/dm-sans.woff2")');
+    expect(
+      existsSync(new URL("../src/assets/fonts/dm-sans.woff2", import.meta.url)),
+    ).toBe(true);
+    expect(read("../public/fonts/OFL-DMSans.txt")).toContain(
+      "SIL OPEN FONT LICENSE Version 1.1",
+    );
+    for (const css of [styles, theme]) {
+      expect(css).not.toMatch(/url\(\s*["']?(https?:)?\/\//);
+      expect(css).not.toMatch(/@import\s+["']?(https?:)?\/\//);
+    }
+    // La page, le manifeste et l'icône ne citent aucune adresse, hors l'espace de noms SVG.
+    for (const file of [
+      "../index.html",
+      "../public/manifest.webmanifest",
+      "../public/icons/escouade.svg",
+    ]) {
+      const addresses = read(file)
+        .match(/(https?:)?\/\/[\w.-]+\.[a-z]{2,}[^\s"')]*/gi)
+        ?.filter((address) => !address.includes("www.w3.org/2000/svg"));
+      expect([file, addresses ?? []]).toEqual([file, []]);
+    }
+    expect(theme).toContain('--font-sans: "DM Sans"');
   });
 });
 

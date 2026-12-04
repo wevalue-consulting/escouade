@@ -226,6 +226,18 @@ test("the mark sits above the page, in OpenBot's colours, and removes itself", (
   expect(document.querySelector(INDICATOR_TAG)).toBeNull();
 });
 
+// Escouade : le bouton Save survolé fonce vers le noir. Éclairci vers la page, son libellé blanc tombait
+// à 3,96:1 sur le violet du thème ; foncé, il garde plus de 4,5:1, en clair comme en sombre.
+test("the Save button darkens on hover, so its white label keeps its contrast", () => {
+  const mark = show(RECORDING);
+  const css = mark.root.querySelector("style")?.textContent ?? "";
+  const hoverRule =
+    /button\[data-action="save"\]:hover\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  expect(hoverRule).toContain("var(--primary) 85%, #000");
+  expect(hoverRule).not.toContain("transparent");
+  mark.remove();
+});
+
 // ---- Where the mark hangs ------------------------------------------------------------------------------------------
 //
 // On OpenBot's own tab the mark, when it hung bottom-left, covered the sidebar's account row. What a person can use along the edges of OpenBot's home page, measured in Chromium 151 (headless, 2026-10-27,
