@@ -94,6 +94,8 @@ function appDe(
       list: async () => ["ada", "grace", "externe"].map(collegue),
     });
     args[14] = bouchon({
+      // Le fournisseur que les routes des plugins exigent à leur construction.
+      brokerProvider: "composio",
       // Aucun collègue IA ne tient de compétence : seule l'apprise peut répondre.
       listForAgent: async () => ({ tools: [], skills: [] }),
     });
