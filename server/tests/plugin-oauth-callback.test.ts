@@ -285,7 +285,7 @@ describe("a consent finished in another browser", () => {
     }
   });
 
-  test("en mode mono-utilisateur (le bureau), le cookie n'est pas exigé", async () => {
+  test("en mode mono-utilisateur, le cookie n'est pas exigé", async () => {
     const recorded: Recorded[] = [];
     const hono = app({ recorded, oneConnectingPerson: true });
     const state = await sealConnectState(

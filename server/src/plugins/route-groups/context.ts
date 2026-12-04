@@ -331,12 +331,12 @@ export type PluginConnectOptions = {
    */
   appUrl: string | undefined;
   /**
-   * Escouade : une seule personne peut se connecter ici (mode mono-utilisateur, le bureau).
+   * Escouade : une seule personne peut se connecter ici (mode mono-utilisateur,
+   * `OPENBOT_SINGLE_USER`).
    *
    * Le retour de consentement n'exige alors pas le cookie qui lie le parcours au navigateur
    * (`ConnectState.binding`) : sans autre personne, aucun compte ne peut atterrir sous le nom d'une
-   * autre, et le bureau ouvre la page du fournisseur dans le navigateur du système, qui n'a pas le
-   * cookie de sa fenêtre. Absent ou faux partout ailleurs : le cookie est exigé.
+   * autre. Absent ou faux partout ailleurs : le cookie est exigé.
    */
   oneConnectingPerson?: boolean;
 };

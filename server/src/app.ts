@@ -2105,7 +2105,7 @@ export function createApp(
           botsMayCallBack: Boolean(config.agentToolToken),
           publicUrl: config.publicUrl,
           appUrl: config.appUrl,
-          // Escouade : une seule personne, donc pas de cookie de lien exigé au retour (le bureau).
+          // Escouade : une seule personne (`OPENBOT_SINGLE_USER`), donc pas de cookie de lien exigé au retour.
           oneConnectingPerson: config.singleUser,
         },
         composio,

@@ -42,6 +42,7 @@ variable que l'exploitant écrit lui-même, et une variable vide compte comme ab
 | Recherche web (Parallel, Exa, Firecrawl) | `OPENBOT_WEB_RESEARCH_VENDORS=parallel,exa,firecrawl` (ou une partie) ; un connecteur déjà en base dont le fournisseur n'est pas nommé est refusé à l'appel |
 | Courtiers (Composio, Arcade) | `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` |
 | Notifications mobiles (Expo) | `OPENBOT_EXPO_PUSH=true` avec `EXPO_PROJECT_ID` |
+| Microsoft 365 (Entra, Graph, SharePoint) | `MICROSOFT_365_TENANT_ID` (à défaut `MICROSOFT_OAUTH_TENANT_ID`), puis l'inscription Entra posée par un administrateur ; sans annuaire nommé, ni consentement ni jeton ne partent, et `common` est refusé |
 
 Le service computer de l'image reçoit `DO_NOT_TRACK=1`, écrit en dur dans
 `docker/s6/s6-rc.d/computer/run`. L'image du chart Helm n'est plus celle de l'éditeur d'origine :

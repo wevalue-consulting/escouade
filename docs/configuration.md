@@ -231,8 +231,8 @@ scellée dans l'état ; le retour exige les deux avant d'échanger le code. Un l
 et ouvert par une autre personne revient donc sans le cookie, et rien n'est enregistré : sans cela, son
 compte aurait été rangé sous le nom de celle qui a préparé le lien. Cela vaut pour tous les
 connecteurs par compte (Microsoft 365, Notion, Google Drive). Deux connexions à la même application
-lancées dans deux onglets : seule la dernière aboutit. En mode mono-utilisateur (le bureau), le cookie
-n'est pas exigé.
+lancées dans deux onglets : seule la dernière aboutit. En mode mono-utilisateur (`OPENBOT_SINGLE_USER`),
+le cookie n'est pas exigé.
 
 Aucun serveur ne peut être ajouté par URL sur `graph.microsoft.com` ni sur `mcp.notion.com`, pas même
 par `MCP_ALLOWED_HOSTS` : il partirait avec le jeton saisi par l'administrateur, le même pour tout le
@@ -251,7 +251,7 @@ réglage plus strict (laisser l'action à la personne) l'emporte.
 
 | Variable | Signification |
 |---|---|
-| `MICROSOFT_365_TENANT_ID` | Annuaire Entra de l'inscription : son identifiant (GUID) ou un domaine vérifié. À défaut, `MICROSOFT_OAUTH_TENANT_ID` s'il nomme un annuaire. `common`, `organizations`, `consumers` et toute valeur qui n'est ni un GUID ni un domaine sont refusés. Sans annuaire valide, le connecteur refuse de se connecter. |
+| `MICROSOFT_365_TENANT_ID` | Annuaire Entra de l'inscription : son identifiant (GUID) ou un domaine vérifié. À défaut, `MICROSOFT_OAUTH_TENANT_ID` s'il nomme un annuaire. `common`, `organizations`, `consumers` et toute valeur qui n'est ni un GUID ni un domaine sont refusés. Sans annuaire valide, le connecteur refuse de se connecter et rien ne part vers Microsoft : c'est la variable qui ouvre ce flux, fermé par défaut (voir le [guide du RSSI](guide/rssi.md)). |
 
 Inscription dans le centre d'administration Entra, **Inscriptions d'applications → Nouvelle
 inscription** :

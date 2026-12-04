@@ -109,7 +109,8 @@ venir »).
 - La liste `MCP_ALLOWED_HOSTS` : chaque hôte nommé est un serveur MCP interne que vous acceptez.
 - L'absence de variables `COMPOSIO_*`, `ARCADE_*` et `OPENBOT_INBOUND_EMAIL_*` dans l'environnement.
 - Chaque variable qui ouvre un flux du tableau ci-dessus : `OPENBOT_MODEL_CAPABILITIES_URL`,
-  `OPENBOT_GENERATIVE_UI`, `OPENBOT_WEB_RESEARCH_VENDORS`, `OPENBOT_EXPO_PUSH`, `VOICE_*`.
+  `OPENBOT_GENERATIVE_UI`, `OPENBOT_WEB_RESEARCH_VENDORS`, `OPENBOT_EXPO_PUSH`, `VOICE_*`,
+  `MICROSOFT_365_TENANT_ID` (à défaut `MICROSOFT_OAUTH_TENANT_ID`).
 - `OPENAI_BASE_URL` est écrite dès qu'une clé de modèle est posée : sans elle, la liste des modèles
   n'est plus demandée à `api.openai.com`, mais les conversations y partiraient.
 - Les connecteurs déjà présents (**Administration → Connecteurs**) : un connecteur de recherche web
