@@ -35,7 +35,7 @@ venir »).
 | Serveurs MCP publics ajoutés par adresse | **Sur décision d'un administrateur** (écran Connecteurs) : tout serveur public en https est admis, les adresses privées et celle des identifiants du cloud refusées. Rien n'est ajouté par défaut. |
 | Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts`. Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
 | Microsoft 365 (courriels, agenda, fichiers) | **Fermé par défaut.** Ouvert seulement quand l'exploitant nomme l'annuaire (`MICROSOFT_365_TENANT_ID`, à défaut `MICROSOFT_OAUTH_TENANT_ID` ; `common` refusé) et qu'un administrateur pose l'inscription Entra (**Administration → Applications**). Puis, avec le compte de chaque personne, vers `login.microsoftonline.com` (jetons), `graph.microsoft.com` (l'API) et l'hôte SharePoint de l'annuaire (téléchargement présigné, sans jeton, refusé vers tout hôte hors de `.sharepoint.com`). Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Permissions déléguées uniquement, jamais `Mail.Send`. Voir la [configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne). |
-| Connecteurs d'applications par courtier (Composio, Arcade) | **Fermés par défaut.** Aucun client n'est construit tant que `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` n'est pas posée ; une clé vide n'ouvre rien. Services tiers d'éditeurs américains : le profil souverain les laisse vides, et le fork les remplace par des connecteurs hébergés dans le déploiement. |
+| Connecteurs d'applications par courtier (Composio, Arcade) | **Fermés par défaut.** Aucun client n'est construit tant que `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` n'est pas posée ; une clé vide n'ouvre rien. Services tiers d'éditeurs américains : le profil souverain les laisse vides, et le fork les remplace par des connecteurs hébergés dans le déploiement. Ouvert, un courtier échappe aux garanties des connecteurs Microsoft 365 et Notion de cette page : il pourrait proposer Outlook avec envoi, ou Notion par un compte partagé. |
 | Notifications mobiles (Expo, `exp.host`) | **Fermées par défaut.** Ouvertes seulement par `OPENBOT_EXPO_PUSH=true` avec `EXPO_PROJECT_ID` ; le titre et le début du message partent alors chez Expo. L'application mobile n'est pas livrée par Escouade. |
 | Réception de mails par Amazon SES | **Fermée par défaut.** Ouverte seulement par `OPENBOT_INBOUND_EMAIL_DOMAIN` et `OPENBOT_INBOUND_EMAIL_SNS_TOPIC_ARNS` ; service d'Amazon Web Services, à laisser vide. |
 | Messages vers Slack, Teams, SMS | **Fermés par défaut.** Slack et Teams passent par OpenTag (`OPENTAG_SHARED_SECRET`, `OPENTAG_URL`), les SMS par Twilio (`TWILIO_*`). |
@@ -72,18 +72,35 @@ venir »).
   commencée (cookie lié à l'état) : un lien de consentement transmis à une autre personne ne range
   jamais son compte sous le nom de la première. Aucun serveur ne peut être ajouté par adresse sur
   `graph.microsoft.com` ni sur `mcp.notion.com`, même par `MCP_ALLOWED_HOSTS` : ce serait un jeton
-  commun, donc une intégration partagée. Laissez `COMPOSIO_API_KEY` et `ARCADE_API_KEY` vides : un
-  courtier ouvert permettrait d'activer une app Notion partagée.
+  commun, donc une intégration partagée. Ces garanties portent sur les connecteurs `microsoft-365` et
+  `notion` du catalogue, pas sur un courtier : Composio ou Arcade, si sa clé est posée, pourrait encore
+  proposer Outlook avec envoi, ou Notion par un compte partagé. C'est la décision d'un administrateur ;
+  laissez `COMPOSIO_API_KEY` et `ARCADE_API_KEY` vides.
 - **Pas d'envoi de courriel** : le connecteur Microsoft 365 n'a aucun outil d'envoi et ne demande pas
   `Mail.Send`. Une invitation d'agenda, qui part chez les invités dès sa création, est soumise à la
   personne à chaque fois : ni « Toujours autoriser », ni autorisation pour la conversation, ni règle
   d'équipe ne la laissent passer.
-- **Tâches programmées** : une routine agit avec les accès de la personne qui l'a créée, y compris en
-  son absence. Le registre distingue ces actions (`initiator.kind`), et une règle peut les restreindre,
-  par exemple `initiator.kind == "routine" && intent == "write_tool"`. Cela vaut aussi pour Microsoft
-  365 et Notion : le jeton de rafraîchissement de la personne reste dans le coffre, et une routine ou
-  un point de suivi peut lire sa boîte en son absence. **À venir** : délégation ProConnect limitée à la
-  session de l'agent pour l'accès aux services de l'État.
+- **Tâches programmées et responsabilités** : une routine agit avec les accès de la personne qui l'a
+  créée, y compris en son absence. Le registre distingue ces actions (`initiator.kind`), et une règle
+  peut les restreindre, par exemple `initiator.kind == "routine" && intent == "write_tool"`. Cela vaut
+  aussi pour Microsoft 365 et Notion : le jeton de rafraîchissement de la personne reste dans le coffre,
+  et une routine, un point de suivi ou une responsabilité déclenchée de l'extérieur (un message Slack,
+  un courriel entrant) lit sa boîte en son absence, à son nom.
+  - **Décision du 04/12/2026 : ce comportement est gardé.** L'accès n'est pas limité à la session de
+    la personne. Ces lectures passent sans validation, sauf règle ou relecture automatique, et sont
+    inscrites au registre avec leur initiateur.
+  - **Risque restant.** Un tiers qui déclenche une responsabilité (en écrivant dans le canal qu'elle
+    surveille, ou en envoyant un courriel) peut orienter le collègue IA qui lit la boîte de son
+    propriétaire. La réponse part dans la conversation de la responsabilité et vers les messageries
+    que son propriétaire y a reliées : elle peut reprendre ce qui a été lu, et toute personne qui lit
+    cette conversation le voit. Le tiers ne la reçoit pas ; la lui faire lire supposerait un autre
+    outil d'écriture qu'il peut lire (une page Notion partagée, par exemple). Aucun outil d'envoi de
+    courriel n'existe, et une invitation d'agenda est soumise à la personne à chaque fois. Pour réduire
+    ce risque, une règle d'action peut couper ces lectures, par exemple
+    `deny: initiator.kind == "responsibility" && mcp.server == "microsoft-365"` (en mode `enforce` ;
+    en `dry-run`, elle note sans bloquer).
+  - **À venir** : délégation ProConnect limitée à la session de l'agent pour l'accès aux services de
+    l'État.
 
 ## Le registre d'audit
 
