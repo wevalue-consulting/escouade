@@ -86,15 +86,34 @@ gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVT
 
 `main` n'a aucune protection : le dépôt est privé, au plan gratuit, sans GitHub Team. Rien n'empêche techniquement une fusion. Les quatre règles qui suivent sont donc le seul verrou, et elles n'ont pas d'exception.
 
-1. **Jamais au rouge.** On ne fusionne qu'une PR verte : la commande ci-dessous donne `checks` supérieur à 0 et `pas_verts` vide. Un check rouge, en attente ou absent, une CI qui ne tourne pas : on ne fusionne pas, la PR attend. Un échec « connu » ou « sans rapport » est rouge comme les autres.
+1. **Jamais au rouge.** On ne fusionne qu'une PR verte sur son commit de tête : la commande ci-dessous donne `"fusion": "oui"`, c'est-à-dire `checks` supérieur à 0, `pas_verts` vide, et `contrôles` et `tests` en SUCCESS sur la tête. `tests` ne tourne pas à chaque push : on le lance avant de fusionner. Un check rouge, en attente ou absent, une CI qui ne tourne pas : on ne fusionne pas, la PR attend. Un échec « connu » ou « sans rapport » est rouge comme les autres.
 2. **Jamais `--auto`.** Ni `gh pr merge --auto`, ni `--admin`. Sans protection de branche, `--auto` fusionne tout de suite, que la CI ait tourné ou non.
 3. **Jamais de test mis de côté pour passer au vert** : ni `skip`, ni `todo`, ni quarantaine. On corrige le code ou le test.
 4. **Chacun fusionne ses propres PR**, en squash, et rien d'autre ne pousse sur `main`.
 
+À chaque push, seul `contrôles` tourne (5 minutes facturées). `tests` (19 minutes) tourne quand on pose l'étiquette `lancer-tests` sur la PR, sur le commit de fusion de la PR. Il apparaît dans `gh pr checks` sous le workflow « tests à la demande ». Aucun push ne le relance : un nouveau commit n'a pas de `tests` tant qu'on ne le redemande pas.
+
 ```bash
-gh pr checks <PR> --json name,state --jq '[.[] | select(.name | startswith("Vercel") | not)] | {checks: length, pas_verts: [.[] | select(.state | IN("SUCCESS","SKIPPED","NEUTRAL") | not) | .name]}'
-gh pr merge <PR> --squash --delete-branch
+PR=<PR>
+# 1. Lancer `tests`, l'étiquette en dernier. Le résultat arrive au bout d'une vingtaine de minutes.
+gh pr edit "$PR" --add-label lancer-tests
+# Pour relancer (nouveau push, échec, autre étiquette posée après) : la retirer, puis la remettre.
+gh pr edit "$PR" --remove-label lancer-tests && gh pr edit "$PR" --add-label lancer-tests
+
+# 2. Quand `tests` a fini : lire la tête, puis vérifier, dans cet ordre.
+TETE=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
+gh pr checks "$PR" --json name,state,workflow --jq '[.[] | select(.name | startswith("Vercel") | not)] | {checks: length, pas_verts: [.[] | select(.state | IN("SUCCESS","SKIPPED","NEUTRAL") | not) | .name], controles: any(.[]; .workflow == "CI" and (.name | startswith("contrôles")) and .state == "SUCCESS"), tests: any(.[]; .name == "tests" and (.workflow | IN("CI", "tests à la demande")) and .state == "SUCCESS")} | .fusion = (if .checks > 0 and .pas_verts == [] and .controles and .tests then "oui" else "non" end)'
+
+# 3. Seulement si "fusion": "oui". La fusion est refusée si la tête n'est plus $TETE.
+gh pr merge "$PR" --squash --delete-branch --match-head-commit "$TETE"
 ```
+
+`gh pr checks` ne montre que les checks du commit de tête, et pour un même nom, workflow et événement, le plus récent seulement. D'où trois conséquences :
+- un `tests` vert sur un commit plus ancien ne compte pas ;
+- toute étiquette posée après `lancer-tests` produit un `tests` sauté, plus récent, qui cache le vert. La commande dit alors non, et on relance ;
+- le `tests` sauté du workflow CI ne compte pas. Un `tests` vert du workflow CI compte : sur une PR, il ne peut venir que d'un passage d'avant #35, qui lançait la suite entière à chaque push.
+
+`--match-head-commit` ferme la fenêtre entre la vérification et la fusion : un push arrivé entre les deux fait refuser la fusion au lieu de fusionner une tête que personne n'a testée. Un passage lancé par `gh workflow run ci.yml --ref <branche>` n'apparaît pas dans `gh pr checks` et ne compte pas.
 
 Vercel est mis à part : il déploie le site, ce n'est pas la CI. `main` est vert depuis `a58f3de` (#28, le 2026-12-04) : un échec sur une PR rebasée sur `main` est le sien. La CI ne tourne plus sur un push vers `main` (seulement sur les PR, la nuit et à la demande) : après une fusion, la session de pilotage la relance avec `gh workflow run ci.yml --ref main` avant de poser un tag.
 
