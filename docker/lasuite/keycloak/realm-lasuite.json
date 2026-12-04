@@ -1,0 +1,83 @@
+{
+  "realm": "lasuite",
+  "displayName": "La Suite (test Escouade)",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["fr", "en"],
+  "defaultLocale": "fr",
+  "offlineSessionIdleTimeout": 2592000,
+  "clients": [
+    {
+      "clientId": "docs",
+      "name": "Docs",
+      "description": "Docs : connexion des personnes, et vérification des jetons de l'API externe (introspection).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "docs-test-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "rootUrl": "http://localhost:8071",
+      "baseUrl": "/",
+      "redirectUris": ["http://localhost:8071/*"],
+      "webOrigins": ["http://localhost:8071"],
+      "attributes": {
+        "post.logout.redirect.uris": "http://localhost:8071/*"
+      }
+    },
+    {
+      "clientId": "escouade",
+      "name": "Escouade",
+      "description": "Escouade : obtient, pour chaque personne qui y consent, un jeton que l'API externe de Docs accepte.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "escouade-test-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "consentRequired": true,
+      "redirectUris": [
+        "http://localhost:3001/api/plugins/oauth/callback",
+        "http://localhost:3010/api/plugins/oauth/callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "email": "alice@escouade.test",
+      "emailVerified": true,
+      "firstName": "Alice",
+      "lastName": "Martin",
+      "enabled": true,
+      "realmRoles": ["default-roles-lasuite"],
+      "credentials": [
+        { "type": "password", "value": "escouade", "temporary": false }
+      ]
+    },
+    {
+      "username": "bruno",
+      "email": "bruno@escouade.test",
+      "emailVerified": true,
+      "firstName": "Bruno",
+      "lastName": "Petit",
+      "enabled": true,
+      "realmRoles": ["default-roles-lasuite"],
+      "credentials": [
+        { "type": "password", "value": "escouade", "temporary": false }
+      ]
+    }
+  ]
+}

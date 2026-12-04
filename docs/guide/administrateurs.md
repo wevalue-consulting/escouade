@@ -255,7 +255,87 @@ du collègue IA. Une pile de test locale (Grist et son serveur MCP) est décrite
 [`docker/mcp/README.md`](../../docker/mcp/README.md). Les écritures dans Grist passent par la carte de
 validation.
 
-**À venir** : Docs, par le même chemin.
+Docs ne passe pas par ce chemin : voir la section suivante.
+
+## Brancher Docs (La Suite numérique)
+
+**Disponible en test.** Un collègue IA cherche, lit et crée des documents dans l'instance Docs de
+votre administration, avec le compte de la personne qui lui parle et ses droits. Docs n'est pas
+branché par un serveur MCP : un serveur MCP à part devrait recevoir le jeton de la personne et le
+repasser à Docs, ce que la spécification MCP interdit. Escouade appelle directement l'API externe de
+Docs, comme le fait l'assistant de La Suite.
+
+**Ce qu'il faut.** Docs et Escouade derrière le même fournisseur d'identité (ProConnect ou Keycloak),
+et l'accord de l'exploitant de l'instance Docs, qui ouvre son API externe à Escouade.
+
+1. **Chez le fournisseur d'identité** : un client OIDC confidentiel pour Escouade, avec l'URI de
+   redirection `<OPENBOT_PUBLIC_URL>/api/plugins/oauth/callback`. Avec Keycloak, les personnes doivent
+   avoir le rôle `offline_access`.
+2. **Chez Docs** (v6.1.1 testée) : `OIDC_RESOURCE_SERVER_ENABLED=True`, l'introspection du
+   fournisseur, `OIDC_RS_ALLOWED_AUDIENCES=<identifiant du client d'Escouade>`, `formatted_content`
+   ajouté aux actions de `EXTERNAL_API` (un dictionnaire Python : `True`, pas `true`) et
+   `CONVERSION_UPLOAD_ENABLED=true`.
+3. **Dans `.env`** d'Escouade, puis redémarrer :
+
+```bash
+LASUITE_DOCS_URL=https://docs.ministere.fr
+LASUITE_OIDC_AUTHORIZATION_URL=https://<fournisseur>/.../auth
+LASUITE_OIDC_TOKEN_URL=https://<fournisseur>/.../token
+# Avec ProConnect, qui ne connaît pas offline_access :
+# LASUITE_OIDC_SCOPES=openid
+```
+
+4. **Administration → Plugins → Docs** : activer Docs, coller l'identifiant et le secret du
+   client. La page affiche l'URI de redirection exacte à déclarer.
+5. Accorder les outils voulus aux collègues IA : sur la même page, **Donner des outils…**.
+
+Le détail des variables, de chaque réglage de Docs et des limites de ProConnect est dans
+[la configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). Une
+pile de test (Docs et Keycloak sur votre machine) est dans
+[`docker/lasuite/`](../../docker/lasuite/README.md).
+
+**Les droits.** Le collègue IA ne voit que ce que la personne qui lui parle peut ouvrir dans Docs :
+c'est Docs qui décide, avec son jeton. Un collègue IA d'équipe publié prend le compte de la personne
+qui lui parle, avec son accord, jamais celui de son propriétaire. L'ajout par adresse est refusé sur
+l'hôte de `LASUITE_DOCS_URL`.
+
+**Ce que la personne voit.** La première fois qu'un collègue IA a besoin de Docs, une carte lui
+propose de connecter son compte (ou **Connexions → Docs**). Elle passe par l'écran de son fournisseur
+d'identité. Elle doit s'être déjà connectée une fois à Docs lui-même : sinon, le collègue IA le lui
+dit. À chaque création, une carte dans la conversation d'Escouade lui montre ce qui sera créé : le
+titre, le contenu et, sous un document parent, l'identifiant de ce parent. Elle n'offre que
+**Autoriser une fois** et **Refuser**. La carte coupe un texte au-delà de 2 000 caractères et masque ce
+qui ressemble à un mot de passe, une clé ou un jeton : au premier niveau, la personne relit le
+document dans Docs avant de le partager.
+
+**Ce que le collègue IA fait** : chercher des documents par leur titre (ceux que la personne a reçus
+ou créés directement ; une sous-page ne se trouve qu'en listant les sous-pages de son parent), lister
+les plus récents, lire un document, lister ses sous-pages, créer un document au premier niveau ou
+sous un document parent.
+**Ce qu'il ne fait pas** : modifier, déplacer, partager ou supprimer un document ; ces outils
+n'existent pas. Chaque création est soumise à la personne à chaque fois, quelles que soient ses règles
+ou celles de l'équipe ; seul « laisser l'action à la personne » est plus strict, par une règle ou par
+le réglage des envois. Au premier niveau, Docs crée le document en accès restreint : seule la personne
+l'ouvre, jusqu'à ce qu'elle le partage. Sous un document parent, il est aussitôt visible de ceux qui
+ont accès au parent : l'appel doit alors tenir en entier sur la carte, rien de coupé ni de masqué.
+Sinon, il est refusé avant la carte, et le collègue IA peut le raccourcir ou le proposer au premier
+niveau. Le registre inscrit chaque appel avec les identifiants des documents, jamais leur contenu.
+
+**Limites connues.**
+
+- Le titre d'un document créé avec son contenu finit par `.md` : Docs nomme un document importé
+  d'après son fichier.
+- La carte montre l'identifiant du document parent, pas encore son titre.
+- Une carte reçue dans Slack ou Teams (OpenTag) montre dix lignes de 300 caractères au plus. Une
+  action toujours soumise qu'elle ne montre pas en entier s'y refuse, mais ne s'y autorise pas : la
+  personne décide dans Escouade.
+- Déconnecter Docs efface le jeton dans Escouade ; il n'est pas révoqué chez le fournisseur
+  d'identité, où il expire à sa date.
+- ProConnect n'a pas été essayé de bout en bout (seul Keycloak l'a été). Sa connexion à Docs dure
+  quelques heures, puis la personne reconnecte Docs ; une tâche programmée ne lit pas Docs en son
+  absence.
+
+**À venir** : Fichiers (Drive de La Suite).
 
 ## Brancher Microsoft 365 et Notion
 
@@ -286,7 +366,9 @@ Ce que le connecteur Microsoft 365 fait : chercher, lire et résumer les courrie
 brouillons, lire l'agenda, proposer des créneaux, créer une invitation, chercher et lire les fichiers.
 Il n'envoie aucun courriel : l'outil n'existe pas. Une invitation est soumise à la personne à chaque
 fois, quelles que soient ses règles ou celles de l'équipe ; seul « laisser l'action à la personne »
-est plus strict. Le registre inscrit chaque lecture et chaque écriture avec les identifiants touchés
+est plus strict, par une règle ou par le réglage des envois, qui vaut aussi pour un événement sans
+invités. La carte d'une invitation montre ses arguments, mais coupe un texte au-delà de 2 000
+caractères et une liste au-delà de 20 invités. Le registre inscrit chaque lecture et chaque écriture avec les identifiants touchés
 (message, événement, fichier, destinataires), jamais leur contenu.
 
 ## Ouvrir la recherche sur le web

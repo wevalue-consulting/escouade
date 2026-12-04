@@ -998,7 +998,10 @@ export function effectiveUrl(
   row: { id: string; url: string },
   entry: CatalogueEntry | null,
 ): string {
-  if (!entry || entry.host === null) return row.url;
+  // Escouade : La Suite suit sa configuration, pas l'adresse gardée en base. Sans configuration,
+  // `closedEntryRefusal` refuse avant tout appel, et le transport refuse toute autre adresse.
+  if (!entry || (entry.host === null && entry.configuredBy === undefined))
+    return row.url;
   return resolveServerUrl(row.id)?.url ?? row.url;
 }
 

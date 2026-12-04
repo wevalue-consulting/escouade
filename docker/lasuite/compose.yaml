@@ -1,0 +1,231 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) DINUM (La Suite numérique), modifications (c) 2026 WeValue Consulting
+#
+# Pile de test locale de La Suite pour Escouade : Docs v6.1.1 et son fournisseur d'identité Keycloak.
+#
+#   docker/lasuite/demarrer.sh      (clés, schémas, démarrage : voir README.md)
+#
+# - Docs : http://localhost:8071, connexion par Keycloak (alice / bruno, mot de passe « escouade »).
+# - Keycloak : http://localhost:8083, royaume `lasuite`, console d'administration admin / admin.
+#
+# Docs y est un serveur de ressources OIDC : son API externe (/external_api/v1.0/) accepte le jeton
+# qu'Escouade obtient pour chaque personne (client Keycloak `escouade`) et le fait vérifier par
+# Keycloak (introspection). Tous les secrets ici sont des valeurs de test, à ne jamais réutiliser.
+#
+# Tiré de l'exemple de Docs (documentation/examples/compose, MIT, © DINUM), servi en http sur
+# localhost au lieu de https. Images épinglées : Docs v6.1.1 (26/11/2026), Keycloak 26.1.3. Rien ici
+# ne sort de la machine, sauf le téléchargement des images au premier démarrage.
+name: escouade-lasuite
+
+x-docs-backend-env: &docs-backend-env
+  # Production de Docs, moins https (escouade_test_settings.py).
+  DJANGO_SETTINGS_MODULE: escouade_test_settings
+  DJANGO_CONFIGURATION: EscouadeTest
+  DJANGO_SECRET_KEY: escouade-test-only-not-a-secret-0123456789abcdefghijklmnopqrstuvwxyz
+  DJANGO_ALLOWED_HOSTS: localhost,backend,frontend
+  DJANGO_CSRF_TRUSTED_ORIGINS: http://localhost:8071
+  PYTHONPATH: /app
+  LOGGING_LEVEL_HANDLERS_CONSOLE: INFO
+  # Base de données et caches
+  DB_HOST: postgresql
+  DB_NAME: docs
+  DB_USER: docs
+  DB_PASSWORD: docs
+  DB_PORT: "5432"
+  # Le service de collaboration (contenu des documents) et la conversion (markdown)
+  JWT_PRIVATE_KEY_FILE: /keys/private.pem
+  YHUB_API_BASE_URL: http://yhub:3002
+  Y_PROVIDER_API_BASE_URL: http://y-provider:4444/api/
+  Y_PROVIDER_API_KEY: yprovider-test-key
+  COLLABORATION_SERVER_ORIGIN: http://localhost:8071
+  COLLABORATION_BACKEND_BASE_URL: http://backend:8000
+  COLLABORATION_WS_URL: ws://localhost:8071/collaboration/ws/v1/docs
+  # Pièces jointes et historique
+  AWS_S3_ENDPOINT_URL: http://minio:9000
+  AWS_S3_ACCESS_KEY_ID: docs
+  AWS_S3_SECRET_ACCESS_KEY: docs-test-password
+  AWS_STORAGE_BUCKET_NAME: docs-media-storage
+  MEDIA_BASE_URL: http://localhost:8071
+  # Connexion des personnes (client Keycloak `docs`). Le navigateur passe par localhost:8083, les
+  # services par keycloak:8080 ; Keycloak signe tout au nom de localhost:8083 (KC_HOSTNAME).
+  OIDC_OP_JWKS_ENDPOINT: http://keycloak:8080/realms/lasuite/protocol/openid-connect/certs
+  OIDC_OP_AUTHORIZATION_ENDPOINT: http://localhost:8083/realms/lasuite/protocol/openid-connect/auth
+  OIDC_OP_TOKEN_ENDPOINT: http://keycloak:8080/realms/lasuite/protocol/openid-connect/token
+  OIDC_OP_USER_ENDPOINT: http://keycloak:8080/realms/lasuite/protocol/openid-connect/userinfo
+  OIDC_OP_LOGOUT_ENDPOINT: http://localhost:8083/realms/lasuite/protocol/openid-connect/logout
+  OIDC_RP_CLIENT_ID: docs
+  OIDC_RP_CLIENT_SECRET: docs-test-secret
+  OIDC_RP_SIGN_ALGO: RS256
+  OIDC_RP_SCOPES: openid email
+  LOGIN_REDIRECT_URL: http://localhost:8071
+  LOGIN_REDIRECT_URL_FAILURE: http://localhost:8071
+  LOGOUT_REDIRECT_URL: http://localhost:8071
+  OIDC_REDIRECT_ALLOWED_HOSTS: '["http://localhost:8071"]'
+  # Docs serveur de ressources : ce qu'Escouade appelle. Le jeton est vérifié par introspection ;
+  # Keycloak y rend le client qui l'a obtenu (`client_id`), qui doit être `escouade`.
+  OIDC_RESOURCE_SERVER_ENABLED: "True"
+  OIDC_OP_URL: http://localhost:8083/realms/lasuite
+  OIDC_OP_INTROSPECTION_ENDPOINT: http://keycloak:8080/realms/lasuite/protocol/openid-connect/token/introspect
+  OIDC_RS_CLIENT_ID: docs
+  OIDC_RS_CLIENT_SECRET: docs-test-secret
+  OIDC_RS_AUDIENCE_CLAIM: client_id
+  OIDC_RS_ALLOWED_AUDIENCES: escouade
+  # Les actions de l'API externe : celles par défaut, plus la lecture du contenu (formatted_content).
+  # Un dictionnaire Python, pas du JSON : `True`, pas `true`.
+  EXTERNAL_API: '{"documents": {"enabled": True, "actions": ["list", "retrieve", "create", "children", "formatted_content"]}, "document_access": {"enabled": False, "actions": []}, "document_invitation": {"enabled": False, "actions": []}, "users": {"enabled": True, "actions": ["get_me"]}}'
+  # Créer un document avec son contenu (fichier markdown converti par y-provider).
+  CONVERSION_UPLOAD_ENABLED: "true"
+
+services:
+  postgresql:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: docs
+      POSTGRES_USER: docs
+      POSTGRES_PASSWORD: docs
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d docs -U docs"]
+      interval: 1s
+      timeout: 2s
+      retries: 300
+    volumes:
+      - docs-postgresql:/var/lib/postgresql/data
+
+  redis:
+    image: redis:8
+
+  yhub-valkey:
+    image: valkey/valkey:8-alpine
+    command: ["valkey-server", "--maxmemory-policy", "volatile-lru", "--appendonly", "yes", "--appendfsync", "everysec"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 1s
+      timeout: 2s
+      retries: 60
+    volumes:
+      - docs-yhub-valkey:/data
+
+  minio:
+    image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z
+    environment:
+      MINIO_ROOT_USER: docs
+      MINIO_ROOT_PASSWORD: docs-test-password
+    entrypoint: ""
+    # Silo, la suite de MinIO que Docs recommande depuis que MinIO ne publie plus d'image : sa
+    # commande est `silo`.
+    command: silo server /data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 1s
+      timeout: 20s
+      retries: 300
+    volumes:
+      - docs-minio:/data
+
+  minio-bucket:
+    image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ""
+    command:
+      - sh
+      - -c
+      - mc alias set local http://minio:9000 docs docs-test-password && mc mb --ignore-existing local/docs-media-storage
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.1.3
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: http://localhost:8083
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "127.0.0.1:8083:8080"
+    volumes:
+      - ./keycloak/realm-lasuite.json:/opt/keycloak/data/import/realm-lasuite.json:ro
+
+  backend:
+    image: lasuite/impress-backend:v6.1.1
+    user: ${DOCKER_USER:-1000}
+    restart: unless-stopped
+    environment: *docs-backend-env
+    volumes:
+      - ./keys/private.pem:/keys/private.pem:ro
+      - ./docs/escouade_test_settings.py:/app/escouade_test_settings.py:ro
+    healthcheck:
+      test: ["CMD", "python", "manage.py", "check"]
+      interval: 15s
+      timeout: 30s
+      retries: 20
+      start_period: 10s
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  yhub:
+    image: lasuite/impress-yhub:v6.1.1
+    user: ${DOCKER_USER:-1000:1000}
+    restart: unless-stopped
+    environment:
+      PORT: "3002"
+      REDIS: redis://yhub-valkey:6379
+      REDIS_PREFIX: yhub
+      POSTGRES: postgres://docs:docs@postgresql:5432/yhub
+      COLLABORATION_BACKEND_BASE_URL: http://backend:8000
+      COLLABORATION_SERVER_ORIGIN: http://localhost:8071
+      Y_PROVIDER_API_KEY: yprovider-test-key
+      YHUB_JWT_PRIVATE_KEY_FILE: /keys/yhub-private.pem
+    volumes:
+      - ./keys/yhub-private.pem:/keys/yhub-private.pem:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3002/collaboration/ready/v1').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      yhub-valkey:
+        condition: service_healthy
+
+  y-provider:
+    image: lasuite/impress-y-provider:v6.1.1
+    user: ${DOCKER_USER:-1000}
+    environment:
+      Y_PROVIDER_API_BASE_URL: http://y-provider:4444/api/
+      Y_PROVIDER_API_KEY: yprovider-test-key
+      COLLABORATION_SERVER_ORIGIN: http://localhost:8071
+      COLLABORATION_BACKEND_BASE_URL: http://backend:8000
+      COLLABORATION_LOGGING: "true"
+
+  frontend:
+    image: lasuite/impress-frontend:v6.1.1
+    user: "101"
+    entrypoint:
+      - /docker-entrypoint.sh
+    command: ["nginx", "-g", "daemon off;"]
+    environment:
+      BACKEND_HOST: backend
+      FRONTEND_HOST: frontend
+      YHUB_HOST: yhub
+      BUCKET_NAME: docs-media-storage
+    ports:
+      - "127.0.0.1:8071:8083"
+    volumes:
+      - ./docs/docs.conf.template:/etc/nginx/templates/docs.conf.template:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+      yhub:
+        condition: service_healthy
+
+volumes:
+  docs-postgresql:
+  docs-yhub-valkey:
+  docs-minio:

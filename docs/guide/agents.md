@@ -111,8 +111,26 @@ sur ce même moteur, ou sur Qwant s'il n'y en a pas.
 
 ## Docs
 
-**À venir.** Lire, rédiger et compléter des documents dans Docs, avec validation avant toute
-modification.
+**Disponible en test**, si votre administration l'a branché. La première fois qu'un collègue IA en a
+besoin, une carte vous propose de connecter votre compte Docs : vous passez par l'écran de connexion
+habituel de votre administration. Vous devez vous être déjà connecté une fois à Docs lui-même. Le
+collègue IA ne voit ensuite que les documents que vous pouvez ouvrir.
+
+- **Lire** : il cherche par leur titre les documents que vous avez créés ou reçus directement, liste
+  les plus récents, lit un document et ses sous-pages, sans vous déranger. Une sous-page se trouve en
+  listant les sous-pages de son parent.
+- **Créer** : il rédige un document et le crée dans votre Docs, à votre nom, au premier niveau ou sous
+  un document existant. Il s'arrête **à chaque fois** sur une carte qui montre le titre et le contenu ;
+  seuls **Autoriser une fois** et **Refuser** sont proposés. Au premier niveau, vous seul ouvrez le
+  document jusqu'à ce que vous le partagiez : relisez-le dans Docs, car la carte coupe un texte long.
+  Sous un document existant, le nouveau est aussitôt visible de ceux qui y ont accès : la carte
+  d'Escouade le montre alors en entier, sinon il n'est pas proposé. Dans Slack ou Teams, la carte
+  coupe un texte long : vous pouvez y refuser, mais ce qu'elle ne montre pas en entier s'autorise
+  dans Escouade. Créé avec un contenu, son titre finit par `.md` : vous pouvez le renommer dans Docs.
+- **Jamais** : il ne modifie, ne déplace, ne partage ni ne supprime un document.
+
+Exemple : « Lis la note de cadrage du projet Pivot et rédige le compte rendu de la réunion d'hier dans
+Docs. »
 
 ## Microsoft 365 : courriels, agenda, fichiers
 

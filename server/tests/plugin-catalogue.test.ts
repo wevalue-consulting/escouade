@@ -8,10 +8,20 @@ import {
   hostAdmissible,
   labelledRead,
   mightDestroy,
+  oauthEndpointsFor,
   resolveServerUrl,
   reviewedRead,
   serverCredentialKind,
 } from "../src/plugins/catalogue";
+
+/** Escouade : une configuration La Suite en https, pour juger l'entrée Docs comme les autres. */
+const LASUITE_HTTPS = {
+  LASUITE_DOCS_URL: "https://docs.ministere.example",
+  LASUITE_OIDC_AUTHORIZATION_URL:
+    "https://auth.ministere.example/realms/agents/protocol/openid-connect/auth",
+  LASUITE_OIDC_TOKEN_URL:
+    "https://auth.ministere.example/realms/agents/protocol/openid-connect/token",
+};
 
 /**
  * The catalogue decides two things that are worth being sure about: which addresses this deployment
@@ -99,6 +109,19 @@ describe("which servers this deployment will talk to", () => {
 
   test("every catalogue entry pins a host or an anchored pattern", () => {
     for (const entry of CATALOGUE) {
+      if (entry.configuredBy !== undefined) {
+        // Escouade : l'hôte est celui que l'exploitant écrit (`LASUITE_DOCS_URL`, vérifiée par
+        // `lasuite.ts`), et lui seul. Sans configuration, l'entrée ne mène nulle part, quel que soit
+        // l'hôte proposé ; avec elle, l'hôte proposé est ignoré.
+        expect(entry.host).toBeNull();
+        expect(entry.hostPattern).toBeUndefined();
+        expect(resolveServerUrl(entry.key, "https://evil.test", {})).toBeNull();
+        expect(hostAdmissible(entry, "https://evil.test", {})).toBe(false);
+        expect(
+          resolveServerUrl(entry.key, "https://evil.test", LASUITE_HTTPS)?.url,
+        ).toBe(`${LASUITE_HTTPS.LASUITE_DOCS_URL}${entry.path}`);
+        continue;
+      }
       if (entry.host === null) {
         expect(entry.hostPattern).toBeDefined();
         // Anchored at both ends or the pattern is decoration.
@@ -136,6 +159,21 @@ describe("whose credential a server uses", () => {
   test("a user-oauth entry pins its own endpoints over https and asks for a scope", () => {
     for (const entry of CATALOGUE) {
       if (entry.auth.kind !== "user-oauth") continue;
+      if (entry.auth.issuer === "lasuite") {
+        // Escouade : les adresses du fournisseur d'identité sont celles de la configuration (https,
+        // ou http pour un hôte nommé dans MCP_ALLOWED_HOSTS : règle de `lasuite.ts`). L'entrée n'en
+        // porte aucune, et rien n'est rendu sans configuration.
+        expect(entry.auth.authorizationUrl).toBe("");
+        expect(entry.auth.tokenUrl).toBe("");
+        expect(oauthEndpointsFor(entry.auth, {})).toBeNull();
+        const endpoints = oauthEndpointsFor(entry.auth, LASUITE_HTTPS);
+        expect(endpoints?.authorizationUrl).toBe(
+          LASUITE_HTTPS.LASUITE_OIDC_AUTHORIZATION_URL,
+        );
+        expect(endpoints?.tokenUrl).toBe(LASUITE_HTTPS.LASUITE_OIDC_TOKEN_URL);
+        expect(endpoints?.scopes?.length).toBeGreaterThan(0);
+        continue;
+      }
       // Pinned for the same reason the MCP host is: these are addresses this deployment sends a
       // person's authorization code and receives their refresh token at.
       expect(entry.auth.authorizationUrl.startsWith("https://")).toBe(true);
