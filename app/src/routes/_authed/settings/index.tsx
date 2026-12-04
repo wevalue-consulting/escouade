@@ -1,4 +1,4 @@
-import { IconLanguage, IconMoon } from "@tabler/icons-react";
+import { IconLanguage, IconSunMoon } from "@tabler/icons-react";
 import { createFileRoute } from "@tanstack/react-router";
 import React from "react";
 import {
@@ -28,9 +28,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { Switch } from "@/components/ui/switch";
 import { formatHotkey, HOTKEYS } from "@/lib/hotkeys/hotkeys";
 import { chooseLocale, LOCALES, type Locale, locale, t } from "@/lib/i18n";
+import { THEME_PREFERENCES, type ThemePreference } from "@/lib/theme";
 import { SkinPicker } from "@/skins/skin-picker";
 
 export const Route = createFileRoute("/_authed/settings/")({
@@ -38,8 +38,6 @@ export const Route = createFileRoute("/_authed/settings/")({
 });
 
 function RouteComponent() {
-  const { dark, setDark } = useTheme();
-
   /*
    * The measurements that used to be written out here now live in `PageShell`, which Skills, Admin
    * and this screen all render through. The reason they match is no longer that somebody remembered
@@ -73,27 +71,7 @@ function RouteComponent() {
       <UsageDataSection />
       <PageSection title={t("Apparence", "Appearance")}>
         <PageRows>
-          <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconMoon />
-            </ItemMedia>
-            <ItemContent>
-              <ItemTitle>{t("Thème sombre", "Dark theme")}</ItemTitle>
-              <ItemDescription>
-                {t(
-                  "Utiliser l'apparence sombre dans tout Escouade.",
-                  "Use the dark appearance across OpenBot.",
-                )}
-              </ItemDescription>
-            </ItemContent>
-            <ItemActions>
-              <Switch
-                aria-label={t("Thème sombre", "Dark theme")}
-                checked={dark}
-                onCheckedChange={setDark}
-              />
-            </ItemActions>
-          </Item>
+          <ThemeRow />
           <Separator />
           <LanguageRow />
           <Separator />
@@ -134,6 +112,58 @@ function RouteComponent() {
         </PageRows>
       </PageSection>
     </PageShell>
+  );
+}
+
+/**
+ * Le thème : celui du système par défaut, ou clair, ou sombre (Modern Web Guidance,
+ * « dark-mode-toggle »). Le choix « Système » dit ce que le système demande en ce moment. Gardé dans
+ * ce navigateur seulement, comme la langue.
+ */
+function ThemeRow() {
+  const { preference, setPreference, systemDark } = useTheme();
+  const names: Record<ThemePreference, string> = {
+    system: systemDark
+      ? t("Système (actuellement sombre)", "System (currently dark)")
+      : t("Système (actuellement clair)", "System (currently light)"),
+    light: t("Clair", "Light"),
+    dark: t("Sombre", "Dark"),
+  };
+  return (
+    <Item size="sm">
+      <ItemMedia variant="icon">
+        <IconSunMoon />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>{t("Thème", "Theme")}</ItemTitle>
+        <ItemDescription>
+          {t(
+            "L'apparence d'Escouade dans ce navigateur : celle du système, claire ou sombre.",
+            "How OpenBot looks in this browser: the system's, light or dark.",
+          )}
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <Select
+          value={preference}
+          onValueChange={(value) => {
+            const next = THEME_PREFERENCES.find((known) => known === value);
+            if (next) setPreference(next);
+          }}
+        >
+          <SelectTrigger aria-label={t("Thème", "Theme")}>
+            <SelectValue>{names[preference]}</SelectValue>
+          </SelectTrigger>
+          <SelectContent align="end">
+            {THEME_PREFERENCES.map((id) => (
+              <SelectItem key={id} value={id}>
+                {names[id]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </ItemActions>
+    </Item>
   );
 }
 

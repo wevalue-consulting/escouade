@@ -140,7 +140,7 @@ export const OUTCOMES: Record<
 };
 
 const LINK =
-  "rounded-sm font-medium text-link underline-offset-2 outline-none hover:underline focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring";
+  "rounded-sm font-medium text-link underline underline-offset-2 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring";
 
 export function VerdictPill({ verdict }: { verdict: WhatIfVerdict }) {
   const { label, tone } = VERDICTS[verdict];

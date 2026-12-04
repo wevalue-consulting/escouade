@@ -180,7 +180,7 @@ export const RANK: Record<GrantState["state"], number> = {
  */
 export function groupGrants(grants: readonly GrantState[]): GrantGroup[] {
   const anyScoped = grants.some((grant) => scopesOf(grant).length > 0);
-  const ordered = [...grants].sort(
+  const ordered = grants.toSorted(
     (left, right) =>
       RANK[left.state] - RANK[right.state] ||
       left.action.localeCompare(right.action),

@@ -337,7 +337,7 @@ function Picker({
             group.value === "models" ? (
               <ComboboxGroup
                 aria-label={t("Modèles", "Models")}
-                className="no-scrollbar col-start-1 row-start-2 max-h-[min(20rem,calc(var(--available-height)-4rem))] min-h-0 scroll-py-1 overflow-y-auto overscroll-contain p-1.5 pt-0.5"
+                className="col-start-1 row-start-2 max-h-[min(20rem,calc(var(--available-height)-4rem))] min-h-0 scroll-py-1 overflow-y-auto overscroll-contain p-1.5 pt-0.5"
                 items={group.items}
                 key="models"
               >

@@ -563,9 +563,9 @@ export function ChannelChat({
   const openJoinGate = useRef<() => void>(() => {});
   const joinGate = useRef<Promise<void> | null>(null);
   if (joinGate.current === null) {
-    joinGate.current = new Promise<void>((resolve) => {
-      openJoinGate.current = resolve;
-    });
+    const gate = Promise.withResolvers<void>();
+    joinGate.current = gate.promise;
+    openJoinGate.current = gate.resolve;
   }
   const joinGatePromise = joinGate.current;
 
@@ -576,9 +576,9 @@ export function ChannelChat({
   const openJoined = useRef<() => void>(() => {});
   const joinedGate = useRef<Promise<void> | null>(null);
   if (joinedGate.current === null) {
-    joinedGate.current = new Promise<void>((resolve) => {
-      openJoined.current = resolve;
-    });
+    const gate = Promise.withResolvers<void>();
+    joinedGate.current = gate.promise;
+    openJoined.current = gate.resolve;
   }
   const joinedPromise = joinedGate.current;
 
@@ -586,9 +586,9 @@ export function ChannelChat({
   const openReadyGate = useRef<() => void>(() => {});
   const readyGate = useRef<Promise<void> | null>(null);
   if (readyGate.current === null) {
-    readyGate.current = new Promise<void>((resolve) => {
-      openReadyGate.current = resolve;
-    });
+    const gate = Promise.withResolvers<void>();
+    readyGate.current = gate.promise;
+    openReadyGate.current = gate.resolve;
   }
   const readyGatePromise = readyGate.current;
   const isReadyRef = useRef(isReady);

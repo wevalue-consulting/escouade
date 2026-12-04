@@ -16,6 +16,7 @@ Règles du fork :
 - Licence : EUPL v1.2 pour Escouade (`LICENSE`, `LICENCE.md`). Un fichier écrit pour le fork commence par `SPDX-License-Identifier: EUPL-1.2` et `Copyright (c) 2026 WeValue Consulting`. Ne jamais retirer `LICENSES/MIT-OpenBot.txt` ni les mentions d'origine.
 - Chaque fonction livrée met à jour sa page du guide (`docs/guide/`) dans le même commit.
 - Chaque changement de comportement vient avec ses tests (`bun test` dans `server/`), et `bunx tsc --noEmit` passe dans `server/` et `app/`.
+- Avant de toucher à l'interface web (HTML, CSS, JavaScript du navigateur, dans `app/`, `extension/` ou toute page servie), consulter Modern Web Guidance : le skill `modern-web-guidance`, ou `npx -y modern-web-guidance@1.0.3 search "<besoin>"` puis `retrieve <guide>` (`npx.cmd` sous Windows). La version est épinglée : on la monte par une PR, pas en la laissant suivre `latest`. Suivre le guide, ou dire dans la PR pourquoi on s'en écarte.
 
 Lot 2 terminé : conversations dans Postgres (`THREAD_STORE=postgres`, défaut). Interface en français (`t(fr, en)` de `app/src/lib/i18n`, glossaire `docs/souverainete/glossaire-interface.md`), thème des maquettes (`docs/maquettes/`). Prochaines tâches : les issues « À faire » du Project, dans leur ordre (voir « Le Project »).
 

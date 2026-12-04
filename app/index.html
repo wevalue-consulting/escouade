@@ -12,17 +12,32 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Escouade" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <!-- Sets the theme before the first paint. Must stay inline and classic: `defer` or `type="module"` runs too late. -->
+    <!-- Thème : celui du système par défaut. Le script suivant y écrit « light » ou « dark » quand la personne en a choisi un. -->
+    <meta name="color-scheme" content="light dark" />
+    <!--
+      Le thème, l'habillage et la langue avant la première peinture. En ligne et classique : `defer` ou
+      `type="module"` arrivent trop tard. Mêmes règles que src/lib/theme.ts ; app/tests/theme-preference.test.ts
+      exécute ce script.
+    -->
     <script>
-      // localStorage throws in some privacy modes; a theme is not worth taking the app down for.
-      try {
-        const dark = window.localStorage.getItem("openbot-theme") === "dark";
-        document.documentElement.classList.toggle("dark", dark);
-        document.documentElement.style.colorScheme = dark ? "dark" : "light";
-        const skin = window.localStorage.getItem("openbot-skin");
-        if (skin && skin !== "openbot") document.documentElement.dataset.skin = skin;
-        if (window.localStorage.getItem("escouade-langue") === "en") document.documentElement.lang = "en";
-      } catch {}
+      (() => {
+        const root = document.documentElement;
+        // localStorage lève une erreur dans certains modes privés : le thème suit alors le système.
+        let choice = null;
+        try {
+          const stored = window.localStorage.getItem("escouade-theme");
+          if (stored === "light" || stored === "dark") choice = stored;
+          else if (stored === null && window.localStorage.getItem("openbot-theme") === "dark") choice = "dark";
+        } catch {}
+        const dark = choice ? choice === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+        root.classList.toggle("dark", dark);
+        document.querySelector('meta[name="color-scheme"]').content = choice ?? "light dark";
+        try {
+          const skin = window.localStorage.getItem("openbot-skin");
+          if (skin && skin !== "openbot") root.dataset.skin = skin;
+          if (window.localStorage.getItem("escouade-langue") === "en") root.lang = "en";
+        } catch {}
+      })();
     </script>
   </head>
   <body>

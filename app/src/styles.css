@@ -22,6 +22,28 @@
 }
 
 /*
+ * La police de repli de DM Sans, réglée sur ses mesures (Modern Web Guidance,
+ * « visually-stable-font-fallbacks ») : tant que DM Sans charge (`font-display: swap`), ou si elle ne
+ * charge pas, le texte tient la même place, et la page ne saute pas quand elle arrive. Une face pour
+ * DM Sans seule : `font-size-adjust` posé à la racine redimensionnerait aussi Inter (OpenDuet) et
+ * le code.
+ *
+ * Mesuré sur assets/fonts/dm-sans.woff2 (wght 400, opsz 14 à 16) et sur Arial, dont Liberation Sans
+ * et Arimo reprennent les chasses : un texte français (docs/guide) est 103,4 % plus large en DM Sans
+ * qu'en Arial (size-adjust). Ascendante 992, descendante 310, interligne 0, sur 1000 unités (hhea),
+ * divisées par size-adjust : 95,9 %, 30 % et 0 %. Rien n'est téléchargé : `local()` seulement.
+ */
+@font-face {
+  font-family: "DM Sans Fallback";
+  src:
+    local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Arimo");
+  size-adjust: 103.4%;
+  ascent-override: 95.9%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+}
+
+/*
  * Streamdown draws a Bot's prose, and Tailwind only ships classes it can see used. Its markup lives
  * in a dependency, so without this the transcript renders unstyled markdown — correct HTML with none
  * of the spacing that makes it readable. The path is relative to this file.

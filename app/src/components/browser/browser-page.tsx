@@ -31,7 +31,7 @@ const DESCRIPTION = t(
 function LearnedLink() {
   return (
     <Link
-      className="text-muted-foreground text-sm underline-offset-4 hover:text-foreground hover:underline"
+      className="text-muted-foreground text-sm underline underline-offset-4 hover:text-foreground hover:decoration-2"
       to="/settings/learning"
     >
       {t(

@@ -107,7 +107,7 @@ export function consentBreadth(
  * order, and the marker saying an app is already here — can be asserted without a DOM, a router and
  * a query client. See `tests/composio-picker.test.tsx`.
  *
- * A copy, because the array belongs to TanStack Query's cache and is the same object on every
+ * A copy (`toSorted`), because the array belongs to TanStack Query's cache and is the same object on every
  * render; sorting it in place would rewrite what the cache holds. By name rather than by the
  * vendor's own order, which is popularity — useful for a landing page, useless for finding the one
  * app somebody typed half the name of.
@@ -118,7 +118,7 @@ export function consentBreadth(
  * key app's row says so (see {@link keyNeededLine}).
  */
 export function matchingApps(apps: ComposioApp[]): ComposioApp[] {
-  return [...apps].sort(
+  return apps.toSorted(
     (left, right) =>
       Number(needsKey(left)) - Number(needsKey(right)) ||
       left.name.localeCompare(right.name),

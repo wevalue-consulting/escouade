@@ -257,7 +257,7 @@ export function ActivityLog({ computerId }: { computerId: string }) {
   }
 
   // Newest first: what somebody watching wants is what just happened, without scrolling for it.
-  const newestFirst = [...entries].reverse();
+  const newestFirst = entries.toReversed();
 
   return (
     <ul className="min-w-0">
