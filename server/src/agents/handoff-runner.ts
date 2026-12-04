@@ -17,6 +17,7 @@ import {
 } from "../audit";
 import { cutAtCodeUnits } from "../channels/text";
 import { DEFAULT_MAX_ATTEMPTS, type WorkQueue } from "../work/queue";
+import { estUneChaine, ouvrirChaine } from "./chaine";
 import { isEndpointRefusal } from "./endpoint";
 import { HANDOFF_KIND } from "./handoff";
 import { ThreadBusyError } from "./handoff-delivery";
@@ -382,7 +383,16 @@ export function createHandoffRunner(options: {
 
       try {
         for (const item of claimed) {
-          const work = item.payload as unknown as HandoffWork;
+          const recu = item.payload as unknown as HandoffWork;
+          /*
+           * Escouade (#83) : un relais mis en file sans chaîne (avant ce changement, ou offert hors
+           * de toute demande) en reçoit une ici, par la fonction commune, avant d'être signé :
+           * l'assertion du collègue IA interrogé et son tour portent alors la même.
+           */
+          const work =
+            recu && typeof recu === "object" && !estUneChaine(recu.chaine)
+              ? { ...recu, chaine: ouvrirChaine() }
+              : recu;
           if (!work?.toBotId || !work.threadId) {
             /*
              * A hop nothing can be done with. Finished rather than released, because releasing it puts

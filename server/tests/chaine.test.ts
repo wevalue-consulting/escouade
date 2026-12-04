@@ -363,8 +363,8 @@ function porte(personneId = "personne-1") {
       return context.json({ ran: true });
     }),
   );
-  const run = (corps: Record<string, unknown>) =>
-    app.request("/api/copilotkit/agent/collegue-1/run", {
+  const run = (corps: Record<string, unknown>, action = "run") =>
+    app.request(`/api/copilotkit/agent/collegue-1/${action}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -446,6 +446,15 @@ describe("un tour lancé depuis le navigateur, sans contrôles installés", () =
     });
     expect(lus).toEqual(["carte-1"]);
     expect(chaineRecue(recu[0])).toBe(UNE);
+  });
+
+  test("une suggestion n'en reçoit pas, et celle du navigateur en est retirée", async () => {
+    const { recu, run } = porte();
+    await run(
+      { forwardedProps: { [CHAINE_PROP]: UNE, [REPRISE_PROP]: "x", garde: 1 } },
+      "suggest",
+    );
+    expect(recu[0]?.forwardedProps).toEqual({ garde: 1 });
   });
 
   test("hors d'un tour, la chaîne courante est absente", () => {

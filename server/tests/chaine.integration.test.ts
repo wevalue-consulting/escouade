@@ -29,6 +29,7 @@ import {
   createHandoffRunner,
   type HandoffWork,
 } from "../src/agents/handoff-runner";
+import { createSubagents } from "../src/agents/subagent";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
 import {
   createWakeUpRunner,
@@ -57,6 +58,15 @@ import {
   users,
   workItems,
 } from "../src/db/schema";
+import {
+  createProductTelemetry,
+  type ProductRunContext,
+  productRunForwardedProps,
+} from "../src/telemetry/product";
+import {
+  prepareProductRequest,
+  productHeadlessBoundary,
+} from "../src/telemetry/product-boundaries";
 import { createWorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
@@ -125,7 +135,11 @@ async function registreDe(chaine: string) {
 }
 
 /** La porte du navigateur, contrôles installés, et un runtime qui écrit une entrée par run. */
-function porte(personneId: string) {
+function porte(
+  personneId: string,
+  // Ce que le runtime fait de la requête avant le run : le crochet de télémétrie produit (#83).
+  avantLeRun?: (requete: Request) => Promise<Request>,
+) {
   const recu: Record<string, unknown>[] = [];
   const app = new Hono<{ Variables: AppVariables }>();
   const requireUser: MiddlewareHandler<{ Variables: AppVariables }> = async (
@@ -143,7 +157,10 @@ function porte(personneId: string) {
   app.route(
     "/",
     new Hono().basePath("/api/copilotkit").all("*", async (context) => {
-      const corps = (await context.req.raw.json()) as Record<string, unknown>;
+      const requete = avantLeRun
+        ? await avantLeRun(context.req.raw)
+        : context.req.raw;
+      const corps = (await requete.json()) as Record<string, unknown>;
       recu.push(corps);
       // Un appel d'outil du run, comme le collègue IA intégré l'exécute : dans son contexte.
       await withApprovalContext(
@@ -202,10 +219,21 @@ class Silencieux extends AbstractAgent {
   }
 }
 
-/** Le coureur de tours sans navigateur, porte du serveur ; chaque tour écrit une entrée. */
-function coureur() {
+/**
+ * Le coureur de tours sans navigateur, porte du serveur ; chaque tour écrit une entrée sous `cible`.
+ * `prepareRunInput` est la frontière de la télémétrie produit, quand elle est en jeu.
+ */
+function coureur(
+  options: {
+    cible?: string;
+    prepareRunInput?: Parameters<typeof createTurnRunner>[0]["prepareRunInput"];
+  } = {},
+) {
   const inputs: RunAgentInput[] = [];
-  const runTurn = createTurnRunner({
+  const tour = {
+    ...(options.prepareRunInput
+      ? { prepareRunInput: options.prepareRunInput }
+      : {}),
     admission: serverTurnAdmission,
     intelligence: {
       getOrCreateThread: async () => undefined,
@@ -234,7 +262,7 @@ function coureur() {
               recordAuditEvent(auditStore, {
                 eventType: "mcp.call_succeeded",
                 targetType: "mcp_tool",
-                targetId: `ch-repondre-${suite}`,
+                targetId: options.cible ?? `ch-repondre-${suite}`,
                 actorUserId: personne,
                 payload: { tool: "repondre", bot },
               }),
@@ -249,9 +277,12 @@ function coureur() {
       },
       stop: async () => true,
     } as never,
+  };
+  const runTurn = createTurnRunner({
+    ...tour,
     buildAgentFor: async () => new Silencieux(),
   });
-  return { inputs, runTurn };
+  return { inputs, runTurn, tour };
 }
 
 describe("un tour lancé depuis le navigateur, contrôles installés", () => {
@@ -477,6 +508,49 @@ describe("un relais reste dans la chaîne de la demande", () => {
   });
 });
 
+describe("un relais mis en file sans chaîne", () => {
+  test("en reçoit une avant d'être signé : l'assertion, le tour et le registre portent la même", async () => {
+    const queue = createWorkQueue(database);
+    const sansChaine: HandoffWork = {
+      fromBotId: bot,
+      toBotId: `ch-bot-ancien-${suite}`,
+      actorId: personne,
+      threadId: conversation,
+      runId: randomUUID(),
+      depth: 1,
+      task: "Trouver la date.",
+    };
+    await queue.offer({
+      kind: HANDOFF_KIND,
+      key: `ch-hop-ancien-${suite}`,
+      payload: sansChaine as unknown as Record<string, unknown>,
+    });
+    const signes: (string | undefined)[] = [];
+    const livres: (string | undefined)[] = [];
+    await createHandoffRunner({
+      queue,
+      owner: `ch-replica-ancien-${suite}`,
+      sign: (work) => {
+        signes.push(work.chaine);
+        return "signee";
+      },
+      auditStore,
+      delivery: {
+        deliver: async ({ work }) => {
+          livres.push(work.chaine);
+          return { answer: null };
+        },
+      },
+    }).sweep();
+    const chaine = signes[0] ?? "";
+    expect(chaine).toMatch(/^[0-9a-f-]{36}$/);
+    expect(livres).toEqual([chaine]);
+    expect((await registreDe(chaine)).map((ligne) => ligne.eventType)).toEqual([
+      "agent.handoff_delivered",
+    ]);
+  });
+});
+
 describe("un suivi programmé pendant une demande ouvre sa propre chaîne", () => {
   test("la programmation est dans la chaîne de la demande, le tour du suivi dans une autre", async () => {
     const chaine = randomUUID();
@@ -553,4 +627,194 @@ describe("le filtre du registre", () => {
       );
     expect(ligne).toBeDefined();
   });
+});
+
+/**
+ * Un contexte de télémétrie produit tel qu'un déploiement qui l'exporterait le pose. Le fork n'en
+ * pose aucun, mais `productRunForwardedProps` le garde à côté des autres clés : c'est ce qui doit
+ * laisser passer la chaîne, s'il en posait un un jour.
+ */
+const CONTEXTE: ProductRunContext = {
+  schema_version: 1,
+  app_id: "openbot",
+  deployment_id: "deployment",
+  user_id: "pseudonyme",
+  root_task_id: "tache",
+  run_id: "run",
+  attempt_id: "tentative",
+  attempt: 1,
+  trigger: "human",
+  surface: "web",
+  environment: "test",
+  purpose: "ordinary",
+};
+
+const telemetrieActive = () =>
+  createProductTelemetry({
+    privacyKey: "synthetic-key",
+    deploymentId: "deployment",
+    env: { OPENBOT_PRODUCT_TELEMETRY: "1" },
+    send: async () => undefined,
+  });
+
+describe("le registre filtré par chaîne montre consultations, relais, actions et validations", () => {
+  for (const mode of ["coupée", "active"] as const)
+    test(`télémétrie produit ${mode}`, async () => {
+      const telemetrie = mode === "active" ? await telemetrieActive() : null;
+      // Le run du navigateur, et ce que le crochet de télémétrie du runtime en fait.
+      const { recu, run } = porte(
+        personne,
+        telemetrie
+          ? async (requete) => {
+              const parLeFork =
+                (await prepareProductRequest(
+                  telemetrie,
+                  async () => ({ id: personne, role: "user" }) as never,
+                  requete,
+                )) ?? requete;
+              const corps = (await parLeFork.json()) as Record<string, unknown>;
+              return new Request(parLeFork.url, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  ...corps,
+                  forwardedProps: productRunForwardedProps(
+                    corps.forwardedProps,
+                    CONTEXTE,
+                  ),
+                }),
+              });
+            }
+          : undefined,
+      );
+      await run();
+      const recuDuRun = recu[0];
+      const chaine = chaineDe(recuDuRun) as string;
+      expect(chaine).toMatch(/^[0-9a-f-]{36}$/);
+      if (telemetrie)
+        expect(recuDuRun?.forwardedProps).toMatchObject({
+          openbotTelemetry: CONTEXTE,
+        });
+      // L'appel d'outil en cours dans ce run, tel que le collègue IA intégré l'exécute.
+      const appel = {
+        runId: String(recuDuRun?.runId),
+        threadId: conversation,
+        toolCallId: randomUUID(),
+        toolName: "run_subagent",
+        args: {},
+        messages: [],
+        state: {},
+        context: [],
+        forwardedProps: recuDuRun?.forwardedProps,
+      };
+
+      // Une consultation : le tour du sous-agent écrit son entrée, passé par la frontière produit.
+      const consultation = `ch-consultation-${mode}-${suite}`;
+      const { inputs, tour } = coureur({
+        cible: consultation,
+        ...(telemetrie
+          ? {
+              prepareRunInput: async (input, turn) => {
+                const parLeFork = await productHeadlessBoundary(telemetrie)(
+                  input,
+                  turn,
+                );
+                return {
+                  ...parLeFork,
+                  forwardedProps: productRunForwardedProps(
+                    parLeFork.forwardedProps,
+                    CONTEXTE,
+                  ),
+                };
+              },
+            }
+          : {}),
+      });
+      const subagents = createSubagents({
+        turn: tour,
+        buildAgentFor: async () => new Silencieux(),
+        withdrawApprovals: async () => undefined,
+      });
+      const outil = subagents.toolForRun({
+        actorId: personne,
+        botId: bot,
+        threadId: conversation,
+        initiator: { kind: "person" },
+      });
+      await withApprovalContext(appel, async () =>
+        outil.execute?.(
+          { task: "Lire le dossier.", answer: "Un résumé." },
+          {
+            toolCallId: appel.toolCallId,
+            signal: new AbortController().signal,
+          },
+        ),
+      );
+      if (telemetrie)
+        expect(inputs[0]?.forwardedProps).toMatchObject({
+          openbotTelemetry: CONTEXTE,
+        });
+
+      // Une validation, demandée dans le run, puis la décision de la personne.
+      const action = await withApprovalContext(appel, async () => {
+        await store.policy?.recordDecision({
+          ownerUserId: personne,
+          botId: bot,
+          toolRef: "mcp/gmail/send",
+          effect: "write",
+          scope: "*",
+          outcome: { behaviour: "ask", source: "default" } as never,
+        });
+        return approvalAction({
+          actorId: personne,
+          botId: bot,
+          toolRef: "mcp/gmail/send",
+          effect: "write",
+          scope: "*",
+          args: { mode },
+        });
+      });
+      const demande = await store.open(action);
+      await store.decide(personne, demande.id, "allow_once");
+
+      // Un relais, livré par le coureur de relais réel.
+      const queue = createWorkQueue(database);
+      const work: HandoffWork = {
+        fromBotId: bot,
+        toBotId: `ch-bot-relais-${mode}-${suite}`,
+        actorId: personne,
+        threadId: conversation,
+        runId: randomUUID(),
+        depth: 1,
+        task: "Trouver la date.",
+        chaine,
+      };
+      await queue.offer({
+        kind: HANDOFF_KIND,
+        key: `ch-hop-${mode}-${suite}`,
+        payload: work as unknown as Record<string, unknown>,
+      });
+      await createHandoffRunner({
+        queue,
+        owner: `ch-replica-${mode}-${suite}`,
+        sign: () => "signee",
+        auditStore,
+        delivery: { deliver: async () => ({ answer: null }) },
+      }).sweep();
+
+      const lignes = await registreDe(chaine);
+      const vues = lignes.map(
+        (ligne) => `${ligne.eventType} ${ligne.targetId}`,
+      );
+      expect(vues).toContain(`mcp.call_succeeded ch-lire-${suite}`); // l'action du run
+      expect(vues).toContain(`mcp.call_succeeded ${consultation}`); // la consultation
+      expect(vues).toContain(`approval.evaluated mcp/gmail/send`);
+      expect(vues).toContain(`approval.person_decided ${demande.id}`);
+      expect(vues).toContain(
+        `agent.handoff_delivered ch-bot-relais-${mode}-${suite}`,
+      );
+      expect(new Set(lignes.map((ligne) => ligne.payload.chaine))).toEqual(
+        new Set([chaine]),
+      );
+    });
 });

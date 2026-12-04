@@ -163,6 +163,7 @@ export function AuditPage({
   children,
   description = ADMIN_DESCRIPTION,
   onClearBot,
+  onClearChaine,
 }: {
   /**
    * Admin's Ask and its filter chips: questions in English, and the trail's own filters by app,
@@ -175,6 +176,8 @@ export function AuditPage({
   children?: ReactNode;
   description?: string;
   onClearBot?: () => void;
+  /** Escouade (#83) : retire `chaine` de l'adresse quand sa chip est retirée. */
+  onClearChaine?: () => void;
 } = {}) {
   const paths = useManagePaths();
   const [view, setView] = useState<string>(FILTERS[0].search);
@@ -192,9 +195,17 @@ export function AuditPage({
         current.bot === bot ? current : { ...current, bot },
       );
   }, [ask, bot]);
+  // Escouade (#83) : une demande nommée dans l'adresse, suivie aussi quand l'adresse change.
+  useEffect(() => {
+    if (ask && chaine)
+      setChipState((current) =>
+        current.chaine === chaine ? current : { ...current, chaine },
+      );
+  }, [ask, chaine]);
   const setChips = (next: ChipFilters) => {
     setChipState(next);
     if (bot && next.bot !== bot) onClearBot?.();
+    else if (chaine && next.chaine !== chaine) onClearChaine?.();
   };
   /*
    * Escouade (#83) : sous la décision d'une entrée, « Suivre cette demande » montre tout ce que la
@@ -203,20 +214,21 @@ export function AuditPage({
   const suivie = chips.chaine;
   const rowAction = useCallback(
     (event: AuditEvent) => {
-      const chaine =
+      const deLaLigne =
         typeof event.payload?.chaine === "string"
           ? event.payload.chaine
           : undefined;
       return (
         <>
           {whyFor(event)}
-          {chaine && chaine !== suivie ? (
+          {deLaLigne && deLaLigne !== suivie ? (
             <Button
               className="text-muted-foreground"
               onClick={() => {
                 setView(FILTERS[0].search);
-                setChipState({ chaine });
+                setChipState({ chaine: deLaLigne });
                 if (bot) onClearBot?.();
+                else if (chaine) onClearChaine?.();
               }}
               size="xs"
               variant="ghost"
@@ -227,7 +239,7 @@ export function AuditPage({
         </>
       );
     },
-    [suivie, bot, onClearBot],
+    [suivie, bot, onClearBot, chaine, onClearChaine],
   );
   const [answer, setAnswer] = useState<
     (AuditAnswer & { question: string }) | null

@@ -16,10 +16,12 @@ import type { AppVariables } from "../auth/guards";
 import { poursuitUnTour, refusDeConsommation } from "../consommation/budget";
 import { isDecisionTool } from "@openbot/shared/decision-tools";
 import {
+  CHAINE_PROP,
   lecteurDeReprise,
   ouvrirChaine,
   propsAvecChaine,
   REPRISE_PROP,
+  sansChaine,
 } from "../agents/chaine";
 import { agents } from "../db/schema";
 import { type Capability, capabilityRefusal } from "./capabilities";
@@ -183,12 +185,42 @@ export async function poserLaChaine(
     requete.forwardedProps,
     ouvrirChaine(portee),
   );
+  remplacerLeCorps(context, { ...requete, forwardedProps });
+}
+
+/**
+ * Escouade (#83) : une suggestion ne tient aucun outil et n'écrit rien au registre, mais la règle
+ * reste la même : une chaîne écrite par le navigateur n'est jamais lue. Elle est retirée.
+ */
+export async function retirerLaChaine(context: Ctx): Promise<void> {
+  let corps: unknown;
+  try {
+    corps = await context.req.raw.clone().json();
+  } catch {
+    return;
+  }
+  if (!corps || typeof corps !== "object" || Array.isArray(corps)) return;
+  const requete = corps as Record<string, unknown>;
+  const props = requete.forwardedProps;
+  if (
+    !props ||
+    typeof props !== "object" ||
+    Array.isArray(props) ||
+    (!Object.hasOwn(props, CHAINE_PROP) && !Object.hasOwn(props, REPRISE_PROP))
+  )
+    return;
+  remplacerLeCorps(context, { ...requete, forwardedProps: sansChaine(props) });
+}
+
+/** La requête du run avec ce corps, que le runtime lit ensuite (`c.req.raw`). */
+function remplacerLeCorps(context: Ctx, corps: Record<string, unknown>): void {
+  const raw = context.req.raw;
   const headers = new Headers(raw.headers);
   headers.delete("content-length");
   context.req.raw = new Request(raw.url, {
     method: raw.method,
     headers,
-    body: JSON.stringify({ ...requete, forwardedProps }),
+    body: JSON.stringify(corps),
     signal: raw.signal,
   });
 }
@@ -272,7 +304,7 @@ export function createEnterpriseGate(
           personneId = context.var.actor?.id;
         });
         await poserLaChaine(context, personneId);
-      }
+      } else if (run?.action === "suggest") await retirerLaChaine(context);
       return next();
     }
 
@@ -329,6 +361,7 @@ export function createEnterpriseGate(
     // Escouade (#83) : la chaîne du run, une fois la personne admise.
     if (run?.action === "run")
       await poserLaChaine(context, context.var.actor.id);
+    else if (run?.action === "suggest") await retirerLaChaine(context);
     // A suggestion runs the model as a run does, so the allowlist governs it the same way.
     if ((run?.action === "run" || run?.action === "suggest") && run.agentId)
       return governRun(context, next, run.agentId);

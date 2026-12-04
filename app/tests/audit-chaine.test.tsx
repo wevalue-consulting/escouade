@@ -10,6 +10,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render } from "@testing-library/react";
+import { type ReactElement, useState } from "react";
 import { AuditPage } from "@/components/manage/audit-page";
 import { agentKeys } from "@/lib/agents/queries";
 import { settleReactWork } from "./settle-react-work";
@@ -57,7 +58,7 @@ const SANS_CHAINE = {
   createdAt: "2026-11-07T15:20:00.000Z",
 };
 
-function renderPage() {
+function renderPage(Page: () => ReactElement = () => <AuditPage ask />) {
   const listed: URL[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL) => {
@@ -83,7 +84,7 @@ function renderPage() {
   ]);
   queryClient.setQueryData(agentKeys.list(true), []);
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <AuditPage ask /> }),
+    routeTree: createRootRoute({ component: Page }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   const view = render(
@@ -119,4 +120,30 @@ test("suivre une demande filtre le registre sur sa chaîne, demandé au serveur"
   // Retirée, le registre entier revient (déjà demandé, il sort du cache).
   await view.findByText("2 events");
   expect(view.container.querySelectorAll("[data-audit-chip]")).toHaveLength(0);
+});
+
+/** La page, et l'adresse qui change pendant qu'elle est ouverte. */
+function PageEtAdresse() {
+  const [chaine, setChaine] = useState<string | undefined>();
+  return (
+    <>
+      <button onClick={() => setChaine(CHAINE)} type="button">
+        Aller à la demande
+      </button>
+      <AuditPage ask chaine={chaine} />
+    </>
+  );
+}
+
+test("une demande nommée dans l'adresse est suivie, même quand la page est déjà ouverte", async () => {
+  const { view, listed } = renderPage(PageEtAdresse);
+  await view.findByText("2 events");
+  fireEvent.click(view.getByRole("button", { name: "Aller à la demande" }));
+  await view.findByText("1 event");
+  expect(listed.at(-1)?.searchParams.get("chaine")).toBe(CHAINE);
+  expect(
+    [...view.container.querySelectorAll("[data-audit-chip]")].map(
+      (chip) => chip.textContent,
+    ),
+  ).toEqual(["Request: 11111111"]);
 });

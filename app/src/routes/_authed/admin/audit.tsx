@@ -38,6 +38,9 @@ function AdminAuditPage() {
       bot={bot}
       chaine={chaine}
       onClearBot={() => navigate({ to: "/admin/audit" })}
+      onClearChaine={() =>
+        navigate({ to: "/admin/audit", search: bot ? { bot } : {} })
+      }
     >
       <RecordingSection />
     </AuditPage>
