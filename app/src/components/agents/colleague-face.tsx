@@ -11,7 +11,7 @@
  * - `idle` : il cligne des yeux de temps en temps ;
  * - `working` : ses yeux balaient l'écran ;
  * - `thinking` : il lève les yeux, trois bulles s'allument tour à tour ;
- * - `waiting` : il attend une validation, yeux grands ouverts, pastille rouge qui bat ;
+ * - `waiting` : il attend une validation, yeux grands ouverts, pastille orange qui bat ;
  * - `done` : il sourit, pastille verte.
  *
  * Sous `prefers-reduced-motion`, rien ne bouge (styles dans `theme.css`).
@@ -45,34 +45,35 @@ type Look = {
 
 /**
  * Les têtes qu'on peut choisir pour un collègue IA, numérotées `tete-01` à `tete-24`. Les quatre
- * premières sont celles des maquettes (Courrier, Subventions, Veille, Accueil) ; les autres en
- * reprennent le dessin, avec les couleurs de la même famille et d'autres accessoires.
+ * premières sont celles des maquettes (Courrier, Subventions, Veille, Accueil), dans les couleurs
+ * des têtes du site escouade-site (violet, vert, bleu, orange) ; les autres en reprennent le dessin,
+ * avec d'autres accessoires et quatre autres encres du site (accent, attente, validé, texte secondaire).
  */
 export const COLLEAGUE_FACES: readonly Look[] = [
-  { color: "#000091", accessory: "ant", corner: 12 },
-  { color: "#1f8d49", accessory: "glasses", corner: 12 },
-  { color: "#6a6af4", accessory: "cap", corner: 12 },
-  { color: "#a94645", accessory: "bow", corner: 12 },
-  { color: "#0063cb", accessory: "headset", corner: 12 },
-  { color: "#7d4e5b", accessory: "beret", corner: 12 },
-  { color: "#00726b", accessory: "sprout", corner: 12 },
-  { color: "#716043", accessory: "star", corner: 12 },
-  { color: "#000091", accessory: "cheeks", corner: 18 },
-  { color: "#1f8d49", accessory: "ant", corner: 6 },
-  { color: "#6a6af4", accessory: "glasses", corner: 18 },
-  { color: "#a94645", accessory: "headset", corner: 6 },
-  { color: "#0063cb", accessory: "bow", corner: 18 },
-  { color: "#7d4e5b", accessory: "cap", corner: 6 },
-  { color: "#00726b", accessory: "beret", corner: 18 },
-  { color: "#716043", accessory: "glasses", corner: 6 },
-  { color: "#000091", accessory: "sprout", corner: 6 },
-  { color: "#1f8d49", accessory: "star", corner: 18 },
-  { color: "#6a6af4", accessory: "none", corner: 12 },
-  { color: "#a94645", accessory: "cheeks", corner: 12 },
-  { color: "#0063cb", accessory: "ant", corner: 18 },
-  { color: "#7d4e5b", accessory: "headset", corner: 18 },
-  { color: "#00726b", accessory: "cap", corner: 18 },
-  { color: "#716043", accessory: "bow", corner: 6 },
+  { color: "#6450fb", accessory: "ant", corner: 12 },
+  { color: "#00936a", accessory: "glasses", corner: 12 },
+  { color: "#2f6a91", accessory: "cap", corner: 12 },
+  { color: "#e2541d", accessory: "bow", corner: 12 },
+  { color: "#5a45f5", accessory: "headset", corner: 12 },
+  { color: "#a33a08", accessory: "beret", corner: 12 },
+  { color: "#05704f", accessory: "sprout", corner: 12 },
+  { color: "#4d5d77", accessory: "star", corner: 12 },
+  { color: "#6450fb", accessory: "cheeks", corner: 18 },
+  { color: "#00936a", accessory: "ant", corner: 6 },
+  { color: "#2f6a91", accessory: "glasses", corner: 18 },
+  { color: "#e2541d", accessory: "headset", corner: 6 },
+  { color: "#5a45f5", accessory: "bow", corner: 18 },
+  { color: "#a33a08", accessory: "cap", corner: 6 },
+  { color: "#05704f", accessory: "beret", corner: 18 },
+  { color: "#4d5d77", accessory: "glasses", corner: 6 },
+  { color: "#6450fb", accessory: "sprout", corner: 6 },
+  { color: "#00936a", accessory: "star", corner: 18 },
+  { color: "#2f6a91", accessory: "none", corner: 12 },
+  { color: "#e2541d", accessory: "cheeks", corner: 12 },
+  { color: "#5a45f5", accessory: "ant", corner: 18 },
+  { color: "#a33a08", accessory: "headset", corner: 18 },
+  { color: "#05704f", accessory: "cap", corner: 18 },
+  { color: "#4d5d77", accessory: "bow", corner: 6 },
 ];
 
 /** La graine d'une tête choisie : `tete-07` pour la septième. */
@@ -122,7 +123,7 @@ function AccessoryShape({
             strokeWidth="2.4"
             strokeLinecap="round"
           />
-          <circle cx="24" cy="1.5" r="2.6" fill="#e1000f" />
+          <circle cx="24" cy="1.5" r="2.6" fill="#00e99d" />
         </>
       );
     case "glasses":
@@ -136,10 +137,10 @@ function AccessoryShape({
     case "cap":
       return (
         <>
-          <path d="M7 15q17-15 34 0z" fill="#000091" />
+          <path d="M7 15q17-15 34 0z" fill="#0e2c3f" />
           <path
             d="M33 13.5h11"
-            stroke="#000091"
+            stroke="#0e2c3f"
             strokeWidth="3"
             strokeLinecap="round"
           />
@@ -148,8 +149,8 @@ function AccessoryShape({
     case "bow":
       return (
         <>
-          <path d="M18 39l6 3.5-6 3.5zM30 39l-6 3.5 6 3.5z" fill="#141428" />
-          <circle cx="24" cy="42.5" r="1.6" fill="#141428" />
+          <path d="M18 39l6 3.5-6 3.5zM30 39l-6 3.5 6 3.5z" fill="#0e2c3f" />
+          <circle cx="24" cy="42.5" r="1.6" fill="#0e2c3f" />
         </>
       );
     case "headset":
@@ -157,28 +158,28 @@ function AccessoryShape({
         <>
           <path
             d="M7 24a17 17 0 0 1 34 0"
-            stroke="#141428"
+            stroke="#0e2c3f"
             strokeWidth="2.6"
             fill="none"
           />
-          <rect x="3" y="20" width="6" height="10" rx="2" fill="#141428" />
-          <rect x="39" y="20" width="6" height="10" rx="2" fill="#141428" />
+          <rect x="3" y="20" width="6" height="10" rx="2" fill="#0e2c3f" />
+          <rect x="39" y="20" width="6" height="10" rx="2" fill="#0e2c3f" />
           <path
             d="M42 30q0 7-9 7"
-            stroke="#141428"
+            stroke="#0e2c3f"
             strokeWidth="1.8"
             fill="none"
           />
-          <circle cx="32" cy="37" r="1.8" fill="#e1000f" />
+          <circle cx="32" cy="37" r="1.8" fill="#00e99d" />
         </>
       );
     case "beret":
       return (
         <>
-          <ellipse cx="22" cy="8" rx="15" ry="4.8" fill="#141428" />
+          <ellipse cx="22" cy="8" rx="15" ry="4.8" fill="#0e2c3f" />
           <path
             d="M22 3.4V1"
-            stroke="#141428"
+            stroke="#0e2c3f"
             strokeWidth="2"
             strokeLinecap="round"
           />
@@ -261,8 +262,8 @@ export function ColleagueFace({
           <ellipse cx="18" cy="23" rx="3.4" ry={eyeHeight} fill="#fff" />
           <ellipse cx="30" cy="23" rx="3.4" ry={eyeHeight} fill="#fff" />
           <g className="pupils">
-            <circle cx="18" cy="24" r="1.9" fill="#141428" />
-            <circle cx="30" cy="24" r="1.9" fill="#141428" />
+            <circle cx="18" cy="24" r="1.9" fill="#0e2c3f" />
+            <circle cx="30" cy="24" r="1.9" fill="#0e2c3f" />
           </g>
         </g>
         <path
@@ -273,7 +274,7 @@ export function ColleagueFace({
           strokeLinecap="round"
         />
         {state === "thinking" ? (
-          <g className="think" fill="#8a8aa0">
+          <g className="think" fill="#8f80ff">
             <circle cx="38" cy="4" r="1.6" />
             <circle cx="42.5" cy="3" r="1.6" />
             <circle cx="47" cy="2" r="1.6" />
@@ -285,7 +286,7 @@ export function ColleagueFace({
               cx="41"
               cy="8"
               r="6"
-              fill="#e1000f"
+              fill="#fb5f24"
               stroke="#fff"
               strokeWidth="1.5"
             />
@@ -303,7 +304,7 @@ export function ColleagueFace({
               cx="41"
               cy="8"
               r="6"
-              fill="#18753c"
+              fill="#00936a"
               stroke="#fff"
               strokeWidth="1.5"
             />

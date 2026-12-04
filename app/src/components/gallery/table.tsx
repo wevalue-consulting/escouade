@@ -157,10 +157,7 @@ export function DataTable(props: Record<string, unknown>) {
                     }
                   >
                     {column}
-                    <span
-                      aria-hidden="true"
-                      className="text-muted-foreground/70"
-                    >
+                    <span aria-hidden="true" className="text-muted-foreground">
                       {sort?.column === index
                         ? sort.ascending
                           ? "↑"

@@ -4,8 +4,8 @@ import {
   IconChevronLeft,
 } from "@tabler/icons-react";
 import { createContext, type ReactNode, useContext, useState } from "react";
-import AgentOrb from "@/components/agents/orb/agent-orb";
 import { BrandName } from "@/components/edition/brand-name";
+import { EscouadeLogo } from "@/components/layout/escouade-logo";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Popover,
@@ -118,7 +118,7 @@ export function OnboardingFrame({
         </div>
         <div className="hidden lg:flex lg:items-center lg:justify-between lg:gap-4">
           <div className="text-sm flex items-center gap-2 font-semibold">
-            <AgentOrb size="24px" />
+            <EscouadeLogo size={24} />
             <BrandName>{appConfig.brand.productName}</BrandName>
           </div>
           {titles.length > 1 ? (

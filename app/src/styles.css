@@ -3,14 +3,23 @@
 @import "shadcn/tailwind.css";
 /* Composer chips/dropdown. Reads the shadcn tokens declared below, so it themes itself. */
 @import "prompt-area/tailwind.css";
-@import "@fontsource-variable/archivo/wdth.css";
-@import "@fontsource/source-sans-3/400.css";
-@import "@fontsource/source-sans-3/600.css";
-@import "@fontsource/source-sans-3/700.css";
 /* L'habillage OpenDuet garde Inter. */
 @import "@fontsource-variable/inter";
 @import "./theme.css";
 @import "./skins/skins.css";
+
+/*
+ * DM Sans, la police du site escouade-site : le même fichier, variable de 100 à 1000, servi par le
+ * déploiement à côté de l'app, jamais par Google Fonts ni par un CDN. Licence SIL OFL 1.1 :
+ * public/fonts/OFL-DMSans.txt, livré avec l'app. Ici plutôt que dans theme.css, que l'extension importe aussi.
+ */
+@font-face {
+  font-family: "DM Sans";
+  font-style: normal;
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url("./assets/fonts/dm-sans.woff2") format("woff2");
+}
 
 /*
  * Streamdown draws a Bot's prose, and Tailwind only ships classes it can see used. Its markup lives
