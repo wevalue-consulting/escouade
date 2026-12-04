@@ -28,7 +28,7 @@ Les liens de code pointent vers le tag `v1.0.3`, lu le 2026-12-04.
 |---|---|---|---|---|
 | 1 | Un membre partage avec tous un collègue IA dont l'agent est sur son propre serveur | Haute | 1. Séparation | Ouvert, issue #42 |
 | 2 | Le retour de connexion OAuth (Notion, Google Drive) n'est pas lié au navigateur qui l'a commencé | Haute | 2. OAuth | Corrigé par #27 |
-| 3 | Une injection dans un mail ou une page peut faire sortir des données par une lecture web, sans carte | Haute | 3. Validation | Ouvert |
+| 3 | Une injection dans un mail ou une page peut faire sortir des données par une lecture web, sans carte | Haute | 3. Validation | Ouvert, issue #48 |
 | 4 | Jetons du poste et du superviseur publiés par défaut dans `docker-compose.yml` et `start.sh` | Moyenne | 5. Déploiement | Ouvert |
 | 5 | Le jeton du poste reste dans l'environnement du processus, lisible par une commande | Moyenne | 3. Validation | Ouvert |
 | 6 | Réseau du poste ouvert par défaut : réseau interne et services voisins joignables | Moyenne | 2. SSRF | Ouvert |
