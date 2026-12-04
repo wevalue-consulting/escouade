@@ -51,10 +51,12 @@ afterAll(async () => {
 const said = (index: number, text: string, final = false) =>
   ({ type: "result", index, text, final }) satisfies DesktopSpeechEvent;
 
+/** No transcription provider, and the deployment allows dictation on the person's device (#110). */
 function noProvider() {
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
     transcription: false,
+    browserDictation: true,
   });
 }
 
@@ -196,7 +198,8 @@ test("desktop: typing while listening stops listening and keeps what is in the b
 
 test("web: Chrome's Web Speech API streams into the box, and Enter stops it without sending", async () => {
   noProvider();
-  const recognitions = installChrome(null);
+  // Chrome with every language on the device: recognition stays there (#110).
+  const recognitions = installChrome();
   const sent: string[] = [];
   const { view, box, enter } = renderComposer(false, sent);
   fireEvent.click(
@@ -210,6 +213,7 @@ test("web: Chrome's Web Speech API streams into the box, and Enter stops it with
   const recognition = recognitions[0];
   expect(recognition?.continuous).toBe(true);
   expect(recognition?.interimResults).toBe(true);
+  expect(recognition?.processLocally).toBe(true);
   enter();
   await view.findByRole("button", { name: "Dictate a message" });
   expect(box().textContent).toBe(

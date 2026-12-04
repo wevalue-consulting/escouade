@@ -78,7 +78,8 @@ ALBERT_API_KEY=<votre jeton> bash scripts/albert-models.sh
 ```
 
 Choisissez pour `BOT_MODEL` un modèle qui accepte les appels d'outils (function calling) : sans eux,
-le collègue IA ne peut pas agir. La dictée passe aussi par Albert (`TRANSCRIPTION_*` dans le profil).
+le collègue IA ne peut pas agir. La dictée passe aussi par Albert (`TRANSCRIPTION_*` dans le profil ;
+voir [Régler la dictée](#régler-la-dictée)).
 
 ### Fixer la liste des modèles dans la configuration
 
@@ -177,6 +178,31 @@ processus du serveur. Une réponse au format d'OpenAI (OpenAI, OpenRouter, Alber
 **Pas encore couverts** : les Bots externes qui appellent le modèle eux-mêmes (`agent-bot`,
 `agent-harness`, `agent-langgraph` dans `docker-compose.yml`). Ne les branchez pas sur un modèle de
 Mistral qui raisonne.
+
+## Régler la dictée
+
+**Disponible.** Le micro du composeur dicte de deux façons.
+
+- **Par le serveur**, avec les quatre variables `TRANSCRIPTION_*` (Albert dans le profil souverain,
+  voir la [configuration](../configuration.md#dictée--albert)). Le composeur enregistre, le serveur
+  transcrit. Posées, elles l'emportent toujours.
+- **Par le navigateur**, sans `TRANSCRIPTION_*` : la reconnaissance vocale du navigateur (Web Speech
+  API) écrit les mots dans la zone de saisie pendant que la personne parle. **Coupée par défaut** : le
+  profil souverain écrit `OPENBOT_BROWSER_DICTATION=false`, et le composeur n'affiche aucun micro.
+
+Pour ouvrir la dictée du navigateur, dans `.env` :
+
+```bash
+OPENBOT_BROWSER_DICTATION=true
+```
+
+Elle ne reconnaît alors la parole que sur l'appareil de la personne. Le micro n'apparaît que dans un
+navigateur qui le permet pour sa langue : aujourd'hui Chrome de bureau, sous Windows, macOS ou Linux.
+Firefox, Safari et Edge, dont le modèle local est encore en préversion, n'ont pas de micro. Au premier
+clic, le navigateur télécharge la reconnaissance de la langue auprès de son éditeur, ce qui peut
+prendre un moment ; la voix, elle, ne quitte pas l'appareil. Seules `true` et `false` sont admises :
+toute autre valeur refuse le démarrage. Le réglage vaut aussi pour la fenêtre OpenBot Desktop. Ce qui
+sort, et ce que le déploiement ne peut pas vérifier : [guide du RSSI](rssi.md).
 
 ## Brancher ProConnect
 

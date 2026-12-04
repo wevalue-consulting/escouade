@@ -31,6 +31,8 @@ const USER = "u-1";
 queryClient.setQueryData(deploymentKeys.capabilities(), {
   generativeUi: true,
   transcription: false,
+  // Escouade (#110) : sans cette permission du déploiement, aucun micro « live ».
+  browserDictation: true,
 });
 queryClient.setQueryData(authKeys.currentUser(), {
   id: USER,

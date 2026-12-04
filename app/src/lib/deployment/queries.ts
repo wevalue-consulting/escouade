@@ -40,6 +40,11 @@ export type DeploymentCapabilities = {
    */
   edition: "team" | "personal";
   transcription?: boolean;
+  /**
+   * Escouade (#110) : si le composeur peut dicter avec la reconnaissance vocale du navigateur, sans
+   * fournisseur de transcription. Absent, ou serveur illisible : non, et aucun micro « live ».
+   */
+  browserDictation?: boolean;
   voice?: boolean;
 };
 
@@ -83,6 +88,7 @@ export function deploymentCapabilitiesQueryOptions() {
         localEvaluation?: boolean;
         edition?: string;
         transcription?: boolean;
+        browserDictation?: boolean;
         voice?: boolean;
       };
 
@@ -92,6 +98,7 @@ export function deploymentCapabilitiesQueryOptions() {
         localEvaluation: body.localEvaluation === true,
         edition: body.edition === "personal" ? "personal" : "team",
         transcription: body.transcription === true,
+        browserDictation: body.browserDictation === true,
         voice: body.voice === true,
       };
     },

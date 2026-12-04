@@ -11,6 +11,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createApp } from "../src/app";
 import { loadConfig } from "../src/config";
 import { configuredDeliveryProviders } from "../src/delivery/routes";
 import { createModelCatalogue } from "../src/model-catalogue";
@@ -182,6 +183,50 @@ describe("interfaces générées : fermées par défaut", () => {
   test("une valeur mal écrite les laisse éteintes", () => {
     for (const value of ["off", "FALSE", "False", "no", "1", "oui"])
       expect(generativeUi({ OPENBOT_GENERATIVE_UI: value })).toBe(false);
+  });
+});
+
+describe("dictée du navigateur : fermée par défaut (#110)", () => {
+  const browserDictation = (overrides: Record<string, string | undefined>) =>
+    loadConfig(defaults(testEnvironment(overrides))).browserDictation;
+
+  /** Ce que le navigateur lit pour décider d'afficher le micro « live ». */
+  async function announced(overrides: Record<string, string | undefined>) {
+    const app = createApp(loadConfig(defaults(testEnvironment(overrides))));
+    const response = await app.request("http://openbot.local/api/capabilities");
+    return ((await response.json()) as { browserDictation?: unknown })
+      .browserDictation;
+  }
+
+  test("coupée quand rien n'est écrit, et annoncée coupée au navigateur", async () => {
+    expect(browserDictation({})).toBe(false);
+    expect(await announced({})).toBe(false);
+  });
+
+  test("une ligne vide ne la rouvre pas", async () => {
+    expect(browserDictation({ OPENBOT_BROWSER_DICTATION: "" })).toBe(false);
+    expect(browserDictation({ OPENBOT_BROWSER_DICTATION: "  " })).toBe(false);
+    expect(await announced({ OPENBOT_BROWSER_DICTATION: "" })).toBe(false);
+  });
+
+  test("ouverte par l'exploitant qui écrit true, et annoncée ouverte", async () => {
+    expect(browserDictation({ OPENBOT_BROWSER_DICTATION: "true" })).toBe(true);
+    expect(await announced({ OPENBOT_BROWSER_DICTATION: "true" })).toBe(true);
+  });
+
+  test("une valeur mal écrite refuse le démarrage au lieu de rouvrir ou de couper en silence", () => {
+    for (const value of ["off", "FALSE", "True", "no", "1", "0", "oui"])
+      expect(() =>
+        browserDictation({ OPENBOT_BROWSER_DICTATION: value }),
+      ).toThrow("OPENBOT_BROWSER_DICTATION must be true or false");
+  });
+
+  test("hors profil souverain, sans variable, elle reste ouverte comme dans l'amont", () => {
+    expect(loadConfig(testEnvironment({})).browserDictation).toBe(true);
+    expect(
+      loadConfig(testEnvironment({ OPENBOT_BROWSER_DICTATION: "false" }))
+        .browserDictation,
+    ).toBe(false);
   });
 });
 

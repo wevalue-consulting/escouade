@@ -54,6 +54,9 @@ describe("runtime capabilities", () => {
       // Which product this is. The app trims its screens for the personal edition.
       edition: "team",
       transcription: false,
+      // Escouade (#110): on when nothing is written, as upstream; sovereign-defaults.ts writes false
+      // before the server reads it (see sovereign-defaults.test.ts).
+      browserDictation: true,
       voice: false,
       // Names only. The sign-in screen reads this to know which buttons to draw.
       authProviders: ["google"],
@@ -82,6 +85,7 @@ describe("runtime capabilities", () => {
       "localEvaluation",
       "edition",
       "transcription",
+      "browserDictation",
       "voice",
       "authProviders",
       "ssoConfigured",
@@ -110,6 +114,18 @@ describe("runtime capabilities", () => {
 
     expect(response.status).toBe(200);
     expect((await response.json()).generativeUi).toBe(false);
+  });
+
+  // Escouade (#110): the composer shows no live microphone unless this says true.
+  test("reports browser dictation as off when the deployment cuts it", async () => {
+    const cut = createApp(
+      loadConfig(testEnvironment({ OPENBOT_BROWSER_DICTATION: "false" })),
+    );
+
+    const response = await cut.request("http://openbot.local/api/capabilities");
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).browserDictation).toBe(false);
   });
 
   // A fork running OpenBot for its own people turns the banner off, and the browser has to hear it.

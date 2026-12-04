@@ -11,8 +11,16 @@
  *   macOS, the in-process SAPI recognizer on Windows), through the same bridge narration uses
  *   (@/lib/desktop/speech). The window's own Web Speech API is not used: WKWebView exposes it but it
  *   is unreliable there (WebKit bug 239816), and WebView2 does not run it.
- * - In a browser: its Web Speech API (`SpeechRecognition`, or `webkitSpeechRecognition`), where it
- *   has one. Where it has none (Firefox), there is no microphone button.
+ * - In a browser: its Web Speech API (`SpeechRecognition`, or `webkitSpeechRecognition`), on the
+ *   device only. Escouade (#110) : sans `processLocally`, Chrome envoie l'audio au service de
+ *   reconnaissance de son éditeur. Chaque reconnaissance le pose donc (`keepOnDevice`), et le micro
+ *   n'apparaît que dans un navigateur qui sait garder la parole sur l'appareil
+ *   (@openbot/shared/on-device-speech) : ni Firefox, ni Safari, ni un Edge ou un Chrome qui n'en a
+ *   pas les moyens. Le clic sur le micro demande la langue au navigateur (`install()`), qui la
+ *   télécharge la première fois ; aucune reconnaissance ne démarre avant qu'elle soit là.
+ *
+ * Neither is offered unless the deployment allows it: the server announces `browserDictation`
+ * (OPENBOT_BROWSER_DICTATION), closed by default under Escouade's sovereign profile (./mode.ts).
  *
  * Both are driven the same way, as a continuous recognition with interim results. Every result event
  * carries the whole list of phrases so far, so the transcript is rebuilt from the list each time:
@@ -23,6 +31,12 @@
  * which keep landing in the box until it ends (a short wait at most), and nothing is sent. Typing in the
  * box while listening also stops it, at once, and keeps everything on screen as it is.
  */
+import {
+  canRecogniseOnDevice,
+  installOnDeviceSpeech,
+  keepOnDevice,
+  onDeviceSpeech,
+} from "@openbot/shared/on-device-speech";
 import {
   type Recognition,
   type RecognitionConstructor,
@@ -43,7 +57,8 @@ export type LiveSource = {
 
 /**
  * The recognizer live dictation uses here, or null where there is none and the microphone is hidden.
- * The desktop app recognises speech on macOS and Windows only.
+ * The desktop app recognises speech on macOS and Windows only. A browser's counts only where it can
+ * keep speech on the device (#110).
  */
 export function liveDictationSource(
   scope: object = globalThis,
@@ -61,13 +76,18 @@ export function liveDictationSource(
       : null;
   }
   const Recognition = speechRecognition(scope);
-  return Recognition ? { Recognition, platform: "browser" } : null;
+  return Recognition && canRecogniseOnDevice(Recognition)
+    ? { Recognition, platform: "browser" }
+    : null;
 }
 
 export type LiveState =
   | { phase: "idle" }
-  /** The system is asking the person for the microphone and speech recognition. */
-  | { phase: "preparing" }
+  /**
+   * The system is asking the person for the microphone and speech recognition, or (`language`) the
+   * browser is getting its recognition of the person's language onto the device.
+   */
+  | { phase: "preparing"; waiting?: "language" }
   | { phase: "listening" }
   /** Stop was asked for; the recognizer's last words may still arrive. */
   | { phase: "stopping" }
@@ -75,6 +95,8 @@ export type LiveState =
 
 /** How long Stop waits for the recognizer's last words before letting it go. */
 export const STOP_GRACE_MS = 2_000;
+/** How long the browser may take to have the language ready before the person is told it is downloading. */
+const LANGUAGE_NOTICE_MS = 300;
 /** How often, and for how long, to ask again while the person answers the system's questions. */
 const PERMISSION_POLL_MS = 500;
 const PERMISSION_WAIT_MS = 120_000;
@@ -118,16 +140,11 @@ export function liveProblem(
         "Escouade n'a trouvé aucun micro. Branchez-en un, puis réessayez.",
         "OpenBot couldn't find a microphone. Connect one, then try again.",
       );
-    case "network":
-      return t(
-        "La dictée dans ce navigateur demande une connexion à Internet. Vérifiez votre connexion, puis réessayez.",
-        "Dictation in this browser needs an internet connection. Check your connection, then try again.",
-      );
     case "language-not-supported":
       return platform === "browser"
         ? t(
-            "Ce navigateur ne prend pas la dictée dans votre langue.",
-            "This browser can't take dictation in your language.",
+            "Ce navigateur ne prend pas la dictée dans votre langue sur cet appareil.",
+            "This browser can't take dictation in your language on this device.",
           )
         : t(
             "Cet ordinateur ne prend pas la dictée dans votre langue.",
@@ -136,8 +153,8 @@ export function liveProblem(
     case "service-not-allowed":
       return platform === "browser"
         ? t(
-            "Ce navigateur ne lance pas la reconnaissance vocale pour Escouade. Essayez Chrome ou Edge.",
-            "This browser won't run speech recognition for OpenBot. Try Chrome or Edge.",
+            "Ce navigateur ne peut pas reconnaître la parole sur cet appareil.",
+            "This browser can't recognise speech on this device.",
           )
         : t(
             "La reconnaissance vocale n'est pas disponible sur cet ordinateur pour le moment. Réessayez dans un instant.",
@@ -206,11 +223,15 @@ export class LiveDictation {
     this.release();
     const generation = this.generation;
     const language = this.deps.language();
-    if (source.platform !== "browser") {
-      const ready = await this.permission(source, language, generation);
-      if (!ready || generation !== this.generation) return;
-    }
+    const ready =
+      source.platform === "browser"
+        ? await this.onDevice(source, language, generation)
+        : await this.permission(source, language, generation);
+    if (!ready || generation !== this.generation) return;
     const recognition = new source.Recognition();
+    // Sur l'appareil, ou pas du tout (#110). La reconnaissance du navigateur échoue plutôt que de
+    // partir chez son éditeur ; celle de l'app de bureau l'est toujours.
+    keepOnDevice(recognition);
     recognition.lang = language;
     recognition.continuous = true;
     recognition.interimResults = true;
@@ -279,6 +300,42 @@ export class LiveDictation {
     clearTimeout(this.grace);
     this.recognition = undefined;
     this.update(state);
+  }
+
+  /**
+   * Whether the browser has the person's language on the device. Asked from the click, before anything
+   * is awaited: `install()` downloads the language the first time, which only a click allows, and
+   * unmasks it after that; it answers at once when the language is already there
+   * (@openbot/shared/on-device-speech). Nothing listens until it is.
+   */
+  private async onDevice(
+    source: LiveSource,
+    language: string,
+    generation: number,
+  ): Promise<boolean> {
+    const installing = installOnDeviceSpeech(source.Recognition, language);
+    // A download says so; a language already there starts listening without a flash of it.
+    const slow = setTimeout(() => {
+      if (generation === this.generation)
+        this.update({ phase: "preparing", waiting: "language" });
+    }, LANGUAGE_NOTICE_MS);
+    const installed = await installing;
+    clearTimeout(slow);
+    if (generation !== this.generation) return false;
+    if (installed) return true;
+    const status = await onDeviceSpeech(source.Recognition, language);
+    if (generation !== this.generation) return false;
+    this.update({
+      phase: "error",
+      error:
+        status === "unavailable" || status === "unsupported"
+          ? (liveProblem("language-not-supported", "browser") ?? "")
+          : t(
+              "Le navigateur n'a pas pu préparer la dictée sur cet appareil. Réessayez.",
+              "The browser couldn't get dictation ready on this device. Try again.",
+            ),
+    });
+    return false;
   }
 
   /**
