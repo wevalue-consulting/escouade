@@ -223,7 +223,8 @@ const PLAIN_LABELS: Record<string, string> = {
 const BROKER_NAME = /\bcomposio\b/gi;
 
 function forPerson(text: string): string {
-  return text.replace(BROKER_NAME, productName());
+  // Une fonction, pour qu'un « $ » dans le nom du produit ne soit pas lu comme un motif de remplacement.
+  return text.replace(BROKER_NAME, () => productName());
 }
 
 /** The form's boxes, each labelled and explained for a person. Names and order are untouched. */

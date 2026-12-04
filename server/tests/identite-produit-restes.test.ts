@@ -17,6 +17,7 @@ import { writerPrompt as ruleWriterPrompt } from "../src/approvals/rule-translat
 import {
   askPrompt,
   readingPrompt as auditReadingPrompt,
+  describeFilters,
 } from "../src/audit-ask";
 import { domainRefusalMessage } from "../src/auth/email-domain";
 import { personBrowserLabel } from "../src/browser/person";
@@ -24,8 +25,9 @@ import {
   readerPrompt as policyReaderPrompt,
   writerPrompt as policyWriterPrompt,
 } from "../src/computer/policy-translate";
-import { CATALOGUE } from "../src/plugins/catalogue";
+import { CATALOGUE, catalogueOffered } from "../src/plugins/catalogue";
 import { writerPrompt as grantWriterPrompt } from "../src/plugins/grant-translate";
+import { fieldsForPerson } from "../src/plugins/key-guides";
 import {
   crossSiteRefusal,
   singleUserHostRefusal,
@@ -112,6 +114,16 @@ describe("les consignes des assistants d'administration nomment le produit du pa
     namesBrigade(auditReadingPrompt(["Started by any of: x"], "Europe/Paris"));
   });
 
+  test("filtres du registre : « lancé par le déploiement » nomme le produit", () => {
+    // `STARTERS.deployment`, l'autre constante de module lue à l'appel.
+    const lines = describeFilters(
+      { initiatorKind: ["deployment"] },
+      { bots: {}, people: {}, apps: {}, rules: {} },
+      "Europe/Paris",
+    );
+    expect(lines).toContain("Started by any of: Brigade itself");
+  });
+
   test("« et si » : la question d'un admin", () => {
     namesBrigade(
       parsePrompt("Ada peut-elle envoyer un courriel ?", {
@@ -151,12 +163,40 @@ describe("noms montrés à une personne", () => {
     setProductName("Escadron");
     expect(routines?.vendor).toBe("Escadron");
   });
+
+  test.each(["Exa", "Parallel", "Firecrawl", "SearXNG"])(
+    "un produit nommé %s ne ferme pas les Routines, qui ne sont pas un fournisseur de recherche",
+    (name) => {
+      setProductName(name);
+      const routines = CATALOGUE.find((entry) => entry.key === "routines");
+      if (!routines) throw new Error("le catalogue n'a plus les Routines");
+      expect(routines.vendor).toBe(name);
+      expect(catalogueOffered(routines, {})).toBe(true);
+    },
+  );
+
+  test("l'aide d'une clé dit le nom du produit tel quel, même avec un « $ »", () => {
+    setProductName("Brigade $& $1");
+    const [field] = fieldsForPerson("instantly", [
+      {
+        name: "generic_api_key",
+        label: "Instantly API Key",
+        help: "Your Instantly API key — lets Composio access your campaigns.",
+        required: true,
+        secret: true,
+      },
+    ]);
+    expect(field?.help).toBe(
+      "Your Instantly API key — lets Brigade $& $1 access your campaigns.",
+    );
+  });
 });
 
 /**
- * Garde-fou : dans les fichiers de #118, aucune ligne de code (hors commentaires) ne dit OpenBot.
- * Une phrase ajoutée plus tard avec l'ancien nom échoue ici. Les identifiants (`OpenBotRole`) ne
- * comptent pas, ni l'adresse de la documentation d'origine.
+ * Garde-fou : dans les fichiers de #118, aucune ligne de code (hors commentaires) ne dit OpenBot, ni
+ * Escouade. Un « Escouade » écrit en dur passerait tous les tests lancés sous le nom par défaut : il
+ * serait faux pour un paquet renommé. Les identifiants (`OpenBotRole`) ne comptent pas, ni l'adresse
+ * de la documentation d'origine.
  */
 const REPO = join(import.meta.dir, "..", "..");
 const FILES = [
@@ -185,12 +225,12 @@ const FILES = [
   "server/src/what-if.ts",
 ];
 
-test.each(FILES)("%s ne dit plus OpenBot", (file) => {
+test.each(FILES)("%s ne dit ni OpenBot ni Escouade en dur", (file) => {
   const said = readFileSync(join(REPO, file), "utf8")
     .split("\n")
     .map((line, index) => ({ line, at: index + 1 }))
     .filter(({ line }) => !/^\s*(\*|\/\/|\/\*)/.test(line))
-    .filter(({ line }) => /\bOpenBot\b/.test(line))
+    .filter(({ line }) => /\b(OpenBot|Escouade)\b/.test(line))
     .filter(({ line }) => !line.includes("github.com/CopilotKit/OpenBot"))
     .map(({ line, at }) => `${file}:${at}: ${line.trim()}`);
   expect(said).toEqual([]);

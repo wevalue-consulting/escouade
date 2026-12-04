@@ -913,6 +913,10 @@ export function catalogueOffered(
   entry: CatalogueEntry,
   environment: Record<string, string | undefined> = process.env,
 ): boolean {
+  // Escouade (#118) : une entrée intégrée (les Routines) est toujours offerte. Son fournisseur est le
+  // nom du produit, que le paquet choisit : il ne doit jamais la fermer en tombant sur un fournisseur
+  // de recherche (« Exa », « SearXNG »…).
+  if (entry.auth.kind === "builtin") return true;
   const vendor = entry.vendor.toLowerCase();
   if (vendor === SEARXNG_VENDOR) return searxngEndpoint(environment) !== null;
   if (!WEB_RESEARCH_VENDORS.includes(vendor)) return true;

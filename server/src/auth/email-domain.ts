@@ -1,4 +1,3 @@
-import { productName } from "@openbot/shared/product-name";
 /**
  * Which addresses this deployment admits, on top of whatever the provider decided.
  *
@@ -19,6 +18,7 @@ import { productName } from "@openbot/shared/product-name";
  * today already does.
  */
 import { domainToASCII } from "node:url";
+import { productName } from "@openbot/shared/product-name";
 
 /**
  * One domain, in the single spelling both sides of the comparison are reduced to.
