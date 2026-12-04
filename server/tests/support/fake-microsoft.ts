@@ -70,6 +70,8 @@ export function startFakeMicrosoft(input: {
   const downloads: { path: string; authorization: string | null }[] = [];
   const tokenRequests: URLSearchParams[] = [];
   const drafts: { owner: string; body: unknown; id: string }[] = [];
+  /** L'hôte où le faux Graph renvoie un téléchargement : le sien, sauf quand un test en choisit un autre. */
+  let downloadRedirectHost = "127.0.0.1";
   const createdEvents: { owner: string; body: unknown; id: string }[] = [];
 
   /** Jetons d'accès vivants : jeton → personne. */
@@ -336,7 +338,7 @@ export function startFakeMicrosoft(input: {
           return new Response(null, {
             status: 302,
             headers: {
-              location: `http://127.0.0.1:${download.port}/download/${file.driveId}/${file.itemId}`,
+              location: `http://${downloadRedirectHost}:${download.port}/download/${file.driveId}/${file.itemId}`,
             },
           });
         }
@@ -393,6 +395,14 @@ export function startFakeMicrosoft(input: {
     createdEvents,
     issueAccessToken,
     issueRefreshToken,
+    /**
+     * Renvoie les téléchargements vers un autre nom d'hôte, qui mène au même serveur de
+     * téléchargement : `localhost` au lieu de `127.0.0.1`. Ce que le serveur refuse se voit alors à
+     * `downloads`, qui ne grandit pas.
+     */
+    redirectDownloadsTo(hostname: string) {
+      downloadRedirectHost = hostname;
+    },
     /** Les requêtes qui auraient envoyé quelque chose, s'il y en a eu. */
     sendingRequests: () => requests.filter((r) => SENDING_PATHS.test(r.path)),
     stop() {

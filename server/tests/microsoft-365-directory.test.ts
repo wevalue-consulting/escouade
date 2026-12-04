@@ -5,9 +5,13 @@ import { accessFor } from "../src/plugins/access";
 import {
   type CatalogueEntry,
   catalogueEntry,
+  customUrlRefusal,
+  hostAdmissible,
   microsoftDirectory,
   oauthEndpointsFor,
+  resolveServerUrl,
 } from "../src/plugins/catalogue";
+import { effectiveUrl } from "../src/plugins/plugin-store/model";
 
 /**
  * L'annuaire Entra du connecteur Microsoft 365, et le chemin d'accès des deux connecteurs
@@ -136,5 +140,86 @@ describe("Microsoft 365 et Notion passent par le compte de chaque personne", () 
     );
     expect(scopes.filter((scope) => scope.includes("send"))).toEqual([]);
     expect(scopes.filter((scope) => scope.endsWith(".default"))).toEqual([]);
+  });
+
+  test("Microsoft 365 : fichiers en lecture seule, et rien de plus que ces cinq droits délégués", () => {
+    expect(userOAuth("microsoft-365").scopes).toEqual([
+      "offline_access",
+      "Mail.Read",
+      "Mail.ReadWrite",
+      "Calendars.ReadWrite",
+      "Files.Read.All",
+    ]);
+  });
+});
+
+/**
+ * La sortie réseau : le jeton de la personne ne part que vers l'hôte épinglé dans le catalogue,
+ * `graph.microsoft.com` ou `mcp.notion.com`. Ni une adresse fournie par un appelant, ni une ligne
+ * modifiée en base, ni un hôte qui ressemble, ni un serveur ajouté par URL sur ces hôtes avec un jeton
+ * commun. Le téléchargement SharePoint est tenu par `microsoft-graph.test.ts`.
+ */
+describe("Graph et Notion à leur hôte, et nulle part ailleurs", () => {
+  const pinned = [
+    ["microsoft-365", "https://graph.microsoft.com", "/v1.0"],
+    ["notion", "https://mcp.notion.com", "/mcp"],
+  ] as const;
+
+  for (const [key, host, path] of pinned) {
+    test(`${key} : l'adresse vient du catalogue, jamais de l'appelant`, () => {
+      expect(resolveServerUrl(key, "https://evil.example")?.url).toBe(
+        `${host}${path}`,
+      );
+      expect(resolveServerUrl(key)?.url).toBe(`${host}${path}`);
+    });
+
+    test(`${key} : un hôte qui ressemble n'est pas admis`, () => {
+      const entry = entryOf(key);
+      expect(hostAdmissible(entry, host)).toBe(true);
+      for (const lookalike of [
+        `${host}.evil.example`,
+        `${host}:8443`,
+        `${host}@evil.example`,
+        host.replace("https://", "http://"),
+        "https://evil.example",
+      ]) {
+        expect({ lookalike, ok: hostAdmissible(entry, lookalike) }).toEqual({
+          lookalike,
+          ok: false,
+        });
+      }
+    });
+
+    test(`${key} : une ligne modifiée en base n'envoie pas le jeton ailleurs`, () => {
+      const entry = entryOf(key);
+      expect(
+        effectiveUrl({ id: key, url: `https://evil.example${path}` }, entry),
+      ).toBe(`${host}${path}`);
+    });
+
+    test(`${key} : aucun serveur ajouté par URL sur son hôte, pas même listé`, () => {
+      const hostname = new URL(host).hostname;
+      const listed = new Set([hostname]);
+      for (const url of [
+        `${host}${path}`,
+        `${host.toUpperCase()}${path}`,
+        `https://${hostname}.${path}`,
+        `${host}/autre`,
+      ]) {
+        for (const allowed of [new Set<string>(), listed]) {
+          const refusal = customUrlRefusal(url, allowed);
+          expect({ url, refusal }).toEqual({
+            url,
+            refusal: expect.stringContaining("each person's own account"),
+          });
+        }
+      }
+    });
+  }
+
+  test("un autre serveur public reste admissible par URL", () => {
+    expect(
+      customUrlRefusal("https://mcp.example.com/mcp", new Set()),
+    ).toBeNull();
   });
 });

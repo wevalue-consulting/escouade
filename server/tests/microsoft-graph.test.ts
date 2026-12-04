@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { catalogueEntry } from "../src/plugins/catalogue";
 import {
   callTool,
+  downloadHostAllowed,
   freeSlots,
   graphIdSegment,
   listTools,
@@ -473,6 +474,52 @@ describe("les fichiers", () => {
     for (const download of fake.downloads)
       expect(download.authorization).toBeNull();
     expect(result.identifiers).toEqual({ file: "b!driveAlice/01ITEMNOTES" });
+  });
+
+  test("ne suit pas un téléchargement renvoyé hors de SharePoint", async () => {
+    const before = fake.downloads.length;
+    fake.redirectDownloadsTo("localhost");
+    try {
+      const result = await callTool(alice, "read_file", {
+        driveId: "b!driveAlice",
+        itemId: "01ITEMNOTES",
+      });
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain("outside SharePoint");
+      expect(result.text).not.toContain("Décision : budget validé.");
+      expect(fake.downloads.length).toBe(before);
+      expect(result.identifiers).toEqual({ file: "b!driveAlice/01ITEMNOTES" });
+    } finally {
+      fake.redirectDownloadsTo("127.0.0.1");
+    }
+  });
+
+  test("la liste des hôtes de téléchargement : SharePoint, et rien qui lui ressemble", () => {
+    const graph = "https://graph.microsoft.com/v1.0";
+    for (const allowed of [
+      "https://contoso.sharepoint.com/sites/x/_layouts/15/download.aspx?tempauth=t",
+      "https://contoso-my.sharepoint.com/personal/a/_layouts/15/download.aspx",
+      "https://CONTOSO.SharePoint.com./x",
+      "https://graph.microsoft.com/v1.0/x",
+    ]) {
+      expect({
+        allowed,
+        ok: downloadHostAllowed(new URL(allowed), graph),
+      }).toEqual({ allowed, ok: true });
+    }
+    for (const refused of [
+      "https://sharepoint.com/x",
+      "https://evilsharepoint.com/x",
+      "https://contoso.sharepoint.com.evil.example/x",
+      "https://evil.example/contoso.sharepoint.com",
+      "https://169.254.169.254/latest/meta-data",
+      "https://graph.microsoft.com.evil.example/x",
+    ]) {
+      expect({
+        refused,
+        ok: downloadHostAllowed(new URL(refused), graph),
+      }).toEqual({ refused, ok: false });
+    }
   });
 
   test("décline un format qu'il ne sait pas lire en texte, avec son lien", async () => {

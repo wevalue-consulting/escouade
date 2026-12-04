@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 /**
- * Mutants des deux règles de Microsoft 365 : l'invitation est soumise à la personne à chaque fois, et
- * un appel ne part jamais sur le compte d'une autre personne.
+ * Mutants des règles de Microsoft 365 et de Notion : l'invitation est soumise à la personne à chaque
+ * fois ; un appel ne part jamais sur le compte d'une autre personne ; aucun envoi de courriel, des
+ * fichiers en lecture seule, un annuaire Entra nommé ; et la sortie réseau : le jeton ne part que vers
+ * Graph ou Notion, à l'hôte du catalogue, et le téléchargement SharePoint ne suit aucun autre hôte.
  *
  *   cd server && TEST_DATABASE_URL=... bun scripts/mutants-invitation.ts
  *
@@ -37,6 +39,9 @@ const CATALOGUE = "src/plugins/catalogue.ts";
 const CALLS = "src/plugins/plugin-store/calls.ts";
 const TEAM_BOTS = "src/team-bots/team-bots.ts";
 const APP_ACCESS = "src/plugins/plugin-store/app-access.ts";
+const GRAPH = "src/plugins/microsoft-graph.ts";
+const MODEL = "src/plugins/plugin-store/model.ts";
+const GRAPH_SUITE = "tests/microsoft-graph.test.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -164,6 +169,103 @@ const MUTANTS: Mutant[] = [
     from: `    // Escouade : l'espace Notion de la personne qui demande, jamais celui d'un autre.
     askerAccountOnly: true,`,
     to: "",
+    suite: DIRECTORY,
+  },
+  // Les exigences : aucun envoi, fichiers en lecture seule, annuaire nommé.
+  {
+    name: "le brouillon de réponse est envoyé (`/reply` au lieu de `/createReply`)",
+    file: GRAPH,
+    from: "/createReply`,",
+    to: "/reply`,",
+    suite: GRAPH_SUITE,
+  },
+  {
+    name: "OneDrive et SharePoint passent en écriture (Files.ReadWrite.All)",
+    file: CATALOGUE,
+    from: '"Files.Read.All",',
+    to: '"Files.ReadWrite.All",',
+    suite: DIRECTORY,
+  },
+  {
+    name: "l'annuaire `common` (ou toute valeur) est accepté",
+    file: CATALOGUE,
+    from: "if (DIRECTORY_GUID.test(value) || DIRECTORY_DOMAIN.test(value)) {",
+    to: "if (value) {",
+    suite: DIRECTORY,
+  },
+  {
+    name: "un annuaire invalide est remplacé en silence par celui de la connexion",
+    file: CATALOGUE,
+    from: '    if (name === "MICROSOFT_365_TENANT_ID") return null;\n',
+    to: "",
+    suite: DIRECTORY,
+  },
+  // La sortie réseau : un jeton envoyé à un autre hôte que Graph ou Notion.
+  {
+    name: "le téléchargement SharePoint part avec le jeton",
+    file: GRAPH,
+    from: `        response = await fetch(target, {
+          redirect: "manual",`,
+    to: `        response = await fetch(target, {
+          headers: { authorization: \`Bearer \${connection.token}\` },
+          redirect: "manual",`,
+    suite: GRAPH_SUITE,
+  },
+  {
+    name: "les requêtes Graph suivent elles-mêmes les redirections",
+    file: GRAPH,
+    from: '\n      redirect: "manual",',
+    to: '\n      redirect: "follow",',
+    suite: GRAPH_SUITE,
+  },
+  {
+    name: "une ligne modifiée en base garde son adresse (le jeton part vers elle)",
+    file: MODEL,
+    from: "if (!entry || entry.host === null) return row.url;",
+    to: "return row.url;",
+    suite: DIRECTORY,
+  },
+  {
+    name: "l'adresse de l'appelant passe avant celle du catalogue",
+    file: CATALOGUE,
+    from: "const host = entry.host ?? instanceHost ?? null;",
+    to: "const host = instanceHost ?? entry.host ?? null;",
+    suite: DIRECTORY,
+  },
+  // La sortie réseau : un hôte hors liste accepté.
+  {
+    name: "un hôte qui commence comme celui du catalogue est admis",
+    file: CATALOGUE,
+    from: "if (entry.host !== null) return entry.host === host;",
+    to: "if (entry.host !== null) return host.startsWith(entry.host);",
+    suite: DIRECTORY,
+  },
+  {
+    name: "le téléchargement suit un hôte hors de SharePoint",
+    file: GRAPH,
+    from: "      if (!downloadHostAllowed(target, connection.url)) {",
+    to: "      if (false) {",
+    suite: GRAPH_SUITE,
+  },
+  {
+    name: "la liste de téléchargement admet tout hôte qui finit par « sharepoint.com »",
+    file: GRAPH,
+    from: "host.endsWith(DOWNLOAD_HOST_SUFFIX) &&",
+    to: 'host.endsWith("sharepoint.com") &&',
+    suite: GRAPH_SUITE,
+  },
+  {
+    name: "un serveur ajouté par URL prend l'hôte de Graph ou de Notion",
+    file: CATALOGUE,
+    from: "const personal = askerAccountOnlyEntryAt(host);",
+    to: "const personal = null;",
+    suite: DIRECTORY,
+  },
+  {
+    name: "MCP_ALLOWED_HOSTS ouvre l'hôte de Graph ou de Notion à un serveur ajouté par URL",
+    file: CATALOGUE,
+    from: "const personal = askerAccountOnlyEntryAt(host);",
+    to: "const personal = listed ? null : askerAccountOnlyEntryAt(host);",
     suite: DIRECTORY,
   },
 ];

@@ -193,6 +193,9 @@ Le pas à pas, le détail des permissions et les flux sortants sont dans
 
 Pour Notion, rien à poser : Escouade s'enregistre lui-même auprès du serveur MCP de Notion.
 
+L'ajout par adresse est refusé sur `graph.microsoft.com` et `mcp.notion.com` : ces deux connecteurs ne
+passent que par le compte de chaque personne, jamais par un jeton saisi pour tout le monde.
+
 Ce que le connecteur Microsoft 365 fait : chercher, lire et résumer les courriels, préparer des
 brouillons, lire l'agenda, proposer des créneaux, créer une invitation, chercher et lire les fichiers.
 Il n'envoie aucun courriel : l'outil n'existe pas. Une invitation est soumise à la personne à chaque

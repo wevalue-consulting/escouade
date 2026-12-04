@@ -1039,6 +1039,22 @@ export function parseMcpAllowedHosts(value: string | undefined): Set<string> {
   );
 }
 
+/**
+ * Escouade : le connecteur réservé au compte de chaque personne dont c'est l'hôte, ou null.
+ *
+ * Microsoft 365 et Notion ne passent que par le compte de la personne qui demande
+ * (`askerAccountOnly`). Un serveur ajouté par URL sur leur hôte partirait avec le jeton que
+ * l'administrateur a saisi, le même pour tout le monde : une intégration partagée, ou des droits
+ * d'application sur toutes les boîtes. C'est exactement ce que ces deux connecteurs excluent.
+ */
+function askerAccountOnlyEntryAt(host: string): CatalogueEntry | null {
+  for (const entry of CATALOGUE) {
+    if (!entry.askerAccountOnly || entry.host === null) continue;
+    if (new URL(entry.host).hostname.toLowerCase() === host) return entry;
+  }
+  return null;
+}
+
 export function customUrlRefusal(
   raw: string,
   allowedHosts: ReadonlySet<string> = parseMcpAllowedHosts(
@@ -1102,6 +1118,13 @@ export function customUrlRefusal(
   // the dot that the single-label test keys on, so the fully qualified form of every name this
   // function refuses walks straight through it.
   const host = url.hostname.toLowerCase().replace(/\.+$/, "");
+
+  // Escouade : ni Microsoft Graph ni Notion par une adresse saisie, même listée dans
+  // `MCP_ALLOWED_HOSTS` (voir `askerAccountOnlyEntryAt`).
+  const personal = askerAccountOnlyEntryAt(host);
+  if (personal) {
+    return `That address is ${personal.title}'s, which only works with each person's own account. Add ${personal.title} from the apps list instead.`;
+  }
 
   // Un hôte interne autorisé par l'exploitant : les règles d'hôte ci-dessous ne s'appliquent pas,
   // sauf l'adresse des identifiants du cloud, qu'aucune liste n'ouvre.

@@ -367,6 +367,8 @@ afterAll(async () => {
   }
   await database.delete(agents).where(eq(agents.id, botId));
   await database.delete(users).where(inArray(users.id, people));
+  // Le pool fermé en dernier, après les requêtes de nettoyage (`database-pool-closing.test.ts`).
+  await database.$client.close();
   fake.stop();
   // Aucun test n'a envoyé quoi que ce soit, par aucun chemin.
   expect(fake.sendingRequests()).toEqual([]);

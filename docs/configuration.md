@@ -225,6 +225,12 @@ après usage, et jamais montré au modèle. Un appel ne voit que ce que le compt
 Un collègue IA d'équipe publié prend lui aussi le compte de la personne qui lui parle, avec son
 accord, jamais celui de son propriétaire.
 
+Aucun serveur ne peut être ajouté par URL sur `graph.microsoft.com` ni sur `mcp.notion.com`, pas même
+par `MCP_ALLOWED_HOSTS` : il partirait avec le jeton saisi par l'administrateur, le même pour tout le
+monde, c'est-à-dire une intégration partagée. Les courtiers (Composio, Arcade) restent fermés tant que
+`COMPOSIO_API_KEY` et `ARCADE_API_KEY` ne sont pas posées ; une instance qui les pose peut y activer une
+app Notion partagée, ce que ces règles ne couvrent pas.
+
 ### Microsoft 365
 
 Le collègue IA cherche, lit et résume les courriels, prépare des brouillons, lit l'agenda, propose des
@@ -279,7 +285,9 @@ Puis, dans Escouade :
 Flux sortants du serveur : `login.microsoftonline.com` (échange des jetons), `graph.microsoft.com`
 (l'API) et l'hôte SharePoint de l'annuaire (`<annuaire>.sharepoint.com`,
 `<annuaire>-my.sharepoint.com`), vers lequel Microsoft redirige le téléchargement d'un fichier.
-Escouade suit cette redirection sans envoyer de jeton, l'adresse étant présignée par Microsoft.
+Escouade suit cette redirection sans envoyer de jeton, l'adresse étant présignée par Microsoft, et
+seulement vers un hôte en `.sharepoint.com` : une redirection vers tout autre hôte est refusée et le
+fichier n'est pas lu.
 
 ### Notion
 

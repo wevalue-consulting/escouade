@@ -256,6 +256,32 @@ export function graphIdSegment(value: unknown): string | null {
   return encodeURIComponent(value);
 }
 
+/**
+ * Les hôtes où Graph renvoie le téléchargement d'un fichier : SharePoint et OneDrive professionnel,
+ * `<annuaire>.sharepoint.com` et `<annuaire>-my.sharepoint.com`. L'adresse pré-signée est suivie sans
+ * le jeton ; même ainsi, une adresse hors de cette liste est refusée, pour que le serveur n'aille
+ * jamais chercher un fichier ailleurs que là où le guide RSSI dit qu'il va.
+ */
+const DOWNLOAD_HOST_SUFFIX = ".sharepoint.com";
+
+/**
+ * L'adresse de téléchargement est-elle chez SharePoint ?
+ *
+ * Le nom d'hôte, en minuscules et sans point final, doit finir par `.sharepoint.com` après au moins
+ * un label. Seul autre hôte admis : celui de Graph lui-même (`graph.microsoft.com`), où le faux Graph
+ * des tests sert ses téléchargements.
+ */
+export function downloadHostAllowed(target: URL, graphUrl: string): boolean {
+  const host = target.hostname.toLowerCase().replace(/\.$/, "");
+  if (
+    host.endsWith(DOWNLOAD_HOST_SUFFIX) &&
+    host.length > DOWNLOAD_HOST_SUFFIX.length
+  ) {
+    return true;
+  }
+  return host === new URL(graphUrl).hostname.toLowerCase();
+}
+
 /** Une adresse électronique, au sens large : un `@` entre deux mots sans espace. */
 const ADDRESS = /^[^\s@<>"(),;:]+@[^\s@<>"(),;:]+\.[^\s@<>"(),;:]+$/;
 
@@ -987,6 +1013,7 @@ export async function callTool(
       /*
        * Graph renvoie vers une adresse de téléchargement pré-signée (SharePoint). Suivie ici, SANS
        * le jeton : elle n'en a pas besoin, et il ne doit aller nulle part ailleurs que chez Graph.
+       * Et seulement chez SharePoint (`downloadHostAllowed`).
        */
       const location = response.headers.get("location");
       if (!location || !URL.canParse(location, connection.url)) {
@@ -1006,6 +1033,14 @@ export async function callTool(
         return {
           ...failure(
             "Microsoft 365 gave a download address that is not https.",
+          ),
+          identifiers,
+        };
+      }
+      if (!downloadHostAllowed(target, connection.url)) {
+        return {
+          ...failure(
+            "Microsoft 365 gave a download address outside SharePoint, so the file was not downloaded.",
           ),
           identifiers,
         };
