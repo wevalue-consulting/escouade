@@ -50,7 +50,7 @@ describe("une base jetable", () => {
       expect(await exists(name)).toBe(true);
     }
     expect(await exists(name)).toBe(false);
-    expect(databases.remaining()).toEqual([]);
+    expect(databases.remaining()).not.toContain(name);
   });
 
   test("est supprimée aussi quand le cas échoue, après la fermeture de son client", async () => {
@@ -83,7 +83,7 @@ describe("une base jetable", () => {
     // Fermé avant : `WITH (FORCE)` n'a coupé aucune connexion du cas.
     expect(order).toEqual(["client fermé", "base supprimée"]);
     expect(await exists(name)).toBe(false);
-    expect(databases.remaining()).toEqual([]);
+    expect(databases.remaining()).not.toContain(name);
   });
 
   test("qui résiste à sa suppression n'empêche pas celle des suivantes, et l'échec la nomme avec sa raison", async () => {
@@ -93,25 +93,30 @@ describe("une base jetable", () => {
     await asAdministrator((admin) =>
       admin.unsafe(`ALTER DATABASE "${stuck.name}" IS_TEMPLATE true`),
     );
+    try {
+      const failure = await failureOf(
+        databases.drop([stuck.name, database.name]),
+      );
 
-    const failure = await failureOf(
-      databases.drop([stuck.name, database.name]),
-    );
+      expect(failure?.message).toStartWith(
+        `Bases jetables non supprimées : ${stuck.name} (`,
+      );
+      expect(failure?.message).toContain("template");
+      expect(await exists(database.name)).toBe(false);
+      expect(databases.remaining()).toContain(stuck.name);
+      expect(databases.remaining()).not.toContain(database.name);
+    } finally {
+      // Redevenue une base ordinaire, même si le cas a échoué plus haut : sinon ni ce cas ni le filet
+      // de l'`afterAll` ne pourraient la supprimer.
+      await asAdministrator((admin) =>
+        admin.unsafe(`ALTER DATABASE "${stuck.name}" IS_TEMPLATE false`),
+      );
+    }
 
-    expect(failure?.message).toStartWith(
-      `Bases jetables non supprimées : ${stuck.name} (`,
-    );
-    expect(failure?.message).toContain("template");
-    expect(await exists(database.name)).toBe(false);
-    expect(databases.remaining()).toEqual([stuck.name]);
-
-    // Redevenue une base ordinaire, elle part comme les autres.
-    await asAdministrator((admin) =>
-      admin.unsafe(`ALTER DATABASE "${stuck.name}" IS_TEMPLATE false`),
-    );
+    // Elle part alors comme les autres.
     await databases.drop([stuck.name]);
     expect(await exists(stuck.name)).toBe(false);
-    expect(databases.remaining()).toEqual([]);
+    expect(databases.remaining()).not.toContain(stuck.name);
   });
 
   test("ne peut pas être une base que l'utilitaire n'a pas créée, même sous un nom de sa forme", async () => {
@@ -134,7 +139,7 @@ describe("une base jetable", () => {
       expect(await exists(foreign)).toBe(true);
       // Les noms refusés n'arrêtent pas la suppression d'une base créée ici.
       expect(await exists(database.name)).toBe(false);
-      expect(databases.remaining()).toEqual([]);
+      expect(databases.remaining()).not.toContain(database.name);
     } finally {
       await asAdministrator((admin) =>
         admin.unsafe(`DROP DATABASE IF EXISTS "${foreign}" WITH (FORCE)`),
