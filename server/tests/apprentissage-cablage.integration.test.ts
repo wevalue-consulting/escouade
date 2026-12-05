@@ -539,7 +539,7 @@ function pluginRoutesPour(id: string) {
     undefined,
     undefined,
     undefined,
-    menuDesCompetencesApprises(database, cabler().magasin),
+    menuDesCompetencesApprises(database, cabler().livrables),
   );
 }
 
@@ -622,7 +622,10 @@ describe("le menu `/` : les compétences apprises de la personne qui lit", () =>
    * (`/api/route`, `skillSlugs`). Une compétence apprise choisie dans le menu `/` de l'accueil doit y
    * trouver les collègues qui la reçoivent : ceux du menu, pour la personne qui écrit.
    */
-  function routagePour(annuaire: string[]) {
+  function routagePour(
+    annuaire: string[],
+    reglages: ApprentissageConfig = config,
+  ) {
     const profil = (id: string) =>
       ({
         id,
@@ -655,7 +658,7 @@ describe("le menu `/` : les compétences apprises de la personne qui lit", () =>
       skillsFor: commandesPourLeRoutage(
         async (agentId) =>
           (await pluginStore.listForAgent(agentId)).skills.map((s) => s.slug),
-        menuDesCompetencesApprises(database, cabler().magasin),
+        menuDesCompetencesApprises(database, cabler(reglages).livrables),
       ),
     });
     const router = (qui: string) =>
@@ -682,6 +685,38 @@ describe("le menu `/` : les compétences apprises de la personne qui lit", () =>
   test("l'accueil, avec le seul collègue IA externe : personne pour la compétence apprise", async () => {
     const { router } = routagePour([externe]);
     expect(await router(P)).toEqual({ kind: "none" });
+  });
+
+  test("P coupe son interrupteur : sa compétence ne sert plus, ni au menu ni à l'accueil ; rallumé, elle revient", async () => {
+    await activer(false);
+    try {
+      expect(await cabler().livrables(P)).toEqual([]);
+      const texte = await (
+        await pluginRoutesPour(P).request(`/for/${integre}`)
+      ).text();
+      expect(texte).not.toContain(commande);
+      expect(await routagePour([integre]).router(P)).toEqual({ kind: "none" });
+    } finally {
+      await activer(true);
+    }
+    // Elle est restée dans sa liste : rallumé, elle resert.
+    expect((await cabler().livrables(P)).map((c) => c.slug)).toContain(
+      commande,
+    );
+  });
+
+  test("l'instance coupée (`APPRENTISSAGE=coupe`) : plus aucune compétence apprise ne sert", async () => {
+    const coupee = { ...config, actif: false };
+    expect(await cabler(coupee).livrables(P)).toEqual([]);
+    expect(
+      await menuDesCompetencesApprises(database, cabler(coupee).livrables)(
+        P,
+        integre,
+      ),
+    ).toEqual([]);
+    expect(await routagePour([integre], coupee).router(P)).toEqual({
+      kind: "none",
+    });
   });
 });
 

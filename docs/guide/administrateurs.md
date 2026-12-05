@@ -676,7 +676,7 @@ Variables, toutes facultatives :
 
 | Variable | Défaut | Effet |
 |---|---|---|
-| `APPRENTISSAGE` | `actif` | `coupe` arrête toute analyse et retire la section des pages des personnes. Les compétences déjà acceptées restent servies. |
+| `APPRENTISSAGE` | `actif` | `coupe` arrête toute analyse, retire la section des pages des personnes, et leurs compétences apprises ne servent plus (elles restent en base). |
 | `APPRENTISSAGE_INACTIVITE_MINUTES` | 240 | Une conversation est terminée après ce délai sans message. |
 | `APPRENTISSAGE_ANALYSES_PAR_PERSONNE` | 5 | Analyses par personne et par jour, heure de Paris. `0` arrête tout. |
 | `APPRENTISSAGE_ANALYSES_PAR_INSTANCE` | 50 | Analyses par jour pour toute l'instance. |
@@ -709,8 +709,6 @@ forfait (Claude ou ChatGPT) comme modèle de l'instance, rien n'est analysé.
   fournisseur a pu facturer, est noté et n'est jamais retenté. Un serveur arrêté pendant un appel
   laisse l'analyse reprise par un autre balayage : cet appel-là peut être payé deux fois, dans la
   même limite de trois.
-- Une personne qui coupe son interrupteur garde les compétences qu'elle a déjà acceptées : elle les
-  supprime dans **Capacités > Compétences**.
 
 **Valider un partage.** **Administration > Compétences**, section **Demandes de partage**. Vous voyez
 le texte figé de la demande, les passages relevés par la relecture, qui la fait et quand, mais jamais

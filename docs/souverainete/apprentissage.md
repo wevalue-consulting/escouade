@@ -5,7 +5,7 @@
 
 État : **conception approuvée** par le pilote le 2026-12-04 (section 15). Serveur, migration, pages et
 guide livrés par la PR #44 (issue #39), sans câblage. **Câblé dans #61**, après le lot B (section 15,
-point 6). Trois choix du câblage attendent la validation du pilote (section 16).
+point 6). Quatre choix du câblage attendent la validation du pilote (section 16).
 
 Décision de Félix (2026-12-04) : réécrire l'apprentissage pour la v1, **par personne, partage
 validé**. À partir des conversations terminées d'une personne, le modèle par défaut de l'instance lui
@@ -543,8 +543,9 @@ injecté par `fetchImpl`.
 | | Un forfait : aucune analyse ; la file est purgée | Forfait ignoré ; purge retirée |
 | | Bail perdu : pas de second appel ; délai dépassé : noté, jamais retenté ; échec final noté même si la conversation a été reprise | Bail non renouvelé ; délai retenté ; échec relu par `charger` |
 | | L'accueil route une compétence apprise choisie avec `/` vers les collègues IA intégrés, pour sa personne seulement | Routage sans les compétences apprises ; lues pour le propriétaire du collègue IA |
+| | Interrupteur de la personne coupé, ou `APPRENTISSAGE=coupe` : plus aucune compétence apprise au menu ni au routage ; rallumé, elles reviennent | Chaque interrupteur non relu à la livraison |
 
-Les mutants sont rejoués par `server/scripts/mutants-apprentissage.ts` (53 à la fusion de #44, 85
+Les mutants sont rejoués par `server/scripts/mutants-apprentissage.ts` (53 à la fusion de #44, 87
 après #61).
 - Le script vérifie d'abord que chaque ancre apparaît une seule fois : `--ancres` s'arrête là, sans
   base.
@@ -623,17 +624,19 @@ Précisions : les plafonds par personne et par instance se règlent par variable
 
 ## 16. Câblage (#61) : choix proposés, en attente de validation
 
-Ces trois choix ne sont pas des décisions du pilote : la PR du câblage les propose, chacun réversible.
+Ces quatre choix ne sont pas des décisions du pilote : la PR du câblage les propose, chacun réversible.
 
 1. **Livraison aux seuls collègues IA que l'instance fait tourner (`built_in`)**, comme les consignes
    permanentes. Chez un collègue IA à une adresse externe, les consignes partiraient vers une adresse
    autre que le modèle configuré. Pour revenir dessus : retirer le contrôle de `agent.type` dans
    `buildAgents` (`copilot.ts`) et dans `menuDesCompetencesApprises` (`apprentissage/livraison.ts`).
-2. **L'interrupteur de la personne coupe la lecture et l'analyse**, comme le dit la section 10. Les
-   compétences déjà acceptées restent livrées, jusqu'à leur suppression. De même, `APPRENTISSAGE=coupe`
-   arrête toute analyse et masque les sections, mais ne retire pas les compétences déjà acceptées.
-   Pour que l'un ou l'autre coupe aussi la livraison : lire le réglage et la configuration dans
-   `competencesApprisesDe` (`apprentissage/store.ts`).
+2. **L'interrupteur de la personne coupe tout**, comme le demande #61 : la relecture, l'analyse et
+   la livraison. Coupé, ses compétences apprises ne servent plus, ni dans ses runs, ni dans son menu
+   `/`, ni au routage de l'accueil ; elles restent dans sa liste et resservent quand elle le
+   rallume. `APPRENTISSAGE=coupe` fait de même pour toute l'instance, comme le dit la section 10. Le
+   seul passage : `competencesLivrables` (`apprentissage/livraison.ts`). La question au pilote est
+   l'inverse : faut-il laisser servir les compétences déjà acceptées quand l'interrupteur est coupé ?
+   Il suffirait de retirer ce contrôle.
 3. **Les analyses restent hors du budget de jetons de #69.** `consommation_jetons` attend un collègue
    IA, et chaque ligne y compte comme une exécution. Elles gardent leurs plafonds et leur compteur
    (`apprentissage_analyses`). Les y faire entrer demande une colonne `agent_id` facultative et une

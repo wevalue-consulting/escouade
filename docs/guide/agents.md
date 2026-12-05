@@ -230,8 +230,9 @@ un collègue IA devient une consigne que vous rappelez avec `/`.
 
 - **Activer.** **Capacités > Compétences**, section **Apprentissage automatique**, ligne **Me
   proposer des compétences**. Seules les conversations terminées après l'activation sont relues. Une
-  conversation avec d'autres personnes ne l'est jamais. Désactiver arrête tout de suite la relecture ;
-  les compétences déjà acceptées restent les vôtres, jusqu'à ce que vous les supprimiez.
+  conversation avec d'autres personnes ne l'est jamais. Désactiver arrête tout de suite : plus rien
+  n'est relu, et vos compétences apprises ne sont plus proposées ni suivies. Elles restent dans votre
+  liste, et reviennent si vous réactivez.
 - **Ce qui est relu.** Ce que vous avez écrit et les réponses écrites du collègue IA, pas les
   pièces jointes ni les résultats d'outils. La conversation part au modèle d'Escouade, et nulle part
   ailleurs. Une conversation est terminée après quatre heures sans message.

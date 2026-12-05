@@ -826,8 +826,12 @@ const MUTANTS: Mutant[] = [
     edits: [
       {
         file: LIVRAISON,
-        from: "({ slug, title, summary }) => ({ slug, title, summary }),",
-        to: "(competence) => competence,",
+        from: `.map(({ slug, title, summary }) => ({
+      slug,
+      title,
+      summary,
+    }));`,
+        to: ".map((competence) => competence);",
       },
     ],
   },
@@ -838,6 +842,26 @@ const MUTANTS: Mutant[] = [
         file: MENU_APP,
         from: "...(data?.apprises ?? []).filter((skill) => !taken.has(skill.slug)),",
         to: "...(data?.apprises ?? []),",
+      },
+    ],
+  },
+  {
+    name: "4. Interrupteur de la personne : coupé, ses compétences apprises servent encore",
+    edits: [
+      {
+        file: LIVRAISON,
+        from: "    if (!(await magasin.reglage(personneId)).actif) return [];\n",
+        to: "",
+      },
+    ],
+  },
+  {
+    name: "4. APPRENTISSAGE=coupe : les compétences apprises servent encore",
+    edits: [
+      {
+        file: LIVRAISON,
+        from: "    if (!config.actif) return [];\n",
+        to: "",
       },
     ],
   },
@@ -859,8 +883,8 @@ const MUTANTS: Mutant[] = [
     edits: [
       {
         file: LIVRAISON,
-        from: "? (await menu(personneId, agentId)).map((competence) => competence.slug)",
-        to: "? []",
+        from: "? (await menu(personneId, agentId).catch(() => [])).map(",
+        to: "? ([] as CompetenceDuMenu[]).map(",
       },
     ],
   },

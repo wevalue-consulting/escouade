@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import type { AuditInitiator } from "../audit";
 import type { Database } from "../db/client";
 import { agents } from "../db/schema/core";
+import type { ApprentissageConfig } from "./config";
 import type { ApprentissageStore, CompetenceApprise } from "./store";
 
 /**
@@ -47,6 +48,26 @@ export function estUnRunDeLaPersonne(contexte?: {
   return !initiator || initiator.kind === "person";
 }
 
+/**
+ * Les compétences apprises qu'une personne reçoit, dans ses runs comme dans son menu `/` (et donc au
+ * routage de l'accueil) : aucune quand l'apprentissage est coupé pour l'instance
+ * (`APPRENTISSAGE=coupe`) ou par son interrupteur. L'interrupteur coupe tout : la relecture, l'analyse
+ * et la livraison. Ses compétences restent dans sa liste, et resservent quand elle le rallume.
+ *
+ * LE SEUL CHEMIN vers `competencesApprisesDe` hors des tests du magasin : `index.ts` le donne au
+ * résolveur des collègues IA et au menu.
+ */
+export function competencesLivrables(
+  magasin: Pick<ApprentissageStore, "competencesApprisesDe" | "reglage">,
+  config: Pick<ApprentissageConfig, "actif">,
+) {
+  return async (personneId: string): Promise<CompetenceApprise[]> => {
+    if (!config.actif) return [];
+    if (!(await magasin.reglage(personneId)).actif) return [];
+    return await magasin.competencesApprisesDe(personneId);
+  };
+}
+
 /** Ce que le menu `/` montre d'une compétence apprise : sa commande, son nom et son résumé. */
 export type CompetenceDuMenu = Pick<
   CompetenceApprise,
@@ -63,7 +84,8 @@ export type CompetenceDuMenu = Pick<
  */
 export function menuDesCompetencesApprises(
   database: Database,
-  magasin: Pick<ApprentissageStore, "competencesApprisesDe">,
+  /** {@link competencesLivrables} : rien quand l'apprentissage est coupé. */
+  livrables: (personneId: string) => Promise<CompetenceApprise[]>,
 ) {
   return async (
     personneId: string,
@@ -75,9 +97,11 @@ export function menuDesCompetencesApprises(
       .where(eq(agents.id, agentId))
       .limit(1);
     if (collegue?.type !== "built_in") return [];
-    return (await magasin.competencesApprisesDe(personneId)).map(
-      ({ slug, title, summary }) => ({ slug, title, summary }),
-    );
+    return (await livrables(personneId)).map(({ slug, title, summary }) => ({
+      slug,
+      title,
+      summary,
+    }));
   };
 }
 
@@ -97,8 +121,11 @@ export function commandesPourLeRoutage(
 ) {
   return async (agentId: string, personneId: string): Promise<string[]> => [
     ...(await tenues(agentId)),
+    // Une lecture qui échoue coûte les compétences apprises, jamais le routage.
     ...(menu
-      ? (await menu(personneId, agentId)).map((competence) => competence.slug)
+      ? (await menu(personneId, agentId).catch(() => [])).map(
+          (competence) => competence.slug,
+        )
       : []),
   ];
 }

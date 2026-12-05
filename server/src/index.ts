@@ -2196,7 +2196,7 @@ const actorAgentResolver = createActorAgentResolver({
   recordToolLimitRefusalForActor: toolLimitRecorder(bootAuditStore),
   // Escouade : les compétences apprises, dans les runs de leur personne seulement (#61).
   loadPersonalSkillsForActor: (actorId) => () =>
-    apprentissage.magasin.competencesApprisesDe(actorId),
+    apprentissage.livrables(actorId),
 });
 
 const copilotRuntime = mountCopilotRuntime(
@@ -3012,7 +3012,7 @@ const app = createApp(
     apprentissage: {
       magasin: apprentissage.magasin,
       config: apprentissage.config,
-      menu: menuDesCompetencesApprises(database, apprentissage.magasin),
+      menu: menuDesCompetencesApprises(database, apprentissage.livrables),
     },
     shared: { modes: accountModes, use: sharedUseStore },
     ...(signInService ? { passwords: signInService } : {}),

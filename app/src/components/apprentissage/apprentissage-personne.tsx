@@ -118,8 +118,8 @@ function InterrupteurApprentissage({ actif }: { actif: boolean }) {
                     "On. Only private conversations you finish from now on are read, by OpenBot's own model.",
                   )
                 : t(
-                    "Désactivé. Aucune de vos conversations n'est relue.",
-                    "Off. None of your conversations are read.",
+                    "Désactivé. Aucune de vos conversations n'est relue, et vos compétences apprises ne servent plus.",
+                    "Off. None of your conversations are read, and your learned skills are not used.",
                   )}
             </ItemDescription>
           </ItemContent>

@@ -181,7 +181,9 @@ test("activer envoie le réglage de la personne, et rien d'autre", async () => {
   const page = rendre(ApprentissagePersonne);
   const interrupteur = await page.findByRole("switch");
   expect(
-    page.getByText("Désactivé. Aucune de vos conversations n'est relue."),
+    page.getByText(
+      "Désactivé. Aucune de vos conversations n'est relue, et vos compétences apprises ne servent plus.",
+    ),
   ).toBeDefined();
   // Coupé et sans proposition : pas de section Propositions.
   expect(page.queryByText("Propositions")).toBeNull();

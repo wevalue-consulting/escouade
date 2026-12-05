@@ -10,6 +10,7 @@ import {
   oublierAnalysesFinies,
 } from "./analyse";
 import { type ApprentissageConfig, lireConfig } from "./config";
+import { competencesLivrables } from "./livraison";
 import { creerModele, type FournisseurModele } from "./modele";
 import { creerMagasin } from "./store";
 
@@ -121,7 +122,10 @@ export function cablerApprentissage(options: {
     return rapport;
   }
 
-  return { config, magasin, modele, queue, passe };
+  /** Les compétences apprises qu'une personne reçoit, interrupteurs relus (`livraison.ts`). */
+  const livrables = competencesLivrables(magasin, config);
+
+  return { config, magasin, modele, queue, passe, livrables };
 }
 
 export type Apprentissage = ReturnType<typeof cablerApprentissage>;
