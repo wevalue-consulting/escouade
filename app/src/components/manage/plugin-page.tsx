@@ -242,7 +242,7 @@ function ConnectionStateUnreadable() {
         <ItemTitle>{t("Votre compte", "Your account")}</ItemTitle>
         <ItemDescription role="alert">
           {t(
-            `Impossible de savoir si vous avez connecté un compte ici. Rechargez la page, ou consultez les journaux de ${paths.deploymentName} si le problème persiste.`,
+            `Impossible de savoir si vous avez connecté un compte ici. Rechargez la page, ou consultez les journaux ${paths.deDeploymentName} si le problème persiste.`,
             `Couldn't load whether you've connected an account here. Reload the page, or check ${paths.deploymentName}'s logs if it keeps happening.`,
           )}
         </ItemDescription>
@@ -973,7 +973,7 @@ export function PluginPage({
                           `What ${PRODUCT} sends to ${title}. Your Bots all use it.`,
                         )
                       : t(
-                          `Ce que ${paths.deploymentName} envoie à l'éditeur. Un seul identifiant pour tout le monde.`,
+                          `Ce ${paths.queDeploymentName} envoie à l'éditeur. Un seul identifiant pour tout le monde.`,
                           `What ${paths.deploymentName} sends to the vendor. One credential for everybody.`,
                         )
           }
@@ -1727,7 +1727,7 @@ export function PluginPage({
             <DialogDescription>
               {dialog === "client"
                 ? t(
-                    `Depuis la console de l'éditeur. Le secret est enregistré dans le coffre de ${paths.deploymentName} et n'est plus jamais affiché.`,
+                    `Depuis la console de l'éditeur. Le secret est enregistré dans le coffre ${paths.deDeploymentName} et n'est plus jamais affiché.`,
                     `From the vendor's console. The secret is saved in ${paths.deploymentName}'s vault and never shown again.`,
                   )
                 : dialog === "instance"
@@ -1736,7 +1736,7 @@ export function PluginPage({
                       "Your own hostname with this vendor. It is checked against the vendor's pattern before it is saved.",
                     )
                   : t(
-                      `Enregistré dans le coffre de ${paths.deploymentName} et plus jamais affiché.`,
+                      `Enregistré dans le coffre ${paths.deDeploymentName} et plus jamais affiché.`,
                       `Saved in ${paths.deploymentName}'s vault and never shown again.`,
                     )}
             </DialogDescription>

@@ -1,6 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client, tryClient } from "@/lib/client";
-import { appConfig } from "@/lib/generated/application-config";
 import { locale, t } from "@/lib/i18n";
 import { PRODUCT } from "@/lib/product-name";
 
@@ -144,22 +143,20 @@ export async function callComponentFunction(
     if (payload && typeof payload === "object") {
       return payload as { allowed: boolean; data?: unknown; reason?: string };
     }
-    // Escouade (#115) : le produit du paquet, comme `new-bot-sheet.tsx`, et non un nom écrit ici.
-    const product = appConfig.brand.productName;
+    // Escouade (#115, #121) : le produit du paquet (`PRODUCT`), et non un nom écrit ici.
     return {
       allowed: false,
       reason: t(
-        `Ces données n'ont pas pu être demandées à ${product}.`,
-        `${product} couldn't be asked for that data.`,
+        `Ces données n'ont pas pu être demandées à ${PRODUCT}.`,
+        `${PRODUCT} couldn't be asked for that data.`,
       ),
     };
   } catch {
-    const product = appConfig.brand.productName;
     return {
       allowed: false,
       reason: t(
-        `${product} ne répond pas : ces données n'ont pas pu être lues.`,
-        `${product} couldn't be reached to read that data.`,
+        `${PRODUCT} ne répond pas : ces données n'ont pas pu être lues.`,
+        `${PRODUCT} couldn't be reached to read that data.`,
       ),
     };
   }

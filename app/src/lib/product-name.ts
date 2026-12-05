@@ -16,10 +16,12 @@ import { appConfig } from "@/lib/generated/application-config";
 export const PRODUCT = appConfig.brand.productName;
 
 /**
- * Une voyelle, accentuée ou non, devant laquelle « de » et « que » s'élident. Pas le « h » : muet
- * ou aspiré, on ne le sait pas d'un nom propre, et « de » devant un « h » reste lisible.
+ * Une voyelle, accentuée ou non, devant laquelle « de » et « que » s'élident. Un « y » élide devant
+ * une consonne (« d'Yves »), pas devant une voyelle, où il se prononce comme une consonne (« de
+ * Yahoo »). Pas le « h » : muet ou aspiré, on ne le sait pas d'un nom propre, et « de » devant un
+ * « h » reste lisible.
  */
-const ELIDING = /^[aeiouyàâäéèêëîïôöùûüÿæœ]/iu;
+const ELIDING = /^(?:[aeiouàâäéèêëîïôöùûüæœ]|y[^aeiouyàâäéèêëîïôöùûüæœ])/iu;
 
 /** « de » devant `name`, élidé devant une voyelle : « d'Escouade », « de Brigade ». */
 export function deProduit(name: string = PRODUCT): string {

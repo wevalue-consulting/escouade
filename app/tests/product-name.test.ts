@@ -5,8 +5,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Glob } from "bun";
 import { productSubtitle, shownSubtitle } from "@/lib/agents/subtitle";
-import { appConfig } from "@/lib/generated/application-config";
 import { setLocale } from "@/lib/i18n";
+import { managePaths } from "@/lib/manage-paths";
 import { deProduit, PRODUCT, queProduit } from "@/lib/product-name";
 
 /*
@@ -17,16 +17,13 @@ import { deProduit, PRODUCT, queProduit } from "@/lib/product-name";
 
 afterEach(() => setLocale("en"));
 
-test("le nom cité est celui du paquet", () => {
-  expect(PRODUCT).toBe(appConfig.brand.productName);
-});
-
 describe("« de » et « que » devant le nom du produit", () => {
   test("s'élident devant une voyelle, accentuée ou non", () => {
     expect(deProduit("Escouade")).toBe("d'Escouade");
     expect(queProduit("Escouade")).toBe("qu'Escouade");
     expect(deProduit("Équipage")).toBe("d'Équipage");
     expect(queProduit("Ulysse")).toBe("qu'Ulysse");
+    expect(deProduit("Yvelines")).toBe("d'Yvelines");
   });
 
   test("restent entiers devant une consonne, et devant un « h »", () => {
@@ -34,11 +31,25 @@ describe("« de » et « que » devant le nom du produit", () => {
     expect(queProduit("Brigade")).toBe("que Brigade");
     expect(deProduit("Hermès")).toBe("de Hermès");
     expect(queProduit("Hermès")).toBe("que Hermès");
+    // Un « y » devant une voyelle se prononce comme une consonne.
+    expect(deProduit("Yahoo")).toBe("de Yahoo");
+    expect(queProduit("Yoda")).toBe("que Yoda");
   });
 
   test("portent par défaut sur le nom du paquet", () => {
     expect(deProduit()).toBe(deProduit(PRODUCT));
     expect(queProduit()).toBe(queProduit(PRODUCT));
+  });
+
+  /*
+   * Les pages des applications nomment le produit dans l'édition personnelle, et « ce déploiement »
+   * dans celle d'équipe : « les journaux d'Escouade », « les journaux de ce déploiement ».
+   */
+  test("suivent le nom des pages des applications, dans chaque édition", () => {
+    expect(managePaths("personal").deDeploymentName).toBe(deProduit(PRODUCT));
+    expect(managePaths("personal").queDeploymentName).toBe(queProduit(PRODUCT));
+    expect(managePaths("team").deDeploymentName).toBe("de ce déploiement");
+    expect(managePaths("team").queDeploymentName).toBe("que ce déploiement");
   });
 });
 
@@ -82,7 +93,10 @@ const NAMED_IN_SOURCE: Record<string, [lines: number, reason: string]> = {
   "components/desktop/desktop-return.tsx": [4, "l'application de bureau"],
   "components/layout/update-banner.tsx": [1, "ses mises à jour"],
   "components/manage/computers-page.tsx": [8, "l'application de bureau"],
-  "components/settings/ai-connection.tsx": [3, "sa fenêtre de configuration"],
+  "components/settings/ai-connection.tsx": [
+    5,
+    "sa section « Modèle d'IA » et sa fenêtre de configuration",
+  ],
   "components/settings/browsers/connected-browsers.tsx": [1, "OpenBot Desktop"],
   "components/settings/usage-data.tsx": [6, "ses données d'utilisation"],
   "lib/desktop/mutations.ts": [2, "ses services"],
@@ -111,23 +125,27 @@ const NAMED_IN_SOURCE: Record<string, [lines: number, reason: string]> = {
 };
 
 const SOURCE = new URL("../src/", import.meta.url);
+
+function sourceFiles(): [path: string, text: string][] {
+  return [...new Glob("**/*.{ts,tsx}").scanSync(fileURLToPath(SOURCE))]
+    .map((file) => file.replaceAll("\\", "/"))
+    .filter(
+      (path) => !path.startsWith("lib/generated/") && !path.endsWith(".gen.ts"),
+    )
+    .map((path) => [path, readFileSync(new URL(path, SOURCE), "utf8")]);
+}
+
 const MENTION = /\b(?:OpenBot|Escouade)\b/;
 const COMMENT = /^(?:\/\/|\*|\/\*|\{\/\*)/;
 const IMPORT = /^import\b|^\} from /;
 
 test("aucun texte de l'interface ne cite un nom de produit en dur, hors les exceptions écrites", () => {
   const found: Record<string, number> = {};
-  for (const file of new Glob("**/*.{ts,tsx}").scanSync(
-    fileURLToPath(SOURCE),
-  )) {
-    const path = file.replaceAll("\\", "/");
-    if (path.startsWith("lib/generated/") || path.endsWith(".gen.ts")) continue;
-    const lines = readFileSync(new URL(path, SOURCE), "utf8")
-      .split("\n")
-      .filter((line) => {
-        const code = line.trim();
-        return !COMMENT.test(code) && !IMPORT.test(code) && MENTION.test(line);
-      });
+  for (const [path, text] of sourceFiles()) {
+    const lines = text.split("\n").filter((line) => {
+      const code = line.trim();
+      return !COMMENT.test(code) && !IMPORT.test(code) && MENTION.test(line);
+    });
     if (lines.length > 0) found[path] = lines.length;
   }
   expect(found).toEqual(
@@ -135,4 +153,23 @@ test("aucun texte de l'interface ne cite un nom de produit en dur, hors les exce
       Object.entries(NAMED_IN_SOURCE).map(([path, [lines]]) => [path, lines]),
     ),
   );
+}, 30_000);
+
+/*
+ * « de » ou « que » écrit en entier devant un nom de produit interpolé : « les journaux de
+ * Escouade ». Le texte français passe par `deProduit()`, `queProduit()` ou leurs pendants de
+ * `managePaths`.
+ */
+const UNELIDED =
+  /\b(?:de|que) \$\{[^}]*\b(?:PRODUCT|deploymentName|productName)\b[^}]*\}/i;
+
+test("le français n'écrit pas « de » ni « que » en entier devant le nom du produit", () => {
+  const found = sourceFiles().flatMap(([path, text]) =>
+    text
+      .split("\n")
+      .flatMap((line, index) =>
+        UNELIDED.test(line) ? [`${path}:${index + 1}`] : [],
+      ),
+  );
+  expect(found).toEqual([]);
 }, 30_000);

@@ -216,8 +216,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   Recorder et l'offre d'hébergement de l'amont. Au démarrage, le sous-titre écrit par le logiciel
   (« Powered by … », « Fonctionne avec … ») suit aussi un `product_name` renommé plus tard : chaque
   nom sous lequel le déploiement démarre est noté dans `enterprise_settings` (clé `product_names`),
-  sans migration. Chaque sous-titre garde sa langue en base ; l'interface affiche celui d'un collègue
-  IA qui tourne ici dans la langue de la personne.
+  sans migration. Chaque sous-titre garde sa langue en base ; l'interface affiche « Powered by … » et
+  « Fonctionne avec … » dans la langue de la personne.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

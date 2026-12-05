@@ -166,7 +166,7 @@ function DescribeTeamRulesPage() {
                 }
                 heading={t("Ce que font ces règles", "What these rules do")}
                 passed={t(
-                  `Vérifiées. Chaque règle correspond à des outils et des collègues IA qui existent dans ${PRODUCT}.`,
+                  "Vérifiées. Chaque règle correspond à des outils et des collègues IA de ce déploiement.",
                   "Checks. Every rule matches tools and Bots this deployment has.",
                 )}
                 warning={written.warning}

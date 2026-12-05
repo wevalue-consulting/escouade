@@ -163,7 +163,7 @@ function DescribePermissionsPage() {
                   "What these changes do",
                 )}
                 passed={t(
-                  `Vérifiés. Chaque changement nomme une permission, un rôle ou un groupe qui existe dans ${PRODUCT}.`,
+                  "Vérifiés. Chaque changement nomme une permission, un rôle ou un groupe de ce déploiement.",
                   "Checks. Every change names a permission, role or group this deployment has.",
                 )}
                 warning={written.warning}
