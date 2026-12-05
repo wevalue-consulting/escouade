@@ -1,0 +1,738 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Mutants de la consultation (#82) : un chef d'équipe consulte un collègue de son équipe, en lecture
+ * seule. Chaque garantie de la spec 01 (« Ce qu'on ajoute », 1 à 3) est cassée à son tour, et une
+ * suite doit le voir.
+ *
+ *   TEST_DATABASE_URL=... bun server/scripts/mutants-consultation.ts         # depuis la racine
+ *   TEST_DATABASE_URL=... bun server/scripts/mutants-consultation.ts 3 12    # seulement ces numéros
+ *
+ * Chaque mutant modifie une ligne de la règle, lance les suites qui doivent la tenir, puis remet le
+ * fichier octet pour octet. Un mutant est tué quand au moins un test de ces suites échoue : une
+ * erreur d'import ou un plantage ne compte pas, ce n'est pas une suite qui voit la différence. Le
+ * script sort en erreur si une suite échoue sans mutant, si un texte à muter n'apparaît pas une fois
+ * exactement, si un fichier n'est pas rendu tel quel, ou si un mutant survit. Sans
+ * `TEST_DATABASE_URL`, les mutants que seule la suite d'intégration voit sont annoncés non mesurés,
+ * et le script sort en erreur.
+ *
+ * NE SONT PAS MUTÉS, et pourquoi :
+ *  - le câblage de `server/src/index.ts` (portée, équipes, échéance passée au sous-agent) : aucun
+ *    test ne démarre le serveur entier. La suite d'intégration en est le miroir, et le typage le
+ *    tient ;
+ *  - `turnTimeoutMs: delai.ms` dans `subagent.ts` : le minuteur compté depuis le lancement l'arrête
+ *    toujours avant, ce filet ne se voit donc pas ;
+ *  - les textes de chaque refus un par un : `equipe.test.ts` les relit dans la spec, et un mutant
+ *    par texte n'apprendrait rien de plus que les deux qui sont ici.
+ *
+ * Sur le modèle de `mutants-menage-v1.ts`.
+ */
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const ROOT = join(import.meta.dir, "..", "..");
+
+const EQUIPE_TESTS = "server/tests/equipe.test.ts";
+const CONSULTATION_TESTS = "server/tests/consultation.test.ts";
+const PROMPT_TESTS = "server/tests/team-lead-prompt.test.ts";
+const INTEGRATION = "server/tests/consultation.integration.test.ts";
+const GRIST_INTEGRATION = "server/tests/consultation-grist.integration.test.ts";
+const SHARED_SUBAGENT = "shared/subagent.test.ts";
+const SHARED_CONSULTATION = "shared/consultation.test.ts";
+const CARTE = "app/tests/subtask-step.test.tsx";
+const REGISTRE = "app/tests/audit-consultation.test.tsx";
+
+/** Les suites qui ne tournent qu'avec une base de test. */
+const NEEDS_DATABASE = new Set([INTEGRATION, GRIST_INTEGRATION]);
+
+const EQUIPE = "server/src/agents/equipe.ts";
+const CONSULTATION = "server/src/agents/consultation.ts";
+const SUBAGENT = "server/src/agents/subagent.ts";
+const RESTRICTION = "server/src/proactive/restriction.ts";
+const CALLS = "server/src/plugins/plugin-store/calls.ts";
+const COPILOT = "server/src/copilot.ts";
+const RUN_TURN = "toolkit/src/run-turn.ts";
+const RESOLVER = "server/src/agents/agent-resolver.ts";
+const RUN_MODE = "server/src/agents/run-mode.ts";
+const CALLBACK = "server/src/agents/callback-token.ts";
+const SHARED_USE = "server/src/plugins/shared-use.ts";
+const RESULTAT = "shared/subagent.ts";
+const PERSONNE = "shared/consultation.ts";
+const ACTIVITE = "app/src/components/channels/tool-activity.tsx";
+const ETAPE = "app/src/components/channels/subtask-step.tsx";
+const AFFICHAGE = "app/src/lib/plugins/tool-result.ts";
+const CELLULES = "app/src/components/audit/audit-cells.tsx";
+
+type Mutant = {
+  /** Ce que le mutant casse, dit comme une règle enfreinte. */
+  name: string;
+  group:
+    | "équipe"
+    | "lecture seule"
+    | "lancement"
+    | "délai"
+    | "retour"
+    | "carte";
+  file: string;
+  from: string;
+  to: string;
+  /** Les suites dont au moins un test doit échouer. */
+  suites: string[];
+};
+
+const MUTANTS: Mutant[] = [
+  // L'équipe : le marqueur, les droits, la visibilité, la pause, relus et échouant fermé.
+  {
+    name: "un collègue distant porte le marqueur",
+    group: "équipe",
+    file: EQUIPE,
+    from: 'ligne?.type === "built_in" &&',
+    to: "true &&",
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "un marqueur qui n'est pas le booléen true compte",
+    group: "équipe",
+    file: EQUIPE,
+    from: "ligne.configuration.teamLead === true",
+    to: "Boolean(ligne.configuration.teamLead)",
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "un collègue sans marqueur a une équipe",
+    group: "équipe",
+    file: EQUIPE,
+    from: "      if (!estChef)\n",
+    to: "      if (false)\n",
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "un collègue sans droit bot est de l'équipe",
+    group: "équipe",
+    file: EQUIPE,
+    from: "permis.has(profile.id) &&",
+    to: "true &&",
+    suites: [EQUIPE_TESTS, INTEGRATION],
+  },
+  {
+    name: "le chef est de sa propre équipe",
+    group: "équipe",
+    file: EQUIPE,
+    from: "profile.id !== chefId &&",
+    to: "true &&",
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "un collègue que la personne a caché est de l'équipe",
+    group: "équipe",
+    file: EQUIPE,
+    from: "!profile.hidden &&",
+    to: "true &&",
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "un collègue supprimé est de l'équipe",
+    group: "équipe",
+    file: EQUIPE,
+    from: "profile.deletedAt === null,",
+    to: "true,",
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "un genre illisible passe pour intégré",
+    group: "équipe",
+    file: EQUIPE,
+    from: 'distant: genres.get(profile.id) !== "built_in",',
+    to: 'distant: genres.get(profile.id) === "remote_ag_ui",',
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "une pause illisible passe pour une absence de pause",
+    group: "équipe",
+    file: EQUIPE,
+    from: "enPause: await deps.enPause(actorId, profile.id).catch(() => true),",
+    to: "enPause: await deps.enPause(actorId, profile.id).catch(() => false),",
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "le verdict ne lit pas le marqueur",
+    group: "équipe",
+    file: EQUIPE,
+    from: "  if (!equipe.chef.marque)\n",
+    to: "  if (false)\n",
+    suites: [EQUIPE_TESTS, CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "un collègue distant est consulté",
+    group: "équipe",
+    file: EQUIPE,
+    from: "  if (membre.distant) return",
+    to: "  if (false) return",
+    suites: [EQUIPE_TESTS, CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "un collègue en pause est consulté",
+    group: "équipe",
+    file: EQUIPE,
+    from: "  if (membre.enPause) return",
+    to: "  if (false) return",
+    suites: [EQUIPE_TESTS, CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "l'identifiant nommé doit avoir la casse exacte",
+    group: "équipe",
+    file: EQUIPE,
+    from: "(candidat) => candidat.id.toLowerCase() === voulu,",
+    to: "(candidat) => candidat.id === voulu,",
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "les consignes du chef s'écartent de la spec",
+    group: "équipe",
+    file: EQUIPE,
+    from: '"1. Découpe-la en questions, une par collègue concerné.",',
+    to: '"1. Découpe-la en questions.",',
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "la liste de l'équipe ne donne pas l'identifiant à nommer",
+    group: "équipe",
+    file: EQUIPE,
+    from: `\`- \${membre.name} (\${membre.id})\${`,
+    to: `\`- \${membre.name}\${`,
+    suites: [EQUIPE_TESTS, PROMPT_TESTS, INTEGRATION],
+  },
+  {
+    name: "la section team_lead n'est pas dans le prompt",
+    group: "équipe",
+    file: COPILOT,
+    from: 'promptSection("team_lead", consignesDuChef(run.equipe))',
+    to: "[]",
+    suites: [PROMPT_TESTS, INTEGRATION],
+  },
+  {
+    name: "le tour du chef ne lit pas son équipe",
+    group: "équipe",
+    file: COPILOT,
+    from: "const equipe = await equipeDuChef(passing);",
+    to: "const equipe = null;",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "l'équipe du tour n'arrive pas jusqu'au prompt",
+    group: "équipe",
+    file: COPILOT,
+    from: "        ...(equipe ? { equipe } : {}),\n",
+    to: "",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "l'équipe lue à chaque tour lit tout le monde avant le marqueur",
+    group: "équipe",
+    file: SUBAGENT,
+    from: "!consultation ||\n            !(await consultation.equipes.marque(parent.botId))",
+    to: "!consultation",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "l'équipe lue à chaque tour compte les collègues en pause et distants",
+    group: "équipe",
+    file: SUBAGENT,
+    from: "return equipe.chef.marque ? consultables(equipe) : null;",
+    to: "return equipe.chef.marque ? equipe.membres : null;",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+
+  // La lecture seule : la liste blanche au chargement, à chaque exécution, et à la porte des appels.
+  {
+    name: "un spécialiste consulté garde tous ses outils",
+    group: "lecture seule",
+    file: RESTRICTION,
+    from: "  if (isConsultationInitiator(initiator)) {",
+    to: "  if (false) {",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "la liste blanche admet tout",
+    group: "lecture seule",
+    file: RESTRICTION,
+    from: "CONSULTATION_OWN_READS.has(tool.name) || allowed.has(tool.ref);",
+    to: "true;",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "un outil intégré de plus est admis",
+    group: "lecture seule",
+    file: CONSULTATION,
+    from: '  "show_app_access",\n]);',
+    to: '  "show_app_access",\n  "remember_personal_fact",\n]);',
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "la liste blanche n'est pas revérifiée à l'exécution",
+    group: "lecture seule",
+    file: RESTRICTION,
+    from: "if (!admitted(await reads(botId), tool))",
+    to: "if (false)",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "un spécialiste consulté reçoit la coordination",
+    group: "lecture seule",
+    file: RESTRICTION,
+    from: " && !isConsultationInitiator(initiator)",
+    to: "",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "la porte de chaque appel laisse passer une consultation",
+    group: "lecture seule",
+    file: CALLS,
+    from: "        isConsultationInitiator(input.initiator) &&\n",
+    to: "        false &&\n",
+    suites: [INTEGRATION, GRIST_INTEGRATION],
+  },
+  {
+    name: "la porte de chaque appel admet tout outil en consultation",
+    group: "lecture seule",
+    file: CALLS,
+    from: "luEnConsultation(entry, serverId, toolName, advertised[0])",
+    to: "true",
+    suites: [INTEGRATION, GRIST_INTEGRATION],
+  },
+  {
+    name: "la recherche sur le web s'ouvre à une consultation",
+    group: "lecture seule",
+    file: CONSULTATION,
+    from: "return Object.hasOwn(RESEARCH_TOOLS, serverId);",
+    to: "return false;",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "la porte oublie la recherche sur le web",
+    group: "lecture seule",
+    file: CONSULTATION,
+    from: "return !rechercheSurLeWeb(serverId) && reviewedRead(",
+    to: "return reviewedRead(",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "la portée oublie la recherche sur le web",
+    group: "lecture seule",
+    file: CONSULTATION,
+    from: "      if (rechercheSurLeWeb(server.id)) continue;\n",
+    to: "",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "la portée admet toute lecture, revue ou non",
+    group: "lecture seule",
+    file: CONSULTATION,
+    from: "if (tool.reviewedRead) reads.add(tool.ref);",
+    to: "reads.add(tool.ref);",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "un spécialiste consulté reçoit les outils d'ordinateur",
+    group: "lecture seule",
+    file: SUBAGENT,
+    from: "? { turnTimeoutMs: delai.ms, toolsForTurn: async () => [] }",
+    to: "? { turnTimeoutMs: delai.ms }",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "une consultation relue d'un autre processus redevient la personne",
+    group: "lecture seule",
+    file: CALLBACK,
+    from: '    kind !== "consultation" &&\n',
+    to: "",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "un compte partagé suit une consultation sans racine",
+    group: "lecture seule",
+    file: SHARED_USE,
+    from: '        !initiator.origin ||\n        initiator.origin.kind === "handoff" ||\n        initiator.origin.kind === "consultation"',
+    to: '        initiator.origin.kind === "handoff" ||\n        initiator.origin.kind === "consultation"',
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "une consultation ne tourne plus comme sa demande",
+    group: "lecture seule",
+    file: RUN_MODE,
+    from: '    case "consultation":\n',
+    to: "",
+    suites: [CONSULTATION_TESTS],
+  },
+
+  // Le lancement : plafond commun, place rendue, collègue nommé, initiateur, point de suivi.
+  {
+    name: "le plafond laisse passer un sixième lancement",
+    group: "lancement",
+    file: SUBAGENT,
+    from: "if (started >= perAnswer) return refuse(refus.plafond(perAnswer));",
+    to: "if (started > perAnswer) return refuse(refus.plafond(perAnswer));",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "un refus garde la place qu'il a prise",
+    group: "lancement",
+    file: SUBAGENT,
+    from: 'if (typeof decide !== "object") started -= 1;',
+    to: "",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "nommer le chef autrement écrit lance une consultation",
+    group: "lancement",
+    file: SUBAGENT,
+    from: "nomme && nomme.toLowerCase() !== parent.botId.toLowerCase()",
+    to: "nomme && nomme !== parent.botId",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "un point de suivi laisse consulter",
+    group: "lancement",
+    file: SUBAGENT,
+    from: "            ? refuse(refus.pointDeSuivi())\n",
+    to: "            ? {}\n",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "sans consultation câblée, nommer un collègue lance une copie du chef",
+    group: "lancement",
+    file: SUBAGENT,
+    from: "if (!consultation) return refuse(refus.pasChef(parent.botId));",
+    to: "if (!consultation) return {};",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "le verdict de l'équipe est ignoré",
+    group: "lancement",
+    file: SUBAGENT,
+    from: "if (!verdict.ok) return refuse(verdict.refus);",
+    to: "if (!verdict.ok) return {};",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "c'est une copie du chef qui est lancée",
+    group: "lancement",
+    file: SUBAGENT,
+    from: "agentId: collegue?.id ?? parent.botId,",
+    to: "agentId: parent.botId,",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "l'initiateur de la consultation ne nomme pas le tour du chef",
+    group: "lancement",
+    file: SUBAGENT,
+    from: "                    parent.runId ?? parent.threadId,\n",
+    to: "                    parent.threadId,\n",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+
+  // Le délai : 4 minutes depuis le lancement, raccourci par l'échéance du chef, refus sous 60 s.
+  {
+    name: "moins de 60 s avant l'échéance, la consultation part quand même",
+    group: "délai",
+    file: SUBAGENT,
+    from: "        if (!delai)\n          return refuse(refus.tempsInsuffisant(verdict.collegue.name));\n",
+    to: "",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "pile 60 s avant l'échéance, la consultation part",
+    group: "délai",
+    file: EQUIPE,
+    from: "if (reste <= 0) return null;",
+    to: "if (reste < 0) return null;",
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "l'échéance du chef ne raccourcit pas le délai",
+    group: "délai",
+    file: EQUIPE,
+    from: "  return reste < plein\n",
+    to: "  return false\n",
+    suites: [EQUIPE_TESTS, CONSULTATION_TESTS],
+  },
+  {
+    name: "le délai compte depuis la fin de la construction du collègue",
+    group: "délai",
+    file: SUBAGENT,
+    from: "setTimeout(() => minuterie.abort(), delai?.ms)",
+    to: "setTimeout(() => undefined, delai?.ms)",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "une consultation arrêtée par son minuteur passe pour une autre erreur",
+    group: "délai",
+    file: SUBAGENT,
+    from: "error instanceof TurnTimedOutError || minuterie?.signal.aborted",
+    to: "error instanceof TurnTimedOutError",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "un tour arrêté par son délai ne se reconnaît plus",
+    group: "délai",
+    file: RUN_TURN,
+    from: "      await stopped;\n      throw new TurnTimedOutError(",
+    to: "      await stopped;\n      throw new Error(",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "le collègue IA construit ne connaît pas son échéance",
+    group: "délai",
+    file: RUN_TURN,
+    from: "      ...(depth ? { depth } : {}),\n      echeance,\n",
+    to: "      ...(depth ? { depth } : {}),\n",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "le résolveur ne passe pas l'échéance à run_subagent",
+    group: "délai",
+    file: RESOLVER,
+    from: "            context?.echeance,\n",
+    to: "            undefined,\n",
+    suites: [CONSULTATION_TESTS],
+  },
+
+  // Ce qui revient au chef : l'enveloppe, les textes de la spec, le renvoi au bouton.
+  {
+    name: "la réponse du spécialiste arrive sans l'enveloppe",
+    group: "retour",
+    file: SUBAGENT,
+    from: "answer: enveloppe(replyText),",
+    to: "answer: replyText,",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "ce que le spécialiste a dit avant de s'arrêter arrive sans l'enveloppe",
+    group: "retour",
+    file: SUBAGENT,
+    from: "{ said: enveloppe(said) }",
+    to: "{ said }",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "un arrêt avant validation dit au chef d'appeler l'outil lui-même",
+    group: "retour",
+    file: SUBAGENT,
+    from: "            if (collegue) {\n              const tool =",
+    to: "            if (false) {\n              const tool =",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "une consultation qui échoue est rendue comme un sous-agent",
+    group: "retour",
+    file: SUBAGENT,
+    from: "if (collegue && !(error instanceof HeadlessToolSuspension)) {",
+    to: "if (false) {",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "un refus pour quota n'est pas reconnu",
+    group: "retour",
+    file: SUBAGENT,
+    from: "                  : estUnRefusPourQuota(error)\n",
+    to: "                  : false\n",
+    suites: [CONSULTATION_TESTS],
+  },
+  {
+    name: "un 429 du fournisseur n'est pas un refus pour quota",
+    group: "retour",
+    file: EQUIPE,
+    from: 'refusal?.kind === "rate_limit" ||',
+    to: "false ||",
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "la phrase du serveur pour une limite n'est pas reconnue",
+    group: "retour",
+    file: EQUIPE,
+    from: "link.message.includes(LIMITE) ||",
+    to: "false ||",
+    suites: [EQUIPE_TESTS, CONSULTATION_TESTS],
+  },
+  {
+    name: "le résultat perd le collègue consulté",
+    group: "retour",
+    file: RESULTAT,
+    from: "    ...consulted,\n",
+    to: "",
+    suites: [SHARED_SUBAGENT, CONSULTATION_TESTS],
+  },
+  {
+    name: "le résultat perd le texte de la personne",
+    group: "retour",
+    file: RESULTAT,
+    from: '...(typeof personne === "string" && personne.trim() ? { personne } : {}),',
+    to: "",
+    suites: [SHARED_SUBAGENT, CONSULTATION_TESTS],
+  },
+  {
+    name: "la ligne de la personne ne se relit pas",
+    group: "retour",
+    file: PERSONNE,
+    from: 'return typeof personne === "string" && personne.trim() ? personne : null;',
+    to: "return null;",
+    suites: [SHARED_CONSULTATION, CONSULTATION_TESTS, CARTE],
+  },
+
+  // La carte et le registre : ce que lit la personne.
+  {
+    name: "la carte montre la consigne au modèle au lieu du texte de la personne (refus)",
+    group: "carte",
+    file: ACTIVITE,
+    from: "? (texteDeLaPersonne(refusal) ?? refusal)",
+    to: "? refusal",
+    suites: [CARTE],
+  },
+  {
+    name: "la carte montre l'avertissement de l'enveloppe",
+    group: "carte",
+    file: AFFICHAGE,
+    from: "const trimmed = withoutUntrustedEnvelope(asText(text)).trim();",
+    to: "const trimmed = asText(text).trim();",
+    suites: [CARTE],
+  },
+  {
+    name: "la carte montre la consigne au modèle au lieu du texte de la personne (échec)",
+    group: "carte",
+    file: ACTIVITE,
+    from: "? (result.personne ?? result.error)",
+    to: "? result.error",
+    suites: [CARTE],
+  },
+  {
+    name: "la carte d'un arrêt dit que le collègue IA demandera dans la conversation",
+    group: "carte",
+    file: ETAPE,
+    from: "{personne ??",
+    to: "{undefined ??",
+    suites: [CARTE],
+  },
+  {
+    name: "la carte d'un arrêt ne montre pas les arguments enveloppés",
+    group: "carte",
+    file: ETAPE,
+    from: 'if (typeof args !== "string") return args;',
+    to: "return args;",
+    suites: [CARTE],
+  },
+  {
+    name: "le registre dit qu'une personne a lancé la consultation",
+    group: "carte",
+    file: CELLULES,
+    from: '    case "consultation":\n      return t("Consulté par un chef d\'équipe", "Consulted by a team lead");\n',
+    to: "",
+    suites: [REGISTRE],
+  },
+];
+
+const RUN_TIMEOUT_MS = 10 * 60 * 1000;
+
+/** Lance les suites ; `failedTests` compte les tests en échec, `ok` dit si la commande a réussi. */
+function runSuites(suites: string[]): { ok: boolean; failedTests: number } {
+  const run = spawnSync(process.execPath, ["test", ...suites], {
+    cwd: ROOT,
+    encoding: "utf8",
+    timeout: RUN_TIMEOUT_MS,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
+  const failed = output.match(/^\s*(\d+) fail$/m);
+  return {
+    ok: run.status === 0,
+    failedTests: failed ? Number(failed[1]) : 0,
+  };
+}
+
+const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
+const only = process.argv
+  .slice(2)
+  .map(Number)
+  .filter((n) => Number.isInteger(n) && n > 0);
+const chosen = MUTANTS.map((mutant, index) => ({
+  ...mutant,
+  n: index + 1,
+})).filter((mutant) => only.length === 0 || only.includes(mutant.n));
+const measured = chosen
+  .map((mutant) => ({
+    ...mutant,
+    // Sans base, un mutant que d'autres suites voient aussi reste mesuré, par elles seules.
+    suites: database
+      ? mutant.suites
+      : mutant.suites.filter((suite) => !NEEDS_DATABASE.has(suite)),
+  }))
+  .filter((mutant) => mutant.suites.length > 0);
+
+// Chaque texte à muter, une fois exactement, avant de lancer quoi que ce soit.
+for (const mutant of measured) {
+  const text = readFileSync(join(ROOT, mutant.file), "utf8");
+  const count = text.split(mutant.from).length - 1;
+  if (count !== 1) {
+    console.error(
+      `${mutant.n}. ${mutant.name} : le texte à muter apparaît ${count} fois dans ${mutant.file}.`,
+    );
+    process.exit(1);
+  }
+}
+
+// Les suites passent sans mutant : un mutant « tué » par une suite déjà rouge ne prouve rien.
+for (const suite of new Set(measured.flatMap((mutant) => mutant.suites))) {
+  const run = runSuites([suite]);
+  if (!run.ok) {
+    console.error(`${suite} échoue sans mutant : rien à mesurer.`);
+    process.exit(1);
+  }
+}
+
+const results: { n: number; name: string; group: string; killed: boolean }[] =
+  [];
+for (const mutant of measured) {
+  const path = join(ROOT, mutant.file);
+  const original = readFileSync(path);
+  const restore = () => writeFileSync(path, original);
+  process.once("SIGINT", restore);
+  try {
+    writeFileSync(
+      path,
+      original.toString("utf8").replace(mutant.from, mutant.to),
+    );
+    const run = runSuites(mutant.suites);
+    const killed = run.failedTests > 0;
+    results.push({
+      n: mutant.n,
+      name: mutant.name,
+      group: mutant.group,
+      killed,
+    });
+    // Au fil de l'eau : une série interrompue garde ce qu'elle a déjà mesuré.
+    console.log(
+      `${killed ? "tué    " : "SURVIT "} ${String(mutant.n).padStart(2)}. [${mutant.group}] ${mutant.name}`,
+    );
+  } finally {
+    restore();
+    process.removeListener("SIGINT", restore);
+  }
+  if (!readFileSync(path).equals(original)) {
+    console.error(`${mutant.file} n'a pas été rendu tel quel.`);
+    process.exit(1);
+  }
+}
+
+const unmeasured = chosen.filter(
+  (mutant) => !measured.some((kept) => kept.n === mutant.n),
+);
+for (const mutant of unmeasured) {
+  console.log(
+    `NON MESURÉ ${mutant.n}. ${mutant.name} (TEST_DATABASE_URL absent)`,
+  );
+}
+const survivors = results.filter((result) => !result.killed);
+console.log(
+  `\n${results.length - survivors.length}/${results.length} mutants tués${unmeasured.length ? `, ${unmeasured.length} non mesurés` : ""}.`,
+);
+process.exit(survivors.length === 0 && unmeasured.length === 0 ? 0 : 1);
