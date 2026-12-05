@@ -30,7 +30,8 @@ const estUneRaison = (id: unknown): id is HandoffReasonId =>
   typeof id === "string" && Object.hasOwn(RAISONS_FR, id);
 
 /**
- * Ce que la carte d'aide ajoute à son titre quand une attente se termine sans la main rendue.
+ * Ce que la carte d'aide ajoute à son titre quand une attente se termine sans la main rendue, et
+ * ce que dit le bandeau « Reprendre la tâche » quand la reprise échoue (#247, `handoff-resume.ts`).
  *
  * En anglais, la raison telle que le modèle la lit, comme avant. En français, le texte de son
  * identifiant. Une raison sans identifiant (un échec de l'ordinateur, une erreur levée, une carte

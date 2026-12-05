@@ -461,6 +461,12 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     collègue IA seul.
   - Reste ouvert : une liste qui garde le début et la fin mais perd un message du milieu s'écrit
     encore plus courte (#259).
+- **Langue : le bandeau « Reprendre la tâche » dit pourquoi la reprise échoue en français** (#247,
+  suite de #188). Il montrait la raison anglaise que lit le modèle (« The handoff could not be
+  reached… »). Il la dit maintenant comme la carte d'aide : le texte de son identifiant, ou une
+  phrase connue du serveur traduite en entier, sinon « L'ordinateur du collègue IA est injoignable.
+  Réessayez pour reprendre. » Le texte rendu au modèle ne change pas ; en anglais, le bandeau montre
+  la même raison qu'avant.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
