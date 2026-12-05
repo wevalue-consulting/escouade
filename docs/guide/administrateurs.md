@@ -441,6 +441,13 @@ l'agent : la carte ne les montre pas, et le serveur les refuse. C'est aussi le c
 automatique demande avant une action que la règle vise. Depuis une messagerie (Slack, Teams), une
 carte fermée ne s'autorise que si elle montre toute l'action ; sinon, l'agent décide dans Escouade.
 
+Une règle de l'équipe **Agir si c'est déjà autorisé** laisse le collègue IA agir quand l'agent lui a
+demandé cette action dans la conversation. Sinon, elle ouvre aussi une **carte fermée**, pour la même
+raison : elle l'emporte sur les autorisations de l'agent. Elle ne change rien aux actions sensibles
+(supprimer, envoyer, partager, publier, payer…) : elle ne les autorise pas et ne ferme
+pas leur carte, où « Pour cette conversation » et « Toujours ici » prennent effet, sauf dans une
+catégorie que vous avez fermée.
+
 ## Écrire des règles d'action
 
 **Disponible.** Chaque action d'un collègue IA passe une règle avant de s'exécuter :

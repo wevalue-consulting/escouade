@@ -200,6 +200,14 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   n'écrit ni `approvalCardExplained`, ni la conversation de départ, ni l'étape de l'accueil ; seul
   l'interrupteur « Vigilance renforcée » de Bienvenue agit, si on le bascule.
   Le bouton de Vos collègues IA y passe à l'écran suivant ; **Terminé** ramène là où l'on était.
+- **Validations : carte fermée d'une règle d'équipe « Agir si c'est déjà autorisé »** (#158) : quand
+  la personne n'a pas demandé l'action dans la conversation, ou sans relecteur pour l'établir, la
+  carte n'offre plus que « Autoriser une fois » et « Refuser », aussi quand c'est la relecture
+  automatique qui demande. Le serveur refuse « Pour cette conversation » et « Toujours ici », qui n'y
+  prenaient jamais effet : la règle d'équipe passait avant. La carte d'un envoi, d'une suppression,
+  d'un paiement ou d'une autre catégorie reste ordinaire : la règle ne l'atteint pas, et ces deux
+  choix y prennent effet. Une règle personnelle du même genre garde la carte ordinaire. Depuis une
+  messagerie, la carte fermée ne s'autorise que si elle montre toute l'action, comme les autres.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

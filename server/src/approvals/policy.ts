@@ -954,6 +954,34 @@ export function teamRuleAsking(
 }
 
 /**
+ * Escouade (#158) : la règle d'équipe « Agir si c'est déjà autorisé » (`pre_approved`) qui décide
+ * de cette carte, s'il y en a une.
+ *
+ * Elle aussi bat toute autorisation de la personne (`strictestRule` : `pre_approved` passe avant
+ * `allow`) : l'action ne passe que si la personne l'a demandée dans la conversation, et sinon la carte
+ * revient, quoi que la personne ait répondu avant. Mais une règle d'équipe ne porte pas de genre
+ * d'action, et une règle qui autorise n'atteint que le sien (`reachesKind`) : sur la carte d'un envoi,
+ * d'une suppression ou d'un paiement, elle ne décide de rien, et « Toujours ici », enregistré avec ce
+ * genre, y prend effet. Cette carte-là reste ordinaire.
+ *
+ * Ni la spec des validations (`docs/approvals.md`) ni la spec 03 ne disent que ces deux choix
+ * devraient y prendre effet : la carte est fermée, comme celle d'une règle d'équipe qui demande
+ * (décision du pilotage, 5 décembre 2026, PR de #158).
+ */
+export function teamRulePreApproving(
+  candidate: ApprovalCandidate,
+  team: readonly ApprovalTeamRule[],
+  kind: ActionKind | undefined,
+): ApprovalTeamRule | undefined {
+  return team.find(
+    (rule) =>
+      rule.behaviour === "pre_approved" &&
+      ruleMatches(rule, candidate, "team_rule") &&
+      reachesKind(rule, kind),
+  );
+}
+
+/**
  * The whole decision, layer by layer.
  *
  * 1. A kind of action OpenBot recognises (`safetyRequirement`): a credential typed on a website is
@@ -970,15 +998,19 @@ export function teamRuleAsking(
  * la couche qui demande (la règle elle-même, la relecture automatique ou la catégorie qu'elle
  * reconnaît) : la carte n'offre que « Autoriser une fois » et « Refuser », et le serveur refuse les
  * deux autres réponses (`offersStandingRule`). Voir `teamRuleAsking`.
+ *
+ * Escouade (#158) : de même pour une règle d'équipe « Agir si c'est déjà autorisé », sauf sur la
+ * carte d'un genre d'action qu'elle n'atteint pas. Voir `teamRulePreApproving`.
  */
 export async function decideAction(
   input: Parameters<typeof decideLayers>[0],
 ): Promise<ApprovalPolicyOutcome> {
   const outcome = await decideLayers(input);
   if (outcome.behaviour !== "ask" || outcome.closed) return outcome;
-  return teamRuleAsking(input.candidate, input.team)
-    ? { ...outcome, closed: true }
-    : outcome;
+  const beaten =
+    teamRuleAsking(input.candidate, input.team) ??
+    teamRulePreApproving(input.candidate, input.team, outcome.kind);
+  return beaten ? { ...outcome, closed: true } : outcome;
 }
 
 async function decideLayers(input: {
