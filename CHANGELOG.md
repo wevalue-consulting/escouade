@@ -396,14 +396,14 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   d'OpenBot** (#184, spec 10 §1 à §3). La page de connexion et l'entrée « Nouveau collègue IA »
   dessinent le logo d'Escouade, décoratif et immobile ; l'entrée de la page de connexion garde son
   mouvement, arrêté sous `prefers-reduced-motion`. `OpenBotLogo`, le même dessin sous l'ancien nom,
-  se fond dans `EscouadeLogo`. Les images de l'accueil dessinent des têtes de collègues IA,
-  décoratives : celle de l'Assistant général du paquet par défaut (`tete-06`) dans Bienvenue (au
-  repos, réfléchit, a fini), l'ordinateur (au travail) et l'étape Nom (au repos, puis a fini), et
-  celle de chaque collègue dans l'image de l'équipe, au travail à son tour, le chef d'équipe en
-  premier avec la pastille du béret. La fin de création d'un collègue IA montre la tête choisie,
-  « a fini », qui glisse depuis la fiche ; la coche ajoutée à l'orbe part. `demo-orb.tsx` et la
-  palette des orbes (`orb-palette.ts`) sont retirés ; l'orbe ne reste que dans les habillages de
-  l'amont, dont le code part avec #200.
+  se fond dans `EscouadeLogo`, et le logo ne pulse plus à l'ouverture du navigateur d'une personne.
+  Les images de l'accueil dessinent des têtes de collègues IA, décoratives : celle de l'Assistant
+  général du paquet par défaut (`tete-06`) dans Bienvenue (au repos, réfléchit, a fini),
+  l'ordinateur (au travail) et l'étape Nom (au repos, puis a fini), et celle de chaque collègue dans
+  l'image de l'équipe, au travail à son tour, le chef d'équipe en premier avec la pastille du béret.
+  La fin de création d'un collègue IA montre la tête choisie, « a fini », qui glisse depuis la
+  fiche ; la coche ajoutée à l'orbe part. `demo-orb.tsx` et la palette des orbes (`orb-palette.ts`)
+  sont retirés ; l'orbe ne reste que dans les habillages de l'amont, dont le code part avec #200.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

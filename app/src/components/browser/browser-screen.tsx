@@ -347,8 +347,9 @@ export function OpeningBrowser({
                 aria-live="polite"
                 className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-muted-foreground text-sm"
               >
+                {/* Escouade (#184, spec 10 §1) : le logo ne s'anime pas ; le texte dit l'attente. */}
                 <EscouadeLogo
-                  className="drop-shadow-[0_8px_24px_rgb(120_100_220/0.35)] motion-safe:animate-pulse"
+                  className="drop-shadow-[0_8px_24px_rgb(120_100_220/0.35)]"
                   size={48}
                 />
                 {t("Ouverture de votre navigateur…", "Opening your browser…")}

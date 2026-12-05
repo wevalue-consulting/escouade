@@ -259,9 +259,9 @@ Le logo d'Escouade (`app/src/components/layout/escouade-logo.tsx`) est le seul d
 sur la page de connexion, dans le bandeau, dans l'accueil, sur l'entrée **Nouveau collègue IA** et
 dans le navigateur d'une personne. Un paquet renommé ne le change pas non plus. L'orbe d'OpenBot ne
 reste que dans les habillages de l'amont (OpenDots, OpenDuet, OpenFuse) ; ailleurs, là où elle
-figurait un collègue IA, c'est une tête de collègue IA (#184). Les images de l'accueil et l'écran du
-nom montrent la tête `tete-06`, celle de l'Assistant général du paquet par défaut, même si votre
-paquet ne le livre pas : c'est un dessin, pas un collègue. L'image de l'équipe montre la tête
+figurait un collègue IA, c'est une tête de collègue IA (#184). Bienvenue, l'image de l'ordinateur et
+l'écran du nom montrent la tête `tete-06`, celle de l'Assistant général du paquet par défaut, même si
+votre paquet ne le livre pas : c'est un dessin, pas un collègue. L'image de l'équipe montre la tête
 (`avatar_seed`) de trois collègues IA partagés (des exemples, s'il y en a moins), le chef d'équipe en
 premier avec la pastille du béret. La fin de la création d'un collègue IA montre la tête qu'on lui a
 choisie.

@@ -151,7 +151,8 @@ async function measure(page: Page) {
     if (header && getComputedStyle(header).position === "sticky") {
       visible.top = Math.max(visible.top, box(header).bottom);
     }
-    for (let at = face.parentElement; at; at = at.parentElement) {
+    // Dès le `svg` de la tête : un `svg` coupe son dessin à son cadre, sauf `overflow="visible"`.
+    for (let at: Element | null = svg; at; at = at.parentElement) {
       if (at === document.body) break;
       const { overflowX, overflowY } = getComputedStyle(at);
       const clips = (overflow: string) => overflow !== "visible";
