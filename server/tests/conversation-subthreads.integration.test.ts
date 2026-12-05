@@ -10,7 +10,6 @@ import {
 } from "@ag-ui/client";
 import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
 import { SUBAGENT_TOOL, subagentThreadId } from "@openbot/shared/subagent";
-import { createTurnRunner } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray } from "drizzle-orm";
 import { lastValueFrom, Observable, toArray } from "rxjs";
 import { createAgentProfileStore } from "../src/agents/profile-store";
@@ -84,19 +83,20 @@ class GatedAgent extends AbstractAgent {
   }
 }
 
-/** Lance un run sur le runner durable sans l'attendre ; la promesse résout à sa fin. */
+/**
+ * Lance un run sur le runner durable sans l'attendre ; la promesse résout à sa fin. `messages` est
+ * la liste que le navigateur envoie : par défaut, une nouvelle tâche.
+ */
 function startRun(
   target: PostgresAgentRunner,
   threadId: string,
   ownerId: string,
   agent: AbstractAgent,
+  messages: RunAgentInput["messages"] = [
+    { id: randomUUID(), role: "user", content: "Tâche." },
+  ],
 ) {
-  const userMessage = {
-    id: randomUUID(),
-    role: "user" as const,
-    content: "Tâche.",
-  };
-  agent.messages = [userMessage];
+  agent.messages = messages;
   return lastValueFrom(
     target
       .run({
@@ -106,7 +106,7 @@ function startRun(
         input: {
           runId: randomUUID(),
           threadId,
-          messages: [userMessage],
+          messages,
           context: [],
           tools: [],
           state: {},
@@ -742,7 +742,7 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
     expect(refused).toContain("has been deleted");
   });
 
-  test("groupe : l'appel retiré de l'instantané par le tour suivant est retrouvé dans les runs passés", async () => {
+  test("groupe : l'appel retiré de l'instantané par un « Régénérer » est retrouvé dans les runs passés", async () => {
     const owner = await createUser();
     const first = await createAgent(owner, "Courrier");
     const second = await createAgent(owner, "Veille");
@@ -759,15 +759,16 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
     // résultat dans l'instantané, et le run arrêté a écrit ses événements.
     const toolCallId = `call-${randomUUID()}`;
     const messageId = randomUUID();
+    const asked = {
+      id: randomUUID(),
+      role: "user" as const,
+      content: "Compare les trois dossiers.",
+    };
     await storeThread(
       groupThread,
       owner.id,
       [
-        {
-          id: randomUUID(),
-          role: "user",
-          content: "Compare les trois dossiers.",
-        },
+        asked,
         {
           id: messageId,
           role: "assistant",
@@ -803,23 +804,18 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
     ]);
     const durable = await runner();
 
-    // Le message suivant du groupe : un tour sans navigateur sur le même fil, qui retire l'appel
-    // sans résultat et remplace l'instantané.
-    const runTurn = createTurnRunner({
-      admission: async () => new AbortController().signal,
-      intelligence: createLocalThreadPlatform(durable),
-      runner: serverRunnerView(durable),
-      heartbeatMs: 60_000,
-      buildAgentFor: async () => new GatedAgent(Promise.resolve()),
-    });
-    await runTurn({
-      ownerUserId: owner.id,
-      routineId: "groupe",
-      agentId: first,
-      threadId: groupThread,
-      instruction: "Et le troisième ?",
-      initiator: PERSON_INITIATOR,
-    });
+    // La personne régénère la réponse : le navigateur renvoie la liste coupée après sa question, sans
+    // nouveau message, et l'instantané écrit perd l'appel. Un tour qui porte un nouveau message, du
+    // navigateur ou du serveur, ne retire plus rien de la base (#259) ; une conversation écrite
+    // avant peut aussi l'avoir perdu.
+    expect(await durable.ensureLoaded(groupThread)).toBe("loaded");
+    await startRun(
+      durable,
+      groupThread,
+      owner.id,
+      new GatedAgent(Promise.resolve()),
+      [asked],
+    );
     await durable.flush();
     const [row] = await database
       .select({ messages: localThreads.messages })

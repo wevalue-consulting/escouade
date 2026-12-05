@@ -5,11 +5,16 @@ import {
   ThreadAlreadyRunningError,
   ɵGLOBAL_STORE,
 } from "@copilotkit/runtime/v2";
+import { notRun } from "@openbot/shared/approval-outcomes";
 import { signalRunnerStop } from "@openbot/toolkit/run-stop";
 import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { localThreadRuns, localThreads } from "../db/schema/threads";
-import { installThreadLoader, ThreadLocks } from "./local-thread-platform";
+import {
+  installThreadLoader,
+  isServerRun,
+  ThreadLocks,
+} from "./local-thread-platform";
 
 /**
  * Le runner des conversations du fork souverain (lot 2) : celui du runtime CopilotKit en mode
@@ -172,11 +177,103 @@ function messageId(message: unknown): string | undefined {
   return typeof id === "string" ? id : undefined;
 }
 
+/** L'appel auquel répond un résultat d'outil (`role: "tool"`), s'il en est un. */
+function answeredCall(message: unknown): string | undefined {
+  if (typeof message !== "object" || message === null) return undefined;
+  const { role, toolCallId } = message as {
+    role?: unknown;
+    toolCallId?: unknown;
+  };
+  return role === "tool" && typeof toolCallId === "string"
+    ? toolCallId
+    : undefined;
+}
+
+/** Les appels d'outil que fait un message de l'assistant. */
+function madeCalls(message: unknown): string[] {
+  if (typeof message !== "object" || message === null) return [];
+  const { role, toolCalls } = message as {
+    role?: unknown;
+    toolCalls?: unknown;
+  };
+  if (role !== "assistant" || !Array.isArray(toolCalls)) return [];
+  return toolCalls.flatMap((call: unknown) => {
+    const id =
+      typeof call === "object" && call !== null
+        ? (call as { id?: unknown }).id
+        : undefined;
+    return typeof id === "string" ? [id] : [];
+  });
+}
+
+/** Le texte d'un résultat d'outil : une chaîne, ou ses parties texte. Un objet n'a pas de texte. */
+function resultText(message: unknown): string | undefined {
+  const content = (message as { content?: unknown }).content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return undefined;
+  return content
+    .map((part: unknown) =>
+      typeof part === "object" &&
+      part !== null &&
+      (part as { type?: unknown }).type === "text" &&
+      typeof (part as { text?: unknown }).text === "string"
+        ? (part as { text: string }).text
+        : "",
+    )
+    .join("");
+}
+
+/** Le début de chaque réponse « non exécuté » (`notRun` de `shared/approval-outcomes.ts`). */
+const NOT_RUN_HEAD = notRun("\u0000").split("\u0000")[0] ?? "Not run: ";
+
 /**
- * L'historique à écrire quand un run est parti d'une mémoire qui ne tenait pas celui de la base :
- * jamais plus court que la base. Si le nouvel instantané porte déjà tous les messages de la base,
- * il est écrit tel quel ; sinon, la base d'abord (chaque message dans sa version la plus récente),
- * puis les messages nouveaux.
+ * Ce que vaut un résultat d'outil, du plus provisoire au plus sûr :
+ * - 0, une attente de transport : le même test que `needsAnswer` de
+ *   `app/src/lib/copilot/handoff-resume.ts` (« Forwarded to client », ou un échec `ok: false` qui
+ *   demande de reprendre, `reconnecting` ou `snapshotRequired`) ;
+ * - 1, une réponse « non exécuté » : tout texte qui commence comme celles de `notRun`
+ *   (`Not run: `), celle que l'app donne à un appel resté sans résultat
+ *   (`repairUnansweredToolCalls`) comme celles du serveur (approbation retirée, étape à côté d'une
+ *   étape retenue, étape après un échec) ;
+ * - 2, tout autre résultat, y compris un contenu que l'app ne sait pas lire.
+ */
+function resultRank(message: unknown): 0 | 1 | 2 {
+  const text = resultText(message);
+  if (text === undefined) return 2;
+  if (text.trim() === "Forwarded to client") return 0;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (parsed === "Forwarded to client") return 0;
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      (parsed as { ok?: unknown }).ok === false &&
+      ((parsed as { reconnecting?: unknown }).reconnecting === true ||
+        (parsed as { snapshotRequired?: unknown }).snapshotRequired === true)
+    )
+      return 0;
+  } catch {
+    // Pas du JSON : un texte, lu plus bas.
+  }
+  return text.startsWith(NOT_RUN_HEAD) ? 1 : 2;
+}
+
+/**
+ * L'historique à écrire quand l'instantané n'a pas tous les messages de la base : jamais plus
+ * court qu'elle. Si l'instantané porte déjà tous les messages de la base, il est écrit tel quel.
+ * Sinon :
+ * - la base d'abord, chaque message dans sa version la plus récente ;
+ * - puis les messages nouveaux, dans l'ordre de l'instantané. Un résultat d'outil dont l'appel est
+ *   déjà là se place juste après cet appel et les résultats qui le suivent, comme l'app le place
+ *   (`repairUnansweredToolCalls`, `handoff-resume.ts`) : après un message plus récent, il ne
+ *   répondrait plus à rien pour le modèle.
+ *
+ * Un appel n'a qu'un résultat. Quand l'instantané a retiré le résultat de la base d'un appel et en
+ * apporte un autre, le plus sûr reste (`resultRank`) : une attente cède la place à la réponse que
+ * la reprise de relais apporte, un « non exécuté » au vrai résultat qu'une suite du serveur apporte.
+ * Un vrai résultat ne cède jamais : ni à « non exécuté » (l'app qui ne sait pas le lire répare
+ * l'appel), ni à une attente (un onglet en retard qui la tient encore). À valeur égale, la base
+ * garde le sien.
  */
 export function keepHistory(base: unknown[], next: unknown[]): unknown[] {
   const nextById = new Map<string, unknown>();
@@ -194,37 +291,109 @@ export function keepHistory(base: unknown[], next: unknown[]): unknown[] {
     [...baseIds].every((id) => nextById.has(id))
   )
     return next;
-  return [
-    ...base.map((message) => {
-      const id = messageId(message);
-      return id !== undefined && nextById.has(id) ? nextById.get(id) : message;
-    }),
-    ...next.filter((message) => {
-      const id = messageId(message);
-      return id === undefined || !baseIds.has(id);
-    }),
-  ];
+  const isNew = (message: unknown) => {
+    const id = messageId(message);
+    return id === undefined || !baseIds.has(id);
+  };
+  /** Le meilleur résultat que l'instantané apporte, par appel. */
+  const offered = new Map<string, number>();
+  for (const message of next) {
+    const call = answeredCall(message);
+    if (call === undefined || !isNew(message)) continue;
+    offered.set(call, Math.max(offered.get(call) ?? -1, resultRank(message)));
+  }
+  /** Le résultat que la base garde pour un appel quand l'instantané l'a retiré, par appel. */
+  const held = new Map<string, number>();
+  const written = base.flatMap((message) => {
+    const id = messageId(message);
+    if (id !== undefined && nextById.has(id)) return [nextById.get(id)];
+    const call = answeredCall(message);
+    if (call === undefined) return [message];
+    const rank = resultRank(message);
+    if ((offered.get(call) ?? -1) > rank) return [];
+    held.set(call, Math.max(held.get(call) ?? -1, rank));
+    return [message];
+  });
+  for (const message of next) {
+    if (!isNew(message)) continue;
+    const call = answeredCall(message);
+    if (call !== undefined && (held.get(call) ?? -1) >= resultRank(message))
+      continue;
+    const caller =
+      call === undefined
+        ? -1
+        : written.findIndex((kept) => madeCalls(kept).includes(call));
+    if (caller === -1) {
+      written.push(message);
+      continue;
+    }
+    let at = caller + 1;
+    while (at < written.length && answeredCall(written[at]) !== undefined)
+      at += 1;
+    written.splice(at, 0, message);
+  }
+  return written;
 }
 
 /**
- * Vrai si l'instantané a perdu le début de l'historique de la base : un message de la base qui
- * précède le premier qu'ils partagent lui manque, ou ils n'en partagent aucun (#242). Équivaut à :
- * le premier message de la base n'est pas dans l'instantané.
- *
- * Une coupe en fin de liste n'en est pas une : « Régénérer » renvoie la conversation sans sa
- * dernière réponse, et cette liste plus courte s'écrit telle quelle. Seuls comptent les messages que
- * le navigateur renvoie : AG-UI retire de chaque run les messages `activity` (`prepareRunAgentInput`
- * de `@ag-ui/client`), dont l'absence ne dit donc rien de ce que l'écran tenait.
+ * Ce qu'un run a reçu : les identifiants de ses messages, et s'il peut couper la fin de la base.
+ * Capté par `run()`, relu par l'écriture du même run (#259).
  */
-export function lostHead(base: unknown[], next: unknown[]): boolean {
-  const first = base.find(
-    (message) =>
-      messageId(message) !== undefined &&
-      (message as { role?: unknown }).role !== "activity",
-  );
-  if (first === undefined) return false;
-  const id = messageId(first);
-  return !next.some((message) => messageId(message) === id);
+export type SentMessages = {
+  /** Les identifiants des messages que le run a reçus (`input.messages`). */
+  ids: readonly string[];
+  /**
+   * Vrai pour un run du navigateur sans `resume` : seul un tel run peut être un « Régénérer ». Un
+   * tour du serveur (`isServerRun`) ne régénère jamais, même quand il ne porte aucun message
+   * nouveau, et une reprise après interruption (`resume`) non plus.
+   */
+  mayCut: boolean;
+};
+
+/**
+ * L'index du dernier message de la base qu'un « Régénérer » garde, ou `undefined` si le run ne
+ * coupe rien (#259).
+ *
+ * Un « Régénérer » renvoie une partie de la conversation, sans aucun message nouveau, pour que le
+ * collègue IA réponde de nouveau : ce qui suit le dernier message renvoyé est remplacé. Un envoi
+ * porte toujours un message que la base n'a pas (celui de la personne, ou le résultat d'un outil) :
+ * il ne coupe rien. Ne coupe pas non plus un run qui n'a rien reçu, ou que `mayCut` exclut.
+ *
+ * Le dernier message renvoyé, et non le premier : un écran qui a un trou (un tour illisible, une
+ * interface dessinée que le client ne renvoie pas) garde ce trou en base.
+ */
+export function regenerateCut(
+  base: unknown[],
+  sent: SentMessages,
+): number | undefined {
+  if (!sent.mayCut || sent.ids.length === 0) return undefined;
+  const at = new Map<string, number>();
+  base.forEach((message, index) => {
+    const id = messageId(message);
+    if (id !== undefined) at.set(id, index);
+  });
+  let last = -1;
+  for (const id of sent.ids) {
+    const index = at.get(id);
+    if (index === undefined) return undefined;
+    if (index > last) last = index;
+  }
+  return last;
+}
+
+/**
+ * L'historique qu'un run écrit en base : jamais moins que la base, au début, au milieu ou en fin,
+ * sauf la fin qu'un « Régénérer » remplace (`regenerateCut`). Les messages de la base que
+ * l'instantané n'a pas restent à leur place ; les nouveaux suivent (`keepHistory`). Sans
+ * `sent` (run inconnu), rien n'est coupé.
+ */
+export function writtenHistory(
+  base: unknown[],
+  next: unknown[],
+  sent?: SentMessages,
+): unknown[] {
+  const cut = sent ? regenerateCut(base, sent) : undefined;
+  return keepHistory(cut === undefined ? base : base.slice(0, cut + 1), next);
 }
 
 /** Les routes du runtime qui servent une conversation, et où elles disent laquelle. */
@@ -343,10 +512,17 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
    * Les threads en mémoire dont l'historique est celui de la base : relus par ce runner, ou nés
    * en mémoire sans rien en base. Un thread absent de cet ensemble et dont la base tient déjà un
    * historique est parti d'une mémoire vide : son écriture ne raccourcit jamais la base
-   * (`keepHistory`). Un thread de cet ensemble non plus, dès que l'instantané a perdu le début de
-   * la base (`lostHead`) : l'instantané est la liste que le navigateur envoie, pas la mémoire (#242).
+   * (`keepHistory`). Un thread de cet ensemble non plus : l'instantané est la liste que le
+   * navigateur envoie, pas la mémoire, et un message de la base qu'il n'a pas reste en base, sauf la
+   * fin qu'un « Régénérer » remplace (`writtenHistory`, #242, #259).
    */
   readonly #fromBase = new WeakSet<EventStore>();
+  /**
+   * Ce que chaque run a reçu (`SentMessages`), par l'agent du run, avec son identifiant : le store
+   * tient cet agent jusqu'après `appendRun`, où l'écriture le relit. Une `WeakMap` : rien ne reste
+   * d'un run que le store n'écrit pas.
+   */
+  readonly #sent = new WeakMap<object, SentMessages & { runId: string }>();
   readonly #persist: Persist;
   readonly #uninstallLoader: () => void;
 
@@ -546,6 +722,19 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     if (this.locks.blocks(request.threadId, request.input.runId)) {
       throw new ThreadAlreadyRunningError();
     }
+    const agent: unknown = request.agent;
+    if (typeof agent === "object" && agent !== null) {
+      this.#sent.set(agent, {
+        runId: request.input.runId,
+        ids: (request.input.messages ?? []).flatMap((message) => {
+          const id = messageId(message);
+          return id === undefined ? [] : [id];
+        }),
+        mayCut:
+          !isServerRun(request) &&
+          (request.input as { resume?: unknown }).resume === undefined,
+      });
+    }
     return super.run(request);
   }
 
@@ -673,6 +862,13 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
 
   #enqueue(thread: EventStore, run: HistoricRun) {
     const threadId = thread.threadId;
+    // Lu tout de suite : le store retire l'agent du thread juste après `appendRun`.
+    const agent: unknown = (thread as { agent?: unknown }).agent;
+    const captured =
+      typeof agent === "object" && agent !== null
+        ? this.#sent.get(agent)
+        : undefined;
+    const sent = captured?.runId === run.runId ? captured : undefined;
     const createdAt = new Date(thread.createdAt ?? run.createdAt);
     const now = new Date();
     const messages = [...thread.messagesSnapshot];
@@ -712,13 +908,18 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
               `La conversation ${threadId} appartient en base à une autre personne : ce run n'est pas écrit.`,
             );
           }
-          if (
-            existing &&
-            existing.messages.length > 0 &&
-            (!fromBase || lostHead(existing.messages, messages))
-          ) {
-            partial = true;
-            written = keepHistory(existing.messages, messages);
+          /*
+           * Une mémoire relue : rien de la base ne se perd, sauf la fin qu'un « Régénérer »
+           * remplace (#259). Une mémoire non relue ne coupe jamais, et se relit ensuite : ses runs
+           * en mémoire ne sont que les siens.
+           */
+          if (existing && existing.messages.length > 0) {
+            written = writtenHistory(
+              existing.messages,
+              messages,
+              fromBase ? sent : undefined,
+            );
+            partial = !fromBase || written !== messages;
           }
           await tx
             .insert(localThreads)

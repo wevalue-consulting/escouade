@@ -41,7 +41,12 @@ reçoit aussi 503 : le serveur ne peut pas savoir si elle existe déjà. Les per
 leur message qu'il n'a pas été envoyé, et le renvoient. Rien n'est écrit, et rien n'est perdu : la
 conversation se relit dès que la base répond. Une relecture lente, que l'app cesse d'attendre au
 bout de 1,5 seconde, ne perd rien non plus : le message suivant s'ajoute à l'historique en base,
-sans le remplacer.
+sans le remplacer. De même, un message absent de l'écran reste en base : une interface dessinée par
+un collègue IA, que le navigateur ne renvoie jamais, ou un tour que l'app ne sait pas lire. Une
+conversation qui en contient est relue en base après chaque message, ce qui coûte une lecture de
+ses 100 derniers runs au plus. Seul un « Régénérer », qu'un client AG-UI peut envoyer mais que
+l'app ne propose pas, remplace la fin d'une conversation. Parti d'une conversation que le serveur
+n'avait pas relue en base, il ne coupe rien : l'ancienne réponse reste, suivie de la nouvelle.
 
 **Mise à jour qui supprime des données (lot 3, C, #32).** Deux migrations passent au démarrage de
 cette version. `0092_channel_threads` renomme la table des fils de conversation

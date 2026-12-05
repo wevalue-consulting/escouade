@@ -306,7 +306,11 @@ main**. Pendant que vous conduisez, il ne peut rien faire.
 **Disponible.** Vos conversations sont conservées dans la base de données de votre administration,
 et seulement là ; elles restent après un redémarrage du serveur. Une conversation ancienne, que vous
 n'avez pas rouverte depuis longtemps, s'ouvre entière, comme une récente. Chaque conversation n'est
-visible que par vous. Son titre, proposé par le modèle, est en français.
+visible que par vous. Son titre, proposé par le modèle, est en français. Rien de ce qu'elle
+contient ne s'en efface quand vous écrivez : ni les interfaces que le collègue IA a dessinées, ni
+un message que l'écran ne sait pas afficher, ni les derniers tours qu'un autre onglet a ajoutés.
+Le résultat d'une étape non plus : seule une réponse provisoire, celle d'une étape encore en
+attente ou dite non faite, laisse sa place au vrai résultat quand il arrive.
 
 Si les messages précédents ne se chargent pas, la conversation le dit : « Impossible de charger les
 messages précédents. Ils restent enregistrés, mais le collègue IA répond sans eux. » Vous pouvez
