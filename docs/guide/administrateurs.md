@@ -718,7 +718,9 @@ personne qui lui parle : n'y mettre que ce que tous les agents de l'instance peu
    ```
 
    Grist démarre avant Escouade : sans ce réseau, Escouade ne démarre pas. Sur une autre machine,
-   pas de réseau commun : Escouade appelle l'adresse https de Grist, derrière son proxy TLS.
+   pas de réseau commun : Escouade appelle l'adresse https de Grist, derrière son proxy TLS. Avec
+   l'image tout-en-un, le même réseau s'ajoute à son conteneur ; son navigateur n'écoute 4100 que
+   sur `127.0.0.1`, et Grist ne joint donc que l'API, sur 3001.
 2. **Dans `.env`** d'Escouade, puis redémarrer :
 
    ```bash

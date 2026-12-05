@@ -28,7 +28,8 @@
 #   l'administrateur retire la clé de la base à l'installation (docs/grist.md, Démarrer et Clé de
 #   démarrage).
 # - Sauvegarde : ./sauvegarder.sh (chaque jour par cron), copie vers un S3 compatible si
-#   SAUVEGARDE_S3_BUCKET est écrit. Restauration : ./restaurer.sh <archive>.
+#   SAUVEGARDE_S3_BUCKET est écrit, chiffrée par age si SAUVEGARDE_AGE_DESTINATAIRES l'est.
+#   Restauration : ./restaurer.sh <archive>.
 # - Réseau : Grist seul sur le réseau `grist` (grist_grist pour Docker), que le serveur d'Escouade
 #   rejoint pour appeler l'API (docs/guide/administrateurs.md, Brancher Grist). Ni Postgres ni
 #   aucun autre service n'y est : la copie vers S3 reste sur le réseau par défaut.
@@ -132,6 +133,9 @@ services:
       SAUVEGARDE_JOURS: ${SAUVEGARDE_JOURS:-30}
       SAUVEGARDE_S3_BUCKET: ${SAUVEGARDE_S3_BUCKET:-}
       SAUVEGARDE_S3_PREFIXE: ${SAUVEGARDE_S3_PREFIXE:-grist}
+      # Clés publiques age : écrites, les archives partent chiffrées et jamais en clair (s3.sh,
+      # sauvegarder.sh). Pas un secret : la clé privée reste hors de cette machine.
+      SAUVEGARDE_AGE_DESTINATAIRES: ${SAUVEGARDE_AGE_DESTINATAIRES:-}
       RCLONE_CONFIG_DEST_TYPE: s3
       RCLONE_CONFIG_DEST_PROVIDER: ${SAUVEGARDE_S3_FOURNISSEUR:-Other}
       RCLONE_CONFIG_DEST_ENDPOINT: ${SAUVEGARDE_S3_ENDPOINT:-}

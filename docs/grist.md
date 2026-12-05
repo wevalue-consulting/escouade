@@ -10,14 +10,21 @@ Ce que Grist garantit, et ce qu'il faut vérifier, est dans le [guide du RSSI](g
 
 **État** : essai de bout en bout réussi le 4/12/2026 sur la VM de l'instance WeValue
 (`docker/grist/essai.sh`, résultat dans
-[#87](https://github.com/wevalue-consulting/escouade/issues/87)). Escouade appelle ce Grist par son
+[#87](https://github.com/wevalue-consulting/escouade/issues/87)). La sauvegarde chiffrée et le proxy
+en conteneur ([#153](https://github.com/wevalue-consulting/escouade/issues/153)) sont venus après :
+tenus par les tests, l'essai qui les joue n'a pas encore tourné. Escouade appelle ce Grist par son
 application ([#88](https://github.com/wevalue-consulting/escouade/issues/88)), sur le réseau Docker
-`grist` : voir [Brancher Grist](guide/administrateurs.md#brancher-grist).
+`grist` : voir [Brancher Grist](guide/administrateurs.md#brancher-grist). Sur ce réseau, l'image
+tout-en-un d'Escouade n'offre à Grist que son port 3001 : son navigateur écoute 4100 sur
+`127.0.0.1` seulement, écrit en dur dans l'image (`tests/s6-computer-loopback.test.ts`).
 
 | Service | Image | Rôle |
 |---|---|---|
 | `grist` | `gristlabs/grist-oss:1.7.23`, épinglée par son empreinte | Grist (Apache-2.0). Formules dans le bac à sable gVisor de Grist, livré dans l'image. Conteneur sous `runc`, privilèges réduits. Écoute sur `127.0.0.1:8484` par défaut. Seul sur le réseau `grist` (`grist_grist`), que le serveur d'Escouade rejoint. |
-| `sauvegarde` | `rclone/rclone:1.76.0`, épinglée par son empreinte | Copie des archives vers un S3 compatible, et retour. Ne tourne que lancé par `sauvegarder.sh` ou `restaurer.sh`. Sur le réseau par défaut, pas sur celui de Grist. |
+| `sauvegarde` | `rclone/rclone:1.76.0`, épinglée par son empreinte | Copie des archives vers un S3 compatible, chiffrées par age si `SAUVEGARDE_AGE_DESTINATAIRES` est écrit, et retour. Ne tourne que lancé par `sauvegarder.sh` ou `restaurer.sh`. Sur le réseau par défaut, pas sur celui de Grist. |
+
+Fichiers à ajouter seulement pour un [proxy en conteneur](#proxy-en-conteneur) : `proxy.yaml` et
+`Caddyfile.exemple`.
 
 Volumes : `grist-donnees` (`/persist` : base d'accueil `home.sqlite3`, documents `docs/*.grist`)
 et `grist-sauvegardes` (`/sauvegardes` : les archives).
@@ -37,7 +44,9 @@ l'affaire de qui administre la machine, et une décision du RSSI.
   Docker : `cat /proc/sys/kernel/yama/ptrace_scope` rend `0` ou `1`, ou le fichier n'existe pas.
 
 Rien d'autre à installer : le gVisor du bac à sable des formules est dans l'image de Grist. Le
-runtime `runsc` n'est pas employé ([Pourquoi runc](#pourquoi-runc-et-pas-runsc)).
+runtime `runsc` n'est pas employé ([Pourquoi runc](#pourquoi-runc-et-pas-runsc)). Seule la
+[sauvegarde chiffrée](#chiffrer-les-archives) demande `age` sur l'hôte (`apt install age`), et
+l'[essai](#essayer) aussi.
 
 ## Démarrer
 
@@ -50,6 +59,16 @@ runtime `runsc` n'est pas employé ([Pourquoi runc](#pourquoi-runc-et-pas-runsc)
    Certains fournisseurs, comme Microsoft Entra ID, ne rendent pas ce champ : poser alors
    `GRIST_OIDC_SP_IGNORE_EMAIL_VERIFIED=true`, et c'est le fournisseur seul qui garantit les
    adresses.
+
+   Grist ne sait pas restreindre la connexion à un domaine d'adresse : toute personne que le
+   fournisseur authentifie entre. C'est donc le fournisseur qui ferme la porte. **Avec Entra ID**,
+   dans l'application d'entreprise de Grist : **« Affectation obligatoire ? » à Oui**, puis affecter
+   le groupe des personnes admises. Un compte de l'annuaire hors de ce groupe est refusé par Entra
+   (`AADSTS50105`) avant d'arriver à Grist : l'affectation tient lieu du filtre de domaine que
+   Grist n'a pas. Locataire unique, pour que les comptes d'autres annuaires ne soient pas reçus. À
+   vérifier à l'installation avec un compte hors du groupe. Avec un autre fournisseur, chercher
+   l'équivalent (un rôle ou un groupe exigé pour ce client) ; sans lui, toute personne qu'il
+   authentifie entre dans Grist.
 2. **Dans `docker/grist/`** : `cp .env.example .env`, puis remplir `GRIST_URL`,
    `GRIST_SESSION_SECRET` (`openssl rand -hex 32`), `GRIST_ADMIN_EMAIL` et les trois
    `GRIST_OIDC_IDP_*`. Le fichier commenté dit le reste. Ne jamais y poser `GRIST_BOOT_KEY`, même
@@ -76,7 +95,8 @@ runtime `runsc` n'est pas employé ([Pourquoi runc](#pourquoi-runc-et-pas-runsc)
    lui. Pour la [clé de démarrage](#clé-de-démarrage), **il retire l'en-tête `X-Boot-Key`** de
    chaque requête, **et refuse `/boot`** et ce qui suit, sans tenir compte de la casse, avec ou sans
    les préfixes que Grist retire avant de router (`/o/<organisation>/`, `/v/<version>/`,
-   `/dw/<…>/`). Avec Caddy :
+   `/dw/<…>/`). Proxy dans un conteneur plutôt que sur l'hôte : voir
+   [Proxy en conteneur](#proxy-en-conteneur). Avec Caddy sur l'hôte :
 
    ```
    grist.ministere.fr {
@@ -134,6 +154,98 @@ runtime `runsc` n'est pas employé ([Pourquoi runc](#pourquoi-runc-et-pas-runsc)
    docker compose restart grist && docker compose up -d --wait --wait-timeout 300 grist
    docker compose logs --since "$depuis" grist | grep -c 'BOOT KEY'    # 0 attendu
    ```
+
+## Proxy en conteneur
+
+Quand le proxy TLS tourne dans un conteneur (celui d'Escouade, par exemple) et non sur l'hôte,
+`proxy.yaml` s'ajoute à `compose.yaml`. Il ne fait que trois choses (`tests/grist-compose.test.ts`) :
+
+- un réseau `proxy` (`grist_proxy` pour Docker), où sont Grist et le proxy, seuls. Le proxy le
+  rejoint comme réseau externe ; il n'entre pas dans le réseau `grist`, celui de Grist et du
+  serveur d'Escouade ;
+- plus de port publié sur l'hôte : seul le proxy joint Grist. Le dépannage par la clé de démarrage
+  passe alors par `docker compose exec grist curl … http://127.0.0.1:8484` ;
+- une étiquette, l'empreinte des scripts de sauvegarde montés dans Grist (voir plus bas).
+
+Chaque commande de la composition doit le lire, `sauvegarder.sh`, `restaurer.sh` et la ligne cron
+comprises : sinon `restaurer.sh` recréerait Grist sans le réseau du proxy. Par l'environnement, pas
+par `.env` :
+
+```sh
+export COMPOSE_FILE=compose.yaml:proxy.yaml
+export GRIST_EMPREINTE="$(cat sauvegarde/grist.py sauvegarde/s3.sh | sha256sum | cut -c1-16)"
+docker compose up -d --wait --wait-timeout 300
+```
+
+```
+15 3 * * * cd /chemin/vers/docker/grist && COMPOSE_FILE=compose.yaml:proxy.yaml ./sauvegarder.sh >> /var/log/grist-sauvegarde.log 2>&1
+```
+
+`Caddyfile.exemple` donne la configuration de Caddy en conteneur. Trois pièges, tenus par
+`tests/grist-compose.test.ts` :
+
+1. **Pas de `handle` autour du refus de `/boot`.** Dans l'ordre des directives de Caddy, `respond`
+   passe avant `reverse_proxy`, mais après `handle` : un bloc `handle { reverse_proxy grist:8484 }`
+   (courant quand le même Caddy sert plusieurs sites) rend la main à Grist avant le refus, et
+   `/boot` passe. Les deux directives se posent donc à plat dans le bloc du site :
+
+   ```
+   {$GRIST_HOST} {
+       @boot path_regexp (?i)^/((o|v|dw)/[^/]+/)*boot(/|$)
+       respond @boot 404
+       reverse_proxy grist:8484 {
+           header_up -X-Boot-Key
+       }
+   }
+   ```
+
+   Vérifier comme à l'étape 4 de Démarrer : `/boot` et `/dw/x/boot/login` rendent 404.
+2. **Le journal ne garde jamais la clé de démarrage.** Elle peut passer dans le chemin (`/boot/…`),
+   dans l'en-tête `X-Boot-Key`, dans le paramètre `boot-key` de `/admin?boot-key=…`, et dans le
+   `Referer` de chaque requête de cette page. Caddy masque déjà `Authorization` et les cookies, pas
+   ceux-là :
+
+   ```
+   log_skip @boot
+   log {
+       output stdout
+       format filter {
+           request>headers>X-Boot-Key delete
+           request>headers>Referer delete
+           request>uri query {
+               delete boot-key
+           }
+           wrap console
+       }
+   }
+   ```
+
+   Le prix : les tentatives sur `/boot`, toutes refusées, ne laissent pas de trace. Avec nginx :
+   `access_log off;` dans le `location` de `/boot`, et un `log_format` sans `$http_referer`, sans
+   `$http_x_boot_key` et avec `$uri` plutôt que `$request_uri`.
+3. **L'étiquette d'empreinte, pour que les fichiers modifiés soient relus.** Un montage se résout à
+   la création du conteneur. Un fichier monté seul, comme le `Caddyfile`, remplacé par `git` ou une
+   copie (nouveau fichier, même nom) n'est pas vu du conteneur, même après `caddy reload` ; un
+   dossier remplacé (déploiement par lien symbolique `courant`, copie qui recrée `sauvegarde/`) non
+   plus. Docker Compose ne recrée un conteneur que si sa configuration change : une étiquette
+   portant l'empreinte des fichiers montés le fait recréer quand ils changent. Pour Grist, c'est
+   `GRIST_EMPREINTE` de `proxy.yaml` ; pour Caddy, dans la composition qui le décrit :
+
+   ```yaml
+   services:
+     caddy:
+       volumes:
+         - ./Caddyfile:/etc/caddy/Caddyfile:ro
+       labels:
+         escouade.caddy-empreinte: ${CADDY_EMPREINTE:-}
+       networks: [default, grist_proxy]
+   networks:
+     grist_proxy:
+       external: true
+   ```
+
+   avec `CADDY_EMPREINTE="$(sha256sum Caddyfile | cut -c1-16)"` dans l'environnement de
+   `docker compose up`.
 
 ## L'organisation réservée à Escouade et son compte dédié
 
@@ -216,10 +328,35 @@ chaque fichier).
   Grist : la perte de la machine emporte les deux. `envoyer` le dit à chaque passage.
 - Une archive contient tous les documents et la base d'accueil, **clés d'API comprises**, et la clé
   de démarrage si elle n'a pas été retirée : la traiter comme un secret (guide du RSSI). Elle n'est
-  lisible que par son propriétaire.
+  lisible que par son propriétaire. Sans chiffrement, elle part **en clair** vers S3.
 
 Lister : `docker compose exec grist python3 /opt/escouade/grist.py lister` (volume local),
-`docker compose run --rm sauvegarde lister` (S3).
+`docker compose run --rm sauvegarde lister` (S3, archives en clair et chiffrées).
+
+### Chiffrer les archives
+
+Recommandé dès qu'il y a une destination S3. Avec `SAUVEGARDE_AGE_DESTINATAIRES`, chaque archive
+part vers S3 chiffrée par [age](https://age-encryption.org) vers ces clés publiques, sous le nom
+`grist-AAAAMMJJTHHMMSSZ.tar.gz.age`, et **jamais en clair** : `envoyer` refuse alors de copier une
+archive en clair, et `envoyer-chiffre` refuse ce qui n'est pas un fichier age.
+
+1. **Sur chaque poste qui pourra restaurer** (au moins deux, pour qu'une clé perdue ne rende pas
+   les archives illisibles) : `age-keygen -o cle-grist.txt`. La ligne `# public key: age1…` donne la
+   clé publique. **La clé privée reste sur ce poste**, ou dans un coffre : jamais sur la machine de
+   Grist, jamais dans un dépôt, jamais dans un `.env`.
+2. **Dans `.env`** : `SAUVEGARDE_AGE_DESTINATAIRES=age1…,age1…`, les clés publiques séparées par des
+   virgules. Une clé publique n'est pas un secret. Une valeur qui n'est pas une clé `age1…` (une clé
+   privée collée par erreur, par exemple) arrête la sauvegarde, sans rien envoyer.
+3. **Sur la machine de Grist** : `apt install age`. Le chiffrement se fait sur l'hôte : l'archive
+   sort du conteneur de Grist par un tube vers `age`, n'est jamais écrite en clair hors du volume,
+   et seule sa forme chiffrée passe par un fichier temporaire, retiré après l'envoi. Sans `age`,
+   `sauvegarder.sh` échoue et rien ne part.
+
+Chaque passage chiffre et envoie les archives du volume local qui ne sont pas encore sur S3, comme
+la copie en clair : un envoi manqué est rattrapé le lendemain. Le volume local garde les archives en
+clair, sur la même machine que les données de Grist. Les archives envoyées en clair avant le
+chiffrement restent sur S3 jusqu'à leur expiration par la règle de cycle de vie : les supprimer à la
+main si elles ne doivent pas attendre 30 jours.
 
 ## Restaurer
 
@@ -250,6 +387,32 @@ de Démarrer).
 **Sur une machine neuve** : la composition et son `.env` (avec la destination S3), les
 [prérequis](#prérequis), puis `./restaurer.sh <archive>`, qui démarre Grist sur les données
 rapportées.
+
+### Restaurer une archive chiffrée
+
+Une archive chiffrée ne se déchiffre pas sur la machine de Grist : la clé privée n'y est pas.
+`restaurer.sh` s'arrête alors avant de toucher à Grist, et affiche les commandes. L'archive revient
+chiffrée, se déchiffre là où est la clé, puis se dépose sur le volume en clair :
+
+```sh
+# Sur la machine de Grist : l'archive chiffrée, qui peut voyager telle quelle.
+docker compose run --rm --no-deps -T sauvegarde rapporter grist-AAAAMMJJTHHMMSSZ.tar.gz.age > grist-AAAAMMJJTHHMMSSZ.tar.gz.age
+# Sur le poste qui a la clé privée, puis retour par un canal sûr (scp) :
+age -d -i cle-grist.txt grist-AAAAMMJJTHHMMSSZ.tar.gz.age > grist-AAAAMMJJTHHMMSSZ.tar.gz
+# Sur la machine de Grist : dépôt sur le volume (refusé si ce n'est pas une archive en clair, ou si
+# le nom y est déjà), puis restauration comme plus haut.
+docker compose run --rm --no-deps -T sauvegarde deposer grist-AAAAMMJJTHHMMSSZ.tar.gz < grist-AAAAMMJJTHHMMSSZ.tar.gz
+shred -u grist-AAAAMMJJTHHMMSSZ.tar.gz
+./restaurer.sh grist-AAAAMMJJTHHMMSSZ.tar.gz
+```
+
+Sans passer par un fichier en clair sur la machine, depuis le poste qui a la clé :
+
+```sh
+ssh grist-hote 'cd /chemin/vers/docker/grist && docker compose run --rm --no-deps -T sauvegarde rapporter grist-AAAAMMJJTHHMMSSZ.tar.gz.age' \
+  | age -d -i cle-grist.txt \
+  | ssh grist-hote 'cd /chemin/vers/docker/grist && docker compose run --rm --no-deps -T sauvegarde deposer grist-AAAAMMJJTHHMMSSZ.tar.gz'
+```
 
 ### Revenir en arrière
 
@@ -302,7 +465,14 @@ puis l'essai. Sur la machine : une sauvegarde, puis
   `REQUEST` refusée (« REQUEST is not enabled ») ;
 - sauvegarde, copie vers S3, restauration depuis S3, puis les mêmes contrôles ; aucune clé de
   démarrage dans le journal du redémarrage, `/boot` et l'en-tête `X-Boot-Key` qui refusent
-  l'ancienne clé, `/boot` qui refuse une clé vide.
+  l'ancienne clé, `/boot` qui refuse une clé vide ;
+- sauvegarde chiffrée par age, avec des clés jetables : `envoyer` refuse le clair, l'objet sur S3
+  est un fichier age et l'archive n'y est pas en clair, `restaurer.sh` refuse l'archive chiffrée
+  sans la clé, puis restaure l'archive déchiffrée et déposée, et les mêmes contrôles.
+
+L'essai demande `age`, `age-keygen` et `gzip` sur la machine (`apt install age`), en plus des
+prérequis. Les scripts de sauvegarde sont aussi essayés sans Docker, devant de faux `docker`,
+`rclone` et `age` (`tests/grist-sauvegarde.test.ts`).
 
 Projet Compose `essai-grist`, aucun port publié, mémoire bornée, tout retiré à la fin
 (`docker compose down -v`).

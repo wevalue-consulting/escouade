@@ -312,6 +312,18 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   personnelle plus stricte, globs compris, l'emporte, et aucune règle personnelle n'est lue quand
   elles sont désactivées. Ce contrôle vaut pour un groupe, un passage de relais ou un envoi par
   application non reconnu comme un envoi ; un envoi reconnu garde sa carte d'envoi ordinaire.
+- **Grist : composition durcie** (#153). **Image tout-en-un** : le navigateur des collègues IA
+  n'écoute plus 4100 que sur `127.0.0.1` (`COMPUTER_BIND`, écrit en dur après les variables du
+  conteneur) ; sur le réseau de Grist, une formule sortie du bac à sable ne le joint plus. Le chart,
+  qui lance le navigateur seul, ne change pas. **Sauvegarde chiffrée** : avec
+  `SAUVEGARDE_AGE_DESTINATAIRES` (clés publiques age), les archives partent vers S3 chiffrées sur
+  l'hôte, sous `grist-….tar.gz.age`, et jamais en clair ; l'hôte doit avoir `age`. Sans cette
+  variable, rien ne change : elles partent en clair, comme avant. Restaurer une archive chiffrée
+  passe par `sauvegarde rapporter` et `sauvegarde deposer`, avec la clé privée tenue hors de la
+  machine. **Proxy en conteneur** : `docker/grist/proxy.yaml` (réseau `grist_proxy`, plus de port sur
+  l'hôte, étiquette d'empreinte) et `Caddyfile.exemple` ; `docs/grist.md` dit le piège du `handle`
+  de Caddy, le filtre du journal et l'étiquette d'empreinte, et qu'avec Entra l'affectation
+  obligatoire tient lieu du filtre de domaine que Grist n'a pas.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

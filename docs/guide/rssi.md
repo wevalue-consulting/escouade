@@ -41,7 +41,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 | Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts`. Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
 | Microsoft 365 (courriels, agenda, fichiers) | **Fermé par défaut.** Ouvert seulement quand l'exploitant nomme l'annuaire (`MICROSOFT_365_TENANT_ID`, à défaut `MICROSOFT_OAUTH_TENANT_ID` ; `common` refusé) et qu'un administrateur pose l'inscription Entra (**Administration → Applications**). Puis, avec le compte de chaque personne, vers `login.microsoftonline.com` (jetons), `graph.microsoft.com` (l'API) et l'hôte SharePoint de l'annuaire (téléchargement présigné, sans jeton, refusé vers tout hôte hors de `.sharepoint.com`). Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Permissions déléguées uniquement, jamais `Mail.Send`. Voir la [configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne). |
 | Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
-| Grist (composition `docker/grist/`, application Grist d'Escouade) | **Fermé par défaut côté Escouade.** L'application Grist n'appelle Grist que quand l'exploitant écrit `LASUITE_GRIST_URL`, `LASUITE_GRIST_API_KEY` et `LASUITE_GRIST_ORG` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec la clé du compte de service, vers l'API de Grist à cette adresse (`/api`), et nulle part ailleurs : aucune redirection n'est suivie. Ce qui part : identifiants de documents, de tables et de colonnes, filtres, valeurs écrites. Le serveur Grist appelle le fournisseur d'identité de `GRIST_OIDC_IDP_ISSUER` (découverte, jetons, profil). `REQUEST`, webhooks, télémétrie, vérification automatique des versions, liste de widgets et passage à l'édition complète sont coupés en dur (`tests/grist-compose.test.ts`). **Limites** : rien ne filtre ses sorties sur le réseau (réseau Docker `grist`, où le serveur d'Escouade est le seul autre conteneur) ; le bouton « Vérifier maintenant » du panneau d'administration envoie l'identifiant de l'installation et sa version à Grist Labs. Les formules n'ont pas de réseau, tant que leur bac à sable tient. La copie des sauvegardes part du conteneur `sauvegarde`, vers le S3 de `SAUVEGARDE_S3_BUCKET` s'il est écrit. Voir [Grist](#grist). |
+| Grist (composition `docker/grist/`, application Grist d'Escouade) | **Fermé par défaut côté Escouade.** L'application Grist n'appelle Grist que quand l'exploitant écrit `LASUITE_GRIST_URL`, `LASUITE_GRIST_API_KEY` et `LASUITE_GRIST_ORG` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec la clé du compte de service, vers l'API de Grist à cette adresse (`/api`), et nulle part ailleurs : aucune redirection n'est suivie. Ce qui part : identifiants de documents, de tables et de colonnes, filtres, valeurs écrites. Le serveur Grist appelle le fournisseur d'identité de `GRIST_OIDC_IDP_ISSUER` (découverte, jetons, profil). `REQUEST`, webhooks, télémétrie, vérification automatique des versions, liste de widgets et passage à l'édition complète sont coupés en dur (`tests/grist-compose.test.ts`). **Limites** : rien ne filtre ses sorties sur le réseau (réseau Docker `grist`, où le serveur d'Escouade est le seul autre conteneur) ; le bouton « Vérifier maintenant » du panneau d'administration envoie l'identifiant de l'installation et sa version à Grist Labs. Les formules n'ont pas de réseau, tant que leur bac à sable tient. La copie des sauvegardes part du conteneur `sauvegarde`, vers le S3 de `SAUVEGARDE_S3_BUCKET` s'il est écrit : chiffrée par age si `SAUVEGARDE_AGE_DESTINATAIRES` l'est, en clair sinon. Voir [Grist](#grist). |
 | Connecteurs d'applications par courtier (Composio, Arcade) | **Fermés par défaut.** Aucun client n'est construit tant que `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` n'est pas posée ; une clé vide n'ouvre rien. Services tiers d'éditeurs américains : le profil souverain les laisse vides, et le fork les remplace par des connecteurs hébergés dans le déploiement. Ouvert, un courtier échappe aux garanties des connecteurs Microsoft 365 et Notion de cette page : il pourrait proposer Outlook avec envoi, ou Notion par un compte partagé. |
 | Notifications mobiles (Expo, `exp.host`) | **Fermées par défaut.** Ouvertes seulement par `OPENBOT_EXPO_PUSH=true` avec `EXPO_PROJECT_ID` ; le titre et le début du message partent alors chez Expo. L'application mobile n'est pas livrée par Escouade. |
 | Réception de mails par Amazon SES | **Fermée par défaut.** Ouverte seulement par `OPENBOT_INBOUND_EMAIL_DOMAIN` et `OPENBOT_INBOUND_EMAIL_SNS_TOPIC_ARNS` ; service d'Amazon Web Services, à laisser vide. |
@@ -370,7 +370,15 @@ le déploiement (`server/src/plugins/grist.ts`), par l'API REST de Grist, sans s
 - **Le réseau** : quand Grist tourne sur la même machine, le serveur d'Escouade rejoint le réseau
   Docker de Grist (`grist_grist`), où Grist est seul. Postgres, les postes des collègues IA et la
   copie vers S3 n'y sont pas. En contrepartie, le serveur d'Escouade est joignable depuis le
-  conteneur de Grist : une formule sortie du bac à sable le verrait.
+  conteneur de Grist : une formule sortie du bac à sable le verrait. Elle n'y trouverait que son
+  port 3001, l'API, qui exige une session ou une clé : le navigateur des collègues IA, qui détient de
+  vraies sessions, n'écoute 4100 que sur `127.0.0.1` dans l'image tout-en-un, écrit en dur après les
+  variables du conteneur, qu'aucune ne rouvre (`tests/s6-computer-loopback.test.ts`).
+- **Proxy en conteneur** : Grist et le proxy partagent un réseau à eux (`grist_proxy`,
+  `docker/grist/proxy.yaml`), et Grist ne publie alors aucun port sur l'hôte. Le proxy n'entre pas
+  dans `grist_grist`. Les pièges de Caddy (un `handle` qui laisse passer `/boot`, un journal qui
+  garderait la clé de démarrage, un fichier modifié que le conteneur ne voit pas) sont dans
+  [`docs/grist.md`](../grist.md#proxy-en-conteneur).
 
 Ces garanties sont tenues par `server/tests/grist-config.test.ts`, `server/tests/grist.test.ts` (contre
 un faux Grist) et `server/tests/grist-connection.integration.test.ts` (sur une vraie base).
@@ -384,7 +392,16 @@ le voit pas.
   perte de la machine emporte Grist et ses sauvegardes.
 - **Une archive est un secret** : tous les documents, et la base d'accueil avec les clés d'API, que
   Grist garde en clair, et la clé de démarrage si elle n'a pas été retirée. Elle n'est lisible que
-  par son propriétaire sur la machine. Elle n'est pas chiffrée par la composition.
+  par son propriétaire sur la machine.
+- **Chiffrement vers S3, en option, recommandé** : avec `SAUVEGARDE_AGE_DESTINATAIRES` (des clés
+  publiques age), chaque archive part vers S3 chiffrée par age, et aucune ne part en clair : la
+  copie en clair est alors refusée, et le dépôt refuse ce qui n'est pas un fichier age
+  (`tests/grist-sauvegarde.test.ts`, `docker/grist/essai.sh`). Le chiffrement se fait sur l'hôte,
+  qui n'a que les clés publiques : **ni la machine de Grist ni la clé S3 ne permettent de relire les
+  archives**. Les clés privées restent sur les postes qui restaurent (au moins deux), jamais dans un
+  dépôt ni dans un `.env`. **Sans cette option, les archives partent en clair vers S3**, clés d'API
+  comprises. Sur le volume local, elles restent en clair dans tous les cas, sur la même machine que
+  les données. Restaurer demande la clé privée ([`docs/grist.md`](../grist.md#restaurer-une-archive-chiffrée)).
 - **Sur S3**, la clé n'a besoin que de lire, lister et déposer, sans droit de supprimer. `rclone`
   ne remplace rien, mais le droit de déposer permet d'écraser un objet du même nom : le bucket doit
   donc garder les versions (versionnage, ou verrou d'objet), avec une règle de cycle de vie qui
@@ -467,7 +484,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   - `docker inspect` sur le conteneur de Grist : runtime `runc`, `CapDrop` à `ALL`, `CapAdd` réduit
     aux cinq capacités du démarrage, `no-new-privileges:true`, `GRIST_PERSONAL_ORGS=false` ; son
     journal contient `gvisor check ok` ; pas de `COMPOSE_FILE` dans `.env`, pas de
-    `compose.override.yaml` hors dépannage ;
+    `compose.override.yaml` hors dépannage ; avec un proxy en conteneur, `COMPOSE_FILE` vaut
+    `compose.yaml:proxy.yaml` dans l'environnement des commandes et de la ligne cron, rien d'autre ;
   - `GRIST_ECOUTE` sur `127.0.0.1`, ou sur une adresse que seul le proxy TLS joint : sinon le proxy,
     qui ferme `/boot` et l'en-tête `X-Boot-Key`, peut être contourné. `docker compose port grist
     8484` rend `127.0.0.1:8484` par défaut ;
@@ -478,8 +496,14 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     liste que cette organisation ; la date d'expiration du compte et son créateur ;
   - `docker network inspect grist_grist` : deux conteneurs, Grist et le serveur d'Escouade ;
     `LASUITE_GRIST_API_KEY` seulement dans le `.env` d'Escouade, jamais dans un fichier versionné ;
+    depuis le conteneur de Grist, le port 4100 du serveur d'Escouade ne répond pas
+    (`docker compose exec grist curl -s -m 3 http://<serveur d'Escouade>:4100/health`, refusé) ;
+  - avec un proxy en conteneur, `docker network inspect grist_proxy` : deux conteneurs, Grist et le
+    proxy ; `docker compose port grist 8484` ne rend rien ;
   - la destination S3 des sauvegardes, les droits de sa clé (sans suppression), le versionnage du
-    bucket et sa règle de cycle de vie ;
+    bucket et sa règle de cycle de vie ; `SAUVEGARDE_AGE_DESTINATAIRES` écrit, avec les clés
+    publiques des postes qui restaurent, et sur S3 des objets `.tar.gz.age` seulement ; une
+    restauration d'essai depuis une archive chiffrée, avec une clé privée tenue hors de la machine ;
   - une archive de moins de 24 heures, et qui lit le journal de la tâche cron : rien d'autre ne
     signale une sauvegarde manquée. Les archives se listent par
     `docker compose exec grist python3 /opt/escouade/grist.py lister` (volume local) et
@@ -530,7 +554,6 @@ le serveur complet, n'est pas rejoué par mutant.
   aujourd'hui seuls les fichiers texte et les PDF sont lus.
 - Lecture des PDF isolée par le noyau (espace de noms, utilisateur distinct ou conteneur à part), au
   lieu d'un processus du même utilisateur dans le même conteneur.
-- Archives de sauvegarde de Grist chiffrées.
 - Dossier d'homologation type, réseau fermé par défaut.
 - Correctifs issus de la [revue de l'amont v1.0.3](../securite/constats-amont-v1.0.3.md) : jetons
   Compose publiés par défaut, jeton du poste lisible par une commande, réseau des postes ouvert aux
