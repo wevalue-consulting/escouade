@@ -22,6 +22,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [10](10-une-seule-marque.md) | Une seule marque | v1 (logo d'Escouade, plus de lien vers l'amont), pilote administration (nom côté serveur, `/aide`), plus tard (Recorder, noms hérités) | hors lot |
 | [11](11-un-seul-chemin-de-traduction.md) | Un seul chemin de traduction | v1 (skill de rédaction, textes en dur, erreurs de la dictée et des pièces jointes, registre), pilote administration (le reste) | hors lot |
 | [12](12-un-deploiement-qui-tient.md) | Un déploiement qui tient | v1 proposée (conversation sortie de la mémoire : le test, puis la correction), pilote administration (réplica, chart) | hors lot ; nettoyage Intelligence (chart) |
+| [13](13-connexions-sans-redemander.md) | Des connexions sans redemander | v1 (guide, nom d'utilisateur masqué, demande échue fermée, puis l'accord sans navigateur), plus tard (l'accord dans la conversation ouverte) | hors lot |
 
 Prérequis communs :
 
@@ -42,6 +43,10 @@ jour-là ; ce qui reste se place par rapport à deux jalons :
 - avant l'ouverture aux Valuers (point 6 de `docs/v1.md`) : un réglage à l'écran de l'instance,
   #112, et quatre issues des specs 09, 10 et 11 (#182, #184, #186, #188) ;
 - avant l'homologation et l'ouverture du dépôt (point 13) : la spec 08 et le reste des parts v1.
+
+La spec 13 permet à un collègue IA de se connecter seul à un site, avec l'accord de la personne,
+pour qu'une tâche programmée ne s'arrête plus sur la connexion. Elle est en revue ; sa question 14
+(l'ordinateur partagé) attend Félix et Yacine.
 
 Chaque découpage donne les prérequis de chaque issue et le dépôt où elle vit.
 
@@ -106,6 +111,12 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   collègues ailleurs ; le chart Helm retiré. Ils retiennent aussi les propositions du pilotage :
   #181, #185 et #187 réduites en v1, le test de #190 d'abord, #178 coupée en deux, liste réseau
   vide par défaut, #194 et #195 plus tard.
+- 5 décembre 2026 : spec 13 écrite, relue par un agent qui ne l'avait pas écrite, et proposée dans
+  la PR #221 ([#219](https://github.com/wevalue-consulting/escouade/issues/219)). Le même jour, le
+  pilotage la relit (« à corriger ») et elle est corrigée : l'accord ne sert que sans navigateur en
+  v1, l'issue 4 est coupée en quatre (4a à 4d). Yacine tranche les questions 1, 2, 3 et 6 (capacité
+  ouverte par défaut, collègues IA publiés compris, contenu extérieur jugé sur la conversation, tout
+  en v1) ; le pilotage, les questions 7 à 13. La question 14 reste ouverte.
 
 ## Gabarit
 
@@ -156,6 +167,7 @@ Les mots de l'interface suivent le
 | Registre | Le journal d'audit de l'instance : qui a fait quoi, pour qui, quand. | `audit_events` |
 | Règles d'action | Ce qu'un collègue IA fait sans demander, après validation, ou jamais. | `approvals`, `boundary rules` |
 | Droit | Ce qu'un administrateur accorde à un collègue IA : une application, une compétence, un autre collègue. | `grant` |
+| Accord | La permission qu'une personne donne à un collègue IA de se connecter à un site avec l'un de ses identifiants enregistrés, sans formulaire (spec 13). Ce n'est pas un droit : la personne le donne, pour elle seule. | `saved_login_grants` (à créer) |
 | Application | Un service branché dans Administration > Applications, qui donne des outils. | `plugin`, `connector`, serveur MCP |
 | Administration | « Administration > … » désigne le menu de l'administrateur dans l'interface ; « une administration », un organisme public client. | |
 | Brique | Un service numérique de l'État qu'on branche comme application : Grist, Docs, plus tard Fichiers, Tchap, Visio. | |
