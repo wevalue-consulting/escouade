@@ -34,6 +34,15 @@ demande. Les bornes (1 000 conversations, 100 runs par conversation, 512 Mo) son
 déploiement. Pour suivre le nombre de conversations de l'instance :
 `select count(*) from local_threads;`.
 
+Si la base ne répond pas au moment de relire une conversation, le serveur ne la sert pas vide : la
+route des messages, la reprise du flux et l'envoi d'un message répondent 503, et le journal dit
+« Conversation … : la relecture en base a échoué ». Pendant la panne, une conversation neuve
+reçoit aussi 503 : le serveur ne peut pas savoir si elle existe déjà. Les personnes lisent sous
+leur message qu'il n'a pas été envoyé, et le renvoient. Rien n'est écrit, et rien n'est perdu : la
+conversation se relit dès que la base répond. Une relecture lente, que l'app cesse d'attendre au
+bout de 1,5 seconde, ne perd rien non plus : le message suivant s'ajoute à l'historique en base,
+sans le remplacer.
+
 **Mise à jour qui supprime des données (lot 3, C, #32).** Deux migrations passent au démarrage de
 cette version. `0092_channel_threads` renomme la table des fils de conversation
 (`intelligence_channel_mappings` devient `channel_threads`) sans toucher à ses lignes.

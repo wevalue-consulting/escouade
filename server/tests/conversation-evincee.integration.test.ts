@@ -34,7 +34,9 @@ import {
 import {
   evictionLine,
   keepHistory,
+  lostHead,
   PostgresAgentRunner,
+  UNREAD_THREAD,
 } from "../src/runtime/postgres-agent-runner";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { testEnvironment } from "./support/environment";
@@ -221,6 +223,10 @@ async function forget(threadIds: string[]) {
 
 const contents = (messages: unknown[]) =>
   messages.map((message) => (message as { content?: unknown }).content);
+
+/** Le tour de chaque run en mémoire (« Tour 2 »…), lu dans ses événements. */
+const turnsOf = (runs: { events: unknown[] }[]) =>
+  runs.map((run) => JSON.stringify(run.events).match(/Tour \d+/)?.[0]);
 
 /** Un Bot en mémoire, pour les runs lancés directement sur le runner. */
 class EchoAgent extends AbstractAgent {
@@ -536,6 +542,17 @@ describe("une conversation évincée de la mémoire", () => {
     expect(ɵGLOBAL_STORE.peek(ids[0] as string)).toBeUndefined();
     const latest = ɵGLOBAL_STORE.peek(ids[2] as string);
     expect(latest?.historicRuns).toHaveLength(3);
+    // Les trois derniers runs, dans l'ordre, et non les trois premiers (#242 : `desc` du `LATERAL`).
+    expect(turnsOf(latest?.historicRuns ?? [])).toEqual([
+      "Tour 2",
+      "Tour 3",
+      "Tour 4",
+    ]);
+    // La relecture d'une conversation évincée lit aussi ses derniers runs (`desc` de `#load`).
+    expect(await restarted.ensureLoaded(ids[0] as string)).toBe("loaded");
+    expect(
+      turnsOf(ɵGLOBAL_STORE.peek(ids[0] as string)?.historicRuns ?? []),
+    ).toEqual(["Tour 2", "Tour 3", "Tour 4"]);
 
     // Une borne à zéro conversation : le démarrage ne lit rien.
     ɵGLOBAL_STORE.clear();
@@ -686,7 +703,7 @@ describe("les gardes de l'écriture et de la relecture", () => {
     await Bun.sleep(50);
     expect(selects).toBe(0);
     release();
-    expect(await Promise.all([first, second])).toEqual([true, true]);
+    expect(await Promise.all([first, second])).toEqual(["loaded", "loaded"]);
     // Une ligne de conversation, puis ses runs : une seule relecture pour les deux appels.
     expect(selects).toBe(2);
 
@@ -716,13 +733,40 @@ describe("les gardes de l'écriture et de la relecture", () => {
     // La relecture démarre, la purge passe avant la suppression en base.
     const loading = runner.ensureLoaded(threadId);
     await runner.forgetThreads([threadId]);
-    expect(await loading).toBe(false);
+    expect(await loading).toBe("absent");
     expect(ɵGLOBAL_STORE.peek(threadId)).toBeUndefined();
     // Et une relecture lancée après la purge, avant que la base ne soit vidée, non plus.
-    expect(await runner.ensureLoaded(threadId)).toBe(false);
+    expect(await runner.ensureLoaded(threadId)).toBe("absent");
     expect(ɵGLOBAL_STORE.peek(threadId)).toBeUndefined();
     await forget([threadId]);
   }, 30_000);
+});
+
+describe("lostHead", () => {
+  const m = (id: string, role = "user") => ({ id, role, content: id });
+
+  test("une coupe en fin de liste n'a pas perdu le début : « Régénérer » s'écrit tel quel", () => {
+    expect(lostHead([m("a"), m("b"), m("c")], [m("a"), m("b"), m("c2")])).toBe(
+      false,
+    );
+    expect(lostHead([m("a"), m("b")], [m("a")])).toBe(false);
+  });
+
+  test("un instantané sans le début de la base, ou sans rien de commun avec elle, l'a perdu", () => {
+    expect(lostHead([m("a"), m("b"), m("c")], [m("b"), m("c"), m("d")])).toBe(
+      true,
+    );
+    expect(lostHead([m("a"), m("b")], [m("c"), m("d")])).toBe(true);
+    expect(lostHead([m("a")], [])).toBe(true);
+  });
+
+  test("une base vide n'a rien à perdre, et un message `activity` en tête ne compte pas", () => {
+    expect(lostHead([], [m("a")])).toBe(false);
+    expect(lostHead([m("s", "activity"), m("a")], [m("a"), m("b")])).toBe(
+      false,
+    );
+    expect(lostHead([m("s", "activity"), m("a")], [m("b")])).toBe(true);
+  });
 });
 
 describe("keepHistory", () => {
@@ -751,4 +795,325 @@ describe("keepHistory", () => {
       m("b", "B modifié"),
     ]);
   });
+});
+
+/**
+ * La base du test, dont on règle les lectures : en panne (chaque lecture et chaque écriture lèvent),
+ * ou lente (chaque lecture attend qu'on la laisse finir). Le runner n'en voit pas d'autre.
+ */
+function unsteady() {
+  let down = false;
+  let gate: Promise<void> | undefined;
+  const failure = () => new Error("La base ne répond pas.");
+  /** Une requête Drizzle dont le résultat attend `wait`, à travers toute la chaîne de ses appels. */
+  const slowed = <T extends object>(value: T, wait: Promise<void>): T =>
+    new Proxy(value, {
+      get(target, property) {
+        const member = Reflect.get(target, property, target);
+        if (typeof member !== "function") return member;
+        if (property === "then")
+          return (
+            resolve?: (value: unknown) => unknown,
+            reject?: (error: unknown) => unknown,
+          ) => wait.then(() => member.call(target, resolve, reject));
+        return (...args: unknown[]) => {
+          const result = member.apply(target, args);
+          return typeof result === "object" && result !== null
+            ? slowed(result, wait)
+            : result;
+        };
+      },
+    });
+  const base = new Proxy(database, {
+    get(target, property, receiver) {
+      if (property === "select")
+        return (...args: Parameters<typeof database.select>) => {
+          if (down) throw failure();
+          const query = target.select(...args);
+          return gate ? slowed(query, gate) : query;
+        };
+      if (property === "transaction")
+        return (...args: Parameters<typeof database.transaction>) =>
+          down ? Promise.reject(failure()) : target.transaction(...args);
+      const value = Reflect.get(target, property, receiver);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return {
+    database: base,
+    down: () => {
+      down = true;
+    },
+    up: () => {
+      down = false;
+    },
+    /** Rend les lectures lentes ; rend de quoi les laisser finir. */
+    slow: () => {
+      let release = () => {};
+      gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        gate = undefined;
+        release();
+      };
+    },
+  };
+}
+
+/** Une requête au runtime telle quelle : son statut et son corps. */
+async function call(handler: Handler, path: string, body?: unknown) {
+  const response = await handler.fetch(
+    new Request(
+      `http://127.0.0.1/api/copilotkit/${path}`,
+      body === undefined
+        ? {}
+        : {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              accept: "text/event-stream",
+            },
+            body: JSON.stringify(body),
+          },
+    ),
+  );
+  return { status: response.status, body: await response.text() };
+}
+
+/** La route des messages, statut compris : `screen` lit une erreur comme une conversation vide. */
+const messagesRoute = (handler: Handler, threadId: string) =>
+  call(
+    handler,
+    `threads/${encodeURIComponent(threadId)}/messages?agentId=echo`,
+  );
+
+/** Un run qui envoie exactement ces messages, comme « Régénérer » renvoie la liste coupée. */
+const runWith = (handler: Handler, threadId: string, messages: unknown[]) =>
+  call(handler, "agent/echo/run", {
+    threadId,
+    runId: `run-${randomUUID()}`,
+    state: {},
+    messages,
+    tools: [],
+    context: [],
+    forwardedProps: {},
+  });
+
+/** La reprise du flux, que l'app lance en ouvrant une conversation (`join-thread.ts`). */
+const connect = (handler: Handler, threadId: string) =>
+  call(handler, "agent/echo/connect", {
+    threadId,
+    runId: `run-${randomUUID()}`,
+    state: {},
+    messages: [],
+    tools: [],
+    context: [],
+    forwardedProps: {},
+  });
+
+/** Une conversation de deux tours en base, que la mémoire a évincée. */
+async function twoTurnsEvicted(handler: Handler, runner: PostgresAgentRunner) {
+  const threadId = `t-${randomUUID()}`;
+  await say(handler, threadId, "Un");
+  await runner.flush();
+  await say(handler, threadId, "Deux", await screen(handler, threadId));
+  await runner.flush();
+  expect(contents(await stored(threadId))).toEqual([
+    "Un",
+    "Reçu : Un",
+    "Deux",
+    "Reçu : Deux",
+  ]);
+  ɵGLOBAL_STORE.clear();
+  return threadId;
+}
+
+describe("une relecture échouée ou lente ne raccourcit pas l'historique (#242)", () => {
+  test("panne brève : la relecture échoue, la route des messages répond 503, et le run d'après la panne garde tout l'historique", async () => {
+    const failed: string[] = [];
+    const base = unsteady();
+    const runner = new PostgresAgentRunner({
+      database: base.database,
+      maxThreads: 2,
+      onReadError: (_error, threadId) => failed.push(threadId),
+    });
+    runners.push(runner);
+    const runtime = mount(runner, { id: `u-${randomUUID()}` });
+    const threadId = await twoTurnsEvicted(runtime.handler, runner);
+
+    // La base tombe le temps d'une relecture. L'app n'a rien à montrer.
+    base.down();
+    const during = await messagesRoute(runtime.handler, threadId);
+    base.up();
+    expect(failed).toEqual([threadId]);
+
+    // La base revient. L'écran, resté vide, envoie le seul nouveau message.
+    const after = await say(runtime.handler, threadId, "Trois", []);
+    expect(after.body).toContain("Reçu : Trois");
+    await runner.flush();
+    const whole = [
+      "Un",
+      "Reçu : Un",
+      "Deux",
+      "Reçu : Deux",
+      "Trois",
+      "Reçu : Trois",
+    ];
+    expect(contents(await stored(threadId))).toEqual(whole);
+    // La mémoire, qui n'avait que ce tour, est relue entière à la lecture suivante.
+    expect(contents(await screen(runtime.handler, threadId))).toEqual(whole);
+
+    // Et la route des messages a dit la panne, au lieu de répondre « vide » (`{messages: []}`, que
+    // l'app lit comme une conversation chargée).
+    expect(during.status).toBe(503);
+    expect(JSON.parse(during.body)).toEqual({
+      error: UNREAD_THREAD,
+      code: "thread_unavailable",
+    });
+  }, 30_000);
+
+  test("relecture lente : l'app a renoncé à l'attendre, la relecture finit côté serveur, et le message suivant garde tout l'historique", async () => {
+    const base = unsteady();
+    const runner = new PostgresAgentRunner({
+      database: base.database,
+      maxThreads: 2,
+    });
+    runners.push(runner);
+    const runtime = mount(runner, { id: `u-${randomUUID()}` });
+    const threadId = await twoTurnsEvicted(runtime.handler, runner);
+
+    // La relecture dépasse le délai de l'app (1,5 s, `THREAD_MESSAGES_DEADLINE_MS`) : l'écran reste
+    // vide, avec son avis. Côté serveur, elle finit quand même et remet la conversation en mémoire.
+    const release = base.slow();
+    const late = screen(runtime.handler, threadId);
+    await Bun.sleep(30);
+    expect(ɵGLOBAL_STORE.peek(threadId)).toBeUndefined();
+    release();
+    await late;
+    expect(ɵGLOBAL_STORE.peek(threadId)).toBeDefined();
+
+    // Le message suivant part de l'écran vide.
+    await say(runtime.handler, threadId, "Trois", []);
+    await runner.flush();
+    expect(contents(await stored(threadId))).toEqual([
+      "Un",
+      "Reçu : Un",
+      "Deux",
+      "Reçu : Deux",
+      "Trois",
+      "Reçu : Trois",
+    ]);
+  }, 30_000);
+
+  test("pendant une panne, un run et une reprise du flux répondent 503 et rien n'est écrit, même pour une conversation neuve", async () => {
+    const base = unsteady();
+    const runner = new PostgresAgentRunner({
+      database: base.database,
+      maxThreads: 2,
+      onReadError: () => {},
+    });
+    runners.push(runner);
+    const runtime = mount(runner, { id: `u-${randomUUID()}` });
+    const threadId = await twoTurnsEvicted(runtime.handler, runner);
+    const fresh = `t-${randomUUID()}`;
+
+    base.down();
+    const run = await say(runtime.handler, threadId, "Pendant la panne", []);
+    const resumed = await connect(runtime.handler, threadId);
+    // La lecture qui échoue ne distingue pas une conversation absente d'une conversation présente.
+    const newcomer = await say(runtime.handler, fresh, "Bonjour");
+    base.up();
+    expect(run.status).toBe(503);
+    expect(JSON.parse(run.body)).toEqual({
+      error: UNREAD_THREAD,
+      code: "thread_unavailable",
+    });
+    expect(resumed.status).toBe(503);
+    expect(newcomer.status).toBe(503);
+    await runner.flush();
+    expect(ɵGLOBAL_STORE.peek(threadId)).toBeUndefined();
+    expect(contents(await stored(threadId))).toEqual([
+      "Un",
+      "Reçu : Un",
+      "Deux",
+      "Reçu : Deux",
+    ]);
+    expect(await stored(fresh)).toEqual([]);
+  }, 30_000);
+
+  test("la reprise du flux d'une conversation évincée la relit en base et rejoue ses tours", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const runtime = mount(runner, { id: `u-${randomUUID()}` });
+    const threadId = await twoTurnsEvicted(runtime.handler, runner);
+
+    const resumed = await connect(runtime.handler, threadId);
+    expect(resumed.status).toBe(200);
+    expect(resumed.body).toContain("Reçu : Un");
+    expect(resumed.body).toContain("Reçu : Deux");
+    expect(ɵGLOBAL_STORE.peek(threadId)).toBeDefined();
+  }, 30_000);
+
+  test("les événements et l'état d'une conversation évincée sont relus en base avant d'être servis", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const runtime = mount(runner, { id: `u-${randomUUID()}` });
+    const threadId = await twoTurnsEvicted(runtime.handler, runner);
+    const route = (what: string) =>
+      call(
+        runtime.handler,
+        `threads/${encodeURIComponent(threadId)}/${what}?agentId=echo`,
+      );
+
+    const events = await route("events");
+    expect(events.status).toBe(200);
+    expect(events.body).toContain("Reçu : Deux");
+    expect(ɵGLOBAL_STORE.peek(threadId)).toBeDefined();
+
+    ɵGLOBAL_STORE.clear();
+    const state = await route("state");
+    expect(state.status).toBe(200);
+    expect(ɵGLOBAL_STORE.peek(threadId)).toBeDefined();
+  }, 30_000);
+
+  test("un écran qui n'a que la fin de la conversation ne raccourcit pas la base", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const runtime = mount(runner, { id: `u-${randomUUID()}` });
+    const threadId = await twoTurnsEvicted(runtime.handler, runner);
+
+    const tail = (await screen(runtime.handler, threadId)).slice(2);
+    expect(contents(tail)).toEqual(["Deux", "Reçu : Deux"]);
+    await say(runtime.handler, threadId, "Trois", tail);
+    await runner.flush();
+    expect(contents(await stored(threadId))).toEqual([
+      "Un",
+      "Reçu : Un",
+      "Deux",
+      "Reçu : Deux",
+      "Trois",
+      "Reçu : Trois",
+    ]);
+  }, 30_000);
+
+  test("« Régénérer » sur une conversation relue : la liste coupée en fin est écrite telle quelle", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const runtime = mount(runner, { id: `u-${randomUUID()}` });
+    const threadId = await twoTurnsEvicted(runtime.handler, runner);
+    const before = await stored(threadId);
+
+    // Relue en base, puis la dernière réponse régénérée : l'écran renvoie tout, sauf elle.
+    const shown = await screen(runtime.handler, threadId);
+    const again = await runWith(runtime.handler, threadId, shown.slice(0, -1));
+    expect(again.body).toContain("Reçu : Deux");
+    await runner.flush();
+    const after = await stored(threadId);
+    expect(contents(after)).toEqual(["Un", "Reçu : Un", "Deux", "Reçu : Deux"]);
+    expect(after.slice(0, 3).map((message) => message.id)).toEqual(
+      before.slice(0, 3).map((message) => message.id),
+    );
+    expect(after[3]?.id).not.toBe(before[3]?.id);
+  }, 30_000);
 });

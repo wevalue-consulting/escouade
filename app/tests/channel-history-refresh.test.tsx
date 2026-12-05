@@ -51,7 +51,7 @@ const local: Message = {
 };
 const broken = { id: "broken", role: "user", content: null };
 const unavailable =
-  "Couldn't load earlier messages. You can keep using this conversation.";
+  "Couldn't load earlier messages. They're still saved, but the Bot is answering without them.";
 const oneHole =
   "One earlier message couldn't be read, so it isn't shown. Everything else is here.";
 let originalFetch: typeof fetch;

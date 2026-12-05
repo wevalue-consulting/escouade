@@ -437,6 +437,30 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   pendant la main prise, il reste hors chaîne, ce que dit le guide. Les câblages de la chaîne
   laissés sans test par #155 en ont un : la porte sans contrôles, l'en-tête du run sur
   `/api/approvals/computer`, et le run passé à l'attente de la main.
+- **Conversations : une relecture échouée ou lente ne raccourcit plus l'historique** (#242, suite de
+  #190, spec 12 §1). Deux cas restaient où une conversation évincée de la mémoire perdait son
+  historique en base. Dans le premier, la base tombait le temps d'une relecture : la route des
+  messages répondait « vide », l'écran se croyait chargé, et le message suivant remplaçait tout
+  l'historique par ce seul tour. Dans le second, la relecture dépassait le délai de l'app (1,5 s) :
+  l'écran restait vide pendant que le serveur la finissait, et le message suivant faisait de même.
+  Désormais :
+  - Une relecture qui échoue fait répondre 503 à la route des messages, à la reprise du flux et au
+    run (`code` : `thread_unavailable`), au lieu de servir une mémoire vide. Rien n'est écrit. Sous
+    le message refusé, l'app montre la phrase du serveur : « La conversation n'a pas pu être relue
+    en base : votre message n'a pas été envoyé. Réessayez dans un instant. »
+    Une conversation neuve reçoit aussi 503 pendant la panne : la lecture qui échoue ne distingue pas
+    une conversation absente d'une conversation présente.
+  - Un run dont la liste de messages a perdu le début de l'historique en base (rien en commun avec
+    lui, ou ses premiers messages manquants) ne le raccourcit plus : la base garde tout, les nouveaux
+    messages s'ajoutent, et la mémoire est relue à la lecture suivante. Une liste coupée en fin
+    (« Régénérer ») s'écrit toujours telle quelle.
+  - La relecture se fait en dernier dans le crochet du runtime, après le contexte des données
+    d'utilisation et la marque du run.
+  - L'avis de l'app dit ce qui est vrai : « Impossible de charger les messages précédents. Ils
+    restent enregistrés, mais le collègue IA répond sans eux. », dans une conversation comme avec un
+    collègue IA seul.
+  - Reste ouvert : une liste qui garde le début et la fin mais perd un message du milieu s'écrit
+    encore plus courte (#259).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

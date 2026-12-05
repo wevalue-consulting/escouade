@@ -53,7 +53,8 @@ type RunPlan =
   | { kind: "fails"; message: string }
   | { kind: "calls"; tool: string }
   | { kind: "answers"; text: string }
-  | { kind: "stalls"; text: string };
+  | { kind: "stalls"; text: string }
+  | { kind: "refused"; status: number; body: unknown };
 
 let originalFetch: typeof fetch;
 let plans: RunPlan[] = [];
@@ -93,6 +94,12 @@ function remember(threadId: string, messages: Message[]) {
 function run(input: RunAgentInput): Response {
   const plan = plans.shift();
   if (!plan) throw new Error("A run nobody planned for");
+  // Refused before it starts, as the runtime's hook refuses it: nothing streamed, nothing stored.
+  if (plan.kind === "refused")
+    return new NativeResponse(JSON.stringify(plan.body), {
+      status: plan.status,
+      headers: { "content-type": "application/json" },
+    });
   const started = {
     type: "RUN_STARTED",
     threadId: input.threadId,
@@ -433,4 +440,28 @@ test("a turn that fails in a run after its browser steps says so, as one that fa
   await waitFor(() =>
     expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
   );
+});
+
+test("a run refused because the conversation could not be read back (#242) says so in the server's words, and nothing is stored", async () => {
+  // `unreadThreadResponse` of server/src/runtime/postgres-agent-runner.ts, word for word.
+  const UNREAD =
+    "La conversation n'a pas pu être relue en base : votre message n'a pas été envoyé. Réessayez dans un instant.";
+  plans = [
+    {
+      kind: "refused",
+      status: 503,
+      body: { error: UNREAD, code: "thread_unavailable" },
+    },
+  ];
+  const live = open();
+  await send(live, "Summarise my inbox");
+  const shown = await live.findByTestId("transcript-stopped");
+  expect(shown.textContent).toBe(UNREAD);
+  expect(stored.get(channel.threadId) ?? []).toEqual([]);
+  await waitFor(() =>
+    expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+  );
+  // The words go back in the box, to send again once the base answers.
+  const box = live.getByRole("textbox", { name: "Message" });
+  await waitFor(() => expect(box.textContent).toBe("Summarise my inbox"));
 });
