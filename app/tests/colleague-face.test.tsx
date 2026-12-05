@@ -187,6 +187,24 @@ test("les trois marqueurs se distinguent par leur forme, pas seulement par leur 
   expect(view.container.querySelectorAll("[data-marker] .dot")).toHaveLength(3);
 });
 
+test("sous 28 pixels, le marqueur grossit d'un tiers autour de son centre ; à 32 pixels, non", () => {
+  const scaleAt = (size: number) => {
+    const view = render(
+      <ColleagueFace name="V" seed="veille" size={size} state="waiting" />,
+    );
+    const marker = view.container.querySelector("[data-marker]");
+    const transform = marker?.parentElement?.getAttribute("transform") ?? null;
+    view.unmount();
+    return transform;
+  };
+  // À 20 pixels, la plus petite tête de la conversation : grossi autour de (41, 41).
+  expect(scaleAt(20)).toBe("translate(41 41) scale(1.35) translate(-41 -41)");
+  expect(scaleAt(27)).toBe("translate(41 41) scale(1.35) translate(-41 -41)");
+  // À 32 pixels, à l'échelle de la tête : rien autour du marqueur.
+  expect(scaleAt(28)).toBeNull();
+  expect(scaleAt(32)).toBeNull();
+});
+
 test("le marqueur « attend une validation » est orange #fb5f24, marqué d'un « ! » qui bat", () => {
   const view = render(<ColleagueFace name="V" seed="veille" state="waiting" />);
   const badge = view.container.querySelector(".badge[data-marker='waiting']");

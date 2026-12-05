@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
   type ConversationTurn,
   useColleagueState,
   waitingIn,
   waitingKeys,
+  workingInRow,
 } from "@/lib/agents/colleague-state";
 import { approvalInboxOptions } from "@/lib/approvals";
-import type { ChannelWork } from "@/lib/channels/queries";
+import {
+  type ChannelWork,
+  channelListQueryOptions,
+} from "@/lib/channels/queries";
+
+/** Ce que la ligne de la conversation dit de son collègue, dans la liste en cache. */
+type RowSignals = { working: boolean; busy?: boolean };
+
+const NO_ROW: RowSignals = { working: false };
 
 /**
  * Escouade (#86, spec 07) : la tête du collègue IA dans l'en-tête de la conversation, avec son état.
@@ -19,14 +28,17 @@ import type { ChannelWork } from "@/lib/channels/queries";
  * - attend une validation : une carte en attente avec son `botId` et le `threadId` de la
  *   conversation ;
  * - au travail, ou réfléchit : le tour de la conversation, que `ChannelChat` décrit (`turn`), ou
- *   du `work`, comme dans la barre latérale : une tâche programmée qui tourne dans la conversation
- *   ouverte, ou un relais dont il attend la réponse, le montre au travail ici aussi ;
+ *   ce que la barre latérale en dit : le `busy` et le `work` de sa ligne dans la liste en cache, et
+ *   le `work` de la conversation. Un tour que ce montage n'a pas lancé (une conversation où l'on
+ *   revient, un autre onglet, une livraison depuis la messagerie), une tâche programmée ou un
+ *   relais dont il attend la réponse le montrent au travail ici aussi ;
  * - a fini : 30 secondes après la fin du travail, une fois la boîte relue sans carte pour lui.
  *
  * L'appelant la remonte quand la conversation change (`key`), pour qu'un collègue n'hérite pas du
  * « a fini » d'un autre. Le tour d'une autre conversation est ignoré pour la même raison.
  *
- * La boîte des validations est relue par l'annonce (`ColleagueAnnouncer`) : pas de minuteur ici.
+ * La boîte des validations est relue par l'annonce (`ColleagueAnnouncer`), et la liste par la barre
+ * latérale : pas de minuteur ni de requête ici (`enabled: false`).
  */
 export function ConversationAvatar({
   channelId,
@@ -45,18 +57,32 @@ export function ConversationAvatar({
   turn: ConversationTurn | null;
   size: number;
 }) {
-  const inbox = useQuery({
+  const waiting = useQuery({
     ...approvalInboxOptions(),
     refetchInterval: false,
     select: waitingKeys,
-  });
+  }).data;
+  const row =
+    useInfiniteQuery({
+      ...channelListQueryOptions(),
+      enabled: false,
+      select: (data): RowSignals => {
+        const found = data.pages
+          .flatMap((page) => page.channels)
+          .find((channel) => channel.id === channelId);
+        return found
+          ? { working: workingInRow(found), busy: found.busy }
+          : NO_ROW;
+      },
+    }).data ?? NO_ROW;
   const ours = turn?.channelId === channelId ? turn : null;
   const state = useColleagueState({
     waiting:
-      threadId !== undefined && waitingIn(inbox.data ?? [], threadId, agentIds),
-    working: (ours?.working ?? false) || (work?.length ?? 0) > 0,
+      threadId !== undefined && waitingIn(waiting ?? [], threadId, agentIds),
+    working:
+      (ours?.working ?? false) || row.working || (work?.length ?? 0) > 0,
     thinking: ours?.thinking ?? false,
-    checkedAt: inbox.dataUpdatedAt,
+    busy: row.busy,
   });
   return <ChannelAvatar participantIds={agentIds} size={size} state={state} />;
 }

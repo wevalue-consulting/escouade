@@ -1043,6 +1043,7 @@ export function ChannelChat({
    * le tour, « réfléchit » tant qu'aucun appel d'outil n'attend son résultat.
    */
   const turn = conversationTurn({
+    running: agent.isRunning,
     turnsInFlight,
     carryingOn,
     messages: agent.messages,

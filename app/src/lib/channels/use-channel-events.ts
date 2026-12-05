@@ -397,7 +397,11 @@ export function useChannelEvents() {
          * boîte est relue tout de suite : la tête du collègue attend cette relecture pour dire
          * « a fini » ou « attend votre validation » (`useColleagueState`).
          */
-        if (activity.busy === false || activity.work?.length === 0) {
+        if (
+          activity.busy === false ||
+          // Un relais qui se règle sans tour : `work` seul, vide. Pas le `work: []` d'un début de tour.
+          (activity.busy !== true && activity.work?.length === 0)
+        ) {
           void queryClient.invalidateQueries({ queryKey: ["approvals"] });
         }
 

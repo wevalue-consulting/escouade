@@ -26,9 +26,10 @@
  * minuteurs.
  */
 import type { Message } from "@ag-ui/core";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { ColleagueState } from "@/components/agents/colleague-face";
-import type { ApprovalInboxData } from "@/lib/approvals";
+import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
 import type { ChannelWork } from "@/lib/channels/queries";
 import { unansweredToolCalls } from "@/lib/copilot/repair-history";
 
@@ -52,15 +53,25 @@ export type ColleagueSignals = {
   thinking?: boolean;
   /**
    * Quand la boîte des validations a été lue pour la dernière fois (`dataUpdatedAt`). Absent, la fin
-   * du travail vaut « a fini » tout de suite.
+   * du travail vaut « a fini » tout de suite. `useColleagueState` le lit lui-même.
    */
   checkedAt?: number;
+  /**
+   * Le drapeau `busy` de la ligne de la conversation, tel que la liste en cache le porte : vrai ou
+   * faux quand le socket l'a écrit, absent quand rien ne l'a écrit ou que la liste a été relue
+   * depuis. Le serveur ne le met jamais dans la liste : c'est un moment, pas un fait. Un `busy` qui
+   * passe de vrai à absent n'est donc pas une fin de travail mais un signal perdu ; le collègue
+   * revient alors au repos sans « a fini », comme avant les marqueurs.
+   */
+  busy?: boolean;
 };
 
 /** Ce que la tête retient d'un rendu à l'autre. */
 export type ColleagueMemory = {
   waiting: boolean;
   working: boolean;
+  /** Le `busy` du dernier rendu (`ColleagueSignals.busy`). */
+  busy?: boolean;
   /** Le travail s'est arrêté à cet instant ; la boîte n'a pas encore été relue depuis. */
   stoppedAt: number | null;
   /** « A fini » jusqu'à cet instant. */
@@ -72,6 +83,7 @@ export function freshMemory(signals: ColleagueSignals): ColleagueMemory {
   return {
     waiting: signals.waiting,
     working: signals.working,
+    busy: signals.busy,
     stoppedAt: null,
     doneUntil: null,
   };
@@ -82,7 +94,8 @@ export function freshMemory(signals: ColleagueSignals): ColleagueMemory {
  *
  * - Au travail, ou une carte attend : rien n'a fini.
  * - Le travail vient de s'arrêter : on attend que la boîte soit relue (`stoppedAt`), ou « a fini »
- *   tout de suite si l'appelant ne sait pas quand elle l'a été.
+ *   tout de suite si l'appelant ne sait pas quand elle l'a été. Un arrêt qui n'en est pas un (le
+ *   `busy` perdu d'une liste relue) revient au repos.
  * - La boîte est relue sans carte pour lui, ou elle tarde plus de `settleMs` : « a fini » pendant
  *   `doneMs`. Une carte arrivée entre-temps fait « attend une validation » (premier cas).
  * - Une carte validée sans reprise du travail ne fait pas « a fini » : il n'était pas au travail.
@@ -97,8 +110,11 @@ export function nextMemory(
   settleMs = SETTLE_MS,
 ): ColleagueMemory {
   const { waiting, working, checkedAt } = signals;
-  const seen = { waiting, working };
+  const seen = { waiting, working, busy: signals.busy };
   if (waiting || working) return { ...seen, stoppedAt: null, doneUntil: null };
+  if (memory.working && memory.busy === true && signals.busy === undefined) {
+    return { ...seen, stoppedAt: null, doneUntil: null };
+  }
   if (memory.working) {
     return checkedAt === undefined
       ? { ...seen, stoppedAt: null, doneUntil: now + doneMs }
@@ -137,6 +153,7 @@ function sameMemory(a: ColleagueMemory, b: ColleagueMemory): boolean {
   return (
     a.waiting === b.waiting &&
     a.working === b.working &&
+    a.busy === b.busy &&
     a.stoppedAt === b.stoppedAt &&
     a.doneUntil === b.doneUntil
   );
@@ -149,6 +166,11 @@ function sameMemory(a: ColleagueMemory, b: ColleagueMemory): boolean {
  * repos entre « au travail » et « a fini ». Un minuteur réveille la tête à l'échéance suivante (fin
  * de l'attente de la boîte, fin de « a fini »). Un composant qui change de collègue se remonte
  * (`key`), pour ne pas hériter du « a fini » d'un autre.
+ *
+ * L'heure de lecture de la boîte vient du cache, sans jamais la relire d'ici (`enabled: false`) :
+ * c'est l'annonce qui la relit, et la fin d'un travail qui la fait relire. La tête n'en suit les
+ * relectures que pendant qu'elle les attend : une barre latérale de lignes au repos ne se redessine
+ * pas à chaque lecture de la boîte.
  */
 export function useColleagueState(
   signals: ColleagueSignals,
@@ -157,9 +179,18 @@ export function useColleagueState(
   const [memory, setMemory] = useState(() => freshMemory(signals));
   // Seulement pour redessiner la tête à l'échéance : la mémoire se recalcule alors au rendu.
   const [, setWakes] = useState(0);
+  const settling =
+    memory.stoppedAt !== null ||
+    (memory.working && !signals.working && !signals.waiting);
+  const readAt = useQuery({
+    ...approvalInboxOptions(),
+    enabled: false,
+    notifyOnChangeProps: settling ? ["dataUpdatedAt"] : [],
+  }).dataUpdatedAt;
+  const read = { ...signals, checkedAt: signals.checkedAt ?? readAt };
   const now = Date.now();
   let current = memory;
-  const next = nextMemory(memory, signals, now, doneMs, settleMs);
+  const next = nextMemory(memory, read, now, doneMs, settleMs);
   if (!sameMemory(next, memory)) {
     current = next;
     setMemory(next);
@@ -180,7 +211,7 @@ export function useColleagueState(
     timer = setTimeout(wake, Math.max(0, wakeAt - Date.now()));
     return () => clearTimeout(timer);
   }, [wakeAt]);
-  return shownState(signals, current, now);
+  return shownState(read, current, now);
 }
 
 /** Entre la conversation et le collègue dans une clé : aucun identifiant n'a de saut de ligne. */
@@ -273,14 +304,20 @@ export type ConversationTurn = {
  * le tour, `thinking` tant qu'aucun appel d'outil n'attend son résultat.
  */
 export function conversationTurn({
+  running = false,
   turnsInFlight,
   carryingOn,
   messages,
 }: {
+  /**
+   * Le tour en cours sur le fil (`agent.isRunning`), y compris celui qu'un autre montage, un autre
+   * onglet ou le serveur a lancé et que la conversation a rejoint : ce que la transcription dit.
+   */
+  running?: boolean;
   turnsInFlight: number;
   carryingOn: boolean;
   messages: ReadonlyArray<Message>;
 }): { working: boolean; thinking: boolean } {
-  const working = turnsInFlight > 0 || carryingOn;
+  const working = running || turnsInFlight > 0 || carryingOn;
   return { working, thinking: working && !toolCallOpen(messages) };
 }

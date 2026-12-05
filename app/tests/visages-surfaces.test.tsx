@@ -34,6 +34,7 @@ import {
   type ChannelWork,
   channelKeys,
 } from "@/lib/channels/queries";
+import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setLocale } from "@/lib/i18n";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
@@ -51,12 +52,26 @@ class OfflineWebSocket extends EventTarget {
   static readonly CLOSING = 2;
   static readonly CLOSED = 3;
   readyState = 0;
-  onclose = null;
-  onerror = null;
-  onmessage = null;
-  onopen = null;
+  onclose: unknown = null;
+  onerror: unknown = null;
+  onmessage: unknown = null;
+  onopen: unknown = null;
   close() {}
   send() {}
+}
+
+/** Un socket que le test fait parler, comme `/api/channels/events`. */
+class ServerSocket extends OfflineWebSocket {
+  static opened: ServerSocket[] = [];
+  override readyState = 1;
+  constructor() {
+    super();
+    ServerSocket.opened.push(this);
+  }
+  say(event: unknown) {
+    const handler = this.onmessage as ((message: MessageEvent) => void) | null;
+    handler?.(new MessageEvent("message", { data: JSON.stringify(event) }));
+  }
 }
 
 const originalFetch = globalThis.fetch;
@@ -156,6 +171,21 @@ const routine = (botId: string): ChannelWork => ({
   botName: null,
   since: "2026-12-05T10:00:00.000Z",
 });
+
+/** La liste des conversations, telle qu'un évènement ou une relecture la laisse. */
+function list(client: QueryClient, channels: ChannelSummary[]) {
+  act(() => {
+    client.setQueryData(channelKeys.list(), {
+      pages: [{ channels, nextCursor: null }],
+      pageParams: [""],
+    });
+  });
+}
+
+/** Le temps qu'un état qui allait changer l'ait fait. */
+async function pause() {
+  await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+}
 
 /** La boîte des validations relue, juste après ce qui vient de se passer. */
 function reread(client: QueryClient, approvals: ApprovalInboxData) {
@@ -305,6 +335,24 @@ describe("barre latérale", () => {
     await waitFor(async () => expect(await stateOf("e")).toBe("waiting"));
   });
 
+  test("une liste relue sans le busy d'un tour en cours ne fait pas « a fini » : retour au repos", async () => {
+    const working = conversation("f", "veille", { busy: true });
+    const { client, stateOf } = renderSidebar([working], inbox([]));
+    expect(await stateOf("f")).toBe("working");
+    // Créer, épingler, renommer : la liste est relue, et le serveur n'y met jamais `busy`.
+    list(client, [conversation("f", "veille")]);
+    reread(client, inbox([]));
+    const seen: (string | null | undefined)[] = [];
+    await waitFor(async () => {
+      seen.push(await stateOf("f"));
+      expect(seen.at(-1)).toBe("idle");
+    });
+    await pause();
+    seen.push(await stateOf("f"));
+    expect(seen).not.toContain("done");
+    expect(seen.at(-1)).toBe("idle");
+  });
+
   test("le chef d'équipe porte la pastille du béret dans sa ligne, et la ligne le dit", async () => {
     const { row } = renderSidebar(
       [conversation("chef", "courrier"), conversation("autre", "veille")],
@@ -427,6 +475,44 @@ describe("en-tête de la conversation", () => {
     expect(seen).not.toContain("done");
   });
 
+  test("un tour que cette conversation n'a pas lancé : sa ligne dans la liste le dit au travail", async () => {
+    // Revenir dans une conversation qui travaille, un autre onglet, une livraison depuis la
+    // messagerie : la conversation n'a encore rien dit de son tour, la barre latérale le sait.
+    const { client, state } = header();
+    expect(state()).toBe("idle");
+    list(client, [conversation("conv-1", "veille", { busy: true })]);
+    await waitFor(() => expect(state()).toBe("working"));
+    // Le `work` de sa ligne aussi, et la ligne d'une autre conversation ne compte pas.
+    cleanup();
+    const relay = header();
+    list(relay.client, [
+      conversation("conv-2", "veille", { busy: true }),
+      conversation("conv-1", "veille", { work: [routine("accueil")] }),
+    ]);
+    await waitFor(() => expect(relay.state()).toBe("working"));
+    // Le relais réglé : a fini, une fois la boîte relue.
+    list(relay.client, [conversation("conv-2", "veille", { busy: true })]);
+    reread(relay.client, inbox([]));
+    await waitFor(() => expect(relay.state()).toBe("done"));
+  });
+
+  test("le socket dit la fin du tour : a fini ; une liste relue qui perd le busy : au repos", async () => {
+    const { client, state } = header();
+    list(client, [conversation("conv-1", "veille", { busy: true })]);
+    await waitFor(() => expect(state()).toBe("working"));
+    list(client, [conversation("conv-1", "veille", { busy: false })]);
+    reread(client, inbox([]));
+    await waitFor(() => expect(state()).toBe("done"));
+    cleanup();
+    const lost = header();
+    list(lost.client, [conversation("conv-1", "veille", { busy: true })]);
+    await waitFor(() => expect(lost.state()).toBe("working"));
+    list(lost.client, [conversation("conv-1", "veille")]);
+    reread(lost.client, inbox([]));
+    await pause();
+    expect(lost.state()).toBe("idle");
+  });
+
   test("le chef d'équipe porte la pastille du béret à 22 pixels", () => {
     const { view } = header({ botId: "courrier" });
     expect(
@@ -509,6 +595,24 @@ describe("annonce", () => {
     expect(region.textContent).toBe("");
   });
 
+  test("une seconde carte du même collègue, avant que la phrase ne s'efface, est annoncée aussi", async () => {
+    const { region, set } = announcer(inbox([]));
+    set(inbox([{ botId: "courrier", threadId: "fil-1" }]));
+    await waitFor(() =>
+      expect(region.textContent).toBe("Courrier is waiting for your approval."),
+    );
+    const first = region.firstElementChild;
+    set(
+      inbox([
+        { botId: "courrier", threadId: "fil-1" },
+        { botId: "courrier", threadId: "fil-2" },
+      ]),
+    );
+    // La même phrase, dans un nouveau nœud : le lecteur d'écran la relit.
+    await waitFor(() => expect(region.firstElementChild).not.toBe(first));
+    expect(region.textContent).toBe("Courrier is waiting for your approval.");
+  });
+
   test("seul ce passage est annoncé, chaque fois, et la phrase s'efface ensuite", async () => {
     const { region, set } = announcer(inbox([]), 30);
     set(inbox([{ botId: "courrier", threadId: "fil-1" }]));
@@ -527,4 +631,61 @@ describe("annonce", () => {
       expect(region.textContent).toBe("Courrier is waiting for your approval."),
     );
   });
+});
+
+/*
+ * Une fin de travail fait relire la boîte tout de suite, pour que la tête dise « a fini » ou
+ * « attend votre validation » sans attendre les 10 secondes de son minuteur. Le début d'un tour ne
+ * la fait pas relire : l'évènement porte aussi un `work` vide, qui n'y est pour rien.
+ */
+test("le socket : un busy à faux ou un relais réglé fait relire la boîte, pas le début d'un tour", async () => {
+  ServerSocket.opened.length = 0;
+  globalThis.WebSocket = ServerSocket as unknown as typeof WebSocket;
+  try {
+    const client = newClient();
+    const read = () =>
+      client.setQueryData(approvalInboxOptions().queryKey, inbox([]));
+    read();
+    client.setQueryData(channelKeys.list(), {
+      pages: [{ channels: [conversation("g", "veille")], nextCursor: null }],
+      pageParams: [""],
+    });
+    function Page() {
+      useChannelEvents();
+      return null;
+    }
+    const router = createRouter({
+      routeTree: createRootRoute({ component: Page }),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(ServerSocket.opened).toHaveLength(1));
+    const socket = ServerSocket.opened[0] as ServerSocket;
+    const stale = () =>
+      client.getQueryState(approvalInboxOptions().queryKey)?.isInvalidated;
+    const event = (more: Record<string, unknown>) => ({
+      channelId: "g",
+      memberIds: ["maya"],
+      lastMessage: null,
+      lastMessageAt: null,
+      lastMessageAgentId: null,
+      ...more,
+    });
+
+    act(() => socket.say(event({ busy: true, work: [] })));
+    expect(stale()).toBe(false);
+    act(() => socket.say(event({ busy: false, work: [] })));
+    expect(stale()).toBe(true);
+    read();
+    act(() => socket.say(event({ work: [routine("veille")] })));
+    expect(stale()).toBe(false);
+    act(() => socket.say(event({ work: [] })));
+    expect(stale()).toBe(true);
+  } finally {
+    globalThis.WebSocket = OfflineWebSocket as unknown as typeof WebSocket;
+  }
 });

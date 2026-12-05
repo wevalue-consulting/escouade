@@ -90,6 +90,8 @@ let decisions: string[] = [];
 let stored: Message[];
 /** How many times the conversation has read it. */
 let historyReads = 0;
+/** Escouade (#86) : les lectures de la boîte des validations. */
+let approvalReads = 0;
 const searched = {
   id: "search-result",
   role: "tool",
@@ -155,8 +157,10 @@ beforeAll(() => {
       const method = (
         input instanceof Request ? input.method : (init?.method ?? "GET")
       ).toUpperCase();
-      if (url.pathname === "/api/approvals")
+      if (url.pathname === "/api/approvals") {
+        approvalReads += 1;
         return NativeResponse.json(inbox());
+      }
       if (url.pathname === "/api/approvals/approval-1/decision") {
         const request =
           input instanceof Request ? input : new Request(url, init);
@@ -317,8 +321,12 @@ test("la conversation dit à l'en-tête qu'il travaille pendant la reprise, puis
   expect(turns.at(-1)?.thinking).toBe(false);
 
   status = "completed";
+  const read = approvalReads;
   await act(() => queryClient.invalidateQueries({ queryKey: ["approvals"] }));
   await waitFor(() => expect(turns.at(-1)).toEqual(rest));
+  // La lecture qui a dit la fin, puis celle que la fin du tour demande : la tête attend cette
+  // seconde lecture pour dire « a fini ».
+  await waitFor(() => expect(approvalReads).toBeGreaterThanOrEqual(read + 2));
 
   turns.length = 0;
   view.unmount();

@@ -7,8 +7,11 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import { approvalInboxOptions } from "@/lib/approvals";
 import { t } from "@/lib/i18n";
 
-/** Combien de temps la phrase reste dans la région, pour qu'une même phrase plus tard soit annoncée. */
+/** Combien de temps la phrase reste dans la région avant qu'elle ne se vide. */
 const CLEAR_MS = 10_000;
+
+/** Une phrase à annoncer, et son numéro : une même phrase redite est un nouveau nœud, donc relue. */
+type Announcement = { text: string; id: number };
 
 /**
  * Escouade (#86, spec 07, §3) : l'annonce du passage d'un collègue IA à « attend votre validation ».
@@ -37,7 +40,7 @@ export function ColleagueAnnouncer({
   }).data;
   const { data: agents } = useQuery(agentListQueryOptions());
   const seen = useRef<readonly string[] | null>(null);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<Announcement | null>(null);
   useEffect(() => {
     if (keys === undefined) return;
     const before = seen.current;
@@ -45,26 +48,27 @@ export function ColleagueAnnouncer({
     if (before === null) return;
     const bots = newlyWaiting(before, keys);
     if (bots.length === 0) return;
-    setMessage(
-      bots
-        .map((botId) => {
-          const name = agents?.find((agent) => agent.id === botId)?.name;
-          return name
-            ? t(
-                `${name} attend votre validation.`,
-                `${name} is waiting for your approval.`,
-              )
-            : t(
-                "Un collègue IA attend votre validation.",
-                "A Bot is waiting for your approval.",
-              );
-        })
-        .join(" "),
-    );
+    const text = bots
+      .map((botId) => {
+        const name = agents?.find((agent) => agent.id === botId)?.name;
+        return name
+          ? t(
+              `${name} attend votre validation.`,
+              `${name} is waiting for your approval.`,
+            )
+          : t(
+              "Un collègue IA attend votre validation.",
+              "A Bot is waiting for your approval.",
+            );
+      })
+      .join(" ");
+    // Une seconde carte du même collègue, moins de 10 secondes après la première, dit la même
+    // phrase : un nouveau nœud la fait relire, là où un texte inchangé ne serait pas annoncé.
+    setMessage((last) => ({ text, id: (last?.id ?? 0) + 1 }));
   }, [keys, agents]);
   useEffect(() => {
     if (!message) return;
-    const timer = setTimeout(() => setMessage(""), clearAfterMs);
+    const timer = setTimeout(() => setMessage(null), clearAfterMs);
     return () => clearTimeout(timer);
   }, [message, clearAfterMs]);
   return (
@@ -74,7 +78,7 @@ export function ColleagueAnnouncer({
       className="sr-only"
       data-testid="colleague-announcer"
     >
-      {message}
+      {message ? <span key={message.id}>{message.text}</span> : null}
     </div>
   );
 }

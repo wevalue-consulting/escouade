@@ -1,9 +1,18 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import {
   type ColleagueMemory,
   type ColleagueSignals,
@@ -21,7 +30,7 @@ import {
   waitingKeys,
   workingInRow,
 } from "@/lib/agents/colleague-state";
-import type { ApprovalInboxData } from "@/lib/approvals";
+import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
 import type { ChannelWork } from "@/lib/channels/queries";
 import { settleReactWork } from "./settle-react-work";
 
@@ -174,6 +183,16 @@ test("au travail, dans la conversation : le tour en cours ou repris par le serve
   expect(
     conversationTurn({ turnsInFlight: 0, carryingOn: true, messages }).working,
   ).toBe(true);
+  // Un tour que ce montage n'a pas lancé, mais que la conversation a rejoint (`agent.isRunning`) :
+  // revenir dans une conversation qui travaille, un autre onglet, une livraison depuis la messagerie.
+  expect(
+    conversationTurn({
+      running: true,
+      turnsInFlight: 0,
+      carryingOn: false,
+      messages,
+    }).working,
+  ).toBe(true);
   expect(
     conversationTurn({ turnsInFlight: 0, carryingOn: false, messages }),
   ).toEqual({ working: false, thinking: false });
@@ -306,6 +325,34 @@ test("sans heure de relecture, la fin du travail vaut « a fini » tout de suite
   expect(memory.doneUntil).toBe(2_000 + DONE_MS);
 });
 
+test("une liste relue qui perd le busy d'un tour en cours ne fait pas « a fini » : retour au repos", () => {
+  // Le socket a écrit `busy: true` ; une relecture de la liste l'omet, le tour continue.
+  const lost = after([
+    [{ ...AT_WORK, busy: true }, 1_000],
+    [REST, 2_000],
+  ]);
+  expect(shownState(REST, lost, 2_000)).toBe("idle");
+  const later = nextMemory(lost, REST, 2_000 + SETTLE_MS);
+  expect(shownState(REST, later, 2_000 + SETTLE_MS)).toBe("idle");
+  // Le même arrêt dit par le socket, `busy` à faux : a fini.
+  const said = after([
+    [{ ...AT_WORK, busy: true }, 1_000],
+    [{ ...REST, busy: false }, 2_000],
+  ]);
+  expect(said.doneUntil).toBe(2_000 + DONE_MS);
+  // Un relais qui se règle sans que `busy` ait été écrit : a fini.
+  expect(after([[AT_WORK, 1_000], [REST, 2_000]]).doneUntil).toBe(
+    2_000 + DONE_MS,
+  );
+  // `busy` perdu pendant que le `work` le tient au travail : la fin du `work` est une vraie fin.
+  const relayed = after([
+    [{ ...AT_WORK, busy: true }, 1_000],
+    [AT_WORK, 1_500],
+    [REST, 2_000],
+  ]);
+  expect(relayed.doneUntil).toBe(2_000 + DONE_MS);
+});
+
 test("appliquée deux fois aux mêmes signaux, la règle rend la même mémoire", () => {
   const signals = { ...REST, checkedAt: 40_000 };
   const once = after([
@@ -314,6 +361,26 @@ test("appliquée deux fois aux mêmes signaux, la règle rend la même mémoire"
   ]);
   expect(nextMemory(once, signals, 50_001)).toEqual(once);
 });
+
+let client: QueryClient;
+beforeEach(() => {
+  client = new QueryClient();
+});
+afterEach(() => client.clear());
+
+/** La tête lit la boîte des validations dans le cache, comme dans l'application. */
+function wrapper({ children }: { children: ReactNode }) {
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+
+/** Une lecture de la boîte, sans carte, à cet instant. */
+function read(at: number) {
+  act(() => {
+    client.setQueryData(approvalInboxOptions().queryKey, inbox([]), {
+      updatedAt: at,
+    });
+  });
+}
 
 function Face({
   signals,
@@ -330,6 +397,7 @@ function Face({
 test("la tête passe d'au travail à a fini à la relecture de la boîte, puis revient au repos", async () => {
   const view = render(
     <Face doneMs={40} signals={{ ...AT_WORK, checkedAt: 1 }} />,
+    { wrapper },
   );
   const shown = () => view.container.querySelector("output")?.textContent;
   expect(shown()).toBe("working");
@@ -350,6 +418,7 @@ test("sans relecture, le minuteur d'attente finit par dire « a fini »", async 
       settleMs={30}
       signals={{ ...AT_WORK, checkedAt: 1 }}
     />,
+    { wrapper },
   );
   const shown = () => view.container.querySelector("output")?.textContent;
   view.rerender(
@@ -360,11 +429,45 @@ test("sans relecture, le minuteur d'attente finit par dire « a fini »", async 
 });
 
 test("après un rechargement, le collègue est au repos : « a fini » ne se garde pas", () => {
-  const view = render(<Face doneMs={DONE_MS} signals={AT_WORK} />);
-  view.rerender(<Face doneMs={DONE_MS} signals={REST} />);
+  const view = render(
+    <Face doneMs={DONE_MS} signals={{ ...AT_WORK, checkedAt: 1 }} />,
+    { wrapper },
+  );
+  const checked = { ...REST, checkedAt: Date.now() + 1 };
+  view.rerender(<Face doneMs={DONE_MS} signals={checked} />);
   expect(view.container.querySelector("output")?.textContent).toBe("done");
   view.unmount();
   // Une nouvelle tête, comme après un rechargement : rien de « a fini » ne l'a suivie.
-  const again = render(<Face doneMs={DONE_MS} signals={REST} />);
+  const again = render(<Face doneMs={DONE_MS} signals={checked} />, {
+    wrapper,
+  });
   expect(again.container.querySelector("output")?.textContent).toBe("idle");
+});
+
+test("la tête lit elle-même dans le cache quand la boîte a été relue", async () => {
+  read(1);
+  const view = render(<Face doneMs={DONE_MS} signals={AT_WORK} />, {
+    wrapper,
+  });
+  const shown = () => view.container.querySelector("output")?.textContent;
+  view.rerender(<Face doneMs={DONE_MS} signals={REST} />);
+  // La dernière lecture est d'avant l'arrêt : toujours au travail.
+  expect(shown()).toBe("working");
+  read(Date.now() + 1_000);
+  await waitFor(() => expect(shown()).toBe("done"));
+});
+
+test("une tête au repos ne se redessine pas à chaque lecture de la boîte", async () => {
+  let renders = 0;
+  function Counted() {
+    renders += 1;
+    return <output>{useColleagueState(REST)}</output>;
+  }
+  read(1);
+  render(<Counted />, { wrapper });
+  const before = renders;
+  for (const at of [2, 3, 4]) read(Date.now() + at);
+  // Le temps que React Query notifie, s'il le faisait.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+  expect(renders).toBe(before);
 });
