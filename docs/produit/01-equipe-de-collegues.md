@@ -593,6 +593,49 @@ conversation.
 - Un suivi programmé pendant une demande ouvre sa propre chaîne quand il tourne, test à l'appui.
 - La charge d'une demande à cinq consultations est mesurée sur l'instance WeValue, et le résultat est
   écrit dans l'issue 3c.
+- Le pari est mesuré ([#138](https://github.com/wevalue-consulting/escouade/issues/138)), selon le
+  protocole de la spec 06 (« Mesure du pari de la spec 01 »), et la règle de décision ci-dessous est
+  appliquée. Félix et Yacine ont lu les résultats et la décision.
+
+  **Règle de décision. Proposition, à trancher par Félix et Yacine avant la série.** On compare
+  tâche par tâche : la même tâche, faite par le collègue chargé de tout (« seul ») et par le chef et
+  ses spécialistes (« équipe »). Dix tâches, trois passages chacune, soit 30 passages par
+  configuration. Les taux de réussite se calculent sur les passages mesurés (la spec 06 arrête la
+  série au-delà de six non mesurés). Les seuils sont en points ; leur équivalent en passages est
+  donné pour 30 passages mesurés, où un passage vaut 3,3 points. Les écarts s'arrondissent au
+  dixième de point avant d'être comparés aux seuils. Une tâche est gagnée par l'équipe si son taux
+  de réussite sur la tâche dépasse celui du collègue seul, perdue s'il est plus bas. Le
+  rapport des jetons d'une tâche : la moyenne des trois passages de l'équipe, divisée par celle du
+  collègue seul, entrée et sortie additionnées.
+  - **Le pari est confirmé** si les deux conditions tiennent :
+    1. L'équipe fait mieux, d'une de ces deux façons, sans faire moins bien sur l'autre :
+       - réussite : au moins 20 points de plus (6 passages sur 30), et au moins 3 tâches gagnées de
+         plus que de tâches perdues ;
+       - note humaine : au moins 0,5 point de plus sur 5, en moyenne sur les dix tâches.
+
+       « Moins bien sur l'autre » : au moins 6,6 points de réussite de moins (2 passages), ou au
+       moins 0,2 point de note de moins.
+    2. Son coût reste acceptable : au plus 4 fois les jetons du collègue seul (médiane des dix
+       rapports), et au plus 4 minutes par passage en médiane.
+  - **Le pari est remis en cause** si l'un de ces cas se produit :
+    - l'équipe ne fait pas mieux : au plus 3,4 points de réussite de plus (1 passage), et au plus
+      0,2 point de note de plus ;
+    - l'équipe fait moins bien : au moins 10 points de réussite de moins (3 passages), ou au moins
+      0,3 point de note de moins ;
+    - l'équipe consomme plus de 6 fois les jetons du collègue seul sans atteindre un des seuils du 1.
+  - **Sinon, la série n'est pas concluante.**
+  - Ce que chaque issue change, proposé :
+    - confirmé : on continue cette spec telle quelle. Une seconde série, avec des spécialistes qui
+      lisent eux-mêmes dans un Grist de test, mesure ensuite l'effet d'outils étroits ;
+    - remis en cause : on n'ajoute rien à l'équipe au-delà de ce qui est sur `main`. Félix et Yacine
+      revoient le « Pourquoi » de cette spec avant toute autre issue de l'équipe ;
+    - non concluant : la seconde série a lieu avant de décider.
+  - Portée. Dix tâches et trois passages ne voient que de gros écarts. Avec 30 passages par
+    configuration, 20 points de réussite restent proches du bruit d'un tirage au sort : d'où des
+    seuils hauts, une mesure qui ne doit pas contredire l'autre, et un « non concluant » assumé. Si le
+    collègue seul réussit déjà presque tout, la réussite ne départage plus : la note humaine décide.
+    La série ne mesure pas l'effet d'outils étroits, puisque les pièces sont dans la demande (spec
+    06).
 - Pages du guide `docs/guide/agents.md` (ce que voit l'agent) et `docs/guide/administrateurs.md`
   (créer une équipe) à jour.
 
