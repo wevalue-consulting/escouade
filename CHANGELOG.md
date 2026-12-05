@@ -269,6 +269,13 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   Depuis Slack ou Teams, une carte fermée ne s'autorise que si elle montre toute l'action : sous ces
   règles, ou règles personnelles désactivées, une action plus longue que la carte se décide dans
   Escouade. « What would happen if… » le dit aussi.
+- **Évaluation : le lanceur réduit** (#92, pour #138) : `scripts/evaluation/` mesure le pari du chef
+  d'équipe selon la spec 06. Une instance jetable (`instance.sh`, bornée, détruite même en cas
+  d'échec) ; un pilote, puis une série d'ordre tiré au sort ; un décideur des cartes de validation ;
+  des critères vérifiés sur chaque livrable ; un plafond en dollars, garde dure avant chaque
+  tentative ; la règle de rejeu des refus du fournisseur ; l'échantillon de la note à l'aveugle et
+  sa clé, à part. Aucun secret n'est écrit. Guide : [Évaluation](docs/guide/evaluation.md). Les cas
+  et le paquet d'essai suivent.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

@@ -22,6 +22,8 @@ node_modules
 **/dist/
 app/src/lib/generated/application-config.ts
 .logs/
+# Escouade (#92) : les résultats des séries d'évaluation, avec la clé de la note à l'aveugle.
+evaluation/resultats/
 .demo-logs/
 **/.impeccable
 .wave-state.md
