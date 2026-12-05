@@ -361,6 +361,17 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   avant sa carte, qui montrait le même aperçu. Un partage court et sans secret ouvre toujours la carte
   fermée. Contrepartie : certains partages longs, ou qui contiennent un secret, ne passent plus par
   cette voie, sauf sous une règle « Agir sans demander ».
+- **Conversations : une conversation évincée de la mémoire se relit en base** (#190, spec 12 §1) : le
+  serveur garde en mémoire au plus 1 000 conversations, 100 runs par conversation et 512 Mo (les
+  bornes du runtime, désormais écrites dans `server/src/index.ts` et `docs/deployment.md`). Au-delà,
+  une conversation évincée n'était plus servie, même après un redémarrage : l'écran la montrait vide,
+  `/api/threads` la disait introuvable, et un nouveau message y remplaçait en base tout l'historique
+  par ce seul tour (perte prouvée par un test : 4 messages avant, 2 après). Désormais, elle est
+  relue en base avant d'être servie (route des messages, reprise du flux, nouveau run, `/api/threads`,
+  tours du serveur), pour le propriétaire inscrit en base, même plus de 24 heures après son
+  éviction. Un run parti d'une mémoire vide ne raccourcit plus l'historique en base. Le démarrage ne
+  relit plus toute la base : seulement les 1 000 conversations les plus récentes, chacune avec ses
+  100 derniers runs. Chaque éviction laisse une ligne en français dans le journal.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

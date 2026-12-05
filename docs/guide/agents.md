@@ -291,8 +291,9 @@ main**. Pendant que vous conduisez, il ne peut rien faire.
 ## Retrouver ses conversations
 
 **Disponible.** Vos conversations sont conservées dans la base de données de votre administration,
-et seulement là ; elles restent après un redémarrage du serveur. Chaque conversation n'est visible
-que par vous. Son titre, proposé par le modèle, est en français.
+et seulement là ; elles restent après un redémarrage du serveur. Une conversation ancienne, que vous
+n'avez pas rouverte depuis longtemps, s'ouvre entière, comme une récente. Chaque conversation n'est
+visible que par vous. Son titre, proposé par le modèle, est en français.
 
 ### Supprimer une conversation
 

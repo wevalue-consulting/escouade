@@ -77,6 +77,29 @@ Mesuré sur l'image, un collègue IA, arm64.
 Chaque page ouverte en parallèle ajoute 100 à 200 Mo. Ne pas configurer de mémoire partagée :
 Chromium est lancé avec `--disable-dev-shm-usage`.
 
+### Conversations en mémoire
+
+Les conversations sont en base, entières. Le serveur en garde une partie en mémoire, dans les bornes
+du runtime, fixées dans `server/src/index.ts`, sans variable pour les changer :
+
+| Borne | Valeur |
+|---|---|
+| Conversations en mémoire, pour tout le serveur | 1 000 |
+| Runs gardés en mémoire par conversation | 100 |
+| Taille de l'historique en mémoire | 512 Mo |
+
+Comptent toutes les conversations de toutes les personnes : les fils des sous-agents et des
+consultations, et, dans une conversation à plusieurs, le fil de chaque collègue IA pour chaque
+membre. Au-delà d'une borne, la conversation la moins récemment utilisée quitte la mémoire. Elle
+reste en base, et le serveur la relit à sa prochaine lecture : la route des messages, la reprise du
+flux, un nouveau message, `/api/threads` et les tours du serveur (validations, livraisons, résumés).
+Le journal du serveur écrit une ligne par conversation retirée : « Conversation … retirée de la
+mémoire du serveur : 1000 conversations en mémoire, borne de 1000 conversations atteinte. »
+
+Au démarrage, le serveur ne remet en mémoire que les 1 000 conversations les plus récentes, chacune
+avec ses 100 derniers runs. Pour suivre le nombre de conversations de l'instance :
+`select count(*) from local_threads;`.
+
 ## Configuration requise
 
 | Variable | |

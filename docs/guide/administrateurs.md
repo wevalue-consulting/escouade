@@ -20,6 +20,20 @@ enregistrement fait avant reste dans le navigateur qui l'a fait, sans être envo
 s'efface depuis l'extension. Limite actuelle : un seul réplica du serveur (le verrou des
 conversations est local au processus).
 
+**Conversations en mémoire, et ce qui se passe à la borne.** Le serveur garde en mémoire au plus
+1 000 conversations, toutes personnes confondues : chaque fil de sous-agent ou de consultation
+compte, comme, dans une conversation à plusieurs, le fil de chaque collègue IA pour chaque membre.
+Au-delà, la conversation la moins récemment utilisée quitte la mémoire, mais pas la base : quand
+quelqu'un la rouvre, lui écrit, ou qu'un tour du serveur la lit (validation, livraison, résumé),
+le serveur la relit en base, entière, pour son seul propriétaire, même des jours plus tard. Rien
+n'est perdu, et rien n'est à faire. Chaque conversation retirée de la mémoire laisse une ligne en
+français dans le journal du serveur (« Conversation … retirée de la mémoire du serveur : … »). Au
+démarrage, seules les 1 000 plus récentes sont remises en mémoire ; les autres viennent à la
+demande. Les bornes (1 000 conversations, 100 runs par conversation, 512 Mo) sont fixes : voir
+[Conversations en mémoire](../deployment.md#conversations-en-mémoire) dans le guide de
+déploiement. Pour suivre le nombre de conversations de l'instance :
+`select count(*) from local_threads;`.
+
 **Mise à jour qui supprime des données (lot 3, C, #32).** Deux migrations passent au démarrage de
 cette version. `0092_channel_threads` renomme la table des fils de conversation
 (`intelligence_channel_mappings` devient `channel_threads`) sans toucher à ses lignes.

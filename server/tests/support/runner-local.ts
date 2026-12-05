@@ -3,7 +3,7 @@
 
 /**
  * Le runtime d'Escouade dans un test sans base : le runner de production (`PostgresAgentRunner`),
- * dont les écritures échouent sans bruit. Les conversations vivent dans le store en mémoire du
+ * dont les écritures et les relectures échouent sans bruit. Les conversations vivent dans le store en mémoire du
  * runtime, comme en production entre deux écritures ; les verrous et l'arrêt d'un run sont les
  * vrais.
  *
@@ -18,6 +18,7 @@ export function runnerSansBase(): PostgresAgentRunner {
   return new PostgresAgentRunner({
     database: {} as Database,
     onWriteError: () => {},
+    onReadError: () => {},
   });
 }
 

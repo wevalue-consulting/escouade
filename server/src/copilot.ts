@@ -128,7 +128,10 @@ import {
   serverRunnerView,
   toThreadMessage,
 } from "./runtime/local-thread-platform";
-import type { PostgresAgentRunner } from "./runtime/postgres-agent-runner";
+import {
+  type PostgresAgentRunner,
+  runtimeThreadId,
+} from "./runtime/postgres-agent-runner";
 import type { ProductTelemetry } from "./telemetry/product";
 import { productRuntimeHook } from "./telemetry/product-boundaries";
 import { inlineToolImages } from "./tool-images";
@@ -3251,6 +3254,12 @@ export function mountCopilotRuntime(
       cors: { origin: corsOrigin(config) },
       hooks: {
         onBeforeHandler: async (context) => {
+          // #190 : une conversation que la mémoire a évincée est relue en base avant d'être servie.
+          const threadId = await runtimeThreadId(
+            context.request,
+            context.route,
+          );
+          if (threadId) await localRunner.ensureLoaded(threadId);
           const prepared = options.productTelemetry
             ? await productRuntimeHook(
                 options.productTelemetry,
@@ -3277,10 +3286,12 @@ export function mountCopilotRuntime(
     /**
      * A thread's messages, as the durable runner holds them: the history a person's run would read.
      */
-    history: async (input: { threadId: string; actorId: string }) =>
-      localRunner
+    history: async (input: { threadId: string; actorId: string }) => {
+      await localRunner.ensureLoaded(input.threadId);
+      return localRunner
         .getThreadMessages(input.threadId, { ownerId: input.actorId })
-        .map(toThreadMessage),
+        .map(toThreadMessage);
+    },
   };
 }
 
