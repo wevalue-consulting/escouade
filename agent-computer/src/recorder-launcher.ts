@@ -116,6 +116,11 @@ export type RecorderLauncher = LauncherApi & {
    * `person-browser.ts` for why it is asked.
    */
   workerSource(url: string): Promise<string | undefined>;
+  /**
+   * Leave the worker running now for good, before the Recorder is loaded again: every later call
+   * waits for the worker the load starts, and never reaches this one. See `keepRecorderCurrent`.
+   */
+  retireWorker(): Promise<void>;
 };
 
 export function createRecorderLauncher(input: {
@@ -131,6 +136,8 @@ export function createRecorderLauncher(input: {
   let nextId = 0;
   const pending = new Map<number, Pending>();
   const listeners = new Set<(event: WorkerEvent) => void>();
+  /** Workers that ran an earlier load of the Recorder (`retireWorker`), never attached to again. */
+  const retired = new Set<string>();
 
   session.on("Target.receivedMessageFromTarget", (event) => {
     if (event.sessionId !== attached?.sessionId) return;
@@ -179,7 +186,9 @@ export function createRecorderLauncher(input: {
     };
     return targetInfos.find(
       (target) =>
-        target.type === "service_worker" && target.url.startsWith(scope),
+        target.type === "service_worker" &&
+        target.url.startsWith(scope) &&
+        !retired.has(target.targetId),
     );
   };
 
@@ -447,6 +456,11 @@ export function createRecorderLauncher(input: {
         listeners.delete(listener);
         await send("Debugger.disable", {}, CALL_MS).catch(() => undefined);
       }
+    },
+    async retireWorker() {
+      const running = await findWorker();
+      if (running) retired.add(running.targetId);
+      drop();
     },
     async state() {
       const value = await call("state", undefined, 5_000);

@@ -51,6 +51,57 @@ const ERROR_PAGE_MS = 2_000;
 
 const NOT_AN_ADDRESS = "That is not a web address.";
 
+/**
+ * Chromium's refusal of a history or reload command on a tab that is between two documents.
+ *
+ * Playwright counts a navigation as committed when the renderer says so, and the renderer says so
+ * (`Page.frameNavigated`, sent and flushed from `WillCommitLoad`) before it tells the browser
+ * (`DidCommitNavigation`, from `DispatchDidCommitLoad`). Until the browser hears it, the tab's
+ * DevTools target is the document still committing, which is not active, and Chromium answers
+ * `Page.getNavigationHistory`, `Page.navigateToHistoryEntry` and `Page.reload` with this, before
+ * doing anything (`AssureTopLevelActiveFrame`). `Page.navigate`, the address bar's, is not refused.
+ *
+ * So Forward asked for as soon as Back had answered was refused on CI (#260), and the person would
+ * have been told the page did not load. Measured on Playwright 1.62.1's Chromium: asked over and over
+ * while a tab went back and forth, `Page.getNavigationHistory` was refused so 300 times out of 893.
+ * https://chromium.googlesource.com/chromium/src/+/main/content/browser/devtools/protocol/page_handler.cc
+ * https://chromium.googlesource.com/chromium/src/+/main/third_party/blink/renderer/core/loader/document_loader.cc
+ */
+const BETWEEN_DOCUMENTS = "Not attached to an active page";
+/** How often a refused back, forward or reload is asked again while the tab finishes committing. */
+const BETWEEN_DOCUMENTS_POLL_MS = 10;
+
+/**
+ * Back, forward or reload, asked again while Chromium refuses it because the tab is between two
+ * documents (`BETWEEN_DOCUMENTS`), within the time the navigation itself is given. Chromium refuses
+ * before acting, so asking again never goes back or reloads twice. Any other failure is the
+ * navigation's own.
+ */
+async function onceCommitted(
+  page: Page,
+  timeoutMs: number,
+  go: (timeout: number) => Promise<unknown>,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      await go(Math.max(1, deadline - Date.now()));
+      return;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (
+        !message.includes(BETWEEN_DOCUMENTS) ||
+        page.isClosed() ||
+        Date.now() + BETWEEN_DOCUMENTS_POLL_MS >= deadline
+      )
+        throw error;
+      await new Promise((resolve) =>
+        setTimeout(resolve, BETWEEN_DOCUMENTS_POLL_MS),
+      );
+    }
+  }
+}
+
 export function createTabBar(options: { navigationTimeoutMs: number }) {
   /** Each tab's DevTools target id, which stays the same for the life of the tab. */
   const tabIds = new WeakMap<Page, string>();
@@ -250,16 +301,23 @@ export function createTabBar(options: { navigationTimeoutMs: number }) {
         if (!asked) return { ok: false, status: 400, error: NOT_AN_ADDRESS };
         address = asked;
         await page.goto(asked, waiting);
-      } else if (go.action === "reload") await page.reload(waiting);
+      } else if (go.action === "reload")
+        await onceCommitted(page, waiting.timeout, (timeout) =>
+          page.reload({ ...waiting, timeout }),
+        );
       else {
         /*
          * Back and Forward wait only for the page to commit. A person's native browser keeps
          * the back and forward cache, which brings a page back whole without loading it again,
          * so it never fires the load events a fresh page does and waiting for one never ends.
          */
-        const history = { ...waiting, waitUntil: "commit" as const };
-        if (go.action === "back") await page.goBack(history);
-        else await page.goForward(history);
+        const action = go.action;
+        await onceCommitted(page, waiting.timeout, (timeout) => {
+          const history = { waitUntil: "commit" as const, timeout };
+          return action === "back"
+            ? page.goBack(history)
+            : page.goForward(history);
+        });
       }
     } catch (error) {
       return navigation(page, since, address, error);
