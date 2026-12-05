@@ -2,11 +2,12 @@
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
 import {
+  EMPTY_WHAT_IF_ACTION,
   WHAT_IF_INITIATORS,
   type WhatIfVocabulary,
 } from "@openbot/shared/what-if";
 import type { AuditEvent } from "../src/audit";
-import { factsFromAuditRow } from "../src/what-if";
+import { factsFromAction, factsFromAuditRow } from "../src/what-if";
 import { checkAction } from "../src/what-if-check";
 
 /*
@@ -80,6 +81,32 @@ describe("une ligne écrite pendant une consultation", () => {
       { bot: "Subventions", person: "Camille", app: "Notion" },
     );
     expect(resultat.outcome).toBe("allowed");
+    expect(resultat.notChecked).toContain(LECTURE_SEULE);
+  });
+
+  test("une action sur l'ordinateur pour une consultation porte la même mise en garde", async () => {
+    const faits = factsFromAction(
+      {
+        ...EMPTY_WHAT_IF_ACTION,
+        bot: "subventions",
+        person: "user-1",
+        initiator: "consultation",
+        surface: "computer",
+        intent: "navigate",
+        host: "www.example.org",
+      },
+      VOCABULAIRE,
+    );
+    expect(faits.surface).toBe("computer");
+    const resultat = await checkAction(
+      faits,
+      {
+        policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+        enterprise: () => null,
+        grant: async () => ({ allowed: true }),
+      },
+      { bot: "Subventions", person: "Camille" },
+    );
     expect(resultat.notChecked).toContain(LECTURE_SEULE);
   });
 

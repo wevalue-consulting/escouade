@@ -739,7 +739,8 @@ export function withToolSearch(
  * (`RUNTIME_STATE_TOOLS`), après la liste blanche d'une consultation : `BuiltInAgent.run` les met
  * dans les outils du tour puis appelle le modèle, sans rien entre les deux. Comme
  * {@link withToolSearch}, et pour la même raison, le filtre est donc posé sur le modèle. Le runtime
- * les garde enregistrés ; le fournisseur ne les voit plus, et le spécialiste ne peut pas les appeler.
+ * les garde enregistrés ; le fournisseur ne les voit plus. Un appel qui les nommerait quand même
+ * passerait encore par le runtime, et n'écrirait que l'état du tour.
  */
 export function withoutTools(
   model: SearchingModel,

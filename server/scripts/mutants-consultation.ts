@@ -25,10 +25,7 @@
  *  - les textes de chaque refus un par un : `equipe.test.ts` les relit dans la spec, et un mutant
  *    par texte n'apprendrait rien de plus que les deux qui sont ici ;
  *  - (#150) le texte de la demande retirée, passé tel quel à `withdrawPending` par `index.ts` : la
- *    suite d'intégration en est le miroir, et le choix du texte, dans `subagent.ts`, est muté ;
- *  - (#150) `botOnScreen={runtimeAgentId}` dans `channel-chat.tsx` : aucun test ne monte la
- *    conversation entière de l'app. `carte-consultation.test.tsx` monte `ConversationView` avec ce
- *    même collègue, et ce que `ConversationView` en fait est muté.
+ *    suite d'intégration en est le miroir, et le choix du texte, dans `subagent.ts`, est muté.
  *
  * Sur le modèle de `mutants-menage-v1.ts`.
  */
@@ -89,6 +86,8 @@ const DRY_RUN = "server/src/computer/policy-dry-run.ts";
 const ET_SI = "shared/what-if.ts";
 const ET_SI_CHECK = "server/src/what-if-check.ts";
 const ACTIVE_BOT = "app/src/lib/copilot/active-bot.tsx";
+const CONVERSATION_APP = "app/src/components/channels/channel-chat.tsx";
+const CARTE_CONVERSATION = "app/tests/carte-consultation-conversation.test.tsx";
 const TOOL_SEARCH_TESTS = "server/tests/tool-search.test.ts";
 const DRY_RUN_TESTS = "server/tests/policy-dry-run.test.ts";
 const ET_SI_TESTS = "server/tests/what-if-consultation.test.ts";
@@ -1087,6 +1086,22 @@ const MUTANTS: Mutant[] = [
     from: "        <BotOnScreen botId={botOnScreen}>",
     to: "        <BotOnScreen botId={undefined}>",
     suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "la conversation de l'app ne donne pas son collègue à la conversation qu'elle dessine",
+    group: "carte",
+    file: CONVERSATION_APP,
+    from: "            botOnScreen={runtimeAgentId}\n",
+    to: "",
+    suites: [CARTE_CONVERSATION],
+  },
+  {
+    name: "« Et si » ne dit pas, pour l'ordinateur, qu'il ne rejoue pas la lecture seule d'une consultation",
+    group: "lecture seule",
+    file: ET_SI_CHECK,
+    from: "    ...consultationNotChecked(context.initiator),\n",
+    to: "",
+    suites: [ET_SI_TESTS],
   },
 ];
 

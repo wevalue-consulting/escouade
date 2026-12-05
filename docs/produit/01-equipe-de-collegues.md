@@ -69,7 +69,7 @@ chaque appel est `server/src/plugins/plugin-store/calls.ts`.
    sans navigateur : le sous-agent crée son propre exécuteur de tour à chaque appel
    (`createTurnRunner`, `server/src/agents/subagent.ts:172`). Il a donc le délai de ces tours, cinq
    minutes (`TURN_LIMITS.turnTimeoutMs`, `toolkit/src/limits.ts:10`, appliqué par
-   `toolkit/src/run-turn.ts:1109-1122`). Un tour lancé depuis le navigateur n'a pas de durée maximale :
+   `toolkit/src/run-turn.ts:1110-1134`). Un tour lancé depuis le navigateur n'a pas de durée maximale :
    seul `AGENT_STALL_TIMEOUT_MS`, non défini par défaut, coupe un collègue qui ne produit plus rien
    (`docs/configuration.md:68`).
 3. **Le passage de relais** (`message_bot`, `server/src/agents/handoff.ts`, `handoff-tool.ts`,
@@ -274,7 +274,7 @@ conversation.
     sous-agent avec le reste de ce qu'il sait de son parent. Un tour lancé depuis le navigateur n'en
     a pas : la consultation a ses 4 minutes.
   - Le délai est donné au tour du spécialiste par l'option `turnTimeoutMs` de `createTurnRunner`
-    (`toolkit/src/run-turn.ts:722`).
+    (`toolkit/src/run-turn.ts:736`).
   - Une consultation arrêtée est rendue en échec, avec les textes du tableau ci-dessous. Le chef
     d'équipe le dit dans le même tour. Le modèle lit « n'a pas répondu à temps » quel que soit le
     délai (décision de Félix, #150) : il ne peut pas répéter « 4 minutes » quand l'échéance l'a
@@ -341,8 +341,10 @@ conversation.
     liste blanche, juste avant d'appeler le modèle. Pour une consultation, le modèle ne les reçoit
     pas : un filtre posé sur le modèle les retire de ce qui part au fournisseur, à chaque pas
     (`withoutTools`, `server/src/agents/tool-search.ts`), comme la recherche d'outils retire ce qui
-    attend. La liste blanche tient donc à la lettre au fournisseur. Le runtime les garde
-    enregistrés, sans que le spécialiste puisse les nommer.
+    attend. La liste blanche tient donc à la lettre au fournisseur. Le runtime, lui, les garde
+    enregistrés, et la porte de la consultation (`restrictToolsForRun`) ne les voit pas, puisqu'ils
+    sont ajoutés après elle : un appel qui les nommerait quand même, sans les avoir reçus, serait
+    exécuté. Il n'écrirait que l'état du tour du spécialiste, sans effet hors de ce tour.
 - **Le mécanisme.** Un nouveau genre d'initiateur, `consultation`, porte l'identifiant du tour du
   chef d'équipe et l'initiateur d'origine (`origin`), comme `handoff` (`toolkit/src/initiator.ts:5-11`).
   Il est lu à deux endroits, comme le préfixe `proactive:` d'un point de suivi
@@ -372,8 +374,10 @@ conversation.
   d'équipe ne lui dit pas, comme à un sous-agent, d'appeler l'outil lui-même
   (`server/src/agents/subagent.ts:232`) : il n'a pas les outils du spécialiste. Il renvoie au bouton
   « Demander à <Nom> » (tableau du point 2). La demande retirée garde un texte en français, et non
-  celui d'un sous-agent, qui renvoie à la conversation (#150). La personne ne le voit pas : il
-  reste dans le résultat de la demande retirée. Texte de la demande retirée :
+  celui d'un sous-agent, qui renvoie à la conversation (#150). Il est écrit dans la demande
+  retirée et dans sa ligne `approval.withdrawn` du registre, qui l'affiche : l'administrateur le lit
+  dans le registre, et la personne dans son Activité, en édition personnelle.
+  Texte de la demande retirée :
 
   ```text
   <Nom> s'est arrêté avant cette lecture pendant une consultation : rien n'a été fait. Pour la lui faire faire, utilisez le bouton « Demander à <Nom> » de la carte de la consultation.
