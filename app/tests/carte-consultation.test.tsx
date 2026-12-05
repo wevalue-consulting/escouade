@@ -33,7 +33,13 @@ import {
   within,
 } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import {
+  ActiveBotProvider,
+  channelAgentId,
+  useActiveBot,
+} from "@/lib/copilot/active-bot";
 import { setLocale } from "@/lib/i18n";
+import { lireLeTexte } from "@/lib/subagents/demander-a";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 import { answered } from "./subagent.fixture";
@@ -187,16 +193,35 @@ function tour(appels: Appel[]): Message[] {
   ];
 }
 
-/** La conversation du chef d'équipe, sous un routeur : le lien « Demander à » en a besoin. */
-function dessiner(messages: Message[], { busy = false, agentId = CHEF } = {}) {
+/**
+ * La conversation du chef d'équipe, sous un routeur : le lien « Demander à » en a besoin.
+ *
+ * Montée comme l'app monte une conversation (`channel-chat.tsx`) : son agent configuré sous
+ * l'identifiant du canal (`channelAgentId`), et le collègue IA à l'écran déclaré par `useActiveBot`.
+ * La page d'un collègue, elle, configure l'agent sous l'identifiant du collègue, sans rien déclarer :
+ * `{ agentId: CHEF, ecran: null }`.
+ */
+function dessiner(
+  messages: Message[],
+  {
+    busy = false,
+    agentId = channelAgentId("conversation-du-chef"),
+    ecran = CHEF as string | null,
+  } = {},
+) {
+  function Ecran({ bot }: { bot: string }) {
+    useActiveBot(bot);
+    return null;
+  }
   const racine = createRootRoute({
     component: () => (
-      <>
+      <ActiveBotProvider>
+        {ecran ? <Ecran bot={ecran} /> : null}
         <CopilotChatConfigurationProvider agentId={agentId} threadId={PARENT}>
           <ChatTranscript busy={busy} messages={messages} restoring={false} />
         </CopilotChatConfigurationProvider>
         <Outlet />
-      </>
+      </ActiveBotProvider>
     ),
   });
   const nouvelle = createRoute({
@@ -229,6 +254,23 @@ async function carte(
   details.open = true;
   fireEvent(details, new Event("toggle"));
   return li;
+}
+
+/**
+ * Le texte que « Demander à » confie à la nouvelle conversation qu'il ouvre, comme `/channel/new` le
+ * lit : le lien pressé, la conversation ouverte, son identifiant pris dans l'état de l'historique.
+ */
+async function texteConfie(
+  router: ReturnType<typeof dessiner>["router"],
+  bouton: HTMLElement,
+): Promise<string | null> {
+  fireEvent.click(bouton);
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/channel/new"),
+  );
+  const conversation = router.state.location.state.newConversation;
+  expect(conversation).toBeString();
+  return lireLeTexte(conversation ?? "");
 }
 
 describe("la carte d'une consultation", () => {
@@ -292,8 +334,8 @@ describe("la carte d'une consultation", () => {
     expect(bouton.getAttribute("href")).toBe("/channel/new?agent=subventions");
   });
 
-  test("arrêtée avant une lecture à valider : le texte de la personne, l'outil, et le bouton", async () => {
-    const { view } = dessiner(
+  test("arrêtée avant une lecture à valider : le texte de la personne, l'outil, et le bouton qui écrit le texte de cet état", async () => {
+    const { view, router } = dessiner(
       tour([
         {
           id: "appel-subventions",
@@ -325,13 +367,19 @@ describe("la carte d'une consultation", () => {
       ),
     ).toBeTruthy();
     expect(dedans.getByText("Dossiers")).toBeTruthy();
+    // Le texte de cet état, avec l'outil par le nom que le spécialiste connaît.
     expect(
-      await dedans.findByRole("link", { name: "Demander à Subventions" }),
-    ).toBeTruthy();
+      await texteConfie(
+        router,
+        await dedans.findByRole("link", { name: "Demander à Subventions" }),
+      ),
+    ).toBe(
+      `Le chef d'équipe vous a consulté pour cette tâche : ${TACHE} Vous vous êtes arrêté avant « mcp__grist__get_records », qui demande ma validation. Faites-le ici.`,
+    );
   });
 
-  test("en échec : le texte écrit pour la personne, et le bouton", async () => {
-    const { view } = dessiner(
+  test("en échec : le texte écrit pour la personne, et le bouton qui écrit le texte de cet état", async () => {
+    const { view, router } = dessiner(
       tour([
         {
           id: "appel-subventions",
@@ -354,8 +402,13 @@ describe("la carte d'une consultation", () => {
     ).toBeTruthy();
     expect(dedans.queryByText(/Réponds sans sa réponse/)).toBeNull();
     expect(
-      await dedans.findByRole("link", { name: "Demander à Subventions" }),
-    ).toBeTruthy();
+      await texteConfie(
+        router,
+        await dedans.findByRole("link", { name: "Demander à Subventions" }),
+      ),
+    ).toBe(
+      `Le chef d'équipe vous a consulté pour cette tâche : ${TACHE} La consultation n'a pas abouti. Faites-la ici.`,
+    );
   });
 
   test("refusée : le texte du refus pour la personne, ni bouton ni renvoi à un administrateur", async () => {
@@ -470,16 +523,54 @@ describe("la carte d'une consultation", () => {
     expect(await within(etapes).findByText("Get account")).toBeTruthy();
   });
 
-  test("un chef d'équipe qui se nomme lui-même lance une sous-tâche, pas une consultation", async () => {
-    // Pendant qu'elle tourne, seul l'appel la nomme : la conversation dit que c'est lui.
+  /*
+   * Pendant qu'elle tourne, ou après un refus, seul l'appel la nomme : c'est l'écran qui dit que
+   * c'est lui. Dans une conversation, le collègue que l'écran déclare ; sur la page d'un collègue,
+   * l'identifiant sous lequel l'agent est configuré.
+   */
+  for (const [ou, montage] of [
+    ["dans une conversation", {}],
+    ["sur sa page", { agentId: CHEF, ecran: null }],
+  ] as const) {
+    test(`un chef d'équipe qui se nomme lui-même lance une sous-tâche, pas une consultation (${ou})`, async () => {
+      const { view } = dessiner(
+        tour([{ id: "appel-soi", colleague: "Chef-Equipe" }]),
+        { busy: true, ...montage },
+      );
+      expect(await view.findByText("Sous-tâche en cours…")).toBeTruthy();
+      expect(view.getByText("Sous-tâche")).toBeTruthy();
+      expect(view.queryByText(/Consulte/)).toBeNull();
+      expect(view.container.querySelector("[data-colleague-state]")).toBeNull();
+    });
+  }
+
+  test("une consultation que le serveur a confirmée le reste, même au nom du collègue à l'écran", async () => {
+    // Une conversation de groupe : Veille est à l'écran, et un chef d'équipe de la conversation le consulte.
     const { view } = dessiner(
-      tour([{ id: "appel-soi", colleague: "Chef-Equipe" }]),
-      { busy: true },
+      tour([
+        {
+          id: "appel-veille",
+          colleague: "veille",
+          result: resultat(VEILLE, { answer: "Un décret de 2025." }),
+        },
+      ]),
+      { ecran: VEILLE.id },
     );
-    expect(await view.findByText("Sous-tâche en cours…")).toBeTruthy();
-    expect(view.getByText("Sous-tâche")).toBeTruthy();
-    expect(view.queryByText(/Consulte/)).toBeNull();
-    expect(view.container.querySelector("[data-colleague-state]")).toBeNull();
+    expect(await view.findByText("Consulté Veille")).toBeTruthy();
+    const li = await carte(view, "Veille");
+    expect(within(li).getByText("Réponse reçue · 2 étapes")).toBeTruthy();
+  });
+
+  test("un tour arrêté avant que la consultation rende quoi que ce soit : non terminée, sans bouton", async () => {
+    const { view } = dessiner(
+      tour([{ id: "appel-subventions", colleague: "subventions" }]),
+    );
+    const li = await carte(view, "Subventions");
+    const dedans = within(li);
+    expect(dedans.getByText("Non terminé")).toBeTruthy();
+    expect(dedans.queryByText("En cours")).toBeNull();
+    await settleReactWork();
+    expect(dedans.queryByRole("link")).toBeNull();
   });
 });
 

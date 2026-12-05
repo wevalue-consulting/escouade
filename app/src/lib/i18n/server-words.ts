@@ -39,8 +39,8 @@ const SERVER_WORDS_FR = new Map<string, string>([
   ["A Bot id is required.", "Il manque l'identifiant du collègue IA."],
   // Escouade (#81) : le marqueur de chef d'équipe (`server/src/agents/team-lead.ts`).
   [
-    "This Bot can't be a team lead: it runs behind an agent address, its own or the one this deployment gives Bots created in the app, so its instructions and tools are not run here.",
-    "Ce collègue IA ne peut pas être chef d'équipe : il tourne derrière une adresse d'agent, la sienne ou celle que le déploiement donne aux collègues IA créés dans l'interface, et ses consignes et ses outils ne sont pas exécutés ici.",
+    "This Bot can't be a team lead: it is linked to an address, its own or the one this deployment gives Bots created in the app. Only a Bot this server runs itself can be one.",
+    "Ce collègue IA ne peut pas être chef d'équipe : il est relié à une adresse, la sienne ou celle que le déploiement donne aux collègues IA créés dans l'interface. Seul un collègue que le serveur fait tourner lui-même peut l'être.",
   ],
   [
     "The deployment package makes this Bot a team lead, so it would be one again at the next restart. Remove team_lead from it in the package instead.",

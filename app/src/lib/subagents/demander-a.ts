@@ -16,7 +16,7 @@ import { withoutUntrustedEnvelope } from "@/lib/plugins/tool-result";
  * LE TEXTE NE PASSE JAMAIS PAR L'ADRESSE. Il porte la tâche et la réponse du spécialiste : dans
  * l'adresse, il irait dans l'historique du navigateur et dans les journaux du serveur à chaque
  * rechargement. Il est confié ici, en mémoire, sous l'identifiant de la nouvelle conversation, que
- * `/channel/new` reçoit dans l'état de l'historique (`newConversation`) et reprend une fois. Comme
+ * `/channel/new` reçoit dans l'état de l'historique (`newConversation`) et lit une fois. Comme
  * `pending-start.ts` : jamais enregistré, perdu au rechargement, rien qu'un autre onglet lirait.
  */
 
@@ -89,14 +89,23 @@ export function texteDemanderA(demande: DemandeAuSpecialiste): string {
 /** Les textes confiés, par identifiant de nouvelle conversation. Jamais enregistrés. */
 const confies = new Map<string, string>();
 
-/** Confier le texte à la nouvelle conversation `conversation`, qui le reprendra une fois. */
+/** Confier le texte à la nouvelle conversation `conversation`, qui le lira une fois. */
 export function confierLeTexte(conversation: string, texte: string): void {
   confies.set(conversation, texte);
 }
 
-/** Le texte confié à cette nouvelle conversation, une fois ; null s'il n'y en a pas. */
-export function reprendreLeTexte(conversation: string): string | null {
-  const texte = confies.get(conversation);
+/**
+ * Le texte confié à cette nouvelle conversation ; null s'il n'y en a pas. Lu au rendu, sans effet :
+ * React peut rendre une page deux fois, ou en jeter un rendu, avant de l'afficher.
+ */
+export function lireLeTexte(conversation: string): string | null {
+  return confies.get(conversation) ?? null;
+}
+
+/**
+ * Oublier le texte une fois la nouvelle conversation affichée : Précédent puis Suivant la rouvrent
+ * vide, et rien ne reste en mémoire.
+ */
+export function oublierLeTexte(conversation: string): void {
   confies.delete(conversation);
-  return texte ?? null;
 }

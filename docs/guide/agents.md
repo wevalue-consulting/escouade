@@ -100,10 +100,12 @@ dit qui a été consulté : « Consulté Subventions et Courrier ».
 
 **La carte d'une consultation.** Chaque spécialiste consulté a sa ligne, avec sa tête et son nom, la
 question que le chef d'équipe lui a envoyée et où en est la consultation : **En cours**, **Réponse
-reçue**, **Arrêtée avant une lecture à valider**, **En échec** ou **Refusée**. Ouvrez-la pour lire
-la tâche envoyée, puis ce qui est revenu : sa réponse, ou, pour un refus ou un échec, une phrase,
-par exemple « Subventions est en pause : il n'a pas été consulté. » Elle montre aussi chaque étape
-du spécialiste, en lecture seule, telle qu'il l'a faite dans son propre fil.
+reçue**, **Arrêtée avant une lecture à valider**, **En échec** ou **Refusée**. Si la réponse du
+chef d'équipe s'est arrêtée avant que la consultation rende quoi que ce soit, elle dit **Non
+terminé**. Ouvrez-la pour lire la tâche envoyée, puis ce qui est revenu : sa réponse, ou, pour un
+refus ou un échec, une phrase, par exemple « Subventions est en pause : il n'a pas été consulté. »
+Elle montre aussi chaque étape du spécialiste, en lecture seule, telle qu'il l'a faite dans son
+propre fil.
 
 **Ce qu'un spécialiste consulté peut faire.** Lire, pour vous, avec ses propres applications : les
 lectures de ses applications, votre mémoire, la recherche parmi ses outils. Il n'écrit rien,

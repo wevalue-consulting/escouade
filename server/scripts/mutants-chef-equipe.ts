@@ -466,10 +466,10 @@ const MUTANTS: Mutant[] = [
     suites: [SCREEN],
   },
   {
-    name: "le refus d'un collègue qui tourne derrière une adresse d'agent reste en anglais",
+    name: "le refus d'un collègue relié à une adresse reste en anglais",
     group: "écran",
     file: "app/src/lib/i18n/server-words.ts",
-    from: '    "This Bot can\'t be a team lead: it runs behind an agent address, its own or the one this deployment gives Bots created in the app, so its instructions and tools are not run here.",\n',
+    from: '    "This Bot can\'t be a team lead: it is linked to an address, its own or the one this deployment gives Bots created in the app. Only a Bot this server runs itself can be one.",\n',
     to: '    "A Bot that runs elsewhere can\'t be a team lead.",\n',
     suites: [SCREEN],
   },

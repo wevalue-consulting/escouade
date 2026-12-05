@@ -325,7 +325,7 @@ test("un refus du serveur se lit en français", async () => {
     { reachable: ["courrier"] },
     {
       refuse:
-        "This Bot can't be a team lead: it runs behind an agent address, its own or the one this deployment gives Bots created in the app, so its instructions and tools are not run here.",
+        "This Bot can't be a team lead: it is linked to an address, its own or the one this deployment gives Bots created in the app. Only a Bot this server runs itself can be one.",
     },
   );
   const view = draw();
@@ -333,7 +333,7 @@ test("un refus du serveur se lit en français", async () => {
   const alert = await view.findByRole("alert");
   // Escouade (#151) : juste aussi pour un collègue créé dans l'interface, que sa page dit « Intégré ».
   expect(alert.textContent).toBe(
-    "Ce collègue IA ne peut pas être chef d'équipe : il tourne derrière une adresse d'agent, la sienne ou celle que le déploiement donne aux collègues IA créés dans l'interface, et ses consignes et ses outils ne sont pas exécutés ici.",
+    "Ce collègue IA ne peut pas être chef d'équipe : il est relié à une adresse, la sienne ou celle que le déploiement donne aux collègues IA créés dans l'interface. Seul un collègue que le serveur fait tourner lui-même peut l'être.",
   );
 });
 

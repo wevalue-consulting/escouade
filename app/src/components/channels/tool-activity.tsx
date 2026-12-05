@@ -32,6 +32,11 @@ import {
 import { Streamdown } from "streamdown";
 import { PendingApprovals } from "@/components/approvals/inline-approval";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import {
+  botOfAgent,
+  declaredBotId,
+  useActiveBotId,
+} from "@/lib/copilot/active-bot";
 import { codingLook, foreignCodingCall } from "@/lib/copilot/coding-calls";
 import {
   type FolderNames,
@@ -614,19 +619,26 @@ export function estUneConsultation(step: StepDetails): boolean {
 
 /**
  * Escouade (#127) : un chef d'équipe qui se nomme lui-même lance une copie de lui, pas une
- * consultation (`server/src/agents/subagent.ts`). Seule la conversation dit quel collègue IA a fait
- * l'appel : les pas qui le nomment, lui, redeviennent des sous-tâches, à la casse près comme le
- * serveur.
+ * consultation (`server/src/agents/subagent.ts`). Seul l'écran dit quel collègue IA a fait l'appel
+ * (`soi`, voir `ToolActivity`) : les pas qui le nomment, lui, redeviennent des sous-tâches, à la
+ * casse près comme le serveur.
+ *
+ * Seulement tant qu'aucun résultat ne nomme le collègue consulté : le serveur ne le nomme que pour
+ * une vraie consultation, jamais pour une copie du chef. Une consultation qu'il a confirmée le reste,
+ * même au nom du collègue à l'écran, ce qui arrive dans une conversation de groupe.
  */
 export function sansSoiMeme(
   steps: readonly StepDetails[],
-  soi: string | undefined,
+  soi: readonly string[],
 ): StepDetails[] {
-  const moi = soi?.toLowerCase();
+  const moi = new Set(soi.map((id) => id.toLowerCase()));
   return steps.map((step) => {
-    if (!moi || !step.subtask) return step;
+    if (moi.size === 0 || !step.subtask || step.subtask.result?.colleague)
+      return step;
     const { consultation, ...subtask } = step.subtask;
-    return consultation?.id.toLowerCase() === moi ? { ...step, subtask } : step;
+    return consultation && moi.has(consultation.id.toLowerCase())
+      ? { ...step, subtask }
+      : step;
   });
 }
 
@@ -1081,11 +1093,18 @@ export function ToolActivity({
   active: boolean;
 }) {
   const folders = useContext(FolderNamesContext);
+  /*
+   * Escouade (#127) : le collègue IA dont c'est la conversation. Une conversation de l'app configure
+   * son agent sous l'identifiant du canal (`channelAgentId`) : c'est le collègue que l'écran déclare
+   * (`useActiveBot`) qui le dit. La page d'un collègue le configure sous son propre identifiant.
+   */
   const chat = useCopilotChatConfiguration();
-  const details = sansSoiMeme(
-    group.steps.map(stepDetailsIn(folders)),
-    chat?.agentId,
-  );
+  const ecran = declaredBotId(useActiveBotId());
+  const soi = [
+    botOfAgent(chat?.agentId ? { agentId: chat.agentId } : undefined),
+    ecran,
+  ].filter((id): id is string => id !== undefined);
+  const details = sansSoiMeme(group.steps.map(stepDetailsIn(folders)), soi);
   /*
    * Escouade (#127) : le nom des collègues consultés, pris dans la liste des collègues de la personne
    * tant qu'aucun résultat ne les nomme. Lue seulement quand le groupe compte une consultation, et

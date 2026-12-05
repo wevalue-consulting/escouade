@@ -17,6 +17,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -24,8 +25,14 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useReducer } from "react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import type { AgentProfile } from "@/lib/agents/queries";
+import {
+  ActiveBotProvider,
+  channelAgentId,
+  useActiveBot,
+} from "@/lib/copilot/active-bot";
 import { setLocale } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
@@ -34,7 +41,8 @@ import { settleReactWork } from "./settle-react-work";
 /**
  * Escouade (#127) : LA DÉMONSTRATION DE « DEMANDER À », DE LA CARTE À LA ZONE DE SAISIE.
  *
- * Un chef d'équipe a consulté Subventions, qui propose de relancer la mairie. La personne ouvre la
+ * Un chef d'équipe consulte Subventions : le message d'attente le nomme, sa carte dit qu'il travaille.
+ * Subventions répond, et propose de relancer la mairie. La personne ouvre la
  * carte, appuie sur « Demander à Subventions », et arrive dans une nouvelle conversation avec
  * Subventions, le texte de la spec écrit dans la zone de saisie. Rien n'est envoyé : ni conversation
  * créée, ni tour lancé, tant qu'elle n'a pas relu et envoyé. Et rien de la tâche ni de la réponse
@@ -191,10 +199,33 @@ const tour: Message[] = [
 ];
 
 /** La conversation du chef, telle que la page d'une conversation la dessine. */
+/** La consultation a rendu sa réponse. Gardé hors de la page, qui se redessine en revenant. */
+let rendue = false;
+/** Rendre la réponse de Subventions, comme le flux du tour l'apporte. */
+let rendre: () => void = () => undefined;
+
+/**
+ * La conversation du chef, telle que la page d'une conversation la dessine : l'agent configuré sous
+ * l'identifiant du canal, le chef déclaré à l'écran (`channel-chat.tsx`). D'abord pendant la
+ * consultation, puis une fois la réponse rendue.
+ */
 function ConversationDuChef() {
+  const [, redessiner] = useReducer((n: number) => n + 1, 0);
+  rendre = () => {
+    rendue = true;
+    redessiner();
+  };
+  useActiveBot(CHEF);
   return (
-    <CopilotChatConfigurationProvider agentId={CHEF} threadId={PARENT}>
-      <ChatTranscript busy={false} messages={tour} restoring={false} />
+    <CopilotChatConfigurationProvider
+      agentId={channelAgentId("conversation-du-chef")}
+      threadId={PARENT}
+    >
+      <ChatTranscript
+        busy={!rendue}
+        messages={rendue ? tour : tour.slice(0, 2)}
+        restoring={false}
+      />
     </CopilotChatConfigurationProvider>
   );
 }
@@ -236,16 +267,35 @@ test("« Demander à Subventions » ouvre sa conversation, le texte écrit, rien
     routeTree,
     history: createMemoryHistory({ initialEntries: ["/channel/chef"] }),
   });
+  rendue = false;
   const view = render(
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
-        <RouterProvider router={router} />
+        <ActiveBotProvider>
+          <RouterProvider router={router} />
+        </ActiveBotProvider>
       </CopilotKitProvider>
     </QueryClientProvider>,
   );
   const user = userEvent.setup({ document });
 
-  raconte("La conversation du chef d'équipe, après sa consultation.");
+  raconte("La conversation du chef d'équipe, pendant sa consultation.");
+  const attente = await view.findByText("Consulte Subventions…");
+  raconte(`Message d'attente : « ${attente.textContent} ».`);
+  const enCours = (
+    await view.findByText("Subventions", { selector: "summary span" })
+  ).closest("summary") as HTMLElement;
+  expect(within(enCours).getByText("En cours")).toBeTruthy();
+  expect(
+    enCours.querySelector("[data-colleague-state]")?.getAttribute("aria-label"),
+  ).toBe("Subventions");
+  raconte(
+    "Carte de la consultation : la tête et le nom de Subventions, la tâche, « En cours », pas de bouton.",
+  );
+  expect(view.queryByRole("link", { name: /Demander à/ })).toBeNull();
+
+  act(() => rendre());
+  raconte("La réponse de Subventions arrive.");
   const ligne = await view.findByText("Consulté Subventions");
   raconte(`Ligne repliée du travail : « ${ligne.textContent} ».`);
 

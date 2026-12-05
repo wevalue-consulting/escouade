@@ -111,7 +111,7 @@ export const TEAM_LEAD_REFUSALS: Readonly<Record<TeamLeadRefusal, string>> = {
    * dans l'interface, et que sa page dit pourtant « Intégré ».
    */
   remote:
-    "This Bot can't be a team lead: it runs behind an agent address, its own or the one this deployment gives Bots created in the app, so its instructions and tools are not run here.",
+    "This Bot can't be a team lead: it is linked to an address, its own or the one this deployment gives Bots created in the app. Only a Bot this server runs itself can be one.",
   from_package:
     "The deployment package makes this Bot a team lead, so it would be one again at the next restart. Remove team_lead from it in the package instead.",
 };

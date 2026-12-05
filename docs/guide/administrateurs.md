@@ -109,10 +109,11 @@ ses droits `bot`, réglés juste en dessous, collègue par collègue : il n'y a 
 
   Un collègue relié à une adresse n'a pas d'interrupteur, et sa ligne dit pourquoi. C'est aussi le
   cas d'un collègue créé dans l'interface sur un déploiement à `MANAGED_AGENT_AG_UI_URL` : sa page
-  le dit « Intégré », mais il est enregistré relié à cette adresse d'agent, et ses consignes et ses
-  outils n'y sont pas exécutés par Escouade. Sa ligne dit qu'il a été créé dans l'interface, et non
-  par le paquet, et ne peut pas encore être chef d'équipe. Pour la même raison, un chef d'équipe ne
-  peut pas encore le consulter : sa carte dit « Rédaction ne peut pas encore être consulté. »
+  le dit « Intégré », mais il est enregistré relié à cette adresse, et seul un collègue que le
+  serveur fait tourner lui-même peut être chef d'équipe. Sa ligne dit qu'il a été créé dans
+  l'interface, et non par le paquet, et ne peut pas encore être chef d'équipe. Pour la même raison,
+  un chef d'équipe ne peut pas encore le consulter : la carte de la consultation le dit, par exemple
+  « Rédaction ne peut pas encore être consulté. » pour un collègue nommé Rédaction.
 - **Ce que le paquet déclare.** Le marqueur `team_lead` et les droits de `can_ask` que le paquet
   pose à son nom s'affichent **Vient du paquet**, sans interrupteur. Ils reviennent à chaque
   démarrage : pour les retirer, modifiez le paquet.

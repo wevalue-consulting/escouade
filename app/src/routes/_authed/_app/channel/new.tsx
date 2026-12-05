@@ -1,7 +1,7 @@
 import type { Message } from "@ag-ui/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import AgentOrb from "@/components/agents/orb/agent-orb";
 import { ChannelAvatar } from "@/components/channels/avatar";
@@ -42,7 +42,7 @@ import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { useDraftModel } from "@/lib/models/run-model";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { searchTextEntry } from "@/lib/search-text";
-import { reprendreLeTexte } from "@/lib/subagents/demander-a";
+import { lireLeTexte, oublierLeTexte } from "@/lib/subagents/demander-a";
 import { newId } from "../../../../lib/new-id";
 
 /**
@@ -134,10 +134,11 @@ function NewConversation({ composition }: { composition: string }) {
   const [sent, setSent] = useState<Message | null>(null);
   /*
    * Escouade (#127) : le texte que « Demander à <Nom> », sur la carte d'une consultation, a confié à
-   * cette nouvelle conversation. Repris une fois, écrit dans la zone de saisie, jamais envoyé sans la
-   * personne (`lib/subagents/demander-a.ts`).
+   * cette nouvelle conversation. Écrit dans la zone de saisie, jamais envoyé sans la personne, puis
+   * oublié une fois la page affichée (`lib/subagents/demander-a.ts`).
    */
-  const [confie] = useState(() => reprendreLeTexte(composition));
+  const [confie] = useState(() => lireLeTexte(composition));
+  useEffect(() => oublierLeTexte(composition), [composition]);
 
   // Stale or private `?agent=` values are ignored because the roster is permission-filtered.
   const listed = profiles?.find((profile) => profile.id === agent);

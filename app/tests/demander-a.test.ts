@@ -6,7 +6,8 @@ import {
   confierLeTexte,
   coupe,
   LONGUEUR_GARDEE,
-  reprendreLeTexte,
+  lireLeTexte,
+  oublierLeTexte,
   texteDemanderA,
 } from "@/lib/subagents/demander-a";
 
@@ -111,10 +112,13 @@ describe("la coupe à 2 000 caractères", () => {
 });
 
 describe("le texte confié à la nouvelle conversation", () => {
-  test("repris une fois par la conversation qu'il ouvre, et par elle seule", () => {
+  test("lu par la conversation qu'il ouvre, et par elle seule, jusqu'à ce qu'elle l'oublie", () => {
     confierLeTexte("conversation-a", "Bonjour");
-    expect(reprendreLeTexte("conversation-b")).toBeNull();
-    expect(reprendreLeTexte("conversation-a")).toBe("Bonjour");
-    expect(reprendreLeTexte("conversation-a")).toBeNull();
+    expect(lireLeTexte("conversation-b")).toBeNull();
+    // Un rendu de plus, ou jeté par React, le relit sans le perdre.
+    expect(lireLeTexte("conversation-a")).toBe("Bonjour");
+    expect(lireLeTexte("conversation-a")).toBe("Bonjour");
+    oublierLeTexte("conversation-a");
+    expect(lireLeTexte("conversation-a")).toBeNull();
   });
 });

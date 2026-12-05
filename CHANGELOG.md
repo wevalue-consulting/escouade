@@ -160,7 +160,7 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   collègue IA créé dans l'interface d'un déploiement à `MANAGED_AGENT_AG_UI_URL` n'est plus dit
   « sur le Bot géré » : sa ligne dit qu'il a été créé dans l'interface et ne peut pas encore être
   chef d'équipe, et sa consultation est refusée sans le dire hors d'Escouade. Le refus de l'API pour
-  un collègue relié à une adresse d'agent vaut pour les deux cas.
+  un collègue relié à une adresse vaut pour les deux cas.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

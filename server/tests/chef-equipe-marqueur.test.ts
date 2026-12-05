@@ -366,7 +366,7 @@ describe("PUT /api/agents/:id/team-lead", () => {
        * « Intégré » sur sa page : le refus ne parle plus seulement de « sa propre adresse ».
        */
       error:
-        "This Bot can't be a team lead: it runs behind an agent address, its own or the one this deployment gives Bots created in the app, so its instructions and tools are not run here.",
+        "This Bot can't be a team lead: it is linked to an address, its own or the one this deployment gives Bots created in the app. Only a Bot this server runs itself can be one.",
       refusal: "remote",
     });
     expect(events).toEqual([]);
