@@ -200,10 +200,10 @@ Les données fictives sont dans la demande. Le lanceur colle les pièces du doss
 chacune avec un titre (« Pièce 2 : courriel du 3 décembre »), comme un Valuer qui colle des
 extraits. Sans Grist ni Docs, c'est le seul endroit que les deux configurations voient :
 - un spécialiste consulté ne reçoit que la tâche écrite par le chef, rien de la conversation
-  (`server/src/agents/subagent.ts:378-387`), donc aucune pièce jointe ;
+  (`server/src/agents/subagent.ts:425-434`), donc aucune pièce jointe ;
 - il ne lit qu'avec trois outils intégrés (`server/src/agents/consultation.ts:73-77`) et les
   lectures d'application que `reviewedRead` admet. Il n'a pas d'outil d'ordinateur
-  (`subagent.ts:330-335`), donc pas les fichiers de l'ordinateur du collègue IA ;
+  (`subagent.ts:347-352`), donc pas les fichiers de l'ordinateur du collègue IA ;
 - Docs a des lectures revues. Mais il faudrait installer Docs et un Keycloak de test
   (`docker/lasuite/`), puis donner une fois un consentement OAuth dans un navigateur. Cette petite
   série s'en passe.
@@ -351,7 +351,7 @@ Le pilote compte dans le plafond. Il tourne le même jour que la série.
 
 ### Le plafond
 
-Plafond de la série, pilote et rejeux compris : **____ $**, à fixer par Félix.
+Plafond de la série, pilote et rejeux compris : **40 $** (décision de Félix, le 5 décembre 2026).
 
 - Le lanceur additionne le coût de chaque passage, toute l'entrée au prix plein. Il surestime, donc
   il s'arrête trop tôt plutôt que trop tard.
@@ -372,13 +372,14 @@ contexte trop long ou trop gros, plus bas. On le voit à trois endroits :
   (`server/src/agents/provider-refusal.ts:250-265`), pour tout collègue intégré. C'est le signal
   sûr ;
 - **le tour du collègue appelé** (`seul` ou `chef`) : son `RUN_ERROR` porte la phrase du refus
-  (`provider-refusal.ts:222-223`, posée sur tout collègue intégré par `server/src/copilot.ts:1742`) ;
+  (`provider-refusal.ts:222-223`). L'option `observe` de `withTools` la pose sur tout collègue
+  intégré (`server/src/copilot.ts`, ligne 1770 le 5 décembre 2026) ;
 - **une consultation** : le résultat de `run_subagent` porte l'échec. Il dit « quota » pour un
-  `rate_limit` ou un `billing` (`server/src/agents/subagent.ts:412-413`, textes de
-  `server/src/agents/equipe.ts:304-307`) ; un `provider_down` y revient en « autre échec »
-  (`subagent.ts:414-417`). Le chef rend alors une synthèse sans ce spécialiste, et le passage semble
+  `rate_limit` ou un `billing` (`server/src/agents/subagent.ts:459-460`, textes de
+  `server/src/agents/equipe.ts:348-351`) ; un `provider_down` y revient en « autre échec »
+  (`subagent.ts:461-464`). Le chef rend alors une synthèse sans ce spécialiste, et le passage semble
   aller au bout. Sans cette règle, l'équipe serait pénalisée sans qu'on le voie. Un sous-agent du
-  collègue seul échoue de même, avec la phrase du refus dans son message (`subagent.ts:426-431`).
+  collègue seul échoue de même, avec la phrase du refus dans son message (`subagent.ts:473-478`).
 
 La règle, selon le `kind` du journal :
 - `rate_limit`, `provider_down` ou `other` : attendre 60 s, puis rejouer tout le passage dans une
@@ -475,7 +476,7 @@ règle de décision de la spec 01 appliquée et ce qu'elle change pour la spec 0
 | Le coût de l'évaluation. | Environ 360 exécutions par série ; jetons comptés par #69 et notés dans les résultats. |
 | Les quotas d'Albert bloquent l'évaluation. | Accès et quotas vérifiés dans l'issue 1, avant la première série. |
 | Les trois instances ne passent pas les mêmes données. | Mêmes fichiers de cas et mêmes modèles de données, rechargés avant chaque passage ; commit d'Escouade écrit dans `serie.json`. |
-| La mesure du pari partage le quota du fournisseur avec l'instance en service : ses consultations en parallèle provoquent des refus chez les personnes. | Heure creuse, un passage à la fois. Une clé du modèle à part, avec sa propre limite de dépense, si le fournisseur le permet : choix de Félix. |
+| La mesure du pari partage le quota du fournisseur avec l'instance en service : ses consultations en parallèle provoquent des refus chez les personnes. | Heure creuse, un passage à la fois. Pas de clé à part : la série prend celle de l'instance, avec son quota (décision de Félix, le 5 décembre 2026). Sans limite de dépense propre, la série tient son plafond par le compte du lanceur et, en filet, par `BOT_DAILY_TOKEN_BUDGET` (« Le plafond »). |
 
 ## Questions ouvertes
 
