@@ -1394,6 +1394,15 @@ export function createChannelRoutes(
   /** Where a channel's removal is written. Absent in tests that do not care about the trail. */
   auditStore?: AuditStore,
   preferences?: Pick<UserPreferencesStore, "claimStarterTour">,
+  /**
+   * Escouade (#84, spec 03 §3) : les collègues dont la première conversation seule devient la
+   * conversation de départ de cette personne (`Accueil.depart`), vide une fois qu'elle en a une.
+   * Absent, les deux collègues intégrés seulement (`isStarterTourAgent`).
+   */
+  depart?: (actor: {
+    id: string;
+    role: "admin" | "user";
+  }) => Promise<readonly string[]>,
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
 
@@ -1477,13 +1486,16 @@ export function createChannelRoutes(
         context.var.actor,
         parsed.value.agentIds,
       );
-      if (
-        preferences &&
-        channel.agentIds.length === 1 &&
-        isStarterTourAgent(channel.agentIds[0] ?? "")
-      ) {
+      if (preferences && channel.agentIds.length === 1) {
         try {
-          await preferences.claimStarterTour(context.var.actor.id, channel.id);
+          const { id, role } = context.var.actor;
+          if (
+            isStarterTourAgent(
+              channel.agentIds[0] ?? "",
+              depart ? await depart({ id, role }) : undefined,
+            )
+          )
+            await preferences.claimStarterTour(id, channel.id);
         } catch (error) {
           // Creation already succeeded. A preference failure must not invite a duplicate retry.
           console.error(

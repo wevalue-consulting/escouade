@@ -62,9 +62,12 @@ const footer = (view: ReturnType<typeof render>) => {
 };
 
 /** The footer's buttons without the desktop's Back: the primary alone. */
+/** The way on: the footer's buttons but Back and Skip (Escouade, #84 : « Passer » sur chaque étape). */
 const footerButtons = (view: ReturnType<typeof render>) =>
   Array.from(footer(view).querySelectorAll("button")).filter(
-    (button) => !button.hasAttribute("data-onboarding-back"),
+    (button) =>
+      !button.hasAttribute("data-onboarding-back") &&
+      !button.hasAttribute("data-onboarding-skip"),
   );
 
 const primary = (view: ReturnType<typeof render>) => {
@@ -134,6 +137,44 @@ test("on a phone, Back sits in the top bar and the button is pinned below the st
   // Full width and round on a phone, easy to reach with a thumb.
   for (const shape of ["h-[52px]", "w-full", "rounded-full"])
     expect(primary(view).className).toContain(shape);
+});
+
+/*
+ * Escouade (#84, spec 03) : rien n'est bloquant, chaque étape a « Passer ». Il mène à l'étape
+ * suivante sans l'action de la sienne, ou fait ce que l'étape lui demande.
+ */
+test("every step has Skip, which moves on without the step's own action", async () => {
+  const view = draw({ initialStepId: "two" });
+  const skip = view.getByRole("button", { name: "Skip" });
+  expect(skip.closest("footer")).not.toBeNull();
+  expect(skip.className).toContain("w-full");
+
+  fireEvent.click(skip);
+
+  expect(await view.findByRole("heading", { name: "Three" })).toBeTruthy();
+});
+
+test("a step's own Skip decides where it leads", async () => {
+  let skipped = 0;
+  const view = draw({
+    initialStepId: "two",
+    steps: [
+      STEPS[0] as OnboardingStep,
+      {
+        ...(STEPS[1] as OnboardingStep),
+        onSkip: () => {
+          skipped += 1;
+        },
+      },
+      STEPS[2] as OnboardingStep,
+    ],
+  });
+
+  fireEvent.click(view.getByRole("button", { name: "Skip" }));
+
+  await settleReactWork();
+  expect(skipped).toBe(1);
+  expect(view.getByRole("heading", { name: "Two" })).toBeTruthy();
 });
 
 test("the step's words and its picture sit in their own panes, words first", () => {

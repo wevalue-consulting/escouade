@@ -15,7 +15,6 @@ import {
   toAgentOptions,
 } from "@/components/channels/composer";
 import { WorkingNow } from "@/components/channels/working-now";
-import { BusinessLink } from "@/components/edition/business-link";
 import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
@@ -183,9 +182,8 @@ function RouteComponent() {
 
   return (
     <>
-      <SidebarToggleBar>
-        <BusinessLink />
-      </SidebarToggleBar>
+      {/* Escouade (#84, spec 03 §6) : sans le lien vers l'édition commerciale de l'amont. */}
+      <SidebarToggleBar />
       <div className="flex-1 flex flex-col items-center justify-center w-full p-4 mt-8">
         {/* No product-name label above the greeting: the sidebar already names the product, and a
             second heading over the first made the page open on a word that says nothing. */}
@@ -209,9 +207,10 @@ function RouteComponent() {
           <StarterSuggestions
             agentId={fallback?.id}
             disabled={pending}
-            onSelect={async (message) => {
-              if (!fallback) return;
-              await startChosen(fallback.id, message);
+            home
+            // Escouade (#84) : la proposition part au collègue IA qui la porte, dans une conversation avec lui seul.
+            onSelect={async (message, agentId) => {
+              await startChosen(agentId, message);
             }}
           />
           <Composer

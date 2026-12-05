@@ -26,7 +26,6 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
-  useSidebar,
 } from "@/components/ui/sidebar";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
@@ -39,7 +38,7 @@ import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { appConfig } from "@/lib/generated/application-config";
 import { t } from "@/lib/i18n";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
-import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
+import { useNavigationItems } from "@/lib/navigation";
 import { recordingHasDestination } from "@/lib/recorder/destination";
 import { relativeTimeShort } from "@/lib/relative-time";
 import {
@@ -48,7 +47,7 @@ import {
 } from "@/lib/settings/message-list";
 import { BotsNavBadge } from "../bot-profile/attention";
 import { BrowserNavItem } from "../browser/browser-nav-item";
-import { navigationRender } from "../edition/team-features-dialog";
+import { navigationRender } from "../layout/navigation-target";
 import { OpenBotVersion } from "../layout/openbot-version";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
@@ -229,7 +228,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const animateOrder =
     !searching && (channels.data?.length ?? 0) <= MAX_ANIMATED_ROWS;
   const navigation = useNavigationItems();
-  const { setOpenMobile } = useSidebar();
 
   return (
     <Sidebar variant="inset" {...props}>
@@ -364,7 +362,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       <SidebarFooter>
         <SidebarMenu className="gap-px">
           {navigation
-            .filter(isNavigationLink)
             .filter((item) => item.section === "primary")
             .map((item) => (
               <SidebarMenuItem key={item.id}>
@@ -420,15 +417,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     <DropdownMenuItem
                       className={userMenuItemClassName}
                       key={item.id}
-                      nativeButton={item.kind === "dialog"}
-                      // A link closes a narrow window's sheet as it is followed; a dialog has to
-                      // close it itself, or the sheet waits behind the dialog.
-                      render={navigationRender(
-                        item,
-                        item.kind === "dialog"
-                          ? { onClick: () => setOpenMobile(false) }
-                          : {},
-                      )}
+                      // A link closes a narrow window's sheet as it is followed.
+                      render={navigationRender(item)}
                     >
                       <item.icon />
                       <BrandName>{item.label}</BrandName>

@@ -185,6 +185,17 @@ describe("default look tokens", () => {
     for (const [fg, bg, minimum] of CONTRAST) {
       check(`${fg} sur ${bg}`, hex(tokens, fg), hex(tokens, bg), minimum);
     }
+    /*
+     * Escouade (#84) : la pastille « Chef d'équipe » de « Vos collègues IA », du texte sur la teinte
+     * du bouton principal posée sur la carte (`bg-primary/10 text-foreground`). La vérification axe
+     * du navigateur ne voit que le thème clair.
+     */
+    check(
+      "--foreground sur --primary/10 (carte)",
+      hex(tokens, "--foreground"),
+      composite(hex(tokens, "--primary"), hex(tokens, "--card"), 0.1),
+      TEXT,
+    );
     // Le bouton destructif : son texte sur sa teinte, posée sur la carte, au repos puis au survol.
     const tints = name === "dark" ? [0.2, 0.25] : [0.1, 0.2];
     const destructive = hex(tokens, "--destructive");
@@ -231,6 +242,15 @@ describe("default look tokens", () => {
    * pas l'indication (`--muted-foreground`), qui y tomberait à 3,58:1 : survolée, elle prend la
    * couleur du texte.
    */
+  // Escouade (#84) : la pastille vérifiée ci-dessus est bien écrite en couleur de texte.
+  test("la pastille « Chef d'équipe » écrit en couleur de texte sur sa teinte", () => {
+    const step = read("../src/components/onboarding/colleagues-step.tsx");
+    expect(step).toContain(
+      "rounded-full bg-primary/10 px-2 py-0.5 font-medium text-foreground text-xs",
+    );
+    expect(step).not.toMatch(/className="[^"]*\btext-primary\b/);
+  });
+
   test("une liste déroulante survolée en sombre écrit son indication en couleur de texte", () => {
     const select = read("../src/components/ui/select.tsx");
     expect(select).toContain("dark:hover:bg-input/50");

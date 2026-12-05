@@ -8,17 +8,14 @@ import {
 } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
 import * as React from "react";
-import { ALWAYS_ASKS_SHORT } from "@/components/approvals/ask-first-copy";
-import { AskFirstSwitch } from "@/components/onboarding/ask-first-switch";
-import { IntroReel } from "@/components/onboarding/demos/intro-reel";
-import { FINISH_MS, useNameStep } from "@/components/onboarding/name-step";
-import { StepIntro } from "@/components/onboarding/onboarding-frame";
+import { useColleaguesStep } from "@/components/onboarding/colleagues-step";
+import { useNameStep } from "@/components/onboarding/name-step";
 import {
   type OnboardingStep,
   OnboardingWizard,
 } from "@/components/onboarding/onboarding-wizard";
 import { currentUserQueryOptions, needsOnboarding } from "@/lib/auth/queries";
-import { appConfig } from "@/lib/generated/application-config";
+import { welcomeStep } from "@/components/onboarding/welcome-step";
 import { t } from "@/lib/i18n";
 import {
   advanceOnboardingMutationOptions,
@@ -26,8 +23,6 @@ import {
 } from "@/lib/onboarding/mutations";
 import { setupChecklistQueryOptions } from "@/lib/setup/queries";
 import { queryClient } from "@/query-client";
-
-const PRODUCT = appConfig.brand.productName;
 
 /**
  * Every step, by id, with the number the server stores for it.
@@ -41,10 +36,13 @@ const PRODUCT = appConfig.brand.productName;
  * Business, calendrier de réservation chargé depuis un tiers), supprimée d'Escouade (#25). Un 2
  * déjà enregistré se lit comme « pas commencé ». Ne jamais redonner ce numéro à une autre étape :
  * une personne arrêtée sur l'ancienne y serait envoyée.
+ *
+ * Le 4 est « Vos collègues IA » (#84, spec 03 §2), la dernière étape.
  */
 const STEP_NUMBER = {
   welcome: 1,
   name: 3,
+  colleagues: 4,
 } as const;
 type StepId = keyof typeof STEP_NUMBER;
 
@@ -86,7 +84,12 @@ export const Route = createFileRoute("/_authed/onboarding")({
 });
 
 /*
- * TWO CLICKS AT MOST INTO THE APP. Welcome, then the name. Everything else waits for the app: the
+ * Escouade (#84, spec 03) : TROIS CLICS AU PLUS JUSQU'À LA CONVERSATION DE DÉPART, deux quand le nom
+ * est connu. Bienvenue, le nom, puis « Vos collègues IA », dont le bouton ouvre une conversation avec
+ * le chef d'équipe (ou le premier collègue), où attendent les propositions de première tâche. Chaque
+ * étape a « Passer », qui n'écrit rien pour elle.
+ *
+ * Avant Escouade : two clicks at most into the app. Welcome, then the name. Everything else waits for the app: the
  * setup checklist lives in Settings → Setup, apps are connected from Connections when a Bot needs
  * one, and notifications are offered once the first task has started (`NotifyPrompt`), when what
  * they are for is plain.
@@ -94,67 +97,6 @@ export const Route = createFileRoute("/_authed/onboarding")({
  * RIEN HORS DU DÉPLOIEMENT. Aucune étape ne charge de ressource venue d'ailleurs (ni calendrier, ni
  * page de l'éditeur d'origine, ni image distante) : vérifié par `app/tests/onboarding-route.test.tsx`.
  */
-
-/**
- * The welcome step: one animation of what OpenBot does, and beside it the one choice worth making
- * before the first task, whether a Bot asks before it changes anything.
- *
- * What always asks is said above the switch, so nobody reads turning it off as turning those off
- * too. The switch only adds routine changes on top (reported on 0.3.3).
- *
- * A few lines a new person takes in at a glance: what asks, the one choice, and where to change it
- * later. The detail (allowing an action always, passwords, a Bot's own workspace) lives in
- * Settings → Approvals, said in full there.
- *
- * The animation is a picture and the switch is real, so they never share a pane: the switch sits
- * with the words, and the picture stays a picture.
- */
-function welcomeStep(computer: boolean): OnboardingStep {
-  return {
-    id: "welcome",
-    title: t(`Bienvenue dans ${PRODUCT}`, `Welcome to ${PRODUCT}`),
-    intro: () => (
-      <StepIntro
-        after={
-          <section
-            aria-labelledby="onboarding-permissions"
-            className="flex flex-col gap-3 text-left"
-          >
-            <div className="flex flex-col gap-1">
-              <h2
-                className="text-lg font-semibold text-pretty"
-                id="onboarding-permissions"
-              >
-                {t(
-                  "Choisir quand les collègues IA demandent",
-                  "Choose when Bots ask",
-                )}
-              </h2>
-              <p className="text-pretty text-muted-foreground">
-                {ALWAYS_ASKS_SHORT}
-              </p>
-            </div>
-            <AskFirstSwitch />
-            <p className="text-sm text-pretty text-muted-foreground">
-              {t(
-                "Vous pouvez changer ce choix à tout moment dans les Paramètres.",
-                "You can change this anytime in Settings.",
-              )}
-            </p>
-          </section>
-        }
-      >
-        <p>
-          {t(
-            "Confiez du travail aux collègues IA avec des mots simples. Ils vous préviennent quand c'est fait.",
-            "Give work to Bots in plain words. They tell you when it's done.",
-          )}
-        </p>
-      </StepIntro>
-    ),
-    demo: () => <IntroReel computer={computer} />,
-  };
-}
 
 function RouteComponent() {
   const navigate = useNavigate();
@@ -179,7 +121,11 @@ function RouteComponent() {
       Boolean(me.data?.name) &&
       me.data?.name !== me.data?.email,
   );
-  const ids: StepId[] = ["welcome", ...(nameKnown ? [] : (["name"] as const))];
+  const ids: StepId[] = [
+    "welcome",
+    ...(nameKnown ? [] : (["name"] as const)),
+    "colleagues",
+  ];
 
   /*
    * The step on screen: the address's, else the one the server saved, else the first. A step not in
@@ -239,29 +185,36 @@ function RouteComponent() {
   };
 
   /*
-   * THE WAY OUT IS THE LAST STEP'S BUTTON. On the name step, Get started saves the name first. Then
-   * completion is saved, the orb or the button plays its finish, the page fades, and the app opens.
-   * A completion that fails is said on the step, and the button can be pressed again.
+   * THE WAY OUT IS THE LAST STEP'S BUTTON. Escouade (#84) : la dernière étape est « Vos collègues
+   * IA ». Son bouton enregistre la fin de l'accueil, puis ouvre une nouvelle conversation avec le
+   * collègue qu'il nomme ; « Passer » ouvre la page d'accueil. Le bouton dit « C'est prêt », la page
+   * s'efface, et l'application s'ouvre. A completion that fails is said on the step, and the button
+   * can be pressed again.
    */
   const reduced = useReducedMotion() === true;
   const [finished, setFinished] = React.useState(false);
-  const [leaving, setLeaving] = React.useState(false);
-  const finish = async () => {
+  /** Où l'on va en sortant : une conversation avec ce collègue, ou la page d'accueil (`""`). */
+  const [leaving, setLeaving] = React.useState<string | null>(null);
+  const finish = async (agentId?: string) => {
     await complete.mutateAsync(undefined);
     setFinished(true);
-    await new Promise((resolve) =>
-      setTimeout(resolve, reduced ? 150 : FINISH_MS),
-    );
-    setLeaving(true);
+    await new Promise((resolve) => setTimeout(resolve, reduced ? 150 : 600));
+    setLeaving(agentId ?? "");
   };
   React.useEffect(() => {
-    if (!leaving) return;
+    if (leaving === null) return;
     // Navigation must also complete in a background tab, where animation frames may pause.
-    const timer = setTimeout(() => navigate({ to: "/" }), reduced ? 0 : 300);
+    const timer = setTimeout(
+      () =>
+        leaving
+          ? navigate({ to: "/channel/new", search: { agent: leaving } })
+          : navigate({ to: "/" }),
+      reduced ? 0 : 300,
+    );
     return () => clearTimeout(timer);
   }, [leaving, navigate, reduced]);
 
-  const name = useNameStep({ finish, finished });
+  const name = useNameStep({ onSaved: () => move("colleagues", "forward") });
   /*
    * The checklist says whether there is a Bot computer, and the intro shows one only where there
    * is. Until it answers, the usual case: a computer that is there.
@@ -283,29 +236,19 @@ function RouteComponent() {
     </p>
   ) : undefined;
 
+  const colleagues = useColleaguesStep({
+    finish: (agentId) => void finish(agentId).catch(() => undefined),
+    finished,
+    pending: complete.isPending,
+    notice: finishFailed,
+  });
+
   const byId: Record<StepId, OnboardingStep> = {
     welcome: welcomeStep(!computerMissing),
     name,
+    colleagues,
   };
-  /*
-   * Without the name step, Welcome is the last step, and its button finishes onboarding where it
-   * would have moved on: Get started.
-   */
-  const lastId = ids[ids.length - 1];
-  const steps: OnboardingStep[] = ids.map((id) => {
-    const step = byId[id];
-    if (id !== lastId || id === "name") return step;
-    return {
-      ...step,
-      primaryLabel: finished
-        ? t("C'est prêt", "All set")
-        : t("Commencer", "Get started"),
-      primaryDone: finished,
-      primaryPending: complete.isPending,
-      onPrimary: () => void finish().catch(() => undefined),
-      notice: finishFailed,
-    };
-  });
+  const steps: OnboardingStep[] = ids.map((id) => byId[id]);
 
   return (
     // Outside `_app` on purpose: no sidebar and no chrome until onboarding is done.
@@ -313,8 +256,8 @@ function RouteComponent() {
     // person still needs, and navigation waits for the fade, so the next screen never pops in over
     // a half-faded onboarding.
     <motion.div
-      animate={{ opacity: leaving ? 0 : 1 }}
-      className={`min-h-svh w-full ${leaving ? "pointer-events-none" : ""}`}
+      animate={{ opacity: leaving !== null ? 0 : 1 }}
+      className={`min-h-svh w-full ${leaving !== null ? "pointer-events-none" : ""}`}
       initial={false}
       transition={{ duration: reduced ? 0 : 0.3, ease: "easeOut" }}
     >

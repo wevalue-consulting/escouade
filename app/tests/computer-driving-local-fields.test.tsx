@@ -79,6 +79,7 @@ beforeAll(() => {
         preferences: {
           messageListEmphasis: "thread",
           selfHostBannerDismissed: false,
+          approvalCardExplained: false,
           narration: "off",
         },
       });

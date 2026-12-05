@@ -20,6 +20,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { parse } from "yaml";
+import { propositionsRelues } from "./accueil/propositions";
 import { HANDOFF_GRANT } from "./agents/handoff";
 import { DEPLOYMENT_ROUTES } from "./computer/deployment-routes";
 import type { Database } from "./db/client";
@@ -224,7 +225,62 @@ type TenantAgent = {
    * n'agit qu'avec ses propres droits. Il peut donc se semer, contrairement à un droit d'application.
    */
   canAsk?: string[];
+  /**
+   * Escouade (#84, spec 03 §3) : les propositions de première tâche de ce collègue
+   * (`starter_suggestions`), trois au plus. Une proposition qui demande un outil hors des lectures
+   * relues est écartée au chargement (`propositionsRelues` de `accueil/propositions.ts`) ; le serveur
+   * démarre quand même. Gardées en mémoire, jamais écrites en base.
+   */
+  starterSuggestions?: StarterSuggestion[];
 };
+
+/** Une proposition de première tâche, telle que le paquet l'écrit (spec 03 §3). */
+export type StarterSuggestion = {
+  /** Le texte du bouton, 60 caractères au plus. */
+  title: string;
+  /** Ce qui part au collègue, comme un message de la personne. */
+  message: string;
+  /** Les outils que la tâche demande, chacun `serveur/outil` ; vide pour une tâche sans application. */
+  tools: string[];
+};
+
+/** Le plus de propositions qu'un collègue porte, et la longueur d'un titre (spec 03 §3). */
+export const STARTER_SUGGESTIONS_MAX = 3;
+export const STARTER_SUGGESTION_TITLE_MAX = 60;
+
+function starterSuggestionsOf(
+  value: unknown,
+  name: string,
+): StarterSuggestion[] {
+  const list = asList(value, name);
+  if (list.length > STARTER_SUGGESTIONS_MAX)
+    throw new Error(
+      `${name} holds ${list.length} suggestions; at most ${STARTER_SUGGESTIONS_MAX} are allowed`,
+    );
+  return list.map((item, at) => {
+    const where = `${name}[${at}]`;
+    const entry = asRecord(item, where);
+    const title = requiredString(entry.title, `${where}.title`).trim();
+    if (title.length > STARTER_SUGGESTION_TITLE_MAX)
+      throw new Error(
+        `${where}.title must be ${STARTER_SUGGESTION_TITLE_MAX} characters or fewer`,
+      );
+    const message = requiredString(entry.message, `${where}.message`).trim();
+    if (entry.tools === undefined)
+      throw new Error(
+        `${where}.tools must list the tools the task needs, or be [] for a task without an app`,
+      );
+    const tools = stringArray(entry.tools, `${where}.tools`).map((tool) =>
+      tool.trim(),
+    );
+    for (const tool of tools)
+      if (!/^[^/\s]+\/[^/\s]+$/.test(tool))
+        throw new Error(
+          `${where}.tools names "${tool}", which is not of the form server/tool`,
+        );
+    return { title, message, tools };
+  });
+}
 
 type TenantChannel = {
   id: string;
@@ -465,6 +521,14 @@ function parseAgents(
       agent.can_ask === undefined || agent.can_ask === null
         ? undefined
         : stringArray(agent.can_ask, `agent "${id}" can_ask`);
+    const starterSuggestions =
+      agent.starter_suggestions === undefined ||
+      agent.starter_suggestions === null
+        ? undefined
+        : starterSuggestionsOf(
+            agent.starter_suggestions,
+            `agent "${id}" starter_suggestions`,
+          );
     if (type === "remote_ag_ui" || type === "remote_mastra") {
       const endpoint =
         typeof agent.endpoint === "string" ? agent.endpoint.trim() : "";
@@ -520,6 +584,7 @@ function parseAgents(
             : stringArray(agent.skills, "agent.skills"),
         ...(agent.team_lead === true ? { teamLead: true } : {}),
         ...(canAsk ? { canAsk } : {}),
+        ...(starterSuggestions ? { starterSuggestions } : {}),
       },
     ];
   });
@@ -608,6 +673,13 @@ export function validateTenantPackage(files: PackageFiles): TenantPackage {
     omittedAgentIds,
     omittedCanAsk,
   );
+  // Escouade (#84) : une proposition hors des lectures relues est écartée, et le journal le dit.
+  for (const agent of agents)
+    if (agent.starterSuggestions)
+      agent.starterSuggestions = propositionsRelues(
+        agent.id,
+        agent.starterSuggestions,
+      );
   const agentIds = new Set(agents.map((agent) => agent.id));
   /*
    * An id left blank in one place and declared properly in another is declared, not omitted.

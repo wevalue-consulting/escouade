@@ -175,6 +175,7 @@ async function server(path: string, init?: RequestInit): Promise<Response> {
       preferences: {
         messageListEmphasis: "thread",
         selfHostBannerDismissed: false,
+        approvalCardExplained: false,
         narration: narrationChoice,
       },
     });

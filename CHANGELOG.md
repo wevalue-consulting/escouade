@@ -138,9 +138,10 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
 - **Validations : Vigilance renforcée par le déploiement, carte fermée d'une règle d'équipe** (#132) :
   - `OPENBOT_ASK_BEFORE_CHANGES_DEFAULT` fixe « Vigilance renforcée » pour qui ne l'a pas encore
     réglée, dans les deux éditions : `true` ou `1` l'active, `false` ou `0` la désactive. **Absente,
-    rien ne change** (désactivée). **Toute autre valeur refuse le démarrage.** Lue à chaque
-    décision, jamais écrite : une personne qui a basculé l'interrupteur, ou changé un autre réglage
-    des validations, garde son choix. `.env.souverain.example` la pose à `true`.
+    rien ne change** (désactivée). **Toute autre valeur refuse le démarrage.** Lue au
+    démarrage du serveur (la changer demande un redémarrage), jamais écrite : une personne qui a
+    basculé l'interrupteur, ou changé un autre réglage des validations, garde son choix.
+    `.env.souverain.example` la pose à `true`.
   - **Une règle d'équipe qui demande ouvre une carte fermée** : « Autoriser une fois » et
     « Refuser » seulement, aussi quand c'est la relecture automatique qui demande sur une action
     que la règle vise. Le serveur refuse « Pour cette conversation » et « Toujours ici » sur cette
@@ -161,6 +162,27 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   « sur le Bot géré » : sa ligne dit qu'il a été créé dans l'interface et ne peut pas encore être
   chef d'équipe, et sa consultation est refusée sans le dire hors d'Escouade. Le refus de l'API pour
   un collègue relié à une adresse vaut pour les deux cas.
+- **Première connexion** (#84, spec 03) :
+  - **Bienvenue** dit ce qu'est un collègue IA. Une troisième étape, **Vos collègues IA**, présente
+    les collègues de l'administration (le chef d'équipe d'abord ; sans paquet, les collègues
+    intégrés). Son bouton termine l'accueil et ouvre une conversation avec le chef d'équipe, ou le
+    premier collègue. Le nom, s'il est demandé, se valide par **Continuer** et non plus par
+    **Commencer**. Chaque étape a **Passer**, qui n'écrit rien pour elle ; sur la dernière, il
+    termine l'accueil et ouvre la page d'accueil.
+  - **Propositions de première tâche portées par le paquet** : `starter_suggestions` par collègue
+    (trois au plus ; `title`, 60 caractères au plus, `message`, `tools`). Une proposition dont un
+    outil n'est pas une lecture relue de son application est écartée au démarrage, et le journal le
+    dit (`starter-suggestion-skipped`) ; le serveur démarre quand même. Pour chaque personne, le
+    serveur ne montre que les propositions dont chaque outil est accordé au collègue et utilisable
+    par elle (`GET /api/accueil`) : trois au plus, chacune avec l'avatar et le nom de son collègue,
+    et son message part à ce collègue. Sans proposition retenue, trois tâches générales sur un texte
+    collé. Les propositions d'OpenBot (Hacker News, Google Maps, Gmail, budget de voyage) sont
+    retirées. Le paquet par défaut en livre quatre.
+  - **La bulle de la première carte de validation** explique les choix affichés sur la carte, et
+    seulement eux, une seule fois par personne (`approvalCardExplained` dans `users.preferences`).
+  - **Retirés** : l'entrée « Escouade pour les organisations » (« OpenBot for Business ») de
+    l'édition personnelle et son dialogue, le lien vers l'édition commerciale de la page d'accueil
+    et celui de la création d'un collègue IA.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

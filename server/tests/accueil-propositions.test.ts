@@ -1,0 +1,548 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { fileURLToPath } from "node:url";
+import { Hono } from "hono";
+import {
+  type AccueilDeps,
+  createAccueil,
+  departPour,
+  lectureRelue,
+  type ProfilAccueil,
+  propositionsRelues,
+  type ServeurAccueil,
+  TACHES_GENERALES,
+} from "../src/accueil/propositions";
+import { accueilRoutes } from "../src/accueil/routes";
+import type { AppVariables } from "../src/auth/guards";
+import {
+  loadTenantPackage,
+  type StarterSuggestion,
+  validateTenantPackage,
+} from "../src/tenant-package";
+
+/*
+ * Escouade (#84, spec 03 §2 et §3) : l'accueil d'une personne. Le format `starter_suggestions` du
+ * paquet ; au chargement, seules les lectures relues ; pour chaque personne, seules les propositions
+ * dont chaque outil est accordé au collègue et utilisable par elle, trois au plus, dans l'ordre du
+ * §3 ; sans proposition retenue, les trois tâches générales.
+ */
+
+const SERVICE_PUBLIC = fileURLToPath(
+  new URL("../../examples/service-public", import.meta.url),
+);
+
+const builtIn = (id: string, extra = "") =>
+  `{ id: ${id}, name: N, title: T, role_description: R., type: built-in, system_prompt: P.${extra} }`;
+
+function validate(agents: string[]) {
+  return validateTenantPackage({
+    brand: "tenant: { id: escouade-test, product_name: Escouade }",
+    agents: `agents: [${agents.join(", ")}]`,
+    channels: "channels: []",
+    model:
+      "model: { provider: openai, credential_secret_ref: openai-key, default_model: gpt-5.6-terra }",
+    knowledge: "sources: []",
+    themeCss: "",
+  });
+}
+
+const suggestions = (...items: string[]) =>
+  `, starter_suggestions: [${items.join(", ")}]`;
+const suggestion = (title: string, tools: string) =>
+  `{ title: "${title}", message: "Faites ${title}.", tools: ${tools} }`;
+
+let warn: ReturnType<typeof spyOn> | undefined;
+afterEach(() => {
+  warn?.mockRestore();
+  warn = undefined;
+});
+const quiet = () => {
+  warn = spyOn(console, "warn").mockImplementation(() => {});
+  return warn;
+};
+
+describe("le format du paquet : starter_suggestions", () => {
+  test("title, message et tools sont lus ; une liste vide est admise", () => {
+    const loaded = validate([
+      builtIn(
+        "a",
+        suggestions(
+          suggestion("Lire le suivi", "[grist/read_records]"),
+          suggestion("Résumer", "[]"),
+        ),
+      ),
+      builtIn("b"),
+    ]);
+    const a = loaded.agents.find(({ id }) => id === "a") as {
+      starterSuggestions?: StarterSuggestion[];
+    };
+    expect(a.starterSuggestions).toEqual([
+      {
+        title: "Lire le suivi",
+        message: "Faites Lire le suivi.",
+        tools: ["grist/read_records"],
+      },
+      { title: "Résumer", message: "Faites Résumer.", tools: [] },
+    ]);
+    expect(loaded.agents.find(({ id }) => id === "b")).not.toHaveProperty(
+      "starterSuggestions",
+    );
+  });
+
+  test("plus de trois : refusé", () => {
+    expect(() =>
+      validate([
+        builtIn(
+          "a",
+          suggestions(
+            suggestion("Un", "[]"),
+            suggestion("Deux", "[]"),
+            suggestion("Trois", "[]"),
+            suggestion("Quatre", "[]"),
+          ),
+        ),
+      ]),
+    ).toThrow("at most 3 are allowed");
+  });
+
+  test("un titre de plus de 60 caractères : refusé ; 60 : admis", () => {
+    expect(() =>
+      validate([builtIn("a", suggestions(suggestion("x".repeat(61), "[]")))]),
+    ).toThrow("must be 60 characters or fewer");
+    expect(() =>
+      validate([builtIn("a", suggestions(suggestion("x".repeat(60), "[]")))]),
+    ).not.toThrow();
+  });
+
+  test("sans tools, ou un outil qui n'est pas serveur/outil : refusé", () => {
+    expect(() =>
+      validate([builtIn("a", suggestions('{ title: "T", message: "M." }'))]),
+    ).toThrow("tools must list the tools the task needs");
+    expect(() =>
+      validate([builtIn("a", suggestions(suggestion("T", "[read_records]")))]),
+    ).toThrow('names "read_records", which is not of the form server/tool');
+  });
+});
+
+describe("au chargement : seules les lectures relues", () => {
+  test("une proposition qui demande une écriture est écartée, le serveur démarre, et le journal le dit", () => {
+    const log = quiet();
+    const loaded = validate([
+      builtIn(
+        "subventions",
+        suggestions(
+          suggestion("Lister les subventions", "[grist/add_records]"),
+          suggestion(
+            "Lire le suivi",
+            "[grist/list_tables, grist/read_records]",
+          ),
+        ),
+      ),
+    ]);
+    const agent = loaded.agents[0] as {
+      starterSuggestions?: StarterSuggestion[];
+    };
+    expect(agent.starterSuggestions?.map(({ title }) => title)).toEqual([
+      "Lire le suivi",
+    ]);
+    expect(log).toHaveBeenCalledTimes(1);
+    const line = JSON.parse(String(log.mock.calls[0]?.[0]));
+    expect(line).toMatchObject({
+      type: "starter-suggestion-skipped",
+      agentId: "subventions",
+      title: "Lister les subventions",
+      tool: "grist/add_records",
+    });
+    // La phrase de la spec, mot pour mot.
+    expect(line.reason).toBe(
+      "Proposition “Lister les subventions” écartée : elle demande grist/add_records, qui n'est pas une lecture relue.",
+    );
+  });
+
+  test("un outil intégré, ou d'une application inconnue, ne passe pas ; une lecture relue passe", () => {
+    expect(lectureRelue("grist/read_records")).toBe(true);
+    expect(lectureRelue("lasuite-docs/read_document")).toBe(true);
+    expect(lectureRelue("grist/add_records")).toBe(false);
+    expect(lectureRelue("lasuite-docs/create_document")).toBe(false);
+    expect(lectureRelue("computer/screenshot")).toBe(false);
+    expect(lectureRelue("inconnu/read_records")).toBe(false);
+    const journal: string[] = [];
+    expect(
+      propositionsRelues(
+        "a",
+        [{ title: "Capture", message: "M.", tools: ["computer/screenshot"] }],
+        (line) => journal.push(line),
+      ),
+    ).toEqual([]);
+    expect(journal).toHaveLength(1);
+  });
+
+  test("le paquet livré charge sans proposition écartée", async () => {
+    const log = quiet();
+    const loaded = await loadTenantPackage(SERVICE_PUBLIC);
+    const skipped = log.mock.calls.filter((call: unknown[]) =>
+      String(call[0]).includes("starter-suggestion-skipped"),
+    );
+    expect(skipped).toEqual([]);
+    const carriers = (
+      loaded.agents as { id: string; starterSuggestions?: unknown[] }[]
+    ).filter((agent) => (agent.starterSuggestions?.length ?? 0) > 0);
+    // Le chef d'équipe, Courrier, Subventions et Veille : aucune n'a été écartée.
+    expect(carriers.map(({ id }) => id).sort()).toEqual([
+      "chef-equipe",
+      "courrier",
+      "subventions",
+      "veille",
+    ]);
+  });
+});
+
+/*
+ * POUR CHAQUE PERSONNE. Un paquet de trois collègues : le chef d'équipe (deux propositions, sans
+ * application), `docs` (une lecture de Docs, puis une sans application) et `grist` (une lecture de
+ * Grist). Les deux applications sont décrites comme `listServers` les rend, d'après le catalogue :
+ * Docs demande le compte de chaque personne (`user-oauth`) ; la clé de Grist est dans la
+ * configuration du serveur (`deployment-config`), jamais en base, donc `hasCredential` est faux.
+ */
+
+const profil = (id: string, systemOwned = false): ProfilAccueil => ({
+  id,
+  name: id.toUpperCase(),
+  roleDescription: `Rôle de ${id}.`,
+  avatarSeed: id,
+  systemOwned,
+});
+
+const proposition = (title: string, tools: string[] = []) => ({
+  title,
+  message: `Message de ${title}.`,
+  tools,
+});
+
+function deps(overrides: Partial<AccueilDeps> = {}) {
+  const serveurs: ServeurAccueil[] = [
+    {
+      id: "lasuite-docs",
+      hasCredential: true,
+      ownCredential: true,
+      tools: [
+        {
+          ref: "lasuite-docs/read_document",
+          reviewedRead: true,
+          grantedTo: ["docs"],
+        },
+      ],
+    },
+    {
+      id: "grist",
+      hasCredential: false,
+      ownCredential: false,
+      tools: [
+        {
+          ref: "grist/read_records",
+          reviewedRead: true,
+          grantedTo: ["grist"],
+        },
+      ],
+    },
+  ];
+  return {
+    paquet: [
+      {
+        id: "docs",
+        starterSuggestions: [
+          proposition("Lire un document", ["lasuite-docs/read_document"]),
+          proposition("Résumer un compte rendu"),
+        ],
+      },
+      {
+        id: "grist",
+        starterSuggestions: [
+          proposition("Lire le suivi", ["grist/read_records"]),
+        ],
+      },
+      {
+        id: "chef",
+        starterSuggestions: [
+          proposition("Découvrir l'équipe"),
+          proposition("Répartir une demande"),
+        ],
+      },
+    ],
+    collegues: async () => [profil("chef"), profil("docs"), profil("grist")],
+    chefDEquipe: async (agentId: string) => agentId === "chef",
+    serveurs: async () => serveurs,
+    connexions: async () => new Set<string>(),
+    ouverte: () => true,
+    ...overrides,
+  } satisfies AccueilDeps;
+}
+
+const PERSONNE = { id: "alice", role: "user" as const };
+const titres = (list: { agentId: string; title: string }[]) =>
+  list.map(({ agentId, title }) => `${agentId}: ${title}`);
+
+describe("pour chaque personne : ce que le serveur retient", () => {
+  test("le chef d'équipe d'abord, puis l'ordre du paquet ; la première de chacun, puis les deuxièmes, trois au plus", async () => {
+    const accueil = await createAccueil(
+      deps({
+        connexions: async () => new Set(["lasuite-docs"]),
+        ouverte: (serverId) => serverId !== "grist",
+      }),
+    ).pour(PERSONNE);
+    expect(accueil.collegues.map(({ id }) => id)).toEqual([
+      "chef",
+      "docs",
+      "grist",
+    ]);
+    expect(accueil.collegues[0]?.teamLead).toBe(true);
+    expect(accueil.cible).toBe("chef");
+    // Grist n'est pas configuré sur ce déploiement : sa proposition n'est pas retenue.
+    expect(titres(accueil.propositions)).toEqual([
+      "chef: Découvrir l'équipe",
+      "docs: Lire un document",
+      "chef: Répartir une demande",
+    ]);
+    expect(accueil.generales).toBe(false);
+    expect(accueil.depart).toEqual(["chef", "docs"]);
+    // Toutes celles de chaque collègue, pour la conversation de départ une fois retenue.
+    expect(titres(accueil.retenues)).toEqual([
+      "chef: Découvrir l'équipe",
+      "chef: Répartir une demande",
+      "docs: Lire un document",
+      "docs: Résumer un compte rendu",
+    ]);
+  });
+
+  test("Docs demande le compte de la personne : sa lecture ne compte qu'une fois Docs connecté par elle", async () => {
+    const avant = await createAccueil(deps()).pour(PERSONNE);
+    expect(titres(avant.retenues)).toContain("docs: Résumer un compte rendu");
+    expect(titres(avant.retenues)).not.toContain("docs: Lire un document");
+    expect(titres(avant.propositions)).toEqual([
+      "chef: Découvrir l'équipe",
+      "docs: Résumer un compte rendu",
+      "grist: Lire le suivi",
+    ]);
+    const apres = await createAccueil(
+      deps({ connexions: async () => new Set(["lasuite-docs"]) }),
+    ).pour(PERSONNE);
+    expect(titres(apres.propositions)).toEqual([
+      "chef: Découvrir l'équipe",
+      "docs: Lire un document",
+      "grist: Lire le suivi",
+    ]);
+  });
+
+  test("Grist : sa clé est dans la configuration du serveur, jamais en base ; configuré, sa lecture compte sans connexion", async () => {
+    const seulGrist = (ouverte: boolean) =>
+      createAccueil(
+        deps({
+          paquet: [
+            {
+              id: "grist",
+              starterSuggestions: [
+                proposition("Lire le suivi", ["grist/read_records"]),
+              ],
+            },
+          ],
+          collegues: async () => [profil("grist")],
+          // Sa configuration posée et valide, ou absente (`closedEntryRefusal`).
+          ouverte: () => ouverte,
+        }),
+      ).pour(PERSONNE);
+    // `hasCredential` est faux, comme `listServers` le dit toujours pour Grist, et rien n'est connecté.
+    expect(titres((await seulGrist(true)).propositions)).toEqual([
+      "grist: Lire le suivi",
+    ]);
+    expect((await seulGrist(false)).generales).toBe(true);
+  });
+
+  test("un outil non accordé au collègue, une application fermée ou sans clé : non retenue", async () => {
+    /*
+     * Exa avec la clé du déploiement (`deployment-bearer`) : sa clé est en base, et `listServers`
+     * dit si elle est posée. Exa sans clé (`none`) n'en attend aucune.
+     */
+    const lecture = (server: string) => `${server}/web_search_exa`;
+    const seul = (server: string, overrides: Partial<AccueilDeps>) =>
+      createAccueil({
+        ...deps(overrides),
+        paquet: [
+          {
+            id: "veille",
+            starterSuggestions: [
+              proposition("Chercher sur le web", [lecture(server)]),
+            ],
+          },
+        ],
+        collegues: async () => [profil("veille")],
+      }).pour(PERSONNE);
+    const serveur =
+      (server: string, patch: Partial<ServeurAccueil> = {}) =>
+      async () => [
+        {
+          id: server,
+          hasCredential: true,
+          ownCredential: false,
+          tools: [
+            {
+              ref: lecture(server),
+              reviewedRead: true,
+              grantedTo: ["veille"],
+            },
+          ],
+          ...patch,
+        },
+      ];
+    const avecCle = (overrides: Partial<AccueilDeps>) =>
+      seul("exa-authenticated", {
+        serveurs: serveur("exa-authenticated"),
+        ...overrides,
+      });
+    expect((await avecCle({})).generales).toBe(false);
+    // Accordé à un autre collègue seulement.
+    const ailleurs = await avecCle({
+      serveurs: serveur("exa-authenticated", {
+        tools: [
+          {
+            ref: lecture("exa-authenticated"),
+            reviewedRead: true,
+            grantedTo: ["autre"],
+          },
+        ],
+      }),
+    });
+    expect(ailleurs.generales).toBe(true);
+    // Fermée sur ce déploiement.
+    expect((await avecCle({ ouverte: () => false })).generales).toBe(true);
+    // Sans la clé du déploiement.
+    expect(
+      (
+        await avecCle({
+          serveurs: serveur("exa-authenticated", { hasCredential: false }),
+        })
+      ).generales,
+    ).toBe(true);
+    // Une application qui n'attend aucune clé : retenue sans elle.
+    expect(
+      (
+        await seul("exa", {
+          serveurs: serveur("exa", { hasCredential: false }),
+        })
+      ).generales,
+    ).toBe(false);
+    // Que l'application n'annonce plus comme lecture relue.
+    expect(
+      (
+        await avecCle({
+          serveurs: serveur("exa-authenticated", {
+            tools: [
+              {
+                ref: lecture("exa-authenticated"),
+                reviewedRead: false,
+                grantedTo: ["veille"],
+              },
+            ],
+          }),
+        })
+      ).generales,
+    ).toBe(true);
+    // Que l'application n'annonce pas du tout.
+    expect((await avecCle({ serveurs: async () => [] })).generales).toBe(true);
+  });
+
+  test("sans proposition retenue : les trois tâches générales, au collègue du bouton, qui ouvre la conversation de départ", async () => {
+    const accueil = await createAccueil(
+      deps({
+        paquet: [{ id: "docs" }, { id: "grist" }],
+        collegues: async () => [profil("docs"), profil("grist")],
+        chefDEquipe: async () => false,
+      }),
+    ).pour(PERSONNE);
+    // Sans chef d'équipe, le premier collègue du paquet.
+    expect(accueil.cible).toBe("docs");
+    expect(accueil.generales).toBe(true);
+    expect(accueil.propositions).toEqual(
+      TACHES_GENERALES.map((tache) => ({ agentId: "docs", ...tache })),
+    );
+    expect(accueil.propositions.map(({ title }) => title)).toEqual([
+      "Résumer un texte",
+      "Reformuler un courrier",
+      "Extraire les dates d'un texte",
+    ]);
+    expect(accueil.depart).toEqual(["docs"]);
+  });
+
+  test("sans paquet, les collègues intégrés ; un collègue que la personne ne voit pas n'est pas montré", async () => {
+    const sansPaquet = await createAccueil(
+      deps({
+        paquet: [],
+        collegues: async () => [profil("perso"), profil("integre", true)],
+        chefDEquipe: async () => false,
+      }),
+    ).pour(PERSONNE);
+    expect(sansPaquet.collegues.map(({ id }) => id)).toEqual(["integre"]);
+    expect(sansPaquet.cible).toBe("integre");
+    // Sans paquet, les deux collègues intégrés de départ gardent leur place.
+    expect(sansPaquet.depart).toEqual([
+      "integre",
+      "picked-harness",
+      "personal-assistant",
+    ]);
+
+    const cache = await createAccueil(
+      deps({ collegues: async () => [profil("docs"), profil("grist")] }),
+    ).pour(PERSONNE);
+    expect(cache.collegues.map(({ id }) => id)).toEqual(["docs", "grist"]);
+    expect(cache.propositions.some(({ agentId }) => agentId === "chef")).toBe(
+      false,
+    );
+  });
+
+  test("la conversation de départ : rien à recalculer une fois retenue", async () => {
+    const accueil = createAccueil(deps());
+    let lu = 0;
+    const counted = {
+      ...accueil,
+      pour: async (actor: typeof PERSONNE) => {
+        lu += 1;
+        return accueil.pour(actor);
+      },
+    };
+    const avant = departPour(counted, { read: async () => ({}) });
+    expect(await avant(PERSONNE)).toEqual(["chef", "docs", "grist"]);
+    const apres = departPour(counted, {
+      read: async () => ({ starterTourChannelId: "c-1" }),
+    });
+    expect(await apres(PERSONNE)).toEqual([]);
+    expect(lu).toBe(1);
+  });
+
+  test("GET /api/accueil répond pour la personne connectée", async () => {
+    const seen: unknown[] = [];
+    const service = createAccueil(
+      deps({
+        collegues: async (actor) => {
+          seen.push(actor);
+          return [profil("chef")];
+        },
+      }),
+    );
+    const app = new Hono<{ Variables: AppVariables }>().route(
+      "/",
+      accueilRoutes(async (context, next) => {
+        context.set("actor", {
+          id: "alice",
+          email: "alice@example.com",
+          role: "user",
+        });
+        await next();
+      }, service),
+    );
+    const response = await app.request("/");
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { accueil: { cible: string } };
+    expect(body.accueil.cible).toBe("chef");
+    expect(seen).toEqual([{ id: "alice", role: "user" }]);
+  });
+});

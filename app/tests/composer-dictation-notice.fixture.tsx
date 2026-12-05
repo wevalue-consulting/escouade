@@ -5,6 +5,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { Composer } from "@/components/channels/composer/composer";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
+import { accueilQueryOptions } from "@/lib/accueil/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
@@ -44,6 +45,27 @@ queryClient.setQueryData(
   userPreferencesQueryOptions(USER).queryKey,
   DEFAULT_USER_PREFERENCES,
 );
+// Escouade (#84) : les propositions viennent du serveur ; ici, les trois tâches générales.
+queryClient.setQueryData(accueilQueryOptions().queryKey, {
+  collegues: [
+    {
+      id: "personal-assistant",
+      name: "Assistant",
+      roleDescription: "",
+      avatarSeed: "personal-assistant",
+      teamLead: false,
+    },
+  ],
+  cible: "personal-assistant",
+  propositions: [
+    "Summarize a text",
+    "Rewrite a letter",
+    "Pull the dates from a text",
+  ].map((title) => ({ agentId: "personal-assistant", title, message: title })),
+  retenues: [],
+  generales: true,
+  depart: ["personal-assistant"],
+});
 installDesktopShell({ fails: "audio-capture" });
 
 function Home() {

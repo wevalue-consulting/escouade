@@ -487,7 +487,7 @@ test("custom-agent selection validates the name before advancing", async () => {
   expect(await view.findByLabelText("Agent address")).toBeTruthy();
 });
 
-test("personal Bot creation hides team visibility and isolation controls and links to Business", async () => {
+test("personal Bot creation hides team visibility and isolation controls, with no link to Business", async () => {
   const view = draw(
     <NewBotSheet open onClose={() => {}} onCreated={() => {}} />,
     "personal",
@@ -495,13 +495,8 @@ test("personal Bot creation hides team visibility and isolation controls and lin
   await view.findByLabelText("Name");
   expect(view.queryByText("Who can see it")).toBeNull();
   expect(view.queryByRole("checkbox", { name: "Isolated" })).toBeNull();
-  expect(
-    view
-      .getByRole("link", {
-        name: "Give each Bot its own computer with OpenBot for Business.",
-      })
-      .getAttribute("href"),
-  ).toBe("https://open.bot/business");
+  // Escouade (#84) : plus de lien vers l'édition commerciale de l'amont.
+  expect(view.queryByRole("link", { name: /OpenBot for Business/ })).toBeNull();
   const user = userEvent.setup({ document: view.baseElement.ownerDocument });
   const name = view.getByLabelText("Name");
   await user.type(name, "Personal Research");

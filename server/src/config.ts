@@ -444,8 +444,8 @@ export type DeploymentConfig = {
    * personne qui n'a pas de ligne, dans les deux éditions. Lue de OPENBOT_ASK_BEFORE_CHANGES_DEFAULT
    * (voir `askBeforeChangesDefault`) ; faux sans variable, la valeur d'avant.
    *
-   * Lue à chaque décision, jamais écrite : une personne qui a sa ligne garde son choix quand la
-   * variable change (`approvals/store.ts`).
+   * Lue au démarrage du serveur (la changer demande un redémarrage), jamais écrite : une personne qui
+   * a sa ligne garde son choix quand la variable change (`approvals/store.ts`).
    */
   askBeforeChangesDefault: boolean;
   /**

@@ -100,6 +100,7 @@ function api(role: "admin" | "user") {
       preferences: {
         messageListEmphasis: "thread",
         selfHostBannerDismissed: true,
+        approvalCardExplained: false,
       },
     },
     "/api/channels": {

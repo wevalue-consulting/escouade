@@ -15,8 +15,9 @@
  * survit. Sans `TEST_DATABASE_URL`, les mutants que seule une suite d'intégration voit sont annoncés
  * non mesurés, et le script sort en erreur.
  *
- * Hors de portée : la ligne de `server/src/index.ts` qui passe la variable au magasin des
- * validations, qu'aucun test ne démarre.
+ * La ligne de `server/src/index.ts` qui passe la variable au magasin des validations n'est tenue que
+ * par la lecture de son texte (`vigilance-defaut.test.ts`), car aucun test ne démarre le serveur :
+ * le mutant n° 7 la remplace par `false` (#84).
  *
  * Les suites tournent avec le `bun` qui lance ce script (`process.execPath`), pas celui du PATH.
  *
@@ -41,6 +42,7 @@ const STORE = "server/src/approvals/store.ts";
 const POLICY = "server/src/approvals/policy.ts";
 const SERVICE = "server/src/approvals/service.ts";
 const STANDING = "shared/standing-rule.ts";
+const INDEX = "server/src/index.ts";
 
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
@@ -101,6 +103,15 @@ const MUTANTS: Mutant[] = [
     file: CONFIG,
     from: "    askBeforeChangesDefault: askBeforeChangesDefault(environment),",
     to: "    askBeforeChangesDefault: false,",
+    suites: [CONFIG_SUITE],
+  },
+  // #84 : le branchement d'index.ts, que seul le texte de la source montre.
+  {
+    name: "le serveur ne passe plus la variable aux validations",
+    group: "variable",
+    file: INDEX,
+    from: "  askBeforeChangesDefault: config.askBeforeChangesDefault,",
+    to: "  askBeforeChangesDefault: false,",
     suites: [CONFIG_SUITE],
   },
   // Les deux lectures du magasin, dans les deux éditions, sans jamais écrire.
