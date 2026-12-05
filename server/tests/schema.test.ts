@@ -15,7 +15,7 @@ import {
   channels,
   credentialKind,
   credentials,
-  intelligenceChannelMappings,
+  channelThreads,
   mcpUserCredentials,
   sessions,
   userInstructions,
@@ -39,7 +39,7 @@ describe("OpenBot database schema", () => {
         channelAgents,
         credentials,
         auditEvents,
-        intelligenceChannelMappings,
+        channelThreads,
         userInstructions,
       ].map(getTableName),
     ).toEqual([
@@ -54,7 +54,7 @@ describe("OpenBot database schema", () => {
       "channel_agents",
       "credentials",
       "audit_events",
-      "intelligence_channel_mappings",
+      "channel_threads",
       "user_instructions",
     ]);
   });

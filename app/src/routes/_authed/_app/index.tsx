@@ -15,7 +15,6 @@ import {
   toAgentOptions,
 } from "@/components/channels/composer";
 import { WorkingNow } from "@/components/channels/working-now";
-import { BusinessLink } from "@/components/edition/business-link";
 import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
@@ -43,6 +42,7 @@ import { editionOf } from "@/lib/edition-guard";
 import { locale, t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
 import { useAnyBotSkillCommands } from "@/lib/plugins/skill-commands";
+import { PRODUCT } from "@/lib/product-name";
 
 /** How many Bots the home page shows before pointing to the rest. Two rows of two. */
 const EXPLORE_SHOWN = 4;
@@ -183,9 +183,8 @@ function RouteComponent() {
 
   return (
     <>
-      <SidebarToggleBar>
-        <BusinessLink />
-      </SidebarToggleBar>
+      {/* Escouade (#84, spec 03 §6) : sans le lien vers l'édition commerciale de l'amont. */}
+      <SidebarToggleBar />
       <div className="flex-1 flex flex-col items-center justify-center w-full p-4 mt-8">
         {/* No product-name label above the greeting: the sidebar already names the product, and a
             second heading over the first made the page open on a word that says nothing. */}
@@ -209,9 +208,10 @@ function RouteComponent() {
           <StarterSuggestions
             agentId={fallback?.id}
             disabled={pending}
-            onSelect={async (message) => {
-              if (!fallback) return;
-              await startChosen(fallback.id, message);
+            home
+            // Escouade (#84) : la proposition part au collègue IA qui la porte, dans une conversation avec lui seul.
+            onSelect={async (message, agentId) => {
+              await startChosen(agentId, message);
             }}
           />
           <Composer
@@ -250,13 +250,13 @@ function RouteComponent() {
             <p className="mt-2 w-full max-w-2xl text-xs text-muted-foreground text-center">
               {locale() === "en" ? (
                 <>
-                  OpenBot picks the right Bot. Type <code>@</code> to choose
+                  {PRODUCT} picks the right Bot. Type <code>@</code> to choose
                   one.
                 </>
               ) : (
                 <>
-                  Escouade choisit le bon collègue IA. Tapez <code>@</code> pour
-                  en choisir un.
+                  {PRODUCT} choisit le bon collègue IA. Tapez <code>@</code>{" "}
+                  pour en choisir un.
                 </>
               )}
             </p>

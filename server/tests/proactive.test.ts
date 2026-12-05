@@ -576,6 +576,7 @@ describe("private information sharing check", () => {
         toolRef: "openbot/share_private_information",
         effect: "share_private",
         scope: "slack_channel:C1",
+        behaviour: "allow",
         revokedAt: null,
       },
     ]);
@@ -604,13 +605,149 @@ describe("private information sharing check", () => {
 
   test("the stored preview cuts long content between characters, not inside an emoji", async () => {
     const { store, opened } = approvals("pending");
-    // The cut at 280 lands between the two halves of the emoji that follows the letters.
+    // Escouade (#174) : the approvals preview, cut at 2,000 and marked. The cut lands between the
+    // two halves of the emoji that follows the letters.
     await createPrivateShareCheck({ approvals: store })({
       ...input,
-      content: `${"a".repeat(279)}😀${"b".repeat(20)}`,
+      content: `${"a".repeat(1998)}😀${"b".repeat(20)}`,
     });
     const preview = (opened[0] as { args: { preview: string } }).args.preview;
-    expect(preview).toBe("a".repeat(279));
+    expect(preview).toBe(`${"a".repeat(1998)}…`);
     expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(preview)).toBe(false);
+  });
+
+  /*
+   * Escouade (#174) : seule une règle « Autoriser » laisse passer le partage. Une règle qui demande,
+   * qui confie l'action à la personne ou qui n'agit que si l'action a été demandée ouvre la carte
+   * fermée, comme l'absence de règle. Et une règle « Autoriser » ne compte pas quand l'administrateur
+   * a désactivé les règles personnelles.
+   */
+  const rule = (behaviour: string) => ({
+    botId: "bot",
+    toolRef: "openbot/share_private_information",
+    effect: "share_private",
+    scope: "slack_channel:C1",
+    behaviour,
+    revokedAt: null,
+  });
+  for (const behaviour of ["ask", "hand_off", "pre_approved"])
+    test(`Escouade : une règle « ${behaviour} » ne laisse pas passer le partage, la carte fermée demande`, async () => {
+      const { store, opened } = approvals("pending", [rule(behaviour)]);
+      const verdict = await createPrivateShareCheck({ approvals: store })(
+        input,
+      );
+      expect(verdict.status).toBe("pending");
+      expect(opened).toHaveLength(1);
+      expect(opened[0]).toMatchObject({ policy: { closed: true } });
+    });
+
+  test("Escouade : règles personnelles désactivées par l'administrateur, une règle « Agir sans demander » n'est pas lue", async () => {
+    const settings = (customRulesEnabled: boolean) => {
+      const { store, opened } = approvals("pending", [rule("allow")]);
+      return {
+        opened,
+        store: {
+          ...store,
+          policy: {
+            teamSettings: async () => ({
+              enforceAutoReview: false,
+              customRulesEnabled,
+              hostCommandsCap: "ask" as const,
+              actionKinds: {},
+            }),
+            teamRules: async () => [],
+          } as never,
+        },
+      };
+    };
+    const off = settings(false);
+    expect(
+      (await createPrivateShareCheck({ approvals: off.store })(input)).status,
+    ).toBe("pending");
+    expect(off.opened).toHaveLength(1);
+    const on = settings(true);
+    expect(
+      (await createPrivateShareCheck({ approvals: on.store })(input)).status,
+    ).toBe("allowed");
+    expect(on.opened).toHaveLength(0);
+  });
+
+  test("Escouade : l'aperçu enregistré masque ce qui ressemble à un secret, même dans un texte court", async () => {
+    const { store, opened } = approvals("pending");
+    await createPrivateShareCheck({ approvals: store })({
+      ...input,
+      content: "Accès au tableau : password=hunter2 et Bearer abc.def",
+    });
+    const preview = (opened[0] as { args: { preview: string } }).args.preview;
+    expect(preview).not.toContain("hunter2");
+    expect(preview).not.toContain("abc.def");
+    expect(preview).toContain("password=[private value]");
+  });
+
+  /*
+   * Escouade (#174) : une règle plus stricte qui vise ce partage bat l'ancien « Toujours ici » exact,
+   * comme partout ailleurs (`strictestRule`) : une règle d'équipe, une règle personnelle plus large
+   * (glob), ou une seconde ligne exacte pour le même public. Et une règle « Agir sans demander » en
+   * glob ne laisse pas passer à elle seule : seule l'égalité exacte compte pour autoriser.
+   */
+  function withTeam(personal: unknown[], team: unknown[] = []) {
+    const { store, opened } = approvals("pending", personal);
+    return {
+      opened,
+      store: {
+        ...store,
+        policy: {
+          teamSettings: async () => ({
+            enforceAutoReview: false,
+            customRulesEnabled: true,
+            hostCommandsCap: "ask" as const,
+            actionKinds: {},
+          }),
+          teamRules: async () => team as never,
+        } as never,
+      },
+    };
+  }
+  const glob = (behaviour: string) => ({
+    ...rule(behaviour),
+    botId: "*",
+    effect: "*",
+    scope: "*",
+  });
+  test("Escouade : une règle d'équipe « Demander avant d'agir » bat l'ancien « Toujours ici » exact", async () => {
+    const { store, opened } = withTeam([rule("allow")], [glob("ask")]);
+    expect(
+      (await createPrivateShareCheck({ approvals: store })(input)).status,
+    ).toBe("pending");
+    expect(opened[0]).toMatchObject({ policy: { closed: true } });
+    // Sans la règle d'équipe, l'ancien « Toujours ici » laisse passer.
+    expect(
+      (
+        await createPrivateShareCheck({
+          approvals: withTeam([rule("allow")]).store,
+        })(input)
+      ).status,
+    ).toBe("allowed");
+  });
+  test("Escouade : une règle personnelle plus large qui demande bat l'ancien « Toujours ici » exact", async () => {
+    const { store, opened } = withTeam([rule("allow"), glob("ask")]);
+    expect(
+      (await createPrivateShareCheck({ approvals: store })(input)).status,
+    ).toBe("pending");
+    expect(opened).toHaveLength(1);
+  });
+  test("Escouade : deux lignes exactes pour le même public, « Agir sans demander » et « Demander avant d'agir » : la carte demande", async () => {
+    const { store, opened } = withTeam([rule("allow"), rule("ask")]);
+    expect(
+      (await createPrivateShareCheck({ approvals: store })(input)).status,
+    ).toBe("pending");
+    expect(opened).toHaveLength(1);
+  });
+  test("Escouade : une règle « Agir sans demander » en glob ne laisse pas passer à elle seule", async () => {
+    const { store, opened } = withTeam([glob("allow")], [glob("allow")]);
+    expect(
+      (await createPrivateShareCheck({ approvals: store })(input)).status,
+    ).toBe("pending");
+    expect(opened).toHaveLength(1);
   });
 });

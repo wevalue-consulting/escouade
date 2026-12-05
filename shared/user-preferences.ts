@@ -34,6 +34,12 @@ export type UserPreferences = {
   /** Whether this person closed the banner offering help self-hosting OpenBot. */
   selfHostBannerDismissed: boolean;
   /**
+   * Escouade (#84, spec 03 §4) : la bulle qui explique les choix de la première carte de validation
+   * a été vue. Vraie quand la personne ferme la bulle ou répond à la carte ; une bulle perdue par un
+   * rechargement, sans réponse, se remontre.
+   */
+  approvalCardExplained: boolean;
+  /**
    * Whether this person narrates their recordings in OpenBot's Browser: the page listens to their microphone (hosted
    * OpenBot), or the Recorder in their browser does (OpenBot Desktop), only when it is `on`. Null until they chose, which
    * the Browser page asks before their first recording; the microphone stays closed until then.
@@ -52,6 +58,7 @@ export type UserPreferences = {
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   messageListEmphasis: "thread",
   selfHostBannerDismissed: false,
+  approvalCardExplained: false,
   narration: null,
   skin: DEFAULT_SKIN,
   proactive: "on",

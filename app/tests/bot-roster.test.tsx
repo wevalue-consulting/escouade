@@ -19,6 +19,7 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { BotRoster } from "@/components/bots/bot-roster";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { PRODUCT } from "@/lib/product-name";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -272,7 +273,7 @@ test("personal edition labels starter Bots as included with OpenBot", async () =
   const view = draw();
   await view.findByText("Starter");
   expect(
-    view.getByRole("heading", { name: "Included with OpenBot" }),
+    view.getByRole("heading", { name: `Included with ${PRODUCT}` }),
   ).toBeTruthy();
   expect(view.queryByText("Shared with you")).toBeNull();
 });

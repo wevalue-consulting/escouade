@@ -17,7 +17,7 @@ import { waitingOnYou } from "@/components/bot-profile/attention";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
 import { BrandName } from "@/components/edition/brand-name";
-import { NavigationTarget } from "@/components/edition/team-features-dialog";
+import { NavigationTarget } from "@/components/layout/navigation-target";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -43,7 +43,7 @@ import {
   channelListQueryOptions,
 } from "@/lib/channels/queries";
 import { appConfig } from "@/lib/generated/application-config";
-import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
+import { useNavigationItems } from "@/lib/navigation";
 import { relativeTime } from "@/lib/relative-time";
 import { useMessageListEmphasis } from "@/lib/settings/message-list";
 import { cn } from "@/lib/utils";
@@ -112,9 +112,7 @@ export function MenuSheet({
   const conversations = pinnedFirst(channels.data ?? []);
   // OpenBot's one navigation list, for this person: Settings on its own, the rest under Manage.
   const navigation = useNavigationItems();
-  const settings = navigation
-    .filter(isNavigationLink)
-    .find((item) => item.id === "settings");
+  const settings = navigation.find((item) => item.id === "settings");
   const places = navigation.filter((item) => item.id !== "settings");
 
   return (

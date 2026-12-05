@@ -1,4 +1,5 @@
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 export type LinkedNotice = { tone: "success" | "error"; text: string };
 
 /**
@@ -28,8 +29,8 @@ export function linkedNotice(value: string | undefined): LinkedNotice | null {
     return {
       tone: "error",
       text: t(
-        "Ce compte GitHub est déjà connecté à une autre personne dans Escouade. Connectez-vous à GitHub avec un autre compte et réessayez, ou demandez à l'administrateur.",
-        "That GitHub account is linked to someone else in OpenBot. Sign in to GitHub with another account and try again, or ask an admin.",
+        `Ce compte GitHub est déjà connecté à une autre personne dans ${PRODUCT}. Connectez-vous à GitHub avec un autre compte et réessayez, ou demandez à l'administrateur.`,
+        `That GitHub account is linked to someone else in ${PRODUCT}. Sign in to GitHub with another account and try again, or ask an admin.`,
       ),
     };
   }

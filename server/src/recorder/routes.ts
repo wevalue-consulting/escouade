@@ -2,28 +2,25 @@ import {
   connectCodeRequestSchema,
   type ExchangeResponse,
   exchangeRequestSchema,
-  type LearningSpaceState,
   RECORDER_ACTIVITY_STALE_MS,
   RECORDER_SIGNED_OUT,
   type RecorderConnection,
   type RecorderConnectionsResponse,
   type RecorderMe,
   type RecorderUser,
-  type RecordingsPage,
   recorderActivitySchema,
 } from "@openbot/shared/recorder-api";
 import { extensionIdFromOrigin } from "@openbot/shared/recorder-extension";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { type AuditStore, DEPLOYMENT_INITIATOR } from "../audit";
-import type { AppVariables, AuthenticatedActor } from "../auth/guards";
+import type { AppVariables } from "../auth/guards";
 import { reasonWithoutStatement } from "../db/query-failure";
 import { recorderAudit } from "./connected";
 import type {
   RecorderConnectionStore,
   SealedOrganizationSession,
 } from "./connections";
-import { InvalidCursorError } from "./trajectory-bindings";
 import type { RecorderVariables } from "./variables";
 
 export type RecorderRouteDeps = {
@@ -31,8 +28,6 @@ export type RecorderRouteDeps = {
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>;
   requireRecorder: MiddlewareHandler<{ Variables: RecorderVariables }>;
   allowedExtensionIds: () => string[];
-  /** L'espace Learning de la personne : Learning est retiré d'Escouade, la réponse est toujours « aucun ». Never throws. */
-  learningSpace: (actor: AuthenticatedActor) => Promise<LearningSpaceState>;
   /** The person revoked one of their connections from OpenBot (Settings, Browsers): the browser holding it is told, where
    * OpenBot can reach it (their own OpenBot browser, browser/routes.ts). Awaited, briefly; never throws. */
   onRevoked?: (userId: string, connection: RecorderConnection) => Promise<void>;
@@ -42,11 +37,6 @@ export type RecorderRouteDeps = {
   sealOrganizationSession: (
     cookieHeader: string | undefined,
   ) => Promise<SealedOrganizationSession | null>;
-  /** A person's recordings, a page at a time. Throws an InvalidCursorError for a cursor that does not decode. Absent where
-   * recordings are not kept. */
-  recordings?: {
-    list(userId: string, cursor: string | null): Promise<RecordingsPage>;
-  };
   auditStore?: AuditStore;
 };
 
@@ -238,31 +228,6 @@ export function createRecorderRoutes(deps: RecorderRouteDeps) {
     return context.json(answer);
   });
 
-  routes.get("/recordings", deps.requireUser, async (context) => {
-    if (!deps.recordings) {
-      return context.json({ error: "Recordings are not available here." }, 503);
-    }
-    try {
-      return context.json(
-        await deps.recordings.list(
-          context.var.actor.id,
-          context.req.query("cursor") ?? null,
-        ),
-      );
-    } catch (error) {
-      if (error instanceof InvalidCursorError) {
-        return context.json(
-          {
-            error:
-              "That page of recordings doesn't exist. Go back to the first page.",
-          },
-          400,
-        );
-      }
-      throw error;
-    }
-  });
-
   // Declared before `:id`, or "current" would be taken for a connection id.
   routes.delete(
     "/connections/current",
@@ -328,10 +293,6 @@ export function createRecorderRoutes(deps: RecorderRouteDeps) {
     };
     return context.json(answer);
   });
-
-  routes.get("/learning", deps.requireRecorder, async (context) =>
-    context.json({ learning: await deps.learningSpace(context.var.actor) }),
-  );
 
   // What this browser's Recorder is doing now, which it says whenever its recording phase changes and every 30 s while
   // one runs: the Browser button's red dot reads it (browser/routes.ts), so the dot follows a recording in the person's

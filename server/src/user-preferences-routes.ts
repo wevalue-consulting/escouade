@@ -13,6 +13,8 @@ const preferencesPatch = z
   .strictObject({
     messageListEmphasis: z.enum(["agent", "thread"]).optional(),
     selfHostBannerDismissed: z.boolean().optional(),
+    // Escouade (#84) : la bulle de la première carte, vue. Seulement vrai : on ne la remet pas.
+    approvalCardExplained: z.literal(true).optional(),
     narration: z.enum(["on", "off"]).optional(),
     skin: z.enum(SKIN_IDS).optional(),
     proactive: z.enum(["on", "off"]).optional(),

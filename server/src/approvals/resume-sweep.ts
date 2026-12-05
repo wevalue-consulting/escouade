@@ -8,11 +8,7 @@ import { PERSON_INITIATOR } from "../audit";
 import type { GroupConversations } from "../channels/group";
 import type { ChannelStore } from "../channels/routes";
 import type { Database } from "../db/client";
-import {
-  intelligenceChannelMappings,
-  responsibilityRuns,
-  routineRuns,
-} from "../db/schema";
+import { channelThreads, responsibilityRuns, routineRuns } from "../db/schema";
 import type { DeliveryScope } from "../delivery/types";
 import type { ResponsibilityStore } from "../responsibilities/types";
 import { DEFAULT_MAX_ATTEMPTS, type WorkQueue } from "../work/queue";
@@ -174,12 +170,12 @@ export function createApprovalResumeTick(deps: {
                 replyText: outcome.replyText,
               });
             const [source] = await database
-              .select({ channelId: intelligenceChannelMappings.channelId })
-              .from(intelligenceChannelMappings)
+              .select({ channelId: channelThreads.channelId })
+              .from(channelThreads)
               .where(
                 and(
-                  eq(intelligenceChannelMappings.userId, input.ownerUserId),
-                  eq(intelligenceChannelMappings.threadId, snapshot.threadId),
+                  eq(channelThreads.userId, input.ownerUserId),
+                  eq(channelThreads.threadId, snapshot.threadId),
                 ),
               )
               .limit(1);

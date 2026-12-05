@@ -58,6 +58,10 @@
     "tests/stub-broker.test.ts",
     "tests/product-telemetry.test.ts",
     "tests/product-telemetry-routes.test.ts",
-    "tests/product-telemetry-boundaries.test.ts"
+    "tests/product-telemetry-boundaries.test.ts",
+    // Escouade (#92) : le lanceur de l'évaluation et ses tests. Il tourne dans l'image, à côté du
+    // serveur, et ses tests importent des textes du serveur pour suivre leur dérive : ce
+    // workspace-ci les vérifie, comme `composio-smoke.ts`. Des modules, sans script global.
+    "../scripts/evaluation"
   ]
 }

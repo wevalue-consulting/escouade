@@ -27,9 +27,16 @@ import { ConnectedBrowsers } from "@/components/settings/browsers/connected-brow
 import { ThisBrowser } from "@/components/settings/browsers/this-browser";
 import { Toaster } from "@/components/ui/toast";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { PRODUCT } from "@/lib/product-name";
 import { CONNECTIONS_POLL_MS } from "@/lib/recorder/queries";
 import { queryClient } from "@/query-client";
 import { setBrowserBrands } from "./recorder-page.fixture";
+
+// Escouade (#121) : le nom du produit vient du paquet, et une expression régulière ne peut pas le
+// citer tel quel (un « + » ou un « . » y voudrait dire autre chose).
+const connectedFromProduct = (text: string) =>
+  text.startsWith("Connected ") &&
+  text.includes(` from ${PRODUCT}, last used `);
 
 let wasServer = true;
 beforeAll(() => {
@@ -328,7 +335,7 @@ test("a pinned-elsewhere refusal shows its sentence", async () => {
     await view.findByRole("button", { name: "Connect this browser" }),
   );
   await view.findByText(
-    "Your organization set the Recorder to another OpenBot.",
+    "Your organization set the Recorder to another deployment.",
   );
 });
 
@@ -379,19 +386,19 @@ test("the OpenBot browser's connection says it is the person's OpenBot browser",
   connections = [
     connection({
       id: "conn-2",
-      label: "OpenBot browser",
+      label: `${PRODUCT} browser`,
       via: "openbot-browser",
       installId: "b".repeat(32),
     }),
   ];
   const view = draw(<ConnectedBrowsers />);
-  await view.findByText("OpenBot browser");
+  await view.findByText(`${PRODUCT} browser`);
   const at = new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(String(connections[0]?.createdAt)));
   expect(
-    view.getByText(`Your OpenBot browser, connected ${at}, never used`),
+    view.getByText(`Your ${PRODUCT} browser, connected ${at}, never used`),
   ).toBeTruthy();
 });
 
@@ -419,7 +426,7 @@ test("a browser recording now says so instead of when it was last used, and the 
       dateStyle: "medium",
       timeStyle: "short",
     }).format(new Date(String(connections[0]?.createdAt)));
-    await view.findByText(/^Connected .* from OpenBot, last used /);
+    await view.findByText(connectedFromProduct);
     // The browser starts recording; the screen hears of it on its next ask, with no reload.
     connections = [connection({ lastUsedAt, recording: true })];
     expect(polls.length).toBeGreaterThan(0);
@@ -427,7 +434,7 @@ test("a browser recording now says so instead of when it was last used, and the 
     act(() => {
       for (const poll of polls) poll();
     });
-    await view.findByText(`Connected ${at} from OpenBot, recording now`);
+    await view.findByText(`Connected ${at} from ${PRODUCT}, recording now`);
     expect(connectionsFetches).toBeGreaterThan(asked);
     expect(view.queryByText(/last used/)).toBeNull();
   } finally {
@@ -444,7 +451,7 @@ test("Disconnect sends the DELETE and the row disappears", async () => {
     timeStyle: "short",
   }).format(new Date(String(connections[0]?.createdAt)));
   expect(
-    view.getByText(`Connected ${at} from OpenBot, never used`),
+    view.getByText(`Connected ${at} from ${PRODUCT}, never used`),
   ).toBeTruthy();
   fireEvent.click(
     view.getByRole("button", { name: "Disconnect Chrome on Mac" }),
@@ -455,7 +462,7 @@ test("Disconnect sends the DELETE and the row disappears", async () => {
   });
   // Named as the row is: it is not known to be this browser, so the dialog does not say it is.
   expect(dialog.textContent).toContain(
-    "OpenBot signs the Recorder in Chrome on Mac out. It records nothing for you until you connect it again, and a recording running there stops.",
+    `${PRODUCT} signs the Recorder in Chrome on Mac out. It records nothing for you until you connect it again, and a recording running there stops.`,
   );
   expect(dialog.textContent).not.toContain("this browser");
   expect(sent).toEqual([]);
@@ -505,7 +512,7 @@ test("the Disconnect dialog says this browser only on this browser's row, and na
     }),
     connection({
       id: "conn-3",
-      label: "OpenBot browser",
+      label: `${PRODUCT} browser`,
       via: "openbot-browser",
       installId: "e".repeat(32),
     }),
@@ -520,13 +527,13 @@ test("the Disconnect dialog says this browser only on this browser's row, and na
     return text;
   };
   expect(await said("Disconnect Chrome on Mac · This browser")).toStartWith(
-    "OpenBot signs the Recorder in this browser out.",
+    `${PRODUCT} signs the Recorder in this browser out.`,
   );
   expect(await said("Disconnect Edge on Windows")).toStartWith(
-    "OpenBot signs the Recorder in Edge on Windows out.",
+    `${PRODUCT} signs the Recorder in Edge on Windows out.`,
   );
-  expect(await said("Disconnect OpenBot browser")).toStartWith(
-    "OpenBot signs the Recorder in your OpenBot browser out.",
+  expect(await said(`Disconnect ${PRODUCT} browser`)).toStartWith(
+    `${PRODUCT} signs the Recorder in your ${PRODUCT} browser out.`,
   );
   expect(sent).toEqual([]);
 });
@@ -779,7 +786,7 @@ test("the copy in this browser is marked among connected browsers that share a n
   ).toBeTruthy();
   // Two copies connected two hours ago, a minute apart, read differently.
   const descriptions = view
-    .getAllByText(/^Connected .* from OpenBot, last used /)
+    .getAllByText(connectedFromProduct)
     .map((element) => element.textContent);
   expect(new Set(descriptions).size).toBe(3);
 });

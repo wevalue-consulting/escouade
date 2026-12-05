@@ -38,6 +38,7 @@ import {
 } from "@/lib/bot-lifecycle/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { plural, t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 
 /**
  * Every Bot the person can reach, in the one place they are listed: what needs the person first,
@@ -129,7 +130,7 @@ export function BotRoster() {
         <PageSection
           title={
             personal
-              ? t("Inclus dans Escouade", "Included with OpenBot")
+              ? t(`Inclus dans ${PRODUCT}`, `Included with ${PRODUCT}`)
               : t("Partagés avec vous", "Shared with you")
           }
         >

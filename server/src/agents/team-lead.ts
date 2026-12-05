@@ -28,7 +28,8 @@
  *    collègue du paquet marqué à l'écran puis redéclaré distant sans adresse, que la synchronisation
  *    écarte sans réécrire sa ligne) ne fait pas un chef d'équipe.
  *
- * Fait pour être relu par la consultation (#82) : `teamLeadOf` dit si un collègue est chef d'équipe.
+ * La consultation (#82) relit le marqueur par `teamLeadOf`, à chaque tour et à chaque appel
+ * (`porteLeMarqueur`, `agents/equipe.ts`, depuis #150) : l'écran et la consultation lisent le même.
  */
 import { and, eq, isNull } from "drizzle-orm";
 import type { Database } from "../db/client";
@@ -105,8 +106,13 @@ export type TeamLeadRefusal = "remote" | "from_package";
  * (`app/src/lib/i18n/server-words.ts`).
  */
 export const TEAM_LEAD_REFUSALS: Readonly<Record<TeamLeadRefusal, string>> = {
+  /*
+   * Vrai pour les deux collègues que la règle écarte (#151) : celui qui est relié à sa propre adresse,
+   * et celui qu'un déploiement à `MANAGED_AGENT_AG_UI_URL` enregistre à cette adresse quand on le crée
+   * dans l'interface, et que sa page dit pourtant « Intégré ».
+   */
   remote:
-    "A Bot that runs at its own address can't be a team lead: its instructions and tools live there.",
+    "This Bot can't be a team lead: it is linked to an address, its own or the one this deployment gives Bots created in the app. Only a Bot this server runs itself can be one.",
   from_package:
     "The deployment package makes this Bot a team lead, so it would be one again at the next restart. Remove team_lead from it in the package instead.",
 };

@@ -1,5 +1,4 @@
 import type {
-  LearningSpaceState,
   RecorderConnectVia,
   RecorderMe,
 } from "@openbot/shared/recorder-api";
@@ -92,7 +91,6 @@ export type RecorderState = {
     discarded?: boolean;
   };
   draining: number; // stopped recordings still sending
-  learning?: LearningSpaceState; // the person's own Learning space at Record (Decision 10)
   topUrls: Record<string, string>; // followed tab id -> its top frame's current URL
   /** Tabs the person used during the recording (switched to or opened) while they showed no website: a new tab page,
    * one of the browser's own pages or the Recorder's. Each joins `tabIds` at its first website (recording.ts). */
@@ -294,7 +292,6 @@ type PageConnectDecide = z.infer<typeof pageConnectDecideSchema>;
 
 export type PageToBackground =
   | { type: "page.state" }
-  | { type: "page.learning" }
   | {
       type: "page.record";
       title: string;
@@ -346,7 +343,6 @@ export type PageResponse =
       /** The connection approving it replaces, when this browser is connected: its OpenBot and the person it is for. */
       replaces?: { origin: string; email: string };
     }
-  | { ok: true; learning: LearningSpaceState }
   | { ok: true; available: boolean }
   | { ok: true; connected: true } // OpenBot Desktop connected this browser, with no Connect page
   | { ok: true; connected: false; reason: string } // why OpenBot Desktop did not connect this browser, as a code (DesktopConnect)

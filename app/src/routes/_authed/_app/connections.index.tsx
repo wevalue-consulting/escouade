@@ -67,6 +67,7 @@ import {
   pluginsPageQueryOptions,
   pluginsProvider,
 } from "@/lib/plugins/queries";
+import { deProduit, PRODUCT } from "@/lib/product-name";
 import { searchTextEntry } from "@/lib/search-text";
 
 /**
@@ -165,8 +166,8 @@ export const AUTHORIZATION_NOTICES: ReadonlyMap<string, string> = new Map([
   [
     "vendor-unavailable",
     t(
-      "L’application n’a pas répondu quand Escouade a voulu terminer cette autorisation : rien n’a été enregistré. Réessayez le lien dans un instant.",
-      "The app didn't answer when OpenBot tried to finish that authorization, so nothing was recorded. Try the link again in a moment.",
+      `L’application n’a pas répondu quand ${PRODUCT} a voulu terminer cette autorisation : rien n’a été enregistré. Réessayez le lien dans un instant.`,
+      `The app didn't answer when ${PRODUCT} tried to finish that authorization, so nothing was recorded. Try the link again in a moment.`,
     ),
   ],
   [
@@ -200,8 +201,8 @@ export const AUTHORIZATION_NOTICES: ReadonlyMap<string, string> = new Map([
   [
     "name-changed",
     t(
-      "Cette autorisation a commencé avant une mise à jour qui a changé la façon dont Escouade vous connecte à l’application : rien n’a été enregistré. Appuyez sur Connecter sur la page de l’application pour recommencer.",
-      "That authorization was started before an update changed how OpenBot signs you in to the app, so nothing was recorded. Press Connect on the app's page to start again.",
+      `Cette autorisation a commencé avant une mise à jour qui a changé la façon dont ${PRODUCT} vous connecte à l’application : rien n’a été enregistré. Appuyez sur Connecter sur la page de l’application pour recommencer.`,
+      `That authorization was started before an update changed how ${PRODUCT} signs you in to the app, so nothing was recorded. Press Connect on the app's page to start again.`,
     ),
   ],
   [
@@ -258,8 +259,8 @@ export const PERSONAL_AUTHORIZATION_NOTICES: ReadonlyMap<string, string> =
     [
       "not-recorded",
       t(
-        "Impossible d’enregistrer cette autorisation : rien n’a été sauvegardé. Recommencez depuis la page de l’application, ou consultez les journaux d’Escouade si cela se reproduit.",
-        "Couldn't record that authorization, so nothing was saved. Start again from the app's page, or check OpenBot's logs if it keeps happening.",
+        `Impossible d’enregistrer cette autorisation : rien n’a été sauvegardé. Recommencez depuis la page de l’application, ou consultez les journaux ${deProduit()} si cela se reproduit.`,
+        `Couldn't record that authorization, so nothing was saved. Start again from the app's page, or check ${PRODUCT}'s logs if it keeps happening.`,
       ),
     ],
   ]);

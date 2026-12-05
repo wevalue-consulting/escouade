@@ -37,6 +37,7 @@ test("database defaults and writes survive a new store and remain scoped to the 
   expect(await store.read(alice)).toEqual({
     messageListEmphasis: "thread",
     selfHostBannerDismissed: false,
+    approvalCardExplained: false,
     narration: null,
     skin: "openbot",
     proactive: "on",
@@ -44,6 +45,7 @@ test("database defaults and writes survive a new store and remain scoped to the 
   expect(await store.patch(alice, { messageListEmphasis: "agent" })).toEqual({
     messageListEmphasis: "agent",
     selfHostBannerDismissed: false,
+    approvalCardExplained: false,
     narration: null,
     skin: "openbot",
     proactive: "on",
@@ -51,6 +53,7 @@ test("database defaults and writes survive a new store and remain scoped to the 
   expect(await createUserPreferencesStore(database).read(alice)).toEqual({
     messageListEmphasis: "agent",
     selfHostBannerDismissed: false,
+    approvalCardExplained: false,
     narration: null,
     skin: "openbot",
     proactive: "on",
@@ -58,6 +61,7 @@ test("database defaults and writes survive a new store and remain scoped to the 
   expect(await store.read(bob)).toEqual({
     messageListEmphasis: "thread",
     selfHostBannerDismissed: false,
+    approvalCardExplained: false,
     narration: null,
     skin: "openbot",
     proactive: "on",
@@ -96,6 +100,7 @@ test("the narration choice is kept in the database beside the others", async () 
   expect(await createUserPreferencesStore(database).read(id)).toEqual({
     messageListEmphasis: "thread",
     selfHostBannerDismissed: false,
+    approvalCardExplained: false,
     narration: "on",
     skin: "openbot",
     proactive: "on",
@@ -107,6 +112,7 @@ test("the skin is saved on the account and survives a new store", async () => {
   expect(await store.patch(id, { skin: "openmuse" })).toEqual({
     messageListEmphasis: "thread",
     selfHostBannerDismissed: false,
+    approvalCardExplained: false,
     narration: null,
     skin: "openmuse",
     proactive: "on",
@@ -137,6 +143,7 @@ test("check-ins are on for a person who never chose, and their off is kept in th
   expect(await createUserPreferencesStore(database).read(id)).toEqual({
     messageListEmphasis: "thread",
     selfHostBannerDismissed: false,
+    approvalCardExplained: false,
     narration: null,
     skin: "openduet",
     proactive: "off",

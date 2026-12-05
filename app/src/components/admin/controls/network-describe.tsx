@@ -26,6 +26,7 @@ import {
   networkReplayQueryOptions,
 } from "@/lib/enterprise/queries";
 import { intlLocale, plural, t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 
 /** What came back for one description, kept beside the words it came from. */
 export type WrittenAllowlist = NetworkAllowlistTranslation & { text: string };
@@ -87,8 +88,8 @@ export function AllowlistReading({
       }
       explanation={written.explanation}
       failed={t(
-        "Certaines entrées ne sont pas valides : Escouade n'enregistrera pas la liste.",
-        "Some entries aren't valid, so OpenBot won't save the list.",
+        `Certaines entrées ne sont pas valides : ${PRODUCT} n'enregistrera pas la liste.`,
+        `Some entries aren't valid, so ${PRODUCT} won't save the list.`,
       )}
       heading={t("Ce qui devient accessible", "What becomes reachable")}
       passed={t(

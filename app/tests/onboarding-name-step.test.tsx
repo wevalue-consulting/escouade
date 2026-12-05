@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { useState } from "react";
 import { NameOrb, useNameStep } from "@/components/onboarding/name-step";
 import { StepIntro } from "@/components/onboarding/onboarding-frame";
 import { OnboardingWizard } from "@/components/onboarding/onboarding-wizard";
@@ -10,9 +9,11 @@ import { authKeys } from "@/lib/auth/queries";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * Onboarding's name step. Its button is the frame's, so Back sits beside Get started as it does
- * beside Continue on every other step. Get started saves the name, then finishes: Saving… while it
- * saves, and All set, green with a check, while the orb plays its finish.
+ * Onboarding's name step. Its button is the frame's, so Back sits beside it as on every other step.
+ *
+ * Escouade (#84, spec 03 §2) : ce n'est plus la dernière étape. Continuer enregistre le nom, puis
+ * passe à « Vos collègues IA » (`onSaved`) : Enregistrement… pendant l'enregistrement. « Passer » y va
+ * sans rien enregistrer.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -40,17 +41,9 @@ function client(needsName = true) {
   return query;
 }
 
-/** The name step after one plain step, in the real frame, with a finish the test controls. */
-function NameOnboarding({
-  finish,
-}: {
-  finish: (setFinished: (finished: boolean) => void) => Promise<void>;
-}) {
-  const [finished, setFinished] = useState(false);
-  const name = useNameStep({
-    finish: () => finish(setFinished),
-    finished,
-  });
+/** The name step after one plain step, and a last one after it, in the real frame. */
+function NameOnboarding({ onSaved }: { onSaved: () => Promise<void> }) {
+  const name = useNameStep({ onSaved });
   return (
     <OnboardingWizard
       initialStepId="name"
@@ -61,18 +54,16 @@ function NameOnboarding({
           intro: () => <StepIntro />,
         },
         name,
+        { id: "after", title: "Your Bots", intro: () => <StepIntro /> },
       ]}
     />
   );
 }
 
-function draw(
-  finish: (setFinished: (finished: boolean) => void) => Promise<void>,
-  needsName = true,
-) {
+function draw(onSaved: () => Promise<void>, needsName = true) {
   return render(
     <QueryClientProvider client={client(needsName)}>
-      <NameOnboarding finish={finish} />
+      <NameOnboarding onSaved={onSaved} />
     </QueryClientProvider>,
   );
 }
@@ -82,20 +73,14 @@ const primary = (view: ReturnType<typeof render>) =>
     "[data-onboarding-primary]",
   ) as HTMLButtonElement;
 
-const saved = () =>
-  Object.assign(
-    async () => Response.json({ profile: { name: "Sam", needsName: false } }),
-    { preconnect: originalFetch.preconnect },
-  );
-
-test("it starts empty for a placeholder profile, and Get started waits for a name", () => {
+test("it starts empty for a placeholder profile, and Continue waits for a name", () => {
   const view = draw(async () => {});
 
   expect(
     view.getByRole("heading", { name: "What should we call you?" }),
   ).toBeTruthy();
   expect((view.getByLabelText("Name") as HTMLInputElement).value).toBe("");
-  expect(primary(view).textContent).toBe("Get started");
+  expect(primary(view).textContent).toBe("Continue");
   expect(primary(view).disabled).toBe(true);
 });
 
@@ -106,51 +91,86 @@ test("a saved name is kept when the step is revisited", () => {
   expect(primary(view).disabled).toBe(false);
 });
 
-test("Back sits beside Get started, before it, as on every other step", () => {
+test("Back sits beside Continue, before it, with Skip between them", () => {
   const view = draw(async () => {});
 
   const back = view.container.querySelector('[data-onboarding-back="desktop"]');
+  const skip = view.container.querySelector("[data-onboarding-skip]");
   expect(back?.parentElement).toBe(primary(view).parentElement);
+  expect(skip?.parentElement).toBe(primary(view).parentElement);
   expect(back?.className).toContain("lg:order-first");
   expect(primary(view).getAttribute("type")).toBe("submit");
+  expect(
+    Array.from(primary(view).parentElement?.children ?? []).map(
+      (button) => button.textContent,
+    ),
+  ).toEqual(["Back", "Skip", "Continue"]);
 });
 
-test("Get started saves first, then finishes, and reads All set while the orb finishes", async () => {
+test("Continue saves first, then moves on, and reads Saving… while it saves", async () => {
   let release: (response: Response) => void = () => {};
   const response = new Promise<Response>((resolve) => {
     release = resolve;
   });
-  globalThis.fetch = Object.assign(async () => response, {
-    preconnect: originalFetch.preconnect,
-  });
-  let finishes = 0;
-  let endFinish: () => void = () => {};
-  const view = draw(async (setFinished) => {
-    finishes += 1;
-    setFinished(true);
-    await new Promise<void>((resolve) => {
-      endFinish = resolve;
-    });
+  const requests: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      requests.push(String(input));
+      return response;
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  let moves = 0;
+  const view = draw(async () => {
+    moves += 1;
   }, false);
 
   fireEvent.click(primary(view));
   await waitFor(() => expect(primary(view).textContent).toBe("Saving…"));
   expect(primary(view).disabled).toBe(true);
-  expect(finishes).toBe(0);
+  // Skip waits too: the name is on its way.
+  expect(
+    (
+      view.container.querySelector(
+        "[data-onboarding-skip]",
+      ) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+  expect(moves).toBe(0);
 
   release(Response.json({ profile: { name: "Sam", needsName: false } }));
-  await waitFor(() => expect(primary(view).textContent).toBe("All set"));
-  // Done, not a disabled Saving…: green with a check while the orb plays.
-  expect(primary(view).hasAttribute("data-done")).toBe(true);
-  expect(primary(view).disabled).toBe(false);
-  expect(primary(view).querySelector("svg")).not.toBeNull();
-  expect(finishes).toBe(1);
+  await waitFor(() => expect(moves).toBe(1));
+  expect(requests).toEqual(["/api/me/profile"]);
+  // The orb settles into done once the name is saved.
+  await waitFor(() =>
+    expect(
+      view.container
+        .querySelector("[data-orb]")
+        ?.closest("[data-onboarding-finish]"),
+    ).not.toBeNull(),
+  );
+});
 
-  // A press during the finish does nothing.
-  fireEvent.click(primary(view));
+test("Skip moves on without saving the name", async () => {
+  const requests: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      requests.push(String(input));
+      return Response.json({});
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  let moves = 0;
+  const view = draw(async () => {
+    moves += 1;
+  });
+
+  fireEvent.click(view.getByRole("button", { name: "Skip" }));
+
+  expect(await view.findByRole("heading", { name: "Your Bots" })).toBeTruthy();
   await settleReactWork();
-  expect(finishes).toBe(1);
-  endFinish();
+  expect(requests).toEqual([]);
+  expect(moves).toBe(0);
 });
 
 test("a save that fails is said under the field, and the step stays", async () => {
@@ -158,34 +178,20 @@ test("a save that fails is said under the field, and the step stays", async () =
     async () => Response.json({ error: "Save failed" }, { status: 500 }),
     { preconnect: originalFetch.preconnect },
   );
-  let finishes = 0;
+  let moves = 0;
   const view = draw(async () => {
-    finishes += 1;
+    moves += 1;
   }, false);
 
   fireEvent.click(primary(view));
 
   expect((await view.findByRole("alert")).textContent).toBe("Save failed");
-  expect(finishes).toBe(0);
-  expect(primary(view).textContent).toBe("Get started");
+  expect(moves).toBe(0);
+  expect(primary(view).textContent).toBe("Continue");
   expect((view.getByLabelText("Name") as HTMLInputElement).value).toBe("Sam");
 });
 
-test("a completion that fails is said under the field too", async () => {
-  globalThis.fetch = saved();
-  const view = draw(async () => {
-    throw new Error("Onboarding could not be saved");
-  }, false);
-
-  fireEvent.click(primary(view));
-
-  expect((await view.findByRole("alert")).textContent).toBe(
-    "Onboarding could not be saved",
-  );
-  expect(primary(view).textContent).toBe("Get started");
-});
-
-test("the orb is OpenBot's own, listening, and settles into done when onboarding ends", () => {
+test("the orb is OpenBot's own, listening, and settles into done once the name is saved", () => {
   const view = render(<NameOrb />);
   const orb = () =>
     view.container.querySelector<HTMLElement>("[data-orb]") as HTMLElement;

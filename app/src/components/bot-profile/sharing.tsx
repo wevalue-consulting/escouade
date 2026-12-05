@@ -46,6 +46,7 @@ import { countLabel } from "@/lib/agents/bot-summaries";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import {
   assignTeamBotMutationOptions,
   publishTeamBotMutationOptions,
@@ -177,8 +178,8 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
           >
             {agent.visibility === "public"
               ? t(
-                  "Il est public : tout le monde sur Escouade peut déjà l'utiliser.",
-                  "It's public, so everyone on OpenBot can already use it.",
+                  `Il est public : tout le monde sur ${PRODUCT} peut déjà l'utiliser.`,
+                  `It's public, so everyone on ${PRODUCT} can already use it.`,
                 )
               : agent.mine
                 ? t("Vous seul pouvez l'utiliser.", "Only you can use it.")

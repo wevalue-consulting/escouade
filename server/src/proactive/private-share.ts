@@ -8,10 +8,26 @@
  * Everything else is treated as private, because a sender cannot prove otherwise.
  *
  * WHERE PERMISSION LIVES. In the existing approvals ledger, always on, regardless of the owner's
- * general approvals switch: this is a check dots makes unconditionally. An "allow always" answer is
- * a standing rule for this Bot and this audience; "allow once" covers the same content to the same
- * audience in the same conversation for thirty minutes, so the Bot's retry after an approval passes
- * instead of asking again.
+ * general approvals switch: this is a check dots makes unconditionally. "Allow once" covers the same
+ * content to the same audience in the same conversation for thirty minutes, so the Bot's retry after
+ * an approval passes instead of asking again. A saved "always" rule for this Bot and this audience
+ * still lets the share through (see `audienceScope`), unless a stricter rule is about this share.
+ *
+ * Escouade (#174) : LA CARTE EST FERMÉE ({@link PRIVATE_SHARE_POLICY}). Elle n'offre que
+ * « Autoriser une fois » et « Refuser », jamais « Toujours ici » ni « Pour cette conversation » : la
+ * personne doit voir chaque partage d'un contenu privé avant de l'autoriser, et une réponse durable
+ * autoriserait d'avance des contenus qu'elle n'a pas lus. Fermée, la carte ne s'autorise depuis Slack
+ * ou Teams que si elle y montre tout ce qui partirait (`decideFromCard` dans
+ * delivery/opentag-agent.ts). Pour que ce contrôle voie un texte coupé, l'aperçu est celui des
+ * validations (`approvalPreview`), qui marque sa coupe, et non plus un texte coupé d'avance à 280
+ * caractères, qui passait pour entier. Une règle « Agir sans demander » (`allow`) déjà enregistrée
+ * pour ce public laisse encore passer le partage, si aucune règle plus stricte ne le vise et tant que
+ * l'administrateur laisse les règles personnelles actives ; la personne la retire dans
+ * Paramètres → Validations. Le contrôle ne voit que les partages qu'on lui soumet : un groupe, un
+ * passage de relais, un envoi par application que la politique ne reconnaît pas comme un envoi. Un
+ * envoi reconnu passe par la porte des validations et sa carte d'envoi (plugins/plugin-store/calls.ts).
+ * Preuves : `delivery-routes.test.ts` (Slack) et
+ * `partage-prive-ferme.integration.test.ts` (la base), mutants dans `scripts/mutants-vigilance.ts`.
  *
  * OUTCOMES. `allowed`; `denied` (the person said no); or `pending`, where the caller must not send
  * and either throws the returned suspension (headless turns wait and resume on the decision) or
@@ -19,18 +35,34 @@
  */
 import { createHash } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { strictestRule } from "../approvals/policy";
 import {
   type ApprovalContinuation,
+  type ApprovalPolicyOutcome,
   type ApprovalStore,
   approvalAction,
   approvalPreview,
   currentApprovalContext,
 } from "../approvals/types";
-import { cutAtCodeUnits } from "../channels/text";
 
 export const PRIVATE_SHARE_TOOL_REF = "openbot/share_private_information";
 export const PRIVATE_SHARE_EFFECT = "share_private";
 const ONCE_WINDOW_MS = 30 * 60_000;
+
+/**
+ * Escouade (#174) : pourquoi la carte d'un partage privé demande, et qu'elle est fermée. Une
+ * exigence intégrée (`safety`), comme les autres actions qui demandent à chaque fois : ni
+ * l'interrupteur « Demander avant les modifications » ni une nouvelle règle personnelle ne retirent
+ * une demande en attente (`withdrawAllowed` et `setPreferences` dans approvals/service.ts).
+ */
+export const PRIVATE_SHARE_POLICY = {
+  behaviour: "ask",
+  source: "safety",
+  kind: "sharing",
+  closed: true,
+  reason:
+    "Partager une information privée avec d'autres personnes vous est soumis à chaque fois que vos règles ne l'autorisent pas, avec ce qui serait partagé et à qui.",
+} as const satisfies ApprovalPolicyOutcome;
 
 export type ShareAudience = {
   /** Where it is going. Named in the approval the person sees. */
@@ -47,7 +79,11 @@ export type PrivateShareInput = {
   ownerUserId: string;
   botId: string;
   audience: ShareAudience;
-  /** The text about to be sent. Only a digest and a redacted preview reach the approval. */
+  /**
+   * The text about to be sent. The approval's arguments carry only a digest and a redacted preview.
+   * Escouade (#174) : the request still stores the run's continuation (`approvalAction`), whose
+   * messages and tool arguments can hold this text in full; the preview hides it from display only.
+   */
   content: string;
   /**
    * Where the content came from. `shared_conversation` with `sharedWithUserIds` naming the same
@@ -100,7 +136,10 @@ export function sharesWithOthers(input: PrivateShareInput) {
 }
 
 export function createPrivateShareCheck(deps: {
-  approvals: Pick<ApprovalStore, "open" | "list" | "rules" | "asksEveryChange">;
+  approvals: Pick<
+    ApprovalStore,
+    "open" | "list" | "rules" | "asksEveryChange" | "policy"
+  >;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -123,16 +162,49 @@ export function createPrivateShareCheck(deps: {
         };
     }
     const scope = audienceScope(input.audience);
-    const rules = await deps.approvals.rules(input.ownerUserId);
+    /*
+     * Escouade (#174) : une règle personnelle « Agir sans demander » (`allow`) écrite pour ce collègue
+     * IA et exactement ce public laisse passer le partage, et elle seule : l'égalité exacte, jamais un
+     * glob, car une règle `allow` en `*` laisserait passer tout partage. Encore faut-il qu'aucune
+     * règle qui vise ce partage ne soit plus stricte, comme partout ailleurs (`strictestRule` de
+     * approvals/policy.ts) : une règle d'équipe ou personnelle qui demande, qui laisse la main ou qui
+     * n'agit que si c'est déjà autorisé, globs compris, et même une seconde ligne exacte pour le même
+     * public. Le genre `sharing` n'est pas passé à `strictestRule` : les anciennes règles « Toujours
+     * ici » n'en portent pas, et `reachesKind` les écarterait. Quand l'administrateur a désactivé les
+     * règles personnelles, aucune n'est lue, comme dans `decideAction`.
+     */
+    const settings = await deps.approvals.policy?.teamSettings();
+    const personal =
+      (settings?.customRulesEnabled ?? true)
+        ? (await deps.approvals.rules(input.ownerUserId)).filter(
+            (rule) => !rule.revokedAt,
+          )
+        : [];
+    const team = ((await deps.approvals.policy?.teamRules()) ?? []).filter(
+      (rule) => !rule.revokedAt,
+    );
+    const exactAllow = personal.some(
+      (rule) =>
+        rule.behaviour === "allow" &&
+        rule.botId === input.botId &&
+        rule.toolRef === PRIVATE_SHARE_TOOL_REF &&
+        rule.effect === PRIVATE_SHARE_EFFECT &&
+        rule.scope === scope,
+    );
     if (
-      rules.some(
-        (rule) =>
-          !rule.revokedAt &&
-          rule.botId === input.botId &&
-          rule.toolRef === PRIVATE_SHARE_TOOL_REF &&
-          rule.effect === PRIVATE_SHARE_EFFECT &&
-          rule.scope === scope,
-      )
+      exactAllow &&
+      strictestRule(
+        {
+          actorId: input.ownerUserId,
+          botId: input.botId,
+          toolRef: PRIVATE_SHARE_TOOL_REF,
+          effect: PRIVATE_SHARE_EFFECT,
+          scope,
+          args: {},
+        },
+        team,
+        personal,
+      )?.rule.behaviour === "allow"
     )
       return { status: "allowed", reason: "You always allow this." };
 
@@ -174,12 +246,18 @@ export function createPrivateShareCheck(deps: {
         audience: input.audience.label ?? scope,
         recipients: input.audience.recipientUserIds.length,
         contentDigest,
-        preview: approvalPreview(cutAtCodeUnits(input.content, 280)),
+        // Escouade (#174) : l'aperçu des validations, qui coupe à 2 000 caractères en le marquant et
+        // masque ce qui ressemble à un secret. La carte fermée ne s'autorise depuis une messagerie
+        // que s'il tient tel quel sur sa carte (`shownWholeInChat`).
+        preview: approvalPreview(input.content),
       },
       target: { kind: input.audience.kind, id: input.audience.id },
       continuation,
     };
-    const action = approvalAction(candidate);
+    const action = {
+      ...approvalAction(candidate),
+      policy: PRIVATE_SHARE_POLICY,
+    };
 
     // The retry after an "allow once": same content, same audience, same conversation, recently.
     const recent = (await deps.approvals.list(input.ownerUserId)).find(

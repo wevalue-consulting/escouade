@@ -27,7 +27,7 @@ import {
   auditEvents,
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   localThreads,
   pluginGrants,
   skills,
@@ -162,7 +162,7 @@ async function conversation(input: {
   threadId: string;
   ownerId: string;
   membres: string[];
-  /** Qui voit ce fil comme le sien (`intelligence_channel_mappings.user_id`). */
+  /** Qui voit ce fil comme le sien (`channel_threads.user_id`). */
   correspondance?: string;
   marque: string;
   misAJour: Date;
@@ -174,7 +174,7 @@ async function conversation(input: {
   for (const userId of input.membres)
     await database.insert(channelMemberships).values({ channelId, userId });
   if (input.correspondance)
-    await database.insert(intelligenceChannelMappings).values({
+    await database.insert(channelThreads).values({
       userId: input.correspondance,
       channelId,
       threadId: input.threadId,

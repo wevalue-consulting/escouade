@@ -1,9 +1,24 @@
+import { chaineDesProps } from "@openbot/shared/chaine";
 import { isLoopbackHost } from "@openbot/shared/this-machine";
 import {
   checkNavigationTarget,
   isNeverAllowedHostname,
 } from "../computer/target";
 import { isManagedEndpoint } from "./managed-endpoint";
+
+/**
+ * Escouade (#155) : la chaîne que porte le corps d'un run (ses `forwardedProps`), lu seulement pour
+ * un refus. Un corps qui n'est pas du JSON en texte n'en porte pas.
+ */
+function chaineDuCorps(body: RequestInit["body"]): string | undefined {
+  if (typeof body !== "string") return undefined;
+  try {
+    const corps = JSON.parse(body) as { forwardedProps?: unknown } | null;
+    return chaineDesProps(corps?.forwardedProps);
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Where an external agent lives, and whether we are willing to talk to it.
@@ -350,13 +365,22 @@ export function createAgentFetch(
      * refusal is the security property and the row is the record of it; losing the record is bad and
      * turning it into a dialled request would be worse.
      */
-    onRefusal?: (refusal: { address: string; reason: string }) => void;
+    onRefusal?: (refusal: {
+      address: string;
+      reason: string;
+      /**
+       * Escouade (#155) : la chaîne du run refusé, quand le corps envoyé la porte (les
+       * `forwardedProps` du run, que la porte a posées). Le refus est écrit hors de toute portée.
+       */
+      chaine?: string;
+    }) => void;
   } = {},
 ): (url: string, init?: RequestInit) => Promise<Response> {
   const doFetch = options.fetchImpl ?? fetch;
-  const refuse = (address: string, reason: string) => {
+  const refuse = (address: string, reason: string, init?: RequestInit) => {
     try {
-      options.onRefusal?.({ address, reason });
+      const chaine = chaineDuCorps(init?.body);
+      options.onRefusal?.({ address, reason, ...(chaine ? { chaine } : {}) });
     } catch {
       // See above: a reporter that throws must not become a request that succeeds.
     }
@@ -379,6 +403,7 @@ export function createAgentFetch(
       throw refuse(
         url,
         `${NOT_DIALLED}${url}: ${stored.reason.charAt(0).toLowerCase()}${stored.reason.slice(1)}`,
+        init,
       );
     }
 
@@ -398,6 +423,7 @@ export function createAgentFetch(
         throw refuse(
           dialled,
           `${NOT_DIALLED}${dialled}: an agent may not live there.`,
+          init,
         );
       }
       // `manual` is what makes this a check rather than a comment: the caller sees the redirect, and
@@ -419,6 +445,7 @@ export function createAgentFetch(
         throw refuse(
           next,
           `That address redirected to ${next}, and ${verdict.reason.charAt(0).toLowerCase()}${verdict.reason.slice(1)}`,
+          init,
         );
       }
       if (!sameCredentialScope(origin, verdict.url)) {
@@ -431,6 +458,7 @@ export function createAgentFetch(
           throw refuse(
             verdict.url,
             error instanceof Error ? error.message : String(error),
+            init,
           );
         }
       }
@@ -442,6 +470,7 @@ export function createAgentFetch(
     throw refuse(
       target,
       `That address redirected more than ${MAX_REDIRECTS} times without arriving anywhere.`,
+      init,
     );
   };
 }

@@ -1,42 +1,43 @@
 name: CI
 
-# CI d'Escouade, élaguée de celle d'OpenBot le 03/12/2026.
+# CI d'Escouade, élaguée de celle d'OpenBot le 03/12/2026. Le dépôt est public depuis le 05/12/2026 :
+# les minutes des runners standard ne coûtent rien, et tout tourne à chaque passage (#218).
 #
-# Le dépôt est privé, l'org est au plan gratuit : chaque minute de runner est facturée, arrondie à la
-# minute supérieure par job, et il n'y a pas de protection de branche. Cette CI est donc le seul
-# garde-fou des agents qui fusionnent leurs PR vertes, et elle doit coûter peu. D'où :
-# - un seul job à chaque push d'une PR, `contrôles`, sur ubuntu-latest. Un job par vérification
-#   coûtait une minute arrondie chacun pour quelques secondes de travail ;
-# - la suite de tests (17 à 19 minutes facturées, contre 5 à 6 pour `contrôles`) ne tourne sur une PR
-#   que lorsqu'on la demande, avant la fusion, par l'étiquette `lancer-tests` : voir
-#   tests-a-la-demande.yml, dont le `tests` est rouge sur toute tête où on ne l'a pas demandée. Ici,
-#   elle tourne la nuit et avec `workflow_dispatch` ;
-# - l'image et les tests en vrai navigateur, longs, seulement à la demande (étiquette `full-ci` sur la
-#   PR, ou `gh workflow run ci.yml --ref <branche>`) et le lundi dans la nuit sur main ;
-# - pas de passage à chaque push sur main : la PR a déjà testé le commit de fusion. Une nuit sur main,
-#   du lundi au vendredi, rattrape deux fusions qui se gênent ;
-# - aucun job macOS ni Windows, aucun runner « larger », pas de desktop, de signature, de publication
-#   ni de mise à jour amont (l'amont OpenBot est fermé depuis la v1.1.0).
+# Un passage à chaque push d'une PR, à chaque push sur main, la nuit du lundi au vendredi et avec
+# `workflow_dispatch`. Ses jobs tournent en parallèle :
+# - `contrôles` : format, lint, types, migrations, chart et build ;
+# - la suite de tests en quatre parts, une par runner, que réunit le job `tests` ;
+# - le navigateur réel et l'image.
 #
-# Une PR qui ne touche que `docs/` ne lance rien : aucun test ne lit `docs/`.
+# `main` est protégé par un ruleset qui exige deux checks de ce workflow : `contrôles (format, lint,
+# types, migrations, chart, build)` et `tests`. Toute PR les produit, même celle qui ne touche que
+# `docs/` : aucun filtre de chemins, ni sur le workflow ni sur ces deux jobs. Renommer l'un d'eux
+# bloque toutes les fusions tant que le ruleset n'a pas suivi.
+#
+# Aucun job macOS ni Windows, aucun runner « larger », pas de desktop, de signature, de publication ni
+# de mise à jour amont (l'amont OpenBot est fermé depuis la v1.1.0).
 
 on:
   pull_request:
-    paths-ignore:
-      - "docs/**"
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
   schedule:
-    # Lundi : tout, image et navigateur compris. Mardi à vendredi : contrôles et tests.
-    - cron: "17 3 * * 1"
-    - cron: "17 3 * * 2-5"
+    # La nuit rattrape ce qui casse sans qu'aucun commit change : une dépendance, une image de runner,
+    # un test qui dépend de la date.
+    - cron: "17 3 * * 1-5"
   workflow_dispatch:
 
 # Moindre privilège. Aucun job n'écrit dans le dépôt.
 permissions:
   contents: read
 
-# Un nouveau push sur une PR annule le passage en cours de cette PR : seul le dernier commit compte.
+# Sur une PR, un push plus récent annule le passage en cours : seule la dernière tête compte. Sur main,
+# la nuit et avec `workflow_dispatch`, chaque passage a son propre groupe, et rien ne l'annule. Un
+# groupe partagé ne suffirait pas, même sans `cancel-in-progress` : GitHub y annule le passage en
+# attente dès qu'un troisième arrive, et deux fusions rapprochées perdraient le passage de la première.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -70,10 +71,6 @@ jobs:
         working-directory: agent-computer
       - run: bun install --frozen-lockfile
         working-directory: supervisor
-      # Le job `tests` ci-dessous et celui de tests-a-la-demande.yml doivent rester identiques, à leur
-      # condition `if` près : sinon les PR et les nuits ne lanceraient pas la même suite.
-      - name: Job tests identique dans ci.yml et tests-a-la-demande.yml
-        run: bun scripts/verifier-job-tests.ts
       - name: Format
         run: bun run format:check
       - name: Lint
@@ -84,8 +81,8 @@ jobs:
       # This reads `server/tests` and fails on any error not in server/tests/typecheck-baseline.txt.
       - name: Types (server/tests, baselined)
         run: bun run typecheck:tests
-        # Le runner privé a 7 Go et deux cœurs : le tas par défaut de Node y plafonne vers 2 Go, et
-        # tsc sur server/tests le dépasse (mesuré le 03/12/2026, run 47209886885).
+        # Sur le runner du dépôt privé, à 7 Go et deux cœurs, le tas par défaut de Node plafonnait vers
+        # 2 Go, et tsc sur server/tests le dépasse (mesuré le 03/12/2026, run 47209886885).
         env:
           NODE_OPTIONS: --max-old-space-size=4096
       - name: Types (agent-computer)
@@ -124,9 +121,9 @@ jobs:
             echo "::error::package.json is $pkg but charts/openbot/Chart.yaml appVersion is $chart. Bring them back into line."
             exit 1
           fi
-      # Les six cibles du chart, l'une après l'autre dans ce job plutôt qu'en six jobs facturés une
-      # minute chacun. Pour chaque cible : lint, rendu, cohérence du rendu, refus attendus, et une clé
-      # de valeurs nouvelle qui peut manquer (`helm upgrade --reuse-values`).
+      # Les six cibles du chart, l'une après l'autre dans ce job : quelques secondes chacune, moins que
+      # l'installation d'un job à part. Pour chaque cible : lint, rendu, cohérence du rendu, refus
+      # attendus, et une clé de valeurs nouvelle qui peut manquer (`helm upgrade --reuse-values`).
       - name: Chart (vanilla, self-hosted, eks, eks-sandbox, gke, aks)
         run: |
           set -euo pipefail
@@ -243,19 +240,28 @@ jobs:
       - name: Build
         run: bun run build
 
-  # Sur une PR, ce job est sauté : le `tests` d'une PR est celui de tests-a-la-demande.yml, qui en
-  # porte la copie, rouge tant qu'on n'a pas posé l'étiquette `lancer-tests`. Ici, il tourne la nuit
-  # et avec `workflow_dispatch`. Sa première étape, copiée elle aussi, y est sautée.
+  # La suite de tests en quatre parts, une par runner : le passage dure le temps de la part la plus
+  # lente, pas celui de tous les fichiers l'un après l'autre (14 minutes en un seul job le 05/12/2026,
+  # run 47530943707). C'est `bun test --shard` qui découpe (scripts/test-ci.ts) : il trie les fichiers
+  # par chemin et coupe selon la durée de chacun, relevée dans scripts/test-timings.json, pour que les
+  # parts durent à peu près autant ; un fichier absent du relevé compte pour la médiane. Chaque fichier
+  # tombe dans une part et une seule (scripts/test-floor.test.ts). Chaque part a sa base, ses
+  # installations et sa migration : les parts ne partagent rien, et dans une part les fichiers
+  # tournent l'un après l'autre sur leur base.
   #
-  # La suite entière, en un seul job. Découpée en cinq, elle facturait environ 24 minutes pour
-  # 14 minutes de tests : chaque morceau refait l'installation, la base et la migration, et chaque job
-  # s'arrondit à la minute. `bun run test:ci` vérifie aussi le plancher (scripts/test-floor.ts) : un
-  # fichier qui plante à l'import fait disparaître ses tests sans échec visible.
-  tests:
-    name: tests
-    if: github.event_name != 'pull_request'
+  # Aucune condition `if` : une part sautée ferait échouer `tests`, plus bas, qui est le résultat
+  # qu'on lit. Pour changer le nombre de parts, on change la liste `part` : le compte suit
+  # (`strategy.job-total`).
+  suite:
+    name: tests (part ${{ matrix.part }} sur ${{ strategy.job-total }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      # Chaque part va au bout : un passage rouge nomme tous les tests en échec, pas ceux de la
+      # première part en échec seulement.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     # The suite includes real database integration tests. pgvector rather than plain postgres
     # because the knowledge schema uses the extension.
     services:
@@ -276,15 +282,6 @@ jobs:
       DATABASE_URL: postgres://openbot:openbot@localhost:5432/openbot_test
       TEST_DATABASE_URL: postgres://openbot:openbot@localhost:5432/openbot_test
     steps:
-      # Sur une PR, la suite ne tourne que sur l'étiquette `lancer-tests`. Tout autre événement fait
-      # échouer `tests` ici, pour qu'aucun lecteur (commande de fusion, ancienne ou nouvelle, ou
-      # interface de GitHub) ne voie vert une tête que la suite n'a pas testée. La nuit et avec
-      # `workflow_dispatch`, cette étape est sautée.
-      - name: Suite demandée par l'étiquette lancer-tests
-        if: github.event_name == 'pull_request' && !(github.event.action == 'labeled' && github.event.label.name == 'lancer-tests')
-        run: |
-          echo "::error::La suite n'a pas tourné sur cette tête : rouge voulu. Posez l'étiquette lancer-tests quand contrôles est vert (si elle y est déjà, retirez-la puis remettez-la)."
-          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -310,18 +307,77 @@ jobs:
         with:
           version: v3.19.0
       - run: helm dependency build charts/openbot
+      # Les tests de cette part, en échec sur un test rouge ou sur un compte illisible. Le plancher
+      # est celui de la suite, pas d'une part : c'est `tests` qui le vérifie, sur la somme des parts.
       - run: bun run test:ci
+        env:
+          TEST_SHARD: ${{ matrix.part }}/${{ strategy.job-total }}
+          TEST_COUNT_DIR: ${{ runner.temp }}/test-counts
+      # Le compte de la part, et la durée de chacun de ses fichiers. `overwrite` pour qu'un passage
+      # relancé en entier remplace le compte de la tentative précédente au lieu d'échouer dessus.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/test-counts
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  # Le résultat de la suite, sous le nom qu'exigent le ruleset de main et la commande de fusion du
+  # CLAUDE.md. `always()` : il tourne même quand une part a échoué, a été annulée ou sautée, et il
+  # échoue alors, car un check exigé qui ne tourne pas passerait pour vert. Il échoue aussi quand une
+  # part n'a pas rendu son compte, ou quand les comptes réunis passent sous le plancher
+  # (scripts/test-floor.ts) : un fichier qui plante à l'import emporte ses tests sans échec visible,
+  # et une part ne sait pas combien elle devrait en compter.
+  #
+  # tests/ci-checks-exiges.test.ts échoue si ce job perd son nom, son `always()` ou sa première
+  # étape, si `contrôles` ou les parts prennent une condition `if`, ou si le workflow filtre les PR.
+  tests:
+    name: tests
+    if: always()
+    needs: [suite]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Les parts ont toutes réussi
+        env:
+          PARTS: ${{ needs.suite.result }}
+        run: |
+          if [ "$PARTS" != success ]; then
+            echo "::error::Les parts de la suite ont fini en « $PARTS », pas en succès : la suite n'est pas passée. La part en échec nomme le test dans son journal."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-part-*
+          path: ${{ runner.temp }}/test-counts
+          merge-multiple: true
+      - name: Chaque part a rendu son compte, et leur somme atteint le plancher
+        env:
+          SHARDS_RESULT: ${{ needs.suite.result }}
+        run: bun scripts/test-ci-aggregate.ts "$RUNNER_TEMP/test-counts" "$RUNNER_TEMP/test-timings.json"
+      # La durée de chaque fichier dans ce passage, à télécharger sur scripts/test-timings.json quand
+      # les parts se déséquilibrent.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-timings
+          path: ${{ runner.temp }}/test-timings.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 14
 
   # Les tests qui lancent un vrai Chromium : ceux de l'ordinateur des Bots (mot de passe absent de ce
   # que lit le modèle, cookies gardés au redémarrage, WebRTC derrière le filtre de sortie) et ceux de
-  # l'app qui ne se jugent que dans un vrai navigateur (mise en page, cascade). Dix minutes environ :
-  # à la demande et le lundi seulement.
+  # l'app qui ne se jugent que dans un vrai navigateur (mise en page, cascade). Sept minutes environ,
+  # en parallèle des autres jobs : à chaque passage.
   browser:
     name: navigateur réel (ordinateur des Bots, app)
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.schedule == '17 3 * * 1' ||
-      contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -366,14 +422,16 @@ jobs:
           COMPUTER_BROWSER_MODE: headed
 
   # L'image est ce qu'on déploie, et presque rien de ce qui la casse (lien symbolique pendant, service
-  # supervisé qui s'arrête, binaire manquant) ne se voit dans les contrôles ci-dessus. La construire et
-  # la démarrer prend de longues minutes sur le runner à deux cœurs : à la demande et le lundi.
+  # supervisé qui s'arrête, binaire manquant, sudo plus large qu'openbot-apt) ne se voit dans les
+  # contrôles ci-dessus. À chaque passage, PR comprises : vue seulement la nuit, une casse se
+  # découvrirait après plusieurs fusions, à démêler entre elles. Cinq minutes environ avec le cache,
+  # en parallèle des autres jobs.
+  #
+  # Le cache des couches (type=gha) n'est écrit que par main, la nuit et `workflow_dispatch`. Une PR
+  # le lit sans l'écrire : le cache du dépôt plafonne à 10 Go et en occupe déjà près de 9, et les
+  # couches de chaque PR en chasseraient celles de main, que toutes les PR relisent.
   image:
     name: image
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.schedule == '17 3 * * 1' ||
-      contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -389,7 +447,7 @@ jobs:
           load: true
           tags: openbot:ci
           cache-from: type=gha
-          cache-to: type=gha,mode=max,ignore-error=true
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,ignore-error=true' || '' }}
       # Building it says the layers resolve. Running it says the supervision tree comes up and stays
       # up, which is a different claim and the one that has broken before.
       - name: The image boots and serves

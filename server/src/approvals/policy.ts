@@ -934,6 +934,79 @@ export function closedKind(
 }
 
 /**
+ * Escouade (#132) : la règle d'équipe qui demande avant cette action, s'il y en a une.
+ *
+ * Elle bat toute autorisation de la personne, enregistrée ou donnée dans la conversation
+ * (`strictestRule` : « demander » passe avant « autoriser »). « Pour cette conversation » et
+ * « Toujours ici » n'y prendraient donc jamais effet, et la carte reviendrait : montrer un choix qui ne
+ * prend jamais effet n'est pas acceptable (spec 03, §4, décision de la session de pilotage du
+ * 4 décembre 2026). Vaut pour une règle posée à l'écran Validations comme pour une règle de fiche du
+ * catalogue (spec 02), écrite elle aussi dans `approval_team_rules`.
+ */
+export function teamRuleAsking(
+  candidate: ApprovalCandidate,
+  team: readonly ApprovalTeamRule[],
+): ApprovalTeamRule | undefined {
+  return team.find(
+    (rule) =>
+      rule.behaviour === "ask" && ruleMatches(rule, candidate, "team_rule"),
+  );
+}
+
+/**
+ * Escouade (#158) : la règle d'équipe « Agir si c'est déjà autorisé » (`pre_approved`) qui décide
+ * de cette carte, s'il y en a une.
+ *
+ * Elle aussi bat toute autorisation de la personne (`strictestRule` : `pre_approved` passe avant
+ * `allow`) : l'action ne passe que si la personne l'a demandée dans la conversation, et sinon la carte
+ * revient, quoi que la personne ait répondu avant. Mais une règle d'équipe ne porte pas de genre
+ * d'action, et une règle qui autorise n'atteint que le sien (`reachesKind`) : sur la carte d'un envoi,
+ * d'une suppression ou d'un paiement, elle ne décide de rien, et « Toujours ici », enregistré avec ce
+ * genre, y prend effet. Cette carte-là reste ordinaire.
+ *
+ * Ni la spec des validations (`docs/approvals.md`) ni la spec 03 ne disent que ces deux choix
+ * devraient y prendre effet : la carte est fermée, comme celle d'une règle d'équipe qui demande
+ * (décision du pilotage, 5 décembre 2026, PR de #158).
+ */
+export function teamRulePreApproving(
+  candidate: ApprovalCandidate,
+  team: readonly ApprovalTeamRule[],
+  kind: ActionKind | undefined,
+): ApprovalTeamRule | undefined {
+  return team.find(
+    (rule) =>
+      rule.behaviour === "pre_approved" &&
+      ruleMatches(rule, candidate, "team_rule") &&
+      reachesKind(rule, kind),
+  );
+}
+
+/**
+ * Escouade (#169) : la règle personnelle qui bat toute réponse durable de la personne sur cette
+ * carte, s'il y en a une.
+ *
+ * « Toujours ici » enregistre une règle personnelle qui autorise, et « Pour cette conversation » une
+ * autorisation de même rang (`strictestRule`). Une règle personnelle qui demande les bat toujours,
+ * quel que soit le genre de la carte. Une règle « Agir si c'est déjà autorisé » les bat sur une carte
+ * qu'elle atteint (`reachesKind`) ; elle ne vise ni la carte d'une catégorie, ni, sans compte, un
+ * appel qui nomme un compte (`ruleMatches`). Tant que la règle existe, ces deux choix ne prendraient
+ * pas effet : la carte est fermée, et la personne change sa règle dans Paramètres → Validations.
+ * Décision dans `docs/approvals.md`, « Répondre à une carte » (pilotage, 5 décembre 2026).
+ */
+export function personalRuleBeating(
+  candidate: ApprovalCandidate,
+  personal: readonly ApprovalRule[],
+  kind: ActionKind | undefined,
+): ApprovalRule | undefined {
+  return personal.find(
+    (rule) =>
+      (rule.behaviour === "ask" || rule.behaviour === "pre_approved") &&
+      ruleMatches(rule, candidate, "personal_rule") &&
+      reachesKind(rule, kind),
+  );
+}
+
+/**
  * The whole decision, layer by layer.
  *
  * 1. A kind of action OpenBot recognises (`safetyRequirement`): a credential typed on a website is
@@ -945,8 +1018,34 @@ export function closedKind(
  * 3. The reviewer, where it applies.
  * 4. A kind still open with nothing allowing it asks, with every answer offered. Otherwise the
  *    person's own "ask before making changes" default.
+ *
+ * Escouade (#132) : une carte que demande une règle d'équipe est fermée (`closed`), quelle que soit
+ * la couche qui demande (la règle elle-même, la relecture automatique ou la catégorie qu'elle
+ * reconnaît) : la carte n'offre que « Autoriser une fois » et « Refuser », et le serveur refuse les
+ * deux autres réponses (`offersStandingRule`). Voir `teamRuleAsking`.
+ *
+ * Escouade (#158) : de même pour une règle d'équipe « Agir si c'est déjà autorisé », sauf sur la
+ * carte d'un genre d'action qu'elle n'atteint pas. Voir `teamRulePreApproving`.
+ *
+ * Escouade (#169) : de même pour une règle personnelle qui bat ces deux réponses
+ * (`personalRuleBeating`), et pour toute carte quand les règles personnelles sont désactivées : les
+ * couches plus bas écartent alors les règles personnelles et les autorisations de conversation, et
+ * aucune réponse durable de la personne ne compte.
  */
-export async function decideAction(input: {
+export async function decideAction(
+  input: Parameters<typeof decideLayers>[0],
+): Promise<ApprovalPolicyOutcome> {
+  const outcome = await decideLayers(input);
+  if (outcome.behaviour !== "ask" || outcome.closed) return outcome;
+  if (!input.customRulesEnabled) return { ...outcome, closed: true };
+  const beaten =
+    teamRuleAsking(input.candidate, input.team) ??
+    teamRulePreApproving(input.candidate, input.team, outcome.kind) ??
+    personalRuleBeating(input.candidate, input.personal, outcome.kind);
+  return beaten ? { ...outcome, closed: true } : outcome;
+}
+
+async function decideLayers(input: {
   candidate: ApprovalCandidate;
   messages?: readonly Message[];
   /** Qui a lancé le run : un travail transmis par un autre collègue IA compte comme contenu tiers. */

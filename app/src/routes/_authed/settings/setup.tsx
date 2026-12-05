@@ -4,6 +4,7 @@ import { SetupChecklist } from "@/components/setup/setup-checklist";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { mayOpenSetup } from "@/lib/setup/queries";
 
 /**
@@ -32,8 +33,8 @@ function SetupSettingsPage() {
   return (
     <PageShell
       description={t(
-        "Voyez ce qui est prêt et ce qui reste à configurer. Après avoir changé un réglage et redémarré Escouade, revenez vérifier ici.",
-        "See what's ready and what still needs setting up. After you change a setting and restart OpenBot, check again here.",
+        `Voyez ce qui est prêt et ce qui reste à configurer. Après avoir changé un réglage et redémarré ${PRODUCT}, revenez vérifier ici.`,
+        `See what's ready and what still needs setting up. After you change a setting and restart ${PRODUCT}, check again here.`,
       )}
       title={t("Configuration", "Setup")}
     >

@@ -2,12 +2,16 @@
 // Copyright (c) 2026 WeValue Consulting
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import { gristFor } from "./catalogue";
-import { inspectToolArguments } from "./content-governance";
+import {
+  inspectToolArguments,
+  type ToolArgumentInspection,
+} from "./content-governance";
 import { asResult } from "./google-drive-rest";
 import { type GristConfiguration, ofProduct } from "./grist-config";
 import { jsonWithin } from "./lasuite-docs";
 import type { McpCallResult, McpTool } from "./mcp";
 import { PluginRefusedError } from "./plugin-store/model";
+import type { SecretRefusal } from "./transport";
 
 /**
  * Grist (La Suite numérique) par son API REST : le serveur d'outils de l'application, dans le
@@ -243,6 +247,11 @@ class Stop extends Error {
   constructor(
     message: string,
     readonly refusal: boolean,
+    /** Le refus d'un secret : le verdict de l'inspection, consigné en `sensitive_tool_arguments`. */
+    readonly inspection: Extract<
+      ToolArgumentInspection,
+      { safe: false }
+    > | null = null,
   ) {
     super(message);
     this.name = "GristStop";
@@ -649,8 +658,9 @@ export function writePlan(
   // Ce qui partirait chez Grist, jugé comme le magasin juge les arguments d'un outil : une colonne
   // qui porte le nom d'un mot de passe ou d'une clé est refusée ici, comme le serait ce champ dans
   // l'objet `fields` de Grist. « Passation » ou « Tokens_emis » ne sont pas de ces noms.
-  if (!inspectToolArguments({ records: recordsOf(plan) }).safe) {
-    return refuse(GRIST_SECRET_REFUSAL);
+  const inspection = inspectToolArguments({ records: recordsOf(plan) });
+  if (!inspection.safe) {
+    throw new Stop(GRIST_SECRET_REFUSAL, true, inspection);
   }
   return plan;
 }
@@ -742,7 +752,7 @@ export async function refusalBeforeApproval(
   args: Record<string, unknown>,
   environment: Environment = process.env,
   timeoutMs: number = GRIST_TIMEOUT_MS,
-): Promise<string | null> {
+): Promise<string | SecretRefusal | null> {
   if (!isWrite(toolName)) return null;
   try {
     await checkedWrite(
@@ -753,7 +763,12 @@ export async function refusalBeforeApproval(
     );
     return null;
   } catch (error) {
-    if (error instanceof Stop) return error.message;
+    if (error instanceof Stop) {
+      // Un secret : consigné en `sensitive_tool_arguments`, comme sur les autres connecteurs (#144).
+      return error.inspection
+        ? { message: error.message, inspection: error.inspection }
+        : error.message;
+    }
     throw error;
   }
 }

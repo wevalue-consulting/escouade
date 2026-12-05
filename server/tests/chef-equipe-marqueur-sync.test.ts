@@ -395,6 +395,90 @@ describe("le marqueur posé à l'écran et le redémarrage", () => {
   });
 });
 
+/*
+ * Escouade (#151) : deux gardes de l'écriture du marqueur et de la synchronisation, que rien ne
+ * mesurait. L'écriture remplace toute la configuration, calculée en JavaScript : sans le verrou de la
+ * ligne, elle écraserait une synchronisation qui la croise. Et chaque `UPDATE` des collègues sortis
+ * du paquet ne vise que ceux du paquet qui se synchronise : sans ce filtre, il effacerait le marqueur
+ * des collègues d'un autre paquet.
+ */
+describe("les gardes de l'écriture et de la synchronisation", () => {
+  /** Attend qu'une session de ce nom attende un verrou, ou échoue au bout de 5 s. */
+  async function bloquee(applicationName: string) {
+    const fin = Date.now() + 5_000;
+    while (Date.now() < fin) {
+      const sessions = await database.execute(sql`
+        SELECT pid
+        FROM pg_stat_activity
+        WHERE application_name = ${applicationName}
+          AND cardinality(pg_blocking_pids(pid)) > 0
+        LIMIT 1
+      `);
+      if (sessions.length > 0) return;
+      await Bun.sleep(20);
+    }
+    throw new Error(`${applicationName} n'a jamais attendu la ligne.`);
+  }
+
+  test("l'écriture du marqueur attend la ligne qu'une synchronisation réécrit, et ne remet pas l'ancienne configuration", async () => {
+    const { ids, loaded } = packaged();
+    await synchronizeTenantPackage(database, loaded);
+    // L'écriture passe par sa propre connexion, nommée pour qu'on la voie attendre.
+    const applicationName = `marqueur_verrou_${randomUUID().slice(0, 8)}`;
+    const url = new URL(testDatabaseUrl());
+    url.searchParams.set("application_name", applicationName);
+    const nommee = createDatabase(url.toString(), TEST_POOL);
+    try {
+      let ecriture: Promise<unknown> | undefined;
+      await database.transaction(async (transaction) => {
+        // Comme la synchronisation : la configuration du collègue réécrite, sa ligne prise.
+        await transaction
+          .update(agents)
+          .set({
+            configuration: sql`${agents.configuration} || '{"systemPrompt":"Consignes du paquet."}'::jsonb`,
+          })
+          .where(eq(agents.id, ids.a));
+        ecriture = teamLeadMethods(nommee).setTeamLead(ids.a, true);
+        ecriture.catch(() => undefined);
+        await bloquee(applicationName);
+      });
+      await ecriture;
+    } finally {
+      await nommee.$client.close();
+    }
+    // Les consignes de la synchronisation, et le marqueur de l'administrateur : aucun n'a perdu.
+    expect(await configurationOf(ids.a)).toEqual({
+      systemPrompt: "Consignes du paquet.",
+      teamLead: true,
+    });
+  });
+
+  test("la synchronisation d'un paquet ne touche pas au marqueur des collègues d'un autre paquet", async () => {
+    const autre = packaged();
+    await synchronizeTenantPackage(database, autre.loaded);
+    // Dans l'autre paquet : `chef` est chef d'équipe au nom du paquet, `a` au crédit d'un
+    // administrateur, puis déclaré par son paquet.
+    await team.setTeamLead(autre.ids.a, true);
+    await restart(
+      withAgents(autre.loaded, (row) =>
+        row.id === autre.ids.a ? { ...row, teamLead: true } : row,
+      ),
+    );
+    const chef = await configurationOf(autre.ids.chef);
+    const a = await configurationOf(autre.ids.a);
+    expect(chef).toMatchObject({ teamLead: true, teamLeadFromPackage: true });
+    expect(a).toMatchObject({ teamLead: true, teamLeadFromPackage: false });
+
+    // Un paquet qui ne décrit aucun d'eux se synchronise, deux fois.
+    const { loaded } = packaged();
+    await synchronizeTenantPackage(database, loaded);
+    await restart(loaded);
+
+    expect(await configurationOf(autre.ids.chef)).toEqual(chef);
+    expect(await configurationOf(autre.ids.a)).toEqual(a);
+  });
+});
+
 describe("les droits `bot` qui viennent du paquet", () => {
   test("seuls ceux que le paquet déclare, pas ceux d'un administrateur", async () => {
     const { ids, loaded } = packaged();

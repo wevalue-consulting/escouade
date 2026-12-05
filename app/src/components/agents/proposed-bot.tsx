@@ -11,6 +11,7 @@ import {
   wasCreated,
 } from "@/lib/agents/proposal";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 
 /**
  * The coworker a Bot has written, put in front of the person before it exists.
@@ -148,7 +149,7 @@ export function ProposedBotCard({
         clashes
           ? t(
               `Il existe déjà un collègue IA ${clashes.title}, ${ownershipFr(clashes.ownership)}. Deux collègues IA du même nom sont difficiles à distinguer.`,
-              `There's already a ${clashes.title}, and it's ${clashes.ownership === "the deployment's" ? "built into OpenBot" : clashes.ownership}. Two Bots with the same name are hard to tell apart.`,
+              `There's already a ${clashes.title}, and it's ${clashes.ownership === "the deployment's" ? `built into ${PRODUCT}` : clashes.ownership}. Two Bots with the same name are hard to tell apart.`,
             )
           : t(
               "Rien n'est créé tant que vous n'appuyez pas sur « Le créer ».",
@@ -247,7 +248,7 @@ function titleFor(
 /** Whose the clashing Bot is, in French. `ownership` is English because the model reads it too. */
 function ownershipFr(ownership: string): string {
   if (ownership === "yours") return "qui vous appartient";
-  if (ownership === "the deployment's") return "intégré à Escouade";
+  if (ownership === "the deployment's") return `intégré à ${PRODUCT}`;
   if (ownership === "somebody else's")
     return "qui appartient à quelqu'un d'autre";
   return ownership;

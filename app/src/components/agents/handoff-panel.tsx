@@ -1,4 +1,5 @@
 import {
+  IconAlertTriangle,
   IconArrowsExchange,
   IconBolt,
   IconLock,
@@ -33,6 +34,7 @@ import {
   type TeamLead,
 } from "@/lib/agents/queries";
 import { t } from "@/lib/i18n";
+import { agentPluginsQueryOptions } from "@/lib/plugins/queries";
 import { queryClient } from "@/query-client";
 
 /**
@@ -62,8 +64,10 @@ export function HandoffPanel({
 }: {
   agentId: string;
   /**
-   * Le collègue tourne sur le Bot géré du déploiement (`AgentProfile.builtIn` d'un collègue relié à
-   * une adresse) : sa page le dit « Intégré », et la ligne du marqueur ne peut pas le dire distant.
+   * Le collègue tourne à l'adresse que le déploiement donne aux collègues créés dans l'interface
+   * (`MANAGED_AGENT_AG_UI_URL`, `AgentProfile.builtIn` d'un collègue relié à une adresse) : sa page
+   * le dit « Intégré », et la ligne du marqueur ne peut pas le dire distant. Le nom de code de cette
+   * adresse, « Bot géré », n'est pas un mot de l'interface (#151).
    */
   managedBot: boolean;
 }) {
@@ -79,6 +83,15 @@ export function HandoffPanel({
   const hiddenAgents = useQuery(agentListQueryOptions(true));
   const setGrant = useMutation(setHandoffGrantMutationOptions(queryClient));
   const setLead = useMutation(setTeamLeadMutationOptions(queryClient));
+  /*
+   * Escouade (#151, spec 01, §3) : les applications du chef d'équipe, lues dans ce qu'un tour se voit
+   * proposer (`GET /api/plugins/for/:agentId`, comme « Ce qu'il peut utiliser »). Seulement pour un
+   * chef d'équipe : c'est lui que l'écran prévient.
+   */
+  const plugins = useQuery({
+    ...agentPluginsQueryOptions(agentId),
+    enabled: handoff.data?.teamLead?.on === true,
+  });
   const leadTitleId = useId();
   const leadDescriptionId = useId();
 
@@ -87,6 +100,7 @@ export function HandoffPanel({
   const teamLead = handoff.data.teamLead ?? NOT_TEAM_LEAD;
   const fromPackage = new Set(handoff.data.fromPackage ?? []);
   const lead = teamLead.on;
+  const leadHasApps = lead && (plugins.data?.tools.length ?? 0) > 0;
   const error = setGrant.error ?? setLead.error;
 
   // A Bot may not be granted itself, and the server refuses it, so it is not offered here either.
@@ -146,6 +160,8 @@ export function HandoffPanel({
         teamLead={teamLead}
         titleId={leadTitleId}
       />
+
+      {leadHasApps ? <LeadAppsWarning /> : null}
 
       {/* Facts about the deployment rather than rows to act on, so said as sentences. */}
       {enabled ? null : (
@@ -271,6 +287,34 @@ const NOT_TEAM_LEAD: TeamLead = {
 };
 
 /**
+ * Escouade (#151, spec 01, §3) : l'avertissement d'un chef d'équipe qui a des applications.
+ *
+ * Un spécialiste consulté ne fait que lire, mais il a pu lire un contenu piégé, et le chef d'équipe
+ * reprend sa réponse : avec des applications, le chef peut alors écrire sur la foi de ce contenu. Ses
+ * écritures suivent ses propres règles d'action. Un texte visible, sans rôle d'alerte : rien n'a
+ * changé à l'instant, c'est un état de la page.
+ */
+function LeadAppsWarning() {
+  return (
+    <p
+      className="mt-3 flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm"
+      data-slot="lead-apps-warning"
+    >
+      <IconAlertTriangle
+        aria-hidden
+        className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-500"
+      />
+      <span>
+        {t(
+          "Ce chef d'équipe a des applications. Un contenu piégé, lu par un collègue IA de son équipe, peut le pousser à écrire avec elles. Ses écritures suivent ses propres règles d'action : gardez-lui des règles qui demandent une validation.",
+          "This team lead has apps. Booby-trapped content read by a Bot on its team can push it to write with them. Its writes follow its own action rules: keep it on rules that ask for approval.",
+        )}
+      </span>
+    </p>
+  );
+}
+
+/**
  * Escouade (#81) : à la place d'un interrupteur, pour ce que le paquet déclare.
  *
  * Un texte visible, pas un interrupteur désactivé : il n'y a rien à faire ici, et un contrôle
@@ -293,7 +337,8 @@ function FromPackage() {
  * - Marqueur au nom du paquet : « Vient du paquet », sans interrupteur. Au crédit d'un
  *   administrateur, il garde son interrupteur, et la phrase dit que le paquet le déclare aussi.
  * - Collègue distant : pas d'interrupteur ; un administrateur lit pourquoi, les autres ne voient rien.
- *   Celui qui tourne sur le Bot géré est « Intégré » sur sa page : la phrase ne le dit pas distant.
+ *   Celui qui a été créé dans l'interface d'un déploiement à `MANAGED_AGENT_AG_UI_URL` est
+ *   « Intégré » sur sa page : la phrase ne le dit pas distant.
  */
 function TeamLeadRow({
   canGrant,
@@ -316,8 +361,8 @@ function TeamLeadRow({
   const description = !teamLead.markable
     ? managedBot
       ? t(
-          "Ce collègue IA tourne sur le Bot géré du déploiement : il ne peut pas encore être chef d'équipe.",
-          "This Bot runs on the deployment's managed agent, so it can't be a team lead yet.",
+          "Ce collègue IA a été créé dans l'interface, et non par le paquet de déploiement : sur ce déploiement, il ne peut pas encore être chef d'équipe.",
+          "This Bot was created in the app rather than by the deployment package, so on this deployment it can't be a team lead yet.",
         )
       : t(
           "Un collègue IA distant ne peut pas être chef d'équipe : ses consignes et ses outils sont chez lui.",

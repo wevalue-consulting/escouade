@@ -26,6 +26,7 @@ import {
   type PluginsPage,
   pluginKeys,
 } from "@/lib/plugins/queries";
+import { PRODUCT } from "@/lib/product-name";
 import { Route as ActivityRoute } from "@/routes/_authed/settings/_personal/activity";
 import { seedAuditPage } from "./seed-audit-page";
 import { settleReactWork } from "./settle-react-work";
@@ -152,7 +153,7 @@ function draw(edition: "team" | "personal", screen: () => ReactNode) {
 test("Activity says OpenBot started what OpenBot started", async () => {
   const Activity = ActivityRoute.options.component as ComponentType;
   const view = draw("personal", () => <Activity />);
-  expect(await view.findByText("Started by OpenBot")).toBeTruthy();
+  expect(await view.findByText(`Started by ${PRODUCT}`)).toBeTruthy();
   expect(view.container.textContent).not.toContain("deployment");
 });
 
@@ -165,9 +166,9 @@ test("an app's page under Connections says what OpenBot does, not a deployment",
   const view = draw("personal", () => <PluginPage pluginKey="notion" />);
   await view.findByText("Connection");
   const text = view.container.textContent ?? "";
-  expect(text).toContain("OpenBot registers an OAuth client");
-  expect(text).toContain("OpenBot registers itself with the vendor");
-  expect(text).toContain("OpenBot has no public URL");
+  expect(text).toContain(`${PRODUCT} registers an OAuth client`);
+  expect(text).toContain(`${PRODUCT} registers itself with the vendor`);
+  expect(text).toContain(`${PRODUCT} has no public URL`);
   expect(text).not.toContain("deployment");
 });
 

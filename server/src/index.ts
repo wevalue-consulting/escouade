@@ -9,6 +9,7 @@ import {
 } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
+import { createAccueil, departPour } from "./accueil/propositions";
 import { createActivityStore } from "./activity/activity";
 import {
   auditRoutineStore,
@@ -56,9 +57,13 @@ import {
   createRuntimeAgentLoader,
   recordExternalRunRefusal,
 } from "./agents/runtime-agents";
-import { createSubagents, SUBAGENT_HANDED_BACK } from "./agents/subagent";
+import { createSubagents } from "./agents/subagent";
 import { toolLimitRecorder } from "./agents/tool-limit";
-import { installerLecteurDeReprise } from "./agents/chaine";
+import {
+  installerChainesDesRuns,
+  installerLecteurDeReprise,
+} from "./agents/chaine";
+import { createChainesDesRuns } from "./agents/chaine-des-runs";
 import { serverTurnAdmission } from "./agents/turn-admission";
 import {
   createWakeUpRunner,
@@ -106,7 +111,7 @@ import { openbotAddress } from "./browser/address";
 import { botBrowserNetwork } from "./browser/bot-browser";
 import { personBrowserEgressPolicy } from "./browser/egress";
 import {
-  botRecordRefusal,
+  botRecordRefusalHere,
   directBrowserComputers,
   gatewayBrowserComputers,
   personBrowserPlace,
@@ -190,7 +195,7 @@ import {
   channelAgents,
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   recorderConnections,
   users,
 } from "./db/schema";
@@ -385,6 +390,9 @@ const profileStore = createProfileStore(database);
 configureBotLifecycle({ database });
 // Escouade (#83) : où la porte du navigateur lit la chaîne d'une demande qu'une relance reprend.
 installerLecteurDeReprise(lireChaineDeReprise(database));
+// Escouade (#155) : la chaîne de chaque run du navigateur, relue par ses actions d'ordinateur.
+const chainesDesRuns = createChainesDesRuns(database);
+installerChainesDesRuns(chainesDesRuns);
 // Le budget de jetons, lu aux deux portes d'un tour (consommation/budget.ts, #69).
 installerConsommation({ database, regles: config.consommation });
 await initializeDevActorUser(database, config.singleUser);
@@ -602,10 +610,9 @@ const computerProvider = config.computer
     )
   : undefined;
 
-/** Why Record is refused in a Bot's browser here, or undefined where each Bot has a computer of its own, or the one
- * computer is the one person's (the personal edition). */
-const recordRefused =
-  botRecordRefusal(computerProvider, config.edition) ?? undefined;
+/** Why Record is refused in a Bot's browser here: always, since a recording has no destination (#32), and where every
+ * Bot shares one computer, for that reason first (browser/host.ts). */
+const recordRefused = botRecordRefusalHere(computerProvider, config.edition);
 
 if (computerProvider?.warm) {
   void computerProvider.warm();
@@ -690,8 +697,8 @@ const channelSourceForRun = async (run: RunAssertion) => {
   if (!run.threadId) return null;
   const sources = await database
     .select({ channelId: channels.id, botId: channelAgents.agentId })
-    .from(intelligenceChannelMappings)
-    .innerJoin(channels, eq(channels.id, intelligenceChannelMappings.channelId))
+    .from(channelThreads)
+    .innerJoin(channels, eq(channels.id, channelThreads.channelId))
     .innerJoin(
       channelMemberships,
       and(
@@ -702,8 +709,8 @@ const channelSourceForRun = async (run: RunAssertion) => {
     .innerJoin(channelAgents, eq(channelAgents.channelId, channels.id))
     .where(
       and(
-        eq(intelligenceChannelMappings.threadId, run.threadId),
-        eq(intelligenceChannelMappings.userId, run.actorId),
+        eq(channelThreads.threadId, run.threadId),
+        eq(channelThreads.userId, run.actorId),
         isNull(channels.deletedAt),
       ),
     );
@@ -740,7 +747,10 @@ const authoriseQuestion = async (question: PersonQuestion) => {
   )
     throw new ApprovalRefusedError("That Bot is no longer available to you.");
 };
-const storedApprovals = createApprovalStore(database);
+// Escouade (#132) : « Vigilance renforcée » pour qui n'a rien choisi, réglée par le déploiement.
+const storedApprovals = createApprovalStore(database, {
+  askBeforeChangesDefault: config.askBeforeChangesDefault,
+});
 // Before anything reads the model environment: blank base URLs removed, Anthropic given its `/v1`.
 normalizeModelBaseUrls();
 // Escouade : avant le premier appel du modèle, les réponses de `/chat/completions` sous
@@ -902,7 +912,7 @@ const retentionSweeps = startRetentionSweeps(
   config.databaseUrl,
   config.auditRetentionDays,
   pageFrameStore,
-  { proactive: proactiveStore },
+  { proactive: proactiveStore, chainesDesRuns },
 );
 /**
  * Whose computer a Bot runs on: the person it acts for, unless the Bot is isolated and its owner
@@ -1969,12 +1979,13 @@ const agentFetch = createAgentFetch({
   // The refusal is what the run already knows; this is what the deployment knows. Written here
   // rather than in `endpoint.ts` so that file keeps deciding and nothing else, the way the
   // target check it reuses does.
-  onRefusal: ({ address, reason }) => {
+  onRefusal: ({ address, reason, chaine }) => {
     void recordAuditEvent(bootAuditStore, {
       eventType: "agent.dial_refused",
       targetType: "agent_endpoint",
       targetId: address,
-      payload: { address, reason },
+      // Escouade (#155) : dans la chaîne du run refusé, que son corps porte.
+      payload: { address, reason, ...(chaine ? { chaine } : {}) },
     }).catch((error) => {
       // A trail that cannot be written must not take a refusal down with it: the request is
       // already refused by the time this runs, and the alternative to a logged failure here is
@@ -2064,10 +2075,11 @@ const subagents = createSubagents({
       approvalComputerTools(ownerUserId, agentId, initiator),
   },
   buildAgentFor: (input) => buildAgentFor({ ...input, subagent: true }),
-  withdrawApprovals: async (ownerUserId, runId) =>
+  // Le texte de la demande retirée vient du sous-agent : le sien, ou celui d'une consultation (#150).
+  withdrawApprovals: async (ownerUserId, runId, reason) =>
     approvalService.store.policy?.withdrawPending(
       ownerUserId,
-      SUBAGENT_HANDED_BACK,
+      reason,
       (action) => action.runId === runId,
       { resume: false },
     ),
@@ -2091,6 +2103,10 @@ const subagents = createSubagents({
       atteignables: (chefId) => pluginStore.botsReachableFrom(chefId),
       enPause: isBotPaused,
       lignes: lignesDAgents(database),
+      // Escouade (#151) : un collègue créé dans l'interface a un refus à lui, pas celui d'un distant.
+      ...(config.managedAgent?.endpoint
+        ? { adresseDuDeploiement: config.managedAgent.endpoint.toString() }
+        : {}),
     }),
   },
 });
@@ -2870,6 +2886,21 @@ const identityGithubCallback =
       })
     : undefined;
 
+/*
+ * Escouade (#84) : l'accueil de chacun (spec 03 §2 et §3) : les collègues du paquet, le chef d'équipe
+ * d'abord, et les propositions de première tâche retenues pour la personne, lues sans rien écrire
+ * (`accueil/propositions.ts`).
+ */
+const userPreferencesStore = createUserPreferencesStore(database);
+const accueil = createAccueil({
+  paquet: tenantPackage.agents,
+  collegues: (actor) => agentProfileStore.list(actor),
+  chefDEquipe: async (agentId) =>
+    (await pluginStore.teamLeadOf(agentId))?.on === true,
+  serveurs: () => pluginStore.listServers(),
+  connexions: (userId) => pluginStore.ownConnections(userId),
+});
+
 const app = createApp(
   config,
   auth,
@@ -2977,7 +3008,7 @@ const app = createApp(
   process.env.OPENBOT_MODEL_OAUTH_FILE?.trim()
     ? createProviderOAuthProxy(process.env.OPENBOT_MODEL_OAUTH_FILE.trim())
     : undefined,
-  createUserPreferencesStore(database),
+  userPreferencesStore,
   {
     store: createVoiceSessionStore(database, channelStore),
     summarize: createVoiceSummarizer({
@@ -2989,6 +3020,11 @@ const app = createApp(
   {
     productTelemetry,
     approvals: approvalService,
+    // Escouade (#84) : l'accueil, et la conversation de départ tant que la personne n'en a pas.
+    accueil: {
+      service: accueil,
+      depart: departPour(accueil, userPreferencesStore),
+    },
     // Escouade : les routes de l'apprentissage et le menu `/` de ses compétences (#61).
     apprentissage: {
       magasin: apprentissage.magasin,
@@ -3025,8 +3061,8 @@ const app = createApp(
               );
             },
             singleUser: config.singleUser,
-            // Where every Bot shares one computer, Record is refused in all their browsers (browser/host.ts).
-            ...(recordRefused ? { recordRefused } : {}),
+            // Record is refused in every Bot's browser: a recording has no destination (browser/host.ts).
+            recordRefused,
           },
         }
       : {}),

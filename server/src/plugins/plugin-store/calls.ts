@@ -567,11 +567,17 @@ export function callMethods(context: StoreContext) {
        * valide jamais ce qui serait refusé ensuite. Grist : trop d'enregistrements, une colonne de
        * formule, un document hors de l'espace réservé (spec 05, `refusalBeforeApproval` dans
        * `transport.ts`). Avant la règle suivante, dont la phrase générale ne dit pas ces trois-là.
+       *
+       * Un secret que l'inspection ci-dessus ne voyait pas sous la forme du modèle (Grist : une
+       * colonne `password` nommée dans une liste) est consigné comme elle, en
+       * `sensitive_tool_arguments`, avec ses chemins et catégories : un RSSI trouve au registre tous
+       * les refus pour secret sous une seule catégorie (#144).
        */
       const early = await transportFor(
         access.transport,
       ).refusalBeforeApproval?.(toolName, vendorArgs);
       if (early) {
+        const secret = typeof early === "string" ? null : early.inspection;
         await recordAuditEvent(auditStore, {
           eventType: "mcp.call_rejected",
           targetType: "mcp_tool",
@@ -580,10 +586,21 @@ export function callMethods(context: StoreContext) {
           payload: {
             ...decided,
             decision: { ...decided.decision, carriedOut: false },
-            refusal: "before_approval",
+            ...(secret
+              ? {
+                  refusal: "sensitive_tool_arguments",
+                  contentInspection: {
+                    reason: secret.reason,
+                    findings: secret.findings,
+                  },
+                }
+              : { refusal: "before_approval" }),
           },
         });
-        throw new PluginRefusedError(early, null);
+        throw new PluginRefusedError(
+          typeof early === "string" ? early : early.message,
+          null,
+        );
       }
 
       /*

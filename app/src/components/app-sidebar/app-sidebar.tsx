@@ -26,8 +26,13 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
-  useSidebar,
 } from "@/components/ui/sidebar";
+import {
+  waitingIn,
+  waitingKeys,
+  workingInRow,
+} from "@/lib/agents/colleague-state";
+import { approvalInboxOptions } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { untitledLine } from "@/lib/channels/label";
@@ -39,7 +44,7 @@ import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { appConfig } from "@/lib/generated/application-config";
 import { t } from "@/lib/i18n";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
-import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
+import { useNavigationItems } from "@/lib/navigation";
 import { recordingHasDestination } from "@/lib/recorder/destination";
 import { relativeTimeShort } from "@/lib/relative-time";
 import {
@@ -48,7 +53,7 @@ import {
 } from "@/lib/settings/message-list";
 import { BotsNavBadge } from "../bot-profile/attention";
 import { BrowserNavItem } from "../browser/browser-nav-item";
-import { navigationRender } from "../edition/team-features-dialog";
+import { navigationRender } from "../layout/navigation-target";
 import { OpenBotVersion } from "../layout/openbot-version";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
@@ -81,6 +86,9 @@ function UserAvatar() {
  * Cap layout animation because `layout` measures every animated row on each reorder.
  */
 const MAX_ANIMATED_ROWS = 60;
+
+/** Nobody held up by a card: one array for every render, so the rows stay as they were. */
+const NO_WAITING: readonly string[] = [];
 
 /**
  * The roster, narrowed to what the person typed.
@@ -162,10 +170,13 @@ function ChannelRow({
   channel,
   animateOrder,
   emphasis,
+  waiting,
 }: {
   channel: ChannelSummary;
   animateOrder: boolean;
   emphasis: MessageListEmphasis;
+  /** The roster's `waitingKeys`: who a card in the approval inbox is holding up, and where. */
+  waiting: readonly string[];
 }) {
   const shouldReduceMotion = useReducedMotion();
   // Whether this row is unread, as a boolean, for the same reason `Channel` computes `isOpen`
@@ -203,6 +214,11 @@ function ChannelRow({
         unread={unread}
         // A turn running, or work the conversation waits on between turns: a hop, a routine.
         busy={(channel.busy ?? false) || (channel.work?.length ?? 0) > 0}
+        // Escouade (#86) : l'état de son collègue IA, selon la table « état ← signal » (spec 07).
+        // Des valeurs simples, pour que la ligne mémorisée ne se redessine que quand elles changent.
+        busyFlag={channel.busy}
+        waiting={waitingIn(waiting, channel.threadId, channel.agentIds)}
+        working={workingInRow(channel)}
       />
     </motion.div>
   );
@@ -216,6 +232,17 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const channels = useInfiniteQuery(channelListQueryOptions());
   // One socket for the app, opened where the roster is kept live.
   useChannelEvents();
+  /*
+   * Escouade (#86) : les cartes en attente, lues une fois pour toutes les lignes. Sans minuteur à
+   * elle : l'annonce (`ColleagueAnnouncer`, montée à côté dans `_app.tsx`) relit la boîte toutes
+   * les 10 secondes, et chaque observation qui a le sien en ajoute un.
+   */
+  const waiting =
+    useQuery({
+      ...approvalInboxOptions(),
+      refetchInterval: false,
+      select: waitingKeys,
+    }).data ?? NO_WAITING;
   const [search, setSearch] = useState("");
   const scrollRoot = useRef<HTMLDivElement>(null);
   const searching = search.trim().length > 0;
@@ -229,7 +256,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const animateOrder =
     !searching && (channels.data?.length ?? 0) <= MAX_ANIMATED_ROWS;
   const navigation = useNavigationItems();
-  const { setOpenMobile } = useSidebar();
 
   return (
     <Sidebar variant="inset" {...props}>
@@ -350,6 +376,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   key={channel.id}
                   animateOrder={animateOrder}
                   channel={channel}
+                  waiting={waiting}
                 />
               ))}
             </AnimatePresence>
@@ -364,7 +391,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       <SidebarFooter>
         <SidebarMenu className="gap-px">
           {navigation
-            .filter(isNavigationLink)
             .filter((item) => item.section === "primary")
             .map((item) => (
               <SidebarMenuItem key={item.id}>
@@ -420,15 +446,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     <DropdownMenuItem
                       className={userMenuItemClassName}
                       key={item.id}
-                      nativeButton={item.kind === "dialog"}
-                      // A link closes a narrow window's sheet as it is followed; a dialog has to
-                      // close it itself, or the sheet waits behind the dialog.
-                      render={navigationRender(
-                        item,
-                        item.kind === "dialog"
-                          ? { onClick: () => setOpenMobile(false) }
-                          : {},
-                      )}
+                      // A link closes a narrow window's sheet as it is followed.
+                      render={navigationRender(item)}
                     >
                       <item.icon />
                       <BrandName>{item.label}</BrandName>

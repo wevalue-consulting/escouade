@@ -37,6 +37,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { relativeTime } from "@/lib/relative-time";
 import {
   deleteRoutineMutationOptions,
@@ -300,12 +301,12 @@ export function RoutinesList({
           </span>{" "}
           {sweep?.lastSweptAt
             ? t(
-                `Escouade les a vérifiées pour la dernière fois ${relativeTime(sweep.lastSweptAt)}. Aucune ne s'exécutera avant la reprise. Prévenez l'administrateur si cela se reproduit.`,
-                `OpenBot last checked them ${relativeTime(sweep.lastSweptAt)}. None will run until it starts again. Ask an admin if this keeps happening.`,
+                `${PRODUCT} les a vérifiées pour la dernière fois ${relativeTime(sweep.lastSweptAt)}. Aucune ne s'exécutera avant la reprise. Prévenez l'administrateur si cela se reproduit.`,
+                `${PRODUCT} last checked them ${relativeTime(sweep.lastSweptAt)}. None will run until it starts again. Ask an admin if this keeps happening.`,
               )
             : t(
-                "Escouade n'exécute pas encore les tâches programmées : aucune de celles-ci ne s'exécutera. Demandez à l'administrateur de le mettre en place.",
-                "OpenBot hasn't started running routines yet, so none of these will run. Ask an admin to set this up.",
+                `${PRODUCT} n'exécute pas encore les tâches programmées : aucune de celles-ci ne s'exécutera. Demandez à l'administrateur de le mettre en place.`,
+                `${PRODUCT} hasn't started running routines yet, so none of these will run. Ask an admin to set this up.`,
               )}
         </p>
       ) : null}

@@ -12,6 +12,7 @@ import { cleanup, render } from "@testing-library/react";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { identityKeys } from "@/lib/identity/queries";
 import { pluginKeys } from "@/lib/plugins/queries";
+import { PRODUCT } from "@/lib/product-name";
 import { Route } from "@/routes/_authed/_app/connections.index";
 import { settleReactWork } from "./settle-react-work";
 
@@ -91,8 +92,7 @@ const PERSONAL: Record<string, string> = {
     "Connecting apps isn't set up yet, so nothing was recorded. Set it up in Settings under Setup.",
   "not-permitted":
     "You can't connect that app's account anymore, so nothing was recorded. The app's setup changed while the authorization was open. Start again from the app's page.",
-  "not-recorded":
-    "Couldn't record that authorization, so nothing was saved. Start again from the app's page, or check OpenBot's logs if it keeps happening.",
+  "not-recorded": `Couldn't record that authorization, so nothing was saved. Start again from the app's page, or check ${PRODUCT}'s logs if it keeps happening.`,
 };
 
 const TEAM: Record<string, string> = {

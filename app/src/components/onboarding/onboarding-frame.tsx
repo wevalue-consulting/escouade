@@ -48,6 +48,7 @@ export function OnboardingFrame({
   onBack,
   onPick,
   primary,
+  skip,
   notice,
   intro,
   demo,
@@ -73,6 +74,11 @@ export function OnboardingFrame({
     /** Submits this form instead of calling `onClick`. */
     form?: string;
   };
+  /**
+   * Escouade (#84, spec 03) : « Passer », sur chaque étape. Rien n'est bloquant : passer une étape
+   * va à la suivante sans faire ce qu'elle propose, et rien n'est écrit pour elle.
+   */
+  skip?: { label: string; onClick: () => void; disabled?: boolean };
   /** Said just above the buttons, such as a save that failed. */
   notice?: ReactNode;
   /** The heading, its sentence, and anything that belongs with them. */
@@ -181,6 +187,23 @@ export function OnboardingFrame({
               >
                 <IconChevronLeft className="size-4" />
                 {t("Retour", "Back")}
+              </button>
+            ) : null}
+            {skip ? (
+              // Entre Retour et le bouton principal sur un ordinateur ; au-dessus du bouton principal
+              // sur un téléphone. L'ordre du clavier est celui de l'écran.
+              <button
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "lg" }),
+                  shape,
+                  "motion-reduce:transition-none",
+                )}
+                data-onboarding-skip=""
+                disabled={skip.disabled}
+                onClick={skip.onClick}
+                type="button"
+              >
+                {skip.label}
               </button>
             ) : null}
             <button

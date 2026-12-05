@@ -1,17 +1,16 @@
 // The recording controller: Record, the tabs a recording follows, the 50-action notice, Stop, Start over and the
-// drains that keep sending after it. A recording goes to Intelligence only: Record takes a new trajectory id, the
-// offscreen document asks OpenBot for a capture pass (the trajectory joins the person's own Learning space) and streams
-// every event to Intelligence, and
-// Stop queues the outcome and lets the outbox drain. OpenBot hears nothing of the recording itself, only what the
-// Recorder is doing (its phase, the recording's title and how many actions so far, activity.ts), for the Browser
-// button's red dot. The phase lives in a
-// reducer (`reduceRecorder`), persisted to storage.session after every transition so a restarted service worker finds
-// it; what must survive a browser restart lives in storage.local (`activeRecording`, `drains`) and in the document's
-// IndexedDB outbox.
+// drains that keep sending after it. A recording went to Intelligence only: Record took a new trajectory id, the
+// offscreen document asked OpenBot for a capture pass (the trajectory joined the person's own Learning space) and
+// streamed every event to Intelligence, and Stop queued the outcome and let the outbox drain. Escouade (#32): Learning
+// and Intelligence are retired, so a recording has no destination and Record is refused before anything is captured
+// (shared/destination.ts); a recording kept in this browser from before stays here until the person discards it.
+// OpenBot hears nothing of the recording itself, only what the Recorder is doing (its phase, the recording's title and
+// how many actions so far, activity.ts), for the Browser button's red dot. The phase lives in a reducer
+// (`reduceRecorder`), persisted to storage.session after every transition so a restarted service worker finds it; what
+// must survive a browser restart lives in storage.local (`activeRecording`, `drains`) and in the document's IndexedDB
+// outbox.
 import {
-  type LearningSpaceState,
   RECORDER_AUTHORITY_UNAVAILABLE,
-  type RecorderLearningResponse,
   type RecorderMe,
   recorderPaths,
   TRAJECTORY_GATE_REFUSALS,
@@ -38,6 +37,10 @@ import type {
   StreamSession,
 } from "../protocol/messages";
 import { IDLE_STATE, parseOffscreenSignedOut } from "../protocol/messages";
+import {
+  NO_RECORDING_DESTINATION,
+  recordingHasDestination,
+} from "../shared/destination";
 import { hasHostPermission } from "../shared/host-access";
 import {
   KEPT_FOR_PERSON_DAYS,
@@ -126,6 +129,9 @@ export type RecordingDeps = {
   /** The held steps' own timers (steps.ts) and the writes that keep them (`heldSteps`): the browser's timers unless a
    * test passes its own. */
   stepTimers?: Timers;
+  /** Whether a recording has somewhere to go (shared/destination.ts): never in production, so Record is refused. Only a
+   * test says yes, to exercise the recording code that stays. */
+  recordingHasDestination(): boolean;
 };
 
 /** Called by the router after Task 8's handler answered: `connected` after a successful `page.connect.decide` (web or Desktop),
@@ -314,7 +320,6 @@ type RecorderEvent =
   | {
       type: "record";
       title: string;
-      learning?: LearningSpaceState;
     }
   | {
       type: "started";
@@ -367,7 +372,6 @@ export function reduceRecorder(
         lastStopped: state.lastStopped,
         phase: "starting",
         title: event.title,
-        learning: event.learning,
       });
     case "started":
       return {
@@ -459,8 +463,6 @@ export function reduceRecorder(
         ...IDLE_STATE,
         ...kept,
         lastStopped: event.lastStopped,
-        // The Learning space belongs to the recording that went to Intelligence; with none, there is none to show.
-        learning: event.lastStopped ? state.learning : undefined,
         error: event.error,
       });
     case "restart": {
@@ -481,7 +483,6 @@ export function reduceRecorder(
       return defined({
         ...state,
         lastStopped: undefined,
-        learning: undefined,
         error: event.error,
       });
     case "error":
@@ -546,6 +547,7 @@ const defaultDeps: RecordingDeps = {
     set: (fn, ms) => setTimeout(fn, ms),
     clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   },
+  recordingHasDestination,
 };
 
 /** The live recording: whom it belongs to and the token its passes are asked for with. */
@@ -609,9 +611,6 @@ export function installRecording(
    * most): a save whose body held one carries what they entered, though it reads [redacted] (network/index.ts). Kept as
    * `digests` are. */
   const typedSecrets = new Map<number, string[]>();
-  /** The person's own Learning space as OpenBot last described it: a recording starts with it, for its popup line. Kept
-   * in storage.session too (`learning`), so a service worker that started after the popup asked still has it. */
-  let learningSpace: LearningSpaceState | undefined;
   /** The live recording's narration when its launcher passes it in (`external`): the language its phrases are in, and
    * the last phrase as said, so the next one is masked knowing what came before it, as the document's recogniser does. */
   let external: { language: string; before: string } | null = null;
@@ -798,14 +797,6 @@ export function installRecording(
       digests.add(digest);
     for (const [tabId, typed] of (await readSession("typedSecrets")) ?? [])
       typedSecrets.set(tabId, typed);
-    // The popup asks when it opens, and Chrome may stop this worker before the person presses Record: the next one takes
-    // up what OpenBot said, while the connection that asked is still the one connected.
-    const space = await readSession("learning");
-    if (
-      space &&
-      space.connectionId === (await currentConnection())?.connectionId
-    )
-      learningSpace = space.value;
     if (state.phase === "idle") return;
     const record = await readLocal("activeRecording");
     if (record)
@@ -1590,11 +1581,14 @@ export function installRecording(
   async function record(
     message: Extract<PageToBackground, { type: "page.record" }>,
   ): Promise<PageResponse> {
+    // Escouade (#32): before anything is captured, connected or changed. Every Record comes through here: the popup's,
+    // OpenBot's page's and a Bot's browser's (launcher.ts, openbot-page.ts).
+    if (!deps.recordingHasDestination())
+      return { ok: false, error: NO_RECORDING_DESTINATION };
     if (state.phase !== "idle") return { ok: false, error: SENTENCES.busy };
     dispatch({
       type: "record",
       title: message.title,
-      learning: learningSpace,
     });
     let finish = () => {};
     const attempt: NonNullable<typeof starting> = {
@@ -2671,37 +2665,6 @@ export function installRecording(
     };
   }
 
-  /** The person's own Learning space, which every recording they make joins: whether Learning will see it. */
-  async function readLearningSpace(): Promise<PageResponse> {
-    const connection = await currentConnection();
-    if (!connection) return { ok: false, error: SENTENCES.noConnection };
-    try {
-      const answer = await openbotJson<RecorderLearningResponse>(
-        connection,
-        recorderPaths.learning,
-      );
-      learningSpace = answer.learning;
-      await writeSession("learning", {
-        value: answer.learning,
-        connectionId: connection.connectionId,
-      }).catch(report("keeping the Learning space"));
-      return { ok: true, learning: answer.learning };
-    } catch (error) {
-      const reason = signedOutReason(error);
-      if (reason)
-        await handleSignedOut(
-          reason,
-          connection.token,
-          connection.user.id,
-          connection.openbotUrl,
-        );
-      return {
-        ok: false,
-        error: sentenceFor(error, "OpenBot did not answer. Try again."),
-      };
-    }
-  }
-
   function flood(count: number): PageResponse {
     if (state.phase !== "recording" || !live)
       return { ok: false, error: SENTENCES.notRecording };
@@ -3152,8 +3115,6 @@ export function installRecording(
       switch (message.type) {
         case "page.state":
           return pageState();
-        case "page.learning":
-          return readLearningSpace();
         case "page.record":
           return record(message);
         case "page.stop":

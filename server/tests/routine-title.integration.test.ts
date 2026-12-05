@@ -14,7 +14,7 @@ import {
   agents,
   channelAgents,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   responsibilities,
   routines,
   users,
@@ -53,19 +53,19 @@ const activity = createActivityStore(database);
 const goalStore = createResponsibilityStore(database, {
   resolveTarget: async (ownerUserId, agentId, channelId) => {
     const [row] = await database
-      .select({ threadId: intelligenceChannelMappings.threadId })
-      .from(intelligenceChannelMappings)
+      .select({ threadId: channelThreads.threadId })
+      .from(channelThreads)
       .innerJoin(
         channelAgents,
         and(
-          eq(channelAgents.channelId, intelligenceChannelMappings.channelId),
+          eq(channelAgents.channelId, channelThreads.channelId),
           eq(channelAgents.agentId, agentId),
         ),
       )
       .where(
         and(
-          eq(intelligenceChannelMappings.userId, ownerUserId),
-          eq(intelligenceChannelMappings.channelId, channelId),
+          eq(channelThreads.userId, ownerUserId),
+          eq(channelThreads.channelId, channelId),
         ),
       );
     return row ? { threadId: row.threadId } : null;
@@ -88,8 +88,8 @@ afterEach(async () => {
   }
   for (const channelId of createdChannelIds.splice(0)) {
     await database
-      .delete(intelligenceChannelMappings)
-      .where(eq(intelligenceChannelMappings.channelId, channelId));
+      .delete(channelThreads)
+      .where(eq(channelThreads.channelId, channelId));
     await database.delete(channels).where(eq(channels.id, channelId));
   }
   for (const agentId of createdAgentIds.splice(0)) {

@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
+import { PRODUCT, queProduit } from "@/lib/product-name";
 
 export type CapabilityKey =
   | "useBots"
@@ -318,8 +319,8 @@ export function myCapabilitiesQueryOptions() {
       (
         await client("/api/admin/enterprise/me", {
           fallback: t(
-            "Impossible de charger ce qu'Escouade autorise.",
-            "Couldn't load what OpenBot allows.",
+            `Impossible de charger ce ${queProduit()} autorise.`,
+            `Couldn't load what ${PRODUCT} allows.`,
           ),
         })
       ).json(),

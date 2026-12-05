@@ -2,11 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   type ExchangeResponse,
-  LEARNING_SPACE_STATES,
   RECORDER_ACTIVITY_STALE_MS,
   RECORDER_SIGNED_OUT,
   type RecorderConnectionsResponse,
-  type RecordingsPage,
 } from "@openbot/shared/recorder-api";
 import { RECORDER_EXTENSION_ID } from "@openbot/shared/recorder-extension";
 import { eq, inArray } from "drizzle-orm";
@@ -15,10 +13,7 @@ import type { AuditEventInput } from "../src/audit";
 import { loadConfig } from "../src/config";
 import { createDatabase } from "../src/db/client";
 import { users } from "../src/db/schema/core";
-import {
-  recorderConnections,
-  recorderTrajectoryBindings,
-} from "../src/db/schema/recorder";
+import { recorderConnections } from "../src/db/schema/recorder";
 import { createRecorderExtension } from "../src/recorder/wiring";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { SESSION_LIFETIME_MS, testEnvironment } from "./support/environment";
@@ -442,7 +437,7 @@ describe("using the bearer", () => {
     );
   });
 
-  test("me, the person's (absent) Learning space and the connections list", async () => {
+  test("me and the connections list", async () => {
     const h = build();
     const made = await connect(h, "1".repeat(32));
     const me = await call(h, "/api/recorder/me", {
@@ -454,21 +449,6 @@ describe("using the bearer", () => {
       connectionId: made.connection.id,
     });
 
-    const learning = await call(h, "/api/recorder/learning", {
-      headers: bearer(made.token),
-    });
-    expect(learning.status).toBe(200);
-    const answer = (await learning.json()) as {
-      learning: { state: string; containerId: string | null };
-    };
-    expect(LEARNING_SPACE_STATES as readonly string[]).toContain(
-      answer.learning.state,
-    );
-    // Learning est retiré d'Escouade : aucun espace, la réponse que l'extension lit comme « Learning coupé ».
-    expect(answer.learning).toEqual({
-      state: "unassigned",
-      containerId: null,
-    });
     // There is no Bot list any more: a recording is the person's, not a Bot's.
     expect(
       (await call(h, "/api/recorder/bots", { headers: bearer(made.token) }))
@@ -609,66 +589,40 @@ describe("using the bearer", () => {
   });
 });
 
-describe("recordings", () => {
+describe("ce qui ne servait qu'à Learning", () => {
   /*
-   * Escouade : les résumés des enregistrements venaient de CopilotKit Intelligence, retiré. La liste
-   * d'une personne qui a des enregistrements répond donc « indisponible », sans rien appeler (le
-   * câblage ne prend plus de fetch), et ne montre aucune ligne. Ce que chacun voit de ses seuls
-   * enregistrements, 50 par page, est éprouvé sur le magasin lui-même
-   * (recorder-trajectory-bindings.integration.test.ts).
+   * Escouade (#32) : l'espace Learning d'une personne (`/api/recorder/learning`) et la liste de ses
+   * enregistrements (`/api/recorder/recordings`, lue dans `recorder_trajectory_bindings`) sont
+   * retirés avec Learning. Chacune est demandée avec ce que sa route exigeait (le jeton du Recorder,
+   * la session de la personne) : un 404 vient alors de l'absence de la route, pas d'un refus du garde,
+   * qui répondrait 401.
    */
-  test("a person's recordings are unavailable, and a bad page is refused", async () => {
-    const mine = Array.from({ length: 51 }, () => randomUUID());
-    const base = Date.parse("2026-01-01T00:00:00.000Z");
-    await database.insert(recorderTrajectoryBindings).values(
-      mine.map((trajectoryId, index) => ({
-        trajectoryId,
-        userId: owner,
-        createdAt: new Date(base + index * 1_000),
-      })),
-    );
+  test("l'espace Learning n'est plus servi, même au jeton du Recorder", async () => {
     const h = build();
-
-    const anonymous = await call(h, "/api/recorder/recordings");
-    expect(anonymous.status).toBe(401);
-
-    const first = await call(h, "/api/recorder/recordings", {
-      headers: COOKIE,
+    const made = await connect(h, "7".repeat(32));
+    // Le même jeton passe le garde : la connexion est vivante.
+    expect(
+      (await call(h, "/api/recorder/me", { headers: bearer(made.token) }))
+        .status,
+    ).toBe(200);
+    const answer = await call(h, "/api/recorder/learning", {
+      headers: bearer(made.token),
     });
-    expect(first.status).toBe(200);
-    expect((await first.json()) as RecordingsPage).toEqual({
-      recordings: [],
-      nextCursor: null,
-      unavailable: "unavailable",
-    });
+    expect(answer.status).toBe(404);
+  });
 
-    // Une page suivante garde son curseur, pour que « Show more » puisse la redemander.
-    const later = Buffer.from(
-      `${new Date(base + 10_000).toISOString()}|${mine[10]}`,
-    ).toString("base64url");
-    const second = await call(
-      h,
-      `/api/recorder/recordings?cursor=${encodeURIComponent(later)}`,
-      { headers: COOKIE },
-    );
-    expect(second.status).toBe(200);
-    expect((await second.json()) as RecordingsPage).toEqual({
-      recordings: [],
-      nextCursor: later,
-      unavailable: "unavailable",
-    });
-
-    const bad = await call(h, "/api/recorder/recordings?cursor=nonsense", {
-      headers: COOKIE,
-    });
-    expect(bad.status).toBe(400);
-
-    const farYear = Buffer.from(
-      `+010000-01-01T00:00:00.000Z|${randomUUID()}`,
-    ).toString("base64url");
-    const far = await call(h, `/api/recorder/recordings?cursor=${farYear}`, {
-      headers: COOKIE,
-    });
-    expect(far.status).toBe(400);
+  test("la liste des enregistrements n'est plus servie, même à la personne connectée", async () => {
+    const h = build();
+    // La même session passe le garde de la personne.
+    expect(
+      (await call(h, "/api/recorder/connections", { headers: COOKIE })).status,
+    ).toBe(200);
+    for (const path of [
+      "/api/recorder/recordings",
+      `/api/recorder/recordings?cursor=${encodeURIComponent("abc")}`,
+    ]) {
+      const answer = await call(h, path, { headers: COOKIE });
+      expect([path, answer.status]).toEqual([path, 404]);
+    }
   });
 });

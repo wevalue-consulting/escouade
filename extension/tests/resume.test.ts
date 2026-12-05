@@ -220,6 +220,8 @@ function doubles(): Partial<RecordingDeps> {
     hasHostPermission: async () => true,
     now: () => now,
     timers: fakeTimers,
+    // Escouade (#32): a recording has no destination in production; these tests give it one, to test what remains.
+    recordingHasDestination: () => true,
   };
 }
 

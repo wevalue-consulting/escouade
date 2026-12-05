@@ -149,8 +149,23 @@ Décidé par Félix le 03/12 (#9), en trois lots :
   sert encore de lien entre un canal et sa conversation et devra être renommée plutôt que supprimée.
   Restent aussi les noms hérités de l'interface du client (`IntelligenceLike`,
   `routineIntelligence`), et le code de l'application de bureau (voir l'élagage ci-dessus).
-- **C (#32)** : le Recorder sans Learning, et la migration qui retire les tables d'Intelligence
-  (avec des `DROP`, montrée à Félix avant la fusion).
+- **C (#32)** : le Recorder sans Learning, et les migrations qui retirent les tables d'Intelligence.
+  - `0092_channel_threads` renomme `intelligence_channel_mappings` en `channel_threads`, avec ses
+    clés et son index, sans toucher à ses lignes.
+  - `0093_retrait_intelligence` supprime les tables `learning_*` (six) et
+    `recorder_trajectory_bindings`, et les colonnes `intelligence_memory_id` et `intelligence_digest`
+    de `personal_memories` avec leur index. Elle contient des `DROP` : montrée à Félix avant la
+    fusion, déployée après une sauvegarde.
+  - Côté serveur, partent la liaison enregistrement-personne (`recorder/trajectory-bindings.ts`), la
+    liste des enregistrements (`recorder/recordings.ts`, `/api/recorder/recordings`), l'espace Learning
+    (`/api/recorder/learning`) et `ownOriginOnThisMachine`. Enregistrer dans le navigateur d'un
+    collègue IA est refusé avant toute connexion du Recorder.
+  - Dans l'extension, Record refuse avec une phrase, et plus rien ne demande de passe de capture
+    (`trajectory/<id>/connect`) : un enregistrement déjà gardé dans le navigateur y reste, sans
+    destination, et peut être effacé. Le transport vers la passerelle (`streamer.ts`,
+    `phoenix-session.ts`) reste dans le code, sans destination en production
+    (`extension/src/shared/destination.ts`) : le retirer, ou lui en donner une, est la suite de #32
+    (#139).
 
 ## Inventaire du couplage à Intelligence (serveur v1.0.3)
 

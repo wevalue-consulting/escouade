@@ -11,12 +11,11 @@ import { Button } from "@/components/ui/button";
 import { openBrowserMutationOptions } from "@/lib/browser/mutations";
 import { browserStateQueryOptions } from "@/lib/browser/queries";
 import { t } from "@/lib/i18n";
-import { recorderKeys } from "@/lib/recorder/queries";
+import { PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 import { TEACH_A_BOT } from "./browser-nav-item";
 import { OpeningBrowser, ScreenBrowser } from "./browser-screen";
 import { TeachSteps } from "./teach-steps";
-import { recordingOnItsWay, YourRecordings } from "./your-recordings";
 
 const TITLE = TEACH_A_BOT;
 const DESCRIPTION = t(
@@ -45,24 +44,6 @@ function TeachHeading() {
  */
 export function BrowserPage() {
   const state = useQuery(browserStateQueryOptions({ poll: true }));
-  // A recording that stops, here or in the browser, is a new row or a final state in the list beneath.
-  const phase = state.data?.recorder?.phase;
-  const before = useRef(phase);
-  useEffect(() => {
-    const was = before.current;
-    before.current = phase;
-    if ((was === "recording" || was === "stopping") && phase === "idle")
-      queryClient.invalidateQueries({ queryKey: recorderKeys.recordings() });
-  }, [phase]);
-  // A stopped recording still on its way, or kept in the browser to be sent again, lands later: a new row then.
-  const waiting = recordingOnItsWay(state.data?.recorder?.lastStopped);
-  const wasWaiting = useRef(waiting);
-  useEffect(() => {
-    const was = wasWaiting.current;
-    wasWaiting.current = waiting;
-    if (was && !waiting)
-      queryClient.invalidateQueries({ queryKey: recorderKeys.recordings() });
-  }, [waiting]);
   // Nothing while the browser's state is first read, which is quick: until it is, the page can't know whether its
   // browser opens in the page or as a window on the desktop, so any frame drawn now could be for nothing.
   if (state.isPending) return null;
@@ -77,7 +58,6 @@ export function BrowserPage() {
             "Couldn't load your browser. Reload the page.",
           )}
         </p>
-        <YourRecordings />
       </PageShell>
     );
   }
@@ -88,11 +68,10 @@ export function BrowserPage() {
         <PageEmpty>
           {state.data.note ??
             t(
-              "Escouade n'est pas configuré pour ouvrir un navigateur pour vous. Adressez-vous à l'administrateur.",
-              "OpenBot isn't set up to run a browser for you. Ask an admin.",
+              `${PRODUCT} n'est pas configuré pour ouvrir un navigateur pour vous. Adressez-vous à l'administrateur.`,
+              `${PRODUCT} isn't set up to run a browser for you. Ask an admin.`,
             )}
         </PageEmpty>
-        <YourRecordings />
       </PageShell>
     );
   }
@@ -105,7 +84,7 @@ export function BrowserPage() {
  */
 function OpenedBrowser({ state }: { state: BrowserApiState }) {
   const native = state.shows === "native";
-  // The Recorder's "See it on Teach a Bot" link (`?recordings`) is to the list, so it opens no browser on arrival.
+  // The Recorder's "See it on Teach a Bot" link (`?recordings`) opens no browser on arrival.
   const recordingsOnly = "recordings" in useSearch({ strict: false });
   const open = useMutation(openBrowserMutationOptions(queryClient));
   // Its own mutation, so bringing the browser forward never blanks the page while it is asked.
@@ -133,14 +112,9 @@ function OpenedBrowser({ state }: { state: BrowserApiState }) {
           heading={<TeachHeading />}
           onRetry={open.error ? () => open.mutate() : undefined}
           problem={said}
-        >
-          <YourRecordings
-            variant="pane"
-            waiting={recordingOnItsWay(state.recorder?.lastStopped)}
-          />
-        </OpeningBrowser>
+        />
       );
-    // The Recorder's link to the list opens no browser on arrival: the list, and Open browser to open one.
+    // The Recorder's link opens no browser on arrival: Open browser opens one.
     return (
       <PageShell title={TITLE} description={DESCRIPTION}>
         {recordingsOnly && !said ? (
@@ -162,16 +136,13 @@ function OpenedBrowser({ state }: { state: BrowserApiState }) {
             ) : null}
           </div>
         ) : null}
-        <YourRecordings
-          waiting={recordingOnItsWay(state.recorder?.lastStopped)}
-        />
       </PageShell>
     );
   }
   // The person's own everyday browser has no screen here: it is a window on their desktop.
   if ("window" in opened && opened.window === "screen") {
     // ScreenBrowser is deliberately not a PageShell (the browser takes the pane). The page's title goes above the
-    // browser and the list under it, in the one column the browser sets the width of.
+    // browser, in the one column the browser sets the width of.
     return (
       <ScreenBrowser
         computerId={opened.computerId}
@@ -179,12 +150,7 @@ function OpenedBrowser({ state }: { state: BrowserApiState }) {
         state={state}
         reopen={() => reopen.mutate()}
         reopening={reopen.isPending}
-      >
-        <YourRecordings
-          variant="pane"
-          waiting={recordingOnItsWay(state.recorder?.lastStopped)}
-        />
-      </ScreenBrowser>
+      />
     );
   }
   // Only an older server says nothing of where its browser shows, and it may answer with a window after all.
@@ -201,9 +167,6 @@ function NativeBrowser({ state }: { state: BrowserApiState }) {
   return (
     <PageShell title={TITLE}>
       <TeachSteps state={state} />
-      <YourRecordings
-        waiting={recordingOnItsWay(state.recorder?.lastStopped)}
-      />
     </PageShell>
   );
 }

@@ -18,6 +18,11 @@ export type AgentProfile = {
   pinned: boolean;
   /** An administrator assigned this Team Bot to this person; it stays in their sidebar. */
   assignedToMe?: boolean;
+  /**
+   * Escouade (#86) : chef d'équipe (#81), lu par `teamLeadOf` dans le type et la configuration de sa
+   * ligne. Les écrans posent la pastille du béret sur son avatar. Absent se lit « pas chef d'équipe ».
+   */
+  isTeamLead?: boolean;
   deletedAt: Date | null;
   /** Where this coworker runs. Null for the Bot in the box. */
   endpoint: string | null;

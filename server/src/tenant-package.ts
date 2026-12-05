@@ -9,6 +9,7 @@ import {
   OPENBOT_HARNESS_NAME,
 } from "@openbot/shared/harnesses";
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
+import { DEFAULT_PRODUCT_NAME } from "@openbot/shared/product-name";
 import {
   and,
   desc,
@@ -20,6 +21,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { parse } from "yaml";
+import { propositionsRelues } from "./accueil/propositions";
 import { HANDOFF_GRANT } from "./agents/handoff";
 import { DEPLOYMENT_ROUTES } from "./computer/deployment-routes";
 import type { Database } from "./db/client";
@@ -29,6 +31,7 @@ import {
   channelAgents,
   channels as channelTable,
   deploymentPackages,
+  enterpriseSettings,
   pluginGrants,
   skills as skillTable,
   skillTools,
@@ -224,7 +227,62 @@ type TenantAgent = {
    * n'agit qu'avec ses propres droits. Il peut donc se semer, contrairement à un droit d'application.
    */
   canAsk?: string[];
+  /**
+   * Escouade (#84, spec 03 §3) : les propositions de première tâche de ce collègue
+   * (`starter_suggestions`), trois au plus. Une proposition qui demande un outil hors des lectures
+   * relues est écartée au chargement (`propositionsRelues` de `accueil/propositions.ts`) ; le serveur
+   * démarre quand même. Gardées en mémoire, jamais écrites en base.
+   */
+  starterSuggestions?: StarterSuggestion[];
 };
+
+/** Une proposition de première tâche, telle que le paquet l'écrit (spec 03 §3). */
+export type StarterSuggestion = {
+  /** Le texte du bouton, 60 caractères au plus. */
+  title: string;
+  /** Ce qui part au collègue, comme un message de la personne. */
+  message: string;
+  /** Les outils que la tâche demande, chacun `serveur/outil` ; vide pour une tâche sans application. */
+  tools: string[];
+};
+
+/** Le plus de propositions qu'un collègue porte, et la longueur d'un titre (spec 03 §3). */
+export const STARTER_SUGGESTIONS_MAX = 3;
+export const STARTER_SUGGESTION_TITLE_MAX = 60;
+
+function starterSuggestionsOf(
+  value: unknown,
+  name: string,
+): StarterSuggestion[] {
+  const list = asList(value, name);
+  if (list.length > STARTER_SUGGESTIONS_MAX)
+    throw new Error(
+      `${name} holds ${list.length} suggestions; at most ${STARTER_SUGGESTIONS_MAX} are allowed`,
+    );
+  return list.map((item, at) => {
+    const where = `${name}[${at}]`;
+    const entry = asRecord(item, where);
+    const title = requiredString(entry.title, `${where}.title`).trim();
+    if (title.length > STARTER_SUGGESTION_TITLE_MAX)
+      throw new Error(
+        `${where}.title must be ${STARTER_SUGGESTION_TITLE_MAX} characters or fewer`,
+      );
+    const message = requiredString(entry.message, `${where}.message`).trim();
+    if (entry.tools === undefined)
+      throw new Error(
+        `${where}.tools must list the tools the task needs, or be [] for a task without an app`,
+      );
+    const tools = stringArray(entry.tools, `${where}.tools`).map((tool) =>
+      tool.trim(),
+    );
+    for (const tool of tools)
+      if (!/^[^/\s]+\/[^/\s]+$/.test(tool))
+        throw new Error(
+          `${where}.tools names "${tool}", which is not of the form server/tool`,
+        );
+    return { title, message, tools };
+  });
+}
 
 type TenantChannel = {
   id: string;
@@ -465,6 +523,14 @@ function parseAgents(
       agent.can_ask === undefined || agent.can_ask === null
         ? undefined
         : stringArray(agent.can_ask, `agent "${id}" can_ask`);
+    const starterSuggestions =
+      agent.starter_suggestions === undefined ||
+      agent.starter_suggestions === null
+        ? undefined
+        : starterSuggestionsOf(
+            agent.starter_suggestions,
+            `agent "${id}" starter_suggestions`,
+          );
     if (type === "remote_ag_ui" || type === "remote_mastra") {
       const endpoint =
         typeof agent.endpoint === "string" ? agent.endpoint.trim() : "";
@@ -520,6 +586,7 @@ function parseAgents(
             : stringArray(agent.skills, "agent.skills"),
         ...(agent.team_lead === true ? { teamLead: true } : {}),
         ...(canAsk ? { canAsk } : {}),
+        ...(starterSuggestions ? { starterSuggestions } : {}),
       },
     ];
   });
@@ -608,6 +675,13 @@ export function validateTenantPackage(files: PackageFiles): TenantPackage {
     omittedAgentIds,
     omittedCanAsk,
   );
+  // Escouade (#84) : une proposition hors des lectures relues est écartée, et le journal le dit.
+  for (const agent of agents)
+    if (agent.starterSuggestions)
+      agent.starterSuggestions = propositionsRelues(
+        agent.id,
+        agent.starterSuggestions,
+      );
   const agentIds = new Set(agents.map((agent) => agent.id));
   /*
    * An id left blank in one place and declared properly in another is declared, not omitted.
@@ -979,27 +1053,62 @@ function attributionFollowing(title: string, harness: Harness | undefined) {
 }
 
 /**
- * Escouade (#115) : les sous-titres que le logiciel écrivait lui-même sous le nom d'un collègue IA qui
- * tourne ici, du temps où le produit s'appelait encore OpenBot, avec ce qu'ils deviennent sous le nom
- * du paquet. La fiche « Nouveau collègue IA » écrivait « Powered by OpenBot » quand le sous-titre
- * restait vide, et la graine du paquet personnel « Everyday life. Powered by OpenBot. ».
+ * Escouade (#121) : la ligne d'`enterprise_settings` où ce déploiement note chaque nom de produit
+ * sous lequel il a démarré (`{ value: ["Brigade", "Escouade"] }`), pour reconnaître au démarrage
+ * suivant un sous-titre écrit sous un nom que le paquet a quitté depuis. Une ligne de cette table
+ * plutôt qu'une colonne : pas de migration. Les réglages du déploiement ne lisent que leurs propres
+ * clés (`SETTING_KEYS`, `server/src/admin/settings-store.ts`) et ignorent celle-ci.
+ */
+export const PRODUCT_NAMES_SETTING = "product_names";
+
+/** Les noms notés dans la ligne ci-dessus ; rien de lisible compte pour aucun. */
+export function productNamesIn(value: unknown): string[] {
+  const names = (value as { value?: unknown } | null | undefined)?.value;
+  return Array.isArray(names)
+    ? names.filter(
+        (name): name is string => typeof name === "string" && name !== "",
+      )
+    : [];
+}
+
+/**
+ * Escouade (#115, #121) : les sous-titres que le logiciel a écrits lui-même sous le nom d'un collègue
+ * IA qui tourne ici, sous un nom que le produit a porté, avec ce qu'ils deviennent sous le nom du
+ * paquet. La fiche « Nouveau collègue IA » écrit, quand le sous-titre reste vide, « Fonctionne avec
+ * <produit> » en français et « Powered by <produit> » en anglais ; la graine du paquet personnel
+ * « Everyday life. Powered by <produit>. ».
+ *
+ * Les noms que le produit a portés : OpenBot, l'amont ; Escouade, le nom par défaut, que le
+ * déploiement ne notait pas encore avant #121 ; et ceux que ce déploiement a notés
+ * (`PRODUCT_NAMES_SETTING`). Un nom porté avant #121 et autre que ces deux-là n'a pas été noté :
+ * ses sous-titres restent tels quels.
  *
  * Ces sous-titres sont gardés en base et le modèle les lit dans son identité : « You are X, a Bot in
- * Escouade. Powered by OpenBot. » se contredit. Seules ces valeurs exactes changent, et seul le nom
+ * Brigade. Powered by Escouade. » se contredit. Seules ces valeurs exactes changent, et seul le nom
  * change : un sous-titre que la personne a réécrit, d'un seul mot, est le sien et reste tel quel.
- * Rien à faire quand le paquet s'appelle encore OpenBot.
+ *
+ * Chaque forme garde sa langue. La fiche a écrit le sous-titre dans la langue de l'interface de la
+ * personne, que le serveur ne connaît pas : « Powered by Escouade » peut venir d'une personne qui lit
+ * l'interface en anglais. L'interface affiche ces deux formes dans sa langue (`shownSubtitle`,
+ * `app/src/lib/agents/subtitle.ts`).
  */
 export function subtitlesNamingFormerProduct(
   productName: string,
+  recordedNames: readonly string[] = [],
 ): Array<[former: string, current: string]> {
-  if (productName === OPENBOT_HARNESS_NAME) return [];
-  return [
-    [`Powered by ${OPENBOT_HARNESS_NAME}`, `Powered by ${productName}`],
-    [
-      `Everyday life. Powered by ${OPENBOT_HARNESS_NAME}.`,
-      `Everyday life. Powered by ${productName}.`,
+  const formerNames = [
+    ...new Set([OPENBOT_HARNESS_NAME, DEFAULT_PRODUCT_NAME, ...recordedNames]),
+  ].filter((name) => name !== productName);
+  return formerNames.flatMap(
+    (name): Array<[string, string]> => [
+      [`Powered by ${name}`, `Powered by ${productName}`],
+      [`Fonctionne avec ${name}`, `Fonctionne avec ${productName}`],
+      [
+        `Everyday life. Powered by ${name}.`,
+        `Everyday life. Powered by ${productName}.`,
+      ],
     ],
-  ];
+  );
 }
 
 /**
@@ -1583,18 +1692,27 @@ export async function synchronizeTenantPackage(
     }
 
     /*
-     * Escouade (#115) : un collègue IA qui tourne ici et dont le sous-titre est encore celui que le
-     * logiciel a écrit sous l'ancien nom (`subtitlesNamingFormerProduct`) prend le nom du paquet.
-     * Comme pour le collègue IA choisi à l'installation plus haut, seule la valeur exacte change.
-     * Pas de migration : le nom vient du paquet, qu'une migration SQL ne connaît pas.
+     * Escouade (#115, #121) : un collègue IA qui tourne ici et dont le sous-titre est encore celui que
+     * le logiciel a écrit sous un nom que le produit a quitté (`subtitlesNamingFormerProduct`) prend
+     * le nom du paquet. Comme pour le collègue IA choisi à l'installation plus haut, seule la valeur
+     * exacte change. Pas de migration : le nom vient du paquet, qu'une migration SQL ne connaît pas.
      *
      * Un collègue IA que le paquet déclare garde le sous-titre que le paquet lui donne, juste au-dessus.
      * Un collègue IA qui tourne ailleurs n'a jamais reçu ce sous-titre du logiciel : la fiche
      * écrivait le nom de son framework.
+     *
+     * Le nom du paquet est ensuite noté (`PRODUCT_NAMES_SETTING`), dans la même transaction : un
+     * démarrage qui échoue ne note rien, et le suivant reprend la réécriture.
      */
+    const [recorded] = await transaction
+      .select({ value: enterpriseSettings.value })
+      .from(enterpriseSettings)
+      .where(eq(enterpriseSettings.key, PRODUCT_NAMES_SETTING));
+    const recordedNames = productNamesIn(recorded?.value);
     const declaredAgentIds = agents.map(({ id }) => id);
     for (const [former, current] of subtitlesNamingFormerProduct(
       tenantPackage.productName,
+      recordedNames,
     )) {
       await transaction
         .update(agentProfiles)
@@ -1618,6 +1736,18 @@ export async function synchronizeTenantPackage(
             ),
           ),
         );
+    }
+    if (!recordedNames.includes(tenantPackage.productName)) {
+      const value = {
+        value: [...recordedNames, tenantPackage.productName].sort(),
+      };
+      await transaction
+        .insert(enterpriseSettings)
+        .values({ key: PRODUCT_NAMES_SETTING, value })
+        .onConflictDoUpdate({
+          target: enterpriseSettings.key,
+          set: { value, updatedAt: new Date() },
+        });
     }
 
     for (const channel of channels) {

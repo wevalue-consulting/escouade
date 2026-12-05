@@ -1,4 +1,11 @@
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -22,6 +29,7 @@ import {
   channelMemberships,
   channels,
   deploymentPackages,
+  enterpriseSettings,
   pluginGrants,
   skills as skillsTable,
   skillTools,
@@ -34,6 +42,8 @@ import {
   expandEnvironment,
   type LoadedTenantPackage,
   loadTenantPackage,
+  PRODUCT_NAMES_SETTING,
+  productNamesIn,
   subtitlesNamingFormerProduct,
   synchronizeTenantPackage,
   validateTenantPackage,
@@ -3037,11 +3047,30 @@ describe("upgrading a deployment set up under a package's former id", () => {
 });
 
 /*
- * Escouade (#115) : « Powered by OpenBot », écrit par le logiciel sous le nom d'un collègue IA qui
- * tourne ici, prend le nom du paquet au démarrage. Le modèle lit ce sous-titre dans son identité.
- * Seule la valeur exacte change : un sous-titre réécrit par la personne reste le sien.
+ * Escouade (#115, #121) : un sous-titre écrit par le logiciel sous le nom d'un collègue IA qui tourne
+ * ici, sous un nom que le produit a quitté (« Powered by OpenBot », « Fonctionne avec Escouade »),
+ * prend le nom du paquet au démarrage. Le modèle lit ce sous-titre dans son identité. Seule la valeur
+ * exacte change : un sous-titre réécrit par la personne reste le sien.
  */
-describe("le sous-titre écrit sous l'ancien nom du produit", () => {
+describe("le sous-titre écrit sous un ancien nom du produit", () => {
+  async function forgetProductNames() {
+    await database
+      .delete(enterpriseSettings)
+      .where(eq(enterpriseSettings.key, PRODUCT_NAMES_SETTING));
+  }
+
+  // La ligne est commune au déploiement : chaque cas part sans nom noté, et n'en laisse aucun.
+  beforeEach(forgetProductNames);
+  afterEach(forgetProductNames);
+
+  async function recordedProductNames() {
+    const [row] = await database
+      .select({ value: enterpriseSettings.value })
+      .from(enterpriseSettings)
+      .where(eq(enterpriseSettings.key, PRODUCT_NAMES_SETTING));
+    return productNamesIn(row?.value);
+  }
+
   async function bot(
     type: "built_in" | "remote_ag_ui",
     title: string,
@@ -3086,6 +3115,9 @@ describe("le sous-titre écrit sous l'ancien nom du produit", () => {
       "Everyday life. Powered by OpenBot.",
       person,
     );
+    // Écrits par la fiche « Nouveau collègue IA » sous le nom par défaut, en français et en anglais.
+    const french = await bot("built_in", "Fonctionne avec Escouade", person);
+    const english = await bot("built_in", "Powered by Escouade", person);
     const rewritten = await bot(
       "built_in",
       "Powered by OpenBot, relu par Camille",
@@ -3104,6 +3136,9 @@ describe("le sous-titre écrit sous l'ancien nom du produit", () => {
     expect(await titleOf(written)).toBe("Powered by Brigade");
     expect(await titleOf(personal)).toBe("Powered by Brigade");
     expect(await titleOf(starter)).toBe("Everyday life. Powered by Brigade.");
+    // Chaque forme garde sa langue : la fiche l'a écrite dans celle de la personne.
+    expect(await titleOf(french)).toBe("Fonctionne avec Brigade");
+    expect(await titleOf(english)).toBe("Powered by Brigade");
     // La personne a écrit autour : ses mots restent, et le nom avec eux.
     expect(await titleOf(rewritten)).toBe(
       "Powered by OpenBot, relu par Camille",
@@ -3112,6 +3147,7 @@ describe("le sous-titre écrit sous l'ancien nom du produit", () => {
     expect(await titleOf(elsewhere)).toBe("Powered by OpenBot");
     // Un collègue IA du paquet garde le sous-titre que le paquet lui donne.
     expect(await titleOf(declared.id)).toBe("Powered by OpenBot");
+    expect(await recordedProductNames()).toEqual(["Brigade"]);
 
     // Au démarrage suivant, rien ne bouge plus.
     await synchronizeTenantPackage(database, {
@@ -3120,21 +3156,95 @@ describe("le sous-titre écrit sous l'ancien nom du produit", () => {
       productName: "Brigade",
     });
     expect(await titleOf(written)).toBe("Powered by Brigade");
+    expect(await titleOf(french)).toBe("Fonctionne avec Brigade");
+    expect(await recordedProductNames()).toEqual(["Brigade"]);
   });
 
   /*
-   * Quand le paquet s'appelle encore OpenBot, il n'y a rien à réécrire. En base, la réécriture
-   * changerait « Powered by OpenBot » en lui-même, ce qu'aucun test ne verrait : c'est donc la liste
-   * des sous-titres à réécrire qui est vérifiée.
+   * La limite relevée par la revue de #115 : la réécriture ne connaissait que l'ancien nom OpenBot, et
+   * un paquet renommé une seconde fois laissait sous le nom quitté les sous-titres déjà réécrits.
    */
-  test("ne réécrit rien quand le paquet s'appelle encore OpenBot", () => {
-    expect(subtitlesNamingFormerProduct("OpenBot")).toEqual([]);
-    expect(subtitlesNamingFormerProduct("Brigade")).toEqual([
-      ["Powered by OpenBot", "Powered by Brigade"],
+  test("suit un paquet renommé une seconde fois, grâce au nom noté au démarrage précédent", async () => {
+    const person = await createUser();
+    const declared = packageAgent();
+    createdAgentIds.push(declared.id);
+    const first = await synchronizeTenantPackage(database, {
+      ...loadedPackage(declared),
+      productName: "Brigade",
+    });
+    createdPackageIds.push(first.id);
+    // Écrits sous Brigade : par la réécriture ci-dessus, ou par la fiche, dans les deux langues.
+    const french = await bot("built_in", "Fonctionne avec Brigade", person);
+    const english = await bot("built_in", "Powered by Brigade", null);
+    const starter = await bot(
+      "built_in",
+      "Everyday life. Powered by Brigade.",
+      person,
+    );
+    const own = await bot(
+      "built_in",
+      "Fonctionne avec Brigade et Camille",
+      person,
+    );
+
+    await synchronizeTenantPackage(database, {
+      ...loadedPackage(declared),
+      tenantId: first.tenantId,
+      productName: "Patrouille",
+    });
+
+    expect(await titleOf(french)).toBe("Fonctionne avec Patrouille");
+    expect(await titleOf(english)).toBe("Powered by Patrouille");
+    expect(await titleOf(starter)).toBe(
+      "Everyday life. Powered by Patrouille.",
+    );
+    expect(await titleOf(own)).toBe("Fonctionne avec Brigade et Camille");
+    expect(await recordedProductNames()).toEqual(["Brigade", "Patrouille"]);
+  });
+
+  /*
+   * Ce qui est réécrit, nom par nom. En base, une paire qui changerait un sous-titre en lui-même ne
+   * se verrait pas : c'est donc la liste qui est vérifiée. Le nom du paquet n'y est jamais un ancien
+   * nom, même noté, et un nom noté deux fois ne compte qu'une.
+   */
+  test("réécrit les noms que le produit a portés, jamais le sien", () => {
+    expect(subtitlesNamingFormerProduct("Escouade")).toEqual([
+      ["Powered by OpenBot", "Powered by Escouade"],
+      ["Fonctionne avec OpenBot", "Fonctionne avec Escouade"],
       [
         "Everyday life. Powered by OpenBot.",
+        "Everyday life. Powered by Escouade.",
+      ],
+    ]);
+    const formers = (productName: string, recorded: string[]) =>
+      subtitlesNamingFormerProduct(productName, recorded).map(
+        ([former]) => former,
+      );
+    expect(formers("OpenBot", [])).toEqual([
+      "Powered by Escouade",
+      "Fonctionne avec Escouade",
+      "Everyday life. Powered by Escouade.",
+    ]);
+    expect(formers("Patrouille", ["Brigade", "Patrouille", "Brigade"])).toEqual(
+      [
+        "Powered by OpenBot",
+        "Fonctionne avec OpenBot",
+        "Everyday life. Powered by OpenBot.",
+        "Powered by Escouade",
+        "Fonctionne avec Escouade",
+        "Everyday life. Powered by Escouade.",
+        "Powered by Brigade",
+        "Fonctionne avec Brigade",
         "Everyday life. Powered by Brigade.",
       ],
+    );
+  });
+
+  test("ne lit dans la ligne notée que des noms", () => {
+    expect(productNamesIn(undefined)).toEqual([]);
+    expect(productNamesIn({ value: "Brigade" })).toEqual([]);
+    expect(productNamesIn({ value: ["Brigade", 3, "", null] })).toEqual([
+      "Brigade",
     ]);
   });
 });

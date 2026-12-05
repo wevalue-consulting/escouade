@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Browser, Page } from "playwright-core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { compile } from "tailwindcss";
-import { useNameStep } from "../src/components/onboarding/name-step";
+import { NameOrb, useNameStep } from "../src/components/onboarding/name-step";
 import { OnboardingWizard } from "../src/components/onboarding/onboarding-wizard";
 
 /**
@@ -26,19 +26,22 @@ import { OnboardingWizard } from "../src/components/onboarding/onboarding-wizard
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 
 function NameStepOnScreen({ finished }: { finished: boolean }) {
-  const name = useNameStep({ finish: async () => {}, finished });
+  const name = useNameStep({ onSaved: async () => {} });
   return (
     <OnboardingWizard
       initialStepId="name"
       steps={[
         { id: "welcome", title: "Welcome to OpenBot", intro: () => null },
-        name,
+        // Escouade (#84) : l'orbe passe à « done » une fois le nom enregistré ; dessinée ici directement.
+        finished
+          ? { ...name, demo: () => <NameOrb finished size={128} /> }
+          : name,
       ]}
     />
   );
 }
 
-/** The name step while somebody types (the orb listening), and as it ends (the orb done). */
+/** The name step while somebody types (the orb listening), and once the name is saved (the orb done). */
 const markup = (finished: boolean) =>
   renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>

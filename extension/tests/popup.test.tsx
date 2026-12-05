@@ -7,13 +7,13 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { LearningSpaceState } from "@openbot/shared/recorder-api";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PASS_HINTS } from "../src/offscreen/grant";
 import { voiceSentence } from "../src/offscreen/voice";
 import { desktopSentence } from "../src/pages/popup/desktop-sentence";
 import { Popup } from "../src/pages/popup/popup";
+import { NO_RECORDING_DESTINATION } from "../src/shared/destination";
 import { stripCaptureStatus } from "../src/pages/ui/capture-rows";
 import { DISCLOSURE_SHORT } from "../src/pages/ui/disclosure";
 import {
@@ -48,20 +48,6 @@ afterEach(() => {
   fake.uninstall();
 });
 
-/** As /api/recorder/learning answers: the person's own space, named except when there is none (unassigned, missing). */
-const learning = (state: LearningSpaceState["state"]): LearningSpaceState => ({
-  state,
-  containerId: state === "unassigned" || state === "missing" ? null : "c1",
-});
-const UNASSIGNED_SENTENCE =
-  "Learning will not see this recording: Automatic Learning is off in this OpenBot. It still goes to OpenBot's backend.";
-const MISSING_SENTENCE =
-  "Learning will not see this recording: your Learning space could not be made. Ask an admin to check Admin, Automatic Learning. It still goes to OpenBot's backend.";
-const UNREACHED_SENTENCE =
-  "Learning may not see this recording: OpenBot could not reach your Learning space just now. It still goes to OpenBot's backend.";
-const INTO_YOUR_SPACE =
-  "It goes into your Learning space, and every Bot you use learns from it.";
-
 function stateResponse(
   over: Omit<Partial<PageStateResponse>, "state"> & {
     state?: Partial<RecorderState>;
@@ -92,8 +78,6 @@ function stateResponse(
 function setup(
   response: PageStateResponse,
   options: {
-    /** The person's own Learning space as OpenBot answers it. */
-    learning?: LearningSpaceState;
     desktop?: boolean;
     answers?: Partial<Record<PageToBackground["type"], PageResponse>>;
     pageLanguage?: string | null;
@@ -113,8 +97,6 @@ function setup(
     if (fixed) return fixed;
     // Chrome copies every message as JSON, so each answer is a new object, as the polling popup sees it.
     if (message.type === "page.state") return structuredClone(response);
-    if (message.type === "page.learning")
-      return { ok: true, learning: options.learning ?? learning("assigned") };
     if (message.type === "page.desktop.available")
       return { ok: true, available: options.desktop ?? false };
     return { ok: true };
@@ -402,10 +384,28 @@ test("the popup has no Bot picker: only the title and Record, and Record needs j
       (getByRole("button", { name: "Record" }) as HTMLButtonElement).disabled,
     ).toBe(false),
   );
-  // It asks for the person's Learning space, never for a list of Bots.
+  // It never asks for a list of Bots.
   const asked = sent.map((message) => message.type as string);
-  expect(asked).toContain("page.learning");
   expect(asked).not.toContain("page.bots");
+});
+
+test("a Record the Recorder refuses shows its sentence: in Escouade a recording has no destination", async () => {
+  const { findByLabelText, findByRole, getByRole } = setup(stateResponse(), {
+    answers: { "page.record": { ok: false, error: NO_RECORDING_DESTINATION } },
+  });
+  await userEvent.type(
+    await findByLabelText("What are you about to do?"),
+    "Refund an order",
+  );
+  await waitFor(() =>
+    expect(
+      (getByRole("button", { name: "Record" }) as HTMLButtonElement).disabled,
+    ).toBe(false),
+  );
+  fireEvent.click(getByRole("button", { name: "Record" }));
+  expect((await findByRole("alert")).textContent).toBe(
+    NO_RECORDING_DESTINATION,
+  );
 });
 
 test("Record sends page.record with the title, tab and the page's language, and no Bot", async () => {
@@ -542,61 +542,6 @@ test("Record without the microphone records, and the Voice row says it is not al
   } finally {
     restore();
   }
-});
-
-const SENTENCES: [LearningSpaceState, string | null][] = [
-  [learning("assigned"), null],
-  [learning("unassigned"), UNASSIGNED_SENTENCE],
-  [learning("missing"), MISSING_SENTENCE],
-  // OpenBot could not check the space (Learning delivery off, or Intelligence not answering), but the capture pass still
-  // joins the person's container, so the recording lands in it: no warning.
-  [learning("learning-off"), null],
-  [learning("unverified"), null],
-  // OpenBot could not reach the space at all (or was still making it), so the pass names none.
-  [{ state: "unverified", containerId: null }, UNREACHED_SENTENCE],
-];
-for (const [space, sentence] of SENTENCES) {
-  test(`a Learning space ${space.state}${space.containerId ? "" : " with no container"} ${sentence ? "says so" : "says nothing"} under the title`, async () => {
-    const { findByLabelText, container } = setup(stateResponse(), {
-      learning: space,
-    });
-    await findByLabelText("What are you about to do?");
-    if (sentence) {
-      await waitFor(() => expect(container.textContent).toContain(sentence));
-    } else {
-      expect(container.textContent).not.toContain("Learning will not");
-      expect(container.textContent).not.toContain("Learning may not");
-    }
-  });
-}
-
-test("after Stop with Intelligence's Learning delivery off, the popup says the recording goes into your Learning space and warns nothing", async () => {
-  // The check of the space failed (its skills endpoint answers 404), but the capture pass joined the person's container.
-  const off = learning("learning-off");
-  const { findByText, container } = setup(
-    stateResponse({
-      state: { lastStopped: { recordingId: "r1" }, learning: off },
-    }),
-    { learning: off },
-  );
-  await findByText("Sent to OpenBot's backend");
-  await findByText(INTO_YOUR_SPACE);
-  expect(container.textContent).not.toContain("Recorded for");
-  expect(container.textContent).not.toContain("Learning may not");
-  expect(container.textContent).not.toContain("Learning will not");
-});
-
-test("after Stop the Learning sentence shows once, in the sent row, not again under the title", async () => {
-  const off = learning("missing");
-  const { findByText, container } = setup(
-    stateResponse({
-      state: { lastStopped: { recordingId: "r1" }, learning: off },
-    }),
-    { learning: off },
-  );
-  await findByText("Sent to OpenBot's backend");
-  await findByText(MISSING_SENTENCE);
-  expect(container.textContent?.split(MISSING_SENTENCE).length).toBe(2);
 });
 
 test("the popup asks for nothing about the screen, and offers the setup page when the microphone is not allowed", async () => {
@@ -1070,16 +1015,6 @@ test("held and parked capture say so, with the reason and the kept-events line",
   ).toBeTruthy();
 });
 
-test("a recording outside a Learning space says Not into a Learning space with the sentence", async () => {
-  const { findByText, getByText } = setup(
-    recording({ learning: { state: "missing", containerId: "c9" } }),
-  );
-  await findByText("Not into a Learning space");
-  expect(
-    getByText(/your Learning space could not be made\. Ask an admin/),
-  ).toBeTruthy();
-});
-
 const BUSY_REASON =
   "OpenBot's backend is busy or unreachable. Retrying; nothing is lost.";
 const HELD_LINE =
@@ -1087,10 +1022,9 @@ const HELD_LINE =
 const PARKED_LINE =
   "Your events are kept in this browser. The Recorder tries again when the browser next starts.";
 
-test("outside a Learning space the Learning capture row still says its status and reason", async () => {
+test("the Learning capture row says its status and reason, and a reason that says Retrying stands alone", async () => {
   const { findByText, getByText, queryByText } = setup(
     recording({
-      learning: { state: "unassigned", containerId: null },
       capture: {
         ...CAPTURE,
         intelligence: "retrying",
@@ -1102,8 +1036,6 @@ test("outside a Learning space the Learning capture row still says its status an
   await findByText(BUSY_REASON);
   expect(queryByText(/^Retrying\./)).toBeNull();
   expect(getByText("Learning capture")).toBeTruthy();
-  expect(getByText("Not into a Learning space")).toBeTruthy();
-  expect(getByText(/Automatic Learning is off in this OpenBot/)).toBeTruthy();
 });
 
 test("a retrying status whose reason does not say so keeps the status word", async () => {
@@ -1129,10 +1061,9 @@ test("while a recording is starting, the capture rows wait until it is live", as
   expect(queryByText("Off")).toBeNull();
 });
 
-test("a held recording outside a Learning space keeps the pause, its reason and the kept line beside Not into a Learning space", async () => {
+test("a held recording keeps the pause, its reason and the kept line", async () => {
   const { findByText, getByText } = setup(
     recording({
-      learning: { state: "unassigned", containerId: null },
       capture: {
         ...CAPTURE,
         intelligence: "held",
@@ -1145,14 +1076,11 @@ test("a held recording outside a Learning space keeps the pause, its reason and 
     getByText("OpenBot could not tell its backend who you are."),
   ).toBeTruthy();
   expect(getByText(HELD_LINE)).toBeTruthy();
-  expect(getByText("Not into a Learning space")).toBeTruthy();
-  expect(getByText(/Automatic Learning is off in this OpenBot/)).toBeTruthy();
 });
 
-test("a parked recording outside a Learning space says Not into a Learning space too", async () => {
+test("a parked recording says Learning capture is off, its reason and the kept line", async () => {
   const { findByText, getByText } = setup(
     recording({
-      learning: { state: "missing", containerId: "c9" },
       capture: {
         ...CAPTURE,
         intelligence: "parked",
@@ -1165,7 +1093,6 @@ test("a parked recording outside a Learning space says Not into a Learning space
     getByText("OpenBot says this recording belongs to another person."),
   ).toBeTruthy();
   expect(getByText(PARKED_LINE)).toBeTruthy();
-  expect(getByText("Not into a Learning space")).toBeTruthy();
 });
 
 test("a reason that goes on in lower case after its status reads as a sentence of its own", async () => {
@@ -1193,20 +1120,6 @@ test("every pass sentence loses its status phrase and starts with a capital", ()
   ).toBe("This browser was disconnected from OpenBot.");
 });
 
-test("while streaming, a space OpenBot could not check warns nothing, since the pass joined the person's container", async () => {
-  for (const state of ["learning-off", "unverified"] as const) {
-    const view = setup(recording({ learning: { state, containerId: "c1" } }));
-    await view.findByText("Streaming to OpenBot's backend");
-    expect(view.container.textContent).not.toContain("Learning may not");
-    expect(view.queryByText("Not into a Learning space")).toBeNull();
-    view.unmount();
-  }
-  const unread = setup(
-    recording({ learning: { state: "unverified", containerId: null } }),
-  );
-  await unread.findByText(/could not reach your Learning space just now/);
-});
-
 test("refused and dropped events are counted in the Learning capture row", async () => {
   const { findByText, getByText } = setup(
     recording({
@@ -1224,14 +1137,14 @@ const STOPPED = { lastStopped: { recordingId: "r1" } };
 const SENDING =
   "The rest of the recording is on its way. You can keep browsing.";
 
-test("after stop with nothing still sending, the popup says the recording went to OpenBot's backend and into your Learning space", async () => {
-  const { findByText, getByText, queryByText } = setup(
+test("after stop with nothing still sending, the popup says the recording went to OpenBot's backend", async () => {
+  const { findByText, queryByText } = setup(
     stateResponse({
-      state: { ...STOPPED, learning: learning("assigned"), draining: 0 },
+      state: { ...STOPPED, draining: 0 },
     }),
   );
   await findByText("Sent to OpenBot's backend");
-  expect(getByText(INTO_YOUR_SPACE)).toBeTruthy();
+  expect(queryByText(/Learning space/)).toBeNull();
   expect(queryByText(/Recorded for/)).toBeNull();
   expect(queryByText(SENDING)).toBeNull();
   // Nothing about OpenBot keeping it or drafting from it.
@@ -1241,7 +1154,7 @@ test("after stop with nothing still sending, the popup says the recording went t
 test("after sending, the popup links to Teach a Bot", async () => {
   const { findByText, queryByRole } = setup(
     stateResponse({
-      state: { ...STOPPED, learning: learning("assigned"), draining: 1 },
+      state: { ...STOPPED, draining: 1 },
     }),
   );
   await findByText("Sending to OpenBot's backend");
@@ -1249,7 +1162,7 @@ test("after sending, the popup links to Teach a Bot", async () => {
   cleanup();
   const sent = setup(
     stateResponse({
-      state: { ...STOPPED, learning: learning("assigned"), draining: 0 },
+      state: { ...STOPPED, draining: 0 },
     }),
   );
   const link = await sent.findByRole("link", { name: "See it on Teach a Bot" });
@@ -1263,7 +1176,7 @@ test("after sending, the popup links to Teach a Bot", async () => {
 test("the Teach a Bot link keeps a path prefix on the OpenBot address", async () => {
   const sent = setup(
     stateResponse({
-      state: { ...STOPPED, learning: learning("assigned"), draining: 0 },
+      state: { ...STOPPED, draining: 0 },
       connection: {
         openbotUrl: "https://example.test/openbot",
         user: { name: "Ada Lovelace", email: "ada@example.test" },
@@ -1277,20 +1190,6 @@ test("the Teach a Bot link keeps a path prefix on the OpenBot address", async ()
   );
 });
 
-test("after stop with Automatic Learning off, the popup says Learning will not see the recording, and that it still went to OpenBot's backend", async () => {
-  const { findByText, getByText } = setup(
-    stateResponse({
-      state: {
-        lastStopped: { recordingId: "r1" },
-        learning: learning("unassigned"),
-        draining: 0,
-      },
-    }),
-  );
-  await findByText("Sent to OpenBot's backend");
-  expect(getByText(UNASSIGNED_SENTENCE)).toBeTruthy();
-});
-
 // What the controller sends after Stop: "finished" puts capture back to IDLE_STATE's, and offscreen.status is ignored
 // while idle, so only `draining` and `kept` (from the drains) say what is still sending.
 const AFTER_STOP_CAPTURE = IDLE_STATE.capture;
@@ -1302,13 +1201,11 @@ test("after stop with nothing kept, what is still sending says it is sending to 
         ...STOPPED,
         capture: AFTER_STOP_CAPTURE,
         draining: 1,
-        learning: { state: "unassigned", containerId: null },
       },
     }),
   );
   await findByText("Sending to OpenBot's backend");
   expect(getByText(SENDING)).toBeTruthy();
-  expect(getByText(/Automatic Learning is off in this OpenBot/)).toBeTruthy();
   expect(queryByText("Sent to OpenBot's backend")).toBeNull();
   expect(queryByText("Off")).toBeNull();
   expect(queryByText(/Learning capture is (off|paused)/)).toBeNull();
@@ -1327,7 +1224,6 @@ test("after stop, a parked recording still to send says Learning capture is off,
           reason: PASS_HINTS.INTELLIGENCE_RUNTIME_REQUIRED,
           parked: true,
         },
-        learning: { state: "unassigned", containerId: null },
       },
     }),
   );
@@ -1336,7 +1232,6 @@ test("after stop, a parked recording still to send says Learning capture is off,
     getByText("This OpenBot is not connected to its backend."),
   ).toBeTruthy();
   expect(getByText(PARKED_LINE)).toBeTruthy();
-  expect(getByText(/Automatic Learning is off in this OpenBot/)).toBeTruthy();
   expect(queryByText("Off")).toBeNull();
   // Every drain is kept: nothing is streaming right now.
   expect(queryByText(SENDING)).toBeNull();

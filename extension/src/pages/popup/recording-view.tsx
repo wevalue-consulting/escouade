@@ -1,4 +1,3 @@
-import { joinedLearningContainer } from "@openbot/shared/recorder-api";
 import {
   IconCircleCheck,
   IconCloudUpload,
@@ -34,7 +33,6 @@ import {
   type VoiceActions,
   VoiceRow,
 } from "../ui/capture-rows";
-import { learningSentence } from "./record-form";
 
 function plural(count: number, one: string, many: string) {
   return `${count} ${count === 1 ? one : many}`;
@@ -154,7 +152,7 @@ export function RecordingView({
       </div>
       {state.phase === "starting" ? null : (
         <div className="mt-6">
-          <CaptureRows capture={state.capture} learning={state.learning} />
+          <CaptureRows capture={state.capture} />
         </div>
       )}
       {/* Kept in view at the bottom of the popup: Chrome caps a popup at 600px, and with the 50-action notice open the
@@ -194,19 +192,6 @@ function keptSentence(kept: NonNullable<RecorderState["kept"]>): string {
     : `${counts} ${verb} kept in this browser: ${stripCaptureStatus(kept.reason)}`;
 }
 
-/** Where the stopped recording went in Intelligence: the person's own Learning space, or why Learning will not see it. */
-function destinationLines(state: RecorderState): string[] {
-  const { lastStopped, learning } = state;
-  if (!lastStopped || lastStopped.discarded) return [];
-  // Into the person's space whenever the capture pass joined it, checked or not.
-  const space = !learning
-    ? null
-    : joinedLearningContainer(learning) !== null
-      ? "It goes into your Learning space, and every Bot you use learns from it."
-      : learningSentence(learning);
-  return space ? [space] : [];
-}
-
 /** Which of the after-Stop rows show: sent (Intelligence has all of the last stopped recording) or still sending. */
 function afterStopRows(state: RecorderState, connected: boolean) {
   const keptRecordings = state.kept?.recordings ?? 0;
@@ -219,26 +204,10 @@ function afterStopRows(state: RecorderState, connected: boolean) {
   };
 }
 
-/** The Learning sentence the after-Stop row shows about the stopped recording, if any. The Record form under it leaves
- * out the same sentence, so the popup says it once. */
-export function afterStopLearningSentence(
-  state: RecorderState,
-  connected: boolean,
-): string | null {
-  const { sent, streaming } = afterStopRows(state, connected);
-  if (
-    !(sent || streaming) ||
-    !state.lastStopped ||
-    state.lastStopped.discarded ||
-    !state.learning
-  )
-    return null;
-  return learningSentence(state.learning);
-}
-
 /**
- * After Stop: that the recording went to Intelligence (or is still on its way) and into which Learning space, and any
- * events kept in the browser. Signed out, only the kept row shows: nothing can send until the person connects again.
+ * After Stop: that the recording was sent (or is still on its way), and any events kept in the browser. Signed out,
+ * only the kept row shows: nothing can send until the person connects again. In Escouade a recording has no
+ * destination (`shared/destination.ts`): only the kept row can show, for a recording kept from before.
  */
 export function AfterStop({
   state,
@@ -258,7 +227,6 @@ export function AfterStop({
   const { keptRecordings, streaming, sent } = afterStopRows(state, connected);
   const retrying =
     connected && keptRecordings > (kept?.waitingFor?.recordings ?? 0);
-  const lines = destinationLines(state);
   if (!kept && !sent && !streaming) return null;
   return (
     <div className="mb-6">
@@ -280,11 +248,6 @@ export function AfterStop({
                   browsing.
                 </ItemDescription>
               )}
-              {lines.map((line) => (
-                <ItemDescription key={line} className="line-clamp-none">
-                  {line}
-                </ItemDescription>
-              ))}
               {sent && openbotUrl ? (
                 <a
                   href={teachABotUrl(openbotUrl)}
@@ -301,7 +264,7 @@ export function AfterStop({
         {retrying ? (
           <>
             {sent || streaming ? <Separator /> : null}
-            <SendingLearningRow kept={kept} learning={state.learning} />
+            <SendingLearningRow kept={kept} />
           </>
         ) : null}
         {kept ? (

@@ -1,11 +1,24 @@
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { humanise } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useContext, useState } from "react";
+import { BotOrb } from "@/components/agents/bot-orb";
 import { TurnInFlightContext } from "@/components/gallery/streaming";
+import { buttonVariants } from "@/components/ui/button";
+import {
+  agentListQueryOptions,
+  agentReachableQueryOptions,
+} from "@/lib/agents/queries";
 import { plural, t } from "@/lib/i18n";
 import { readToolName } from "@/lib/i18n/tool-words";
+import { newId } from "@/lib/new-id";
 import { withoutUntrustedEnvelope } from "@/lib/plugins/tool-result";
+import {
+  confierLeTexte,
+  type DemandeAuSpecialiste,
+  texteDemanderA,
+} from "@/lib/subagents/demander-a";
 import { subagentStepsQueryOptions } from "@/lib/subagents/queries";
 import { toVisibleChatItems, type VisibleChatItem } from "./chat-messages";
 import {
@@ -37,6 +50,14 @@ type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
  *
  * Called a subtask on screen, because that is what the person is looking at: part of what they
  * asked for, being done on its own. "Agent" is a word OpenBot keeps for software somebody brings.
+ *
+ * Escouade (#127, spec 01, §3 et §4) : la carte d'une consultation, quand un chef d'équipe nomme un
+ * collègue de son équipe (`colleague`). Elle dit qui a été consulté (sa tête et son nom), pour quoi
+ * (la tâche envoyée), où en est la consultation (en cours, réponse reçue, arrêtée avant une
+ * validation, en échec, refusée) et ce qui est revenu. Elle s'ouvre, comme une sous-tâche, sur les
+ * étapes du collègue, lues dans son propre fil, que seule la personne pour qui il a tourné peut lire.
+ * Le lien « Demander à <Nom> » ouvre la conversation de la personne avec lui, le texte écrit et non
+ * envoyé (`lib/subagents/demander-a.ts`).
  */
 export function SubtaskStep({
   step,
@@ -73,6 +94,12 @@ export function SubtaskStep({
   const count = Math.max(steps.length, result?.steps ?? 0);
   const handedBack =
     result && "handedBack" in result ? result.handedBack : null;
+  /*
+   * Escouade (#127) : la consultation d'un collègue par un chef d'équipe. Un chef qui se nomme
+   * lui-même lance une copie de lui : sa ligne n'en porte pas (`sansSoiMeme`).
+   */
+  const consultation = step.subtask?.consultation;
+  const etat = consultation ? etatDeLaConsultation(step, running) : null;
 
   return (
     <li className="min-w-0">
@@ -87,42 +114,74 @@ export function SubtaskStep({
           >
             ▸
           </span>
-          <span className="flex min-w-0 items-center gap-2">
-            <StepIcon kind="subtask" />
-            {/* Shimmers while it works, as every running step does. See `StepRow`. */}
-            <span
-              className={running ? "shrink-0 tool-line-running" : "shrink-0"}
-            >
-              {step.label}
-            </span>
-            {step.detail ? (
-              <span className="truncate text-muted-foreground">
-                {step.detail}
-              </span>
-            ) : null}
-            <SubtaskStatus
+          {consultation && etat ? (
+            <LigneDeConsultation
               count={count}
-              handedBack={handedBack !== null}
+              detail={step.detail}
+              etat={etat}
+              id={consultation.id}
+              nom={consultation.nom}
               running={running}
-              step={step}
             />
-          </span>
+          ) : (
+            <span className="flex min-w-0 items-center gap-2">
+              <StepIcon kind="subtask" />
+              {/* Shimmers while it works, as every running step does. See `StepRow`. */}
+              <span
+                className={running ? "shrink-0 tool-line-running" : "shrink-0"}
+              >
+                {step.label}
+              </span>
+              {step.detail ? (
+                <span className="truncate text-muted-foreground">
+                  {step.detail}
+                </span>
+              ) : null}
+              <SubtaskStatus
+                count={count}
+                handedBack={handedBack !== null}
+                running={running}
+                step={step}
+              />
+            </span>
+          )}
         </summary>
         <div className="mt-1.5 space-y-2 pl-5">
-          {step.subtask?.task ? (
-            <p className="whitespace-pre-wrap break-words text-muted-foreground">
-              {step.subtask.task}
-            </p>
-          ) : null}
-          {handedBack ? (
-            <HandedBack
-              {...handedBack}
-              {...(result?.personne ? { personne: result.personne } : {})}
+          {consultation && etat ? (
+            <CorpsDeConsultation
+              etat={etat}
+              id={consultation.id}
+              nom={consultation.nom}
+              step={step}
             />
-          ) : null}
-          {step.output ? <StepOutput output={step.output} /> : null}
+          ) : (
+            <>
+              {step.subtask?.task ? (
+                <p className="whitespace-pre-wrap break-words text-muted-foreground">
+                  {step.subtask.task}
+                </p>
+              ) : null}
+              {handedBack ? (
+                <HandedBack
+                  {...handedBack}
+                  {...(result?.personne ? { personne: result.personne } : {})}
+                />
+              ) : null}
+              {step.output ? <StepOutput output={step.output} /> : null}
+            </>
+          )}
           {steps.length ? (
-            <ol className="space-y-2">
+            <ol
+              aria-label={
+                consultation
+                  ? t(
+                      `Ce que ${consultation.nom ?? consultation.id} a fait`,
+                      `What ${consultation.nom ?? consultation.id} did`,
+                    )
+                  : undefined
+              }
+              className="space-y-2"
+            >
               {steps.map((inner) => (
                 <StepRow active={running} key={inner.id} step={inner} />
               ))}
@@ -131,6 +190,293 @@ export function SubtaskStep({
         </div>
       </details>
     </li>
+  );
+}
+
+/**
+ * Escouade (#127) : les états d'une consultation (spec 01, §4). `non-terminee` s'ajoute à ceux de la
+ * spec : le tour du chef s'est arrêté avant que la consultation rende quoi que ce soit (un redémarrage,
+ * un arrêt par la personne), et il n'y a rien à faire faire.
+ */
+export type EtatDeConsultation =
+  | "en-cours"
+  | "non-terminee"
+  | "rendue"
+  | "arretee"
+  | "en-echec"
+  | "refusee";
+
+function etatDeLaConsultation(
+  step: StepDetails,
+  running: boolean,
+): EtatDeConsultation {
+  const result = step.subtask?.result ?? null;
+  if (running) return "en-cours";
+  if (step.pending) return "non-terminee";
+  if (step.refused) return "refusee";
+  if (result && "handedBack" in result) return "arretee";
+  if (step.failed) return "en-echec";
+  return "rendue";
+}
+
+/**
+ * Escouade (#127) : le collègue consulté, tel que la personne le voit, et si elle peut l'utiliser.
+ *
+ * Pris dans sa liste de collègues, ou, s'il n'y est pas (masqué, ou plus partagé avec elle), lu à part
+ * quand `acces` le demande : `accessible` vaut alors false si le serveur répond qu'il ne lui est pas
+ * accessible, et reste inconnu (undefined) tant qu'on ne sait pas, ou si la lecture échoue.
+ */
+function useCollegueConsulte(id: string, acces: boolean) {
+  const voulu = id.toLowerCase();
+  const liste = useQuery(agentListQueryOptions());
+  const liste_ = liste.data?.find((bot) => bot.id.toLowerCase() === voulu);
+  const aPart = useQuery({
+    ...agentReachableQueryOptions(id),
+    enabled: acces && !liste.isPending && !liste_,
+  });
+  const profil = liste_ ?? aPart.data ?? undefined;
+  const accessible = liste_
+    ? true
+    : aPart.data === null
+      ? false
+      : aPart.data
+        ? true
+        : undefined;
+  return { profil, accessible };
+}
+
+/** Escouade (#127) : la tête du collègue consulté. Son nom est écrit à côté : la tête ne le redit pas. */
+function TeteDuConsulte({
+  id,
+  nom,
+  running,
+}: {
+  id: string;
+  nom: string;
+  running: boolean;
+}) {
+  const { profil } = useCollegueConsulte(id, false);
+  return (
+    <span aria-hidden="true" className="contents">
+      <BotOrb
+        name={nom}
+        seed={profil?.avatarSeed ?? id}
+        size={18}
+        state={running ? "working" : "idle"}
+      />
+    </span>
+  );
+}
+
+/**
+ * Escouade (#127) : la ligne d'une consultation, repliée. Qui a été consulté (tête et nom), pour quoi
+ * (la tâche, coupée par la ligne), et où elle en est.
+ */
+function LigneDeConsultation({
+  id,
+  nom: nomDuResultat,
+  detail,
+  etat,
+  count,
+  running,
+}: {
+  id: string;
+  nom: string | undefined;
+  detail: string | undefined;
+  etat: EtatDeConsultation;
+  count: number;
+  running: boolean;
+}) {
+  const { profil } = useCollegueConsulte(id, false);
+  const nom = nomDuResultat ?? profil?.name ?? id;
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <TeteDuConsulte id={id} nom={nom} running={running} />
+      <span className={running ? "shrink-0 tool-line-running" : "shrink-0"}>
+        {nom}
+      </span>
+      {detail ? (
+        <span className="truncate text-muted-foreground">{detail}</span>
+      ) : null}
+      <StatutDeConsultation count={count} etat={etat} />
+    </span>
+  );
+}
+
+/** Escouade (#127) : où en est la consultation, à droite de sa ligne. */
+function StatutDeConsultation({
+  etat,
+  count,
+}: {
+  etat: EtatDeConsultation;
+  count: number;
+}) {
+  const steps =
+    count > 0
+      ? ` · ${count} ${plural(count, "étape", "étapes", "step", "steps")}`
+      : "";
+  switch (etat) {
+    case "en-cours":
+      return (
+        <span className="shrink-0 text-muted-foreground">
+          {t(`En cours${steps}`, `In progress${steps}`)}
+        </span>
+      );
+    case "non-terminee":
+      return (
+        <span className="shrink-0 text-muted-foreground">
+          {t("Non terminé", "Not completed")}
+        </span>
+      );
+    case "refusee":
+      return (
+        <span className="shrink-0 text-destructive">
+          {t("Refusée", "Refused")}
+        </span>
+      );
+    case "arretee":
+      return (
+        <span className="shrink-0 text-muted-foreground">
+          {t(
+            "Arrêtée avant une lecture à valider",
+            "Stopped before a read to approve",
+          )}
+        </span>
+      );
+    case "en-echec":
+      return (
+        <span className="shrink-0 text-amber-600 dark:text-amber-500">
+          {t("En échec", "Didn't finish")}
+        </span>
+      );
+    case "rendue":
+      return (
+        <span className="shrink-0 text-muted-foreground">
+          {t(`Réponse reçue${steps}`, `Answered${steps}`)}
+        </span>
+      );
+  }
+}
+
+/**
+ * Escouade (#127) : la consultation ouverte. La tâche envoyée, puis ce qui est revenu : la réponse,
+ * sans l'enveloppe de contenu non fiable écrite pour le chef d'équipe (`StepOutput` la retire), ou le
+ * texte écrit pour la personne d'un refus ou d'un échec, ou l'arrêt avant une lecture à valider. Puis
+ * le bouton « Demander à <Nom> », sur les trois états où il y a quelque chose à lui faire faire.
+ */
+function CorpsDeConsultation({
+  id,
+  nom: nomDuResultat,
+  etat,
+  step,
+}: {
+  id: string;
+  nom: string | undefined;
+  etat: EtatDeConsultation;
+  step: StepDetails;
+}) {
+  const { profil } = useCollegueConsulte(id, false);
+  const nom = nomDuResultat ?? profil?.name ?? id;
+  const result = step.subtask?.result ?? null;
+  const task = step.subtask?.task;
+  const handedBack =
+    result && "handedBack" in result ? result.handedBack : null;
+  const demande: DemandeAuSpecialiste | null =
+    etat === "rendue" && result && "answer" in result
+      ? { etat, tache: task ?? "", reponse: result.answer }
+      : etat === "arretee" && handedBack
+        ? { etat, tache: task ?? "", outil: handedBack.tool }
+        : etat === "en-echec"
+          ? { etat, tache: task ?? "" }
+          : null;
+  return (
+    <>
+      {task ? (
+        <div className="space-y-0.5">
+          <p className="text-xs font-medium text-muted-foreground">
+            {t("Tâche envoyée", "Task sent")}
+          </p>
+          <p className="whitespace-pre-wrap break-words">{task}</p>
+        </div>
+      ) : null}
+      {handedBack ? (
+        <HandedBack
+          {...handedBack}
+          {...(result?.personne ? { personne: result.personne } : {})}
+        />
+      ) : null}
+      {step.output ? (
+        <div className="space-y-0.5">
+          {etat === "rendue" ? (
+            <p className="text-xs font-medium text-muted-foreground">
+              {t(`Réponse de ${nom}`, `${nom}'s answer`)}
+            </p>
+          ) : null}
+          <StepOutput output={step.output} />
+        </div>
+      ) : null}
+      {demande ? (
+        <DemanderA
+          demande={demande}
+          id={result?.colleague?.id ?? id}
+          nom={nom}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Escouade (#127) : « Demander à <Nom> » (spec 01, §3).
+ *
+ * UN LIEN, PAS UN BOUTON, sous l'aspect d'un bouton : il mène à une autre page, la nouvelle
+ * conversation avec ce collègue, comme le recommande Modern Web Guidance (un contrôle qui fait changer
+ * de page est un lien). Le texte y est confié au moment du clic, sous l'identifiant de la conversation
+ * qu'il ouvre (`demander-a.ts`) : jamais dans l'adresse. Un clic qui ouvre un autre onglet n'emporte
+ * pas le texte, et ne le confie donc pas.
+ *
+ * Si la personne ne peut pas utiliser ce collègue, pas de lien : la phrase de la spec. Tant qu'on ne
+ * sait pas, rien.
+ */
+function DemanderA({
+  id,
+  nom,
+  demande,
+}: {
+  id: string;
+  nom: string;
+  demande: DemandeAuSpecialiste;
+}) {
+  const { profil, accessible } = useCollegueConsulte(id, true);
+  const [conversation] = useState(newId);
+  if (accessible === false)
+    return (
+      <p className="text-muted-foreground">
+        {t(
+          `Pour faire intervenir ${nom}, adressez-vous à un administrateur.`,
+          `To bring in ${nom}, ask an admin.`,
+        )}
+      </p>
+    );
+  if (!accessible || !profil) return null;
+  return (
+    <Link
+      className={buttonVariants({ size: "sm", variant: "outline" })}
+      onClick={(event) => {
+        const autreOnglet =
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey;
+        if (!autreOnglet) confierLeTexte(conversation, texteDemanderA(demande));
+      }}
+      search={{ agent: profil.id }}
+      state={{ newConversation: conversation }}
+      to="/channel/new"
+    >
+      {t(`Demander à ${nom}`, `Ask ${nom}`)}
+    </Link>
   );
 }
 

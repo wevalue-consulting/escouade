@@ -22,6 +22,7 @@ import { GALLERY as TABLE } from "@/components/gallery/table";
 import { agentKeys } from "@/lib/agents/queries";
 import * as gallery from "@/lib/copilot/gallery-registry";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { PRODUCT } from "@/lib/product-name";
 import { Route as AdminAuditRoute } from "@/routes/_authed/admin/audit";
 import { Route as ActivityRoute } from "@/routes/_authed/settings/_personal/activity";
 import { seedAuditPage } from "./seed-audit-page";
@@ -230,7 +231,7 @@ test("Activity asks without routing, a build's components or the computer's star
   // Seeded only under the query that leaves them out: rows drawn mean the page asked for exactly that.
   const view = await renderPage("personal", { [LEAVE_OUT]: KEPT });
   const person = "Started by a person";
-  const openbot = "Started by OpenBot";
+  const openbot = `Started by ${PRODUCT}`;
   expect(drawn(view.container)).toEqual([
     {
       what: [

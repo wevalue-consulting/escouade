@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { RECORDER_SIGNED_OUT } from "@openbot/shared/recorder-api";
+import type { TrajectoryGrant } from "@openbot/shared/recorder-api";
 import type {
   CapturedEvent,
   JsonValue,
 } from "@openbot/shared/recorder-masking";
 import { IDBKeyRange as FakeIDBKeyRange, IDBFactory } from "fake-indexeddb";
-import { PASS_HINTS } from "../src/offscreen/grant";
+import {
+  GrantError,
+  type GrantVerdict,
+  PASS_HINTS,
+} from "../src/offscreen/grant";
 import {
   createOffscreenController,
   type OffscreenControllerDeps,
@@ -21,7 +25,9 @@ import {
   PORT_OFFSCREEN,
   type StreamSession,
 } from "../src/protocol/messages";
+import { KEPT_WITHOUT_DESTINATION } from "../src/shared/destination";
 import type { DrainRecord } from "../src/shared/storage";
+import { gatewayGrant, refusals } from "./support/capture-destination";
 import { type ChromeFake, installChromeFake } from "./support/chrome-fake";
 import { type FakeGateway, startFakeGateway } from "./support/fake-gateway";
 import { fakeMicrophone, fakeSpeech } from "./support/fake-speech";
@@ -96,48 +102,31 @@ function virtualClock(start = CLOCK_START) {
 }
 type Clock = ReturnType<typeof virtualClock>;
 
-/** OpenBot's routes the offscreen document calls, served on the fake gateway's own origin. */
+/**
+ * Where the document's passes come from, and OpenBot's routes on the fake gateway's own origin. Since #32 a recording
+ * has no destination in production (src/shared/destination.ts): these tests hand the document their own, the fake
+ * gateway, which answers each pass as OpenBot's pass route did before Learning was retired.
+ */
 type OpenBot = {
   passes: {
     trajectoryId: string;
-    authorization: string | null;
-    bot: string | null;
+    /** The bearer the pass was asked with. */
+    authorization: string;
   }[];
-  /** Answers for the next passes, in order; then `refuse`, then a grant. */
-  passScript: (() => Response)[];
-  refuse: ((trajectoryId: string) => Response | null) | null;
-  /** Every request to OpenBot's recorder routes: the document must send none (it asks only for passes). */
+  /** Verdicts for the next passes, in order; then `refuse`, then a grant. */
+  passScript: (() => GrantVerdict)[];
+  refuse: ((trajectoryId: string) => GrantVerdict | null) | null;
+  /** Every request to OpenBot's recorder routes: the document must send none. */
   recorderRequests: string[];
 };
 
 /** Row 7: only an operator can fix it, so the events are parked. */
-const parkedPass = () =>
-  Response.json(
-    {
-      code: "INTELLIGENCE_RUNTIME_REQUIRED",
-      message: "OpenBot's backend is not configured.",
-    },
-    { status: 503 },
-  );
+const parkedPass = refusals.parked;
 /** Row 12: it cannot be told from a transient refusal, so the events are held. */
-const heldPass = () =>
-  Response.json(
-    {
-      code: "TRAJECTORIES_NOT_ENABLED",
-      message: "Trajectories are not enabled.",
-    },
-    { status: 403 },
-  );
+const heldPass = refusals.held;
 /** Row 2: OpenBot's guard says this browser's connection is gone. */
 const signedOutPass = (reason: "revoked" | "removed" | "organization") => () =>
-  Response.json(
-    {
-      error: "This browser is no longer connected to OpenBot.",
-      code: RECORDER_SIGNED_OUT,
-      reason,
-    },
-    { status: 401 },
-  );
+  refusals.signedOut(reason);
 
 type ServiceWorkerPort = {
   port: chrome.runtime.Port;
@@ -154,7 +143,7 @@ type Harness = {
   openbot: OpenBot;
   dbName: string;
   clock: Clock;
-  /** "fetch <path>", in the order they happened. */
+  /** "fetch <path>" and "pass <trajectoryId>", in the order they happened. */
   log: string[];
   ports: ServiceWorkerPort[];
   recordings: Set<string>;
@@ -186,45 +175,45 @@ async function setup(): Promise<Harness> {
     refuse: null,
     recorderRequests: [],
   };
-  let gateway: FakeGateway | null = null;
-  const route = (request: Request): Response | Promise<Response> | null => {
+  const route = (request: Request): Response | null => {
     const path = new URL(request.url).pathname;
     if (path.startsWith("/api/recorder/")) {
       openbot.recorderRequests.push(`${request.method} ${path}`);
       return Response.json({ error: "Not found." }, { status: 404 });
     }
-    if (!gateway || request.method !== "POST") return null;
-    const pass = /^\/api\/copilotkit\/trajectory\/([^/]+)\/connect$/.exec(path);
-    if (pass) {
-      const trajectoryId = decodeURIComponent(pass[1]);
-      openbot.passes.push({
-        trajectoryId,
-        authorization: request.headers.get("authorization"),
-        bot: request.headers.get("x-openbot-recorder-bot"),
-      });
-      const scripted = openbot.passScript.shift();
-      if (scripted) return scripted();
-      const refused = openbot.refuse?.(trajectoryId);
-      if (refused) return refused;
-      return Response.json({
-        joinToken: gateway.mintToken(trajectoryId),
-        realtime: {
-          clientUrl: `${gateway.url}/client`,
-          topic: `trajectory:${trajectoryId}`,
-        },
-      });
-    }
     return null;
   };
-  gateway = await startFakeGateway({ extraRoutes: route });
-  const started = gateway;
+  const started = await startFakeGateway({ extraRoutes: route });
+  const log: string[] = [];
+  /** The test's own destination: every pass is logged, then scripted, refused or granted by the fake gateway. */
+  const destination = async (
+    { token }: { openbotUrl: string; token: string },
+    trajectoryId: string,
+  ): Promise<TrajectoryGrant> => {
+    log.push(`pass ${trajectoryId}`);
+    openbot.passes.push({ trajectoryId, authorization: `Bearer ${token}` });
+    // Over the network first, as OpenBot's pass route was: a gateway that stopped leaves the pass to be retried.
+    try {
+      await fetch(`${started.httpUrl}/`, { method: "HEAD" });
+    } catch {
+      throw new GrantError({
+        kind: "retry",
+        reason:
+          "OpenBot's backend is busy or unreachable. Retrying; nothing is lost.",
+      });
+    }
+    const verdict =
+      openbot.passScript.shift()?.() ?? openbot.refuse?.(trajectoryId);
+    if (verdict) throw new GrantError(verdict);
+    return gatewayGrant(started, trajectoryId);
+  };
 
   const h: Harness = {
     gateway: started,
     openbot,
     dbName: `offscreen-index-test-${Date.now()}-${dbCounter++}`,
     clock: virtualClock(),
-    log: [],
+    log,
     ports: [],
     recordings: new Set(),
     listen() {
@@ -259,6 +248,7 @@ async function setup(): Promise<Harness> {
       createOffscreenController({
         openOutbox: () => openOutbox(h.dbName),
         connectPort: () => chrome.runtime.connect({ name: PORT_OFFSCREEN }),
+        destination,
         now: clock.now,
         timers: clock.timers,
         ...extra,
@@ -468,9 +458,7 @@ describe("offscreen controller", () => {
       () => h.names(session.trajectoryId).length === 4,
       "the first events",
     );
-    expect(h.log[0]).toBe(
-      `fetch /api/copilotkit/trajectory/${session.trajectoryId}/connect`,
-    );
+    expect(h.log[0]).toBe(`pass ${session.trajectoryId}`);
     expect(h.names(session.trajectoryId)).toEqual([
       "recording.started",
       "outcome",
@@ -816,7 +804,7 @@ describe("offscreen controller", () => {
     expect(outcomes(h, t).at(-1)).toMatchObject({ phase: "succeeded" });
   });
 
-  test("no pass names a Bot, for the live recording or a recovered one: the recording is the person's", async () => {
+  test("every pass is asked as the person, for the live recording or a recovered one: the recording is the person's", async () => {
     const h = await setup();
     h.openbot.refuse = () => parkedPass();
     await h.open(virtualClock());
@@ -824,7 +812,9 @@ describe("offscreen controller", () => {
     h.post({ type: "offscreen.start", session });
     h.post({ type: "offscreen.stop", outcome: "succeeded" });
     await until(() => h.received("offscreen.kept").length > 0, "kept");
-    expect(h.openbot.passes.map((pass) => pass.bot)).toEqual([null]);
+    expect(h.openbot.passes.map((pass) => pass.authorization)).toEqual([
+      `Bearer ${session.token}`,
+    ]);
 
     h.openbot.refuse = null;
     await h.open(virtualClock(NEXT_START));
@@ -838,8 +828,8 @@ describe("offscreen controller", () => {
       drains: [{ ...h.drain(session), botId: "bot-kept" } as never],
     });
     await until(() => h.received("offscreen.done").length === 1, "done");
-    expect(h.openbot.passes.slice(1).map((pass) => pass.bot)).toEqual(
-      h.openbot.passes.slice(1).map(() => null),
+    expect(h.openbot.passes.slice(1).map((pass) => pass.authorization)).toEqual(
+      h.openbot.passes.slice(1).map(() => `Bearer ${session.token}`),
     );
     expect(h.openbot.passes.length).toBeGreaterThan(1);
   });
@@ -1828,5 +1818,159 @@ describe("voice", () => {
       () => microphone.tracks[0]?.readyState === "ended",
       "the microphone let go",
     );
+  });
+});
+
+/*
+ * Escouade (#32): the document as production starts it (offscreen/main.ts), with no destination. Nothing is asked of
+ * anyone and no socket opens, for a recording, a recording resumed after a service worker restart, or a recording kept
+ * by an earlier version and recovered at a browser start: every one is kept here, events and all, until the person
+ * discards it.
+ */
+describe("with no destination, as production starts the document", () => {
+  const nowhere: Partial<OffscreenControllerDeps> = { destination: undefined };
+  /** Every fetch the document makes: none is expected. */
+  const fetches = (h: Harness) =>
+    h.log.filter((entry) => entry.startsWith("fetch "));
+
+  test("a recording is kept, parked with the sentence that says why, and nothing is asked or opened", async () => {
+    const h = await setup();
+    const sockets = countSockets();
+    try {
+      h.trackFetch();
+      await h.open(h.clock, nowhere);
+      const session = h.session();
+      const t = session.trajectoryId;
+      h.post({ type: "offscreen.start", session });
+      h.post({ type: "offscreen.event", event: click(1) });
+      await until(
+        () =>
+          h
+            .received("offscreen.status")
+            .some(
+              (status) =>
+                status.trajectoryId === t &&
+                status.capture.intelligence === "parked" &&
+                status.capture.intelligenceReason === KEPT_WITHOUT_DESTINATION,
+            ),
+        "parked with the sentence",
+      );
+      h.post({ type: "offscreen.stop", outcome: "succeeded" });
+      await until(() => h.received("offscreen.kept").length > 0, "kept");
+      expect(h.received("offscreen.kept")).toEqual([
+        {
+          type: "offscreen.kept",
+          recordingId: session.recordingId,
+          reason: KEPT_WITHOUT_DESTINATION,
+          parked: true,
+          events: 4,
+        },
+      ]);
+      // An hour on, nothing has tried again: parked is kept until the next browser start, which keeps it again.
+      await h.clock.advance(60 * MINUTE);
+      expect(await h.pending(t)).toHaveLength(4);
+      expect(h.received("offscreen.done")).toEqual([]);
+      expect(h.openbot.passes).toEqual([]);
+      expect(fetches(h)).toEqual([]);
+      expect(sockets.opened).toEqual([]);
+      expect(h.gateway.joins).toEqual([]);
+      expect(h.openbot.recorderRequests).toEqual([]);
+    } finally {
+      sockets.restore();
+    }
+  });
+
+  test("a recording an earlier version kept is recovered into the same keeping: its events stay, nothing is sent", async () => {
+    const h = await setup();
+    // An earlier version, whose pass was refused: the events wait in the outbox.
+    h.openbot.refuse = () => parkedPass();
+    await h.open(virtualClock());
+    const session = h.session();
+    const t = session.trajectoryId;
+    h.post({ type: "offscreen.start", session });
+    h.post({ type: "offscreen.event", event: click(1) });
+    h.post({ type: "offscreen.stop", outcome: "succeeded" });
+    await until(() => h.received("offscreen.kept").length > 0, "kept");
+    const passes = h.openbot.passes.length;
+    const pending = (await h.pending(t)).length;
+    expect(pending).toBeGreaterThan(0);
+
+    // This version, at the next browser start.
+    const sockets = countSockets();
+    try {
+      h.trackFetch();
+      await h.open(virtualClock(NEXT_START), nowhere);
+      h.post({
+        type: "offscreen.recover",
+        openbotUrl: session.openbotUrl,
+        token: session.token,
+        allowedIntelligenceUrls: null,
+        version: "0.1.0",
+        drains: [h.drain(session)],
+      });
+      await until(
+        () =>
+          h
+            .received("offscreen.kept")
+            .some((report) => report.reason === KEPT_WITHOUT_DESTINATION),
+        "kept without a destination",
+      );
+      await sleep(50);
+      expect(h.received("offscreen.kept").at(-1)).toMatchObject({
+        recordingId: session.recordingId,
+        reason: KEPT_WITHOUT_DESTINATION,
+        parked: true,
+      });
+      expect(await h.pending(t)).toHaveLength(pending);
+      expect(h.received("offscreen.done")).toEqual([]);
+      expect(h.openbot.passes).toHaveLength(passes);
+      expect(fetches(h)).toEqual([]);
+      expect(sockets.opened).toEqual([]);
+      expect(h.gateway.joins).toEqual([]);
+      expect(h.names(t)).toEqual([]);
+    } finally {
+      sockets.restore();
+    }
+  });
+
+  test("a recording resumed after the service worker restarted is kept too, and asks no one", async () => {
+    const h = await setup();
+    h.openbot.refuse = () => parkedPass();
+    await h.open(virtualClock());
+    const session = h.session();
+    const t = session.trajectoryId;
+    h.post({ type: "offscreen.start", session });
+    h.post({ type: "offscreen.event", event: click(1) });
+    await until(
+      async () => (await h.pending(t)).length === 3,
+      "the events queued",
+    );
+    const passes = h.openbot.passes.length;
+
+    const sockets = countSockets();
+    try {
+      h.trackFetch();
+      await h.open(virtualClock(NEXT_START), nowhere);
+      h.post({ type: "offscreen.resume", session });
+      await until(
+        () =>
+          h
+            .received("offscreen.status")
+            .some(
+              (status) =>
+                status.trajectoryId === t &&
+                status.capture.intelligenceReason === KEPT_WITHOUT_DESTINATION,
+            ),
+        "parked with the sentence",
+      );
+      await sleep(50);
+      expect(await h.pending(t)).toHaveLength(3);
+      expect(h.openbot.passes).toHaveLength(passes);
+      expect(fetches(h)).toEqual([]);
+      expect(sockets.opened).toEqual([]);
+      expect(h.gateway.joins).toEqual([]);
+    } finally {
+      sockets.restore();
+    }
   });
 });

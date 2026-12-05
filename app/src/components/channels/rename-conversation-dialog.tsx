@@ -14,6 +14,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { renameChannelMutationOptions } from "@/lib/channels/mutations";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 
 /** The server's cap on a chosen name, `MAX_CHOSEN_TITLE_GRAPHEMES`, so the field stops where it does. */
@@ -85,8 +86,8 @@ export function RenameConversationDialog({
           </DialogTitle>
           <DialogDescription>
             {t(
-              "Laissez vide pour revenir au nom choisi par Escouade.",
-              "Leave it empty to go back to the name OpenBot chose.",
+              `Laissez vide pour revenir au nom choisi par ${PRODUCT}.`,
+              `Leave it empty to go back to the name ${PRODUCT} chose.`,
             )}
           </DialogDescription>
         </DialogHeader>

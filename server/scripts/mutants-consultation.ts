@@ -23,7 +23,9 @@
  *  - `turnTimeoutMs: delai.ms` dans `subagent.ts` : le minuteur compté depuis le lancement l'arrête
  *    toujours avant, ce filet ne se voit donc pas ;
  *  - les textes de chaque refus un par un : `equipe.test.ts` les relit dans la spec, et un mutant
- *    par texte n'apprendrait rien de plus que les deux qui sont ici.
+ *    par texte n'apprendrait rien de plus que les deux qui sont ici ;
+ *  - (#150) le texte de la demande retirée, passé tel quel à `withdrawPending` par `index.ts` : la
+ *    suite d'intégration en est le miroir, et le choix du texte, dans `subagent.ts`, est muté.
  *
  * Sur le modèle de `mutants-menage-v1.ts`.
  */
@@ -68,6 +70,28 @@ const ACTIVITE = "app/src/components/channels/tool-activity.tsx";
 const ETAPE = "app/src/components/channels/subtask-step.tsx";
 const AFFICHAGE = "app/src/lib/plugins/tool-result.ts";
 const CELLULES = "app/src/components/audit/audit-cells.tsx";
+// Escouade (#127) : la carte d'une consultation et « Demander à ».
+const CARTE_CONSULTATION = "app/tests/carte-consultation.test.tsx";
+const DEMANDER_A = "app/tests/demander-a.test.ts";
+const DEMONSTRATION = "app/tests/demander-a-demonstration.test.tsx";
+const TEXTE_CONFIE = "app/src/lib/subagents/demander-a.ts";
+const NOUVELLE = "app/src/routes/_authed/_app/channel/new.tsx";
+const VUE = "app/src/components/channels/conversation-view.tsx";
+const REQUETES = "app/src/lib/agents/queries.ts";
+// Escouade (#150) : les six suites de la consultation, et trois relevées par les revues.
+const TEAM_LEAD = "server/src/agents/team-lead.ts";
+const TOOL_SEARCH = "server/src/agents/tool-search.ts";
+const CALL_POLICY = "server/src/plugins/plugin-store/call-policy.ts";
+const DRY_RUN = "server/src/computer/policy-dry-run.ts";
+const ET_SI = "shared/what-if.ts";
+const ET_SI_CHECK = "server/src/what-if-check.ts";
+const ACTIVE_BOT = "app/src/lib/copilot/active-bot.tsx";
+const CONVERSATION_APP = "app/src/components/channels/channel-chat.tsx";
+const CARTE_CONVERSATION = "app/tests/carte-consultation-conversation.test.tsx";
+const TOOL_SEARCH_TESTS = "server/tests/tool-search.test.ts";
+const DRY_RUN_TESTS = "server/tests/policy-dry-run.test.ts";
+const ET_SI_TESTS = "server/tests/what-if-consultation.test.ts";
+const TELEMETRIE = "server/tests/product-telemetry-stop-outcome.test.ts";
 
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
@@ -88,20 +112,21 @@ type Mutant = {
 
 const MUTANTS: Mutant[] = [
   // L'équipe : le marqueur, les droits, la visibilité, la pause, relus et échouant fermé.
+  // #150 : la consultation lit le marqueur par `teamLeadOf`, la lecture de l'écran.
   {
     name: "un collègue distant porte le marqueur",
     group: "équipe",
-    file: EQUIPE,
-    from: 'ligne?.type === "built_in" &&',
-    to: "true &&",
+    file: TEAM_LEAD,
+    from: 'const markable = type === "built_in";',
+    to: "const markable = true;",
     suites: [EQUIPE_TESTS],
   },
   {
     name: "un marqueur qui n'est pas le booléen true compte",
     group: "équipe",
-    file: EQUIPE,
-    from: "ligne.configuration.teamLead === true",
-    to: "Boolean(ligne.configuration.teamLead)",
+    file: TEAM_LEAD,
+    from: "stored?.teamLead !== true",
+    to: "!stored?.teamLead",
     suites: [EQUIPE_TESTS],
   },
   {
@@ -175,6 +200,31 @@ const MUTANTS: Mutant[] = [
     from: "  if (membre.distant) return",
     to: "  if (false) return",
     suites: [EQUIPE_TESTS, CONSULTATION_TESTS, INTEGRATION],
+  },
+  // #151 : un collègue créé dans l'interface, « Intégré » sur sa page, n'est pas dit hors d'Escouade.
+  {
+    name: "un collègue créé dans l'interface est dit tourner hors d'Escouade",
+    group: "équipe",
+    file: EQUIPE,
+    from: "  return membre.creeDansLInterface\n",
+    to: "  return false\n",
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "tout collègue relié à une adresse passe pour créé dans l'interface",
+    group: "équipe",
+    file: EQUIPE,
+    from: "            profile.endpoint === deps.adresseDuDeploiement\n",
+    to: "            true\n",
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "deux adresses absentes passent pour la même",
+    group: "équipe",
+    file: EQUIPE,
+    from: '            ...(typeof profile.endpoint === "string" &&\n',
+    to: "            ...(true &&\n",
+    suites: [EQUIPE_TESTS],
   },
   {
     name: "un collègue en pause est consulté",
@@ -466,7 +516,7 @@ const MUTANTS: Mutant[] = [
     name: "le délai compte depuis la fin de la construction du collègue",
     group: "délai",
     file: SUBAGENT,
-    from: "setTimeout(() => minuterie.abort(), delai?.ms)",
+    from: "setTimeout(() => minuterie.abort(delaiDepasse()), delai?.ms)",
     to: "setTimeout(() => undefined, delai?.ms)",
     suites: [CONSULTATION_TESTS],
   },
@@ -698,6 +748,360 @@ const MUTANTS: Mutant[] = [
     from: '    event.initiatorKind === "consultation";',
     to: "    false;",
     suites: [REGISTRE],
+  },
+  // #127 : la carte d'une consultation, le message d'attente, et « Demander à ».
+  {
+    name: "un chef d'équipe qui se nomme lui-même passe pour consulter un collègue",
+    group: "carte",
+    file: ACTIVITE,
+    from: "    return consultation && moi.has(consultation.id.toLowerCase())\n",
+    to: "    return false\n",
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "dans une conversation, le collègue à l'écran n'est pas reconnu quand il se nomme",
+    group: "carte",
+    file: ACTIVITE,
+    from: "    ecran,\n  ].filter(",
+    to: "  ].filter(",
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "avec un agent configuré sous son identifiant, il n'est pas reconnu quand il se nomme",
+    group: "carte",
+    file: ACTIVITE,
+    from: "    botOfAgent(chat?.agentId ? { agentId: chat.agentId } : undefined),\n",
+    to: "",
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "une consultation que le serveur a confirmée redevient une sous-tâche au nom du collègue à l'écran",
+    group: "carte",
+    file: ACTIVITE,
+    from: "    if (moi.size === 0 || !step.subtask || step.subtask.result?.colleague)",
+    to: "    if (moi.size === 0 || !step.subtask)",
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "« Demander à » sur une consultation arrêtée écrit autre chose que l'outil",
+    group: "carte",
+    file: ETAPE,
+    from: '        ? { etat, tache: task ?? "", outil: handedBack.tool }',
+    to: '        ? { etat, tache: task ?? "", outil: handedBack.reason }',
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "une consultation que le tour a laissée a l'état d'une consultation rendue",
+    group: "carte",
+    file: ETAPE,
+    from: '  if (step.pending) return "non-terminee";\n',
+    to: "",
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "le message d'attente ne nomme pas les spécialistes",
+    group: "carte",
+    file: ACTIVITE,
+    from: "          running && consulting.length\n",
+    to: "          false\n",
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "un spécialiste au travail est nommé par son identifiant, pas par son nom",
+    group: "carte",
+    file: ACTIVITE,
+    from: "    const nom = roster?.find((bot) => bot.id.toLowerCase() === voulu)?.name;",
+    to: "    const nom = undefined;",
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "une consultation refusée se dit consultée",
+    group: "carte",
+    file: ACTIVITE,
+    from: "    consultations.filter((step) => !step.refused).map(nomDuConsulte),",
+    to: "    consultations.map(nomDuConsulte),",
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "une consultation se compte aussi comme une sous-tâche",
+    group: "carte",
+    file: ACTIVITE,
+    from: '  const subtasks = of("subtask").length - consultations.length;',
+    to: '  const subtasks = of("subtask").length;',
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "une consultation refusée a l'état d'une consultation rendue",
+    group: "carte",
+    file: ETAPE,
+    from: '  if (step.refused) return "refusee";\n',
+    to: "",
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "une consultation arrêtée avant une lecture à valider a l'état d'une consultation rendue",
+    group: "carte",
+    file: ETAPE,
+    from: '  if (result && "handedBack" in result) return "arretee";',
+    to: '  if (false) return "arretee";',
+    suites: [CARTE_CONSULTATION, CARTE],
+  },
+  {
+    name: "une consultation en échec n'a pas de bouton",
+    group: "carte",
+    file: ETAPE,
+    from: '        : etat === "en-echec"\n',
+    to: "        : false\n",
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "un collègue que la personne ne peut pas utiliser n'a ni bouton ni renvoi à un administrateur",
+    group: "carte",
+    file: ETAPE,
+    from: "  if (accessible === false)\n",
+    to: "  if (false)\n",
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "un collègue hors de la liste de la personne n'est jamais lu à part",
+    group: "carte",
+    file: ETAPE,
+    from: "    enabled: acces && !liste.isPending && !liste_,",
+    to: "    enabled: false,",
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "un collègue inaccessible passe pour une panne de lecture",
+    group: "carte",
+    file: REQUETES,
+    from: "      if (response.status === 404) return null;\n",
+    to: "",
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "« Demander à » ne confie pas le texte à la nouvelle conversation",
+    group: "carte",
+    file: ETAPE,
+    from: "        if (!autreOnglet) confierLeTexte",
+    to: "        if (false) confierLeTexte",
+    suites: [DEMONSTRATION],
+  },
+  {
+    name: "« Demander à » met la tâche dans l'adresse",
+    group: "carte",
+    file: ETAPE,
+    from: "      search={{ agent: profil.id }}",
+    to: "      search={{ agent: profil.id, tache: demande.tache } as never}",
+    suites: [DEMONSTRATION],
+  },
+  {
+    name: "la nouvelle conversation ne reprend pas le texte confié",
+    group: "carte",
+    file: NOUVELLE,
+    from: "        {...(confie ? { initialValue: confie } : {})}\n",
+    to: "",
+    suites: [DEMONSTRATION],
+  },
+  {
+    name: "la conversation ne passe pas le texte à sa zone de saisie",
+    group: "carte",
+    file: VUE,
+    from: "          {...(initialValue ? { initialValue } : {})}\n",
+    to: "",
+    suites: [DEMONSTRATION],
+  },
+  {
+    name: "le texte confié ne s'oublie jamais",
+    group: "carte",
+    file: TEXTE_CONFIE,
+    from: "  confies.delete(conversation);\n",
+    to: "",
+    suites: [DEMANDER_A, DEMONSTRATION],
+  },
+  {
+    name: "la nouvelle conversation n'oublie pas le texte confié : Précédent puis Suivant le réécrivent",
+    group: "carte",
+    file: NOUVELLE,
+    from: "  useEffect(() => oublierLeTexte(composition), [composition]);\n",
+    to: "",
+    suites: [DEMONSTRATION],
+  },
+  {
+    name: "la tâche et la réponse ne sont pas coupées à 2 000 caractères",
+    group: "carte",
+    file: TEXTE_CONFIE,
+    from: '  if (caracteres.length <= max) return caracteres.join("");',
+    to: '  return caracteres.join("");',
+    suites: [DEMANDER_A],
+  },
+  {
+    name: "la coupe compte en unités UTF-16 et casse un emoji",
+    group: "carte",
+    file: TEXTE_CONFIE,
+    from: "  const caracteres = Array.from(texte.trim());",
+    to: '  const caracteres = texte.trim().split("");',
+    suites: [DEMANDER_A],
+  },
+  {
+    name: "l'enveloppe est comptée dans la réponse avant d'être retirée",
+    group: "carte",
+    file: TEXTE_CONFIE,
+    from: "      const reponse = fini(coupe(withoutUntrustedEnvelope(demande.reponse)));",
+    to: "      const reponse = fini(withoutUntrustedEnvelope(coupe(demande.reponse)));",
+    suites: [DEMANDER_A],
+  },
+  // #150 : les suites de la consultation.
+  {
+    name: "le modèle lit « dans les 4 minutes » même quand l'échéance a raccourci le délai",
+    group: "retour",
+    file: EQUIPE,
+    from: `    modele: \`\${nom} n'a pas répondu à temps. Réponds sans sa réponse et dis-le.\`,`,
+    to: `    modele: \`\${nom} n'a pas répondu dans les \${minutes()} minutes. Réponds sans sa réponse et dis-le.\`,`,
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "un chef sans collègue consultable lit une liste vide au lieu de la phrase de la spec",
+    group: "équipe",
+    file: EQUIPE,
+    from: `      : [\`Tu es chef d'équipe. \${PERSONNE_N_EST_CONSULTABLE}\`];`,
+    to: '      : ["Tu es chef d\'équipe. Ton équipe :"];',
+    suites: [EQUIPE_TESTS, PROMPT_TESTS],
+  },
+  {
+    name: "un refus hors d'une équipe vide dit « Ton équipe : aucun collègue. »",
+    group: "équipe",
+    file: EQUIPE,
+    from: "    : PERSONNE_N_EST_CONSULTABLE;",
+    to: '    : "Ton équipe : aucun collègue.";',
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "la consultation relit le marqueur par sa propre copie, sans la configuration en chaîne JSON",
+    group: "équipe",
+    file: EQUIPE,
+    from: "  return ligne !== undefined && teamLeadOf(ligne.type, ligne.configuration).on;",
+    to: '  return ligne?.type === "built_in" && (ligne.configuration as { teamLead?: unknown } | null)?.teamLead === true;',
+    suites: [EQUIPE_TESTS],
+  },
+  {
+    name: "la demande retirée d'une consultation garde le texte anglais d'un sous-agent",
+    group: "retour",
+    file: SUBAGENT,
+    from: "                ? echecs.demandeRetiree(collegue.name)\n",
+    to: "                ? SUBAGENT_HANDED_BACK\n",
+    suites: [CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    name: "le modèle d'un spécialiste consulté reçoit les outils d'état du runtime",
+    group: "lecture seule",
+    file: COPILOT,
+    from: "        ...(isConsultationInitiator(initiator) ? { consultation: true } : {}),\n",
+    to: "",
+    suites: [INTEGRATION],
+  },
+  {
+    name: "la configuration d'une consultation ne filtre pas son modèle",
+    group: "lecture seule",
+    file: COPILOT,
+    from: "    run.consultation && isSearchingModel(unwrapped)",
+    to: "    false && isSearchingModel(unwrapped)",
+    suites: [TOOL_SEARCH_TESTS, INTEGRATION],
+  },
+  {
+    name: "le filtre du modèle laisse passer les outils d'état",
+    group: "lecture seule",
+    file: TOOL_SEARCH,
+    from: "          tools: options.tools.filter((tool) => !names.has(tool.name)),\n",
+    to: "          tools: options.tools,\n",
+    suites: [TOOL_SEARCH_TESTS, INTEGRATION],
+  },
+  {
+    name: "le filtre passe par-dessus la recherche d'outils, que le décompte ne reconnaît plus",
+    group: "lecture seule",
+    file: COPILOT,
+    from: "      wrapped ??\n      sansEtat ??\n",
+    to: "      sansEtat ??\n      wrapped ??\n",
+    suites: [TOOL_SEARCH_TESTS],
+  },
+  {
+    name: "le rejeu d'un appel d'application compte une consultation comme la personne",
+    group: "lecture seule",
+    file: CALL_POLICY,
+    from: '    kind !== "handoff" &&\n    kind !== "consultation"\n',
+    to: '    kind !== "handoff"\n',
+    suites: [DRY_RUN_TESTS, ET_SI_TESTS],
+  },
+  {
+    name: "le rejeu d'une action de l'ordinateur compte une consultation comme la personne",
+    group: "lecture seule",
+    file: DRY_RUN,
+    from: '  if (kind !== "routine" && kind !== "handoff" && kind !== "consultation")',
+    to: '  if (kind !== "routine" && kind !== "handoff")',
+    suites: [DRY_RUN_TESTS],
+  },
+  {
+    name: "« Et si » lit une consultation comme la personne",
+    group: "lecture seule",
+    file: ET_SI,
+    from: '  "memory",\n  "consultation",\n] as const;',
+    to: '  "memory",\n] as const;',
+    suites: [ET_SI_TESTS],
+  },
+  {
+    name: "« Et si » ne dit pas qu'il ne rejoue pas la lecture seule d'une consultation",
+    group: "lecture seule",
+    file: ET_SI_CHECK,
+    from: '  return initiator?.kind === "consultation"\n',
+    to: "  return false\n",
+    suites: [ET_SI_TESTS],
+  },
+  {
+    name: "le minuteur d'une consultation arrête le tour sans dire que c'est son délai",
+    group: "délai",
+    file: SUBAGENT,
+    from: "minuterie.abort(delaiDepasse())",
+    to: "minuterie.abort()",
+    suites: [TELEMETRIE],
+  },
+  {
+    name: "un tour arrêté pour son délai par son hôte est compté comme une annulation",
+    group: "délai",
+    file: RUN_TURN,
+    from: '  return signal?.reason instanceof TurnTimedOutError ? "timeout" : "cancelled";',
+    to: '  return "cancelled";',
+    suites: [TELEMETRIE],
+  },
+  {
+    name: "la carte ne lit pas le collègue que la conversation donne dès son premier rendu",
+    group: "carte",
+    file: ACTIVE_BOT,
+    from: "  return surface ?? declared;",
+    to: "  return declared;",
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "la conversation ne donne pas son collègue à ses cartes",
+    group: "carte",
+    file: VUE,
+    from: "        <BotOnScreen botId={botOnScreen}>",
+    to: "        <BotOnScreen botId={undefined}>",
+    suites: [CARTE_CONSULTATION],
+  },
+  {
+    name: "la conversation de l'app ne donne pas son collègue à la conversation qu'elle dessine",
+    group: "carte",
+    file: CONVERSATION_APP,
+    from: "            botOnScreen={runtimeAgentId}\n",
+    to: "",
+    suites: [CARTE_CONVERSATION],
+  },
+  {
+    name: "« Et si » ne dit pas, pour l'ordinateur, qu'il ne rejoue pas la lecture seule d'une consultation",
+    group: "lecture seule",
+    file: ET_SI_CHECK,
+    from: "    ...consultationNotChecked(context.initiator),\n",
+    to: "",
+    suites: [ET_SI_TESTS],
   },
 ];
 

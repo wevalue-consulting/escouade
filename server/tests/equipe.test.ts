@@ -32,6 +32,7 @@ import {
   ModelRefusedError,
   refusalSentence,
 } from "../src/agents/provider-refusal";
+import { teamLeadOf } from "../src/agents/team-lead";
 import { billingMessage } from "../src/model-billing";
 import { isMarkedUntrusted, markUntrusted } from "../src/untrusted-content";
 
@@ -127,11 +128,26 @@ describe("les consignes du chef d'équipe", () => {
     expect(consignesDuChef([SUBVENTIONS, VEILLE])).toBe(attendu);
   });
 
-  test("une équipe vide garde les consignes, sans ligne de collègue", () => {
-    const texte = consignesDuChef([]);
-    expect(texte.startsWith("Tu es chef d'équipe. Ton équipe :\n\nQuand")).toBe(
-      true,
+  /*
+   * Escouade (#150) : un chef d'équipe sans collègue consultable garde ses consignes, pour savoir
+   * qu'il l'est, avec la phrase de la spec à la place de la liste (décision de Félix).
+   */
+  test("une équipe vide garde les consignes, avec la phrase de la spec à la place de la liste", () => {
+    const debut = SPEC.indexOf("deviennent alors une seule");
+    const ouvre = SPEC.indexOf("```text\n", debut);
+    const ferme = SPEC.indexOf("```", ouvre + 8);
+    expect(debut).toBeGreaterThan(-1);
+    const phrase = SPEC.slice(ouvre + "```text\n".length, ferme)
+      .replace(/^ {2}/, "")
+      .trim();
+    expect(phrase).toStartWith("Tu es chef d'équipe. Personne");
+    const attendu = consignesDeLaSpec().replace(
+      "Tu es chef d'équipe. Ton équipe :\n- <nom> (<identifiant>) : <rôle>\n[une ligne par collègue que tu peux consulter]",
+      phrase,
     );
+    // Le gabarit a bien été trouvé : sinon le test comparerait la spec à elle-même.
+    expect(attendu).toStartWith(`${phrase}\n\nQuand`);
+    expect(consignesDuChef([])).toBe(attendu);
   });
 });
 
@@ -166,6 +182,24 @@ describe("les refus et les échecs", () => {
       personne: remplir(personne, valeurs),
     };
   };
+  /** Escouade (#150) : la cellule du refus hors équipe donne aussi le texte d'une équipe vide. */
+  const SANS_CONSULTABLE = " Si personne de l'équipe n'est consultable : ";
+  const horsEquipe = () => {
+    const { modele, personne } = ligne("Le collègue n'est pas dans l'équipe");
+    const [avecEquipe, sansEquipe] = modele.split(SANS_CONSULTABLE);
+    if (!avecEquipe || !sansEquipe)
+      throw new Error("La cellule du refus hors équipe a perdu un cas.");
+    return {
+      avecEquipe: {
+        modele: remplir(sansMarque(avecEquipe), valeurs),
+        personne: remplir(personne, valeurs),
+      },
+      sansEquipe: {
+        modele: remplir(sansMarque(sansEquipe), valeurs),
+        personne: remplir(personne, valeurs),
+      },
+    };
+  };
 
   test("le tableau de la spec a toutes ses lignes", () => {
     expect(tableau).toHaveLength(11);
@@ -177,7 +211,14 @@ describe("les refus et les échecs", () => {
     );
     expect(
       refus.horsEquipe("inconnu", [SUBVENTIONS, VEILLE], CHEF.name),
-    ).toEqual(attendu("Le collègue n'est pas dans l'équipe", true));
+    ).toEqual(horsEquipe().avecEquipe);
+    // Escouade (#150) : et non plus « Ton équipe : aucun collègue. ».
+    expect(refus.horsEquipe("inconnu", [], CHEF.name)).toEqual(
+      horsEquipe().sansEquipe,
+    );
+    expect(refus.horsEquipe("inconnu", [], CHEF.name).modele).not.toContain(
+      "Ton équipe :",
+    );
     expect(refus.enPause("Subventions")).toEqual(
       attendu("Le collègue est en pause", true),
     );
@@ -214,6 +255,19 @@ describe("les refus et les échecs", () => {
     );
   });
 
+  // Escouade (#150) : en français, et renvoyé au bouton, pas à la conversation.
+  test("la demande d'un spécialiste arrêté avant une lecture est retirée avec le texte de la spec", () => {
+    const debut = SPEC.indexOf("Texte de la demande retirée :");
+    const ouvre = SPEC.indexOf("```text\n", debut);
+    const ferme = SPEC.indexOf("```", ouvre + 8);
+    expect(debut).toBeGreaterThan(-1);
+    const texte = SPEC.slice(ouvre + "```text\n".length, ferme)
+      .replace(/^ {2}/, "")
+      .trim();
+    expect(texte).toContain("« Demander à <Nom> »");
+    expect(echecs.demandeRetiree("Subventions")).toBe(remplir(texte, valeurs));
+  });
+
   test("le refus d'un outil hors de la liste blanche est celui de la spec", () => {
     const { modele } = ligne("Outil hors de la liste blanche");
     expect(modele).toStartWith("(lu par le spécialiste) `Refused.` ");
@@ -228,7 +282,20 @@ describe("les refus et les échecs", () => {
   test("les minutes du délai viennent de la constante", () => {
     expect(TURN_LIMITS.consultationTimeoutMs).toBe(4 * 60_000);
     expect(TURN_LIMITS.consultationMarginMs).toBe(60_000);
-    expect(echecs.delai("X", false).modele).toContain("dans les 4 minutes");
+    expect(echecs.delai("X", false).personne).toContain("dans les 4 minutes");
+  });
+
+  /*
+   * Escouade (#150) : quand l'échéance du chef a raccourci le délai, « dans les 4 minutes » serait
+   * faux, et le chef le répéterait. Le modèle lit le même texte dans les deux cas.
+   */
+  test("le modèle ne lit jamais la durée du délai, raccourci ou non", () => {
+    for (const raccourci of [false, true]) {
+      expect(echecs.delai("X", raccourci).modele).not.toContain("minute");
+      expect(echecs.delai("X", raccourci).modele).toContain(
+        "n'a pas répondu à temps",
+      );
+    }
   });
 
   test("un autre échec dit la raison au chef, dans l'enveloppe, et rien de plus à la personne", () => {
@@ -297,6 +364,34 @@ describe("le verdict d'une consultation", () => {
       ok: false,
       refus: refus.distant("Analyste"),
     });
+  });
+
+  /*
+   * Escouade (#151) : sur un déploiement à `MANAGED_AGENT_AG_UI_URL`, un collègue créé dans
+   * l'interface est enregistré distant, mais sa page le dit « Intégré ». Il est refusé comme un
+   * distant, avec un texte qui ne dit pas qu'il tourne hors d'Escouade.
+   */
+  test("un collègue créé dans l'interface est refusé, sans être dit hors d'Escouade", () => {
+    const cree = membre({
+      id: "redaction",
+      name: "Rédaction",
+      distant: true,
+      creeDansLInterface: true,
+    });
+    const verdict = verdictDeConsultation(equipe(true, [cree]), "redaction");
+    expect(verdict).toEqual({
+      ok: false,
+      refus: refus.creeDansLInterface("Rédaction"),
+    });
+    expect(refus.creeDansLInterface("Rédaction")).toEqual({
+      modele:
+        "Consultation refusée : Rédaction ne peut pas encore être consulté sur ce déploiement. Réponds sans lui et dis-le.",
+      personne: "Rédaction ne peut pas encore être consulté.",
+    });
+    if (!verdict.ok) {
+      expect(verdict.refus.personne).not.toContain("hors d");
+      expect(verdict.refus.modele).not.toContain("hors d");
+    }
   });
 
   test("un collègue en pause est refusé", () => {
@@ -465,6 +560,35 @@ describe("le marqueur", () => {
     ).toBe(false);
     expect(porteLeMarqueur(undefined)).toBe(false);
   });
+
+  /*
+   * Escouade (#150) : la lecture de l'écran (`teamLeadOf`, #81), pas une seconde copie. Une
+   * configuration qu'un ancien bureau a écrite en chaîne JSON porte le même marqueur pour l'écran et
+   * pour la consultation.
+   */
+  test("est celui que lit l'écran, configuration en chaîne JSON comprise", () => {
+    const lignes = [
+      { type: "built_in", configuration: JSON.stringify({ teamLead: true }) },
+      { type: "built_in", configuration: JSON.stringify({ teamLead: false }) },
+      { type: "built_in", configuration: "pas du JSON" },
+      {
+        type: "remote_ag_ui",
+        configuration: JSON.stringify({ teamLead: true }),
+      },
+      { type: "built_in", configuration: { teamLead: true } },
+    ];
+    for (const ligne of lignes)
+      expect(porteLeMarqueur({ id: "a", ...ligne })).toBe(
+        teamLeadOf(ligne.type, ligne.configuration).on,
+      );
+    expect(
+      porteLeMarqueur({
+        id: "a",
+        type: "built_in",
+        configuration: JSON.stringify({ teamLead: true }),
+      }),
+    ).toBe(true);
+  });
 });
 
 describe("l'équipe, relue pour une personne", () => {
@@ -599,6 +723,45 @@ describe("l'équipe, relue pour une personne", () => {
     expect(
       (await equipes.equipe("personne", "chef")).membres.map((m) => m.id),
     ).toEqual(["veille"]);
+  });
+
+  test("un collègue à l'adresse que le déploiement donne aux collègues créés dans l'interface est dit tel", async () => {
+    const GEREE = "http://agent-gere:4201/ag-ui";
+    const roster = [
+      profil("chef", "Chef"),
+      profil("distant", "Distant", { endpoint: GEREE }),
+      profil("veille", "Veille", {
+        endpoint: "https://ailleurs.example/ag-ui",
+      }),
+      // Lu sans adresse : deux adresses absentes ne sont pas la même.
+      profil("subventions", "Subventions"),
+    ];
+    const lue = await createEquipes(
+      deps({ adresseDuDeploiement: GEREE, roster: async () => roster }),
+    ).equipe("personne", "chef");
+    const parId = new Map(lue.membres.map((m) => [m.id, m]));
+    expect(parId.get("distant")).toMatchObject({
+      distant: true,
+      creeDansLInterface: true,
+    });
+    // Une autre adresse n'est pas celle du déploiement.
+    expect(parId.has("veille")).toBe(true);
+    expect(parId.get("veille")).not.toHaveProperty("creeDansLInterface");
+    // Sans adresse du déploiement, aucun collègue ne l'est, même relié à une adresse.
+    const sans = await createEquipes(
+      deps({ roster: async () => roster }),
+    ).equipe("personne", "chef");
+    expect(sans.membres.map((m) => m.id)).toContain("subventions");
+    expect(sans.membres.some((m) => m.creeDansLInterface)).toBe(false);
+    // Et le refus qui en découle est le sien.
+    expect(verdictDeConsultation(lue, "distant")).toEqual({
+      ok: false,
+      refus: refus.creeDansLInterface("Distant"),
+    });
+    expect(verdictDeConsultation(sans, "distant")).toEqual({
+      ok: false,
+      refus: refus.distant("Distant"),
+    });
   });
 
   describe("échoue fermé", () => {

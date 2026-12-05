@@ -4,6 +4,7 @@ import * as composio from "./composio";
 import * as driveRest from "./google-drive-rest";
 import * as grist from "./grist";
 import * as laSuiteDocs from "./lasuite-docs";
+import type { ToolArgumentInspection } from "./content-governance";
 import type { ListedTool, McpCallResult } from "./mcp";
 import * as mcp from "./mcp";
 import * as microsoftGraph from "./microsoft-graph";
@@ -143,11 +144,26 @@ export type VendorTransport = {
    * y refuse une écriture dans une colonne de formule, un document hors de l'espace réservé, ou plus
    * d'enregistrements que la carte n'en montre (spec 05). Le transport le vérifie de nouveau au
    * moment d'écrire : ce qui a changé pendant que la carte attendait est refusé là.
+   *
+   * Une chaîne est consignée au registre en `before_approval`. Un {@link SecretRefusal} est le refus
+   * d'un secret que l'inspection des arguments ne voit que sous la forme envoyée au fournisseur
+   * (Grist : une colonne `password` qui porte une valeur) : il est consigné en
+   * `sensitive_tool_arguments`, comme le même refus sur les autres connecteurs (#144).
    */
   refusalBeforeApproval?(
     toolName: string,
     args: Record<string, unknown>,
-  ): Promise<string | null>;
+  ): Promise<string | SecretRefusal | null>;
+};
+
+/**
+ * Escouade : un refus avant la carte pour un mot de passe ou une clé dans ce qui partirait chez le
+ * fournisseur. `inspection` est le verdict de `inspectToolArguments` : des chemins et des
+ * catégories, jamais les valeurs refusées.
+ */
+export type SecretRefusal = {
+  message: string;
+  inspection: Extract<ToolArgumentInspection, { safe: false }>;
 };
 
 /**

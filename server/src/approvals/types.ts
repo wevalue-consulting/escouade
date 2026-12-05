@@ -102,6 +102,15 @@ export type ApprovalPolicyOutcome = {
   /**
    * The admin closed this kind to standing answers: it asks every time, so the card offers Allow
    * once and Deny only (`offersStandingRule`).
+   *
+   * Escouade : aussi une action toujours soumise (`always-ask.ts`), une lecture web après un contenu
+   * tiers (`outside-content.ts`), une carte que demande une règle d'équipe (#132,
+   * `teamRuleAsking` de `policy.ts`), celle d'une règle d'équipe « Agir si c'est déjà autorisé »
+   * (#158, `teamRulePreApproving`), celle d'une règle personnelle qui bat les réponses durables, et
+   * toute carte quand les règles personnelles sont désactivées (#169, `personalRuleBeating`) :
+   * aucune réponse durable de la personne n'y prendrait effet. Et la carte d'un partage
+   * d'information privée (#174, `PRIVATE_SHARE_POLICY` de proactive/private-share.ts), que la
+   * personne doit voir à chaque fois.
    */
   closed?: true;
   review?: {

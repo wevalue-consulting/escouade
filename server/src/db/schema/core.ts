@@ -504,8 +504,13 @@ export const auditEvents = pgTable(
   ],
 );
 
-export const intelligenceChannelMappings = pgTable(
-  "intelligence_channel_mappings",
+/**
+ * Le fil de chaque membre d'une conversation : le lien canal ↔ conversation, et le modèle choisi.
+ * Nommée `intelligence_channel_mappings` jusqu'à la migration `0092_channel_threads`, qui l'a
+ * renommée sans toucher à ses lignes (#32) : le mode Intelligence qui lui donnait ce nom est retiré.
+ */
+export const channelThreads = pgTable(
+  "channel_threads",
   {
     userId: text("user_id")
       .notNull()
@@ -531,7 +536,7 @@ export const intelligenceChannelMappings = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.userId, table.channelId] }),
-    uniqueIndex("intelligence_channel_mappings_thread_idx").on(table.threadId),
+    uniqueIndex("channel_threads_thread_idx").on(table.threadId),
   ],
 );
 

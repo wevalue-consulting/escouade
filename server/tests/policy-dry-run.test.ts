@@ -61,6 +61,16 @@ describe("the initiator a replayed row carries", () => {
     ).toEqual({ kind: "routine", id: "nightly-summary" });
   });
 
+  // Escouade (#150) : un spécialiste consulté par un chef d'équipe n'est pas la personne.
+  test("une ligne d'une consultation se rejoue comme cette consultation, pas comme la personne", () => {
+    expect(
+      contextFromAuditPayload({
+        ...CLICK_SUBMIT,
+        initiator: { kind: "consultation", id: "run-du-chef" },
+      })?.initiator,
+    ).toEqual({ kind: "consultation", id: "run-du-chef" });
+  });
+
   test("a shape this version does not recognise reads as a person rather than as itself", () => {
     // A row from a later version, or one inserted by hand. Guessing at it would replay a rule
     // against a kind no branch here knows, so it is read as absent and neutralised.
@@ -326,6 +336,48 @@ describe("dryRunAgainstHistory", () => {
       action: "salesforce/update_record",
       was: "refused",
       would: "allowed",
+    });
+  });
+
+  /*
+   * Escouade (#150) : l'appel d'un spécialiste consulté se rejoue avec l'initiateur que la porte de
+   * chaque appel a écrit dans les colonnes, `consultation`, et non comme celui de la personne. Une
+   * règle sur `initiator.kind == "person"` ne l'atteignait pas en direct ; le rejeu ne doit pas dire
+   * qu'elle l'atteindrait.
+   */
+  test("l'appel d'un spécialiste consulté se rejoue comme une consultation, lue dans les colonnes", () => {
+    const lecture: AuditEvent = {
+      id: "lecture-consultee",
+      actorUserId: "user-1",
+      initiatorKind: "consultation",
+      initiatorId: "run-du-chef",
+      eventType: "mcp.call_succeeded",
+      targetType: "mcp_tool",
+      targetId: "notion/search",
+      createdAt: "2026-08-01T00:00:00.000Z",
+      payload: {
+        actor: "user-1",
+        bot: "subventions",
+        server: "notion",
+        tool: "search",
+        effect: "read",
+        attempt: "a-1",
+        decision: { allowed: true, mode: "enforce", rule: "true" },
+      },
+    };
+    const regle = (kind: string): ActionPolicy => ({
+      mode: "enforce",
+      deny: [`initiator.kind == "${kind}" && mcp.server == "notion"`],
+      allow: ["true"],
+    });
+    const personne = dryRunAgainstHistory(regle("person"), [lecture]);
+    expect(personne.scanned).toBe(1);
+    expect(personne.wouldRefuse).toBe(0);
+    const consultation = dryRunAgainstHistory(regle("consultation"), [lecture]);
+    expect(consultation.wouldRefuse).toBe(1);
+    expect(consultation.changes[0]).toMatchObject({
+      kind: "app",
+      initiator: { kind: "consultation", id: "run-du-chef" },
     });
   });
 

@@ -1,6 +1,7 @@
 import { IconAlertTriangle, IconCircleCheck } from "@tabler/icons-react";
 import type { WrittenRule } from "@/components/boundaries/describe-rule";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { cn } from "@/lib/utils";
 
 /**
@@ -110,13 +111,13 @@ export function RuleReading({
       }
       explanation={written.explanation}
       failed={t(
-        "La règle ne se compile pas : Escouade ne l'enregistrera pas.",
-        "Doesn't compile, so OpenBot won't save it.",
+        `La règle ne se compile pas : ${PRODUCT} ne l'enregistrera pas.`,
+        `Doesn't compile, so ${PRODUCT} won't save it.`,
       )}
       heading={t("Ce que fait cette règle", "What this rule does")}
       passed={t(
-        "La règle se compile. Escouade peut la vérifier à chaque action.",
-        "Compiles. OpenBot can check it on every action.",
+        `La règle se compile. ${PRODUCT} peut la vérifier à chaque action.`,
+        `Compiles. ${PRODUCT} can check it on every action.`,
       )}
       warning={written.warning}
     />

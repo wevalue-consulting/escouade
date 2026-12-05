@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client, tryClient } from "@/lib/client";
 import { t } from "@/lib/i18n";
+import { deProduit, PRODUCT } from "@/lib/product-name";
 
 export type AgentVisibility = "public" | "private";
 
@@ -52,6 +53,12 @@ export type AgentProfile = {
   pinned: boolean;
   /** A Team Bot an administrator assigned to this person; their Bots list always pins it. */
   assignedToMe?: boolean;
+  /**
+   * Escouade (#86) : chef d'équipe (#81), ce qui pose la pastille du béret sur son avatar. Le détail
+   * du marqueur (paquet, administrateur) reste sur sa page (`HandoffGrants.teamLead`). Absent d'un
+   * serveur d'avant, ce qui se lit « pas chef d'équipe ».
+   */
+  isTeamLead?: boolean;
   systemOwned: boolean;
   canManage: boolean;
   /**
@@ -129,8 +136,8 @@ export function agentCapabilitiesQueryOptions() {
     queryFn: (): Promise<AgentCapabilities> =>
       client("/api/agents/capabilities", "capabilities", {
         fallback: t(
-          "Les possibilités d'Escouade n'ont pas pu être chargées.",
-          "Couldn't load what OpenBot supports.",
+          `Les possibilités ${deProduit()} n'ont pas pu être chargées.`,
+          `Couldn't load what ${PRODUCT} supports.`,
         ),
       }),
     // Deployment configuration, not data: it cannot change without the server restarting.
@@ -213,6 +220,43 @@ export function agentQueryOptions(agentId: string) {
           "Couldn't load this Bot.",
         ),
       }),
+  });
+}
+
+/**
+ * Escouade (#127) : ce collègue IA, s'il est accessible à la personne, ou null si le serveur répond
+ * qu'il ne l'est pas (404 : pas partagé avec elle, retiré, ou inconnu).
+ *
+ * À part de {@link agentQueryOptions}, qui lève une erreur pour tout refus : ici, « pas accessible »
+ * est une réponse, celle qui fait dire à la carte d'une consultation de s'adresser à un
+ * administrateur. Toute autre panne reste une erreur, et ne dit rien de l'accès.
+ */
+export function agentReachableQueryOptions(agentId: string) {
+  return queryOptions({
+    queryKey: [...agentKeys.detail(agentId), "accessible"] as const,
+    queryFn: async (): Promise<AgentProfile | null> => {
+      const response = await tryClient(agentApiPath(agentId));
+      if (response.status === 404) return null;
+      if (!response.ok)
+        throw new Error(
+          t(
+            "Ce collègue IA n'a pas pu être chargé.",
+            "Couldn't load this Bot.",
+          ),
+        );
+      const body = (await response.json().catch(() => null)) as {
+        agent?: AgentProfile;
+      } | null;
+      if (!body?.agent)
+        throw new Error(
+          t(
+            "Ce collègue IA n'a pas pu être chargé.",
+            "Couldn't load this Bot.",
+          ),
+        );
+      return body.agent;
+    },
+    retry: false,
   });
 }
 

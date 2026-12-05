@@ -39,9 +39,12 @@ const PRODUCT = appConfig.brand.productName;
 /**
  * Where somebody is in onboarding lives in the address: `?step=<id>`. A reload stays on the step,
  * browser Back walks back one, and every move is saved, so arriving without a step opens the one
- * they were on. There are two steps at most: Welcome, and the name, which is left out once the name
- * is known. The last step's button is the way out: it completes onboarding, plays its finish and
+ * they were on. The last step's button is the way out: it completes onboarding, plays its finish and
  * opens the app.
+ *
+ * Escouade (#84, spec 03) : trois étapes au plus, Bienvenue, le nom (laissé de côté quand il est
+ * connu) et « Vos collègues IA », dont le bouton ouvre une conversation avec le chef d'équipe. Chaque
+ * étape a « Passer », qui n'écrit rien pour elle.
  *
  * Escouade : l'étape « Réserver une démonstration » de l'amont (OpenBot for Business, calendrier
  * Calendly intégré) est retirée (#25). Aucune étape ne charge de ressource hors du déploiement. Le
@@ -85,6 +88,31 @@ const NO_COMPUTER = {
   ready: false,
   detail: "Your admin sets this up.",
   fix: null,
+};
+
+/** Ce que `GET /api/accueil` répond : le chef d'équipe d'abord, puis un spécialiste. */
+const ACCUEIL = {
+  collegues: [
+    {
+      id: "chef-equipe",
+      name: "Team Lead",
+      roleDescription: "Shares out the work.",
+      avatarSeed: "tete-19",
+      teamLead: true,
+    },
+    {
+      id: "courrier",
+      name: "Mail",
+      roleDescription: "Drafts replies to letters.",
+      avatarSeed: "tete-01",
+      teamLead: false,
+    },
+  ],
+  cible: "chef-equipe",
+  propositions: [],
+  retenues: [],
+  generales: true,
+  depart: ["chef-equipe"],
 };
 
 const originalFetch = globalThis.fetch;
@@ -176,6 +204,7 @@ beforeEach(() => {
       if (path.startsWith("/api/agents"))
         return Response.json({ agents: [BOT] });
       if (path === "/api/setup") return Response.json({ checklist });
+      if (path === "/api/accueil") return Response.json({ accueil: ACCUEIL });
       if (path === "/api/approvals")
         return Response.json({ enabled: askFirst, rules: [], pending: [] });
       if (path === "/api/approvals/preferences" && method === "PATCH") {
@@ -210,6 +239,15 @@ function open(path: string, given?: ReturnType<typeof createMemoryHistory>) {
     getParentRoute: () => authedRoute,
     component: () => <p>Home</p>,
   });
+  // Escouade (#84) : où mène le bouton de « Vos collègues IA ».
+  const newConversationRoute = createRoute({
+    path: "/channel/new",
+    getParentRoute: () => authedRoute,
+    validateSearch: (search: Record<string, unknown>) => ({
+      agent: typeof search.agent === "string" ? search.agent : undefined,
+    }),
+    component: () => <p>New conversation</p>,
+  });
   const wired = (
     OnboardingRoute as unknown as {
       update: (options: unknown) => typeof OnboardingRoute;
@@ -222,7 +260,7 @@ function open(path: string, given?: ReturnType<typeof createMemoryHistory>) {
   const history = given ?? createMemoryHistory({ initialEntries: [path] });
   const router = createRouter({
     routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([homeRoute, wired]),
+      authedRoute.addChildren([homeRoute, newConversationRoute, wired]),
     ]),
     history,
     context: { queryClient },
@@ -275,6 +313,8 @@ const ready = async (view: ReturnType<typeof render>, name: string) => {
 };
 const continueButton = (view: ReturnType<typeof render>) =>
   ready(view, "Continue");
+/** « Passer », the real button in the footer. */
+const skipButton = (view: ReturnType<typeof render>) => ready(view, "Skip");
 /** The footer's buttons, in order. */
 const footerButtons = (view: ReturnType<typeof render>) =>
   Array.from(view.container.querySelectorAll("footer button")).map(
@@ -391,6 +431,17 @@ test("Welcome says to give work to Bots in plain words", async () => {
   expect(view.queryByText(/Hand work to Bots/)).toBeNull();
 });
 
+// Escouade (#84, spec 03 §1) : Bienvenue dit ce qu'est un collègue IA.
+test("Welcome says what a Bot is", async () => {
+  const view = open("/onboarding?step=welcome");
+  await heading(view, `Welcome to ${PRODUCT}`);
+  expect(
+    view.getByText(
+      "A Bot works for you: it reads, searches and drafts in the apps it can use, and reports back.",
+    ),
+  ).toBeTruthy();
+});
+
 test("Continue adds a step to the address and to history, and saves it", async () => {
   const view = open("/onboarding?step=welcome");
   await heading(view, `Welcome to ${PRODUCT}`);
@@ -404,15 +455,16 @@ test("Continue adds a step to the address and to history, and saves it", async (
 });
 
 // #25 : l'amont ajoutait ici « Réserver une démonstration » pour une personne qui essayait seule.
-test("there are two steps, Welcome then the name, and no demo is offered", async () => {
+test("there are three steps, Welcome, the name and Your Bots, and no demo is offered", async () => {
   const view = open("/onboarding?step=welcome");
   await heading(view, `Welcome to ${PRODUCT}`);
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 
-  expect(view.getByRole("progressbar").getAttribute("aria-valuemax")).toBe("2");
+  expect(view.getByRole("progressbar").getAttribute("aria-valuemax")).toBe("3");
   expect(stepNames(await openSteps(view))).toEqual([
     `Welcome to ${PRODUCT}`,
     "What should we call you?",
+    "Your Bots",
   ]);
   expectNoDemoStep(view);
 
@@ -430,7 +482,7 @@ test("on every step, its name in the list of steps is its heading", async () => 
   await heading(view, `Welcome to ${PRODUCT}`);
   await waitFor(() =>
     expect(view.getByRole("progressbar").getAttribute("aria-valuemax")).toBe(
-      "2",
+      "3",
     ),
   );
 
@@ -451,12 +503,17 @@ test("on every step, its name in the list of steps is its heading", async () => 
         view.queryByRole("navigation", { name: "Onboarding steps" }),
       ).toBeNull(),
     );
-    if (searchOf(view).step === "name") break;
+    if (searchOf(view).step === "colleagues") break;
     const step = searchOf(view).step;
-    fireEvent.click(await continueButton(view));
+    // Skip, which moves on from every step but the last, name or no name.
+    fireEvent.click(await skipButton(view));
     await waitFor(() => expect(searchOf(view).step).not.toBe(step));
   }
-  expect(seen).toEqual([`Welcome to ${PRODUCT}`, "What should we call you?"]);
+  expect(seen).toEqual([
+    `Welcome to ${PRODUCT}`,
+    "What should we call you?",
+    "Your Bots",
+  ]);
 });
 
 test("Welcome asks when Bots should ask, with Extra vigilant beside the words, not in the picture", async () => {
@@ -684,36 +741,119 @@ test("after a reload, Back still returns through history, not a second entry", a
 });
 
 // Saving the name makes it known: the name step stays until onboarding ends, never Welcome again.
-test("Get started on the name step saves the name, finishes, plays the orb's finish, then opens the app", async () => {
+test("Continue on the name step saves the name and moves on to Your Bots", async () => {
   const view = open("/onboarding?step=name");
   await heading(view, "What should we call you?");
-  // The frame's primary is the name form's Get started, not a Continue.
-  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
   // Under the orb: on a phone the picture comes first.
   expect(
     view.container.querySelector("[data-onboarding-demo]")?.className,
   ).toContain("row-start-2");
 
   await userEvent.setup({ document }).type(view.getByLabelText("Name"), "Maya");
-  fireEvent.click(view.getByRole("button", { name: "Get started" }));
+  fireEvent.click(await continueButton(view));
 
-  await waitFor(() =>
-    expect(
-      view.container.querySelector(
-        '[data-onboarding-finish] [data-state="done"]',
-      ),
-    ).not.toBeNull(),
-  );
+  expect(await heading(view, "Your Bots")).toBeTruthy();
   expect(named).toBe("Maya");
+  expect(completed).toBe(false);
+  await waitFor(() => expect(saves).toContain(4));
+});
+
+/*
+ * TROIS CLICS AU PLUS JUSQU'À LA CONVERSATION DE DÉPART (#84, spec 03 §2), deux quand le nom est
+ * connu : chaque étape passée par son bouton, et le dernier ouvre une nouvelle conversation avec le
+ * chef d'équipe. Le nom tapé n'est pas un clic.
+ */
+test("a new person reaches the starter conversation in three clicks, with the team lead", async () => {
+  const view = open("/onboarding");
+  await heading(view, `Welcome to ${PRODUCT}`);
+  let clicks = 0;
+  const click = async (name: string) => {
+    fireEvent.click(await ready(view, name));
+    clicks += 1;
+  };
+
+  await click("Continue");
+  await heading(view, "What should we call you?");
+  await userEvent.setup({ document }).type(view.getByLabelText("Name"), "Maya");
+  await click("Continue");
+  await heading(view, "Your Bots");
+  await click("Message Team Lead");
+
+  await waitFor(() => expect(view.getByText("New conversation")).toBeTruthy(), {
+    timeout: 3000,
+  });
+  expect(clicks).toBe(3);
   expect(completed).toBe(true);
-  expect(view.queryByText("Home")).toBeNull();
-  // While the orb finishes, the button says what has happened.
-  expect(
-    view.getByRole("button", { name: "All set" }).hasAttribute("data-done"),
-  ).toBe(true);
+  expect(view.router.state.location.pathname).toBe("/channel/new");
+  expect(view.router.state.location.search).toEqual({ agent: "chef-equipe" });
+});
+
+test("Your Bots shows the colleagues, team lead first, each with a face, a name and a role", async () => {
+  const view = open("/onboarding?step=colleagues");
+  await heading(view, "Your Bots");
+
+  const list = await view.findByRole("list", { name: "Your Bots" });
+  const rows = within(list).getAllByRole("listitem");
+  expect(rows.map((row) => row.getAttribute("data-colleague"))).toEqual([
+    "chef-equipe",
+    "courrier",
+  ]);
+  expect(rows[0]?.textContent).toContain("Team Lead");
+  expect(rows[0]?.textContent).toContain("Team lead");
+  expect(rows[0]?.textContent).toContain("Shares out the work.");
+  expect(rows[1]?.textContent).not.toContain("Team lead");
+  expect(rows[1]?.textContent).toContain("Drafts replies to letters.");
+  for (const row of rows)
+    expect(
+      row.querySelector('[aria-hidden="true"] [role="img"]'),
+    ).not.toBeNull();
+  // Escouade (#86, spec 07) : le chef d'équipe porte la pastille du béret sur sa tête, lui seul.
+  expect(rows[0]?.querySelector("[data-mark='team-lead']")).not.toBeNull();
+  expect(rows[1]?.querySelector("[data-mark='team-lead']")).toBeNull();
+  // Its button names who it opens a conversation with.
+  expect(footerButtons(view)).toEqual(["Back", "Skip", "Message Team Lead"]);
+});
+
+/*
+ * « PASSER » À CHAQUE ÉTAPE, AVEC LE VRAI BOUTON (spec 03 §1) : il va à l'étape suivante sans rien
+ * faire de ce qu'elle propose. Sur Bienvenue, aucune écriture des validations ; sur le nom, aucun
+ * nom ; sur la dernière, l'accueil se termine sur la page d'accueil, sans conversation.
+ */
+test("Skip on Welcome moves on and writes nothing to approvals", async () => {
+  const view = open("/onboarding?step=welcome");
+  await heading(view, `Welcome to ${PRODUCT}`);
+  await view.findByRole("switch", { name: "Extra vigilant" });
+
+  fireEvent.click(await skipButton(view));
+
+  await heading(view, "What should we call you?");
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  expect(askFirstChanges).toEqual([]);
+  expect(askFirst).toBe(false);
+});
+
+test("Skip on the name step moves on without saving a name", async () => {
+  const view = open("/onboarding?step=name");
+  await heading(view, "What should we call you?");
+
+  fireEvent.click(await skipButton(view));
+
+  await heading(view, "Your Bots");
+  expect(named).toBeNull();
+  expect(requested).not.toContain("/api/me/profile");
+});
+
+test("Skip on Your Bots finishes onboarding and opens Home, without a conversation", async () => {
+  const view = open("/onboarding?step=colleagues");
+  await heading(view, "Your Bots");
+
+  fireEvent.click(await skipButton(view));
+
   await waitFor(() => expect(view.getByText("Home")).toBeTruthy(), {
     timeout: 3000,
   });
+  expect(completed).toBe(true);
+  expect(view.router.state.location.pathname).toBe("/");
 });
 
 /*
@@ -743,35 +883,33 @@ test.each([
  * finishes onboarding in its place.
  */
 
-test("somebody whose name is known sees only Welcome, and Get started opens the app", async () => {
+test("somebody whose name is known reaches the starter conversation in two clicks", async () => {
   named = "Maya";
   const view = open("/onboarding?step=welcome");
   await heading(view, `Welcome to ${PRODUCT}`);
 
-  const start = await ready(view, "Get started");
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-  expect(footerButtons(view)).toEqual(["Get started"]);
-  // One step: nothing to say where somebody is.
-  expect(view.container.querySelector("[data-onboarding-steps]")).toBeNull();
-  expect(view.queryByRole("progressbar")).toBeNull();
-  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
+  expect(footerButtons(view)).toEqual(["Skip", "Continue"]);
+  expect(view.getByRole("progressbar").getAttribute("aria-valuemax")).toBe("2");
   expectNoDemoStep(view);
 
-  fireEvent.click(start);
+  fireEvent.click(await continueButton(view));
+  await heading(view, "Your Bots");
+  fireEvent.click(await ready(view, "Message Team Lead"));
 
   await waitFor(() => expect(completed).toBe(true));
-  await waitFor(() => expect(view.getByText("Home")).toBeTruthy(), {
+  await waitFor(() => expect(view.getByText("New conversation")).toBeTruthy(), {
     timeout: 3000,
   });
-  expect(view.router.state.location.pathname).toBe("/");
+  expect(view.router.state.location.search).toEqual({ agent: "chef-equipe" });
 });
 
 test("a name step in the address, once the name is known, opens the last step there is", async () => {
   named = "Maya";
   const view = open("/onboarding?step=name");
 
-  expect(await heading(view, `Welcome to ${PRODUCT}`)).toBeTruthy();
-  await waitFor(() => expect(searchOf(view).step).toBe("welcome"));
+  expect(await heading(view, "Your Bots")).toBeTruthy();
+  await waitFor(() => expect(searchOf(view).step).toBe("colleagues"));
   expect(
     view.queryByRole("heading", { name: "What should we call you?" }),
   ).toBe(null);
@@ -780,10 +918,10 @@ test("a name step in the address, once the name is known, opens the last step th
 test("a completion that fails on the last step says so, stays, and can be pressed again", async () => {
   named = "Maya";
   completeFail = true;
-  const view = open("/onboarding?step=welcome");
-  await heading(view, `Welcome to ${PRODUCT}`);
+  const view = open("/onboarding?step=colleagues");
+  await heading(view, "Your Bots");
 
-  fireEvent.click(await ready(view, "Get started"));
+  fireEvent.click(await ready(view, "Message Team Lead"));
 
   expect(
     (
@@ -794,8 +932,8 @@ test("a completion that fails on the last step says so, stays, and can be presse
   expect(view.queryByText("Home")).toBeNull();
 
   completeFail = false;
-  fireEvent.click(await ready(view, "Get started"));
-  await waitFor(() => expect(view.getByText("Home")).toBeTruthy(), {
+  fireEvent.click(await ready(view, "Message Team Lead"));
+  await waitFor(() => expect(view.getByText("New conversation")).toBeTruthy(), {
     timeout: 3000,
   });
 });
@@ -817,6 +955,11 @@ test("no step of onboarding loads anything from outside the deployment", async (
 
   fireEvent.click(await continueButton(view));
   await heading(view, "What should we call you?");
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  expectNothingOutside();
+
+  fireEvent.click(await skipButton(view));
+  await heading(view, "Your Bots");
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
   expectNothingOutside();
   // Something was asked of the deployment, so the check on requests is not empty-handed.
@@ -945,6 +1088,8 @@ test("no code onboarding runs names an address outside the deployment", () => {
     "routes/_authed/onboarding.tsx",
     "components/onboarding/onboarding-wizard.tsx",
     "components/onboarding/name-step.tsx",
+    "components/onboarding/welcome-step.tsx",
+    "components/onboarding/colleagues-step.tsx",
     "components/onboarding/demos/intro-reel.tsx",
     "lib/onboarding/mutations.ts",
   ])

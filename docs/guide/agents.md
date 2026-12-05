@@ -6,10 +6,54 @@
 vous connectez avec votre identité professionnelle habituelle, sans nouveau compte ni nouveau mot de
 passe.
 
-À la première connexion, l'écran **Bienvenue dans Escouade** vous accueille : son interrupteur
-**Vigilance renforcée** fait demander votre accord avant chaque modification. Si votre nom n'est pas
-déjà connu (ProConnect le fournit d'ordinaire), un second écran vous le demande. Les étapes de
-l'accueil ne chargent rien hors d'Escouade.
+À la première connexion, l'écran **Bienvenue dans Escouade** vous accueille. Il dit ce qu'est un
+collègue IA : il travaille pour vous, lit, cherche et rédige dans les applications auxquelles il a
+accès, et vous rend compte. Son interrupteur **Vigilance renforcée** fait demander votre accord avant
+chaque modification. Votre administration choisit s'il est activé tant que vous n'avez rien choisi.
+Dès que vous le basculez, ici ou dans **Paramètres → Validations**, votre choix est gardé et c'est lui
+qui compte. Changer un autre réglage des validations le fige aussi : la valeur du moment devient
+votre choix, et un changement ultérieur de votre administration ne la touche plus.
+
+Si votre nom n'est pas déjà connu (ProConnect le fournit d'ordinaire), un écran vous le demande ;
+**Continuer** l'enregistre. Le dernier écran, **Vos collègues IA**, présente les collègues de votre
+administration, avec leur rôle, le chef d'équipe en premier. Son bouton (**Écrire à Chef d'équipe**,
+par exemple) ouvre une conversation avec lui. Trois clics suffisent, deux quand votre nom est connu.
+
+Chaque écran a **Passer** : il va à l'écran suivant sans rien faire de ce qu'il propose. Passer
+Bienvenue ne règle pas la Vigilance renforcée ; passer le nom ne l'enregistre pas ; passer Vos
+collègues IA ouvre la page d'accueil, sans conversation. Tout se fait au clavier, et les animations
+s'arrêtent si votre système demande moins de mouvement. Les étapes de l'accueil ne chargent rien hors
+d'Escouade.
+
+### Votre première tâche
+
+La page d'accueil et votre première conversation proposent jusqu'à trois tâches, chacune avec la
+tête et le nom du collègue IA qui s'en charge. Elles ne font que lire : chercher un dossier dans Docs, lire un tableau Grist,
+résumer un texte. Vous ne voyez que celles que vous pouvez lancer : l'application est ouverte, et
+connectée à votre compte si elle le demande. Choisir une tâche l'envoie à son collègue, dans une
+conversation avec lui seul. Si aucune ne vous est ouverte, trois tâches sur un texte que vous collez
+(le résumer, le reformuler, en extraire les dates) s'affichent dans la conversation qu'ouvre le
+bouton de Vos collègues IA.
+
+### Votre première demande de validation
+
+La première fois qu'un collègue IA vous demande votre accord, une bulle au-dessus de la carte
+explique chacun des choix de cette carte : les quatre d'une carte ordinaire, **Autoriser une fois**
+et **Refuser** sur une carte fermée, **Je l'ai fait moi-même** et **Ne pas le faire** quand l'action
+est à faire par vous. Elle rappelle que refuser est sans conséquence. Vous pouvez répondre sans la
+fermer ; **Échap** ou son bouton la ferment et ramènent le curseur sur la carte. Une fois fermée, ou
+la carte répondue, elle ne revient plus sur vos cartes.
+
+### Revoir l'accueil : Découvrir
+
+**Découvrir**, dans le menu qui s'ouvre quand vous cliquez sur votre nom, rejoue l'accueil quand vous le voulez :
+**Bienvenue dans Escouade**, **Vos collègues IA**, puis la bulle de la carte de validation, posée sur
+une carte d'exemple. Le bouton de Vos collègues IA y passe à l'écran suivant au lieu d'ouvrir une
+conversation, et répondre à la carte d'exemple n'envoie rien. **Terminé**, ou **Passer** sur le
+dernier écran, vous ramène là où vous étiez. Découvrir ne change rien : la bulle de votre première
+vraie carte s'affichera toujours si vous ne l'avez pas encore vue, et votre conversation de départ
+reste la même. Seul l'interrupteur **Vigilance renforcée** de Bienvenue agit, si vous le basculez :
+c'est le même réglage que dans les Paramètres.
 
 ## Installer Escouade comme une application
 
@@ -30,9 +74,18 @@ Rien n'est téléchargé d'ailleurs : c'est la même application, servie par vot
 Soyez précis sur le résultat attendu : le document à produire, le ton, la date limite, la personne
 concernée. Le collègue IA vous montre ce qu'il fait au fur et à mesure.
 
-Sa tête vous dit où il en est : il cligne des yeux au repos, ses yeux balaient l'écran quand il
-travaille, des bulles s'allument quand il réfléchit, une pastille rouge bat quand il attend votre
-validation, et il sourit quand il a fini.
+Sa tête vous dit où il en est, dans la conversation comme dans la liste des conversations. Un
+marqueur, en bas à droite de sa tête, le dit par sa forme :
+
+- trois points sur fond bleu : il travaille, ou il réfléchit ;
+- un rond orange marqué d'un « ! », qui bat : il attend votre validation ;
+- un rond vert marqué d'une coche : il a fini. Le marqueur reste 30 secondes, puis disparaît ;
+- pas de marqueur : il est au repos.
+
+Son visage suit aussi : il cligne des yeux au repos, ses yeux balaient l'écran quand il travaille,
+des bulles s'allument quand il réfléchit, et il sourit quand il a fini. Un lecteur d'écran dit son
+nom, son rôle de chef d'équipe et son état, et annonce quand un collègue IA attend votre validation.
+« A fini » ne se garde pas : après un rechargement de la page, le collègue IA est au repos.
 
 ## Joindre un PDF
 
@@ -81,7 +134,9 @@ qu'un administrateur a partagé avec vous s'utilise comme les autres.
 ## Confier une demande à un chef d'équipe
 
 **Disponible.** Un chef d'équipe (« Chef d'équipe » dans le paquet par défaut) ne fait pas le
-travail de ses spécialistes : il répartit votre demande entre les collègues IA de son équipe. Pour
+travail de ses spécialistes : il répartit votre demande entre les collègues IA de son équipe. Vous le
+reconnaissez au béret posé en haut à gauche de sa tête, dans la liste des conversations, dans la
+conversation et à l'écran **Vos collègues IA** de la première connexion. Pour
 « Où en est la demande de subvention de la commune, et qu'avons-nous reçu d'elle ? » :
 
 1. il découpe la demande en questions, une pour Subventions, une pour Courrier ;
@@ -92,24 +147,47 @@ travail de ses spécialistes : il répartit votre demande entre les collègues I
 5. il dit ce qui manque : un collègue qui n'a pas répondu, une question sans réponse, une action
    proposée qui reste à faire.
 
-Chaque consultation s'affiche comme une étape de sa réponse, avec la réponse du spécialiste. Une
-consultation refusée ou en échec le dit en une phrase, par exemple « Subventions est en pause : il
-n'a pas été consulté. »
+Chaque consultation s'affiche comme une étape de sa réponse. Pendant qu'il consulte, la ligne nomme
+les spécialistes au travail : « Consulte Subventions et Courrier… ». Une fois la réponse donnée, elle
+dit qui a été consulté : « Consulté Subventions et Courrier ».
+
+**La carte d'une consultation.** Chaque spécialiste consulté a sa ligne, avec sa tête et son nom, la
+question que le chef d'équipe lui a envoyée et où en est la consultation : **En cours**, **Réponse
+reçue**, **Arrêtée avant une lecture à valider**, **En échec** ou **Refusée**. Si la réponse du
+chef d'équipe s'est arrêtée avant que la consultation rende quoi que ce soit, elle dit **Non
+terminé**. Ouvrez-la pour lire la tâche envoyée, puis ce qui est revenu : sa réponse, ou, pour un
+refus ou un échec, une phrase, par exemple « Subventions est en pause : il n'a pas été consulté. »
+Elle montre aussi chaque étape du spécialiste, en lecture seule, telle qu'il l'a faite dans son
+propre fil.
 
 **Ce qu'un spécialiste consulté peut faire.** Lire, pour vous, avec ses propres applications : les
 lectures de ses applications, votre mémoire, la recherche parmi ses outils. Il n'écrit rien,
 n'envoie rien, n'utilise pas son ordinateur, ne cherche pas sur le web et ne consulte personne.
 Une action qu'il juge utile, il la propose : le chef d'équipe vous la rend comme une proposition,
-jamais comme une action faite. Pour la faire faire, ouvrez une conversation avec ce collègue IA. Le
-bouton « Demander à » sur la carte de la consultation est **à venir**
-([#127](https://github.com/wevalue-consulting/escouade/issues/127)).
+jamais comme une action faite.
+
+**Demander à un spécialiste.** Pour lui faire faire ce qu'il propose, appuyez sur le bouton à son
+nom, par exemple **Demander à Subventions**. Il est sur sa carte quand elle dit **Réponse reçue**,
+**Arrêtée avant une lecture à valider** ou **En échec**. Une nouvelle conversation avec lui s'ouvre,
+avec un texte déjà écrit dans la zone de saisie, par exemple : « Le chef d'équipe vous a consulté
+pour cette tâche : … Votre réponse : … Faites maintenant ce que vous proposiez. » **Rien n'est
+envoyé** : relisez-le, modifiez-le si besoin, puis envoyez. Il a alors ses applications, ses règles
+d'action et la validation habituelle. La tâche et la réponse sont coupées à 2 000 caractères
+chacune, avec « (coupé) » à la fin. Le texte n'est écrit qu'une fois : il ne revient pas si vous
+rechargez la page.
+
+Pas de bouton pendant que le spécialiste travaille, ni après un refus. Si vous ne pouvez pas utiliser
+ce collègue IA, la carte le dit : « Pour faire intervenir Subventions, adressez-vous à un
+administrateur. »
 
 Si une lecture demande votre validation, le spécialiste s'arrête avant, sans rien lire, et la carte
-le dit : « Courrier s'est arrêté avant une lecture qui demande votre validation. » Demandez-la-lui
-dans sa propre conversation.
+le dit : « Courrier s'est arrêté avant une lecture qui demande votre validation. » **Demander à
+Courrier** la lui fait faire dans sa propre conversation, où il vous demande la validation.
 
 **Limites.** Cinq consultations par réponse au plus, 4 minutes chacune, moins dans une tâche
-programmée. Un collègue en pause, ou relié à un agent externe, n'est pas consulté.
+programmée. Un collègue en pause, ou relié à un agent externe, n'est pas consulté. Sur certains
+déploiements, un collègue IA créé dans l'interface ne peut pas encore l'être : la carte dit alors
+« Rédaction ne peut pas encore être consulté. »
 
 ## Voir ce qu'il fait
 
@@ -143,8 +221,49 @@ mot de passe ou des paramètres de sécurité, écrire dans un outil comme Grist
 | **Refuser** | Il ne le fait pas, et sait que vous avez dit non. |
 
 Votre administrateur peut retirer certains choix : pour les envois, par exemple, il peut imposer
-« Autoriser une fois » à chaque fois. Chaque action reste inscrite au registre, quelle que soit votre
-réponse.
+« Autoriser une fois » à chaque fois. Une règle de l'équipe qui demande avant une action fait de même :
+elle l'emporte sur vos propres autorisations, donc la carte n'offre que **Autoriser une fois** et
+**Refuser**. C'est aussi le cas d'une règle de l'équipe qui ne laisse agir le collègue IA que si vous
+le lui avez demandé, quand Escouade ne trouve pas cette action dans votre demande. Pour une action
+sensible (envoyer à d'autres personnes, supprimer, partager, publier, payer, changer des paramètres de
+sécurité et d'accès), cette règle ne retire aucun choix. Vos propres règles comptent de même, tant
+qu'elles existent. Une règle qui demande avant une action ne laisse que ces deux choix, action
+sensible comprise. Une règle qui n'agit que si vous l'avez demandé les laisse seuls quand votre
+demande ne parle pas de l'action, sauf pour une action sensible. Pour autoriser durablement, changez
+ou retirez la règle dans **Paramètres → Validations** : la carte suivante retrouvera ses quatre
+choix. Si votre administration a désactivé les règles personnelles, vos cartes n'offrent que ces deux
+choix ; c'est aussi toujours le cas de celle qui demande avant de partager avec d'autres une
+information de vos conversations privées (voir plus bas). Depuis Slack ou Teams, une carte que l'une de ces règles limite à ces deux
+choix ne s'autorise que si elle montre toute l'action ; sinon, décidez dans Escouade.
+Chaque action reste inscrite au registre, quelle que soit votre réponse.
+
+Avant de partager avec d'autres personnes une information tirée de votre conversation privée ou de sa
+mémoire dans une conversation de groupe, en la passant au collègue IA de quelqu'un d'autre, ou par une
+application qu'Escouade ne reconnaît pas comme un envoi, le collègue IA vous demande, même si vous
+avez désactivé les validations. La carte montre ce qui serait partagé, à qui, et n'offre que
+**Autoriser une fois** et **Refuser**.
+
+Un envoi par une application connectée qu'Escouade reconnaît comme un envoi (un message posté par
+l'application Slack, un courriel) ne passe pas par cette carte : il suit la carte **Envoyer à
+d'autres personnes**, qui offre ses quatre choix, sauf si votre administrateur l'a réglée sur
+**Demander à chaque fois**. Un **Toujours ici** sur cette carte vaut pour tous les envois de cet
+outil, extraits de mémoire compris.
+
+Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour ce
+partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer sans
+demander, si aucune règle plus stricte ne vise ce partage. Une règle de votre équipe ou une autre de
+vos règles qui demande, qui vous laisse la main ou qui n'agit que si c'est déjà autorisé l'emporte,
+même écrite pour tous les partages (`*`). Pour être de nouveau consulté, retirez-la dans
+**Paramètres → Validations**, ou passez-la à **Demander avant d'agir**. Si votre administrateur a
+désactivé les règles personnelles, aucune n'est lue, et chaque partage vous est demandé.
+
+Ce que montre la carte : le texte jusqu'à 2 000 caractères, coupé au-delà. Une partie de ce qui
+ressemble à un mot de passe, une clé ou un jeton (`password=…`, `Bearer …`) est remplacée par
+« [private value] » ; le reste s'affiche tel quel. Ce qui est masqué ou coupé
+partira quand même, en clair et en entier, si vous autorisez : en cas de doute, refusez. Depuis Slack
+ou Teams, vous ne pouvez l'autoriser que si la carte y montre tout le texte, sans rien de coupé ni de
+masqué ; sinon, décidez dans Escouade, dont la carte montre le même aperçu, plus long. Le refuser reste
+possible depuis la messagerie.
 
 Pour un mot de passe à saisir sur un site, le collègue IA ne le fait jamais à votre place : la carte
 vous propose **Je l'ai fait moi-même** ou **Ne pas le faire**.
@@ -172,10 +291,13 @@ que par vous. Son titre, proposé par le modèle, est en français.
 ### Supprimer une conversation
 
 **Disponible.** Une conversation supprimée disparaît de votre liste et de celle des autres membres.
-Les fils de travail qu'elle a lancés sont supprimés avec elle : ceux des sous-agents, à qui le
-collègue IA a confié une partie de la tâche, et ceux des collègues qu'il a consultés. Ils ne sont
-plus lisibles par personne, même par leur adresse. Dans une conversation à plusieurs, cela vaut
-pour le fil de chaque collègue IA et de chaque membre.
+Les fils de ses sous-agents et de ses consultations sont supprimés avec elle : ceux des
+sous-agents, à qui le collègue IA a confié une partie de la tâche, et ceux des collègues qu'il a
+consultés. Ils ne sont plus lisibles par personne, même par leur adresse. Dans une conversation à
+plusieurs, cela vaut pour le fil de chaque collègue IA et de chaque membre. Cela vaut aussi quand la
+réponse du collègue IA a été arrêtée pendant que son sous-agent travaillait, ou quand le serveur a
+redémarré avant la fin de cette réponse : le fil d'un sous-agent garde dès son lancement le lien
+vers sa conversation.
 
 Un sous-agent ou un collègue consulté encore au travail au moment de la suppression peut finir sa
 tâche, mais son fil est effacé dès qu'il a fini. Aucun nouveau sous-agent ni aucune nouvelle

@@ -31,6 +31,7 @@ import { billingMessage, chain } from "../model-billing";
 import { markUntrusted } from "../untrusted-content";
 import type { AgentActor, AgentProfile } from "./profile-types";
 import { readRefusal, refusalSentence } from "./provider-refusal";
+import { teamLeadOf } from "./team-lead";
 
 /** Un collègue de l'équipe, tel que la personne qui demande le voit en ce moment. */
 export type Coequipier = {
@@ -40,6 +41,12 @@ export type Coequipier = {
   role: string;
   /** Il tourne hors de ce déploiement : il ne peut pas être consulté en v1. */
   distant: boolean;
+  /**
+   * Escouade (#151) : distant par son genre, mais à l'adresse que le déploiement donne aux collègues
+   * créés dans l'interface (`MANAGED_AGENT_AG_UI_URL`). Sa page le dit « Intégré » : son refus ne
+   * peut pas dire qu'il tourne hors d'Escouade.
+   */
+  creeDansLInterface?: boolean;
   /** La personne l'a mis en pause. */
   enPause: boolean;
 };
@@ -61,11 +68,18 @@ export type EquipesDeps = {
   roster: (
     actor: AgentActor,
   ) => Promise<
-    readonly Pick<
+    readonly (Pick<
       AgentProfile,
       "id" | "name" | "title" | "roleDescription" | "hidden" | "deletedAt"
-    >[]
+    > &
+      Partial<Pick<AgentProfile, "endpoint">>)[]
   >;
+  /**
+   * Escouade (#151) : l'adresse que le déploiement donne aux collègues créés dans l'interface
+   * (`MANAGED_AGENT_AG_UI_URL`), comparée comme la page d'un collègue la compare pour le dire
+   * « Intégré » (`builtIn`, `agents/routes.ts`). Absente sur un déploiement qui n'en a pas.
+   */
+  adresseDuDeploiement?: string;
   /** Les droits `bot` du chef (`botsReachableFrom`). */
   atteignables: (chefId: string) => Promise<readonly string[]>;
   /** La pause, par personne (`isBotPaused`, qui échoue fermé). */
@@ -84,17 +98,15 @@ export type Equipes = {
   equipe(actorId: string, chefId: string): Promise<Equipe>;
 };
 
-function objetSimple(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** Le marqueur que porte cette ligne : un collègue intégré dont la configuration dit `teamLead: true`. */
+/**
+ * Le marqueur que porte cette ligne : un collègue intégré dont la configuration dit `teamLead: true`.
+ *
+ * Escouade (#150) : lu par `teamLeadOf` (#81), la lecture de l'écran, et non par une seconde copie.
+ * Elle lit aussi une configuration enregistrée en chaîne JSON par un ancien bureau : l'écran et la
+ * consultation ne peuvent plus se contredire sur le même collègue.
+ */
 export function porteLeMarqueur(ligne: LigneDAgent | undefined): boolean {
-  return (
-    ligne?.type === "built_in" &&
-    objetSimple(ligne.configuration) &&
-    ligne.configuration.teamLead === true
-  );
+  return ligne !== undefined && teamLeadOf(ligne.type, ligne.configuration).on;
 }
 
 export function createEquipes(deps: EquipesDeps): Equipes {
@@ -142,6 +154,11 @@ export function createEquipes(deps: EquipesDeps): Equipes {
             role: profile.roleDescription.trim() || profile.title.trim(),
             // Un genre illisible compte comme distant : refusé plutôt que lancé sans liste blanche.
             distant: genres.get(profile.id) !== "built_in",
+            // Dit seulement quand il l'est : la liste lue par les consignes du chef n'en change pas.
+            ...(typeof profile.endpoint === "string" &&
+            profile.endpoint === deps.adresseDuDeploiement
+              ? { creeDansLInterface: true }
+              : {}),
             enPause: await deps.enPause(actorId, profile.id).catch(() => true),
           }),
         ),
@@ -200,17 +217,31 @@ export function consultables(equipe: Equipe): Coequipier[] {
 }
 
 /**
+ * Escouade (#150) : ce que lit le chef d'équipe quand personne de son équipe n'est consultable (tous
+ * en pause, distants, cachés, ou sans droit `bot`), à la place de la liste : dans ses consignes comme
+ * dans un refus. Décision de Félix : il garde ses consignes, pour savoir qu'il est chef d'équipe.
+ */
+export const PERSONNE_N_EST_CONSULTABLE =
+  "Personne de ton équipe n'est consultable pour l'instant.";
+
+/**
  * La section `team_lead` du prompt d'un chef d'équipe, au mot près de la spec (§1), avec une ligne
  * par collègue qu'il peut consulter. Elle se place juste après son rôle et avant les consignes de la
  * personne (`builtInAgentConfiguration`).
  */
 export function consignesDuChef(equipe: readonly Coequipier[]): string {
+  const qui =
+    equipe.length > 0
+      ? [
+          "Tu es chef d'équipe. Ton équipe :",
+          ...equipe.map(
+            (membre) =>
+              `- ${membre.name} (${membre.id})${membre.role ? ` : ${membre.role}` : ""}`,
+          ),
+        ]
+      : [`Tu es chef d'équipe. ${PERSONNE_N_EST_CONSULTABLE}`];
   return [
-    "Tu es chef d'équipe. Ton équipe :",
-    ...equipe.map(
-      (membre) =>
-        `- ${membre.name} (${membre.id})${membre.role ? ` : ${membre.role}` : ""}`,
-    ),
+    ...qui,
     "",
     "Quand une demande touche le domaine d'un collègue de ton équipe :",
     "1. Découpe-la en questions, une par collègue concerné.",
@@ -232,11 +263,11 @@ export function consignesDuChef(equipe: readonly Coequipier[]): string {
 /** Ce que lisent le modèle (après `Refused.` pour un refus) et la personne, sur la carte. */
 export type DeuxTextes = { modele: string; personne: string };
 
-/** L'équipe, en noms et identifiants, pour un refus. */
+/** L'équipe, en noms et identifiants, pour un refus ; la phrase des consignes quand elle est vide. */
 function nommee(equipe: readonly Coequipier[]): string {
   return equipe.length > 0
-    ? equipe.map((membre) => `${membre.name} (${membre.id})`).join(", ")
-    : "aucun collègue";
+    ? `Ton équipe : ${equipe.map((membre) => `${membre.name} (${membre.id})`).join(", ")}.`
+    : PERSONNE_N_EST_CONSULTABLE;
 }
 
 /**
@@ -264,7 +295,7 @@ export const refus = {
     equipe: readonly Coequipier[],
     chef: string,
   ): DeuxTextes => ({
-    modele: `Consultation refusée : « ${identifiant} » ne fait pas partie de ton équipe. Ton équipe : ${nommee(equipe)}.`,
+    modele: `Consultation refusée : « ${identifiant} » ne fait pas partie de ton équipe. ${nommee(equipe)}`,
     personne: `Ce collègue IA ne fait pas partie de l'équipe de ${chef}.`,
   }),
   enPause: (nom: string): DeuxTextes => ({
@@ -274,6 +305,15 @@ export const refus = {
   distant: (nom: string): DeuxTextes => ({
     modele: `Consultation refusée : ${nom} tourne ${horsDu(productName())} et ne peut pas être consulté. Réponds sans lui et dis-le.`,
     personne: `${nom} tourne ${horsDu(productName())} : il ne peut pas être consulté.`,
+  }),
+  /**
+   * Escouade (#151) : un collègue créé dans l'interface d'un déploiement à `MANAGED_AGENT_AG_UI_URL`.
+   * Distant par son genre, mais « Intégré » sur sa page : le texte du collègue distant serait faux.
+   * La spec n'a pas de ligne pour ce cas ; ce texte est proposé pour son tableau (§2).
+   */
+  creeDansLInterface: (nom: string): DeuxTextes => ({
+    modele: `Consultation refusée : ${nom} ne peut pas encore être consulté sur ce déploiement. Réponds sans lui et dis-le.`,
+    personne: `${nom} ne peut pas encore être consulté.`,
   }),
   /** Commun aux sous-agents et aux consultations. */
   plafond: (max: number): DeuxTextes => ({
@@ -294,9 +334,13 @@ export const refus = {
 
 /** Les échecs du tableau de la spec (§2) : la consultation a tourné et n'a pas abouti. */
 export const echecs = {
-  /** `raccourci` : le délai a été raccourci par l'échéance du chef. */
+  /**
+   * `raccourci` : le délai a été raccourci par l'échéance du chef. Escouade (#150) : le modèle lit
+   * « à temps » quel que soit le délai, pour ne pas répéter « 4 minutes » quand il a été raccourci ;
+   * seule la personne lit la durée.
+   */
   delai: (nom: string, raccourci: boolean): DeuxTextes => ({
-    modele: `${nom} n'a pas répondu dans les ${minutes()} minutes. Réponds sans sa réponse et dis-le.`,
+    modele: `${nom} n'a pas répondu à temps. Réponds sans sa réponse et dis-le.`,
     personne: raccourci
       ? `${nom} n'a pas répondu à temps.`
       : `${nom} n'a pas répondu dans les ${minutes()} minutes.`,
@@ -310,6 +354,14 @@ export const echecs = {
     personne: `${nom} s'est arrêté avant une lecture qui demande votre validation.`,
   }),
   /**
+   * Escouade (#150) : ce que garde la demande de validation que le spécialiste avait ouverte, retirée
+   * quand il s'arrête avant elle (spec 01, §3). Le texte d'un sous-agent (`SUBAGENT_HANDED_BACK`)
+   * renvoie à la conversation, où le collègue IA demanderait à nouveau : le chef d'équipe n'a pas
+   * cet outil et ne demandera rien. Celui-ci renvoie au bouton de la carte.
+   */
+  demandeRetiree: (nom: string): string =>
+    `${nom} s'est arrêté avant cette lecture pendant une consultation : rien n'a été fait. Pour la lui faire faire, utilisez le bouton « Demander à ${nom} » de la carte de la consultation.`,
+  /**
    * Tout autre échec (une pause posée au lancement, un budget, une erreur du collègue). La spec n'en
    * donne pas le texte : celui-ci suit la forme de l'échec pour quota.
    *
@@ -322,6 +374,13 @@ export const echecs = {
     personne: `${nom} n'a pas pu répondre.`,
   }),
 };
+
+/** Le refus d'un collègue distant, ou créé dans l'interface d'un déploiement qui l'enregistre distant. */
+function refusDuDistant(membre: Coequipier): DeuxTextes {
+  return membre.creeDansLInterface
+    ? refus.creeDansLInterface(membre.name)
+    : refus.distant(membre.name);
+}
 
 /** Le verdict d'une consultation demandée : le collègue à lancer, ou le refus à rendre. */
 export type Verdict =
@@ -353,7 +412,7 @@ export function verdictDeConsultation(
         equipe.chef.name,
       ),
     };
-  if (membre.distant) return { ok: false, refus: refus.distant(membre.name) };
+  if (membre.distant) return { ok: false, refus: refusDuDistant(membre) };
   if (membre.enPause) return { ok: false, refus: refus.enPause(membre.name) };
   return { ok: true, collegue: membre };
 }

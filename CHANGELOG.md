@@ -23,6 +23,26 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     d'administration `skillSharing` et le lien de la page Montrer vers ces écrans sont retirés. Les
     entrées qui mènent à un enregistrement sans destination sont masquées.
   - Les tables de Learning restent en base : la migration qui les retire viendra avec #32.
+- **Lot 3, C** (#32) : les tables d'Intelligence et de Learning quittent la base, et le Recorder
+  n'enregistre plus.
+  - **La migration `0093_retrait_intelligence` supprime des données, sans retour possible autrement
+    que par une sauvegarde** : les tables `learning_settings`, `learning_thread_bindings`,
+    `learning_person_spaces`, `learning_skill_sharing`, `learning_open_skills`,
+    `learning_skill_approvals` et `recorder_trajectory_bindings`, et les colonnes
+    `intelligence_memory_id` et `intelligence_digest` de `personal_memories` (avec leur index). Plus
+    rien ne les écrivait depuis B ; seule la liste des enregistrements, retirée ici, lisait encore
+    `recorder_trajectory_bindings`. Les mémoires elles-mêmes restent : aucune ligne de
+    `personal_memories` n'est supprimée. **Faites une sauvegarde de la base avant de déployer.**
+  - **`intelligence_channel_mappings` devient `channel_threads`** (migration `0092_channel_threads`),
+    sans toucher à ses lignes : c'est le lien entre une conversation et le fil de chacun, avec le
+    modèle choisi. Une image d'avant cette version ne trouve plus la table : revenir en arrière
+    demande de restaurer la sauvegarde, pas seulement l'image.
+  - Le Recorder refuse d'enregistrer, et ne demande plus de passe de capture à
+    `/api/copilotkit/trajectory/<id>/connect` ; un enregistrement gardé dans le navigateur par une
+    version d'avant y reste, sans être envoyé, jusqu'à ce que la personne l'efface. Il ne lit plus
+    l'espace Learning de la personne. Enregistrer dans le navigateur d'un collègue IA est
+    refusé par le serveur avant toute connexion du Recorder. Les routes `/api/recorder/learning` et
+    `/api/recorder/recordings` sont retirées.
 - **Image tout-en-un** : un dossier par collègue IA (`COMPUTER_SEPARATE_WORKSPACES=on`) par défaut
   dès qu'un fournisseur d'identité est configuré. Une instance déjà utilisée en équipe avec cette
   image doit déplacer ses anciens fichiers de la racine de `/workspace`, ou poser la variable à `off`.
@@ -135,6 +155,163 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     pour les sous-agents aussi.
   - Au registre, les actions d'un spécialiste consulté ont le genre d'initiateur `consultation`
     (« Consulté par un chef d'équipe »).
+- **Validations : Vigilance renforcée par le déploiement, carte fermée d'une règle d'équipe** (#132) :
+  - `OPENBOT_ASK_BEFORE_CHANGES_DEFAULT` fixe « Vigilance renforcée » pour qui ne l'a pas encore
+    réglée, dans les deux éditions : `true` ou `1` l'active, `false` ou `0` la désactive. **Absente,
+    rien ne change** (désactivée). **Toute autre valeur refuse le démarrage.** Lue au
+    démarrage du serveur (la changer demande un redémarrage), jamais écrite : une personne qui a
+    basculé l'interrupteur, ou changé un autre réglage des validations, garde son choix.
+    `.env.souverain.example` la pose à `true`.
+  - **Une règle d'équipe qui demande ouvre une carte fermée** : « Autoriser une fois » et
+    « Refuser » seulement, aussi quand c'est la relecture automatique qui demande sur une action
+    que la règle vise. Le serveur refuse « Pour cette conversation » et « Toujours ici » sur cette
+    carte, qui n'y prenaient jamais effet. Depuis une messagerie, elle ne s'autorise que si elle
+    montre toute l'action, comme les autres cartes fermées.
+- **Équipe : carte de consultation et « Demander à »** (#127) : chaque consultation a sa carte, avec
+  la tête et le nom du spécialiste, la tâche envoyée, son état (en cours, réponse reçue, arrêtée
+  avant une lecture à valider, en échec, refusée) et ce qui est revenu, sans l'avertissement écrit
+  pour le chef d'équipe. Elle s'ouvre sur les étapes du spécialiste, en lecture seule. Pendant qu'il
+  consulte, la ligne nomme les spécialistes : « Consulte Subventions et Veille… ». Le bouton
+  **Demander à Subventions** (au nom du spécialiste) ouvre une nouvelle conversation avec lui, le
+  texte de la spec écrit dans la zone de saisie et jamais envoyé sans la personne ; la tâche et la
+  réponse y sont coupées à 2 000 caractères. Le texte ne passe pas par l'adresse. Sans accès à ce
+  collègue IA, la carte dit de s'adresser à un administrateur.
+- **Équipe : suites de #81** (#151) : la section **Son équipe** d'un chef d'équipe qui a des
+  applications prévient qu'un contenu piégé lu par un spécialiste peut le pousser à écrire. Un
+  collègue IA créé dans l'interface d'un déploiement à `MANAGED_AGENT_AG_UI_URL` n'est plus dit
+  « sur le Bot géré » : sa ligne dit qu'il a été créé dans l'interface et ne peut pas encore être
+  chef d'équipe, et sa consultation est refusée sans le dire hors d'Escouade. Le refus de l'API pour
+  un collègue relié à une adresse vaut pour les deux cas.
+- **Équipe : suites de la consultation** (#150) :
+  - le chef d'équipe lit « n'a pas répondu à temps » pour une consultation dépassée, quel que soit
+    le délai ; la personne lit toujours la durée quand elle n'a pas été raccourcie ;
+  - un chef d'équipe sans collègue consultable garde ses consignes, avec « Personne de ton équipe
+    n'est consultable pour l'instant. » à la place de la liste ; un refus hors équipe dit la même
+    chose, et non plus « Ton équipe : aucun collègue. » ;
+  - la demande de validation retirée quand un spécialiste s'arrête avant une lecture garde un texte
+    en français, qui renvoie au bouton « Demander à » ;
+  - le modèle d'un spécialiste consulté ne reçoit plus les deux outils d'état du runtime
+    (`AGUISendStateSnapshot`, `AGUISendStateDelta`) : la liste blanche tient au fournisseur ;
+  - l'essai d'une règle sur l'historique et « Et si… ? » rejouent l'action d'un spécialiste consulté
+    comme une consultation, plus comme celle de la personne ; « Et si… ? » propose « A team lead
+    consulting it » et dit qu'il ne rejoue pas la lecture seule ;
+  - la télémétrie produit compte une consultation arrêtée par son délai comme un dépassement de
+    délai (`timeout`), plus comme une annulation ;
+  - la consultation lit le marqueur de chef d'équipe comme l'écran (`teamLeadOf`), configuration en
+    chaîne JSON comprise ;
+  - dans une conversation, la carte d'un `run_subagent` où le chef d'équipe se nomme lui-même ne
+    passe plus une image pour une consultation : le collègue de la conversation est connu dès le
+    premier rendu.
+- **Première connexion** (#84, spec 03) :
+  - **Bienvenue** dit ce qu'est un collègue IA. Une troisième étape, **Vos collègues IA**, présente
+    les collègues de l'administration (le chef d'équipe d'abord ; sans paquet, les collègues
+    intégrés). Son bouton termine l'accueil et ouvre une conversation avec le chef d'équipe, ou le
+    premier collègue. Le nom, s'il est demandé, se valide par **Continuer** et non plus par
+    **Commencer**. Chaque étape a **Passer**, qui n'écrit rien pour elle ; sur la dernière, il
+    termine l'accueil et ouvre la page d'accueil.
+  - **Propositions de première tâche portées par le paquet** : `starter_suggestions` par collègue
+    (trois au plus ; `title`, 60 caractères au plus, `message`, `tools`). Une proposition dont un
+    outil n'est pas une lecture relue de son application est écartée au démarrage, et le journal le
+    dit (`starter-suggestion-skipped`) ; le serveur démarre quand même. Pour chaque personne, le
+    serveur ne montre que les propositions dont chaque outil est accordé au collègue et utilisable
+    par elle (`GET /api/accueil`) : trois au plus, chacune avec l'avatar et le nom de son collègue,
+    et son message part à ce collègue. Sans proposition retenue, trois tâches générales sur un texte
+    collé. Les propositions d'OpenBot (Hacker News, Google Maps, Gmail, budget de voyage) sont
+    retirées. Le paquet par défaut en livre quatre.
+  - **La bulle de la première carte de validation** explique les choix affichés sur la carte, et
+    seulement eux, une seule fois par personne (`approvalCardExplained` dans `users.preferences`).
+  - **Retirés** : l'entrée « Escouade pour les organisations » (« OpenBot for Business ») de
+    l'édition personnelle et son dialogue, le lien vers l'édition commerciale de la page d'accueil
+    et celui de la création d'un collègue IA.
+- **Visages : béret du chef d'équipe et états visibles** (#86, spec 07) : le chef d'équipe porte une
+  pastille en forme de béret, en haut à gauche de sa tête, dans la liste des conversations, dans la
+  conversation et à l'étape « Vos collègues IA » de la première connexion. Le béret n'est plus
+  l'accessoire d'aucune tête : `tete-06` porte l'étoile, `tete-15` les joues. L'état d'un collègue
+  IA se voit par un marqueur en bas à droite, une forme par état : trois points sur fond bleu (au
+  travail, réfléchit), rond orange marqué d'un « ! » (attend une validation), rond vert marqué d'une
+  coche (a fini, 30 secondes). Il se tire des signaux que le navigateur a déjà : cartes en attente
+  de `GET /api/approvals`, tour de la conversation, reprise après une validation, drapeau `busy` et
+  `work` des conversations. Le texte alternatif dit le nom, le rôle de chef d'équipe et l'état ; une
+  région `aria-live` polie annonce le passage à « attend votre validation ». La liste des collègues
+  IA (`GET /api/agents`) porte `isTeamLead`. La boîte des validations est relue toutes les 10
+  secondes sur tout l'écran, et plus seulement sur les écrans de validation.
+- **Découvrir** (#85, spec 03 §5) : une entrée du menu du compte (`/decouvrir`) rejoue Bienvenue,
+  Vos collègues IA et la bulle de la carte de validation, posée sur une carte d'exemple. Elle
+  n'écrit ni `approvalCardExplained`, ni la conversation de départ, ni l'étape de l'accueil ; seul
+  l'interrupteur « Vigilance renforcée » de Bienvenue agit, si on le bascule.
+  Le bouton de Vos collègues IA y passe à l'écran suivant ; **Terminé** ramène là où l'on était.
+- **Validations : carte fermée d'une règle d'équipe « Agir si c'est déjà autorisé »** (#158) : quand
+  la personne n'a pas demandé l'action dans la conversation, ou sans relecteur pour l'établir, la
+  carte n'offre plus que « Autoriser une fois » et « Refuser », aussi quand c'est la relecture
+  automatique qui demande. Le serveur refuse « Pour cette conversation » et « Toujours ici », qui n'y
+  prenaient jamais effet : la règle d'équipe passait avant. La carte d'un envoi, d'une suppression,
+  d'un paiement ou d'une autre catégorie reste ordinaire : la règle ne l'atteint pas, et ces deux
+  choix y prennent effet. Une règle personnelle « Agir si c'est déjà autorisé » garde la carte
+  ordinaire. Depuis une messagerie, la carte fermée ne s'autorise que si elle montre toute
+  l'action, comme les autres.
+- **Nom du produit dans l'interface** (#121) : le texte de l'interface cite le `product_name` du
+  paquet, en français comme en anglais, et non plus « OpenBot » en anglais ni « Escouade » écrit en
+  dur en français. « This OpenBot » et « cette installation d'Escouade » deviennent « this
+  deployment » et « ce déploiement ». Restent sous leur nom l'application de bureau, l'extension
+  Recorder, l'application mobile retirée et l'offre d'hébergement de l'amont. Au démarrage, le
+  sous-titre écrit par le logiciel (« Powered by … », « Fonctionne avec … ») suit aussi un
+  `product_name` renommé plus tard : chaque nom sous lequel le déploiement démarre est noté dans
+  `enterprise_settings` (clé `product_names`), sans migration. Chaque sous-titre garde sa langue en
+  base ; l'interface affiche « Powered by … » et « Fonctionne avec … » dans la langue de la personne.
+- **Validations : la carte d'une tâche reste fermée** (#171) : dans la conversation d'une tâche
+  lancée depuis un point de suivi, la carte d'une action fermée (règle d'équipe, catégorie fermée par
+  l'administration, document Docs, invitation) perdait ce drapeau. Or la personne peut lier cette
+  conversation à Slack ou Teams, et y répondre à la carte. Depuis la messagerie, une telle carte
+  s'autorisait donc même coupée. Elle ne s'y autorise plus que si elle montre toute l'action, comme
+  ailleurs ; « Refuser » reste possible. Un refus de « Toujours ici » sur cette carte dit maintenant
+  que l'action demande à chaque fois.
+- **Équipe : suivre une demande dans le registre** (#83, #155) : chaque demande faite à un collègue
+  IA ouvre une chaîne, que portent toutes les entrées du registre qu'elle produit. **Suivre cette
+  demande** filtre le registre sur elle, export compris. On y voit les consultations, les relais, les
+  validations et leur reprise, `model.refused` et `agent.dial_refused`, et les actions d'ordinateur
+  d'une conversation du navigateur, d'un pas à l'autre. Une routine, une tâche, une conversation de
+  groupe et un suivi programmé ouvrent leur propre chaîne. Le serveur seul écrit la chaîne : l'app
+  nomme le run en cours, et le serveur relit la chaîne de ce run, gardée un jour, sans migration.
+- **Grist : refus pour secret au registre** (#144) : une écriture Grist refusée parce qu'une colonne
+  au nom de mot de passe ou de clé porte une valeur est consignée comme sur les autres connecteurs,
+  en `sensitive_tool_arguments` (avec le chemin et la catégorie trouvés, jamais la valeur), et non
+  plus en `before_approval`. Chercher cette catégorie au registre donne tous les refus pour secret.
+- **Validations : pas de choix durable sans effet** (#169) : une carte n'offre « Pour cette
+  conversation » et « Toujours ici » que s'ils prendront effet, règle écrite dans `docs/approvals.md`.
+  Sinon elle est fermée, « Autoriser une fois » et « Refuser » seulement, et le serveur refuse les
+  deux autres réponses : sous une règle personnelle qui demande avant l'action, sous une règle
+  personnelle « Agir si c'est déjà autorisé » quand la personne n'a pas demandé l'action, et sur
+  toute carte que `decideAction` fait demander quand les règles personnelles sont désactivées (la
+  carte d'un partage d'information privée, elle, est fermée de toute façon depuis #174). Sous une règle personnelle « Agir si c'est
+  déjà autorisé », la carte d'une action sensible (envoi, suppression, partage, publication,
+  paiement, paramètres de sécurité) reste ordinaire, de même que, pour une règle sans compte, celle
+  d'un appel qui nomme un compte : la règle ne les atteint pas, et ces deux choix y prennent effet.
+  Depuis Slack ou Teams, une carte fermée ne s'autorise que si elle montre toute l'action : sous ces
+  règles, ou règles personnelles désactivées, une action plus longue que la carte se décide dans
+  Escouade. « What would happen if… » le dit aussi.
+- **Évaluation : le lanceur réduit** (#92, pour #138) : `scripts/evaluation/` mesure le pari du chef
+  d'équipe selon la spec 06. Une instance jetable (`instance.sh`, bornée, détruite même en cas
+  d'échec) ; un pilote, puis une série d'ordre tiré au sort ; un décideur des cartes de validation ;
+  des critères vérifiés sur chaque livrable ; un plafond en dollars, garde dure avant chaque
+  tentative ; la règle de rejeu des refus du fournisseur ; l'échantillon de la note à l'aveugle et
+  sa clé, à part. Aucun secret n'est écrit. Guide : [Évaluation](docs/guide/evaluation.md). Les cas
+  et le paquet d'essai suivent.
+- **Validations : la carte d'un partage privé est fermée** (#174) : avant de partager avec d'autres
+  une information tirée d'une conversation privée ou de la mémoire, la carte n'offre plus que
+  « Autoriser une fois » et « Refuser » ; le serveur refuse « Pour cette conversation » et « Toujours
+  ici ». Elle montre le texte jusqu'à 2 000 caractères, au lieu de 280, avec une coupe marquée au-delà.
+  Depuis Slack ou Teams, elle ne s'autorise que si elle y montre tout le texte ; avant, un texte coupé
+  à 280 caractères passait pour entier. Couper l'interrupteur des validations, ou ajouter une règle
+  personnelle, ne retire plus une telle demande en attente. Une règle « Agir sans demander »
+  enregistrée avant (un ancien « Toujours ici ») laisse encore passer le partage sans carte, si
+  aucune règle plus stricte ne vise ce partage : la personne la retire dans Paramètres → Validations.
+  Correction d'un défaut antérieur : le contrôle laissait passer le partage devant toute règle
+  personnelle de ce public, quel que soit son comportement, même « Demander avant d'agir » ou « Vous
+  laisser la main », et même quand l'administrateur avait désactivé les règles personnelles ; il
+  ignorait aussi les règles d'équipe et les règles plus larges. Désormais, une règle d'équipe ou
+  personnelle plus stricte, globs compris, l'emporte, et aucune règle personnelle n'est lue quand
+  elles sont désactivées. Ce contrôle vaut pour un groupe, un passage de relais ou un envoi par
+  application non reconnu comme un envoi ; un envoi reconnu garde sa carte d'envoi ordinaire.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

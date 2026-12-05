@@ -1,4 +1,5 @@
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 /**
  * The current answer each "Settings for this Bot" row states, computed from its query on every
  * render so it updates itself when the page behind it changes something.
@@ -90,7 +91,7 @@ export function reachSummary(transports: readonly string[]): string {
     .sort((a, b) => a.localeCompare(b));
   return places.length
     ? places.join(", ")
-    : t("Seulement dans Escouade", "Only in OpenBot");
+    : t(`Seulement dans ${PRODUCT}`, `Only in ${PRODUCT}`);
 }
 
 /** The apps feeding this Bot facts, and whether it checks in on them. */

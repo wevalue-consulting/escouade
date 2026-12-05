@@ -69,7 +69,7 @@ chaque appel est `server/src/plugins/plugin-store/calls.ts`.
    sans navigateur : le sous-agent crée son propre exécuteur de tour à chaque appel
    (`createTurnRunner`, `server/src/agents/subagent.ts:172`). Il a donc le délai de ces tours, cinq
    minutes (`TURN_LIMITS.turnTimeoutMs`, `toolkit/src/limits.ts:10`, appliqué par
-   `toolkit/src/run-turn.ts:1109-1122`). Un tour lancé depuis le navigateur n'a pas de durée maximale :
+   `toolkit/src/run-turn.ts:1110-1134`). Un tour lancé depuis le navigateur n'a pas de durée maximale :
    seul `AGENT_STALL_TIMEOUT_MS`, non défini par défaut, coupe un collègue qui ne produit plus rien
    (`docs/configuration.md:68`).
 3. **Le passage de relais** (`message_bot`, `server/src/agents/handoff.ts`, `handoff-tool.ts`,
@@ -141,7 +141,8 @@ conversation.
 - **Son stockage.** Le marqueur est la clé booléenne `teamLead` de `agents.configuration`, sans
   migration. Une seconde clé booléenne, `teamLeadFromPackage`, dit que le paquet le déclare ; seule
   la synchronisation du paquet l'écrit. Tranché dès l'issue 1, qui écrit le marqueur depuis le
-  paquet.
+  paquet. L'écran et la consultation le lisent par la même fonction (`teamLeadOf`,
+  `server/src/agents/team-lead.ts`, #150).
 - **Son équipe** est la liste de ses droits `bot`, gérés dans la section existante de
   `handoff-panel.tsx`, qui s'intitule « Son équipe » quand le collègue est chef d'équipe. Il n'y a
   pas de second mécanisme de droits : un droit `bot` permet le passage de relais à tout collègue, et
@@ -187,6 +188,14 @@ conversation.
   Un collègue consulté ne fait que lire. Une action qu'il propose, rends-la à la personne comme une
   proposition, jamais comme une action faite. Une question que tu peux traiter seul, traite-la sans
   consulter.
+  ```
+
+  Quand personne de son équipe n'est consultable (tous en pause, distants, cachés, ou sans droit
+  `bot`), le chef d'équipe garde cette section, pour savoir qu'il l'est. Les trois premières lignes
+  deviennent alors une seule (décision de Félix, #150) :
+
+  ```text
+  Tu es chef d'équipe. Personne de ton équipe n'est consultable pour l'instant.
   ```
 
 - Le marqueur donne aussi le béret de son avatar (spec 07). Il ne retire aucun outil ;
@@ -265,9 +274,14 @@ conversation.
     sous-agent avec le reste de ce qu'il sait de son parent. Un tour lancé depuis le navigateur n'en
     a pas : la consultation a ses 4 minutes.
   - Le délai est donné au tour du spécialiste par l'option `turnTimeoutMs` de `createTurnRunner`
-    (`toolkit/src/run-turn.ts:722`).
+    (`toolkit/src/run-turn.ts:736`).
   - Une consultation arrêtée est rendue en échec, avec les textes du tableau ci-dessous. Le chef
-    d'équipe le dit dans le même tour.
+    d'équipe le dit dans le même tour. Le modèle lit « n'a pas répondu à temps » quel que soit le
+    délai (décision de Félix, #150) : il ne peut pas répéter « 4 minutes » quand l'échéance l'a
+    raccourci. Seule la personne lit la durée.
+  - La télémétrie produit compte une consultation arrêtée par son délai comme un dépassement de
+    délai (`timeout`), et non comme une annulation : le minuteur dit pourquoi il arrête le tour
+    (#150).
 - **Redémarrage.** Un redémarrage du serveur coupe le tour du chef d'équipe et ses consultations,
   comme il coupe aujourd'hui tout tour en cours : l'agent voit la réponse s'interrompre et relance sa
   demande. Rien n'a été écrit, puisque les spécialistes ne font que lire. L'arbitrage de #68 disait
@@ -282,13 +296,13 @@ conversation.
 | Cas | Ce que lit le modèle | Ce que lit la personne, sur la carte |
 |---|---|---|
 | Le demandeur n'est pas chef d'équipe. | `Refused.` Consultation refusée : seul un chef d'équipe consulte un collègue. Fais ce travail toi-même. | <Chef> n'est pas chef d'équipe : il ne peut consulter personne. |
-| Le collègue n'est pas dans l'équipe, n'existe pas, ou la personne ne le voit pas. | `Refused.` Consultation refusée : « <identifiant> » ne fait pas partie de ton équipe. Ton équipe : <noms et identifiants>. | Ce collègue IA ne fait pas partie de l'équipe de <Chef>. |
+| Le collègue n'est pas dans l'équipe, n'existe pas, ou la personne ne le voit pas. | `Refused.` Consultation refusée : « <identifiant> » ne fait pas partie de ton équipe. Ton équipe : <noms et identifiants>. Si personne de l'équipe n'est consultable : `Refused.` Consultation refusée : « <identifiant> » ne fait pas partie de ton équipe. Personne de ton équipe n'est consultable pour l'instant. | Ce collègue IA ne fait pas partie de l'équipe de <Chef>. |
 | Le collègue est en pause. | `Refused.` Consultation refusée : <Nom> est en pause. Réponds sans lui et dis-le. | <Nom> est en pause : il n'a pas été consulté. |
 | Le collègue est distant. | `Refused.` Consultation refusée : <Nom> tourne hors d'Escouade et ne peut pas être consulté. Réponds sans lui et dis-le. | <Nom> tourne hors d'Escouade : il ne peut pas être consulté. |
 | Plafond de cinq par tour atteint. | `Refused.` Aucune consultation lancée : une réponse lance au plus 5 sous-agents ou consultations, et celle-ci l'a fait. Fais cette partie toi-même. | Plafond atteint : 5 consultations par réponse. |
 | Tâche née d'un point de suivi. | `Refused.` Aucune consultation lancée : dans une tâche née d'un point de suivi, chaque étape se vérifie avec la personne dans cette conversation. Fais cette partie toi-même. | Pas de consultation dans une tâche née d'un point de suivi. |
 | Moins de 60 s avant l'échéance du chef. | `Refused.` Consultation refusée : il reste moins d'une minute à ton tour. Réponds avec ce que tu as et dis ce qui manque. | Plus assez de temps pour consulter <Nom>. |
-| Délai dépassé (échec). | <Nom> n'a pas répondu dans les 4 minutes. Réponds sans sa réponse et dis-le. | <Nom> n'a pas répondu dans les 4 minutes. Si le délai a été raccourci par l'échéance du chef : <Nom> n'a pas répondu à temps. |
+| Délai dépassé (échec). | <Nom> n'a pas répondu à temps. Réponds sans sa réponse et dis-le. | <Nom> n'a pas répondu dans les 4 minutes. Si le délai a été raccourci par l'échéance du chef : <Nom> n'a pas répondu à temps. |
 | Quota du fournisseur (échec). | <Nom> n'a pas pu répondre : le fournisseur du modèle a refusé la demande pour quota. Réponds sans sa réponse et dis-le. | <Nom> n'a pas pu répondre : quota du fournisseur atteint. |
 | Arrêt avant une lecture à valider (`handedBack`). | <Nom> s'est arrêté avant « <outil> », qui demande une validation. Rien n'a été fait et la personne n'a rien vu. Tu n'as pas cet outil : dis à la personne qu'elle peut le faire faire à <Nom> avec le bouton « Demander à <Nom> » de la carte. | <Nom> s'est arrêté avant une lecture qui demande votre validation. |
 | Outil hors de la liste blanche, appelé par le spécialiste. | (lu par le spécialiste) `Refused.` <outil> n'est pas disponible pendant une consultation, qui ne fait que lire. Si une action est utile, propose-la dans ta réponse. | (dans le fil du spécialiste) le même texte, sans la marque. |
@@ -321,6 +335,16 @@ conversation.
   - Un test énumère tous les outils intégrés (`server/tests/support/built-in-tools.ts`) et vérifie
     que seuls les trois admis sont proposés : un outil ajouté plus tard est refusé tant qu'on ne
     l'admet pas.
+  - **Les outils d'état du runtime** (#150). Le runtime de CopilotKit ajoute à tout tour d'un
+    collègue intégré deux outils qui n'écrivent que l'état du tour, `AGUISendStateSnapshot` et
+    `AGUISendStateDelta` (`RUNTIME_STATE_TOOLS`, `toolkit/src/copilotkit/agents.ts`), après la
+    liste blanche, juste avant d'appeler le modèle. Pour une consultation, le modèle ne les reçoit
+    pas : un filtre posé sur le modèle les retire de ce qui part au fournisseur, à chaque pas
+    (`withoutTools`, `server/src/agents/tool-search.ts`), comme la recherche d'outils retire ce qui
+    attend. La liste blanche tient donc à la lettre au fournisseur. Le runtime, lui, les garde
+    enregistrés, et la porte de la consultation (`restrictToolsForRun`) ne les voit pas, puisqu'ils
+    sont ajoutés après elle : un appel qui les nommerait quand même, sans les avoir reçus, serait
+    exécuté. Il n'écrirait que l'état du tour du spécialiste, sans effet hors de ce tour.
 - **Le mécanisme.** Un nouveau genre d'initiateur, `consultation`, porte l'identifiant du tour du
   chef d'équipe et l'initiateur d'origine (`origin`), comme `handoff` (`toolkit/src/initiator.ts:5-11`).
   Il est lu à deux endroits, comme le préfixe `proactive:` d'un point de suivi
@@ -333,6 +357,14 @@ conversation.
 
   Le tour du spécialiste ne reçoit pas non plus les outils d'ordinateur que tout tour sans
   navigateur reçoit (`toolsForTurn`, `server/src/index.ts:2306-2307`).
+
+  Ce genre est aussi lu par ce qui rejoue une action du registre (#150), pour ne pas la compter
+  comme celle de la personne : l'essai d'une règle sur l'historique (`initiatorFromColumns`,
+  `server/src/plugins/plugin-store/call-policy.ts` ; `initiatorFromPayload`,
+  `server/src/computer/policy-dry-run.ts`) et « Et si… ? » (`shared/what-if.ts`, où « A team lead
+  consulting it » devient un initiateur). « Et si… ? » ne rejoue pas la liste blanche d'une
+  consultation, pas plus que la restriction d'un point de suivi : sa réponse le dit, parmi ce
+  qu'elle ne vérifie pas.
 - Une écriture que ses règles d'action autorisent sans demander, ou après « Toujours ici », n'est pas
   proposée non plus pendant une consultation.
 - Grist n'offre des lectures que par l'application servie par Escouade de la spec 05, avec son
@@ -341,7 +373,15 @@ conversation.
   qu'il avait ouverte est retirée : l'agent ne reçoit pas deux cartes. Le message rendu au chef
   d'équipe ne lui dit pas, comme à un sous-agent, d'appeler l'outil lui-même
   (`server/src/agents/subagent.ts:232`) : il n'a pas les outils du spécialiste. Il renvoie au bouton
-  « Demander à <Nom> » (tableau du point 2).
+  « Demander à <Nom> » (tableau du point 2). La demande retirée garde un texte en français, et non
+  celui d'un sous-agent, qui renvoie à la conversation (#150). Il est écrit dans la demande
+  retirée et dans sa ligne `approval.withdrawn` du registre, qui l'affiche : l'administrateur le lit
+  dans le registre, et la personne dans son Activité, en édition personnelle.
+  Texte de la demande retirée :
+
+  ```text
+  <Nom> s'est arrêté avant cette lecture pendant une consultation : rien n'a été fait. Pour la lui faire faire, utilisez le bouton « Demander à <Nom> » de la carte de la consultation.
+  ```
 - Le spécialiste peut proposer une écriture dans sa réponse : quelle action, sur quoi, pourquoi. Le
   chef d'équipe la rend à l'agent comme une proposition, jamais comme une action faite.
 - Le chef d'équipe du paquet par défaut n'a aucune application. Si un administrateur lui en donne,

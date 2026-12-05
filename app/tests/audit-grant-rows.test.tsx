@@ -15,6 +15,7 @@ import {
 import { agentKeys } from "@/lib/agents/queries";
 import { OPENBOT_WORKING_EVENT_TYPES } from "@/lib/audit/outcome";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { PRODUCT } from "@/lib/product-name";
 import { seedAuditPage } from "./seed-audit-page";
 import { settleReactWork } from "./settle-react-work";
 
@@ -196,13 +197,13 @@ test("Activity says what changed in words, and that OpenBot started what it did 
     {
       what: "Give a Bot tools",
       on: "Complete goal, create goal and 5 more on Routines",
-      startedBy: "Started by OpenBot",
+      startedBy: `Started by ${PRODUCT}`,
     },
     {
       // Recorded as a person's before the fix. Its own actor says it was OpenBot's.
       what: "Give a Bot a tool",
       on: "Complete goal on Routines",
-      startedBy: "Started by OpenBot",
+      startedBy: `Started by ${PRODUCT}`,
     },
     {
       what: "Give a Bot a tool",

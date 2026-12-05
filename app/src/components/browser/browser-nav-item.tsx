@@ -7,6 +7,7 @@ import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { toast } from "@/components/ui/toast";
 import { browserStateQueryOptions } from "@/lib/browser/queries";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import type { RecorderStore } from "@/lib/recorder/bridge";
 import { elapsed, RecordingMark, useSecondsSince } from "./recording";
 
@@ -48,8 +49,8 @@ const STORE_NAMES: Record<RecorderStore, string> = {
  */
 export function storeTabSentence(store: RecorderStore): string {
   return t(
-    `La page de l'Enregistreur Escouade est ouverte dans un nouvel onglet. Ajoutez-le à ${STORE_NAMES[store]} pour enregistrer depuis Escouade.`,
-    `The OpenBot Recorder's page is open in a new tab. Add it to ${STORE_NAMES[store]} to record from OpenBot.`,
+    `La page de l'Enregistreur Escouade est ouverte dans un nouvel onglet. Ajoutez-le à ${STORE_NAMES[store]} pour enregistrer depuis ${PRODUCT}.`,
+    `The OpenBot Recorder's page is open in a new tab. Add it to ${STORE_NAMES[store]} to record from ${PRODUCT}.`,
   );
 }
 

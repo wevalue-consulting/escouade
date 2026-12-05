@@ -19,7 +19,7 @@ import {
 import {
   auditEvents,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   users,
 } from "../src/db/schema/core";
 import { workItems } from "../src/db/schema/work";
@@ -297,7 +297,7 @@ describe("Allow for this conversation", () => {
       .insert(channels)
       .values({ id: channelId, name: "Launch", description: "" });
     await database
-      .insert(intelligenceChannelMappings)
+      .insert(channelThreads)
       .values({ userId: owner, channelId, threadId: elsewhere });
     const asked = await gate(owner, elsewhere, slackSend("Hi."));
     await service.decide(owner, asked?.id ?? "", "allow_conversation");

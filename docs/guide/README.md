@@ -24,6 +24,8 @@ Ce guide a trois parties, une par public :
 | Administrateur, DSI : vous installez et configurez | [Guide de l'administrateur](administrateurs.md) |
 | RSSI : vous évaluez et homologuez | [Guide du RSSI](rssi.md) |
 
+L'équipe produit trouve à part comment mesurer une version : [Évaluation](evaluation.md).
+
 ## État du produit
 
 Escouade est en cours de construction. Chaque page signale ce qui est **disponible** et ce qui est

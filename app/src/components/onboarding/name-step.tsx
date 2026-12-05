@@ -10,33 +10,36 @@ import { StepIntro } from "./onboarding-frame";
 import type { OnboardingStep } from "./onboarding-wizard";
 
 /**
- * Onboarding's last step: the person's name, and Get started, which saves it and finishes.
+ * The person's name, and Continue, which saves it and moves on.
+ *
+ * Escouade (#84, spec 03 §2) : ce n'est plus la dernière étape. « Vos collègues IA » la suit, et
+ * c'est son bouton qui fait entrer dans l'application. Ici, Continuer enregistre le nom puis passe à
+ * la suite (`onSaved`) ; « Passer » y va sans l'enregistrer.
  *
  * ITS BUTTON IS THE FRAME'S, LIKE EVERY OTHER STEP'S. The form is in the step's words, and the
- * frame's primary submits it (`primaryForm`), so Back sits beside Get started here as it does
- * beside Continue everywhere else, and Enter in the field submits as it would in any form.
+ * frame's primary submits it (`primaryForm`), so Back sits beside Continue here as it does
+ * everywhere else, and Enter in the field submits as it would in any form.
  *
- * THREE STATES ON THE WAY OUT. Get started; Saving… while the name and then the completion are
- * saved; then, while the orb plays its finish (`finished`), All set, green with a check, which is
- * what has happened. Nothing can be submitted twice: the field is disabled from the first press,
- * and a press during the finish does nothing. A save or a completion that fails is said under the
- * field, and the button reads Get started again.
+ * Nothing can be submitted twice: the field is disabled from the first press. A save that fails is
+ * said under the field, and the button reads Continue again. Once the name is saved, the orb settles
+ * into done while the next step comes in.
  */
 export function useNameStep({
-  finish,
-  finished,
+  onSaved,
 }: {
-  /** Saves completion and plays the finish. Resolves when the app is about to open. */
-  finish: () => Promise<void>;
-  /** The orb is playing its finish. */
-  finished: boolean;
+  /** The name is saved: on to the next step. */
+  onSaved: () => void | Promise<void>;
 }): OnboardingStep {
   const formId = useId();
   const fieldId = useId();
   const { data: user } = useQuery(currentUserQueryOptions());
   const [draft, setDraft] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
   const name = draft ?? (user?.needsName ? "" : (user?.name ?? ""));
-  const save = useSaveProfileName(finish);
+  const save = useSaveProfileName(async () => {
+    setSaved(true);
+    await onSaved();
+  });
 
   return {
     id: "name",
@@ -52,8 +55,7 @@ export function useNameStep({
             id={formId}
             onSubmit={(event) => {
               event.preventDefault();
-              if (name.trim() && !save.isPending && !finished)
-                save.mutate(name.trim());
+              if (name.trim() && !save.isPending) save.mutate(name.trim());
             }}
           >
             <label className="text-left" htmlFor={fieldId}>
@@ -61,7 +63,7 @@ export function useNameStep({
             </label>
             <Input
               autoComplete="name"
-              disabled={save.isPending || finished}
+              disabled={save.isPending}
               id={fieldId}
               maxLength={100}
               onChange={(event) => {
@@ -87,21 +89,16 @@ export function useNameStep({
         </p>
       </StepIntro>
     ),
-    demo: () => <NameOrb finished={finished} size={128} />,
+    demo: () => <NameOrb finished={saved} size={128} />,
     demoFirst: true,
     primaryForm: formId,
-    primaryLabel: finished
-      ? t("C'est prêt", "All set")
-      : save.isPending
-        ? t("Enregistrement…", "Saving…")
-        : t("Commencer", "Get started"),
-    primaryDone: finished,
-    primaryDisabled: !finished && (!name.trim() || save.isPending),
+    primaryLabel: save.isPending
+      ? t("Enregistrement…", "Saving…")
+      : t("Continuer", "Continue"),
+    primaryDisabled: !name.trim() || save.isPending,
+    skipDisabled: save.isPending,
   };
 }
-
-/** How long the orb holds its done state before the app opens. */
-export const FINISH_MS = 1_200;
 
 /**
  * OpenBot's orb, listening while somebody types their name. `finished` settles it into done, which

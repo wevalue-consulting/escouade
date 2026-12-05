@@ -1,4 +1,9 @@
-import { avecChaine, sansChaine } from "../agents/chaine";
+import {
+  avecChaine,
+  chaineDuRun,
+  propsAvecChaine,
+  sansChaine,
+} from "../agents/chaine";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -242,7 +247,17 @@ export function createApprovalService(
      * same one (./reviewer-guidance.ts). Absent where none is configured, and then the gate fails closed.
      */
     reviewer: options.review,
-    async frontendAction(ownerUserId: string, botId: string, input: unknown) {
+    async frontendAction(
+      ownerUserId: string,
+      botId: string,
+      input: unknown,
+      /**
+       * Escouade (#155) : le run que le navigateur a envoyé, quand il le nomme à part (en-tête
+       * `RUN_HEADER`). Le `runId` de la continuation est celui de l'événement `RUN_STARTED`, qu'un
+       * collègue distant peut choisir lui-même ; la porte, elle, a gardé la chaîne sous celui du corps.
+       */
+      runNomme?: string,
+    ) {
       if (!frontend)
         throw new ApprovalRefusedError(
           "Computer approvals are unavailable in this deployment.",
@@ -251,6 +266,22 @@ export function createApprovalService(
       snapshot.initiator = PERSON_INITIATOR;
       // Escouade (#83) : une chaîne écrite par le navigateur n'est jamais lue.
       snapshot.forwardedProps = sansChaine(snapshot.forwardedProps);
+      /*
+       * Escouade (#155) : celle que la porte a posée sur le run que le navigateur nomme, lue côté
+       * serveur pour cette personne et cette conversation. La demande de validation, l'action et sa
+       * reprise la portent ainsi (`approvalAction` la lit dans ces `forwardedProps`).
+       */
+      const chaine = await chaineDuRun({
+        personneId: ownerUserId,
+        threadId: snapshot.threadId,
+        runId: runNomme ?? snapshot.runId,
+        agentId: botId,
+      });
+      if (chaine)
+        snapshot.forwardedProps = propsAvecChaine(
+          snapshot.forwardedProps,
+          chaine,
+        );
       if (!snapshot.toolName.startsWith("computer_"))
         throw new ApprovalRefusedError(
           "That tool cannot be called through this computer request.",
@@ -395,6 +426,12 @@ export function createApprovalService(
        * answer: the card would offer a rule the next task ignores, and the switch or the rule would
        * withdraw what the task is waiting on. Only a stricter answer, a hand-off or a refusal,
        * keeps its own source.
+       *
+       * Escouade (#171) : une carte fermée le reste dans une tâche. La validation d'une tâche peut se
+       * répondre depuis Slack ou Teams, dès que la personne a lié la conversation de la tâche, une
+       * conversation ordinaire. Or une carte fermée ne s'y autorise que si elle montre toute l'action
+       * (`decideFromCard` dans delivery/opentag-agent.ts). Sans ce drapeau, la carte d'une tâche
+       * passait ce contrôle. Preuve : tasks.integration.test.ts, « la validation d'une tâche ».
        */
       const outcome: ApprovalPolicyOutcome | undefined =
         taskAsks &&
@@ -405,6 +442,7 @@ export function createApprovalService(
               source: "task",
               reason: TASK_ASKS,
               ...(evaluated?.review ? { review: evaluated.review } : {}),
+              ...(evaluated?.closed ? { closed: true } : {}),
             }
           : evaluated;
       if (outcome) {

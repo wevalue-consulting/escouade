@@ -378,6 +378,8 @@ describe("agent lifecycle routes", () => {
             ownerUserId: null,
             systemOwned: true,
             visibility: "public",
+            // Escouade (#86) : un chef d'équipe, que la liste dit pour la pastille du béret.
+            isTeamLead: true,
           }),
         ];
       },
@@ -394,6 +396,7 @@ describe("agent lifecycle routes", () => {
           roleDescription: validInput.roleDescription,
           avatarSeed: "expense-manager",
           assignedToMe: false,
+          isTeamLead: false,
           visibility: "private",
           hidden: false,
           pinned: false,
@@ -417,6 +420,7 @@ describe("agent lifecycle routes", () => {
           roleDescription: validInput.roleDescription,
           avatarSeed: "expense-manager",
           assignedToMe: false,
+          isTeamLead: false,
           visibility: "private",
           hidden: false,
           pinned: false,
@@ -440,6 +444,7 @@ describe("agent lifecycle routes", () => {
           roleDescription: validInput.roleDescription,
           avatarSeed: "expense-manager",
           assignedToMe: false,
+          isTeamLead: true,
           visibility: "public",
           hidden: false,
           pinned: false,

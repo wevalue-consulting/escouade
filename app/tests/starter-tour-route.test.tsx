@@ -22,7 +22,6 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
-import { STARTER_SUGGESTIONS } from "@/components/starter-tour/suggestions";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { queryClient } from "@/query-client";
@@ -33,6 +32,34 @@ import { settleReactWork } from "./settle-react-work";
 /** Real home/new routes hand the selected starter prompt to real ChannelChat and its HTTP run. */
 const NativeResponse = globalThis.Response;
 const BOT = "picked-harness";
+/** Escouade (#84) : un spécialiste qui porte sa propre proposition. */
+const SPECIALIST = "subventions";
+
+/*
+ * Escouade (#84, spec 03 §3) : les propositions viennent de `GET /api/accueil`. Deux pour le collègue
+ * de ces conversations, et une, entre elles, pour un spécialiste.
+ */
+const PROPOSITIONS = [
+  {
+    agentId: BOT,
+    title: "Lire le suivi",
+    message: "Lisez le suivi des dossiers.",
+  },
+  {
+    agentId: SPECIALIST,
+    title: "Lire le tableau de suivi",
+    message: "Lisez le tableau de suivi des subventions.",
+  },
+  {
+    agentId: BOT,
+    title: "Résumer un texte",
+    message: "Résumez un texte collé.",
+  },
+];
+/** A proposition's button, by its title: its colleague's name is read after it. */
+const named = (at: number) => ({
+  name: new RegExp(`^${PROPOSITIONS[at]?.title} with `),
+});
 
 const bot: AgentProfile = {
   avatarSeed: "seed",
@@ -122,6 +149,32 @@ beforeAll(() => {
         });
       if (url.pathname === "/api/settings/preferences")
         return NativeResponse.json({ preferences });
+      if (url.pathname === "/api/accueil")
+        return NativeResponse.json({
+          accueil: {
+            collegues: [
+              {
+                id: BOT,
+                name: "My renamed colleague",
+                roleDescription: "Counts things.",
+                avatarSeed: "seed",
+                teamLead: true,
+              },
+              {
+                id: SPECIALIST,
+                name: "Subventions",
+                roleDescription: "Suit les dossiers.",
+                avatarSeed: "tete-02",
+                teamLead: false,
+              },
+            ],
+            cible: BOT,
+            propositions: PROPOSITIONS,
+            retenues: PROPOSITIONS,
+            generales: false,
+            depart: [BOT, SPECIALIST],
+          },
+        });
       if (url.pathname === "/api/capabilities")
         return NativeResponse.json({ generativeUi: true });
       if (url.pathname === "/api/setup")
@@ -194,12 +247,16 @@ beforeAll(() => {
         return NativeResponse.json({ agents: [bot] });
       if (url.pathname === `/api/agents/${BOT}`)
         return NativeResponse.json({ agent: bot });
-      if (url.pathname === `/api/plugins/for/${BOT}`)
+      if (url.pathname === `/api/agents/${SPECIALIST}`)
+        return NativeResponse.json({
+          agent: { ...bot, id: SPECIALIST, name: "Subventions" },
+        });
+      if (url.pathname.startsWith("/api/plugins/for/"))
         return NativeResponse.json({
           tools: [],
           skills: [],
         });
-      if (url.pathname === `/api/components/for-agent/${BOT}`)
+      if (url.pathname.startsWith("/api/components/for-agent/"))
         return NativeResponse.json({ components: [] });
       if (url.pathname === "/api/voice/sessions")
         return NativeResponse.json({ sessions: [], nextCursor: null });
@@ -208,7 +265,10 @@ beforeAll(() => {
       if (url.pathname.endsWith("/info"))
         return NativeResponse.json({
           version: "fixture",
-          agents: { [BOT]: { description: "Fixture", capabilities: {} } },
+          agents: {
+            [BOT]: { description: "Fixture", capabilities: {} },
+            [SPECIALIST]: { description: "Fixture", capabilities: {} },
+          },
           mode: "sse",
           telemetryDisabled: true,
         });
@@ -345,34 +405,26 @@ function draw(path: string) {
 for (const path of ["/", `/channel/new?agent=${BOT}`]) {
   test(`${path}: first and second starter choices run on the selected Bot in the same channel`, async () => {
     const view = draw(path);
-    fireEvent.click(
-      await view.findByRole("button", { name: STARTER_SUGGESTIONS[0].title }),
-    );
+    fireEvent.click(await view.findByRole("button", named(0)));
     await waitFor(() => expect(runs).toHaveLength(1), { timeout: 5000 });
     expect(creates).toEqual([{ agentIds: [BOT] }]);
     expect(chosen[0]?.agentId).toBe(BOT);
     expect(
       runs[0]?.messages.find((message) => message.role === "user")?.content,
-    ).toBe(STARTER_SUGGESTIONS[0].message);
+    ).toBe(PROPOSITIONS[0]?.message);
     expect(runPaths[0]).toContain(BOT);
     expect(runs[0]?.threadId).toBe("tour-thread-1");
     await waitFor(() =>
       expect(
-        (
-          view.getByRole("button", {
-            name: STARTER_SUGGESTIONS[2].title,
-          }) as HTMLButtonElement
-        ).disabled,
+        (view.getByRole("button", named(2)) as HTMLButtonElement).disabled,
       ).toBe(false),
     );
-    fireEvent.click(
-      view.getByRole("button", { name: STARTER_SUGGESTIONS[2].title }),
-    );
+    fireEvent.click(view.getByRole("button", named(2)));
     await waitFor(() => expect(runs).toHaveLength(2), { timeout: 5000 });
     expect(
       runs[1]?.messages.filter((message) => message.role === "user").at(-1)
         ?.content,
-    ).toBe(STARTER_SUGGESTIONS[2].message);
+    ).toBe(PROPOSITIONS[2]?.message);
     expect(runs[1]?.threadId).toBe(runs[0]?.threadId);
     expect(runPaths[1]).toBe(runPaths[0]);
     expect(creates).toHaveLength(1);
@@ -408,15 +460,11 @@ test("new conversation model save failure discards the claim and lets the starte
     }),
   );
   failModel = true;
-  fireEvent.click(
-    await view.findByRole("button", { name: STARTER_SUGGESTIONS[0].title }),
-  );
+  fireEvent.click(await view.findByRole("button", named(0)));
   await waitFor(() => expect(deletes).toBe(1));
   expect(runs).toHaveLength(0);
   await view.findByText("Model save failed. Try again.");
-  const retry = await view.findByRole("button", {
-    name: STARTER_SUGGESTIONS[0].title,
-  });
+  const retry = await view.findByRole("button", named(0));
   failModel = false;
   fireEvent.click(retry);
   await waitFor(() => expect(runs).toHaveLength(1), { timeout: 5000 });
@@ -424,19 +472,18 @@ test("new conversation model save failure discards the claim and lets the starte
   expect(preferences.starterTourChannelId).toBe("tour-channel-2");
   expect(
     runs[0]?.messages.find((message) => message.role === "user")?.content,
-  ).toBe(STARTER_SUGGESTIONS[0].message);
+  ).toBe(PROPOSITIONS[0]?.message);
 });
 
 for (const failed of [false, true]) {
   test(`in-conversation suggestions wait for model saving (failure: ${failed})`, async () => {
     const view = draw("/");
-    fireEvent.click(
-      await view.findByRole("button", { name: STARTER_SUGGESTIONS[0].title }),
-    );
+    fireEvent.click(await view.findByRole("button", named(0)));
     await waitFor(() => expect(runs).toHaveLength(1));
-    const suggestion = (await view.findByRole("button", {
-      name: STARTER_SUGGESTIONS[2].title,
-    })) as HTMLButtonElement;
+    const suggestion = (await view.findByRole(
+      "button",
+      named(2),
+    )) as HTMLButtonElement;
     await waitFor(() => expect(suggestion.disabled).toBe(false));
     let release = () => {};
     modelSaveGate = new Promise<void>((resolve) => {
@@ -472,13 +519,12 @@ for (const failed of [false, true]) {
 
 test("a failed in-conversation starter turn reports its error only in the transcript", async () => {
   const view = draw("/");
-  fireEvent.click(
-    await view.findByRole("button", { name: STARTER_SUGGESTIONS[0].title }),
-  );
+  fireEvent.click(await view.findByRole("button", named(0)));
   await waitFor(() => expect(runs).toHaveLength(1));
-  const suggestion = (await view.findByRole("button", {
-    name: STARTER_SUGGESTIONS[2].title,
-  })) as HTMLButtonElement;
+  const suggestion = (await view.findByRole(
+    "button",
+    named(2),
+  )) as HTMLButtonElement;
   await waitFor(() => expect(suggestion.disabled).toBe(false));
   failRun = true;
   fireEvent.click(suggestion);
@@ -491,3 +537,25 @@ test("a failed in-conversation starter turn reports its error only in the transc
     ),
   ).toBeNull();
 });
+
+/*
+ * Escouade (#84, spec 03 §3) : la proposition d'un spécialiste part à ce spécialiste, dans une
+ * conversation avec lui seul, même ouverte avec un autre collègue : la nouvelle conversation passe à
+ * lui avant l'envoi, et devient la conversation de départ.
+ */
+for (const path of ["/", `/channel/new?agent=${BOT}`]) {
+  test(`${path}: a specialist's proposition opens a conversation with that specialist alone`, async () => {
+    const view = draw(path);
+    fireEvent.click(await view.findByRole("button", named(1)));
+    await waitFor(() => expect(creates).toHaveLength(1), { timeout: 5000 });
+    expect(creates).toEqual([{ agentIds: [SPECIALIST] }]);
+    expect(chosen[0]?.agentId).toBe(SPECIALIST);
+    expect(chosen[0]?.text).toBe(PROPOSITIONS[1]?.message);
+    expect(preferences.starterTourChannelId).toBe("tour-channel-1");
+    await waitFor(() =>
+      expect(view.router.state.location.pathname).toBe(
+        "/channel/tour-channel-1",
+      ),
+    );
+  });
+}

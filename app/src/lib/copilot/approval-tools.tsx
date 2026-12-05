@@ -8,10 +8,11 @@ import type { ReactNode } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { threadAsksEveryStepQueryOptions } from "@/lib/approvals";
 import { tryClient } from "@/lib/client";
-import { failedComputerCall } from "@/lib/computers/call";
+import { enTetesDuRun, failedComputerCall } from "@/lib/computers/call";
 import { useBotOfCall } from "./active-bot";
 import {
   frontendApprovalSnapshot,
+  runEnCours,
   WAITING_FOR_PERSON,
 } from "./approval-context";
 import { inStepOrder } from "./tool-steps";
@@ -162,7 +163,13 @@ export function useFrontendTool<T extends Record<string, unknown>>(
       // The gate of the Bot whose run this is, which the person may have navigated away from.
       response = await tryClient(
         `/api/approvals/computer/${encodeURIComponent(botOf(context.agent))}`,
-        { method: "POST", body: snapshot, signal: context.signal },
+        {
+          method: "POST",
+          body: snapshot,
+          signal: context.signal,
+          // Escouade (#155) : le run tel que le navigateur l'a envoyé, dont le serveur relit la chaîne.
+          ...enTetesDuRun(runEnCours(context.agent)),
+        },
       );
     } catch (error) {
       // The same two answers callComputer gives when the request itself does not complete.

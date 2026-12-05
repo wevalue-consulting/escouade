@@ -1,7 +1,7 @@
 import type { Message } from "@ag-ui/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import AgentOrb from "@/components/agents/orb/agent-orb";
 import { ChannelAvatar } from "@/components/channels/avatar";
@@ -42,6 +42,7 @@ import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { useDraftModel } from "@/lib/models/run-model";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { searchTextEntry } from "@/lib/search-text";
+import { lireLeTexte, oublierLeTexte } from "@/lib/subagents/demander-a";
 import { newId } from "../../../../lib/new-id";
 
 /**
@@ -131,6 +132,13 @@ function NewConversation({ composition }: { composition: string }) {
   const pickerInput = useRef<HTMLInputElement>(null);
   // Optimistic seed shown before the first channel record exists.
   const [sent, setSent] = useState<Message | null>(null);
+  /*
+   * Escouade (#127) : le texte que « Demander à <Nom> », sur la carte d'une consultation, a confié à
+   * cette nouvelle conversation. Écrit dans la zone de saisie, jamais envoyé sans la personne, puis
+   * oublié une fois la page affichée (`lib/subagents/demander-a.ts`).
+   */
+  const [confie] = useState(() => lireLeTexte(composition));
+  useEffect(() => oublierLeTexte(composition), [composition]);
 
   // Stale or private `?agent=` values are ignored because the roster is permission-filtered.
   const listed = profiles?.find((profile) => profile.id === agent);
@@ -211,7 +219,11 @@ function NewConversation({ composition }: { composition: string }) {
     group ? "" : (recipients[0]?.id ?? ""),
   );
 
-  const submit = async (draft: ComposerDraft) => {
+  /**
+   * `to` : Escouade (#84, spec 03 §3), une proposition de première tâche part au collègue IA qui la
+   * porte, même s'il n'est pas celui de To:. La nouvelle conversation passe alors à lui avant l'envoi.
+   */
+  const submit = async (draft: ComposerDraft, to?: string) => {
     const recipient = recipients[0];
     if (!recipient || !canSend(recipients, draft.text)) return;
     if (group) {
@@ -245,7 +257,13 @@ function NewConversation({ composition }: { composition: string }) {
       // home screen, and the trail has to say so for both.
       // A `/` skill stays at the start of the words, where the server finds it, as it does for
       // every later message.
-      await startChosen(recipient.id, draft.text, draftModel.requested);
+      const destination = to ?? recipient.id;
+      // Le modèle choisi ici l'a été pour le collègue de To:, pas pour un autre.
+      await startChosen(
+        destination,
+        draft.text,
+        destination === recipient.id ? draftModel.requested : undefined,
+      );
     } catch (caught) {
       // Preserve the unsent draft when channel creation fails.
       setSent(null);
@@ -423,6 +441,7 @@ function NewConversation({ composition }: { composition: string }) {
           />
         }
         disabled={Boolean(loadError) || waitingForUrlAgent}
+        {...(confie ? { initialValue: confie } : {})}
         /*
          * WRITING FIRST IS FINE; SENDING WAITS FOR A BOT. The composer used to be disabled until To:
          * had somebody in it, and a disabled composer is a dead end: it took a paste but no typing,
@@ -445,15 +464,23 @@ function NewConversation({ composition }: { composition: string }) {
             <StarterSuggestions
               agentId={recipients[0]?.id}
               disabled={pending || Boolean(loadError) || waitingForUrlAgent}
-              onSelect={(text) =>
-                submit({
-                  text,
-                  commandIds: [],
-                  attachments: [],
-                  agentId: recipients[0]?.id ?? null,
-                  isEmpty: false,
-                })
-              }
+              onSelect={(text, agentId) => {
+                const porteur = profiles?.find(
+                  (profile) => profile.id === agentId,
+                );
+                if (porteur && agentId !== recipients[0]?.id)
+                  setPicked([porteur]);
+                return submit(
+                  {
+                    text,
+                    commandIds: [],
+                    attachments: [],
+                    agentId,
+                    isEmpty: false,
+                  },
+                  agentId,
+                );
+              }}
             />
           ) : undefined
         }

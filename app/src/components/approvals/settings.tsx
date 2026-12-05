@@ -34,6 +34,7 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 import {
   ALWAYS_ASKS,
@@ -171,8 +172,8 @@ export function ApprovalSettings() {
                         )
                       : ""}
                     {t(
-                      "Avant qu'un collègue IA fasse quelque chose qui pourrait toucher vos comptes ou partager des informations, Escouade le compare à votre demande et à vos règles. En cas de doute, il vous demande.",
-                      "Before a Bot does something that could affect your accounts or share information, OpenBot checks it against your request and your rules. If it can't tell, it asks you.",
+                      `Avant qu'un collègue IA fasse quelque chose qui pourrait toucher vos comptes ou partager des informations, ${PRODUCT} le compare à votre demande et à vos règles. En cas de doute, il vous demande.`,
+                      `Before a Bot does something that could affect your accounts or share information, ${PRODUCT} checks it against your request and your rules. If it can't tell, it asks you.`,
                     )}
                   </ItemDescription>
                 </ItemContent>

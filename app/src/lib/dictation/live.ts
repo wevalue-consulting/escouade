@@ -46,6 +46,7 @@ import {
 import { desktopShell } from "@/lib/desktop/shell";
 import { desktopRecognition } from "@/lib/desktop/speech";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 
 /** Where the words come from, which decides what to say when something is refused. */
 export type LivePlatform = "mac" | "windows" | "browser";
@@ -138,8 +139,8 @@ export function liveProblem(
             );
     case "audio-capture":
       return t(
-        "Escouade n'a trouvé aucun micro. Branchez-en un, puis réessayez.",
-        "OpenBot couldn't find a microphone. Connect one, then try again.",
+        `${PRODUCT} n'a trouvé aucun micro. Branchez-en un, puis réessayez.`,
+        `${PRODUCT} couldn't find a microphone. Connect one, then try again.`,
       );
     case "language-not-supported":
       return platform === "browser"

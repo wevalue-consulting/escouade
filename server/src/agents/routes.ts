@@ -1209,7 +1209,7 @@ export function createAgentRoutes(
   /**
    * Escouade (#81) : marquer un collègue IA chef d'équipe, ou retirer le marqueur.
    *
-   * Seul un chef d'équipe consultera les collègues de son équipe (#82) : le marqueur est une
+   * Seul un chef d'équipe consulte les collègues de son équipe (#82) : le marqueur est une
    * autorisation, pas un habillage. Il est donc à l'administrateur, comme les droits `bot` qui font
    * son équipe, et LE RÔLE EST VÉRIFIÉ AVANT TOUTE LECTURE, pour la raison que donne la route des
    * droits (`plugins/route-groups/grants.ts`) : une route ouverte à toute personne connectée qui
@@ -1302,6 +1302,9 @@ function agentDto(actor: AgentActor, agent: AgentProfile) {
     // under yours, and only for administrators, who are the least likely to notice.
     mine: agent.ownerUserId === actor.id,
     assignedToMe: agent.assignedToMe ?? false,
+    // Escouade (#86) : chef d'équipe, pour la pastille du béret sur son avatar, partout où il
+    // s'affiche. Le détail du marqueur (paquet, administrateur) reste sur `GET /:agentId/handoff`.
+    isTeamLead: agent.isTeamLead ?? false,
   };
 }
 

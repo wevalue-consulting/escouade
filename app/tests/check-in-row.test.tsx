@@ -106,6 +106,7 @@ function serving() {
         preferences: {
           messageListEmphasis: "thread",
           selfHostBannerDismissed: true,
+          approvalCardExplained: false,
           narration: null,
           skin: "openbot",
           proactive: "on",

@@ -17,7 +17,7 @@ Dates, heures et nombres : `fr-FR` (`toLocaleDateString("fr-FR")`, `Intl.DateTim
 
 | Anglais (code et ancien texte) | Français | À éviter |
 |---|---|---|
-| OpenBot (le produit) | Escouade | OpenBot, CopilotKit |
+| OpenBot (le produit) | le `product_name` du paquet, Escouade par défaut (`PRODUCT`, `deProduit()` et `queProduit()` de `app/src/lib/product-name.ts`) ; « ce déploiement » pour une instance | OpenBot, CopilotKit, « Escouade » écrit en dur |
 | Bot, Bots, coworker | collègue IA, collègues IA (« Collègue IA » en début de phrase) | agent (l'agent, c'est la personne), assistant, bot |
 | person, user (la personne qui utilise Escouade) | agent, agente, la personne | utilisateur |
 | agent (programme d'un framework externe, page de connexion d'un agent) | agent externe | |

@@ -732,6 +732,37 @@ export function withToolSearch(
   return wrapped;
 }
 
+/**
+ * Escouade (#150) : un modèle à qui ces outils ne sont jamais envoyés, quel que soit le pas.
+ *
+ * Pour les deux outils d'état que le runtime ajoute à tout tour d'un collègue intégré
+ * (`RUNTIME_STATE_TOOLS`), après la liste blanche d'une consultation : `BuiltInAgent.run` les met
+ * dans les outils du tour puis appelle le modèle, sans rien entre les deux. Comme
+ * {@link withToolSearch}, et pour la même raison, le filtre est donc posé sur le modèle. Le runtime
+ * les garde enregistrés ; le fournisseur ne les voit plus. Un appel qui les nommerait quand même
+ * passerait encore par le runtime, et n'écrirait que l'état du tour.
+ */
+export function withoutTools(
+  model: SearchingModel,
+  names: ReadonlySet<string>,
+): SearchingModel {
+  const narrowed = (options: CallOptions): CallOptions =>
+    options.tools
+      ? {
+          ...options,
+          tools: options.tools.filter((tool) => !names.has(tool.name)),
+        }
+      : options;
+  return {
+    specificationVersion: "v3",
+    provider: model.provider,
+    modelId: model.modelId,
+    supportedUrls: model.supportedUrls,
+    doGenerate: (options) => model.doGenerate(narrowed(options)),
+    doStream: (options) => model.doStream(narrowed(options)),
+  };
+}
+
 /** Every model {@link withToolSearch} built, so a caller can tell whether search is really on. */
 const searching = new WeakSet<object>();
 

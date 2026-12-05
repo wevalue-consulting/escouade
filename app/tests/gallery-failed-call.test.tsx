@@ -19,6 +19,7 @@ import {
   makeGalleryRender,
 } from "@/lib/copilot/gallery-tools";
 import { createGrantStore, type GrantStore } from "@/lib/copilot/grant-store";
+import { PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
@@ -69,8 +70,7 @@ const CLAUDE_CODE_REFUSED = JSON.stringify({
 /** CopilotKit's own answer to a call whose arguments it couldn't parse (`executeToolHandler`). */
 const BROWSER_REFUSED = `Error: Unexpected token ',', ..."s":"Event","When","... is not valid JSON`;
 
-const UNREADABLE =
-  "The Bot sent data OpenBot couldn't read. Ask it to try again.";
+const UNREADABLE = `The Bot sent data ${PRODUCT} couldn't read. Ask it to try again.`;
 
 const SHOWN: GalleryComponent[] = [
   ...TABLES,

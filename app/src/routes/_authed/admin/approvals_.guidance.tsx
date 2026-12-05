@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import {
   backtestReviewerGuidance,
   checkReviewerGuidance,
@@ -197,8 +198,8 @@ function ReviewerGuidancePage() {
                   }
                   explanation={checked.reading.explanation}
                   failed={t(
-                    "Escouade ne l’enregistrera pas.",
-                    "OpenBot won't save this.",
+                    `${PRODUCT} ne l’enregistrera pas.`,
+                    `${PRODUCT} won't save this.`,
                   )}
                   heading={t("Ce que cela change", "What this changes")}
                   passed={t(

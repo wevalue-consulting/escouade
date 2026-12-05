@@ -6,7 +6,7 @@ import {
   approvalRequests,
   botTasks,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   workItems,
 } from "../db/schema";
 import type { TaskStatus } from "../proactive/contracts";
@@ -313,14 +313,14 @@ export async function readTaskStates(
       .where(inArray(channels.id, channelIds)),
     database
       .select({
-        channelId: intelligenceChannelMappings.channelId,
-        threadId: intelligenceChannelMappings.threadId,
+        channelId: channelThreads.channelId,
+        threadId: channelThreads.threadId,
       })
-      .from(intelligenceChannelMappings)
+      .from(channelThreads)
       .where(
         and(
-          eq(intelligenceChannelMappings.userId, owner),
-          inArray(intelligenceChannelMappings.channelId, channelIds),
+          eq(channelThreads.userId, owner),
+          inArray(channelThreads.channelId, channelIds),
         ),
       ),
   ]);

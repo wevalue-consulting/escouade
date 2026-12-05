@@ -352,10 +352,48 @@ const disagreements = (sql: string, before: Snapshot, after: Snapshot) => {
     sql,
     /DROP INDEX (?:IF EXISTS )?"([^"]+)"/gi,
   ).map(([index]) => index!);
+  /*
+   * A rename keeps the table, its rows and its indexes, under another name: `0092_channel_threads`.
+   * The table is held to everything a surviving table is, compared under its old name before and its
+   * new one after, and the rename itself must agree with both snapshots: the old name gone, the new
+   * one there, neither the other way round.
+   */
+  const tablesRenamed = new Map(
+    quoted(sql, /ALTER TABLE "([^"]+)" RENAME TO "([^"]+)"/gi).map(
+      ([from, to]) => [to!, from!] as const,
+    ),
+  );
+  const indexesRenamed = new Map(
+    quoted(sql, /ALTER INDEX "([^"]+)" RENAME TO "([^"]+)"/gi).map(
+      ([from, to]) => [from!, to!] as const,
+    ),
+  );
+  const nameBefore = (table: string) => tablesRenamed.get(table) ?? table;
 
-  const was = tableNames(before);
+  const was = new Set(
+    [...tableNames(before)].map(
+      (table) =>
+        [...tablesRenamed].find(([, from]) => from === table)?.[0] ?? table,
+    ),
+  );
   const is = tableNames(after);
   const problems: string[] = [];
+
+  for (const [to, from] of tablesRenamed) {
+    if (!tableNames(before).has(from) || tableNames(after).has(from))
+      problems.push(
+        `the migration renames "${from}", the snapshots do not have it before and lose it after`,
+      );
+    if (!is.has(to) || tableNames(before).has(to))
+      problems.push(
+        `the migration renames "${from}" to "${to}", the snapshots do not gain "${to}"`,
+      );
+  }
+  for (const [from, to] of indexesRenamed)
+    if (!everyIndexName(before).has(from) || !everyIndexName(after).has(to))
+      problems.push(
+        `the migration renames index "${from}" to "${to}", the snapshots do not`,
+      );
 
   for (const table of is)
     if (!was.has(table) && !created.includes(table))
@@ -383,7 +421,7 @@ const disagreements = (sql: string, before: Snapshot, after: Snapshot) => {
    * without a statement naming any of them, and demanding one would be demanding SQL nobody writes.
    */
   for (const table of [...is].filter((name) => was.has(name))) {
-    const columnsWas = columnNames(before, table);
+    const columnsWas = columnNames(before, nameBefore(table));
     const columnsIs = columnNames(after, table);
     const named = (list: string[][], column: string) =>
       list.some(([on, which]) => on === table && which === column);
@@ -429,7 +467,11 @@ const disagreements = (sql: string, before: Snapshot, after: Snapshot) => {
         );
     }
 
-    const indexesWas = indexNames(before, table);
+    const indexesWas = new Set(
+      [...indexNames(before, nameBefore(table))].map(
+        (index) => indexesRenamed.get(index) ?? index,
+      ),
+    );
     const indexesIs = indexNames(after, table);
     for (const index of indexesIs)
       if (!indexesWas.has(index) && !indexesCreated.includes(index))
@@ -579,5 +621,45 @@ describe("the migration journal", () => {
     }
 
     expect(wrong).toEqual([]);
+  });
+
+  test("holds a renamed table to its rows' columns and indexes, and the rename to both snapshots", () => {
+    const table = (name: string, index: string) => ({
+      name,
+      columns: { id: { name: "id", type: "text" } },
+      indexes: { [index]: {} },
+    });
+    const before: Snapshot = {
+      tables: { "public.old": table("old", "old_idx") },
+    };
+    const after: Snapshot = {
+      tables: { "public.new": table("new", "new_idx") },
+    };
+    const rename =
+      'ALTER TABLE "old" RENAME TO "new";--> statement-breakpoint\nALTER INDEX "old_idx" RENAME TO "new_idx";';
+
+    expect(disagreements(rename, before, after)).toEqual([]);
+    // Without the statements, the same pair of snapshots is a table and an index nobody created or dropped.
+    expect(disagreements("", before, after)).toEqual([
+      'the snapshot adds "new", the migration never creates it',
+      'the snapshot drops "old", the migration never drops it',
+    ]);
+    // The index left under its old name, a column lost on the way, a rename the snapshots never made.
+    expect(
+      disagreements('ALTER TABLE "old" RENAME TO "new";', before, after),
+    ).toEqual([
+      'the snapshot adds index "new_idx" on "new", the migration never creates it',
+      'the snapshot drops index "old_idx" on "new", the migration never drops it',
+    ]);
+    expect(
+      disagreements(rename, before, {
+        tables: {
+          "public.new": { ...table("new", "new_idx"), columns: {} },
+        },
+      }),
+    ).toEqual(['the snapshot drops "new"."id", the migration never drops it']);
+    expect(disagreements(rename, before, before)).toContain(
+      'the migration renames "old", the snapshots do not have it before and lose it after',
+    );
   });
 });

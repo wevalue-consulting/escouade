@@ -51,6 +51,7 @@ import {
   reglageApprentissageQueryOptions,
 } from "@/lib/apprentissage/queries";
 import { intlLocale, t } from "@/lib/i18n";
+import { deProduit, PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 
 /**
@@ -97,8 +98,8 @@ function InterrupteurApprentissage({ actif }: { actif: boolean }) {
   return (
     <PageSection
       description={t(
-        "Escouade relit vos conversations privées terminées et vous propose des compétences. Vous les acceptez ou les refusez, et rien n'est partagé sans votre demande.",
-        "OpenBot reads your finished private conversations and suggests skills. You accept or refuse them, and nothing is shared unless you ask.",
+        `${PRODUCT} relit vos conversations privées terminées et vous propose des compétences. Vous les acceptez ou les refusez, et rien n'est partagé sans votre demande.`,
+        `${PRODUCT} reads your finished private conversations and suggests skills. You accept or refuse them, and nothing is shared unless you ask.`,
       )}
       title={t("Apprentissage automatique", "Automatic learning")}
     >
@@ -114,8 +115,8 @@ function InterrupteurApprentissage({ actif }: { actif: boolean }) {
             <ItemDescription>
               {actif
                 ? t(
-                    "Activé. Seules vos conversations privées terminées depuis l'activation sont relues, par le modèle d'Escouade.",
-                    "On. Only private conversations you finish from now on are read, by OpenBot's own model.",
+                    `Activé. Seules vos conversations privées terminées depuis l'activation sont relues, par le modèle ${deProduit()}.`,
+                    `On. Only private conversations you finish from now on are read, by ${PRODUCT}'s own model.`,
                   )
                 : t(
                     "Désactivé. Aucune de vos conversations n'est relue, et vos compétences apprises ne servent plus.",
@@ -158,8 +159,8 @@ function Propositions({ actif }: { actif: boolean }) {
   return (
     <PageSection
       description={t(
-        "Escouade les a tirées de vos conversations. Acceptée, une proposition devient l'une de vos compétences.",
-        "OpenBot drew these from your conversations. Once accepted, a suggestion becomes one of your skills.",
+        `${PRODUCT} les a tirées de vos conversations. Acceptée, une proposition devient l'une de vos compétences.`,
+        `${PRODUCT} drew these from your conversations. Once accepted, a suggestion becomes one of your skills.`,
       )}
       title={t("Propositions", "Suggestions")}
     >

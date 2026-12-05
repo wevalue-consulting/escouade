@@ -28,6 +28,7 @@ import { deliveryQueryOptions } from "@/lib/delivery";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { t } from "@/lib/i18n";
+import { PRODUCT, queProduit } from "@/lib/product-name";
 import { mayOpenSetup } from "@/lib/setup/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -157,19 +158,19 @@ export function UpdateRoutingSection() {
           }
           icon={IconRoute}
           title={t(
-            "Les nouvelles restent dans Escouade",
-            "Updates stay in OpenBot",
+            `Les nouvelles restent dans ${PRODUCT}`,
+            `Updates stay in ${PRODUCT}`,
           )}
         >
           {desktop
             ? t(
-                "Les notifications, Slack, Microsoft Teams et les SMS demandent qu'Escouade tourne sur un serveur.",
-                "Push, Slack, Microsoft Teams and text messages need OpenBot running on a server.",
+                `Les notifications, Slack, Microsoft Teams et les SMS demandent ${queProduit()} tourne sur un serveur.`,
+                `Push, Slack, Microsoft Teams and text messages need ${PRODUCT} running on a server.`,
               )
             : setsUp
               ? t(
-                  "Les notifications, Slack, Microsoft Teams et les SMS apparaissent ici une fois configurés là où tourne Escouade.",
-                  "Push, Slack, Microsoft Teams and text messages show up here once they're set up where OpenBot runs.",
+                  `Les notifications, Slack, Microsoft Teams et les SMS apparaissent ici une fois configurés là où tourne ${PRODUCT}.`,
+                  `Push, Slack, Microsoft Teams and text messages show up here once they're set up where ${PRODUCT} runs.`,
                 )
               : t(
                   "Les notifications, Slack, Microsoft Teams et les SMS apparaissent ici une fois configurés par l'administrateur.",

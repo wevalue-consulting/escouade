@@ -30,6 +30,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { formatHotkey, HOTKEYS } from "@/lib/hotkeys/hotkeys";
 import { chooseLocale, LOCALES, type Locale, locale, t } from "@/lib/i18n";
+import { deProduit, PRODUCT } from "@/lib/product-name";
 import { THEME_PREFERENCES, type ThemePreference } from "@/lib/theme";
 import { SkinPicker } from "@/skins/skin-picker";
 
@@ -49,8 +50,8 @@ function RouteComponent() {
   return (
     <PageShell
       description={t(
-        "Votre nom, l'apparence d'Escouade et les consignes que suit chaque collègue IA.",
-        "Set your name, how OpenBot looks, and the instructions every Bot follows.",
+        `Votre nom, l'apparence ${deProduit()} et les consignes que suit chaque collègue IA.`,
+        `Set your name, how ${PRODUCT} looks, and the instructions every Bot follows.`,
       )}
       title={t("Général", "General")}
     >
@@ -138,8 +139,8 @@ function ThemeRow() {
         <ItemTitle>{t("Thème", "Theme")}</ItemTitle>
         <ItemDescription>
           {t(
-            "L'apparence d'Escouade dans ce navigateur : celle du système, claire ou sombre.",
-            "How OpenBot looks in this browser: the system's, light or dark.",
+            `L'apparence ${deProduit()} dans ce navigateur : celle du système, claire ou sombre.`,
+            `How ${PRODUCT} looks in this browser: the system's, light or dark.`,
           )}
         </ItemDescription>
       </ItemContent>

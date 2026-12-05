@@ -21,7 +21,6 @@ import { ColleagueFace } from "@/components/agents/colleague-face";
 import { FacePicker, randomFaceSeed } from "@/components/agents/face-picker";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import AgentOrb from "@/components/agents/orb/agent-orb";
-import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { RoutinesAppHint } from "@/components/routines/routines-app-hint";
 import { Button } from "@/components/ui/button";
@@ -64,6 +63,7 @@ import {
   agentCapabilitiesQueryOptions,
   testAgentConnection,
 } from "@/lib/agents/queries";
+import { productSubtitle } from "@/lib/agents/subtitle";
 import { giveBotApp } from "@/lib/app-access/mutations";
 import {
   type GiveableApp,
@@ -74,13 +74,13 @@ import { isComposing } from "@/lib/composing";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
-import { appConfig } from "@/lib/generated/application-config";
 import { t } from "@/lib/i18n";
 import {
   type PluginsPage,
   pluginKeys,
   pluginsPageQueryOptions,
 } from "@/lib/plugins/queries";
+import { deProduit, PRODUCT } from "@/lib/product-name";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
@@ -166,12 +166,10 @@ function frameworkName(runtime: Runtime): string {
  *
  * Escouade (#24) : le produit est celui du paquet (`appConfig.brand.productName`), comme dans
  * l'identité que lit le collègue IA (`server/src/agents/framework.ts`), et le sous-titre est écrit
- * dans la langue de l'interface.
+ * dans la langue de l'interface (`productSubtitle`).
  */
 export function poweredBy(runtime: Runtime): string {
-  const product = appConfig.brand.productName;
-  if (runtime.kind === "builtin")
-    return t(`Fonctionne avec ${product}`, `Powered by ${product}`);
+  if (runtime.kind === "builtin") return productSubtitle();
   if (runtime.harness === "byo-url") return "";
   const framework = WEB_HARNESSES.find(
     (harness) => harness.id === runtime.harness,
@@ -782,9 +780,8 @@ function AboutStep({
           value={instructions}
         />
       </Field>
-      {personal ? (
-        <BusinessComputerLink />
-      ) : (
+      {/* Escouade (#84) : sans le lien vers l'édition commerciale de l'amont dans l'édition personnelle. */}
+      {personal ? null : (
         <>
           <FieldSet>
             <FieldLegend variant="label">
@@ -1143,8 +1140,8 @@ function EndpointStep({
           ) : (
             <FieldDescription>
               {t(
-                "Tout agent externe compatible AG-UI convient. Escouade s'y connecte : il doit donc être joignable depuis le serveur d'Escouade.",
-                "Any agent that speaks AG-UI works. OpenBot connects to it, so it has to be reachable from OpenBot's server.",
+                `Tout agent externe compatible AG-UI convient. ${PRODUCT} s'y connecte : il doit donc être joignable depuis le serveur ${deProduit()}.`,
+                `Any agent that speaks AG-UI works. ${PRODUCT} connects to it, so it has to be reachable from ${PRODUCT}'s server.`,
               )}
             </FieldDescription>
           )}

@@ -60,66 +60,17 @@ export type RecorderConnectionsResponse = {
   connections: ListedRecorderConnection[];
   extensionIds: string[];
 };
-export type RecordingEnded =
-  | "succeeded"
-  | "stopped"
-  | "sending"
-  | "unknown"
-  | "missing";
-export type RecordingRow = {
-  id: string;
-  title: string | null;
-  recordedAt: string;
-  ended: RecordingEnded;
-  reason: string | null;
-};
-export type RecordingsPage = {
-  recordings: RecordingRow[];
-  nextCursor: string | null;
-  unavailable?: "unavailable" | "unreachable";
-};
 export type ExchangeResponse = {
   token: string;
   connection: RecorderConnection;
   user: RecorderUser;
 };
 export type RecorderMe = { user: RecorderUser; connectionId: string };
-/** Decision 10, for the person's own Learning space: assigned (it exists), unassigned (Automatic Learning is off, so
- * there is no space), missing (it does not exist and could not be made), learning-off (Intelligence's Learning delivery
- * is off, unlicensed or unavailable, so existence was not checked), unverified (Intelligence could not be asked, or the
- * space was still being made), unjoined (the runtime's 5 s deadline passed and it joined no space). */
-export const LEARNING_SPACE_STATES = [
-  "assigned",
-  "unassigned",
-  "missing",
-  "learning-off",
-  "unverified",
-  "unjoined",
-] as const;
-/** Whether the person's recordings land in their own Learning space (Decision 10, Task 15). */
-export type LearningSpaceState = {
-  state: (typeof LEARNING_SPACE_STATES)[number];
-  containerId: string | null;
-};
 /**
- * The Learning container a capture pass joins for this answer, or null when it joins none. Only no space at all, or one
- * that does not exist and could not be made, joins none: an answer Intelligence could not give (unverified, or Learning
- * delivery off) still names the person's container, so one failed check does not change where a trajectory lands. The
- * server's selector joins by this, and the Recorder warns that Learning will not see a recording by it.
+ * A capture pass: where the Recorder streamed one trajectory, and the token it joined with. OpenBot no longer hands one
+ * out (Learning is retired, #32); the Recorder's dormant transport still speaks this shape
+ * (extension/src/shared/destination.ts).
  */
-export function joinedLearningContainer(
-  learning: LearningSpaceState,
-): string | null {
-  const joins =
-    learning.state === "assigned" ||
-    learning.state === "unverified" ||
-    learning.state === "learning-off";
-  return joins && typeof learning.containerId === "string"
-    ? learning.containerId
-    : null;
-}
-/** `GET /api/recorder/learning`: the person's own Learning space, which every recording they make joins. */
-export type RecorderLearningResponse = { learning: LearningSpaceState };
 export type TrajectoryGrant = {
   joinToken: string;
   realtime: { clientUrl: string; topic: string };
@@ -214,13 +165,8 @@ export const recorderPaths = {
     `/api/recorder/connections/${id(connectionId)}`,
   currentConnection: "/api/recorder/connections/current",
   me: "/api/recorder/me",
-  /** GET, the signed-in person's own recordings, `?cursor=`. */
-  recordings: "/api/recorder/recordings",
-  learning: "/api/recorder/learning",
   /** POST `RecorderActivity`, with the Recorder's bearer: what this browser's Recorder is doing now (the red dot). */
   activity: "/api/recorder/activity",
-  trajectoryConnect: (t: string) =>
-    `/api/copilotkit/trajectory/${id(t)}/connect`,
 } as const;
 
 /**

@@ -1,4 +1,5 @@
 import { IconPinFilled } from "@tabler/icons-react";
+import type { ColleagueState } from "@/components/agents/colleague-face";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { t } from "@/lib/i18n";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
@@ -12,6 +13,7 @@ export function ChannelItemContent({
   lastMessageAt,
   emphasis,
   busy = false,
+  state,
   unread = false,
   pinned = false,
   revealing = false,
@@ -23,6 +25,8 @@ export function ChannelItemContent({
   lastMessageAt?: string;
   emphasis: MessageListEmphasis;
   busy?: boolean;
+  /** Escouade (#86) : ce que fait son collègue IA. Absent, `busy` dit « au travail ». */
+  state?: ColleagueState;
   unread?: boolean;
   pinned?: boolean;
   revealing?: boolean;
@@ -36,6 +40,7 @@ export function ChannelItemContent({
         <ChannelAvatar
           participantIds={participantIds}
           size={32}
+          state={state}
           typing={busy}
         />
       </div>

@@ -45,6 +45,12 @@ export type OnboardingStep = {
   primaryDisabled?: boolean;
   /** Something the step has to say right above its buttons, such as why the button became Next. */
   notice?: ReactNode;
+  /**
+   * Escouade (#84) : ce que fait « Passer » ici. Aller à l'étape suivante sans rien faire quand
+   * absent ; la dernière étape dit où il mène.
+   */
+  onSkip?: (next: () => void) => void;
+  skipDisabled?: boolean;
 };
 
 /**
@@ -250,6 +256,14 @@ export function OnboardingWizard({
             },
           }}
           reached={reachedAt}
+          skip={{
+            label: t("Passer", "Skip"),
+            disabled: step?.skipDisabled === true,
+            onClick: () => {
+              if (step?.onSkip) return step.onSkip(next);
+              next();
+            },
+          }}
           titles={steps.map((candidate) => candidate.title)}
         />
       </div>

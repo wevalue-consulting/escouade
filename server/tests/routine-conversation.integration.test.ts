@@ -28,7 +28,7 @@ import {
   channelAgents,
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   mcpServers,
   pluginGrants,
   routines,
@@ -254,8 +254,8 @@ async function clean() {
   await database.delete(routines).where(eq(routines.ownerUserId, OWNER));
   const ids = CONVERSATIONS.map((conversation) => conversation.id);
   await database
-    .delete(intelligenceChannelMappings)
-    .where(inArray(intelligenceChannelMappings.channelId, ids));
+    .delete(channelThreads)
+    .where(inArray(channelThreads.channelId, ids));
   await database.delete(channels).where(inArray(channels.id, ids));
   await database.delete(pluginGrants).where(eq(pluginGrants.agentId, BOT));
   await database.delete(agentProfiles).where(eq(agentProfiles.agentId, BOT));
@@ -306,7 +306,7 @@ beforeEach(async () => {
     await database
       .insert(channelAgents)
       .values({ channelId: conversation.id, agentId: BOT });
-    await database.insert(intelligenceChannelMappings).values({
+    await database.insert(channelThreads).values({
       userId: OWNER,
       channelId: conversation.id,
       threadId: conversation.threadId,

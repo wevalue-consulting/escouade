@@ -27,6 +27,7 @@ beforeEach(() => {
       preferences: {
         messageListEmphasis: "thread",
         selfHostBannerDismissed: true,
+        approvalCardExplained: false,
       },
     });
   globalThis.fetch = Object.assign(
@@ -83,6 +84,7 @@ function setup({
   const preferences: UserPreferences = {
     messageListEmphasis: "thread",
     selfHostBannerDismissed: dismissed,
+    approvalCardExplained: false,
     narration: null,
     skin: "openbot",
     proactive: "on",

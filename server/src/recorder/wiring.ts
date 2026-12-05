@@ -22,11 +22,9 @@ import {
   type RecorderRefusalSink,
   type RecorderResolver,
 } from "./guard";
-import { createRecordings } from "./recordings";
 import { createRecorderRefusalAudit } from "./refusal-audit";
 import type { RecorderRouteDeps } from "./routes";
 import { createRecorderSignOut, type SignOutRecorders } from "./sign-out";
-import { createTrajectoryBindingStore } from "./trajectory-bindings";
 
 /** What createApp's `coworker.recorder` takes. */
 export type RecorderExtensionDeps = Omit<
@@ -38,13 +36,6 @@ export type RecorderExtensionDeps = Omit<
   /** Ends a person's Recorders when their sign-in here ends (recorder/sign-out.ts): what every such path calls. */
   signOut: SignOutRecorders;
 };
-
-/**
- * Ce que la route `/api/recorder/learning` répond toujours : aucun espace Learning, l'état que
- * l'extension connaît pour « Automatic Learning est coupé ». Learning est retiré d'Escouade avec le
- * mode Intelligence : un enregistrement ne rejoint plus aucun espace, et rien n'est appelé.
- */
-const NO_LEARNING_SPACE = { state: "unassigned", containerId: null } as const;
 
 /** The value of one cookie in a Cookie header, or undefined. */
 function cookieValue(header: string, name: string): string | undefined {
@@ -99,7 +90,6 @@ export function createRecorderExtension(deps: {
   auditFor?: (executor: Database) => AuditStore;
 }): RecorderExtensionDeps {
   const { config, database, organizationAuth } = deps;
-  const trajectoryBindings = createTrajectoryBindingStore(database);
 
   /*
    * A connection is a sign-in of its own, so it lasts as the person's sign-in here does. Better Auth's session ends once
@@ -177,19 +167,9 @@ export function createRecorderExtension(deps: {
         }
       : async () => null;
 
-  // Les résumés des enregistrements étaient tenus par CopilotKit Intelligence, retiré d'Escouade :
-  // ils sont « indisponibles », la réponse que l'écran connaît déjà, et rien n'est appelé.
-  const recordings = createRecordings({
-    pageForUser: trajectoryBindings.pageForUser,
-    isBoundTo: trajectoryBindings.isBoundTo,
-    summaries: () => Promise.resolve({ unavailable: "unavailable" as const }),
-  });
-
   return {
     connections,
-    recordings,
     allowedExtensionIds: () => allowedExtensionIds(config),
-    learningSpace: async () => NO_LEARNING_SPACE,
     user: async (userId) => {
       const row = await userRow(userId);
       return row

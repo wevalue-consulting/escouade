@@ -9,7 +9,7 @@
  * browser does not start, and cannot be forged on the wire.
  *
  * Per person, on the row that already maps a person and a conversation to their thread
- * (`intelligence_channel_mappings`), so a run finds its pick by the thread it is answering in.
+ * (`channel_threads`), so a run finds its pick by the thread it is answering in.
  *
  * What may be picked is the catalogue's to say: every model the credential lists for one person on
  * their own machine, the models an admin allowed in a team (`model-catalogue.ts`). A saved pick the
@@ -23,7 +23,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import type { AppVariables } from "../auth/guards";
 import type { RuntimeModel } from "../copilot";
 import type { Database } from "../db/client";
-import { intelligenceChannelMappings } from "../db/schema";
+import { channelThreads } from "../db/schema";
 import type { ModelCatalogueReader, RunChoice } from "../model-catalogue";
 
 export class ModelChoiceError extends Error {
@@ -87,12 +87,12 @@ export function createModelChoices(deps: {
      */
     async read(actorId: string, channelId: string): Promise<ConversationModel> {
       const [row] = await database
-        .select({ saved: intelligenceChannelMappings.modelSelection })
-        .from(intelligenceChannelMappings)
+        .select({ saved: channelThreads.modelSelection })
+        .from(channelThreads)
         .where(
           and(
-            eq(intelligenceChannelMappings.userId, actorId),
-            eq(intelligenceChannelMappings.channelId, channelId),
+            eq(channelThreads.userId, actorId),
+            eq(channelThreads.channelId, channelId),
           ),
         )
         .limit(1);
@@ -136,7 +136,7 @@ export function createModelChoices(deps: {
         effort: picked.effort,
       };
       const updated = await database
-        .update(intelligenceChannelMappings)
+        .update(channelThreads)
         .set({
           modelSelection:
             next.model === null && next.effort === null
@@ -146,11 +146,11 @@ export function createModelChoices(deps: {
         })
         .where(
           and(
-            eq(intelligenceChannelMappings.userId, actorId),
-            eq(intelligenceChannelMappings.channelId, channelId),
+            eq(channelThreads.userId, actorId),
+            eq(channelThreads.channelId, channelId),
           ),
         )
-        .returning({ channelId: intelligenceChannelMappings.channelId });
+        .returning({ channelId: channelThreads.channelId });
       if (updated.length === 0)
         throw new ModelChoiceError("Couldn't find that conversation.", 404);
       return next;
@@ -172,12 +172,12 @@ export function createModelChoices(deps: {
     ): Promise<RunChoice> {
       const [row] = enabled()
         ? await database
-            .select({ saved: intelligenceChannelMappings.modelSelection })
-            .from(intelligenceChannelMappings)
+            .select({ saved: channelThreads.modelSelection })
+            .from(channelThreads)
             .where(
               and(
-                eq(intelligenceChannelMappings.userId, actorId),
-                eq(intelligenceChannelMappings.threadId, threadId),
+                eq(channelThreads.userId, actorId),
+                eq(channelThreads.threadId, threadId),
               ),
             )
             .limit(1)

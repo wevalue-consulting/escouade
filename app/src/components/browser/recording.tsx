@@ -35,6 +35,7 @@ import {
   stopBrowserRecordingMutationOptions,
 } from "@/lib/browser/mutations";
 import { intlLocale, plural, t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import type { NarrationChoice } from "./narration-choice";
@@ -298,8 +299,8 @@ const NOT_SAVED: Record<NonNullable<Stopped["kept"]>, string> = {
     "It's kept in this browser and sent again later.",
   ),
   "signed-out": t(
-    "Il est conservé dans ce navigateur jusqu'à ce que vous le reconnectiez à Escouade.",
-    "It's kept in this browser until you connect it to OpenBot again.",
+    `Il est conservé dans ce navigateur jusqu'à ce que vous le reconnectiez à ${PRODUCT}.`,
+    `It's kept in this browser until you connect it to ${PRODUCT} again.`,
   ),
 };
 

@@ -14,8 +14,21 @@ mode, et la bannière d'aide de CopilotKit ne s'affiche plus : l'écran **Config
 paramètres n'a plus de ligne pour eux. Enregistrer une tâche pour l'apprendre à un collègue IA
 envoyait l'enregistrement à Learning : tant qu'il n'a pas d'autre destination, l'application masque
 **Former un collègue IA**, **Paramètres > Navigateurs** (qui sert à connecter l'Enregistreur) et
-**Enregistrer une tâche** sous l'écran d'un collègue IA. Limite actuelle : un seul réplica du
-serveur (le verrou des conversations est local au processus).
+**Enregistrer une tâche** sous l'écran d'un collègue IA, le serveur refuse d'enregistrer dans le
+navigateur d'un collègue IA, et l'extension Recorder refuse elle-même d'enregistrer. Un
+enregistrement fait avant reste dans le navigateur qui l'a fait, sans être envoyé nulle part, et
+s'efface depuis l'extension. Limite actuelle : un seul réplica du serveur (le verrou des
+conversations est local au processus).
+
+**Mise à jour qui supprime des données (lot 3, C, #32).** Deux migrations passent au démarrage de
+cette version. `0092_channel_threads` renomme la table des fils de conversation
+(`intelligence_channel_mappings` devient `channel_threads`) sans toucher à ses lignes.
+`0093_retrait_intelligence` supprime les tables de Learning (`learning_*`), la liaison des
+enregistrements (`recorder_trajectory_bindings`) et deux colonnes de `personal_memories`
+(`intelligence_memory_id`, `intelligence_digest`) ; les mémoires elles-mêmes restent. Faites une
+sauvegarde de la base juste avant de déployer : c'est le seul retour arrière. Revenir à l'image
+précédente sans restaurer la sauvegarde ne marche pas, car l'ancienne image cherche la table sous
+son ancien nom.
 
 Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, PostgreSQL 16 ou plus avec l'extension
 pgvector.
@@ -86,6 +99,37 @@ l'écran ajoute :
   cesse de l'être au démarrage suivant ;
 - un collègue que le paquet déclare distant n'est jamais chef d'équipe, même marqué à l'écran.
 
+**Les propositions de première tâche** (#84, spec 03 §3). Un collègue du paquet peut porter jusqu'à
+trois propositions, montrées dans la première conversation d'une personne :
+
+```yaml
+- id: subventions
+  starter_suggestions:
+    - title: Lire le tableau de suivi
+      message: >-
+        Ouvrez le tableau de suivi des subventions dans Grist et dites-moi quels dossiers sont en
+        attente, avec leur demandeur et leur montant. Ne modifiez rien.
+      tools: [grist/list_documents, grist/list_tables, grist/read_records]
+```
+
+- `title` est le texte du bouton, 60 caractères au plus ; `message` part au collègue comme un
+  message de la personne ; `tools` liste les outils que la tâche demande, chacun `serveur/outil`
+  (`[]` pour une tâche sans application). Plus de trois propositions, un titre trop long, un `tools`
+  absent ou mal écrit font refuser le paquet au démarrage.
+- **Ne faire que lire.** Chaque outil doit figurer dans la liste de lecture relue de son
+  application (`readTools` du catalogue). Sinon la proposition est écartée, le serveur démarre
+  quand même, et le journal le dit, par exemple : « Proposition “Lister les subventions” écartée :
+  elle demande grist/add_records, qui n'est pas une lecture relue. » (ligne JSON de type
+  `starter-suggestion-skipped`). Un outil intégré, sans entrée au catalogue, ne passe pas.
+- **Pour chaque personne**, une proposition n'est montrée que si chacun de ses outils est accordé au
+  collègue et utilisable par elle : l'application est ouverte sur le déploiement, et connectée par
+  la personne si elle demande son propre compte. Trois au plus : la première de chaque collègue, le
+  chef d'équipe d'abord puis l'ordre du paquet, puis les deuxièmes. Sans aucune, trois tâches
+  générales sur un texte collé s'adressent au collègue qu'ouvre le bouton de Vos collègues IA.
+
+Le paquet par défaut en livre quatre : le chef d'équipe (présenter l'équipe), Courrier (Docs),
+Subventions (Grist) et Veille (un texte collé).
+
 Le marqueur est enregistré dans la configuration du collègue (`teamLead`). `teamLeadFromPackage`
 vaut `true` quand il vient du paquet, `false` quand un administrateur l'avait posé avant que le
 paquet le déclare. Les droits du paquet sont marqués `tenant-package` dans `plugin_grants`,
@@ -104,13 +148,16 @@ ses droits `bot`, réglés juste en dessous, collègue par collègue : il n'y a 
   [Une équipe de collègues IA](#une-équipe-de-collègues-ia).
 - **Collègues intégrés seulement.** Seul un collègue intégré peut être chef d'équipe :
   - un collègue `built-in` du paquet ;
-  - un collègue créé à l'écran sur un déploiement sans Bot géré ;
+  - un collègue créé dans l'interface, sur un déploiement sans `MANAGED_AGENT_AG_UI_URL` ;
   - la copie d'un collègue intégré.
 
   Un collègue relié à une adresse n'a pas d'interrupteur, et sa ligne dit pourquoi. C'est aussi le
-  cas d'un collègue créé à l'écran sur un déploiement qui a un Bot géré : il tourne sur ce Bot, et
-  sa page le dit « Intégré », mais il est enregistré relié à l'adresse du Bot géré. Sa ligne dit
-  qu'il tourne sur le Bot géré et ne peut pas encore être chef d'équipe.
+  cas d'un collègue créé dans l'interface sur un déploiement à `MANAGED_AGENT_AG_UI_URL` : sa page
+  le dit « Intégré », mais il est enregistré relié à cette adresse, et seul un collègue que le
+  serveur fait tourner lui-même peut être chef d'équipe. Sa ligne dit qu'il a été créé dans
+  l'interface, et non par le paquet, et ne peut pas encore être chef d'équipe. Pour la même raison,
+  un chef d'équipe ne peut pas encore le consulter : la carte de la consultation le dit, par exemple
+  « Rédaction ne peut pas encore être consulté. » pour un collègue nommé Rédaction.
 - **Ce que le paquet déclare.** Le marqueur `team_lead` et les droits de `can_ask` que le paquet
   pose à son nom s'affichent **Vient du paquet**, sans interrupteur. Ils reviennent à chaque
   démarrage : pour les retirer, modifiez le paquet.
@@ -136,13 +183,18 @@ de l'interface le citent aussi : téléphone, SMS, Slack et Teams. Les refus et 
 collègue IA, les erreurs affichées dans l'interface et l'inscription auprès d'un fournisseur OAuth
 (`client_name`) le citent aussi.
 
-Un collègue IA créé avant la version qui a introduit ce nom (#24) avait reçu le sous-titre
-« Powered by OpenBot », ou « Everyday life. Powered by OpenBot. » pour le collègue IA de départ du
-paquet personnel. Au démarrage, ce sous-titre prend le nom du produit à la place d'OpenBot, s'il est
-resté tel que le logiciel l'avait écrit. Seuls changent les collègues IA qui tournent dans Escouade
-et que le paquet ne déclare pas : un collègue IA du paquet garde le sous-titre du paquet. Un
-sous-titre que la personne a réécrit n'est pas touché. Rien ne change quand le produit s'appelle
-encore OpenBot.
+Le sous-titre qu'écrit le logiciel sous le nom d'un collègue IA qui tourne dans le déploiement
+cite aussi ce nom : « Fonctionne avec <nom> » ou « Powered by <nom> », selon la langue de la
+personne qui l'a créé, et « Everyday life. Powered by <nom>. » pour le collègue IA de départ du
+paquet personnel. Au démarrage, un sous-titre resté tel que le logiciel l'avait écrit sous un nom
+que le produit a quitté prend le nom actuel. Ces noms sont OpenBot, Escouade, et chaque
+`product_name` sous lequel le déploiement a démarré depuis #121, noté dans la table
+`enterprise_settings` (clé `product_names`). Un autre nom porté avant #121 n'a pas été noté : ses
+sous-titres restent tels quels. Seuls changent les collègues IA qui tournent dans le déploiement et
+que le paquet ne déclare pas : un collègue IA du paquet garde le sous-titre du paquet. Un sous-titre
+que la personne a réécrit n'est pas touché. Chaque sous-titre garde sa langue en base, et c'est ce
+que lit le collègue IA. L'interface affiche « Powered by <nom> » et « Fonctionne avec <nom> » dans la
+langue de la personne qui les lit ; « Everyday life. Powered by <nom>. » reste en anglais.
 
 Les messages Slack et Teams demandent à la personne d'écrire à « l'application » du produit.
 Donnez donc à l'application Slack d'OpenTag le même nom que `product_name`.
@@ -156,6 +208,8 @@ datacenter du ministère.
 ### Où le nom du produit apparaît encore
 
 Le `product_name` du paquet est aussi le nom que citent :
+- l'interface, en français comme en anglais (#121). Là où elle disait « cette installation
+  d'Escouade » ou « this OpenBot », elle dit « ce déploiement » et « this deployment » ;
 - les assistants d'administration, dans leurs consignes au modèle et dans leurs erreurs (par exemple
   « Escouade needs a model key… ») ; ce sont les assistants des droits, de la liste d'adresses du
   réseau, des règles d'approbation, de la consigne de revue automatique, des limites, des actions
@@ -173,11 +227,19 @@ Là où un nom de produit serait faux, le texte n'en dit aucun : « This deploym
 instance, « the personal edition » pour l'édition personnelle, et « on ne sait pas si elle a abouti »
 pour une action dont l'issue est inconnue.
 
-Restent sous le nom OpenBot :
-- l'application de bureau et sa page de connexion ;
-- l'extension Recorder ;
-- l'apprentissage, en cours de retrait ;
-- le texte anglais de l'interface (#121).
+Restent sous le nom OpenBot, en anglais :
+- l'application de bureau : sa page de connexion, et ses pages et messages dans l'interface (« Cet
+  ordinateur », modèle d'IA, données d'utilisation, mises à jour, fenêtres de validation,
+  autorisations de la dictée) ;
+- l'extension Recorder, dans l'interface et dans les messages du serveur qui la concernent ;
+- l'application mobile, retirée (#21), que la page Notifications des réglages cite encore ;
+- l'offre d'hébergement de l'amont, dans l'édition personnelle.
+
+En français, ces mêmes textes disent « Escouade », quel que soit le `product_name` : « l'application
+de bureau Escouade », « l'Enregistreur Escouade » ou « d'Escouade », « Hébergez Escouade ».
+
+Le titre de l'onglet et le nom de l'application installée (`app/index.html`,
+`app/public/manifest.webmanifest`) disent aussi « Escouade » : un paquet renommé ne les change pas.
 
 ## Brancher Albert
 
@@ -376,6 +438,55 @@ chaque type d'action sensible (supprimer, envoyer, partager, publier, payer, ide
 Pour un déploiement dans l'administration, nous recommandons **Demander à chaque fois** pour l'envoi et le
 partage.
 
+### Vigilance renforcée par défaut
+
+**Disponible.** **Vigilance renforcée** fait demander une validation avant toute modification, et
+plus seulement avant les actions sensibles. Chaque agent la règle pour lui-même, sur l'écran
+Bienvenue ou dans **Paramètres → Validations**. La variable `OPENBOT_ASK_BEFORE_CHANGES_DEFAULT` fixe
+sa valeur pour qui ne l'a pas encore réglée. Le profil souverain (`.env.souverain.example`) l'active :
+
+```bash
+OPENBOT_ASK_BEFORE_CHANGES_DEFAULT=true
+```
+
+- `true` ou `1` : activée ; `false` ou `0` : désactivée ;
+- absente ou vide : désactivée ;
+- toute autre valeur : le serveur refuse de démarrer, et dit les valeurs admises.
+
+La variable vaut pour toute personne qui n'a jamais basculé l'interrupteur ni changé un autre réglage
+des validations, au moment où le serveur lit le réglage. Elle n'écrit rien : une personne qui a fait
+l'un ou l'autre garde son choix, et changer la variable ne la touche plus. Désactivée, les écritures
+qu'une application fait toujours demander (Grist, Docs, invitation Microsoft 365) demandent quand
+même.
+
+### Règles de l'équipe
+
+**Disponible.** Une règle posée dans **Administration → Validations → Règles de l'équipe** vaut pour
+tout le monde, et l'emporte sur les règles de chaque agent. Une règle de l'équipe qui demande ouvre
+une **carte fermée** : **Autoriser une fois** et **Refuser** seulement. « Pour cette conversation » et
+« Toujours ici » n'y prendraient jamais effet, puisque la règle l'emporte sur toute autorisation de
+l'agent : la carte ne les montre pas, et le serveur les refuse. C'est aussi le cas quand la relecture
+automatique demande avant une action que la règle vise. Depuis une messagerie (Slack, Teams), une
+carte fermée ne s'autorise que si elle montre toute l'action ; sinon, l'agent décide dans Escouade.
+C'est vrai aussi dans la conversation d'une tâche lancée depuis un point de suivi, que l'agent peut
+lier à sa messagerie comme toute autre conversation.
+
+Une règle de l'équipe **Agir si c'est déjà autorisé** laisse le collègue IA agir quand l'agent lui a
+demandé cette action dans la conversation, ce que vérifie le modèle du déploiement. Sinon, ou si le
+modèle ne peut pas le vérifier, elle ouvre aussi une **carte fermée**, pour la même raison : elle
+l'emporte sur les autorisations de l'agent. Elle ne change rien aux actions sensibles
+(supprimer, envoyer, partager, publier, payer…) : elle ne les autorise pas et ne ferme
+pas leur carte, où « Pour cette conversation » et « Toujours ici » prennent effet, sauf dans une
+catégorie que vous avez fermée.
+
+Désactiver **Permettre aux membres de définir des règles personnelles** ferme aussi les cartes des
+agents : leurs autorisations durables ne comptent plus, donc ces cartes n'offrent que **Autoriser une
+fois** et **Refuser**. Depuis une messagerie, une carte fermée ne s'autorise que si elle montre toute
+l'action : une action plus longue se décide alors dans Escouade. Deux exceptions. La carte qui
+demande avant de partager avec d'autres une information des conversations privées d'un agent garde
+pour l'instant **Toujours ici**, qui y prend effet. La carte d'une tâche, quand l'action aurait passé
+sans elle, s'autorise aussi depuis une messagerie.
+
 ## Écrire des règles d'action
 
 **Disponible.** Chaque action d'un collègue IA passe une règle avant de s'exécuter :
@@ -459,7 +570,10 @@ intégrés, visibles de la personne et pas en pause. À chaque consultation, le 
 marqueur, le droit `bot`, la visibilité et la pause : un droit retiré compte dès l'appel suivant,
 même au milieu d'un tour. Dans l'édition personnelle, l'équipe est l'ensemble des collègues de la
 personne. Un collègue distant n'est jamais consulté. Sans le marqueur, un collègue ne consulte
-personne : `run_subagent` reste pour lui le sous-agent habituel, une copie de lui-même.
+personne : `run_subagent` reste pour lui le sous-agent habituel, une copie de lui-même. Quand
+personne de son équipe n'est consultable (tous en pause, distants, cachés ou sans droit `bot`), le
+chef d'équipe garde ses consignes de coordination, avec « Personne de ton équipe n'est consultable
+pour l'instant. » à la place de la liste.
 
 **Un spécialiste consulté ne fait que lire.** Il agit pour la même personne, avec ses propres
 consignes et ses propres applications, jamais avec celles du chef d'équipe. Il ne reçoit pas la
@@ -467,7 +581,9 @@ conversation, seulement la tâche que le chef d'équipe lui écrit. Ne lui sont 
 
 - les outils d'application que leur entrée revue nomme comme des lectures (`reviewedRead`), y
   compris sur une application à clé de service comme [Grist](#brancher-grist) ;
-- trois outils intégrés : `recall_personal_memory`, `search_tools` et `show_app_access`.
+- trois outils intégrés : `recall_personal_memory`, `search_tools` et `show_app_access`. Les deux
+  outils d'état que le runtime ajoute à tout tour (`AGUISendStateSnapshot`, `AGUISendStateDelta`)
+  ne sont pas envoyés au modèle d'un spécialiste consulté.
 
 Rien d'autre : ni écriture, même autorisée sans demander par une règle d'action, ni ordinateur, ni
 recherche sur le web (Veille ne cherche pas sur le web pendant une consultation), ni sous-agent, ni
@@ -493,11 +609,20 @@ proposition.
 **Au registre.** Les actions d'un spécialiste consulté portent le genre d'initiateur `consultation`
 (« Consulté par un chef d'équipe » à l'écran) et l'identifiant du tour du chef d'équipe. Elles
 restent dans la chaîne de la demande ([Suivre une demande dans le registre](#suivre-une-demande-dans-le-registre)).
+L'essai d'une règle sur l'historique et « Et si… ? » les rejouent comme une consultation, et non
+comme une action de la personne : une règle sur `initiator.kind == "consultation"` les atteint, une
+règle sur `initiator.kind == "person"` non. « Et si… ? » propose aussi « A team lead consulting
+it » comme initiateur, mais ne rejoue pas la lecture seule d'une consultation : sa réponse le dit,
+parmi ce qu'elle ne vérifie pas.
 
 **Avant de donner une application à un chef d'équipe.** Celui du paquet par défaut n'en a aucune.
 Si vous lui en donnez, ses écritures suivent ses propres règles d'action, comme pour tout collègue
 IA. Mais un contenu piégé qu'un spécialiste a lu peut alors pousser une écriture par le chef
-d'équipe : gardez-lui des règles qui demandent une validation.
+d'équipe : gardez-lui des règles qui demandent une validation. La section **Son équipe** le
+rappelle sur la page de tout chef d'équipe qui a des applications : « Ce chef d'équipe a des
+applications. Un contenu piégé, lu par un collègue IA de son équipe, peut le pousser à écrire avec
+elles. Ses écritures suivent ses propres règles d'action : gardez-lui des règles qui demandent une
+validation. »
 
 ## Écrans masqués
 
@@ -529,8 +654,17 @@ que la demande a déclenché, et rien d'autre :
 
 - les consultations (`run_subagent`) et leurs actions ;
 - les relais vers un autre collègue IA (`message_bot`), jusqu'au retour de sa réponse ;
-- les actions, et les validations : l'avis des règles, la décision de la personne, l'action validée
-  puis la reprise de la conversation ;
+- les actions, et les validations : l'avis des règles, la décision de la personne (accord, refus et
+  action refusée), l'action validée puis la reprise de la conversation, et le retrait d'une
+  validation ;
+- les actions d'ordinateur d'une conversation du navigateur, d'un pas à l'autre : chaque outil
+  exécuté par l'app relance la conversation avec sa réponse, et cette relance reste dans la chaîne.
+  Cela couvre les actions envoyées tout droit au poste (ouvrir une page, lire, l'instantané de la
+  page, y compris après une main rendue, sauf après un rechargement de la page, faire défiler,
+  cliquer, saisir, fichiers, terminal, demande d'aide ou de secret) et les écritures qui passent par
+  une validation, jusqu'à la reprise après la décision ;
+- un modèle refusé par la liste des modèles (`model.refused`), y compris celui d'un collègue IA
+  distant, relevé après son flux, et une adresse d'agent externe refusée (`agent.dial_refused`) ;
 - la relance depuis le navigateur qui répond à une carte.
 
 L'adresse `/admin/audit?chaine=<identifiant>` ouvre directement ce filtre, et l'export le reprend.
@@ -539,6 +673,18 @@ L'identifiant ne dépend pas de la télémétrie produit, coupée dans Escouade.
 Une routine, un point de suivi, une tâche, une conversation de groupe et un suivi programmé
 (`schedule_follow_up`) ouvrent chacun leur propre chaîne quand ils tournent. Programmer un suivi
 reste, lui, dans la chaîne de la demande.
+
+Pour les actions d'ordinateur, que l'app exécute elle-même, le serveur garde la chaîne de chaque run
+du navigateur que le runtime a admis, pour la personne, la conversation et le collègue IA. L'app
+nomme seulement le run en cours, et le serveur relit sa chaîne. Une chaîne envoyée par l'app est
+ignorée. Un run sans nouveau message de la personne (la relance après un outil) reprend la chaîne
+du dernier run de cette personne avec ce collègue IA dans cette conversation. Un message de la
+personne ouvre une chaîne neuve. Ces lignes sont retirées au bout d'un jour, par le balayage
+horaire.
+
+Restent hors chaîne : les gestes de la personne qui a pris la main sur l'ordinateur (lire l'état de
+la main, l'annuler, saisir un secret elle-même), et le refus qu'un collègue IA signale de lui-même
+(`report_refusal`).
 
 Le serveur seul écrit la chaîne : il retire celle qu'un navigateur enverrait. Une relance ne reprend
 la chaîne d'une demande de validation que si cette demande est à la même personne et dans la même

@@ -17,14 +17,13 @@ import {
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
-import { TeamFeaturesDialog } from "@/components/edition/team-features-dialog";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { channelKeys } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
-import { isNavigationLink, NAVIGATION, navigationFor } from "@/lib/navigation";
+import { NAVIGATION, navigationFor } from "@/lib/navigation";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 import { settleReactWork } from "./settle-react-work";
 
@@ -112,6 +111,7 @@ function renderSidebar(
   queryClient.setQueryData(userPreferencesQueryOptions("maya").queryKey, {
     messageListEmphasis: "thread",
     selfHostBannerDismissed: true,
+    approvalCardExplained: false,
     narration: null,
     skin: "openbot",
     proactive: "on",
@@ -148,8 +148,6 @@ function renderSidebar(
       component: () => (
         <SidebarProvider>
           <AppSidebar />
-          {/* Mounted once by the signed-in layout; here so the entry has something to open. */}
-          <TeamFeaturesDialog />
         </SidebarProvider>
       ),
     }),
@@ -173,7 +171,6 @@ function links(root: HTMLElement) {
 
 function expected(role: "admin" | "user", section: "primary" | "account") {
   return navigationFor(role)
-    .filter(isNavigationLink)
     .filter((item) => item.section === section)
     .map((item) => ({ label: item.label, to: item.to }));
 }
@@ -258,49 +255,42 @@ test("Admin is in the list for admins only", () => {
     "capabilities",
     "connections",
     "settings",
+    // Escouade (#85) : revoir l'accueil, pour tout le monde.
+    "decouvrir",
   ]);
 });
 
-test("the personal edition has no Admin or Capabilities, and a feature list in Admin's place", () => {
+/*
+ * Escouade (#84, spec 03 §6) : l'entrée « Escouade pour les organisations » (« OpenBot for
+ * Business »), un dialogue de l'offre commerciale de l'amont à la place d'Administration, est retirée.
+ */
+test("the personal edition has no Admin or Capabilities, and nothing in Admin's place", () => {
   const personal = navigationFor("admin", "personal");
-  expect(
-    personal.some((item) => item.kind !== "dialog" && item.to === "/admin"),
-  ).toBe(false);
-  const dialogs = personal.filter((item) => item.kind === "dialog");
-  expect(dialogs.map((item) => item.id)).toEqual(["team-features"]);
+  expect(personal.some((item) => item.to === "/admin")).toBe(false);
   // Skills and Memory open from the Bots page instead.
   expect(personal.map((item) => item.id)).toEqual([
     "bots",
     "routines",
     "connections",
-    "team-features",
     "settings",
+    "decouvrir",
   ]);
   // The team edition is unchanged.
   expect(navigationFor("admin")).toEqual(navigationFor("admin", "team"));
   expect(navigationFor("admin").map((item) => item.id)).toContain("admin");
 });
 
-test("in the personal edition the menu opens OpenBot for Business instead of Admin", async () => {
+test("in the personal edition the menu has no Admin and no commercial entry", async () => {
   const { view, user } = renderSidebar("admin", "personal");
   await user.click(await view.findByRole("button", { name: /Maya Chen/ }));
   const menu = await view.findByRole("menu");
   expect(within(menu).queryByRole("menuitem", { name: "Admin" })).toBeNull();
-  const entry = within(menu).getByRole("menuitem", {
-    name: "OpenBot for Business",
-  });
-  // As wide as the links beside it, and marked with the product's logo (Escouade's: a night-blue
-  // square with a mint dot, see components/layout/escouade-logo.tsx).
-  expect(entry.className).toContain("w-full");
-  expect(entry.querySelector('svg circle[fill="#00e99d"]')).toBeTruthy();
-  await user.click(entry);
-  const dialog = await view.findByRole("dialog");
-  expect(
-    within(dialog).getByRole("heading", {
-      level: 2,
-      name: "OpenBot for Business",
-    }),
-  ).toBeTruthy();
+  for (const name of [
+    "OpenBot for Business",
+    "Escouade pour les organisations",
+  ])
+    expect(within(menu).queryByRole("menuitem", { name })).toBeNull();
+  expect(within(menu).getByRole("menuitem", { name: "Settings" })).toBeTruthy();
 });
 
 test("a single-person install has no Sign out, because nobody signed in", async () => {

@@ -4,6 +4,12 @@ import type { ReactFrontendTool } from "@copilotkit/react-core/v2";
 type HandlerContext = Parameters<NonNullable<ReactFrontendTool["handler"]>>[1];
 type Agent = NonNullable<HandlerContext["agent"]>;
 const inputs = new WeakMap<Agent, RunAgentInput>();
+/**
+ * Escouade (#155) : le run tel que le navigateur l'a envoyé, avant que `RUN_STARTED` ne le renomme.
+ * C'est sous cet id que la porte du serveur a gardé sa chaîne ; un collègue distant peut annoncer
+ * un autre id dans son `RUN_STARTED`.
+ */
+const envoyes = new WeakMap<Agent, { threadId: string; runId: string }>();
 /** The agents being observed, and how to stop. Once each, however often a screen asks. */
 const observing = new WeakMap<Agent, () => void>();
 /** The turns each agent has in flight, counted by `whileObserved`. */
@@ -31,6 +37,7 @@ export function observeApprovalAgent(agent: Agent): () => void {
     const subscription = agent.subscribe({
       onRunInitialized: ({ input, messages }) => {
         inputs.set(agent, input);
+        envoyes.set(agent, { threadId: input.threadId, runId: input.runId });
         const answers = withoutWaitingPlaceholders(messages);
         // Returned, the SDK sends the run these and keeps them as the agent's own messages.
         if (answers.length !== messages.length) return { messages: answers };
@@ -46,6 +53,7 @@ export function observeApprovalAgent(agent: Agent): () => void {
     observing.set(agent, () => {
       subscription.unsubscribe();
       inputs.delete(agent);
+      envoyes.delete(agent);
       observing.delete(agent);
       letGo.delete(agent);
     });
@@ -107,6 +115,19 @@ export async function whileObserved<T>(
     turns.set(agent, left);
     if (left === 0 && letGo.has(agent)) stopObserving(agent);
   }
+}
+
+/**
+ * Escouade (#155) : le run en cours de cet agent, que le navigateur nomme quand il envoie une action
+ * d'ordinateur tout droit au poste. Le serveur y lit la chaîne qu'il a posée sur ce run ; le
+ * navigateur n'en donne jamais une. Rien hors d'une conversation observée.
+ */
+export function runEnCours(
+  agent: HandlerContext["agent"] | undefined,
+): { threadId: string; runId: string } | undefined {
+  const envoye = agent ? envoyes.get(agent) : undefined;
+  if (!agent || !envoye || envoye.threadId !== agent.threadId) return undefined;
+  return { threadId: envoye.threadId, runId: envoye.runId };
 }
 
 export function frontendApprovalSnapshot(context: HandlerContext) {

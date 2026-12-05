@@ -440,6 +440,15 @@ export type DeploymentConfig = {
    */
   browserDictation: boolean;
   /**
+   * Escouade (#132) : la valeur de « Vigilance renforcée » (`approval_preferences.enabled`) pour une
+   * personne qui n'a pas de ligne, dans les deux éditions. Lue de OPENBOT_ASK_BEFORE_CHANGES_DEFAULT
+   * (voir `askBeforeChangesDefault`) ; faux sans variable, la valeur d'avant.
+   *
+   * Lue au démarrage du serveur (la changer demande un redémarrage), jamais écrite : une personne qui
+   * a sa ligne garde son choix quand la variable change (`approvals/store.ts`).
+   */
+  askBeforeChangesDefault: boolean;
+  /**
    * Where the built app is, when this process serves it.
    *
    * Set in a container image that carries both. Unset in development, where Vite serves the app and
@@ -1603,6 +1612,22 @@ function browserDictationEnabled(environment: Environment): boolean {
 }
 
 /**
+ * Escouade (#132) : « Vigilance renforcée » par défaut, pour qui n'a encore rien choisi.
+ *
+ * `true` ou `1` l'active, `false` ou `0` la désactive ; absente ou vide, désactivée, comme avant la
+ * variable. Toute autre valeur refuse le démarrage (spec 03, §1) : une faute de frappe ne doit ni
+ * faire demander toute une administration, ni la laisser sans validation sans le dire.
+ */
+function askBeforeChangesDefault(environment: Environment): boolean {
+  const value = optional(environment, "OPENBOT_ASK_BEFORE_CHANGES_DEFAULT");
+  if (value === undefined || value === "false" || value === "0") return false;
+  if (value === "true" || value === "1") return true;
+  throw new Error(
+    `La valeur “${value}” de OPENBOT_ASK_BEFORE_CHANGES_DEFAULT n'est pas reconnue : les valeurs admises sont true, 1, false et 0.`,
+  );
+}
+
+/**
  * How long the audit trail is kept.
  *
  * Refused rather than coerced, like everything else here. "We accepted your retention policy but not
@@ -1775,6 +1800,7 @@ export function loadConfig(
     accessibility: accessibilityEnabled(environment),
     generativeUi: generativeUiEnabled(environment),
     browserDictation: browserDictationEnabled(environment),
+    askBeforeChangesDefault: askBeforeChangesDefault(environment),
     ...(optional(environment, "APP_DIST_DIR")
       ? { appDistDir: optional(environment, "APP_DIST_DIR") as string }
       : {}),

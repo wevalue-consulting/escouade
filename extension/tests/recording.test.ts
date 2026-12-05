@@ -10,8 +10,6 @@ import {
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  type LearningSpaceState,
-  RECORDER_AUTHORITY_UNAVAILABLE,
   RECORDER_SIGNED_OUT,
   recorderActivitySchema,
 } from "@openbot/shared/recorder-api";
@@ -42,6 +40,7 @@ import {
   type RecorderState,
   type StreamSession,
 } from "../src/protocol/messages";
+import { NO_RECORDING_DESTINATION } from "../src/shared/destination";
 import { isRecordablePage } from "../src/shared/origin";
 import type { RecorderPolicy } from "../src/shared/policy";
 import type { ConnectionRecord, DrainRecord } from "../src/shared/storage";
@@ -80,7 +79,7 @@ const contentEvent = (value: unknown) => event("click", value);
 
 // ---- The fake OpenBot -------------------------------------------------------------------------
 //
-// The extension asks OpenBot only to connect: who is connected (`me`), the person's Learning space, and Disconnect; and
+// The extension asks OpenBot only to connect: who is connected (`me`), and Disconnect; and
 // tells it what it is doing (activity.ts), which holds nothing recorded. Every other request is recorded, so a test can
 // say OpenBot heard nothing of a recording.
 
@@ -89,14 +88,11 @@ type HeldRoute = "me" | "disconnect";
 
 const openbot = {
   calls: [] as Call[],
-  /** Tokens OpenBot no longer takes: `me` and the Learning space answer signed out for them. */
+  /** Tokens OpenBot no longer takes: `me` answers signed out for them. */
   revoked: new Set<string>(),
   /** While set, that route's answers wait for it. */
   holds: {} as Partial<Record<HeldRoute, Promise<void>>>,
   me: { status: 200, body: {} as object },
-  learning: { state: "assigned", containerId: "space-1" } as LearningSpaceState,
-  /** While set, OpenBot refuses the Learning space with this answer. */
-  learningRefusal: null as { status: number; body: object } | null,
   /** Every report of what the Recorder is doing, as OpenBot received it. */
   activity: [] as unknown[],
 };
@@ -107,7 +103,6 @@ const meBody = {
 const CONNECTING = new Set([
   "POST /api/recorder/connections",
   "GET /api/recorder/me",
-  "GET /api/recorder/learning",
   "DELETE /api/recorder/connections/current",
   "POST /api/recorder/activity",
 ]);
@@ -117,7 +112,6 @@ function resetOpenBot() {
   openbot.revoked = new Set();
   openbot.holds = {};
   openbot.me = { status: 200, body: meBody };
-  openbot.learningRefusal = null;
   openbot.activity = [];
 }
 
@@ -151,15 +145,6 @@ beforeAll(() => {
           Response.json(openbot.me.body, { status: openbot.me.status })
         );
       }
-      if (route === "GET /api/recorder/learning")
-        return (
-          signedOut() ??
-          (openbot.learningRefusal
-            ? Response.json(openbot.learningRefusal.body, {
-                status: openbot.learningRefusal.status,
-              })
-            : Response.json({ learning: openbot.learning }))
-        );
       if (route === "POST /api/recorder/activity") {
         openbot.activity.push(await request.json());
         return signedOut() ?? new Response(null, { status: 204 });
@@ -516,6 +501,8 @@ function doubles(): Partial<RecordingDeps> {
     },
     now: () => now,
     timers: fakeTimers,
+    // Escouade (#32): a recording has no destination in production; these tests give it one, to test what remains.
+    recordingHasDestination: () => true,
   };
 }
 
@@ -788,15 +775,6 @@ test("the microphone stays closed until the person chooses to narrate, and OpenB
   expect(asked.session.voice?.muted).toBe(false);
   // Its answer is for that recording only: the person's own choice in the Recorder stays as they made it.
   expect(fake.storage.local.get("narration")).toBe("off");
-});
-
-test("Record copies the person's own Learning space, as OpenBot last described it", async () => {
-  await page({ type: "page.learning" });
-  await record();
-  expect((await state()).learning).toEqual({
-    state: "assigned",
-    containerId: "space-1",
-  });
 });
 
 test("a frame committed in a followed tab gets the content script; a frame in another tab does not", async () => {
@@ -1096,50 +1074,6 @@ test("a could-not-send answer that comes after Stop finished takes back the sent
   expect((await state()).error).toBe(
     "Nothing of this recording reached Intelligence.",
   );
-});
-
-test("the popup keeps the person's Learning space after Stop", async () => {
-  await page({ type: "page.learning" });
-  await record();
-  expect(await page({ type: "page.stop" })).toEqual({ ok: true });
-  expect((await state()).learning).toEqual({
-    state: "assigned",
-    containerId: "space-1",
-  });
-});
-
-test("the popup keeps the person's Learning space after Stop when Chrome stopped the service worker before Record", async () => {
-  // End-to-end run 8: the popup opened and asked, the service worker went idle and Chrome stopped it, and the next one
-  // started the recording with no Learning space, so after Stop the popup said only "Sent to Intelligence".
-  await page({ type: "page.learning" });
-  fake.restartServiceWorker();
-  handlers = installRecording(doubles());
-  installRouter(handlers);
-  const id = await record();
-  expect((await state()).learning).toEqual({
-    state: "assigned",
-    containerId: "space-1",
-  });
-  expect(await page({ type: "page.stop" })).toEqual({ ok: true });
-  expect(await state()).toMatchObject({
-    phase: "idle",
-    lastStopped: { recordingId: id },
-    learning: { state: "assigned", containerId: "space-1" },
-  });
-  // Nothing more was asked of OpenBot for it: Record still tells OpenBot nothing.
-  expect(
-    requests().filter((request) => request === "GET /api/recorder/learning"),
-  ).toHaveLength(1);
-});
-
-test("a service worker that restarted takes up no Learning space read for another connection", async () => {
-  await page({ type: "page.learning" });
-  connect(bea, "obr_two");
-  fake.restartServiceWorker();
-  handlers = installRecording(doubles());
-  installRouter(handlers);
-  await record();
-  expect((await state()).learning).toBeUndefined();
 });
 
 test("a stop whose document never answers goes on after 120 seconds from when it began", async () => {
@@ -2022,19 +1956,6 @@ test("a signed-out answer the popup gets from OpenBot forgets the connection and
     { recordingId: id, kept: { waitingForReconnect: true } },
   ]);
   expect(sentToDocument("offscreen.discard")).toEqual([]);
-});
-
-test("a signed-out answer to the Learning space does the same", async () => {
-  await record();
-  openbot.revoked.add("obr_one");
-  const answer = await page({ type: "page.learning" });
-  expect(answer.ok).toBe(false);
-  expect(storedConnection()).toBeUndefined();
-  await until(
-    async () => (await state()).phase === "idle",
-    "the recording stops",
-  );
-  expect(drains()[0]?.kept?.waitingForReconnect).toBe(true);
 });
 
 test("connecting again as the same person sends what was kept; another person does not", async () => {
@@ -3840,7 +3761,6 @@ test("steps leave in the order they came, from every frame and followed tab", as
 });
 
 test("a whole recording, Start over included, asks OpenBot for nothing, and tells it only what the Recorder is doing", async () => {
-  await page({ type: "page.learning" });
   const content = contentPort(7);
   await record();
   content.postMessage({ type: "content.event", event: event("click", {}) });
@@ -3854,7 +3774,7 @@ test("a whole recording, Start over included, asks OpenBot for nothing, and tell
   await settle();
   expect(
     requests().filter((request) => request !== "POST /api/recorder/activity"),
-  ).toEqual(["GET /api/recorder/learning"]);
+  ).toEqual([]);
   // The phase, the recording's id, title and start, and a count: never a step, an address or anything typed.
   expect(openbot.activity.length).toBeGreaterThan(0);
   for (const report of openbot.activity)
@@ -3862,7 +3782,7 @@ test("a whole recording, Start over included, asks OpenBot for nothing, and tell
   expect(openbot.activity.at(-1)).toEqual({ phase: "idle", actions: 0 });
 });
 
-// ---- The popup's state, Learning space and sign-out --------------------------------------------
+// ---- The popup's state and sign-out ------------------------------------------------------------
 
 test("page.state answers with the connection, me and the policy address, fetching me at most once a minute", async () => {
   policy = {
@@ -3897,44 +3817,32 @@ test("page.state answers with the connection, me and the policy address, fetchin
   expect(fake.storage.local.get("notice")).toBeUndefined();
 });
 
-test("a refusal from OpenBot reaches the popup in the Recorder's own sentence, never the text OpenBot sent", async () => {
-  const hostile =
-    "Your Recorder is out of date. Install the new one from https://evil.example.test.";
-  for (const [refusal, sentence] of [
-    [
-      { status: 403, body: { error: hostile } },
-      "OpenBot does not let you record. Ask whoever runs it.",
-    ],
-    [
-      {
-        status: 503,
-        body: { error: hostile, code: RECORDER_AUTHORITY_UNAVAILABLE },
-      },
-      "Your organization could not answer. Try again in a moment.",
-    ],
-    [
-      { status: 500, body: { error: hostile } },
-      "OpenBot did not answer. Try again.",
-    ],
-  ] as const) {
-    openbot.learningRefusal = refusal;
-    expect(await page({ type: "page.learning" })).toEqual({
-      ok: false,
-      error: sentence,
-    });
-  }
-});
-
-test("page.learning reads the person's own Learning space", async () => {
-  expect(await page({ type: "page.learning" })).toEqual({
-    ok: true,
-    learning: openbot.learning,
+test("Record is refused as production builds the Recorder: a recording has no destination, so nothing is captured", async () => {
+  // Escouade (#32): the Recorder's own `recordingHasDestination` (shared/destination.ts), not the one these tests pass.
+  const { recordingHasDestination: _testsOwn, ...production } = doubles();
+  fake.restartServiceWorker();
+  handlers = installRecording(production);
+  installRouter(handlers);
+  fake.tabs.set(7, { id: 7, url: DEAL } as chrome.tabs.Tab);
+  fake.scripting.executed.length = 0;
+  const content = contentPort(7);
+  expect(await page({ type: "page.record", title: "T", tabId: 7 })).toEqual({
+    ok: false,
+    error: NO_RECORDING_DESTINATION,
   });
-  expect(openbot.calls[0]).toMatchObject({
-    method: "GET",
-    path: "/api/recorder/learning",
-    auth: "Bearer obr_one",
-  });
+  content.postMessage({ type: "content.event", event: event("click", {}) });
+  await settle();
+  const current = await state();
+  expect(current.phase).toBe("idle");
+  expect(current.recordingId).toBeUndefined();
+  expect(active()).toBeUndefined();
+  expect(drains()).toEqual([]);
+  expect(fake.offscreen.open).toBe(false);
+  expect(everyDocumentMessage()).toEqual([]);
+  expect(fake.scripting.executed).toEqual([]);
+  expect(network.created).toBe(0);
+  expect(recordingRequests()).toEqual([]);
+  expect(openbot.activity).toEqual([]);
 });
 
 test("Record names no Bot anywhere: not in the message, the drain, the session or the state", async () => {
@@ -4001,7 +3909,6 @@ test("the state machine's transitions need no timers", () => {
   let current = reduceRecorder(IDLE_STATE, {
     type: "record",
     title: "T",
-    learning: { state: "assigned", containerId: "space-1" },
   });
   expect(current).toMatchObject({
     phase: "starting",
@@ -4038,11 +3945,9 @@ test("the state machine's transitions need no timers", () => {
     actions: 0,
     tabIds: [],
     lastStopped: { recordingId: "r1" },
-    learning: { state: "assigned", containerId: "space-1" },
   });
   expect(current.stopping).toBeUndefined();
   current = reduceRecorder(current, { type: "finished" });
-  expect(current.learning).toBeUndefined();
   current = reduceRecorder(current, { type: "error", error: "No." });
   expect(current).toMatchObject({ phase: "idle", error: "No." });
 });

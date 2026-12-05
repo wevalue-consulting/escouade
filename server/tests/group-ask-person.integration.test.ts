@@ -27,7 +27,7 @@ import {
   agentProfiles,
   agents,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   users,
   workItems,
 } from "../src/db/schema";
@@ -210,8 +210,8 @@ afterAll(async () => {
   await database.delete(pushDevices).where(eq(pushDevices.ownerUserId, owner));
   for (const id of createdChannels) {
     await database
-      .delete(intelligenceChannelMappings)
-      .where(eq(intelligenceChannelMappings.channelId, id));
+      .delete(channelThreads)
+      .where(eq(channelThreads.channelId, id));
     await database.delete(channels).where(eq(channels.id, id));
   }
   if (createdAgents.length) {

@@ -60,7 +60,7 @@ const MIN_COLUMN_WIDTH = 640;
  *
  * NOT A PageShell, ON PURPOSE. A browser is a canvas, not a column of settings: in the 720px prose column a 1280px
  * page is drawn at little more than half size, too small to read or click. It takes the pane instead, in one column
- * sized with it: `heading` above the window (what the page is for) and `children` under it (the recordings), both as
+ * sized with it: `heading` above the window (what the page is for) and `children` under it, both as
  * wide as the window, so the three read as one page.
  */
 export function ScreenBrowser({

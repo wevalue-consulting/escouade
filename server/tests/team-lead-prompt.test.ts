@@ -72,6 +72,10 @@ describe("la section team_lead", () => {
 
   test("une équipe vide garde la section : le chef sait qu'il est chef", () => {
     expect(sectionOf(promptWith([]), "team_lead")).toBe(consignesDuChef([]));
+    // Escouade (#150) : et que personne n'est consultable, plutôt qu'une liste vide.
+    expect(sectionOf(promptWith([]), "team_lead")).toStartWith(
+      "Tu es chef d'équipe. Personne de ton équipe n'est consultable pour l'instant.",
+    );
   });
 
   test("un collègue qui n'est pas chef d'équipe n'a pas la section", () => {

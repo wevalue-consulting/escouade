@@ -269,10 +269,11 @@ const subagents = createSubagents({
       ...(depth ? { depth } : {}),
       subagent: true,
     }),
-  withdrawApprovals: async (ownerUserId, runId) =>
+  // Comme `index.ts` : le texte de la demande retirée vient du sous-agent (#150).
+  withdrawApprovals: async (ownerUserId, runId, reason) =>
     approvalStore.policy?.withdrawPending(
       ownerUserId,
-      SUBAGENT_HANDED_BACK,
+      reason,
       (action) => action.runId === runId,
       { resume: false },
     ),
