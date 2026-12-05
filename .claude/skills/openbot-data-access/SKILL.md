@@ -101,11 +101,18 @@ before writing a new one.
    `agentComponentsQueryOptions`, `activePackageQueryOptions`.
 7. Inside `queryFn`, call `client` with the path, the envelope key, and a `fallback` sentence. It
    sends the credentials, checks the status, raises the server's message when there is one, and
-   unwraps the key so the caller receives the payload rather than the wrapper:
+   unwraps the key so the caller receives the payload rather than the wrapper. A person reads the
+   `fallback`, so it goes through `t(fr, en)` from `@/lib/i18n`, French first, and follows the
+   `openbot-copy` skill:
 
    ```ts
    queryFn: (): Promise<AgentProfile[]> =>
-     client("/api/agents", "agents", { fallback: "Could not load coworkers" }),
+     client("/api/agents", "agents", {
+       fallback: t(
+         "Vos collègues IA n'ont pas pu être chargés.",
+         "Couldn't load your Bots.",
+       ),
+     }),
    ```
 
    Where the whole body is the payload, omit the key and read it: `(await client(path, { fallback
@@ -125,6 +132,11 @@ before writing a new one.
    error extraction, and one of the four had quietly dropped the extraction. `client` owns it now:
 
    ```ts
+   const FALLBACK = t(
+     "La modification du collègue IA n'a pas été enregistrée.",
+     "Couldn't save that change to the Bot.",
+   );
+
    mutationFn: (input: AgentInput): Promise<AgentProfile> =>
      client("/api/agents", "agent", { method: "POST", body: input, fallback: FALLBACK }),
    ```
@@ -181,9 +193,11 @@ before writing a new one.
 
    ```tsx
    {credentials.isPending ? null : credentials.error ? (
-     <p className="text-destructive text-sm" role="alert">Could not load credentials.</p>
+     <p className="text-destructive text-sm" role="alert">
+       {t("Les identifiants n'ont pas pu être chargés.", "Could not load credentials.")}
+     </p>
    ) : credentials.data?.length === 0 ? (
-     <PageEmpty>No credentials are configured.</PageEmpty>
+     <PageEmpty>{t("Aucun identifiant n'est configuré.", "No credentials are configured.")}</PageEmpty>
    ) : (
      <PageRows>{/* rows */}</PageRows>
    )}
@@ -263,7 +277,8 @@ before writing a new one.
   The one place a 401 is expected is `currentUserQueryOptions`, which uses `tryClient` because not
   being signed in is an answer there rather than a failure.
 - **The server returns no `error` field**: `client` falls back to the `fallback` option. Name the
-  entity in it ("Could not load coworkers"). Do not print a status code to a person.
+  entity in it, through `t()`: `t("Vos collègues IA n'ont pas pu être chargés.", "Couldn't load
+  your Bots.")`. Do not print a status code to a person.
 - **A refusal arrives as a thrown `Error` instead of a value**: the call site used `client` where it
   needed `tryClient`. The gateway declining is the product working, not a fault.
 - **The server rejects a body it should accept, or reads it as a string**: something stringified

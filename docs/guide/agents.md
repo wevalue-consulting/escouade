@@ -435,11 +435,36 @@ un collègue IA devient une consigne que vous rappelez avec `/`.
 conversation, les refus par une règle de votre administration, la fréquence des tâches programmées
 et l'activité d'un collègue IA. Les étapes d'un collègue IA sont en français dans la conversation et
 dans l'activité de son ordinateur (« A ouvert la page », « Bloqué : Enregistrer un fichier »), comme
-l'indicateur « Réflexion… » et la raison d'un refus dans le rapport d'activité. Restent en anglais
-pour l'instant : le nom des actions d'une application (celui que l'application leur donne),
-l'intitulé de certaines actions dans le registre d'audit, les notifications envoyées hors de
-l'interface (téléphone, SMS, Slack, Teams) et les messages d'erreur rares du serveur. **Paramètres**,
+l'indicateur « Réflexion… » et la raison d'un refus dans le rapport d'activité. **Paramètres**,
 section **Apparence**, ligne **Langue**, permet de passer en anglais.
+
+Restent en anglais pour l'instant, dans l'interface en français :
+
+- les messages d'erreur du serveur, sauf les plus fréquents, déjà traduits ; parmi eux, les refus
+  de la dictée et ceux d'une image jointe (le refus d'un PDF est en français) ;
+- quand l'onde de la dictée ne peut pas s'afficher, son texte (« Recording · waveform
+  unavailable ») ;
+- dans une conversation : l'avis d'un collègue IA supprimé, « Default » dans le choix du modèle, et
+  « All occurrences » sur la carte d'une modification de fichier ;
+- sur l'ordinateur du collègue IA : le bandeau « You have control. » quand vous avez la main, et la
+  raison donnée quand une demande d'aide se termine ;
+- la description d'un collègue IA créé sans consignes (« You are … ») ;
+- dans **Mémoire**, l'état d'une source en cours de lecture ou en échec (`running`, `error`) ;
+- la ligne d'une tâche qui vous attend (« Waiting for your approval: … », « This needs you: … ») ;
+- l'intitulé des actions dans le registre d'audit (colonne **Action** et filtres par type) et dans le
+  rapport d'activité qu'un collègue IA affiche dans une conversation ;
+- les exemples de la **Galerie de composants** ;
+- les notifications envoyées hors de l'interface (téléphone, SMS, Slack, Teams) ;
+- dans l'administration : le titre « Trial mode » des règles d'action, les titres et résumés de
+  **Ce qui se passerait**, la relecture d'une question au registre, et les erreurs des assistants
+  d'administration.
+
+Le nom des actions d'une application reste celui que l'application leur donne, dans les deux
+langues.
+
+Dans l'interface en anglais, restent en français : le refus d'un PDF joint, les erreurs de
+l'apprentissage, le motif d'une consultation refusée sur la carte d'un chef d'équipe, et le refus
+de modifier la liste des modèles quand la configuration la fixe.
 
 Un collègue IA se présente sous le nom du produit, Escouade, et non plus sous celui d'OpenBot, le
 logiciel libre dont Escouade est issu.
