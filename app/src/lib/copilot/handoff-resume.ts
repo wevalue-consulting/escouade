@@ -6,6 +6,7 @@ import {
   type PendingHandoff,
 } from "@/lib/computers/handoff";
 import { t } from "@/lib/i18n";
+import { handoffReasonForPerson } from "@/lib/i18n/handoff-words";
 import { newId } from "@/lib/new-id";
 import { runEnCours } from "./approval-context";
 import { repairUnansweredToolCalls } from "./repair-history";
@@ -126,15 +127,22 @@ export async function resumeHandoffTask(
     runEnCours(agent),
   );
   if (signal?.aborted) return;
+  /*
+   * Escouade (#247, suite de #188) : le bandeau de reprise montre ce message. `reason` est la phrase
+   * anglaise que lit le modèle ; le bandeau la dit comme la carte d'aide, par `handoffReasonForPerson`
+   * (le texte de son identifiant, ou une phrase connue du serveur traduite en entier). Une raison que
+   * l'interface ne sait pas dire dans sa langue laisse place au repli.
+   */
   if (result.reconnecting || result.snapshotRequired)
     throw new Error(
-      String(
-        result.reason ??
-          t(
-            "L'ordinateur du collègue IA est injoignable. Réessayez pour reprendre.",
-            "The computer could not be reached. Retry to resume.",
-          ),
-      ),
+      handoffReasonForPerson({
+        reason: typeof result.reason === "string" ? result.reason : undefined,
+        reasonId: result.reasonId,
+      }) ??
+        t(
+          "L'ordinateur du collègue IA est injoignable. Réessayez pour reprendre.",
+          "The computer could not be reached. Retry to resume.",
+        ),
     );
   // Another handler/tab may have supplied the result while we waited. Keep accepted work accepted.
   if (!findPendingTool(agent.messages, pending)) return;

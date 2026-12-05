@@ -447,7 +447,9 @@ un collègue IA devient une consigne que vous rappelez avec `/`.
 conversation, les refus par une règle de votre administration, la fréquence des tâches programmées
 et l'activité d'un collègue IA. Les étapes d'un collègue IA sont en français dans la conversation et
 dans l'activité de son ordinateur (« A ouvert la page », « Bloqué : Enregistrer un fichier »), comme
-l'indicateur « Réflexion… » et la raison d'un refus dans le rapport d'activité. **Paramètres**,
+l'indicateur « Réflexion… » et la raison d'un refus dans le rapport d'activité. La raison d'une
+demande d'aide sur l'ordinateur d'un collègue IA qui n'aboutit pas est en français, sur la carte de
+la demande comme dans le bandeau **Reprendre la tâche** quand la reprise échoue. **Paramètres**,
 section **Apparence**, ligne **Langue**, permet de passer en anglais.
 
 Restent en anglais pour l'instant, dans l'interface en français :
