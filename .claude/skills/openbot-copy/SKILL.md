@@ -8,8 +8,8 @@ description: "Les mots et la voix de tout texte qu'une personne lit dans Escouad
 
 # Rédaction des textes d'Escouade
 
-`openbot-copy` est un nom hérité de l'amont. Comme les autres noms hérités, il reste en v1 et
-changera avec le nom définitif du produit (spec 10, §8 et question 6).
+`openbot-copy` est un nom hérité de l'amont. Il reste en v1, comme les noms hérités de la spec 10
+(§8 et question 6).
 
 ## Quand l'utiliser
 
@@ -93,7 +93,7 @@ modèle ne change pas.
 | Le même texte montré sur une carte | la personne | une variante pour la personne : `outcomeForPerson`, ligne `[pour-la-personne]` ou identifiant ; jamais le texte du modèle tel quel |
 | Texte écrit par le modèle pour la personne (relecture d'une question au registre) | la personne | la consigne nomme la langue de l'interface, transmise dans la requête |
 | Texte enregistré par défaut (description d'un collègue IA créé sans consignes) | la personne et le modèle | `t(fr, en)`, dans la langue de l'interface à la création |
-| Message envoyé hors de l'interface (Slack, Teams, SMS) | la personne, sans navigateur | la langue du déploiement, par le catalogue que lit le serveur (#196, pas encore en place) |
+| Message envoyé hors de l'interface (notification, messagerie) | la personne, sans navigateur | la langue du déploiement, par le catalogue que lit le serveur (#196, pas encore en place) |
 
 Avec `t()` :
 
@@ -103,11 +103,13 @@ Avec `t()` :
 - passent aussi par `t()` : les attributs lus par une personne ou un lecteur d'écran (`aria-label`,
   `title`, `placeholder`, `alt`) et le `fallback` d'un appel à `client` ;
 - un texte réservé à l'anglais, dans la branche `locale() === "en"`, n'a pas besoin de `t()` ;
-- l'application lit les tables de mots de `shared/` par `app/src/lib/i18n/`, jamais directement
-  (`app/tests/interface-en-francais-imports.test.ts`).
+- l'application lit les tables de mots de `shared/` par `app/src/lib/i18n/`, jamais directement ;
+  `app/tests/interface-en-francais-imports.test.ts` le vérifie pour `approval-outcomes` et
+  `tool-name`.
 
 On n'ajoute ni champ doublé par le serveur (comme `detailFr` ou `scheduleFr`), ni phrase de réponse de
-route à `SERVER_WORDS_FR`, qui reste pour les résultats d'outils.
+route à `SERVER_WORDS_FR` : la spec 11 le réserve aux résultats d'outils, et les réponses des routes
+le quittent pour les codes.
 
 ## Les erreurs du serveur : un code, deux textes au catalogue
 

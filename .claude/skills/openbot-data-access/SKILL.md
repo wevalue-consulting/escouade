@@ -194,10 +194,13 @@ before writing a new one.
    ```tsx
    {credentials.isPending ? null : credentials.error ? (
      <p className="text-destructive text-sm" role="alert">
-       {t("Les identifiants n'ont pas pu être chargés.", "Could not load credentials.")}
+       {t(
+         "Impossible de charger les identifiants. Rechargez la page.",
+         "Couldn't load credentials. Reload the page.",
+       )}
      </p>
    ) : credentials.data?.length === 0 ? (
-     <PageEmpty>{t("Aucun identifiant n'est configuré.", "No credentials are configured.")}</PageEmpty>
+     <PageEmpty title={t("Aucun identifiant pour l'instant", "No credentials yet")} />
    ) : (
      <PageRows>{/* rows */}</PageRows>
    )}
@@ -210,14 +213,14 @@ before writing a new one.
    `<PageEmpty>Loading …</PageEmpty>` and one carries a `Skeleton` block, both from before this
    decision. They are not the pattern to copy.
 6. `isPending` is still branched on, and branched on **first**. Deleting the branch instead of
-   returning `null` from it would show the empty-state sentence — "No credentials are
-   configured." — for the whole duration of the fetch, which states something false.
+   returning `null` from it would show the empty state — "Aucun identifiant pour l'instant" —
+   for the whole duration of the fetch, which states something false.
 7. This says nothing about mutations. A button the person just pressed still says `"Saving…"` or
    `"Deleting…"`, because that is feedback for an action they took rather than a placeholder for
    data they are waiting on. Derive it from the mutation, not from `useState`:
    `disabled={... || createCredential.isPending}`.
-8. Read `credentials.tsx` in `app/src/routes/_authed/admin/` for the whole pattern end to end —
-   with the caveat that its pending branch still renders text.
+8. Read `app/src/components/manage/credentials-page.tsx`, which `routes/_authed/admin/credentials.tsx`
+   renders, for the whole pattern end to end; the example above is taken from it.
 
 ### Procedure 4: Preload in a route
 

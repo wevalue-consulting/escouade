@@ -441,30 +441,38 @@ section **Apparence**, ligne **Langue**, permet de passer en anglais.
 Restent en anglais pour l'instant, dans l'interface en français :
 
 - les messages d'erreur du serveur, sauf les plus fréquents, déjà traduits ; parmi eux, les refus
-  de la dictée et ceux d'une image jointe (le refus d'un PDF est en français) ;
+  de la dictée et ceux d'une pièce jointe qui n'est pas un PDF (image, type de fichier, taille,
+  nombre de fichiers) ; le refus d'un PDF est en français ;
 - quand l'onde de la dictée ne peut pas s'afficher, son texte (« Recording · waveform
-  unavailable ») ;
-- dans une conversation : l'avis d'un collègue IA supprimé, « Default » dans le choix du modèle, et
-  « All occurrences » sur la carte d'une modification de fichier ;
+  unavailable »), et ce qu'en lit un lecteur d'écran ;
+- dans une conversation : l'avis d'un collègue IA supprimé, celui qui dit que les conversations
+  vocales n'ont pas pu être chargées, « Default » dans le choix du modèle, et « All occurrences » sur
+  la carte d'une modification de fichier ;
+- sur une carte de validation, la raison écrite sous la demande (« … asks you first. »), parfois
+  suivie d'une raison en français ;
 - sur l'ordinateur du collègue IA : le bandeau « You have control. » quand vous avez la main, et la
   raison donnée quand une demande d'aide se termine ;
-- la description d'un collègue IA créé sans consignes (« You are … ») ;
-- dans **Mémoire**, l'état d'une source en cours de lecture ou en échec (`running`, `error`) ;
+- la description d'un collègue IA créé sans consignes (« You are … », ou « Connected from … » pour un
+  agent externe) ;
+- dans **Mémoire**, l'état d'une source qui n'est pas à jour (`idle`, `running`, `error`) ;
 - la ligne d'une tâche qui vous attend (« Waiting for your approval: … », « This needs you: … ») ;
 - l'intitulé des actions dans le registre d'audit (colonne **Action** et filtres par type) et dans le
   rapport d'activité qu'un collègue IA affiche dans une conversation ;
-- les exemples de la **Galerie de composants** ;
+- les exemples de la **Galerie de composants**, dans **Paramètres** comme dans **Administration >
+  Composants d'interface** ;
 - les notifications envoyées hors de l'interface (téléphone, SMS, Slack, Teams) ;
-- dans l'administration : le titre « Trial mode » des règles d'action, les titres et résumés de
-  **Ce qui se passerait**, la relecture d'une question au registre, et les erreurs des assistants
+- dans l'administration : le titre « Trial mode » des règles d'action ; dans **Ce qui se passerait**,
+  les titres et résumés des contrôles, les choix de ce qui lance l'action et du type d'action, et
+  « (optional) » ; la relecture d'une question au registre ; les erreurs des assistants
   d'administration.
 
 Le nom des actions d'une application reste celui que l'application leur donne, dans les deux
 langues.
 
-Dans l'interface en anglais, restent en français : le refus d'un PDF joint, les erreurs de
-l'apprentissage, le motif d'une consultation refusée sur la carte d'un chef d'équipe, et le refus
-de modifier la liste des modèles quand la configuration la fixe.
+Dans l'interface en anglais, les messages que le serveur n'écrit qu'en français restent en
+français. Ce sont des messages écrits pour Escouade, par exemple le refus d'un PDF joint, ceux de
+l'apprentissage, du plafond de jetons ou d'une adresse externe, le motif d'une consultation refusée,
+les propositions de l'accueil, ou le refus de modifier un réglage fixé par la configuration.
 
 Un collègue IA se présente sous le nom du produit, Escouade, et non plus sous celui d'OpenBot, le
 logiciel libre dont Escouade est issu.
