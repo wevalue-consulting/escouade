@@ -547,6 +547,27 @@ describe("une règle personnelle, ou les règles personnelles désactivées (#16
     expect(outcome.closed).toBeUndefined();
   });
 
+  test("une règle personnelle qui ne vise pas l'action garde la carte ordinaire", async () => {
+    for (const behaviour of ["ask", "pre_approved"] as const)
+      for (const over of [
+        { botId: "autre-bot" },
+        { toolRef: "mcp/docs/*" },
+        { effect: "read" },
+        { scope: "docs" },
+      ]) {
+        const outcome = await decideAction({
+          ...base,
+          candidate: candidate(),
+          personal: [rule(behaviour, over)],
+          askBeforeChanges: true,
+          model: notAsked,
+        });
+        expect(outcome).toMatchObject({ behaviour: "ask", source: "default" });
+        expect(outcome.closed).toBeUndefined();
+        expect(offersStandingRule({ policy: outcome })).toBe(true);
+      }
+  });
+
   test("règles personnelles désactivées : toute carte qui demande est fermée, autorisations enregistrées comprises", async () => {
     for (const asked of [candidate(), removal()]) {
       const outcome = await decideAction({

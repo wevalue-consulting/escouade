@@ -466,10 +466,13 @@ l'emporte sur les autorisations de l'agent. Elle ne change rien aux actions sens
 pas leur carte, où « Pour cette conversation » et « Toujours ici » prennent effet, sauf dans une
 catégorie que vous avez fermée.
 
-Désactiver **Permettre aux membres de définir des règles personnelles** ferme aussi toutes les
-cartes des agents : leurs autorisations durables ne comptent plus, donc elles n'offrent que
-**Autoriser une fois** et **Refuser**. Depuis une messagerie, une action plus longue que la carte se
-décide alors dans Escouade.
+Désactiver **Permettre aux membres de définir des règles personnelles** ferme aussi les cartes des
+agents : leurs autorisations durables ne comptent plus, donc ces cartes n'offrent que **Autoriser une
+fois** et **Refuser**. Depuis une messagerie, une carte fermée ne s'autorise que si elle montre toute
+l'action : une action plus longue se décide alors dans Escouade. Deux exceptions. La carte qui
+demande avant de partager avec d'autres une information des conversations privées d'un agent garde
+pour l'instant **Toujours ici**, qui y prend effet. La carte d'une tâche, quand l'action aurait passé
+sans elle, s'autorise aussi depuis une messagerie.
 
 ## Écrire des règles d'action
 

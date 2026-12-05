@@ -384,8 +384,10 @@ describe("asking what would happen", () => {
     serve(recording);
     const { app } = appFor({ model: recording.model });
     const parsed = await (await askOf(app, recording.text)).json();
+    // L'envoi réglé « Les membres choisissent » sans compter sur le défaut, que #177 doit changer.
     await approvals.policy?.setTeamSettings(ADMIN.id, {
       customRulesEnabled: false,
+      actionKinds: { sending: "open" },
     });
     try {
       const { body } = await checkOf(app, parsed.action);

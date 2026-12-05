@@ -320,6 +320,14 @@ const MUTANTS: Mutant[] = [
     suites: [CARD_SUITE],
   },
   {
+    name: "une règle personnelle ferme la carte de tout outil et de tout collègue IA",
+    group: "carte",
+    file: POLICY,
+    from: '      ruleMatches(rule, candidate, "personal_rule") &&\n',
+    to: '      ruleMatches({ ...rule, botId: "*", toolRef: "*", effect: "*", scope: "*" }, candidate, "personal_rule") &&\n',
+    suites: [CARD_SUITE],
+  },
+  {
     name: "une règle personnelle qui autorise ferme aussi la carte",
     group: "carte",
     file: POLICY,
