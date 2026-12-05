@@ -605,6 +605,14 @@ export const auditEventTypes = [
   "bot.follow_up_scheduled",
   "bot.follow_up_cancelled",
   "bot.handoff_stopped",
+  /*
+   * Escouade (#81) : un administrateur marque un collègue IA chef d'équipe, ou retire le marqueur,
+   * sur la page du collègue (`PUT /api/agents/:id/team-lead`). Le marqueur est une autorisation :
+   * seul un chef d'équipe consulte les collègues de son équipe. Ce que le paquet déclare n'est pas
+   * inscrit ici : il revient à chaque démarrage, et le paquet en est la trace.
+   */
+  "bot.team_lead_marked",
+  "bot.team_lead_unmarked",
 
   /*
    * One Bot handing work to another.

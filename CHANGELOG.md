@@ -115,6 +115,13 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   d'Escouade rejoint ([Brancher Grist](docs/guide/administrateurs.md#brancher-grist)). Retirer
   avant la mise à jour une application ajoutée par adresse sous le nom `grist` (pile d'essai
   `docker/mcp/`) : ce nom est désormais celui de l'application Grist d'Escouade.
+- **Chef d'équipe à l'écran** (#81) : sur la page d'un collègue IA intégré, un administrateur le
+  marque chef d'équipe, ou retire le marqueur ; la section des droits `bot` s'intitule alors « Son
+  équipe » et dit qu'un droit permet le relais à tout collègue IA, la consultation au seul chef
+  d'équipe. Ce que le paquet déclare (`team_lead`, `can_ask`) s'affiche « Vient du paquet », sans
+  interrupteur. Un collègue IA distant n'a pas d'interrupteur. Chaque marquage et chaque retrait est
+  inscrit au registre (`bot.team_lead_marked`, `bot.team_lead_unmarked`). Le marqueur ne change
+  encore rien à ce que fait le collègue : la consultation arrive avec #82.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
