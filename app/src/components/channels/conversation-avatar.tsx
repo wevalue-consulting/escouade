@@ -79,8 +79,7 @@ export function ConversationAvatar({
   const state = useColleagueState({
     waiting:
       threadId !== undefined && waitingIn(waiting ?? [], threadId, agentIds),
-    working:
-      (ours?.working ?? false) || row.working || (work?.length ?? 0) > 0,
+    working: (ours?.working ?? false) || row.working || (work?.length ?? 0) > 0,
     thinking: ours?.thinking ?? false,
     busy: row.busy,
   });

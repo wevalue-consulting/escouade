@@ -341,9 +341,12 @@ test("une liste relue qui perd le busy d'un tour en cours ne fait pas « a fini 
   ]);
   expect(said.doneUntil).toBe(2_000 + DONE_MS);
   // Un relais qui se règle sans que `busy` ait été écrit : a fini.
-  expect(after([[AT_WORK, 1_000], [REST, 2_000]]).doneUntil).toBe(
-    2_000 + DONE_MS,
-  );
+  expect(
+    after([
+      [AT_WORK, 1_000],
+      [REST, 2_000],
+    ]).doneUntil,
+  ).toBe(2_000 + DONE_MS);
   // `busy` perdu pendant que le `work` le tient au travail : la fin du `work` est une vraie fin.
   const relayed = after([
     [{ ...AT_WORK, busy: true }, 1_000],
