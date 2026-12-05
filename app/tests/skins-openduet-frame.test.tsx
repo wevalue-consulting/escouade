@@ -378,9 +378,17 @@ describe("the frame reaches every OpenBot surface", () => {
         link.textContent?.replace(/\d+$/, "").trim(),
       );
       const settings = within(menu).getByRole("link", { name: "Settings" });
-      expect([...drawn, settings.textContent?.trim()]).toEqual(
-        navigationFor(role).map((item) => item.label),
-      );
+      // Settings on its own, after the rest under Manage, as the menu draws them (Escouade #85 :
+      // « Découvrir » vient après Settings dans la liste, et reste sous Manage).
+      const navigation = navigationFor(role);
+      expect([...drawn, settings.textContent?.trim()]).toEqual([
+        ...navigation
+          .filter((item) => item.id !== "settings")
+          .map((item) => item.label),
+        ...navigation
+          .filter((item) => item.id === "settings")
+          .map((item) => item.label),
+      ]);
       view.unmount();
     }
   });

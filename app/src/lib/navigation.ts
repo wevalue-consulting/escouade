@@ -3,6 +3,7 @@ import {
   IconBolt,
   IconBox,
   IconClock,
+  IconHelpCircle,
   IconPlug,
   IconSettings,
   IconShieldLock,
@@ -35,7 +36,8 @@ export type NavigationItem = {
     | "capabilities"
     | "connections"
     | "admin"
-    | "settings";
+    | "settings"
+    | "decouvrir";
   label: string;
   to:
     | "/bots"
@@ -43,7 +45,8 @@ export type NavigationItem = {
     | "/capabilities"
     | "/connections"
     | "/admin"
-    | "/settings";
+    | "/settings"
+    | "/decouvrir";
   icon: Icon;
   section: "primary" | "account";
   /** Admin routes are guarded on the server; the entry is hidden from people who cannot open them. */
@@ -92,6 +95,17 @@ export const NAVIGATION: readonly NavigationItem[] = [
     label: t("Paramètres", "Settings"),
     to: "/settings",
     icon: IconSettings,
+    section: "account",
+  },
+  /*
+   * Escouade (#85, spec 03 §5) : revoir l'accueil à la demande. Escouade n'a pas de menu d'aide : le
+   * menu du compte en tient lieu, et chaque habillage le reprend d'ici.
+   */
+  {
+    id: "decouvrir",
+    label: t("Découvrir", "Discover"),
+    to: "/decouvrir",
+    icon: IconHelpCircle,
     section: "account",
   },
 ];

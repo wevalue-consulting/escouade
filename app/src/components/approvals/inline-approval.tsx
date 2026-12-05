@@ -29,8 +29,13 @@ import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
  * in either place is the one decision. Once decided the server runs the action exactly once and
  * continues the conversation, and this gives the line back to the tool's own renderer.
  */
-/** What each answer does, as the row under it says it. */
-const CHOICE_WORDS: Record<
+/**
+ * What each answer does, as the row under it says it.
+ *
+ * Escouade (#85) : exporté pour la carte d'exemple de « Découvrir », qui dit chaque choix dans les
+ * mêmes mots que la vraie carte (`components/onboarding/approval-card-step.tsx`).
+ */
+export const CHOICE_WORDS: Record<
   ApprovalDecision,
   { label: string; description: string; done: string; tone: Tone }
 > = {

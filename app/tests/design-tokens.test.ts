@@ -34,11 +34,22 @@ function hex(tokens: Map<string, string>, token: string) {
   return value;
 }
 
-const channels = (color: string) =>
-  [1, 3, 5].map((index) => Number.parseInt(color.slice(index, index + 2), 16));
+/**
+ * Une couleur : `#rrggbb`, ou ses trois canaux de 0 à 255, non arrondis, quand elle est composée
+ * (`composite`). Escouade (#85) : une teinte arrondie à l'octet pouvait passer un seuil qu'elle ne
+ * tient pas (4,502:1 au lieu de 4,482:1 pour `--primary` sur `--primary/10`, #84).
+ */
+type Color = string | readonly number[];
+
+const channels = (color: Color): readonly number[] =>
+  typeof color === "string"
+    ? [1, 3, 5].map((index) =>
+        Number.parseInt(color.slice(index, index + 2), 16),
+      )
+    : color;
 
 /** Luminance relative, WCAG 2.2. */
-function luminance(color: string) {
+function luminance(color: Color) {
   const [r, g, b] = channels(color).map((channel) => {
     const c = channel / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -46,21 +57,17 @@ function luminance(color: string) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-function ratio(a: string, b: string) {
+function ratio(a: Color, b: Color) {
   const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (high + 0.05) / (low + 0.05);
 }
 
-/** `color` posée à `alpha` sur `ground`, comme `bg-color/10` sur une carte. */
-function composite(color: string, ground: string, alpha: number) {
+/** `color` posée à `alpha` sur `ground`, comme `bg-color/10` sur une carte, sans arrondi. */
+function composite(color: Color, ground: Color, alpha: number): number[] {
   const under = channels(ground);
-  return `#${channels(color)
-    .map((channel, index) =>
-      Math.round(channel * alpha + under[index] * (1 - alpha))
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")}`;
+  return channels(color).map(
+    (channel, index) => channel * alpha + (under[index] ?? 0) * (1 - alpha),
+  );
 }
 
 /*
@@ -177,7 +184,7 @@ describe("default look tokens", () => {
 
   test.each(THEMES)("%s: contraste AA des paires de jetons", (name, tokens) => {
     const failures: string[] = [];
-    const check = (label: string, fg: string, bg: string, minimum: number) => {
+    const check = (label: string, fg: Color, bg: Color, minimum: number) => {
       const value = ratio(fg, bg);
       if (value < minimum)
         failures.push(`${label} ${value.toFixed(2)} < ${minimum}`);
@@ -242,19 +249,35 @@ describe("default look tokens", () => {
    * pas l'indication (`--muted-foreground`), qui y tomberait à 3,58:1 : survolée, elle prend la
    * couleur du texte.
    */
-  // Escouade (#84) : la pastille vérifiée ci-dessus est bien écrite en couleur de texte.
-  test("la pastille « Chef d'équipe » écrit en couleur de texte sur sa teinte", () => {
-    const step = read("../src/components/onboarding/colleagues-step.tsx");
-    expect(step).toContain(
-      "rounded-full bg-primary/10 px-2 py-0.5 font-medium text-foreground text-xs",
-    );
-    expect(step).not.toMatch(/className="[^"]*\btext-primary\b/);
-  });
-
   test("une liste déroulante survolée en sombre écrit son indication en couleur de texte", () => {
     const select = read("../src/components/ui/select.tsx");
     expect(select).toContain("dark:hover:bg-input/50");
     expect(select).toContain("dark:hover:data-placeholder:text-foreground");
+  });
+
+  /*
+   * Escouade (#84, #85) : dans l'accueil et dans « Découvrir », aucun texte n'est écrit en
+   * `text-primary` sur une teinte `bg-primary/…` : il n'y tient pas 4,5:1 (4,48 en clair, 2,87 en
+   * sombre sur `/10`). La pastille « Chef d'équipe » prend `text-foreground`, vérifié ci-dessus. Lu
+   * dans les `className="…"` écrits en clair, classe par classe ; une liste montée par `cn(…)`
+   * n'est pas lue.
+   */
+  test("l'accueil n'écrit pas en violet sur une teinte violette", () => {
+    const found: string[] = [];
+    for (const file of new Glob("*.tsx").scanSync(
+      fileURLToPath(new URL("../src/components/onboarding/", import.meta.url)),
+    )) {
+      const text = read(`../src/components/onboarding/${file}`);
+      for (const match of text.matchAll(/className="([^"]*)"/g)) {
+        const classes = (match[1] ?? "").split(/\s+/);
+        if (
+          classes.some((name) => /^bg-primary\/\d+$/.test(name)) &&
+          classes.includes("text-primary")
+        )
+          found.push(`${file}: ${match[1]}`);
+      }
+    }
+    expect(found).toEqual([]);
   });
 
   /*
@@ -383,7 +406,7 @@ describe("default look tokens", () => {
         const background = hex(tokens, "--background");
         // color-mix(in srgb, primary 80%, background), comme skins.css.
         const hover = composite(hex(tokens, "--primary"), background, 0.8);
-        const pairs: [string, string, string][] = [
+        const pairs: [string, Color, Color][] = [
           [
             "--primary-foreground sur le survol",
             hex(tokens, "--primary-foreground"),
@@ -415,12 +438,7 @@ describe("default look tokens", () => {
     (skin) => {
       const css = read(`../src/skins/${skin}/skin.css`);
       const failures: string[] = [];
-      const check = (
-        label: string,
-        fg: string,
-        bg: string,
-        minimum: number,
-      ) => {
+      const check = (label: string, fg: Color, bg: Color, minimum: number) => {
         const value = ratio(fg, bg);
         if (value < minimum)
           failures.push(`${label} ${value.toFixed(2)} < ${minimum}`);

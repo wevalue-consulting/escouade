@@ -42,7 +42,18 @@ explique chacun des choix de cette carte : les quatre d'une carte ordinaire, **A
 et **Refuser** sur une carte fermée, **Je l'ai fait moi-même** et **Ne pas le faire** quand l'action
 est à faire par vous. Elle rappelle que refuser est sans conséquence. Vous pouvez répondre sans la
 fermer ; **Échap** ou son bouton la ferment et ramènent le curseur sur la carte. Une fois fermée, ou
-la carte répondue, elle ne revient plus.
+la carte répondue, elle ne revient plus sur vos cartes.
+
+### Revoir l'accueil : Découvrir
+
+**Découvrir**, dans le menu qui s'ouvre sous votre nom, rejoue l'accueil quand vous le voulez :
+**Bienvenue dans Escouade**, **Vos collègues IA**, puis la bulle de la carte de validation, posée sur
+une carte d'exemple. Le bouton de Vos collègues IA y passe à l'écran suivant au lieu d'ouvrir une
+conversation, et répondre à la carte d'exemple n'envoie rien. **Terminé**, ou **Passer** sur le
+dernier écran, vous ramène là où vous étiez. Découvrir ne change rien : la bulle de votre première
+vraie carte s'affichera toujours si vous ne l'avez pas encore vue, et votre conversation de départ
+reste la même. Seul l'interrupteur **Vigilance renforcée** de Bienvenue agit, si vous le basculez :
+c'est le même réglage que dans les Paramètres.
 
 ## Installer Escouade comme une application
 

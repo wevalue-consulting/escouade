@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { compile } from "tailwindcss";
 import { ApprovalBubble } from "@/components/approvals/approval-bubble";
 import { DecisionCard } from "@/components/decisions/decision-card";
+import { approvalCardStep } from "@/components/onboarding/approval-card-step";
 import { useColleaguesStep } from "@/components/onboarding/colleagues-step";
 import { useNameStep } from "@/components/onboarding/name-step";
 import { OnboardingWizard } from "@/components/onboarding/onboarding-wizard";
@@ -38,7 +39,7 @@ import { OnboardingFrame } from "../src/components/onboarding/onboarding-frame";
  *
  * Escouade (#84, spec 03) : le même Chromium passe aussi `axe-core` (par `@axe-core/playwright`,
  * script pris dans `node_modules`) sur Bienvenue, le nom, Vos collègues IA, la conversation de départ
- * et la bulle de la première carte, plus bas.
+ * et la bulle de la première carte, plus bas ; et la carte d'exemple de « Découvrir » (#85).
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 
@@ -164,6 +165,13 @@ function drawScreens(): Record<string, string> {
         <h1>Nouvelle conversation</h1>
         <StarterSuggestions agentId="chef-equipe" onSelect={() => {}} />
       </main>,
+    ),
+    // Escouade (#85) : la dernière étape de « Découvrir », la bulle sur sa carte d'exemple.
+    "Découvrir, la carte d'exemple": drawn(
+      <OnboardingWizard
+        initialStepId="approval-card"
+        steps={[welcomeStep(true), approvalCardStep({ leave: () => {} })]}
+      />,
     ),
     "la bulle de la première carte": drawn(
       <main>

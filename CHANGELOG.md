@@ -195,6 +195,10 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   région `aria-live` polie annonce le passage à « attend votre validation ». La liste des collègues
   IA (`GET /api/agents`) porte `isTeamLead`. La boîte des validations est relue toutes les 10
   secondes sur tout l'écran, et plus seulement sur les écrans de validation.
+- **Découvrir** (#85, spec 03 §5) : une entrée du menu du compte (`/decouvrir`) rejoue Bienvenue,
+  Vos collègues IA et la bulle de la carte de validation, posée sur une carte d'exemple. Elle
+  n'écrit rien : ni `approvalCardExplained`, ni la conversation de départ, ni l'étape de l'accueil.
+  Le bouton de Vos collègues IA y passe à l'écran suivant ; **Terminé** ramène là où l'on était.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
