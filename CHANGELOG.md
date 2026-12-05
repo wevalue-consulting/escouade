@@ -252,6 +252,10 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   d'une conversation du navigateur, d'un pas à l'autre. Une routine, une tâche, une conversation de
   groupe et un suivi programmé ouvrent leur propre chaîne. Le serveur seul écrit la chaîne : l'app
   nomme le run en cours, et le serveur relit la chaîne de ce run, gardée un jour, sans migration.
+- **Grist : refus pour secret au registre** (#144) : une écriture Grist refusée parce qu'une colonne
+  au nom de mot de passe ou de clé porte une valeur est consignée comme sur les autres connecteurs,
+  en `sensitive_tool_arguments` (avec le chemin et la catégorie trouvés, jamais la valeur), et non
+  plus en `before_approval`. Chercher cette catégorie au registre donne tous les refus pour secret.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

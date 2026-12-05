@@ -354,7 +354,12 @@ le déploiement (`server/src/plugins/grist.ts`), par l'API REST de Grist, sans s
   que la carte ne masque pas une colonne « Passation ». Ce qui part chez Grist passe donc l'inspection
   des arguments d'Escouade sous sa forme envoyée (`{ records: [{ fields }] }`), avant la carte : une
   colonne nommée `password`, `token`, `api_key` ou `secret` qui porte une valeur est refusée, comme
-  tout argument d'outil qui porterait un mot de passe ou une clé.
+  tout argument d'outil qui porterait un mot de passe ou une clé. Le refus est consigné au registre
+  comme sur les autres connecteurs (`mcp.call_rejected`, `refusal: "sensitive_tool_arguments"`),
+  avec le chemin et la catégorie trouvés (`contentInspection`), jamais la valeur : chercher cette
+  catégorie au registre donne tous les refus pour secret, ceux de Grist compris. Les autres refus
+  d'avant la carte (formule, document hors de l'espace, écriture trop longue) restent en
+  `before_approval`.
 - **Chaque écriture est soumise à la personne, à chaque fois**, Vigilance renforcée désactivée
   comprise : la carte n'offre que « Autoriser une fois » et « Refuser », et montre chaque valeur.
   Une écriture que la carte ne montrerait pas en entier (plus de 20 enregistrements ou de 20
