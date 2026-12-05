@@ -1,9 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { memo, type ReactNode } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import {
+  type ColleagueState,
+  ColleagueStateMarker,
+  colleagueStatus,
+} from "@/components/agents/colleague-face";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { t } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
 
 /**
  * Memoized roster avatar. Row updates usually change preview/timestamp only, and
@@ -12,42 +15,74 @@ import { cn } from "@/lib/utils";
  * `size-full` opts the generated SVG out of ancestor icon selectors such as
  * `[&_svg:not([class*='size-'])]:size-4`.
  *
- * `typing` overlays a working indicator at the bottom-right — three bouncing dots, so a channel
- * whose agent is mid-turn reads as busy from the roster without moving the row's layout.
+ * `state` is what the conversation's Bot is doing (Escouade, #86, spec 07): drawn by the face itself
+ * as a marker at its bottom-right, one shape per state. `typing`, kept for the screens that only
+ * know a conversation is busy, reads as "working". A group's faces are cut into circles, which would
+ * cut a corner marker, so a group draws one marker over the whole avatar instead.
+ *
+ * A single Bot marked team lead wears the beret badge, from the roster's `isTeamLead`.
  *
  * Where Bots are orbs (`useBotLook`), each is drawn from its `avatarSeed`, as `AbstractAvatar`
  * draws it, so a Bot is one color everywhere; a skin that has not opted in keeps the faces. The orbs
  * are hidden from screen readers: the row beside the avatar names the conversation, and an id read
- * aloud would name nothing.
+ * aloud would name nothing. Where the avatar carries a state, what the orb shows besides the name —
+ * team lead, state — is said in one hidden phrase instead (« Chef d'équipe, au travail… »).
  */
 export const ChannelAvatar = memo(function ChannelAvatar({
   participantIds,
   size = 32,
   typing = false,
+  state,
 }: {
   participantIds: string[];
   size?: number;
   typing?: boolean;
+  /** What the conversation's Bot is doing. Absent, `typing` decides between working and idle. */
+  state?: ColleagueState;
 }) {
   // Escouade : la tête du collègue IA dans tous les habillages.
   const orbs = true;
-  const face = orbFace;
+  const shown = state ?? (typing ? "working" : "idle");
+  const single = participantIds.length === 1 ? participantIds[0] : undefined;
+  const { data: lead } = useQuery({
+    ...agentListQueryOptions(),
+    select: (agents) =>
+      single !== undefined &&
+      agents.some((agent) => agent.id === single && agent.isTeamLead === true),
+  });
+  const teamLead = lead === true;
   const avatar =
-    participantIds.length === 1 ? (
-      face(participantIds[0], size)
+    single !== undefined ? (
+      <OrbFace id={single} size={size} state={shown} teamLead={teamLead} />
     ) : (
       <GroupFaces
-        face={face}
+        face={orbFace}
         layout={orbs ? ORB_PAIR : participantIds.length === 2 ? 2 : 3}
         participantIds={participantIds}
         size={size}
       />
     );
+  /*
+   * Said only where the screen tells the Bot's state (the sidebar's rows, the conversation's header,
+   * a busy badge): beside every answer of a transcript, "team lead" read again and again is noise.
+   */
+  const status =
+    state !== undefined || typing
+      ? colleagueStatus({ teamLead, state: shown })
+      : null;
 
   return (
     <div className="relative" style={{ height: size, width: size }}>
       {avatar}
-      {typing ? <TypingBadge /> : null}
+      {single === undefined && shown !== "idle" ? (
+        <span className="absolute -right-0.5 -bottom-0.5 flex">
+          <ColleagueStateMarker
+            size={Math.max(8, Math.round(size * 0.4))}
+            state={shown}
+          />
+        </span>
+      ) : null}
+      {status ? <span className="sr-only">{status}</span> : null}
     </div>
   );
 });
@@ -85,6 +120,7 @@ const ORB_PAIR: Layout = {
   ],
 };
 
+/** A face in a group's avatar: no corner marks, which the group's circles would cut. */
 function orbFace(id: string, size: number) {
   return <OrbFace id={id} size={size} />;
 }
@@ -93,14 +129,30 @@ function orbFace(id: string, size: number) {
  * A participant that is not a listed Bot, such as a computer, is seeded by its id. Its label is the
  * Bot's name and never the id, hidden or not: whatever reads the orb's label should hear a Bot.
  */
-function OrbFace({ id, size }: { id: string; size: number }) {
+function OrbFace({
+  id,
+  size,
+  state = "idle",
+  teamLead = false,
+}: {
+  id: string;
+  size: number;
+  state?: ColleagueState;
+  teamLead?: boolean;
+}) {
   const { data: bot } = useQuery({
     ...agentListQueryOptions(),
     select: (agents) => agents.find((agent) => agent.id === id),
   });
   return (
     <span aria-hidden="true" className="contents">
-      <BotOrb name={bot?.name ?? ""} seed={bot?.avatarSeed ?? id} size={size} />
+      <BotOrb
+        name={bot?.name ?? ""}
+        seed={bot?.avatarSeed ?? id}
+        size={size}
+        state={state}
+        teamLead={teamLead}
+      />
     </span>
   );
 }
@@ -156,29 +208,5 @@ function GroupFaces({
         );
       })}
     </div>
-  );
-}
-
-/**
- * Three bouncing dots in a small badge, ringed in the sidebar's own colour so it sits on the
- * avatar as a badge rather than floating over it. The staggered negative delays start each dot at
- * a different point in the same bounce, which is what makes the three read as one wave.
- */
-function TypingBadge() {
-  return (
-    <div className="absolute -bottom-0.5 -right-0.5 flex items-center gap-0.5 rounded-full bg-sidebar p-0.5 ring-2 ring-sidebar">
-      <span className="sr-only">{t("Au travail…", "Working…")}</span>
-      <Dot className="[animation-delay:-0.3s]" />
-      <Dot className="[animation-delay:-0.15s]" />
-      <Dot />
-    </div>
-  );
-}
-
-function Dot({ className }: { className?: string }) {
-  return (
-    <span
-      className={cn("size-1 rounded-full bg-primary animate-bounce", className)}
-    />
   );
 }

@@ -33,6 +33,10 @@ import {
 import { VoiceCallWidget } from "@/components/channels/voice-call-widget";
 import { HandoffResumeNotice } from "@/components/computer/handoff-resume-notice";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
+import {
+  type ConversationTurn,
+  conversationTurn,
+} from "@/lib/agents/colleague-state";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   answerPersonQuestionMutationOptions,
@@ -509,9 +513,15 @@ function authoredComponents(): ReadonlySet<string> {
 export function ChannelChat({
   channel,
   runtimeAgentId,
+  onTurn,
 }: {
   channel: AgentChannel;
   runtimeAgentId: string;
+  /**
+   * Escouade (#86) : au travail et réfléchit, à chaque changement, pour la tête du collègue IA dans
+   * l'en-tête de la conversation, qui est hors de ce composant. Au repos quand il se démonte.
+   */
+  onTurn?: (turn: ConversationTurn) => void;
 }) {
   // The core attaches the frontend tool registry; direct agent runs do not.
   const { copilotkit } = useCopilotKit();
@@ -1026,6 +1036,26 @@ export function ChannelChat({
     if (wasCarryingOn.current && !carryingOn) pullHistoryRef.current?.();
     wasCarryingOn.current = carryingOn;
   }, [carryingOn]);
+
+  /*
+   * Escouade (#86, spec 07) : la tête de l'en-tête dit ce que fait le collègue IA. Le tour et la
+   * reprise après une validation, pas `agent.isRunning`, pour les raisons dites plus haut ; pendant
+   * le tour, « réfléchit » tant qu'aucun appel d'outil n'attend son résultat.
+   */
+  const turn = conversationTurn({
+    turnsInFlight,
+    carryingOn,
+    messages: agent.messages,
+  });
+  useEffect(() => {
+    onTurn?.({
+      channelId: channel.id,
+      working: turn.working,
+      thinking: turn.thinking,
+    });
+    return () =>
+      onTurn?.({ channelId: channel.id, working: false, thinking: false });
+  }, [onTurn, channel.id, turn.working, turn.thinking]);
 
   /**
    * Tell the roster what was just said. Failures here must not block the conversation.
@@ -1810,7 +1840,16 @@ export function ChannelChat({
                         `${botName} lit votre réponse…`,
                         `${botName} is reading your answer…`,
                       )}
-                      media={<BotOrb name={botName} seed={botSeed} size={20} />}
+                      media={
+                        <BotOrb
+                          name={botName}
+                          seed={botSeed}
+                          size={20}
+                          // Il lit la réponse : il est au travail (#86).
+                          state="working"
+                          teamLead={botProfile?.isTeamLead === true}
+                        />
+                      }
                     />
                   ) : null}
                   <ChannelWorkRows

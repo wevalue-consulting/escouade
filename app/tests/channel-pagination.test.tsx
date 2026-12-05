@@ -25,6 +25,7 @@ import userEvent from "@testing-library/user-event";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { agentKeys } from "@/lib/agents/queries";
+import { type ApprovalInboxData, approvalInboxOptions } from "@/lib/approvals";
 import { authKeys } from "@/lib/auth/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { browserKeys } from "@/lib/browser/queries";
@@ -204,6 +205,12 @@ function renderSidebar() {
     open: false,
     tabs: [],
   });
+  // The rows read the approval inbox for their Bots' states (Escouade, #86); answered here too.
+  queryClient.setQueryData(approvalInboxOptions().queryKey, {
+    enabled: false,
+    requests: [],
+    questions: [],
+  } as unknown as ApprovalInboxData);
   queryClient.setQueryData(channelKeys.list(), {
     pages: [
       { channels: [channel("Recent conversation")], nextCursor: "older/page" },

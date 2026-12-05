@@ -52,6 +52,12 @@ export type AgentProfile = {
   pinned: boolean;
   /** A Team Bot an administrator assigned to this person; their Bots list always pins it. */
   assignedToMe?: boolean;
+  /**
+   * Escouade (#86) : chef d'équipe (#81), ce qui pose la pastille du béret sur son avatar. Le détail
+   * du marqueur (paquet, administrateur) reste sur sa page (`HandoffGrants.teamLead`). Absent d'un
+   * serveur d'avant, ce qui se lit « pas chef d'équipe ».
+   */
+  isTeamLead?: boolean;
   systemOwned: boolean;
   canManage: boolean;
   /**

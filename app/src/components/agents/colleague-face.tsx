@@ -11,11 +11,20 @@
  * - `idle` : il cligne des yeux de temps en temps ;
  * - `working` : ses yeux balaient l'écran ;
  * - `thinking` : il lève les yeux, trois bulles s'allument tour à tour ;
- * - `waiting` : il attend une validation, yeux grands ouverts, pastille orange qui bat ;
- * - `done` : il sourit, pastille verte.
+ * - `waiting` : il attend une validation, yeux grands ouverts ;
+ * - `done` : il sourit.
+ *
+ * Escouade (#86, spec 07) : l'état se voit aussi par une forme, pas seulement par une couleur ni par
+ * l'expression. Un marqueur en bas à droite : trois points sur fond bleu (au travail, et réfléchit),
+ * un rond orange marqué d'un « ! » qui bat (attend une validation), un rond vert marqué d'une coche
+ * (a fini) ; rien au repos. En haut à gauche, la pastille en forme de béret dit le chef d'équipe : le
+ * béret n'est plus l'accessoire d'aucune tête. Le texte alternatif dit le nom, le rôle de chef
+ * d'équipe et l'état (`colleagueLabel`).
  *
  * Sous `prefers-reduced-motion`, rien ne bouge (styles dans `theme.css`).
  */
+
+import { t } from "@/lib/i18n";
 
 export type ColleagueState =
   | "idle"
@@ -31,7 +40,6 @@ type Accessory =
   | "bow"
   | "none"
   | "headset"
-  | "beret"
   | "sprout"
   | "star"
   | "cheeks";
@@ -55,7 +63,8 @@ export const COLLEAGUE_FACES: readonly Look[] = [
   { color: "#2f6a91", accessory: "cap", corner: 12 },
   { color: "#e2541d", accessory: "bow", corner: 12 },
   { color: "#5a45f5", accessory: "headset", corner: 12 },
-  { color: "#a33a08", accessory: "beret", corner: 12 },
+  // Le béret est le signe du chef d'équipe (spec 07, #86) : cette tête porte l'étoile à la place.
+  { color: "#a33a08", accessory: "star", corner: 12 },
   { color: "#05704f", accessory: "sprout", corner: 12 },
   { color: "#4d5d77", accessory: "star", corner: 12 },
   { color: "#6450fb", accessory: "cheeks", corner: 18 },
@@ -64,7 +73,8 @@ export const COLLEAGUE_FACES: readonly Look[] = [
   { color: "#e2541d", accessory: "headset", corner: 6 },
   { color: "#5a45f5", accessory: "bow", corner: 18 },
   { color: "#a33a08", accessory: "cap", corner: 6 },
-  { color: "#05704f", accessory: "beret", corner: 18 },
+  // Et celle-ci les joues, absentes elles aussi de sa couleur.
+  { color: "#05704f", accessory: "cheeks", corner: 18 },
   { color: "#4d5d77", accessory: "glasses", corner: 6 },
   { color: "#6450fb", accessory: "sprout", corner: 6 },
   { color: "#00936a", accessory: "star", corner: 18 },
@@ -173,18 +183,6 @@ function AccessoryShape({
           <circle cx="32" cy="37" r="1.8" fill="#00e99d" />
         </>
       );
-    case "beret":
-      return (
-        <>
-          <ellipse cx="22" cy="8" rx="15" ry="4.8" fill="#0e2c3f" />
-          <path
-            d="M22 3.4V1"
-            stroke="#0e2c3f"
-            strokeWidth="2"
-            strokeLinecap="round"
-          />
-        </>
-      );
     case "sprout":
       return (
         <>
@@ -225,16 +223,202 @@ function AccessoryShape({
   }
 }
 
+/** Ce qu'un avatar montre en plus de la tête : le rôle de chef d'équipe et l'état. */
+type Marks = { teamLead?: boolean; state?: ColleagueState };
+
+/**
+ * Escouade (#86) : ce que dit l'état dans le texte alternatif, ou rien au repos.
+ *
+ * « Réfléchit » se dit « au travail » : un seul marqueur pour les deux (spec 07, question 1), et
+ * l'animation garde la nuance pour qui la voit.
+ */
+export function colleagueStateWords(state: ColleagueState): string | null {
+  switch (state) {
+    case "working":
+    case "thinking":
+      return t("au travail", "working");
+    case "waiting":
+      return t("attend votre validation", "waiting for your approval");
+    case "done":
+      return t("a fini", "done");
+    default:
+      return null;
+  }
+}
+
+/**
+ * Le texte alternatif d'un avatar : le nom, le rôle de chef d'équipe s'il l'est, et l'état
+ * (« Subventions, au travail » ; « Courrier, chef d'équipe, attend votre validation »).
+ *
+ * Le rôle n'est pas répété quand le nom le dit déjà : le chef d'équipe du paquet par défaut
+ * s'appelle « Chef d'équipe ». Au repos, le texte est le nom seul.
+ */
+export function colleagueLabel(
+  name: string,
+  { teamLead = false, state = "idle" }: Marks = {},
+): string {
+  const role = t("chef d'équipe", "team lead");
+  const saysRole = name.toLocaleLowerCase().includes(role.toLocaleLowerCase());
+  return [name, teamLead && !saysRole ? role : null, colleagueStateWords(state)]
+    .filter((part): part is string => Boolean(part))
+    .join(", ");
+}
+
+/**
+ * Le rôle et l'état sans le nom, en début de phrase (« Chef d'équipe, au travail… »), ou `null`
+ * quand il n'y a rien à dire : pour un avatar caché aux lecteurs d'écran parce que la ligne à côté
+ * le nomme déjà, comme dans la barre latérale.
+ *
+ * « Au travail… » garde les points de suspension du badge que la barre latérale disait avant les
+ * marqueurs (`t("Au travail…", "Working…")`) : le même texte, lu au même endroit.
+ */
+export function colleagueStatus({
+  teamLead = false,
+  state = "idle",
+}: Marks): string | null {
+  const said = colleagueLabel("", { teamLead, state });
+  if (!said) return null;
+  const sentence = said.charAt(0).toLocaleUpperCase() + said.slice(1);
+  return state === "working" || state === "thinking"
+    ? `${sentence}…`
+    : sentence;
+}
+
+/**
+ * Escouade (#86) : la pastille du chef d'équipe, en haut à gauche de la tête. C'est le dessin du
+ * béret qui était l'accessoire de deux têtes, cerclé de blanc pour se détacher de toutes les
+ * couleurs, et penché comme se porte un béret.
+ */
+function BeretBadge() {
+  return (
+    <g className="beret" data-mark="team-lead" transform="rotate(-14 9 7)">
+      <ellipse
+        cx="9"
+        cy="7"
+        rx="9.5"
+        ry="4.8"
+        fill="#0e2c3f"
+        stroke="#fff"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M9 2.2V-0.4"
+        stroke="#0e2c3f"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </g>
+  );
+}
+
+/**
+ * Escouade (#86) : le marqueur d'état, une forme par état visible (spec 07, §2), centré en bas à
+ * droite de la tête. Les pastilles orange et verte étaient en haut à droite ; le haut est au béret.
+ */
+function StateMarker({ state }: { state: ColleagueState }) {
+  switch (state) {
+    case "working":
+    case "thinking":
+      return (
+        <g className="marker-working" data-marker="working">
+          <circle
+            cx="41"
+            cy="41"
+            r="7"
+            fill="#2f6a91"
+            stroke="#fff"
+            strokeWidth="1.5"
+          />
+          <circle className="dot" cx="37.8" cy="41" r="1.3" fill="#fff" />
+          <circle className="dot" cx="41" cy="41" r="1.3" fill="#fff" />
+          <circle className="dot" cx="44.2" cy="41" r="1.3" fill="#fff" />
+        </g>
+      );
+    case "waiting":
+      return (
+        <g className="badge" data-marker="waiting">
+          <circle
+            cx="41"
+            cy="41"
+            r="7"
+            fill="#fb5f24"
+            stroke="#fff"
+            strokeWidth="1.5"
+          />
+          <path
+            d="M41 37.4v4.2M41 44.4v.1"
+            stroke="#fff"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+        </g>
+      );
+    case "done":
+      return (
+        <g data-marker="done">
+          <circle
+            cx="41"
+            cy="41"
+            r="7"
+            fill="#00936a"
+            stroke="#fff"
+            strokeWidth="1.5"
+          />
+          <path
+            d="M38 41.2l2 2 3.8-4"
+            stroke="#fff"
+            strokeWidth="1.8"
+            fill="none"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+      );
+    default:
+      return null;
+  }
+}
+
+/**
+ * Le marqueur d'état seul, pour l'avatar d'une conversation de groupe : chaque tête y est découpée en
+ * rond, ce qui couperait un marqueur dessiné dans son coin. Rien au repos.
+ */
+export function ColleagueStateMarker({
+  state,
+  size,
+}: {
+  state: ColleagueState;
+  size: number;
+}) {
+  if (state === "idle") return null;
+  return (
+    <svg
+      aria-hidden="true"
+      className={`colleague-marker ${state}`}
+      data-colleague-state={state}
+      height={size}
+      overflow="visible"
+      viewBox="33 33 16 16"
+      width={size}
+    >
+      <StateMarker state={state} />
+    </svg>
+  );
+}
+
 export function ColleagueFace({
   seed,
   name,
   size = 32,
   state = "idle",
+  teamLead = false,
 }: {
   seed: string;
   name: string;
   size?: number;
   state?: ColleagueState;
+  /** Escouade (#86) : un chef d'équipe (spec 01) porte la pastille du béret. */
+  teamLead?: boolean;
 }) {
   const { color, accessory, corner } = colleagueLook(seed);
   const eyeHeight = state === "waiting" ? 5 : 4.2;
@@ -243,8 +427,9 @@ export function ColleagueFace({
   return (
     <span
       role="img"
-      aria-label={name}
+      aria-label={colleagueLabel(name, { teamLead, state })}
       data-colleague-state={state}
+      data-team-lead={teamLead ? "true" : undefined}
       className="inline-flex shrink-0"
       style={{ height: size, width: size }}
     >
@@ -280,43 +465,8 @@ export function ColleagueFace({
             <circle cx="47" cy="2" r="1.6" />
           </g>
         ) : null}
-        {state === "waiting" ? (
-          <g className="badge">
-            <circle
-              cx="41"
-              cy="8"
-              r="6"
-              fill="#fb5f24"
-              stroke="#fff"
-              strokeWidth="1.5"
-            />
-            <path
-              d="M41 5v3.6M41 10.6v.1"
-              stroke="#fff"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-            />
-          </g>
-        ) : null}
-        {state === "done" ? (
-          <g>
-            <circle
-              cx="41"
-              cy="8"
-              r="6"
-              fill="#00936a"
-              stroke="#fff"
-              strokeWidth="1.5"
-            />
-            <path
-              d="M38.4 8.2l1.8 1.8 3.4-3.6"
-              stroke="#fff"
-              strokeWidth="1.6"
-              fill="none"
-              strokeLinecap="round"
-            />
-          </g>
-        ) : null}
+        {teamLead ? <BeretBadge /> : null}
+        <StateMarker state={state} />
       </svg>
     </span>
   );

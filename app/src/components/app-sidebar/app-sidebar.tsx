@@ -27,6 +27,12 @@ import {
   SidebarMenuItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
+import {
+  waitingIn,
+  waitingKeys,
+  workingInRow,
+} from "@/lib/agents/colleague-state";
+import { approvalInboxOptions } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { untitledLine } from "@/lib/channels/label";
@@ -80,6 +86,9 @@ function UserAvatar() {
  * Cap layout animation because `layout` measures every animated row on each reorder.
  */
 const MAX_ANIMATED_ROWS = 60;
+
+/** Nobody held up by a card: one array for every render, so the rows stay as they were. */
+const NO_WAITING: readonly string[] = [];
 
 /**
  * The roster, narrowed to what the person typed.
@@ -161,10 +170,13 @@ function ChannelRow({
   channel,
   animateOrder,
   emphasis,
+  waiting,
 }: {
   channel: ChannelSummary;
   animateOrder: boolean;
   emphasis: MessageListEmphasis;
+  /** The roster's `waitingKeys`: who a card in the approval inbox is holding up, and where. */
+  waiting: readonly string[];
 }) {
   const shouldReduceMotion = useReducedMotion();
   // Whether this row is unread, as a boolean, for the same reason `Channel` computes `isOpen`
@@ -202,6 +214,10 @@ function ChannelRow({
         unread={unread}
         // A turn running, or work the conversation waits on between turns: a hop, a routine.
         busy={(channel.busy ?? false) || (channel.work?.length ?? 0) > 0}
+        // Escouade (#86) : l'état de son collègue IA, selon la table « état ← signal » (spec 07).
+        // Deux booléens, pour que la ligne mémorisée ne se redessine que quand ils changent.
+        waiting={waitingIn(waiting, channel.threadId, channel.agentIds)}
+        working={workingInRow(channel)}
       />
     </motion.div>
   );
@@ -215,6 +231,17 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const channels = useInfiniteQuery(channelListQueryOptions());
   // One socket for the app, opened where the roster is kept live.
   useChannelEvents();
+  /*
+   * Escouade (#86) : les cartes en attente, lues une fois pour toutes les lignes. Sans minuteur à
+   * elle : l'annonce (`ColleagueAnnouncer`, montée à côté dans `_app.tsx`) relit la boîte toutes
+   * les 10 secondes, et chaque observation qui a le sien en ajoute un.
+   */
+  const waiting =
+    useQuery({
+      ...approvalInboxOptions(),
+      refetchInterval: false,
+      select: waitingKeys,
+    }).data ?? NO_WAITING;
   const [search, setSearch] = useState("");
   const scrollRoot = useRef<HTMLDivElement>(null);
   const searching = search.trim().length > 0;
@@ -348,6 +375,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   key={channel.id}
                   animateOrder={animateOrder}
                   channel={channel}
+                  waiting={waiting}
                 />
               ))}
             </AnimatePresence>

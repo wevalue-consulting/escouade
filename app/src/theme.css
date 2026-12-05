@@ -328,10 +328,25 @@ body {
   .colleague-face.thinking .think circle:nth-child(3) {
     animation-delay: 0.4s;
   }
-  .colleague-face.waiting .badge {
+  /* Le marqueur d'état est en bas à droite (#86) : la pastille bat autour de son centre. */
+  .colleague-face.waiting .badge,
+  .colleague-marker.waiting .badge {
     transform-box: view-box;
-    transform-origin: 41px 8px;
+    transform-origin: 41px 41px;
     animation: colleague-pulse 1.2s ease-in-out infinite;
+  }
+  /* Les trois points du marqueur « au travail » s'allument tour à tour, comme les bulles. */
+  .colleague-face .marker-working .dot,
+  .colleague-marker .marker-working .dot {
+    animation: colleague-bubble 1.4s ease-in-out infinite;
+  }
+  .colleague-face .marker-working .dot:nth-of-type(3),
+  .colleague-marker .marker-working .dot:nth-of-type(3) {
+    animation-delay: 0.2s;
+  }
+  .colleague-face .marker-working .dot:nth-of-type(4),
+  .colleague-marker .marker-working .dot:nth-of-type(4) {
+    animation-delay: 0.4s;
   }
 }
 @keyframes colleague-blink {

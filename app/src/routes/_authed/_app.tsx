@@ -1,4 +1,5 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { ColleagueAnnouncer } from "@/components/agents/colleague-announcer";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
@@ -17,6 +18,8 @@ function RouteComponent() {
     return (
       <Frame>
         <Outlet />
+        {/* Escouade (#86) : la seule région qui annonce « attend votre validation ». */}
+        <ColleagueAnnouncer />
       </Frame>
     );
   }
@@ -38,6 +41,8 @@ function RouteComponent() {
         <SelfHostBanner />
         <Outlet />
       </SidebarInset>
+      {/* Escouade (#86) : la seule région qui annonce « attend votre validation ». */}
+      <ColleagueAnnouncer />
     </SidebarShell>
   );
 }

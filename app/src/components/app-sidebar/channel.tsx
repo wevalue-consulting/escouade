@@ -15,6 +15,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { useColleagueState } from "@/lib/agents/colleague-state";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { t } from "@/lib/i18n";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
@@ -40,6 +41,8 @@ export const Channel = memo(function Channel({
   canRename,
   unread,
   busy,
+  waiting = false,
+  working = busy,
   emphasis,
 }: {
   channelId: string;
@@ -55,6 +58,10 @@ export const Channel = memo(function Channel({
   canRename: boolean;
   unread: boolean;
   busy: boolean;
+  /** Escouade (#86) : une carte en attente arrête son collègue IA dans cette conversation. */
+  waiting?: boolean;
+  /** Escouade (#86) : son collègue IA est au travail (`workingInRow`). `busy` à défaut. */
+  working?: boolean;
   emphasis: MessageListEmphasis;
 }) {
   const queryClient = useQueryClient();
@@ -71,6 +78,8 @@ export const Channel = memo(function Channel({
   const threadTitle =
     revealed.text || untitled || t("Nouvelle conversation", "New conversation");
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
+  // Escouade (#86) : l'état de son collègue IA, avec « a fini » 30 secondes après le travail.
+  const state = useColleagueState({ waiting, working });
   const [confirming, setConfirming] = useState(false);
   const [renaming, setRenaming] = useState(false);
   /**
@@ -113,6 +122,7 @@ export const Channel = memo(function Channel({
               lastMessageAt={lastMessageAt}
               emphasis={emphasis}
               busy={busy}
+              state={state}
               unread={unread}
               pinned={pinned}
               revealing={revealed.typing}

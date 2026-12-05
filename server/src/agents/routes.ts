@@ -1302,6 +1302,9 @@ function agentDto(actor: AgentActor, agent: AgentProfile) {
     // under yours, and only for administrators, who are the least likely to notice.
     mine: agent.ownerUserId === actor.id,
     assignedToMe: agent.assignedToMe ?? false,
+    // Escouade (#86) : chef d'équipe, pour la pastille du béret sur son avatar, partout où il
+    // s'affiche. Le détail du marqueur (paquet, administrateur) reste sur `GET /:agentId/handoff`.
+    isTeamLead: agent.isTeamLead ?? false,
   };
 }
 

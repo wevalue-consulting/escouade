@@ -2,19 +2,21 @@ import { IconSettings } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
+import { useState } from "react";
 import { z } from "zod";
 import { AgentProfile } from "@/components/agents/agent-profile";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
-import { ChannelAvatar } from "@/components/channels/avatar";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { ConversationActions } from "@/components/channels/conversation-actions";
+import { ConversationAvatar } from "@/components/channels/conversation-avatar";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { useAutoWatchScreen } from "@/components/computer/use-auto-watch-screen";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { Button } from "@/components/ui/button";
+import type { ConversationTurn } from "@/lib/agents/colleague-state";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
@@ -52,6 +54,8 @@ function RouteComponent() {
   const isWatching = watch === true;
   /** Channel routing currently supports one coworker. */
   const agentId = channel.data?.agentIds[0];
+  /** Escouade (#86) : ce que la conversation dit de son tour, pour la tête de l'en-tête. */
+  const [turn, setTurn] = useState<ConversationTurn | null>(null);
 
   useMarkOpenChannelRead(channelId);
 
@@ -137,9 +141,15 @@ function RouteComponent() {
                 ease: EASE_OUT,
               }}
             >
-              <ChannelAvatar
-                participantIds={channel.data?.agentIds ?? []}
+              <ConversationAvatar
+                agentIds={channel.data?.agentIds ?? []}
+                channelId={channelId}
+                // Remontée à chaque conversation : pas de « a fini » hérité de la précédente.
+                key={channelId}
                 size={22}
+                threadId={channel.data?.threadId}
+                turn={turn}
+                work={channel.data?.work}
               />
             </motion.div>
             <motion.span
@@ -193,6 +203,7 @@ function RouteComponent() {
         channel={channel.data}
         isPending={channel.isPending}
         hasError={Boolean(channel.error)}
+        onTurn={setTurn}
       />
     </DetailPanel>
   );
@@ -206,10 +217,12 @@ function ChannelBody({
   channel,
   isPending,
   hasError,
+  onTurn,
 }: {
   channel: AgentChannel | undefined;
   isPending: boolean;
   hasError: boolean;
+  onTurn: (turn: ConversationTurn) => void;
 }) {
   // Nothing while the channel loads: a placeholder inside a local round-trip is a flicker.
   if (isPending) return null;
@@ -243,6 +256,7 @@ function ChannelBody({
     <ChannelChat
       channel={channel}
       key={channel.id}
+      onTurn={onTurn}
       runtimeAgentId={runtimeAgentId}
     />
   );

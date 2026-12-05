@@ -55,7 +55,11 @@ test("says who was asked, with their avatar and no clock", () => {
   expect(row.getAttribute("role")).toBe("status");
   // The avatar is decoration beside a label that already names the Bot, so it is announced once.
   const avatar = row.querySelector("[aria-hidden='true'] [role='img']");
-  expect(avatar?.getAttribute("aria-label")).toBe("Ana");
+  // Escouade (#86) : une entrée de `work` qui nomme ce collègue IA le dit au travail, marqueur à
+  // l'appui (spec 07, table « état ← signal »).
+  expect(avatar?.getAttribute("aria-label")).toBe("Ana, working");
+  expect(avatar?.getAttribute("data-colleague-state")).toBe("working");
+  expect(row.querySelector("[data-marker='working']")).not.toBeNull();
   expect(row.querySelector("svg")).not.toBeNull();
 });
 
