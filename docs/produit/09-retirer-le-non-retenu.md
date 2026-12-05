@@ -391,8 +391,9 @@ Règles communes :
    ensuite, avec l'orbe d'OpenBot qu'ils sont les derniers à dessiner (spec 10).
 3. **L'outillage de l'amont.** Proposition : `scripts/integrate-upstream.ts` et ses deux tests
    partent, puisque le fork ne fusionne plus l'amont. `scripts/update.ts`, `scripts/update-local.ts`
-   et `scripts/release-manifest.ts` servent la mise à jour d'une instance : leur sort se décide avec
-   la spec 12.
+   et `scripts/release-manifest.ts` servent la mise à jour d'une instance : ils restent, et la
+   mention d'`integrate-upstream.ts` dans `scripts/update-local.ts` part avec lui. La spec 12 ne les
+   touche pas.
 4. **L'authentification du bureau et du mobile en v1 ?** Proposition : oui (§3). Le changement est
    petit, il ferme une surface de session dans une zone sensible, et il précède l'homologation.
 
@@ -443,13 +444,14 @@ Toutes dans le dépôt `escouade`, lot hors lot.
 4. Retirer le code de l'application de bureau, de l'application mobile, de l'édition personnelle et
    des harnais sans image (§4) (plus tard). Zone sensible : oui, `server/src/approvals/` et
    `server/src/auth/organization.ts`. Prérequis : issues 1 à 3. Reprend les points 1 à 4 du
-   commentaire de passation de #14, et les pages du bureau de son point 6. À créer.
+   commentaire de passation de #14, sauf `examples/fintech` (issue 6), et les pages du bureau de son
+   point 6. À créer.
 5. Retirer le code des courtiers, d'OpenTag, de Twilio, de SES, de la voix, de Web Bot Auth et des
    habillages, une PR par fonction (§4) (plus tard). Zone sensible : oui,
    `server/src/identity/slack-redeem.ts` et `server/src/approvals/`. Prérequis : issues 1 et 2 ;
    pour les habillages, spec 10, issue 1 (l'orbe remplacée ailleurs). À créer.
 6. Ménage : télémétrie produit, redirections héritées, `examples/fintech`, fixtures orphelines,
    outillage d'intégration de l'amont (§5) (plus tard). Zone sensible : non. Prérequis : question 3
-   tranchée, et la spec 12 pour l'outillage de mise à jour. Reprend le point 5 du commentaire de
+   tranchée. Reprend le point 5 du commentaire de
    passation de #14, pour la part d'intégration de l'amont ; `prompt.txt` (point 6) reste à #106. À
    créer.

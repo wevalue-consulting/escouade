@@ -364,7 +364,8 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
   Composio et Arcade sont des courtiers hors UE, non retenus par Escouade, et qu'il faut laisser leurs
   clés vides.
 - `.env.example:606-611` devient : « Télémétrie produit : aucune, sans option (voir
-  docs/TELEMETRY.md). » La spec 09 retire la mécanique restante et la variable.
+  docs/TELEMETRY.md). » La spec 09 retire la mécanique restante ; la variable
+  `OPENBOT_PRODUCT_TELEMETRY=0` reste forcée par `sovereign-defaults.ts`.
 
 ### 8. Le guide du RSSI dit vrai sur l'isolation et le registre
 
