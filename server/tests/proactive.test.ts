@@ -641,7 +641,7 @@ describe("private information sharing check", () => {
       expect(opened[0]).toMatchObject({ policy: { closed: true } });
     });
 
-  test("Escouade : règles personnelles désactivées par l'administrateur, une règle « Autoriser » n'est pas lue", async () => {
+  test("Escouade : règles personnelles désactivées par l'administrateur, une règle « Agir sans demander » n'est pas lue", async () => {
     const settings = (customRulesEnabled: boolean) => {
       const { store, opened } = approvals("pending", [rule("allow")]);
       return {
@@ -655,6 +655,7 @@ describe("private information sharing check", () => {
               hostCommandsCap: "ask" as const,
               actionKinds: {},
             }),
+            teamRules: async () => [],
           } as never,
         },
       };
@@ -681,5 +682,72 @@ describe("private information sharing check", () => {
     expect(preview).not.toContain("hunter2");
     expect(preview).not.toContain("abc.def");
     expect(preview).toContain("password=[private value]");
+  });
+
+  /*
+   * Escouade (#174) : une règle plus stricte qui vise ce partage bat l'ancien « Toujours ici » exact,
+   * comme partout ailleurs (`strictestRule`) : une règle d'équipe, une règle personnelle plus large
+   * (glob), ou une seconde ligne exacte pour le même public. Et une règle « Agir sans demander » en
+   * glob ne laisse pas passer à elle seule : seule l'égalité exacte compte pour autoriser.
+   */
+  function withTeam(personal: unknown[], team: unknown[] = []) {
+    const { store, opened } = approvals("pending", personal);
+    return {
+      opened,
+      store: {
+        ...store,
+        policy: {
+          teamSettings: async () => ({
+            enforceAutoReview: false,
+            customRulesEnabled: true,
+            hostCommandsCap: "ask" as const,
+            actionKinds: {},
+          }),
+          teamRules: async () => team as never,
+        } as never,
+      },
+    };
+  }
+  const glob = (behaviour: string) => ({
+    ...rule(behaviour),
+    botId: "*",
+    effect: "*",
+    scope: "*",
+  });
+  test("Escouade : une règle d'équipe « Demander avant d'agir » bat l'ancien « Toujours ici » exact", async () => {
+    const { store, opened } = withTeam([rule("allow")], [glob("ask")]);
+    expect(
+      (await createPrivateShareCheck({ approvals: store })(input)).status,
+    ).toBe("pending");
+    expect(opened[0]).toMatchObject({ policy: { closed: true } });
+    // Sans la règle d'équipe, l'ancien « Toujours ici » laisse passer.
+    expect(
+      (
+        await createPrivateShareCheck({
+          approvals: withTeam([rule("allow")]).store,
+        })(input)
+      ).status,
+    ).toBe("allowed");
+  });
+  test("Escouade : une règle personnelle plus large qui demande bat l'ancien « Toujours ici » exact", async () => {
+    const { store, opened } = withTeam([rule("allow"), glob("ask")]);
+    expect(
+      (await createPrivateShareCheck({ approvals: store })(input)).status,
+    ).toBe("pending");
+    expect(opened).toHaveLength(1);
+  });
+  test("Escouade : deux lignes exactes pour le même public, « Agir sans demander » et « Demander avant d'agir » : la carte demande", async () => {
+    const { store, opened } = withTeam([rule("allow"), rule("ask")]);
+    expect(
+      (await createPrivateShareCheck({ approvals: store })(input)).status,
+    ).toBe("pending");
+    expect(opened).toHaveLength(1);
+  });
+  test("Escouade : une règle « Agir sans demander » en glob ne laisse pas passer à elle seule", async () => {
+    const { store, opened } = withTeam([glob("allow")], [glob("allow")]);
+    expect(
+      (await createPrivateShareCheck({ approvals: store })(input)).status,
+    ).toBe("pending");
+    expect(opened).toHaveLength(1);
   });
 });

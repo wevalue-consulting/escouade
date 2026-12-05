@@ -11,6 +11,7 @@ import {
   approvalConversationGrants,
   approvalRequests,
   approvalRules,
+  approvalTeamRules,
 } from "../src/db/schema/approvals";
 import { users } from "../src/db/schema/core";
 import { workItems } from "../src/db/schema/work";
@@ -34,6 +35,8 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const prefix = `partage-prive-${randomUUID()}`;
 const owner = `${prefix}-agent`;
+const admin = `${prefix}-administrateur`;
+const teamRuleIds: string[] = [];
 const bot = `${prefix}-collegue`;
 const store = createApprovalStore(database);
 const service = createApprovalService(store);
@@ -43,10 +46,12 @@ function share(threadId: string, content: string): PrivateShareInput {
   return {
     ownerUserId: owner,
     botId: bot,
+    // Un passage de relais au collègue IA d'une autre personne : un partage que ce contrôle voit.
+    // Un message posté par l'application Slack connectée passe, lui, par la carte d'envoi.
     audience: {
-      kind: "slack_channel",
-      id: "C174",
-      label: "#direction",
+      kind: "handoff",
+      id: `${prefix}-collegue-de-priya`,
+      label: "Le collègue IA de Priya",
       recipientUserIds: [owner, `${prefix}-collegue-humain`],
     },
     content,
@@ -67,13 +72,17 @@ function share(threadId: string, content: string): PrivateShareInput {
 
 beforeAll(async () => {
   setEdition("team");
-  await database.insert(users).values({
-    id: owner,
-    email: `${owner}@example.test`,
-  });
+  await database.insert(users).values([
+    { id: owner, email: `${owner}@example.test` },
+    { id: admin, email: `${admin}@example.test` },
+  ]);
 });
 
 afterAll(async () => {
+  if (teamRuleIds.length)
+    await database
+      .delete(approvalTeamRules)
+      .where(inArray(approvalTeamRules.id, teamRuleIds));
   const asked = await database
     .select({ id: approvalRequests.id })
     .from(approvalRequests)
@@ -97,7 +106,7 @@ afterAll(async () => {
   await database
     .delete(approvalRequests)
     .where(eq(approvalRequests.ownerUserId, owner));
-  await database.delete(users).where(eq(users.id, owner));
+  await database.delete(users).where(inArray(users.id, [owner, admin]));
   await database.$client.close();
 });
 
@@ -167,7 +176,7 @@ test("la carte d'un partage privé est fermée, et le serveur n'en accepte que d
   );
 });
 
-test("une nouvelle règle personnelle ne retire pas la demande ; seule une règle « Autoriser » laisse passer le partage", async () => {
+test("une nouvelle règle personnelle ne retire pas la demande ; seule une règle « Agir sans demander » laisse passer le partage", async () => {
   const here = `${prefix}-fil-${randomUUID()}`;
   const waiting = await check(
     share(here, "Les effectifs 2027 de la direction."),
@@ -175,12 +184,12 @@ test("une nouvelle règle personnelle ne retire pas la demande ; seule une règl
   expect(waiting.status).toBe("pending");
   if (waiting.status !== "pending") return;
 
-  // Une règle « Autoriser » pour ce public : la demande déjà ouverte reste en attente.
+  // Une règle « Agir sans demander » pour ce public : la demande déjà ouverte reste en attente.
   const rule = await service.createRule(owner, {
     botId: bot,
     toolRef: PRIVATE_SHARE_TOOL_REF,
     effect: PRIVATE_SHARE_EFFECT,
-    scope: "slack_channel:C174",
+    scope: `handoff:${prefix}-collegue-de-priya`,
     behaviour: "allow",
   });
   expect((await store.get(owner, waiting.approvalId)).status).toBe("pending");
@@ -190,7 +199,7 @@ test("une nouvelle règle personnelle ne retire pas la demande ; seule une règl
   ).toBe("allowed");
 
   // Passée à « Demander » dans les paramètres, elle ne laisse plus rien passer : la carte fermée
-  // demande. De même pour « Me la confier ».
+  // demande. De même pour « Vous laisser la main ».
   await service.updateRule(owner, rule.id, { behaviour: "ask" });
   const asked = await check(share(here, "Encore un extrait de mémoire."));
   expect(asked.status).toBe("pending");
@@ -202,4 +211,53 @@ test("une nouvelle règle personnelle ne retire pas la demande ; seule une règl
   expect(
     (await check(share(here, "Un dernier extrait de mémoire."))).status,
   ).toBe("pending");
+});
+
+test("une règle plus stricte, d'équipe ou personnelle plus large, bat l'ancien « Toujours ici » exact", async () => {
+  const here = `${prefix}-fil-${randomUUID()}`;
+  // Un autre public que le test précédent : sa règle « Vous laisser la main » ne compte pas ici.
+  const other = (content: string) => {
+    const input = share(here, content);
+    return {
+      ...input,
+      audience: { ...input.audience, id: "G174", kind: "group" as const },
+    };
+  };
+  const first = await check(other("Premier extrait."));
+  expect(first.status).toBe("pending");
+  if (first.status !== "pending") return;
+  const asked = await store.get(owner, first.approvalId);
+  // L'ancien « Toujours ici » exact pour ce groupe, tel que la carte l'enregistrait.
+  await service.createRule(owner, {
+    botId: bot,
+    toolRef: PRIVATE_SHARE_TOOL_REF,
+    effect: PRIVATE_SHARE_EFFECT,
+    scope: asked.action.scope,
+    behaviour: "allow",
+  });
+  expect((await check(other("Deuxième extrait."))).status).toBe("allowed");
+
+  // Une règle d'équipe « Demander avant d'agir » sur cet outil, pour ce collègue IA : elle l'emporte.
+  const teamRule = await service.createTeamRule(admin, {
+    botId: bot,
+    toolRef: PRIVATE_SHARE_TOOL_REF,
+    effect: "*",
+    scope: "*",
+    behaviour: "ask",
+  });
+  teamRuleIds.push(teamRule.id);
+  expect((await check(other("Troisième extrait."))).status).toBe("pending");
+  await service.revokeTeamRule(admin, teamRule.id);
+  expect((await check(other("Quatrième extrait."))).status).toBe("allowed");
+
+  // Une règle personnelle plus large, telle que le formulaire la pré-remplit (`*`, « Demander
+  // avant d'agir ») : elle l'emporte aussi.
+  await service.createRule(owner, {
+    botId: "*",
+    toolRef: PRIVATE_SHARE_TOOL_REF,
+    effect: "*",
+    scope: "*",
+    behaviour: "ask",
+  });
+  expect((await check(other("Cinquième extrait."))).status).toBe("pending");
 });

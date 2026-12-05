@@ -891,10 +891,11 @@ async function privateShareCard(content: string) {
   })({
     ownerUserId: "owner",
     botId: "bot",
+    // Une conversation de groupe, que ce contrôle voit ; Slack n'est ici que là où la carte se décide.
     audience: {
-      kind: "slack_channel",
-      id: "C1",
-      label: "#direction",
+      kind: "group",
+      id: "G1",
+      label: "Comité budget",
       recipientUserIds: ["owner", "priya"],
     },
     content,
