@@ -79,10 +79,10 @@ describe("un collègue IA construit pour un tour sans navigateur", () => {
       agentId: "chef-equipe",
       initiator: PERSON_INITIATOR,
     });
-    expect(vus[0]?.context).toEqual({
-      initiator: PERSON_INITIATOR,
-      depth: undefined,
-    });
+    // `toEqual` passe sur une clé absente ou `undefined`, et échoue sur toute valeur posée : ni
+    // profondeur, ni `subagent`, ni échéance, et l'initiateur exact.
+    expect(vus).toHaveLength(1);
+    expect(vus[0]?.context).toEqual({ initiator: PERSON_INITIATOR });
   });
 
   test("un collègue IA indisponible est nommé ; une autre erreur remonte telle quelle", async () => {
