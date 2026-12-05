@@ -388,11 +388,15 @@ function joinNames(names: readonly string[]): string {
  * `pending` until the page has said which provider this is: the default of `"composio"` is right for
  * a label and wrong for a gate, because acting on it would fire a Composio request against an Arcade
  * project in the moment before the answer arrives.
+ *
+ * Escouade (#182, spec 09) : les courtiers ne sont pas retenus. Sans courtier configuré, aucune
+ * route de répertoire ne répond : chacune ramène à la liste d'où elle part, qui ne le propose pas.
  */
 export function directoryRouteDecision(
   routeProvider: PluginsProvider,
   page: PluginsPage | undefined,
 ): "pending" | "render" | "redirect" {
   if (!page) return "pending";
+  if (!page.composioConfigured) return "redirect";
   return pluginsProvider(page) === routeProvider ? "render" : "redirect";
 }

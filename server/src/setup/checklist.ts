@@ -135,10 +135,6 @@ const KEY_NAME = {
   anthropic: "ANTHROPIC_API_KEY",
 } as const;
 const PROVIDER_NAME = { openai: "OpenAI", anthropic: "Anthropic" } as const;
-const BROKER = {
-  composio: { key: "COMPOSIO_API_KEY", docs: `${DOCS}/plugins/composio.md` },
-  arcade: { key: "ARCADE_API_KEY", docs: `${DOCS}/plugins/arcade.md` },
-} as const;
 
 /** What a member is told about a dependency that is set up and was never checked. */
 const MEMBER_NOT_CHECKED = "It's set up but hasn't been checked yet.";
@@ -192,9 +188,7 @@ export function setupRows(
     fix: row.status === "ready" || !admin ? null : row.fix,
   });
 
-  const broker = BROKER[facts.apps.provider];
-
-  const rows = [
+  return [
     deployment({
       id: "model",
       title: "AI model",
@@ -212,42 +206,47 @@ export function setupRows(
         personal,
       ),
     }),
-    deployment({
-      id: "apps",
-      title: "More apps",
-      required: false,
-      status: facts.apps.configured ? "ready" : "needs_setup",
-      readyDetail: personal
-        ? `You can connect more apps than the ones ${product} comes with.`
-        : "People can connect more apps than the ones an admin adds.",
-      gapDetail: personal
-        ? `Without it, you can connect only the apps ${product} comes with.`
-        : "Without it, people can connect only the apps an admin adds.",
-      fix: { kind: "env", names: [broker.key], docsUrl: broker.docs },
-    }),
-    deployment({
-      id: "chat",
-      title: "Slack and Teams",
-      required: false,
-      status: facts.chat ? "ready" : "needs_setup",
-      readyDetail: `People can talk to ${product} in Slack and Microsoft Teams.`,
-      gapDetail: `Without it, people can talk to ${product} only here.`,
-      fix: {
-        kind: "env",
-        names: ["OPENTAG_SHARED_SECRET", "OPENTAG_URL"],
-        docsUrl: `${DOCS}/configuration.md#slack-and-microsoft-teams-opentag-pairing`,
-      },
-    }),
+    /*
+     * Escouade (#182, spec 09) : les applications d'un courtier (Composio, Arcade) et Slack et Teams
+     * (OpenTag) ne sont pas retenus. Leur ligne n'existe que sur un déploiement qui les a
+     * configurés : sans clé, ni ligne « à configurer », ni pastille dans la barre latérale, ni lien
+     * vers la documentation de l'amont. Configurée, la ligne dit qu'elle est prête, sans lien.
+     */
+    ...(facts.apps.configured
+      ? [
+          deployment({
+            id: "apps",
+            title: "More apps",
+            required: false,
+            status: "ready",
+            readyDetail: personal
+              ? `You can connect more apps than the ones ${product} comes with.`
+              : "People can connect more apps than the ones an admin adds.",
+            gapDetail: "",
+            fix: null,
+          }),
+        ]
+      : []),
+    /*
+     * NO SLACK AND TEAMS ROW ON THE PERSONAL EDITION. Its one person installed OpenBot Desktop and
+     * has no server environment to set variables in, so "Set OPENTAG_SHARED_SECRET and OPENTAG_URL,
+     * then restart" was an instruction nobody there can follow, and it kept "1 needs setup" in the
+     * Settings sidebar for good.
+     */
+    ...(facts.chat && !personal
+      ? [
+          deployment({
+            id: "chat",
+            title: "Slack and Teams",
+            required: false,
+            status: "ready",
+            readyDetail: `People can talk to ${product} in Slack and Microsoft Teams.`,
+            gapDetail: "",
+            fix: null,
+          }),
+        ]
+      : []),
   ];
-  /*
-   * NO SLACK AND TEAMS ROW ON THE PERSONAL EDITION. Its one person installed OpenBot Desktop and
-   * has no server environment to set variables in, so "Set OPENTAG_SHARED_SECRET and OPENTAG_URL,
-   * then restart" was an instruction nobody there can follow, and it kept "1 needs setup" in the
-   * Settings sidebar for good. A team deployment's admin still gets the row.
-   */
-  return options.edition === "personal"
-    ? rows.filter((row) => row.id !== "chat")
-    : rows;
 }
 
 /**

@@ -1,14 +1,13 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import {
-  CHANNEL_SETUP_DOCS,
-  UpdateRoutingSection,
-} from "@/components/settings/update-routing";
-import { authKeys } from "@/lib/auth/queries";
-import { deploymentKeys } from "@/lib/deployment/queries";
-import { PRODUCT } from "@/lib/product-name";
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { UpdateRoutingSection } from "@/components/settings/update-routing";
+import { deliveryQueryOptions } from "@/lib/delivery";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -28,7 +27,6 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-const ADMIN = { role: "admin", localEvaluation: false };
 const writes: { request: string; body: unknown }[] = [];
 const everyKind = {
   progress: ["push"],
@@ -39,9 +37,11 @@ const everyKind = {
 const everyChannel = { slack: true, teams: true, sms: true, push: true };
 let routing: Record<string, unknown> = everyKind;
 let available: Record<string, boolean> = everyChannel;
+let deliveryFails = false;
 afterEach(() => {
   routing = everyKind;
   available = everyChannel;
+  deliveryFails = false;
 });
 function serving() {
   writes.length = 0;
@@ -56,6 +56,8 @@ function serving() {
     }
     // Every channel set up unless a case says otherwise, so each switch reflects the person's preference.
     if (String(input).endsWith("/api/delivery")) {
+      if (deliveryFails)
+        return Response.json({ error: "unavailable" }, { status: 503 });
       return Response.json({
         bindings: [],
         devices: [],
@@ -112,23 +114,25 @@ test("pings get their own row, Something needs you", async () => {
   });
 });
 
-/** Who is looking: an admin, or someone running OpenBot themselves, can set channels up; anyone else can't. */
-function draw(who: { role: string; localEvaluation: boolean } = ADMIN) {
+/**
+ * The section, beside a mark that appears once the deployment's channels have been read (or could
+ * not be), so a test can tell a section that is not there from one still waiting for its read.
+ */
+function draw() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  });
-  client.setQueryData(authKeys.currentUser(), { role: who.role });
-  client.setQueryData(deploymentKeys.capabilities(), {
-    generativeUi: true,
-    selfHostBanner: false,
-    localEvaluation: who.localEvaluation,
-    edition: "team",
   });
   return render(
     <QueryClientProvider client={client}>
       <UpdateRoutingSection />
+      <ChannelsRead />
     </QueryClientProvider>,
   );
+}
+
+function ChannelsRead() {
+  const reach = useQuery(deliveryQueryOptions());
+  return reach.isFetched ? <output aria-label="Channels read" /> : null;
 }
 
 test("only channels that are set up get a switch, and a save keeps the others as they were", async () => {
@@ -149,76 +153,56 @@ test("only channels that are set up get a switch, and a save keeps the others as
   });
 });
 
-test("with no channel set up, it says updates stay in OpenBot, and whoever can set them up gets the way to", async () => {
-  available = { slack: false, teams: false, sms: false, push: false };
+test("the section asks where updates go above the switches", async () => {
   serving();
-  const view = draw(ADMIN);
-  expect(await view.findByText(`Updates stay in ${PRODUCT}`)).toBeTruthy();
+  const view = draw();
+  await view.findByRole("switch", { name: "Progress by Slack" });
+  expect(
+    view.getByText(/Choose where to receive each type of update/),
+  ).toBeTruthy();
+});
+
+/*
+ * Escouade (#182, spec 09) : les notifications sur téléphone, Slack, Teams et les SMS ne sont pas
+ * retenus. Sans aucun d'eux configuré, la section n'a rien à proposer et n'apparaît pas, et rien ne
+ * renvoie à la documentation de l'amont. Un seul canal la fait revenir ; un serveur qui ne répond
+ * pas la laisse, comme avant.
+ */
+const NONE = { slack: false, teams: false, sms: false, push: false };
+
+test("with no channel set up, the section is not there, nor any link", async () => {
+  available = NONE;
+  serving();
+  const view = draw();
+  await view.findByLabelText("Channels read");
+  await settleReactWork();
+  expect(view.queryByText("Where updates go")).toBeNull();
   expect(view.queryAllByRole("switch")).toHaveLength(0);
+  expect(view.queryByRole("link")).toBeNull();
+  expect(view.container.textContent).toBe("");
+});
+
+test("nothing is drawn while the deployment's channels are being read", () => {
+  serving();
+  const view = draw();
+  expect(view.queryByText("Where updates go")).toBeNull();
+});
+
+test("one channel set up brings the section back, with that channel's switches", async () => {
+  available = { ...NONE, sms: true };
+  serving();
+  const view = draw();
+  expect(await view.findByText("Where updates go")).toBeTruthy();
+  expect(view.getAllByRole("switch")).toHaveLength(4);
+  expect(view.getByRole("switch", { name: "Progress by SMS" })).toBeTruthy();
+});
+
+test("when the deployment's channels can't be read, the section stays as it was", async () => {
+  deliveryFails = true;
+  serving();
+  const view = draw();
+  expect(await view.findByText("Where updates go")).toBeTruthy();
   expect(
-    view.getByText(
-      `Push, Slack, Microsoft Teams and text messages show up here once they're set up where ${PRODUCT} runs.`,
-    ),
+    await view.findByRole("switch", { name: "Progress by Slack" }),
   ).toBeTruthy();
-  const how = view.getByRole("link", { name: "How to set them up" });
-  expect(how.getAttribute("href")).toBe(CHANNEL_SETUP_DOCS);
-  expect(how.getAttribute("target")).toBe("_blank");
-});
-
-test("the section asks where updates go only above switches to choose with", async () => {
-  const ASK = /Choose where to receive each type of update/;
-  available = { slack: false, teams: false, sms: false, push: false };
-  serving();
-  const empty = draw(ADMIN);
-  expect(await empty.findByText(`Updates stay in ${PRODUCT}`)).toBeTruthy();
-  expect(empty.queryByText(ASK)).toBeNull();
-  cleanup();
-  available = everyChannel;
-  serving();
-  const choosing = draw(ADMIN);
-  await choosing.findByRole("switch", { name: "Progress by Slack" });
-  expect(choosing.getByText(ASK)).toBeTruthy();
-});
-
-test("in OpenBot Desktop, where these channels can't reach anyone, it says so and links no setup docs", async () => {
-  // What the Desktop window injects (`desktopShell`): the page is inside OpenBot Desktop.
-  const shell = window as { __TAURI_INTERNALS__?: unknown };
-  shell.__TAURI_INTERNALS__ = {
-    invoke: async () => undefined,
-    transformCallback: () => 0,
-  };
-  try {
-    available = { slack: false, teams: false, sms: false, push: false };
-    serving();
-    const view = draw({ role: "member", localEvaluation: true });
-    expect(
-      await view.findByText(
-        `Push, Slack, Microsoft Teams and text messages need ${PRODUCT} running on a server.`,
-      ),
-    ).toBeTruthy();
-    expect(view.queryByRole("link", { name: "How to set them up" })).toBeNull();
-  } finally {
-    delete shell.__TAURI_INTERNALS__;
-  }
-});
-
-test("someone running OpenBot on their own computer gets the way to set channels up too", async () => {
-  available = { slack: false, teams: false, sms: false, push: false };
-  serving();
-  const view = draw({ role: "member", localEvaluation: true });
-  expect(
-    await view.findByRole("link", { name: "How to set them up" }),
-  ).toBeTruthy();
-});
-
-test("a member who can't set channels up is told their admin does, with no link", async () => {
-  available = { slack: false, teams: false, sms: false, push: false };
-  serving();
-  const view = draw({ role: "member", localEvaluation: false });
-  expect(
-    await view.findByText(
-      "Push, Slack, Microsoft Teams and text messages show up here once your admin sets them up.",
-    ),
-  ).toBeTruthy();
-  expect(view.queryByRole("link", { name: "How to set them up" })).toBeNull();
 });

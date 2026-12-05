@@ -19,8 +19,8 @@ import { PRODUCT } from "@/lib/product-name";
  * has to set it. Everything here is a pure function, so nothing renders.
  */
 
-const page = (provider?: "composio" | "arcade") =>
-  ({ provider }) as PluginsPage;
+const page = (provider?: "composio" | "arcade", composioConfigured = true) =>
+  ({ provider, composioConfigured }) as PluginsPage;
 
 const everythingSaid = (provider: "composio" | "arcade") =>
   JSON.stringify([
@@ -129,4 +129,19 @@ test("the Composio directory route does not answer on an Arcade deployment", () 
   expect(directoryRouteDecision("composio", page(undefined))).toBe("render");
   // Not answering before the page says which provider this is.
   expect(directoryRouteDecision("composio", undefined)).toBe("pending");
+});
+
+// Escouade (#182) : sans courtier configuré, aucune des quatre routes de répertoire ne répond.
+test("no directory route answers on a deployment with no broker set up", () => {
+  for (const provider of ["composio", "arcade"] as const) {
+    expect(directoryRouteDecision(provider, page(provider, false))).toBe(
+      "redirect",
+    );
+    expect(directoryRouteDecision(provider, page(undefined, false))).toBe(
+      "redirect",
+    );
+    expect(directoryRouteDecision(provider, page(provider, true))).toBe(
+      "render",
+    );
+  }
 });

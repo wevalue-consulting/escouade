@@ -4,7 +4,7 @@ import {
   IconToggleRight,
   IconUsersGroup,
 } from "@tabler/icons-react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { PageRows } from "@/components/layout/page-shell";
@@ -36,8 +36,13 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { chatAvailable, deliveryQueryOptions } from "@/lib/delivery";
+import { desktopShell } from "@/lib/desktop/shell";
 import { setCapabilityMutationOptions } from "@/lib/enterprise/mutations";
-import type { EnterpriseOverview } from "@/lib/enterprise/queries";
+import type {
+  CapabilitySetting,
+  EnterpriseOverview,
+} from "@/lib/enterprise/queries";
 import { plural, t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import { ControlsSection } from "./controls-section";
@@ -48,10 +53,25 @@ import { ControlsSection } from "./controls-section";
  */
 export function CapabilitiesSection() {
   const [overridesOpen, setOverridesOpen] = useState(false);
+  const reach = useQuery(deliveryQueryOptions());
+  /*
+   * Escouade (#182, spec 09) : deux permissions portent sur des fonctions qu'Escouade ne retient
+   * pas. « Local computer access » ne sert qu'à l'application de bureau, qu'il ne livre pas : elle
+   * n'apparaît que dans cette application (le signal de #71). « Add Bots to Slack and Teams »
+   * n'apparaît que si le serveur dit Slack et Teams configurés, ou s'il n'a pas pu le dire. La
+   * valeur gardée en base reste, et cet écran ne la lit pas : ni ligne, ni exception comptée.
+   */
+  const offered = ({ capability }: CapabilitySetting) => {
+    if (capability === "localComputer") return desktopShell() !== null;
+    if (capability === "slackTeams")
+      return reach.data ? chatAvailable(reach.data.available) : reach.isError;
+    return true;
+  };
   return (
     <ControlsSection>
       {({ data, setCapability, saving }) => {
-        const overrideCount = data.capabilities.reduce(
+        const capabilities = data.capabilities.filter(offered);
+        const overrideCount = capabilities.reduce(
           (count, capability) =>
             count +
             Object.keys(capability.roles).length +
@@ -61,7 +81,7 @@ export function CapabilitiesSection() {
         return (
           <>
             <PageRows>
-              {data.capabilities.map((capability) => {
+              {capabilities.map((capability) => {
                 const effective = capability.organization ?? capability.default;
                 return (
                   <div key={capability.capability}>
@@ -155,6 +175,7 @@ export function CapabilitiesSection() {
               </Item>
             </PageRows>
             <OverridesDialog
+              capabilities={capabilities}
               data={data}
               onOpenChange={setOverridesOpen}
               open={overridesOpen}
@@ -169,10 +190,13 @@ export function CapabilitiesSection() {
 type Tri = "inherit" | "on" | "off";
 
 function OverridesDialog({
+  capabilities,
   data,
   open,
   onOpenChange,
 }: {
+  /** The capabilities this screen offers, which leaves out what Escouade does not keep. */
+  capabilities: CapabilitySetting[];
   data: EnterpriseOverview;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -231,7 +255,7 @@ function OverridesDialog({
                 )}
           </p>
           {scope
-            ? data.capabilities.map((capability) => {
+            ? capabilities.map((capability) => {
                 const stored =
                   scope.kind === "role"
                     ? capability.roles[scope.id as "admin" | "user"]

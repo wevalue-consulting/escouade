@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { DEFAULT_SKIN, SKIN_IDS, type SkinId } from "./types";
+import { DEFAULT_SKIN, type SkinId } from "./types";
 
 /*
  * The skin is saved on the person's account (`skin` in their preferences), so it follows them to
@@ -16,8 +16,16 @@ export const SKIN_STORAGE_KEY = "openbot-skin";
 
 export { DEFAULT_SKIN };
 
+/*
+ * Escouade (#182, spec 09, question 2) : les habillages d'OpenBot ne sont pas retenus. Masqués en
+ * v1, retirés ensuite (#200). Paramètres ne propose plus d'en choisir un, et un habillage gardé sur
+ * le compte, dans ce navigateur ou envoyé par un autre onglet se lit `openbot` : c'est cette lecture
+ * qui efface `data-skin` au chargement, réécrit le cache et ramène `/s/$screen` à l'accueil.
+ */
+const OFFERED_SKINS: readonly SkinId[] = [DEFAULT_SKIN];
+
 export function parseStoredSkin(value: string | null | undefined): SkinId {
-  return SKIN_IDS.find((id) => id === value) ?? DEFAULT_SKIN;
+  return OFFERED_SKINS.find((id) => id === value) ?? DEFAULT_SKIN;
 }
 
 type SkinEffects = {

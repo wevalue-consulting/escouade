@@ -372,6 +372,26 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   éviction. Un run parti d'une mémoire vide ne raccourcit plus l'historique en base. Le démarrage ne
   relit plus toute la base : seulement les 1 000 conversations les plus récentes, chacune avec ses
   100 derniers runs. Chaque éviction laisse une ligne en français dans le journal.
+- **Écrans des fonctions non retenues masqués** (#182, spec 09) : un écran qui propose une fonction
+  d'OpenBot qu'Escouade ne retient pas n'apparaît que quand le déploiement l'a configurée.
+  - Paramètres → Configuration n'a plus de ligne « More apps » ni « Slack and Teams » sans
+    `COMPOSIO_API_KEY` ou `ARCADE_API_KEY`, ni sans `OPENTAG_SHARED_SECRET` et `OPENTAG_URL` : la
+    pastille de la barre latérale ne les compte plus, et aucun lien ne mène à la documentation de
+    l'amont. Configurée, la ligne dit qu'elle est prête, sans lien.
+  - Administration → Plugins n'a plus de section « Plus d'applications » sans courtier configuré, et
+    les quatre adresses des répertoires des courtiers ramènent à la liste.
+  - La fiche d'un collègue IA n'a plus de ligne « Vous joindre » sans Slack, Teams ni SMS, et sa page
+    ramène à la fiche. Paramètres → Notifications n'a plus de section « Où vont les nouvelles » sans
+    aucun canal, ni son lien vers la documentation d'OpenTag ; sa description ne promet plus de
+    choisir où recevoir les nouvelles.
+  - Administration → Permissions ne montre « Local computer access » que dans l'application de
+    bureau, et « Add Bots to Slack and Teams » qu'avec Slack et Teams configurés. Les valeurs
+    enregistrées restent en base.
+  - Paramètres → Apparence ne propose plus d'habillage (OpenDots, OpenDuet, OpenFuse) : celui gardé
+    sur un compte se lit comme l'apparence standard, et une adresse `/s/…` ramène à l'accueil.
+  - Si le serveur ne répond pas, ces écrans restent affichés comme avant, avec l'erreur, sauf « Local
+    computer access » et les habillages, qui ne dépendent pas de sa réponse.
+    `server/scripts/mutants-ecrans-masques.ts` mute chaque condition.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
