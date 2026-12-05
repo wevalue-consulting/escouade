@@ -395,6 +395,12 @@ export function createApprovalService(
        * answer: the card would offer a rule the next task ignores, and the switch or the rule would
        * withdraw what the task is waiting on. Only a stricter answer, a hand-off or a refusal,
        * keeps its own source.
+       *
+       * Escouade (#171) : une carte fermée le reste dans une tâche. La validation d'une tâche peut se
+       * répondre depuis Slack ou Teams, dès que la personne a lié la conversation de la tâche, une
+       * conversation ordinaire. Or une carte fermée ne s'y autorise que si elle montre toute l'action
+       * (`decideFromCard` dans delivery/opentag-agent.ts). Sans ce drapeau, la carte d'une tâche
+       * passait ce contrôle. Preuve : tasks.integration.test.ts, « la validation d'une tâche ».
        */
       const outcome: ApprovalPolicyOutcome | undefined =
         taskAsks &&
@@ -405,6 +411,7 @@ export function createApprovalService(
               source: "task",
               reason: TASK_ASKS,
               ...(evaluated?.review ? { review: evaluated.review } : {}),
+              ...(evaluated?.closed ? { closed: true } : {}),
             }
           : evaluated;
       if (outcome) {

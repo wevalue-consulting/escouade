@@ -3,7 +3,8 @@
 /**
  * Mutants des validations réglées par le déploiement (#132) : « Vigilance renforcée » par défaut
  * (OPENBOT_ASK_BEFORE_CHANGES_DEFAULT), lue aux deux lectures et jamais écrite, et la carte fermée
- * d'une règle d'équipe qui demande, ou d'une règle d'équipe « Agir si c'est déjà autorisé » (#158).
+ * d'une règle d'équipe qui demande, ou d'une règle d'équipe « Agir si c'est déjà autorisé » (#158),
+ * gardée dans la carte d'une tâche, que la messagerie ne laisse autoriser qu'en entier (#171).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -33,9 +34,10 @@ const CONFIG_SUITE = "server/tests/vigilance-defaut.test.ts";
 const DEFAULT_SUITE = "server/tests/vigilance-defaut.integration.test.ts";
 const CARD_SUITE = "server/tests/regle-equipe-fermee.test.ts";
 const REFUSAL_SUITE = "server/tests/regle-equipe-fermee.integration.test.ts";
+const TASK_SUITE = "server/tests/tasks.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
-const NEEDS_DATABASE = new Set([DEFAULT_SUITE, REFUSAL_SUITE]);
+const NEEDS_DATABASE = new Set([DEFAULT_SUITE, REFUSAL_SUITE, TASK_SUITE]);
 
 const CONFIG = "server/src/config.ts";
 const STORE = "server/src/approvals/store.ts";
@@ -277,6 +279,14 @@ const MUTANTS: Mutant[] = [
     from: "              ...(action.policy.closed ? { closed: true } : {}),",
     to: "",
     suites: [REFUSAL_SUITE],
+  },
+  {
+    name: "la carte d'une tâche oublie qu'elle est fermée, et Slack l'autorise coupée",
+    group: "refus",
+    file: SERVICE,
+    from: "              ...(evaluated?.closed ? { closed: true } : {}),\n",
+    to: "",
+    suites: [TASK_SUITE],
   },
 ];
 

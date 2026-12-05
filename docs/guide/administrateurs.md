@@ -455,6 +455,8 @@ une **carte fermée** : **Autoriser une fois** et **Refuser** seulement. « Pour
 l'agent : la carte ne les montre pas, et le serveur les refuse. C'est aussi le cas quand la relecture
 automatique demande avant une action que la règle vise. Depuis une messagerie (Slack, Teams), une
 carte fermée ne s'autorise que si elle montre toute l'action ; sinon, l'agent décide dans Escouade.
+C'est vrai aussi dans la conversation d'une tâche lancée depuis un point de suivi, que l'agent peut
+lier à sa messagerie comme toute autre conversation.
 
 Une règle de l'équipe **Agir si c'est déjà autorisé** laisse le collègue IA agir quand l'agent lui a
 demandé cette action dans la conversation, ce que vérifie le modèle du déploiement. Sinon, ou si le
