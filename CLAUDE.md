@@ -86,7 +86,7 @@ gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVT
 
 ### Fusionner
 
-`main` est protégé par un ruleset qui exige, sur la tête de la PR, deux checks du workflow `CI` : `contrôles (format, lint, types, migrations, chart, build)` et `tests`. La session de pilotage le pose après la fusion de #218 ; d'ici là, rien n'empêche techniquement une fusion. Le ruleset ne lit ni les autres checks ni la revue d'agent : les quatre règles qui suivent restent le verrou.
+`main` est protégé par un ruleset qui exige, sur la tête de la PR, deux checks par leur nom : `contrôles (format, lint, types, migrations, chart, build)` et `tests`, tous deux produits par le workflow `CI`. La session de pilotage le pose après la fusion de #218 ; d'ici là, rien n'empêche techniquement une fusion. Le ruleset ne lit ni les autres checks ni la revue d'agent, et il compte un check sauté comme réussi : les quatre règles qui suivent restent le verrou.
 
 1. **Jamais au rouge.** On ne fusionne qu'une PR verte sur son commit de tête : la commande ci-dessous donne `"fusion": "oui"`, c'est-à-dire `checks` supérieur à 0, `pas_verts` vide, et `contrôles` et `tests` du workflow `CI` en SUCCESS sur la tête. Un check rouge, en attente ou absent, une CI qui ne tourne pas : on ne fusionne pas, la PR attend. Un échec « connu » ou « sans rapport » est rouge comme les autres.
 2. **Jamais `--auto`.** Ni `gh pr merge --auto`, ni `--admin`. Sans protection de branche, `--auto` fusionne tout de suite, que la CI ait tourné ou non.
@@ -105,7 +105,7 @@ echo "tête $TETE : $VERIF"
 echo "$VERIF" | grep -q '"fusion":"oui"' && gh pr merge "$PR" --squash --delete-branch --match-head-commit "$TETE"
 ```
 
-`gh pr checks` ne montre que les checks du commit de tête, et pour un même nom, workflow et événement, le plus récent seulement : un `tests` vert sur un commit plus ancien ne compte pas, la nouvelle tête a le sien. Une PR ouverte avant #218 n'a pas de `tests` du workflow `CI` sur sa tête : elle attend un push, par exemple son rebase sur `main`.
+`gh pr checks` ne montre que les checks du commit de tête, et pour un même nom, workflow et événement, le plus récent seulement : un `tests` vert sur un commit plus ancien ne compte pas, la nouvelle tête a le sien. Une PR dont la tête date d'avant #218 n'a, du workflow `CI`, qu'un `tests` sauté (SKIPPED) : il ne compte pas, la commande répond « non », et la PR attend un push, par exemple son rebase sur `main`.
 
 `--match-head-commit` ferme la fenêtre entre la vérification et la fusion : un push arrivé entre les deux fait refuser la fusion au lieu de fusionner une tête que personne n'a testée. Un passage lancé par `gh workflow run ci.yml --ref <branche>` n'apparaît pas dans `gh pr checks` et ne compte pas.
 
@@ -124,7 +124,7 @@ Une PR qui touche l'une de ces zones porte le label `zone-sensible` et attend un
 - sortie réseau : `server/src/sovereign-defaults.ts`, `server/src/computer/policy-network.ts`, `server/src/admin/network-*`, tout nouvel appel vers l'extérieur ;
 - `supervisor/` ;
 - migrations : `server/drizzle/` ;
-- `.github/`, et ce qui décide de son verdict : `scripts/test-ci.ts`, `scripts/test-ci-aggregate.ts`, `scripts/test-floor.ts`, le script `test:ci` de `package.json`.
+- `.github/`, et ce qui décide de son verdict ou le garde : `scripts/test-ci.ts`, `scripts/test-ci-aggregate.ts`, `scripts/test-floor.ts`, le script `test:ci` de `package.json`, `tests/ci-checks-exiges.test.ts`.
 
 La revue vient d'une session qui n'a pas écrit le code (par exemple `/code-review` ou `/security-review` sur la PR, dans une session neuve). Elle publie sur la PR un commentaire qui commence par `## Revue d'agent` et porte une ligne `Verdict : OK` ou `Verdict : à corriger`. On ne fusionne que si le dernier de ces commentaires dit OK et date d'après le dernier commit :
 

@@ -321,7 +321,7 @@ jobs:
           path: ${{ runner.temp }}/test-counts
           if-no-files-found: error
           overwrite: true
-          retention-days: 1
+          retention-days: 7
 
   # Le résultat de la suite, sous le nom qu'exigent le ruleset de main et la commande de fusion du
   # CLAUDE.md. `always()` : il tourne même quand une part a échoué, a été annulée ou sautée, et il
@@ -329,6 +329,9 @@ jobs:
   # part n'a pas rendu son compte, ou quand les comptes réunis passent sous le plancher
   # (scripts/test-floor.ts) : un fichier qui plante à l'import emporte ses tests sans échec visible,
   # et une part ne sait pas combien elle devrait en compter.
+  #
+  # tests/ci-checks-exiges.test.ts échoue si ce job perd son nom, son `always()` ou sa première
+  # étape, si `contrôles` ou les parts prennent une condition `if`, ou si le workflow filtre les PR.
   tests:
     name: tests
     if: always()
