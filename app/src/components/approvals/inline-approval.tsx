@@ -2,18 +2,25 @@ import { offersStandingRule } from "@openbot/shared/standing-rule";
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  ApprovalBubble,
+  useBubbleClaim,
+} from "@/components/approvals/approval-bubble";
 import { ApprovalDetails } from "@/components/approvals/waiting";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import type { Tone } from "@/components/gallery/frame";
+import { approvalCardExplainedMutationOptions } from "@/lib/accueil/queries";
 import {
   type ApprovalDecision,
   approvalInboxOptions,
   decideApproval,
 } from "@/lib/approvals";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { noteWatched } from "@/lib/computers/activity";
 import { t } from "@/lib/i18n";
 import { EASE_OUT } from "@/lib/motion";
+import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 
 /**
  * A pending approval, drawn in the conversation where the action it holds would have been.
@@ -88,6 +95,20 @@ export function InlineApproval({
   const inbox = useQuery(approvalInboxOptions());
   const reduceMotion = useReducedMotion();
   /*
+   * Escouade (#84, spec 03 §4) : la bulle de la première carte, tant que `approvalCardExplained` est
+   * faux. Elle passe à vrai quand la personne ferme la bulle ou répond à une carte ; une bulle perdue
+   * par un rechargement, sans réponse, se remontre.
+   */
+  const { data: user } = useQuery(currentUserQueryOptions());
+  const preferences = useQuery(userPreferencesQueryOptions(user?.id));
+  const explained = useMutation(
+    approvalCardExplainedMutationOptions(cache, user?.id),
+  );
+  const notYetExplained = preferences.data?.approvalCardExplained === false;
+  const [bubbleClosed, setBubbleClosed] = useState(false);
+  const bubbleId = useId();
+  const section = useRef<HTMLElement>(null);
+  /*
    * The answer given here: the card folds into it at once, and then, when the inbox says the request
    * is no longer pending, folds away and gives the line back to the tool's own renderer, which says
    * what came of it.
@@ -98,6 +119,7 @@ export function InlineApproval({
       decideApproval(request?.id ?? "", choice),
     onSuccess: (_, choice) => {
       setAnswered(choice);
+      if (notYetExplained) explained.mutate();
       // Answered here, so the step's entry in Activity says when, even on a page opened after it was asked.
       if (toolCallId) noteWatched(toolCallId);
       return cache.invalidateQueries({ queryKey: ["approvals"] });
@@ -123,6 +145,40 @@ export function InlineApproval({
         ];
   // In the words the step and Activity use for the same action: "Save a file todo.txt in share".
   const title = request ? approvalPhrase(request.action) : "";
+  const options = choices.map((choice) => ({
+    value: choice,
+    label:
+      handOff && choice === "deny"
+        ? t("Ne pas le faire", "Don't do it")
+        : CHOICE_WORDS[choice].label,
+    description: CHOICE_WORDS[choice].description,
+  }));
+  const bubble = useBubbleClaim(
+    bubbleId,
+    pending && Boolean(request) && notYetExplained && !bubbleClosed,
+  );
+  /** Fermée par son bouton ou par Échap : déjà vue, et le focus revient au choix de la carte. */
+  const closeBubble = () => {
+    setBubbleClosed(true);
+    explained.mutate();
+    section.current
+      ?.querySelector<HTMLInputElement>('input[type="radio"]:checked')
+      ?.focus();
+  };
+  const closeRef = useRef(closeBubble);
+  closeRef.current = closeBubble;
+  useEffect(() => {
+    if (!bubble) return;
+    // Échap ferme la bulle quand le focus est dans la carte ou dans la bulle, nulle part ailleurs.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (!section.current?.contains(document.activeElement)) return;
+      event.preventDefault();
+      closeRef.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [bubble]);
   return (
     <>
       {/* The card leaves by folding away; what is left behind is the tool's own line. */}
@@ -135,12 +191,24 @@ export function InlineApproval({
             )}
             exit={{ height: 0, opacity: 0 }}
             key="approval"
+            ref={section}
             style={{ overflow: "hidden" }}
             transition={{
               duration: reduceMotion ? 0 : 0.22,
               ease: EASE_OUT,
             }}
           >
+            {bubble ? (
+              <ApprovalBubble
+                denyLabel={
+                  options.find((option) => option.value === "deny")?.label ??
+                  CHOICE_WORDS.deny.label
+                }
+                id={bubbleId}
+                onClose={closeBubble}
+                options={options}
+              />
+            ) : null}
             <DecisionCard
               answer={
                 answered
@@ -156,6 +224,7 @@ export function InlineApproval({
                   ? t("C'est à vous de le faire.", "This one is yours to do.")
                   : undefined)
               }
+              describedBy={bubble ? bubbleId : undefined}
               error={decision.error?.message ?? null}
               onSubmit={(value) => decision.mutate(value as ApprovalDecision)}
               // Escouade : une carte sans réponse permanente (fermée, celle d'une tâche, celle qui laisse
@@ -164,14 +233,7 @@ export function InlineApproval({
               {...(!offersStandingRule(request.action)
                 ? { children: <ApprovalDetails args={request.action.args} /> }
                 : {})}
-              options={choices.map((choice) => ({
-                value: choice,
-                label:
-                  handOff && choice === "deny"
-                    ? t("Ne pas le faire", "Don't do it")
-                    : CHOICE_WORDS[choice].label,
-                description: CHOICE_WORDS[choice].description,
-              }))}
+              options={options}
               submitting={decision.isPending}
               title={title.charAt(0).toUpperCase() + title.slice(1)}
             />

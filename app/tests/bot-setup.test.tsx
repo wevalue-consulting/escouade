@@ -219,13 +219,8 @@ test("the personal edition's Setup has no Visibility or Isolated: one person, on
   serve(MANAGED);
   const view = draw("personal");
   expect(await view.findByRole("button", { name: /^Name/ })).toBeTruthy();
-  expect(
-    view
-      .getByRole("link", {
-        name: "Give each Bot its own computer with OpenBot for Business.",
-      })
-      .getAttribute("href"),
-  ).toBe("https://open.bot/business");
+  // Escouade (#84) : plus de lien vers l'édition commerciale de l'amont.
+  expect(view.queryByRole("link", { name: /OpenBot for Business/ })).toBeNull();
   expect(view.queryByText("Visibility")).toBeNull();
   expect(view.queryByText("Isolated")).toBeNull();
 });

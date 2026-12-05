@@ -21,7 +21,6 @@ import { ColleagueFace } from "@/components/agents/colleague-face";
 import { FacePicker, randomFaceSeed } from "@/components/agents/face-picker";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import AgentOrb from "@/components/agents/orb/agent-orb";
-import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { RoutinesAppHint } from "@/components/routines/routines-app-hint";
 import { Button } from "@/components/ui/button";
@@ -782,9 +781,8 @@ function AboutStep({
           value={instructions}
         />
       </Field>
-      {personal ? (
-        <BusinessComputerLink />
-      ) : (
+      {/* Escouade (#84) : sans le lien vers l'édition commerciale de l'amont dans l'édition personnelle. */}
+      {personal ? null : (
         <>
           <FieldSet>
             <FieldLegend variant="label">

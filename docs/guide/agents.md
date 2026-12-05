@@ -6,12 +6,43 @@
 vous connectez avec votre identité professionnelle habituelle, sans nouveau compte ni nouveau mot de
 passe.
 
-À la première connexion, l'écran **Bienvenue dans Escouade** vous accueille : son interrupteur
-**Vigilance renforcée** fait demander votre accord avant chaque modification. Votre administration
-choisit s'il est activé tant que vous ne l'avez pas touché. Dès que vous le basculez, ici ou dans
-**Paramètres → Validations**, votre choix est gardé et c'est lui qui compte. Si votre nom n'est pas
-déjà connu (ProConnect le fournit d'ordinaire), un second écran vous le demande. Les étapes de
-l'accueil ne chargent rien hors d'Escouade.
+À la première connexion, l'écran **Bienvenue dans Escouade** vous accueille. Il dit ce qu'est un
+collègue IA : il travaille pour vous, lit, cherche et rédige dans les applications auxquelles il a
+accès, et vous rend compte. Son interrupteur **Vigilance renforcée** fait demander votre accord avant
+chaque modification. Votre administration choisit s'il est activé tant que vous n'avez rien choisi.
+Dès que vous le basculez, ici ou dans **Paramètres → Validations**, votre choix est gardé et c'est lui
+qui compte. Changer un autre réglage des validations le fige aussi : la valeur du moment devient
+votre choix, et un changement ultérieur de votre administration ne la touche plus.
+
+Si votre nom n'est pas déjà connu (ProConnect le fournit d'ordinaire), un écran vous le demande ;
+**Continuer** l'enregistre. Le dernier écran, **Vos collègues IA**, présente les collègues de votre
+administration, avec leur rôle, le chef d'équipe en premier. Son bouton (**Écrire à Chef d'équipe**,
+par exemple) ouvre une conversation avec lui. Trois clics suffisent, deux quand votre nom est connu.
+
+Chaque écran a **Passer** : il va à l'écran suivant sans rien faire de ce qu'il propose. Passer
+Bienvenue ne règle pas la Vigilance renforcée ; passer le nom ne l'enregistre pas ; passer Vos
+collègues IA ouvre la page d'accueil, sans conversation. Tout se fait au clavier, et les animations
+s'arrêtent si votre système demande moins de mouvement. Les étapes de l'accueil ne chargent rien hors
+d'Escouade.
+
+### Votre première tâche
+
+La page d'accueil et votre première conversation proposent jusqu'à trois tâches, chacune avec la
+tête et le nom du collègue IA qui s'en charge. Elles ne font que lire : chercher un dossier dans Docs, lire un tableau Grist,
+résumer un texte. Vous ne voyez que celles que vous pouvez lancer : l'application est ouverte, et
+connectée à votre compte si elle le demande. Choisir une tâche l'envoie à son collègue, dans une
+conversation avec lui seul. Si aucune ne vous est ouverte, trois tâches sur un texte que vous collez
+(le résumer, le reformuler, en extraire les dates) s'affichent dans la conversation qu'ouvre le
+bouton de Vos collègues IA.
+
+### Votre première demande de validation
+
+La première fois qu'un collègue IA vous demande votre accord, une bulle au-dessus de la carte
+explique chacun des choix de cette carte : les quatre d'une carte ordinaire, **Autoriser une fois**
+et **Refuser** sur une carte fermée, **Je l'ai fait moi-même** et **Ne pas le faire** quand l'action
+est à faire par vous. Elle rappelle que refuser est sans conséquence. Vous pouvez répondre sans la
+fermer ; **Échap** ou son bouton la ferment et ramènent le curseur sur la carte. Une fois fermée, ou
+la carte répondue, elle ne revient plus.
 
 ## Installer Escouade comme une application
 

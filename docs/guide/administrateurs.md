@@ -86,6 +86,37 @@ l'écran ajoute :
   cesse de l'être au démarrage suivant ;
 - un collègue que le paquet déclare distant n'est jamais chef d'équipe, même marqué à l'écran.
 
+**Les propositions de première tâche** (#84, spec 03 §3). Un collègue du paquet peut porter jusqu'à
+trois propositions, montrées dans la première conversation d'une personne :
+
+```yaml
+- id: subventions
+  starter_suggestions:
+    - title: Lire le tableau de suivi
+      message: >-
+        Ouvrez le tableau de suivi des subventions dans Grist et dites-moi quels dossiers sont en
+        attente, avec leur demandeur et leur montant. Ne modifiez rien.
+      tools: [grist/list_documents, grist/list_tables, grist/read_records]
+```
+
+- `title` est le texte du bouton, 60 caractères au plus ; `message` part au collègue comme un
+  message de la personne ; `tools` liste les outils que la tâche demande, chacun `serveur/outil`
+  (`[]` pour une tâche sans application). Plus de trois propositions, un titre trop long, un `tools`
+  absent ou mal écrit font refuser le paquet au démarrage.
+- **Ne faire que lire.** Chaque outil doit figurer dans la liste de lecture relue de son
+  application (`readTools` du catalogue). Sinon la proposition est écartée, le serveur démarre
+  quand même, et le journal le dit, par exemple : « Proposition “Lister les subventions” écartée :
+  elle demande grist/add_records, qui n'est pas une lecture relue. » (ligne JSON de type
+  `starter-suggestion-skipped`). Un outil intégré, sans entrée au catalogue, ne passe pas.
+- **Pour chaque personne**, une proposition n'est montrée que si chacun de ses outils est accordé au
+  collègue et utilisable par elle : l'application est ouverte sur le déploiement, et connectée par
+  la personne si elle demande son propre compte. Trois au plus : la première de chaque collègue, le
+  chef d'équipe d'abord puis l'ordre du paquet, puis les deuxièmes. Sans aucune, trois tâches
+  générales sur un texte collé s'adressent au collègue qu'ouvre le bouton de Vos collègues IA.
+
+Le paquet par défaut en livre quatre : le chef d'équipe (présenter l'équipe), Courrier (Docs),
+Subventions (Grist) et Veille (un texte collé).
+
 Le marqueur est enregistré dans la configuration du collègue (`teamLead`). `teamLeadFromPackage`
 vaut `true` quand il vient du paquet, `false` quand un administrateur l'avait posé avant que le
 paquet le déclare. Les droits du paquet sont marqués `tenant-package` dans `plugin_grants`,

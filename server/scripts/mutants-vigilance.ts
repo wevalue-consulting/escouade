@@ -41,6 +41,7 @@ const STORE = "server/src/approvals/store.ts";
 const POLICY = "server/src/approvals/policy.ts";
 const SERVICE = "server/src/approvals/service.ts";
 const STANDING = "shared/standing-rule.ts";
+const INDEX = "server/src/index.ts";
 
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
@@ -101,6 +102,15 @@ const MUTANTS: Mutant[] = [
     file: CONFIG,
     from: "    askBeforeChangesDefault: askBeforeChangesDefault(environment),",
     to: "    askBeforeChangesDefault: false,",
+    suites: [CONFIG_SUITE],
+  },
+  // #84 : le branchement d'index.ts, que seul le texte de la source montre.
+  {
+    name: "le serveur ne passe plus la variable aux validations",
+    group: "variable",
+    file: INDEX,
+    from: "  askBeforeChangesDefault: config.askBeforeChangesDefault,",
+    to: "  askBeforeChangesDefault: false,",
     suites: [CONFIG_SUITE],
   },
   // Les deux lectures du magasin, dans les deux éditions, sans jamais écrire.

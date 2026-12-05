@@ -3,6 +3,14 @@
 # le code et les conversations existantes s'y rattachent. `avatar_seed: tete-NN` choisit l'une des
 # 24 têtes (`app/src/components/agents/colleague-face.tsx`) : l'Assistant général porte le béret,
 # Courrier, Subventions et Veille ont celles des maquettes.
+#
+# `starter_suggestions` (#84, spec 03 §3) : les propositions de première tâche d'un collègue, trois
+# au plus. `title` est le bouton (60 caractères au plus), `message` part au collègue comme un
+# message de la personne, `tools` liste les outils demandés (`serveur/outil`, `[]` sans
+# application). Chaque outil doit être une lecture relue de son application (`readTools` du
+# catalogue) : sinon la proposition est écartée au démarrage, et le journal le dit. Pour chaque
+# personne, une proposition n'est montrée que si chacun de ses outils est accordé au collègue et
+# utilisable par elle.
 agents:
   - id: general-assistant
     name: Assistant général
@@ -42,6 +50,12 @@ agents:
       avant signature.
     skills:
       - find-a-document
+    starter_suggestions:
+      - title: Retrouver un dossier dans Docs
+        message: >-
+          Cherchez dans Docs les documents les plus récents sur un dossier que je vais vous nommer
+          dans mon prochain message, lisez-les, et résumez-moi où il en est. Ne modifiez rien.
+        tools: [lasuite-docs/search_documents, lasuite-docs/read_document]
   - id: subventions
     name: Subventions
     title: Suivi des dossiers
@@ -57,6 +71,12 @@ agents:
     skills:
       - find-a-document
       - whats-changed
+    starter_suggestions:
+      - title: Lire le tableau de suivi
+        message: >-
+          Ouvrez le tableau de suivi des subventions dans Grist et dites-moi quels dossiers sont en
+          attente, avec leur demandeur et leur montant. Ne modifiez rien.
+        tools: [grist/list_documents, grist/list_tables, grist/read_records]
   - id: veille
     name: Veille
     title: Veille réglementaire
@@ -73,6 +93,12 @@ agents:
     skills:
       - find-a-document
       - check-a-claim
+    starter_suggestions:
+      - title: Synthétiser un texte publié
+        message: >-
+          Je vais coller un texte publié dans mon prochain message. Faites-en une synthèse :
+          l'essentiel en une phrase, puis ce qui change pour le service, avec la référence du texte.
+        tools: []
   - id: knowledge
     name: Documentation
     title: Documentation interne
@@ -112,6 +138,12 @@ agents:
       français, en vouvoyant. Tu ne fais pas le travail des spécialistes à leur place : tu répartis
       la demande entre eux, tu vérifies leurs réponses et tu en fais une synthèse claire. Termine
       par ce qui manque et par les actions qui restent à faire.
+    starter_suggestions:
+      - title: Découvrir l'équipe
+        message: >-
+          Présentez-moi les collègues IA de votre équipe : ce que chacun fait, et un exemple de
+          demande que je peux confier à chacun.
+        tools: []
   # Le collègue IA externe livré avec le déploiement, adressé comme celui d'un client : un point
   # AG-UI. Sans adresse dans l'environnement, il n'est pas chargé.
   - id: risk-analyst

@@ -18,7 +18,7 @@ import {
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { t } from "@/lib/i18n";
-import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
+import { useNavigationItems } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { IconMenuShort } from "./icons";
 import { DISC, FOCUS } from "./kit";
@@ -99,9 +99,7 @@ export function TabHeader({
 }) {
   const { data: user } = useQuery(currentUserQueryOptions());
   // Settings, from OpenBot's one navigation list, behind the person's initial.
-  const settings = useNavigationItems()
-    .filter(isNavigationLink)
-    .find((item) => item.id === "settings");
+  const settings = useNavigationItems().find((item) => item.id === "settings");
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const canDictate = capabilities.data?.transcription === true;
   const presence = useComposerPresence(main);

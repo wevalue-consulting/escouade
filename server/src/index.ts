@@ -9,6 +9,7 @@ import {
 } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
+import { createAccueil, departPour } from "./accueil/propositions";
 import { createActivityStore } from "./activity/activity";
 import {
   auditRoutineStore,
@@ -2877,6 +2878,21 @@ const identityGithubCallback =
       })
     : undefined;
 
+/*
+ * Escouade (#84) : l'accueil de chacun (spec 03 §2 et §3) : les collègues du paquet, le chef d'équipe
+ * d'abord, et les propositions de première tâche retenues pour la personne, lues sans rien écrire
+ * (`accueil/propositions.ts`).
+ */
+const userPreferencesStore = createUserPreferencesStore(database);
+const accueil = createAccueil({
+  paquet: tenantPackage.agents,
+  collegues: (actor) => agentProfileStore.list(actor),
+  chefDEquipe: async (agentId) =>
+    (await pluginStore.teamLeadOf(agentId))?.on === true,
+  serveurs: () => pluginStore.listServers(),
+  connexions: (userId) => pluginStore.ownConnections(userId),
+});
+
 const app = createApp(
   config,
   auth,
@@ -2984,7 +3000,7 @@ const app = createApp(
   process.env.OPENBOT_MODEL_OAUTH_FILE?.trim()
     ? createProviderOAuthProxy(process.env.OPENBOT_MODEL_OAUTH_FILE.trim())
     : undefined,
-  createUserPreferencesStore(database),
+  userPreferencesStore,
   {
     store: createVoiceSessionStore(database, channelStore),
     summarize: createVoiceSummarizer({
@@ -2996,6 +3012,11 @@ const app = createApp(
   {
     productTelemetry,
     approvals: approvalService,
+    // Escouade (#84) : l'accueil, et la conversation de départ tant que la personne n'en a pas.
+    accueil: {
+      service: accueil,
+      depart: departPour(accueil, userPreferencesStore),
+    },
     // Escouade : les routes de l'apprentissage et le menu `/` de ses compétences (#61).
     apprentissage: {
       magasin: apprentissage.magasin,

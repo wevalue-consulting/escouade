@@ -1,9 +1,23 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
+import { DEFAULT_USER_PREFERENCES } from "@openbot/shared/user-preferences";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Browser, Page } from "playwright-core";
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { compile } from "tailwindcss";
+import { ApprovalBubble } from "@/components/approvals/approval-bubble";
+import { DecisionCard } from "@/components/decisions/decision-card";
+import { useColleaguesStep } from "@/components/onboarding/colleagues-step";
+import { useNameStep } from "@/components/onboarding/name-step";
+import { OnboardingWizard } from "@/components/onboarding/onboarding-wizard";
+import { welcomeStep } from "@/components/onboarding/welcome-step";
+import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
+import { type Accueil, accueilQueryOptions } from "@/lib/accueil/queries";
+import { authKeys } from "@/lib/auth/queries";
+import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 import { OnboardingFrame } from "../src/components/onboarding/onboarding-frame";
 
 /**
@@ -21,6 +35,10 @@ import { OnboardingFrame } from "../src/components/onboarding/onboarding-frame";
  * the classes it wears, over the app's own theme.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/onboarding-window-buttons.test.tsx
+ *
+ * Escouade (#84, spec 03) : le même Chromium passe aussi `axe-core` (par `@axe-core/playwright`,
+ * script pris dans `node_modules`) sur Bienvenue, le nom, Vos collègues IA, la conversation de départ
+ * et la bulle de la première carte, plus bas.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 
@@ -40,6 +58,133 @@ const frame = renderToStaticMarkup(
   />,
 );
 
+/*
+ * Escouade (#84) : les écrans que la vérification d'accessibilité passe, dessinés par les vrais
+ * composants, avec ce que le serveur aurait répondu déjà dans le cache.
+ */
+const USER = "u-1";
+const ACCUEIL: Accueil = {
+  collegues: [
+    {
+      id: "chef-equipe",
+      name: "Chef d'équipe",
+      roleDescription:
+        "Répartit une demande entre les collègues de son équipe.",
+      avatarSeed: "tete-19",
+      teamLead: true,
+    },
+    {
+      id: "courrier",
+      name: "Courrier",
+      roleDescription: "Prépare les réponses aux courriers.",
+      avatarSeed: "tete-01",
+      teamLead: false,
+    },
+  ],
+  cible: "chef-equipe",
+  propositions: [
+    {
+      agentId: "chef-equipe",
+      title: "Découvrir l'équipe",
+      message: "Présentez-moi l'équipe.",
+    },
+    {
+      agentId: "courrier",
+      title: "Retrouver un dossier dans Docs",
+      message: "Cherchez un dossier.",
+    },
+  ],
+  retenues: [],
+  generales: false,
+  depart: ["chef-equipe", "courrier"],
+};
+
+function seeded(): QueryClient {
+  const client = new QueryClient();
+  client.setQueryData(authKeys.currentUser(), {
+    id: USER,
+    email: "maya@example.com",
+    name: "Maya",
+    needsName: true,
+    role: "user",
+    onboarding: { completedAt: null, step: 1 },
+  });
+  client.setQueryData(userPreferencesQueryOptions(USER).queryKey, {
+    ...DEFAULT_USER_PREFERENCES,
+  });
+  client.setQueryData(accueilQueryOptions().queryKey, ACCUEIL);
+  return client;
+}
+
+function Steps({ stepId }: { stepId: string }) {
+  const name = useNameStep({ onSaved: async () => {} });
+  const colleagues = useColleaguesStep({
+    finish: () => {},
+    finished: false,
+    pending: false,
+  });
+  return (
+    <OnboardingWizard
+      initialStepId={stepId}
+      steps={[welcomeStep(true), name, colleagues]}
+    />
+  );
+}
+
+const drawn = (node: ReactNode) =>
+  renderToStaticMarkup(
+    <QueryClientProvider client={seeded()}>{node}</QueryClientProvider>,
+  );
+
+const CHOICES = [
+  {
+    value: "allow_once",
+    label: "Autoriser une fois",
+    description:
+      "Le collègue IA le fait cette fois. La question vous sera reposée la prochaine fois.",
+  },
+  {
+    value: "deny",
+    label: "Refuser",
+    description:
+      "Le collègue IA ne le fait pas, et apprend que vous avez refusé.",
+  },
+];
+
+/** Drawn only when the browser checks run: the welcome step's reel is not for a run without them. */
+const screens: Record<string, string> = asked ? drawScreens() : {};
+
+function drawScreens(): Record<string, string> {
+  return {
+    Bienvenue: drawn(<Steps stepId="welcome" />),
+    Nom: drawn(<Steps stepId="name" />),
+    "Vos collègues IA": drawn(<Steps stepId="colleagues" />),
+    "la conversation de départ": drawn(
+      <main>
+        <h1>Nouvelle conversation</h1>
+        <StarterSuggestions agentId="chef-equipe" onSelect={() => {}} />
+      </main>,
+    ),
+    "la bulle de la première carte": drawn(
+      <main>
+        <h1>Conversation</h1>
+        <ApprovalBubble
+          denyLabel="Refuser"
+          id="bulle"
+          onClose={() => {}}
+          options={CHOICES}
+        />
+        <DecisionCard
+          describedBy="bulle"
+          onSubmit={() => {}}
+          options={CHOICES}
+          title="Envoyer un courriel à la préfecture"
+        />
+      </main>,
+    ),
+  };
+}
+
 /** Tailwind's build of the classes the frame wears, over the app's theme, as the app's build does. */
 async function stylesheet(): Promise<string> {
   const tailwind = dirname(
@@ -57,8 +202,10 @@ async function stylesheet(): Promise<string> {
       return { path, base: dirname(path), content: readFileSync(path, "utf8") };
     },
   });
-  const classes = [...frame.matchAll(/class="([^"]*)"/g)].flatMap((match) =>
-    (match[1] ?? "").split(/\s+/).filter(Boolean),
+  const classes = [frame, ...Object.values(screens)].flatMap((markup) =>
+    [...markup.matchAll(/class="([^"]*)"/g)].flatMap((match) =>
+      (match[1] ?? "").split(/\s+/).filter(Boolean),
+    ),
   );
   return compiler.build(classes);
 }
@@ -144,4 +291,43 @@ describe.skipIf(!asked)("onboarding's Back and the window's buttons", () => {
       await page.close();
     }
   });
+});
+
+/*
+ * Escouade (#84, spec 03, « Terminé quand ») : `@axe-core/playwright` ne trouve aucune violation
+ * d'impact « serious » ou « critical » des règles WCAG 2.1 A et AA sur chaque étape de l'accueil, la
+ * conversation de départ et la bulle. Elle ne remplace pas un audit RGAA.
+ */
+describe.skipIf(!asked)("accessibility of the first sign-in (axe)", () => {
+  for (const [name, markup] of Object.entries(screens)) {
+    test(`${name}: no serious or critical WCAG 2.1 A/AA violation`, async () => {
+      const page = await browser.newPage({
+        viewport: { width: 1000, height: 800 },
+      });
+      try {
+        await page.setContent(
+          `<!doctype html><html lang="fr"><head><title>Escouade</title><style>${css}</style></head><body>${markup}</body></html>`,
+        );
+        const results = await new AxeBuilder({ page })
+          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+          .analyze();
+        const grave = results.violations
+          .filter(
+            (violation) =>
+              violation.impact === "serious" || violation.impact === "critical",
+          )
+          .map(
+            (violation) =>
+              `${violation.id}: ${violation.nodes
+                .map((node) => node.target.join(" "))
+                .join(", ")}`,
+          );
+        expect(grave).toEqual([]);
+        // Something was checked: the screen is on the page.
+        expect(results.passes.length).toBeGreaterThan(0);
+      } finally {
+        await page.close();
+      }
+    });
+  }
 });

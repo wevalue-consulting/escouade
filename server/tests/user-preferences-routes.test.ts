@@ -54,6 +54,7 @@ test("preferences default to thread and persist separately for each authenticate
     preferences: {
       messageListEmphasis: "thread",
       selfHostBannerDismissed: false,
+      approvalCardExplained: false,
       narration: null,
       skin: "openbot",
       proactive: "on",
@@ -68,6 +69,7 @@ test("preferences default to thread and persist separately for each authenticate
     preferences: {
       messageListEmphasis: "agent",
       selfHostBannerDismissed: false,
+      approvalCardExplained: false,
       narration: null,
       skin: "openbot",
       proactive: "on",
@@ -77,6 +79,7 @@ test("preferences default to thread and persist separately for each authenticate
     preferences: {
       messageListEmphasis: "thread",
       selfHostBannerDismissed: false,
+      approvalCardExplained: false,
       narration: null,
       skin: "openbot",
       proactive: "on",
@@ -136,6 +139,7 @@ test("saves the self-host banner dismissal without touching message list emphasi
     preferences: {
       messageListEmphasis: "agent",
       selfHostBannerDismissed: true,
+      approvalCardExplained: false,
       narration: null,
       skin: "openbot",
       proactive: "on",
@@ -145,6 +149,7 @@ test("saves the self-host banner dismissal without touching message list emphasi
     preferences: {
       messageListEmphasis: "thread",
       selfHostBannerDismissed: false,
+      approvalCardExplained: false,
       narration: null,
       skin: "openbot",
       proactive: "on",
@@ -166,6 +171,7 @@ test("keeps the person's narration choice without touching the others, and start
     preferences: {
       messageListEmphasis: "agent",
       selfHostBannerDismissed: false,
+      approvalCardExplained: false,
       narration: "on",
       skin: "openbot",
       proactive: "on",
@@ -190,6 +196,7 @@ test("saves the skin on the account without touching the other preferences", asy
     preferences: {
       messageListEmphasis: "agent",
       selfHostBannerDismissed: false,
+      approvalCardExplained: false,
       narration: null,
       skin: "opendots",
       proactive: "on",
@@ -200,6 +207,7 @@ test("saves the skin on the account without touching the other preferences", asy
     preferences: {
       messageListEmphasis: "agent",
       selfHostBannerDismissed: false,
+      approvalCardExplained: false,
       narration: null,
       skin: "opendots",
       proactive: "on",
@@ -240,6 +248,7 @@ test("check-ins start on, and a person's off is kept without touching the others
     preferences: {
       messageListEmphasis: "thread",
       selfHostBannerDismissed: false,
+      approvalCardExplained: false,
       narration: null,
       skin: "openduet",
       proactive: "off",

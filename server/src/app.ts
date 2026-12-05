@@ -4,6 +4,8 @@ import type { Hono as HonoApp, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { serveStatic } from "hono/bun";
+import type { AccueilService } from "./accueil/propositions";
+import { accueilRoutes } from "./accueil/routes";
 import { createCapabilityChangeRoutes } from "./admin/capability-translate";
 import { enterpriseControls } from "./admin/controls";
 import { createEnterpriseGate } from "./admin/gate";
@@ -461,6 +463,18 @@ export function createApp(
         agentId: string,
       ) => Promise<CompetenceDuMenu[]>;
     };
+    /**
+     * Escouade (#84) : ce que l'accueil montre à chacun (`GET /api/accueil`), et les collègues dont la
+     * première conversation devient la conversation de départ (`depart`). Absent, rien n'est monté
+     * et seuls les deux collègues intégrés ouvrent une conversation de départ.
+     */
+    accueil?: {
+      service: AccueilService;
+      depart: (actor: {
+        id: string;
+        role: "admin" | "user";
+      }) => Promise<readonly string[]>;
+    };
     /** The Recorder extension's routes and guards (recorder/wiring.ts). Absent, nothing about it is mounted. */
     recorder?: RecorderExtensionDeps;
     /** A person's own OpenBot browser, with the Recorder in it already connected (browser/routes.ts). Absent, nothing
@@ -804,6 +818,12 @@ export function createApp(
   app.route("/api/admin/enterprise", createEnterpriseAdminRoutes(requireUser));
   app.route("/api/admin/proactive", createProactiveAdminRoutes(requireUser));
   app.route("/api/admin/consommation", routesConsommation(requireUser));
+  // Escouade (#84) : l'accueil de la personne qui le demande.
+  if (coworker?.accueil)
+    app.route(
+      "/api/accueil",
+      accueilRoutes(requireUser, coworker.accueil.service),
+    );
   // Escouade : l'apprentissage par personne (#61). Pas de partage dans l'édition personnelle.
   if (coworker?.apprentissage)
     app.route(
@@ -1786,6 +1806,7 @@ export function createApp(
         channelEvents,
         auditStore,
         userPreferences,
+        coworker?.accueil?.depart,
       ),
     );
   }

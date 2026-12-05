@@ -53,6 +53,7 @@ function serving() {
     const preferences = () => ({
       messageListEmphasis: "thread",
       selfHostBannerDismissed: true,
+      approvalCardExplained: false,
       narration: null,
       skin: "openbot",
       proactive,

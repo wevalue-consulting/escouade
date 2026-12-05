@@ -63,6 +63,7 @@ export function DecisionCard({
   onSubmit,
   submitting = false,
   error,
+  describedBy,
 }: {
   title: string;
   /** One line under the title: why this is being asked. */
@@ -78,6 +79,11 @@ export function DecisionCard({
   /** An answer is on its way: everything holds still. */
   submitting?: boolean;
   error?: string | null;
+  /**
+   * Escouade (#84, spec 03 §4) : l'id de ce qui explique les choix (la bulle de la première carte),
+   * lu par un lecteur d'écran avec le groupe des choix.
+   */
+  describedBy?: string;
 }) {
   const id = useId();
   const reduceMotion = useReducedMotion();
@@ -187,6 +193,7 @@ export function DecisionCard({
              */}
             {/* A fieldset is as wide as its longest word unless told otherwise, which clipped a long link. */}
             <fieldset
+              aria-describedby={describedBy}
               aria-label={title}
               className="min-w-0 border-border border-t"
             >
