@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+#
+# Proxy TLS en conteneur devant Grist (docs/grist.md, Proxy en conteneur) : ajouté à compose.yaml
+# quand le proxy (Caddy, nginx) tourne dans un conteneur et non sur l'hôte. Exemple de Caddyfile :
+# Caddyfile.exemple. Toutes les commandes de la composition le lisent, sauvegarder.sh, restaurer.sh
+# et la ligne cron comprises, par l'environnement du shell, jamais par .env :
+#
+#   export COMPOSE_FILE=compose.yaml:proxy.yaml
+#   export GRIST_EMPREINTE="$(cat sauvegarde/grist.py sauvegarde/s3.sh | sha256sum | cut -c1-16)"
+#   docker compose up -d --wait --wait-timeout 300
+#
+# Ce fichier n'ajoute que trois choses. Rien ici ne change le runtime, le bac à sable, la connexion
+# par OIDC ni ce que la spec 05 coupe, écrits en dur dans compose.yaml (tests/grist-compose.test.ts).
+# - Un réseau, `proxy` (grist_proxy pour Docker) : Grist et le conteneur du proxy, seuls. Le proxy
+#   le rejoint comme réseau externe. Le réseau `grist` reste celui de Grist et du serveur
+#   d'Escouade : ni le proxy ni Postgres n'y entrent.
+# - Plus de port publié sur l'hôte : seul le proxy joint Grist, sur ce réseau. Le dépannage par la
+#   clé de démarrage passe alors par `docker compose exec grist curl … http://127.0.0.1:8484`.
+# - Une étiquette, l'empreinte des scripts de sauvegarde montés dans le conteneur : un montage se
+#   résout à la création du conteneur, et un dossier remplacé (déploiement par lien symbolique,
+#   copie qui recrée le dossier) n'y serait pas vu. Une empreinte nouvelle fait recréer Grist.
+services:
+  grist:
+    networks: [grist, proxy]
+    ports: !reset []
+    labels:
+      escouade.grist-empreinte: ${GRIST_EMPREINTE:-}
+
+networks:
+  # Grist et le proxy, rien d'autre.
+  proxy: {}

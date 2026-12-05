@@ -68,7 +68,13 @@ fi
 # Escouade : DO_NOT_TRACK=1 est écrit après "$@", si bien qu'aucune variable transmise ne le
 # rouvre. `env -i` ne laisse rien passer d'autre, et sovereign-defaults.ts ne le pose que dans le
 # processus de l'API.
+#
+# Escouade : COMPUTER_BIND=127.0.0.1, écrit après "$@" lui aussi (#153). Sans lui, le navigateur
+# écoute 4100 sur toutes les interfaces du conteneur, et tout conteneur d'un réseau que rejoint
+# l'image le joint : sur le réseau de Grist (grist_grist), une formule sortie du bac à sable de
+# Grist. Son seul appelant est l'API, ici, à AGENT_COMPUTER_URL=http://127.0.0.1:4100. Le chart,
+# qui lance le navigateur seul sans s6, n'est pas concerné.
 exec s6-setuidgid pwuser env -i "$@" \
   HOME=/home/pwuser PORT=4100 WORKSPACE_DIR=/workspace PROFILES_DIR="${PROFILES_DIR:-/profiles}" \
-  DO_NOT_TRACK=1 \
+  DO_NOT_TRACK=1 COMPUTER_BIND=127.0.0.1 \
   /usr/local/bin/bun src/index.ts
