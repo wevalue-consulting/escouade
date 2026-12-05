@@ -226,24 +226,27 @@ mot de passe ou des paramètres de sécurité, écrire dans un outil comme Grist
 |---|---|
 | **Autoriser une fois** | Il le fait cette fois. La prochaine fois, il redemande. |
 | **Pour cette conversation** | Il refait la même action, au même endroit, sans redemander, dans cette conversation seulement. |
-| **Toujours ici** | Il refait la même action partout, sans redemander. La règle est enregistrée dans vos paramètres, où vous pouvez la retirer. |
+| **Toujours ici** | Il refait la même action partout, sans redemander. La règle est enregistrée pour ce collègue IA : vous pouvez la retirer sur sa page, dans **Règles de validation**. |
 | **Refuser** | Il ne le fait pas, et sait que vous avez dit non. |
 
 Votre administrateur peut retirer certains choix : pour les envois, par exemple, il peut imposer
-« Autoriser une fois » à chaque fois. Une règle de l'équipe qui demande avant une action fait de même :
-elle l'emporte sur vos propres autorisations, donc la carte n'offre que **Autoriser une fois** et
-**Refuser**. C'est aussi le cas d'une règle de l'équipe qui ne laisse agir le collègue IA que si vous
-le lui avez demandé, quand Escouade ne trouve pas cette action dans votre demande. Pour une action
-sensible (envoyer à d'autres personnes, supprimer, partager, publier, payer, changer des paramètres de
-sécurité et d'accès), cette règle ne retire aucun choix. Vos propres règles comptent de même, tant
-qu'elles existent. Une règle qui demande avant une action ne laisse que ces deux choix, action
-sensible comprise. Une règle qui n'agit que si vous l'avez demandé les laisse seuls quand votre
-demande ne parle pas de l'action, sauf pour une action sensible. Pour autoriser durablement, changez
-ou retirez la règle dans **Paramètres → Validations** : la carte suivante retrouvera ses quatre
-choix. Si votre administration a désactivé les règles personnelles, vos cartes n'offrent que ces deux
-choix ; c'est aussi toujours le cas de celle qui demande avant de partager avec d'autres une
-information de vos conversations privées (voir plus bas). Depuis Slack ou Teams, une carte que l'une de ces règles limite à ces deux
-choix ne s'autorise que si elle montre toute l'action ; sinon, décidez dans Escouade.
+« Autoriser une fois » à chaque fois. Une règle de l'équipe qui demande avant une action fait de
+même : elle l'emporte sur vos propres autorisations, donc la carte n'offre que **Autoriser une
+fois** et **Refuser**. C'est aussi le cas d'une règle de l'équipe qui ne laisse agir le collègue IA
+que si vous le lui avez demandé, quand Escouade ne trouve pas cette action dans votre demande. Pour
+une action sensible (envoyer à d'autres personnes, supprimer, partager, publier, payer, modifier un
+mot de passe ou un autre identifiant, changer des paramètres de sécurité et d'accès), cette règle ne
+retire aucun choix. Vos propres règles comptent de même, tant qu'elles existent. Une règle qui
+demande avant une action ne laisse que ces deux choix, action sensible comprise. Une règle qui
+n'agit que si vous l'avez demandé les laisse seuls quand votre demande ne parle pas de l'action,
+sauf pour une action sensible. Pour autoriser durablement, changez ou retirez la règle. Une règle
+qui vaut pour tous vos collègues IA est dans **Paramètres → Validations** ; une règle qui ne vise
+qu'un collègue IA, comme celle d'un **Toujours ici**, est sur la page de ce collègue IA, dans
+**Règles de validation**. La carte suivante retrouvera ses quatre choix. Si votre administration a
+désactivé les règles personnelles, vos cartes n'offrent que ces deux choix ; c'est aussi toujours le
+cas de celle qui demande avant de partager avec d'autres une information de vos conversations
+privées (voir plus bas). Depuis Slack ou Teams, une carte limitée à ces deux choix, par une règle ou
+par ce réglage, ne s'autorise que si elle montre toute l'action ; sinon, décidez dans Escouade.
 Chaque action reste inscrite au registre, quelle que soit votre réponse.
 
 Avant de partager avec d'autres personnes une information tirée de votre conversation privée ou de sa
@@ -255,16 +258,17 @@ avez désactivé les validations. La carte montre ce qui serait partagé, à qui
 Un envoi par une application connectée qu'Escouade reconnaît comme un envoi (un message posté par
 l'application Slack, un courriel) ne passe pas par cette carte : il suit la carte **Envoyer à
 d'autres personnes**, qui offre ses quatre choix, sauf si votre administrateur l'a réglée sur
-**Demander à chaque fois**. Un **Toujours ici** sur cette carte vaut pour tous les envois de cet
+**Demander à chaque fois** ou a désactivé les règles personnelles. Un **Toujours ici** sur cette carte vaut pour tous les envois de cet
 outil, extraits de mémoire compris.
 
-Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour ce
-partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer sans
-demander, si aucune règle plus stricte ne vise ce partage. Une règle de votre équipe ou une autre de
-vos règles qui demande, qui vous laisse la main ou qui n'agit que si c'est déjà autorisé l'emporte,
-même écrite pour tous les partages (`*`). Pour être de nouveau consulté, retirez-la dans
-**Paramètres → Validations**, ou passez-la à **Demander avant d'agir**. Si votre administrateur a
-désactivé les règles personnelles, aucune n'est lue, et chaque partage vous est demandé.
+Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour
+ce partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer
+sans demander, si aucune règle plus stricte ne vise ce partage. Une règle de votre équipe ou une
+autre de vos règles qui demande, qui vous laisse la main ou qui n'agit que si c'est déjà autorisé
+l'emporte, même écrite pour tous les partages (`*`). Pour être de nouveau consulté, retirez-la sur
+la page de ce collègue IA, dans **Règles de validation**, ou passez-la à **Demander avant d'agir**.
+Si votre administrateur a désactivé les règles personnelles, aucune n'est lue, et chaque partage
+vous est demandé.
 
 La carte du partage montre toujours le texte en entier, tel qu'il partirait. Un partage qu'elle ne
 pourrait pas montrer en entier est refusé d'avance, sans carte : un texte de plus de 2 000

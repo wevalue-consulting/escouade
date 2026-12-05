@@ -7,6 +7,8 @@ import { t } from "@/lib/i18n";
  * - Deleting, sending, sharing, posting and paying in an app or on a website ask with the switch
  *   off. Open by default: the person can allow each once, for a conversation, or always, unless the
  *   admin set that kind to ask every time.
+ * - With personal rules turned off by the admin, no standing answer counts, so every card that asks
+ *   offers only Allow once and Deny (Escouade, #169, #213). alwaysAsks() then says two answers.
  * - A password or other sign-in detail changed on a website is a hand-off: only the person has it.
  * - The switch asks before every change that isn't a read, a Bot's own workspace included, unless a
  *   rule allows it.
@@ -14,14 +16,35 @@ import { t } from "@/lib/i18n";
  *   asks, so deleting a file there asks only when the switch, Auto-review or a rule says so.
  */
 
-export const ALWAYS_ASKS = t(
-  "Les collègues IA vous demandent de valider avant de supprimer, d'envoyer, de partager, de publier ou de payer dans vos applications ou sur des sites web. Vous pouvez autoriser chaque action une fois, pour une conversation, ou toujours.",
-  "Bots ask for your approval before deleting, sending, sharing, posting, or paying in your apps or on websites. You can allow each one once, for a conversation, or always.",
-);
+/**
+ * What always asks, and the answers a card then offers. Called at render, so a test that switches
+ * the language reads it in that language.
+ *
+ * Escouade (#213) : `personalRulesOff` quand l'administrateur a désactivé les règles personnelles. La
+ * carte n'offre alors que « Autoriser une fois » et « Refuser » : la phrase ne propose plus « pour une
+ * conversation » ni « toujours ». L'écart d'une catégorie que l'administrateur a fermée n'est pas
+ * traité ici.
+ */
+export function alwaysAsks(personalRulesOff: boolean): string {
+  const asks = t(
+    "Les collègues IA vous demandent de valider avant de supprimer, d'envoyer, de partager, de publier ou de payer dans vos applications ou sur des sites web.",
+    "Bots ask for your approval before deleting, sending, sharing, posting, or paying in your apps or on websites.",
+  );
+  const answers = personalRulesOff
+    ? t(
+        "Vous pouvez autoriser chaque action une fois, ou la refuser.",
+        "You can allow each one once, or deny it.",
+      )
+    : t(
+        "Vous pouvez autoriser chaque action une fois, pour une conversation, ou toujours.",
+        "You can allow each one once, for a conversation, or always.",
+      );
+  return `${asks} ${answers}`;
+}
 
 /**
  * What asks with the switch off, said once on onboarding's Welcome, where the switch is offered: the
- * same rule as ALWAYS_ASKS in fewer words. Not "always": the person can allow each kind once, for a
+ * same rule as alwaysAsks() in fewer words. Not "always": the person can allow each kind once, for a
  * conversation, or always. "In your apps or on websites" stays, because a Bot deleting a file in its
  * own workspace does not ask.
  */

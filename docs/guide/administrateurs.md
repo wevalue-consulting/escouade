@@ -486,8 +486,9 @@ au registre.
 
 ## Décider ce qui demande une validation
 
-**Disponible.** Dans **Admin → Approvals → Actions that ask first** (actions qui demandent d'abord),
-chaque type d'action sensible (supprimer, envoyer, partager, publier, payer, identifiants) peut être :
+**Disponible.** Dans **Administration → Validations → Actions soumises à validation**, chaque type
+d'action sensible (envoyer, supprimer, partager, publier, payer, paramètres de sécurité et d'accès,
+mots de passe et identifiants) peut être :
 
 - **Les membres choisissent** : chaque agent choisit (par défaut) ;
 - **Demander à chaque fois** : validation à chaque fois, sans autorisation durable ;
@@ -540,10 +541,10 @@ catégorie que vous avez fermée.
 Désactiver **Permettre aux membres de définir des règles personnelles** ferme aussi les cartes des
 agents : leurs autorisations durables ne comptent plus, donc ces cartes n'offrent que **Autoriser une
 fois** et **Refuser**. Depuis une messagerie, une carte fermée ne s'autorise que si elle montre toute
-l'action : une action plus longue se décide alors dans Escouade. Deux exceptions. La carte qui
-demande avant de partager avec d'autres une information des conversations privées d'un agent garde
-pour l'instant **Toujours ici**, qui y prend effet. La carte d'une tâche, quand l'action aurait passé
-sans elle, s'autorise aussi depuis une messagerie.
+l'action : une action plus longue se décide alors dans Escouade. Une exception : la carte d'une
+tâche, quand l'action aurait passé sans elle, s'autorise aussi depuis une messagerie. La carte qui
+demande avant de partager avec d'autres une information des conversations privées d'un agent est
+fermée de toute façon, réglage ou non.
 
 ## Écrire des règles d'action
 

@@ -37,9 +37,9 @@ import { t } from "@/lib/i18n";
 import { PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 import {
-  ALWAYS_ASKS,
   ASK_FIRST_DESCRIPTION,
   ASK_FIRST_TITLE,
+  alwaysAsks,
   HANDED_TO_YOU,
 } from "./ask-first-copy";
 import { HOST_LABELS, LabelSelect, RuleForm, RuleRow } from "./rules";
@@ -113,10 +113,11 @@ export function ApprovalSettings() {
            * What asks whatever these settings say (server/src/approvals/policy.ts), in the same words
            * as onboarding's Welcome (ask-first-copy.ts). A Bot's own workspace is left out of what
            * always asks on purpose: deleting a file there is an ordinary change, as the last sentence
-           * says.
+           * says. With personal rules turned off, the cards offer only Allow once and Deny, and the
+           * first sentence says so (Escouade, #213).
            */
           <>
-            {ALWAYS_ASKS}{" "}
+            {alwaysAsks(rulesOff)}{" "}
             {t(
               "Ils demandent aussi avant chaque modification ou commande dans un dossier de votre propre ordinateur.",
               "They also ask before every edit or command in a folder on your own computer.",

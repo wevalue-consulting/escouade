@@ -7,13 +7,13 @@ décidé dans cet ordre, dans `server/src/approvals/policy.ts` ; la première r�
    un mot de passe ou des paramètres de compte : ces actions demandent toujours, quel que soit le réglage
    personnel. Par défaut, l'agent peut les autoriser une fois, pour la conversation ou toujours. Un
    administrateur peut fermer une catégorie pour tous (voir [Ce qu'un administrateur peut fermer](#ce-quun-administrateur-peut-fermer)).
-2. **Règles.** Celles de l'agent, celles de l'administration et ce qui a été autorisé pour la
-   conversation. La plus stricte l'emporte : une règle d'organisation qui demande prime sur toute
+2. **Règles.** Celles de l'agent, celles de l'équipe et ce qui a été autorisé pour la
+   conversation. La plus stricte l'emporte : une règle d'équipe qui demande prime sur toute
    autorisation personnelle.
-3. **Revue automatique**, si l'agent ou l'administrateur l'active.
-4. **Vigilance renforcée**, réglage personnel dans *Settings → Approvals*. Pour qui ne l'a pas encore
-   réglée, le déploiement fixe sa valeur (`OPENBOT_ASK_BEFORE_CHANGES_DEFAULT`) ; sans la variable,
-   elle est désactivée.
+3. **Relecture automatique**, si l'agent ou l'administrateur l'active.
+4. **Vigilance renforcée**, réglage personnel dans **Paramètres → Validations**. Pour qui ne l'a pas
+   encore réglée, le déploiement fixe sa valeur (`OPENBOT_ASK_BEFORE_CHANGES_DEFAULT`) ; sans la
+   variable, elle est désactivée.
 
 Une tâche lancée depuis une proposition du collègue IA demande avant chaque modification, quoi qu'il en
 soit.
@@ -52,53 +52,53 @@ seule. Aucune règle personnelle n'est lue quand l'administrateur les a désacti
 que ce qu'on lui soumet : une conversation de groupe, un passage de relais, un envoi par application
 que la politique ne reconnaît pas comme un envoi. Un envoi reconnu (envoyer, partager, publier) passe
 par la porte des validations et sa carte d'envoi ordinaire (« ONE ASK FOR ONE SEND »,
-`plugins/plugin-store/calls.ts`), où « Toujours ici » reste offert sauf catégorie fermée.
+`plugins/plugin-store/calls.ts`), où « Toujours ici » reste offert, sauf carte fermée (catégorie
+fermée, règle plus stricte ou règles personnelles désactivées, voir
+[Répondre à une carte](#répondre-à-une-carte)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/validation-sombre.svg">
-  <img src="assets/validation-clair.svg" alt="La carte de validation et l'ordre de décision : catégories d'actions, règles, revue automatique, vigilance renforcée." width="100%">
+  <img src="assets/validation-clair.svg" alt="La carte de validation et l'ordre de décision : catégories d'actions, règles, relecture automatique, vigilance renforcée." width="100%">
 </picture>
 
 ## Répondre à une carte
 
-L'interface est encore en anglais (traduction prévue au lot 5) : les libellés sont donnés en français,
-avec l'original entre parenthèses.
-
 | Réponse | Effet |
 |---|---|
-| **Autoriser une fois** (*Allow once*) | Le collègue IA le fait cette fois-ci. La suivante redemande. |
-| **Autoriser pour cette conversation** (*Allow for this conversation*) | Le collègue IA le fait, et refait la même action dans cette conversation sans demander : même collègue IA, même outil, même lieu, même compte. Cela ne s'étend ni à une autre conversation, ni à un autre collègue IA, ni à un autre outil. L'autorisation prend fin quand l'agent la retire (la ligne au-dessus de la zone de saisie l'indique, avec **Désactiver**) ou supprime la conversation. |
-| **Toujours autoriser ici** (*Always allow here*) | Le collègue IA le fait, et refera la même action partout. L'autorisation est enregistrée comme règle personnelle dans *Settings → Approvals*, où elle peut être retirée. |
-| **Refuser** (*Deny*) | Le collègue IA ne le fait pas, et apprend que l'agent a refusé. |
+| **Autoriser une fois** | Le collègue IA le fait cette fois-ci. La suivante redemande. |
+| **Pour cette conversation** | Le collègue IA le fait, et refait la même action dans cette conversation sans demander : même collègue IA, même outil, même lieu, même compte. Cela ne s'étend ni à une autre conversation, ni à un autre collègue IA, ni à un autre outil. L'autorisation prend fin quand l'agent la retire (la ligne au-dessus de la zone de saisie l'indique, avec **Désactiver**) ou supprime la conversation. |
+| **Toujours ici** | Le collègue IA le fait, et refera la même action partout. L'autorisation est enregistrée comme règle personnelle pour ce collègue IA : elle se retire sur la page de ce collègue IA, dans **Règles de validation**. |
+| **Refuser** | Le collègue IA ne le fait pas, et apprend que l'agent a refusé. |
 
 Toute action exécutée sous l'une de ces réponses reste inscrite au registre d'audit. La ligne d'une
-autorisation de conversation porte la mention **Autorisé pour cette conversation**.
+autorisation de conversation porte la mention **AUTORISÉ pour cette conversation**.
 
 **Une carte n'offre un choix durable que s'il prendra effet** (pilotage, 5 décembre 2026, #169).
 « Pour cette conversation » et « Toujours ici » enregistrent une autorisation de l'agent. Quand une
 règle plus stricte la battrait, la carte est **fermée** : « Autoriser une fois » et « Refuser »
 uniquement, et le serveur refuse les deux autres réponses. Cas d'une carte fermée :
-- une règle d'organisation ou une règle de l'agent qui vise l'action et qui demande ;
-- une règle d'organisation ou une règle de l'agent **Agir si c'est déjà autorisé** (*Take action if
-  pre-approved*), quand l'agent n'a pas demandé l'action. Elle n'atteint ni la carte d'une catégorie,
-  ni, pour une règle de l'agent sans compte, l'action d'un compte nommé : ces cartes restent
-  ordinaires ;
-- **Permettre aux membres de définir des règles personnelles** (*Let members set personal rules*)
-  désactivé : les autorisations de l'agent ne comptent plus, et toute carte que `decideAction` fait
-  demander est fermée. La carte d'un partage d'information privée (`private-share.ts`), ouverte sans
-  `decideAction`, est fermée de toute façon (#174), réglage ou non. Celle d'une tâche, quand
-  `decideAction` aurait autorisé l'action, n'offre déjà que deux choix, sans être fermée.
+- une règle d'équipe ou une règle de l'agent qui vise l'action et qui demande ;
+- une règle d'équipe ou une règle de l'agent **Agir si c'est déjà autorisé**, quand l'agent n'a pas
+  demandé l'action. Elle n'atteint ni la carte d'une catégorie, ni, pour une règle de l'agent sans
+  compte, l'action d'un compte nommé : ces cartes restent ordinaires ;
+- **Permettre aux membres de définir des règles personnelles** désactivé : les autorisations de
+  l'agent ne comptent plus, et toute carte que `decideAction` fait demander est fermée. La carte
+  d'un partage d'information privée (`private-share.ts`), ouverte sans `decideAction`, est fermée de
+  toute façon (#174), réglage ou non. Celle d'une tâche, quand `decideAction` aurait autorisé
+  l'action, n'offre déjà que deux choix, sans être fermée.
 
-Pour retrouver ces choix, l'agent change ou retire sa propre règle dans *Paramètres → Validations* :
-la carte suivante redevient ordinaire, une carte déjà ouverte garde ses deux choix. À l'inverse, une
-carte ouverte avant la règle ou le réglage garde ses quatre choix. Depuis Slack ou Teams, une carte
-fermée ne s'autorise que si elle montre toute l'action : une action plus longue que la carte (un long
-courriel, par exemple) se décide alors dans Escouade.
+Pour retrouver ces choix, l'agent change ou retire sa propre règle. Une règle qui vise tous ses
+collègues IA est dans **Paramètres → Validations**. Une règle qui ne vise qu'un collègue IA, comme
+celle qu'enregistre « Toujours ici », est sur la page de ce collègue IA, dans **Règles de
+validation**. La carte suivante redevient ordinaire, une carte déjà ouverte garde ses deux choix. À
+l'inverse, une carte ouverte avant la règle ou le réglage garde ses quatre choix. Depuis Slack ou
+Teams, une carte fermée ne s'autorise que si elle montre toute l'action : une action plus longue que
+la carte (un long courriel, par exemple) se décide alors dans Escouade.
 
 Une autorisation n'ouvre une catégorie que si elle a été donnée sur la carte de cette catégorie.
-« Toujours autoriser ici » sur un clic ordinaire ne permet pas d'appuyer sur le bouton Envoyer ou
-Commander de ce site ; une règle saisie dans les réglages, ou une règle d'organisation, n'ouvre pas non
-plus une catégorie. Une règle qui demande ou qui confie l'action à l'agent s'applique toujours.
+« Toujours ici » sur un clic ordinaire ne permet pas d'appuyer sur le bouton Envoyer ou Commander de
+ce site ; une règle saisie dans les paramètres, ou une règle d'équipe, n'ouvre pas non plus une
+catégorie. Une règle qui demande ou qui confie l'action à l'agent s'applique toujours.
 
 ## Ce qui demande
 
@@ -122,25 +122,25 @@ brouillon » reste une modification ordinaire.
 
 ## Ce qu'un administrateur peut fermer
 
-**Admin → Approvals → Actions that ask first** règle chaque catégorie pour tous :
+**Administration → Validations → Actions soumises à validation** règle chaque catégorie pour tous :
 
 | Réglage | Ce que voient les agents |
 |---|---|
-| **Au choix de l'agent** (*Members choose*, par défaut) | Autoriser une fois, pour la conversation, toujours ici, Refuser. |
-| **Demander à chaque fois** (*Ask every time*) | Autoriser une fois et Refuser uniquement. Les autorisations antérieures pour cette catégorie cessent de s'appliquer. |
-| **L'agent le fait lui-même** (*Members do it themselves*) | La carte indique que l'action revient à l'agent, avec **Je l'ai fait moi-même** et **Ne pas le faire**. Le collègue IA ne le fait jamais. |
+| **Les membres choisissent** (par défaut) | Autoriser une fois, Pour cette conversation, Toujours ici, Refuser. Règles personnelles désactivées, Autoriser une fois et Refuser uniquement (voir [Répondre à une carte](#répondre-à-une-carte)). |
+| **Demander à chaque fois** | Autoriser une fois et Refuser uniquement. Les autorisations antérieures pour cette catégorie cessent de s'appliquer. |
+| **Les membres le font eux-mêmes** | La carte indique que l'action revient à l'agent, avec **Je l'ai fait moi-même** et **Ne pas le faire**. Le collègue IA ne le fait jamais. |
 
-Une règle d'organisation qui demande ou confie l'action à l'agent l'emporte aussi sur toute autorisation
-personnelle. Une règle d'organisation qui demande ouvre donc une carte fermée : Autoriser une fois et
-Refuser uniquement, y compris quand c'est la revue automatique qui demande. Une règle d'organisation
-**Agir si c'est déjà autorisé** (*Take action if pre-approved*) fait de même quand l'agent n'a pas
-demandé l'action dans la conversation : elle aussi l'emporte sur toute autorisation de l'agent. Elle
-n'ouvre aucune catégorie d'actions : sur leur carte, elle ne décide de rien et ne ferme rien, et
-l'autorisation de l'agent y prend effet, sauf dans une catégorie fermée. Désactiver **Let members set
-personal rules** désactive aussi les autorisations de conversation. Chaque changement est consigné.
+Une règle d'équipe qui demande ou confie l'action à l'agent l'emporte aussi sur toute autorisation
+personnelle. Une règle d'équipe qui demande ouvre donc une carte fermée : Autoriser une fois et
+Refuser uniquement, y compris quand c'est la relecture automatique qui demande. Une règle d'équipe
+**Agir si c'est déjà autorisé** fait de même quand l'agent n'a pas demandé l'action dans la
+conversation : elle aussi l'emporte sur toute autorisation de l'agent. Elle n'ouvre aucune catégorie
+d'actions : sur leur carte, elle ne décide de rien et ne ferme rien, et l'autorisation de l'agent y
+prend effet, sauf dans une catégorie fermée. Désactiver **Permettre aux membres de définir des règles
+personnelles** désactive aussi les autorisations de conversation. Chaque changement est consigné.
 
 Configuration recommandée pour une administration : **Demander à chaque fois** pour l'envoi, le partage
-et la publication ; **L'agent le fait lui-même** pour le paiement et les paramètres de compte.
+et la publication ; **Les membres le font eux-mêmes** pour le paiement et les paramètres de compte.
 
 L'agent n'est sollicité qu'une fois : un collègue IA exécuté par Escouade sait qu'Escouade demande
 avant ces actions, et n'affiche donc pas sa propre carte (`askingGuidance()` dans `shared/bot-prompt.ts`).
@@ -245,8 +245,8 @@ Toutes les adresses de l'action sont jugées, et la carte nomme chaque site pas 
 de cinq, elle compte les autres), puisque l'autoriser les ouvre tous. Une carte qui passe avant cette
 règle (une invitation d'agenda, la création d'un document Docs, une catégorie que l'administrateur a
 fermée en « demander ») nomme aussi, après un contenu tiers, les sites que l'autorisation ouvrira.
-Ni « Toujours autoriser », ni une autorisation pour la conversation, ni une règle personnelle ou
-d'équipe qui autorise, ni la revue automatique ne la laissent passer. Une règle, personnelle ou
+Ni « Toujours ici », ni une autorisation pour la conversation, ni une règle personnelle ou d'équipe
+qui autorise, ni la relecture automatique ne la laissent passer. Une règle, personnelle ou
 d'équipe, qui laisse l'action à l'agent s'applique toujours : elle est plus stricte. La carte garde
 la catégorie de l'action (un envoi qui porte un lien reste un envoi). La décision et sa raison sont
 inscrites au registre (`source: "safety"`). Dans une tâche, la carte affiche le texte des tâches ; le
@@ -295,7 +295,7 @@ après un contenu tiers, une action qui porte une adresse web ou une commande qu
 
 Le poste du collègue IA est son espace de travail : y écrire, lire et supprimer des fichiers, et y lancer
 des commandes, ne sont pas des actions sur un compte et ne demandent pas, sauf vigilance renforcée,
-revue automatique, règle, ou commande qui joint le réseau après un contenu tiers.
+relecture automatique, règle, ou commande qui joint le réseau après un contenu tiers.
 
 ## Ce qui n'est pas reconnu
 
@@ -305,7 +305,7 @@ revue automatique, règle, ou commande qui joint le réseau après un contenu ti
 - **Un bouton au libellé différent**, comme Confirmer ou Terminé seul.
 - **Un outil d'application qui ne contient aucun des termes ci-dessus et que son application ne marque
   pas comme destructif**, comme un outil qui met des messages à la corbeille en changeant leurs
-  étiquettes. Activer la revue automatique ou la vigilance renforcée, ou ajouter une règle, pour le
+  étiquettes. Activer la relecture automatique ou la vigilance renforcée, ou ajouter une règle, pour le
   couvrir.
 - **Une lecture web qui fait sortir des données sans aller vers un site nouveau ni porter une longue
   chaîne de requête** : voir ce que la carte des lectures après un contenu tiers
