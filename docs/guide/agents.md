@@ -4,7 +4,8 @@
 
 **Disponible.** Ouvrez l'adresse d'Escouade donnée par votre DSI et cliquez sur **ProConnect**. Vous
 vous connectez avec votre identité professionnelle habituelle, sans nouveau compte ni nouveau mot de
-passe.
+passe. La page de connexion porte le logo d'Escouade au-dessus de **Se connecter à** et du nom du
+produit.
 
 À la première connexion, l'écran **Bienvenue dans Escouade** vous accueille. Il dit ce qu'est un
 collègue IA : il travaille pour vous, lit, cherche et rédige dans les applications auxquelles il a
@@ -14,10 +15,16 @@ Dès que vous le basculez, ici ou dans **Paramètres → Validations**, votre ch
 qui compte. Changer un autre réglage des validations le fige aussi : la valeur du moment devient
 votre choix, et un changement ultérieur de votre administration ne la touche plus.
 
+Les images de l'accueil montrent des têtes de collègues IA. Celle de l'Assistant général reçoit une
+demande, y travaille, puis a fini. L'équipe montre trois collègues IA partagés dans votre
+administration, chacun avec sa tête, le chef d'équipe en premier avec son béret ; des exemples
+complètent quand il y en a moins de trois.
+
 Si votre nom n'est pas déjà connu (ProConnect le fournit d'ordinaire), un écran vous le demande ;
-**Continuer** l'enregistre. Le dernier écran, **Vos collègues IA**, présente les collègues de votre
-administration, avec leur rôle, le chef d'équipe en premier. Son bouton (**Écrire à Chef d'équipe**,
-par exemple) ouvre une conversation avec lui. Trois clics suffisent, deux quand votre nom est connu.
+**Continuer** l'enregistre, et la tête de l'Assistant général sourit. Le dernier écran, **Vos
+collègues IA**, présente les collègues de votre administration, avec leur rôle, le chef d'équipe en
+premier. Son bouton (**Écrire à Chef d'équipe**, par exemple) ouvre une conversation avec lui. Trois
+clics suffisent, deux quand votre nom est connu.
 
 Chaque écran a **Passer** : il va à l'écran suivant sans rien faire de ce qu'il propose. Passer
 Bienvenue ne règle pas la Vigilance renforcée ; passer le nom ne l'enregistre pas ; passer Vos
@@ -125,7 +132,9 @@ Word, PowerPoint et Excel : **à venir**. D'ici là, enregistrez le document en 
 ## Créer un collègue IA
 
 **Disponible.** **Collègues IA**, puis le bouton de création : choisissez sa tête parmi 24, donnez-lui
-un nom et décrivez ce qu'il fait.
+un nom et décrivez ce qu'il fait. Une fois créé, sa tête vient au centre, sourit et porte la coche
+verte « a fini », puis sa page s'ouvre. Dans une nouvelle conversation, l'entrée **Nouveau collègue
+IA**, en haut de la liste des destinataires, porte le logo d'Escouade et ouvre la même création.
 
 Le bouton **Connecter un agent externe**, qui relie le collègue IA à un agent hébergé ailleurs, n'est
 proposé qu'aux administrateurs : ses conversations partiraient hors d'Escouade. Un collègue IA externe

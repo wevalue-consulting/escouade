@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { DemoOrb } from "@/components/onboarding/demo-orb";
+import { DemoFace } from "@/components/onboarding/demo-face";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -7,6 +7,8 @@ import { DemoStage } from "../demo-stage";
 
 /** What a card needs. Examples carry these and nothing more. */
 type TeamCard = Pick<AgentProfile, "id" | "name" | "avatarSeed"> & {
+  /** Escouade (#184) : chef d'équipe, ce qui pose la pastille du béret sur sa tête. */
+  isTeamLead?: boolean;
   /** What it does, in a few words. */
   role: string;
   /** Invented, to show what a team looks like: dimmed and labelled, never read as a Bot here. */
@@ -15,8 +17,8 @@ type TeamCard = Pick<AgentProfile, "id" | "name" | "avatarSeed"> & {
 
 /**
  * Stand-ins for a deployment with fewer than three public Bots to show. Invented names on purpose:
- * they illustrate a team without claiming any of these exist here. Their seeds are picked to draw
- * three different colours: berry, ocean and coral.
+ * they illustrate a team without claiming any of these exist here. Their seeds draw three different
+ * faces. None is a team lead: the béret marks a real one.
  */
 const EXAMPLES: TeamCard[] = [
   {
@@ -39,16 +41,26 @@ const EXAMPLES: TeamCard[] = [
   },
 ];
 
-/** The Bots a team card shows: real public Bots first, examples topping up a sparse deployment. */
+/**
+ * The Bots a team card shows: real public Bots first, examples topping up a sparse deployment.
+ *
+ * Escouade (#184) : le chef d'équipe passe en tête, comme à l'étape « Vos collègues IA », pour que
+ * sa pastille du béret se voie même quand plus de trois collègues IA sont partagés.
+ */
 export function teamCards(agents: AgentProfile[] | undefined): TeamCard[] {
   const shared =
     agents?.filter((agent) => !agent.mine && agent.visibility === "public") ??
     [];
+  // Un tri stable : les autres gardent l'ordre de la liste.
+  const leadFirst = [...shared].sort(
+    (a, b) => Number(b.isTeamLead === true) - Number(a.isTeamLead === true),
+  );
   return [
-    ...shared.slice(0, 3).map((agent) => ({
+    ...leadFirst.slice(0, 3).map((agent) => ({
       id: agent.id,
       name: agent.name,
       avatarSeed: agent.avatarSeed,
+      isTeamLead: agent.isTeamLead === true,
       role: agent.title,
     })),
     // Slicing past the end is [], so three or more real Bots take no examples at all.
@@ -60,8 +72,12 @@ export function teamCards(agents: AgentProfile[] | undefined): TeamCard[] {
 }
 
 /**
- * Your team of Bots: three Bots, each its own orb in its own colour, and a place for one of yours.
- * One at a time, a Bot picks something up and works on it, so the cards read as a team.
+ * Your team of Bots: three Bots, each with its own face, and a place for one of yours. One at a
+ * time, a Bot picks something up and works on it, so the cards read as a team.
+ *
+ * Escouade (#184, spec 10 §2) : la tête de chaque collègue IA (sa graine, `avatarSeed`), à la place
+ * de l'orbe d'OpenBot, au travail à son tour, au repos sinon et quand l'image ne joue pas. Le chef
+ * d'équipe porte la pastille du béret, comme à l'étape « Vos collègues IA ».
  */
 export function TeamDemo() {
   const { data: agents } = useQuery(agentListQueryOptions());
@@ -99,14 +115,13 @@ export function TeamDemo() {
                 data-working={working ? "" : undefined}
                 key={card.id}
               >
-                <span className="inline-flex shrink-0 overflow-hidden rounded-full">
-                  <DemoOrb
-                    seed={card.avatarSeed}
-                    size={44}
-                    state={working ? "thinking" : "idle"}
-                    still={!playing}
-                  />
-                </span>
+                <DemoFace
+                  name={card.name}
+                  seed={card.avatarSeed}
+                  size={44}
+                  state={working && playing ? "working" : "idle"}
+                  teamLead={card.isTeamLead}
+                />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm truncate font-medium">{card.name}</p>
                   <p className="text-xs truncate text-muted-foreground">
@@ -128,7 +143,7 @@ export function TeamDemo() {
             );
           })}
           <div className="flex min-w-0 items-center gap-3 rounded-xl border border-dashed border-foreground/25 p-3">
-            <span className="size-11 shrink-0 rounded-full border border-dashed border-foreground/30" />
+            <span className="size-11 shrink-0 rounded-xl border border-dashed border-foreground/30" />
             <p className="text-sm truncate font-medium text-foreground/70">
               {t("Votre propre collègue IA", "Your own Bot")}
             </p>

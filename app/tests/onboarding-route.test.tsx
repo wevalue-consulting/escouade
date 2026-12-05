@@ -744,7 +744,7 @@ test("after a reload, Back still returns through history, not a second entry", a
 test("Continue on the name step saves the name and moves on to Your Bots", async () => {
   const view = open("/onboarding?step=name");
   await heading(view, "What should we call you?");
-  // Under the orb: on a phone the picture comes first.
+  // Under the face: on a phone the picture comes first.
   expect(
     view.container.querySelector("[data-onboarding-demo]")?.className,
   ).toContain("row-start-2");
