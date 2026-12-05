@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { Terminal as ScreenModel } from "@xterm/headless";
 import {
-  CONTINUED,
+  CONTINUED_PREFIX,
   createMarkScanner,
   MARK_OSC,
   type ShellMark,
@@ -198,6 +198,10 @@ export function findBash(): string {
  *
  * The marks' variables are read-only, so neither the Bot nor a person can switch them off by accident
  * and leave every later command waiting for an end that never comes. PS1 stays theirs.
+ *
+ * `PS2` reads the command's nonce when it is shown, through a command substitution: bash expands one
+ * in a prompt only with `promptvars` on, so the end mark's function turns it back on before every
+ * prompt.
  */
 function startupFile(turnFile: string): string {
   return `# The Bot's live shell. Written by the computer; see agent-computer/src/live-shell.ts.
@@ -209,15 +213,21 @@ stty -ixon 2>/dev/null
 __openbot_prompt() {
   local status=$?
   local turn=
+  shopt -s promptvars
   IFS= read -r turn < '${turnFile}' 2>/dev/null
   printf '\\033]${MARK_OSC};D;%s;%s\\007' "$turn" "$status"
+}
+__openbot_turn() {
+  local turn=
+  IFS= read -r turn < '${turnFile}' 2>/dev/null
+  printf '%s' "$turn"
 }
 PROMPT_COMMAND=__openbot_prompt
 PS0='${STARTED.replace("\x1b", "\\033").replace("\x07", "\\007")}'
 PS1='\\[\\033[38;5;147m\\]\\w\\[\\033[0m\\] \\$ '
-PS2='\\[${CONTINUED.replace("\x1b", "\\033").replace("\x07", "\\007")}\\]> '
+PS2='\\[${CONTINUED_PREFIX.replace("\x1b", "\\033")}$(__openbot_turn)\\007\\]> '
 readonly PROMPT_COMMAND PS0 PS2
-readonly -f __openbot_prompt
+readonly -f __openbot_prompt __openbot_turn
 `;
 }
 
@@ -384,8 +394,16 @@ export function createLiveShell(options: LiveShellOptions) {
     }
     if (mark.kind === "continued") {
       atPrompt = false;
-      // The shell wants the rest of a command the Bot sent whole: it is unfinished, so abandon it.
-      if (run && !run.incomplete) {
+      /*
+       * The shell wants the rest of a command the Bot sent whole: it is unfinished, so abandon it.
+       * Only with this command's nonce. One that a command printed (a file it reads, a page it
+       * fetches) has another nonce or none, and is output: pressing Ctrl-C for it would interrupt a
+       * command that was never unfinished, or the next one if it came after the end, and the
+       * abandon would end the shell if the command took no notice. Not "before the start mark"
+       * either: a command of several lines gets a start mark for each line that runs, so bash can
+       * ask for the rest of a later line after one.
+       */
+      if (run && mark.nonce === run.nonce && !run.incomplete) {
         run.incomplete = true;
         run.abandon();
       }
@@ -578,9 +596,14 @@ export function createLiveShell(options: LiveShellOptions) {
      *
      * The next signal readline takes while it waits makes bash finish the interrupt, so bash is sent
      * SIGWINCH until the end mark comes. Not Ctrl-C again: one that arrived after bash had already
-     * gone back to its prompt would interrupt whatever ran next. SIGWINCH, to bash alone, only makes it
-     * read the terminal's size again. Past the limit, the shell is ended, as for a command that would
-     * not stop, so whatever else keeps bash from dropping the command cannot hold the Bot either.
+     * gone back to its prompt would interrupt whatever ran next. SIGWINCH, to bash alone, makes it read
+     * the terminal's size again and readline redraw the line it is on: harmless whether bash has
+     * dropped the command yet or not, and it does not reach a command bash runs next. Past the limit,
+     * the shell is ended, as for a command that would not stop, so whatever else keeps bash from
+     * dropping the command cannot hold the Bot either.
+     *
+     * Every timer goes into `timers`, which the end of the run clears: a nudge left running after it
+     * would reach the limit and end a shell that had done nothing wrong.
      */
     const abandon = () => {
       shell.terminal.write("\x03");

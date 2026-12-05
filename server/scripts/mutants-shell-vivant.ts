@@ -2,8 +2,9 @@
 // Copyright (c) 2026 WeValue Consulting
 /**
  * Mutants de l'abandon d'une commande inachevée dans le shell vivant des Bots (#135) : le Ctrl-C que
- * bash peut laisser à moitié fait, le réveil qui le lui fait finir, et la limite au-delà de laquelle
- * le shell est arrêté plutôt que de tenir le Bot jusqu'à l'échéance de la commande.
+ * bash peut laisser à moitié fait, le réveil qui le lui fait finir, la limite au-delà de laquelle
+ * le shell est arrêté plutôt que de tenir le Bot jusqu'à l'échéance de la commande, et le nonce de la
+ * marque de l'invite `> `, qui sépare la vraie invite d'une marque qu'une commande imprime.
  *
  *   cd server && bun scripts/mutants-shell-vivant.ts
  *
@@ -48,6 +49,36 @@ const MUTANTS: Mutant[] = [
     file: LIVE_SHELL,
     from: '    const abandon = () => {\n      shell.terminal.write("\\x03");',
     to: "    const abandon = () => {",
+  },
+  {
+    name: "abandon : les réveils suivants échappent à la fin de la commande, et arrêtent le shell à la limite",
+    file: LIVE_SHELL,
+    from: "        timers.push(setTimeout(nudge, ABANDON_NUDGE_MS));\n      };",
+    to: "        setTimeout(nudge, ABANDON_NUDGE_MS);\n      };",
+  },
+  {
+    name: "marque de l'invite > : son nonce n'est plus vérifié, une commande qui l'imprime est interrompue",
+    file: LIVE_SHELL,
+    from: "if (run && mark.nonce === run.nonce && !run.incomplete) {",
+    to: "if (run && !run.incomplete) {",
+  },
+  {
+    name: "marque de l'invite > : seulement avant la marque de départ, une commande de plusieurs lignes attend l'échéance",
+    file: LIVE_SHELL,
+    from: "if (run && mark.nonce === run.nonce && !run.incomplete) {",
+    to: 'if (run && run.phase === "echo" && !run.incomplete) {',
+  },
+  {
+    name: "marque de l'invite > : PS2 ne porte plus le nonce, aucune commande inachevée n'est abandonnée",
+    file: LIVE_SHELL,
+    from: "}$(__openbot_turn)",
+    to: "}",
+  },
+  {
+    name: "marque de l'invite > : promptvars n'est plus rétabli, le Bot qui l'éteint perd l'abandon",
+    file: LIVE_SHELL,
+    from: "  shopt -s promptvars\n",
+    to: "",
   },
 ];
 
