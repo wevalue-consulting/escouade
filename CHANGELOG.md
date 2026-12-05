@@ -431,6 +431,12 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   ici, Paramètres → Validations, Relecture automatique, règle d'équipe). Les guides disent qu'une
   règle qui ne vise qu'un collègue IA, dont celle d'un « Toujours ici », se règle sur la page de ce
   collègue IA, dans Règles de validation, et nomment les mots de passe parmi les actions sensibles.
+- **Équipe : la chaîne d'une demande après « Reprendre la tâche »** (#208). L'instantané pris
+  quand la personne rend la main et que la tâche reprend par **Reprendre la tâche** s'écrit
+  maintenant dans la chaîne de la demande, comme pendant le run. Après un rechargement de la page
+  pendant la main prise, il reste hors chaîne, ce que dit le guide. Les câblages de la chaîne
+  laissés sans test par #155 en ont un : la porte sans contrôles, l'en-tête du run sur
+  `/api/approvals/computer`, et le run passé à l'attente de la main.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

@@ -7,9 +7,10 @@ const inputs = new WeakMap<Agent, RunAgentInput>();
 /**
  * Escouade (#155) : le run tel que le navigateur l'a envoyé, avant que `RUN_STARTED` ne le renomme.
  * C'est sous cet id que la porte du serveur a gardé sa chaîne ; un collègue distant peut annoncer
- * un autre id dans son `RUN_STARTED`.
+ * un autre id dans son `RUN_STARTED`. Clé : l'agent lui-même, quel que soit le type sous lequel
+ * l'appelant le tient (`runEnCours`).
  */
-const envoyes = new WeakMap<Agent, { threadId: string; runId: string }>();
+const envoyes = new WeakMap<object, { threadId: string; runId: string }>();
 /** The agents being observed, and how to stop. Once each, however often a screen asks. */
 const observing = new WeakMap<Agent, () => void>();
 /** The turns each agent has in flight, counted by `whileObserved`. */
@@ -123,7 +124,11 @@ export async function whileObserved<T>(
  * navigateur n'en donne jamais une. Rien hors d'une conversation observée.
  */
 export function runEnCours(
-  agent: HandlerContext["agent"] | undefined,
+  /*
+   * Escouade (#208) : l'agent du SDK, sous son propre type ou sous un type réduit à ce qui est lu
+   * ici (`HandoffAgent`, pour « Reprendre la tâche »).
+   */
+  agent: { threadId?: string } | undefined,
 ): { threadId: string; runId: string } | undefined {
   const envoye = agent ? envoyes.get(agent) : undefined;
   if (!agent || !envoye || envoye.threadId !== agent.threadId) return undefined;

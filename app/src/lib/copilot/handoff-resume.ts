@@ -7,12 +7,15 @@ import {
 } from "@/lib/computers/handoff";
 import { t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
+import { runEnCours } from "./approval-context";
 import { repairUnansweredToolCalls } from "./repair-history";
 
 export type HandoffAgent = {
   messages: Message[];
   isRunning: boolean;
   setMessages: (messages: Message[]) => void;
+  /** Escouade (#208) : la conversation de l'agent du SDK, que lit `runEnCours`. */
+  threadId?: string;
 };
 
 /**
@@ -107,7 +110,21 @@ export async function resumeHandoffTask(
     throw new Error(
       t("Cette tâche est déjà en cours.", "This task is already running."),
     );
-  const result = await awaitHandoff(botId, pending.requestId, signal);
+  /*
+   * Escouade (#208) : le dernier run que cette page a envoyé pour cet agent (`runEnCours`), pour
+   * que l'instantané pris quand la personne rend la main reste dans la chaîne de la demande, comme
+   * pendant le run : après un arrêt pendant la main prise, ou une main injoignable. Après un
+   * rechargement de la page, c'est le run de sa reconnexion (`connectAgent`), pour lequel la porte
+   * du serveur ne garde pas de chaîne : l'instantané s'écrit hors chaîne, ce que dit le guide
+   * (« Suivre une demande dans le registre »).
+   */
+  const result = await awaitHandoff(
+    botId,
+    pending.requestId,
+    signal,
+    undefined,
+    runEnCours(agent),
+  );
   if (signal?.aborted) return;
   if (result.reconnecting || result.snapshotRequired)
     throw new Error(
