@@ -84,67 +84,32 @@ gh pr create --title "<titre>" --body "Closes #$N ..."
 gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhsjVNc --single-select-option-id b447ef7b   # PR ouverte
 ```
 
-### Fusionner : le seul verrou
+### Fusionner
 
-`main` n'a aucune protection : le dépôt est privé, au plan gratuit, sans GitHub Team. Rien n'empêche techniquement une fusion. Les quatre règles qui suivent sont donc le seul verrou. Elles n'ont qu'une exception, écrite plus bas : la PR de documentation seule, qu'aucune CI ne vérifie.
+`main` est protégé par un ruleset qui exige, sur la tête de la PR, deux checks du workflow `CI` : `contrôles (format, lint, types, migrations, chart, build)` et `tests`. La session de pilotage le pose après la fusion de #218 ; d'ici là, rien n'empêche techniquement une fusion. Le ruleset ne lit ni les autres checks ni la revue d'agent : les quatre règles qui suivent restent le verrou.
 
-1. **Jamais au rouge.** On ne fusionne qu'une PR verte sur son commit de tête : la commande ci-dessous donne `"fusion": "oui"`, c'est-à-dire `checks` supérieur à 0, `pas_verts` vide, et `contrôles` et `tests` en SUCCESS sur la tête. La suite ne tourne pas à chaque push : `tests` reste rouge tant qu'on ne l'a pas lancée, avant de fusionner. Un check rouge, en attente ou absent, une CI qui ne tourne pas : on ne fusionne pas, la PR attend. Seule une PR de documentation seule, vérifiée par sa propre commande (plus bas), se fusionne sans check. Un échec « connu » ou « sans rapport » est rouge comme les autres.
+1. **Jamais au rouge.** On ne fusionne qu'une PR verte sur son commit de tête : la commande ci-dessous donne `"fusion": "oui"`, c'est-à-dire `checks` supérieur à 0, `pas_verts` vide, et `contrôles` et `tests` du workflow `CI` en SUCCESS sur la tête. Un check rouge, en attente ou absent, une CI qui ne tourne pas : on ne fusionne pas, la PR attend. Un échec « connu » ou « sans rapport » est rouge comme les autres.
 2. **Jamais `--auto`.** Ni `gh pr merge --auto`, ni `--admin`. Sans protection de branche, `--auto` fusionne tout de suite, que la CI ait tourné ou non.
 3. **Jamais de test mis de côté pour passer au vert** : ni `skip`, ni `todo`, ni quarantaine. On corrige le code ou le test.
 4. **Seule la session de pilotage fusionne**, en squash, et rien d'autre ne pousse sur `main`. Chaque humain a la sienne : elle fusionne les PR des sessions qu'elle a lancées, après les avoir relues. La session qui a écrit le code ne fusionne jamais sa PR, même verte : elle en rend compte à sa session de pilotage et s'arrête.
 
-À chaque push, `contrôles` tourne (5 à 6 minutes facturées). La suite de tests (17 à 19 minutes) ne tourne que quand on pose l'étiquette `lancer-tests` sur la PR, sur le commit de fusion de la PR. Son résultat apparaît dans `gh pr checks` sous le nom `tests` et le workflow « tests à la demande ». Partout ailleurs, ce `tests` est rouge exprès, en une minute environ : après un push, une ouverture, ou une autre étiquette posée après `lancer-tests`. Le verrou échoue ainsi fermé : l'interface de GitHub et une session qui garderait une ancienne commande de fusion voient rouge une tête que la suite n'a pas testée.
+À chaque push d'une PR, quels que soient les fichiers touchés, le workflow `CI` fait tout tourner en parallèle : `contrôles`, la suite de tests en quatre parts (`tests (part 1 sur 4)` à `tests (part 4 sur 4)`), le navigateur réel et l'image. Le job `tests` attend les quatre parts. Il ne passe que si elles ont toutes réussi et que leurs comptes réunis atteignent le plancher (`scripts/test-floor.ts`) : c'est lui que lisent la commande et le ruleset, pas les parts. Le résultat arrive une dizaine de minutes après le push. Un push plus récent sur la même PR annule le passage en cours.
 
-Lancer `tests` quand `contrôles` est vert sur la tête, l'étiquette en dernier. Jamais par `gh pr create --label` : le `tests` rouge de l'ouverture peut annuler la suite. Le résultat arrive au bout d'une vingtaine de minutes :
-
-```bash
-PR=<PR>
-gh pr edit "$PR" --add-label lancer-tests
-# Pour relancer (nouveau push, échec, autre étiquette posée après) : la retirer, puis la remettre.
-gh pr edit "$PR" --remove-label lancer-tests && gh pr edit "$PR" --add-label lancer-tests
-```
-
-Quand `tests` a fini, lire la tête, vérifier, et ne fusionner que sur `"fusion":"oui"`. La fusion est refusée si la tête n'est plus `$TETE`.
+Quand la CI a fini, lire la tête, vérifier, et ne fusionner que sur `"fusion":"oui"`. La fusion est refusée si la tête n'est plus `$TETE`.
 
 ```bash
 PR=<PR>
 TETE=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
-VERIF=$(gh pr checks "$PR" --json name,state,workflow --jq '[.[] | select(.name | startswith("Vercel") | not)] | {checks: length, pas_verts: [.[] | select(.state | IN("SUCCESS","SKIPPED","NEUTRAL") | not) | .name], controles: any(.[]; .workflow == "CI" and (.name | startswith("contrôles")) and .state == "SUCCESS"), tests: any(.[]; .name == "tests" and (.workflow | IN("CI", "tests à la demande")) and .state == "SUCCESS")} | .fusion = (if .checks > 0 and .pas_verts == [] and .controles and .tests then "oui" else "non" end)')
+VERIF=$(gh pr checks "$PR" --json name,state,workflow --jq '[.[] | select(.name | startswith("Vercel") | not)] | {checks: length, pas_verts: [.[] | select(.state | IN("SUCCESS","SKIPPED","NEUTRAL") | not) | .name], controles: any(.[]; .workflow == "CI" and (.name | startswith("contrôles")) and .state == "SUCCESS"), tests: any(.[]; .workflow == "CI" and .name == "tests" and .state == "SUCCESS")} | .fusion = (if .checks > 0 and .pas_verts == [] and .controles and .tests then "oui" else "non" end)')
 echo "tête $TETE : $VERIF"
 echo "$VERIF" | grep -q '"fusion":"oui"' && gh pr merge "$PR" --squash --delete-branch --match-head-commit "$TETE"
 ```
 
-`gh pr checks` ne montre que les checks du commit de tête, et pour un même nom, workflow et événement, le plus récent seulement. D'où trois conséquences :
-- un `tests` vert sur un commit plus ancien ne compte pas : la nouvelle tête a son propre `tests`, rouge ;
-- toute étiquette posée après `lancer-tests` produit un `tests` rouge, plus récent, qui cache le vert. On relance ;
-- le `tests` du workflow CI est sauté sur une PR et ne compte pas. Un `tests` vert du workflow CI compte : sur une PR, il vient d'un passage d'avant la fusion de #36, quand la suite entière tournait à chaque push, ou d'une PR qui change le `if` de ce job, ce que la revue de `zone-sensible` doit voir.
+`gh pr checks` ne montre que les checks du commit de tête, et pour un même nom, workflow et événement, le plus récent seulement : un `tests` vert sur un commit plus ancien ne compte pas, la nouvelle tête a le sien. Une PR ouverte avant #218 n'a pas de `tests` du workflow `CI` sur sa tête : elle attend un push, par exemple son rebase sur `main`.
 
 `--match-head-commit` ferme la fenêtre entre la vérification et la fusion : un push arrivé entre les deux fait refuser la fusion au lieu de fusionner une tête que personne n'a testée. Un passage lancé par `gh workflow run ci.yml --ref <branche>` n'apparaît pas dans `gh pr checks` et ne compte pas.
 
-#### PR de documentation seule
-
-La CI ignore `docs/**` (`paths-ignore` de `ci.yml` et de `tests-a-la-demande.yml`) : une PR dont tous les fichiers sont sous `docs/` n'a aucun check, et la commande ci-dessus lui répond « non » pour toujours. Une telle PR se fusionne par la commande ci-dessous, et par elle seule, si :
-
-- elle vise `main` ;
-- tous ses fichiers sont sous `docs/`, y compris l'ancien chemin d'un fichier déplacé, et ont une extension qu'aucune étape de la CI ne lit : `.md`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.woff2`, `.txt`. Le lint de Biome lit les `.svg` de `docs/` (et lirait un `.html`, un `.json`, un `.css`, un `.js` ou un `.ts`), et `bun test` ramasserait un `*.test.ts` : une PR qui en touche un passe par la règle 1 ;
-- aucun n'est un fichier de `docs/` lu par un test : aujourd'hui `docs/configuration.md` (`server/tests/handoff-caps-defaults.test.ts`, `server/tests/consommation.test.ts`), `docs/guide/administrateurs.md` (`server/tests/consommation.test.ts`), `docs/deployment.md` (`app/tests/theme-preference.test.ts`), `docs/produit/01-equipe-de-collegues.md` (`server/tests/equipe.test.ts`), et tout fichier dont le nom commence par `Dockerfile`, quelle que soit sa casse ou son extension (`tests/frozen-installs.test.ts` les cherche dans tout le dépôt, `docs/` compris). Qui fait lire un nouveau fichier de `docs/` par un test l'ajoute ici et dans la commande. Une PR qui touche l'un d'eux n'a pas cette voie ;
-- aucun check de sa tête n'est rouge ni en attente, Vercel mis à part. Zéro check est admis ; plus de 100 checks, la commande répond « non ».
-
-Les règles 2 et 4 restent : jamais `--auto`, et seule la session de pilotage fusionne, après avoir relu la PR. La commande lit elle-même la base, la liste des fichiers et les checks de la tête, puis fusionne avec `--match-head-commit` : un push arrivé entre les deux fait refuser la fusion.
-
-```bash
-PR=<PR>
-TETE=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
-BASE=$(gh pr view "$PR" --json baseRefName --jq .baseRefName)
-DOCS=$(gh api "repos/wevalue-consulting/escouade/compare/main...$TETE" --jq '{fichiers: (.files | length), hors_docs: [.files[] | .filename, (.previous_filename // empty) | select((startswith("docs/") and . != "docs/configuration.md" and . != "docs/guide/administrateurs.md" and . != "docs/deployment.md" and . != "docs/produit/01-equipe-de-collegues.md" and test("\\.(md|png|jpe?g|webp|woff2|txt)$") and ((split("/") | last | ascii_downcase) | startswith("dockerfile") | not)) | not)]} | .docs_seuls = (if .fichiers > 0 and .fichiers < 300 and .hors_docs == [] then "oui" else "non" end)')
-PAS_VERTS=$(gh api "repos/wevalue-consulting/escouade/commits/$TETE/check-runs?per_page=100" --jq 'if .total_count > 100 then ["plus de 100 checks"] else [.check_runs[] | select(.name | startswith("Vercel") | not) | select(.conclusion | IN("success", "skipped", "neutral") | not) | .name] end')
-echo "tête $TETE, base $BASE : $DOCS ; checks pas verts : $PAS_VERTS"
-[ "$BASE" = main ] && [ "$PAS_VERTS" = "[]" ] && echo "$DOCS" | grep -q '"docs_seuls":"oui"' && gh pr merge "$PR" --squash --delete-branch --match-head-commit "$TETE"
-```
-
-L'API de comparaison ne rend que 300 fichiers : au-delà, la commande répond « non ».
-
-Vercel est mis à part : il déploie le site, ce n'est pas la CI. `main` est vert depuis `a58f3de` (#28, le 2026-12-04) : un échec sur une PR rebasée sur `main` est le sien. La CI ne tourne plus sur un push vers `main` (seulement sur les PR, la nuit et à la demande) : après une fusion, la session de pilotage la relance avec `gh workflow run ci.yml --ref main` avant de poser un tag.
+Vercel est mis à part : il déploie le site, ce n'est pas la CI. `main` est vert depuis `a58f3de` (#28, le 2026-12-04) : un échec sur une PR rebasée sur `main` est le sien. La CI tourne aussi à chaque push sur `main`, donc après chaque fusion, et rien n'annule ce passage : avant de poser un tag, la session de pilotage vérifie qu'il est vert sur le commit à marquer (`gh run list --workflow ci.yml --branch main --commit <sha>`).
 
 ### Versions
 
@@ -159,7 +124,7 @@ Une PR qui touche l'une de ces zones porte le label `zone-sensible` et attend un
 - sortie réseau : `server/src/sovereign-defaults.ts`, `server/src/computer/policy-network.ts`, `server/src/admin/network-*`, tout nouvel appel vers l'extérieur ;
 - `supervisor/` ;
 - migrations : `server/drizzle/` ;
-- `.github/`, et ce qui décide de son verdict : `scripts/verifier-job-tests.ts`, `scripts/test-ci.ts`, `scripts/test-floor.ts`, le script `test:ci` de `package.json`.
+- `.github/`, et ce qui décide de son verdict : `scripts/test-ci.ts`, `scripts/test-ci-aggregate.ts`, `scripts/test-floor.ts`, le script `test:ci` de `package.json`.
 
 La revue vient d'une session qui n'a pas écrit le code (par exemple `/code-review` ou `/security-review` sur la PR, dans une session neuve). Elle publie sur la PR un commentaire qui commence par `## Revue d'agent` et porte une ligne `Verdict : OK` ou `Verdict : à corriger`. On ne fusionne que si le dernier de ces commentaires dit OK et date d'après le dernier commit :
 
