@@ -1056,6 +1056,17 @@ export function ChannelChat({
     return () =>
       onTurn?.({ channelId: channel.id, working: false, thinking: false });
   }, [onTurn, channel.id, turn.working, turn.thinking]);
+  /*
+   * Le tour vient de s'arrêter : une validation l'a peut-être arrêté. La boîte est relue tout de
+   * suite, et la tête attend cette relecture pour dire « a fini » ou « attend votre validation »
+   * (`useColleagueState`).
+   */
+  const turnWasWorking = useRef(turn.working);
+  useEffect(() => {
+    if (turnWasWorking.current && !turn.working)
+      void queryClient.invalidateQueries({ queryKey: ["approvals"] });
+    turnWasWorking.current = turn.working;
+  }, [turn.working]);
 
   /**
    * Tell the roster what was just said. Failures here must not block the conversation.

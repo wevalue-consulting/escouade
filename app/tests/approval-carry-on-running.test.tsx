@@ -6,6 +6,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import type { ConversationTurn } from "@/lib/agents/colleague-state";
 import {
   type ApprovalInboxData,
   carryingOnAfterApproval,
@@ -223,7 +224,7 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-function mounting() {
+function mounting(onTurn?: (turn: ConversationTurn) => void) {
   status = "pending";
   decidedAt = null;
   later = [];
@@ -251,7 +252,11 @@ function mounting() {
   return render(
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
-        <ChannelChat channel={channel} runtimeAgentId="maps-bot" />
+        <ChannelChat
+          channel={channel}
+          onTurn={onTurn}
+          runtimeAgentId="maps-bot"
+        />
       </CopilotKitProvider>
     </QueryClientProvider>,
   );
@@ -290,6 +295,34 @@ test("after Allow once, the conversation shows the Bot working until the server'
   status = "completed";
   await act(() => queryClient.invalidateQueries({ queryKey: ["approvals"] }));
   await waitFor(() => expect(view.container.querySelector(WORKING)).toBeNull());
+});
+
+/*
+ * Escouade (#86) : ce que la conversation dit de son tour à la tête de l'en-tête, qui est hors
+ * d'elle. La reprise par le serveur après une validation est « au travail » (spec 07, table « état ←
+ * signal »), jusqu'à la fin de son tour, et le démontage remet au repos.
+ */
+test("la conversation dit à l'en-tête qu'il travaille pendant la reprise, puis qu'il s'est arrêté", async () => {
+  const turns: ConversationTurn[] = [];
+  const view = mounting((turn) => turns.push(turn));
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  const rest = { channelId: channel.id, working: false, thinking: false };
+
+  const allow = await view.findByRole("button", { name: "Allow once" });
+  expect(turns.at(-1)).toEqual(rest);
+
+  await user.click(allow);
+  await waitFor(() => expect(turns.at(-1)?.working).toBe(true));
+  // L'étape qu'il reprend est un appel d'outil sans résultat : au travail, pas « réfléchit ».
+  expect(turns.at(-1)?.thinking).toBe(false);
+
+  status = "completed";
+  await act(() => queryClient.invalidateQueries({ queryKey: ["approvals"] }));
+  await waitFor(() => expect(turns.at(-1)).toEqual(rest));
+
+  turns.length = 0;
+  view.unmount();
+  expect(turns).toEqual([rest]);
 });
 
 /*

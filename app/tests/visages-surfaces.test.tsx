@@ -22,6 +22,7 @@ import type { ReactNode } from "react";
 import { ColleagueAnnouncer } from "@/components/agents/colleague-announcer";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { ConversationAvatar } from "@/components/channels/conversation-avatar";
+import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import type { ConversationTurn } from "@/lib/agents/colleague-state";
 import { agentKeys } from "@/lib/agents/queries";
@@ -156,6 +157,15 @@ const routine = (botId: string): ChannelWork => ({
   since: "2026-12-05T10:00:00.000Z",
 });
 
+/** La boîte des validations relue, juste après ce qui vient de se passer. */
+function reread(client: QueryClient, approvals: ApprovalInboxData) {
+  act(() => {
+    client.setQueryData(approvalInboxOptions().queryKey, approvals, {
+      updatedAt: Date.now() + 1_000,
+    });
+  });
+}
+
 describe("barre latérale", () => {
   function renderSidebar(
     channels: ChannelSummary[],
@@ -235,8 +245,8 @@ describe("barre latérale", () => {
     expect(await stateOf("b")).toBe("idle");
   });
 
-  test("au travail : le drapeau busy, ou une entrée de work qui nomme son collègue", async () => {
-    const { stateOf } = renderSidebar(
+  test("au travail : le drapeau busy, ou du work dans la conversation", async () => {
+    const { row, stateOf } = renderSidebar(
       [
         conversation("occupee", "veille", { busy: true }),
         conversation("routine", "veille", { work: [routine("veille")] }),
@@ -246,8 +256,10 @@ describe("barre latérale", () => {
     );
     expect(await stateOf("occupee")).toBe("working");
     expect(await stateOf("routine")).toBe("working");
-    // Une routine d'un autre collègue ne nomme pas celui de la ligne.
-    expect(await stateOf("relais")).toBe("idle");
+    // Un relais nomme le collègue interrogé : celui de la ligne attend sa réponse, au travail lui
+    // aussi, comme la ligne le dit « En cours » à côté.
+    expect(await stateOf("relais")).toBe("working");
+    expect((await row("relais")).textContent).toContain("Working");
   });
 
   test("a fini quand le travail s'arrête, et l'ordre : la carte passe avant le travail", async () => {
@@ -272,7 +284,25 @@ describe("barre latérale", () => {
         pageParams: [""],
       });
     });
+    // Tant que la boîte n'est pas relue, une carte a peut-être arrêté le travail : au travail.
+    expect(await stateOf("c")).toBe("working");
+    reread(client, inbox([{ botId: "veille", threadId: "fil-d" }]));
     await waitFor(async () => expect(await stateOf("c")).toBe("done"));
+  });
+
+  test("le travail s'arrête, puis sa carte arrive à la relecture : il attend, sans « a fini » entre les deux", async () => {
+    const working = conversation("e", "veille", { busy: true });
+    const { client, stateOf } = renderSidebar([working], inbox([]));
+    expect(await stateOf("e")).toBe("working");
+    act(() => {
+      client.setQueryData(channelKeys.list(), {
+        pages: [{ channels: [{ ...working, busy: false }], nextCursor: null }],
+        pageParams: [""],
+      });
+    });
+    expect(await stateOf("e")).toBe("working");
+    reread(client, inbox([{ botId: "veille", threadId: "fil-e" }]));
+    await waitFor(async () => expect(await stateOf("e")).toBe("waiting"));
   });
 
   test("le chef d'équipe porte la pastille du béret dans sa ligne, et la ligne le dit", async () => {
@@ -321,6 +351,7 @@ describe("en-tête de la conversation", () => {
         .querySelector("[data-colleague-state]")
         ?.getAttribute("data-colleague-state");
     return {
+      client,
       view,
       state,
       redraw: (turn: ConversationTurn) => view.rerender(draw(turn)),
@@ -373,11 +404,27 @@ describe("en-tête de la conversation", () => {
     expect(state()).toBe("working");
   });
 
-  test("a fini quand le tour s'arrête", () => {
-    const { state, redraw } = header({ turn: turn(true) });
+  test("a fini quand le tour s'arrête, une fois la boîte relue", async () => {
+    const { client, state, redraw } = header({ turn: turn(true) });
     expect(state()).toBe("working");
     redraw(turn(false));
-    expect(state()).toBe("done");
+    // La boîte n'est pas encore relue : une carte a peut-être arrêté le tour.
+    expect(state()).toBe("working");
+    reread(client, inbox([]));
+    await waitFor(() => expect(state()).toBe("done"));
+  });
+
+  test("le tour s'arrête sur une validation : il attend, sans « a fini » entre les deux", async () => {
+    const { client, state, redraw } = header({ turn: turn(true) });
+    redraw(turn(false));
+    expect(state()).toBe("working");
+    const seen: (string | null | undefined)[] = [];
+    reread(client, inbox([{ botId: "veille", threadId: "fil-conv-1" }]));
+    await waitFor(() => {
+      seen.push(state());
+      expect(state()).toBe("waiting");
+    });
+    expect(seen).not.toContain("done");
   });
 
   test("le chef d'équipe porte la pastille du béret à 22 pixels", () => {
@@ -387,6 +434,40 @@ describe("en-tête de la conversation", () => {
     ).not.toBeNull();
     expect(view.container.textContent).toContain("Team lead");
   });
+});
+
+test("la présentation d'une conversation vide porte le béret du chef d'équipe", () => {
+  const client = newClient();
+  client.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: true,
+    selfHostBanner: false,
+    localEvaluation: false,
+    edition: "personal",
+  });
+  const intro = (isTeamLead: boolean) =>
+    render(
+      <QueryClientProvider client={client}>
+        <ConversationIntro
+          agent={{
+            id: "courrier",
+            name: "Courrier",
+            avatarSeed: "tete-02",
+            visibility: "public",
+            isTeamLead,
+          }}
+        />
+      </QueryClientProvider>,
+    );
+  const lead = intro(true);
+  expect(
+    lead.container.querySelector("[data-mark='team-lead']"),
+  ).not.toBeNull();
+  expect(lead.getByRole("img").getAttribute("aria-label")).toBe(
+    "Courrier, team lead",
+  );
+  lead.unmount();
+  const other = intro(false);
+  expect(other.container.querySelector("[data-mark='team-lead']")).toBeNull();
 });
 
 describe("annonce", () => {

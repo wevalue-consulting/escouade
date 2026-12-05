@@ -393,6 +393,15 @@ export function useChannelEvents() {
         }
 
         /*
+         * Escouade (#86) : un travail vient de s'arrêter, et une validation l'a peut-être arrêté. La
+         * boîte est relue tout de suite : la tête du collègue attend cette relecture pour dire
+         * « a fini » ou « attend votre validation » (`useColleagueState`).
+         */
+        if (activity.busy === false || activity.work?.length === 0) {
+          void queryClient.invalidateQueries({ queryKey: ["approvals"] });
+        }
+
+        /*
          * A tab looking at the channel somebody just deleted in another tab.
          *
          * The tab that issued the delete moves itself once the request returns. Every other tab only

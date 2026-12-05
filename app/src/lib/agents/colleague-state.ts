@@ -10,15 +10,20 @@
  * | État | Dans la conversation | Dans la barre latérale |
  * |---|---|---|
  * | attend une validation | une carte en attente de `GET /api/approvals` avec le `botId` du collègue et le `threadId` de la conversation | idem, pour la conversation de la ligne |
- * | au travail | le tour en cours (`turnsInFlight`) ou repris par le serveur (`carryingOn`) | le drapeau `busy`, ou une entrée de `work` qui nomme le collègue |
+ * | au travail | le tour en cours (`turnsInFlight`) ou repris par le serveur (`carryingOn`) | le drapeau `busy` de la conversation, ou du `work` |
  * | réfléchit | même marqueur ; animation `thinking` sans appel d'outil en cours, `working` pendant un appel | même marqueur |
  * | a fini | le dernier signal « au travail » vient de s'éteindre sans carte en attente : 30 secondes | idem |
  *
  * Ordre quand plusieurs valent : attend une validation, puis au travail, puis a fini. « A fini » se
  * calcule ici et ne se garde pas : après un rechargement, le collègue est au repos.
  *
- * Chaque règle est une fonction pure, testée sans écran ; `useColleagueState` n'y ajoute que le
- * minuteur des 30 secondes.
+ * « Sans carte en attente » se vérifie : la fin du travail arrive par le socket ou par le tour, la
+ * carte qui l'a peut-être arrêté par la boîte des validations, qui est relue juste après
+ * (`use-channel-events.ts`, et la fin d'un tour dans `channel-chat.tsx`). Entre les deux, le collègue
+ * reste au travail ; il n'a fini qu'une fois la boîte relue sans carte pour lui.
+ *
+ * Chaque règle est une fonction pure, testée sans écran ; `useColleagueState` n'y ajoute que les
+ * minuteurs.
  */
 import type { Message } from "@ag-ui/core";
 import { useEffect, useState } from "react";
@@ -30,6 +35,13 @@ import { unansweredToolCalls } from "@/lib/copilot/repair-history";
 /** Combien de temps « a fini » s'affiche avant le retour au repos (spec 07, question 2). */
 export const DONE_MS = 30_000;
 
+/**
+ * Combien de temps on attend au plus la relecture de la boîte après la fin du travail. Plus que les
+ * 10 secondes de son minuteur : une boîte qu'on ne peut plus relire ne laisse pas un collègue au
+ * travail pour toujours.
+ */
+export const SETTLE_MS = 12_000;
+
 /** Les signaux d'un collègue à un instant donné. */
 export type ColleagueSignals = {
   /** Une carte attend la validation de la personne. */
@@ -38,71 +50,137 @@ export type ColleagueSignals = {
   working: boolean;
   /** Au travail sans appel d'outil en cours : l'animation `thinking`, même marqueur. */
   thinking?: boolean;
+  /**
+   * Quand la boîte des validations a été lue pour la dernière fois (`dataUpdatedAt`). Absent, la fin
+   * du travail vaut « a fini » tout de suite.
+   */
+  checkedAt?: number;
 };
 
+/** Ce que la tête retient d'un rendu à l'autre. */
+export type ColleagueMemory = {
+  waiting: boolean;
+  working: boolean;
+  /** Le travail s'est arrêté à cet instant ; la boîte n'a pas encore été relue depuis. */
+  stoppedAt: number | null;
+  /** « A fini » jusqu'à cet instant. */
+  doneUntil: number | null;
+};
+
+/** La mémoire d'une tête qui apparaît : rien n'a fini, rien n'est en suspens. */
+export function freshMemory(signals: ColleagueSignals): ColleagueMemory {
+  return {
+    waiting: signals.waiting,
+    working: signals.working,
+    stoppedAt: null,
+    doneUntil: null,
+  };
+}
+
 /**
- * L'état montré : attend une validation, puis au travail (ou réfléchit), puis a fini tant que
- * `doneUntil` n'est pas passé, puis au repos.
+ * La mémoire après de nouveaux signaux, ou le temps qui passe.
+ *
+ * - Au travail, ou une carte attend : rien n'a fini.
+ * - Le travail vient de s'arrêter : on attend que la boîte soit relue (`stoppedAt`), ou « a fini »
+ *   tout de suite si l'appelant ne sait pas quand elle l'a été.
+ * - La boîte est relue sans carte pour lui, ou elle tarde plus de `settleMs` : « a fini » pendant
+ *   `doneMs`. Une carte arrivée entre-temps fait « attend une validation » (premier cas).
+ * - Une carte validée sans reprise du travail ne fait pas « a fini » : il n'était pas au travail.
+ *
+ * Appliquée deux fois de suite aux mêmes signaux, elle rend la même mémoire.
+ */
+export function nextMemory(
+  memory: ColleagueMemory,
+  signals: ColleagueSignals,
+  now: number,
+  doneMs = DONE_MS,
+  settleMs = SETTLE_MS,
+): ColleagueMemory {
+  const { waiting, working, checkedAt } = signals;
+  const seen = { waiting, working };
+  if (waiting || working) return { ...seen, stoppedAt: null, doneUntil: null };
+  if (memory.working) {
+    return checkedAt === undefined
+      ? { ...seen, stoppedAt: null, doneUntil: now + doneMs }
+      : { ...seen, stoppedAt: now, doneUntil: null };
+  }
+  if (
+    memory.stoppedAt !== null &&
+    ((checkedAt !== undefined && checkedAt > memory.stoppedAt) ||
+      now >= memory.stoppedAt + settleMs)
+  ) {
+    return { ...seen, stoppedAt: null, doneUntil: now + doneMs };
+  }
+  if (memory.doneUntil !== null && now >= memory.doneUntil) {
+    return { ...seen, stoppedAt: memory.stoppedAt, doneUntil: null };
+  }
+  return { ...seen, stoppedAt: memory.stoppedAt, doneUntil: memory.doneUntil };
+}
+
+/**
+ * L'état montré : attend une validation, puis au travail (ou réfléchit, ou en attendant la
+ * relecture de la boîte), puis a fini tant que `doneUntil` n'est pas passé, puis au repos.
  */
 export function shownState(
   signals: ColleagueSignals,
-  doneUntil: number | null,
+  memory: ColleagueMemory,
   now: number,
 ): ColleagueState {
   if (signals.waiting) return "waiting";
   if (signals.working) return signals.thinking ? "thinking" : "working";
-  if (doneUntil !== null && now < doneUntil) return "done";
+  if (memory.stoppedAt !== null) return "working";
+  if (memory.doneUntil !== null && now < memory.doneUntil) return "done";
   return "idle";
 }
 
-/**
- * Jusqu'à quand « a fini » vaut, après un changement de signaux.
- *
- * Le dernier signal « au travail » vient de s'éteindre sans carte en attente : 30 secondes à partir
- * de maintenant. Un collègue qui se remet au travail, ou qu'une carte arrête, n'a pas fini. Une carte
- * validée sans reprise du travail ne fait pas « a fini » : il n'était pas au travail juste avant.
- */
-export function doneUntilAfter(
-  before: ColleagueSignals,
-  after: ColleagueSignals,
-  doneUntil: number | null,
-  now: number,
-  doneMs = DONE_MS,
-): number | null {
-  if (after.waiting || after.working) return null;
-  if (before.working) return now + doneMs;
-  return doneUntil;
+function sameMemory(a: ColleagueMemory, b: ColleagueMemory): boolean {
+  return (
+    a.waiting === b.waiting &&
+    a.working === b.working &&
+    a.stoppedAt === b.stoppedAt &&
+    a.doneUntil === b.doneUntil
+  );
 }
 
 /**
  * L'état d'un collègue d'après ses signaux, avec « a fini » pendant `doneMs` après la fin du travail.
  *
  * Le changement est lu pendant le rendu, pas dans un effet : sinon la tête passerait une image au
- * repos entre « au travail » et « a fini ». Un composant qui change de collègue se remonte (`key`),
- * pour ne pas hériter du « a fini » d'un autre.
+ * repos entre « au travail » et « a fini ». Un minuteur réveille la tête à l'échéance suivante (fin
+ * de l'attente de la boîte, fin de « a fini »). Un composant qui change de collègue se remonte
+ * (`key`), pour ne pas hériter du « a fini » d'un autre.
  */
 export function useColleagueState(
   signals: ColleagueSignals,
-  doneMs = DONE_MS,
+  { doneMs = DONE_MS, settleMs = SETTLE_MS } = {},
 ): ColleagueState {
-  const { waiting, working } = signals;
-  const [seen, setSeen] = useState({ waiting, working });
-  const [doneUntil, setDoneUntil] = useState<number | null>(null);
-  let until = doneUntil;
-  if (seen.waiting !== waiting || seen.working !== working) {
-    until = doneUntilAfter(seen, signals, doneUntil, Date.now(), doneMs);
-    setSeen({ waiting, working });
-    setDoneUntil(until);
+  const [memory, setMemory] = useState(() => freshMemory(signals));
+  // Seulement pour redessiner la tête à l'échéance : la mémoire se recalcule alors au rendu.
+  const [, setWakes] = useState(0);
+  const now = Date.now();
+  let current = memory;
+  const next = nextMemory(memory, signals, now, doneMs, settleMs);
+  if (!sameMemory(next, memory)) {
+    current = next;
+    setMemory(next);
   }
+  const wakeAt =
+    current.stoppedAt !== null
+      ? current.stoppedAt + settleMs
+      : current.doneUntil;
   useEffect(() => {
-    if (doneUntil === null) return;
-    const timer = setTimeout(
-      () => setDoneUntil(null),
-      Math.max(0, doneUntil - Date.now()),
-    );
+    if (wakeAt === null) return;
+    let timer: ReturnType<typeof setTimeout>;
+    // Réveillé un peu tôt, il se rendort pour le reste : sinon la tête resterait sur l'ancien état.
+    const wake = () => {
+      const left = wakeAt - Date.now();
+      if (left > 0) timer = setTimeout(wake, left);
+      else setWakes((count) => count + 1);
+    };
+    timer = setTimeout(wake, Math.max(0, wakeAt - Date.now()));
     return () => clearTimeout(timer);
-  }, [doneUntil]);
-  return shownState(signals, until, Date.now());
+  }, [wakeAt]);
+  return shownState(signals, current, now);
 }
 
 /** Entre la conversation et le collègue dans une clé : aucun identifiant n'a de saut de ligne. */
@@ -154,18 +232,16 @@ export function waitingIn(
 }
 
 /**
- * Au travail, vu de la barre latérale : le drapeau `busy` de la conversation, ou une entrée de
- * `work` (relais, routine) qui nomme l'un de ses collègues.
+ * Au travail, vu de la barre latérale : le drapeau `busy` de la conversation, tel que la liste le
+ * rend. Le serveur le dit vrai dès que la conversation a du `work` (relais, routine), et le socket
+ * le donne à part : les deux comptent, comme pour « En cours » à côté. Un relais nomme le collègue
+ * interrogé, pas celui de la conversation, qui attend sa réponse : il est au travail lui aussi.
  */
 export function workingInRow(channel: {
   busy?: boolean;
   work?: readonly ChannelWork[];
-  agentIds: readonly string[];
 }): boolean {
-  return (
-    (channel.busy ?? false) ||
-    (channel.work ?? []).some((entry) => channel.agentIds.includes(entry.botId))
-  );
+  return (channel.busy ?? false) || (channel.work?.length ?? 0) > 0;
 }
 
 /**

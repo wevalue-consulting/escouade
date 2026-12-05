@@ -5,11 +5,14 @@ import type { Message } from "@ag-ui/core";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import {
+  type ColleagueMemory,
   type ColleagueSignals,
   conversationTurn,
   DONE_MS,
-  doneUntilAfter,
+  freshMemory,
   newlyWaiting,
+  nextMemory,
+  SETTLE_MS,
   shownState,
   toolCallOpen,
   useColleagueState,
@@ -113,7 +116,7 @@ test("le passage à « attend votre validation » : les collègues d'une clé no
 
 // Au travail.
 
-test("au travail, dans la barre latérale : le drapeau busy, ou une entrée de work qui nomme le collègue", () => {
+test("au travail, dans la barre latérale : le drapeau busy, ou du work dans la conversation", () => {
   const asked = (botId: string): ChannelWork => ({
     kind: "handoff",
     key: `hop-${botId}`,
@@ -129,18 +132,13 @@ test("au travail, dans la barre latérale : le drapeau busy, ou une entrée de w
     botName: null,
     since: "2026-12-05T10:00:00.000Z",
   };
-  expect(workingInRow({ busy: true, agentIds: ["courrier"] })).toBe(true);
-  expect(workingInRow({ work: [routine], agentIds: ["courrier"] })).toBe(true);
-  expect(
-    workingInRow({ work: [asked("courrier")], agentIds: ["courrier"] }),
-  ).toBe(true);
-  // Un relais vers un autre collègue ne dit rien de celui de la ligne.
-  expect(
-    workingInRow({ work: [asked("veille")], agentIds: ["courrier"] }),
-  ).toBe(false);
-  expect(workingInRow({ busy: false, work: [], agentIds: ["courrier"] })).toBe(
-    false,
-  );
+  expect(workingInRow({ busy: true })).toBe(true);
+  expect(workingInRow({ work: [routine] })).toBe(true);
+  // Un relais nomme le collègue interrogé : celui de la conversation attend sa réponse, au
+  // travail lui aussi, comme la ligne le dit « En cours » à côté.
+  expect(workingInRow({ busy: false, work: [asked("veille")] })).toBe(true);
+  expect(workingInRow({ busy: false, work: [] })).toBe(false);
+  expect(workingInRow({})).toBe(false);
 });
 
 const said = (text: string): Message =>
@@ -210,80 +208,163 @@ test("un appel resté sans réponse dans un tour plus ancien ne fait pas le tour
 
 // L'ordre, et « a fini ».
 
+const AT_WORK: ColleagueSignals = { waiting: false, working: true };
+
+/** La mémoire après une suite de signaux, chacun à son instant. */
+function after(steps: [ColleagueSignals, number][]): ColleagueMemory {
+  const [first] = steps;
+  if (!first) throw new Error("au moins un pas");
+  let memory = freshMemory(first[0]);
+  for (const [signals, now] of steps) memory = nextMemory(memory, signals, now);
+  return memory;
+}
+
 test("l'ordre : attend une validation, puis au travail, puis a fini", () => {
   const now = 1_000;
-  const later = now + 10;
-  expect(shownState({ waiting: true, working: true }, later, now)).toBe(
+  const done: ColleagueMemory = {
+    waiting: false,
+    working: false,
+    stoppedAt: null,
+    doneUntil: now + 10,
+  };
+  expect(shownState({ waiting: true, working: true }, done, now)).toBe(
     "waiting",
   );
-  expect(shownState({ waiting: false, working: true }, later, now)).toBe(
-    "working",
+  expect(shownState(AT_WORK, done, now)).toBe("working");
+  expect(shownState({ ...AT_WORK, thinking: true }, done, now)).toBe(
+    "thinking",
   );
-  expect(
-    shownState({ waiting: false, working: true, thinking: true }, later, now),
-  ).toBe("thinking");
-  expect(shownState(REST, later, now)).toBe("done");
-  expect(shownState(REST, null, now)).toBe("idle");
+  expect(shownState(REST, done, now)).toBe("done");
+  expect(shownState(REST, freshMemory(REST), now)).toBe("idle");
 });
 
-test("a fini : 30 secondes après le dernier signal « au travail », puis au repos", () => {
+test("a fini : 30 secondes après le dernier signal « au travail », une fois la boîte relue, puis au repos", () => {
   expect(DONE_MS).toBe(30_000);
-  const now = 50_000;
-  const until = doneUntilAfter(
-    { waiting: false, working: true },
-    REST,
-    null,
-    now,
+  const stop = 50_000;
+  // Le travail s'arrête : tant que la boîte n'a pas été relue, il reste au travail.
+  const stopped = after([
+    [{ ...AT_WORK, checkedAt: 40_000 }, 45_000],
+    [{ ...REST, checkedAt: 40_000 }, stop],
+  ]);
+  expect(stopped.stoppedAt).toBe(stop);
+  expect(shownState(REST, stopped, stop + 100)).toBe("working");
+  // La boîte relue sans carte pour lui : a fini, 30 secondes à partir de là.
+  const read = stop + 300;
+  const finished = nextMemory(stopped, { ...REST, checkedAt: read }, read);
+  expect(finished.doneUntil).toBe(read + 30_000);
+  expect(shownState(REST, finished, read + 29_999)).toBe("done");
+  const later = nextMemory(
+    finished,
+    { ...REST, checkedAt: read },
+    read + 30_000,
   );
-  expect(until).toBe(now + 30_000);
-  expect(shownState(REST, until, now + 29_999)).toBe("done");
-  expect(shownState(REST, until, now + 30_000)).toBe("idle");
+  expect(shownState(REST, later, read + 30_000)).toBe("idle");
 });
 
-test("pas de « a fini » quand une carte arrête le travail, ni sans travail juste avant", () => {
-  const now = 50_000;
-  // Le tour s'arrête sur une validation : il attend, il n'a pas fini.
+test("le travail s'arrête, puis la carte arrive à la relecture : il attend, sans « a fini » entre les deux", () => {
+  const stop = 50_000;
+  const memory = after([
+    [{ ...AT_WORK, checkedAt: 40_000 }, 45_000],
+    [{ ...REST, checkedAt: 40_000 }, stop],
+  ]);
+  expect(shownState(REST, memory, stop + 50)).toBe("working");
+  const card: ColleagueSignals = {
+    waiting: true,
+    working: false,
+    checkedAt: stop + 300,
+  };
+  const arrived = nextMemory(memory, card, stop + 300);
+  expect(shownState(card, arrived, stop + 300)).toBe("waiting");
+  // La carte validée sans reprise : il n'était pas au travail juste avant, rien n'a fini.
+  const decided = nextMemory(
+    arrived,
+    { ...REST, checkedAt: stop + 5_000 },
+    stop + 5_000,
+  );
+  expect(shownState(REST, decided, stop + 5_000)).toBe("idle");
+});
+
+test("une boîte qu'on ne relit plus ne laisse pas le collègue au travail pour toujours", () => {
+  const stop = 50_000;
+  const memory = after([
+    [{ ...AT_WORK, checkedAt: 40_000 }, 45_000],
+    [{ ...REST, checkedAt: 40_000 }, stop],
+  ]);
+  const stale = { ...REST, checkedAt: 40_000 };
   expect(
-    doneUntilAfter(
-      { waiting: false, working: true },
-      { waiting: true, working: false },
-      null,
-      now,
-    ),
-  ).toBeNull();
-  // La carte est validée sans que le travail reprenne : rien n'a fini.
-  expect(
-    doneUntilAfter({ waiting: true, working: false }, REST, null, now),
-  ).toBeNull();
-  // Il se remet au travail : « a fini » s'efface.
-  expect(
-    doneUntilAfter(REST, { waiting: false, working: true }, now + 5, now),
-  ).toBeNull();
+    shownState(stale, nextMemory(memory, stale, stop + SETTLE_MS - 1), stop),
+  ).toBe("working");
+  const gaveUp = nextMemory(memory, stale, stop + SETTLE_MS);
+  expect(shownState(stale, gaveUp, stop + SETTLE_MS)).toBe("done");
+});
+
+test("sans heure de relecture, la fin du travail vaut « a fini » tout de suite", () => {
+  const memory = after([
+    [AT_WORK, 1_000],
+    [REST, 2_000],
+  ]);
+  expect(memory.doneUntil).toBe(2_000 + DONE_MS);
+});
+
+test("appliquée deux fois aux mêmes signaux, la règle rend la même mémoire", () => {
+  const signals = { ...REST, checkedAt: 40_000 };
+  const once = after([
+    [{ ...AT_WORK, checkedAt: 40_000 }, 45_000],
+    [signals, 50_000],
+  ]);
+  expect(nextMemory(once, signals, 50_001)).toEqual(once);
 });
 
 function Face({
   signals,
   doneMs,
+  settleMs = SETTLE_MS,
 }: {
   signals: ColleagueSignals;
   doneMs: number;
+  settleMs?: number;
 }) {
-  return <output>{useColleagueState(signals, doneMs)}</output>;
+  return <output>{useColleagueState(signals, { doneMs, settleMs })}</output>;
 }
 
-test("la tête passe d'au travail à a fini sans image au repos, puis revient au repos", async () => {
+test("la tête passe d'au travail à a fini à la relecture de la boîte, puis revient au repos", async () => {
   const view = render(
-    <Face doneMs={40} signals={{ waiting: false, working: true }} />,
+    <Face doneMs={40} signals={{ ...AT_WORK, checkedAt: 1 }} />,
   );
   const shown = () => view.container.querySelector("output")?.textContent;
   expect(shown()).toBe("working");
-  view.rerender(<Face doneMs={40} signals={REST} />);
-  // Au même rendu : le changement est lu pendant le rendu, pas après.
+  view.rerender(<Face doneMs={40} signals={{ ...REST, checkedAt: 1 }} />);
+  // La boîte n'est pas encore relue : toujours au travail, jamais une image au repos.
+  expect(shown()).toBe("working");
+  view.rerender(
+    <Face doneMs={40} signals={{ ...REST, checkedAt: Date.now() + 1 }} />,
+  );
   expect(shown()).toBe("done");
   await waitFor(() => expect(shown()).toBe("idle"));
 });
 
+test("sans relecture, le minuteur d'attente finit par dire « a fini »", async () => {
+  const view = render(
+    <Face
+      doneMs={DONE_MS}
+      settleMs={30}
+      signals={{ ...AT_WORK, checkedAt: 1 }}
+    />,
+  );
+  const shown = () => view.container.querySelector("output")?.textContent;
+  view.rerender(
+    <Face doneMs={DONE_MS} settleMs={30} signals={{ ...REST, checkedAt: 1 }} />,
+  );
+  expect(shown()).toBe("working");
+  await waitFor(() => expect(shown()).toBe("done"));
+});
+
 test("après un rechargement, le collègue est au repos : « a fini » ne se garde pas", () => {
-  const view = render(<Face doneMs={DONE_MS} signals={REST} />);
-  expect(view.container.querySelector("output")?.textContent).toBe("idle");
+  const view = render(<Face doneMs={DONE_MS} signals={AT_WORK} />);
+  view.rerender(<Face doneMs={DONE_MS} signals={REST} />);
+  expect(view.container.querySelector("output")?.textContent).toBe("done");
+  view.unmount();
+  // Une nouvelle tête, comme après un rechargement : rien de « a fini » ne l'a suivie.
+  const again = render(<Face doneMs={DONE_MS} signals={REST} />);
+  expect(again.container.querySelector("output")?.textContent).toBe("idle");
 });

@@ -19,9 +19,9 @@ import type { ChannelWork } from "@/lib/channels/queries";
  * - attend une validation : une carte en attente avec son `botId` et le `threadId` de la
  *   conversation ;
  * - au travail, ou réfléchit : le tour de la conversation, que `ChannelChat` décrit (`turn`), ou
- *   une entrée de `work` qui le nomme, comme dans la barre latérale : une tâche programmée qui
- *   tourne dans la conversation ouverte le montre au travail ici aussi ;
- * - a fini : 30 secondes après la fin du travail.
+ *   du `work`, comme dans la barre latérale : une tâche programmée qui tourne dans la conversation
+ *   ouverte, ou un relais dont il attend la réponse, le montre au travail ici aussi ;
+ * - a fini : 30 secondes après la fin du travail, une fois la boîte relue sans carte pour lui.
  *
  * L'appelant la remonte quand la conversation change (`key`), pour qu'un collègue n'hérite pas du
  * « a fini » d'un autre. Le tour d'une autre conversation est ignoré pour la même raison.
@@ -45,19 +45,18 @@ export function ConversationAvatar({
   turn: ConversationTurn | null;
   size: number;
 }) {
-  const keys = useQuery({
+  const inbox = useQuery({
     ...approvalInboxOptions(),
     refetchInterval: false,
     select: waitingKeys,
-  }).data;
+  });
   const ours = turn?.channelId === channelId ? turn : null;
   const state = useColleagueState({
     waiting:
-      threadId !== undefined && waitingIn(keys ?? [], threadId, agentIds),
-    working:
-      (ours?.working ?? false) ||
-      (work ?? []).some((entry) => agentIds.includes(entry.botId)),
+      threadId !== undefined && waitingIn(inbox.data ?? [], threadId, agentIds),
+    working: (ours?.working ?? false) || (work?.length ?? 0) > 0,
     thinking: ours?.thinking ?? false,
+    checkedAt: inbox.dataUpdatedAt,
   });
   return <ChannelAvatar participantIds={agentIds} size={size} state={state} />;
 }

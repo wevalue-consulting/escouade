@@ -43,6 +43,7 @@ export const Channel = memo(function Channel({
   busy,
   waiting = false,
   working = busy,
+  checkedAt,
   emphasis,
 }: {
   channelId: string;
@@ -62,6 +63,8 @@ export const Channel = memo(function Channel({
   waiting?: boolean;
   /** Escouade (#86) : son collègue IA est au travail (`workingInRow`). `busy` à défaut. */
   working?: boolean;
+  /** Escouade (#86) : quand la boîte des validations a été lue pour la dernière fois. */
+  checkedAt?: number;
   emphasis: MessageListEmphasis;
 }) {
   const queryClient = useQueryClient();
@@ -79,7 +82,7 @@ export const Channel = memo(function Channel({
     revealed.text || untitled || t("Nouvelle conversation", "New conversation");
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
   // Escouade (#86) : l'état de son collègue IA, avec « a fini » 30 secondes après le travail.
-  const state = useColleagueState({ waiting, working });
+  const state = useColleagueState({ waiting, working, checkedAt });
   const [confirming, setConfirming] = useState(false);
   const [renaming, setRenaming] = useState(false);
   /**

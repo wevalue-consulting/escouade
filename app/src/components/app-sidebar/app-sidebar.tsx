@@ -171,12 +171,15 @@ function ChannelRow({
   animateOrder,
   emphasis,
   waiting,
+  checkedAt,
 }: {
   channel: ChannelSummary;
   animateOrder: boolean;
   emphasis: MessageListEmphasis;
   /** The roster's `waitingKeys`: who a card in the approval inbox is holding up, and where. */
   waiting: readonly string[];
+  /** When the approval inbox was last read, so a row says "done" only once it has been read since. */
+  checkedAt: number;
 }) {
   const shouldReduceMotion = useReducedMotion();
   // Whether this row is unread, as a boolean, for the same reason `Channel` computes `isOpen`
@@ -216,6 +219,7 @@ function ChannelRow({
         busy={(channel.busy ?? false) || (channel.work?.length ?? 0) > 0}
         // Escouade (#86) : l'état de son collègue IA, selon la table « état ← signal » (spec 07).
         // Deux booléens, pour que la ligne mémorisée ne se redessine que quand ils changent.
+        checkedAt={checkedAt}
         waiting={waitingIn(waiting, channel.threadId, channel.agentIds)}
         working={workingInRow(channel)}
       />
@@ -236,12 +240,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
    * elle : l'annonce (`ColleagueAnnouncer`, montée à côté dans `_app.tsx`) relit la boîte toutes
    * les 10 secondes, et chaque observation qui a le sien en ajoute un.
    */
-  const waiting =
-    useQuery({
-      ...approvalInboxOptions(),
-      refetchInterval: false,
-      select: waitingKeys,
-    }).data ?? NO_WAITING;
+  const inbox = useQuery({
+    ...approvalInboxOptions(),
+    refetchInterval: false,
+    select: waitingKeys,
+  });
+  const waiting = inbox.data ?? NO_WAITING;
   const [search, setSearch] = useState("");
   const scrollRoot = useRef<HTMLDivElement>(null);
   const searching = search.trim().length > 0;
@@ -375,6 +379,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   key={channel.id}
                   animateOrder={animateOrder}
                   channel={channel}
+                  checkedAt={inbox.dataUpdatedAt}
                   waiting={waiting}
                 />
               ))}

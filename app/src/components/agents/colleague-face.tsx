@@ -312,10 +312,35 @@ function BeretBadge() {
 }
 
 /**
+ * Sous cette taille en pixels, le marqueur grossit d'un tiers : à 20 pixels, la plus petite tête de
+ * la conversation, les trois points et le « ! » d'un marqueur à l'échelle de la tête ne feraient
+ * qu'un pixel (spec 07, risques : essai à 20 pixels).
+ */
+const SMALL_FACE = 28;
+const SMALL_MARKER_SCALE = 1.35;
+
+/**
  * Escouade (#86) : le marqueur d'état, une forme par état visible (spec 07, §2), centré en bas à
  * droite de la tête. Les pastilles orange et verte étaient en haut à droite ; le haut est au béret.
+ * `scale` le grossit autour de son centre, traits compris.
  */
-function StateMarker({ state }: { state: ColleagueState }) {
+function StateMarker({
+  state,
+  scale = 1,
+}: {
+  state: ColleagueState;
+  scale?: number;
+}) {
+  const shape = markerShape(state);
+  if (!shape || scale === 1) return shape;
+  return (
+    <g transform={`translate(41 41) scale(${scale}) translate(-41 -41)`}>
+      {shape}
+    </g>
+  );
+}
+
+function markerShape(state: ColleagueState) {
   switch (state) {
     case "working":
     case "thinking":
@@ -466,7 +491,10 @@ export function ColleagueFace({
           </g>
         ) : null}
         {teamLead ? <BeretBadge /> : null}
-        <StateMarker state={state} />
+        <StateMarker
+          scale={size < SMALL_FACE ? SMALL_MARKER_SCALE : 1}
+          state={state}
+        />
       </svg>
     </span>
   );
