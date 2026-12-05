@@ -3,8 +3,15 @@ import type { ChannelWork } from "@/lib/channels/queries";
 import { t } from "@/lib/i18n";
 import { ProgressRow } from "./progress-row";
 
-/** A Bot as this person knows it: its name and the seed its avatar is drawn from. */
-export type KnownBot = { name: string; avatarSeed: string };
+/**
+ * A Bot as this person knows it: its name, the seed its avatar is drawn from, and whether it is a
+ * team lead (Escouade, #86: the beret badge).
+ */
+export type KnownBot = {
+  name: string;
+  avatarSeed: string;
+  isTeamLead?: boolean;
+};
 
 /**
  * What a conversation is waiting on, one row each, at the end of the transcript.
@@ -42,6 +49,9 @@ export function ChannelWorkRows({
                 name={name ?? t("Collègue IA", "Bot")}
                 seed={known?.avatarSeed ?? entry.botId}
                 size={20}
+                // Escouade (#86) : une entrée de `work` qui nomme ce collègue IA le dit au travail.
+                state="working"
+                teamLead={known?.isTeamLead === true}
               />
             }
           />

@@ -32,6 +32,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { colleagueLabel } from "@/components/agents/colleague-face";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import {
   ActiveBotProvider,
@@ -291,9 +292,14 @@ describe("la carte d'une consultation", () => {
       expect(ligne.getByText(TACHE)).toBeTruthy();
       expect(ligne.getByText("En cours")).toBeTruthy();
       // Sa tête, qui travaille. Son nom est écrit à côté : la tête ne le redit pas aux lecteurs d'écran.
+      // Son texte alternatif, caché, dit le nom et l'état comme partout (#86, spec 07).
       const tete = li.querySelector("[data-colleague-state]") as HTMLElement;
-      expect(tete.getAttribute("aria-label")).toBe(nom);
+      expect(tete.getAttribute("aria-label")).toBe(
+        colleagueLabel(nom, { state: "working" }),
+      );
       expect(tete.getAttribute("data-colleague-state")).toBe("working");
+      // Spécialiste consulté au travail : le marqueur des trois points (#86, spec 07).
+      expect(tete.querySelector("[data-marker='working']")).not.toBeNull();
       expect(tete.closest('[aria-hidden="true"]')).not.toBeNull();
       expect(within(li).queryByRole("link")).toBeNull();
     }

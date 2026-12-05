@@ -1062,4 +1062,62 @@ describe("agent profile store integration", () => {
       }
     }
   });
+
+  test("la liste dit chef d'équipe un collègue intégré marqué, jamais un distant ni un autre (#86)", async () => {
+    const administrator = await createUser("admin");
+    // Le marqueur de #81 : `teamLead: true` dans la configuration d'un collègue intégré.
+    const lead = await createProfileFixture({
+      owner: null,
+      visibility: "public",
+      configuration: { systemPrompt: "Coordonne l'équipe.", teamLead: true },
+    });
+    const plain = await createProfileFixture({
+      owner: null,
+      visibility: "public",
+      configuration: { systemPrompt: "Aide." },
+    });
+    // Un collègue à sa propre adresse qui garde le marqueur n'est pas chef d'équipe (`teamLeadOf`).
+    const remote = await createProfileFixture({
+      owner: null,
+      visibility: "public",
+      configuration: {
+        endpoint: "https://seed.example.test/ag-ui",
+        teamLead: true,
+      },
+    });
+    for (const agentId of [lead.agentId, plain.agentId])
+      await database
+        .update(agents)
+        .set({ type: "built_in" })
+        .where(eq(agents.id, agentId));
+
+    const app = new Hono<{ Variables: AppVariables }>();
+    app.route(
+      "/",
+      createAgentRoutes(store, async (context, next) => {
+        context.set("actor", {
+          ...administrator,
+          email: `${administrator.id}@example.test`,
+        });
+        await next();
+      }),
+    );
+    const response = await app.request("http://openbot.test/");
+    expect(response.status).toBe(200);
+    const { agents: listed } = (await response.json()) as {
+      agents: { id: string; isTeamLead: boolean }[];
+    };
+    const leadOf = (agentId: string) => {
+      const found = listed.find((agent) => agent.id === agentId);
+      if (!found) throw new Error(`${agentId} absent de la liste`);
+      return found.isTeamLead;
+    };
+    expect(leadOf(lead.agentId)).toBe(true);
+    expect(leadOf(plain.agentId)).toBe(false);
+    expect(leadOf(remote.agentId)).toBe(false);
+    // La lecture d'un seul collègue suit la même règle.
+    expect((await profileById(administrator, lead.agentId)).isTeamLead).toBe(
+      true,
+    );
+  });
 });

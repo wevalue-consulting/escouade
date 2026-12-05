@@ -5,7 +5,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { ConversationAvatar } from "@/components/channels/conversation-avatar";
+import type { ConversationTurn } from "@/lib/agents/colleague-state";
 import {
   type ApprovalInboxData,
   carryingOnAfterApproval,
@@ -89,6 +92,14 @@ let decisions: string[] = [];
 let stored: Message[];
 /** How many times the conversation has read it. */
 let historyReads = 0;
+/** Escouade (#86) : les lectures de la boîte des validations. */
+let approvalReads = 0;
+/**
+ * Escouade (#86) : le mode du déploiement. En `sse`, le mode par défaut, ouvrir la conversation
+ * rejoint son fil par `/connect`, qui répond avec la latence d'un vrai réseau. En `sse-answering`,
+ * le fil porte un tour que le collègue n'a pas fini : la jonction le suit au-delà de son délai.
+ */
+let joinMode: "intelligence" | "sse" | "sse-answering" = "intelligence";
 const searched = {
   id: "search-result",
   role: "tool",
@@ -154,8 +165,10 @@ beforeAll(() => {
       const method = (
         input instanceof Request ? input.method : (init?.method ?? "GET")
       ).toUpperCase();
-      if (url.pathname === "/api/approvals")
+      if (url.pathname === "/api/approvals") {
+        approvalReads += 1;
         return NativeResponse.json(inbox());
+      }
       if (url.pathname === "/api/approvals/approval-1/decision") {
         const request =
           input instanceof Request ? input : new Request(url, init);
@@ -186,14 +199,54 @@ beforeAll(() => {
            * Intelligence mode, as a deployment runs. Nothing answers on the socket, so the
            * conversation is restored from its history.
            */
-          mode: "intelligence",
-          intelligence: { wsUrl: "ws://127.0.0.1:9/client" },
+          ...(joinMode !== "intelligence"
+            ? { mode: "sse" }
+            : {
+                mode: "intelligence",
+                intelligence: { wsUrl: "ws://127.0.0.1:9/client" },
+              }),
           telemetryDisabled: true,
         });
       /*
        * Intelligence's connect: nothing running on the thread, so no join. The conversation is
        * drawn from its history, which ends on the step the run stopped on to ask.
        */
+      if (url.pathname.endsWith("/connect") && joinMode === "sse") {
+        // La jonction rejoue le fil, au repos, le temps que React dessine pendant qu'elle dure.
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return new NativeResponse(
+          [
+            { type: "RUN_STARTED", threadId: channel.threadId, runId: "join" },
+            { type: "MESSAGES_SNAPSHOT", messages: stored },
+            { type: "RUN_FINISHED", threadId: channel.threadId, runId: "join" },
+          ]
+            .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+            .join(""),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      }
+      if (url.pathname.endsWith("/connect") && joinMode === "sse-answering") {
+        const frame = (event: unknown) =>
+          new TextEncoder().encode(`data: ${JSON.stringify(event)}
+
+`);
+        const run = { threadId: channel.threadId, runId: "carried" };
+        return new NativeResponse(
+          new ReadableStream({
+            async start(controller) {
+              controller.enqueue(frame({ type: "RUN_STARTED", ...run }));
+              controller.enqueue(
+                frame({ type: "MESSAGES_SNAPSHOT", messages: stored }),
+              );
+              // Le tour finit après le délai de la jonction (1,5 seconde).
+              await new Promise((resolve) => setTimeout(resolve, 2_500));
+              controller.enqueue(frame({ type: "RUN_FINISHED", ...run }));
+              controller.close();
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      }
       if (url.pathname.endsWith("/connect"))
         return new NativeResponse(null, { status: 204 });
       if (/\/api\/channels\/[^/]+\/(activity|busy)$/.test(url.pathname))
@@ -216,6 +269,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  joinMode = "intelligence";
 });
 afterAll(async () => {
   await settleReactWork();
@@ -223,12 +277,8 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-function mounting() {
-  status = "pending";
-  decidedAt = null;
-  later = [];
-  stored = [ask, geocode, geocoded, search];
-  decisions = [];
+/** The conversation's row in the sidebar's list, as the server returns it. */
+function seedList() {
   queryClient.setQueryData(channelKeys.list(), {
     pages: [
       {
@@ -248,10 +298,23 @@ function mounting() {
     ],
     pageParams: [""],
   });
+}
+
+function mounting(onTurn?: (turn: ConversationTurn) => void) {
+  status = "pending";
+  decidedAt = null;
+  later = [];
+  stored = [ask, geocode, geocoded, search];
+  decisions = [];
+  seedList();
   return render(
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
-        <ChannelChat channel={channel} runtimeAgentId="maps-bot" />
+        <ChannelChat
+          channel={channel}
+          onTurn={onTurn}
+          runtimeAgentId="maps-bot"
+        />
       </CopilotKitProvider>
     </QueryClientProvider>,
   );
@@ -291,6 +354,132 @@ test("after Allow once, the conversation shows the Bot working until the server'
   await act(() => queryClient.invalidateQueries({ queryKey: ["approvals"] }));
   await waitFor(() => expect(view.container.querySelector(WORKING)).toBeNull());
 });
+
+/*
+ * Escouade (#86) : ce que la conversation dit de son tour à la tête de l'en-tête, qui est hors
+ * d'elle. La reprise par le serveur après une validation est « au travail » (spec 07, table « état ←
+ * signal »), jusqu'à la fin de son tour, et le démontage remet au repos.
+ */
+test("la conversation dit à l'en-tête qu'il travaille pendant la reprise, puis qu'il s'est arrêté", async () => {
+  const turns: ConversationTurn[] = [];
+  const view = mounting((turn) => turns.push(turn));
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  const rest = { channelId: channel.id, working: false, thinking: false };
+
+  const allow = await view.findByRole("button", { name: "Allow once" });
+  expect(turns.at(-1)).toEqual(rest);
+
+  await user.click(allow);
+  await waitFor(() => expect(turns.at(-1)?.working).toBe(true));
+  // L'étape qu'il reprend est un appel d'outil sans résultat : au travail, pas « réfléchit ».
+  expect(turns.at(-1)?.thinking).toBe(false);
+
+  status = "completed";
+  const read = approvalReads;
+  await act(() => queryClient.invalidateQueries({ queryKey: ["approvals"] }));
+  await waitFor(() => expect(turns.at(-1)).toEqual(rest));
+  // La lecture qui a dit la fin, puis celle que la fin du tour demande : la tête attend cette
+  // seconde lecture pour dire « a fini ».
+  await waitFor(() => expect(approvalReads).toBeGreaterThanOrEqual(read + 2));
+
+  turns.length = 0;
+  view.unmount();
+  expect(turns).toEqual([rest]);
+});
+
+/**
+ * Escouade (#86) : la conversation ouverte comme la route l'ouvre, avec la tête de son en-tête
+ * nourrie par `onTurn`. Rend ce que la conversation a dit de son tour, et l'état de la tête.
+ */
+function openWithHeader() {
+  status = "completed";
+  decidedAt = "2026-11-08T09:01:00.000Z";
+  later = [];
+  stored = [ask, geocode, geocoded, search, searched, said(WHOLE)];
+  decisions = [];
+  seedList();
+  const turns: ConversationTurn[] = [];
+  function Page() {
+    const [turn, setTurn] = useState<ConversationTurn | null>(null);
+    const [onTurn] = useState(() => (next: ConversationTurn) => {
+      turns.push(next);
+      setTurn(next);
+    });
+    return (
+      <>
+        <ConversationAvatar
+          agentIds={channel.agentIds}
+          channelId={channel.id}
+          size={22}
+          threadId={channel.threadId}
+          turn={turn}
+        />
+        <ChannelChat
+          channel={channel}
+          onTurn={onTurn}
+          runtimeAgentId="maps-bot"
+        />
+      </>
+    );
+  }
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
+        <Page />
+      </CopilotKitProvider>
+    </QueryClientProvider>,
+  );
+  const header = () =>
+    view.container
+      .querySelector("[data-colleague-state]")
+      ?.getAttribute("data-colleague-state");
+  return { turns, header };
+}
+
+/*
+ * Escouade (#86) : ouvrir une conversation où rien ne tourne. Rejoindre son fil met
+ * `agent.isRunning` à vrai le temps de la jonction ; ce n'est pas un tour, et l'en-tête ne dit ni
+ * « au travail » ni « a fini ».
+ */
+test("ouvrir une conversation au repos ne fait dire à l'en-tête ni « au travail » ni « a fini »", async () => {
+  joinMode = "sse";
+  const reads = historyReads;
+  const { turns, header } = openWithHeader();
+  const seen: (string | null | undefined)[] = [];
+  const watch = setInterval(() => {
+    if (seen.at(-1) !== header()) seen.push(header());
+  }, 5);
+  try {
+    // La jonction est finie, et la conversation est tirée de son fil.
+    await waitFor(() => expect(historyReads).toBeGreaterThan(reads));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1_000)));
+  } finally {
+    clearInterval(watch);
+  }
+  expect(turns.length).toBeGreaterThan(0);
+  expect(turns.some((turn) => turn.working)).toBe(false);
+  expect(seen).not.toContain("working");
+  expect(seen).not.toContain("done");
+  expect(header()).toBe("idle");
+});
+
+/*
+ * Escouade (#86) : rouvrir une conversation où le collègue répond encore. Sa ligne dans la liste a
+ * pu perdre son `busy` (l'ouverture relit la liste) : la jonction, qui suit son tour jusqu'au bout,
+ * le dit au travail, puis la fin de ce tour dit « a fini ».
+ */
+test("une conversation où le collègue répond encore : la jonction le dit au travail, puis a fini", async () => {
+  joinMode = "sse-answering";
+  const { turns, header } = openWithHeader();
+  // Au-delà du délai de la jonction : elle porte le tour.
+  await waitFor(() => expect(turns.at(-1)?.working).toBe(true), {
+    timeout: 3_000,
+  });
+  expect(["working", "thinking"]).toContain(header() ?? "");
+  // Le tour finit, la boîte est relue sans carte : a fini.
+  await waitFor(() => expect(header()).toBe("done"), { timeout: 4_000 });
+  expect(turns.at(-1)?.working).toBe(false);
+}, 20_000);
 
 /*
  * A request the resume loop is still retrying, or gave up on without finishing, is not a turn the

@@ -33,6 +33,10 @@ import {
 import { VoiceCallWidget } from "@/components/channels/voice-call-widget";
 import { HandoffResumeNotice } from "@/components/computer/handoff-resume-notice";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
+import {
+  type ConversationTurn,
+  conversationTurn,
+} from "@/lib/agents/colleague-state";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   answerPersonQuestionMutationOptions,
@@ -509,9 +513,15 @@ function authoredComponents(): ReadonlySet<string> {
 export function ChannelChat({
   channel,
   runtimeAgentId,
+  onTurn,
 }: {
   channel: AgentChannel;
   runtimeAgentId: string;
+  /**
+   * Escouade (#86) : au travail et réfléchit, à chaque changement, pour la tête du collègue IA dans
+   * l'en-tête de la conversation, qui est hors de ce composant. Au repos quand il se démonte.
+   */
+  onTurn?: (turn: ConversationTurn) => void;
 }) {
   // The core attaches the frontend tool registry; direct agent runs do not.
   const { copilotkit } = useCopilotKit();
@@ -614,6 +624,12 @@ export function ChannelChat({
    */
   const [restoring, setRestoring] = useState(seed === null);
   /**
+   * Escouade (#86) : la jonction du fil porte un tour que le collègue n'a pas fini, et le suit
+   * jusqu'à sa fin (`onAnswering`). La tête de l'en-tête le dit au travail : un tour que ce montage
+   * n'a pas lancé, quand la ligne de la conversation a perdu son `busy` à une relecture de la liste.
+   */
+  const [joinCarries, setJoinCarries] = useState(false);
+  /**
    * How many stored turns this app could not read.
    *
    * Held rather than derived, because the transcript is the running agent's once history is handed
@@ -669,6 +685,7 @@ export function ChannelChat({
           answering: () => lastRun.running() || rosterSaysWorking(channel.id),
           onAnswering: () => {
             if (current) setRestoring(false);
+            if (current) setJoinCarries(true);
           },
         });
       } catch {
@@ -680,6 +697,7 @@ export function ChannelChat({
       } finally {
         lastRun.stop();
         openJoined.current();
+        setJoinCarries(false);
       }
       /*
        * The last run failed, so say so again, as the turn did when it failed. Only from a replay
@@ -1026,6 +1044,42 @@ export function ChannelChat({
     if (wasCarryingOn.current && !carryingOn) pullHistoryRef.current?.();
     wasCarryingOn.current = carryingOn;
   }, [carryingOn]);
+
+  /*
+   * Escouade (#86, spec 07) : la tête de l'en-tête dit ce que fait le collègue IA. Le tour et la
+   * reprise après une validation, pas `agent.isRunning`, pour les raisons dites plus haut ; pendant
+   * le tour, « réfléchit » tant qu'aucun appel d'outil n'attend son résultat. Rejoindre le fil, à
+   * chaque ouverture, met aussi `agent.isRunning` à vrai le temps de la jonction : compté, il ferait
+   * dire « au travail » puis « a fini » à un collègue au repos. Un tour que ce montage n'a pas lancé,
+   * l'en-tête le lit dans la ligne de la conversation (`ConversationAvatar`), et dans la jonction
+   * quand elle le porte (`joinCarries`).
+   */
+  const turn = conversationTurn({
+    turnsInFlight,
+    carryingOn,
+    joinCarries,
+    messages: agent.messages,
+  });
+  useEffect(() => {
+    onTurn?.({
+      channelId: channel.id,
+      working: turn.working,
+      thinking: turn.thinking,
+    });
+    return () =>
+      onTurn?.({ channelId: channel.id, working: false, thinking: false });
+  }, [onTurn, channel.id, turn.working, turn.thinking]);
+  /*
+   * Le tour vient de s'arrêter : une validation l'a peut-être arrêté. La boîte est relue tout de
+   * suite, et la tête attend cette relecture pour dire « a fini » ou « attend votre validation »
+   * (`useColleagueState`).
+   */
+  const turnWasWorking = useRef(turn.working);
+  useEffect(() => {
+    if (turnWasWorking.current && !turn.working)
+      void queryClient.invalidateQueries({ queryKey: ["approvals"] });
+    turnWasWorking.current = turn.working;
+  }, [turn.working]);
 
   /**
    * Tell the roster what was just said. Failures here must not block the conversation.
@@ -1810,7 +1864,16 @@ export function ChannelChat({
                         `${botName} lit votre réponse…`,
                         `${botName} is reading your answer…`,
                       )}
-                      media={<BotOrb name={botName} seed={botSeed} size={20} />}
+                      media={
+                        <BotOrb
+                          name={botName}
+                          seed={botSeed}
+                          size={20}
+                          // Il lit la réponse : il est au travail (#86).
+                          state="working"
+                          teamLead={botProfile?.isTeamLead === true}
+                        />
+                      }
                     />
                   ) : null}
                   <ChannelWorkRows

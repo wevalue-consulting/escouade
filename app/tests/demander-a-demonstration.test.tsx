@@ -26,6 +26,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useReducer } from "react";
+import { colleagueLabel } from "@/components/agents/colleague-face";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import type { AgentProfile } from "@/lib/agents/queries";
 import {
@@ -287,7 +288,7 @@ test("« Demander à Subventions » ouvre sa conversation, le texte écrit, rien
   expect(within(enCours).getByText("En cours")).toBeTruthy();
   expect(
     enCours.querySelector("[data-colleague-state]")?.getAttribute("aria-label"),
-  ).toBe("Subventions");
+  ).toBe(colleagueLabel("Subventions", { state: "working" }));
   raconte(
     "Carte de la consultation : la tête et le nom de Subventions, la tâche, « En cours », pas de bouton.",
   );

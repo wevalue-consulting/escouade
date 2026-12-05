@@ -63,9 +63,18 @@ Rien n'est téléchargé d'ailleurs : c'est la même application, servie par vot
 Soyez précis sur le résultat attendu : le document à produire, le ton, la date limite, la personne
 concernée. Le collègue IA vous montre ce qu'il fait au fur et à mesure.
 
-Sa tête vous dit où il en est : il cligne des yeux au repos, ses yeux balaient l'écran quand il
-travaille, des bulles s'allument quand il réfléchit, une pastille rouge bat quand il attend votre
-validation, et il sourit quand il a fini.
+Sa tête vous dit où il en est, dans la conversation comme dans la liste des conversations. Un
+marqueur, en bas à droite de sa tête, le dit par sa forme :
+
+- trois points sur fond bleu : il travaille, ou il réfléchit ;
+- un rond orange marqué d'un « ! », qui bat : il attend votre validation ;
+- un rond vert marqué d'une coche : il a fini. Le marqueur reste 30 secondes, puis disparaît ;
+- pas de marqueur : il est au repos.
+
+Son visage suit aussi : il cligne des yeux au repos, ses yeux balaient l'écran quand il travaille,
+des bulles s'allument quand il réfléchit, et il sourit quand il a fini. Un lecteur d'écran dit son
+nom, son rôle de chef d'équipe et son état, et annonce quand un collègue IA attend votre validation.
+« A fini » ne se garde pas : après un rechargement de la page, le collègue IA est au repos.
 
 ## Joindre un PDF
 
@@ -114,7 +123,9 @@ qu'un administrateur a partagé avec vous s'utilise comme les autres.
 ## Confier une demande à un chef d'équipe
 
 **Disponible.** Un chef d'équipe (« Chef d'équipe » dans le paquet par défaut) ne fait pas le
-travail de ses spécialistes : il répartit votre demande entre les collègues IA de son équipe. Pour
+travail de ses spécialistes : il répartit votre demande entre les collègues IA de son équipe. Vous le
+reconnaissez au béret posé en haut à gauche de sa tête, dans la liste des conversations, dans la
+conversation et à l'écran **Vos collègues IA** de la première connexion. Pour
 « Où en est la demande de subvention de la commune, et qu'avons-nous reçu d'elle ? » :
 
 1. il découpe la demande en questions, une pour Subventions, une pour Courrier ;

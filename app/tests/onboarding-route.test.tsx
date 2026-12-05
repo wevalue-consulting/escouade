@@ -807,6 +807,9 @@ test("Your Bots shows the colleagues, team lead first, each with a face, a name 
     expect(
       row.querySelector('[aria-hidden="true"] [role="img"]'),
     ).not.toBeNull();
+  // Escouade (#86, spec 07) : le chef d'équipe porte la pastille du béret sur sa tête, lui seul.
+  expect(rows[0]?.querySelector("[data-mark='team-lead']")).not.toBeNull();
+  expect(rows[1]?.querySelector("[data-mark='team-lead']")).toBeNull();
   // Its button names who it opens a conversation with.
   expect(footerButtons(view)).toEqual(["Back", "Skip", "Message Team Lead"]);
 });

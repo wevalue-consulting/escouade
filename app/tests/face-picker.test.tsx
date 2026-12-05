@@ -24,7 +24,8 @@ test("24 têtes à choisir, toutes différentes", () => {
   expect(
     new Set(COLLEAGUE_FACES.map((look) => JSON.stringify(look))).size,
   ).toBe(24);
-  expect(colleagueLook("tete-06").accessory).toBe("beret");
+  // Le béret est le signe du chef d'équipe (#86) : tete-06 porte l'étoile.
+  expect(colleagueLook("tete-06").accessory).toBe("star");
   expect(faceSeed(0)).toBe("tete-01");
   expect(randomFaceSeed()).toMatch(/^tete-(0[1-9]|1\d|2[0-4])$/);
 });
