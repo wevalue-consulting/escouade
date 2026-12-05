@@ -284,8 +284,9 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   toute carte que `decideAction` fait demander quand les règles personnelles sont désactivées (la
   carte d'un partage d'information privée, elle, est fermée de toute façon depuis #174). Sous une règle personnelle « Agir si c'est
   déjà autorisé », la carte d'une action sensible (envoi, suppression, partage, publication,
-  paiement, paramètres de sécurité) reste ordinaire, de même que, pour une règle sans compte, celle
-  d'un appel qui nomme un compte : la règle ne les atteint pas, et ces deux choix y prennent effet.
+  paiement, mot de passe ou autre identifiant, paramètres de sécurité) reste ordinaire, de même que,
+  pour une règle sans compte, celle d'un appel qui nomme un compte : la règle ne les atteint pas, et
+  ces deux choix y prennent effet.
   Depuis Slack ou Teams, une carte fermée ne s'autorise que si elle montre toute l'action : sous ces
   règles, ou règles personnelles désactivées, une action plus longue que la carte se décide dans
   Escouade. « What would happen if… » le dit aussi.
@@ -304,7 +305,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   à 280 caractères passait pour entier. Couper l'interrupteur des validations, ou ajouter une règle
   personnelle, ne retire plus une telle demande en attente. Une règle « Agir sans demander »
   enregistrée avant (un ancien « Toujours ici ») laisse encore passer le partage sans carte, si
-  aucune règle plus stricte ne vise ce partage : la personne la retire dans Paramètres → Validations.
+  aucune règle plus stricte ne vise ce partage : la personne la retire sur la page du collègue IA,
+  dans Règles de validation.
   Correction d'un défaut antérieur : le contrôle laissait passer le partage devant toute règle
   personnelle de ce public, quel que soit son comportement, même « Demander avant d'agir » ou « Vous
   laisser la main », et même quand l'administrateur avait désactivé les règles personnelles ; il
@@ -420,6 +422,15 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   édition n'a pas d'administrateur, et la documentation d'Escouade ne la décrit pas. Une équipe
   garde le renvoi. Le garde-fou `tests/no-openbot-in-user-copy.test.ts` lit aussi les scripts
   Python de `shared`, en entier.
+- **Validations : suites de #169** (#213). Règles personnelles désactivées par l'administrateur,
+  Paramètres → Validations ne dit plus qu'on peut autoriser une action « pour une conversation, ou
+  toujours » : « Vous pouvez autoriser chaque action une fois, ou la refuser. » La description des
+  actions soumises à validation, dans Administration → Validations, dit de même que « Les membres
+  choisissent » ne laisse alors que « Autoriser une fois » et « Refuser ». `docs/approvals.md` et ses
+  deux schémas suivent les libellés de l'interface et du glossaire (Pour cette conversation, Toujours
+  ici, Paramètres → Validations, Relecture automatique, règle d'équipe). Les guides disent qu'une
+  règle qui ne vise qu'un collègue IA, dont celle d'un « Toujours ici », se règle sur la page de ce
+  collègue IA, dans Règles de validation, et nomment les mots de passe parmi les actions sensibles.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

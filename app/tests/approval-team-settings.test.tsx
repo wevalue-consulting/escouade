@@ -87,8 +87,12 @@ const inbox = {
   questions: [],
 };
 
+/** Per-test changes to the inbox the server returns. */
+let inboxOverride: Record<string, unknown> = {};
+
 beforeEach(() => {
   sent.length = 0;
+  inboxOverride = {};
   global.fetch = Object.assign(
     async (path: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = String(path);
@@ -100,7 +104,8 @@ beforeEach(() => {
         });
         return Response.json({ ok: true });
       }
-      if (url === "/api/approvals") return Response.json(inbox);
+      if (url === "/api/approvals")
+        return Response.json({ ...inbox, ...inboxOverride });
       if (url === "/api/approvals/shared-use")
         return Response.json({ requests: [] });
       if (url === "/api/me")
@@ -183,4 +188,26 @@ test("an administrator adds a team rule for every Bot", async () => {
       },
     }),
   );
+});
+
+test("with personal rules on, Members choose is said to offer once, for a conversation, or always", async () => {
+  const view = draw();
+  expect(
+    await view.findByText(
+      /With Members choose, a member can allow one once, for a conversation, or always\./,
+    ),
+  ).toBeTruthy();
+});
+
+test("with personal rules off, Members choose is said to leave only Allow once and Deny", async () => {
+  // Escouade (#213) : aucune réponse durable d'un membre ne compte alors, et la carte n'offre que
+  // « Autoriser une fois » et « Refuser » (#169). La description ne promet plus les trois réponses.
+  inboxOverride = { team: { ...inbox.team, customRulesEnabled: false } };
+  const view = draw();
+  expect(
+    await view.findByText(
+      /Personal rules are turned off, so Members choose leaves only Allow once and Deny, like Ask every time\./,
+    ),
+  ).toBeTruthy();
+  expect(view.queryByText(/for a conversation, or always/)).toBeNull();
 });
