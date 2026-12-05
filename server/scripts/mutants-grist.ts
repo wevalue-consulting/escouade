@@ -507,8 +507,8 @@ const MUTANTS: Mutant[] = [
   {
     name: "Grist injoignable pendant une écriture : rien ne dit de relire",
     file: GRIST,
-    from: "options.write\n        ? \"Grist n'a pas pu être joint.",
-    to: "false\n        ? \"Grist n'a pas pu être joint.",
+    from: 'nothing:\n      "Rien ne dit que l\'écriture a eu lieu : relis les enregistrements avant de réessayer.",',
+    to: 'nothing: "Rien n\'a été écrit.",',
     suite: TRANSPORT_SUITE,
   },
   {

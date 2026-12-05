@@ -355,11 +355,8 @@ async function grist(
           : `Grist n'a pas répondu en 30 secondes. ${call.nothing}`,
       );
     }
-    return fail(
-      options.write
-        ? "Grist n'a pas pu être joint. Rien ne dit que l'écriture a eu lieu : relis les enregistrements avant de réessayer."
-        : `Grist n'a pas pu être joint. ${call.nothing}`,
-    );
+    // Pendant une écriture, `call.nothing` dit de relire les enregistrements (`writeRecords`).
+    return fail(`Grist n'a pas pu être joint. ${call.nothing}`);
   }
   if (response.status >= 300 && response.status < 400) {
     await response.body?.cancel().catch(() => {});
