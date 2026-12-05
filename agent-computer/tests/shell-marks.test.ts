@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  CONTINUED,
   createMarkScanner,
   type MarkEvent,
   readableOutput,
@@ -18,6 +17,7 @@ import {
 const NONCE = "8f14e45fceea167a5a36dedd4bea2543";
 const ended = (nonce: string, status: number) =>
   `\x1b]6973;D;${nonce};${status}\x07`;
+const continued = (nonce: string) => `\x1b]6973;P;${nonce}\x07`;
 const PROMPT = "\x1b[?2004h\x1b[38;5;147m~\x1b[0m $ ";
 
 function scanAll(chunks: string[]): MarkEvent[] {
@@ -59,15 +59,22 @@ describe("reading the shell's marks", () => {
       );
   });
 
-  test("the unfinished-command mark and an exit status above 9 are read", () => {
+  test("the unfinished-command mark with its nonce, and an exit status above 9, are read", () => {
     expect(
-      normalised(scanAll([`echo "x\r\n${CONTINUED}> ${ended(NONCE, 130)}`])),
+      normalised(
+        scanAll([`echo "x\r\n${continued(NONCE)}> ${ended(NONCE, 130)}`]),
+      ),
     ).toEqual([
       { type: "text", text: 'echo "x\r\n' },
-      { type: "mark", mark: { kind: "continued" } },
+      { type: "mark", mark: { kind: "continued", nonce: NONCE } },
       { type: "text", text: "> " },
       { type: "mark", mark: { kind: "ended", nonce: NONCE, status: 130 } },
     ]);
+  });
+
+  test("an unfinished-command mark without a nonce is text", () => {
+    const bare = "before\x1b]6973;P\x07after";
+    expect(normalised(scanAll([bare]))).toEqual([{ type: "text", text: bare }]);
   });
 
   test("text that only looks like a mark is text", () => {

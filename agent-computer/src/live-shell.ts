@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { Terminal as ScreenModel } from "@xterm/headless";
 import {
-  CONTINUED,
+  CONTINUED_PREFIX,
   createMarkScanner,
   MARK_OSC,
   type ShellMark,
@@ -60,6 +60,13 @@ const START_TIMEOUT_MS = 15_000;
 const PROMPT_GRACE_MS = 750;
 /** Between asking a command to stop and making it. */
 const INTERRUPT_GRACE_MS = 2_000;
+/**
+ * An unfinished command is dropped with Ctrl-C, and bash can leave that Ctrl-C half done (#135; see
+ * `abandon` in `execute`). Until the end mark comes, bash is woken this often, and past the limit the
+ * shell is ended, as for a command that would not stop.
+ */
+const ABANDON_NUDGE_MS = 200;
+const ABANDON_LIMIT_MS = 2_000;
 /** A shell nobody is watching or using is stopped after this, and starts again when it is next needed. */
 const IDLE_MS = 60 * 60 * 1000;
 /** A command's output kept while it arrives, trimmed from the start past twice this. */
@@ -70,6 +77,8 @@ const MAX_HELD_OUTPUT = MAX_KEPT_OUTPUT * 2;
 const SHELL_ENDED = "The shell ended. A new one starts when it's next used.";
 const COMMAND_WOULD_NOT_STOP =
   "The command didn't stop, so the shell ended. A new one starts when it's next used.";
+const INCOMPLETE_WOULD_NOT_DROP =
+  "The shell kept waiting for the rest of a command, so it ended. A new one starts when it's next used.";
 
 /** What a command's run reports, before the shell module shapes it for the HTTP answer. */
 export type CommandOutcome = {
@@ -119,6 +128,8 @@ type Run = {
   timedOut: boolean;
   stopped: boolean;
   finish: (status: number) => void;
+  /** The shell is waiting for the rest of this command: drop it. */
+  abandon: () => void;
 };
 
 type Running = {
@@ -187,6 +198,10 @@ export function findBash(): string {
  *
  * The marks' variables are read-only, so neither the Bot nor a person can switch them off by accident
  * and leave every later command waiting for an end that never comes. PS1 stays theirs.
+ *
+ * `PS2` reads the command's nonce when it is shown, through a command substitution: bash expands one
+ * in a prompt only with `promptvars` on, so the end mark's function turns it back on before every
+ * prompt.
  */
 function startupFile(turnFile: string): string {
   return `# The Bot's live shell. Written by the computer; see agent-computer/src/live-shell.ts.
@@ -198,15 +213,21 @@ stty -ixon 2>/dev/null
 __openbot_prompt() {
   local status=$?
   local turn=
+  shopt -s promptvars
   IFS= read -r turn < '${turnFile}' 2>/dev/null
   printf '\\033]${MARK_OSC};D;%s;%s\\007' "$turn" "$status"
+}
+__openbot_turn() {
+  local turn=
+  IFS= read -r turn < '${turnFile}' 2>/dev/null
+  printf '%s' "$turn"
 }
 PROMPT_COMMAND=__openbot_prompt
 PS0='${STARTED.replace("\x1b", "\\033").replace("\x07", "\\007")}'
 PS1='\\[\\033[38;5;147m\\]\\w\\[\\033[0m\\] \\$ '
-PS2='\\[${CONTINUED.replace("\x1b", "\\033").replace("\x07", "\\007")}\\]> '
+PS2='\\[${CONTINUED_PREFIX.replace("\x1b", "\\033")}$(__openbot_turn)\\007\\]> '
 readonly PROMPT_COMMAND PS0 PS2
-readonly -f __openbot_prompt
+readonly -f __openbot_prompt __openbot_turn
 `;
 }
 
@@ -373,10 +394,18 @@ export function createLiveShell(options: LiveShellOptions) {
     }
     if (mark.kind === "continued") {
       atPrompt = false;
-      // The shell wants the rest of a command the Bot sent whole: it is unfinished, so abandon it.
-      if (run && !run.incomplete) {
+      /*
+       * The shell wants the rest of a command the Bot sent whole: it is unfinished, so abandon it.
+       * Only with this command's nonce. One that a command printed (a file it reads, a page it
+       * fetches) has another nonce or none, and is output: pressing Ctrl-C for it would interrupt a
+       * command that was never unfinished, or the next one if it came after the end, and the
+       * abandon would end the shell if the command took no notice. Not "before the start mark"
+       * either: a command of several lines gets a start mark for each line that runs, so bash can
+       * ask for the rest of a later line after one.
+       */
+      if (run && mark.nonce === run.nonce && !run.incomplete) {
         run.incomplete = true;
-        running?.terminal.write("\x03");
+        run.abandon();
       }
       return;
     }
@@ -555,6 +584,44 @@ export function createLiveShell(options: LiveShellOptions) {
     const ended = new Promise<number>((resolve) => {
       finish = resolve;
     });
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    /*
+     * WHY CTRL-C IS NOT ENOUGH ON ITS OWN (#135). It is sent the moment the `> ` prompt's mark is read,
+     * so it often reaches bash while readline is still drawing that prompt rather than waiting for a
+     * key. Readline then does half of what Ctrl-C does: it clears the line, echoes ^C and passes the
+     * interrupt on to bash, which notes it and acts on it only when readline next comes back from
+     * waiting for a key. Readline goes back to waiting, so the end mark never comes and the run waits
+     * for its deadline (two minutes by default). Measured on the test bench: about one fresh shell in a
+     * hundred, and one command in ten with the processors busy.
+     *
+     * The next signal readline takes while it waits makes bash finish the interrupt, so bash is sent
+     * SIGWINCH until the end mark comes. Not Ctrl-C again: one that arrived after bash had already
+     * gone back to its prompt would interrupt whatever ran next. SIGWINCH, to bash alone, makes it read
+     * the terminal's size again and readline redraw the line it is on: harmless whether bash has
+     * dropped the command yet or not, and it does not reach a command bash runs next. Past the limit,
+     * the shell is ended, as for a command that would not stop, so whatever else keeps bash from
+     * dropping the command cannot hold the Bot either.
+     *
+     * Every timer goes into `timers`, which the end of the run clears: a nudge left running after it
+     * would reach the limit and end a shell that had done nothing wrong.
+     */
+    const abandon = () => {
+      shell.terminal.write("\x03");
+      const giveUpAt = Date.now() + ABANDON_LIMIT_MS;
+      const nudge = () => {
+        if (Date.now() >= giveUpAt) {
+          stopShell(INCOMPLETE_WOULD_NOT_DROP);
+          return;
+        }
+        try {
+          shell.process.kill("SIGWINCH");
+        } catch {
+          // Gone already: its exit ends the run.
+        }
+        timers.push(setTimeout(nudge, ABANDON_NUDGE_MS));
+      };
+      timers.push(setTimeout(nudge, ABANDON_NUDGE_MS));
+    };
     const current: Run = {
       nonce,
       phase: "echo",
@@ -564,11 +631,11 @@ export function createLiveShell(options: LiveShellOptions) {
       timedOut: false,
       stopped: false,
       finish: (status) => finish(status),
+      abandon,
     };
     run = current;
     atPrompt = false;
 
-    const timers: Array<ReturnType<typeof setTimeout>> = [];
     const interrupt = () => {
       // Ctrl-C, as a person would; then the command's process group; then the shell itself.
       shell.terminal.write("\x03");

@@ -9,11 +9,13 @@
  * when the shell is waiting for the rest of an unfinished command). VS Code's shell integration does
  * the same with OSC 633; this uses its own number so neither is mistaken for the other.
  *
- * WHY THEY CANNOT BE FORGED BY OUTPUT. The end mark carries a nonce the computer mints for each command
- * and writes to a file outside the workspace just before typing it. Nothing prints it until the
- * command has finished, so no text the command prints (a file it reads, a page it fetches, an `echo`
- * the Bot wrote) can contain it. A mark with any other nonce is output like any other text. A terminal
- * ignores an OSC it does not know, so a person watching never sees any of this.
+ * WHY THEY CANNOT BE FORGED BY OUTPUT. The end mark and the unfinished-command mark carry a nonce the
+ * computer mints for each command and writes to a file outside the workspace just before typing it.
+ * The shell prints it only once it is reading again: when the command has finished, or when it asks
+ * for the rest of one. So no text the command prints (a file it reads, a page it fetches, an `echo`
+ * the Bot wrote) can contain it. A mark with any other nonce is output like any other text. The start
+ * mark has none: it only says that output follows, and the run waits for the end mark either way. A
+ * terminal ignores an OSC it does not know, so a person watching never sees any of this.
  */
 
 /** The OSC number the computer's shell uses for its own marks. Not one any terminal assigns. */
@@ -21,14 +23,14 @@ export const MARK_OSC = "6973";
 
 /** Printed by `PS0`: a command line was read and is about to run. */
 export const STARTED = `\x1b]${MARK_OSC};C\x07`;
-/** Printed by `PS2`: the shell is waiting for the rest of an unfinished command. */
-export const CONTINUED = `\x1b]${MARK_OSC};P\x07`;
+/** The start of the mark `PS2` prints, `P;<nonce>`: the shell wants the rest of an unfinished command. */
+export const CONTINUED_PREFIX = `\x1b]${MARK_OSC};P;`;
 /** The start of the mark `PROMPT_COMMAND` prints: `D;<nonce>;<exit status>`. */
 const ENDED_PREFIX = `\x1b]${MARK_OSC};D;`;
 
 export type ShellMark =
   | { kind: "started" }
-  | { kind: "continued" }
+  | { kind: "continued"; nonce: string }
   | { kind: "ended"; nonce: string; status: number };
 
 export type MarkEvent =
@@ -36,7 +38,7 @@ export type MarkEvent =
   | { type: "mark"; mark: ShellMark };
 
 const MARK = new RegExp(
-  `\\x1b\\]${MARK_OSC};(?:(C)|(P)|D;([0-9a-f]{0,64});(\\d{1,3}))\\x07`,
+  `\\x1b\\]${MARK_OSC};(?:(C)|P;([0-9a-f]{0,64})|D;([0-9a-f]{0,64});(\\d{1,3}))\\x07`,
   "g",
 );
 
@@ -69,8 +71,8 @@ export function createMarkScanner() {
           type: "mark",
           mark: match[1]
             ? { kind: "started" }
-            : match[2]
-              ? { kind: "continued" }
+            : match[2] !== undefined
+              ? { kind: "continued", nonce: match[2] }
               : {
                   kind: "ended",
                   nonce: match[3] ?? "",

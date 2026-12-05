@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { findBash } from "../src/live-shell";
 import { createShell, type ShellResult } from "../src/shell";
+import { CONTINUED_PREFIX, STARTED } from "../src/shell-marks";
 
 /**
  * The Bot's live shell, through the real path: the shell module the computer's `/exec` calls, a real
@@ -22,6 +25,67 @@ function shell() {
     PATH: process.env.PATH,
     LANG: "C.UTF-8",
   });
+  shells.push(made);
+  return made;
+}
+
+/**
+ * A stand-in for the Bot's bash that does every time what bash 5.2 does only now and then (#135): a
+ * Ctrl-C that reaches it while it waits for the rest of a command is noted, and acted on only at the
+ * next signal it takes while it waits. The deaf one never acts on it at all.
+ *
+ * On the real bash it depends on whether readline was already waiting for a key when the Ctrl-C
+ * arrived: about one fresh shell in a hundred on the test bench, one command in ten with the
+ * processors busy. Here it happens on every unfinished command, so what the computer does about it
+ * is tested every time rather than once in a while.
+ *
+ * It sources the computer's own startup file for the functions that print its marks, so the nonce is
+ * the real one. A command with a double quote in it is unfinished; any other is answered with the
+ * stand-in's own process id, which says which shell answered. It polls its input, because bash
+ * restarts a `read` that SIGWINCH interrupts and would otherwise run the trap only once the next line
+ * came.
+ */
+function standIn(deaf = false) {
+  const printable = (mark: string) =>
+    mark.replace("\x1b", "\\033").replace("\x07", "\\007");
+  const path = join(root, deaf ? "deaf-shell" : "slow-to-interrupt-shell");
+  writeFileSync(
+    path,
+    [
+      `#!${findBash()}`,
+      "# A stand-in for the Bot's shell, written by live-shell.test.ts.",
+      'source "$3"',
+      "interrupted= partial=",
+      "trap 'interrupted=1' INT",
+      "on_winch() {",
+      deaf ? "  return 0" : '  [ -n "$interrupted" ] || return 0',
+      "  interrupted=",
+      "  printf '^C\\r\\n'",
+      "  (exit 130)",
+      "  __openbot_prompt",
+      "}",
+      "trap on_winch WINCH",
+      "__openbot_prompt",
+      "while :; do",
+      "  IFS= read -r -t 0.1 line",
+      "  status=$?",
+      '  if [ "$status" -gt 128 ]; then partial=$partial$line; continue; fi',
+      '  [ "$status" -eq 0 ] || exit 0',
+      "  line=$partial$line partial=",
+      `  case $line in *'"'*) printf '${printable(CONTINUED_PREFIX)}%s\\007> ' "$(__openbot_turn)"; continue ;; esac`,
+      `  printf '${printable(STARTED)}'`,
+      "  echo $$",
+      "  __openbot_prompt",
+      "done",
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  const made = createShell(
+    root,
+    { PATH: process.env.PATH, LANG: "C.UTF-8" },
+    { bash: path },
+  );
   shells.push(made);
   return made;
 }
@@ -177,6 +241,79 @@ describe("the Bot's commands in its live shell", () => {
     expect((await live.run({ command: "echo fine" })).stdout.trim()).toBe(
       "fine",
     );
+  }, 20_000);
+
+  test("a command of several lines whose last part is unfinished is abandoned too, once the lines before it have run", async () => {
+    const live = shell();
+    // The Bot may turn this off. The unfinished-command mark needs it, so the shell turns it back on.
+    await live.run({ command: "shopt -u promptvars" });
+    for (const command of [
+      'echo first\necho "never closed',
+      "echo first\ncat <<EOF\nnever ended",
+    ]) {
+      const started = Date.now();
+      const result = await live.run({ command, timeoutMs: 10_000 });
+      expect(result.exitCode).toBe(2);
+      expect(result.stdout).toContain("first");
+      expect(result.stdout).toContain("incomplete");
+      expect(result.timedOut).toBe(false);
+      expect(Date.now() - started).toBeLessThan(5_000);
+    }
+    expect((await live.run({ command: "echo fine" })).stdout.trim()).toBe(
+      "fine",
+    );
+  }, 30_000);
+
+  test("a command that prints the unfinished-command mark is not interrupted, nor is the next one", async () => {
+    const live = shell();
+    // The mark without a nonce, then with one that is not this command's.
+    const result = await live.run({
+      command: [
+        "printf '\\033]6973;P\\007'",
+        "printf '\\033]6973;P;%s\\007' 0123456789abcdef0123456789abcdef",
+        "sleep 0.2",
+        "echo after",
+      ].join("; "),
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.trim()).toBe("after");
+    // A Ctrl-C that came late would have reached this one as it was typed.
+    expect((await live.run({ command: "echo fine" })).stdout.trim()).toBe(
+      "fine",
+    );
+  }, 20_000);
+
+  test("a shell that acts on the Ctrl-C only at its next signal still drops the unfinished command, and goes on", async () => {
+    const live = standIn();
+    const before = await live.run({ command: "echo $$" });
+    // The command's own deadline, two minutes, is what it used to wait for (#135).
+    const result = await live.run({ command: 'echo "never closed' });
+    expect(result.exitCode).toBe(2);
+    expect(result.stdout).toContain("incomplete");
+    expect(result.timedOut).toBe(false);
+    // Past the two-second limit: a nudge left running once the command was dropped would have ended
+    // the shell by then.
+    await Bun.sleep(2_500);
+    // Woken rather than replaced: the shell that was asked is the one that answers next.
+    const after = await live.run({ command: "echo $$" });
+    expect(after.stdout.trim()).toBe(before.stdout.trim());
+  }, 20_000);
+
+  test("a shell that never drops the unfinished command is ended, and a new one answers the next", async () => {
+    const live = standIn(true);
+    const { seen } = watch(live);
+    const before = await live.run({ command: "echo $$" });
+    const result = await live.run({ command: 'echo "never closed' });
+    expect(result.exitCode).toBe(2);
+    expect(result.stdout).toContain("incomplete");
+    expect(result.timedOut).toBe(false);
+    // A person watching is told why the prompt went.
+    expect(Bun.stripANSI(seen.text)).toContain(
+      "The shell kept waiting for the rest of a command, so it ended.",
+    );
+    const after = await live.run({ command: "echo $$" });
+    expect(after.exitCode).toBe(0);
+    expect(after.stdout.trim()).not.toBe(before.stdout.trim());
   }, 20_000);
 
   test("two commands asked for together run one after the other", async () => {

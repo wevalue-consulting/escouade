@@ -9,7 +9,13 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import { Composer } from "@/components/channels/composer/composer";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { type LiveSource, liveDictationSource } from "@/lib/dictation/live";
@@ -102,6 +108,23 @@ async function expectNoMicrophone(view: ReturnType<typeof render>) {
   await view.findByRole("button", { name: "Send message" });
   await new Promise((resolve) => setTimeout(resolve, 30));
   expect(view.queryByRole("button", { name: "Dictate a message" })).toBeNull();
+}
+
+/**
+ * Le micro, une fois que React a fini tout ce que son apparition déclenche (#145).
+ *
+ * Il apparaît quand le navigateur a répondu à `available()`, et le rendu qui le montre laisse des effets
+ * à passer ensuite. L'un d'eux est le nettoyage de l'effet d'avant, celui du mode encore nul, qui arrête
+ * la dictée (use-dictation.ts). Un clic arrivé entre ce rendu et ses effets était donc annulé aussitôt,
+ * sans message : une fois en CI, et 8 fois sur 300 au banc d'essai, à côté d'un autre essai. Une
+ * personne ne clique pas si vite ; un test qui clique dès que `findByRole` voit le bouton, si.
+ *
+ * `settleReactWork` attend que React n'ait plus rien à faire, la réponse d'`available()` et ces effets
+ * compris, sans délai à deviner : le micro est alors là, ou le test le dit.
+ */
+async function settledMicrophone(view: ReturnType<typeof render>) {
+  await settleReactWork();
+  return view.getByRole("button", { name: "Dictate a message" });
 }
 
 /** Combien de fois le navigateur a été interrogé sur la reconnaissance sur l'appareil. */
@@ -238,9 +261,7 @@ describe("permise : sur l'appareil, ou pas de micro", () => {
     announce({ browserDictation: true });
     const recognitions = installChrome();
     const { view, box } = renderComposer();
-    fireEvent.click(
-      await view.findByRole("button", { name: "Dictate a message" }),
-    );
+    fireEvent.click(await settledMicrophone(view));
     await waitFor(() =>
       expect(box().textContent).toBe(
         "Brouillon I am opening the expenses page",
@@ -273,9 +294,7 @@ describe("permise : sur l'appareil, ou pas de micro", () => {
     const model = onDeviceModel({ "*": "downloadable" });
     const recognitions = installChrome(model);
     const { view, box } = renderComposer();
-    const microphone = await view.findByRole("button", {
-      name: "Dictate a message",
-    });
+    const microphone = await settledMicrophone(view);
     // Le clic de la personne, que seul install() peut employer à télécharger.
     model.activation = true;
     fireEvent.click(microphone);
@@ -299,11 +318,16 @@ describe("permise : sur l'appareil, ou pas de micro", () => {
     const model = onDeviceModel({ "*": "downloadable" });
     const recognitions = installChrome(model);
     const { view, box } = renderComposer();
-    // Sans le clic reconnu par le navigateur, install() est refusé (NotAllowedError).
-    fireEvent.click(
-      await view.findByRole("button", { name: "Dictate a message" }),
-    );
-    const alert = await view.findByRole("alert");
+    const microphone = await settledMicrophone(view);
+    // Sans le clic reconnu par le navigateur, install() est refusé (NotAllowedError). Le test attend ce
+    // refus lui-même, puis qu'act ait laissé React dessiner ce qui en suit : pas de délai à deviner.
+    let refused: unknown;
+    await act(async () => {
+      fireEvent.click(microphone);
+      refused = await model.answers[0]?.catch((error: unknown) => error);
+    });
+    expect(refused).toMatchObject({ name: "NotAllowedError" });
+    const alert = view.getByRole("alert");
     expect(alert.textContent).toContain(
       "The browser couldn't get dictation ready on this device.",
     );
@@ -316,9 +340,7 @@ describe("permise : sur l'appareil, ou pas de micro", () => {
     const model = onDeviceModel({ "*": "downloadable" });
     const recognitions = installChrome(model);
     const { view, enter, sent } = renderComposer();
-    const microphone = await view.findByRole("button", {
-      name: "Dictate a message",
-    });
+    const microphone = await settledMicrophone(view);
     model.activation = true;
     fireEvent.click(microphone);
     // Le clic a demandé la langue au navigateur, qui ne l'a pas encore : Entrée arrête la dictée.
@@ -337,9 +359,7 @@ describe("permise : sur l'appareil, ou pas de micro", () => {
     const recognitions = installChrome(model);
     const { view, box } = renderComposer();
     model.activation = true;
-    fireEvent.click(
-      await view.findByRole("button", { name: "Dictate a message" }),
-    );
+    fireEvent.click(await settledMicrophone(view));
     await view.findByText(
       "Your browser is getting speech recognition for your language ready on this device. The first time, it downloads it.",
     );
