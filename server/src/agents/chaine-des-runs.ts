@@ -66,8 +66,13 @@ export function createChainesDesRuns(database: Database): ChainesDesRuns & {
         })
         /*
          * La première ligne d'un run reste : celle d'une autre personne ne la remplace jamais, et un
-         * run renvoyé ne repousse pas sa purge. Le même run renvoyé reprend de toute façon la chaîne
-         * de cette ligne, comme toute relance sans message de la personne.
+         * run renvoyé ne repousse pas sa purge. Un run renvoyé sans message de la personne en dernier
+         * reprend la chaîne de cette ligne, comme toute relance. Renvoyé avec un message de la
+         * personne en dernier, il reçoit une chaîne neuve, mais la ligne garde l'ancienne : les
+         * actions que le navigateur nomme sous ce run restent sous l'ancienne. Le SDK tire un run
+         * neuf à chaque fois ; seul un client forgé renvoie un run, et il ne brouille que sa propre
+         * trace. Relire la ligne d'abord laisserait le navigateur viser une chaîne plus ancienne en
+         * renommant un vieux run.
          */
         .onConflictDoNothing();
     },

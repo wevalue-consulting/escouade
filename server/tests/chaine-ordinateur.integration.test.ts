@@ -658,6 +658,10 @@ describe("une action d'ordinateur du navigateur reste dans la chaîne de son run
     expect(apres?.finishedAt?.getTime()).toBe(
       avant?.finishedAt?.getTime() as number,
     );
+    // Renvoyé avec un message de la personne en dernier, le run reçoit une chaîne neuve ; la ligne
+    // garde l'ancienne (voir `chaine-des-runs.ts`).
+    expect(chaineDe(recu[1])).toMatch(/^[0-9a-f-]{36}$/);
+    expect(chaineDe(recu[1])).not.toBe(chaine);
     expect(await chainesDesRuns.lire(pourElle)).toBe(chaine);
   });
 
@@ -1077,5 +1081,22 @@ describe("une demande en plusieurs outils du navigateur garde sa chaîne", () =>
     expect(chaineDe(ailleurs.recu[0])).not.toBe(c1);
     await elle.run(relance);
     expect(chaineDe(elle.recu[1])).toBe(c1);
+  });
+
+  test("une relance dans une autre conversation ne reprend pas la chaîne de la première", async () => {
+    const elle = porte(integre);
+    await elle.run({ threadId: `co-fil-a-${suite}` });
+    const deA = chaineDe(elle.recu[0]) as string;
+    // Une relance (dernier message `tool`) dans le fil B, où cette personne n'a encore rien lancé.
+    await elle.run({
+      threadId: `co-fil-b-${suite}`,
+      messages: [
+        { id: "u", role: "user", content: "Lis." },
+        { id: "t", role: "tool", toolCallId: "y", content: "{}" },
+      ],
+    });
+    const deB = chaineDe(elle.recu[1]) as string;
+    expect(deB).toMatch(/^[0-9a-f-]{36}$/);
+    expect(deB).not.toBe(deA);
   });
 });

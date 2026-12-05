@@ -628,10 +628,10 @@ que la demande a déclenché, et rien d'autre :
   validation ;
 - les actions d'ordinateur d'une conversation du navigateur, d'un pas à l'autre : chaque outil
   exécuté par l'app relance la conversation avec sa réponse, et cette relance reste dans la chaîne.
-  Cela couvre les lectures envoyées tout droit au poste (ouvrir une page, lire, l'instantané de la
-  page, y compris après une main rendue, faire défiler, cliquer, saisir, fichiers, terminal, demande
-  d'aide ou de secret) et les écritures qui passent par une validation, jusqu'à la reprise après la
-  décision ;
+  Cela couvre les actions envoyées tout droit au poste (ouvrir une page, lire, l'instantané de la
+  page, y compris après une main rendue, sauf après un rechargement de la page, faire défiler,
+  cliquer, saisir, fichiers, terminal, demande d'aide ou de secret) et les écritures qui passent par
+  une validation, jusqu'à la reprise après la décision ;
 - un modèle refusé par la liste des modèles (`model.refused`), y compris celui d'un collègue IA
   distant, relevé après son flux, et une adresse d'agent externe refusée (`agent.dial_refused`) ;
 - la relance depuis le navigateur qui répond à une carte.
