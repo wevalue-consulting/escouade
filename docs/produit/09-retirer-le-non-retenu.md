@@ -433,25 +433,24 @@ Toutes dans le dépôt `escouade`, lot hors lot.
    et le mobile sans porte, les outils `host_*` retirés de la liste, `configuration.md`, guide du
    RSSI, `.env.example` (§1) (v1). Zone sensible : oui, `server/src/sovereign-defaults.ts` et sortie
    réseau. Prérequis : question 1 tranchée ; se coordonne avec la spec 08, issue 5, sur
-   `.env.example`. À créer.
+   `.env.example`. [#181](https://github.com/wevalue-consulting/escouade/issues/181).
 2. Masquer les écrans des fonctions non retenues : Configuration, Plugins, « Vous joindre »,
    Notifications, Permissions, Modèle, habillages, avec leurs mutants et le guide de
    l'administrateur (§2) (v1). Zone sensible : non. Prérequis : issue 1 (`upstreamFeatures`),
-   question 2 tranchée. À créer.
+   question 2 tranchée. [#182](https://github.com/wevalue-consulting/escouade/issues/182).
 3. Retirer de l'authentification les connexions de l'application de bureau et de l'application
    mobile (§3) (v1). Zone sensible : oui, `server/src/auth/`. Prérequis : question 4 tranchée.
-   Reprend une part des points 1 et 2 du commentaire de passation de #14. À créer.
+   Reprend une part des points 1 et 2 du commentaire de passation de #14. [#183](https://github.com/wevalue-consulting/escouade/issues/183).
 4. Retirer le code de l'application de bureau, de l'application mobile, de l'édition personnelle et
    des harnais sans image (§4) (plus tard). Zone sensible : oui, `server/src/approvals/` et
    `server/src/auth/organization.ts`. Prérequis : issues 1 à 3. Reprend les points 1 à 4 du
    commentaire de passation de #14, sauf `examples/fintech` (issue 6), et les pages du bureau de son
-   point 6. À créer.
+   point 6. [#199](https://github.com/wevalue-consulting/escouade/issues/199).
 5. Retirer le code des courtiers, d'OpenTag, de Twilio, de SES, de la voix, de Web Bot Auth et des
    habillages, une PR par fonction (§4) (plus tard). Zone sensible : oui,
    `server/src/identity/slack-redeem.ts` et `server/src/approvals/`. Prérequis : issues 1 et 2 ;
-   pour les habillages, spec 10, issue 1 (l'orbe remplacée ailleurs). À créer.
+   pour les habillages, spec 10, issue 1 (l'orbe remplacée ailleurs). [#200](https://github.com/wevalue-consulting/escouade/issues/200).
 6. Ménage : télémétrie produit, redirections héritées, `examples/fintech`, fixtures orphelines,
    outillage d'intégration de l'amont (§5) (plus tard). Zone sensible : non. Prérequis : question 3
    tranchée. Reprend le point 5 du commentaire de
-   passation de #14, pour la part d'intégration de l'amont ; `prompt.txt` (point 6) reste à #106. À
-   créer.
+   passation de #14, pour la part d'intégration de l'amont ; `prompt.txt` (point 6) reste à #106. [#201](https://github.com/wevalue-consulting/escouade/issues/201).

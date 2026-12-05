@@ -458,26 +458,26 @@ Pilote (issues 5 et 6) :
 
 ## Découpage en issues
 
-Toutes dans le dépôt `escouade`, à créer.
+Toutes dans le dépôt `escouade`.
 
 1. Skill de rédaction réécrit pour Escouade, en français ; exemples de repli de
    `openbot-data-access` ; glossaire tranché (questions 3 à 5) et ligne « Mécanisme » des codes ;
    section Langue du guide des agents, vocabulaire du guide des administrateurs (§4). V1, à faire en
-   premier. Zone sensible : non. Prérequis : aucun ; questions 1, 3, 4 et 5 tranchées.
+   premier. Zone sensible : non. Prérequis : aucun ; questions 1, 3, 4 et 5 tranchées. [#186](https://github.com/wevalue-consulting/escouade/issues/186).
 2. Codes d'erreur et test de langue du serveur : format, catalogue, lecture par `client`, la dictée
    et les pièces jointes ; codes du périmètre v1 ; refus d'image et de PDF ; onde de la dictée
    (§2, §3, §5). V1. Zone sensible : non (hors `server/src/auth/`, `identity/`,
-   `approvals/`). Prérequis : issue 1, question 1 validée.
+   `approvals/`). Prérequis : issue 1, question 1 validée. [#187](https://github.com/wevalue-consulting/escouade/issues/187).
 3. Test de langue de l'interface et textes en dur : conversation, ordinateur et carte d'aide,
    Mémoire, description par défaut, « Mode essai », replis anglais (§3, §5). V1. Zone sensible :
-   non. Prérequis : issue 1.
+   non. Prérequis : issue 1. [#188](https://github.com/wevalue-consulting/escouade/issues/188).
 4. Registre d'audit en français : langue dans `shared/audit-words.ts`, tables françaises, lecture
    par `app/src/lib/i18n/`, filtres et rapport d'activité (§5). V1. Zone sensible : non.
-   Prérequis : issue 1.
+   Prérequis : issue 1. [#189](https://github.com/wevalue-consulting/escouade/issues/189).
 5. Le reste du serveur en codes : administration, « Ce qui se passerait », phrases en français
    seulement, lignes d'une tâche, question au registre, langue du déploiement (§6). Pilote. Zone
    sensible : oui, `server/src/auth/`, `server/src/identity/`, `server/src/approvals/`. Prérequis :
-   issue 2, question 6, spec 09 (canaux retenus).
+   issue 2, question 6, spec 09 (canaux retenus). [#196](https://github.com/wevalue-consulting/escouade/issues/196).
 6. Glossaire appliqué : « application » et l'écran renommé, apostrophe, « courriel », galerie en
    français, test du côté français de `t()` (§3, §6). Pilote. Zone sensible : non. Prérequis :
-   issues 1 et 3, question 2, issue des guides ouverte avec #170 (chemins de menu).
+   issues 1 et 3, question 2, issue des guides ouverte avec #170 (chemins de menu). [#197](https://github.com/wevalue-consulting/escouade/issues/197).

@@ -323,11 +323,11 @@ commit.
    bornes écrites (v1 proposée, question 2 ; hors lot). Pas de zone sensible si le travail reste
    dans `server/src/runtime/` et `server/src/index.ts` ; une migration (un index, par exemple) la
    ferait passer en zone sensible. Prérequis : aucun. Prend à #13 le chargement à la demande et la
-   mémoire bornée. Guide : `docs/guide/agents.md` et `docs/guide/administrateurs.md`. À créer.
+   mémoire bornée. Guide : `docs/guide/agents.md` et `docs/guide/administrateurs.md`. [#190](https://github.com/wevalue-consulting/escouade/issues/190).
 2. Un seul réplica, dit et tenu : verrou d'instance dans Postgres, refus d'un second serveur,
    `docs/deployment.md` et `docs/architecture.md` corrigés (pilote administration ; hors lot). Pas
    de zone sensible. Prérequis : aucun. Reprend la correction de `docs/deployment.md` que #13 laisse
-   en attente. Guide : `docs/guide/administrateurs.md`. À créer.
+   en attente. Guide : `docs/guide/administrateurs.md`. [#198](https://github.com/wevalue-consulting/escouade/issues/198).
 3. Le chart retiré (proposition) ou débarrassé d'Intelligence et de Learning, selon la question 1
    (pilote administration ; nettoyage Intelligence). Zone sensible : `.github/` (étapes Helm de
    `ci.yml` et `tests-a-la-demande.yml`). Prérequis : question 1 tranchée. Reprend
@@ -337,4 +337,4 @@ commit.
    en français, installation testée (pilote administration ; nettoyage Intelligence), créée
    seulement si la question 1 retient Kubernetes. Zone sensible : `.github/` (cibles de la CI).
    Prérequis : issue 3 dans sa version « réparer », issue 2. Guide : `docs/guide/administrateurs.md`,
-   section « Installer sur Kubernetes ». À créer.
+   section « Installer sur Kubernetes ». Pas encore créée.

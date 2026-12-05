@@ -553,18 +553,18 @@ réseau (pare-feu, NetworkPolicy, connexion directe du terminal), le registre pr
 séparés, l'export du registre et le dossier de sécurité.
 
 1. Modèles : aucune clé sans adresse (§1). Zone sensible : oui, sortie réseau. Prérequis : aucun.
-   Reprend une part de #12. À créer.
+   Reprend une part de #12. [#175](https://github.com/wevalue-consulting/escouade/issues/175).
 2. Réseau de l'ordinateur des collègues IA fermé par défaut (§2). Zone sensible : oui,
    `server/src/computer/policy-network.ts` et `server/src/admin/network-*`. Prérequis : aucun ;
-   indépendante de #112, qui durcit « tout autoriser ». Reprend une part de #12. À créer.
+   indépendante de #112, qui durcit « tout autoriser ». Reprend une part de #12. [#176](https://github.com/wevalue-consulting/escouade/issues/176).
 3. Actions sensibles demandées à chaque fois par défaut, et politique d'action dite telle qu'elle
    est (§3). Zone sensible : oui, `server/src/approvals/`. Prérequis : question 1 tranchée ; à
-   coordonner avec #169, qui touche les mêmes fichiers, et partir de `main` après #168. À créer.
+   coordonner avec #169, qui touche les mêmes fichiers, et partir de `main` après #168. [#177](https://github.com/wevalue-consulting/escouade/issues/177).
 4. Google Drive et Notion ouverts par l'exploitant, paquet par défaut, sources de mémoire coupées
    (§4 et §5). Zone sensible : oui, `server/src/sovereign-defaults.ts` et sortie réseau. Prérequis :
    question 3 tranchée. Reprend une part de #12, et le critère de #18 sur l'autorisation du
-   déploiement. À créer.
+   déploiement. [#178](https://github.com/wevalue-consulting/escouade/issues/178).
 5. Installation : clé du coffre vérifiée, `start.sh` sans ligne de commande de CopilotKit,
-   `.env.example` (§6 et §7). Zone sensible : non. Prérequis : aucun. À créer.
+   `.env.example` (§6 et §7). Zone sensible : non. Prérequis : aucun. [#179](https://github.com/wevalue-consulting/escouade/issues/179).
 6. Guide du RSSI : isolation et registre, ordinateur partagé à plusieurs personnes (§8). Zone
-   sensible : non. Prérequis : questions 4 et 5 tranchées. À créer.
+   sensible : non. Prérequis : questions 4 et 5 tranchées. [#180](https://github.com/wevalue-consulting/escouade/issues/180).

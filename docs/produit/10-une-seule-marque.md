@@ -464,23 +464,20 @@ Toutes dans le dépôt `escouade`, lot hors lot.
 1. L'orbe remplacée : logo d'Escouade sur la connexion et « Nouveau collègue IA », tête du collègue
    dans les démonstrations, l'étape Nom et la fin de création, `OpenBotLogo` fondu dans
    `EscouadeLogo`, `demo-orb.tsx` et `orb-palette.ts` retirés (§1 à §3) (v1). Zone sensible : non.
-   Prérequis : question 1 tranchée ; les états de la tête (#160, fermée) sont livrés. À créer.
+   Prérequis : question 1 tranchée ; les états de la tête (#160, fermée) sont livrés. [#184](https://github.com/wevalue-consulting/escouade/issues/184).
 2. Les liens d'aide : pages du guide servies par le déploiement, cibles des liens, test des liens,
    garde-fou sur `github.com/CopilotKit` (§4 et §5) (v1). Zone sensible : non. Prérequis : question 2
    tranchée ; indépendante de la spec 09, puisque les liens des fonctions non retenues partent dans
-   tous les cas. À créer.
+   tous les cas. [#185](https://github.com/wevalue-consulting/escouade/issues/185).
 3. Le nom du paquet dans ce que disent le serveur, les ordinateurs et le modèle, et le garde-fou sur
    « OpenBot » (§5 et §6) (pilote administration). Zone sensible : oui, `server/src/identity/types.ts`
    et `server/src/computer/policy-network.ts`. Prérequis : PR #167 fusionnée ; spec 09, issue 3 (la
    page de connexion du bureau part). Les textes du code du bureau, que la spec 09 retire plus tard
-   (issue 4), restent des exceptions du garde-fou, avec cette raison. Suite de #118, fermée. À
-   créer.
+   (issue 4), restent des exceptions du garde-fou, avec cette raison. Suite de #118, fermée. [#193](https://github.com/wevalue-consulting/escouade/issues/193).
 4. L'extension Recorder au nom d'Escouade et en français : nom, icônes, titres de la politique, hôte
    natif, textes de l'extension, ce que l'Enregistreur collecte, nom du navigateur de la personne
    (§7) (pilote administration). Zone sensible : non. Prérequis : question 4 et #139 tranchées (si
-   #139 retire l'extension, l'issue se réduit au nom du navigateur) ; #32 pour la destination. À
-   créer.
+   #139 retire l'extension, l'issue se réduit au nom du navigateur) ; #32 pour la destination. [#194](https://github.com/wevalue-consulting/escouade/issues/194).
 5. Les noms hérités : table d'alias, nouveau préfixe, `COPILOTKIT_OPENAI_API` vérifiée ou déduite,
    images et profil du compose (§8) (pilote administration). Zone sensible : oui,
-   `server/src/sovereign-defaults.ts`. Prérequis : question 3 tranchée et nom définitif choisi. À
-   créer.
+   `server/src/sovereign-defaults.ts`. Prérequis : question 3 tranchée et nom définitif choisi. [#195](https://github.com/wevalue-consulting/escouade/issues/195).
