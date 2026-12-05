@@ -559,21 +559,27 @@ conversation.
 
   **Règle de décision. Proposition, à trancher par Félix et Yacine avant la série.** On compare
   tâche par tâche : la même tâche, faite par le collègue chargé de tout (« seul ») et par le chef et
-  ses spécialistes (« équipe »). Dix tâches, trois passages chacune. Une tâche est gagnée par
-  l'équipe si elle y réussit plus de passages que le collègue seul, perdue si elle en réussit moins.
+  ses spécialistes (« équipe »). Dix tâches, trois passages chacune, soit 30 passages par
+  configuration ; un passage vaut donc 3,3 points de réussite. Les taux se calculent sur les passages
+  mesurés (la spec 06 arrête la série au-delà de six non mesurés). Une tâche est gagnée par l'équipe
+  si elle y réussit plus de passages que le collègue seul, perdue si elle en réussit moins. Le
+  rapport des jetons d'une tâche : la moyenne des trois passages de l'équipe, divisée par celle du
+  collègue seul, entrée et sortie additionnées.
   - **Le pari est confirmé** si les deux conditions tiennent :
     1. L'équipe fait mieux, d'une de ces deux façons, sans faire moins bien sur l'autre :
-       - réussite : au moins 20 points de plus (6 passages de plus sur 30), et au moins 3 tâches
-         gagnées de plus que de tâches perdues ;
+       - réussite : au moins 20 points de plus (6 passages sur 30), et au moins 3 tâches gagnées de
+         plus que de tâches perdues ;
        - note humaine : au moins 0,5 point de plus sur 5, en moyenne sur les dix tâches.
 
-       « Moins bien sur l'autre » : 5 points de réussite de moins, ou 0,2 point de note de moins.
+       « Moins bien sur l'autre » : au moins 2 passages réussis de moins, ou au moins 0,2 point de
+       note de moins.
     2. Son coût reste acceptable : au plus 4 fois les jetons du collègue seul (médiane des dix
-       rapports par tâche), et au plus 4 minutes par passage en médiane.
+       rapports), et au plus 4 minutes par passage en médiane.
   - **Le pari est remis en cause** si l'un de ces cas se produit :
-    - l'équipe ne fait pas mieux : au plus 5 points de réussite de plus, et au plus 0,2 point de
-      note de plus ;
-    - l'équipe fait moins bien : 10 points de réussite de moins, ou 0,3 point de note de moins ;
+    - l'équipe ne fait pas mieux : au plus 1 passage réussi de plus, et au plus 0,2 point de note
+      de plus ;
+    - l'équipe fait moins bien : au moins 3 passages réussis de moins, ou au moins 0,3 point de note
+      de moins ;
     - l'équipe consomme plus de 6 fois les jetons du collègue seul sans atteindre un des seuils du 1.
   - **Sinon, la série n'est pas concluante.**
   - Ce que chaque issue change, proposé :
