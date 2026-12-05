@@ -4,27 +4,48 @@
  * Mutants de l'apprentissage (`docs/souverainete/apprentissage.md`, section 12). Chacun retire un
  * contrôle d'une des quatre garanties : jamais de proposition à partir des conversations d'autrui,
  * jamais de partage sans la validation d'un admin, le refus est respecté, aucun appel sortant autre
- * que le modèle configuré.
+ * que le modèle configuré. Depuis le câblage (#61), une cinquième : une compétence apprise ne sert
+ * que dans les runs de sa personne, et la boucle tient ses coûts (section 5 : livraison, menu,
+ * montage, passe et coûts).
  *
  *   cd server && TEST_DATABASE_URL=... bun scripts/mutants-apprentissage.ts
  *   cd server && bun scripts/mutants-apprentissage.ts --ancres   # les ancres seules, sans test
  *
- * Un mutant modifie un ou plusieurs passages, lance les deux suites de l'apprentissage, puis remet les
+ * Un mutant modifie un ou plusieurs passages, lance les suites de l'apprentissage, puis remet les
  * fichiers tels qu'ils étaient, octet pour octet. Il est tué quand une suite échoue. Le script sort en
  * erreur si une ancre n'apparaît pas exactement une fois, si les suites échouent sans mutant, ou si
  * un mutant survit. Il exige `TEST_DATABASE_URL` : presque tout se mesure sur la suite d'intégration.
  * Les suites tournent avec le bun qui lance le script (`process.execPath`), un seul processus à la
- * fois.
+ * fois, dix minutes au plus chacune : une suite qui ne finit pas compte comme un échec, donc le
+ * mutant comme tué, et la passe de référence comme ratée.
+ *
+ * Le test de sortie réseau (`egress-apprentissage.integration.test.ts`) n'en fait pas partie : il
+ * démarre le serveur complet, trop long pour être rejoué à chaque mutant.
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const SERVER = join(import.meta.dir, "..");
-const SUITES = [
-  "tests/apprentissage.integration.test.ts",
-  "tests/apprentissage-unitaire.test.ts",
+/** Chaque suite, lancée de son dossier : `server/` et `app/` ont chacun leur `bunfig.toml`. */
+const SUITES: { dossier: string; fichiers: string[] }[] = [
+  {
+    dossier: SERVER,
+    fichiers: [
+      "tests/apprentissage.integration.test.ts",
+      "tests/apprentissage-unitaire.test.ts",
+      "tests/apprentissage-cablage.integration.test.ts",
+      "tests/apprentissage-cablage.test.ts",
+      "tests/apprentissage-livraison.test.ts",
+    ],
+  },
+  {
+    dossier: join(SERVER, "..", "app"),
+    fichiers: ["tests/apprentissage-menu.test.tsx"],
+  },
 ];
+/** Le plus long qu'une suite peut prendre, comme la version Python d'origine. */
+const DELAI_SUITE_MS = 600_000;
 
 type Modification = { file: string; from: string; to: string };
 type Mutant = { name: string; edits: Modification[] };
@@ -36,6 +57,13 @@ const MODELE = "src/apprentissage/modele.ts";
 const SKILLS = "src/plugins/plugin-store/skills.ts";
 const GRANT_ROUTES = "src/plugins/route-groups/grants.ts";
 const GRANT_STORE = "src/plugins/plugin-store/grants.ts";
+const LIVRAISON = "src/apprentissage/livraison.ts";
+const CABLAGE = "src/apprentissage/cablage.ts";
+const RESOLVEUR = "src/agents/agent-resolver.ts";
+const COPILOT = "src/copilot.ts";
+const APP = "src/app.ts";
+const MENU_APP = "../app/src/lib/plugins/skill-commands.ts";
+const ROUTAGE = "src/routing/service.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -76,8 +104,8 @@ const MUTANTS: Mutant[] = [
     edits: [
       {
         file: STORE,
-        from: "ON icm.thread_id = t.id AND icm.user_id = t.owner_id",
-        to: "ON icm.thread_id = t.id",
+        from: `ON \${ICM.threadId} = t.id AND \${ICM.userId} = t.owner_id`,
+        to: `ON \${ICM.threadId} = t.id`,
       },
     ],
   },
@@ -571,13 +599,6 @@ const MUTANTS: Mutant[] = [
         from: "actifDepuis: actif ? sql`now()` : null,",
         to: "actifDepuis: actif ? sql`now() - interval '30 days'` : null,",
       },
-      {
-        file: STORE,
-        from: `            actifDepuis: actif
-              ? sql`,
-        to: `            actifDepuis: actif
-              ? sql`,
-      },
     ],
   },
   {
@@ -667,8 +688,8 @@ const MUTANTS: Mutant[] = [
     edits: [
       {
         file: ANALYSE,
-        from: "if (item.attempts >= TENTATIVES) {",
-        to: "if (false) {",
+        from: "if (item.attempts >= TENTATIVES || coupe) {",
+        to: "if (coupe) {",
       },
     ],
   },
@@ -687,6 +708,338 @@ const MUTANTS: Mutant[] = [
       },
     ],
   },
+  // --- 5. Le câblage (#61) : la livraison par personne, le menu, la passe et ses coûts ----------
+  {
+    name: "5. Livraison : un sous-agent traité en run de la personne",
+    edits: [
+      {
+        file: LIVRAISON,
+        from: "  if (contexte?.subagent) return false;\n",
+        to: "",
+      },
+    ],
+  },
+  {
+    name: "5. Livraison : un relais traité en run de la personne",
+    edits: [
+      {
+        file: LIVRAISON,
+        from: 'return !initiator || initiator.kind === "person";',
+        to: 'return !initiator || initiator.kind === "person" || initiator.kind === "handoff";',
+      },
+    ],
+  },
+  {
+    name: "5. Livraison : une tâche programmée ou un point de suivi traités en run de la personne",
+    edits: [
+      {
+        file: LIVRAISON,
+        from: 'return !initiator || initiator.kind === "person";',
+        to: 'return !initiator || initiator.kind === "person" || initiator.kind === "routine";',
+      },
+    ],
+  },
+  {
+    name: "5. Livraison : un objectif, la mémoire ou un run du serveur traités en run de la personne",
+    edits: [
+      {
+        file: LIVRAISON,
+        from: 'return !initiator || initiator.kind === "person";',
+        to: 'return !initiator || initiator.kind !== "routine" && initiator.kind !== "handoff";',
+      },
+    ],
+  },
+  {
+    name: "5. Livraison : le résolveur ne demande pas si c'est un run de la personne",
+    edits: [
+      {
+        file: RESOLVEUR,
+        from: `      estUnRunDeLaPersonne(context)
+        ? deps.loadPersonalSkillsForActor?.(actor.id)
+        : undefined,`,
+        to: "      deps.loadPersonalSkillsForActor?.(actor.id),",
+      },
+    ],
+  },
+  {
+    name: "5. Livraison : un collègue IA sur un agent externe reçoit les compétences apprises",
+    edits: [
+      {
+        file: COPILOT,
+        from: 'agent.type === "built_in" ? apprises : [],',
+        to: "apprises,",
+      },
+    ],
+  },
+  {
+    name: "5. Livraison : les compétences apprises dans la sélection des outils (consigne au modèle, registre)",
+    edits: [
+      {
+        file: COPILOT,
+        from: "skills = await selection.loadSkills(agent.id);",
+        to: "skills = fusionnerCompetences(await selection.loadSkills(agent.id), apprises);",
+      },
+    ],
+  },
+  {
+    name: "5. Livraison : la compétence apprise passe avant celle du collègue IA",
+    edits: [
+      {
+        file: COPILOT,
+        from: "const choisissables = fusionnerCompetences(skills, apprises);",
+        to: "const choisissables = fusionnerCompetences(apprises, skills);",
+      },
+    ],
+  },
+  {
+    name: "5. Livraison : une compétence apprise jamais choisie",
+    edits: [
+      {
+        file: COPILOT,
+        from: "pickedSkillGuidance(input, choisissables);",
+        to: "pickedSkillGuidance(input, skills);",
+      },
+    ],
+  },
+  {
+    name: "5. Menu : un collègue IA sur un agent externe propose les compétences apprises",
+    edits: [
+      {
+        file: LIVRAISON,
+        from: '    if (collegue?.type !== "built_in") return [];\n',
+        to: "",
+      },
+    ],
+  },
+  {
+    name: "5. Menu : les compétences apprises mêlées à ce que le collègue IA tient",
+    edits: [
+      {
+        file: GRANT_ROUTES,
+        from: "return context.json(apprises.length > 0 ? { ...held, apprises } : held);",
+        to: "return context.json(apprises.length > 0 ? { ...held, skills: [...held.skills, ...apprises] } : held);",
+      },
+    ],
+  },
+  {
+    name: "5. Menu : les consignes envoyées au navigateur",
+    edits: [
+      {
+        file: LIVRAISON,
+        from: `.map(({ slug, title, summary }) => ({
+      slug,
+      title,
+      summary,
+    }));`,
+        to: ".map((competence) => competence);",
+      },
+    ],
+  },
+  {
+    name: "5. Menu (app) : la compétence apprise s'ajoute à celle du collègue de même commande",
+    edits: [
+      {
+        file: MENU_APP,
+        from: "...(data?.apprises ?? []).filter((skill) => !taken.has(skill.slug)),",
+        to: "...(data?.apprises ?? []),",
+      },
+    ],
+  },
+  {
+    name: "4. Interrupteur de la personne : coupé, ses compétences apprises servent encore",
+    edits: [
+      {
+        file: LIVRAISON,
+        from: "    if (!(await magasin.reglage(personneId)).actif) return [];\n",
+        to: "",
+      },
+    ],
+  },
+  {
+    name: "4. APPRENTISSAGE=coupe : les compétences apprises servent encore",
+    edits: [
+      {
+        file: LIVRAISON,
+        from: "    if (!config.actif) return [];\n",
+        to: "",
+      },
+    ],
+  },
+  {
+    name: "5. Accueil : le routage ignore les compétences apprises (une commande choisie ne trouve personne)",
+    edits: [
+      {
+        file: APP,
+        from: `                    ),
+                  coworker?.apprentissage?.menu,
+                )`,
+        to: `                    ),
+                )`,
+      },
+    ],
+  },
+  {
+    name: "5. Accueil : le routage ne lit que ce que le collègue IA tient",
+    edits: [
+      {
+        file: LIVRAISON,
+        from: "? (await menu(personneId, agentId).catch(() => [])).map(",
+        to: "? ([] as CompetenceDuMenu[]).map(",
+      },
+    ],
+  },
+  {
+    name: "5. Accueil : le routage lit les compétences apprises du propriétaire du collègue IA, pas de qui écrit",
+    edits: [
+      {
+        file: ROUTAGE,
+        from: "options.skillsFor?.(profile.id, input.actor.id)",
+        to: "options.skillsFor?.(profile.id, profile.ownerUserId)",
+      },
+    ],
+  },
+  {
+    name: "5. Montage : le partage ouvert dans l'édition personnelle",
+    edits: [
+      {
+        file: APP,
+        from: 'partage: config.edition !== "personal",',
+        to: "partage: true,",
+      },
+    ],
+  },
+  {
+    name: "5. Montage : les routes jamais montées",
+    edits: [
+      {
+        file: APP,
+        from: `  if (coworker?.apprentissage)
+    app.route(`,
+        to: `  if (false)
+    app.route(`,
+      },
+    ],
+  },
+  {
+    name: "5. Passe : l'entretien suspendu quand l'instance est coupée",
+    edits: [
+      {
+        file: CABLAGE,
+        from: '    await etape("entretenir", () => magasin.entretenir());',
+        to: '    if (config.actif) await etape("entretenir", () => magasin.entretenir());',
+      },
+    ],
+  },
+  {
+    name: "5. Passe : la file jamais oubliée",
+    edits: [
+      {
+        file: CABLAGE,
+        from: "rapport.oubliees = await oublierAnalysesFinies(queue);",
+        to: "rapport.oubliees = 0;",
+      },
+    ],
+  },
+  {
+    name: "5. Passe : un forfait analysé quand même",
+    edits: [
+      {
+        file: CABLAGE,
+        from: "const modele = options.modele.plan",
+        to: "const modele = false",
+      },
+    ],
+  },
+  {
+    name: "5. Coût : le bail non renouvelé avant l'appel (payé deux fois)",
+    edits: [
+      {
+        file: ANALYSE,
+        from: `      if (
+        !(await queue.renew({
+          kind: APPRENTISSAGE_KIND,
+          key: item.key,
+          owner,
+          leaseMs: BAIL_MS,
+        }))
+      )
+        continue;`,
+        to: "",
+      },
+    ],
+  },
+  {
+    name: "5. Coût : l'échec final relu par charger (sans trace, repayé après la purge)",
+    edits: [
+      {
+        file: ANALYSE,
+        from: "const messagesPersonne = lus ?? messagesDeLaCle(item.key);",
+        to: "const messagesPersonne = (await magasin.charger(threadId, userId).catch(() => null))?.messagesPersonne ?? null;",
+      },
+    ],
+  },
+  {
+    name: "5. Coût : un appel coupé par son délai retenté",
+    edits: [
+      {
+        file: ANALYSE,
+        from: "const coupe = delaiDepasse(error);",
+        to: "const coupe = false;",
+      },
+    ],
+  },
+  // --- Suites de la revue de #44 : les gardes que `docs/guide/rssi.md` disait mutées ----------
+  {
+    name: "2. Suppression : une demande déjà refusée passe à « retirée »",
+    edits: [
+      {
+        file: SKILLS,
+        from: `                eq(apprentissagePartages.demandeurId, proprietaire),
+                eq(apprentissagePartages.statut, "demandee"),`,
+        to: "                eq(apprentissagePartages.demandeurId, proprietaire),",
+      },
+    ],
+  },
+  ...(
+    [
+      ["relecture", 'app.post("/partages/relecture", async (context) => {'],
+      ["liste de la personne", 'app.get("/partages", async (context) => {'],
+      ["demande", 'app.post("/partages", async (context) => {'],
+      ["retrait", 'app.delete("/partages/:id", async (context) => {'],
+    ] as const
+  ).map(([route, ouverture]) => ({
+    name: `2. Édition personnelle : le partage ouvert sur la route de ${route}`,
+    edits: [
+      {
+        file: ROUTES,
+        from: `${ouverture}
+    const refus = sansPartage(context);
+    if (refus) return refus;`,
+        to: ouverture,
+      },
+    ],
+  })),
+  ...(
+    [
+      ["liste de l'admin", 'app.get("/admin/partages", async (context) => {'],
+      [
+        "validation",
+        'app.post("/admin/partages/:id/valider", async (context) => {',
+      ],
+      ["refus", 'app.post("/admin/partages/:id/refuser", async (context) => {'],
+    ] as const
+  ).map(([route, ouverture]) => ({
+    name: `2. Édition personnelle : le partage ouvert sur la route de ${route}`,
+    edits: [
+      {
+        file: ROUTES,
+        from: `${ouverture}
+    const refus = requireAdmin(context) ?? sansPartage(context);`,
+        to: `${ouverture}
+    const refus = requireAdmin(context);`,
+      },
+    ],
+  })),
 ];
 
 const lire = (file: string) => readFileSync(join(SERVER, file), "utf8");
@@ -726,12 +1079,17 @@ if (!process.env.TEST_DATABASE_URL?.trim()) {
 }
 
 function suitesPassent(): boolean {
-  const run = spawnSync(process.execPath, ["test", ...SUITES], {
-    cwd: SERVER,
-    encoding: "utf8",
-    env: process.env,
-  });
-  return run.status === 0;
+  for (const { dossier, fichiers } of SUITES) {
+    const run = spawnSync(process.execPath, ["test", ...fichiers], {
+      cwd: dossier,
+      encoding: "utf8",
+      env: process.env,
+      timeout: DELAI_SUITE_MS,
+    });
+    // Une suite tuée par le délai n'a pas de statut : elle n'a pas passé.
+    if (run.status !== 0) return false;
+  }
+  return true;
 }
 
 if (!suitesPassent()) {

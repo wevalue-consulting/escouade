@@ -359,4 +359,14 @@ export type PluginRouteContext = {
     context: { var: AppVariables },
     slug: string,
   ) => Promise<string | null>;
+  /**
+   * Escouade : les compétences apprises de `personneId` que le menu `/` de ce collègue IA lui
+   * propose (#61, `apprentissage/livraison.ts`). Absent : aucune.
+   */
+  apprises:
+    | ((
+        personneId: string,
+        agentId: string,
+      ) => Promise<{ slug: string; title: string; summary: string }[]>)
+    | undefined;
 };

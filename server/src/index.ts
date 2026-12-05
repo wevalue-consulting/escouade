@@ -63,6 +63,8 @@ import {
   wakeUpTools,
 } from "./agents/wake-up";
 import { createApp } from "./app";
+import { cablerApprentissage, demarrerBalayage } from "./apprentissage/cablage";
+import { menuDesCompetencesApprises } from "./apprentissage/livraison";
 import { createDecisionWaits } from "./approvals/decision-waits";
 import { createApprovedActionExecutor } from "./approvals/execute";
 import { createPersonResponseTick } from "./approvals/person-response-sweep";
@@ -1548,6 +1550,27 @@ const resolveRuntimeModelApiKey = () =>
     environment: process.env,
   });
 
+/*
+ * Escouade : l'apprentissage par personne (#39, #61 ; `docs/souverainete/apprentissage.md`).
+ *
+ * Le modèle, la clé et l'adresse du titreur des conversations, plus bas : aucun hôte nouveau. La
+ * boucle offre les conversations terminées, les analyse, oublie la file et entretient les
+ * propositions, toutes les cinq minutes, dans le processus de l'API. Les routes sont montées par
+ * `createApp` (`coworker.apprentissage`), la livraison par le résolveur des collègues IA
+ * (`loadPersonalSkillsForActor`). Ici, avant le résolveur qui s'en sert.
+ */
+const apprentissage = cablerApprentissage({
+  database,
+  auditStore: bootAuditStore,
+  modele: runtimeModel,
+  resolveApiKey: resolveRuntimeModelApiKey,
+  owner: workOwner("apprentissage"),
+});
+const balayageApprentissage = demarrerBalayage(apprentissage.passe);
+// Arrêtée avec les autres boucles : ce gestionnaire passe avant celui du bas de ce fichier, qui sort.
+for (const signal of ["SIGINT", "SIGTERM"] as const)
+  process.on(signal, () => balayageApprentissage.stop());
+
 /**
  * The models a person may pick for a Bot's run, and how hard each can think, asked of whatever
  * serves the model: the provider, the gateway in OPENAI_BASE_URL, or a signed-in plan's own listing.
@@ -2171,6 +2194,9 @@ const actorAgentResolver = createActorAgentResolver({
     ? { loadPersonalMemoryForActor: memoryRuntime.loadForActor }
     : {}),
   recordToolLimitRefusalForActor: toolLimitRecorder(bootAuditStore),
+  // Escouade : les compétences apprises, dans les runs de leur personne seulement (#61).
+  loadPersonalSkillsForActor: (actorId) => () =>
+    apprentissage.livrables(actorId),
 });
 
 const copilotRuntime = mountCopilotRuntime(
@@ -2982,6 +3008,12 @@ const app = createApp(
   {
     productTelemetry,
     approvals: approvalService,
+    // Escouade : les routes de l'apprentissage et le menu `/` de ses compétences (#61).
+    apprentissage: {
+      magasin: apprentissage.magasin,
+      config: apprentissage.config,
+      menu: menuDesCompetencesApprises(database, apprentissage.livrables),
+    },
     shared: { modes: accountModes, use: sharedUseStore },
     ...(signInService ? { passwords: signInService } : {}),
     recorder: recorderExtension,

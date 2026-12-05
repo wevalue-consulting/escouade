@@ -25,6 +25,28 @@ export const APPRENTISSAGE_KIND = "apprentissage.analyse";
 const BAIL_MS = 2 * 60_000;
 const TENTATIVES = 3;
 
+/**
+ * Le nombre de messages de la personne que porte la clé d'une offre (`<conversation>:<nombre>`), ou
+ * null si elle n'a pas cette forme.
+ */
+export function messagesDeLaCle(cle: string): number | null {
+  const suffixe = /:(\d+)$/.exec(cle)?.[1];
+  return suffixe === undefined ? null : Number(suffixe);
+}
+
+/**
+ * Un appel coupé par son délai (`AbortSignal.timeout`, `modele.ts`). Le fournisseur a pu le traiter,
+ * et le facturer : il n'est pas retenté.
+ */
+function delaiDepasse(error: unknown): boolean {
+  // Un `DOMException`, que tous les moteurs ne rangent pas parmi les `Error` : son nom suffit.
+  const nom =
+    typeof error === "object" && error !== null && "name" in error
+      ? error.name
+      : null;
+  return nom === "TimeoutError" || nom === "AbortError";
+}
+
 export type AnalyseOptions = {
   magasin: ApprentissageStore;
   queue: WorkQueue;
@@ -93,6 +115,8 @@ export async function analyserConversations(
       await finir();
       continue;
     }
+    /** Les messages de la personne lus à cette prise, pour noter un échec sans relire. */
+    let lus: number | null = null;
     try {
       if (
         (await magasin.analysesDuJourInstance()) >= config.analysesParInstance
@@ -114,6 +138,7 @@ export async function analyserConversations(
         await finir();
         continue;
       }
+      lus = conversation.messagesPersonne;
       const extrait = construireExtrait(conversation.messages);
       const jetonsNuls = { entree: 0, caches: 0, sortie: 0 };
       if (
@@ -131,10 +156,22 @@ export async function analyserConversations(
         await finir();
         continue;
       }
-      const reponse = await modele(
-        extrait.texte,
-        await magasin.titresConnus(userId),
-      );
+      const titres = await magasin.titresConnus(userId);
+      /*
+       * Le bail, renouvelé juste avant l'appel : une prise compte jusqu'à cinq conversations, d'une
+       * minute d'appel chacune, pour un bail de deux. Perdu, un autre réplica a repris l'élément et
+       * c'est lui qui le paie : celui-ci n'appelle pas.
+       */
+      if (
+        !(await queue.renew({
+          kind: APPRENTISSAGE_KIND,
+          key: item.key,
+          owner,
+          leaseMs: BAIL_MS,
+        }))
+      )
+        continue;
+      const reponse = await modele(extrait.texte, titres);
       if (!reponse) {
         // Pas de clé : rien n'a été envoyé, rien n'est noté.
         await finir();
@@ -174,21 +211,29 @@ export async function analyserConversations(
     } catch (error) {
       const raison =
         error instanceof Error ? error.message.slice(0, 200) : "erreur";
-      if (item.attempts >= TENTATIVES) {
-        // Dernière tentative : notée, pour compter dans les plafonds et ne pas être reprise.
-        const conversation = await magasin
-          .charger(threadId, userId)
-          .catch(() => null);
-        if (conversation) {
+      const coupe = delaiDepasse(error);
+      if (item.attempts >= TENTATIVES || coupe) {
+        /*
+         * Dernière tentative, ou un appel coupé par son délai, que le fournisseur a pu facturer :
+         * noté, pour compter dans les plafonds et ne pas être repris. Avec le nombre de messages lu à
+         * cette prise, ou celui de la clé : relire la conversation réappliquerait toute
+         * l'éligibilité, et une conversation reprise ou un plafond atteint entre-temps laisserait
+         * l'échec sans trace, réoffert et repayé après la purge.
+         */
+        const messagesPersonne = lus ?? messagesDeLaCle(item.key);
+        if (messagesPersonne !== null)
           await magasin
             .noterAnalyse({
               threadId,
               userId,
-              messagesPersonne: conversation.messagesPersonne,
+              messagesPersonne,
               issue: "echec",
               jetons: { entree: 0, caches: 0, sortie: 0 },
             })
             .catch(() => {});
+        if (coupe) {
+          await finir().catch(() => false);
+          continue;
         }
       }
       await queue.release({

@@ -4,8 +4,8 @@
 # Apprentissage : des compétences proposées à chacun, partagées après validation
 
 État : **conception approuvée** par le pilote le 2026-12-04 (section 15). Serveur, migration, pages et
-guide livrés par la PR #44 (issue #39), **sans câblage** : le câblage suit le lot B, dans #61
-(section 15, point 6).
+guide livrés par la PR #44 (issue #39), sans câblage. **Câblé dans #61**, après le lot B (section 15,
+point 6). Quatre choix du câblage attendent la validation du pilote (section 16).
 
 Décision de Félix (2026-12-04) : réécrire l'apprentissage pour la v1, **par personne, partage
 validé**. À partir des conversations terminées d'une personne, le modèle par défaut de l'instance lui
@@ -386,8 +386,11 @@ collègues de l'instance. Deux options :
   points d'accroche :
   - **serveur** : à côté de `loadInstructions` (lu une fois par personne et par construction des
     Bots), un `loadPersonalSkills` ajoute ses compétences apprises à `skills` dans `buildAgent`
-    (`copilot.ts`). Le câblage se fait dans `index.ts` ;
-  - **menu `/`** : la réponse des compétences d'un Bot pour la personne qui demande les ajoute aussi.
+    (`copilot.ts`). Le câblage se fait dans `index.ts`. *Fait autrement dans #61 : elles restent à
+    côté de `skills` et ne servent qu'au choix par `/`, hors de la sélection des outils, dont la
+    consigne part au modèle et le choix au registre d'audit* ;
+  - **menu `/`** : la réponse des compétences d'un Bot pour la personne qui demande les ajoute aussi
+    (champ `apprises` dans #61), et le routage de l'accueil les compte pour elle.
 
   Pas de livraison dans un run qui n'est pas celui de la personne : relais, routines, runs du
   serveur.
@@ -513,7 +516,7 @@ injecté par `fetchImpl`.
 | | Un fil du propriétaire serveur et un canal à deux membres : jamais offerts | Exclusion des fils serveur ou des canaux à plusieurs retirée |
 | | Le faux modèle ne reçoit que des messages de A | Lecture du fil sans contrôle du propriétaire |
 | | A accepte, refuse, lit une proposition de B : 404 | Contrôle d'appartenance retiré (IDOR) |
-| | B ne lit pas les demandes de partage de A, et ne retire pas la sienne : 404, elle reste ouverte | Contrôle du demandeur retiré (IDOR) |
+| | B ne lit pas les demandes de partage de A, et ne retire pas celle de A : 404, elle reste ouverte | Contrôle du demandeur retiré (IDOR) |
 | Jamais de partage sans validation d'un admin | Une demande ne change pas `owner_user_id` | Ligne d'instance écrite dès la demande |
 | | Une personne appelle la validation : 403 | `requireAdmin` retiré |
 | | Validée : texte figé de la demande, pas le texte modifié ensuite | Texte relu dans `skills` au lieu de la demande |
@@ -530,17 +533,29 @@ injecté par `fetchImpl`.
 | Aucun appel sortant autre que le modèle configuré | Un seul appel par analyse, à l'adresse configurée | Appel vers une autre adresse |
 | | Plafonds du jour atteints : aucun appel | Plafond ignoré |
 | Livraison (option 8 A) | La compétence de P sert dans un run de P, jamais dans un run de Q ni dans un relais | Compétence de P injectée dans le run de Q |
+| | Ni tâche programmée, ni point de suivi, ni objectif, ni mémoire, ni sous-agent, ni run du serveur : le chargeur n'est même pas appelé | Chaque initiateur admis, un mutant par famille ; résolveur sans garde |
+| | Jamais chez un collègue IA à une adresse externe : ses consignes partiraient vers cette adresse | Contrôle `built_in` retiré, au run et au menu |
+| | Hors du choix des outils, dont la consigne et le résultat vont au registre d'audit | Compétences apprises ajoutées à la sélection |
+| | À commande égale, celle du collègue IA reste | Préséance inversée, au run et au menu |
+| | Le menu `/` de P les montre à part, sans les consignes ; rien pour Q ni l'admin | Mêlées à ce que le collègue tient ; consignes servies |
+| Câblage (#61) | Édition personnelle : les sept routes du partage répondent 404 | `partage` vrai au montage ; chaque garde de route retirée |
+| | Interrupteur coupé entre l'offre et la passe : clos sans appel ; instance coupée : l'effacement à 30 jours tourne | Entretien suspendu avec l'instance |
+| | Un forfait : aucune analyse ; la file est purgée | Forfait ignoré ; purge retirée |
+| | Bail perdu : pas de second appel ; délai dépassé : noté, jamais retenté ; échec final noté même si la conversation a été reprise | Bail non renouvelé ; délai retenté ; échec relu par `charger` |
+| | L'accueil route une compétence apprise choisie avec `/` vers les collègues IA intégrés, pour sa personne seulement | Routage sans les compétences apprises ; lues pour le propriétaire du collègue IA |
+| | Interrupteur de la personne coupé, ou `APPRENTISSAGE=coupe` : plus aucune compétence apprise au menu ni au routage ; rallumé, elles reviennent | Chaque interrupteur non relu à la livraison |
 
-Les mutants sont rejoués par `server/scripts/mutants-apprentissage.ts` (53 à la fusion de #44).
+Les mutants sont rejoués par `server/scripts/mutants-apprentissage.ts` (53 à la fusion de #44, 87
+après #61).
 - Le script vérifie d'abord que chaque ancre apparaît une seule fois : `--ancres` s'arrête là, sans
   base.
-- Il lance ensuite les deux suites sans mutation.
+- Il lance ensuite les suites sans mutation : celles du serveur, puis le menu `/` de l'app.
 - Puis il applique chaque mutant, relance les suites et remet les fichiers à l'identique.
 - Il sort en erreur si un mutant survit.
 
-#61 le relance après le câblage. Il y ajoutera, dans le harnais de sortie réseau de #33
-(`egress-copilotkit.integration.test.ts`), le cas d'une analyse complète sans autre destination que
-le faux modèle.
+Une analyse complète, dans le serveur complet et sous le harnais de sortie réseau de #33, n'a pas
+d'autre destination que le faux modèle : `egress-apprentissage.integration.test.ts`. Ce test n'est
+pas rejoué par mutant, le serveur complet est trop long à démarrer.
 
 ## 13. Ce qui disparaît de l'ancien code
 
@@ -576,7 +591,7 @@ Le vrai risque est **le lot B (#31)**. Il n'est pas encore une PR : c'est la bra
 | `admin-sidebar.tsx`, `settings-sidebar.tsx`, `routeTree.gen.ts` | modifie | rien (pages option A) ou retrait identique | Option 11 A |
 | `server/src/index.ts` | modifie | un bloc ajouté près du titreur : balayage et câblage | Bloc isolé, rebase simple |
 | `server/src/app.ts` | modifie | une ligne pour monter les routes | Idem |
-| `server/src/copilot.ts` | modifie (retire `acquireLearnedSkills`) | un paramètre en fin de liste et une fusion dans `skills` (option 8 A) | Après la fusion de B, ou petit conflit accepté |
+| `server/src/copilot.ts` | modifie (retire `acquireLearnedSkills`) | un paramètre en fin de liste et une fusion dans les compétences que `/` peut choisir (option 8 A) | Après la fusion de B, ou petit conflit accepté |
 | `docs/guide/administrateurs.md`, `rssi.md` | modifie | section ajoutée en fin de page | Pas de ligne commune |
 | `plugin-store/skills.ts`, `manage/skills-page.tsx`, `docs/guide/agents.md`, `docs/TELEMETRY.md` | — | modifie | Aucun conflit |
 | `server/drizzle/` | — (B) ; #32 ajoute une migration | `0090_apprentissage.sql` | Règle des migrations du `CLAUDE.md` |
@@ -606,3 +621,27 @@ Précisions : les plafonds par personne et par instance se règlent par variable
    et les tests de livraison passent dans #61, après #31. D'ici là, la fonction est inerte : rien
    n'est monté sous `/api/apprentissage`, aucun balayage ne tourne, et les sections des pages
    Compétences restent masquées, car elles ne s'affichent que si le réglage répond.
+
+## 16. Câblage (#61) : choix proposés, en attente de validation
+
+Ces quatre choix ne sont pas des décisions du pilote : la PR du câblage les propose, chacun réversible.
+
+1. **Livraison aux seuls collègues IA que l'instance fait tourner (`built_in`)**, comme les consignes
+   permanentes. Chez un collègue IA à une adresse externe, les consignes partiraient vers une adresse
+   autre que le modèle configuré. Pour revenir dessus : retirer le contrôle de `agent.type` dans
+   `buildAgents` (`copilot.ts`) et dans `menuDesCompetencesApprises` (`apprentissage/livraison.ts`).
+2. **L'interrupteur de la personne coupe tout**, comme le demande #61 : la relecture, l'analyse et
+   la livraison. Coupé, ses compétences apprises ne servent plus, ni dans ses runs, ni dans son menu
+   `/`, ni au routage de l'accueil ; elles restent dans sa liste et resservent quand elle le
+   rallume. `APPRENTISSAGE=coupe` fait de même pour toute l'instance, comme le dit la section 10. Le
+   seul passage : `competencesLivrables` (`apprentissage/livraison.ts`). La question au pilote est
+   l'inverse : faut-il laisser servir les compétences déjà acceptées quand l'interrupteur est coupé ?
+   Il suffirait de retirer ce contrôle.
+3. **Les analyses restent hors du budget de jetons de #69.** `consommation_jetons` attend un collègue
+   IA, et chaque ligne y compte comme une exécution. Elles gardent leurs plafonds et leur compteur
+   (`apprentissage_analyses`). Les y faire entrer demande une colonne `agent_id` facultative et une
+   migration.
+4. **Aucun marquage particulier dans le prompt** pour une compétence apprise (question laissée par la
+   revue de #44). Elle est celle de la personne, qu'elle a acceptée et qu'elle choisit avec `/`
+   dans son propre run : le collègue IA la reçoit comme une compétence qu'il tient. Pour la marquer :
+   `pickedSkillGuidance` (`plugins/picked-skill.ts`).

@@ -12,7 +12,7 @@ import {
   type IssueAnalyse,
   type StatutPartage,
 } from "../db/schema/apprentissage";
-import { agents, users } from "../db/schema/core";
+import { agents, intelligenceChannelMappings, users } from "../db/schema/core";
 import { agentProfiles } from "../db/schema/coworker";
 import { pluginGrants, skills, skillTools } from "../db/schema/plugins";
 import {
@@ -153,6 +153,12 @@ const iso = (date: Date | string | null | undefined) =>
 const DEBUT_JOUR = sql`(date_trunc('day', now() AT TIME ZONE 'Europe/Paris') AT TIME ZONE 'Europe/Paris')`;
 const DEBUT_MOIS = sql`(date_trunc('month', now() AT TIME ZONE 'Europe/Paris') AT TIME ZONE 'Europe/Paris')`;
 
+/**
+ * La correspondance entre une conversation et son canal, par l'objet du schéma plutôt que par son nom
+ * écrit en SQL : #32 la renomme, et `tsc` doit le voir ici au lieu que la requête casse en service.
+ */
+const ICM = intelligenceChannelMappings;
+
 /** Les messages de rôle `user` d'une conversation, comptés en SQL. */
 const NB_MESSAGES_PERSONNE = sql`(SELECT count(*)::int FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.messages) = 'array' THEN t.messages ELSE '[]'::jsonb END) AS m WHERE m->>'role' = 'user')`;
 
@@ -182,9 +188,9 @@ export function creerMagasin(
         JOIN users u ON u.id = t.owner_id
         JOIN apprentissage_reglages r
           ON r.user_id = t.owner_id AND r.actif AND r.actif_depuis IS NOT NULL
-        JOIN intelligence_channel_mappings icm
-          ON icm.thread_id = t.id AND icm.user_id = t.owner_id
-        JOIN channels c ON c.id = icm.channel_id AND c.deleted_at IS NULL
+        JOIN ${ICM}
+          ON ${ICM.threadId} = t.id AND ${ICM.userId} = t.owner_id
+        JOIN channels c ON c.id = ${ICM.channelId} AND c.deleted_at IS NULL
         WHERE t.updated_at < now() - make_interval(secs => ${inactiviteS})
           AND t.updated_at > r.actif_depuis
           AND (SELECT count(*) FROM channel_memberships cm WHERE cm.channel_id = c.id) = 1
@@ -446,7 +452,7 @@ export function creerMagasin(
           proposition: apprentissagePropositions,
           channelId: sql<
             string | null
-          >`(SELECT icm.channel_id FROM intelligence_channel_mappings icm WHERE icm.thread_id = ${apprentissagePropositions.threadId} AND icm.user_id = ${userId} LIMIT 1)`,
+          >`(SELECT ${ICM.channelId} FROM ${ICM} WHERE ${ICM.threadId} = ${apprentissagePropositions.threadId} AND ${ICM.userId} = ${userId} LIMIT 1)`,
         })
         .from(apprentissagePropositions)
         .where(

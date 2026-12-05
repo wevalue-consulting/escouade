@@ -87,6 +87,12 @@ export function createPluginRoutes(
    * Shared in the first place.
    */
   shared?: { modes: AccountModeSwitch; use: SharedUseStore },
+  /**
+   * Escouade : les compétences apprises de la personne qui lit les compétences d'un collègue IA, pour
+   * son menu `/` (#61). Optionnel et dernier, pour la raison que donne `composio`. Absent, la réponse
+   * de `GET /for/:agentId` n'a pas de champ `apprises`.
+   */
+  apprises?: PluginRouteContext["apprises"],
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
 
@@ -206,6 +212,7 @@ export function createPluginRoutes(
     actorEmail,
     skillActor,
     skillRefusal,
+    apprises,
   };
   // In the order they were always registered, which is the order Hono matches them in.
   mountServerRoutes(context);

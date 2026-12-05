@@ -311,6 +311,16 @@ export type GrantedPlugins = {
     summary: string;
     instructions: string;
   }[];
+  /**
+   * Escouade : les compétences apprises de la personne qui lit, pour son menu `/` avec ce collègue IA
+   * (#61). Pas tenues par le collègue : elles ne servent qu'à elle, dans ses propres conversations.
+   * Absent quand elle n'en a pas, ou pour un collègue IA sur un agent externe.
+   */
+  apprises?: {
+    slug: string;
+    title: string;
+    summary: string;
+  }[];
 };
 
 export const pluginKeys = {
