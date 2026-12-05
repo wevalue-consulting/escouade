@@ -98,10 +98,10 @@ Non-objectifs :
 
    | État | Signal dans la conversation | Signal dans la barre latérale |
    |---|---|---|
-   | Attend une validation | Une carte en attente dans `GET /api/approvals` avec le `botId` du collègue et le `threadId` de la conversation. | Une carte en attente avec le `botId` du collègue, dans cette conversation. |
-   | Au travail | Le tour de la conversation est en cours (`turnsInFlight` > 0) ou repris par le serveur après une validation (`carryingOn`). Pour un spécialiste consulté (spec 01), l'appel de consultation commencé dans ce tour, sans résultat. | Le drapeau `busy` de la conversation, ou une entrée de `work` (relais, routine) qui nomme le `botId` du collègue. |
+   | Attend une validation | Une demande `pending` dans `GET /api/approvals` avec le `botId` du collègue et le `threadId` de la conversation. Les questions de la boîte ne comptent pas : pas d'état pour elles en v1. | Idem, pour la conversation de la ligne. |
+   | Au travail | Le tour de la conversation est en cours (`turnsInFlight` > 0), repris par le serveur après une validation (`carryingOn`), ou porté par la jonction du fil quand elle rejoint un tour que le collègue n'a pas fini (pas `agent.isRunning`, vrai aussi le temps de rejoindre un fil au repos). Ou ce que la barre latérale en sait : le drapeau `busy` de la ligne de la conversation, ou du `work` dans la conversation. Pour un spécialiste consulté (spec 01), l'appel de consultation commencé dans ce tour, sans résultat. | Le drapeau `busy` de la conversation, ou toute entrée de `work` de la conversation (relais, routine) : un relais nomme le collègue interrogé, et celui de la conversation attend sa réponse. |
    | Réfléchit | Le même marqueur que « au travail » (question 1). L'animation `thinking` tant que le flux porte du texte sans appel d'outil en cours, `working` pendant un appel d'outil. | Le même marqueur que « au travail ». |
-   | A fini | Le dernier signal « au travail » vient de s'éteindre sans carte en attente : 30 secondes, puis au repos. | Idem. |
+   | A fini | Le dernier signal « au travail » vient de s'éteindre, et la boîte des validations a été relue depuis sans carte en attente pour lui : 30 secondes, puis au repos. Jusqu'à cette relecture, 12 secondes au plus, il reste « au travail ». Un `busy` qui passe de vrai à absent n'est pas une fin : le serveur ne l'écrit dans la liste qu'à vrai, pour une conversation qui a du `work`, et une relecture de la liste efface celui d'un tour. Le collègue revient alors au repos sans « a fini ». | Idem. |
    | Au repos | Aucun des signaux. | Aucun des signaux. |
 
    - L'ordre, quand plusieurs signaux valent : attend une validation, puis au travail, puis a fini.
@@ -109,6 +109,9 @@ Non-objectifs :
      est au repos.
    - Une consultation lancée dans un tour sans navigateur (relais, routine) ne se voit que par le
      chef, au travail.
+   - Conversation de groupe : un seul marqueur, pour le groupe, sur l'avatar entier, et pas de
+     béret. La page d'une conversation de groupe ne montre pas d'état.
+   - Précisé par le pilotage le 5 décembre 2026 (PR 160) ; Félix et Yacine peuvent y revenir.
 3. **Le texte alternatif dit le rôle et l'état** : « Subventions, au travail » ; « Chef d'équipe,
    attend votre validation ». Un changement de texte alternatif n'est pas annoncé par un lecteur
    d'écran : le passage à « attend votre validation », et lui seul, est aussi annoncé par une région
