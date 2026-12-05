@@ -6,13 +6,13 @@
 Statut : en revue. Écrite le 5 décembre 2026 ([#219](https://github.com/wevalue-consulting/escouade/issues/219)),
 après une étude interne du même jour sur Grok Bot (xAI) et dots (OpenAI). L'étude met en tête des
 fonctions à reprendre des mots de passe dont le collègue IA se sert seul. Relue le même jour par un
-agent qui ne l'avait pas écrite. Les références au code sont relues sur `main` au commit `9a87d52`.
+agent qui ne l'avait pas écrite. Les références au code sont relues sur `main` au commit `0eecf16`.
 
 Étape proposée : issues 1 à 3 avant l'homologation, issue 4 au pilote administration (question 6).
 Lot : hors lot.
 
 « Mots de passe » désigne ici l'écran de Paramètres et ce qu'il garde. Le mot « coffre » est laissé
-aux clés et jetons du déploiement, comme dans `docs/guide/rssi.md` et la spec 08 (PR #173).
+aux clés et jetons du déploiement, comme dans `docs/guide/rssi.md` et la [spec 08](08-defauts-fermes.md).
 
 ## Pourquoi
 
@@ -88,7 +88,7 @@ Non-objectifs :
   liste.
 - **La capacité `passwordManager`** (`server/src/admin/capabilities.ts:27`, libellé `:76-79`) est
   ouverte par défaut (`:119`). C'est une capacité résolue pour chaque personne (organisation, rôle,
-  groupes : `capabilities.ts:8-15`, `:143-191`), lue à chaque usage (`server/src/index.ts:1062-1066`).
+  groupes : `capabilities.ts:8-15`, `:143-191`), lue à chaque usage (`server/src/index.ts:1061-1065`).
   Coupée :
   - aucun identifiant n'est proposé ni enregistré ;
   - le formulaire sert encore à taper un identifiant une fois (`service.ts:51-58`) ;
@@ -152,7 +152,7 @@ Dans les deux cas :
 - Un tour sans navigateur suspendu par la demande reprend quand elle reçoit sa réponse
   (`server/src/passwords/resume.ts:23`).
 - Le lien vers le formulaire part par `deliveryNotifications`, vers le canal de livraison de la
-  conversation (`resume.ts:131-170`). La spec 09 (PR #173) ne retient aucun canal en v1. Tchap
+  conversation (`resume.ts:131-170`). La [spec 09](09-retirer-le-non-retenu.md) ne retient aucun canal en v1. Tchap
   ([#10](https://github.com/wevalue-consulting/escouade/issues/10)) et le courriel
   ([#5](https://github.com/wevalue-consulting/escouade/issues/5)) viendront ensuite.
 - **Une demande échue n'est jamais fermée si personne ne la relit.** Elle n'est close qu'au moment où

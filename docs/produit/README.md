@@ -22,6 +22,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [10](10-une-seule-marque.md) | Une seule marque | v1 (logo d'Escouade, plus de lien vers l'amont), pilote administration (nom côté serveur, `/aide`), plus tard (Recorder, noms hérités) | hors lot |
 | [11](11-un-seul-chemin-de-traduction.md) | Un seul chemin de traduction | v1 (skill de rédaction, textes en dur, erreurs de la dictée et des pièces jointes, registre), pilote administration (le reste) | hors lot |
 | [12](12-un-deploiement-qui-tient.md) | Un déploiement qui tient | v1 proposée (conversation sortie de la mémoire : le test, puis la correction), pilote administration (réplica, chart) | hors lot ; nettoyage Intelligence (chart) |
+| [13](13-connexions-sans-redemander.md) | Des connexions sans redemander | proposée : avant l'homologation (guide, nom d'utilisateur masqué, demande échue fermée), pilote administration (l'accord) | hors lot |
 
 Prérequis communs :
 
@@ -42,6 +43,9 @@ jour-là ; ce qui reste se place par rapport à deux jalons :
 - avant l'ouverture aux Valuers (point 6 de `docs/v1.md`) : un réglage à l'écran de l'instance,
   #112, et quatre issues des specs 09, 10 et 11 (#182, #184, #186, #188) ;
 - avant l'homologation et l'ouverture du dépôt (point 13) : la spec 08 et le reste des parts v1.
+
+La spec 13 vient d'une étude interne du 5 décembre 2026 sur Grok Bot (xAI) et dots (OpenAI) : un
+collègue IA qui se connecte seul à un site, avec l'accord de la personne. Elle est en revue.
 
 Chaque découpage donne les prérequis de chaque issue et le dépôt où elle vit.
 
@@ -106,6 +110,10 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   collègues ailleurs ; le chart Helm retiré. Ils retiennent aussi les propositions du pilotage :
   #181, #185 et #187 réduites en v1, le test de #190 d'abord, #178 coupée en deux, liste réseau
   vide par défaut, #194 et #195 plus tard.
+- 5 décembre 2026 : spec 13 écrite après une étude interne sur Grok Bot et dots, relue par un
+  agent qui ne l'avait pas écrite, et proposée dans la PR #221
+  ([#219](https://github.com/wevalue-consulting/escouade/issues/219)). Ses questions 1 à 3 et 6
+  attendent Félix et Yacine.
 
 ## Gabarit
 
