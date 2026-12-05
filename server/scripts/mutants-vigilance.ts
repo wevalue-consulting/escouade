@@ -5,7 +5,8 @@
  * (OPENBOT_ASK_BEFORE_CHANGES_DEFAULT), lue aux deux lectures et jamais écrite, et la carte fermée
  * d'une règle d'équipe qui demande, ou d'une règle d'équipe « Agir si c'est déjà autorisé » (#158),
  * d'une règle personnelle qui bat les réponses durables, ou de règles personnelles désactivées (#169),
- * gardée dans la carte d'une tâche, que la messagerie ne laisse autoriser qu'en entier (#171).
+ * gardée dans la carte d'une tâche, que la messagerie ne laisse autoriser qu'en entier (#171), et la
+ * carte fermée d'un partage d'information privée (#174).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -37,6 +38,9 @@ const CARD_SUITE = "server/tests/regle-equipe-fermee.test.ts";
 const REFUSAL_SUITE = "server/tests/regle-equipe-fermee.integration.test.ts";
 const TASK_SUITE = "server/tests/tasks.integration.test.ts";
 const WHAT_IF_SUITE = "server/tests/what-if.integration.test.ts";
+const SLACK_SUITE = "server/tests/delivery-routes.test.ts";
+const SHARE_SUITE = "server/tests/partage-prive-ferme.integration.test.ts";
+const SHARE_UNIT_SUITE = "server/tests/proactive.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -44,6 +48,7 @@ const NEEDS_DATABASE = new Set([
   REFUSAL_SUITE,
   TASK_SUITE,
   WHAT_IF_SUITE,
+  SHARE_SUITE,
 ]);
 
 const CONFIG = "server/src/config.ts";
@@ -52,6 +57,7 @@ const POLICY = "server/src/approvals/policy.ts";
 const SERVICE = "server/src/approvals/service.ts";
 const STANDING = "shared/standing-rule.ts";
 const INDEX = "server/src/index.ts";
+const SHARE = "server/src/proactive/private-share.ts";
 
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
@@ -383,6 +389,79 @@ const MUTANTS: Mutant[] = [
     from: "        outcome.closed\n",
     to: "        false\n",
     suites: [WHAT_IF_SUITE],
+  },
+  // La carte d'un partage d'information privée (#174).
+  {
+    name: "la carte d'un partage privé n'est plus fermée, et offre « Toujours ici »",
+    group: "refus",
+    file: SHARE,
+    from: '  kind: "sharing",\n  closed: true,\n',
+    to: '  kind: "sharing",\n',
+    suites: [SLACK_SUITE, SHARE_SUITE],
+  },
+  {
+    name: "le partage privé ouvre sa demande sans dire qu'elle est fermée",
+    group: "refus",
+    file: SHARE,
+    from: "      policy: PRIVATE_SHARE_POLICY,\n",
+    to: "",
+    suites: [SLACK_SUITE, SHARE_SUITE],
+  },
+  {
+    name: "l'aperçu du partage privé est coupé d'avance, et Slack l'autorise comme entier",
+    group: "refus",
+    file: SHARE,
+    from: "preview: approvalPreview(input.content),",
+    to: "preview: approvalPreview(input.content.slice(0, 280)),",
+    suites: [SLACK_SUITE],
+  },
+  {
+    name: "l'aperçu du partage privé garde les secrets en clair",
+    group: "refus",
+    file: SHARE,
+    from: "preview: approvalPreview(input.content),",
+    to: "preview: input.content,",
+    suites: [SHARE_UNIT_SUITE],
+  },
+  {
+    name: "une règle plus stricte, même seule à viser ce partage, le laisse passer",
+    group: "refus",
+    file: SHARE,
+    from: '      )?.rule.behaviour === "allow"\n',
+    to: "      ) !== undefined\n",
+    suites: [SHARE_UNIT_SUITE, SHARE_SUITE],
+  },
+  {
+    name: "le partage privé lit les règles personnelles que l'administrateur a désactivées",
+    group: "refus",
+    file: SHARE,
+    from: "      (settings?.customRulesEnabled ?? true)\n",
+    to: "      true\n",
+    suites: [SHARE_UNIT_SUITE],
+  },
+  {
+    name: "une règle d'équipe qui demande ne bat plus l'ancien « Toujours ici » d'un partage privé",
+    group: "refus",
+    file: SHARE,
+    from: "        team,\n        personal,\n      )?.rule",
+    to: "        [],\n        personal,\n      )?.rule",
+    suites: [SHARE_UNIT_SUITE, SHARE_SUITE],
+  },
+  {
+    name: "une règle personnelle plus large qui demande ne bat plus l'ancien « Toujours ici »",
+    group: "refus",
+    file: SHARE,
+    from: "        personal,\n      )?.rule",
+    to: "        personal.filter((rule) => rule.scope === scope),\n      )?.rule",
+    suites: [SHARE_UNIT_SUITE, SHARE_SUITE],
+  },
+  {
+    name: "une seconde ligne exacte qui demande ne bat plus l'ancien « Toujours ici »",
+    group: "refus",
+    file: SHARE,
+    from: "        personal,\n      )?.rule",
+    to: '        personal.filter((rule) => rule.scope !== scope || rule.behaviour === "allow"),\n      )?.rule',
+    suites: [SHARE_UNIT_SUITE],
   },
 ];
 

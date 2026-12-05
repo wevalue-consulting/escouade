@@ -282,7 +282,7 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   deux autres réponses : sous une règle personnelle qui demande avant l'action, sous une règle
   personnelle « Agir si c'est déjà autorisé » quand la personne n'a pas demandé l'action, et sur
   toute carte que `decideAction` fait demander quand les règles personnelles sont désactivées (la
-  carte d'un partage d'information privée attend #174). Sous une règle personnelle « Agir si c'est
+  carte d'un partage d'information privée, elle, est fermée de toute façon depuis #174). Sous une règle personnelle « Agir si c'est
   déjà autorisé », la carte d'une action sensible (envoi, suppression, partage, publication,
   paiement, paramètres de sécurité) reste ordinaire, de même que, pour une règle sans compte, celle
   d'un appel qui nomme un compte : la règle ne les atteint pas, et ces deux choix y prennent effet.
@@ -296,6 +296,22 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   tentative ; la règle de rejeu des refus du fournisseur ; l'échantillon de la note à l'aveugle et
   sa clé, à part. Aucun secret n'est écrit. Guide : [Évaluation](docs/guide/evaluation.md). Les cas
   et le paquet d'essai suivent.
+- **Validations : la carte d'un partage privé est fermée** (#174) : avant de partager avec d'autres
+  une information tirée d'une conversation privée ou de la mémoire, la carte n'offre plus que
+  « Autoriser une fois » et « Refuser » ; le serveur refuse « Pour cette conversation » et « Toujours
+  ici ». Elle montre le texte jusqu'à 2 000 caractères, au lieu de 280, avec une coupe marquée au-delà.
+  Depuis Slack ou Teams, elle ne s'autorise que si elle y montre tout le texte ; avant, un texte coupé
+  à 280 caractères passait pour entier. Couper l'interrupteur des validations, ou ajouter une règle
+  personnelle, ne retire plus une telle demande en attente. Une règle « Agir sans demander »
+  enregistrée avant (un ancien « Toujours ici ») laisse encore passer le partage sans carte, si
+  aucune règle plus stricte ne vise ce partage : la personne la retire dans Paramètres → Validations.
+  Correction d'un défaut antérieur : le contrôle laissait passer le partage devant toute règle
+  personnelle de ce public, quel que soit son comportement, même « Demander avant d'agir » ou « Vous
+  laisser la main », et même quand l'administrateur avait désactivé les règles personnelles ; il
+  ignorait aussi les règles d'équipe et les règles plus larges. Désormais, une règle d'équipe ou
+  personnelle plus stricte, globs compris, l'emporte, et aucune règle personnelle n'est lue quand
+  elles sont désactivées. Ce contrôle vaut pour un groupe, un passage de relais ou un envoi par
+  application non reconnu comme un envoi ; un envoi reconnu garde sa carte d'envoi ordinaire.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

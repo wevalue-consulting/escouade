@@ -24,6 +24,23 @@ d'un document Docs (`always-ask.ts`), et, après un contenu tiers, une action qu
 ou une commande qui joint le réseau (voir
 [Lire le web après un contenu tiers](#lire-le-web-après-un-contenu-tiers)).
 
+Le partage d'une information privée avec d'autres personnes (`proactive/private-share.ts`) a son propre
+contrôle, toujours actif, interrupteur compris. Sa carte est fermée (#174) : Autoriser une fois et
+Refuser seulement. Elle porte l'aperçu des validations, qui marque sa coupe, de sorte que Slack et Teams
+ne l'autorisent que s'ils la montrent en entier. La carte d'Escouade montre ce même aperçu : au-delà
+de 2 000 caractères, ou quand un secret y est masqué, la personne autorise un texte qu'elle n'a pas lu
+en entier. Une règle personnelle « Agir sans demander » (`behaviour: "allow"`) écrite pour ce
+collègue IA et exactement ce public laisse passer le partage sans carte, si aucune règle plus stricte
+ne vise ce partage, par exemple une règle « toujours » enregistrée avant cette fermeture. Plus stricte
+se lit comme partout (`strictestRule`) : une règle d'équipe ou personnelle « Demander avant d'agir »,
+« Vous laisser la main » ou « Agir si c'est déjà autorisé », globs compris, ou une seconde ligne
+exacte pour le même public. Une règle « Agir sans demander » en glob ne laisse pas passer à elle
+seule. Aucune règle personnelle n'est lue quand l'administrateur les a désactivées. Le contrôle ne voit
+que ce qu'on lui soumet : une conversation de groupe, un passage de relais, un envoi par application
+que la politique ne reconnaît pas comme un envoi. Un envoi reconnu (envoyer, partager, publier) passe
+par la porte des validations et sa carte d'envoi ordinaire (« ONE ASK FOR ONE SEND »,
+`plugins/plugin-store/calls.ts`), où « Toujours ici » reste offert sauf catégorie fermée.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/validation-sombre.svg">
   <img src="assets/validation-clair.svg" alt="La carte de validation et l'ordre de décision : catégories d'actions, règles, revue automatique, vigilance renforcée." width="100%">
@@ -55,10 +72,9 @@ uniquement, et le serveur refuse les deux autres réponses. Cas d'une carte ferm
   ordinaires ;
 - **Permettre aux membres de définir des règles personnelles** (*Let members set personal rules*)
   désactivé : les autorisations de l'agent ne comptent plus, et toute carte que `decideAction` fait
-  demander est fermée. Deux cartes y échappent. Celle d'un partage d'information privée
-  (`private-share.ts`), ouverte sans `decideAction`, garde « Toujours ici », qui y prend effet : #174
-  la fermera. Celle d'une tâche, quand `decideAction` aurait autorisé l'action, n'offre déjà que deux
-  choix, sans être fermée.
+  demander est fermée. La carte d'un partage d'information privée (`private-share.ts`), ouverte sans
+  `decideAction`, est fermée de toute façon (#174), réglage ou non. Celle d'une tâche, quand
+  `decideAction` aurait autorisé l'action, n'offre déjà que deux choix, sans être fermée.
 
 Pour retrouver ces choix, l'agent change ou retire sa propre règle dans *Paramètres → Validations* :
 la carte suivante redevient ordinaire, une carte déjà ouverte garde ses deux choix. À l'inverse, une

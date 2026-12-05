@@ -232,10 +232,38 @@ sensible comprise. Une règle qui n'agit que si vous l'avez demandé les laisse 
 demande ne parle pas de l'action, sauf pour une action sensible. Pour autoriser durablement, changez
 ou retirez la règle dans **Paramètres → Validations** : la carte suivante retrouvera ses quatre
 choix. Si votre administration a désactivé les règles personnelles, vos cartes n'offrent que ces deux
-choix, sauf pour l'instant celle qui demande avant de partager avec d'autres une information de vos
-conversations privées. Depuis Slack ou Teams, une carte que l'une de ces règles limite à ces deux
+choix ; c'est aussi toujours le cas de celle qui demande avant de partager avec d'autres une
+information de vos conversations privées (voir plus bas). Depuis Slack ou Teams, une carte que l'une de ces règles limite à ces deux
 choix ne s'autorise que si elle montre toute l'action ; sinon, décidez dans Escouade.
 Chaque action reste inscrite au registre, quelle que soit votre réponse.
+
+Avant de partager avec d'autres personnes une information tirée de votre conversation privée ou de sa
+mémoire dans une conversation de groupe, en la passant au collègue IA de quelqu'un d'autre, ou par une
+application qu'Escouade ne reconnaît pas comme un envoi, le collègue IA vous demande, même si vous
+avez désactivé les validations. La carte montre ce qui serait partagé, à qui, et n'offre que
+**Autoriser une fois** et **Refuser**.
+
+Un envoi par une application connectée qu'Escouade reconnaît comme un envoi (un message posté par
+l'application Slack, un courriel) ne passe pas par cette carte : il suit la carte **Envoyer à
+d'autres personnes**, qui offre ses quatre choix, sauf si votre administrateur l'a réglée sur
+**Demander à chaque fois**. Un **Toujours ici** sur cette carte vaut pour tous les envois de cet
+outil, extraits de mémoire compris.
+
+Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour ce
+partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer sans
+demander, si aucune règle plus stricte ne vise ce partage. Une règle de votre équipe ou une autre de
+vos règles qui demande, qui vous laisse la main ou qui n'agit que si c'est déjà autorisé l'emporte,
+même écrite pour tous les partages (`*`). Pour être de nouveau consulté, retirez-la dans
+**Paramètres → Validations**, ou passez-la à **Demander avant d'agir**. Si votre administrateur a
+désactivé les règles personnelles, aucune n'est lue, et chaque partage vous est demandé.
+
+Ce que montre la carte : le texte jusqu'à 2 000 caractères, coupé au-delà. Une partie de ce qui
+ressemble à un mot de passe, une clé ou un jeton (`password=…`, `Bearer …`) est remplacée par
+« [private value] » ; le reste s'affiche tel quel. Ce qui est masqué ou coupé
+partira quand même, en clair et en entier, si vous autorisez : en cas de doute, refusez. Depuis Slack
+ou Teams, vous ne pouvez l'autoriser que si la carte y montre tout le texte, sans rien de coupé ni de
+masqué ; sinon, décidez dans Escouade, dont la carte montre le même aperçu, plus long. Le refuser reste
+possible depuis la messagerie.
 
 Pour un mot de passe à saisir sur un site, le collègue IA ne le fait jamais à votre place : la carte
 vous propose **Je l'ai fait moi-même** ou **Ne pas le faire**.

@@ -51,6 +51,8 @@ test("an always-allow for a group does not cover people added to it later", asyn
     toolRef: "openbot/share_private_information",
     effect: "share_private",
     scope: opened[0]?.scope,
+    // As the ledger saves it: an "always allow" is an `allow` rule (Escouade, #174).
+    behaviour: "allow",
     revokedAt: null,
   });
   expect((await share(["owner", "priya"])).status).toBe("allowed");
