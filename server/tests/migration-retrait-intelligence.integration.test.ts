@@ -15,7 +15,7 @@ import {
   applyMigrations,
   MigrationsOutOfReachError,
 } from "../src/db/apply-migrations";
-import { testDatabaseUrl } from "./support/database";
+import { throwawayDatabases } from "./support/bases-jetables";
 
 /**
  * Les deux migrations de #32, passées pour de vrai, avec le migrateur que lance un déploiement
@@ -64,39 +64,31 @@ const DROPPED_TABLES = [
 const DROPPED_COLUMNS = ["intelligence_memory_id", "intelligence_digest"];
 const DROPPED_INDEX = "personal_memories_intelligence_idx";
 
-const server = new URL(testDatabaseUrl());
-const administrative = new URL(server.href);
-administrative.pathname = "/postgres";
-const created: string[] = [];
-const clients: postgres.Sql[] = [];
+const databases = throwawayDatabases("openbot_retrait");
 
-async function throwawayDatabase(): Promise<postgres.Sql> {
-  const name = `openbot_retrait_${Math.random().toString(36).slice(2, 10)}`;
-  const admin = postgres(administrative.href, { max: 1, onnotice: () => {} });
-  try {
-    await admin.unsafe(`CREATE DATABASE "${name}"`);
-  } finally {
-    await admin.end({ timeout: 5 });
-  }
-  created.push(name);
-  const url = new URL(server.href);
-  url.pathname = `/${name}`;
-  const client = postgres(url.href, { max: 1, onnotice: () => {} });
-  clients.push(client);
-  return client;
+/**
+ * Une base jetable et son client. À la sortie du bloc qui la tient, le client est fermé puis la base
+ * supprimée, que le cas réussisse ou échoue : `await using database = await throwawayDatabase()`.
+ * Une base par cas, supprimée en fin de cas et non toutes dans l'`afterAll` (#254) : voir
+ * `support/bases-jetables.ts`.
+ */
+async function throwawayDatabase() {
+  const base = await databases.create();
+  const client = postgres(base.url, { max: 1, onnotice: () => {} });
+  return {
+    client,
+    async [Symbol.asyncDispose]() {
+      try {
+        await client.end({ timeout: 5 });
+      } finally {
+        await base[Symbol.asyncDispose]();
+      }
+    },
+  };
 }
 
-afterAll(async () => {
-  for (const client of clients) await client.end({ timeout: 5 });
-  const admin = postgres(administrative.href, { max: 1, onnotice: () => {} });
-  try {
-    for (const name of created) {
-      await admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
-    }
-  } finally {
-    await admin.end({ timeout: 5 });
-  }
-});
+// Le filet : n'arrive ici qu'une base dont la suppression en fin de cas a échoué.
+afterAll(() => databases.dropRemaining());
 
 /** Le dossier des migrations tel qu'un déploiement l'avait : ces entrées du journal, leurs fichiers. */
 async function folderWith(
@@ -226,13 +218,15 @@ describe("les migrations de #32", () => {
   });
 
   test("passent sur une base vierge", async () => {
-    const client = await throwawayDatabase();
+    await using database = await throwawayDatabase();
+    const { client } = database;
     await applyMigrations(client, FOLDER);
     await expectSchemaAtHead(client);
   });
 
   test("passent sur une base arrêtée juste avant, avec des lignes partout, sans toucher aux mémoires ni aux fils", async () => {
-    const client = await throwawayDatabase();
+    await using database = await throwawayDatabase();
+    const { client } = database;
     await applyMigrations(
       client,
       await folderWith(journal.entries.slice(0, renameAt)),
@@ -328,7 +322,8 @@ describe("les migrations de #32", () => {
   });
 
   test("le migrateur refuse toujours une base plus récente que les migrations qu'il sauterait", async () => {
-    const client = await throwawayDatabase();
+    await using database = await throwawayDatabase();
+    const { client } = database;
     await applyMigrations(client, FOLDER);
 
     /*
