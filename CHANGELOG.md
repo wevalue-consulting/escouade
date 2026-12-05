@@ -276,6 +276,14 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   tentative ; la règle de rejeu des refus du fournisseur ; l'échantillon de la note à l'aveugle et
   sa clé, à part. Aucun secret n'est écrit. Guide : [Évaluation](docs/guide/evaluation.md). Les cas
   et le paquet d'essai suivent.
+- **Validations : la carte d'un partage privé est fermée** (#174) : avant de partager avec d'autres
+  une information tirée d'une conversation privée ou de la mémoire, la carte n'offre plus que
+  « Autoriser une fois » et « Refuser » ; le serveur refuse « Pour cette conversation » et « Toujours
+  ici ». Elle montre le texte jusqu'à 2 000 caractères, au lieu de 280, avec une coupe marquée au-delà.
+  Depuis Slack ou Teams, elle ne s'autorise que si elle y montre tout le texte ; avant, un texte coupé
+  à 280 caractères passait pour entier. Couper l'interrupteur des validations, ou ajouter une règle
+  personnelle, ne retire plus une telle demande en attente. Une règle « toujours » enregistrée avant
+  reste lue : la personne la retire dans ses paramètres.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

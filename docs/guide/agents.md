@@ -237,6 +237,15 @@ conversations privées. Depuis Slack ou Teams, une carte que l'une de ces règle
 choix ne s'autorise que si elle montre toute l'action ; sinon, décidez dans Escouade.
 Chaque action reste inscrite au registre, quelle que soit votre réponse.
 
+Avant de partager avec d'autres personnes une information tirée de votre conversation privée ou de sa
+mémoire (un message dans un canal Slack, un groupe, un passage de relais au collègue IA de quelqu'un
+d'autre), le collègue IA vous demande à chaque fois, même si vous avez désactivé les validations. La
+carte montre ce qui serait partagé, à qui, et n'offre que **Autoriser une fois** et **Refuser** : vous
+voyez chaque partage avant qu'il parte. Depuis Slack ou Teams, vous ne pouvez l'autoriser que si la
+carte y montre tout le texte ; un texte plus long, ou dont la carte masque une partie (ce qui
+ressemble à un mot de passe ou une clé), se lit et s'autorise dans Escouade. Le refuser reste possible
+depuis la messagerie.
+
 Pour un mot de passe à saisir sur un site, le collègue IA ne le fait jamais à votre place : la carte
 vous propose **Je l'ai fait moi-même** ou **Ne pas le faire**.
 

@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { offersStandingRule } from "@openbot/shared/standing-rule";
+import { and, eq, inArray } from "drizzle-orm";
+import { createApprovalService } from "../src/approvals/service";
+import { createApprovalStore } from "../src/approvals/store";
+import { createDatabase } from "../src/db/client";
+import {
+  approvalConversationGrants,
+  approvalRequests,
+  approvalRules,
+} from "../src/db/schema/approvals";
+import { users } from "../src/db/schema/core";
+import { workItems } from "../src/db/schema/work";
+import { setEdition } from "../src/edition";
+import {
+  createPrivateShareCheck,
+  type PrivateShareInput,
+} from "../src/proactive/private-share";
+import { TEST_POOL, testDatabaseUrl } from "./support/database";
+
+/**
+ * Escouade (#174) : la carte d'un partage privé est fermée, par le vrai contrôle, le vrai magasin et
+ * la vraie base, branchés comme dans `index.ts` (`approvals: approvalService.store`). Le navigateur
+ * la reçoit fermée, le serveur refuse « Pour cette conversation » et « Toujours ici » sans rien
+ * enregistrer, « Autoriser une fois » laisse passer le même partage et lui seul, et couper
+ * l'interrupteur des validations ne retire pas la demande.
+ */
+
+const database = createDatabase(testDatabaseUrl(), TEST_POOL);
+const prefix = `partage-prive-${randomUUID()}`;
+const owner = `${prefix}-agent`;
+const bot = `${prefix}-collegue`;
+const store = createApprovalStore(database);
+const service = createApprovalService(store);
+const check = createPrivateShareCheck({ approvals: service.store });
+
+function share(threadId: string, content: string): PrivateShareInput {
+  return {
+    ownerUserId: owner,
+    botId: bot,
+    audience: {
+      kind: "slack_channel",
+      id: "C174",
+      label: "#direction",
+      recipientUserIds: [owner, `${prefix}-collegue-humain`],
+    },
+    content,
+    origin: { kind: "memory" },
+    continuation: {
+      runId: randomUUID(),
+      threadId,
+      toolCallId: randomUUID(),
+      toolName: "post_message",
+      args: {},
+      messages: [],
+      state: {},
+      context: [],
+      forwardedProps: {},
+    },
+  };
+}
+
+beforeAll(async () => {
+  setEdition("team");
+  await database.insert(users).values({
+    id: owner,
+    email: `${owner}@example.test`,
+  });
+});
+
+afterAll(async () => {
+  const asked = await database
+    .select({ id: approvalRequests.id })
+    .from(approvalRequests)
+    .where(eq(approvalRequests.ownerUserId, owner));
+  if (asked.length)
+    await database.delete(workItems).where(
+      and(
+        eq(workItems.kind, "approval.resume"),
+        inArray(
+          workItems.key,
+          asked.map((request) => request.id),
+        ),
+      ),
+    );
+  await database
+    .delete(approvalConversationGrants)
+    .where(eq(approvalConversationGrants.ownerUserId, owner));
+  await database
+    .delete(approvalRules)
+    .where(eq(approvalRules.ownerUserId, owner));
+  await database
+    .delete(approvalRequests)
+    .where(eq(approvalRequests.ownerUserId, owner));
+  await database.delete(users).where(eq(users.id, owner));
+  await database.$client.close();
+});
+
+test("la carte d'un partage privé est fermée, et le serveur n'en accepte que deux réponses", async () => {
+  const here = `${prefix}-fil-${randomUUID()}`;
+  const content = "Le budget 2027 de la direction baisse de 12 %.";
+  const verdict = await check(share(here, content));
+  expect(verdict.status).toBe("pending");
+  if (verdict.status !== "pending") return;
+
+  const card = await store.get(owner, verdict.approvalId);
+  expect(card.action.policy).toMatchObject({
+    behaviour: "ask",
+    source: "safety",
+    kind: "sharing",
+    closed: true,
+  });
+  expect(offersStandingRule(card.action)).toBe(false);
+  // Ce que lit le navigateur pour dessiner la carte : la même fermeture, et le texte en entier.
+  const shown = (await service.inbox(owner)).requests.find(
+    (request) => request.id === card.id,
+  );
+  expect(shown?.action.policy).toMatchObject({ closed: true });
+  expect(offersStandingRule(shown?.action ?? {})).toBe(false);
+  expect(shown?.action.args).toMatchObject({ preview: content });
+
+  await expect(
+    service.decide(owner, card.id, "allow_conversation"),
+  ).rejects.toThrow("ask every time");
+  await expect(service.decide(owner, card.id, "allow_always")).rejects.toThrow(
+    "ask every time",
+  );
+  // Rien d'enregistré par les deux refus, et la demande attend toujours.
+  expect(
+    await database
+      .select()
+      .from(approvalConversationGrants)
+      .where(eq(approvalConversationGrants.ownerUserId, owner)),
+  ).toEqual([]);
+  expect(
+    await database
+      .select()
+      .from(approvalRules)
+      .where(eq(approvalRules.ownerUserId, owner)),
+  ).toEqual([]);
+  expect((await store.get(owner, card.id)).status).toBe("pending");
+
+  // Couper l'interrupteur des validations ne retire pas la demande : ce contrôle est toujours actif.
+  await service.setPreferences(owner, { enabled: false });
+  expect((await store.get(owner, card.id)).status).toBe("pending");
+  await service.setPreferences(owner, { enabled: true });
+
+  expect((await service.decide(owner, card.id, "allow_once")).status).toBe(
+    "approved",
+  );
+  // La reprise du même partage, dans la même conversation, passe sans redemander.
+  expect((await check(share(here, content))).status).toBe("allowed");
+  // Un autre contenu vers le même public redemande, fermé aussi : rien de durable n'a été enregistré.
+  const next = await check(share(here, `${content} Et les effectifs aussi.`));
+  expect(next.status).toBe("pending");
+  if (next.status !== "pending") return;
+  expect((await store.get(owner, next.approvalId)).action.policy).toMatchObject(
+    { closed: true },
+  );
+  expect((await service.decide(owner, next.approvalId, "deny")).status).toBe(
+    "denied",
+  );
+});

@@ -24,6 +24,12 @@ d'un document Docs (`always-ask.ts`), et, après un contenu tiers, une action qu
 ou une commande qui joint le réseau (voir
 [Lire le web après un contenu tiers](#lire-le-web-après-un-contenu-tiers)).
 
+Le partage d'une information privée avec d'autres personnes (`proactive/private-share.ts`) a son propre
+contrôle, toujours actif, interrupteur compris. Sa carte est fermée (#174) : Autoriser une fois et
+Refuser seulement. Elle porte l'aperçu des validations, qui marque sa coupe, de sorte que Slack et Teams
+ne l'autorisent que s'ils la montrent en entier. Une règle « toujours » enregistrée avant cette
+fermeture reste lue par le contrôle ; la personne la retire dans ses paramètres.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/validation-sombre.svg">
   <img src="assets/validation-clair.svg" alt="La carte de validation et l'ordre de décision : catégories d'actions, règles, revue automatique, vigilance renforcée." width="100%">
