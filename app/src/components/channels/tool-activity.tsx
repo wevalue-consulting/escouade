@@ -577,8 +577,8 @@ function subtaskDetails(
   /*
    * Escouade (#127) : le collègue consulté, d'après l'appel tant qu'aucun résultat ne le nomme. Le
    * serveur le nomme dans tout résultat d'une consultation ; un refus ne porte que le texte de la
-   * personne. Se nommer soi-même lance une copie de soi : `sansSoiMeme` le défait, puisque seule la
-   * conversation dit quel collègue IA a fait l'appel.
+   * personne. Se nommer soi-même lance une copie de soi : `sansSoiMeme` le défait, puisque l'appel ne
+   * dit pas quel collègue IA l'a fait, et que seul l'écran le sait (`ToolActivity`).
    */
   const nomme =
     typeof args.colleague === "string" && args.colleague.trim()
@@ -624,8 +624,8 @@ export function estUneConsultation(step: StepDetails): boolean {
  * casse près comme le serveur.
  *
  * Seulement tant qu'aucun résultat ne nomme le collègue consulté : le serveur ne le nomme que pour
- * une vraie consultation, jamais pour une copie du chef. Une consultation qu'il a confirmée le reste,
- * même au nom du collègue à l'écran, ce qui arrive dans une conversation de groupe.
+ * une vraie consultation, jamais pour une copie du chef. Ce qu'il a confirmé est plus sûr que ce que
+ * l'écran déclare, et ne se défait pas sur la foi de l'écran.
  */
 export function sansSoiMeme(
   steps: readonly StepDetails[],
@@ -1094,9 +1094,11 @@ export function ToolActivity({
 }) {
   const folders = useContext(FolderNamesContext);
   /*
-   * Escouade (#127) : le collègue IA dont c'est la conversation. Une conversation de l'app configure
-   * son agent sous l'identifiant du canal (`channelAgentId`) : c'est le collègue que l'écran déclare
-   * (`useActiveBot`) qui le dit. La page d'un collègue le configure sous son propre identifiant.
+   * Escouade (#127) : le collègue IA dont c'est la conversation. La conversation de l'app
+   * (`channel-chat.tsx`) configure son agent sous l'identifiant du canal (`channelAgentId`) : c'est
+   * le collègue qu'elle déclare à l'écran (`useActiveBot`) qui le dit. Un agent configuré sous
+   * l'identifiant du collègue lui-même, ce que fait le SDK par défaut, le dit sans rien déclarer :
+   * `botOfAgent` le lit, et écarte l'identifiant d'un canal.
    */
   const chat = useCopilotChatConfiguration();
   const ecran = declaredBotId(useActiveBotId());

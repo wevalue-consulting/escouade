@@ -198,7 +198,6 @@ const tour: Message[] = [
   },
 ];
 
-/** La conversation du chef, telle que la page d'une conversation la dessine. */
 /** La consultation a rendu sa réponse. Gardé hors de la page, qui se redessine en revenant. */
 let rendue = false;
 /** Rendre la réponse de Subventions, comme le flux du tour l'apporte. */

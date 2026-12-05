@@ -198,8 +198,8 @@ function tour(appels: Appel[]): Message[] {
  *
  * Montée comme l'app monte une conversation (`channel-chat.tsx`) : son agent configuré sous
  * l'identifiant du canal (`channelAgentId`), et le collègue IA à l'écran déclaré par `useActiveBot`.
- * La page d'un collègue, elle, configure l'agent sous l'identifiant du collègue, sans rien déclarer :
- * `{ agentId: CHEF, ecran: null }`.
+ * Un agent configuré sous l'identifiant du collègue lui-même (le défaut du SDK) le dit sans rien
+ * déclarer : `{ agentId: CHEF, ecran: null }`.
  */
 function dessiner(
   messages: Message[],
@@ -525,12 +525,12 @@ describe("la carte d'une consultation", () => {
 
   /*
    * Pendant qu'elle tourne, ou après un refus, seul l'appel la nomme : c'est l'écran qui dit que
-   * c'est lui. Dans une conversation, le collègue que l'écran déclare ; sur la page d'un collègue,
-   * l'identifiant sous lequel l'agent est configuré.
+   * c'est lui. Dans une conversation, le collègue que l'écran déclare ; pour un agent configuré sous
+   * l'identifiant du collègue lui-même, cet identifiant.
    */
   for (const [ou, montage] of [
     ["dans une conversation", {}],
-    ["sur sa page", { agentId: CHEF, ecran: null }],
+    ["agent configuré sous son identifiant", { agentId: CHEF, ecran: null }],
   ] as const) {
     test(`un chef d'équipe qui se nomme lui-même lance une sous-tâche, pas une consultation (${ou})`, async () => {
       const { view } = dessiner(
@@ -545,7 +545,7 @@ describe("la carte d'une consultation", () => {
   }
 
   test("une consultation que le serveur a confirmée le reste, même au nom du collègue à l'écran", async () => {
-    // Une conversation de groupe : Veille est à l'écran, et un chef d'équipe de la conversation le consulte.
+    // Défensif : l'écran déclare Veille, que le serveur a confirmé comme le collègue consulté.
     const { view } = dessiner(
       tour([
         {

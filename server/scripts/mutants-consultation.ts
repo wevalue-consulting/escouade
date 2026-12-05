@@ -750,7 +750,7 @@ const MUTANTS: Mutant[] = [
     suites: [CARTE_CONSULTATION],
   },
   {
-    name: "sur la page d'un collègue, il n'est pas reconnu quand il se nomme",
+    name: "sous un agent configuré à son identifiant, il n'est pas reconnu quand il se nomme",
     group: "carte",
     file: ACTIVITE,
     from: "    botOfAgent(chat?.agentId ? { agentId: chat.agentId } : undefined),\n",
