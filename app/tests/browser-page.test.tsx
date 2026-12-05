@@ -1287,17 +1287,17 @@ test("with the deployment's own SearXNG, words typed in the person's address bar
   searchPage = "http://searxng:8080/search?q=";
   state = screenState();
   openAnswer = answerFor("screen");
+  // As in the app, where the sign-in gate (`_authed`) reads /api/me before any page draws: the bar has the search page
+  // from its first frame, and the answer never arrives while the person types.
+  await queryClient.ensureQueryData(currentUserQueryOptions());
   const view = draw(<BrowserPage />);
   await view.findByLabelText(SCREEN);
   const user = userEvent.setup({ document });
   const bar = view.getByRole("textbox", { name: "Address" });
-  // The page has read /api/me before the person types: the search page is what it gave.
-  await waitFor(() =>
-    expect(
-      queryClient.getQueryData(currentUserQueryOptions().queryKey),
-    ).toMatchObject({ searchPage }),
-  );
-  await user.clear(bar);
+  // The person clicks in the bar, which selects the address, and types over it (#162). Not `user.clear`: it empties the
+  // field without a key, and React only heard that at the next key, so a frame drawn in between (the page drawn again
+  // when an answer arrived) put the address back, with the cursor at its end. The words then went after it, sent as
+  // `https://example.com/marchés publics numérique`.
   await user.type(bar, "marchés publics numérique{Enter}");
   await user.type(bar, "service-public.fr{Enter}");
   await waitFor(() =>
