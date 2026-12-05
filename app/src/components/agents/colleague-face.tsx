@@ -320,6 +320,15 @@ const SMALL_FACE = 28;
 const SMALL_MARKER_SCALE = 1.35;
 
 /**
+ * Escouade (#184) : jusqu'où une tête d'au moins 28 pixels dessine hors de sa boîte, en part de sa
+ * taille, avec une marge. L'étoile monte à 3 unités au-dessus du cadre de 48 ; la pastille du béret
+ * déborde d'environ une unité à gauche, le marqueur d'état et les bulles de qui réfléchit d'une
+ * unité au plus à droite et en bas. Pour réserver la place de ce qui déborde, comme l'étape Nom sous
+ * la barre des étapes.
+ */
+export const FACE_REACH = 4 / 48;
+
+/**
  * Escouade (#86) : le marqueur d'état, une forme par état visible (spec 07, §2), centré en bas à
  * droite de la tête. Les pastilles orange et verte étaient en haut à droite ; le haut est au béret.
  * `scale` le grossit autour de son centre, traits compris.

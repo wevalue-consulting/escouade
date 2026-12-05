@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { NameOrb, useNameStep } from "@/components/onboarding/name-step";
+import { NameFace, useNameStep } from "@/components/onboarding/name-step";
 import { StepIntro } from "@/components/onboarding/onboarding-frame";
 import { OnboardingWizard } from "@/components/onboarding/onboarding-wizard";
 import { authKeys } from "@/lib/auth/queries";
@@ -141,11 +141,11 @@ test("Continue saves first, then moves on, and reads Saving… while it saves", 
   release(Response.json({ profile: { name: "Sam", needsName: false } }));
   await waitFor(() => expect(moves).toBe(1));
   expect(requests).toEqual(["/api/me/profile"]);
-  // The orb settles into done once the name is saved.
+  // The face settles into done once the name is saved.
   await waitFor(() =>
     expect(
       view.container
-        .querySelector("[data-orb]")
+        .querySelector("[data-demo-face]")
         ?.closest("[data-onboarding-finish]"),
     ).not.toBeNull(),
   );
@@ -191,15 +191,31 @@ test("a save that fails is said under the field, and the step stays", async () =
   expect((view.getByLabelText("Name") as HTMLInputElement).value).toBe("Sam");
 });
 
-test("the orb is OpenBot's own, listening, and settles into done once the name is saved", () => {
-  const view = render(<NameOrb />);
-  const orb = () =>
-    view.container.querySelector<HTMLElement>("[data-orb]") as HTMLElement;
-  expect(orb().getAttribute("data-orb")).toBe("openbot");
-  expect(orb().getAttribute("data-state")).toBe("listening");
+/*
+ * Escouade (#184, spec 10 §2) : plus d'orbe d'OpenBot. La tête des démonstrations (`tete-06`), au
+ * repos pendant qu'on tape son nom, puis « a fini » avec son marqueur. Décorative : le titre et le
+ * champ disent ce que l'étape demande.
+ */
+test("la tête des démonstrations, au repos, passe à « a fini » une fois le nom enregistré", () => {
+  const view = render(<NameFace />);
+  const face = () =>
+    view.container.querySelector<HTMLElement>(
+      "[data-demo-face]",
+    ) as HTMLElement;
+  const state = () =>
+    face()
+      .querySelector("[data-colleague-state]")
+      ?.getAttribute("data-colleague-state");
+  expect(face().getAttribute("data-demo-face")).toBe("tete-06");
+  expect(face().getAttribute("aria-hidden")).toBe("true");
+  expect(face().querySelector("svg.colleague-face")).not.toBeNull();
+  expect(state()).toBe("idle");
+  expect(face().querySelector("[data-marker]")).toBeNull();
   expect(view.container.querySelector("[data-onboarding-finish]")).toBeNull();
+  expect(view.container.querySelector(".agent-orb")).toBeNull();
 
-  view.rerender(<NameOrb finished />);
-  expect(orb().getAttribute("data-state")).toBe("done");
-  expect(orb().closest("[data-onboarding-finish]")).not.toBeNull();
+  view.rerender(<NameFace finished />);
+  expect(state()).toBe("done");
+  expect(face().querySelector('[data-marker="done"]')).not.toBeNull();
+  expect(face().closest("[data-onboarding-finish]")).not.toBeNull();
 });

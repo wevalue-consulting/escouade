@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type CSSProperties, useId, useState } from "react";
-import { ORB_GLOW_REACH } from "@/components/agents/orb/agent-orb";
-import { DemoOrb } from "@/components/onboarding/demo-orb";
+import { FACE_REACH } from "@/components/agents/colleague-face";
+import { DemoFace } from "@/components/onboarding/demo-face";
 import { useSaveProfileName } from "@/components/settings/profile";
 import { Input } from "@/components/ui/input";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -21,7 +21,7 @@ import type { OnboardingStep } from "./onboarding-wizard";
  * everywhere else, and Enter in the field submits as it would in any form.
  *
  * Nothing can be submitted twice: the field is disabled from the first press. A save that fails is
- * said under the field, and the button reads Continue again. Once the name is saved, the orb settles
+ * said under the field, and the button reads Continue again. Once the name is saved, the face settles
  * into done while the next step comes in.
  */
 export function useNameStep({
@@ -89,7 +89,7 @@ export function useNameStep({
         </p>
       </StepIntro>
     ),
-    demo: () => <NameOrb finished={saved} size={128} />,
+    demo: () => <NameFace finished={saved} size={128} />,
     demoFirst: true,
     primaryForm: formId,
     primaryLabel: save.isPending
@@ -101,16 +101,18 @@ export function useNameStep({
 }
 
 /**
- * OpenBot's orb, listening while somebody types their name. `finished` settles it into done, which
- * is how onboarding ends.
+ * A Bot's face, at rest while somebody types their name. `finished` settles it into done, which is
+ * how this step ends. Escouade (#184, spec 10 §2) : la tête des démonstrations (`DEMO_FACE_SEED`), à
+ * la place de l'orbe d'OpenBot ; décorative, le titre et le champ disent ce que l'étape demande.
  *
- * ROOM FOR ITS GLOW. In one column the orb comes first, right under the header with the step
- * dashes, which is sticky and painted over the page. The orb's glow reaches past its box
- * (`ORB_GLOW_REACH`), so without room above it the header cut the top of the orb flat (reported on
- * a fresh Windows install). Two columns centre it in its own pane, where the same room above and
- * below keeps it centred and clear of the pane's edges.
+ * ROOM FOR WHAT IT DRAWS PAST ITS BOX. In one column the face comes first, right under the header
+ * with the step dashes, which is sticky and painted over the page. The face draws past its box
+ * (`FACE_REACH`: the star above it, the marker at its corner), so without room above it the header
+ * would cut its top flat, as it once cut OpenBot's orb on a fresh Windows install. Two columns
+ * centre it in its own pane, where the same room above and below keeps it centred and clear of the
+ * pane's edges.
  */
-export function NameOrb({
+export function NameFace({
   finished = false,
   size = 64,
 }: {
@@ -119,15 +121,15 @@ export function NameOrb({
 }) {
   return (
     <span
-      className="flex justify-center pt-(--orb-glow) lg:py-(--orb-glow)"
+      className="flex justify-center pt-(--face-room) lg:py-(--face-room)"
       data-onboarding-finish={finished ? "" : undefined}
       style={
         {
-          "--orb-glow": `${Math.ceil(size * ORB_GLOW_REACH)}px`,
+          "--face-room": `${Math.ceil(size * FACE_REACH)}px`,
         } as CSSProperties
       }
     >
-      <DemoOrb size={size} state={finished ? "done" : "listening"} />
+      <DemoFace size={size} state={finished ? "done" : "idle"} />
     </span>
   );
 }

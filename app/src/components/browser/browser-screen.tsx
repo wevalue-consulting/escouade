@@ -6,7 +6,7 @@ import {
   LiveScreen,
   type LiveScreenHandle,
 } from "@/components/computer/live-screen";
-import { OpenBotLogo } from "@/components/edition/openbot-logo";
+import { EscouadeLogo } from "@/components/layout/escouade-logo";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { Button } from "@/components/ui/button";
 import {
@@ -347,9 +347,10 @@ export function OpeningBrowser({
                 aria-live="polite"
                 className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-muted-foreground text-sm"
               >
-                <OpenBotLogo
-                  aria-hidden="true"
-                  className="size-12 drop-shadow-[0_8px_24px_rgb(120_100_220/0.35)] motion-safe:animate-pulse"
+                {/* Escouade (#184, spec 10 §1) : le logo ne s'anime pas ; le texte dit l'attente. */}
+                <EscouadeLogo
+                  className="drop-shadow-[0_8px_24px_rgb(120_100_220/0.35)]"
+                  size={48}
                 />
                 {t("Ouverture de votre navigateur…", "Opening your browser…")}
               </div>
@@ -451,7 +452,7 @@ function Screen({
 }
 
 /**
- * What an empty tab shows: the OpenBot orb and one field to search or go to a site, as a browser's new tab page does,
+ * What an empty tab shows: the logo and one field to search or go to a site, as a browser's new tab page does,
  * over the empty page the browser itself would draw white. It goes where the address bar would.
  */
 function StartPage({ onGo }: { onGo: (url: string) => void }) {
@@ -459,7 +460,10 @@ function StartPage({ onGo }: { onGo: (url: string) => void }) {
   const { data: user } = useQuery(currentUserQueryOptions());
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 bg-background px-6">
-      <OpenBotLogo className="size-14 drop-shadow-[0_8px_24px_rgb(120_100_220/0.35)]" />
+      <EscouadeLogo
+        className="drop-shadow-[0_8px_24px_rgb(120_100_220/0.35)]"
+        size={56}
+      />
       <form
         aria-label={t(
           "Rechercher ou aller sur un site",

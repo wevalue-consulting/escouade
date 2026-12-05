@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
-import AgentOrb from "@/components/agents/orb/agent-orb";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
   canSend,
@@ -18,6 +17,7 @@ import {
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { seedMessage } from "@/components/channels/transcript-messages";
+import { EscouadeLogo } from "@/components/layout/escouade-logo";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import {
@@ -363,7 +363,8 @@ function NewConversation({ composition }: { composition: string }) {
                   setCreatingBot(true);
                 }}
               >
-                <AgentOrb size="24px" state="idle" />
+                {/* Escouade (#184) : le logo, décoratif ; le libellé nomme l'action. */}
+                <EscouadeLogo className="shrink-0" size={24} />
                 <span className="font-medium">
                   {t("Nouveau collègue IA", "New Bot")}
                 </span>

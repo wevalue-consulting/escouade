@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
-import AgentOrb from "@/components/agents/orb/agent-orb";
 import { ProviderLogo } from "@/components/auth/provider-logo";
+import { EscouadeLogo } from "@/components/layout/escouade-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
@@ -197,12 +197,17 @@ function SignScreen() {
           shown: { transition: { staggerChildren: ENTRANCE_STAGGER_SECONDS } },
         }}
       >
+        {/*
+         * Escouade (#184, spec 10 §1) : le logo, à la place de l'orbe d'OpenBot. Il ne s'anime pas ;
+         * il entre avec la page, et ce mouvement s'arrête sous `prefers-reduced-motion`. Décoratif :
+         * le titre dit le nom du produit.
+         */}
         <motion.div
           transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
           variants={{ hidden, shown }}
           className="flex items-center justify-center"
         >
-          <AgentOrb size="56px" />
+          <EscouadeLogo size={56} />
         </motion.div>
         <motion.h1
           className="text-2xl font-medium tracking-tight text-center mt-8"

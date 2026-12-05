@@ -5,21 +5,24 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Browser, Page } from "playwright-core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { compile } from "tailwindcss";
-import { NameOrb, useNameStep } from "../src/components/onboarding/name-step";
+import { NameFace, useNameStep } from "../src/components/onboarding/name-step";
 import { OnboardingWizard } from "../src/components/onboarding/onboarding-wizard";
 
 /**
- * The name step's orb, glow and all, is drawn whole: never cut by the bar of steps above it.
+ * La tête de l'étape Nom, avec tout ce qu'elle dessine hors de sa boîte, est dessinée en entier :
+ * jamais coupée par la barre des étapes au-dessus d'elle.
  *
- * Below `lg` (and the desktop's 1000px window is below it, on Windows and on macOS) the name step
- * puts its orb first, right under the header with the back chevron and the step dashes. That header
- * is sticky and painted over the page, so anything the orb draws above its own box lands under it.
- * The orb draws well above its box: its glow reaches out past it, and listening and done scale it
- * up. On a fresh Windows install the top of the orb was cut flat under the dashes.
+ * Sous `lg` (la fenêtre de 1000 pixels de l'application de bureau y est, sous Windows comme sous
+ * macOS), l'étape Nom met son image en premier, juste sous l'en-tête qui porte le chevron de retour
+ * et les tirets des étapes. Cet en-tête colle en haut et se peint par-dessus la page : ce que l'image
+ * dessine au-dessus de sa boîte passe dessous. L'orbe d'OpenBot, qui était là, s'y était fait couper
+ * le haut à plat sur une installation Windows neuve. Escouade (#184, spec 10 §2) : c'est maintenant la
+ * tête d'un collègue IA (`tete-06`), dont l'étoile monte au-dessus de la boîte et dont le marqueur
+ * « a fini » déborde en bas à droite. Le test est réécrit pour elle, pas retiré.
  *
- * Rendered in a real Chromium, because what is cut is decided by the browser's layout. The markup is
- * the real wizard with the real name step, and the stylesheet is Tailwind's build of exactly the
- * classes it wears, over the app's own theme.
+ * Dans un vrai Chromium, parce que c'est la mise en page du navigateur qui décide de ce qui est
+ * coupé. Le balisage est le vrai assistant d'accueil avec la vraie étape Nom, et la feuille de style
+ * est la construction par Tailwind des classes exactes qu'il porte, sur le thème de l'application.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/onboarding-orb-room.test.tsx
  */
@@ -31,26 +34,26 @@ function NameStepOnScreen({ finished }: { finished: boolean }) {
     <OnboardingWizard
       initialStepId="name"
       steps={[
-        { id: "welcome", title: "Welcome to OpenBot", intro: () => null },
-        // Escouade (#84) : l'orbe passe à « done » une fois le nom enregistré ; dessinée ici directement.
+        { id: "welcome", title: "Welcome", intro: () => null },
+        // Escouade (#84) : la tête passe à « done » une fois le nom enregistré ; dessinée ici directement.
         finished
-          ? { ...name, demo: () => <NameOrb finished size={128} /> }
+          ? { ...name, demo: () => <NameFace finished size={128} /> }
           : name,
       ]}
     />
   );
 }
 
-/** The name step while somebody types (the orb listening), and once the name is saved (the orb done). */
+/** L'étape Nom pendant qu'on tape son nom (la tête au repos), puis une fois le nom enregistré (« a fini »). */
 const markup = (finished: boolean) =>
   renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
       <NameStepOnScreen finished={finished} />
     </QueryClientProvider>,
   );
-const pages = { listening: markup(false), done: markup(true) };
+const pages = { idle: markup(false), done: markup(true) };
 
-/** Tailwind's build of the classes the step wears, over the app's theme, as the app's build does. */
+/** La construction par Tailwind des classes de l'étape, sur le thème de l'application, comme le fait sa construction. */
 async function stylesheet(): Promise<string> {
   const tailwind = dirname(
     Bun.resolveSync("tailwindcss/package.json", import.meta.dir),
@@ -93,9 +96,10 @@ afterAll(async () => {
 type Box = { top: number; right: number; bottom: number; left: number };
 
 /**
- * Where the orb paints and where it may: the disc with its scale, and the glow, whose box is blurred
- * outward by the blur's radius. And the area it can be seen in: the window, below the header when
- * the header sits over the page, and inside every ancestor that clips what overflows it.
+ * Où la tête peint, et où elle le peut. Ce qu'elle peint : chaque forme de son dessin, à l'échelle
+ * où il est rendu, élargie de la moitié de son trait (un trait déborde de la forme de part et
+ * d'autre). Où elle peut le faire : la fenêtre, sous l'en-tête quand il se peint sur la page, et dans
+ * chaque ancêtre qui coupe ce qui le déborde.
  */
 async function measure(page: Page) {
   return page.evaluate(() => {
@@ -103,28 +107,39 @@ async function measure(page: Page) {
       const { top, right, bottom, left } = element.getBoundingClientRect();
       return { top, right, bottom, left };
     };
-    const orb = document.querySelector("[data-onboarding-demo] [data-orb]");
-    const disc = orb?.querySelector(".agent-orb");
-    const glow = disc?.previousElementSibling;
-    if (!orb || !disc || !glow) throw new Error("No orb on the name step");
-    const blur = Number.parseFloat(
-      /blur\(([\d.]+)px\)/.exec(getComputedStyle(glow).filter)?.[1] ?? "0",
+    const face = document.querySelector(
+      "[data-onboarding-demo] [data-demo-face]",
     );
-    const halo = box(glow);
-    const painted = [
-      box(disc),
-      {
-        top: halo.top - blur,
-        right: halo.right + blur,
-        bottom: halo.bottom + blur,
-        left: halo.left - blur,
-      },
-    ].reduce((all, one) => ({
-      top: Math.min(all.top, one.top),
-      right: Math.max(all.right, one.right),
-      bottom: Math.max(all.bottom, one.bottom),
-      left: Math.min(all.left, one.left),
-    }));
+    const svg = face?.querySelector("svg.colleague-face");
+    if (!face || !svg) throw new Error("No face on the name step");
+    const frame = box(svg);
+    // Le dessin fait 48 unités de côté (`viewBox="0 0 48 48"`).
+    const scale = (frame.right - frame.left) / 48;
+    const shapes = Array.from(
+      svg.querySelectorAll("rect, circle, ellipse, path"),
+    );
+    if (shapes.length === 0) throw new Error("The face draws nothing");
+    const painted = shapes
+      .map((shape) => {
+        const style = getComputedStyle(shape);
+        const half =
+          style.stroke === "none"
+            ? 0
+            : (Number.parseFloat(style.strokeWidth) / 2) * scale;
+        const drawn = box(shape);
+        return {
+          top: drawn.top - half,
+          right: drawn.right + half,
+          bottom: drawn.bottom + half,
+          left: drawn.left - half,
+        };
+      })
+      .reduce((all, one) => ({
+        top: Math.min(all.top, one.top),
+        right: Math.max(all.right, one.right),
+        bottom: Math.max(all.bottom, one.bottom),
+        left: Math.min(all.left, one.left),
+      }));
 
     const visible = {
       top: 0,
@@ -136,7 +151,8 @@ async function measure(page: Page) {
     if (header && getComputedStyle(header).position === "sticky") {
       visible.top = Math.max(visible.top, box(header).bottom);
     }
-    for (let at = orb.parentElement; at; at = at.parentElement) {
+    // Dès le `svg` de la tête : un `svg` coupe son dessin à son cadre, sauf `overflow="visible"`.
+    for (let at: Element | null = svg; at; at = at.parentElement) {
       if (at === document.body) break;
       const { overflowX, overflowY } = getComputedStyle(at);
       const clips = (overflow: string) => overflow !== "visible";
@@ -150,11 +166,21 @@ async function measure(page: Page) {
         visible.right = Math.min(visible.right, edge.right);
       }
     }
-    return { painted, visible, scale: getComputedStyle(disc).transform };
+    return {
+      painted,
+      visible,
+      frame,
+      seed: face.getAttribute("data-demo-face"),
+      state:
+        face
+          .querySelector("[data-colleague-state]")
+          ?.getAttribute("data-colleague-state") ?? null,
+      done: svg.querySelector('[data-marker="done"]') !== null,
+    };
   });
 }
 
-/** The name step in a window this size, marked as the macOS desktop marks it, or not. */
+/** L'étape Nom dans une fenêtre de cette taille, marquée comme la marque l'application de bureau sous macOS, ou non. */
 async function open(
   state: keyof typeof pages,
   width: number,
@@ -177,16 +203,26 @@ const inside = (painted: Box, visible: Box) => ({
 const whole = { top: true, right: true, bottom: true, left: true };
 
 const windows = [
-  { name: "the Windows desktop", width: 1000, height: 800, mac: false },
-  { name: "the macOS desktop", width: 1000, height: 800, mac: true },
-  { name: "a phone", width: 360, height: 740, mac: false },
-  { name: "two columns", width: 1280, height: 800, mac: false },
+  {
+    name: "l'application de bureau sous Windows",
+    width: 1000,
+    height: 800,
+    mac: false,
+  },
+  {
+    name: "l'application de bureau sous macOS",
+    width: 1000,
+    height: 800,
+    mac: true,
+  },
+  { name: "un téléphone", width: 360, height: 740, mac: false },
+  { name: "deux colonnes", width: 1280, height: 800, mac: false },
 ];
 
-describe.skipIf(!asked)("the name step's orb is never cut", () => {
-  for (const state of ["listening", "done"] as const) {
+describe.skipIf(!asked)("la tête de l'étape Nom n'est jamais coupée", () => {
+  for (const state of ["idle", "done"] as const) {
     for (const window of windows) {
-      test(`${state}, in ${window.name} (${window.width}px), below the bar of steps`, async () => {
+      test(`${state}, dans ${window.name} (${window.width} px), sous la barre des étapes`, async () => {
         const page = await open(state, window.width, window.height, window.mac);
         try {
           const { painted, visible } = await measure(page);
@@ -198,15 +234,26 @@ describe.skipIf(!asked)("the name step's orb is never cut", () => {
     }
   }
 
-  // What is measured is the orb as it plays, so the cases above cover its largest draw.
-  test("the orb is drawn as it plays: scaled up while listening, more when done", async () => {
-    for (const [state, scale] of [
-      ["listening", "matrix(1.06, 0, 0, 1.06, 0, 0)"],
-      ["done", "matrix(1.1, 0, 0, 1.1, 0, 0)"],
+  /*
+   * Ce qui est mesuré est bien ce qui déborde : l'étoile de `tete-06` au-dessus de la boîte, et, une
+   * fois le nom enregistré, le marqueur « a fini » à son coin. Sans eux, les cas ci-dessus ne
+   * prouveraient rien de la place réservée.
+   */
+  test("la tête est celle des démonstrations, au repos puis « a fini », et déborde de sa boîte", async () => {
+    for (const [state, done] of [
+      ["idle", false],
+      ["done", true],
     ] as const) {
       const page = await open(state, 1000, 800, false);
       try {
-        expect((await measure(page)).scale).toBe(scale);
+        const measured = await measure(page);
+        expect(measured.seed).toBe("tete-06");
+        expect(measured.state).toBe(state);
+        expect(measured.done).toBe(done);
+        expect(measured.painted.top).toBeLessThan(measured.frame.top);
+        if (done) {
+          expect(measured.painted.right).toBeGreaterThan(measured.frame.right);
+        }
       } finally {
         await page.close();
       }

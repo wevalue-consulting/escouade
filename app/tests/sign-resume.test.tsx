@@ -14,6 +14,7 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authKeys } from "@/lib/auth/queries";
 import { resumeUrlFor } from "@/lib/auth/resume";
+import { appConfig } from "@/lib/generated/application-config";
 
 /*
  * The Better Auth client is replaced at the module boundary: its fetch is captured when it is built,
@@ -189,6 +190,28 @@ test("the sign-in starter gets the resume URL as its callbackURL", async () => {
   await user.click(await view.findByText(/Continue with Google/));
   await waitFor(() => expect(asked).toHaveLength(1));
   expect(asked[0]).toBe(`${window.location.origin}${RESUME_URL}`);
+});
+
+/*
+ * Escouade (#184, spec 10 §1) : la page de connexion dessine le logo d'Escouade au-dessus du titre, à
+ * la taille de l'orbe d'OpenBot qu'il remplace. Décoratif : le titre dit le nom du produit.
+ */
+test("la page de connexion dessine le logo, décoratif, au-dessus du titre", async () => {
+  const { view } = renderSignScreen({
+    providers: ["google"],
+    sso: false,
+    ssoRequired: false,
+  });
+  const heading = await view.findByRole("heading", { level: 1 });
+  expect(heading.textContent).toBe(`Sign in to ${appConfig.brand.productName}`);
+  const logo = view.container.querySelector('svg[data-logo="escouade"]');
+  expect(logo).not.toBeNull();
+  expect(logo?.getAttribute("aria-hidden")).toBe("true");
+  expect(logo?.getAttribute("width")).toBe("56");
+  expect(
+    logo!.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(view.container.querySelector(".agent-orb")).toBeNull();
 });
 
 /**

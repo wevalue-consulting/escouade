@@ -383,6 +383,18 @@ test("New Bot is a fixed action outside the auto-highlighted recipient options",
   expect(await view.findByRole("dialog", { name: "New Bot" })).toBeTruthy();
 });
 
+// Escouade (#184, spec 10 §1) : l'entrée dessine le logo d'Escouade, décoratif, à la place de l'orbe.
+test("New Bot draws the logo, hidden from screen readers, at the orb's size", async () => {
+  const view = renderChannelNew(queryClientWithAgents(SEVERAL_BOTS));
+  const create = await view.findByRole("button", {
+    name: "New Bot Create a new Bot",
+  });
+  const logo = create.querySelector('svg[data-logo="escouade"]');
+  expect(logo?.getAttribute("aria-hidden")).toBe("true");
+  expect(logo?.getAttribute("width")).toBe("24");
+  expect(create.querySelector(".agent-orb")).toBeNull();
+});
+
 test("creating a Bot preserves existing recipients and selects the created Bot", async () => {
   const query = queryClientWithAgents([GENERAL_ASSISTANT]);
   query.setQueryData(

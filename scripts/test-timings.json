@@ -360,7 +360,6 @@
     "app/tests/onboarding-route.test.tsx": 8648,
     "app/tests/onboarding-window-buttons.test.tsx": 34,
     "app/tests/onboarding-window-drag.test.tsx": 69,
-    "app/tests/orb-palette.test.ts": 1,
     "app/tests/paced-reveal-clock.test.tsx": 4,
     "app/tests/paced-reveal-hidden.test.tsx": 768,
     "app/tests/paced-reveal.test.ts": 2,

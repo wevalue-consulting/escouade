@@ -25,6 +25,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { colleagueLook } from "@/components/agents/colleague-face";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   ISOLATED_EXPLAINED,
@@ -295,6 +296,38 @@ test("Create fills in what was left blank, then hands over", async () => {
     await new Promise((resolve) => setTimeout(resolve, 1800));
   });
   expect(handedOver).toEqual(["agent_new"]);
+});
+
+/*
+ * Escouade (#184, spec 10 §2) : la fin de création dessine la tête du collègue créé, celle choisie
+ * dans la fiche, « a fini », avec son nom accessible. Plus d'orbe d'OpenBot, ni de coche ajoutée à
+ * côté : le marqueur « a fini » de la tête (spec 07) la porte.
+ */
+test("la fin de création dessine la tête choisie, « a fini », sans orbe ni coche ajoutée", async () => {
+  const { view, user } = await opened();
+  await user.type(await view.findByLabelText("Name"), "Expense Review");
+  await user.click(
+    view.getByRole("radio", { name: "Face 7 for Expense Review" }),
+  );
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+
+  await view.findByText("Expense Review is ready");
+  expect(creates[0]?.avatarSeed).toBe("tete-07");
+  const face = view.getByRole("img", { name: "Expense Review, done" });
+  expect(face.getAttribute("data-colleague-state")).toBe("done");
+  const drawn = face.querySelector("svg.colleague-face");
+  expect(drawn?.getAttribute("width")).toBe("88");
+  // La tête choisie : `tete-07` est la seule de sa couleur à cet arrondi.
+  const look = colleagueLook("tete-07");
+  const head = drawn?.querySelector("rect");
+  expect(head?.getAttribute("fill")).toBe(look.color);
+  expect(head?.getAttribute("rx")).toBe(String(look.corner));
+  expect(face.querySelector('[data-marker="done"]')).not.toBeNull();
+  // Ni orbe, ni coche à côté : la tête est le seul dessin de la fin de création.
+  expect(view.baseElement.querySelector(".agent-orb")).toBeNull();
+  expect(face.closest('[role="status"]')?.querySelectorAll("svg")).toHaveLength(
+    1,
+  );
 });
 
 test("refuses an empty or unreachable custom endpoint without creating", async () => {
