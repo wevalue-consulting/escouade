@@ -350,6 +350,11 @@ le déploiement (`server/src/plugins/grist.ts`), par l'API REST de Grist, sans s
   Grist. Aucun ne change de segment dans l'adresse.
 - **Ni suppression, ni schéma, ni formule** : ces outils n'existent pas. Une écriture dans une
   colonne calculée par une formule est refusée avant la carte, puis de nouveau au moment d'écrire.
+- **Pas de secret dans l'espace Grist** : les écritures nomment leurs colonnes dans une liste, pour
+  que la carte ne masque pas une colonne « Passation ». Ce qui part chez Grist passe donc l'inspection
+  des arguments d'Escouade sous sa forme envoyée (`{ records: [{ fields }] }`), avant la carte : une
+  colonne nommée `password`, `token`, `api_key` ou `secret` qui porte une valeur est refusée, comme
+  tout argument d'outil qui porterait un mot de passe ou une clé.
 - **Chaque écriture est soumise à la personne, à chaque fois**, Vigilance renforcée désactivée
   comprise : la carte n'offre que « Autoriser une fois » et « Refuser », et montre chaque valeur.
   Une écriture que la carte ne montrerait pas en entier (plus de 20 enregistrements ou de 20

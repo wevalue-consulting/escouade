@@ -463,7 +463,8 @@ personne qui lui parle : n'y mettre que ce que tous les agents de l'instance peu
 
 1. **Le réseau**, quand Grist tourne sur la même machine qu'Escouade : le serveur d'Escouade rejoint
    le réseau de Grist (`grist_grist`, créé par la composition de Grist), où il n'y a que Grist. Dans
-   un `compose.override.yaml` à côté du `docker-compose.yml` d'Escouade :
+   le `docker-compose.override.yml` à côté du `docker-compose.yml` d'Escouade (s'il existe déjà, y
+   ajouter ces lignes : Compose ne lit qu'un fichier d'override, et ignore un second) :
 
    ```yaml
    services:

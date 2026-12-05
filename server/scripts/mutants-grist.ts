@@ -317,6 +317,27 @@ const MUTANTS: Mutant[] = [
     suite: TRANSPORT_SUITE,
   },
   {
+    name: "le document appelé n'est pas celui que Grist a vérifié",
+    file: GRIST,
+    from: "  return canonical;",
+    to: "  return docId;",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "un document vérifié sans identifiant valable est appelé",
+    file: GRIST,
+    from: "if (!canonical) return refuse(GRIST_REFUSALS.outsideSpace());",
+    to: "",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "une organisation d'identifiant 0 est admise",
+    file: GRIST,
+    from: "id <= 0) {\n    return fail(\n      `Grist a répondu sans l'identifiant de l'organisation",
+    to: "id < 0) {\n    return fail(\n      `Grist a répondu sans l'identifiant de l'organisation",
+    suite: TRANSPORT_SUITE,
+  },
+  {
     name: "le dossier d'exemples de Grist est listé",
     file: GRIST,
     from: "if (workspace.isSupportWorkspace === true) continue;",
@@ -476,6 +497,27 @@ const MUTANTS: Mutant[] = [
   },
 
   // Les écritures : la forme, puis les colonnes.
+  {
+    name: "une colonne au nom de clé passe, l'inspection ne voyant que la forme en tableau",
+    file: GRIST,
+    from: "if (!inspectToolArguments({ records: recordsOf(plan) }).safe) {",
+    to: "if (!inspectToolArguments(args).safe) {",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "Grist injoignable pendant une écriture : rien ne dit de relire",
+    file: GRIST,
+    from: "options.write\n        ? \"Grist n'a pas pu être joint.",
+    to: "false\n        ? \"Grist n'a pas pu être joint.",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "une limite de requêtes de Grist passe pour un refus de la requête",
+    file: GRIST,
+    from: "if (status === 429) {",
+    to: "if (false) {",
+    suite: TRANSPORT_SUITE,
+  },
   {
     name: "un texte trop long pour la carte est écrit",
     file: GRIST,

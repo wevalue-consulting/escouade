@@ -9,6 +9,7 @@ import {
   callTool,
   docIdOf,
   GRIST_REFUSALS,
+  GRIST_SECRET_REFUSAL,
   GRIST_TIMEOUT_MS,
   MAX_GRIST_RESPONSE_CHARS,
   refusalBeforeApproval,
@@ -907,6 +908,57 @@ describe("écrire, avec les règles de la carte", () => {
       "updates doit porter au moins un enregistrement. Rien n'a été écrit.",
     );
   });
+
+  /*
+   * La forme en tableau sort les noms de colonnes des clés : l'inspection du magasin, qui refuse un
+   * champ `password` ou `api_key` qui porte une valeur, ne les voit plus comme des noms de champ.
+   * Ce qui part chez Grist (`{ records: [{ fields }] }`) lui est donc soumis, avant tout appel.
+   */
+  test("une colonne au nom de mot de passe ou de clé : refusée avant tout appel, comme dans fields", async () => {
+    const before = fake.requests.length;
+    for (const column of ["Password", "token", "API_KEY", "Client_Secret"]) {
+      expect(
+        await refusalOf(
+          run("add_records", {
+            docId: "Suivi1",
+            tableId: "Dossiers",
+            columns: ["Nom", column],
+            rows: [["Petit", "valeur"]],
+          }),
+        ),
+      ).toBe(GRIST_SECRET_REFUSAL);
+      expect(
+        await refusalBeforeApproval(
+          "update_records",
+          {
+            docId: "Suivi1",
+            tableId: "Dossiers",
+            columns: [column],
+            updates: [{ id: 1, values: ["valeur"] }],
+          },
+          ENVIRONMENT,
+        ),
+      ).toBe(GRIST_SECRET_REFUSAL);
+    }
+    expect(requestsSince(before)).toEqual([]);
+
+    // Les mêmes règles que l'inspection : une colonne vide de valeur passe, comme ces noms-là.
+    const base = { docId: "Suivi1", tableId: "Dossiers" };
+    expect(() =>
+      writePlan("add_records", {
+        ...base,
+        columns: ["Password"],
+        rows: [[null]],
+      }),
+    ).not.toThrow();
+    expect(() =>
+      writePlan("add_records", {
+        ...base,
+        columns: ["Passation", "Tokens_emis", "Secretariat"],
+        rows: [["Mme Martin", 3, "Accueil"]],
+      }),
+    ).not.toThrow();
+  });
 });
 
 describe("avant la carte", () => {
@@ -1250,6 +1302,149 @@ describe("les délais et les tailles", () => {
       );
     } finally {
       fake.answerEverythingWith(null);
+    }
+  });
+});
+
+describe("ce que Grist répond de travers", () => {
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+
+  /** Rend `answer` pour la requête `method path`, et laisse le faux répondre aux autres. */
+  async function answering<T>(
+    method: string,
+    path: string,
+    answer: () => Response,
+    call: () => Promise<T>,
+  ): Promise<T> {
+    fake.answerFirst((request) =>
+      request.method === method && request.path === path ? answer() : undefined,
+    );
+    try {
+      return await call();
+    } finally {
+      fake.answerFirst(null);
+    }
+  }
+
+  test("Grist injoignable : rien n'a été lu ; pendant une écriture, il faut relire", async () => {
+    const reach = globalThis.fetch;
+    const unreachable = spyOn(globalThis, "fetch").mockImplementation(((
+      input: Parameters<typeof fetch>[0],
+      init?: RequestInit,
+    ) =>
+      init?.method === "POST" || init?.method === "GET"
+        ? Promise.reject(new TypeError("fetch failed"))
+        : reach(input, init)) as typeof fetch);
+    try {
+      const read = await run("list_documents");
+      expect(read.isError).toBe(true);
+      expect(read.text).toBe("Grist n'a pas pu être joint. Rien n'a été lu.");
+
+      unreachable.mockImplementation(((
+        input: Parameters<typeof fetch>[0],
+        init?: RequestInit,
+      ) =>
+        init?.method === "POST"
+          ? Promise.reject(new TypeError("fetch failed"))
+          : reach(input, init)) as typeof fetch);
+      const write = await run("add_records", {
+        docId: "Suivi1",
+        tableId: "Dossiers",
+        columns: ["Nom"],
+        rows: [["Injoignable"]],
+      });
+      expect(write.isError).toBe(true);
+      expect(write.text).toBe(
+        "Grist n'a pas pu être joint. Rien ne dit que l'écriture a eu lieu : relis les enregistrements avant de réessayer.",
+      );
+    } finally {
+      unreachable.mockRestore();
+    }
+  });
+
+  test("une réponse qui n'est pas du JSON, ou une limite de requêtes : rien n'a été lu", async () => {
+    const page = await answering(
+      "GET",
+      "/api/orgs/escouade",
+      () => new Response("<html>maintenance</html>", { status: 200 }),
+      () => run("list_documents"),
+    );
+    expect(page.text).toBe(
+      "Grist a répondu par autre chose que du JSON. Rien n'a été lu.",
+    );
+    const limited = await answering(
+      "GET",
+      "/api/orgs/escouade",
+      () => json(429, { error: "Too many requests" }),
+      () => run("list_documents"),
+    );
+    expect(limited.text).toBe(
+      "Grist limite les requêtes en ce moment (429). Rien n'a été lu. Réessaie dans un moment.",
+    );
+  });
+
+  test("une organisation sans identifiant, des tables ou des enregistrements absents : rien n'a été lu", async () => {
+    for (const body of [{ name: "escouade" }, { id: "7" }, { id: 0 }]) {
+      const org = await answering(
+        "GET",
+        "/api/orgs/escouade",
+        () => json(200, body),
+        () => run("list_tables", { docId: "Suivi1" }),
+      );
+      expect(org.text).toBe(
+        "Grist a répondu sans l'identifiant de l'organisation. Rien n'a été lu.",
+      );
+    }
+    const tables = await answering(
+      "GET",
+      "/api/docs/Suivi1/tables",
+      () => json(200, { tables: null }),
+      () => run("list_tables", { docId: "Suivi1" }),
+    );
+    expect(tables.text).toBe(
+      "Grist a répondu sans la liste des tables. Rien n'a été lu.",
+    );
+    const records = await answering(
+      "GET",
+      "/api/docs/Suivi1/tables/Dossiers/records",
+      () => json(200, {}),
+      () => run("read_records", { docId: "Suivi1", tableId: "Dossiers" }),
+    );
+    expect(records.text).toBe(
+      "Grist a répondu sans les enregistrements. Rien n'a été lu.",
+    );
+  });
+
+  test("le document vérifié est le document appelé : l'identifiant que Grist rend, ou un refus", async () => {
+    const inSpace = (id: unknown) => () =>
+      json(200, { id, name: "Suivi", workspace: { org: { id: 7 } } });
+    const before = fake.requests.length;
+    const read = await answering(
+      "GET",
+      "/api/docs/Alias1",
+      inSpace("Suivi1"),
+      () => run("read_records", { docId: "Alias1", tableId: "Dossiers" }),
+    );
+    expect(read.isError).toBe(false);
+    expect(read.identifiers?.docId).toBe("Suivi1");
+    expect(
+      requestsSince(before)
+        .map((request) => request.path)
+        .filter((path) => path.endsWith("/records")),
+    ).toEqual(["/api/docs/Suivi1/tables/Dossiers/records"]);
+
+    for (const id of [undefined, "../Suivi1", 1]) {
+      expect(
+        await refusalOf(
+          answering("GET", "/api/docs/Alias1", inSpace(id), () =>
+            run("read_records", { docId: "Alias1", tableId: "Dossiers" }),
+          ),
+        ),
+      ).toBe(OUTSIDE);
     }
   });
 });

@@ -153,10 +153,16 @@ Le registre d'activité garde ses entrées : ce qui a été fait reste tracé.
 
 ## Grist
 
-**Disponible en test.** Un collègue IA à qui l'administrateur a accordé les outils Grist lit vos
-tableaux, cherche des lignes et en ajoute. Exemple : « Ajoute au suivi les dossiers reçus cette
-semaine. » Les lectures se font sans vous déranger ; chaque ajout ou modification s'arrête sur une
-carte de validation.
+**Disponible en test.** Un collègue IA à qui l'administrateur a accordé les outils Grist lit les
+tableaux de l'espace Grist réservé à Escouade, cherche des enregistrements, en ajoute et en met à
+jour. Exemple : « Ajoute au suivi les dossiers reçus cette semaine. » Il ne voit que cet espace,
+jamais vos autres documents Grist. Ce qui y est, tout collègue IA qui a les outils Grist peut le
+lire, quelle que soit la personne qui lui parle : n'y mettez que ce que tous peuvent voir.
+
+Les lectures se font sans vous déranger. Chaque ajout ou mise à jour s'arrête sur une carte qui
+montre chaque valeur, même quand Vigilance renforcée est désactivée. Elle n'offre que **Autoriser
+une fois** et **Refuser**. Le collègue IA ne supprime rien, ne touche ni aux tables, ni aux
+colonnes, ni aux formules.
 
 ## Recherche sur le web
 

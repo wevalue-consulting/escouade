@@ -77,6 +77,12 @@ export function startFakeGrist(input: {
   let redirectEverythingTo: string | null = null;
   /** Quand posé, chaque requête reçoit un JSON valide de `size` caractères, avec ce statut. */
   let answerEverythingWith: { status: number; size: number } | null = null;
+  /**
+   * Quand posée, chaque requête lui est d'abord soumise : une réponse qu'elle rend remplace celle du
+   * faux (une réponse mal formée de Grist, un 429, un document désigné par un autre identifiant).
+   */
+  let answerFirst: ((request: GristRequest) => Response | undefined) | null =
+    null;
   /** Quand vrai, plus aucune requête ne reçoit de réponse. */
   let silent = false;
   /** Quand vrai, les requêtes qui écrivent ne reçoivent pas de réponse. */
@@ -126,6 +132,8 @@ export function startFakeGrist(input: {
       };
       requests.push(record);
 
+      const first = answerFirst?.(record);
+      if (first) return first;
       if (silent) return never();
       if (redirectEverythingTo) {
         return new Response(null, {
@@ -354,6 +362,11 @@ export function startFakeGrist(input: {
     },
     answerEverythingWith(answer: { status: number; size: number } | null) {
       answerEverythingWith = answer;
+    },
+    answerFirst(
+      answer: ((request: GristRequest) => Response | undefined) | null,
+    ) {
+      answerFirst = answer;
     },
     setSilent(value: boolean) {
       silent = value;

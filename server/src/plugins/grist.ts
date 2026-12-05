@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import { gristFor } from "./catalogue";
+import { inspectToolArguments } from "./content-governance";
 import { asResult } from "./google-drive-rest";
 import { type GristConfiguration, ofProduct } from "./grist-config";
 import { jsonWithin } from "./lasuite-docs";
@@ -33,6 +34,10 @@ import { PluginRefusedError } from "./plugin-store/model";
  * « secret » ou « token » (`approvalPreview`), si bien qu'une colonne « Passation » aurait fait
  * refuser l'écriture avant la carte. Un nom de colonne est une valeur, jugée comme les autres
  * valeurs. Les deux écritures sont soumises à la personne à chaque fois (`alwaysAsk` de l'entrée).
+ * La forme en tableau sort aussi les noms de colonnes de la vue de l'inspection du magasin
+ * (`inspectToolArguments`, qui refuse un champ `password`, `token` ou `api_key` qui porte une
+ * valeur) : `writePlan` lui soumet donc ce qui part chez Grist, `{ records: [{ fields }] }`, avant
+ * la carte et avant tout appel.
  *
  * Les descriptions et les résultats sont écrits pour le modèle, en anglais comme ceux des autres
  * connecteurs ; les refus, en français, sont ceux de la spec 05, après le marqueur `Refused.` que
@@ -637,13 +642,38 @@ export function writePlan(
     }
     rows.push(values.map((value, index) => cellOf(value, columns[index])));
   }
-  return {
+  const plan: WritePlan = {
     docId,
     tableId,
     columns,
     rows,
     ids: toolName === "update_records" ? ids : null,
   };
+  // Ce qui partirait chez Grist, jugé comme le magasin juge les arguments d'un outil : une colonne
+  // qui porte le nom d'un mot de passe ou d'une clé est refusée ici, comme le serait ce champ dans
+  // l'objet `fields` de Grist. « Passation » ou « Tokens_emis » ne sont pas de ces noms.
+  if (!inspectToolArguments({ records: recordsOf(plan) }).safe) {
+    return refuse(GRIST_SECRET_REFUSAL);
+  }
+  return plan;
+}
+
+/** Le refus d'une écriture qui porterait un mot de passe ou une clé. */
+export const GRIST_SECRET_REFUSAL =
+  "Cette écriture porterait un mot de passe ou une clé : une colonne en porte le nom (password, token, api_key…), ou une valeur en a la forme. Rien n'a été écrit. Une telle donnée n'a pas sa place dans l'espace Grist.";
+
+/** Les enregistrements tels qu'ils partent chez Grist : `{ fields }`, avec `id` pour une mise à jour. */
+function recordsOf(plan: WritePlan) {
+  const fieldsOf = (row: Cell[]) =>
+    Object.fromEntries(
+      plan.columns.map((column, index) => [column, row[index]]),
+    );
+  return plan.ids === null
+    ? plan.rows.map((row) => ({ fields: fieldsOf(row) }))
+    : plan.rows.map((row, index) => ({
+        id: plan.ids?.[index],
+        fields: fieldsOf(row),
+      }));
 }
 
 /**
@@ -948,17 +978,7 @@ async function writeRecords(
     nothing:
       "Rien ne dit que l'écriture a eu lieu : relis les enregistrements avant de réessayer.",
   };
-  const fieldsOf = (row: Cell[]) =>
-    Object.fromEntries(
-      plan.columns.map((column, index) => [column, row[index]]),
-    );
-  const records =
-    plan.ids === null
-      ? plan.rows.map((row) => ({ fields: fieldsOf(row) }))
-      : plan.rows.map((row, index) => ({
-          id: plan.ids?.[index],
-          fields: fieldsOf(row),
-        }));
+  const records = recordsOf(plan);
   const path = `/docs/${encodeURIComponent(plan.docId)}/tables/${encodeURIComponent(plan.tableId)}/records`;
   const answer = await grist(
     call,
