@@ -82,7 +82,10 @@ for (const mutant of MUTANTS) {
   const restore = () => writeFileSync(path, original);
   process.once("SIGINT", restore);
   try {
-    writeFileSync(path, original.replace(mutant.from, () => mutant.to));
+    writeFileSync(
+      path,
+      original.replace(mutant.from, () => mutant.to),
+    );
     results.push({ name: mutant.name, killed: !runSuite() });
   } finally {
     restore();
