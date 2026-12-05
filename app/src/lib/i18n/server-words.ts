@@ -136,12 +136,14 @@ export function outcomeForPerson(text: string): string {
 /**
  * Escouade (#251) : un appel d'outil que la validation des entrées a refusé avant toute exécution,
  * dit à la personne dans la langue de l'interface, avec le texte exact du runtime à part pour un
- * détail replié. Undefined pour tout autre résultat. Voir `shared/invalid-tool-call.ts`.
+ * détail replié. Undefined pour tout autre résultat, et, quand l'outil de l'étape est connu, pour le
+ * refus d'un autre outil, qu'il aurait relayé. Voir `shared/invalid-tool-call.ts`.
  */
 export function invalidToolCallForPerson(
   text: string,
+  toolName?: string,
 ): { sentence: string; detail: string } | undefined {
-  return invalidIn(text, locale());
+  return invalidIn(text, locale(), toolName);
 }
 
 /** Les états qu'écrit `server/src/activity/activity.ts`. */

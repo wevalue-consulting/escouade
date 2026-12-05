@@ -1763,7 +1763,7 @@ export function ServerToolLine({
   const invalid =
     refused || answer === undefined
       ? undefined
-      : invalidToolCallForPerson(answer);
+      : invalidToolCallForPerson(answer, name);
   const failed =
     !refused &&
     (unoffered || invalid !== undefined || toolResultFailed(result));

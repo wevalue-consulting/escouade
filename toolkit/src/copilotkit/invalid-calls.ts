@@ -25,11 +25,24 @@ type CallOptions = Parameters<Model["doStream"]>[0];
  * qu'une option n'existait pas. Seul ce qui part vers le fournisseur du modèle est sûr d'être lu :
  * chaque appel du modèle passe par ici, comme pour `step-messages.ts`.
  *
- * CE QUI CHANGE. Un résultat d'outil qui est un appel refusé par la validation, celui de l'étape
- * précédente (`error-text`) comme celui d'une conversation relue (`text`, avec `Error: ` devant),
- * garde son texte exact et gagne la note de `shared/invalid-tool-call.ts` : rien n'a été fait, et
- * chaque champ en cause avec sa position. Le schéma des outils n'est pas lu : la note ne dépend que
- * du texte du runtime, et son coût ne grandit pas avec un schéma distant (voir ce fichier).
+ * L'ORIGINE, PAS LE TEXTE. La note dit au modèle que rien n'a été fait. Elle ne doit donc aller
+ * qu'à un appel refusé avant toute exécution, jamais à un outil qui a tourné et qui a renvoyé, ou
+ * levé, un texte de la même forme : le modèle referait une action déjà faite, un envoi par exemple.
+ * Le texte ne suffit pas à le dire (revue de la PR 261). L'enveloppe note donc chaque appel dont
+ * l'`execute` a commencé, et la note ne va qu'à :
+ * - une erreur de l'étape en cours (`error-text`, que seul le SDK écrit) ;
+ * - pour un appel dont l'`execute` n'a jamais commencé ;
+ * - dont le texte est celui du SDK, au nom de l'outil même de ce résultat (un outil qui relaie
+ *   l'erreur d'un autre ne la reçoit pas).
+ * Un outil du navigateur n'a pas d'`execute` sur le serveur : une erreur à son nom, pendant
+ * l'exécution, ne peut venir que de la validation. Les deux outils d'état que le runtime ajoute
+ * (`AGUISendStateSnapshot`, `AGUISendStateDelta`) ne lèvent rien.
+ *
+ * Une conversation relue (`text`, avec `Error: ` devant) ne dit plus d'où venait l'erreur : un outil
+ * qui a levé ce texte s'y écrit de la même façon. Elle passe donc telle quelle, sans note.
+ *
+ * CE QUI CHANGE. Le texte exact reste en tête, suivi de la note de `shared/invalid-tool-call.ts` :
+ * rien n'a été fait, et chaque champ en cause avec sa position. Le schéma des outils n'est pas lu.
  * Rien d'autre n'est touché, ni les schémas ni la validation : un appel invalide ne s'exécute
  * toujours pas. Ce que voit la personne vient de l'évènement, inchangé, et l'interface le dit avec
  * ses propres mots.
@@ -49,20 +62,53 @@ export function explainsInvalidCalls(
   }
   if (!isModel(model)) return configuration;
   const inner = model;
+  // One set per configuration, and so per run: the runtime clones the agent before every run.
+  const started = new Set<string>();
   const wrapped: Model = {
     specificationVersion: "v3",
     provider: inner.provider,
     modelId: inner.modelId,
     supportedUrls: inner.supportedUrls,
     doGenerate: (options) =>
-      inner.doGenerate(withInvalidCallsExplained(options)),
-    doStream: (options) => inner.doStream(withInvalidCallsExplained(options)),
+      inner.doGenerate(withInvalidCallsExplained(options, started)),
+    doStream: (options) =>
+      inner.doStream(withInvalidCallsExplained(options, started)),
   };
-  return { ...configuration, model: wrapped };
+  return {
+    ...configuration,
+    model: wrapped,
+    ...(configuration.tools
+      ? {
+          tools: configuration.tools.map((tool) =>
+            tool.execute
+              ? { ...tool, execute: noted(tool.execute, started) }
+              : tool,
+          ),
+        }
+      : {}),
+  };
 }
 
-/** Les options d'un appel du modèle, chaque appel refusé par la validation suivi de sa note. */
-export function withInvalidCallsExplained(options: CallOptions): CallOptions {
+/** The tool's execute, which first notes its call as started. The AI SDK hands it the call's id. */
+function noted<A extends unknown[], R>(
+  execute: (...args: A) => R,
+  started: Set<string>,
+): (...args: A) => R {
+  return (...args) => {
+    const id = (args[1] as { toolCallId?: unknown } | undefined)?.toolCallId;
+    if (typeof id === "string") started.add(id);
+    return execute(...args);
+  };
+}
+
+/**
+ * Les options d'un appel du modèle, chaque appel refusé par la validation pendant cette exécution
+ * suivi de sa note. `started` : les appels dont l'`execute` a commencé, qui n'en reçoivent jamais.
+ */
+export function withInvalidCallsExplained(
+  options: CallOptions,
+  started: ReadonlySet<string>,
+): CallOptions {
   let changed = false;
   const prompt = options.prompt.map((message) => {
     if (message.role !== "tool") return message;
@@ -70,8 +116,9 @@ export function withInvalidCallsExplained(options: CallOptions): CallOptions {
     const content = message.content.map((part) => {
       if (part.type !== "tool-result") return part;
       const { output } = part;
-      if (output.type !== "error-text" && output.type !== "text") return part;
-      const value = invalidToolCallForModel(output.value);
+      if (output.type !== "error-text" || started.has(part.toolCallId))
+        return part;
+      const value = invalidToolCallForModel(output.value, part.toolName);
       if (value === undefined) return part;
       touched = true;
       return { ...part, output: { ...output, value } };

@@ -111,7 +111,7 @@ function fieldsOf(detail: string): InvalidField[] {
 
 /**
  * La première ligne de ce que le modèle lit en plus du texte du runtime. Elle sert aussi à ne pas
- * l'ajouter deux fois : le texte relu d'une conversation enregistrée repasse par ici à chaque tour.
+ * l'ajouter deux fois : un texte qui la porte déjà est laissé tel quel.
  */
 export const INVALID_CALL_NOTE =
   "This call was not run, so nothing was done: its arguments did not pass the check against the tool's input schema. This is a mistake in the call, and is not by itself a sign that the tool lacks the option.";
@@ -119,16 +119,23 @@ export const INVALID_CALL_NOTE =
 /**
  * Le texte du runtime, suivi de ce qu'il faut corriger, pour le modèle : chaque champ en cause et
  * sa position, et, pour une clé refusée là où elle est, qu'elle peut appartenir à un autre niveau.
- * Undefined pour tout autre texte, et pour un texte qui porte déjà la note.
+ * Undefined pour tout autre texte, pour un texte qui porte déjà la note, et pour le refus d'un autre
+ * outil que `toolName`, celui du résultat : un outil qui relaie l'erreur d'un autre a, lui, tourné.
+ *
+ * La note dit que rien n'a été fait : l'appelant ne la demande que pour un appel dont il sait qu'il
+ * n'a pas commencé (`toolkit/src/copilotkit/invalid-calls.ts`), le texte seul ne le disant pas.
  *
  * Le texte du runtime reste en entier, en tête : c'est le détail exact de la validation. Ce qui est
  * ajouté est borné et neutralisé : les noms viennent des arguments du modèle et les messages de la
  * validation, et aucun ne peut écrire sa propre ligne dans la note.
  */
-export function invalidToolCallForModel(text: string): string | undefined {
+export function invalidToolCallForModel(
+  text: string,
+  toolName: string,
+): string | undefined {
   if (text.includes(INVALID_CALL_NOTE)) return undefined;
   const call = invalidToolCall(text);
-  if (!call) return undefined;
+  if (!call || call.toolName !== toolName) return undefined;
   const lines = call.fields
     .slice(0, MOST_FIELDS)
     .flatMap((field) => fieldLines(field).map((line) => `- ${line}`));
@@ -166,11 +173,17 @@ function fieldLines(field: InvalidField): string[] {
 }
 
 /**
- * Un nom entre guillemets, échappé comme en JSON (retours à la ligne compris), sans apostrophe
- * inverse, coupé à {@link LONGEST_NAME} caractères.
+ * Un nom entre guillemets, échappé comme en JSON, coupé à {@link LONGEST_NAME} caractères. En plus de
+ * ce qu'échappe `JSON.stringify`, sont écrits `\uXXXX` : l'apostrophe inverse, les caractères de
+ * contrôle qu'il laisse passer (U+007F, U+0085 et les autres C1) et les séparateurs de ligne et de
+ * paragraphe (U+2028, U+2029). Un nom tient ainsi sur sa ligne, comme un message ({@link oneLine}).
  */
 function quoted(name: string): string {
-  return JSON.stringify(cut(name, LONGEST_NAME)).replace(/`/g, "\\u0060");
+  return JSON.stringify(cut(name, LONGEST_NAME)).replace(
+    /[\p{Cc}\p{Zl}\p{Zp}`]/gu,
+    (character) =>
+      `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
 }
 
 function cut(text: string, most: number): string {
@@ -217,14 +230,16 @@ const FOR_PERSON: Readonly<Record<OutcomeLanguage, string>> = {
 
 /**
  * Ce que lit la personne d'un appel refusé par la validation : une phrase dans sa langue, et le
- * texte exact du runtime à part, pour un détail replié. Undefined pour tout autre texte.
+ * texte exact du runtime à part, pour un détail replié. Undefined pour tout autre texte, et, quand
+ * l'outil de l'étape est connu (`toolName`), pour le refus d'un autre outil, qu'il aurait relayé.
  */
 export function invalidToolCallForPerson(
   text: string,
   language: OutcomeLanguage = "en",
+  toolName?: string,
 ): { sentence: string; detail: string } | undefined {
   const call = invalidToolCall(text);
-  return call
-    ? { sentence: FOR_PERSON[language], detail: call.detail }
-    : undefined;
+  if (!call || (toolName !== undefined && call.toolName !== toolName))
+    return undefined;
+  return { sentence: FOR_PERSON[language], detail: call.detail };
 }

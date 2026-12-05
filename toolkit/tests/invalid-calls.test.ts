@@ -20,7 +20,8 @@ import { parametersFor } from "../src/granted-tool";
  * de l'appel. La validation l'a refusé, et c'est sain. Mais le modèle a lu l'erreur brute et en a
  * conclu que l'outil n'acceptait pas de page parente. Ces tests font tourner le vrai agent, avec un
  * modèle scripté, et vérifient les trois choses : rien ne s'exécute ; le modèle reçoit le détail
- * exact, le champ en cause et où le schéma le déclare ; la personne reçoit une phrase dans sa langue.
+ * exact, le champ en cause et sa position ; la personne reçoit une phrase dans sa langue. Et l'inverse :
+ * un outil qui a tourné ne reçoit jamais la note qui dit que rien n'a été fait.
  */
 
 const TOOL = "mcp__notion__notion-create-pages";
@@ -119,7 +120,12 @@ function scripted(steps: Part[][], prompts: unknown[][], sent: unknown[][]) {
 async function run(
   steps: Part[][],
   history: Message[],
-  tool: { name: string; schema: unknown } = { name: TOOL, schema: SCHEMA },
+  tool: {
+    name: string;
+    schema: unknown;
+    /** What the tool does once it runs: by default, answers "Created.". */
+    does?: () => Promise<string>;
+  } = { name: TOOL, schema: SCHEMA },
 ) {
   const prompts: unknown[][] = [];
   const sent: unknown[][] = [];
@@ -136,7 +142,7 @@ async function run(
           parameters: parametersFor(tool.schema as never),
           execute: async (args: unknown) => {
             executed.push(args);
-            return "Created.";
+            return tool.does ? tool.does() : "Created.";
           },
         },
       ],
@@ -224,7 +230,11 @@ test("a misplaced argument is refused before it runs, and the model is told whic
   });
 });
 
-test("the same refusal, read back from a saved conversation, is explained once on the next run", async () => {
+/**
+ * Read back, the refusal no longer says where it came from: a tool that threw the same text is saved
+ * the same way. Told "nothing was done" about it, the model could do again what was done.
+ */
+test("the same refusal, read back from a saved conversation, goes to the model as it was", async () => {
   const first = await run(
     [
       [
@@ -250,8 +260,58 @@ test("the same refusal, read back from a saved conversation, is explained once o
   expect(result?.output?.type).toBe("text");
   const told = String(result?.output?.value);
   expect(told).toStartWith(`Error: Invalid input for tool ${TOOL}: `);
-  expect(told.split(INVALID_CALL_NOTE)).toHaveLength(2);
-  expect(told).toContain(`- \`pages[0]\`: "parent" ${MAY_BELONG}`);
+  expect(told).not.toContain(INVALID_CALL_NOTE);
+  // The run it was refused in had told the model, at the step after the refusal.
+  const [then] = toolResults(first.prompts[1] ?? []);
+  expect(String(then?.output?.value)).toContain(INVALID_CALL_NOTE);
+});
+
+/**
+ * Revue de la PR 261 : la note tient à l'origine de l'erreur, pas à son texte. Un outil qui a tourné,
+ * puis qui renvoie ou lève un texte de la forme du refus (un outil qui relaie un autre, par exemple),
+ * ne la reçoit pas : il a fait quelque chose, et le modèle le referait.
+ */
+test("a tool that ran and answered or threw the refusal's text is never told nothing was done", async () => {
+  const sameText = `Invalid input for tool ${TOOL}: Type validation failed: Value: {"pages":[]}.\nError message: ${JSON.stringify(
+    [
+      {
+        code: "unrecognized_keys",
+        keys: ["parent"],
+        path: ["pages", 0],
+        message: 'Unrecognized key: "parent"',
+      },
+    ],
+    null,
+    2,
+  )}`;
+  for (const does of [
+    async () => sameText,
+    async () => `Error: ${sameText}`,
+    async (): Promise<string> => {
+      throw new Error(sameText);
+    },
+  ]) {
+    const { prompts, executed } = await run(
+      [
+        [
+          {
+            type: "tool-call",
+            toolCallId: "call-1",
+            toolName: TOOL,
+            input: JSON.stringify({ pages: [] }),
+          },
+        ],
+        words("Fait."),
+      ],
+      [ASK],
+      { name: TOOL, schema: SCHEMA, does },
+    );
+    // It ran.
+    expect(executed).toHaveLength(1);
+    const [result] = toolResults(prompts[1] ?? []);
+    expect(String(result?.output?.value)).toContain("Invalid input for tool");
+    expect(String(result?.output?.value)).not.toContain(INVALID_CALL_NOTE);
+  }
 });
 
 test("any other tool result reaches the model as it was", async () => {
@@ -398,7 +458,7 @@ test("a large schema of cross-referencing definitions costs the note nothing", (
     ],
   } as unknown as Parameters<typeof withInvalidCallsExplained>[0];
   const started = performance.now();
-  const explained = withInvalidCallsExplained(options);
+  const explained = withInvalidCallsExplained(options, new Set());
   expect(performance.now() - started).toBeLessThan(50);
   const [result] = toolResults(explained.prompt as unknown[]);
   expect(String(result?.output?.value)).toContain(

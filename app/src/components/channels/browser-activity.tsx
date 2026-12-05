@@ -112,7 +112,8 @@ export function browserStepDetails(step: BrowserStep) {
           ? outcomeForPerson(sentence.reason)
           : step.result === undefined
             ? undefined
-            : invalidToolCallForPerson(step.result)?.sentence,
+            : invalidToolCallForPerson(step.result, step.toolCall.function.name)
+                ?.sentence,
     visited: navigation && result.ok === true,
     pending: step.result === undefined,
   };

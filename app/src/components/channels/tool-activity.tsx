@@ -462,7 +462,7 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
   const invalid =
     refused || answer === undefined
       ? undefined
-      : invalidToolCallForPerson(answer);
+      : invalidToolCallForPerson(answer, name);
   const outcome = {
     id: step.id,
     pending: step.result === undefined,

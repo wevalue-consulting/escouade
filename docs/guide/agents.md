@@ -458,8 +458,9 @@ sans succès », et s'ouvre sur « L'appel à l'outil était mal formé ; le col
 réessaie. » Le texte exact du refus, en anglais, reste replié sous **Détail technique**. Pour une
 action sur son ordinateur, la même phrase sert de raison, sans détail. Un collègue IA intégré, celui
 que le serveur fait tourner lui-même, reçoit ce texte avec le champ en cause, sa position, et
-l'indication qu'il peut appartenir à un autre niveau, pour corriger son appel. Un agent externe
-reçoit ce que son propre moteur lui renvoie.
+l'indication qu'il peut appartenir à un autre niveau, pour corriger son appel dans la même
+exécution. Un outil qui s'est exécuté n'est jamais dit « non fait », même si son résultat ressemble
+à ce refus. Un agent externe reçoit ce que son propre moteur lui renvoie.
 
 Restent en anglais pour l'instant, dans l'interface en français :
 
