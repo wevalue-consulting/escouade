@@ -316,8 +316,8 @@ function TeamLeadRow({
   const description = !teamLead.markable
     ? managedBot
       ? t(
-          "Sur ce déploiement, seuls les collègues IA intégrés du paquet de déploiement peuvent être chef d'équipe pour l'instant, pas ceux créés à l'écran.",
-          "On this deployment, only built-in Bots from the deployment package can be team leads for now, not ones made here.",
+          "Ce collègue IA tourne sur le Bot géré du déploiement : il ne peut pas encore être chef d'équipe.",
+          "This Bot runs on the deployment's managed agent, so it can't be a team lead yet.",
         )
       : t(
           "Un collègue IA distant ne peut pas être chef d'équipe : ses consignes et ses outils sont chez lui.",

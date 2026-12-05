@@ -104,12 +104,13 @@ ses droits `bot`, réglés juste en dessous, collègue par collègue : il n'y a 
   D'ici là, le marqueur est enregistré et affiché, mais il ne change rien à ce que fait le collègue.
 - **Collègues intégrés seulement.** Seul un collègue intégré peut être chef d'équipe :
   - un collègue `built-in` du paquet ;
-  - un collègue créé à l'écran sur un déploiement sans Bot géré.
+  - un collègue créé à l'écran sur un déploiement sans Bot géré ;
+  - la copie d'un collègue intégré.
 
   Un collègue relié à une adresse n'a pas d'interrupteur, et sa ligne dit pourquoi. C'est aussi le
   cas d'un collègue créé à l'écran sur un déploiement qui a un Bot géré : il tourne sur ce Bot, et
   sa page le dit « Intégré », mais il est enregistré relié à l'adresse du Bot géré. Sa ligne dit
-  que seuls les collègues intégrés du paquet peuvent être chef d'équipe pour l'instant.
+  qu'il tourne sur le Bot géré et ne peut pas encore être chef d'équipe.
 - **Ce que le paquet déclare.** Le marqueur `team_lead` et les droits de `can_ask` que le paquet
   pose à son nom s'affichent **Vient du paquet**, sans interrupteur. Ils reviennent à chaque
   démarrage : pour les retirer, modifiez le paquet.

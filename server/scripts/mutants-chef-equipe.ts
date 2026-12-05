@@ -27,6 +27,8 @@ const ROOT = join(import.meta.dir, "..", "..");
 const RULES = "server/tests/chef-equipe-marqueur.test.ts";
 const SYNC = "server/tests/chef-equipe-marqueur-sync.test.ts";
 const SCREEN = "app/tests/chef-equipe-ecran.test.tsx";
+/** La page d'un collègue, qui dit à la section des droits s'il tourne sur le Bot géré. */
+const BOT_ACCESS = "app/tests/bot-access-apps.test.tsx";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([SYNC]);
@@ -383,6 +385,30 @@ const MUTANTS: Mutant[] = [
     from: '    "A Bot that runs at its own address can\'t be a team lead: its instructions and tools live there.",\n',
     to: '    "A Bot that runs elsewhere can\'t be a team lead.",\n',
     suites: [SCREEN],
+  },
+  {
+    name: "le refus d'un marqueur au nom du paquet reste en anglais",
+    group: "écran",
+    file: "app/src/lib/i18n/server-words.ts",
+    from: '    "The deployment package makes this Bot a team lead, so it would be one again at the next restart. Remove team_lead from it in the package instead.",\n',
+    to: '    "The deployment package makes this Bot a team lead.",\n',
+    suites: [SCREEN],
+  },
+  {
+    name: "la page d'un collègue ne dit pas à la section qu'il tourne sur le Bot géré",
+    group: "écran",
+    file: "app/src/components/bot-profile/access.tsx",
+    from: "        <HandoffPanel agentId={agent.id} managedBot={agent.builtIn} />",
+    to: "        <HandoffPanel agentId={agent.id} managedBot={false} />",
+    suites: [BOT_ACCESS],
+  },
+  {
+    name: "la page d'un collègue dit tout collègue non marquable sur le Bot géré",
+    group: "écran",
+    file: "app/src/components/bot-profile/access.tsx",
+    from: "        <HandoffPanel agentId={agent.id} managedBot={agent.builtIn} />",
+    to: "        <HandoffPanel agentId={agent.id} managedBot={true} />",
+    suites: [BOT_ACCESS],
   },
 ];
 

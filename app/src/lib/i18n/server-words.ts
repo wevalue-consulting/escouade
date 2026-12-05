@@ -44,7 +44,7 @@ const SERVER_WORDS_FR = new Map<string, string>([
   ],
   [
     "The deployment package makes this Bot a team lead, so it would be one again at the next restart. Remove team_lead from it in the package instead.",
-    "Le paquet de déploiement déclare ce chef d'équipe : il le redeviendrait au prochain démarrage. Pour le retirer, retirez team_lead de ce collègue IA dans le paquet.",
+    "Le paquet de déploiement déclare ce collègue IA chef d'équipe : il le redeviendrait au prochain démarrage. Pour qu'il ne le soit plus, retirez team_lead de ce collègue IA dans le paquet.",
   ],
   ["Couldn't find that conversation.", "Cette conversation est introuvable."],
   [

@@ -266,7 +266,7 @@ test("un collègue qui tourne sur le Bot géré n'a pas d'interrupteur, et la li
   });
   expect(view.queryByRole("switch", { name: "Chef d'équipe" })).toBeNull();
   expect(view.container.textContent).toContain(
-    "Sur ce déploiement, seuls les collègues IA intégrés du paquet de déploiement peuvent être chef d'équipe pour l'instant, pas ceux créés à l'écran.",
+    "Ce collègue IA tourne sur le Bot géré du déploiement : il ne peut pas encore être chef d'équipe.",
   );
   expect(view.container.textContent).not.toContain("distant");
 });
@@ -334,7 +334,10 @@ test("après un refus, la section se relit : un marqueur que le paquet déclare 
   fireEvent.click(view.getByRole("switch", { name: "Chef d'équipe" }));
   await waitFor(() => expect(sent).toHaveLength(1));
 
-  await view.findByRole("alert");
+  // Le refus du serveur, en français.
+  expect((await view.findByRole("alert")).textContent).toBe(
+    "Le paquet de déploiement déclare ce collègue IA chef d'équipe : il le redeviendrait au prochain démarrage. Pour qu'il ne le soit plus, retirez team_lead de ce collègue IA dans le paquet.",
+  );
   await waitFor(() =>
     expect(view.queryByRole("switch", { name: "Chef d'équipe" })).toBeNull(),
   );
