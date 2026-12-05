@@ -41,7 +41,10 @@ import {
   folderStepSubject,
 } from "@/lib/folders/folder-steps";
 import { plural, t } from "@/lib/i18n";
-import { outcomeForPerson } from "@/lib/i18n/server-words";
+import {
+  invalidToolCallForPerson,
+  outcomeForPerson,
+} from "@/lib/i18n/server-words";
 import { ownToolAttempt, readToolName } from "@/lib/i18n/tool-words";
 import { markdownComponents, markdownPlugins } from "@/lib/markdown";
 import {
@@ -69,7 +72,7 @@ import type { VisibleChatItem } from "./chat-messages";
 import { codingOutcome, lookStep } from "./coding-tool-cards";
 import { ResearchResults } from "./research-results";
 import { SubtaskStep } from "./subtask-step";
-import { ToolLine } from "./tool-line";
+import { InvalidCallBody, ToolLine } from "./tool-line";
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
 
@@ -306,6 +309,11 @@ export type StepDetails = {
   /** The output is a file, a command's output or a search's matches: drawn as it came, not as markdown. */
   verbatim?: boolean;
   /**
+   * Escouade (#251) : the runtime's exact text, for a call its input validation refused, drawn
+   * folded under `output`, which then holds the person's sentence.
+   */
+  technical?: string;
+  /**
    * The pages a web search found or a page read returned, read out of the provider's answer. When
    * set, the step opens to these and nothing else: its inputs were the model's (an objective, a
    * session id) and its output was the provider's JSON.
@@ -450,21 +458,30 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
   const own = answersTheModel(name);
   // A tool the Bot was never offered: the runtime's answer lists every tool it has, for the model.
   const unoffered = unofferedTool(step.result);
+  // Escouade (#251) : arguments refused by the runtime's input validation; see `ServerToolLine`.
+  const invalid =
+    refused || answer === undefined
+      ? undefined
+      : invalidToolCallForPerson(answer);
   const outcome = {
     id: step.id,
     pending: step.result === undefined,
-    failed: !refused && (unoffered || toolResultFailed(step.result)),
+    failed:
+      !refused &&
+      (unoffered || invalid !== undefined || toolResultFailed(step.result)),
     refused,
     // Neither what it was given nor what it said: both were for the model (a tool search's query
     // and limit), so the line says what it did and does not open.
     inputs: own ? [] : inputs,
-    ...(body && !own && folderStepBody(name, body)
-      ? {
-          output: unoffered
-            ? UNOFFERED_TOOL_SENTENCE
-            : (folderStepBody(name, body) ?? ""),
-        }
-      : {}),
+    ...(invalid
+      ? { output: invalid.sentence, technical: invalid.detail }
+      : body && !own && folderStepBody(name, body)
+        ? {
+            output: unoffered
+              ? UNOFFERED_TOOL_SENTENCE
+              : (folderStepBody(name, body) ?? ""),
+          }
+        : {}),
   };
   // A folder step names its file and folder ("todo.txt in share"), never a grant id.
   const folderSubject = folderStepSubject(name, args, folders);
@@ -997,7 +1014,11 @@ export function StepRow({
             </dl>
           ) : null}
           {step.output && !step.sources ? (
-            <StepOutput output={step.output} verbatim={step.verbatim} />
+            step.technical ? (
+              <InvalidCallBody detail={step.technical} sentence={step.output} />
+            ) : (
+              <StepOutput output={step.output} verbatim={step.verbatim} />
+            )
           ) : null}
         </div>
       </details>

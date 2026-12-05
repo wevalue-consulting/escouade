@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { outcomeForPerson as outcomeIn } from "@openbot/shared/approval-outcomes";
+import { invalidToolCallForPerson as invalidIn } from "@openbot/shared/invalid-tool-call";
 import type { MemorySource } from "@/lib/memory";
 import { locale } from "./index";
 
@@ -130,6 +131,17 @@ export function serverWords(text: string): string {
  */
 export function outcomeForPerson(text: string): string {
   return serverWords(outcomeIn(text, locale()));
+}
+
+/**
+ * Escouade (#251) : un appel d'outil que la validation des entrées a refusé avant toute exécution,
+ * dit à la personne dans la langue de l'interface, avec le texte exact du runtime à part pour un
+ * détail replié. Undefined pour tout autre résultat. Voir `shared/invalid-tool-call.ts`.
+ */
+export function invalidToolCallForPerson(
+  text: string,
+): { sentence: string; detail: string } | undefined {
+  return invalidIn(text, locale());
 }
 
 /** Les états qu'écrit `server/src/activity/activity.ts`. */

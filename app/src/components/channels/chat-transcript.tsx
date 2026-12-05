@@ -80,7 +80,10 @@ import {
   folderStepSubject,
 } from "@/lib/folders/folder-steps";
 import { t } from "@/lib/i18n";
-import { outcomeForPerson } from "@/lib/i18n/server-words";
+import {
+  invalidToolCallForPerson,
+  outcomeForPerson,
+} from "@/lib/i18n/server-words";
 import { ownToolAttempt, readToolName } from "@/lib/i18n/tool-words";
 import {
   markdownComponents,
@@ -129,7 +132,7 @@ import {
   useDrawnTool,
 } from "./tool-activity";
 import { ToolRenderBoundary, toolCallFinal } from "./tool-boundary";
-import { ToolLine } from "./tool-line";
+import { InvalidCallBody, ToolLine } from "./tool-line";
 import { shouldDrawEarlier, useTranscriptPages } from "./transcript-pages";
 import { TranscriptRail } from "./transcript-rail";
 import {
@@ -1752,7 +1755,18 @@ export function ServerToolLine({
   const refused = reason !== undefined;
   // Asked for a tool it was never offered: it didn't work, and what the runtime said was for the model.
   const unoffered = unofferedTool(result);
-  const failed = !refused && (unoffered || toolResultFailed(result));
+  /*
+   * Escouade (#251) : arguments the runtime's input validation refused before anything ran. It
+   * didn't work, and the runtime's words are for the model: the person reads a sentence in their
+   * language, the exact text folded beneath it.
+   */
+  const invalid =
+    refused || answer === undefined
+      ? undefined
+      : invalidToolCallForPerson(answer);
+  const failed =
+    !refused &&
+    (unoffered || invalid !== undefined || toolResultFailed(result));
   /*
    * The marker is for this component, not for the reader. Left in, a refusal reads "Blocked" in the
    * label and then "Refused." again in the first two words of the body, which is the same fact three
@@ -1791,7 +1805,9 @@ export function ServerToolLine({
       ? [detail, outcomeForPerson(reason ?? "")].filter(Boolean).join(" · ")
       : undefined;
   const shown =
-    name === SHOW_APP_ACCESS_TOOL || folderRefusal !== undefined
+    name === SHOW_APP_ACCESS_TOOL ||
+    folderRefusal !== undefined ||
+    invalid !== undefined
       ? undefined
       : unoffered
         ? UNOFFERED_TOOL_SENTENCE
@@ -1837,7 +1853,9 @@ export function ServerToolLine({
       failed={failed}
       running={running}
     >
-      {shown ? (
+      {invalid ? (
+        <InvalidCallBody {...invalid} />
+      ) : shown ? (
         <Streamdown components={markdownComponents} plugins={markdownPlugins}>
           {forDisplay(shown)}
         </Streamdown>

@@ -467,6 +467,19 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   phrase connue du serveur traduite en entier, sinon « L'ordinateur du collègue IA est injoignable.
   Réessayez pour reprendre. » Le texte rendu au modèle ne change pas ; en anglais, le bandeau montre
   la même raison qu'avant.
+- **Outils : un appel mal formé se dit en français à la personne, et précisément au modèle** (#251).
+  Un appel d'outil que la validation des entrées refuse avant toute exécution (un argument au
+  mauvais niveau, d'une application distante comprise) ne s'affiche plus brut, en anglais : l'étape
+  se lit « …, sans succès » et s'ouvre sur « L'appel à l'outil était mal formé ; le collègue IA
+  corrige et réessaie. », le texte exact du runtime replié sous « Détail technique ». La phrase est
+  une variante pour la personne (spec 11, §1), tirée de `shared/invalid-tool-call.ts` et lue par
+  `app/src/lib/i18n/server-words.ts`. Le modèle reçoit toujours le texte exact, suivi d'une note en
+  anglais : rien n'a été fait, chaque champ en cause, et, pour une clé refusée là où elle est, où le
+  schéma d'entrée de l'outil la déclare (« declares "parent" at the top level of the arguments »).
+  La note est ajoutée sur le chemin du fournisseur, par une enveloppe du modèle des collègues IA
+  intégrés (`toolkit/src/copilotkit/invalid-calls.ts`), dans l'exécution comme à la relecture d'une
+  conversation ; ce que la conversation enregistre ne change pas. La validation elle-même ne change
+  pas : un appel invalide ne s'exécute toujours pas.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
