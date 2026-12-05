@@ -242,7 +242,7 @@ instance, « the personal edition » pour l'édition personnelle, et « on ne sa
 pour une action dont l'issue est inconnue.
 
 Restent sous le nom OpenBot, en anglais :
-- l'application de bureau : sa page de connexion, et ses pages et messages dans l'interface (« Cet
+- l'application de bureau : ses pages et messages dans l'interface (« Cet
   ordinateur », modèle d'IA, données d'utilisation, mises à jour, fenêtres de validation,
   autorisations de la dictée) ;
 - l'extension Recorder, dans l'interface et dans les messages du serveur qui la concernent ;

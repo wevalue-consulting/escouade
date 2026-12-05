@@ -531,11 +531,11 @@ test("the consent starts carry the screen they were started from", async () => {
 });
 
 /**
- * Started in OpenBot Desktop's window, both consent starts say so (`from=desktop`), so the sign-in
- * that opens in the person's browser comes back to the page that hands them back to the window
- * (`/desktop-return`). In a browser they say nothing of the kind.
+ * Escouade (#183) : la page de retour vers l'application de bureau (`/desktop-return`) est retirée,
+ * et le serveur ramène toujours la connexion sur la page du compte. Même dans la fenêtre du bureau,
+ * les deux départs de consentement ne disent plus `from=desktop`.
  */
-test("the consent starts say when they were pressed in OpenBot Desktop", async () => {
+test("the consent starts never say they were pressed in OpenBot Desktop", async () => {
   const scope = globalThis as unknown as { window?: Record<string, unknown> };
   const hadWindow = "window" in scope;
   const window = scope.window ?? {};
@@ -547,17 +547,13 @@ test("the consent starts say when they were pressed in OpenBot Desktop", async (
   try {
     expect(
       await requestedBy(() => connectAccountMutationOptions(), "gmail"),
-    ).toEqual([
-      "/api/plugins/servers/gmail/connect?returnTo=settings&from=desktop",
-    ]);
+    ).toEqual(["/api/plugins/servers/gmail/connect?returnTo=settings"]);
     expect(
       await requestedBy(() => authorizeActionMutationOptions(), {
         serverId: "gmail",
         action: "GMAIL_SEND_EMAIL",
       }),
-    ).toEqual([
-      "/api/plugins/servers/gmail/authorize?returnTo=settings&from=desktop",
-    ]);
+    ).toEqual(["/api/plugins/servers/gmail/authorize?returnTo=settings"]);
   } finally {
     delete window.__TAURI_INTERNALS__;
     if (!hadWindow) delete scope.window;

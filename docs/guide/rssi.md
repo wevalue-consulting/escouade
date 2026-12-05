@@ -432,6 +432,32 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
 - Tant que la clé n'est pas retirée, le journal de Grist et les archives se gardent comme des
   secrets.
 
+## L'authentification
+
+- **Seul le navigateur se connecte.** Une personne se connecte depuis son navigateur, par le
+  fournisseur d'identité du déploiement : ProConnect dans le profil souverain, sinon Microsoft
+  Entra, Google ou Okta selon les variables posées, ou un fournisseur SAML ou OIDC enregistré par un
+  administrateur. La session est un cookie du déploiement, posé au retour du fournisseur.
+- **L'application de bureau et l'application mobile ne s'y connectent plus** (#183, décision du
+  5 décembre 2026, avant l'homologation). Escouade ne livre ni l'une ni l'autre, et le serveur ne
+  garde plus les portes qu'elles utilisaient :
+  - l'échange de code de l'application de bureau (plugin Better Auth `electron`, client
+    `openbot-desktop`) n'est plus enregistré : `/api/auth/electron/*` répond 404 ;
+  - `/api/auth/desktop` répond 404. Cette page anglaise, « Sign in to OpenBot », renvoyait un code de
+    session vers `http://127.0.0.1:<port>/organization-auth/callback`, sur le poste de la personne ;
+  - le plugin `expo`, qui ajoutait le cookie de session à une redirection vers le schéma
+    `openbotmobile://`, n'est plus enregistré, et ce schéma n'est plus une origine de confiance, même
+    quand `EXPO_PROJECT_ID` est posée ;
+  - la page `/desktop-return` de l'app, où revenait la connexion d'une application lancée depuis la
+    fenêtre du bureau, est retirée. Une connexion d'application revient toujours sur la page du
+    compte, dans le navigateur ; un `?from=desktop` envoyé par un client ne change plus rien.
+- La connexion depuis le navigateur ne change pas, ProConnect et Entra compris.
+- Les notifications vers l'application mobile sont un autre flux, fermé par défaut (tableau
+  ci-dessus, `OPENBOT_EXPO_PUSH`) : ce retrait n'y touche pas.
+- Vérifié par `server/tests/auth-navigateur-seul.integration.test.ts` : aucun plugin `electron` ni
+  `expo` enregistré, les routes du bureau en 404, et les connexions Entra, Google et ProConnect qui
+  partent toujours vers leur fournisseur.
+
 ## Le registre d'audit
 
 - Chaque action permise, refusée ou échouée est inscrite, avec l'agent, le collègue IA, la règle
