@@ -10,41 +10,32 @@
  * - T1 à T8 : revue de la PR 136, rejoués par le pilotage sur la PR 166 ;
  * - N1 à N7 : retour du pilotage sur la PR 166 (`12584c3`) ;
  * - M1 à M9 : revue d'agent de la PR 166 (`e1feea7`) ;
- * - P1 à P4 : PR 246 (#208), les câblages qui n'avaient pas de test.
+ * - P1 à P4 : PR 246 (#208), les câblages qui n'avaient pas de test ;
+ * - R1 et R2 : deux mutants des revues de la PR 166 joués sans nom (`chaineDuCorps` qui rend
+ *   `undefined`, revue 1 ; `derniere` sans le filtre sur le collègue IA, réponse au pilotage).
  * Un mutant trouvé deux fois porte ses deux noms (« M4 = P1d ») et ne tourne qu'une fois. N4 visait
  * le `setWhere` de `garder`, parti avec `onConflictDoNothing` : il mute ce qui l'a remplacé.
  *
- * Chaque mutant modifie un texte, lance les suites qui doivent le tenir, puis remet le fichier octet
- * pour octet. Un mutant est tué quand au moins un test de ces suites échoue : une erreur d'import ou
- * un plantage ne compte pas. Le script dit quelles suites l'ont tué. Il sort en erreur si une suite
- * échoue sans mutant, si un texte à muter n'apparaît pas une fois exactement, si un fichier n'est
- * pas rendu tel quel, ou si un mutant survit. Sans `TEST_DATABASE_URL`, les mutants que seule une
- * suite d'intégration voit sont annoncés non mesurés, et le script sort en erreur.
- *
- * Les suites tournent avec le `bun` qui lance ce script (`process.execPath`), pas celui du PATH.
+ * Le banc est commun (`support/mutants.ts`) : un mutant est tué quand un test nommé de ses suites
+ * échoue, le script dit lesquelles, et une interruption (Ctrl-C, SIGTERM, SIGHUP) arrête la suite en
+ * cours, rend le fichier et sort en erreur. Le script sort aussi en erreur si une suite échoue sans
+ * mutant, si un texte à muter n'apparaît pas une fois exactement, si un fichier n'est pas rendu tel
+ * quel, ou si un mutant survit. Sans `TEST_DATABASE_URL`, les mutants que seule une suite
+ * d'intégration voit sont annoncés non mesurés, et le script sort en erreur.
  *
  * Sur le modèle de `mutants-vigilance.ts`.
  */
-import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-
-const ROOT = join(import.meta.dir, "..", "..");
+import { jouerLesMutants, type Mutant } from "./support/mutants";
 
 const PORTE_SUITE = "server/tests/chaine.test.ts";
 const ORDINATEUR_SUITE = "server/tests/chaine-ordinateur.integration.test.ts";
 const CHAINE_SUITE = "server/tests/chaine.integration.test.ts";
 const DISTANT_SUITE = "server/tests/chaine-distant.test.ts";
-const RETENTION_SUITE = "server/tests/audit-retention.integration.test.ts";
 const VALIDATION_APP_SUITE = "app/tests/approval-tools.test.tsx";
 const MAIN_PRISE_APP_SUITE = "app/tests/chaine-main-prise.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
-const NEEDS_DATABASE = new Set([
-  ORDINATEUR_SUITE,
-  CHAINE_SUITE,
-  RETENTION_SUITE,
-]);
+const NEEDS_DATABASE = new Set([ORDINATEUR_SUITE, CHAINE_SUITE]);
 
 const GATE = "server/src/admin/gate.ts";
 const RUNS = "server/src/agents/chaine-des-runs.ts";
@@ -57,23 +48,18 @@ const COMPUTER_ROUTES = "server/src/computer/routes.ts";
 const RETENTION = "server/src/audit-retention.ts";
 const APP = "server/src/app.ts";
 const COPILOT = "server/src/copilot.ts";
+const ENDPOINT = "server/src/agents/endpoint.ts";
 const APPROVAL_TOOLS = "app/src/lib/copilot/approval-tools.tsx";
 const APPROVAL_CONTEXT = "app/src/lib/copilot/approval-context.ts";
 const APP_HANDOFF = "app/src/lib/computers/handoff.ts";
 const HANDOFF_RESUME = "app/src/lib/copilot/handoff-resume.ts";
 
-type Mutant = {
-  /** Ce que le mutant casse, dit comme une règle enfreinte, précédé de son nom de revue. */
-  name: string;
+/** Un mutant de la chaîne : son nom commence par son nom de revue. */
+type MutantDeLaChaine = Mutant & {
   group: "porte" | "runs" | "validation" | "registre" | "navigateur";
-  file: string;
-  from: string;
-  to: string;
-  /** Les suites dont au moins un test doit échouer. */
-  suites: string[];
 };
 
-const MUTANTS: Mutant[] = [
+const MUTANTS: MutantDeLaChaine[] = [
   // La porte du navigateur (`admin/gate.ts`) : la chaîne posée, gardée, reprise.
   {
     name: "N1 la porte ne garde plus la chaîne d'un run admis",
@@ -200,6 +186,15 @@ const MUTANTS: Mutant[] = [
     suites: [ORDINATEUR_SUITE],
   },
   {
+    name: "R2 une relance reprend la dernière chaîne d'un autre collègue IA",
+    group: "runs",
+    file: RUNS,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "            sql`${workItems.payload}->>'agentId' = ${agentId}`,\n",
+    to: "",
+    suites: [ORDINATEUR_SUITE],
+  },
+  {
     name: "N4 un run renvoyé, ou celui d'une autre personne sous la même clé, remplace la ligne",
     group: "runs",
     file: RUNS,
@@ -311,6 +306,14 @@ const MUTANTS: Mutant[] = [
     file: COPILOT,
     from: "            chaineDesProps(input.forwardedProps),\n",
     to: "            undefined,\n",
+    suites: [DISTANT_SUITE],
+  },
+  {
+    name: "R1 une adresse d'agent externe refusée (agent.dial_refused) s'écrit hors de la chaîne",
+    group: "registre",
+    file: ENDPOINT,
+    from: "    return chaineDesProps(corps?.forwardedProps);\n",
+    to: "    return undefined;\n",
     suites: [DISTANT_SUITE],
   },
   {
@@ -437,129 +440,4 @@ const MUTANTS: Mutant[] = [
   },
 ];
 
-const RUN_TIMEOUT_MS = 10 * 60 * 1000;
-
-/**
- * Lance les suites ; `failedTests` compte les tests en échec, `ok` dit si la commande a réussi, et
- * `failedSuites` nomme les suites où un test a échoué (bun écrit le nom du fichier avant ses tests).
- */
-function runSuites(suites: string[]): {
-  ok: boolean;
-  failedTests: number;
-  failedSuites: string[];
-} {
-  const run = spawnSync(process.execPath, ["test", ...suites], {
-    cwd: ROOT,
-    encoding: "utf8",
-    timeout: RUN_TIMEOUT_MS,
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
-  const failed = output.match(/^\s*(\d+) fail$/m);
-  const failedSuites = new Set<string>();
-  let current: string | undefined;
-  for (const line of output.split("\n")) {
-    const header = suites.find((suite) => line.trim() === `${suite}:`);
-    if (header) current = header;
-    else if (line.startsWith("(fail)") && current) failedSuites.add(current);
-  }
-  return {
-    ok: run.status === 0,
-    failedTests: failed ? Number(failed[1]) : 0,
-    failedSuites: [...failedSuites],
-  };
-}
-
-const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
-const only = process.argv
-  .slice(2)
-  .map(Number)
-  .filter((n) => Number.isInteger(n) && n > 0);
-const chosen = MUTANTS.map((mutant, index) => ({
-  ...mutant,
-  n: index + 1,
-})).filter((mutant) => only.length === 0 || only.includes(mutant.n));
-/*
- * Sans base, un mutant se mesure sur ses suites sans base, s'il en a ; ceux qui n'ont qu'une suite
- * d'intégration sont annoncés non mesurés.
- */
-const measured = chosen
-  .map((mutant) => ({
-    ...mutant,
-    suites: database
-      ? mutant.suites
-      : mutant.suites.filter((suite) => !NEEDS_DATABASE.has(suite)),
-  }))
-  .filter((mutant) => mutant.suites.length > 0);
-
-// Chaque texte à muter, une fois exactement, avant de lancer quoi que ce soit.
-for (const mutant of measured) {
-  const text = readFileSync(join(ROOT, mutant.file), "utf8");
-  const count = text.split(mutant.from).length - 1;
-  if (count !== 1) {
-    console.error(
-      `${mutant.n}. ${mutant.name} : le texte à muter apparaît ${count} fois dans ${mutant.file}.`,
-    );
-    process.exit(1);
-  }
-}
-
-// Les suites passent sans mutant : un mutant « tué » par une suite déjà rouge ne prouve rien.
-for (const suite of new Set(measured.flatMap((mutant) => mutant.suites))) {
-  const run = runSuites([suite]);
-  if (!run.ok) {
-    console.error(`${suite} échoue sans mutant : rien à mesurer.`);
-    process.exit(1);
-  }
-}
-
-const results: { n: number; name: string; group: string; killed: boolean }[] =
-  [];
-for (const mutant of measured) {
-  const path = join(ROOT, mutant.file);
-  const original = readFileSync(path);
-  const restore = () => writeFileSync(path, original);
-  process.once("SIGINT", restore);
-  try {
-    writeFileSync(
-      path,
-      original.toString("utf8").replace(mutant.from, mutant.to),
-    );
-    const run = runSuites(mutant.suites);
-    const killed = run.failedTests > 0;
-    results.push({
-      n: mutant.n,
-      name: mutant.name,
-      group: mutant.group,
-      killed,
-    });
-    // Au fil de l'eau : une série interrompue garde ce qu'elle a déjà mesuré.
-    const par = run.failedSuites.length
-      ? ` (${run.failedTests} en échec : ${run.failedSuites.map((suite) => suite.split("/").at(-1)).join(", ")})`
-      : "";
-    console.log(
-      `${killed ? "tué    " : "SURVIT "} ${String(mutant.n).padStart(2)}. [${mutant.group}] ${mutant.name}${killed ? par : ""}`,
-    );
-  } finally {
-    restore();
-    process.removeListener("SIGINT", restore);
-  }
-  if (!readFileSync(path).equals(original)) {
-    console.error(`${mutant.file} n'a pas été rendu tel quel.`);
-    process.exit(1);
-  }
-}
-
-const unmeasured = chosen.filter(
-  (mutant) => !measured.some((kept) => kept.n === mutant.n),
-);
-for (const mutant of unmeasured) {
-  console.log(
-    `NON MESURÉ ${mutant.n}. ${mutant.name} (TEST_DATABASE_URL absent)`,
-  );
-}
-const survivors = results.filter((result) => !result.killed);
-console.log(
-  `\n${results.length - survivors.length}/${results.length} mutants tués${unmeasured.length ? `, ${unmeasured.length} non mesurés` : ""}.`,
-);
-process.exit(survivors.length === 0 && unmeasured.length === 0 ? 0 : 1);
+await jouerLesMutants(MUTANTS, { needsDatabase: NEEDS_DATABASE });
