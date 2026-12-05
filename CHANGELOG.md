@@ -343,7 +343,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     celle de SearXNG, sous `EGRESS_PROXY_DEFAULT` comme sous `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>` : le
     terminal, sans identité, et un collègue IA sans variable propre sortent par
     `EGRESS_PROXY_DEFAULT`. Le navigateur d'une personne y sort aussi : sa barre d'adresse n'ouvre
-    plus SearXNG par ce proxy. Dans l'image tout-en-un, retirer le terminal aux collègues IA
+    plus SearXNG par ce proxy, et le Recorder ne joint plus une Escouade à une adresse privée (le prix
+    de ce refus : `docs/web-research.md`). Dans l'image tout-en-un, retirer le terminal aux collègues IA
     (`deny: intent == "run_command"`) avant de poser `SEARXNG_URL` : une connexion directe du
     terminal ne passe pas par le filtre. Un ordinateur de collègue IA d'une image plus ancienne que
     le serveur lit la politique sans le refus de SearXNG : le mettre à jour avec le serveur.

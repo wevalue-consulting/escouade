@@ -932,8 +932,9 @@ poser `SEARXNG_URL`, coupez-le aux collègues IA (règle d'action `deny: intent 
 sortez leur ordinateur du réseau de SearXNG. Dans l'image tout-en-un, seule la première voie existe.
 Derrière un proxy amont (`EGRESS_PROXY_*`), refusez aussi l'adresse de SearXNG aux postes dans sa
 configuration, `EGRESS_PROXY_DEFAULT` compris : le terminal et un collègue IA sans variable propre y
-sortent. La barre d'adresse d'une personne n'ouvre alors plus SearXNG par ce proxy. Détail, ce qui
-part et les réglages attendus de l'instance (dont le journal d'accès coupé) :
+sortent. La barre d'adresse d'une personne n'ouvre alors plus SearXNG par ce proxy, et le Recorder ne
+joint plus une Escouade à une adresse privée. Détail, prix de ce refus, ce qui part et les réglages
+attendus de l'instance (dont le journal d'accès coupé) :
 [Recherche sur le web public](../web-research.md).
 
 ## Ordinateur des collègues IA

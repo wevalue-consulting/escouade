@@ -605,7 +605,10 @@ proxy amont doit refuser aux postes les adresses privées et celle de SearXNG, s
 `EGRESS_PROXY_DEFAULT` comme sous `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>` (ci-dessous) : une commande du
 terminal, qui n'a pas d'identité, et un collègue IA sans variable propre sortent par
 `EGRESS_PROXY_DEFAULT`. Le navigateur d'une personne y sort aussi : derrière un tel proxy, sa barre
-d'adresse n'ouvre plus SearXNG.
+d'adresse n'ouvre plus SearXNG, le Recorder ne joint plus une Escouade à une adresse privée, et un
+service interne qu'une liste d'autorisation ouvre n'est plus joint. Laisser ces adresses ouvertes au
+proxy, c'est les laisser joignables par lui à un collègue IA : voir
+[Recherche sur le web public](web-research.md).
 
 Pour sortir par le proxy de l'administration, utiliser `egress.env` à la racine du dépôt (ignoré par
 Git) :

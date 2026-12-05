@@ -165,9 +165,15 @@ même si le poste ne le résout pas, et seuls les noms de SearXNG y sont alors r
 règle de plage fait refuser, comme sous « tout autoriser », un nom que le poste ne résout pas. La
 configuration de ce proxy doit donc refuser aux postes l'adresse de SearXNG et les adresses privées,
 sous `EGRESS_PROXY_DEFAULT` comme sous `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>` : une commande du terminal,
-qui n'a pas d'identité, et un collègue IA sans variable propre sortent par `EGRESS_PROXY_DEFAULT`. Le
-navigateur d'une personne y sort aussi : derrière un tel proxy, sa barre d'adresse n'ouvre plus
-SearXNG.
+qui n'a pas d'identité, et un collègue IA sans variable propre sortent par `EGRESS_PROXY_DEFAULT`.
+
+Ce refus a un prix, que l'exploitant pèse : le navigateur d'une personne sort aussi par
+`EGRESS_PROXY_DEFAULT`. Derrière un tel proxy, sa barre d'adresse n'ouvre plus SearXNG ; si Escouade
+est à une adresse privée, le Recorder ne la joint plus, ni dans ce navigateur ni dans celui d'un
+collègue IA ; et un service interne qu'une liste d'autorisation ouvre n'est plus joint. Laisser
+ouvertes au proxy les adresses d'Escouade, sur leur port, ou ces services, c'est les laisser
+joignables par ce proxy à un collègue IA, hors enregistrement compris, par un nom qui répond une
+adresse publique au poste et la leur au proxy.
 
 **Ce que le filtre ne voit pas : une connexion directe du terminal.** `curl --noproxy '*'`, une socket
 brute, ou une commande vers la boucle locale du poste, que `NO_PROXY` laisse hors du proxy, ne passent
