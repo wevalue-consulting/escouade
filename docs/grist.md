@@ -181,8 +181,9 @@ docker compose up -d --wait --wait-timeout 300
 15 3 * * * cd /chemin/vers/docker/grist && COMPOSE_FILE=compose.yaml:proxy.yaml ./sauvegarder.sh >> /var/log/grist-sauvegarde.log 2>&1
 ```
 
-`Caddyfile.exemple` donne la configuration de Caddy en conteneur. Trois pièges, tenus par
-`tests/grist-compose.test.ts` :
+`Caddyfile.exemple` donne la configuration de Caddy en conteneur. Il demande **Caddy 2.8 ou plus
+récent** (`log_skip`, et les champs de `format filter` sans bloc `fields`) : un Caddy plus ancien
+refuse le fichier. Trois pièges, tenus par `tests/grist-compose.test.ts` :
 
 1. **Pas de `handle` autour du refus de `/boot`.** Dans l'ordre des directives de Caddy, `respond`
    passe avant `reverse_proxy`, mais après `handle` : un bloc `handle { reverse_proxy grist:8484 }`
@@ -353,7 +354,10 @@ archive en clair, et `envoyer-chiffre` refuse ce qui n'est pas un fichier age.
    `sauvegarder.sh` échoue et rien ne part.
 
 Chaque passage chiffre et envoie les archives du volume local qui ne sont pas encore sur S3, comme
-la copie en clair : un envoi manqué est rattrapé le lendemain. Le volume local garde les archives en
+la copie en clair : un envoi manqué est rattrapé le lendemain. `sauvegarder.sh` sort en erreur si
+une étape échoue, et si l'archive du jour n'est pas sur S3, chiffrée, à la fin du passage. Un passage
+interrompu par un signal retire son dossier temporaire (chiffré seulement) ; un `deposer` interrompu
+peut laisser sur le volume un `.depot-grist-….tar.gz` partiel, que la sauvegarde suivante retire. Le volume local garde les archives en
 clair, sur la même machine que les données de Grist. Les archives envoyées en clair avant le
 chiffrement restent sur S3 jusqu'à leur expiration par la règle de cycle de vie : les supprimer à la
 main si elles ne doivent pas attendre 30 jours.

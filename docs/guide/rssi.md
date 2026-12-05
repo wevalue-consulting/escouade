@@ -398,7 +398,7 @@ le voit pas.
   copie en clair est alors refusée, et le dépôt refuse ce qui n'est pas un fichier age
   (`tests/grist-sauvegarde.test.ts`, `docker/grist/essai.sh`). Le chiffrement se fait sur l'hôte,
   qui n'a que les clés publiques : **ni la machine de Grist ni la clé S3 ne permettent de relire les
-  archives**. Les clés privées restent sur les postes qui restaurent (au moins deux), jamais dans un
+  archives sur S3**. Les clés privées restent sur les postes qui restaurent (au moins deux), jamais dans un
   dépôt ni dans un `.env`. **Sans cette option, les archives partent en clair vers S3**, clés d'API
   comprises. Sur le volume local, elles restent en clair dans tous les cas, sur la même machine que
   les données. Restaurer demande la clé privée ([`docs/grist.md`](../grist.md#restaurer-une-archive-chiffrée)).

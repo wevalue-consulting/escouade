@@ -75,9 +75,15 @@ nom_chiffre_valide() {
   esac
 }
 
+# Appelée dans un `if`, où `set -e` ne joue pas : un échec de rclone arrête le script, au lieu de
+# passer pour « absente ».
 sur_s3() {
-  [ -n "$(rclone lsf "$dest" --include "$1")" ]
+  trouve="$(rclone lsf "$dest" --include "$1")" || exit 1
+  [ -n "$trouve" ]
 }
+
+# Sous dash, `trap … EXIT` ne joue pas quand un signal tue le script : on sort proprement à la place.
+trap 'exit 1' INT TERM HUP
 
 case "${1:-}" in
   envoyer)

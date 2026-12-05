@@ -44,6 +44,7 @@ case "$1" in
         echo "$nom"
         ;;
       "python3 /opt/escouade/grist.py lister")
+        [ -n "\${FAUX_LISTER_KO:-}" ] && exit 1
         for f in "$FAUX_VOLUME"/grist-*.tar.gz; do
           [ -e "$f" ] || continue
           printf '%s\\t%s octets\\n' "$(basename "$f")" "$(wc -c < "$f" | tr -d ' ')"
@@ -78,6 +79,7 @@ commande="$1"
 shift
 case "$commande" in
   lsf)
+    [ -n "\${FAUX_LSF_KO:-}" ] && exit 1
     shift
     motifs=""
     while [ $# -gt 0 ]; do
@@ -97,6 +99,7 @@ case "$commande" in
       dest:*) cp "$(distant "$1")" "$2" ;;
       *)
         cible="$(distant "$2")"
+        [ -n "\${FAUX_DEPOT_PERDU:-}" ] && exit 0
         if [ -e "$cible" ]; then echo "existe déjà" >&2; exit 1; fi
         cp "$1" "$cible"
         ;;
@@ -118,6 +121,7 @@ esac
 const FAUX_AGE = `#!/bin/sh
 echo "age $*" >> "$FAUX_JOURNAL"
 printf 'age-encryption.org/v1\\n'
+if [ -n "\${FAUX_AGE_COURT:-}" ]; then cat > /dev/null; exit 0; fi
 while [ $# -gt 0 ]; do
   [ "$1" = -r ] && printf -- '-> X25519 %s\\n' "$2"
   shift
@@ -298,6 +302,48 @@ describe("sauvegarder.sh : chiffrement par age", () => {
     expect(surS3()).toEqual([]);
   });
 
+  // Revue de la PR 215 : `lister` dans un tube, son échec passait pour une liste vide, et le
+  // script annonçait le succès avec le code 0, rien n'étant parti.
+  test("la liste des archives locales en échec : code non nul, rien n'est annoncé réussi", () => {
+    const r = sauvegarder({
+      SAUVEGARDE_AGE_DESTINATAIRES: CLE_A,
+      FAUX_LISTER_KO: "1",
+    });
+    expect(r.code).not.toBe(0);
+    expect(r.sortie).not.toContain("Sauvegarde terminée");
+    expect(surS3()).toEqual([]);
+  });
+
+  test("une sortie de age pas plus grande que l'archive : rien ne part", () => {
+    const r = sauvegarder({
+      SAUVEGARDE_AGE_DESTINATAIRES: CLE_A,
+      FAUX_AGE_COURT: "1",
+    });
+    expect(r.code).not.toBe(0);
+    expect(r.erreur).toContain("incomplet");
+    expect(surS3()).toEqual([]);
+  });
+
+  test("l'archive du jour absente de S3 après l'envoi : code non nul", () => {
+    const r = sauvegarder({
+      SAUVEGARDE_AGE_DESTINATAIRES: CLE_A,
+      FAUX_DEPOT_PERDU: "1",
+    });
+    expect(r.code).not.toBe(0);
+    expect(r.erreur).toContain("absente de S3 après l'envoi");
+    expect(r.sortie).not.toContain("Sauvegarde terminée");
+  });
+
+  test("S3 qui ne répond pas à la liste : code non nul, rien n'est annoncé réussi", () => {
+    const r = sauvegarder({
+      SAUVEGARDE_AGE_DESTINATAIRES: CLE_A,
+      FAUX_LSF_KO: "1",
+    });
+    expect(r.code).not.toBe(0);
+    expect(r.sortie).not.toContain("Sauvegarde terminée");
+    expect(surS3()).toEqual([]);
+  });
+
   test("sans destination S3, rien ne part, même avec des destinataires", () => {
     const r = sauvegarder({
       SAUVEGARDE_S3_BUCKET: "",
@@ -347,6 +393,16 @@ describe("s3.sh : ce qui part et ce qui revient", () => {
     expect(readFileSync(join(bucket, nom), "utf8")).toBe(
       "age-encryption.org/v1\npremière",
     );
+  });
+
+  test("envoyer-chiffre : une liste de S3 en échec arrête tout, au lieu de passer pour « absente »", () => {
+    const r = s3(
+      ["envoyer-chiffre", "grist-20261205T031500Z.tar.gz.age"],
+      { FAUX_LSF_KO: "1" },
+      "age-encryption.org/v1\nchiffré",
+    );
+    expect(r.code).not.toBe(0);
+    expect(surS3()).toEqual([]);
   });
 
   test("preparer ne rapporte pas une archive chiffrée : il dit comment la déchiffrer et la déposer", () => {
@@ -399,5 +455,46 @@ describe("s3.sh : ce qui part et ce qui revient", () => {
       "grist-20261204T031500Z.tar.gz",
       "grist-20261205T031500Z.tar.gz.age",
     ]);
+  });
+});
+
+describe("grist.py sauvegarder : restes d'un passage interrompu", () => {
+  // Un `deposer` tué en cours laisse un `.depot-*` partiel, en clair, sur le volume : la sauvegarde
+  // suivante le retire, comme les `.en-cours-*`. Le vrai grist.py, hors conteneur, sur une base
+  // d'accueil SQLite d'essai.
+  test("la sauvegarde suivante retire les .depot-* et les .en-cours-*", () => {
+    const persist = join(racine, "persist");
+    mkdirSync(join(persist, "docs"), { recursive: true });
+    const base = Bun.spawnSync([
+      "python3",
+      "-c",
+      "import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute('create table t (x)'); c.commit()",
+      join(persist, "home.sqlite3"),
+    ]);
+    expect(base.exitCode).toBe(0);
+    writeFileSync(
+      join(volume, ".depot-grist-20261201T000000Z.tar.gz"),
+      "\x1f\x8bpartiel",
+    );
+    mkdirSync(join(volume, ".en-cours-abc"));
+
+    const r = Bun.spawnSync(
+      ["python3", join(DOSSIER, "sauvegarde", "grist.py"), "sauvegarder"],
+      {
+        env: {
+          PATH: "/usr/bin:/bin",
+          GRIST_INST_DIR: persist,
+          SAUVEGARDE_DOSSIER: volume,
+        },
+      },
+    );
+    expect(r.exitCode, r.stderr.toString()).toBe(0);
+    const restes = readdirSync(volume).filter(
+      (nom) => nom.startsWith(".depot-") || nom.startsWith(".en-cours-"),
+    );
+    expect(restes).toEqual([]);
+    expect(
+      readdirSync(volume).filter((nom) => nom.endsWith(".tar.gz")),
+    ).toHaveLength(1);
   });
 });

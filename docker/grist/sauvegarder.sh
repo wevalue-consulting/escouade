@@ -45,11 +45,21 @@ done
 
 travail="$(mktemp -d)"
 trap 'rm -rf "$travail"' EXIT
+# Sous dash, `trap … EXIT` ne joue pas quand un signal tue le script : on sort proprement à la place,
+# pour que le dossier de travail (archives chiffrées seulement) soit retiré.
+trap 'exit 1' INT TERM HUP
 
 # Comme `envoyer` en clair : chaque archive du volume local (moins de SAUVEGARDE_JOURS jours) qui
 # n'est pas encore sur S3, pour rattraper un envoi manqué.
 deja="$(docker compose run --rm --no-deps -T sauvegarde lister)"
-locales="$(docker compose exec -T grist python3 /opt/escouade/grist.py lister | cut -f1)"
+# Jamais une commande dans un tube sans pipefail : `set -e` ne verrait que le code de la dernière.
+liste="$(docker compose exec -T grist python3 /opt/escouade/grist.py lister)"
+locales="$(printf '%s\n' "$liste" | cut -f1)"
+nombre() {
+  case "$1" in
+    '' | *[!0-9]*) return 1 ;;
+  esac
+}
 for nom in $locales; do
   if printf '%s\n' "$deja" | grep -qxF "$nom.age"; then
     continue
@@ -63,12 +73,21 @@ for nom in $locales; do
     docker compose exec -T grist cat "/sauvegardes/$nom" || lecture=$?
     echo "$lecture" > "$travail/lecture"
   } | age "$@" > "$travail/$nom.age"
-  chiffree="$(wc -c < "$travail/$nom.age" | tr -d ' ')"
-  if [ "$(cat "$travail/lecture")" != 0 ] || [ "$chiffree" -le "$taille" ]; then
+  chiffree="$(wc -c < "$travail/$nom.age")"
+  chiffree="$(printf '%s' "$chiffree" | tr -d ' ')"
+  if [ "$(cat "$travail/lecture")" != 0 ] || ! nombre "$taille" || ! nombre "$chiffree" \
+    || [ "$chiffree" -le "$taille" ]; then
     echo "Chiffrement de $nom incomplet ($chiffree octets pour $taille) : rien n'est envoyé." >&2
     exit 1
   fi
   docker compose run --rm --no-deps -T sauvegarde envoyer-chiffre "$nom.age" < "$travail/$nom.age"
   rm -f "$travail/$nom.age"
 done
+
+# L'archive du jour doit être sur S3, chiffrée : sinon, échec, quelle qu'en soit la raison.
+apres="$(docker compose run --rm --no-deps -T sauvegarde lister)"
+if ! printf '%s\n' "$apres" | grep -qxF "$archive.age"; then
+  echo "ÉCHEC : $archive.age absente de S3 après l'envoi." >&2
+  exit 1
+fi
 echo "Sauvegarde terminée, chiffrée vers S3 : $archive"
