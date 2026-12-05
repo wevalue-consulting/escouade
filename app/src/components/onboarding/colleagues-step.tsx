@@ -121,7 +121,11 @@ function ColleagueList({
             <span className="flex flex-wrap items-center gap-2">
               <span className="font-medium text-sm">{collegue.name}</span>
               {collegue.teamLead ? (
-                <span className="rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary text-xs">
+                /*
+                 * Le texte en couleur de texte, pas en violet : `text-primary` sur sa teinte ne tenait
+                 * pas 4,5:1 (4,48 en clair, 2,87 en sombre). Vérifié dans design-tokens.test.ts.
+                 */
+                <span className="rounded-full bg-primary/10 px-2 py-0.5 font-medium text-foreground text-xs">
                   {t("Chef d'équipe", "Team lead")}
                 </span>
               ) : null}

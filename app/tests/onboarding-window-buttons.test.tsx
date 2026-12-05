@@ -302,15 +302,16 @@ describe.skipIf(!asked)("accessibility of the first sign-in (axe)", () => {
   for (const [name, markup] of Object.entries(screens)) {
     test(`${name}: no serious or critical WCAG 2.1 A/AA violation`, async () => {
       /*
-       * Un contexte à soi, et non `browser.newPage()` : AxeBuilder termine son analyse dans une
-       * seconde page qu'il ouvre dans le contexte de celle-ci (`finishRun`), ce que refuse une page
-       * qui possède son propre contexte (« Please use browser.newContext() »).
+       * Un contexte à soi, et non `browser.newPage()` : AxeBuilder rassemble ses résultats dans une
+       * seconde page qu'il ouvre dans le contexte de la page analysée (`finishRun`). Le contexte
+       * que `browser.newPage()` crée pour sa seule page refuse d'en ouvrir une autre (« Please use
+       * browser.newContext() »). Fermer le contexte ferme aussi ses pages.
        */
       const context = await browser.newContext({
         viewport: { width: 1000, height: 800 },
       });
-      const page = await context.newPage();
       try {
+        const page = await context.newPage();
         await page.setContent(
           `<!doctype html><html lang="fr"><head><title>Escouade</title><style>${css}</style></head><body>${markup}</body></html>`,
         );
