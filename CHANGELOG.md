@@ -256,6 +256,19 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   au nom de mot de passe ou de clé porte une valeur est consignée comme sur les autres connecteurs,
   en `sensitive_tool_arguments` (avec le chemin et la catégorie trouvés, jamais la valeur), et non
   plus en `before_approval`. Chercher cette catégorie au registre donne tous les refus pour secret.
+- **Validations : pas de choix durable sans effet** (#169) : une carte n'offre « Pour cette
+  conversation » et « Toujours ici » que s'ils prendront effet, règle écrite dans `docs/approvals.md`.
+  Sinon elle est fermée, « Autoriser une fois » et « Refuser » seulement, et le serveur refuse les
+  deux autres réponses : sous une règle personnelle qui demande avant l'action, sous une règle
+  personnelle « Agir si c'est déjà autorisé » quand la personne n'a pas demandé l'action, et sur
+  toute carte que `decideAction` fait demander quand les règles personnelles sont désactivées (la
+  carte d'un partage d'information privée attend #174). Sous une règle personnelle « Agir si c'est
+  déjà autorisé », la carte d'une action sensible (envoi, suppression, partage, publication,
+  paiement, paramètres de sécurité) reste ordinaire, de même que, pour une règle sans compte, celle
+  d'un appel qui nomme un compte : la règle ne les atteint pas, et ces deux choix y prennent effet.
+  Depuis Slack ou Teams, une carte fermée ne s'autorise que si elle montre toute l'action : sous ces
+  règles, ou règles personnelles désactivées, une action plus longue que la carte se décide dans
+  Escouade. « What would happen if… » le dit aussi.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

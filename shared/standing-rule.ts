@@ -8,7 +8,8 @@
  * (Admin → Approvals); then it asks every time and only Allow once and Deny stay (`closed`). So does
  * a team rule that asks (Escouade, #132): it beats any standing answer of the person's, which would
  * never take effect. So does a team rule that takes action only if pre-approved (Escouade, #158), on
- * the cards it decides.
+ * the cards it decides; a personal rule that beats a standing answer, and every card while personal
+ * rules are switched off (Escouade, #169).
  *
  * Not one a task started from a check-in raised: those ask before every change whatever the
  * person's rules say (`TASK_ASKS` in server/src/approvals/service.ts), so a standing answer saved from

@@ -432,11 +432,17 @@ async function approvalLayers(
     const asksFirst = safety?.reason.startsWith("The app marks")
       ? "the app marks this tool as deleting or overwriting something, so it asks the person first"
       : `${words} asks the person first`;
+    /*
+     * Escouade (#169) : une carte fermée (règles personnelles désactivées, par exemple) n'offre que
+     * Allow once et Deny. Le dire, au lieu des trois réponses d'une carte ordinaire.
+     */
     if (outcome.source === "safety")
       return layer(
         "safety",
         "asks",
-        `Built in: ${asksFirst}. They can allow it once, for the conversation, or always.`,
+        outcome.closed
+          ? `Built in: ${asksFirst}. Here they can only allow it once or deny it: no standing answer would take effect.`
+          : `Built in: ${asksFirst}. They can allow it once, for the conversation, or always.`,
       );
     // A rule, or an allow the person saved for this kind, decides it: the approvals layer says which.
     return layer(

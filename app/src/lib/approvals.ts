@@ -82,7 +82,11 @@ export type ApprovalInboxData = {
         source: string;
         reason: string;
         kind?: ActionKind;
-        /** The admin set this kind to ask every time: Allow once and Deny only. */
+        /**
+         * Allow once and Deny only: no standing answer would take effect. The admin set this kind to
+         * ask every time, or a stricter rule beats the person's own answers (Escouade, #132, #158,
+         * #169).
+         */
         closed?: boolean;
       };
     };

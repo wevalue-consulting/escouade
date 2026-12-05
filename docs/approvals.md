@@ -44,6 +44,28 @@ avec l'original entre parenthèses.
 Toute action exécutée sous l'une de ces réponses reste inscrite au registre d'audit. La ligne d'une
 autorisation de conversation porte la mention **Autorisé pour cette conversation**.
 
+**Une carte n'offre un choix durable que s'il prendra effet** (pilotage, 5 décembre 2026, #169).
+« Pour cette conversation » et « Toujours ici » enregistrent une autorisation de l'agent. Quand une
+règle plus stricte la battrait, la carte est **fermée** : « Autoriser une fois » et « Refuser »
+uniquement, et le serveur refuse les deux autres réponses. Cas d'une carte fermée :
+- une règle d'organisation ou une règle de l'agent qui vise l'action et qui demande ;
+- une règle d'organisation ou une règle de l'agent **Agir si c'est déjà autorisé** (*Take action if
+  pre-approved*), quand l'agent n'a pas demandé l'action. Elle n'atteint ni la carte d'une catégorie,
+  ni, pour une règle de l'agent sans compte, l'action d'un compte nommé : ces cartes restent
+  ordinaires ;
+- **Permettre aux membres de définir des règles personnelles** (*Let members set personal rules*)
+  désactivé : les autorisations de l'agent ne comptent plus, et toute carte que `decideAction` fait
+  demander est fermée. Deux cartes y échappent. Celle d'un partage d'information privée
+  (`private-share.ts`), ouverte sans `decideAction`, garde « Toujours ici », qui y prend effet : #174
+  la fermera. Celle d'une tâche, quand `decideAction` aurait autorisé l'action, n'offre déjà que deux
+  choix, sans être fermée.
+
+Pour retrouver ces choix, l'agent change ou retire sa propre règle dans *Paramètres → Validations* :
+la carte suivante redevient ordinaire, une carte déjà ouverte garde ses deux choix. À l'inverse, une
+carte ouverte avant la règle ou le réglage garde ses quatre choix. Depuis Slack ou Teams, une carte
+fermée ne s'autorise que si elle montre toute l'action : une action plus longue que la carte (un long
+courriel, par exemple) se décide alors dans Escouade.
+
 Une autorisation n'ouvre une catégorie que si elle a été donnée sur la carte de cette catégorie.
 « Toujours autoriser ici » sur un clic ordinaire ne permet pas d'appuyer sur le bouton Envoyer ou
 Commander de ce site ; une règle saisie dans les réglages, ou une règle d'organisation, n'ouvre pas non

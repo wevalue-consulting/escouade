@@ -105,8 +105,10 @@ export type ApprovalPolicyOutcome = {
    *
    * Escouade : aussi une action toujours soumise (`always-ask.ts`), une lecture web après un contenu
    * tiers (`outside-content.ts`), une carte que demande une règle d'équipe (#132,
-   * `teamRuleAsking` de `policy.ts`), et celle d'une règle d'équipe « Agir si c'est déjà autorisé »
-   * (#158, `teamRulePreApproving`), qu'aucune réponse durable de la personne ne lèverait.
+   * `teamRuleAsking` de `policy.ts`), celle d'une règle d'équipe « Agir si c'est déjà autorisé »
+   * (#158, `teamRulePreApproving`), celle d'une règle personnelle qui bat les réponses durables, et
+   * toute carte quand les règles personnelles sont désactivées (#169, `personalRuleBeating`) :
+   * aucune réponse durable de la personne n'y prendrait effet.
    */
   closed?: true;
   review?: {

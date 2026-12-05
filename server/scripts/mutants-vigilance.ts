@@ -4,6 +4,7 @@
  * Mutants des validations réglées par le déploiement (#132) : « Vigilance renforcée » par défaut
  * (OPENBOT_ASK_BEFORE_CHANGES_DEFAULT), lue aux deux lectures et jamais écrite, et la carte fermée
  * d'une règle d'équipe qui demande, ou d'une règle d'équipe « Agir si c'est déjà autorisé » (#158),
+ * d'une règle personnelle qui bat les réponses durables, ou de règles personnelles désactivées (#169),
  * gardée dans la carte d'une tâche, que la messagerie ne laisse autoriser qu'en entier (#171).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
@@ -35,9 +36,15 @@ const DEFAULT_SUITE = "server/tests/vigilance-defaut.integration.test.ts";
 const CARD_SUITE = "server/tests/regle-equipe-fermee.test.ts";
 const REFUSAL_SUITE = "server/tests/regle-equipe-fermee.integration.test.ts";
 const TASK_SUITE = "server/tests/tasks.integration.test.ts";
+const WHAT_IF_SUITE = "server/tests/what-if.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
-const NEEDS_DATABASE = new Set([DEFAULT_SUITE, REFUSAL_SUITE, TASK_SUITE]);
+const NEEDS_DATABASE = new Set([
+  DEFAULT_SUITE,
+  REFUSAL_SUITE,
+  TASK_SUITE,
+  WHAT_IF_SUITE,
+]);
 
 const CONFIG = "server/src/config.ts";
 const STORE = "server/src/approvals/store.ts";
@@ -227,16 +234,16 @@ const MUTANTS: Mutant[] = [
     name: "une règle d'équipe « Agir si c'est déjà autorisé » ouvre une carte ordinaire",
     group: "carte",
     file: POLICY,
-    from: " ??\n    teamRulePreApproving(input.candidate, input.team, outcome.kind);",
-    to: ";",
+    from: "    teamRulePreApproving(input.candidate, input.team, outcome.kind) ??\n",
+    to: "",
     suites: [CARD_SUITE, REFUSAL_SUITE],
   },
   {
     name: "elle ferme aussi la carte d'un genre d'action, où « Toujours ici » prend effet",
     group: "carte",
     file: POLICY,
-    from: " &&\n      reachesKind(rule, kind),",
-    to: ",",
+    from: '      ruleMatches(rule, candidate, "team_rule") &&\n      reachesKind(rule, kind),',
+    to: '      ruleMatches(rule, candidate, "team_rule"),',
     suites: [CARD_SUITE],
   },
   {
@@ -263,6 +270,87 @@ const MUTANTS: Mutant[] = [
     to: "",
     suites: [CARD_SUITE],
   },
+  // La carte d'une règle personnelle, ou de règles personnelles désactivées (#169).
+  {
+    name: "une règle personnelle qui bat les réponses durables ouvre une carte ordinaire",
+    group: "carte",
+    file: POLICY,
+    from: " ??\n    personalRuleBeating(input.candidate, input.personal, outcome.kind);",
+    to: ";",
+    suites: [CARD_SUITE, REFUSAL_SUITE],
+  },
+  {
+    name: "règles personnelles désactivées, la carte reste ordinaire",
+    group: "carte",
+    file: POLICY,
+    from: "  if (!input.customRulesEnabled) return { ...outcome, closed: true };\n",
+    to: "",
+    suites: [CARD_SUITE, REFUSAL_SUITE],
+  },
+  {
+    name: "une règle personnelle « Agir si c'est déjà autorisé » ouvre une carte ordinaire",
+    group: "carte",
+    file: POLICY,
+    from: '      (rule.behaviour === "ask" || rule.behaviour === "pre_approved") &&\n',
+    to: '      rule.behaviour === "ask" &&\n',
+    suites: [CARD_SUITE],
+  },
+  {
+    name: "une règle personnelle qui demande ouvre une carte ordinaire",
+    group: "carte",
+    file: POLICY,
+    from: '      (rule.behaviour === "ask" || rule.behaviour === "pre_approved") &&\n',
+    to: '      rule.behaviour === "pre_approved" &&\n',
+    suites: [CARD_SUITE, REFUSAL_SUITE],
+  },
+  {
+    name: "règles personnelles désactivées, seule la carte d'une catégorie se ferme",
+    group: "carte",
+    file: POLICY,
+    from: "  if (!input.customRulesEnabled) return { ...outcome, closed: true };",
+    to: "  if (!input.customRulesEnabled && outcome.kind) return { ...outcome, closed: true };",
+    suites: [CARD_SUITE, REFUSAL_SUITE],
+  },
+  {
+    name: "une règle personnelle ferme la carte d'une action qu'elle ne vise pas",
+    group: "carte",
+    file: POLICY,
+    from: '      ruleMatches(rule, candidate, "personal_rule") &&\n',
+    to: "",
+    suites: [CARD_SUITE],
+  },
+  {
+    name: "une règle personnelle ferme la carte de tout outil et de tout collègue IA",
+    group: "carte",
+    file: POLICY,
+    from: '      ruleMatches(rule, candidate, "personal_rule") &&\n',
+    to: '      ruleMatches({ ...rule, botId: "*", toolRef: "*", effect: "*", scope: "*" }, candidate, "personal_rule") &&\n',
+    suites: [CARD_SUITE],
+  },
+  {
+    name: "une règle personnelle qui autorise ferme aussi la carte",
+    group: "carte",
+    file: POLICY,
+    from: '      (rule.behaviour === "ask" || rule.behaviour === "pre_approved") &&\n',
+    to: "",
+    suites: [CARD_SUITE],
+  },
+  {
+    name: "une règle personnelle « Agir si c'est déjà autorisé » ferme la carte d'une catégorie",
+    group: "carte",
+    file: POLICY,
+    from: '      ruleMatches(rule, candidate, "personal_rule") &&\n      reachesKind(rule, kind),',
+    to: '      ruleMatches(rule, candidate, "personal_rule"),',
+    suites: [CARD_SUITE],
+  },
+  {
+    name: "sans compte, elle ferme la carte d'un compte nommé",
+    group: "carte",
+    file: POLICY,
+    from: '      ruleMatches(rule, candidate, "personal_rule") &&\n',
+    to: '      ruleMatches(rule, candidate, "team_rule") &&\n',
+    suites: [CARD_SUITE],
+  },
   // Ce que le serveur refuse, et ce qu'il montre au navigateur.
   {
     name: "le serveur accepte une réponse durable sur une carte fermée",
@@ -287,6 +375,14 @@ const MUTANTS: Mutant[] = [
     from: "              ...(evaluated?.closed ? { closed: true } : {}),\n",
     to: "",
     suites: [TASK_SUITE],
+  },
+  {
+    name: "« What would happen if… » offre les trois réponses sur une carte fermée",
+    group: "refus",
+    file: "server/src/what-if-check.ts",
+    from: "        outcome.closed\n",
+    to: "        false\n",
+    suites: [WHAT_IF_SUITE],
   },
 ];
 
