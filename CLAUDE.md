@@ -63,8 +63,10 @@ Colonnes (champ Status) : À faire, En cours, PR ouverte, Fait. Le champ Étape 
 
 On prend la première issue libre de cette liste, qui suit l'ordre du Project. Un agent ne change pas cet ordre de lui-même : il le demande à un humain.
 
+Le Project dépasse 100 éléments, et GitHub n'en rend que 100 par page : la commande lit toutes les pages (`--paginate`). Une commande sans `--paginate` ni `after:$endCursor` ne montre que les 100 premiers éléments, et cache les issues ajoutées en dernier.
+
 ```bash
-gh api graphql -f query='query{organization(login:"wevalue-consulting"){projectV2(number:2){items(first:100){nodes{content{... on Issue{number title}} status: fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}} etape: fieldValueByName(name:"Étape"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}' --jq '.data.organization.projectV2.items.nodes[] | select(.status.name=="À faire") | "#\(.content.number) [\(.etape.name)] \(.content.title)"'
+gh api graphql --paginate -f query='query($endCursor:String){organization(login:"wevalue-consulting"){projectV2(number:2){items(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{content{... on Issue{number title}} status: fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}} etape: fieldValueByName(name:"Étape"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}' --jq '.data.organization.projectV2.items.nodes[] | select(.status.name=="À faire") | "#\(.content.number) [\(.etape.name)] \(.content.title)"'
 ```
 
 Nouvelle issue (elle arrive en fin de liste) :
