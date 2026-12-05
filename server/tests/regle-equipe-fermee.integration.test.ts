@@ -278,3 +278,76 @@ test("une règle d'équipe « Agir si c'est déjà autorisé » ferme sa carte q
 
   await service.revokeTeamRule(admin, rule.id);
 });
+
+test("une règle personnelle qui demande, ou les règles personnelles désactivées, ferment la carte (#169)", async () => {
+  // Un autre collègue IA : rien de ce test ne touche les précédents.
+  const other = `${bot}-169`;
+  const own = await service.createRule(owner, {
+    botId: other,
+    toolRef: "composio-grist/*",
+    effect: "*",
+    scope: "*",
+    behaviour: "ask",
+  });
+  try {
+    const card = await gate(`${prefix}-fil-${randomUUID()}`, { botId: other });
+    expect(card?.action.policy).toMatchObject({
+      behaviour: "ask",
+      source: "personal_rule",
+      ruleId: own.id,
+      closed: true,
+    });
+    await expect(
+      service.decide(owner, card?.id ?? "", "allow_conversation"),
+    ).rejects.toThrow("ask every time");
+    await expect(
+      service.decide(owner, card?.id ?? "", "allow_always"),
+    ).rejects.toThrow("ask every time");
+    expect(
+      await database
+        .select()
+        .from(approvalConversationGrants)
+        .where(eq(approvalConversationGrants.ownerUserId, owner)),
+    ).toEqual([]);
+    expect(
+      (
+        await database
+          .select({ id: approvalRules.id })
+          .from(approvalRules)
+          .where(eq(approvalRules.ownerUserId, owner))
+      ).map((row) => row.id),
+    ).toEqual([own.id]);
+    expect(
+      (await service.decide(owner, card?.id ?? "", "allow_once")).status,
+    ).toBe("approved");
+  } finally {
+    await database.delete(approvalRules).where(eq(approvalRules.id, own.id));
+  }
+
+  // Règles personnelles désactivées, Vigilance renforcée activée : la carte d'une modification
+  // ordinaire est fermée, et le serveur refuse les deux réponses durables.
+  await service.setPreferences(owner, { enabled: true });
+  await service.setTeamSettings(admin, { customRulesEnabled: false });
+  try {
+    const card = await gate(`${prefix}-fil-${randomUUID()}`, { botId: other });
+    expect(card?.action.policy).toMatchObject({
+      behaviour: "ask",
+      closed: true,
+    });
+    await expect(
+      service.decide(owner, card?.id ?? "", "allow_always"),
+    ).rejects.toThrow("ask every time");
+    expect(
+      await database
+        .select()
+        .from(approvalRules)
+        .where(eq(approvalRules.ownerUserId, owner)),
+    ).toEqual([]);
+    expect((await service.decide(owner, card?.id ?? "", "deny")).status).toBe(
+      "denied",
+    );
+  } finally {
+    await service.setTeamSettings(admin, { customRulesEnabled: true });
+    await service.setPreferences(owner, { enabled: false });
+  }
+});

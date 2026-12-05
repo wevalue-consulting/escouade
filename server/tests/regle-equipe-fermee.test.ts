@@ -16,12 +16,15 @@ import type {
  * Elle bat toute autorisation de la personne : « Pour cette conversation » et « Toujours ici » n'y
  * prendraient jamais effet. La carte n'offre donc que « Autoriser une fois » et « Refuser », quelle
  * que soit la couche qui demande : la règle elle-même, la relecture automatique, ou la catégorie que
- * la relecture reconnaît. Une règle personnelle qui demande, elle, garde la carte ordinaire : la
- * personne peut la retirer. Le refus par le serveur : `regle-equipe-fermee.integration.test.ts`.
+ * la relecture reconnaît. Le refus par le serveur : `regle-equipe-fermee.integration.test.ts`.
  *
  * Escouade (#158) : une règle d'équipe « Agir si c'est déjà autorisé » (`pre_approved`) bat elle aussi
  * toute autorisation de la personne, et ferme donc sa carte, sauf celle d'un genre d'action (envoi,
  * suppression, paiement…), qu'elle n'atteint pas : là, « Toujours ici » prend effet.
+ *
+ * Escouade (#169) : une règle personnelle qui demande, ou « Agir si c'est déjà autorisé » sur une
+ * carte qu'elle atteint, ferme aussi la carte : elle passe avant les deux réponses durables de la
+ * personne. Avec les règles personnelles désactivées, toute carte qui demande est fermée.
  */
 
 const candidate = (
@@ -83,6 +86,11 @@ const base = {
   customRulesEnabled: true,
   autoReview: false,
   askBeforeChanges: false,
+  /*
+   * Les catégories que ces tests touchent, réglées « Les membres choisissent » (`open`) sans compter
+   * sur le défaut, qui doit passer à « Demander à chaque fois » (#177, spec 08).
+   */
+  actionKinds: { deleting: "open", payments: "open" } as const,
 };
 /** Le relecteur automatique, qui rend toujours la même réponse. */
 const reviewer = (answer: object) => async () => JSON.stringify(answer);
@@ -405,38 +413,172 @@ describe("une règle d'équipe « Agir si c'est déjà autorisé »", () => {
   });
 });
 
-describe("hors d'une règle d'équipe qui demande", () => {
-  test("une règle personnelle « Agir si c'est déjà autorisé » garde la carte ordinaire", async () => {
-    const outcome = await decideAction({
-      ...base,
-      candidate: candidate(),
-      personal: [rule("pre_approved")],
-      model: notAsked,
-    });
-    expect(outcome).toMatchObject({
-      behaviour: "ask",
-      source: "personal_rule",
-      ruleId: "personnelle-pre_approved",
-    });
-    expect(outcome.closed).toBeUndefined();
-    expect(offersStandingRule({ policy: outcome })).toBe(true);
+/** Une suppression : une catégorie, que n'atteint aucune règle qui autorise sans en porter le genre. */
+const removal = () =>
+  candidate({
+    toolRef: "mcp/grist/delete_records",
+    args: { table: "Notes", rows: [1] },
   });
 
-  test("une règle personnelle qui demande garde la carte ordinaire, même avec une règle d'équipe qui autorise", async () => {
-    for (const team of [[], [teamRule("allow")]]) {
+describe("une règle personnelle, ou les règles personnelles désactivées (#169)", () => {
+  test("une règle personnelle qui demande ferme la carte, même avec une autorisation ou une règle d'équipe qui autorise", async () => {
+    for (const extra of [
+      {},
+      { team: [teamRule("allow")] },
+      { conversation: [grant()] },
+    ]) {
       const outcome = await decideAction({
         ...base,
         candidate: candidate(),
-        team,
-        personal: [rule("ask")],
+        personal: [rule("ask"), rule("allow", { id: "personnelle-toujours" })],
+        ...extra,
       });
       expect(outcome).toMatchObject({
         behaviour: "ask",
         source: "personal_rule",
+        ruleId: "personnelle-ask",
+        closed: true,
       });
-      expect(outcome.closed).toBeUndefined();
-      expect(offersStandingRule({ policy: outcome })).toBe(true);
+      expect(offersStandingRule({ policy: outcome })).toBe(false);
     }
+  });
+
+  test("une règle personnelle qui demande ferme aussi la carte d'une catégorie", async () => {
+    const outcome = await decideAction({
+      ...base,
+      candidate: removal(),
+      personal: [rule("ask"), rule("allow", { kind: "deleting" })],
+    });
+    expect(outcome).toMatchObject({
+      behaviour: "ask",
+      kind: "deleting",
+      closed: true,
+    });
+  });
+
+  test("une règle personnelle « Agir si c'est déjà autorisé » ferme la carte quand la personne n'a pas demandé l'action", async () => {
+    for (const personal of [
+      [rule("pre_approved")],
+      [rule("pre_approved"), rule("allow", { id: "personnelle-toujours" })],
+    ]) {
+      const outcome = await decideAction({
+        ...base,
+        candidate: candidate(),
+        personal,
+        model: notAsked,
+      });
+      expect(outcome).toMatchObject({
+        behaviour: "ask",
+        source: "personal_rule",
+        ruleId: "personnelle-pre_approved",
+        closed: true,
+      });
+      expect(offersStandingRule({ policy: outcome })).toBe(false);
+    }
+  });
+
+  test("elle garde ordinaire la carte d'une suppression, où « Toujours ici » prend effet", async () => {
+    const card = await decideAction({
+      ...base,
+      candidate: removal(),
+      personal: [rule("pre_approved")],
+      model: notAsked,
+    });
+    expect(card).toMatchObject({
+      behaviour: "ask",
+      source: "safety",
+      kind: "deleting",
+    });
+    expect(card.closed).toBeUndefined();
+    expect(offersStandingRule({ policy: card })).toBe(true);
+    expect(
+      await decideAction({
+        ...base,
+        candidate: removal(),
+        personal: [rule("pre_approved"), rule("allow", { kind: "deleting" })],
+        model: notAsked,
+      }),
+    ).toMatchObject({
+      behaviour: "allow",
+      source: "personal_rule",
+      kind: "deleting",
+    });
+  });
+
+  test("sans compte, elle garde ordinaire la carte d'un compte nommé, où « Toujours ici » prend effet", async () => {
+    const account = "boite-2@example.test";
+    const card = await decideAction({
+      ...base,
+      candidate: candidate({ account }),
+      personal: [rule("pre_approved")],
+      askBeforeChanges: true,
+      model: notAsked,
+    });
+    expect(card).toMatchObject({ behaviour: "ask", source: "default" });
+    expect(card.closed).toBeUndefined();
+    expect(offersStandingRule({ policy: card })).toBe(true);
+    expect(
+      await decideAction({
+        ...base,
+        candidate: candidate({ account }),
+        personal: [
+          rule("pre_approved"),
+          rule("allow", { id: "personnelle-toujours", account }),
+        ],
+        askBeforeChanges: true,
+        model: notAsked,
+      }),
+    ).toMatchObject({ behaviour: "allow", source: "personal_rule" });
+  });
+
+  test("une règle personnelle qui autorise ne ferme pas la carte que la relecture automatique fait demander", async () => {
+    const outcome = await decideAction({
+      ...base,
+      candidate: candidate(),
+      personal: [rule("allow")],
+      autoReview: true,
+      model: reviewer({
+        verdict: "needs_approval",
+        preApproved: false,
+        reason: "Rien dans la demande ne parle de cette étiquette.",
+      }),
+    });
+    expect(outcome).toMatchObject({ behaviour: "ask", source: "auto_review" });
+    expect(outcome.closed).toBeUndefined();
+  });
+
+  test("règles personnelles désactivées : toute carte qui demande est fermée, autorisations enregistrées comprises", async () => {
+    for (const asked of [candidate(), removal()]) {
+      const outcome = await decideAction({
+        ...base,
+        candidate: asked,
+        customRulesEnabled: false,
+        askBeforeChanges: true,
+        personal: [rule("allow"), rule("allow", { kind: "deleting" })],
+        conversation: [grant()],
+      });
+      expect(outcome).toMatchObject({ behaviour: "ask", closed: true });
+      expect(offersStandingRule({ policy: outcome })).toBe(false);
+    }
+  });
+});
+
+describe("hors d'une règle qui bat les réponses durables", () => {
+  test("une règle d'équipe qui autorise ne ferme pas la carte que la relecture automatique fait demander", async () => {
+    const outcome = await decideAction({
+      ...base,
+      candidate: candidate(),
+      team: [teamRule("allow")],
+      autoReview: true,
+      model: reviewer({
+        verdict: "needs_approval",
+        preApproved: false,
+        reason: "Rien dans la demande ne parle de cette étiquette.",
+      }),
+    });
+    expect(outcome).toMatchObject({ behaviour: "ask", source: "auto_review" });
+    expect(outcome.closed).toBeUndefined();
+    expect(offersStandingRule({ policy: outcome })).toBe(true);
   });
 
   test("la relecture automatique sans règle d'équipe garde la carte ordinaire", async () => {

@@ -982,6 +982,31 @@ export function teamRulePreApproving(
 }
 
 /**
+ * Escouade (#169) : la règle personnelle qui bat toute réponse durable de la personne sur cette
+ * carte, s'il y en a une.
+ *
+ * « Toujours ici » enregistre une règle personnelle qui autorise, et « Pour cette conversation » une
+ * autorisation de même rang (`strictestRule`). Une règle personnelle qui demande les bat toujours,
+ * quel que soit le genre de la carte. Une règle « Agir si c'est déjà autorisé » les bat sur une carte
+ * qu'elle atteint (`reachesKind`) ; elle ne vise ni la carte d'une catégorie, ni, sans compte, un
+ * appel qui nomme un compte (`ruleMatches`). Tant que la règle existe, ces deux choix ne prendraient
+ * pas effet : la carte est fermée, et la personne change sa règle dans Paramètres → Validations.
+ * Décision dans `docs/approvals.md`, « Répondre à une carte » (pilotage, 5 décembre 2026).
+ */
+export function personalRuleBeating(
+  candidate: ApprovalCandidate,
+  personal: readonly ApprovalRule[],
+  kind: ActionKind | undefined,
+): ApprovalRule | undefined {
+  return personal.find(
+    (rule) =>
+      (rule.behaviour === "ask" || rule.behaviour === "pre_approved") &&
+      ruleMatches(rule, candidate, "personal_rule") &&
+      reachesKind(rule, kind),
+  );
+}
+
+/**
  * The whole decision, layer by layer.
  *
  * 1. A kind of action OpenBot recognises (`safetyRequirement`): a credential typed on a website is
@@ -1001,15 +1026,22 @@ export function teamRulePreApproving(
  *
  * Escouade (#158) : de même pour une règle d'équipe « Agir si c'est déjà autorisé », sauf sur la
  * carte d'un genre d'action qu'elle n'atteint pas. Voir `teamRulePreApproving`.
+ *
+ * Escouade (#169) : de même pour une règle personnelle qui bat ces deux réponses
+ * (`personalRuleBeating`), et pour toute carte quand les règles personnelles sont désactivées : les
+ * couches plus bas écartent alors les règles personnelles et les autorisations de conversation, et
+ * aucune réponse durable de la personne ne compte.
  */
 export async function decideAction(
   input: Parameters<typeof decideLayers>[0],
 ): Promise<ApprovalPolicyOutcome> {
   const outcome = await decideLayers(input);
   if (outcome.behaviour !== "ask" || outcome.closed) return outcome;
+  if (!input.customRulesEnabled) return { ...outcome, closed: true };
   const beaten =
     teamRuleAsking(input.candidate, input.team) ??
-    teamRulePreApproving(input.candidate, input.team, outcome.kind);
+    teamRulePreApproving(input.candidate, input.team, outcome.kind) ??
+    personalRuleBeating(input.candidate, input.personal, outcome.kind);
   return beaten ? { ...outcome, closed: true } : outcome;
 }
 

@@ -256,6 +256,14 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   au nom de mot de passe ou de clé porte une valeur est consignée comme sur les autres connecteurs,
   en `sensitive_tool_arguments` (avec le chemin et la catégorie trouvés, jamais la valeur), et non
   plus en `before_approval`. Chercher cette catégorie au registre donne tous les refus pour secret.
+- **Validations : pas de choix durable sans effet** (#169) : une carte n'offre « Pour cette
+  conversation » et « Toujours ici » que s'ils prendront effet, règle écrite dans `docs/approvals.md`.
+  Sinon elle est fermée, « Autoriser une fois » et « Refuser » seulement, et le serveur refuse les
+  deux autres réponses : sous une règle personnelle qui demande avant l'action, sous une règle
+  personnelle « Agir si c'est déjà autorisé » quand la personne n'a pas demandé l'action, et sur
+  toute carte quand les règles personnelles sont désactivées. Sous une règle personnelle « Agir si
+  c'est déjà autorisé », la carte d'un envoi, d'une suppression ou d'un paiement reste ordinaire :
+  la règle ne l'atteint pas, et ces deux choix y prennent effet.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
