@@ -437,14 +437,19 @@ Toutes dans le dépôt `escouade`, lot hors lot.
    - Elle touche `docs/guide/administrateurs.md`, qu'un test lit (CLAUDE.md, « PR de documentation
      seule ») : sa PR passe par la CI, pas par la voie de la documentation seule.
    - Étape proposée : avec #191 (question 6).
+   - [#222](https://github.com/wevalue-consulting/escouade/issues/222).
 2. **Le nom d'utilisateur masqué après une connexion** (§1).
    - Zone sensible : non. Prérequis : aucun.
    - Étape proposée : avant l'homologation.
+   - [#223](https://github.com/wevalue-consulting/escouade/issues/223).
 3. **Une demande de connexion échue fermée, et le tour repris** (§2).
    - Zone sensible : non. Prérequis : aucun.
    - Étape proposée : avant l'homologation.
+   - [#224](https://github.com/wevalue-consulting/escouade/issues/224).
 4. **L'accord de connexion** (§3 à §7).
    - Zone sensible : oui, migration `server/drizzle/`, et `server/src/identity/` si l'issue y touche.
      Une revue de sécurité est demandée en plus, car l'issue touche aux identifiants des personnes.
-   - Prérequis : les issues 1, 2 et 3. Les questions 1 à 3 sont tranchées avant de coder.
+   - Prérequis : les issues 1, 2 et 3 (#222, #223, #224). Les questions 1 à 3 sont tranchées
+     avant de coder.
    - Étape proposée : pilote administration.
+   - [#225](https://github.com/wevalue-consulting/escouade/issues/225).
