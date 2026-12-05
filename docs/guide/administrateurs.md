@@ -623,8 +623,14 @@ que la demande a déclenché, et rien d'autre :
 
 - les consultations (`run_subagent`) et leurs actions ;
 - les relais vers un autre collègue IA (`message_bot`), jusqu'au retour de sa réponse ;
-- les actions, et les validations : l'avis des règles, la décision de la personne, l'action validée
-  puis la reprise de la conversation ;
+- les actions, et les validations : l'avis des règles, la décision de la personne (accord, refus et
+  action refusée), l'action validée puis la reprise de la conversation, et le retrait d'une
+  validation ;
+- les actions d'ordinateur d'une conversation du navigateur : les lectures envoyées tout droit au
+  poste (ouvrir une page, lire, faire défiler, fichiers, terminal) et les écritures qui passent par
+  une validation, jusqu'à la reprise après la décision ;
+- un modèle refusé par la liste des modèles (`model.refused`), y compris celui d'un collègue IA
+  distant, relevé après son flux, et une adresse d'agent externe refusée (`agent.dial_refused`) ;
 - la relance depuis le navigateur qui répond à une carte.
 
 L'adresse `/admin/audit?chaine=<identifiant>` ouvre directement ce filtre, et l'export le reprend.
@@ -633,6 +639,11 @@ L'identifiant ne dépend pas de la télémétrie produit, coupée dans Escouade.
 Une routine, un point de suivi, une tâche, une conversation de groupe et un suivi programmé
 (`schedule_follow_up`) ouvrent chacun leur propre chaîne quand ils tournent. Programmer un suivi
 reste, lui, dans la chaîne de la demande.
+
+Pour les actions d'ordinateur, que l'app exécute elle-même, le serveur garde la chaîne de chaque run
+du navigateur, pour la personne et la conversation. L'app nomme seulement le run en cours, et le
+serveur relit sa chaîne ; une chaîne envoyée par l'app est ignorée. Ces lignes sont retirées au bout
+d'un jour, par le balayage horaire.
 
 Le serveur seul écrit la chaîne : il retire celle qu'un navigateur enverrait. Une relance ne reprend
 la chaîne d'une demande de validation que si cette demande est à la même personne et dans la même

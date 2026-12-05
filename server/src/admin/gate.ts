@@ -17,6 +17,8 @@ import { poursuitUnTour, refusDeConsommation } from "../consommation/budget";
 import { isDecisionTool } from "@openbot/shared/decision-tools";
 import {
   CHAINE_PROP,
+  chaineDesProps,
+  garderLaChaineDuRun,
   lecteurDeReprise,
   ouvrirChaine,
   propsAvecChaine,
@@ -181,11 +183,17 @@ export async function poserLaChaine(
       );
     }
   }
-  const forwardedProps = propsAvecChaine(
-    requete.forwardedProps,
-    ouvrirChaine(portee),
-  );
+  const chaine = ouvrirChaine(portee);
+  const forwardedProps = propsAvecChaine(requete.forwardedProps, chaine);
   remplacerLeCorps(context, { ...requete, forwardedProps });
+  /*
+   * Escouade (#155) : gardée côté serveur pour ce run, cette personne et cette conversation. Les
+   * actions d'ordinateur que le navigateur exécute pendant le run la relisent là
+   * (`agents/chaine-des-runs.ts`), puisqu'elles ne passent pas par le runtime.
+   */
+  const runId = typeof requete.runId === "string" ? requete.runId : undefined;
+  if (personneId && threadId && runId)
+    await garderLaChaineDuRun({ personneId, threadId, runId, chaine });
 }
 
 /**
@@ -390,6 +398,12 @@ async function governRun(
   const threadId =
     typeof request.threadId === "string" ? request.threadId : null;
   const runId = typeof request.runId === "string" ? request.runId : null;
+  /*
+   * Escouade (#155) : la chaîne que la porte vient de poser sur ce run (le corps relu est celui
+   * qu'elle a remplacé). Un refus écrit après le flux est hors de toute portée : il la nomme.
+   */
+  const chaine = chaineDesProps(request.forwardedProps);
+  const dansLaChaineDuRun = chaine ? { chaine } : {};
   const actor = context.var.actor;
 
   let builtIn = false;
@@ -442,7 +456,11 @@ async function governRun(
       targetType: "agent",
       targetId: agentId,
       actorUserId: actor.id,
-      payload: { model: configured, source: "configured" },
+      payload: {
+        model: configured,
+        source: "configured",
+        ...dansLaChaineDuRun,
+      },
     }).catch(() => undefined);
     return context.json(
       {
@@ -486,6 +504,7 @@ async function governRun(
             model,
             source: found ? "observed" : "unknown",
             note: "A remote Bot chooses its own model; this run was recorded against the allowlist after it streamed.",
+            ...dansLaChaineDuRun,
           },
         }).catch(() => undefined);
       }

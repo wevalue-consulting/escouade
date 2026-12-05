@@ -2,7 +2,7 @@ import type {
   BrowserChallenge,
   HandoffRequest,
 } from "@openbot/shared/computer-control";
-import { callComputer, type ToolOutcome } from "./call";
+import { callComputer, type RunDuCollegue, type ToolOutcome } from "./call";
 import { cancelControl, readControl } from "./control";
 
 export type PendingHandoff = { requestId: string; toolCallId: string };
@@ -232,6 +232,8 @@ export async function runHelpRequest(
   reason: string,
   toolCallId?: string,
   signal?: AbortSignal,
+  /** Escouade (#155) : le run du collègue IA, voir `callComputer`. */
+  runDuCollegue?: RunDuCollegue,
 ): Promise<ToolOutcome> {
   const stored = pendingHandoff(botId);
   if (toolCallId && stored?.toolCallId === toolCallId)
@@ -241,6 +243,7 @@ export async function runHelpRequest(
     "/control/request",
     { method: "POST", body: { reason, ...(toolCallId ? { toolCallId } : {}) } },
     signal,
+    runDuCollegue,
   );
   if (!asked.ok) return asked;
   const request = requestFrom(asked);
@@ -264,6 +267,8 @@ export async function runNavigation(
    * sans elle, il renvoie l'appel vers la route des validations (`needsConversation`).
    */
   conversation?: unknown,
+  /** Escouade (#155) : le run du collègue IA, voir `callComputer`. */
+  runDuCollegue?: RunDuCollegue,
 ): Promise<ToolOutcome> {
   const stored = pendingHandoff(botId);
   if (toolCallId && stored?.toolCallId === toolCallId)
@@ -280,6 +285,7 @@ export async function runNavigation(
       },
     },
     signal,
+    runDuCollegue,
   );
   const challenge = challengeFrom(result);
   if (!challenge?.requestId) return result;
@@ -311,6 +317,8 @@ export async function runBrowserRead(
   path: "/read" | "/snapshot",
   toolCallId?: string,
   signal?: AbortSignal,
+  /** Escouade (#155) : le run du collègue IA, voir `callComputer`. */
+  runDuCollegue?: RunDuCollegue,
 ): Promise<ToolOutcome> {
   const stored = pendingHandoff(botId);
   if (toolCallId && stored?.toolCallId === toolCallId)
@@ -320,6 +328,7 @@ export async function runBrowserRead(
     path,
     path === "/snapshot" ? { method: "POST" } : undefined,
     signal,
+    runDuCollegue,
   );
   const challenge = challengeFrom(result);
   if (!challenge) return result;

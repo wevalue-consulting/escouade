@@ -22,7 +22,7 @@ import {
   useActiveBotHolder,
   useBotOfCall,
 } from "./active-bot";
-import { frontendApprovalSnapshot } from "./approval-context";
+import { frontendApprovalSnapshot, runEnCours } from "./approval-context";
 import { useFrontendTool } from "./approval-tools";
 import { type OfferRule, useOfferedTo } from "./bot-offer";
 import {
@@ -378,6 +378,7 @@ export function ComputerTools() {
         toolCall?.id,
         signal,
         conversationOf(context),
+        runEnCours(agent),
       );
       if (result.ok) noteBrowsed(computerId);
       return result;
@@ -402,7 +403,14 @@ export function ComputerTools() {
     handler: async (
       _input: Record<string, never>,
       { signal, toolCall, agent }: ToolCallContext = {},
-    ) => runBrowserRead(botOf(agent), "/read", toolCall?.id, signal),
+    ) =>
+      runBrowserRead(
+        botOf(agent),
+        "/read",
+        toolCall?.id,
+        signal,
+        runEnCours(agent),
+      ),
     render: () => null,
   });
 
@@ -417,7 +425,14 @@ export function ComputerTools() {
     handler: async (
       _input: Record<string, never>,
       { signal, toolCall, agent }: ToolCallContext = {},
-    ) => runBrowserRead(botOf(agent), "/snapshot", toolCall?.id, signal),
+    ) =>
+      runBrowserRead(
+        botOf(agent),
+        "/snapshot",
+        toolCall?.id,
+        signal,
+        runEnCours(agent),
+      ),
     // Snapshot renders a count only; navigate owns the screen view.
     render: ({ result, status }) => {
       const outcome = outcomeOf(result);
@@ -473,6 +488,7 @@ export function ComputerTools() {
           body: input,
         },
         signal,
+        runEnCours(agent),
       ),
     render: ({ args, result, status }) => (
       <ActionLine
@@ -521,6 +537,7 @@ export function ComputerTools() {
           body: input,
         },
         signal,
+        runEnCours(agent),
       ),
     render: ({ args, result, status }) => {
       const outcome = outcomeOf(result);
@@ -574,6 +591,7 @@ export function ComputerTools() {
           body: input,
         },
         signal,
+        runEnCours(agent),
       ),
     render: ({ args, result, status }) => (
       <ActionLine
@@ -633,6 +651,7 @@ export function ComputerTools() {
           body: input,
         },
         signal,
+        runEnCours(agent),
       );
       if (!asked.ok) return asked;
 
@@ -714,7 +733,14 @@ export function ComputerTools() {
     handler: async (
       input: { reason: string },
       { signal, toolCall, agent }: ToolCallContext = {},
-    ) => runHelpRequest(botOf(agent), input.reason, toolCall?.id, signal),
+    ) =>
+      runHelpRequest(
+        botOf(agent),
+        input.reason,
+        toolCall?.id,
+        signal,
+        runEnCours(agent),
+      ),
     // The Bot's screen with the wheel while the request is open, then a line saying what was asked and what came of it.
     render: ({ args, result, toolCallId }) => (
       <HelpRequestCard
@@ -743,10 +769,13 @@ export function ComputerTools() {
       input: { path?: string },
       { agent }: ToolCallContext = {},
     ) =>
-      callComputer(botOf(agent), "/files/list", {
-        method: "POST",
-        body: input ?? {},
-      }),
+      callComputer(
+        botOf(agent),
+        "/files/list",
+        { method: "POST", body: input ?? {} },
+        undefined,
+        runEnCours(agent),
+      ),
     render: ({ result, status }) => {
       const outcome = outcomeOf(result);
       const entries = Array.isArray(outcome.entries) ? outcome.entries : [];
@@ -788,10 +817,13 @@ export function ComputerTools() {
         .describe("Path relative to your workspace, such as notes.md"),
     }),
     handler: async (input: { path: string }, { agent }: ToolCallContext = {}) =>
-      callComputer(botOf(agent), "/files/read", {
-        method: "POST",
-        body: input,
-      }),
+      callComputer(
+        botOf(agent),
+        "/files/read",
+        { method: "POST", body: input },
+        undefined,
+        runEnCours(agent),
+      ),
     render: ({ args, result, status }) => {
       const outcome = outcomeOf(result);
       return (
@@ -855,6 +887,7 @@ export function ComputerTools() {
         "/exec",
         { method: "POST", body: input },
         signal,
+        runEnCours(agent),
       ),
     render: ({ args, result, status }) => {
       const outcome = outcomeOf(result);
@@ -921,10 +954,13 @@ export function ComputerTools() {
       },
       { agent }: ToolCallContext = {},
     ) =>
-      callComputer(botOf(agent), "/files/write", {
-        method: "POST",
-        body: input,
-      }),
+      callComputer(
+        botOf(agent),
+        "/files/write",
+        { method: "POST", body: input },
+        undefined,
+        runEnCours(agent),
+      ),
     render: ({ args, result, status }) => {
       const outcome = outcomeOf(result);
       return (
@@ -983,6 +1019,7 @@ export function ComputerTools() {
           body: input,
         },
         signal,
+        runEnCours(agent),
       ),
     render: ({ result, status }) => (
       <ActionLine

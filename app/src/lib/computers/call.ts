@@ -1,3 +1,4 @@
+import { CONVERSATION_HEADER, RUN_HEADER } from "@openbot/shared/chaine";
 import { tryClient } from "@/lib/client";
 import {
   reportComputerActivity,
@@ -5,6 +6,9 @@ import {
 } from "@/lib/copilot/computer-activity";
 
 export type ToolOutcome = Record<string, unknown> & { ok: boolean };
+
+/** Escouade (#155) : le run d'un collègue IA, sa conversation et son id (`runEnCours`). */
+export type RunDuCollegue = { threadId: string; runId: string };
 
 /**
  * The calls that never reach the Bot's screen.
@@ -40,6 +44,11 @@ export async function callComputer(
    */
   init?: { method?: string; body?: unknown },
   signal?: AbortSignal,
+  /**
+   * Escouade (#155) : le run du collègue IA qui fait l'action (`runEnCours`). Le serveur y lit la
+   * chaîne de la demande, pour que l'entrée au registre la porte. Absent hors d'une conversation.
+   */
+  runDuCollegue?: RunDuCollegue,
 ): Promise<ToolOutcome> {
   // Announce before the call so the screen can open while the action is running.
   const run = OFF_SCREEN_PATHS.has(path) ? null : reportComputerActivity(botId);
@@ -50,6 +59,14 @@ export async function callComputer(
       body: init?.body,
       // Abort cancels the request and prevents later actions, but cannot undo browser work already executing.
       signal,
+      ...(runDuCollegue
+        ? {
+            headers: {
+              [CONVERSATION_HEADER]: encodeURIComponent(runDuCollegue.threadId),
+              [RUN_HEADER]: encodeURIComponent(runDuCollegue.runId),
+            },
+          }
+        : {}),
     });
   } catch (error) {
     // An abort is a stopped run, not a computer failure.

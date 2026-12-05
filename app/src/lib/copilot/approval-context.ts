@@ -109,6 +109,19 @@ export async function whileObserved<T>(
   }
 }
 
+/**
+ * Escouade (#155) : le run en cours de cet agent, que le navigateur nomme quand il envoie une action
+ * d'ordinateur tout droit au poste. Le serveur y lit la chaîne qu'il a posée sur ce run ; le
+ * navigateur n'en donne jamais une. Rien hors d'une conversation observée.
+ */
+export function runEnCours(
+  agent: HandlerContext["agent"] | undefined,
+): { threadId: string; runId: string } | undefined {
+  const input = agent ? inputs.get(agent) : undefined;
+  if (!agent || !input || input.threadId !== agent.threadId) return undefined;
+  return { threadId: agent.threadId, runId: input.runId };
+}
+
 export function frontendApprovalSnapshot(context: HandlerContext) {
   const agent = context.agent;
   const input = agent ? inputs.get(agent) : undefined;

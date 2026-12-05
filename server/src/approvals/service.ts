@@ -1,4 +1,9 @@
-import { avecChaine, sansChaine } from "../agents/chaine";
+import {
+  avecChaine,
+  chaineDuRun,
+  propsAvecChaine,
+  sansChaine,
+} from "../agents/chaine";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -251,6 +256,21 @@ export function createApprovalService(
       snapshot.initiator = PERSON_INITIATOR;
       // Escouade (#83) : une chaîne écrite par le navigateur n'est jamais lue.
       snapshot.forwardedProps = sansChaine(snapshot.forwardedProps);
+      /*
+       * Escouade (#155) : celle que la porte a posée sur le run que le navigateur nomme, lue côté
+       * serveur pour cette personne et cette conversation. La demande de validation, l'action et sa
+       * reprise la portent ainsi (`approvalAction` la lit dans ces `forwardedProps`).
+       */
+      const chaine = await chaineDuRun({
+        personneId: ownerUserId,
+        threadId: snapshot.threadId,
+        runId: snapshot.runId,
+      });
+      if (chaine)
+        snapshot.forwardedProps = propsAvecChaine(
+          snapshot.forwardedProps,
+          chaine,
+        );
       if (!snapshot.toolName.startsWith("computer_"))
         throw new ApprovalRefusedError(
           "That tool cannot be called through this computer request.",
