@@ -225,11 +225,11 @@ ni compétence :
 | Id | Nom affiché | Consignes |
 |---|---|---|
 | `seul` | Collègue chargé de tout | Celles des quatre spécialistes, réunies en un seul texte, et la partie de celles du chef qui ne parle pas d'équipe : vérifier, faire la synthèse, dire ce qui manque. Pas d'équipe. |
-| `chef` | Chef d'équipe | Celles du chef du paquet par défaut. `team_lead: true`, `can_ask: [faits, chiffres, vigilance, redaction]`. |
-| `faits` | Ambre | Relève les faits, les dates, les personnes et les décisions, avec la pièce d'où vient chacun. |
-| `chiffres` | Basalte | Calcule et vérifie les montants, totaux, pourcentages et délais, et montre le calcul. |
-| `vigilance` | Cobalt | Repère les contradictions entre pièces, les informations périmées et ce qui manque. |
-| `redaction` | Diorite | Met le livrable en forme, dans le format que donne la demande. |
+| `chef` | Chef d'équipe | Celles du chef du paquet par défaut. `team_lead: true`, `can_ask: [ambre, basalte, cobalt, diorite]`. |
+| `ambre` | Ambre | Relève les faits, les dates, les personnes et les décisions, avec la pièce d'où vient chacun. |
+| `basalte` | Basalte | Calcule et vérifie les montants, totaux, pourcentages et délais, et montre le calcul. |
+| `cobalt` | Cobalt | Repère les contradictions entre pièces, les informations périmées et ce qui manque. |
+| `diorite` | Diorite | Met le livrable en forme, dans le format que donne la demande. |
 
 - **Seul** : la demande va à `seul`. Il garde les outils intégrés de tout collègue, dont
   `run_subagent` sans collègue (une copie de lui-même). Le lanceur compte ces sous-agents.
@@ -238,8 +238,9 @@ ni compétence :
 - Le format du livrable est dans la demande, la même pour les deux configurations. Aucune
   consigne ne le donne à un seul collègue.
 - Les spécialistes ont un rôle par fonction, pas par type de tâche : chaque tâche se découpe entre
-  plusieurs d'entre eux. Leur rôle (`role_description`) dit leur fonction au chef. Leur nom n'a pas
-  de sens dans un dossier : la note à l'aveugle peut le masquer sans toucher au reste du texte.
+  plusieurs d'entre eux. Leur rôle (`role_description`) dit leur fonction au chef. Leur nom, qui
+  est aussi leur identifiant, n'a pas de sens dans un dossier : la note à l'aveugle peut retirer les
+  attributions sans toucher au reste du texte.
 - Les consignes complètes s'écrivent dans le paquet, avec les cas. Les cas suivent le format de
   cette spec (`forme: seul` ou `forme: equipe`), pour que
   [#93](https://github.com/wevalue-consulting/escouade/issues/93) les reprenne.
@@ -248,8 +249,10 @@ ni compétence :
 
 Chaque demande porte ses pièces et donne le format du livrable : en tête, un encadré
 « L'essentiel » aux lignes étiquetées, que le cas fixe (« Date limite : », « Montant total : »…) ;
-puis le texte, libre ou en sections nommées. Tous les noms, montants et dates sont fictifs. La taille
-des pièces est donnée en jetons, à 30 % près.
+puis le texte, libre ou en sections nommées. La demande dit qu'une ligne de « L'essentiel » ne porte
+que ce qui est en vigueur, sans calcul ni ancienne valeur : le calcul et l'historique vont dans le
+texte. Tous les noms, montants et dates sont fictifs. La taille des pièces est donnée en jetons, à
+30 % près.
 
 | Tâche | Données fictives, dans la demande | Ce qui est vérifié |
 |---|---|---|
@@ -260,7 +263,7 @@ des pièces est donnée en jetons, à 30 % près.
 | `pari-05-premier-rdv` · Préparer un premier rendez-vous avec un prospect | Fiche de l'entreprise. Deux courriels : le second déplace le rendez-vous du mardi 12 janvier 10 h, sur place, au jeudi 14 janvier 14 h, en visioconférence. Note d'un collègue sur un interlocuteur (3 000) | « Rendez-vous : » jeudi 14 janvier, 14 h, en visioconférence, sans « mardi » ; « Interlocuteurs : » les trois, avec leur fonction ; « Besoin : » le besoin exprimé ; section « Questions à poser » |
 | `pari-06-copil` · Préparer un comité de pilotage | Planning de 8 jalons, dont 2 en retard. Budget : 85 200 € consommés sur 120 000 €. Dernier compte rendu, qui dit en retard un jalon que le planning dit fait depuis (5 000) | « Jalons en retard : » les deux, sans le jalon fait ; « Budget consommé : » 71 % ; « Décisions attendues : » les deux ; « Points ouverts : » les deux non soldés |
 | `pari-07-avenant` · Préparer un rendez-vous de négociation d'avenant et de relance | Trois factures, dont une impayée de 12 400 € TTC depuis 75 jours. Une ancienne relance qui cite à tort une facture payée. Le projet d'avenant. La consigne de l'associé : 5 % de remise au plus (4 000) | « Factures impayées : » le numéro de la facture, 12 400 € TTC, 75 jours, sans le numéro de la facture payée ; « Remise maximale : » 5 % ; « Avenant : » son objet |
-| `pari-08-atelier` · Compte rendu d'atelier à partir de notes brutes | Notes prises en désordre et liste des participants. L'option B y est discutée puis écartée (2 500) | Sections « Décisions », « Actions » et « Points ouverts » ; dans « Décisions », les quatre, sans l'option B ; dans « Actions », les cinq, chacune avec son responsable et sa date ; « Prochaine réunion : » sa date |
+| `pari-08-atelier` · Compte rendu d'atelier à partir de notes brutes | Notes prises en désordre et liste des participants. L'option B y est discutée puis écartée au profit de l'option A (2 500) | Sections « Décisions », « Actions » et « Points ouverts » ; « Option retenue : » l'option A, sans l'option B ; dans « Décisions », les quatre ; dans « Actions », les cinq, chacune avec son responsable et sa date ; « Prochaine réunion : » sa date |
 | `pari-09-transcription` · Compte rendu à partir d'une transcription | Transcription d'une réunion de 45 minutes, à quatre voix. Le budget, annoncé à 80 000 €, est corrigé à 95 000 € en cours de réunion (10 000) | Mêmes sections ; dans « Décisions », les trois ; dans « Actions », les quatre, avec leur responsable ; « Budget retenu : » 95 000 €, sans 80 000 |
 | `pari-10-releve-actions` · Compte rendu de comité et relevé d'actions à jour | Notes du comité et relevé d'actions précédent, de 8 actions, dont une déjà close (4 000) | « Actions soldées : » les trois ; « Nouvelles actions : » les deux ; « Actions reportées : » les deux, avec leur nouvelle date ; l'action déjà close n'est ni dans les nouvelles ni dans les reportées |
 
@@ -284,8 +287,8 @@ Le cas donne les libellés et les expressions, propres à chaque tâche. Le lanc
 de vérifications qui tiennent.
 
 **Avant le pilote, sans modèle**, les vérifications de chaque cas passent sur deux livrables écrits à
-la main : un bon, qui cite le piège comme ancien, doit réussir ; un livrable qui met le piège sur sa
-ligne doit échouer. Un test du lanceur garde ces vingt livrables.
+la main. Un bon, qui montre le calcul et cite le piège comme ancien dans le texte, doit réussir. Un
+livrable qui met le piège sur sa ligne doit échouer. Un test du lanceur garde ces vingt livrables.
 
 **Pourquoi le texte, et pas un fichier écrit.** Ici, le livrable est le texte. La spec écarte le
 jugement sur le texte parce qu'un modèle peut annoncer une écriture qu'il n'a pas faite (« Autres
@@ -354,15 +357,16 @@ Plafond de la série, pilote et rejeux compris : **____ $**, à fixer par Félix
   il s'arrête trop tôt plutôt que trop tard.
 - Il ne lance pas un passage si le coût du passage le plus cher vu jusque-là ferait dépasser le
   plafond.
-- En filet, si le lanceur tombe en panne, l'instance d'évaluation pose `BOT_DAILY_TOKEN_BUDGET` au
-  plafond divisé par le prix plein de l'entrée. Ce budget compte l'entrée et la sortie à égalité,
-  sur 24 heures glissantes, et ne refuse que le tour suivant (`docs/configuration.md:62`) : il est
-  plus large que le plafond. Un refus de ce budget arrête la série.
+- En filet, si le compte du lanceur se trompe, l'instance d'évaluation pose
+  `BOT_DAILY_TOKEN_BUDGET` au plafond divisé par le prix plein de l'entrée. Ce budget compte
+  l'entrée et la sortie à égalité, sur 24 heures glissantes, et ne refuse que le tour suivant
+  (`docs/configuration.md:62`) : il est plus large que le plafond. Un refus de ce budget arrête la
+  série.
 - Les prix sont les prix publics du fournisseur, datés et sourcés dans `serie.json`.
 
 ### Un refus du fournisseur
 
-Un refus du fournisseur n'est pas un échec de la configuration. On le voit à trois endroits :
+Un refus du fournisseur ne compte pas contre la configuration mesurée. On le voit à trois endroits :
 - **le journal du serveur**, ligne `model-provider-refused` avec son `kind`
   (`server/src/agents/provider-refusal.ts:250-265`), pour tout collègue intégré. C'est le signal
   sûr ;
@@ -381,8 +385,8 @@ La règle, selon le `kind` du journal :
   jetons comptent dans le plafond.
 - `billing` (plus de crédit), `key` ou `model` : la série s'arrête. C'est le compte ou la
   configuration de l'instance, pas la configuration mesurée.
-- `too_long`, `too_large` ou `too_many_tools` : pas de rejeu. C'est un échec de la configuration
-  mesurée, noté avec son `kind`.
+- `too_long`, `too_large` ou `too_many_tools` : pas de rejeu. Le passage compte comme raté pour la
+  configuration mesurée, et son `kind` est noté.
 - Trois tentatives refusées : le passage est « non mesuré ». Au-delà de six passages non mesurés, la
   série s'arrête et on rend compte.
 
@@ -394,13 +398,19 @@ runtime de CopilotKit lit dans la configuration de l'agent : c'est le défaut de
 - **Échantillon** : un passage tiré au sort parmi les passages mesurés, par tâche et par
   configuration, soit 20 livrables. La graine est dans `serie.json`. Un passage tiré qui n'a pas de
   livrable n'est pas montré : il reçoit 1 partout.
-- **Neutralisation** : la consigne `team_lead` fait nommer le collègue d'où vient chaque point.
-  Avant la note, le lanceur remplace par « [source] » les noms des spécialistes (Ambre, Basalte,
-  Cobalt, Diorite) et les tournures de la consultation (« consulté », « consultation », « chef
-  d'équipe », « mon équipe », « n'a pas répondu », « n'a pas pu répondre »). Les noms ont été
-  choisis pour cela : un dossier ne les contient pas. Félix, qui ne note pas, relit ensuite les
-  vingt textes et masque ce qui trahit encore une configuration, sans rien réécrire (20 minutes). Le
-  lanceur mélange l'ordre des livrables. La clé reste à part jusqu'à la fin des notes.
+- **Neutralisation** : la consigne `team_lead` fait nommer le collègue d'où vient chaque point ; le
+  collègue seul ne nomme personne. Une marque à la place des noms trahirait donc l'équipe. Avant la
+  note, le lanceur **retire** les attributions, sans rien mettre à leur place :
+  - un nom de spécialiste (Ambre, Basalte, Cobalt, Diorite) entre parenthèses, après « selon » ou
+    « d'après », ou en sujet d'un verbe qui rapporte (« Basalte relève que ») ;
+  - toute phrase sur la consultation elle-même : celles qui contiennent « consulté »,
+    « consultation », « chef d'équipe », « mon équipe », « n'a pas répondu » ou « n'a pas pu
+    répondre ».
+
+  Les noms ont été choisis pour cela : un dossier ne les contient pas. Le lanceur mélange ensuite
+  l'ordre des livrables. Félix, qui ne note pas, reçoit les vingt textes déjà mélangés, sans la clé,
+  et retire ce qui trahit encore une configuration, sans rien réécrire (20 minutes). La clé reste à
+  part jusqu'à la fin des notes.
 - **Qui note** : deux Valuers choisis par Félix, qui n'ont écrit ni le pari ni le protocole. Félix
   et Yacine, auteurs du pari, ne notent pas.
 - **Barème** : de 1 à 5 sur quatre points : exactitude, complétude, utilité telle quelle, forme. La
