@@ -27,9 +27,17 @@ ou une commande qui joint le réseau (voir
 Le partage d'une information privée avec d'autres personnes (`proactive/private-share.ts`) a son propre
 contrôle, toujours actif, interrupteur compris. Sa carte est fermée (#174) : Autoriser une fois et
 Refuser seulement. Elle porte l'aperçu des validations, qui marque sa coupe, de sorte que Slack et Teams
-ne l'autorisent que s'ils la montrent en entier. La carte d'Escouade montre ce même aperçu : au-delà
-de 2 000 caractères, ou quand un secret y est masqué, la personne autorise un texte qu'elle n'a pas lu
-en entier. Une règle personnelle « Agir sans demander » (`behaviour: "allow"`) écrite pour ce
+ne l'autorisent que s'ils la montrent en entier. Un partage que cet aperçu ne montrerait pas en
+entier est refusé d'avance, sans carte (#217, `privateShareNotShownWhole`), comme
+`notShownWholeRefusal` (`always-ask.ts`) pour un document Docs visible d'autres dès sa création : un
+texte de plus de 2 000 caractères, ou dont l'aperçu masque ce qui ressemble à un secret
+(`password=…`, `Bearer …`). Le collègue IA reçoit un refus qui dit pourquoi et ce que la personne
+peut faire (une version courte et sans secret, ou partager elle-même). Le registre garde une ligne
+`approval.evaluated` (`behaviour: "deny"`, `source: "safety"`, `kind: "sharing"`) avec la raison, le
+collègue IA et le public, jamais le texte. Le refus vient après les voies qui ne montrent pas de
+carte (public qui a déjà tout lu, règle « Agir sans demander », carte d'une tâche) et avant un
+« Autoriser une fois » déjà donné. Contrepartie assumée : certains partages longs, ou qui
+contiennent un secret, ne passent plus par cette voie. Une règle personnelle « Agir sans demander » (`behaviour: "allow"`) écrite pour ce
 collègue IA et exactement ce public laisse passer le partage sans carte, si aucune règle plus stricte
 ne vise ce partage, par exemple une règle « toujours » enregistrée avant cette fermeture. Plus stricte
 se lit comme partout (`strictestRule`) : une règle d'équipe ou personnelle « Demander avant d'agir »,

@@ -257,13 +257,18 @@ même écrite pour tous les partages (`*`). Pour être de nouveau consulté, ret
 **Paramètres → Validations**, ou passez-la à **Demander avant d'agir**. Si votre administrateur a
 désactivé les règles personnelles, aucune n'est lue, et chaque partage vous est demandé.
 
-Ce que montre la carte : le texte jusqu'à 2 000 caractères, coupé au-delà. Une partie de ce qui
-ressemble à un mot de passe, une clé ou un jeton (`password=…`, `Bearer …`) est remplacée par
-« [private value] » ; le reste s'affiche tel quel. Ce qui est masqué ou coupé
-partira quand même, en clair et en entier, si vous autorisez : en cas de doute, refusez. Depuis Slack
-ou Teams, vous ne pouvez l'autoriser que si la carte y montre tout le texte, sans rien de coupé ni de
-masqué ; sinon, décidez dans Escouade, dont la carte montre le même aperçu, plus long. Le refuser reste
-possible depuis la messagerie.
+La carte montre toujours le texte en entier, tel qu'il partirait. Un partage que la carte ne pourrait
+pas montrer en entier est refusé d'avance, sans carte : un texte de plus de 2 000 caractères, ou qui
+contient ce qui ressemble à un mot de passe, une clé ou un jeton (`password=…`, `Bearer …`), que la
+carte masquerait. Rien n'est partagé. Le collègue IA vous dit pourquoi : vous pouvez lui demander une
+version plus courte et sans secret, ou partager le texte vous-même. Le refus reste inscrit au
+registre, avec sa raison, mais jamais le texte. Certains partages longs, ou qui contiennent un
+secret, ne sont donc plus possibles par cette voie ; une règle **Agir sans demander** (voir plus haut)
+les laisse encore passer, puisqu'elle ne vous montre rien.
+
+Depuis Slack ou Teams, vous ne pouvez autoriser un partage que si la carte y montre tout le texte :
+elle s'arrête à 300 caractères. Au-delà, décidez dans Escouade, dont la carte le montre en entier. Le
+refuser reste possible depuis la messagerie.
 
 Pour un mot de passe à saisir sur un site, le collègue IA ne le fait jamais à votre place : la carte
 vous propose **Je l'ai fait moi-même** ou **Ne pas le faire**.

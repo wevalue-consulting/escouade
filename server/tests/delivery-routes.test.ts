@@ -874,8 +874,9 @@ test("Escouade : shownWholeInChat, dix lignes de 300 caractères au plus, rien d
 /*
  * Escouade (#174) : la carte d'un partage privé, telle que le contrôle du partage l'ouvre, arrive
  * fermée dans Slack : sans « Toujours », et autorisable de là seulement si elle y montre tout ce qui
- * serait partagé. Un texte plus long que la carte, ou dont l'aperçu masque un secret, se décide dans
- * Escouade ; le refuser reste possible ici.
+ * serait partagé. Un texte plus long que la carte se décide dans Escouade ; le refuser reste possible
+ * ici. Depuis #217, un texte plus long que l'aperçu des validations, ou dont l'aperçu masque un
+ * secret, est refusé avant toute carte.
  */
 async function privateShareCard(content: string) {
   let opened: ApprovalAction | undefined;
@@ -951,23 +952,28 @@ test("Escouade : la carte d'un partage privé arrive fermée dans Slack, sans «
   ).toContain("Allowed once");
   expect(f.decisions).toEqual([["owner", APPROVAL, "allow_once"]]);
 });
-test("Escouade : un partage privé que la carte Slack coupe ou masque ne s'autorise que dans Escouade (#174)", async () => {
-  for (const content of [
-    // Plus long que la ligne de la carte (300 caractères), plus court que l'aperçu des validations.
+test("Escouade : un partage privé que la carte Slack coupe ne s'autorise que dans Escouade (#174)", async () => {
+  // Plus long que la ligne de la carte (300 caractères), plus court que l'aperçu des validations.
+  const f = await privateShareCard(
     "Les effectifs de la direction passent de 40 à 32 en 2027. ".repeat(6),
-    // Plus long que l'aperçu des validations, coupé dans la carte d'Escouade aussi.
+  );
+  const refused = await answer(f, { confirmed: true, by: "slack:T1:U1" });
+  expect(said(refused.events)).toContain("décidez dans Escouade");
+  await answer(f, { confirmed: true, always: true, by: "slack:T1:U1" });
+  expect(f.decisions).toEqual([]);
+  await answer(f, { confirmed: false, by: "slack:T1:U1" });
+  expect(f.decisions).toEqual([["owner", APPROVAL, "deny"]]);
+});
+test("Escouade : un partage privé que la carte d'Escouade couperait ou masquerait n'arrive pas dans Slack (#217)", async () => {
+  for (const content of [
+    // Plus long que l'aperçu des validations.
     "x".repeat(2500),
     // Court, mais l'aperçu masque ce qui ressemble à un secret.
     "Accès au tableau : token: 8f2b1c9d",
-  ]) {
-    const f = await privateShareCard(content);
-    const refused = await answer(f, { confirmed: true, by: "slack:T1:U1" });
-    expect(said(refused.events)).toContain("décidez dans Escouade");
-    await answer(f, { confirmed: true, always: true, by: "slack:T1:U1" });
-    expect(f.decisions).toEqual([]);
-    await answer(f, { confirmed: false, by: "slack:T1:U1" });
-    expect(f.decisions).toEqual([["owner", APPROVAL, "deny"]]);
-  }
+  ])
+    await expect(privateShareCard(content)).rejects.toThrow(
+      "The private share check opened no request.",
+    );
 });
 /*
  * FOUND IN THE 1.0 RC1 MAC PASS: a click waiting in Slack read "Research Bot: computer_click" over

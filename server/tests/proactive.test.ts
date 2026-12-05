@@ -603,17 +603,110 @@ describe("private information sharing check", () => {
     expect(opened).toHaveLength(0);
   });
 
-  test("the stored preview cuts long content between characters, not inside an emoji", async () => {
+  /*
+   * Escouade (#217) : un partage que la carte ne montrerait pas en entier, texte coupé ou secret
+   * masqué, est refusé avant elle. Aucune demande n'est ouverte ; le collègue IA apprend pourquoi et
+   * ce que la personne peut faire ; le registre garde la raison, jamais le texte. Un texte court et
+   * sans secret ouvre toujours la carte fermée.
+   */
+  function recorded() {
     const { store, opened } = approvals("pending");
-    // Escouade (#174) : the approvals preview, cut at 2,000 and marked. The cut lands between the
-    // two halves of the emoji that follows the letters.
-    await createPrivateShareCheck({ approvals: store })({
-      ...input,
+    const decisions: Record<string, unknown>[] = [];
+    return {
+      opened,
+      decisions,
+      store: {
+        ...store,
+        policy: {
+          teamSettings: async () => ({
+            enforceAutoReview: false,
+            customRulesEnabled: true,
+            hostCommandsCap: "ask" as const,
+            actionKinds: {},
+          }),
+          teamRules: async () => [],
+          recordDecision: async (decision: Record<string, unknown>) => {
+            decisions.push(decision);
+          },
+        } as never,
+      },
+    };
+  }
+  const notShown = [
+    {
+      name: "un texte plus long que la carte",
       content: `${"a".repeat(1998)}😀${"b".repeat(20)}`,
+      because: "longer than the 2000 characters",
+      reason: "dépasse les 2000 caractères",
+      hidden: "b".repeat(20),
+    },
+    {
+      name: "un texte court qui contient password=…",
+      content: "Accès au tableau de bord : password=hunter2",
+      because: "looks like a password, a key or a token",
+      reason: "ressemble à un mot de passe",
+      hidden: "hunter2",
+    },
+    {
+      name: "un texte court qui contient Bearer …",
+      content: "Pour l'API, l'en-tête est Bearer abc.def.ghi",
+      because: "looks like a password, a key or a token",
+      reason: "ressemble à un mot de passe",
+      hidden: "abc.def.ghi",
+    },
+  ];
+  for (const share of notShown)
+    test(`Escouade : ${share.name} est refusé avant la carte, et le registre n'en garde que la raison`, async () => {
+      const { store, opened, decisions } = recorded();
+      const verdict = await createPrivateShareCheck({ approvals: store })({
+        ...input,
+        content: share.content,
+      });
+      expect(verdict.status).toBe("denied");
+      expect(opened).toHaveLength(0);
+      if (verdict.status !== "denied") return;
+      expect(verdict.message).toStartWith("Refused before asking the person");
+      expect(verdict.message).toContain(share.because);
+      expect(verdict.message).toContain("#design");
+      expect(verdict.message).toContain("Nothing was sent");
+      expect(verdict.message).toContain("share the full text themselves");
+      expect(verdict.message).not.toContain(share.hidden);
+      expect(decisions).toHaveLength(1);
+      expect(decisions[0]).toMatchObject({
+        ownerUserId: "owner",
+        botId: "bot",
+        toolRef: "openbot/share_private_information",
+        effect: "share_private",
+        scope: "slack_channel:C1",
+        outcome: { behaviour: "deny", source: "safety", kind: "sharing" },
+        target: { kind: "slack_channel", id: "C1" },
+        call: { runId: "run", toolCallId: "call" },
+      });
+      expect(
+        (decisions[0] as { outcome: { reason: string } }).outcome.reason,
+      ).toContain(share.reason);
+      // Ni le texte, ni la partie que la carte aurait coupée ou masquée.
+      const written = JSON.stringify(decisions);
+      expect(written).not.toContain(share.content);
+      expect(written).not.toContain(share.hidden);
     });
-    const preview = (opened[0] as { args: { preview: string } }).args.preview;
-    expect(preview).toBe(`${"a".repeat(1998)}…`);
-    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(preview)).toBe(false);
+
+  test("Escouade : un texte court et sans secret ouvre toujours la carte fermée, sans rien consigner comme refus", async () => {
+    const { store, opened, decisions } = recorded();
+    // Juste à la longueur que la carte montre, avec un mot qui n'est pas un secret.
+    const content = `${"a".repeat(1992)} - token`;
+    expect(content).toHaveLength(2000);
+    const verdict = await createPrivateShareCheck({ approvals: store })({
+      ...input,
+      content,
+    });
+    expect(verdict.status).toBe("pending");
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toMatchObject({
+      policy: { closed: true },
+      args: { preview: content },
+    });
+    expect(decisions).toHaveLength(0);
   });
 
   /*
@@ -672,16 +765,15 @@ describe("private information sharing check", () => {
     expect(on.opened).toHaveLength(0);
   });
 
-  test("Escouade : l'aperçu enregistré masque ce qui ressemble à un secret, même dans un texte court", async () => {
+  test("Escouade : un secret, même dans un texte court, n'ouvre aucune demande ni n'arrive à l'aperçu enregistré", async () => {
+    // Depuis #217, le texte est refusé avant la carte : ni demande, ni aperçu, ni secret enregistré.
     const { store, opened } = approvals("pending");
-    await createPrivateShareCheck({ approvals: store })({
+    const verdict = await createPrivateShareCheck({ approvals: store })({
       ...input,
       content: "Accès au tableau : password=hunter2 et Bearer abc.def",
     });
-    const preview = (opened[0] as { args: { preview: string } }).args.preview;
-    expect(preview).not.toContain("hunter2");
-    expect(preview).not.toContain("abc.def");
-    expect(preview).toContain("password=[private value]");
+    expect(verdict.status).toBe("denied");
+    expect(opened).toHaveLength(0);
   });
 
   /*

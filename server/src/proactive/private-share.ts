@@ -29,6 +29,16 @@
  * Preuves : `delivery-routes.test.ts` (Slack) et
  * `partage-prive-ferme.integration.test.ts` (la base), mutants dans `scripts/mutants-vigilance.ts`.
  *
+ * Escouade (#217) : UN PARTAGE QUE LA CARTE NE MONTRERAIT PAS EN ENTIER EST REFUSÉ AVANT ELLE. Un
+ * texte plus long que l'aperçu des validations, ou dont l'aperçu masque ce qui ressemble à un secret,
+ * partirait en entier et en clair si la personne autorisait ce qu'elle n'a pas pu lire. Le contrôle le
+ * refuse donc sans ouvrir de carte ({@link privateShareNotShownWhole}), comme `notShownWholeRefusal`
+ * (approvals/always-ask.ts) pour un document visible d'autres dès sa création. Le collègue IA apprend
+ * pourquoi et ce que la personne peut faire ; le registre garde la raison (`approval.evaluated`, par
+ * `recordDecision`), jamais le contenu. Ce refus ne remplace que la carte : un partage que rien ne
+ * soumet à la personne (une règle « Agir sans demander », un public qui a déjà tout lu, la carte d'une
+ * tâche) ne le rencontre pas.
+ *
  * OUTCOMES. `allowed`; `denied` (the person said no); or `pending`, where the caller must not send
  * and either throws the returned suspension (headless turns wait and resume on the decision) or
  * answers the model with the message.
@@ -37,6 +47,7 @@ import { createHash } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { strictestRule } from "../approvals/policy";
 import {
+  APPROVAL_PREVIEW_CHARS,
   type ApprovalContinuation,
   type ApprovalPolicyOutcome,
   type ApprovalStore,
@@ -63,6 +74,36 @@ export const PRIVATE_SHARE_POLICY = {
   reason:
     "Partager une information privée avec d'autres personnes vous est soumis à chaque fois que vos règles ne l'autorisent pas, avec ce qui serait partagé et à qui.",
 } as const satisfies ApprovalPolicyOutcome;
+
+/**
+ * Escouade (#217) : pourquoi la carte d'un partage privé ne montrerait pas ce texte en entier, ou
+ * `null` quand elle le montrerait tel quel. `cut` : plus long que l'aperçu des validations
+ * (`APPROVAL_PREVIEW_CHARS`). `masked` : l'aperçu remplace une partie du texte, ce qui ressemble à un
+ * mot de passe, une clé ou un jeton (`password=…`, `Bearer …`).
+ */
+export function privateShareNotShownWhole(
+  content: string,
+): "cut" | "masked" | null {
+  if (content.length > APPROVAL_PREVIEW_CHARS) return "cut";
+  if (approvalPreview(content) !== content) return "masked";
+  return null;
+}
+
+/** Escouade (#217) : la raison gardée au registre pour chaque refus avant la carte, sans le contenu. */
+export const PRIVATE_SHARE_NOT_SHOWN_REASONS = {
+  cut: `Partage d'une information privée refusé avant la carte : le texte dépasse les ${APPROVAL_PREVIEW_CHARS} caractères que la carte montre, et la personne l'aurait autorisé sans le lire en entier.`,
+  masked:
+    "Partage d'une information privée refusé avant la carte : le texte contient ce qui ressemble à un mot de passe, une clé ou un jeton, que la carte masque, et qui serait parti en clair.",
+} as const;
+
+/** Escouade (#217) : ce que le collègue IA apprend du refus, et ce que la personne peut faire. */
+function notShownWholeMessage(why: "cut" | "masked", audience: string) {
+  const because =
+    why === "cut"
+      ? `it is longer than the ${APPROVAL_PREVIEW_CHARS} characters the approval card shows`
+      : "it contains something that looks like a password, a key or a token (such as password=… or Bearer …), which the approval card hides";
+  return `Refused before asking the person: sharing private information with ${audience} needs the person to read all of it on the approval card, and ${because}. Nothing was sent and no card was shown. To share it this way, write a version of ${APPROVAL_PREVIEW_CHARS} characters or fewer that leaves out any password, key or token, and send that instead. Tell the person why, and that they can share the full text themselves if they want to.`;
+}
 
 export type ShareAudience = {
   /** Where it is going. Named in the approval the person sees. */
@@ -233,6 +274,43 @@ export function createPrivateShareCheck(deps: {
         status: "allowed",
         reason: "The task asks before this send, with what it sends.",
       };
+    /*
+     * Escouade (#217) : la carte ne montrerait pas ce texte en entier. Refusé ici, avant elle et avant
+     * de chercher un « Autoriser une fois » déjà donné : la personne n'autorise jamais ce qu'elle n'a
+     * pas pu lire. Au registre, la raison et le public, jamais le texte.
+     */
+    const notShown = privateShareNotShownWhole(input.content);
+    if (notShown) {
+      await deps.approvals.policy?.recordDecision({
+        ownerUserId: input.ownerUserId,
+        botId: input.botId,
+        toolRef: PRIVATE_SHARE_TOOL_REF,
+        effect: PRIVATE_SHARE_EFFECT,
+        scope,
+        outcome: {
+          behaviour: "deny",
+          source: "safety",
+          kind: "sharing",
+          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS[notShown],
+        },
+        target: { kind: input.audience.kind, id: input.audience.id },
+        ...(continuation.initiator
+          ? { initiator: continuation.initiator }
+          : {}),
+        ...(continuation.runId && continuation.toolCallId
+          ? {
+              call: {
+                runId: continuation.runId,
+                toolCallId: continuation.toolCallId,
+              },
+            }
+          : {}),
+      });
+      return {
+        status: "denied",
+        message: notShownWholeMessage(notShown, input.audience.label ?? scope),
+      };
+    }
     const contentDigest = createHash("sha256")
       .update(input.content)
       .digest("hex");
@@ -248,7 +326,8 @@ export function createPrivateShareCheck(deps: {
         contentDigest,
         // Escouade (#174) : l'aperçu des validations, qui coupe à 2 000 caractères en le marquant et
         // masque ce qui ressemble à un secret. La carte fermée ne s'autorise depuis une messagerie
-        // que s'il tient tel quel sur sa carte (`shownWholeInChat`).
+        // que s'il tient tel quel sur sa carte (`shownWholeInChat`). Depuis #217, un texte coupé ou
+        // masqué n'arrive plus ici ; l'aperçu reste celui des validations, par prudence.
         preview: approvalPreview(input.content),
       },
       target: { kind: input.audience.kind, id: input.audience.id },
