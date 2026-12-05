@@ -104,7 +104,7 @@ une recherche. Quand `SEARXNG_URL` est posée, cette recherche s'ouvre sur la pa
 SearXNG du déploiement. Ce navigateur, celui de la personne, tourne sur un poste du déploiement et
 ne sort que vers l'internet public et les adresses d'Escouade ; le nom de SearXNG (et les noms en
 dessous, sur son port seulement ; rien d'autre sur son réseau) s'y ajoute. C'est cette politique
-réseau, et elle seule, qui lui ouvre SearXNG : la route de ce navigateur n'applique pas le contrôle de navigation des collègues IA,
+réseau, et elle seule, qui lui ouvre SearXNG (sauf derrière un proxy amont qui le refuse, plus bas) : la route de ce navigateur n'applique pas le contrôle de navigation des collègues IA,
 et un durcissement de ce contrôle ne la ferme pas. Le poste doit être sur le même réseau que
 SearXNG : c'est le cas dans l'image tout-en-un, où il tourne dans le conteneur du serveur.
 
@@ -136,7 +136,7 @@ contrôles le lui refusent, sur tout port et quelle que soit sa politique résea
 
 Le nom de `SEARXNG_URL` doit donc être propre à SearXNG, et son adresse aussi : tout cet hôte et toute
 cette adresse, sur tout port, sont refusés aux collègues IA. Le navigateur de la personne n'a pas ce
-refus : sa barre d'adresse ouvre SearXNG.
+refus : sa barre d'adresse ouvre SearXNG, sauf derrière un proxy amont qui le refuse (plus bas).
 
 Sa navigation refuse aussi un nom du réseau interne écrit tel quel (un seul mot comme `searxng`, même écrit
 `searxng.`, ou un nom en `.local`, `.svc`, `.internal`, `.lan`, `.home.arpa` ou `.localdomain`), sauf si
@@ -168,12 +168,13 @@ sous `EGRESS_PROXY_DEFAULT` comme sous `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>` : une
 qui n'a pas d'identité, et un collègue IA sans variable propre sortent par `EGRESS_PROXY_DEFAULT`.
 
 Ce refus a un prix, que l'exploitant pèse : le navigateur d'une personne sort aussi par
-`EGRESS_PROXY_DEFAULT`. Derrière un tel proxy, sa barre d'adresse n'ouvre plus SearXNG ; si Escouade
-est à une adresse privée, le Recorder ne la joint plus, ni dans ce navigateur ni dans celui d'un
-collègue IA ; et un service interne qu'une liste d'autorisation ouvre n'est plus joint. Laisser
-ouvertes au proxy les adresses d'Escouade, sur leur port, ou ces services, c'est les laisser
-joignables par ce proxy à un collègue IA, hors enregistrement compris, par un nom qui répond une
-adresse publique au poste et la leur au proxy.
+`EGRESS_PROXY_DEFAULT`. Derrière un tel proxy, sa barre d'adresse n'ouvre plus SearXNG (la personne
+voit une page d'erreur, et non Qwant) ; si Escouade est à une adresse privée, le Recorder ne la joint
+plus, ni dans ce navigateur ni dans celui d'un collègue IA ; et un service interne qu'une liste
+d'autorisation ouvre à un collègue IA n'est plus joint. L'exploitant peut laisser ouvertes au proxy
+les adresses d'Escouade, sur leur port, ou ces services : c'est les laisser joignables par ce proxy à
+un collègue IA, hors enregistrement compris, par un nom qui répond une adresse publique au poste et
+la leur au proxy.
 
 **Ce que le filtre ne voit pas : une connexion directe du terminal.** `curl --noproxy '*'`, une socket
 brute, ou une commande vers la boucle locale du poste, que `NO_PROXY` laisse hors du proxy, ne passent

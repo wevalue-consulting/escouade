@@ -930,9 +930,9 @@ soit le nom qui s'y résout (`searxng.<espace>`, `*.nip.io`), redirections et re
 comprises (#112). Reste le terminal, dont une connexion directe ne passe pas par ce filtre : avant de
 poser `SEARXNG_URL`, coupez-le aux collègues IA (règle d'action `deny: intent == "run_command"`) ou
 sortez leur ordinateur du réseau de SearXNG. Dans l'image tout-en-un, seule la première voie existe.
-Derrière un proxy amont (`EGRESS_PROXY_*`), refusez aussi l'adresse de SearXNG aux postes dans sa
-configuration, `EGRESS_PROXY_DEFAULT` compris : le terminal et un collègue IA sans variable propre y
-sortent. La barre d'adresse d'une personne n'ouvre alors plus SearXNG par ce proxy, et le Recorder ne
+Derrière un proxy amont (`EGRESS_PROXY_*`), refusez aussi aux postes, dans sa configuration,
+l'adresse de SearXNG et les adresses privées, `EGRESS_PROXY_DEFAULT` compris : le terminal et un
+collègue IA sans variable propre y sortent. La barre d'adresse d'une personne n'ouvre alors plus SearXNG par ce proxy, et le Recorder ne
 joint plus une Escouade à une adresse privée. Détail, prix de ce refus, ce qui part et les réglages
 attendus de l'instance (dont le journal d'accès coupé) :
 [Recherche sur le web public](../web-research.md).
@@ -977,12 +977,16 @@ se lit « … is not on this deployment's network allowlist. ». Les règles gar
 tout accès au réseau » ne comptent toujours pas. Il n'existe pas de réglage « internet public plus ces
 adresses » : pour qu'un collègue IA lise aussi un service interne, passez sa politique en liste
 d'autorisation, avec ce service (règle de domaine avec son port, ou plage) et ce qu'il doit lire au
-dehors (ses sites, ou les plages de l'internet public). Seul `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS`, en développement local, garde tout
-ouvert ; pendant un enregistrement dans le navigateur d'un collègue IA, les adresses d'Escouade
-restent ouvertes, sur leur port. Le libellé de l'écran, « Autoriser tout accès au réseau », n'a pas
-changé. Derrière un proxy amont (`EGRESS_PROXY_*`), l'ordinateur doit savoir résoudre les noms : un
-nom qu'il ne résout pas est refusé, et c'est au proxy amont de refuser lui-même aux postes les
-adresses privées, `EGRESS_PROXY_DEFAULT` compris, car il se connecte après sa propre résolution.
+dehors (ses sites, ou les plages de l'internet public). Seul `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS`, en
+développement local, garde tout ouvert ; pendant un enregistrement dans le navigateur d'un collègue
+IA, les adresses d'Escouade restent ouvertes au filtre, sur leur port. Le libellé de l'écran,
+« Autoriser tout accès au réseau », n'a pas changé. Derrière un proxy amont (`EGRESS_PROXY_*`),
+l'ordinateur doit savoir résoudre les noms : un nom qu'il ne résout pas est refusé, et c'est au proxy
+amont de refuser lui-même aux postes les adresses privées, `EGRESS_PROXY_DEFAULT` compris, car il se
+connecte après sa propre résolution. Ce refus coupe aussi, derrière ce proxy, le service interne que
+vous ouvrez par une liste d'autorisation et, pendant un enregistrement, une Escouade à une adresse
+privée ; les laisser ouverts au proxy les laisse joignables à un collègue IA. Le prix et le choix :
+[Recherche sur le web public](../web-research.md).
 
 Le filtre ne voit pas une connexion directe du terminal (`curl --noproxy '*'`, une socket brute, la
 boucle locale de l'ordinateur) : pour celle-ci, isolez l'ordinateur du réseau interne ou retirez le
