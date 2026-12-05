@@ -664,15 +664,18 @@ Toutes dans le dépôt `escouade`, lot hors lot, étape v1 sauf l'issue 4c (ques
 - **Issue 4a. L'origine des pages dans l'enveloppe du contenu extérieur** (§3, condition 8).
   - Zone sensible : oui, `server/src/approvals/` (règles d'approbation).
   - Prérequis : aucun.
+  - [#229](https://github.com/wevalue-consulting/escouade/issues/229).
 - **Issue 4b. L'accord sans navigateur** : table, migration, capacité, remplissage, suspension, plafond,
   durée, avis, registre, la case du formulaire (§3 à §5).
   - Zone sensible : oui, migration `server/drizzle/`. Une revue de sécurité est demandée en plus, car
     l'issue touche aux identifiants des personnes.
-  - Prérequis : #223 et 4a. La question 14 est tranchée avant de coder.
+  - Prérequis : #223 et #229. La question 14 est tranchée avant de coder.
   - [#225](https://github.com/wevalue-consulting/escouade/issues/225).
 - **Issue 4c. L'accord dans la conversation ouverte** : le navigateur joint la conversation à la demande ;
   sans elle, ou si elle ne correspond pas à l'appel, le formulaire s'ouvre.
   - Zone sensible : oui, `server/src/approvals/` si la règle change.
-  - Prérequis : 4b. Étape : plus tard.
+  - Prérequis : #225. Étape : plus tard.
+  - [#230](https://github.com/wevalue-consulting/escouade/issues/230).
 - **Issue 4d. Voir et retirer ses accords** : l'écran « Mots de passe » et `agents.md` (§6, §7).
-  - Zone sensible : non. Prérequis : 4b.
+  - Zone sensible : non. Prérequis : #225.
+  - [#231](https://github.com/wevalue-consulting/escouade/issues/231).
