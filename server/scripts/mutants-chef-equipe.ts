@@ -34,6 +34,7 @@ const NEEDS_DATABASE = new Set([SYNC]);
 const TEAM_LEAD = "server/src/agents/team-lead.ts";
 const ROUTES = "server/src/agents/routes.ts";
 const PANEL = "app/src/components/agents/handoff-panel.tsx";
+const PACKAGE_SYNC = "server/src/tenant-package.ts";
 
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
@@ -65,11 +66,11 @@ const MUTANTS: Mutant[] = [
     suites: [RULES],
   },
   {
-    name: "un marqueur que le paquet déclare au crédit d'un administrateur ne vient plus du paquet",
+    name: "un marqueur au crédit d'un administrateur, que le paquet déclare aussi, se dit venu du paquet",
     group: "marqueur",
     file: TEAM_LEAD,
-    from: '    fromPackage: typeof stored.teamLeadFromPackage === "boolean",',
-    to: "    fromPackage: stored.teamLeadFromPackage === true,",
+    from: "    fromPackage: stored.teamLeadFromPackage === true,",
+    to: '    fromPackage: typeof stored.teamLeadFromPackage === "boolean",',
     suites: [RULES, SYNC],
   },
   {
@@ -86,6 +87,26 @@ const MUTANTS: Mutant[] = [
     file: TEAM_LEAD,
     from: "      .where(and(eq(agents.id, agentId), isNull(agentProfiles.deletedAt)))",
     to: "      .where(eq(agents.id, agentId))",
+    suites: [SYNC],
+  },
+  {
+    name: "un collègue sorti du paquet garde « Vient du paquet » quand le crédit était à un administrateur",
+    group: "marqueur",
+    file: PACKAGE_SYNC,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    from: "            sql`${storedAgentConfiguration} -> 'teamLeadFromPackage' = 'false'::jsonb`,",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    to: "            sql`${storedAgentConfiguration} -> 'teamLeadFromPackage' = 'true'::jsonb`,",
+    suites: [SYNC],
+  },
+  {
+    name: "un collègue sorti du paquet perd le marqueur qu'un administrateur lui avait posé",
+    group: "marqueur",
+    file: PACKAGE_SYNC,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    from: "          configuration: sql`${storedAgentConfiguration} - 'teamLeadFromPackage'`,",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    to: "          configuration: sql`${storedAgentConfiguration} - 'teamLead' - 'teamLeadFromPackage'`,",
     suites: [SYNC],
   },
   // Ce que l'écran peut écrire.
@@ -177,6 +198,30 @@ const MUTANTS: Mutant[] = [
     to: "          fromPackage: [],",
     suites: [RULES],
   },
+  {
+    name: "`createApp` ne donne pas le marqueur à la page d'un collègue",
+    group: "écriture",
+    file: "server/src/app.ts",
+    from: "                teamLeadOf: (agentId) => pluginStore.teamLeadOf(agentId),\n",
+    to: "                teamLeadOf: async () => undefined,\n",
+    suites: [SYNC],
+  },
+  {
+    name: "`createApp` ne branche pas l'écriture du marqueur",
+    group: "écriture",
+    file: "server/src/app.ts",
+    from: "                setTeamLead: (agentId, on) =>\n                  pluginStore.setTeamLead(agentId, on),\n",
+    to: "                setTeamLead: async () => undefined,\n",
+    suites: [SYNC],
+  },
+  {
+    name: "`createApp` ne dit pas quels droits viennent du paquet",
+    group: "écriture",
+    file: "server/src/app.ts",
+    from: "                packageBotGrants: (agentId) =>\n                  pluginStore.packageBotGrants(agentId),\n",
+    to: "                packageBotGrants: async () => [],\n",
+    suites: [SYNC],
+  },
   // La trace au registre.
   {
     name: "un marquage n'est pas inscrit au registre",
@@ -236,6 +281,14 @@ const MUTANTS: Mutant[] = [
     suites: [SCREEN],
   },
   {
+    name: "un marqueur au crédit d'un administrateur, que le paquet déclare aussi, perd son interrupteur",
+    group: "écran",
+    file: PANEL,
+    from: "            {teamLead.fromPackage ? (",
+    to: "            {teamLead.fromPackage || teamLead.alsoByAdmin ? (",
+    suites: [SCREEN],
+  },
+  {
     name: "un droit du paquet a un interrupteur",
     group: "écran",
     file: PANEL,
@@ -287,8 +340,8 @@ const MUTANTS: Mutant[] = [
     name: "un marqueur au crédit d'un administrateur ne le dit pas",
     group: "écran",
     file: PANEL,
-    from: "      ? teamLead.alsoByAdmin",
-    to: "      ? false",
+    from: "      : teamLead.alsoByAdmin\n",
+    to: "      : false\n",
     suites: [SCREEN],
   },
   {
@@ -297,6 +350,22 @@ const MUTANTS: Mutant[] = [
     file: PANEL,
     from: "  const teamLead = handoff.data.teamLead ?? NOT_TEAM_LEAD;",
     to: "  const teamLead = handoff.data.teamLead as TeamLead;",
+    suites: [SCREEN],
+  },
+  {
+    name: "un collègue sur le Bot géré, « Intégré » sur sa page, est dit distant",
+    group: "écran",
+    file: PANEL,
+    from: "    ? managedBot\n      ? t(",
+    to: "    ? false\n      ? t(",
+    suites: [SCREEN],
+  },
+  {
+    name: "après un refus, la section garde l'interrupteur d'un état périmé",
+    group: "écran",
+    file: "app/src/lib/agents/mutations.ts",
+    from: "    onSettled: () => invalidateAgents(queryClient),",
+    to: "    onSuccess: () => invalidateAgents(queryClient),",
     suites: [SCREEN],
   },
   {

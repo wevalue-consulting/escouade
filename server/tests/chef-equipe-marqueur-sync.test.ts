@@ -5,11 +5,16 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
-import type { AgentProfileStore } from "../src/agents/profile-store";
+import {
+  type AgentProfileStore,
+  createAgentProfileStore,
+} from "../src/agents/profile-store";
 import { createAgentRoutes } from "../src/agents/routes";
 import { TeamLeadRefusedError, teamLeadMethods } from "../src/agents/team-lead";
+import { createApp } from "../src/app";
 import { createAuditStore } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
+import { loadConfig } from "../src/config";
 import { createDatabase } from "../src/db/client";
 import {
   agentProfiles,
@@ -18,11 +23,13 @@ import {
   deploymentPackages,
   pluginGrants,
 } from "../src/db/schema";
+import { createPluginStore } from "../src/plugins/store";
 import {
   type LoadedTenantPackage,
   synchronizeTenantPackage,
 } from "../src/tenant-package";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { testEnvironment } from "./support/environment";
 
 /*
  * Escouade (#81) : le marqueur posé ou retiré à l'écran, par la vraie écriture (`setTeamLead`), puis
@@ -204,7 +211,7 @@ describe("le marqueur posé à l'écran et le redémarrage", () => {
     expect((await team.teamLeadOf(ids.chef))?.on).toBe(true);
   });
 
-  test("marqué à l'écran, puis déclaré par le paquet : vient du paquet, crédit à l'administrateur, et ne se retire pas", async () => {
+  test("marqué à l'écran, puis déclaré par le paquet : le crédit et l'interrupteur restent à l'administrateur ; retiré, le paquet le redonne à son nom", async () => {
     const { ids, loaded } = packaged();
     await synchronizeTenantPackage(database, loaded);
     await team.setTeamLead(ids.a, true);
@@ -212,19 +219,61 @@ describe("le marqueur posé à l'écran et le redémarrage", () => {
       row.id === ids.a ? { ...row, teamLead: true } : row,
     );
     await restart(declared);
+    // Comme un droit `bot` accordé avant le paquet : un marqueur d'administrateur (décision du
+    // pilotage, PR 146). L'écran dit que le paquet le déclare aussi.
     expect(await team.teamLeadOf(ids.a)).toEqual({
       on: true,
-      fromPackage: true,
+      fromPackage: false,
       alsoByAdmin: true,
       markable: true,
     });
-    // Retiré ici, `declaredTeamLead` le réécrirait au démarrage suivant, au crédit du paquet.
+    expect(await team.setTeamLead(ids.a, false)).toEqual({
+      changed: true,
+      teamLead: {
+        on: false,
+        fromPackage: false,
+        alsoByAdmin: false,
+        markable: true,
+      },
+    });
+    expect(await configurationOf(ids.a)).toEqual({
+      systemPrompt: "Aide.",
+      teamLeadFromPackage: false,
+    });
+
+    // Le paquet le déclare toujours : au démarrage suivant, il le redonne, à son nom cette fois.
+    await restart(declared);
+    expect(await configurationOf(ids.a)).toEqual({
+      systemPrompt: "Aide.",
+      teamLead: true,
+      teamLeadFromPackage: true,
+    });
+    expect(await team.teamLeadOf(ids.a)).toEqual({
+      on: true,
+      fromPackage: true,
+      alsoByAdmin: false,
+      markable: true,
+    });
     expect(await refusalOf(team.setTeamLead(ids.a, false))).toBe(
       "from_package",
     );
+  });
 
-    // Le paquet cesse de le déclarer : le marqueur de l'administrateur reste, et se retire alors.
+  test("marqué à l'écran, déclaré, puis plus déclaré : le marqueur de l'administrateur reste, sans la mention du paquet", async () => {
+    const { ids, loaded } = packaged();
+    await synchronizeTenantPackage(database, loaded);
+    await team.setTeamLead(ids.a, true);
+    await restart(
+      withAgents(loaded, (row) =>
+        row.id === ids.a ? { ...row, teamLead: true } : row,
+      ),
+    );
+
     await restart(loaded);
+    expect(await configurationOf(ids.a)).toEqual({
+      systemPrompt: "Aide.",
+      teamLead: true,
+    });
     expect(await team.teamLeadOf(ids.a)).toEqual({
       on: true,
       fromPackage: false,
@@ -232,6 +281,54 @@ describe("le marqueur posé à l'écran et le redémarrage", () => {
       markable: true,
     });
     expect((await team.setTeamLead(ids.a, false))?.changed).toBe(true);
+  });
+
+  test("marqué à l'écran, déclaré, puis sorti du paquet : le marqueur reste, sans la mention du paquet, et se retire à l'écran", async () => {
+    const { ids, loaded } = packaged();
+    await synchronizeTenantPackage(database, loaded);
+    await team.setTeamLead(ids.a, true);
+    await restart(
+      withAgents(loaded, (row) =>
+        row.id === ids.a ? { ...row, teamLead: true } : row,
+      ),
+    );
+    expect(await configurationOf(ids.a)).toEqual({
+      systemPrompt: "Aide.",
+      teamLead: true,
+      teamLeadFromPackage: false,
+    });
+
+    // Le paquet ne décrit plus ce collègue (retiré, ou renommé) : sa ligne reste, et le crédit de
+    // l'administrateur avec elle. La mention du paquet part : plus rien ne redonne ce marqueur.
+    await restart({
+      ...loaded,
+      agents: loaded.agents.filter(({ id }) => id !== ids.a),
+    });
+    expect(await configurationOf(ids.a)).toEqual({
+      systemPrompt: "Aide.",
+      teamLead: true,
+    });
+    expect(await team.teamLeadOf(ids.a)).toEqual({
+      on: true,
+      fromPackage: false,
+      alsoByAdmin: false,
+      markable: true,
+    });
+    expect(await team.setTeamLead(ids.a, false)).toEqual({
+      changed: true,
+      teamLead: {
+        on: false,
+        fromPackage: false,
+        alsoByAdmin: false,
+        markable: true,
+      },
+    });
+    // Le chef que le paquet déclare toujours garde sa mention.
+    expect(await configurationOf(ids.chef)).toEqual({
+      systemPrompt: "Aide.",
+      teamLead: true,
+      teamLeadFromPackage: true,
+    });
   });
 
   test("un collègue distant ne peut pas être marqué, et un marqueur laissé sur sa ligne ne compte pas", async () => {
@@ -396,5 +493,106 @@ describe("la route, de bout en bout", () => {
         actorUserId: "admin-81",
       },
     ]);
+  });
+});
+
+describe("le câblage de `createApp`", () => {
+  /*
+   * Les vrais magasins, branchés comme en service : le magasin des collègues en 10e position, celui
+   * des plugins en 15e (voir `plugin-routes.integration.test.ts`). Les tests ci-dessus passent
+   * `team` à la main ; seul celui-ci prouve que `app.ts` le donne à la page d'un collègue.
+   */
+  function served() {
+    const config = loadConfig(testEnvironment());
+    return createApp(
+      config,
+      {
+        handler: () => new Response(null, { status: 204 }),
+        api: {
+          getSession: async () => ({
+            user: {
+              id: "admin-81-app",
+              email: "admin-app@escouade.test",
+              name: "Administratrice",
+              image: null,
+            },
+          }),
+        },
+      } as never,
+      { rolesForUser: async () => ["admin"] },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      createAgentProfileStore(database, config.managedAgent?.endpoint),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      createPluginStore({
+        brokerProvider: "composio",
+        database,
+        auditStore: createAuditStore(database),
+        // Jamais appelés : ni la page d'un collègue ni le marqueur ne touchent à un secret.
+        credentials: {
+          readSecret: async () => {
+            throw new Error("ce test ne lit pas de secret");
+          },
+          create: async () => {
+            throw new Error("ce test n'écrit pas de secret");
+          },
+          revoke: async () => {
+            throw new Error("ce test ne révoque pas de secret");
+          },
+        } as never,
+        encryptionKey: "x".repeat(44),
+        policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+      }),
+    );
+  }
+
+  test("la page d'un collègue lit le marqueur et les droits du paquet, et l'écran écrit le marqueur", async () => {
+    const { ids, loaded } = packaged();
+    await synchronizeTenantPackage(database, loaded);
+    const app = served();
+
+    const page = await app.request(
+      `http://escouade.test/api/agents/${ids.chef}/handoff`,
+    );
+    expect(page.status).toBe(200);
+    const { handoff } = (await page.json()) as {
+      handoff: { teamLead: unknown; fromPackage: unknown };
+    };
+    expect(handoff.teamLead).toEqual({
+      on: true,
+      fromPackage: true,
+      alsoByAdmin: false,
+      markable: true,
+    });
+    expect(handoff.fromPackage).toEqual([ids.a]);
+
+    const marked = await app.request(
+      `http://escouade.test/api/agents/${ids.a}/team-lead`,
+      {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ teamLead: true }),
+      },
+    );
+    expect(marked.status).toBe(200);
+    expect(await marked.json()).toEqual({
+      teamLead: {
+        on: true,
+        fromPackage: false,
+        alsoByAdmin: false,
+        markable: true,
+      },
+    });
+    expect(await configurationOf(ids.a)).toEqual({
+      systemPrompt: "Aide.",
+      teamLead: true,
+    });
   });
 });

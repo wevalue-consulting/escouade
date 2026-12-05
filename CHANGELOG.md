@@ -118,10 +118,13 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
 - **Chef d'équipe à l'écran** (#81) : sur la page d'un collègue IA intégré, un administrateur le
   marque chef d'équipe, ou retire le marqueur ; la section des droits `bot` s'intitule alors « Son
   équipe » et dit qu'un droit permet le relais à tout collègue IA, la consultation au seul chef
-  d'équipe. Ce que le paquet déclare (`team_lead`, `can_ask`) s'affiche « Vient du paquet », sans
-  interrupteur. Un collègue IA distant n'a pas d'interrupteur. Chaque marquage et chaque retrait est
-  inscrit au registre (`bot.team_lead_marked`, `bot.team_lead_unmarked`). Le marqueur ne change
-  encore rien à ce que fait le collègue : la consultation arrive avec #82.
+  d'équipe. Ce que le paquet pose à son nom (`team_lead`, `can_ask`) s'affiche « Vient du paquet »,
+  sans interrupteur. Un marqueur ou un droit qu'un administrateur avait posé avant que le paquet le
+  déclare reste à son crédit et garde son interrupteur ; un collègue sorti du paquet garde le
+  marqueur qu'un administrateur lui avait posé. Un collègue IA distant n'a pas d'interrupteur.
+  Chaque marquage et chaque retrait est inscrit au registre (`bot.team_lead_marked`,
+  `bot.team_lead_unmarked`). Le marqueur ne change encore rien à ce que fait le collègue : la
+  consultation arrive avec #82.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

@@ -51,11 +51,22 @@ import { queryClient } from "@/query-client";
  *
  * Escouade (#81, spec 01 §1) : la même section porte le marqueur de chef d'équipe, en tête, et
  * s'intitule « Son équipe » quand le collègue l'est : l'équipe d'un chef d'équipe est la liste de ses
- * droits `bot`, il n'y a pas d'autre mécanisme. Ce que le paquet déclare (marqueur, droit) n'a pas
- * d'interrupteur mais la mention « Vient du paquet » : le paquet l'emporte sur ce qu'il déclare,
- * l'écran ajoute (`server/src/agents/team-lead.ts`).
+ * droits `bot`, il n'y a pas d'autre mécanisme. Ce qui est au nom du paquet (marqueur, droit) n'a
+ * pas d'interrupteur mais la mention « Vient du paquet » : le paquet l'emporte sur ce qu'il déclare,
+ * l'écran ajoute (`server/src/agents/team-lead.ts`). Ce qu'un administrateur avait posé avant que le
+ * paquet le déclare reste à son crédit, et garde son interrupteur, marqueur comme droit.
  */
-export function HandoffPanel({ agentId }: { agentId: string }) {
+export function HandoffPanel({
+  agentId,
+  managedBot,
+}: {
+  agentId: string;
+  /**
+   * Le collègue tourne sur le Bot géré du déploiement (`AgentProfile.builtIn` d'un collègue relié à
+   * une adresse) : sa page le dit « Intégré », et la ligne du marqueur ne peut pas le dire distant.
+   */
+  managedBot: boolean;
+}) {
   const handoff = useQuery(agentHandoffQueryOptions(agentId));
   const agents = useQuery(agentListQueryOptions());
   /*
@@ -125,6 +136,7 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
       <TeamLeadRow
         canGrant={canGrant}
         descriptionId={leadDescriptionId}
+        managedBot={managedBot}
         onChange={(next) => {
           setLead.reset();
           setGrant.reset();
@@ -278,12 +290,15 @@ function FromPackage() {
  *
  * - Collègue intégré : un interrupteur, nommé par le titre visible de la ligne et décrit par sa
  *   phrase (`aria-labelledby`, `aria-describedby`), réservé à un administrateur comme les droits.
- * - Marqueur que le paquet déclare : « Vient du paquet », sans interrupteur.
+ * - Marqueur au nom du paquet : « Vient du paquet », sans interrupteur. Au crédit d'un
+ *   administrateur, il garde son interrupteur, et la phrase dit que le paquet le déclare aussi.
  * - Collègue distant : pas d'interrupteur ; un administrateur lit pourquoi, les autres ne voient rien.
+ *   Celui qui tourne sur le Bot géré est « Intégré » sur sa page : la phrase ne le dit pas distant.
  */
 function TeamLeadRow({
   canGrant,
   descriptionId,
+  managedBot,
   onChange,
   pending,
   teamLead,
@@ -291,6 +306,7 @@ function TeamLeadRow({
 }: {
   canGrant: boolean;
   descriptionId: string;
+  managedBot: boolean;
   onChange: (next: boolean) => void;
   pending: boolean;
   teamLead: TeamLead;
@@ -298,24 +314,29 @@ function TeamLeadRow({
 }) {
   if (!teamLead.markable && !canGrant) return null;
   const description = !teamLead.markable
-    ? t(
-        "Un collègue IA distant ne peut pas être chef d'équipe : ses consignes et ses outils sont chez lui.",
-        "A Bot that runs at its own address can't be a team lead: its instructions and tools live there.",
-      )
+    ? managedBot
+      ? t(
+          "Sur ce déploiement, seuls les collègues IA intégrés du paquet de déploiement peuvent être chef d'équipe pour l'instant, pas ceux créés à l'écran.",
+          "On this deployment, only built-in Bots from the deployment package can be team leads for now, not ones made here.",
+        )
+      : t(
+          "Un collègue IA distant ne peut pas être chef d'équipe : ses consignes et ses outils sont chez lui.",
+          "A Bot that runs at its own address can't be a team lead: its instructions and tools live there.",
+        )
     : teamLead.fromPackage
-      ? teamLead.alsoByAdmin
+      ? t(
+          "Le paquet de déploiement le déclare chef d'équipe : il le redevient à chaque démarrage.",
+          "The deployment package makes it a team lead, again at every restart.",
+        )
+      : teamLead.alsoByAdmin
         ? t(
-            "Le paquet de déploiement le déclare chef d'équipe. Un administrateur l'avait marqué avant : il le restera si le paquet cesse de le déclarer.",
-            "The deployment package makes it a team lead. An admin had marked it first, so it stays one if the package stops saying so.",
+            "Un administrateur l'a marqué chef d'équipe, et le paquet de déploiement le déclare aussi. Retiré ici, il le redeviendra au prochain démarrage, au nom du paquet.",
+            "An admin made it a team lead, and the deployment package says so too. Turned off here, it becomes one again at the next restart, in the package's name.",
           )
         : t(
-            "Le paquet de déploiement le déclare chef d'équipe : il le redevient à chaque démarrage.",
-            "The deployment package makes it a team lead, again at every restart.",
-          )
-      : t(
-          "Un chef d'équipe consulte les collègues IA de son équipe et reprend leurs réponses dans la sienne.",
-          "A team lead consults the Bots on its team and uses their answers in its own.",
-        );
+            "Un chef d'équipe consulte les collègues IA de son équipe et reprend leurs réponses dans la sienne.",
+            "A team lead consults the Bots on its team and uses their answers in its own.",
+          );
   return (
     <PageRows>
       <Item size="sm">

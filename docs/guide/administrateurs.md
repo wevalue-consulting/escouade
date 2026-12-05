@@ -106,17 +106,19 @@ ses droits `bot`, réglés juste en dessous, collègue par collègue : il n'y a 
   - un collègue `built-in` du paquet ;
   - un collègue créé à l'écran sur un déploiement sans Bot géré.
 
-  Un collègue relié à une adresse, même celle du Bot géré du déploiement, est distant : sa ligne
-  n'a pas d'interrupteur et dit pourquoi.
-- **Ce que le paquet déclare.** Le marqueur `team_lead` et les droits de `can_ask` s'affichent
-  **Vient du paquet**, sans interrupteur. Ils reviennent à chaque démarrage : pour les retirer,
-  modifiez le paquet.
-  - Un marqueur que vous aviez posé avant que le paquet le déclare s'affiche aussi « Vient du
-    paquet ». La ligne précise qu'il vous reste si le paquet cesse de le déclarer.
-  - Un droit que vous aviez accordé avant que le paquet le déclare reste à votre nom et garde son
-    interrupteur. Si vous le retirez alors que le paquet le déclare toujours, le paquet le redonne
-    au démarrage suivant, à son nom : la base ne garde pas ce que le paquet déclare, seulement qui a
-    accordé le droit.
+  Un collègue relié à une adresse n'a pas d'interrupteur, et sa ligne dit pourquoi. C'est aussi le
+  cas d'un collègue créé à l'écran sur un déploiement qui a un Bot géré : il tourne sur ce Bot, et
+  sa page le dit « Intégré », mais il est enregistré relié à l'adresse du Bot géré. Sa ligne dit
+  que seuls les collègues intégrés du paquet peuvent être chef d'équipe pour l'instant.
+- **Ce que le paquet déclare.** Le marqueur `team_lead` et les droits de `can_ask` que le paquet
+  pose à son nom s'affichent **Vient du paquet**, sans interrupteur. Ils reviennent à chaque
+  démarrage : pour les retirer, modifiez le paquet.
+  - Un marqueur ou un droit que vous aviez posé avant que le paquet le déclare reste à votre nom,
+    et garde son interrupteur. Si vous le retirez alors que le paquet le déclare toujours, le paquet
+    le redonne au démarrage suivant, à son nom cette fois. La ligne du marqueur le dit. Celle d'un
+    droit ne le dit pas : pour un droit, la base ne garde que qui l'a accordé.
+  - Si le paquet cesse de le déclarer (`team_lead` retiré du collègue, ou le collègue retiré du
+    paquet ou renommé), ce que vous aviez posé vous reste.
 - **Ce que vous posez à l'écran reste au redémarrage**, même sur un collègue du paquet. Un marqueur
   ou un droit que vous retirez ne revient pas, sauf si le paquet le déclare.
 - **Registre.** Chaque marquage et chaque retrait est inscrit au registre, avec l'administrateur qui

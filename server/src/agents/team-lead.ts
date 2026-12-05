@@ -9,12 +9,16 @@
  *
  * LA RÈGLE « LE PAQUET L'EMPORTE SUR CE QU'IL DÉCLARE, L'ÉCRAN AJOUTE » (spec 01, §1), vue d'ici :
  *
- *  - `teamLeadFromPackage` PRÉSENT, vrai ou faux, veut dire que le paquet déclare le marqueur
- *    aujourd'hui. `false` n'existe que tant que le paquet le déclare sur un collègue qu'un
- *    administrateur avait marqué avant lui (`declaredTeamLead` de `tenant-package.ts`) ; dès que le
- *    paquet cesse de le déclarer, la synchronisation retire la clé (`keptTeamLead`). Dans les deux
- *    cas, retirer le marqueur à l'écran serait défait au démarrage suivant, où `declaredTeamLead`
- *    le réécrirait : l'écran n'a pas d'interrupteur (« Vient du paquet ») et l'écriture le refuse.
+ *  - `teamLeadFromPackage: true` : le marqueur est au nom du paquet. Il revient à chaque démarrage,
+ *    donc l'écran n'a pas d'interrupteur (« Vient du paquet ») et l'écriture refuse de le retirer.
+ *  - `teamLeadFromPackage: false` : un administrateur l'avait posé avant que le paquet le déclare
+ *    (`declaredTeamLead` de `tenant-package.ts`), et le crédit lui reste. C'est un marqueur
+ *    d'administrateur, traité comme un droit `bot` qu'il avait accordé avant le paquet (décision du
+ *    pilotage, PR 146) : il garde son interrupteur. Retiré, le paquet le redonne au démarrage
+ *    suivant, à son nom, comme il redonne ce droit. L'écran le dit (`alsoByAdmin`). La clé ne vit
+ *    que tant que le paquet déclare le marqueur : `keptTeamLead` la retire d'un collègue que le paquet
+ *    décrit encore, et l'`UPDATE` des collègues sortis du paquet (retirés ou renommés) des autres, en
+ *    gardant le `teamLead` de l'administrateur.
  *  - Sans la clé, le marqueur est celui d'un administrateur : la synchronisation le garde, et l'écran
  *    le pose et le retire.
  *  - Seul un collègue INTÉGRÉ (`agents.type = 'built_in'`) est chef d'équipe. C'est le type de la
@@ -37,13 +41,14 @@ export type TeamLead = {
   /** Chef d'équipe : un collègue intégré dont la configuration porte `teamLead: true`. */
   on: boolean;
   /**
-   * Le paquet le déclare aujourd'hui : il revient à chaque démarrage, et l'écran ne peut pas le
-   * retirer. L'écran dit « Vient du paquet » et n'a pas d'interrupteur.
+   * Au nom du paquet (`teamLeadFromPackage: true`) : il revient à chaque démarrage, et l'écran ne
+   * peut pas le retirer. L'écran dit « Vient du paquet » et n'a pas d'interrupteur.
    */
   fromPackage: boolean;
   /**
    * Un administrateur l'avait marqué avant que le paquet le déclare (`teamLeadFromPackage: false`) :
-   * le crédit lui reste, et le collègue restera chef d'équipe si le paquet cesse de le déclarer.
+   * le crédit lui reste, et l'interrupteur aussi. Le paquet le déclare pourtant : retiré à l'écran,
+   * il revient au démarrage suivant, au nom du paquet. S'il cesse de le déclarer, le marqueur reste.
    */
   alsoByAdmin: boolean;
   /** Il peut être marqué : un collègue intégré. Un collègue distant ne l'est jamais en v1. */
@@ -85,7 +90,7 @@ export function teamLeadOf(type: string, configuration: unknown): TeamLead {
   }
   return {
     on: true,
-    fromPackage: typeof stored.teamLeadFromPackage === "boolean",
+    fromPackage: stored.teamLeadFromPackage === true,
     alsoByAdmin: stored.teamLeadFromPackage === false,
     markable,
   };
@@ -172,7 +177,7 @@ export function teamLeadMethods(database: Database) {
      * Marquer ou démarquer un collègue, sous verrou de sa ligne.
      *
      * `undefined` s'il n'existe pas. Lève `TeamLeadRefusedError` pour un collègue distant, et pour
-     * un marqueur que le paquet déclare et qu'on voudrait retirer. Un geste qui ne change rien
+     * un marqueur au nom du paquet qu'on voudrait retirer. Un geste qui ne change rien
      * n'écrit rien : la route n'inscrit alors rien au registre.
      */
     async setTeamLead(

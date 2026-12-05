@@ -166,7 +166,7 @@ export type HandoffGrants = {
    * marquable » plutôt que de casser la page.
    */
   teamLead?: TeamLead;
-  /** Les droits de ce collègue que le paquet déclare : « Vient du paquet », sans interrupteur. */
+  /** Les droits de ce collègue au nom du paquet : « Vient du paquet », sans interrupteur. */
   fromPackage?: string[];
 };
 
@@ -174,9 +174,12 @@ export type HandoffGrants = {
 export type TeamLead = {
   /** Il est chef d'équipe. */
   on: boolean;
-  /** Le paquet le déclare : le marqueur revient à chaque démarrage, l'écran ne le retire pas. */
+  /** Au nom du paquet : le marqueur revient à chaque démarrage, l'écran ne le retire pas. */
   fromPackage: boolean;
-  /** Un administrateur l'avait marqué avant le paquet : il le restera si le paquet cesse de le déclarer. */
+  /**
+   * Au crédit d'un administrateur, qui l'avait posé avant que le paquet le déclare aussi : il garde
+   * son interrupteur, et revient au nom du paquet au démarrage suivant s'il est retiré.
+   */
   alsoByAdmin: boolean;
   /** Il peut être marqué : un collègue IA intégré. Jamais un collègue distant. */
   markable: boolean;

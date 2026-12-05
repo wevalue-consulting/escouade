@@ -203,6 +203,11 @@ export function setTeamLeadMutationOptions(queryClient: QueryClient) {
         fallback: FALLBACK,
       });
     },
-    onSuccess: () => invalidateAgents(queryClient),
+    /*
+     * Escouade (#81) : relu aussi après un refus. Un 409 dit souvent que l'état a changé depuis la
+     * lecture (un redémarrage a fait déclarer le marqueur par le paquet) : la section se relit, au
+     * lieu de garder un interrupteur qui n'a plus lieu d'être.
+     */
+    onSettled: () => invalidateAgents(queryClient),
   });
 }

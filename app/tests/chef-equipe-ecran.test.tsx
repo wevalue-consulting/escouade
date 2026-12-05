@@ -61,11 +61,12 @@ const NOT_LEAD: TeamLead = {
 
 /**
  * Le serveur de la page du collègue `chef`. Un `PUT` sur son marqueur change ce que la lecture
- * suivante renvoie, comme le vrai, sauf si `refuse` dit le refus à rendre.
+ * suivante renvoie, comme le vrai, sauf si `refuse` dit le refus à rendre. `meanwhile` est ce qui a
+ * changé côté serveur avant ce refus (un redémarrage, par exemple) : la lecture suivante le rend.
  */
 function serving(
   handoff: Partial<HandoffGrants>,
-  options: { refuse?: string } = {},
+  options: { refuse?: string; meanwhile?: Partial<HandoffGrants> } = {},
 ) {
   const sent: { method: string; url: string; body: unknown }[] = [];
   const state: HandoffGrants = {
@@ -83,8 +84,10 @@ function serving(
     if (url.endsWith("/api/agents/chef/team-lead")) {
       const body = JSON.parse(String(init?.body)) as { teamLead: boolean };
       sent.push({ method, url, body });
-      if (options.refuse)
+      if (options.refuse) {
+        Object.assign(state, options.meanwhile);
         return Response.json({ error: options.refuse }, { status: 409 });
+      }
       state.teamLead = { ...NOT_LEAD, on: body.teamLead };
       return Response.json({ teamLead: state.teamLead });
     }
@@ -102,10 +105,10 @@ function serving(
  * Le client de l'application, pas un client propre au test : les mutations de la page invalident
  * celui-là (`@/query-client`), et c'est cette invalidation qui fait relire la section après un geste.
  */
-function draw() {
+function draw({ managedBot = false } = {}) {
   return render(
     <QueryClientProvider client={queryClient}>
-      <HandoffPanel agentId="chef" />
+      <HandoffPanel agentId="chef" managedBot={managedBot} />
     </QueryClientProvider>,
   );
 }
@@ -186,21 +189,32 @@ test("un marqueur qui vient du paquet : « Vient du paquet », sans interrupteur
   );
 });
 
-test("un marqueur du paquet qu'un administrateur avait posé avant : sans interrupteur, et il le dit", async () => {
-  serving({
+test("un marqueur qu'un administrateur avait posé avant que le paquet le déclare garde son interrupteur, et la ligne le dit", async () => {
+  // Comme un droit `bot` accordé avant le paquet : le crédit est à l'administrateur.
+  const sent = serving({
     teamLead: {
       on: true,
-      fromPackage: true,
+      fromPackage: false,
       alsoByAdmin: true,
       markable: true,
     },
   });
   const view = draw();
   await view.findByRole("heading", { name: "Son équipe" });
-  expect(view.queryByRole("switch", { name: "Chef d'équipe" })).toBeNull();
-  expect(view.container.textContent).toContain(
-    "Un administrateur l'avait marqué avant : il le restera si le paquet cesse de le déclarer.",
+  expect(view.queryByText("Vient du paquet")).toBeNull();
+  const marker = view.getByRole("switch", { name: "Chef d'équipe" });
+  expect(marker.getAttribute("aria-checked")).toBe("true");
+  expect(marker.hasAttribute("data-disabled")).toBe(false);
+  expect(
+    document.getElementById(String(marker.getAttribute("aria-describedby")))
+      ?.textContent,
+  ).toBe(
+    "Un administrateur l'a marqué chef d'équipe, et le paquet de déploiement le déclare aussi. Retiré ici, il le redeviendra au prochain démarrage, au nom du paquet.",
   );
+
+  fireEvent.click(marker);
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]?.body).toEqual({ teamLead: false });
 });
 
 test("un droit du paquet : « Vient du paquet », sans interrupteur ; un droit posé à l'écran garde le sien", async () => {
@@ -238,6 +252,23 @@ test("un collègue distant n'a pas d'interrupteur de marqueur ; l'administrateur
   expect(view.container.textContent).toContain(
     "Un collègue IA distant ne peut pas être chef d'équipe",
   );
+});
+
+test("un collègue qui tourne sur le Bot géré n'a pas d'interrupteur, et la ligne ne le dit pas distant", async () => {
+  serving({
+    reachable: ["courrier"],
+    teamLead: { ...NOT_LEAD, markable: false },
+  });
+  // Sa page le dit « Intégré » : la ligne du marqueur ne doit pas le contredire.
+  const view = draw({ managedBot: true });
+  await view.findByRole("heading", {
+    name: "Collègues IA qu'il peut solliciter",
+  });
+  expect(view.queryByRole("switch", { name: "Chef d'équipe" })).toBeNull();
+  expect(view.container.textContent).toContain(
+    "Sur ce déploiement, seuls les collègues IA intégrés du paquet de déploiement peuvent être chef d'équipe pour l'instant, pas ceux créés à l'écran.",
+  );
+  expect(view.container.textContent).not.toContain("distant");
 });
 
 test("une personne qui n'est pas administratrice voit le marqueur sans pouvoir le changer", async () => {
@@ -280,6 +311,34 @@ test("un refus du serveur se lit en français", async () => {
   expect(alert.textContent).toBe(
     "Un collègue IA distant ne peut pas être chef d'équipe : ses consignes et ses outils sont chez lui.",
   );
+});
+
+test("après un refus, la section se relit : un marqueur que le paquet déclare entre-temps perd son interrupteur", async () => {
+  const sent = serving(
+    { reachable: ["courrier"], teamLead: { ...NOT_LEAD, on: true } },
+    {
+      refuse:
+        "The deployment package makes this Bot a team lead, so it would be one again at the next restart. Remove team_lead from it in the package instead.",
+      meanwhile: {
+        teamLead: {
+          on: true,
+          fromPackage: true,
+          alsoByAdmin: false,
+          markable: true,
+        },
+      },
+    },
+  );
+  const view = draw();
+  await view.findByRole("heading", { name: "Son équipe" });
+  fireEvent.click(view.getByRole("switch", { name: "Chef d'équipe" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+
+  await view.findByRole("alert");
+  await waitFor(() =>
+    expect(view.queryByRole("switch", { name: "Chef d'équipe" })).toBeNull(),
+  );
+  expect(view.getAllByText("Vient du paquet")).toHaveLength(1);
 });
 
 test("une réponse d'un serveur d'avant #81 se lit comme « pas chef d'équipe, pas marquable »", async () => {

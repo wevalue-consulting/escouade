@@ -1834,6 +1834,28 @@ export async function synchronizeTenantPackage(
             sql`${storedAgentConfiguration} -> 'teamLeadFromPackage' = 'true'::jsonb`,
           ),
         );
+      /*
+       * Escouade (#81) : le même collègue sorti du paquet, quand le crédit du marqueur était à un
+       * administrateur (`teamLeadFromPackage: false`, voir `declaredTeamLead`). Le marqueur reste,
+       * puisque l'administrateur l'avait posé ; la mention du paquet part, puisque le paquet ne le
+       * déclare plus. Sans cela elle restait pour toujours, et l'écran (`agents/team-lead.ts`)
+       * disait que le paquet le redonnerait au démarrage suivant, ce qui n'est plus vrai.
+       */
+      await transaction
+        .update(agentTable)
+        .set({
+          configuration: sql`${storedAgentConfiguration} - 'teamLeadFromPackage'`,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(agentTable.packageId, deploymentPackage.id),
+            seededIds.size > 0
+              ? notInArray(agentTable.id, [...seededIds])
+              : undefined,
+            sql`${storedAgentConfiguration} -> 'teamLeadFromPackage' = 'false'::jsonb`,
+          ),
+        );
     }
     if (!bundledPersonal || agents.length > 0) {
       await transaction.delete(pluginGrants).where(

@@ -54,7 +54,7 @@ describe("qui est chef d'équipe", () => {
     }
   });
 
-  test("le marqueur que le paquet déclare vient du paquet, que le crédit soit au paquet ou à l'administrateur", () => {
+  test("seul un marqueur au nom du paquet vient du paquet ; au crédit d'un administrateur, c'est le sien", () => {
     expect(
       teamLeadOf("built_in", { teamLead: true, teamLeadFromPackage: true }),
     ).toEqual({
@@ -63,12 +63,14 @@ describe("qui est chef d'équipe", () => {
       alsoByAdmin: false,
       markable: true,
     });
-    // `false` : un administrateur l'avait posé avant que le paquet le déclare (#80).
+    // `false` : un administrateur l'avait posé avant que le paquet le déclare (#80). Le crédit lui
+    // reste, comme pour un droit `bot` : l'écran garde l'interrupteur, et dit que le paquet le
+    // déclare aussi.
     expect(
       teamLeadOf("built_in", { teamLead: true, teamLeadFromPackage: false }),
     ).toEqual({
       on: true,
-      fromPackage: true,
+      fromPackage: false,
       alsoByAdmin: true,
       markable: true,
     });
@@ -129,16 +131,28 @@ describe("ce que l'écran peut changer", () => {
     ).toEqual({ refused: "remote" });
   });
 
-  test("un marqueur que le paquet déclare ne se retire pas à l'écran, même au crédit d'un administrateur", () => {
-    for (const fromPackage of [true, false]) {
-      expect(
-        teamLeadChange(
-          "built_in",
-          { teamLead: true, teamLeadFromPackage: fromPackage },
-          false,
-        ),
-      ).toEqual({ refused: "from_package" });
-    }
+  test("un marqueur au nom du paquet ne se retire pas à l'écran", () => {
+    expect(
+      teamLeadChange(
+        "built_in",
+        { teamLead: true, teamLeadFromPackage: true },
+        false,
+      ),
+    ).toEqual({ refused: "from_package" });
+  });
+
+  test("un marqueur au crédit d'un administrateur se retire à l'écran, même si le paquet le déclare aussi", () => {
+    // La mention reste : le paquet le déclare toujours, et `declaredTeamLead` ne la lit plus sans
+    // `teamLead`. Au démarrage suivant, il le redonne à son nom.
+    expect(
+      teamLeadChange(
+        "built_in",
+        { systemPrompt: "Aide.", teamLead: true, teamLeadFromPackage: false },
+        false,
+      ),
+    ).toEqual({
+      configuration: { systemPrompt: "Aide.", teamLeadFromPackage: false },
+    });
   });
 
   test("un geste qui ne change rien n'écrit rien", () => {
