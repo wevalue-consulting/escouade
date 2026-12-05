@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { SOUS_FIL_PROP } from "@openbot/shared/chaine";
+import { type Column, type SQL, sql } from "drizzle-orm";
 import {
   index,
   pgTable,
@@ -8,6 +10,20 @@ import {
   timestamp,
 } from "drizzle-orm/pg-core";
 import { jsonb } from "./json";
+
+/**
+ * Escouade (#202) : le fil parent que nomme le lien d'un run de sous-agent ou de consultation
+ * (`forwardedProps.escouadeSousFil.parent` de son `RUN_STARTED`), en texte, ou `NULL`.
+ *
+ * La même expression sert à l'index `local_thread_runs_sous_fil_parent_idx` et à la requête de la
+ * purge (`channels/subthreads.ts`) : Postgres ne prend l'index que si la requête la reprend telle
+ * quelle. Le chemin est une constante du module, jamais une valeur reçue.
+ */
+export function parentDuSousFil(events: Column): SQL {
+  return sql`(jsonb_path_query_first(${events}, ${sql.raw(
+    `'$[*] ? (@.type == "RUN_STARTED").input.forwardedProps.${SOUS_FIL_PROP}.parent'`,
+  )}) #>> '{}')`;
+}
 
 /**
  * Les conversations, conservées dans la base du déploiement (fork souverain, lot 2).
@@ -32,7 +48,11 @@ export const localThreads = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   },
-  (table) => [index("local_threads_owner_idx").on(table.ownerId)],
+  (table) => [
+    index("local_threads_owner_idx").on(table.ownerId),
+    // Escouade (#202) : le démarrage relit les conversations les plus récentes (`hydrate`).
+    index("local_threads_updated_idx").on(table.updatedAt),
+  ],
 );
 
 /** Un run terminé d'un thread : ses événements AG-UI compactés, dans l'ordre. */
@@ -54,5 +74,12 @@ export const localThreadRuns = pgTable(
       table.threadId,
       table.createdAt,
     ),
+    /*
+     * Escouade (#202) : la suppression d'une conversation cherche les fils de sous-agent qui la
+     * nomment par leur lien. Partiel : seuls les premiers runs d'un sous-agent y entrent.
+     */
+    index("local_thread_runs_sous_fil_parent_idx")
+      .on(parentDuSousFil(table.events))
+      .where(sql`${parentDuSousFil(table.events)} IS NOT NULL`),
   ],
 );

@@ -99,8 +99,13 @@ Le journal du serveur écrit une ligne par conversation retirée : « Conversati
 mémoire du serveur : 1000 conversations en mémoire, borne de 1000 conversations atteinte. »
 
 Au démarrage, le serveur ne remet en mémoire que les 1 000 conversations les plus récentes, chacune
-avec ses 100 derniers runs. Pour suivre le nombre de conversations de l'instance :
-`select count(*) from local_threads;`.
+avec ses 100 derniers runs ; un index sur `local_threads.updated_at` lui évite de parcourir toute la
+table. Pour suivre le nombre de conversations de l'instance : `select count(*) from local_threads;`.
+
+La suppression d'une conversation retrouve les fils de ses sous-agents par un index partiel sur le
+lien que porte le premier run de chacun (`local_thread_runs_sous_fil_parent_idx`, migration
+`0094_index_sous_fils`). Sa durée ne dépend plus du nombre de runs de l'instance, même pendant la
+remise à zéro d'un collègue IA, qui supprime toutes ses conversations à la suite.
 
 ## Configuration requise
 

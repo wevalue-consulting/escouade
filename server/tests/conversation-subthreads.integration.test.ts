@@ -9,8 +9,9 @@ import {
   type RunAgentInput,
 } from "@ag-ui/client";
 import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
+import { SOUS_FIL_PROP } from "@openbot/shared/chaine";
 import { SUBAGENT_TOOL, subagentThreadId } from "@openbot/shared/subagent";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { lastValueFrom, Observable, toArray } from "rxjs";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
@@ -23,8 +24,8 @@ import {
 import { createChannelStore } from "../src/channels/routes";
 import {
   purgeConversationSubthreads,
+  linkedRunsQuery,
   purgingSubthreadsOnDelete,
-  SOUS_FIL_PROP,
   subagentGuard,
   subthreadsOfConversation,
 } from "../src/channels/subthreads";
@@ -45,6 +46,8 @@ import {
   serverRunnerView,
 } from "../src/runtime/local-thread-platform";
 import { PostgresAgentRunner } from "../src/runtime/postgres-agent-runner";
+import { createProductTelemetry } from "../src/telemetry/product";
+import { productHeadlessBoundary } from "../src/telemetry/product-boundaries";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 function deferred() {
@@ -849,12 +852,29 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
       { id: randomUUID(), role: "assistant", content: "Bonjour." },
     ]);
     const durable = await runner();
+    /*
+     * Escouade (#202) : la préparation du run par l'hôte, celle de la production
+     * (`prepareProductRunInput`, `src/index.ts`). Sans elle, le test ne passe que par la branche de
+     * l'outil qui pose le lien sans hôte.
+     */
+    const hote = productHeadlessBoundary(
+      await createProductTelemetry({
+        privacyKey: "synthetic-key",
+        deploymentId: "deployment",
+        send: async () => undefined,
+      }),
+    );
+    let preparations = 0;
     const subagents = createSubagents({
       turn: {
         admission: async () => new AbortController().signal,
         intelligence: createLocalThreadPlatform(durable),
         runner: serverRunnerView(durable),
         heartbeatMs: 60_000,
+        prepareRunInput: async (input, turn) => {
+          preparations += 1;
+          return hote(input, turn);
+        },
       },
       buildAgentFor: async () => new GatedAgent(Promise.resolve()),
       withdrawApprovals: async () => undefined,
@@ -880,6 +900,21 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
     expect(result.threadId).toBe(sub);
     await durable.flush();
     expect(await inBase(sub)).toBe(true);
+    // La préparation de l'hôte a tourné, et le run écrit porte le lien.
+    expect(preparations).toBe(1);
+    const [written] = await database
+      .select({ events: localThreadRuns.events })
+      .from(localThreadRuns)
+      .where(eq(localThreadRuns.threadId, sub));
+    const started = (
+      written?.events as Record<string, unknown>[] | undefined
+    )?.find((event) => event.type === EventType.RUN_STARTED) as
+      | { input?: { forwardedProps?: Record<string, unknown> } }
+      | undefined;
+    expect(started?.input?.forwardedProps?.[SOUS_FIL_PROP]).toEqual({
+      parent,
+      appel: toolCallId,
+    });
     // Le redémarrage : la mémoire est relue depuis la base.
     await durable.hydrate();
     expect(
@@ -896,6 +931,24 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
     expect(await inBase(sub)).toBe(false);
     await durable.hydrate();
     expect(ɵGLOBAL_STORE.peek(sub)).toBeUndefined();
+  });
+
+  test("la recherche des liens passe par l'index du parent (#202)", async () => {
+    /*
+     * Postgres ne prend un index d'expression que si la requête reprend son expression. Sur une
+     * table presque vide, il préfère lire la table : on le lui interdit, le temps de la transaction,
+     * pour voir s'il sait se servir de l'index.
+     */
+    const plan = await database.transaction(async (tx) => {
+      await tx.execute(sql`set local enable_seqscan = off`);
+      const rows = await tx.execute(
+        sql`explain ${linkedRunsQuery(database, ["personne"], ["parent"])}`,
+      );
+      return (rows as unknown as { "QUERY PLAN": string }[])
+        .map((row) => row["QUERY PLAN"])
+        .join("\n");
+    });
+    expect(plan).toContain("local_thread_runs_sous_fil_parent_idx");
   });
 
   test("un lien qui ne correspond pas à son fil ne fait rien supprimer", async () => {
