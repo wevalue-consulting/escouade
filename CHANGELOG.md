@@ -415,6 +415,11 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   il lit les textes du code de l'app, du serveur, de `shared`, du worker, des ordinateurs, du
   collègue IA, du superviseur et de l'extension, journaux compris, et refuse `github.com/CopilotKit`,
   sans distinction de casse et sans exception. Le guide de l'administrateur dit où trouver l'aide.
+- **Édition personnelle : la ligne de l'ordinateur ne renvoie plus au guide** (#248, suite de
+  #185). Comme celle du modèle, elle ne nomme plus la section « Postes et superviseur » : cette
+  édition n'a pas d'administrateur, et la documentation d'Escouade ne la décrit pas. Une équipe
+  garde le renvoi. Le garde-fou `tests/no-openbot-in-user-copy.test.ts` lit aussi les scripts
+  Python de `shared`, en entier.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

@@ -159,6 +159,11 @@ describe("setup rows", () => {
       names: ["OPENAI_API_KEY"],
       page: { label: "Keys", path: "/settings/credentials" },
     });
+    // Escouade (#248) : la ligne de l'ordinateur non plus. L'équipe garde la sienne (test plus haut).
+    expect(row(rows, "computer").fix).toEqual({
+      kind: "env",
+      names: ["AGENT_COMPUTER_URL", "COMPUTER_TOKEN"],
+    });
   });
 
   test("an Anthropic deployment names Anthropic's key", () => {

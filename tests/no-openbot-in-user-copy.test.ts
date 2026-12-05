@@ -17,9 +17,13 @@ import ts from "typescript";
  * IA, du superviseur et de l'extension :
  * - les textes des scripts, par leur arbre syntaxique : chaînes, gabarits, texte et attributs JSX,
  *   appels de journal compris (contrairement au garde-fou d'Intelligence) ;
- * - les autres fichiers servis (HTML, CSS, JSON, SVG), en entier.
- * Ne sont pas lus : les commentaires, les identifiants, les tests et leurs données, la documentation
- * (`*.md`), `docs/` et `charts/`.
+ * - les autres fichiers servis (HTML, CSS, JSON, SVG), en entier ;
+ * - les scripts Python (`shared/*.py`), en entier eux aussi, commentaires compris (#248).
+ * Ne sont pas lus : les commentaires des scripts JavaScript et TypeScript, les identifiants, les
+ * tests et leurs données, la documentation (`*.md`), `docs/` et `charts/`.
+ *
+ * Une adresse assemblée (`"https://github.com/" + org`, gabarit dont une part est une variable) ou
+ * écrite dans une expression régulière n'est pas reconstituée : il faudrait évaluer le code (#248).
  *
  * Sans distinction de casse, et sans exception en v1. Les mentions d'origine et de licence
  * (`LICENSES/MIT-OpenBot.txt`, `FORK.md`, `NOTICE`, `README.md`) sont hors de ces dossiers et ne se
@@ -44,8 +48,18 @@ const ROOTS = [
 const UPSTREAM = /github\.com\/copilotkit/i;
 
 const SCRIPT = /\.(?:[cm]?[jt]sx?)$/;
-/** Lus en entier : ce qu'un navigateur charge tel quel. */
-const SERVED = new Set([".html", ".css", ".json", ".svg", ".webmanifest"]);
+/**
+ * Lus en entier : ce qu'un navigateur charge tel quel, et les scripts Python (`shared/*.py`, #248),
+ * que l'analyseur de TypeScript ne lit pas. Leurs commentaires comptent donc aussi.
+ */
+const WHOLE = new Set([
+  ".html",
+  ".css",
+  ".json",
+  ".svg",
+  ".webmanifest",
+  ".py",
+]);
 const SKIPPED_DIRECTORIES = new Set([
   "node_modules",
   "dist",
@@ -61,7 +75,7 @@ function* files(directory: string): Generator<string> {
     const path = join(directory, name);
     if (statSync(path).isDirectory()) yield* files(path);
     else if (TEST_FILE.test(name)) continue;
-    else if (SCRIPT.test(name) || SERVED.has(extname(name))) yield path;
+    else if (SCRIPT.test(name) || WHOLE.has(extname(name))) yield path;
   }
 }
 
@@ -149,4 +163,20 @@ test("le garde-fou trouve ce qu'il cherche, et passe les commentaires", () => {
     "Voir github.com/CopilotKit/OpenBot",
   ]);
   expect(scriptText(join(fixtures, "not-shown.ts"))).toEqual([]);
+});
+
+test("les scripts Python de shared sont lus, en entier", () => {
+  // #248 : `shared/*.py` n'était pas lu. Il l'est en entier, commentaires compris.
+  expect(scanned("shared").map((path) => relative(REPO, path))).toContain(
+    "shared/model_providers.py",
+  );
+  const fixture = join(import.meta.dir, "fixtures", "copilotkit-links");
+  expect(
+    servedText(join(fixture, "shown.py")).map((hit) =>
+      hit.replace(/^[^:]+:\d+ {2}/, ""),
+    ),
+  ).toEqual([
+    'DOCS = "https://github.com/CopilotKit/OpenBot#quick-start"',
+    "# Voir github.com/copilotkit/openbot",
+  ]);
 });
