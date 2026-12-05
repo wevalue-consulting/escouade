@@ -28,6 +28,7 @@ import { inArray } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { agents } from "../db/schema";
 import { billingMessage, chain } from "../model-billing";
+import { markUntrusted } from "../untrusted-content";
 import type { AgentActor, AgentProfile } from "./profile-types";
 import { readRefusal, refusalSentence } from "./provider-refusal";
 
@@ -310,10 +311,14 @@ export const echecs = {
   }),
   /**
    * Tout autre échec (une pause posée au lancement, un budget, une erreur du collègue). La spec n'en
-   * donne pas le texte : celui-ci suit la forme de l'échec pour quota, avec la raison pour le chef.
+   * donne pas le texte : celui-ci suit la forme de l'échec pour quota.
+   *
+   * Le message d'erreur est rendu au chef dans l'enveloppe de contenu non fiable, comme une réponse
+   * de spécialiste (choix du pilotage, PR 148) : il peut porter du texte venu d'un outil ou d'un
+   * tiers, que le spécialiste a lu. La personne n'en lit rien.
    */
   autre: (nom: string, raison: string): DeuxTextes => ({
-    modele: `${nom} n'a pas pu répondre (${raison.trim().replace(/\.$/, "")}). Réponds sans sa réponse et dis-le.`,
+    modele: `${nom} n'a pas pu répondre. Réponds sans sa réponse et dis-le. Son message d'erreur :\n${markUntrusted(raison.trim(), `${nom}'s error`)}`,
     personne: `${nom} n'a pas pu répondre.`,
   }),
 };

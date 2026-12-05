@@ -686,13 +686,18 @@ describe("une consultation qui n'aboutit pas", () => {
       conduite: () => (_agent, observer) =>
         observer.error(new Error("socket hang up")),
     });
-    expect(
-      lu(await execute(subagents.toolForRun(PARENT), appel("veille"))),
-    ).toMatchObject({
+    const resultat = lu(
+      await execute(subagents.toolForRun(PARENT), appel("veille")),
+    );
+    expect(resultat).toMatchObject({
       error: echecs.autre("Veille", "socket hang up").modele,
       personne: "Veille n'a pas pu répondre.",
       colleague: { id: "veille", name: "Veille" },
     });
+    // La raison arrive au chef dans l'enveloppe de contenu non fiable, comme une réponse.
+    expect("error" in resultat ? resultat.error : "").toContain(
+      `<untrusted_data source="Veille's error">`,
+    );
   });
 
   test("l'échec d'un sous-agent garde son texte d'avant", async () => {

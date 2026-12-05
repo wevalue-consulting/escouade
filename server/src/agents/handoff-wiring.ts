@@ -36,14 +36,6 @@ import type { AgentActor } from "./profile-types";
 import { serverTurnAdmission } from "./turn-admission";
 
 /**
- * Why a hop waiting on its busy conversation has nowhere left to go, read from this deployment's
- * own rows, or null while it does.
- *
- * Only a hop that answers in a conversation (`answerIn`) waits on one. Gone means positively gone:
- * the Bot that would speak was deleted, or the conversation the thread belongs to was. A thread this
- * cannot place is waited for, since a lock nobody renews lapses on its own within two minutes.
- */
-/**
  * Le collègue IA sollicité par un relais, construit pour la personne, AVEC SON RÔLE.
  *
  * La file a résolu ce rôle pour décider que le relais était permis ; une livraison qui la
@@ -89,6 +81,14 @@ export function constructeurDuRelais(deps: {
   };
 }
 
+/**
+ * Why a hop waiting on its busy conversation has nowhere left to go, read from this deployment's
+ * own rows, or null while it does.
+ *
+ * Only a hop that answers in a conversation (`answerIn`) waits on one. Gone means positively gone:
+ * the Bot that would speak was deleted, or the conversation the thread belongs to was. A thread this
+ * cannot place is waited for, since a lock nobody renews lapses on its own within two minutes.
+ */
 export function answerGoneFrom(database: Database) {
   return async (work: HandoffWork): Promise<string | null> => {
     const threadId = work.answerIn;

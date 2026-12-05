@@ -602,6 +602,14 @@ const MUTANTS: Mutant[] = [
     suites: [EQUIPE_TESTS, CONSULTATION_TESTS],
   },
   {
+    name: "le message d'un autre échec arrive au chef hors de l'enveloppe",
+    group: "retour",
+    file: EQUIPE,
+    from: `\${markUntrusted(raison.trim(), \`\${nom}'s error\`)}`,
+    to: `\${raison.trim()}`,
+    suites: [EQUIPE_TESTS, CONSULTATION_TESTS],
+  },
+  {
     name: "le nom du produit est élidé devant une consonne",
     group: "retour",
     file: EQUIPE,
