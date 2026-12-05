@@ -741,9 +741,9 @@ que la demande a déclenché, et rien d'autre :
 - les actions d'ordinateur d'une conversation du navigateur, d'un pas à l'autre : chaque outil
   exécuté par l'app relance la conversation avec sa réponse, et cette relance reste dans la chaîne.
   Cela couvre les actions envoyées tout droit au poste (ouvrir une page, lire, l'instantané de la
-  page, y compris après une main rendue, sauf après un rechargement de la page, faire défiler,
-  cliquer, saisir, fichiers, terminal, demande d'aide ou de secret) et les écritures qui passent par
-  une validation, jusqu'à la reprise après la décision ;
+  page, y compris après une main rendue, faire défiler, cliquer, saisir, fichiers, terminal,
+  demande d'aide ou de secret) et les écritures qui passent par une validation, jusqu'à la reprise
+  après la décision ;
 - un modèle refusé par la liste des modèles (`model.refused`), y compris celui d'un collègue IA
   distant, relevé après son flux, et une adresse d'agent externe refusée (`agent.dial_refused`) ;
 - la relance depuis le navigateur qui répond à une carte.
@@ -766,6 +766,17 @@ horaire.
 Restent hors chaîne : les gestes de la personne qui a pris la main sur l'ordinateur (lire l'état de
 la main, l'annuler, saisir un secret elle-même), et le refus qu'un collègue IA signale de lui-même
 (`report_refusal`).
+
+Reste aussi hors chaîne un cas de **Reprendre la tâche**, le bouton qui reprend une tâche en pause
+pendant que la personne a la main. Quand elle rend la main, l'app prend un instantané de la page
+sous le dernier run qu'elle a envoyé pour ce collègue IA. Dans la même page (l'attente a été
+arrêtée, ou la main était injoignable), cet instantané reste dans la chaîne. Si la page de la
+conversation a été **rechargée** pendant la main prise, le dernier run qu'elle a envoyé est celui
+de sa reconnexion à la conversation. Le serveur ne garde de chaîne que pour un run qui sert une
+demande, pas pour une reconnexion : l'instantané s'écrit hors chaîne. Garder le run qui a demandé
+la main dans le navigateur, avec la main en attente, le permettrait, pour cette seule entrée ; ce
+n'est pas fait. La relance qui suit, elle, reprend la chaîne de la demande, comme toute relance
+après un outil.
 
 Le serveur seul écrit la chaîne : il retire celle qu'un navigateur enverrait. Une relance ne reprend
 la chaîne d'une demande de validation que si cette demande est à la même personne et dans la même
