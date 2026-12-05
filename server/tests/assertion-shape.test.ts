@@ -455,7 +455,8 @@ export function offencesIn(file: string, source: string): Offence[] {
 }
 
 const REPO = join(import.meta.dir, "..", "..");
-const ROOTS = ["server/tests", "app/tests"];
+// Escouade (#92) : les tests du lanceur de l'évaluation suivent la même discipline.
+const ROOTS = ["server/tests", "app/tests", "scripts/evaluation/tests"];
 const EXTENSIONS = [".ts", ".tsx"];
 
 /** Every offence under `root`, with each file named relative to `from`. */
@@ -1186,7 +1187,7 @@ for (const root of ROOTS) {
     expect(report(unmatched(scanned, ALLOW))).toEqual([]);
     // And the walk reached the tree at all: a scan of nothing reports nothing.
     expect(sourceFiles(join(REPO, root), EXTENSIONS).length).toBeGreaterThan(
-      20,
+      root === "scripts/evaluation/tests" ? 5 : 20,
     );
   });
 }

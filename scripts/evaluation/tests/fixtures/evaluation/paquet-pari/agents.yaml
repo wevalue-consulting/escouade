@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+# Trois collègues d'essai : le collègue seul, le chef d'équipe et deux spécialistes. Le modèle simulé
+# du passage de bout en bout les reconnaît à leur consigne.
+agents:
+  - id: seul
+    name: Collègue chargé de tout
+    title: Essai du lanceur
+    role_description: Fait seul tout le travail demandé.
+    avatar_seed: tete-01
+    type: built-in
+    system_prompt: >-
+      Consigne d'essai SEUL-ESSAI. Tu réponds en français et tu fais tout le travail toi-même.
+  - id: chef
+    name: Chef d'équipe
+    title: Essai du lanceur
+    role_description: Répartit la demande entre ses spécialistes et en fait la synthèse.
+    avatar_seed: tete-19
+    type: built-in
+    team_lead: true
+    can_ask: [ambre, basalte]
+    system_prompt: >-
+      Consigne d'essai CHEF-ESSAI. Tu réponds en français, tu consultes tes spécialistes et tu fais
+      la synthèse.
+  - id: ambre
+    name: Ambre
+    title: Essai du lanceur
+    role_description: Relève les faits, les dates et les personnes, avec leur pièce.
+    avatar_seed: tete-03
+    type: built-in
+    system_prompt: >-
+      Consigne d'essai AMBRE-ESSAI. Tu relèves les faits et les dates.
+  - id: basalte
+    name: Basalte
+    title: Essai du lanceur
+    role_description: Calcule et vérifie les montants.
+    avatar_seed: tete-04
+    type: built-in
+    system_prompt: >-
+      Consigne d'essai BASALTE-ESSAI. Tu calcules et vérifies les montants.

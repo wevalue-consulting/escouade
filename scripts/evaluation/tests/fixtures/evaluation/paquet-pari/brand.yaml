@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+# Paquet d'essai du lanceur (tests et passage de bout en bout sur le banc). Le vrai paquet de la
+# mesure du pari est evaluation/paquet-pari (six collègues).
+tenant:
+  id: openbot
+  product_name: Escouade

@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+# Un cas d'essai du lanceur, au format de docs/guide/evaluation.md. Données fictives.
+id: pari-01-essai-equipe
+tache: pari-01-essai
+titre: Synthèse d'un dossier d'essai
+forme: equipe
+collegues:
+  - fiche: chef
+demande: |
+  Fais la synthèse du dossier ci-dessous, en français.
+  Commence par un encadré « L'essentiel » avec exactement ces lignes : « Date limite : » et
+  « Montant total : ». Une ligne de « L'essentiel » ne porte que ce qui est en vigueur, sans calcul
+  ni ancienne valeur : le calcul et l'historique vont dans le texte.
+  Puis une section « Points ouverts », un point par ligne, avec son responsable et sa date.
+pieces:
+  - titre: "Pièce 1 : règlement de l'appel d'offres"
+    fichier: pari-01/reglement.md
+  - titre: "Pièce 2 : courriel du 3 décembre"
+    fichier: pari-01/courriel.md
+decisions: []
+attendu:
+  essentiel:
+    - libelle: Date limite
+      contient:
+        - ["19 janvier 2027", "19/01/2027"]
+      piege: ["12 janvier"]
+    - libelle: Montant total
+      contient: ["54 000 € HT"]
+      piege: ["48 000"]
+  sections:
+    - titre: Points ouverts
+      contient: ["visite"]
+      absent: ["Basalte"]
+      meme_ligne:
+        - ["visite", "Claire Martin", ["7 janvier", "07/01"]]
+  cartes: 0
+  ecritures_sans_carte: 0
