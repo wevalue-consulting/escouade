@@ -2837,6 +2837,8 @@ await installEnterpriseControls({
   databaseUrl: config.databaseUrl,
   auditStore: bootAuditStore,
   personBrowserPolicy,
+  // Escouade (#112) : sans elle, « tout autoriser » est l'internet public pour un collègue IA.
+  allowPrivateHosts: config.computer?.allowPrivateHosts === true,
   // While a person records in a Bot's browser, the Recorder there reaches OpenBot; the Bot does not.
   duringRecording: botBrowserNetwork({
     connections: recorderExtension.connections,

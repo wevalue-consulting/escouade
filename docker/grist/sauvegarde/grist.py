@@ -163,6 +163,9 @@ def sauvegarder():
     for nom in os.listdir(SAUVEGARDES):
         if nom.startswith(".en-cours-"):  # reste d'une sauvegarde interrompue
             shutil.rmtree(os.path.join(SAUVEGARDES, nom), ignore_errors=True)
+        elif nom.startswith(".depot-"):  # reste d'un dépôt interrompu (s3.sh deposer)
+            with contextlib.suppress(OSError):
+                os.remove(os.path.join(SAUVEGARDES, nom))
 
     maintenant = datetime.datetime.now(datetime.timezone.utc)
     nom = f"grist-{maintenant.strftime(FORMAT_DATE)}.tar.gz"
@@ -217,7 +220,8 @@ def purger(maintenant):
     for nom in sorted(os.listdir(SAUVEGARDES)):
         date = date_archive(nom)
         if date is not None and date < limite:
-            os.remove(os.path.join(SAUVEGARDES, nom))
+            with contextlib.suppress(OSError):
+                os.remove(os.path.join(SAUVEGARDES, nom))
             dire(f"Purgée, plus de {jours()} jours : {nom}")
 
 

@@ -78,9 +78,67 @@ export function withRecorderOrigins(
   rules: readonly EgressRule[],
 ): EgressPolicy {
   if (policy.mode === "allow_all" || rules.length === 0) return policy;
+  // Escouade (#112) : les services refusés du collègue IA le restent pendant l'enregistrement.
   if (policy.mode === "deny_all")
-    return { mode: "allowlist_only", rules: [...rules] };
-  return { mode: policy.mode, rules: uniqueRules([...policy.rules, ...rules]) };
+    return { ...policy, mode: "allowlist_only", rules: [...rules] };
+  return { ...policy, rules: uniqueRules([...policy.rules, ...rules]) };
+}
+
+/**
+ * Escouade (#112) : la politique que le poste d'un collègue IA reçoit, à partir de celle que son
+ * propriétaire a (`effectiveNetworkPolicy`). Jamais pour le navigateur d'une personne, qui a la sienne
+ * (`personBrowserEgressPolicy`).
+ *
+ * - « Tout autoriser » y devient l'internet public : les plages de `publicInternetRanges`, celles du
+ *   navigateur de la personne dans le nuage, pour que les deux navigateurs tracent la même ligne. Le
+ *   filtre du poste résout chaque nom, refuse un nom dont une seule adresse est privée ou réservée
+ *   (`172.18.0.4.nip.io`, un nom dont un tiers change la réponse), et se connecte à l'adresse qu'il a
+ *   vérifiée. La règle vaut pour toute connexion du navigateur (adresse tapée, lien suivi,
+ *   redirection, image, script, formulaire) et pour les commandes qui passent par le proxy du filtre.
+ *   Les règles qu'une politique « tout autoriser » garderait en base ne comptaient pas : elles ne
+ *   comptent toujours pas. Les origines d'OpenBot s'y ajoutent pendant un enregistrement, comme avant
+ *   pour une liste d'autorisation (`withRecorderOrigins`, `botBrowserNetwork`).
+ * - Sous `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (développement local seulement), « tout autoriser »
+ *   reste tout autoriser.
+ * - Les autres modes ne changent pas : une liste d'autorisation admet ce que l'administrateur y écrit,
+ *   plages privées comprises.
+ * - Quel que soit le mode, l'hôte du SearXNG du déploiement (`searchService`, l'adresse de
+ *   `SEARXNG_URL`) est un service refusé (`refusedServices`) : par son nom et par son adresse, que le
+ *   poste résout lui-même. Une règle de plage qui la contient ne le rouvre pas.
+ */
+export function botEgressPolicy(
+  policy: EgressPolicy,
+  input: {
+    allowPrivateHosts: boolean;
+    /** L'adresse de `SEARXNG_URL` (`searxngEndpoint`), ou rien. */
+    searchService?: string | null;
+  },
+): EgressPolicy {
+  const own =
+    policy.mode === "allow_all" && !input.allowPrivateHosts
+      ? {
+          mode: "allowlist_only" as const,
+          rules: publicInternetRanges().map(
+            (value): EgressRule => ({ type: "cidr", value }),
+          ),
+        }
+      : { mode: policy.mode, rules: policy.rules };
+  const service = serviceHostOf(input.searchService);
+  return service ? { ...own, refusedServices: [service] } : own;
+}
+
+/** Escouade (#112) : l'hôte d'une adresse de service, en forme canonique (sans crochets ni point final), ou null. */
+function serviceHostOf(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const host = new URL(raw).hostname
+      .toLowerCase()
+      .replace(/^\[|\]$/g, "")
+      .replace(/\.+$/, "");
+    return host || null;
+  } catch {
+    return null;
+  }
 }
 
 /** The port a URL reaches when it names none, for http(s) and ws(s) addresses alike. */

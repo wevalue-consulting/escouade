@@ -41,6 +41,9 @@ COPY toolkit toolkit
 # The server's source too: `generate-app-config` reads the tenant package through
 # `server/src/tenant-package`, so the app cannot be built without it.
 COPY server server
+# Escouade (#112) : et le filtre du poste, que `server/src/computer/target.ts` importe pour la règle
+# du nom d'un service ; la lecture du paquet y mène. Il ne lui faut que Node et `shared/`.
+COPY agent-computer/src/egress.ts agent-computer/src/egress.ts
 COPY examples examples
 RUN bun run --cwd app build
 
