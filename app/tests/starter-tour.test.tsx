@@ -99,7 +99,13 @@ type Preferences = {
 };
 function server(initial: Preferences = {}, accueil: Accueil = ACCUEIL) {
   const users: Record<string, Preferences> = { first: initial, second: {} };
-  const state = { userId: "first", failSave: false, patches: [] as unknown[] };
+  const state = {
+    userId: "first",
+    failSave: false,
+    patches: [] as unknown[],
+    preferenceReads: 0,
+    accueilReads: 0,
+  };
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     if (path.endsWith("/api/me"))
@@ -112,6 +118,7 @@ function server(initial: Preferences = {}, accueil: Accueil = ACCUEIL) {
         },
       });
     if (path.endsWith("/api/settings/preferences")) {
+      if (init?.method !== "PATCH") state.preferenceReads += 1;
       if (init?.method === "PATCH") {
         const patch = JSON.parse(String(init.body));
         state.patches.push(patch);
@@ -124,7 +131,10 @@ function server(initial: Preferences = {}, accueil: Accueil = ACCUEIL) {
       }
       return Response.json({ preferences: users[state.userId] });
     }
-    if (path.endsWith("/api/accueil")) return Response.json({ accueil });
+    if (path.endsWith("/api/accueil")) {
+      state.accueilReads += 1;
+      return Response.json({ accueil });
+    }
     throw new Error(`Unexpected HTTP request: ${path}`);
   }) as typeof fetch;
   return state;
@@ -284,6 +294,24 @@ test("a claimed tour is shown only in its saved channel, with only its colleague
     expect(view.queryByRole("region", { name: "Starter tasks" })).toBeNull();
     view.unmount();
   }
+});
+
+test("once the starter conversation is claimed, the home page and other conversations do not ask for the accueil", async () => {
+  const state = server({ starterTourChannelId: "first-channel" });
+  for (const props of [
+    { agentId: undefined, home: true },
+    { agentId: "chef-equipe" },
+    { agentId: "chef-equipe", channelId: "later-channel" },
+  ]) {
+    const reads = state.preferenceReads;
+    const view = draw(props);
+    // The person's preferences are read, and say the tour is claimed elsewhere.
+    await waitFor(() => expect(state.preferenceReads).toBeGreaterThan(reads));
+    await settleReactWork();
+    expect(view.queryByRole("region", { name: "Starter tasks" })).toBeNull();
+    view.unmount();
+  }
+  expect(state.accueilReads).toBe(0);
 });
 
 test("without a retained proposition, the three general tasks show for the colleague of the button", async () => {

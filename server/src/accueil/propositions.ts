@@ -12,8 +12,9 @@
  *   catalogue, ne passe pas.
  * - POUR CHAQUE PERSONNE (`createAccueil`) : une proposition n'est retenue que si chacun de ses outils
  *   est accordé au collègue qui la porte, annoncé par son application, toujours une lecture relue,
- *   et utilisable par la personne : l'application est ouverte sur ce déploiement, et connectée par la
- *   personne quand elle demande son propre compte. Une proposition sans outil est toujours retenue.
+ *   et utilisable par la personne : l'application est ouverte sur ce déploiement, connectée par la
+ *   personne quand elle demande son propre compte, et sinon munie de la clé du déploiement (pour
+ *   Grist, sa configuration). Une proposition sans outil est toujours retenue.
  *
  * Lu sans rien écrire : ni `listForAgent` ni `grantedTools`, qui sèment des droits dans l'édition
  * personnelle, seulement la liste des applications (`listServers`) et les connexions de la personne.
@@ -233,11 +234,24 @@ export function createAccueil(deps: AccueilDeps) {
         }
       >();
       for (const serveur of serveurs) {
+        /*
+         * Le compte qu'un appel prendra, lu comme `unavailableReason` (`plugins/app-access.ts`).
+         * Celui de la personne : connecté par elle. Une clé du déploiement en base : posée
+         * (`hasCredential`). Une clé dans la configuration du serveur (`deployment-config`, Grist) :
+         * jamais en base, et `listServers` la dit absente ; elle est là quand l'application est
+         * ouverte, sa configuration posée et valide. Aucune clé à poser (`none`, `builtin`) : rien
+         * à attendre.
+         */
+        const sorte = catalogueEntry(serveur.id)?.auth.kind;
+        const cle =
+          sorte === "deployment-config" ||
+          sorte === "none" ||
+          sorte === "builtin"
+            ? true
+            : serveur.hasCredential;
         const utilisable =
           ouverte(serveur.id) &&
-          (serveur.ownCredential
-            ? connectees.has(serveur.id)
-            : serveur.hasCredential);
+          (serveur.ownCredential ? connectees.has(serveur.id) : cle);
         for (const tool of serveur.tools)
           outils.set(tool.ref, {
             reviewedRead: tool.reviewedRead,

@@ -201,7 +201,9 @@ describe("au chargement : seules les lectures relues", () => {
 /*
  * POUR CHAQUE PERSONNE. Un paquet de trois collègues : le chef d'équipe (deux propositions, sans
  * application), `docs` (une lecture de Docs, puis une sans application) et `grist` (une lecture de
- * Grist). Docs est ouvert avec le compte du déploiement ; Grist demande le compte de la personne.
+ * Grist). Les deux applications sont décrites comme `listServers` les rend, d'après le catalogue :
+ * Docs demande le compte de chaque personne (`user-oauth`) ; la clé de Grist est dans la
+ * configuration du serveur (`deployment-config`), jamais en base, donc `hasCredential` est faux.
  */
 
 const profil = (id: string, systemOwned = false): ProfilAccueil => ({
@@ -223,7 +225,7 @@ function deps(overrides: Partial<AccueilDeps> = {}) {
     {
       id: "lasuite-docs",
       hasCredential: true,
-      ownCredential: false,
+      ownCredential: true,
       tools: [
         {
           ref: "lasuite-docs/read_document",
@@ -235,7 +237,7 @@ function deps(overrides: Partial<AccueilDeps> = {}) {
     {
       id: "grist",
       hasCredential: false,
-      ownCredential: true,
+      ownCredential: false,
       tools: [
         {
           ref: "grist/read_records",
@@ -283,7 +285,12 @@ const titres = (list: { agentId: string; title: string }[]) =>
 
 describe("pour chaque personne : ce que le serveur retient", () => {
   test("le chef d'équipe d'abord, puis l'ordre du paquet ; la première de chacun, puis les deuxièmes, trois au plus", async () => {
-    const accueil = await createAccueil(deps()).pour(PERSONNE);
+    const accueil = await createAccueil(
+      deps({
+        connexions: async () => new Set(["lasuite-docs"]),
+        ouverte: (serverId) => serverId !== "grist",
+      }),
+    ).pour(PERSONNE);
     expect(accueil.collegues.map(({ id }) => id)).toEqual([
       "chef",
       "docs",
@@ -291,7 +298,7 @@ describe("pour chaque personne : ce que le serveur retient", () => {
     ]);
     expect(accueil.collegues[0]?.teamLead).toBe(true);
     expect(accueil.cible).toBe("chef");
-    // Grist n'est pas connecté par Alice : sa proposition n'est pas retenue.
+    // Grist n'est pas configuré sur ce déploiement : sa proposition n'est pas retenue.
     expect(titres(accueil.propositions)).toEqual([
       "chef: Découvrir l'équipe",
       "docs: Lire un document",
@@ -308,53 +315,97 @@ describe("pour chaque personne : ce que le serveur retient", () => {
     ]);
   });
 
-  test("une application qui demande le compte de la personne compte une fois connectée par elle", async () => {
-    const accueil = await createAccueil(
-      deps({ connexions: async () => new Set(["grist"]) }),
+  test("Docs demande le compte de la personne : sa lecture ne compte qu'une fois Docs connecté par elle", async () => {
+    const avant = await createAccueil(deps()).pour(PERSONNE);
+    expect(titres(avant.retenues)).toContain("docs: Résumer un compte rendu");
+    expect(titres(avant.retenues)).not.toContain("docs: Lire un document");
+    expect(titres(avant.propositions)).toEqual([
+      "chef: Découvrir l'équipe",
+      "docs: Résumer un compte rendu",
+      "grist: Lire le suivi",
+    ]);
+    const apres = await createAccueil(
+      deps({ connexions: async () => new Set(["lasuite-docs"]) }),
     ).pour(PERSONNE);
-    expect(titres(accueil.propositions)).toEqual([
+    expect(titres(apres.propositions)).toEqual([
       "chef: Découvrir l'équipe",
       "docs: Lire un document",
       "grist: Lire le suivi",
     ]);
   });
 
-  test("un outil non accordé au collègue, une application fermée ou sans compte : non retenue", async () => {
-    const seul = (overrides: Partial<AccueilDeps>) =>
+  test("Grist : sa clé est dans la configuration du serveur, jamais en base ; configuré, sa lecture compte sans connexion", async () => {
+    const seulGrist = (ouverte: boolean) =>
+      createAccueil(
+        deps({
+          paquet: [
+            {
+              id: "grist",
+              starterSuggestions: [
+                proposition("Lire le suivi", ["grist/read_records"]),
+              ],
+            },
+          ],
+          collegues: async () => [profil("grist")],
+          // Sa configuration posée et valide, ou absente (`closedEntryRefusal`).
+          ouverte: () => ouverte,
+        }),
+      ).pour(PERSONNE);
+    // `hasCredential` est faux, comme `listServers` le dit toujours pour Grist, et rien n'est connecté.
+    expect(titres((await seulGrist(true)).propositions)).toEqual([
+      "grist: Lire le suivi",
+    ]);
+    expect((await seulGrist(false)).generales).toBe(true);
+  });
+
+  test("un outil non accordé au collègue, une application fermée ou sans clé : non retenue", async () => {
+    /*
+     * Exa avec la clé du déploiement (`deployment-bearer`) : sa clé est en base, et `listServers`
+     * dit si elle est posée. Exa sans clé (`none`) n'en attend aucune.
+     */
+    const lecture = (server: string) => `${server}/web_search_exa`;
+    const seul = (server: string, overrides: Partial<AccueilDeps>) =>
       createAccueil({
         ...deps(overrides),
         paquet: [
           {
-            id: "docs",
+            id: "veille",
             starterSuggestions: [
-              proposition("Lire un document", ["lasuite-docs/read_document"]),
+              proposition("Chercher sur le web", [lecture(server)]),
             ],
           },
         ],
-        collegues: async () => [profil("docs")],
+        collegues: async () => [profil("veille")],
       }).pour(PERSONNE);
-    const serveur = (patch: Partial<ServeurAccueil>) => async () => [
-      {
-        id: "lasuite-docs",
-        hasCredential: true,
-        ownCredential: false,
-        tools: [
-          {
-            ref: "lasuite-docs/read_document",
-            reviewedRead: true,
-            grantedTo: ["docs"],
-          },
-        ],
-        ...patch,
-      },
-    ];
-    expect((await seul({})).generales).toBe(false);
+    const serveur =
+      (server: string, patch: Partial<ServeurAccueil> = {}) =>
+      async () => [
+        {
+          id: server,
+          hasCredential: true,
+          ownCredential: false,
+          tools: [
+            {
+              ref: lecture(server),
+              reviewedRead: true,
+              grantedTo: ["veille"],
+            },
+          ],
+          ...patch,
+        },
+      ];
+    const avecCle = (overrides: Partial<AccueilDeps>) =>
+      seul("exa-authenticated", {
+        serveurs: serveur("exa-authenticated"),
+        ...overrides,
+      });
+    expect((await avecCle({})).generales).toBe(false);
     // Accordé à un autre collègue seulement.
-    const ailleurs = await seul({
-      serveurs: serveur({
+    const ailleurs = await avecCle({
+      serveurs: serveur("exa-authenticated", {
         tools: [
           {
-            ref: "lasuite-docs/read_document",
+            ref: lecture("exa-authenticated"),
             reviewedRead: true,
             grantedTo: ["autre"],
           },
@@ -363,21 +414,33 @@ describe("pour chaque personne : ce que le serveur retient", () => {
     });
     expect(ailleurs.generales).toBe(true);
     // Fermée sur ce déploiement.
-    expect((await seul({ ouverte: () => false })).generales).toBe(true);
-    // Sans compte du déploiement.
+    expect((await avecCle({ ouverte: () => false })).generales).toBe(true);
+    // Sans la clé du déploiement.
     expect(
-      (await seul({ serveurs: serveur({ hasCredential: false }) })).generales,
+      (
+        await avecCle({
+          serveurs: serveur("exa-authenticated", { hasCredential: false }),
+        })
+      ).generales,
     ).toBe(true);
+    // Une application qui n'attend aucune clé : retenue sans elle.
+    expect(
+      (
+        await seul("exa", {
+          serveurs: serveur("exa", { hasCredential: false }),
+        })
+      ).generales,
+    ).toBe(false);
     // Que l'application n'annonce plus comme lecture relue.
     expect(
       (
-        await seul({
-          serveurs: serveur({
+        await avecCle({
+          serveurs: serveur("exa-authenticated", {
             tools: [
               {
-                ref: "lasuite-docs/read_document",
+                ref: lecture("exa-authenticated"),
                 reviewedRead: false,
-                grantedTo: ["docs"],
+                grantedTo: ["veille"],
               },
             ],
           }),
@@ -385,7 +448,7 @@ describe("pour chaque personne : ce que le serveur retient", () => {
       ).generales,
     ).toBe(true);
     // Que l'application n'annonce pas du tout.
-    expect((await seul({ serveurs: async () => [] })).generales).toBe(true);
+    expect((await avecCle({ serveurs: async () => [] })).generales).toBe(true);
   });
 
   test("sans proposition retenue : les trois tâches générales, au collègue du bouton, qui ouvre la conversation de départ", async () => {
@@ -447,7 +510,7 @@ describe("pour chaque personne : ce que le serveur retient", () => {
       },
     };
     const avant = departPour(counted, { read: async () => ({}) });
-    expect(await avant(PERSONNE)).toEqual(["chef", "docs"]);
+    expect(await avant(PERSONNE)).toEqual(["chef", "docs", "grist"]);
     const apres = departPour(counted, {
       read: async () => ({ starterTourChannelId: "c-1" }),
     });

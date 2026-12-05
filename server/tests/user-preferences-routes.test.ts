@@ -105,6 +105,9 @@ test.each([
   { starterTourDismissed: false },
   { starterTourDismissed: null },
   { starterTourChannelId: "replacement" },
+  { approvalCardExplained: false },
+  { approvalCardExplained: "yes" },
+  { approvalCardExplained: null },
 ])("rejects invalid or extra preference fields: %j", async (body) => {
   const { appFor, state } = fixture();
   expect((await appFor("alice").request(path, patch(body))).status).toBe(400);
@@ -155,6 +158,44 @@ test("saves the self-host banner dismissal without touching message list emphasi
       proactive: "on",
     },
   });
+});
+
+/*
+ * Escouade (#84, spec 03 §4) : la bulle de la première carte de validation, vue, est gardée pour la
+ * personne seule, sans toucher aux autres préférences ; elle ne se remet jamais à faux.
+ */
+test("keeps the first approval card's explanation as seen, for that person only, and never unsees it", async () => {
+  const { appFor } = fixture();
+  const alice = appFor("alice");
+  await alice.request(path, patch({ skin: "openduet" }));
+  const saved = await alice.request(
+    path,
+    patch({ approvalCardExplained: true }),
+  );
+  expect(saved.status).toBe(200);
+  expect(await (await appFor("alice").request(path)).json()).toEqual({
+    preferences: {
+      messageListEmphasis: "thread",
+      selfHostBannerDismissed: false,
+      approvalCardExplained: true,
+      narration: null,
+      skin: "openduet",
+      proactive: "on",
+    },
+  });
+  expect(
+    (await (await appFor("bob").request(path)).json()).preferences
+      .approvalCardExplained,
+  ).toBe(false);
+  const unseen = await alice.request(
+    path,
+    patch({ approvalCardExplained: false }),
+  );
+  expect(unseen.status).toBe(400);
+  expect(
+    (await (await appFor("alice").request(path)).json()).preferences
+      .approvalCardExplained,
+  ).toBe(true);
 });
 
 test("keeps the person's narration choice without touching the others, and starts with none made", async () => {

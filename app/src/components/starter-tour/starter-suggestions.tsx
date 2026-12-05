@@ -43,14 +43,15 @@ function EligibleStarterSuggestions(props: Props) {
     // A tour claimed in another window must not repeat on return.
     refetchOnWindowFocus: true,
   });
-  const accueil = useQuery({ ...accueilQueryOptions(), enabled: !!user });
-  if (
-    !user ||
-    !preferences.data ||
-    !accueil.data ||
-    !showStarterTour(preferences.data, props.channelId)
-  )
-    return null;
+  // Demandé seulement là où des propositions peuvent encore s'afficher : une fois la conversation de
+  // départ retenue, ni la page d'accueil ni une autre conversation ne relisent l'accueil.
+  const visible =
+    !!preferences.data && showStarterTour(preferences.data, props.channelId);
+  const accueil = useQuery({
+    ...accueilQueryOptions(),
+    enabled: !!user && visible,
+  });
+  if (!user || !visible || !accueil.data) return null;
   const shown = propositionsFor(accueil.data, props);
   if (shown.length === 0) return null;
   return (
