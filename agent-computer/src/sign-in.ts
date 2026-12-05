@@ -266,8 +266,10 @@ export async function fillSignIn(
     if (!found.password && !found.username)
       return answer("There is no sign-in form on the page the Bot has open.");
     const usernameField = page.locator(`[${LOGIN_ATTRIBUTE}="username"]`);
+    // The username is a secret from the model as much as the password: marked the same way, so the
+    // next snapshot of this page says the field is filled, never what with.
     if (found.username && input.username)
-      await usernameField.fill(input.username, { timeout: STEP_TIMEOUT_MS });
+      await typeSecret(usernameField, input.username);
     if (!found.password) {
       // Two steps: username first, then the site shows the password field.
       if (!input.username)

@@ -33,6 +33,7 @@ import {
 } from "../src/passwords/routes";
 import {
   createSignInService,
+  scrub,
   signInToolResult,
 } from "../src/passwords/service";
 import { createMemoryPasswordStore } from "../src/passwords/store";
@@ -50,6 +51,8 @@ import { originOf, type SignInRequestRecord } from "../src/passwords/types";
 const PASSWORD = "Tr0ub4dor&3-never-show-me";
 const USERNAME = "alice.private@example.test";
 const CODE = "918273";
+/** The username as a site writes it into an address: `%40` for `@`. */
+const USERNAME_ENCODED = encodeURIComponent(USERNAME);
 const KEY = Buffer.alloc(32, 7).toString("base64");
 
 function fakeGateway(
@@ -248,6 +251,122 @@ describe("a sign-in request answered with a typed login", () => {
       .catch((error: Error) => error.message);
     expectNoCredential(
       everything(failure, trail.rows, [...store.requests.values()]),
+    );
+  });
+});
+
+describe("the username, a secret from the model as much as the password", () => {
+  function expectNoUsername(text: string) {
+    expect(text).not.toContain(USERNAME);
+    expect(text.toLowerCase()).not.toContain(USERNAME_ENCODED.toLowerCase());
+  }
+
+  test("is hidden as typed and as written into an address, in any case", () => {
+    const name = "Jean Dupont+test@example.test";
+    const out = scrub(
+      [
+        name,
+        encodeURIComponent(name),
+        encodeURIComponent(name).toLowerCase(),
+        new URLSearchParams({ u: name }).toString(),
+        name.toUpperCase(),
+      ].join(" | "),
+      [name],
+    );
+    expect(out).not.toContain("Dupont");
+    expect(out.toLowerCase()).not.toContain("dupont");
+    expect(out.match(/\[hidden\]/g)).toHaveLength(5);
+    // A value too short to be told apart from ordinary words is left alone, as before.
+    expect(scrub("a-b", ["ab"])).toBe("a-b");
+  });
+
+  test("never reaches the Bot in the address of the page a login reached", async () => {
+    const { service, resolved, trail, store } = setup({
+      fill: {
+        url: `https://example.com/home?user=${USERNAME_ENCODED}&raw=${USERNAME}`,
+      },
+    });
+    const request = await service.request({
+      ownerUserId: "owner",
+      botId: "bot",
+      site: "example.com",
+      actor,
+    });
+    const view = await service.submit("owner", request.id, actor, {
+      username: USERNAME,
+      password: PASSWORD,
+    });
+    expect(view.status).toBe("signed_in");
+    const toolResult = signInToolResult(resolved[0] as SignInRequestRecord);
+    // The address is still there, minus the username.
+    expect(toolResult.result).toContain(
+      "https://example.com/home?user=[hidden]",
+    );
+    expectNoUsername(
+      everything(toolResult, view.outcome, trail.rows, [
+        ...store.requests.values(),
+      ]),
+    );
+  });
+
+  test("never reaches the Bot in an error the computer words", async () => {
+    const { service, store, trail } = setup({
+      fill: {
+        error: `no account for ${USERNAME} at /login?u=${USERNAME_ENCODED}`,
+      },
+    });
+    const request = await service.request({
+      ownerUserId: "owner",
+      botId: "bot",
+      site: "example.com",
+      actor,
+    });
+    const failure = await service
+      .submit("owner", request.id, actor, {
+        username: USERNAME,
+        password: PASSWORD,
+      })
+      .catch((error: Error) => error.message);
+    expect(failure).toContain("no account for [hidden]");
+    expectNoUsername(
+      everything(failure, trail.rows, [...store.requests.values()]),
+    );
+  });
+
+  test("is still hidden at the code step, in its error and in the page it reaches", async () => {
+    const context = setup({
+      fill: { codeRequested: true, url: "https://example.com/mfa" },
+      code: [
+        { error: `code refused for ${USERNAME_ENCODED}` },
+        { url: `https://example.com/welcome/${USERNAME_ENCODED}` },
+      ],
+    });
+    const request = await context.service.request({
+      ownerUserId: "owner",
+      botId: "bot",
+      site: "example.com",
+      actor,
+    });
+    await context.service.submit("owner", request.id, actor, {
+      username: USERNAME,
+      password: PASSWORD,
+    });
+    const refused = await context.service
+      .submitCode("owner", request.id, actor, { code: CODE })
+      .catch((error: Error) => error.message);
+    expect(refused).toContain("code refused for [hidden]");
+    const done = await context.service.submitCode("owner", request.id, actor, {
+      code: CODE,
+    });
+    expect(done.status).toBe("signed_in");
+    expect(done.outcome).toContain("https://example.com/welcome/[hidden]");
+    const toolResult = signInToolResult(
+      context.resolved[0] as SignInRequestRecord,
+    );
+    expectNoUsername(
+      everything(refused, done, toolResult, context.trail.rows, [
+        ...context.store.requests.values(),
+      ]),
     );
   });
 });
