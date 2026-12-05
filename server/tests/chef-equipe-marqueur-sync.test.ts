@@ -2,7 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { AgentProfileStore } from "../src/agents/profile-store";
@@ -271,8 +271,12 @@ describe("le marqueur posé à l'écran et le redémarrage", () => {
     await synchronizeTenantPackage(database, loaded);
     await database
       .update(agents)
-      .set({ configuration: JSON.stringify({ systemPrompt: "Aide." }) })
+      .set({
+        // Une chaîne JSON, comme l'écrivaient d'anciens bureaux (même forme que #80).
+        configuration: sql`to_jsonb(${JSON.stringify({ systemPrompt: "Aide." })}::text)`,
+      })
       .where(eq(agents.id, ids.a));
+    expect(typeof (await configurationOf(ids.a))).toBe("string");
     expect((await team.setTeamLead(ids.a, true))?.changed).toBe(true);
     expect(await configurationOf(ids.a)).toEqual({
       systemPrompt: "Aide.",
