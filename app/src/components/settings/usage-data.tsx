@@ -15,10 +15,6 @@ import { desktopUsageDataQueryOptions } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { t } from "@/lib/i18n";
 
-/** What OpenBot Desktop sends, and what it never does, in full. */
-export const USAGE_DATA_DOC =
-  "https://github.com/CopilotKit/OpenBot/blob/main/desktop/TELEMETRY.md";
-
 /**
  * Settings → General's Share usage data: the opt-out that otherwise needs an environment variable,
  * as one switch. Off stops the desktop app's own usage data and the CLI's at once, and the server's
@@ -27,6 +23,9 @@ export const USAGE_DATA_DOC =
  * Only inside OpenBot Desktop, which sends this data and keeps the choice. A self-hosted OpenBot
  * sets its telemetry in its own configuration, so the section isn't drawn there. An older desktop
  * app that can't say draws nothing either.
+ *
+ * Escouade (#185, spec 10 §4) : le lien « Ce qu'envoie Escouade » menait à la documentation de
+ * l'amont (`desktop/TELEMETRY.md`) ; il part sans texte, avec l'application de bureau (spec 09).
  */
 export function UsageDataSection() {
   const usageData = useQuery(desktopUsageDataQueryOptions());
@@ -54,15 +53,7 @@ export function UsageDataSection() {
                 : t(
                     "Escouade envoie des données d'utilisation, liées à votre compte Escouade. Il n'envoie jamais vos conversations, vos fichiers ni vos clés. Les changements s'appliquent au prochain démarrage d'Escouade.",
                     "OpenBot sends usage data, linked to your OpenBot account. It never sends your conversations, files or keys. Changes apply the next time OpenBot starts.",
-                  )}{" "}
-              <a
-                className="underline underline-offset-2 hover:text-foreground"
-                href={USAGE_DATA_DOC}
-                rel="noopener noreferrer"
-                target="_blank"
-              >
-                {t("Ce qu'envoie Escouade", "What OpenBot sends")}
-              </a>
+                  )}
             </ItemDescription>
             {change.error ? (
               <p className="text-destructive text-sm" role="alert">

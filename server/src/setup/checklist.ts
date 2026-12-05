@@ -1,3 +1,4 @@
+import type { GuideRef } from "@openbot/shared/guide";
 import { Hono, type MiddlewareHandler } from "hono";
 import type { AppVariables } from "../auth/guards";
 import type { DeploymentConfig } from "../config";
@@ -36,9 +37,18 @@ import type { BrokerProvider } from "../plugins/access";
  * A person's own apps have no row here: Connections lists those.
  */
 
-/** The guides a fix links to. The repository is where the docs ship from. */
-const DOCS = "https://github.com/CopilotKit/openbot/blob/main/docs";
-const QUICK_START = "https://github.com/CopilotKit/openbot#quick-start";
+/**
+ * Escouade (#185, spec 10 §4) : la page et la section du guide qui disent comment combler un manque.
+ * Une aide nomme sa section, sans lien : la documentation de l'amont décrivait un autre produit.
+ */
+const MODEL_GUIDE: GuideRef = {
+  page: "administrateurs",
+  section: "Brancher Albert",
+};
+const COMPUTER_GUIDE: GuideRef = {
+  page: "configuration",
+  section: "Postes et superviseur",
+};
 
 /** How long a "Check again" is answered from the last one, so a held button is not a flood. */
 export const RECHECK_INTERVAL_MS = 10_000;
@@ -51,18 +61,19 @@ export type SetupRowId = "model" | "computer" | "apps" | "chat";
 /**
  * How a gap is closed, or null when there is nothing for the reader to do.
  *
- * - `env`: variables to set on the server, by name, and a guide. Only ever sent to an admin.
+ * - `env`: variables to set on the server, by name, and the section of the guide that says how. Only
+ *   ever sent to an admin.
  * - `page`: a screen in the app that closes it. `path` is in-app, never another origin.
  */
 export type SetupFix =
   | {
       kind: "env";
       names: string[];
-      docsUrl: string;
+      guide: GuideRef;
       /** A screen that does the same job, where there is one. */
       page?: { label: string; path: string };
     }
-  | { kind: "page"; label: string; path: string; docsUrl?: string };
+  | { kind: "page"; label: string; path: string; guide?: GuideRef };
 
 /**
  * What a row says about its dependency.
@@ -281,7 +292,7 @@ function computerRow(status: SetupStatus, personal: boolean) {
     fix: {
       kind: "env" as const,
       names: ["AGENT_COMPUTER_URL", "COMPUTER_TOKEN"],
-      docsUrl: `${DOCS}/configuration.md#computer-and-supervisor`,
+      guide: COMPUTER_GUIDE,
     },
   };
 }
@@ -296,7 +307,7 @@ function modelRow(
   const fix: SetupFix = {
     kind: "env",
     names: [KEY_NAME[model.provider]],
-    docsUrl: QUICK_START,
+    guide: MODEL_GUIDE,
     page: personal
       ? { label: "Keys", path: "/settings/credentials" }
       : { label: "Credentials", path: "/admin/credentials" },

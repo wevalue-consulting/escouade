@@ -98,7 +98,7 @@ const NAMED_IN_SOURCE: Record<string, [lines: number, reason: string]> = {
     "sa section « Modèle d'IA » et sa fenêtre de configuration",
   ],
   "components/settings/browsers/connected-browsers.tsx": [1, "OpenBot Desktop"],
-  "components/settings/usage-data.tsx": [6, "ses données d'utilisation"],
+  "components/settings/usage-data.tsx": [4, "ses données d'utilisation"],
   "lib/desktop/mutations.ts": [2, "ses services"],
   "lib/desktop/part-names.ts": [1, "ses services"],
   "lib/desktop/queries.ts": [3, "sa version et ses erreurs"],

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { sectionOf } from "../../tests/support/guide-section";
 import {
   CATALOGUE,
   type CatalogueEntry,
@@ -489,6 +490,13 @@ describe("Routines", () => {
 
   test("is reached through the builtin transport, not a vendor", () => {
     expect(entry?.transport).toBe("builtin-routines");
+  });
+
+  // Escouade (#185, spec 10 §4) : sa documentation est la page Routines du guide, nommée sans lien.
+  test("names its page of the guide, and links to no vendor docs", () => {
+    expect(entry?.docsUrl).toBe("");
+    expect(entry?.guide).toEqual({ page: "routines" });
+    expect(() => sectionOf({ page: "routines" })).not.toThrow();
   });
 
   test("pins the exact write list, so a dropped or renamed entry fails here", () => {

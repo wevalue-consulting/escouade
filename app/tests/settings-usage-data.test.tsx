@@ -80,7 +80,7 @@ function renderGeneral() {
   );
 }
 
-test("Share usage data says what is sent and when a change applies, and links what OpenBot sends", async () => {
+test("Share usage data says what is sent and when a change applies, with no link to the upstream docs (#185)", async () => {
   const view = renderGeneral();
   await view.findByRole("heading", { name: "Privacy" });
   const toggle = view.getByRole("switch", { name: "Share usage data" });
@@ -90,11 +90,8 @@ test("Share usage data says what is sent and when a change applies, and links wh
       /It never sends your conversations, files or keys\. Changes apply the next time OpenBot starts\./,
     ),
   ).toBeTruthy();
-  expect(
-    view.getByRole("link", { name: "What OpenBot sends" }).getAttribute("href"),
-  ).toBe(
-    "https://github.com/CopilotKit/OpenBot/blob/main/desktop/TELEMETRY.md",
-  );
+  expect(view.queryByRole("link", { name: /sends/ })).toBeNull();
+  expect(view.container.innerHTML).not.toMatch(/github\.com/i);
 });
 
 test("turning it off asks the desktop app to write the opt-out, and the switch shows it", async () => {

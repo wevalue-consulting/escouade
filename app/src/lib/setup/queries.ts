@@ -1,3 +1,4 @@
+import type { GuideRef } from "@openbot/shared/guide";
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
@@ -17,10 +18,11 @@ export type SetupFix =
   | {
       kind: "env";
       names: string[];
-      docsUrl: string;
+      /** The page and section of the documentation that say how. Named, never linked (#185). */
+      guide: GuideRef;
       page?: { label: string; path: string };
     }
-  | { kind: "page"; label: string; path: string; docsUrl?: string };
+  | { kind: "page"; label: string; path: string; guide?: GuideRef };
 
 /**
  * `ready` works, as far as the server can tell. `needs_setup` does not, and the row says why.

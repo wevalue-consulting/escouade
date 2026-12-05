@@ -71,9 +71,24 @@ const notionServer = {
   ownerGrantsChosen: null,
 } as unknown as PluginServer;
 
+/** Routines, as the server lists it: built in, with its page of the guide and no vendor docs. */
+const catalogueRoutines = {
+  key: "routines",
+  title: "Routines",
+  vendor: "Escouade",
+  summary: "Scheduled work.",
+  docsUrl: "",
+  guide: { page: "routines" },
+  auth: "builtin",
+  perInstance: false,
+};
+
+/** The catalogue the next page lists. Reset to Notion alone before each test. */
+let catalogue: unknown[] = [catalogueNotion];
+
 function pageWith(servers: PluginServer[]): PluginsPage {
   return {
-    catalogue: [catalogueNotion],
+    catalogue,
     servers,
     skills: [],
     botsMayCallBack: true,
@@ -111,6 +126,7 @@ const originalFetch = global.fetch;
 beforeEach(() => {
   writes.length = 0;
   connections = [];
+  catalogue = [catalogueNotion];
   global.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const path = String(input).split("?")[0];
@@ -579,6 +595,24 @@ test("Routines is always on in the team edition too, with no switch to turn it o
   expect(await view.findByText("Always on")).toBeTruthy();
   expect(view.queryByText("Enable for this deployment")).toBeNull();
   expect(view.queryByRole("switch", { name: /Routines/ })).toBeNull();
+});
+
+test("Routines' Documentation row names its page of the guide, and links nowhere (#185)", async () => {
+  catalogue = [catalogueNotion, catalogueRoutines];
+  const routines = {
+    ...notionServer,
+    id: "routines",
+    title: "Routines",
+    url: "builtin://routines/",
+    dynamicClient: false,
+  } as PluginServer;
+  const view = draw("team", [routines], "routines");
+  expect(
+    await view.findByText("See the Routines page of the documentation."),
+  ).toBeTruthy();
+  expect(view.getByText("Documentation")).toBeTruthy();
+  expect(view.queryByRole("link", { name: /Documentation/ })).toBeNull();
+  expect(view.container.innerHTML).not.toMatch(/github\.com/i);
 });
 
 /** Gmail's tools whose names read as their stored ids did, as Composio lists them on main cb764bf6. */
