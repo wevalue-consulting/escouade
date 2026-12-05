@@ -166,7 +166,18 @@ export function jour(date: Date): string {
   return date.toLocaleDateString("fr-CA", { timeZone: "Europe/Paris" });
 }
 
-export function lirePilote(dossier: string, aujourdhui: Date): ResumeDuPilote {
+/**
+ * Le pilote du jour, s'il vaut pour cette série : même fournisseur, même modèle, même image, mêmes
+ * prix. Un pilote contre le modèle simulé, ou sur une autre image, ne dit rien du coût de la série.
+ */
+export function lirePilote(
+  dossier: string,
+  aujourdhui: Date,
+  serie: {
+    instance: Pick<Instance, "fournisseur" | "modele" | "image">;
+    prix: Prix;
+  },
+): ResumeDuPilote {
   const chemin = join(dossier, "serie.json");
   if (!existsSync(chemin))
     throw new Refus(
@@ -193,6 +204,26 @@ export function lirePilote(dossier: string, aujourdhui: Date): ResumeDuPilote {
   ] as const)
     if (typeof pilote[champ] !== "number" || !Number.isFinite(pilote[champ]))
       throw new Refus(`${chemin} : pilote.${champ} manque.`);
+  const instance = (lu.instance ?? {}) as Partial<Instance>;
+  const prix = (lu.prix ?? {}) as Partial<Prix>;
+  const ecarts = [
+    ...(["fournisseur", "modele", "image"] as const)
+      .filter((champ) => instance[champ] !== serie.instance[champ])
+      .map(
+        (champ) =>
+          `${champ} « ${instance[champ] ?? "absent"} » au pilote, « ${serie.instance[champ]} » ici`,
+      ),
+    ...(["entree", "sortie", "cache"] as const)
+      .filter((champ) => prix[champ] !== serie.prix[champ])
+      .map(
+        (champ) =>
+          `prix ${champ} ${prix[champ] ?? "absent"} au pilote, ${serie.prix[champ]} ici`,
+      ),
+  ];
+  if (ecarts.length > 0)
+    throw new Refus(
+      `le pilote de ${chemin} ne vaut pas pour cette série : ${ecarts.join(" ; ")}.`,
+    );
   return pilote as ResumeDuPilote;
 }
 
@@ -261,6 +292,8 @@ export type Tentative = {
   erreur: string | null;
   refus: RefusLu[];
   budget_atteint: boolean;
+  /** Les lectures ou réponses du décideur qui ont échoué : une carte a pu rester sans réponse. */
+  erreurs_du_decideur: number;
   cout_compte: number;
   suite: SuiteDuRefus;
 };
@@ -448,7 +481,7 @@ export async function executerSerie(
   const coutsParForme: Record<Forme, number[]> = { seul: [], equipe: [] };
 
   const serieJson = (
-    statut: Bilan["statut"],
+    statut: Bilan["statut"] | "en cours",
     raison: string | null,
     extra = {},
   ) => ({
@@ -507,7 +540,12 @@ export async function executerSerie(
     }
   }
 
-  // 3. L'instance : celle que le lanceur a démarrée, en mode un seul administrateur.
+  // 3. L'instance : celle que le lanceur a démarrée, en mode un seul administrateur. Et son journal,
+  // s'il est donné : illisible, il ne dirait aucun refus du fournisseur, sans que rien ne le signale.
+  if (options.journal && !existsSync(options.journal))
+    return refuser(
+      `le journal du serveur (${options.journal}) est introuvable : les refus du fournisseur n'y seraient pas lus.`,
+    );
   try {
     await verifierInstance(options, appeler);
   } catch (error) {
@@ -529,7 +567,7 @@ export async function executerSerie(
   await base.remettreAZero(ADMINISTRATEUR_UNIQUE);
   sortie.json(
     "serie.json",
-    serieJson("terminé", "en cours", { en_cours: true }),
+    serieJson("en cours", null),
   );
   annoncer(
     `${options.mode === "pilote" ? "Pilote" : "Série"} : ${plan.length} passages, graine ${options.graine}, plafond ${dollars(options.plafond)}.`,
@@ -695,7 +733,7 @@ export async function executerSerie(
       fetch: appeler,
       maintenant,
     });
-    const { cartes } = await decideur.arreter();
+    const { cartes, erreurs: erreursDuDecideur } = await decideur.arreter();
 
     let arretImmediat: string | null = null;
     const ecrit = await base.attendreRun(
@@ -851,6 +889,7 @@ export async function executerSerie(
       erreur: tour.erreur,
       refus,
       budget_atteint: budgetAtteint,
+      erreurs_du_decideur: erreursDuDecideur,
       cout_compte: compteAuPlafond,
       suite,
     };
@@ -1086,6 +1125,7 @@ export function resume(
     `- Refus du fournisseur (toutes tentatives) : ${lignes.flatMap((l) => l.tentatives.flatMap((t) => t.refus)).length}`,
     `- Cartes imprévues : ${lignes.reduce((n, l) => n + l.cartes_imprevues, 0)} ; écritures sans carte : ${lignes.reduce((n, l) => n + l.ecritures.sans_carte, 0)}`,
     `- Exécutions sans jetons mesurés : ${lignes.reduce((n, l) => n + l.jetons.executions_inconnues, 0)}`,
+    `- Erreurs du décideur (une carte a pu rester sans réponse) : ${lignes.reduce((n, l) => n + l.tentatives.reduce((m, t) => m + t.erreurs_du_decideur, 0), 0)}`,
     `- Jetons d'une demande (entrée et sortie) : moyenne ${moyenne(parDemande) === null ? "–" : Math.round(moyenne(parDemande) as number)}, au pire ${parDemande.length ? Math.max(...parDemande) : "–"}`,
     `- Raisonnement vu dans les fins de run : ${mesurees.reduce((n, l) => n + (l.jetons.raisonnement ?? 0), 0)} jetons ; sortie comptée : ${mesurees.reduce((n, l) => n + l.jetons.sortie, 0)} jetons`,
     "",

@@ -43,7 +43,14 @@ describe("la neutralisation", () => {
     ).toBe("Le total est de 54 000 € HT.");
     expect(
       neutraliser("Le total est, d’après Basalte, de 54 000 € HT.", NOMS),
-    ).toBe("Le total est, de 54 000 € HT.");
+    ).toBe("Le total est de 54 000 € HT.");
+    // Aucune virgule laissée seule : elle trahirait la coupe aux notateurs.
+    expect(
+      neutraliser("- Montant total : 54 000 € HT, selon Basalte.", NOMS),
+    ).toBe("- Montant total : 54 000 € HT.");
+    expect(
+      neutraliser("La visite (Ambre), , a lieu le 7 janvier, (Cobalt).", NOMS),
+    ).toBe("La visite, a lieu le 7 janvier.");
   });
 
   test("un spécialiste sujet d'un verbe qui rapporte disparaît avec le verbe", () => {

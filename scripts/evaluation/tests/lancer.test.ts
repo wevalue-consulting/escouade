@@ -219,6 +219,40 @@ describe("le plafond", () => {
     ).toEqual([]);
   });
 
+  test("un pilote d'un autre modèle, d'une autre image ou à d'autres prix ne vaut pas pour la série", async () => {
+    // Le pilote contre le modèle simulé, presque gratuit, ne doit pas ouvrir la série du vrai modèle.
+    const pilote = join(dossier(), "pilote");
+    expect((await lancer([...PILOTE, "--resultats", pilote], [bon, bon])).code).toBe(0);
+    const serie = (prix: string) => [
+      "--plafond",
+      "40",
+      "--prix",
+      prix,
+      "--prix-source",
+      "essai",
+      "--pilote-resultats",
+      pilote,
+      "--resultats",
+      join(dossier(), "serie"),
+    ];
+    for (const [quoi, argv, environnement] of [
+      ["modèle", serie("2,8,0.2"), { EVALUATION_MODELE: "vrai-modele" }],
+      ["fournisseur", serie("2,8,0.2"), { EVALUATION_FOURNISSEUR: "openai (api.fournisseur.test)" }],
+      ["image", serie("2,8,0.2"), { EVALUATION_IMAGE: "escouade:autre" }],
+      ["prix", serie("3,8,0.2"), {}],
+    ] as const) {
+      const { code, erreur, instance } = await lancer([...argv], [bon], {
+        environnement: { ...environnement },
+      });
+      expect([quoi, code]).toEqual([quoi, 2]);
+      expect(erreur.join("\n")).toContain("ne vaut pas pour cette série");
+      expect(instance.requetes).toEqual([]);
+    }
+    // Le même pilote, pour la même instance et les mêmes prix, ouvre la série.
+    const memes = await lancer(serie("2,8,0.2"), [bon]);
+    expect(memes.code).toBe(0);
+  });
+
   test("la série sans le pilote du jour ne part pas", async () => {
     const { code, erreur, instance } = await lancer(
       [

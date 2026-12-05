@@ -275,6 +275,18 @@ describe("le pilote", () => {
     expect(bilan.statut).toBe("refusé");
     expect(instance.requetes).toEqual([]);
   });
+
+  test("un journal du serveur introuvable : rien ne part, les refus n'y seraient pas lus", async () => {
+    const { bilan, instance, serie } = await lancer(
+      [bonSeul],
+      {},
+      join(dossier(), "absent", "serveur.log"),
+    );
+    expect(bilan.statut).toBe("refusé");
+    expect(bilan.raison).toContain("journal du serveur");
+    expect(instance.requetes).toEqual([]);
+    expect(serie.statut).toBe("refusé");
+  });
 });
 
 describe("la série", () => {

@@ -41,7 +41,10 @@ if (args[0] === "inspect" && args.join(" ").includes("Health")) { console.log("h
 if (args[0] === "inspect" && args.join(" ").includes("Running")) { console.log("true"); process.exit(0); }
 if (args[0] === "logs") { console.log("2026-12-05T20:00:00Z démarrage"); process.exit(0); }
 if (args[0] === "run" && nom.endsWith("-migration")) process.exit(Number(env.FAUX_DOCKER_MIGRATION ?? 0));
-if (args[0] === "run" && nom.endsWith("-lanceur")) process.exit(Number(env.FAUX_DOCKER_LANCEUR ?? 0));
+if (args[0] === "run" && nom.endsWith("-lanceur")) {
+  if (env.FAUX_DOCKER_LANCEUR_DORT) await Bun.sleep(Number(env.FAUX_DOCKER_LANCEUR_DORT));
+  process.exit(Number(env.FAUX_DOCKER_LANCEUR ?? 0));
+}
 if (args[0] === "run" || args[0] === "create") console.log("0123456789ab");
 process.exit(0);
 `;
@@ -320,6 +323,47 @@ describe("instance.sh", () => {
     // Les fichiers de travail (mot de passe de la base, clé de chiffrement) sont retirés.
     expect(readdirSync(join(ici.racine, "tmp"))).toEqual([]);
   });
+
+  test("un arrêt pendant la série détruit tout aussitôt, sans attendre la fin du lanceur", async () => {
+    const ici = preparer();
+    const journal = join(ici.racine, "docker.jsonl");
+    writeFileSync(journal, "");
+    const script = Bun.spawn(
+      [
+        "bash",
+        join(ici.racine, "depot", "scripts", "evaluation", "instance.sh"),
+        ...["--image", "escouade:essai", "--cle", ici.cle, "--reglages", ici.reglages],
+        ...["--resultats", ici.resultats, "--plafond", "40", "--prix", "2,8,0.2"],
+        ...["--prix-source", "essai", "--", "--pilote"],
+      ],
+      {
+        env: {
+          ...process.env,
+          PATH: `${join(ici.racine, "bin")}:${process.env.PATH}`,
+          TMPDIR: join(ici.racine, "tmp"),
+          FAUX_DOCKER_JOURNAL: journal,
+          // Le lanceur tourne une minute : l'arrêt doit passer avant.
+          FAUX_DOCKER_LANCEUR_DORT: "60000",
+        },
+        stdout: "ignore",
+        stderr: "ignore",
+      },
+    );
+    const lanceurParti = () => readFileSync(journal, "utf8").includes("-lanceur\"");
+    for (let i = 0; i < 200 && !lanceurParti(); i += 1) await Bun.sleep(50);
+    expect(lanceurParti()).toBe(true);
+    const avant = Date.now();
+    script.kill("SIGTERM");
+    expect(await script.exited).toBe(143);
+    expect(Date.now() - avant).toBeLessThan(10_000);
+    const appels = readFileSync(journal, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as Appel);
+    expect(appels.some((a) => a.args[0] === "rm" && a.args[1] === "-f")).toBe(true);
+    expect(appels.some((a) => a.args[0] === "network" && a.args[1] === "rm")).toBe(true);
+    expect(readdirSync(join(ici.racine, "tmp"))).toEqual([]);
+  }, 30_000);
 
   test("les migrations échouent : rien ne reste, code 1", () => {
     const ici = preparer();

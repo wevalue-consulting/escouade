@@ -111,7 +111,7 @@ describe("l'encadré « L'essentiel »", () => {
 describe("les sections", () => {
   test("une section se lit jusqu'au titre suivant, et seulement elle", () => {
     const livrable =
-      "## Décisions\n- option A\n\n## Actions\n- relancer : Claire, 7 janvier\n\n**Annexe**\noption B";
+      "## Décisions\n- option A\n\n## Actions\n- relancer : Claire, 7 janvier\n\n# Annexe\noption B";
     expect(lignesDeSection(livrable, "Décisions")?.join("\n")).toBe(
       "- option A\n",
     );
@@ -119,6 +119,28 @@ describe("les sections", () => {
       "option B",
     );
     expect(lignesDeSection(livrable, "Points ouverts")).toBeNull();
+  });
+
+  test("sous un titre Markdown, la section garde ses sous-titres et ses lignes en gras", () => {
+    const livrable =
+      "## Points ouverts\n### Visite\n- la visite : Claire Martin, 7 janvier\n**Pièces**\n- l'attestation\n## Synthèse\nBasalte";
+    expect(lignesDeSection(livrable, "Points ouverts")).toEqual([
+      "### Visite",
+      "- la visite : Claire Martin, 7 janvier",
+      "**Pièces**",
+      "- l'attestation",
+    ]);
+    // Sous un titre en gras, la ligne en gras suivante est un autre titre.
+    expect(
+      lignesDeSection("**Points ouverts**\n- x\n**Synthèse**\n- y", "Points ouverts"),
+    ).toEqual(["- x"]);
+    // Un autre titre de section du cas l'arrête toujours, quelle que soit sa forme.
+    expect(
+      lignesDeSection("## Points ouverts\n- x\n**Actions**\n- y", "Points ouverts", [
+        "Points ouverts",
+        "Actions",
+      ]),
+    ).toEqual(["- x"]);
   });
 
   test("un titre numéroté ou suivi de deux-points est reconnu", () => {

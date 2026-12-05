@@ -199,12 +199,16 @@ export async function main(
     if (!/^\d{2,5}$/.test(port))
       throw new Refus("EVALUATION_PORT : un numéro de port.");
 
+    const image = environnement.EVALUATION_IMAGE?.trim() || "inconnue";
     const mode = v.pilote ? "pilote" : "serie";
     const aujourdhui = new Date();
     const pilote =
       mode === "serie"
         ? v["pilote-resultats"]
-          ? lirePilote(resolve(v["pilote-resultats"]), aujourdhui)
+          ? lirePilote(resolve(v["pilote-resultats"]), aujourdhui, {
+              instance: { fournisseur, modele, image },
+              prix,
+            })
           : (() => {
               throw new Refus(
                 "la série demande --pilote-resultats, le dossier du pilote du jour.",
@@ -239,7 +243,7 @@ export async function main(
           specialistes,
           instance: {
             id: instance,
-            image: environnement.EVALUATION_IMAGE?.trim() || "inconnue",
+            image,
             commit: environnement.EVALUATION_COMMIT?.trim() || "inconnu",
             fournisseur,
             modele,

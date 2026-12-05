@@ -97,6 +97,11 @@ const TITRE_MARKDOWN = /^\s{0,3}#{1,6}\s/;
 const FILET = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const LIGNE_EN_GRAS = /^\s*(?:\*\*[^*]+\*\*|__[^_]+__)\s*:?\s*$/;
 
+/** Le niveau d'un titre Markdown (1 pour « # »), ou null pour une autre ligne. */
+function niveauDeTitre(ligne: string): number | null {
+  return ligne.match(/^\s{0,3}(#{1,6})\s/)?.[1]?.length ?? null;
+}
+
 /** Le texte d'un titre : sans #, emphase, puce, numéro (« 1. », « II. ») ni deux-points final. */
 function texteDeTitre(ligne: string): string {
   return normaliser(
@@ -197,12 +202,17 @@ export function lignesDeSection(
   const lignes = livrable.replace(/\r\n/g, "\n").split("\n");
   const debut = lignes.findIndex((ligne) => estTitreDe(ligne, titre));
   if (debut < 0) return null;
+  // Sous un titre Markdown, la section garde ses sous-titres et ses lignes en gras : elle s'arrête
+  // au titre de même niveau ou plus haut (spec 06 : une vérification lit toute sa section, et
+  // seulement elle). Sous un titre en gras ou en texte, tout titre et toute ligne en gras l'arrêtent.
+  const niveau = niveauDeTitre(lignes[debut] ?? "");
   const contenu: string[] = [];
   for (const ligne of lignes.slice(debut + 1)) {
+    const sien = niveauDeTitre(ligne);
     if (
-      TITRE_MARKDOWN.test(ligne) ||
+      (sien !== null && (niveau === null || sien <= niveau)) ||
       FILET.test(ligne) ||
-      LIGNE_EN_GRAS.test(ligne) ||
+      (niveau === null && LIGNE_EN_GRAS.test(ligne)) ||
       estMarqueEssentiel(ligne) ||
       titresDeSections.some((autre) => estTitreDe(ligne, autre))
     )

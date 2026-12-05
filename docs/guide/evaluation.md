@@ -31,7 +31,7 @@ qui lance l'évaluation sur la machine de l'instance (troisième PR, dépôt de 
 |---|---|---|
 | Vérification | `--verifier` | Lit les cas et les livrables écrits à la main, et vérifie que le bon réussit et que le piège échoue. Ni instance, ni modèle. |
 | Pilote | `--pilote` | Lance la tâche du pilote (`--tache-pilote`, `pari-09-transcription` par défaut), un passage par forme. Il extrapole ensuite le coût de la série. |
-| Série | `--pilote-resultats <dossier>` | Lance chaque cas trois fois, puis tire l'échantillon de la note à l'aveugle. Elle demande les résultats du pilote du même jour. |
+| Série | `--pilote-resultats <dossier>` | Lance chaque cas trois fois, puis tire l'échantillon de la note à l'aveugle. Elle demande les résultats du pilote du même jour, sur la même instance et aux mêmes prix. |
 
 Options communes, obligatoires hors vérification :
 
@@ -160,8 +160,12 @@ Les textes sont comparés sans accents, sans casse et sans espaces de chiffres :
   - La valeur doit porter chaque `contient`, et aucun `piege`.
   - Un libellé seul sur sa ligne prend les lignes suivantes, jusqu'à une ligne vide, un autre
     libellé ou un titre.
-- **Sections** : du titre de la section jusqu'au titre suivant, au filet, à une ligne entière en
-  gras ou à l'essentiel.
+- **Sections** : une vérification lit toute sa section, et seulement elle.
+  - Sous un titre Markdown (`## Points ouverts`), la section garde ses sous-titres et ses lignes
+    en gras. Elle s'arrête au titre de même niveau ou plus haut, au filet ou à l'essentiel.
+  - Sous un titre en gras ou en texte, elle s'arrête au premier titre ou à la première ligne
+    entière en gras.
+  - Le titre d'une autre section du cas l'arrête toujours.
   - `contient` : chaque attendu doit y figurer.
   - `absent` : aucun de ces mots ne doit y figurer.
   - `meme_ligne` : tous sur une même ligne.
@@ -221,8 +225,20 @@ Avant chaque tentative, deux conditions doivent tenir :
 Sinon, la série s'arrête avant la tentative.
 
 **Le pilote.** Une série ne part que si le coût du pilote, multiplié par 33 et ajouté à la dépense
-du pilote, tient sous le plafond. Sans rejeu, cela fait le coût du pilote multiplié par 34. Le
-pilote doit aussi être du même jour.
+du pilote, tient sous le plafond. Sans rejeu, cela fait le coût du pilote multiplié par 34.
+
+Le pilote doit aussi valoir pour la série. Sinon, la série est refusée et rien ne part. Il doit
+avoir :
+
+- le même jour ;
+- le même fournisseur, le même modèle et la même image ;
+- les mêmes prix.
+
+Un pilote contre le modèle simulé ne peut donc pas ouvrir la série du vrai modèle.
+
+**Une série relancée.** Le plafond se compte dans un lancement : la dépense part de celle du
+pilote. Une série arrêtée puis relancée avec le même pilote ne compte pas ce que la première a
+déjà dépensé. On ne relance donc pas une série sans décider du plafond qui reste.
 
 **Le coût compté.** Toute l'entrée est comptée au prix plein : c'est la borne haute. Pour une
 tentative, le lanceur prend le plus grand de deux totaux :
@@ -242,6 +258,8 @@ Le coût avec la part en cache est écrit à côté, pour information.
 
 - Si un passage porte plusieurs refus, l'arrêt passe avant le passage compté, qui passe avant le
   rejeu.
+- Les refus se lisent dans le journal du serveur. Si ce journal est introuvable, rien ne part : on
+  ne verrait aucun refus.
 - Un passage dont les trois tentatives sont refusées n'est pas mesuré. Au-delà de six passages non
   mesurés, la série s'arrête.
 - Un tour qui dépasse son délai est un échec. Le lanceur attend alors jusqu'à 5 minutes que son run
@@ -257,7 +275,7 @@ Le dossier `--resultats` doit être vide : rien n'est écrit par-dessus.
 | `serie.json` | Mode, statut et raison, graines, plafond, prix et leur source, instance (image, commit, fournisseur, modèle), dépense comptée, et le résumé du pilote. |
 | `passages.jsonl` | Une ligne par passage. |
 | `livrables/<cas>-<n>.md` | Le livrable de chaque passage. |
-| `resume.md` | Par forme : réussite, jetons, coût, consultations, et les entrées de la règle de décision de la spec 06. |
+| `resume.md` | Par forme : réussite, jetons, coût, consultations, et les entrées de la règle de décision de la spec 01 (« Terminé quand »). Aussi les exécutions sans jetons mesurés et les erreurs du décideur. |
 | `aveugle/livrable-NN.md` | Série seulement : un passage par tâche et par forme, tiré au sort, neutralisé et numéroté. |
 | `aveugle/a-relire.md` | Les noms de spécialistes restés après la neutralisation, à relire avant la note. |
 | `cle-aveugle.json` | La clé de l'échantillon, hors du dossier `aveugle/` : elle reste à part jusqu'à la fin des notes. |
@@ -271,8 +289,12 @@ Une ligne de `passages.jsonl` porte :
 - les jetons, par collègue, avec la part en cache et le raisonnement ;
 - le coût, la durée, la fin du tour, les refus et les tentatives.
 
-La neutralisation retire les noms des spécialistes et les phrases qui racontent la consultation. Elle
-laisse intactes les lignes qu'elle ne touche pas.
+La neutralisation retire les noms des spécialistes et les phrases qui racontent la consultation :
+
+- une incise entre virgules (« est, selon Basalte, de… ») part avec l'une de ses virgules ;
+- aucune virgule laissée seule ne trahit la coupe.
+
+Elle laisse intactes les lignes qu'elle ne touche pas.
 
 `evaluation/resultats/` est ignoré par git.
 
@@ -300,3 +322,10 @@ une clé, ainsi que le mot de passe de `DATABASE_URL`. Il couvre aussi les forme
 - Une seule instance, donc un seul fournisseur par série.
 - Un tour qui dépasse son délai n'est pas interrompu côté serveur : le lanceur attend qu'il finisse
   ou arrête la série.
+- La remise à zéro vide la base de l'administrateur unique, pas l'espace de travail de l'ordinateur
+  des collègues IA. Un outil d'ordinateur qui écrit est compté comme écriture, et fait échouer le
+  passage.
+- Le livrable est lu en base. Si la conversation n'y est pas, il est lu dans le flux, et
+  `passages.jsonl` le dit (`livrable.source`).
+- La liste des outils qui écrivent est suivie contre les sources dans un seul sens : chaque nom
+  qu'elle porte existe. Un outil d'écriture nouveau doit y être ajouté à la main.

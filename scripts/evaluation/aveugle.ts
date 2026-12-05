@@ -94,6 +94,11 @@ function motifs(noms: readonly string[]) {
       `\\s*[([][^()[\\]]*(?<![\\p{L}\\p{N}])${nom}(?![\\p{L}\\p{N}])[^()[\\]]*[)\\]]`,
       "giu",
     ),
+    // « Le total est, selon Basalte, de… » : l'incise part avec l'une de ses deux virgules.
+    incise: new RegExp(
+      `\\s*,\\s*(?:selon|d${apostrophe}apr[eè]s)\\s+${liste}(?![\\p{L}\\p{N}])\\s*,`,
+      "giu",
+    ),
     selon: new RegExp(
       `(?<![\\p{L}\\p{N}])(?:selon|d${apostrophe}apr[eè]s)\\s+${liste}(?![\\p{L}\\p{N}])\\s*,?\\s*`,
       "giu",
@@ -133,6 +138,7 @@ function neutraliserLigne(
   const tete = prefixe(ligne);
   let corps = ligne.slice(tete.length);
   corps = corps.replace(m.entreParentheses, "");
+  corps = corps.replace(m.incise, "");
   // « Selon Basalte, le total… » : la phrase reprend sa majuscule.
   corps = corps.replace(m.selon, "");
   corps = corps.replace(m.rapporte, "");
@@ -150,6 +156,9 @@ function neutraliserLigne(
     .join(" ")
     // Pas avant « : », « ; », « ! » ou « ? », que le français précède d'une espace.
     .replace(/\s+([,.])/g, "$1")
+    // Une virgule laissée seule par un retrait (« 54 000 €, . », « , , ») trahirait la coupe.
+    .replace(/,(\s*,)+/g, ",")
+    .replace(/,+(?=\s*[.;:!?…]|\s*$)/g, "")
     .replace(/\(\s*\)|\[\s*\]/g, "")
     .replace(/ {2,}/g, " ")
     .replace(/^[\s,;:]+/, "")

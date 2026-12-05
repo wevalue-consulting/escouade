@@ -254,8 +254,11 @@ if [ -n "$pilote_resultats" ]; then
   options+=(--pilote-resultats /pilote)
 fi
 rc=0
+# En arrière-plan, puis `wait` : un arrêt (INT, TERM) reçu pendant la série déclenche tout de suite le
+# nettoyage, au lieu d'attendre la fin du lanceur.
 docker run --rm --name "$lanceur" --network "container:$app" --memory 512m --memory-swap 512m "${BORNES[@]}" \
   --user "$(id -u):$(id -g)" --env-file "$travail/lanceur.env" "${montages[@]}" \
-  --entrypoint bun "$image" /app/scripts/evaluation/lancer.ts "${options[@]}" "$@" || rc=$?
+  --entrypoint bun "$image" /app/scripts/evaluation/lancer.ts "${options[@]}" "$@" &
+wait "$!" || rc=$?
 echo "== $id : lanceur terminé, code $rc ; résultats dans $resultats"
 exit "$rc"
