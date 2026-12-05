@@ -8,13 +8,19 @@
  * chips the admin can change, and the answer as one row per control.
  */
 
-/** What started the run. The kinds a person can ask about: `deployment` is OpenBot itself. */
+/**
+ * What started the run. The kinds a person can ask about: `deployment` is OpenBot itself.
+ *
+ * Escouade (#150) : `consultation`, un chef d'équipe qui consulte ce collègue IA. Sans lui, une
+ * ligne du registre écrite pendant une consultation s'expliquait comme l'action de la personne.
+ */
 export const WHAT_IF_INITIATORS = [
   "person",
   "routine",
   "handoff",
   "responsibility",
   "memory",
+  "consultation",
 ] as const;
 export type WhatIfInitiator = (typeof WHAT_IF_INITIATORS)[number];
 
@@ -25,6 +31,7 @@ export const WHAT_IF_INITIATOR_WORDS: Record<WhatIfInitiator, string> = {
   handoff: "Another Bot",
   responsibility: "A goal it watches",
   memory: "A follow-up it set",
+  consultation: "A team lead consulting it",
 };
 
 /** What a computer action does: the boundary's own `intent`, less the two an app call has. */

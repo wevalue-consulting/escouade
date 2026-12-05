@@ -36,7 +36,11 @@ import {
   refus,
 } from "../src/agents/equipe";
 import { refusalSentence } from "../src/agents/provider-refusal";
-import { createSubagents, type SubagentParent } from "../src/agents/subagent";
+import {
+  createSubagents,
+  SUBAGENT_HANDED_BACK,
+  type SubagentParent,
+} from "../src/agents/subagent";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
 import type { AuditInitiator } from "../src/audit";
 import { type CatalogueEntry, catalogueEntry } from "../src/plugins/catalogue";
@@ -202,6 +206,8 @@ function banc(
   const entrees: { forwardedProps?: unknown }[] = [];
   const outilsDOrdinateurDemandes: string[] = [];
   const retires: string[] = [];
+  // Escouade (#150) : le texte que garde chaque demande retirée.
+  const raisons: string[] = [];
   const runner = runnerQui(
     (agentId) => options.conduite?.(agentId) ?? repond,
     entrees,
@@ -226,8 +232,9 @@ function banc(
       await options.construction?.();
       return new FakeAgent({ agentId: input.agentId });
     },
-    withdrawApprovals: async (_owner, runId) => {
+    withdrawApprovals: async (_owner, runId, reason) => {
       retires.push(runId);
+      raisons.push(reason);
     },
     ...(options.asksEveryStep ? { asksEveryStep: async () => true } : {}),
     ...(options.deleted
@@ -254,6 +261,7 @@ function banc(
     entrees,
     outilsDOrdinateurDemandes,
     retires,
+    raisons,
     equipe,
   };
 }
@@ -713,7 +721,7 @@ describe("une consultation qui n'aboutit pas", () => {
   });
 
   test("arrêté avant une lecture à valider : le chef est renvoyé au bouton, la demande retirée", async () => {
-    const { subagents, retires } = banc({
+    const { subagents, retires, raisons } = banc({
       conduite: () => (agent, observer) => {
         agent.messages = [
           ...agent.messages,
@@ -766,6 +774,10 @@ describe("une consultation qui n'aboutit pas", () => {
     // Le chef n'est pas invité à appeler l'outil : il ne l'a pas.
     expect(JSON.stringify(result)).not.toContain("call that tool yourself");
     expect(retires).toHaveLength(1);
+    // Escouade (#150) : la demande retirée garde un texte en français, qui renvoie au bouton.
+    expect(raisons).toEqual([echecs.demandeRetiree("Subventions")]);
+    expect(raisons[0]).toContain("« Demander à Subventions »");
+    expect(raisons).not.toContain(SUBAGENT_HANDED_BACK);
   });
 });
 

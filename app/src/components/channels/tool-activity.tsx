@@ -32,11 +32,7 @@ import {
 import { Streamdown } from "streamdown";
 import { PendingApprovals } from "@/components/approvals/inline-approval";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import {
-  botOfAgent,
-  declaredBotId,
-  useActiveBotId,
-} from "@/lib/copilot/active-bot";
+import { botOfAgent, useBotOnScreen } from "@/lib/copilot/active-bot";
 import { codingLook, foreignCodingCall } from "@/lib/copilot/coding-calls";
 import {
   type FolderNames,
@@ -1096,12 +1092,17 @@ export function ToolActivity({
   /*
    * Escouade (#127) : le collègue IA dont c'est la conversation. La conversation de l'app
    * (`channel-chat.tsx`) configure son agent sous l'identifiant du canal (`channelAgentId`) : c'est
-   * le collègue qu'elle déclare à l'écran (`useActiveBot`) qui le dit. Un agent configuré sous
-   * l'identifiant du collègue lui-même, ce que fait le SDK par défaut, le dit sans rien déclarer :
-   * `botOfAgent` le lit, et écarte l'identifiant d'un canal.
+   * le collègue qu'elle déclare à l'écran qui le dit. Escouade (#150) : lu dès le premier rendu
+   * (`useBotOnScreen`), et non après l'effet de `useActiveBot`, pour qu'un chef qui se nomme
+   * lui-même ne passe jamais, même une image, pour une consultation.
+   *
+   * La lecture de l'agent (`botOfAgent`) est défensive : aucune surface de l'app ne dessine cette
+   * carte sans déclarer son collègue. Elle vaut pour un agent configuré sous l'identifiant du
+   * collègue lui-même, et écarte l'identifiant d'un canal et `default`, l'agent que le SDK prend
+   * quand on ne lui en nomme aucun.
    */
   const chat = useCopilotChatConfiguration();
-  const ecran = declaredBotId(useActiveBotId());
+  const ecran = useBotOnScreen();
   const soi = [
     botOfAgent(chat?.agentId ? { agentId: chat.agentId } : undefined),
     ecran,

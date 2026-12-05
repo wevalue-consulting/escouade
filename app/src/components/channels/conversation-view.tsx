@@ -24,6 +24,7 @@ import {
 } from "@/components/channels/composer";
 import { NotifyPrompt } from "@/components/notifications/notify-prompt";
 import { attachmentUrl } from "@/lib/channels/attachments";
+import { BotOnScreen } from "@/lib/copilot/active-bot";
 import { newId } from "../../lib/new-id";
 
 export function ConversationView({
@@ -52,6 +53,7 @@ export function ConversationView({
   modelPicker,
   routine,
   initialValue,
+  botOnScreen,
 }: {
   messages: readonly Message[];
   threadId?: string;
@@ -137,6 +139,11 @@ export function ConversationView({
    * personne. Lus une fois, comme le `Composer` les lit.
    */
   initialValue?: string;
+  /**
+   * Escouade (#150) : le collègue IA de cette conversation, que ses cartes lisent dès leur premier
+   * rendu (`BotOnScreen`), et non après l'effet qui le déclare à toute l'app (`useActiveBot`).
+   */
+  botOnScreen?: string;
 }) {
   /*
    * THE QUEUE LIVES HERE BECAUSE BOTH HALVES OF IT DO.
@@ -464,20 +471,22 @@ export function ConversationView({
          * array would give every message a new prop identity on each refetch and re-render the whole
          * conversation to change nothing.
          */}
-        <ChatTranscript
-          threadId={threadId}
-          busy={busy}
-          commandLabels={skillLabels(commands ?? [])}
-          {...(orbs && intro ? { intro } : {})}
-          messages={messages}
-          onRemoveQueued={(id) => {
-            apply({ id, type: "remove" });
-          }}
-          queued={queued}
-          restoring={restoring}
-          {...(stopped ? { stopped } : {})}
-          working={working}
-        />
+        <BotOnScreen botId={botOnScreen}>
+          <ChatTranscript
+            threadId={threadId}
+            busy={busy}
+            commandLabels={skillLabels(commands ?? [])}
+            {...(orbs && intro ? { intro } : {})}
+            messages={messages}
+            onRemoveQueued={(id) => {
+              apply({ id, type: "remove" });
+            }}
+            queued={queued}
+            restoring={restoring}
+            {...(stopped ? { stopped } : {})}
+            working={working}
+          />
+        </BotOnScreen>
       </div>
       {/*
        * THE TRANSCRIPT'S SIDE INSET IN A NARROW PANE, AND THE SAME 768px COMPOSER IN A WIDE ONE.

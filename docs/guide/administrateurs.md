@@ -547,7 +547,10 @@ intégrés, visibles de la personne et pas en pause. À chaque consultation, le 
 marqueur, le droit `bot`, la visibilité et la pause : un droit retiré compte dès l'appel suivant,
 même au milieu d'un tour. Dans l'édition personnelle, l'équipe est l'ensemble des collègues de la
 personne. Un collègue distant n'est jamais consulté. Sans le marqueur, un collègue ne consulte
-personne : `run_subagent` reste pour lui le sous-agent habituel, une copie de lui-même.
+personne : `run_subagent` reste pour lui le sous-agent habituel, une copie de lui-même. Quand
+personne de son équipe n'est consultable (tous en pause, distants, cachés ou sans droit `bot`), le
+chef d'équipe garde ses consignes de coordination, avec « Personne de ton équipe n'est consultable
+pour l'instant. » à la place de la liste.
 
 **Un spécialiste consulté ne fait que lire.** Il agit pour la même personne, avec ses propres
 consignes et ses propres applications, jamais avec celles du chef d'équipe. Il ne reçoit pas la
@@ -555,7 +558,9 @@ conversation, seulement la tâche que le chef d'équipe lui écrit. Ne lui sont 
 
 - les outils d'application que leur entrée revue nomme comme des lectures (`reviewedRead`), y
   compris sur une application à clé de service comme [Grist](#brancher-grist) ;
-- trois outils intégrés : `recall_personal_memory`, `search_tools` et `show_app_access`.
+- trois outils intégrés : `recall_personal_memory`, `search_tools` et `show_app_access`. Les deux
+  outils d'état que le runtime ajoute à tout tour (`AGUISendStateSnapshot`, `AGUISendStateDelta`)
+  ne sont pas envoyés au modèle d'un spécialiste consulté.
 
 Rien d'autre : ni écriture, même autorisée sans demander par une règle d'action, ni ordinateur, ni
 recherche sur le web (Veille ne cherche pas sur le web pendant une consultation), ni sous-agent, ni
@@ -581,6 +586,11 @@ proposition.
 **Au registre.** Les actions d'un spécialiste consulté portent le genre d'initiateur `consultation`
 (« Consulté par un chef d'équipe » à l'écran) et l'identifiant du tour du chef d'équipe. Elles
 restent dans la chaîne de la demande ([Suivre une demande dans le registre](#suivre-une-demande-dans-le-registre)).
+L'essai d'une règle sur l'historique et « Et si… ? » les rejouent comme une consultation, et non
+comme une action de la personne : une règle sur `initiator.kind == "consultation"` les atteint, une
+règle sur `initiator.kind == "person"` non. « Et si… ? » propose aussi « A team lead consulting
+it » comme initiateur, mais ne rejoue pas la lecture seule d'une consultation : sa réponse le dit,
+parmi ce qu'elle ne vérifie pas.
 
 **Avant de donner une application à un chef d'équipe.** Celui du paquet par défaut n'en a aucune.
 Si vous lui en donnez, ses écritures suivent ses propres règles d'action, comme pour tout collègue

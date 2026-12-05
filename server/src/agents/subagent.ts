@@ -122,6 +122,13 @@ export type SubagentParent = {
 /** Escouade (#82) : le délai d'une consultation, et s'il a été raccourci par l'échéance du chef. */
 type Delai = { ms: number; raccourci: boolean };
 
+/**
+ * Escouade (#150) : la raison avec laquelle le minuteur d'une consultation arrête le tour du
+ * spécialiste. `run-turn.ts` la lit pour dire `timeout` à la télémétrie, et non `cancelled`.
+ */
+const delaiDepasse = () =>
+  new TurnTimedOutError("La consultation a dépassé son délai.");
+
 /** Escouade (#82) : un refus, derrière `Refused.`, avec la ligne que la carte lit pour la personne. */
 function refuse(textes: DeuxTextes): string {
   return `${REFUSAL_MARKER} ${textes.modele}${ligneDeLaPersonne(textes.personne)}`;
@@ -176,8 +183,17 @@ export function createSubagents(options: {
   turn: Omit<TurnOptions, "buildAgentFor" | "components">;
   /** The same Bot as the person's run gets, built for a subagent: no coordination, no nesting. */
   buildAgentFor: TurnOptions["buildAgentFor"];
-  /** Close every approval request the subagent's run opened, without carrying that run on. */
-  withdrawApprovals: (ownerUserId: string, runId: string) => Promise<unknown>;
+  /**
+   * Close every approval request the subagent's run opened, without carrying that run on.
+   *
+   * Escouade (#150) : `reason` est le texte que garde chaque demande retirée. Celui d'un sous-agent
+   * (`SUBAGENT_HANDED_BACK`), ou celui d'une consultation (`echecs.demandeRetiree`), choisi ici.
+   */
+  withdrawApprovals: (
+    ownerUserId: string,
+    runId: string,
+    reason: string,
+  ) => Promise<unknown>;
   /**
    * Whether the conversation is a check-in task's, where every step is asked about in it. Those are
    * kept in the conversation: a subagent's own thread is not one the gate knows to ask in that way.
@@ -381,8 +397,12 @@ export function createSubagents(options: {
            */
           const minuterie =
             collegue && delai ? new AbortController() : undefined;
+          /*
+           * Escouade (#150) : arrêté avec un `TurnTimedOutError` pour raison, le tour se sait arrêté
+           * par son délai, et la télémétrie le compte `timeout`, pas `cancelled` (`run-turn.ts`).
+           */
           const echu = minuterie
-            ? setTimeout(() => minuterie.abort(), delai?.ms)
+            ? setTimeout(() => minuterie.abort(delaiDepasse()), delai?.ms)
             : undefined;
           echu?.unref?.();
           const signal =
@@ -456,7 +476,14 @@ export function createSubagents(options: {
                 threadId,
                 steps: stepsIn(messages()),
               });
-            await options.withdrawApprovals(parent.actorId, runId);
+            // Escouade (#150) : une consultation retire sa demande avec un texte à elle, en français.
+            await options.withdrawApprovals(
+              parent.actorId,
+              runId,
+              collegue
+                ? echecs.demandeRetiree(collegue.name)
+                : SUBAGENT_HANDED_BACK,
+            );
             const waited = error.waiting.continuation as
               | { toolName?: unknown; args?: unknown }
               | undefined;

@@ -753,6 +753,7 @@ export async function checkAction(
             ]
           : []),
         "What the person already answered in that conversation.",
+        ...consultationNotChecked(facts.initiator),
       ],
       facts.effect,
     );
@@ -790,5 +791,22 @@ export async function checkAction(
           "What's on the page when it acts. A rule about a button's or a field's label can only match one you name.",
         ]),
     "What the person already answered in that conversation.",
+    ...consultationNotChecked(context.initiator),
   ]);
+}
+
+/**
+ * Escouade (#150) : ce que la vérification ne rejoue pas d'une consultation. Un collègue IA consulté
+ * par un chef d'équipe ne fait que lire : la porte de chaque appel refuse tout le reste avant ces
+ * contrôles, et il n'a pas d'ordinateur. Elle n'est pas rejouée ici, comme la restriction d'un point
+ * de suivi ; la réponse le dit plutôt que de laisser croire qu'une écriture passerait.
+ */
+function consultationNotChecked(
+  initiator: { kind: string } | undefined,
+): string[] {
+  return initiator?.kind === "consultation"
+    ? [
+        "That a Bot a team lead consults only reads. Anything else, and anything on its computer, is refused before these controls.",
+      ]
+    : [];
 }

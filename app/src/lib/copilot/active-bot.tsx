@@ -178,3 +178,38 @@ export function declaredBotId(botId: string): string | undefined {
 export function useDeclaredBotId(): string | undefined {
   return declaredBotId(useActiveBotId());
 }
+
+/**
+ * Escouade (#150) : le collègue IA d'une surface, pour ce qu'elle dessine, lisible dès son premier
+ * rendu.
+ *
+ * `useActiveBot` le déclare à toute l'app dans un effet, donc après le premier rendu de la surface :
+ * une carte dessinée à ce moment lisait encore la valeur d'attente. Un chef d'équipe qui se nomme
+ * lui-même dans `run_subagent` s'affichait ainsi une image comme une consultation, puis se
+ * corrigeait. La surface le donne aussi à ses descendants par ce contexte, posé avec son rendu.
+ */
+const BotOnScreenContext = createContext<string | undefined>(undefined);
+
+export function BotOnScreen({
+  botId,
+  children,
+}: {
+  botId: string | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <BotOnScreenContext.Provider value={botId}>
+      {children}
+    </BotOnScreenContext.Provider>
+  );
+}
+
+/**
+ * Escouade (#150) : le collègue IA à l'écran, pour ce qu'une surface dessine : celui qu'elle donne
+ * dès son premier rendu (`BotOnScreen`), sinon celui que l'app a reçu (`useActiveBot`).
+ */
+export function useBotOnScreen(): string | undefined {
+  const surface = useContext(BotOnScreenContext);
+  const declared = useDeclaredBotId();
+  return surface ?? declared;
+}

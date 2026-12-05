@@ -181,8 +181,8 @@ const toolResults = (request: ChatCompletionRequest) =>
   request.messages.filter((message) => message.role === "tool").map(text);
 /*
  * Les outils offerts au modèle, sans les deux que le runtime ajoute à tout tour d'un collègue intégré
- * (`RUNTIME_STATE_TOOLS`) : ils n'écrivent que l'état du tour, rien chez personne, et aucun
- * collègue ne peut s'en passer.
+ * (`RUNTIME_STATE_TOOLS`) : ils n'écrivent que l'état du tour, rien chez personne. Le chef les
+ * reçoit ; un spécialiste consulté ne les reçoit pas (#150), ce que `toutCeQuiEstEnvoye` vérifie.
  */
 const offered = (request: ChatCompletionRequest | undefined) =>
   (request?.tools ?? [])
@@ -191,6 +191,9 @@ const offered = (request: ChatCompletionRequest | undefined) =>
       (name) => !(RUNTIME_STATE_TOOLS as readonly string[]).includes(name),
     )
     .sort();
+/** Escouade (#150) : tous les outils envoyés au modèle, ceux du runtime compris. */
+const toutCeQuiEstEnvoye = (request: ChatCompletionRequest | undefined) =>
+  (request?.tools ?? []).map((tool) => tool.function.name).sort();
 const requestsOf = (bot: string) =>
   requests.filter((request) => quiDemande(request) === bot);
 const resultsIn = (request: ChatCompletionRequest | undefined) =>
@@ -335,10 +338,11 @@ const subagents = createSubagents({
       subagent: true,
       ...(echeance ? { echeance } : {}),
     }),
-  withdrawApprovals: async (ownerUserId, runId) =>
+  // Comme `index.ts` : le texte de la demande retirée vient du sous-agent (#150).
+  withdrawApprovals: async (ownerUserId, runId, reason) =>
     approvalStore.policy?.withdrawPending(
       ownerUserId,
-      SUBAGENT_HANDED_BACK,
+      reason,
       (action) => action.runId === runId,
       { resume: false },
     ),
@@ -826,6 +830,15 @@ describe("un chef d'équipe consulte son équipe", () => {
     expect(offered(courrier)).toEqual(["recall_personal_memory"]);
     expect(offered(premier)).toContain(modelName(NOTION, FETCH));
     expect(offered(premier)).toContain(SUBAGENT_TOOL);
+    /*
+     * Escouade (#150) : ni les deux outils d'état que le runtime ajoute à tout tour. Le modèle d'une
+     * consultation ne les reçoit pas ; celui du chef, qui n'est pas consulté, les reçoit toujours.
+     */
+    for (const consulte of [subventions, courrier])
+      expect(toutCeQuiEstEnvoye(consulte)).toEqual(offered(consulte));
+    expect(toutCeQuiEstEnvoye(premier)).toEqual(
+      expect.arrayContaining([...RUNTIME_STATE_TOOLS]),
+    );
 
     // Sa lecture est partie, et le registre dit qu'elle vient d'une consultation de ce tour du chef.
     expect(vendorCalls.map((call) => call.tool)).toEqual([SEARCH]);
@@ -1154,8 +1167,14 @@ describe("arrêté avant une lecture à valider", () => {
     ).toEqual([
       expect.objectContaining({
         status: "denied",
-        result: expect.objectContaining({ error: SUBAGENT_HANDED_BACK }),
+        // Escouade (#150) : en français, et renvoyé au bouton, pas à la conversation.
+        result: expect.objectContaining({
+          error: echecs.demandeRetiree(NOMS[SUBVENTIONS] ?? ""),
+        }),
       }),
     ]);
+    expect(
+      demandes.map((row) => JSON.stringify(row.result)).join(" "),
+    ).not.toContain(SUBAGENT_HANDED_BACK);
   }, 30_000);
 });

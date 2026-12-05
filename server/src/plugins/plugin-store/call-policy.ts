@@ -78,6 +78,9 @@ export const APP_CALL_EVENT_TYPES = [
  * The columns are what `recordAuditEvent` writes the initiator into, for a computer action and an app
  * call alike, so they are where a replay has to read it. A kind this version does not know, or a kind
  * that needs an id and has none, reads as absent, and `policyInitiator` turns that into a person.
+ *
+ * Escouade (#150) : `consultation` aussi, avec l'identifiant du tour du chef d'équipe. Sans lui, le
+ * rejeu des règles comptait les appels d'un spécialiste consulté comme ceux de la personne.
  */
 export function initiatorFromColumns(
   event: Pick<AuditEvent, "initiatorKind" | "initiatorId">,
@@ -88,7 +91,8 @@ export function initiatorFromColumns(
     kind !== "routine" &&
     kind !== "responsibility" &&
     kind !== "memory" &&
-    kind !== "handoff"
+    kind !== "handoff" &&
+    kind !== "consultation"
   )
     return undefined;
   return event.initiatorId ? { kind, id: event.initiatorId } : undefined;

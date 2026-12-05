@@ -162,6 +162,26 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   « sur le Bot géré » : sa ligne dit qu'il a été créé dans l'interface et ne peut pas encore être
   chef d'équipe, et sa consultation est refusée sans le dire hors d'Escouade. Le refus de l'API pour
   un collègue relié à une adresse vaut pour les deux cas.
+- **Équipe : suites de la consultation** (#150) :
+  - le chef d'équipe lit « n'a pas répondu à temps » pour une consultation dépassée, quel que soit
+    le délai ; la personne lit toujours la durée quand elle n'a pas été raccourcie ;
+  - un chef d'équipe sans collègue consultable garde ses consignes, avec « Personne de ton équipe
+    n'est consultable pour l'instant. » à la place de la liste ; un refus hors équipe dit la même
+    chose, et non plus « Ton équipe : aucun collègue. » ;
+  - la demande de validation retirée quand un spécialiste s'arrête avant une lecture garde un texte
+    en français, qui renvoie au bouton « Demander à » ;
+  - le modèle d'un spécialiste consulté ne reçoit plus les deux outils d'état du runtime
+    (`AGUISendStateSnapshot`, `AGUISendStateDelta`) : la liste blanche tient au fournisseur ;
+  - l'essai d'une règle sur l'historique et « Et si… ? » rejouent l'action d'un spécialiste consulté
+    comme une consultation, plus comme celle de la personne ; « Et si… ? » propose « A team lead
+    consulting it » et dit qu'il ne rejoue pas la lecture seule ;
+  - la télémétrie produit compte une consultation arrêtée par son délai comme un dépassement de
+    délai (`timeout`), plus comme une annulation ;
+  - la consultation lit le marqueur de chef d'équipe comme l'écran (`teamLeadOf`), configuration en
+    chaîne JSON comprise ;
+  - dans une conversation, la carte d'un `run_subagent` où le chef d'équipe se nomme lui-même ne
+    passe plus une image pour une consultation : le collègue de la conversation est connu dès le
+    premier rendu.
 - **Première connexion** (#84, spec 03) :
   - **Bienvenue** dit ce qu'est un collègue IA. Une troisième étape, **Vos collègues IA**, présente
     les collègues de l'administration (le chef d'équipe d'abord ; sans paquet, les collègues

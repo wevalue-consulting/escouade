@@ -34,6 +34,7 @@ import {
 } from "@testing-library/react";
 import { colleagueLabel } from "@/components/agents/colleague-face";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { ConversationView } from "@/components/channels/conversation-view";
 import {
   ActiveBotProvider,
   channelAgentId,
@@ -201,6 +202,10 @@ function tour(appels: Appel[]): Message[] {
  * l'identifiant du canal (`channelAgentId`), et le collègue IA à l'écran déclaré par `useActiveBot`.
  * Un agent configuré sous l'identifiant du collègue lui-même (le défaut du SDK) le dit sans rien
  * déclarer : `{ agentId: CHEF, ecran: null }`.
+ *
+ * Escouade (#150) : `{ auRendu: true }` monte la conversation entière (`ConversationView`), qui
+ * donne son collègue à ses cartes dès leur premier rendu (`botOnScreen`, comme `channel-chat.tsx`),
+ * et ne le déclare PAS à l'app : ce qu'elle dessine ne peut venir que de ce premier rendu.
  */
 function dessiner(
   messages: Message[],
@@ -208,6 +213,7 @@ function dessiner(
     busy = false,
     agentId = channelAgentId("conversation-du-chef"),
     ecran = CHEF as string | null,
+    auRendu = false,
   } = {},
 ) {
   function Ecran({ bot }: { bot: string }) {
@@ -217,9 +223,18 @@ function dessiner(
   const racine = createRootRoute({
     component: () => (
       <ActiveBotProvider>
-        {ecran ? <Ecran bot={ecran} /> : null}
+        {ecran && !auRendu ? <Ecran bot={ecran} /> : null}
         <CopilotChatConfigurationProvider agentId={agentId} threadId={PARENT}>
-          <ChatTranscript busy={busy} messages={messages} restoring={false} />
+          {auRendu ? (
+            <ConversationView
+              busy={busy}
+              messages={messages}
+              onSubmit={() => {}}
+              {...(ecran ? { botOnScreen: ecran } : {})}
+            />
+          ) : (
+            <ChatTranscript busy={busy} messages={messages} restoring={false} />
+          )}
         </CopilotChatConfigurationProvider>
         <Outlet />
       </ActiveBotProvider>
@@ -392,7 +407,7 @@ describe("la carte d'une consultation", () => {
           colleague: "subventions",
           result: resultat(SUBVENTIONS, {
             error:
-              "Subventions n'a pas répondu dans les 4 minutes. Réponds sans sa réponse et dis-le.",
+              "Subventions n'a pas répondu à temps. Réponds sans sa réponse et dis-le.",
             personne: "Subventions n'a pas répondu dans les 4 minutes.",
           }),
         },
@@ -549,6 +564,22 @@ describe("la carte d'une consultation", () => {
       expect(view.container.querySelector("[data-colleague-state]")).toBeNull();
     });
   }
+
+  /*
+   * Escouade (#150) : le collègue de la conversation est connu dès le premier rendu de ses cartes.
+   * Déclaré à l'app dans un effet seulement, l'appel où le chef se nomme lui-même s'affichait une
+   * image comme une consultation, puis se corrigeait. Ici, rien n'est déclaré à l'app : si la carte
+   * ne lisait que cette déclaration, elle resterait une consultation.
+   */
+  test("un chef qui se nomme lui-même est reconnu dès le premier rendu, par la conversation", async () => {
+    const { view } = dessiner(
+      tour([{ id: "appel-soi", colleague: "Chef-Equipe" }]),
+      { busy: true, auRendu: true },
+    );
+    expect(await view.findByText("Sous-tâche en cours…")).toBeTruthy();
+    expect(view.queryByText(/Consulte/)).toBeNull();
+    expect(view.container.querySelector("[data-colleague-state]")).toBeNull();
+  });
 
   test("une consultation que le serveur a confirmée le reste, même au nom du collègue à l'écran", async () => {
     // Défensif : l'écran déclare Veille, que le serveur a confirmé comme le collègue consulté.

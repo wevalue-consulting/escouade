@@ -484,6 +484,61 @@ test("un arrêt qui descend jusqu'à un sous-agent l'annule aussi, et rien ne so
   });
 });
 
+/*
+ * Escouade (#150) : le minuteur d'une consultation, compté depuis son lancement, arrête le tour du
+ * spécialiste par son signal. C'est un dépassement de délai, pas une annulation : le signal le dit
+ * par sa raison. L'équipe est réduite à ce que la consultation lit, avec un délai court.
+ */
+test("une consultation arrêtée par son minuteur est un dépassement de délai, et rien ne sort", async () => {
+  const product = await telemetry();
+  const subagents = createSubagents({
+    turn: turnOptions(product),
+    buildAgentFor: async () => workingBot(product),
+    withdrawApprovals: async () => undefined,
+    consultation: {
+      equipes: {
+        marque: async () => true,
+        equipe: async () => ({
+          chef: { id: "bot_lead", name: "Chef", marque: true },
+          membres: [
+            {
+              id: "bot_helper",
+              name: "Aide",
+              role: "",
+              distant: false,
+              enPause: false,
+            },
+          ],
+        }),
+      },
+      limites: { consultationTimeoutMs: 400, consultationMarginMs: 1_000 },
+    },
+  });
+  const tool = subagents.toolForRun({
+    actorId: ACTOR,
+    botId: "bot_lead",
+    threadId: "thread-lead",
+    runId: "run-lead",
+    initiator: PERSON_INITIATOR,
+  });
+  const before = WorkingAgent.started.length;
+  const result = await tool.execute?.(
+    {
+      task: "Count the tickets.",
+      answer: "A number.",
+      colleague: "bot_helper",
+    },
+    { toolCallId: "call-consultation" } as never,
+  );
+  expect(WorkingAgent.started.length).toBeGreaterThan(before);
+  expect(String(result)).toContain("n'a pas répondu à temps");
+  const consultationRun = WorkingAgent.started.at(-1) ?? "";
+  expect(await ending(product, consultationRun)).toEqual({
+    stop: "timeout",
+    sent: [],
+  });
+});
+
 function hop(
   product: Telemetry,
   threadId: string,

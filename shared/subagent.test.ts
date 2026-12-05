@@ -40,7 +40,7 @@ test("une consultation garde son collègue et le texte de la personne, bien form
   const stored = JSON.stringify(
     JSON.stringify({
       error:
-        "Veille n'a pas répondu dans les 4 minutes. Réponds sans sa réponse et dis-le.",
+        "Veille n'a pas répondu à temps. Réponds sans sa réponse et dis-le.",
       threadId: "t",
       steps: 1,
       colleague: { id: "veille", name: "Veille", extra: true },
@@ -48,8 +48,7 @@ test("une consultation garde son collègue et le texte de la personne, bien form
     }),
   );
   expect(readSubagentResult(stored)).toEqual({
-    error:
-      "Veille n'a pas répondu dans les 4 minutes. Réponds sans sa réponse et dis-le.",
+    error: "Veille n'a pas répondu à temps. Réponds sans sa réponse et dis-le.",
     threadId: "t",
     steps: 1,
     colleague: { id: "veille", name: "Veille" },

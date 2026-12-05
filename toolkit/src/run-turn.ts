@@ -626,6 +626,20 @@ export class TurnTimedOutError extends Error {
 }
 
 /**
+ * Escouade (#150) : pourquoi le signal d'un tour l'arrête, pour la télémétrie (`onKnownStop`). Un
+ * hôte qui arrête un tour pour un délai à lui l'arrête avec un `TurnTimedOutError` pour raison :
+ * c'est un dépassement de délai, pas une annulation. La consultation d'un chef d'équipe arrête ainsi
+ * le tour de son spécialiste, son délai comptant depuis son lancement
+ * (`server/src/agents/subagent.ts`). Toute autre raison (une personne qui arrête, une pause) reste
+ * une annulation.
+ */
+function raisonDeLArret(
+  signal: AbortSignal | undefined,
+): "cancelled" | "timeout" {
+  return signal?.reason instanceof TurnTimedOutError ? "timeout" : "cancelled";
+}
+
+/**
  * The outcome as the caller receives it: a reply, or the error that names what happened.
  *
  * For a lost lock and a deadline, `stopped` is awaited first — the reference's own order
@@ -1021,7 +1035,7 @@ export function createTurnRunner(options: {
       const cancelled = new Promise<never>((_resolve, reject) => {
         cancelTurn = () => {
           void options
-            .onKnownStop?.(ownerUserId, runId, "cancelled")
+            .onKnownStop?.(ownerUserId, runId, raisonDeLArret(signal))
             .catch(() => {
               console.warn(
                 JSON.stringify({

@@ -115,7 +115,9 @@ function initiatorFromPayload(value: unknown): AuditInitiator | undefined {
   if (!value || typeof value !== "object") return undefined;
   const kind = (value as { kind?: unknown }).kind;
   if (kind === "person" || kind === "deployment") return { kind };
-  if (kind !== "routine" && kind !== "handoff") return undefined;
+  // Escouade (#150) : un spécialiste consulté n'est pas la personne, pas plus qu'un relais.
+  if (kind !== "routine" && kind !== "handoff" && kind !== "consultation")
+    return undefined;
   const id = (value as { id?: unknown }).id;
   return typeof id === "string" && id ? { kind, id } : undefined;
 }

@@ -28,7 +28,8 @@
  *    collègue du paquet marqué à l'écran puis redéclaré distant sans adresse, que la synchronisation
  *    écarte sans réécrire sa ligne) ne fait pas un chef d'équipe.
  *
- * Fait pour être relu par la consultation (#82) : `teamLeadOf` dit si un collègue est chef d'équipe.
+ * La consultation (#82) relit le marqueur par `teamLeadOf`, à chaque tour et à chaque appel
+ * (`porteLeMarqueur`, `agents/equipe.ts`, depuis #150) : l'écran et la consultation lisent le même.
  */
 import { and, eq, isNull } from "drizzle-orm";
 import type { Database } from "../db/client";
