@@ -301,9 +301,15 @@ describe.skipIf(!asked)("onboarding's Back and the window's buttons", () => {
 describe.skipIf(!asked)("accessibility of the first sign-in (axe)", () => {
   for (const [name, markup] of Object.entries(screens)) {
     test(`${name}: no serious or critical WCAG 2.1 A/AA violation`, async () => {
-      const page = await browser.newPage({
+      /*
+       * Un contexte à soi, et non `browser.newPage()` : AxeBuilder termine son analyse dans une
+       * seconde page qu'il ouvre dans le contexte de celle-ci (`finishRun`), ce que refuse une page
+       * qui possède son propre contexte (« Please use browser.newContext() »).
+       */
+      const context = await browser.newContext({
         viewport: { width: 1000, height: 800 },
       });
+      const page = await context.newPage();
       try {
         await page.setContent(
           `<!doctype html><html lang="fr"><head><title>Escouade</title><style>${css}</style></head><body>${markup}</body></html>`,
@@ -326,7 +332,7 @@ describe.skipIf(!asked)("accessibility of the first sign-in (axe)", () => {
         // Something was checked: the screen is on the page.
         expect(results.passes.length).toBeGreaterThan(0);
       } finally {
-        await page.close();
+        await context.close();
       }
     });
   }
