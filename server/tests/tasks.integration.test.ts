@@ -37,6 +37,7 @@ import {
   agentProfiles,
   agents,
   approvalRequests,
+  approvalTeamRules,
   botTasks,
   channelAgents,
   channelMemberships,
@@ -46,6 +47,10 @@ import {
   users,
   workItems,
 } from "../src/db/schema";
+import { createOpenTagTransport } from "../src/delivery/opentag";
+import { createDeliveryWebhookRoutes } from "../src/delivery/routes";
+import { createDeliveryScopes } from "../src/delivery/scope";
+import { createPeopleStore } from "../src/people/store";
 import type { AttentionResponse } from "../src/proactive/contracts";
 import { createProactiveStore } from "../src/proactive/store";
 import type { ResponsibilityStore } from "../src/responsibilities/types";
@@ -811,6 +816,176 @@ describe("where a task stands", () => {
     // Somebody else asking about this person's task learns nothing about it.
     const stranger = await person();
     expect(await asksEveryStep(stranger.id, threadId)).toBe(false);
+  });
+
+  /*
+   * Escouade (#171) : la validation d'une tâche peut se répondre depuis une messagerie. La
+   * conversation d'une tâche est une conversation ordinaire : la personne peut la lier à Slack, et la
+   * carte qui y attend se décide alors depuis Slack (`decideFromCard`). Une carte fermée, ici par une
+   * règle d'équipe qui demande (#132), ne s'y autorise que si elle montre toute l'action. Le drapeau
+   * doit donc survivre à la carte de la tâche (`service.ts`), sinon ce contrôle ne joue pas.
+   */
+  test("la validation d'une tâche se décide depuis Slack, et une action fermée que la carte coupe ne s'y autorise pas", async () => {
+    const { owner, botId, item } = await seed();
+    const rule = await approvalService.createTeamRule(owner.id, {
+      botId,
+      toolRef: "mail/send_message",
+      effect: "*",
+      scope: "*",
+      behaviour: "ask",
+    });
+    try {
+      // Plus de 300 caractères : la carte Slack ne peut pas tout montrer.
+      const long = {
+        to: "sam@example.test",
+        body: "Vendredi convient pour la spec. ".repeat(12),
+      };
+      script = (input) =>
+        input.messages.some((message) => message.role === "tool")
+          ? reply(input, "Je n'ai rien envoyé à Sam.")
+          : callTool(input, "send_message", long, "send");
+      const sentBefore = sent.length;
+      const task = await start(owner, item.id);
+      await tasks.idle();
+      const [waiting] = await database
+        .select()
+        .from(approvalRequests)
+        .where(
+          and(
+            eq(approvalRequests.ownerUserId, owner.id),
+            eq(approvalRequests.status, "pending"),
+          ),
+        );
+      if (!waiting) throw new Error("The task's send did not wait.");
+      expect(waiting.action.policy).toMatchObject({
+        behaviour: "ask",
+        source: "task",
+        closed: true,
+      });
+
+      // La conversation de la tâche se lie comme une autre, et la liaison tombe sur le fil où la
+      // validation attend.
+      const deliveryScopes = createDeliveryScopes({
+        database,
+        people: createPeopleStore(database, []),
+        actorFor,
+        channels: channelStore,
+        bots: profileStore,
+      });
+      const scope = await deliveryScopes.scopeFor(
+        owner.id,
+        task.channelId,
+        botId,
+      );
+      if (!scope) throw new Error("The task's conversation has no scope.");
+      expect(scope.threadId).toBe(waiting.action.threadId);
+
+      // Slack, par l'agent OpenTag et les vraies validations, comme index.ts le monte. La personne
+      // y a lié la conversation de la tâche.
+      const secret = "s".repeat(48);
+      const binding = {
+        ...scope,
+        id: `${prefix}-liaison-${randomUUID()}`,
+        transport: "slack" as const,
+        realm: "T1",
+        identity: "U1",
+        address: "U1",
+        mentionId: null,
+        enabled: true,
+        optedOutAt: null,
+        createdAt: new Date(),
+      };
+      const slack = createDeliveryWebhookRoutes({
+        router: {
+          receive: async () => ({ queued: true }),
+          converse: async () => {
+            throw new Error("No turn runs from a card.");
+          },
+          notify: async () => {},
+          smsOptOut: async () => 0,
+        },
+        store: {
+          readChallenge: async () => null,
+          consumeChallenge: async () => false,
+          bind: async () => {
+            throw new Error("Nothing is linked here.");
+          },
+          updateSmsStatus: async () => {},
+          findBinding: async () => binding,
+          botIdentity: async (agentId) => ({ agentId, name: "Assistant" }),
+        },
+        scopeFor: deliveryScopes.scopeFor,
+        slack: createOpenTagTransport({ secret }),
+        approvals: approvalService,
+      });
+      const click = async (value: { confirmed: boolean; always?: boolean }) => {
+        const response = await slack.request("/opentag/agent", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${secret}`,
+          },
+          body: JSON.stringify({
+            threadId: "opentag-thread",
+            runId: randomUUID(),
+            state: {},
+            tools: [],
+            messages: [],
+            context: [],
+            forwardedProps: {
+              command: {
+                resume: {
+                  [waiting.id.replaceAll("-", "")]: {
+                    ...value,
+                    by: "slack:T1:U1",
+                  },
+                },
+              },
+            },
+          }),
+        });
+        expect(response.status).toBe(200);
+        return (await response.text())
+          .split("\n\n")
+          .filter((chunk) => chunk.startsWith("data: "))
+          .map(
+            (chunk) =>
+              JSON.parse(chunk.slice(6)) as { type: string; delta?: string },
+          )
+          .filter((event) => event.type === "TEXT_MESSAGE_CONTENT")
+          .map((event) => event.delta)
+          .join("");
+      };
+
+      // Autoriser depuis Slack : refusé, rien n'est décidé, l'envoi attend toujours.
+      expect(await click({ confirmed: true })).toContain(
+        "décidez dans Escouade",
+      );
+      expect((await approvalStore.get(owner.id, waiting.id)).status).toBe(
+        "pending",
+      );
+      expect(sent.length).toBe(sentBefore);
+      // Refuser depuis Slack, lui, décide : la carte de la tâche se répond bien de là.
+      expect(await click({ confirmed: false })).toContain("Denied.");
+      expect((await approvalStore.get(owner.id, waiting.id)).status).toBe(
+        "denied",
+      );
+      // La tâche reprend sur ce refus, ici, pour que la reprise n'aille pas à un autre test.
+      for (let tick = 0; tick < 10; tick += 1) {
+        await resumeApproval();
+        await tasks.idle();
+        const { status } = await taskStore.get(owner.id, task.id);
+        if (status !== "needs_input" && status !== "working") break;
+      }
+      expect(await taskStore.get(owner.id, task.id)).toMatchObject({
+        status: "ready_for_review",
+      });
+      expect(sent.length).toBe(sentBefore);
+    } finally {
+      await database
+        .delete(approvalTeamRules)
+        .where(eq(approvalTeamRules.id, rule.id));
+    }
   });
 
   test("a turn retried after a failure asks once: its conversation holds the ask once, and the model is sent it once", async () => {

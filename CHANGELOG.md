@@ -218,6 +218,13 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   `product_name` renommé plus tard : chaque nom sous lequel le déploiement démarre est noté dans
   `enterprise_settings` (clé `product_names`), sans migration. Chaque sous-titre garde sa langue en
   base ; l'interface affiche « Powered by … » et « Fonctionne avec … » dans la langue de la personne.
+- **Validations : la carte d'une tâche reste fermée** (#171) : dans la conversation d'une tâche
+  lancée depuis un point de suivi, la carte d'une action fermée (règle d'équipe, catégorie fermée par
+  l'administration, document Docs, invitation) perdait ce drapeau. Or la personne peut lier cette
+  conversation à Slack ou Teams, et y répondre à la carte. Depuis la messagerie, une telle carte
+  s'autorisait donc même coupée. Elle ne s'y autorise plus que si elle montre toute l'action, comme
+  ailleurs ; « Refuser » reste possible. Un refus de « Toujours ici » sur cette carte dit maintenant
+  que l'action demande à chaque fois.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
