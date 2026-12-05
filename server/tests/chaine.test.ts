@@ -25,6 +25,7 @@ import {
   type LecteurDeReprise,
   ouvrirChaine,
   REPRISE_PROP,
+  SOUS_FIL_PROP,
   sansChaine,
 } from "../src/agents/chaine";
 import { createHandoffDelivery } from "../src/agents/handoff-delivery";
@@ -89,6 +90,15 @@ describe("la fonction commune aux deux portes", () => {
   test("une chaîne et une reprise venues du navigateur sont retirées", () => {
     expect(
       sansChaine({ [CHAINE_PROP]: UNE, [REPRISE_PROP]: "x", fuseau: "Europe" }),
+    ).toEqual({ fuseau: "Europe" });
+  });
+
+  test("un lien de sous-agent venu du navigateur est retiré (#202)", () => {
+    expect(
+      sansChaine({
+        [SOUS_FIL_PROP]: { parent: "p", appel: "a" },
+        fuseau: "Europe",
+      }),
     ).toEqual({ fuseau: "Europe" });
   });
 

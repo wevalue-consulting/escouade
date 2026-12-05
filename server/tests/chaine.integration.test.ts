@@ -23,6 +23,7 @@ import {
   CHAINE_PROP,
   installerLecteurDeReprise,
   REPRISE_PROP,
+  SOUS_FIL_PROP,
 } from "../src/agents/chaine";
 import { HANDOFF_KIND } from "../src/agents/handoff";
 import {
@@ -295,6 +296,24 @@ describe("un tour lancé depuis le navigateur, contrôles installés", () => {
     expect(chaineDe(recu[0])).toMatch(/^[0-9a-f-]{36}$/);
     expect(chaineDe(recu[0])).not.toBe(forgee);
     expect(await registreDe(forgee)).toEqual([]);
+  });
+
+  test("un lien de sous-agent envoyé par le navigateur est retiré (#202)", async () => {
+    const { recu, run } = porte(personne);
+    expect(
+      (
+        await run({
+          forwardedProps: {
+            [SOUS_FIL_PROP]: { parent: "p", appel: "a" },
+            garde: 1,
+          },
+        })
+      ).status,
+    ).toBe(200);
+    const props = recu[0]?.forwardedProps as Record<string, unknown>;
+    expect(props[SOUS_FIL_PROP]).toBeUndefined();
+    expect(props.garde).toBe(1);
+    expect(chaineDe(recu[0])).toMatch(/^[0-9a-f-]{36}$/);
   });
 });
 
@@ -922,6 +941,45 @@ describe("une suggestion, contrôles installés (#155)", () => {
         forwardedProps: {
           [CHAINE_PROP]: randomUUID(),
           [REPRISE_PROP]: "x",
+          garde: 1,
+        },
+      }),
+    });
+    expect(reponse.status).toBe(200);
+    expect(recu[0]?.forwardedProps).toEqual({ garde: 1 });
+  });
+
+  test("n'a plus de lien de sous-agent, même seul (#202)", async () => {
+    const recu: Record<string, unknown>[] = [];
+    const app = new Hono<{ Variables: AppVariables }>();
+    const requireUser: MiddlewareHandler<{ Variables: AppVariables }> = async (
+      context,
+      next,
+    ) => {
+      context.set("actor", {
+        id: personne,
+        email: `${personne}@acme.test`,
+        role: "user",
+      } as never);
+      await next();
+    };
+    app.use("/api/*", createEnterpriseGate(requireUser));
+    app.route(
+      "/",
+      new Hono().basePath("/api/copilotkit").all("*", async (context) => {
+        recu.push((await context.req.raw.json()) as Record<string, unknown>);
+        return context.json({ ok: true });
+      }),
+    );
+    const reponse = await app.request(`/api/copilotkit/agent/${bot}/suggest`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        threadId: conversation,
+        runId: randomUUID(),
+        messages: [],
+        forwardedProps: {
+          [SOUS_FIL_PROP]: { parent: "p", appel: "a" },
           garde: 1,
         },
       }),
