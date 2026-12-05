@@ -52,6 +52,7 @@ import {
   createAuditStore,
   recordAuditEvent,
 } from "../src/audit";
+import { startRetentionSweeps } from "../src/audit-retention";
 import type { AppVariables } from "../src/auth/guards";
 import { createComputerRoutes } from "../src/computer/routes";
 import { createDatabase } from "../src/db/client";
@@ -235,6 +236,59 @@ function porte(
 
 const chaineDe = (corps: Record<string, unknown> | undefined) =>
   (corps?.forwardedProps as Record<string, string> | undefined)?.[CHAINE_PROP];
+
+/** La ligne `chaine.run` de ce run, finie il y a deux jours : au-delà de la rétention. */
+async function vieillir(runId: string) {
+  await database
+    .update(workItems)
+    .set({ finishedAt: new Date(Date.now() - 2 * 24 * 60 * 60_000) })
+    .where(
+      and(
+        eq(workItems.kind, CHAINE_RUN_KIND),
+        eq(workItems.key, `${conversation}:${runId}`),
+      ),
+    );
+}
+
+/** Le poste, réduit à ce que les routes de lecture demandent : l'entrée qu'écrit `govern`. */
+function routesDuPoste(cibleDuPoste: string) {
+  const ecrire = async () => {
+    await recordAuditEvent(auditStore, {
+      eventType: "computer.action_allowed",
+      targetType: "computer",
+      targetId: cibleDuPoste,
+      actorUserId: personne,
+      payload: { intent: "read", bot: integre },
+    });
+  };
+  const gateway = {
+    seatFor: async (botId: string, actorId: string) => ({ botId, actorId }),
+    snapshot: async () => {
+      await ecrire();
+      return { elements: [] };
+    },
+    read: async () => {
+      await ecrire();
+      return { text: "La page." };
+    },
+  };
+  const app = new Hono<{ Variables: AppVariables }>();
+  app.route(
+    "/api/computers",
+    createComputerRoutes(
+      gateway as never,
+      {} as never,
+      commePersonne(personne),
+      async () => true,
+    ),
+  );
+  return app;
+}
+
+const nommer = (runId: string) => ({
+  [CONVERSATION_HEADER]: encodeURIComponent(conversation),
+  [RUN_HEADER]: encodeURIComponent(runId),
+});
 
 class Silencieux extends AbstractAgent {
   run() {
@@ -449,6 +503,7 @@ describe("une action d'ordinateur du navigateur reste dans la chaîne de son run
         personneId: personne,
         threadId: conversation,
         runId,
+        agentId: integre,
       }),
     ).toBe(chaine);
   });
@@ -516,25 +571,116 @@ describe("une action d'ordinateur du navigateur reste dans la chaîne de son run
 
   test("les chaînes des runs sont balayées après leur rétention", async () => {
     const runId = `co-vieux-${suite}`;
-    await chainesDesRuns.garder({
+    const run = {
       personneId: personne,
       threadId: conversation,
       runId,
-      chaine: randomUUID(),
-    });
-    const cle = `${conversation}:${runId}`;
-    await database
-      .update(workItems)
-      .set({ finishedAt: new Date(Date.now() - 2 * 24 * 60 * 60_000) })
-      .where(and(eq(workItems.kind, CHAINE_RUN_KIND), eq(workItems.key, cle)));
+      agentId: integre,
+    };
+    await chainesDesRuns.garder({ ...run, chaine: randomUUID() });
+    await vieillir(runId);
     expect(await chainesDesRuns.purger()).toBeGreaterThanOrEqual(1);
+    expect(await chainesDesRuns.lire(run)).not.toBeDefined();
+  });
+
+  test("le balayage horaire retire les vieilles chaînes, registre sans rétention", async () => {
+    const runId = `co-balaye-${suite}`;
+    const run = {
+      personneId: personne,
+      threadId: conversation,
+      runId,
+      agentId: integre,
+    };
+    await chainesDesRuns.garder({ ...run, chaine: randomUUID() });
+    await vieillir(runId);
+    const balayage = startRetentionSweeps(
+      testDatabaseUrl(),
+      undefined,
+      undefined,
+      {
+        chainesDesRuns,
+        firstRunMs: 10,
+        intervalMs: 60_000,
+      },
+    );
+    try {
+      let restante: string | undefined = "en attente";
+      for (let i = 0; i < 100 && restante; i++) {
+        await Bun.sleep(20);
+        restante = await chainesDesRuns.lire(run);
+      }
+      expect(restante).not.toBeDefined();
+    } finally {
+      balayage.stop();
+    }
+  });
+
+  test("un run renvoyé ne remplace pas la ligne, ni celui d'une autre personne", async () => {
+    const runId = randomUUID();
+    const { recu, run } = porte(integre);
+    await run({ runId });
+    const chaine = chaineDe(recu[0]) as string;
+    // Une autre personne passe la porte avec le même run, dans la même conversation.
+    const intrus = porte(integre, undefined, autre);
+    await intrus.run({ runId });
+    expect(chaineDe(intrus.recu[0])).not.toBe(chaine);
+    const pourElle = {
+      personneId: personne,
+      threadId: conversation,
+      runId,
+      agentId: integre,
+    };
+    expect(await chainesDesRuns.lire(pourElle)).toBe(chaine);
     expect(
-      await chainesDesRuns.lire({
-        personneId: personne,
-        threadId: conversation,
-        runId,
-      }),
+      await chainesDesRuns.lire({ ...pourElle, personneId: autre }),
     ).not.toBeDefined();
+    // La même personne renvoie le run : la ligne et sa date de purge restent.
+    const [avant] = await database
+      .select({ finishedAt: workItems.finishedAt })
+      .from(workItems)
+      .where(
+        and(
+          eq(workItems.kind, CHAINE_RUN_KIND),
+          eq(workItems.key, `${conversation}:${runId}`),
+        ),
+      );
+    await run({ runId });
+    const [apres] = await database
+      .select({ finishedAt: workItems.finishedAt })
+      .from(workItems)
+      .where(
+        and(
+          eq(workItems.kind, CHAINE_RUN_KIND),
+          eq(workItems.key, `${conversation}:${runId}`),
+        ),
+      );
+    expect(avant?.finishedAt).toBeInstanceOf(Date);
+    expect(apres?.finishedAt?.getTime()).toBe(
+      avant?.finishedAt?.getTime() as number,
+    );
+    expect(await chainesDesRuns.lire(pourElle)).toBe(chaine);
+  });
+
+  test("un run refusé par le runtime n'écrit pas de chaîne", async () => {
+    const inconnu = `co-inconnu-${suite}`;
+    const { run } = porte(inconnu, () =>
+      Response.json({ error: "There is no such Bot." }, { status: 404 }),
+    );
+    const fil = `co-fil-${suite}`;
+    const statuts = new Set<number>();
+    for (let i = 0; i < 5; i++)
+      statuts.add((await run({ threadId: fil, runId: randomUUID() })).status);
+    expect([...statuts]).toEqual([404]);
+    const lignes = await database
+      .select({ key: workItems.key })
+      .from(workItems)
+      .where(
+        and(
+          eq(workItems.kind, CHAINE_RUN_KIND),
+          like(workItems.key, `${fil}:%`),
+        ),
+      );
+    expect(lignes).toEqual([]);
   });
 });
 
@@ -586,16 +732,30 @@ describe("un collègue distant hors de la liste des modèles", () => {
       const runId = randomUUID();
       const { run } = porte(integre);
       expect((await run({ runId })).status).toBe(403);
-      const chaine = await chainesDesRuns.lire({
-        personneId: personne,
-        threadId: conversation,
-        runId,
-      });
+      const [refus] = await database
+        .select({ payload: auditEvents.payload })
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "model.refused"),
+            eq(auditEvents.targetId, integre),
+          ),
+        );
+      const chaine = String(refus?.payload.chaine);
       expect(chaine).toMatch(/^[0-9a-f-]{36}$/);
-      const vues = (await registreDe(chaine as string)).map(
+      const vues = (await registreDe(chaine)).map(
         (ligne) => `${ligne.eventType} ${ligne.targetId}`,
       );
       expect(vues).toEqual([`model.refused ${integre}`]);
+      // Refusé avant le runtime : la porte n'a gardé aucune chaîne pour ce run.
+      expect(
+        await chainesDesRuns.lire({
+          personneId: personne,
+          threadId: conversation,
+          runId,
+          agentId: integre,
+        }),
+      ).not.toBeDefined();
     } finally {
       fixSettings({});
       await controls.refresh();
@@ -793,5 +953,129 @@ describe("une carte laissée en attente par un tour sous une chaîne", () => {
       ],
     });
     expect(chaineDe(recu[0])).toBe(chaine);
+  });
+});
+
+describe("une demande en plusieurs outils du navigateur garde sa chaîne", () => {
+  test("la relance après un outil reprend la chaîne ; un message de la personne en ouvre une", async () => {
+    const { recu, run } = porte(integre);
+    const r1 = randomUUID();
+    await run({ runId: r1 });
+    const c1 = chaineDe(recu[0]) as string;
+    expect(c1).toMatch(/^[0-9a-f-]{36}$/);
+
+    // Le navigateur a exécuté `computer_navigate` et relance avec sa réponse : R2 continue la demande.
+    const appel = randomUUID();
+    const echange = [
+      { id: "u", role: "user", content: "Ouvre la page et lis-la." },
+      {
+        id: "a",
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: appel,
+            type: "function",
+            function: {
+              name: "computer_navigate",
+              arguments: JSON.stringify({ url: "https://exemple.test" }),
+            },
+          },
+        ],
+      },
+      {
+        id: "t",
+        role: "tool",
+        toolCallId: appel,
+        content: JSON.stringify({ ok: true }),
+      },
+    ];
+    const r2 = randomUUID();
+    // Une chaîne écrite par le navigateur sur la relance n'est pas lue non plus.
+    const forgee = randomUUID();
+    await run({
+      runId: r2,
+      messages: echange,
+      forwardedProps: { [CHAINE_PROP]: forgee },
+    });
+    expect(chaineDe(recu[1])).toBe(c1);
+    expect(
+      await chainesDesRuns.lire({
+        personneId: personne,
+        threadId: conversation,
+        runId: r2,
+        agentId: integre,
+      }),
+    ).toBe(c1);
+
+    // La lecture que R2 fait ensuite, nommée par l'app, s'écrit sous C1.
+    const lecture = `co-lecture-r2-${suite}`;
+    const poste = routesDuPoste(lecture);
+    expect(
+      (
+        await poste.request(`/api/computers/${integre}/read`, {
+          headers: nommer(r2),
+        })
+      ).status,
+    ).toBe(200);
+    // Le même run nommé pour un autre collègue IA ne donne pas sa chaîne.
+    expect(
+      (
+        await poste.request(`/api/computers/${cible}/read`, {
+          headers: nommer(r2),
+        })
+      ).status,
+    ).toBe(200);
+    const lectures = await database
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(eq(auditEvents.targetId, lecture));
+    expect(
+      lectures.map((ligne) => ligne.payload.chaine ?? null).sort(),
+    ).toEqual([c1, null].sort());
+
+    // Une validation de R2, dont l'événement `RUN_STARTED` portait un autre id (un collègue distant
+    // peut choisir le sien) : l'app nomme le run qu'elle a envoyé, le serveur y lit C1.
+    const { actions, service } = serviceDOrdinateur();
+    await service.frontendAction(
+      personne,
+      integre,
+      clicDuRun(`id-du-distant-${suite}`),
+      r2,
+    );
+    expect(actions).toHaveLength(1);
+    expect((actions[0] as ApprovalAction).chaine).toBe(c1);
+
+    // La personne écrit : une nouvelle demande, une nouvelle chaîne.
+    await run({
+      runId: randomUUID(),
+      messages: [...echange, { id: "u2", role: "user", content: "Merci." }],
+    });
+    const c3 = chaineDe(recu[2]) as string;
+    expect(c3).toMatch(/^[0-9a-f-]{36}$/);
+    expect(c3).not.toBe(c1);
+    expect(await registreDe(forgee)).toEqual([]);
+  });
+
+  test("une relance ne reprend pas la chaîne d'une autre personne ni d'un autre collègue IA", async () => {
+    const fil = `co-relance-${suite}`;
+    const elle = porte(integre);
+    await elle.run({ threadId: fil });
+    const c1 = chaineDe(elle.recu[0]) as string;
+    const relance = {
+      threadId: fil,
+      messages: [
+        { id: "u", role: "user", content: "Lis." },
+        { id: "t", role: "tool", toolCallId: "x", content: "{}" },
+      ],
+    };
+    const intrus = porte(integre, undefined, autre);
+    await intrus.run(relance);
+    expect(chaineDe(intrus.recu[0])).not.toBe(c1);
+    const ailleurs = porte(cible);
+    await ailleurs.run(relance);
+    expect(chaineDe(ailleurs.recu[0])).not.toBe(c1);
+    await elle.run(relance);
+    expect(chaineDe(elle.recu[1])).toBe(c1);
   });
 });

@@ -626,9 +626,12 @@ que la demande a déclenché, et rien d'autre :
 - les actions, et les validations : l'avis des règles, la décision de la personne (accord, refus et
   action refusée), l'action validée puis la reprise de la conversation, et le retrait d'une
   validation ;
-- les actions d'ordinateur d'une conversation du navigateur : les lectures envoyées tout droit au
-  poste (ouvrir une page, lire, faire défiler, fichiers, terminal) et les écritures qui passent par
-  une validation, jusqu'à la reprise après la décision ;
+- les actions d'ordinateur d'une conversation du navigateur, d'un pas à l'autre : chaque outil
+  exécuté par l'app relance la conversation avec sa réponse, et cette relance reste dans la chaîne.
+  Cela couvre les lectures envoyées tout droit au poste (ouvrir une page, lire, l'instantané de la
+  page, y compris après une main rendue, faire défiler, cliquer, saisir, fichiers, terminal, demande
+  d'aide ou de secret) et les écritures qui passent par une validation, jusqu'à la reprise après la
+  décision ;
 - un modèle refusé par la liste des modèles (`model.refused`), y compris celui d'un collègue IA
   distant, relevé après son flux, et une adresse d'agent externe refusée (`agent.dial_refused`) ;
 - la relance depuis le navigateur qui répond à une carte.
@@ -641,9 +644,16 @@ Une routine, un point de suivi, une tâche, une conversation de groupe et un sui
 reste, lui, dans la chaîne de la demande.
 
 Pour les actions d'ordinateur, que l'app exécute elle-même, le serveur garde la chaîne de chaque run
-du navigateur, pour la personne et la conversation. L'app nomme seulement le run en cours, et le
-serveur relit sa chaîne ; une chaîne envoyée par l'app est ignorée. Ces lignes sont retirées au bout
-d'un jour, par le balayage horaire.
+du navigateur que le runtime a admis, pour la personne, la conversation et le collègue IA. L'app
+nomme seulement le run en cours, et le serveur relit sa chaîne. Une chaîne envoyée par l'app est
+ignorée. Un run sans nouveau message de la personne (la relance après un outil) reprend la chaîne
+du dernier run de cette personne avec ce collègue IA dans cette conversation. Un message de la
+personne ouvre une chaîne neuve. Ces lignes sont retirées au bout d'un jour, par le balayage
+horaire.
+
+Restent hors chaîne : les gestes de la personne qui a pris la main sur l'ordinateur (lire l'état de
+la main, l'annuler, saisir un secret elle-même), et le refus qu'un collègue IA signale de lui-même
+(`report_refusal`).
 
 Le serveur seul écrit la chaîne : il retire celle qu'un navigateur enverrait. Une relance ne reprend
 la chaîne d'une demande de validation que si cette demande est à la même personne et dans la même

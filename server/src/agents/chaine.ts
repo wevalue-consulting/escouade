@@ -100,23 +100,33 @@ export function lecteurDeReprise(): LecteurDeReprise | undefined {
   return lecteur;
 }
 
-/** Un run du navigateur, tel que la porte l'a admis : la personne, la conversation, le run. */
+/**
+ * Un run du navigateur, tel que la porte l'a admis : la personne, la conversation, le run et le
+ * collègue IA qui le sert.
+ */
 export type RunDuNavigateur = {
   personneId: string;
   threadId: string;
   runId: string;
+  agentId: string;
 };
 
 /**
  * Escouade (#155) : où la porte du navigateur garde la chaîne qu'elle pose sur un run, et où les
  * routes que le navigateur appelle pendant ce run la relisent : une action d'ordinateur postée à
  * `/api/approvals/computer/:botId`, une lecture envoyée tout droit à `/api/computers/:botId/*`.
- * Le navigateur nomme le run ; le serveur lit la chaîne, seulement pour la même personne et la même
- * conversation. Installé au démarrage (`index.ts`). Absent, ces routes écrivent hors chaîne.
+ * Le navigateur nomme le run ; le serveur lit la chaîne, seulement pour la même personne, la même
+ * conversation et le même collègue IA. Installé au démarrage (`index.ts`). Absent, ces routes
+ * écrivent hors chaîne.
  */
 export type ChainesDesRuns = {
   garder(run: RunDuNavigateur & { chaine: string }): Promise<void>;
   lire(run: RunDuNavigateur): Promise<string | undefined>;
+  /**
+   * La chaîne du dernier run gardé pour cette personne, cette conversation et ce collègue IA : celle
+   * qu'un run qui continue la demande (après un outil du navigateur) reprend.
+   */
+  derniere(run: Omit<RunDuNavigateur, "runId">): Promise<string | undefined>;
 };
 
 let chainesDesRuns: ChainesDesRuns | undefined;
@@ -142,20 +152,59 @@ export async function garderLaChaineDuRun(
 }
 
 /**
- * La chaîne qu'un run du navigateur a reçue de la porte, pour cette personne et cette conversation.
- * Rien si le run est inconnu, à quelqu'un d'autre ou illisible : l'action s'écrit alors hors chaîne.
+ * La chaîne qu'un run du navigateur a reçue de la porte, pour cette personne, cette conversation et
+ * ce collègue IA. Rien si le run est inconnu, à quelqu'un d'autre, à un autre collègue ou illisible :
+ * l'action s'écrit alors hors chaîne.
  */
 export async function chaineDuRun(
   run: Partial<RunDuNavigateur>,
 ): Promise<string | undefined> {
-  const { personneId, threadId, runId } = run;
-  if (!chainesDesRuns || !personneId || !threadId || !runId) return undefined;
+  const { personneId, threadId, runId, agentId } = run;
+  if (!chainesDesRuns || !personneId || !threadId || !runId || !agentId)
+    return undefined;
   try {
-    const chaine = await chainesDesRuns.lire({ personneId, threadId, runId });
+    const chaine = await chainesDesRuns.lire({
+      personneId,
+      threadId,
+      runId,
+      agentId,
+    });
     return estUneChaine(chaine) ? chaine : undefined;
   } catch (error) {
     console.error(
       JSON.stringify({ type: "chaine-run-illisible", error: String(error) }),
+    );
+    return undefined;
+  }
+}
+
+/** Escouade (#155) : un en-tête que l'app encode (`encodeURIComponent`), décodé ; rien s'il est illisible. */
+export function enTeteDecode(valeur: string | undefined): string | undefined {
+  if (!valeur) return undefined;
+  try {
+    return decodeURIComponent(valeur);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * La chaîne que continue un run sans nouveau message de la personne : celle du dernier run gardé
+ * pour elle, dans cette conversation, avec ce collègue IA. Rien sinon, et le run en ouvre une.
+ */
+export async function chaineDuRunPrecedent(
+  run: Omit<RunDuNavigateur, "runId">,
+): Promise<string | undefined> {
+  if (!chainesDesRuns) return undefined;
+  try {
+    const chaine = await chainesDesRuns.derniere(run);
+    return estUneChaine(chaine) ? chaine : undefined;
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        type: "chaine-run-precedent-illisible",
+        error: String(error),
+      }),
     );
     return undefined;
   }

@@ -247,7 +247,17 @@ export function createApprovalService(
      * same one (./reviewer-guidance.ts). Absent where none is configured, and then the gate fails closed.
      */
     reviewer: options.review,
-    async frontendAction(ownerUserId: string, botId: string, input: unknown) {
+    async frontendAction(
+      ownerUserId: string,
+      botId: string,
+      input: unknown,
+      /**
+       * Escouade (#155) : le run que le navigateur a envoyé, quand il le nomme à part (en-tête
+       * `RUN_HEADER`). Le `runId` de la continuation est celui de l'événement `RUN_STARTED`, qu'un
+       * collègue distant peut choisir lui-même ; la porte, elle, a gardé la chaîne sous celui du corps.
+       */
+      runNomme?: string,
+    ) {
       if (!frontend)
         throw new ApprovalRefusedError(
           "Computer approvals are unavailable in this deployment.",
@@ -264,7 +274,8 @@ export function createApprovalService(
       const chaine = await chaineDuRun({
         personneId: ownerUserId,
         threadId: snapshot.threadId,
-        runId: snapshot.runId,
+        runId: runNomme ?? snapshot.runId,
+        agentId: botId,
       });
       if (chaine)
         snapshot.forwardedProps = propsAvecChaine(

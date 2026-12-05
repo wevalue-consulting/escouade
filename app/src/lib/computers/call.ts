@@ -11,6 +11,23 @@ export type ToolOutcome = Record<string, unknown> & { ok: boolean };
 export type RunDuCollegue = { threadId: string; runId: string };
 
 /**
+ * Escouade (#155) : les en-têtes qui nomment ce run au serveur, à étaler dans les options du client.
+ * Rien hors d'une conversation. Le navigateur ne donne jamais la chaîne elle-même.
+ */
+export function enTetesDuRun(run: RunDuCollegue | undefined): {
+  headers?: Record<string, string>;
+} {
+  return run
+    ? {
+        headers: {
+          [CONVERSATION_HEADER]: encodeURIComponent(run.threadId),
+          [RUN_HEADER]: encodeURIComponent(run.runId),
+        },
+      }
+    : {};
+}
+
+/**
  * The calls that never reach the Bot's screen.
  *
  * Reading a file or running a command happens on the computer, not on the display, so announcing
@@ -59,14 +76,7 @@ export async function callComputer(
       body: init?.body,
       // Abort cancels the request and prevents later actions, but cannot undo browser work already executing.
       signal,
-      ...(runDuCollegue
-        ? {
-            headers: {
-              [CONVERSATION_HEADER]: encodeURIComponent(runDuCollegue.threadId),
-              [RUN_HEADER]: encodeURIComponent(runDuCollegue.runId),
-            },
-          }
-        : {}),
+      ...enTetesDuRun(runDuCollegue),
     });
   } catch (error) {
     // An abort is a stopped run, not a computer failure.

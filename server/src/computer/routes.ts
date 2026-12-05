@@ -6,6 +6,7 @@ import {
   avecChaine,
   CONVERSATION_HEADER,
   chaineDuRun,
+  enTeteDecode,
   RUN_HEADER,
 } from "../agents/chaine";
 import type { BotAccessCheck } from "../agents/profile-policy";
@@ -66,16 +67,9 @@ import {
  * this file passes through a policy decision and audit row before it reaches the computer.
  */
 
-/** Escouade (#155) : un en-tête que l'app encode (`encodeURIComponent`), décodé ; rien s'il est illisible. */
-function enTete(context: Context, nom: string): string | undefined {
-  const valeur = context.req.header(nom);
-  if (!valeur) return undefined;
-  try {
-    return decodeURIComponent(valeur);
-  } catch {
-    return undefined;
-  }
-}
+/** Escouade (#155) : un en-tête que l'app encode, décodé. */
+const enTete = (context: Context, nom: string) =>
+  enTeteDecode(context.req.header(nom));
 
 /** What a person's own browser answers under this router: the reads its live screen makes. */
 const PERSON_BROWSER_READS = new Set(["control", "status", "screenshot"]);
@@ -175,6 +169,8 @@ export function createComputerRoutes(
       personneId: context.var.actor.id,
       threadId: enTete(context, CONVERSATION_HEADER),
       runId: enTete(context, RUN_HEADER),
+      // Le run d'un autre collègue IA de la même conversation ne donne pas sa chaîne.
+      agentId: botId,
     });
     await avecChaine(chaine, () => next());
   });

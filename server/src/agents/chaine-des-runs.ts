@@ -11,12 +11,17 @@
  * navigateur nomme le run (sa conversation et son id), et la route lit ici la chaîne que la porte
  * lui a donnée. Une chaîne écrite par le navigateur n'est toujours jamais lue.
  *
+ * Après chaque outil qu'il exécute, le navigateur relance un run avec la réponse de l'outil. Ce run
+ * continue la demande : la porte reprend la chaîne du dernier run gardé ici pour la même personne,
+ * la même conversation et le même collègue IA ({@link createChainesDesRuns} `derniere`).
+ *
  * SANS MIGRATION : une ligne de `work_items` d'un `kind` qu'aucun travailleur ne réclame, comme
- * `person.decision`, de clé `${threadId}:${runId}`, avec la personne et la chaîne dans le `payload`.
- * Écrite déjà finie (`finishedAt`), donc jamais offerte ni comptée comme travail ouvert, et balayée
- * par `queue.purge` après {@link CHAINE_RUN_RETENTION_MS} : la porte en écrit une par run.
+ * `person.decision`, de clé `${threadId}:${runId}`, avec la personne, le collègue IA et la chaîne
+ * dans le `payload`. Écrite déjà finie (`finishedAt`), donc jamais offerte ni comptée comme travail
+ * ouvert, et balayée par `queue.purge` après {@link CHAINE_RUN_RETENTION_MS}. La porte n'en écrit
+ * qu'une pour un run que le runtime a admis.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { workItems } from "../db/schema/work";
 import { createWorkQueue } from "../work/queue";
@@ -31,7 +36,7 @@ export const CHAINE_RUN_KIND = "chaine.run";
  */
 export const CHAINE_RUN_RETENTION_MS = 24 * 60 * 60_000;
 
-/** Au-delà, ce n'est pas un identifiant de conversation ou de run que ce serveur a vu passer. */
+/** Au-delà, ce n'est pas un identifiant que ce serveur a vu passer. */
 const LONGUEUR_MAX = 200;
 
 const cleDe = (threadId: string, runId: string) => `${threadId}:${runId}`;
@@ -45,33 +50,30 @@ export function createChainesDesRuns(database: Database): ChainesDesRuns & {
 } {
   const queue = createWorkQueue(database);
   return {
-    async garder({ personneId, threadId, runId, chaine }) {
-      if (!lisible(personneId, threadId, runId) || !estUneChaine(chaine))
+    async garder({ personneId, threadId, runId, agentId, chaine }) {
+      if (
+        !lisible(personneId, threadId, runId, agentId) ||
+        !estUneChaine(chaine)
+      )
         return;
-      const payload = { actorId: personneId, threadId, runId, chaine };
       await database
         .insert(workItems)
         .values({
           kind: CHAINE_RUN_KIND,
           key: cleDe(threadId, runId),
-          payload,
+          payload: { actorId: personneId, threadId, runId, agentId, chaine },
           finishedAt: new Date(),
         })
-        // Le même run renvoyé par la même personne reprend la chaîne qu'il vient de recevoir. Celui
-        // d'une autre personne ne remplace jamais la ligne.
-        .onConflictDoUpdate({
-          target: [workItems.kind, workItems.key],
-          set: {
-            payload,
-            finishedAt: sql`now()`,
-            updatedAt: sql`now()`,
-          },
-          setWhere: sql`${workItems.payload}->>'actorId' = ${personneId}`,
-        });
+        /*
+         * La première ligne d'un run reste : celle d'une autre personne ne la remplace jamais, et un
+         * run renvoyé ne repousse pas sa purge. Le même run renvoyé reprend de toute façon la chaîne
+         * de cette ligne, comme toute relance sans message de la personne.
+         */
+        .onConflictDoNothing();
     },
 
-    async lire({ personneId, threadId, runId }) {
-      if (!lisible(personneId, threadId, runId)) return undefined;
+    async lire({ personneId, threadId, runId, agentId }) {
+      if (!lisible(personneId, threadId, runId, agentId)) return undefined;
       const [ligne] = await database
         .select({ payload: workItems.payload })
         .from(workItems)
@@ -88,10 +90,31 @@ export function createChainesDesRuns(database: Database): ChainesDesRuns & {
         payload.actorId !== personneId ||
         payload.threadId !== threadId ||
         payload.runId !== runId ||
+        payload.agentId !== agentId ||
         !estUneChaine(payload.chaine)
       )
         return undefined;
       return payload.chaine;
+    },
+
+    async derniere({ personneId, threadId, agentId }) {
+      if (!lisible(personneId, threadId, agentId)) return undefined;
+      const [ligne] = await database
+        .select({ payload: workItems.payload })
+        .from(workItems)
+        .where(
+          and(
+            eq(workItems.kind, CHAINE_RUN_KIND),
+            sql`${workItems.payload}->>'threadId' = ${threadId}`,
+            sql`${workItems.payload}->>'actorId' = ${personneId}`,
+            sql`${workItems.payload}->>'agentId' = ${agentId}`,
+          ),
+        )
+        .orderBy(desc(workItems.createdAt))
+        .limit(1);
+      const chaine = (ligne?.payload as Record<string, unknown> | undefined)
+        ?.chaine;
+      return estUneChaine(chaine) ? chaine : undefined;
     },
 
     purger(olderThanMs = CHAINE_RUN_RETENTION_MS) {
