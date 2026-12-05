@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { parseAriaSnapshot } from "../src/aria-snapshot";
 import {
+  hiddenValues,
   MASKED_VALUE,
   maskSensitiveValues,
   SECRET_ATTRIBUTE,
@@ -98,6 +99,20 @@ beforeAll(async () => {
               <form method="post" action="/mfa-verify">
               <input name="otp" autocomplete="one-time-code"><button>Verify</button></form>`);
       }
+      // A login that answers on the same page, without loading another: the username field stays.
+      if (url.pathname === "/same-page-login")
+        return page(`<form id="f">
+          <label>Email <input name="email" type="email"></label>
+          <label id="pw">Password <input name="password" type="password"></label>
+          <button>Sign in</button></form><p id="said"></p>
+          <script>
+            document.getElementById("f").addEventListener("submit", (event) => {
+              event.preventDefault();
+              const ok = event.target.password.value === ${JSON.stringify(PASSWORD)};
+              if (ok) document.getElementById("pw").remove();
+              document.getElementById("said").textContent = ok ? "Welcome back" : "Wrong password";
+            });
+          </script>`);
       if (url.pathname === "/home") return page("<h1>Welcome back</h1>");
       return new Response("not found", { status: 404 });
     },
@@ -297,6 +312,45 @@ describe.skipIf(!asked)(
     });
   },
 );
+
+describe.skipIf(!asked)("the username typed by a login", () => {
+  const USERNAME = "jean.dupont@example.test";
+
+  /** The snapshot of the page as the Bot would be given it, masked the way the computer masks it. */
+  async function snapshotOf(tab: Page) {
+    const yaml = await tab.ariaSnapshot({ mode: "ai" });
+    const { elements } = parseAriaSnapshot(yaml);
+    const masked = maskSensitiveValues(
+      elements,
+      await hiddenValues(tab, elements),
+    );
+    return { yaml, text: JSON.stringify(masked) };
+  }
+
+  for (const [outcome, password] of [
+    ["refused", "wrong-one"],
+    ["accepted", PASSWORD],
+  ] as const) {
+    test(`is not in the next snapshot of the same page, login ${outcome}`, async () => {
+      const tab = await open("/same-page-login");
+      const result = await fillSignIn(tab, {
+        origin,
+        username: USERNAME,
+        password,
+      });
+      expect(result.submitted).toBe(true);
+      await tab.getByText(/Welcome back|Wrong password/).waitFor();
+      const { yaml, text } = await snapshotOf(tab);
+      // The leak this guards against, confirmed rather than assumed: the field still holds it.
+      expect(yaml).toContain(USERNAME);
+      expect(text).not.toContain(USERNAME);
+      expect(text).toContain(MASKED_VALUE);
+      expect(text).not.toContain(PASSWORD);
+      expect(JSON.stringify(result)).not.toContain(USERNAME);
+      await tab.close();
+    });
+  }
+});
 
 describe.skipIf(!asked)("secrets typed into the page are not read back", () => {
   test("the aria snapshot shows a password's value, and the masked snapshot does not", async () => {
