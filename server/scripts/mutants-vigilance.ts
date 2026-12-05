@@ -1,0 +1,338 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Mutants des validations réglées par le déploiement (#132) : « Vigilance renforcée » par défaut
+ * (OPENBOT_ASK_BEFORE_CHANGES_DEFAULT), lue aux deux lectures et jamais écrite, et la carte fermée
+ * d'une règle d'équipe qui demande.
+ *
+ *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
+ *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
+ *
+ * Chaque mutant modifie un texte, lance les suites qui doivent le tenir, puis remet le fichier octet
+ * pour octet. Un mutant est tué quand au moins un test de ces suites échoue : une erreur d'import ou
+ * un plantage ne compte pas. Le script sort en erreur si une suite échoue sans mutant, si un texte à
+ * muter n'apparaît pas une fois exactement, si un fichier n'est pas rendu tel quel, ou si un mutant
+ * survit. Sans `TEST_DATABASE_URL`, les mutants que seule une suite d'intégration voit sont annoncés
+ * non mesurés, et le script sort en erreur.
+ *
+ * Hors de portée : la ligne de `server/src/index.ts` qui passe la variable au magasin des
+ * validations, qu'aucun test ne démarre.
+ *
+ * Les suites tournent avec le `bun` qui lance ce script (`process.execPath`), pas celui du PATH.
+ *
+ * Sur le modèle de `mutants-chef-equipe.ts`.
+ */
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const ROOT = join(import.meta.dir, "..", "..");
+
+const CONFIG_SUITE = "server/tests/vigilance-defaut.test.ts";
+const DEFAULT_SUITE = "server/tests/vigilance-defaut.integration.test.ts";
+const CARD_SUITE = "server/tests/regle-equipe-fermee.test.ts";
+const REFUSAL_SUITE = "server/tests/regle-equipe-fermee.integration.test.ts";
+
+/** Les suites qui ne tournent qu'avec une base de test. */
+const NEEDS_DATABASE = new Set([DEFAULT_SUITE, REFUSAL_SUITE]);
+
+const CONFIG = "server/src/config.ts";
+const STORE = "server/src/approvals/store.ts";
+const POLICY = "server/src/approvals/policy.ts";
+const SERVICE = "server/src/approvals/service.ts";
+const STANDING = "shared/standing-rule.ts";
+
+type Mutant = {
+  /** Ce que le mutant casse, dit comme une règle enfreinte. */
+  name: string;
+  group: "variable" | "lecture" | "carte" | "refus";
+  file: string;
+  from: string;
+  to: string;
+  /** Les suites dont au moins un test doit échouer. */
+  suites: string[];
+};
+
+const MUTANTS: Mutant[] = [
+  // La variable, lue dans config.ts.
+  {
+    name: "1 n'active plus la vigilance",
+    group: "variable",
+    file: CONFIG,
+    from: '  if (value === "true" || value === "1") return true;',
+    to: '  if (value === "true") return true;',
+    suites: [CONFIG_SUITE],
+  },
+  {
+    name: "0 ne la désactive plus",
+    group: "variable",
+    file: CONFIG,
+    from: '  if (value === undefined || value === "false" || value === "0") return false;',
+    to: '  if (value === undefined || value === "false") return false;',
+    suites: [CONFIG_SUITE],
+  },
+  {
+    name: "absente, elle active la vigilance",
+    group: "variable",
+    file: CONFIG,
+    from: '  if (value === undefined || value === "false" || value === "0") return false;',
+    to: '  if (value === undefined) return true;\n  if (value === "false" || value === "0") return false;',
+    suites: [CONFIG_SUITE],
+  },
+  {
+    name: "une valeur inconnue démarre, désactivée",
+    group: "variable",
+    file: CONFIG,
+    from: "  throw new Error(\n    `La valeur “",
+    to: "  return false;\n  throw new Error(\n    `La valeur “",
+    suites: [CONFIG_SUITE],
+  },
+  {
+    name: "le refus ne dit plus les valeurs admises",
+    group: "variable",
+    file: CONFIG,
+    from: "les valeurs admises sont true, 1, false et 0.`",
+    to: "les valeurs admises sont true et false.`",
+    suites: [CONFIG_SUITE],
+  },
+  {
+    name: "la configuration ignore la variable",
+    group: "variable",
+    file: CONFIG,
+    from: "    askBeforeChangesDefault: askBeforeChangesDefault(environment),",
+    to: "    askBeforeChangesDefault: false,",
+    suites: [CONFIG_SUITE],
+  },
+  // Les deux lectures du magasin, dans les deux éditions, sans jamais écrire.
+  {
+    name: "le magasin ignore l'option du déploiement",
+    group: "lecture",
+    file: STORE,
+    from: "  const askBeforeChanges = options.askBeforeChangesDefault === true;",
+    to: "  const askBeforeChanges = false;",
+    suites: [DEFAULT_SUITE],
+  },
+  {
+    name: "l'interrupteur et la file des demandes ignorent la variable",
+    group: "lecture",
+    file: STORE,
+    from: "      if (!row) return defaultPreferences(askBeforeChanges).enabled;",
+    to: "      if (!row) return false;",
+    suites: [DEFAULT_SUITE],
+  },
+  {
+    name: "la décision ignore la variable",
+    group: "lecture",
+    file: STORE,
+    from: "    policy: createPolicyStore(database, askBeforeChanges),",
+    to: "    policy: createPolicyStore(database, false),",
+    suites: [DEFAULT_SUITE],
+  },
+  {
+    name: "la lecture de la décision ignore la variable",
+    group: "lecture",
+    file: STORE,
+    from: "      : defaultPreferences(askBeforeChanges);",
+    to: "      : defaultPreferences(false);",
+    suites: [DEFAULT_SUITE],
+  },
+  {
+    name: "l'interrupteur de l'édition personnelle reste désactivé",
+    group: "lecture",
+    file: STORE,
+    from: "      if (!row) return defaultPreferences(askBeforeChanges).enabled;",
+    to: '      if (!row)\n        return currentEdition() === "personal"\n          ? false\n          : defaultPreferences(askBeforeChanges).enabled;',
+    suites: [DEFAULT_SUITE],
+  },
+  {
+    name: "la décision de l'édition personnelle ne demande pas",
+    group: "lecture",
+    file: STORE,
+    from: "      : defaultPreferences(askBeforeChanges);",
+    to: '      : defaultPreferences(currentEdition() !== "personal" && askBeforeChanges);',
+    suites: [DEFAULT_SUITE],
+  },
+  {
+    name: "lire l'interrupteur écrit la ligne de la personne",
+    group: "lecture",
+    file: STORE,
+    from: "      if (!row) return defaultPreferences(askBeforeChanges).enabled;",
+    to: "      if (!row) {\n        await database\n          .insert(approvalPreferences)\n          .values({ ownerUserId: owner, enabled: askBeforeChanges })\n          .onConflictDoNothing();\n        return askBeforeChanges;\n      }",
+    suites: [DEFAULT_SUITE],
+  },
+  {
+    name: "lire la décision écrit la ligne de la personne",
+    group: "lecture",
+    file: STORE,
+    from: "      : defaultPreferences(askBeforeChanges);",
+    to: "      : await database\n          .insert(approvalPreferences)\n          .values({ ownerUserId: owner, ...defaultPreferences(askBeforeChanges) })\n          .onConflictDoNothing()\n          .then(() => defaultPreferences(askBeforeChanges));",
+    suites: [DEFAULT_SUITE],
+  },
+  // La carte d'une règle d'équipe qui demande.
+  {
+    name: "une règle d'équipe qui demande ouvre une carte ordinaire",
+    group: "carte",
+    file: POLICY,
+    from: "  return teamRuleAsking(input.candidate, input.team)\n    ? { ...outcome, closed: true }\n    : outcome;",
+    to: "  return outcome;",
+    suites: [CARD_SUITE, REFUSAL_SUITE],
+  },
+  {
+    name: "toute carte se ferme, même sans règle d'équipe",
+    group: "carte",
+    file: POLICY,
+    from: "  return teamRuleAsking(input.candidate, input.team)\n    ? { ...outcome, closed: true }\n    : outcome;",
+    to: "  return { ...outcome, closed: true };",
+    suites: [CARD_SUITE],
+  },
+  {
+    name: "une règle d'équipe qui autorise ferme aussi la carte",
+    group: "carte",
+    file: POLICY,
+    from: '      rule.behaviour === "ask" && ruleMatches(rule, candidate, "team_rule"),',
+    to: '      ruleMatches(rule, candidate, "team_rule"),',
+    suites: [CARD_SUITE],
+  },
+  {
+    name: "une règle d'équipe ferme la carte d'une action qu'elle ne vise pas",
+    group: "carte",
+    file: POLICY,
+    from: '      rule.behaviour === "ask" && ruleMatches(rule, candidate, "team_rule"),',
+    to: '      rule.behaviour === "ask",',
+    suites: [CARD_SUITE],
+  },
+  {
+    name: "une action laissée à la personne se dit fermée",
+    group: "carte",
+    file: POLICY,
+    from: '  if (outcome.behaviour !== "ask" || outcome.closed) return outcome;',
+    to: "  if (outcome.closed) return outcome;",
+    suites: [CARD_SUITE],
+  },
+  // Ce que le serveur refuse, et ce qu'il montre au navigateur.
+  {
+    name: "le serveur accepte une réponse durable sur une carte fermée",
+    group: "refus",
+    file: STANDING,
+    from: "    policy?.closed !== true &&\n",
+    to: "",
+    suites: [CARD_SUITE, REFUSAL_SUITE],
+  },
+  {
+    name: "le navigateur ne sait pas que la carte est fermée",
+    group: "refus",
+    file: SERVICE,
+    from: "              ...(action.policy.closed ? { closed: true } : {}),",
+    to: "",
+    suites: [REFUSAL_SUITE],
+  },
+];
+
+const RUN_TIMEOUT_MS = 10 * 60 * 1000;
+
+/** Lance les suites ; `failedTests` compte les tests en échec, `ok` dit si la commande a réussi. */
+function runSuites(suites: string[]): { ok: boolean; failedTests: number } {
+  const run = spawnSync(process.execPath, ["test", ...suites], {
+    cwd: ROOT,
+    encoding: "utf8",
+    timeout: RUN_TIMEOUT_MS,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
+  const failed = output.match(/^\s*(\d+) fail$/m);
+  return {
+    ok: run.status === 0,
+    failedTests: failed ? Number(failed[1]) : 0,
+  };
+}
+
+const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
+const only = process.argv
+  .slice(2)
+  .map(Number)
+  .filter((n) => Number.isInteger(n) && n > 0);
+const chosen = MUTANTS.map((mutant, index) => ({
+  ...mutant,
+  n: index + 1,
+})).filter((mutant) => only.length === 0 || only.includes(mutant.n));
+/*
+ * Sans base, un mutant se mesure sur ses suites sans base, s'il en a ; ceux qui n'ont qu'une suite
+ * d'intégration sont annoncés non mesurés.
+ */
+const measured = chosen
+  .map((mutant) => ({
+    ...mutant,
+    suites: database
+      ? mutant.suites
+      : mutant.suites.filter((suite) => !NEEDS_DATABASE.has(suite)),
+  }))
+  .filter((mutant) => mutant.suites.length > 0);
+
+// Chaque texte à muter, une fois exactement, avant de lancer quoi que ce soit.
+for (const mutant of measured) {
+  const text = readFileSync(join(ROOT, mutant.file), "utf8");
+  const count = text.split(mutant.from).length - 1;
+  if (count !== 1) {
+    console.error(
+      `${mutant.n}. ${mutant.name} : le texte à muter apparaît ${count} fois dans ${mutant.file}.`,
+    );
+    process.exit(1);
+  }
+}
+
+// Les suites passent sans mutant : un mutant « tué » par une suite déjà rouge ne prouve rien.
+for (const suite of new Set(measured.flatMap((mutant) => mutant.suites))) {
+  const run = runSuites([suite]);
+  if (!run.ok) {
+    console.error(`${suite} échoue sans mutant : rien à mesurer.`);
+    process.exit(1);
+  }
+}
+
+const results: { n: number; name: string; group: string; killed: boolean }[] =
+  [];
+for (const mutant of measured) {
+  const path = join(ROOT, mutant.file);
+  const original = readFileSync(path);
+  const restore = () => writeFileSync(path, original);
+  process.once("SIGINT", restore);
+  try {
+    writeFileSync(
+      path,
+      original.toString("utf8").replace(mutant.from, mutant.to),
+    );
+    const run = runSuites(mutant.suites);
+    const killed = run.failedTests > 0;
+    results.push({
+      n: mutant.n,
+      name: mutant.name,
+      group: mutant.group,
+      killed,
+    });
+    // Au fil de l'eau : une série interrompue garde ce qu'elle a déjà mesuré.
+    console.log(
+      `${killed ? "tué    " : "SURVIT "} ${String(mutant.n).padStart(2)}. [${mutant.group}] ${mutant.name}`,
+    );
+  } finally {
+    restore();
+    process.removeListener("SIGINT", restore);
+  }
+  if (!readFileSync(path).equals(original)) {
+    console.error(`${mutant.file} n'a pas été rendu tel quel.`);
+    process.exit(1);
+  }
+}
+
+const unmeasured = chosen.filter(
+  (mutant) => !measured.some((kept) => kept.n === mutant.n),
+);
+for (const mutant of unmeasured) {
+  console.log(
+    `NON MESURÉ ${mutant.n}. ${mutant.name} (TEST_DATABASE_URL absent)`,
+  );
+}
+const survivors = results.filter((result) => !result.killed);
+console.log(
+  `\n${results.length - survivors.length}/${results.length} mutants tués${unmeasured.length ? `, ${unmeasured.length} non mesurés` : ""}.`,
+);
+process.exit(survivors.length === 0 && unmeasured.length === 0 ? 0 : 1);

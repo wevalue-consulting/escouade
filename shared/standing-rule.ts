@@ -5,7 +5,9 @@
  * OPEN BY DEFAULT. Deleting, sending, sharing, posting, paying and changing account settings ask
  * (server/src/approvals/policy.ts), and the person can allow each of them once, for the conversation,
  * or always, as they can anything else that asks. An admin closes a kind of action for everybody
- * (Admin → Approvals); then it asks every time and only Allow once and Deny stay (`closed`).
+ * (Admin → Approvals); then it asks every time and only Allow once and Deny stay (`closed`). So does
+ * a team rule that asks (Escouade, #132): it beats any standing answer of the person's, which would
+ * never take effect.
  *
  * Not one a task started from a check-in raised: those ask before every change whatever the
  * person's rules say (`TASK_ASKS` in server/src/approvals/service.ts), so a standing answer saved from

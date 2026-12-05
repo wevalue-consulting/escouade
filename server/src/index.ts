@@ -740,7 +740,10 @@ const authoriseQuestion = async (question: PersonQuestion) => {
   )
     throw new ApprovalRefusedError("That Bot is no longer available to you.");
 };
-const storedApprovals = createApprovalStore(database);
+// Escouade (#132) : « Vigilance renforcée » pour qui n'a rien choisi, réglée par le déploiement.
+const storedApprovals = createApprovalStore(database, {
+  askBeforeChangesDefault: config.askBeforeChangesDefault,
+});
 // Before anything reads the model environment: blank base URLs removed, Anthropic given its `/v1`.
 normalizeModelBaseUrls();
 // Escouade : avant le premier appel du modèle, les réponses de `/chat/completions` sous

@@ -376,6 +376,37 @@ chaque type d'action sensible (supprimer, envoyer, partager, publier, payer, ide
 Pour un déploiement dans l'administration, nous recommandons **Demander à chaque fois** pour l'envoi et le
 partage.
 
+### Vigilance renforcée par défaut
+
+**Disponible.** **Vigilance renforcée** fait demander une validation avant toute modification, et
+plus seulement avant les actions sensibles. Chaque agent la règle pour lui-même, sur l'écran
+Bienvenue ou dans **Paramètres → Validations**. La variable `OPENBOT_ASK_BEFORE_CHANGES_DEFAULT` fixe
+sa valeur pour qui ne l'a pas encore réglée. Le profil souverain (`.env.souverain.example`) l'active :
+
+```bash
+OPENBOT_ASK_BEFORE_CHANGES_DEFAULT=true
+```
+
+- `true` ou `1` : activée ; `false` ou `0` : désactivée ;
+- absente ou vide : désactivée ;
+- toute autre valeur : le serveur refuse de démarrer, et dit les valeurs admises.
+
+La variable vaut pour toute personne qui n'a jamais basculé l'interrupteur ni changé un autre réglage
+des validations, au moment où le serveur lit le réglage. Elle n'écrit rien : une personne qui a fait
+l'un ou l'autre garde son choix, et changer la variable ne la touche plus. Désactivée, les écritures
+qu'une application fait toujours demander (Grist, Docs, invitation Microsoft 365) demandent quand
+même.
+
+### Règles de l'équipe
+
+**Disponible.** Une règle posée dans **Administration → Validations → Règles de l'équipe** vaut pour
+tout le monde, et l'emporte sur les règles de chaque agent. Une règle de l'équipe qui demande ouvre
+une **carte fermée** : **Autoriser une fois** et **Refuser** seulement. « Pour cette conversation » et
+« Toujours ici » n'y prendraient jamais effet, puisque la règle l'emporte sur toute autorisation de
+l'agent : la carte ne les montre pas, et le serveur les refuse. C'est aussi le cas quand la relecture
+automatique demande avant une action que la règle vise. Depuis une messagerie (Slack, Teams), une
+carte fermée ne s'autorise que si elle montre toute l'action ; sinon, l'agent décide dans Escouade.
+
 ## Écrire des règles d'action
 
 **Disponible.** Chaque action d'un collègue IA passe une règle avant de s'exécuter :

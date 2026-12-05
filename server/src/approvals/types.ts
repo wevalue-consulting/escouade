@@ -102,6 +102,10 @@ export type ApprovalPolicyOutcome = {
   /**
    * The admin closed this kind to standing answers: it asks every time, so the card offers Allow
    * once and Deny only (`offersStandingRule`).
+   *
+   * Escouade : aussi une action toujours soumise (`always-ask.ts`), une lecture web après un contenu
+   * tiers (`outside-content.ts`), et une carte que demande une règle d'équipe (#132,
+   * `teamRuleAsking` de `policy.ts`), qu'aucune réponse durable de la personne ne lèverait.
    */
   closed?: true;
   review?: {
