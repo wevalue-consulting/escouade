@@ -259,8 +259,8 @@ function BotChat({ agentId, name }: { agentId: string; name: string }) {
             role="alert"
           >
             {t(
-              "Impossible de charger les messages précédents. Le collègue IA répond sans eux.",
-              "Couldn't load earlier messages. The Bot is answering without them.",
+              "Impossible de charger les messages précédents. Ils restent enregistrés, mais le collègue IA répond sans eux.",
+              "Couldn't load earlier messages. They're still saved, but the Bot is answering without them.",
             )}
           </p>
         ) : null}

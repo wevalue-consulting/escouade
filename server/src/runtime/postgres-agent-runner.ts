@@ -31,9 +31,10 @@ import { installThreadLoader, ThreadLocks } from "./local-thread-platform";
  * récemment utilisée. Elle reste en base, entière, et revient en mémoire à sa prochaine lecture :
  * la route des messages, la reprise du flux, un nouveau run, `/api/threads` et les lectures des
  * tours du serveur passent tous par `ensureLoaded` (le crochet `onBeforeHandler` du runtime dans
- * `copilot.ts`, et `loadThread` de `local-thread-platform.ts`). Chaque éviction est journalisée en
- * français. L'écriture et le journal s'accrochent au store une seule fois, quel que soit le nombre
- * de runners créés.
+ * `copilot.ts`, et `loadThread` de `local-thread-platform.ts`). Si la relecture échoue, la route
+ * des messages, la reprise du flux et le run répondent 503 plutôt que de servir une mémoire vide
+ * (#242). Chaque éviction est journalisée en français. L'écriture et le journal s'accrochent au
+ * store une seule fois, quel que soit le nombre de runners créés.
  */
 
 type Store = typeof ɵGLOBAL_STORE;
@@ -205,8 +206,67 @@ export function keepHistory(base: unknown[], next: unknown[]): unknown[] {
   ];
 }
 
+/**
+ * Vrai si l'instantané a perdu le début de l'historique de la base : un message de la base qui
+ * précède le premier qu'ils partagent lui manque, ou ils n'en partagent aucun (#242). Équivaut à :
+ * le premier message de la base n'est pas dans l'instantané.
+ *
+ * Une coupe en fin de liste n'en est pas une : « Régénérer » renvoie la conversation sans sa
+ * dernière réponse, et cette liste plus courte s'écrit telle quelle. Seuls comptent les messages que
+ * le navigateur renvoie : AG-UI retire de chaque run les messages `activity` (`prepareRunAgentInput`
+ * de `@ag-ui/client`), dont l'absence ne dit donc rien de ce que l'écran tenait.
+ */
+export function lostHead(base: unknown[], next: unknown[]): boolean {
+  const first = base.find(
+    (message) =>
+      messageId(message) !== undefined &&
+      (message as { role?: unknown }).role !== "activity",
+  );
+  if (first === undefined) return false;
+  const id = messageId(first);
+  return !next.some((message) => messageId(message) === id);
+}
+
 /** Les routes du runtime qui servent une conversation, et où elles disent laquelle. */
 type RuntimeRoute = { method: string; threadId?: string };
+
+/** Ce que la relecture d'une conversation a donné (`ensureLoaded`). */
+export type Loaded = "loaded" | "absent" | "failed";
+
+/**
+ * Les routes qui ne servent pas une conversation dont la relecture a échoué (#242). Répondre avec
+ * ce que la mémoire a, c'est répondre « vide » : l'app le lit comme une conversation chargée, et le
+ * run suivant partirait d'un écran vide. Les autres routes (`threads/events`, `threads/state`,
+ * `agent/stop`) répondent comme avant : elles n'alimentent pas l'écran d'où part le run suivant.
+ */
+const NEEDS_HISTORY = new Set([
+  "threads/messages",
+  "agent/connect",
+  "agent/run",
+]);
+
+/**
+ * Ce que lit la personne dont le message part pendant la panne : l'app montre sous le tour la phrase
+ * `error` d'un run refusé, telle quelle (`serverRefusal` de `app/src/lib/copilot/stopped-turn.ts`),
+ * et remet le message dans la zone de saisie.
+ */
+export const UNREAD_THREAD =
+  "La conversation n'a pas pu être relue en base : votre message n'a pas été envoyé. Réessayez dans un instant.";
+
+/**
+ * La réponse 503 d'une route qui sert une conversation que la base n'a pas pu relire, ou
+ * `undefined` si cette route répond quand même. Même forme que les erreurs du runtime, plus un
+ * `code` stable pour les clients.
+ */
+export function unreadThreadResponse(
+  route: RuntimeRoute,
+): Response | undefined {
+  if (!NEEDS_HISTORY.has(route.method)) return undefined;
+  return new Response(
+    JSON.stringify({ error: UNREAD_THREAD, code: "thread_unavailable" }),
+    { status: 503, headers: { "Content-Type": "application/json" } },
+  );
+}
 
 /**
  * La conversation qu'une requête au runtime va servir : celle de la route (`threads/messages`,
@@ -249,7 +309,11 @@ export type PostgresAgentRunnerOptions = {
   maxBytes?: number;
   /** Où signaler une écriture qui a échoué. La conversation continue en mémoire. */
   onWriteError?: (error: unknown, threadId: string) => void;
-  /** Où signaler une relecture en base qui a échoué. La mémoire répond avec ce qu'elle a. */
+  /**
+   * Où signaler une relecture en base qui a échoué. La conversation n'est pas servie au navigateur
+   * tant que la base ne répond pas (503, `unreadThreadResponse`) ; les tours du serveur continuent
+   * avec ce que la mémoire a, et leur écriture ne raccourcit pas la base (`keepHistory`).
+   */
   onReadError?: (error: unknown, threadId: string) => void;
   /** Le registre des verrous ; un nouveau par défaut. */
   locks?: ThreadLocks;
@@ -267,7 +331,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
   /** Une file d'écriture par thread : deux runs d'un même thread s'écrivent dans l'ordre. */
   readonly #queues = new Map<string, Promise<void>>();
   /** Les relectures en cours : deux lectures d'une même conversation évincée la lisent une fois. */
-  readonly #loading = new Map<string, Promise<boolean>>();
+  readonly #loading = new Map<string, Promise<Loaded>>();
   /**
    * Les threads retirés pour être supprimés en base (`forgetThreads`, `clearThreads`). Une relecture
    * en vol, ou lancée avant que la suppression ne soit validée, ne les remet jamais en mémoire.
@@ -279,7 +343,8 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
    * Les threads en mémoire dont l'historique est celui de la base : relus par ce runner, ou nés
    * en mémoire sans rien en base. Un thread absent de cet ensemble et dont la base tient déjà un
    * historique est parti d'une mémoire vide : son écriture ne raccourcit jamais la base
-   * (`keepHistory`).
+   * (`keepHistory`). Un thread de cet ensemble non plus, dès que l'instantané a perdu le début de
+   * la base (`lostHead`) : l'instantané est la liste que le navigateur envoie, pas la mémoire (#242).
    */
   readonly #fromBase = new WeakSet<EventStore>();
   readonly #persist: Persist;
@@ -311,7 +376,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
       options.onReadError ??
       ((error, threadId) =>
         console.error(
-          `Conversation ${threadId} : la relecture en base a échoué ; seule la mémoire répond.`,
+          `Conversation ${threadId} : la relecture en base a échoué ; elle n'est pas servie au navigateur tant que la base ne répond pas.`,
           error,
         ));
     hookStore(ɵGLOBAL_STORE);
@@ -370,17 +435,20 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
    * `local_thread_runs_thread_created_idx`. Son propriétaire est celui de la base, pas un souvenir
    * du store, qui oublie au bout de 24 heures (`ɵOWNER_RETENTION_DEFAULTS`).
    *
-   * Rend vrai si la conversation est en mémoire au retour. Ne lève jamais : une lecture qui échoue
-   * est signalée (`onReadError`) et la mémoire répond avec ce qu'elle a.
+   * Rend `"loaded"` si la conversation est en mémoire au retour, `"absent"` si la base ne la tient
+   * pas (ou plus), `"failed"` si la lecture a échoué. Ne lève jamais : une lecture qui échoue est
+   * signalée (`onReadError`), et c'est à l'appelant de ne pas servir la mémoire comme si elle
+   * tenait la conversation (`unreadThreadResponse`, #242).
    */
-  ensureLoaded(threadId: string): Promise<boolean> {
-    if (ɵGLOBAL_STORE.peek(threadId)) return Promise.resolve(true);
+  ensureLoaded(threadId: string): Promise<Loaded> {
+    if (ɵGLOBAL_STORE.peek(threadId)) return Promise.resolve("loaded");
     const pending = this.#loading.get(threadId);
     if (pending) return pending;
     const load = this.#load(threadId)
-      .catch((error) => {
+      .then((loaded): Loaded => (loaded ? "loaded" : "absent"))
+      .catch((error): Loaded => {
         this.#onReadError(error, threadId);
-        return false;
+        return "failed";
       })
       .finally(() => {
         if (this.#loading.get(threadId) === load)
@@ -624,25 +692,33 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
       await this.#database
         .transaction(async (tx) => {
           let written: unknown[] = messages;
-          if (!fromBase) {
-            const [existing] = await tx
-              .select({
-                ownerId: localThreads.ownerId,
-                messages: localThreads.messages,
-              })
-              .from(localThreads)
-              .where(eq(localThreads.id, threadId))
-              .for("update");
-            if (existing && existing.ownerId !== ownerId) {
-              ownedBy = existing.ownerId;
-              throw new Error(
-                `La conversation ${threadId} appartient en base à une autre personne : ce run n'est pas écrit.`,
-              );
-            }
-            if (existing && existing.messages.length > 0) {
-              partial = true;
-              written = keepHistory(existing.messages, messages);
-            }
+          /*
+           * La ligne de la base, verrouillée jusqu'à l'écriture, même pour une mémoire relue en
+           * base : l'instantané est la liste que le navigateur a envoyée avec le run (`handle-run`
+           * du runtime), pas la mémoire. Un écran resté vide (relecture échouée, ou plus lente que
+           * le délai de l'app) l'envoie vide, et cette mémoire a déjà été remplacée par le run.
+           */
+          const [existing] = await tx
+            .select({
+              ownerId: localThreads.ownerId,
+              messages: localThreads.messages,
+            })
+            .from(localThreads)
+            .where(eq(localThreads.id, threadId))
+            .for("update");
+          if (!fromBase && existing && existing.ownerId !== ownerId) {
+            ownedBy = existing.ownerId;
+            throw new Error(
+              `La conversation ${threadId} appartient en base à une autre personne : ce run n'est pas écrit.`,
+            );
+          }
+          if (
+            existing &&
+            existing.messages.length > 0 &&
+            (!fromBase || lostHead(existing.messages, messages))
+          ) {
+            partial = true;
+            written = keepHistory(existing.messages, messages);
           }
           await tx
             .insert(localThreads)
@@ -675,9 +751,9 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
         return;
       }
       /*
-       * Le run est parti d'une mémoire qui ne tenait pas l'historique de la base : la base garde
-       * tout, mais la mémoire n'a que ce run. On la retire, si rien n'y tourne, pour que la
-       * prochaine lecture relise l'historique entier.
+       * Le run est parti d'une mémoire ou d'un écran qui ne tenait pas l'historique de la base : la
+       * base garde tout, mais la mémoire n'a que ce run. On la retire, si rien n'y tourne, pour que
+       * la prochaine lecture relise l'historique entier.
        */
       this.#evict(threadId, thread);
     });

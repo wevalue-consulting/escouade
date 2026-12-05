@@ -108,6 +108,32 @@ describe("channel history notice", () => {
     );
   });
 
+  test("a 503 from a failed server read (#242) renders the unavailable notice, which says the messages are kept and the Bot answers without them", async () => {
+    await withFetch(
+      async () =>
+        Response.json(
+          {
+            error:
+              "La conversation n'a pas pu être relue en base : votre message n'a pas été envoyé. Réessayez dans un instant.",
+            code: "thread_unavailable",
+          },
+          { status: 503 },
+        ),
+      async () => {
+        const view = render(
+          createElement(HistoryNoticeProbe, {
+            lastMessageAt: "2026-09-08T12:00:00.000Z",
+          }),
+        );
+
+        const notice = (await view.findByRole("status")).textContent;
+        expect(notice).toContain("Couldn't load earlier messages");
+        expect(notice).toContain("They're still saved");
+        expect(notice).toContain("answering without them");
+      },
+    );
+  });
+
   test("an explicit empty history response renders no notice", async () => {
     await withFetch(
       async () => Response.json({ messages: [] }),

@@ -217,9 +217,14 @@ export function channelHistoryNotice({
     historyAvailability === "unavailable" &&
     (historyReadFailed || (messageCount === 0 && lastMessageAt !== null))
   ) {
+    /*
+     * Ce qui est vrai quand on écrit quand même (#242) : le serveur garde l'historique en base, mais
+     * le run part de ce que montre l'écran, donc le collègue IA répond sans les messages manquants.
+     * Les mêmes mots que la conversation avec un collègue IA seul (`bot.tsx`).
+     */
     return t(
-      "Impossible de charger les messages précédents. Vous pouvez continuer à utiliser cette conversation.",
-      "Couldn't load earlier messages. You can keep using this conversation.",
+      "Impossible de charger les messages précédents. Ils restent enregistrés, mais le collègue IA répond sans eux.",
+      "Couldn't load earlier messages. They're still saved, but the Bot is answering without them.",
     );
   }
 

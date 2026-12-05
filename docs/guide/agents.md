@@ -308,6 +308,14 @@ et seulement là ; elles restent après un redémarrage du serveur. Une conversa
 n'avez pas rouverte depuis longtemps, s'ouvre entière, comme une récente. Chaque conversation n'est
 visible que par vous. Son titre, proposé par le modèle, est en français.
 
+Si les messages précédents ne se chargent pas, la conversation le dit : « Impossible de charger les
+messages précédents. Ils restent enregistrés, mais le collègue IA répond sans eux. » Vous pouvez
+écrire quand même : rien n'est effacé, et la conversation entière revient quand vous la rouvrez.
+Mais le collègue IA ne voit pas ce qui manque à l'écran. Pour qu'il en tienne compte, rouvrez la
+conversation avant d'écrire. Si la base de données est en panne, votre message n'est pas envoyé :
+la conversation le dit sous le message, qui revient dans la zone de saisie. Renvoyez-le quand la
+base répond de nouveau.
+
 ### Supprimer une conversation
 
 **Disponible.** Une conversation supprimée disparaît de votre liste et de celle des autres membres.
