@@ -60,6 +60,13 @@ const START_TIMEOUT_MS = 15_000;
 const PROMPT_GRACE_MS = 750;
 /** Between asking a command to stop and making it. */
 const INTERRUPT_GRACE_MS = 2_000;
+/**
+ * An unfinished command is dropped with Ctrl-C, and bash can leave that Ctrl-C half done (#135; see
+ * `abandon` in `execute`). Until the end mark comes, bash is woken this often, and past the limit the
+ * shell is ended, as for a command that would not stop.
+ */
+const ABANDON_NUDGE_MS = 200;
+const ABANDON_LIMIT_MS = 2_000;
 /** A shell nobody is watching or using is stopped after this, and starts again when it is next needed. */
 const IDLE_MS = 60 * 60 * 1000;
 /** A command's output kept while it arrives, trimmed from the start past twice this. */
@@ -70,6 +77,8 @@ const MAX_HELD_OUTPUT = MAX_KEPT_OUTPUT * 2;
 const SHELL_ENDED = "The shell ended. A new one starts when it's next used.";
 const COMMAND_WOULD_NOT_STOP =
   "The command didn't stop, so the shell ended. A new one starts when it's next used.";
+const INCOMPLETE_WOULD_NOT_DROP =
+  "The shell kept waiting for the rest of a command, so it ended. A new one starts when it's next used.";
 
 /** What a command's run reports, before the shell module shapes it for the HTTP answer. */
 export type CommandOutcome = {
@@ -119,6 +128,8 @@ type Run = {
   timedOut: boolean;
   stopped: boolean;
   finish: (status: number) => void;
+  /** The shell is waiting for the rest of this command: drop it. */
+  abandon: () => void;
 };
 
 type Running = {
@@ -376,7 +387,7 @@ export function createLiveShell(options: LiveShellOptions) {
       // The shell wants the rest of a command the Bot sent whole: it is unfinished, so abandon it.
       if (run && !run.incomplete) {
         run.incomplete = true;
-        running?.terminal.write("\x03");
+        run.abandon();
       }
       return;
     }
@@ -555,6 +566,39 @@ export function createLiveShell(options: LiveShellOptions) {
     const ended = new Promise<number>((resolve) => {
       finish = resolve;
     });
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    /*
+     * WHY CTRL-C IS NOT ENOUGH ON ITS OWN (#135). It is sent the moment the `> ` prompt's mark is read,
+     * so it often reaches bash while readline is still drawing that prompt rather than waiting for a
+     * key. Readline then does half of what Ctrl-C does: it clears the line, echoes ^C and passes the
+     * interrupt on to bash, which notes it and acts on it only when readline next comes back from
+     * waiting for a key. Readline goes back to waiting, so the end mark never comes and the run waits
+     * for its deadline (two minutes by default). Measured on the test bench: about one fresh shell in a
+     * hundred, and one command in ten with the processors busy.
+     *
+     * The next signal readline takes while it waits makes bash finish the interrupt, so bash is sent
+     * SIGWINCH until the end mark comes. Not Ctrl-C again: one that arrived after bash had already
+     * gone back to its prompt would interrupt whatever ran next. SIGWINCH, to bash alone, only makes it
+     * read the terminal's size again. Past the limit, the shell is ended, as for a command that would
+     * not stop, so whatever else keeps bash from dropping the command cannot hold the Bot either.
+     */
+    const abandon = () => {
+      shell.terminal.write("\x03");
+      const giveUpAt = Date.now() + ABANDON_LIMIT_MS;
+      const nudge = () => {
+        if (Date.now() >= giveUpAt) {
+          stopShell(INCOMPLETE_WOULD_NOT_DROP);
+          return;
+        }
+        try {
+          shell.process.kill("SIGWINCH");
+        } catch {
+          // Gone already: its exit ends the run.
+        }
+        timers.push(setTimeout(nudge, ABANDON_NUDGE_MS));
+      };
+      timers.push(setTimeout(nudge, ABANDON_NUDGE_MS));
+    };
     const current: Run = {
       nonce,
       phase: "echo",
@@ -564,11 +608,11 @@ export function createLiveShell(options: LiveShellOptions) {
       timedOut: false,
       stopped: false,
       finish: (status) => finish(status),
+      abandon,
     };
     run = current;
     atPrompt = false;
 
-    const timers: Array<ReturnType<typeof setTimeout>> = [];
     const interrupt = () => {
       // Ctrl-C, as a person would; then the command's process group; then the shell itself.
       shell.terminal.write("\x03");
