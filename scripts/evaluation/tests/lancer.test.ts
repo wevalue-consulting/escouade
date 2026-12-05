@@ -222,7 +222,9 @@ describe("le plafond", () => {
   test("un pilote d'un autre modèle, d'une autre image ou à d'autres prix ne vaut pas pour la série", async () => {
     // Le pilote contre le modèle simulé, presque gratuit, ne doit pas ouvrir la série du vrai modèle.
     const pilote = join(dossier(), "pilote");
-    expect((await lancer([...PILOTE, "--resultats", pilote], [bon, bon])).code).toBe(0);
+    expect(
+      (await lancer([...PILOTE, "--resultats", pilote], [bon, bon])).code,
+    ).toBe(0);
     const serie = (prix: string) => [
       "--plafond",
       "40",
@@ -237,7 +239,11 @@ describe("le plafond", () => {
     ];
     for (const [quoi, argv, environnement] of [
       ["modèle", serie("2,8,0.2"), { EVALUATION_MODELE: "vrai-modele" }],
-      ["fournisseur", serie("2,8,0.2"), { EVALUATION_FOURNISSEUR: "openai (api.fournisseur.test)" }],
+      [
+        "fournisseur",
+        serie("2,8,0.2"),
+        { EVALUATION_FOURNISSEUR: "openai (api.fournisseur.test)" },
+      ],
       ["image", serie("2,8,0.2"), { EVALUATION_IMAGE: "escouade:autre" }],
       ["prix", serie("3,8,0.2"), {}],
     ] as const) {

@@ -565,10 +565,7 @@ export async function executerSerie(
   for (const prevu of plan) restants[prevu.cas.forme] += 1;
 
   await base.remettreAZero(ADMINISTRATEUR_UNIQUE);
-  sortie.json(
-    "serie.json",
-    serieJson("en cours", null),
-  );
+  sortie.json("serie.json", serieJson("en cours", null));
   annoncer(
     `${options.mode === "pilote" ? "Pilote" : "Série"} : ${plan.length} passages, graine ${options.graine}, plafond ${dollars(options.plafond)}.`,
   );

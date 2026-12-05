@@ -332,8 +332,22 @@ describe("instance.sh", () => {
       [
         "bash",
         join(ici.racine, "depot", "scripts", "evaluation", "instance.sh"),
-        ...["--image", "escouade:essai", "--cle", ici.cle, "--reglages", ici.reglages],
-        ...["--resultats", ici.resultats, "--plafond", "40", "--prix", "2,8,0.2"],
+        ...[
+          "--image",
+          "escouade:essai",
+          "--cle",
+          ici.cle,
+          "--reglages",
+          ici.reglages,
+        ],
+        ...[
+          "--resultats",
+          ici.resultats,
+          "--plafond",
+          "40",
+          "--prix",
+          "2,8,0.2",
+        ],
         ...["--prix-source", "essai", "--", "--pilote"],
       ],
       {
@@ -349,7 +363,8 @@ describe("instance.sh", () => {
         stderr: "ignore",
       },
     );
-    const lanceurParti = () => readFileSync(journal, "utf8").includes("-lanceur\"");
+    const lanceurParti = () =>
+      readFileSync(journal, "utf8").includes('-lanceur"');
     for (let i = 0; i < 200 && !lanceurParti(); i += 1) await Bun.sleep(50);
     expect(lanceurParti()).toBe(true);
     const avant = Date.now();
@@ -360,8 +375,12 @@ describe("instance.sh", () => {
       .trim()
       .split("\n")
       .map((l) => JSON.parse(l) as Appel);
-    expect(appels.some((a) => a.args[0] === "rm" && a.args[1] === "-f")).toBe(true);
-    expect(appels.some((a) => a.args[0] === "network" && a.args[1] === "rm")).toBe(true);
+    expect(appels.some((a) => a.args[0] === "rm" && a.args[1] === "-f")).toBe(
+      true,
+    );
+    expect(
+      appels.some((a) => a.args[0] === "network" && a.args[1] === "rm"),
+    ).toBe(true);
     expect(readdirSync(join(ici.racine, "tmp"))).toEqual([]);
   }, 30_000);
 

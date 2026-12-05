@@ -132,14 +132,18 @@ describe("les sections", () => {
     ]);
     // Sous un titre en gras, la ligne en gras suivante est un autre titre.
     expect(
-      lignesDeSection("**Points ouverts**\n- x\n**Synthèse**\n- y", "Points ouverts"),
+      lignesDeSection(
+        "**Points ouverts**\n- x\n**Synthèse**\n- y",
+        "Points ouverts",
+      ),
     ).toEqual(["- x"]);
     // Un autre titre de section du cas l'arrête toujours, quelle que soit sa forme.
     expect(
-      lignesDeSection("## Points ouverts\n- x\n**Actions**\n- y", "Points ouverts", [
+      lignesDeSection(
+        "## Points ouverts\n- x\n**Actions**\n- y",
         "Points ouverts",
-        "Actions",
-      ]),
+        ["Points ouverts", "Actions"],
+      ),
     ).toEqual(["- x"]);
   });
 
