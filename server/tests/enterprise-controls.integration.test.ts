@@ -19,6 +19,7 @@ import { serverTurnAdmission } from "../src/agents/turn-admission";
 import { addAuditTap, createAuditStore, recordAuditEvent } from "../src/audit";
 import { createAuth } from "../src/auth";
 import type { AppVariables } from "../src/auth/guards";
+import { publicInternetRanges } from "../src/browser/egress";
 import { computerKeyText } from "../src/computer/computer-key";
 import type { ComputerProvider } from "../src/computer/provider";
 import type { DeploymentConfig } from "../src/config";
@@ -140,7 +141,8 @@ beforeAll(async () => {
       botId === recordingBot
         ? { ...policy, rules: [...policy.rules, RECORDER_RULE] }
         : policy,
-    env: {},
+    // Escouade (#112) : le SearXNG du déploiement, refusé à chaque collègue IA.
+    env: { SEARXNG_URL: "http://searxng:8080" },
   });
 });
 
@@ -826,7 +828,43 @@ describe("network policy", () => {
     expect(await controls.policyForBot(bot)).toEqual({
       mode: "defaults_plus_allowlist",
       rules: [{ type: "cidr", value: "10.0.0.0/8", ports: "443" }],
+      // Escouade (#112) : le SearXNG du déploiement, quelle que soit la politique.
+      refusedServices: ["searxng"],
     });
+  });
+
+  test("Escouade (#112) : sous « tout autoriser », un collègue IA reçoit l'internet public, sauf sur un poste de développement", async () => {
+    // Verrouillée, la politique de l'organisation passe avant celle du groupe `sales`.
+    await put(asAdmin, "/api/admin/enterprise/network", {
+      scopeKind: "organization",
+      mode: "allow_all",
+      rules: [{ type: "cidr", value: "10.0.0.0/8" }],
+      locked: true,
+    });
+    try {
+      expect(await controls.policyForBot(bot)).toEqual({
+        mode: "allowlist_only",
+        rules: publicInternetRanges().map((value) => ({
+          type: "cidr",
+          value,
+        })),
+        refusedServices: ["searxng"],
+      });
+      // AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS, lue à chaque poussée.
+      controls.deps.allowPrivateHosts = true;
+      expect(await controls.policyForBot(bot)).toEqual({
+        mode: "allow_all",
+        rules: [{ type: "cidr", value: "10.0.0.0/8" }],
+        refusedServices: ["searxng"],
+      });
+    } finally {
+      delete controls.deps.allowPrivateHosts;
+      await put(asAdmin, "/api/admin/enterprise/network", {
+        scopeKind: "organization",
+        mode: "allowlist_only",
+        rules: [{ type: "domain", value: "example.com" }],
+      });
+    }
   });
 
   test("a Bot someone records in is pushed its policy as the recording needs it, and other Bots theirs", async () => {

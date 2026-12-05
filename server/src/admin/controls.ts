@@ -28,6 +28,7 @@ import {
   recordAuditEvent,
 } from "../audit";
 import { isConfiguredAdmin } from "../auth/roles";
+import { botEgressPolicy } from "../browser/egress";
 import { type ComputerKey, computerKeyText } from "../computer/computer-key";
 import {
   type PolicyContext,
@@ -45,6 +46,7 @@ import type { ComputerProvider } from "../computer/provider";
 import type { Database } from "../db/client";
 import { agentProfiles, agents } from "../db/schema";
 import { isAlwaysOn } from "../plugins/personal-defaults";
+import { searxngEndpoint } from "../plugins/searxng-address";
 import type { ProactiveAdmin } from "../proactive/contracts";
 import { createOtelEventExporter, type EventExporter } from "../telemetry/otel";
 import { scrubCommand } from "../telemetry/scrub";
@@ -100,6 +102,12 @@ export type EnterpriseDeps = {
     botId: string,
     policy: EgressPolicy,
   ) => Promise<EgressPolicy>;
+  /**
+   * Escouade (#112) : `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (développement local seulement). Sans elle,
+   * un collègue IA sous « tout autoriser » reçoit l'internet public et rien de plus
+   * (`botEgressPolicy`) ; avec elle, tout. Absente : sans elle, le côté sûr.
+   */
+  allowPrivateHosts?: boolean;
   /** Pushed to every computer with its policy; see `computer/policy-network.ts`. */
   webBotAuth?: WebBotAuth;
   /** `provider/model` the built-in Bot runs on, for the model allowlist and usage view. */
@@ -539,11 +547,17 @@ export async function installEnterpriseControls(
     const current = snapshot;
     const owner = await networkMemberFor(botId);
     if (!current || !owner) return { mode: "deny_all", rules: [] };
-    const { from: _from, ...policy } = effectiveNetworkPolicy(
+    const { from: _from, ...owners } = effectiveNetworkPolicy(
       current.network,
       owner.member,
       owner.cloudNetwork,
     );
+    // Escouade (#112) : « tout autoriser » devient l'internet public, et le SearXNG du déploiement
+    // est refusé sous toute politique. `SEARXNG_URL` est relue à chaque poussée.
+    const policy = botEgressPolicy(owners, {
+      allowPrivateHosts: deps.allowPrivateHosts === true,
+      searchService: searxngEndpoint(env),
+    });
     return deps.duringRecording ? deps.duringRecording(botId, policy) : policy;
   };
 

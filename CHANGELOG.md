@@ -324,6 +324,28 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   l'hôte, étiquette d'empreinte) et `Caddyfile.exemple` ; `docs/grist.md` dit le piège du `handle`
   de Caddy, le filtre du journal et l'étiquette d'empreinte, et qu'avec Entra l'affectation
   obligatoire tient lieu du filtre de domaine que Grist n'a pas.
+- **Collègues IA : les adresses privées fermées sous « tout autoriser », et SearXNG fermé au filtre
+  de leur poste** (#112). **Change le défaut de tous les déploiements.**
+  - Sous « Autoriser tout accès au réseau », et sans politique, le filtre du poste d'un collègue IA
+    n'admet plus que l'internet public, les plages du navigateur de la personne dans le nuage. Il
+    résout chaque nom, refuse un nom dont une seule adresse est privée ou réservée
+    (`172.18.0.4.nip.io`, *DNS rebinding*, la boucle locale du poste), et se connecte à l'adresse
+    vérifiée. Redirections, images, scripts et formulaires passent par le même filtre. Un collègue IA
+    qui lisait un service interne sous « tout autoriser » ne le lit plus : passer sa politique en liste
+    d'autorisation. `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (développement local) garde tout ouvert ;
+    pendant un enregistrement, les adresses d'Escouade restent ouvertes sur leur port. Le navigateur
+    d'une personne ne change pas.
+  - Quand `SEARXNG_URL` est posée, le filtre refuse à un collègue IA, sous toute politique, les noms
+    de SearXNG et son adresse, résolue par le poste à chaque connexion : un autre nom qui s'y résout
+    est refusé, une règle de plage qui la contient aussi.
+  - **Exploitants** : derrière un proxy amont (`EGRESS_PROXY_*`), le poste doit savoir résoudre les
+    noms sous « tout autoriser », et le proxy amont doit refuser aux postes les adresses privées et
+    celle de SearXNG. Dans l'image tout-en-un, retirer le terminal aux collègues IA
+    (`deny: intent == "run_command"`) avant de poser `SEARXNG_URL` : une connexion directe du terminal
+    ne passe pas par le filtre. Un ordinateur de collègue IA d'une image plus ancienne que le serveur
+    lit la politique sans le refus de SearXNG : le mettre à jour avec le serveur.
+  - Une règle de plage juge une adresse NAT64 par l'IPv4 qu'elle porte : un site public reste ouvert
+    sur un réseau IPv6 seul avec DNS64.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
