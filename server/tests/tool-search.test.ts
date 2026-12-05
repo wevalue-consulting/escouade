@@ -28,13 +28,16 @@ import {
   planToolSearch,
   rankTools,
   SEARCH_TOOLS,
+  searchesTools,
   searchToolsTool,
   TOOL_SEARCH_FLOOR,
   toolsForStep,
+  withoutTools,
 } from "../src/agents/tool-search";
 import type { AuditEventInput } from "../src/audit";
 import {
   buildAgents,
+  builtInAgentConfiguration,
   type RecordToolLimitRefusal,
   type RuntimeModel,
   type ToolSelection,
@@ -723,6 +726,88 @@ describe("what one step is sent", () => {
     expect(loadedBySearch(prompt, new Set([ORDERS, `${SHOP}OTHER`]))).toEqual([
       ORDERS,
     ]);
+  });
+});
+
+/*
+ * Escouade (#150) : le runtime ajoute deux outils d'état à tout tour d'un collègue intégré, après la
+ * liste blanche d'une consultation. Le modèle d'une consultation ne les envoie pas au fournisseur ;
+ * celui d'un autre tour ne change pas.
+ */
+describe("a consultation's model", () => {
+  const fn = (name: string) => ({
+    type: "function" as const,
+    name,
+    inputSchema: { type: "object" as const },
+  });
+  const configure = (
+    run: { consultation?: boolean },
+    waiting = new Set<string>(),
+  ) =>
+    builtInAgentConfiguration(
+      {
+        id: "subventions",
+        name: "Subventions",
+        type: "built_in",
+        systemPrompt: "Instruit les demandes.",
+      },
+      { provider: "openai", defaultModel: "gpt-5.6-terra" },
+      "openai-secret",
+      [],
+      undefined,
+      [],
+      undefined,
+      undefined,
+      waiting,
+      new Date("2026-11-05T15:44:00Z"),
+      undefined,
+      undefined,
+      undefined,
+      run,
+    );
+
+  test("is never sent the runtime's state tools, and every other tool goes up as it was", async () => {
+    const seen: string[][] = [];
+    const inner = {
+      specificationVersion: "v3" as const,
+      provider: "openai.chat",
+      modelId: "m",
+      supportedUrls: {},
+      doGenerate: async (options: { tools?: { name: string }[] }) => {
+        seen.push((options.tools ?? []).map((tool) => tool.name));
+        return {} as never;
+      },
+      doStream: async (options: { tools?: { name: string }[] }) => {
+        seen.push((options.tools ?? []).map((tool) => tool.name));
+        return {} as never;
+      },
+    };
+    const model = withoutTools(inner as never, new Set(RUNTIME_STATE_TOOLS));
+    const tools = [
+      fn("recall_personal_memory"),
+      ...RUNTIME_STATE_TOOLS.map(fn),
+    ];
+    await model.doStream({ prompt: [], tools } as never);
+    await model.doGenerate({ prompt: [], tools } as never);
+    await model.doStream({ prompt: [] } as never);
+    expect(seen).toEqual([
+      ["recall_personal_memory"],
+      ["recall_personal_memory"],
+      [],
+    ]);
+  });
+
+  test("is wrapped for a consultation only, under tool search when some tools wait", () => {
+    expect(configure({})).toMatchObject({ model: "openai/gpt-5.6-terra" });
+    const consulte = configure({ consultation: true }) as { model: unknown };
+    expect(typeof consulte.model).toBe("object");
+    expect(searchesTools(consulte.model)).toBe(false);
+    // Avec des outils en attente, la recherche reste le modèle du dessus : le décompte la reconnaît.
+    const enAttente = configure(
+      { consultation: true },
+      new Set(["APP_ORDERS"]),
+    ) as { model: unknown };
+    expect(searchesTools(enAttente.model)).toBe(true);
   });
 });
 

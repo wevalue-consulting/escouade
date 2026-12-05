@@ -31,6 +31,7 @@ import { billingMessage, chain } from "../model-billing";
 import { markUntrusted } from "../untrusted-content";
 import type { AgentActor, AgentProfile } from "./profile-types";
 import { readRefusal, refusalSentence } from "./provider-refusal";
+import { teamLeadOf } from "./team-lead";
 
 /** Un collègue de l'équipe, tel que la personne qui demande le voit en ce moment. */
 export type Coequipier = {
@@ -97,17 +98,15 @@ export type Equipes = {
   equipe(actorId: string, chefId: string): Promise<Equipe>;
 };
 
-function objetSimple(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** Le marqueur que porte cette ligne : un collègue intégré dont la configuration dit `teamLead: true`. */
+/**
+ * Le marqueur que porte cette ligne : un collègue intégré dont la configuration dit `teamLead: true`.
+ *
+ * Escouade (#150) : lu par `teamLeadOf` (#81), la lecture de l'écran, et non par une seconde copie.
+ * Elle lit aussi une configuration enregistrée en chaîne JSON par un ancien bureau : l'écran et la
+ * consultation ne peuvent plus se contredire sur le même collègue.
+ */
 export function porteLeMarqueur(ligne: LigneDAgent | undefined): boolean {
-  return (
-    ligne?.type === "built_in" &&
-    objetSimple(ligne.configuration) &&
-    ligne.configuration.teamLead === true
-  );
+  return ligne !== undefined && teamLeadOf(ligne.type, ligne.configuration).on;
 }
 
 export function createEquipes(deps: EquipesDeps): Equipes {
@@ -218,17 +217,31 @@ export function consultables(equipe: Equipe): Coequipier[] {
 }
 
 /**
+ * Escouade (#150) : ce que lit le chef d'équipe quand personne de son équipe n'est consultable (tous
+ * en pause, distants, cachés, ou sans droit `bot`), à la place de la liste : dans ses consignes comme
+ * dans un refus. Décision de Félix : il garde ses consignes, pour savoir qu'il est chef d'équipe.
+ */
+export const PERSONNE_N_EST_CONSULTABLE =
+  "Personne de ton équipe n'est consultable pour l'instant.";
+
+/**
  * La section `team_lead` du prompt d'un chef d'équipe, au mot près de la spec (§1), avec une ligne
  * par collègue qu'il peut consulter. Elle se place juste après son rôle et avant les consignes de la
  * personne (`builtInAgentConfiguration`).
  */
 export function consignesDuChef(equipe: readonly Coequipier[]): string {
+  const qui =
+    equipe.length > 0
+      ? [
+          "Tu es chef d'équipe. Ton équipe :",
+          ...equipe.map(
+            (membre) =>
+              `- ${membre.name} (${membre.id})${membre.role ? ` : ${membre.role}` : ""}`,
+          ),
+        ]
+      : [`Tu es chef d'équipe. ${PERSONNE_N_EST_CONSULTABLE}`];
   return [
-    "Tu es chef d'équipe. Ton équipe :",
-    ...equipe.map(
-      (membre) =>
-        `- ${membre.name} (${membre.id})${membre.role ? ` : ${membre.role}` : ""}`,
-    ),
+    ...qui,
     "",
     "Quand une demande touche le domaine d'un collègue de ton équipe :",
     "1. Découpe-la en questions, une par collègue concerné.",
@@ -250,11 +263,11 @@ export function consignesDuChef(equipe: readonly Coequipier[]): string {
 /** Ce que lisent le modèle (après `Refused.` pour un refus) et la personne, sur la carte. */
 export type DeuxTextes = { modele: string; personne: string };
 
-/** L'équipe, en noms et identifiants, pour un refus. */
+/** L'équipe, en noms et identifiants, pour un refus ; la phrase des consignes quand elle est vide. */
 function nommee(equipe: readonly Coequipier[]): string {
   return equipe.length > 0
-    ? equipe.map((membre) => `${membre.name} (${membre.id})`).join(", ")
-    : "aucun collègue";
+    ? `Ton équipe : ${equipe.map((membre) => `${membre.name} (${membre.id})`).join(", ")}.`
+    : PERSONNE_N_EST_CONSULTABLE;
 }
 
 /**
@@ -282,7 +295,7 @@ export const refus = {
     equipe: readonly Coequipier[],
     chef: string,
   ): DeuxTextes => ({
-    modele: `Consultation refusée : « ${identifiant} » ne fait pas partie de ton équipe. Ton équipe : ${nommee(equipe)}.`,
+    modele: `Consultation refusée : « ${identifiant} » ne fait pas partie de ton équipe. ${nommee(equipe)}`,
     personne: `Ce collègue IA ne fait pas partie de l'équipe de ${chef}.`,
   }),
   enPause: (nom: string): DeuxTextes => ({
@@ -321,9 +334,13 @@ export const refus = {
 
 /** Les échecs du tableau de la spec (§2) : la consultation a tourné et n'a pas abouti. */
 export const echecs = {
-  /** `raccourci` : le délai a été raccourci par l'échéance du chef. */
+  /**
+   * `raccourci` : le délai a été raccourci par l'échéance du chef. Escouade (#150) : le modèle lit
+   * « à temps » quel que soit le délai, pour ne pas répéter « 4 minutes » quand il a été raccourci ;
+   * seule la personne lit la durée.
+   */
   delai: (nom: string, raccourci: boolean): DeuxTextes => ({
-    modele: `${nom} n'a pas répondu dans les ${minutes()} minutes. Réponds sans sa réponse et dis-le.`,
+    modele: `${nom} n'a pas répondu à temps. Réponds sans sa réponse et dis-le.`,
     personne: raccourci
       ? `${nom} n'a pas répondu à temps.`
       : `${nom} n'a pas répondu dans les ${minutes()} minutes.`,
@@ -336,6 +353,14 @@ export const echecs = {
     modele: `${nom} s'est arrêté avant « ${outil} », qui demande une validation. Rien n'a été fait et la personne n'a rien vu. Tu n'as pas cet outil : dis à la personne qu'elle peut le faire faire à ${nom} avec le bouton « Demander à ${nom} » de la carte.`,
     personne: `${nom} s'est arrêté avant une lecture qui demande votre validation.`,
   }),
+  /**
+   * Escouade (#150) : ce que garde la demande de validation que le spécialiste avait ouverte, retirée
+   * quand il s'arrête avant elle (spec 01, §3). Le texte d'un sous-agent (`SUBAGENT_HANDED_BACK`)
+   * renvoie à la conversation, où le collègue IA demanderait à nouveau : le chef d'équipe n'a pas
+   * cet outil et ne demandera rien. Celui-ci renvoie au bouton de la carte.
+   */
+  demandeRetiree: (nom: string): string =>
+    `${nom} s'est arrêté avant cette lecture pendant une consultation : rien n'a été fait. Pour la lui faire faire, utilisez le bouton « Demander à ${nom} » de la carte de la consultation.`,
   /**
    * Tout autre échec (une pause posée au lancement, un budget, une erreur du collègue). La spec n'en
    * donne pas le texte : celui-ci suit la forme de l'échec pour quota.

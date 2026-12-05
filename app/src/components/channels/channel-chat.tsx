@@ -1647,6 +1647,8 @@ export function ChannelChat({
             // Remounted per conversation, so opening one puts the caret in its composer once.
             autoFocus
             threadId={channel.threadId}
+            // Escouade (#150) : ses cartes le lisent dès leur premier rendu.
+            botOnScreen={runtimeAgentId}
             // The clock beside `+`: a routine for the Bot this conversation talks to, posting here.
             routine={
               channel.active

@@ -312,7 +312,7 @@ test("une consultation en échec montre à la personne le texte écrit pour elle
   const view = await draw(
     consultation({
       error:
-        "Subventions n'a pas répondu dans les 4 minutes. Réponds sans sa réponse et dis-le.",
+        "Subventions n'a pas répondu à temps. Réponds sans sa réponse et dis-le.",
       personne: "Subventions n'a pas répondu dans les 4 minutes.",
     }),
     { settled: true, busy: false },

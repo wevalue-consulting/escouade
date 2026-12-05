@@ -47,6 +47,7 @@ import {
   CoworkerUnavailableError,
 } from "./agents/agent-resolver";
 import { attributeBotAnswers } from "./agents/bot-answers";
+import { isConsultationInitiator } from "./agents/consultation";
 import {
   type Coequipier,
   consignesDuChef,
@@ -77,6 +78,7 @@ import {
   SEARCH_RESULTS_LIMIT,
   searchesTools,
   searchToolsTool,
+  withoutTools,
   withToolSearch,
 } from "./agents/tool-search";
 import { sayingWhenUnreachable } from "./agents/unreachable";
@@ -724,6 +726,12 @@ export function builtInAgentConfiguration(
      * `run_subagent` (`equipeDuChef`). Présente, le prompt porte la section `team_lead`.
      */
     equipe?: readonly Coequipier[];
+    /**
+     * Escouade (#150) : le tour d'un spécialiste consulté par un chef d'équipe. Son modèle ne reçoit
+     * pas les deux outils d'état que le runtime ajoute à tout tour (`RUNTIME_STATE_TOOLS`) : la liste
+     * blanche d'une consultation tient au fournisseur, à la lettre.
+     */
+    consultation?: boolean;
   } = {},
 ): BuiltInAgentConfiguration {
   const unattended = isUnattended(run.mode);
@@ -757,16 +765,27 @@ export function builtInAgentConfiguration(
    * wrapper cannot hold is sent as it was, with every tool, and the pre-flight count says so.
    */
   const unwrapped =
-    waiting.size > 0
+    waiting.size > 0 || run.consultation
       ? (planModel ??
         resolveModel(
           `${model.provider}/${model.defaultModel}`,
           apiKey ?? undefined,
         ))
       : undefined;
-  const wrapped = isSearchingModel(unwrapped)
-    ? withToolSearch(unwrapped, waiting)
-    : undefined;
+  /*
+   * Escouade (#150) : pour une consultation, le modèle ne reçoit pas les outils d'état du runtime,
+   * ajoutés après la liste blanche (`withoutTools`). Posé sous la recherche d'outils, que
+   * `searchesTools` reconnaît au modèle du dessus.
+   */
+  const sansEtat =
+    run.consultation && isSearchingModel(unwrapped)
+      ? withoutTools(unwrapped, new Set(RUNTIME_STATE_TOOLS))
+      : undefined;
+  const base = sansEtat ?? unwrapped;
+  const wrapped =
+    waiting.size > 0 && isSearchingModel(base)
+      ? withToolSearch(base, waiting)
+      : undefined;
   const searching = wrapped !== undefined;
   const shown = searching ? waiting : new Set<string>();
   const allTools = [
@@ -777,7 +796,11 @@ export function builtInAgentConfiguration(
   ];
 
   return {
-    model: wrapped ?? planModel ?? `${model.provider}/${model.defaultModel}`,
+    model:
+      wrapped ??
+      sansEtat ??
+      planModel ??
+      `${model.provider}/${model.defaultModel}`,
     /*
      * Tagged sections in a fixed order: who it is, its role, the person's own instructions, the
      * working rules every Bot gets, what this Bot holds, its computer, then
@@ -1721,6 +1744,8 @@ async function buildAgent(
          */
         ...(input ? { usesComputer: input.tools.some(isComputerTool) } : {}),
         ...(equipe ? { equipe } : {}),
+        // Escouade (#150) : le tour d'un spécialiste consulté, que l'initiateur dit.
+        ...(isConsultationInitiator(initiator) ? { consultation: true } : {}),
       },
     );
     // What really waits: nothing, when the model could not be wrapped and is sent every tool.

@@ -57,7 +57,7 @@ import {
   createRuntimeAgentLoader,
   recordExternalRunRefusal,
 } from "./agents/runtime-agents";
-import { createSubagents, SUBAGENT_HANDED_BACK } from "./agents/subagent";
+import { createSubagents } from "./agents/subagent";
 import { toolLimitRecorder } from "./agents/tool-limit";
 import {
   installerChainesDesRuns,
@@ -2076,10 +2076,11 @@ const subagents = createSubagents({
       approvalComputerTools(ownerUserId, agentId, initiator),
   },
   buildAgentFor: (input) => buildAgentFor({ ...input, subagent: true }),
-  withdrawApprovals: async (ownerUserId, runId) =>
+  // Le texte de la demande retirée vient du sous-agent : le sien, ou celui d'une consultation (#150).
+  withdrawApprovals: async (ownerUserId, runId, reason) =>
     approvalService.store.policy?.withdrawPending(
       ownerUserId,
-      SUBAGENT_HANDED_BACK,
+      reason,
       (action) => action.runId === runId,
       { resume: false },
     ),

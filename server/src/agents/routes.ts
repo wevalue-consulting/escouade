@@ -1209,7 +1209,7 @@ export function createAgentRoutes(
   /**
    * Escouade (#81) : marquer un collègue IA chef d'équipe, ou retirer le marqueur.
    *
-   * Seul un chef d'équipe consultera les collègues de son équipe (#82) : le marqueur est une
+   * Seul un chef d'équipe consulte les collègues de son équipe (#82) : le marqueur est une
    * autorisation, pas un habillage. Il est donc à l'administrateur, comme les droits `bot` qui font
    * son équipe, et LE RÔLE EST VÉRIFIÉ AVANT TOUTE LECTURE, pour la raison que donne la route des
    * droits (`plugins/route-groups/grants.ts`) : une route ouverte à toute personne connectée qui
