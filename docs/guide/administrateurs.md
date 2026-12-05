@@ -483,9 +483,10 @@ proposition.
 
 - Cinq sous-agents ou consultations par réponse, ensemble. Au-delà, la consultation est refusée.
 - 4 minutes par consultation, depuis son lancement (`consultationTimeoutMs`,
-  `toolkit/src/limits.ts`). Un tour qui ne vient pas du navigateur, une tâche programmée par
-  exemple, a une échéance : la consultation s'arrête au plus tard 60 s avant, et elle est refusée
-  s'il reste moins de 60 s. Le chef d'équipe dit dans le même tour qui n'a pas répondu.
+  `toolkit/src/limits.ts`). Un tour qui ne vient pas du navigateur a une échéance : une tâche
+  programmée, ou un relais d'un autre collègue IA, coupé à 5 minutes. La consultation s'arrête
+  alors au plus tard 60 s avant, et elle est refusée s'il reste moins de 60 s. Le chef d'équipe dit
+  dans le même tour qui n'a pas répondu.
 - Un refus du fournisseur pour quota rend la consultation en échec.
 - Pas de plafond de consultations pour toute l'instance.
 

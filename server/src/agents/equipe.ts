@@ -238,6 +238,16 @@ function nommee(equipe: readonly Coequipier[]): string {
     : "aucun collègue";
 }
 
+/**
+ * « hors d'Escouade », mais « hors de Mon service » : le nom du produit vient du paquet
+ * (`product_name`), et l'élision ne vaut que devant une voyelle.
+ */
+export function horsDu(produit: string): string {
+  return /^[aeiouyàâäéèêëîïôöùûüœæ]/i.test(produit)
+    ? `hors d'${produit}`
+    : `hors de ${produit}`;
+}
+
 /** Les minutes du délai, pour les textes. */
 const minutes = () => Math.round(TURN_LIMITS.consultationTimeoutMs / 60_000);
 
@@ -261,8 +271,8 @@ export const refus = {
     personne: `${nom} est en pause : il n'a pas été consulté.`,
   }),
   distant: (nom: string): DeuxTextes => ({
-    modele: `Consultation refusée : ${nom} tourne hors d'${productName()} et ne peut pas être consulté. Réponds sans lui et dis-le.`,
-    personne: `${nom} tourne hors d'${productName()} : il ne peut pas être consulté.`,
+    modele: `Consultation refusée : ${nom} tourne ${horsDu(productName())} et ne peut pas être consulté. Réponds sans lui et dis-le.`,
+    personne: `${nom} tourne ${horsDu(productName())} : il ne peut pas être consulté.`,
   }),
   /** Commun aux sous-agents et aux consultations. */
   plafond: (max: number): DeuxTextes => ({

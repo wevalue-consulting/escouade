@@ -3098,10 +3098,13 @@ export function mountCopilotRuntime(
     actor: AgentActor;
     botId: string;
     initiator?: AuditInitiator;
+    /** Escouade (#82) : l'échéance du tour d'un relais, pour les consultations d'un chef d'équipe. */
+    echeance?: number;
   }): Promise<AbstractAgent | null> => {
     try {
       return await resolver.resolveAgentForActor(input.actor, input.botId, {
         initiator: input.initiator,
+        ...(input.echeance ? { echeance: input.echeance } : {}),
       });
     } catch (error) {
       if (error instanceof CoworkerUnavailableError) return null;

@@ -3,6 +3,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  DEFAULT_PRODUCT_NAME,
+  setProductName,
+} from "@openbot/shared/product-name";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { TURN_LIMITS } from "@openbot/toolkit/limits";
@@ -19,6 +23,7 @@ import {
   echecs,
   equipeDuChef,
   estUnRefusPourQuota,
+  horsDu,
   porteLeMarqueur,
   refus,
   verdictDeConsultation,
@@ -233,6 +238,25 @@ describe("les refus et les échecs", () => {
         "Veille n'a pas pu répondre (The Bot is paused, so it did not run). Réponds sans sa réponse et dis-le.",
       personne: "Veille n'a pas pu répondre.",
     });
+  });
+});
+
+describe("le nom du produit dans le refus d'un collègue distant", () => {
+  test("élidé devant une voyelle seulement", () => {
+    expect(horsDu("Escouade")).toBe("hors d'Escouade");
+    expect(horsDu("Écrin")).toBe("hors d'Écrin");
+    expect(horsDu("Mon service")).toBe("hors de Mon service");
+  });
+
+  test("le refus suit le nom du paquet", () => {
+    setProductName("Mon service");
+    try {
+      expect(refus.distant("Analyste").personne).toBe(
+        "Analyste tourne hors de Mon service : il ne peut pas être consulté.",
+      );
+    } finally {
+      setProductName(DEFAULT_PRODUCT_NAME);
+    }
   });
 });
 

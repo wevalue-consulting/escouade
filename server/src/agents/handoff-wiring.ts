@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { workOwner } from "@openbot/shared/work-owner";
 import { eq, inArray } from "drizzle-orm";
-import { type AuditStore, handoffInitiator } from "../audit";
+import type { AbstractAgent } from "@ag-ui/client";
+import {
+  type AuditInitiator,
+  type AuditStore,
+  handoffInitiator,
+} from "../audit";
 import type { GroupConversations } from "../channels/group";
 import type { ChannelStore } from "../channels/routes";
 import type { ThreadIdentity } from "../channels/thread-identity";
@@ -38,6 +43,52 @@ import { serverTurnAdmission } from "./turn-admission";
  * the Bot that would speak was deleted, or the conversation the thread belongs to was. A thread this
  * cannot place is waited for, since a lock nobody renews lapses on its own within two minutes.
  */
+/**
+ * Le collègue IA sollicité par un relais, construit pour la personne, AVEC SON RÔLE.
+ *
+ * La file a résolu ce rôle pour décider que le relais était permis ; une livraison qui la
+ * reconstruirait comme un simple utilisateur ne trouverait pas le collègue que la file venait
+ * d'accepter, et la personne apprendrait qu'il n'a jamais répondu.
+ *
+ * Escouade (#82) : sorti de `startHandoffDelivery` pour que le passage de l'échéance soit testé.
+ */
+export function constructeurDuRelais(deps: {
+  actorFor: (actorId: string) => Promise<AgentActor>;
+  agentFor: (input: {
+    actor: AgentActor;
+    botId: string;
+    initiator?: AuditInitiator;
+    echeance?: number;
+  }) => Promise<AbstractAgent | null>;
+}) {
+  return async ({
+    actorId,
+    botId,
+    fromBotId,
+    initiator,
+    echeance,
+  }: {
+    actorId: string;
+    botId: string;
+    fromBotId: string;
+    initiator?: AuditInitiator;
+    echeance?: number;
+  }): Promise<AbstractAgent | null> => {
+    const actor = await deps.actorFor(actorId).catch(() => null);
+    if (!actor) {
+      throw new Error(
+        "who this is for could not be confirmed, so the Bot was not run",
+      );
+    }
+    return deps.agentFor({
+      actor,
+      botId,
+      initiator: handoffInitiator(fromBotId, initiator),
+      ...(echeance ? { echeance } : {}),
+    });
+  };
+}
+
 export function answerGoneFrom(database: Database) {
   return async (work: HandoffWork): Promise<string | null> => {
     const threadId = work.answerIn;
@@ -150,19 +201,10 @@ export async function startHandoffDelivery(deps: {
        * delivery that then rebuilt them as an ordinary user could not find the Bot the desk had just
        * agreed to, and the person was told it never answered.
        */
-      agentFor: async ({ actorId, botId, fromBotId, initiator }) => {
-        const actor = await actorFor(actorId).catch(() => null);
-        if (!actor) {
-          throw new Error(
-            "who this is for could not be confirmed, so the Bot was not run",
-          );
-        }
-        return copilotRuntime.agentFor({
-          actor,
-          botId,
-          initiator: handoffInitiator(fromBotId, initiator),
-        });
-      },
+      agentFor: constructeurDuRelais({
+        actorFor,
+        agentFor: (input) => copilotRuntime.agentFor(input),
+      }),
       history: copilotRuntime.history,
       lock: copilotRuntime.threadLock,
       /*

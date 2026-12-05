@@ -1070,7 +1070,9 @@ export function StartedByCell({
     event.initiatorKind === "routine" ||
     event.initiatorKind === "handoff" ||
     event.initiatorKind === "responsibility" ||
-    event.initiatorKind === "memory";
+    event.initiatorKind === "memory" ||
+    // Escouade (#82) : un spécialiste consulté travaille sans personne qui le regarde, comme un relais.
+    event.initiatorKind === "consultation";
   return (
     <span
       className={

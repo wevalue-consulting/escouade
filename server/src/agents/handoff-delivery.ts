@@ -105,6 +105,12 @@ export function createHandoffDelivery(options: {
     fromBotId: string;
     /** What started the original run, so a Bot built for a hop still knows who it ultimately acts for. */
     initiator?: AuditInitiator;
+    /**
+     * Escouade (#82) : l'échéance du tour, au plus tard sa construction plus `deadlineMs`. Un chef
+     * d'équipe sollicité par relais arrête ses consultations au moins 60 s avant (spec 01, section
+     * 2, « Délai »), au lieu de les laisser courir 4 minutes dans un tour coupé à 5.
+     */
+    echeance?: number;
   }) => Promise<AbstractAgent | null>;
   /**
    * The conversation so far, so the addressed Bot is not answering out of context.
@@ -273,6 +279,11 @@ export function createHandoffDelivery(options: {
             botId: work.toBotId,
             fromBotId: work.fromBotId,
             ...(work.initiator ? { initiator: work.initiator } : {}),
+            /*
+             * Escouade (#82) : comptée d'ici, avant le verrou et l'historique. Le délai du tour, lui,
+             * part plus tard (`settled`) : l'échéance tombe donc toujours avant la coupure.
+             */
+            echeance: Date.now() + deadlineMs,
           });
       if (!agent) {
         /*

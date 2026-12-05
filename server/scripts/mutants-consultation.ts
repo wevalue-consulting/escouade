@@ -17,9 +17,9 @@
  * et le script sort en erreur.
  *
  * NE SONT PAS MUTÉS, et pourquoi :
- *  - le câblage de `server/src/index.ts` (portée, équipes, échéance passée au sous-agent) : aucun
- *    test ne démarre le serveur entier. La suite d'intégration en est le miroir, et le typage le
- *    tient ;
+ *  - le reste du câblage de `server/src/index.ts` (portée, équipes) : aucun test ne démarre le
+ *    serveur entier. La suite d'intégration en est le miroir. L'échéance, elle, passe par
+ *    `agents/cablage-du-tour.ts`, muté ici ;
  *  - `turnTimeoutMs: delai.ms` dans `subagent.ts` : le minuteur compté depuis le lancement l'arrête
  *    toujours avant, ce filet ne se voit donc pas ;
  *  - les textes de chaque refus un par un : `equipe.test.ts` les relit dans la spec, et un mutant
@@ -42,6 +42,8 @@ const SHARED_SUBAGENT = "shared/subagent.test.ts";
 const SHARED_CONSULTATION = "shared/consultation.test.ts";
 const CARTE = "app/tests/subtask-step.test.tsx";
 const REGISTRE = "app/tests/audit-consultation.test.tsx";
+const CABLAGE_TESTS = "server/tests/cablage-du-tour.test.ts";
+const LIVRAISON_TESTS = "server/tests/agent-handoff-delivery.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([INTEGRATION, GRIST_INTEGRATION]);
@@ -54,6 +56,9 @@ const CALLS = "server/src/plugins/plugin-store/calls.ts";
 const COPILOT = "server/src/copilot.ts";
 const RUN_TURN = "toolkit/src/run-turn.ts";
 const RESOLVER = "server/src/agents/agent-resolver.ts";
+const CABLAGE = "server/src/agents/cablage-du-tour.ts";
+const RELAIS = "server/src/agents/handoff-wiring.ts";
+const LIVRAISON = "server/src/agents/handoff-delivery.ts";
 const RUN_MODE = "server/src/agents/run-mode.ts";
 const CALLBACK = "server/src/agents/callback-token.ts";
 const SHARED_USE = "server/src/plugins/shared-use.ts";
@@ -498,6 +503,47 @@ const MUTANTS: Mutant[] = [
     suites: [CONSULTATION_TESTS],
   },
 
+  {
+    name: "un tour de routine construit le chef sans son échéance",
+    group: "délai",
+    file: CABLAGE,
+    from: "        ...(subagent ? { subagent } : {}),\n        ...(echeance ? { echeance } : {}),\n",
+    to: "        ...(subagent ? { subagent } : {}),\n",
+    suites: [CABLAGE_TESTS],
+  },
+  {
+    name: "la coordination du tour ne passe pas l'échéance au sous-agent",
+    group: "délai",
+    file: CABLAGE,
+    from: "          ...(depth ? { depth } : {}),\n          // L'échéance du tour sans navigateur qui demande.\n          ...(echeance ? { echeance } : {}),\n",
+    to: "          ...(depth ? { depth } : {}),\n",
+    suites: [CABLAGE_TESTS],
+  },
+  {
+    name: "un relais construit le chef sans échéance",
+    group: "délai",
+    file: LIVRAISON,
+    from: "            echeance: Date.now() + deadlineMs,\n",
+    to: "",
+    suites: [LIVRAISON_TESTS],
+  },
+  {
+    name: "le câblage du relais perd l'échéance",
+    group: "délai",
+    file: RELAIS,
+    from: "      initiator: handoffInitiator(fromBotId, initiator),\n      ...(echeance ? { echeance } : {}),\n",
+    to: "      initiator: handoffInitiator(fromBotId, initiator),\n",
+    suites: [CABLAGE_TESTS],
+  },
+  {
+    name: "le runtime ne passe pas l'échéance d'un relais au résolveur",
+    group: "délai",
+    file: COPILOT,
+    from: "        ...(input.echeance ? { echeance: input.echeance } : {}),\n",
+    to: "",
+    suites: [CABLAGE_TESTS],
+  },
+
   // Ce qui revient au chef : l'enveloppe, les textes de la spec, le renvoi au bouton.
   {
     name: "la réponse du spécialiste arrive sans l'enveloppe",
@@ -554,6 +600,14 @@ const MUTANTS: Mutant[] = [
     from: "link.message.includes(LIMITE) ||",
     to: "false ||",
     suites: [EQUIPE_TESTS, CONSULTATION_TESTS],
+  },
+  {
+    name: "le nom du produit est élidé devant une consonne",
+    group: "retour",
+    file: EQUIPE,
+    from: "/^[aeiouyàâäéèêëîïôöùûüœæ]/i.test(produit)",
+    to: "true",
+    suites: [EQUIPE_TESTS],
   },
   {
     name: "le résultat perd le collègue consulté",
@@ -627,6 +681,14 @@ const MUTANTS: Mutant[] = [
     file: CELLULES,
     from: '    case "consultation":\n      return t("Consulté par un chef d\'équipe", "Consulted by a team lead");\n',
     to: "",
+    suites: [REGISTRE],
+  },
+  {
+    name: "le registre ne marque pas une consultation comme sans personne qui regarde",
+    group: "carte",
+    file: CELLULES,
+    from: '    event.initiatorKind === "consultation";',
+    to: "    false;",
     suites: [REGISTRE],
   },
 ];

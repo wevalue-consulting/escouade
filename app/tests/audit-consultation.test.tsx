@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { type AuditEvent, startedByText } from "@/components/audit/audit-cells";
+import { cleanup, render } from "@testing-library/react";
+import {
+  type AuditEvent,
+  StartedByCell,
+  startedByText,
+} from "@/components/audit/audit-cells";
 
 /*
  * Escouade (#82) : une ligne du registre écrite par le tour d'un spécialiste consulté par son chef
@@ -12,6 +17,7 @@ import { type AuditEvent, startedByText } from "@/components/audit/audit-cells";
 
 beforeAll(() => GlobalRegistrator.register());
 afterAll(() => GlobalRegistrator.unregister());
+afterEach(() => cleanup());
 
 const ligne = (over: Partial<AuditEvent>): AuditEvent =>
   ({
@@ -38,4 +44,21 @@ test("une ligne lancée par une consultation le dit, sans nommer l'identifiant d
   );
   expect(texte).toBe("Consulted by a team lead");
   expect(nomme).toEqual([]);
+});
+
+test("une ligne lancée par une consultation a la couleur de ce qui tourne sans personne qui regarde", () => {
+  const avertit = (initiatorKind: AuditEvent["initiatorKind"]) => {
+    const view = render(
+      <StartedByCell
+        event={ligne({ initiatorKind, initiatorId: "run-du-chef" })}
+        nameFor={(id) => id}
+      />,
+    );
+    const marque = view.container.querySelector(".text-amber-600") !== null;
+    view.unmount();
+    return marque;
+  };
+  expect(avertit("consultation")).toBe(true);
+  expect(avertit("handoff")).toBe(true);
+  expect(avertit("person")).toBe(false);
 });

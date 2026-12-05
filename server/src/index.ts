@@ -1,5 +1,4 @@
 import "./sovereign-defaults";
-import type { AbstractAgent } from "@ag-ui/client";
 import { computerGuidance } from "@openbot/shared/bot-prompt";
 import { setProductName } from "@openbot/shared/product-name";
 import { workOwner } from "@openbot/shared/work-owner";
@@ -24,10 +23,11 @@ import {
   modelSettingsFixedBy,
 } from "./admin/model-allowlist-config";
 import { fixSettings } from "./admin/settings-store";
+import { createActorAgentResolver } from "./agents/agent-resolver";
 import {
-  CoworkerUnavailableError,
-  createActorAgentResolver,
-} from "./agents/agent-resolver";
+  constructeurDuTour,
+  coordinationDuTour,
+} from "./agents/cablage-du-tour";
 import {
   mintRunAssertion,
   type RunAssertion,
@@ -273,7 +273,6 @@ import {
 } from "./proactive/private-share";
 import {
   guardProactiveCallback,
-  restrictCoordinationForRun,
   restrictToolsForRun,
 } from "./proactive/restriction";
 import { checkInToolsFor, createCheckInScope } from "./proactive/scope";
@@ -2010,51 +2009,12 @@ const { coordination, coordinationForActor } = wireCoordination({
  * routine row — which is the whole point of doing it here rather than adding an impersonation path to
  * a public route.
  */
-const buildAgentFor = async ({
-  ownerUserId,
-  agentId,
-  initiator,
-  depth,
-  subagent,
-  echeance,
-}: {
-  ownerUserId: string;
-  agentId: string;
-  initiator: AuditInitiator;
-  depth?: number;
-  /** A subagent's run: the same Bot with no coordination. See agents/subagent.ts. */
-  subagent?: boolean;
-  /** Escouade (#82) : l'échéance du tour sans navigateur, pour les consultations d'un chef d'équipe. */
-  echeance?: number;
-}) => {
-  const actor = await actorFor(ownerUserId);
-  let agent: AbstractAgent | undefined;
-  try {
-    agent = await actorAgentResolver.resolveAgentForActor(actor, agentId, {
-      initiator,
-      depth,
-      ...(subagent ? { subagent } : {}),
-      ...(echeance ? { echeance } : {}),
-    });
-  } catch (error) {
-    if (!(error instanceof CoworkerUnavailableError)) throw error;
-  }
-  if (!agent) {
-    /*
-     * Named, and raised rather than swallowed. The routine's Bot was deleted, or made private by
-     * somebody else, or the owner lost the role that could see it. The runner turns this into a
-     * failed run row with this sentence on it, the first failure is said once in the channel, and
-     * the fatigue rule switches the routine off after ten — which is exactly the right handling for
-     * a routine pointed at something that is not coming back.
-     */
-    const error = new Error(
-      `That Bot is no longer registered, so this routine has nothing to run: ${agentId}.`,
-    );
-    error.name = "RoutineBotNotRegistered";
-    throw error;
-  }
-  return agent;
-};
+// Escouade (#82) : sorti dans `agents/cablage-du-tour.ts`, où l'échéance du tour est testée.
+const buildAgentFor = constructeurDuTour({
+  actorFor: (ownerUserId) => actorFor(ownerUserId),
+  resolveAgentForActor: (actor, agentId, context) =>
+    actorAgentResolver.resolveAgentForActor(actor, agentId, context),
+});
 const routineAgentRunner: RunnerLike = serverRunnerView(durableRunner);
 
 const routineRunner = createRoutineRunner({
@@ -2196,22 +2156,14 @@ const actorAgentResolver = createActorAgentResolver({
   selectionForActor,
   agentFetch,
   // Handing work on and asking a person, then a subagent of its own, offered on every run.
-  handoffForActor: (actorId, initiator, depth, echeance) =>
-    restrictCoordinationForRun(initiator, async (botId, input) => [
-      ...(await coordinationForActor(actorId, initiator, depth)(botId, input)),
-      subagents.toolForRun({
-        actorId,
-        botId,
-        threadId: input.threadId,
-        runId: input.runId,
-        // The subagent carries on the asking run's task, on the asking run's surface.
-        ...productTelemetry.lineageOf(actorId, input.forwardedProps),
-        initiator: initiator ?? PERSON_INITIATOR,
-        ...(depth ? { depth } : {}),
-        // Escouade (#82) : l'échéance du tour sans navigateur qui demande.
-        ...(echeance ? { echeance } : {}),
-      }),
-    ]),
+  // Escouade (#82) : sorti dans `agents/cablage-du-tour.ts`, où l'échéance du tour est testée.
+  handoffForActor: coordinationDuTour({
+    coordinationForActor: (actorId, initiator, depth) =>
+      coordinationForActor(actorId, initiator, depth),
+    sousAgentPour: (parent) => subagents.toolForRun(parent),
+    lignee: (actorId, forwardedProps) =>
+      productTelemetry.lineageOf(actorId, forwardedProps),
+  }),
   loadInstructionsForActor,
   loadNameForActor: async (actorId) => {
     const profile = await profileStore.read(actorId);
