@@ -146,6 +146,21 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     que la règle vise. Le serveur refuse « Pour cette conversation » et « Toujours ici » sur cette
     carte, qui n'y prenaient jamais effet. Depuis une messagerie, elle ne s'autorise que si elle
     montre toute l'action, comme les autres cartes fermées.
+- **Équipe : carte de consultation et « Demander à »** (#127) : chaque consultation a sa carte, avec
+  la tête et le nom du spécialiste, la tâche envoyée, son état (en cours, réponse reçue, arrêtée
+  avant une lecture à valider, en échec, refusée) et ce qui est revenu, sans l'avertissement écrit
+  pour le chef d'équipe. Elle s'ouvre sur les étapes du spécialiste, en lecture seule. Pendant qu'il
+  consulte, la ligne nomme les spécialistes : « Consulte Subventions et Veille… ». Le bouton
+  **Demander à Subventions** (au nom du spécialiste) ouvre une nouvelle conversation avec lui, le
+  texte de la spec écrit dans la zone de saisie et jamais envoyé sans la personne ; la tâche et la
+  réponse y sont coupées à 2 000 caractères. Le texte ne passe pas par l'adresse. Sans accès à ce
+  collègue IA, la carte dit de s'adresser à un administrateur.
+- **Équipe : suites de #81** (#151) : la section **Son équipe** d'un chef d'équipe qui a des
+  applications prévient qu'un contenu piégé lu par un spécialiste peut le pousser à écrire. Un
+  collègue IA créé dans l'interface d'un déploiement à `MANAGED_AGENT_AG_UI_URL` n'est plus dit
+  « sur le Bot géré » : sa ligne dit qu'il a été créé dans l'interface et ne peut pas encore être
+  chef d'équipe, et sa consultation est refusée sans le dire hors d'Escouade. Le refus de l'API pour
+  un collègue relié à une adresse d'agent vaut pour les deux cas.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

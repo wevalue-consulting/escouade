@@ -42,6 +42,7 @@ import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { useDraftModel } from "@/lib/models/run-model";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { searchTextEntry } from "@/lib/search-text";
+import { reprendreLeTexte } from "@/lib/subagents/demander-a";
 import { newId } from "../../../../lib/new-id";
 
 /**
@@ -131,6 +132,12 @@ function NewConversation({ composition }: { composition: string }) {
   const pickerInput = useRef<HTMLInputElement>(null);
   // Optimistic seed shown before the first channel record exists.
   const [sent, setSent] = useState<Message | null>(null);
+  /*
+   * Escouade (#127) : le texte que « Demander à <Nom> », sur la carte d'une consultation, a confié à
+   * cette nouvelle conversation. Repris une fois, écrit dans la zone de saisie, jamais envoyé sans la
+   * personne (`lib/subagents/demander-a.ts`).
+   */
+  const [confie] = useState(() => reprendreLeTexte(composition));
 
   // Stale or private `?agent=` values are ignored because the roster is permission-filtered.
   const listed = profiles?.find((profile) => profile.id === agent);
@@ -423,6 +430,7 @@ function NewConversation({ composition }: { composition: string }) {
           />
         }
         disabled={Boolean(loadError) || waitingForUrlAgent}
+        {...(confie ? { initialValue: confie } : {})}
         /*
          * WRITING FIRST IS FINE; SENDING WAITS FOR A BOT. The composer used to be disabled until To:
          * had somebody in it, and a disabled composer is a dead end: it took a paste but no typing,

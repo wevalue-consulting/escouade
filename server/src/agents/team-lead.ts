@@ -105,8 +105,13 @@ export type TeamLeadRefusal = "remote" | "from_package";
  * (`app/src/lib/i18n/server-words.ts`).
  */
 export const TEAM_LEAD_REFUSALS: Readonly<Record<TeamLeadRefusal, string>> = {
+  /*
+   * Vrai pour les deux collègues que la règle écarte (#151) : celui qui est relié à sa propre adresse,
+   * et celui qu'un déploiement à `MANAGED_AGENT_AG_UI_URL` enregistre à cette adresse quand on le crée
+   * dans l'interface, et que sa page dit pourtant « Intégré ».
+   */
   remote:
-    "A Bot that runs at its own address can't be a team lead: its instructions and tools live there.",
+    "This Bot can't be a team lead: it runs behind an agent address, its own or the one this deployment gives Bots created in the app, so its instructions and tools are not run here.",
   from_package:
     "The deployment package makes this Bot a team lead, so it would be one again at the next restart. Remove team_lead from it in the package instead.",
 };

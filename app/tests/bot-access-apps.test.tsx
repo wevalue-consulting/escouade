@@ -341,7 +341,7 @@ test("a Bot on the managed agent is told why it can't be a team lead, without be
   });
   expect(
     await view.findByText(
-      "This Bot runs on the deployment's managed agent, so it can't be a team lead yet.",
+      "This Bot was created in the app rather than by the deployment package, so on this deployment it can't be a team lead yet.",
     ),
   ).toBeTruthy();
   expect(view.queryByText(/its own address/)).toBeNull();

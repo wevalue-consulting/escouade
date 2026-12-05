@@ -2094,6 +2094,10 @@ const subagents = createSubagents({
       atteignables: (chefId) => pluginStore.botsReachableFrom(chefId),
       enPause: isBotPaused,
       lignes: lignesDAgents(database),
+      // Escouade (#151) : un collègue créé dans l'interface a un refus à lui, pas celui d'un distant.
+      ...(config.managedAgent?.endpoint
+        ? { adresseDuDeploiement: config.managedAgent.endpoint.toString() }
+        : {}),
     }),
   },
 });

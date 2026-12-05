@@ -130,9 +130,15 @@ function open(line: HTMLElement) {
   fireEvent(details, new Event("toggle"));
 }
 
-/** The subtask's own row, opened, from inside the turn's folded work line. */
-async function subtaskRow(view: Awaited<ReturnType<typeof draw>>) {
-  const row = (await view.findByText("Subtask")).closest("li") as HTMLElement;
+/**
+ * The subtask's own row, opened, from inside the turn's folded work line. A consultation's row is
+ * labelled with the colleague's name instead (#127).
+ */
+async function subtaskRow(
+  view: Awaited<ReturnType<typeof draw>>,
+  label = "Subtask",
+) {
+  const row = (await view.findByText(label)).closest("li") as HTMLElement;
   open(row.querySelector("summary") as HTMLElement);
   return within(row);
 }
@@ -294,7 +300,7 @@ test("la réponse d'un collègue consulté se lit sans l'enveloppe écrite pour 
     }),
     { settled: true, busy: false },
   );
-  const row = await subtaskRow(view);
+  const row = await subtaskRow(view, "Subventions");
   expect(
     await row.findByText("Deux dispositifs : la DETR et la DSIL."),
   ).toBeTruthy();
@@ -312,7 +318,7 @@ test("une consultation en échec montre à la personne le texte écrit pour elle
     { settled: true, busy: false },
   );
   expect(await view.findByText("Didn't finish")).toBeTruthy();
-  const row = await subtaskRow(view);
+  const row = await subtaskRow(view, "Subventions");
   expect(
     await row.findByText("Subventions n'a pas répondu dans les 4 minutes."),
   ).toBeTruthy();
@@ -337,8 +343,11 @@ test("un collègue consulté arrêté avant une lecture à valider : le texte de
     }),
     { settled: true, busy: false },
   );
-  expect(await view.findByText("Handed back")).toBeTruthy();
-  const row = await subtaskRow(view);
+  // Escouade (#127) : la carte d'une consultation dit « arrêtée avant une lecture à valider ».
+  expect(
+    await view.findByText("Stopped before a read to approve"),
+  ).toBeTruthy();
+  const row = await subtaskRow(view, "Subventions");
   const notice = within(row.getByRole("region", { name: "Handed back" }));
   expect(
     notice.getByText(

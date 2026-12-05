@@ -360,8 +360,13 @@ describe("PUT /api/agents/:id/team-lead", () => {
     const response = await put(app, { teamLead: true });
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
+      /*
+       * Escouade (#151) : juste aussi pour un collègue créé dans l'interface d'un déploiement à
+       * `MANAGED_AGENT_AG_UI_URL`, enregistré à l'adresse que le déploiement lui donne et dit
+       * « Intégré » sur sa page : le refus ne parle plus seulement de « sa propre adresse ».
+       */
       error:
-        "A Bot that runs at its own address can't be a team lead: its instructions and tools live there.",
+        "This Bot can't be a team lead: it runs behind an agent address, its own or the one this deployment gives Bots created in the app, so its instructions and tools are not run here.",
       refusal: "remote",
     });
     expect(events).toEqual([]);
