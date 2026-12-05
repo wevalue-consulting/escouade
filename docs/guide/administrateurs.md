@@ -930,8 +930,9 @@ soit le nom qui s'y résout (`searxng.<espace>`, `*.nip.io`), redirections et re
 comprises (#112). Reste le terminal, dont une connexion directe ne passe pas par ce filtre : avant de
 poser `SEARXNG_URL`, coupez-le aux collègues IA (règle d'action `deny: intent == "run_command"`) ou
 sortez leur ordinateur du réseau de SearXNG. Dans l'image tout-en-un, seule la première voie existe.
-Derrière un proxy amont (`EGRESS_PROXY_*`), refusez aussi l'adresse de SearXNG aux postes dans sa
-configuration. Détail, ce qui part et les réglages attendus de l'instance (dont le journal d'accès
+Derrière un proxy amont (`EGRESS_PROXY_*`), refusez aussi l'adresse de SearXNG aux collègues IA dans
+sa configuration, en leur donnant leur propre proxy ou identité (`EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>`) :
+le navigateur d'une personne, qui passe par `EGRESS_PROXY_DEFAULT`, garde SearXNG. Détail, ce qui part et les réglages attendus de l'instance (dont le journal d'accès
 coupé) : [Recherche sur le web public](../web-research.md).
 
 ## Ordinateur des collègues IA

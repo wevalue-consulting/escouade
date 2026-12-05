@@ -162,8 +162,11 @@ ne peut pas lui imposer l'adresse qu'il a vérifiée. Sous « tout autoriser »,
 résoudre les noms : un nom qu'il ne résout pas est refusé, comme dans le navigateur de la personne.
 Sous une liste d'autorisation qui n'a que des règles de domaine, un nom admis part au proxy amont
 même si le poste ne le résout pas, et seuls les noms de SearXNG y sont alors refusés ; une seule
-règle de plage fait refuser, comme sous « tout autoriser », un nom que le poste ne résout pas. La configuration de ce
-proxy doit donc refuser aux postes l'adresse de SearXNG et les adresses privées.
+règle de plage fait refuser, comme sous « tout autoriser », un nom que le poste ne résout pas. La
+configuration de ce proxy doit donc refuser aux collègues IA l'adresse de SearXNG et les adresses
+privées. Il ne les reconnaît qu'à leur propre proxy ou identité (`EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>`) :
+le navigateur d'une personne, qui passe par `EGRESS_PROXY_DEFAULT`, doit garder SearXNG et les
+adresses d'Escouade.
 
 **Ce que le filtre ne voit pas : une connexion directe du terminal.** `curl --noproxy '*'`, une socket
 brute, ou une commande vers la boucle locale du poste, que `NO_PROXY` laisse hors du proxy, ne passent

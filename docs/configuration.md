@@ -601,7 +601,10 @@ qui la contient comprise. Le navigateur d'une personne garde sa propre politique
 
 Derrière un proxy amont, c'est lui qui se connecte, après sa propre résolution : sous `allow_all`, le
 poste doit savoir résoudre les noms (un nom qu'il ne résout pas est refusé), et la configuration du
-proxy amont doit refuser aux postes les adresses privées et celle de SearXNG.
+proxy amont doit refuser aux collègues IA les adresses privées et celle de SearXNG. Il ne les
+reconnaît qu'à leur propre proxy ou identité (`EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>`, ci-dessous) : le
+navigateur d'une personne, qui passe par `EGRESS_PROXY_DEFAULT`, doit garder SearXNG et les adresses
+d'Escouade.
 
 Pour sortir par le proxy de l'administration, utiliser `egress.env` à la racine du dépôt (ignoré par
 Git) :
