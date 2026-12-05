@@ -528,6 +528,30 @@ export function callMethods(context: StoreContext) {
       }
 
       /*
+       * Escouade : ce que seul le fournisseur sait, demandé avant la carte, pour que la personne ne
+       * valide jamais ce qui serait refusé ensuite. Grist : trop d'enregistrements, une colonne de
+       * formule, un document hors de l'espace réservé (spec 05, `refusalBeforeApproval` dans
+       * `transport.ts`). Avant la règle suivante, dont la phrase générale ne dit pas ces trois-là.
+       */
+      const early = await transportFor(
+        access.transport,
+      ).refusalBeforeApproval?.(toolName, vendorArgs);
+      if (early) {
+        await recordAuditEvent(auditStore, {
+          eventType: "mcp.call_rejected",
+          targetType: "mcp_tool",
+          targetId: input.ref,
+          ...(input.initiator ? { initiator: input.initiator } : {}),
+          payload: {
+            ...decided,
+            decision: { ...decided.decision, carriedOut: false },
+            refusal: "before_approval",
+          },
+        });
+        throw new PluginRefusedError(early, null);
+      }
+
+      /*
        * Escouade : un outil toujours soumis dont la création est aussitôt visible à d'autres (un
        * document Docs sous un parent) doit tenir en entier sur la carte. Sinon, refusé ici, avant la
        * carte : la personne ne valide jamais un texte coupé ou masqué. Voir `always-ask.ts`.

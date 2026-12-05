@@ -449,28 +449,100 @@ Le serveur seul écrit la chaîne : il retire celle qu'un navigateur enverrait. 
 la chaîne d'une demande de validation que si cette demande est à la même personne et dans la même
 conversation. Le filtre lit le `payload` sans index propre, comme les autres filtres du registre.
 
-## Brancher Grist (et d'autres serveurs MCP internes)
+## Brancher Grist
 
-**Disponible en test.** Un collègue IA utilise Grist par un serveur MCP. Les serveurs MCP internes
-(adresse en `.local`, `.internal`, sans domaine, ou en http) sont refusés par défaut ; nommez ceux que
-vous autorisez dans `.env` :
+**Disponible en test.** Un collègue IA lit, ajoute et met à jour des enregistrements dans les
+documents Grist de l'**organisation réservée** à Escouade, avec la clé d'un compte de service. Escouade
+appelle l'API de Grist par son application, sans serveur MCP.
+
+**Ce qu'il faut.** Grist installé par `docker/grist/` ([`docs/grist.md`](../grist.md)), son
+organisation réservée et son compte de service, éditeur de cette seule organisation
+([`docs/grist.md`](../grist.md#lorganisation-réservée-à-escouade-et-son-compte-dédié)). Ce qui est
+dans cette organisation, tout collègue IA qui a les outils Grist peut le lire, quelle que soit la
+personne qui lui parle : n'y mettre que ce que tous les agents de l'instance peuvent voir.
+
+1. **Le réseau**, quand Grist tourne sur la même machine qu'Escouade : le serveur d'Escouade rejoint
+   le réseau de Grist (`grist_grist`, créé par la composition de Grist), où il n'y a que Grist. Dans
+   le `docker-compose.override.yml` à côté du `docker-compose.yml` d'Escouade (s'il existe déjà, y
+   ajouter ces lignes : Compose ne lit qu'un fichier d'override, et ignore un second) :
+
+   ```yaml
+   services:
+     server:
+       networks: [data, default, grist]
+   networks:
+     grist:
+       external: true
+       name: grist_grist
+   ```
+
+   Grist démarre avant Escouade : sans ce réseau, Escouade ne démarre pas. Sur une autre machine,
+   pas de réseau commun : Escouade appelle l'adresse https de Grist, derrière son proxy TLS.
+2. **Dans `.env`** d'Escouade, puis redémarrer :
+
+   ```bash
+   LASUITE_GRIST_URL=http://grist:8484
+   LASUITE_GRIST_API_KEY=<clé du compte de service>
+   LASUITE_GRIST_ORG=escouade
+   # http n'est admis que pour un hôte nommé ici (inutile avec une adresse https) :
+   MCP_ALLOWED_HOSTS=grist:8484
+   ```
+
+3. **Administration → Applications → Grist** : activer Grist. Tant qu'une variable manque ou ne vaut
+   rien, l'activation est refusée avec une phrase qui nomme la variable en cause : « Grist n'est pas
+   configuré : posez LASUITE_GRIST_URL, LASUITE_GRIST_API_KEY et LASUITE_GRIST_ORG dans la
+   configuration du serveur, puis redémarrez Escouade. LASUITE_GRIST_ORG n'est pas posée. » Si une
+   variable disparaît une fois Grist activé, Escouade démarre quand même ; Grist est indisponible,
+   et chaque appel est refusé avec la variable en cause.
+4. Accorder les outils voulus aux collègues IA : sur la même page, **Donner des outils…**.
+
+Le détail des variables et des limites est dans
+[la configuration](../configuration.md#grist-la-suite-numérique--la-clé-dun-compte-de-service).
+
+**Ce que le collègue IA fait** : lister les documents de l'organisation réservée, lister les tables
+d'un document et leurs colonnes (avec celles calculées par une formule), lire des enregistrements
+(100 par appel, filtre par valeurs exactes, tri), ajouter des enregistrements et mettre à jour des
+enregistrements désignés par leur identifiant (20 par appel).
+**Ce qu'il ne fait pas** : supprimer, toucher aux tables, aux colonnes ou aux formules ; ces outils
+n'existent pas. Il n'ouvre aucun document hors de l'organisation réservée, même public ou partagé
+avec le compte de service : Escouade le vérifie auprès de Grist avant chaque lecture et chaque
+écriture.
+
+**Ce que la personne voit.** Chaque ajout et chaque mise à jour lui est soumis, à chaque fois, même
+Vigilance renforcée désactivée : une carte dans la conversation montre le document, la table, les
+colonnes et chaque valeur, et n'offre que **Autoriser une fois** et **Refuser**. Une écriture que la
+carte ne montrerait pas en entier, ou qui serait refusée ensuite, est refusée avant elle : plus de
+20 enregistrements ou 20 colonnes, un texte de plus de 2 000 caractères, une colonne calculée par une
+formule, un document hors de l'organisation réservée. Le collègue IA lit pourquoi, et peut découper
+l'écriture.
+
+**Le registre** d'Escouade inscrit chaque appel avec qui l'a demandé, le collègue IA, la décision et
+les identifiants touchés (document, table, enregistrements), jamais les valeurs. Celui de Grist ne
+voit que le compte de service.
+
+**Limites connues.**
+
+- La carte montre l'identifiant du document, de la table et des colonnes (`Suivi1`, `Dossiers`,
+  `Statut`), pas encore leur nom, et les valeurs dans l'ordre des colonnes.
+- Une colonne vide, sans type, n'est pas écrite : y écrire en changerait le type. Lui donner un type
+  dans Grist d'abord.
+- Une écriture restée sans réponse au bout de 30 secondes a peut-être eu lieu : le collègue IA le dit
+  et relit avant de réessayer.
+- La clé changée ou expirée, les outils Grist échouent jusqu'à ce que la nouvelle soit écrite dans
+  `.env` et Escouade redémarré.
+
+### Autres serveurs MCP internes
+
+Les serveurs MCP internes (adresse en `.local`, `.internal`, sans domaine, ou en http) sont refusés
+par défaut ; nommez ceux que vous autorisez dans `.env` :
 
 ```bash
-MCP_ALLOWED_HOSTS=grist-mcp.ministere.local
+MCP_ALLOWED_HOSTS=mcp.ministere.local
 ```
 
 Puis **Administration → Applications**, ajout par adresse, et accordez les outils voulus sur la page
-du collègue IA. Une pile de test locale (Grist et son serveur MCP) est décrite dans
-[`docker/mcp/README.md`](../../docker/mcp/README.md). Les écritures dans Grist passent par la carte de
-validation.
-
-**Installer Grist lui-même** : `docker/grist/`, en images figées, avec la connexion des personnes par
-OIDC, gVisor et une sauvegarde quotidienne ([`docs/grist.md`](../grist.md)). L'organisation Grist
-réservée à Escouade et son compte de service y sont décrits. **À venir**
-([#88](https://github.com/wevalue-consulting/escouade/issues/88)) : Escouade appelle ce Grist par son
-application, sans serveur MCP, et cette section sera réécrite.
-
-Docs ne passe pas par ce chemin : voir la section suivante.
+du collègue IA. Une pile de test locale est décrite dans
+[`docker/mcp/README.md`](../../docker/mcp/README.md). Docs et Grist ne passent pas par ce chemin.
 
 ## Brancher Docs (La Suite numérique)
 

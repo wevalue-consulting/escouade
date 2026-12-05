@@ -462,6 +462,65 @@ reste, à retirer à la main dans **Administration → Plugins**.
 [`docker/lasuite/`](../docker/lasuite/README.md) démarre Docs v6.1.1 et Keycloak sur la machine, avec
 deux personnes de test, et décrit le branchement d'Escouade.
 
+## Grist (La Suite numérique) : la clé d'un compte de service
+
+Un collègue IA lit, ajoute et met à jour des enregistrements dans les documents Grist de
+l'**organisation réservée** à Escouade, et nulle part ailleurs. Grist est installé par
+[`docker/grist/`](../docker/grist/compose.yaml) ([`docs/grist.md`](grist.md)) ; l'organisation et son
+compte de service y sont décrits. L'application est servie dans le déploiement
+(`server/src/plugins/grist.ts`), par l'API REST de Grist : aucun serveur MCP.
+
+Tout collègue IA à qui un administrateur donne les outils Grist passe par **la même clé**, celle du
+compte de service, quelle que soit la personne qui lui parle : n'y mettre que ce que tous les agents
+de l'instance peuvent voir par un collègue IA (voir le [guide du RSSI](guide/rssi.md#grist)).
+
+**Ce que le collègue IA fait** : lister les documents de l'organisation réservée, lister les tables
+d'un document et leurs colonnes, lire des enregistrements (filtre par valeurs exactes, tri), ajouter
+des enregistrements, mettre à jour des enregistrements désignés par leur identifiant. **Chaque
+écriture est soumise à la personne, à chaque fois**, Vigilance renforcée désactivée comprise : seuls
+« Autoriser une fois » et « Refuser » sont proposés. **Il ne supprime rien, ne touche ni aux tables,
+ni aux colonnes, ni aux formules** : ces outils n'existent pas, et une écriture dans une colonne
+calculée par une formule est refusée avant la carte.
+
+### Variables
+
+Fermé par défaut : sans les trois variables, aucun appel ne part vers Grist, et le serveur démarre
+quand même. Une variable posée mais invalide ferme aussi l'application ; elle n'est jamais complétée
+ni devinée. Le modèle et l'administrateur lisent alors laquelle est en cause.
+
+| Variable | Signification |
+|---|---|
+| `LASUITE_GRIST_URL` | L'origine de Grist, sans chemin : `http://grist:8484` sur le réseau de Grist, ou `https://grist.ministere.fr`. Le chemin de l'API (`/api`) est celui du code. Même règle que les adresses de Docs : https, sans identifiant, paramètre ni fragment ; http seulement pour un hôte nommé dans `MCP_ALLOWED_HOSTS` ; jamais l'adresse des identifiants du cloud. |
+| `LASUITE_GRIST_API_KEY` | La clé du compte de service. Jamais en base, ni dans le coffre des clés, ni dans un journal ou un résultat : elle est lue dans la configuration à chaque appel et n'est envoyée qu'à l'origine ci-dessus, en `Authorization: Bearer`. Des caractères imprimables, sans espace. |
+| `LASUITE_GRIST_ORG` | Le nom de l'organisation réservée, tel qu'il paraît dans `/o/<nom>/` : lettres minuscules, chiffres et tirets. Ni `current`, ni un nombre, ni un site personnel (`docs`, `docs-…`), que Grist lit autrement. |
+
+Une nouvelle clé (changement, ou fuite) s'écrit dans `LASUITE_GRIST_API_KEY`, puis le serveur est
+redémarré ([`docs/grist.md`](grist.md#changer-la-clé-du-compte-dédié)).
+
+### Limites
+
+| | Limite |
+|---|---|
+| Documents listés, tables listées, enregistrements lus | 100 par appel ; le résultat dit s'il y en a d'autres. |
+| Enregistrements écrits | 20 par appel, 20 colonnes chacun, textes de 2 000 caractères au plus : ce que la carte montre en entier. Au-delà, refusé avant la carte. |
+| Délai | 30 secondes par requête. Une écriture sans réponse : le collègue IA ne sait pas si elle a eu lieu, et le dit. |
+| Réponse de Grist | Lue jusqu'à 2 000 000 de caractères, pas au-delà. |
+| Résultat pour le modèle | Coupé à 20 000 caractères, coupure dite. |
+
+### Flux sortants
+
+Du serveur Escouade : l'API de Grist (`LASUITE_GRIST_URL` + `/api`), et rien d'autre. Aucune
+redirection n'est suivie : une réponse 3xx est une erreur, et la clé ne part jamais vers une autre
+adresse. L'adresse enregistrée en base pour l'application, et toute clé du coffre posée sur sa ligne,
+sont ignorées. Avant toute lecture ou écriture d'un document, Escouade demande à Grist l'organisation
+du document et refuse s'il n'est pas dans l'organisation réservée : Grist ouvre aussi au compte les
+documents publics de toute organisation, et ceux qui lui sont partagés directement. Ce qui part :
+les identifiants de documents, de tables et de colonnes, les filtres, et les valeurs écrites.
+
+Le réseau, quand Escouade et Grist tournent sur la même machine : le serveur d'Escouade rejoint le
+réseau Docker de Grist (`grist_grist`), où il n'y a que Grist. Voir le
+[guide de l'administrateur](guide/administrateurs.md#brancher-grist).
+
 ## Export du registre vers un SIEM
 
 Chaque ligne du registre d'audit est aussi émise en enregistrement OTLP sur HTTP, pour un SIEM ou un

@@ -31,6 +31,7 @@ import {
   catalogueEntry,
   classifyTool,
   closedEntryRefusal,
+  configurationRefusal,
   customUrlRefusal,
   labelledRead,
   resolveServerUrl,
@@ -120,7 +121,12 @@ export function serverMethods(context: StoreContext) {
       by: string;
     }): Promise<ServerRecord> {
       const resolved = resolveServerUrl(input.key, input.instanceHost);
-      if (!resolved) throw new CatalogueEntryUnknownError(input.key);
+      // Escouade : Grist fermé dit à l'administrateur les variables à poser.
+      if (!resolved)
+        throw new CatalogueEntryUnknownError(
+          input.key,
+          configurationRefusal(catalogueEntry(input.key)),
+        );
 
       /*
        * The pointer is checked here for the same reason it is on the path below: the refresh that
@@ -1570,7 +1576,7 @@ export function serverMethods(context: StoreContext) {
       try {
         // Escouade : la relecture d'un connecteur fermé ne part pas non plus chez son fournisseur.
         // Refusée ici, elle est notée dans `lastError`, que la page des connecteurs affiche.
-        const closed = closedEntryRefusal(entry);
+        const closed = closedEntryRefusal(entry, process.env, "admin");
         if (closed) throw new PluginRefusedError(closed, null);
 
         /*

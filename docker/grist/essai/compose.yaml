@@ -3,7 +3,9 @@
 #
 # Essai de la composition Grist : ajouté à ../compose.yaml par ../essai.sh, jamais en service.
 #
-# - Réseau interne, sans sortie vers l'extérieur : Grist démarre et sert sans rien télécharger.
+# - Réseaux internes, sans sortie vers l'extérieur : Grist démarre et sert sans rien télécharger.
+#   Grist rejoint ici le réseau par défaut, où sont Keycloak et le client d'essai ; son réseau
+#   `grist` est interne lui aussi.
 # - Aucun port publié. Le client d'essai (service `essai`) parle à Grist et à Keycloak sur ce réseau.
 # - Keycloak tient lieu de fournisseur d'identité, un S3 local (Silo) de destination des
 #   sauvegardes.
@@ -14,6 +16,8 @@
 services:
   grist:
     ports: !reset []
+    # Ajouté au réseau `grist` de ../compose.yaml : Keycloak est sur celui-ci.
+    networks: [default]
     depends_on:
       keycloak:
         condition: service_healthy
@@ -92,6 +96,8 @@ services:
 
 networks:
   default:
+    internal: true
+  grist:
     internal: true
 
 volumes:

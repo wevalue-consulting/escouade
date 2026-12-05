@@ -12,11 +12,14 @@ import {
  * La règle par défaut des actions qui partent chez d'autres dès qu'elles existent : elles sont
  * soumises à la personne à chaque fois.
  *
- * Aujourd'hui deux : créer un événement Microsoft 365 (`microsoft-365/create_event`), parce
- * qu'Outlook envoie l'invitation aux invités au moment même où l'événement est créé ; et créer un
+ * Aujourd'hui quatre : créer un événement Microsoft 365 (`microsoft-365/create_event`), parce
+ * qu'Outlook envoie l'invitation aux invités au moment même où l'événement est créé ; créer un
  * document Docs (`lasuite-docs/create_document`), écrit à son nom et visible tout de suite de ceux
- * qui ont accès au document parent. La liste vit dans l'entrée du catalogue (`alwaysAsk`), relue à
- * chaque décision, avec la phrase de la carte quand ce n'est pas une invitation (`alwaysAskReasons`).
+ * qui ont accès au document parent ; ajouter ou mettre à jour des enregistrements Grist
+ * (`grist/add_records`, `grist/update_records`), aussitôt visibles de tous ceux qui ont accès au
+ * document, et soumis même Vigilance renforcée désactivée (spec 05). La liste vit dans l'entrée du
+ * catalogue (`alwaysAsk`), relue à chaque décision, avec la phrase de la carte quand ce n'est pas une
+ * invitation (`alwaysAskReasons`).
  *
  * Ce que la règle garantit, et que ses tests et ses mutants vérifient :
  * - elle demande, avec ou sans invités, quel que soit l'effet déclaré de l'outil ;

@@ -196,8 +196,9 @@ const MAX_DOCS_ERROR_CHARS = 20_000;
 /**
  * Le JSON d'une réponse, lu par morceaux. Au-delà de `max` caractères, la lecture s'arrête et le
  * reste n'est pas téléchargé. Décodé comme `response.json()` le décode : UTF-8, sans marque d'ordre.
+ * Grist le lit de même (`grist.ts`).
  */
-async function jsonWithin(
+export async function jsonWithin(
   response: Response,
   max: number,
 ): Promise<{ ok: true; value: unknown } | { ok: false; tooLong: boolean }> {

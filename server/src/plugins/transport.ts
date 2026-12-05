@@ -2,6 +2,7 @@ import * as arcade from "./arcade";
 import * as builtinRoutines from "./builtin-routines";
 import * as composio from "./composio";
 import * as driveRest from "./google-drive-rest";
+import * as grist from "./grist";
 import * as laSuiteDocs from "./lasuite-docs";
 import type { ListedTool, McpCallResult } from "./mcp";
 import * as mcp from "./mcp";
@@ -133,6 +134,20 @@ export type VendorTransport = {
     toolName: string,
     args: Record<string, unknown>,
   ): Promise<McpCallResult>;
+  /**
+   * Escouade : la raison de refuser cet appel AVANT de le soumettre à la personne, ou null quand il
+   * peut l'être. Demandée par le magasin juste avant la carte de validation, après la règle et
+   * l'inspection des arguments ; absente pour un transport qui n'a rien à vérifier là.
+   *
+   * Pour ce que seul le fournisseur sait et que la personne ne doit jamais valider pour rien : Grist
+   * y refuse une écriture dans une colonne de formule, un document hors de l'espace réservé, ou plus
+   * d'enregistrements que la carte n'en montre (spec 05). Le transport le vérifie de nouveau au
+   * moment d'écrire : ce qui a changé pendant que la carte attendait est refusé là.
+   */
+  refusalBeforeApproval?(
+    toolName: string,
+    args: Record<string, unknown>,
+  ): Promise<string | null>;
 };
 
 /**
@@ -147,6 +162,8 @@ export type TransportKind =
   | "google-drive-rest"
   | "microsoft-graph"
   | "lasuite-docs"
+  // Escouade : le Grist de ce déploiement, à l'adresse de LASUITE_GRIST_URL (voir ./grist.ts).
+  | "grist"
   | "builtin-routines"
   | "composio"
   | "arcade"
@@ -180,6 +197,7 @@ const TRANSPORTS: Record<TransportKind, VendorTransport> = {
   "google-drive-rest": driveRest,
   "microsoft-graph": microsoftGraph,
   "lasuite-docs": laSuiteDocs,
+  grist,
   "builtin-routines": builtinRoutines,
   composio,
   arcade,

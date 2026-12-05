@@ -183,15 +183,15 @@ const MUTANTS: Mutant[] = [
   {
     name: "un administrateur qui laisse les envois à la personne ne l'emporte plus sur la règle",
     file: POLICY,
-    from: 'return closed?.behaviour === "hand_off" ? closed : always;',
-    to: "return always;",
+    from: 'return closed?.behaviour === "hand_off" ? closed : naming(always);',
+    to: "return naming(always);",
     suite: CONFIG_SUITE,
   },
   {
     name: "un administrateur qui fait demander les envois remplace la phrase de Docs",
     file: POLICY,
-    from: 'return closed?.behaviour === "hand_off" ? closed : always;',
-    to: "return closed ?? always;",
+    from: 'return closed?.behaviour === "hand_off" ? closed : naming(always);',
+    to: "return closed ?? naming(always);",
     suite: CONFIG_SUITE,
   },
   {

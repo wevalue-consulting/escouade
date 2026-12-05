@@ -48,6 +48,7 @@ import {
   catalogueEntry,
   catalogueOffered,
   classifyTool,
+  closedEntryRefusal,
   offeredCatalogue,
 } from "../catalogue";
 import type { StoreContext } from "./context";
@@ -263,7 +264,12 @@ export function appAccessMethods(context: StoreContext) {
           authScheme: toolkit ? (head?.authScheme ?? null) : source.authScheme,
           listedConnect: null,
           accountMode: toolkit ? (head?.accountMode ?? null) : null,
-          hasCredential: source.credentialId !== null,
+          // Escouade : la clé d'une entrée `deployment-config` est dans la configuration du serveur,
+          // jamais en base : c'est là qu'on regarde si elle manque.
+          hasCredential:
+            entry?.auth.kind === "deployment-config"
+              ? closedEntryRefusal(entry) === null
+              : source.credentialId !== null,
           ownerGrants: source.ownerGrants,
           vouched: true,
         };

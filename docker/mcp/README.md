@@ -5,9 +5,10 @@
 
 > **Pile d'essai locale, à ne jamais déployer.** Grist s'installe avec
 > [`docker/grist/`](../grist/compose.yaml) : images figées, connexion des personnes, sauvegarde,
-> gVisor ([`docs/grist.md`](../../docs/grist.md)). Cette pile reste le temps qu'Escouade appelle Grist
-> par son application, sans serveur MCP ([#88](https://github.com/wevalue-consulting/escouade/issues/88)),
-> qui la retire.
+> gVisor ([`docs/grist.md`](../../docs/grist.md)). Escouade appelle Grist par son application, sans
+> serveur MCP ([#88](https://github.com/wevalue-consulting/escouade/issues/88), voir
+> [Brancher Grist](../../docs/guide/administrateurs.md#brancher-grist)). Cette pile ne sert plus qu'à
+> essayer un serveur MCP interne ajouté par adresse ; elle sera retirée.
 
 Pile de test pour brancher Grist sur Escouade, sans rien d'extérieur une fois les images
 téléchargées.
@@ -44,8 +45,9 @@ docker compose up -d grist-mcp
 
 1. Dans le `.env` d'Escouade : `MCP_ALLOWED_HOSTS=localhost:8101`. Sans cette ligne, Escouade
    refuse un serveur MCP en http ou sur un nom interne. Redémarrer le serveur.
-2. **Administration > Applications > Ajouter par adresse** : nom `grist`, titre `Grist`, adresse
-   `http://localhost:8101/mcp`. Les 11 outils apparaissent.
+2. **Administration > Applications > Ajouter par adresse** : nom `grist-mcp`, titre `Grist (MCP)`,
+   adresse `http://localhost:8101/mcp`. Les 11 outils apparaissent. Le nom `grist` est celui de
+   l'application Grist d'Escouade : un ajout par adresse sous ce nom est refusé.
 3. Sur la page du collègue IA (par exemple **Subventions**), accorder les outils Grist voulus.
 
 Les lectures se font sans validation. Une écriture (`grist_manage_records`) s'arrête sur une

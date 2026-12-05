@@ -105,6 +105,16 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   n'existe pas dans l'édition personnelle. Ces analyses ne comptent pas dans le budget de jetons par
   personne. L'interrupteur de la personne coupe tout, compétences apprises comprises ;
   `APPRENTISSAGE=coupe` fait de même pour toute l'instance.
+- **Grist servi par Escouade** (#88) : un collègue IA lit, ajoute et met à jour des enregistrements
+  dans les documents de l'organisation Grist réservée à Escouade, avec la clé d'un compte de
+  service, sans serveur MCP. Fermé tant que `LASUITE_GRIST_URL`, `LASUITE_GRIST_API_KEY` et
+  `LASUITE_GRIST_ORG` ne sont pas posées. Chaque écriture est soumise à la personne, même Vigilance
+  renforcée désactivée ; aucune suppression, aucun changement de schéma ni de formule. Chaque
+  document est vérifié auprès de Grist : un document hors de l'organisation réservée n'est ni lu ni
+  écrit. **Exploitants** : Grist passe sur son propre réseau Docker (`grist_grist`), que le serveur
+  d'Escouade rejoint ([Brancher Grist](docs/guide/administrateurs.md#brancher-grist)). Retirer
+  avant la mise à jour une application ajoutée par adresse sous le nom `grist` (pile d'essai
+  `docker/mcp/`) : ce nom est désormais celui de l'application Grist d'Escouade.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

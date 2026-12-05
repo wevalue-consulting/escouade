@@ -1,0 +1,1049 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
+import { gristFor } from "./catalogue";
+import { inspectToolArguments } from "./content-governance";
+import { asResult } from "./google-drive-rest";
+import { type GristConfiguration, ofProduct } from "./grist-config";
+import { jsonWithin } from "./lasuite-docs";
+import type { McpCallResult, McpTool } from "./mcp";
+import { PluginRefusedError } from "./plugin-store/model";
+
+/**
+ * Grist (La Suite numérique) par son API REST : le serveur d'outils de l'application, dans le
+ * processus (spec 05, « Ce qu'on ajoute », 1).
+ *
+ * Même contrat que `lasuite-docs.ts` (`listTools`, `callTool`), choisi par l'entrée `grist` du
+ * catalogue. Chaque appel part avec la clé du compte de service, lue dans la configuration
+ * (`grist-config.ts`) à chaque appel : jamais celle d'une connexion, d'une ligne de la base ou du
+ * coffre. Le compte n'est membre que de l'organisation réservée à ce déploiement ; ce module vérifie
+ * en plus, auprès de Grist et avant toute lecture ou écriture d'un document, que le document en est.
+ *
+ * CE QUE CE MODULE NE FAIT PAS, ET C'EST VOULU :
+ * - aucune suppression, aucun changement de schéma (tables, colonnes, types), aucune formule ;
+ * - aucune écriture dans une colonne de formule, ni dans une colonne vide (y écrire en changerait
+ *   le type) ou inconnue : refusée avant la carte de validation, et de nouveau au moment d'écrire ;
+ * - aucune requête libre : les chemins sont écrits ici, et les identifiants venus du modèle sont
+ *   vérifiés avant tout appel ; aucun ne change de segment dans l'adresse ;
+ * - aucune autre adresse que l'API de la configuration, et aucune redirection suivie : la clé ne
+ *   part jamais ailleurs que chez Grist. Elle n'est écrite dans aucun résultat ni aucun refus.
+ *
+ * LES ÉCRITURES ONT UNE FORME DE TABLEAU : `columns` (les identifiants de colonnes) et `rows` (les
+ * valeurs, dans le même ordre), plutôt que l'objet `fields` de l'API de Grist. Un nom de colonne
+ * n'est ainsi jamais une clé d'objet : l'aperçu de la carte masque toute clé qui contient « pass »,
+ * « secret » ou « token » (`approvalPreview`), si bien qu'une colonne « Passation » aurait fait
+ * refuser l'écriture avant la carte. Un nom de colonne est une valeur, jugée comme les autres
+ * valeurs. Les deux écritures sont soumises à la personne à chaque fois (`alwaysAsk` de l'entrée).
+ * La forme en tableau sort aussi les noms de colonnes de la vue de l'inspection du magasin
+ * (`inspectToolArguments`, qui refuse un champ `password`, `token` ou `api_key` qui porte une
+ * valeur) : `writePlan` lui soumet donc ce qui part chez Grist, `{ records: [{ fields }] }`, avant
+ * la carte et avant tout appel.
+ *
+ * Les descriptions et les résultats sont écrits pour le modèle, en anglais comme ceux des autres
+ * connecteurs ; les refus, en français, sont ceux de la spec 05, après le marqueur `Refused.` que
+ * pose le magasin. Chaque résultat porte les identifiants touchés (`identifiers`), que le registre
+ * d'audit garde à la place du contenu.
+ *
+ * Vérifié contre la source de Grist 1.7.23 (l'image figée de `docker/grist/compose.yaml`) :
+ * - `GET /api/docs/{docId}` rend le document avec `workspace.org` (`app/gen-server/ApiServer.ts:402`,
+ *   `getDocImpl`, `app/gen-server/lib/homedb/HomeDBManager.ts:1090`). Le nom (`domain`) de
+ *   l'organisation y est remplacé par `o-<id>` quand son offre n'a pas de nom propre
+ *   (`normalizeOrgDomain`, HomeDBManager.ts:3078-3081), ce qui est le cas d'une organisation créée
+ *   sur une installation sans facturation (offre `stub`, `app/gen-server/entity/Product.ts`) : on
+ *   compare donc les identifiants, celui de l'organisation réservée étant lu par
+ *   `GET /api/orgs/{nom}` (`getOrgKey`, ApiServer.ts:95-104) ;
+ * - `GET /api/orgs/{nom}/workspaces` ajoute le dossier d'exemples de l'organisation de support
+ *   (HomeDBManager.ts:870-874) : il est écarté (`isSupportWorkspace`) ;
+ * - `GET /api/docs/{docId}/tables?expand=column` rend les tables et leurs colonnes en une requête
+ *   (`app/server/lib/DocApi.ts:333-343`, `ActiveDoc.ts:1637-1676`), avec `isFormula` pour chacune
+ *   (`_colMetadataRecords`, `ActiveDoc.ts:4019`). Une colonne de formule est `isFormula` avec une
+ *   formule ; `isFormula` sans formule est une colonne vide, et une formule sans `isFormula` une
+ *   formule de déclenchement, colonne de données (comme les compte `ActiveDoc.ts:3579-3580`) ;
+ * - `GET .../records` lit `filter`, `sort` et `limit` (`DocApi.ts:242-249`,
+ *   `app/server/lib/DocApiUtils.ts:150-184`), `POST .../records` rend les identifiants créés
+ *   (`DocApi.ts:594-626`), `PATCH .../records` rend `null` (`DocApi.ts:759-767`).
+ */
+
+/** Le délai d'une requête à Grist (spec 05), comme Docs. */
+export const GRIST_TIMEOUT_MS = 30_000;
+
+/** Combien de documents, de tables et d'enregistrements une lecture rend au plus (spec 05). */
+export const MAX_DOCUMENTS = 100;
+export const MAX_TABLES = 100;
+export const MAX_RECORDS_READ = 100;
+
+/**
+ * Combien d'enregistrements une écriture porte au plus, et de champs chacun (spec 05) : ce que la
+ * carte de validation montre en entier (`approvalPreview`, `approvals/types.ts`).
+ */
+export const MAX_RECORDS_WRITTEN = 20;
+export const MAX_FIELDS = 20;
+
+/** Le plus long texte qu'une écriture porte : celui que la carte montre en entier. */
+export const MAX_TEXT_CHARS = APPROVAL_PREVIEW_CHARS;
+
+/**
+ * Le plus long corps de réponse lu de Grist, en caractères, comme `MAX_DOCS_RESPONSE_CHARS` pour
+ * Docs : la lecture s'arrête au-delà, et le reste n'est pas téléchargé.
+ */
+export const MAX_GRIST_RESPONSE_CHARS = 2_000_000;
+/** Le plus long corps d'une réponse d'erreur lu : son détail est coupé à 300 caractères. */
+const MAX_GRIST_ERROR_CHARS = 20_000;
+
+const DOC_ID = /^[A-Za-z0-9]{1,100}$/;
+const TABLE_ID = /^[A-Za-z][A-Za-z0-9_]{0,99}$/;
+const COLUMN_ID = /^[A-Za-z][A-Za-z0-9_]{0,99}$/;
+
+const VALUES_HELP =
+  "Each value is text (at most 2,000 characters), a number, true, false or null; write a list or a date as text, as a person would type it in Grist.";
+
+const TOOLS: readonly McpTool[] = Object.freeze([
+  {
+    name: "list_documents",
+    description:
+      "List the Grist documents of the space reserved for this deployment, with their folder and the docId the other tools take. Reads only.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "list_tables",
+    description:
+      "List the tables of one Grist document and their columns: for each column its id, label, type, and whether it is computed by a formula (never written). Reads only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        docId: {
+          type: "string",
+          description: "The document's docId, from list_documents.",
+        },
+      },
+      required: ["docId"],
+    },
+  },
+  {
+    name: "read_records",
+    description: `Read the records of one table: at most ${MAX_RECORDS_READ} per call, optionally filtered on exact values and sorted. Says when there are more. Reads only.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        docId: {
+          type: "string",
+          description: "The document's docId, from list_documents.",
+        },
+        tableId: {
+          type: "string",
+          description: "The table's id, from list_tables.",
+        },
+        filter: {
+          type: "object",
+          description:
+            'Exact values to keep, by column id: {"Status": ["Open", "Late"]} keeps the records whose Status is Open or Late.',
+        },
+        sort: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            'Column ids to sort on, in order; a leading "-" sorts that column in descending order.',
+        },
+      },
+      required: ["docId", "tableId"],
+    },
+  },
+  {
+    name: "add_records",
+    description: `Add records to one table of a Grist document, at most ${MAX_RECORDS_WRITTEN} per call and ${MAX_FIELDS} columns each. The person is always asked to approve this first, and reads every value on the approval card; once added, the records are visible at once to everybody who can open the document. Columns computed by a formula, and empty columns with no type yet, cannot be written. ${VALUES_HELP} It cannot delete anything or change tables, columns or formulas.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        docId: {
+          type: "string",
+          description: "The document's docId, from list_documents.",
+        },
+        tableId: {
+          type: "string",
+          description: "The table's id, from list_tables.",
+        },
+        columns: {
+          type: "array",
+          items: { type: "string" },
+          description: "The ids of the columns written, from list_tables.",
+        },
+        rows: {
+          type: "array",
+          items: { type: "array" },
+          description:
+            "One list of values per record to add, in the order of columns.",
+        },
+      },
+      required: ["docId", "tableId", "columns", "rows"],
+    },
+  },
+  {
+    name: "update_records",
+    description: `Change values in existing records of one table of a Grist document, designated by their record id, at most ${MAX_RECORDS_WRITTEN} records per call and ${MAX_FIELDS} columns each. The person is always asked to approve this first, and reads every value on the approval card; once changed, the values are visible at once to everybody who can open the document. Columns computed by a formula, and empty columns with no type yet, cannot be written. ${VALUES_HELP} It cannot delete anything or change tables, columns or formulas.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        docId: {
+          type: "string",
+          description: "The document's docId, from list_documents.",
+        },
+        tableId: {
+          type: "string",
+          description: "The table's id, from list_tables.",
+        },
+        columns: {
+          type: "array",
+          items: { type: "string" },
+          description: "The ids of the columns changed, from list_tables.",
+        },
+        updates: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: {
+                type: "integer",
+                description: "The record's id, from read_records.",
+              },
+              values: {
+                type: "array",
+                description: "Its new values, in the order of columns.",
+              },
+            },
+            required: ["id", "values"],
+          },
+          description: "One entry per record to change.",
+        },
+      },
+      required: ["docId", "tableId", "columns", "updates"],
+    },
+  },
+]);
+
+type Connection = { url: string; token?: string };
+type Environment = Record<string, string | undefined>;
+type Cell = string | number | boolean | null;
+
+/** La liste est ce fichier : nul besoin d'une clé pour la connaître. */
+export const listNeedsCredential = false;
+
+/** Ce fichier est la liste : chaque démarrage remet la copie enregistrée à jour. */
+export const listIsThisCode = true;
+
+export async function listTools(_connection: Connection): Promise<McpTool[]> {
+  return TOOLS.map((tool) => ({ ...tool }));
+}
+
+/**
+ * Un arrêt de l'appel. `refusal` : ce déploiement refuse (le magasin met `Refused.` devant, et la
+ * carte n'est jamais montrée pour lui) ; sinon, Grist a échoué, et le modèle le lit comme une erreur
+ * de l'application.
+ */
+class Stop extends Error {
+  constructor(
+    message: string,
+    readonly refusal: boolean,
+  ) {
+    super(message);
+    this.name = "GristStop";
+  }
+}
+
+const refuse = (message: string): never => {
+  throw new Stop(message, true);
+};
+const fail = (message: string): never => {
+  throw new Stop(message, false);
+};
+
+/** Les textes de refus de la spec 05, à la lettre. */
+export const GRIST_REFUSALS = {
+  outsideSpace: () =>
+    `Ce document n'est pas dans l'espace Grist ${ofProduct()}. Rien n'a été lu ni écrit. N'utilise que les documents que donne list_documents.`,
+  formulaColumn: (column: string) =>
+    `La colonne ${column} est calculée par une formule : un collègue IA n'y écrit pas. Rien n'a été écrit.`,
+  tooManyRecords: () =>
+    `Au plus ${MAX_RECORDS_WRITTEN} enregistrements par écriture, pour que la personne les lise tous sur la carte. Rien n'a été écrit. Découpe l'écriture.`,
+  timeoutDuringWrite: () =>
+    "Grist n'a pas répondu en 30 secondes. Rien ne dit que l'écriture a eu lieu : relis les enregistrements avant de réessayer.",
+} as const;
+
+/** Pas d'appel du tout : la configuration manque, ou la connexion nomme une autre adresse. */
+function configurationFor(
+  connection: Connection | null,
+  environment: Environment,
+): GristConfiguration {
+  const configuration = gristFor(environment);
+  if (!configuration) {
+    return refuse(
+      "Grist n'est pas configuré sur ce déploiement. Rien n'a été envoyé à Grist.",
+    );
+  }
+  if (
+    connection !== null &&
+    connection.url.replace(/\/+$/, "") !== configuration.apiUrl
+  ) {
+    return refuse(
+      "Cette connexion ne mène pas au Grist de ce déploiement. Rien n'a été envoyé à Grist.",
+    );
+  }
+  return configuration;
+}
+
+type Call = {
+  configuration: GristConfiguration;
+  timeoutMs: number;
+  /** Ce qui n'a pas eu lieu si Grist ne répond pas : « Rien n'a été lu. », « Rien n'a été écrit. » */
+  nothing: string;
+};
+
+/** Le détail d'une réponse d'erreur de Grist (`{"error": "..."}`), court. */
+async function errorDetail(response: Response): Promise<string> {
+  const read = await jsonWithin(response, MAX_GRIST_ERROR_CHARS);
+  const body = read.ok ? read.value : null;
+  if (body === null || typeof body !== "object") return "";
+  const said = (body as { error?: unknown }).error;
+  return typeof said === "string" ? said.slice(0, 300) : "";
+}
+
+/**
+ * Une requête à l'API de Grist, avec la clé du compte de service, sur un chemin écrit ici.
+ *
+ * L'adresse est celle de la configuration, jamais une autre ; une redirection n'est pas suivie, et
+ * une réponse 3xx est une erreur : la clé ne part jamais ailleurs que chez Grist. Le corps est lu par
+ * morceaux, arrêté au-delà de {@link MAX_GRIST_RESPONSE_CHARS}.
+ *
+ * `write` : la requête qui écrit. Si Grist ne répond pas à celle-là, rien ne dit que l'écriture n'a
+ * pas eu lieu, et le refus le dit (spec 05).
+ */
+async function grist(
+  call: Call,
+  method: "GET" | "POST" | "PATCH",
+  path: string,
+  options: {
+    query?: Record<string, string>;
+    body?: object;
+    write?: boolean;
+  } = {},
+): Promise<{ status: number; body: unknown }> {
+  const url = new URL(`${call.configuration.apiUrl}${path}`);
+  for (const [key, value] of Object.entries(options.query ?? {})) {
+    url.searchParams.set(key, value);
+  }
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${call.configuration.apiKey}`,
+    accept: "application/json",
+  };
+  if (options.body !== undefined) headers["content-type"] = "application/json";
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method,
+      headers,
+      ...(options.body !== undefined
+        ? { body: JSON.stringify(options.body) }
+        : {}),
+      redirect: "manual",
+      signal: AbortSignal.timeout(call.timeoutMs),
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === "TimeoutError") {
+      return refuse(
+        options.write
+          ? GRIST_REFUSALS.timeoutDuringWrite()
+          : `Grist n'a pas répondu en 30 secondes. ${call.nothing}`,
+      );
+    }
+    // Pendant une écriture, `call.nothing` dit de relire les enregistrements (`writeRecords`).
+    return fail(`Grist n'a pas pu être joint. ${call.nothing}`);
+  }
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel().catch(() => {});
+    return fail(
+      `Grist a répondu par une redirection (${response.status}), qui n'a pas été suivie. ${call.nothing}`,
+    );
+  }
+  if (!response.ok) {
+    return { status: response.status, body: await errorDetail(response) };
+  }
+  const parsed = await jsonWithin(response, MAX_GRIST_RESPONSE_CHARS);
+  if (!parsed.ok) {
+    return fail(
+      parsed.tooLong
+        ? `Grist a répondu par plus de ${MAX_GRIST_RESPONSE_CHARS} caractères, que ce déploiement ne lit pas. ${call.nothing}`
+        : `Grist a répondu par autre chose que du JSON. ${call.nothing}`,
+    );
+  }
+  return { status: response.status, body: parsed.value };
+}
+
+/** Ce que Grist a refusé, dit au modèle : la clé, l'organisation, ou la requête elle-même. */
+function vendorRefusal(status: number, detail: string, nothing: string): never {
+  if (status === 401) {
+    return fail(
+      `Grist n'a pas accepté la clé du compte de service (401) : elle a peut-être expiré ou été changée. ${nothing} Un administrateur doit vérifier LASUITE_GRIST_API_KEY.`,
+    );
+  }
+  if (status === 429) {
+    return fail(
+      `Grist limite les requêtes en ce moment (429). ${nothing} Réessaie dans un moment.`,
+    );
+  }
+  return fail(
+    `Grist a refusé la requête (${status})${detail ? ` : ${detail}` : ""}. ${nothing}`,
+  );
+}
+
+/** Un identifiant de document venu du modèle : lettres et chiffres seulement (spec 05). */
+export function docIdOf(value: unknown): string | null {
+  return typeof value === "string" && DOC_ID.test(value) ? value : null;
+}
+
+/**
+ * Un identifiant de table venu du modèle : lettres, chiffres et `_`, commençant par une lettre (les
+ * tables de métadonnées de Grist, `_grist_*`, ne le sont donc jamais), et pas une table cachée
+ * d'import (`GristHidden_*`).
+ */
+export function tableIdOf(value: unknown): string | null {
+  return typeof value === "string" &&
+    TABLE_ID.test(value) &&
+    !value.startsWith("GristHidden_")
+    ? value
+    : null;
+}
+
+function columnIdOf(value: unknown): string | null {
+  return typeof value === "string" && COLUMN_ID.test(value) ? value : null;
+}
+
+function docIdOrRefuse(args: Record<string, unknown>, nothing: string): string {
+  const docId = docIdOf(args.docId);
+  if (!docId) {
+    return refuse(
+      `docId doit être l'identifiant d'un document que donne list_documents : des lettres et des chiffres seulement. ${nothing}`,
+    );
+  }
+  return docId;
+}
+
+function tableIdOrRefuse(
+  args: Record<string, unknown>,
+  nothing: string,
+): string {
+  const tableId = tableIdOf(args.tableId);
+  if (!tableId) {
+    return refuse(
+      `tableId doit être l'identifiant d'une table que donne list_tables : une lettre, puis des lettres, des chiffres ou _. ${nothing}`,
+    );
+  }
+  return tableId;
+}
+
+/**
+ * L'identifiant de l'organisation réservée, demandé à Grist par son nom. Le nom n'est pas comparé :
+ * Grist peut le rendre sous la forme `o-<id>` (voir l'en-tête).
+ */
+async function reservedOrgId(call: Call): Promise<number> {
+  const answer = await grist(
+    call,
+    "GET",
+    `/orgs/${encodeURIComponent(call.configuration.org)}`,
+  );
+  if (answer.status === 403 || answer.status === 404) {
+    return fail(
+      `Grist ne montre pas l'organisation ${call.configuration.org} au compte de service. ${call.nothing} Un administrateur doit vérifier LASUITE_GRIST_ORG et que le compte en est membre.`,
+    );
+  }
+  if (answer.status >= 400) {
+    return vendorRefusal(answer.status, String(answer.body), call.nothing);
+  }
+  const id = (answer.body as { id?: unknown } | null)?.id;
+  if (typeof id !== "number" || !Number.isInteger(id) || id <= 0) {
+    return fail(
+      `Grist a répondu sans l'identifiant de l'organisation. ${call.nothing}`,
+    );
+  }
+  return id;
+}
+
+/**
+ * Le document, s'il est dans l'organisation réservée ; un refus sinon (spec 05). Rend l'identifiant
+ * que Grist donne au document, qui sert ensuite : le document vérifié est le document appelé.
+ *
+ * Demandé à chaque appel : Grist ouvre aussi au compte de service les documents publics de toute
+ * organisation, et ceux partagés directement avec lui (#117). Un document que Grist ne montre pas
+ * (403, 404) n'est pas dans l'espace non plus.
+ */
+async function documentInSpace(call: Call, docId: string): Promise<string> {
+  const orgId = await reservedOrgId(call);
+  const answer = await grist(call, "GET", `/docs/${encodeURIComponent(docId)}`);
+  if (answer.status === 403 || answer.status === 404) {
+    return refuse(GRIST_REFUSALS.outsideSpace());
+  }
+  if (answer.status >= 400) {
+    return vendorRefusal(answer.status, String(answer.body), call.nothing);
+  }
+  const document = answer.body as {
+    id?: unknown;
+    workspace?: { org?: { id?: unknown } };
+  } | null;
+  if (document?.workspace?.org?.id !== orgId) {
+    return refuse(GRIST_REFUSALS.outsideSpace());
+  }
+  const canonical = docIdOf(document.id);
+  if (!canonical) return refuse(GRIST_REFUSALS.outsideSpace());
+  return canonical;
+}
+
+type ListedColumn = {
+  id?: unknown;
+  fields?: {
+    label?: unknown;
+    type?: unknown;
+    isFormula?: unknown;
+    formula?: unknown;
+  };
+};
+type ListedTable = { id?: unknown; columns?: unknown };
+
+/** Les tables d'un document et leurs colonnes, en une requête (`expand=column`). */
+async function tablesOf(call: Call, docId: string): Promise<ListedTable[]> {
+  const answer = await grist(
+    call,
+    "GET",
+    `/docs/${encodeURIComponent(docId)}/tables`,
+    { query: { expand: "column" } },
+  );
+  if (answer.status >= 400) {
+    return vendorRefusal(answer.status, String(answer.body), call.nothing);
+  }
+  const tables = (answer.body as { tables?: unknown } | null)?.tables;
+  if (!Array.isArray(tables)) {
+    return fail(`Grist a répondu sans la liste des tables. ${call.nothing}`);
+  }
+  return (tables as ListedTable[]).filter(
+    (table) => tableIdOf(table.id) !== null,
+  );
+}
+
+/**
+ * Ce qu'est une colonne pour une écriture : une formule (calculée), vide (`isFormula` sans formule :
+ * y écrire en ferait une colonne de données, d'un type que Grist devinerait), ou des données. Une
+ * réponse qui ne dit pas `isFormula: false` n'est jamais prise pour des données.
+ */
+function columnKind(column: ListedColumn): "formula" | "empty" | "data" {
+  const fields = column.fields ?? {};
+  if (fields.isFormula === false) return "data";
+  return fields.formula === "" ? "empty" : "formula";
+}
+
+type WritePlan = {
+  docId: string;
+  tableId: string;
+  columns: string[];
+  rows: Cell[][];
+  /** Les identifiants des enregistrements à mettre à jour, dans l'ordre de `rows`. */
+  ids: number[] | null;
+};
+
+/** Une valeur de cellule admise, ou le refus qui dit pourquoi. */
+function cellOf(value: unknown, column: string): Cell {
+  if (value === null || typeof value === "boolean") return value;
+  if (typeof value === "number") {
+    if (Number.isFinite(value)) return value;
+    return refuse(
+      `La valeur de ${column} n'est pas un nombre fini. Rien n'a été écrit.`,
+    );
+  }
+  if (typeof value === "string") {
+    if (value.length > MAX_TEXT_CHARS) {
+      return refuse(
+        `Un texte de plus de 2 000 caractères (colonne ${column}) ne tiendrait pas en entier sur la carte. Rien n'a été écrit. Raccourcis-le.`,
+      );
+    }
+    return value;
+  }
+  return refuse(
+    `La valeur de ${column} doit être un texte, un nombre, true, false ou null ; une liste ou une date s'écrit en texte. Rien n'a été écrit.`,
+  );
+}
+
+/**
+ * L'écriture demandée, vérifiée avant tout appel : identifiants, nombre d'enregistrements et de
+ * colonnes, longueur des textes. Les mêmes règles que la carte, pour qu'elle montre tout.
+ */
+export function writePlan(
+  toolName: "add_records" | "update_records",
+  args: Record<string, unknown>,
+): WritePlan {
+  const nothing = "Rien n'a été écrit.";
+  const docId = docIdOrRefuse(args, nothing);
+  const tableId = tableIdOrRefuse(args, nothing);
+
+  if (!Array.isArray(args.columns) || args.columns.length === 0) {
+    return refuse(
+      `columns doit nommer au moins une colonne, par son identifiant que donne list_tables. ${nothing}`,
+    );
+  }
+  if (args.columns.length > MAX_FIELDS) {
+    return refuse(
+      `Au plus ${MAX_FIELDS} colonnes par écriture, pour que la personne les lise toutes sur la carte. ${nothing} Découpe l'écriture.`,
+    );
+  }
+  const columns: string[] = [];
+  for (const raw of args.columns) {
+    const column = columnIdOf(raw);
+    if (!column) {
+      return refuse(
+        `columns ne doit contenir que des identifiants de colonnes que donne list_tables. ${nothing}`,
+      );
+    }
+    if (columns.includes(column)) {
+      return refuse(`La colonne ${column} est nommée deux fois. ${nothing}`);
+    }
+    columns.push(column);
+  }
+
+  const entries = toolName === "add_records" ? args.rows : args.updates;
+  const name = toolName === "add_records" ? "rows" : "updates";
+  if (!Array.isArray(entries) || entries.length === 0) {
+    return refuse(`${name} doit porter au moins un enregistrement. ${nothing}`);
+  }
+  if (entries.length > MAX_RECORDS_WRITTEN) {
+    return refuse(GRIST_REFUSALS.tooManyRecords());
+  }
+
+  const rows: Cell[][] = [];
+  const ids: number[] = [];
+  for (const entry of entries) {
+    let values: unknown = entry;
+    if (toolName === "update_records") {
+      const update = entry as { id?: unknown; values?: unknown } | null;
+      const id = update?.id;
+      if (typeof id !== "number" || !Number.isInteger(id) || id <= 0) {
+        return refuse(
+          `Chaque mise à jour porte l'identifiant (id) d'un enregistrement que donne read_records. ${nothing}`,
+        );
+      }
+      if (ids.includes(id)) {
+        return refuse(`L'enregistrement ${id} est nommé deux fois. ${nothing}`);
+      }
+      ids.push(id);
+      values = update?.values;
+    }
+    if (!Array.isArray(values) || values.length !== columns.length) {
+      return refuse(
+        `Chaque enregistrement porte une valeur par colonne de columns, dans le même ordre. ${nothing}`,
+      );
+    }
+    rows.push(values.map((value, index) => cellOf(value, columns[index])));
+  }
+  const plan: WritePlan = {
+    docId,
+    tableId,
+    columns,
+    rows,
+    ids: toolName === "update_records" ? ids : null,
+  };
+  // Ce qui partirait chez Grist, jugé comme le magasin juge les arguments d'un outil : une colonne
+  // qui porte le nom d'un mot de passe ou d'une clé est refusée ici, comme le serait ce champ dans
+  // l'objet `fields` de Grist. « Passation » ou « Tokens_emis » ne sont pas de ces noms.
+  if (!inspectToolArguments({ records: recordsOf(plan) }).safe) {
+    return refuse(GRIST_SECRET_REFUSAL);
+  }
+  return plan;
+}
+
+/** Le refus d'une écriture qui porterait un mot de passe ou une clé. */
+export const GRIST_SECRET_REFUSAL =
+  "Cette écriture porterait un mot de passe ou une clé : une colonne en porte le nom (password, token, api_key…), ou une valeur en a la forme. Rien n'a été écrit. Une telle donnée n'a pas sa place dans l'espace Grist.";
+
+/** Les enregistrements tels qu'ils partent chez Grist : `{ fields }`, avec `id` pour une mise à jour. */
+function recordsOf(plan: WritePlan) {
+  const fieldsOf = (row: Cell[]) =>
+    Object.fromEntries(
+      plan.columns.map((column, index) => [column, row[index]]),
+    );
+  return plan.ids === null
+    ? plan.rows.map((row) => ({ fields: fieldsOf(row) }))
+    : plan.rows.map((row, index) => ({
+        id: plan.ids?.[index],
+        fields: fieldsOf(row),
+      }));
+}
+
+/**
+ * Tout ce qu'une écriture doit passer avant d'être soumise à la personne, puis de nouveau au moment
+ * d'écrire : la forme ({@link writePlan}), le document dans l'espace, la table, et des colonnes de
+ * données seulement. Une colonne peut devenir une formule pendant que la carte attend : d'où la
+ * seconde fois. Rend l'écriture, avec l'identifiant que Grist donne au document.
+ */
+async function checkedWrite(
+  configuration: GristConfiguration,
+  toolName: "add_records" | "update_records",
+  args: Record<string, unknown>,
+  timeoutMs: number,
+): Promise<WritePlan> {
+  const plan = writePlan(toolName, args);
+  const call: Call = {
+    configuration,
+    timeoutMs,
+    nothing: "Rien n'a été écrit.",
+  };
+  const docId = await documentInSpace(call, plan.docId);
+  const table = (await tablesOf(call, docId)).find(
+    (candidate) => candidate.id === plan.tableId,
+  );
+  if (!table) {
+    return refuse(
+      `Le document n'a pas de table ${plan.tableId}. Rien n'a été écrit. Lis les tables avec list_tables.`,
+    );
+  }
+  const known = new Map(
+    (Array.isArray(table.columns) ? (table.columns as ListedColumn[]) : [])
+      .filter((column) => typeof column.id === "string")
+      .map((column) => [column.id as string, column]),
+  );
+  for (const name of plan.columns) {
+    const column = known.get(name);
+    if (!column) {
+      return refuse(
+        `La table ${plan.tableId} n'a pas de colonne ${name}. Rien n'a été écrit. Lis les colonnes avec list_tables.`,
+      );
+    }
+    const kind = columnKind(column);
+    if (kind === "formula") return refuse(GRIST_REFUSALS.formulaColumn(name));
+    if (kind === "empty") {
+      return refuse(
+        `La colonne ${name} est vide et sans type : y écrire en changerait le type, ce qui touche au schéma. Rien n'a été écrit. Demande à la personne de lui donner un type dans Grist.`,
+      );
+    }
+  }
+  return { ...plan, docId };
+}
+
+function isWrite(
+  toolName: string,
+): toolName is "add_records" | "update_records" {
+  return toolName === "add_records" || toolName === "update_records";
+}
+
+/**
+ * La raison de refuser une écriture avant de la soumettre à la personne, ou null quand elle peut lui
+ * être soumise (le magasin la demande avant la carte : `refusalBeforeApproval`, `transport.ts`).
+ *
+ * Trop d'enregistrements, une colonne de formule, un document hors de l'espace : la personne ne
+ * valide jamais ce qui serait refusé ensuite (spec 05). Les lectures ne passent pas par ici : elles
+ * n'ont pas de carte à éviter, et `callTool` vérifie leur document.
+ */
+export async function refusalBeforeApproval(
+  toolName: string,
+  args: Record<string, unknown>,
+  environment: Environment = process.env,
+  timeoutMs: number = GRIST_TIMEOUT_MS,
+): Promise<string | null> {
+  if (!isWrite(toolName)) return null;
+  try {
+    await checkedWrite(
+      configurationFor(null, environment),
+      toolName,
+      args,
+      timeoutMs,
+    );
+    return null;
+  } catch (error) {
+    if (error instanceof Stop) return error.message;
+    throw error;
+  }
+}
+
+/** Une valeur lisible dans un résultat : le JSON d'un enregistrement, sur une ligne. */
+function recordLine(record: { id?: unknown; fields?: unknown }): string {
+  return `- id ${String(record.id)}: ${JSON.stringify(record.fields ?? {})}`;
+}
+
+async function listDocuments(
+  configuration: GristConfiguration,
+  timeoutMs: number,
+): Promise<McpCallResult> {
+  const call: Call = { configuration, timeoutMs, nothing: "Rien n'a été lu." };
+  const answer = await grist(
+    call,
+    "GET",
+    `/orgs/${encodeURIComponent(configuration.org)}/workspaces`,
+  );
+  if (answer.status === 403 || answer.status === 404) {
+    return fail(
+      `Grist ne montre pas l'organisation ${configuration.org} au compte de service. Rien n'a été lu. Un administrateur doit vérifier LASUITE_GRIST_ORG et que le compte en est membre.`,
+    );
+  }
+  if (answer.status >= 400) {
+    return vendorRefusal(answer.status, String(answer.body), call.nothing);
+  }
+  if (!Array.isArray(answer.body)) {
+    return fail("Grist a répondu sans la liste des dossiers. Rien n'a été lu.");
+  }
+  const lines: string[] = [];
+  const ids: string[] = [];
+  let more = false;
+  for (const workspace of answer.body as {
+    name?: unknown;
+    docs?: unknown;
+    isSupportWorkspace?: unknown;
+  }[]) {
+    // Le dossier d'exemples de l'organisation de support, que Grist ajoute (voir l'en-tête).
+    if (workspace.isSupportWorkspace === true) continue;
+    const folder = typeof workspace.name === "string" ? workspace.name : "";
+    for (const document of Array.isArray(workspace.docs)
+      ? (workspace.docs as { id?: unknown; name?: unknown }[])
+      : []) {
+      const id = docIdOf(document.id);
+      if (!id) continue;
+      if (ids.length >= MAX_DOCUMENTS) {
+        more = true;
+        break;
+      }
+      ids.push(id);
+      const name = typeof document.name === "string" ? document.name : "";
+      lines.push(
+        `- ${name || "(untitled)"} — docId: ${id} — folder: ${folder}`,
+      );
+    }
+    if (more) break;
+  }
+  if (lines.length === 0) {
+    return asResult(
+      "The Grist space reserved for this deployment has no document the service account can open.",
+    );
+  }
+  if (more) {
+    lines.push(
+      `(The first ${MAX_DOCUMENTS} documents are listed; the space has more.)`,
+    );
+  }
+  return { ...asResult(lines.join("\n")), identifiers: { docIds: ids } };
+}
+
+async function listTables(
+  configuration: GristConfiguration,
+  args: Record<string, unknown>,
+  timeoutMs: number,
+): Promise<McpCallResult> {
+  const call: Call = { configuration, timeoutMs, nothing: "Rien n'a été lu." };
+  const requested = docIdOrRefuse(args, call.nothing);
+  const docId = await documentInSpace(call, requested);
+  const tables = await tablesOf(call, docId);
+  if (tables.length === 0) {
+    return {
+      ...asResult(`The document ${docId} has no table.`),
+      identifiers: { docId },
+    };
+  }
+  const lines: string[] = [];
+  for (const table of tables.slice(0, MAX_TABLES)) {
+    lines.push(`Table ${String(table.id)}:`);
+    for (const column of Array.isArray(table.columns)
+      ? (table.columns as ListedColumn[])
+      : []) {
+      if (typeof column.id !== "string") continue;
+      const fields = column.fields ?? {};
+      const label =
+        typeof fields.label === "string" && fields.label !== column.id
+          ? ` "${fields.label}"`
+          : "";
+      const kind = columnKind(column);
+      const said =
+        kind === "formula"
+          ? "formula, never written"
+          : kind === "empty"
+            ? "empty column with no type yet, never written"
+            : "data";
+      lines.push(
+        `- ${column.id}${label} — type: ${typeof fields.type === "string" ? fields.type : "?"} — ${said}`,
+      );
+    }
+  }
+  if (tables.length > MAX_TABLES) {
+    lines.push(
+      `(The first ${MAX_TABLES} tables are listed; the document has more.)`,
+    );
+  }
+  return { ...asResult(lines.join("\n")), identifiers: { docId } };
+}
+
+/** Le filtre de `read_records` : des colonnes et des listes de valeurs exactes. */
+function filterOf(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  const refusal =
+    'filter doit associer des identifiants de colonnes à des listes de valeurs exactes : {"Statut": ["Ouvert"]}. Rien n\'a été lu.';
+  if (typeof value !== "object" || Array.isArray(value)) return refuse(refusal);
+  const entries = Object.entries(value as Record<string, unknown>);
+  for (const [column, values] of entries) {
+    if (!columnIdOf(column) || !Array.isArray(values)) return refuse(refusal);
+    for (const item of values) {
+      if (
+        item !== null &&
+        typeof item !== "string" &&
+        typeof item !== "number" &&
+        typeof item !== "boolean"
+      )
+        return refuse(refusal);
+    }
+  }
+  return entries.length === 0 ? null : JSON.stringify(value);
+}
+
+/** Le tri de `read_records` : des identifiants de colonnes, `-` devant pour l'ordre décroissant. */
+function sortOf(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  const refusal =
+    "sort doit être une liste d'identifiants de colonnes, avec \"-\" devant pour l'ordre décroissant. Rien n'a été lu.";
+  if (!Array.isArray(value)) return refuse(refusal);
+  for (const item of value) {
+    if (typeof item !== "string" || !columnIdOf(item.replace(/^-/, "")))
+      return refuse(refusal);
+  }
+  return value.length === 0 ? null : value.join(",");
+}
+
+async function readRecords(
+  configuration: GristConfiguration,
+  args: Record<string, unknown>,
+  timeoutMs: number,
+): Promise<McpCallResult> {
+  const call: Call = { configuration, timeoutMs, nothing: "Rien n'a été lu." };
+  const requested = docIdOrRefuse(args, call.nothing);
+  const tableId = tableIdOrRefuse(args, call.nothing);
+  const filter = filterOf(args.filter);
+  const sort = sortOf(args.sort);
+  const docId = await documentInSpace(call, requested);
+  const answer = await grist(
+    call,
+    "GET",
+    `/docs/${encodeURIComponent(docId)}/tables/${encodeURIComponent(tableId)}/records`,
+    {
+      // Un de plus que ce qui est rendu : c'est ainsi que le résultat sait s'il y en a d'autres.
+      query: {
+        limit: String(MAX_RECORDS_READ + 1),
+        ...(filter ? { filter } : {}),
+        ...(sort ? { sort } : {}),
+      },
+    },
+  );
+  if (answer.status === 404) {
+    return fail(
+      `Grist ne connaît pas la table ${tableId} dans ce document. Rien n'a été lu. Lis les tables avec list_tables.`,
+    );
+  }
+  if (answer.status >= 400) {
+    return vendorRefusal(answer.status, String(answer.body), call.nothing);
+  }
+  const records = (answer.body as { records?: unknown } | null)?.records;
+  if (!Array.isArray(records)) {
+    return fail("Grist a répondu sans les enregistrements. Rien n'a été lu.");
+  }
+  const shown = (records as { id?: unknown; fields?: unknown }[]).slice(
+    0,
+    MAX_RECORDS_READ,
+  );
+  const lines = [
+    `Table ${tableId} of document ${docId}: ${shown.length} record${shown.length === 1 ? "" : "s"}.`,
+    ...shown.map(recordLine),
+  ];
+  if (records.length > MAX_RECORDS_READ) {
+    lines.push(
+      `(There are more records than these ${MAX_RECORDS_READ}: narrow the filter, or sort differently, to read the others.)`,
+    );
+  }
+  return {
+    ...asResult(lines.join("\n")),
+    identifiers: { docId, tableId },
+  };
+}
+
+async function writeRecords(
+  configuration: GristConfiguration,
+  toolName: "add_records" | "update_records",
+  args: Record<string, unknown>,
+  timeoutMs: number,
+): Promise<McpCallResult> {
+  const plan = await checkedWrite(configuration, toolName, args, timeoutMs);
+  const call: Call = {
+    configuration,
+    timeoutMs,
+    nothing:
+      "Rien ne dit que l'écriture a eu lieu : relis les enregistrements avant de réessayer.",
+  };
+  const records = recordsOf(plan);
+  const path = `/docs/${encodeURIComponent(plan.docId)}/tables/${encodeURIComponent(plan.tableId)}/records`;
+  const answer = await grist(
+    call,
+    toolName === "add_records" ? "POST" : "PATCH",
+    path,
+    { body: { records }, write: true },
+  );
+  if (answer.status >= 400) {
+    return vendorRefusal(answer.status, String(answer.body), call.nothing);
+  }
+  if (plan.ids === null) {
+    const created = (answer.body as { records?: unknown } | null)?.records;
+    const ids = Array.isArray(created)
+      ? (created as { id?: unknown }[])
+          .map((record) => record.id)
+          .filter((id): id is number => typeof id === "number")
+      : [];
+    return {
+      ...asResult(
+        `Added ${ids.length} record${ids.length === 1 ? "" : "s"} to table ${plan.tableId} of document ${plan.docId}: id ${ids.join(", ")}.`,
+      ),
+      identifiers: {
+        docId: plan.docId,
+        tableId: plan.tableId,
+        recordIds: ids.map(String),
+      },
+    };
+  }
+  return {
+    ...asResult(
+      `Updated ${plan.ids.length} record${plan.ids.length === 1 ? "" : "s"} in table ${plan.tableId} of document ${plan.docId}: id ${plan.ids.join(", ")}.`,
+    ),
+    identifiers: {
+      docId: plan.docId,
+      tableId: plan.tableId,
+      recordIds: plan.ids.map(String),
+    },
+  };
+}
+
+export async function callTool(
+  connection: Connection,
+  toolName: string,
+  args: Record<string, unknown>,
+  environment: Environment = process.env,
+  timeoutMs: number = GRIST_TIMEOUT_MS,
+): Promise<McpCallResult> {
+  try {
+    // `connection.token` n'est jamais lu : la clé est celle de la configuration, et d'elle seule.
+    const configuration = configurationFor(connection, environment);
+    if (toolName === "list_documents")
+      return await listDocuments(configuration, timeoutMs);
+    if (toolName === "list_tables")
+      return await listTables(configuration, args, timeoutMs);
+    if (toolName === "read_records")
+      return await readRecords(configuration, args, timeoutMs);
+    if (isWrite(toolName))
+      return await writeRecords(configuration, toolName, args, timeoutMs);
+    return {
+      text: `Grist has no tool called ${toolName}.`,
+      isError: true,
+      truncated: false,
+    };
+  } catch (error) {
+    if (error instanceof Stop) {
+      if (error.refusal) throw new PluginRefusedError(error.message, null);
+      return { text: error.message, isError: true, truncated: false };
+    }
+    throw error;
+  }
+}

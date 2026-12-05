@@ -126,9 +126,11 @@ conservées dans la base (`THREAD_STORE=postgres`, par défaut, le seul mode). L
 CopilotKit Intelligence est retiré : `THREAD_STORE=intelligence` refuse de démarrer, et les
 variables `INTELLIGENCE_*` sont ignorées (le serveur les nomme au démarrage). Le paquet de
 déploiement par défaut est `examples/service-public` (`TENANT_PACKAGE_DIR`). Les serveurs MCP
-internes (Grist) se déclarent dans `MCP_ALLOWED_HOSTS` ; voir [`docker/mcp/`](docker/mcp/README.md).
-Docs (La Suite) se branche par `LASUITE_*`, avec le compte de chaque personne ; voir
-[`docker/lasuite/`](docker/lasuite/README.md).
+internes se déclarent dans `MCP_ALLOWED_HOSTS` ; voir [`docker/mcp/`](docker/mcp/README.md).
+Docs (La Suite) se branche par `LASUITE_DOCS_URL` et `LASUITE_OIDC_*`, avec le compte de chaque
+personne ; voir [`docker/lasuite/`](docker/lasuite/README.md). Grist se branche par
+`LASUITE_GRIST_*`, avec la clé d'un compte de service ; voir
+[Brancher Grist](docs/guide/administrateurs.md#brancher-grist).
 
 Les variables d'environnement conservent leur préfixe d'origine `OPENBOT_` : seul le nom du produit
 change.

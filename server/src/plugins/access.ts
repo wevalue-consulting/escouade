@@ -107,6 +107,9 @@ const CREDENTIAL_BY_AUTH: Record<
   "deployment-bearer": "deployment-token",
   "user-oauth": "person-oauth",
   builtin: "none",
+  // Escouade : la clé est celle du transport, lue dans la configuration ; le magasin n'en choisit
+  // aucune, comme pour un serveur qui n'en prend pas.
+  "deployment-config": "none",
 };
 
 /**
@@ -131,6 +134,8 @@ const REACHED_AS_BY_AUTH: Record<
   "deployment-bearer": "deployment",
   "user-oauth": "person",
   builtin: "person",
+  // Escouade : la clé d'un compte de service, la même pour tout le monde.
+  "deployment-config": "deployment",
 };
 
 /**
@@ -145,6 +150,7 @@ const OWN_CREDENTIAL_BY_AUTH: Record<CatalogueEntry["auth"]["kind"], boolean> =
     "deployment-bearer": false,
     "user-oauth": true,
     builtin: false,
+    "deployment-config": false,
   };
 
 /**

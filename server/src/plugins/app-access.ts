@@ -201,7 +201,10 @@ export type AppAccessFacts = {
   accountMode: "personal" | "shared" | null;
   /** The catalogue entry's auth, for an app this deployment ships. */
   catalogueAuth: CatalogueEntry["auth"] | null;
-  /** Whether the row holds a credential: the OAuth client, or the deployment's token. */
+  /**
+   * Whether the row holds a credential: the OAuth client, or the deployment's token. Escouade : pour
+   * une entrée `deployment-config`, si la configuration du serveur la donne (rien n'est en base).
+   */
   hasCredential: boolean;
   granted: boolean;
   /** The app's `owner_grants` column, null where an administrator never chose. */
@@ -306,6 +309,10 @@ export function unavailableReason(facts: AppAccessFacts): Unavailable | null {
     return null;
   }
   if (auth?.kind === "deployment-bearer" && !facts.hasCredential)
+    return "token_missing";
+  // Escouade : la clé est dans la configuration du serveur, et c'est elle que le magasin a lue pour
+  // `hasCredential` (Grist : les trois variables posées et valides).
+  if (auth?.kind === "deployment-config" && !facts.hasCredential)
     return "token_missing";
   return null;
 }

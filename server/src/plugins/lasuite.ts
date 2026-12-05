@@ -62,31 +62,43 @@ export const DEFAULT_LASUITE_SCOPES: readonly string[] = Object.freeze([
 const SCOPE_TOKEN = /^[\x21\x23-\x5B\x5D-\x7E]{1,128}$/;
 
 /**
- * Pourquoi cette adresse ne peut pas servir, ou null si elle le peut.
+ * La règle qu'une adresse ne suit pas, ou null si elle les suit toutes.
+ *
+ * Nommée plutôt que dite : Docs la dit en anglais ({@link laSuiteUrlRefusal}), Grist en français
+ * (`grist-config.ts`). Les deux connecteurs suivent ainsi les mêmes règles, écrites une seule fois.
  *
  * `allowedHosts` est `MCP_ALLOWED_HOSTS` déjà lu (`parseMcpAllowedHosts`), passé par l'appelant pour
  * que ce module n'importe pas le catalogue qui l'importe.
  */
-export function laSuiteUrlRefusal(
-  name: string,
+export type AddressRule =
+  | "not_url"
+  | "scheme"
+  | "final_dot"
+  | "http_unlisted"
+  | "credentials"
+  | "parameters"
+  | "cloud"
+  | "path";
+
+export function addressRuleBroken(
   raw: string,
   allowedHosts: ReadonlySet<string>,
   shape: "origin" | "endpoint",
-): string | null {
+): AddressRule | null {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    return `${name} is not a URL.`;
+    return "not_url";
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") {
-    return `${name} must be an https address.`;
+    return "scheme";
   }
   // Un point final écrit autrement le même hôte, que les comparaisons d'hôte (l'ajout par adresse,
   // `askerAccountOnlyEntryAt`) ne reconnaîtraient pas : `https://docs.ministere.fr.` laisserait
   // ajouter par adresse un serveur sur l'hôte de Docs.
   if (url.hostname.endsWith(".")) {
-    return `${name} must name its host without a final dot.`;
+    return "final_dot";
   }
   const host = url.hostname.toLowerCase().replace(/\.+$/, "");
   if (
@@ -94,21 +106,46 @@ export function laSuiteUrlRefusal(
     !allowedHosts.has(url.host.toLowerCase()) &&
     !allowedHosts.has(host)
   ) {
-    return `${name} must be an https address, unless its host is named in MCP_ALLOWED_HOSTS.`;
+    return "http_unlisted";
   }
   if (url.username || url.password) {
-    return `${name} must not carry a user name or a password.`;
+    return "credentials";
   }
   if (url.search || url.hash || raw.includes("?") || raw.includes("#")) {
-    return `${name} must not carry parameters or a fragment.`;
+    return "parameters";
   }
   if (isNeverAllowedHostname(host)) {
-    return `${name} names the address that holds this deployment's own cloud credentials.`;
+    return "cloud";
   }
   if (shape === "origin" && url.pathname !== "/") {
-    return `${name} must be the address of the Docs instance alone, without a path.`;
+    return "path";
   }
   return null;
+}
+
+const ENGLISH_RULES: Record<AddressRule, (name: string) => string> = {
+  not_url: (name) => `${name} is not a URL.`,
+  scheme: (name) => `${name} must be an https address.`,
+  final_dot: (name) => `${name} must name its host without a final dot.`,
+  http_unlisted: (name) =>
+    `${name} must be an https address, unless its host is named in MCP_ALLOWED_HOSTS.`,
+  credentials: (name) => `${name} must not carry a user name or a password.`,
+  parameters: (name) => `${name} must not carry parameters or a fragment.`,
+  cloud: (name) =>
+    `${name} names the address that holds this deployment's own cloud credentials.`,
+  path: (name) =>
+    `${name} must be the address of the Docs instance alone, without a path.`,
+};
+
+/** Pourquoi cette adresse ne peut pas servir à Docs, ou null si elle le peut. */
+export function laSuiteUrlRefusal(
+  name: string,
+  raw: string,
+  allowedHosts: ReadonlySet<string>,
+  shape: "origin" | "endpoint",
+): string | null {
+  const rule = addressRuleBroken(raw, allowedHosts, shape);
+  return rule === null ? null : ENGLISH_RULES[rule](name);
 }
 
 /**
