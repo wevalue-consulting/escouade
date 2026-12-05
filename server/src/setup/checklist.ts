@@ -292,7 +292,8 @@ function computerRow(status: SetupStatus, personal: boolean) {
     fix: {
       kind: "env" as const,
       names: ["AGENT_COMPUTER_URL", "COMPUTER_TOKEN"],
-      guide: COMPUTER_GUIDE,
+      // L'édition personnelle n'a pas d'administrateur, et le guide ne la décrit pas (spec 09, #248).
+      ...(personal ? {} : { guide: COMPUTER_GUIDE }),
     },
   };
 }
