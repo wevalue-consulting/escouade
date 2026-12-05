@@ -334,7 +334,7 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     qui lisait un service interne sous « tout autoriser » ne le lit plus : passer sa politique en liste
     d'autorisation. `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (développement local) garde tout ouvert ;
     pendant un enregistrement, les adresses d'Escouade restent ouvertes sur leur port. Le navigateur
-    d'une personne ne change pas.
+    d'une personne ne change pas, sauf la lecture NAT64 ci-dessous, commune à toute règle de plage.
   - Quand `SEARXNG_URL` est posée, le filtre refuse à un collègue IA, sous toute politique, les noms
     de SearXNG et son adresse, résolue par le poste à chaque connexion : un autre nom qui s'y résout
     est refusé, une règle de plage qui la contient aussi.

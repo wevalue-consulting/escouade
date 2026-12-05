@@ -130,7 +130,9 @@ contrôles le lui refusent, sur tout port et quelle que soit sa politique résea
   contient (`172.16.0.0/12`) ne la rouvre pas, ni `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS`. Ce filtre voit
   tout ce qui sort du navigateur (adresse tapée, lien suivi, redirection, image, script, formulaire,
   bouton, saisie suivie d'Entrée) et les commandes du terminal qui passent par son proxy. Si le poste
-  ne sait pas résoudre le nom de SearXNG, seuls ses noms y sont refusés.
+  ne sait pas résoudre le nom de SearXNG, seuls ses noms y sont refusés : écrire dans `SEARXNG_URL`
+  un nom que les postes résolvent vers la même adresse que le serveur (sous Kubernetes, le nom
+  complet `searxng.<espace>.svc.cluster.local` quand les postes sont dans un autre espace).
 
 Le nom de `SEARXNG_URL` doit donc être propre à SearXNG, et son adresse aussi : tout cet hôte et toute
 cette adresse, sur tout port, sont refusés aux collègues IA. Le navigateur de la personne n'a pas ce
@@ -158,8 +160,9 @@ l'administrateur y écrit, plages privées comprises, SearXNG excepté.
 encore chaque nom, mais c'est le proxy amont qui se connecte, après sa propre résolution : le poste
 ne peut pas lui imposer l'adresse qu'il a vérifiée. Sous « tout autoriser », le poste doit savoir
 résoudre les noms : un nom qu'il ne résout pas est refusé, comme dans le navigateur de la personne.
-Sous une liste d'autorisation, un nom admis par une règle de domaine part au proxy amont même si le
-poste ne le résout pas, et seuls les noms de SearXNG y sont alors refusés. La configuration de ce
+Sous une liste d'autorisation qui n'a que des règles de domaine, un nom admis part au proxy amont
+même si le poste ne le résout pas, et seuls les noms de SearXNG y sont alors refusés ; une seule
+règle de plage fait refuser, comme sous « tout autoriser », un nom que le poste ne résout pas. La configuration de ce
 proxy doit donc refuser aux postes l'adresse de SearXNG et les adresses privées.
 
 **Ce que le filtre ne voit pas : une connexion directe du terminal.** `curl --noproxy '*'`, une socket

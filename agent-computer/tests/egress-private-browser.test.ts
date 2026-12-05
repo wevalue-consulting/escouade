@@ -16,8 +16,9 @@ import type { Profiles } from "../src/profiles";
 /**
  * Escouade (#112) : ce qu'une page fait d'elle-même passe par le filtre du poste, dans un vrai
  * Chromium. Une redirection, une image et un `fetch` de la page sont des requêtes du navigateur au
- * proxy du filtre, jugées par la politique du collègue IA comme une adresse tapée : la boucle locale
- * comprise, que le navigateur du poste fait passer par le proxy (`egress-browsers.test.ts`).
+ * proxy du filtre, jugées par la politique du collègue IA comme une adresse tapée. La boucle locale
+ * aussi : une image à l'adresse littérale `127.0.0.1`, sur un port que la politique n'admet pas,
+ * n'arrive pas ; le navigateur du poste la fait donc passer par le proxy, et non en direct.
  *
  * Le collègue IA a ici la forme de politique que le serveur lui pousse sous « tout autoriser »
  * pendant un enregistrement (`botEgressPolicy` puis `withRecorderOrigins`) : une liste d'autorisation
@@ -57,8 +58,13 @@ const inside = asked
     })
   : undefined;
 const INSIDE = `http://private.example.test:${inside?.port ?? 0}`;
+/** La même, à son adresse littérale dans la boucle locale du poste. */
+const LITERAL = `http://127.0.0.1:${inside?.port ?? 0}`;
 
-/** La page, à une origine admise : elle charge une image et appelle `fetch` vers l'adresse privée. */
+/**
+ * La page, à une origine admise : elle charge une image et appelle `fetch` vers l'adresse privée, et
+ * une image à l'adresse littérale de la boucle locale.
+ */
 const page = asked
   ? Bun.serve({
       hostname: "127.0.0.1",
@@ -68,7 +74,7 @@ const page = asked
         if (pathname === "/redirect")
           return Response.redirect(`${INSIDE}/landed`, 302);
         return new Response(
-          `<!doctype html><title>page</title>the page<img src="${INSIDE}/pixel.png"><script>fetch("${INSIDE}/fetch", { mode: "no-cors" }).catch(() => {});</script>`,
+          `<!doctype html><title>page</title>the page<img src="${INSIDE}/pixel.png"><img src="${LITERAL}/literal.png"><script>fetch("${INSIDE}/fetch", { mode: "no-cors" }).catch(() => {});</script>`,
           { headers: { "content-type": "text/html" } },
         );
       },
@@ -120,7 +126,7 @@ describe.skipIf(!asked)(
       return tab.evaluate(() => document.body?.innerText ?? "");
     };
 
-    test("la page s'ouvre, mais ni son image ni son `fetch` n'atteignent l'adresse privée", async () => {
+    test("la page s'ouvre, mais ni ses images ni son `fetch` n'atteignent l'adresse privée", async () => {
       expect(await shown(PUBLIC_ONLY, `${PAGE}/`)).toContain("the page");
       expect(reached).toEqual([]);
     }, 60_000);
@@ -135,6 +141,7 @@ describe.skipIf(!asked)(
     test("sous « tout autoriser » nu, les mêmes requêtes arrivent : le test les voit", async () => {
       expect(await shown(EVERYTHING, `${PAGE}/`)).toContain("the page");
       expect(reached).toContain("/pixel.png");
+      expect(reached).toContain("/literal.png");
       expect(reached).toContain("/fetch");
       reached.length = 0;
       expect(await shown(EVERYTHING, `${PAGE}/redirect`)).toContain("inside");
