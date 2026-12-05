@@ -150,11 +150,12 @@ export type Runtime =
 /** Framework name used in default custom-agent instructions. */
 function frameworkName(runtime: Runtime): string {
   if (runtime.kind === "builtin") return "Assistant";
-  if (runtime.harness === "byo-url") return "AG-UI agent";
+  const agUi = t("un agent externe AG-UI", "AG-UI agent");
+  if (runtime.harness === "byo-url") return agUi;
   const harness = WEB_HARNESSES.find(
     (harness) => harness.id === runtime.harness,
   );
-  return harness ? harness.name : "AG-UI agent";
+  return harness ? harness.name : agUi;
 }
 
 /**
@@ -185,10 +186,19 @@ export function poweredBy(runtime: Runtime): string {
  * else runs takes its instructions from wherever it runs, and gets a plain line saying where.
  */
 function defaultInstructions(name: string, runtime: Runtime): string {
+  // Escouade (#188) : dans la langue de l'interface à la création. Pour un collègue IA intégré, c'est
+  // aussi sa consigne système (`server/src/agents/routes.ts`) : créé en français, il la lit en
+  // français, au vouvoiement comme le paquet `service-public`.
   if (runtime.kind === "builtin") {
-    return `You are ${name}. Help the people you work with on whatever they bring you, clearly and briefly.`;
+    return t(
+      `Vous êtes ${name}. Aidez les personnes avec qui vous travaillez, quel que soit le sujet, avec des réponses claires et brèves.`,
+      `You are ${name}. Help the people you work with on whatever they bring you, clearly and briefly.`,
+    );
   }
-  return `Connected from ${frameworkName(runtime)}.`;
+  return t(
+    `Connecté depuis ${frameworkName(runtime)}.`,
+    `Connected from ${frameworkName(runtime)}.`,
+  );
 }
 
 /**

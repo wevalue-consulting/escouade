@@ -36,6 +36,7 @@ import {
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
+import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -620,4 +621,56 @@ test("Escouade : no third-party framework without an image is offered, and no fr
     expect(view.queryByText(name)).toBeNull();
   }
   expect(view.container.textContent).not.toMatch(/Graph/);
+});
+
+/*
+ * Escouade (#188) : la description d'un collègue IA créé sans consignes est écrite dans la langue de
+ * l'interface. Pour un collègue IA intégré, c'est aussi sa consigne système : créé en français, il la
+ * lit en français, au vouvoiement. C'est voulu.
+ */
+test("en français, un collègue IA créé sans consignes a pour description « Vous êtes … »", async () => {
+  setLocale("fr");
+  try {
+    const view = draw(
+      <NewBotSheet onClose={() => {}} onCreated={() => {}} open />,
+    );
+    const name = await view.findByLabelText("Nom");
+    const user = userEvent.setup({ document: view.container.ownerDocument });
+    await user.type(name, "Relecture des notes de frais");
+    await act(async () => {
+      fireEvent.keyDown(name, { key: "Enter", keyCode: 13 });
+    });
+    await waitFor(() => expect(creates).toHaveLength(1));
+    expect(creates[0]?.roleDescription).toBe(
+      "Vous êtes Relecture des notes de frais. Aidez les personnes avec qui vous travaillez, quel que soit le sujet, avec des réponses claires et brèves.",
+    );
+  } finally {
+    setLocale("en");
+  }
+});
+
+test("en français, un agent externe connecté sans consignes a pour description « Connecté depuis … »", async () => {
+  builtInAvailable = false;
+  setLocale("fr");
+  try {
+    const view = draw(
+      <NewBotSheet onClose={() => {}} onCreated={() => {}} open />,
+    );
+    const user = userEvent.setup({ document: view.container.ownerDocument });
+    await user.type(await view.findByLabelText("Nom"), "Externe");
+    await user.click(view.getByRole("button", { name: "Continuer" }));
+    await user.type(
+      await view.findByLabelText("Adresse de l'agent externe"),
+      "https://agent.example.test/ag-ui",
+    );
+    await user.click(
+      view.getByRole("button", { name: "Créer le collègue IA" }),
+    );
+    await waitFor(() => expect(creates).toHaveLength(1));
+    expect(creates[0]?.roleDescription).toBe(
+      "Connecté depuis un agent externe AG-UI.",
+    );
+  } finally {
+    setLocale("en");
+  }
 });

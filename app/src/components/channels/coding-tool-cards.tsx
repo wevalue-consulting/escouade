@@ -316,7 +316,7 @@ export function DiffCard({
         <>
           {replaceAll ? (
             <span className="shrink-0 text-xs text-muted-foreground">
-              All occurrences
+              {t("Toutes les occurrences", "All occurrences")}
             </span>
           ) : null}
           {added || removed ? (

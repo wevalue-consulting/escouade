@@ -6,6 +6,36 @@ import { callComputer, type RunDuCollegue, type ToolOutcome } from "./call";
 import { cancelControl, readControl } from "./control";
 
 export type PendingHandoff = { requestId: string; toolCallId: string };
+
+/**
+ * Escouade (#188) : les raisons fixes d'une attente qui se termine sans la main rendue, par leur
+ * identifiant.
+ *
+ * `reason` reste la phrase anglaise, celle que lit le modèle, mot pour mot celle d'avant. `reasonId`
+ * dit laquelle c'est, pour que la carte d'aide la montre dans la langue de l'interface
+ * (`handoffReasonForPerson`, `app/src/lib/i18n/handoff-words.ts`), jamais la phrase du modèle.
+ * La fin par un état du serveur (`The handoff was …`) n'en a pas : elle porte `handoffStatus`, que la
+ * carte lit déjà.
+ */
+export const HANDOFF_REASONS = {
+  unreachable:
+    "The handoff could not be reached. Reopen this conversation and use Resume task to check this request again.",
+  other_request:
+    "The computer did not return the requested handoff. Nothing has been marked complete.",
+  challenge_still_active:
+    "The completed request still reports an active challenge. Check the browser before continuing.",
+  view_disconnected: "The waiting view disconnected.",
+  stopped_waiting:
+    "Stopped waiting. A person who has control keeps it until they hand back.",
+  request_unidentified: "The computer did not identify the handoff request.",
+} as const;
+
+export type HandoffReasonId = keyof typeof HANDOFF_REASONS;
+
+/** La raison que lit le modèle, et son identifiant pour la carte. */
+function endedBecause(reasonId: HandoffReasonId) {
+  return { reasonId, reason: HANDOFF_REASONS[reasonId] };
+}
 const active = new Map<string, number>();
 /**
  * Requests whose answer a waiting tool call in this tab has already taken, so the turn it belongs to carried on with
@@ -115,8 +145,7 @@ export async function awaitHandoff(
             ok: false,
             requestId,
             reconnecting: true,
-            reason:
-              "The handoff could not be reached. Reopen this conversation and use Resume task to check this request again.",
+            ...endedBecause("unreachable"),
           };
         await pause(pollMs, signal);
         continue;
@@ -126,8 +155,7 @@ export async function awaitHandoff(
         return {
           ok: false,
           requestId,
-          reason:
-            "The computer did not return the requested handoff. Nothing has been marked complete.",
+          ...endedBecause("other_request"),
         };
       lastRequest = state.request;
       if (lastRequest.status === "completed") {
@@ -151,8 +179,7 @@ export async function awaitHandoff(
             return {
               ok: false,
               requestId,
-              reason:
-                "The completed request still reports an active challenge. Check the browser before continuing.",
+              ...endedBecause("challenge_still_active"),
             };
           rememberHandoff(
             botId,
@@ -195,7 +222,7 @@ export async function awaitHandoff(
         ok: false,
         stopped: true,
         requestId,
-        reason: "The waiting view disconnected.",
+        ...endedBecause("view_disconnected"),
       };
     const current = await readControl(
       botId,
@@ -211,8 +238,7 @@ export async function awaitHandoff(
       ok: false,
       stopped: true,
       requestId,
-      reason:
-        "Stopped waiting. A person who has control keeps it until they hand back.",
+      ...endedBecause("stopped_waiting"),
     };
   } finally {
     const remaining = (active.get(identity) ?? 1) - 1;
@@ -260,7 +286,7 @@ export async function runHelpRequest(
   if (!request)
     return {
       ok: false,
-      reason: "The computer did not identify the handoff request.",
+      ...endedBecause("request_unidentified"),
     };
   rememberHandoff(botId, request.id, toolCallId);
   return awaitHandoff(botId, request.id, signal, undefined, runDuCollegue);

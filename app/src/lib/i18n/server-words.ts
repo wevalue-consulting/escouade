@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { outcomeForPerson as outcomeIn } from "@openbot/shared/approval-outcomes";
+import type { MemorySource } from "@/lib/memory";
 import { locale } from "./index";
 
 /**
@@ -151,6 +152,27 @@ const STATUS_FR: Readonly<Record<string, string>> = {
 export function activityStatus(status: string): string {
   if (locale() !== "fr") return status;
   return STATUS_FR[status] ?? status;
+}
+
+/**
+ * Escouade (#188) : les états de lecture d'une source de Mémoire (`syncStatus`,
+ * `server/src/memory/types.ts`). Le type exige un texte pour chaque état.
+ */
+const MEMORY_SOURCE_STATUS_FR: Readonly<
+  Record<MemorySource["syncStatus"], string>
+> = {
+  idle: "Pas encore lue",
+  running: "Lecture en cours",
+  succeeded: "À jour",
+  error: "Échec de la dernière lecture",
+};
+
+/** L'état de lecture d'une source de Mémoire, dans la langue de l'interface. */
+export function memorySourceStatus(status: string): string {
+  if (locale() !== "fr") return status;
+  return Object.hasOwn(MEMORY_SOURCE_STATUS_FR, status)
+    ? MEMORY_SOURCE_STATUS_FR[status as MemorySource["syncStatus"]]
+    : status;
 }
 
 /** Le titre d'un élément de l'activité : les titres de repli du serveur, en français. */

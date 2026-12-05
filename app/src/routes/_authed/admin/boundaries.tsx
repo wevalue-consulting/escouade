@@ -162,7 +162,7 @@ function BoundariesPage() {
         <PageRows>
           <Item size="sm">
             <ItemContent>
-              <ItemTitle>Trial mode</ItemTitle>
+              <ItemTitle>{t("Mode essai", "Trial mode")}</ItemTitle>
               <ItemDescription>
                 {trial
                   ? t(

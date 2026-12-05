@@ -1755,7 +1755,10 @@ export function ChannelChat({
                 />
                 {voiceArchive.error && (
                   <p className="pb-2 text-sm text-destructive" role="alert">
-                    Couldn’t load voice chats. Reload the page.
+                    {t(
+                      "Impossible de charger les conversations vocales. Rechargez la page.",
+                      "Couldn’t load voice chats. Reload the page.",
+                    )}
                   </p>
                 )}
                 {voiceContextNotice && (
@@ -1784,8 +1787,10 @@ export function ChannelChat({
                     className="pb-2 text-sm text-muted-foreground"
                     role="status"
                   >
-                    This Bot was deleted. You can still read this conversation,
-                    but the Bot can't reply.
+                    {t(
+                      "Ce collègue IA a été supprimé. Vous pouvez encore lire cette conversation, mais il ne peut plus répondre.",
+                      "This Bot was deleted. You can still read this conversation, but the Bot can't reply.",
+                    )}
                   </p>
                 )}
               </>

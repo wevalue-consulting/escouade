@@ -35,6 +35,7 @@ import {
   activityDetail,
   activityStatus,
   activityTitle,
+  memorySourceStatus,
   outcomeForPerson,
   serverWords,
 } from "@/lib/i18n/server-words";
@@ -316,6 +317,26 @@ describe("les erreurs courantes et l'activité d'un collègue IA", () => {
         detailFr: "S'exécute à la demande",
       }),
     );
+  });
+});
+
+describe("l'état d'une source de Mémoire", () => {
+  // Escouade (#188) : un état autre que « À jour » s'affichait brut, `running` ou `error`.
+  test("chaque état de lecture se lit en français", () => {
+    expect(memorySourceStatus("running")).toBe("Lecture en cours");
+    expect(memorySourceStatus("error")).toBe("Échec de la dernière lecture");
+    expect(memorySourceStatus("idle")).toBe("Pas encore lue");
+    expect(memorySourceStatus("succeeded")).toBe("À jour");
+  });
+
+  test("en anglais, l'état reste celui du serveur, comme avant", () => {
+    setLocale("en");
+    try {
+      for (const status of ["idle", "running", "succeeded", "error"])
+        expect(memorySourceStatus(status)).toBe(status);
+    } finally {
+      setLocale("fr");
+    }
   });
 });
 

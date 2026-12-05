@@ -446,11 +446,6 @@ Restent en anglais pour l'instant, dans l'interface en français :
   attente dans toutes vos conversations, la limite par message atteinte entre deux envois, un échec
   de l'envoi. Les refus que l'application fait avant l'envoi (SVG, format, taille, nombre de
   fichiers) et le refus d'un PDF sont en français ;
-- quand l'onde de la dictée ne peut pas s'afficher, son texte (« Recording · waveform
-  unavailable »), et ce qu'en lit un lecteur d'écran ;
-- dans une conversation : l'avis d'un collègue IA supprimé, celui qui dit que les conversations
-  vocales n'ont pas pu être chargées, « Default » dans le choix du modèle, et « All occurrences » sur
-  la carte d'une modification de fichier ;
 - sur une carte de validation, la demande quand elle porte sur une page, un fichier, un dossier ou
   une commande (« Save a file todo.txt in share », « Click the link “Python” on en.wikipedia.org »),
   et les mots qui relient l'action d'une application à son nom et, si vous y avez plusieurs
@@ -460,26 +455,21 @@ Restent en anglais pour l'instant, dans l'interface en français :
   l'activité du collègue IA ; le titre d'une règle de validation (« Any action on Gmail »,
   « Save a file »), dans **Paramètres → Validations**, sur la page d'un collègue IA et dans
   **Administration → Validations** ;
-- sous une demande, sur sa carte comme dans **Vous attendent** : « Yes » et « No » dans ce qui
-  serait envoyé, et la raison (« … asks you first. »), parfois suivie d'une raison en français, que
-  l'activité du collègue IA reprend ;
-- sur l'ordinateur du collègue IA : le bandeau « You have control. » quand vous avez la main, et la
-  raison donnée quand une demande d'aide se termine ;
-- la description d'un collègue IA créé sans consignes (« You are … », ou « Connected from … » pour un
-  agent externe) ;
-- dans **Mémoire**, l'état d'une source qui n'est pas à jour (`idle`, `running`, `error`) et
-  l'erreur de sa dernière lecture, telle que le serveur l'écrit ;
+- sous une demande, sur sa carte comme dans **Vous attendent** : dans ce qui serait envoyé, « Yes »
+  et « No » et l'intitulé de chaque ligne (« Title », « Content », « Path »), et la raison (« … asks
+  you first. »), parfois suivie d'une raison en français, que l'activité du collègue IA reprend ;
+- dans **Mémoire**, l'erreur de la dernière lecture d'une source, telle que le serveur l'écrit ;
 - la ligne d'une tâche qui vous attend (« Waiting for your approval: … », « This needs you: … ») ;
 - l'intitulé des actions dans le registre d'audit (colonne **Action** et filtres par type) et dans le
   rapport d'activité qu'un collègue IA affiche dans une conversation ;
 - les exemples de la **Galerie de composants**, dans **Paramètres** comme dans **Administration >
   Composants d'interface** ;
 - les notifications envoyées hors de l'interface (téléphone, SMS, Slack, Teams) ;
-- dans l'administration : le titre « Trial mode » des règles d'action ; dans **Ce qui se passerait**,
-  les titres, résumés, fondements et réserves des contrôles, les choix de ce qui lance l'action et
-  du type d'action, « (optional) », l'indication de ce qu'il reste à choisir avant la vérification,
-  et ses messages d'échec ; les messages d'échec de **Composants d'interface** ; la relecture d'une
-  question au registre ; les erreurs des assistants d'administration.
+- dans l'administration : dans **Ce qui se passerait**, les titres, résumés, fondements et réserves
+  des contrôles, les choix de ce qui lance l'action et du type d'action, l'indication de ce qu'il
+  reste à choisir avant la vérification, et les messages d'échec que le serveur écrit ; ceux du
+  serveur dans **Composants d'interface** ; la relecture d'une question au registre ; les erreurs
+  des assistants d'administration.
 
 Le nom des actions d'une application reste celui que l'application leur donne, dans les deux
 langues.

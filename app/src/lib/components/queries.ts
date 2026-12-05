@@ -39,7 +39,10 @@ export function componentListQueryOptions() {
     queryFn: async (): Promise<ComponentRecord[]> => {
       return (
         (await client("/api/components", "components", {
-          fallback: "The components could not be loaded.",
+          fallback: t(
+            "Les composants d'interface n'ont pas pu être chargés. Rechargez la page.",
+            "The components could not be loaded.",
+          ),
         })) ?? []
       );
     },
@@ -65,7 +68,12 @@ export function agentComponentsQueryOptions(agentId: string | undefined) {
         (await client(
           `/api/components/for-agent/${encodeURIComponent(agentId ?? "")}`,
           "components",
-          { fallback: "This Bot's components could not be loaded." },
+          {
+            fallback: t(
+              "Les composants de ce collègue IA n'ont pas pu être chargés. Rechargez la page.",
+              "This Bot's components could not be loaded.",
+            ),
+          },
         )) ?? []
       );
     },
@@ -106,7 +114,10 @@ export function dataFunctionsQueryOptions() {
     queryFn: async (): Promise<DataFunctionSummary[]> => {
       return (
         (await client("/api/components/functions", "functions", {
-          fallback: "The data functions could not be loaded.",
+          fallback: t(
+            "Les fonctions de données n'ont pas pu être chargées. Rechargez la page.",
+            "The data functions could not be loaded.",
+          ),
         })) ?? []
       );
     },

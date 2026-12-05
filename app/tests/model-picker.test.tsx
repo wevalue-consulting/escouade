@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { setLocale } from "@/lib/i18n";
 import type { ConversationModel, ModelCatalogue } from "@/lib/models/queries";
 import { useConversationModel, useDraftModel } from "@/lib/models/run-model";
 import { queryClient } from "@/query-client";
@@ -291,6 +292,25 @@ test("the Default tag is the same quiet text on a model row and an effort row", 
   expect(model).toBe(effort);
   // Muted text, which reads on the highlighted row too.
   expect(model).toContain("text-muted-foreground");
+});
+
+// Escouade (#188) : le mot à côté du modèle et de l'effort par défaut, dans la langue de l'interface.
+test("en français, le modèle et l'effort par défaut disent « Par défaut »", async () => {
+  setLocale("fr");
+  try {
+    saved["conversation-a"] = { model: "gpt-5.5", effort: null };
+    const { popup } = await openPicker(/GPT-5\.5/);
+    const tags = within(popup)
+      .getAllByText("Par défaut")
+      .filter(
+        (tag) => tag.closest("[role=option]")?.textContent !== "Par défaut",
+      );
+    // La ligne du modèle par défaut, et celle de son effort par défaut.
+    expect(tags).toHaveLength(2);
+    expect(popup.textContent).not.toContain("Default");
+  } finally {
+    setLocale("en");
+  }
 });
 
 test("choosing an effort saves the model with it, and the trigger names it", async () => {

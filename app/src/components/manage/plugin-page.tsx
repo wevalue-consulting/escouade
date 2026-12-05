@@ -1785,7 +1785,10 @@ export function PluginPage({
                   <Input
                     id="instance-host"
                     onChange={(event) => setInstanceHost(event.target.value)}
-                    placeholder="https://your-instance.service-now.com"
+                    placeholder={t(
+                      "https://votre-instance.service-now.com",
+                      "https://your-instance.service-now.com",
+                    )}
                     value={instanceHost}
                   />
                 </Field>
