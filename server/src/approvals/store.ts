@@ -28,20 +28,25 @@ import {
 } from "./types";
 
 const TEAM = "team";
-const DEFAULT_PREFERENCES: ApprovalPreferences = {
-  enabled: false,
+/**
+ * What somebody with no row in `approval_preferences` reads. Only what the safety policy names asks
+ * first (paying, deleting, sending, sharing, publishing; see `policy.ts`) unless "Ask before making
+ * changes" is on.
+ *
+ * Escouade (#132) : « Vigilance renforcée » (`enabled`) vient du déploiement,
+ * OPENBOT_ASK_BEFORE_CHANGES_DEFAULT (`askBeforeChangesDefault` de `config.ts`), dans les deux
+ * éditions et aux deux lectures : l'interrupteur et la file des demandes (`enabled`), la décision
+ * (`preferences`). Lue au moment de la lecture, jamais écrite : une ligne ne naît que d'un choix de
+ * la personne, et elle reprend alors la valeur lue à ce moment (`setPreferences`). Changer la
+ * variable ne touche donc plus une personne qui a sa ligne.
+ */
+const defaultPreferences = (
+  askBeforeChanges: boolean,
+): ApprovalPreferences => ({
+  enabled: askBeforeChanges,
   autoReview: false,
   hostCommands: "ask",
-};
-/**
- * One person on their own machine: a Bot gets on with ordinary changes, and only what the safety
- * policy names asks first (paying, deleting, sending, sharing, publishing; see `policy.ts`), as in the
- * team edition. Turning "Ask before making changes" on in Settings is the person's to choose.
- */
-const PERSONAL_PREFERENCES: ApprovalPreferences = {
-  ...DEFAULT_PREFERENCES,
-  enabled: false,
-};
+});
 const DEFAULT_TEAM: ApprovalTeamSettings = {
   enforceAutoReview: false,
   customRulesEnabled: true,
@@ -62,7 +67,14 @@ const grantInForce = () =>
     ),
   );
 
-export function createApprovalStore(database: Database): ApprovalStore {
+export function createApprovalStore(
+  database: Database,
+  options: {
+    /** « Vigilance renforcée » pour qui n'a pas de ligne (`DeploymentConfig.askBeforeChangesDefault`). */
+    askBeforeChangesDefault?: boolean;
+  } = {},
+): ApprovalStore {
+  const askBeforeChanges = options.askBeforeChangesDefault === true;
   const owned = (owner: string, id: string) =>
     and(eq(approvalRequests.ownerUserId, owner), eq(approvalRequests.id, id));
   const ruleScope = (action: ApprovalAction) =>
@@ -97,10 +109,7 @@ export function createApprovalStore(database: Database): ApprovalStore {
         .where(eq(approvalPreferences.ownerUserId, owner))
         .limit(1);
       // The same default the policy decides with, so the switch shows what actually happens.
-      if (!row)
-        return currentEdition() === "personal"
-          ? PERSONAL_PREFERENCES.enabled
-          : DEFAULT_PREFERENCES.enabled;
+      if (!row) return defaultPreferences(askBeforeChanges).enabled;
       return row.enabled === true;
     },
     async setEnabled(owner, enabled) {
@@ -187,8 +196,9 @@ export function createApprovalStore(database: Database): ApprovalStore {
           (decision === "allow_always" || decision === "allow_conversation") &&
           !offersStandingRule(request.action)
         )
-          // Escouade : une carte fermée vient d'un réglage de l'administrateur, d'une action qui demande à
-          // chaque fois ou de la lecture web après un contenu tiers. La phrase ne nomme donc pas l'administrateur.
+          // Escouade : une carte fermée vient d'un réglage de l'administrateur, d'une règle d'équipe qui
+          // demande (#132), d'une action qui demande à chaque fois ou de la lecture web après un contenu
+          // tiers. La phrase ne nomme donc pas l'administrateur.
           throw new ApprovalRefusedError(
             request.action.policy?.closed
               ? "This action is set to ask every time. Allow it once, or deny it."
@@ -346,7 +356,7 @@ export function createApprovalStore(database: Database): ApprovalStore {
         )
         .orderBy(desc(approvalRules.createdAt));
     },
-    policy: createPolicyStore(database),
+    policy: createPolicyStore(database, askBeforeChanges),
     /*
      * A check-in task's conversation, found by the thread an action names: the task's own turn, the
      * turn an approval carries on, and the person replying there all run in that thread. Started from
@@ -414,7 +424,10 @@ async function teamRuleRows(executor: Database) {
   return rows.map(ruleRow);
 }
 
-function createPolicyStore(database: Database): ApprovalPolicyStore {
+function createPolicyStore(
+  database: Database,
+  askBeforeChanges: boolean,
+): ApprovalPolicyStore {
   const audit = createAuditStore(database);
   const preferences = async (owner: string): Promise<ApprovalPreferences> => {
     const [row] = await database
@@ -428,9 +441,7 @@ function createPolicyStore(database: Database): ApprovalPolicyStore {
           autoReview: row.autoReview,
           hostCommands: row.hostCommands,
         }
-      : currentEdition() === "personal"
-        ? { ...PERSONAL_PREFERENCES }
-        : { ...DEFAULT_PREFERENCES };
+      : defaultPreferences(askBeforeChanges);
   };
   const teamSettings = async (): Promise<ApprovalTeamSettings> => {
     // No team, and no screen for these: a team deployment's values are not read.

@@ -934,6 +934,26 @@ export function closedKind(
 }
 
 /**
+ * Escouade (#132) : la règle d'équipe qui demande avant cette action, s'il y en a une.
+ *
+ * Elle bat toute autorisation de la personne, enregistrée ou donnée dans la conversation
+ * (`strictestRule` : « demander » passe avant « autoriser »). « Pour cette conversation » et
+ * « Toujours ici » n'y prendraient donc jamais effet, et la carte reviendrait : montrer un choix qui ne
+ * prend jamais effet n'est pas acceptable (spec 03, §4, décision de la session de pilotage du
+ * 4 décembre 2026). Vaut pour une règle posée à l'écran Validations comme pour une règle de fiche du
+ * catalogue (spec 02), écrite elle aussi dans `approval_team_rules`.
+ */
+export function teamRuleAsking(
+  candidate: ApprovalCandidate,
+  team: readonly ApprovalTeamRule[],
+): ApprovalTeamRule | undefined {
+  return team.find(
+    (rule) =>
+      rule.behaviour === "ask" && ruleMatches(rule, candidate, "team_rule"),
+  );
+}
+
+/**
  * The whole decision, layer by layer.
  *
  * 1. A kind of action OpenBot recognises (`safetyRequirement`): a credential typed on a website is
@@ -945,8 +965,23 @@ export function closedKind(
  * 3. The reviewer, where it applies.
  * 4. A kind still open with nothing allowing it asks, with every answer offered. Otherwise the
  *    person's own "ask before making changes" default.
+ *
+ * Escouade (#132) : une carte que demande une règle d'équipe est fermée (`closed`), quelle que soit
+ * la couche qui demande (la règle elle-même, la relecture automatique ou la catégorie qu'elle
+ * reconnaît) : la carte n'offre que « Autoriser une fois » et « Refuser », et le serveur refuse les
+ * deux autres réponses (`offersStandingRule`). Voir `teamRuleAsking`.
  */
-export async function decideAction(input: {
+export async function decideAction(
+  input: Parameters<typeof decideLayers>[0],
+): Promise<ApprovalPolicyOutcome> {
+  const outcome = await decideLayers(input);
+  if (outcome.behaviour !== "ask" || outcome.closed) return outcome;
+  return teamRuleAsking(input.candidate, input.team)
+    ? { ...outcome, closed: true }
+    : outcome;
+}
+
+async function decideLayers(input: {
   candidate: ApprovalCandidate;
   messages?: readonly Message[];
   /** Qui a lancé le run : un travail transmis par un autre collègue IA compte comme contenu tiers. */

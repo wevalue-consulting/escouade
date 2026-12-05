@@ -11,7 +11,9 @@ décidé dans cet ordre, dans `server/src/approvals/policy.ts` ; la première r�
    conversation. La plus stricte l'emporte : une règle d'organisation qui demande prime sur toute
    autorisation personnelle.
 3. **Revue automatique**, si l'agent ou l'administrateur l'active.
-4. **Vigilance renforcée**, réglage personnel dans *Settings → Approvals*, désactivé par défaut.
+4. **Vigilance renforcée**, réglage personnel dans *Settings → Approvals*. Pour qui ne l'a pas encore
+   réglée, le déploiement fixe sa valeur (`OPENBOT_ASK_BEFORE_CHANGES_DEFAULT`) ; sans la variable,
+   elle est désactivée.
 
 Une tâche lancée depuis une proposition du collègue IA demande avant chaque modification, quoi qu'il en
 soit.
@@ -78,8 +80,9 @@ brouillon » reste une modification ordinaire.
 | **L'agent le fait lui-même** (*Members do it themselves*) | La carte indique que l'action revient à l'agent, avec **Je l'ai fait moi-même** et **Ne pas le faire**. Le collègue IA ne le fait jamais. |
 
 Une règle d'organisation qui demande ou confie l'action à l'agent l'emporte aussi sur toute autorisation
-personnelle. Désactiver **Let members set personal rules** désactive aussi les autorisations de
-conversation. Chaque changement est consigné.
+personnelle. Une règle d'organisation qui demande ouvre donc une carte fermée : Autoriser une fois et
+Refuser uniquement, y compris quand c'est la revue automatique qui demande. Désactiver **Let members
+set personal rules** désactive aussi les autorisations de conversation. Chaque changement est consigné.
 
 Configuration recommandée pour une administration : **Demander à chaque fois** pour l'envoi, le partage
 et la publication ; **L'agent le fait lui-même** pour le paiement et les paramètres de compte.

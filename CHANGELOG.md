@@ -135,6 +135,17 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     pour les sous-agents aussi.
   - Au registre, les actions d'un spécialiste consulté ont le genre d'initiateur `consultation`
     (« Consulté par un chef d'équipe »).
+- **Validations : Vigilance renforcée par le déploiement, carte fermée d'une règle d'équipe** (#132) :
+  - `OPENBOT_ASK_BEFORE_CHANGES_DEFAULT` fixe « Vigilance renforcée » pour qui ne l'a pas encore
+    réglée, dans les deux éditions : `true` ou `1` l'active, `false` ou `0` la désactive. **Absente,
+    rien ne change** (désactivée). **Toute autre valeur refuse le démarrage.** Lue à chaque
+    décision, jamais écrite : une personne qui a basculé l'interrupteur, ou changé un autre réglage
+    des validations, garde son choix. `.env.souverain.example` la pose à `true`.
+  - **Une règle d'équipe qui demande ouvre une carte fermée** : « Autoriser une fois » et
+    « Refuser » seulement, aussi quand c'est la relecture automatique qui demande sur une action
+    que la règle vise. Le serveur refuse « Pour cette conversation » et « Toujours ici » sur cette
+    carte, qui n'y prenaient jamais effet. Depuis une messagerie, elle ne s'autorise que si elle
+    montre toute l'action, comme les autres cartes fermées.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

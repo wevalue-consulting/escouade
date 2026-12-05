@@ -7,7 +7,9 @@ vous connectez avec votre identité professionnelle habituelle, sans nouveau com
 passe.
 
 À la première connexion, l'écran **Bienvenue dans Escouade** vous accueille : son interrupteur
-**Vigilance renforcée** fait demander votre accord avant chaque modification. Si votre nom n'est pas
+**Vigilance renforcée** fait demander votre accord avant chaque modification. Votre administration
+choisit s'il est activé tant que vous ne l'avez pas touché. Dès que vous le basculez, ici ou dans
+**Paramètres → Validations**, votre choix est gardé et c'est lui qui compte. Si votre nom n'est pas
 déjà connu (ProConnect le fournit d'ordinaire), un second écran vous le demande. Les étapes de
 l'accueil ne chargent rien hors d'Escouade.
 
@@ -143,8 +145,9 @@ mot de passe ou des paramètres de sécurité, écrire dans un outil comme Grist
 | **Refuser** | Il ne le fait pas, et sait que vous avez dit non. |
 
 Votre administrateur peut retirer certains choix : pour les envois, par exemple, il peut imposer
-« Autoriser une fois » à chaque fois. Chaque action reste inscrite au registre, quelle que soit votre
-réponse.
+« Autoriser une fois » à chaque fois. Une règle de l'équipe qui demande avant une action fait de même :
+elle l'emporte sur vos propres autorisations, donc la carte n'offre que **Autoriser une fois** et
+**Refuser**. Chaque action reste inscrite au registre, quelle que soit votre réponse.
 
 Pour un mot de passe à saisir sur un site, le collègue IA ne le fait jamais à votre place : la carte
 vous propose **Je l'ai fait moi-même** ou **Ne pas le faire**.
