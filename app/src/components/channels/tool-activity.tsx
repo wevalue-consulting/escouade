@@ -3,6 +3,7 @@ import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
+import { texteDeLaPersonne } from "@openbot/shared/consultation";
 import { researchRoleOfTool } from "@openbot/shared/research";
 import {
   readSubagentResult,
@@ -541,12 +542,21 @@ function subtaskDetails(
   const refused = answer?.startsWith(REFUSAL_MARKER) ?? false;
   const result =
     answer === undefined || refused ? null : readSubagentResult(answer);
-  const output = refused
+  /*
+   * Escouade (#82) : une consultation donne à la personne son propre texte (`personne`, ou la
+   * dernière ligne d'un refus). Sa réponse arrive dans l'enveloppe de contenu non fiable, que
+   * `StepOutput` retire (`forDisplay`) : la carte montre le contenu, pas l'avertissement écrit pour
+   * le modèle.
+   */
+  const refusal = refused
     ? answer?.slice(REFUSAL_MARKER.length).trim()
+    : undefined;
+  const output = refused
+    ? (texteDeLaPersonne(refusal) ?? refusal)
     : result && "answer" in result
       ? result.answer
       : result && "error" in result
-        ? result.error
+        ? (result.personne ?? result.error)
         : undefined;
   return {
     id: step.id,

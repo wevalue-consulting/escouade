@@ -31,3 +31,45 @@ test("a result is read back from the tool message as the store holds it", () => 
   });
   expect(readSubagentResult("Refused. No subagent was started.")).toBeNull();
 });
+
+/*
+ * Escouade (#82) : un résultat de consultation porte le collègue consulté et le texte écrit pour la
+ * personne. Gardés quand ils sont bien formés, retirés sinon : la carte ne lit que ce qu'elle sait.
+ */
+test("une consultation garde son collègue et le texte de la personne, bien formés", () => {
+  const stored = JSON.stringify(
+    JSON.stringify({
+      error:
+        "Veille n'a pas répondu dans les 4 minutes. Réponds sans sa réponse et dis-le.",
+      threadId: "t",
+      steps: 1,
+      colleague: { id: "veille", name: "Veille", extra: true },
+      personne: "Veille n'a pas répondu dans les 4 minutes.",
+    }),
+  );
+  expect(readSubagentResult(stored)).toEqual({
+    error:
+      "Veille n'a pas répondu dans les 4 minutes. Réponds sans sa réponse et dis-le.",
+    threadId: "t",
+    steps: 1,
+    colleague: { id: "veille", name: "Veille" },
+    personne: "Veille n'a pas répondu dans les 4 minutes.",
+  });
+});
+
+test("un collègue ou un texte mal formé se lit comme absent", () => {
+  const stored = JSON.stringify(
+    JSON.stringify({
+      answer: "Oui.",
+      threadId: "t",
+      steps: 0,
+      colleague: { id: 7, name: "Veille" },
+      personne: "   ",
+    }),
+  );
+  expect(readSubagentResult(stored)).toEqual({
+    answer: "Oui.",
+    threadId: "t",
+    steps: 0,
+  });
+});

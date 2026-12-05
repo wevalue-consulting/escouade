@@ -2,6 +2,11 @@ import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
 import { productName } from "@openbot/shared/product-name";
 import { and, eq } from "drizzle-orm";
+import {
+  isConsultationInitiator,
+  luEnConsultation,
+  refusHorsConsultation,
+} from "../../agents/consultation";
 import { notShownWholeRefusal } from "../../approvals/always-ask";
 import { safetyRequirement } from "../../approvals/policy";
 import {
@@ -267,6 +272,36 @@ export function callMethods(context: StoreContext) {
           `${input.ref} is not available during a check-in, which can only read what the person connected.`,
           null,
         );
+      }
+      /*
+       * Escouade (#82) : UNE CONSULTATION NE FAIT QUE LIRE, ET CELA SE DÉCIDE AUSSI ICI. Le tour d'un
+       * spécialiste consulté par son chef d'équipe n'appelle qu'une lecture revue
+       * (`luEnConsultation`, sans `ownCredential`). Le chargeur ne lui propose rien d'autre
+       * (`restrictToolsForRun`) ; c'est la même règle à la porte que tout appel passe, avant la
+       * règle, le coffre et le fournisseur. Une lecture admise est jugée comme en conversation : si
+       * elle demande une validation, le spécialiste s'arrête et la rend.
+       */
+      if (
+        isConsultationInitiator(input.initiator) &&
+        !(
+          advertised[0] &&
+          luEnConsultation(entry, serverId, toolName, advertised[0])
+        )
+      ) {
+        await recordAuditEvent(auditStore, {
+          eventType: "mcp.call_rejected",
+          targetType: "mcp_tool",
+          targetId: input.ref,
+          ...(input.initiator ? { initiator: input.initiator } : {}),
+          payload: {
+            actor: auditActor,
+            bot: input.botId,
+            server: serverId,
+            tool: toolName,
+            refusal: "consultation_not_a_read",
+          },
+        });
+        throw new PluginRefusedError(refusHorsConsultation(input.ref), null);
       }
       const effect = checkIn
         ? "read"

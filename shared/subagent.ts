@@ -13,30 +13,46 @@ export const SUBAGENT_TOOL = "run_subagent";
 /** How many subagents one answer may start. The next one is refused with a sentence. */
 export const SUBAGENTS_PER_ANSWER = 5;
 
-/** What a subagent hands back to the Bot that started it, and what its card is drawn from. */
-export type SubagentResult =
-  /** It finished: its answer, and where its steps are. */
-  | { answer: string; threadId: string; steps: number }
+/**
+ * Escouade (#82) : ce qu'un résultat porte de plus quand le chef d'équipe a consulté un collègue de
+ * son équipe (`colleague`), plutôt que de lancer une copie de lui-même.
+ */
+export type ConsultationFields = {
+  /** Le collègue consulté. Absent pour un sous-agent. */
+  colleague?: { id: string; name: string };
   /**
-   * It stopped before an action that needs the person's yes. Nothing was done and nobody was asked;
-   * `next` tells the Bot to do it itself, in the conversation, where the person is asked as usual.
+   * Ce que la personne lit sur la carte, quand ce n'est pas ce que lit le chef d'équipe : un échec,
+   * un arrêt avant une lecture à valider. Voir `./consultation.ts`.
    */
-  | {
-      handedBack: {
-        /** The tool it called, by the name the model is offered. */
-        tool: string;
-        args: unknown;
-        /** Why it stopped, as the approval gate said it. */
-        reason: string;
-        /** What it had said before stopping, if anything: the why, in its own words. */
-        said?: string;
-      };
-      next: string;
-      threadId: string;
-      steps: number;
-    }
-  /** It ran and did not finish. */
-  | { error: string; threadId: string; steps: number };
+  personne?: string;
+};
+
+/** What a subagent hands back to the Bot that started it, and what its card is drawn from. */
+export type SubagentResult = ConsultationFields &
+  /** It finished: its answer, and where its steps are. */
+  (
+    | { answer: string; threadId: string; steps: number }
+    /**
+     * It stopped before an action that needs the person's yes. Nothing was done and nobody was asked;
+     * `next` tells the Bot to do it itself, in the conversation, where the person is asked as usual.
+     */
+    | {
+        handedBack: {
+          /** The tool it called, by the name the model is offered. */
+          tool: string;
+          args: unknown;
+          /** Why it stopped, as the approval gate said it. */
+          reason: string;
+          /** What it had said before stopping, if anything: the why, in its own words. */
+          said?: string;
+        };
+        next: string;
+        threadId: string;
+        steps: number;
+      }
+    /** It ran and did not finish. */
+    | { error: string; threadId: string; steps: number }
+  );
 
 /** The result, read back from the text a tool call carries, or null when it is not one. */
 export function readSubagentResult(text: string): SubagentResult | null {
@@ -53,18 +69,35 @@ export function readSubagentResult(text: string): SubagentResult | null {
   const result = parsed as Record<string, unknown>;
   if (typeof result.threadId !== "string" || typeof result.steps !== "number")
     return null;
-  if (typeof result.answer === "string") return result as SubagentResult;
-  if (typeof result.error === "string") return result as SubagentResult;
   const handedBack = result.handedBack as Record<string, unknown> | undefined;
-  if (
-    handedBack &&
-    typeof handedBack === "object" &&
-    typeof handedBack.tool === "string" &&
-    typeof handedBack.reason === "string" &&
-    typeof result.next === "string"
-  )
-    return result as SubagentResult;
-  return null;
+  const known =
+    typeof result.answer === "string" ||
+    typeof result.error === "string" ||
+    (handedBack &&
+      typeof handedBack === "object" &&
+      typeof handedBack.tool === "string" &&
+      typeof handedBack.reason === "string" &&
+      typeof result.next === "string");
+  if (!known) return null;
+  // Escouade (#82) : les champs d'une consultation, gardés seulement quand ils sont bien formés.
+  const { colleague, personne, ...rest } = result;
+  const consulted =
+    colleague &&
+    typeof colleague === "object" &&
+    typeof (colleague as { id?: unknown }).id === "string" &&
+    typeof (colleague as { name?: unknown }).name === "string"
+      ? {
+          colleague: {
+            id: (colleague as { id: string }).id,
+            name: (colleague as { name: string }).name,
+          },
+        }
+      : {};
+  return {
+    ...rest,
+    ...consulted,
+    ...(typeof personne === "string" && personne.trim() ? { personne } : {}),
+  } as SubagentResult;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

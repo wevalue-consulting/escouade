@@ -49,6 +49,7 @@ export async function steeringOf(
       memory: "the owner, who chose the sync's fixed arguments";
       responsibility: "the owner, and outside input when any source is not manual or schedule";
       handoff: "whatever started the first run, read from origin; refused without one";
+      consultation: "whatever started the first run, read from origin; refused without one";
       deployment: "refused — no person is behind it";
     }
   >;
@@ -69,6 +70,23 @@ export async function steeringOf(
         return {
           kind: "refuse",
           why: "a handoff that does not say what started it",
+        };
+      }
+      return steeringOf(initiator.origin, sourcesOf);
+    /*
+     * Escouade (#82) : un spécialiste consulté par son chef d'équipe agit pour la même personne, comme
+     * un relais : c'est ce qui a lancé la première exécution qui le dirige. Son `origin` est toujours
+     * la racine (`consultationInitiator`) ; sans elle, ou avec un saut pour racine, il est refusé.
+     */
+    case "consultation":
+      if (
+        !initiator.origin ||
+        initiator.origin.kind === "handoff" ||
+        initiator.origin.kind === "consultation"
+      ) {
+        return {
+          kind: "refuse",
+          why: "a consultation that does not say what started it",
         };
       }
       return steeringOf(initiator.origin, sourcesOf);

@@ -71,7 +71,8 @@ solliciter :
 
 Le paquet par défaut livre `chef-equipe` (« Chef d'équipe », tête `tete-19`), qui a pour équipe
 Courrier, Subventions, Veille et Documentation. Ni l'Assistant général, ni les collègues distants
-(`risk-analyst`, `picked-harness`) n'en font partie. Il n'a ni application ni compétence.
+(`risk-analyst`, `picked-harness`) n'en font partie. Il n'a ni application ni compétence. Ce qu'il
+fait de son équipe : [Une équipe de collègues IA](#une-équipe-de-collègues-ia).
 
 **Ce que le paquet déclare, et ce que l'écran ajoute.** Le paquet l'emporte sur ce qu'il déclare,
 l'écran ajoute :
@@ -98,10 +99,9 @@ collègue est chef d'équipe, et la section s'intitule **Son équipe**. Son équ
 ses droits `bot`, réglés juste en dessous, collègue par collègue : il n'y a pas d'autre réglage.
 
 - **Relais et consultation.** Un droit `bot` permet à tout collègue IA de passer le relais. Seul un
-  chef d'équipe consultera en plus les collègues de son équipe, pour reprendre leurs réponses dans
-  la sienne. L'écran le dit sous les deux titres de la section.
-- **À venir : la consultation** ([#82](https://github.com/wevalue-consulting/escouade/issues/82)).
-  D'ici là, le marqueur est enregistré et affiché, mais il ne change rien à ce que fait le collègue.
+  chef d'équipe consulte en plus les collègues de son équipe, pour reprendre leurs réponses dans la
+  sienne. L'écran le dit sous les deux titres de la section. Ce que fait un chef d'équipe :
+  [Une équipe de collègues IA](#une-équipe-de-collègues-ia).
 - **Collègues intégrés seulement.** Seul un collègue intégré peut être chef d'équipe :
   - un collègue `built-in` du paquet ;
   - un collègue créé à l'écran sur un déploiement sans Bot géré ;
@@ -442,6 +442,61 @@ service, recréez-le à votre nom avec la même adresse et partagez-le. Voir le
 Le formulaire demande directement l'adresse de l'agent et sa clé éventuelle. La liste des frameworks
 d'OpenBot (CrewAI, LangChain, Google ADK…) n'est plus proposée : Escouade ne livre aucun de leurs
 conteneurs.
+
+## Une équipe de collègues IA
+
+**Disponible** ([#82](https://github.com/wevalue-consulting/escouade/issues/82)). Un chef d'équipe
+répartit une demande entre les collègues IA de son équipe. Il consulte chacun avec `run_subagent`,
+en le nommant dans `colleague`, et les consultations indépendantes tournent en même temps. Il reçoit
+les réponses dans le même tour, les vérifie et en fait la synthèse. Ses consignes de coordination
+s'ajoutent à son prompt dans une section `team_lead`, juste après son rôle, avec la liste de son
+équipe relue à chaque tour. Un chef d'équipe se déclare dans le paquet
+([Livrer une équipe dans le paquet](#livrer-une-équipe-dans-le-paquet)), ou se marque à l'écran
+([Marquer un chef d'équipe à l'écran](#marquer-un-chef-déquipe-à-lécran)).
+
+**Son équipe.** Les collègues IA que ses droits `bot` lui permettent de solliciter, s'ils sont
+intégrés, visibles de la personne et pas en pause. À chaque consultation, le serveur relit le
+marqueur, le droit `bot`, la visibilité et la pause : un droit retiré compte dès l'appel suivant,
+même au milieu d'un tour. Dans l'édition personnelle, l'équipe est l'ensemble des collègues de la
+personne. Un collègue distant n'est jamais consulté. Sans le marqueur, un collègue ne consulte
+personne : `run_subagent` reste pour lui le sous-agent habituel, une copie de lui-même.
+
+**Un spécialiste consulté ne fait que lire.** Il agit pour la même personne, avec ses propres
+consignes et ses propres applications, jamais avec celles du chef d'équipe. Il ne reçoit pas la
+conversation, seulement la tâche que le chef d'équipe lui écrit. Ne lui sont proposés que :
+
+- les outils d'application que leur entrée revue nomme comme des lectures (`reviewedRead`), y
+  compris sur une application à clé de service comme [Grist](#brancher-grist) ;
+- trois outils intégrés : `recall_personal_memory`, `search_tools` et `show_app_access`.
+
+Rien d'autre : ni écriture, même autorisée sans demander par une règle d'action, ni ordinateur, ni
+recherche sur le web (Veille ne cherche pas sur le web pendant une consultation), ni sous-agent, ni
+relais, ni consultation. Cette liste est appliquée deux fois : aux outils proposés, revérifiés à
+chaque exécution, puis à la porte de chaque appel, qui refuse tout autre appel avant la règle, le
+coffre et le fournisseur, et l'inscrit au registre (`mcp.call_rejected`, raison
+`consultation_not_a_read`). Une lecture qui demande une validation arrête le spécialiste, et sa
+demande est retirée : la personne ne reçoit pas de carte de validation, et le chef d'équipe lui dit
+qu'il s'est arrêté. Une action que le spécialiste propose revient à la personne comme une
+proposition.
+
+**Limites.**
+
+- Cinq sous-agents ou consultations par réponse, ensemble. Au-delà, la consultation est refusée.
+- 4 minutes par consultation, depuis son lancement (`consultationTimeoutMs`,
+  `toolkit/src/limits.ts`). Un tour qui ne vient pas du navigateur, une tâche programmée par
+  exemple, a une échéance : la consultation s'arrête au plus tard 60 s avant, et elle est refusée
+  s'il reste moins de 60 s. Le chef d'équipe dit dans le même tour qui n'a pas répondu.
+- Un refus du fournisseur pour quota rend la consultation en échec.
+- Pas de plafond de consultations pour toute l'instance.
+
+**Au registre.** Les actions d'un spécialiste consulté portent le genre d'initiateur `consultation`
+(« Consulté par un chef d'équipe » à l'écran) et l'identifiant du tour du chef d'équipe. Elles
+restent dans la chaîne de la demande ([Suivre une demande dans le registre](#suivre-une-demande-dans-le-registre)).
+
+**Avant de donner une application à un chef d'équipe.** Celui du paquet par défaut n'en a aucune.
+Si vous lui en donnez, ses écritures suivent ses propres règles d'action, comme pour tout collègue
+IA. Mais un contenu piégé qu'un spécialiste a lu peut alors pousser une écriture par le chef
+d'équipe : gardez-lui des règles qui demandent une validation.
 
 ## Écrans masqués
 

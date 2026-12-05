@@ -47,6 +47,11 @@ import {
   CoworkerUnavailableError,
 } from "./agents/agent-resolver";
 import { attributeBotAnswers } from "./agents/bot-answers";
+import {
+  type Coequipier,
+  consignesDuChef,
+  equipeDuChef,
+} from "./agents/equipe";
 import { frameworkOf } from "./agents/framework";
 import { takesModelChoice } from "./agents/harness-model";
 import {
@@ -711,7 +716,15 @@ export function builtInAgentConfiguration(
    * nobody knows yet (a Bot built before its first request), and the computer guidance goes in
    * whenever the deployment has a computer, as it always did.
    */
-  run: { mode?: RunMode; usesComputer?: boolean } = {},
+  run: {
+    mode?: RunMode;
+    usesComputer?: boolean;
+    /**
+     * Escouade (#82) : l'équipe qu'un chef d'équipe peut consulter dans ce tour, lue avec son outil
+     * `run_subagent` (`equipeDuChef`). Présente, le prompt porte la section `team_lead`.
+     */
+    equipe?: readonly Coequipier[];
+  } = {},
 ): BuiltInAgentConfiguration {
   const unattended = isUnattended(run.mode);
   if (!apiKey && !planModel) {
@@ -800,6 +813,13 @@ export function builtInAgentConfiguration(
               `${agent.systemPrompt}\n\n${ROLE_SCOPE_GUIDANCE}`,
             ),
           ]),
+      /*
+       * Escouade (#82) : comment un chef d'équipe travaille avec son équipe, juste après ce qu'il fait
+       * (son rôle) et avant les consignes de la personne. La liste est celle du tour.
+       */
+      ...(run.equipe
+        ? promptSection("team_lead", consignesDuChef(run.equipe))
+        : []),
       ...promptSection("person_instructions", standing),
       /*
        * Unconditional: how to work, when to ask (OpenBot asks before consequential actions, so the
@@ -1657,6 +1677,8 @@ async function buildAgent(
     timeZone?: string,
     /** What the Bot is told for the skill this run's message picked. See `picked-skill.ts`. */
     pickedSkill?: string,
+    /** Escouade (#82) : l'équipe d'un chef d'équipe, pour la section `team_lead`. */
+    equipe?: readonly Coequipier[] | null,
   ) => {
     /*
      * What waits behind a search, decided where the run's tools are final. The count includes what
@@ -1698,6 +1720,7 @@ async function buildAgent(
          * whose owner's computer it may use. Unknown before the first request.
          */
         ...(input ? { usesComputer: input.tools.some(isComputerTool) } : {}),
+        ...(equipe ? { equipe } : {}),
       },
     );
     // What really waits: nothing, when the model could not be wrapped and is sent every tool.
@@ -1803,6 +1826,9 @@ async function buildAgent(
           : tool,
       );
       signal.throwIfAborted();
+      // Escouade (#82) : l'équipe d'un chef d'équipe, relue à chaque tour avec son `run_subagent`.
+      const equipe = await equipeDuChef(passing);
+      signal.throwIfAborted();
       const tools = passing.length > 0 ? [...offered, ...passing] : offered;
       // Nothing added and nothing narrowed means nothing to rebuild, and reusing the agent already
       // built for this request keeps that path allocation-for-allocation what it was.
@@ -1825,6 +1851,7 @@ async function buildAgent(
             runModel,
             timeZone,
             pickedSkill,
+            equipe,
           );
     },
   );

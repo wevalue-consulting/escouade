@@ -41,9 +41,12 @@ import { createHandoffDesk } from "./agents/handoff";
 import { createHandoffRunner } from "./agents/handoff-runner";
 import { startHandoffDelivery } from "./agents/handoff-wiring";
 import { runsIsolated } from "./agents/isolation";
+import { createConsultationScope } from "./agents/consultation";
+import { createEquipes, lignesDAgents } from "./agents/equipe";
 import {
   configureBotLifecycle,
   createBotLifecycleStore,
+  isBotPaused,
 } from "./agents/lifecycle";
 import { createBotReset } from "./agents/lifecycle-reset";
 import { createAgentProfileStore } from "./agents/profile-store";
@@ -2013,6 +2016,7 @@ const buildAgentFor = async ({
   initiator,
   depth,
   subagent,
+  echeance,
 }: {
   ownerUserId: string;
   agentId: string;
@@ -2020,6 +2024,8 @@ const buildAgentFor = async ({
   depth?: number;
   /** A subagent's run: the same Bot with no coordination. See agents/subagent.ts. */
   subagent?: boolean;
+  /** Escouade (#82) : l'échéance du tour sans navigateur, pour les consultations d'un chef d'équipe. */
+  echeance?: number;
 }) => {
   const actor = await actorFor(ownerUserId);
   let agent: AbstractAgent | undefined;
@@ -2028,6 +2034,7 @@ const buildAgentFor = async ({
       initiator,
       depth,
       ...(subagent ? { subagent } : {}),
+      ...(echeance ? { echeance } : {}),
     });
   } catch (error) {
     if (!(error instanceof CoworkerUnavailableError)) throw error;
@@ -2112,7 +2119,26 @@ const subagents = createSubagents({
     database,
     ...(durableRunner ? { memory: durableRunner } : {}),
   }),
+  /*
+   * Escouade (#82) : un chef d'équipe consulte un collègue de son équipe. Le marqueur, les droits
+   * `bot`, la visibilité et la pause, relus à chaque tour et à chaque appel (agents/equipe.ts).
+   */
+  consultation: {
+    equipes: createEquipes({
+      // Null plutôt qu'une erreur : un rôle illisible ne donne aucun collègue (échoue fermé).
+      actorFor: (userId) => actorFor(userId).catch(() => null),
+      roster: (actor) => agentProfileStore.list(actor),
+      atteignables: (chefId) => pluginStore.botsReachableFrom(chefId),
+      enPause: isBotPaused,
+      lignes: lignesDAgents(database),
+    }),
+  },
 });
+/*
+ * Escouade (#82) : ce qu'un spécialiste consulté peut lire, relu à chaque question : les lectures
+ * revues du catalogue, hors recherche sur le web (agents/consultation.ts).
+ */
+const consultationScope = createConsultationScope({ catalogue: pluginStore });
 
 /**
  * The runtime, and the two things beside it a hop needs.
@@ -2150,6 +2176,7 @@ const actorAgentResolver = createActorAgentResolver({
         loadToolsForActor(actorId, initiator),
       ),
       checkInScope,
+      consultationScope,
     ),
   /*
    * Which apps each Bot can use for this person, by name and connection state, so a Bot holding
@@ -2169,7 +2196,7 @@ const actorAgentResolver = createActorAgentResolver({
   selectionForActor,
   agentFetch,
   // Handing work on and asking a person, then a subagent of its own, offered on every run.
-  handoffForActor: (actorId, initiator, depth) =>
+  handoffForActor: (actorId, initiator, depth, echeance) =>
     restrictCoordinationForRun(initiator, async (botId, input) => [
       ...(await coordinationForActor(actorId, initiator, depth)(botId, input)),
       subagents.toolForRun({
@@ -2181,6 +2208,8 @@ const actorAgentResolver = createActorAgentResolver({
         ...productTelemetry.lineageOf(actorId, input.forwardedProps),
         initiator: initiator ?? PERSON_INITIATOR,
         ...(depth ? { depth } : {}),
+        // Escouade (#82) : l'échéance du tour sans navigateur qui demande.
+        ...(echeance ? { echeance } : {}),
       }),
     ]),
   loadInstructionsForActor,

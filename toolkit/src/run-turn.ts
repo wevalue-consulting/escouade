@@ -614,6 +614,18 @@ export class EmptyTurnError extends Error {
 }
 
 /**
+ * Escouade (#82) : un tour arrêté par son délai, ou que l'arrêt n'a pas pu stopper à temps. Le
+ * message reste celui d'avant ; la classe laisse un appelant le reconnaître sans lire le texte : une
+ * consultation dépassée est rendue au chef d'équipe avec la phrase de la spec, pas comme une erreur.
+ */
+export class TurnTimedOutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TurnTimedOutError";
+  }
+}
+
+/**
  * The outcome as the caller receives it: a reply, or the error that names what happened.
  *
  * For a lost lock and a deadline, `stopped` is awaited first — the reference's own order
@@ -633,7 +645,7 @@ async function conclude(
       throw outcome.error;
     case "timedOut":
       await stopped;
-      throw new Error(
+      throw new TurnTimedOutError(
         `The routine's turn was stopped after ${Math.round(turnTimeoutMs / 1000)}s.`,
       );
     case "suspended":
@@ -662,6 +674,12 @@ export function createTurnRunner(options: {
     agentId: string;
     initiator: AuditInitiator;
     depth?: number;
+    /**
+     * Escouade (#82) : l'échéance de ce tour, en millisecondes depuis l'époque : son lancement plus
+     * `turnTimeoutMs`. Un chef d'équipe qui consulte un collègue arrête la consultation au moins
+     * `TURN_LIMITS.consultationMarginMs` avant. Seul un tour sans navigateur en a une.
+     */
+    echeance?: number;
   }) => Promise<AbstractAgent>;
   toolsForTurn?: (input: {
     ownerUserId: string;
@@ -708,6 +726,12 @@ export function createTurnRunner(options: {
   } = options;
 
   return async (hostTurn) => {
+    /*
+     * Escouade (#82) : l'échéance du tour, comptée depuis son lancement. Prise avant l'admission et la
+     * construction du collègue IA, donc jamais plus tard que l'arrêt réel, dont le minuteur part
+     * après elles.
+     */
+    const echeance = Date.now() + turnTimeoutMs;
     let {
       ownerUserId,
       routineId,
@@ -836,6 +860,7 @@ export function createTurnRunner(options: {
       agentId,
       initiator,
       ...(depth ? { depth } : {}),
+      echeance,
     });
     agent.threadId = threadId;
     /*
@@ -1086,7 +1111,7 @@ export function createTurnRunner(options: {
         deadline.unref?.();
         backstop = setTimeout(() => {
           reject(
-            new Error(
+            new TurnTimedOutError(
               `The routine's turn did not finish within ${Math.round(turnTimeoutMs / 1000)}s and could not be stopped.`,
             ),
           );

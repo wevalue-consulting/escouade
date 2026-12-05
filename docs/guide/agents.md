@@ -78,6 +78,39 @@ Le bouton **Connecter un agent externe**, qui relie le collègue IA à un agent 
 proposé qu'aux administrateurs : ses conversations partiraient hors d'Escouade. Un collègue IA externe
 qu'un administrateur a partagé avec vous s'utilise comme les autres.
 
+## Confier une demande à un chef d'équipe
+
+**Disponible.** Un chef d'équipe (« Chef d'équipe » dans le paquet par défaut) ne fait pas le
+travail de ses spécialistes : il répartit votre demande entre les collègues IA de son équipe. Pour
+« Où en est la demande de subvention de la commune, et qu'avons-nous reçu d'elle ? » :
+
+1. il découpe la demande en questions, une pour Subventions, une pour Courrier ;
+2. il les consulte en même temps. Chacun ne reçoit que la question que le chef d'équipe lui écrit,
+   pas votre conversation ;
+3. il vérifie les réponses et les compare ;
+4. il en fait la synthèse, en nommant le collègue d'où vient chaque point, avec ses sources ;
+5. il dit ce qui manque : un collègue qui n'a pas répondu, une question sans réponse, une action
+   proposée qui reste à faire.
+
+Chaque consultation s'affiche comme une étape de sa réponse, avec la réponse du spécialiste. Une
+consultation refusée ou en échec le dit en une phrase, par exemple « Subventions est en pause : il
+n'a pas été consulté. »
+
+**Ce qu'un spécialiste consulté peut faire.** Lire, pour vous, avec ses propres applications : les
+lectures de ses applications, votre mémoire, la recherche parmi ses outils. Il n'écrit rien,
+n'envoie rien, n'utilise pas son ordinateur, ne cherche pas sur le web et ne consulte personne.
+Une action qu'il juge utile, il la propose : le chef d'équipe vous la rend comme une proposition,
+jamais comme une action faite. Pour la faire faire, ouvrez une conversation avec ce collègue IA. Le
+bouton « Demander à » sur la carte de la consultation est **à venir**
+([#127](https://github.com/wevalue-consulting/escouade/issues/127)).
+
+Si une lecture demande votre validation, le spécialiste s'arrête avant, sans rien lire, et la carte
+le dit : « Courrier s'est arrêté avant une lecture qui demande votre validation. » Demandez-la-lui
+dans sa propre conversation.
+
+**Limites.** Cinq consultations par réponse au plus, 4 minutes chacune, moins dans une tâche
+programmée. Un collègue en pause, ou relié à un agent externe, n'est pas consulté.
+
 ## Voir ce qu'il fait
 
 **Disponible.** Chaque collègue IA travaille sur un poste isolé, avec un navigateur, des fichiers et

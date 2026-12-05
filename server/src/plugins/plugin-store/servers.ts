@@ -35,6 +35,7 @@ import {
   customUrlRefusal,
   labelledRead,
   resolveServerUrl,
+  reviewedRead,
   serverCredentialKind,
   summaryFor,
   tokenHeaderFor,
@@ -2295,6 +2296,8 @@ export function serverMethods(context: StoreContext) {
                 effect: classifyTool(entry, tool.name, true, tool.effect),
                 destructive: tool.destructive,
                 labelledRead: labelledRead(entry, tool.name, tool),
+                // Escouade (#82) : ce qu'une consultation peut lire, sans `ownCredential`.
+                reviewedRead: reviewedRead(entry, tool.name, tool),
                 grantedTo: grants.get(ref) ?? [],
               };
             }),

@@ -722,7 +722,10 @@ describe("a Bot gives part of its work to a subagent", () => {
       content.includes(REFUSAL_MARKER),
     );
     expect(refused).toHaveLength(1);
-    expect(refused[0]).toContain("up to 5 subagents");
+    // Escouade (#82) : le refus du plafond, commun aux sous-agents et aux consultations, en français.
+    expect(refused[0]).toContain(
+      "Aucune consultation lancée : une réponse lance au plus 5 sous-agents ou consultations, et celle-ci l'a fait. Fais cette partie toi-même.",
+    );
     expect(
       subagentRequests().filter((request) => toolResults(request).length === 0),
     ).toHaveLength(5);
