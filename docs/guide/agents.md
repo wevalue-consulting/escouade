@@ -46,7 +46,7 @@ la carte répondue, elle ne revient plus sur vos cartes.
 
 ### Revoir l'accueil : Découvrir
 
-**Découvrir**, dans le menu qui s'ouvre sous votre nom, rejoue l'accueil quand vous le voulez :
+**Découvrir**, dans le menu qui s'ouvre quand vous cliquez sur votre nom, rejoue l'accueil quand vous le voulez :
 **Bienvenue dans Escouade**, **Vos collègues IA**, puis la bulle de la carte de validation, posée sur
 une carte d'exemple. Le bouton de Vos collègues IA y passe à l'écran suivant au lieu d'ouvrir une
 conversation, et répondre à la carte d'exemple n'envoie rien. **Terminé**, ou **Passer** sur le

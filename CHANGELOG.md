@@ -197,7 +197,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   secondes sur tout l'écran, et plus seulement sur les écrans de validation.
 - **Découvrir** (#85, spec 03 §5) : une entrée du menu du compte (`/decouvrir`) rejoue Bienvenue,
   Vos collègues IA et la bulle de la carte de validation, posée sur une carte d'exemple. Elle
-  n'écrit rien : ni `approvalCardExplained`, ni la conversation de départ, ni l'étape de l'accueil.
+  n'écrit ni `approvalCardExplained`, ni la conversation de départ, ni l'étape de l'accueil ; seul
+  l'interrupteur « Vigilance renforcée » de Bienvenue agit, si on le bascule.
   Le bouton de Vos collègues IA y passe à l'écran suivant ; **Terminé** ramène là où l'on était.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)

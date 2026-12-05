@@ -23,8 +23,9 @@ const CHOIX: readonly ApprovalDecision[] = [
  *
  * UNE CARTE D'EXEMPLE, DITE COMME TELLE. La bulle est celle de la vraie carte (`ApprovalBubble`),
  * avec les mêmes phrases (`CHOICE_WORDS`), au-dessus d'une carte ordinaire et de ses quatre choix.
- * Rien ne part : répondre plie la carte sur sa réponse, sans requête ; fermer la bulle, par son
- * bouton ou par Échap, la ferme ici seulement et rend le focus au choix de la carte.
+ * Rien ne part : répondre plie la carte sur sa réponse, sans requête, et la bulle part avec ses
+ * choix, comme sur la vraie carte ; fermer la bulle, par son bouton ou par Échap, la ferme ici
+ * seulement et rend le focus au choix de la carte.
  * `approvalCardExplained` n'est ni lu ni écrit, et la bulle ne prend pas la place de celle d'une
  * vraie carte (`useBubbleClaim` n'est pas appelé) : la première vraie carte garde la sienne.
  *
@@ -116,7 +117,11 @@ export function ExampleApprovalCard() {
           "An example: nothing is saved, and your answer isn't sent anywhere.",
         )}
         describedBy={bubbleOpen ? bubbleId : undefined}
-        onSubmit={(value) => setAnswer(value as ApprovalDecision)}
+        onSubmit={(value) => {
+          // Comme la vraie carte : répondue, elle n'a plus de choix à expliquer, et la bulle part.
+          setBubbleOpen(false);
+          setAnswer(value as ApprovalDecision);
+        }}
         options={options}
         title={t(
           "Enregistrer le fichier compte-rendu.md dans votre espace de travail",

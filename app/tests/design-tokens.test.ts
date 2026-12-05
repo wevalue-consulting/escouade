@@ -256,25 +256,34 @@ describe("default look tokens", () => {
   });
 
   /*
-   * Escouade (#84, #85) : dans l'accueil et dans « Découvrir », aucun texte n'est écrit en
-   * `text-primary` sur une teinte `bg-primary/…` : il n'y tient pas 4,5:1 (4,48 en clair, 2,87 en
-   * sombre sur `/10`). La pastille « Chef d'équipe » prend `text-foreground`, vérifié ci-dessus. Lu
-   * dans les `className="…"` écrits en clair, classe par classe ; une liste montée par `cn(…)`
-   * n'est pas lue.
+   * Escouade (#84, #85) : dans l'accueil, « Découvrir », la bulle et la carte de validation, et les
+   * propositions de départ, aucun texte n'est écrit en `text-primary` sur une teinte
+   * `bg-primary/…` : il n'y tient pas 4,5:1 (4,48 en clair, 2,87 en sombre sur `/10`). La pastille
+   * « Chef d'équipe » prend `text-foreground`, vérifié ci-dessus. Lu dans les `className="…"` écrits
+   * en clair, classe par classe, préfixes (`hover:`, `dark:`…) compris ; une liste montée par
+   * `cn(…)` n'est pas lue.
    */
   test("l'accueil n'écrit pas en violet sur une teinte violette", () => {
     const found: string[] = [];
-    for (const file of new Glob("*.tsx").scanSync(
-      fileURLToPath(new URL("../src/components/onboarding/", import.meta.url)),
-    )) {
-      const text = read(`../src/components/onboarding/${file}`);
-      for (const match of text.matchAll(/className="([^"]*)"/g)) {
-        const classes = (match[1] ?? "").split(/\s+/);
-        if (
-          classes.some((name) => /^bg-primary\/\d+$/.test(name)) &&
-          classes.includes("text-primary")
-        )
-          found.push(`${file}: ${match[1]}`);
+    const base = (name: string) => name.slice(name.lastIndexOf(":") + 1);
+    for (const folder of [
+      "onboarding",
+      "approvals",
+      "decisions",
+      "starter-tour",
+    ]) {
+      for (const file of new Glob("**/*.tsx").scanSync(
+        fileURLToPath(new URL(`../src/components/${folder}/`, import.meta.url)),
+      )) {
+        const text = read(`../src/components/${folder}/${file}`);
+        for (const match of text.matchAll(/className="([^"]*)"/g)) {
+          const classes = (match[1] ?? "").split(/\s+/).map(base);
+          if (
+            classes.some((name) => /^bg-primary\/\d+$/.test(name)) &&
+            classes.includes("text-primary")
+          )
+            found.push(`${folder}/${file}: ${match[1]}`);
+        }
       }
     }
     expect(found).toEqual([]);

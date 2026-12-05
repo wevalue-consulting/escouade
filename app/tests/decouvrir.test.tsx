@@ -30,6 +30,7 @@ import {
   CHOICE_WORDS,
   InlineApproval,
 } from "@/components/approvals/inline-approval";
+import { ExampleApprovalCard } from "@/components/onboarding/approval-card-step";
 import { appConfig } from "@/lib/generated/application-config";
 import { navigationFor } from "@/lib/navigation";
 import { queryClient } from "@/query-client";
@@ -360,6 +361,19 @@ test("Découvrir replays Welcome, Your Bots and the first card's bubble, and wri
   raconte(
     "Ensuite, la première vraie carte de Maya montre sa bulle, comme si « Découvrir » n'avait pas eu lieu.",
   );
+});
+
+test("answering the example card without closing its bubble takes the bubble away, as on a real card", async () => {
+  const view = render(<ExampleApprovalCard />);
+  expect(bubbleOf(view)).not.toBeNull();
+  fireEvent.click(
+    view.getByRole("button", { name: CHOICE_WORDS.allow_once.label }),
+  );
+  await waitFor(() => expect(bubbleOf(view)).toBeNull());
+  expect(
+    (await view.findAllByText(CHOICE_WORDS.allow_once.done)).length,
+  ).toBeGreaterThan(0);
+  expect(writes).toEqual([]);
 });
 
 test("Skip moves on at every step, and on the last one leaves; without a page behind, to the home page", async () => {
