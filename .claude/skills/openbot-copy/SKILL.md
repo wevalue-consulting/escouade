@@ -52,9 +52,8 @@ nom, un texte qui y renvoie le nomme tel qu'il s'affiche.
 
 **Jamais Intelligence ni CopilotKit** dans un texte affiché : nommer la partie (l'interface, le
 serveur, la base de données) ou la fonction (Mémoire, Compétences, Apprentissage).
-`tests/no-intelligence-in-user-copy.test.ts` et `tests/plain-setup-words.test.ts` échouent sur un
-texte qui les dit. Les noms de variables d'environnement, les adresses et le code gardent leur
-orthographe.
+Voir `tests/no-intelligence-in-user-copy.test.ts` et `tests/plain-setup-words.test.ts`. Les noms de
+variables d'environnement, les adresses et le code gardent leur orthographe.
 
 **L'administration peut nommer les choses exactes.** Une page d'administration peut citer
 `OPENAI_BASE_URL`, OAuth ou un nom de variable, car l'administrateur est celui qui les pose. Une page
@@ -91,7 +90,7 @@ modèle ne change pas.
 | Identifiant montré par ses mots : type d'évènement du registre, état d'une source de Mémoire, contrôle de « Ce qui se passerait », raison de fin d'une aide sur l'ordinateur | la personne | une table de mots en deux langues, lue par `app/src/lib/i18n/` |
 | Résultat d'outil, refus derrière `Refused.`, consigne, description d'outil | le modèle | inchangé |
 | Le même texte montré sur une carte | la personne | une variante pour la personne : `outcomeForPerson`, ligne `[pour-la-personne]` ou identifiant ; jamais le texte du modèle tel quel |
-| Texte écrit par le modèle pour la personne (relecture d'une question au registre) | la personne | la consigne nomme la langue de l'interface, transmise dans la requête |
+| Texte écrit par le modèle pour la personne (relecture d'une question au registre) | la personne | la consigne nomme la langue de l'interface, transmise dans la requête (#196, pas encore en place) |
 | Texte enregistré par défaut (description d'un collègue IA créé sans consignes) | la personne et le modèle | `t(fr, en)`, dans la langue de l'interface à la création |
 | Message envoyé hors de l'interface (notification, messagerie) | la personne, sans navigateur | la langue du déploiement, par le catalogue que lit le serveur (#196, pas encore en place) |
 

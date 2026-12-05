@@ -200,7 +200,9 @@ before writing a new one.
        )}
      </p>
    ) : credentials.data?.length === 0 ? (
-     <PageEmpty title={t("Aucun identifiant pour l'instant", "No credentials yet")} />
+     <PageEmpty title={t("Aucun identifiant pour l'instant", "No credentials yet")}>
+       {t("Ajoutez-en un avec Ajouter un identifiant.", "Add one with Add credential.")}
+     </PageEmpty>
    ) : (
      <PageRows>{/* rows */}</PageRows>
    )}
@@ -220,7 +222,7 @@ before writing a new one.
    data they are waiting on. Derive it from the mutation, not from `useState`:
    `disabled={... || createCredential.isPending}`.
 8. Read `app/src/components/manage/credentials-page.tsx`, which `routes/_authed/admin/credentials.tsx`
-   renders, for the whole pattern end to end; the example above is taken from it.
+   renders, for the whole pattern end to end; the example above is a shortened version of it.
 
 ### Procedure 4: Preload in a route
 

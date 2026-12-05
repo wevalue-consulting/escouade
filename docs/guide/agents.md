@@ -441,8 +441,11 @@ section **Apparence**, ligne **Langue**, permet de passer en anglais.
 Restent en anglais pour l'instant, dans l'interface en français :
 
 - les messages d'erreur du serveur, sauf les plus fréquents, déjà traduits ; parmi eux, les refus
-  de la dictée et ceux d'une pièce jointe qui n'est pas un PDF (image, type de fichier, taille,
-  nombre de fichiers) ; le refus d'un PDF est en français ;
+  de la dictée, et ceux d'une pièce jointe que l'application n'a pas pu refuser avant l'envoi : un
+  fichier dont le navigateur ne donne pas le type, la limite des fichiers en attente dans toutes vos
+  conversations, la limite par message atteinte entre deux envois, un échec de l'envoi. Les refus
+  que l'application fait avant l'envoi (SVG, format, taille, nombre de fichiers) et le refus d'un
+  PDF sont en français ;
 - quand l'onde de la dictée ne peut pas s'afficher, son texte (« Recording · waveform
   unavailable »), et ce qu'en lit un lecteur d'écran ;
 - dans une conversation : l'avis d'un collègue IA supprimé, celui qui dit que les conversations
@@ -462,9 +465,10 @@ Restent en anglais pour l'instant, dans l'interface en français :
   Composants d'interface** ;
 - les notifications envoyées hors de l'interface (téléphone, SMS, Slack, Teams) ;
 - dans l'administration : le titre « Trial mode » des règles d'action ; dans **Ce qui se passerait**,
-  les titres et résumés des contrôles, les choix de ce qui lance l'action et du type d'action, et
-  « (optional) » ; la relecture d'une question au registre ; les erreurs des assistants
-  d'administration.
+  les titres, résumés, fondements et réserves des contrôles, les choix de ce qui lance l'action et
+  du type d'action, « (optional) », l'indication de ce qu'il reste à choisir avant la vérification,
+  et ses messages d'échec ; les messages d'échec de **Composants d'interface** ; la relecture d'une
+  question au registre ; les erreurs des assistants d'administration.
 
 Le nom des actions d'une application reste celui que l'application leur donne, dans les deux
 langues.
