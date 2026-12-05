@@ -114,15 +114,36 @@ const METHOD_WORDS: Record<SignInMethod, string> = {
 };
 
 /**
- * A string with every credential it could contain removed.
+ * The ways a value can be written in a page's address or an error: as typed, and encoded for an
+ * address (`%40` for `@`), as a path or query part (`encodeURIComponent`) and as a submitted form
+ * (`+` for a space).
+ */
+function spellings(secret: string): string[] {
+  const form = new URLSearchParams({ v: secret }).toString().slice(2);
+  return [...new Set([secret, encodeURIComponent(secret), form])];
+}
+
+/**
+ * A string with every credential it could contain removed: the password, the code, and the
+ * username, which the model is not told either (spec 13, question 13).
  *
  * Belt and braces: nothing on the fill path is supposed to echo a value, but an error message from a
- * page or a browser is not something this module wrote, and it is about to be stored and shown.
+ * page or a browser is not something this module wrote, and it is about to be stored and shown. The
+ * address of the page a sign-in reached is a site's own, and a site can put the username in it.
+ * Matched without regard to case: a site may lower-case an address, and an encoded character may be
+ * written with lower-case hex digits (`%2b` for `%2B`). Hiding a little too much is a small cost;
+ * showing a credential is not.
  */
-function scrub(text: string, secrets: (string | undefined)[]): string {
+export function scrub(text: string, secrets: (string | undefined)[]): string {
   let out = text;
-  for (const secret of secrets)
-    if (secret && secret.length >= 3) out = out.split(secret).join("[hidden]");
+  for (const secret of secrets) {
+    if (!secret || secret.length < 3) continue;
+    for (const spelling of spellings(secret))
+      out = out.replace(
+        new RegExp(spelling.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
+        "[hidden]",
+      );
+  }
   return out.slice(0, 500);
 }
 
@@ -131,6 +152,18 @@ export function createSignInService(deps: SignInServiceDependencies) {
   const ttlMs = deps.ttlMs ?? DEFAULT_TTL_MS;
   const managerOn = async (owner: string) =>
     deps.passwordManagerEnabled ? deps.passwordManagerEnabled(owner) : true;
+  /**
+   * The username of a login the site took and that now waits on its code, by request, so the code
+   * step can hide it from the page it reaches too. Only in this process's memory, never stored, and
+   * gone once the code step ends or the request would have expired.
+   */
+  const awaitingCode = new Map<string, { username: string; until: Date }>();
+  const usernameAwaitingCode = (id: string) => {
+    const now = new Date();
+    for (const [key, entry] of awaitingCode)
+      if (entry.until <= now) awaitingCode.delete(key);
+    return awaitingCode.get(id)?.username;
+  };
 
   async function audit(
     eventType:
@@ -305,6 +338,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
         "This sign-in is already being entered.",
         409,
       );
+    const secrets = [code, usernameAwaitingCode(id)];
     let result: SignInCodeResult | undefined;
     let failure: string | undefined;
     // Where a failure leaves the request: asking for the code again, unless the site fell back to
@@ -318,7 +352,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
           code,
         },
       );
-      if (result.error) failure = scrub(result.error, [code]);
+      if (result.error) failure = scrub(result.error, secrets);
       else if (!result.submitted)
         failure = "The verification code could not be submitted.";
       else if (result.passwordFieldVisible) {
@@ -333,10 +367,11 @@ export function createSignInService(deps: SignInServiceDependencies) {
         error instanceof Error
           ? error.message
           : "The Bot's computer did not respond.",
-        [code],
+        secrets,
       );
     }
     if (failure) {
+      if (back === "pending") awaitingCode.delete(id);
       const reopened = await store.transition(owner, id, ["filling"], {
         status: back,
         fillingUntil: null,
@@ -353,7 +388,8 @@ export function createSignInService(deps: SignInServiceDependencies) {
       });
       throw new SignInRefusedError(failure, reopened ? 409 : 400);
     }
-    const page = result?.url ? scrub(result.url, [code]) : undefined;
+    awaitingCode.delete(id);
+    const page = result?.url ? scrub(result.url, secrets) : undefined;
     const done = await store.transition(owner, id, ["filling"], {
       status: "signed_in",
       fillingUntil: null,
@@ -478,6 +514,11 @@ export function createSignInService(deps: SignInServiceDependencies) {
         throw new Error(
           "The sign-in request changed while it was being entered.",
         );
+      if (credential.username)
+        awaitingCode.set(id, {
+          username: credential.username,
+          until: waiting.expiresAt,
+        });
       await audit(
         "computer.sign_in_code_requested",
         actor,

@@ -372,6 +372,13 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   éviction. Un run parti d'une mémoire vide ne raccourcit plus l'historique en base. Le démarrage ne
   relit plus toute la base : seulement les 1 000 conversations les plus récentes, chacune avec ses
   100 derniers runs. Chaque éviction laisse une ligne en français dans le journal.
+- **Connexion : le nom d'utilisateur masqué comme le mot de passe** (#223, spec 13 §1) : quand le
+  formulaire privé connecte un collègue IA, l'ordinateur marque le champ du nom d'utilisateur comme un
+  secret. La page vue ensuite par le collègue IA, réussite ou échec sur la même page, dit que le champ
+  est rempli, sans le nom, et l'écran en direct le montre en points. Le message d'erreur et l'adresse
+  de la page atteinte rendus au modèle sont nettoyés du nom, tel quel et encodé pour une adresse
+  (`%40`), sans tenir compte de la casse, au pas du code compris. Restent visibles : une page neuve
+  que le site préremplit avec le nom, et un site qui l'affiche après la connexion.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

@@ -70,6 +70,19 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   interdire au collègue IA de faire l'action.
 - **Secrets** : stockés chiffrés, jamais renvoyés par l'API, jamais montrés au modèle. Le registre
   note qu'un secret a été demandé et sa longueur, pas sa valeur.
+- **Connexion à un site par le formulaire privé** : le nom d'utilisateur est un secret vis-à-vis du
+  modèle, comme le mot de passe et le code (#223). L'ordinateur marque comme secrets les champs qu'il
+  remplit, nom d'utilisateur compris : la page vue ensuite par le collègue IA dit que le champ est
+  rempli, jamais avec quoi, et l'écran en direct le montre en points. Le résultat rendu au modèle
+  (message d'erreur, adresse de la page atteinte) est nettoyé du nom d'utilisateur, du mot de passe et
+  du code, tels quels et encodés pour une adresse (`%40` pour `@`, `+` pour une espace), sans tenir
+  compte de la casse. Le registre ne les porte pas. **Reste hors d'atteinte** : le marquage est un
+  attribut posé dans la page, il disparaît quand elle se recharge ; une page neuve que le site
+  préremplit avec le nom (une connexion en deux étapes, un nouveau formulaire après un échec) le
+  montre au collègue IA, comme un site qui affiche le nom après la connexion (« Bonjour
+  jean.dupont »). Au pas du code de vérification, le nom n'est gardé qu'en mémoire par l'instance du
+  serveur qui a reçu l'identifiant, jamais en base, jusqu'à l'échéance de la demande : si le code
+  arrive après un redémarrage ou sur une autre instance, seul le code est nettoyé à ce pas.
 - **Comptes personnels (Microsoft 365, Notion, Docs)** : chaque appel part avec le jeton de la personne qui
   demande, jamais celui d'une autre. Un collègue IA d'équipe publié ne prête jamais le compte de son
   propriétaire : il prend celui de la personne qui lui parle, avec son accord. Un appel qui nommerait
