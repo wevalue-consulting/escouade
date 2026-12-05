@@ -100,7 +100,7 @@ function dockerInstalls() {
 describe("bun installs come from a lockfile", () => {
   test("CI finds installs to check", () => {
     // A parser that matched nothing would pass every assertion below.
-    expect(workflowInstalls().length).toBeGreaterThan(5);
+    expect(workflowInstalls().length).toBeGreaterThan(500);
     expect(dockerInstalls().length).toBeGreaterThan(5);
   });
 
