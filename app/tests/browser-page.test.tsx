@@ -2186,7 +2186,11 @@ test("while a browser in the page opens on arrival, the page is laid out as it w
   // Strict mode runs the opening effect twice; the browser is still opened once.
   await waitFor(() => expect(opens()).toBe(1));
   await settleReactWork();
-  expect(await view.findByText("Opening your browser…")).toBeTruthy();
+  const waiting = await view.findByText("Opening your browser…");
+  // Escouade (#184, spec 10 §1) : le logo d'Escouade, décoratif et immobile ; le texte dit l'attente.
+  const logo = waiting.querySelector('svg[data-logo="escouade"]');
+  expect(logo?.getAttribute("aria-hidden")).toBe("true");
+  expect(logo?.getAttribute("class")).not.toContain("animate-pulse");
   expect(view.queryByLabelText(SCREEN)).toBeNull();
   expect(view.queryByRole("button", { name: "Record" })).toBeNull();
   expect(view.queryByRole("textbox", { name: "Address" })).toBeNull();
