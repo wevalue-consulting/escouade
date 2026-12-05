@@ -95,7 +95,7 @@ function fieldsOf(detail: string): InvalidField[] {
  * l'ajouter deux fois : le texte relu d'une conversation enregistrée repasse par ici à chaque tour.
  */
 export const INVALID_CALL_NOTE =
-  "This call was not run, so nothing was done: its arguments did not pass the check against the tool's input schema. This is a mistake in the call, not a sign that the tool lacks the option.";
+  "This call was not run, so nothing was done: its arguments did not pass the check against the tool's input schema. This is a mistake in the call, and is not by itself a sign that the tool lacks the option.";
 
 /** Au plus autant d'endroits nommés pour une clé, et de champs pour un appel. */
 const MOST_PLACES = 3;
@@ -138,11 +138,13 @@ function fieldLine(field: InvalidField, inputSchema: unknown): string {
       const refused = `${where}: "${key}" is not accepted at this position.`;
       if (inputSchema === undefined) return refused;
       const here = schemaPath(field.path);
-      const places = declaredAt(inputSchema, key).filter(
-        (place) => place !== here,
-      );
+      const declared = declaredAt(inputSchema, key);
+      const places = declared.places.filter((place) => place !== here);
+      // Said to be nowhere only when the whole schema was read and it is truly nowhere.
       if (places.length === 0)
-        return `${refused} The tool's input schema does not declare "${key}" anywhere else.`;
+        return declared.sure && declared.places.length === 0
+          ? `${refused} The tool's input schema does not declare "${key}" anywhere.`
+          : refused;
       return `${refused} The tool's input schema declares "${key}" ${places
         .map(placeText)
         .join(" and ")}.`;
@@ -168,33 +170,110 @@ function placeText(place: string): string {
   return place === "" ? "at the top level of the arguments" : `in \`${place}\``;
 }
 
+/** Au plus autant de niveaux lus dans le schéma, renvois compris. */
+const DEEPEST = 12;
+
+/**
+ * Ce qui, dans un schéma, peut porter des propriétés et que {@link declaredAt} ne lit pas. Un schéma
+ * qui en a ne permet pas d'affirmer qu'une clé n'est déclarée nulle part.
+ */
+const UNREAD = [
+  "patternProperties",
+  "dependentSchemas",
+  "prefixItems",
+  "if",
+  "then",
+  "else",
+  "not",
+] as const;
+
 /**
  * Les endroits du schéma d'entrée où `key` est une propriété déclarée : "" pour le niveau de
  * l'appel, `pages[]` pour chaque élément de `pages`. Les variantes (`anyOf`, `oneOf`, `allOf`) sont
- * lues au même endroit ; les renvois (`$ref`) ne sont pas suivis.
+ * lues au même endroit.
+ *
+ * LES RENVOIS SONT SUIVIS. Un schéma récursif (des blocs qui ont des blocs pour enfants) arrive au
+ * fournisseur avec ses renvois (`items: { $ref: "#/definitions/__schema0" }`) : sans les suivre, la
+ * note disait au modèle qu'une clé n'était déclarée nulle part alors qu'elle l'était, la fausse
+ * conclusion même que cette note doit empêcher. Un renvoi local (`#/definitions/…`, `#/$defs/…`) est
+ * lu là où il mène ; un renvoi déjà en cours de lecture sur ce chemin ne l'est pas une seconde fois,
+ * ses propriétés ayant déjà été vues plus haut.
+ *
+ * `sure` est faux quand une partie du schéma n'a pas pu être lue : un renvoi qui n'est pas local ou
+ * ne mène à rien, un mot-clé de {@link UNREAD}, un schéma plus profond que {@link DEEPEST}. Une clé
+ * introuvable ne se dit alors pas « déclarée nulle part ».
  */
-function declaredAt(schema: unknown, key: string): string[] {
+function declaredAt(
+  schema: unknown,
+  key: string,
+): { places: string[]; sure: boolean } {
   const found = new Set<string>();
-  const walk = (node: unknown, place: string, depth: number) => {
-    if (found.size >= MOST_PLACES || depth > 8) return;
+  let sure = true;
+  const walk = (
+    node: unknown,
+    place: string,
+    depth: number,
+    following: ReadonlySet<string>,
+  ) => {
+    if (found.size >= MOST_PLACES) return;
     if (!node || typeof node !== "object" || Array.isArray(node)) return;
-    const { properties, items, anyOf, oneOf, allOf } = node as Record<
-      string,
-      unknown
-    >;
+    if (depth > DEEPEST) {
+      sure = false;
+      return;
+    }
+    const fields = node as Record<string, unknown>;
+    const { properties, items, anyOf, oneOf, allOf, additionalProperties } =
+      fields;
+    if (typeof fields.$ref === "string") {
+      const ref = fields.$ref;
+      if (!following.has(ref)) {
+        const target = localTarget(schema, ref);
+        if (target === undefined) sure = false;
+        else walk(target, place, depth + 1, new Set([...following, ref]));
+      }
+    }
+    if (
+      UNREAD.some((word) => fields[word] !== undefined) ||
+      (additionalProperties !== null &&
+        typeof additionalProperties === "object")
+    )
+      sure = false;
     if (properties && typeof properties === "object") {
       if (Object.hasOwn(properties, key)) found.add(place);
       for (const [name, child] of Object.entries(properties))
-        walk(child, place === "" ? name : `${place}.${name}`, depth + 1);
+        walk(
+          child,
+          place === "" ? name : `${place}.${name}`,
+          depth + 1,
+          following,
+        );
     }
     for (const child of Array.isArray(items) ? items : [items])
-      walk(child, `${place}[]`, depth + 1);
+      walk(child, `${place}[]`, depth + 1, following);
     for (const variants of [anyOf, oneOf, allOf])
       if (Array.isArray(variants))
-        for (const variant of variants) walk(variant, place, depth + 1);
+        for (const variant of variants)
+          walk(variant, place, depth + 1, following);
   };
-  walk(schema, "", 0);
-  return [...found];
+  walk(schema, "", 0, new Set());
+  return { places: [...found], sure };
+}
+
+/**
+ * Où mène un renvoi local, `#` ou `#/…` (JSON Pointer, `~1` pour `/` et `~0` pour `~`), lu dans le
+ * schéma entier ; undefined pour un renvoi d'ailleurs, une ancre, ou un chemin qui ne mène à rien.
+ */
+function localTarget(root: unknown, ref: string): unknown {
+  if (ref === "#") return root;
+  if (!ref.startsWith("#/")) return undefined;
+  let node: unknown = root;
+  for (const raw of ref.slice(2).split("/")) {
+    const step = raw.replace(/~1/g, "/").replace(/~0/g, "~");
+    if (!node || typeof node !== "object" || !Object.hasOwn(node, step))
+      return undefined;
+    node = (node as Record<string, unknown>)[step];
+  }
+  return node ?? undefined;
 }
 
 /** Ce que lit la personne, dans chaque langue de l'interface. */

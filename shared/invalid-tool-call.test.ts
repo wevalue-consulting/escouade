@@ -126,12 +126,120 @@ describe("invalidToolCallForModel", () => {
       '- `pages[0]`: "parent" is not accepted at this position. The tool\'s input schema declares "parent" at the top level of the arguments.',
     );
     expect(told).toContain(
-      '- the top level of the arguments: "icon" is not accepted at this position. The tool\'s input schema does not declare "icon" anywhere else.',
+      '- the top level of the arguments: "icon" is not accepted at this position. The tool\'s input schema does not declare "icon" anywhere.',
     );
     // Without the schema, the field is still named.
     expect(invalidToolCallForModel(text)).toContain(
       '- `pages[0]`: "parent" is not accepted at this position.\n',
     );
+  });
+});
+
+/**
+ * Les renvois du schéma (revue de la PR 261). Un schéma récursif arrive au fournisseur avec ses
+ * `$ref` : ne pas les suivre faisait dire au modèle qu'une clé n'était déclarée nulle part alors
+ * qu'elle l'était, la fausse conclusion même de #251.
+ */
+describe("a key looked up through the schema's references", () => {
+  const TEXT_AT_TOP = refused("mcp__x__create", { blocks: [], text: "x" }, [
+    {
+      code: "unrecognized_keys",
+      keys: ["text"],
+      path: [],
+      message: 'Unrecognized key: "text"',
+    },
+  ]);
+  const BLOCK = {
+    type: "object",
+    properties: {
+      text: { type: "string" },
+      children: { type: "array", items: { $ref: "#/$defs/Block" } },
+    },
+    additionalProperties: false,
+  };
+  const ROOT =
+    '- the top level of the arguments: "text" is not accepted at this position.';
+
+  test("a local reference is followed, under $defs as under definitions", () => {
+    for (const [defs, ref] of [
+      ["$defs", "#/$defs/Block"],
+      ["definitions", "#/definitions/Block"],
+    ] as const) {
+      const schema = {
+        type: "object",
+        properties: { blocks: { type: "array", items: { $ref: ref } } },
+        additionalProperties: false,
+        [defs]: {
+          Block: {
+            type: "object",
+            properties: { text: { type: "string" } },
+            additionalProperties: false,
+          },
+        },
+      };
+      expect(invalidToolCallForModel(TEXT_AT_TOP, schema)).toContain(
+        `${ROOT} The tool's input schema declares "text" in \`blocks[]\`.`,
+      );
+    }
+  });
+
+  test("a recursive reference is followed once, and the walk ends", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        blocks: { type: "array", items: { $ref: "#/$defs/Block" } },
+      },
+      additionalProperties: false,
+      $defs: { Block: BLOCK },
+    };
+    const told = invalidToolCallForModel(TEXT_AT_TOP, schema) ?? "";
+    expect(told).toContain(
+      `${ROOT} The tool's input schema declares "text" in \`blocks[]\`.`,
+    );
+    expect(told).not.toContain("anywhere");
+    // The whole document as its own root: `#` itself.
+    const self = {
+      type: "object",
+      properties: {
+        label: { type: "string" },
+        children: { type: "array", items: { $ref: "#" } },
+      },
+      additionalProperties: false,
+    };
+    expect(invalidToolCallForModel(TEXT_AT_TOP, self)).toContain(
+      `${ROOT} The tool's input schema does not declare "text" anywhere.\n`,
+    );
+  });
+
+  test("a reference that cannot be followed never lets it say the key is nowhere", () => {
+    for (const ref of [
+      "https://example.org/block.json",
+      "#Block",
+      "#/$defs/Missing",
+    ]) {
+      const schema = {
+        type: "object",
+        properties: { blocks: { type: "array", items: { $ref: ref } } },
+        additionalProperties: false,
+      };
+      const told = invalidToolCallForModel(TEXT_AT_TOP, schema) ?? "";
+      expect(told).toContain(`${ROOT}\n`);
+      expect(told).not.toContain("anywhere");
+    }
+    // Nor does a part of the schema it does not read, nor an open object.
+    for (const unread of [
+      { patternProperties: { "^x": { type: "string" } } },
+      { additionalProperties: { type: "string" } },
+    ]) {
+      const told =
+        invalidToolCallForModel(TEXT_AT_TOP, {
+          type: "object",
+          properties: {
+            blocks: { type: "array", items: { type: "object", ...unread } },
+          },
+        }) ?? "";
+      expect(told).not.toContain("anywhere");
+    }
   });
 });
 

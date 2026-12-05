@@ -477,7 +477,9 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   une variante pour la personne (spec 11, §1), tirée de `shared/invalid-tool-call.ts` et lue par
   `app/src/lib/i18n/server-words.ts`. Le modèle reçoit toujours le texte exact, suivi d'une note en
   anglais : rien n'a été fait, chaque champ en cause, et, pour une clé refusée là où elle est, où le
-  schéma d'entrée de l'outil la déclare (« declares "parent" at the top level of the arguments »).
+  schéma d'entrée de l'outil la déclare (« declares "parent" at the top level of the arguments »),
+  renvois locaux (`$ref`) suivis, schémas récursifs compris. La note ne dit qu'une clé n'est
+  déclarée nulle part que si tout le schéma a pu être lu.
   La note est ajoutée sur le chemin du fournisseur, par une enveloppe du modèle des collègues IA
   intégrés (`toolkit/src/copilotkit/invalid-calls.ts`), dans l'exécution comme à la relecture d'une
   conversation ; ce que la conversation enregistre ne change pas. La validation elle-même ne change

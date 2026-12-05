@@ -76,7 +76,7 @@ const words = (text: string): Part[] => [
 ];
 
 /** A model that answers its steps with these parts, in order, and keeps every prompt it was sent. */
-function scripted(steps: Part[][], prompts: unknown[][]) {
+function scripted(steps: Part[][], prompts: unknown[][], sent: unknown[][]) {
   let step = 0;
   return {
     specificationVersion: "v3" as const,
@@ -86,8 +86,9 @@ function scripted(steps: Part[][], prompts: unknown[][]) {
     doGenerate: async () => {
       throw new Error("Only streamed here.");
     },
-    doStream: async (options: { prompt: unknown[] }) => {
+    doStream: async (options: { prompt: unknown[]; tools?: unknown[] }) => {
       prompts.push(options.prompt);
+      sent.push(options.tools ?? []);
       const parts = [
         { type: "stream-start", warnings: [] },
         ...(steps[step] ?? words("Done.")),
@@ -114,19 +115,24 @@ function scripted(steps: Part[][], prompts: unknown[][]) {
   };
 }
 
-async function run(steps: Part[][], history: Message[]) {
+async function run(
+  steps: Part[][],
+  history: Message[],
+  tool: { name: string; schema: unknown } = { name: TOOL, schema: SCHEMA },
+) {
   const prompts: unknown[][] = [];
+  const sent: unknown[][] = [];
   const executed: unknown[] = [];
   const agent = new BuiltInAgentWithSaneHistory(
     {
-      model: scripted(steps, prompts) as never,
+      model: scripted(steps, prompts, sent) as never,
       prompt: "Write pages in Notion.",
       maxSteps: 5,
       tools: [
         {
-          name: TOOL,
+          name: tool.name,
           description: "Create pages in Notion.",
-          parameters: parametersFor(SCHEMA as never),
+          parameters: parametersFor(tool.schema as never),
           execute: async (args: unknown) => {
             executed.push(args);
             return "Created.";
@@ -139,7 +145,7 @@ async function run(steps: Part[][], history: Message[]) {
   agent.threadId = "thread";
   agent.setMessages(history);
   await agent.runAgent({});
-  return { messages: agent.messages, prompts, executed };
+  return { messages: agent.messages, prompts, sent, executed };
 }
 
 type ToolResult = {
@@ -265,4 +271,62 @@ test("any other tool result reaches the model as it was", async () => {
   expect(executed).toHaveLength(1);
   const [result] = toolResults(prompts[1] ?? []);
   expect(result?.output).toEqual({ type: "text", value: "Created." });
+});
+
+/**
+ * Revue de la PR 261 : un schéma récursif (des blocs qui ont des blocs pour enfants) arrive au
+ * fournisseur avec ses renvois. Sans les suivre, la note disait au modèle que `text` n'était déclaré
+ * nulle part, alors qu'il l'est dans chaque bloc : la fausse conclusion de #251, dite par Escouade.
+ */
+test("with a recursive schema, the key is found through its references, never said to be nowhere", async () => {
+  const tool = {
+    name: "mcp__x__create",
+    schema: {
+      type: "object",
+      properties: {
+        blocks: { type: "array", items: { $ref: "#/$defs/Block" } },
+      },
+      required: ["blocks"],
+      additionalProperties: false,
+      $defs: {
+        Block: {
+          type: "object",
+          properties: {
+            text: { type: "string" },
+            children: { type: "array", items: { $ref: "#/$defs/Block" } },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+  };
+  const { prompts, sent, executed } = await run(
+    [
+      [
+        {
+          type: "tool-call",
+          toolCallId: "call-1",
+          toolName: tool.name,
+          input: JSON.stringify({ blocks: [], text: "x" }),
+        },
+      ],
+      words("Je corrige l'appel."),
+    ],
+    [ASK],
+    tool,
+  );
+  expect(executed).toEqual([]);
+  // What the provider is sent still carries its references: the case this test is about.
+  const offered = (sent[1] ?? []) as { name?: string; inputSchema?: unknown }[];
+  expect(
+    JSON.stringify(
+      offered.find((each) => each.name === tool.name)?.inputSchema,
+    ),
+  ).toContain('"$ref"');
+  const [result] = toolResults(prompts[1] ?? []);
+  const told = String(result?.output?.value);
+  expect(told).toContain(
+    '- the top level of the arguments: "text" is not accepted at this position. The tool\'s input schema declares "text" in `blocks[]`.',
+  );
+  expect(told).not.toContain("anywhere");
 });
