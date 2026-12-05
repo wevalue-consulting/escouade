@@ -710,6 +710,50 @@ describe("private information sharing check", () => {
   });
 
   /*
+   * Escouade (#217, revue de la PR 227) : dans une tâche, un envoi par application connectée que la
+   * porte des validations demande ensuite (`gatedNext`) arrive sur la carte de la tâche, qui montre
+   * le même aperçu coupé et masqué. Le refus passe donc avant ce relais.
+   */
+  for (const share of notShown)
+    test(`Escouade : dans une tâche, ${share.name} est refusé avant la carte de la tâche`, async () => {
+      const { store, opened, decisions } = recorded();
+      const verdict = await createPrivateShareCheck({
+        approvals: { ...store, asksEveryChange: async () => true },
+      })({ ...input, content: share.content, gatedNext: true });
+      expect(verdict).toMatchObject({
+        status: "denied",
+        refusal: "not_shown_whole",
+      });
+      expect(opened).toHaveLength(0);
+      expect(decisions).toHaveLength(1);
+      expect(JSON.stringify(decisions)).not.toContain(share.hidden);
+    });
+  test("Escouade : dans une tâche, un texte court et sans secret est laissé à la carte de la tâche", async () => {
+    const { store, opened, decisions } = recorded();
+    const verdict = await createPrivateShareCheck({
+      approvals: { ...store, asksEveryChange: async () => true },
+    })({ ...input, gatedNext: true });
+    expect(verdict.status).toBe("allowed");
+    expect(opened).toHaveLength(0);
+    expect(decisions).toHaveLength(0);
+  });
+
+  /*
+   * Escouade (#217) : une règle « Agir sans demander » exacte pour ce public est une délégation
+   * explicite, que la personne retire dans Paramètres : elle laisse passer le partage sans carte,
+   * secret compris, puisqu'aucune carte ne le lui montrerait. Ce test fixe l'ordre documenté.
+   */
+  test("Escouade : une règle « Agir sans demander » exacte laisse passer un texte qui contient un secret, sans carte ni refus", async () => {
+    const { store, opened } = approvals("pending", [rule("allow")]);
+    const verdict = await createPrivateShareCheck({ approvals: store })({
+      ...input,
+      content: "Accès au tableau de bord : password=hunter2",
+    });
+    expect(verdict.status).toBe("allowed");
+    expect(opened).toHaveLength(0);
+  });
+
+  /*
    * Escouade (#174) : seule une règle « Autoriser » laisse passer le partage. Une règle qui demande,
    * qui confie l'action à la personne ou qui n'agit que si l'action a été demandée ouvre la carte
    * fermée, comme l'absence de règle. Et une règle « Autoriser » ne compte pas quand l'administrateur

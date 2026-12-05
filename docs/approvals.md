@@ -34,11 +34,16 @@ texte de plus de 2 000 caractères, ou dont l'aperçu masque ce qui ressemble à
 (`password=…`, `Bearer …`). Le collègue IA reçoit un refus qui dit pourquoi et ce que la personne
 peut faire (une version courte et sans secret, ou partager elle-même). Le registre garde une ligne
 `approval.evaluated` (`behaviour: "deny"`, `source: "safety"`, `kind: "sharing"`) avec la raison, le
-collègue IA et le public, jamais le texte. Le refus vient après les voies qui ne montrent pas de
-carte (public qui a déjà tout lu, règle « Agir sans demander », carte d'une tâche) et avant un
-« Autoriser une fois » déjà donné. Contrepartie assumée : certains partages longs, ou qui
-contiennent un secret, ne passent plus par cette voie. Une règle personnelle « Agir sans demander » (`behaviour: "allow"`) écrite pour ce
-collègue IA et exactement ce public laisse passer le partage sans carte, si aucune règle plus stricte
+collègue IA et le public, jamais le texte ; pour un envoi par application connectée, la ligne
+`mcp.call_rejected` porte `refusal: "private_share_not_shown_whole"`. Le refus vient après les deux
+voies qui ne montrent rien à la personne (un public qui a déjà tout lu, une règle « Agir sans
+demander »), avant la carte d'une tâche (`gatedNext`), qui montre le même aperçu coupé et masqué, et
+avant un « Autoriser une fois » déjà donné. Contrepartie assumée : certains partages longs, ou qui
+contiennent un secret, ne passent plus par cette voie. Un envoi par application que la politique
+reconnaît, dont un texte avec `password=…` (catégorie des identifiants), ne passe pas par ce
+contrôle : sa carte d'envoi garde l'aperçu ordinaire. Une règle personnelle « Agir sans demander »
+(`behaviour: "allow"`) écrite pour ce collègue IA et exactement ce public laisse passer le partage
+sans carte, secret compris, si aucune règle plus stricte
 ne vise ce partage, par exemple une règle « toujours » enregistrée avant cette fermeture. Plus stricte
 se lit comme partout (`strictestRule`) : une règle d'équipe ou personnelle « Demander avant d'agir »,
 « Vous laisser la main » ou « Agir si c'est déjà autorisé », globs compris, ou une seconde ligne

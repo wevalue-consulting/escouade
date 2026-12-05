@@ -612,6 +612,12 @@ const REFUSALS: Record<
     layer: null,
     summary: "The owner didn't let it share private information.",
   },
+  // Escouade (#217) : refusé avant la carte, qui ne l'aurait pas montré en entier.
+  private_share_not_shown_whole: {
+    layer: null,
+    summary:
+      "It would have shared private information too long for its approval card, or holding a password, a key or a token.",
+  },
   shared_audience: {
     layer: null,
     summary: "More people can reach this Bot than the shared account allows.",

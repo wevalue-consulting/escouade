@@ -35,9 +35,10 @@
  * refuse donc sans ouvrir de carte ({@link privateShareNotShownWhole}), comme `notShownWholeRefusal`
  * (approvals/always-ask.ts) pour un document visible d'autres dès sa création. Le collègue IA apprend
  * pourquoi et ce que la personne peut faire ; le registre garde la raison (`approval.evaluated`, par
- * `recordDecision`), jamais le contenu. Ce refus ne remplace que la carte : un partage que rien ne
- * soumet à la personne (une règle « Agir sans demander », un public qui a déjà tout lu, la carte d'une
- * tâche) ne le rencontre pas.
+ * `recordDecision`), jamais le contenu. Le refus vaut aussi devant la carte d'une tâche
+ * (`gatedNext`), qui montre le même aperçu coupé et masqué. Seul un partage que rien ne soumet à la
+ * personne ne le rencontre pas : un public qui a déjà tout lu, ou une règle « Agir sans demander »,
+ * délégation explicite qu'elle retire dans Paramètres.
  *
  * OUTCOMES. `allowed`; `denied` (the person said no); or `pending`, where the caller must not send
  * and either throws the returned suspension (headless turns wait and resume on the decision) or
@@ -145,7 +146,15 @@ export type PrivateShareInput = {
 
 export type PrivateShareVerdict =
   | { status: "allowed"; reason: string }
-  | { status: "denied"; message: string }
+  | {
+      status: "denied";
+      message: string;
+      /**
+       * Escouade (#217) : refusé avant toute carte, parce qu'elle ne montrerait pas le texte en
+       * entier. Absent quand la personne a refusé, ou qu'aucun tour ne peut demander.
+       */
+      refusal?: "not_shown_whole";
+    }
   | {
       status: "pending";
       approvalId: string;
@@ -257,27 +266,10 @@ export function createPrivateShareCheck(deps: {
           "Sharing private information with other people needs your permission, and this send is not part of a run that can ask. It was not sent.",
       };
     /*
-     * ONE ASK FOR ONE SEND IN A TASK. A task started from a check-in asks before every send, with
-     * the send's own content on the card (`TASK_ASKS` in approvals/service.ts), so the person's
-     * Allow once there is their permission to share exactly that. Asking here as well put two cards
-     * in front of them for one reply, the first of them offering an "Always allow" a task never
-     * offers. Only for a caller that puts the send to that gate next; anything else is asked here.
-     */
-    if (
-      input.gatedNext &&
-      (await deps.approvals.asksEveryChange?.(
-        input.ownerUserId,
-        continuation.threadId,
-      )) === true
-    )
-      return {
-        status: "allowed",
-        reason: "The task asks before this send, with what it sends.",
-      };
-    /*
-     * Escouade (#217) : la carte ne montrerait pas ce texte en entier. Refusé ici, avant elle et avant
-     * de chercher un « Autoriser une fois » déjà donné : la personne n'autorise jamais ce qu'elle n'a
-     * pas pu lire. Au registre, la raison et le public, jamais le texte.
+     * Escouade (#217) : la carte ne montrerait pas ce texte en entier. Refusé ici, avant elle, avant
+     * la carte d'une tâche (`gatedNext`, plus bas), qui montre le même aperçu coupé et masqué, et
+     * avant de chercher un « Autoriser une fois » déjà donné : la personne n'autorise jamais ce
+     * qu'elle n'a pas pu lire. Au registre, la raison et le public, jamais le texte.
      */
     const notShown = privateShareNotShownWhole(input.content);
     if (notShown) {
@@ -309,8 +301,27 @@ export function createPrivateShareCheck(deps: {
       return {
         status: "denied",
         message: notShownWholeMessage(notShown, input.audience.label ?? scope),
+        refusal: "not_shown_whole",
       };
     }
+    /*
+     * ONE ASK FOR ONE SEND IN A TASK. A task started from a check-in asks before every send, with
+     * the send's own content on the card (`TASK_ASKS` in approvals/service.ts), so the person's
+     * Allow once there is their permission to share exactly that. Asking here as well put two cards
+     * in front of them for one reply, the first of them offering an "Always allow" a task never
+     * offers. Only for a caller that puts the send to that gate next; anything else is asked here.
+     */
+    if (
+      input.gatedNext &&
+      (await deps.approvals.asksEveryChange?.(
+        input.ownerUserId,
+        continuation.threadId,
+      )) === true
+    )
+      return {
+        status: "allowed",
+        reason: "The task asks before this send, with what it sends.",
+      };
     const contentDigest = createHash("sha256")
       .update(input.content)
       .digest("hex");

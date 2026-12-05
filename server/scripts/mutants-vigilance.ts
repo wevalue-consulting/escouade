@@ -42,6 +42,7 @@ const WHAT_IF_SUITE = "server/tests/what-if.integration.test.ts";
 const SLACK_SUITE = "server/tests/delivery-routes.test.ts";
 const SHARE_SUITE = "server/tests/partage-prive-ferme.integration.test.ts";
 const SHARE_UNIT_SUITE = "server/tests/proactive.test.ts";
+const TASK_APPS_SUITE = "server/tests/tasks-connected-apps.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -50,6 +51,7 @@ const NEEDS_DATABASE = new Set([
   TASK_SUITE,
   WHAT_IF_SUITE,
   SHARE_SUITE,
+  TASK_APPS_SUITE,
 ]);
 
 const CONFIG = "server/src/config.ts";
@@ -507,6 +509,31 @@ const MUTANTS: Mutant[] = [
     from: "          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS[notShown],\n",
     to: "          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS[notShown] + input.content,\n",
     suites: [SHARE_UNIT_SUITE, SHARE_SUITE],
+  },
+  // Revue de la PR 227 : l'ordre du refus face à la carte d'une tâche et à une règle « Agir sans demander ».
+  {
+    name: "dans une tâche, un partage coupé ou masqué passe à la carte de la tâche au lieu d'être refusé",
+    group: "refus",
+    file: SHARE,
+    from: "    const notShown = privateShareNotShownWhole(input.content);\n",
+    to: "    const notShown = input.gatedNext\n      ? null\n      : privateShareNotShownWhole(input.content);\n",
+    suites: [SHARE_UNIT_SUITE, TASK_APPS_SUITE],
+  },
+  {
+    name: "une règle « Agir sans demander » ne laisse plus passer un partage que la carte couperait ou masquerait",
+    group: "refus",
+    file: SHARE,
+    from: '      return { status: "allowed", reason: "You always allow this." };\n',
+    to: '      return privateShareNotShownWhole(input.content)\n        ? { status: "denied", message: "Refused." }\n        : { status: "allowed", reason: "You always allow this." };\n',
+    suites: [SHARE_UNIT_SUITE],
+  },
+  {
+    name: "le registre d'une application connectée prend ce refus pour un refus de la personne",
+    group: "refus",
+    file: "server/src/plugins/plugin-store/calls.ts",
+    from: '                    ? "private_share_not_shown_whole"\n',
+    to: '                    ? "private_share_denied"\n',
+    suites: [TASK_APPS_SUITE],
   },
 ];
 

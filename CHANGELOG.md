@@ -356,7 +356,9 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   un aperçu coupé ou masqué, et « Autoriser une fois » envoyait le texte entier, en clair. Le collègue
   IA reçoit un refus qui dit pourquoi et ce que la personne peut faire : une version courte et sans
   secret, ou partager elle-même. Le refus est inscrit au registre (`approval.evaluated`, source
-  `safety`) avec sa raison, jamais le texte. Un partage court et sans secret ouvre toujours la carte
+  `safety`) avec sa raison, jamais le texte ; un envoi par application connectée y ajoute une ligne
+  `mcp.call_rejected` marquée `private_share_not_shown_whole`. Le refus vaut aussi dans une tâche,
+  avant sa carte, qui montrait le même aperçu. Un partage court et sans secret ouvre toujours la carte
   fermée. Contrepartie : certains partages longs, ou qui contiennent un secret, ne passent plus par
   cette voie, sauf sous une règle « Agir sans demander ».
 
