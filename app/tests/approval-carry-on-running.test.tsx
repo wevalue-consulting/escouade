@@ -5,7 +5,9 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { ConversationAvatar } from "@/components/channels/conversation-avatar";
 import type { ConversationTurn } from "@/lib/agents/colleague-state";
 import {
   type ApprovalInboxData,
@@ -92,6 +94,11 @@ let stored: Message[];
 let historyReads = 0;
 /** Escouade (#86) : les lectures de la boîte des validations. */
 let approvalReads = 0;
+/**
+ * Escouade (#86) : le mode du déploiement. En `sse`, le mode par défaut, ouvrir la conversation
+ * rejoint son fil par `/connect`, qui répond avec la latence d'un vrai réseau.
+ */
+let joinMode: "intelligence" | "sse" = "intelligence";
 const searched = {
   id: "search-result",
   role: "tool",
@@ -191,14 +198,32 @@ beforeAll(() => {
            * Intelligence mode, as a deployment runs. Nothing answers on the socket, so the
            * conversation is restored from its history.
            */
-          mode: "intelligence",
-          intelligence: { wsUrl: "ws://127.0.0.1:9/client" },
+          ...(joinMode === "sse"
+            ? { mode: "sse" }
+            : {
+                mode: "intelligence",
+                intelligence: { wsUrl: "ws://127.0.0.1:9/client" },
+              }),
           telemetryDisabled: true,
         });
       /*
        * Intelligence's connect: nothing running on the thread, so no join. The conversation is
        * drawn from its history, which ends on the step the run stopped on to ask.
        */
+      if (url.pathname.endsWith("/connect") && joinMode === "sse") {
+        // La jonction rejoue le fil, au repos, le temps que React dessine pendant qu'elle dure.
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return new NativeResponse(
+          [
+            { type: "RUN_STARTED", threadId: channel.threadId, runId: "join" },
+            { type: "MESSAGES_SNAPSHOT", messages: stored },
+            { type: "RUN_FINISHED", threadId: channel.threadId, runId: "join" },
+          ]
+            .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+            .join(""),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      }
       if (url.pathname.endsWith("/connect"))
         return new NativeResponse(null, { status: 204 });
       if (/\/api\/channels\/[^/]+\/(activity|busy)$/.test(url.pathname))
@@ -221,6 +246,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  joinMode = "intelligence";
 });
 afterAll(async () => {
   await settleReactWork();
@@ -228,12 +254,8 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-function mounting(onTurn?: (turn: ConversationTurn) => void) {
-  status = "pending";
-  decidedAt = null;
-  later = [];
-  stored = [ask, geocode, geocoded, search];
-  decisions = [];
+/** The conversation's row in the sidebar's list, as the server returns it. */
+function seedList() {
   queryClient.setQueryData(channelKeys.list(), {
     pages: [
       {
@@ -253,6 +275,15 @@ function mounting(onTurn?: (turn: ConversationTurn) => void) {
     ],
     pageParams: [""],
   });
+}
+
+function mounting(onTurn?: (turn: ConversationTurn) => void) {
+  status = "pending";
+  decidedAt = null;
+  later = [];
+  stored = [ask, geocode, geocoded, search];
+  decisions = [];
+  seedList();
   return render(
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
@@ -331,6 +362,73 @@ test("la conversation dit à l'en-tête qu'il travaille pendant la reprise, puis
   turns.length = 0;
   view.unmount();
   expect(turns).toEqual([rest]);
+});
+
+/*
+ * Escouade (#86) : ouvrir une conversation où rien ne tourne. Rejoindre son fil met
+ * `agent.isRunning` à vrai le temps de la jonction ; ce n'est pas un tour, et l'en-tête ne dit ni
+ * « au travail » ni « a fini ».
+ */
+test("ouvrir une conversation au repos ne fait dire à l'en-tête ni « au travail » ni « a fini »", async () => {
+  joinMode = "sse";
+  status = "completed";
+  decidedAt = "2026-11-08T09:01:00.000Z";
+  later = [];
+  stored = [ask, geocode, geocoded, search, searched, said(WHOLE)];
+  decisions = [];
+  seedList();
+  const turns: ConversationTurn[] = [];
+  function Page() {
+    const [turn, setTurn] = useState<ConversationTurn | null>(null);
+    const [onTurn] = useState(() => (next: ConversationTurn) => {
+      turns.push(next);
+      setTurn(next);
+    });
+    return (
+      <>
+        <ConversationAvatar
+          agentIds={channel.agentIds}
+          channelId={channel.id}
+          size={22}
+          threadId={channel.threadId}
+          turn={turn}
+        />
+        <ChannelChat
+          channel={channel}
+          onTurn={onTurn}
+          runtimeAgentId="maps-bot"
+        />
+      </>
+    );
+  }
+  const reads = historyReads;
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
+        <Page />
+      </CopilotKitProvider>
+    </QueryClientProvider>,
+  );
+  const header = () =>
+    view.container
+      .querySelector("[data-colleague-state]")
+      ?.getAttribute("data-colleague-state");
+  const seen: (string | null | undefined)[] = [];
+  const watch = setInterval(() => {
+    if (seen.at(-1) !== header()) seen.push(header());
+  }, 5);
+  try {
+    // La jonction est finie, et la conversation est tirée de son fil.
+    await waitFor(() => expect(historyReads).toBeGreaterThan(reads));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1_000)));
+  } finally {
+    clearInterval(watch);
+  }
+  expect(turns.length).toBeGreaterThan(0);
+  expect(turns.some((turn) => turn.working)).toBe(false);
+  expect(seen).not.toContain("working");
+  expect(seen).not.toContain("done");
+  expect(header()).toBe("idle");
 });
 
 /*

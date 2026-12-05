@@ -10,9 +10,9 @@
  * | État | Dans la conversation | Dans la barre latérale |
  * |---|---|---|
  * | attend une validation | une carte en attente de `GET /api/approvals` avec le `botId` du collègue et le `threadId` de la conversation | idem, pour la conversation de la ligne |
- * | au travail | le tour en cours (`turnsInFlight`) ou repris par le serveur (`carryingOn`) | le drapeau `busy` de la conversation, ou du `work` |
+ * | au travail | le tour en cours (`turnsInFlight`) ou repris par le serveur (`carryingOn`), ou ce que la barre latérale en sait : le `busy` et le `work` de sa ligne, le `work` de la conversation | le drapeau `busy` de la conversation, ou du `work` |
  * | réfléchit | même marqueur ; animation `thinking` sans appel d'outil en cours, `working` pendant un appel | même marqueur |
- * | a fini | le dernier signal « au travail » vient de s'éteindre sans carte en attente : 30 secondes | idem |
+ * | a fini | le dernier signal « au travail » vient de s'éteindre sans carte en attente : 30 secondes ; pas pour un `busy` perdu (`ColleagueSignals.busy`) | idem |
  *
  * Ordre quand plusieurs valent : attend une validation, puis au travail, puis a fini. « A fini » se
  * calcule ici et ne se garde pas : après un rechargement, le collègue est au repos.
@@ -59,9 +59,10 @@ export type ColleagueSignals = {
   /**
    * Le drapeau `busy` de la ligne de la conversation, tel que la liste en cache le porte : vrai ou
    * faux quand le socket l'a écrit, absent quand rien ne l'a écrit ou que la liste a été relue
-   * depuis. Le serveur ne le met jamais dans la liste : c'est un moment, pas un fait. Un `busy` qui
-   * passe de vrai à absent n'est donc pas une fin de travail mais un signal perdu ; le collègue
-   * revient alors au repos sans « a fini », comme avant les marqueurs.
+   * depuis. Le serveur ne l'écrit dans la liste qu'à vrai, pour une conversation qui a du `work`,
+   * jamais à faux : le `busy` d'un tour est un moment, pas un fait. Un `busy` qui passe de vrai à
+   * absent n'est donc pas une fin dite, mais le plus souvent un signal perdu par une relecture de la
+   * liste ; dans le doute, le collègue revient au repos sans « a fini », comme avant les marqueurs.
    */
   busy?: boolean;
 };
@@ -304,20 +305,14 @@ export type ConversationTurn = {
  * le tour, `thinking` tant qu'aucun appel d'outil n'attend son résultat.
  */
 export function conversationTurn({
-  running = false,
   turnsInFlight,
   carryingOn,
   messages,
 }: {
-  /**
-   * Le tour en cours sur le fil (`agent.isRunning`), y compris celui qu'un autre montage, un autre
-   * onglet ou le serveur a lancé et que la conversation a rejoint : ce que la transcription dit.
-   */
-  running?: boolean;
   turnsInFlight: number;
   carryingOn: boolean;
   messages: ReadonlyArray<Message>;
 }): { working: boolean; thinking: boolean } {
-  const working = running || turnsInFlight > 0 || carryingOn;
+  const working = turnsInFlight > 0 || carryingOn;
   return { working, thinking: working && !toolCallOpen(messages) };
 }

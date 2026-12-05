@@ -1040,10 +1040,12 @@ export function ChannelChat({
   /*
    * Escouade (#86, spec 07) : la tête de l'en-tête dit ce que fait le collègue IA. Le tour et la
    * reprise après une validation, pas `agent.isRunning`, pour les raisons dites plus haut ; pendant
-   * le tour, « réfléchit » tant qu'aucun appel d'outil n'attend son résultat.
+   * le tour, « réfléchit » tant qu'aucun appel d'outil n'attend son résultat. Rejoindre le fil, à
+   * chaque ouverture, met aussi `agent.isRunning` à vrai le temps de la jonction : compté, il ferait
+   * dire « au travail » puis « a fini » à un collègue au repos. Un tour que ce montage n'a pas lancé,
+   * l'en-tête le lit dans la ligne de la conversation (`ConversationAvatar`).
    */
   const turn = conversationTurn({
-    running: agent.isRunning,
     turnsInFlight,
     carryingOn,
     messages: agent.messages,

@@ -183,16 +183,6 @@ test("au travail, dans la conversation : le tour en cours ou repris par le serve
   expect(
     conversationTurn({ turnsInFlight: 0, carryingOn: true, messages }).working,
   ).toBe(true);
-  // Un tour que ce montage n'a pas lancé, mais que la conversation a rejoint (`agent.isRunning`) :
-  // revenir dans une conversation qui travaille, un autre onglet, une livraison depuis la messagerie.
-  expect(
-    conversationTurn({
-      running: true,
-      turnsInFlight: 0,
-      carryingOn: false,
-      messages,
-    }).working,
-  ).toBe(true);
   expect(
     conversationTurn({ turnsInFlight: 0, carryingOn: false, messages }),
   ).toEqual({ working: false, thinking: false });
