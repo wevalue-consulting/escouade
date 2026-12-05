@@ -225,6 +225,13 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   s'autorisait donc même coupée. Elle ne s'y autorise plus que si elle montre toute l'action, comme
   ailleurs ; « Refuser » reste possible. Un refus de « Toujours ici » sur cette carte dit maintenant
   que l'action demande à chaque fois.
+- **Équipe : suivre une demande dans le registre** (#83, #155) : chaque demande faite à un collègue
+  IA ouvre une chaîne, que portent toutes les entrées du registre qu'elle produit. **Suivre cette
+  demande** filtre le registre sur elle, export compris. On y voit les consultations, les relais, les
+  validations et leur reprise, `model.refused` et `agent.dial_refused`, et les actions d'ordinateur
+  d'une conversation du navigateur, d'un pas à l'autre. Une routine, une tâche, une conversation de
+  groupe et un suivi programmé ouvrent leur propre chaîne. Le serveur seul écrit la chaîne : l'app
+  nomme le run en cours, et le serveur relit la chaîne de ce run, gardée un jour, sans migration.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

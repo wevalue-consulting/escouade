@@ -1,5 +1,6 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
+import { enTeteDecode as runNommeDe, RUN_HEADER } from "../agents/chaine";
 import { type AppVariables, requireAdmin } from "../auth/guards";
 import type { ApprovalService } from "./service";
 import {
@@ -84,6 +85,8 @@ export function createApprovalRoutes(
           context.var.actor.id,
           context.req.param("botId"),
           await context.req.json(),
+          // Escouade (#155) : le run que l'app nomme, dont le serveur relit la chaîne.
+          runNommeDe(context.req.header(RUN_HEADER)),
         ),
       });
     } catch (error) {

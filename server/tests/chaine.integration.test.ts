@@ -818,3 +818,115 @@ describe("le registre filtré par chaîne montre consultations, relais, actions 
       );
     });
 });
+
+/** Une demande de validation ouverte dans un appel d'outil sous cette chaîne (#155). */
+function demandeSous(chaine: string, args: Record<string, unknown>) {
+  return withApprovalContext(
+    {
+      runId: randomUUID(),
+      threadId: conversation,
+      toolCallId: randomUUID(),
+      toolName: "envoyer",
+      args,
+      messages: [],
+      state: {},
+      context: [],
+      forwardedProps: { [CHAINE_PROP]: chaine },
+    },
+    async () =>
+      approvalAction({
+        actorId: personne,
+        botId: bot,
+        toolRef: "mcp/gmail/send",
+        effect: "write",
+        scope: "*",
+        args,
+      }),
+  );
+}
+
+describe("un refus et un retrait restent dans la chaîne de la demande (#155)", () => {
+  test("l'action refusée par la personne et sa décision portent la chaîne", async () => {
+    const chaine = randomUUID();
+    const action = await demandeSous(chaine, { refus: suite });
+    const cibleRefusee = `ch-refusee-${suite}`;
+    const demande = await store.open({
+      ...action,
+      declined: {
+        eventType: "mcp.call_rejected",
+        targetType: "mcp_tool",
+        targetId: cibleRefusee,
+        actorUserId: personne,
+        payload: { tool: "envoyer", bot },
+      },
+    });
+    await store.decide(personne, demande.id, "deny");
+    const vues = (await registreDe(chaine)).map(
+      (ligne) => `${ligne.eventType} ${ligne.targetId}`,
+    );
+    // Écrites dans la même transaction : leur ordre dans le registre n'est pas garanti.
+    expect(vues.sort()).toEqual([
+      `approval.person_decided ${demande.id}`,
+      `mcp.call_rejected ${cibleRefusee}`,
+    ]);
+  });
+
+  test("un retrait de validation porte la chaîne", async () => {
+    const chaine = randomUUID();
+    const action = await demandeSous(chaine, { retrait: suite });
+    const demande = await store.open(action);
+    const retirees = await store.policy?.withdrawPending(
+      personne,
+      "La conversation a été supprimée.",
+      (candidate) => candidate.actionDigest === action.actionDigest,
+      { resume: false },
+    );
+    expect(retirees).toEqual([demande.id]);
+    const vues = (await registreDe(chaine)).map(
+      (ligne) => `${ligne.eventType} ${ligne.targetId}`,
+    );
+    expect(vues).toEqual([`approval.withdrawn ${demande.id}`]);
+  });
+});
+
+describe("une suggestion, contrôles installés (#155)", () => {
+  test("n'a plus d'escouadeChaine ni de demande de reprise", async () => {
+    const recu: Record<string, unknown>[] = [];
+    const app = new Hono<{ Variables: AppVariables }>();
+    const requireUser: MiddlewareHandler<{ Variables: AppVariables }> = async (
+      context,
+      next,
+    ) => {
+      context.set("actor", {
+        id: personne,
+        email: `${personne}@acme.test`,
+        role: "user",
+      } as never);
+      await next();
+    };
+    app.use("/api/*", createEnterpriseGate(requireUser));
+    app.route(
+      "/",
+      new Hono().basePath("/api/copilotkit").all("*", async (context) => {
+        recu.push((await context.req.raw.json()) as Record<string, unknown>);
+        return context.json({ ok: true });
+      }),
+    );
+    const reponse = await app.request(`/api/copilotkit/agent/${bot}/suggest`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        threadId: conversation,
+        runId: randomUUID(),
+        messages: [],
+        forwardedProps: {
+          [CHAINE_PROP]: randomUUID(),
+          [REPRISE_PROP]: "x",
+          garde: 1,
+        },
+      }),
+    });
+    expect(reponse.status).toBe(200);
+    expect(recu[0]?.forwardedProps).toEqual({ garde: 1 });
+  });
+});

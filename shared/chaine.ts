@@ -53,3 +53,12 @@ export function propsAvecChaine(
     : {};
   return { ...reste, [CHAINE_PROP]: chaine };
 }
+
+/**
+ * Escouade (#155) : les en-têtes par lesquels le navigateur nomme le run en cours quand il envoie
+ * une action d'ordinateur tout droit au poste (`/api/computers/:botId/*`). Le serveur lit alors la
+ * chaîne qu'il a gardée pour ce run, cette personne et cette conversation. Le navigateur ne donne
+ * jamais la chaîne elle-même. Valeurs encodées par `encodeURIComponent`.
+ */
+export const RUN_HEADER = "x-escouade-run";
+export const CONVERSATION_HEADER = "x-escouade-conversation";

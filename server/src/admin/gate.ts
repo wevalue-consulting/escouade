@@ -17,10 +17,14 @@ import { poursuitUnTour, refusDeConsommation } from "../consommation/budget";
 import { isDecisionTool } from "@openbot/shared/decision-tools";
 import {
   CHAINE_PROP,
+  chaineDesProps,
+  chaineDuRunPrecedent,
+  garderLaChaineDuRun,
   lecteurDeReprise,
   ouvrirChaine,
   propsAvecChaine,
   REPRISE_PROP,
+  type RunDuNavigateur,
   sansChaine,
 } from "../agents/chaine";
 import { agents } from "../db/schema";
@@ -148,20 +152,29 @@ function matches(rule: Rule, method: string, path: string) {
  * de validation seulement quand il la reprend : celle que le navigateur nomme (`REPRISE_PROP`), ou
  * la carte à laquelle ses derniers messages répondent. Le lecteur vérifie que la demande est à
  * cette personne et dans cette conversation (`approvals/chaine-reprise.ts`).
+ *
+ * Escouade (#155) : un run sans nouveau message de la personne (son dernier message n'est pas
+ * `role: "user"`) continue la demande, par exemple après un outil que le navigateur a exécuté. Il
+ * reprend la chaîne du dernier run gardé pour cette personne, cette conversation et ce collègue IA.
+ * Un message de la personne ouvre toujours une chaîne neuve.
+ *
+ * Rend le run à garder (`garderLeRun`), une fois que le runtime l'a admis.
  */
 export async function poserLaChaine(
   context: Ctx,
   personneId: string | undefined,
-): Promise<void> {
+  agentId: string,
+): Promise<(RunDuNavigateur & { chaine: string }) | undefined> {
   const raw = context.req.raw;
   let corps: unknown;
   try {
     corps = await raw.clone().json();
   } catch {
     // Pas du JSON : le runtime refusera ce run de lui-même.
-    return;
+    return undefined;
   }
-  if (!corps || typeof corps !== "object" || Array.isArray(corps)) return;
+  if (!corps || typeof corps !== "object" || Array.isArray(corps))
+    return undefined;
   const requete = corps as Record<string, unknown>;
   const threadId =
     typeof requete.threadId === "string" ? requete.threadId : undefined;
@@ -181,11 +194,41 @@ export async function poserLaChaine(
       );
     }
   }
-  const forwardedProps = propsAvecChaine(
-    requete.forwardedProps,
-    ouvrirChaine(portee),
-  );
+  if (
+    !portee &&
+    personneId &&
+    threadId &&
+    agentId &&
+    continueLaDemande(requete)
+  )
+    portee = await chaineDuRunPrecedent({ personneId, threadId, agentId });
+  const chaine = ouvrirChaine(portee);
+  const forwardedProps = propsAvecChaine(requete.forwardedProps, chaine);
   remplacerLeCorps(context, { ...requete, forwardedProps });
+  const runId = typeof requete.runId === "string" ? requete.runId : undefined;
+  return personneId && threadId && runId && agentId
+    ? { personneId, threadId, runId, agentId, chaine }
+    : undefined;
+}
+
+/**
+ * Escouade (#155) : garder la chaîne d'un run une fois que le runtime l'a admis (une réponse qui
+ * n'est pas une erreur). Les actions d'ordinateur que le navigateur exécute pendant le run la
+ * relisent là (`agents/chaine-des-runs.ts`), puisqu'elles ne passent pas par le runtime. Un run
+ * refusé (collègue inconnu, interdit, hors budget) n'écrit rien.
+ */
+async function garderLeRun(
+  context: Ctx,
+  run: (RunDuNavigateur & { chaine: string }) | undefined,
+): Promise<void> {
+  if (run && context.res.status < 400) await garderLaChaineDuRun(run);
+}
+
+/** Un run dont le dernier message n'est pas de la personne : il continue la demande en cours. */
+function continueLaDemande(requete: Record<string, unknown>): boolean {
+  const messages = Array.isArray(requete.messages) ? requete.messages : [];
+  const dernier = messages.at(-1) as { role?: unknown } | undefined;
+  return dernier !== undefined && dernier.role !== "user";
 }
 
 /**
@@ -303,8 +346,12 @@ export function createEnterpriseGate(
         await requireUser(context, async () => {
           personneId = context.var.actor?.id;
         });
-        await poserLaChaine(context, personneId);
-      } else if (run?.action === "suggest") await retirerLaChaine(context);
+        const aGarder = await poserLaChaine(context, personneId, run.agentId);
+        await next();
+        await garderLeRun(context, aGarder);
+        return;
+      }
+      if (run?.action === "suggest") await retirerLaChaine(context);
       return next();
     }
 
@@ -359,13 +406,19 @@ export function createEnterpriseGate(
     if (refused) return refused;
 
     // Escouade (#83) : la chaîne du run, une fois la personne admise.
+    let aGarder: Awaited<ReturnType<typeof poserLaChaine>>;
     if (run?.action === "run")
-      await poserLaChaine(context, context.var.actor.id);
+      aGarder = await poserLaChaine(context, context.var.actor.id, run.agentId);
     else if (run?.action === "suggest") await retirerLaChaine(context);
+    // Escouade (#155) : gardée seulement pour un run que le runtime a admis.
+    const suivant = async () => {
+      await next();
+      await garderLeRun(context, aGarder);
+    };
     // A suggestion runs the model as a run does, so the allowlist governs it the same way.
     if ((run?.action === "run" || run?.action === "suggest") && run.agentId)
-      return governRun(context, next, run.agentId);
-    return next();
+      return governRun(context, suivant, run.agentId);
+    return suivant();
   };
 }
 
@@ -390,6 +443,12 @@ async function governRun(
   const threadId =
     typeof request.threadId === "string" ? request.threadId : null;
   const runId = typeof request.runId === "string" ? request.runId : null;
+  /*
+   * Escouade (#155) : la chaîne que la porte vient de poser sur ce run (le corps relu est celui
+   * qu'elle a remplacé). Un refus écrit après le flux est hors de toute portée : il la nomme.
+   */
+  const chaine = chaineDesProps(request.forwardedProps);
+  const dansLaChaineDuRun = chaine ? { chaine } : {};
   const actor = context.var.actor;
 
   let builtIn = false;
@@ -442,7 +501,11 @@ async function governRun(
       targetType: "agent",
       targetId: agentId,
       actorUserId: actor.id,
-      payload: { model: configured, source: "configured" },
+      payload: {
+        model: configured,
+        source: "configured",
+        ...dansLaChaineDuRun,
+      },
     }).catch(() => undefined);
     return context.json(
       {
@@ -486,6 +549,7 @@ async function governRun(
             model,
             source: found ? "observed" : "unknown",
             note: "A remote Bot chooses its own model; this run was recorded against the allowlist after it streamed.",
+            ...dansLaChaineDuRun,
           },
         }).catch(() => undefined);
       }

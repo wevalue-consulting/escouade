@@ -59,7 +59,11 @@ import {
 } from "./agents/runtime-agents";
 import { createSubagents, SUBAGENT_HANDED_BACK } from "./agents/subagent";
 import { toolLimitRecorder } from "./agents/tool-limit";
-import { installerLecteurDeReprise } from "./agents/chaine";
+import {
+  installerChainesDesRuns,
+  installerLecteurDeReprise,
+} from "./agents/chaine";
+import { createChainesDesRuns } from "./agents/chaine-des-runs";
 import { serverTurnAdmission } from "./agents/turn-admission";
 import {
   createWakeUpRunner,
@@ -386,6 +390,9 @@ const profileStore = createProfileStore(database);
 configureBotLifecycle({ database });
 // Escouade (#83) : où la porte du navigateur lit la chaîne d'une demande qu'une relance reprend.
 installerLecteurDeReprise(lireChaineDeReprise(database));
+// Escouade (#155) : la chaîne de chaque run du navigateur, relue par ses actions d'ordinateur.
+const chainesDesRuns = createChainesDesRuns(database);
+installerChainesDesRuns(chainesDesRuns);
 // Le budget de jetons, lu aux deux portes d'un tour (consommation/budget.ts, #69).
 installerConsommation({ database, regles: config.consommation });
 await initializeDevActorUser(database, config.singleUser);
@@ -906,7 +913,7 @@ const retentionSweeps = startRetentionSweeps(
   config.databaseUrl,
   config.auditRetentionDays,
   pageFrameStore,
-  { proactive: proactiveStore },
+  { proactive: proactiveStore, chainesDesRuns },
 );
 /**
  * Whose computer a Bot runs on: the person it acts for, unless the Bot is isolated and its owner
@@ -1973,12 +1980,13 @@ const agentFetch = createAgentFetch({
   // The refusal is what the run already knows; this is what the deployment knows. Written here
   // rather than in `endpoint.ts` so that file keeps deciding and nothing else, the way the
   // target check it reuses does.
-  onRefusal: ({ address, reason }) => {
+  onRefusal: ({ address, reason, chaine }) => {
     void recordAuditEvent(bootAuditStore, {
       eventType: "agent.dial_refused",
       targetType: "agent_endpoint",
       targetId: address,
-      payload: { address, reason },
+      // Escouade (#155) : dans la chaîne du run refusé, que son corps porte.
+      payload: { address, reason, ...(chaine ? { chaine } : {}) },
     }).catch((error) => {
       // A trail that cannot be written must not take a refusal down with it: the request is
       // already refused by the time this runs, and the alternative to a logged failure here is

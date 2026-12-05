@@ -2,7 +2,7 @@ import type {
   BrowserChallenge,
   HandoffRequest,
 } from "@openbot/shared/computer-control";
-import { callComputer, type ToolOutcome } from "./call";
+import { callComputer, type RunDuCollegue, type ToolOutcome } from "./call";
 import { cancelControl, readControl } from "./control";
 
 export type PendingHandoff = { requestId: string; toolCallId: string };
@@ -96,6 +96,8 @@ export async function awaitHandoff(
   requestId: string,
   signal?: AbortSignal,
   pollMs = 1000,
+  /** Escouade (#155) : le run du collègue IA, pour l'instantané repris après la main rendue. */
+  runDuCollegue?: RunDuCollegue,
 ): Promise<ToolOutcome> {
   const identity = `${botId}:${requestId}`;
   active.set(identity, (active.get(identity) ?? 0) + 1);
@@ -134,6 +136,7 @@ export async function awaitHandoff(
           "/snapshot",
           { method: "POST" },
           signal,
+          runDuCollegue,
         );
         if (!snapshot.ok)
           return {
@@ -161,6 +164,7 @@ export async function awaitHandoff(
             nextChallenge.requestId,
             signal,
             pollMs,
+            runDuCollegue,
           );
           return { ...next, challenge: nextChallenge };
         }
@@ -232,15 +236,24 @@ export async function runHelpRequest(
   reason: string,
   toolCallId?: string,
   signal?: AbortSignal,
+  /** Escouade (#155) : le run du collègue IA, voir `callComputer`. */
+  runDuCollegue?: RunDuCollegue,
 ): Promise<ToolOutcome> {
   const stored = pendingHandoff(botId);
   if (toolCallId && stored?.toolCallId === toolCallId)
-    return awaitHandoff(botId, stored.requestId, signal);
+    return awaitHandoff(
+      botId,
+      stored.requestId,
+      signal,
+      undefined,
+      runDuCollegue,
+    );
   const asked = await callComputer(
     botId,
     "/control/request",
     { method: "POST", body: { reason, ...(toolCallId ? { toolCallId } : {}) } },
     signal,
+    runDuCollegue,
   );
   if (!asked.ok) return asked;
   const request = requestFrom(asked);
@@ -250,7 +263,7 @@ export async function runHelpRequest(
       reason: "The computer did not identify the handoff request.",
     };
   rememberHandoff(botId, request.id, toolCallId);
-  return awaitHandoff(botId, request.id, signal);
+  return awaitHandoff(botId, request.id, signal, undefined, runDuCollegue);
 }
 
 export async function runNavigation(
@@ -264,10 +277,18 @@ export async function runNavigation(
    * sans elle, il renvoie l'appel vers la route des validations (`needsConversation`).
    */
   conversation?: unknown,
+  /** Escouade (#155) : le run du collègue IA, voir `callComputer`. */
+  runDuCollegue?: RunDuCollegue,
 ): Promise<ToolOutcome> {
   const stored = pendingHandoff(botId);
   if (toolCallId && stored?.toolCallId === toolCallId)
-    return awaitHandoff(botId, stored.requestId, signal);
+    return awaitHandoff(
+      botId,
+      stored.requestId,
+      signal,
+      undefined,
+      runDuCollegue,
+    );
   const result = await callComputer(
     botId,
     "/navigate",
@@ -280,11 +301,18 @@ export async function runNavigation(
       },
     },
     signal,
+    runDuCollegue,
   );
   const challenge = challengeFrom(result);
   if (!challenge?.requestId) return result;
   rememberHandoff(botId, challenge.requestId, toolCallId);
-  const resumed = await awaitHandoff(botId, challenge.requestId, signal);
+  const resumed = await awaitHandoff(
+    botId,
+    challenge.requestId,
+    signal,
+    undefined,
+    runDuCollegue,
+  );
   // Only the resumed snapshot describes the current page. The initial response belongs to
   // the challenge page and may carry text/truncation fields absent from a snapshot.
   return { ...resumed, challenge, challengeResolved: resumed.ok };
@@ -311,19 +339,34 @@ export async function runBrowserRead(
   path: "/read" | "/snapshot",
   toolCallId?: string,
   signal?: AbortSignal,
+  /** Escouade (#155) : le run du collègue IA, voir `callComputer`. */
+  runDuCollegue?: RunDuCollegue,
 ): Promise<ToolOutcome> {
   const stored = pendingHandoff(botId);
   if (toolCallId && stored?.toolCallId === toolCallId)
-    return awaitHandoff(botId, stored.requestId, signal);
+    return awaitHandoff(
+      botId,
+      stored.requestId,
+      signal,
+      undefined,
+      runDuCollegue,
+    );
   const result = await callComputer(
     botId,
     path,
     path === "/snapshot" ? { method: "POST" } : undefined,
     signal,
+    runDuCollegue,
   );
   const challenge = challengeFrom(result);
   if (!challenge) return result;
   rememberHandoff(botId, challenge.requestId, toolCallId);
-  const resumed = await awaitHandoff(botId, challenge.requestId, signal);
+  const resumed = await awaitHandoff(
+    botId,
+    challenge.requestId,
+    signal,
+    undefined,
+    runDuCollegue,
+  );
   return { ...resumed, challenge, challengeResolved: resumed.ok };
 }

@@ -1,4 +1,9 @@
-import { avecChaine, sansChaine } from "../agents/chaine";
+import {
+  avecChaine,
+  chaineDuRun,
+  propsAvecChaine,
+  sansChaine,
+} from "../agents/chaine";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -242,7 +247,17 @@ export function createApprovalService(
      * same one (./reviewer-guidance.ts). Absent where none is configured, and then the gate fails closed.
      */
     reviewer: options.review,
-    async frontendAction(ownerUserId: string, botId: string, input: unknown) {
+    async frontendAction(
+      ownerUserId: string,
+      botId: string,
+      input: unknown,
+      /**
+       * Escouade (#155) : le run que le navigateur a envoyé, quand il le nomme à part (en-tête
+       * `RUN_HEADER`). Le `runId` de la continuation est celui de l'événement `RUN_STARTED`, qu'un
+       * collègue distant peut choisir lui-même ; la porte, elle, a gardé la chaîne sous celui du corps.
+       */
+      runNomme?: string,
+    ) {
       if (!frontend)
         throw new ApprovalRefusedError(
           "Computer approvals are unavailable in this deployment.",
@@ -251,6 +266,22 @@ export function createApprovalService(
       snapshot.initiator = PERSON_INITIATOR;
       // Escouade (#83) : une chaîne écrite par le navigateur n'est jamais lue.
       snapshot.forwardedProps = sansChaine(snapshot.forwardedProps);
+      /*
+       * Escouade (#155) : celle que la porte a posée sur le run que le navigateur nomme, lue côté
+       * serveur pour cette personne et cette conversation. La demande de validation, l'action et sa
+       * reprise la portent ainsi (`approvalAction` la lit dans ces `forwardedProps`).
+       */
+      const chaine = await chaineDuRun({
+        personneId: ownerUserId,
+        threadId: snapshot.threadId,
+        runId: runNomme ?? snapshot.runId,
+        agentId: botId,
+      });
+      if (chaine)
+        snapshot.forwardedProps = propsAvecChaine(
+          snapshot.forwardedProps,
+          chaine,
+        );
       if (!snapshot.toolName.startsWith("computer_"))
         throw new ApprovalRefusedError(
           "That tool cannot be called through this computer request.",

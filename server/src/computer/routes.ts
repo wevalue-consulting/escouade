@@ -2,6 +2,13 @@ import { downloadHeaders } from "@openbot/shared/file-download";
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
+import {
+  avecChaine,
+  CONVERSATION_HEADER,
+  chaineDuRun,
+  enTeteDecode,
+  RUN_HEADER,
+} from "../agents/chaine";
 import type { BotAccessCheck } from "../agents/profile-policy";
 import { directNavigationNeedsConversation } from "../approvals/outside-content";
 import { ApprovalNeedsConversationError } from "../approvals/types";
@@ -59,6 +66,10 @@ import {
  * Every computer call goes through the gateway. That is the governance seam: each acting route in
  * this file passes through a policy decision and audit row before it reaches the computer.
  */
+
+/** Escouade (#155) : un en-tête que l'app encode, décodé. */
+const enTete = (context: Context, nom: string) =>
+  enTeteDecode(context.req.header(nom));
 
 /** What a person's own browser answers under this router: the reads its live screen makes. */
 const PERSON_BROWSER_READS = new Set(["control", "status", "screenshot"]);
@@ -149,7 +160,19 @@ export function createComputerRoutes(
     if (botId && !(await canUseBot(context.var.actor, botId))) {
       return context.json({ error: "There is no such Bot." }, 404);
     }
-    await next();
+    /*
+     * Escouade (#155) : une action que le navigateur envoie tout droit au poste pendant un run du
+     * collègue IA. Le navigateur nomme le run ; ses entrées au registre portent la chaîne que la
+     * porte a gardée pour ce run, cette personne et cette conversation (`agents/chaine-des-runs.ts`).
+     */
+    const chaine = await chaineDuRun({
+      personneId: context.var.actor.id,
+      threadId: enTete(context, CONVERSATION_HEADER),
+      runId: enTete(context, RUN_HEADER),
+      // Le run d'un autre collègue IA de la même conversation ne donne pas sa chaîne.
+      agentId: botId,
+    });
+    await avecChaine(chaine, () => next());
   });
 
   /**

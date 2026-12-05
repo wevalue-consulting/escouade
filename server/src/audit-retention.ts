@@ -136,11 +136,17 @@ export function startRetentionSweeps(
      * ledger rows a day that nothing reads after a month.
      */
     proactive?: Pick<ProactiveStore, "prune">;
+    /**
+     * Escouade (#155) : la chaîne gardée pour chaque run du navigateur (`agents/chaine-des-runs.ts`),
+     * balayée elle aussi quelle que soit la politique du registre : une ligne par run, lue pendant
+     * le run seulement.
+     */
+    chainesDesRuns?: { purger: () => Promise<number> };
   } = {},
 ): RetentionSweeper {
   const sweepsAudit = Boolean(retentionDays && retentionDays >= 1);
-  const { proactive } = options;
-  if (!sweepsAudit && !pageFrames && !proactive)
+  const { proactive, chainesDesRuns } = options;
+  if (!sweepsAudit && !pageFrames && !proactive && !chainesDesRuns)
     return { stop: () => undefined };
 
   const intervalMs = options.intervalMs ?? 60 * 60_000;
@@ -148,6 +154,25 @@ export function startRetentionSweeps(
   const timers: ReturnType<typeof setInterval>[] = [];
 
   const run = () => {
+    if (chainesDesRuns) {
+      void chainesDesRuns
+        .purger()
+        .then((removed) => {
+          if (removed === 0) return;
+          console.info(
+            JSON.stringify({ type: "chaines-run-balayees", removed }),
+          );
+        })
+        .catch((error) => {
+          console.error(
+            JSON.stringify({
+              type: "chaines-run-balayage-echoue",
+              note: "Les chaînes des anciens runs du navigateur n'ont pas été retirées. Rien n'est cassé ; la table est plus grande qu'il ne faut.",
+              error: String(error),
+            }),
+          );
+        });
+    }
     if (pageFrames) {
       void pageFrames
         .purge(FRAME_RETENTION_MS)
