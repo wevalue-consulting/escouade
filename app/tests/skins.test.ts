@@ -16,8 +16,9 @@ const read = (path: string) =>
 const skinned = SKIN_IDS.filter((id) => id !== DEFAULT_SKIN);
 
 describe("skin preference", () => {
-  test("a stored skin is used only when OpenBot ships it", () => {
-    for (const id of SKIN_IDS) expect(parseStoredSkin(id)).toBe(id);
+  // Escouade (#182, spec 09, question 2) : les habillages ne sont pas retenus, sans condition.
+  test("every stored skin reads as the default, since Escouade offers none", () => {
+    for (const id of SKIN_IDS) expect(parseStoredSkin(id)).toBe(DEFAULT_SKIN);
     expect(parseStoredSkin(null)).toBe(DEFAULT_SKIN);
     expect(parseStoredSkin("")).toBe(DEFAULT_SKIN);
     expect(parseStoredSkin("retired-skin")).toBe(DEFAULT_SKIN);
@@ -42,13 +43,14 @@ describe("skin preference", () => {
     expect(roots).toEqual(["opendots", null]);
   });
 
-  test("a skin this build no longer ships is cleared from the document on load", () => {
+  test("a skin this build no longer offers is cleared from the document on load", () => {
     const roots: Array<string | null> = [];
     const setRootSkin = (id: string | null) => roots.push(id);
 
     expect(reconcileSkin("retired-skin", { setRootSkin })).toBe(DEFAULT_SKIN);
-    expect(reconcileSkin("openmuse", { setRootSkin })).toBe("openmuse");
-    expect(roots).toEqual([null, "openmuse"]);
+    // What `index.html` may have painted from an older cache, before the app loads.
+    expect(reconcileSkin("openmuse", { setRootSkin })).toBe(DEFAULT_SKIN);
+    expect(roots).toEqual([null, null]);
   });
 
   test("every skin is registered under its own id", () => {

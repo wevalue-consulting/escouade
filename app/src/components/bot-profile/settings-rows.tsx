@@ -33,7 +33,7 @@ import {
 import type { AgentProfile } from "@/lib/agents/queries";
 import { approvalInboxOptions, ruleCoversBot } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { deliveryQueryOptions } from "@/lib/delivery";
+import { botReachable, deliveryQueryOptions } from "@/lib/delivery";
 import {
   deploymentCapabilitiesQueryOptions,
   useOffersMemory,
@@ -83,6 +83,15 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
 
   const goals = useQuery(responsibilitiesQueryOptions());
   const reach = useQuery(deliveryQueryOptions());
+  /*
+   * Escouade (#182, spec 09) : « Vous joindre » propose Slack, Teams et les SMS, qu'Escouade ne
+   * retient pas. La ligne n'apparaît que si le serveur en dit un configuré, ou s'il n'a pas pu le
+   * dire (la page affiche alors l'erreur). Rien tant qu'il n'a pas répondu, pour que les lignes
+   * suivantes ne remontent pas sous les yeux de la personne.
+   */
+  const offersReach = reach.data
+    ? botReachable(reach.data.available)
+    : reach.isError;
   const sources = useQuery({ ...memorySourcesQueryOptions(), enabled: memory });
   const research = useQuery(proactiveSettingsQueryOptions());
   const approvals = useQuery(approvalInboxOptions());
@@ -103,20 +112,25 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
           )
         : "",
     },
-    {
-      to: "/bots/$agentId/reach",
-      title: t("Vous joindre", "Reaching you"),
-      icon: IconDeviceMobile,
-      summary: reach.data
-        ? reachSummary(
-            reach.data.bindings
-              .filter(
-                (binding) => binding.enabled && binding.agentId === agent.id,
-              )
-              .map((binding) => binding.transport),
-          )
-        : "",
-    },
+    ...(offersReach
+      ? [
+          {
+            to: "/bots/$agentId/reach" as const,
+            title: t("Vous joindre", "Reaching you"),
+            icon: IconDeviceMobile,
+            summary: reach.data
+              ? reachSummary(
+                  reach.data.bindings
+                    .filter(
+                      (binding) =>
+                        binding.enabled && binding.agentId === agent.id,
+                    )
+                    .map((binding) => binding.transport),
+                )
+              : "",
+          },
+        ]
+      : []),
     // Not where memory isn't offered: there this Bot's check-ins are on What it can do.
     ...(memory
       ? [

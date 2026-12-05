@@ -37,6 +37,22 @@ export type Reachability = {
   }[];
   available: { slack: boolean; teams: boolean; sms: boolean; push: boolean };
 };
+/*
+ * Escouade (#182, spec 09) : Slack et Teams (par OpenTag), les SMS (par Twilio) et les notifications
+ * sur téléphone (par l'application mobile) ne sont pas retenus. Les écrans qui les proposent ne se
+ * montrent que si le serveur dit l'un d'eux configuré (`available`), ou s'il n'a pas pu le dire.
+ */
+
+/** Slack, Teams ou les SMS : ce par quoi un collègue IA peut vous joindre (« Vous joindre »). */
+export function botReachable(available: Reachability["available"]): boolean {
+  return available.slack || available.teams || available.sms;
+}
+
+/** Slack ou Teams, que porte l'appairage OpenTag. */
+export function chatAvailable(available: Reachability["available"]): boolean {
+  return available.slack || available.teams;
+}
+
 export const deliveryKey = ["delivery"] as const;
 export function deliveryQueryOptions() {
   return queryOptions({

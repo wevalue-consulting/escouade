@@ -132,17 +132,6 @@ describe("setup rows", () => {
       kind: "env",
       names: ["AGENT_COMPUTER_URL", "COMPUTER_TOKEN"],
     });
-    expect(row(rows, "apps").fix).toMatchObject({
-      kind: "env",
-      names: ["COMPOSIO_API_KEY"],
-    });
-    expect(row(rows, "apps").detail).toBe(
-      "Without it, people can connect only the apps an admin adds.",
-    );
-    expect(row(rows, "chat").fix).toMatchObject({
-      kind: "env",
-      names: ["OPENTAG_SHARED_SECRET", "OPENTAG_URL"],
-    });
   });
 
   test("an Anthropic deployment names Anthropic's key", () => {
@@ -558,11 +547,10 @@ describe("GET /api/setup", () => {
         .filter((candidate) => !candidate.ready)
         .map((candidate) => [candidate.id, candidate.fix?.kind ?? null]),
     );
+    // Escouade (#182) : ni courtier ni Slack et Teams configurés, donc pas de ligne pour eux.
     expect(gaps).toEqual({
       model: "env",
       computer: "env",
-      apps: "env",
-      chat: "env",
     });
   });
 
@@ -1264,23 +1252,121 @@ describe("Slack and Teams on the personal edition", () => {
     ).toEqual([]);
   });
 
-  test("a team deployment's admin still gets the row and how to set it up", async () => {
-    const { checklist } = await checklistFrom(
-      appWith({
-        who: "admin",
-        environment: { OPENAI_API_KEY: "sk-set" },
-        modelCheckAtBoot: { kind: "available" },
-        computer: true,
-        apps: true,
-        chat: false,
-      }),
-    );
-    const chat = checklist.rows.find((row) => row.id === "chat");
-    expect(chat?.status).toBe("needs_setup");
-    expect(chat?.fix).toMatchObject({
-      kind: "env",
-      names: ["OPENTAG_SHARED_SECRET", "OPENTAG_URL"],
+  test("the personal edition has no Slack and Teams row even once OpenTag is paired", () => {
+    const rows = setupRows(READY, {
+      productName: PRODUCT,
+      audience: "admin",
+      edition: "personal",
     });
+    expect(rows.map((candidate) => candidate.id)).toEqual([
+      "model",
+      "computer",
+      "apps",
+    ]);
+  });
+});
+
+/*
+ * Escouade (#182, spec 09) : les applications d'un courtier (Composio, Arcade) et Slack et Teams
+ * (OpenTag) ne sont pas retenus. Paramètres > Configuration n'en montre une ligne que si le
+ * déploiement les a configurés : sans clé, ni ligne « à configurer », ni pastille dans la barre
+ * latérale (elle compte les lignes à régler qui disent comment), ni lien vers la documentation de
+ * l'amont. Configurée, la ligne revient, prête et sans lien.
+ */
+describe("Escouade : courtiers et Slack et Teams, seulement configurés", () => {
+  /** Ce que compte la pastille de la barre latérale (`settings-sidebar.tsx`). */
+  const toFix = (rows: SetupRow[]) =>
+    rows
+      .filter(
+        (candidate) => candidate.status === "needs_setup" && candidate.fix,
+      )
+      .map((candidate) => candidate.id);
+
+  test("sans courtier ni OpenTag, ni ligne, ni pastille, ni variable, ni lien vers l'amont", () => {
+    for (const provider of ["composio", "arcade"] as const) {
+      for (const audience of ["admin", "member"] as const) {
+        const rows = setupRows(
+          { ...UNSET, apps: { configured: false, provider } },
+          { productName: PRODUCT, audience },
+        );
+        expect(rows.map((candidate) => candidate.id)).toEqual([
+          "model",
+          "computer",
+        ]);
+        const body = JSON.stringify(rows);
+        for (const word of [
+          "COMPOSIO_API_KEY",
+          "ARCADE_API_KEY",
+          "OPENTAG",
+          "More apps",
+          "Slack",
+          "docs/plugins/",
+          "slack-and-microsoft-teams",
+        ]) {
+          expect(body).not.toContain(word);
+        }
+      }
+    }
+    expect(
+      toFix(setupRows(UNSET, { productName: PRODUCT, audience: "admin" })),
+    ).toEqual(["model", "computer"]);
+  });
+
+  test("un courtier configuré a sa ligne, prête et sans lien ; Slack et Teams restent absents", () => {
+    const rows = setupRows(
+      { ...UNSET, apps: { configured: true, provider: "arcade" } },
+      { productName: PRODUCT, audience: "admin" },
+    );
+    expect(rows.map((candidate) => candidate.id)).toEqual([
+      "model",
+      "computer",
+      "apps",
+    ]);
+    expect(row(rows, "apps")).toMatchObject({
+      status: "ready",
+      ready: true,
+      fix: null,
+      detail: "People can connect more apps than the ones an admin adds.",
+    });
+    expect(toFix(rows)).toEqual(["model", "computer"]);
+  });
+
+  test("Slack et Teams configurés ont leur ligne, prête et sans lien ; pas celle du courtier", () => {
+    const rows = setupRows(
+      { ...UNSET, chat: true },
+      { productName: PRODUCT, audience: "admin" },
+    );
+    expect(rows.map((candidate) => candidate.id)).toEqual([
+      "model",
+      "computer",
+      "chat",
+    ]);
+    expect(row(rows, "chat")).toMatchObject({
+      status: "ready",
+      ready: true,
+      fix: null,
+      detail: "People can talk to OpenBot in Slack and Microsoft Teams.",
+    });
+  });
+
+  test("la route suit les mêmes faits", async () => {
+    const without = await checklistFrom(
+      appWith({ who: "admin", environment: {}, apps: false, chat: false }),
+    );
+    expect(
+      without.checklist.rows.map((candidate) => candidate.id),
+    ).not.toContain("apps");
+    expect(
+      without.checklist.rows.map((candidate) => candidate.id),
+    ).not.toContain("chat");
+    expect(without.text).not.toContain("COMPOSIO_API_KEY");
+    expect(without.text).not.toContain("OPENTAG");
+
+    const configured = await checklistFrom(
+      appWith({ who: "admin", environment: {}, apps: true, chat: true }),
+    );
+    expect(row(configured.checklist.rows, "apps").fix).toBeNull();
+    expect(row(configured.checklist.rows, "chat").fix).toBeNull();
   });
 });
 

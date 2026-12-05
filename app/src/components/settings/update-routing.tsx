@@ -1,12 +1,7 @@
 import { IconRoute } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
-import {
-  PageEmpty,
-  PageRows,
-  PageSection,
-} from "@/components/layout/page-shell";
-import { buttonVariants } from "@/components/ui/button";
+import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   Item,
   ItemContent,
@@ -17,7 +12,6 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { setUpdateRoutingMutationOptions } from "@/lib/bot-lifecycle/mutations";
 import {
   type UpdateKind,
@@ -25,21 +19,8 @@ import {
   updateRoutingQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
 import { deliveryQueryOptions } from "@/lib/delivery";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
-import { desktopShell } from "@/lib/desktop/shell";
 import { t } from "@/lib/i18n";
-import { PRODUCT, queProduit } from "@/lib/product-name";
-import { mayOpenSetup } from "@/lib/setup/queries";
-import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
-
-/**
- * How each channel is turned on: Slack and Teams through an OpenTag pairing, text messages through Twilio, push through
- * the OpenBot phone app. Each is a setting where OpenBot runs, read at start-up, so the docs say what to set; the two
- * sections sit together there. The setup checklist links the same page for Slack and Teams.
- */
-export const CHANNEL_SETUP_DOCS =
-  "https://github.com/CopilotKit/openbot/blob/main/docs/configuration.md#slack-and-microsoft-teams-opentag-pairing";
 
 const KIND_LABEL: Record<UpdateKind, { title: string; description: string }> = {
   progress: {
@@ -88,13 +69,6 @@ export function UpdateRoutingSection() {
   const reach = useQuery(deliveryQueryOptions());
   const save = useMutation(setUpdateRoutingMutationOptions(queryClient));
   /*
-   * Who can turn a channel on: an admin, or the one person running OpenBot themselves (the same rule as Settings,
-   * Setup). They get the way to; anyone else is told it's their admin's to do.
-   */
-  const user = useQuery(currentUserQueryOptions());
-  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
-  const setsUp = mayOpenSetup(user.data, capabilities.data);
-  /*
    * A channel this deployment has not set up can carry nothing, so its switch is off and disabled
    * whatever the stored preference says, rather than on beside a channel that delivers nothing. The
    * preference itself is left alone: an administrator who configures Slack later finds it as the
@@ -109,19 +83,18 @@ export function UpdateRoutingSection() {
    * and shows again once the channel is set up.
    */
   const shown = TRANSPORTS.filter((transport) => configured(transport.id));
-  const choosing =
-    !routing.isPending &&
-    !reach.isPending &&
-    !routing.error &&
-    shown.length > 0;
   /*
-   * OpenBot Desktop runs OpenBot on this computer, and every one of these channels needs OpenBot where the internet can
-   * reach it (a phone, OpenTag, Twilio calling it). Its settings are the Desktop's own, so it gets no link to them.
+   * Escouade (#182, spec 09) : les notifications sur téléphone, Slack, Teams et les SMS ne sont pas
+   * retenus. Sans aucun d'eux configuré, la section n'a rien à proposer : elle n'apparaît pas, et
+   * aucun lien ne renvoie à la documentation de l'amont. Rien non plus tant que le serveur n'a pas
+   * dit ses canaux, pour que la page ne bouge pas. S'il n'a pas pu les dire, la section reste,
+   * comme avant.
    */
-  const desktop = desktopShell() !== null;
+  if (reach.isPending || shown.length === 0) return null;
+  const choosing = !routing.isPending && !routing.error;
   return (
     <PageSection
-      // Said only above the switches: above the empty state it would point at nothing to choose.
+      // Said only above the switches: above an error it would point at nothing to choose.
       description={
         choosing
           ? t(
@@ -132,51 +105,13 @@ export function UpdateRoutingSection() {
       }
       title={t("Où vont les nouvelles", "Where updates go")}
     >
-      {routing.isPending || reach.isPending ? null : routing.error ? (
+      {routing.isPending ? null : routing.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {t(
             "Impossible de charger la destination de vos nouvelles. Rechargez la page.",
             "Couldn't load where your updates go. Reload the page.",
           )}
         </p>
-      ) : shown.length === 0 ? (
-        <PageEmpty
-          action={
-            setsUp && !desktop ? (
-              // An anchor rather than Button: Base UI gives a rendered anchor role="button", and this is a link.
-              <a
-                className={cn(
-                  buttonVariants({ size: "sm", variant: "outline" }),
-                )}
-                href={CHANNEL_SETUP_DOCS}
-                rel="noopener noreferrer"
-                target="_blank"
-              >
-                {t("Comment les configurer", "How to set them up")}
-              </a>
-            ) : undefined
-          }
-          icon={IconRoute}
-          title={t(
-            `Les nouvelles restent dans ${PRODUCT}`,
-            `Updates stay in ${PRODUCT}`,
-          )}
-        >
-          {desktop
-            ? t(
-                `Les notifications, Slack, Microsoft Teams et les SMS demandent ${queProduit()} tourne sur un serveur.`,
-                `Push, Slack, Microsoft Teams and text messages need ${PRODUCT} running on a server.`,
-              )
-            : setsUp
-              ? t(
-                  `Les notifications, Slack, Microsoft Teams et les SMS apparaissent ici une fois configurés là où tourne ${PRODUCT}.`,
-                  `Push, Slack, Microsoft Teams and text messages show up here once they're set up where ${PRODUCT} runs.`,
-                )
-              : t(
-                  "Les notifications, Slack, Microsoft Teams et les SMS apparaissent ici une fois configurés par l'administrateur.",
-                  "Push, Slack, Microsoft Teams and text messages show up here once your admin sets them up.",
-                )}
-        </PageEmpty>
       ) : (
         <PageRows>
           {(Object.keys(KIND_LABEL) as UpdateKind[]).map((kind, index) => {
