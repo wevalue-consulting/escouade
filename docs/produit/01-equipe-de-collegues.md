@@ -562,8 +562,9 @@ conversation.
   ses spécialistes (« équipe »). Dix tâches, trois passages chacune, soit 30 passages par
   configuration. Les taux de réussite se calculent sur les passages mesurés (la spec 06 arrête la
   série au-delà de six non mesurés). Les seuils sont en points ; leur équivalent en passages est
-  donné pour 30 passages mesurés, où un passage vaut 3,3 points. Une tâche est gagnée par l'équipe
-  si elle y réussit plus de passages que le collègue seul, perdue si elle en réussit moins. Le
+  donné pour 30 passages mesurés, où un passage vaut 3,3 points. Les écarts s'arrondissent au
+  dixième de point avant d'être comparés aux seuils. Une tâche est gagnée par l'équipe si son taux
+  de réussite sur la tâche dépasse celui du collègue seul, perdue s'il est plus bas. Le
   rapport des jetons d'une tâche : la moyenne des trois passages de l'équipe, divisée par celle du
   collègue seul, entrée et sortie additionnées.
   - **Le pari est confirmé** si les deux conditions tiennent :

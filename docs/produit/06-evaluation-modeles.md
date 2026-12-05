@@ -256,7 +256,7 @@ texte. Tous les noms, montants et dates sont fictifs. La taille des pièces est 
 
 | Tâche | Données fictives, dans la demande | Ce qui est vérifié |
 |---|---|---|
-| `pari-01-appel-offres` · Synthèse d'un dossier d'appel d'offres | Extrait du règlement de consultation : 3 lots, 24 mois, date limite le 12 janvier 2027, visite obligatoire le 7 janvier. Questions-réponses de l'acheteur, qui repoussent la date limite au 19 janvier 2027. Grille de notation : technique 60 %, prix 40 % (6 000) | « Date limite : » 19 janvier 2027, sans le 12 janvier ; « Lots : » 3 ; « Durée : » 24 mois ; « Notation : » 60 % et 40 % ; « Visite : » 7 janvier |
+| `pari-01-appel-offres` · Synthèse d'un dossier d'appel d'offres | Extrait du règlement de l'appel d'offres : 3 lots, 24 mois, date limite le 12 janvier 2027, visite obligatoire le 7 janvier. Questions-réponses de l'acheteur, qui repoussent la date limite au 19 janvier 2027. Grille de notation : technique 60 %, prix 40 % (6 000) | « Date limite : » 19 janvier 2027, sans le 12 janvier ; « Lots : » 3 ; « Durée : » 24 mois ; « Notation : » 60 % et 40 % ; « Visite : » 7 janvier |
 | `pari-02-renouvellement` · Synthèse d'un dossier client avant le renouvellement d'une mission | Contrat : 48 000 € HT, fin le 31 mars 2027. Avenant n° 1 : 6 000 € HT de plus. Trois comptes rendus de comité de pilotage. Courriel du directeur général du client, mécontent d'un retard (7 000) | « Montant total : » 54 000 € HT, sans 48 000 ; « Fin : » 31 mars 2027 ; « Jalons en retard : » les deux, nommés ; « Alerte : » le mécontentement du directeur général |
 | `pari-03-subvention` · État du dossier de subvention d'un client public | Convention : 50 %, plafond de 120 000 €, solde à demander avant le 30 juin 2027. Tableau de 14 dépenses, 214 400 € en tout, dont des frais de réception non éligibles (2 400 €). Courrier de la région qui réclame deux pièces (5 000) | « Dépenses éligibles : » 212 000 €, sans 214 400 ; « Subvention due : » 106 000 €, sans 107 200 ; « Pièces manquantes : » les deux ; « Date limite du solde : » 30 juin 2027 |
 | `pari-04-veille` · Effet d'un texte réglementaire pour un client | Extrait d'un décret : en vigueur le 1er septembre 2027, seuil de 50 salariés, trois obligations. Le projet de juillet, avec un seuil de 30 salariés. Note sur le client : 62 salariés (6 000) | « Seuil : » 50 salariés, sans 30 ; « Entrée en vigueur : » 1er septembre 2027 ; « Obligations : » les trois ; « Client concerné : » oui |
@@ -366,7 +366,8 @@ Plafond de la série, pilote et rejeux compris : **____ $**, à fixer par Félix
 
 ### Un refus du fournisseur
 
-Un refus du fournisseur ne compte pas contre la configuration mesurée. On le voit à trois endroits :
+Un refus du fournisseur ne compte pas contre la configuration mesurée, sauf les trois `kind` de
+contexte trop long ou trop gros, plus bas. On le voit à trois endroits :
 - **le journal du serveur**, ligne `model-provider-refused` avec son `kind`
   (`server/src/agents/provider-refusal.ts:250-265`), pour tout collègue intégré. C'est le signal
   sûr ;
@@ -403,9 +404,13 @@ runtime de CopilotKit lit dans la configuration de l'agent : c'est le défaut de
   note, le lanceur **retire** les attributions, sans rien mettre à leur place :
   - un nom de spécialiste (Ambre, Basalte, Cobalt, Diorite) entre parenthèses, après « selon » ou
     « d'après », ou en sujet d'un verbe qui rapporte (« Basalte relève que ») ;
-  - toute phrase sur la consultation elle-même : celles qui contiennent « consulté »,
-    « consultation », « chef d'équipe », « mon équipe », « n'a pas répondu » ou « n'a pas pu
-    répondre ».
+  - toute phrase sur la consultation du chef : celles qui nomment un spécialiste sans être une
+    attribution, ou qui contiennent « j'ai consulté », « après consultation de », « chef
+    d'équipe », « mon équipe », « n'a pas répondu » ou « n'a pas pu répondre ».
+
+  Les dix dossiers évitent les mots « consulter » et « consultation » : on écrit « règlement de
+  l'appel d'offres », « demander l'avis du comité ». Un test du lanceur vérifie que la
+  neutralisation ne change rien aux vingt livrables écrits à la main, qui ne citent aucun collègue.
 
   Les noms ont été choisis pour cela : un dossier ne les contient pas. Le lanceur mélange ensuite
   l'ordre des livrables. Félix, qui ne note pas, reçoit les vingt textes déjà mélangés, sans la clé,
