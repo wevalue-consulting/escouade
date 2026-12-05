@@ -22,6 +22,11 @@ export type OnDeviceModel = {
   activation: boolean;
   /** Every install() asked, in order. */
   installs: string[];
+  /**
+   * What the browser answered each install(), in order: the promise itself, so a test waits for the answer (a refusal
+   * included) rather than for a length of time.
+   */
+  answers: Promise<boolean>[];
   finishDownloads(): void;
 };
 
@@ -35,6 +40,7 @@ export function onDeviceModel(
     unmasked: new Set(options.unmasked ? Object.keys(languages) : []),
     activation: false,
     installs: [],
+    answers: [],
     downloads,
     finishDownloads() {
       for (const [language, state] of model.languages)
@@ -93,6 +99,34 @@ export function withOnDevice<
   };
   const downloads = (model as unknown as { downloads: (() => void)[] })
     .downloads;
+  const answerInstall = async (options: Options): Promise<boolean> => {
+    model.installs.push(...options.langs);
+    const wouldDownload = options.langs.some(
+      (lang) => availability(model, lang) === "downloadable",
+    );
+    if (wouldDownload && !model.activation)
+      throw Object.assign(new Error("Requires a user gesture."), {
+        name: "NotAllowedError",
+      });
+    // The click is used up by the call.
+    model.activation = false;
+    if (
+      options.langs.some((lang) => availability(model, lang) === "unavailable")
+    )
+      return false;
+    for (const lang of options.langs) {
+      model.unmasked.add(lang);
+      if (stateOf(model, lang) === "downloadable")
+        model.languages.set(lang, "downloading");
+    }
+    if (
+      options.langs.every((lang) => availability(model, lang) === "available")
+    )
+      return true;
+    return new Promise<boolean>((resolve) => {
+      downloads.push(() => resolve(true));
+    });
+  };
   Object.assign(Recognition, {
     async available(options: Options) {
       if (options.processLocally !== true)
@@ -107,35 +141,10 @@ export function withOnDevice<
         if (each.includes(status)) return status;
       return "available";
     },
-    async install(options: Options) {
-      model.installs.push(...options.langs);
-      const wouldDownload = options.langs.some(
-        (lang) => availability(model, lang) === "downloadable",
-      );
-      if (wouldDownload && !model.activation)
-        throw Object.assign(new Error("Requires a user gesture."), {
-          name: "NotAllowedError",
-        });
-      // The click is used up by the call.
-      model.activation = false;
-      if (
-        options.langs.some(
-          (lang) => availability(model, lang) === "unavailable",
-        )
-      )
-        return false;
-      for (const lang of options.langs) {
-        model.unmasked.add(lang);
-        if (stateOf(model, lang) === "downloadable")
-          model.languages.set(lang, "downloading");
-      }
-      if (
-        options.langs.every((lang) => availability(model, lang) === "available")
-      )
-        return true;
-      return new Promise<boolean>((resolve) => {
-        downloads.push(() => resolve(true));
-      });
+    install(options: Options) {
+      const answer = answerInstall(options);
+      model.answers.push(answer);
+      return answer;
     },
   });
   return Recognition;
