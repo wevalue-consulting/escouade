@@ -1369,7 +1369,7 @@ describe("ce que Grist répond de travers", () => {
   test("une réponse qui n'est pas du JSON, ou une limite de requêtes : rien n'a été lu", async () => {
     const page = await answering(
       "GET",
-      "/api/orgs/escouade",
+      "/api/orgs/escouade/workspaces",
       () => new Response("<html>maintenance</html>", { status: 200 }),
       () => run("list_documents"),
     );
@@ -1380,7 +1380,7 @@ describe("ce que Grist répond de travers", () => {
       "GET",
       "/api/orgs/escouade",
       () => json(429, { error: "Too many requests" }),
-      () => run("list_documents"),
+      () => run("list_tables", { docId: "Suivi1" }),
     );
     expect(limited.text).toBe(
       "Grist limite les requêtes en ce moment (429). Rien n'a été lu. Réessaie dans un moment.",
