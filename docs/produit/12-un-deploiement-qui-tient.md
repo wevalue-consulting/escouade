@@ -4,10 +4,12 @@
 # Spec 12 · Un déploiement qui tient
 
 Statut : proposée le 5 décembre 2026 d'après l'analyse de cohérence de `main`
-([#170](https://github.com/wevalue-consulting/escouade/issues/170)), à relire par la session de
-pilotage de Félix.
+([#170](https://github.com/wevalue-consulting/escouade/issues/170)), relue le même jour par la
+session de pilotage de Félix (PR #173), sur `87f20c3`. Les questions 1 et 2 sont tranchées le
+5 décembre 2026 par Félix et Yacine ; la question 3, par le pilotage le même jour.
 
-Étape : pilote administration ; v1 proposée pour l'issue 1, une conversation évincée de la mémoire
+Étape : pilote administration ; v1 pour l'issue 1, une conversation évincée de la mémoire, en deux
+temps, pendant les premières semaines des Valuers : le test d'abord, la correction ensuite
 (question 2). Lot : nettoyage Intelligence pour le chart (issues 3 et 4), hors lot pour la mémoire
 et le réplica (issues 1 et 2).
 
@@ -33,7 +35,8 @@ Objectifs :
 - Le déploiement pris en charge a un seul réplica du serveur : la documentation le dit, et un second
   serveur sur la même base refuse de démarrer.
 - Plus rien dans le dépôt n'installe Intelligence ni ne demande sa licence.
-- Kubernetes est pris en charge et testé, ou dit non pris en charge (question 1).
+- Kubernetes est dit non pris en charge, et le chart retiré, tant qu'une administration ne le
+  demande pas (question 1).
 
 Non-objectifs :
 
@@ -86,7 +89,7 @@ Non-objectifs :
      (`ɵOWNER_RETENTION_DEFAULTS`). Ensuite, seule la base le connaît (`local_threads.owner_id`).
    - Aucun test ne couvre l'éviction (`server/tests/postgres-agent-runner.integration.test.ts`).
    - Le guide de l'agent promet pourtant que les conversations « restent après un redémarrage du
-     serveur » (`docs/guide/agents.md:247-248`).
+     serveur » (section « Retrouver ses conversations », `docs/guide/agents.md:250-251`).
 4. **Un seul réplica, dit à moitié.** Le verrou d'une conversation est local au processus
    (`server/src/runtime/local-thread-platform.ts:23-24`), le store aussi. Le guide de
    l'administrateur dit « un seul réplica du serveur » (`docs/guide/administrateurs.md:17-18`), comme
@@ -132,12 +135,16 @@ Non-objectifs :
 
    La documentation prévient à moitié : `docs/deployment.md:7-10` et `docs/TELEMETRY.md:61-63`
    disent le sous-chart « à retirer (#105) », sans dire que l'installation échoue sans licence. Le
-   guide annonce un chart « À venir » (`docs/guide/administrateurs.md:187-188`), et
+   guide annonce un chart « À venir » (`docs/guide/administrateurs.md:192-193`), et
    `docs/README.md:24` renvoie au README d'origine.
 6. **L'instance WeValue n'utilise pas le chart.** Elle tourne sous Docker Compose, sans Kubernetes,
    avec un seul serveur Escouade (#19 ; sa configuration vit dans `escouade-wevalue`). La v1 n'a donc
    pas besoin du chart.
-   Elle a, en revanche, le store borné du point 2 (question 2).
+   - Un seul serveur y tourne par base, y compris pendant un déploiement (Compose arrête l'ancien
+     conteneur avant de lancer le nouveau), une migration, une routine ou une vérification des
+     sauvegardes, qui démarre sa propre base jetable (relu par le pilotage le 5 décembre 2026). Le
+     verrou de l'issue 2 ne la gênerait donc pas, et il n'y a rien à migrer.
+   - Elle a, en revanche, le store borné du point 2 (question 2).
 7. **Ce que couvrent les issues ouvertes.**
    - [#105](https://github.com/wevalue-consulting/escouade/issues/105) retire du chart Intelligence et
      Learning : sous-chart, `templates/intelligence/`, Job Learning, variables, validations, valeurs
@@ -152,7 +159,7 @@ Non-objectifs :
 
 ## Ce qu'on ajoute
 
-1. **Une conversation évincée se relit en base** (issue 1, v1 proposée).
+1. **Une conversation évincée se relit en base** (issue 1, v1, question 2).
    - Une conversation absente de la mémoire est chargée depuis `local_threads` et
      `local_thread_runs` avant d'être servie : route des messages, reprise du flux, `/api/threads`,
      nouveau run du navigateur, lectures des tours du serveur (point 1 de « Ce qui existe déjà »).
@@ -169,7 +176,17 @@ Non-objectifs :
      conversations en mémoire, la borne atteinte. Le message du runtime, qui renvoie à Intelligence,
      n'est plus le seul signal.
    - Cette issue prend à #13 le chargement à la demande et la mémoire bornée, sur un seul serveur.
-     #13 garde le partage entre réplicas.
+     #13 garde le partage entre réplicas. Le corps de #13 ne le dit pas encore : il est à mettre à
+     jour.
+   - En deux temps (question 2). D'abord un test d'intégration prouve, ou non, qu'un nouveau message
+     sur une conversation évincée raccourcit son historique en base (taille S) ; en même temps, le
+     pilotage suit le nombre de conversations de l'instance (`select count(*) from local_threads`).
+     Ensuite la correction : tout de suite si le test prouve la perte, sinon avant 700
+     conversations, sous la borne de 1 000.
+   - Une conversation de plus de 100 tours : la borne de 100 runs par conversation retire de la
+     mémoire les plus anciens. D'après le code du runtime, les messages gardés en base viennent des
+     messages de l'agent, pas des runs gardés : ils ne seraient donc pas raccourcis. La reprise du
+     flux, elle, relit les runs gardés. Ce n'est pas encore prouvé : le « Terminé quand » le teste.
 2. **Un seul réplica, dit et tenu** (issue 2).
    - Au démarrage, le serveur prend un verrou d'instance dans Postgres : un verrou consultatif de
      session, sur une connexion qu'il garde ouverte, comme `server/src/audit-retention.ts`. Si le
@@ -182,22 +199,28 @@ Non-objectifs :
      sans rien changer.
    - `docs/deployment.md` (introduction, sections Réplicas et Plateformes) et
      `docs/architecture.md:35` disent un seul réplica et renvoient à #13. Le guide de
-     l'administrateur cite le refus.
+     l'administrateur cite le refus. Cette correction de la documentation (« plusieurs réplicas »,
+     `docs/deployment.md:128-134`) peut venir tôt, avant le verrou, dans une PR de documentation
+     seule : un RSSI la lit.
+   - La clé du verrou d'instance diffère des verrous consultatifs déjà pris
+     (`server/src/admin/controls.ts:634-638`, `server/src/audit-retention.ts:69-73`).
+   - Si Postgres redémarre, la connexion du verrou tombe : le serveur reprend son verrou ou
+     s'arrête. À aucun moment deux serveurs ne tournent.
    - #13 remplacera ce verrou quand elle sera livrée.
-3. **Le chart retiré, ou réparé si le pilote retient Kubernetes** (issue 3, reprend #105).
-   - Proposition (question 1) : le chart est retiré du dépôt. Partent `charts/openbot/`, les tests et
+3. **Le chart retiré** (issue 3, reprend #105, question 1).
+   - Le chart est retiré du dépôt. Partent `charts/openbot/`, les tests et
      scripts qui ne servent qu'à lui (l'issue les recense : `tests/chart-*.test.ts`,
      `scripts/check-rendered-chart.ts`, `scripts/chart-reuse-values.ts`,
      `scripts/check-new-values-keys.ts`, ce qui touche Kubernetes dans `scripts/promote-kubernetes.ts`
      et ses tests), et les étapes Helm de `ci.yml` et de `tests-a-la-demande.yml`.
    - La documentation dit : « Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en
      un conteneur, seul ou avec sa base à côté, avec un seul serveur. » Pages : `docs/deployment.md`,
-     `docs/README.md`, `docs/TELEMETRY.md`, `docs/guide/administrateurs.md:187-188`, et le plan
+     `docs/README.md`, `docs/TELEMETRY.md`, `docs/guide/administrateurs.md:192-193`, et le plan
      (`plan-retrait-intelligence.md:165`, « la cible est un serveur Kubernetes »).
    - Le chart reste dans l'historique du dépôt et dans OpenBot v1.0.3 : l'issue 4 en repartirait.
-   - Si Kubernetes est retenu : #105 telle qu'écrite, puis l'issue 4.
-4. **Un chart `escouade` pris en charge** (issue 4, créée seulement si la question 1 retient
-   Kubernetes).
+   - Si une administration demande Kubernetes, l'issue 4 est créée et repart de l'historique.
+4. **Un chart `escouade` pris en charge** (issue 4, créée seulement si une administration demande
+   Kubernetes ; question 1).
    - Nom `escouade`, mainteneur WeValue Consulting, page d'accueil et sources du dépôt d'Escouade,
      mots-clés sans `copilotkit`. Les noms d'objets `openbot-*` et les modèles `openbot.*` suivent.
      Ce renommage relève de cette spec, pas de la spec 10 (question 3).
@@ -211,14 +234,13 @@ Non-objectifs :
 
 ## Autres voies écartées
 
-1. **Réparer le chart maintenant, sans savoir si le pilote le veut.** Écartée en proposition
-   (question 1) : #105 seule touche le sous-chart, les validations, les modèles, les valeurs, six
-   jeux de valeurs de CI et un test, pour un chart que personne n'installe.
-2. **Marquer le chart « non pris en charge » sans le retirer.** Écartée en proposition : il faudrait
-   quand même faire #105, sinon le dépôt installe toujours Intelligence par défaut et la CI le
-   télécharge à chaque push. Un chart que la CI garde vert sans que personne l'installe se dégrade
-   sans bruit. À retenir si Félix et Yacine veulent le garder sous la main : alors #105,
-   `replicaCount: 1` et un avertissement en tête du README.
+1. **Réparer le chart maintenant, sans savoir si le pilote le veut.** Écartée (question 1,
+   option C) : #105 seule touche le sous-chart, les validations, les modèles, les valeurs, six jeux
+   de valeurs de CI et un test, pour un chart que personne n'installe.
+2. **Marquer le chart « non pris en charge » sans le retirer.** Écartée (question 1, option B) : il
+   faudrait quand même faire #105, sinon le dépôt installe toujours Intelligence par défaut et la CI
+   le télécharge à chaque push. Un chart que la CI garde vert sans que personne l'installe se
+   dégrade sans bruit.
 3. **Relever les bornes du store à l'infini.** Écartée : la mémoire du processus et le démarrage
    grandiraient avec tout l'historique, et un run sur une conversation évincée pourrait toujours
    raccourcir son historique en base.
@@ -242,46 +264,62 @@ Non-objectifs :
 | Un serveur arrêté brutalement garde le verrou. | Un verrou de session tombe avec sa connexion ; au pire, au délai de détection d'une connexion morte, que le guide donne. |
 | Sur Kubernetes, la mise à jour progressive lance le nouveau pod avant d'arrêter l'ancien, qui tient le verrou. | Stratégie `Recreate` dans le chart (issue 4). |
 | Des tests lancent deux serveurs en même temps sur la même base. | L'issue 2 les recense. Aucun n'est mis de côté : ils prennent une base chacun ou se suivent. `server-sans-intelligence.integration.test.ts` arrête déjà le premier avant le second. |
-| Le chart est retiré alors que la première administration veut Kubernetes, ou un poste isolé par agent (mode `sandbox` du chart). | Question 1 tranchée avant l'issue 3 ; le chart reste dans l'historique. |
-| L'instance WeValue atteint la borne plus tôt que prévu : consultations de la spec 01, canaux de groupe. | Issue 1 en v1 (question 2), et l'éviction journalisée. |
+| Le chart est retiré alors que la première administration veut Kubernetes, ou un poste isolé par agent (mode `sandbox` du chart). | Le chart reste dans l'historique ; l'issue 4 en repartirait si une administration le demande (question 1). |
+| L'instance WeValue atteint la borne plus tôt que prévu : consultations de la spec 01, canaux de groupe. | Issue 1 en v1, en deux temps (question 2) : le test d'abord ; la correction tout de suite si le test prouve la perte, sinon avant 700 conversations, compte suivi par le pilotage. Ensuite, l'éviction journalisée. |
+| Postgres redémarre et le verrou d'instance tombe avec sa connexion. | Le serveur reprend son verrou ou s'arrête, test à l'appui. |
 
 ## Questions ouvertes
 
-1. **Kubernetes est-il dans le périmètre du pilote administration ?** À trancher par Félix et
-   Yacine (#170, décision 6 : « renvoyée au pilote »). Ce qu'on sait : l'instance WeValue tourne
-   sous Docker Compose ; aucune administration pilote n'a dit son hébergement ; le plan vise « un
-   serveur Kubernetes en hébergement qualifié » (`plan-retrait-intelligence.md:165`) et le guide
-   l'annonce « À venir » (`administrateurs.md:187-188`) ; Kubernetes est la seule forme documentée
-   qui donne un poste isolé par personne sans monter la socket Docker, qu'exige le superviseur
-   (`docs/deployment.md:51-55`, `:133` ; le chart le fait en `computers.mode: sandbox`,
-   `charts/openbot/values.yaml:382-383`).
+1. **Kubernetes est-il dans le périmètre du pilote administration ?** (#170, décision 6 : « renvoyée
+   au pilote »)
+   **Tranché le 5 décembre 2026 par Félix et Yacine** : option A. Le chart est retiré (issue 3,
+   #105). On le reprend de l'historique si une administration le demande : l'issue 4 n'est créée
+   qu'alors. Le pilote se déploie en un conteneur, seul ou avec sa base à côté, avec un seul
+   serveur. Le retrait touche `.github/`, une zone sensible : Félix a donné son go le même jour.
+   Écartées : le chart gardé, réparé par #105 et dit non pris en charge (B) ; Kubernetes pris en
+   charge au pilote, #105 puis l'issue 4 (C).
 
-   Proposition : non, tant que la première administration ne le demande pas, ou que son
-   homologation n'exige pas un poste isolé par agent. Le pilote se déploie en un conteneur, seul ou
-   avec sa base à côté, avec un seul serveur. Le chart est retiré (issue 3) ; l'issue 4 n'est créée
-   que si une administration demande Kubernetes, et repart de l'historique.
-2. **La conversation évincée entre-t-elle en v1 ?** Proposition : oui, l'issue 1 passe à l'étape v1.
-   L'instance WeValue a un seul serveur, et c'est là que le défaut se produit : la borne de 1 000
-   conversations vaut pour tous les Valuers, fils de sous-agents et de consultations compris, et les
-   consultations de la spec 01 en ajoutent à chaque demande au chef d'équipe. Une conversation
-   évincée s'affiche vide, et un nouveau message y raccourcirait l'historique en base (à confirmer
-   par le premier test de l'issue). Le pilotage voit où en est l'instance par
-   `select count(*) from local_threads`. `docs/v1.md` la place si Félix l'accepte.
-3. **Le renommage du chart relève-t-il de la spec 10 ou de la spec 12 ?** Proposition : de la
-   spec 12, issue 4. Il dépend de la question 1, et il n'y a rien à renommer si le chart est retiré.
-   La spec 10 renvoie ici pour le chart.
+   Ce qu'on savait : l'instance WeValue tourne sous Docker Compose ; aucune administration pilote
+   n'a dit son hébergement ; le plan vise « un serveur Kubernetes en hébergement qualifié »
+   (`plan-retrait-intelligence.md:165`) et le guide l'annonce « À venir »
+   (`administrateurs.md:192-193`) ; Kubernetes est la seule forme documentée qui donne un poste
+   isolé par personne sans monter la socket Docker, qu'exige le superviseur
+   (`docs/deployment.md:51-55`, `:133` ; le chart le fait en `computers.mode: sandbox`,
+   `charts/openbot/values.yaml:382-383`). La décision vaut tant que la première administration ne
+   demande pas Kubernetes, ou que son homologation n'exige pas un poste isolé par agent. La CI ne
+   téléchargera plus le sous-chart d'Intelligence depuis `ghcr.io/copilotkit` à chaque `contrôles`
+   (`ci.yml:133`), ni dans la suite (`ci.yml:312`, `tests-a-la-demande.yml:119`) : elle y gagne des
+   minutes.
+2. **La conversation évincée entre-t-elle en v1 ?**
+   **Tranché le 5 décembre 2026 par Félix et Yacine** : oui, en deux temps (« Ce qu'on ajoute »,
+   §1), pendant les premières semaines des Valuers : d'abord le test qui prouve, ou non, qu'un
+   nouveau message raccourcit l'historique en base ; ensuite la correction, tout de suite si le test
+   prouve la perte, sinon avant 700 conversations. Le risque est une perte de données, mais
+   seulement au-delà de la borne. L'instance WeValue a un seul serveur, et c'est là que le défaut se
+   produit : la borne de 1 000 conversations vaut pour tout le processus, tous les Valuers, fils de
+   sous-agents et de consultations compris, et chaque déploiement redémarre le serveur, qui ne relit
+   que les 1 000 plus récentes. Le pilotage suit le compte par `select count(*) from local_threads`.
+   Écartées : la correction d'un seul coup en v1 (taille M à L), et tout au pilote.
+3. **Le renommage du chart relève-t-il de la spec 10 ou de la spec 12 ?**
+   **Tranché par le pilotage le 5 décembre 2026.** De la spec 12, issue 4. Il dépend de la question
+   1 : le chart retiré, il n'y a rien à renommer tant que l'issue 4 n'est pas créée. La spec 10
+   renvoie ici pour le chart.
 
 ## Terminé quand
 
-Issue 1 (v1 proposée) :
+Issue 1 (v1, en deux temps) :
 
+- Étape 1 : un test d'intégration, bornes réduites, prouve ou infirme qu'un nouveau message sur une
+  conversation évincée raccourcit son historique en base. Son résultat est écrit dans l'issue.
 - Test d'intégration, bornes réduites à deux conversations : la première, évincée, est servie
   entière par la route des messages et par `/api/threads` ; un nouveau message y laisse en base tout
   l'historique, plus le nouveau tour ; une reprise après validation y lit tout l'historique.
 - Test : après un redémarrage avec plus de conversations en base que la borne, la plus ancienne est
   servie à son propriétaire, et à lui seul, y compris plus de 24 heures après son éviction.
 - Test : chaque éviction écrit sa ligne de journal en français.
-- Test : le démarrage ne lit plus tous les runs de la base.
+- Test : avec trois conversations en base et une borne de deux, le démarrage lit au plus deux
+  conversations et leurs runs (le test compte les lignes lues).
+- Test : une conversation de plus de 100 tours garde tout son historique en base et à l'écran.
 - `docs/deployment.md` donne les bornes. `docs/guide/agents.md` (« Retrouver ses conversations »)
   reste vrai, et `docs/guide/administrateurs.md` dit ce qui se passe à la borne.
 
@@ -289,10 +327,14 @@ Issue 2 :
 
 - Test d'intégration : un second serveur sur la même base refuse de démarrer avec le message prévu ;
   le premier continue de répondre ; le premier arrêté, un nouveau démarre.
+- Test : Postgres redémarre ; le serveur reprend son verrou ou s'arrête. À aucun moment deux
+  serveurs ne tournent.
+- Test : la clé du verrou diffère de celles de `admin/controls.ts:634-638` et de
+  `audit-retention.ts:69-73`.
 - `docs/deployment.md` (introduction, Réplicas, Plateformes) et `docs/architecture.md` disent un
   seul réplica et renvoient à #13 ; `docs/guide/administrateurs.md` cite le refus.
 
-Issue 3, si la proposition de la question 1 est retenue :
+Issue 3 (question 1, option A) :
 
 - `git ls-files charts` ne renvoie rien ; aucun workflow n'appelle `helm` ; `contrôles` et `tests`
   sont verts.
@@ -300,8 +342,6 @@ Issue 3, si la proposition de la question 1 est retenue :
   renvoie rien.
 - `docs/deployment.md`, `docs/README.md`, `docs/TELEMETRY.md`, `docs/guide/administrateurs.md` et le
   plan disent Kubernetes non pris en charge, sans renvoi au chart.
-
-Issue 3, si Kubernetes est retenu : le « Terminé quand » de #105.
 
 Issue 4, si elle est créée :
 
@@ -316,25 +356,34 @@ Issue 4, si elle est créée :
 ## Découpage en issues
 
 Toutes dans le dépôt `escouade`. Chacune met à jour sa page du guide (`docs/guide/`) dans le même
-commit.
+commit. Ordre avec les specs 10 et 11 : voir la spec 10, « Découpage en issues ». L'étape 1 de
+l'issue 1 peut partir tout de suite.
 
-1. Une conversation évincée de la mémoire se relit en base : lecture à la demande, propriétaire lu
-   en base, historique jamais raccourci, démarrage sans relecture complète, éviction journalisée,
-   bornes écrites (v1 proposée, question 2 ; hors lot). Pas de zone sensible si le travail reste
-   dans `server/src/runtime/` et `server/src/index.ts` ; une migration (un index, par exemple) la
-   ferait passer en zone sensible. Prérequis : aucun. Prend à #13 le chargement à la demande et la
-   mémoire bornée. Guide : `docs/guide/agents.md` et `docs/guide/administrateurs.md`. [#190](https://github.com/wevalue-consulting/escouade/issues/190).
+1. Une conversation évincée de la mémoire se relit en base, en deux temps : d'abord le test de la
+   perte d'historique ; ensuite lecture à la demande, propriétaire lu en base, historique jamais
+   raccourci, démarrage sans relecture complète, éviction journalisée, bornes écrites (v1, pendant
+   les premières semaines des Valuers, question 2 ; hors lot). Taille S pour le test, M à L pour la
+   correction. Pas de zone sensible si le travail reste dans `server/src/runtime/` et
+   `server/src/index.ts` ; une migration (un index, par exemple) la ferait passer en zone sensible,
+   et demanderait, sur l'instance, une sauvegarde et le go de Félix. Prérequis : aucun. Prend à #13
+   le chargement à la demande et la mémoire bornée : le corps de #13 est à mettre à jour. #202
+   pourrait ajouter un index sur les mêmes tables : se coordonner. Guide : `docs/guide/agents.md` et
+   `docs/guide/administrateurs.md`. [#190](https://github.com/wevalue-consulting/escouade/issues/190).
 2. Un seul réplica, dit et tenu : verrou d'instance dans Postgres, refus d'un second serveur,
-   `docs/deployment.md` et `docs/architecture.md` corrigés (pilote administration ; hors lot). Pas
-   de zone sensible. Prérequis : aucun. Reprend la correction de `docs/deployment.md` que #13 laisse
-   en attente. Guide : `docs/guide/administrateurs.md`. [#198](https://github.com/wevalue-consulting/escouade/issues/198).
-3. Le chart retiré (proposition) ou débarrassé d'Intelligence et de Learning, selon la question 1
-   (pilote administration ; nettoyage Intelligence). Zone sensible : `.github/` (étapes Helm de
-   `ci.yml` et `tests-a-la-demande.yml`). Prérequis : question 1 tranchée. Reprend
-   [#105](https://github.com/wevalue-consulting/escouade/issues/105), dont le titre et le « À faire »
-   suivent la décision. Guide : `docs/guide/administrateurs.md`.
+   `docs/deployment.md` et `docs/architecture.md` corrigés (pilote administration ; hors lot).
+   Taille S à M. Pas de zone sensible. Prérequis : aucun. Reprend la correction de
+   `docs/deployment.md` que #13 laisse en attente ; cette correction peut venir tôt, dans une PR de
+   documentation seule. Sur une instance à un seul serveur, rien à migrer. Guide :
+   `docs/guide/administrateurs.md`. [#198](https://github.com/wevalue-consulting/escouade/issues/198).
+3. Le chart retiré (question 1, option A ; pilote administration ; nettoyage Intelligence). Zone
+   sensible : `.github/` (étapes Helm de `ci.yml` et `tests-a-la-demande.yml`) ; Félix a donné son
+   go le 5 décembre 2026, la revue d'agent reste due. Prérequis : aucun. Reprend
+   [#105](https://github.com/wevalue-consulting/escouade/issues/105), sans nouvelle issue : le titre
+   et le « À faire » de #105, qui décrivent le chart débarrassé d'Intelligence, sont à réécrire pour
+   le retrait. Guide : `docs/guide/administrateurs.md`.
 4. Un chart `escouade` pris en charge : nom, mainteneur, un seul réplica, profil souverain, README
    en français, installation testée (pilote administration ; nettoyage Intelligence), créée
-   seulement si la question 1 retient Kubernetes. Zone sensible : `.github/` (cibles de la CI).
-   Prérequis : issue 3 dans sa version « réparer », issue 2. Guide : `docs/guide/administrateurs.md`,
+   seulement si une administration demande Kubernetes (question 1). Zone sensible : `.github/`
+   (cibles de la CI). Prérequis : le chart repris de l'historique, débarrassé d'Intelligence et de
+   Learning (ce que #105 décrivait), issue 2. Guide : `docs/guide/administrateurs.md`,
    section « Installer sur Kubernetes ». Pas encore créée.

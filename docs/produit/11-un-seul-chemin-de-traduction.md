@@ -4,11 +4,14 @@
 # Spec 11 · Un seul chemin de traduction
 
 Statut : proposée le 5 décembre 2026 d'après l'analyse de cohérence de `main`
-([#170](https://github.com/wevalue-consulting/escouade/issues/170)), à relire par la session de
-pilotage de Félix.
+([#170](https://github.com/wevalue-consulting/escouade/issues/170)), relue le même jour par la
+session de pilotage de Félix (PR #173). Les questions 1 et 7 sont tranchées le 5 décembre 2026
+par Félix et Yacine ; les questions 2 à 6, par le pilotage le même jour.
 
-Étape : v1 pour les erreurs que voient les personnes et pour le registre d'audit (issues 1 à 4),
-pilote administration pour le reste (issues 5 et 6). Lot : hors lot.
+Étape : v1 pour les erreurs que voient les personnes et pour le registre d'audit (issues 1 à 4 ;
+l'issue 2 réduite à la dictée et aux pièces jointes, question 1), pilote administration pour le
+reste (issues 5 et 6). Les issues 1 et 3 avant l'ouverture de l'instance aux Valuers, les issues 2
+et 4 pendant leurs premières semaines (question 7). Lot : hors lot.
 
 ## Pourquoi
 
@@ -30,9 +33,10 @@ Objectifs :
 
 - Un chemin, et un seul, pour chaque sorte de texte lu par une personne. Le skill le dit, un test
   le vérifie.
-- En v1, ce qu'un Valuer voit en utilisant l'instance WeValue est en français : les erreurs de la
-  conversation, des pièces jointes, de la dictée et de la création d'un collègue IA ; la conversation
-  et l'ordinateur du collègue IA ; le registre d'audit.
+- En v1, ce qu'un Valuer voit en utilisant l'instance WeValue est en français : les erreurs des
+  pièces jointes et de la dictée, les deux chemins qui contournent `client` ; les textes en dur de
+  la conversation et de l'ordinateur du collègue IA ; le registre d'audit. Les autres erreurs du
+  serveur (conversation, routage, création d'un collègue IA) passent au pilote (question 1).
 - L'interface reste bilingue : en anglais, rien ne s'affiche en français.
 - Le skill de rédaction parle français et suit le glossaire, avant toute autre issue.
 
@@ -44,13 +48,14 @@ Non-objectifs :
 - Les textes des fonctions que la spec 09 retire (habillages, Slack et Teams par OpenTag, SMS…) :
   ils partent avec elles.
 - Le nom du produit et « OpenBot » dans les textes : spec 10.
-- Le nom des actions d'une application, celui que l'application leur donne
-  (`docs/guide/agents.md:383`).
+- Le nom des actions d'une application, celui que l'application leur donne (section Langue,
+  `docs/guide/agents.md:386`).
 - Une troisième langue. Le chemin la permettrait ; personne ne la demande.
 
 ## Ce qui existe déjà
 
-Relu sur `main` au commit `2eee433`.
+Relu sur `main` au commit `2eee433`, puis par le pilotage sur `87f20c3`, après la fusion de la PR
+#167 (#121), qui a traduit un repli (§7 ci-dessous).
 
 ### Six chemins
 
@@ -98,7 +103,7 @@ anglais hors de `t()` (`.claude/skills/openbot-data-access/SKILL.md:108`).
    une dizaine « admin ». Par exemple « Only the person who started this conversation can rename
    it. » (`server/src/channels/routes.ts:1735`), « More than one Bot has that name. »
    (`server/src/routing/routes.ts:81`). Le guide parle de « messages d'erreur rares du serveur »
-   (`docs/guide/agents.md:385`).
+   (section Langue, `docs/guide/agents.md:388`).
 2. **Dictée et pièces jointes.** Elles appellent `fetch` sans `client` et montrent la phrase du
    serveur mot pour mot (`app/src/lib/dictation/recording.ts:158-178`,
    `app/src/components/channels/composer/attachments.ts:66`, `:96`, `:128`). La dictée, qui passe
@@ -123,7 +128,7 @@ anglais hors de `t()` (`.claude/skills/openbot-data-access/SKILL.md:108`).
      (`app/src/components/memory/sources.tsx:166-168`).
 4. **Collègue IA créé sans consignes.** `defaultInstructions` enregistre « You are ${name}. Help the
    people you work with… » ou « Connected from … » comme description
-   (`app/src/components/agents/new-bot-sheet.tsx:190-195`, `:331`). La fiche l'affiche sous « Ce
+   (`app/src/components/agents/new-bot-sheet.tsx:189-195`, `:330`). La fiche l'affiche sous « Ce
    qu'il fait » (`app/src/components/bot-profile/setup.tsx:82-87`) ; pour un collègue IA intégré,
    c'est aussi sa consigne système (`server/src/agents/routes.ts:848`).
 5. **Registre d'audit.** La colonne « Action » (« What » en anglais,
@@ -134,17 +139,20 @@ anglais hors de `t()` (`.claude/skills/openbot-data-access/SKILL.md:108`).
    « Make a Bot a team lead », `:151`), et aucune de ses fonctions ne prend de langue. Une ligne lit
    « Save a file » à côté de « VALIDÉ PAR L'AGENT » (`audit-cells.tsx:695`). Les maquettes écrivent
    cette colonne en français, à l'infinitif (« Ouvrir un terminal », écran 5 de
-   `docs/maquettes/maquettes.html`). Le guide dit « certaines actions » (`docs/guide/agents.md:384`).
+   `docs/maquettes/maquettes.html`). Le guide dit « certaines actions » (section Langue,
+   `docs/guide/agents.md:387`).
 6. **Règles d'action.** Le titre de la ligne du mode essai est « Trial mode »
-   (`app/src/routes/_authed/admin/boundaries.tsx:164`) ; son interrupteur dit « Mode essai » (`:179`).
+   (`app/src/routes/_authed/admin/boundaries.tsx:165`) ; son interrupteur dit « Mode essai »
+   (`:180`).
 7. **Administration.**
    - « Ce qui se passerait » : le serveur donne en anglais le titre de chaque contrôle
      (« Boundaries », « Approvals », « App grants », `server/src/what-if-check.ts:138-146`) et les
      résumés (`server/src/what-if.ts:584`, `:619` ; `what-if-check.ts:663`). L'interface les met
      dans une phrase française : « ${decider.title} décide. ${decider.summary} »
      (`app/src/components/what-if/what-if-result.tsx:262-266`). Replis anglais :
-     `app/src/lib/what-if/check.ts:42`, `:55`, `:66`, `app/src/lib/what-if/queries.ts:20` ;
-     « (optional) » (`app/src/components/what-if/action-chips.tsx:441`).
+     `app/src/lib/what-if/check.ts:42`, `:55`, `:66` ; « (optional) »
+     (`app/src/components/what-if/action-chips.tsx:441`). Le repli de
+     `app/src/lib/what-if/queries.ts` passe déjà par `t()` depuis la PR #167 (`:21-24`).
    - Composants d'interface : trois replis anglais (`app/src/lib/components/queries.ts:42`, `:68`,
      `:109`).
    - Une question au registre : la phrase qui la relit est écrite par le modèle, sur une consigne
@@ -180,10 +188,11 @@ anglais hors de `t()` (`.claude/skills/openbot-data-access/SKILL.md:108`).
       `app/src/components/settings/message-list-preference.tsx:121`), alors que le glossaire écarte
       « assistant » (`glossaire-interface.md:21`). C'est un nom propre, employé partout dans les
       specs et le guide ; l'exception n'est écrite nulle part.
-12. **Guides.** La section Langue (`docs/guide/agents.md:376-386`) ne cite que des restes « rares ».
-    Le guide des administrateurs dit « règles d'approbation » (`administrateurs.md:195`),
-    « Et si… ? » pour l'écran « Ce qui se passerait » (`:196`) et « les Bots externes » (`:333`).
-    « Réglages » (`:200`, `:576`, `:578`) relève de l'issue des guides ouverte avec #170.
+12. **Guides.** La section Langue (`docs/guide/agents.md:379-389`) ne cite que des restes « rares »
+    (`:388`). Le guide des administrateurs dit « règles d'approbation » (section « Où le nom du
+    produit apparaît encore », `administrateurs.md:202`), « Et si… ? » pour l'écran « Ce qui se
+    passerait » (`:203`) et « les Bots externes » (`:348`). « Réglages » (`:207`, `:601`, `:603`)
+    relève de l'issue des guides ouverte avec #170 (#191).
 
 ## Ce qu'on ajoute
 
@@ -233,12 +242,17 @@ Une réponse d'erreur garde `error` et gagne deux champs :
 - **La lecture.** `client`, `recording.ts` et `composer/attachments.ts` lisent le code par une même
   fonction de `app/src/lib/i18n/`. Code connu : le texte du catalogue. Sinon, comme aujourd'hui.
 
-Périmètre v1 : `server/src/channels/` (conversations, pièces jointes), `server/src/dictation/`,
-`server/src/routing/`, `server/src/agents/routes.ts`. Les erreurs fréquentes de l'authentification
-et des validations sont déjà dans `SERVER_WORDS_FR` ; elles passent aux codes au pilote, avec le reste
-de `server/src`.
+Périmètre v1 (question 1, option B) : la dictée (`server/src/dictation/`) et les refus d'une pièce
+jointe (`server/src/channels/attachments.ts`). Ce sont les deux chemins qu'un Valuer déclenche et
+qui contournent `client` (`recording.ts:158-178`, `composer/attachments.ts:66`) : `SERVER_WORDS_FR`
+ne peut pas les traduire, et un refus de pièce jointe porte un nom et une taille. Le format, le
+catalogue et le test existent dès la v1 ; ils s'étendent ensuite. Passent au pilote, avec le reste
+de `server/src` : les conversations (`server/src/channels/`, hors pièces jointes), le routage
+(`server/src/routing/`) et les routes des collègues (`server/src/agents/routes.ts`). Les erreurs
+fréquentes de l'authentification et des validations sont déjà dans `SERVER_WORDS_FR`.
 
-Codes proposés, par exemple :
+Codes proposés, par exemple (en v1, ceux de la dictée et des pièces jointes ; les autres au
+pilote) :
 
 | Code | `params` | Texte français |
 |---|---|---|
@@ -292,11 +306,11 @@ Codes proposés, par exemple :
 - **`openbot-data-access`** : ses exemples de repli passent par `t()` (`SKILL.md:108`, `:129`).
 - **Le glossaire** inscrit les questions 3 à 5 tranchées, et une ligne « Mécanisme » pour le
   catalogue des codes.
-- **Le guide.** La section Langue (`docs/guide/agents.md:376-386`) dit ce qui reste en anglais,
+- **Le guide.** La section Langue (`docs/guide/agents.md:379-389`) dit ce qui reste en anglais,
   sans « rares » ni « certaines ». Chaque issue suivante raccourcit la liste. Dans le guide des
-  administrateurs, « règles de validation » remplace « règles d'approbation » (`:195`), « Ce qui se
-  passerait » remplace « Et si… ? » (`:196`), « agents externes » remplace « Bots externes »
-  (`:333`).
+  administrateurs, « règles de validation » remplace « règles d'approbation » (`:202`), « Ce qui se
+  passerait » remplace « Et si… ? » (`:203`), « agents externes » remplace « Bots externes »
+  (`:348`).
 
 ### 5. Ce que voit un Valuer (v1)
 
@@ -321,8 +335,10 @@ L'onde : « Onde indisponible ; l'enregistrement continue » et « Enregistremen
 - Mémoire : une table d'états, comme `activityStatus` : `running` « Lecture en cours », `error`
   « Échec de la dernière lecture ».
 - Règles d'action : le titre « Mode essai ».
-- Les replis anglais que le test d'interface relève (« Ce qui se passerait », Composants
-  d'interface) passent par `t()` dans la même issue.
+- Les replis anglais que le test d'interface relève passent par `t()` dans la même issue : « Ce qui
+  se passerait » (`what-if/check.ts:42`, `:55`, `:66`) et Composants d'interface
+  (`app/src/lib/components/queries.ts:42`, `:68`, `:109`). Celui de `what-if/queries.ts` est déjà
+  traduit (PR #167).
 
 **Collègue IA créé sans consignes.** La description par défaut passe par `t()`, au vouvoiement comme
 le paquet `service-public` : « Vous êtes ${nom}. Aidez les personnes avec qui vous travaillez, quel
@@ -345,7 +361,8 @@ et testé.
 
 ### 6. Pour le pilote
 
-- **Tout `server/src` en codes**, zones sensibles comprises (`server/src/auth/`, `identity/`,
+- **Tout `server/src` en codes**, conversations, routage et routes des collègues compris
+  (question 1), zones sensibles comprises (`server/src/auth/`, `identity/`,
   `approvals/`), et les assistants d'administration (« ${productName()} needs a model key… »,
   `server/src/approvals/rule-translate.ts:516`). `SERVER_WORDS_FR` ne garde que les phrases des
   résultats d'outils.
@@ -395,41 +412,63 @@ et testé.
 
 ## Questions ouvertes
 
-1. Le serveur parle-t-il français, ou envoie-t-il des codes que l'application traduit avec `t()` ?
-   Proposition : des codes stables, avec leurs paramètres, que l'application traduit ; le serveur
-   garde la phrase anglaise en repli (§2). C'est le seul chemin qui garde l'interface bilingue sans
-   que le serveur connaisse la langue de la personne. Décision 5 de #170, à valider par Félix et
-   Yacine avant l'issue 2.
-2. La galerie de composants : traduire les exemples, ou la cacher aux personnes ? Proposition :
-   traduire, avec des exemples d'administration (dossier de subvention, courrier, montants en euros
-   au format `fr-FR`), le côté anglais restant celui d'origine. La cacher dans Paramètres laisserait
-   l'anglais dans Administration > Composants d'interface.
-3. Un mot pour « plugin » et « connecteur » en administration ? Proposition : « application »,
-   partout, et l'écran « Plugins » devient « Applications », comme le dit le vocabulaire des specs.
-   L'issue des guides ouverte avec #170 aligne ses chemins de menu sur ce choix.
-4. Quelle apostrophe, et quel mot pour le courrier électronique ? Proposition : l'apostrophe droite,
-   celle des maquettes et de 87 % des textes ; « courriel », celui des guides.
-5. « Assistant général » ? Proposition : garder ce nom propre, et écrire l'exception au glossaire :
-   « assistant » reste écarté comme nom commun d'un collègue IA.
-6. En quelle langue le serveur écrit-il ce qui part hors de l'interface ? Proposition : la langue du
-   déploiement, `fr` par défaut, posée par une variable (proposition : `DEPLOYMENT_LOCALE`) ; la
-   préférence de chaque personne, gardée par le serveur, plus tard.
+1. **Le serveur parle-t-il français, ou envoie-t-il des codes que l'application traduit avec `t()` ?
+   Et quel périmètre en v1 ?** (décision 5 de #170)
+   **Tranché le 5 décembre 2026 par Félix et Yacine** : option B. Des codes stables, avec leurs
+   paramètres, que l'application traduit ; le serveur garde la phrase anglaise en repli (§2). En v1,
+   seulement la dictée et les pièces jointes ; le reste au pilote (issue 5). Taille M. C'est le seul
+   chemin qui garde l'interface bilingue sans que le serveur connaisse la langue de la personne.
+   Écartées : des codes sur tout le périmètre d'abord écrit, conversations, routage et routes des
+   collègues compris (A, taille L) ; pas de codes en v1, quelques phrases fixes ajoutées à
+   `SERVER_WORDS_FR` (C, taille S), une dette, car un refus de pièce jointe porte un nom et une
+   taille et ne peut pas se traduire ainsi.
+2. **La galerie de composants : traduire les exemples, ou la cacher aux personnes ?**
+   **Tranché par le pilotage le 5 décembre 2026.** Traduire, au pilote (issue 6), avec des exemples
+   d'administration (dossier de subvention, courrier, montants en euros au format `fr-FR`), le côté
+   anglais restant celui d'origine. La cacher dans Paramètres laisserait l'anglais dans
+   Administration > Composants d'interface.
+3. **Un mot pour « plugin » et « connecteur » en administration ?**
+   **Tranché par le pilotage le 5 décembre 2026.** « Application », partout, et l'écran « Plugins »
+   devient « Applications », comme le dit le vocabulaire des specs. Une seule issue porte cette
+   décision : #186, qui l'écrit au glossaire. L'issue des guides ouverte avec #170 (#191) suit #186
+   pour ses chemins de menu.
+4. **Quelle apostrophe, et quel mot pour le courrier électronique ?**
+   **Tranché par le pilotage le 5 décembre 2026.** L'apostrophe droite, celle des maquettes et de
+   87 % des textes ; « courriel », celui des guides.
+5. **« Assistant général » ?**
+   **Tranché par le pilotage le 5 décembre 2026.** Le nom propre est gardé, et l'exception est
+   écrite au glossaire : « assistant » reste écarté comme nom commun d'un collègue IA.
+6. **En quelle langue le serveur écrit-il ce qui part hors de l'interface ?**
+   **Tranché par le pilotage le 5 décembre 2026.** La langue du déploiement, `fr` par défaut, posée
+   par une variable, `DEPLOYMENT_LOCALE`, au pilote (issue 5) ; la préférence de chaque personne,
+   gardée par le serveur, plus tard.
+7. **La langue, avant ou après l'ouverture de l'instance aux Valuers ?**
+   **Tranché le 5 décembre 2026 par Félix et Yacine** : option C. Avant l'ouverture : #186, #188 et
+   #184 (spec 10). Pendant les premières semaines des Valuers : #189, #187 réduite et #185
+   (spec 10). Écartées : tout avant l'ouverture (A : #186, #188, #189 et #187 réduite) ; tout après
+   (B), la condition « messages en français » du dépôt de l'instance valant pour ce qui est déjà
+   livré (#24, #115, #121).
+
+   #188 corrige ce qu'un Valuer voit à chaque conversation : « Default » dans le sélecteur de modèle
+   (`model-picker.tsx:74`), la description anglaise d'un collègue créé sans consignes, la bannière
+   d'un collègue supprimé. #184 change la page de connexion, le premier écran vu. #186 passe avant
+   #188.
 
 ## Terminé quand
 
 V1 (issues 1 à 4) :
 
-- Le skill de rédaction est en français, renvoie au glossaire, dit la frontière du §1 et la règle
-  des codes, et ne demande plus « Bot », « admin » ni « OpenBot ». Document publié.
-- Le glossaire tranche les questions 3 à 5. La section Langue du guide des agents liste ce qui
-  reste en anglais. Documents publiés.
-- Toute réponse d'erreur de `server/src/channels/`, `server/src/dictation/`, `server/src/routing/`
-  et `server/src/agents/routes.ts` porte un code du catalogue, test à l'appui.
+- Le skill de rédaction est en français : la table des mots du `SKILL.md` ne propose plus « Bot »,
+  « admin » ni « OpenBot » (grep), le skill renvoie à `docs/souverainete/glossaire-interface.md`, et
+  dit la frontière du §1 et la règle des codes.
+- Le glossaire inscrit les questions 3 à 5 tranchées et la ligne « Mécanisme » des codes. La section
+  Langue de `docs/guide/agents.md` ne dit plus « rares » ni « certaines » (grep).
+- Toute réponse d'erreur de `server/src/dictation/` et chaque refus d'une pièce jointe
+  (`server/src/channels/attachments.ts`) portent un code du catalogue, test à l'appui.
 - Chaque code du catalogue a ses deux textes, et le français n'a aucun mot que le glossaire écarte,
   test à l'appui.
-- Interface en français, « Plusieurs collègues IA portent ce nom. » remplace « More than one Bot has
-  that name. », et les refus de la dictée et d'une pièce jointe (SVG, type, taille, PDF) sont en
-  français, test à l'appui. Interface en anglais, les mêmes sont en anglais, PDF compris, test à
+- Interface en français, les refus de la dictée et d'une pièce jointe (SVG, type, taille, PDF) sont
+  en français, test à l'appui. Interface en anglais, les mêmes sont en anglais, PDF compris, test à
   l'appui.
 - Aucun texte affiché hors de `t()` dans `app/src`, hors habillages retirés et exceptions motivées,
   test à l'appui.
@@ -437,15 +476,18 @@ V1 (issues 1 à 4) :
   le modèle reçoit la même raison qu'avant, test à l'appui.
 - Un collègue IA créé sans consignes, interface en français, a pour description « Vous êtes … »,
   test à l'appui.
-- Registre : la colonne Action, les filtres par type et le rapport d'activité sont en français, à
-  l'infinitif ; chaque clé de `shared/audit-words.ts` a sa traduction ; l'export CSV garde les noms
-  enregistrés, tests à l'appui.
+- Registre : la colonne Action, les filtres par type et le rapport d'activité sont en français. Un
+  test vérifie trois libellés fixés (« Ouvrir une page », « Enregistrer un fichier », « Faire d'un
+  collègue IA un chef d'équipe ») et qu'aucune clé de `shared/audit-words.ts` n'a une traduction
+  vide ; l'export CSV garde les noms enregistrés, tests à l'appui.
 - Chaque issue met à jour la section Langue de `docs/guide/agents.md`.
 
 Pilote (issues 5 et 6) :
 
 - Toute réponse d'erreur de `server/src` porte un code du catalogue, test à l'appui.
   `SERVER_WORDS_FR` ne garde que des phrases de résultats d'outils.
+- Interface en français, « Plusieurs collègues IA portent ce nom. » remplace « More than one Bot has
+  that name. », test à l'appui.
 - Interface en anglais, aucune phrase du serveur ne s'affiche en français, test à l'appui.
 - « Ce qui se passerait » donne titres et résumés dans la langue de l'interface, avec les mots du
   glossaire, test à l'appui.
@@ -460,24 +502,37 @@ Pilote (issues 5 et 6) :
 
 Toutes dans le dépôt `escouade`.
 
+Ordre avec les specs 10 et 12 : voir la spec 10, « Découpage en issues ». Ici : l'issue 1 en
+premier, puis les issues 3, 4 et 2 ; l'issue 3 après #184 (spec 10, issue 1), car elles partagent
+`new-bot-sheet.tsx`.
+
 1. Skill de rédaction réécrit pour Escouade, en français ; exemples de repli de
-   `openbot-data-access` ; glossaire tranché (questions 3 à 5) et ligne « Mécanisme » des codes ;
-   section Langue du guide des agents, vocabulaire du guide des administrateurs (§4). V1, à faire en
-   premier. Zone sensible : non. Prérequis : aucun ; questions 1, 3, 4 et 5 tranchées. [#186](https://github.com/wevalue-consulting/escouade/issues/186).
-2. Codes d'erreur et test de langue du serveur : format, catalogue, lecture par `client`, la dictée
-   et les pièces jointes ; codes du périmètre v1 ; refus d'image et de PDF ; onde de la dictée
-   (§2, §3, §5). V1. Zone sensible : non (hors `server/src/auth/`, `identity/`,
-   `approvals/`). Prérequis : issue 1, question 1 validée. [#187](https://github.com/wevalue-consulting/escouade/issues/187).
+   `openbot-data-access` ; glossaire tranché (questions 3 à 5, dont « application ») et ligne
+   « Mécanisme » des codes ; section Langue du guide des agents, vocabulaire du guide des
+   administrateurs (§4). V1, à faire en premier, avant l'ouverture aux Valuers (question 7).
+   Taille S. Zone sensible : non. Prérequis : aucun ; la règle des codes écrite au skill suit la
+   question 1. #191 suit cette issue pour le mot « application ». [#186](https://github.com/wevalue-consulting/escouade/issues/186).
+2. Codes d'erreur et test de langue du serveur, réduits à la dictée et aux pièces jointes
+   (question 1) : format, catalogue, lecture par `client`, la dictée et les pièces jointes ; refus
+   d'image et de PDF ; onde de la dictée (§2, §3, §5). V1, pendant les premières semaines des
+   Valuers (question 7). Taille M. Zone sensible : non (hors `server/src/auth/`, `identity/`,
+   `approvals/`). Prérequis : issue 1. [#187](https://github.com/wevalue-consulting/escouade/issues/187).
 3. Test de langue de l'interface et textes en dur : conversation, ordinateur et carte d'aide,
-   Mémoire, description par défaut, « Mode essai », replis anglais (§3, §5). V1. Zone sensible :
-   non. Prérequis : issue 1. [#188](https://github.com/wevalue-consulting/escouade/issues/188).
+   Mémoire, description par défaut, « Default » du sélecteur de modèle, « Mode essai », replis
+   anglais (§3, §5). V1, avant l'ouverture aux Valuers (question 7). Taille M. Zone sensible : non.
+   Prérequis : issue 1 ; #184 (spec 10, issue 1), pas en même temps, car les deux modifient
+   `new-bot-sheet.tsx`. La PR #167 a déjà traduit le repli de `what-if/queries.ts`. [#188](https://github.com/wevalue-consulting/escouade/issues/188).
 4. Registre d'audit en français : langue dans `shared/audit-words.ts`, tables françaises, lecture
-   par `app/src/lib/i18n/`, filtres et rapport d'activité (§5). V1. Zone sensible : non.
+   par `app/src/lib/i18n/`, filtres et rapport d'activité (§5). V1, pendant les premières semaines
+   des Valuers (question 7) ; ils le voient dans Paramètres > Activité
+   (`app/src/routes/_authed/settings/_personal/activity.tsx`). Taille M. Zone sensible : non.
    Prérequis : issue 1. [#189](https://github.com/wevalue-consulting/escouade/issues/189).
-5. Le reste du serveur en codes : administration, « Ce qui se passerait », phrases en français
-   seulement, lignes d'une tâche, question au registre, langue du déploiement (§6). Pilote. Zone
-   sensible : oui, `server/src/auth/`, `server/src/identity/`, `server/src/approvals/`. Prérequis :
-   issue 2, question 6, spec 09 (canaux retenus). [#196](https://github.com/wevalue-consulting/escouade/issues/196).
+5. Le reste du serveur en codes : conversations, routage et routes des collègues (sortis de la v1
+   par la question 1), administration, « Ce qui se passerait », phrases en français seulement,
+   lignes d'une tâche, question au registre, langue du déploiement `DEPLOYMENT_LOCALE` (§2, §6).
+   Pilote. Taille L à XL. Zone sensible : oui, `server/src/auth/`, `server/src/identity/`,
+   `server/src/approvals/`. Prérequis : issue 2, spec 09 (canaux retenus). Le point 3 de #150
+   (`SUBAGENT_HANDED_BACK` en anglais) est voisin. [#196](https://github.com/wevalue-consulting/escouade/issues/196).
 6. Glossaire appliqué : « application » et l'écran renommé, apostrophe, « courriel », galerie en
-   français, test du côté français de `t()` (§3, §6). Pilote. Zone sensible : non. Prérequis :
-   issues 1 et 3, question 2, issue des guides ouverte avec #170 (chemins de menu). [#197](https://github.com/wevalue-consulting/escouade/issues/197).
+   français, test du côté français de `t()` (§3, §6). Pilote. Taille M. Zone sensible : non.
+   Prérequis : issues 1 et 3, issue des guides ouverte avec #170 (#191, chemins de menu). [#197](https://github.com/wevalue-consulting/escouade/issues/197).
