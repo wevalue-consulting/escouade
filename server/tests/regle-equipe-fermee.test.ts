@@ -211,6 +211,31 @@ describe("une règle d'équipe « Agir si c'est déjà autorisé »", () => {
     }
   });
 
+  test("ferme aussi la carte d'une action qui nomme un compte", async () => {
+    // Deux boîtes à la même application : la carte nomme le compte, et « Toujours ici » ou « Pour
+    // cette conversation » l'enregistrent avec lui. La règle d'équipe, sans compte, vaut pour tous.
+    const account = "boite-2@example.test";
+    for (const extra of [
+      {},
+      { personal: [rule("allow", { account })] },
+      { conversation: [{ ...grant(), account }] },
+    ]) {
+      const outcome = await decideAction({
+        ...base,
+        candidate: candidate({ account }),
+        team: [teamRule("pre_approved")],
+        model: notAsked,
+        ...extra,
+      });
+      expect(outcome).toMatchObject({
+        behaviour: "ask",
+        source: "team_rule",
+        closed: true,
+      });
+      expect(offersStandingRule({ policy: outcome })).toBe(false);
+    }
+  });
+
   test("ferme aussi la carte sans relecteur, qui ne peut rien établir", async () => {
     const outcome = await decideAction({
       ...base,

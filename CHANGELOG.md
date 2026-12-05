@@ -206,8 +206,9 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   automatique qui demande. Le serveur refuse « Pour cette conversation » et « Toujours ici », qui n'y
   prenaient jamais effet : la règle d'équipe passait avant. La carte d'un envoi, d'une suppression,
   d'un paiement ou d'une autre catégorie reste ordinaire : la règle ne l'atteint pas, et ces deux
-  choix y prennent effet. Une règle personnelle du même genre garde la carte ordinaire. Depuis une
-  messagerie, la carte fermée ne s'autorise que si elle montre toute l'action, comme les autres.
+  choix y prennent effet. Une règle personnelle « Agir si c'est déjà autorisé » garde la carte
+  ordinaire. Depuis une messagerie, la carte fermée ne s'autorise que si elle montre toute
+  l'action, comme les autres.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

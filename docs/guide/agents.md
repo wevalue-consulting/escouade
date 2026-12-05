@@ -224,8 +224,9 @@ Votre administrateur peut retirer certains choix : pour les envois, par exemple,
 « Autoriser une fois » à chaque fois. Une règle de l'équipe qui demande avant une action fait de même :
 elle l'emporte sur vos propres autorisations, donc la carte n'offre que **Autoriser une fois** et
 **Refuser**. C'est aussi le cas d'une règle de l'équipe qui ne laisse agir le collègue IA que si vous
-le lui avez demandé, quand votre demande ne parle pas de cette action. Chaque action reste inscrite
-au registre, quelle que soit votre réponse.
+le lui avez demandé, quand Escouade ne trouve pas cette action dans votre demande. Pour un envoi, une
+suppression ou un paiement, cette règle ne change rien : la carte garde ses quatre choix. Chaque
+action reste inscrite au registre, quelle que soit votre réponse.
 
 Pour un mot de passe à saisir sur un site, le collègue IA ne le fait jamais à votre place : la carte
 vous propose **Je l'ai fait moi-même** ou **Ne pas le faire**.

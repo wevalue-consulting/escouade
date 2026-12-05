@@ -246,6 +246,14 @@ const MUTANTS: Mutant[] = [
     suites: [CARD_SUITE],
   },
   {
+    name: "elle se lit comme une règle personnelle, qui n'atteint pas l'action d'un compte nommé",
+    group: "carte",
+    file: POLICY,
+    from: '      ruleMatches(rule, candidate, "team_rule") &&\n      reachesKind(rule, kind),',
+    to: "      ruleMatches(rule, candidate) &&\n      reachesKind(rule, kind),",
+    suites: [CARD_SUITE],
+  },
+  {
     name: "une règle d'équipe qui autorise sans condition ferme aussi la carte",
     group: "carte",
     file: POLICY,
