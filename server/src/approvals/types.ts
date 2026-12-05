@@ -104,8 +104,9 @@ export type ApprovalPolicyOutcome = {
    * once and Deny only (`offersStandingRule`).
    *
    * Escouade : aussi une action toujours soumise (`always-ask.ts`), une lecture web après un contenu
-   * tiers (`outside-content.ts`), et une carte que demande une règle d'équipe (#132,
-   * `teamRuleAsking` de `policy.ts`), qu'aucune réponse durable de la personne ne lèverait.
+   * tiers (`outside-content.ts`), une carte que demande une règle d'équipe (#132,
+   * `teamRuleAsking` de `policy.ts`), et celle d'une règle d'équipe « Agir si c'est déjà autorisé »
+   * (#158, `teamRulePreApproving`), qu'aucune réponse durable de la personne ne lèverait.
    */
   closed?: true;
   review?: {

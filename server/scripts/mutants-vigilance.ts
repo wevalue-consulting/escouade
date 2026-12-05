@@ -3,7 +3,7 @@
 /**
  * Mutants des validations réglées par le déploiement (#132) : « Vigilance renforcée » par défaut
  * (OPENBOT_ASK_BEFORE_CHANGES_DEFAULT), lue aux deux lectures et jamais écrite, et la carte fermée
- * d'une règle d'équipe qui demande.
+ * d'une règle d'équipe qui demande, ou d'une règle d'équipe « Agir si c'est déjà autorisé » (#158).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -184,15 +184,15 @@ const MUTANTS: Mutant[] = [
     name: "une règle d'équipe qui demande ouvre une carte ordinaire",
     group: "carte",
     file: POLICY,
-    from: "  return teamRuleAsking(input.candidate, input.team)\n    ? { ...outcome, closed: true }\n    : outcome;",
-    to: "  return outcome;",
+    from: "    teamRuleAsking(input.candidate, input.team) ??\n",
+    to: "",
     suites: [CARD_SUITE, REFUSAL_SUITE],
   },
   {
     name: "toute carte se ferme, même sans règle d'équipe",
     group: "carte",
     file: POLICY,
-    from: "  return teamRuleAsking(input.candidate, input.team)\n    ? { ...outcome, closed: true }\n    : outcome;",
+    from: "  return beaten ? { ...outcome, closed: true } : outcome;",
     to: "  return { ...outcome, closed: true };",
     suites: [CARD_SUITE],
   },
@@ -218,6 +218,47 @@ const MUTANTS: Mutant[] = [
     file: POLICY,
     from: '  if (outcome.behaviour !== "ask" || outcome.closed) return outcome;',
     to: "  if (outcome.closed) return outcome;",
+    suites: [CARD_SUITE],
+  },
+  // La carte d'une règle d'équipe « Agir si c'est déjà autorisé » (#158).
+  {
+    name: "une règle d'équipe « Agir si c'est déjà autorisé » ouvre une carte ordinaire",
+    group: "carte",
+    file: POLICY,
+    from: " ??\n    teamRulePreApproving(input.candidate, input.team, outcome.kind);",
+    to: ";",
+    suites: [CARD_SUITE, REFUSAL_SUITE],
+  },
+  {
+    name: "elle ferme aussi la carte d'un genre d'action, où « Toujours ici » prend effet",
+    group: "carte",
+    file: POLICY,
+    from: " &&\n      reachesKind(rule, kind),",
+    to: ",",
+    suites: [CARD_SUITE],
+  },
+  {
+    name: "elle ferme la carte d'une action qu'elle ne vise pas",
+    group: "carte",
+    file: POLICY,
+    from: '      ruleMatches(rule, candidate, "team_rule") &&\n      reachesKind(rule, kind),',
+    to: "      reachesKind(rule, kind),",
+    suites: [CARD_SUITE],
+  },
+  {
+    name: "elle se lit comme une règle personnelle, qui n'atteint pas l'action d'un compte nommé",
+    group: "carte",
+    file: POLICY,
+    from: '      ruleMatches(rule, candidate, "team_rule") &&\n      reachesKind(rule, kind),',
+    to: "      ruleMatches(rule, candidate) &&\n      reachesKind(rule, kind),",
+    suites: [CARD_SUITE],
+  },
+  {
+    name: "une règle d'équipe qui autorise sans condition ferme aussi la carte",
+    group: "carte",
+    file: POLICY,
+    from: '      rule.behaviour === "pre_approved" &&\n',
+    to: "",
     suites: [CARD_SUITE],
   },
   // Ce que le serveur refuse, et ce qu'il montre au navigateur.

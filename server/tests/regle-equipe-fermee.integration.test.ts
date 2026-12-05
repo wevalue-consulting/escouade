@@ -28,6 +28,9 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
  * porte, le vrai magasin et la vraie base. La carte n'offre que « Autoriser une fois » et
  * « Refuser », et le serveur refuse « Pour cette conversation » et « Toujours ici » sur cette carte,
  * sans rien enregistrer, comme sur les autres cartes fermées.
+ *
+ * Escouade (#158) : de même pour une règle d'équipe « Agir si c'est déjà autorisé », quand la
+ * personne n'a pas demandé l'action ; demandée, l'action passe sans carte.
  */
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -55,8 +58,14 @@ const action: Omit<ApprovalCandidate, "actorId"> = {
   },
 };
 
-/** La porte dans `threadId` : undefined si l'action passe, la demande si elle attend la personne. */
-async function gate(threadId: string) {
+/**
+ * La porte dans `threadId` : undefined si l'action passe, la demande si elle attend la personne.
+ * `via` : un service qui a un relecteur ; `botId` : un autre collègue IA de ce fichier.
+ */
+async function gate(
+  threadId: string,
+  { via = service, botId = bot }: { via?: typeof service; botId?: string } = {},
+) {
   const toolCallId = randomUUID();
   const outcome = await withApprovalContext(
     {
@@ -70,7 +79,7 @@ async function gate(threadId: string) {
       context: [],
       forwardedProps: {},
     },
-    () => service.gate({ ...action, actorId: owner }),
+    () => via.gate({ ...action, botId, actorId: owner }),
   ).then(
     () => undefined,
     (error: unknown) => {
@@ -184,4 +193,88 @@ test("une règle d'équipe qui demande ouvre une carte fermée, et le serveur n'
   // le refus qui précède vaut pour la suite).
   await service.revokeTeamRule(admin, rule.id);
   expect(await gate(`${prefix}-fil-${randomUUID()}`)).toBeUndefined();
+});
+
+test("une règle d'équipe « Agir si c'est déjà autorisé » ferme sa carte quand la personne n'a pas demandé l'action (#158)", async () => {
+  // Un autre collègue IA : la règle de ce test ne touche pas celle du précédent.
+  const other = `${bot}-158`;
+  const here = `${prefix}-fil-${randomUUID()}`;
+  expect(await gate(here, { botId: other })).toBeUndefined();
+  const rule = await service.createTeamRule(admin, {
+    botId: other,
+    toolRef: "composio-grist/*",
+    effect: "*",
+    scope: "*",
+    behaviour: "pre_approved",
+  });
+  teamRuleIds.push(rule.id);
+
+  // Sans relecteur, la demande de la personne ne peut pas être établie : la carte est fermée.
+  const card = await gate(here, { botId: other });
+  expect(card?.status).toBe("pending");
+  expect(card?.action.policy).toMatchObject({
+    behaviour: "ask",
+    source: "team_rule",
+    ruleId: rule.id,
+    closed: true,
+  });
+  const shown = (await service.inbox(owner)).requests.find(
+    (request) => request.id === card?.id,
+  );
+  expect(shown?.action.policy).toMatchObject({ closed: true });
+  expect(offersStandingRule(shown?.action ?? {})).toBe(false);
+
+  await expect(
+    service.decide(owner, card?.id ?? "", "allow_conversation"),
+  ).rejects.toThrow("ask every time");
+  await expect(
+    service.decide(owner, card?.id ?? "", "allow_always"),
+  ).rejects.toThrow("ask every time");
+  expect(
+    await database
+      .select()
+      .from(approvalConversationGrants)
+      .where(eq(approvalConversationGrants.ownerUserId, owner)),
+  ).toEqual([]);
+  expect(
+    await database
+      .select()
+      .from(approvalRules)
+      .where(eq(approvalRules.ownerUserId, owner)),
+  ).toEqual([]);
+  expect(
+    (await service.decide(owner, card?.id ?? "", "allow_once")).status,
+  ).toBe("approved");
+
+  // Avec un relecteur : une demande qui ne parle pas de l'action garde la carte fermée, et celle qui
+  // la demande la laisse passer sans carte.
+  let asked = false;
+  const reviewing = createApprovalService(store, undefined, undefined, {
+    review: async () =>
+      JSON.stringify({
+        verdict: "proceed",
+        preApproved: asked,
+        reason: asked ? "La personne l'a demandé." : "Rien de tel demandé.",
+      }),
+  });
+  const again = await gate(`${prefix}-fil-${randomUUID()}`, {
+    via: reviewing,
+    botId: other,
+  });
+  expect(again?.action.policy).toMatchObject({
+    source: "team_rule",
+    closed: true,
+  });
+  expect((await reviewing.decide(owner, again?.id ?? "", "deny")).status).toBe(
+    "denied",
+  );
+  asked = true;
+  expect(
+    await gate(`${prefix}-fil-${randomUUID()}`, {
+      via: reviewing,
+      botId: other,
+    }),
+  ).toBeUndefined();
+
+  await service.revokeTeamRule(admin, rule.id);
 });

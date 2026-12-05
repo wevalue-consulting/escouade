@@ -81,8 +81,12 @@ brouillon » reste une modification ordinaire.
 
 Une règle d'organisation qui demande ou confie l'action à l'agent l'emporte aussi sur toute autorisation
 personnelle. Une règle d'organisation qui demande ouvre donc une carte fermée : Autoriser une fois et
-Refuser uniquement, y compris quand c'est la revue automatique qui demande. Désactiver **Let members
-set personal rules** désactive aussi les autorisations de conversation. Chaque changement est consigné.
+Refuser uniquement, y compris quand c'est la revue automatique qui demande. Une règle d'organisation
+**Agir si c'est déjà autorisé** (*Take action if pre-approved*) fait de même quand l'agent n'a pas
+demandé l'action dans la conversation : elle aussi l'emporte sur toute autorisation de l'agent. Elle
+n'ouvre aucune catégorie d'actions : sur leur carte, elle ne décide de rien et ne ferme rien, et
+l'autorisation de l'agent y prend effet, sauf dans une catégorie fermée. Désactiver **Let members set
+personal rules** désactive aussi les autorisations de conversation. Chaque changement est consigné.
 
 Configuration recommandée pour une administration : **Demander à chaque fois** pour l'envoi, le partage
 et la publication ; **L'agent le fait lui-même** pour le paiement et les paramètres de compte.
