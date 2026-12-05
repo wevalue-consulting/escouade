@@ -101,11 +101,18 @@ before writing a new one.
    `agentComponentsQueryOptions`, `activePackageQueryOptions`.
 7. Inside `queryFn`, call `client` with the path, the envelope key, and a `fallback` sentence. It
    sends the credentials, checks the status, raises the server's message when there is one, and
-   unwraps the key so the caller receives the payload rather than the wrapper:
+   unwraps the key so the caller receives the payload rather than the wrapper. A person reads the
+   `fallback`, so it goes through `t(fr, en)` from `@/lib/i18n`, French first, and follows the
+   `openbot-copy` skill:
 
    ```ts
    queryFn: (): Promise<AgentProfile[]> =>
-     client("/api/agents", "agents", { fallback: "Could not load coworkers" }),
+     client("/api/agents", "agents", {
+       fallback: t(
+         "Vos collègues IA n'ont pas pu être chargés.",
+         "Couldn't load your Bots.",
+       ),
+     }),
    ```
 
    Where the whole body is the payload, omit the key and read it: `(await client(path, { fallback
@@ -125,6 +132,11 @@ before writing a new one.
    error extraction, and one of the four had quietly dropped the extraction. `client` owns it now:
 
    ```ts
+   const FALLBACK = t(
+     "La modification du collègue IA n'a pas été enregistrée.",
+     "Couldn't save that change to the Bot.",
+   );
+
    mutationFn: (input: AgentInput): Promise<AgentProfile> =>
      client("/api/agents", "agent", { method: "POST", body: input, fallback: FALLBACK }),
    ```
@@ -181,9 +193,16 @@ before writing a new one.
 
    ```tsx
    {credentials.isPending ? null : credentials.error ? (
-     <p className="text-destructive text-sm" role="alert">Could not load credentials.</p>
+     <p className="text-destructive text-sm" role="alert">
+       {t(
+         "Impossible de charger les identifiants. Rechargez la page.",
+         "Couldn't load credentials. Reload the page.",
+       )}
+     </p>
    ) : credentials.data?.length === 0 ? (
-     <PageEmpty>No credentials are configured.</PageEmpty>
+     <PageEmpty title={t("Aucun identifiant pour l'instant", "No credentials yet")}>
+       {t("Ajoutez-en un avec Ajouter un identifiant.", "Add one with Add credential.")}
+     </PageEmpty>
    ) : (
      <PageRows>{/* rows */}</PageRows>
    )}
@@ -196,14 +215,17 @@ before writing a new one.
    `<PageEmpty>Loading …</PageEmpty>` and one carries a `Skeleton` block, both from before this
    decision. They are not the pattern to copy.
 6. `isPending` is still branched on, and branched on **first**. Deleting the branch instead of
-   returning `null` from it would show the empty-state sentence — "No credentials are
-   configured." — for the whole duration of the fetch, which states something false.
+   returning `null` from it would show the empty state — "Aucun identifiant pour l'instant" —
+   for the whole duration of the fetch, which states something false.
 7. This says nothing about mutations. A button the person just pressed still says `"Saving…"` or
    `"Deleting…"`, because that is feedback for an action they took rather than a placeholder for
    data they are waiting on. Derive it from the mutation, not from `useState`:
    `disabled={... || createCredential.isPending}`.
-8. Read `credentials.tsx` in `app/src/routes/_authed/admin/` for the whole pattern end to end —
-   with the caveat that its pending branch still renders text.
+8. Read `app/src/components/manage/credentials-page.tsx`, which `routes/_authed/admin/credentials.tsx`
+   renders, for the whole pattern end to end. The example above is shortened and adapted: the
+   `PageEmpty` body is rewritten to follow `openbot-copy` (an empty state says what will appear and
+   how), whereas the file's body says what is kept there, with an **Ajouter un identifiant** button
+   beside it.
 
 ### Procedure 4: Preload in a route
 
@@ -263,7 +285,8 @@ before writing a new one.
   The one place a 401 is expected is `currentUserQueryOptions`, which uses `tryClient` because not
   being signed in is an answer there rather than a failure.
 - **The server returns no `error` field**: `client` falls back to the `fallback` option. Name the
-  entity in it ("Could not load coworkers"). Do not print a status code to a person.
+  entity in it, through `t()`: `t("Vos collègues IA n'ont pas pu être chargés.", "Couldn't load
+  your Bots.")`. Do not print a status code to a person.
 - **A refusal arrives as a thrown `Error` instead of a value**: the call site used `client` where it
   needed `tryClient`. The gateway declining is the product working, not a fault.
 - **The server rejects a body it should accept, or reads it as a string**: something stringified
