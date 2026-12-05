@@ -10,6 +10,7 @@ import {
 } from "@ag-ui/client";
 import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
 import { SUBAGENT_TOOL, subagentThreadId } from "@openbot/shared/subagent";
+import { createTurnRunner } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray } from "drizzle-orm";
 import { lastValueFrom, Observable, toArray } from "rxjs";
 import { createAgentProfileStore } from "../src/agents/profile-store";
@@ -24,6 +25,7 @@ import { createChannelStore } from "../src/channels/routes";
 import {
   purgeConversationSubthreads,
   purgingSubthreadsOnDelete,
+  SOUS_FIL_PROP,
   subagentGuard,
   subthreadsOfConversation,
 } from "../src/channels/subthreads";
@@ -203,6 +205,7 @@ async function storeThread(
   id: string,
   ownerId: string,
   messages: unknown[],
+  events: unknown[] = [],
 ): Promise<void> {
   const now = new Date();
   await database.insert(localThreads).values({
@@ -218,7 +221,7 @@ async function storeThread(
     runId: randomUUID(),
     agentId: "agent",
     parentRunId: null,
-    events: [],
+    events,
     createdAt: now,
   });
   createdThreadIds.push(id);
@@ -352,10 +355,36 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
       await mappedThread(channel.id, owner.id),
       owner.id,
     );
-    const store = purgingSubthreadsOnDelete(baseStore, { database });
+    const durable = await runner();
+    const calls = { peek: 0, forget: 0 };
+    const store = purgingSubthreadsOnDelete(baseStore, {
+      database,
+      memory: {
+        peekThread: (threadId) => {
+          calls.peek += 1;
+          return durable.peekThread(threadId);
+        },
+        forgetThreads: async (threadIds) => {
+          calls.forget += 1;
+          await durable.forgetThreads(threadIds);
+        },
+      },
+    });
 
     await expect(store.softDelete(stranger, channel.id)).rejects.toThrow();
     expect(await inBase(sub)).toBe(true);
+    expect(calls).toEqual({ peek: 0, forget: 0 });
+
+    expect(await store.softDelete(owner, channel.id)).toBe(true);
+    expect(calls.peek).toBeGreaterThan(0);
+    expect(calls.forget).toBe(1);
+    expect(await inBase(sub)).toBe(false);
+
+    // Une deuxième suppression renvoie `false` et ne relance pas la purge.
+    calls.peek = 0;
+    calls.forget = 0;
+    expect(await store.softDelete(owner, channel.id)).toBe(false);
+    expect(calls).toEqual({ peek: 0, forget: 0 });
   });
 
   test("un fil d'une autre personne nommé dans un résultat reste", async () => {
@@ -608,5 +637,359 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
     expect(await store.softDelete(owner, channel.id)).toBe(true);
     expect(errors).toEqual([`${channel.id}: mémoire indisponible`]);
     expect(await inBase(sub)).toBe(true);
+  });
+
+  test("un fil d'une autre personne, au préfixe du déploiement et en mémoire, reste à son propriétaire", async () => {
+    const owner = await createUser();
+    const other = await createUser();
+    const mine = await baseStore.create(owner, [
+      await createAgent(owner, "Courrier"),
+    ]);
+    const theirs = await baseStore.create(other, [
+      await createAgent(other, "Veille"),
+    ]);
+    createdChannelIds.push(mine.id, theirs.id);
+    // Le fil d'un sous-agent de l'autre personne porte le même préfixe de déploiement que le mien :
+    // seul le contrôle de propriétaire l'écarte.
+    const foreign = await subagentThreadId(
+      await mappedThread(theirs.id, other.id),
+      "call-o",
+    );
+    await storeThread(foreign, other.id, [
+      { id: randomUUID(), role: "user", content: "À moi." },
+    ]);
+    const parent = await mappedThread(mine.id, owner.id);
+    await storeThread(parent, owner.id, withSubagentCall("call-x", foreign));
+    const durable = await runner();
+    expect(ɵGLOBAL_STORE.peek(foreign)?.ownerId).toBe(other.id);
+    expect(
+      (await subthreadsOfConversation({ database }, mine.id)).map(
+        (thread) => thread.threadId,
+      ),
+    ).toContain(foreign);
+
+    const purging = purgingSubthreadsOnDelete(baseStore, {
+      database,
+      memory: durable,
+    });
+    expect(await purging.softDelete(owner, mine.id)).toBe(true);
+
+    expect(ɵGLOBAL_STORE.peek(foreign)?.ownerId).toBe(other.id);
+    expect(
+      durable.getThreadMessages(foreign, { ownerId: other.id }).length,
+    ).toBeGreaterThan(0);
+    expect(await inBase(foreign)).toBe(true);
+  });
+
+  test("dans un canal de groupe, un sous-agent en cours perd son fil, et aucun ne se lance après", async () => {
+    const owner = await createUser();
+    const first = await createAgent(owner, "Courrier");
+    const second = await createAgent(owner, "Veille");
+    const channel = await baseStore.create(owner, [first, second]);
+    createdChannelIds.push(channel.id);
+    const groupThread = randomUUID();
+    await database.insert(groupBotThreads).values({
+      ownerUserId: owner.id,
+      channelId: channel.id,
+      agentId: first,
+      threadId: groupThread,
+    });
+    const durable = await runner();
+    const subGate = deferred();
+    const subagents = createSubagents({
+      turn: {
+        admission: async () => new AbortController().signal,
+        intelligence: createLocalThreadPlatform(durable),
+        runner: serverRunnerView(durable),
+        heartbeatMs: 60_000,
+      },
+      buildAgentFor: async () => new GatedAgent(subGate.promise),
+      withdrawApprovals: async () => undefined,
+      deletedConversations: subagentGuard({ database, memory: durable }),
+    });
+    const tool = subagents.toolForRun({
+      actorId: owner.id,
+      botId: first,
+      threadId: groupThread,
+      initiator: PERSON_INITIATOR,
+    });
+    const toolCallId = `call-${randomUUID()}`;
+    const sub = await subagentThreadId(groupThread, toolCallId);
+    createdThreadIds.push(sub, groupThread);
+
+    const answered = tool.execute?.(
+      { task: "Lire le dossier.", answer: "Un résumé." },
+      { toolCallId } as never,
+    );
+    while (!ɵGLOBAL_STORE.peek(sub)?.isRunning)
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    const purging = purgingSubthreadsOnDelete(baseStore, {
+      database,
+      memory: durable,
+    });
+    expect(await purging.softDelete(owner, channel.id)).toBe(true);
+    subGate.resolve();
+    await answered;
+    await durable.flush();
+
+    expect(ɵGLOBAL_STORE.peek(sub)).toBeUndefined();
+    expect(await inBase(sub)).toBe(false);
+    const refused = String(
+      await tool.execute?.({ task: "Encore.", answer: "Un résumé." }, {
+        toolCallId: `call-${randomUUID()}`,
+      } as never),
+    );
+    expect(refused).toContain("has been deleted");
+  });
+
+  test("groupe : l'appel retiré de l'instantané par le tour suivant est retrouvé dans les runs passés", async () => {
+    const owner = await createUser();
+    const first = await createAgent(owner, "Courrier");
+    const second = await createAgent(owner, "Veille");
+    const channel = await baseStore.create(owner, [first, second]);
+    createdChannelIds.push(channel.id);
+    const groupThread = randomUUID();
+    await database.insert(groupBotThreads).values({
+      ownerUserId: owner.id,
+      channelId: channel.id,
+      agentId: first,
+      threadId: groupThread,
+    });
+    // Le tour du collègue a été arrêté par son délai pendant son sous-agent : l'appel reste sans
+    // résultat dans l'instantané, et le run arrêté a écrit ses événements.
+    const toolCallId = `call-${randomUUID()}`;
+    const messageId = randomUUID();
+    await storeThread(
+      groupThread,
+      owner.id,
+      [
+        {
+          id: randomUUID(),
+          role: "user",
+          content: "Compare les trois dossiers.",
+        },
+        {
+          id: messageId,
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: toolCallId,
+              type: "function",
+              function: {
+                name: SUBAGENT_TOOL,
+                arguments: JSON.stringify({ task: "Lire", answer: "Résumé" }),
+              },
+            },
+          ],
+        },
+      ],
+      [
+        { type: EventType.RUN_STARTED, threadId: groupThread, runId: "r1" },
+        {
+          type: EventType.TOOL_CALL_START,
+          toolCallId,
+          toolCallName: SUBAGENT_TOOL,
+          parentMessageId: messageId,
+        },
+        { type: EventType.TOOL_CALL_END, toolCallId },
+        { type: EventType.RUN_ERROR, message: "Run stopped by user" },
+      ],
+    );
+    const sub = await subagentThreadId(groupThread, toolCallId);
+    await storeThread(sub, owner.id, [
+      { id: randomUUID(), role: "user", content: "Tâche : lire le dossier B." },
+      { id: randomUUID(), role: "assistant", content: "Le dossier B dit…" },
+    ]);
+    const durable = await runner();
+
+    // Le message suivant du groupe : un tour sans navigateur sur le même fil, qui retire l'appel
+    // sans résultat et remplace l'instantané.
+    const runTurn = createTurnRunner({
+      admission: async () => new AbortController().signal,
+      intelligence: createLocalThreadPlatform(durable),
+      runner: serverRunnerView(durable),
+      heartbeatMs: 60_000,
+      buildAgentFor: async () => new GatedAgent(Promise.resolve()),
+    });
+    await runTurn({
+      ownerUserId: owner.id,
+      routineId: "groupe",
+      agentId: first,
+      threadId: groupThread,
+      instruction: "Et le troisième ?",
+      initiator: PERSON_INITIATOR,
+    });
+    await durable.flush();
+    const [row] = await database
+      .select({ messages: localThreads.messages })
+      .from(localThreads)
+      .where(eq(localThreads.id, groupThread));
+    expect(JSON.stringify(row?.messages ?? [])).not.toContain(toolCallId);
+    expect(ɵGLOBAL_STORE.peek(sub)).toBeDefined();
+
+    const purging = purgingSubthreadsOnDelete(baseStore, {
+      database,
+      memory: durable,
+    });
+    expect(await purging.softDelete(owner, channel.id)).toBe(true);
+
+    expect(ɵGLOBAL_STORE.peek(sub)).toBeUndefined();
+    expect(await inBase(sub)).toBe(false);
+    await durable.hydrate();
+    expect(ɵGLOBAL_STORE.peek(sub)).toBeUndefined();
+  });
+
+  test("un sous-agent fini dont le tour parent n'a jamais été écrit est retrouvé par son lien", async () => {
+    const owner = await createUser();
+    const agentId = await createAgent(owner, "Chef");
+    const channel = await baseStore.create(owner, [agentId]);
+    createdChannelIds.push(channel.id);
+    const parent = await mappedThread(channel.id, owner.id);
+    // L'instantané du parent est celui du tour d'avant : le tour qui a lancé le sous-agent est coupé
+    // par un redémarrage et n'écrit rien.
+    await storeThread(parent, owner.id, [
+      { id: randomUUID(), role: "user", content: "Bonjour." },
+      { id: randomUUID(), role: "assistant", content: "Bonjour." },
+    ]);
+    const durable = await runner();
+    const subagents = createSubagents({
+      turn: {
+        admission: async () => new AbortController().signal,
+        intelligence: createLocalThreadPlatform(durable),
+        runner: serverRunnerView(durable),
+        heartbeatMs: 60_000,
+      },
+      buildAgentFor: async () => new GatedAgent(Promise.resolve()),
+      withdrawApprovals: async () => undefined,
+      deletedConversations: subagentGuard({ database, memory: durable }),
+    });
+    const toolCallId = `call-${randomUUID()}`;
+    const sub = await subagentThreadId(parent, toolCallId);
+    createdThreadIds.push(sub);
+    const result = JSON.parse(
+      String(
+        await subagents
+          .toolForRun({
+            actorId: owner.id,
+            botId: agentId,
+            threadId: parent,
+            initiator: PERSON_INITIATOR,
+          })
+          .execute?.({ task: "Lire le dossier.", answer: "Un résumé." }, {
+            toolCallId,
+          } as never),
+      ),
+    ) as { threadId: string };
+    expect(result.threadId).toBe(sub);
+    await durable.flush();
+    expect(await inBase(sub)).toBe(true);
+    // Le redémarrage : la mémoire est relue depuis la base.
+    await durable.hydrate();
+    expect(
+      durable.getThreadMessages(sub, { ownerId: owner.id }).length,
+    ).toBeGreaterThan(0);
+
+    const purging = purgingSubthreadsOnDelete(baseStore, {
+      database,
+      memory: durable,
+    });
+    expect(await purging.softDelete(owner, channel.id)).toBe(true);
+
+    expect(ɵGLOBAL_STORE.peek(sub)).toBeUndefined();
+    expect(await inBase(sub)).toBe(false);
+    await durable.hydrate();
+    expect(ɵGLOBAL_STORE.peek(sub)).toBeUndefined();
+  });
+
+  test("un lien qui ne correspond pas à son fil ne fait rien supprimer", async () => {
+    const owner = await createUser();
+    const agentId = await createAgent(owner, "Courrier");
+    const channel = await baseStore.create(owner, [agentId]);
+    createdChannelIds.push(channel.id);
+    const parent = await mappedThread(channel.id, owner.id);
+    await storeThread(parent, owner.id, [
+      { id: randomUUID(), role: "user", content: "Bonjour." },
+    ]);
+    // Un autre fil de la même personne, dont le run prétend venir de cette conversation.
+    const forged = randomUUID();
+    await storeThread(
+      forged,
+      owner.id,
+      [{ id: randomUUID(), role: "user", content: "Un autre travail." }],
+      [
+        {
+          type: EventType.RUN_STARTED,
+          threadId: forged,
+          runId: "r1",
+          input: {
+            forwardedProps: {
+              [SOUS_FIL_PROP]: { parent, appel: "call-forge" },
+            },
+          },
+        },
+      ],
+    );
+
+    expect(await subthreadsOfConversation({ database }, channel.id)).toEqual(
+      [],
+    );
+    const store = purgingSubthreadsOnDelete(baseStore, { database });
+    expect(await store.softDelete(owner, channel.id)).toBe(true);
+    expect(await inBase(forged)).toBe(true);
+  });
+
+  test("l'effacement attend l'écriture du runner restée en file, puis supprime", async () => {
+    const owner = await createUser();
+    const agentId = await createAgent(owner, "Courrier");
+    const channel = await baseStore.create(owner, [agentId]);
+    createdChannelIds.push(channel.id);
+    const parent = await mappedThread(channel.id, owner.id);
+    const sub = await subagentThreadId(parent, "call-w");
+    createdThreadIds.push(sub);
+    const durable = await runner();
+
+    // Une autre connexion insère le même identifiant sans valider : l'écriture du runner attend.
+    const blockerDb = createDatabase(testDatabaseUrl(), { max: 1 });
+    const holding = deferred();
+    const release = deferred();
+    const blocker = blockerDb
+      .transaction(async (tx) => {
+        await tx.insert(localThreads).values({
+          id: sub,
+          ownerId: owner.id,
+          agentId: "agent",
+          messages: [],
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+        holding.resolve();
+        await release.promise;
+        throw new Error("annulée");
+      })
+      .catch(() => undefined);
+    await holding.promise;
+
+    // Le sous-agent finit : le store accepte le run, son écriture part en file et attend.
+    await startRun(durable, sub, owner.id, new GatedAgent(Promise.resolve()));
+    expect(ɵGLOBAL_STORE.peek(sub)).toBeDefined();
+
+    // L'outil efface le fil : la conversation a été supprimée entre-temps.
+    let done = false;
+    const discarding = subagentGuard({ database, memory: durable })
+      .discard(owner.id, sub)
+      .then(() => {
+        done = true;
+      });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(done).toBe(false);
+    release.resolve();
+    await blocker;
+    await discarding;
+    await durable.flush();
+    await blockerDb.$client.close();
+
+    expect(await inBase(sub)).toBe(false);
+    expect(ɵGLOBAL_STORE.peek(sub)).toBeUndefined();
   });
 });

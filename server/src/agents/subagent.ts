@@ -51,6 +51,7 @@ import { chaineCourante, chaineDesProps } from "./chaine";
 import type { AuditInitiator } from "../audit";
 import { REFUSAL_MARKER } from "../plugins/tools";
 import type { ProductSurface } from "../telemetry/product";
+import { propsAvecSousFil } from "../channels/subthreads";
 import { markUntrusted } from "../untrusted-content";
 import { consultationInitiator } from "./consultation";
 import {
@@ -336,6 +337,32 @@ export function createSubagents(options: {
             buildAgentFor: async (input) => {
               agent = await options.buildAgentFor(input);
               return agent;
+            },
+            /*
+             * Escouade (#154) : le lien du run vers son fil parent et l'appel, écrit en base avec son
+             * `RUN_STARTED`. La suppression de la conversation retrouve par lui ce fil même quand le
+             * tour parent n'a jamais été écrit (redémarrage). Posé avant et après la préparation de
+             * l'hôte, qui ne doit pas le perdre, même en échec.
+             */
+            prepareRunInput: async (input, turn) => {
+              const lien = { parent: parent.threadId, appel: toolCallId };
+              const lie = (prepared: typeof input) => ({
+                ...prepared,
+                forwardedProps: propsAvecSousFil(prepared.forwardedProps, lien),
+              });
+              const prepare = options.turn.prepareRunInput;
+              if (!prepare) return lie(input);
+              try {
+                return lie(await prepare(lie(input), turn));
+              } catch {
+                console.warn(
+                  JSON.stringify({
+                    type: "product-telemetry",
+                    reason: "headless_context_failed",
+                  }),
+                );
+                return lie(input);
+              }
             },
           });
           const messages = () => agent?.messages ?? [];
