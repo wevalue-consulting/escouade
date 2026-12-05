@@ -255,6 +255,8 @@ test("Admin is in the list for admins only", () => {
     "capabilities",
     "connections",
     "settings",
+    // Escouade (#85) : revoir l'accueil, pour tout le monde.
+    "decouvrir",
   ]);
 });
 
@@ -271,6 +273,7 @@ test("the personal edition has no Admin or Capabilities, and nothing in Admin's 
     "routines",
     "connections",
     "settings",
+    "decouvrir",
   ]);
   // The team edition is unchanged.
   expect(navigationFor("admin")).toEqual(navigationFor("admin", "team"));

@@ -182,8 +182,10 @@ Non-objectifs :
 
 ### 5. Découvrir
 
-- Une entrée du menu d'aide qui rejoue Bienvenue, Vos collègues IA et la bulle de la carte, à la
-  demande, sans changer `approvalCardExplained` ni la conversation de départ.
+- Une entrée du menu du compte qui rejoue Bienvenue, Vos collègues IA et la bulle de la carte, à la
+  demande, sans changer `approvalCardExplained` ni la conversation de départ. Escouade n'a pas de
+  menu d'aide. Précisé par le pilotage le 5 décembre 2026 (PR 163) ; Félix et Yacine peuvent y
+  revenir.
 
 ### 6. Retrait
 

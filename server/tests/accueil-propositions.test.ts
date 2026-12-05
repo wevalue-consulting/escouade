@@ -358,6 +358,53 @@ describe("pour chaque personne : ce que le serveur retient", () => {
     expect((await seulGrist(false)).generales).toBe(true);
   });
 
+  /*
+   * Escouade (#85, suite de #84) : la même chose avec la vraie fonction qui dit si une application est
+   * ouverte (`closedEntryRefusal` de son entrée, lu dans l'environnement du serveur), sans la
+   * remplacer. Sans ses trois variables, Grist est fermé ; avec elles, ouvert.
+   */
+  test("Grist, avec la vraie fermeture : sans sa configuration, non retenu ; configuré, retenu", async () => {
+    const VARIABLES = [
+      "LASUITE_GRIST_URL",
+      "LASUITE_GRIST_API_KEY",
+      "LASUITE_GRIST_ORG",
+      "MCP_ALLOWED_HOSTS",
+    ];
+    const avant = new Map(VARIABLES.map((name) => [name, process.env[name]]));
+    const seulGrist = () =>
+      createAccueil(
+        deps({
+          paquet: [
+            {
+              id: "grist",
+              starterSuggestions: [
+                proposition("Lire le suivi", ["grist/read_records"]),
+              ],
+            },
+          ],
+          collegues: async () => [profil("grist")],
+          // Aucune fonction de remplacement : celle de `createAccueil`.
+          ouverte: undefined,
+        }),
+      ).pour(PERSONNE);
+    try {
+      for (const name of VARIABLES) delete process.env[name];
+      expect((await seulGrist()).generales).toBe(true);
+      process.env.LASUITE_GRIST_URL = "https://grist.ministere.example";
+      process.env.LASUITE_GRIST_API_KEY =
+        "0123456789abcdef0123456789abcdef01234567";
+      process.env.LASUITE_GRIST_ORG = "escouade";
+      expect(titres((await seulGrist()).propositions)).toEqual([
+        "grist: Lire le suivi",
+      ]);
+    } finally {
+      for (const [name, value] of avant) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
   test("un outil non accordé au collègue, une application fermée ou sans clé : non retenue", async () => {
     /*
      * Exa avec la clé du déploiement (`deployment-bearer`) : sa clé est en base, et `listServers`
