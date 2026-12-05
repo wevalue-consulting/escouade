@@ -110,7 +110,7 @@ Il n'y a pas d'état « terminée » dans `local_threads`. Une conversation `T` 
 - `local_threads.owner_id = P`, et `P` est une personne de `users` (jamais le propriétaire serveur
   des routines, des points de suivi et des relais entre Bots) ;
 - `T` est le fil de `P` dans une conversation privée : une ligne
-  `intelligence_channel_mappings (user_id = P, thread_id = T)`, sur un canal non supprimé dont `P` est
+  `channel_threads (user_id = P, thread_id = T)`, sur un canal non supprimé dont `P` est
   **le seul membre** (`channel_memberships`). Les groupes et les canaux à plusieurs sont exclus en v1 ;
 - l'interrupteur de `P` est activé, et la dernière activité de `T` (`updated_at`) est **postérieure à
   l'activation** : rien de rétroactif ;

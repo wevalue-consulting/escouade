@@ -14,8 +14,21 @@ mode, et la bannière d'aide de CopilotKit ne s'affiche plus : l'écran **Config
 paramètres n'a plus de ligne pour eux. Enregistrer une tâche pour l'apprendre à un collègue IA
 envoyait l'enregistrement à Learning : tant qu'il n'a pas d'autre destination, l'application masque
 **Former un collègue IA**, **Paramètres > Navigateurs** (qui sert à connecter l'Enregistreur) et
-**Enregistrer une tâche** sous l'écran d'un collègue IA. Limite actuelle : un seul réplica du
-serveur (le verrou des conversations est local au processus).
+**Enregistrer une tâche** sous l'écran d'un collègue IA, le serveur refuse d'enregistrer dans le
+navigateur d'un collègue IA, et l'extension Recorder refuse elle-même d'enregistrer. Un
+enregistrement fait avant reste dans le navigateur qui l'a fait, sans être envoyé nulle part, et
+s'efface depuis l'extension. Limite actuelle : un seul réplica du serveur (le verrou des
+conversations est local au processus).
+
+**Mise à jour qui supprime des données (lot 3, C, #32).** Deux migrations passent au démarrage de
+cette version. `0092_channel_threads` renomme la table des fils de conversation
+(`intelligence_channel_mappings` devient `channel_threads`) sans toucher à ses lignes.
+`0093_retrait_intelligence` supprime les tables de Learning (`learning_*`), la liaison des
+enregistrements (`recorder_trajectory_bindings`) et deux colonnes de `personal_memories`
+(`intelligence_memory_id`, `intelligence_digest`) ; les mémoires elles-mêmes restent. Faites une
+sauvegarde de la base juste avant de déployer : c'est le seul retour arrière. Revenir à l'image
+précédente sans restaurer la sauvegarde ne marche pas, car l'ancienne image cherche la table sous
+son ancien nom.
 
 Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, PostgreSQL 16 ou plus avec l'extension
 pgvector.

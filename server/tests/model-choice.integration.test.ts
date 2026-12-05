@@ -12,7 +12,7 @@ import { createDatabase } from "../src/db/client";
 import {
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   users,
 } from "../src/db/schema";
 import {
@@ -61,9 +61,7 @@ async function conversation(userId: string) {
     .values({ id: channelId, name: "Test", description: "test" });
   createdChannels.push(channelId);
   await database.insert(channelMemberships).values({ channelId, userId });
-  await database
-    .insert(intelligenceChannelMappings)
-    .values({ userId, channelId, threadId });
+  await database.insert(channelThreads).values({ userId, channelId, threadId });
   return { channelId, threadId };
 }
 

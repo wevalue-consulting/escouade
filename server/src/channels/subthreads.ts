@@ -7,7 +7,7 @@ import {
 } from "@openbot/shared/subagent";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
-import { channels, intelligenceChannelMappings } from "../db/schema/core";
+import { channels, channelThreads } from "../db/schema/core";
 import { groupBotThreads } from "../db/schema/group";
 import { localThreadRuns, localThreads } from "../db/schema/threads";
 import type { ChannelStore } from "./routes";
@@ -35,7 +35,7 @@ import type { ChannelStore } from "./routes";
  *    un sous-agent dans une conversation supprimée, et efface le fil d'un sous-agent qui finit après
  *    la suppression (`subagentGuard` ci-dessous).
  *
- * Les fils d'une conversation : celui de chaque membre (`intelligence_channel_mappings`) et, dans un
+ * Les fils d'une conversation : celui de chaque membre (`channel_threads`) et, dans un
  * canal de groupe, celui de chaque collègue pour chaque membre (`group_bot_threads`).
  *
  * Garde-fous : on ne supprime qu'un fil du même propriétaire que le fil qui l'a lancé, en base comme
@@ -187,11 +187,11 @@ export async function conversationThreadsOf(
   const [mapped, grouped] = await Promise.all([
     database
       .select({
-        threadId: intelligenceChannelMappings.threadId,
-        ownerId: intelligenceChannelMappings.userId,
+        threadId: channelThreads.threadId,
+        ownerId: channelThreads.userId,
       })
-      .from(intelligenceChannelMappings)
-      .where(eq(intelligenceChannelMappings.channelId, channelId)),
+      .from(channelThreads)
+      .where(eq(channelThreads.channelId, channelId)),
     database
       .select({
         threadId: groupBotThreads.threadId,
@@ -214,9 +214,9 @@ async function conversationThreadsAmong(
   if (threadIds.length === 0) return new Set();
   const [mapped, grouped] = await Promise.all([
     database
-      .select({ threadId: intelligenceChannelMappings.threadId })
-      .from(intelligenceChannelMappings)
-      .where(inArray(intelligenceChannelMappings.threadId, [...threadIds])),
+      .select({ threadId: channelThreads.threadId })
+      .from(channelThreads)
+      .where(inArray(channelThreads.threadId, [...threadIds])),
     database
       .select({ threadId: groupBotThreads.threadId })
       .from(groupBotThreads)
@@ -440,14 +440,11 @@ export async function conversationDeleted(
   const [mapped, grouped] = await Promise.all([
     database
       .select({ id: channels.id })
-      .from(intelligenceChannelMappings)
-      .innerJoin(
-        channels,
-        eq(channels.id, intelligenceChannelMappings.channelId),
-      )
+      .from(channelThreads)
+      .innerJoin(channels, eq(channels.id, channelThreads.channelId))
       .where(
         and(
-          eq(intelligenceChannelMappings.threadId, threadId),
+          eq(channelThreads.threadId, threadId),
           isNotNull(channels.deletedAt),
         ),
       )

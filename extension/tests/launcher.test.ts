@@ -11,7 +11,6 @@ import {
   type LauncherConnection,
 } from "@openbot/shared/openbot-browser";
 import {
-  type LearningSpaceState,
   RECORDER_SIGNED_OUT,
   recorderPaths,
 } from "@openbot/shared/recorder-api";
@@ -28,6 +27,7 @@ import {
 } from "../src/background/recording";
 import { installRouter } from "../src/background/router";
 import { installSetup } from "../src/background/setup";
+import { type GrantVerdict, PASS_HINTS } from "../src/offscreen/grant";
 import { createOffscreenController } from "../src/offscreen/index";
 import { openOutbox } from "../src/offscreen/outbox";
 import { PORT_CONTENT, PORT_OFFSCREEN } from "../src/protocol/messages";
@@ -37,6 +37,7 @@ import {
   type FakePort,
   installChromeFake,
 } from "./support/chrome-fake";
+import { gatewayDestination } from "./support/capture-destination";
 import { type FakeGateway, startFakeGateway } from "./support/fake-gateway";
 import { fakeMicrophone, fakeSpeech } from "./support/fake-speech";
 
@@ -76,15 +77,12 @@ let meAsked: string[] = [];
 let tokenOwners = new Map<string, typeof ada>();
 /** Every call the Recorder made to OpenBot's own routes, as `<method> <path>`. */
 let openbotAsked: string[] = [];
-/** The person's own Learning space, as OpenBot answers the Recorder's popup; none until a test sets one. */
-let learning: LearningSpaceState | null = null;
 /** The token OpenBot mints for OpenBot Desktop's code, and the tokens the Recorder asked OpenBot to revoke. */
 const DESKTOP_TOKEN = "obr_desktop-made";
 let revokedTokens: string[] = [];
-/** While set, the runtime's capture pass refuses with this status and body, as an Intelligence with Trajectories
- * turned off does (404 TRAJECTORIES_UNAVAILABLE). */
-let passRefusal: { status: number; body: Record<string, unknown> } | null =
-  null;
+/** While set, the capture pass is refused with this verdict, as it was when an Intelligence with Trajectories turned
+ * off refused it (404 TRAJECTORIES_UNAVAILABLE): the test's own destination (support/capture-destination.ts). */
+let passRefusal: GrantVerdict | null = null;
 /** While set, OpenBot answers the exchange of OpenBot Desktop's code only once it resolves. */
 let exchangeHeld: Promise<void> | null = null;
 let exchangeArrived = () => {};
@@ -128,22 +126,9 @@ function route(request: Request): Response | Promise<Response> | null {
       connectionId: `c-${token}`,
     });
   }
-  if (path === recorderPaths.learning && learning)
-    return Response.json({ learning });
   if (path.startsWith("/api/recorder/"))
     return Response.json({ error: "Not found." }, { status: 404 });
-  const pass = /^\/api\/copilotkit\/trajectory\/([^/]+)\/connect$/.exec(path);
-  if (!pass || request.method !== "POST") return null;
-  const trajectoryId = decodeURIComponent(pass[1] ?? "");
-  if (passRefusal)
-    return Response.json(passRefusal.body, { status: passRefusal.status });
-  return Response.json({
-    joinToken: gateway.mintToken(trajectoryId),
-    realtime: {
-      clientUrl: `${gateway.url}/client`,
-      topic: `trajectory:${trajectoryId}`,
-    },
-  });
+  return null;
 }
 const sent = (trajectoryId: string) =>
   gateway.events(trajectoryId).map((entry) => entry.raw as CapturedEvent);
@@ -219,6 +204,9 @@ function runDocument(): void {
         documentPorts.push(port);
         return port;
       },
+      destination: gatewayDestination(() => gateway, {
+        refuse: () => passRefusal,
+      }),
       now: () => clock,
       timers: {
         set: (fn, ms) => {
@@ -260,6 +248,7 @@ function startWorker(): void {
     }),
     acceptPageNetworkEvent: () => null,
     hasHostPermission: async () => true,
+    recordingHasDestination: () => true,
     now: () => clock,
     timers: { set: () => 0, clear: () => {} },
     stepTimers: workerTimers,
@@ -353,7 +342,6 @@ beforeEach(async () => {
   tokenOwners = new Map();
   meAsked = [];
   openbotAsked = [];
-  learning = null;
   revokedTokens = [];
   exchangeHeld = null;
   exchangeArrived = () => {};
@@ -1105,12 +1093,9 @@ test("a recording Intelligence refused is reported kept, never sent or still sen
   // OpenBot Desktop, 2026-11-06: the local Intelligence has Trajectories turned off and refused the capture pass, and
   // OpenBot said the recording was saved to the person's Learning space.
   passRefusal = {
-    status: 404,
-    body: {
-      error:
-        "This Intelligence deployment does not serve Trajectory capture; enable Trajectories for this deployment",
-      code: "TRAJECTORIES_UNAVAILABLE",
-    },
+    kind: "park",
+    code: "TRAJECTORIES_UNAVAILABLE",
+    hint: PASS_HINTS.TRAJECTORIES_UNAVAILABLE,
   };
   await launcher().connect({ connection: connection(), narration: "external" });
   openOrder();
@@ -1142,7 +1127,11 @@ test("a recording Intelligence refused is reported kept, never sent or still sen
 test("a stopped recording whose capture pass keeps failing reports why while it retries, and goes once OpenBot answers", async () => {
   // OpenBot Desktop, 2026-11-07: the capture pass could not reach OpenBot, the Recorder retried it for half an hour
   // before holding it, and the whole time Teach a Bot said "Saving … to your Learning space" with no reason.
-  passRefusal = { status: 503, body: {} };
+  passRefusal = {
+    kind: "retry",
+    reason:
+      "OpenBot's backend is busy or unreachable. Retrying; nothing is lost.",
+  };
   await launcher().connect({ connection: connection(), narration: "external" });
   openOrder();
   const started = await launcher().record({
@@ -1306,25 +1295,6 @@ test("a recording a sign-out stops leaves what it held too", async () => {
     actions: 1,
     phrases: 1,
   });
-}, 15_000);
-
-test("a recording the person's Learning space will not take is not confirmed as gone there", async () => {
-  await launcher().connect({ connection: connection(), narration: "external" });
-  // No Learning space is assigned to them, as OpenBot answers the Recorder's popup.
-  learning = { state: "unassigned", containerId: null };
-  expect(
-    await fake.sendFromPage(
-      { type: "page.learning" },
-      { url: "chrome-extension://test/popup.html" },
-    ),
-  ).toMatchObject({ ok: true });
-  await record(clock, "Refund order 1043");
-  clock += 30_000;
-  const stopped = await launcher().record({ action: "stop" });
-  expect(stopped).toMatchObject({ ok: true, state: { phase: "idle" } });
-  expect(
-    (stopped as { state: { lastStopped?: unknown } }).state.lastStopped,
-  ).toBeUndefined();
 }, 15_000);
 
 test("a phrase passed in is masked as the Recorder's own are: a value typed into a sensitive field, and a number after the phrase that named a PIN", async () => {

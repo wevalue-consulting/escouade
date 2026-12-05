@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   connectCodeRequestSchema,
   exchangeRequestSchema,
-  joinedLearningContainer,
   recorderPaths,
   TRAJECTORY_GATE_REFUSALS,
 } from "./recorder-api";
@@ -43,57 +42,25 @@ describe("recorder request schemas", () => {
 });
 
 describe("recorder constants and paths", () => {
-  test("trajectoryConnect encodes the space", () => {
-    expect(recorderPaths.trajectoryConnect("a b")).toBe(
-      "/api/copilotkit/trajectory/a%20b/connect",
-    );
-  });
-
-  test("only the capture pass leaves /api/recorder: OpenBot serves the Recorder nothing else", () => {
+  test("every path the Recorder and the app ask is under /api/recorder", () => {
     const samples: Record<string, string> = {
       connectCodes: recorderPaths.connectCodes,
       connections: recorderPaths.connections,
       connection: recorderPaths.connection("c"),
       currentConnection: recorderPaths.currentConnection,
       me: recorderPaths.me,
-      recordings: recorderPaths.recordings,
-      learning: recorderPaths.learning,
       activity: recorderPaths.activity,
-      trajectoryConnect: recorderPaths.trajectoryConnect("t"),
     };
     expect(Object.keys(samples).sort()).toEqual(
       Object.keys(recorderPaths).sort(),
     );
-    for (const [name, path] of Object.entries(samples)) {
-      expect(path.startsWith("/api/recorder/")).toBe(
-        name !== "trajectoryConnect",
-      );
-    }
+    for (const [name, path] of Object.entries(samples))
+      expect([name, path.startsWith("/api/recorder/")]).toEqual([name, true]);
   });
 
   test("the gate refusals carry the documented statuses", () => {
     expect(
       Object.values(TRAJECTORY_GATE_REFUSALS).map((r) => r.status),
     ).toEqual([400, 403, 503]);
-  });
-});
-
-describe("joinedLearningContainer", () => {
-  test("a pass joins the person's container unless there is none or it does not exist and could not be made", () => {
-    const cases: [
-      Parameters<typeof joinedLearningContainer>[0],
-      string | null,
-    ][] = [
-      [{ state: "assigned", containerId: "c1" }, "c1"],
-      // OpenBot could not check (Learning delivery off, or Intelligence not answering): the pass still names it.
-      [{ state: "learning-off", containerId: "c1" }, "c1"],
-      [{ state: "unverified", containerId: "c1" }, "c1"],
-      [{ state: "unverified", containerId: null }, null],
-      [{ state: "unassigned", containerId: null }, null],
-      [{ state: "missing", containerId: "c1" }, null],
-      [{ state: "unjoined", containerId: "c1" }, null],
-    ];
-    for (const [learning, joined] of cases)
-      expect(joinedLearningContainer(learning)).toBe(joined);
   });
 });

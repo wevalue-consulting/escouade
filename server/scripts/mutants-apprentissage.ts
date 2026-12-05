@@ -104,8 +104,8 @@ const MUTANTS: Mutant[] = [
     edits: [
       {
         file: STORE,
-        from: `ON \${ICM.threadId} = t.id AND \${ICM.userId} = t.owner_id`,
-        to: `ON \${ICM.threadId} = t.id`,
+        from: `ON \${CT.threadId} = t.id AND \${CT.userId} = t.owner_id`,
+        to: `ON \${CT.threadId} = t.id`,
       },
     ],
   },

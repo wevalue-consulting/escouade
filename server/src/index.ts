@@ -111,7 +111,7 @@ import { openbotAddress } from "./browser/address";
 import { botBrowserNetwork } from "./browser/bot-browser";
 import { personBrowserEgressPolicy } from "./browser/egress";
 import {
-  botRecordRefusal,
+  botRecordRefusalHere,
   directBrowserComputers,
   gatewayBrowserComputers,
   personBrowserPlace,
@@ -195,7 +195,7 @@ import {
   channelAgents,
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   recorderConnections,
   users,
 } from "./db/schema";
@@ -610,10 +610,9 @@ const computerProvider = config.computer
     )
   : undefined;
 
-/** Why Record is refused in a Bot's browser here, or undefined where each Bot has a computer of its own, or the one
- * computer is the one person's (the personal edition). */
-const recordRefused =
-  botRecordRefusal(computerProvider, config.edition) ?? undefined;
+/** Why Record is refused in a Bot's browser here: always, since a recording has no destination (#32), and where every
+ * Bot shares one computer, for that reason first (browser/host.ts). */
+const recordRefused = botRecordRefusalHere(computerProvider, config.edition);
 
 if (computerProvider?.warm) {
   void computerProvider.warm();
@@ -698,8 +697,8 @@ const channelSourceForRun = async (run: RunAssertion) => {
   if (!run.threadId) return null;
   const sources = await database
     .select({ channelId: channels.id, botId: channelAgents.agentId })
-    .from(intelligenceChannelMappings)
-    .innerJoin(channels, eq(channels.id, intelligenceChannelMappings.channelId))
+    .from(channelThreads)
+    .innerJoin(channels, eq(channels.id, channelThreads.channelId))
     .innerJoin(
       channelMemberships,
       and(
@@ -710,8 +709,8 @@ const channelSourceForRun = async (run: RunAssertion) => {
     .innerJoin(channelAgents, eq(channelAgents.channelId, channels.id))
     .where(
       and(
-        eq(intelligenceChannelMappings.threadId, run.threadId),
-        eq(intelligenceChannelMappings.userId, run.actorId),
+        eq(channelThreads.threadId, run.threadId),
+        eq(channelThreads.userId, run.actorId),
         isNull(channels.deletedAt),
       ),
     );
@@ -3062,8 +3061,8 @@ const app = createApp(
               );
             },
             singleUser: config.singleUser,
-            // Where every Bot shares one computer, Record is refused in all their browsers (browser/host.ts).
-            ...(recordRefused ? { recordRefused } : {}),
+            // Record is refused in every Bot's browser: a recording has no destination (browser/host.ts).
+            recordRefused,
           },
         }
       : {}),

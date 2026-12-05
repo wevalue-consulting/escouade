@@ -30,7 +30,7 @@ import {
   channelAgents,
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   users,
 } from "../db/schema";
 import { parsePageLimit } from "../paging";
@@ -431,7 +431,7 @@ export function createChannelStore(
     await transaction
       .insert(channelAgents)
       .values(agentIds.map((agentId) => ({ channelId: id, agentId })));
-    await transaction.insert(intelligenceChannelMappings).values({
+    await transaction.insert(channelThreads).values({
       userId: actor.id,
       channelId: id,
       threadId,
@@ -593,7 +593,7 @@ export function createChannelStore(
           id: channels.id,
           name: conversationName,
           agentId: channelAgents.agentId,
-          threadId: intelligenceChannelMappings.threadId,
+          threadId: channelThreads.threadId,
           lastMessageAt: channels.lastMessageAt,
           deletedAt: agentProfiles.deletedAt,
         })
@@ -606,10 +606,10 @@ export function createChannelStore(
           ),
         )
         .innerJoin(
-          intelligenceChannelMappings,
+          channelThreads,
           and(
-            eq(intelligenceChannelMappings.channelId, channels.id),
-            eq(intelligenceChannelMappings.userId, actor.id),
+            eq(channelThreads.channelId, channels.id),
+            eq(channelThreads.userId, actor.id),
           ),
         )
         .innerJoin(channelAgents, eq(channelAgents.channelId, channels.id))
@@ -699,7 +699,7 @@ export function createChannelStore(
           id: channels.id,
           name: conversationName,
           agentId: channelAgents.agentId,
-          threadId: intelligenceChannelMappings.threadId,
+          threadId: channelThreads.threadId,
           deletedAt: agentProfiles.deletedAt,
           channelSummary: conversationCalled,
           opening: channels.opening,
@@ -721,10 +721,10 @@ export function createChannelStore(
           ),
         )
         .innerJoin(
-          intelligenceChannelMappings,
+          channelThreads,
           and(
-            eq(intelligenceChannelMappings.channelId, channels.id),
-            eq(intelligenceChannelMappings.userId, actor.id),
+            eq(channelThreads.channelId, channels.id),
+            eq(channelThreads.userId, actor.id),
           ),
         )
         .innerJoin(channelAgents, eq(channelAgents.channelId, channels.id))
@@ -1156,11 +1156,11 @@ export function createChannelStore(
       // running there signals nowhere and the branch below returns without announcing.
       const [mapped] = await database
         .select({
-          channelId: intelligenceChannelMappings.channelId,
-          userId: intelligenceChannelMappings.userId,
+          channelId: channelThreads.channelId,
+          userId: channelThreads.userId,
         })
-        .from(intelligenceChannelMappings)
-        .where(eq(intelligenceChannelMappings.threadId, threadId))
+        .from(channelThreads)
+        .where(eq(channelThreads.threadId, threadId))
         .limit(1);
       if (!mapped) return;
       await announceWork(
@@ -1173,11 +1173,11 @@ export function createChannelStore(
     async signalWork(threadId) {
       const [mapped] = await database
         .select({
-          channelId: intelligenceChannelMappings.channelId,
-          userId: intelligenceChannelMappings.userId,
+          channelId: channelThreads.channelId,
+          userId: channelThreads.userId,
         })
-        .from(intelligenceChannelMappings)
-        .where(eq(intelligenceChannelMappings.threadId, threadId))
+        .from(channelThreads)
+        .where(eq(channelThreads.threadId, threadId))
         .limit(1);
       if (!mapped) return;
       await announceWork(mapped.channelId, { threadId, userId: mapped.userId });
@@ -1187,7 +1187,7 @@ export function createChannelStore(
       const [membership] = await database
         .select({
           userId: channelMemberships.userId,
-          threadId: intelligenceChannelMappings.threadId,
+          threadId: channelThreads.threadId,
         })
         .from(channelMemberships)
         .innerJoin(
@@ -1199,13 +1199,10 @@ export function createChannelStore(
         )
         // The caller's own thread for the channel, which is the one their hops are offered from.
         .leftJoin(
-          intelligenceChannelMappings,
+          channelThreads,
           and(
-            eq(
-              intelligenceChannelMappings.channelId,
-              channelMemberships.channelId,
-            ),
-            eq(intelligenceChannelMappings.userId, channelMemberships.userId),
+            eq(channelThreads.channelId, channelMemberships.channelId),
+            eq(channelThreads.userId, channelMemberships.userId),
           ),
         )
         .where(

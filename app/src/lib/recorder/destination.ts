@@ -4,7 +4,9 @@
 /**
  * Escouade : un enregistrement n'a plus de destination. Le Recorder envoyait chaque tâche
  * enregistrée dans l'espace Learning de la personne, chez CopilotKit, retiré avec le mode
- * Intelligence (#9) ; l'envoi de l'extension et la liaison côté serveur partent avec #32.
+ * Intelligence (#9). Depuis #32, l'extension refuse elle-même d'enregistrer
+ * (`extension/src/shared/destination.ts`), le serveur refuse d'enregistrer dans le navigateur d'un
+ * collègue IA, et la liaison enregistrement-personne a quitté la base.
  *
  * Tant qu'aucune destination n'existe, l'app ne montre aucune entrée qui mène à un enregistrement,
  * pour ne rien promettre que le code ne fait pas :

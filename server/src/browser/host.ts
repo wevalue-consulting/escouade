@@ -83,6 +83,31 @@ export function botRecordRefusal(
 }
 
 /**
+ * Escouade (#32) : ce qu'on dit à la personne qui appuie sur Enregistrer dans le navigateur d'un
+ * collègue IA. Un enregistrement partait dans l'espace Learning de la personne, chez CopilotKit
+ * Intelligence, retiré d'Escouade : il n'a plus de destination, et l'extension Recorder refuse
+ * elle-même d'enregistrer (`extension/src/shared/destination.ts`).
+ */
+export const RECORDING_WITHOUT_DESTINATION =
+  "L'enregistrement d'une tâche n'est pas disponible : Escouade ne garde pas les enregistrements.";
+
+/**
+ * Why Record in a Bot's browser is refused here, as `index.ts` hands it to the routes: where the Bots share one
+ * computer, that reason (`botRecordRefusal`); everywhere else, that a recording has no destination.
+ *
+ * Refused before anything else, as the routes do with every `recordRefused`: no Recorder connection is minted for a
+ * Bot's browser, so its network policy is never widened to this deployment's addresses for a recording that would go
+ * nowhere (point 9 of PR 70's review). A connection made before is still revoked at the next read of that Bot's
+ * browser, as one left behind always was.
+ */
+export function botRecordRefusalHere(
+  provider: Pick<ComputerProvider, "isolation"> | undefined,
+  edition: Edition = "team",
+): string {
+  return botRecordRefusal(provider, edition) ?? RECORDING_WITHOUT_DESTINATION;
+}
+
+/**
  * Where the browser routes find people's browsers here, and what the person is told about it: no computers, and why,
  * where their Bots share one computer (`personBrowserRefusal`); otherwise `computers`. The server and the tests of its
  * routes both build the routes' half from this, so the two cannot disagree about where a person's browser may run.

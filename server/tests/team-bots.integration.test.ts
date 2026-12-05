@@ -19,7 +19,7 @@ import {
   agentProfiles,
   agents,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   users,
 } from "../src/db/schema";
 import { PluginRefusedError } from "../src/plugins/store";
@@ -54,8 +54,8 @@ const teamBots = createTeamBots({
 afterEach(async () => {
   for (const id of createdChannels.splice(0)) {
     await database
-      .delete(intelligenceChannelMappings)
-      .where(eq(intelligenceChannelMappings.channelId, id));
+      .delete(channelThreads)
+      .where(eq(channelThreads.channelId, id));
     await database.delete(channels).where(eq(channels.id, id));
   }
   const ids = createdAgents.splice(0);

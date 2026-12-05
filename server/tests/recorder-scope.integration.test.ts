@@ -243,7 +243,7 @@ describe("a recorder bearer works only on the Recorder's own routes", () => {
   }, 15_000);
 
   test("no gate rule matches a recorder path", () => {
-    for (const path of ["/api/recorder/me", "/api/recorder/learning"]) {
+    for (const path of ["/api/recorder/me", "/api/recorder/activity"]) {
       expect(runtimeRun(path)).toBeNull();
       const matched = GATED_ROUTES.filter((rule) => rule.path.test(path));
       expect([path, matched.length]).toEqual([path, 0]);

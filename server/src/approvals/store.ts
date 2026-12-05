@@ -10,7 +10,7 @@ import {
   approvalTeamRules,
   approvalTeamSettings,
 } from "../db/schema/approvals";
-import { channels, intelligenceChannelMappings } from "../db/schema/core";
+import { channels, channelThreads } from "../db/schema/core";
 import { botTasks } from "../db/schema/tasks";
 import { workItems } from "../db/schema/work";
 import { currentEdition } from "../edition";
@@ -63,7 +63,7 @@ const grantInForce = () =>
   and(
     isNull(approvalConversationGrants.revokedAt),
     notExists(
-      sql`(select 1 from ${intelligenceChannelMappings} inner join ${channels} on ${channels.id} = ${intelligenceChannelMappings.channelId} where ${intelligenceChannelMappings.threadId} = ${approvalConversationGrants.threadId} and ${channels.deletedAt} is not null)`,
+      sql`(select 1 from ${channelThreads} inner join ${channels} on ${channels.id} = ${channelThreads.channelId} where ${channelThreads.threadId} = ${approvalConversationGrants.threadId} and ${channels.deletedAt} is not null)`,
     ),
   );
 
@@ -370,17 +370,17 @@ export function createApprovalStore(
         .select({ id: botTasks.id })
         .from(botTasks)
         .innerJoin(
-          intelligenceChannelMappings,
+          channelThreads,
           and(
-            eq(intelligenceChannelMappings.channelId, botTasks.channelId),
-            eq(intelligenceChannelMappings.userId, owner),
+            eq(channelThreads.channelId, botTasks.channelId),
+            eq(channelThreads.userId, owner),
           ),
         )
         .where(
           and(
             eq(botTasks.ownerUserId, owner),
             eq(botTasks.origin, "check_in"),
-            eq(intelligenceChannelMappings.threadId, threadId),
+            eq(channelThreads.threadId, threadId),
           ),
         )
         .limit(1);

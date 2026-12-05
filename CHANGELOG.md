@@ -23,6 +23,26 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     d'administration `skillSharing` et le lien de la page Montrer vers ces écrans sont retirés. Les
     entrées qui mènent à un enregistrement sans destination sont masquées.
   - Les tables de Learning restent en base : la migration qui les retire viendra avec #32.
+- **Lot 3, C** (#32) : les tables d'Intelligence et de Learning quittent la base, et le Recorder
+  n'enregistre plus.
+  - **La migration `0093_retrait_intelligence` supprime des données, sans retour possible autrement
+    que par une sauvegarde** : les tables `learning_settings`, `learning_thread_bindings`,
+    `learning_person_spaces`, `learning_skill_sharing`, `learning_open_skills`,
+    `learning_skill_approvals` et `recorder_trajectory_bindings`, et les colonnes
+    `intelligence_memory_id` et `intelligence_digest` de `personal_memories` (avec leur index). Plus
+    rien ne les écrivait depuis B ; seule la liste des enregistrements, retirée ici, lisait encore
+    `recorder_trajectory_bindings`. Les mémoires elles-mêmes restent : aucune ligne de
+    `personal_memories` n'est supprimée. **Faites une sauvegarde de la base avant de déployer.**
+  - **`intelligence_channel_mappings` devient `channel_threads`** (migration `0092_channel_threads`),
+    sans toucher à ses lignes : c'est le lien entre une conversation et le fil de chacun, avec le
+    modèle choisi. Une image d'avant cette version ne trouve plus la table : revenir en arrière
+    demande de restaurer la sauvegarde, pas seulement l'image.
+  - Le Recorder refuse d'enregistrer, et ne demande plus de passe de capture à
+    `/api/copilotkit/trajectory/<id>/connect` ; un enregistrement gardé dans le navigateur par une
+    version d'avant y reste, sans être envoyé, jusqu'à ce que la personne l'efface. Il ne lit plus
+    l'espace Learning de la personne. Enregistrer dans le navigateur d'un collègue IA est
+    refusé par le serveur avant toute connexion du Recorder. Les routes `/api/recorder/learning` et
+    `/api/recorder/recordings` sont retirées.
 - **Image tout-en-un** : un dossier par collègue IA (`COMPUTER_SEPARATE_WORKSPACES=on`) par défaut
   dès qu'un fournisseur d'identité est configuré. Une instance déjà utilisée en équipe avec cette
   image doit déplacer ses anciens fichiers de la racine de `/workspace`, ou poser la variable à `off`.

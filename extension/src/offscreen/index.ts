@@ -10,8 +10,12 @@ import {
   PORT_OFFSCREEN,
   type StreamSession,
 } from "../protocol/messages";
+import {
+  type CaptureDestination,
+  KEPT_WITHOUT_DESTINATION,
+} from "../shared/destination";
 import type { DrainRecord } from "../shared/storage";
-import { fetchGrant, GrantError } from "./grant";
+import { GrantError } from "./grant";
 import {
   type Outbox,
   openOutbox,
@@ -50,6 +54,12 @@ export type OffscreenControllerDeps = {
   rolloverAt?: number;
   /** Test seam: the speech recognition and the microphone the live recording's voice uses. */
   voice?: Pick<VoiceDeps, "Recognition" | "getUserMedia">;
+  /**
+   * Where a trajectory's events go: its capture pass. Absent in production, where a recording has no destination
+   * (shared/destination.ts): every trajectory is then kept here, with its events, and nothing is asked of anyone. Only a
+   * test passes one, to exercise the transport that stays.
+   */
+  destination?: CaptureDestination;
 };
 
 /** The browser's own speech recognition and microphone: web APIs only, as an offscreen document has no other chrome.*
@@ -142,9 +152,10 @@ type Live = {
 };
 
 /**
- * The offscreen document: streams captured events to Intelligence from its IndexedDB outbox and answers the service
- * worker over its port; every message that ends a recording's work is posted again if the service worker restarted
- * before it could be delivered.
+ * The offscreen document: keeps captured events in its IndexedDB outbox and streams them to their destination, and
+ * answers the service worker over its port; every message that ends a recording's work is posted again if the service
+ * worker restarted before it could be delivered. Escouade (#32): production passes no destination, so nothing is
+ * streamed (`OffscreenControllerDeps.destination`).
  */
 export function createOffscreenController(deps: OffscreenControllerDeps): void {
   const timers = deps.timers ?? realTimers;
@@ -327,10 +338,18 @@ export function createOffscreenController(deps: OffscreenControllerDeps): void {
     trajectoryId: string,
   ): Promise<TrajectoryGrant> {
     const { openbotUrl, token } = stream.target;
+    // Escouade (#32): no destination, no pass. Kept here, events and all, until the person discards it; never asked of
+    // OpenBot, whose capture-pass route is gone, nor of anyone else.
+    if (!deps.destination)
+      throw new GrantError({
+        kind: "park",
+        code: "NO_DESTINATION",
+        hint: KEPT_WITHOUT_DESTINATION,
+      });
     const reason = signedOutReason(stream, token);
     if (reason) throw new GrantError({ kind: "signed-out", reason });
     try {
-      return await fetchGrant({ openbotUrl, token }, trajectoryId);
+      return await deps.destination({ openbotUrl, token }, trajectoryId);
     } catch (error) {
       if (error instanceof GrantError && error.verdict.kind === "signed-out")
         stream.failedToken = token;

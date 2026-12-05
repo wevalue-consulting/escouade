@@ -14,7 +14,7 @@ import type { Database } from "../db/client";
 import {
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   workItems,
 } from "../db/schema";
 import { DEFAULT_MAX_ATTEMPTS, type WorkQueue } from "../work/queue";
@@ -226,14 +226,14 @@ async function summariseOne(
   const [owner] = await options.database
     .select({
       userId: channelMemberships.userId,
-      threadId: intelligenceChannelMappings.threadId,
+      threadId: channelThreads.threadId,
     })
     .from(channelMemberships)
     .innerJoin(
-      intelligenceChannelMappings,
+      channelThreads,
       and(
-        eq(intelligenceChannelMappings.channelId, channelMemberships.channelId),
-        eq(intelligenceChannelMappings.userId, channelMemberships.userId),
+        eq(channelThreads.channelId, channelMemberships.channelId),
+        eq(channelThreads.userId, channelMemberships.userId),
       ),
     )
     .where(eq(channelMemberships.channelId, channelId))

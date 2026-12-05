@@ -62,7 +62,7 @@ import {
   approvalRequests,
   auditEvents,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   users,
   workItems,
 } from "../src/db/schema";
@@ -122,7 +122,7 @@ beforeAll(async () => {
     .insert(channels)
     .values({ id: canal, name: canal, description: "" });
   await database
-    .insert(intelligenceChannelMappings)
+    .insert(channelThreads)
     .values({ userId: personne, channelId: canal, threadId: conversation });
   controls = await installEnterpriseControls({
     database,

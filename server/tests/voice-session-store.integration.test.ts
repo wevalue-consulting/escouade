@@ -11,7 +11,7 @@ import {
   agents,
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   users,
   voiceSessions,
 } from "../src/db/schema";
@@ -56,7 +56,7 @@ beforeAll(async () => {
     .insert(channelMemberships)
     .values({ channelId, userId: member.id });
   await database
-    .insert(intelligenceChannelMappings)
+    .insert(channelThreads)
     .values({ channelId, userId: member.id, threadId: randomUUID() });
 });
 

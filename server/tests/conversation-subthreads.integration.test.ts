@@ -36,7 +36,7 @@ import {
   agents,
   auditEvents,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   users,
 } from "../src/db/schema";
 import { groupBotThreads } from "../src/db/schema/group";
@@ -147,8 +147,8 @@ afterEach(async () => {
       .delete(groupBotThreads)
       .where(eq(groupBotThreads.channelId, channelId));
     await database
-      .delete(intelligenceChannelMappings)
-      .where(eq(intelligenceChannelMappings.channelId, channelId));
+      .delete(channelThreads)
+      .where(eq(channelThreads.channelId, channelId));
     await database.delete(channels).where(eq(channels.id, channelId));
   }
   for (const agentId of createdAgentIds.splice(0)) {
@@ -188,12 +188,12 @@ async function createAgent(owner: AgentActor, name: string) {
 
 async function mappedThread(channelId: string, userId: string) {
   const [row] = await database
-    .select({ threadId: intelligenceChannelMappings.threadId })
-    .from(intelligenceChannelMappings)
+    .select({ threadId: channelThreads.threadId })
+    .from(channelThreads)
     .where(
       and(
-        eq(intelligenceChannelMappings.channelId, channelId),
-        eq(intelligenceChannelMappings.userId, userId),
+        eq(channelThreads.channelId, channelId),
+        eq(channelThreads.userId, userId),
       ),
     );
   if (!row) throw new Error("pas de fil pour ce membre");

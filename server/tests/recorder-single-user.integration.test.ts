@@ -93,12 +93,9 @@ test("in single-user mode a connect code, an exchange and the bearer all resolve
   expect(((await me.json()) as { user: { id: string } }).user.id).toBe(
     "dev-local-user",
   );
-  // Learning est retiré d'Escouade : la route répond toujours « aucun espace », au porteur du jeton aussi.
+  // L'espace Learning est retiré avec Learning (#32) : sa route n'existe plus, au porteur du jeton non plus.
   const learning = await call("/api/recorder/learning", { headers });
-  expect(learning.status).toBe(200);
-  expect(await learning.json()).toEqual({
-    learning: { state: "unassigned", containerId: null },
-  });
+  expect(learning.status).toBe(404);
 });
 
 /** A live connection stored the way the connection store stores one: a well-formed token and its SHA-256. */

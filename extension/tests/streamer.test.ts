@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import {
-  RECORDER_SIGNED_OUT,
-  type TrajectoryGrant,
-} from "@openbot/shared/recorder-api";
+import type { TrajectoryGrant } from "@openbot/shared/recorder-api";
 import { RECORDER_EXTENSION_ID } from "@openbot/shared/recorder-extension";
 import type {
   CapturedEvent,
@@ -10,7 +7,6 @@ import type {
 } from "@openbot/shared/recorder-masking";
 import { IDBKeyRange as FakeIDBKeyRange, IDBFactory } from "fake-indexeddb";
 import {
-  classifyGrantError,
   GrantError,
   type GrantVerdict,
   PASS_HINTS,
@@ -422,16 +418,15 @@ const clicks = (entries: { name: string; raw: unknown }[]) =>
 const range = (count: number, from = 0) =>
   Array.from({ length: count }, (_, index) => from + index);
 
-const notEnabledPass = () =>
-  classifyGrantError(403, {
-    code: "TRAJECTORIES_NOT_ENABLED",
-    message: "Trajectories are not enabled.",
-  });
-const busyPass = () =>
-  classifyGrantError(502, {
-    code: "CONNECTION_FAILED",
-    message: "Could not connect to OpenBot's back end",
-  });
+// The verdicts a refused pass carries. Since #32 nothing asks OpenBot for a pass (its route went with Learning), so
+// they are written here as OpenBot's answers were read: 403 TRAJECTORIES_NOT_ENABLED, then a 502 that could not reach
+// the back end.
+const notEnabledPass = (): GrantVerdict => ({
+  kind: "hold",
+  code: "TRAJECTORIES_NOT_ENABLED",
+  hint: PASS_HINTS.TRAJECTORIES_NOT_ENABLED,
+});
+const busyPass = (): GrantVerdict => ({ kind: "retry", reason: BUSY });
 
 async function streaming(h: Harness) {
   await until(() => h.last().intelligence === "streaming", "streaming");
@@ -583,7 +578,10 @@ describe("streamer", () => {
    */
   test("a proxy's 407 on the pass is passed again within seconds, and sends once the proxy lets it through", async () => {
     const h = await setup();
-    const proxyPass = () => classifyGrantError(407, null);
+    const proxyPass = (): GrantVerdict => ({
+      kind: "proxy",
+      hint: PASS_HINTS.PROXY_AUTHENTICATION,
+    });
     h.passScript = [proxyPass(), proxyPass()];
     const s = await h.start();
     for (let i = 0; i < 3; i++) s.push(click(i));
@@ -603,8 +601,12 @@ describe("streamer", () => {
 
   test("a proxy that keeps answering 407 holds the recording after five passes, keeping every event", async () => {
     const h = await setup();
-    h.passScript = Array.from({ length: 5 }, () =>
-      classifyGrantError(407, null),
+    h.passScript = Array.from(
+      { length: 5 },
+      (): GrantVerdict => ({
+        kind: "proxy",
+        hint: PASS_HINTS.PROXY_AUTHENTICATION,
+      }),
     );
     const s = await h.start();
     s.push(click(0));
@@ -774,9 +776,7 @@ describe("streamer", () => {
     await started(h);
     for (let i = 0; i < 3; i++) s.push(click(i));
     await until(() => h.stored(h.trajectoryId).length === 5, "the first three");
-    h.passScript = [
-      classifyGrantError(401, { code: RECORDER_SIGNED_OUT, reason: "revoked" }),
-    ];
+    h.passScript = [{ kind: "signed-out", reason: "revoked" }];
     h.gateway.dropConnections();
     await until(() => h.signedOut.length === 1, "signed out");
     expect(h.signedOut).toEqual(["revoked"]);
@@ -1528,10 +1528,11 @@ describe("streamer", () => {
     await started(h);
     // The rollover's pass is refused for good (row 7): its events stay kept.
     h.passScript = [
-      classifyGrantError(503, {
+      {
+        kind: "park",
         code: "INTELLIGENCE_RUNTIME_REQUIRED",
-        message: "OpenBot's backend is not configured.",
-      }),
+        hint: PASS_HINTS.INTELLIGENCE_RUNTIME_REQUIRED,
+      },
     ];
     for (let i = 0; i < 4; i++) s.push(click(i));
     await until(() => h.kept.length === 1, "the rollover kept");

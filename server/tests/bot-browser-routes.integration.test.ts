@@ -33,7 +33,12 @@ import {
   botBrowserNetwork,
   botBrowserRequestSeconds,
 } from "../src/browser/bot-browser";
-import { botRecordRefusal, SHARED_COMPUTER_RECORD } from "../src/browser/host";
+import {
+  botRecordRefusal,
+  botRecordRefusalHere,
+  RECORDING_WITHOUT_DESTINATION,
+  SHARED_COMPUTER_RECORD,
+} from "../src/browser/host";
 import { personBrowserId } from "../src/browser/person";
 import {
   CALL_BUDGET_MS,
@@ -1231,6 +1236,56 @@ describe("recording in a Bot's browser", () => {
     expect(shown.recordRefused).toBe(SHARED_COMPUTER_RECORD);
     // Where each Bot has its own computer, nothing is said in place of Record.
     expect(await stateFor("ada")).not.toHaveProperty("recordRefused");
+    await handBack("ada", requestId);
+  });
+
+  test("Escouade refuses Record in every Bot's browser, since a recording has no destination, before a connection is minted", async () => {
+    // Ce que index.ts passe aux routes : la raison de l'ordinateur partagé d'abord, sinon l'absence de destination.
+    expect(botRecordRefusalHere(sharedComputer)).toBe(SHARED_COMPUTER_RECORD);
+    for (const [provider, edition] of [
+      [{ isolation: "per-person" }, "team"],
+      [undefined, "team"],
+      [sharedComputer, "personal"],
+    ] as const)
+      expect(botRecordRefusalHere(provider, edition)).toBe(
+        RECORDING_WITHOUT_DESTINATION,
+      );
+
+    const noDestinationArgs = [...args] as typeof args;
+    noDestinationArgs[33] = {
+      ...(args[33] as object),
+      botBrowser: {
+        ...(args[33] as { botBrowser: object }).botBrowser,
+        recordRefused: botRecordRefusalHere({ isolation: "per-person" }),
+      },
+    } as never;
+    const noDestination = createApp(...noDestinationArgs);
+    const requestId = await takeWheel("ada");
+    const startsBefore = asked.filter((line) =>
+      line.includes(botBrowserComputerPaths.recording),
+    ).length;
+    const pushesBefore = pushed.get(BOT)?.length ?? 0;
+    const refused = await noDestination.request(
+      `http://openbot.test${browser("/recording")}`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: "test-session=ada",
+        },
+        body: JSON.stringify({ action: "start", title: "Pay the rent" }),
+      },
+    );
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({
+      error: RECORDING_WITHOUT_DESTINATION,
+    });
+    // Aucune connexion du Recorder, aucun départ demandé à l'ordinateur, aucune politique élargie poussée.
+    expect(await held()).toEqual([]);
+    expect(
+      asked.filter((line) => line.includes(botBrowserComputerPaths.recording)),
+    ).toHaveLength(startsBefore);
+    expect(pushed.get(BOT)?.length ?? 0).toBe(pushesBefore);
     await handBack("ada", requestId);
   });
 

@@ -40,7 +40,7 @@ import type { Database } from "../db/client";
 import {
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   users,
 } from "../db/schema/core";
 import { groupBotThreads, groupMessages } from "../db/schema/group";
@@ -327,11 +327,11 @@ export function createGroupStore(
             ),
           );
         await tx
-          .delete(intelligenceChannelMappings)
+          .delete(channelThreads)
           .where(
             and(
-              eq(intelligenceChannelMappings.channelId, channelId),
-              eq(intelligenceChannelMappings.userId, userId),
+              eq(channelThreads.channelId, channelId),
+              eq(channelThreads.userId, userId),
             ),
           );
       });
@@ -353,7 +353,7 @@ export function createGroupStore(
           .onConflictDoNothing();
         // The channel store reads a member's channel through their own mapping row.
         await tx
-          .insert(intelligenceChannelMappings)
+          .insert(channelThreads)
           .values({ userId: person.id, channelId, threadId: mintThread() })
           .onConflictDoNothing();
       });
@@ -414,7 +414,7 @@ export async function submitGroupTurn(tx: Transaction, turn: GroupTurn) {
  * Which group a Bot's group thread belongs to, for a run that thread is carrying.
  *
  * The coordination callbacks (`message_bot`, `ask_person`) authorise a run by its source thread, and a
- * group thread is in `group_bot_threads` rather than `intelligence_channel_mappings`. Resolved with the
+ * group thread is in `group_bot_threads` rather than `channel_threads`. Resolved with the
  * same checks: the run's actor still a member of a live channel, and the thread that Bot's own, unless
  * the run is a signed delegation whose claim proves a different Bot's authority.
  */

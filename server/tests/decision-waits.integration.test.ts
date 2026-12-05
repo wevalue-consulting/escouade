@@ -22,7 +22,7 @@ import {
   channelAgents,
   channelMemberships,
   channels,
-  intelligenceChannelMappings,
+  channelThreads,
   users,
 } from "../src/db/schema/core";
 import { workItems } from "../src/db/schema/work";
@@ -264,7 +264,7 @@ beforeAll(async () => {
     { channelId: deleted, agentId: bot },
     { channelId: othersConversation, agentId: bot },
   ]);
-  await database.insert(intelligenceChannelMappings).values([
+  await database.insert(channelThreads).values([
     {
       userId: owner,
       channelId: conversation,

@@ -493,8 +493,7 @@ suit une liste, dans cet ordre, une transaction par compte après l'étape Grist
    comptes Better Auth, adhésions, pièces jointes, validations, `bac_a_sable_comptes`).
 6. **Les tables qui gardent un identifiant de compte sans clé étrangère**, où le bac à sable n'écrit
    pas mais que la purge vide quand même : `identity_links`, `identity_link_challenges`
-   (`server/src/db/schema/identity.ts:30`, `:79`), `learning_thread_bindings`
-   (`server/src/db/schema/learning.ts:29`), `action_records` (`server/src/db/schema/admin.ts:120`),
+   (`server/src/db/schema/identity.ts:30`, `:79`), `action_records` (`server/src/db/schema/admin.ts:120`),
    `scim_subjects` (`server/src/db/schema/scim.ts:79`), et les connexions d'applications
    (`composio_connections`, `brokered_connections`, `brokered_accounts`, `brokered_identities`,
    `pending_authorizations`, `server/src/db/schema/plugins.ts`).

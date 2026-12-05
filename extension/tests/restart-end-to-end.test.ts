@@ -14,6 +14,7 @@ import {
 } from "../src/background/recording";
 import { recoverInterruptedRecording } from "../src/background/recovery";
 import { installRouter } from "../src/background/router";
+import type { GrantVerdict } from "../src/offscreen/grant";
 import { createOffscreenController } from "../src/offscreen/index";
 import { openOutbox } from "../src/offscreen/outbox";
 import {
@@ -24,6 +25,11 @@ import {
 import { isRecordablePage } from "../src/shared/origin";
 import type { ConnectionRecord, DrainRecord } from "../src/shared/storage";
 import { type ChromeFake, installChromeFake } from "./support/chrome-fake";
+import {
+  gatewayDestination,
+  type PassAsk,
+  refusals,
+} from "./support/capture-destination";
 import { type FakeGateway, startFakeGateway } from "./support/fake-gateway";
 
 const EXTENSION_ID = "test";
@@ -46,30 +52,19 @@ async function until(check: () => boolean | Promise<boolean>, label: string) {
 
 // ---- The fake OpenBot and Intelligence --------------------------------------------------------
 //
-// One server: OpenBot's capture pass route beside the gateway it hands out.
+// One server: OpenBot's recorder routes beside the gateway. The capture pass is the test's own destination
+// (support/capture-destination.ts): OpenBot's pass route went with Learning (#32).
 
-type Pass = {
-  trajectoryId: string;
-  authorization: string | null;
-  bot: string | null;
-};
 let gateway: FakeGateway;
-let passes: Pass[] = [];
-/** The answer OpenBot gives a pass while set; a grant when null. */
-let passAnswer: (() => Response) | null = null;
+let passes: PassAsk[] = [];
+/** The verdict a pass is refused with while set; a grant when null. */
+let passAnswer: (() => GrantVerdict) | null = null;
 /** Every request to OpenBot's recorder routes, but the reports of what the Recorder is doing (activity.ts), which hold
  * nothing recorded. */
 let recorderRequests: string[] = [];
 
 /** Only an operator can fix it: the events are parked in the outbox. */
-const parked = () =>
-  Response.json(
-    {
-      code: "INTELLIGENCE_RUNTIME_REQUIRED",
-      message: "OpenBot's backend is not configured.",
-    },
-    { status: 503 },
-  );
+const parked = refusals.parked;
 
 function route(request: Request): Response | null {
   const path = new URL(request.url).pathname;
@@ -78,22 +73,7 @@ function route(request: Request): Response | null {
       recorderRequests.push(`${request.method} ${path}`);
     return Response.json({ error: "Not found." }, { status: 404 });
   }
-  const pass = /^\/api\/copilotkit\/trajectory\/([^/]+)\/connect$/.exec(path);
-  if (!pass || request.method !== "POST") return null;
-  const trajectoryId = decodeURIComponent(pass[1] ?? "");
-  passes.push({
-    trajectoryId,
-    authorization: request.headers.get("authorization"),
-    bot: request.headers.get("x-openbot-recorder-bot"),
-  });
-  if (passAnswer) return passAnswer();
-  return Response.json({
-    joinToken: gateway.mintToken(trajectoryId),
-    realtime: {
-      clientUrl: `${gateway.url}/client`,
-      topic: `trajectory:${trajectoryId}`,
-    },
-  });
+  return null;
 }
 
 const names = (trajectoryId: string) =>
@@ -128,6 +108,10 @@ function runDocument(): void {
     createOffscreenController({
       openOutbox: () => openOutbox(databaseName),
       connectPort: () => chrome.runtime.connect({ name: PORT_OFFSCREEN }),
+      destination: gatewayDestination(() => gateway, {
+        asks: passes,
+        refuse: () => passAnswer?.(),
+      }),
       now: () => startedAt,
       timers: {
         set(fn) {
@@ -170,6 +154,7 @@ function doubles(): Partial<RecordingDeps> {
       allowedIntelligenceUrls: null,
     }),
     hasHostPermission: async () => true,
+    recordingHasDestination: () => true,
     now: () => now,
     timers: workerTimers,
   };
@@ -295,12 +280,7 @@ test("a browser restart mid-recording: a new document sends what the old one kep
     phase: "failed",
     reason: "interrupted",
   });
-  expect(passes.at(-1)).toEqual({
-    trajectoryId,
-    authorization: "Bearer obr_one",
-    // No Bot is named: the recording is the person's, and joins their own Learning space.
-    bot: null,
-  });
+  expect(passes.at(-1)).toEqual({ trajectoryId, token: "obr_one" });
   expect(await (await openOutbox(databaseName)).count(trajectoryId)).toBe(0);
   await until(() => !fake.offscreen.open, "the document closed");
   expect(recorderRequests).toEqual([]);
@@ -343,8 +323,5 @@ test("a recording kept when its connection was revoked is sent once the person c
     phase: "failed",
     reason: "signed-out",
   });
-  expect(passes.at(-1)).toMatchObject({
-    trajectoryId,
-    authorization: "Bearer obr_two",
-  });
+  expect(passes.at(-1)).toEqual({ trajectoryId, token: "obr_two" });
 });
