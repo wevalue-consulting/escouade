@@ -1,3 +1,4 @@
+import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { CopilotKitContext } from "@copilotkit/react-core/v2/context";
 import {
   readConnectPrompt,
@@ -20,6 +21,7 @@ import {
   IconTool,
   IconWorld,
 } from "@tabler/icons-react";
+import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import {
   useCallback,
   useContext,
@@ -29,6 +31,12 @@ import {
 } from "react";
 import { Streamdown } from "streamdown";
 import { PendingApprovals } from "@/components/approvals/inline-approval";
+import { agentListQueryOptions } from "@/lib/agents/queries";
+import {
+  botOfAgent,
+  declaredBotId,
+  useActiveBotId,
+} from "@/lib/copilot/active-bot";
 import { codingLook, foreignCodingCall } from "@/lib/copilot/coding-calls";
 import {
   type FolderNames,
@@ -55,6 +63,7 @@ import {
   unofferedTool,
 } from "@/lib/plugins/tool-result";
 import { readTeamBotConsent } from "@/lib/team-bots";
+import { queryClient } from "@/query-client";
 import {
   awaitingFreshLook,
   browserStepDetails,
@@ -312,6 +321,13 @@ export type StepDetails = {
     task?: string;
     /** Null while it works, after a turn that stopped before it answered, or when it was refused. */
     result: SubagentResult | null;
+    /**
+     * Escouade (#127) : le collègue qu'un chef d'équipe consulte (`colleague`), quand c'est une
+     * consultation et non une copie de lui-même. L'identifiant vient de l'appel, pour être connu
+     * pendant que le collègue travaille et après un refus ; le nom, du résultat (`colleague`), ou de
+     * la liste des collègues de la personne (`avecLesNoms`).
+     */
+    consultation?: { id: string; nom?: string };
   };
 };
 
@@ -558,6 +574,21 @@ function subtaskDetails(
       : result && "error" in result
         ? (result.personne ?? result.error)
         : undefined;
+  /*
+   * Escouade (#127) : le collègue consulté, d'après l'appel tant qu'aucun résultat ne le nomme. Le
+   * serveur le nomme dans tout résultat d'une consultation ; un refus ne porte que le texte de la
+   * personne. Se nommer soi-même lance une copie de soi : `sansSoiMeme` le défait, puisque l'appel ne
+   * dit pas quel collègue IA l'a fait, et que seul l'écran le sait (`ToolActivity`).
+   */
+  const nomme =
+    typeof args.colleague === "string" && args.colleague.trim()
+      ? args.colleague.trim()
+      : undefined;
+  const consultation = result?.colleague
+    ? { id: result.colleague.id, nom: result.colleague.name }
+    : nomme && (result === null || refused)
+      ? { id: nomme }
+      : undefined;
   return {
     id: step.id,
     kind: "subtask",
@@ -576,8 +607,73 @@ function subtaskDetails(
       toolCallId: step.toolCall.id,
       ...(task ? { task } : {}),
       result,
+      ...(consultation ? { consultation } : {}),
     },
   };
+}
+
+/** Escouade (#127) : ce pas est-il la consultation d'un collègue par un chef d'équipe. */
+export function estUneConsultation(step: StepDetails): boolean {
+  return step.subtask?.consultation !== undefined;
+}
+
+/**
+ * Escouade (#127) : un chef d'équipe qui se nomme lui-même lance une copie de lui, pas une
+ * consultation (`server/src/agents/subagent.ts`). Seul l'écran dit quel collègue IA a fait l'appel
+ * (`soi`, voir `ToolActivity`) : les pas qui le nomment, lui, redeviennent des sous-tâches, à la
+ * casse près comme le serveur.
+ *
+ * Seulement tant qu'aucun résultat ne nomme le collègue consulté : le serveur ne le nomme que pour
+ * une vraie consultation, jamais pour une copie du chef. Ce qu'il a confirmé est plus sûr que ce que
+ * l'écran déclare, et ne se défait pas sur la foi de l'écran.
+ */
+export function sansSoiMeme(
+  steps: readonly StepDetails[],
+  soi: readonly string[],
+): StepDetails[] {
+  const moi = new Set(soi.map((id) => id.toLowerCase()));
+  return steps.map((step) => {
+    if (moi.size === 0 || !step.subtask || step.subtask.result?.colleague)
+      return step;
+    const { consultation, ...subtask } = step.subtask;
+    return consultation && moi.has(consultation.id.toLowerCase())
+      ? { ...step, subtask }
+      : step;
+  });
+}
+
+/**
+ * Escouade (#127) : le nom de chaque collègue consulté que le résultat ne nomme pas encore (en cours,
+ * refusé), pris dans la liste des collègues de la personne, à la casse près comme le serveur.
+ */
+export function avecLesNoms(
+  steps: readonly StepDetails[],
+  roster: readonly { id: string; name: string }[] | undefined,
+): StepDetails[] {
+  return steps.map((step) => {
+    const consultation = step.subtask?.consultation;
+    if (!step.subtask || !consultation || consultation.nom) return step;
+    const voulu = consultation.id.toLowerCase();
+    const nom = roster?.find((bot) => bot.id.toLowerCase() === voulu)?.name;
+    return nom
+      ? {
+          ...step,
+          subtask: { ...step.subtask, consultation: { ...consultation, nom } },
+        }
+      : step;
+  });
+}
+
+/** Le nom d'un collègue consulté, ou son identifiant tel que l'appel l'a écrit quand on ne le connaît pas. */
+function nomDuConsulte(step: StepDetails): string {
+  return (
+    step.subtask?.consultation?.nom ?? step.subtask?.consultation?.id ?? ""
+  );
+}
+
+/** Des noms une seule fois chacun, dans l'ordre où ils viennent. */
+function sansDoublon(noms: string[]): string[] {
+  return [...new Set(noms.filter(Boolean))];
 }
 
 function joinPhrases(phrases: string[]): string {
@@ -692,7 +788,32 @@ export function summarise(steps: readonly StepDetails[]): string {
         `used ${counted(connectors.length, "application", "applications", "connector", "connectors")}`,
       ),
     );
-  const subtasks = of("subtask").length;
+  /*
+   * Escouade (#127) : qui a été consulté, par son nom, comme la personne le dirait : « Consulté
+   * Subventions et Veille ». Une consultation refusée n'a consulté personne : elle est comptée à part.
+   */
+  const consultations = of("subtask").filter(estUneConsultation);
+  const consultes = sansDoublon(
+    consultations.filter((step) => !step.refused).map(nomDuConsulte),
+  );
+  if (consultes.length)
+    phrases.push(
+      t(
+        `consulté ${joinPhrases(consultes)}`,
+        `consulted ${joinPhrases(consultes)}`,
+      ),
+    );
+  const refusees = consultations.filter((step) => step.refused).length;
+  if (refusees)
+    phrases.push(
+      refusees === 1
+        ? t("une consultation refusée", "one consultation refused")
+        : t(
+            `${refusees} consultations refusées`,
+            `${refusees} consultations refused`,
+          ),
+    );
+  const subtasks = of("subtask").length - consultations.length;
   if (subtasks)
     phrases.push(
       subtasks === 1
@@ -944,6 +1065,25 @@ export function StepOutput({
   );
 }
 
+/**
+ * Escouade (#127) : le message d'attente d'un chef d'équipe qui consulte, au nom des spécialistes
+ * (spec 01, §4) : « Consulte Subventions et Veille… ». Une sous-tâche lancée dans le même pas est dite
+ * après eux.
+ */
+export function enConsultation(noms: string[], sousTaches: number): string {
+  const qui = joinPhrases(noms);
+  if (sousTaches === 0) return t(`Consulte ${qui}…`, `Consulting ${qui}…`);
+  return sousTaches === 1
+    ? t(
+        `Consulte ${qui} · une sous-tâche en cours…`,
+        `Consulting ${qui} · working on a subtask…`,
+      )
+    : t(
+        `Consulte ${qui} · ${sousTaches} sous-tâches en cours…`,
+        `Consulting ${qui} · working on ${sousTaches} subtasks…`,
+      );
+}
+
 export function ToolActivity({
   group,
   active,
@@ -953,11 +1093,42 @@ export function ToolActivity({
   active: boolean;
 }) {
   const folders = useContext(FolderNamesContext);
-  const steps = group.steps.map(stepDetailsIn(folders));
+  /*
+   * Escouade (#127) : le collègue IA dont c'est la conversation. La conversation de l'app
+   * (`channel-chat.tsx`) configure son agent sous l'identifiant du canal (`channelAgentId`) : c'est
+   * le collègue qu'elle déclare à l'écran (`useActiveBot`) qui le dit. Un agent configuré sous
+   * l'identifiant du collègue lui-même, ce que fait le SDK par défaut, le dit sans rien déclarer :
+   * `botOfAgent` le lit, et écarte l'identifiant d'un canal.
+   */
+  const chat = useCopilotChatConfiguration();
+  const ecran = declaredBotId(useActiveBotId());
+  const soi = [
+    botOfAgent(chat?.agentId ? { agentId: chat.agentId } : undefined),
+    ecran,
+  ].filter((id): id is string => id !== undefined);
+  const details = sansSoiMeme(group.steps.map(stepDetailsIn(folders)), soi);
+  /*
+   * Escouade (#127) : le nom des collègues consultés, pris dans la liste des collègues de la personne
+   * tant qu'aucun résultat ne les nomme. Lue seulement quand le groupe compte une consultation, et
+   * par le client du contexte, ou celui de l'app : une conversation dessinée sans fournisseur de
+   * requêtes, comme dans des tests, ne casse pas pour autant.
+   */
+  const consulte = details.some(estUneConsultation);
+  const roster = useQuery(
+    { ...agentListQueryOptions(), enabled: consulte },
+    useContext(QueryClientContext) ?? queryClient,
+  ).data;
+  const steps = consulte ? avecLesNoms(details, roster) : details;
   const running = active && steps.some((step) => step.pending);
   const current = steps.find((step) => step.pending);
-  const working = steps.filter(
+  const pendingSubtasks = steps.filter(
     (step) => step.pending && step.kind === "subtask",
+  );
+  const consulting = sansDoublon(
+    pendingSubtasks.filter(estUneConsultation).map(nomDuConsulte),
+  );
+  const working = pendingSubtasks.filter(
+    (step) => !estUneConsultation(step),
   ).length;
   const issues = steps.filter((step) => step.failed || step.refused).length;
   const kinds = [...new Set(steps.map((step) => step.kind))];
@@ -968,16 +1139,18 @@ export function ToolActivity({
         bare
         icon={<IconStack kinds={kinds} />}
         label={
-          running && working
-            ? working === 1
-              ? t("Sous-tâche en cours…", "Working on a subtask…")
-              : t(
-                  `${working} sous-tâches en cours…`,
-                  `Working on ${working} subtasks…`,
-                )
-            : running && current
-              ? `${current.label}…`
-              : summarise(steps)
+          running && consulting.length
+            ? enConsultation(consulting, working)
+            : running && working
+              ? working === 1
+                ? t("Sous-tâche en cours…", "Working on a subtask…")
+                : t(
+                    `${working} sous-tâches en cours…`,
+                    `Working on ${working} subtasks…`,
+                  )
+              : running && current
+                ? `${current.label}…`
+                : summarise(steps)
         }
         detail={
           issues

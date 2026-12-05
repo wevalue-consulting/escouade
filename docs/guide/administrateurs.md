@@ -104,13 +104,16 @@ ses droits `bot`, réglés juste en dessous, collègue par collègue : il n'y a 
   [Une équipe de collègues IA](#une-équipe-de-collègues-ia).
 - **Collègues intégrés seulement.** Seul un collègue intégré peut être chef d'équipe :
   - un collègue `built-in` du paquet ;
-  - un collègue créé à l'écran sur un déploiement sans Bot géré ;
+  - un collègue créé dans l'interface, sur un déploiement sans `MANAGED_AGENT_AG_UI_URL` ;
   - la copie d'un collègue intégré.
 
   Un collègue relié à une adresse n'a pas d'interrupteur, et sa ligne dit pourquoi. C'est aussi le
-  cas d'un collègue créé à l'écran sur un déploiement qui a un Bot géré : il tourne sur ce Bot, et
-  sa page le dit « Intégré », mais il est enregistré relié à l'adresse du Bot géré. Sa ligne dit
-  qu'il tourne sur le Bot géré et ne peut pas encore être chef d'équipe.
+  cas d'un collègue créé dans l'interface sur un déploiement à `MANAGED_AGENT_AG_UI_URL` : sa page
+  le dit « Intégré », mais il est enregistré relié à cette adresse, et seul un collègue que le
+  serveur fait tourner lui-même peut être chef d'équipe. Sa ligne dit qu'il a été créé dans
+  l'interface, et non par le paquet, et ne peut pas encore être chef d'équipe. Pour la même raison,
+  un chef d'équipe ne peut pas encore le consulter : la carte de la consultation le dit, par exemple
+  « Rédaction ne peut pas encore être consulté. » pour un collègue nommé Rédaction.
 - **Ce que le paquet déclare.** Le marqueur `team_lead` et les droits de `can_ask` que le paquet
   pose à son nom s'affichent **Vient du paquet**, sans interrupteur. Ils reviennent à chaque
   démarrage : pour les retirer, modifiez le paquet.
@@ -528,7 +531,11 @@ restent dans la chaîne de la demande ([Suivre une demande dans le registre](#su
 **Avant de donner une application à un chef d'équipe.** Celui du paquet par défaut n'en a aucune.
 Si vous lui en donnez, ses écritures suivent ses propres règles d'action, comme pour tout collègue
 IA. Mais un contenu piégé qu'un spécialiste a lu peut alors pousser une écriture par le chef
-d'équipe : gardez-lui des règles qui demandent une validation.
+d'équipe : gardez-lui des règles qui demandent une validation. La section **Son équipe** le
+rappelle sur la page de tout chef d'équipe qui a des applications : « Ce chef d'équipe a des
+applications. Un contenu piégé, lu par un collègue IA de son équipe, peut le pousser à écrire avec
+elles. Ses écritures suivent ses propres règles d'action : gardez-lui des règles qui demandent une
+validation. »
 
 ## Écrans masqués
 

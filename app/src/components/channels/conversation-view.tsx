@@ -51,6 +51,7 @@ export function ConversationView({
   voiceCall,
   modelPicker,
   routine,
+  initialValue,
 }: {
   messages: readonly Message[];
   threadId?: string;
@@ -131,6 +132,11 @@ export function ConversationView({
   modelPicker?: ReactNode;
   /** The Bot and conversation for the composer's routine clock. See `Composer`. */
   routine?: { agentId: string; channelId: string };
+  /**
+   * Escouade (#127) : les mots que la zone de saisie contient en s'ouvrant, jamais envoyés sans la
+   * personne. Lus une fois, comme le `Composer` les lit.
+   */
+  initialValue?: string;
 }) {
   /*
    * THE QUEUE LIVES HERE BECAUSE BOTH HALVES OF IT DO.
@@ -525,6 +531,7 @@ export function ConversationView({
         <Composer
           modelPicker={modelPicker}
           {...(routine ? { routine } : {})}
+          {...(initialValue ? { initialValue } : {})}
           agents={agents}
           autoFocus={autoFocus}
           {...(channelId ? { channelId } : {})}

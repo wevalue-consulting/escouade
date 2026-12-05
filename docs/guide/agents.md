@@ -94,24 +94,47 @@ travail de ses spécialistes : il répartit votre demande entre les collègues I
 5. il dit ce qui manque : un collègue qui n'a pas répondu, une question sans réponse, une action
    proposée qui reste à faire.
 
-Chaque consultation s'affiche comme une étape de sa réponse, avec la réponse du spécialiste. Une
-consultation refusée ou en échec le dit en une phrase, par exemple « Subventions est en pause : il
-n'a pas été consulté. »
+Chaque consultation s'affiche comme une étape de sa réponse. Pendant qu'il consulte, la ligne nomme
+les spécialistes au travail : « Consulte Subventions et Courrier… ». Une fois la réponse donnée, elle
+dit qui a été consulté : « Consulté Subventions et Courrier ».
+
+**La carte d'une consultation.** Chaque spécialiste consulté a sa ligne, avec sa tête et son nom, la
+question que le chef d'équipe lui a envoyée et où en est la consultation : **En cours**, **Réponse
+reçue**, **Arrêtée avant une lecture à valider**, **En échec** ou **Refusée**. Si la réponse du
+chef d'équipe s'est arrêtée avant que la consultation rende quoi que ce soit, elle dit **Non
+terminé**. Ouvrez-la pour lire la tâche envoyée, puis ce qui est revenu : sa réponse, ou, pour un
+refus ou un échec, une phrase, par exemple « Subventions est en pause : il n'a pas été consulté. »
+Elle montre aussi chaque étape du spécialiste, en lecture seule, telle qu'il l'a faite dans son
+propre fil.
 
 **Ce qu'un spécialiste consulté peut faire.** Lire, pour vous, avec ses propres applications : les
 lectures de ses applications, votre mémoire, la recherche parmi ses outils. Il n'écrit rien,
 n'envoie rien, n'utilise pas son ordinateur, ne cherche pas sur le web et ne consulte personne.
 Une action qu'il juge utile, il la propose : le chef d'équipe vous la rend comme une proposition,
-jamais comme une action faite. Pour la faire faire, ouvrez une conversation avec ce collègue IA. Le
-bouton « Demander à » sur la carte de la consultation est **à venir**
-([#127](https://github.com/wevalue-consulting/escouade/issues/127)).
+jamais comme une action faite.
+
+**Demander à un spécialiste.** Pour lui faire faire ce qu'il propose, appuyez sur le bouton à son
+nom, par exemple **Demander à Subventions**. Il est sur sa carte quand elle dit **Réponse reçue**,
+**Arrêtée avant une lecture à valider** ou **En échec**. Une nouvelle conversation avec lui s'ouvre,
+avec un texte déjà écrit dans la zone de saisie, par exemple : « Le chef d'équipe vous a consulté
+pour cette tâche : … Votre réponse : … Faites maintenant ce que vous proposiez. » **Rien n'est
+envoyé** : relisez-le, modifiez-le si besoin, puis envoyez. Il a alors ses applications, ses règles
+d'action et la validation habituelle. La tâche et la réponse sont coupées à 2 000 caractères
+chacune, avec « (coupé) » à la fin. Le texte n'est écrit qu'une fois : il ne revient pas si vous
+rechargez la page.
+
+Pas de bouton pendant que le spécialiste travaille, ni après un refus. Si vous ne pouvez pas utiliser
+ce collègue IA, la carte le dit : « Pour faire intervenir Subventions, adressez-vous à un
+administrateur. »
 
 Si une lecture demande votre validation, le spécialiste s'arrête avant, sans rien lire, et la carte
-le dit : « Courrier s'est arrêté avant une lecture qui demande votre validation. » Demandez-la-lui
-dans sa propre conversation.
+le dit : « Courrier s'est arrêté avant une lecture qui demande votre validation. » **Demander à
+Courrier** la lui fait faire dans sa propre conversation, où il vous demande la validation.
 
 **Limites.** Cinq consultations par réponse au plus, 4 minutes chacune, moins dans une tâche
-programmée. Un collègue en pause, ou relié à un agent externe, n'est pas consulté.
+programmée. Un collègue en pause, ou relié à un agent externe, n'est pas consulté. Sur certains
+déploiements, un collègue IA créé dans l'interface ne peut pas encore l'être : la carte dit alors
+« Rédaction ne peut pas encore être consulté. »
 
 ## Voir ce qu'il fait
 

@@ -27,7 +27,7 @@ const ROOT = join(import.meta.dir, "..", "..");
 const RULES = "server/tests/chef-equipe-marqueur.test.ts";
 const SYNC = "server/tests/chef-equipe-marqueur-sync.test.ts";
 const SCREEN = "app/tests/chef-equipe-ecran.test.tsx";
-/** La page d'un collègue, qui dit à la section des droits s'il tourne sur le Bot géré. */
+/** La page d'un collègue, qui dit à la section des droits s'il a été créé dans l'interface (#151). */
 const BOT_ACCESS = "app/tests/bot-access-apps.test.tsx";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
@@ -111,7 +111,69 @@ const MUTANTS: Mutant[] = [
     to: "          configuration: sql`${storedAgentConfiguration} - 'teamLead' - 'teamLeadFromPackage'`,",
     suites: [SYNC],
   },
+  // #151 : les collègues d'un autre paquet ne sont pas ceux qu'un paquet a retirés.
+  {
+    name: "un paquet retire le marqueur de chef d'équipe des collègues d'un autre paquet (#80)",
+    group: "marqueur",
+    file: PACKAGE_SYNC,
+    from: [
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+      "          configuration: sql`${storedAgentConfiguration} - 'teamLead' - 'teamLeadFromPackage'`,",
+      "          updatedAt: new Date(),",
+      "        })",
+      "        .where(",
+      "          and(",
+      "            eq(agentTable.packageId, deploymentPackage.id),",
+      "",
+    ].join("\n"),
+    to: [
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+      "          configuration: sql`${storedAgentConfiguration} - 'teamLead' - 'teamLeadFromPackage'`,",
+      "          updatedAt: new Date(),",
+      "        })",
+      "        .where(",
+      "          and(",
+      "            undefined,",
+      "",
+    ].join("\n"),
+    suites: [SYNC],
+  },
+  {
+    name: "un paquet retire la mention du paquet aux collègues d'un autre paquet (#81)",
+    group: "marqueur",
+    file: PACKAGE_SYNC,
+    from: [
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+      "          configuration: sql`${storedAgentConfiguration} - 'teamLeadFromPackage'`,",
+      "          updatedAt: new Date(),",
+      "        })",
+      "        .where(",
+      "          and(",
+      "            eq(agentTable.packageId, deploymentPackage.id),",
+      "",
+    ].join("\n"),
+    to: [
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+      "          configuration: sql`${storedAgentConfiguration} - 'teamLeadFromPackage'`,",
+      "          updatedAt: new Date(),",
+      "        })",
+      "        .where(",
+      "          and(",
+      "            undefined,",
+      "",
+    ].join("\n"),
+    suites: [SYNC],
+  },
   // Ce que l'écran peut écrire.
+  {
+    // #151 : sans le verrou, l'écriture repose une configuration lue avant la synchronisation.
+    name: "l'écriture du marqueur ne prend pas la ligne et écrase une synchronisation en cours",
+    group: "écriture",
+    file: TEAM_LEAD,
+    from: '          .where(eq(agents.id, agentId))\n          .for("update");\n',
+    to: "          .where(eq(agents.id, agentId));\n",
+    suites: [SYNC],
+  },
   {
     name: "un collègue distant peut être marqué",
     group: "écriture",
@@ -355,11 +417,36 @@ const MUTANTS: Mutant[] = [
     suites: [SCREEN],
   },
   {
-    name: "un collègue sur le Bot géré, « Intégré » sur sa page, est dit distant",
+    name: "un collègue créé dans l'interface, « Intégré » sur sa page, est dit distant",
     group: "écran",
     file: PANEL,
     from: "    ? managedBot\n      ? t(",
     to: "    ? false\n      ? t(",
+    suites: [SCREEN],
+  },
+  // #151 : l'avertissement d'un chef d'équipe qui a des applications (spec 01, §3).
+  {
+    name: "un chef d'équipe qui a des applications n'est pas averti",
+    group: "écran",
+    file: PANEL,
+    from: "  const leadHasApps = lead && (plugins.data?.tools.length ?? 0) > 0;",
+    to: "  const leadHasApps = false;",
+    suites: [SCREEN],
+  },
+  {
+    name: "un chef d'équipe sans application est averti",
+    group: "écran",
+    file: PANEL,
+    from: "  const leadHasApps = lead && (plugins.data?.tools.length ?? 0) > 0;",
+    to: "  const leadHasApps = lead;",
+    suites: [SCREEN],
+  },
+  {
+    name: "les applications de tout collègue sont lues, chef d'équipe ou non",
+    group: "écran",
+    file: PANEL,
+    from: "    enabled: handoff.data?.teamLead?.on === true,",
+    to: "    enabled: true,",
     suites: [SCREEN],
   },
   {
@@ -379,10 +466,10 @@ const MUTANTS: Mutant[] = [
     suites: [SCREEN],
   },
   {
-    name: "le refus d'un collègue distant reste en anglais",
+    name: "le refus d'un collègue relié à une adresse reste en anglais",
     group: "écran",
     file: "app/src/lib/i18n/server-words.ts",
-    from: '    "A Bot that runs at its own address can\'t be a team lead: its instructions and tools live there.",\n',
+    from: '    "This Bot can\'t be a team lead: it is linked to an address, its own or the one this deployment gives Bots created in the app. Only a Bot this server runs itself can be one.",\n',
     to: '    "A Bot that runs elsewhere can\'t be a team lead.",\n',
     suites: [SCREEN],
   },
@@ -395,7 +482,7 @@ const MUTANTS: Mutant[] = [
     suites: [SCREEN],
   },
   {
-    name: "la page d'un collègue ne dit pas à la section qu'il tourne sur le Bot géré",
+    name: "la page d'un collègue ne dit pas à la section qu'il a été créé dans l'interface",
     group: "écran",
     file: "app/src/components/bot-profile/access.tsx",
     from: "        <HandoffPanel agentId={agent.id} managedBot={agent.builtIn} />",
@@ -403,7 +490,7 @@ const MUTANTS: Mutant[] = [
     suites: [BOT_ACCESS],
   },
   {
-    name: "la page d'un collègue dit tout collègue non marquable sur le Bot géré",
+    name: "la page d'un collègue dit tout collègue non marquable créé dans l'interface",
     group: "écran",
     file: "app/src/components/bot-profile/access.tsx",
     from: "        <HandoffPanel agentId={agent.id} managedBot={agent.builtIn} />",

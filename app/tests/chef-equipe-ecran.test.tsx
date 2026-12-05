@@ -52,6 +52,9 @@ const roster = [
   },
 ];
 
+/** Combien de fois la page a lu les applications du collègue, depuis le dernier `serving`. */
+let pluginReads = 0;
+
 const NOT_LEAD: TeamLead = {
   on: false,
   fromPackage: false,
@@ -66,9 +69,15 @@ const NOT_LEAD: TeamLead = {
  */
 function serving(
   handoff: Partial<HandoffGrants>,
-  options: { refuse?: string; meanwhile?: Partial<HandoffGrants> } = {},
+  options: {
+    refuse?: string;
+    meanwhile?: Partial<HandoffGrants>;
+    /** Escouade (#151) : les outils d'application du chef, que la page relit. Aucun par défaut. */
+    tools?: string[];
+  } = {},
 ) {
   const sent: { method: string; url: string; body: unknown }[] = [];
+  pluginReads = 0;
   const state: HandoffGrants = {
     enabled: true,
     canGrant: true,
@@ -93,6 +102,18 @@ function serving(
     }
     if (url.endsWith("/api/agents/chef/handoff"))
       return Response.json({ handoff: state });
+    if (url.endsWith("/api/plugins/for/chef")) {
+      pluginReads += 1;
+      return Response.json({
+        tools: (options.tools ?? []).map((ref) => ({
+          ref,
+          toolName: ref,
+          description: "",
+          inputSchema: {},
+        })),
+        skills: [],
+      });
+    }
     if (url.includes("/api/agents?hidden=true"))
       return Response.json({ agents: [] });
     if (url.endsWith("/api/agents")) return Response.json({ agents: roster });
@@ -254,7 +275,7 @@ test("un collègue distant n'a pas d'interrupteur de marqueur ; l'administrateur
   );
 });
 
-test("un collègue qui tourne sur le Bot géré n'a pas d'interrupteur, et la ligne ne le dit pas distant", async () => {
+test("un collègue créé dans l'interface d'un déploiement qui l'enregistre distant n'a pas d'interrupteur, et la ligne ne le dit pas distant", async () => {
   serving({
     reachable: ["courrier"],
     teamLead: { ...NOT_LEAD, markable: false },
@@ -266,9 +287,11 @@ test("un collègue qui tourne sur le Bot géré n'a pas d'interrupteur, et la li
   });
   expect(view.queryByRole("switch", { name: "Chef d'équipe" })).toBeNull();
   expect(view.container.textContent).toContain(
-    "Ce collègue IA tourne sur le Bot géré du déploiement : il ne peut pas encore être chef d'équipe.",
+    "Ce collègue IA a été créé dans l'interface, et non par le paquet de déploiement : sur ce déploiement, il ne peut pas encore être chef d'équipe.",
   );
   expect(view.container.textContent).not.toContain("distant");
+  // Escouade (#151) : « Bot géré » n'est pas un mot de l'interface.
+  expect(view.container.textContent).not.toContain("Bot");
 });
 
 test("une personne qui n'est pas administratrice voit le marqueur sans pouvoir le changer", async () => {
@@ -302,15 +325,57 @@ test("un refus du serveur se lit en français", async () => {
     { reachable: ["courrier"] },
     {
       refuse:
-        "A Bot that runs at its own address can't be a team lead: its instructions and tools live there.",
+        "This Bot can't be a team lead: it is linked to an address, its own or the one this deployment gives Bots created in the app. Only a Bot this server runs itself can be one.",
     },
   );
   const view = draw();
   fireEvent.click(await view.findByRole("switch", { name: "Chef d'équipe" }));
   const alert = await view.findByRole("alert");
+  // Escouade (#151) : juste aussi pour un collègue créé dans l'interface, que sa page dit « Intégré ».
   expect(alert.textContent).toBe(
-    "Un collègue IA distant ne peut pas être chef d'équipe : ses consignes et ses outils sont chez lui.",
+    "Ce collègue IA ne peut pas être chef d'équipe : il est relié à une adresse, la sienne ou celle que le déploiement donne aux collègues IA créés dans l'interface. Seul un collègue que le serveur fait tourner lui-même peut l'être.",
   );
+});
+
+/*
+ * Escouade (#151, spec 01, §3) : un chef d'équipe qui a des applications. Un spécialiste consulté
+ * ne fait que lire, mais il a pu lire un contenu piégé que le chef reprend : l'écran de l'équipe le dit.
+ */
+const AVERTISSEMENT =
+  "Ce chef d'équipe a des applications. Un contenu piégé, lu par un collègue IA de son équipe, peut le pousser à écrire avec elles. Ses écritures suivent ses propres règles d'action : gardez-lui des règles qui demandent une validation.";
+
+test("un chef d'équipe qui a des applications : l'écran de l'équipe prévient", async () => {
+  serving(
+    { reachable: ["courrier"], teamLead: { ...NOT_LEAD, on: true } },
+    { tools: ["notion/notion-update-page"] },
+  );
+  const view = draw();
+  await view.findByRole("heading", { name: "Son équipe" });
+  expect(await view.findByText(AVERTISSEMENT)).toBeTruthy();
+});
+
+test("un chef d'équipe sans application n'a pas d'avertissement", async () => {
+  serving({ reachable: ["courrier"], teamLead: { ...NOT_LEAD, on: true } });
+  const view = draw();
+  await view.findByRole("heading", { name: "Son équipe" });
+  await waitFor(() => expect(pluginReads).toBeGreaterThan(0));
+  await settleReactWork();
+  expect(view.queryByText(AVERTISSEMENT)).toBeNull();
+});
+
+test("un collègue qui n'est pas chef d'équipe n'a pas d'avertissement, même avec des applications", async () => {
+  serving(
+    { reachable: ["courrier"] },
+    { tools: ["notion/notion-update-page"] },
+  );
+  const view = draw();
+  await view.findByRole("heading", {
+    name: "Collègues IA qu'il peut solliciter",
+  });
+  await settleReactWork();
+  expect(view.queryByText(AVERTISSEMENT)).toBeNull();
+  // Ses applications ne sont même pas lues : l'avertissement ne regarde que le chef d'équipe.
+  expect(pluginReads).toBe(0);
 });
 
 test("après un refus, la section se relit : un marqueur que le paquet déclare entre-temps perd son interrupteur", async () => {

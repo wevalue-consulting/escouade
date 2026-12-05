@@ -299,6 +299,34 @@ describe("le verdict d'une consultation", () => {
     });
   });
 
+  /*
+   * Escouade (#151) : sur un déploiement à `MANAGED_AGENT_AG_UI_URL`, un collègue créé dans
+   * l'interface est enregistré distant, mais sa page le dit « Intégré ». Il est refusé comme un
+   * distant, avec un texte qui ne dit pas qu'il tourne hors d'Escouade.
+   */
+  test("un collègue créé dans l'interface est refusé, sans être dit hors d'Escouade", () => {
+    const cree = membre({
+      id: "redaction",
+      name: "Rédaction",
+      distant: true,
+      creeDansLInterface: true,
+    });
+    const verdict = verdictDeConsultation(equipe(true, [cree]), "redaction");
+    expect(verdict).toEqual({
+      ok: false,
+      refus: refus.creeDansLInterface("Rédaction"),
+    });
+    expect(refus.creeDansLInterface("Rédaction")).toEqual({
+      modele:
+        "Consultation refusée : Rédaction ne peut pas encore être consulté sur ce déploiement. Réponds sans lui et dis-le.",
+      personne: "Rédaction ne peut pas encore être consulté.",
+    });
+    if (!verdict.ok) {
+      expect(verdict.refus.personne).not.toContain("hors d");
+      expect(verdict.refus.modele).not.toContain("hors d");
+    }
+  });
+
   test("un collègue en pause est refusé", () => {
     expect(verdictDeConsultation(complete, "courrier")).toEqual({
       ok: false,
@@ -599,6 +627,45 @@ describe("l'équipe, relue pour une personne", () => {
     expect(
       (await equipes.equipe("personne", "chef")).membres.map((m) => m.id),
     ).toEqual(["veille"]);
+  });
+
+  test("un collègue à l'adresse que le déploiement donne aux collègues créés dans l'interface est dit tel", async () => {
+    const GEREE = "http://agent-gere:4201/ag-ui";
+    const roster = [
+      profil("chef", "Chef"),
+      profil("distant", "Distant", { endpoint: GEREE }),
+      profil("veille", "Veille", {
+        endpoint: "https://ailleurs.example/ag-ui",
+      }),
+      // Lu sans adresse : deux adresses absentes ne sont pas la même.
+      profil("subventions", "Subventions"),
+    ];
+    const lue = await createEquipes(
+      deps({ adresseDuDeploiement: GEREE, roster: async () => roster }),
+    ).equipe("personne", "chef");
+    const parId = new Map(lue.membres.map((m) => [m.id, m]));
+    expect(parId.get("distant")).toMatchObject({
+      distant: true,
+      creeDansLInterface: true,
+    });
+    // Une autre adresse n'est pas celle du déploiement.
+    expect(parId.has("veille")).toBe(true);
+    expect(parId.get("veille")).not.toHaveProperty("creeDansLInterface");
+    // Sans adresse du déploiement, aucun collègue ne l'est, même relié à une adresse.
+    const sans = await createEquipes(
+      deps({ roster: async () => roster }),
+    ).equipe("personne", "chef");
+    expect(sans.membres.map((m) => m.id)).toContain("subventions");
+    expect(sans.membres.some((m) => m.creeDansLInterface)).toBe(false);
+    // Et le refus qui en découle est le sien.
+    expect(verdictDeConsultation(lue, "distant")).toEqual({
+      ok: false,
+      refus: refus.creeDansLInterface("Distant"),
+    });
+    expect(verdictDeConsultation(sans, "distant")).toEqual({
+      ok: false,
+      refus: refus.distant("Distant"),
+    });
   });
 
   describe("échoue fermé", () => {

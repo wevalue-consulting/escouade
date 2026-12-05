@@ -216,6 +216,43 @@ export function agentQueryOptions(agentId: string) {
   });
 }
 
+/**
+ * Escouade (#127) : ce collègue IA, s'il est accessible à la personne, ou null si le serveur répond
+ * qu'il ne l'est pas (404 : pas partagé avec elle, retiré, ou inconnu).
+ *
+ * À part de {@link agentQueryOptions}, qui lève une erreur pour tout refus : ici, « pas accessible »
+ * est une réponse, celle qui fait dire à la carte d'une consultation de s'adresser à un
+ * administrateur. Toute autre panne reste une erreur, et ne dit rien de l'accès.
+ */
+export function agentReachableQueryOptions(agentId: string) {
+  return queryOptions({
+    queryKey: [...agentKeys.detail(agentId), "accessible"] as const,
+    queryFn: async (): Promise<AgentProfile | null> => {
+      const response = await tryClient(agentApiPath(agentId));
+      if (response.status === 404) return null;
+      if (!response.ok)
+        throw new Error(
+          t(
+            "Ce collègue IA n'a pas pu être chargé.",
+            "Couldn't load this Bot.",
+          ),
+        );
+      const body = (await response.json().catch(() => null)) as {
+        agent?: AgentProfile;
+      } | null;
+      if (!body?.agent)
+        throw new Error(
+          t(
+            "Ce collègue IA n'a pas pu être chargé.",
+            "Couldn't load this Bot.",
+          ),
+        );
+      return body.agent;
+    },
+    retry: false,
+  });
+}
+
 export function agentHandoffQueryOptions(agentId: string) {
   return queryOptions({
     queryKey: agentKeys.handoff(agentId),

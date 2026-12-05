@@ -40,6 +40,12 @@ export type Coequipier = {
   role: string;
   /** Il tourne hors de ce déploiement : il ne peut pas être consulté en v1. */
   distant: boolean;
+  /**
+   * Escouade (#151) : distant par son genre, mais à l'adresse que le déploiement donne aux collègues
+   * créés dans l'interface (`MANAGED_AGENT_AG_UI_URL`). Sa page le dit « Intégré » : son refus ne
+   * peut pas dire qu'il tourne hors d'Escouade.
+   */
+  creeDansLInterface?: boolean;
   /** La personne l'a mis en pause. */
   enPause: boolean;
 };
@@ -61,11 +67,18 @@ export type EquipesDeps = {
   roster: (
     actor: AgentActor,
   ) => Promise<
-    readonly Pick<
+    readonly (Pick<
       AgentProfile,
       "id" | "name" | "title" | "roleDescription" | "hidden" | "deletedAt"
-    >[]
+    > &
+      Partial<Pick<AgentProfile, "endpoint">>)[]
   >;
+  /**
+   * Escouade (#151) : l'adresse que le déploiement donne aux collègues créés dans l'interface
+   * (`MANAGED_AGENT_AG_UI_URL`), comparée comme la page d'un collègue la compare pour le dire
+   * « Intégré » (`builtIn`, `agents/routes.ts`). Absente sur un déploiement qui n'en a pas.
+   */
+  adresseDuDeploiement?: string;
   /** Les droits `bot` du chef (`botsReachableFrom`). */
   atteignables: (chefId: string) => Promise<readonly string[]>;
   /** La pause, par personne (`isBotPaused`, qui échoue fermé). */
@@ -142,6 +155,11 @@ export function createEquipes(deps: EquipesDeps): Equipes {
             role: profile.roleDescription.trim() || profile.title.trim(),
             // Un genre illisible compte comme distant : refusé plutôt que lancé sans liste blanche.
             distant: genres.get(profile.id) !== "built_in",
+            // Dit seulement quand il l'est : la liste lue par les consignes du chef n'en change pas.
+            ...(typeof profile.endpoint === "string" &&
+            profile.endpoint === deps.adresseDuDeploiement
+              ? { creeDansLInterface: true }
+              : {}),
             enPause: await deps.enPause(actorId, profile.id).catch(() => true),
           }),
         ),
@@ -275,6 +293,15 @@ export const refus = {
     modele: `Consultation refusée : ${nom} tourne ${horsDu(productName())} et ne peut pas être consulté. Réponds sans lui et dis-le.`,
     personne: `${nom} tourne ${horsDu(productName())} : il ne peut pas être consulté.`,
   }),
+  /**
+   * Escouade (#151) : un collègue créé dans l'interface d'un déploiement à `MANAGED_AGENT_AG_UI_URL`.
+   * Distant par son genre, mais « Intégré » sur sa page : le texte du collègue distant serait faux.
+   * La spec n'a pas de ligne pour ce cas ; ce texte est proposé pour son tableau (§2).
+   */
+  creeDansLInterface: (nom: string): DeuxTextes => ({
+    modele: `Consultation refusée : ${nom} ne peut pas encore être consulté sur ce déploiement. Réponds sans lui et dis-le.`,
+    personne: `${nom} ne peut pas encore être consulté.`,
+  }),
   /** Commun aux sous-agents et aux consultations. */
   plafond: (max: number): DeuxTextes => ({
     modele: `Aucune consultation lancée : une réponse lance au plus ${max} sous-agents ou consultations, et celle-ci l'a fait. Fais cette partie toi-même.`,
@@ -323,6 +350,13 @@ export const echecs = {
   }),
 };
 
+/** Le refus d'un collègue distant, ou créé dans l'interface d'un déploiement qui l'enregistre distant. */
+function refusDuDistant(membre: Coequipier): DeuxTextes {
+  return membre.creeDansLInterface
+    ? refus.creeDansLInterface(membre.name)
+    : refus.distant(membre.name);
+}
+
 /** Le verdict d'une consultation demandée : le collègue à lancer, ou le refus à rendre. */
 export type Verdict =
   | { ok: true; collegue: Coequipier }
@@ -353,7 +387,7 @@ export function verdictDeConsultation(
         equipe.chef.name,
       ),
     };
-  if (membre.distant) return { ok: false, refus: refus.distant(membre.name) };
+  if (membre.distant) return { ok: false, refus: refusDuDistant(membre) };
   if (membre.enPause) return { ok: false, refus: refus.enPause(membre.name) };
   return { ok: true, collegue: membre };
 }
