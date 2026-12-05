@@ -629,7 +629,8 @@ export async function executerSerie(
     // Le coût compté de la tentative mesurée : le plus haut de ses fils et de la fenêtre, comme au
     // plafond. Les rejeux du pilote sont dans la dépense, ajoutée à part.
     const coutMesure = mesurees.reduce(
-      (n, l) => n + Math.max(l.cout.haut, l.tentatives.at(-1)?.cout_compte ?? 0),
+      (n, l) =>
+        n + Math.max(l.cout.haut, l.tentatives.at(-1)?.cout_compte ?? 0),
       0,
     );
     const extrapolation = coutMesure * (FACTEUR_EXTRAPOLATION - 1) + depense;

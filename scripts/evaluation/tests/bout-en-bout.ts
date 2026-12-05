@@ -154,7 +154,10 @@ try {
     : [];
   verifier(lignes.length === 2, `deux passages écrits (${lignes.length})`);
   for (const ligne of lignes) {
-    verifier(ligne.mesure === "mesure", `${ligne.cas} : mesuré (${ligne.mesure})`);
+    verifier(
+      ligne.mesure === "mesure",
+      `${ligne.cas} : mesuré (${ligne.mesure})`,
+    );
     verifier(
       ligne.reussi === true,
       `${ligne.cas} : réussi (${
