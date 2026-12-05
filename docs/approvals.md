@@ -52,7 +52,9 @@ seule. Aucune règle personnelle n'est lue quand l'administrateur les a désacti
 que ce qu'on lui soumet : une conversation de groupe, un passage de relais, un envoi par application
 que la politique ne reconnaît pas comme un envoi. Un envoi reconnu (envoyer, partager, publier) passe
 par la porte des validations et sa carte d'envoi ordinaire (« ONE ASK FOR ONE SEND »,
-`plugins/plugin-store/calls.ts`), où « Toujours ici » reste offert sauf catégorie fermée.
+`plugins/plugin-store/calls.ts`), où « Toujours ici » reste offert, sauf carte fermée (catégorie
+fermée, règle plus stricte ou règles personnelles désactivées, voir
+[Répondre à une carte](#répondre-à-une-carte)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/validation-sombre.svg">
@@ -80,17 +82,18 @@ uniquement, et le serveur refuse les deux autres réponses. Cas d'une carte ferm
   demandé l'action. Elle n'atteint ni la carte d'une catégorie, ni, pour une règle de l'agent sans
   compte, l'action d'un compte nommé : ces cartes restent ordinaires ;
 - **Permettre aux membres de définir des règles personnelles** désactivé : les autorisations de
-  l'agent ne comptent plus, et toute carte que `decideAction` fait demander est fermée. La carte d'un partage d'information privée (`private-share.ts`), ouverte sans
-  `decideAction`, est fermée de toute façon (#174), réglage ou non. Celle d'une tâche, quand
-  `decideAction` aurait autorisé l'action, n'offre déjà que deux choix, sans être fermée.
+  l'agent ne comptent plus, et toute carte que `decideAction` fait demander est fermée. La carte
+  d'un partage d'information privée (`private-share.ts`), ouverte sans `decideAction`, est fermée de
+  toute façon (#174), réglage ou non. Celle d'une tâche, quand `decideAction` aurait autorisé
+  l'action, n'offre déjà que deux choix, sans être fermée.
 
 Pour retrouver ces choix, l'agent change ou retire sa propre règle. Une règle qui vise tous ses
 collègues IA est dans **Paramètres → Validations**. Une règle qui ne vise qu'un collègue IA, comme
 celle qu'enregistre « Toujours ici », est sur la page de ce collègue IA, dans **Règles de
-validation**. La carte suivante redevient ordinaire, une carte déjà ouverte garde ses deux choix. À l'inverse, une
-carte ouverte avant la règle ou le réglage garde ses quatre choix. Depuis Slack ou Teams, une carte
-fermée ne s'autorise que si elle montre toute l'action : une action plus longue que la carte (un long
-courriel, par exemple) se décide alors dans Escouade.
+validation**. La carte suivante redevient ordinaire, une carte déjà ouverte garde ses deux choix. À
+l'inverse, une carte ouverte avant la règle ou le réglage garde ses quatre choix. Depuis Slack ou
+Teams, une carte fermée ne s'autorise que si elle montre toute l'action : une action plus longue que
+la carte (un long courriel, par exemple) se décide alors dans Escouade.
 
 Une autorisation n'ouvre une catégorie que si elle a été donnée sur la carte de cette catégorie.
 « Toujours ici » sur un clic ordinaire ne permet pas d'appuyer sur le bouton Envoyer ou Commander de

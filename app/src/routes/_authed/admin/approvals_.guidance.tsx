@@ -98,7 +98,7 @@ function ReviewerGuidancePage() {
     <PageShell
       backButton={BACK}
       description={t(
-        "Dites au relecteur ce pour quoi votre organisation a besoin d’un agent, ou ce qui relève de la routine. Il lit vos consignes à chaque action qu’il vérifie. Rien ne change tant que vous n’enregistrez pas.",
+        "Dites au relecteur ce pour quoi votre organisation a besoin d'un agent, ou ce qui relève de la routine. Il lit vos consignes à chaque action qu'il vérifie. Rien ne change tant que vous n'enregistrez pas.",
         "Tell the reviewer what your organization needs a person for, or what is routine. It reads your guidance with every action it checks. Nothing changes until you save.",
       )}
       title={t(
@@ -142,7 +142,7 @@ function ReviewerGuidancePage() {
                 </FieldLabel>
                 <FieldDescription>
                   {t(
-                    "Écrivez-les comme vous les expliqueriez à un collègue. Une seconde lecture, qui ne voit que vos mots, dit ce qu’elles changent.",
+                    "Écrivez-les comme vous les expliqueriez à un collègue. Une seconde lecture, qui ne voit que vos mots, dit ce qu'elles changent.",
                     "Write it the way you'd brief a colleague. A second reading that sees only your words says what they change.",
                   )}
                 </FieldDescription>
@@ -151,7 +151,7 @@ function ReviewerGuidancePage() {
                   maxLength={GUIDANCE_LIMIT}
                   onChange={(event) => setDraft(event.target.value)}
                   placeholder={t(
-                    "Tout courriel envoyé à l’extérieur de l’organisation demande un agent",
+                    "Tout courriel envoyé à l'extérieur de l'organisation demande un agent",
                     "Anything that emails someone outside the company needs a person",
                   )}
                   rows={4}
@@ -161,8 +161,8 @@ function ReviewerGuidancePage() {
                   <IconShieldLock className="mt-0.5 size-4 shrink-0" />
                   <span>
                     {t(
-                      "La sécurité intégrée passe toujours en premier. Supprimer, envoyer, partager, publier, payer et modifier les paramètres d’un compte demandent d’abord une validation. Les membres peuvent autoriser chaque action une fois, pour une conversation ou toujours, sauf si vous imposez de demander à chaque fois. Changer un mot de passe sur un site est toujours laissé à l’agent. Les consignes n’y changent rien.",
-                      "Built-in safety always comes first. Deleting, sending, sharing, posting, paying and changing account settings ask first. Members can allow each once, for a conversation, or always, unless you set it to ask every time. Changing a password on a website is always left to the person. Guidance can't change that.",
+                      "La sécurité intégrée passe toujours en premier. Supprimer, envoyer, partager, publier, payer et modifier les paramètres d'un compte demandent d'abord une validation. Les membres peuvent autoriser chaque action une fois, pour une conversation ou toujours, sauf si vous imposez de demander à chaque fois ou désactivez les règles personnelles. Changer un mot de passe sur un site est toujours laissé à l'agent. Les consignes n'y changent rien.",
+                      "Built-in safety always comes first. Deleting, sending, sharing, posting, paying and changing account settings ask first. Members can allow each once, for a conversation, or always, unless you set it to ask every time or turn off personal rules. Changing a password on a website is always left to the person. Guidance can't change that.",
                     )}
                   </span>
                 </p>
@@ -191,14 +191,14 @@ function ReviewerGuidancePage() {
                   edited={
                     checked.text !== text
                       ? t(
-                          "Vous avez modifié les consignes depuis leur vérification. Vérifiez-les de nouveau avant d’enregistrer.",
+                          "Vous avez modifié les consignes depuis leur vérification. Vérifiez-les de nouveau avant d'enregistrer.",
                           "You've changed the guidance since it was checked. Check it again before you save.",
                         )
                       : null
                   }
                   explanation={checked.reading.explanation}
                   failed={t(
-                    `${PRODUCT} ne l’enregistrera pas.`,
+                    `${PRODUCT} ne l'enregistrera pas.`,
                     `${PRODUCT} won't save this.`,
                   )}
                   heading={t("Ce que cela change", "What this changes")}
@@ -228,7 +228,7 @@ function ReviewerGuidancePage() {
       {saved.data ? (
         <PageSection
           description={t(
-            "Le relecteur revient à ses propres consignes dès la prochaine action qu’il vérifie.",
+            "Le relecteur revient à ses propres consignes dès la prochaine action qu'il vérifie.",
             "The reviewer goes back to its own instructions from the next action it checks.",
           )}
           title={t("Retirer", "Remove")}
@@ -253,7 +253,7 @@ function ReviewerGuidancePage() {
             </DialogTitle>
             <DialogDescription>
               {t(
-                "Le relecteur revient à ses propres consignes dès la prochaine action qu’il vérifie.",
+                "Le relecteur revient à ses propres consignes dès la prochaine action qu'il vérifie.",
                 "The reviewer goes back to its own instructions from the next action it checks.",
               )}
             </DialogDescription>

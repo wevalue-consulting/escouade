@@ -206,7 +206,7 @@ test("with personal rules off, Members choose is said to leave only Allow once a
   const view = draw();
   expect(
     await view.findByText(
-      /Personal rules are turned off, so Members choose leaves only Allow once and Deny, like Ask every time\./,
+      /Personal rules are turned off: with Members choose, as with Ask every time, a member can only allow once or deny\./,
     ),
   ).toBeTruthy();
   expect(view.queryByText(/for a conversation, or always/)).toBeNull();

@@ -258,7 +258,7 @@ avez désactivé les validations. La carte montre ce qui serait partagé, à qui
 Un envoi par une application connectée qu'Escouade reconnaît comme un envoi (un message posté par
 l'application Slack, un courriel) ne passe pas par cette carte : il suit la carte **Envoyer à
 d'autres personnes**, qui offre ses quatre choix, sauf si votre administrateur l'a réglée sur
-**Demander à chaque fois**. Un **Toujours ici** sur cette carte vaut pour tous les envois de cet
+**Demander à chaque fois** ou a désactivé les règles personnelles. Un **Toujours ici** sur cette carte vaut pour tous les envois de cet
 outil, extraits de mémoire compris.
 
 Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour

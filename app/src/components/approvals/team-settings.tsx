@@ -258,8 +258,8 @@ export function TeamApprovalSettings() {
                   "Bots ask before these. With Members choose, a member can allow one once, for a conversation, or always. Ask every time leaves only Allow once and Deny.",
                 )
               : t(
-                  "Les collègues IA demandent avant ces actions. Les règles personnelles sont désactivées : « Les membres choisissent » ne laisse donc, comme « Demander à chaque fois », que « Autoriser une fois » et « Refuser ».",
-                  "Bots ask before these. Personal rules are turned off, so Members choose leaves only Allow once and Deny, like Ask every time.",
+                  "Les collègues IA demandent avant ces actions. Les règles personnelles sont désactivées : avec « Les membres choisissent », comme avec « Demander à chaque fois », un membre ne peut qu'autoriser une fois ou refuser.",
+                  "Bots ask before these. Personal rules are turned off: with Members choose, as with Ask every time, a member can only allow once or deny.",
                 )
           }
           title={t("Actions soumises à validation", "Actions that ask first")}
