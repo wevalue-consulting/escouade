@@ -29,9 +29,25 @@ const server = new URL(testDatabaseUrl());
 const administrative = new URL(server.href);
 administrative.pathname = "/postgres";
 
-const created: string[] = [];
+/** Les bases jetables pas encore supprimées. Chaque cas supprime la sienne en sortant. */
+const created = new Set<string>();
 
-async function throwawayDatabase(): Promise<string> {
+/**
+ * Une base à soi pour un cas, supprimée dès que le bloc qui la tient se termine, après les clients
+ * que le cas ferme lui-même : `await using database = await throwawayDatabase()`.
+ *
+ * Supprimée là, et non avec toutes les autres à la fin du fichier, à cause de ce que coûte
+ * `DROP DATABASE` (#243). Depuis Postgres 15, `CREATE DATABASE` copie son modèle à travers les
+ * tampons partagés (`STRATEGY = WAL_LOG`) : chaque base créée y laisse environ 950 pages sales, 7 à
+ * 8 Mo. Et chaque `DROP DATABASE` force un checkpoint immédiat, qu'il attend. La base supprimée perd
+ * ses pages sans qu'elles soient écrites, mais ce checkpoint écrit et synchronise sur disque les pages
+ * sales de toutes les autres. Les douze bases de ce fichier, supprimées ensemble dans l'`afterAll`,
+ * faisaient écrire au premier `DROP` les pages des onze autres, pour des bases supprimées dans la
+ * foulée : 10 847 pages (85 Mo) et 1,3 s en CI sur un passage vert, plus que les 5 s du hook sur un
+ * runner plus lent. Supprimée en fin de cas, aucune autre base jetable n'est en vie : le checkpoint
+ * n'écrit plus que ce que le reste de la suite a laissé sale.
+ */
+async function throwawayDatabase() {
   const name = `openbot_reach_${Math.random().toString(36).slice(2, 10)}`;
   const admin = postgres(administrative.href, { max: 1, onnotice: () => {} });
   try {
@@ -39,21 +55,32 @@ async function throwawayDatabase(): Promise<string> {
   } finally {
     await admin.end({ timeout: 5 });
   }
-  created.push(name);
+  created.add(name);
   const url = new URL(server.href);
   url.pathname = `/${name}`;
-  return url.href;
+  return {
+    url: url.href,
+    async [Symbol.asyncDispose]() {
+      await dropDatabases([name]);
+    },
+  };
 }
 
-afterAll(async () => {
+async function dropDatabases(names: string[]) {
   const admin = postgres(administrative.href, { max: 1, onnotice: () => {} });
   try {
-    for (const name of created) {
+    for (const name of names) {
       await admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+      created.delete(name);
     }
   } finally {
     await admin.end({ timeout: 5 });
   }
+}
+
+// Le filet : n'arrive ici qu'une base dont la suppression en fin de cas a échoué.
+afterAll(async () => {
+  if (created.size > 0) await dropDatabases([...created]);
 });
 
 type Entry = { tag: string; when: number; sql: string };
@@ -104,8 +131,8 @@ const exists = async (client: postgres.Sql, table: string) => {
 
 describe("a database that ran a branch before the branch was merged", () => {
   test("is refused, rather than migrated past the work it cannot reach", async () => {
-    const url = await throwawayDatabase();
-    const client = postgres(url, { max: 1, onnotice: () => {} });
+    await using database = await throwawayDatabase();
+    const client = postgres(database.url, { max: 1, onnotice: () => {} });
     try {
       await applyMigrations(client, await folderOf([first, asShipped]));
       expect(await exists(client, "branch")).toBe(true);
@@ -159,8 +186,8 @@ describe("a database that ran a branch before the branch was merged", () => {
      * with a duplicate — after having skipped the migration below the mark, so that the obvious
      * hand repair (drop the table, run again) is what turns a loud failure into a silent one.
      */
-    const url = await throwawayDatabase();
-    const client = postgres(url, { max: 1, onnotice: () => {} });
+    await using database = await throwawayDatabase();
+    const client = postgres(database.url, { max: 1, onnotice: () => {} });
     try {
       await applyMigrations(client, await folderOf([first, asShipped]));
 
@@ -196,8 +223,8 @@ describe("a journal kept somewhere other than the default", () => {
   };
 
   test("is the table the check reads, so a renumber is still refused", async () => {
-    const url = await throwawayDatabase();
-    const client = postgres(url, { max: 1, onnotice: () => {} });
+    await using database = await throwawayDatabase();
+    const client = postgres(database.url, { max: 1, onnotice: () => {} });
     try {
       await applyMigrations(
         client,
@@ -252,8 +279,8 @@ describe("a journal kept somewhere other than the default", () => {
 
 describe("an ordinary database", () => {
   test("migrates from empty and then forward, without being refused", async () => {
-    const url = await throwawayDatabase();
-    const client = postgres(url, { max: 1, onnotice: () => {} });
+    await using database = await throwawayDatabase();
+    const client = postgres(database.url, { max: 1, onnotice: () => {} });
     try {
       await applyMigrations(client, await folderOf([first]));
       await applyMigrations(
@@ -379,10 +406,10 @@ describe("a migrator racing another migrator with a different journal", () => {
   test("never reports success over a migration a rival's stamp put out of its reach", async () => {
     let pausesExercised = 0;
     for (let at = 1; ; at += 1) {
-      const url = await throwawayDatabase();
-      const setup = postgres(url, { max: 1, onnotice: () => {} });
-      const ours = postgres(url, { max: 1, onnotice: () => {} });
-      const rival = postgres(url, {
+      await using database = await throwawayDatabase();
+      const setup = postgres(database.url, { max: 1, onnotice: () => {} });
+      const ours = postgres(database.url, { max: 1, onnotice: () => {} });
+      const rival = postgres(database.url, {
         max: 1,
         onnotice: () => {},
         connection: { application_name: "migration-rival" },
@@ -472,8 +499,8 @@ describe("a database whose migrations table holds a NULL created_at", () => {
      * row is the mark, `Number(null)` is 0, and the unguarded migrator re-runs `0000_first` and dies
      * on `relation "first" already exists`. The guard must pick the same row and refuse first.
      */
-    const url = await throwawayDatabase();
-    const client = postgres(url, { max: 1, onnotice: () => {} });
+    await using database = await throwawayDatabase();
+    const client = postgres(database.url, { max: 1, onnotice: () => {} });
     try {
       const folder = await folderOf([first, asShipped]);
       await applyMigrations(client, folder);
