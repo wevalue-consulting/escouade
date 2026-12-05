@@ -467,8 +467,8 @@ Issue 1, fermer côté serveur (v1, trois points, question 5) :
 - `.env.example` ne propose plus les deux abonnements, et range Twilio, Expo et SES sous « Non
   retenu par Escouade ».
 
-La porte, au pilote, si elle ne disparaît pas avec l'issue 5. Ces critères quittent #181 ; si la
-porte reste, elle aura sa propre issue :
+La porte, au pilote, si elle ne disparaît pas avec l'issue 5. Ces critères quittent #181 pour
+[#206](https://github.com/wevalue-consulting/escouade/issues/206) :
 
 - Un test démarre le serveur complet, sans `OPENBOT_UPSTREAM_FEATURES`, avec les variables de chaque
   fonction de la table, du bureau et du mobile posées. Le serveur démarre et nomme chaque variable
@@ -516,7 +516,7 @@ harnais du formulaire, mais leur code reste, et `shared/harnesses.json` aussi
    outils `host_*` quittent la liste, `planModelForEnvironment` ne fait plus tomber le serveur,
    `.env.example` est nettoyé (§1) (v1, avant l'homologation ; question 5 tranchée). La porte
    `OPENBOT_UPSTREAM_FEATURES`, le bureau et le mobile sans porte, `configuration.md` et le guide du
-   RSSI passent au pilote, ou disparaissent avec l'issue 5. Zone sensible : oui, sortie réseau ;
+   RSSI passent au pilote ([#206](https://github.com/wevalue-consulting/escouade/issues/206)), ou disparaissent avec l'issue 5. Zone sensible : oui, sortie réseau ;
    `server/src/sovereign-defaults.ts` au pilote, avec la porte. Prérequis : aucun. Vient après #179 (spec 08, issue 5), avec qui elle partage les lignes Composio de `.env.example`. La
    porte, si elle reste au pilote, rend sans objet le point 1 de #5 (SES, déjà fermé par défaut) et les points
    Slack de #104. [#181](https://github.com/wevalue-consulting/escouade/issues/181).

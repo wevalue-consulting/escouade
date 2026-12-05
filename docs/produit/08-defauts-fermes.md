@@ -667,7 +667,7 @@ Issue 4, la mémoire (v1) :
   `server/tests/config.test.ts`.
 - Le guide du RSSI a la ligne des sources de mémoire.
 
-Part de l'issue 4 qui passe au pilote, les applications (sa propre issue) :
+Part de l'issue 4 qui passe au pilote, les applications ([#205](https://github.com/wevalue-consulting/escouade/issues/205)) :
 
 - Sans `OPENBOT_CATALOGUE_APPS`, Google Drive et Notion ne sont ni offerts ni ajoutables ; une ligne
   déjà en base ne fait partir aucun appel ; avec la variable, ils le sont, test à l'appui sur le
@@ -739,8 +739,8 @@ pilote.
    part de #12, et le critère de #18 sur l'autorisation du déploiement.
    **Tranché le 5 décembre 2026 par Félix et Yacine** : l'issue est coupée en deux. La mémoire (§5)
    reste dans #178, en v1, avant l'homologation. La variable du catalogue et le paquet par défaut
-   (§4) passent au pilote administration, puisque la question 3 les met hors v1 : cette part aura sa
-   propre issue, que crée la session de pilotage ou celle de Yacine. L'instance WeValue se sert de
+   (§4) passent au pilote administration, puisque la question 3 les met hors v1 :
+   [#205](https://github.com/wevalue-consulting/escouade/issues/205). L'instance WeValue se sert de
    Notion : elle pose `OPENBOT_CATALOGUE_APPS=notion` avant la version qui ferme Notion.
    Écartée : une seule issue, toute en v1. [#178](https://github.com/wevalue-consulting/escouade/issues/178).
 5. Installation : clé du coffre vérifiée, `start.sh` sans ligne de commande de CopilotKit,
