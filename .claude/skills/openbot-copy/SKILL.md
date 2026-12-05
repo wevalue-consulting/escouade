@@ -103,8 +103,8 @@ Avec `t()` :
   `title`, `placeholder`, `alt`) et le `fallback` d'un appel à `client` ;
 - un texte réservé à l'anglais, dans la branche `locale() === "en"`, n'a pas besoin de `t()` ;
 - l'application lit les tables de mots de `shared/` par `app/src/lib/i18n/`, jamais directement ;
-  `app/tests/interface-en-francais-imports.test.ts` le vérifie pour `approval-outcomes` et
-  `tool-name`.
+  `app/tests/interface-en-francais-imports.test.ts` le vérifie pour `outcomeForPerson` et quatre
+  fonctions de `tool-name` (`readToolName`, `ownToolLabel`, `ownToolAttempt`, `appToolName`).
 
 On n'ajoute ni champ doublé par le serveur (comme `detailFr` ou `scheduleFr`), ni phrase de réponse de
 route à `SERVER_WORDS_FR` : la spec 11 le réserve aux résultats d'outils, et les réponses des routes

@@ -222,7 +222,10 @@ before writing a new one.
    data they are waiting on. Derive it from the mutation, not from `useState`:
    `disabled={... || createCredential.isPending}`.
 8. Read `app/src/components/manage/credentials-page.tsx`, which `routes/_authed/admin/credentials.tsx`
-   renders, for the whole pattern end to end; the example above is a shortened version of it.
+   renders, for the whole pattern end to end. The example above is shortened and adapted: the
+   `PageEmpty` body is rewritten to follow `openbot-copy` (an empty state says what will appear and
+   how), whereas the file's body says what is kept there, with an **Ajouter un identifiant** button
+   beside it.
 
 ### Procedure 4: Preload in a route
 
