@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { appConfig } from "@/lib/generated/application-config";
+import { guideSentence } from "@/lib/guide";
 import { t } from "@/lib/i18n";
 import { recheckSetupMutationOptions } from "@/lib/setup/mutations";
 import {
@@ -279,7 +280,10 @@ function SetupItem({
 const LINK =
   "rounded-sm font-medium text-link underline underline-offset-2 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring";
 
-/** How to close one gap: a page to open, or the variables to set and a guide. */
+/**
+ * How to close one gap: a page to open, or the variables to set, and the section of the guide that
+ * says how. The guide is named, not linked (#185, spec 10 §4): the deployment does not serve it yet.
+ */
 function Fix({
   fix,
   openPage,
@@ -299,17 +303,11 @@ function Fix({
       {target.label}
     </a>
   );
-  const guide = (url: string) => (
-    <a className={LINK} href={url} rel="noopener noreferrer" target="_blank">
-      {t("Guide de configuration", "Setup guide")}
-    </a>
-  );
-
   if (fix.kind === "page") {
     return (
       <p className="text-sm text-muted-foreground">
-        {t("Ouvrez", "Open")} {page(fix)}.{" "}
-        {fix.docsUrl ? guide(fix.docsUrl) : null}
+        {t("Ouvrez", "Open")} {page(fix)}.
+        {fix.guide ? ` ${guideSentence(fix.guide)}` : null}
       </p>
     );
   }
@@ -335,8 +333,8 @@ function Fix({
           {t(" Ou ajoutez la clé dans ", " Or add the key in ")}
           {page(fix.page)}.
         </>
-      ) : null}{" "}
-      {guide(fix.docsUrl)}
+      ) : null}
+      {fix.guide ? ` ${guideSentence(fix.guide)}` : null}
     </p>
   );
 }

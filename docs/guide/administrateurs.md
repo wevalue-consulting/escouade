@@ -55,6 +55,39 @@ première version de Chrome qui reconnaît la parole sur l'appareil, pour la dic
 plancher, même s'il n'affiche pas encore de micro. Firefox reconnaît la parole sur l'appareil depuis
 sa version 160 : de la 121 à la 159, l'interface marche, sans dictée du navigateur.
 
+## Où trouver l'aide
+
+**Disponible** ([#185](https://github.com/wevalue-consulting/escouade/issues/185)). Quand
+l'interface renvoie à la documentation, elle nomme une page et une section, sans lien. Sur la ligne
+du modèle de **Paramètres > Configuration**, par exemple : « Voir le guide de l'administrateur,
+section « Brancher Albert ». » La documentation est livrée avec chaque version, dans le dossier
+`docs/` de ses sources, et décrit cette version-là.
+
+| L'interface dit | Fichier |
+|---|---|
+| le guide de l'administrateur | `docs/guide/administrateurs.md`, cette page |
+| la page Configuration de la documentation | `docs/configuration.md` |
+| la page Routines de la documentation | `docs/routines.md` |
+
+Les renvois de l'interface :
+
+- **Paramètres > Configuration**, ligne du modèle : [Brancher Albert](#brancher-albert), dans cette
+  page ;
+- **Paramètres > Configuration**, ligne de l'ordinateur des collègues IA :
+  [Postes et superviseur](../configuration.md#postes-et-superviseur), dans la page Configuration ;
+- application **Routines**, ligne **Documentation** : la page [Routines](../routines.md). C'est le
+  seul renvoi qu'une personne sans rôle d'administrateur voit.
+
+Aucun lien de l'interface ne mène plus à la documentation d'OpenBot, le projet d'origine : elle est
+en anglais, décrit un produit configuré autrement, et ses ancres n'existent pas ici. Les liens des
+écrans masqués (applications d'un courtier, Slack et Teams, données d'utilisation de l'application
+de bureau) sont partis sans texte. Un test refuse tout lien vers `github.com/CopilotKit` dans le
+code de l'interface, du serveur et des ordinateurs.
+
+**À venir** (pilote administration). Le déploiement servira lui-même ces pages, en lecture seule et
+aux personnes connectées, à l'adresse `/aide/<page>`, et chaque renvoi deviendra un lien vers sa
+section.
+
 ## Installer pour un essai
 
 ```bash

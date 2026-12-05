@@ -1,3 +1,4 @@
+import type { GuideRef } from "@openbot/shared/guide";
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
@@ -171,6 +172,11 @@ export type CatalogueItem = {
   vendor: string;
   summary: string;
   docsUrl: string;
+  /**
+   * Escouade (#185) : la page de la documentation d'une application intégrée (Routines), nommée sans
+   * lien. Absente pour une application d'un éditeur, qui a son `docsUrl`.
+   */
+  guide?: GuideRef;
   /**
    * Whose credential reaches this server.
    *

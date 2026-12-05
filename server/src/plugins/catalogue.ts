@@ -18,6 +18,7 @@
  * forgery primitive pointed at the deployment's own network.
  */
 
+import type { GuideRef } from "@openbot/shared/guide";
 import { productName } from "@openbot/shared/product-name";
 import {
   type ResearchRole,
@@ -250,7 +251,14 @@ export type CatalogueEntry = {
    * demande, avec son accord, et `callTool` refuse tout appel qui nommerait le compte d'un autre.
    */
   askerAccountOnly?: true;
+  /** La documentation de l'éditeur, ou "" quand il n'y en a pas. */
   docsUrl: string;
+  /**
+   * Escouade (#185, spec 10 §4) : la page du guide d'Escouade qui décrit une application intégrée,
+   * nommée sans lien. Une application intégrée n'a pas d'éditeur : sa documentation est celle du
+   * fork, que le déploiement ne sert pas encore.
+   */
+  guide?: GuideRef;
 };
 
 /** Le segment des adresses OAuth qu'un fournisseur par annuaire remplace par l'annuaire nommé. */
@@ -947,7 +955,8 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
       "resume_goal",
       "complete_goal",
     ]),
-    docsUrl: "https://github.com/CopilotKit/OpenBot/blob/main/docs/routines.md",
+    docsUrl: "",
+    guide: Object.freeze({ page: "routines" as const }),
   },
 ]);
 

@@ -50,7 +50,7 @@ const CHECKLIST = {
       fix: {
         kind: "env",
         names: ["OPENAI_API_KEY"],
-        docsUrl: "https://github.com/CopilotKit/openbot#quick-start",
+        guide: { page: "administrateurs", section: "Brancher Albert" },
         page: { label: "Credentials", path: "/admin/credentials" },
       },
     },
@@ -229,7 +229,11 @@ const row = (id: string, over: Record<string, unknown> = {}) => ({
   status: "needs_setup",
   ready: false,
   detail: "",
-  fix: { kind: "env", names: ["SOME_KEY"], docsUrl: "https://example.test" },
+  fix: {
+    kind: "env",
+    names: ["SOME_KEY"],
+    guide: { page: "configuration", section: "Postes et superviseur" },
+  },
   ...over,
 });
 

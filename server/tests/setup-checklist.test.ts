@@ -12,6 +12,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sectionOf } from "../../tests/support/guide-section";
 import { reservePort } from "../../tests/support/reserved-port";
 import { createApp } from "../src/app";
 import { withPersonBrowsers } from "../src/browser/host";
@@ -124,13 +125,39 @@ describe("setup rows", () => {
     expect(model.fix).toEqual({
       kind: "env",
       names: ["OPENAI_API_KEY"],
-      docsUrl: "https://github.com/CopilotKit/openbot#quick-start",
+      guide: { page: "administrateurs", section: "Brancher Albert" },
       page: { label: "Credentials", path: "/admin/credentials" },
     });
 
     expect(row(rows, "computer").fix).toMatchObject({
       kind: "env",
       names: ["AGENT_COMPUTER_URL", "COMPUTER_TOKEN"],
+      guide: { page: "configuration", section: "Postes et superviseur" },
+    });
+  });
+
+  // Escouade (#185, spec 10 §4) : une aide nomme une section du guide, sans lien. Renommer la section
+  // sans changer l'aide fait échouer ce test.
+  test("each guide a fix names is a page of the documentation, with that section in it", () => {
+    const guides = setupRows(UNSET, { productName: PRODUCT, audience: "admin" })
+      .map((candidate) => candidate.fix)
+      .flatMap((fix) =>
+        fix && "guide" in fix && fix.guide ? [fix.guide] : [],
+      );
+    expect(guides.length).toBeGreaterThan(1);
+    for (const guide of guides) expect(sectionOf(guide)).toBe(guide.section);
+  });
+
+  test("the personal edition is sent no guide: it has no admin, and the guide does not cover it", () => {
+    const rows = setupRows(UNSET, {
+      productName: PRODUCT,
+      audience: "admin",
+      edition: "personal",
+    });
+    expect(row(rows, "model").fix).toEqual({
+      kind: "env",
+      names: ["OPENAI_API_KEY"],
+      page: { label: "Keys", path: "/settings/credentials" },
     });
   });
 

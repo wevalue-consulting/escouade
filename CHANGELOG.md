@@ -404,6 +404,17 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   La fin de création d'un collègue IA montre la tête choisie, « a fini », qui glisse depuis la
   fiche ; la coche ajoutée à l'orbe part. `demo-orb.tsx` et la palette des orbes (`orb-palette.ts`)
   sont retirés ; l'orbe ne reste que dans les habillages de l'amont, dont le code part avec #200.
+- **Une seule marque : plus aucun lien vers `github.com/CopilotKit`** (#185, spec 10 §4 et §5,
+  question 2). Une aide nomme désormais une page et une section de la documentation d'Escouade, sans
+  lien : la ligne du modèle de Paramètres → Configuration dit « Voir le guide de l'administrateur,
+  section « Brancher Albert ». », la ligne de l'ordinateur renvoie à la section « Postes et
+  superviseur » de la page Configuration, et la ligne « Documentation » de l'application Routines à
+  la page Routines. Le lien « Ce qu'envoie Escouade » des données d'utilisation (écran masqué) part
+  sans texte. Les pages que l'interface peut nommer sont listées dans `shared/guide.ts` ; les tests
+  vérifient que chaque section nommée existe. Garde-fou `tests/no-openbot-in-user-copy.test.ts` :
+  il lit les textes du code de l'app, du serveur, de `shared`, du worker, des ordinateurs, du
+  collègue IA, du superviseur et de l'extension, journaux compris, et refuse `github.com/CopilotKit`,
+  sans distinction de casse et sans exception. Le guide de l'administrateur dit où trouver l'aide.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
