@@ -372,6 +372,15 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   éviction. Un run parti d'une mémoire vide ne raccourcit plus l'historique en base. Le démarrage ne
   relit plus toute la base : seulement les 1 000 conversations les plus récentes, chacune avec ses
   100 derniers runs. Chaque éviction laisse une ligne en français dans le journal.
+- **Authentification : le bureau et le mobile ne se connectent plus** (#183, spec 09 §3) : le
+  plugin Better Auth `electron` (client `openbot-desktop`, `/api/auth/electron/*`) et la page
+  anglaise « Sign in to OpenBot » de `/api/auth/desktop`, qui renvoyait un code de session vers
+  `127.0.0.1`, sont retirés : ces routes répondent 404. Le plugin `expo` et l'origine
+  `openbotmobile://` ne sont plus enregistrés, même avec `EXPO_PROJECT_ID`. La page `/desktop-return`
+  de l'app est retirée : une connexion d'application revient toujours sur la page du compte, et
+  `?from=desktop` est ignoré. Les paquets `@better-auth/electron` et `@better-auth/expo` quittent le
+  serveur. La connexion depuis le navigateur (ProConnect, Entra, Google, Okta, SSO enregistré) ne
+  change pas ; les notifications mobiles (`OPENBOT_EXPO_PUSH`) non plus.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

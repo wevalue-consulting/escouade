@@ -1,6 +1,5 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client } from "@/lib/client";
-import { desktopConsentQuery } from "@/lib/desktop/shell";
 import { t } from "@/lib/i18n";
 import { pluginKeys } from "./queries";
 import type { SharedUseApproval } from "./shared-use";
@@ -501,7 +500,7 @@ async function startConnect(
     "Couldn't connect that account.",
   );
   const response = await client(
-    `/api/plugins/servers/${encodeURIComponent(serverId)}/connect?returnTo=${returnTo}${another ? "&another=1" : ""}${desktopConsentQuery()}`,
+    `/api/plugins/servers/${encodeURIComponent(serverId)}/connect?returnTo=${returnTo}${another ? "&another=1" : ""}`,
     { method: "POST", fallback },
   );
   // Read as `client` reads an envelope: a body that is not an object is a failed request.

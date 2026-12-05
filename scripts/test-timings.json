@@ -689,7 +689,7 @@
     "server/tests/audit-retention.integration.test.ts": 160,
     "server/tests/audit-words.test.ts": 2,
     "server/tests/audit.test.ts": 3,
-    "server/tests/auth-mobile-scheme.integration.test.ts": 180,
+    "server/tests/auth-navigateur-seul.integration.test.ts": 850,
     "server/tests/bot-access.test.ts": 28,
     "server/tests/bot-answer-attribution.test.ts": 109,
     "server/tests/bot-browser-routes.integration.test.ts": 25373,
