@@ -2,11 +2,12 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { HandoffPanel } from "@/components/agents/handoff-panel";
 import type { HandoffGrants, TeamLead } from "@/lib/agents/queries";
 import { setLocale } from "@/lib/i18n";
+import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -31,6 +32,7 @@ afterAll(async () => {
 const originalFetch = global.fetch;
 afterEach(() => {
   global.fetch = originalFetch;
+  queryClient.clear();
 });
 
 const roster = [
@@ -96,12 +98,13 @@ function serving(
   return sent;
 }
 
+/*
+ * Le client de l'application, pas un client propre au test : les mutations de la page invalident
+ * celui-là (`@/query-client`), et c'est cette invalidation qui fait relire la section après un geste.
+ */
 function draw() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   return render(
-    <QueryClientProvider client={client}>
+    <QueryClientProvider client={queryClient}>
       <HandoffPanel agentId="chef" />
     </QueryClientProvider>,
   );
