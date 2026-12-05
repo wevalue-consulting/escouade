@@ -72,7 +72,10 @@ export function useColleaguesStep({
   };
 }
 
-/** Les collègues, un par ligne : l'avatar, le nom, « Chef d'équipe » s'il l'est, et son rôle. */
+/**
+ * Les collègues, un par ligne : l'avatar, le nom, « Chef d'équipe » s'il l'est, et son rôle. Le chef
+ * d'équipe porte aussi la pastille du béret sur sa tête (#86, spec 07), comme dans l'application.
+ */
 function ColleagueList({
   collegues,
   loading,
@@ -115,6 +118,7 @@ function ColleagueList({
               name={collegue.name}
               seed={collegue.avatarSeed}
               size={40}
+              teamLead={collegue.teamLead}
             />
           </span>
           <span className="min-w-0 flex-1">

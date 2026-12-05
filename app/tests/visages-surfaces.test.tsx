@@ -218,6 +218,7 @@ describe("barre latérale", () => {
     client.setQueryData(userPreferencesQueryOptions("maya").queryKey, {
       messageListEmphasis: "thread",
       selfHostBannerDismissed: true,
+      approvalCardExplained: true,
       narration: null,
       skin: "openbot",
       proactive: "on",

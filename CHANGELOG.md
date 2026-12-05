@@ -184,17 +184,17 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     l'édition personnelle et son dialogue, le lien vers l'édition commerciale de la page d'accueil
     et celui de la création d'un collègue IA.
 - **Visages : béret du chef d'équipe et états visibles** (#86, spec 07) : le chef d'équipe porte une
-  pastille en forme de béret, en haut à gauche de sa tête, dans la liste des conversations et dans la
-  conversation. Le béret n'est plus l'accessoire d'aucune tête : `tete-06` porte l'étoile, `tete-15`
-  les joues. L'état d'un collègue IA se voit par un marqueur en bas à droite, une forme par état :
-  trois points sur fond bleu (au travail, réfléchit), rond orange marqué d'un « ! » (attend une
-  validation), rond vert marqué d'une coche (a fini, 30 secondes). Il se tire des signaux que le
-  navigateur a déjà : cartes en attente de `GET /api/approvals`, tour de la conversation, reprise
-  après une validation, drapeau `busy` et `work` des conversations. Le texte alternatif dit le nom,
-  le rôle de chef d'équipe et l'état ; une région `aria-live` polie annonce le passage à « attend
-  votre validation ». La liste des collègues IA (`GET /api/agents`) porte `isTeamLead`. La boîte des
-  validations est relue toutes les 10 secondes sur tout l'écran, et plus seulement sur les écrans
-  de validation.
+  pastille en forme de béret, en haut à gauche de sa tête, dans la liste des conversations, dans la
+  conversation et à l'étape « Vos collègues IA » de la première connexion. Le béret n'est plus
+  l'accessoire d'aucune tête : `tete-06` porte l'étoile, `tete-15` les joues. L'état d'un collègue
+  IA se voit par un marqueur en bas à droite, une forme par état : trois points sur fond bleu (au
+  travail, réfléchit), rond orange marqué d'un « ! » (attend une validation), rond vert marqué d'une
+  coche (a fini, 30 secondes). Il se tire des signaux que le navigateur a déjà : cartes en attente
+  de `GET /api/approvals`, tour de la conversation, reprise après une validation, drapeau `busy` et
+  `work` des conversations. Le texte alternatif dit le nom, le rôle de chef d'équipe et l'état ; une
+  région `aria-live` polie annonce le passage à « attend votre validation ». La liste des collègues
+  IA (`GET /api/agents`) porte `isTeamLead`. La boîte des validations est relue toutes les 10
+  secondes sur tout l'écran, et plus seulement sur les écrans de validation.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

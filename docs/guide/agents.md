@@ -124,8 +124,8 @@ qu'un administrateur a partagé avec vous s'utilise comme les autres.
 
 **Disponible.** Un chef d'équipe (« Chef d'équipe » dans le paquet par défaut) ne fait pas le
 travail de ses spécialistes : il répartit votre demande entre les collègues IA de son équipe. Vous le
-reconnaissez au béret posé en haut à gauche de sa tête, dans la liste des conversations et dans la
-conversation. Pour
+reconnaissez au béret posé en haut à gauche de sa tête, dans la liste des conversations, dans la
+conversation et à l'écran **Vos collègues IA** de la première connexion. Pour
 « Où en est la demande de subvention de la commune, et qu'avons-nous reçu d'elle ? » :
 
 1. il découpe la demande en questions, une pour Subventions, une pour Courrier ;
