@@ -14,7 +14,6 @@ import { Route as SignRouteImport } from './routes/sign'
 import { Route as AuthedAppRouteImport } from './routes/_authed/_app'
 import { Route as AuthedAdminRouteRouteImport } from './routes/_authed/admin/route'
 import { Route as AuthedDecouvrirRouteImport } from './routes/_authed/decouvrir'
-import { Route as AuthedDesktopReturnRouteImport } from './routes/_authed/desktop-return'
 import { Route as AuthedOnboardingRouteImport } from './routes/_authed/onboarding'
 import { Route as AuthedSettingsRouteRouteImport } from './routes/_authed/settings/route'
 import { Route as AuthedAppIndexRouteImport } from './routes/_authed/_app/index'
@@ -131,11 +130,6 @@ const AuthedAdminRouteRoute = AuthedAdminRouteRouteImport.update({
 const AuthedDecouvrirRoute = AuthedDecouvrirRouteImport.update({
   id: '/decouvrir',
   path: '/decouvrir',
-  getParentRoute: () => AuthedRoute,
-} as any)
-const AuthedDesktopReturnRoute = AuthedDesktopReturnRouteImport.update({
-  id: '/desktop-return',
-  path: '/desktop-return',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedOnboardingRoute = AuthedOnboardingRouteImport.update({
@@ -661,7 +655,6 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AuthedAdminRouteRouteWithChildren
   '/settings': typeof AuthedSettingsRouteRouteWithChildren
   '/decouvrir': typeof AuthedDecouvrirRoute
-  '/desktop-return': typeof AuthedDesktopReturnRoute
   '/onboarding': typeof AuthedOnboardingRoute
   '/approvals': typeof AuthedAppApprovalsRoute
   '/bot': typeof AuthedAppBotRoute
@@ -758,7 +751,6 @@ export interface FileRoutesByTo {
   '/': typeof AuthedAppIndexRoute
   '/sign': typeof SignRoute
   '/decouvrir': typeof AuthedDecouvrirRoute
-  '/desktop-return': typeof AuthedDesktopReturnRoute
   '/onboarding': typeof AuthedOnboardingRoute
   '/approvals': typeof AuthedAppApprovalsRoute
   '/bot': typeof AuthedAppBotRoute
@@ -858,7 +850,6 @@ export interface FileRoutesById {
   '/_authed/settings': typeof AuthedSettingsRouteRouteWithChildren
   '/_authed/_app': typeof AuthedAppRouteWithChildren
   '/_authed/decouvrir': typeof AuthedDecouvrirRoute
-  '/_authed/desktop-return': typeof AuthedDesktopReturnRoute
   '/_authed/onboarding': typeof AuthedOnboardingRoute
   '/_authed/_app/approvals': typeof AuthedAppApprovalsRoute
   '/_authed/_app/bot': typeof AuthedAppBotRoute
@@ -961,7 +952,6 @@ export interface FileRouteTypes {
     | '/admin'
     | '/settings'
     | '/decouvrir'
-    | '/desktop-return'
     | '/onboarding'
     | '/approvals'
     | '/bot'
@@ -1058,7 +1048,6 @@ export interface FileRouteTypes {
     | '/'
     | '/sign'
     | '/decouvrir'
-    | '/desktop-return'
     | '/onboarding'
     | '/approvals'
     | '/bot'
@@ -1157,7 +1146,6 @@ export interface FileRouteTypes {
     | '/_authed/settings'
     | '/_authed/_app'
     | '/_authed/decouvrir'
-    | '/_authed/desktop-return'
     | '/_authed/onboarding'
     | '/_authed/_app/approvals'
     | '/_authed/_app/bot'
@@ -1293,13 +1281,6 @@ declare module '@tanstack/react-router' {
       path: '/decouvrir'
       fullPath: '/decouvrir'
       preLoaderRoute: typeof AuthedDecouvrirRouteImport
-      parentRoute: typeof AuthedRoute
-    }
-    '/_authed/desktop-return': {
-      id: '/_authed/desktop-return'
-      path: '/desktop-return'
-      fullPath: '/desktop-return'
-      preLoaderRoute: typeof AuthedDesktopReturnRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/onboarding': {
@@ -2212,7 +2193,6 @@ interface AuthedRouteChildren {
   AuthedSettingsRouteRoute: typeof AuthedSettingsRouteRouteWithChildren
   AuthedAppRoute: typeof AuthedAppRouteWithChildren
   AuthedDecouvrirRoute: typeof AuthedDecouvrirRoute
-  AuthedDesktopReturnRoute: typeof AuthedDesktopReturnRoute
   AuthedOnboardingRoute: typeof AuthedOnboardingRoute
   AuthedSignInRequestIdRoute: typeof AuthedSignInRequestIdRoute
 }
@@ -2222,7 +2202,6 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedSettingsRouteRoute: AuthedSettingsRouteRouteWithChildren,
   AuthedAppRoute: AuthedAppRouteWithChildren,
   AuthedDecouvrirRoute: AuthedDecouvrirRoute,
-  AuthedDesktopReturnRoute: AuthedDesktopReturnRoute,
   AuthedOnboardingRoute: AuthedOnboardingRoute,
   AuthedSignInRequestIdRoute: AuthedSignInRequestIdRoute,
 }

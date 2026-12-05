@@ -1,7 +1,5 @@
 import { productName } from "@openbot/shared/product-name";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
-import { electron } from "@better-auth/electron";
-import { expo } from "@better-auth/expo";
 import { scim } from "@better-auth/scim";
 import { sso } from "@better-auth/sso";
 import { betterAuth } from "better-auth";
@@ -45,9 +43,6 @@ import { applyConfiguredAdmin, isConfiguredAdmin, seedRole } from "./roles";
 import { recordProvisioned, scimOptions } from "./scim";
 
 /** What a person sees when SSO is required and they tried another way in. */
-/** The native app's custom scheme (mobile/app.config.ts). */
-const NATIVE_APP_ORIGIN = "openbotmobile://";
-
 export const SSO_REQUIRED_MESSAGE =
   "This deployment requires signing in through your company's identity provider. Enter your work email to continue.";
 
@@ -257,19 +252,17 @@ export function createAuth(
   const enterpriseStore = createEnterpriseStore(database);
 
   /*
-   * The native app signs in through its custom scheme, and the Expo plugin appends the session cookie
-   * to that redirect. Any Android app can register the same scheme, so the scheme is trusted only on
-   * a deployment that runs the native app (EXPO_PROJECT_ID, as for push). Elsewhere a sign-in can
-   * never be sent there.
+   * Escouade : ni l'application de bureau ni l'application mobile ne se connectent ici (#183, spec 09
+   * §3). Les plugins `electron` (échange de code vers `openbot-desktop`) et `expo` (cookie de session
+   * ajouté à une redirection vers `openbotmobile://`) ne sont plus enregistrés, et ce schéma n'est
+   * plus une origine de confiance, quelles que soient les variables posées. Seul le navigateur se
+   * connecte.
    */
-  const nativeApp = Boolean(process.env.EXPO_PROJECT_ID?.trim());
   const plugins = [
-    ...(nativeApp ? [expo()] : []),
     /*
      * SCIM 2.0 at /api/auth/scim/v2, only when SCIM_BEARER_TOKEN is set. See scim.ts.
      */
     ...(scimPluginOptions ? [scim(scimPluginOptions)] : []),
-    electron({ clientID: "openbot-desktop", codeExpiresIn: 120 }),
     ...(authConfig.okta || authConfig.proconnect
       ? [
           genericOAuth({
@@ -478,10 +471,7 @@ export function createAuth(
     },
     baseURL: authConfig.baseUrl,
     secret: authConfig.secret,
-    trustedOrigins: [
-      ...authConfig.trustedOrigins,
-      ...(nativeApp ? [NATIVE_APP_ORIGIN] : []),
-    ],
+    trustedOrigins: [...authConfig.trustedOrigins],
     /*
      * Wrapped, so a company's client secret is ciphertext in the column.
      *

@@ -1,10 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
-import { electron } from "@better-auth/electron";
-import { betterAuth } from "better-auth";
-import { memoryAdapter } from "better-auth/adapters/memory";
 import { Hono } from "hono";
-import { desktopAuthPage } from "../src/auth/native-browser";
 import {
   AuthorityUnavailable,
   createOrganizationAuth,
@@ -282,97 +277,6 @@ test("organization sessions reject cross-origin delivery, malformed authority an
     authority.stop(true);
   }
 });
-
-describe("official Better Auth desktop exchange", () => {
-  const origin = "http://localhost:39091";
-  const auth = betterAuth({
-    baseURL: origin,
-    secret: "a-fixed-test-fixture-secret-at-least-32-characters",
-    database: memoryAdapter({
-      user: [],
-      session: [],
-      account: [],
-      verification: [],
-    }),
-    emailAndPassword: { enabled: true },
-    plugins: [electron({ clientID: "openbot-desktop" })],
-  });
-  async function issue() {
-    const signup = await auth.api.signUpEmail({
-      body: {
-        email: `employee-${crypto.randomUUID()}@example.com`,
-        password: "test-fixture-password",
-        name: "Employee",
-      },
-      asResponse: true,
-    });
-    const cookie = signup.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
-    const verifier = "a".repeat(43);
-    const challenge = createHash("sha256").update(verifier).digest("base64url");
-    const response = await auth.handler(
-      new Request(
-        `${origin}/api/auth/electron/transfer-user?client_id=openbot-desktop&state=fixture-state&code_challenge=${challenge}`,
-        {
-          method: "POST",
-          headers: { origin, cookie, "content-type": "application/json" },
-          body: "{}",
-        },
-      ),
-    );
-    expect(response.status).toBe(200);
-    const { electron_authorization_code: token } = await response.json();
-    return { token, state: "fixture-state", code_verifier: verifier };
-  }
-  const exchange = (body: {
-    token: string;
-    state: string;
-    code_verifier: string;
-  }) =>
-    auth.handler(
-      new Request(`${origin}/api/auth/electron/token`, {
-        method: "POST",
-        headers: { origin, "content-type": "application/json" },
-        body: JSON.stringify(body),
-      }),
-    );
-  test("valid code creates a session once; replay is rejected", async () => {
-    const grant = await issue();
-    expect((await exchange(grant)).status).toBe(200);
-    expect((await exchange(grant)).status).toBe(404);
-  });
-  test("wrong state and wrong verifier cannot create a session", async () => {
-    expect(
-      (await exchange({ ...(await issue()), state: "wrong" })).status,
-    ).toBe(400);
-    expect(
-      (await exchange({ ...(await issue()), code_verifier: "b".repeat(43) }))
-        .status,
-    ).toBe(400);
-  });
-});
-
-test.each(["google", "microsoft", "okta"])(
-  "native browser handoff reuses configured %s provider",
-  async (provider) => {
-    const params = new URLSearchParams({
-      provider,
-      state: "fixture-state-long",
-      code_challenge: "a".repeat(43),
-      redirect_uri: "http://127.0.0.1:43123/organization-auth/callback",
-    });
-    const response = desktopAuthPage(
-      new Request(`https://customer.example/api/auth/desktop?${params}`),
-      ["google", "microsoft", "okta"],
-    );
-    expect(response.status).toBe(200);
-    const html = await response.text();
-    expect(html).toContain(`"provider":"${provider}"`);
-    expect(html).toContain("/api/auth/electron/transfer-user");
-  },
-);
 
 describe("quiet verification of a forwarded cookie", () => {
   let status = 200;

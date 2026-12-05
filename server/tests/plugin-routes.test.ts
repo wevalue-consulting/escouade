@@ -1663,8 +1663,6 @@ const DEV_ACTOR_ACCOUNT: AccountRef = {
  */
 const RETURN_URL = "http://localhost:3001/connections/composio-linear";
 const ADMIN_RETURN_URL = "http://localhost:3001/admin/plugins/composio-linear";
-const DESKTOP_RETURN_URL =
-  "http://localhost:3001/desktop-return?app=composio-linear";
 
 /**
  * A failure in the shape `vendorSentence` reaches into, with the vendor's sentence at the bottom.
@@ -2385,12 +2383,11 @@ describe("connecting a brokered app", () => {
     ]);
   });
 
-  test("a sign-in started in OpenBot Desktop comes back to the page that hands the person back to it", async () => {
+  test("a sign-in said to come from the desktop app still comes back to the account's page", async () => {
     /*
-     * The Desktop window opens the sign-in in the person's browser, so Composio's redirect lands
-     * there. Sent to the account's page, the person was left on OpenBot in a browser tab. The page
-     * this names confirms the account and brings the window forward. Still a page of this OpenBot,
-     * on its own origin: `from` names where the press was made, never where to go.
+     * Escouade (#183) : la page de retour vers l'application de bureau (`/desktop-return`) est
+     * retirée. Un `?from=desktop`, que n'importe qui peut envoyer, ne change plus la page d'arrivée :
+     * c'est la page du compte, sur l'origine de l'app, comme pour toute connexion du navigateur.
      */
     const { authorized, connect } = brokeredApp();
 
@@ -2398,11 +2395,7 @@ describe("connecting a brokered app", () => {
     await connect({}, "?from=https%3A%2F%2Fevil.test");
 
     expect(authorized).toEqual([
-      {
-        account: ADMIN_ACCOUNT,
-        toolkit: "linear",
-        returnUrl: DESKTOP_RETURN_URL,
-      },
+      { account: ADMIN_ACCOUNT, toolkit: "linear", returnUrl: RETURN_URL },
       { account: ADMIN_ACCOUNT, toolkit: "linear", returnUrl: RETURN_URL },
     ]);
   });

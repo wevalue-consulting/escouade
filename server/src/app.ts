@@ -65,7 +65,6 @@ import {
   requireAdmin,
 } from "./auth/guards";
 import type { IdentityProviderStore } from "./auth/identity-provider-store";
-import { desktopAuthPage } from "./auth/native-browser";
 import {
   type BotBrowserRouteDeps,
   createBotBrowser,
@@ -759,16 +758,6 @@ export function createApp(
   };
 
   app.on(["GET", "POST"], "/api/auth/*", async (context) => {
-    if (
-      context.req.method === "GET" &&
-      new URL(context.req.url).pathname === "/api/auth/desktop" &&
-      !config.organizationAuthUrl
-    ) {
-      return desktopAuthPage(
-        context.req.raw,
-        configuredAuthProviders(config.auth),
-      );
-    }
     if (!auth) {
       /*
        * One person and no sign-in (OpenBot Desktop): there is no session for Sign out to end, so
