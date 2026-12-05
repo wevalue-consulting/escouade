@@ -24,6 +24,7 @@ import { ActionChips } from "@/components/what-if/action-chips";
 import { WhatIfResultView } from "@/components/what-if/what-if-result";
 import { isComposing } from "@/lib/composing";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import {
   askWhatIf,
   checkWhatIf,
@@ -111,8 +112,8 @@ function WhatIfPage() {
   const missing = vocabulary.data
     ? missingFrom(action, vocabulary.data)
     : t(
-        "Chargement des collègues IA et des applications d’Escouade.",
-        "Loading this OpenBot's Bots and apps.",
+        "Chargement des collègues IA et des applications de ce déploiement.",
+        "Loading this deployment's Bots and apps.",
       );
 
   const check = async () => {
@@ -131,8 +132,8 @@ function WhatIfPage() {
   return (
     <PageShell
       description={t(
-        "Demandez ce que ferait Escouade si un collègue IA faisait une action. Chaque contrôle répond dans l’ordre où Escouade les vérifie, et vous voyez lequel décide.",
-        "Ask what OpenBot would do if a Bot took an action. Every control answers in the order OpenBot checks them, and you see which one decides.",
+        `Demandez ce que ferait ${PRODUCT} si un collègue IA faisait une action. Chaque contrôle répond dans l’ordre où ${PRODUCT} les vérifie, et vous voyez lequel décide.`,
+        `Ask what ${PRODUCT} would do if a Bot took an action. Every control answers in the order ${PRODUCT} checks them, and you see which one decides.`,
       )}
       title={t("Ce qui se passerait", "What would happen")}
     >
@@ -199,8 +200,8 @@ function WhatIfPage() {
         description={
           asked
             ? t(
-                "Voici comment Escouade a compris votre question. Corrigez ce qui est faux, puis vérifiez.",
-                "This is how OpenBot read your question. Change anything it got wrong, then check it.",
+                `Voici comment ${PRODUCT} a compris votre question. Corrigez ce qui est faux, puis vérifiez.`,
+                `This is how ${PRODUCT} read your question. Change anything it got wrong, then check it.`,
               )
             : t(
                 "Posez une question ci-dessus, ou décrivez l’action vous-même.",
@@ -226,8 +227,8 @@ function WhatIfPage() {
           {vocabulary.isError ? (
             <p className="text-destructive text-sm" role="alert">
               {t(
-                "Impossible de charger les collègues IA et les applications d’Escouade. Rechargez la page.",
-                "Couldn't load this OpenBot's Bots and apps. Reload the page.",
+                "Impossible de charger les collègues IA et les applications de ce déploiement. Rechargez la page.",
+                "Couldn't load this deployment's Bots and apps. Reload the page.",
               )}
             </p>
           ) : (
@@ -256,8 +257,8 @@ function WhatIfPage() {
       {checked ? (
         <PageSection
           description={t(
-            "Chaque contrôle, dans l’ordre où Escouade les vérifie.",
-            "Each control, in the order OpenBot checks them.",
+            `Chaque contrôle, dans l’ordre où ${PRODUCT} les vérifie.`,
+            `Each control, in the order ${PRODUCT} checks them.`,
           )}
           title={t("Ce qui se passe", "What happens")}
         >

@@ -29,6 +29,7 @@ import {
 } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 
 /**
  * Settings → General's AI model: which AI provider OpenBot Desktop uses and how it signs in, with
@@ -44,8 +45,8 @@ export function AiModelSection() {
   return (
     <PageSection
       description={t(
-        "Choisissez le fournisseur d'IA de vos collègues IA et la façon dont Escouade s'y connecte.",
-        "Choose the AI provider your Bots use and how OpenBot signs in to it.",
+        `Choisissez le fournisseur d'IA de vos collègues IA et la façon dont ${PRODUCT} s'y connecte.`,
+        `Choose the AI provider your Bots use and how ${PRODUCT} signs in to it.`,
       )}
       title={t("Modèle d'IA", "AI model")}
     >

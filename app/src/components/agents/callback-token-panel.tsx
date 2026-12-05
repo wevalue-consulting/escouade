@@ -6,6 +6,7 @@ import {
   revokeCallbackTokenMutationOptions,
 } from "@/lib/agents/mutations";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 
 /**
  * The credential this coworker presents when it calls a tool back.
@@ -25,8 +26,8 @@ import { t } from "@/lib/i18n";
  * tell the personal starter it "can't use tools" while it searched the web and used the browser.
  */
 export const KEY_FROM_OPENBOT = t(
-  "Escouade fait fonctionner ce collègue IA : il peut utiliser ses outils sans clé.",
-  "OpenBot runs this Bot, so it can use its tools without a key.",
+  `${PRODUCT} fait fonctionner ce collègue IA : il peut utiliser ses outils sans clé.`,
+  `${PRODUCT} runs this Bot, so it can use its tools without a key.`,
 );
 
 export function CallbackTokenPanel({

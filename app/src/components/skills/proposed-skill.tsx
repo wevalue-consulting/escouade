@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Badge, GalleryFrame } from "@/components/gallery/frame";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import type { SkillFormValues } from "@/lib/skills/form";
 import {
   checkProposal,
@@ -235,7 +236,7 @@ function titleFor(
 /** Whose the replaced skill is, in French. `ownership` is English because the model reads it too. */
 function ownershipFr(ownership: string): string {
   if (ownership === "yours") return "qui vous appartient";
-  if (ownership === "the deployment's") return "fournie avec Escouade";
+  if (ownership === "the deployment's") return `fournie avec ${PRODUCT}`;
   if (ownership === "someone else's")
     return "qui appartient à quelqu'un d'autre";
   return ownership;

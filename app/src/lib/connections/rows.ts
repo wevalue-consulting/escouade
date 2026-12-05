@@ -3,6 +3,7 @@ import type { IdentityProviders, LinkedAccount } from "@/lib/identity/queries";
 import { schemeNeedsKey } from "@/lib/plugins/enablement-notes";
 import { brokeredProvenance } from "@/lib/plugins/provider-vocabulary";
 import type { CatalogueItem, PluginServer } from "@/lib/plugins/queries";
+import { PRODUCT } from "@/lib/product-name";
 
 /**
  * Every row on Connections, in one list.
@@ -68,12 +69,12 @@ export function isBrokeredGithub(
 
 export const IDENTITY_SUMMARIES = {
   github: t(
-    "Permet à Escouade de vous reconnaître sur GitHub, pour que les événements d'un dépôt puissent lancer le travail de vos collègues IA.",
-    "Lets OpenBot recognise you on GitHub, so a repository's events can start your Bots' work.",
+    `Permet à ${PRODUCT} de vous reconnaître sur GitHub, pour que les événements d'un dépôt puissent lancer le travail de vos collègues IA.`,
+    `Lets ${PRODUCT} recognise you on GitHub, so a repository's events can start your Bots' work.`,
   ),
   slack: t(
-    "Permet à Escouade de vous reconnaître quand vous lui écrivez depuis Slack.",
-    "Lets OpenBot recognise you when you message it from Slack.",
+    `Permet à ${PRODUCT} de vous reconnaître quand vous lui écrivez depuis Slack.`,
+    `Lets ${PRODUCT} recognise you when you message it from Slack.`,
   ),
 } as const;
 
@@ -86,7 +87,10 @@ const IDENTITY_TILE_SUMMARIES = {
     "Les événements d'un dépôt peuvent lancer des collègues IA.",
     "Repository events can start Bots.",
   ),
-  slack: t("Écrivez à Escouade depuis Slack.", "Message OpenBot from Slack."),
+  slack: t(
+    `Écrivez à ${PRODUCT} depuis Slack.`,
+    `Message ${PRODUCT} from Slack.`,
+  ),
 } as const;
 
 const IDENTITY_TITLES = { github: "GitHub", slack: "Slack" } as const;

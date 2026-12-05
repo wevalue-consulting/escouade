@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client, tryClient } from "@/lib/client";
 import { t } from "@/lib/i18n";
+import { deProduit, PRODUCT } from "@/lib/product-name";
 
 export type AgentVisibility = "public" | "private";
 
@@ -135,8 +136,8 @@ export function agentCapabilitiesQueryOptions() {
     queryFn: (): Promise<AgentCapabilities> =>
       client("/api/agents/capabilities", "capabilities", {
         fallback: t(
-          "Les possibilités d'Escouade n'ont pas pu être chargées.",
-          "Couldn't load what OpenBot supports.",
+          `Les possibilités ${deProduit()} n'ont pas pu être chargées.`,
+          `Couldn't load what ${PRODUCT} supports.`,
         ),
       }),
     // Deployment configuration, not data: it cannot change without the server restarting.

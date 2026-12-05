@@ -42,6 +42,7 @@ import { editionOf } from "@/lib/edition-guard";
 import { locale, t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
 import { useAnyBotSkillCommands } from "@/lib/plugins/skill-commands";
+import { PRODUCT } from "@/lib/product-name";
 
 /** How many Bots the home page shows before pointing to the rest. Two rows of two. */
 const EXPLORE_SHOWN = 4;
@@ -249,13 +250,13 @@ function RouteComponent() {
             <p className="mt-2 w-full max-w-2xl text-xs text-muted-foreground text-center">
               {locale() === "en" ? (
                 <>
-                  OpenBot picks the right Bot. Type <code>@</code> to choose
+                  {PRODUCT} picks the right Bot. Type <code>@</code> to choose
                   one.
                 </>
               ) : (
                 <>
-                  Escouade choisit le bon collègue IA. Tapez <code>@</code> pour
-                  en choisir un.
+                  {PRODUCT} choisit le bon collègue IA. Tapez <code>@</code>{" "}
+                  pour en choisir un.
                 </>
               )}
             </p>

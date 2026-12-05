@@ -1,6 +1,7 @@
 import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
 import { useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 
 /**
  * Why the last turn ended without an answer, for a surface that has to say so itself.
@@ -88,12 +89,12 @@ function backEndUnreachable(said: string): string | null {
   console.warn("OpenBot couldn't reach its backend.", said);
   return match[1] === "run"
     ? t(
-        "Escouade n'a pas pu joindre son serveur : votre message n'a pas été envoyé. Réessayez, ou fermez et rouvrez Escouade.",
-        "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.",
+        `${PRODUCT} n'a pas pu joindre son serveur : votre message n'a pas été envoyé. Réessayez, ou fermez et rouvrez ${PRODUCT}.`,
+        `${PRODUCT} couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen ${PRODUCT}.`,
       )
     : t(
-        "Escouade n'a pas pu joindre son serveur. Réessayez, ou fermez et rouvrez Escouade.",
-        "OpenBot couldn't reach its backend. Try again, or quit and reopen OpenBot.",
+        `${PRODUCT} n'a pas pu joindre son serveur. Réessayez, ou fermez et rouvrez ${PRODUCT}.`,
+        `${PRODUCT} couldn't reach its backend. Try again, or quit and reopen ${PRODUCT}.`,
       );
 }
 

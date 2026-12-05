@@ -47,6 +47,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import {
   createTriggerMutationOptions,
   type ResponsibilityRecord,
@@ -415,8 +416,8 @@ function TriggerRow({
           ) : (
             <p className="text-amber-600 text-xs dark:text-amber-500">
               {t(
-                "La réception d'e-mails n'est pas encore configurée sur Escouade : cette adresse ne peut pas recevoir de courrier. L'administrateur doit l'activer.",
-                "Email isn't set up on OpenBot yet, so this address can't receive mail. An admin has to turn it on.",
+                `La réception d'e-mails n'est pas encore configurée sur ${PRODUCT} : cette adresse ne peut pas recevoir de courrier. L'administrateur doit l'activer.`,
+                `Email isn't set up on ${PRODUCT} yet, so this address can't receive mail. An admin has to turn it on.`,
               )}
             </p>
           ))}
@@ -605,8 +606,8 @@ function NewTriggerDialog({
           </DialogTitle>
           <DialogDescription>
             {t(
-              "Un élément extérieur à Escouade qui lance le travail sur cet objectif.",
-              "Something outside OpenBot that starts work on this goal.",
+              `Un élément extérieur à ${PRODUCT} qui lance le travail sur cet objectif.`,
+              `Something outside ${PRODUCT} that starts work on this goal.`,
             )}
           </DialogDescription>
         </DialogHeader>

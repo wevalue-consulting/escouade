@@ -28,6 +28,7 @@ import { GALLERY as TABLE } from "@/components/gallery/table";
 import { type ComponentRecord, componentKeys } from "@/lib/components/queries";
 import * as gallery from "@/lib/copilot/gallery-registry";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { PRODUCT } from "@/lib/product-name";
 import { Route as DetailRoute } from "@/routes/_authed/settings/components-gallery/$name";
 import { Route as IndexRoute } from "@/routes/_authed/settings/components-gallery/index";
 import { settleReactWork } from "./settle-react-work";
@@ -162,7 +163,7 @@ test("the personal gallery says what each component shows, not what the model is
     }
     const text = view.container.textContent ?? "";
     expect(text).toContain(
-      "Shows what your Bots have been doing and what was refused, read from OpenBot's own records.",
+      `Shows what your Bots have been doing and what was refused, read from ${PRODUCT}'s own records.`,
     );
     expect(text).not.toContain("deployment");
     expect(text).not.toMatch(/\badmin/i);
@@ -209,7 +210,7 @@ test("one component's page says what it shows, in either edition", async () => {
     try {
       expect(
         await view.findByText(
-          "Shows what your Bots have been doing and what was refused, read from OpenBot's own records.",
+          `Shows what your Bots have been doing and what was refused, read from ${PRODUCT}'s own records.`,
         ),
       ).toBeTruthy();
       const text = view.container.textContent ?? "";

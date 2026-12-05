@@ -55,6 +55,7 @@ import {
   policyDryRunQueryOptions,
 } from "@/lib/computers/queries";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 
 export const Route = createFileRoute("/_authed/admin/boundaries_/new")({
   component: NewRulePage,
@@ -371,8 +372,8 @@ function NewRulePage() {
                   </FieldLabel>
                   <FieldDescription>
                     {t(
-                      "Écrite en CEL. Escouade vérifie la règle avant de l’ajouter : une faute de frappe ne peut pas arrêter toutes les actions.",
-                      "Written in CEL. OpenBot checks the rule before it's added, so a typo can't stop every action.",
+                      `Écrite en CEL. ${PRODUCT} vérifie la règle avant de l’ajouter : une faute de frappe ne peut pas arrêter toutes les actions.`,
+                      `Written in CEL. ${PRODUCT} checks the rule before it's added, so a typo can't stop every action.`,
                     )}
                   </FieldDescription>
                   <Textarea

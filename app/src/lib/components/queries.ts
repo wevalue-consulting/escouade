@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { client, tryClient } from "@/lib/client";
 import { appConfig } from "@/lib/generated/application-config";
 import { locale, t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 
 /** A component as the Admin surface sees it: its state, its versions and who is held back from it. */
 export type ComponentRecord = {
@@ -184,8 +185,8 @@ export async function decideComponent(
       return {
         allowed: false,
         reason: t(
-          "Escouade n'a pas pu dire si ce composant est autorisé : il n'est pas affiché.",
-          "OpenBot couldn't be asked whether that component is allowed, so it wasn't shown.",
+          `${PRODUCT} n'a pas pu dire si ce composant est autorisé : il n'est pas affiché.`,
+          `${PRODUCT} couldn't be asked whether that component is allowed, so it wasn't shown.`,
         ),
       };
     }
@@ -194,8 +195,8 @@ export async function decideComponent(
     return {
       allowed: false,
       reason: t(
-        "Escouade ne répond pas : ce composant n'a pas pu être vérifié, il n'est pas affiché.",
-        "OpenBot couldn't be reached to check whether that component is allowed, so it wasn't shown.",
+        `${PRODUCT} ne répond pas : ce composant n'a pas pu être vérifié, il n'est pas affiché.`,
+        `${PRODUCT} couldn't be reached to check whether that component is allowed, so it wasn't shown.`,
       ),
     };
   }

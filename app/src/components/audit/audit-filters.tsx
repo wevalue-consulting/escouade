@@ -41,6 +41,7 @@ import {
 } from "@/lib/audit/outcome";
 import type { AuditVocabulary } from "@/lib/audit/queries";
 import { intlLocale, t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 
 /**
  * Admin's filters on the trail, as chips: the one place a filter is set, beside the search.
@@ -141,7 +142,7 @@ const STARTED_BY: Record<string, string> = {
   handoff: t("Un autre collègue IA", "Another Bot"),
   responsibility: t("Un objectif", "A goal"),
   memory: t("Une source de mémoire", "A memory source"),
-  deployment: t("Escouade", "OpenBot"),
+  deployment: PRODUCT,
 };
 
 /** Groups of event types an admin adds by name, from the lists the saved views are built from. */

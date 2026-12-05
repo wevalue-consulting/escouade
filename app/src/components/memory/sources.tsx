@@ -49,6 +49,7 @@ import {
   memorySourceActionMutationOptions,
   memorySourcesQueryOptions,
 } from "@/lib/memory";
+import { PRODUCT, queProduit } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 
 /**
@@ -237,8 +238,8 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
             <DialogTitle>{t("Ajouter une source", "Add a source")}</DialogTitle>
             <DialogDescription>
               {t(
-                "Escouade la lit maintenant, puis toutes les 15 minutes tant qu'elle est activée.",
-                "OpenBot reads it now, then every 15 minutes while it's on.",
+                `${PRODUCT} la lit maintenant, puis toutes les 15 minutes tant qu'elle est activée.`,
+                `${PRODUCT} reads it now, then every 15 minutes while it's on.`,
               )}
             </DialogDescription>
           </DialogHeader>
@@ -277,8 +278,8 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                     else if (setting.schema.type === "object")
                       throw new Error(
                         t(
-                          "Cette source a des réglages qu'Escouade ne peut pas afficher. Choisissez-en une autre.",
-                          "This one has settings OpenBot can't show. Choose another.",
+                          `Cette source a des réglages ${queProduit()} ne peut pas afficher. Choisissez-en une autre.`,
+                          `This one has settings ${PRODUCT} can't show. Choose another.`,
                         ),
                       );
                     else values[setting.name] = value;

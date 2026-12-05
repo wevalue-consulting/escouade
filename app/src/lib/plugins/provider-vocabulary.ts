@@ -1,4 +1,5 @@
 import { t } from "@/lib/i18n";
+import { deProduit, PRODUCT } from "@/lib/product-name";
 import { type PluginsPage, pluginsProvider } from "./queries";
 
 /**
@@ -120,8 +121,8 @@ export function directoryDescriptions(edition: Edition = "team"): {
           "Add an app and connect your account so your Bots can use it.",
         ),
         search: t(
-          "Recherchez par nom. Escouade n'a pas examiné ces applications.",
-          "Search by name. OpenBot hasn't reviewed these apps.",
+          `Recherchez par nom. ${PRODUCT} n'a pas examiné ces applications.`,
+          `Search by name. ${PRODUCT} hasn't reviewed these apps.`,
         ),
       }
     : {
@@ -142,8 +143,8 @@ export function directoryDescriptions(edition: Edition = "team"): {
  */
 export function moreAppsSectionDescription(_provider: PluginsProvider): string {
   return t(
-    "D'autres applications que chacun peut connecter via Escouade. Personne ici ne les a examinées.",
-    "More apps people can connect through OpenBot. Nobody here has reviewed them.",
+    `D'autres applications que chacun peut connecter via ${PRODUCT}. Personne ici ne les a examinées.`,
+    `More apps people can connect through ${PRODUCT}. Nobody here has reviewed them.`,
   );
 }
 
@@ -224,17 +225,17 @@ export function brokeredConnectionDescription(
 ): string {
   if (!personal)
     return t(
-      "Chaque personne connecte son propre compte via Escouade.",
-      "Each person connects their own account through OpenBot.",
+      `Chaque personne connecte son propre compte via ${PRODUCT}.`,
+      `Each person connects their own account through ${PRODUCT}.`,
     );
   if (personal.kind === "no-auth")
     return t(
-      `${capitalised(personal.title)} fonctionne via Escouade sans compte.`,
-      `${capitalised(personal.title)} works through OpenBot without an account.`,
+      `${capitalised(personal.title)} fonctionne via ${PRODUCT} sans compte.`,
+      `${capitalised(personal.title)} works through ${PRODUCT} without an account.`,
     );
   return t(
-    `Connectez votre compte ${personal.title} via Escouade.`,
-    `Connect your ${personal.title} account through OpenBot.`,
+    `Connectez votre compte ${personal.title} via ${PRODUCT}.`,
+    `Connect your ${personal.title} account through ${PRODUCT}.`,
   );
 }
 
@@ -258,7 +259,7 @@ export function brokeredReach(
   description: string;
   badge: string;
 } {
-  const badge = t("Via Escouade", "Through OpenBot");
+  const badge = t(`Via ${PRODUCT}`, `Through ${PRODUCT}`);
   if (!personal) {
     return {
       description: takesKey
@@ -278,8 +279,8 @@ export function brokeredReach(
     description:
       kind === "consent"
         ? t(
-            `Vous vous connectez à ${title} dans votre navigateur. Escouade ne voit jamais votre mot de passe.`,
-            `You sign in to ${title} in your browser. OpenBot never sees your password.`,
+            `Vous vous connectez à ${title} dans votre navigateur. ${PRODUCT} ne voit jamais votre mot de passe.`,
+            `You sign in to ${title} in your browser. ${PRODUCT} never sees your password.`,
           )
         : kind === "fields"
           ? t(
@@ -297,8 +298,8 @@ export function brokeredReach(
 /** What disconnecting a brokered account does, said where the button is. */
 export function brokeredDisconnectNote(_provider: PluginsProvider): string {
   return t(
-    "Se déconnecter retire aussi l'accès d'Escouade à votre compte.",
-    "Disconnecting also removes OpenBot's access to your account.",
+    `Se déconnecter retire aussi l'accès ${deProduit()} à votre compte.`,
+    `Disconnecting also removes ${PRODUCT}'s access to your account.`,
   );
 }
 

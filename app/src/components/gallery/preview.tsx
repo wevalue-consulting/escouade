@@ -1,5 +1,6 @@
 import { GALLERY_COMPONENTS } from "@/lib/copilot/gallery-registry";
 import { t } from "@/lib/i18n";
+import { deProduit, PRODUCT } from "@/lib/product-name";
 
 /**
  * The answers a Bot can give, drawn rather than described.
@@ -134,8 +135,8 @@ function PreviewOf({ name }: { name: string }) {
     return (
       <p className="text-muted-foreground text-sm">
         {t(
-          "Montre les registres d'Escouade. Rien à afficher tant qu'un collègue IA ne le demande pas.",
-          "Shows OpenBot's own records. There's nothing to show until a Bot asks for it.",
+          `Montre les registres ${deProduit()}. Rien à afficher tant qu'un collègue IA ne le demande pas.`,
+          `Shows ${PRODUCT}'s own records. There's nothing to show until a Bot asks for it.`,
         )}
       </p>
     );

@@ -31,6 +31,7 @@ import {
   deploymentKeys,
 } from "@/lib/deployment/queries";
 import type { PluginsPage } from "@/lib/plugins/queries";
+import { PRODUCT } from "@/lib/product-name";
 import { Route as PersonalSettingsRoute } from "@/routes/_authed/settings/_personal";
 import { settleReactWork } from "./settle-react-work";
 
@@ -318,10 +319,10 @@ describe("the Computer page", () => {
     });
     const browsers = view.getByRole("heading", { name: "Your Bots' browsers" })
       .parentElement?.parentElement as HTMLElement;
-    await within(browsers).findByText("Your OpenBot browser");
+    await within(browsers).findByText(`Your ${PRODUCT} browser`);
     expect(browsers.textContent).not.toContain("A Bot no longer here");
 
-    const own = browserRow(view, "Your OpenBot browser");
+    const own = browserRow(view, `Your ${PRODUCT} browser`);
     expect(own.textContent).toContain("You record in it with Teach a Bot.");
     expect(
       within(own).getByRole("button", { name: "Stop browser" }),
@@ -338,7 +339,7 @@ describe("the Computer page", () => {
     const text = view.container.textContent ?? "";
     expect(text).not.toContain("closes a Bot's browser");
     expect(text).toContain(
-      "Clear browser data does the same for your OpenBot browser.",
+      `Clear browser data does the same for your ${PRODUCT} browser.`,
     );
   });
 
@@ -347,7 +348,7 @@ describe("the Computer page", () => {
       ...fleet,
       computers: [{ ...teachBrowser, running: false, startedAt: null }],
     });
-    const own = browserRow(view, "Your OpenBot browser");
+    const own = browserRow(view, `Your ${PRODUCT} browser`);
     expect(own.textContent).toContain(
       "No browser running. It opens when you record with Teach a Bot.",
     );
@@ -369,15 +370,15 @@ describe("the Computer page", () => {
         },
       ],
     });
-    const ada = browserRow(view, "Ada's OpenBot browser");
+    const ada = browserRow(view, `Ada's ${PRODUCT} browser`);
     expect(ada.textContent).toContain("Their own browser for Teach a Bot");
     expect(ada.textContent).not.toContain("Isolated");
-    expect(view.getByText("A person's OpenBot browser")).toBeTruthy();
+    expect(view.getByText(`A person's ${PRODUCT} browser`)).toBeTruthy();
     expect(view.container.textContent).not.toContain("A Bot no longer here");
 
     within(ada).getByRole("button", { name: "Reset" }).click();
     const dialog = await view.findByRole("dialog");
-    expect(dialog.textContent).toContain("Reset Ada's OpenBot browser?");
+    expect(dialog.textContent).toContain(`Reset Ada's ${PRODUCT} browser?`);
     expect(dialog.textContent).toContain(
       "The person is signed out of every site they signed in to in it.",
     );

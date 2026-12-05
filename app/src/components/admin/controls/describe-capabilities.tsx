@@ -42,6 +42,7 @@ import type {
   CapabilityChangeProblem,
 } from "@/lib/capability-changes/translate";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { cn } from "@/lib/utils";
 
 /** Who a switch is for, as the Permissions page and its overrides name them. */
@@ -248,8 +249,8 @@ function activityWords(
   if (!loses(capability)) return null;
   if (unmapped.has(capability.capability))
     return t(
-      "Escouade n'enregistre pas son utilisation.",
-      "OpenBot doesn't record its use.",
+      `${PRODUCT} n'enregistre pas son utilisation.`,
+      `${PRODUCT} doesn't record its use.`,
     );
   const activity = capability.activity;
   if (!activity) return null;
@@ -358,8 +359,8 @@ export function PermissionsPreview({
           <p className="font-medium text-sm">{previewHeadline(data.counts)}</p>
           <FieldDescription className="mt-1">
             {t(
-              `Calculé pour ${compte(data.counts.people, "personne", "personnes")} avec la règle qu'applique Escouade.`,
-              `Worked out for all ${counted(data.counts.people, "person", "people")} with the rule OpenBot enforces.`,
+              `Calculé pour ${compte(data.counts.people, "personne", "personnes")} avec la règle qu'applique ${PRODUCT}.`,
+              `Worked out for all ${counted(data.counts.people, "person", "people")} with the rule ${PRODUCT} enforces.`,
             )}
             {data.counts.unchanged > 0
               ? t(
@@ -464,8 +465,8 @@ export function PermissionsPreview({
         {data.activity.unmapped.length > 0 ? (
           <FieldDescription>
             {t(
-              `Escouade n'enregistre pas l'utilisation de ${data.activity.unmapped.map((entry) => entry.title).join(", ")} : son utilisation récente n'est donc pas affichée.`,
-              `OpenBot doesn't record use of ${data.activity.unmapped.map((entry) => entry.title).join(", ")}, so recent use isn't shown for it.`,
+              `${PRODUCT} n'enregistre pas l'utilisation de ${data.activity.unmapped.map((entry) => entry.title).join(", ")} : son utilisation récente n'est donc pas affichée.`,
+              `${PRODUCT} doesn't record use of ${data.activity.unmapped.map((entry) => entry.title).join(", ")}, so recent use isn't shown for it.`,
             )}
           </FieldDescription>
         ) : null}

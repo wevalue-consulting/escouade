@@ -18,6 +18,7 @@ import {
 } from "@/lib/approval-rules/translate";
 import type { ApprovalRuleInput } from "@/lib/approvals";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/approvals_/describe")({
@@ -125,8 +126,8 @@ function DescribeTeamRulesPage() {
             <DescribeField
               action={t("Écrire les règles", "Write rules")}
               description={t(
-                "Dites en une phrase ce que les collègues IA doivent faire, et votre modèle écrit des règles à partir des applications et des collègues IA d’Escouade. Une seconde lecture, qui ne voit jamais vos mots, dit ce que font les règles.",
-                "Say in a sentence what Bots should do, and your model writes rules from this OpenBot's apps and Bots. A second reading that never sees your words says what the rules do.",
+                "Dites en une phrase ce que les collègues IA doivent faire, et votre modèle écrit des règles à partir des applications et des collègues IA de ce déploiement. Une seconde lecture, qui ne voit jamais vos mots, dit ce que font les règles.",
+                "Say in a sentence what Bots should do, and your model writes rules from this deployment's apps and Bots. A second reading that never sees your words says what the rules do.",
               )}
               id="team-rules-english"
               label={t("Décrire les règles", "Describe the rules")}
@@ -159,14 +160,14 @@ function DescribeTeamRulesPage() {
                   written.rules.length === 0
                     ? ""
                     : t(
-                        "Ces règles ne passent pas la vérification : Escouade ne les enregistrera pas.",
-                        "These rules don't check, so OpenBot won't save them.",
+                        `Ces règles ne passent pas la vérification : ${PRODUCT} ne les enregistrera pas.`,
+                        `These rules don't check, so ${PRODUCT} won't save them.`,
                       )
                 }
                 heading={t("Ce que font ces règles", "What these rules do")}
                 passed={t(
-                  "Vérifiées. Chaque règle correspond à des outils et des collègues IA qui existent dans Escouade.",
-                  "Checks. Every rule matches tools and Bots this OpenBot has.",
+                  `Vérifiées. Chaque règle correspond à des outils et des collègues IA qui existent dans ${PRODUCT}.`,
+                  "Checks. Every rule matches tools and Bots this deployment has.",
                 )}
                 warning={written.warning}
               />
