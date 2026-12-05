@@ -174,6 +174,27 @@ describe("un service refusé l'est sous toute politique", () => {
     expect(egressDecision(policy, "x.nip.io", 80, ["172.18.0.4"]).allowed).toBe(
       false,
     );
+    // L'adresse du service écrite ou résolue en IPv6 mappée retient aussi l'IPv4 qu'elle porte.
+    for (const mapped of ["::ffff:172.18.0.4", "::ffff:ac12:4"]) {
+      const byAddress = egressDecision(
+        refusing(POLICIES[1] as EgressPolicy, [mapped]),
+        SERVICE,
+        8080,
+      );
+      const byResolution = egressDecision(
+        refusing(POLICIES[1] as EgressPolicy),
+        "x.nip.io",
+        443,
+        [SERVICE],
+        "bot",
+        [mapped],
+      );
+      expect([mapped, byAddress.allowed, byResolution.allowed]).toEqual([
+        mapped,
+        false,
+        false,
+      ]);
+    }
     // Une adresse n'a pas de nom en dessous ni de premier mot : `172.lan` n'est pas elle.
     expect(
       egressDecision(
