@@ -9,7 +9,15 @@ pilotage de Félix.
 
 Étape : v1 pour ce qui se voit et ce qui s'ouvre (écrans, réglages, variables), plus tard pour le
 retrait du code. Lot : hors lot, suite de l'élagage
-[#14](https://github.com/wevalue-consulting/escouade/issues/14) (fermée).
+[#14](https://github.com/wevalue-consulting/escouade/issues/14) (fermée). L'instance WeValue est déjà
+installée. Avant son ouverture aux Valuers
+([#19](https://github.com/wevalue-consulting/escouade/issues/19)) : l'issue 2, les écrans. Avant
+l'homologation : l'issue 1, réduite à trois points, et l'issue 3 (question 6). La porte unique passe
+au pilote, ou disparaît avec le retrait du code (question 5).
+
+Relue par la session de pilotage le 5 décembre 2026 (PR #173). Les choix qu'elle laissait ouverts
+sont tranchés le même jour par Félix et Yacine. Les références au code sont relues sur `main` au
+commit `50e012b`.
 
 ## Pourquoi
 
@@ -19,7 +27,7 @@ SES, appels vocaux OpenAI ou xAI, apprentissage automatique, édition personnell
 bureau, Web Bot Auth, proxys résidentiels ». L'élagage de la v1 (`docs/v1.md`, point 1, #14) a retiré
 les dossiers `desktop/` et `mobile/` et les harnais sans image. Il n'a pas retiré ce qui, dans l'app et
 le serveur, sert encore ces fonctions. L'analyse de cohérence du 5 décembre 2026, faite sur `main` au
-commit `b162f4e` et revérifiée ici sur `2eee433`, trouve :
+commit `b162f4e` et revérifiée ici sur `50e012b`, trouve :
 
 - **des écrans qui les proposent**, en anglais pour la plupart :
   - Paramètres > Configuration compte « More apps » (Composio, Arcade) et « Slack and Teams »
@@ -52,10 +60,10 @@ Objectifs :
 
 - En v1, aucun écran, aucune ligne de réglage, aucun interrupteur ni aucun lien ne propose une
   fonction non retenue.
-- En v1, aucune variable seule n'ouvre une fonction non retenue. Le serveur ignore ses variables, les
-  nomme au démarrage en français, et démarre.
-- Les variables du bureau et du mobile ne rouvrent rien, même avec la porte. Le serveur démarre
-  quelles qu'elles soient.
+- Aucune variable seule n'ouvre une fonction non retenue. Le serveur ignore ses variables, les nomme
+  au démarrage en français, et démarre. Au pilote, ou avec le retrait du code (question 5).
+- Les variables du bureau et du mobile ne rouvrent rien, même avec la porte. En v1 déjà, le serveur
+  démarre quelles qu'elles soient.
 - Aucun collègue IA ne reçoit un outil d'une fonction retirée.
 - L'authentification ne sert plus la connexion de l'application de bureau ni celle de l'application
   mobile.
@@ -108,15 +116,17 @@ Non-objectifs :
    6. `prompt.txt` et les pages du bureau dans `docs/amont-openbot/`.
 2. **Des portes fermées par défaut, une par fonction.** Chaque fonction s'ouvre par ses propres
    variables :
-   - Composio et Arcade par `COMPOSIO_API_KEY` et `ARCADE_API_KEY`
-     (`server/src/index.ts:3193-3195`) ;
+   - Composio et Arcade par `COMPOSIO_API_KEY` et `ARCADE_API_KEY`, lues à `config.ts:1768-1769` :
+     le courtier est construit par `selectProviderWiring` (`server/src/index.ts:1011-1021`), et
+     `index.ts:3193-3195` ne fait que remplir la liste Configuration ;
    - Slack et Teams par `OPENTAG_SHARED_SECRET` et `OPENTAG_URL`, les SMS par `TWILIO_*`
      (`server/src/delivery/routes.ts:421-460`) ;
    - le courriel entrant par `OPENBOT_INBOUND_EMAIL_DOMAIN`
      (`server/src/responsibilities/email.ts:32`) ;
    - la voix par `VOICE_PROVIDER`, avec `VOICE_BASE_URL` exigée pour OpenAI
      (`server/src/voice/config.ts:18-41`) ;
-   - Web Bot Auth par `WEB_BOT_AUTH=on` et `WEB_BOT_AUTH_KEY` (`server/src/web-bot-auth.ts:143`) ;
+   - Web Bot Auth par `WEB_BOT_AUTH=on` et `WEB_BOT_AUTH_KEY` (`webBotAuthFromEnv`,
+     `server/src/web-bot-auth.ts:139-145`, lu par `config.ts:1739`) ;
    - l'édition personnelle par `OPENBOT_EDITION=personal` (`server/src/config.ts:1750`).
 
    Le guide du RSSI le dit honnêtement (`docs/guide/rssi.md:34`, `:45-48`). Escouade a déjà resserré
@@ -144,12 +154,12 @@ Non-objectifs :
      (`app/src/routes/_authed/_app/bots.$agentId.reach.tsx:16-19`) : « Poursuivez une conversation
      avec ce collègue IA dans Slack, Microsoft Teams ou par SMS ». Par défaut, chaque canal dit « Pas
      encore configuré. L'administrateur doit d'abord activer Slack et Teams. »
-     (`app/src/components/delivery/reaching-you.tsx:186`). Seule l'édition personnelle masque la
+     (`app/src/components/delivery/reaching-you.tsx:187`). Seule l'édition personnelle masque la
      ligne (`settings-rows.tsx:202-216`).
    - Paramètres > Notifications, section « Où vont les nouvelles »
-     (`app/src/components/settings/update-routing.tsx:132`) : notification sur téléphone (Expo),
+     (`app/src/components/settings/update-routing.tsx:133`) : notification sur téléphone (Expo),
      Slack, Teams, SMS. Sans canal, un administrateur y lit « Comment les configurer », un lien vers
-     la documentation d'OpenTag de l'amont (`:40-41`, `:144-156`). « Vos appareils » et « Envois
+     la documentation d'OpenTag de l'amont (`CHANNEL_SETUP_DOCS`, `:41-42`, `:144-156`). « Vos appareils » et « Envois
      récents » sont déjà masqués ([#71](https://github.com/wevalue-consulting/escouade/issues/71)).
    - Administration > Permissions : `localComputer`, « Local computer access », et `slackTeams`,
      « Add Bots to Slack and Teams » (`server/src/admin/capabilities.ts:67-70`, `:80-83`), vrais par
@@ -157,15 +167,16 @@ Non-objectifs :
      `app/src/components/admin/controls/capabilities-section.tsx`.
    - Administration > Modèle : les sources « Abonnement ChatGPT » et « Abonnement Claude »
      (`app/src/components/admin/controls/model-sections.tsx:55-56`), quand le serveur les annonce.
-   - Paramètres > Apparence, ligne « Skin » (`app/src/routes/_authed/settings/index.tsx:78`,
+   - Paramètres > Apparence, ligne « Skin » (`app/src/routes/_authed/settings/index.tsx:79`,
      `app/src/skins/skin-picker.tsx:47`) : OpenDots, OpenDuet, OpenFuse (`opendots/index.ts:13`,
      `openduet/index.ts:8`, `openmuse/index.ts:15`). Chaque habillage redessine sa navigation et ses
-     écrans, en anglais, et dessine l'orbe d'OpenBot. 36 fichiers, 4 904 lignes ; un seul appelle
-     `t()`. Le choix est gardé sur le compte (`shared/user-preferences.ts:13-26`, `SKIN_IDS`,
+     écrans, en anglais, et dessine l'orbe d'OpenBot. `app/src/skins/` compte 40 fichiers suivis,
+     `skin-picker.tsx` compris, et 5 970 lignes ; un seul appelle `t()`. Le choix est gardé sur le compte (`shared/user-preferences.ts:13-26`, `SKIN_IDS`,
      défaut `openbot`).
    - Déjà masqués par #71 : Paramètres > Cet ordinateur, Administration > Ordinateurs > Dossiers de
-     cet ordinateur (`docs/guide/administrateurs.md:571-585`, mutants de
-     `server/scripts/mutants-menage-v1.ts`).
+     cet ordinateur (« Écrans masqués », `docs/guide/administrateurs.md:596-611`, mutants de
+     `server/scripts/mutants-menage-v1.ts`). Le signal est l'absence de l'application de bureau
+     (`window.__TAURI_INTERNALS__`, `app/tests/this-computer-hors-bureau.test.ts`).
 5. **Le bureau et le mobile, côté serveur.**
    - Authentification : le plugin Better Auth `electron` (client `openbot-desktop`) est enregistré
      sans condition (`server/src/auth/index.ts:245`). `GET /api/auth/desktop` sert, sans
@@ -183,16 +194,17 @@ Non-objectifs :
      `index.ts:753`) : le serveur ne démarre pas. `.env.example:248-253` propose ces deux variables.
      `OPENBOT_MODEL_OAUTH_FILE` ouvre une passerelle OAuth vers Google et xAI
      (`server/src/provider-oauth.ts:55-64`, `index.ts:3000-3001`).
-   - Approbations : `hostCommandPolicy` (`server/src/approvals/service.ts:531`, `:541-548`) et le
-     vocabulaire « shared with OpenBot Desktop » (`approvals/rule-vocabulary.ts:96`).
+   - Approbations : le réglage `hostCommands` (`server/src/approvals/service.ts:538-541`),
+     `hostCommandPolicy` (`:547-559`) et le vocabulaire « shared with OpenBot Desktop »
+     (`approvals/rule-vocabulary.ts:96`).
 6. **L'édition personnelle.** `scripts/use-personal-edition.sh:34` demande de remplir « the
    Intelligence settings ». `.env.personal.example:3` renvoie à `docs/personal-edition.md`, absent
    (la page est dans `docs/amont-openbot/`). Le paquet `examples/personal` nomme le produit OpenBot
    (`brand.yaml:7`), et le serveur le charge par défaut dans cette édition
-   (`server/src/tenant-package.ts:1006`). La mémoire y est coupée pour une raison disparue, « local
+   (`server/src/tenant-package.ts:1008`). La mémoire y est coupée pour une raison disparue, « local
    Intelligence whose licence leaves memory out » (`server/src/memory/tools.ts:82`). Le guide en
-   parle encore (`administrateurs.md:207`, `:525`, `:907` ; `agents.md:372` ; `rssi.md:27`, `:502`,
-   `:513`).
+   parle encore (`administrateurs.md:214`, `:223`, `:550`, `:932` ; `agents.md:375` ; `rssi.md:27`,
+   `:502`, `:513`).
 7. **La télémétrie produit.** `OPENBOT_PRODUCT_TELEMETRY=0` est forcée (`sovereign-defaults.ts:23`)
    et `productExportEnabled` rend faux (`server/src/telemetry/product.ts:88-93`). Restent :
    - côté serveur, la route `/api/telemetry/product-events` (`app.ts:788-792`), `product.ts`
@@ -216,7 +228,20 @@ Non-objectifs :
 
 ## Ce qu'on ajoute
 
-### 1. Une seule porte, dans `sovereign-defaults.ts` (v1)
+### 1. Une seule porte, dans `sovereign-defaults.ts` (pilote ; trois points en v1)
+
+**Tranché le 5 décembre 2026 par Félix et Yacine** (question 5). En v1, seulement trois choses,
+marquées « v1 » ci-dessous :
+
+- le courtier `host-access` n'est plus construit ;
+- `planModelForEnvironment` ne fait plus tomber le serveur ;
+- `.env.example` est nettoyé (les deux abonnements, Twilio, Expo et SES sous « Non retenu par
+  Escouade »).
+
+La porte elle-même passe au pilote administration, ou disparaît avec le retrait du code (#200). Le
+guide du RSSI dit déjà vrai sans elle : ces fonctions sont fermées tant que leur variable n'est pas
+posée (`rssi.md:34`, `:45-48`). Ce qui suit décrit la porte entière, pour le pilote, avec les trois
+points v1.
 
 - **La variable.** `OPENBOT_UPSTREAM_FEATURES` (nom proposé, au préfixe gardé en v1) liste les
   fonctions non retenues que l'exploitant rouvre, par leur clé. Sans elle,
@@ -240,7 +265,8 @@ Non-objectifs :
   variables, toujours retirées. Ce sont `OPENBOT_DESKTOP_HOST_TOKEN` (`index.ts:2952`),
   `CLAUDE_CODE_OAUTH_TOKEN`, `CHATGPT_AUTH_FILE`, `OPENBOT_MODEL_OAUTH_FILE`, `EXPO_PROJECT_ID`,
   `EXPO_ACCESS_TOKEN` et `OPENBOT_EXPO_PUSH`. Conséquences :
-  - `planModelForEnvironment` ne lève plus : le serveur démarre ;
+  - `planModelForEnvironment` ne lève plus : le serveur démarre (v1 : sans la porte, il ne rend
+    aucun plan pour ces variables) ;
   - les sources « Abonnement ChatGPT » et « Abonnement Claude » ne sont jamais annoncées ;
   - la passerelle OAuth vers Google et xAI ne s'ouvre pas ;
   - le push par Expo ne part pas.
@@ -254,7 +280,7 @@ Non-objectifs :
   servent l'application de bureau ou l'application mobile, qui ne sont pas livrées. »
 - **Le navigateur le sait.** `/api/capabilities` annonce les clés rouvertes (`upstreamFeatures`, nom
   proposé). L'app ne montre un écran d'une fonction non retenue que si sa clé y figure.
-- **Les outils du bureau.** Le courtier `host-access` n'est plus construit et ses routes ne sont plus
+- **Les outils du bureau** (v1). Le courtier `host-access` n'est plus construit et ses routes ne sont plus
   montées. `hostAccessTools` n'entre plus dans la liste d'outils (`index.ts:1768`, `:2305`,
   `:2980`). Le code part avec l'issue 4.
 - **Les textes.** Dans le même commit :
@@ -263,26 +289,35 @@ Non-objectifs :
   - le guide du RSSI réécrit ses lignes `rssi.md:34` et `:45-48` : « Fermé, sans variable qui le
     rouvre seule. OPENBOT_UPSTREAM_FEATURES le rouvre, sans prise en charge. » ;
   - la ligne « Notifications mobiles » devient « Retirées : l'application mobile n'est pas livrée » ;
-  - `.env.example:248-253` perd les deux abonnements ; `:558-582`, Twilio, Expo et SES, passent
+  - (v1) `.env.example:248-253` perd les deux abonnements ; `:558-582`, Twilio, Expo et SES, passent
     sous « Non retenu par Escouade ». Les lignes Composio et télémétrie restent à la spec 08 : les
     deux issues se coordonnent sur ce fichier.
 
-### 2. Les écrans masqués (v1)
+### 2. Les écrans masqués (v1, avant l'ouverture aux Valuers)
 
-| Écran | En v1, sans la clé |
+| Écran | En v1, d'après les signaux « non configuré » |
 |---|---|
-| Paramètres > Configuration, « More apps » et « Slack and Teams » | Le serveur ne construit pas ces lignes. Ni ligne, ni pastille, ni lien vers CopilotKit. Avec la clé, la ligne revient sans lien. |
-| Administration > Plugins, « Plus d'applications » | Absente. Les quatre routes des courtiers ramènent à la liste d'où elles partent. |
+| Paramètres > Configuration, « More apps » et « Slack and Teams » | Le serveur ne construit pas ces lignes tant que le courtier ou OpenTag n'est pas configuré. Ni ligne, ni pastille, ni lien vers CopilotKit. Configurée, la ligne revient sans lien. |
+| Administration > Plugins, « Plus d'applications » | Absente sans courtier configuré (`apps.configured` faux). Les quatre routes des courtiers ramènent alors à la liste d'où elles partent. |
 | Fiche d'un collègue IA, « Vous joindre » | Absente tant qu'aucun canal n'est disponible (`available` faux pour chacun). La route `/bots/$agentId/reach` ramène à la fiche. Tchap (#10) la rouvrira. |
 | Paramètres > Notifications, « Où vont les nouvelles » | Absente tant qu'aucun canal n'est disponible, et son lien vers OpenTag avec elle. « Points de suivi » reste ; la description de la page ne promet plus de choisir où recevoir les nouvelles. |
-| Administration > Permissions | Sans « Local computer access » ; sans « Add Bots to Slack and Teams » sauf clé `opentag`. La valeur en base reste, non lue. |
-| Administration > Modèle | Jamais « Abonnement ChatGPT » ni « Abonnement Claude ». |
-| Paramètres > Apparence, « Skin » | Absente (question 2). Un choix gardé autre que `openbot` se lit `openbot` ; `/s/$screen` ramène à l'accueil. |
-| Écrans de l'édition personnelle (`settings/_personal`) | Atteints seulement avec la clé `personal-edition`. |
+| Administration > Permissions | Sans « Local computer access » (signal « pas de bureau » de #71) ; sans « Add Bots to Slack and Teams » sauf Slack et Teams configurés (`chat`). La valeur en base reste, non lue. |
+| Administration > Modèle | Jamais « Abonnement ChatGPT » ni « Abonnement Claude » : l'app ne les montre que si le serveur les annonce, ce qu'il ne fait que sur un plan, et l'issue 1 ne rend plus de plan. |
+| Paramètres > Apparence, « Skin » | Absente, sans condition (question 2). Un choix gardé autre que `openbot` se lit `openbot` ; `/s/$screen` ramène à l'accueil. |
+| Écrans de l'édition personnelle (`settings/_personal`) | Atteints seulement sous `OPENBOT_EDITION=personal`, comme aujourd'hui (`edition` de `/api/capabilities`, `_personal.tsx:17`). |
 
 - Chaque écran masqué l'est par une condition qu'un test vérifie, et chaque condition a son mutant,
-  sur le modèle de `server/scripts/mutants-menage-v1.ts` (#71).
-- Le guide de l'administrateur, « Écrans masqués » (`administrateurs.md:571-585`), liste ces écrans
+  sur le modèle de `server/scripts/mutants-menage-v1.ts` (#71) : le script sort en erreur si un
+  mutant survit.
+- **Les signaux** (question 5, tranchée) : les écrans se masquent d'après les signaux « non
+  configuré » qui existent déjà, sans `upstreamFeatures` : `apps.configured` et `chat` de
+  `/api/capabilities` (`index.ts:3193-3197`), `available` de chaque canal, `edition`, et la liste
+  Configuration construite d'après les clés. Cette issue ne dépend pas de l'issue 1. Si la porte
+  vient au pilote, sa clé s'ajoute à ces conditions (§1, « Le navigateur le sait »). Réserve, à
+  vérifier dans l'issue : certaines lignes n'ont pas de signal. Les habillages n'en ont aucun : ils se
+  masquent sans condition. « Local computer access » dépend du signal « pas de bureau » de #71, pas
+  du courtier ni des canaux.
+- Le guide de l'administrateur, « Écrans masqués » (`administrateurs.md:596-611`), liste ces écrans
   et dit ce qui les rouvre. `docs/guide/agents.md` ne parle d'aucun : rien à y changer.
 
 ### 3. L'authentification sans le bureau ni le mobile (v1)
@@ -296,8 +331,9 @@ Partent :
   `app/src/components/desktop/desktop-return.tsx`).
 
 Ce retrait est petit, et il ferme une surface de session dans une zone sensible, avant
-l'homologation : il entre en v1 (question 4). Le guide du RSSI le dit dans sa section sur
-l'authentification.
+l'homologation : il entre en v1, pour l'homologation et non pour l'ouverture aux Valuers
+(question 4). Le guide du RSSI le dit dans sa section sur l'authentification. La connexion Entra
+depuis le navigateur ne change pas.
 
 ### 4. Le retrait du code, fonction par fonction (plus tard)
 
@@ -306,7 +342,7 @@ Règles communes :
 - Une PR par fonction, qui retire son code, ses tests, ses variables, ses lignes de
   `docs/configuration.md` et de `.env.example`, et ses pages de `docs/amont-openbot/` qui ne
   décrivent qu'elle.
-- La clé de la fonction sort de `OPENBOT_UPSTREAM_FEATURES`. Ses variables rejoignent la liste des
+- Si la porte existe, la clé de la fonction sort de `OPENBOT_UPSTREAM_FEATURES`. Ses variables rejoignent la liste des
   variables « plus lues », nommées au démarrage comme celles d'Intelligence.
 - Un test qui ne couvre que le code retiré part avec lui : ce n'est pas un test mis de côté
   (CLAUDE.md, règle 3). Un test d'une fonction gardée qui citait la fonction retirée est réécrit.
@@ -315,9 +351,9 @@ Règles communes :
 
 | Fonction | Ce qui part (ordre de grandeur) |
 |---|---|
-| Application de bureau | `app/src/lib/desktop/`, `app/src/components/desktop/`, `server/src/host-access/` (≈ 2 000 lignes) ; `this-computer.tsx` (657), `usage-data.tsx`, `update-banner.tsx`, `desktop-connection-failure.ts`, `agents/plan-model.ts` (498, importé par 5 modules), `provider-oauth.ts` ; `hostCommandPolicy` et « OpenBot Desktop » des approbations ; le service compose `agent-harness` ; la ligne `administrateurs.md:362` (« la fenêtre OpenBot Desktop ») et la mention de `rssi.md:32`. |
+| Application de bureau | `app/src/lib/desktop/`, `app/src/components/desktop/`, `server/src/host-access/` (≈ 2 000 lignes) ; `this-computer.tsx` (657), `usage-data.tsx`, `update-banner.tsx`, `desktop-connection-failure.ts`, `agents/plan-model.ts` (498, importé par 5 modules), `provider-oauth.ts` ; `hostCommands`, `hostCommandPolicy` et « OpenBot Desktop » des approbations ; le service compose `agent-harness` ; la ligne `administrateurs.md:377` (« la fenêtre OpenBot Desktop ») et la mention de `rssi.md:32`. |
 | Application mobile | `server/src/delivery/push.ts` (Expo), les variables `EXPO_*` et `OPENBOT_EXPO_PUSH`, « Vos appareils » et la notification sur téléphone. |
-| Édition personnelle | `OPENBOT_EDITION`, `scripts/use-personal-edition.sh`, `.env.personal.example`, `examples/personal`, `app/src/routes/_authed/settings/_personal*`, les branches `personal` de l'app et du serveur, `TRADEMARKED` de `brand-name.tsx`, le test `memory-runtime.test.ts:100` ; les mentions du guide (`administrateurs.md:207`, `:525`, `:907`, `agents.md:372`, `rssi.md:27`, `:502`, `:513`). |
+| Édition personnelle | `OPENBOT_EDITION`, `scripts/use-personal-edition.sh`, `.env.personal.example`, `examples/personal`, `app/src/routes/_authed/settings/_personal*`, les branches `personal` de l'app et du serveur, `TRADEMARKED` de `brand-name.tsx`, le test `memory-runtime.test.ts:100` ; les mentions du guide (`administrateurs.md:214`, `:223`, `:550`, `:932`, `agents.md:375`, `rssi.md:27`, `:502`, `:513`). |
 | Harnais sans image | Les 13 entrées de `shared/harnesses.json` à image `agent-*`, leurs lignes de `model-providers.json`, et les exemples `langgraph-bot`, `mastra-bot`, `pydantic-ai-bot`. `byo-url` reste. |
 | Courtiers Composio et Arcade | `server/src/plugins/composio*`, `composio-client/`, `route-groups/composio-apps.ts` (≈ 8 300 lignes), Arcade (≈ 2 950), `plugins/broker.ts` (1 284) ; leurs écrans et `provider-vocabulary.ts` ; les formes de Composio citées par `approvals/policy.ts:705`, `:734`, `approvals/rule-check.ts:110`, `approvals/rule-translate.ts:63`. |
 | Slack et Teams par OpenTag | `server/src/delivery/opentag.ts` et `opentag-agent.ts` (1 337 lignes), `server/src/identity/slack-redeem.ts`, la permission `slackTeams`, « Vous joindre » dans sa forme actuelle. |
@@ -325,7 +361,7 @@ Règles communes :
 | Courriel entrant par SES | `server/src/responsibilities/email.ts` (442 lignes), sa route. |
 | Voix en direct | `server/src/voice/`, son écran. La dictée (`TRANSCRIPTION_*`) reste. |
 | Web Bot Auth | `server/src/web-bot-auth.ts` et `agent-computer/src/web-bot-auth.ts`, avec leurs tests. |
-| Habillages | `app/src/skins/` (36 fichiers), `skin-picker.tsx`, `/s/$screen`, `SKIN_IDS` réduit à `openbot`, 12 fichiers de test ; puis `agent-orb.tsx`, `ai-core.tsx` et les styles `.agent-orb`, que plus rien ne rend (spec 10). |
+| Habillages | `app/src/skins/` (40 fichiers, `skin-picker.tsx` compris), `/s/$screen`, `SKIN_IDS` réduit à `openbot`, leurs tests (`app/tests/skins*`, `avatar-skin.test.tsx`) ; puis `agent-orb.tsx`, `ai-core.tsx` et les styles `.agent-orb`, que plus rien ne rend (spec 10). |
 
 ### 5. Le ménage (plus tard)
 
@@ -371,35 +407,68 @@ Règles communes :
 
 | Risque | Mesure |
 |---|---|
-| Un déploiement qui se servait de Composio ou d'OpenTag le perd à la mise à jour. | Le démarrage nomme les variables ignorées et la clé qui les rouvre ; la note de version le dit. Aucune instance Escouade n'est encore installée (#19). |
-| La porte oublie une variable, et une fonction reste ouverte. | Un test lit la table et vérifie que chaque variable lue par le code d'une fonction non retenue est couverte. Un test démarre le serveur complet avec toutes ces variables posées et vérifie qu'aucune connexion ne sort de la boucle locale, sur le modèle de `server/tests/egress-copilotkit.integration.test.ts`. |
-| Des tests démarrent le serveur avec une fonction non retenue. | La plupart des tests passent leur environnement à `loadConfig` et n'importent pas `sovereign-defaults.ts`. L'issue relève ceux qui démarrent le serveur complet ; ils posent la clé, seul usage admis. |
+| Un déploiement qui se servait de Composio ou d'OpenTag le perd quand la porte arrive (pilote) ou quand son code part (#200). | En v1, rien ne change pour lui : les écrans suivent les signaux « configuré ». Ensuite, le démarrage nomme les variables ignorées et la clé qui les rouvre ; la note de version le dit. L'instance WeValue tourne déjà : après la mise à jour, son exploitant lit le journal de démarrage, qui nomme toute variable ignorée. |
+| La porte oublie une variable, et une fonction reste ouverte. | Au pilote, avec la porte : une liste de fichiers par fonction ; un test y cherche les lectures de variables (`process.env.X`, `environment.X`, `optional(environment, "X")`) et compare ce qu'il trouve à la table. Un test démarre le serveur complet avec toutes ces variables posées et vérifie qu'aucune connexion ne sort de la boucle locale, sur le modèle de `server/tests/egress-copilotkit.integration.test.ts`. |
+| Des tests démarrent le serveur avec une fonction non retenue. | Au pilote, avec la porte. La plupart des tests passent leur environnement à `loadConfig` et n'importent pas `sovereign-defaults.ts`. L'issue relève ceux qui démarrent le serveur complet ; ils posent la clé, seul usage admis. |
 | Un ancien lien mène à un écran masqué. | Chaque route masquée ramène à l'écran parent, comme pour #71. |
 | Le retrait touche les approbations et l'identité. | Une PR par fonction, label `zone-sensible`, revue d'agent. Les règles d'approbation gardent leurs tests ; seuls changent les cas qui citaient une forme de Composio. |
 | La spec 08 et cette spec réécrivent `.env.example` et le guide du RSSI en même temps. | Lignes partagées : Composio et télémétrie à la spec 08, le reste ici. La seconde PR se rebase sur la première. |
 | Retirer `examples/fintech` casse 12 fichiers de test. | Les tests changent de paquet avant le retrait, dans la même PR. |
+| Le retrait du code laisse des données en base (connexion Composio, liaison OpenTag, choix d'habillage, permission). | Elles restent, non lues. Une purge demanderait une migration avec `DROP` : elle attend le go explicite de Félix, comme pour #32. Aucune issue v1 de cette spec ne retire de données ni n'ajoute de migration. |
 
 ## Questions ouvertes
 
+La session de pilotage a relu ces questions le 5 décembre 2026 (PR #173), et Félix et Yacine ont
+tranché le même jour les choix qu'elle leur laissait. Les marques sont celles de la spec 08 :
+« Tranché le 5 décembre 2026 par Félix et Yacine », « Tranché par le pilotage le 5 décembre
+2026 ». Une question sans marque se tranche avec
+sa proposition, sauf avis contraire d'un mainteneur (règle du README).
+
 1. **Fermer et masquer en v1, retirer le code ensuite ?** C'est la décision 3 proposée par #170, à
-   valider par Félix et Yacine. Proposition : oui, par la porte `OPENBOT_UPSTREAM_FEATURES`,
-   documentée comme « non prise en charge », et sans porte pour le bureau et le mobile. Le code part
-   ensuite, une fonction par issue. Le coût de fusion avec l'amont n'entre pas en compte : il n'y a
-   plus de fusion (voie écartée 5).
-2. **Les habillages : masqués en v1, ou retirés tout de suite ?** Proposition : masqués en v1. Le
-   choix gardé sur le compte se lit `openbot`, et `/s/$screen` ramène à l'accueil. Le code part
-   ensuite, avec l'orbe d'OpenBot qu'ils sont les derniers à dessiner (spec 10).
-3. **L'outillage de l'amont.** Proposition : `scripts/integrate-upstream.ts` et ses deux tests
-   partent, puisque le fork ne fusionne plus l'amont. `scripts/update.ts`, `scripts/update-local.ts`
-   et `scripts/release-manifest.ts` servent la mise à jour d'une instance : ils restent, et la
-   mention d'`integrate-upstream.ts` dans `scripts/update-local.ts` part avec lui. La spec 12 ne les
-   touche pas.
-4. **L'authentification du bureau et du mobile en v1 ?** Proposition : oui (§3). Le changement est
-   petit, il ferme une surface de session dans une zone sensible, et il précède l'homologation.
+   valider par Félix et Yacine. Proposition : oui. En v1, les écrans se masquent et trois points se
+   ferment côté serveur (question 5). La porte `OPENBOT_UPSTREAM_FEATURES`, documentée comme « non
+   prise en charge », et sans porte pour le bureau et le mobile, vient au pilote ou disparaît avec le
+   code. Le code part ensuite, une fonction par issue. Le coût de fusion avec l'amont n'entre pas en
+   compte : il n'y a plus de fusion (voie écartée 5).
+2. **Les habillages.** **Tranché par le pilotage le 5 décembre 2026.** Masqués en v1, retirés plus
+   tard. Le choix gardé sur le compte se lit `openbot`, et `/s/$screen` ramène à l'accueil. Le code
+   part ensuite, avec l'orbe d'OpenBot qu'ils sont les derniers à dessiner (spec 10).
+3. **L'outillage de l'amont.** **Tranché par le pilotage le 5 décembre 2026.**
+   `scripts/integrate-upstream.ts` et ses deux tests partent, puisque le fork ne fusionne plus
+   l'amont. `scripts/update.ts`, `scripts/update-local.ts` et `scripts/release-manifest.ts` servent
+   la mise à jour d'une instance : ils restent, et la mention d'`integrate-upstream.ts` dans
+   `scripts/update-local.ts` part avec lui. La spec 12 ne les touche pas.
+4. **L'authentification du bureau et du mobile en v1.** **Tranché par le pilotage le 5 décembre
+   2026.** Oui (§3), pour l'homologation, pas pour l'ouverture aux Valuers. Le changement est petit,
+   il ferme une surface de session dans une zone sensible, et il précède l'homologation.
+5. **La porte unique : en v1 ou plus tard ?** **Tranché le 5 décembre 2026 par Félix et Yacine** :
+   en v1, seulement trois choses : `host-access` n'est plus construit, `planModelForEnvironment` ne
+   fait plus tomber le serveur, `.env.example` est nettoyé. L'issue 2 masque les écrans d'après les
+   signaux « non configuré » qui existent déjà, sans dépendre de l'issue 1 (réserve au §2 : les
+   habillages et « Local computer access »). La porte passe au pilote administration, ou disparaît
+   avec l'issue 5 (#200). Elle coûte cher (taille L : une table des variables, un test qui prouve que
+   chaque variable est couverte, un test de sortie réseau), et le guide du RSSI dit déjà vrai sans
+   elle (`rssi.md:34`, `:45-48`).
+   Écartées : toute la porte en v1 ; rien de l'issue 1 en v1.
+6. **Ce qui précède l'ouverture de l'instance WeValue aux Valuers.** **Tranché le 5 décembre 2026
+   par Félix et Yacine** : (b), comme la question 8 de la spec 08. L'issue 2 (les écrans en anglais
+   et sans effet) passe avant les Valuers ; l'issue 1, réduite à ses trois points v1, et l'issue 3
+   passent avant l'homologation. Un Valuer voit les écrans ; il ne voit ni la porte ni
+   l'authentification du bureau.
+   Écartées : (a), les issues 1 à 3 avant les Valuers ; (c), rien avant les Valuers.
 
 ## Terminé quand
 
-En v1 :
+Issue 1, fermer côté serveur (v1, trois points, question 5) :
+
+- Avec `CLAUDE_CODE_OAUTH_TOKEN` ou `CHATGPT_AUTH_FILE` posée, le serveur démarre (test).
+- `host_list_folders` n'est dans la liste d'outils d'aucun collègue IA, et `/api/host-access`
+  répond 404 (test).
+- `.env.example` ne propose plus les deux abonnements, et range Twilio, Expo et SES sous « Non
+  retenu par Escouade ».
+
+La porte, au pilote, si elle ne disparaît pas avec l'issue 5. Ces critères quittent #181 ; si la
+porte reste, elle aura sa propre issue :
 
 - Un test démarre le serveur complet, sans `OPENBOT_UPSTREAM_FEATURES`, avec les variables de chaque
   fonction de la table, du bureau et du mobile posées. Le serveur démarre et nomme chaque variable
@@ -408,49 +477,75 @@ En v1 :
 - `server/tests/sovereign-defaults.test.ts` vérifie que chaque clé rouvre ses variables et elles
   seules, qu'aucune clé ne rouvre celles du bureau et du mobile, et qu'une clé inconnue refuse le
   démarrage avec son message.
-- Avec `CLAUDE_CODE_OAUTH_TOKEN` ou `CHATGPT_AUTH_FILE` posée, le serveur démarre (test).
-- `host_list_folders` n'est dans la liste d'outils d'aucun collègue IA, et `/api/host-access`
-  répond 404 (test).
+- Chaque variable lue par le code d'une fonction non retenue est couverte. Une liste de fichiers par
+  fonction ; un test y cherche `process.env.X`, `environment.X` et `optional(environment, "X")`, et
+  compare ce qu'il trouve à la table.
+- `docs/configuration.md` et `docs/guide/rssi.md` disent la porte.
+
+Issue 2, les écrans :
+
+- Les tests de l'app vérifient chaque ligne de la table du §2, avec et sans son signal
+  « configuré », et chaque condition a son mutant. Les habillages se vérifient absents sans
+  condition. Le script de mutants
+  sort en erreur si un mutant survit, comme `server/scripts/mutants-menage-v1.ts`.
+- `docs/guide/administrateurs.md` (« Écrans masqués ») dit les écrans masqués et ce qui les rouvre.
+
+Issue 3, l'authentification :
+
 - `/api/auth/desktop` répond 404, et aucun plugin `electron` ni `expo` n'est enregistré (test).
-- Les tests de l'app vérifient chaque ligne de la table du §2, avec et sans la clé, et chaque
-  condition a son mutant.
-- `docs/configuration.md`, `docs/guide/rssi.md`, `docs/guide/administrateurs.md` (« Écrans
-  masqués ») et `.env.example` disent la porte et les écrans masqués.
+- La connexion Entra depuis le navigateur passe toujours (tests existants verts).
+- Le guide du RSSI dit, dans sa section sur l'authentification, que l'application de bureau et
+  l'application mobile ne s'y connectent plus.
 
 Plus tard :
 
-- Pour chaque fonction retirée, aucun fichier de sa liste ne reste. Sa clé n'est plus admise par la
-  porte, et ses variables sont nommées au démarrage comme « plus lues ». `bun test` et
+- Pour chaque fonction retirée, aucun fichier de sa liste ne reste. Si la porte existe, sa clé n'y est plus
+  admise ; ses variables sont nommées au démarrage comme « plus lues ». `bun test` et
   `bunx tsc --noEmit` passent dans `server/` et `app/`.
 - `agent-orb.tsx` et `ai-core.tsx` sont retirés, et `rg AgentOrb app/src` ne trouve rien.
 - `plan-retrait-intelligence.md:128-131`, « Reste à retirer », est vide, et le plan note le retrait.
 
 ## Découpage en issues
 
-Toutes dans le dépôt `escouade`, lot hors lot.
+Toutes dans le dépôt `escouade`, lot hors lot. Le ménage v1 déjà fusionné (#31, #37, #42, #71, PR
+#57) n'a fait aucune des suppressions de cette spec : #71 a masqué quatre écrans et filtré les
+harnais du formulaire, mais leur code reste, et `shared/harnesses.json` aussi
+(`shared/harnesses.ts:104-111`) ; #31 a retiré Learning, pas l'édition personnelle.
 
-1. Fermer les fonctions non retenues côté serveur : la porte `OPENBOT_UPSTREAM_FEATURES`, le bureau
-   et le mobile sans porte, les outils `host_*` retirés de la liste, `configuration.md`, guide du
-   RSSI, `.env.example` (§1) (v1). Zone sensible : oui, `server/src/sovereign-defaults.ts` et sortie
-   réseau. Prérequis : question 1 tranchée ; se coordonne avec la spec 08, issue 5, sur
-   `.env.example`. [#181](https://github.com/wevalue-consulting/escouade/issues/181).
+1. Fermer côté serveur, en trois points : le courtier `host-access` n'est plus construit et les
+   outils `host_*` quittent la liste, `planModelForEnvironment` ne fait plus tomber le serveur,
+   `.env.example` est nettoyé (§1) (v1, avant l'homologation ; question 5 tranchée). La porte
+   `OPENBOT_UPSTREAM_FEATURES`, le bureau et le mobile sans porte, `configuration.md` et le guide du
+   RSSI passent au pilote, ou disparaissent avec l'issue 5. Zone sensible : oui, sortie réseau ;
+   `server/src/sovereign-defaults.ts` au pilote, avec la porte. Prérequis : aucun. Vient après #179 (spec 08, issue 5), avec qui elle partage les lignes Composio de `.env.example`. La
+   porte, si elle reste au pilote, rend sans objet le point 1 de #5 (SES, déjà fermé par défaut) et les points
+   Slack de #104. [#181](https://github.com/wevalue-consulting/escouade/issues/181).
 2. Masquer les écrans des fonctions non retenues : Configuration, Plugins, « Vous joindre »,
    Notifications, Permissions, Modèle, habillages, avec leurs mutants et le guide de
-   l'administrateur (§2) (v1). Zone sensible : non. Prérequis : issue 1 (`upstreamFeatures`),
-   question 2 tranchée. [#182](https://github.com/wevalue-consulting/escouade/issues/182).
+   l'administrateur (§2) (v1, avant l'ouverture aux Valuers). Zone sensible : non. Prérequis : aucun ; les
+   écrans se masquent d'après les signaux « non configuré », sans l'issue 1 (question 5 tranchée).
+   Suite de #71.
+   [#182](https://github.com/wevalue-consulting/escouade/issues/182).
 3. Retirer de l'authentification les connexions de l'application de bureau et de l'application
-   mobile (§3) (v1). Zone sensible : oui, `server/src/auth/`. Prérequis : question 4 tranchée.
-   Reprend une part des points 1 et 2 du commentaire de passation de #14. [#183](https://github.com/wevalue-consulting/escouade/issues/183).
+   mobile (§3) (v1, avant l'homologation). Zone sensible : oui, `server/src/auth/`. Prérequis :
+   aucun, indépendante. Reprend une part des points 1 et 2 du commentaire de passation de #14, et
+   retire une tâche à #193 (la page « Sign in to OpenBot »). [#183](https://github.com/wevalue-consulting/escouade/issues/183).
 4. Retirer le code de l'application de bureau, de l'application mobile, de l'édition personnelle et
    des harnais sans image (§4) (plus tard). Zone sensible : oui, `server/src/approvals/` et
    `server/src/auth/organization.ts`. Prérequis : issues 1 à 3. Reprend les points 1 à 4 du
    commentaire de passation de #14, sauf `examples/fintech` (issue 6), et les pages du bureau de son
-   point 6. [#199](https://github.com/wevalue-consulting/escouade/issues/199).
+   point 6. Plusieurs PR. [#199](https://github.com/wevalue-consulting/escouade/issues/199).
 5. Retirer le code des courtiers, d'OpenTag, de Twilio, de SES, de la voix, de Web Bot Auth et des
    habillages, une PR par fonction (§4) (plus tard). Zone sensible : oui,
    `server/src/identity/slack-redeem.ts` et `server/src/approvals/`. Prérequis : issues 1 et 2 ;
-   pour les habillages, spec 10, issue 1 (l'orbe remplacée ailleurs). [#200](https://github.com/wevalue-consulting/escouade/issues/200).
+   pour les habillages, spec 10, issue 1 (l'orbe remplacée ailleurs). Environ 20 000 lignes, rend
+   sans objet la part Slack de #104. [#200](https://github.com/wevalue-consulting/escouade/issues/200).
 6. Ménage : télémétrie produit, redirections héritées, `examples/fintech`, fixtures orphelines,
-   outillage d'intégration de l'amont (§5) (plus tard). Zone sensible : non. Prérequis : question 3
-   tranchée. Reprend le point 5 du commentaire de
-   passation de #14, pour la part d'intégration de l'amont ; `prompt.txt` (point 6) reste à #106. [#201](https://github.com/wevalue-consulting/escouade/issues/201).
+   outillage d'intégration de l'amont (§5) (plus tard). Zone sensible : non. Prérequis : aucun
+   (question 3 tranchée). Reprend le point 5 du commentaire de passation de #14, pour la part
+   d'intégration de l'amont ; `prompt.txt` (point 6) reste à #106. [#201](https://github.com/wevalue-consulting/escouade/issues/201).
+
+Hors spec, rattachée à cette spec par un non-objectif : Albert vérifié dans la liste Configuration
+([#192](https://github.com/wevalue-consulting/escouade/issues/192)). Elle vient après #175 (spec 08,
+issue 1), qui touche les mêmes fichiers ; le pilotage la propose au pilote administration, puisque
+seul l'écran de l'administrateur est touché.

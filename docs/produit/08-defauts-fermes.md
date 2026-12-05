@@ -7,15 +7,22 @@ Statut : proposée le 5 décembre 2026 d'après l'analyse de cohérence de `main
 ([#170](https://github.com/wevalue-consulting/escouade/issues/170)), à relire par la session de
 pilotage de Félix.
 
-Étape : v1, avant l'installation de l'instance WeValue
-([#19](https://github.com/wevalue-consulting/escouade/issues/19)). Lot : homologation.
+Étape : v1. L'instance WeValue est déjà installée : elle tourne sur l'image de ce dépôt (v0.2.5
+depuis le 5 décembre 2026). Reste son ouverture aux Valuers
+([#19](https://github.com/wevalue-consulting/escouade/issues/19)). Avant cette ouverture, cette spec ne demande
+que deux réglages à l'écran de l'instance, sans code ; son code vient avant l'homologation
+(question 8). Lot : homologation.
+
+Relue par la session de pilotage le 5 décembre 2026 (PR #173). Les choix qu'elle laissait ouverts
+sont tranchés le même jour par Félix et Yacine. Les références au code sont relues sur `main` au
+commit `50e012b`.
 
 ## Pourquoi
 
 Le guide du RSSI (`docs/guide/rssi.md`) sert de base au dossier d'homologation. Sa règle de tête :
 « rien ne sort sans une variable que l'exploitant a écrite lui-même, ou sans une décision d'un
 administrateur à l'écran » (`rssi.md:13-14`). L'analyse de cohérence du 5 décembre 2026, faite sur
-`main` au commit `b162f4e` et revérifiée ici sur `2eee433`, trouve des défauts ouverts que ce guide
+`main` au commit `b162f4e` et revérifiée ici sur `50e012b`, trouve des défauts ouverts que ce guide
 présente comme fermés, ou qu'il ne dit pas :
 
 - une clé de modèle posée sans adresse part chez OpenAI ou Anthropic ;
@@ -30,8 +37,10 @@ présente comme fermés, ou qu'il ne dit pas :
 
 Un administrateur qui suit le guide d'installation (`cp .env.example .env`, puis
 `bash scripts/start.sh`, `docs/guide/administrateurs.md:31-45`) a tous ces défauts. Le profil
-souverain (`.env.souverain.example`) en ferme une partie, s'il est recopié. L'instance WeValue sera la
-première installation réelle : ces défauts doivent être fermés avant.
+souverain (`.env.souverain.example`) en ferme une partie, s'il est recopié. L'instance WeValue est
+déjà installée : avant son ouverture aux Valuers, elle règle à l'écran les catégories sensibles et
+sa liste réseau ; le code ferme le reste avant l'homologation (question 8). Chaque défaut qui change la touche donc à sa mise à jour : chaque issue dit ce
+que l'instance pose avant la version qui le porte.
 
 Principe : ce que le guide du RSSI promet est le comportement par défaut, sans réglage. Ce qui
 s'ouvre s'ouvre par une variable que l'exploitant écrit, ou par un administrateur à l'écran. Là où le
@@ -111,30 +120,43 @@ Non-objectifs :
    (`curl --noproxy '*'`) échappe au proxy du filtre (`rssi.md:26`, #112).
 4. **Les validations et la politique d'action.** Sept catégories d'actions sensibles
    (`server/src/approvals/types.ts:36-52`), réglées dans Administration > Validations > Actions
-   soumises à validation. Sans réglage, chacune vaut « Les membres choisissent »
-   (`server/src/approvals/store.ts:50-56`, `server/src/approvals/policy.ts:917`,
-   `app/src/components/approvals/team-settings.tsx:274`) : la carte offre « Pour cette
-   conversation » et « Toujours ici », qui laissent ensuite passer l'action sans demander
-   (`policy.ts:957-967`, `docs/guide/agents.md:220`). « Demander à chaque fois » ferme la carte et
-   suspend les autorisations antérieures (`docs/approvals.md:79`) ; le guide de l'administrateur le
-   recommande sans que rien l'applique (`administrateurs.md:410-411`). La Vigilance renforcée, posée
+   soumises à validation. Sans réglage, chacune vaut « Les membres choisissent » : la table de
+   l'équipe n'en règle aucune (`DEFAULT_TEAM`, `actionKinds: {}`,
+   `server/src/approvals/store.ts:50-56`), et le défaut `"open"` est lu par `closedKind`
+   (`server/src/approvals/policy.ts:917`) et par l'écran
+   (`app/src/components/approvals/team-settings.tsx:274`). La carte offre alors « Pour cette
+   conversation » et « Toujours ici », qui laissent ensuite passer l'action sans demander (la
+   décision couche par couche, `policy.ts:984-994` ; `docs/guide/agents.md:220`). « Demander à chaque
+   fois » ferme la carte et suspend les autorisations antérieures (`docs/approvals.md:79`) ; le guide
+   de l'administrateur le recommande sans que rien l'applique (« Décider ce qui demande une
+   validation », `administrateurs.md:425-426`). `closedKind` décide avant les règles : il est appelé
+   à `policy.ts:1059-1061`, avant la règle la plus stricte (`:1072-1092`). Une catégorie fermée
+   l'emporte donc sur toute règle, même plus stricte. Toutes les cartes ne passent pas par
+   `closedKind` : celle d'un partage privé est ouverte directement dans le store
+   (`createPrivateShareCheck`, `server/src/proactive/private-share.ts:197`, câblé à
+   `server/src/index.ts:1167-1169` et `:2400`), sans `decideAction`
+   (`server/src/approvals/service.ts:203`) ;
+   [#174](https://github.com/wevalue-consulting/escouade/issues/174) la ferme. La Vigilance renforcée, posée
    par le déploiement depuis #132 (`OPENBOT_ASK_BEFORE_CHANGES_DEFAULT=true` dans
    `.env.souverain.example:24`), fait demander avant toute modification, mais ne ferme pas la carte.
    Le guide du RSSI écrit que ces actions « demandent toujours une validation » (`rssi.md:68-70`).
    [#169](https://github.com/wevalue-consulting/escouade/issues/169) suit d'autres cartes qui
    offrent un choix durable sans effet ;
    [#158](https://github.com/wevalue-consulting/escouade/issues/158), fusionnée par la PR #168, a
-   fermé la carte d'une règle d'équipe « Agir si c'est déjà autorisé ». La politique d'action (CEL) livrée autorise tout
+   fermé la carte d'une règle d'équipe « Agir si c'est déjà autorisé » ;
+   [#171](https://github.com/wevalue-consulting/escouade/issues/171), fusionnée par la PR #172, garde
+   fermée la carte d'une tâche. La politique d'action (CEL) livrée autorise tout
    (`DEFAULT_ACTION_POLICY`, `allow: ["true"]`, `server/src/computer/policy-store.ts:41-56`), tant
    que ni `AGENT_COMPUTER_POLICY` ni l'écran Règles d'action ne l'ont remplacée
    (`server/src/index.ts:616-617`, `server/src/config.ts:1536-1540`). Le moteur, lui, refuse ce
    qu'aucune règle n'autorise et refuse sur une règle cassée. Le guide du RSSI annonce « Refus par
-   défaut » (`rssi.md:64-65`), comme `README.md:69` et `administrateurs.md:466-467`.
+   défaut » (`rssi.md:64-65`), comme `README.md:69` et « Écrire des règles d'action »
+   (« Sans règle `allow` vraie, rien n'est permis », `administrateurs.md:493`).
 5. **Les applications du catalogue.** `catalogueOffered` ne ferme que les fournisseurs de recherche
    et SearXNG. Google Drive (`catalogue.ts:573-577`) et Notion (`:647-651`) sont offerts dans
    Administration > Plugins sur tout déploiement : Google Drive après l'inscription d'un client OAuth
-   Google par l'administrateur, Notion sans rien (enregistrement dynamique,
-   `administrateurs.md:811`). Une entrée fermée déjà en base reste affichée, mais ses appels sont
+   Google par l'administrateur, Notion sans rien (enregistrement dynamique, « Brancher Microsoft 365
+   et Notion », `administrateurs.md:836`). Une entrée fermée déjà en base reste affichée, mais ses appels sont
    refusés (`closedEntryRefusal`). Le guide du RSSI range ces deux connecteurs « Sur décision d'un
    administrateur » (`rssi.md:41`). [#18](https://github.com/wevalue-consulting/escouade/issues/18)
    (Notion, v1, fermée) demandait que, « sans l'autorisation du déploiement, le connecteur ne soit
@@ -146,7 +168,7 @@ Non-objectifs :
    d'impasse, mais le paquet par défaut renvoie à une application que le fork ne retient pas, alors
    que la proposition de départ de Courrier passe par Docs (`agents.yaml:53-58`). « Trouver une page
    Notion » (`skills.yaml:35-45`) n'est accordée à personne. `knowledge.yaml` déclare Google Drive
-   et OneDrive, et rien ne le lit (`server/src/tenant-package.ts:317-329`).
+   et OneDrive, et rien ne le lit (`server/src/tenant-package.ts:319-330`).
 6. **Les sources de mémoire automatiques.** Sans réglage, chaque application qu'une personne a
    connectée avec son compte devient une source de mémoire de ses collègues IA, lue en tâche de fond
    à son nom (`server/src/memory/defaults.ts:12-14`, `server/src/memory/ingestion.ts:410`).
@@ -160,8 +182,9 @@ Non-objectifs :
    service `server` de `docker-compose.yml:122`. Cette clé chiffre le coffre (clés, jetons des
    connexions de chaque personne) et signe les assertions des relais
    (`server/src/agents/handoff-wiring.ts:181`) et des exécutions validées
-   (`server/src/index.ts:2316`). Le guide d'installation ne la fait pas générer, ni lancer le
-   `bun install` du `README.md:106`. Le guide du RSSI écrit « Secrets : stockés chiffrés »
+   (`server/src/index.ts:2316`). Une clé absente refuse déjà le démarrage, en anglais
+   (`required()`, `config.ts:522-528`, appelée par `keyEncryptionKey` à `:576`). Le guide
+   d'installation ne la fait pas générer, ni lancer le `bun install` du `README.md:106`. Le guide du RSSI écrit « Secrets : stockés chiffrés »
    (`rssi.md:71`) et ne cite la clé nulle part dans « Ce qu'il faut vérifier soi-même ».
    `BETTER_AUTH_SECRET` est déjà vérifiée (`config.ts:999-1014`).
 8. **L'installation d'essai.** Quand `COMPOSIO_API_KEY` est vide, ce que demande le profil
@@ -187,11 +210,15 @@ Non-objectifs :
      `app/src/lib/agents/isolation.ts:31-34`) ;
    - l'ordinateur partagé (`AGENT_COMPUTER_URL`, image tout-en-un, mode par défaut du chart,
      `charts/openbot/values.yaml:389`) sert tous les collègues IA de toutes les personnes ; une
-     commande lancée dans le terminal lit les autres dossiers (`administrateurs.md:862-870`).
+     commande lancée dans le terminal lit les autres dossiers (« Image tout-en-un »,
+     `administrateurs.md:887-896`). Le superviseur l'emporte quand les deux sont posés
+     (`config.ts:1501-1512`) : la composition du dépôt le pose (`docker-compose.yml:133`).
 
    Le guide du RSSI écrit « chaque collègue IA travaille dans son propre conteneur » (`rssi.md:61`),
-   sans citer ni le superviseur ni l'image tout-en-un ; de même `docs/guide/agents.md:194` et
-   `README.md:19-20`, `:61`.
+   sans citer ni le superviseur ni l'image tout-en-un. Le guide de l'agent et le README promettent
+   davantage : « Chaque collègue IA travaille sur un poste isolé » (`docs/guide/agents.md:194`),
+   « Chaque collègue IA dispose de son propre poste de travail isolé » (`README.md:19-20`), « Un poste
+   par collègue IA. » (`README.md:61` ; la suite, « un conteneur par personne », est juste).
 10. **Le registre.** Le déclencheur refuse toute modification d'une ligne, et toute suppression
     sauf celle d'une ligne plus ancienne que la durée qu'une session déclare dans
     `openbot.audit_retention_days` (`server/drizzle/0007_audit_retention_window.sql:26-44`). La
@@ -216,14 +243,18 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
   `OPENAI_BASE_URL`, `ANTHROPIC_API_KEY` avec `ANTHROPIC_BASE_URL`, une clé de genre « Modèle » du
   coffre avec l'adresse du fournisseur du paquet. OpenAI ou Anthropic en direct restent possibles :
   l'exploitant écrit leur adresse.
-- **Au démarrage.** Une clé sans son adresse refuse le démarrage :
+- **Au démarrage.** Une clé posée par variable sans son adresse refuse le démarrage :
   « OPENAI_API_KEY est posée, mais pas OPENAI_BASE_URL : Escouade n'envoie pas les conversations à
   une adresse que personne n'a écrite. Écrivez l'adresse du fournisseur dans OPENAI_BASE_URL
   (Albert : https://albert.api.etalab.gouv.fr/v1 ; OpenAI : https://api.openai.com/v1), puis
-  redémarrez Escouade. » Même texte pour Anthropic. Pour une clé du coffre : « Une clé de modèle
-  est enregistrée dans Administration > Identifiants, mais OPENAI_BASE_URL n'est pas écrite. Écrivez
-  l'adresse du fournisseur dans OPENAI_BASE_URL, puis redémarrez Escouade. » Sans clé ni adresse, le
-  serveur démarre comme aujourd'hui, et aucun appel au modèle ne part.
+  redémarrez Escouade. » Même texte pour Anthropic. Sans clé ni adresse, le serveur démarre comme
+  aujourd'hui, et aucun appel au modèle ne part.
+- **Une clé du coffre sans adresse** ne refuse pas le démarrage : un refus à cause d'une ligne en
+  base empêcherait l'administrateur d'ouvrir l'écran qui la retire. La clé est ignorée, le démarrage
+  avertit, et chaque appel au modèle est refusé avec le même texte : « Une clé de modèle est
+  enregistrée dans Administration > Identifiants, mais OPENAI_BASE_URL n'est pas écrite : Escouade
+  ne s'en sert pas. Écrivez l'adresse du fournisseur dans OPENAI_BASE_URL, puis redémarrez
+  Escouade. »
 - **À l'écran.** Administration > Identifiants refuse d'enregistrer une clé de genre « Modèle » tant
   que l'adresse n'est pas écrite : « Aucune adresse de modèle n'est écrite pour ce déploiement : la
   clé n'a pas été enregistrée. L'exploitant écrit OPENAI_BASE_URL dans la configuration du serveur,
@@ -267,6 +298,10 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
   `docs/assets/flux-clair.svg` et `flux-sombre.svg`). La phrase « Tout s'exécute… à l'exception de
   deux services » (`README.md:42-43`, `docs/guide/README.md:14-15`) ajoute « et les sites qu'un
   administrateur ouvre aux collègues IA ».
+- **Où vit la liste.** La politique réseau est en base (table `network_policies`, `networkPolicies`
+  dans `server/src/db/schema/admin.ts:83`) et se règle à l'écran, Administration > Ordinateurs >
+  Réseau. Ni une variable ni le paquet de déploiement ne la posent. Une instance déjà installée pose
+  donc sa liste à l'écran avant la version qui porte ce défaut (question 6).
 - **Ce qui reste à #112** : durcir « tout autoriser » pour qui le choisit (adresses privées
   résolues) et fermer le chemin du terminal vers SearXNG.
 
@@ -276,27 +311,65 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
   publier, payer, identifiants, paramètres de sécurité) vaut « Demander à chaque fois » : la carte
   n'offre que « Autoriser une fois » et « Refuser ». Un mot de passe à saisir sur un site reste
   confié à la personne, comme aujourd'hui.
-- **Où.** Le défaut lu passe de `"open"` à `"ask"` : `policy.ts:917`, `store.ts:55`,
-  `team-settings.tsx:274` et le calcul de « Ce qui se passerait ». Il est lu, jamais écrit, comme la
-  Vigilance renforcée de #132 : un administrateur qui a choisi garde son choix, et rouvre une
-  catégorie à l'écran par « Les membres choisissent ». L'écran marque « Demander à chaque fois »
+- **Où.** Le défaut lu passe de `"open"` à `"ask"` à deux endroits : `closedKind`
+  (`server/src/approvals/policy.ts:917`) et l'écran (`team-settings.tsx:274`). « Ce qui se
+  passerait » suit seul, car il appelle `closedKind` (`server/src/what-if-check.ts:413-417`). Le
+  mécanisme de la carte fermée existe déjà (#132) : sous « Demander », `closedKind` rend
+  `closed: true` (`policy.ts:925-932`), et `offersStandingRule` fait refuser par le serveur « Pour
+  cette conversation » et « Toujours ici ». Le défaut est lu, jamais écrit, comme la Vigilance
+  renforcée de #132 : un administrateur qui a réglé une catégorie garde ce réglage, et rouvre une
+  catégorie à l'écran par « Les membres choisissent ». Cela ne vaut que pour le réglage de la
+  catégorie, pas pour les règles (préséance, ci-dessous). L'écran marque « Demander à chaque fois »
   comme réglage par défaut.
+- **La préséance** (question 1, tranchée : (b)). Sous le nouveau défaut, une règle qui laisse
+  l'action à la personne (« L'agent le fait lui-même », `hand_off`), d'équipe ou personnelle, qui
+  vise une action d'une catégorie, garde son effet : la décision est `hand_off`, pas « Demander ».
+  Aujourd'hui, `closedKind` décide avant les règles (`policy.ts:1059-1061`, avant `ruleFor` et
+  `strictestRule`, `:1072-1092`) : sous « Demander », une telle règle devient « Demander », et la
+  personne peut autoriser l'action une fois. L'issue fait qu'une règle « L'agent le fait lui-même »
+  qui vise l'action l'emporte sur le défaut lu. Une telle règle atteint toute catégorie
+  (`reachesKind`, `policy.ts:67-71`) et passe avant « Demander » dans l'ordre des règles (`RANK`,
+  `policy.ts:30-35`). Une règle « Autoriser » n'atteint toujours pas une catégorie sensible : même
+  venue de la carte de cette catégorie, elle reste sans effet sous « Demander » (« L'existant »,
+  ci-dessous). Aujourd'hui, quand l'administrateur choisit lui-même « Demander à chaque fois », une
+  règle « L'agent le fait lui-même » devient aussi « Demander ». L'issue tranche si la même préséance
+  vaut dans ce cas, le dit dans le guide de l'administrateur et le montre par un test. C'est le cas
+  de l'instance WeValue, qui règle ses catégories à l'écran avant l'ouverture aux Valuers
+  (question 8).
 - **L'existant.** Les « Toujours ici » et « Pour cette conversation » déjà donnés pour une catégorie
   cessent de s'appliquer, comme aujourd'hui sous « Demander à chaque fois » ; ils reprennent effet si
-  l'administrateur rouvre la catégorie.
+  l'administrateur rouvre la catégorie. Sur l'instance WeValue, ils cessent de s'appliquer dès que
+  l'administrateur règle les catégories sur « Demander à chaque fois », avant l'ouverture aux Valuers
+  (question 8) : les personnes qui s'en servent déjà en sont prévenues avant ce réglage.
+- **Les cartes hors de `closedKind`.** La carte d'une tâche garde `closed` depuis #171 (PR #172) :
+  elle suit le nouveau défaut. Celle d'un partage privé ne passe pas par `closedKind`
+  (`private-share.ts:197`, voir « Ce qui existe déjà », point 4) : #174 la ferme, et passe avant
+  cette issue.
+- **Les commentaires et les tests.** Sont réécrits : le commentaire de `DEFAULT_TEAM`
+  (`store.ts:54`, « Every kind open »), les docstrings « Open by default » de
+  `server/src/approvals/types.ts:31-35` et `:53-57`, celle de `shared/standing-rule.ts`
+  (« OPEN BY DEFAULT »), et l'en-tête du test `server/tests/approvals-open-by-default.integration.test.ts`,
+  que la PR #141 touche aussi.
 - **La politique d'action.** `allow: ["true"]` reste (question 2), et les guides le disent. Le guide
   du RSSI remplace « Refus par défaut » (`rssi.md:64-65`) par : « Règles d'action : chaque action
   passe la politique du déploiement (CEL) avant de s'exécuter. Le moteur refuse ce qu'aucune règle
   n'autorise, et une règle cassée refuse. La politique livrée autorise tout (`allow: ["true"]`) :
   par défaut, ce sont les validations des actions sensibles, la Vigilance renforcée et la politique
-  réseau qui retiennent un collègue IA. » Même correction dans `README.md:69` et
-  `administrateurs.md:466-467`.
+  réseau qui retiennent un collègue IA. » Même correction dans `README.md:69` et dans « Écrire des
+  règles d'action » (`administrateurs.md:493`).
 - **Les textes.** `rssi.md:68-70` devient vrai et dit que l'administrateur peut rouvrir une
   catégorie ; « Ce qu'il faut vérifier soi-même » ajoute les catégories rouvertes. À mettre à jour
-  aussi : `docs/guide/agents.md:207-226` (« Toujours ici » n'existe pas pour une action sensible,
-  sauf si l'administrateur l'a rouverte), `administrateurs.md:404-411`, `docs/approvals.md:77-79` et
-  `:87-88`, `README.md:21-22`.
-- **Ce qui reste à #169** : les autres cartes qui offrent un choix durable sans effet.
+  aussi, en une fois, les paragraphes écrits par #132, #158, #171, #169 et #174 :
+  - « Valider ou refuser une action » de `docs/guide/agents.md:207-229` : « Toujours ici » n'existe
+    pas pour une action sensible, sauf si l'administrateur l'a rouverte, et la phrase de #158
+    (« cette règle ne retire aucun choix », `:228`) devient fausse par défaut ;
+  - « Décider ce qui demande une validation » (`administrateurs.md:416-426`) et le paragraphe de
+    #158 sur la règle « Agir si c'est déjà autorisé » (`:461-466`) ;
+  - `docs/approvals.md:78-80`, `:82-89` et `:91-92` ;
+  - `README.md:21-22`.
+- **Ce qui reste à #169.** Sur une carte de catégorie, ses deux cas disparaissent par défaut. Il lui
+  reste les cartes hors catégorie (Vigilance renforcée, règles sur des actions ordinaires) et les
+  catégories qu'un administrateur rouvre.
 
 ### 4. Google Drive et Notion, ouverts par l'exploitant ; le paquet par défaut
 
@@ -306,18 +379,20 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
   proposent. Une ligne déjà en base reste affichée, ses appels et la relecture de ses outils sont
   refusés. L'administrateur lit : « Notion est fermé sur ce déploiement : l'exploitant ne l'a pas
   nommé dans OPENBOT_CATALOGUE_APPS. Rien n'a été envoyé. »
-- **Notion reste en v1** (#18) : l'instance WeValue l'ouvre dans sa configuration, dans
-  `escouade-wevalue`.
+- **Notion reste en v1** (#18) : l'instance WeValue s'en sert. Elle pose
+  `OPENBOT_CATALOGUE_APPS=notion` dans sa configuration (`escouade-wevalue`) avant la version qui
+  ferme Notion.
 - **Le paquet par défaut.** « Trouver un document », « Ce qui a changé récemment » et « Vérifier une
   affirmation dans une source » sont réécrites sur Docs (`lasuite-docs/search_documents`,
   `list_recent_documents`, `read_document`) et Microsoft 365 (`microsoft-365/search_files`,
   `read_file`). « À qui appartient ce document » est réécrite si Docs ou Microsoft 365 rendent le
   propriétaire, retirée du paquet sinon. « Trouver une page Notion » reste, accordée à personne.
   `knowledge.yaml` est vidé (`sources: []`) ; le fichier reste dans le contrat du paquet
-  (`tenant-package.ts:943`).
+  (`tenant-package.ts:945`).
 - **Les textes.** Le guide du RSSI réécrit la ligne « Connecteurs du catalogue » (`rssi.md:41`) :
   « Fermés par défaut. Ouverts quand l'exploitant les nomme dans OPENBOT_CATALOGUE_APPS, puis sur
-  décision d'un administrateur. » Le guide de l'administrateur (`administrateurs.md:791-813`) et
+  décision d'un administrateur. » Le guide de l'administrateur (« Brancher Microsoft 365 et Notion »,
+  `administrateurs.md:816-838`, dont « rien à poser », `:836`) et la section Notion de
   `docs/configuration.md:350-356` disent la variable à poser pour Notion. Le résumé anglais des deux
   entrées (`catalogue.ts:576-577`, `:650-651`) relève de la spec 11.
 
@@ -337,8 +412,9 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
 
 ### 6. La clé du coffre, obligatoire et vérifiée
 
-- **Le refus.** La clé d'exemple refuse le démarrage partout, et plus seulement sous
-  `NODE_ENV=production`, sauf dans la suite de tests (question 7) :
+- **Le refus.** Une clé absente refuse déjà le démarrage (`required()`, `config.ts:522-528`), mais
+  en anglais : seul son texte est nouveau. La clé d'exemple refuse le démarrage partout, et plus
+  seulement sous `NODE_ENV=production`, sauf dans la suite de tests (question 7) :
   « KEY_ENCRYPTION_KEY est la clé d'exemple de .env.example, publiée dans le dépôt : quiconque a lu
   le dépôt pourrait lire le coffre. Générez-en une avec openssl rand -base64 32, écrivez-la dans
   .env, puis redémarrez Escouade. » Absente : « KEY_ENCRYPTION_KEY manque : c'est la clé qui chiffre
@@ -381,8 +457,9 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
     collègues IA entre eux.
 
   « Ce qu'il faut vérifier soi-même » ajoute la façon de fournir les ordinateurs et les collègues IA
-  « Isolé » publics. À aligner : `docs/guide/agents.md:194` (« un ordinateur séparé du vôtre »),
-  `README.md:19-20` et `:61` (« Un ordinateur par personne »).
+  « Isolé » publics. À aligner : `docs/guide/agents.md:194` (« Chaque collègue IA travaille sur un
+  poste isolé »), `README.md:19-20` (« Chaque collègue IA dispose de son propre poste de travail
+  isolé ») et `README.md:61` (« Un poste par collègue IA. »).
 - **L'ordinateur partagé à plusieurs** (question 5). Quand plusieurs personnes peuvent se connecter
   (un fournisseur d'identité configuré, sans `OPENBOT_SINGLE_USER`) et que les ordinateurs viennent
   de `AGENT_COMPUTER_URL`, le serveur refuse de démarrer, sauf `OPENBOT_SHARED_COMPUTER=true` (nom
@@ -392,18 +469,23 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
   (COMPUTER_SUPERVISOR_URL ou COMPUTER_SANDBOX_NAMESPACE), ou écrivez OPENBOT_SHARED_COMPUTER=true
   pour accepter ce partage, puis redémarrez Escouade. » Le chart Helm, dont c'est le mode par défaut,
   suit dans la spec 12.
+- **L'instance WeValue est exactement ce cas.** Elle réunit les trois conditions : l'image
+  tout-en-un sans superviseur, un fournisseur d'identité configuré, et plusieurs personnes. Le refus
+  l'empêcherait de démarrer à la mise à jour. Elle pose donc `OPENBOT_SHARED_COMPUTER=true` avant
+  l'image qui apporte le refus, et inscrit ce choix dans ses propres décisions (question 5,
+  tranchée : (a)). Le partage y est déjà une décision consciente.
 - **Registre** (`rssi.md:425-426`), réécrit : « La base refuse toute modification d'une ligne du
   registre, et toute suppression, sauf celle des lignes plus anciennes que la durée de conservation
   que déclare la purge (`AUDIT_RETENTION_DAYS` ; non posée, conservation illimitée). Cette garantie
   ne tient pas contre le compte de base de données de l'application, qui possède la table. »
   « Ce qu'il faut vérifier soi-même » ajoute `AUDIT_RETENTION_DAYS`, et la section « Consulter le
-  registre » du guide de l'administrateur (`administrateurs.md:587-590`) la cite.
+  registre » du guide de l'administrateur (`administrateurs.md:612-615`) la cite.
 
 ## Autres voies écartées
 
 1. **Corriger seulement les guides**, en disant les défauts ouverts. Écartée pour le modèle, le
    réseau, les catégories, les applications, la mémoire et la clé : un RSSI demande des défauts
-   fermés, et l'instance WeValue sera installée depuis ce dépôt. Retenue pour l'isolation et le
+   fermés, et l'instance WeValue tourne sur l'image de ce dépôt. Retenue pour l'isolation et le
    registre, où le code ne change pas à un coût raisonnable.
 2. **Faire de `.env.example` le profil souverain.** Écartée : un défaut dans le code tient quel que
    soit le fichier de départ (image, composition, chart, `.env` ancien).
@@ -431,66 +513,121 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
 
 | Risque | Mesure |
 |---|---|
-| Après la mise à jour, un collègue IA ne lit plus aucune page (Veille, lecture des résultats de recherche). | Le refus dit où ajouter un site ; le guide de l'administrateur donne une liste d'exemple ; l'instance WeValue pose sa liste dans `escouade-wevalue`. Dit dans le CHANGELOG. |
+| Après la mise à jour, un collègue IA ne lit plus aucune page (Veille, lecture des résultats de recherche), sur toute instance déjà installée, l'instance WeValue comprise. | La politique réseau est en base (`network_policies`) et se règle à l'écran : ni une variable ni le paquet ne la posent. Un administrateur de chaque instance pose sa liste dans Administration > Ordinateurs > Réseau avant la version qui porte #176 ; pour l'instance WeValue, elle est posée avant l'ouverture aux Valuers (question 8), donc avant cette version, après une lecture de la table. En attendant, la politique d'action (`AGENT_COMPUTER_POLICY`, relue en PR) peut refuser `navigate` hors des sites voulus selon `page.host` : elle juge les navigations, pas ce qu'une page charge d'elle-même. Le refus dit où ajouter un site ; le guide donne une liste d'exemple ; dit dans le CHANGELOG. |
 | La liste d'autorisation donne un faux sentiment de fermeture : une connexion directe du terminal la contourne. | Le guide du RSSI le dit dans la ligne du réseau ; la fermeture au niveau du réseau reste dans #12 et #112. |
 | Plus de cartes : une tâche programmée qui envoie attend une validation à chaque fois. | Voulu. L'administrateur rouvre une catégorie à l'écran. À mesurer après quelques semaines sur l'instance WeValue. |
-| Des « Toujours ici » donnés avant cessent de s'appliquer. | Dit dans le CHANGELOG ; ils reprennent effet si l'administrateur rouvre la catégorie. |
+| Des « Toujours ici » donnés avant cessent de s'appliquer, y compris sur l'instance WeValue. | Réversible : ils reprennent effet si l'administrateur rouvre la catégorie. Sur l'instance WeValue, dit à ceux qui s'en servent avant le réglage à l'écran (question 8) ; ailleurs, dans la note de version et dans le CHANGELOG. |
+| Sous le nouveau défaut, une règle « L'agent le fait lui-même », d'équipe ou personnelle, deviendrait « Demander » sur une catégorie : la personne pourrait autoriser l'action une fois. Changer la préséance pourrait aussi laisser passer une règle « Autoriser ». | Question 1, tranchée : (b). La règle garde son effet, test à l'appui (§3, « La préséance ») ; le test d'un « Toujours ici » posé avant montre qu'une règle « Autoriser » reste sans effet, et un mutant le vérifie. |
+| La carte d'un partage privé reste ouverte sous le nouveau défaut : elle ne passe pas par `closedKind`. | #174 la ferme, et passe avant #177. Le « Terminé quand » de #177 vérifie cette carte. |
 | Un essai rapide avec une clé OpenAI ne démarre plus. | Le refus donne l'adresse à écrire, pour Albert comme pour OpenAI. |
-| Une installation d'essai sur la clé d'exemple ne démarre plus, et ses secrets chiffrés sont perdus en changeant de clé. | Le refus dit quoi faire ; les secrets (clés, connexions) se ressaisissent. Aucune instance réelle n'existe encore (#19 vient après). |
-| Notion, déjà ajouté sur une instance, se ferme. | La ligne reste affichée, le refus nomme la variable ; l'instance WeValue la pose. |
+| Une installation d'essai sur la clé d'exemple ne démarre plus, et ses secrets chiffrés sont perdus en changeant de clé. | Le refus dit quoi faire ; les secrets (clés, connexions) se ressaisissent. Changer la clé d'une installation qui a déjà un coffre le rend illisible : le guide d'installation le dit. Une instance qui tourne sur l'image a déjà sa propre clé, car l'image refuse la clé d'exemple (`NODE_ENV=production`) : l'instance WeValue n'est pas touchée. |
+| Notion, déjà ajouté sur une instance, se ferme. | La ligne reste affichée, le refus nomme la variable. L'instance WeValue pose `OPENBOT_CATALOGUE_APPS=notion` avant la version qui ferme Notion. |
+| L'ordinateur partagé refuse de démarrer sur une instance à plusieurs personnes, l'instance WeValue comprise. | Question 5, tranchée : (a). L'instance WeValue pose `OPENBOT_SHARED_COMPUTER=true` avant l'image qui apporte le refus ; le refus dit la variable ; le CHANGELOG le dit. |
 | Une valeur mal écrite rouvre un défaut (`OPENBOT_MEMORY_SOURCE_DEFAULTS=off` vaut ouvert aujourd'hui). | Valeurs admises listées ; toute autre refuse le démarrage. |
-| Des tests supposent les anciens défauts (`allow_all`, `"open"`, clé d'exemple). | Mis à jour dans la PR qui change le défaut, jamais mis de côté (règle 3 de CLAUDE.md). |
+| Des tests supposent les anciens défauts (`allow_all`, `"open"`, clé d'exemple). | Mis à jour dans la PR qui change le défaut, jamais mis de côté (règle 3 de CLAUDE.md). Les tests de #169 règlent la catégorie de façon explicite, pour ne pas casser au changement de défaut. |
 | Le refus de l'ordinateur partagé bloque le chart, dont c'est le mode par défaut. | La spec 12 change le mode du chart ; d'ici là, `OPENBOT_SHARED_COMPUTER=true` l'accepte en connaissance de cause. |
 | Une issue de cette spec oublie une ligne du guide du RSSI. | Règle commune : chaque issue corrige les lignes que son comportement touche ; la revue de `zone-sensible` relit le guide avec le code. |
+| Des numéros de ligne cités ici bougent avant le code. | Chaque référence cite la section ou le symbole, puis la ligne : l'issue relit le passage sur `main` avant de le changer. |
 
 ## Questions ouvertes
 
-Les questions 1 à 3 reprennent les décisions 1 et 2 proposées dans #170 ; toutes sont à valider par
-Félix et Yacine, et se tranchent avec leur proposition sauf avis contraire (règle du README).
+Les questions 1 à 3 reprennent les décisions 1 et 2 proposées dans #170. La session de pilotage les
+a relues le 5 décembre 2026 (PR #173), et Félix et Yacine ont tranché le même jour les choix
+qu'elle leur laissait. Chaque question tranchée porte l'une de ces marques :
 
-1. **Les catégories sensibles par défaut.** « Demander à chaque fois » pour les sept catégories ?
-   Proposition : oui, comme le demandent le guide du RSSI et le guide d'usage de l'IA générative de
-   la DINUM (pas d'action automatique sans contrôle humain). « L'agent le fait lui-même » pour le
-   paiement et les paramètres de sécurité, que recommande `docs/approvals.md:87-88`, reste un choix
-   de l'administrateur.
+- « Tranché le 5 décembre 2026 par Félix et Yacine » ;
+- « Tranché par le pilotage le 5 décembre 2026 ».
+
+Une question sans marque se tranche avec sa proposition, sauf avis contraire d'un mainteneur (règle
+du README).
+
+1. **Les catégories sensibles par défaut, et la préséance des règles.**
+   **Tranché le 5 décembre 2026 par Félix et Yacine** : (b). Le défaut devient « Demander à chaque
+   fois » pour les sept catégories, comme le demandent le guide du RSSI et le guide d'usage de l'IA
+   générative de la DINUM (pas d'action automatique sans contrôle humain). Une règle « L'agent le
+   fait lui-même », d'équipe ou personnelle, garde son effet ; une règle « Autoriser » n'atteint
+   toujours pas une catégorie sensible (§3, « La préséance »). L'issue 3 dit si la même préséance
+   vaut quand l'administrateur a choisi lui-même « Demander à chaque fois ». L'amont ouvrait les
+   catégories pour éviter la fatigue des validations dans Slack (en-tête de
+   `approvals-open-by-default.integration.test.ts`) ; la spec 09 ferme Slack, donc cet argument
+   tombe.
+   Écartées : (a), où cette règle devenait « Demander » ; (c), le défaut de
+   `docs/approvals.md:91-92` (« Demander » pour l'envoi, le partage et la publication, « L'agent le
+   fait lui-même » pour le paiement et les paramètres de sécurité).
 2. **La politique d'action de départ** (CEL). Garder `allow: ["true"]` et corriger le guide, ou
    livrer une politique qui refuse quelque chose (le terminal, par exemple) ? Proposition : garder, et
    le dire. Les catégories sensibles et le réseau fermés font la posture par défaut ; une politique
    qui refuse tout rendrait le produit inutilisable (`policy-store.ts:43-50`).
-3. **Google Drive et Notion.** Fermés derrière une variable de l'exploitant, plutôt que retirés ?
-   Proposition : oui, `OPENBOT_CATALOGUE_APPS`. Google Drive reste dans le code pour une
-   administration qui le demanderait ; Notion, gardé en v1 (#18), n'est offert que si l'exploitant
-   l'active.
-4. **L'isolation.** Corriger le guide (un ordinateur par personne) ou le code (un ordinateur par
-   collègue IA) ? Proposition : corriger le guide en v1. Un ordinateur par paire personne et
-   collègue IA coûterait un conteneur avec navigateur par paire. Pour le RSSI : un collègue IA qui
-   lit un contenu piégé peut, par le terminal, lire ce que les autres collègues IA de la même
-   personne ont sur son ordinateur, mais pas ceux d'une autre personne, sauf sur l'ordinateur
-   partagé (question 5) ou sur un collègue IA « Isolé » public.
-5. **L'ordinateur partagé à plusieurs personnes.** Refuser le démarrage sans variable de
-   l'exploitant ? Proposition : oui (§8). La composition et `start.sh` utilisent déjà le superviseur ;
-   seuls l'image tout-en-un et le chart (spec 12) sont concernés.
-6. **Le réseau par défaut.** Une liste vide, ou une liste de départ livrée (sites publics de
-   l'État) ? Proposition : vide ; le guide donne une liste d'exemple, que l'administrateur recopie.
-7. **La clé d'exemple dans les tests.** Refusée partout sauf sous `NODE_ENV=test`, que `bun test`
-   pose quand elle manque ? Proposition : oui ; l'issue vérifie que les tests qui lancent le serveur
-   complet héritent de cette valeur, et leur donne sinon une clé générée.
+3. **Google Drive et Notion.** **Tranché par le pilotage le 5 décembre 2026.** Fermés derrière une
+   variable de l'exploitant (`OPENBOT_CATALOGUE_APPS`), plutôt que retirés : oui, mais hors v1 (voir
+   l'issue 4 du découpage). Google Drive reste dans le code pour une administration qui le
+   demanderait ; Notion, gardé en v1 (#18), n'est offert que si l'exploitant l'active. Le guide du
+   RSSI dit déjà vrai aujourd'hui : ces connecteurs sont « Sur décision d'un administrateur »
+   (`rssi.md:41`).
+4. **L'isolation.** **Tranché par le pilotage le 5 décembre 2026.** On corrige le guide (un
+   ordinateur par personne), pas le code. Un ordinateur par paire personne et collègue IA coûterait
+   un conteneur avec navigateur par paire. Pour le RSSI : un collègue IA qui lit un contenu piégé
+   peut, par le terminal, lire ce que les autres collègues IA de la même personne ont sur son
+   ordinateur, mais pas ceux d'une autre personne, sauf sur l'ordinateur partagé (question 5) ou sur
+   un collègue IA « Isolé » public.
+5. **L'ordinateur partagé à plusieurs personnes.** **Tranché le 5 décembre 2026 par Félix et
+   Yacine** : (a). Le serveur refuse de démarrer sans `OPENBOT_SHARED_COMPUTER=true` (§8).
+   L'instance WeValue, qui réunit les trois conditions, pose cette variable avant l'image qui apporte
+   le refus, et inscrit ce choix dans ses propres décisions. La composition du dépôt et `start.sh`
+   utilisent déjà le superviseur, qui l'emporte ; restent concernés l'image tout-en-un et le chart
+   (spec 12). Le partage est déjà une décision consciente de l'instance, et c'est pour cette raison
+   que le terminal y est coupé ; le refus l'écrit noir sur blanc, et protège une administration qui
+   n'aurait pas pris cette décision.
+   Écartées : (b), un avertissement au démarrage sans refus ; (c), passer l'instance au superviseur,
+   qui demande plus de mémoire et une socket Docker montée.
+6. **Le réseau par défaut.** **Tranché le 5 décembre 2026 par Félix et Yacine** : une liste vide.
+   Le guide donne une liste d'exemple, que l'administrateur recopie. L'instance WeValue pose sa liste
+   à l'écran avant la version qui porte #176, et dès avant l'ouverture aux Valuers (question 8) ; la
+   liste vit en base (§2). En attendant #176, l'instance peut aussi refuser `navigate` hors des sites
+   voulus par sa politique d'action (partiel : elle ne juge que les navigations).
+   Écartées : une variable de l'exploitant en plus de la liste vide (par exemple
+   `OPENBOT_NETWORK_ALLOWLIST`), pour relire tout changement en PR ; une liste de départ livrée (sites
+   publics de l'État).
+7. **La clé d'exemple dans les tests.** **Tranché par le pilotage le 5 décembre 2026.** Refusée
+   partout sauf sous `NODE_ENV=test`, que `bun test` pose quand elle manque : oui. L'issue vérifie que
+   les tests qui lancent le serveur complet héritent de cette valeur, et leur donne sinon une clé
+   générée.
+8. **Ce qui précède l'ouverture de l'instance WeValue aux Valuers.** **Tranché le 5 décembre 2026
+   par Félix et Yacine** : (b). L'instance est installée ; il y a deux jalons : l'ouverture aux
+   Valuers (#19), puis l'homologation et l'ouverture du dépôt.
+   - Avant les Valuers : quatre issues, #182 (spec 09, les écrans en anglais et sans effet), #186 et
+     #188 (spec 11, le skill de rédaction et les textes en dur, dont « Default » dans le sélecteur de
+     modèle) et #184 (spec 10, le premier écran), plus deux réglages à l'écran de l'instance, sans
+     code : les catégories sensibles sur « Demander à chaque fois », et une liste réseau.
+   - Avant l'homologation : le reste de la spec 08, sauf la part de #178 qui passe au pilote
+     (découpage, point 4), et #183.
+
+   Sur l'instance, plusieurs issues ne changent rien : #175, car son adresse de modèle est écrite ;
+   #179, car l'image refuse déjà la clé d'exemple ; la part mémoire de #178. Ce qu'un Valuer voit ou
+   risque (« Toujours ici » sur un envoi, un navigateur qui joint tout Internet, des écrans en anglais
+   sans effet) se règle à l'écran ou par #182.
+   Écartées : (a), toute la spec 08 avant les Valuers (six issues, dont quatre en zone sensible :
+   l'ouverture reculait de plusieurs jours) ; (c), rien avant les Valuers.
 
 ## Terminé quand
 
 Issue 1, les modèles :
 
 - Un serveur lancé avec `OPENAI_API_KEY` sans `OPENAI_BASE_URL`, ou `ANTHROPIC_API_KEY` sans
-  `ANTHROPIC_BASE_URL`, ou une clé de modèle au coffre sans adresse, refuse de démarrer avec le texte
-  prévu, test à l'appui.
-- Lancé complet avec une clé seule, il n'ouvre aucune connexion hors de la boucle locale, dans le
-  test de sortie réseau.
+  `ANTHROPIC_BASE_URL`, refuse de démarrer avec le texte prévu, test à l'appui.
+- Le test de sortie réseau lance le serveur complet avec `OPENAI_API_KEY` seule : le processus sort
+  en erreur avec le texte prévu, et aucune connexion n'a quitté la boucle locale.
+- Une clé de modèle au coffre sans adresse est ignorée : le serveur démarre et l'avertit, et chaque
+  appel au modèle est refusé avec le texte prévu, sans connexion hors de la boucle locale, test à
+  l'appui.
 - Sans clé ni adresse, il démarre, et aucun titre, routage, liste, vérification ou tour n'appelle
   un modèle, test à l'appui.
 - Administration > Identifiants refuse une clé de genre « Modèle » sans adresse, avec le texte
   prévu, test à l'appui.
 - `agent-bot` refuse de démarrer sans `OPENAI_BASE_URL`, test à l'appui.
-- `rssi.md` n'a plus de « Limite connue » sur les modèles ; plan de retrait à jour.
+- La ligne « Appels aux modèles » de `rssi.md` ne contient plus « Limite connue », et « À venir »
+  n'annonce plus le refus au démarrage. L'autre « Limite connue » de `rssi.md:505`, sur
+  l'apprentissage, reste. Le plan de retrait est à jour.
 
 Issue 2, le réseau :
 
@@ -501,70 +638,120 @@ Issue 2, le réseau :
 - L'écran Réseau dit « Aucune politique : les ordinateurs des collègues IA ne joignent aucun
   site… », test à l'appui.
 - `docs/configuration.md`, le guide de l'administrateur et le guide du RSSI donnent l'état par
-  défaut.
+  défaut, et `git grep "Tant qu'aucune politique n'est reçue, tout est refusé" -- docs ':!docs/produit'`
+  ne trouve rien.
 
 Issue 3, les validations :
 
-- Sans réglage, une action de chaque catégorie ouvre une carte fermée, et le serveur refuse « Pour
-  cette conversation » et « Toujours ici », test à l'appui pour chaque catégorie.
+- Sans réglage, une action de chaque catégorie qui passe par `decideAction` ouvre une carte fermée,
+  et le serveur refuse « Pour cette conversation » et « Toujours ici », test à l'appui pour chaque
+  catégorie.
+- La carte d'une tâche (#171) et celle d'un partage privé (#174) sont fermées par défaut, test à
+  l'appui.
 - Un « Toujours ici » posé avant ne laisse plus passer l'action ; il reprend effet quand
   l'administrateur rouvre la catégorie, test à l'appui.
 - Un administrateur qui a choisi « Les membres choisissent » garde ce choix, test à l'appui.
+- Une règle « L'agent le fait lui-même », d'équipe ou personnelle, garde son effet sous le nouveau
+  défaut, test à l'appui.
+- Le guide de l'administrateur dit si cette règle garde aussi son effet quand l'administrateur a
+  choisi lui-même « Demander à chaque fois », et un test le montre.
 - Des mutants dans `server/scripts/mutants-vigilance.ts` retirent le nouveau défaut, et un test le
   voit.
-- Les guides ne disent plus « Refus par défaut » sans dire la politique livrée.
+- `git grep -i "refus par défaut" README.md docs/guide` ne trouve que des lignes qui citent aussi
+  `allow: ["true"]`.
 
-Issue 4, les applications et la mémoire :
+Issue 4, la mémoire (v1) :
+
+- Sans variable, `OPENBOT_MEMORY_SOURCE_DEFAULTS` vaut `false` après `sovereign-defaults.ts`, et une
+  valeur non admise refuse le démarrage, tests dans `server/tests/sovereign-defaults.test.ts` et
+  `server/tests/config.test.ts`.
+- Le guide du RSSI a la ligne des sources de mémoire.
+
+Part de l'issue 4 qui passe au pilote, les applications (sa propre issue) :
 
 - Sans `OPENBOT_CATALOGUE_APPS`, Google Drive et Notion ne sont ni offerts ni ajoutables ; une ligne
   déjà en base ne fait partir aucun appel ; avec la variable, ils le sont, test à l'appui sur le
   modèle de `server/tests/microsoft-365-closed-by-default.test.ts`.
-- Aucune compétence accordée par le paquet par défaut ne nomme un outil d'une application fermée
-  par défaut, test à l'appui.
-- Sans variable, `OPENBOT_MEMORY_SOURCE_DEFAULTS` vaut `false` après `sovereign-defaults.ts`, et une
-  valeur non admise refuse le démarrage, tests dans `server/tests/sovereign-defaults.test.ts` et
-  `server/tests/config.test.ts`.
-- Le guide du RSSI a la ligne des connecteurs réécrite et la ligne des sources de mémoire.
+- Aucune compétence accordée par le paquet par défaut ne nomme un outil de `google-drive` ni de
+  `notion`, test à l'appui. (Docs et Microsoft 365, sur lesquels ces compétences sont réécrites,
+  sont aussi fermés par défaut, `rssi.md:42-43` : le critère ne les vise pas.)
+- Le guide du RSSI a la ligne des connecteurs réécrite.
 
 Issue 5, l'installation :
 
 - La clé d'exemple et une clé absente refusent le démarrage hors de la suite de tests, avec le texte
   prévu, test à l'appui.
-- Aucun script de `scripts/` ni de `package.json` n'appelle `npx` ou la ligne de commande de
-  CopilotKit, test à l'appui ; `setup-composio.ts` et `copilotkit-cli.ts` n'existent plus.
+- Un test lit `scripts/*.sh`, `scripts/*.ts` hors `*.test.ts`, et le bloc `scripts` de
+  `package.json`, et échoue s'il y trouve `npx` ou `copilotkit@`. (Un motif « copilotkit » seul
+  attraperait `/api/copilotkit/info`, une route locale, `scripts/start.sh:185` et `:502`.)
+  `setup-composio.ts` et `copilotkit-cli.ts` n'existent plus.
 - `.env.example` ne contient plus de clé valide, ni le provisionnement de Composio, ni la
   télémétrie présentée comme une option.
 - Démonstration : une installation d'essai suivie pas à pas depuis le guide démarre, avec une clé
-  générée et sans appel à npm hors de `bun install`.
+  générée. Une capture réseau pendant `start.sh`, jointe à la PR, ne montre aucun appel à npm hors
+  de `bun install`.
 
 Issue 6, le guide du RSSI :
 
 - Les paragraphes Isolation et Registre du guide du RSSI, `docs/guide/agents.md` et le `README.md`
-  disent les trois façons de fournir les ordinateurs et ce que garantit le déclencheur ;
-  `AUDIT_RETENTION_DAYS` est dans « Ce qu'il faut vérifier soi-même » (document publié).
-- Si la question 5 est tranchée par oui : à plusieurs personnes, l'ordinateur partagé refuse le
-  démarrage sans `OPENBOT_SHARED_COMPUTER=true`, avec le texte prévu, test à l'appui.
+  nomment `COMPUTER_SUPERVISOR_URL` ou `COMPUTER_SANDBOX_NAMESPACE`, « Isolé » et
+  `AGENT_COMPUTER_URL`, et contiennent la phrase « ne tient pas contre le compte de base de données
+  de l'application ». `AUDIT_RETENTION_DAYS` est dans « Ce qu'il faut vérifier soi-même ».
+- À plusieurs personnes, l'ordinateur partagé refuse le démarrage sans
+  `OPENBOT_SHARED_COMPUTER=true`, avec le texte prévu, test à l'appui ; l'instance WeValue a posé la
+  variable avant la version qui apporte le refus.
 
 ## Découpage en issues
 
 Toutes dans le dépôt `escouade`, à l'étape v1, lot homologation. Les issues 1, 2 et 4 reprennent la
 part « egress fermé par défaut » de #12, côté code. Restent dans #12 : la fermeture au niveau du
 réseau (pare-feu, NetworkPolicy, connexion directe du terminal), le registre protégé par des rôles
-séparés, l'export du registre et le dossier de sécurité.
+séparés, l'export du registre et le dossier de sécurité. #12 est à « Plus tard » dans le Project,
+alors que cette spec en tire trois parts en v1 : à aligner.
+
+Aucune issue de cette spec ne retire de données ni n'ajoute de migration. Aucune ne précède
+l'ouverture aux Valuers : avant elle, l'instance règle à l'écran ses catégories sensibles et sa liste
+réseau (question 8). Toutes précèdent l'homologation, sauf la part de l'issue 4 qui passe au
+pilote.
 
 1. Modèles : aucune clé sans adresse (§1). Zone sensible : oui, sortie réseau. Prérequis : aucun.
-   Reprend une part de #12. [#175](https://github.com/wevalue-consulting/escouade/issues/175).
+   Reprend une part de #12. Vient avant #192 (mêmes fichiers) et avant l'issue 5 (`.env.example`,
+   `rssi.md`). [#175](https://github.com/wevalue-consulting/escouade/issues/175).
 2. Réseau de l'ordinateur des collègues IA fermé par défaut (§2). Zone sensible : oui,
-   `server/src/computer/policy-network.ts` et `server/src/admin/network-*`. Prérequis : aucun ;
-   indépendante de #112, qui durcit « tout autoriser ». Reprend une part de #12. [#176](https://github.com/wevalue-consulting/escouade/issues/176).
+   `server/src/computer/policy-network.ts` et `server/src/admin/network-*`. Prérequis : aucun
+   (question 6 tranchée : liste vide) ; indépendante de #112, qui durcit « tout autoriser ». Prérequis sur l'instance WeValue : sa liste
+   posée à l'écran avant la version. Reprend une part de #12, complète #112. [#176](https://github.com/wevalue-consulting/escouade/issues/176).
 3. Actions sensibles demandées à chaque fois par défaut, et politique d'action dite telle qu'elle
-   est (§3). Zone sensible : oui, `server/src/approvals/`. Prérequis : question 1 tranchée ; à
-   coordonner avec #169, qui touche les mêmes fichiers, et partir de `main` après #168. [#177](https://github.com/wevalue-consulting/escouade/issues/177).
+   est (§3). Zone sensible : oui, `server/src/approvals/`. Question 1 tranchée : (b), voir §3.
+   Dernière de la file des validations, qui touche les mêmes fichiers (`policy.ts`, `mutants-vigilance.ts`,
+   `docs/approvals.md`, `agents.md`, `administrateurs.md`) :
+   1. #171, fusionnée par la PR #172 : la carte d'une tâche garde `closed` ;
+   2. #169 : ses tests règlent la catégorie sur « Les membres choisissent » de façon explicite ;
+   3. #174 : la carte d'un partage privé, fermée ;
+   4. cette issue, qui réécrit en une fois les paragraphes de #132, #158, #171, #169 et #174.
+
+   La PR #166 touche aussi `approvals/service.ts` et `administrateurs.md` : elle est fusionnée
+   avant, ou cette issue se rebase dessus. Sur l'instance WeValue, les catégories sont déjà
+   réglées à l'écran sur « Demander à chaque fois » (question 8) : la version n'y change que ce que
+   l'issue tranche pour une règle « L'agent le fait lui-même » sous ce réglage. Réduit #169, ne couvre pas #174. [#177](https://github.com/wevalue-consulting/escouade/issues/177).
 4. Google Drive et Notion ouverts par l'exploitant, paquet par défaut, sources de mémoire coupées
-   (§4 et §5). Zone sensible : oui, `server/src/sovereign-defaults.ts` et sortie réseau. Prérequis :
-   question 3 tranchée. Reprend une part de #12, et le critère de #18 sur l'autorisation du
-   déploiement. [#178](https://github.com/wevalue-consulting/escouade/issues/178).
+   (§4 et §5). Zone sensible : oui, `server/src/sovereign-defaults.ts` et sortie réseau. Reprend une
+   part de #12, et le critère de #18 sur l'autorisation du déploiement.
+   **Tranché le 5 décembre 2026 par Félix et Yacine** : l'issue est coupée en deux. La mémoire (§5)
+   reste dans #178, en v1, avant l'homologation. La variable du catalogue et le paquet par défaut
+   (§4) passent au pilote administration, puisque la question 3 les met hors v1 : cette part aura sa
+   propre issue, que crée la session de pilotage ou celle de Yacine. L'instance WeValue se sert de
+   Notion : elle pose `OPENBOT_CATALOGUE_APPS=notion` avant la version qui ferme Notion.
+   Écartée : une seule issue, toute en v1. [#178](https://github.com/wevalue-consulting/escouade/issues/178).
 5. Installation : clé du coffre vérifiée, `start.sh` sans ligne de commande de CopilotKit,
-   `.env.example` (§6 et §7). Zone sensible : non. Prérequis : aucun. [#179](https://github.com/wevalue-consulting/escouade/issues/179).
+   `.env.example` (§6 et §7). Zone sensible : non. Prérequis : issue 1 (`.env.example`, `rssi.md`).
+   Partage avec #181 les lignes Composio de `.env.example`. [#179](https://github.com/wevalue-consulting/escouade/issues/179).
 6. Guide du RSSI : isolation et registre, ordinateur partagé à plusieurs personnes (§8). Zone
-   sensible : non. Prérequis : questions 4 et 5 tranchées. [#180](https://github.com/wevalue-consulting/escouade/issues/180).
+   sensible : non. Prérequis : l'instance WeValue a posé
+   `OPENBOT_SHARED_COMPUTER=true` avant la version (question 5 tranchée : (a)). La protection du registre par des rôles séparés
+   reste à #12. [#180](https://github.com/wevalue-consulting/escouade/issues/180).
+
+Ordre proposé par le pilotage avant l'homologation, pour ne pas se marcher dessus dans
+`docs/guide/rssi.md` et `.env.example` : #175, puis #192 si elle reste en v1, #179, la part mémoire
+de #178, #176, #180, et #191 (les guides) en dernier. #191 suit aussi la décision « Plugins » ou
+« Applications » de #186 (spec 11). La file des validations (#177) avance à part.
