@@ -33,6 +33,7 @@ Félix, Yacine (mainteneur) et Clément (CI, sécurité) font travailler des age
 - Une issue assignée = une branche = un worktree = une PR. Aucun commit direct sur `main`.
 - La branche poussée porte le numéro de l'issue : `<préfixe>/<numéro>-<sujet>`, par exemple `claude/13-verrou-postgres`. Depuis un worktree de l'app : `git push -u origin HEAD:claude/13-verrou-postgres`.
 - Branches courtes : quelques jours au plus, rebasées sur `origin/main` avant la PR. Fusion en squash.
+- L'entrée du `CHANGELOG` va dans `changelog.d/<issue>.md`, jamais dans `CHANGELOG.md` (format : `changelog.d/README.md`).
 
 ### Prendre une issue
 
@@ -114,6 +115,8 @@ Vercel est mis à part : il déploie le site, ce n'est pas la CI. `main` est ver
 ### Versions
 
 Les tags sont posés par la session principale de Félix, quand `main` est vert et vérifié. Aucune autre session ne pose de tag ni ne publie de release.
+
+Avant un tag, elle lance `bun scripts/changelog.ts`, qui assemble `changelog.d/` dans `CHANGELOG.md` et en retire les fichiers, et fait fusionner ce changement par une PR ; le tag se pose sur le commit qui en sort.
 
 ### Zones sensibles
 

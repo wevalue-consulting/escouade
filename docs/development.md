@@ -2,7 +2,8 @@
 
 Les règles propres au fork sont dans [CLAUDE.md](../CLAUDE.md) : aucun appel sortant sans
 autorisation explicite, documentation nouvelle en français, page du [guide](guide/README.md) mise à
-jour dans le même commit que la fonction, tests pour tout changement de comportement.
+jour dans le même commit que la fonction, tests pour tout changement de comportement, entrée du
+journal des versions dans `changelog.d/<issue>.md` ([format](../changelog.d/README.md)).
 
 ## Installation
 
