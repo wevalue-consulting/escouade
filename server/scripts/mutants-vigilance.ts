@@ -13,25 +13,21 @@
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
  *
  * Chaque mutant modifie un texte, lance les suites qui doivent le tenir, puis remet le fichier octet
- * pour octet. Un mutant est tué quand au moins un test de ces suites échoue : une erreur d'import ou
- * un plantage ne compte pas. Le script sort en erreur si une suite échoue sans mutant, si un texte à
- * muter n'apparaît pas une fois exactement, si un fichier n'est pas rendu tel quel, ou si un mutant
- * survit. Sans `TEST_DATABASE_URL`, les mutants que seule une suite d'intégration voit sont annoncés
- * non mesurés, et le script sort en erreur.
+ * pour octet. Le banc est commun (`support/mutants.ts`, #207) : un mutant est tué quand un test
+ * nommé de ses suites échoue (une erreur d'import ou un plantage ne compte pas), le script dit
+ * lesquelles, et une interruption (Ctrl-C, SIGTERM, SIGHUP) arrête la suite en cours, rend le
+ * fichier et sort en erreur. Le script sort aussi en erreur si une suite échoue sans mutant, si un
+ * texte à muter n'apparaît pas une fois exactement, si un fichier n'est pas rendu tel quel, ou si un
+ * mutant survit. Sans `TEST_DATABASE_URL`, les mutants que seule une suite d'intégration voit sont
+ * annoncés non mesurés, et le script sort en erreur.
  *
  * La ligne de `server/src/index.ts` qui passe la variable au magasin des validations n'est tenue que
  * par la lecture de son texte (`vigilance-defaut.test.ts`), car aucun test ne démarre le serveur :
  * le mutant n° 7 la remplace par `false` (#84).
  *
- * Les suites tournent avec le `bun` qui lance ce script (`process.execPath`), pas celui du PATH.
- *
  * Sur le modèle de `mutants-chef-equipe.ts`.
  */
-import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-
-const ROOT = join(import.meta.dir, "..", "..");
+import { jouerLesMutants, type Mutant } from "./support/mutants";
 
 const CONFIG_SUITE = "server/tests/vigilance-defaut.test.ts";
 const DEFAULT_SUITE = "server/tests/vigilance-defaut.integration.test.ts";
@@ -62,18 +58,11 @@ const STANDING = "shared/standing-rule.ts";
 const INDEX = "server/src/index.ts";
 const SHARE = "server/src/proactive/private-share.ts";
 
-type Mutant = {
-  /** Ce que le mutant casse, dit comme une règle enfreinte. */
-  name: string;
+type MutantDeVigilance = Mutant & {
   group: "variable" | "lecture" | "carte" | "refus";
-  file: string;
-  from: string;
-  to: string;
-  /** Les suites dont au moins un test doit échouer. */
-  suites: string[];
 };
 
-const MUTANTS: Mutant[] = [
+const MUTANTS: MutantDeVigilance[] = [
   // La variable, lue dans config.ts.
   {
     name: "1 n'active plus la vigilance",
@@ -537,111 +526,4 @@ const MUTANTS: Mutant[] = [
   },
 ];
 
-const RUN_TIMEOUT_MS = 10 * 60 * 1000;
-
-/** Lance les suites ; `failedTests` compte les tests en échec, `ok` dit si la commande a réussi. */
-function runSuites(suites: string[]): { ok: boolean; failedTests: number } {
-  const run = spawnSync(process.execPath, ["test", ...suites], {
-    cwd: ROOT,
-    encoding: "utf8",
-    timeout: RUN_TIMEOUT_MS,
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
-  const failed = output.match(/^\s*(\d+) fail$/m);
-  return {
-    ok: run.status === 0,
-    failedTests: failed ? Number(failed[1]) : 0,
-  };
-}
-
-const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
-const only = process.argv
-  .slice(2)
-  .map(Number)
-  .filter((n) => Number.isInteger(n) && n > 0);
-const chosen = MUTANTS.map((mutant, index) => ({
-  ...mutant,
-  n: index + 1,
-})).filter((mutant) => only.length === 0 || only.includes(mutant.n));
-/*
- * Sans base, un mutant se mesure sur ses suites sans base, s'il en a ; ceux qui n'ont qu'une suite
- * d'intégration sont annoncés non mesurés.
- */
-const measured = chosen
-  .map((mutant) => ({
-    ...mutant,
-    suites: database
-      ? mutant.suites
-      : mutant.suites.filter((suite) => !NEEDS_DATABASE.has(suite)),
-  }))
-  .filter((mutant) => mutant.suites.length > 0);
-
-// Chaque texte à muter, une fois exactement, avant de lancer quoi que ce soit.
-for (const mutant of measured) {
-  const text = readFileSync(join(ROOT, mutant.file), "utf8");
-  const count = text.split(mutant.from).length - 1;
-  if (count !== 1) {
-    console.error(
-      `${mutant.n}. ${mutant.name} : le texte à muter apparaît ${count} fois dans ${mutant.file}.`,
-    );
-    process.exit(1);
-  }
-}
-
-// Les suites passent sans mutant : un mutant « tué » par une suite déjà rouge ne prouve rien.
-for (const suite of new Set(measured.flatMap((mutant) => mutant.suites))) {
-  const run = runSuites([suite]);
-  if (!run.ok) {
-    console.error(`${suite} échoue sans mutant : rien à mesurer.`);
-    process.exit(1);
-  }
-}
-
-const results: { n: number; name: string; group: string; killed: boolean }[] =
-  [];
-for (const mutant of measured) {
-  const path = join(ROOT, mutant.file);
-  const original = readFileSync(path);
-  const restore = () => writeFileSync(path, original);
-  process.once("SIGINT", restore);
-  try {
-    writeFileSync(
-      path,
-      original.toString("utf8").replace(mutant.from, mutant.to),
-    );
-    const run = runSuites(mutant.suites);
-    const killed = run.failedTests > 0;
-    results.push({
-      n: mutant.n,
-      name: mutant.name,
-      group: mutant.group,
-      killed,
-    });
-    // Au fil de l'eau : une série interrompue garde ce qu'elle a déjà mesuré.
-    console.log(
-      `${killed ? "tué    " : "SURVIT "} ${String(mutant.n).padStart(2)}. [${mutant.group}] ${mutant.name}`,
-    );
-  } finally {
-    restore();
-    process.removeListener("SIGINT", restore);
-  }
-  if (!readFileSync(path).equals(original)) {
-    console.error(`${mutant.file} n'a pas été rendu tel quel.`);
-    process.exit(1);
-  }
-}
-
-const unmeasured = chosen.filter(
-  (mutant) => !measured.some((kept) => kept.n === mutant.n),
-);
-for (const mutant of unmeasured) {
-  console.log(
-    `NON MESURÉ ${mutant.n}. ${mutant.name} (TEST_DATABASE_URL absent)`,
-  );
-}
-const survivors = results.filter((result) => !result.killed);
-console.log(
-  `\n${results.length - survivors.length}/${results.length} mutants tués${unmeasured.length ? `, ${unmeasured.length} non mesurés` : ""}.`,
-);
-process.exit(survivors.length === 0 && unmeasured.length === 0 ? 0 : 1);
+await jouerLesMutants(MUTANTS, { needsDatabase: NEEDS_DATABASE });
