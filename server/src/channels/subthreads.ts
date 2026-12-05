@@ -5,39 +5,73 @@ import {
   SUBAGENT_TOOL,
   subagentThreadId,
 } from "@openbot/shared/subagent";
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { channels, intelligenceChannelMappings } from "../db/schema/core";
 import { groupBotThreads } from "../db/schema/group";
-import { localThreads } from "../db/schema/threads";
+import { localThreadRuns, localThreads } from "../db/schema/threads";
 import type { ChannelStore } from "./routes";
 
 /**
  * Les fils de sous-agent et de consultation d'une conversation, et leur suppression avec elle.
  *
  * Un sous-agent, et une consultation qui passe par le même outil (`run_subagent`), tourne dans un fil
- * à lui, dont l'identifiant est dérivé de la conversation et de l'appel (`subagentThreadId`). Rien ne
- * le rattache à la conversation en base : on le retrouve sans migration, en relisant chaque fil de la
- * conversation. Chaque appel `run_subagent` donne son fil ; le résultat de l'appel le nomme aussi.
- * On lit les messages en base, et en mémoire ceux du run en cours et ses événements : un appel lancé
- * par un tour qui n'a pas fini n'est encore que là.
+ * à lui, dont l'identifiant est dérivé de la conversation et de l'appel (`subagentThreadId`). Aucune
+ * table ne le rattache à la conversation : on le retrouve sans migration, par trois chemins.
+ *
+ * 1. Les appels `run_subagent` des fils de la conversation : chaque appel donne son fil, et son
+ *    résultat le nomme aussi. On les lit dans l'instantané des messages en base, en mémoire dans les
+ *    messages et les événements du run en cours (un appel lancé par un tour qui n'a pas fini n'est
+ *    encore que là), et dans les événements des runs passés en base (`local_thread_runs.events`) :
+ *    un tour sans navigateur retire de l'instantané un appel resté sans résultat (tour arrêté par son
+ *    délai, `sanitizeSeededHistory`), mais le run arrêté a écrit son `TOOL_CALL_START`.
+ * 2. Le lien que l'outil pose au lancement dans les `forwardedProps` du run du sous-agent
+ *    ({@link SOUS_FIL_PROP} : le fil parent et l'appel), que le runtime garde dans le `RUN_STARTED`
+ *    écrit en base. Il couvre un sous-agent fini dont le tour parent n'a jamais été écrit, par exemple
+ *    coupé par un redémarrage du serveur. Un lien ne compte que si le fil qui le porte est bien celui
+ *    que `subagentThreadId` dérive du parent et de l'appel.
+ * 3. Ce que la purge ne peut pas voir, un sous-agent pas encore lancé ou dont le fil n'est pas encore
+ *    écrit, l'outil le rattrape (`agents/subagent.ts`, `deletedConversations`) : il refuse de lancer
+ *    un sous-agent dans une conversation supprimée, et efface le fil d'un sous-agent qui finit après
+ *    la suppression (`subagentGuard` ci-dessous).
  *
  * Les fils d'une conversation : celui de chaque membre (`intelligence_channel_mappings`) et, dans un
  * canal de groupe, celui de chaque collègue pour chaque membre (`group_bot_threads`).
  *
- * Ce que la purge à la suppression ne peut pas voir, un sous-agent pas encore lancé ou dont le fil
- * n'est pas encore écrit, l'outil le rattrape (`agents/subagent.ts`, `deletedConversations`) : il
- * refuse de lancer un sous-agent dans une conversation supprimée, et efface le fil d'un sous-agent
- * qui finit après la suppression (`subagentGuard` ci-dessous).
+ * Garde-fous : on ne supprime qu'un fil du même propriétaire que le fil qui l'a lancé, en base comme
+ * en mémoire, et jamais un fil de conversation. C'est ce contrôle de propriétaire qui protège le fil
+ * d'une autre personne : un historique ou un lien forgé ne fait supprimer ni le fil d'une autre
+ * personne, ni une autre conversation. Un fil nommé par un résultat doit en plus porter les six
+ * premiers octets de son parent, comme `subagentThreadId` les lui donne ; ces octets sont ceux du
+ * déploiement (`createThreadIdentity`), si bien que ce filtre n'écarte qu'un fil étranger au
+ * déploiement.
  *
- * Garde-fous : on ne supprime qu'un fil du même propriétaire que le fil qui l'a lancé, jamais un fil
- * de conversation, et un fil nommé par un résultat doit porter le préfixe de son parent comme
- * `subagentThreadId` le lui donne. Un historique forgé ne fait donc supprimer ni le fil d'une autre
- * personne, ni une autre conversation.
+ * Limite connue : un fil dont l'appel n'est visible ni dans le fil parent ni dans ses runs écrits, et
+ * dont le propre run n'est pas encore écrit en base (écriture encore en file), n'est rattrapé que
+ * par l'outil, à la fin du sous-agent.
  *
  * La conversation elle-même n'est pas touchée (suppression douce, `softDelete`), ni le registre
  * d'audit, qui garde ses entrées. La purge des comptes jetables (#125) appelle la même fonction.
  */
+
+/**
+ * La clé des `forwardedProps` où l'outil `run_subagent` pose, au lancement, le lien du run d'un
+ * sous-agent ou d'une consultation vers son fil parent : `{ parent, appel }`.
+ */
+export const SOUS_FIL_PROP = "escouadeSousFil";
+
+/** Ces `forwardedProps` avec le lien vers le fil parent et l'appel qui a lancé ce run. */
+export function propsAvecSousFil(
+  props: unknown,
+  lien: { parent: string; appel: string },
+): Record<string, unknown> {
+  return {
+    ...(props && typeof props === "object" && !Array.isArray(props)
+      ? (props as Record<string, unknown>)
+      : {}),
+    [SOUS_FIL_PROP]: { parent: lien.parent, appel: lien.appel },
+  };
+}
 
 /** Ce que la purge demande au runner durable (`PostgresAgentRunner`), absent hors de ce mode. */
 export type SubthreadMemory = {
@@ -95,7 +129,7 @@ function collectFromMessages(messages: readonly unknown[], found: Found) {
   }
 }
 
-/** Les mêmes, dans les événements AG-UI d'un run en cours. */
+/** Les mêmes, dans des événements AG-UI : ceux du run en cours, ou ceux d'un run passé. */
 function collectFromEvents(events: readonly unknown[], found: Found) {
   const calls = new Set<string>();
   for (const event of events) {
@@ -134,7 +168,11 @@ function prefixOf(threadId: string): string | null {
     : null;
 }
 
-/** Un fil nommé par un résultat ne compte que s'il porte le préfixe de son parent. */
+/**
+ * Un fil nommé par un résultat ne compte que s'il porte le préfixe de son parent. Ce préfixe est
+ * celui du déploiement : le filtre n'écarte qu'un fil étranger au déploiement, le contrôle de
+ * propriétaire de `discardOwned` fait le reste.
+ */
 function plausibleChild(parentThreadId: string, threadId: string): boolean {
   const parent = prefixOf(parentThreadId);
   if (parent === null) return true;
@@ -187,6 +225,82 @@ async function conversationThreadsAmong(
   return new Set([...mapped, ...grouped].map((row) => row.threadId));
 }
 
+/*
+ * Les motifs JSON passent en texte, puis `::text::jsonb` : le pilote `SQL` de Bun enverrait une
+ * chaîne liée directement à `::jsonb` comme une chaîne JSON, et `@>` ne trouverait rien.
+ */
+
+/** Les événements d'appel et de résultat des runs passés de ces fils qui ont appelé `run_subagent`. */
+async function pastSubagentEvents(
+  database: Database,
+  threadIds: readonly string[],
+): Promise<Map<string, unknown[]>> {
+  const rows = await database
+    .select({
+      threadId: localThreadRuns.threadId,
+      events: sql<
+        unknown[]
+      >`jsonb_path_query_array(${localThreadRuns.events}, '$[*] ? (@.type == "TOOL_CALL_START" || @.type == "TOOL_CALL_RESULT")')`,
+    })
+    .from(localThreadRuns)
+    .where(
+      and(
+        inArray(localThreadRuns.threadId, [...threadIds]),
+        sql`${localThreadRuns.events} @> ${JSON.stringify([
+          { type: "TOOL_CALL_START", toolCallName: SUBAGENT_TOOL },
+        ])}::text::jsonb`,
+      ),
+    );
+  const byThread = new Map<string, unknown[]>();
+  for (const row of rows)
+    byThread.set(row.threadId, [
+      ...(byThread.get(row.threadId) ?? []),
+      ...(Array.isArray(row.events) ? row.events : []),
+    ]);
+  return byThread;
+}
+
+/**
+ * Les fils dont un run porte le lien {@link SOUS_FIL_PROP} vers l'un de ces fils parents, parmi les
+ * fils de leurs propriétaires. Un lien ne compte que si le fil qui le porte est celui que
+ * `subagentThreadId` dérive du parent et de l'appel : un lien forgé ne désigne que lui-même.
+ */
+async function linkedSubthreads(
+  database: Database,
+  parents: ReadonlyMap<string, string>,
+): Promise<Map<string, string>> {
+  const owners = [...new Set(parents.values())];
+  const rows = await database
+    .select({
+      threadId: localThreadRuns.threadId,
+      link: sql<unknown>`jsonb_path_query_first(${localThreadRuns.events}, '$[*] ? (@.type == "RUN_STARTED").input.forwardedProps.${sql.raw(SOUS_FIL_PROP)}')`,
+    })
+    .from(localThreadRuns)
+    .innerJoin(localThreads, eq(localThreads.id, localThreadRuns.threadId))
+    .where(
+      and(
+        inArray(localThreads.ownerId, owners),
+        sql`${localThreadRuns.events} @> ${JSON.stringify([
+          {
+            type: "RUN_STARTED",
+            input: { forwardedProps: { [SOUS_FIL_PROP]: {} } },
+          },
+        ])}::text::jsonb`,
+      ),
+    );
+  const found = new Map<string, string>();
+  for (const { threadId, link } of rows) {
+    if (!link || typeof link !== "object") continue;
+    const { parent, appel } = link as { parent?: unknown; appel?: unknown };
+    if (typeof parent !== "string" || typeof appel !== "string") continue;
+    const ownerId = parents.get(parent);
+    if (ownerId === undefined) continue;
+    if ((await subagentThreadId(parent, appel)) !== threadId) continue;
+    found.set(threadId, ownerId);
+  }
+  return found;
+}
+
 /**
  * Les fils de sous-agent et de consultation d'une conversation, chacun avec le propriétaire du fil
  * qui l'a lancé.
@@ -198,31 +312,35 @@ export async function subthreadsOfConversation(
   const { database, memory } = options;
   const parents = await conversationThreadsOf(database, channelId);
   if (parents.length === 0) return [];
-  const stored = await database
-    .select({
-      id: localThreads.id,
-      ownerId: localThreads.ownerId,
-      messages: localThreads.messages,
-    })
-    .from(localThreads)
-    .where(
-      inArray(
-        localThreads.id,
-        parents.map((parent) => parent.threadId),
-      ),
-    );
+  const parentIds = parents.map((parent) => parent.threadId);
+  const [stored, past] = await Promise.all([
+    database
+      .select({
+        id: localThreads.id,
+        ownerId: localThreads.ownerId,
+        messages: localThreads.messages,
+      })
+      .from(localThreads)
+      .where(inArray(localThreads.id, parentIds)),
+    pastSubagentEvents(database, parentIds),
+  ]);
   const storedById = new Map(stored.map((row) => [row.id, row]));
   const found = new Map<string, string>();
+  const parentOwners = new Map<string, string>();
   for (const parent of parents) {
     const row = storedById.get(parent.threadId);
     const live = memory?.peekThread(parent.threadId);
     const ownerId = row?.ownerId ?? live?.ownerId ?? parent.ownerId;
+    parentOwners.set(parent.threadId, ownerId);
     const calls: Found = { toolCallIds: new Set(), namedThreadIds: new Set() };
     collectFromMessages(
       [...(row?.messages ?? []), ...(live?.messages ?? [])],
       calls,
     );
-    collectFromEvents(live?.currentEvents ?? [], calls);
+    collectFromEvents(
+      [...(past.get(parent.threadId) ?? []), ...(live?.currentEvents ?? [])],
+      calls,
+    );
     const derived = await Promise.all(
       [...calls.toolCallIds].map((toolCallId) =>
         subagentThreadId(parent.threadId, toolCallId),
@@ -234,6 +352,11 @@ export async function subthreadsOfConversation(
     for (const threadId of [...derived, ...named])
       if (!found.has(threadId)) found.set(threadId, ownerId);
   }
+  for (const [threadId, ownerId] of await linkedSubthreads(
+    database,
+    parentOwners,
+  ))
+    if (!found.has(threadId)) found.set(threadId, ownerId);
   const conversations = await conversationThreadsAmong(database, [
     ...found.keys(),
   ]);
