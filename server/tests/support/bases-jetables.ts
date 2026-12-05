@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { testDatabaseUrl } from "./database";
+
+/** La raison d'un nom refusé par `drop()` : une base que `create()` n'a pas faite ici. */
+export const NOT_OURS = "pas une base jetable créée ici, donc pas supprimée";
 
 /**
  * Des bases jetables, pour les tests qui ont besoin d'une base entière à eux : une base que rien
@@ -30,9 +34,24 @@ export function throwawayDatabases(prefix: string) {
   administrative.pathname = "/postgres";
   const alive = new Set<string>();
 
+  /** Un nom que `create()` a fait ici, et qu'aucune suppression n'a encore emporté. */
+  const ours = (name: string) =>
+    alive.has(name) &&
+    name.startsWith(`${prefix}_`) &&
+    /^[a-z0-9]+$/.test(name.slice(prefix.length + 1));
+
   /**
    * Supprime chaque base nommée. Une suppression qui échoue n'arrête pas les suivantes : toutes sont
-   * tentées, puis l'échec nomme chaque base restée en place.
+   * tentées, puis l'échec nomme chaque base restée en place, avec sa raison.
+   *
+   * Seulement une base que `create()` a faite ici. Tout autre nom est refusé avant d'atteindre
+   * Postgres : `WITH (FORCE)` couperait aussi les connexions d'une base qui n'est pas à nous, la base
+   * de test partagée par exemple.
+   *
+   * L'échec est une `Error` dont le message porte les noms et les raisons, et non une
+   * `AggregateError` : Bun imprime les erreurs qu'une `AggregateError` contient, mais pas son propre
+   * message, si bien que les noms n'apparaissaient que si Postgres les citait. Les erreurs d'origine
+   * restent dans `cause`.
    */
   async function drop(names: string[]): Promise<void> {
     if (names.length === 0) return;
@@ -41,6 +60,7 @@ export function throwawayDatabases(prefix: string) {
     try {
       for (const name of names) {
         try {
+          if (!ours(name)) throw new Error(NOT_OURS);
           await admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
           alive.delete(name);
         } catch (error) {
@@ -51,22 +71,26 @@ export function throwawayDatabases(prefix: string) {
       await admin.end({ timeout: 5 });
     }
     if (failures.length > 0) {
-      throw new AggregateError(
-        failures.map((failure) => failure.error),
-        `Bases jetables non supprimées : ${failures.map((failure) => failure.name).join(", ")}`,
+      const reasons = failures.map(
+        ({ name, error }) =>
+          `${name} (${error instanceof Error ? error.message : String(error)})`,
       );
+      throw new Error(`Bases jetables non supprimées : ${reasons.join(", ")}`, {
+        cause: new AggregateError(failures.map((failure) => failure.error)),
+      });
     }
   }
 
   async function create() {
-    const name = `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
+    const name = `${prefix}_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
     const admin = postgres(administrative.href, { max: 1, onnotice: () => {} });
     try {
       await admin.unsafe(`CREATE DATABASE "${name}"`);
+      // Dans le filet dès qu'elle existe, même si la fermeture qui suit échouait.
+      alive.add(name);
     } finally {
       await admin.end({ timeout: 5 });
     }
-    alive.add(name);
     const url = new URL(server.href);
     url.pathname = `/${name}`;
     return {
