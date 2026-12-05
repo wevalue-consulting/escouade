@@ -7,8 +7,8 @@ Statut : proposée le 5 décembre 2026 d'après l'analyse de cohérence de `main
 ([#170](https://github.com/wevalue-consulting/escouade/issues/170)), à relire par la session de
 pilotage de Félix.
 
-Étape : v1. L'instance WeValue est déjà installée : elle tourne sur l'image de ce dépôt (v0.2.5
-depuis le 5 décembre 2026). Reste son ouverture aux Valuers
+Étape : v1. L'instance WeValue est déjà installée : elle tourne sur l'image de ce dépôt
+depuis le 5 décembre 2026. Reste son ouverture aux Valuers
 ([#19](https://github.com/wevalue-consulting/escouade/issues/19)). Avant cette ouverture, cette spec ne demande
 qu'un réglage à l'écran de l'instance, sans code (les catégories sensibles), et #112, qui durcit
 « tout autoriser » que l'instance garde (question 6) ; son code vient avant l'homologation
@@ -588,11 +588,11 @@ du README).
 6. **Le réseau par défaut.** **Tranché le 5 décembre 2026 par Félix et Yacine** : une liste vide
    comme défaut du produit. Le guide donne une liste d'exemple, que l'administrateur recopie ; la
    liste vit en base (§2).
-   Revu par Félix le même jour, pour l'instance WeValue, après une lecture de son registre : une liste
+   Revu par Félix le même jour, pour l'instance WeValue : une liste
    fermée couperait la Veille de toute source nouvelle. L'instance garde donc « tout autoriser », et
    #112 passe avant son ouverture aux Valuers : elle refuse les adresses privées et réservées, même
-   sous « tout autoriser », et ferme l'adresse de SearXNG. L'instance n'a aucune ligne en base : un
-   administrateur y pose « Autoriser tout accès au réseau » avant la version qui porte #176.
+   sous « tout autoriser », et ferme l'adresse de SearXNG. Un administrateur
+   y pose « Autoriser tout accès au réseau » avant la version qui porte #176.
    Écartées : une variable de l'exploitant en plus de la liste vide (par exemple
    `OPENBOT_NETWORK_ALLOWLIST`), pour relire tout changement en PR ; une liste de départ livrée (sites
    publics de l'État) ; une liste fermée sur l'instance WeValue dès l'ouverture aux Valuers.
