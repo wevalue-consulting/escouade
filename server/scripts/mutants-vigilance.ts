@@ -40,6 +40,7 @@ const TASK_SUITE = "server/tests/tasks.integration.test.ts";
 const WHAT_IF_SUITE = "server/tests/what-if.integration.test.ts";
 const SLACK_SUITE = "server/tests/delivery-routes.test.ts";
 const SHARE_SUITE = "server/tests/partage-prive-ferme.integration.test.ts";
+const SHARE_UNIT_SUITE = "server/tests/proactive.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -413,6 +414,30 @@ const MUTANTS: Mutant[] = [
     from: "preview: approvalPreview(input.content),",
     to: "preview: approvalPreview(input.content.slice(0, 280)),",
     suites: [SLACK_SUITE],
+  },
+  {
+    name: "l'aperçu du partage privé garde les secrets en clair",
+    group: "refus",
+    file: SHARE,
+    from: "preview: approvalPreview(input.content),",
+    to: "preview: input.content,",
+    suites: [SHARE_UNIT_SUITE],
+  },
+  {
+    name: "une règle « Demander » ou « Me la confier » laisse passer le partage privé",
+    group: "refus",
+    file: SHARE,
+    from: '          rule.behaviour === "allow" &&\n',
+    to: "",
+    suites: [SHARE_UNIT_SUITE, SHARE_SUITE],
+  },
+  {
+    name: "le partage privé lit les règles personnelles que l'administrateur a désactivées",
+    group: "refus",
+    file: SHARE,
+    from: "    const rules = personalRules\n",
+    to: "    const rules = personalRules || true\n",
+    suites: [SHARE_UNIT_SUITE],
   },
 ];
 

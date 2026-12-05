@@ -27,8 +27,12 @@ ou une commande qui joint le réseau (voir
 Le partage d'une information privée avec d'autres personnes (`proactive/private-share.ts`) a son propre
 contrôle, toujours actif, interrupteur compris. Sa carte est fermée (#174) : Autoriser une fois et
 Refuser seulement. Elle porte l'aperçu des validations, qui marque sa coupe, de sorte que Slack et Teams
-ne l'autorisent que s'ils la montrent en entier. Une règle « toujours » enregistrée avant cette
-fermeture reste lue par le contrôle ; la personne la retire dans ses paramètres.
+ne l'autorisent que s'ils la montrent en entier. La carte d'Escouade montre ce même aperçu : au-delà
+de 2 000 caractères, ou quand un secret y est masqué, la personne autorise un texte qu'elle n'a pas lu
+en entier. Seule une règle personnelle « Agir sans demander » (`behaviour: "allow"`) laisse passer
+le partage sans carte, par exemple une règle « toujours » enregistrée avant cette fermeture. Une
+règle « Demander avant d'agir », « Vous laisser la main » ou « Agir si c'est déjà autorisé » ne le
+laisse pas passer, et aucune règle personnelle n'est lue quand l'administrateur les a désactivées.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/validation-sombre.svg">

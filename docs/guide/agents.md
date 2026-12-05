@@ -239,12 +239,21 @@ Chaque action reste inscrite au registre, quelle que soit votre réponse.
 
 Avant de partager avec d'autres personnes une information tirée de votre conversation privée ou de sa
 mémoire (un message dans un canal Slack, un groupe, un passage de relais au collègue IA de quelqu'un
-d'autre), le collègue IA vous demande à chaque fois, même si vous avez désactivé les validations. La
-carte montre ce qui serait partagé, à qui, et n'offre que **Autoriser une fois** et **Refuser** : vous
-voyez chaque partage avant qu'il parte. Depuis Slack ou Teams, vous ne pouvez l'autoriser que si la
-carte y montre tout le texte ; un texte plus long, ou dont la carte masque une partie (ce qui
-ressemble à un mot de passe ou une clé), se lit et s'autorise dans Escouade. Le refuser reste possible
-depuis la messagerie.
+d'autre), le collègue IA vous demande, même si vous avez désactivé les validations. La carte montre ce
+qui serait partagé, à qui, et n'offre que **Autoriser une fois** et **Refuser**.
+
+Une seule exception : une règle **Agir sans demander** déjà enregistrée pour ce partage et ce
+public, par exemple un ancien clic sur **Toujours ici**, le laisse passer sans demander. Pour être de
+nouveau consulté, retirez-la dans vos paramètres, ou passez-la à **Demander avant d'agir** : seule une
+règle **Agir sans demander** laisse passer un partage. Si votre administrateur a désactivé les règles
+personnelles, aucune n'est lue, et chaque partage vous est demandé.
+
+Ce que montre la carte : le texte jusqu'à 2 000 caractères, coupé au-delà, et sans ce qui ressemble à
+un mot de passe, une clé ou un jeton, remplacé par « [private value] ». Ce qui est masqué ou coupé
+partira quand même, en clair et en entier, si vous autorisez : en cas de doute, refusez. Depuis Slack
+ou Teams, vous ne pouvez l'autoriser que si la carte y montre tout le texte, sans rien de coupé ni de
+masqué ; sinon, décidez dans Escouade, dont la carte montre le même aperçu, plus long. Le refuser reste
+possible depuis la messagerie.
 
 Pour un mot de passe à saisir sur un site, le collègue IA ne le fait jamais à votre place : la carte
 vous propose **Je l'ai fait moi-même** ou **Ne pas le faire**.

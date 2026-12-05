@@ -20,8 +20,9 @@
  * ou Teams que si elle y montre tout ce qui partirait (`decideFromCard` dans
  * delivery/opentag-agent.ts). Pour que ce contrôle voie un texte coupé, l'aperçu est celui des
  * validations (`approvalPreview`), qui marque sa coupe, et non plus un texte coupé d'avance à 280
- * caractères, qui passait pour entier. Les règles « toujours » déjà enregistrées restent lues ici ; la
- * personne les retire dans ses réglages. Preuves : `delivery-routes.test.ts` (Slack) et
+ * caractères, qui passait pour entier. Les règles « Agir sans demander » (`allow`) déjà enregistrées restent lues ici,
+ * et elles seules, tant que l'administrateur laisse les règles personnelles actives ; la personne les
+ * retire dans ses réglages. Preuves : `delivery-routes.test.ts` (Slack) et
  * `partage-prive-ferme.integration.test.ts` (la base), mutants dans `scripts/mutants-vigilance.ts`.
  *
  * OUTCOMES. `allowed`; `denied` (the person said no); or `pending`, where the caller must not send
@@ -55,7 +56,7 @@ export const PRIVATE_SHARE_POLICY = {
   kind: "sharing",
   closed: true,
   reason:
-    "Partager une information privée avec d'autres personnes vous est soumis à chaque fois, avec ce qui serait partagé.",
+    "Partager une information privée avec d'autres personnes vous est soumis, avec ce qui serait partagé, sauf si une règle « Agir sans demander » déjà enregistrée le permet pour ce public.",
 } as const satisfies ApprovalPolicyOutcome;
 
 export type ShareAudience = {
@@ -126,7 +127,10 @@ export function sharesWithOthers(input: PrivateShareInput) {
 }
 
 export function createPrivateShareCheck(deps: {
-  approvals: Pick<ApprovalStore, "open" | "list" | "rules" | "asksEveryChange">;
+  approvals: Pick<
+    ApprovalStore,
+    "open" | "list" | "rules" | "asksEveryChange" | "policy"
+  >;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -149,11 +153,22 @@ export function createPrivateShareCheck(deps: {
         };
     }
     const scope = audienceScope(input.audience);
-    const rules = await deps.approvals.rules(input.ownerUserId);
+    /*
+     * Escouade (#174) : seule une règle « Agir sans demander » (`allow`) laisse passer le partage. Une règle qui demande,
+     * qui confie l'action à la personne ou qui n'agit que si l'action a été demandée ne l'autorise
+     * pas : le partage ouvre alors sa carte fermée. Et quand l'administrateur a désactivé les règles
+     * personnelles, aucune n'est lue, comme dans `decideAction` (approvals/policy.ts).
+     */
+    const personalRules =
+      (await deps.approvals.policy?.teamSettings())?.customRulesEnabled ?? true;
+    const rules = personalRules
+      ? await deps.approvals.rules(input.ownerUserId)
+      : [];
     if (
       rules.some(
         (rule) =>
           !rule.revokedAt &&
+          rule.behaviour === "allow" &&
           rule.botId === input.botId &&
           rule.toolRef === PRIVATE_SHARE_TOOL_REF &&
           rule.effect === PRIVATE_SHARE_EFFECT &&

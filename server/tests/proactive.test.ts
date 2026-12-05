@@ -576,6 +576,7 @@ describe("private information sharing check", () => {
         toolRef: "openbot/share_private_information",
         effect: "share_private",
         scope: "slack_channel:C1",
+        behaviour: "allow",
         revokedAt: null,
       },
     ]);
@@ -613,5 +614,72 @@ describe("private information sharing check", () => {
     const preview = (opened[0] as { args: { preview: string } }).args.preview;
     expect(preview).toBe(`${"a".repeat(1998)}…`);
     expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(preview)).toBe(false);
+  });
+
+  /*
+   * Escouade (#174) : seule une règle « Autoriser » laisse passer le partage. Une règle qui demande,
+   * qui confie l'action à la personne ou qui n'agit que si l'action a été demandée ouvre la carte
+   * fermée, comme l'absence de règle. Et une règle « Autoriser » ne compte pas quand l'administrateur
+   * a désactivé les règles personnelles.
+   */
+  const rule = (behaviour: string) => ({
+    botId: "bot",
+    toolRef: "openbot/share_private_information",
+    effect: "share_private",
+    scope: "slack_channel:C1",
+    behaviour,
+    revokedAt: null,
+  });
+  for (const behaviour of ["ask", "hand_off", "pre_approved"])
+    test(`Escouade : une règle « ${behaviour} » ne laisse pas passer le partage, la carte fermée demande`, async () => {
+      const { store, opened } = approvals("pending", [rule(behaviour)]);
+      const verdict = await createPrivateShareCheck({ approvals: store })(
+        input,
+      );
+      expect(verdict.status).toBe("pending");
+      expect(opened).toHaveLength(1);
+      expect(opened[0]).toMatchObject({ policy: { closed: true } });
+    });
+
+  test("Escouade : règles personnelles désactivées par l'administrateur, une règle « Autoriser » n'est pas lue", async () => {
+    const settings = (customRulesEnabled: boolean) => {
+      const { store, opened } = approvals("pending", [rule("allow")]);
+      return {
+        opened,
+        store: {
+          ...store,
+          policy: {
+            teamSettings: async () => ({
+              enforceAutoReview: false,
+              customRulesEnabled,
+              hostCommandsCap: "ask" as const,
+              actionKinds: {},
+            }),
+          } as never,
+        },
+      };
+    };
+    const off = settings(false);
+    expect(
+      (await createPrivateShareCheck({ approvals: off.store })(input)).status,
+    ).toBe("pending");
+    expect(off.opened).toHaveLength(1);
+    const on = settings(true);
+    expect(
+      (await createPrivateShareCheck({ approvals: on.store })(input)).status,
+    ).toBe("allowed");
+    expect(on.opened).toHaveLength(0);
+  });
+
+  test("Escouade : l'aperçu enregistré masque ce qui ressemble à un secret, même dans un texte court", async () => {
+    const { store, opened } = approvals("pending");
+    await createPrivateShareCheck({ approvals: store })({
+      ...input,
+      content: "Accès au tableau : password=hunter2 et Bearer abc.def",
+    });
+    const preview = (opened[0] as { args: { preview: string } }).args.preview;
+    expect(preview).not.toContain("hunter2");
+    expect(preview).not.toContain("abc.def");
+    expect(preview).toContain("password=[private value]");
   });
 });

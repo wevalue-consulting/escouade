@@ -17,6 +17,8 @@ import { workItems } from "../src/db/schema/work";
 import { setEdition } from "../src/edition";
 import {
   createPrivateShareCheck,
+  PRIVATE_SHARE_EFFECT,
+  PRIVATE_SHARE_TOOL_REF,
   type PrivateShareInput,
 } from "../src/proactive/private-share";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
@@ -163,4 +165,41 @@ test("la carte d'un partage privé est fermée, et le serveur n'en accepte que d
   expect((await service.decide(owner, next.approvalId, "deny")).status).toBe(
     "denied",
   );
+});
+
+test("une nouvelle règle personnelle ne retire pas la demande ; seule une règle « Autoriser » laisse passer le partage", async () => {
+  const here = `${prefix}-fil-${randomUUID()}`;
+  const waiting = await check(
+    share(here, "Les effectifs 2027 de la direction."),
+  );
+  expect(waiting.status).toBe("pending");
+  if (waiting.status !== "pending") return;
+
+  // Une règle « Autoriser » pour ce public : la demande déjà ouverte reste en attente.
+  const rule = await service.createRule(owner, {
+    botId: bot,
+    toolRef: PRIVATE_SHARE_TOOL_REF,
+    effect: PRIVATE_SHARE_EFFECT,
+    scope: "slack_channel:C174",
+    behaviour: "allow",
+  });
+  expect((await store.get(owner, waiting.approvalId)).status).toBe("pending");
+  // Elle laisse passer un nouveau partage vers ce public, sans carte.
+  expect(
+    (await check(share(here, "Un autre extrait de mémoire."))).status,
+  ).toBe("allowed");
+
+  // Passée à « Demander » dans les paramètres, elle ne laisse plus rien passer : la carte fermée
+  // demande. De même pour « Me la confier ».
+  await service.updateRule(owner, rule.id, { behaviour: "ask" });
+  const asked = await check(share(here, "Encore un extrait de mémoire."));
+  expect(asked.status).toBe("pending");
+  if (asked.status !== "pending") return;
+  expect(
+    (await store.get(owner, asked.approvalId)).action.policy,
+  ).toMatchObject({ closed: true });
+  await service.updateRule(owner, rule.id, { behaviour: "hand_off" });
+  expect(
+    (await check(share(here, "Un dernier extrait de mémoire."))).status,
+  ).toBe("pending");
 });

@@ -282,8 +282,13 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   ici ». Elle montre le texte jusqu'à 2 000 caractères, au lieu de 280, avec une coupe marquée au-delà.
   Depuis Slack ou Teams, elle ne s'autorise que si elle y montre tout le texte ; avant, un texte coupé
   à 280 caractères passait pour entier. Couper l'interrupteur des validations, ou ajouter une règle
-  personnelle, ne retire plus une telle demande en attente. Une règle « toujours » enregistrée avant
-  reste lue : la personne la retire dans ses paramètres.
+  personnelle, ne retire plus une telle demande en attente. Une règle « Agir sans demander »
+  enregistrée avant (un ancien « Toujours ici ») laisse encore passer le partage sans carte : la
+  personne la retire dans ses paramètres. Correction d'un défaut antérieur : le contrôle laissait
+  passer le partage devant toute règle personnelle de ce public, quel que soit son comportement, même
+  « Demander avant d'agir » ou « Vous laisser la main », et même quand l'administrateur avait
+  désactivé les règles personnelles. Seule une règle « Agir sans demander » compte désormais, et
+  aucune quand elles sont désactivées.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
