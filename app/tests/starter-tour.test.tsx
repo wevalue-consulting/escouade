@@ -250,7 +250,11 @@ test("the starter colleagues are the ones the server names; the built-ins only w
 
 test("unrelated Bots, and the built-ins once a package names its own, never render the starter tasks", async () => {
   server();
-  for (const agentId of ["custom-bot", "picked-harness", "personal-assistant"]) {
+  for (const agentId of [
+    "custom-bot",
+    "picked-harness",
+    "personal-assistant",
+  ]) {
     const view = draw({ agentId });
     await settleReactWork();
     expect(view.queryByRole("region", { name: "Starter tasks" })).toBeNull();

@@ -70,11 +70,7 @@ function EligibleStarterSuggestions(props: Props) {
  */
 export function propositionsFor(
   accueil: Accueil,
-  {
-    agentId,
-    home,
-    channelId,
-  }: Pick<Props, "agentId" | "home" | "channelId">,
+  { agentId, home, channelId }: Pick<Props, "agentId" | "home" | "channelId">,
 ): Accueil["propositions"] {
   if (channelId)
     return accueil.retenues

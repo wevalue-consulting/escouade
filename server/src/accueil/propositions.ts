@@ -218,11 +218,12 @@ export function createAccueil(deps: AccueilDeps) {
       id: string;
       role: "admin" | "user";
     }): Promise<Accueil> {
-      const [{ collegues, sansPaquet }, serveurs, connectees] = await Promise.all([
-        colleguesDe(actor),
-        deps.serveurs(),
-        deps.connexions(actor.id),
-      ]);
+      const [{ collegues, sansPaquet }, serveurs, connectees] =
+        await Promise.all([
+          colleguesDe(actor),
+          deps.serveurs(),
+          deps.connexions(actor.id),
+        ]);
       const outils = new Map<
         string,
         {
