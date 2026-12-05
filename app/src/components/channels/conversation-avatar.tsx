@@ -29,9 +29,12 @@ const NO_ROW: RowSignals = { working: false };
  *   conversation ;
  * - au travail, ou réfléchit : le tour de la conversation, que `ChannelChat` décrit (`turn`), ou
  *   ce que la barre latérale en dit : le `busy` et le `work` de sa ligne dans la liste en cache, et
- *   le `work` de la conversation. Un tour que ce montage n'a pas lancé (une conversation où l'on
- *   revient, un autre onglet, une livraison depuis la messagerie), une tâche programmée ou un
- *   relais dont il attend la réponse le montrent au travail ici aussi ;
+ *   le `work` de la conversation. Une tâche programmée ou un relais dont il attend la réponse le
+ *   montrent au travail ici aussi, comme un tour que ce montage n'a pas lancé (une conversation où
+ *   l'on revient, un autre onglet, une livraison depuis la messagerie). Ce tour, la ligne le dit
+ *   tant qu'elle garde son `busy` ; une relecture de la liste le lui fait perdre, celle que fait
+ *   l'ouverture de la conversation comprise (`useMarkOpenChannelRead`). La jonction du fil le dit
+ *   alors, une fois qu'elle sait qu'elle porte un tour en cours (`turn`, `joinCarries`) ;
  * - a fini : 30 secondes après la fin du travail, une fois la boîte relue sans carte pour lui.
  *
  * L'appelant la remonte quand la conversation change (`key`), pour qu'un collègue n'hérite pas du

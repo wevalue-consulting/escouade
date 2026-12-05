@@ -301,18 +301,25 @@ export type ConversationTurn = {
 
 /**
  * Au travail et réfléchit, vus de la conversation : le tour de la conversation est en cours dans ce
- * navigateur (`turnsInFlight`), ou repris par le serveur après une validation (`carryingOn`). Pendant
+ * navigateur (`turnsInFlight`), repris par le serveur après une validation (`carryingOn`), ou porté
+ * par la jonction du fil, qui rejoint un tour que le collègue n'a pas fini (`joinCarries`). Pendant
  * le tour, `thinking` tant qu'aucun appel d'outil n'attend son résultat.
  */
 export function conversationTurn({
   turnsInFlight,
   carryingOn,
+  joinCarries = false,
   messages,
 }: {
   turnsInFlight: number;
   carryingOn: boolean;
+  /**
+   * La jonction du fil porte un tour en cours (`onAnswering` de `joinWithin`), jusqu'à sa fin. Pas
+   * `agent.isRunning`, vrai aussi le temps de rejoindre un fil au repos.
+   */
+  joinCarries?: boolean;
   messages: ReadonlyArray<Message>;
 }): { working: boolean; thinking: boolean } {
-  const working = turnsInFlight > 0 || carryingOn;
+  const working = turnsInFlight > 0 || carryingOn || joinCarries;
   return { working, thinking: working && !toolCallOpen(messages) };
 }

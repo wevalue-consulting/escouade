@@ -624,6 +624,12 @@ export function ChannelChat({
    */
   const [restoring, setRestoring] = useState(seed === null);
   /**
+   * Escouade (#86) : la jonction du fil porte un tour que le collègue n'a pas fini, et le suit
+   * jusqu'à sa fin (`onAnswering`). La tête de l'en-tête le dit au travail : un tour que ce montage
+   * n'a pas lancé, quand la ligne de la conversation a perdu son `busy` à une relecture de la liste.
+   */
+  const [joinCarries, setJoinCarries] = useState(false);
+  /**
    * How many stored turns this app could not read.
    *
    * Held rather than derived, because the transcript is the running agent's once history is handed
@@ -679,6 +685,7 @@ export function ChannelChat({
           answering: () => lastRun.running() || rosterSaysWorking(channel.id),
           onAnswering: () => {
             if (current) setRestoring(false);
+            if (current) setJoinCarries(true);
           },
         });
       } catch {
@@ -690,6 +697,7 @@ export function ChannelChat({
       } finally {
         lastRun.stop();
         openJoined.current();
+        setJoinCarries(false);
       }
       /*
        * The last run failed, so say so again, as the turn did when it failed. Only from a replay
@@ -1043,11 +1051,13 @@ export function ChannelChat({
    * le tour, « réfléchit » tant qu'aucun appel d'outil n'attend son résultat. Rejoindre le fil, à
    * chaque ouverture, met aussi `agent.isRunning` à vrai le temps de la jonction : compté, il ferait
    * dire « au travail » puis « a fini » à un collègue au repos. Un tour que ce montage n'a pas lancé,
-   * l'en-tête le lit dans la ligne de la conversation (`ConversationAvatar`).
+   * l'en-tête le lit dans la ligne de la conversation (`ConversationAvatar`), et dans la jonction
+   * quand elle le porte (`joinCarries`).
    */
   const turn = conversationTurn({
     turnsInFlight,
     carryingOn,
+    joinCarries,
     messages: agent.messages,
   });
   useEffect(() => {

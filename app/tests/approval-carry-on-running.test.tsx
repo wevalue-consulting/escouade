@@ -96,9 +96,10 @@ let historyReads = 0;
 let approvalReads = 0;
 /**
  * Escouade (#86) : le mode du déploiement. En `sse`, le mode par défaut, ouvrir la conversation
- * rejoint son fil par `/connect`, qui répond avec la latence d'un vrai réseau.
+ * rejoint son fil par `/connect`, qui répond avec la latence d'un vrai réseau. En `sse-answering`,
+ * le fil porte un tour que le collègue n'a pas fini : la jonction le suit au-delà de son délai.
  */
-let joinMode: "intelligence" | "sse" = "intelligence";
+let joinMode: "intelligence" | "sse" | "sse-answering" = "intelligence";
 const searched = {
   id: "search-result",
   role: "tool",
@@ -198,7 +199,7 @@ beforeAll(() => {
            * Intelligence mode, as a deployment runs. Nothing answers on the socket, so the
            * conversation is restored from its history.
            */
-          ...(joinMode === "sse"
+          ...(joinMode !== "intelligence"
             ? { mode: "sse" }
             : {
                 mode: "intelligence",
@@ -221,6 +222,28 @@ beforeAll(() => {
           ]
             .map((event) => `data: ${JSON.stringify(event)}\n\n`)
             .join(""),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      }
+      if (url.pathname.endsWith("/connect") && joinMode === "sse-answering") {
+        const frame = (event: unknown) =>
+          new TextEncoder().encode(`data: ${JSON.stringify(event)}
+
+`);
+        const run = { threadId: channel.threadId, runId: "carried" };
+        return new NativeResponse(
+          new ReadableStream({
+            async start(controller) {
+              controller.enqueue(frame({ type: "RUN_STARTED", ...run }));
+              controller.enqueue(
+                frame({ type: "MESSAGES_SNAPSHOT", messages: stored }),
+              );
+              // Le tour finit après le délai de la jonction (1,5 seconde).
+              await new Promise((resolve) => setTimeout(resolve, 2_500));
+              controller.enqueue(frame({ type: "RUN_FINISHED", ...run }));
+              controller.close();
+            },
+          }),
           { headers: { "content-type": "text/event-stream" } },
         );
       }
@@ -369,8 +392,7 @@ test("la conversation dit à l'en-tête qu'il travaille pendant la reprise, puis
  * `agent.isRunning` à vrai le temps de la jonction ; ce n'est pas un tour, et l'en-tête ne dit ni
  * « au travail » ni « a fini ».
  */
-test("ouvrir une conversation au repos ne fait dire à l'en-tête ni « au travail » ni « a fini »", async () => {
-  joinMode = "sse";
+function openWithHeader() {
   status = "completed";
   decidedAt = "2026-11-08T09:01:00.000Z";
   later = [];
@@ -401,7 +423,6 @@ test("ouvrir une conversation au repos ne fait dire à l'en-tête ni « au trava
       </>
     );
   }
-  const reads = historyReads;
   const view = render(
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
@@ -413,6 +434,13 @@ test("ouvrir une conversation au repos ne fait dire à l'en-tête ni « au trava
     view.container
       .querySelector("[data-colleague-state]")
       ?.getAttribute("data-colleague-state");
+  return { turns, header };
+}
+
+test("ouvrir une conversation au repos ne fait dire à l'en-tête ni « au travail » ni « a fini »", async () => {
+  joinMode = "sse";
+  const reads = historyReads;
+  const { turns, header } = openWithHeader();
   const seen: (string | null | undefined)[] = [];
   const watch = setInterval(() => {
     if (seen.at(-1) !== header()) seen.push(header());
@@ -429,6 +457,24 @@ test("ouvrir une conversation au repos ne fait dire à l'en-tête ni « au trava
   expect(seen).not.toContain("working");
   expect(seen).not.toContain("done");
   expect(header()).toBe("idle");
+});
+
+/*
+ * Escouade (#86) : rouvrir une conversation où le collègue répond encore. Sa ligne dans la liste a
+ * pu perdre son `busy` (l'ouverture relit la liste) : la jonction, qui suit son tour jusqu'au bout,
+ * le dit au travail, puis la fin de ce tour dit « a fini ».
+ */
+test("une conversation où le collègue répond encore : la jonction le dit au travail, puis a fini", async () => {
+  joinMode = "sse-answering";
+  const { turns, header } = openWithHeader();
+  // Au-delà du délai de la jonction : elle porte le tour.
+  await waitFor(() => expect(turns.at(-1)?.working).toBe(true), {
+    timeout: 3_000,
+  });
+  expect(["working", "thinking"]).toContain(header() ?? "");
+  // Le tour finit, la boîte est relue sans carte : a fini.
+  await waitFor(() => expect(header()).toBe("done"), { timeout: 4_000 });
+  expect(turns.at(-1)?.working).toBe(false);
 });
 
 /*

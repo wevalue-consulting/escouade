@@ -339,7 +339,8 @@ describe("barre latérale", () => {
     const working = conversation("f", "veille", { busy: true });
     const { client, stateOf } = renderSidebar([working], inbox([]));
     expect(await stateOf("f")).toBe("working");
-    // Créer, épingler, renommer : la liste est relue, et le serveur n'y met jamais `busy`.
+    // Créer, épingler, renommer : la liste est relue, et le serveur n'y met `busy` que pour une
+    // conversation qui a du `work`.
     list(client, [conversation("f", "veille")]);
     reread(client, inbox([]));
     const seen: (string | null | undefined)[] = [];
@@ -490,8 +491,11 @@ describe("en-tête de la conversation", () => {
       conversation("conv-1", "veille", { work: [routine("accueil")] }),
     ]);
     await waitFor(() => expect(relay.state()).toBe("working"));
-    // Le relais réglé : a fini, une fois la boîte relue.
-    list(relay.client, [conversation("conv-2", "veille", { busy: true })]);
+    // Le relais réglé, son `work` vidé : a fini, une fois la boîte relue.
+    list(relay.client, [
+      conversation("conv-2", "veille", { busy: true }),
+      conversation("conv-1", "veille", { work: [] }),
+    ]);
     reread(relay.client, inbox([]));
     await waitFor(() => expect(relay.state()).toBe("done"));
   });
