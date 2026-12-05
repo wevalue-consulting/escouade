@@ -73,7 +73,12 @@ function delivery(
   }> = [];
   const lockCalls: string[] = [];
   const released: string[] = [];
-  const builtFor: { actorId: string; botId: string; fromBotId: string }[] = [];
+  const builtFor: {
+    actorId: string;
+    botId: string;
+    fromBotId: string;
+    echeance?: number;
+  }[] = [];
   return {
     requests,
     lockCalls,
@@ -985,8 +990,40 @@ describe("what the trail is told started the hop", () => {
     });
 
     expect(builtFor).toEqual([
-      { actorId: "user-1", botId: "researcher", fromBotId: "assistant" },
+      {
+        actorId: "user-1",
+        botId: "researcher",
+        fromBotId: "assistant",
+        echeance: expect.any(Number),
+      },
     ]);
+  });
+
+  /*
+   * Escouade (#82) : un chef d'équipe sollicité par relais arrête ses consultations au moins 60 s
+   * avant que le relais ne coupe son tour (spec 01, section 2, « Délai »). Sans échéance, chacune
+   * gardait ses 4 minutes dans un tour coupé à 5.
+   */
+  test("the addressed Bot is built knowing when the hop will be cut off", async () => {
+    const { delivery: deliver, builtFor } = delivery(
+      FINISHED,
+      stubAgent(),
+      true,
+      {
+        deadlineMs: 90_000,
+      },
+    );
+    const before = Date.now();
+    await deliver.deliver({
+      work: WORK,
+      message: "assistant has asked you to help",
+      shown: "Assistant asked Researcher for this on your behalf: find it",
+      assertion: "signed",
+    });
+    const after = Date.now();
+    const echeance = builtFor[0]?.echeance ?? 0;
+    expect(echeance).toBeGreaterThanOrEqual(before + 90_000);
+    expect(echeance).toBeLessThanOrEqual(after + 90_000);
   });
 });
 

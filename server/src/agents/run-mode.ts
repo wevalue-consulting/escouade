@@ -24,6 +24,8 @@ export function runModeOf(
     case "responsibility":
       return "routine";
     case "handoff":
+    // Escouade (#82) : un spécialiste consulté tourne comme la demande qui l'a lancé.
+    case "consultation":
       return runModeOf(initiator.origin);
     default:
       return "attended";

@@ -5,6 +5,7 @@ import { useContext, useState } from "react";
 import { TurnInFlightContext } from "@/components/gallery/streaming";
 import { plural, t } from "@/lib/i18n";
 import { readToolName } from "@/lib/i18n/tool-words";
+import { withoutUntrustedEnvelope } from "@/lib/plugins/tool-result";
 import { subagentStepsQueryOptions } from "@/lib/subagents/queries";
 import { toVisibleChatItems, type VisibleChatItem } from "./chat-messages";
 import {
@@ -113,7 +114,12 @@ export function SubtaskStep({
               {step.subtask.task}
             </p>
           ) : null}
-          {handedBack ? <HandedBack {...handedBack} /> : null}
+          {handedBack ? (
+            <HandedBack
+              {...handedBack}
+              {...(result?.personne ? { personne: result.personne } : {})}
+            />
+          ) : null}
           {step.output ? <StepOutput output={step.output} /> : null}
           {steps.length ? (
             <ol className="space-y-2">
@@ -185,21 +191,32 @@ function SubtaskStatus({
  * The action the subagent stopped before, said plainly. Nothing was done and nobody was asked. The
  * Bot does it itself if it still needs doing, and the person is asked then, on the Bot's own card.
  */
-function HandedBack({ tool, args }: { tool: string; args: unknown }) {
+function HandedBack({
+  tool,
+  args,
+  personne,
+}: {
+  tool: string;
+  args: unknown;
+  /** Escouade (#82) : ce que la personne lit quand c'est un collègue consulté qui s'est arrêté. */
+  personne?: string;
+}) {
   const { label, detail } = tool.startsWith("mcp__")
     ? readToolName(tool)
     : { label: humanise(tool.replace(/^computer_/, "")), detail: undefined };
+  const lus = argumentsRendus(args);
   const inputs =
-    args && typeof args === "object" && !Array.isArray(args)
-      ? Object.entries(args as Record<string, unknown>)
+    lus && typeof lus === "object" && !Array.isArray(lus)
+      ? Object.entries(lus as Record<string, unknown>)
       : [];
   return (
     <section aria-label={t("Rendu", "Handed back")} className="space-y-1">
       <p>
-        {t(
-          "Il s'est arrêté avant une étape qui demande votre validation. Si l'étape reste à faire, le collègue IA vous le demande dans cette conversation.",
-          "It stopped before a step that needs your approval. If the step still needs doing, the Bot asks you in this conversation.",
-        )}
+        {personne ??
+          t(
+            "Il s'est arrêté avant une étape qui demande votre validation. Si l'étape reste à faire, le collègue IA vous le demande dans cette conversation.",
+            "It stopped before a step that needs your approval. If the step still needs doing, the Bot asks you in this conversation.",
+          )}
       </p>
       <p className="font-medium">
         {label}
@@ -219,4 +236,20 @@ function HandedBack({ tool, args }: { tool: string; args: unknown }) {
       ) : null}
     </section>
   );
+}
+
+/**
+ * Escouade (#82) : les arguments d'un collègue consulté arrivent en texte, dans l'enveloppe de contenu
+ * non fiable, puisqu'il les a écrits après avoir pu lire un contenu piégé. La carte les montre comme
+ * ceux d'un sous-agent : l'enveloppe retirée, le JSON relu. Un texte qui n'est pas du JSON reste tel
+ * quel.
+ */
+function argumentsRendus(args: unknown): unknown {
+  if (typeof args !== "string") return args;
+  const texte = withoutUntrustedEnvelope(args);
+  try {
+    return JSON.parse(texte);
+  } catch {
+    return texte;
+  }
 }

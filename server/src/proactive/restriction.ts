@@ -18,7 +18,14 @@
  * everybody.
  */
 
-import type { GrantedTool } from "@openbot/toolkit/granted-tool";
+import type { GrantedTool, ToolExecution } from "@openbot/toolkit/granted-tool";
+import {
+  CONSULTATION_OWN_READS,
+  type ConsultationReads,
+  type ConsultationScope,
+  isConsultationInitiator,
+  refusHorsConsultation,
+} from "../agents/consultation";
 import type { AuditInitiator } from "../audit";
 import { REFUSAL_MARKER } from "../plugins/tools";
 import { isProactiveInitiator } from "./initiator";
@@ -63,7 +70,32 @@ export function restrictToolsForRun(
   actorId: string,
   load: (botId: string) => Promise<GrantedTool[]>,
   scope: CheckInScope,
+  /**
+   * Escouade (#82) : ce qu'un spécialiste consulté peut lire (`agents/consultation.ts`). Absente, une
+   * consultation ne lit aucune application : seuls ses trois outils intégrés restent.
+   */
+  consultation?: ConsultationScope,
 ): (botId: string) => Promise<GrantedTool[]> {
+  // Escouade (#82) : le tour d'un spécialiste consulté ne se voit proposer que des lectures.
+  if (isConsultationInitiator(initiator)) {
+    const reads = async (botId: string): Promise<ConsultationReads> =>
+      consultation ? consultation(actorId, botId) : new Set();
+    const admitted = (allowed: ConsultationReads, tool: GrantedTool) =>
+      CONSULTATION_OWN_READS.has(tool.name) || allowed.has(tool.ref);
+    return async (botId) => {
+      const [tools, allowed] = await Promise.all([load(botId), reads(botId)]);
+      return tools
+        .filter((tool) => admitted(allowed, tool))
+        .map((tool) => ({
+          ...tool,
+          execute: async (input: unknown, execution?: ToolExecution) => {
+            if (!admitted(await reads(botId), tool))
+              return `${REFUSAL_MARKER} ${refusHorsConsultation(tool.name)}`;
+            return tool.execute(input, execution);
+          },
+        }));
+    };
+  }
   if (!isProactiveInitiator(initiator)) return load;
   const allowedIn = (reads: CheckInReads, tool: GrantedTool) =>
     ownRead(tool.name) || reads.has(tool.ref);
@@ -85,12 +117,18 @@ export function restrictToolsForRun(
   };
 }
 
-/** Handing work to a Bot or asking a person is a message; a proactive run is given neither. */
+/**
+ * Handing work to a Bot or asking a person is a message; a proactive run is given neither.
+ *
+ * Escouade (#82) : un spécialiste consulté non plus. Il est déjà construit sans coordination, comme
+ * tout sous-agent (`subagent: true`) ; ce second verrou tient si un autre chemin le construisait.
+ */
 export function restrictCoordinationForRun<A extends unknown[], R>(
   initiator: AuditInitiator | undefined,
   coordination: (...args: A) => Promise<R[]>,
 ): (...args: A) => Promise<R[]> {
-  if (!isProactiveInitiator(initiator)) return coordination;
+  if (!isProactiveInitiator(initiator) && !isConsultationInitiator(initiator))
+    return coordination;
   return async () => [];
 }
 

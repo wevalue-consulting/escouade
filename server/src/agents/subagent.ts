@@ -20,6 +20,14 @@
  *
  * No nesting: a subagent is built with no coordination at all, so it is offered neither this nor
  * `message_bot` nor `ask_person`, and its thread is no conversation a coordination callback accepts.
+ *
+ * Escouade (#82) : UN CHEF D'ÉQUIPE CONSULTE UN COLLÈGUE DE SON ÉQUIPE par le même outil, en le
+ * nommant dans `colleague`. L'exécution lancée est alors celle de ce collègue, pas une copie du chef :
+ * ses propres consignes et applications, pour la même personne, en lecture seule (initiateur
+ * `consultation`, `agents/consultation.ts`), sans outil d'ordinateur ni coordination. Le marqueur, le
+ * droit `bot`, la visibilité et la pause sont relus à chaque appel (`agents/equipe.ts`). Elle a son
+ * propre délai, et sa réponse revient dans l'enveloppe de contenu non fiable. Nommer le chef
+ * lui-même, ou personne, lance un sous-agent comme avant.
  */
 
 import type { AbstractAgent, Message } from "@ag-ui/client";
@@ -29,9 +37,10 @@ import {
   type SubagentResult,
   subagentThreadId,
 } from "@openbot/shared/subagent";
-import type { GrantedTool, ToolExecution } from "@openbot/toolkit/granted-tool";
+import type { ToolExecution } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import { createTurnRunner } from "@openbot/toolkit/run-turn";
+import { createTurnRunner, TurnTimedOutError } from "@openbot/toolkit/run-turn";
+import { ligneDeLaPersonne } from "@openbot/shared/consultation";
 import { z } from "zod";
 import {
   hasReadOutsideContent,
@@ -42,6 +51,21 @@ import { chaineCourante, chaineDesProps } from "./chaine";
 import type { AuditInitiator } from "../audit";
 import { REFUSAL_MARKER } from "../plugins/tools";
 import type { ProductSurface } from "../telemetry/product";
+import { markUntrusted } from "../untrusted-content";
+import { consultationInitiator } from "./consultation";
+import {
+  type Coequipier,
+  consultables,
+  type DeuxTextes,
+  delaiDeConsultation,
+  type Equipes,
+  echecs,
+  estUnRefusPourQuota,
+  type LimitesDeConsultation,
+  refus,
+  type SubagentTool,
+  verdictDeConsultation,
+} from "./equipe";
 
 const parameters = z.object({
   task: z
@@ -53,6 +77,17 @@ const parameters = z.object({
     .string()
     .describe(
       "What to hand back: a list, a figure, a short summary with its sources, a yes or no with the reason",
+    ),
+  /*
+   * Escouade (#82) : nommé dans le schéma pour tous les collègues, chefs ou non. Un champ inconnu est
+   * retiré par l'analyse : sans lui, un collègue qui nomme quelqu'un lancerait une copie de lui-même
+   * sans le savoir. Ici, il est refusé s'il n'est pas chef d'équipe.
+   */
+  colleague: z
+    .string()
+    .nullish()
+    .describe(
+      "Chef d'équipe seulement : l'identifiant du collègue de ton équipe à consulter, tel que ta liste d'équipe le donne. C'est lui qui fait ce travail, avec ses propres outils, en lecture seule. Sans ce champ, c'est une copie de toi qui le fait.",
     ),
 });
 
@@ -75,7 +110,21 @@ export type SubagentParent = {
   threadId: string;
   initiator: AuditInitiator;
   depth?: number;
+  /**
+   * Escouade (#82) : l'échéance du tour qui demande, en millisecondes depuis l'époque, quand il en a
+   * une : un tour sans navigateur, lancé pour `turnTimeoutMs`. Une consultation s'arrête au moins
+   * `TURN_LIMITS.consultationMarginMs` avant. Absente pour un tour lancé depuis le navigateur.
+   */
+  echeance?: number;
 };
+
+/** Escouade (#82) : le délai d'une consultation, et s'il a été raccourci par l'échéance du chef. */
+type Delai = { ms: number; raccourci: boolean };
+
+/** Escouade (#82) : un refus, derrière `Refused.`, avec la ligne que la carte lit pour la personne. */
+function refuse(textes: DeuxTextes): string {
+  return `${REFUSAL_MARKER} ${textes.modele}${ligneDeLaPersonne(textes.personne)}`;
+}
 
 type TurnOptions = Parameters<typeof createTurnRunner>[0];
 
@@ -144,13 +193,80 @@ export function createSubagents(options: {
     discard: (ownerUserId: string, threadId: string) => Promise<void>;
   };
   perAnswer?: number;
+  /**
+   * Escouade (#82) : la consultation d'un collègue de l'équipe. Absente, nommer un collègue est
+   * refusé comme pour un collègue qui n'est pas chef d'équipe.
+   */
+  consultation?: {
+    equipes: Equipes;
+    /** L'heure, injectable pour les tests. */
+    maintenant?: () => number;
+    /** Les deux durées de `TURN_LIMITS`, injectables pour les tests. */
+    limites?: LimitesDeConsultation;
+  };
 }) {
   const perAnswer = options.perAnswer ?? SUBAGENTS_PER_ANSWER;
+  const consultation = options.consultation;
   return {
     /** The tool for one run. Its count of subagents is that run's, which is one answer. */
-    toolForRun(parent: SubagentParent): GrantedTool {
+    toolForRun(parent: SubagentParent): SubagentTool {
       let started = 0;
+      /*
+       * Escouade (#82) : ce qui se décide avant de lancer quoi que ce soit. Un refus, ou de quoi
+       * lancer : le collègue consulté et son délai, ou rien pour un sous-agent. Relu à chaque appel,
+       * comme pour un passage de relais : le marqueur, le droit `bot`, le fait que la personne voit
+       * le collègue, qu'il est intégré et pas en pause. Puis le délai, compté d'ici.
+       */
+      const decider = async (
+        nomme: string,
+      ): Promise<string | { collegue?: Coequipier; delai?: Delai }> => {
+        // Nommer le chef lui-même revient à ne nommer personne : un sous-agent, comme avant.
+        const consulte =
+          nomme && nomme.toLowerCase() !== parent.botId.toLowerCase()
+            ? nomme
+            : undefined;
+        if (await options.asksEveryStep?.(parent.actorId, parent.threadId))
+          return consulte
+            ? refuse(refus.pointDeSuivi())
+            : `${REFUSAL_MARKER} No subagent was started: in a task from a check-in, every step is checked with the person in this conversation. Do this part yourself.`;
+        if (
+          await options.deletedConversations?.deleted(
+            parent.actorId,
+            parent.threadId,
+          )
+        )
+          return `${REFUSAL_MARKER} No subagent was started: this conversation has been deleted. Stop here.`;
+        if (consulte === undefined) return {};
+        if (!consultation) return refuse(refus.pasChef(parent.botId));
+        const verdict = verdictDeConsultation(
+          await consultation.equipes.equipe(parent.actorId, parent.botId),
+          consulte,
+        );
+        if (!verdict.ok) return refuse(verdict.refus);
+        const delai = delaiDeConsultation(
+          parent.echeance,
+          (consultation.maintenant ?? Date.now)(),
+          consultation.limites,
+        );
+        if (!delai)
+          return refuse(refus.tempsInsuffisant(verdict.collegue.name));
+        return { collegue: verdict.collegue, delai };
+      };
       return {
+        // Escouade (#82) : l'équipe que ce chef peut consulter, relue à chaque tour.
+        equipe: async () => {
+          // Le marqueur d'abord : la plupart des collègues ne sont pas chefs d'équipe.
+          if (
+            !consultation ||
+            !(await consultation.equipes.marque(parent.botId))
+          )
+            return null;
+          const equipe = await consultation.equipes.equipe(
+            parent.actorId,
+            parent.botId,
+          );
+          return equipe.chef.marque ? consultables(equipe) : null;
+        },
         name: SUBAGENT_TOOL,
         ref: `bot/${SUBAGENT_TOOL}`,
         /*
@@ -173,15 +289,23 @@ export function createSubagents(options: {
           const parsed = parameters.safeParse(args);
           if (!parsed.success)
             return `${REFUSAL_MARKER} No subagent was started: say what the task is and what answer you want back.`;
-          // Counted before anything is awaited, so calls arriving together cannot all pass the cap.
-          if (started >= perAnswer)
-            return `${REFUSAL_MARKER} No subagent was started: one answer can start up to ${perAnswer} subagents, and this one has. Do this part yourself.`;
+          /*
+           * Counted before anything is awaited, so calls arriving together cannot all pass the cap.
+           *
+           * Escouade (#82) : un plafond commun aux sous-agents et aux consultations, avec un refus en
+           * français pour les deux. Seul compte ce qui est lancé : un refus rend la place qu'il a prise.
+           */
+          if (started >= perAnswer) return refuse(refus.plafond(perAnswer));
           started += 1;
-          if (await options.asksEveryStep?.(parent.actorId, parent.threadId))
-            return `${REFUSAL_MARKER} No subagent was started: in a task from a check-in, every step is checked with the person in this conversation. Do this part yourself.`;
+          let decide: Awaited<ReturnType<typeof decider>> | undefined;
+          try {
+            decide = await decider(parsed.data.colleague?.trim() ?? "");
+          } finally {
+            if (typeof decide !== "object") started -= 1;
+          }
+          if (typeof decide === "string") return decide;
+          const { collegue, delai } = decide;
           const gone = options.deletedConversations;
-          if (await gone?.deleted(parent.actorId, parent.threadId))
-            return `${REFUSAL_MARKER} No subagent was started: this conversation has been deleted. Stop here.`;
 
           const toolCallId =
             execution?.toolCallId ??
@@ -202,6 +326,13 @@ export function createSubagents(options: {
           let agent: AbstractAgent | undefined;
           const runTurn = createTurnRunner({
             ...options.turn,
+            /*
+             * Escouade (#82) : un collègue consulté a son propre délai, et aucun outil d'ordinateur,
+             * que tout autre tour sans navigateur reçoit ici.
+             */
+            ...(collegue && delai
+              ? { turnTimeoutMs: delai.ms, toolsForTurn: async () => [] }
+              : {}),
             buildAgentFor: async (input) => {
               agent = await options.buildAgentFor(input);
               return agent;
@@ -209,6 +340,28 @@ export function createSubagents(options: {
           });
           const messages = () => agent?.messages ?? [];
           const answer = (result: SubagentResult) => JSON.stringify(result);
+          // Escouade (#82) : ce que porte de plus tout résultat d'une consultation, et son enveloppe.
+          const consulte = collegue
+            ? { colleague: { id: collegue.id, name: collegue.name } }
+            : {};
+          const enveloppe = (text: string) =>
+            collegue ? markUntrusted(text, `${collegue.name}'s answer`) : text;
+          /*
+           * Escouade (#82) : le délai d'une consultation compte depuis son lancement (spec 01, §2).
+           * Le minuteur du tour, lui, ne part qu'une fois le collègue admis et construit : celui-ci
+           * arrête le tour à l'heure dite, et `turnTimeoutMs` reste son filet. Un arrêt par la
+           * personne garde son chemin (`execution.signal`).
+           */
+          const minuterie =
+            collegue && delai ? new AbortController() : undefined;
+          const echu = minuterie
+            ? setTimeout(() => minuterie.abort(), delai?.ms)
+            : undefined;
+          echu?.unref?.();
+          const signal =
+            minuterie && execution?.signal
+              ? AbortSignal.any([execution.signal, minuterie.signal])
+              : (minuterie?.signal ?? execution?.signal);
           try {
             const { replyText } = await runTurn({
               ownerUserId: parent.actorId,
@@ -219,7 +372,7 @@ export function createSubagents(options: {
                 inheritedRootTaskId: parent.rootTaskId,
               },
               routineId: SUBAGENT_TOOL,
-              agentId: parent.botId,
+              agentId: collegue?.id ?? parent.botId,
               threadId,
               runId,
               instruction: parsed.data.task,
@@ -232,19 +385,44 @@ export function createSubagents(options: {
                   inherited,
                 ),
               },
-              initiator: parent.initiator,
+              initiator: collegue
+                ? consultationInitiator(
+                    parent.runId ?? parent.threadId,
+                    parent.initiator,
+                  )
+                : parent.initiator,
               depth: (parent.depth ?? 0) + 1,
               // Escouade (#83) : la consultation porte la chaîne de la demande qui la lance.
               ...(chaine ? { chain: chaine } : {}),
-              ...(execution?.signal ? { signal: execution.signal } : {}),
+              ...(signal ? { signal } : {}),
             });
             return answer({
-              answer: replyText,
+              answer: enveloppe(replyText),
               threadId,
               steps: stepsIn(messages()),
+              ...consulte,
             });
           } catch (error) {
             if (execution?.signal?.aborted) throw error;
+            // Escouade (#82) : une consultation qui n'aboutit pas, avec les textes de la spec.
+            if (collegue && !(error instanceof HeadlessToolSuspension)) {
+              const textes =
+                error instanceof TurnTimedOutError || minuterie?.signal.aborted
+                  ? echecs.delai(collegue.name, delai?.raccourci === true)
+                  : estUnRefusPourQuota(error)
+                    ? echecs.quota(collegue.name)
+                    : echecs.autre(
+                        collegue.name,
+                        error instanceof Error ? error.message : String(error),
+                      );
+              return answer({
+                error: textes.modele,
+                threadId,
+                steps: stepsIn(messages()),
+                ...consulte,
+                personne: textes.personne,
+              });
+            }
             if (!(error instanceof HeadlessToolSuspension))
               return answer({
                 error: `The subagent did not finish: ${error instanceof Error ? error.message : String(error)}`,
@@ -256,6 +434,32 @@ export function createSubagents(options: {
               | { toolName?: unknown; args?: unknown }
               | undefined;
             const said = saidIn(messages());
+            /*
+             * Escouade (#82) : le chef d'équipe n'a pas les outils du collègue consulté. Il n'est pas
+             * invité à appeler l'outil, mais à renvoyer la personne au bouton « Demander à » de la
+             * carte. Ce que le collègue a écrit (ses arguments, ce qu'il a dit) arrive dans
+             * l'enveloppe.
+             */
+            if (collegue) {
+              const tool =
+                typeof waited?.toolName === "string"
+                  ? waited.toolName
+                  : "unknown";
+              const textes = echecs.arretAvantValidation(collegue.name, tool);
+              return answer({
+                handedBack: {
+                  tool,
+                  args: enveloppe(JSON.stringify(waited?.args ?? {})),
+                  reason: error.message,
+                  ...(said ? { said: enveloppe(said) } : {}),
+                },
+                next: textes.modele,
+                threadId,
+                steps: stepsIn(messages()),
+                ...consulte,
+                personne: textes.personne,
+              });
+            }
             return answer({
               handedBack: {
                 tool:
@@ -271,6 +475,7 @@ export function createSubagents(options: {
               steps: stepsIn(messages()),
             });
           } finally {
+            clearTimeout(echu);
             /*
              * La conversation a pu être supprimée pendant que le sous-agent travaillait : son fil,
              * écrit à la fin du run, part alors avec elle. Quelle que soit l'issue du run.

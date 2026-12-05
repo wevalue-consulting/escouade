@@ -1,5 +1,4 @@
 import "./sovereign-defaults";
-import type { AbstractAgent } from "@ag-ui/client";
 import { computerGuidance } from "@openbot/shared/bot-prompt";
 import { setProductName } from "@openbot/shared/product-name";
 import { workOwner } from "@openbot/shared/work-owner";
@@ -24,10 +23,11 @@ import {
   modelSettingsFixedBy,
 } from "./admin/model-allowlist-config";
 import { fixSettings } from "./admin/settings-store";
+import { createActorAgentResolver } from "./agents/agent-resolver";
 import {
-  CoworkerUnavailableError,
-  createActorAgentResolver,
-} from "./agents/agent-resolver";
+  constructeurDuTour,
+  coordinationDuTour,
+} from "./agents/cablage-du-tour";
 import {
   mintRunAssertion,
   type RunAssertion,
@@ -41,9 +41,12 @@ import { createHandoffDesk } from "./agents/handoff";
 import { createHandoffRunner } from "./agents/handoff-runner";
 import { startHandoffDelivery } from "./agents/handoff-wiring";
 import { runsIsolated } from "./agents/isolation";
+import { createConsultationScope } from "./agents/consultation";
+import { createEquipes, lignesDAgents } from "./agents/equipe";
 import {
   configureBotLifecycle,
   createBotLifecycleStore,
+  isBotPaused,
 } from "./agents/lifecycle";
 import { createBotReset } from "./agents/lifecycle-reset";
 import { createAgentProfileStore } from "./agents/profile-store";
@@ -270,7 +273,6 @@ import {
 } from "./proactive/private-share";
 import {
   guardProactiveCallback,
-  restrictCoordinationForRun,
   restrictToolsForRun,
 } from "./proactive/restriction";
 import { checkInToolsFor, createCheckInScope } from "./proactive/scope";
@@ -2007,47 +2009,12 @@ const { coordination, coordinationForActor } = wireCoordination({
  * routine row — which is the whole point of doing it here rather than adding an impersonation path to
  * a public route.
  */
-const buildAgentFor = async ({
-  ownerUserId,
-  agentId,
-  initiator,
-  depth,
-  subagent,
-}: {
-  ownerUserId: string;
-  agentId: string;
-  initiator: AuditInitiator;
-  depth?: number;
-  /** A subagent's run: the same Bot with no coordination. See agents/subagent.ts. */
-  subagent?: boolean;
-}) => {
-  const actor = await actorFor(ownerUserId);
-  let agent: AbstractAgent | undefined;
-  try {
-    agent = await actorAgentResolver.resolveAgentForActor(actor, agentId, {
-      initiator,
-      depth,
-      ...(subagent ? { subagent } : {}),
-    });
-  } catch (error) {
-    if (!(error instanceof CoworkerUnavailableError)) throw error;
-  }
-  if (!agent) {
-    /*
-     * Named, and raised rather than swallowed. The routine's Bot was deleted, or made private by
-     * somebody else, or the owner lost the role that could see it. The runner turns this into a
-     * failed run row with this sentence on it, the first failure is said once in the channel, and
-     * the fatigue rule switches the routine off after ten — which is exactly the right handling for
-     * a routine pointed at something that is not coming back.
-     */
-    const error = new Error(
-      `That Bot is no longer registered, so this routine has nothing to run: ${agentId}.`,
-    );
-    error.name = "RoutineBotNotRegistered";
-    throw error;
-  }
-  return agent;
-};
+// Escouade (#82) : sorti dans `agents/cablage-du-tour.ts`, où l'échéance du tour est testée.
+const buildAgentFor = constructeurDuTour({
+  actorFor: (ownerUserId) => actorFor(ownerUserId),
+  resolveAgentForActor: (actor, agentId, context) =>
+    actorAgentResolver.resolveAgentForActor(actor, agentId, context),
+});
 const routineAgentRunner: RunnerLike = serverRunnerView(durableRunner);
 
 const routineRunner = createRoutineRunner({
@@ -2112,7 +2079,26 @@ const subagents = createSubagents({
     database,
     ...(durableRunner ? { memory: durableRunner } : {}),
   }),
+  /*
+   * Escouade (#82) : un chef d'équipe consulte un collègue de son équipe. Le marqueur, les droits
+   * `bot`, la visibilité et la pause, relus à chaque tour et à chaque appel (agents/equipe.ts).
+   */
+  consultation: {
+    equipes: createEquipes({
+      // Null plutôt qu'une erreur : un rôle illisible ne donne aucun collègue (échoue fermé).
+      actorFor: (userId) => actorFor(userId).catch(() => null),
+      roster: (actor) => agentProfileStore.list(actor),
+      atteignables: (chefId) => pluginStore.botsReachableFrom(chefId),
+      enPause: isBotPaused,
+      lignes: lignesDAgents(database),
+    }),
+  },
 });
+/*
+ * Escouade (#82) : ce qu'un spécialiste consulté peut lire, relu à chaque question : les lectures
+ * revues du catalogue, hors recherche sur le web (agents/consultation.ts).
+ */
+const consultationScope = createConsultationScope({ catalogue: pluginStore });
 
 /**
  * The runtime, and the two things beside it a hop needs.
@@ -2150,6 +2136,7 @@ const actorAgentResolver = createActorAgentResolver({
         loadToolsForActor(actorId, initiator),
       ),
       checkInScope,
+      consultationScope,
     ),
   /*
    * Which apps each Bot can use for this person, by name and connection state, so a Bot holding
@@ -2169,20 +2156,14 @@ const actorAgentResolver = createActorAgentResolver({
   selectionForActor,
   agentFetch,
   // Handing work on and asking a person, then a subagent of its own, offered on every run.
-  handoffForActor: (actorId, initiator, depth) =>
-    restrictCoordinationForRun(initiator, async (botId, input) => [
-      ...(await coordinationForActor(actorId, initiator, depth)(botId, input)),
-      subagents.toolForRun({
-        actorId,
-        botId,
-        threadId: input.threadId,
-        runId: input.runId,
-        // The subagent carries on the asking run's task, on the asking run's surface.
-        ...productTelemetry.lineageOf(actorId, input.forwardedProps),
-        initiator: initiator ?? PERSON_INITIATOR,
-        ...(depth ? { depth } : {}),
-      }),
-    ]),
+  // Escouade (#82) : sorti dans `agents/cablage-du-tour.ts`, où l'échéance du tour est testée.
+  handoffForActor: coordinationDuTour({
+    coordinationForActor: (actorId, initiator, depth) =>
+      coordinationForActor(actorId, initiator, depth),
+    sousAgentPour: (parent) => subagents.toolForRun(parent),
+    lignee: (actorId, forwardedProps) =>
+      productTelemetry.lineageOf(actorId, forwardedProps),
+  }),
   loadInstructionsForActor,
   loadNameForActor: async (actorId) => {
     const profile = await profileStore.read(actorId);

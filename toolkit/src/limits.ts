@@ -10,6 +10,21 @@ export const TURN_LIMITS = {
   turnTimeoutMs: 5 * 60_000,
 
   /**
+   * Escouade (#82) : combien de temps un chef d'équipe attend un collègue qu'il consulte, compté
+   * depuis le lancement de la consultation (décision de Yacine, mainteneur, le 4 décembre 2026). Un
+   * tour lancé depuis le navigateur n'a pas d'échéance : la consultation a ce délai entier.
+   */
+  consultationTimeoutMs: 4 * 60_000,
+
+  /**
+   * Escouade (#82) : quand le tour du chef d'équipe a une échéance (un tour sans navigateur, lancé
+   * pour `turnTimeoutMs`), la consultation s'arrête au moins ce temps avant, pour que le chef ait de
+   * quoi dire ce qui manque. Son délai est `min(consultationTimeoutMs, échéance − consultationMarginMs)`,
+   * et elle est refusée s'il reste moins que cette marge.
+   */
+  consultationMarginMs: 60_000,
+
+  /**
    * The gap between stopping a turn and giving up on it.
    *
    * `abortRun` on `RunSelectedAgent` reaches the agent the run turned into, and that agent does not

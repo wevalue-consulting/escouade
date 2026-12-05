@@ -123,8 +123,18 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   déclare reste à son crédit et garde son interrupteur ; un collègue sorti du paquet garde le
   marqueur qu'un administrateur lui avait posé. Un collègue IA distant n'a pas d'interrupteur.
   Chaque marquage et chaque retrait est inscrit au registre (`bot.team_lead_marked`,
-  `bot.team_lead_unmarked`). Le marqueur ne change encore rien à ce que fait le collègue : la
-  consultation arrive avec #82.
+  `bot.team_lead_unmarked`). Le marqueur ouvre la consultation (#82, entrée suivante).
+- **Équipe : consultation** (#82) : un chef d'équipe consulte les collègues IA de son équipe
+  (`run_subagent`, paramètre `colleague`) et fait la synthèse de leurs réponses. Le chef d'équipe du
+  paquet par défaut s'en sert dès cette version. Un spécialiste consulté ne fait que lire : les
+  lectures revues de ses applications et trois outils intégrés, ni écriture, ni ordinateur, ni
+  recherche sur le web, ni consultation. Tout autre appel est refusé avant la règle et inscrit au
+  registre (`mcp.call_rejected`, raison `consultation_not_a_read`).
+  - 4 minutes par consultation, moins avant l'échéance d'un tour lancé hors du navigateur ; cinq
+    sous-agents ou consultations par réponse. Le refus de ce plafond est désormais en français,
+    pour les sous-agents aussi.
+  - Au registre, les actions d'un spécialiste consulté ont le genre d'initiateur `consultation`
+    (« Consulté par un chef d'équipe »).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

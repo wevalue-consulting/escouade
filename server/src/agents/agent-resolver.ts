@@ -36,6 +36,11 @@ export type AgentResolutionContext = {
    */
   subagent?: boolean;
   /**
+   * Escouade (#82) : l'échéance du tour sans navigateur pour lequel le collègue IA est construit
+   * (`createTurnRunner`). Un chef d'équipe arrête ses consultations au moins une minute avant.
+   */
+  echeance?: number;
+  /**
    * Which runs on the Bots built may hold their tools. Absent means every run does. Set only for the
    * runtime's own map, which it also runs for itself (`isAskedRun` in copilot.ts).
    */
@@ -90,6 +95,8 @@ export type ActorAgentResolverDependencies = {
     actorId: string,
     initiator?: AuditInitiator,
     depth?: number,
+    /** Escouade (#82) : l'échéance du tour, quand il en a une. */
+    echeance?: number,
   ) => HandoffForRun;
   loadInstructionsForActor?: (actorId: string) => LoadInstructions;
   loadAttachmentForActor?: (actorId: string) => LoadAttachment;
@@ -162,7 +169,12 @@ export function createActorAgentResolver(
       deps.agentFetch,
       context?.subagent
         ? undefined
-        : deps.handoffForActor?.(actor.id, context?.initiator, context?.depth),
+        : deps.handoffForActor?.(
+            actor.id,
+            context?.initiator,
+            context?.depth,
+            context?.echeance,
+          ),
       onlyAgentId,
       deps.loadInstructionsForActor?.(actor.id),
       context?.initiator,

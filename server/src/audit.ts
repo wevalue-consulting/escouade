@@ -881,6 +881,8 @@ export const auditInitiatorKinds = [
   "responsibility",
   "memory",
   "handoff",
+  // Escouade (#82) : le tour d'un spécialiste consulté par son chef d'équipe.
+  "consultation",
 ] as const;
 
 export type AuditInitiatorKind = (typeof auditInitiatorKinds)[number];

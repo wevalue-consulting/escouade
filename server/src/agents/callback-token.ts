@@ -250,13 +250,16 @@ function readInitiator(value: unknown): AuditInitiator {
   if (
     kind !== "routine" &&
     kind !== "handoff" &&
+    kind !== "consultation" &&
     kind !== "responsibility" &&
     kind !== "memory"
   )
     return PERSON_INITIATOR;
   const id = (value as { id?: unknown }).id;
   if (typeof id !== "string" || !id) return PERSON_INITIATOR;
-  if (kind === "handoff") {
+  // Escouade (#82) : une consultation garde son genre, sans quoi elle se relirait comme la personne
+  // et sortirait de la lecture seule.
+  if (kind === "handoff" || kind === "consultation") {
     const origin = readOrigin((value as { origin?: unknown }).origin);
     return origin ? { kind, id, origin } : { kind, id };
   }

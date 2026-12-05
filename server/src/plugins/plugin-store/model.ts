@@ -99,6 +99,12 @@ export type ToolRecord = {
    * a destructive label or a reviewed write always wins. See `labelledRead` in `catalogue.ts`.
    */
   labelledRead: boolean;
+  /**
+   * Escouade (#82) : une lecture revue (`reviewedRead` dans `catalogue.ts`) : l'entrée de catalogue
+   * nomme l'outil dans ses lectures, aucune liste d'écritures ne le nomme, et il ne détruit rien. Ce
+   * qu'un spécialiste consulté peut appeler (`agents/consultation.ts`), hors recherche sur le web.
+   */
+  reviewedRead: boolean;
   grantedTo: string[];
 };
 
