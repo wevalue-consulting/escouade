@@ -922,15 +922,20 @@ la personne elle-même. Sans
 
 La barre d'adresse de l'écran **Navigateur** cherche aussi dans ce SearXNG ; celle du navigateur d'un
 collègue IA, quand vous en prenez la main, cherche sur Qwant, car SearXNG n'est servi qu'à la
-barre de chaque personne. La navigation d'un collègue IA (adresse tapée ou lien suivi) refuse,
-quelle que soit sa politique réseau, le nom de `SEARXNG_URL`, les noms en dessous et les noms internes
-qui commencent par le même mot (`searxng.<espace>.svc.cluster.local`). D'autres chemins y mènent
-encore : un autre de ses noms (`searxng.<espace>`), un nom public qui pointe vers son adresse, une
-redirection ou un formulaire d'une page, le terminal (voir « Ordinateur des collègues IA »). Avant de
-poser `SEARXNG_URL`, donnez aux collègues IA une politique réseau d'organisation en liste
-d'autorisation qui n'admet ni l'adresse de SearXNG ni aucun de ses noms, et coupez-leur le terminal ou
-sortez leur ordinateur du réseau de SearXNG. Détail, ce qui part et les réglages attendus de l'instance (dont le
-journal d'accès coupé) : [Recherche sur le web public](../web-research.md).
+barre de chaque personne. Un collègue IA n'ouvre jamais SearXNG, quelle que soit sa politique
+réseau : sa navigation (adresse tapée ou lien suivi) refuse le nom de `SEARXNG_URL`, les noms en
+dessous et les noms internes qui commencent par le même mot (`searxng.<espace>.svc.cluster.local`), et
+le filtre de son ordinateur refuse ces noms et toute connexion vers l'adresse de SearXNG, quel que
+soit le nom qui s'y résout (`searxng.<espace>`, `*.nip.io`), redirections et ressources des pages
+comprises (#112). Reste le terminal, dont une connexion directe ne passe pas par ce filtre : avant de
+poser `SEARXNG_URL`, coupez-le aux collègues IA (règle d'action `deny: intent == "run_command"`) ou
+sortez leur ordinateur du réseau de SearXNG. Dans l'image tout-en-un, seule la première voie existe.
+Derrière un proxy amont (`EGRESS_PROXY_*`), refusez aussi aux postes, dans sa configuration,
+l'adresse de SearXNG et les adresses privées, `EGRESS_PROXY_DEFAULT` compris : le terminal et un
+collègue IA sans variable propre y sortent. La barre d'adresse d'une personne n'ouvre alors plus SearXNG par ce proxy, et le Recorder ne
+joint plus une Escouade à une adresse privée. Détail, prix de ce refus, ce qui part et les réglages
+attendus de l'instance (dont le journal d'accès coupé) :
+[Recherche sur le web public](../web-research.md).
 
 ## Ordinateur des collègues IA
 
@@ -958,17 +963,33 @@ IA lise un site interne nommé ainsi (`erp.internal`), passez sa politique rése
 d'autorisation et ajoutez-y une règle de domaine pour ce site, avec son port : un nom interne ne passe
 que si une règle de domaine le couvre, et sous « Autoriser tout accès au réseau » ces noms restent
 refusés. Une règle de plage (`10.0.0.0/8`) n'ouvre aucun nom interne à ce contrôle, mais l'ordinateur
-admet tout autre nom qui se résout dans la plage (`*.nip.io`, un nom d'intranet).
+admet tout autre nom qui se résout dans la plage (`*.nip.io`, un nom d'intranet), sauf vers SearXNG.
 
-Ce contrôle juge l'adresse écrite, sans résolution DNS, et seulement ce que le collègue IA ouvre
-lui-même. Sous « Autoriser tout accès au réseau », l'ordinateur ne refuse ensuite que les métadonnées
-du nuage, et restent possibles : un nom public qui pointe vers une adresse privée (`*.nip.io`, *DNS
-rebinding*) ; ce qu'une page charge ou fait d'elle-même (redirection, image, script) ; les
-formulaires, boutons et saisies ; le terminal. Une politique en liste d'autorisation ne ferme un
-service interne que si elle n'admet ni son adresse (aucune plage qui la contient) ni aucun de ses noms
-(aucune règle de domaine qui les couvre, joker ou domaine sans point compris). Elle ferme alors le
-navigateur et les commandes qui passent par le proxy de l'ordinateur, pas une connexion directe du
-terminal (`curl --noproxy '*'`) : pour celle-ci, isolez l'ordinateur du réseau interne ou retirez le
+**« Autoriser tout accès au réseau » : l'internet public seulement** (#112, change le défaut de tous
+les déploiements). Ce contrôle juge l'adresse écrite, sans résolution DNS. Derrière lui, le filtre de
+l'ordinateur d'un collègue IA, sous « Autoriser tout accès au réseau » comme sans politique, n'admet
+plus que l'internet public, la même ligne que le navigateur d'une personne dans le nuage : il résout
+chaque nom, refuse un nom dont une seule adresse est privée ou réservée (`172.18.0.4.nip.io`, un nom
+dont un tiers change la réponse, la boucle locale de l'ordinateur), et se connecte à l'adresse qu'il
+a vérifiée. Une redirection, une image, un script, un formulaire ou un bouton d'une page passent par
+le même filtre et le même refus, comme les commandes du terminal qui passent par son proxy. Le refus
+se lit « … is not on this deployment's network allowlist. ». Les règles gardées en base sous « Autoriser
+tout accès au réseau » ne comptent toujours pas. Il n'existe pas de réglage « internet public plus ces
+adresses » : pour qu'un collègue IA lise aussi un service interne, passez sa politique en liste
+d'autorisation, avec ce service (règle de domaine avec son port, ou plage) et ce qu'il doit lire au
+dehors (ses sites, ou les plages de l'internet public). Seul `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS`, en
+développement local, garde tout ouvert ; pendant un enregistrement dans le navigateur d'un collègue
+IA, les adresses d'Escouade restent ouvertes au filtre, sur leur port. Le libellé de l'écran,
+« Autoriser tout accès au réseau », n'a pas changé. Derrière un proxy amont (`EGRESS_PROXY_*`),
+l'ordinateur doit savoir résoudre les noms : un nom qu'il ne résout pas est refusé, et c'est au proxy
+amont de refuser lui-même aux postes les adresses privées, `EGRESS_PROXY_DEFAULT` compris, car il se
+connecte après sa propre résolution. Ce refus coupe aussi, derrière ce proxy, le service interne que
+vous ouvrez par une liste d'autorisation et, pendant un enregistrement, une Escouade à une adresse
+privée ; les laisser ouverts au proxy les laisse joignables à un collègue IA. Le prix et le choix :
+[Recherche sur le web public](../web-research.md).
+
+Le filtre ne voit pas une connexion directe du terminal (`curl --noproxy '*'`, une socket brute, la
+boucle locale de l'ordinateur) : pour celle-ci, isolez l'ordinateur du réseau interne ou retirez le
 terminal (règle d'action `deny: intent == "run_command"`).
 
 Une instance déjà utilisée en équipe avec cette image garde ses anciens fichiers à la racine de

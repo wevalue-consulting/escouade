@@ -14,6 +14,7 @@
  */
 
 import { productName } from "@openbot/shared/product-name";
+import { isServiceName } from "../../../agent-computer/src/egress";
 
 const ALLOWED_PROTOCOLS = new Set(["http:", "https:"]);
 
@@ -75,41 +76,12 @@ function isLocalhostName(hostname: string): boolean {
 }
 
 /**
- * Escouade : les suffixes réservés à un réseau privé. `.local` est le mDNS (et couvre
- * `*.svc.cluster.local`, les services de Kubernetes), `.svc` leur forme courte
- * (`searxng.escouade.svc`, résolue par les domaines de recherche du cluster), `.internal` et
- * `.home.arpa` sont réservés à cet usage, `.lan` est celui des box et des réseaux d'entreprise,
- * `.localdomain` celui des systèmes qui nomment la machine. La liste du classement des adresses de
- * `config.ts` (« A name rather than an address »), plus `.svc` et `.localdomain`.
+ * Escouade : un nom qui ne désigne qu'un service du réseau interne (#63), et le nom d'un service du
+ * déploiement (#63, #112). Écrits dans le filtre du poste (`agent-computer/src/egress.ts`) et importés
+ * ici, pour que la navigation d'un collègue IA et le filtre de son poste reconnaissent les mêmes noms :
+ * un seul mot, ou un nom en `.local`, `.svc`, `.internal`, `.lan`, `.home.arpa` ou `.localdomain`.
  */
-const INTERNAL_NAME_SUFFIXES = [
-  ".local",
-  ".svc",
-  ".internal",
-  ".lan",
-  ".home.arpa",
-  ".localdomain",
-];
-
-/**
- * Escouade : un nom qui ne désigne qu'un service du réseau interne (#63).
- *
- * Un nom à un seul mot (`searxng`, `server`, `agent-computer`) est un service Docker Compose ou un nom
- * de réseau local : aucun résolveur public n'y répond, celui du déploiement si. Écrit avec un point
- * au bout ou devant (`searxng.`, `.searxng`), c'est toujours un seul mot. Sans résolution DNS, comme
- * le reste de ce fichier : seule l'écriture du nom compte. Un nom interne à plusieurs mots dont le
- * dernier n'est pas réservé (`searxng.escouade`, un service et son espace de noms Kubernetes) n'est pas
- * reconnu ici : seule la politique réseau du poste le retient.
- *
- * Une adresse IP n'est pas un nom : les listes plus haut en jugent. Une IPv4 a quatre mots et aucun
- * suffixe réservé, elle n'est donc jamais prise pour un nom interne ; une IPv6 est écartée d'abord.
- */
-export function isInternalName(hostname: string): boolean {
-  const name = canonicalHostname(hostname.toLowerCase());
-  if (name.includes(":")) return false;
-  if (name.split(".").filter(Boolean).length < 2) return true;
-  return INTERNAL_NAME_SUFFIXES.some((suffix) => name.endsWith(suffix));
-}
+export { isInternalName } from "../../../agent-computer/src/egress";
 
 /**
  * Escouade : vrai quand `hostname` désigne le service à l'adresse `serviceUrl` (#63). Pour le SearXNG
@@ -122,7 +94,9 @@ export function isInternalName(hostname: string): boolean {
  *
  * Un nom public qui commence par ce mot (`searxng.org`) n'est pas visé, ni un nom à deux mots dont le
  * second n'est pas un suffixe réservé (`searxng.escouade`) : rien dans l'écriture ne le distingue d'un
- * site. Les deux côtés sont mis sous la même forme canonique, point final et écritures IPv6 compris.
+ * site ; le filtre du poste le retient par l'adresse où il se résout (#112). Les deux côtés sont mis
+ * sous la même forme canonique, point final et écritures IPv6 compris, puis comparés par la règle du
+ * filtre (`isServiceName`).
  */
 export function isServiceHost(
   hostname: string,
@@ -136,9 +110,7 @@ export function isServiceHost(
     return false;
   }
   const name = canonicalHostname(hostname.toLowerCase());
-  if (name === service || name.endsWith(`.${service}`)) return true;
-  const [label] = service.split(".").filter(Boolean);
-  return isInternalName(name) && name.split(".").filter(Boolean)[0] === label;
+  return isServiceName(name, service);
 }
 
 export type TargetVerdict =

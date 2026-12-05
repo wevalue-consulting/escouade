@@ -202,10 +202,10 @@ export type ComputerTransportOptions = {
    * (#41, #63). Son nom, les noms en dessous et les noms internes qui commencent par le même mot
    * (`isServiceHost`) sont toujours refusés à un collègue IA, quelle que soit sa politique et même sur
    * un poste de développement : il cherche par l'outil `web_search`, qui désarme la syntaxe de SearXNG
-   * et tient le budget, jamais en ouvrant SearXNG lui-même. Ce refus juge le nom écrit ; à la
-   * différence des métadonnées du nuage, le filtre du poste ne refuse pas l'adresse de SearXNG après
-   * résolution (#112). La barre d'adresse de la personne n'est pas concernée : elle ne passe pas par
-   * ce client.
+   * et tient le budget, jamais en ouvrant SearXNG lui-même. Ce refus juge le nom écrit ; le filtre du
+   * poste refuse aussi, comme les métadonnées du nuage, toute connexion dont une adresse résolue est
+   * celle de SearXNG (`refusedServices`, #112). La barre d'adresse de la personne n'est pas
+   * concernée : elle ne passe pas par ce client, et sa politique n'a pas ce refus.
    */
   searchService?: () => string | null | undefined;
 };

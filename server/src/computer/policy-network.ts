@@ -40,7 +40,10 @@ export {
   parseEgressRules,
 };
 
-/** No organization row at all: the computer is left as it was, which is "allow all". */
+/**
+ * No organization row at all: the computer is left as it was, which is "allow all". Escouade (#112) : pour
+ * un collègue IA, « tout autoriser » est l'internet public (`botEgressPolicy`, browser/egress.ts).
+ */
 export const NO_NETWORK_POLICY: EgressPolicy = { mode: "allow_all", rules: [] };
 
 export function effectiveNetworkPolicy(
@@ -224,7 +227,14 @@ export async function pushEgressPolicy(
             : {}),
         },
         body: JSON.stringify({
-          policy: { mode: policy.mode, rules: policy.rules },
+          policy: {
+            mode: policy.mode,
+            rules: policy.rules,
+            // Escouade (#112) : le SearXNG du déploiement, que le poste refuse par son nom et ses adresses.
+            ...(policy.refusedServices?.length
+              ? { refusedServices: policy.refusedServices }
+              : {}),
+          },
           ...(options.webBotAuth
             ? {
                 webBotAuth: {
