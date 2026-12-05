@@ -121,9 +121,10 @@ Non-objectifs :
    par le déploiement depuis #132 (`OPENBOT_ASK_BEFORE_CHANGES_DEFAULT=true` dans
    `.env.souverain.example:24`), fait demander avant toute modification, mais ne ferme pas la carte.
    Le guide du RSSI écrit que ces actions « demandent toujours une validation » (`rssi.md:68-70`).
-   [#169](https://github.com/wevalue-consulting/escouade/issues/169) et
-   [#158](https://github.com/wevalue-consulting/escouade/issues/158) suivent d'autres cartes qui
-   offrent un choix durable sans effet. La politique d'action (CEL) livrée autorise tout
+   [#169](https://github.com/wevalue-consulting/escouade/issues/169) suit d'autres cartes qui
+   offrent un choix durable sans effet ;
+   [#158](https://github.com/wevalue-consulting/escouade/issues/158), fusionnée par la PR #168, a
+   fermé la carte d'une règle d'équipe « Agir si c'est déjà autorisé ». La politique d'action (CEL) livrée autorise tout
    (`DEFAULT_ACTION_POLICY`, `allow: ["true"]`, `server/src/computer/policy-store.ts:41-56`), tant
    que ni `AGENT_COMPUTER_POLICY` ni l'écran Règles d'action ne l'ont remplacée
    (`server/src/index.ts:616-617`, `server/src/config.ts:1536-1540`). Le moteur, lui, refuse ce
@@ -295,7 +296,7 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
   aussi : `docs/guide/agents.md:207-226` (« Toujours ici » n'existe pas pour une action sensible,
   sauf si l'administrateur l'a rouverte), `administrateurs.md:404-411`, `docs/approvals.md:77-79` et
   `:87-88`, `README.md:21-22`.
-- **Ce qui reste à #169 et #158** : les autres cartes qui offrent un choix durable sans effet.
+- **Ce qui reste à #169** : les autres cartes qui offrent un choix durable sans effet.
 
 ### 4. Google Drive et Notion, ouverts par l'exploitant ; le paquet par défaut
 
@@ -557,7 +558,7 @@ séparés, l'export du registre et le dossier de sécurité.
    indépendante de #112, qui durcit « tout autoriser ». Reprend une part de #12. À créer.
 3. Actions sensibles demandées à chaque fois par défaut, et politique d'action dite telle qu'elle
    est (§3). Zone sensible : oui, `server/src/approvals/`. Prérequis : question 1 tranchée ; à
-   coordonner avec #169 et #158, qui touchent les mêmes fichiers. À créer.
+   coordonner avec #169, qui touche les mêmes fichiers, et partir de `main` après #168. À créer.
 4. Google Drive et Notion ouverts par l'exploitant, paquet par défaut, sources de mémoire coupées
    (§4 et §5). Zone sensible : oui, `server/src/sovereign-defaults.ts` et sortie réseau. Prérequis :
    question 3 tranchée. Reprend une part de #12, et le critère de #18 sur l'autorisation du
