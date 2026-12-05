@@ -90,6 +90,45 @@ vaut `true` quand il vient du paquet, `false` quand un administrateur l'avait po
 paquet le déclare. Les droits du paquet sont marqués `tenant-package` dans `plugin_grants`,
 comme ses droits de compétence.
 
+### Marquer un chef d'équipe à l'écran
+
+**Disponible, réservé aux administrateurs.** Sur la page d'un collègue IA, la section des collègues
+qu'il peut solliciter commence par la ligne **Chef d'équipe**, avec un interrupteur. Marqué, le
+collègue est chef d'équipe, et la section s'intitule **Son équipe**. Son équipe, c'est la liste de
+ses droits `bot`, réglés juste en dessous, collègue par collègue : il n'y a pas d'autre réglage.
+
+- **Relais et consultation.** Un droit `bot` permet à tout collègue IA de passer le relais. Seul un
+  chef d'équipe consultera en plus les collègues de son équipe, pour reprendre leurs réponses dans
+  la sienne. L'écran le dit sous les deux titres de la section.
+- **À venir : la consultation** ([#82](https://github.com/wevalue-consulting/escouade/issues/82)).
+  D'ici là, le marqueur est enregistré et affiché, mais il ne change rien à ce que fait le collègue.
+- **Collègues intégrés seulement.** Seul un collègue intégré peut être chef d'équipe :
+  - un collègue `built-in` du paquet ;
+  - un collègue créé à l'écran sur un déploiement sans Bot géré ;
+  - la copie d'un collègue intégré.
+
+  Un collègue relié à une adresse n'a pas d'interrupteur, et sa ligne dit pourquoi. C'est aussi le
+  cas d'un collègue créé à l'écran sur un déploiement qui a un Bot géré : il tourne sur ce Bot, et
+  sa page le dit « Intégré », mais il est enregistré relié à l'adresse du Bot géré. Sa ligne dit
+  qu'il tourne sur le Bot géré et ne peut pas encore être chef d'équipe.
+- **Ce que le paquet déclare.** Le marqueur `team_lead` et les droits de `can_ask` que le paquet
+  pose à son nom s'affichent **Vient du paquet**, sans interrupteur. Ils reviennent à chaque
+  démarrage : pour les retirer, modifiez le paquet.
+  - Un marqueur ou un droit que vous aviez posé avant que le paquet le déclare reste à votre nom,
+    et garde son interrupteur. Si vous le retirez alors que le paquet le déclare toujours, le paquet
+    le redonne au démarrage suivant, à son nom cette fois. La ligne du marqueur le dit. Celle d'un
+    droit ne le dit pas : pour un droit, la base ne garde que qui l'a accordé.
+  - Si le paquet cesse de le déclarer (`team_lead` retiré du collègue, ou le collègue retiré du
+    paquet ou renommé), ce que vous aviez posé vous reste.
+- **Ce que vous posez à l'écran reste au redémarrage**, même sur un collègue du paquet. Un marqueur
+  ou un droit que vous retirez ne revient pas, sauf si le paquet le déclare.
+- **Registre.** Chaque marquage et chaque retrait est inscrit au registre, avec l'administrateur qui
+  l'a fait : `bot.team_lead_marked` (« Make a Bot a team lead ») et `bot.team_lead_unmarked`. Ce que
+  le paquet déclare n'y est pas inscrit : le paquet en est la trace.
+- **Par l'API.** `PUT /api/agents/<identifiant>/team-lead`, avec `{"teamLead": true}` ou `false`.
+  Le rôle d'administrateur est vérifié avant toute lecture. Un collègue distant, et un marqueur que
+  le paquet déclare, sont refusés en 409, avec le motif (`refusal` : `remote` ou `from_package`).
+
 Le nom du produit est `product_name` dans `brand.yaml` (Escouade par défaut). L'interface l'affiche,
 les collègues IA se présentent sous ce nom quand on leur demande qui ils sont, et leurs consignes le
 citent quand elles disent qui demande une validation. Les notifications envoyées hors

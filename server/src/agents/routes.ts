@@ -4,7 +4,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { AuditEventType, AuditStore } from "../audit";
 import { recordAuditEvent } from "../audit";
-import type { AppVariables } from "../auth/guards";
+import { type AppVariables, requireAdmin } from "../auth/guards";
 import { afterExposureChange } from "../plugins/exposure-change";
 import type { SharedUseStore } from "../plugins/shared-use-store";
 import { testAgentConnection } from "./connection-test";
@@ -48,6 +48,12 @@ import type {
   AgentProfile,
   CreateAgentInput,
 } from "./profile-types";
+import {
+  NOT_TEAM_LEAD,
+  type TeamLead,
+  TeamLeadRefusedError,
+  type TeamLeadWrite,
+} from "./team-lead";
 
 type AgentInputParseResult =
   | { ok: true; value: CreateAgentInput }
@@ -367,6 +373,24 @@ export function createAgentRoutes(
      * answers "no" rather than crashing the read.
      */
     canHandOn?: (agentId: string) => Promise<boolean | undefined>;
+    /**
+     * Escouade (#81) : le marqueur de chef d'équipe et l'origine des droits, pour la même section.
+     *
+     * Ici plutôt qu'en paramètre de plus : l'équipe d'un chef d'équipe EST la liste de ses droits
+     * `bot`, et la page la montre dans la section de ces droits. Absent sans magasin des plugins :
+     * aucun collègue n'y est alors marquable, et la page ne propose pas d'interrupteur.
+     */
+    team?: {
+      /** Le marqueur d'un collègue, ou `undefined` s'il n'existe pas. Voir `team-lead.ts`. */
+      teamLeadOf: (agentId: string) => Promise<TeamLead | undefined>;
+      /** Le geste d'un administrateur. Lève `TeamLeadRefusedError` pour un refus. */
+      setTeamLead: (
+        agentId: string,
+        on: boolean,
+      ) => Promise<TeamLeadWrite | undefined>;
+      /** Les droits `bot` de ce collègue que le paquet déclare : l'écran les dit « Vient du paquet ». */
+      packageBotGrants: (agentId: string) => Promise<readonly string[]>;
+    };
   },
   /**
    * Whether a coworker can be created with no endpoint, i.e. run here.
@@ -1167,9 +1191,69 @@ export function createAgentRoutes(
           grantable: handoff?.canHandOn
             ? ((await handoff.canHandOn(agentId)) ?? false)
             : false,
+          // Escouade (#81) : chef d'équipe ou non, et ce qui vient du paquet (« Vient du paquet »).
+          teamLead:
+            (handoff?.team
+              ? await handoff.team.teamLeadOf(agentId)
+              : undefined) ?? NOT_TEAM_LEAD,
+          fromPackage: handoff?.team
+            ? await handoff.team.packageBotGrants(agentId)
+            : [],
         },
       });
     } catch (error) {
+      return mapStoreError(context, error);
+    }
+  });
+
+  /**
+   * Escouade (#81) : marquer un collègue IA chef d'équipe, ou retirer le marqueur.
+   *
+   * Seul un chef d'équipe consultera les collègues de son équipe (#82) : le marqueur est une
+   * autorisation, pas un habillage. Il est donc à l'administrateur, comme les droits `bot` qui font
+   * son équipe, et LE RÔLE EST VÉRIFIÉ AVANT TOUTE LECTURE, pour la raison que donne la route des
+   * droits (`plugins/route-groups/grants.ts`) : une route ouverte à toute personne connectée qui
+   * répondrait « n'existe pas », « distant » ou « vient du paquet » avant de refuser dirait à
+   * n'importe qui ce que sont les collègues IA des autres.
+   *
+   * Deux refus, en 409 avec `refusal` : un collègue distant, et un marqueur que le paquet déclare
+   * (il reviendrait au démarrage suivant). Chaque changement est inscrit au registre ; un geste qui
+   * ne change rien n'y écrit rien.
+   */
+  routes.put("/:agentId/team-lead", requireUser, async (context) => {
+    const agentId = context.req.param("agentId");
+    if (!agentId.trim()) {
+      return context.json({ error: "A Bot id is required." }, 400);
+    }
+    const denied = requireAdmin(context);
+    if (denied) return denied;
+    const body = (await context.req.json().catch(() => null)) as {
+      teamLead?: unknown;
+    } | null;
+    if (typeof body?.teamLead !== "boolean") {
+      return context.json({ error: "teamLead must be true or false." }, 400);
+    }
+    const team = handoff?.team;
+    if (!team) return context.json({ error: "Couldn't find that Bot." }, 404);
+    try {
+      if (!(await store.get(context.var.actor, agentId)))
+        return context.json({ error: "Couldn't find that Bot." }, 404);
+      const write = await team.setTeamLead(agentId, body.teamLead);
+      if (!write)
+        return context.json({ error: "Couldn't find that Bot." }, 404);
+      if (write.changed)
+        await record(
+          context,
+          body.teamLead ? "bot.team_lead_marked" : "bot.team_lead_unmarked",
+          agentId,
+        );
+      return context.json({ teamLead: write.teamLead });
+    } catch (error) {
+      if (error instanceof TeamLeadRefusedError)
+        return context.json(
+          { error: error.message, refusal: error.reason },
+          409,
+        );
       return mapStoreError(context, error);
     }
   });

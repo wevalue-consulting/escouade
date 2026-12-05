@@ -1,3 +1,4 @@
+import { teamLeadMethods } from "../agents/team-lead";
 import { accountMethods } from "./plugin-store/accounts";
 import { appAccessMethods } from "./plugin-store/app-access";
 import { callMethods } from "./plugin-store/calls";
@@ -59,6 +60,11 @@ export function createPluginStore(options: PluginStoreOptions) {
     ...callMethods(context),
     ...appAccessMethods(context),
     ...accountMethods(context),
+    /*
+     * Escouade (#81) : le marqueur de chef d'équipe et l'origine des droits `bot`, pour la page
+     * d'un collègue IA. Ici parce que ce magasin tient déjà les droits `bot` qui font l'équipe.
+     */
+    ...teamLeadMethods(options.database),
   };
 }
 

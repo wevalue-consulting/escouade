@@ -790,6 +790,14 @@ describe("which Bots a Bot may hand work to", () => {
       reachable: ["knowledge"],
       // No canHandOn reader was wired, and a Bot nothing can vouch for is not offered grants.
       grantable: false,
+      // Escouade (#81) : no team reader either, so nothing is a team lead or comes from the package.
+      teamLead: {
+        on: false,
+        fromPackage: false,
+        alsoByAdmin: false,
+        markable: false,
+      },
+      fromPackage: [],
     });
   });
 

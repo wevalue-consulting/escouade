@@ -159,6 +159,30 @@ export type HandoffGrants = {
    * once instead of letting each switch bounce with the same message.
    */
   grantable: boolean;
+  /**
+   * Escouade (#81) : chef d'équipe ou non (`server/src/agents/team-lead.ts`).
+   *
+   * Facultatif pour qu'une réponse d'un serveur d'avant #81 se lise comme « pas chef d'équipe, pas
+   * marquable » plutôt que de casser la page.
+   */
+  teamLead?: TeamLead;
+  /** Les droits de ce collègue au nom du paquet : « Vient du paquet », sans interrupteur. */
+  fromPackage?: string[];
+};
+
+/** Le marqueur de chef d'équipe d'un collègue IA, tel que le serveur le décrit. */
+export type TeamLead = {
+  /** Il est chef d'équipe. */
+  on: boolean;
+  /** Au nom du paquet : le marqueur revient à chaque démarrage, l'écran ne le retire pas. */
+  fromPackage: boolean;
+  /**
+   * Au crédit d'un administrateur, qui l'avait posé avant que le paquet le déclare aussi : il garde
+   * son interrupteur, et revient au nom du paquet au démarrage suivant s'il est retiré.
+   */
+  alsoByAdmin: boolean;
+  /** Il peut être marqué : un collègue IA intégré. Jamais un collègue distant. */
+  markable: boolean;
 };
 
 export function agentListQueryOptions(hidden = false) {

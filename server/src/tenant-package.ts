@@ -188,7 +188,7 @@ export type TenantSkill = {
  * Every other value there is the id of the person who pressed the button, so this cannot collide
  * with one, and it is what lets a redeploy take back only what the package gave.
  */
-const PACKAGE_GRANT = "tenant-package";
+export const PACKAGE_GRANT = "tenant-package";
 
 type TenantAgent = {
   id: string;
@@ -1832,6 +1832,28 @@ export async function synchronizeTenantPackage(
               ? notInArray(agentTable.id, [...seededIds])
               : undefined,
             sql`${storedAgentConfiguration} -> 'teamLeadFromPackage' = 'true'::jsonb`,
+          ),
+        );
+      /*
+       * Escouade (#81) : le même collègue sorti du paquet, quand le crédit du marqueur était à un
+       * administrateur (`teamLeadFromPackage: false`, voir `declaredTeamLead`). Le marqueur reste,
+       * puisque l'administrateur l'avait posé ; la mention du paquet part, puisque le paquet ne le
+       * déclare plus. Sans cela elle restait pour toujours, et l'écran (`agents/team-lead.ts`)
+       * disait que le paquet le redonnerait au démarrage suivant, ce qui n'est plus vrai.
+       */
+      await transaction
+        .update(agentTable)
+        .set({
+          configuration: sql`${storedAgentConfiguration} - 'teamLeadFromPackage'`,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(agentTable.packageId, deploymentPackage.id),
+            seededIds.size > 0
+              ? notInArray(agentTable.id, [...seededIds])
+              : undefined,
+            sql`${storedAgentConfiguration} -> 'teamLeadFromPackage' = 'false'::jsonb`,
           ),
         );
     }

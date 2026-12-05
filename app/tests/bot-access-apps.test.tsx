@@ -69,6 +69,8 @@ function serving(options: {
   role?: "admin" | "user";
   apps?: AppAccess[] | "fail";
   tools?: ReturnType<typeof tool>[];
+  /** What the Bot's handoff section reads; by default, nothing to show. */
+  handoff?: Record<string, unknown>;
 }) {
   const { role = "user", apps = [], tools = [] } = options;
   global.fetch = (async (input: RequestInfo | URL) => {
@@ -81,7 +83,7 @@ function serving(options: {
       return Response.json({ tools, skills: [] });
     if (url.includes("/handoff"))
       return Response.json({
-        handoff: {
+        handoff: options.handoff ?? {
           enabled: false,
           canGrant: false,
           reachable: [],
@@ -95,7 +97,7 @@ function serving(options: {
   }) as unknown as typeof fetch;
 }
 
-function draw() {
+function draw(agent: AgentProfile = BOT) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -103,7 +105,7 @@ function draw() {
   const page = createRoute({
     getParentRoute: () => root,
     path: "/",
-    component: () => <AccessSections agent={BOT} />,
+    component: () => <AccessSections agent={agent} />,
   });
   const grants = createRoute({
     getParentRoute: () => root,
@@ -309,4 +311,52 @@ test("Routines' tools are listed as commands, like every other app's, not as wha
     ),
   ).toBeTruthy();
   expect(view.queryByText(/Created a goal|Marked a goal complete/)).toBeNull();
+});
+
+/*
+ * Escouade (#81) : the team-lead line of a Bot that cannot be one. A Bot made here on a deployment
+ * with a managed agent is stored at that agent's address, and its page says it is built in: the line
+ * must not call it remote. Which one it is comes from this page (`agent.builtIn`), not the server.
+ */
+const NOT_MARKABLE = {
+  enabled: true,
+  canGrant: true,
+  reachable: [],
+  grantable: true,
+  teamLead: {
+    on: false,
+    fromPackage: false,
+    alsoByAdmin: false,
+    markable: false,
+  },
+  fromPackage: [],
+};
+
+test("a Bot on the managed agent is told why it can't be a team lead, without being called remote", async () => {
+  serving({ role: "admin", handoff: NOT_MARKABLE });
+  const view = draw({
+    ...BOT,
+    endpoint: "http://managed-agent.test/agui",
+    builtIn: true,
+  });
+  expect(
+    await view.findByText(
+      "This Bot runs on the deployment's managed agent, so it can't be a team lead yet.",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByText(/its own address/)).toBeNull();
+});
+
+test("a Bot at its own address is told it is remote", async () => {
+  serving({ role: "admin", handoff: NOT_MARKABLE });
+  const view = draw({
+    ...BOT,
+    endpoint: "https://agent.example.test/agui",
+    builtIn: false,
+  });
+  expect(
+    await view.findByText(
+      "A Bot that runs at its own address can't be a team lead: its instructions and tools live there.",
+    ),
+  ).toBeTruthy();
 });
