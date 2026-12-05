@@ -471,7 +471,9 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   Un appel d'outil que la validation des entrées refuse avant toute exécution (un argument au
   mauvais niveau, d'une application distante comprise) ne s'affiche plus brut, en anglais : l'étape
   se lit « …, sans succès » et s'ouvre sur « L'appel à l'outil était mal formé ; le collègue IA
-  corrige et réessaie. », le texte exact du runtime replié sous « Détail technique ». La phrase est
+  corrige et réessaie. », le texte exact du runtime replié sous « Détail technique ». Une action de
+  l'ordinateur refusée ainsi donne la même phrase pour raison, dans la conversation et dans
+  l'activité de l'ordinateur. La phrase est
   une variante pour la personne (spec 11, §1), tirée de `shared/invalid-tool-call.ts` et lue par
   `app/src/lib/i18n/server-words.ts`. Le modèle reçoit toujours le texte exact, suivi d'une note en
   anglais : rien n'a été fait, chaque champ en cause, et, pour une clé refusée là où elle est, où le

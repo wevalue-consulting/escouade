@@ -455,7 +455,8 @@ section **Apparence**, ligne **Langue**, permet de passer en anglais.
 Quand le collègue IA appelle un outil avec des arguments mal formés, par exemple une option placée
 au mauvais niveau, l'appel est refusé avant toute exécution : rien n'est fait. L'étape se lit « …,
 sans succès », et s'ouvre sur « L'appel à l'outil était mal formé ; le collègue IA corrige et
-réessaie. » Le texte exact du refus, en anglais, reste replié sous **Détail technique**. Le collègue
+réessaie. » Le texte exact du refus, en anglais, reste replié sous **Détail technique**. Pour une
+action sur son ordinateur, la même phrase sert de raison, sans détail. Le collègue
 IA, lui, reçoit ce texte avec le champ en cause et l'endroit où l'outil l'attend, pour corriger son
 appel.
 

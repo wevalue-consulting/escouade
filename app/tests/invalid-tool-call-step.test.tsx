@@ -6,7 +6,10 @@ import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
+import { browserStepDetails } from "@/components/channels/browser-activity";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { stepDetails } from "@/components/channels/tool-activity";
+import { readOutcome } from "@/lib/computers/activity";
 import { setLocale } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
@@ -194,6 +197,31 @@ test("among other steps, the call counts as an issue and opens to the same sente
   ]);
   expect(await view.findByText("1 problème")).toBeTruthy();
   expectSentenceThenFoldedDetail(view.container, FRENCH, "Détail technique");
+});
+
+/**
+ * Un outil du navigateur, une action de l'ordinateur : la validation de CopilotKit ne dit pas quel
+ * champ (« Invalid arguments for tool … »), mais l'appel est refusé de la même façon.
+ */
+const COMPUTER_RAW =
+  'Error: Invalid input for tool computer_click: Type validation failed: Value: {"element":3}.\nError message: Invalid arguments for tool computer_click';
+
+test("an action on the computer refused the same way reads the same sentence, on its line and in the Activity pane", () => {
+  setLocale("fr");
+  expect(readOutcome(COMPUTER_RAW)).toEqual({ ok: false, reason: FRENCH });
+  const step = {
+    kind: "tool" as const,
+    id: "c1",
+    toolCall: call("c1", "computer_click", '{"element":3}'),
+    result: COMPUTER_RAW,
+  };
+  expect(browserStepDetails(step)).toMatchObject({
+    failed: true,
+    reason: FRENCH,
+  });
+  expect(stepDetails(step)).toMatchObject({ failed: true, reason: FRENCH });
+  setLocale("en");
+  expect(readOutcome(COMPUTER_RAW)).toEqual({ ok: false, reason: ENGLISH });
 });
 
 test("any other answer that starts with Error is still the tool's own words", async () => {
