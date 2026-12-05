@@ -6,7 +6,7 @@ import {
   ɵGLOBAL_STORE,
 } from "@copilotkit/runtime/v2";
 import { signalRunnerStop } from "@openbot/toolkit/run-stop";
-import { asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
+import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { localThreadRuns, localThreads } from "../db/schema/threads";
 import { installThreadLoader, ThreadLocks } from "./local-thread-platform";
@@ -269,6 +269,13 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
   /** Les relectures en cours : deux lectures d'une même conversation évincée la lisent une fois. */
   readonly #loading = new Map<string, Promise<boolean>>();
   /**
+   * Les threads retirés pour être supprimés en base (`forgetThreads`, `clearThreads`). Une relecture
+   * en vol, ou lancée avant que la suppression ne soit validée, ne les remet jamais en mémoire.
+   * Les identifiants ne sont jamais réutilisés : l'ensemble ne fait que grandir, d'un identifiant par
+   * fil supprimé, jusqu'au redémarrage.
+   */
+  readonly #purged = new Set<string>();
+  /**
    * Les threads en mémoire dont l'historique est celui de la base : relus par ce runner, ou nés
    * en mémoire sans rien en base. Un thread absent de cet ensemble et dont la base tient déjà un
    * historique est parti d'une mémoire vide : son écriture ne raccourcit jamais la base
@@ -384,6 +391,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
   }
 
   async #load(threadId: string): Promise<boolean> {
+    if (this.#purged.has(threadId)) return false;
     // Un run évincé dont l'écriture est encore en file : la base l'aura avant qu'on la lise.
     await this.#queues.get(threadId);
     const [thread] = await this.#database
@@ -403,6 +411,8 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
         ? await query.limit(maxRunsPerThread)
         : await query
     ).reverse();
+    // Supprimée pendant la lecture : elle ne revient pas.
+    if (this.#purged.has(threadId)) return false;
     // Un run a pu créer la conversation en mémoire pendant la lecture : on ne l'écrase pas.
     if (ɵGLOBAL_STORE.peek(threadId)) return true;
     return this.#replay(thread, runs);
@@ -418,34 +428,27 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
         .where(inArray(localThreadRuns.threadId, threadIds))
         .orderBy(asc(localThreadRuns.createdAt));
     }
-    const ranked = this.#database
-      .select({
-        threadId: localThreadRuns.threadId,
-        runId: localThreadRuns.runId,
-        agentId: localThreadRuns.agentId,
-        parentRunId: localThreadRuns.parentRunId,
-        events: localThreadRuns.events,
-        createdAt: localThreadRuns.createdAt,
-        rank: sql<number>`row_number() over (partition by ${localThreadRuns.threadId} order by ${localThreadRuns.createdAt} desc)`.as(
-          "rank",
-        ),
-      })
+    // Pour chaque conversation, ses derniers runs par `local_thread_runs_thread_created_idx`.
+    const last = this.#database
+      .select()
       .from(localThreadRuns)
-      .where(inArray(localThreadRuns.threadId, threadIds))
-      .as("ranked");
-    const rows = await this.#database
+      .where(eq(localThreadRuns.threadId, localThreads.id))
+      .orderBy(desc(localThreadRuns.createdAt))
+      .limit(maxRunsPerThread)
+      .as("last");
+    return this.#database
       .select({
-        threadId: ranked.threadId,
-        runId: ranked.runId,
-        agentId: ranked.agentId,
-        parentRunId: ranked.parentRunId,
-        events: ranked.events,
-        createdAt: ranked.createdAt,
+        threadId: last.threadId,
+        runId: last.runId,
+        agentId: last.agentId,
+        parentRunId: last.parentRunId,
+        events: last.events,
+        createdAt: last.createdAt,
       })
-      .from(ranked)
-      .where(lte(ranked.rank, maxRunsPerThread))
-      .orderBy(asc(ranked.createdAt));
-    return rows;
+      .from(localThreads)
+      .innerJoinLateral(last, sql`true`)
+      .where(inArray(localThreads.id, threadIds))
+      .orderBy(asc(last.createdAt));
   }
 
   /** Rejoue en mémoire une conversation lue en base. Vrai si elle y est au retour. */
@@ -538,6 +541,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     const removed = [...before].filter((id) => !kept.has(id));
     if (removed.length === 0) return;
     for (const id of removed) {
+      this.#purged.add(id);
       this.#chain(id, () =>
         this.#database
           .delete(localThreads)
@@ -579,6 +583,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
   async forgetThreads(threadIds: readonly string[]): Promise<void> {
     const unique = [...new Set(threadIds)];
     for (const threadId of unique) {
+      this.#purged.add(threadId);
       const thread = ɵGLOBAL_STORE.peek(threadId);
       if (thread) this.#remove(threadId, thread);
     }
@@ -615,42 +620,56 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     this.#chain(threadId, async () => {
       const fromBase = this.#fromBase.has(thread);
       let partial = false;
-      await this.#database.transaction(async (tx) => {
-        let written: unknown[] = messages;
-        if (!fromBase) {
-          const [existing] = await tx
-            .select({
-              ownerId: localThreads.ownerId,
-              messages: localThreads.messages,
-            })
-            .from(localThreads)
-            .where(eq(localThreads.id, threadId))
-            .for("update");
-          if (existing && existing.ownerId !== ownerId)
-            throw new Error(
-              `La conversation ${threadId} appartient en base à une autre personne : ce run n'est pas écrit.`,
-            );
-          if (existing && existing.messages.length > 0) {
-            partial = true;
-            written = keepHistory(existing.messages, messages);
+      let ownedBy: string | undefined;
+      await this.#database
+        .transaction(async (tx) => {
+          let written: unknown[] = messages;
+          if (!fromBase) {
+            const [existing] = await tx
+              .select({
+                ownerId: localThreads.ownerId,
+                messages: localThreads.messages,
+              })
+              .from(localThreads)
+              .where(eq(localThreads.id, threadId))
+              .for("update");
+            if (existing && existing.ownerId !== ownerId) {
+              ownedBy = existing.ownerId;
+              throw new Error(
+                `La conversation ${threadId} appartient en base à une autre personne : ce run n'est pas écrit.`,
+              );
+            }
+            if (existing && existing.messages.length > 0) {
+              partial = true;
+              written = keepHistory(existing.messages, messages);
+            }
           }
-        }
-        await tx
-          .insert(localThreads)
-          .values({
-            id: threadId,
-            ownerId,
-            agentId: run.agentId,
-            messages: written,
-            createdAt,
-            updatedAt: now,
-          })
-          .onConflictDoUpdate({
-            target: localThreads.id,
-            set: { agentId: run.agentId, messages: written, updatedAt: now },
-          });
-        await tx.insert(localThreadRuns).values(row).onConflictDoNothing();
-      });
+          await tx
+            .insert(localThreads)
+            .values({
+              id: threadId,
+              ownerId,
+              agentId: run.agentId,
+              messages: written,
+              createdAt,
+              updatedAt: now,
+            })
+            .onConflictDoUpdate({
+              target: localThreads.id,
+              set: { agentId: run.agentId, messages: written, updatedAt: now },
+            });
+          await tx.insert(localThreadRuns).values(row).onConflictDoNothing();
+        })
+        .catch((error) => {
+          /*
+           * Refusé parce que la conversation est à quelqu'un d'autre en base : le run est parti sans
+           * relecture (elle a échoué), et la mémoire tient maintenant la conversation au nom de la
+           * mauvaise personne. On la retire, et on y inscrit le propriétaire de la base, pour que sa
+           * prochaine lecture la relise pour lui et que l'autre ne la réclame plus.
+           */
+          if (ownedBy !== undefined) this.#evict(threadId, thread, ownedBy);
+          throw error;
+        });
       if (!partial) {
         this.#fromBase.add(thread);
         return;
@@ -660,13 +679,28 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
        * tout, mais la mémoire n'a que ce run. On la retire, si rien n'y tourne, pour que la
        * prochaine lecture relise l'historique entier.
        */
-      if (
-        ɵGLOBAL_STORE.peek(threadId) === thread &&
-        !thread.isRunning &&
-        !thread.stopRequested
-      )
-        this.#remove(threadId, thread);
+      this.#evict(threadId, thread);
     });
+  }
+
+  /**
+   * Retire de la mémoire un thread dont la mémoire ne dit pas ce que dit la base, si rien n'y
+   * tourne : la prochaine lecture le relira. `owner` remplace le propriétaire dont le store garde
+   * la trace par celui de la base.
+   */
+  #evict(threadId: string, thread: EventStore, owner?: string) {
+    if (
+      ɵGLOBAL_STORE.peek(threadId) !== thread ||
+      thread.isRunning ||
+      thread.stopRequested
+    )
+      return;
+    this.#remove(threadId, thread);
+    if (owner === undefined) return;
+    const store = ɵGLOBAL_STORE as unknown as {
+      rememberOwner?: (threadId: string, ownerId: string) => void;
+    };
+    store.rememberOwner?.call(ɵGLOBAL_STORE, threadId, owner);
   }
 
   /** Retire un thread du store par sa méthode privée, qui garde la trace de son propriétaire. */

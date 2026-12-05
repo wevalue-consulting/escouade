@@ -261,6 +261,7 @@ async function runDirect(
   ownerId: string,
   text: string,
   prior: unknown[] = [],
+  options: { flush?: boolean } = {},
 ) {
   const agent = new EchoAgent();
   const message = { id: randomUUID(), role: "user" as const, content: text };
@@ -284,7 +285,7 @@ async function runDirect(
       } as never)
       .pipe(toArray()),
   );
-  await runner.flush();
+  if (options.flush !== false) await runner.flush();
 }
 
 describe("une conversation évincée de la mémoire", () => {
@@ -575,6 +576,153 @@ describe("une conversation évincée de la mémoire", () => {
     expect(contents(shown).slice(0, 2)).toEqual(["Tour 1", "Reçu : Tour 1"]);
     expect(ɵGLOBAL_STORE.peek(threadId)?.historicRuns).toHaveLength(100);
   }, 60_000);
+});
+
+describe("les gardes de l'écriture et de la relecture", () => {
+  test("un run d'une autre personne parti sans relecture n'écrit rien, et le propriétaire garde sa conversation", async () => {
+    const refused: string[] = [];
+    const runner = new PostgresAgentRunner({
+      database,
+      maxThreads: 2,
+      onWriteError: (_error, threadId) => refused.push(threadId),
+    });
+    runners.push(runner);
+    const owner = { id: `u-${randomUUID()}` };
+    const stranger = { id: `u-${randomUUID()}` };
+    const threadId = `t-${randomUUID()}`;
+    await runDirect(runner, threadId, owner.id, "À moi");
+
+    // Évincée, et le store a oublié son propriétaire : la relecture préalable a échoué, le run
+    // de l'autre personne part directement sur le runner.
+    ɵGLOBAL_STORE.clear();
+    expect(ɵGLOBAL_STORE.ownerOf(threadId)).toBeUndefined();
+    await runDirect(runner, threadId, stranger.id, "Je prends");
+
+    expect(refused).toEqual([threadId]);
+    const [row] = await database
+      .select()
+      .from(localThreads)
+      .where(eq(localThreads.id, threadId));
+    expect(row?.ownerId).toBe(owner.id);
+    expect(contents(row?.messages ?? [])).toEqual(["À moi", "Reçu : À moi"]);
+    const [runs] = await database
+      .select({ value: count() })
+      .from(localThreadRuns)
+      .where(eq(localThreadRuns.threadId, threadId));
+    expect(runs?.value).toBe(1);
+
+    // La mémoire ne la tient plus au nom de l'autre : elle est relue pour son propriétaire.
+    expect(ɵGLOBAL_STORE.peek(threadId)).toBeUndefined();
+    expect(ɵGLOBAL_STORE.ownerOf(threadId)).toBe(owner.id);
+    expect(runner.isThreadAccessible(threadId, stranger as never)).toBe(false);
+    expect(
+      await createThreadReader({ getThread: getLocalThread })(
+        threadId,
+        owner.id,
+      ),
+    ).toBe("known");
+    expect(
+      contents(await screen(mount(runner, owner).handler, threadId)),
+    ).toEqual(["À moi", "Reçu : À moi"]);
+    const platform = createLocalThreadPlatform(runner);
+    expect(
+      await platform.getOrCreateThread({
+        threadId,
+        userId: owner.id,
+        agentId: "echo",
+      }),
+    ).toEqual({ thread: { id: threadId }, created: false });
+    expect(
+      await createThreadReader({ getThread: getLocalThread })(
+        threadId,
+        stranger.id,
+      ),
+    ).toBe("unknown");
+  }, 30_000);
+
+  test("une relecture attend l'écriture encore en file : aucun tour n'est perdu, et deux relectures n'en font qu'une", async () => {
+    let blocked = false;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let selects = 0;
+    const gated = new Proxy(database, {
+      get(target, property, receiver) {
+        if (property === "transaction")
+          return async (...args: Parameters<typeof database.transaction>) => {
+            if (blocked) await gate;
+            return target.transaction(...args);
+          };
+        if (property === "select")
+          return (...args: Parameters<typeof database.select>) => {
+            selects += 1;
+            return target.select(...args);
+          };
+        const value = Reflect.get(target, property, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const runner = new PostgresAgentRunner({ database: gated, maxThreads: 2 });
+    runners.push(runner);
+    const owner = `u-${randomUUID()}`;
+    const threadId = `t-${randomUUID()}`;
+    await runDirect(runner, threadId, owner, "Un");
+
+    // Le deuxième tour finit, mais son écriture reste en file ; puis la mémoire l'évince.
+    blocked = true;
+    await runDirect(
+      runner,
+      threadId,
+      owner,
+      "Deux",
+      runner.getThreadMessages(threadId, { ownerId: owner } as never),
+      { flush: false },
+    );
+    ɵGLOBAL_STORE.clear();
+    selects = 0;
+    const first = runner.ensureLoaded(threadId);
+    const second = runner.ensureLoaded(threadId);
+    await Bun.sleep(50);
+    expect(selects).toBe(0);
+    release();
+    expect(await Promise.all([first, second])).toEqual([true, true]);
+    // Une ligne de conversation, puis ses runs : une seule relecture pour les deux appels.
+    expect(selects).toBe(2);
+
+    const shown = runner.getThreadMessages(threadId, {
+      ownerId: owner,
+    } as never);
+    expect(contents(shown)).toEqual(["Un", "Reçu : Un", "Deux", "Reçu : Deux"]);
+    await runDirect(runner, threadId, owner, "Trois", shown);
+    expect(contents(await stored(threadId))).toEqual([
+      "Un",
+      "Reçu : Un",
+      "Deux",
+      "Reçu : Deux",
+      "Trois",
+      "Reçu : Trois",
+    ]);
+  }, 30_000);
+
+  test("un fil retiré pour être supprimé ne revient pas par une relecture en vol", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const owner = `u-${randomUUID()}`;
+    const threadId = `t-${randomUUID()}`;
+    await runDirect(runner, threadId, owner, "Fil de sous-agent");
+    ɵGLOBAL_STORE.clear();
+
+    // La relecture démarre, la purge passe avant la suppression en base.
+    const loading = runner.ensureLoaded(threadId);
+    await runner.forgetThreads([threadId]);
+    expect(await loading).toBe(false);
+    expect(ɵGLOBAL_STORE.peek(threadId)).toBeUndefined();
+    // Et une relecture lancée après la purge, avant que la base ne soit vidée, non plus.
+    expect(await runner.ensureLoaded(threadId)).toBe(false);
+    expect(ɵGLOBAL_STORE.peek(threadId)).toBeUndefined();
+    await forget([threadId]);
+  }, 30_000);
 });
 
 describe("keepHistory", () => {
