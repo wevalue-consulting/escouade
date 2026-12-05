@@ -930,10 +930,11 @@ soit le nom qui s'y résout (`searxng.<espace>`, `*.nip.io`), redirections et re
 comprises (#112). Reste le terminal, dont une connexion directe ne passe pas par ce filtre : avant de
 poser `SEARXNG_URL`, coupez-le aux collègues IA (règle d'action `deny: intent == "run_command"`) ou
 sortez leur ordinateur du réseau de SearXNG. Dans l'image tout-en-un, seule la première voie existe.
-Derrière un proxy amont (`EGRESS_PROXY_*`), refusez aussi l'adresse de SearXNG aux collègues IA dans
-sa configuration, en leur donnant leur propre proxy ou identité (`EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>`) :
-le navigateur d'une personne, qui passe par `EGRESS_PROXY_DEFAULT`, garde SearXNG. Détail, ce qui part et les réglages attendus de l'instance (dont le journal d'accès
-coupé) : [Recherche sur le web public](../web-research.md).
+Derrière un proxy amont (`EGRESS_PROXY_*`), refusez aussi l'adresse de SearXNG aux postes dans sa
+configuration, `EGRESS_PROXY_DEFAULT` compris : le terminal et un collègue IA sans variable propre y
+sortent. La barre d'adresse d'une personne n'ouvre alors plus SearXNG par ce proxy. Détail, ce qui
+part et les réglages attendus de l'instance (dont le journal d'accès coupé) :
+[Recherche sur le web public](../web-research.md).
 
 ## Ordinateur des collègues IA
 
@@ -979,8 +980,8 @@ dehors (ses sites, ou les plages de l'internet public). Seul `AGENT_COMPUTER_ALL
 ouvert ; pendant un enregistrement dans le navigateur d'un collègue IA, les adresses d'Escouade
 restent ouvertes, sur leur port. Le libellé de l'écran, « Autoriser tout accès au réseau », n'a pas
 changé. Derrière un proxy amont (`EGRESS_PROXY_*`), l'ordinateur doit savoir résoudre les noms : un
-nom qu'il ne résout pas est refusé, et c'est au proxy amont de refuser lui-même les adresses privées,
-car il se connecte après sa propre résolution.
+nom qu'il ne résout pas est refusé, et c'est au proxy amont de refuser lui-même aux postes les
+adresses privées, `EGRESS_PROXY_DEFAULT` compris, car il se connecte après sa propre résolution.
 
 Le filtre ne voit pas une connexion directe du terminal (`curl --noproxy '*'`, une socket brute, la
 boucle locale de l'ordinateur) : pour celle-ci, isolez l'ordinateur du réseau interne ou retirez le

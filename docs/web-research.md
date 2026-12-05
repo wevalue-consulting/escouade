@@ -156,17 +156,18 @@ développement) et, pendant un enregistrement dans le navigateur du collègue IA
 d'Escouade (leur nom ou leur adresse, sur leur port seulement) rouvrent une adresse privée. Une politique en liste d'autorisation admet ce que
 l'administrateur y écrit, plages privées comprises, SearXNG excepté.
 
-**Derrière un proxy amont** (`EGRESS_PROXY_DEFAULT`, `EGRESS_PROXY_<COLLÈGUE IA>`), le poste juge
+**Derrière un proxy amont** (`EGRESS_PROXY_DEFAULT`, `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>`), le poste juge
 encore chaque nom, mais c'est le proxy amont qui se connecte, après sa propre résolution : le poste
 ne peut pas lui imposer l'adresse qu'il a vérifiée. Sous « tout autoriser », le poste doit savoir
 résoudre les noms : un nom qu'il ne résout pas est refusé, comme dans le navigateur de la personne.
 Sous une liste d'autorisation qui n'a que des règles de domaine, un nom admis part au proxy amont
 même si le poste ne le résout pas, et seuls les noms de SearXNG y sont alors refusés ; une seule
 règle de plage fait refuser, comme sous « tout autoriser », un nom que le poste ne résout pas. La
-configuration de ce proxy doit donc refuser aux collègues IA l'adresse de SearXNG et les adresses
-privées. Il ne les reconnaît qu'à leur propre proxy ou identité (`EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>`) :
-le navigateur d'une personne, qui passe par `EGRESS_PROXY_DEFAULT`, doit garder SearXNG et les
-adresses d'Escouade.
+configuration de ce proxy doit donc refuser aux postes l'adresse de SearXNG et les adresses privées,
+sous `EGRESS_PROXY_DEFAULT` comme sous `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>` : une commande du terminal,
+qui n'a pas d'identité, et un collègue IA sans variable propre sortent par `EGRESS_PROXY_DEFAULT`. Le
+navigateur d'une personne y sort aussi : derrière un tel proxy, sa barre d'adresse n'ouvre plus
+SearXNG.
 
 **Ce que le filtre ne voit pas : une connexion directe du terminal.** `curl --noproxy '*'`, une socket
 brute, ou une commande vers la boucle locale du poste, que `NO_PROXY` laisse hors du proxy, ne passent

@@ -339,13 +339,14 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     de SearXNG et son adresse, résolue par le poste à chaque connexion : un autre nom qui s'y résout
     est refusé, une règle de plage qui la contient aussi.
   - **Exploitants** : derrière un proxy amont (`EGRESS_PROXY_*`), le poste doit savoir résoudre les
-    noms sous « tout autoriser », et le proxy amont doit refuser aux collègues IA les adresses privées
-    et celle de SearXNG. Il ne les reconnaît qu'à leur propre proxy ou identité
-    (`EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>`) : le navigateur d'une personne, qui passe par
-    `EGRESS_PROXY_DEFAULT`, doit garder SearXNG et les adresses d'Escouade. Dans l'image tout-en-un, retirer le terminal aux collègues IA
-    (`deny: intent == "run_command"`) avant de poser `SEARXNG_URL` : une connexion directe du terminal
-    ne passe pas par le filtre. Un ordinateur de collègue IA d'une image plus ancienne que le serveur
-    lit la politique sans le refus de SearXNG : le mettre à jour avec le serveur.
+    noms sous « tout autoriser », et le proxy amont doit refuser aux postes les adresses privées et
+    celle de SearXNG, sous `EGRESS_PROXY_DEFAULT` comme sous `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>` : le
+    terminal, sans identité, et un collègue IA sans variable propre sortent par
+    `EGRESS_PROXY_DEFAULT`. Le navigateur d'une personne y sort aussi : sa barre d'adresse n'ouvre
+    plus SearXNG par ce proxy. Dans l'image tout-en-un, retirer le terminal aux collègues IA
+    (`deny: intent == "run_command"`) avant de poser `SEARXNG_URL` : une connexion directe du
+    terminal ne passe pas par le filtre. Un ordinateur de collègue IA d'une image plus ancienne que
+    le serveur lit la politique sans le refus de SearXNG : le mettre à jour avec le serveur.
   - Une règle de plage juge une adresse NAT64 par l'IPv4 qu'elle porte : un site public reste ouvert
     sur un réseau IPv6 seul avec DNS64.
 
