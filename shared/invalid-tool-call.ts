@@ -14,21 +14,29 @@ import type { OutcomeLanguage } from "./approval-outcomes";
  *
  * - la personne lisait `Error: Invalid input for tool mcp__notion__notion-create-pages: Type
  *   validation failed: …`, brut et en anglais ;
- * - le modèle lisait le même texte, sans rien qui lui dise que l'option existe peut-être ailleurs
- *   dans le schéma, et il en a conclu qu'elle n'existait pas.
+ * - le modèle lisait le même texte, sans rien qui lui dise que l'option existe peut-être à un autre
+ *   niveau des arguments, et il en a conclu qu'elle n'existait pas.
  *
  * Ce fichier connaît la formulation du runtime, et elle seule : `InvalidToolInputError` du SDK d'IA
  * (`Invalid input for tool <outil>: <cause>`), que CopilotKit renvoie précédée de `Error: `. Les deux
  * lecteurs en tirent chacun leur texte :
  *
  * - {@link invalidToolCallForModel} garde le texte exact et y ajoute, en anglais comme tout ce que
- *   lit le modèle, les champs en cause et où le schéma les déclare (`toolkit/src/copilotkit/invalid-calls.ts`) ;
+ *   lit le modèle, chaque champ en cause et sa position (`toolkit/src/copilotkit/invalid-calls.ts`) ;
  * - {@link invalidToolCallForPerson} donne une phrase pour la personne, dans sa langue, avec le
  *   détail technique à part pour qu'il reste replié. L'interface la lit par
  *   `app/src/lib/i18n/server-words.ts`, jamais directement (spec 11 : un texte du modèle montré à la
  *   personne passe par une variante pour la personne, jamais tel quel).
  *
  * La validation elle-même ne change pas : ce fichier ne fait que dire autrement ce qu'elle a refusé.
+ *
+ * LE SCHÉMA N'EST PAS LU. Une première version cherchait dans le schéma d'entrée de l'outil où une
+ * clé refusée était déclarée. Le schéma vient d'un serveur distant, que d'autres contrôlent : suivre
+ * ses renvois coûtait, sur un schéma permis par les fournisseurs, des secondes de calcul synchrone
+ * dans le serveur à chaque appel du modèle, et chaque construction non lue risquait de faire dire
+ * « nulle part » à tort (revues de la PR 261). La note dit donc le champ refusé, sa position, et qu'il
+ * peut appartenir à un autre niveau ; le modèle a le schéma sous les yeux, dans la définition de
+ * l'outil. Rien ici ne dépend de la taille du schéma : seulement du texte du runtime, borné ci-dessous.
  */
 
 /** Ce que le runtime écrit d'un appel refusé par la validation, `Error: ` compris ou non. */
@@ -36,6 +44,17 @@ const WORDING = /^(?:Error: )?(Invalid input for tool ([^\s:]+): [\s\S]+)$/;
 
 /** Ce qui sépare, dans la cause, la valeur refusée des problèmes relevés (`TypeValidationError`). */
 const ISSUES_AFTER = "\nError message: ";
+
+/** Au plus autant de champs dits pour un appel, et de clés pour un champ. */
+const MOST_FIELDS = 10;
+const MOST_KEYS = 5;
+
+/** Au plus autant de caractères pour un nom (clé, étape d'un chemin) et pour un message. */
+const LONGEST_NAME = 64;
+const LONGEST_MESSAGE = 200;
+
+/** Au plus autant d'étapes dites dans un chemin. */
+const DEEPEST_PATH = 12;
 
 /** Un problème relevé par la validation, tel que zod le rend. */
 export type InvalidField = {
@@ -97,183 +116,97 @@ function fieldsOf(detail: string): InvalidField[] {
 export const INVALID_CALL_NOTE =
   "This call was not run, so nothing was done: its arguments did not pass the check against the tool's input schema. This is a mistake in the call, and is not by itself a sign that the tool lacks the option.";
 
-/** Au plus autant d'endroits nommés pour une clé, et de champs pour un appel. */
-const MOST_PLACES = 3;
-const MOST_FIELDS = 10;
-
 /**
- * Le texte du runtime, suivi de ce qu'il faut corriger, pour le modèle : chaque champ en cause, et,
- * pour une clé refusée là où elle est, les endroits où le schéma d'entrée de l'outil la déclare.
+ * Le texte du runtime, suivi de ce qu'il faut corriger, pour le modèle : chaque champ en cause et
+ * sa position, et, pour une clé refusée là où elle est, qu'elle peut appartenir à un autre niveau.
  * Undefined pour tout autre texte, et pour un texte qui porte déjà la note.
  *
- * Le texte du runtime reste en entier, en tête : c'est le détail exact de la validation.
+ * Le texte du runtime reste en entier, en tête : c'est le détail exact de la validation. Ce qui est
+ * ajouté est borné et neutralisé : les noms viennent des arguments du modèle et les messages de la
+ * validation, et aucun ne peut écrire sa propre ligne dans la note.
  */
-export function invalidToolCallForModel(
-  text: string,
-  inputSchema?: unknown,
-): string | undefined {
+export function invalidToolCallForModel(text: string): string | undefined {
   if (text.includes(INVALID_CALL_NOTE)) return undefined;
   const call = invalidToolCall(text);
   if (!call) return undefined;
   const lines = call.fields
     .slice(0, MOST_FIELDS)
-    .map((field) => `- ${fieldLine(field, inputSchema)}`);
+    .flatMap((field) => fieldLines(field).map((line) => `- ${line}`));
+  const more =
+    call.fields.length > MOST_FIELDS
+      ? [`- … and ${call.fields.length - MOST_FIELDS} more.`]
+      : [];
   return [
     text,
     "",
     INVALID_CALL_NOTE,
-    ...(lines.length ? ["What to fix:", ...lines] : []),
+    ...(lines.length ? ["What to fix:", ...lines, ...more] : []),
     "Correct the arguments against the tool's input schema and call the tool again.",
   ].join("\n");
 }
 
-function fieldLine(field: InvalidField, inputSchema: unknown): string {
+function fieldLines(field: InvalidField): string[] {
   const where =
     field.path.length === 0
       ? "the top level of the arguments"
       : `\`${pathText(field.path)}\``;
-  if (!field.keys?.length) return `${where}: ${field.message}`;
-  return field.keys
-    .map((key) => {
-      const refused = `${where}: "${key}" is not accepted at this position.`;
-      if (inputSchema === undefined) return refused;
-      const here = schemaPath(field.path);
-      const declared = declaredAt(inputSchema, key);
-      const places = declared.places.filter((place) => place !== here);
-      // Said to be nowhere only when the whole schema was read and it is truly nowhere.
-      if (places.length === 0)
-        return declared.sure && declared.places.length === 0
-          ? `${refused} The tool's input schema does not declare "${key}" anywhere.`
-          : refused;
-      return `${refused} The tool's input schema declares "${key}" ${places
-        .map(placeText)
-        .join(" and ")}.`;
-    })
-    .join("\n- ");
+  if (!field.keys?.length) return [`${where}: ${oneLine(field.message)}`];
+  const keys = field.keys
+    .slice(0, MOST_KEYS)
+    .map(
+      (key) =>
+        `${where}: ${quoted(key)} is not accepted at this position. It may belong at another level of the arguments: check where the tool's input schema declares it.`,
+    );
+  return field.keys.length > MOST_KEYS
+    ? [
+        ...keys,
+        `${where}: ${field.keys.length - MOST_KEYS} more keys are not accepted at this position.`,
+      ]
+    : keys;
 }
 
-/** `["pages", 0, "content"]` écrit `pages[0].content`. */
+/**
+ * Un nom entre guillemets, échappé comme en JSON (retours à la ligne compris), sans apostrophe
+ * inverse, coupé à {@link LONGEST_NAME} caractères.
+ */
+function quoted(name: string): string {
+  return JSON.stringify(cut(name, LONGEST_NAME)).replace(/`/g, "\\u0060");
+}
+
+function cut(text: string, most: number): string {
+  return text.length > most ? `${text.slice(0, most)}…` : text;
+}
+
+/** Un message sur une seule ligne, sans apostrophe inverse, coupé à {@link LONGEST_MESSAGE}. */
+function oneLine(message: string): string {
+  return cut(
+    message
+      // Control characters, and the line and paragraph separators.
+      .replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ")
+      .replace(/`/g, "'")
+      .trim(),
+    LONGEST_MESSAGE,
+  );
+}
+
+/**
+ * `["pages", 0, "content"]` écrit `pages[0].content`. Une étape qui n'est pas un nom simple est
+ * écrite entre crochets, échappée par {@link quoted} ; au-delà de {@link DEEPEST_PATH} étapes, le
+ * chemin est coupé.
+ */
 function pathText(path: (string | number)[]): string {
-  return path
+  const shown = path
+    .slice(0, DEEPEST_PATH)
     .map((step, index) =>
-      typeof step === "number" ? `[${step}]` : index === 0 ? step : `.${step}`,
-    )
-    .join("");
-}
-
-/** Le même endroit dans le schéma : tout élément d'une liste est `[]`. `pages[]`, ou "" en tête. */
-function schemaPath(path: (string | number)[]): string {
-  return pathText(path).replace(/\[\d+\]/g, "[]");
-}
-
-function placeText(place: string): string {
-  return place === "" ? "at the top level of the arguments" : `in \`${place}\``;
-}
-
-/** Au plus autant de niveaux lus dans le schéma, renvois compris. */
-const DEEPEST = 12;
-
-/**
- * Ce qui, dans un schéma, peut porter des propriétés et que {@link declaredAt} ne lit pas. Un schéma
- * qui en a ne permet pas d'affirmer qu'une clé n'est déclarée nulle part.
- */
-const UNREAD = [
-  "patternProperties",
-  "dependentSchemas",
-  "prefixItems",
-  "if",
-  "then",
-  "else",
-  "not",
-] as const;
-
-/**
- * Les endroits du schéma d'entrée où `key` est une propriété déclarée : "" pour le niveau de
- * l'appel, `pages[]` pour chaque élément de `pages`. Les variantes (`anyOf`, `oneOf`, `allOf`) sont
- * lues au même endroit.
- *
- * LES RENVOIS SONT SUIVIS. Un schéma récursif (des blocs qui ont des blocs pour enfants) arrive au
- * fournisseur avec ses renvois (`items: { $ref: "#/definitions/__schema0" }`) : sans les suivre, la
- * note disait au modèle qu'une clé n'était déclarée nulle part alors qu'elle l'était, la fausse
- * conclusion même que cette note doit empêcher. Un renvoi local (`#/definitions/…`, `#/$defs/…`) est
- * lu là où il mène ; un renvoi déjà en cours de lecture sur ce chemin ne l'est pas une seconde fois,
- * ses propriétés ayant déjà été vues plus haut.
- *
- * `sure` est faux quand une partie du schéma n'a pas pu être lue : un renvoi qui n'est pas local ou
- * ne mène à rien, un mot-clé de {@link UNREAD}, un schéma plus profond que {@link DEEPEST}. Une clé
- * introuvable ne se dit alors pas « déclarée nulle part ».
- */
-function declaredAt(
-  schema: unknown,
-  key: string,
-): { places: string[]; sure: boolean } {
-  const found = new Set<string>();
-  let sure = true;
-  const walk = (
-    node: unknown,
-    place: string,
-    depth: number,
-    following: ReadonlySet<string>,
-  ) => {
-    if (found.size >= MOST_PLACES) return;
-    if (!node || typeof node !== "object" || Array.isArray(node)) return;
-    if (depth > DEEPEST) {
-      sure = false;
-      return;
-    }
-    const fields = node as Record<string, unknown>;
-    const { properties, items, anyOf, oneOf, allOf, additionalProperties } =
-      fields;
-    if (typeof fields.$ref === "string") {
-      const ref = fields.$ref;
-      if (!following.has(ref)) {
-        const target = localTarget(schema, ref);
-        if (target === undefined) sure = false;
-        else walk(target, place, depth + 1, new Set([...following, ref]));
-      }
-    }
-    if (
-      UNREAD.some((word) => fields[word] !== undefined) ||
-      (additionalProperties !== null &&
-        typeof additionalProperties === "object")
-    )
-      sure = false;
-    if (properties && typeof properties === "object") {
-      if (Object.hasOwn(properties, key)) found.add(place);
-      for (const [name, child] of Object.entries(properties))
-        walk(
-          child,
-          place === "" ? name : `${place}.${name}`,
-          depth + 1,
-          following,
-        );
-    }
-    for (const child of Array.isArray(items) ? items : [items])
-      walk(child, `${place}[]`, depth + 1, following);
-    for (const variants of [anyOf, oneOf, allOf])
-      if (Array.isArray(variants))
-        for (const variant of variants)
-          walk(variant, place, depth + 1, following);
-  };
-  walk(schema, "", 0, new Set());
-  return { places: [...found], sure };
-}
-
-/**
- * Où mène un renvoi local, `#` ou `#/…` (JSON Pointer, `~1` pour `/` et `~0` pour `~`), lu dans le
- * schéma entier ; undefined pour un renvoi d'ailleurs, une ancre, ou un chemin qui ne mène à rien.
- */
-function localTarget(root: unknown, ref: string): unknown {
-  if (ref === "#") return root;
-  if (!ref.startsWith("#/")) return undefined;
-  let node: unknown = root;
-  for (const raw of ref.slice(2).split("/")) {
-    const step = raw.replace(/~1/g, "/").replace(/~0/g, "~");
-    if (!node || typeof node !== "object" || !Object.hasOwn(node, step))
-      return undefined;
-    node = (node as Record<string, unknown>)[step];
-  }
-  return node ?? undefined;
+      typeof step === "number"
+        ? `[${step}]`
+        : /^[A-Za-z_$][\w$-]{0,63}$/.test(step)
+          ? index === 0
+            ? step
+            : `.${step}`
+          : `[${quoted(step)}]`,
+    );
+  return `${shown.join("")}${path.length > DEEPEST_PATH ? "…" : ""}`;
 }
 
 /** Ce que lit la personne, dans chaque langue de l'interface. */

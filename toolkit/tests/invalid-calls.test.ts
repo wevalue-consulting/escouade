@@ -9,6 +9,7 @@ import {
   invalidToolCallForPerson,
 } from "@openbot/shared/invalid-tool-call";
 import { BuiltInAgentWithSaneHistory } from "../src/copilotkit/agents";
+import { withInvalidCallsExplained } from "../src/copilotkit/invalid-calls";
 import { parametersFor } from "../src/granted-tool";
 
 /**
@@ -171,7 +172,11 @@ const ASK: Message = {
   content: "Crée la page « Compte rendu » sous la page parente.",
 };
 
-test("a misplaced argument is refused before it runs, and the model is told which field and where it belongs", async () => {
+/** What the model is told about a key refused where it is. */
+const MAY_BELONG =
+  "is not accepted at this position. It may belong at another level of the arguments: check where the tool's input schema declares it.";
+
+test("a misplaced argument is refused before it runs, and the model is told which field and that it may belong elsewhere", async () => {
   const { messages, prompts, executed } = await run(
     [
       [
@@ -200,9 +205,7 @@ test("a misplaced argument is refused before it runs, and the model is told whic
   );
   expect(told).toContain('"message": "Unrecognized key: \\"parent\\""');
   expect(told).toContain(INVALID_CALL_NOTE);
-  expect(told).toContain(
-    '- `pages[0]`: "parent" is not accepted at this position. The tool\'s input schema declares "parent" at the top level of the arguments.',
-  );
+  expect(told).toContain(`\n- \`pages[0]\`: "parent" ${MAY_BELONG}\n`);
   expect(told).toContain(
     "Correct the arguments against the tool's input schema and call the tool again.",
   );
@@ -248,9 +251,7 @@ test("the same refusal, read back from a saved conversation, is explained once o
   const told = String(result?.output?.value);
   expect(told).toStartWith(`Error: Invalid input for tool ${TOOL}: `);
   expect(told.split(INVALID_CALL_NOTE)).toHaveLength(2);
-  expect(told).toContain(
-    'The tool\'s input schema declares "parent" at the top level of the arguments.',
-  );
+  expect(told).toContain(`- \`pages[0]\`: "parent" ${MAY_BELONG}`);
 });
 
 test("any other tool result reaches the model as it was", async () => {
@@ -275,10 +276,11 @@ test("any other tool result reaches the model as it was", async () => {
 
 /**
  * Revue de la PR 261 : un schéma récursif (des blocs qui ont des blocs pour enfants) arrive au
- * fournisseur avec ses renvois. Sans les suivre, la note disait au modèle que `text` n'était déclaré
- * nulle part, alors qu'il l'est dans chaque bloc : la fausse conclusion de #251, dite par Escouade.
+ * fournisseur avec ses renvois. Une première version cherchait la clé dans le schéma, ne suivait pas
+ * les renvois, et disait au modèle que `text` n'était déclaré nulle part, alors qu'il l'est dans
+ * chaque bloc. Le schéma n'est plus lu : la note ne dit rien de lui qui puisse être faux.
  */
-test("with a recursive schema, the key is found through its references, never said to be nowhere", async () => {
+test("with a recursive schema, the note says the field and its position, and never that the key is nowhere", async () => {
   const tool = {
     name: "mcp__x__create",
     schema: {
@@ -326,7 +328,80 @@ test("with a recursive schema, the key is found through its references, never sa
   const [result] = toolResults(prompts[1] ?? []);
   const told = String(result?.output?.value);
   expect(told).toContain(
-    '- the top level of the arguments: "text" is not accepted at this position. The tool\'s input schema declares "text" in `blocks[]`.',
+    `\n- the top level of the arguments: "text" ${MAY_BELONG}\n`,
   );
   expect(told).not.toContain("anywhere");
+});
+
+/**
+ * Revue de la PR 261 : six définitions qui se renvoient les unes aux autres, 80 propriétés chacune.
+ * La recherche dans le schéma y prenait 47 s de calcul synchrone, dans le serveur, à chaque appel du
+ * modèle. La note ne lit plus le schéma : son coût ne dépend que du texte du runtime.
+ */
+test("a large schema of cross-referencing definitions costs the note nothing", () => {
+  const $defs = Object.fromEntries(
+    Array.from({ length: 6 }, (_, d) => [
+      `D${d}`,
+      {
+        type: "object",
+        properties: Object.fromEntries(
+          Array.from({ length: 80 }, (_, p) => [
+            `p${p}`,
+            p % 2
+              ? { $ref: `#/$defs/D${(d + p) % 6}` }
+              : { type: "array", items: { $ref: `#/$defs/D${(d + 1) % 6}` } },
+          ]),
+        ),
+        additionalProperties: false,
+      },
+    ]),
+  );
+  const inputSchema = {
+    type: "object",
+    properties: { root: { $ref: "#/$defs/D0" } },
+    additionalProperties: false,
+    $defs,
+  };
+  const value = `Invalid input for tool mcp__x__create: Type validation failed: Value: {"typo":1}.\nError message: ${JSON.stringify(
+    [
+      {
+        code: "unrecognized_keys",
+        keys: ["typo"],
+        path: [],
+        message: 'Unrecognized key: "typo"',
+      },
+    ],
+    null,
+    2,
+  )}`;
+  const options = {
+    prompt: [
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call-1",
+            toolName: "mcp__x__create",
+            output: { type: "error-text", value },
+          },
+        ],
+      },
+    ],
+    tools: [
+      {
+        type: "function",
+        name: "mcp__x__create",
+        description: "Create.",
+        inputSchema,
+      },
+    ],
+  } as unknown as Parameters<typeof withInvalidCallsExplained>[0];
+  const started = performance.now();
+  const explained = withInvalidCallsExplained(options);
+  expect(performance.now() - started).toBeLessThan(50);
+  const [result] = toolResults(explained.prompt as unknown[]);
+  expect(String(result?.output?.value)).toContain(
+    `\n- the top level of the arguments: "typo" ${MAY_BELONG}\n`,
+  );
 });

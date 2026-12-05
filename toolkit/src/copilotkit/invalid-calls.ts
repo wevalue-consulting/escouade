@@ -27,8 +27,9 @@ type CallOptions = Parameters<Model["doStream"]>[0];
  *
  * CE QUI CHANGE. Un résultat d'outil qui est un appel refusé par la validation, celui de l'étape
  * précédente (`error-text`) comme celui d'une conversation relue (`text`, avec `Error: ` devant),
- * garde son texte exact et gagne la note de `shared/invalid-tool-call.ts` : rien n'a été fait, les
- * champs en cause, et où le schéma d'entrée de l'outil les déclare, lu dans les outils de l'appel.
+ * garde son texte exact et gagne la note de `shared/invalid-tool-call.ts` : rien n'a été fait, et
+ * chaque champ en cause avec sa position. Le schéma des outils n'est pas lu : la note ne dépend que
+ * du texte du runtime, et son coût ne grandit pas avec un schéma distant (voir ce fichier).
  * Rien d'autre n'est touché, ni les schémas ni la validation : un appel invalide ne s'exécute
  * toujours pas. Ce que voit la personne vient de l'évènement, inchangé, et l'interface le dit avec
  * ses propres mots.
@@ -62,9 +63,6 @@ export function explainsInvalidCalls(
 
 /** Les options d'un appel du modèle, chaque appel refusé par la validation suivi de sa note. */
 export function withInvalidCallsExplained(options: CallOptions): CallOptions {
-  const schemas = new Map<string, unknown>();
-  for (const tool of options.tools ?? [])
-    if (tool.type === "function") schemas.set(tool.name, tool.inputSchema);
   let changed = false;
   const prompt = options.prompt.map((message) => {
     if (message.role !== "tool") return message;
@@ -73,10 +71,7 @@ export function withInvalidCallsExplained(options: CallOptions): CallOptions {
       if (part.type !== "tool-result") return part;
       const { output } = part;
       if (output.type !== "error-text" && output.type !== "text") return part;
-      const value = invalidToolCallForModel(
-        output.value,
-        schemas.get(part.toolName),
-      );
+      const value = invalidToolCallForModel(output.value);
       if (value === undefined) return part;
       touched = true;
       return { ...part, output: { ...output, value } };
