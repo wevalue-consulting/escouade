@@ -333,8 +333,8 @@ function Fix({
           {t(" Ou ajoutez la clé dans ", " Or add the key in ")}
           {page(fix.page)}.
         </>
-      ) : null}{" "}
-      {guideSentence(fix.guide)}
+      ) : null}
+      {fix.guide ? ` ${guideSentence(fix.guide)}` : null}
     </p>
   );
 }

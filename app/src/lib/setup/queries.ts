@@ -18,8 +18,11 @@ export type SetupFix =
   | {
       kind: "env";
       names: string[];
-      /** The page and section of the documentation that say how. Named, never linked (#185). */
-      guide: GuideRef;
+      /**
+       * The page and section of the documentation that say how. Named, never linked (#185). Absent in
+       * the personal edition, which has no admin and no page in the guide.
+       */
+      guide?: GuideRef;
       page?: { label: string; path: string };
     }
   | { kind: "page"; label: string; path: string; guide?: GuideRef };

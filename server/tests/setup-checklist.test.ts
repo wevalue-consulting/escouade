@@ -148,6 +148,19 @@ describe("setup rows", () => {
     for (const guide of guides) expect(sectionOf(guide)).toBe(guide.section);
   });
 
+  test("the personal edition is sent no guide: it has no admin, and the guide does not cover it", () => {
+    const rows = setupRows(UNSET, {
+      productName: PRODUCT,
+      audience: "admin",
+      edition: "personal",
+    });
+    expect(row(rows, "model").fix).toEqual({
+      kind: "env",
+      names: ["OPENAI_API_KEY"],
+      page: { label: "Keys", path: "/settings/credentials" },
+    });
+  });
+
   test("an Anthropic deployment names Anthropic's key", () => {
     const rows = setupRows(
       { ...UNSET, model: { ...UNSET.model, provider: "anthropic" } },

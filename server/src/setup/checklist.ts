@@ -62,14 +62,14 @@ export type SetupRowId = "model" | "computer" | "apps" | "chat";
  * How a gap is closed, or null when there is nothing for the reader to do.
  *
  * - `env`: variables to set on the server, by name, and the section of the guide that says how. Only
- *   ever sent to an admin.
+ *   ever sent to an admin. The personal edition has no admin and no page in the guide: no section.
  * - `page`: a screen in the app that closes it. `path` is in-app, never another origin.
  */
 export type SetupFix =
   | {
       kind: "env";
       names: string[];
-      guide: GuideRef;
+      guide?: GuideRef;
       /** A screen that does the same job, where there is one. */
       page?: { label: string; path: string };
     }
@@ -307,7 +307,8 @@ function modelRow(
   const fix: SetupFix = {
     kind: "env",
     names: [KEY_NAME[model.provider]],
-    guide: MODEL_GUIDE,
+    // L'édition personnelle n'a pas d'administrateur, et le guide ne la décrit pas (spec 09).
+    ...(personal ? {} : { guide: MODEL_GUIDE }),
     page: personal
       ? { label: "Keys", path: "/settings/credentials" }
       : { label: "Credentials", path: "/admin/credentials" },
