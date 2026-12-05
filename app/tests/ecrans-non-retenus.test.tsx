@@ -293,7 +293,7 @@ describe("Fiche d'un collègue IA, « Vous joindre »", () => {
     }
   });
 
-  test("un serveur qui ne dit pas ses canaux laisse la ligne, et la page dit l'erreur", async () => {
+  test("un serveur qui ne dit pas ses canaux laisse la ligne", async () => {
     const view = await rows(null);
     expect(view.getByText("Reaching you")).toBeTruthy();
   });

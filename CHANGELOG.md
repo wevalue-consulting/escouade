@@ -389,7 +389,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     enregistrées restent en base.
   - Paramètres → Apparence ne propose plus d'habillage (OpenDots, OpenDuet, OpenFuse) : celui gardé
     sur un compte se lit comme l'apparence standard, et une adresse `/s/…` ramène à l'accueil.
-  - Si le serveur ne répond pas, ces écrans restent affichés comme avant, avec l'erreur.
+  - Si le serveur ne répond pas, ces écrans restent affichés comme avant, avec l'erreur, sauf « Local
+    computer access » et les habillages, qui ne dépendent pas de sa réponse.
     `server/scripts/mutants-ecrans-masques.ts` mute chaque condition.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)

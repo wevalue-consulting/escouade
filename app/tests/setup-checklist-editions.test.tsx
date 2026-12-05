@@ -150,16 +150,21 @@ test("the personal edition's Setup speaks of no memory and no admin", async () =
   expect(view.container.innerHTML).not.toContain("/admin/");
 });
 
+/*
+ * Escouade (#182, spec 09) : sans courtier configuré, Configuration n'a pas de ligne « More apps »,
+ * dans aucune édition, ni de phrase qui dise ce qui manque sans lui.
+ */
+function noMoreAppsRow(view: ReturnType<typeof render>) {
+  expect(view.container.querySelector('[data-setup-row="apps"]')).toBeNull();
+  expect(view.container.textContent).not.toContain("Without it");
+  expect(view.container.textContent).not.toContain("COMPOSIO_API_KEY");
+}
+
 test("the personal edition's gaps speak of no memory and no admin either", async () => {
   serve("personal", { moreApps: false });
-  const { view, row } = await draw();
+  const { view } = await draw();
   noLicenceRow(view);
-
-  expect(
-    row("apps").getByText(
-      "Without it, you can connect only the apps OpenBot comes with.",
-    ),
-  ).toBeTruthy();
+  noMoreAppsRow(view);
   expect(view.container.textContent).not.toMatch(/remember|memory|admin/i);
 });
 
@@ -177,14 +182,9 @@ test("a team deployment's Setup keeps memory, its admin, and the Admin pages", a
   expect(linkTo(row("computer"), "Computers")).toBe("/admin/computers");
 });
 
-test("a team deployment's gaps say which apps people can connect", async () => {
+test("a team deployment with no broker has no More apps row", async () => {
   serve("team", { moreApps: false });
-  const { view, row } = await draw();
+  const { view } = await draw();
   noLicenceRow(view);
-
-  expect(
-    row("apps").getByText(
-      "Without it, people can connect only the apps an admin adds.",
-    ),
-  ).toBeTruthy();
+  noMoreAppsRow(view);
 });
