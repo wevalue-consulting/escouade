@@ -10,7 +10,8 @@ pilotage de Félix.
 Étape : v1. L'instance WeValue est déjà installée : elle tourne sur l'image de ce dépôt (v0.2.5
 depuis le 5 décembre 2026). Reste son ouverture aux Valuers
 ([#19](https://github.com/wevalue-consulting/escouade/issues/19)). Avant cette ouverture, cette spec ne demande
-que deux réglages à l'écran de l'instance, sans code ; son code vient avant l'homologation
+qu'un réglage à l'écran de l'instance, sans code (les catégories sensibles), et #112, qui durcit
+« tout autoriser » que l'instance garde (question 6) ; son code vient avant l'homologation
 (question 8). Lot : homologation.
 
 Relue par la session de pilotage le 5 décembre 2026 (PR #173). Les choix qu'elle laissait ouverts
@@ -38,8 +39,9 @@ présente comme fermés, ou qu'il ne dit pas :
 Un administrateur qui suit le guide d'installation (`cp .env.example .env`, puis
 `bash scripts/start.sh`, `docs/guide/administrateurs.md:31-45`) a tous ces défauts. Le profil
 souverain (`.env.souverain.example`) en ferme une partie, s'il est recopié. L'instance WeValue est
-déjà installée : avant son ouverture aux Valuers, elle règle à l'écran les catégories sensibles et
-sa liste réseau ; le code ferme le reste avant l'homologation (question 8). Chaque défaut qui change la touche donc à sa mise à jour : chaque issue dit ce
+déjà installée : avant son ouverture aux Valuers, elle règle à l'écran les catégories sensibles, et
+#112 durcit « tout autoriser », qu'elle garde (question 6) ; le code ferme le reste avant
+l'homologation (question 8). Chaque défaut qui change la touche donc à sa mise à jour : chaque issue dit ce
 que l'instance pose avant la version qui le porte.
 
 Principe : ce que le guide du RSSI promet est le comportement par défaut, sans réglage. Ce qui
@@ -300,10 +302,13 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
   administrateur ouvre aux collègues IA ».
 - **Où vit la liste.** La politique réseau est en base (table `network_policies`, `networkPolicies`
   dans `server/src/db/schema/admin.ts:83`) et se règle à l'écran, Administration > Ordinateurs >
-  Réseau. Ni une variable ni le paquet de déploiement ne la posent. Une instance déjà installée pose
-  donc sa liste à l'écran avant la version qui porte ce défaut (question 6).
-- **Ce qui reste à #112** : durcir « tout autoriser » pour qui le choisit (adresses privées
-  résolues) et fermer le chemin du terminal vers SearXNG.
+  Réseau. Ni une variable ni le paquet de déploiement ne la posent. Une instance déjà installée sans
+  ligne dans cette table passe donc, à la mise à jour, à « rien n'est joignable ». Son administrateur
+  pose avant la version sa liste, ou « Autoriser tout accès au réseau » pour garder l'accès
+  d'aujourd'hui ; le guide de l'administrateur et le CHANGELOG le disent (question 6).
+- **Ce qui reste à #112** : durcir « tout autoriser » pour qui le choisit (adresses privées et
+  réservées refusées, même résolues depuis un nom public) et fermer l'adresse de SearXNG. #112 passe
+  avant l'ouverture de l'instance WeValue aux Valuers, qui garde « tout autoriser » (question 6).
 
 ### 3. Les actions sensibles demandent à chaque fois
 
@@ -513,7 +518,7 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
 
 | Risque | Mesure |
 |---|---|
-| Après la mise à jour, un collègue IA ne lit plus aucune page (Veille, lecture des résultats de recherche), sur toute instance déjà installée, l'instance WeValue comprise. | La politique réseau est en base (`network_policies`) et se règle à l'écran : ni une variable ni le paquet ne la posent. Un administrateur de chaque instance pose sa liste dans Administration > Ordinateurs > Réseau avant la version qui porte #176 ; pour l'instance WeValue, elle est posée avant l'ouverture aux Valuers (question 8), donc avant cette version, après une lecture de la table. En attendant, la politique d'action (`AGENT_COMPUTER_POLICY`, relue en PR) peut refuser `navigate` hors des sites voulus selon `page.host` : elle juge les navigations, pas ce qu'une page charge d'elle-même. Le refus dit où ajouter un site ; le guide donne une liste d'exemple ; dit dans le CHANGELOG. |
+| Après la mise à jour, un collègue IA ne lit plus aucune page (Veille, lecture des résultats de recherche), sur toute instance déjà installée, l'instance WeValue comprise. | La politique réseau est en base (`network_policies`) et se règle à l'écran : ni une variable ni le paquet ne la posent. Une installation sans ligne dans cette table passe à « rien n'est joignable » ; c'est le cas de l'instance WeValue aujourd'hui. Avant la version qui porte #176, un administrateur de chaque instance pose sa liste, ou « Autoriser tout accès au réseau », dans Administration > Ordinateurs > Réseau ; l'instance WeValue pose « Autoriser tout accès au réseau » (question 6). Le guide de l'administrateur et le CHANGELOG le disent ; le refus dit où ajouter un site ; le guide donne une liste d'exemple. |
 | La liste d'autorisation donne un faux sentiment de fermeture : une connexion directe du terminal la contourne. | Le guide du RSSI le dit dans la ligne du réseau ; la fermeture au niveau du réseau reste dans #12 et #112. |
 | Plus de cartes : une tâche programmée qui envoie attend une validation à chaque fois. | Voulu. L'administrateur rouvre une catégorie à l'écran. À mesurer après quelques semaines sur l'instance WeValue. |
 | Des « Toujours ici » donnés avant cessent de s'appliquer, y compris sur l'instance WeValue. | Réversible : ils reprennent effet si l'administrateur rouvre la catégorie. Sur l'instance WeValue, dit à ceux qui s'en servent avant le réglage à l'écran (question 8) ; ailleurs, dans la note de version et dans le CHANGELOG. |
@@ -580,14 +585,17 @@ du README).
    n'aurait pas pris cette décision.
    Écartées : (b), un avertissement au démarrage sans refus ; (c), passer l'instance au superviseur,
    qui demande plus de mémoire et une socket Docker montée.
-6. **Le réseau par défaut.** **Tranché le 5 décembre 2026 par Félix et Yacine** : une liste vide.
-   Le guide donne une liste d'exemple, que l'administrateur recopie. L'instance WeValue pose sa liste
-   à l'écran avant la version qui porte #176, et dès avant l'ouverture aux Valuers (question 8) ; la
-   liste vit en base (§2). En attendant #176, l'instance peut aussi refuser `navigate` hors des sites
-   voulus par sa politique d'action (partiel : elle ne juge que les navigations).
+6. **Le réseau par défaut.** **Tranché le 5 décembre 2026 par Félix et Yacine** : une liste vide
+   comme défaut du produit. Le guide donne une liste d'exemple, que l'administrateur recopie ; la
+   liste vit en base (§2).
+   Revu par Félix le même jour, pour l'instance WeValue, après une lecture de son registre : une liste
+   fermée couperait la Veille de toute source nouvelle. L'instance garde donc « tout autoriser », et
+   #112 passe avant son ouverture aux Valuers : elle refuse les adresses privées et réservées, même
+   sous « tout autoriser », et ferme l'adresse de SearXNG. L'instance n'a aucune ligne en base : un
+   administrateur y pose « Autoriser tout accès au réseau » avant la version qui porte #176.
    Écartées : une variable de l'exploitant en plus de la liste vide (par exemple
    `OPENBOT_NETWORK_ALLOWLIST`), pour relire tout changement en PR ; une liste de départ livrée (sites
-   publics de l'État).
+   publics de l'État) ; une liste fermée sur l'instance WeValue dès l'ouverture aux Valuers.
 7. **La clé d'exemple dans les tests.** **Tranché par le pilotage le 5 décembre 2026.** Refusée
    partout sauf sous `NODE_ENV=test`, que `bun test` pose quand elle manque : oui. L'issue vérifie que
    les tests qui lancent le serveur complet héritent de cette valeur, et leur donne sinon une clé
@@ -597,15 +605,17 @@ du README).
    Valuers (#19), puis l'homologation et l'ouverture du dépôt.
    - Avant les Valuers : quatre issues, #182 (spec 09, les écrans en anglais et sans effet), #186 et
      #188 (spec 11, le skill de rédaction et les textes en dur, dont « Default » dans le sélecteur de
-     modèle) et #184 (spec 10, le premier écran), plus deux réglages à l'écran de l'instance, sans
-     code : les catégories sensibles sur « Demander à chaque fois », et une liste réseau.
+     modèle) et #184 (spec 10, le premier écran), plus un réglage à l'écran de l'instance, sans
+     code : les catégories sensibles sur « Demander à chaque fois ». Et #112 : l'instance garde
+     « tout autoriser » (question 6, revue par Félix).
    - Avant l'homologation : le reste de la spec 08, sauf la part de #178 qui passe au pilote
      (découpage, point 4), et #183.
 
    Sur l'instance, plusieurs issues ne changent rien : #175, car son adresse de modèle est écrite ;
    #179, car l'image refuse déjà la clé d'exemple ; la part mémoire de #178. Ce qu'un Valuer voit ou
-   risque (« Toujours ici » sur un envoi, un navigateur qui joint tout Internet, des écrans en anglais
-   sans effet) se règle à l'écran ou par #182.
+   risque se règle ainsi : « Toujours ici » sur un envoi, à l'écran ; un navigateur qui joint tout
+   Internet reste voulu pour la Veille, et #112 lui ferme les adresses privées et SearXNG ; des écrans
+   en anglais sans effet, par #182.
    Écartées : (a), toute la spec 08 avant les Valuers (six issues, dont quatre en zone sensible :
    l'ouverture reculait de plusieurs jours) ; (c), rien avant les Valuers.
 
@@ -640,6 +650,9 @@ Issue 2, le réseau :
 - `docs/configuration.md`, le guide de l'administrateur et le guide du RSSI donnent l'état par
   défaut, et `git grep "Tant qu'aucune politique n'est reçue, tout est refusé" -- docs ':!docs/produit'`
   ne trouve rien.
+- Le guide de l'administrateur et le CHANGELOG disent qu'une installation sans politique en base
+  passe, à la mise à jour, à « rien n'est joignable », et qu'il faut poser avant la version sa liste
+  ou « Autoriser tout accès au réseau ».
 
 Issue 3, les validations :
 
@@ -719,8 +732,9 @@ pilote.
    `rssi.md`). [#175](https://github.com/wevalue-consulting/escouade/issues/175).
 2. Réseau de l'ordinateur des collègues IA fermé par défaut (§2). Zone sensible : oui,
    `server/src/computer/policy-network.ts` et `server/src/admin/network-*`. Prérequis : aucun
-   (question 6 tranchée : liste vide) ; indépendante de #112, qui durcit « tout autoriser ». Prérequis sur l'instance WeValue : sa liste
-   posée à l'écran avant la version. Reprend une part de #12, complète #112. [#176](https://github.com/wevalue-consulting/escouade/issues/176).
+   (question 6 tranchée : liste vide) ; indépendante de #112, qui durcit « tout autoriser ». Prérequis sur l'instance WeValue : « Autoriser
+   tout accès au réseau » posé à l'écran avant la version (question 6) ; #112 passe avant, dès
+   l'ouverture aux Valuers. Reprend une part de #12, complète #112. [#176](https://github.com/wevalue-consulting/escouade/issues/176).
 3. Actions sensibles demandées à chaque fois par défaut, et politique d'action dite telle qu'elle
    est (§3). Zone sensible : oui, `server/src/approvals/`. Question 1 tranchée : (b), voir §3.
    Dernière de la file des validations, qui touche les mêmes fichiers (`policy.ts`, `mutants-vigilance.ts`,

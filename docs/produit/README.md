@@ -17,7 +17,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [05](05-briques-publiques.md) | Grist et Docs, briques de La Suite numérique | v1 (Grist), pilote administration (Docs) | briques publiques |
 | [06](06-evaluation-modeles.md) | Évaluer les modèles sur nos cas d'usage | pilote administration | hors lot |
 | [07](07-visuels.md) | Les visages des collègues IA | v1 (béret, états), pilote administration (dépôt d'un avatar) | hors lot |
-| [08](08-defauts-fermes.md) | Des défauts fermés | v1, avant l'homologation ; deux réglages à l'écran de l'instance WeValue avant l'ouverture aux Valuers | homologation |
+| [08](08-defauts-fermes.md) | Des défauts fermés | v1, avant l'homologation ; un réglage à l'écran de l'instance WeValue, et #112, avant l'ouverture aux Valuers | homologation |
 | [09](09-retirer-le-non-retenu.md) | Retirer ce qu'Escouade ne retient pas | v1 (masquer avant l'ouverture aux Valuers, fermer avant l'homologation), plus tard (retirer le code) | hors lot |
 | [10](10-une-seule-marque.md) | Une seule marque | v1 (logo d'Escouade, plus de lien vers l'amont), pilote administration (nom côté serveur, `/aide`), plus tard (Recorder, noms hérités) | hors lot |
 | [11](11-un-seul-chemin-de-traduction.md) | Un seul chemin de traduction | v1 (skill de rédaction, textes en dur, erreurs de la dictée et des pièces jointes, registre), pilote administration (le reste) | hors lot |
@@ -39,8 +39,8 @@ La spec 04 vient en dernier. [`docs/v1.md`](../v1.md) les liste (points 9 à 12 
 à 12 viennent de l'analyse de cohérence du 5 décembre 2026. L'instance WeValue tourne depuis ce
 jour-là ; ce qui reste se place par rapport à deux jalons :
 
-- avant l'ouverture aux Valuers (point 6 de `docs/v1.md`) : deux réglages à l'écran de l'instance,
-  et quatre issues des specs 09, 10 et 11 (#182, #184, #186, #188) ;
+- avant l'ouverture aux Valuers (point 6 de `docs/v1.md`) : un réglage à l'écran de l'instance,
+  #112, et quatre issues des specs 09, 10 et 11 (#182, #184, #186, #188) ;
 - avant l'homologation et l'ouverture du dépôt (point 13) : la spec 08 et le reste des parts v1.
 
 Chaque découpage donne les prérequis de chaque issue et le dépôt où elle vit.
@@ -97,7 +97,9 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   sur la PR #173, le même jour : l'instance WeValue est installée (v0.2.5), donc le jalon n'est plus
   l'installation mais l'ouverture aux Valuers ; faits corrigés dans les cinq specs. Félix et Yacine
   tranchent le même jour cinq choix, chacun selon la recommandation du pilotage : avant l'ouverture
-  aux Valuers, #182, #184, #186 et #188, et deux réglages à l'écran de l'instance ; un ordinateur
+  aux Valuers, #182, #184, #186 et #188, et deux réglages à l'écran de l'instance (Félix revoit
+  ensuite le second : l'instance garde « tout autoriser » sur le réseau, et #112 passe avant
+  l'ouverture aux Valuers) ; un ordinateur
   partagé par plusieurs personnes refuse de démarrer sans variable explicite ; les catégories
   sensibles passent à « Demander à chaque fois », mais une règle « L'agent le fait lui-même » garde
   son effet ; le logo d'Escouade à la connexion et sur « Nouveau collègue IA », les têtes des
