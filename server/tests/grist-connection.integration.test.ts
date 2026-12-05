@@ -25,6 +25,7 @@ import {
   users,
 } from "../src/db/schema";
 import { catalogueEntry, GRIST_WRITE_REASON } from "../src/plugins/catalogue";
+import { GRIST_SECRET_REFUSAL } from "../src/plugins/grist";
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { SERVICE_KEY, startFakeGrist } from "./support/fake-grist";
@@ -556,6 +557,50 @@ describe("refusé avant la carte : la personne ne valide jamais ce qui serait re
       }),
     ).toBe(
       "Ce document n'est pas dans l'espace Grist d'Escouade. Rien n'a été lu ni écrit. N'utilise que les documents que donne list_documents.",
+    );
+  });
+
+  /*
+   * #144 : le refus pour secret est consigné comme sur les autres connecteurs, en
+   * `sensitive_tool_arguments`, avec le chemin et la catégorie de l'inspection, jamais la valeur. Un
+   * RSSI qui cherche au registre les refus pour secret trouve aussi ceux de Grist.
+   */
+  test("une colonne au nom de mot de passe : consignée en sensitive_tool_arguments", async () => {
+    expect(
+      await refusedBeforeCard(
+        {
+          docId: "Suivi1",
+          tableId: "Dossiers",
+          columns: ["Password"],
+          updates: [{ id: 1, values: ["Valeur-Secrete-144"] }],
+        },
+        "update_records",
+      ),
+    ).toBe(GRIST_SECRET_REFUSAL);
+    const rejected = (await trail()).filter(
+      (row) =>
+        row.eventType === "mcp.call_rejected" &&
+        (row.payload as { refusal?: string }).refusal ===
+          "sensitive_tool_arguments",
+    );
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]?.payload).toMatchObject({
+      actor: aliceId,
+      bot: botId,
+      tool: "update_records",
+      decision: { carriedOut: false },
+      contentInspection: {
+        reason: "sensitive_content",
+        findings: [
+          {
+            category: "credential_field",
+            path: "$.records[0].fields.Password",
+          },
+        ],
+      },
+    });
+    expect(JSON.stringify(rejected[0]?.payload)).not.toContain(
+      "Valeur-Secrete-144",
     );
   });
 

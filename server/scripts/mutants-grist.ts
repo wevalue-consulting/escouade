@@ -500,9 +500,23 @@ const MUTANTS: Mutant[] = [
   {
     name: "une colonne au nom de clé passe, l'inspection ne voyant que la forme en tableau",
     file: GRIST,
-    from: "if (!inspectToolArguments({ records: recordsOf(plan) }).safe) {",
-    to: "if (!inspectToolArguments(args).safe) {",
+    from: "const inspection = inspectToolArguments({ records: recordsOf(plan) });",
+    to: "const inspection = inspectToolArguments(args);",
     suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "le refus pour secret perd le verdict de l'inspection (#144)",
+    file: GRIST,
+    from: "throw new Stop(GRIST_SECRET_REFUSAL, true, inspection);",
+    to: "throw new Stop(GRIST_SECRET_REFUSAL, true);",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "le refus pour secret de Grist est consigné en before_approval (#144)",
+    file: CALLS,
+    from: 'const secret = typeof early === "string" ? null : early.inspection;',
+    to: "const secret = null;",
+    suite: INTEGRATION,
   },
   {
     name: "Grist injoignable pendant une écriture : rien ne dit de relire",

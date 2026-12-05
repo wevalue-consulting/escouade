@@ -938,7 +938,21 @@ describe("écrire, avec les règles de la carte", () => {
           },
           ENVIRONMENT,
         ),
-      ).toBe(GRIST_SECRET_REFUSAL);
+        // Le verdict de l'inspection voyage avec le refus : le magasin le consigne en
+        // `sensitive_tool_arguments`, avec le chemin et la catégorie, sans la valeur (#144).
+      ).toEqual({
+        message: GRIST_SECRET_REFUSAL,
+        inspection: {
+          safe: false,
+          reason: "sensitive_content",
+          findings: [
+            {
+              category: "credential_field",
+              path: `$.records[0].fields.${column}`,
+            },
+          ],
+        },
+      });
     }
     expect(requestsSince(before)).toEqual([]);
 
