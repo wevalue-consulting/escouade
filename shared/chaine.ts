@@ -24,6 +24,15 @@ export const CHAINE_PROP = "escouadeChaine";
  */
 export const REPRISE_PROP = "escouadeReprise";
 
+/**
+ * Escouade (#154, #202) : la clé des `forwardedProps` où l'outil `run_subagent` pose, au lancement,
+ * le lien du run d'un sous-agent ou d'une consultation vers son fil parent : `{ parent, appel }`.
+ * Seul le serveur l'écrit : la porte retire celle qu'un navigateur enverrait, comme la chaîne
+ * (`sansChaine`, `server/src/agents/chaine.ts`). La purge des sous-fils la lit
+ * (`server/src/channels/subthreads.ts`), par un index (`server/src/db/schema/threads.ts`).
+ */
+export const SOUS_FIL_PROP = "escouadeSousFil";
+
 /** Une chaîne bien formée : un UUID, rien d'autre. */
 const FORME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
