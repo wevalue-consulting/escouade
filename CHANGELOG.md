@@ -373,6 +373,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   relit plus toute la base : seulement les 1 000 conversations les plus récentes, chacune avec ses
   100 derniers runs. Chaque éviction laisse une ligne en français dans le journal.
 
+<!-- changelog.d : empreinte de la section, écrite par scripts/changelog.ts. sha256:95e4ee47a80372a0b4101c7ded4d7739256159f9bfd4481851385f8d823661e3 -->
+
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
 
