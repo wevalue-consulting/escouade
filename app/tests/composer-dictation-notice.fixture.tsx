@@ -8,6 +8,7 @@ import { StarterSuggestions } from "@/components/starter-tour/starter-suggestion
 import { accueilQueryOptions } from "@/lib/accueil/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { PRODUCT } from "@/lib/product-name";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 import { queryClient } from "@/query-client";
 import { installDesktopShell } from "./desktop-shell.fixture";
@@ -86,7 +87,7 @@ function Home() {
           ) : null}
           <Composer className="w-full max-w-2xl" onSubmit={() => {}} />
           <p className="mt-2 w-full max-w-2xl text-xs text-muted-foreground text-center">
-            OpenBot picks the right Bot. Type @ to choose one.
+            {PRODUCT} picks the right Bot. Type @ to choose one.
           </p>
         </div>
         <div className="mt-10 w-full max-w-2xl">

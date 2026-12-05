@@ -8,7 +8,7 @@ import { PRODUCT } from "@/lib/product-name";
 /**
  * The microphone's notice never moves the message box and never lands on anything. Home centres the
  * box in the page, so a notice drawn above it in the flow pushed the box down by half its height
- * while it showed: 16px for "OpenBot couldn't find a microphone. Connect one, then try again.", seen
+ * while it showed: 16px for "<product> couldn't find a microphone. Connect one, then try again.", seen
  * on Windows with no microphone. Drawn over the space above the box instead, it sat on the starter
  * tasks a new account sees there. In a conversation the box is pinned to the bottom and the notice
  * grows upward.
@@ -219,6 +219,8 @@ describe.skipIf(!asked)("the microphone's notice", () => {
           expect(after).toEqual(before);
           const { notice, others } = await regions(page);
           expect(notice).not.toBeNull();
+          // Escouade (#121) : une zone introuvable serait écartée sans bruit ci-dessous.
+          expect(others.hint).not.toBeNull();
           if (chips) expect(others.tasks).not.toBeNull();
           const landed = Object.entries(others)
             .filter(
