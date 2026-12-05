@@ -452,6 +452,16 @@ demande d'aide sur l'ordinateur d'un collègue IA qui n'aboutit pas est en fran�
 la demande comme dans le bandeau **Reprendre la tâche** quand la reprise échoue. **Paramètres**,
 section **Apparence**, ligne **Langue**, permet de passer en anglais.
 
+Quand le collègue IA appelle un outil avec des arguments mal formés, par exemple une option placée
+au mauvais niveau, l'appel est refusé avant toute exécution : rien n'est fait. L'étape se lit « …,
+sans succès », et s'ouvre sur « L'appel à l'outil était mal formé ; le collègue IA corrige et
+réessaie. » Le texte exact du refus, en anglais, reste replié sous **Détail technique**. Pour une
+action sur son ordinateur, la même phrase sert de raison, sans détail. Un collègue IA intégré, celui
+que le serveur fait tourner lui-même, reçoit ce texte avec le champ en cause, sa position, et
+l'indication qu'il peut appartenir à un autre niveau, pour corriger son appel dans la même
+exécution. Un outil qui s'est exécuté n'est jamais dit « non fait », même si son résultat ressemble
+à ce refus. Un agent externe reçoit ce que son propre moteur lui renvoie.
+
 Restent en anglais pour l'instant, dans l'interface en français :
 
 - les messages d'erreur du serveur, sauf les plus fréquents, déjà traduits ; parmi ceux qui

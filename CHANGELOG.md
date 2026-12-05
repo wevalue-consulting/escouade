@@ -467,6 +467,29 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   phrase connue du serveur traduite en entier, sinon « L'ordinateur du collègue IA est injoignable.
   Réessayez pour reprendre. » Le texte rendu au modèle ne change pas ; en anglais, le bandeau montre
   la même raison qu'avant.
+- **Outils : un appel mal formé se dit en français à la personne, et précisément au modèle** (#251).
+  Un appel d'outil que la validation des entrées refuse avant toute exécution (un argument au
+  mauvais niveau, d'une application distante comprise) ne s'affiche plus brut, en anglais : l'étape
+  se lit « …, sans succès » et s'ouvre sur « L'appel à l'outil était mal formé ; le collègue IA
+  corrige et réessaie. », le texte exact du runtime replié sous « Détail technique ». Une action de
+  l'ordinateur refusée ainsi donne la même phrase pour raison, dans la conversation et dans
+  l'activité de l'ordinateur. La phrase est une variante pour la personne (spec 11, §1), tirée de
+  `shared/invalid-tool-call.ts` et lue par `app/src/lib/i18n/server-words.ts`. L'interface ne voit
+  que le texte enregistré : une étape d'outil de la conversation ne montre la phrase que pour le
+  refus de son propre outil, et une action de l'ordinateur, qui ne relaie aucun autre outil, est lue
+  à son seul texte. La phrase ne dit pas que rien n'a été fait. Le modèle reçoit toujours le
+  texte exact, suivi d'une note en anglais : rien n'a été fait, chaque champ en cause et sa
+  position, et, pour une clé refusée là où elle est, qu'elle peut appartenir à un autre niveau des
+  arguments (« "parent" is not accepted at this position. It may belong at another level of the
+  arguments »). La note tient à l'origine de l'erreur, pas à son texte : une enveloppe du modèle
+  des collègues IA intégrés (`toolkit/src/copilotkit/invalid-calls.ts`) note chaque appel dont
+  l'outil a commencé à s'exécuter, et la note ne va qu'à une erreur du runtime, dans l'exécution en
+  cours, pour un appel jamais commencé, au nom de son propre outil. Un outil qui a tourné et
+  renvoie ou lève un texte de la même forme ne la reçoit pas, et une conversation relue passe sans
+  note, l'origine n'y étant plus connue. La note ne lit pas le schéma de l'outil, qui vient d'un
+  serveur distant : son coût ne dépend que du texte du runtime, et ce qu'elle cite des arguments
+  est échappé (sauts de ligne Unicode compris) et plafonné. Ce que la conversation enregistre ne
+  change pas. La validation elle-même ne change pas : un appel invalide ne s'exécute toujours pas.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

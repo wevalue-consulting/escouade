@@ -1,5 +1,8 @@
 import { readOutcome } from "@/lib/computers/activity";
-import { outcomeForPerson } from "@/lib/i18n/server-words";
+import {
+  invalidToolCallForPerson,
+  outcomeForPerson,
+} from "@/lib/i18n/server-words";
 import { ownToolLabel } from "@/lib/i18n/tool-words";
 import type { VisibleChatItem } from "./chat-messages";
 
@@ -101,12 +104,16 @@ export function browserStepDetails(step: BrowserStep) {
         ? result.title
         : url?.hostname,
     failed,
+    // Escouade (#251) : last, the sentence for arguments refused by the runtime's input validation.
     reason:
       typeof result.reason === "string"
         ? result.reason
         : sentence?.ok === false && typeof sentence.reason === "string"
           ? outcomeForPerson(sentence.reason)
-          : undefined,
+          : step.result === undefined
+            ? undefined
+            : invalidToolCallForPerson(step.result, step.toolCall.function.name)
+                ?.sentence,
     visited: navigation && result.ok === true,
     pending: step.result === undefined,
   };
