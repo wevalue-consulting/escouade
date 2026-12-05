@@ -226,8 +226,8 @@ Le `product_name` du paquet est aussi le nom que citent :
   d'Escouade » ou « this OpenBot », elle dit « ce déploiement » et « this deployment » ;
 - les assistants d'administration, dans leurs consignes au modèle et dans leurs erreurs (par exemple
   « Escouade needs a model key… ») ; ce sont les assistants des droits, de la liste d'adresses du
-  réseau, des règles d'approbation, de la consigne de revue automatique, des limites, des actions
-  d'une application, des questions au registre et de « Et si… ? » ;
+  réseau, des règles de validation, de la consigne de revue automatique, des limites, des actions
+  d'une application, des questions au registre et de « Ce qui se passerait » ;
 - les refus à la connexion : domaine de courriel non admis, accès retiré par un administrateur,
   connexion d'organisation, requête venue d'un autre site ;
 - les refus Microsoft Entra (Microsoft 365), inutilisés avec ProConnect ;
@@ -383,7 +383,7 @@ d'outil se font comme avec n'importe quel modèle.
 Seules les réponses de `/chat/completions` à l'adresse de `OPENAI_BASE_URL` sont touchées, dans le
 processus du serveur. Une réponse au format d'OpenAI (OpenAI, OpenRouter, Albert) passe telle quelle.
 
-**Pas encore couverts** : les Bots externes qui appellent le modèle eux-mêmes (`agent-bot`,
+**Pas encore couverts** : les agents externes qui appellent le modèle eux-mêmes (`agent-bot`,
 `agent-harness`, `agent-langgraph` dans `docker-compose.yml`). Ne les branchez pas sur un modèle de
 Mistral qui raisonne.
 
@@ -634,11 +634,11 @@ proposition.
 **Au registre.** Les actions d'un spécialiste consulté portent le genre d'initiateur `consultation`
 (« Consulté par un chef d'équipe » à l'écran) et l'identifiant du tour du chef d'équipe. Elles
 restent dans la chaîne de la demande ([Suivre une demande dans le registre](#suivre-une-demande-dans-le-registre)).
-L'essai d'une règle sur l'historique et « Et si… ? » les rejouent comme une consultation, et non
-comme une action de la personne : une règle sur `initiator.kind == "consultation"` les atteint, une
-règle sur `initiator.kind == "person"` non. « Et si… ? » propose aussi « A team lead consulting
-it » comme initiateur, mais ne rejoue pas la lecture seule d'une consultation : sa réponse le dit,
-parmi ce qu'elle ne vérifie pas.
+L'essai d'une règle sur l'historique et « Ce qui se passerait » les rejouent comme une
+consultation, et non comme une action de la personne : une règle sur
+`initiator.kind == "consultation"` les atteint, une règle sur `initiator.kind == "person"` non.
+« Ce qui se passerait » propose aussi « A team lead consulting it » comme initiateur, mais ne rejoue
+pas la lecture seule d'une consultation : sa réponse le dit, parmi ce qu'elle ne vérifie pas.
 
 **Avant de donner une application à un chef d'équipe.** Celui du paquet par défaut n'en a aucune.
 Si vous lui en donnez, ses écritures suivent ses propres règles d'action, comme pour tout collègue
