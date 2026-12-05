@@ -17,21 +17,27 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [05](05-briques-publiques.md) | Grist et Docs, briques de La Suite numérique | v1 (Grist), pilote administration (Docs) | briques publiques |
 | [06](06-evaluation-modeles.md) | Évaluer les modèles sur nos cas d'usage | pilote administration | hors lot |
 | [07](07-visuels.md) | Les visages des collègues IA | v1 (béret, états), pilote administration (dépôt d'un avatar) | hors lot |
+| [08](08-defauts-fermes.md) | Des défauts fermés | v1, avant l'installation de l'instance WeValue | homologation |
+| [09](09-retirer-le-non-retenu.md) | Retirer ce qu'Escouade ne retient pas | v1 (fermer et masquer), plus tard (retirer le code) | hors lot |
+| [10](10-une-seule-marque.md) | Une seule marque | v1 (logo d'Escouade, liens d'aide), pilote administration (le reste) | hors lot |
+| [11](11-un-seul-chemin-de-traduction.md) | Un seul chemin de traduction | v1 (skill de rédaction, erreurs, conversation, registre), pilote administration (le reste) | hors lot |
+| [12](12-un-deploiement-qui-tient.md) | Un déploiement qui tient | v1 proposée (conversation sortie de la mémoire), pilote administration (réplica, chart) | hors lot ; nettoyage Intelligence (chart) |
 
 Prérequis communs :
 
 - le compteur de jetons par exécution, [#69](https://github.com/wevalue-consulting/escouade/issues/69),
   pour les plafonds du bac à sable public (spec 04), l'évaluation (spec 06) et, plus tard, le coût
-  par chaîne (spec 01). Il est à l'étape v1, point 6 de [`docs/v1.md`](../v1.md). Il contrôle avant
+  par chaîne (spec 01). Il est à l'étape v1, point 8 de [`docs/v1.md`](../v1.md). Il contrôle avant
   chaque tour, aux deux portes d'admission (spec 01, point 5), y compris pour un tour lancé depuis
   le navigateur ;
 - le format du paquet étendu au chef d'équipe et à ses droits `bot` (spec 01, issue 1), pour les
   specs 01, 02, 03 et 04.
 
-Les specs à l'étape v1 viennent après le point 5 de [`docs/v1.md`](../v1.md) (instance WeValue
-installée), dans l'ordre du Project, et `docs/v1.md` les liste (points 6 à 11). Elles ajoutent une
-quinzaine d'issues à la v1, sur trois dépôts, plus #69. Chaque découpage donne les prérequis de
-chaque issue et le dépôt où elle vit.
+Les specs 01, 03, 04, 05 et 07 viennent après l'installation de l'instance WeValue, dans l'ordre du
+Project, et [`docs/v1.md`](../v1.md) les liste (points 9 à 13). Elles ajoutent une quinzaine
+d'issues à la v1, sur trois dépôts, plus #69. Les specs 08 à 12 viennent de l'analyse de cohérence
+du 5 décembre 2026 : la spec 08 passe avant l'installation (point 5), les parts v1 des specs 09 à 12
+juste après (point 7). Chaque découpage donne les prérequis de chaque issue et le dépôt où elle vit.
 
 ## Historique
 
@@ -74,6 +80,15 @@ compréhension, conception, structure, style), relisent le document sans l'histo
 - 4 décembre 2026 : Yacine, mainteneur, détache de #84 ce qui touche la décision de validation
   (#132, zone sensible), pour garder le parcours de première connexion hors zone sensible, et ouvre
   le ménage des colonnes `agents.override` et `channels.override` (#133, plus tard).
+- 5 décembre 2026 : analyse de cohérence de `main` au commit `b162f4e`. Cinq lectures, chacune sous
+  un angle (marque visible, fonctions cassées par les retraits, langue, cohérence avec la promesse,
+  guides face au code), puis un vérificateur par angle : 86 constats retenus, dont 7 bloquants. Ils
+  sont rangés en cinq specs, 08 à 12, écrites le même jour et revérifiées sur `2eee433`
+  ([#170](https://github.com/wevalue-consulting/escouade/issues/170)). Les écarts des guides sans
+  enjeu de sécurité vont à une issue à part. Leurs questions portent des propositions, à valider
+  par Félix et Yacine. Yacine, mainteneur, décide que l'orbe d'OpenBot est remplacée par le logo
+  d'Escouade (spec 10). L'ordre proposé dans `docs/v1.md`, à valider aussi : la spec 08 avant
+  l'installation de l'instance WeValue, les parts v1 des specs 09 à 12 juste après.
 
 ## Gabarit
 
