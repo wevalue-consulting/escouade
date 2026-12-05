@@ -44,6 +44,15 @@ function shell() {
  * stand-in's own process id, which says which shell answered. It polls its input, because bash
  * restarts a `read` that SIGWINCH interrupts and would otherwise run the trap only once the next line
  * came.
+ *
+ * Its loop has no `continue` (#226). The computer sends the Ctrl-C the moment it reads the
+ * unfinished-command mark, so the SIGINT reaches the stand-in just after it printed that mark. With
+ * a `continue` there, the signal could land while `continue` was running: bash (5.2 and 5.3) then
+ * runs the trap with its continue flag still up, and skips every command of a trap run that way
+ * (execute_cmd.c, `if (breaking || continuing) return`). The Ctrl-C was lost, the stand-in acted like
+ * the deaf one, and the computer rightly ended it: eleven unfinished commands in eight thousand on
+ * the test bench with the processors busy, none in eight thousand without the `continue`, and once
+ * in CI.
  */
 function standIn(deaf = false) {
   const printable = (mark: string) =>
@@ -69,13 +78,17 @@ function standIn(deaf = false) {
       "while :; do",
       "  IFS= read -r -t 0.1 line",
       "  status=$?",
-      '  if [ "$status" -gt 128 ]; then partial=$partial$line; continue; fi',
-      '  [ "$status" -eq 0 ] || exit 0',
-      "  line=$partial$line partial=",
-      `  case $line in *'"'*) printf '${printable(CONTINUED_PREFIX)}%s\\007> ' "$(__openbot_turn)"; continue ;; esac`,
-      `  printf '${printable(STARTED)}'`,
-      "  echo $$",
-      "  __openbot_prompt",
+      '  if [ "$status" -gt 128 ]; then',
+      "    partial=$partial$line",
+      '  elif [ "$status" -ne 0 ]; then',
+      "    exit 0",
+      "  else",
+      "    line=$partial$line partial=",
+      "    case $line in",
+      `      *'"'*) printf '${printable(CONTINUED_PREFIX)}%s\\007> ' "$(__openbot_turn)" ;;`,
+      `      *) printf '${printable(STARTED)}'; echo $$; __openbot_prompt ;;`,
+      "    esac",
+      "  fi",
       "done",
       "",
     ].join("\n"),
