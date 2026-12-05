@@ -225,10 +225,14 @@ Votre administrateur peut retirer certains choix : pour les envois, par exemple,
 elle l'emporte sur vos propres autorisations, donc la carte n'offre que **Autoriser une fois** et
 **Refuser**. C'est aussi le cas d'une règle de l'équipe qui ne laisse agir le collègue IA que si vous
 le lui avez demandé, quand Escouade ne trouve pas cette action dans votre demande. Pour un envoi, une
-suppression ou un paiement, cette règle ne retire aucun choix. Votre propre règle qui demande avant
-une action, ou qui n'agit que si vous l'avez demandé, fait de même tant qu'elle existe : pour
-autoriser durablement, changez-la ou retirez-la dans **Paramètres → Validations**. Si votre
-administration a désactivé les règles personnelles, toutes vos cartes n'offrent que ces deux choix.
+suppression ou un paiement, cette règle ne retire aucun choix. Vos propres règles comptent de même,
+tant qu'elles existent. Une règle qui demande avant une action ne laisse que ces deux choix, envoi
+compris. Une règle qui n'agit que si vous l'avez demandé les laisse seuls quand votre demande ne
+parle pas de l'action, sauf pour un envoi, une suppression ou un paiement. Pour autoriser
+durablement, changez ou retirez la règle dans **Paramètres → Validations** : la carte suivante
+retrouvera ses quatre choix. Si votre administration a désactivé les règles personnelles, toutes vos
+cartes n'offrent que ces deux choix. Depuis Slack ou Teams, une telle carte ne s'autorise que si elle
+montre toute l'action ; sinon, décidez dans Escouade.
 Chaque action reste inscrite au registre, quelle que soit votre réponse.
 
 Pour un mot de passe à saisir sur un site, le collègue IA ne le fait jamais à votre place : la carte

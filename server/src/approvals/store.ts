@@ -197,8 +197,9 @@ export function createApprovalStore(
           !offersStandingRule(request.action)
         )
           // Escouade : une carte fermée vient d'un réglage de l'administrateur, d'une règle d'équipe qui
-          // demande (#132) ou « Agir si c'est déjà autorisé » (#158), d'une action qui demande à chaque
-          // fois ou de la lecture web après un contenu tiers. La phrase ne nomme donc pas
+          // demande (#132) ou « Agir si c'est déjà autorisé » (#158), d'une règle personnelle qui bat
+          // ces réponses ou de règles personnelles désactivées (#169), d'une action qui demande à
+          // chaque fois ou de la lecture web après un contenu tiers. La phrase ne nomme donc pas
           // l'administrateur.
           throw new ApprovalRefusedError(
             request.action.policy?.closed

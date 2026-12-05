@@ -335,6 +335,9 @@ test("une règle personnelle qui demande, ou les règles personnelles désactiv�
       closed: true,
     });
     await expect(
+      service.decide(owner, card?.id ?? "", "allow_conversation"),
+    ).rejects.toThrow("ask every time");
+    await expect(
       service.decide(owner, card?.id ?? "", "allow_always"),
     ).rejects.toThrow("ask every time");
     expect(
@@ -342,6 +345,12 @@ test("une règle personnelle qui demande, ou les règles personnelles désactiv�
         .select()
         .from(approvalRules)
         .where(eq(approvalRules.ownerUserId, owner)),
+    ).toEqual([]);
+    expect(
+      await database
+        .select()
+        .from(approvalConversationGrants)
+        .where(eq(approvalConversationGrants.ownerUserId, owner)),
     ).toEqual([]);
     expect((await service.decide(owner, card?.id ?? "", "deny")).status).toBe(
       "denied",

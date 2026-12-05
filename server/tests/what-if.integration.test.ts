@@ -379,6 +379,27 @@ describe("asking what would happen", () => {
     );
   });
 
+  test("Escouade (#169) : règles personnelles désactivées, le même courriel ne peut plus être autorisé qu'une fois", async () => {
+    const recording = recorded.chatEmail;
+    serve(recording);
+    const { app } = appFor({ model: recording.model });
+    const parsed = await (await askOf(app, recording.text)).json();
+    await approvals.policy?.setTeamSettings(ADMIN.id, {
+      customRulesEnabled: false,
+    });
+    try {
+      const { body } = await checkOf(app, parsed.action);
+      expect(body.result.outcome).toBe("asks");
+      expect(layerOf(body.result, "safety").summary).toBe(
+        "Built in: sending something to other people asks the person first. Here they can only allow it once or deny it: no standing answer would take effect.",
+      );
+    } finally {
+      await approvals.policy?.setTeamSettings(ADMIN.id, {
+        customRulesEnabled: true,
+      });
+    }
+  });
+
   test("opening LinkedIn from the Research Bot is refused by its boundary, after the permissions and the network let it through", async () => {
     const recording = recorded.openLinkedIn;
     serve(recording);
