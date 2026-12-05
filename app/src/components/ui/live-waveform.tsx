@@ -147,7 +147,10 @@ export function LiveWaveform({
       role="img"
       aria-label={
         unavailable
-          ? "Waveform unavailable; recording continues"
+          ? t(
+              "Onde indisponible ; l'enregistrement continue",
+              "Waveform unavailable; recording continues",
+            )
           : processing
             ? t("Traitement de l'audio", "Processing audio")
             : t("Forme d'onde audio en direct", "Live audio waveform")
@@ -156,7 +159,10 @@ export function LiveWaveform({
       <canvas ref={canvasRef} className="block size-full" />
       {unavailable && (
         <span className="absolute inset-0 flex items-center bg-card text-xs text-muted-foreground">
-          Recording · waveform unavailable
+          {t(
+            "Enregistrement · onde indisponible",
+            "Recording · waveform unavailable",
+          )}
         </span>
       )}
     </div>

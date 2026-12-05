@@ -5,6 +5,7 @@ import type {
   WhatIfResult,
 } from "@openbot/shared/what-if";
 import { client } from "@/lib/client";
+import { t } from "@/lib/i18n";
 
 /**
  * A question read as one action, for the admin to confirm, or why it couldn't be. `missing` says what
@@ -38,8 +39,10 @@ export async function askWhatIf(question: string): Promise<WhatIfReading> {
   const response = await client("/api/admin/what-if/ask", {
     method: "POST",
     body: { question },
-    fallback:
+    fallback: t(
+      "Impossible de lire cette question. Réessayez, ou choisissez l'action vous-même.",
       "Couldn't read that question. Try again, or set the action yourself.",
+    ),
   });
   return (await response.json()) as WhatIfReading;
 }
@@ -52,7 +55,10 @@ export async function checkWhatIf(
   const response = await client("/api/admin/what-if/check", {
     method: "POST",
     body: { action, ...(question ? { question } : {}) },
-    fallback: "Couldn't check that action. Try again.",
+    fallback: t(
+      "Impossible de vérifier cette action. Réessayez.",
+      "Couldn't check that action. Try again.",
+    ),
   });
   return (await response.json()) as WhatIfChecked;
 }
@@ -63,7 +69,12 @@ export async function explainAuditEvent(
 ): Promise<WhatIfExplained> {
   const response = await client(
     `/api/admin/what-if/explain/${encodeURIComponent(eventId)}`,
-    { fallback: "Couldn't explain this event. Try again." },
+    {
+      fallback: t(
+        "Impossible d'expliquer cet évènement. Réessayez.",
+        "Couldn't explain this event. Try again.",
+      ),
+    },
   );
   return (await response.json()) as WhatIfExplained;
 }

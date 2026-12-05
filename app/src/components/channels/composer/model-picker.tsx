@@ -71,7 +71,7 @@ const sameChoice = (a: Choice, b: Choice) =>
 function DefaultTag() {
   return (
     <span className="ml-auto shrink-0 pr-5 text-muted-foreground text-xs">
-      Default
+      {t("Par défaut", "Default")}
     </span>
   );
 }

@@ -17,6 +17,7 @@ import { useComputerControl } from "@/lib/computers/use-control";
 import { useConversation } from "@/lib/copilot/conversation";
 import { useToolPlace } from "@/lib/copilot/tool-place";
 import { t } from "@/lib/i18n";
+import { handoffReasonForPerson } from "@/lib/i18n/handoff-words";
 import { ComputerView } from "./computer-view";
 
 /**
@@ -36,7 +37,10 @@ type HelpOutcome = {
   ok?: boolean;
   stopped?: boolean;
   handoffStatus?: HandoffStatus;
+  /** The sentence the Bot read. Shown as it is only in English: see `handoffReasonForPerson`. */
   reason?: string;
+  /** Escouade (#188) : which of `HANDOFF_REASONS` it is, for the card to say it in the interface's language. */
+  reasonId?: string;
 };
 
 function outcomeOf(result: string | undefined): HelpOutcome | undefined {
@@ -93,12 +97,14 @@ function endedAs(outcome: HelpOutcome): {
         ),
         done: false,
       };
-    default:
+    default: {
+      const detail = handoffReasonForPerson(outcome);
       return {
         title: t("Impossible de vous attendre", "Couldn't wait for you"),
         done: false,
-        ...(outcome.reason ? { detail: outcome.reason } : {}),
+        ...(detail ? { detail } : {}),
       };
+    }
   }
 }
 
