@@ -17,6 +17,7 @@ import {
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { PRODUCT } from "@/lib/product-name";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 
 /**
@@ -183,7 +184,7 @@ test("a failed REFETCH on / keeps the roster and does not disclaim the composer"
   // evidence that the composer is not the disabled, nothing-to-send-to state its alert describes.
   expect(
     await view.findByText(
-      "OpenBot picks the right Bot.",
+      `${PRODUCT} picks the right Bot.`,
       { exact: false },
       HOME_FIND_TIMEOUT,
     ),
@@ -250,7 +251,7 @@ test("on the personal edition, an empty Explore Bots says nothing about sharing"
   // The composer has a Bot to send to: Home has drawn with the roster loaded.
   expect(
     await view.findByText(
-      "OpenBot picks the right Bot.",
+      `${PRODUCT} picks the right Bot.`,
       { exact: false },
       HOME_FIND_TIMEOUT,
     ),

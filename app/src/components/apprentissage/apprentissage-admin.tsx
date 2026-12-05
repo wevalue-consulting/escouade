@@ -52,6 +52,7 @@ import {
   reglageApprentissageQueryOptions,
 } from "@/lib/apprentissage/queries";
 import { intlLocale, plural, t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 
 /**
@@ -153,7 +154,7 @@ function resumeDemande(demande: DemandePartageAdmin): string {
   const qui =
     demande.demandeur?.nom ||
     demande.demandeur?.email ||
-    t("une personne qui a quitté Escouade", "someone who left OpenBot");
+    t(`une personne qui a quitté ${PRODUCT}`, `someone who left ${PRODUCT}`);
   const alertes = demande.alertes.length;
   return [
     t(

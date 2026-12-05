@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { linkOptions } from "@tanstack/react-router";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
+import { deProduit, PRODUCT, queProduit } from "@/lib/product-name";
 
 export type BrokerDirectory = "composio" | "arcade";
 
@@ -53,7 +54,13 @@ export function managePaths(edition: "team" | "personal") {
        * an admin reads "this deployment", the exact word Admin is allowed (see `openbot-copy`).
        * Mid-sentence; `atStart` capitalises it where it opens one.
        */
-      deploymentName: t("Escouade", "OpenBot"),
+      deploymentName: PRODUCT,
+      /**
+       * Escouade (#121) : « de » et « que » devant ce nom, pour le texte français, élidés devant une
+       * voyelle (« les journaux d'Escouade », « ce qu'Escouade envoie »).
+       */
+      deDeploymentName: deProduit(),
+      queDeploymentName: queProduit(),
       /** Which edition these paths are for, for the sentences that differ beyond a name. */
       edition: "personal" as const,
     };
@@ -88,6 +95,8 @@ export function managePaths(edition: "team" | "personal") {
     auditLabel: t("Registre", "Audit"),
     audit: () => linkOptions({ to: "/admin/audit" }),
     deploymentName: t("ce déploiement", "this deployment"),
+    deDeploymentName: "de ce déploiement",
+    queDeploymentName: "que ce déploiement",
     edition: "team" as const,
   };
 }

@@ -17,6 +17,7 @@ import {
   consommationJetonsQueryOptions,
 } from "@/lib/consommation/queries";
 import { intlLocale, plural, t } from "@/lib/i18n";
+import { PRODUCT, queProduit } from "@/lib/product-name";
 
 const nombre = (n: number) => n.toLocaleString(intlLocale());
 
@@ -92,8 +93,8 @@ export function ConsommationSection() {
       description={
         donnees?.usageInconnu === "refuser"
           ? t(
-              "Jetons d'entrée et de sortie de tous les collègues IA. Le plafond se règle dans la configuration du déploiement (BOT_DAILY_TOKEN_BUDGET). Un tour sur un collègue IA qu'Escouade ne mesure pas est refusé (BOT_UNMETERED_TURNS=refuse).",
-              "Input and output tokens of every Bot. The limit is set in the deployment's configuration (BOT_DAILY_TOKEN_BUDGET). A turn on a Bot Escouade does not count is refused (BOT_UNMETERED_TURNS=refuse).",
+              `Jetons d'entrée et de sortie de tous les collègues IA. Le plafond se règle dans la configuration du déploiement (BOT_DAILY_TOKEN_BUDGET). Un tour sur un collègue IA ${queProduit()} ne mesure pas est refusé (BOT_UNMETERED_TURNS=refuse).`,
+              `Input and output tokens of every Bot. The limit is set in the deployment's configuration (BOT_DAILY_TOKEN_BUDGET). A turn on a Bot ${PRODUCT} does not count is refused (BOT_UNMETERED_TURNS=refuse).`,
             )
           : t(
               "Jetons d'entrée et de sortie de tous les collègues IA. Le plafond se règle dans la configuration du déploiement (BOT_DAILY_TOKEN_BUDGET). Une exécution sans mesure, celle d'un agent externe par exemple, compte zéro.",

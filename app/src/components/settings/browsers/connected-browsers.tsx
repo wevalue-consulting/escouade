@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { intlLocale, t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { revokeRecorderConnectionMutationOptions } from "@/lib/recorder/mutations";
 import { recorderConnectionsQueryOptions } from "@/lib/recorder/queries";
 import { relativeTime } from "@/lib/relative-time";
@@ -111,7 +112,7 @@ function ConnectedBrowserRow({
   const which = here
     ? t("ce navigateur", "this browser")
     : connection.via === "openbot-browser"
-      ? t("votre navigateur Escouade", "your OpenBot browser")
+      ? t(`votre navigateur ${PRODUCT}`, `your ${PRODUCT} browser`)
       : connection.label;
   return (
     <>
@@ -124,15 +125,15 @@ function ConnectedBrowserRow({
           <ItemDescription>
             {connection.via === "openbot-browser"
               ? t(
-                  "Votre navigateur Escouade, connecté le ",
-                  "Your OpenBot browser, connected ",
+                  `Votre navigateur ${PRODUCT}, connecté le `,
+                  `Your ${PRODUCT} browser, connected `,
                 )
               : t("Connecté le ", "Connected ")}
             {connectedAt.format(new Date(connection.createdAt))}
             {connection.via === "desktop"
               ? t(" depuis Escouade Desktop", " from OpenBot Desktop")
               : connection.via === "web"
-                ? t(" depuis Escouade", " from OpenBot")
+                ? t(` depuis ${PRODUCT}`, ` from ${PRODUCT}`)
                 : ""}
             ,{" "}
             {/* A recording streams to the gateway, not to OpenBot, so its last use lags: it says so instead. */}
@@ -176,8 +177,8 @@ function ConnectedBrowserRow({
           <DialogBody className="mt-4 text-sm">
             <p>
               {t(
-                `Escouade déconnecte l'Enregistreur dans ${which}. Il n'enregistre plus rien pour vous jusqu'à ce que vous le reconnectiez, et un enregistrement en cours s'y arrête.`,
-                `OpenBot signs the Recorder in ${which} out. It records nothing for you until you connect it again, and a recording running there stops.`,
+                `${PRODUCT} déconnecte l'Enregistreur dans ${which}. Il n'enregistre plus rien pour vous jusqu'à ce que vous le reconnectiez, et un enregistrement en cours s'y arrête.`,
+                `${PRODUCT} signs the Recorder in ${which} out. It records nothing for you until you connect it again, and a recording running there stops.`,
               )}
             </p>
             {revoke.error ? (

@@ -47,6 +47,7 @@ import {
 } from "@/lib/app-grants/translate";
 import { plural, t } from "@/lib/i18n";
 import type { SharedUseApproval } from "@/lib/plugins/shared-use";
+import { PRODUCT } from "@/lib/product-name";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
 
@@ -395,8 +396,8 @@ export function DescribeGrants({
             edited={null}
             explanation={written.explanation}
             failed={t(
-              "Ces actions ne passent pas la vérification : Escouade ne les enregistrera pas.",
-              "These actions don't check, so OpenBot won't save them.",
+              `Ces actions ne passent pas la vérification : ${PRODUCT} ne les enregistrera pas.`,
+              `These actions don't check, so ${PRODUCT} won't save them.`,
             )}
             heading={t(
               `Ce que cela permet à ${botName}`,
@@ -520,8 +521,8 @@ function RecentUse({
       {report === null ? (
         <FieldDescription>
           {t(
-            "Escouade ne conserve ici aucune activité lisible : il n'y a rien sur quoi tester.",
-            "OpenBot keeps no activity it can read here, so there's nothing to test against.",
+            `${PRODUCT} ne conserve ici aucune activité lisible : il n'y a rien sur quoi tester.`,
+            `${PRODUCT} keeps no activity it can read here, so there's nothing to test against.`,
           )}
         </FieldDescription>
       ) : report.calls === 0 ? (

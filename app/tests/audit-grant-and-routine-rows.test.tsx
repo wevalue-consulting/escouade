@@ -21,6 +21,7 @@ import { GALLERY as ACTIVITY } from "@/components/gallery/activity";
 import { agentKeys } from "@/lib/agents/queries";
 import * as gallery from "@/lib/copilot/gallery-registry";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { PRODUCT } from "@/lib/product-name";
 import { Route as AdminAuditRoute } from "@/routes/_authed/admin/audit";
 import { Route as ActivityRoute } from "@/routes/_authed/settings/_personal/activity";
 import { seedAuditPage } from "./seed-audit-page";
@@ -152,7 +153,7 @@ function drawn(container: HTMLElement) {
 test("Activity names the data a component was given, and a Bot's routine once, under its Bot", async () => {
   // Seeded only under the page's query: rows drawn mean it asked the server to leave the call out.
   const view = await renderPage("personal", { [ACTIVITY_QUERY]: ROWS });
-  const openbot = ["-", "Started by OpenBot"];
+  const openbot = ["-", `Started by ${PRODUCT}`];
   expect(drawn(view.container)).toEqual([
     {
       what: ["Create a routine"],

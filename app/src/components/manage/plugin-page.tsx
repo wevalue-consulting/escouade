@@ -84,6 +84,7 @@ import {
 } from "@/lib/plugins/shared-use";
 import { toolInWords, toolName } from "@/lib/plugins/tool-words";
 import { toolsListError } from "@/lib/plugins/tools-error";
+import { PRODUCT, queProduit } from "@/lib/product-name";
 
 /**
  * One vendor: what it needs from this deployment, and which Bots hold its tools.
@@ -241,7 +242,7 @@ function ConnectionStateUnreadable() {
         <ItemTitle>{t("Votre compte", "Your account")}</ItemTitle>
         <ItemDescription role="alert">
           {t(
-            `Impossible de savoir si vous avez connecté un compte ici. Rechargez la page, ou consultez les journaux de ${paths.deploymentName} si le problème persiste.`,
+            `Impossible de savoir si vous avez connecté un compte ici. Rechargez la page, ou consultez les journaux ${paths.deDeploymentName} si le problème persiste.`,
             `Couldn't load whether you've connected an account here. Reload the page, or check ${paths.deploymentName}'s logs if it keeps happening.`,
           )}
         </ItemDescription>
@@ -407,8 +408,8 @@ export function PluginPage({
       if (authorizationUrl === null) {
         setError(
           t(
-            "Escouade n'a reçu aucun lien de consentement : rien n'a été connecté. Réessayez, ou vérifiez la configuration de ce connecteur si le problème persiste.",
-            "OpenBot got no consent link back, so nothing was connected. Try again, or check this connector's setup if it keeps happening.",
+            `${PRODUCT} n'a reçu aucun lien de consentement : rien n'a été connecté. Réessayez, ou vérifiez la configuration de ce connecteur si le problème persiste.`,
+            `${PRODUCT} got no consent link back, so nothing was connected. Try again, or check this connector's setup if it keeps happening.`,
           ),
         );
         return;
@@ -946,8 +947,8 @@ export function PluginPage({
             auth === "user-oauth"
               ? personal
                 ? t(
-                    `Connectez votre compte ${title} via Escouade. Escouade enregistre un client OAuth, et vos collègues IA ne voient que ce que vous pouvez voir.`,
-                    `Connect your ${title} account through OpenBot. OpenBot registers an OAuth client, and your Bots see only what you can see.`,
+                    `Connectez votre compte ${title} via ${PRODUCT}. ${PRODUCT} enregistre un client OAuth, et vos collègues IA ne voient que ce que vous pouvez voir.`,
+                    `Connect your ${title} account through ${PRODUCT}. ${PRODUCT} registers an OAuth client, and your Bots see only what you can see.`,
                   )
                 : t(
                     "Cet éditeur répond au nom de la personne qui demande. Le déploiement enregistre un client OAuth, et chaque personne connecte son propre compte. Un collègue IA ne voit que ce que cette personne peut voir.",
@@ -968,11 +969,11 @@ export function PluginPage({
                       )
                     : personal
                       ? t(
-                          `Ce qu'Escouade envoie à ${title}. Tous vos collègues IA l'utilisent.`,
-                          `What OpenBot sends to ${title}. Your Bots all use it.`,
+                          `Ce ${queProduit()} envoie à ${title}. Tous vos collègues IA l'utilisent.`,
+                          `What ${PRODUCT} sends to ${title}. Your Bots all use it.`,
                         )
                       : t(
-                          `Ce que ${paths.deploymentName} envoie à l'éditeur. Un seul identifiant pour tout le monde.`,
+                          `Ce ${paths.queDeploymentName} envoie à l'éditeur. Un seul identifiant pour tout le monde.`,
                           `What ${paths.deploymentName} sends to the vendor. One credential for everybody.`,
                         )
           }
@@ -1427,8 +1428,8 @@ export function PluginPage({
                 <p className="text-muted-foreground text-sm">
                   {personal
                     ? t(
-                        "Escouade enregistre lui-même son URI de redirection. Il n'y a rien à ajouter chez l'éditeur.",
-                        "OpenBot registers its redirect URI itself. There is nothing to add at the vendor.",
+                        `${PRODUCT} enregistre lui-même son URI de redirection. Il n'y a rien à ajouter chez l'éditeur.`,
+                        `${PRODUCT} registers its redirect URI itself. There is nothing to add at the vendor.`,
                       )
                     : t(
                         "Le déploiement enregistre lui-même son URI de redirection. Il n'y a rien à ajouter chez l'éditeur.",
@@ -1438,8 +1439,8 @@ export function PluginPage({
               ) : (
                 <p className="text-muted-foreground text-sm">
                   {t(
-                    "Ajoutez cette adresse aux URI de redirection autorisées du client chez l'éditeur, exactement telle quelle. Un seul caractère faux y provoque une erreur qui ne mentionne pas Escouade.",
-                    "Add this to the client's authorised redirect URIs at the vendor, exactly as written. One wrong character fails there, with an error that doesn't mention OpenBot.",
+                    `Ajoutez cette adresse aux URI de redirection autorisées du client chez l'éditeur, exactement telle quelle. Un seul caractère faux y provoque une erreur qui ne mentionne pas ${PRODUCT}.`,
+                    `Add this to the client's authorised redirect URIs at the vendor, exactly as written. One wrong character fails there, with an error that doesn't mention ${PRODUCT}.`,
                   )}
                 </p>
               )}
@@ -1726,7 +1727,7 @@ export function PluginPage({
             <DialogDescription>
               {dialog === "client"
                 ? t(
-                    `Depuis la console de l'éditeur. Le secret est enregistré dans le coffre de ${paths.deploymentName} et n'est plus jamais affiché.`,
+                    `Depuis la console de l'éditeur. Le secret est enregistré dans le coffre ${paths.deDeploymentName} et n'est plus jamais affiché.`,
                     `From the vendor's console. The secret is saved in ${paths.deploymentName}'s vault and never shown again.`,
                   )
                 : dialog === "instance"
@@ -1735,7 +1736,7 @@ export function PluginPage({
                       "Your own hostname with this vendor. It is checked against the vendor's pattern before it is saved.",
                     )
                   : t(
-                      `Enregistré dans le coffre de ${paths.deploymentName} et plus jamais affiché.`,
+                      `Enregistré dans le coffre ${paths.deDeploymentName} et plus jamais affiché.`,
                       `Saved in ${paths.deploymentName}'s vault and never shown again.`,
                     )}
             </DialogDescription>

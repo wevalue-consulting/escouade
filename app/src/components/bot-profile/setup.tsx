@@ -66,6 +66,7 @@ import { isComposing } from "@/lib/composing";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 
 type TextField = "name" | "title" | "roleDescription" | "instructions";
@@ -194,8 +195,8 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
                   </ItemTitle>
                   <ItemDescription>
                     {t(
-                      "Fourni avec Escouade. Il n'appartient à personne.",
-                      "Comes with OpenBot. It doesn't belong to a person.",
+                      `Fourni avec ${PRODUCT}. Il n'appartient à personne.`,
+                      `Comes with ${PRODUCT}. It doesn't belong to a person.`,
                     )}
                   </ItemDescription>
                 </ItemContent>
@@ -250,12 +251,12 @@ function VisibilityRow({
                   )
               : agent.isolationActive
                 ? t(
-                    `Tout le monde sur Escouade peut le trouver et l'utiliser. ${ISOLATED_PUBLIC_SHARES_LOGINS}`,
-                    `Everyone on OpenBot can find and use it. ${ISOLATED_PUBLIC_SHARES_LOGINS}`,
+                    `Tout le monde sur ${PRODUCT} peut le trouver et l'utiliser. ${ISOLATED_PUBLIC_SHARES_LOGINS}`,
+                    `Everyone on ${PRODUCT} can find and use it. ${ISOLATED_PUBLIC_SHARES_LOGINS}`,
                   )
                 : t(
-                    "Tout le monde sur Escouade peut le trouver et l'utiliser.",
-                    "Everyone on OpenBot can find and use it.",
+                    `Tout le monde sur ${PRODUCT} peut le trouver et l'utiliser.`,
+                    `Everyone on ${PRODUCT} can find and use it.`,
                   ))}
         </ItemDescription>
       </ItemContent>
@@ -343,8 +344,8 @@ function IsolatedRow({
 
   const summary = agent.systemOwned
     ? t(
-        "Fourni avec Escouade : il s'exécute sur l'ordinateur de la personne qui l'utilise.",
-        "Comes with OpenBot, so it runs on the computer of whoever is using it.",
+        `Fourni avec ${PRODUCT} : il s'exécute sur l'ordinateur de la personne qui l'utilise.`,
+        `Comes with ${PRODUCT}, so it runs on the computer of whoever is using it.`,
       )
     : agent.isolated
       ? agent.isolationActive
@@ -554,8 +555,8 @@ function ConnectionSection({ agent }: { agent: AgentProfile }) {
             >
               {builtIn
                 ? t(
-                    "S'exécute dans Escouade. Il n'y a rien à connecter.",
-                    "Runs inside OpenBot. There's nothing to connect.",
+                    `S'exécute dans ${PRODUCT}. Il n'y a rien à connecter.`,
+                    `Runs inside ${PRODUCT}. There's nothing to connect.`,
                   )
                 : agent.endpoint}
             </ItemDescription>

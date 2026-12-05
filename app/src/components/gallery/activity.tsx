@@ -9,6 +9,7 @@ import { useConversation } from "@/lib/copilot/conversation";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
 import { intlLocale, t } from "@/lib/i18n";
 import { keyedLookup } from "@/lib/lookup";
+import { deProduit, PRODUCT } from "@/lib/product-name";
 import { FailedCard, UNREADABLE } from "./failed";
 import { GalleryFrame } from "./frame";
 import { seriesColour } from "./palette";
@@ -135,7 +136,7 @@ export function ActivityReportCard({
   if (state.status === "reading") {
     return (
       <GalleryFrame
-        caption={t("Lecture dans Escouade", "Reading from OpenBot")}
+        caption={t(`Lecture dans ${PRODUCT}`, `Reading from ${PRODUCT}`)}
         title={title ?? t("Rapport", "Report")}
       >
         <p className="text-sm text-muted-foreground">
@@ -222,8 +223,8 @@ function ActivityChart({
         ) : undefined
       }
       caption={t(
-        `Compté dans le registre d'audit d'Escouade, ${data.days} derniers jours`,
-        `Counted from OpenBot's audit trail, last ${data.days} days`,
+        `Compté dans le registre d'audit ${deProduit()}, ${data.days} derniers jours`,
+        `Counted from ${PRODUCT}'s audit trail, last ${data.days} days`,
       )}
       title={title ?? t("Activité des collègues IA", "Bot activity")}
     >
@@ -268,7 +269,10 @@ function RefusalList({
     return (
       <GalleryFrame title={title ?? t("Refus récents", "Recent refusals")}>
         <p className="text-sm text-muted-foreground">
-          {t("Escouade n'a rien refusé.", "OpenBot hasn't refused anything.")}
+          {t(
+            `${PRODUCT} n'a rien refusé.`,
+            `${PRODUCT} hasn't refused anything.`,
+          )}
         </p>
       </GalleryFrame>
     );
@@ -295,8 +299,8 @@ function RefusalList({
         ) : undefined
       }
       caption={t(
-        "Lu dans le registre d'audit d'Escouade",
-        "Read from OpenBot's audit trail",
+        `Lu dans le registre d'audit ${deProduit()}`,
+        `Read from ${PRODUCT}'s audit trail`,
       )}
       title={title ?? t("Refus récents", "Recent refusals")}
     >
@@ -337,8 +341,8 @@ export const GALLERY: GalleryComponent[] = [
     title: TITLE,
     kind: "card",
     summary: t(
-      "Montre ce qu'ont fait vos collègues IA et ce qui a été refusé, d'après les registres d'Escouade.",
-      "Shows what your Bots have been doing and what was refused, read from OpenBot's own records.",
+      `Montre ce qu'ont fait vos collègues IA et ce qui a été refusé, d'après les registres ${deProduit()}.`,
+      `Shows what your Bots have been doing and what was refused, read from ${PRODUCT}'s own records.`,
     ),
     description:
       "Show what this deployment has actually been doing, read from its own records rather than from anything you know. Use for 'what have the Bots been up to' and 'what has been refused'. You choose the report and the period; the figures are read for you and you will not see them.",

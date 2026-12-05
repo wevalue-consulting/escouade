@@ -61,6 +61,7 @@ import {
 } from "@/lib/components/queries";
 import { RENDERABLE_NAMES } from "@/lib/copilot/gallery-registry";
 import { intlLocale, t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 
 /**
@@ -355,8 +356,8 @@ function ComponentDetail({
                   </ItemTitle>
                   <ItemDescription>
                     {t(
-                      "Escouade ne peut pas l’afficher. Les paramètres ci-dessous n’ont aucun effet.",
-                      "OpenBot can't draw it. The settings below have no effect.",
+                      `${PRODUCT} ne peut pas l’afficher. Les paramètres ci-dessous n’ont aucun effet.`,
+                      `${PRODUCT} can't draw it. The settings below have no effect.`,
                     )}
                   </ItemDescription>
                 </ItemContent>

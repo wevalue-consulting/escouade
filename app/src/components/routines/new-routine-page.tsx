@@ -28,6 +28,7 @@ import {
   channelListQueryOptions,
 } from "@/lib/channels/queries";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import {
   browserTimeZone,
   cronFrom,
@@ -447,8 +448,8 @@ export function NewRoutinePage({
                         <FieldDescription>
                           {field.state.value === NEW_CONVERSATION
                             ? t(
-                                "Escouade démarre une conversation pour cette tâche programmée, à son nom.",
-                                "OpenBot starts a conversation for this routine, named after it.",
+                                `${PRODUCT} démarre une conversation pour cette tâche programmée, à son nom.`,
+                                `${PRODUCT} starts a conversation for this routine, named after it.`,
                               )
                             : t(
                                 "Chaque exécution publie dans cette conversation.",

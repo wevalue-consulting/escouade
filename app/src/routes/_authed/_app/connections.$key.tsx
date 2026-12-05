@@ -56,6 +56,7 @@ import {
   pluginsPageQueryOptions,
   pluginsProvider,
 } from "@/lib/plugins/queries";
+import { PRODUCT } from "@/lib/product-name";
 import { searchTextEntry } from "@/lib/search-text";
 
 /**
@@ -644,8 +645,8 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
                 "Bots use one shared account for this app, the same for everybody.",
               )
             : t(
-                "Escouade n’a aucune application de ce nom.",
-                "OpenBot has no app by that name.",
+                `${PRODUCT} n’a aucune application de ce nom.`,
+                `${PRODUCT} has no app by that name.`,
               )}
         </PageEmpty>
       </PageShell>
@@ -729,8 +730,8 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
                          */
                         setNotice(
                           t(
-                            `La déconnexion n’est pas encore possible ici. Pour couper l’accès maintenant, retirez Escouade dans les paramètres d’accès tiers de votre compte ${entry.vendor}.`,
-                            `You can't disconnect here yet. To stop access now, remove OpenBot in your ${entry.vendor} account's third-party access settings.`,
+                            `La déconnexion n’est pas encore possible ici. Pour couper l’accès maintenant, retirez ${PRODUCT} dans les paramètres d’accès tiers de votre compte ${entry.vendor}.`,
+                            `You can't disconnect here yet. To stop access now, remove ${PRODUCT} in your ${entry.vendor} account's third-party access settings.`,
                           ),
                         )
                       }
@@ -774,8 +775,8 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
       {connection ? (
         <PageSection
           description={t(
-            `Consultez les autorisations enregistrées par ${entry.vendor}. Elles peuvent être moins nombreuses que celles demandées par Escouade.`,
-            `Review the permissions recorded by ${entry.vendor}. They may include fewer permissions than OpenBot requested.`,
+            `Consultez les autorisations enregistrées par ${entry.vendor}. Elles peuvent être moins nombreuses que celles demandées par ${PRODUCT}.`,
+            `Review the permissions recorded by ${entry.vendor}. They may include fewer permissions than ${PRODUCT} requested.`,
           )}
           title={t("Accès", "Access")}
         >

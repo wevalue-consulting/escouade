@@ -54,6 +54,7 @@ import {
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { intlLocale, plural, t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
+import { PRODUCT } from "@/lib/product-name";
 
 /** One row's identity: the computer, and on a shared computer the Bot's seat on it. */
 function rowId(computer: ComputerProfile): string {
@@ -159,13 +160,16 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
   const titleOf = (computer: ComputerProfile): string => {
     if (isOwnBrowser(computer)) {
       if (personal)
-        return t("Votre navigateur Escouade", "Your OpenBot browser");
+        return t(`Votre navigateur ${PRODUCT}`, `Your ${PRODUCT} browser`);
       const owner = computer.person?.name ?? computer.person?.email;
       return owner
-        ? t(`Le navigateur Escouade de ${owner}`, `${owner}'s OpenBot browser`)
+        ? t(
+            `Le navigateur ${PRODUCT} de ${owner}`,
+            `${owner}'s ${PRODUCT} browser`,
+          )
         : t(
-            "Le navigateur Escouade d'une personne",
-            "A person's OpenBot browser",
+            `Le navigateur ${PRODUCT} d'une personne`,
+            `A person's ${PRODUCT} browser`,
           );
     }
     // One person, so a row is one of their Bots.
@@ -589,8 +593,8 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
                 {t("Effacer les données du navigateur", "Clear browser data")}
               </strong>
               {t(
-                " fait de même pour votre navigateur Escouade.",
-                " does the same for your OpenBot browser.",
+                ` fait de même pour votre navigateur ${PRODUCT}.`,
+                ` does the same for your ${PRODUCT} browser.`,
               )}{" "}
             </>
           ) : null}

@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
+import { PRODUCT, queProduit } from "@/lib/product-name";
 
 /**
  * What this deployment can do, as the server is willing to say it.
@@ -77,8 +78,8 @@ export function deploymentCapabilitiesQueryOptions() {
       const body = (await (
         await client("/api/capabilities", {
           fallback: t(
-            "Impossible de charger ce qu'Escouade sait faire.",
-            "Couldn't load what OpenBot can do.",
+            `Impossible de charger ce ${queProduit()} sait faire.`,
+            `Couldn't load what ${PRODUCT} can do.`,
           ),
         })
       ).json()) as {

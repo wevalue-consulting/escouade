@@ -13,6 +13,7 @@ import { componentListQueryOptions } from "@/lib/components/queries";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 
 /**
  * What a Bot can draw, for the person it draws for.
@@ -55,8 +56,8 @@ const WORDS = {
     ),
     emptyTitle: t("Aucun composant pour l'instant", "No components yet"),
     empty: t(
-      "Les composants apparaissent ici une fois chargés par Escouade. Rechargez la page si la liste reste vide.",
-      "Components show up here once OpenBot has loaded them. Reload the page if this stays empty.",
+      `Les composants apparaissent ici une fois chargés par ${PRODUCT}. Rechargez la page si la liste reste vide.`,
+      `Components show up here once ${PRODUCT} has loaded them. Reload the page if this stays empty.`,
     ),
   },
 } as const;

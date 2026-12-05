@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { PRODUCT } from "@/lib/product-name";
 import { stoppedReason } from "../src/lib/copilot/stopped-turn";
 
 /**
@@ -32,7 +33,7 @@ describe("the reason a turn ended", () => {
       ),
     );
     expect(run).toBe(
-      "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.",
+      `${PRODUCT} couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen ${PRODUCT}.`,
     );
 
     // The same failure on joining a thread, which sends nothing.
@@ -40,7 +41,7 @@ describe("the reason a turn ended", () => {
       "REST connect request failed: Failed to fetch",
     );
     expect(connect).toBe(
-      "OpenBot couldn't reach its backend. Try again, or quit and reopen OpenBot.",
+      `${PRODUCT} couldn't reach its backend. Try again, or quit and reopen ${PRODUCT}.`,
     );
 
     for (const shown of [run, connect]) {

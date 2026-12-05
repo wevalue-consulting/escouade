@@ -54,6 +54,7 @@ import {
   startSmsMutationOptions,
 } from "@/lib/delivery";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 
 /**
@@ -565,8 +566,8 @@ function ConnectDialog({
               <ItemContent>
                 <ItemDescription className="line-clamp-none">
                   {t(
-                    `Envoyez ce message à l'application Escouade en message direct dans ${linked.platform === "teams" ? "Microsoft Teams" : "Slack"} dans les ${Math.ceil((linked.expiresAt - Date.now()) / 60_000)} minutes. Il associe ce compte à cette conversation et à ce collègue IA.`,
-                    `Send this message to the OpenBot app in a direct message in ${linked.platform === "teams" ? "Microsoft Teams" : "Slack"} within ${Math.ceil((linked.expiresAt - Date.now()) / 60_000)} minutes. It links that account to this conversation and Bot.`,
+                    `Envoyez ce message à l'application ${PRODUCT} en message direct dans ${linked.platform === "teams" ? "Microsoft Teams" : "Slack"} dans les ${Math.ceil((linked.expiresAt - Date.now()) / 60_000)} minutes. Il associe ce compte à cette conversation et à ce collègue IA.`,
+                    `Send this message to the ${PRODUCT} app in a direct message in ${linked.platform === "teams" ? "Microsoft Teams" : "Slack"} within ${Math.ceil((linked.expiresAt - Date.now()) / 60_000)} minutes. It links that account to this conversation and Bot.`,
                   )}
                 </ItemDescription>
                 <ItemTitle className="break-all font-mono">

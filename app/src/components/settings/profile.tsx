@@ -22,6 +22,7 @@ import {
 import { updateProfileNameMutationOptions } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { t } from "@/lib/i18n";
+import { PRODUCT, queProduit } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 
 /**
@@ -130,8 +131,8 @@ export function NameRow() {
             <DialogTitle>{t("Votre nom", "Your name")}</DialogTitle>
             <DialogDescription>
               {t(
-                "Choisissez le nom qu'Escouade affiche pour vous.",
-                "Choose the name OpenBot shows for you.",
+                `Choisissez le nom ${queProduit()} affiche pour vous.`,
+                `Choose the name ${PRODUCT} shows for you.`,
               )}
             </DialogDescription>
           </DialogHeader>

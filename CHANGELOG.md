@@ -209,6 +209,15 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   choix y prennent effet. Une règle personnelle « Agir si c'est déjà autorisé » garde la carte
   ordinaire. Depuis une messagerie, la carte fermée ne s'autorise que si elle montre toute
   l'action, comme les autres.
+- **Nom du produit dans l'interface** (#121) : le texte de l'interface cite le `product_name` du
+  paquet, en français comme en anglais, et non plus « OpenBot » en anglais ni « Escouade » écrit en
+  dur en français. « This OpenBot » et « cette installation d'Escouade » deviennent « this
+  deployment » et « ce déploiement ». Restent sous leur nom l'application de bureau, l'extension
+  Recorder, l'application mobile retirée et l'offre d'hébergement de l'amont. Au démarrage, le
+  sous-titre écrit par le logiciel (« Powered by … », « Fonctionne avec … ») suit aussi un
+  `product_name` renommé plus tard : chaque nom sous lequel le déploiement démarre est noté dans
+  `enterprise_settings` (clé `product_names`), sans migration. Chaque sous-titre garde sa langue en
+  base ; l'interface affiche « Powered by … » et « Fonctionne avec … » dans la langue de la personne.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

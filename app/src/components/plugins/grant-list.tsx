@@ -22,6 +22,7 @@ import {
   groupGrants,
   RANK,
 } from "@/lib/plugins/grants";
+import { PRODUCT } from "@/lib/product-name";
 
 /**
  * What one account holds at one app, action by action, grouped by the permission each action needs.
@@ -68,8 +69,8 @@ export function GrantList({
       if (authorizationUrl === null) {
         setNotice(
           t(
-            "Escouade a répondu sans lien de consentement : rien n'a été autorisé. Réessayez, ou demandez à un administrateur si cela se reproduit.",
-            "OpenBot answered without a consent link, so nothing was authorized. Try again, or ask an admin if it keeps happening.",
+            `${PRODUCT} a répondu sans lien de consentement : rien n'a été autorisé. Réessayez, ou demandez à un administrateur si cela se reproduit.`,
+            `${PRODUCT} answered without a consent link, so nothing was authorized. Try again, or ask an admin if it keeps happening.`,
           ),
         );
         return;

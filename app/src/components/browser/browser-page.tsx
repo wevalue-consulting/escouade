@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { openBrowserMutationOptions } from "@/lib/browser/mutations";
 import { browserStateQueryOptions } from "@/lib/browser/queries";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { recorderKeys } from "@/lib/recorder/queries";
 import { queryClient } from "@/query-client";
 import { TEACH_A_BOT } from "./browser-nav-item";
@@ -88,8 +89,8 @@ export function BrowserPage() {
         <PageEmpty>
           {state.data.note ??
             t(
-              "Escouade n'est pas configuré pour ouvrir un navigateur pour vous. Adressez-vous à l'administrateur.",
-              "OpenBot isn't set up to run a browser for you. Ask an admin.",
+              `${PRODUCT} n'est pas configuré pour ouvrir un navigateur pour vous. Adressez-vous à l'administrateur.`,
+              `${PRODUCT} isn't set up to run a browser for you. Ask an admin.`,
             )}
         </PageEmpty>
         <YourRecordings />

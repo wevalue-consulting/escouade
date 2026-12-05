@@ -12,6 +12,7 @@ import {
 } from "@openbot/shared/recorder-page";
 import { z } from "zod";
 import { plural, t } from "@/lib/i18n";
+import { deProduit, PRODUCT } from "@/lib/product-name";
 
 // The browser's extension messaging API, with no server traffic. The app has no @types/chrome, so the members used
 // are declared here. `webview` is not an extension's: it is how WebView2 (OpenBot Desktop's own app window on
@@ -160,16 +161,16 @@ export async function askConnectWait(id: string): Promise<ConnectWait> {
 
 const CONNECT_REFUSALS: Record<string, string> = {
   "not-https": t(
-    "L'Enregistreur ne se connecte à Escouade qu'en HTTPS.",
-    "The Recorder only connects to OpenBot over HTTPS.",
+    `L'Enregistreur ne se connecte à ${PRODUCT} qu'en HTTPS.`,
+    `The Recorder only connects to ${PRODUCT} over HTTPS.`,
   ),
   "pinned-elsewhere": t(
-    "Votre organisation a réglé l'Enregistreur sur une autre instance d'Escouade.",
-    "Your organization set the Recorder to another OpenBot.",
+    "Votre organisation a réglé l'Enregistreur sur un autre déploiement.",
+    "Your organization set the Recorder to another deployment.",
   ),
   "policy-invalid": t(
-    "La politique de votre organisation pour l'Enregistreur indique une adresse d'Escouade qu'il ne peut pas utiliser. Adressez-vous à la DSI.",
-    "Your organization's Recorder policy names an OpenBot address the Recorder can't use. Ask your IT team.",
+    `La politique de votre organisation pour l'Enregistreur indique une adresse ${deProduit()} qu'il ne peut pas utiliser. Adressez-vous à la DSI.`,
+    "Your organization's Recorder policy names an address the Recorder can't use. Ask your IT team.",
   ),
   busy: t(
     "L'Enregistreur termine une autre demande de connexion. Réessayez dans un instant.",
@@ -177,12 +178,12 @@ const CONNECT_REFUSALS: Record<string, string> = {
   ),
   // A trusted OpenBot's connect, which the Recorder completes itself with OpenBot, with no Connect page.
   "exchange-refused": t(
-    "Escouade n'a pas accepté la demande de connexion de l'Enregistreur. Réessayez.",
-    "OpenBot didn't accept the Recorder's connect request. Try again.",
+    `${PRODUCT} n'a pas accepté la demande de connexion de l'Enregistreur. Réessayez.`,
+    `${PRODUCT} didn't accept the Recorder's connect request. Try again.`,
   ),
   "openbot-unreachable": t(
-    "L'Enregistreur n'a pas pu joindre Escouade pour se connecter. Vérifiez votre connexion et réessayez.",
-    "The Recorder couldn't reach OpenBot to connect. Check your connection and try again.",
+    `L'Enregistreur n'a pas pu joindre ${PRODUCT} pour se connecter. Vérifiez votre connexion et réessayez.`,
+    `The Recorder couldn't reach ${PRODUCT} to connect. Check your connection and try again.`,
   ),
 };
 /** The Recorder can also answer `unreachable` or `invalid`, which have no sentence of their own. */

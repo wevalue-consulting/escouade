@@ -19,6 +19,7 @@ import {
 } from "@/lib/capability-changes/translate";
 import { enterpriseOverviewQueryOptions } from "@/lib/enterprise/queries";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/permissions_/describe")({
@@ -119,8 +120,8 @@ function DescribePermissionsPage() {
             <DescribeField
               action={t("Écrire les changements", "Write changes")}
               description={t(
-                "Dites en une phrase qui peut ou ne peut pas faire quelque chose, et votre modèle écrit les changements à partir des rôles et des groupes d’Escouade. Une seconde lecture, qui ne voit jamais vos mots, dit ce que font les changements.",
-                "Say in a sentence who may or may not do something, and your model writes the changes from this OpenBot's roles and groups. A second reading that never sees your words says what the changes do.",
+                "Dites en une phrase qui peut ou ne peut pas faire quelque chose, et votre modèle écrit les changements à partir des rôles et des groupes de ce déploiement. Une seconde lecture, qui ne voit jamais vos mots, dit ce que font les changements.",
+                "Say in a sentence who may or may not do something, and your model writes the changes from this deployment's roles and groups. A second reading that never sees your words says what the changes do.",
               )}
               id="permissions-english"
               label={t("Décrire le changement", "Describe the change")}
@@ -153,8 +154,8 @@ function DescribePermissionsPage() {
                   written.changes.length === 0
                     ? ""
                     : t(
-                        "Ces changements ne passent pas la vérification : Escouade ne les enregistrera pas.",
-                        "These changes don't check, so OpenBot won't save them.",
+                        `Ces changements ne passent pas la vérification : ${PRODUCT} ne les enregistrera pas.`,
+                        `These changes don't check, so ${PRODUCT} won't save them.`,
                       )
                 }
                 heading={t(
@@ -162,8 +163,8 @@ function DescribePermissionsPage() {
                   "What these changes do",
                 )}
                 passed={t(
-                  "Vérifiés. Chaque changement nomme une permission, un rôle ou un groupe qui existe dans Escouade.",
-                  "Checks. Every change names a permission, role or group this OpenBot has.",
+                  "Vérifiés. Chaque changement nomme une permission, un rôle ou un groupe de ce déploiement.",
+                  "Checks. Every change names a permission, role or group this deployment has.",
                 )}
                 warning={written.warning}
               />

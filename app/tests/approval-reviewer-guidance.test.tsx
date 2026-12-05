@@ -24,6 +24,7 @@ import {
   decisionDetails,
   decisionText,
 } from "@/components/audit/audit-cells";
+import { PRODUCT } from "@/lib/product-name";
 import type { GuidanceReading } from "@/lib/reviewer-guidance/check";
 import type { GuidanceBacktest } from "@/lib/reviewer-guidance/queries";
 import { Route as GuidanceRoute } from "@/routes/_authed/admin/approvals_.guidance";
@@ -288,7 +289,7 @@ test("words that try to switch safety off are refused, and an edit after a check
   await user.click(view.getByRole("button", { name: "Check guidance" }));
   expect(
     await view.findByText(
-      `OpenBot won't save this. ${(REFUSED.check as { error: string }).error}`,
+      `${PRODUCT} won't save this. ${(REFUSED.check as { error: string }).error}`,
     ),
   ).toBeTruthy();
   expect(view.getByText(REFUSED.explanation)).toBeTruthy();

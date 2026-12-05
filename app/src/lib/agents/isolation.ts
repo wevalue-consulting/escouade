@@ -36,8 +36,8 @@ export const ISOLATED_MAKING_PUBLIC = t(
 
 /** Why it cannot be ticked on this deployment. */
 export const ISOLATION_UNAVAILABLE = t(
-  "Cette installation d'Escouade ne peut pas donner un ordinateur à part à un collègue IA.",
-  "This OpenBot can't give a Bot a computer of its own.",
+  "Ce déploiement ne peut pas donner un ordinateur à part à un collègue IA.",
+  "This deployment can't give a Bot a computer of its own.",
 );
 
 /** Why it cannot be ticked by this person. */
@@ -54,8 +54,8 @@ export const ISOLATION_WITHDRAWN = t(
 
 /** An isolated Bot on a deployment that can no longer make it a computer of its own. */
 export const ISOLATION_GONE = t(
-  "Cette installation d'Escouade ne peut pas donner un ordinateur à part à un collègue IA : ce collègue IA fonctionne donc sur votre ordinateur.",
-  "This OpenBot can't give a Bot a computer of its own, so this Bot runs on your computer.",
+  "Ce déploiement ne peut pas donner un ordinateur à part à un collègue IA : ce collègue IA fonctionne donc sur votre ordinateur.",
+  "This deployment can't give a Bot a computer of its own, so this Bot runs on your computer.",
 );
 
 /** The whole explanation for a Bot of this visibility. */

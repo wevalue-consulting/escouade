@@ -32,6 +32,7 @@ import type {
 import type { RuleRowProblem } from "@/lib/approval-rules/translate";
 import { type ApprovalRuleInput, BEHAVIOUR_LABELS } from "@/lib/approvals";
 import { plural, t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import { LabelSelect } from "./rules";
 
 /** More than this is not one description's worth; the server refuses it too. */
@@ -287,8 +288,8 @@ export function replayWords(
 ): string {
   return [
     t(
-      `Rejoué sur ${plural(report.scanned, "la dernière action vérifiée", `les ${report.scanned} dernières actions vérifiées`)} par Escouade.`,
-      `Replayed over the last ${report.scanned} ${report.scanned === 1 ? "action" : "actions"} OpenBot checked.`,
+      `Rejoué sur ${plural(report.scanned, "la dernière action vérifiée", `les ${report.scanned} dernières actions vérifiées`)} par ${PRODUCT}.`,
+      `Replayed over the last ${report.scanned} ${report.scanned === 1 ? "action" : "actions"} ${PRODUCT} checked.`,
     ),
     report.matched === 0
       ? t(

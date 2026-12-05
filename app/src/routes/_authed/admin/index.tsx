@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { t } from "@/lib/i18n";
+import { deProduit, PRODUCT } from "@/lib/product-name";
 
 export const Route = createFileRoute("/_authed/admin/")({
   component: RouteComponent,
@@ -63,8 +64,8 @@ const SECTIONS: {
       "What Bots can reach",
     ),
     description: t(
-      "Contrôlez ce à quoi les collègues IA accèdent en dehors d’Escouade.",
-      "Control what Bots can access outside OpenBot.",
+      `Contrôlez ce à quoi les collègues IA accèdent en dehors ${deProduit()}.`,
+      `Control what Bots can access outside ${PRODUCT}.`,
     ),
     items: [
       {
@@ -208,8 +209,8 @@ const SECTIONS: {
       {
         title: t("Registre", "Audit"),
         description: t(
-          "Consultez les actions faites dans Escouade et qui les a faites, et enregistrez les commandes des collègues IA.",
-          "Review actions taken in OpenBot and who took them, and record Bots' commands.",
+          `Consultez les actions faites dans ${PRODUCT} et qui les a faites, et enregistrez les commandes des collègues IA.`,
+          `Review actions taken in ${PRODUCT} and who took them, and record Bots' commands.`,
         ),
         icon: IconListDetails,
         linkOptions: { to: "/admin/audit" },
@@ -217,8 +218,8 @@ const SECTIONS: {
       {
         title: t("Ce qui se passerait", "What would happen"),
         description: t(
-          "Demandez ce que ferait Escouade si un collègue IA faisait une action, et voyez quel contrôle décide.",
-          "Ask what OpenBot would do if a Bot took an action, and see which control decides.",
+          `Demandez ce que ferait ${PRODUCT} si un collègue IA faisait une action, et voyez quel contrôle décide.`,
+          `Ask what ${PRODUCT} would do if a Bot took an action, and see which control decides.`,
         ),
         icon: IconZoomQuestion,
         linkOptions: { to: "/admin/what-if" },

@@ -28,14 +28,15 @@ import { ruleLabel } from "@/lib/boundaries/rules";
 import { saveActionPolicyMutationOptions } from "@/lib/computers/mutations";
 import { actionPolicyQueryOptions } from "@/lib/computers/queries";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 
 export const Route = createFileRoute("/_authed/admin/boundaries")({
   component: BoundariesPage,
 });
 
 const DESCRIPTION = t(
-  "Définissez les actions que les collègues IA ne doivent jamais faire. Escouade vérifie ces règles avant qu’un collègue IA agisse sur son ordinateur ou dans une application connectée.",
-  "Define actions that Bots must never take. OpenBot checks these rules before a Bot acts on its computer or in a connected app.",
+  `Définissez les actions que les collègues IA ne doivent jamais faire. ${PRODUCT} vérifie ces règles avant qu’un collègue IA agisse sur son ordinateur ou dans une application connectée.`,
+  `Define actions that Bots must never take. ${PRODUCT} checks these rules before a Bot acts on its computer or in a connected app.`,
 );
 
 /**

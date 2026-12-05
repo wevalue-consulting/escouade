@@ -11,6 +11,7 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SharingSections } from "@/components/bot-profile/sharing";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { PRODUCT } from "@/lib/product-name";
 import type { TeamBot, TeamBotsData } from "@/lib/team-bots";
 import { settleReactWork } from "./settle-react-work";
 
@@ -227,7 +228,9 @@ test("a public Bot that is not published says everyone can already use it", asyn
   );
   const view = draw({ ...BOT, visibility: "public" });
   expect(
-    await view.findByText(/everyone on OpenBot can already use it/),
+    await view.findByText(`everyone on ${PRODUCT} can already use it`, {
+      exact: false,
+    }),
   ).toBeTruthy();
   expect(view.queryByText(/Only you can use it/)).toBeNull();
 });

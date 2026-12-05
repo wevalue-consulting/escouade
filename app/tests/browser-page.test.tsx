@@ -38,6 +38,7 @@ import { Toaster, toast } from "@/components/ui/toast";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import type { Recognition } from "@/lib/browser/narration";
 import { browserKeys } from "@/lib/browser/queries";
+import { PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 import { installChrome } from "./browser-narration.fixture";
 import {
@@ -1030,8 +1031,8 @@ test("a recording Intelligence refused, or one still on its way, is never said t
       [
         { kept: "signed-out" },
         shape === "native"
-          ? "Check example.com headingNot saved to your Learning space. It's kept in this browser until you connect it to OpenBot again."
-          : "“Check example.com heading” wasn't saved to your Learning space. It's kept in this browser until you connect it to OpenBot again.",
+          ? `Check example.com headingNot saved to your Learning space. It's kept in this browser until you connect it to ${PRODUCT} again.`
+          : `“Check example.com heading” wasn't saved to your Learning space. It's kept in this browser until you connect it to ${PRODUCT} again.`,
       ],
       [
         { sending: true },
@@ -2356,7 +2357,7 @@ test("where OpenBot cannot run a browser for the person, the page says so and op
   const view = draw(<BrowserPage />);
   expect(
     await view.findByText(
-      "OpenBot isn't set up to run a browser for you. Ask an admin.",
+      `${PRODUCT} isn't set up to run a browser for you. Ask an admin.`,
     ),
   ).toBeTruthy();
   expect(opens()).toBe(0);

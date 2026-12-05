@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { t } from "@/lib/i18n";
+import { PRODUCT } from "@/lib/product-name";
 import {
   saveUserPreferencesMutationOptions,
   userPreferencesQueryOptions,
@@ -124,8 +125,8 @@ export function NarrationChoiceDialog({
           </p>
           <p className="mt-2">
             {t(
-              "Escouade garde votre réponse pour tous les enregistrements. Vous pouvez la changer à tout moment avec l'interrupteur « Commentaire vocal » de cette page.",
-              "OpenBot keeps your answer for every recording. You can change it any time with the Narration switch on this page.",
+              `${PRODUCT} garde votre réponse pour tous les enregistrements. Vous pouvez la changer à tout moment avec l'interrupteur « Commentaire vocal » de cette page.`,
+              `${PRODUCT} keeps your answer for every recording. You can change it any time with the Narration switch on this page.`,
             )}
           </p>
         </DialogBody>

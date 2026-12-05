@@ -11,6 +11,7 @@ import {
   providerVocabulary,
 } from "@/lib/plugins/provider-vocabulary";
 import type { PluginsPage } from "@/lib/plugins/queries";
+import { PRODUCT } from "@/lib/product-name";
 
 /**
  * The Plugins screens name no broker at all: a person, the admin included, connects apps through
@@ -51,7 +52,7 @@ test("a Composio deployment's words are OpenBot's", () => {
       "A few hundred apps. Each person connects their own account.",
   });
   expect(moreAppsSectionDescription("composio")).toBe(
-    "More apps people can connect through OpenBot. Nobody here has reviewed them.",
+    `More apps people can connect through ${PRODUCT}. Nobody here has reviewed them.`,
   );
   expect(moreAppsRow("composio", true)).toEqual({
     title: "Browse apps",
@@ -65,15 +66,15 @@ test("a Composio deployment's words are OpenBot's", () => {
     linked: false,
   });
   expect(brokeredConnectionDescription("composio")).toBe(
-    "Each person connects their own account through OpenBot.",
+    `Each person connects their own account through ${PRODUCT}.`,
   );
   expect(brokeredReach("composio")).toEqual({
     description:
       "This deployment holds one key for every app like this. Each person connects their own account, and a Bot sees only what that person can see. There is no token to paste.",
-    badge: "Through OpenBot",
+    badge: `Through ${PRODUCT}`,
   });
   expect(brokeredDisconnectNote("composio")).toBe(
-    "Disconnecting also removes OpenBot's access to your account.",
+    `Disconnecting also removes ${PRODUCT}'s access to your account.`,
   );
 });
 

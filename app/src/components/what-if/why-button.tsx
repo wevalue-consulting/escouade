@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { t } from "@/lib/i18n";
+import { deProduit, PRODUCT } from "@/lib/product-name";
 import { cn } from "@/lib/utils";
 import { explainAuditEvent, type WhatIfExplained } from "@/lib/what-if/check";
 import { OUTCOMES, WhatIfResultView } from "./what-if-result";
@@ -83,8 +84,8 @@ export function WhyButton({ event }: { event: AuditEvent }) {
             </DialogTitle>
             <DialogDescription>
               {t(
-                "Chacun des contrôles d'Escouade, interrogé sur les faits de cet événement avec les réglages d'aujourd'hui.",
-                "Each of OpenBot's controls, asked about this event's own facts with today's settings.",
+                `Chacun des contrôles ${deProduit()}, interrogé sur les faits de cet événement avec les réglages d'aujourd'hui.`,
+                `Each of ${PRODUCT}'s controls, asked about this event's own facts with today's settings.`,
               )}
             </DialogDescription>
           </DialogHeader>

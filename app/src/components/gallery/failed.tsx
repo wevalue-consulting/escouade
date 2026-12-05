@@ -1,10 +1,11 @@
 import { t } from "@/lib/i18n";
+import { PRODUCT, queProduit } from "@/lib/product-name";
 import { GalleryFrame } from "./frame";
 
 /** Why: what the Bot sent is not something the component can draw. */
 export const UNREADABLE = t(
-  "Le collègue IA a envoyé des données qu'Escouade ne sait pas lire. Demandez-lui de réessayer.",
-  "The Bot sent data OpenBot couldn't read. Ask it to try again.",
+  `Le collègue IA a envoyé des données ${queProduit()} ne sait pas lire. Demandez-lui de réessayer.`,
+  `The Bot sent data ${PRODUCT} couldn't read. Ask it to try again.`,
 );
 
 /** Why, when the call failed and what it sent was fine. */

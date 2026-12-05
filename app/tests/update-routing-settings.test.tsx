@@ -8,6 +8,7 @@ import {
 } from "@/components/settings/update-routing";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { PRODUCT } from "@/lib/product-name";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -152,11 +153,11 @@ test("with no channel set up, it says updates stay in OpenBot, and whoever can s
   available = { slack: false, teams: false, sms: false, push: false };
   serving();
   const view = draw(ADMIN);
-  expect(await view.findByText("Updates stay in OpenBot")).toBeTruthy();
+  expect(await view.findByText(`Updates stay in ${PRODUCT}`)).toBeTruthy();
   expect(view.queryAllByRole("switch")).toHaveLength(0);
   expect(
     view.getByText(
-      "Push, Slack, Microsoft Teams and text messages show up here once they're set up where OpenBot runs.",
+      `Push, Slack, Microsoft Teams and text messages show up here once they're set up where ${PRODUCT} runs.`,
     ),
   ).toBeTruthy();
   const how = view.getByRole("link", { name: "How to set them up" });
@@ -169,7 +170,7 @@ test("the section asks where updates go only above switches to choose with", asy
   available = { slack: false, teams: false, sms: false, push: false };
   serving();
   const empty = draw(ADMIN);
-  expect(await empty.findByText("Updates stay in OpenBot")).toBeTruthy();
+  expect(await empty.findByText(`Updates stay in ${PRODUCT}`)).toBeTruthy();
   expect(empty.queryByText(ASK)).toBeNull();
   cleanup();
   available = everyChannel;
@@ -192,7 +193,7 @@ test("in OpenBot Desktop, where these channels can't reach anyone, it says so an
     const view = draw({ role: "member", localEvaluation: true });
     expect(
       await view.findByText(
-        "Push, Slack, Microsoft Teams and text messages need OpenBot running on a server.",
+        `Push, Slack, Microsoft Teams and text messages need ${PRODUCT} running on a server.`,
       ),
     ).toBeTruthy();
     expect(view.queryByRole("link", { name: "How to set them up" })).toBeNull();

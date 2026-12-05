@@ -170,13 +170,18 @@ de l'interface le citent aussi : téléphone, SMS, Slack et Teams. Les refus et 
 collègue IA, les erreurs affichées dans l'interface et l'inscription auprès d'un fournisseur OAuth
 (`client_name`) le citent aussi.
 
-Un collègue IA créé avant la version qui a introduit ce nom (#24) avait reçu le sous-titre
-« Powered by OpenBot », ou « Everyday life. Powered by OpenBot. » pour le collègue IA de départ du
-paquet personnel. Au démarrage, ce sous-titre prend le nom du produit à la place d'OpenBot, s'il est
-resté tel que le logiciel l'avait écrit. Seuls changent les collègues IA qui tournent dans Escouade
-et que le paquet ne déclare pas : un collègue IA du paquet garde le sous-titre du paquet. Un
-sous-titre que la personne a réécrit n'est pas touché. Rien ne change quand le produit s'appelle
-encore OpenBot.
+Le sous-titre qu'écrit le logiciel sous le nom d'un collègue IA qui tourne dans le déploiement
+cite aussi ce nom : « Fonctionne avec <nom> » ou « Powered by <nom> », selon la langue de la
+personne qui l'a créé, et « Everyday life. Powered by <nom>. » pour le collègue IA de départ du
+paquet personnel. Au démarrage, un sous-titre resté tel que le logiciel l'avait écrit sous un nom
+que le produit a quitté prend le nom actuel. Ces noms sont OpenBot, Escouade, et chaque
+`product_name` sous lequel le déploiement a démarré depuis #121, noté dans la table
+`enterprise_settings` (clé `product_names`). Un autre nom porté avant #121 n'a pas été noté : ses
+sous-titres restent tels quels. Seuls changent les collègues IA qui tournent dans le déploiement et
+que le paquet ne déclare pas : un collègue IA du paquet garde le sous-titre du paquet. Un sous-titre
+que la personne a réécrit n'est pas touché. Chaque sous-titre garde sa langue en base, et c'est ce
+que lit le collègue IA. L'interface affiche « Powered by <nom> » et « Fonctionne avec <nom> » dans la
+langue de la personne qui les lit ; « Everyday life. Powered by <nom>. » reste en anglais.
 
 Les messages Slack et Teams demandent à la personne d'écrire à « l'application » du produit.
 Donnez donc à l'application Slack d'OpenTag le même nom que `product_name`.
@@ -190,6 +195,8 @@ datacenter du ministère.
 ### Où le nom du produit apparaît encore
 
 Le `product_name` du paquet est aussi le nom que citent :
+- l'interface, en français comme en anglais (#121). Là où elle disait « cette installation
+  d'Escouade » ou « this OpenBot », elle dit « ce déploiement » et « this deployment » ;
 - les assistants d'administration, dans leurs consignes au modèle et dans leurs erreurs (par exemple
   « Escouade needs a model key… ») ; ce sont les assistants des droits, de la liste d'adresses du
   réseau, des règles d'approbation, de la consigne de revue automatique, des limites, des actions
@@ -207,11 +214,19 @@ Là où un nom de produit serait faux, le texte n'en dit aucun : « This deploym
 instance, « the personal edition » pour l'édition personnelle, et « on ne sait pas si elle a abouti »
 pour une action dont l'issue est inconnue.
 
-Restent sous le nom OpenBot :
-- l'application de bureau et sa page de connexion ;
-- l'extension Recorder ;
-- l'apprentissage, en cours de retrait ;
-- le texte anglais de l'interface (#121).
+Restent sous le nom OpenBot, en anglais :
+- l'application de bureau : sa page de connexion, et ses pages et messages dans l'interface (« Cet
+  ordinateur », modèle d'IA, données d'utilisation, mises à jour, fenêtres de validation,
+  autorisations de la dictée) ;
+- l'extension Recorder, dans l'interface et dans les messages du serveur qui la concernent ;
+- l'application mobile, retirée (#21), que la page Notifications des réglages cite encore ;
+- l'offre d'hébergement de l'amont, dans l'édition personnelle.
+
+En français, ces mêmes textes disent « Escouade », quel que soit le `product_name` : « l'application
+de bureau Escouade », « l'Enregistreur Escouade » ou « d'Escouade », « Hébergez Escouade ».
+
+Le titre de l'onglet et le nom de l'application installée (`app/index.html`,
+`app/public/manifest.webmanifest`) disent aussi « Escouade » : un paquet renommé ne les change pas.
 
 ## Brancher Albert
 
