@@ -13,7 +13,7 @@ import {
   approvalRules,
   approvalTeamRules,
 } from "../src/db/schema/approvals";
-import { users } from "../src/db/schema/core";
+import { auditEvents, users } from "../src/db/schema/core";
 import { workItems } from "../src/db/schema/work";
 import { setEdition } from "../src/edition";
 import {
@@ -260,4 +260,103 @@ test("une règle plus stricte, d'équipe ou personnelle plus large, bat l'ancien
     behaviour: "ask",
   });
   expect((await check(other("Cinquième extrait."))).status).toBe("pending");
+});
+
+/*
+ * Escouade (#217) : un partage que la carte ne montrerait pas en entier est refusé avant elle, sur la
+ * vraie base : aucune demande n'est ouverte, et le registre (`approval.evaluated`) garde la raison, le
+ * collègue IA et le public, jamais le texte ni la partie que la carte aurait coupée ou masquée.
+ */
+test("un partage coupé ou masqué est refusé avant la carte, et le registre n'en garde que la raison", async () => {
+  const here = `${prefix}-fil-${randomUUID()}`;
+  const ailleurs = (content: string): PrivateShareInput => {
+    const base = share(here, content);
+    return {
+      ...base,
+      audience: {
+        ...base.audience,
+        id: `${prefix}-collegue-de-karim`,
+        label: "Le collègue IA de Karim",
+      },
+    };
+  };
+  const cases = [
+    {
+      content: `Notes du comité. ${"Les effectifs passent de 40 à 32. ".repeat(70)}Fin des notes confidentielles.`,
+      hidden: "Fin des notes confidentielles.",
+      reason: "dépasse les 2000 caractères",
+    },
+    {
+      content: "Accès au tableau : password=correct-horse-217",
+      hidden: "correct-horse-217",
+      reason: "ressemble à un mot de passe",
+    },
+    {
+      content: "En-tête de l'API : Bearer eyJ217.secret.jeton",
+      hidden: "eyJ217.secret.jeton",
+      reason: "ressemble à un mot de passe",
+    },
+  ];
+  const before = await database
+    .select({ id: approvalRequests.id })
+    .from(approvalRequests)
+    .where(eq(approvalRequests.ownerUserId, owner));
+  for (const { content } of cases) {
+    const verdict = await check(ailleurs(content));
+    expect(verdict.status).toBe("denied");
+    if (verdict.status === "denied")
+      expect(verdict.message).toStartWith("Refused before asking the person");
+  }
+  // Aucune carte ouverte.
+  expect(
+    await database
+      .select({ id: approvalRequests.id })
+      .from(approvalRequests)
+      .where(eq(approvalRequests.ownerUserId, owner)),
+  ).toHaveLength(before.length);
+
+  const rows = (
+    await database
+      .select()
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.actorUserId, owner),
+          eq(auditEvents.eventType, "approval.evaluated"),
+        ),
+      )
+  ).filter(
+    (row) =>
+      (row.payload as { scope?: string }).scope ===
+      `handoff:${prefix}-collegue-de-karim`,
+  );
+  expect(rows).toHaveLength(cases.length);
+  const written = JSON.stringify(rows);
+  for (const { content, hidden, reason } of cases) {
+    expect(written).not.toContain(content);
+    expect(written).not.toContain(hidden);
+    expect(
+      rows.some((row) =>
+        (
+          row.payload as { outcome?: { reason?: string } }
+        ).outcome?.reason?.includes(reason),
+      ),
+    ).toBe(true);
+  }
+  for (const row of rows)
+    expect(row.payload).toMatchObject({
+      decidedBy: "policy",
+      bot,
+      tool: PRIVATE_SHARE_TOOL_REF,
+      effect: PRIVATE_SHARE_EFFECT,
+      outcome: { behaviour: "deny", source: "safety", kind: "sharing" },
+    });
+
+  // Le même public, un texte court et sans secret : la carte fermée s'ouvre.
+  const court = await check(ailleurs("Le comité se réunit jeudi."));
+  expect(court.status).toBe("pending");
+  if (court.status !== "pending") return;
+  expect(
+    (await store.get(owner, court.approvalId)).action.policy,
+  ).toMatchObject({ closed: true });
 });

@@ -6,7 +6,8 @@
  * d'une règle d'équipe qui demande, ou d'une règle d'équipe « Agir si c'est déjà autorisé » (#158),
  * d'une règle personnelle qui bat les réponses durables, ou de règles personnelles désactivées (#169),
  * gardée dans la carte d'une tâche, que la messagerie ne laisse autoriser qu'en entier (#171), et la
- * carte fermée d'un partage d'information privée (#174).
+ * carte fermée d'un partage d'information privée (#174), refusé avant la carte quand elle ne le
+ * montrerait pas en entier (#217).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -41,6 +42,7 @@ const WHAT_IF_SUITE = "server/tests/what-if.integration.test.ts";
 const SLACK_SUITE = "server/tests/delivery-routes.test.ts";
 const SHARE_SUITE = "server/tests/partage-prive-ferme.integration.test.ts";
 const SHARE_UNIT_SUITE = "server/tests/proactive.test.ts";
+const TASK_APPS_SUITE = "server/tests/tasks-connected-apps.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
@@ -49,6 +51,7 @@ const NEEDS_DATABASE = new Set([
   TASK_SUITE,
   WHAT_IF_SUITE,
   SHARE_SUITE,
+  TASK_APPS_SUITE,
 ]);
 
 const CONFIG = "server/src/config.ts";
@@ -416,12 +419,15 @@ const MUTANTS: Mutant[] = [
     suites: [SLACK_SUITE],
   },
   {
-    name: "l'aperçu du partage privé garde les secrets en clair",
+    // Escouade (#217) : ce mutant changeait l'aperçu enregistré (`preview: input.content`). Depuis
+    // que le texte qui contient un secret est refusé avant la carte, plus aucun secret n'y arrive, et
+    // l'ancien mutant ne changeait plus rien : il vise maintenant le refus qui garde ce secret.
+    name: "un partage privé qui contient un secret ouvre sa carte au lieu d'être refusé avant elle",
     group: "refus",
     file: SHARE,
-    from: "preview: approvalPreview(input.content),",
-    to: "preview: input.content,",
-    suites: [SHARE_UNIT_SUITE],
+    from: '  if (approvalPreview(content) !== content) return "masked";\n',
+    to: "",
+    suites: [SHARE_UNIT_SUITE, SHARE_SUITE],
   },
   {
     name: "une règle plus stricte, même seule à viser ce partage, le laisse passer",
@@ -462,6 +468,72 @@ const MUTANTS: Mutant[] = [
     from: "        personal,\n      )?.rule",
     to: '        personal.filter((rule) => rule.scope !== scope || rule.behaviour === "allow"),\n      )?.rule',
     suites: [SHARE_UNIT_SUITE],
+  },
+  // Le refus, avant la carte, d'un partage qu'elle ne montrerait pas en entier (#217).
+  {
+    name: "un partage privé plus long que la carte l'ouvre au lieu d'être refusé avant elle",
+    group: "refus",
+    file: SHARE,
+    from: "    const notShown = privateShareNotShownWhole(input.content);\n",
+    to: "    const notShown =\n      input.content.length > APPROVAL_PREVIEW_CHARS\n        ? null\n        : privateShareNotShownWhole(input.content);\n",
+    suites: [SHARE_UNIT_SUITE, SHARE_SUITE],
+  },
+  {
+    name: "un partage privé trop long est refusé pour un secret qu'il n'a pas : la raison est fausse",
+    group: "refus",
+    file: SHARE,
+    from: '  if (content.length > APPROVAL_PREVIEW_CHARS) return "cut";\n',
+    to: "",
+    suites: [SHARE_UNIT_SUITE, SHARE_SUITE],
+  },
+  {
+    name: "un partage court et sans secret, juste à la longueur de la carte, est refusé",
+    group: "refus",
+    file: SHARE,
+    from: '  if (content.length > APPROVAL_PREVIEW_CHARS) return "cut";\n',
+    to: '  if (content.length >= APPROVAL_PREVIEW_CHARS) return "cut";\n',
+    suites: [SHARE_UNIT_SUITE],
+  },
+  {
+    name: "le refus avant la carte d'un partage privé n'est pas consigné au registre",
+    group: "refus",
+    file: SHARE,
+    from: "      await deps.approvals.policy?.recordDecision({\n",
+    to: "      if (false) await deps.approvals.policy?.recordDecision({\n",
+    suites: [SHARE_UNIT_SUITE, SHARE_SUITE],
+  },
+  {
+    name: "le registre garde le texte d'un partage privé refusé avant la carte",
+    group: "refus",
+    file: SHARE,
+    from: "          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS[notShown],\n",
+    to: "          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS[notShown] + input.content,\n",
+    suites: [SHARE_UNIT_SUITE, SHARE_SUITE],
+  },
+  // Revue de la PR 227 : l'ordre du refus face à la carte d'une tâche et à une règle « Agir sans demander ».
+  {
+    name: "dans une tâche, un partage coupé ou masqué passe à la carte de la tâche au lieu d'être refusé",
+    group: "refus",
+    file: SHARE,
+    from: "    const notShown = privateShareNotShownWhole(input.content);\n",
+    to: "    const notShown = input.gatedNext\n      ? null\n      : privateShareNotShownWhole(input.content);\n",
+    suites: [SHARE_UNIT_SUITE, TASK_APPS_SUITE],
+  },
+  {
+    name: "une règle « Agir sans demander » ne laisse plus passer un partage que la carte couperait ou masquerait",
+    group: "refus",
+    file: SHARE,
+    from: '      return { status: "allowed", reason: "You always allow this." };\n',
+    to: '      return privateShareNotShownWhole(input.content)\n        ? { status: "denied", message: "Refused." }\n        : { status: "allowed", reason: "You always allow this." };\n',
+    suites: [SHARE_UNIT_SUITE],
+  },
+  {
+    name: "le registre d'une application connectée prend ce refus pour un refus de la personne",
+    group: "refus",
+    file: "server/src/plugins/plugin-store/calls.ts",
+    from: '                    ? "private_share_not_shown_whole"\n',
+    to: '                    ? "private_share_denied"\n',
+    suites: [TASK_APPS_SUITE],
   },
 ];
 

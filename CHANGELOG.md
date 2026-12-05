@@ -350,6 +350,17 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     le serveur lit la politique sans le refus de SearXNG : le mettre à jour avec le serveur.
   - Une règle de plage juge une adresse NAT64 par l'IPv4 qu'elle porte : un site public reste ouvert
     sur un réseau IPv6 seul avec DNS64.
+- **Validations : un partage privé que la carte ne montrerait pas en entier est refusé d'avance**
+  (#217) : un texte de plus de 2 000 caractères, ou qui contient ce qui ressemble à un mot de passe,
+  une clé ou un jeton (`password=…`, `Bearer …`), n'ouvre plus de carte. Avant, la carte en montrait
+  un aperçu coupé ou masqué, et « Autoriser une fois » envoyait le texte entier, en clair. Le collègue
+  IA reçoit un refus qui dit pourquoi et ce que la personne peut faire : une version courte et sans
+  secret, ou partager elle-même. Le refus est inscrit au registre (`approval.evaluated`, source
+  `safety`) avec sa raison, jamais le texte ; un envoi par application connectée y ajoute une ligne
+  `mcp.call_rejected` marquée `private_share_not_shown_whole`. Le refus vaut aussi dans une tâche,
+  avant sa carte, qui montrait le même aperçu. Un partage court et sans secret ouvre toujours la carte
+  fermée. Contrepartie : certains partages longs, ou qui contiennent un secret, ne passent plus par
+  cette voie, sauf sous une règle « Agir sans demander ».
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

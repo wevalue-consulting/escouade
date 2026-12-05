@@ -672,10 +672,14 @@ export function callMethods(context: StoreContext) {
             payload: {
               ...decided,
               decision: { ...decided.decision, carriedOut: false },
+              // Escouade (#217) : un partage que sa carte ne montrerait pas en entier, refusé avant
+              // elle, comme `not_shown_whole` plus haut, et non par la personne.
               refusal:
                 shareVerdict.status === "pending"
                   ? "private_share_pending"
-                  : "private_share_denied",
+                  : shareVerdict.refusal === "not_shown_whole"
+                    ? "private_share_not_shown_whole"
+                    : "private_share_denied",
             },
           });
           // A pending share outside any run that can wait says so and sends nothing.
