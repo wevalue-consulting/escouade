@@ -30,13 +30,15 @@ import { localThreadRuns, localThreads } from "../src/db/schema/threads";
 import {
   createLocalThreadPlatform,
   getLocalThread,
+  serverRunnerView,
 } from "../src/runtime/local-thread-platform";
 import {
   evictionLine,
   keepHistory,
-  lostHead,
   PostgresAgentRunner,
+  regenerateCut,
   UNREAD_THREAD,
+  writtenHistory,
 } from "../src/runtime/postgres-agent-runner";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { testEnvironment } from "./support/environment";
@@ -65,6 +67,17 @@ beforeAll(() => {
       const messageId = randomUUID();
       const events = [
         { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
+        // « Dessine » : le Bot dessine une interface, un message `activity` (#259).
+        ...(said === "Dessine"
+          ? [
+              {
+                type: "ACTIVITY_SNAPSHOT",
+                messageId: `surface-${input.runId}`,
+                activityType: "generative-ui-surface",
+                content: { operations: [] },
+              },
+            ]
+          : []),
         { type: "TEXT_MESSAGE_START", messageId, role: "assistant" },
         {
           type: "TEXT_MESSAGE_CONTENT",
@@ -742,30 +755,69 @@ describe("les gardes de l'écriture et de la relecture", () => {
   }, 30_000);
 });
 
-describe("lostHead", () => {
+describe("writtenHistory et regenerateCut (#259)", () => {
   const m = (id: string, role = "user") => ({ id, role, content: id });
+  const browser = (...ids: string[]) => ({ ids, mayCut: true });
+  const base = [m("u1"), m("a1", "assistant"), m("u2"), m("a2", "assistant")];
 
-  test("une coupe en fin de liste n'a pas perdu le début : « Régénérer » s'écrit tel quel", () => {
-    expect(lostHead([m("a"), m("b"), m("c")], [m("a"), m("b"), m("c2")])).toBe(
-      false,
-    );
-    expect(lostHead([m("a"), m("b")], [m("a")])).toBe(false);
+  test("un envoi (un message nouveau) ne coupe rien : la fin absente de l'écran reste", () => {
+    expect(regenerateCut(base, browser("u1", "a1", "u3"))).toBeUndefined();
+    expect(
+      writtenHistory(
+        base,
+        [m("u1"), m("a1", "assistant"), m("u3")],
+        browser("u1", "a1", "u3"),
+      ),
+    ).toEqual([...base, m("u3")]);
   });
 
-  test("un instantané sans le début de la base, ou sans rien de commun avec elle, l'a perdu", () => {
-    expect(lostHead([m("a"), m("b"), m("c")], [m("b"), m("c"), m("d")])).toBe(
-      true,
+  test("un message absent du milieu ou du début reste à sa place", () => {
+    const next = [m("u1"), m("u2"), m("a2", "assistant"), m("u3")];
+    expect(writtenHistory(base, next, browser("u1", "u2", "a2", "u3"))).toEqual(
+      [...base, m("u3")],
     );
-    expect(lostHead([m("a"), m("b")], [m("c"), m("d")])).toBe(true);
-    expect(lostHead([m("a")], [])).toBe(true);
+    expect(writtenHistory(base, [m("u3")], browser("u3"))).toEqual([
+      ...base,
+      m("u3"),
+    ]);
   });
 
-  test("une base vide n'a rien à perdre, et un message `activity` en tête ne compte pas", () => {
-    expect(lostHead([], [m("a")])).toBe(false);
-    expect(lostHead([m("s", "activity"), m("a")], [m("a"), m("b")])).toBe(
-      false,
+  test("« Régénérer » coupe après le dernier message renvoyé, pas le premier : un trou d'avant reste", () => {
+    expect(regenerateCut(base, browser("u1", "u2"))).toBe(2);
+    expect(
+      writtenHistory(
+        base,
+        [m("u1"), m("u2"), m("a2bis", "assistant")],
+        browser("u1", "u2"),
+      ),
+    ).toEqual([
+      m("u1"),
+      m("a1", "assistant"),
+      m("u2"),
+      m("a2bis", "assistant"),
+    ]);
+    // Sans trou, la liste régénérée s'écrit telle quelle.
+    const regenerated = [
+      m("u1"),
+      m("a1", "assistant"),
+      m("u2"),
+      m("a2bis", "assistant"),
+    ];
+    expect(writtenHistory(base, regenerated, browser("u1", "a1", "u2"))).toBe(
+      regenerated,
     );
-    expect(lostHead([m("s", "activity"), m("a")], [m("b")])).toBe(true);
+  });
+
+  test("ni un tour du serveur, ni une reprise, ni un run vide, ni un run inconnu ne coupent", () => {
+    const late = [m("u1"), m("a1", "assistant"), m("r", "assistant")];
+    expect(
+      regenerateCut(base, { ids: ["u1", "a1"], mayCut: false }),
+    ).toBeUndefined();
+    expect(regenerateCut(base, browser())).toBeUndefined();
+    expect(
+      writtenHistory(base, late, { ids: ["u1", "a1"], mayCut: false }),
+    ).toEqual([...base, m("r", "assistant")]);
+    expect(writtenHistory(base, late)).toEqual([...base, m("r", "assistant")]);
   });
 });
 
@@ -793,6 +845,155 @@ describe("keepHistory", () => {
     expect(keepHistory([m("a"), m("b")], [m("b", "B modifié")])).toEqual([
       m("a"),
       m("b", "B modifié"),
+    ]);
+  });
+
+  const caller = (id: string, ...calls: string[]) => ({
+    id,
+    role: "assistant",
+    content: "",
+    toolCalls: calls.map((call) => ({
+      id: call,
+      type: "function",
+      function: { name: "outil", arguments: "{}" },
+    })),
+  });
+  const result = (id: string, call: string) => ({
+    id,
+    role: "tool",
+    toolCallId: call,
+    content: id,
+  });
+  const drawn = (id: string) => ({
+    id,
+    role: "activity",
+    activityType: "generative-ui-surface",
+    content: {},
+  });
+
+  test("un résultat d'outil nouveau se place après son appel et les résultats qui le suivent (#259)", () => {
+    const base = [
+      m("u1"),
+      caller("a", "x", "y"),
+      result("rx", "x"),
+      drawn("d"),
+      m("u2"),
+    ];
+    const next = [
+      m("u1"),
+      caller("a", "x", "y"),
+      result("rx", "x"),
+      result("ry", "y"),
+      m("u2"),
+      m("u3"),
+    ];
+    expect(keepHistory(base, next)).toEqual([
+      m("u1"),
+      caller("a", "x", "y"),
+      result("rx", "x"),
+      result("ry", "y"),
+      drawn("d"),
+      m("u2"),
+      m("u3"),
+    ]);
+  });
+
+  /** Un résultat d'outil de ce contenu. */
+  const answer = (id: string, call: string, content: unknown) => ({
+    id,
+    role: "tool",
+    toolCallId: call,
+    content,
+  });
+  const forwarded = "Forwarded to client";
+  const reconnecting = JSON.stringify({ ok: false, reconnecting: true });
+  const notRunYet =
+    "Not run: no result came back for this call before the conversation moved on. Run it again if you still need it, or say in your answer that you could not get it.";
+
+  test("une attente de transport que l'instantané a remplacée par la réponse disparaît (#259)", () => {
+    for (const waiting of [
+      forwarded,
+      JSON.stringify(forwarded),
+      reconnecting,
+      JSON.stringify({ ok: false, snapshotRequired: true }),
+    ]) {
+      const base = [
+        m("u1"),
+        caller("a", "x"),
+        answer("attente", "x", waiting),
+        m("u2"),
+      ];
+      const next = [
+        m("u1"),
+        caller("a", "x"),
+        answer("reponse", "x", '{"ok":true}'),
+      ];
+      expect(keepHistory(base, next)).toEqual([
+        m("u1"),
+        caller("a", "x"),
+        answer("reponse", "x", '{"ok":true}'),
+        m("u2"),
+      ]);
+    }
+  });
+
+  test("un vrai résultat ne cède ni à « non exécuté », ni à une attente, ni à un autre résultat (#259)", () => {
+    for (const real of ['{"ok":true}', { lignes: [1, 2] }, "Trois dossiers."])
+      for (const offered of [notRunYet, forwarded, reconnecting, "Autre."]) {
+        const base = [
+          m("u1"),
+          caller("a", "x"),
+          answer("vrai", "x", real),
+          m("u2"),
+        ];
+        const next = [
+          m("u1"),
+          caller("a", "x"),
+          answer("nouveau", "x", offered),
+          m("u3"),
+        ];
+        expect(keepHistory(base, next)).toEqual([
+          m("u1"),
+          caller("a", "x"),
+          answer("vrai", "x", real),
+          m("u2"),
+          m("u3"),
+        ]);
+      }
+  });
+
+  test("« non exécuté » cède au vrai résultat, pas à une attente (#259)", () => {
+    const base = [
+      m("u1"),
+      caller("a", "x"),
+      answer("nr", "x", notRunYet),
+      m("u2"),
+    ];
+    expect(
+      keepHistory(base, [m("u1"), caller("a", "x"), answer("r", "x", "Fait.")]),
+    ).toEqual([m("u1"), caller("a", "x"), answer("r", "x", "Fait."), m("u2")]);
+    expect(
+      keepHistory(base, [
+        m("u1"),
+        caller("a", "x"),
+        answer("p", "x", forwarded),
+        m("u3"),
+      ]),
+    ).toEqual([...base, m("u3")]);
+  });
+
+  test("un résultat dont l'appel est nouveau suit l'ordre de l'instantané (#259)", () => {
+    expect(
+      keepHistory(
+        [m("u1"), drawn("d")],
+        [m("u1"), caller("a", "y"), result("ry", "y"), m("fin")],
+      ),
+    ).toEqual([
+      m("u1"),
+      drawn("d"),
+      caller("a", "y"),
+      result("ry", "y"),
+      m("fin"),
     ]);
   });
 });
@@ -1115,5 +1316,513 @@ describe("une relecture échouée ou lente ne raccourcit pas l'historique (#242)
       before.slice(0, 3).map((message) => message.id),
     );
     expect(after[3]?.id).not.toBe(before[3]?.id);
+  }, 30_000);
+});
+
+/**
+ * Un run lancé sur le runner avec exactement ces messages, sans en ajouter : la forme d'un
+ * « Régénérer », d'une reprise (`resume`), ou d'un tour du serveur qui relit l'historique.
+ */
+async function runAsIs(
+  run: (request: never) => { subscribe: (observer: never) => unknown },
+  threadId: string,
+  messages: unknown[],
+  input: Record<string, unknown> = {},
+  ownerId?: string,
+) {
+  const agent = new EchoAgent();
+  agent.messages = messages as RunAgentInput["messages"];
+  const runId = randomUUID();
+  await new Promise<void>((resolve, reject) => {
+    run({
+      threadId,
+      ...(ownerId ? { ownerId } : {}),
+      agent,
+      input: {
+        runId,
+        threadId,
+        messages: agent.messages,
+        context: [],
+        tools: [],
+        state: {},
+        forwardedProps: {},
+        ...input,
+      },
+    } as never).subscribe({
+      next: () => {},
+      error: reject,
+      complete: resolve,
+    } as never);
+  });
+}
+
+describe("un instantané qui omet des messages de la base ne les efface pas (#259)", () => {
+  test("un tour que l'app n'a pas su lire, et qu'elle a donc retiré de l'écran, reste en base", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const runtime = mount(runner, { id: `u-${randomUUID()}` });
+    const threadId = await twoTurnsEvicted(runtime.handler, runner);
+
+    // L'app écarte un tour qu'elle ne sait pas lire (`readableTurns`) : l'écran ne l'a pas, le run
+    // suivant non plus.
+    const shown = await screen(runtime.handler, threadId);
+    const withoutUnreadable = shown.filter((_, index) => index !== 1);
+    expect(contents(withoutUnreadable)).toEqual(["Un", "Deux", "Reçu : Deux"]);
+    await say(runtime.handler, threadId, "Trois", withoutUnreadable);
+    await runner.flush();
+    expect(contents(await stored(threadId))).toEqual([
+      "Un",
+      "Reçu : Un",
+      "Deux",
+      "Reçu : Deux",
+      "Trois",
+      "Reçu : Trois",
+    ]);
+  }, 30_000);
+
+  test("une interface dessinée, que le client AG-UI retire de chaque run, reste en base", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const runtime = mount(runner, { id: `u-${randomUUID()}` });
+    const threadId = `t-${randomUUID()}`;
+    await say(runtime.handler, threadId, "Dessine");
+    await runner.flush();
+    const drawn = (await stored(threadId)).find(
+      (message) => (message as { role?: unknown }).role === "activity",
+    );
+    // Le Bot a bien dessiné : la base tient le message `activity`.
+    expect(drawn).toBeDefined();
+    if (!drawn) throw new Error("Le Bot n'a rien dessiné.");
+
+    // Le run suivant, tel que le client AG-UI le prépare à partir de l'écran : sans l'interface.
+    const client = new EchoAgent();
+    client.threadId = threadId;
+    client.messages = (await screen(
+      runtime.handler,
+      threadId,
+    )) as RunAgentInput["messages"];
+    expect(client.messages.map((message) => message.id)).toContain(drawn.id);
+    const prepared = (
+      client as unknown as {
+        prepareRunAgentInput: (parameters: { runId: string }) => RunAgentInput;
+      }
+    ).prepareRunAgentInput({ runId: randomUUID() });
+    expect(prepared.messages.map((message) => message.id)).not.toContain(
+      drawn.id,
+    );
+    await say(runtime.handler, threadId, "Merci", prepared.messages);
+    await runner.flush();
+
+    const after = await stored(threadId);
+    expect(after.map((message) => message.id)).toContain(drawn.id);
+    expect(
+      contents(after).filter((content) => typeof content === "string"),
+    ).toEqual(["Dessine", "Reçu : Dessine", "Merci", "Reçu : Merci"]);
+  }, 30_000);
+
+  test("un écran en retard, qui n'a pas les derniers tours, ne les efface pas en envoyant un message", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const runtime = mount(runner, { id: `u-${randomUUID()}` });
+    const threadId = await twoTurnsEvicted(runtime.handler, runner);
+
+    const late = (await screen(runtime.handler, threadId)).slice(0, 2);
+    await say(runtime.handler, threadId, "Trois", late);
+    await runner.flush();
+    expect(contents(await stored(threadId))).toEqual([
+      "Un",
+      "Reçu : Un",
+      "Deux",
+      "Reçu : Deux",
+      "Trois",
+      "Reçu : Trois",
+    ]);
+  }, 30_000);
+
+  test("« Régénérer » depuis un écran qui a un trou : le trou reste en base, seule la réponse régénérée change", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const runtime = mount(runner, { id: `u-${randomUUID()}` });
+    const threadId = await twoTurnsEvicted(runtime.handler, runner);
+    const before = await stored(threadId);
+
+    // L'écran n'a pas « Reçu : Un » (illisible), et régénère la dernière réponse.
+    const shown = await screen(runtime.handler, threadId);
+    const again = await runWith(runtime.handler, threadId, [
+      shown[0],
+      shown[2],
+    ]);
+    expect(again.body).toContain("Reçu : Deux");
+    await runner.flush();
+    const after = await stored(threadId);
+    expect(contents(after)).toEqual(["Un", "Reçu : Un", "Deux", "Reçu : Deux"]);
+    expect(after.slice(0, 3).map((message) => message.id)).toEqual(
+      before.slice(0, 3).map((message) => message.id),
+    );
+    expect(after[3]?.id).not.toBe(before[3]?.id);
+  }, 30_000);
+
+  test("un tour du serveur sans nouveau message, sur une liste en retard, ne coupe rien", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const runtime = mount(runner, { id: `u-${randomUUID()}` });
+    const threadId = await twoTurnsEvicted(runtime.handler, runner);
+    const late = (await screen(runtime.handler, threadId)).slice(0, 2);
+
+    // Le tour relit la conversation (le verrou ou `loadThread` le font), puis part de sa liste.
+    expect(await runner.ensureLoaded(threadId)).toBe("loaded");
+    const view = serverRunnerView(runner);
+    await runAsIs(view.run.bind(view) as never, threadId, late);
+    await runner.flush();
+    expect(contents(await stored(threadId))).toEqual([
+      "Un",
+      "Reçu : Un",
+      "Deux",
+      "Reçu : Deux",
+      "Reçu : Reçu : Un",
+    ]);
+  }, 30_000);
+
+  test("un « Régénérer » sur une mémoire non relue ne coupe rien : la mémoire ne tient pas la base", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const owner = { id: `u-${randomUUID()}` };
+    const runtime = mount(runner, owner);
+    const threadId = await twoTurnsEvicted(runtime.handler, runner);
+    const shown = await screen(runtime.handler, threadId);
+
+    // Évincée de nouveau, et le run part sans relecture (une éviction entre la relecture du crochet
+    // et le run) : la mémoire n'a que ce run, rien n'est coupé.
+    ɵGLOBAL_STORE.clear();
+    await runAsIs(
+      runner.run.bind(runner) as never,
+      threadId,
+      shown.slice(0, -1),
+      {},
+      owner.id,
+    );
+    await runner.flush();
+    expect(contents(await stored(threadId))).toEqual([
+      "Un",
+      "Reçu : Un",
+      "Deux",
+      "Reçu : Deux",
+      "Reçu : Deux",
+    ]);
+  }, 30_000);
+
+  test("une reprise (`resume`) sans nouveau message, sur une liste en retard, ne coupe rien", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const owner = { id: `u-${randomUUID()}` };
+    const runtime = mount(runner, owner);
+    const threadId = await twoTurnsEvicted(runtime.handler, runner);
+    const late = (await screen(runtime.handler, threadId)).slice(0, 2);
+
+    await runAsIs(
+      runner.run.bind(runner) as never,
+      threadId,
+      late,
+      { resume: [{ interruptId: "i-1", status: "resolved", payload: {} }] },
+      owner.id,
+    );
+    await runner.flush();
+    expect(contents(await stored(threadId))).toEqual([
+      "Un",
+      "Reçu : Un",
+      "Deux",
+      "Reçu : Deux",
+      "Reçu : Reçu : Un",
+    ]);
+  }, 30_000);
+
+  /** Une conversation en base qui a appelé un outil (`call`), relue comme après un rechargement. */
+  async function withToolCall(runner: PostgresAgentRunner, prior: unknown[]) {
+    const ownerId = `u-${randomUUID()}`;
+    const threadId = `t-${randomUUID()}`;
+    await runDirect(runner, threadId, ownerId, "Et ensuite ?", prior);
+    ɵGLOBAL_STORE.clear();
+    expect(await runner.ensureLoaded(threadId)).toBe("loaded");
+    return { ownerId, threadId, before: await stored(threadId) };
+  }
+
+  function toolCallMessages(call: string) {
+    return {
+      asked: { id: randomUUID(), role: "user", content: "Ouvre le site." },
+      caller: {
+        id: randomUUID(),
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: call,
+            type: "function",
+            function: { name: "computer_request_help", arguments: "{}" },
+          },
+        ],
+      },
+      drawn: {
+        id: randomUUID(),
+        role: "activity",
+        activityType: "generative-ui-surface",
+        content: { operations: [] },
+      },
+    };
+  }
+
+  test("une reprise de relais remplace l'attente à sa place, même avec une interface que l'écran ne renvoie pas", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const call = `call-${randomUUID()}`;
+    const { asked, caller, drawn } = toolCallMessages(call);
+    const waiting = {
+      id: randomUUID(),
+      role: "tool",
+      toolCallId: call,
+      content: JSON.stringify({ ok: false, reconnecting: true }),
+    };
+    const { ownerId, threadId, before } = await withToolCall(runner, [
+      asked,
+      caller,
+      waiting,
+      drawn,
+    ]);
+    expect(before.map((message) => message.id).slice(0, 4)).toEqual([
+      asked.id,
+      caller.id,
+      waiting.id,
+      drawn.id,
+    ]);
+
+    // `handoff-resume.ts` : l'attente retirée, le vrai résultat juste après l'appel ; le client
+    // AG-UI ne renvoie pas l'interface dessinée.
+    const answer = {
+      id: randomUUID(),
+      role: "tool",
+      toolCallId: call,
+      content: JSON.stringify({ ok: true }),
+    };
+    const sent: unknown[] = before.filter(
+      (message) => message.id !== waiting.id && message.id !== drawn.id,
+    );
+    sent.splice(2, 0, answer);
+    await runAsIs(
+      runner.run.bind(runner) as never,
+      threadId,
+      sent,
+      {},
+      ownerId,
+    );
+    await runner.flush();
+    const after = await stored(threadId);
+    expect(after.map((message) => message.id)).toEqual([
+      asked.id,
+      caller.id,
+      answer.id,
+      drawn.id,
+      before[4]?.id,
+      before[5]?.id,
+      after[6]?.id,
+    ]);
+  }, 30_000);
+
+  test("la réparation d'un appel resté sans résultat se place après l'appel, pas après le nouveau message", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const call = `call-${randomUUID()}`;
+    const { asked, caller, drawn } = toolCallMessages(call);
+    const { ownerId, threadId, before } = await withToolCall(runner, [
+      asked,
+      caller,
+      drawn,
+    ]);
+
+    // `channel-chat.tsx` : le nouveau message, puis `repairUnansweredToolCalls` répond à l'appel
+    // juste après lui.
+    const repair = {
+      id: randomUUID(),
+      role: "tool",
+      toolCallId: call,
+      content: "Not run: no result came back for this call.",
+    };
+    const typed = { id: randomUUID(), role: "user", content: "Et alors ?" };
+    const sent: unknown[] = before.filter((message) => message.id !== drawn.id);
+    sent.splice(2, 0, repair);
+    sent.push(typed);
+    await runAsIs(
+      runner.run.bind(runner) as never,
+      threadId,
+      sent,
+      {},
+      ownerId,
+    );
+    await runner.flush();
+    const after = await stored(threadId);
+    expect(after.map((message) => message.id)).toEqual([
+      asked.id,
+      caller.id,
+      repair.id,
+      drawn.id,
+      before[3]?.id,
+      before[4]?.id,
+      typed.id,
+      after[7]?.id,
+    ]);
+    expect(after).toHaveLength(8);
+  }, 30_000);
+
+  const NOT_RUN =
+    "Not run: no result came back for this call before the conversation moved on. Run it again if you still need it, or say in your answer that you could not get it.";
+
+  test("S2 : un résultat que l'app ne sait pas lire reste en base, et le « non exécuté » de l'app n'y entre pas", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const call = `call-${randomUUID()}`;
+    const { asked, caller } = toolCallMessages(call);
+    const unreadable = {
+      id: randomUUID(),
+      role: "tool",
+      toolCallId: call,
+      content: { lignes: [1, 2, 3] },
+    };
+    const { ownerId, threadId, before } = await withToolCall(runner, [
+      asked,
+      caller,
+      unreadable,
+    ]);
+    expect(before.map((message) => message.id).slice(0, 3)).toEqual([
+      asked.id,
+      caller.id,
+      unreadable.id,
+    ]);
+
+    // L'app écarte le résultat qu'elle ne sait pas lire (`readableTurns`), et
+    // `repairUnansweredToolCalls` répond à l'appel par « non exécuté » avant le nouveau message.
+    const repair = {
+      id: randomUUID(),
+      role: "tool",
+      toolCallId: call,
+      content: NOT_RUN,
+    };
+    const typed = { id: randomUUID(), role: "user", content: "Et alors ?" };
+    const sent: unknown[] = before.filter(
+      (message) => message.id !== unreadable.id,
+    );
+    sent.splice(2, 0, repair);
+    sent.push(typed);
+    await runAsIs(
+      runner.run.bind(runner) as never,
+      threadId,
+      sent,
+      {},
+      ownerId,
+    );
+    await runner.flush();
+    const after = await stored(threadId);
+    expect(after.map((message) => message.id)).toEqual([
+      asked.id,
+      caller.id,
+      unreadable.id,
+      before[3]?.id,
+      before[4]?.id,
+      typed.id,
+      after[6]?.id,
+    ]);
+    expect(after[2]?.content).toEqual({ lignes: [1, 2, 3] });
+    expect(after).toHaveLength(7);
+  }, 30_000);
+
+  test("S1 : un onglet en retard qui tient encore l'attente n'efface pas la réponse de la reprise", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const call = `call-${randomUUID()}`;
+    const { asked, caller } = toolCallMessages(call);
+    // La reprise faite dans un onglet : la base tient la réponse, et ce qui a suivi.
+    const resumed = {
+      id: randomUUID(),
+      role: "tool",
+      toolCallId: call,
+      content: JSON.stringify({ ok: true }),
+    };
+    const { ownerId, threadId, before } = await withToolCall(runner, [
+      asked,
+      caller,
+      resumed,
+    ]);
+
+    // L'autre onglet tient encore l'attente, que `withoutWaitingPlaceholders` ne retire pas, et la
+    // personne y écrit.
+    const waiting = {
+      id: randomUUID(),
+      role: "tool",
+      toolCallId: call,
+      content: "Forwarded to client",
+    };
+    const typed = { id: randomUUID(), role: "user", content: "Tu y es ?" };
+    await runAsIs(
+      runner.run.bind(runner) as never,
+      threadId,
+      [before[0], before[1], waiting, typed],
+      {},
+      ownerId,
+    );
+    await runner.flush();
+    const after = await stored(threadId);
+    expect(after.map((message) => message.id)).toEqual([
+      asked.id,
+      caller.id,
+      resumed.id,
+      before[3]?.id,
+      before[4]?.id,
+      typed.id,
+      after[6]?.id,
+    ]);
+    expect(after).toHaveLength(7);
+  }, 30_000);
+
+  test("la suite d'une étape retenue remplace le « non exécuté » que l'app avait mis par le vrai résultat", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const call = `call-${randomUUID()}`;
+    const { asked, caller } = toolCallMessages(call);
+    // L'étape attend la personne ; elle écrit entre-temps, et l'app répond à l'appel par « non
+    // exécuté » (`repairUnansweredToolCalls`).
+    const repair = {
+      id: randomUUID(),
+      role: "tool",
+      toolCallId: call,
+      content: NOT_RUN,
+    };
+    const { threadId, before } = await withToolCall(runner, [
+      asked,
+      caller,
+      repair,
+    ]);
+
+    // La personne accepte : la suite du serveur part de l'instantané où le tour s'était arrêté, plus
+    // la réponse de l'étape (`turnMessages`).
+    const done = {
+      id: randomUUID(),
+      role: "tool",
+      toolCallId: call,
+      content: JSON.stringify({ ok: true, saved: "rapport.pdf" }),
+    };
+    const view = serverRunnerView(runner);
+    await runAsIs(view.run.bind(view) as never, threadId, [
+      before[0],
+      before[1],
+      done,
+    ]);
+    await runner.flush();
+    const after = await stored(threadId);
+    expect(after.map((message) => message.id)).toEqual([
+      asked.id,
+      caller.id,
+      done.id,
+      before[3]?.id,
+      before[4]?.id,
+      after[5]?.id,
+    ]);
+    expect(after).toHaveLength(6);
   }, 30_000);
 });

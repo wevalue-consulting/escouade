@@ -459,8 +459,7 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - L'avis de l'app dit ce qui est vrai : « Impossible de charger les messages précédents. Ils
     restent enregistrés, mais le collègue IA répond sans eux. », dans une conversation comme avec un
     collègue IA seul.
-  - Reste ouvert : une liste qui garde le début et la fin mais perd un message du milieu s'écrit
-    encore plus courte (#259).
+  - Un message perdu au milieu ou en fin de liste : voir #259, plus bas.
 - **Langue : le bandeau « Reprendre la tâche » dit pourquoi la reprise échoue en français** (#247,
   suite de #188). Il montrait la raison anglaise que lit le modèle (« The handoff could not be
   reached… »). Il la dit maintenant comme la carte d'aide : le texte de son identifiant, ou une
@@ -490,6 +489,29 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   serveur distant : son coût ne dépend que du texte du runtime, et ce qu'elle cite des arguments
   est échappé (sauts de ligne Unicode compris) et plafonné. Ce que la conversation enregistre ne
   change pas. La validation elle-même ne change pas : un appel invalide ne s'exécute toujours pas.
+- **Conversations : un message absent de l'écran n'est plus effacé de la base** (#259, suite de
+  #242, spec 12 §1). L'historique écrit en base est la liste que le navigateur envoie avec le run.
+  Un message qui manquait à cette liste, au milieu ou en fin, disparaissait de la base. C'était
+  le cas d'un tour que l'app ne sait pas lire et retire de l'écran, de chaque interface dessinée
+  par un collègue IA (message `activity`, que le client AG-UI retire de chaque run), et des
+  derniers tours qu'un écran en retard n'a pas encore. Désormais :
+  - Un run qui porte un message nouveau (celui de la personne, ou le résultat d'un outil) ne coupe
+    rien : chaque message de la base reste à sa place, et les nouveaux suivent. Le résultat d'un
+    outil se place juste après son appel.
+  - Un appel garde un seul résultat, le plus sûr. Une attente de transport (« Forwarded to
+    client », une reprise demandée) cède la place à toute autre réponse, comme celle d'une reprise
+    de relais. Un « non exécuté », c'est-à-dire toute réponse qui commence par `Not run: `, celle
+    de l'app comme celles du serveur, cède la place à un vrai résultat, comme celui qu'apporte la
+    suite d'une étape retenue. Un vrai résultat ne cède jamais : ni au « non exécuté » de l'app qui
+    ne sait pas le lire, ni à l'attente qu'un onglet en retard tient encore.
+  - Seul « Régénérer » coupe : un run du navigateur qui ne renvoie que des messages déjà en base,
+    sans reprise (`resume`). Il remplace ce qui suit le dernier message renvoyé, et garde les trous
+    d'avant. Un tour lancé par le serveur ne coupe jamais, même sans message nouveau.
+  - Une conversation dont la liste a dû être complétée est relue en base à la lecture suivante.
+    Une conversation qui contient une interface dessinée l'est donc après chaque message.
+  - Limite : un « Régénérer » parti d'une conversation que le serveur n'avait pas relue en base ne
+    coupe rien, et garde l'ancienne réponse, suivie de la nouvelle. L'app ne propose pas
+    « Régénérer » ; un autre client AG-UI le peut.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
