@@ -398,7 +398,7 @@ test("la tête passe d'au travail à a fini à la relecture de la boîte, puis r
   // La boîte n'est pas encore relue : toujours au travail, jamais une image au repos.
   expect(shown()).toBe("working");
   view.rerender(
-    <Face doneMs={40} signals={{ ...REST, checkedAt: Date.now() + 1 }} />,
+    <Face doneMs={40} signals={{ ...REST, checkedAt: Date.now() + 1_000 }} />,
   );
   expect(shown()).toBe("done");
   await waitFor(() => expect(shown()).toBe("idle"));
@@ -426,7 +426,8 @@ test("après un rechargement, le collègue est au repos : « a fini » ne se gar
     <Face doneMs={DONE_MS} signals={{ ...AT_WORK, checkedAt: 1 }} />,
     { wrapper },
   );
-  const checked = { ...REST, checkedAt: Date.now() + 1 };
+  // Relue après l'arrêt du rendu suivant, quelle que soit la milliseconde où il tombe.
+  const checked = { ...REST, checkedAt: Date.now() + 1_000 };
   view.rerender(<Face doneMs={DONE_MS} signals={checked} />);
   expect(view.container.querySelector("output")?.textContent).toBe("done");
   view.unmount();

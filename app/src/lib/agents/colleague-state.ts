@@ -9,10 +9,10 @@
  *
  * | État | Dans la conversation | Dans la barre latérale |
  * |---|---|---|
- * | attend une validation | une carte en attente de `GET /api/approvals` avec le `botId` du collègue et le `threadId` de la conversation | idem, pour la conversation de la ligne |
- * | au travail | le tour en cours (`turnsInFlight`) ou repris par le serveur (`carryingOn`), ou ce que la barre latérale en sait : le `busy` et le `work` de sa ligne, le `work` de la conversation | le drapeau `busy` de la conversation, ou du `work` |
+ * | attend une validation | une demande `pending` de `GET /api/approvals` avec le `botId` du collègue et le `threadId` de la conversation ; pas les questions | idem, pour la conversation de la ligne |
+ * | au travail | le tour en cours (`turnsInFlight`), repris par le serveur (`carryingOn`) ou porté par la jonction du fil (`joinCarries`), ou ce que la barre latérale en sait : le `busy` et le `work` de sa ligne, le `work` de la conversation | le drapeau `busy` de la conversation, ou toute entrée de son `work` |
  * | réfléchit | même marqueur ; animation `thinking` sans appel d'outil en cours, `working` pendant un appel | même marqueur |
- * | a fini | le dernier signal « au travail » vient de s'éteindre sans carte en attente : 30 secondes ; pas pour un `busy` perdu (`ColleagueSignals.busy`) | idem |
+ * | a fini | le dernier signal « au travail » vient de s'éteindre, et la boîte a été relue depuis sans carte pour lui (12 secondes d'attente au plus) : 30 secondes ; pas pour un `busy` perdu (`ColleagueSignals.busy`) | idem |
  *
  * Ordre quand plusieurs valent : attend une validation, puis au travail, puis a fini. « A fini » se
  * calcule ici et ne se garde pas : après un rechargement, le collègue est au repos.

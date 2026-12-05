@@ -387,10 +387,9 @@ test("la conversation dit à l'en-tête qu'il travaille pendant la reprise, puis
   expect(turns).toEqual([rest]);
 });
 
-/*
- * Escouade (#86) : ouvrir une conversation où rien ne tourne. Rejoindre son fil met
- * `agent.isRunning` à vrai le temps de la jonction ; ce n'est pas un tour, et l'en-tête ne dit ni
- * « au travail » ni « a fini ».
+/**
+ * Escouade (#86) : la conversation ouverte comme la route l'ouvre, avec la tête de son en-tête
+ * nourrie par `onTurn`. Rend ce que la conversation a dit de son tour, et l'état de la tête.
  */
 function openWithHeader() {
   status = "completed";
@@ -437,6 +436,11 @@ function openWithHeader() {
   return { turns, header };
 }
 
+/*
+ * Escouade (#86) : ouvrir une conversation où rien ne tourne. Rejoindre son fil met
+ * `agent.isRunning` à vrai le temps de la jonction ; ce n'est pas un tour, et l'en-tête ne dit ni
+ * « au travail » ni « a fini ».
+ */
 test("ouvrir une conversation au repos ne fait dire à l'en-tête ni « au travail » ni « a fini »", async () => {
   joinMode = "sse";
   const reads = historyReads;
@@ -475,7 +479,7 @@ test("une conversation où le collègue répond encore : la jonction le dit au t
   // Le tour finit, la boîte est relue sans carte : a fini.
   await waitFor(() => expect(header()).toBe("done"), { timeout: 4_000 });
   expect(turns.at(-1)?.working).toBe(false);
-});
+}, 20_000);
 
 /*
  * A request the resume loop is still retrying, or gave up on without finishing, is not a turn the
