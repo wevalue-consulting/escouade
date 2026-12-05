@@ -219,6 +219,7 @@ Restent sous le nom OpenBot, en anglais :
   ordinateur », modèle d'IA, données d'utilisation, mises à jour, fenêtres de validation,
   autorisations de la dictée) ;
 - l'extension Recorder, dans l'interface et dans les messages du serveur qui la concernent ;
+- l'application mobile, retirée (#21), que la page Notifications des réglages cite encore ;
 - l'offre d'hébergement de l'amont, dans l'édition personnelle.
 
 En français, ces mêmes textes disent « Escouade », quel que soit le `product_name` : « l'application

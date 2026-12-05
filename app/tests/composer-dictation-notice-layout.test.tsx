@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { PRODUCT } from "@/lib/product-name";
 
 /**
  * The microphone's notice never moves the message box and never lands on anything. Home centres the
@@ -27,8 +28,8 @@ const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
-const NOTICE =
-  "OpenBot couldn't find a microphone. Connect one, then try again.";
+// Escouade (#121) : le nom du produit est celui du paquet avec lequel l'app est construite.
+const NOTICE = `${PRODUCT} couldn't find a microphone. Connect one, then try again.`;
 /** The desktop app's dictation runs on macOS and Windows; Chromium on Linux CI says it is a Mac. */
 const MAC =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
@@ -166,14 +167,14 @@ function box(page: Page) {
  * tasks' row, the box and the hint under it.
  */
 function regions(page: Page) {
-  return page.evaluate(() => {
+  return page.evaluate((product) => {
     const rect = (element: Element | null | undefined) => {
       if (!element) return null;
       const { top, bottom, left, right } = element.getBoundingClientRect();
       return { top, bottom, left, right };
     };
     const hint = [...document.querySelectorAll("p")].find((p) =>
-      p.textContent?.startsWith("OpenBot picks the right Bot"),
+      p.textContent?.startsWith(`${product} picks the right Bot`),
     );
     return {
       notice: rect(document.querySelector('[role="alert"]')),
@@ -184,7 +185,7 @@ function regions(page: Page) {
         hint: rect(hint),
       },
     };
-  });
+  }, PRODUCT);
 }
 
 const overlaps = (a: Rect, b: Rect) =>
