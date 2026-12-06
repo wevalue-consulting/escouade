@@ -39,6 +39,7 @@ const ALICE_ODD_TEXT = "aaaaaaaa-8888-4888-8888-aaaaaaaaaaaa";
 const ALICE_ODD_FOLDER = "aaaaaaaa-9999-4999-8999-aaaaaaaaaaaa";
 /** Les caractères qui ne doivent jamais arriver au modèle : un nul, une étiquette, un forçage. */
 const TAG = "\u{E0049}\u{E0047}\u{E004E}";
+// biome-ignore lint/suspicious/noControlCharactersInRegex: les repérer est le but.
 const UNSEEN = /[\u0000\u202E\u{E0000}-\u{E007F}]/u;
 const ALICE_SECRET = "Budget : 120 000 euros, à ne pas diffuser.";
 
