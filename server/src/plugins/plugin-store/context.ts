@@ -37,6 +37,7 @@ import { type Decides, type SchemeKind, schemeKind } from "../broker";
 import {
   type CatalogueEntry,
   catalogueEntry,
+  laSuiteDriveFor,
   laSuiteFor,
   oauthEndpointsFor,
 } from "../catalogue";
@@ -2230,7 +2231,7 @@ export function createStoreContext(options: PluginStoreOptions) {
    * Escouade (#75) : révoquer chez le fournisseur d'identité le jeton de rafraîchissement d'une
    * personne, avant que le coffre ne le révoque à son tour (RFC 7009).
    *
-   * Aujourd'hui pour Docs seulement, et seulement quand l'exploitant a écrit
+   * Aujourd'hui pour Docs et Fichiers (#76), et seulement quand l'exploitant a écrit
    * `LASUITE_OIDC_REVOCATION_URL` : sans elle, `null`, et rien ne part. Avec `offline_access`, que
    * Docs demande par défaut, la session hors ligne resterait valide chez Keycloak jusqu'à son
    * expiration : c'est ce que ceci arrête.
@@ -2253,8 +2254,12 @@ export function createStoreContext(options: PluginStoreOptions) {
       }
     | null
   > {
-    if (input.serverId !== "lasuite-docs") return null;
-    const revocationUrl = laSuiteFor()?.revocationUrl;
+    // Escouade (#76) : Fichiers aussi, derrière le même fournisseur d'identité et la même variable.
+    if (input.serverId !== "lasuite-docs" && input.serverId !== "lasuite-drive")
+      return null;
+    const revocationUrl = (
+      input.serverId === "lasuite-docs" ? laSuiteFor() : laSuiteDriveFor()
+    )?.revocationUrl;
     if (!revocationUrl) return null;
     let client: OAuthClient | null;
     let refreshToken: string;

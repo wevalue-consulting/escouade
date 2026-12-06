@@ -1085,7 +1085,7 @@ export function serverMethods(context: StoreContext) {
        * client n'a pas pu servir), et le retrait continue.
        */
       const clientForRevocation =
-        serverId === "lasuite-docs"
+        serverId === "lasuite-docs" || serverId === "lasuite-drive"
           ? await storedOAuthClient(serverId).catch(() => null)
           : null;
 

@@ -23,6 +23,15 @@ const LASUITE_HTTPS = {
   LASUITE_OIDC_TOKEN_URL:
     "https://auth.ministere.example/realms/agents/protocol/openid-connect/token",
 };
+/**
+ * Escouade (#76) : Fichiers (Drive), en https, sans Docs : les mêmes adresses du fournisseur
+ * d'identité, et sa propre origine.
+ */
+const DRIVE_HTTPS = {
+  LASUITE_DRIVE_URL: "https://fichiers.ministere.example",
+  LASUITE_OIDC_AUTHORIZATION_URL: LASUITE_HTTPS.LASUITE_OIDC_AUTHORIZATION_URL,
+  LASUITE_OIDC_TOKEN_URL: LASUITE_HTTPS.LASUITE_OIDC_TOKEN_URL,
+};
 /** Escouade : la configuration Grist (`grist-config.ts`), en https. */
 const GRIST_HTTPS = {
   LASUITE_GRIST_URL: "https://grist.ministere.example",
@@ -128,10 +137,13 @@ describe("which servers this deployment will talk to", () => {
         const configured =
           entry.configuredBy === "grist"
             ? `${GRIST_HTTPS.LASUITE_GRIST_URL}${entry.path}`
-            : `${LASUITE_HTTPS.LASUITE_DOCS_URL}${entry.path}`;
+            : entry.configuredBy === "lasuite-drive"
+              ? `${DRIVE_HTTPS.LASUITE_DRIVE_URL}${entry.path}`
+              : `${LASUITE_HTTPS.LASUITE_DOCS_URL}${entry.path}`;
         expect(
           resolveServerUrl(entry.key, "https://evil.test", {
             ...LASUITE_HTTPS,
+            ...DRIVE_HTTPS,
             ...GRIST_HTTPS,
           })?.url,
         ).toBe(configured);
@@ -191,14 +203,23 @@ describe("whose credential a server uses", () => {
   test("a user-oauth entry pins its own endpoints over https and asks for a scope", () => {
     for (const entry of CATALOGUE) {
       if (entry.auth.kind !== "user-oauth") continue;
-      if (entry.auth.issuer === "lasuite") {
+      if (
+        entry.auth.issuer === "lasuite" ||
+        entry.auth.issuer === "lasuite-drive"
+      ) {
         // Escouade : les adresses du fournisseur d'identité sont celles de la configuration (https,
         // ou http pour un hôte nommé dans MCP_ALLOWED_HOSTS : règle de `lasuite.ts`). L'entrée n'en
-        // porte aucune, et rien n'est rendu sans configuration.
+        // porte aucune, et rien n'est rendu sans configuration. #76 : Docs et Fichiers partagent ces
+        // adresses, mais chacun ne s'ouvre qu'avec sa propre origine, et sans l'autre.
         expect(entry.auth.authorizationUrl).toBe("");
         expect(entry.auth.tokenUrl).toBe("");
         expect(oauthEndpointsFor(entry.auth, {})).toBeNull();
-        const endpoints = oauthEndpointsFor(entry.auth, LASUITE_HTTPS);
+        const own =
+          entry.auth.issuer === "lasuite" ? LASUITE_HTTPS : DRIVE_HTTPS;
+        const other =
+          entry.auth.issuer === "lasuite" ? DRIVE_HTTPS : LASUITE_HTTPS;
+        expect(oauthEndpointsFor(entry.auth, other)).toBeNull();
+        const endpoints = oauthEndpointsFor(entry.auth, own);
         expect(endpoints?.authorizationUrl).toBe(
           LASUITE_HTTPS.LASUITE_OIDC_AUTHORIZATION_URL,
         );

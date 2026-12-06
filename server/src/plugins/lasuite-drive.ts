@@ -1,0 +1,1106 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import {
+  ACCEPTED_PDF_MIME,
+  MAX_PDF_BYTES,
+  mediaTypeOf,
+} from "@openbot/shared/attachments";
+import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
+import {
+  extractPdfText,
+  pdfCutNote,
+  pdfFileRefusal,
+} from "../documents/pdf-text";
+import { laSuiteDriveFor } from "./catalogue";
+import { asResult, isTextual, readOpening } from "./google-drive-rest";
+import { storageUrlAdmitted } from "./lasuite";
+import { documentIdSegment, jsonWithin } from "./lasuite-docs";
+import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
+
+/**
+ * Escouade (#76) : Fichiers (Drive, La Suite numérique) par son API externe, le serveur d'outils du
+ * connecteur, dans le processus.
+ *
+ * Même contrat et même modèle que `lasuite-docs.ts` : chaque appel part avec le jeton d'accès de la
+ * personne qui demande, que Fichiers fait vérifier par le fournisseur d'identité (introspection) ; un
+ * appel ne voit que ce qu'elle voit. Vérifié dans le code de Drive v1.1.1 (`core/api/viewsets.py`,
+ * `core/external_api/`).
+ *
+ * LIRE UN FICHIER. L'action `download` de l'API externe ne rend pas le contenu : c'est une
+ * redirection (302) vers `{MEDIA_BASE_URL}/media/item/<id>/<nom>`, la même adresse que le champ `url`
+ * d'un élément. Cette adresse est gardée par le proxy de Fichiers, qui demande à Drive si la requête a
+ * le droit de lire (`media-auth`) ; dans la configuration livrée par Drive, cette question va à l'API
+ * du navigateur, qui ne lit que le cookie de session : un jeton y est anonyme, et refusé. L'exploitant
+ * de Fichiers ouvre donc la lecture en deux réglages (`docs/guide/administrateurs.md`) : l'action
+ * `media_auth` dans `EXTERNAL_API`, et une route du proxy qui envoie à l'API externe la question des
+ * requêtes qui portent un jeton. Sans eux, `read_file` dit pourquoi il n'a rien lu. Le jeton ne part
+ * que vers cette adresse, sur l'origine de Fichiers, au chemin du fichier demandé ; le proxy le
+ * remplace par la signature du stockage objet avant d'aller y chercher le fichier.
+ *
+ * DÉPOSER UN FICHIER. Trois requêtes, toutes après la validation de la personne : Fichiers réserve
+ * l'élément et rend une adresse pré-signée (une minute par défaut), le contenu y part, puis Fichiers
+ * est prévenu que l'envoi est fini (`upload-ended`) et analyse le fichier. L'adresse pré-signée est
+ * chez le stockage objet de l'exploitant : un second hôte de sortie, que l'exploitant nomme dans
+ * `LASUITE_DRIVE_STORAGE_URL`. Une adresse ailleurs n'est pas appelée, et le jeton n'y va jamais.
+ *
+ * CE QUE CE MODULE NE FAIT PAS, ET C'EST VOULU :
+ * - aucun partage : ni accès, ni invitation, ni lien (`item_access`, `item_invitation`,
+ *   `batch_share`, `link_configuration`) ;
+ * - aucune modification, suppression, déplacement, duplication ni renommage d'un élément existant ;
+ * - aucune création de dossier ;
+ * - aucune requête libre : les chemins sont écrits ici, les identifiants venus du modèle sont des
+ *   UUID vérifiés, et aucune adresse de page suivante n'est suivie ;
+ * - aucune autre adresse que l'API de la configuration, la route du fichier lu sur la même origine,
+ *   et le stockage objet configuré pour un dépôt. Aucune redirection n'est suivie.
+ *
+ * La seule écriture, `upload_file`, est soumise à la personne à chaque fois (`alwaysAsk` de
+ * l'entrée). Descriptions et résultats en anglais, pour le modèle, comme les autres connecteurs.
+ * Chaque résultat porte les identifiants touchés (`identifiers`), que le registre garde à la place du
+ * contenu.
+ */
+
+/** Assez long pour un fichier de quelques mégaoctets, assez court pour ne pas tenir un tour ouvert. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
+/** Combien d'éléments une liste rend. */
+const PAGE_SIZE = 25;
+
+/** Le plus long JSON lu de Fichiers, et le plus long corps d'erreur : comme pour Docs. */
+const MAX_DRIVE_RESPONSE_CHARS = 2_000_000;
+
+/**
+ * Le plus gros fichier déposé, en octets UTF-8 : un texte que le modèle écrit, pas une archive. Bien
+ * au-dessous de ce que Fichiers accepte (`DATA_UPLOAD_MAX_MEMORY_SIZE`, 2 Go par défaut).
+ */
+export const MAX_UPLOAD_BYTES = 1_000_000;
+
+/** Le plus long nom de fichier : Fichiers garde 255 caractères de titre. */
+const MAX_FILENAME_LENGTH = 255;
+
+/**
+ * Les extensions qu'un dépôt peut porter, et le type annoncé au stockage objet. Des textes, que
+ * Fichiers admet par défaut (`FILE_EXTENSIONS_ALLOWED`) et dont il reconnaît le type à l'analyse ; la
+ * carte de validation les montre tels quels.
+ */
+const UPLOAD_TYPES: Readonly<Record<string, string>> = Object.freeze({
+  ".md": "text/markdown",
+  ".txt": "text/plain",
+  ".csv": "text/csv",
+});
+
+/**
+ * Le texte d'un PDF doit tenir dans un résultat d'outil, avec la place du nom et de la note de coupe,
+ * comme pour Microsoft 365.
+ */
+const PDF_RESULT_CHARACTERS = MAX_RESULT_CHARS - 1_000;
+
+const TOOLS: readonly McpTool[] = Object.freeze([
+  {
+    name: "search_files",
+    description:
+      "Search, by words in their name, the files and folders the person can open in Drive (Fichiers, La Suite numérique). Returns names, links, last update, and the fileId that read_file takes or the folderId that list_folder takes. Reads only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description: "Words to look for in file and folder names.",
+        },
+      },
+      required: ["query"],
+    },
+  },
+  {
+    name: "list_files",
+    description:
+      "List the top-level files and folders the person can open in Drive, most recently updated first, with names, links and their fileId or folderId. Use list_folder for what is inside a folder. Reads only.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "list_folder",
+    description:
+      "List the files and folders directly inside one Drive folder, with names, links and their fileId or folderId. Reads only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        folderId: {
+          type: "string",
+          description: "The folder's id, from a search or a list.",
+        },
+      },
+      required: ["folderId"],
+    },
+  },
+  {
+    name: "read_file",
+    description:
+      "Read one Drive file by its fileId: its name, type, size and dates, and its text when it is a text file (plain text, Markdown, CSV, JSON…) or a PDF. Other files (office documents, images) are described, not read. Reads only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        fileId: {
+          type: "string",
+          description: "The file's id, from a search or a list.",
+        },
+      },
+      required: ["fileId"],
+    },
+  },
+  {
+    name: "upload_file",
+    description: `Put a new text file in the person's Drive, in their name: a file name ending in .md, .txt or .csv, and its content, at the top level of their Drive or inside a folder. The person is always asked to approve this first, and reads the name and content on the approval card. At the top level, only the person can open the file until they share it in Drive. Inside a folder, everybody who can open the folder can open it at once, so all of it must fit on the card: at most ${APPROVAL_PREVIEW_CHARS} characters of content and nothing that looks like a password, a key or a token; put a longer file at the top level. At most ${MAX_UPLOAD_BYTES} bytes. It cannot change, move, share or delete any file.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        filename: {
+          type: "string",
+          description:
+            "The file's name, with its extension: .md, .txt or .csv.",
+        },
+        content: {
+          type: "string",
+          description: "The file's content, as text.",
+        },
+        folderId: {
+          type: "string",
+          description:
+            "The folderId of the folder to put it in. Leave out to put it at the top level.",
+        },
+      },
+      required: ["filename", "content"],
+    },
+  },
+]);
+
+/**
+ * `actorId` : la personne pour qui l'appel est fait, que le transport passe à chaque connecteur
+ * (`plugin-store/calls.ts`). Seule la lecture des PDF s'en sert, pour sa voie dans le lecteur.
+ */
+type Connection = { url: string; token?: string; actorId?: string };
+type Environment = Record<string, string | undefined>;
+
+/** La liste est ce fichier : nul besoin d'un jeton pour la connaître. */
+export const listNeedsCredential = false;
+
+/** Ce fichier est la liste : chaque démarrage remet la copie enregistrée à jour. */
+export const listIsThisCode = true;
+
+export async function listTools(_connection: Connection): Promise<McpTool[]> {
+  return TOOLS.map((tool) => ({ ...tool }));
+}
+
+/** Un résultat d'erreur, que le modèle lit. */
+const failure = (message: string): McpCallResult => ({
+  text: message,
+  isError: true,
+  truncated: false,
+});
+
+/**
+ * Un refus que les relances ne rejouent jamais (`definitive`, voir `transient.ts`) : un fichier qui
+ * ne se lit pas ne se lira pas mieux une seconde plus tard, et chaque essai le retéléchargerait.
+ */
+const refusal = (message: string): McpCallResult => ({
+  ...failure(message),
+  definitive: true,
+});
+
+/** Un texte non vide, ou null. */
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+
+/**
+ * Un nom venu de Fichiers, que le modèle lit : sans caractère de format invisible (`\p{Cf}`), comme le
+ * nom d'un fichier Microsoft 365, et sans retour à la ligne.
+ */
+function cleanName(value: unknown, fallback: string): string {
+  const name =
+    typeof value === "string"
+      ? value
+          .toWellFormed()
+          .replace(/\p{Cf}+/gu, "")
+          .replace(/[\r\n]+/g, " ")
+          .trim()
+      : "";
+  return name || fallback;
+}
+
+/** Un titre lisible dans un lien Markdown. */
+function linkText(title: string): string {
+  return title.replace(/[[\]\n\r]/g, " ").trim() || "(untitled)";
+}
+
+/** Le plus long corps d'une réponse d'erreur lu : son détail est coupé à 300 caractères. */
+const MAX_DRIVE_ERROR_CHARS = 20_000;
+
+/**
+ * Le détail d'une réponse d'erreur de Fichiers, court. Drive v1.1.1 répond au format de
+ * drf-standardized-errors (`{"type": …, "errors": [{"code", "detail", "attr"}]}`) ; le format de
+ * Django REST framework que Docs garde (`{"detail": …}`, `{"champ": ["…"]}`) est lu aussi.
+ */
+export async function driveErrorDetail(response: Response): Promise<string> {
+  const read = await jsonWithin(response, MAX_DRIVE_ERROR_CHARS);
+  const body = read.ok ? read.value : null;
+  if (body === null || typeof body !== "object") return "";
+  const parts: string[] = [];
+  const errors = (body as { errors?: unknown }).errors;
+  if (Array.isArray(errors)) {
+    for (const error of errors) {
+      if (error === null || typeof error !== "object") continue;
+      const { detail, attr } = error as { detail?: unknown; attr?: unknown };
+      if (typeof detail !== "string" || detail === "") continue;
+      parts.push(
+        typeof attr === "string" && attr !== "" ? `${attr}: ${detail}` : detail,
+      );
+    }
+  } else {
+    for (const [key, value] of Object.entries(
+      body as Record<string, unknown>,
+    )) {
+      const said = Array.isArray(value)
+        ? value.filter((item) => typeof item === "string").join(" ")
+        : typeof value === "string"
+          ? value
+          : "";
+      if (said) parts.push(key === "detail" ? said : `${key}: ${said}`);
+    }
+  }
+  return parts.join("; ").slice(0, 300);
+}
+
+/** Ce que Fichiers dit d'une requête refusée, pour le modèle. */
+function refusalFor(status: number, said: string): string {
+  // Le détail de Fichiers finit déjà souvent par un point : la phrase n'en met pas un second.
+  const detail = said.replace(/[.\s]+$/, "");
+  if (status === 401) {
+    return "Drive did not accept this person's sign-in. If they have never opened Drive, they must sign in to Drive once; otherwise they reconnect Drive on Connections.";
+  }
+  if (status === 403) {
+    return `Drive refused this request (403)${detail ? `: ${detail}` : ""}. Either the person cannot do this on this item, or the Drive instance does not open this action to its external API (EXTERNAL_API).`;
+  }
+  if (status === 404) {
+    return "Drive has no item with this id that the person can open.";
+  }
+  if (status === 429) {
+    return "Drive is limiting requests right now. Try again in a moment.";
+  }
+  return `Drive refused this request (${status})${detail ? `: ${detail}` : ""}.`;
+}
+
+type DriveAnswer =
+  | { ok: true; body: unknown }
+  | { ok: false; message: string; status?: number };
+
+/**
+ * Une requête à l'API externe de Fichiers, avec le jeton de la personne, sur un chemin écrit ici.
+ *
+ * L'adresse de la connexion doit être celle de la configuration : une autre est refusée avant le
+ * réseau. Les redirections ne sont pas suivies, et une réponse 3xx est une erreur : le jeton ne part
+ * jamais ailleurs que chez Fichiers.
+ */
+async function drive(
+  connection: Connection,
+  environment: Environment,
+  method: "GET" | "POST",
+  path: string,
+  options: { query?: Record<string, string>; body?: object } = {},
+): Promise<DriveAnswer> {
+  const configuration = laSuiteDriveFor(environment);
+  if (!configuration) {
+    return {
+      ok: false,
+      message:
+        "Drive is not set up on this deployment, so nothing was sent to it.",
+    };
+  }
+  if (connection.url.replace(/\/+$/, "") !== configuration.driveApiUrl) {
+    return {
+      ok: false,
+      message:
+        "This connection does not point at this deployment's Drive, so nothing was sent.",
+    };
+  }
+  if (!connection.token) {
+    return { ok: false, message: "No credential was available for this call." };
+  }
+
+  const url = new URL(`${configuration.driveApiUrl}${path}`);
+  for (const [key, value] of Object.entries(options.query ?? {})) {
+    url.searchParams.set(key, value);
+  }
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${connection.token}`,
+    accept: "application/json",
+  };
+  let body: string | undefined;
+  if (options.body !== undefined) {
+    headers["content-type"] = "application/json";
+    body = JSON.stringify(options.body);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method,
+      headers,
+      ...(body !== undefined ? { body } : {}),
+      redirect: "manual",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      message:
+        error instanceof Error && error.name === "TimeoutError"
+          ? "Drive did not answer in time."
+          : `Drive could not be reached: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel().catch(() => {});
+    return {
+      ok: false,
+      status: response.status,
+      message: `Drive answered with a redirect (${response.status}), which was not followed.`,
+    };
+  }
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: response.status,
+      message: refusalFor(response.status, await driveErrorDetail(response)),
+    };
+  }
+  const parsed = await jsonWithin(response, MAX_DRIVE_RESPONSE_CHARS);
+  if (!parsed.ok || parsed.value === null) {
+    return {
+      ok: false,
+      message: !parsed.ok
+        ? {
+            too_long: `Drive answered with more than ${MAX_DRIVE_RESPONSE_CHARS} characters, which this deployment does not read.`,
+            timeout: "Drive did not finish its answer in time.",
+            cut: "The connection to Drive was lost while reading its answer.",
+            not_json: "Drive answered with something other than JSON.",
+          }[parsed.reason]
+        : "Drive answered with something other than JSON.",
+    };
+  }
+  return { ok: true, body: parsed.value };
+}
+
+/**
+ * Escouade (#74) : l'adresse du compte Fichiers auquel ce jeton appartient (`GET users/me/`, action
+ * `get_me`, ouverte par défaut), ou null quand Fichiers ne la dit pas. Lue au retour d'un
+ * consentement, avant de ranger le jeton, comme pour Docs.
+ */
+export async function accountOf(
+  connection: Connection,
+  environment: Environment = process.env,
+): Promise<readonly string[] | null> {
+  const answer = await drive(connection, environment, "GET", "/users/me/");
+  if (!answer.ok) return null;
+  const email = (answer.body as { email?: unknown } | null)?.email;
+  return typeof email === "string" && email.trim() !== "" ? [email] : null;
+}
+
+type ListedItem = {
+  id?: unknown;
+  title?: unknown;
+  type?: unknown;
+  mimetype?: unknown;
+  size?: unknown;
+  updated_at?: unknown;
+  numchild?: unknown;
+  upload_state?: unknown;
+  /** Un dossier restreint apparaît chez ceux qui n'ont pas accès au parent par une « restriction ». */
+  target?: { id?: unknown; title?: unknown; can_access?: unknown } | null;
+};
+
+/** Le lien d'un élément dans l'interface de Fichiers. */
+function itemLink(origin: string, id: string, folder: boolean): string {
+  return folder
+    ? `${origin}/explorer/items/${id}/`
+    : `${origin}/explorer/items/files/${id}/`;
+}
+
+/** Une taille lisible. */
+function sizeText(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Une ligne de liste par élément, et les identifiants listés. */
+function itemLines(
+  origin: string,
+  items: readonly ListedItem[],
+): { lines: string[]; fileIds: string[]; folderIds: string[] } {
+  const lines: string[] = [];
+  const fileIds: string[] = [];
+  const folderIds: string[] = [];
+  for (const item of items.slice(0, PAGE_SIZE)) {
+    // Une restriction montre le dossier qu'elle désigne, quand la personne peut l'ouvrir.
+    const restriction = item.type === "restriction";
+    if (restriction && item.target?.can_access === false) continue;
+    const id = documentIdSegment(restriction ? item.target?.id : item.id);
+    if (!id) continue;
+    const folder = restriction || item.type === "folder";
+    if (!folder && item.type !== "file") continue;
+    const title = cleanName(
+      restriction ? item.target?.title : item.title,
+      "(untitled)",
+    );
+    const parts = [
+      `[${linkText(title)}](${itemLink(origin, id, folder)})`,
+      folder ? `folderId: ${id}` : `fileId: ${id}`,
+    ];
+    if (folder) {
+      parts.push("folder");
+      if (typeof item.numchild === "number" && item.numchild > 0)
+        parts.push(`items: ${item.numchild}`);
+      folderIds.push(id);
+    } else {
+      const details = [
+        typeof item.mimetype === "string" ? item.mimetype : "file",
+      ];
+      if (typeof item.size === "number") details.push(sizeText(item.size));
+      parts.push(details.join(", "));
+      if (item.upload_state !== undefined && item.upload_state !== "ready")
+        parts.push(`state: ${String(item.upload_state)}`);
+      fileIds.push(id);
+    }
+    if (typeof item.updated_at === "string")
+      parts.push(`updated: ${item.updated_at}`);
+    lines.push(`- ${parts.join(" — ")}`);
+  }
+  return { lines, fileIds, folderIds };
+}
+
+/** Les éléments d'une réponse de liste de Fichiers (paginée ou non). */
+function listedItems(body: unknown): ListedItem[] {
+  if (Array.isArray(body)) return body as ListedItem[];
+  if (body !== null && typeof body === "object") {
+    const results = (body as { results?: unknown }).results;
+    if (Array.isArray(results)) return results as ListedItem[];
+  }
+  return [];
+}
+
+function listAnswer(
+  environment: Environment,
+  body: unknown,
+  empty: string,
+  note?: string,
+): McpCallResult {
+  const origin = laSuiteDriveFor(environment)?.driveOrigin ?? "";
+  const { lines, fileIds, folderIds } = itemLines(origin, listedItems(body));
+  if (lines.length === 0) return asResult(note ? `${empty}\n\n${note}` : empty);
+  return {
+    ...asResult([...(note ? [note, ""] : []), ...lines].join("\n")),
+    identifiers: { fileIds, folderIds },
+  };
+}
+
+/**
+ * Le nom d'un fichier à déposer, prêt pour Fichiers, ou null : sans caractère de contrôle ni de
+ * format, une barre devient un tiret (Fichiers ne garderait que ce qui la suit), et l'extension est
+ * l'une de {@link UPLOAD_TYPES}.
+ */
+export function uploadFileName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = value
+    .toWellFormed()
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: les retirer est le but.
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+    .replace(/\p{Cf}+/gu, "")
+    .replace(/[/\\]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (cleaned === "" || cleaned.length > MAX_FILENAME_LENGTH) return null;
+  const dot = cleaned.lastIndexOf(".");
+  if (dot <= 0) return null;
+  if (!(cleaned.slice(dot).toLowerCase() in UPLOAD_TYPES)) return null;
+  return cleaned;
+}
+
+/** Le type annoncé au stockage objet pour ce nom, déjà vérifié par {@link uploadFileName}. */
+function uploadType(name: string): string {
+  return (
+    UPLOAD_TYPES[name.slice(name.lastIndexOf(".")).toLowerCase()] ??
+    "text/plain"
+  );
+}
+
+/** Le dossier d'un dépôt, ou `null` à la racine, ou `false` quand il est mal formé. */
+function folderOf(args: Record<string, unknown>): string | null | false {
+  if (
+    args.folderId === undefined ||
+    args.folderId === null ||
+    args.folderId === ""
+  )
+    return null;
+  return documentIdSegment(args.folderId) ?? false;
+}
+
+/**
+ * Ce qui ferait refuser un dépôt sans que la personne y puisse rien, ou null : dit avant la carte de
+ * validation (`refusalBeforeApproval`), et redit au moment de déposer.
+ */
+function uploadRefusal(
+  args: Record<string, unknown>,
+  environment: Environment,
+): string | null {
+  const configuration = laSuiteDriveFor(environment);
+  if (configuration && !configuration.storage) {
+    return "Putting files in Drive is closed on this deployment: its administrator has not named Drive's object storage (LASUITE_DRIVE_STORAGE_URL). Nothing was uploaded.";
+  }
+  if (!uploadFileName(args.filename)) {
+    return `upload_file needs a file name of 1 to ${MAX_FILENAME_LENGTH} characters ending in ${Object.keys(UPLOAD_TYPES).join(", ")}. Nothing was uploaded.`;
+  }
+  if (typeof args.content !== "string" || args.content.trim() === "") {
+    return "upload_file needs some content: Drive does not keep an empty file. Nothing was uploaded.";
+  }
+  const bytes = Buffer.byteLength(args.content, "utf8");
+  if (bytes > MAX_UPLOAD_BYTES) {
+    return `The content is too long for one file (${bytes} bytes, at most ${MAX_UPLOAD_BYTES}). Nothing was uploaded.`;
+  }
+  if (folderOf(args) === false) {
+    return "folderId must be the folderId of an existing folder, from a search or a list. Nothing was uploaded.";
+  }
+  return null;
+}
+
+/**
+ * Escouade : un dépôt que Fichiers refuserait de toute façon est refusé avant la carte, pour que la
+ * personne ne valide jamais ce qui ne partira pas : dépôt fermé (pas de stockage objet nommé), nom,
+ * contenu vide ou trop long, dossier mal formé.
+ */
+export async function refusalBeforeApproval(
+  toolName: string,
+  args: Record<string, unknown>,
+  environment: Environment = process.env,
+): Promise<string | null> {
+  if (toolName !== "upload_file") return null;
+  return uploadRefusal(args, environment);
+}
+
+/** Les seules clés que `upload_file` lit, dans l'ordre où la carte les montre. */
+const UPLOAD_KEYS = ["filename", "content", "folderId"] as const;
+
+/**
+ * Qui verrait le fichier déposé dans ce dossier, dit sur la carte, comme le parent d'un document Docs
+ * (#73). `computed_link_reach` : celui du dossier et de ses ancêtres. `nb_accesses` : les accès
+ * nommés du dossier et de ses ancêtres (`effective_accesses`, Drive v1.1.1), dont un fichier hérite.
+ */
+function folderAccessLine(folder: {
+  computed_link_reach?: unknown;
+  nb_accesses?: unknown;
+}): string {
+  const count = folder.nb_accesses;
+  const known =
+    typeof count === "number" && Number.isInteger(count) && count >= 0;
+  const named = !known
+    ? "des accès nommés dont Fichiers n'a pas donné le nombre"
+    : count === 1
+      ? "1 accès nommé (une personne ou une équipe)"
+      : `${count} accès nommés (personnes ou équipes)`;
+  const reach = folder.computed_link_reach;
+  if (reach === "restricted")
+    return `Visible de ${named}, et ${known && count === 1 ? "de lui seul" : "d'eux seuls"}.`;
+  if (reach === "authenticated")
+    return `Visible de ${named}, et de toute personne connectée qui a le lien.`;
+  if (reach === "public")
+    return `Visible de ${named}, et de toute personne qui a le lien, même sans compte.`;
+  return `Visible de ${named} ; Fichiers n'a pas dit qui d'autre a accès par le lien.`;
+}
+
+/**
+ * Escouade : les arguments d'un dépôt tels que la carte de validation les montre, lus avant elle,
+ * comme pour une création Docs sous un parent (#73).
+ *
+ * Dans un dossier, le fichier est aussitôt visible de ceux qui y ont accès : la carte montre le nom du
+ * dossier (« Folder title ») et qui le voit (« Folder access »), lus avec le jeton de la personne
+ * (`GET /items/{id}/`, l'action `retrieve`, ouverte par défaut). Les arguments sont reconstruits à
+ * partir des seules clés que l'outil lit, suivies de ce qui a été lu : une ligne « Folder title »
+ * écrite par le modèle n'arrive jamais sur la carte. Ces lignes entrent dans l'empreinte de l'action :
+ * un dossier renommé ou partagé entre la carte et la reprise fait refuser la reprise.
+ *
+ * Refusé avant la carte : un dossier qui ne se lit pas, un élément qui n'est pas un dossier, ou un
+ * dossier où la personne ne peut pas déposer (`abilities.children_create`).
+ */
+export async function readBeforeApproval(
+  toolName: string,
+  args: Record<string, unknown>,
+  connection: () => Promise<Connection>,
+  environment: Environment = process.env,
+): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
+  if (toolName !== "upload_file") return null;
+  const shown: Record<string, unknown> = {};
+  for (const key of UPLOAD_KEYS) if (key in args) shown[key] = args[key];
+  const folderId = folderOf(args);
+  if (folderId === null) return { args: shown };
+  if (folderId === false)
+    return {
+      refusal:
+        "folderId must be the folderId of an existing folder, from a search or a list. Nothing was asked or uploaded.",
+    };
+  const read = await drive(
+    await connection(),
+    environment,
+    "GET",
+    `/items/${folderId}/`,
+  );
+  if (!read.ok)
+    return {
+      refusal: `The folder could not be read with the person's account, so nothing was asked or uploaded: ${read.message} Check the folderId with a search or a list, or put the file at the top level.`,
+    };
+  const folder = (read.body ?? {}) as {
+    title?: unknown;
+    type?: unknown;
+    computed_link_reach?: unknown;
+    nb_accesses?: unknown;
+    abilities?: { children_create?: unknown };
+  };
+  if (folder.type !== "folder")
+    return {
+      refusal:
+        "folderId names a file, not a folder, so nothing was asked or uploaded. Use the folderId of a folder, or put the file at the top level.",
+    };
+  if (folder.abilities?.children_create !== true)
+    return {
+      refusal:
+        "The person can open this folder but cannot add files to it, so nothing was asked or uploaded. Put the file at the top level instead, or in a folder they can edit.",
+    };
+  shown.folderTitle = cleanName(folder.title, "(sans titre)");
+  shown.folderAccess = folderAccessLine(folder);
+  return { args: shown };
+}
+
+/**
+ * Les octets d'un téléchargement, ou `null` dès qu'ils dépassent `maxBytes` : la suite n'est pas
+ * téléchargée. Comme pour Microsoft 365.
+ */
+async function readBytesAtMost(
+  response: Response,
+  maxBytes: number,
+): Promise<Uint8Array | null> {
+  if (!response.body) return new Uint8Array(0);
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > maxBytes) return null;
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return Buffer.concat(chunks);
+}
+
+/**
+ * L'adresse du contenu d'un fichier, telle que Fichiers la rend (`url` de l'élément), si elle est
+ * celle qu'on attend : l'origine de Fichiers, le chemin `/media/item/<id>/…` de CE fichier, ni
+ * identifiant, ni paramètre, ni fragment. Sinon null, et le jeton ne part pas.
+ */
+export function contentUrlAdmitted(
+  raw: unknown,
+  driveOrigin: string,
+  fileId: string,
+): URL | null {
+  if (typeof raw !== "string" || !URL.canParse(raw)) return null;
+  const url = new URL(raw);
+  if (url.origin !== driveOrigin) return null;
+  if (url.username || url.password || url.search || url.hash) return null;
+  if (raw.includes("?") || raw.includes("#")) return null;
+  const prefix = `/media/item/${fileId}/`;
+  if (!url.pathname.startsWith(prefix)) return null;
+  // Rien qui remonte le chemin, même encodé : un seul segment de nom après le préfixe.
+  const rest = url.pathname.slice(prefix.length);
+  if (rest === "" || rest.includes("/") || /%2f|%5c|\.\./i.test(rest))
+    return null;
+  return url;
+}
+
+/** Ce que le modèle lit quand Fichiers ne sert pas le contenu d'un fichier à son API externe. */
+const CONTENT_CLOSED =
+  "Drive did not serve this file's content to this deployment. Reading file contents through Drive's external API needs two settings on the Drive instance, which its administrator makes: the media_auth action in EXTERNAL_API, and a route in Drive's proxy that checks requests carrying a token with the external API. Until then, give the person the file's link.";
+
+export async function callTool(
+  connection: Connection,
+  toolName: string,
+  args: Record<string, unknown>,
+  environment: Environment = process.env,
+): Promise<McpCallResult> {
+  if (toolName === "search_files") {
+    const query = text(args.query)?.trim().slice(0, 200);
+    if (!query) return failure("A search needs something to search for.");
+    const empty = `No Drive file or folder that the person can open has "${query}" in its name.`;
+    const found = await drive(
+      connection,
+      environment,
+      "GET",
+      "/items/search/",
+      {
+        query: { title: query },
+      },
+    );
+    if (found.ok) return listAnswer(environment, found.body, empty);
+    /*
+     * L'action `search` n'est pas ouverte par défaut dans l'API externe de Fichiers (403). Sans elle,
+     * la liste de premier niveau filtrée par nom, et le modèle sait ce qu'il n'a pas vu.
+     */
+    if (found.status !== 403) return failure(found.message);
+    const top = await drive(connection, environment, "GET", "/items/", {
+      query: { title: query, ordering: "-updated_at" },
+    });
+    if (!top.ok) return failure(top.message);
+    return listAnswer(
+      environment,
+      top.body,
+      empty,
+      "This Drive instance does not open its search to applications (the search action of EXTERNAL_API), so only top-level files and folders were searched by name. Use list_folder to look inside a folder.",
+    );
+  }
+
+  if (toolName === "list_files") {
+    const listed = await drive(connection, environment, "GET", "/items/", {
+      query: { ordering: "-updated_at" },
+    });
+    if (!listed.ok) return failure(listed.message);
+    return listAnswer(
+      environment,
+      listed.body,
+      "The person has no file or folder in Drive yet.",
+    );
+  }
+
+  if (toolName === "list_folder") {
+    const id = documentIdSegment(args.folderId);
+    if (!id)
+      return failure(
+        "list_folder needs the folderId that a search or a list returned.",
+      );
+    const listed = await drive(
+      connection,
+      environment,
+      "GET",
+      `/items/${id}/children/`,
+    );
+    if (!listed.ok) return failure(listed.message);
+    return listAnswer(environment, listed.body, "This folder is empty.");
+  }
+
+  if (toolName === "read_file") {
+    const id = documentIdSegment(args.fileId);
+    if (!id)
+      return failure(
+        "read_file needs the fileId that a search or a list returned.",
+      );
+    const identifiers = { fileId: id };
+    const read = await drive(connection, environment, "GET", `/items/${id}/`);
+    if (!read.ok) return { ...failure(read.message), identifiers };
+    const item = (read.body ?? {}) as {
+      title?: unknown;
+      type?: unknown;
+      mimetype?: unknown;
+      size?: unknown;
+      upload_state?: unknown;
+      url?: unknown;
+      created_at?: unknown;
+      updated_at?: unknown;
+    };
+    const origin = laSuiteDriveFor(environment)?.driveOrigin ?? "";
+    const name = cleanName(item.title, id);
+    if (item.type !== "file") {
+      return {
+        ...refusal(
+          `${name} is a folder, not a file: use list_folder with folderId ${id}.`,
+        ),
+        identifiers,
+      };
+    }
+    const link = `[${linkText(name)}](${itemLink(origin, id, false)})`;
+    const mimeType = typeof item.mimetype === "string" ? item.mimetype : "";
+    const header = [
+      link,
+      `fileId: ${id}`,
+      `type: ${mimeType || "unknown"}`,
+      ...(typeof item.size === "number"
+        ? [`size: ${sizeText(item.size)}`]
+        : []),
+      ...(typeof item.created_at === "string"
+        ? [`created: ${item.created_at}`]
+        : []),
+      ...(typeof item.updated_at === "string"
+        ? [`updated: ${item.updated_at}`]
+        : []),
+    ].join("\n");
+    if (item.upload_state !== "ready") {
+      return {
+        ...refusal(
+          `${header}\n\nDrive has not made this file available yet (state: ${String(item.upload_state ?? "unknown")}): it is still being uploaded or checked, or Drive flagged it. It was not read.`,
+        ),
+        identifiers,
+      };
+    }
+    const pdf =
+      mediaTypeOf(mimeType) === ACCEPTED_PDF_MIME || /\.pdf$/i.test(name);
+    if (!pdf && !isTextual(mimeType)) {
+      return {
+        ...refusal(
+          `${header}\n\nThis is a ${mimeType || "binary"} file, which this connector cannot read as text. Give the person its link.`,
+        ),
+        identifiers,
+      };
+    }
+    // Sans personne, aucun PDF : le lecteur isolé lit pour une personne, dans sa voie.
+    if (pdf && !connection.actorId) {
+      return {
+        ...refusal(
+          `Escouade n'a pas lu « ${name} » : la lecture d'un PDF se fait pour une personne, et cet appel n'en nomme aucune.`,
+        ),
+        identifiers,
+      };
+    }
+    if (pdf && typeof item.size === "number" && item.size > MAX_PDF_BYTES) {
+      return { ...refusal(pdfFileRefusal("too-large", name)), identifiers };
+    }
+    const target = contentUrlAdmitted(item.url, origin, id);
+    if (!target) {
+      return {
+        ...refusal(
+          `${header}\n\nDrive gave an address for this file's content outside its own file route, so it was not followed and nothing was downloaded.`,
+        ),
+        identifiers,
+      };
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(target, {
+        headers: { authorization: `Bearer ${connection.token ?? ""}` },
+        redirect: "manual",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (error) {
+      return {
+        ...failure(
+          error instanceof Error && error.name === "TimeoutError"
+            ? "Drive did not send the file in time."
+            : `The file could not be downloaded from Drive: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+        identifiers,
+      };
+    }
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(() => {});
+      return {
+        ...failure(
+          `Drive answered the file's address with a redirect (${response.status}), which was not followed.`,
+        ),
+        identifiers,
+      };
+    }
+    if (response.status === 401 || response.status === 403) {
+      await response.body?.cancel().catch(() => {});
+      return { ...refusal(`${header}\n\n${CONTENT_CLOSED}`), identifiers };
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      return {
+        ...failure(`The file could not be downloaded (${response.status}).`),
+        identifiers,
+      };
+    }
+
+    if (pdf) {
+      let bytes: Uint8Array | null;
+      try {
+        bytes = await readBytesAtMost(response, MAX_PDF_BYTES);
+      } catch {
+        return {
+          ...refusal(
+            `Escouade n'a pas lu « ${name} » : son téléchargement depuis Fichiers n'a pas abouti.`,
+          ),
+          identifiers,
+        };
+      }
+      if (bytes === null)
+        return { ...refusal(pdfFileRefusal("too-large", name)), identifiers };
+      const extracted = await extractPdfText(bytes, {
+        maxCharacters: PDF_RESULT_CHARACTERS,
+        reader: connection.actorId,
+      });
+      if (!extracted.ok)
+        return {
+          ...refusal(pdfFileRefusal(extracted.reason, name)),
+          identifiers,
+        };
+      const { text: pdfText, pages, truncated } = extracted.value;
+      const note = pdfCutNote(extracted.value, {
+        maxCharacters: PDF_RESULT_CHARACTERS,
+      });
+      return {
+        text: `${header}\n(PDF, ${pages} page${pages > 1 ? "s" : ""})\n\n${pdfText}${note ? `\n\n${note}` : ""}`,
+        isError: false,
+        truncated: truncated !== false,
+        identifiers,
+      };
+    }
+    let opening: { text: string; cut: boolean };
+    try {
+      opening = await readOpening(response);
+    } catch {
+      return {
+        ...failure("The connection to Drive was lost while reading the file."),
+        identifiers,
+      };
+    }
+    return {
+      ...asResult(
+        `${header}\n\n${opening.text.trim() === "" ? "(This file is empty.)" : opening.text}`,
+        opening.cut,
+      ),
+      identifiers,
+    };
+  }
+
+  if (toolName === "upload_file") {
+    const refused = uploadRefusal(args, environment);
+    if (refused) return failure(refused);
+    const filename = uploadFileName(args.filename) as string;
+    const folderId = folderOf(args) as string | null;
+    const content = args.content as string;
+    /*
+     * Dans un dossier, le fichier est aussitôt visible de ceux qui y ont accès : la personne doit
+     * l'avoir lu en entier sur la carte. L'appel est déjà refusé avant elle (`shownWholeWhen` de
+     * l'entrée) ; ceci tient la même règle au dernier moment. À la racine, Fichiers crée l'élément en
+     * accès restreint (`link_reach` restreint) : seule la personne l'ouvre.
+     */
+    if (folderId && !shownWhole(args)) {
+      return failure(
+        `Inside a folder, the person must read all of the file on the approval card: at most ${APPROVAL_PREVIEW_CHARS} characters of content, and nothing that looks like a password, a key or a token. Nothing was uploaded. Put it at the top level instead, where only the person can open it until they share it, or shorten it.`,
+      );
+    }
+    const storage = laSuiteDriveFor(environment)?.storage;
+    if (!storage) {
+      return failure(
+        "Drive is not set up on this deployment, so nothing was sent to it.",
+      );
+    }
+    const bytes = new TextEncoder().encode(content);
+
+    // 1. Fichiers réserve l'élément et rend l'adresse pré-signée où envoyer le contenu.
+    const created = await drive(
+      connection,
+      environment,
+      "POST",
+      folderId ? `/items/${folderId}/children/` : "/items/",
+      { body: { type: "file", filename, size: bytes.byteLength } },
+    );
+    if (!created.ok) return failure(`${created.message} Nothing was uploaded.`);
+    const item = created.body as { id?: unknown; policy?: unknown };
+    const id = documentIdSegment(item.id);
+    if (!id)
+      return failure(
+        "Drive answered without the new file's id. Nothing was uploaded.",
+      );
+    const identifiers: Record<string, string> = folderId
+      ? { fileId: id, folderId }
+      : { fileId: id };
+    const unfinished =
+      "Nothing was uploaded; Drive keeps an unfinished entry that it does not list.";
+    const target =
+      typeof item.policy === "string"
+        ? storageUrlAdmitted(item.policy, storage)
+        : null;
+    if (!target) {
+      return {
+        ...failure(
+          `Drive gave an upload address outside the object storage this deployment names (LASUITE_DRIVE_STORAGE_URL), so the content was not sent. ${unfinished}`,
+        ),
+        identifiers,
+      };
+    }
+
+    // 2. Le contenu part au stockage objet, sans le jeton de la personne.
+    const headers: Record<string, string> = {
+      "content-type": uploadType(filename),
+    };
+    // L'ACL est signée quand Fichiers en impose une (`AWS_S3_UPLOAD_ACL`, `private` par défaut) :
+    // Escouade n'envoie jamais que `private`. Une autre ACL fait échouer la signature, et rien ne part.
+    if (
+      (target.searchParams.get("X-Amz-SignedHeaders") ?? "")
+        .toLowerCase()
+        .split(";")
+        .includes("x-amz-acl")
+    ) {
+      headers["x-amz-acl"] = "private";
+    }
+    let stored: Response;
+    try {
+      stored = await fetch(target, {
+        method: "PUT",
+        headers,
+        body: bytes,
+        redirect: "manual",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (error) {
+      return {
+        ...failure(
+          `Drive's object storage could not be reached: ${error instanceof Error ? error.message : String(error)}. ${unfinished}`,
+        ),
+        identifiers,
+      };
+    }
+    await stored.body?.cancel().catch(() => {});
+    if (!stored.ok) {
+      return {
+        ...failure(
+          `Drive's object storage refused the file (${stored.status}). ${unfinished}`,
+        ),
+        identifiers,
+      };
+    }
+
+    // 3. Fichiers vérifie le fichier reçu (taille, type) et lance son analyse.
+    const ended = await drive(
+      connection,
+      environment,
+      "POST",
+      `/items/${id}/upload-ended/`,
+      { body: {} },
+    );
+    if (!ended.ok) {
+      return {
+        ...failure(
+          `The file was sent, but Drive did not accept it: ${ended.message}`,
+        ),
+        identifiers,
+      };
+    }
+    const done = ended.body as { title?: unknown };
+    const origin = laSuiteDriveFor(environment)?.driveOrigin ?? "";
+    const title = cleanName(done.title, filename);
+    return {
+      ...asResult(
+        [
+          `Uploaded [${linkText(title)}](${itemLink(origin, id, false)})`,
+          `fileId: ${id}`,
+          folderId ? `in folder: ${folderId}` : "at the top level",
+          "Drive checks new files before it serves them: it opens in Drive once that check is done.",
+        ].join("\n"),
+      ),
+      identifiers,
+    };
+  }
+
+  return failure(`Drive has no tool called ${toolName}.`);
+}

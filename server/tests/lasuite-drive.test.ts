@@ -1,0 +1,703 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
+import {
+  callTool,
+  contentUrlAdmitted,
+  listTools,
+  MAX_UPLOAD_BYTES,
+  readBeforeApproval,
+  refusalBeforeApproval,
+  uploadFileName,
+} from "../src/plugins/lasuite-drive";
+import { buildPdf } from "./fixtures/pdf";
+import { startFakeLaSuiteDrive } from "./support/fake-lasuite-drive";
+
+/**
+ * Escouade (#76) : le serveur d'outils Fichiers (Drive), contre un faux Fichiers et un faux stockage
+ * objet.
+ *
+ * Deux personnes, Alice et Bruno. Ce que ces tests tiennent : la recherche, les listes, la lecture
+ * (texte et PDF), le dépôt (à la racine et dans un dossier), et ce qui n'arrive jamais : le jeton de
+ * la personne au stockage objet, un contenu envoyé ailleurs que chez le stockage configuré, une
+ * adresse de contenu suivie hors de la route de Fichiers, une redirection suivie, un chemin que le
+ * module n'écrit pas.
+ */
+
+const ALICE_FOLDER = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+const ALICE_NOTE = "aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa";
+const ALICE_IN_FOLDER = "aaaaaaaa-3333-4333-8333-aaaaaaaaaaaa";
+const ALICE_PDF = "aaaaaaaa-4444-4444-8444-aaaaaaaaaaaa";
+const ALICE_SHEET = "aaaaaaaa-5555-4555-8555-aaaaaaaaaaaa";
+const ALICE_PENDING = "aaaaaaaa-6666-4666-8666-aaaaaaaaaaaa";
+const SHARED_READ_ONLY = "cccccccc-1111-4111-8111-cccccccccccc";
+const BRUNO_NOTE = "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb";
+const ALICE_SECRET = "Budget : 120 000 euros, à ne pas diffuser.";
+
+const fake = startFakeLaSuiteDrive({
+  items: [
+    {
+      id: ALICE_FOLDER,
+      title: "Équipe projet",
+      type: "folder",
+      readers: ["alice", "claire"],
+      editors: ["alice"],
+      linkReach: "authenticated",
+      updatedAt: "2026-12-04T09:00:00Z",
+    },
+    {
+      id: ALICE_NOTE,
+      title: "note-cadrage.md",
+      type: "file",
+      content: `# Cadrage\n\n${ALICE_SECRET}`,
+      mimetype: "text/markdown",
+      readers: ["alice"],
+      editors: ["alice"],
+      updatedAt: "2026-12-05T09:00:00Z",
+    },
+    {
+      id: ALICE_IN_FOLDER,
+      title: "planning-cadrage.csv",
+      type: "file",
+      content: "semaine;tâche\n1;cadrage\n",
+      mimetype: "text/csv",
+      readers: [],
+      editors: [],
+      parentId: ALICE_FOLDER,
+    },
+    {
+      id: ALICE_PDF,
+      title: "rapport.pdf",
+      type: "file",
+      content: buildPdf({
+        pages: [{ kind: "text", lines: ["Rapport annuel", "En hausse."] }],
+      }),
+      mimetype: "application/pdf",
+      readers: ["alice"],
+      editors: ["alice"],
+    },
+    {
+      id: ALICE_SHEET,
+      title: "budget.xlsx",
+      type: "file",
+      content: "PK\u0003\u0004binaire",
+      mimetype:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      readers: ["alice"],
+      editors: ["alice"],
+    },
+    {
+      id: ALICE_PENDING,
+      title: "en-cours.txt",
+      type: "file",
+      content: "pas encore",
+      uploadState: "analyzing",
+      readers: ["alice"],
+      editors: ["alice"],
+    },
+    {
+      id: SHARED_READ_ONLY,
+      title: "Archives",
+      type: "folder",
+      readers: ["bruno", "alice"],
+      editors: ["bruno"],
+    },
+    {
+      id: BRUNO_NOTE,
+      title: "note-de-bruno.txt",
+      type: "file",
+      content: "Planning des congés.",
+      readers: ["bruno"],
+      editors: ["bruno"],
+    },
+  ],
+});
+const ENVIRONMENT = fake.environment();
+const alice = () => ({
+  url: fake.driveApiUrl,
+  token: fake.issueAccessToken("alice"),
+  actorId: "alice",
+});
+const bruno = () => ({
+  url: fake.driveApiUrl,
+  token: fake.issueAccessToken("bruno"),
+  actorId: "bruno",
+});
+
+beforeEach(() => {
+  fake.setSearchOpen(true);
+  fake.setContentByToken(true);
+  fake.policyOn(null);
+  fake.contentOn(null);
+  fake.redirectEverythingTo(null);
+});
+
+afterAll(() => {
+  fake.stop();
+  // Aucun test n'a demandé un chemin que le module n'écrit pas : partage, suppression, `download`.
+  expect(fake.forbiddenRequests).toEqual([]);
+  // Rien n'est jamais parti « ailleurs ».
+  expect(fake.elsewhereRequests).toEqual([]);
+  // Le jeton d'une personne n'est jamais allé au stockage objet.
+  for (const sent of fake.storageRequests) {
+    expect(sent.headers.authorization).toBeUndefined();
+  }
+});
+
+describe("la liste des outils", () => {
+  test("cinq outils, dont une seule écriture, et aucun partage", async () => {
+    const tools = await listTools({ url: fake.driveApiUrl });
+    expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "list_files",
+      "list_folder",
+      "read_file",
+      "search_files",
+      "upload_file",
+    ]);
+  });
+});
+
+describe("lire, avec le jeton de la personne", () => {
+  test("Alice liste son premier niveau, et ne voit rien de Bruno", async () => {
+    const result = await callTool(alice(), "list_files", {}, ENVIRONMENT);
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("[Équipe projet]");
+    expect(result.text).toContain(`folderId: ${ALICE_FOLDER}`);
+    expect(result.text).toContain(`fileId: ${ALICE_NOTE}`);
+    expect(result.text).toContain(
+      `${fake.driveOrigin}/explorer/items/files/${ALICE_NOTE}/`,
+    );
+    expect(result.text).toContain(
+      `${fake.driveOrigin}/explorer/items/${ALICE_FOLDER}/`,
+    );
+    expect(result.text).not.toContain("note-de-bruno");
+    // Un fichier encore analysé le dit.
+    expect(result.text).toContain("state: analyzing");
+    expect(result.identifiers?.folderIds).toContain(ALICE_FOLDER);
+    expect(result.identifiers?.fileIds).toContain(ALICE_NOTE);
+    expect(fake.requests.at(-1)).toMatchObject({
+      method: "GET",
+      path: "/external_api/v1.0/items/",
+      query: { ordering: "-updated_at" },
+      owner: "alice",
+    });
+  });
+
+  test("la recherche couvre toute l'arborescence quand Fichiers l'ouvre", async () => {
+    const result = await callTool(
+      alice(),
+      "search_files",
+      { query: "CADRAGE" },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("note-cadrage.md");
+    expect(result.text).toContain("planning-cadrage.csv");
+    expect(result.text).not.toContain("This Drive instance does not open");
+    expect(fake.requests.at(-1)).toMatchObject({
+      path: "/external_api/v1.0/items/search/",
+      query: { title: "CADRAGE" },
+    });
+  });
+
+  test("sans l'action search, la recherche se rabat sur le premier niveau, et le dit", async () => {
+    fake.setSearchOpen(false);
+    const result = await callTool(
+      alice(),
+      "search_files",
+      { query: "cadrage" },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain(
+      "This Drive instance does not open its search",
+    );
+    expect(result.text).toContain("note-cadrage.md");
+    // Le fichier rangé dans un dossier n'est pas vu au premier niveau.
+    expect(result.text).not.toContain("planning-cadrage.csv");
+    expect(fake.requests.at(-1)).toMatchObject({
+      path: "/external_api/v1.0/items/",
+      query: { title: "cadrage", ordering: "-updated_at" },
+    });
+  });
+
+  test("une recherche vide est refusée avant le réseau", async () => {
+    const before = fake.requests.length;
+    const result = await callTool(
+      alice(),
+      "search_files",
+      { query: "   " },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(fake.requests.length).toBe(before);
+  });
+
+  test("Alice liste un dossier", async () => {
+    const result = await callTool(
+      alice(),
+      "list_folder",
+      { folderId: ALICE_FOLDER },
+      ENVIRONMENT,
+    );
+    expect(result.text).toContain("planning-cadrage.csv");
+    expect(result.identifiers).toEqual({
+      fileIds: [ALICE_IN_FOLDER],
+      folderIds: [],
+    });
+  });
+
+  test("un identifiant qui n'est pas un UUID est refusé avant le réseau", async () => {
+    const before = fake.requests.length;
+    for (const [tool, key] of [
+      ["list_folder", "folderId"],
+      ["read_file", "fileId"],
+    ] as const) {
+      const result = await callTool(
+        alice(),
+        tool,
+        { [key]: `${ALICE_FOLDER}/../../users/me` },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+    }
+    expect(fake.requests.length).toBe(before);
+  });
+
+  test("Alice lit un fichier texte : le jeton ne va qu'à la route de CE fichier, chez Fichiers", async () => {
+    const result = await callTool(
+      alice(),
+      "read_file",
+      { fileId: ALICE_NOTE },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain(ALICE_SECRET);
+    expect(result.text).toContain("type: text/markdown");
+    expect(result.identifiers).toEqual({ fileId: ALICE_NOTE });
+    const media = fake.requests.at(-1);
+    expect(media?.path).toBe(`/media/item/${ALICE_NOTE}/note-cadrage.md`);
+    expect(media?.authorization).toStartWith("Bearer access-alice-");
+  });
+
+  test("Alice lit un PDF, par le lecteur isolé", async () => {
+    const result = await callTool(
+      alice(),
+      "read_file",
+      { fileId: ALICE_PDF },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("(PDF, 1 page)");
+    expect(result.text).toContain("Rapport annuel");
+  });
+
+  test("un PDF sans personne n'est pas téléchargé", async () => {
+    const before = fake.requests.length;
+    const { actorId: _none, ...anonymous } = alice();
+    const result = await callTool(
+      anonymous,
+      "read_file",
+      { fileId: ALICE_PDF },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.definitive).toBe(true);
+    // La seule requête est la lecture de l'élément ; la route du fichier n'est pas demandée.
+    expect(fake.requests.slice(before).map((sent) => sent.path)).toEqual([
+      `/external_api/v1.0/items/${ALICE_PDF}/`,
+    ]);
+  });
+
+  test("un dossier, un tableur, un fichier pas encore prêt : décrits, pas téléchargés", async () => {
+    for (const [id, said] of [
+      [ALICE_FOLDER, "is a folder, not a file"],
+      [ALICE_SHEET, "cannot read as text"],
+      [ALICE_PENDING, "state: analyzing"],
+    ] as const) {
+      const before = fake.requests.length;
+      const result = await callTool(
+        alice(),
+        "read_file",
+        { fileId: id },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain(said);
+      expect(
+        fake.requests
+          .slice(before)
+          .some((sent) => sent.path.startsWith("/media/")),
+      ).toBe(false);
+    }
+  });
+
+  test("une adresse de contenu hors de Fichiers n'est pas suivie, et le jeton n'y part pas", async () => {
+    fake.contentOn(fake.elsewhereOrigin);
+    const result = await callTool(
+      alice(),
+      "read_file",
+      { fileId: ALICE_NOTE },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("outside its own file route");
+    expect(fake.elsewhereRequests).toEqual([]);
+  });
+
+  test("contentUrlAdmitted : l'origine de Fichiers, la route de CE fichier, un seul segment", () => {
+    const origin = "https://fichiers.ministere.test";
+    const id = ALICE_NOTE;
+    const ok = `${origin}/media/item/${id}/note.md`;
+    expect(contentUrlAdmitted(ok, origin, id)?.href).toBe(ok);
+    for (const bad of [
+      `https://ailleurs.test/media/item/${id}/note.md`,
+      `${origin}/media/item/${BRUNO_NOTE}/note.md`,
+      `${origin}/api/v1.0/items/${id}/`,
+      `${origin}/media/item/${id}/`,
+      `${origin}/media/item/${id}/a/b.md`,
+      `${origin}/media/item/${id}/..%2f..%2fx`,
+      `${origin}/media/item/${id}/note.md?x=1`,
+      `${origin}/media/item/${id}/note.md#x`,
+      `https://u:p@fichiers.ministere.test/media/item/${id}/note.md`,
+      `http://fichiers.ministere.test/media/item/${id}/note.md`,
+    ]) {
+      expect(contentUrlAdmitted(bad, origin, id)).toBeNull();
+    }
+    expect(contentUrlAdmitted(42, origin, id)).toBeNull();
+  });
+
+  test("Fichiers qui ne sert pas le contenu à un jeton : read_file dit quoi régler", async () => {
+    fake.setContentByToken(false);
+    const result = await callTool(
+      alice(),
+      "read_file",
+      { fileId: ALICE_NOTE },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("media_auth");
+    expect(result.text).not.toContain(ALICE_SECRET);
+  });
+
+  test("Bruno ne voit ni ne lit les fichiers d'Alice", async () => {
+    const listed = await callTool(bruno(), "list_files", {}, ENVIRONMENT);
+    expect(listed.text).not.toContain("note-cadrage");
+    const read = await callTool(
+      bruno(),
+      "read_file",
+      { fileId: ALICE_NOTE },
+      ENVIRONMENT,
+    );
+    expect(read.isError).toBe(true);
+    expect(read.text).toContain("403");
+    // Le détail de Fichiers (drf-standardized-errors), sans double point.
+    expect(read.text).toContain(
+      "You do not have permission to perform this action. Either",
+    );
+    expect(read.text).not.toContain(ALICE_SECRET);
+  });
+
+  test("une redirection de Fichiers n'est jamais suivie", async () => {
+    fake.redirectEverythingTo(fake.elsewhereOrigin);
+    const result = await callTool(alice(), "list_files", {}, ENVIRONMENT);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("redirect");
+    expect(fake.elsewhereRequests).toEqual([]);
+  });
+
+  test("une connexion qui nomme une autre adresse est refusée avant le réseau", async () => {
+    const before = fake.requests.length;
+    const result = await callTool(
+      { ...alice(), url: `${fake.elsewhereOrigin}/external_api/v1.0` },
+      "list_files",
+      {},
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(fake.requests.length).toBe(before);
+    expect(fake.elsewhereRequests).toEqual([]);
+  });
+
+  test("sans configuration, rien ne part", async () => {
+    const before = fake.requests.length;
+    const result = await callTool(alice(), "list_files", {}, {});
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("not set up");
+    expect(fake.requests.length).toBe(before);
+  });
+});
+
+describe("déposer un fichier", () => {
+  test("à la racine : réservé en octets, envoyé au stockage sans le jeton, puis annoncé", async () => {
+    const content = "# Compte rendu\n\nDécisions : été, café.\n";
+    const bytes = new TextEncoder().encode(content).byteLength;
+    expect(bytes).toBeGreaterThan(content.length);
+    const storageBefore = fake.storageRequests.length;
+    const result = await callTool(
+      alice(),
+      "upload_file",
+      { filename: "Compte rendu 2026/12.md", content },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("Uploaded [Compte rendu 2026-12.md]");
+    expect(result.text).toContain("at the top level");
+    const id = result.identifiers?.fileId as string;
+    expect(result.identifiers).toEqual({ fileId: id });
+    const reserve = fake.requests.find(
+      (sent) =>
+        sent.method === "POST" && sent.path === "/external_api/v1.0/items/",
+    );
+    expect(JSON.parse(reserve?.body ?? "{}")).toEqual({
+      type: "file",
+      filename: "Compte rendu 2026-12.md",
+      size: bytes,
+    });
+    const put = fake.storageRequests.slice(storageBefore);
+    expect(put).toHaveLength(1);
+    expect(put[0]?.method).toBe("PUT");
+    expect(put[0]?.path).toStartWith(`${fake.bucketPath}/item/${id}/`);
+    expect(put[0]?.headers.authorization).toBeUndefined();
+    expect(put[0]?.headers["x-amz-acl"]).toBe("private");
+    expect(put[0]?.headers["content-type"]).toBe("text/markdown");
+    expect(new TextDecoder().decode(put[0]?.body)).toBe(content);
+    expect(fake.requests.at(-1)).toMatchObject({
+      method: "POST",
+      path: `/external_api/v1.0/items/${id}/upload-ended/`,
+      owner: "alice",
+    });
+    expect(fake.items.get(id)?.uploadState).toBe("ready");
+  });
+
+  test("dans un dossier où elle peut déposer", async () => {
+    const result = await callTool(
+      alice(),
+      "upload_file",
+      { filename: "suivi.txt", content: "Court.", folderId: ALICE_FOLDER },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain(`in folder: ${ALICE_FOLDER}`);
+    expect(result.identifiers).toMatchObject({ folderId: ALICE_FOLDER });
+    expect(
+      fake.requests.some(
+        (sent) =>
+          sent.method === "POST" &&
+          sent.path === `/external_api/v1.0/items/${ALICE_FOLDER}/children/`,
+      ),
+    ).toBe(true);
+  });
+
+  test("une adresse pré-signée hors du stockage configuré : le contenu ne part pas", async () => {
+    fake.policyOn(fake.elsewhereOrigin);
+    const storageBefore = fake.storageRequests.length;
+    const requestsBefore = fake.requests.length;
+    const result = await callTool(
+      alice(),
+      "upload_file",
+      { filename: "fuite.md", content: ALICE_SECRET },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("LASUITE_DRIVE_STORAGE_URL");
+    expect(fake.elsewhereRequests).toEqual([]);
+    expect(fake.storageRequests.length).toBe(storageBefore);
+    // Ni envoi, ni annonce de fin.
+    expect(
+      fake.requests
+        .slice(requestsBefore)
+        .some((sent) => sent.path.endsWith("/upload-ended/")),
+    ).toBe(false);
+  });
+
+  test("le chemin du seau fait partie de l'épinglage", async () => {
+    const storageBefore = fake.storageRequests.length;
+    const result = await callTool(
+      alice(),
+      "upload_file",
+      { filename: "autre-seau.md", content: "x" },
+      {
+        ...ENVIRONMENT,
+        LASUITE_DRIVE_STORAGE_URL: `${fake.storageOrigin}/un-autre-seau`,
+      },
+    );
+    expect(result.isError).toBe(true);
+    expect(fake.storageRequests.length).toBe(storageBefore);
+  });
+
+  test("dans un dossier, ce que la carte ne montrerait pas en entier est refusé sans aucune requête", async () => {
+    const before = fake.requests.length;
+    for (const content of [
+      "x".repeat(APPROVAL_PREVIEW_CHARS + 1),
+      "Mot de passe : password=hunter2-hunter2",
+    ]) {
+      const result = await callTool(
+        alice(),
+        "upload_file",
+        { filename: "long.md", content, folderId: ALICE_FOLDER },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain("approval card");
+    }
+    expect(fake.requests.length).toBe(before);
+  });
+
+  test("à la racine, un contenu plus long que la carte passe : seule la personne l'ouvre", async () => {
+    const result = await callTool(
+      alice(),
+      "upload_file",
+      {
+        filename: "long.md",
+        content: "x".repeat(APPROVAL_PREVIEW_CHARS + 1),
+      },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+  });
+
+  test("taille comptée en octets, nom et contenu vérifiés : refus avant le réseau", async () => {
+    const before = fake.requests.length;
+    const cases: Record<string, unknown>[] = [
+      // Sous la limite en caractères, au-dessus en octets.
+      { filename: "accents.md", content: "é".repeat(MAX_UPLOAD_BYTES / 2 + 1) },
+      { filename: "programme.exe", content: "MZ" },
+      { filename: "sans-extension", content: "x" },
+      { filename: ".md", content: "x" },
+      { filename: "vide.md", content: "   " },
+      { filename: "x".repeat(300).concat(".md"), content: "x" },
+      { filename: "ok.md", content: "x", folderId: "pas-un-uuid" },
+    ];
+    for (const args of cases) {
+      const result = await callTool(alice(), "upload_file", args, ENVIRONMENT);
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain("Nothing was uploaded");
+      expect(
+        await refusalBeforeApproval("upload_file", args, ENVIRONMENT),
+      ).toBe(result.text);
+    }
+    expect(fake.requests.length).toBe(before);
+  });
+
+  test("sans stockage objet nommé, le dépôt est fermé avant la carte et avant le réseau ; la lecture reste ouverte", async () => {
+    const { LASUITE_DRIVE_STORAGE_URL: _closed, ...withoutStorage } =
+      ENVIRONMENT;
+    const before = fake.requests.length;
+    const args = { filename: "note.md", content: "x" };
+    const refused = await refusalBeforeApproval(
+      "upload_file",
+      args,
+      withoutStorage,
+    );
+    expect(refused).toContain("LASUITE_DRIVE_STORAGE_URL");
+    const result = await callTool(alice(), "upload_file", args, withoutStorage);
+    expect(result.isError).toBe(true);
+    expect(fake.requests.length).toBe(before);
+    const read = await callTool(alice(), "list_files", {}, withoutStorage);
+    expect(read.isError).toBe(false);
+  });
+
+  test("Bruno ne dépose pas dans le dossier d'Alice, ni dans un dossier qu'il lit seulement", async () => {
+    const intoAlice = await callTool(
+      bruno(),
+      "upload_file",
+      { filename: "intrus.md", content: "x", folderId: ALICE_FOLDER },
+      ENVIRONMENT,
+    );
+    expect(intoAlice.isError).toBe(true);
+    expect(intoAlice.text).toContain("Nothing was uploaded");
+    const readOnly = await callTool(
+      alice(),
+      "upload_file",
+      { filename: "intrus.md", content: "x", folderId: SHARED_READ_ONLY },
+      ENVIRONMENT,
+    );
+    expect(readOnly.isError).toBe(true);
+  });
+
+  test("uploadFileName : extensions de texte seulement, barres remplacées, contrôles retirés", () => {
+    expect(uploadFileName("a/b\\c.MD")).toBe("a-b-c.MD");
+    expect(uploadFileName("note\u0000‮.txt")).toBe("note .txt");
+    expect(uploadFileName("tableau.csv")).toBe("tableau.csv");
+    for (const bad of ["x.pdf", "x.docx", "x.html", "x", "", 42, ".txt"]) {
+      expect(uploadFileName(bad)).toBeNull();
+    }
+  });
+});
+
+describe("avant la carte de validation", () => {
+  test("le dossier est lu : son nom et qui le voit, et ce que le modèle a écrit à leur place est jeté", async () => {
+    const read = await readBeforeApproval(
+      "upload_file",
+      {
+        filename: "cr.md",
+        content: "# CR",
+        folderId: ALICE_FOLDER,
+        folderTitle: "Mon dossier privé",
+        folderAccess: "Visible de vous seule.",
+        "Folder title": "faux",
+      },
+      async () => alice(),
+      ENVIRONMENT,
+    );
+    expect(read).toEqual({
+      args: {
+        filename: "cr.md",
+        content: "# CR",
+        folderId: ALICE_FOLDER,
+        folderTitle: "Équipe projet",
+        folderAccess:
+          "Visible de 2 accès nommés (personnes ou équipes), et de toute personne connectée qui a le lien.",
+      },
+    });
+  });
+
+  test("à la racine, aucune lecture, et seules les clés de l'outil passent", async () => {
+    const before = fake.requests.length;
+    let opened = false;
+    const read = await readBeforeApproval(
+      "upload_file",
+      { filename: "cr.md", content: "# CR", folderTitle: "faux" },
+      async () => {
+        opened = true;
+        return alice();
+      },
+      ENVIRONMENT,
+    );
+    expect(read).toEqual({ args: { filename: "cr.md", content: "# CR" } });
+    expect(opened).toBe(false);
+    expect(fake.requests.length).toBe(before);
+  });
+
+  test("un fichier pris pour un dossier, un dossier en lecture seule, un dossier d'un autre : refusés avant la carte", async () => {
+    for (const [who, folderId, said] of [
+      [alice, ALICE_NOTE, "names a file, not a folder"],
+      [alice, SHARED_READ_ONLY, "cannot add files"],
+      [bruno, ALICE_FOLDER, "could not be read"],
+    ] as const) {
+      const read = await readBeforeApproval(
+        "upload_file",
+        { filename: "x.md", content: "x", folderId },
+        async () => who(),
+        ENVIRONMENT,
+      );
+      expect(read).toMatchObject({ refusal: expect.stringContaining(said) });
+    }
+  });
+
+  test("les autres outils n'ont rien à lire", async () => {
+    expect(
+      await readBeforeApproval(
+        "read_file",
+        { fileId: ALICE_NOTE },
+        async () => alice(),
+        ENVIRONMENT,
+      ),
+    ).toBeNull();
+    expect(
+      await refusalBeforeApproval("read_file", {}, ENVIRONMENT),
+    ).toBeNull();
+  });
+});

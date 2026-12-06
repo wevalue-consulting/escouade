@@ -131,7 +131,10 @@ export function addressRuleBroken(
   return null;
 }
 
-const ENGLISH_RULES: Record<AddressRule, (name: string) => string> = {
+const ENGLISH_RULES: Record<
+  AddressRule,
+  (name: string, product: LaSuiteProduct) => string
+> = {
   not_url: (name) => `${name} is not a URL.`,
   scheme: (name) => `${name} must be an https address.`,
   final_dot: (name) => `${name} must name its host without a final dot.`,
@@ -141,19 +144,23 @@ const ENGLISH_RULES: Record<AddressRule, (name: string) => string> = {
   parameters: (name) => `${name} must not carry parameters or a fragment.`,
   cloud: (name) =>
     `${name} names the address that holds this deployment's own cloud credentials.`,
-  path: (name) =>
-    `${name} must be the address of the Docs instance alone, without a path.`,
+  path: (name, product) =>
+    `${name} must be the address of the ${product} instance alone, without a path.`,
 };
 
-/** Pourquoi cette adresse ne peut pas servir à Docs, ou null si elle le peut. */
+/** Escouade (#76) : l'application de La Suite que nomment les refus, pour l'exploitant. */
+export type LaSuiteProduct = "Docs" | "Drive";
+
+/** Pourquoi cette adresse ne peut pas servir à Docs (ou à Fichiers), ou null si elle le peut. */
 export function laSuiteUrlRefusal(
   name: string,
   raw: string,
   allowedHosts: ReadonlySet<string>,
   shape: "origin" | "endpoint",
+  product: LaSuiteProduct = "Docs",
 ): string | null {
   const rule = addressRuleBroken(raw, allowedHosts, shape);
-  return rule === null ? null : ENGLISH_RULES[rule](name);
+  return rule === null ? null : ENGLISH_RULES[rule](name, product);
 }
 
 /**
@@ -168,28 +175,81 @@ export function laSuiteConfiguration(
 ):
   | { ok: true; configuration: LaSuiteConfiguration }
   | { ok: false; refusal: string | null } {
-  const values = LASUITE_VARIABLES.map(
+  const read = readLaSuite(environment, allowedHosts, "Docs");
+  if (!read.ok) return read;
+  const { origin, ...identity } = read.configuration;
+  return {
+    ok: true,
+    configuration: {
+      docsOrigin: origin,
+      docsApiUrl: `${origin}${DOCS_API_PATH}`,
+      ...identity,
+    },
+  };
+}
+
+/**
+ * Escouade (#76) : l'origine d'une application de La Suite et son fournisseur d'identité, lus par
+ * les mêmes règles pour Docs et pour Fichiers. Docs lit `LASUITE_DOCS_URL`, Fichiers
+ * `LASUITE_DRIVE_URL` ; les variables `LASUITE_OIDC_*` sont communes.
+ */
+function readLaSuite(
+  environment: Record<string, string | undefined>,
+  allowedHosts: ReadonlySet<string>,
+  product: LaSuiteProduct,
+):
+  | {
+      ok: true;
+      configuration: Omit<LaSuiteConfiguration, "docsOrigin" | "docsApiUrl"> & {
+        origin: string;
+      };
+    }
+  | { ok: false; refusal: string | null } {
+  const variables =
+    product === "Docs" ? LASUITE_VARIABLES : LASUITE_DRIVE_VARIABLES;
+  const values = variables.map(
     (name) => [name, environment[name]?.trim() ?? ""] as const,
   );
-  if (values.every(([, value]) => value === "")) {
+  /*
+   * Docs : fermé sans bruit quand aucune des trois n'est posée. Fichiers : quand sa propre adresse ne
+   * l'est pas, même si celles du fournisseur d'identité, communes avec Docs, le sont.
+   */
+  if (
+    product === "Docs"
+      ? values.every(([, value]) => value === "")
+      : values[0]?.[1] === ""
+  ) {
     return { ok: false, refusal: null };
   }
   const missing = values.filter(([, value]) => value === "");
   if (missing.length > 0) {
     return {
       ok: false,
-      refusal: `Docs is not set up on this deployment: ${missing.map(([name]) => name).join(", ")} ${missing.length > 1 ? "are" : "is"} not set.`,
+      refusal: `${product} is not set up on this deployment: ${missing.map(([name]) => name).join(", ")} ${missing.length > 1 ? "are" : "is"} not set.`,
     };
   }
-  const [[, docs], [, authorization], [, token]] = values;
+  const [[originName, application], [, authorization], [, token]] = values as [
+    readonly [string, string],
+    readonly [string, string],
+    readonly [string, string],
+  ];
   for (const [name, value, shape] of [
-    ["LASUITE_DOCS_URL", docs, "origin"],
+    [originName, application, "origin"],
     ["LASUITE_OIDC_AUTHORIZATION_URL", authorization, "endpoint"],
     ["LASUITE_OIDC_TOKEN_URL", token, "endpoint"],
   ] as const) {
-    const refusal = laSuiteUrlRefusal(name, value, allowedHosts, shape);
+    const refusal = laSuiteUrlRefusal(
+      name,
+      value,
+      allowedHosts,
+      shape,
+      product,
+    );
     if (refusal) {
-      return { ok: false, refusal: `Docs is not set up correctly: ${refusal}` };
+      return {
+        ok: false,
+        refusal: `${product} is not set up correctly: ${refusal}`,
+      };
     }
   }
 
@@ -198,15 +258,13 @@ export function laSuiteConfiguration(
   if (!scopes.every((scope) => SCOPE_TOKEN.test(scope))) {
     return {
       ok: false,
-      refusal:
-        "Docs is not set up correctly: LASUITE_OIDC_SCOPES holds something that is not an OAuth scope.",
+      refusal: `${product} is not set up correctly: LASUITE_OIDC_SCOPES holds something that is not an OAuth scope.`,
     };
   }
   if (!scopes.includes("openid")) {
     return {
       ok: false,
-      refusal:
-        "Docs is not set up correctly: LASUITE_OIDC_SCOPES must include openid, which Docs requires.",
+      refusal: `${product} is not set up correctly: LASUITE_OIDC_SCOPES must include openid, which ${product} requires.`,
     };
   }
 
@@ -223,29 +281,156 @@ export function laSuiteConfiguration(
       revocation,
       allowedHosts,
       "endpoint",
+      product,
     );
     if (refusal) {
-      return { ok: false, refusal: `Docs is not set up correctly: ${refusal}` };
+      return {
+        ok: false,
+        refusal: `${product} is not set up correctly: ${refusal}`,
+      };
     }
     if (new URL(revocation).host !== new URL(token).host) {
       return {
         ok: false,
-        refusal:
-          "Docs is not set up correctly: LASUITE_OIDC_REVOCATION_URL must be on the same host as LASUITE_OIDC_TOKEN_URL, the identity provider that issues the tokens it revokes.",
+        refusal: `${product} is not set up correctly: LASUITE_OIDC_REVOCATION_URL must be on the same host as LASUITE_OIDC_TOKEN_URL, the identity provider that issues the tokens it revokes.`,
       };
     }
   }
 
-  const docsOrigin = new URL(docs).origin;
   return {
     ok: true,
     configuration: {
-      docsOrigin,
-      docsApiUrl: `${docsOrigin}${DOCS_API_PATH}`,
+      origin: new URL(application).origin,
       authorizationUrl: new URL(authorization).href,
       tokenUrl: new URL(token).href,
       ...(revocation !== "" ? { revocationUrl: new URL(revocation).href } : {}),
       scopes: Object.freeze([...new Set(scopes)]),
     },
   };
+}
+
+/**
+ * Escouade (#76) : la configuration de Fichiers (Drive, La Suite numérique) de ce déploiement.
+ *
+ * Fichiers est un serveur de ressources OIDC comme Docs, derrière le même fournisseur d'identité : il
+ * en partage les variables (`LASUITE_OIDC_AUTHORIZATION_URL`, `LASUITE_OIDC_TOKEN_URL`,
+ * `LASUITE_OIDC_SCOPES`, `LASUITE_OIDC_REVOCATION_URL`), lues ici par la même fonction que pour Docs,
+ * si bien qu'elles suivent les mêmes règles. Il a sa propre origine (`LASUITE_DRIVE_URL`), et il
+ * s'ouvre sans Docs : un déploiement peut n'avoir que l'un des deux.
+ *
+ * DEUX HÔTES, ET PAS UN DE PLUS. L'API de Fichiers reçoit le jeton de la personne. Un fichier déposé
+ * part ailleurs : à l'adresse pré-signée que Fichiers rend, chez le stockage objet (S3) de son
+ * exploitant. Cette adresse ne porte aucun jeton (sa signature est dans ses paramètres), mais elle
+ * reçoit le contenu du fichier : son origine doit être celle que l'exploitant a écrite dans
+ * `LASUITE_DRIVE_STORAGE_URL`, et rien d'autre. Sans cette variable, la lecture marche et le dépôt est
+ * fermé. Elle peut porter un chemin (le seau, `https://s3.exemple.fr/fichiers`) : l'adresse pré-signée
+ * doit alors commencer par lui.
+ */
+export type LaSuiteDriveConfiguration = {
+  /** L'origine de l'instance Fichiers, sans barre finale : `https://fichiers.ministere.fr`. */
+  driveOrigin: string;
+  /** L'API externe de Fichiers : origine + {@link DRIVE_API_PATH}. */
+  driveApiUrl: string;
+  /**
+   * Où partent les fichiers déposés : l'origine du stockage objet et, s'il y en a un, le chemin par
+   * lequel toute adresse pré-signée doit commencer (`/` sinon). `null` : le dépôt est fermé.
+   */
+  storage: { origin: string; pathPrefix: string } | null;
+  authorizationUrl: string;
+  tokenUrl: string;
+  revocationUrl?: string;
+  scopes: readonly string[];
+};
+
+/** Le chemin de l'API externe de Fichiers, version 1.0. Jamais lu d'ailleurs. */
+export const DRIVE_API_PATH = "/external_api/v1.0";
+
+/** Les trois variables qui ouvrent le connecteur Fichiers, toutes requises. */
+export const LASUITE_DRIVE_VARIABLES = [
+  "LASUITE_DRIVE_URL",
+  "LASUITE_OIDC_AUTHORIZATION_URL",
+  "LASUITE_OIDC_TOKEN_URL",
+] as const;
+
+/**
+ * La configuration Fichiers de ce déploiement, ou la raison pour laquelle il n'en a pas.
+ *
+ * `null` quand `LASUITE_DRIVE_URL` n'est pas posée : le connecteur n'est simplement pas installé, même
+ * si Docs l'est. Une raison quand l'exploitant l'a posée sans le reste, ou avec une adresse invalide.
+ *
+ * Les adresses du fournisseur d'identité sont lues par la même fonction que pour Docs : leurs règles
+ * et leurs refus sont les mêmes, écrits une fois.
+ */
+export function laSuiteDriveConfiguration(
+  environment: Record<string, string | undefined>,
+  allowedHosts: ReadonlySet<string>,
+):
+  | { ok: true; configuration: LaSuiteDriveConfiguration }
+  | { ok: false; refusal: string | null } {
+  const read = readLaSuite(environment, allowedHosts, "Drive");
+  if (!read.ok) return read;
+
+  let storage: LaSuiteDriveConfiguration["storage"] = null;
+  const written = environment.LASUITE_DRIVE_STORAGE_URL?.trim() ?? "";
+  if (written !== "") {
+    const refusal = laSuiteUrlRefusal(
+      "LASUITE_DRIVE_STORAGE_URL",
+      written,
+      allowedHosts,
+      "endpoint",
+      "Drive",
+    );
+    if (refusal) {
+      return {
+        ok: false,
+        refusal: `Drive is not set up correctly: ${refusal}`,
+      };
+    }
+    const url = new URL(written);
+    storage = {
+      origin: url.origin,
+      pathPrefix: url.pathname.endsWith("/")
+        ? url.pathname
+        : `${url.pathname}/`,
+    };
+  }
+
+  const { origin, ...identity } = read.configuration;
+  return {
+    ok: true,
+    configuration: {
+      driveOrigin: origin,
+      driveApiUrl: `${origin}${DRIVE_API_PATH}`,
+      storage,
+      ...identity,
+    },
+  };
+}
+
+/**
+ * Escouade (#76) : l'adresse pré-signée d'un dépôt est-elle chez le stockage objet configuré ?
+ *
+ * Même origine (protocole, hôte, port) que `LASUITE_DRIVE_STORAGE_URL`, un chemin qui commence par le
+ * sien, aucun identifiant dans l'adresse, et jamais l'adresse des identifiants du cloud. Ses
+ * paramètres, eux, sont attendus : c'est là qu'est la signature. Une adresse qui ne passe pas n'est
+ * pas appelée : le contenu ne part nulle part ailleurs.
+ */
+export function storageUrlAdmitted(
+  raw: string,
+  storage: { origin: string; pathPrefix: string },
+): URL | null {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.username || url.password) return null;
+  if (url.hash) return null;
+  if (url.hostname.endsWith(".")) return null;
+  if (isNeverAllowedHostname(url.hostname.toLowerCase())) return null;
+  if (url.origin !== storage.origin) return null;
+  if (!url.pathname.startsWith(storage.pathPrefix)) return null;
+  return url;
 }

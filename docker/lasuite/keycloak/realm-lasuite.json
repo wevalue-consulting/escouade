@@ -32,9 +32,29 @@
       }
     },
     {
+      "clientId": "drive",
+      "name": "Fichiers",
+      "description": "Fichiers (Drive) : connexion des personnes, et vérification des jetons de l'API externe (introspection).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "drive-test-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "rootUrl": "http://localhost:8072",
+      "baseUrl": "/",
+      "redirectUris": ["http://localhost:8072/*"],
+      "webOrigins": ["http://localhost:8072"],
+      "attributes": {
+        "post.logout.redirect.uris": "http://localhost:8072/*"
+      }
+    },
+    {
       "clientId": "escouade",
       "name": "Escouade",
-      "description": "Escouade : obtient, pour chaque personne qui y consent, un jeton que l'API externe de Docs accepte.",
+      "description": "Escouade : obtient, pour chaque personne qui y consent, un jeton que les API externes de Docs et de Fichiers acceptent.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,

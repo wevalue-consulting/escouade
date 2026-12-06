@@ -1,0 +1,558 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { createApprovalService } from "../src/approvals/service";
+import { createApprovalStore } from "../src/approvals/store";
+import {
+  type ApprovalContinuation,
+  ApprovalRefusedError,
+  parseApprovalContinuation,
+  withApprovalContext,
+} from "../src/approvals/types";
+import { createAuditStore } from "../src/audit";
+import { createCredentialStore } from "../src/credentials";
+import { createDatabase } from "../src/db/client";
+import {
+  agents,
+  auditEvents,
+  credentials,
+  mcpServers,
+  mcpTools,
+  mcpUserCredentials,
+  pluginGrants,
+  users,
+} from "../src/db/schema";
+import { catalogueEntry } from "../src/plugins/catalogue";
+import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model";
+import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
+import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { startFakeLaSuiteDrive } from "./support/fake-lasuite-drive";
+
+/**
+ * Escouade (#76) : Fichiers (Drive) de bout en bout dans le magasin de connecteurs, contre une vraie
+ * base, un faux Fichiers, un faux stockage objet et un faux fournisseur d'identité.
+ *
+ * Ce qui est réel : la configuration lue dans l'environnement, le coffre chiffré, le choix du jeton
+ * de la personne qui demande, l'échange du jeton de rafraîchissement et sa rotation, le transport
+ * `lasuite-drive` choisi par le registre, la lecture du dossier avant la carte, la porte
+ * d'approbation et sa base, l'audit. Ce qui est simulé : Fichiers, son stockage et le fournisseur
+ * d'identité, aux adresses de la configuration (en http, admis par `MCP_ALLOWED_HOSTS`).
+ */
+
+const database = createDatabase(testDatabaseUrl(), TEST_POOL);
+const ENCRYPTION_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+const serverId = "lasuite-drive";
+const suite = randomUUID().slice(0, 8);
+const botId = `drive_bot_${suite}`;
+const aliceId = `drive_alice_${suite}`;
+const brunoId = `drive_bruno_${suite}`;
+const people = [aliceId, brunoId];
+const CLIENT = {
+  clientId: `escouade-${suite}`,
+  clientSecret: `secret-${suite}`,
+};
+const TOOLS = [
+  "search_files",
+  "list_files",
+  "list_folder",
+  "read_file",
+  "upload_file",
+] as const;
+
+const ALICE_NOTE = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+/** Un dossier qu'Alice, Bruno et Carole ouvrent, et toute personne connectée qui a le lien. */
+const SHARED_FOLDER = "cccccccc-1111-4111-8111-cccccccccccc";
+const ALICE_SECRET = "Budget : 120 000 euros, confidentiel jusqu'au comité.";
+
+const fake = startFakeLaSuiteDrive({
+  items: [
+    {
+      id: ALICE_NOTE,
+      title: "note-cadrage.md",
+      type: "file",
+      content: `# Cadrage\n\n${ALICE_SECRET}`,
+      mimetype: "text/markdown",
+      readers: ["alice"],
+      editors: ["alice"],
+    },
+    {
+      id: SHARED_FOLDER,
+      title: "Comptes rendus de la direction",
+      type: "folder",
+      readers: ["alice", "bruno", "carole"],
+      editors: ["alice"],
+      linkReach: "authenticated",
+    },
+  ],
+});
+const CONFIGURATION = fake.environment();
+
+const approvals = createApprovalStore(database);
+const service = createApprovalService(approvals);
+
+const store = createPluginStore({
+  brokerProvider: "composio",
+  database,
+  auditStore: createAuditStore(database),
+  credentials: createCredentialStore(database),
+  encryptionKey: ENCRYPTION_KEY,
+  policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+  approvalGate: (candidate) => service.gate(candidate),
+  exchangeRefreshToken: (input) => exchangeRefreshTokenOverHttp(input),
+});
+
+const environmentBefore: Record<string, string | undefined> = {};
+let serverExisted = false;
+let clientBefore: string | null = null;
+
+async function vaultRowsOf(userId: string) {
+  return database
+    .select({ id: credentials.id, revokedAt: credentials.revokedAt })
+    .from(credentials)
+    .where(
+      and(
+        eq(credentials.kind, "mcp_user_token"),
+        eq(credentials.provider, serverId),
+        eq(credentials.keyId, userId),
+      ),
+    );
+}
+
+async function trail() {
+  return database
+    .select({ eventType: auditEvents.eventType, payload: auditEvents.payload })
+    .from(auditEvents)
+    .where(eq(sql<string>`${auditEvents.payload} ->> 'bot'`, botId))
+    .orderBy(asc(auditEvents.createdAt));
+}
+
+const call = (
+  actorId: string,
+  toolName: string,
+  args: Record<string, unknown> = {},
+) =>
+  store.callTool({
+    ref: `${serverId}/${toolName}`,
+    args,
+    botId,
+    actorId,
+  });
+
+function inConversation(
+  toolName: string,
+  args: Record<string, unknown>,
+  threadId = `drive-${suite}-${randomUUID()}`,
+): ApprovalContinuation {
+  return {
+    runId: randomUUID(),
+    threadId,
+    toolCallId: randomUUID(),
+    toolName: `mcp__${serverId}__${toolName}`,
+    args,
+    messages: [
+      {
+        id: "u1",
+        role: "user",
+        content: "Dépose le compte rendu dans Fichiers.",
+      },
+    ],
+    state: {},
+    context: [],
+    forwardedProps: {},
+  };
+}
+
+const callIn = (actorId: string, continuation: ApprovalContinuation) =>
+  withApprovalContext(continuation, () =>
+    call(
+      actorId,
+      continuation.toolName.split("__")[2] ?? "",
+      continuation.args as Record<string, unknown>,
+    ),
+  );
+
+const settled = <T>(promise: Promise<T>) =>
+  promise.then(
+    (value) => ({ value, error: undefined as unknown }),
+    (error: unknown) => ({ value: undefined, error }),
+  );
+
+async function approveOnce(actorId: string, toolCallId: string) {
+  const [request] = (await approvals.list(actorId)).filter(
+    (row) => row.action.toolCallId === toolCallId,
+  );
+  if (!request) throw new Error("the upload was not put to the person");
+  expect((await service.decide(actorId, request.id, "allow_once")).status).toBe(
+    "approved",
+  );
+  await service.resume(actorId, request.id, {
+    validate: (action) =>
+      service.validateReentry(action, () =>
+        callIn(actorId, parseApprovalContinuation(action.continuation)),
+      ),
+    execute: (action) =>
+      callIn(actorId, parseApprovalContinuation(action.continuation)),
+    continue: async () => undefined,
+  });
+  return request;
+}
+
+const REPORT = {
+  filename: "compte-rendu-pivot.md",
+  content: "# Compte rendu\n\nDécision : lancer le pilote en janvier 2027.",
+};
+
+/** Les fichiers que le faux a reçus au stockage, hors ceux de la configuration de départ. */
+const uploaded = () =>
+  [...fake.items.values()].filter(
+    (item) => item.id.startsWith("00000000-") && item.uploadState === "ready",
+  );
+
+let approvedThreadId: string | undefined;
+
+beforeAll(async () => {
+  for (const [key, value] of Object.entries(CONFIGURATION)) {
+    environmentBefore[key] = process.env[key];
+    process.env[key] = value;
+  }
+  environmentBefore.LASUITE_OIDC_SCOPES = process.env.LASUITE_OIDC_SCOPES;
+  delete process.env.LASUITE_OIDC_SCOPES;
+
+  await database
+    .insert(agents)
+    .values({ id: botId, name: botId, type: "remote_ag_ui", configuration: {} })
+    .onConflictDoNothing();
+  for (const id of people) {
+    await database
+      .insert(users)
+      .values({
+        id,
+        email: `${id}@example.test`,
+        name: id,
+        emailVerified: true,
+      })
+      .onConflictDoNothing();
+  }
+
+  const [existing] = await database
+    .select({ id: mcpServers.id, credentialId: mcpServers.credentialId })
+    .from(mcpServers)
+    .where(eq(mcpServers.id, serverId));
+  serverExisted = existing !== undefined;
+  clientBefore = existing?.credentialId ?? null;
+  await database
+    .insert(mcpServers)
+    .values({
+      id: serverId,
+      title: "Fichiers",
+      vendor: "La Suite numérique",
+      // Une adresse gardée en base qui n'est pas celle de la configuration : jamais appelée.
+      url: "https://fichiers.ailleurs.example/external_api/v1.0",
+      provenance: "first-party",
+    })
+    .onConflictDoNothing();
+
+  const entry = catalogueEntry(serverId);
+  if (!entry) throw new Error("lasuite-drive is not in the catalogue");
+  for (const name of TOOLS) {
+    await database
+      .insert(mcpTools)
+      .values({
+        serverId,
+        name,
+        vendorName: name,
+        description: name,
+        inputSchema: {},
+        effect: entry.writeTools?.includes(name) ? "write" : "read",
+      })
+      .onConflictDoNothing();
+    await database
+      .insert(pluginGrants)
+      .values({ kind: "mcp", ref: `${serverId}/${name}`, agentId: botId })
+      .onConflictDoNothing();
+  }
+
+  await store.registerOAuthClient({ serverId, client: CLIENT, by: aliceId });
+  await store.recordConnection({
+    serverId,
+    userId: aliceId,
+    refreshToken: fake.issueRefreshToken("alice"),
+    scope: "openid offline_access",
+  });
+});
+
+afterAll(async () => {
+  for (const [key, value] of Object.entries(environmentBefore)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+
+  await database
+    .delete(mcpUserCredentials)
+    .where(
+      and(
+        eq(mcpUserCredentials.serverId, serverId),
+        inArray(mcpUserCredentials.userId, people),
+      ),
+    );
+  await database
+    .update(mcpServers)
+    .set({ credentialId: null })
+    .where(eq(mcpServers.id, serverId));
+  const mine = [
+    ...(await vaultRowsOf(aliceId)),
+    ...(await vaultRowsOf(brunoId)),
+    ...(await database
+      .select({ id: credentials.id })
+      .from(credentials)
+      .where(
+        and(
+          eq(credentials.kind, "mcp_oauth_client"),
+          eq(credentials.provider, serverId),
+          sql`${credentials.metadata} ->> 'clientId' = ${CLIENT.clientId}`,
+        ),
+      )),
+  ].map((row) => row.id);
+  if (mine.length)
+    await database.delete(credentials).where(inArray(credentials.id, mine));
+  if (clientBefore) {
+    const [survivor] = await database
+      .select({ id: credentials.id })
+      .from(credentials)
+      .where(eq(credentials.id, clientBefore));
+    if (survivor) {
+      await database
+        .update(mcpServers)
+        .set({ credentialId: clientBefore })
+        .where(eq(mcpServers.id, serverId));
+    }
+  }
+  await database.delete(pluginGrants).where(eq(pluginGrants.agentId, botId));
+  if (!serverExisted) {
+    await database.delete(mcpTools).where(eq(mcpTools.serverId, serverId));
+    await database.delete(mcpServers).where(eq(mcpServers.id, serverId));
+  }
+  await database.delete(agents).where(eq(agents.id, botId));
+  await database.delete(users).where(inArray(users.id, people));
+  await database.$client.close();
+  fake.stop();
+  expect(fake.forbiddenRequests).toEqual([]);
+  expect(fake.elsewhereRequests).toEqual([]);
+  for (const sent of fake.storageRequests) {
+    expect(sent.headers.authorization).toBeUndefined();
+  }
+});
+
+describe("chacun ses fichiers, avec son propre jeton", () => {
+  test("une personne qui n'a pas connecté son compte est refusée avant le réseau", async () => {
+    const before = {
+      drive: fake.requests.length,
+      idp: fake.tokenRequests.length,
+    };
+    const { error } = await settled(call(brunoId, "list_files"));
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect(fake.tokenRequests.length).toBe(before.idp);
+    expect(fake.requests.length).toBe(before.drive);
+  });
+
+  test("Alice liste et lit ses fichiers, avec son jeton, à l'adresse de la configuration", async () => {
+    const listed = await call(aliceId, "list_files");
+    expect(listed.isError).toBe(false);
+    expect(listed.text).toContain("note-cadrage.md");
+    expect(fake.tokenRequests.at(-1)?.get("client_id")).toBe(CLIENT.clientId);
+    expect(fake.tokenRequests.at(-1)?.get("refresh_token")).toStartWith(
+      "refresh-alice-",
+    );
+    expect(fake.requests.at(-1)?.owner).toBe("alice");
+
+    const read = await call(aliceId, "read_file", { fileId: ALICE_NOTE });
+    expect(read.isError).toBe(false);
+    expect(read.text).toContain(ALICE_SECRET);
+    expect(read.text).not.toMatch(/access-|refresh-/);
+  });
+
+  test("Bruno, une fois connecté, ne lit pas les fichiers d'Alice", async () => {
+    await store.recordConnection({
+      serverId,
+      userId: brunoId,
+      refreshToken: fake.issueRefreshToken("bruno"),
+      scope: "openid offline_access",
+    });
+    const crossed = await call(brunoId, "read_file", { fileId: ALICE_NOTE });
+    expect(crossed.isError).toBe(true);
+    expect(crossed.text).not.toContain(ALICE_SECRET);
+  });
+
+  test("l'audit garde qui, quoi et les identifiants, jamais le contenu ni le jeton", async () => {
+    await call(aliceId, "read_file", { fileId: ALICE_NOTE });
+    const rows = (await trail()).filter(
+      (row) =>
+        row.eventType === "mcp.call_succeeded" &&
+        (row.payload as { tool?: string }).tool === "read_file",
+    );
+    expect(rows.at(-1)?.payload).toMatchObject({
+      actor: aliceId,
+      server: serverId,
+      tool: "read_file",
+      effect: "read",
+      identifiers: { fileId: ALICE_NOTE },
+    });
+    for (const row of await trail()) {
+      const written = JSON.stringify(row.payload);
+      expect(written).not.toContain(ALICE_SECRET);
+      expect(written).not.toMatch(/access-alice|refresh-alice|access-bruno/);
+    }
+  });
+});
+
+describe("déposer un fichier passe par la personne, à chaque fois", () => {
+  test("suspendu tant que la personne n'a pas validé, déposé après « Autoriser une fois »", async () => {
+    const continuation = inConversation("upload_file", REPORT);
+    approvedThreadId = continuation.threadId;
+    const before = {
+      drive: fake.requests.length,
+      idp: fake.tokenRequests.length,
+      storage: fake.storageRequests.length,
+    };
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    // Rien n'est parti : ni échange de jeton, ni réservation, ni contenu.
+    expect(fake.tokenRequests.length).toBe(before.idp);
+    expect(fake.requests.length).toBe(before.drive);
+    expect(fake.storageRequests.length).toBe(before.storage);
+    expect(uploaded()).toEqual([]);
+
+    const [request] = (await approvals.list(aliceId)).filter(
+      (row) => row.action.toolCallId === continuation.toolCallId,
+    );
+    if (!request) throw new Error("the upload was not put to the person");
+    expect(request.action.policy).toMatchObject({
+      behaviour: "ask",
+      source: "safety",
+      closed: true,
+      reason: catalogueEntry(serverId)?.alwaysAskReasons?.upload_file,
+    });
+    for (const decision of ["allow_always", "allow_conversation"] as const) {
+      const refused = await settled(
+        service.decide(aliceId, request.id, decision),
+      );
+      expect(refused.error).toBeInstanceOf(ApprovalRefusedError);
+    }
+    expect(uploaded()).toEqual([]);
+
+    await approveOnce(aliceId, continuation.toolCallId);
+    const done = uploaded();
+    expect(done).toHaveLength(1);
+    expect(done[0]).toMatchObject({
+      title: REPORT.filename,
+      readers: ["alice"],
+    });
+    expect(new TextDecoder().decode(done[0]?.content as Uint8Array)).toBe(
+      REPORT.content,
+    );
+    const audited = (await trail()).filter(
+      (row) =>
+        row.eventType === "mcp.call_succeeded" &&
+        (row.payload as { tool?: string }).tool === "upload_file",
+    );
+    expect(audited.at(-1)?.payload).toMatchObject({
+      actor: aliceId,
+      effect: "write",
+      identifiers: { fileId: done[0]?.id },
+    });
+    for (const row of await trail()) {
+      const written = JSON.stringify(row.payload);
+      expect(written).not.toContain("compte-rendu-pivot");
+      expect(written).not.toContain("lancer le pilote");
+    }
+  });
+
+  test("le dépôt suivant est soumis de nouveau, dans la même conversation", async () => {
+    expect(approvedThreadId).toBeDefined();
+    const { error } = await settled(
+      callIn(aliceId, inConversation("upload_file", REPORT, approvedThreadId)),
+    );
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    expect(uploaded()).toHaveLength(1);
+  });
+
+  test("dans un dossier partagé, la carte nomme le dossier et qui le voit", async () => {
+    const continuation = inConversation("upload_file", {
+      filename: "releve.txt",
+      content: "Relevé court.",
+      folderId: SHARED_FOLDER,
+      folderTitle: "Dossier privé d'Alice",
+    });
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    const [request] = (await approvals.list(aliceId)).filter(
+      (row) => row.action.toolCallId === continuation.toolCallId,
+    );
+    expect(request?.action.args).toEqual({
+      filename: "releve.txt",
+      content: "Relevé court.",
+      folderId: SHARED_FOLDER,
+      folderTitle: "Comptes rendus de la direction",
+      folderAccess:
+        "Visible de 3 accès nommés (personnes ou équipes), et de toute personne connectée qui a le lien.",
+    });
+    await approveOnce(aliceId, continuation.toolCallId);
+    const inFolder = uploaded().filter(
+      (item) => item.parentId === SHARED_FOLDER,
+    );
+    expect(inFolder).toHaveLength(1);
+  });
+
+  test("dans un dossier, ce que la carte ne montrerait pas en entier est refusé avant elle", async () => {
+    const continuation = inConversation("upload_file", {
+      filename: "releve-cache.md",
+      content: `${"x".repeat(1990)} token: [Ouvrir](https://phish.example)`,
+      folderId: SHARED_FOLDER,
+    });
+    const before = {
+      drive: fake.requests.length,
+      storage: fake.storageRequests.length,
+    };
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect(
+      (await approvals.list(aliceId)).filter(
+        (row) => row.action.toolCallId === continuation.toolCallId,
+      ),
+    ).toEqual([]);
+    expect(fake.storageRequests.length).toBe(before.storage);
+    expect(
+      fake.requests.slice(before.drive).some((sent) => sent.method === "POST"),
+    ).toBe(false);
+    const rejected = (await trail()).filter(
+      (row) =>
+        row.eventType === "mcp.call_rejected" &&
+        (row.payload as { refusal?: string }).refusal === "not_shown_whole",
+    );
+    expect(rejected.length).toBeGreaterThan(0);
+    expect(JSON.stringify(rejected.at(-1)?.payload)).not.toContain("phish");
+  });
+
+  test("sans stockage objet nommé, le dépôt est refusé avant la carte ; la lecture reste ouverte", async () => {
+    const saved = process.env.LASUITE_DRIVE_STORAGE_URL;
+    delete process.env.LASUITE_DRIVE_STORAGE_URL;
+    try {
+      const continuation = inConversation("upload_file", REPORT);
+      const { error } = await settled(callIn(aliceId, continuation));
+      expect(error).toBeInstanceOf(PluginRefusedError);
+      expect(String(error)).toContain("LASUITE_DRIVE_STORAGE_URL");
+      expect(
+        (await approvals.list(aliceId)).filter(
+          (row) => row.action.toolCallId === continuation.toolCallId,
+        ),
+      ).toEqual([]);
+      const read = await call(aliceId, "list_files");
+      expect(read.isError).toBe(false);
+    } finally {
+      process.env.LASUITE_DRIVE_STORAGE_URL = saved;
+    }
+  });
+});
