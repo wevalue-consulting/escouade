@@ -11,10 +11,10 @@
   // `bun run --filter '*' typecheck`, which matches workspaces only and never the root manifest.
   //
   // THE FILE AND NOT THE DIRECTORY, which is the line the Dockerfile already draws. The rest of
-  // `../scripts` is the laptop's, and `check-rendered-chart.ts` and `test-ci.ts` carry no import and
-  // no export, so TypeScript reads them as global scripts rather than as modules and taking the
-  // whole directory in fails the build on five errors. Three of them are that, all TS1375: a file
-  // that is not a module may not use top-level `await`, and both files do.
+  // `../scripts` is the laptop's, and when this was written taking the whole directory in failed the
+  // build on five errors. Three were TS1375, top-level `await` in a file that is not a module:
+  // `check-rendered-chart.ts` (since removed with the Kubernetes chart, #105) and `test-ci.ts` then
+  // carried no import and no export, so TypeScript read them as global scripts.
   //
   // THE OTHER TWO ARE NOT THE TWO SCRIPTS COLLIDING WITH EACH OTHER, which is what this comment used
   // to say and what the code does not do — `status` appears in `test-ci.ts` and nowhere else in that

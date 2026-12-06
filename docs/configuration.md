@@ -83,7 +83,7 @@ et poser un budget ».
 | `AGENT_STALL_TIMEOUT_MS` | non défini | Durée maximale sans production d'un collègue IA avant que son tour soit clos (`agent.stream_stalled` au registre). `.env.example` propose `60000`. |
 | `AGENT_TOOL_TOKEN` | généré par `start.sh` | Secret qu'un collègue IA présente pour rappeler un outil accordé. Sans lui, aucun collègue IA ne peut utiliser d'outil. |
 | `OPENBOT_TOOL_URL` | `http://127.0.0.1:3001/api/agent-tools/call` | Adresse où les collègues IA à framework rappellent les outils. |
-| `WORKER_SHARED_SECRET` | valeur locale fixe avec `start.sh`, générée par le chart Helm | Secret du planificateur de routines. **À définir en production.** |
+| `WORKER_SHARED_SECRET` | valeur locale fixe avec `start.sh` | Secret du planificateur de routines. **À définir en production.** |
 | `SERVER_INTERNAL_URL` | | Lue par le planificateur : adresse du serveur vue depuis lui. |
 | `APP_DIST_DIR` | non défini | Emplacement de l'application compilée, dans l'image de conteneur. |
 | `OPENBOT_BROWSER_DICTATION` | `false` (fermé par défaut) | Dictée du navigateur (Web Speech API) quand aucun fournisseur de transcription n'est configuré : `server/src/sovereign-defaults.ts` écrit `false` si la variable est absente ou vide. `true` l'ouvre, sur l'appareil seulement ; toute autre valeur refuse le démarrage. Voir [Dictée du navigateur](#dictée-du-navigateur). |
@@ -623,8 +623,8 @@ EGRESS_PROXY_COURRIER=http://proxy-courrier.interne:8080
 définir `HTTP_PROXY` ni `HTTPS_PROXY` : le filtre du poste les utilise pour lui-même et enchaîne vers
 le proxy désigné ici.
 
-Un processus qui ouvre une socket brute en ignorant le proxy n'est pas arrêté par ce filtre : sur
-Kubernetes, activer une NetworkPolicy. Les commandes du terminal vers la boucle locale du poste ne
+Un processus qui ouvre une socket brute en ignorant le proxy n'est pas arrêté par ce filtre : c'est
+le rôle du pare-feu du déploiement. Les commandes du terminal vers la boucle locale du poste ne
 passent pas non plus par lui (`NO_PROXY`). Voir [Recherche sur le web public](web-research.md) pour le
 terminal et SearXNG.
 

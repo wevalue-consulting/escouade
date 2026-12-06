@@ -671,16 +671,14 @@ def routines_seq() -> Diagram:
 # 6. Déploiement
 # =================================================================================================
 def deploiement() -> Diagram:
-    d = Diagram("deploiement", 1000, 410, "Escouade : formes de déploiement",
-                "Un conteneur : application et API sur le port 3001, Chromium non publié, PostgreSQL "
-                "facultatif ; les routines et le nettoyage demandent un ordonnanceur externe. "
-                "Kubernetes avec le chart Helm : API en plusieurs réplicas, un superviseur qui crée un "
-                "poste par personne, PostgreSQL, CronJobs pour les routines, NetworkPolicy.")
-    for x, cap, sub in [(24, "Un conteneur", "essai, petite équipe"),
-                        (512, "Kubernetes · chart Helm", "production")]:
-        d.rect(x, 24, 464, 366, "bluesoft", "blue", 1.2, "7 5")
-        d.caps(x + 20, 54, cap)
-        d.text(x + 444, 54, sub, 12.5, "body", "muted", anchor="end")
+    # Une seule forme : Kubernetes n'est pas pris en charge aujourd'hui (#105, spec 12).
+    d = Diagram("deploiement", 512, 410, "Escouade : déploiement en un conteneur",
+                "Un conteneur, avec un seul serveur : application et API sur le port 3001, Chromium "
+                "non publié, PostgreSQL dans le conteneur ou à côté ; les routines et le nettoyage "
+                "demandent un ordonnanceur externe. Kubernetes n'est pas pris en charge aujourd'hui.")
+    d.rect(24, 24, 464, 366, "bluesoft", "blue", 1.2, "7 5")
+    d.caps(44, 54, "Un conteneur")
+    d.text(468, 54, "un seul serveur", 12.5, "body", "muted", anchor="end")
     d.box(44, 74, 424, 84, "Application et API", ["port 3001 · seul port publié"], kind="solid",
           tsize=16)
     d.box(44, 176, 204, 84, "Chromium", ["port 4100", "non publié"], kind="card", tsize=14.5)
@@ -691,18 +689,6 @@ def deploiement() -> Diagram:
     d.box(44, 278, 424, 90, "À prévoir hors du conteneur", ["ordonnanceur des routines",
                                                             "nettoyage des pièces jointes"],
           kind="off", tsize=14, lsize=12)
-    # Kubernetes
-    d.box(532, 74, 424, 84, "API · plusieurs réplicas", ["l'état partagé est dans PostgreSQL"],
-          kind="solid", tsize=16)
-    d.box(532, 176, 204, 84, "Superviseur", ["un poste par personne", "sous gVisor"],
-          kind="card", tsize=14.5)
-    d.box(752, 176, 204, 84, "PostgreSQL", ["base gérée", "avec pgvector"], kind="card", tsize=14.5)
-    d.line([(634, 158), (634, 172)])
-    d.line([(854, 158), (854, 172)])
-    d.box(532, 278, 204, 90, "CronJobs", ["routines · pièces jointes"], kind="soft", tsize=14,
-          lsize=12)
-    d.box(752, 278, 204, 90, "NetworkPolicy", ["bloque les sorties brutes"], kind="soft", tsize=14,
-          lsize=12)
     return d
 
 

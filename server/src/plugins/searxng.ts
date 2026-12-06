@@ -73,8 +73,8 @@ const MAX_URL_CHARS = 2_000;
 
 /**
  * Plafond de recherches de l'outil par processus serveur, sur une minute glissante. Un déploiement
- * à plusieurs réplicas (chart Helm) en a un par réplica : sa limite d'ensemble est ce plafond fois le
- * nombre de réplicas, et une limite commune se pose alors devant SearXNG (docs/web-research.md).
+ * à plusieurs réplicas en a un par réplica : sa limite d'ensemble est ce plafond fois le nombre de
+ * réplicas, et une limite commune se pose alors devant SearXNG (docs/web-research.md).
  *
  * Le `limiter` de SearXNG est fait pour une instance publique : il juge chaque adresse IP. Ici, les
  * recherches de tout le monde arrivent de la même adresse (le serveur, et dans l'image tout-en-un les

@@ -21,7 +21,8 @@ Commencer par le [README](../README.md) puis le [guide](guide/README.md).
 - [Routines](routines.md) : tâches programmées, planificateur, au nom de qui elles s'exécutent.
 - [Recherche sur le web public](web-research.md) : fournisseurs hérités, désactivés par défaut.
 - [Déploiement](deployment.md) : conteneur, dimensionnement, migrations, plateformes.
-- [Kubernetes](../charts/openbot/README.md) : chart Helm (documentation d'origine, en anglais).
+- Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un conteneur, seul ou avec
+  sa base à côté, avec un seul serveur (voir [Déploiement](deployment.md)).
 - [Grist](grist.md) : la composition en images figées, connexion OIDC, gVisor ; démarrer,
   sauvegarder, restaurer.
 - [Développement](development.md) : installation locale, migrations, contrôles qualité.
