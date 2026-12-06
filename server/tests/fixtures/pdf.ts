@@ -47,6 +47,15 @@ export type FixturePage =
    */
   | { kind: "format-characters" }
   /**
+   * Deux demi-paires UTF-16 isolées séparées par un caractère de format (revue de la PR 286) :
+   * retirer le caractère du milieu les recollerait en une étiquette (U+E0041). La table ToUnicode
+   * envoie A sur U+DC41 seule et C sur U+DB40 seule (`begincidchar`, que pdf.js lit comme des points
+   * de code), et B sur U+FEFF suivi de « a » (`bfchar`), que pdf.js garde : le glyphe n'est pas fait
+   * que de caractères de format. La ligne est « ABC ». Pour le bidi de pdf.js, U+FEFF est de type
+   * AL : la ligne se lit de droite à gauche, et rend `a`, U+DB40, U+FEFF, U+DC41.
+   */
+  | { kind: "rejoined-surrogates" }
+  /**
    * Du texte compressé (FlateDecode) : `repeat` fois la même ligne, qui se décompresse en bien plus
    * de caractères que le PDF ne pèse d'octets. Le PDF qui sert à éprouver le budget du tour.
    */
@@ -225,6 +234,22 @@ export function buildPdf(options: {
           "BT /F4 11 Tf 56 780 Td (ABCDEFGHIJz) Tj ET",
           "latin1",
         ),
+      };
+    } else if (page.kind === "rejoined-surrogates") {
+      const toHalves = add({
+        dictionary: "",
+        stream: Buffer.from(
+          "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Halves def 1 begincodespacerange <00> <FF> endcodespacerange 2 begincidchar <41> 56385 <43> 56128 endcidchar 1 beginbfchar <42> <FEFF0061> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end",
+          "latin1",
+        ),
+      });
+      const halves = add({
+        dictionary: `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /ToUnicode ${toHalves} 0 R >>`,
+      });
+      resources = `/Font << /F1 ${font} 0 R /F5 ${halves} 0 R >>`;
+      content = {
+        dictionary: "",
+        stream: Buffer.from("BT /F5 11 Tf 56 780 Td (ABC) Tj ET", "latin1"),
       };
     } else if (page.kind === "amplifying-text") {
       const line =
@@ -410,6 +435,8 @@ export const pdfFixtures = {
   oddCharacters: () => buildPdf({ pages: [{ kind: "odd-characters" }] }),
   /** Une ligne semée de caractères de format invisibles, à garder ou à retirer (#111). */
   formatCharacters: () => buildPdf({ pages: [{ kind: "format-characters" }] }),
+  rejoinedSurrogates: () =>
+    buildPdf({ pages: [{ kind: "rejoined-surrogates" }] }),
   /**
    * Quelques kilo-octets qui donnent plus de 120 000 caractères : 10 000 fois la même ligne,
    * compressée. Le cas que le budget du tour doit compter en caractères, pas en octets.

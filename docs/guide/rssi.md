@@ -217,8 +217,12 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   marques, forçages et isolats de direction, qui font lire autre chose que ce qu'une personne voit,
   espaces de largeur nulle. pdf.js écarte déjà un glyphe qui ne dit que cela, mais pas un glyphe qui
   en dit un à la suite d'une lettre, ce qu'une police piégée peut écrire. Restent le trait d'union
-  conditionnel et les liants (ZWJ, ZWNJ), dont certaines écritures ont besoin. Le nom d'un fichier,
-  joint ou lu dans OneDrive ou SharePoint, en est nettoyé de même.
+  conditionnel et les liants (ZWJ, ZWNJ), dont certaines écritures ont besoin. Les demi-paires
+  UTF-16 isolées deviennent U+FFFD avant ce retrait : retirer un caractère de format posé entre deux
+  d'entre elles les recollerait sinon en une étiquette (vérifié par `server/tests/pdf-text.test.ts`,
+  sur un PDF construit pour cela). Le nom d'un fichier, joint ou lu dans OneDrive ou SharePoint, en
+  est nettoyé de même ; pour le nom d'une pièce jointe, les demi-paires ne passent pas encore par
+  U+FFFD avant le retrait.
 - **Stockage.** Le PDF est gardé tel quel dans la base, comme les images, et resservi en
   téléchargement (`Content-Disposition: attachment`), jamais affiché dans la page. Son texte n'est
   pas écrit en base : il est gardé en mémoire (32 millions de caractères et 1 024 PDF au plus, de

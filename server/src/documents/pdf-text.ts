@@ -216,6 +216,12 @@ const INVISIBLE_FORMAT = /(?![\u00AD\u200C\u200D])\p{Cf}/gu;
  * voit. Le nom d'une pièce jointe et les résultats de SearXNG en sont nettoyés de même. Restent le
  * trait d'union conditionnel et les liants (ZWJ, ZWNJ), dont certaines écritures ont besoin.
  *
+ * L'ORDRE COMPTE : les demi-paires deviennent U+FFFD AVANT le retrait. Retirer un caractère de
+ * format posé entre deux demi-paires isolées (U+DB40, U+FEFF, U+DC41) les recollerait en une paire
+ * bien formée, une étiquette (U+E0041), que `toWellFormed` garderait ensuite. Une fois le texte
+ * bien formé, on ne retire que des points de code entiers, et aucune paire ne peut plus se former
+ * (revue de la PR 286).
+ *
  * Le texte ne fait que raccourcir : le plafond de caractères vérifié juste avant tient toujours.
  */
 function cleanText(text: string): string {
@@ -223,8 +229,8 @@ function cleanText(text: string): string {
     text
       // biome-ignore lint/suspicious/noControlCharactersInRegex: les remplacer est le but.
       .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "�")
-      .replace(INVISIBLE_FORMAT, "")
       .toWellFormed()
+      .replace(INVISIBLE_FORMAT, "")
   );
 }
 

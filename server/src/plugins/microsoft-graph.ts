@@ -257,10 +257,13 @@ const failure = (message: string): McpCallResult => ({
 });
 
 /**
- * Un refus que le même appel recevrait encore une seconde plus tard (#111) : un fichier qui n'est
- * pas lisible, un PDF qu'on ne lit pas. Jamais relancé comme une panne passagère (`definitive`, voir
- * `transient.ts`) : son texte nomme le fichier, et un nom comme « timeout.pdf » faisait télécharger
- * et lire le fichier trois fois.
+ * Une réponse d'erreur que les relances ne rejouent jamais (#111, `definitive`, voir
+ * `transient.ts`) : tout refus de lire un fichier. La plupart reviendraient tels quels une seconde
+ * plus tard (un fichier qui n'est pas lisible, un PDF trop gros, chiffré ou scanné). D'autres
+ * pourraient aboutir à un nouvel essai : la lecture occupée (`busy`), la lecture qui a échoué
+ * (`failed`), le téléchargement interrompu. Ils ne sont pas relancés non plus : chaque essai
+ * retéléchargerait et relirait le fichier, et leur texte nomme le fichier, si bien qu'un nom comme
+ * « timeout.pdf » le faisait lire trois fois. Le modèle peut toujours redemander la lecture.
  */
 const refusal = (message: string): McpCallResult => ({
   ...failure(message),
@@ -1108,9 +1111,13 @@ export async function callTool(
     /*
      * Le nom vient de qui a déposé le fichier, et le modèle le lit : sans caractère de format
      * invisible (`\p{Cf}` : étiquettes, forçages et isolats de direction), comme le nom d'une pièce
-     * jointe (`channels/attachment-parts.ts`) et le texte du PDF lui-même (#111).
+     * jointe (`channels/attachment-parts.ts`) et le texte du PDF lui-même (#111). Les demi-paires
+     * isolées deviennent U+FFFD d'abord : retirer un caractère de format posé entre deux d'entre
+     * elles les recollerait en une étiquette (revue de la PR 286, comme `cleanText`).
      */
-    const name = (file?.name ?? String(args.itemId)).replace(/\p{Cf}+/gu, "");
+    const name = (file?.name ?? String(args.itemId))
+      .toWellFormed()
+      .replace(/\p{Cf}+/gu, "");
     if (!file?.file) {
       return {
         ...refusal(

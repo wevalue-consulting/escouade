@@ -62,6 +62,9 @@ const fake = startFakeMicrosoft({
         }),
         // Un nom semé de caractères de format invisibles : une étiquette et un forçage de direction.
         pdf("01PDFNOM", "note\u{E0041}\u202Esecrete.pdf", pdfFixtures.text()),
+        // Deux demi-paires isolées autour d'un caractère de format : retiré, il les recollerait en
+        // une étiquette (U+E0041). Graph les écrirait `\uDB40` et `\uDC41` dans son JSON.
+        pdf("01PDFDEMI", "note\uDB40\uFEFF\uDC41.pdf", pdfFixtures.text()),
       ],
     },
   },
@@ -127,6 +130,7 @@ describe("read_file et les PDF", () => {
     expect(result.text).toBe(
       "Escouade n'a pas lu « enorme.pdf » : il dépasse la limite de 8 Mo pour un PDF.",
     );
+    expect(result.definitive).toBe(true);
     expect(fake.downloads.length).toBe(before);
   });
 
@@ -139,6 +143,7 @@ describe("read_file et les PDF", () => {
     expect(result.text).toContain(
       "Escouade n'a pas lu « sans-fin.pdf » : il dépasse la limite de 8 Mo",
     );
+    expect(result.definitive).toBe(true);
     expect(Date.now() - started).toBeLessThan(4_000);
   });
 
@@ -149,6 +154,7 @@ describe("read_file et les PDF", () => {
     expect(result.text).toBe(
       "Escouade n'a pas lu « coupe.pdf » : son téléchargement depuis Microsoft 365 n'a pas abouti.",
     );
+    expect(result.definitive).toBe(true);
   });
 
   test("un long PDF tient dans un résultat d'outil, et la note dit où la lecture s'est arrêtée", async () => {
@@ -243,6 +249,13 @@ describe("les suites de la revue de la PR 58 (#111)", () => {
     const result = await read("01PDFNOM");
     expect(result.isError).toBe(false);
     expect(result.text).toStartWith("notesecrete.pdf (PDF, 2 pages)\n\n");
+  });
+
+  test("deux demi-paires isolées autour d'un caractère de format ne se recollent pas en étiquette dans le nom", async () => {
+    const result = await read("01PDFDEMI");
+    expect(result.isError).toBe(false);
+    expect(result.text).toStartWith("note\uFFFD\uFFFD.pdf (PDF, 2 pages)\n\n");
+    expect(result.text).not.toContain("\u{E0041}");
   });
 });
 

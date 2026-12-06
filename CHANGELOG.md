@@ -549,10 +549,13 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
 - **Lecture des PDF : suites de la revue de la PR 58** (#111).
   - **Caractères invisibles retirés.** Le texte d'un PDF perd ses caractères de format invisibles
     (étiquettes, marques, forçages et isolats de direction, espaces de largeur nulle). Le trait
-    d'union conditionnel et les liants (ZWJ, ZWNJ) restent. Le nom d'un fichier lu dans OneDrive ou
-    SharePoint en est nettoyé de même.
+    d'union conditionnel et les liants (ZWJ, ZWNJ) restent. Les demi-paires UTF-16 isolées
+    deviennent U+FFFD avant ce retrait, pour que deux d'entre elles ne se recollent pas en une
+    étiquette. Le nom d'un fichier lu dans OneDrive ou SharePoint en est nettoyé de même.
   - **Pas de relance sur un refus.** Un refus de lecture n'est plus relancé comme une panne
-    passagère : un PDF refusé nommé « timeout.pdf » était téléchargé et lu trois fois.
+    passagère : un PDF refusé nommé « timeout.pdf » était téléchargé et lu trois fois. Cela vaut
+    aussi pour une lecture occupée ou qui a échoué, et pour un téléchargement interrompu : le modèle
+    peut redemander la lecture.
   - **Pas de PDF sans personne.** `read_file` ne lit plus de PDF sans la personne pour qui il lit.
   - **Commentaire corrigé.** L'en-tête de `pdf-text.ts` ne dit plus qu'une faille de pdf.js donne
     au pire un déni de service.

@@ -3,7 +3,8 @@
 /**
  * Mutants des suites de la revue de la PR 58 (#111), sur la lecture des PDF :
  *  - le texte d'un PDF perd ses caractères de format invisibles (étiquettes, forçages, isolats et
- *    marques de direction), et garde le trait d'union conditionnel et les liants (ZWJ, ZWNJ) ;
+ *    marques de direction), et garde le trait d'union conditionnel et les liants (ZWJ, ZWNJ). Ses
+ *    demi-paires isolées deviennent U+FFFD avant, pour qu'aucune ne se recolle en étiquette ;
  *  - un refus de lecture n'est jamais relancé comme une panne passagère, quoi que dise le nom du
  *    fichier qu'il porte ;
  *  - `read_file` ne lit aucun PDF sans la personne pour qui il lit ;
@@ -37,6 +38,14 @@ const MUTANTS: Mutant[] = [
     file: PDF_TEXT,
     from: '      .replace(INVISIBLE_FORMAT, "")\n',
     to: "",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "les caractères de format partent avant que les demi-paires deviennent U+FFFD : deux demi-paires se recollent en étiquette",
+    group: "format",
+    file: PDF_TEXT,
+    from: '      .toWellFormed()\n      .replace(INVISIBLE_FORMAT, "")\n',
+    to: '      .replace(INVISIBLE_FORMAT, "")\n      .toWellFormed()\n',
     suites: [PDF_TEXT_SUITE],
   },
   {
@@ -80,6 +89,30 @@ const MUTANTS: Mutant[] = [
     suites: [GRAPH_PDF_SUITE],
   },
   {
+    name: "un PDF trop gros d'après Graph n'est pas marqué définitif",
+    group: "relances",
+    file: GRAPH,
+    from: '      return { ...refusal(pdfFileRefusal("too-large", name)), identifiers };',
+    to: '      return { ...failure(pdfFileRefusal("too-large", name)), identifiers };',
+    suites: [GRAPH_PDF_SUITE],
+  },
+  {
+    name: "un PDF trop gros à la réception n'est pas marqué définitif",
+    group: "relances",
+    file: GRAPH,
+    from: '  if (bytes === null) return refusal(pdfFileRefusal("too-large", name));',
+    to: '  if (bytes === null) return failure(pdfFileRefusal("too-large", name));',
+    suites: [GRAPH_PDF_SUITE],
+  },
+  {
+    name: "un téléchargement interrompu n'est pas marqué définitif",
+    group: "relances",
+    file: GRAPH,
+    from: `    return refusal(\n      \`Escouade n'a pas lu « \${name} » : son téléchargement`,
+    to: `    return failure(\n      \`Escouade n'a pas lu « \${name} » : son téléchargement`,
+    suites: [GRAPH_PDF_SUITE],
+  },
+  {
     name: "read_file lit un PDF sans personne",
     group: "personne",
     file: GRAPH,
@@ -91,8 +124,16 @@ const MUTANTS: Mutant[] = [
     name: "le nom d'un fichier garde ses caractères de format",
     group: "format",
     file: GRAPH,
-    from: '(file?.name ?? String(args.itemId)).replace(/\\p{Cf}+/gu, "")',
-    to: "(file?.name ?? String(args.itemId))",
+    from: '      .toWellFormed()\n      .replace(/\\p{Cf}+/gu, "");',
+    to: "      .toWellFormed();",
+    suites: [GRAPH_PDF_SUITE],
+  },
+  {
+    name: "le nom d'un fichier perd ses caractères de format avant que ses demi-paires deviennent U+FFFD",
+    group: "format",
+    file: GRAPH,
+    from: '      .toWellFormed()\n      .replace(/\\p{Cf}+/gu, "");',
+    to: '      .replace(/\\p{Cf}+/gu, "")\n      .toWellFormed();',
     suites: [GRAPH_PDF_SUITE],
   },
 ];
