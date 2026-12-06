@@ -162,6 +162,16 @@ describe("le guide des administrateurs et le collègue IA distant", () => {
     expect(liste).toContain(
       "Un pas de relais qui ne fait que redire la réponse d'un autre collègue IA n'appelle aucun modèle : il ne laisse pas de ligne.",
     );
+    // Revue de la PR 347 : ce que le compte de l'écran inclut, et le refus qui n'en est pas un.
+    expect(liste).toContain(
+      "Le compte « exécutions » de cette section inclut donc des tours admis qui n'ont pas atteint le modèle",
+    );
+    expect(liste).toContain(
+      "Un tour refusé avant (collègue IA en pause, capacité « Use Bots » retirée, budget de jetons atteint) n'en laisse aucune.",
+    );
+    expect(liste).toContain(
+      "est compté hors liste et inscrit au registre si la page se ferme avant, même quand son modèle est dans la liste.",
+    );
   });
 
   test("le registre dit le refus d'un modèle distant relevé après sa réponse", async () => {
@@ -178,6 +188,13 @@ describe("le guide des administrateurs et le collègue IA distant", () => {
     );
     expect(chaine).not.toContain(
       "et le `model.refused` du point de suivi d'un collègue IA distant.",
+    );
+    // Revue de la PR 347 : le refus d'un intégré avant une action validée reste hors chaîne.
+    expect(chaine).toContain(
+      "et le `model.refused` d'un collègue IA intégré dont le modèle a quitté la liste entre une validation et l'action validée",
+    );
+    expect(chaine).toContain(
+      "Le `model.refused` d'un collègue IA intégré refusé à l'admission d'un tour sans navigateur, lui, porte la chaîne de ce tour.",
     );
   });
 });

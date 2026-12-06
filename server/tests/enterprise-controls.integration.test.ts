@@ -18,6 +18,11 @@ import { createEnterpriseGate } from "../src/admin/gate";
 import { fixSettings } from "../src/admin/settings-store";
 import { createEnterpriseAdminRoutes } from "../src/admin/routes";
 import { createHandoffDelivery } from "../src/agents/handoff-delivery";
+import {
+  BotPausedError,
+  configureBotLifecycle,
+  resetBotLifecycleForTests,
+} from "../src/agents/lifecycle";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
 import { addAuditTap, createAuditStore, recordAuditEvent } from "../src/audit";
 import { createAuth } from "../src/auth";
@@ -36,6 +41,7 @@ import {
   agentProfiles,
   agents,
   auditEvents,
+  botLifecycle,
   capabilitySettings,
   channelMemberships,
   channels,
@@ -1205,14 +1211,51 @@ describe("headless turns obey the same switches", () => {
     });
     try {
       const turn = headlessTurn(bot);
-      await expect(turn.run()).rejects.toThrow(/Use Bots|use Bots|Bots/);
+      // Escouade (#308) : refusé, le tour ne laisse aucune ligne d'utilisation, sous aucun run.
+      const runId = `r-sans-use-bots-${suite}`;
+      await expect(turn.run(runId)).rejects.toThrow(/Use Bots|use Bots|Bots/);
       expect(turn.ran).toEqual([]);
+      expect(await usageRowsOf(runId)).toEqual([]);
+      // Un distant non plus, dont l'admission n'aurait sinon rien refusé pour son modèle.
+      const remote = `r-sans-use-bots-distant-${suite}`;
+      await expect(headlessTurn(headlessRemoteBot).run(remote)).rejects.toThrow(
+        /Bots/,
+      );
+      expect(await usageRowsOf(remote)).toEqual([]);
     } finally {
       await put(asAdmin, "/api/admin/enterprise/capabilities", {
         scopeKind: "organization",
         capability: "useBots",
         allowed: true,
       });
+    }
+  });
+
+  /*
+   * Escouade (#308), revue de la PR 347 : un collègue IA en pause ne tourne pas, et son tour refusé
+   * ne laisse aucune ligne d'utilisation.
+   */
+  test("a paused Bot gets no unattended turn, and its refused turn leaves no usage row", async () => {
+    configureBotLifecycle({ database });
+    await database
+      .insert(botLifecycle)
+      .values({ ownerUserId: member.id, agentId: bot, pausedAt: new Date() });
+    try {
+      const turn = headlessTurn(bot);
+      const runId = `r-en-pause-${suite}`;
+      await expect(turn.run(runId)).rejects.toBeInstanceOf(BotPausedError);
+      expect(turn.ran).toEqual([]);
+      expect(await usageRowsOf(runId)).toEqual([]);
+    } finally {
+      await database
+        .delete(botLifecycle)
+        .where(
+          and(
+            eq(botLifecycle.ownerUserId, member.id),
+            eq(botLifecycle.agentId, bot),
+          ),
+        );
+      resetBotLifecycleForTests();
     }
   });
 
@@ -1424,6 +1467,27 @@ describe("headless turns obey the same switches", () => {
           allowed: false,
         },
       ]);
+      // Revue de la PR 347 : l'entrée de ce refus nomme la chaîne du tour, ici celle qu'il portait.
+      const portee = randomUUID();
+      await expect(
+        serverTurnAdmission({
+          ownerUserId: member.id,
+          agentId: bot,
+          threadId: `thread-${suite}`,
+          runId: `r-headless-refused-chaine-${suite}`,
+          chain: portee,
+        }),
+      ).rejects.toThrow(/isn't an allowed model/);
+      const refus = await database
+        .select({ payload: auditEvents.payload })
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "model.refused"),
+            eq(auditEvents.targetId, bot),
+          ),
+        );
+      expect(refus.map(({ payload }) => payload.chaine)).toContain(portee);
 
       await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
         value: { enabled: true, models: ["openai/gpt-test"] },

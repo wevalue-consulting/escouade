@@ -1168,13 +1168,16 @@ export async function recordHeadlessUsage(input: {
  * when the controls cannot be read.
  *
  * Escouade (#308) : the refused row names the turn's run when the admission was handed one, as the
- * row of an admitted turn does.
+ * row of an admitted turn does, and the audit entry names the turn's chain when it was handed one.
+ * The check before an approved action is carried out (`approvals/resume-sweep.ts`) hands neither.
  */
 export async function headlessTurnRefusal(input: {
   ownerUserId: string;
   agentId: string;
   threadId?: string;
   runId?: string;
+  /** Escouade (#83) : la chaîne du tour, que l'admission a ouverte ou gardée avant ce contrôle. */
+  chaine?: string;
 }): Promise<string | null> {
   const controls = installed;
   if (!controls) return null;
@@ -1213,7 +1216,12 @@ export async function headlessTurnRefusal(input: {
       targetType: "agent",
       targetId: input.agentId,
       actorUserId: input.ownerUserId,
-      payload: { model, source: "configured", headless: true },
+      payload: {
+        model,
+        source: "configured",
+        headless: true,
+        ...(input.chaine ? { chaine: input.chaine } : {}),
+      },
     }).catch(() => undefined);
     return `This Bot uses ${model}, which isn't an allowed model. Ask an admin to allow it.`;
   } catch (error) {

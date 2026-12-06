@@ -1176,7 +1176,12 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     Le pas de relais qui redit une réponse sans modèle n'en laisse pas. La ligne refusée d'un
     collègue IA intégré hors liste porte maintenant son run.
   - **Registre** : le `model.refused` d'un distant sans navigateur, liste activée, porte la chaîne
-    du tour.
+    du tour, comme celui d'un collègue IA intégré refusé à l'admission d'un tour sans navigateur :
+    la chaîne s'ouvre avant le contrôle de la liste. Reste hors chaîne le refus d'un intégré juste
+    avant une action validée, et le guide le dit.
+  - Le compte « exécutions » de l'écran Utilisation inclut maintenant des tours admis qui n'ont
+    pas atteint le modèle. Un tour refusé pour une pause, « Use Bots » ou le budget n'a pas de
+    ligne (tests à l'appui).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

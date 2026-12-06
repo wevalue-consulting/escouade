@@ -401,12 +401,19 @@ au registre (`model.refused`), la réponse déjà rendue. Une réponse que le se
 ou plus) n'a rien fait tourner : elle n'écrit rien. Un flux qui ne va pas jusqu'au bout est relevé
 lui aussi, une seule fois : coupé par une erreur du collègue IA, ou abandonné par le navigateur (page
 fermée, connexion perdue), il est compté sous le modèle qu'il a déjà donné, ou au modèle inconnu.
+Ainsi, un collègue IA distant qui ne donne son modèle qu'à la fin de sa réponse (l'usage de
+`RUN_FINISHED`) est compté hors liste et inscrit au registre si la page se ferme avant, même quand son
+modèle est dans la liste.
 
 Un tour qui ne part pas du navigateur laisse lui aussi une ligne dans la section « Utilisation », et
 une seule : tâche programmée, Exécuter maintenant, responsabilité, point de suivi, conversation de
 groupe, messagerie, relais, sous-agent, reprise après une validation. La ligne est écrite dès que le
-serveur admet le tour, qu'il atteigne ensuite le modèle ou non. Un collègue IA intégré y est compté
-sous son modèle, et refusé avant de tourner si ce modèle est hors liste. Personne ne lit le flux d'un
+serveur admet le tour, qu'il atteigne ensuite le modèle ou non. Le compte « exécutions » de cette
+section inclut donc des tours admis qui n'ont pas atteint le modèle (conversation occupée, collègue IA
+injoignable), et chaque tentative. Un tour refusé avant (collègue IA en pause, capacité « Use Bots »
+retirée, budget de jetons atteint) n'en laisse aucune. Un collègue IA intégré y est compté
+sous son modèle, et refusé avant de tourner si ce modèle est hors liste : il ne laisse alors que la
+ligne de ce refus. Personne ne lit le flux d'un
 collègue IA distant sans navigateur : son tour n'est pas comparé à la liste, et sa ligne est au
 modèle inconnu. Liste activée, elle est comptée hors liste, et le tour est inscrit au registre
 (`model.refused`), dans sa chaîne. Un tour qu'une file de travail relance après un échec laisse une
@@ -1073,8 +1080,11 @@ personne ouvre une chaîne neuve. Ces lignes sont retirées au bout d'un jour, p
 horaire.
 
 Restent hors chaîne : les gestes de la personne qui a pris la main sur l'ordinateur (lire l'état de
-la main, l'annuler, saisir un secret elle-même) et le refus qu'un collègue IA signale de lui-même
-(`report_refusal`).
+la main, l'annuler, saisir un secret elle-même), le refus qu'un collègue IA signale de lui-même
+(`report_refusal`), et le `model.refused` d'un collègue IA intégré dont le modèle a quitté la liste
+entre une validation et l'action validée : le contrôle qui précède l'action ne nomme pas la chaîne
+de la demande. Le `model.refused` d'un collègue IA intégré refusé à l'admission d'un tour sans
+navigateur, lui, porte la chaîne de ce tour.
 
 Reste aussi hors chaîne un cas de **Reprendre la tâche**, le bouton qui reprend une tâche en pause
 pendant que la personne a la main. Quand elle rend la main, l'app prend un instantané de la page
