@@ -30,6 +30,10 @@ import { catalogueEntry } from "../src/plugins/catalogue";
 import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model";
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import {
+  ADRESSE_DE_RECONNEXION,
+  MORCEAUX_D_ADRESSE,
+} from "./support/erreurs-la-suite";
 import { startFakeLaSuiteDrive } from "./support/fake-lasuite-drive";
 import {
   demandesRetirees,
@@ -438,6 +442,53 @@ describe("chacun ses fichiers, avec son propre jeton", () => {
       const written = JSON.stringify(row.payload);
       expect(written).not.toContain(ALICE_SECRET);
       expect(written).not.toMatch(/access-alice|refresh-alice|access-bruno/);
+    }
+  });
+
+  test("l'adresse de reconnexion d'une réponse d'erreur n'arrive ni au modèle ni au registre, quel que soit le statut (#372)", async () => {
+    const before = (await trail()).length;
+    for (const status of [403, 400, 409]) {
+      fake.refuseWith({
+        status,
+        body: {
+          error: "the authentication session has expired",
+          refresh_url: ADRESSE_DE_RECONNEXION,
+        },
+      });
+      try {
+        const answer = await call(aliceId, "list_files");
+        expect(answer.isError).toBe(true);
+        expect(answer.text).toStartWith(
+          `Drive refused this request (${status}): error: the authentication session has expired.`,
+        );
+        for (const morceau of MORCEAUX_D_ADRESSE) {
+          expect(answer.text).not.toContain(morceau);
+        }
+      } finally {
+        fake.refuseWith(null);
+      }
+    }
+    const failed = (await trail())
+      .slice(before)
+      .filter(
+        (row) =>
+          row.eventType === "mcp.call_failed" &&
+          (row.payload as { tool?: string }).tool === "list_files",
+      );
+    expect(
+      failed.map((row) => (row.payload as { failure?: string }).failure),
+    ).toEqual(
+      [403, 400, 409].map((status) =>
+        expect.stringContaining(
+          `Drive refused this request (${status}): error: the authentication session has expired.`,
+        ),
+      ),
+    );
+    for (const row of (await trail()).slice(before)) {
+      const written = JSON.stringify(row.payload);
+      for (const morceau of MORCEAUX_D_ADRESSE) {
+        expect(written).not.toContain(morceau);
+      }
     }
   });
 });

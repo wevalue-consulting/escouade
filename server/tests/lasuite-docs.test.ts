@@ -10,8 +10,22 @@ import {
   markdownFileName,
   readBeforeApproval,
 } from "../src/plugins/lasuite-docs";
+import {
+  CORPS_A_ADRESSE,
+  DETAIL_LU,
+  DETAIL_PIEGE,
+  HOTE_DU_FOURNISSEUR,
+  MORCEAUX_D_ADRESSE,
+  STATUTS,
+} from "./support/erreurs-la-suite";
 import { startFakeLaSuite } from "./support/fake-lasuite";
-import { liensWeb, PIEGES_DE_LIEN } from "./support/liens-markdown";
+import {
+  lectureDe,
+  liensDe,
+  liensWeb,
+  NOEUDS_INTERDITS,
+  PIEGES_DE_LIEN,
+} from "./support/liens-markdown";
 
 /**
  * Le serveur d'outils Docs, contre un faux Docs (API externe, serveur de ressources OIDC).
@@ -763,4 +777,120 @@ describe("un titre et un texte écrits par un tiers arrivent nettoyés (#346, po
       TITRE_LU,
     );
   });
+});
+
+/*
+ * Escouade (#367 point 3, #372 point 1) : ce que Docs écrit dans une réponse d'erreur passe par la
+ * règle de l'erreur de Graph (une ligne, bornée, échappée), et aucun champ d'adresse n'en est
+ * recopié, quel que soit le statut. Docs est remplacé ici, le temps d'un appel, par une réponse
+ * construite à la main.
+ */
+describe("une réponse d'erreur de Docs (#367 point 3)", () => {
+  const repondu = async <T>(
+    status: number,
+    corps: unknown,
+    appel: () => Promise<T>,
+  ): Promise<T> => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify(corps), {
+        status,
+        headers: { "content-type": "application/json" },
+      })) as unknown as typeof fetch;
+    try {
+      return await appel();
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+  const lister = (status: number, corps: unknown) =>
+    repondu(status, corps, () =>
+      callTool(alice(), "list_recent_documents", {}, ENVIRONMENT),
+    );
+  const interdits = (texte: string) =>
+    NOEUDS_INTERDITS.filter((type) => lectureDe(texte).types.has(type));
+
+  test("le piège est armé : chaque corps porte l'adresse, et un détail sans adresse est bien recopié", async () => {
+    for (const { corps } of CORPS_A_ADRESSE) {
+      expect(JSON.stringify(corps)).toContain(HOTE_DU_FOURNISSEUR);
+    }
+    const ordinaire = await lister(403, {
+      detail: "You do not have permission to perform this action.",
+    });
+    expect(ordinaire.text).toStartWith(
+      "Docs refused this request (403): You do not have permission to perform this action. Either",
+    );
+  });
+
+  for (const { nom, corps, reste } of CORPS_A_ADRESSE) {
+    test(`aucun champ d'adresse, quel que soit le statut : ${nom}`, async () => {
+      for (const status of STATUTS) {
+        const result = await lister(status, corps);
+        expect(result.isError).toBe(true);
+        for (const morceau of MORCEAUX_D_ADRESSE) {
+          expect(result.text).not.toContain(morceau);
+        }
+        // Le reste du détail passe, là où le message lit le détail.
+        if (reste !== null && ![401, 404, 429].includes(status)) {
+          expect(result.text).toContain(
+            `Docs refused this request (${status}): ${reste}.`,
+          );
+        }
+      }
+    });
+  }
+
+  test("ni dans le refus d'avant la carte d'une création sous un parent", async () => {
+    const avant = await repondu(500, CORPS_A_ADRESSE[0]?.corps, () =>
+      readBeforeApproval(
+        "create_document",
+        { title: "Sous-page", parentId: ALICE_NOTE },
+        async () => alice(),
+        ENVIRONMENT,
+      ),
+    );
+    if (!avant || !("refusal" in avant))
+      throw new Error("La création aurait dû être refusée avant la carte.");
+    expect(avant.refusal).toContain(
+      "Docs refused this request (500): error: the authentication session has expired.",
+    );
+    for (const morceau of MORCEAUX_D_ADRESSE) {
+      expect(avant.refusal).not.toContain(morceau);
+    }
+  });
+
+  for (const [format, corps] of [
+    ["Django REST framework", { title: [DETAIL_PIEGE] }],
+    [
+      "drf-standardized-errors",
+      {
+        type: "validation_error",
+        errors: [{ code: "invalid", detail: DETAIL_PIEGE, attr: "title" }],
+      },
+    ],
+  ] as const) {
+    test(`le détail, au format ${format} : une ligne, bornée à 300 caractères, son Markdown échappé`, async () => {
+      // Le piège est armé : recopié tel quel, le détail fait un titre, un lien, une image, du HTML.
+      expect(interdits(DETAIL_PIEGE)).toEqual(
+        expect.arrayContaining(["image", "html", "heading", "inlineCode"]),
+      );
+      expect(liensDe(DETAIL_PIEGE)).toHaveLength(1);
+
+      const result = await lister(400, corps);
+      expect(result.isError).toBe(true);
+      expect(result.text).toBe(
+        `Docs refused this request (400): ${DETAIL_LU}.`,
+      );
+      expect(DETAIL_LU.length).toBe(307);
+      expect(result.text).not.toMatch(/[\u{E0000}-\u{E007F}]/u);
+      expect(result.text).not.toMatch(/[\r\n\u0085\u2028\u2029]/);
+      expect(result.text.isWellFormed()).toBe(true);
+      // À l'écran : du texte, tel que Docs l'a écrit, sans lien, image, HTML ni code.
+      expect(interdits(result.text)).toEqual([]);
+      expect(liensDe(result.text)).toEqual([]);
+      expect(lectureDe(result.text).texte).toContain(
+        "[x](piege) ![i](image.png) <img src=x> `code` &#x202E;",
+      );
+    });
+  }
 });

@@ -13,6 +13,14 @@ import {
   uploadFileName,
 } from "../src/plugins/lasuite-drive";
 import { buildPdf } from "./fixtures/pdf";
+import {
+  CORPS_A_ADRESSE,
+  DETAIL_LU,
+  DETAIL_PIEGE,
+  HOTE_DU_FOURNISSEUR,
+  MORCEAUX_D_ADRESSE,
+  STATUTS,
+} from "./support/erreurs-la-suite";
 import { startFakeLaSuiteDrive } from "./support/fake-lasuite-drive";
 import {
   lectureDe,
@@ -304,6 +312,54 @@ describe("lire, avec le jeton de la personne", () => {
       },
     ]);
   });
+
+  /*
+   * #372 point 2 : le repli doit aussi ne montrer que ce que la personne ouvre. Aucun élément de
+   * premier niveau d'une autre personne ne correspond à « cadrage » ; « note » en a un, la note de
+   * Bruno. Le filtre est celui de Fichiers (la liste est lue avec le jeton de la personne) : ce test
+   * échoue si le repli se fait sans ce jeton, ou si la liste de premier niveau ne filtre pas par accès.
+   */
+  for (const [repli, regler] of [
+    ["sans l'action search", () => fake.setSearchOpen(false)],
+    ["avec un indexeur", () => fake.setIndexedSearch(true)],
+  ] as const) {
+    test(`${repli}, le repli ne montre pas l'élément d'une autre personne au nom qui correspond (#372)`, async () => {
+      regler();
+      // Le piège est armé : la note de Bruno est au premier niveau, et son nom correspond.
+      const chezBruno = await callTool(
+        bruno(),
+        "search_files",
+        { query: "note" },
+        ENVIRONMENT,
+      );
+      expect(chezBruno.isError).toBe(false);
+      expect(chezBruno.text).toContain("note-de-bruno.txt");
+      expect(chezBruno.text).toContain(
+        "only top-level files and folders were searched by name",
+      );
+
+      const before = fake.requests.length;
+      const result = await callTool(
+        alice(),
+        "search_files",
+        { query: "note" },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(false);
+      expect(result.text).toContain(
+        "only top-level files and folders were searched by name",
+      );
+      expect(result.text).toContain("note-cadrage.md");
+      expect(result.text).not.toContain("note-de-bruno");
+      expect(result.text).not.toContain(BRUNO_NOTE);
+      expect(result.identifiers?.fileIds).toEqual([ALICE_NOTE]);
+      expect(fake.requests.slice(before).at(-1)).toMatchObject({
+        path: "/external_api/v1.0/items/",
+        query: { title: "note", ordering: "-updated_at" },
+        owner: "alice",
+      });
+    });
+  }
 
   test("un jeton que Fichiers refuse : la recherche dit de reconnecter, sans se rabattre (#355)", async () => {
     // Même avec un indexeur : le jeton est vérifié avant la recherche, et son refus est un vrai 401.
@@ -1095,4 +1151,136 @@ describe("un nom ou un type écrit par un tiers n'écrit pas de Markdown (#346)"
       fake.items.delete(TIERS_PDF);
     }
   });
+});
+
+/*
+ * Escouade (#372 point 1, #367 point 3) : ce que Fichiers écrit dans une réponse d'erreur. Fichiers
+ * est remplacé ici, le temps d'un appel, par une réponse construite à la main, comme dans
+ * `lasuite-docs.test.ts` : le faux Fichiers ne rend que les erreurs de Drive v1.1.1.
+ */
+describe("une réponse d'erreur de Fichiers (#372, #367 point 3)", () => {
+  const repondu = async <T>(
+    status: number,
+    corps: unknown,
+    appel: () => Promise<T>,
+  ): Promise<T> => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify(corps), {
+        status,
+        headers: { "content-type": "application/json" },
+      })) as unknown as typeof fetch;
+    try {
+      return await appel();
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+  const lister = (status: number, corps: unknown) =>
+    repondu(status, corps, () =>
+      callTool(alice(), "list_files", {}, ENVIRONMENT),
+    );
+  const interdits = (texte: string) =>
+    NOEUDS_INTERDITS.filter((type) => lectureDe(texte).types.has(type));
+
+  test("le piège est armé : chaque corps porte l'adresse, et un détail sans adresse est bien recopié", async () => {
+    for (const { corps } of CORPS_A_ADRESSE) {
+      expect(JSON.stringify(corps)).toContain(HOTE_DU_FOURNISSEUR);
+    }
+    const ordinaire = await lister(403, {
+      type: "client_error",
+      errors: [
+        {
+          code: "permission_denied",
+          detail: "You do not have permission to perform this action.",
+          attr: null,
+        },
+      ],
+    });
+    expect(ordinaire.text).toStartWith(
+      "Drive refused this request (403): You do not have permission to perform this action. Either",
+    );
+  });
+
+  for (const { nom, corps, reste } of CORPS_A_ADRESSE) {
+    test(`aucun champ d'adresse, quel que soit le statut : ${nom}`, async () => {
+      for (const status of STATUTS) {
+        const result = await lister(status, corps);
+        expect(result.isError).toBe(true);
+        for (const morceau of MORCEAUX_D_ADRESSE) {
+          expect(result.text).not.toContain(morceau);
+        }
+        // Le reste du détail passe, là où le message lit le détail.
+        if (reste !== null && ![401, 404, 429].includes(status)) {
+          expect(result.text).toContain(
+            `Drive refused this request (${status}): ${reste}.`,
+          );
+        }
+      }
+    });
+  }
+
+  test("ni dans la lecture d'un fichier, ni dans le refus d'avant la carte d'un dépôt", async () => {
+    const corps = CORPS_A_ADRESSE[0]?.corps;
+    const lu = await repondu(403, corps, () =>
+      callTool(alice(), "read_file", { fileId: ALICE_NOTE }, ENVIRONMENT),
+    );
+    expect(lu.isError).toBe(true);
+    expect(lu.text).toContain(
+      "Drive refused this request (403): error: the authentication session has expired.",
+    );
+    const avant = await repondu(500, corps, () =>
+      readBeforeApproval(
+        "upload_file",
+        { filename: "cr.md", content: "# CR", folderId: ALICE_FOLDER },
+        async () => alice(),
+        ENVIRONMENT,
+      ),
+    );
+    if (!avant || !("refusal" in avant))
+      throw new Error("Le dépôt aurait dû être refusé avant la carte.");
+    expect(avant.refusal).toContain(
+      "Drive refused this request (500): error: the authentication session has expired.",
+    );
+    for (const texte of [lu.text, avant.refusal]) {
+      for (const morceau of MORCEAUX_D_ADRESSE) {
+        expect(texte).not.toContain(morceau);
+      }
+    }
+  });
+
+  for (const [format, corps] of [
+    [
+      "drf-standardized-errors",
+      {
+        type: "validation_error",
+        errors: [{ code: "invalid", detail: DETAIL_PIEGE, attr: "title" }],
+      },
+    ],
+    ["Django REST framework", { title: [DETAIL_PIEGE] }],
+  ] as const) {
+    test(`le détail, au format ${format} : une ligne, bornée à 300 caractères, son Markdown échappé`, async () => {
+      // Le piège est armé : recopié tel quel, le détail fait un titre, un lien, une image, du HTML.
+      expect(interdits(DETAIL_PIEGE)).toEqual(
+        expect.arrayContaining(["image", "html", "heading", "inlineCode"]),
+      );
+      expect(liensDe(DETAIL_PIEGE)).toHaveLength(1);
+
+      const result = await lister(400, corps);
+      expect(result.isError).toBe(true);
+      expect(result.text).toBe(
+        `Drive refused this request (400): ${DETAIL_LU}.`,
+      );
+      expect(DETAIL_LU.length).toBe(307);
+      expect(result.text).not.toMatch(UNSEEN);
+      expect(result.text).not.toMatch(/[\r\n\u0085\u2028\u2029]/);
+      expect(result.text.isWellFormed()).toBe(true);
+      // À l'écran : du texte, tel que Fichiers l'a écrit, sans lien, image, HTML ni code.
+      expect(interdits(result.text)).toEqual([]);
+      expect(liensDe(result.text)).toEqual([]);
+      expect(lectureDe(result.text).texte).toContain(
+        "[x](piege) ![i](image.png) <img src=x> `code` &#x202E;",
+      );
+    });
+  }
 });

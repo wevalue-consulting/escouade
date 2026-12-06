@@ -427,9 +427,10 @@ dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté es
   d'un dossier, et lit un fichier texte (texte, Markdown, CSV, JSON) ou un PDF, avec les mêmes limites
   qu'un PDF joint, sans vous déranger. Un document bureautique ou une image est décrit, pas lu : il
   vous en donne le lien. Si votre administration n'a pas ouvert la lecture du contenu, il vous le dit
-  et vous donne le lien. Quand votre Fichiers ne lui ouvre pas sa recherche, parce qu'il cherche par
-  un index réservé au navigateur par exemple, il ne cherche que dans les noms du premier niveau et
-  vous le dit. Vous reconnecter n'y change rien : demandez-lui plutôt de regarder dans un dossier.
+  et vous donne le lien. Quand votre Fichiers ne lui ouvre pas sa recherche, parce que Fichiers
+  cherche par un index réservé au navigateur par exemple, le collègue IA ne cherche que dans les noms
+  du premier niveau et vous le dit. Vous reconnecter n'y change rien : demandez-lui plutôt de
+  regarder dans un dossier.
 - **Déposer** : il écrit un fichier texte (`.md`, `.txt` ou `.csv`) et le dépose dans votre Fichiers,
   à votre nom, au premier niveau ou dans un dossier. Il s'arrête **à chaque fois** sur une carte qui
   montre le nom et le contenu ; seuls **Autoriser une fois** et **Refuser** sont proposés. Au premier

@@ -16,7 +16,11 @@ import {
 import { laSuiteDriveFor } from "./catalogue";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
 import { storageUrlAdmitted } from "./lasuite";
-import { documentIdSegment, jsonWithin } from "./lasuite-docs";
+import {
+  documentIdSegment,
+  jsonWithin,
+  laSuiteErrorDetail,
+} from "./lasuite-docs";
 import { markdownLine, markdownLinkTitle, markdownText } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 
@@ -233,41 +237,11 @@ function cleanName(value: unknown, fallback: string): string {
  */
 const linkText = markdownLinkTitle;
 
-/** Le plus long corps d'une réponse d'erreur lu : son détail est coupé à 300 caractères. */
-const MAX_DRIVE_ERROR_CHARS = 20_000;
-
 /**
- * Le détail du corps d'une réponse d'erreur de Fichiers, court. Drive v1.1.1 répond au format de
- * drf-standardized-errors (`{"type": …, "errors": [{"code", "detail", "attr"}]}`) ; le format de
- * Django REST framework que Docs garde (`{"detail": …}`, `{"champ": ["…"]}`) est lu aussi.
+ * Le plus long corps d'une réponse d'erreur lu : son détail est coupé à 300 caractères, sans champ
+ * d'adresse, par la règle partagée avec Docs ({@link laSuiteErrorDetail}, #367 point 3, #372).
  */
-export function driveErrorDetail(body: unknown): string {
-  if (body === null || typeof body !== "object") return "";
-  const parts: string[] = [];
-  const errors = (body as { errors?: unknown }).errors;
-  if (Array.isArray(errors)) {
-    for (const error of errors) {
-      if (error === null || typeof error !== "object") continue;
-      const { detail, attr } = error as { detail?: unknown; attr?: unknown };
-      if (typeof detail !== "string" || detail === "") continue;
-      parts.push(
-        typeof attr === "string" && attr !== "" ? `${attr}: ${detail}` : detail,
-      );
-    }
-  } else {
-    for (const [key, value] of Object.entries(
-      body as Record<string, unknown>,
-    )) {
-      const said = Array.isArray(value)
-        ? value.filter((item) => typeof item === "string").join(" ")
-        : typeof value === "string"
-          ? value
-          : "";
-      if (said) parts.push(key === "detail" ? said : `${key}: ${said}`);
-    }
-  }
-  return parts.join("; ").slice(0, 300);
-}
+const MAX_DRIVE_ERROR_CHARS = 20_000;
 
 /**
  * Escouade (#355) : le refus de la session du navigateur, pas celui du jeton. Avec un indexeur
@@ -396,7 +370,7 @@ async function drive(
     return {
       ok: false,
       status: response.status,
-      message: refusalFor(response.status, driveErrorDetail(said)),
+      message: refusalFor(response.status, laSuiteErrorDetail(said)),
       ...(asksForBrowserSession(said)
         ? { browserSessionOnly: true as const }
         : {}),

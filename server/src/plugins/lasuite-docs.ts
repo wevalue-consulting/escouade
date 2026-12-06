@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
+import { cutAtCodeUnits } from "../channels/text";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { laSuiteFor } from "./catalogue";
 import { asResult } from "./google-drive-rest";
-import { markdownLinkTitle } from "./markdown-link";
+import { markdownLinkTitle, markdownText } from "./markdown-link";
 import type { McpCallResult, McpTool } from "./mcp";
 
 /**
@@ -246,21 +247,126 @@ export async function jsonWithin(
   }
 }
 
-/** Le détail d'une réponse d'erreur de Docs (Django REST framework), court. */
-async function errorDetail(response: Response): Promise<string> {
-  const read = await jsonWithin(response, MAX_DOCS_ERROR_CHARS);
-  const body = read.ok ? read.value : null;
+/** Combien de caractères du détail d'une erreur de Docs ou de Fichiers le modèle lit, comme pour Graph. */
+const MAX_ERROR_DETAIL_CHARS = 300;
+
+/**
+ * Un nom de champ qui désigne une adresse : `refresh_url`, `redirect_uri`, `refreshUrl`, `href`,
+ * `next`… Découpé en mots (`_`, `-`, `.`, espaces, majuscules, et la fin d'un sigle :
+ * `URLRefresh`, `HTTPRedirect`, `OIDCCallback`) : il suffit qu'un mot en soit un.
+ */
+const MOTS_D_ADRESSE = new Set([
+  "url",
+  "urls",
+  "uri",
+  "uris",
+  "href",
+  "link",
+  "links",
+  "location",
+  "redirect",
+  "next",
+  "callback",
+]);
+
+function nommeUneAdresse(nom: string): boolean {
+  return commeLu(nom)
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .some((mot) => MOTS_D_ADRESSE.has(mot));
+}
+
+/**
+ * Une valeur qui porte une adresse :
+ * - deux barres (`//`, ou `\\` qu'un navigateur lit de même) suivies d'un hôte, avec ou sans schéma
+ *   devant (`https://…`, `//hote/…`) ;
+ * - un schéma `http:` ou `https:`, même sans barres (`https:hote/…`, qu'un navigateur complète) ;
+ * - un nom en `www.`, dont GFM fait un lien après une espace, `*`, `_`, `~` ou `(` : seule une
+ *   lettre ou un chiffre devant l'en empêche. `\b` ne suffisait pas, `_` étant un caractère de mot.
+ */
+const PORTE_UNE_ADRESSE =
+  /[/\\]{2}[^\s/\\]|(?<![a-z0-9])https?:|(?<![a-z0-9])www\./i;
+
+/**
+ * Un texte tel que le modèle le lit (`surUneLigne`, donc `cleanText` : sans caractère de format ni
+ * ignorable par défaut, CGJ et remplissages hangul compris depuis #359, sur une ligne), puis sans
+ * les ignorables que `cleanText` garde pour les écritures qui en ont besoin : le trait d'union
+ * conditionnel, ZWNJ, ZWJ, et un sélecteur de variante après son caractère. La propriété de
+ * `cleanText` (`\p{Default_Ignorable_Code_Point}`), sans ses exceptions : rien d'invisible glissé
+ * dans `https://` ou dans `refresh_url` n'y cache l'adresse. Ne sert qu'à reconnaître une
+ * adresse : le texte rendu ne change pas.
+ */
+function commeLu(texte: string): string {
+  return surUneLigne(texte).replace(/\p{Default_Ignorable_Code_Point}/gu, "");
+}
+
+/**
+ * Escouade (#367 point 3, #372 point 1) : le détail du corps d'une réponse d'erreur de Docs ou de
+ * Fichiers, tel que le modèle le lit et que le registre l'écrit (`failure` de `mcp.call_failed`, qui
+ * reprend le début du résultat).
+ *
+ * Deux formats sont lus : celui de drf-standardized-errors, que Fichiers v1.1.1 rend
+ * (`{"type": …, "errors": [{"code", "detail", "attr"}]}`), et celui de Django REST framework, que
+ * Docs garde (`{"detail": …}`, `{"champ": ["…"]}`).
+ *
+ * AUCUN CHAMP D'ADRESSE, QUEL QUE SOIT LE STATUT. Une réponse d'erreur peut porter une adresse : le
+ * 401 de session de django-lasuite (`{"error": …, "refresh_url": …}`, #355), le 403 de
+ * mozilla-django-oidc (`{"refresh_url": …}`), une adresse de reconnexion silencieuse chez le
+ * fournisseur d'identité avec son `state`. Le message d'un 401 ne lit pas le détail, mais celui d'un
+ * 403, d'un 400 ou d'un 500 le lit : l'adresse passait. Un champ dont le nom désigne une adresse
+ * ({@link nommeUneAdresse}, `attr` compris), ou dont le nom ou la valeur en porte une
+ * ({@link PORTE_UNE_ADRESSE}), n'est donc jamais recopié, ni son nom ni sa valeur.
+ *
+ * LA RÈGLE DE L'ERREUR DE GRAPH (#346 point 4), dans le même ordre : une ligne (`surUneLigne`, puis
+ * `trim`), bornée à {@link MAX_ERROR_DETAIL_CHARS} caractères entre deux caractères
+ * (`cutAtCodeUnits`), puis son Markdown échappé (`markdownText`). Le nom du champ, que le corps
+ * choisit aussi, passe par la même règle. Couper avant d'échapper : une barre oblique posée par
+ * l'échappement n'est jamais séparée de ce qu'elle échappe.
+ */
+export function laSuiteErrorDetail(body: unknown): string {
   if (body === null || typeof body !== "object") return "";
   const parts: string[] = [];
-  for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
-    const said = Array.isArray(value)
-      ? value.filter((item) => typeof item === "string").join(" ")
-      : typeof value === "string"
-        ? value
-        : "";
-    if (said) parts.push(key === "detail" ? said : `${key}: ${said}`);
+  const keep = (name: string | null, said: string) => {
+    if (said === "") return;
+    if (name !== null && nommeUneAdresse(name)) return;
+    const part = name === null ? said : `${name}: ${said}`;
+    if (PORTE_UNE_ADRESSE.test(commeLu(part))) return;
+    parts.push(part);
+  };
+  const errors = (body as { errors?: unknown }).errors;
+  if (Array.isArray(errors)) {
+    for (const error of errors) {
+      if (error === null || typeof error !== "object") continue;
+      const { detail, attr } = error as { detail?: unknown; attr?: unknown };
+      if (typeof detail !== "string") continue;
+      keep(typeof attr === "string" && attr !== "" ? attr : null, detail);
+    }
+  } else {
+    for (const [key, value] of Object.entries(
+      body as Record<string, unknown>,
+    )) {
+      const said = Array.isArray(value)
+        ? value.filter((item) => typeof item === "string").join(" ")
+        : typeof value === "string"
+          ? value
+          : "";
+      keep(key === "detail" ? null : key, said);
+    }
   }
-  return parts.join("; ").slice(0, 300);
+  return markdownText(
+    cutAtCodeUnits(
+      surUneLigne(parts.join("; ")).trim(),
+      MAX_ERROR_DETAIL_CHARS,
+    ),
+  );
+}
+
+/** Le détail d'une réponse d'erreur de Docs, court : {@link laSuiteErrorDetail}. */
+async function errorDetail(response: Response): Promise<string> {
+  const read = await jsonWithin(response, MAX_DOCS_ERROR_CHARS);
+  return laSuiteErrorDetail(read.ok ? read.value : null);
 }
 
 /**
