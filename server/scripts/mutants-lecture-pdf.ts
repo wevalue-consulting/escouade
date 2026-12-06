@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Mutants des suites de la revue de la PR 58 (#111), sur la lecture des PDF :
+ *  - le texte d'un PDF perd ses caractères de format invisibles (étiquettes, forçages, isolats et
+ *    marques de direction), et garde le trait d'union conditionnel et les liants (ZWJ, ZWNJ). Ses
+ *    demi-paires isolées deviennent U+FFFD avant, pour qu'aucune ne se recolle en étiquette ;
+ *  - un refus de lecture n'est jamais relancé comme une panne passagère, quoi que dise le nom du
+ *    fichier qu'il porte ;
+ *  - `read_file` ne lit aucun PDF sans la personne pour qui il lit ;
+ *  - le nom d'un fichier OneDrive ou SharePoint arrive au modèle sans caractère de format.
+ *
+ *   cd server && bun scripts/mutants-lecture-pdf.ts        # tous
+ *   cd server && bun scripts/mutants-lecture-pdf.ts 2 5    # les numéros donnés
+ *
+ * Le banc est commun (`support/mutants.ts`) : un mutant est tué quand un test nommé de ses suites
+ * échoue. Le script sort en erreur si une suite échoue sans mutant, si un texte à muter n'apparaît
+ * pas une fois exactement, si un fichier n'est pas rendu tel quel, ou si un mutant survit. Aucune de
+ * ces suites ne demande de base.
+ *
+ * Le point 1 de #111 (l'en-tête de `pdf-text.ts`, qui disait qu'une faille de pdf.js ne donnait au
+ * pire qu'un déni de service) est un commentaire : il n'a pas de mutant.
+ */
+import { jouerLesMutants, type Mutant } from "./support/mutants";
+
+const PDF_TEXT = "server/src/documents/pdf-text.ts";
+const TRANSIENT = "server/src/plugins/transient.ts";
+const GRAPH = "server/src/plugins/microsoft-graph.ts";
+
+const PDF_TEXT_SUITE = "server/tests/pdf-text.test.ts";
+const GRAPH_PDF_SUITE = "server/tests/microsoft-graph-pdf.test.ts";
+const RELANCES_SUITE = "server/tests/relances-lecture.test.ts";
+
+const MUTANTS: Mutant[] = [
+  {
+    name: "les caractères de format restent dans le texte d'un PDF",
+    group: "format",
+    file: PDF_TEXT,
+    from: '      .replace(INVISIBLE_FORMAT, "")\n',
+    to: "",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "les caractères de format partent avant que les demi-paires deviennent U+FFFD : deux demi-paires se recollent en étiquette",
+    group: "format",
+    file: PDF_TEXT,
+    from: '      .toWellFormed()\n      .replace(INVISIBLE_FORMAT, "")\n',
+    to: '      .replace(INVISIBLE_FORMAT, "")\n      .toWellFormed()\n',
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "le trait d'union conditionnel et les liants partent avec les autres",
+    group: "format",
+    file: PDF_TEXT,
+    from: "const INVISIBLE_FORMAT = /(?![\\u00AD\\u200C\\u200D])\\p{Cf}/gu;",
+    to: "const INVISIBLE_FORMAT = /\\p{Cf}/gu;",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "seules les étiquettes partent, les commandes de direction restent",
+    group: "format",
+    file: PDF_TEXT,
+    from: "const INVISIBLE_FORMAT = /(?![\\u00AD\\u200C\\u200D])\\p{Cf}/gu;",
+    to: "const INVISIBLE_FORMAT = /[\\u{E0000}-\\u{E007F}]/gu;",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "une réponse définitive est relancée quand son texte dit « timeout »",
+    group: "relances",
+    file: TRANSIENT,
+    from: "  if (answer.definitive === true) return false;\n",
+    to: "",
+    suites: [RELANCES_SUITE, GRAPH_PDF_SUITE],
+  },
+  {
+    name: "un PDF refusé à la lecture n'est pas marqué définitif",
+    group: "relances",
+    file: GRAPH,
+    from: "  if (!read.ok) return refusal(pdfFileRefusal(read.reason, name));",
+    to: "  if (!read.ok) return failure(pdfFileRefusal(read.reason, name));",
+    suites: [GRAPH_PDF_SUITE],
+  },
+  {
+    name: "un fichier qu'on ne lit pas n'est pas marqué définitif",
+    group: "relances",
+    file: GRAPH,
+    from: `        ...refusal(\n          \`\${name} is a \${file.file.mimeType`,
+    to: `        ...failure(\n          \`\${name} is a \${file.file.mimeType`,
+    suites: [GRAPH_PDF_SUITE],
+  },
+  {
+    name: "un PDF trop gros d'après Graph n'est pas marqué définitif",
+    group: "relances",
+    file: GRAPH,
+    from: '      return { ...refusal(pdfFileRefusal("too-large", name)), identifiers };',
+    to: '      return { ...failure(pdfFileRefusal("too-large", name)), identifiers };',
+    suites: [GRAPH_PDF_SUITE],
+  },
+  {
+    name: "un PDF trop gros à la réception n'est pas marqué définitif",
+    group: "relances",
+    file: GRAPH,
+    from: '  if (bytes === null) return refusal(pdfFileRefusal("too-large", name));',
+    to: '  if (bytes === null) return failure(pdfFileRefusal("too-large", name));',
+    suites: [GRAPH_PDF_SUITE],
+  },
+  {
+    name: "un téléchargement interrompu n'est pas marqué définitif",
+    group: "relances",
+    file: GRAPH,
+    from: `    return refusal(\n      \`Escouade n'a pas lu « \${name} » : son téléchargement`,
+    to: `    return failure(\n      \`Escouade n'a pas lu « \${name} » : son téléchargement`,
+    suites: [GRAPH_PDF_SUITE],
+  },
+  {
+    name: "read_file lit un PDF sans personne",
+    group: "personne",
+    file: GRAPH,
+    from: "    if (pdf && !pdfReader(connection)) {",
+    to: "    if (false) {",
+    suites: [GRAPH_PDF_SUITE],
+  },
+  {
+    name: "le nom d'un fichier garde ses caractères de format",
+    group: "format",
+    file: GRAPH,
+    from: '      .toWellFormed()\n      .replace(/\\p{Cf}+/gu, "");',
+    to: "      .toWellFormed();",
+    suites: [GRAPH_PDF_SUITE],
+  },
+  {
+    name: "le nom d'un fichier perd ses caractères de format avant que ses demi-paires deviennent U+FFFD",
+    group: "format",
+    file: GRAPH,
+    from: '      .toWellFormed()\n      .replace(/\\p{Cf}+/gu, "");',
+    to: '      .replace(/\\p{Cf}+/gu, "")\n      .toWellFormed();',
+    suites: [GRAPH_PDF_SUITE],
+  },
+];
+
+await jouerLesMutants(MUTANTS, { needsDatabase: new Set() });

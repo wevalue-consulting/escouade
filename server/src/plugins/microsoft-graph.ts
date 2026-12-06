@@ -257,6 +257,20 @@ const failure = (message: string): McpCallResult => ({
 });
 
 /**
+ * Une réponse d'erreur que les relances ne rejouent jamais (#111, `definitive`, voir
+ * `transient.ts`) : tout refus de lire un fichier. La plupart reviendraient tels quels une seconde
+ * plus tard (un fichier qui n'est pas lisible, un PDF trop gros, chiffré ou scanné). D'autres
+ * pourraient aboutir à un nouvel essai : la lecture occupée (`busy`), la lecture qui a échoué
+ * (`failed`), le téléchargement interrompu. Ils ne sont pas relancés non plus : chaque essai
+ * retéléchargerait et relirait le fichier, et leur texte nomme le fichier, si bien qu'un nom comme
+ * « timeout.pdf » le faisait lire trois fois. Le modèle peut toujours redemander la lecture.
+ */
+const refusal = (message: string): McpCallResult => ({
+  ...failure(message),
+  definitive: true,
+});
+
+/**
  * Un identifiant Graph (message, événement, lecteur, élément) venu du modèle, ou null.
  *
  * Les identifiants Graph sont du base64 « sûr pour les adresses » (`-`, `_`, `=`) ; ceux de
@@ -656,11 +670,15 @@ async function readBytesAtMost(
  *
  * PAS LE JETON : Microsoft 365 en émet un neuf à chaque appel (`plugin-store/context.ts`), si bien
  * qu'une voie par jeton serait une voie par lecture, et une personne seule remplirait la file en
- * lançant ses lectures en parallèle. Sans personne (un appel qui n'en nomme pas), la lecture entre
- * directement dans la file commune.
+ * lançant ses lectures en parallèle.
+ *
+ * SANS PERSONNE, PAS DE LECTURE (#111). Un appel qui n'en nomme pas entrerait directement dans la
+ * file commune, hors de toute voie. Aucun chemin d'aujourd'hui ne l'omet : `plugin-store/calls.ts`
+ * passe la personne, et un appel sans elle n'a pas de jeton Microsoft 365. Mais rien ne le tenait :
+ * `read_file` refuse donc un PDF avant de le télécharger quand la personne manque.
  */
 function pdfReader(connection: Connection): string | undefined {
-  return connection.actorId;
+  return connection.actorId || undefined;
 }
 
 /** Le texte d'un PDF téléchargé, ou une phrase en français qui dit au modèle pourquoi il n'y en a pas. */
@@ -678,16 +696,16 @@ async function pdfResult(
   try {
     bytes = await readBytesAtMost(response, MAX_PDF_BYTES);
   } catch {
-    return failure(
+    return refusal(
       `Escouade n'a pas lu « ${name} » : son téléchargement depuis Microsoft 365 n'a pas abouti.`,
     );
   }
-  if (bytes === null) return failure(pdfFileRefusal("too-large", name));
+  if (bytes === null) return refusal(pdfFileRefusal("too-large", name));
   const read = await extractPdfText(bytes, {
     maxCharacters: PDF_RESULT_CHARACTERS,
     reader,
   });
-  if (!read.ok) return failure(pdfFileRefusal(read.reason, name));
+  if (!read.ok) return refusal(pdfFileRefusal(read.reason, name));
   const { text, pages, truncated } = read.value;
   const note = pdfCutNote(read.value, { maxCharacters: PDF_RESULT_CHARACTERS });
   return {
@@ -1090,10 +1108,19 @@ export async function callTool(
       size?: number;
       file?: { mimeType?: string };
     }>(metadata.response);
-    const name = file?.name ?? String(args.itemId);
+    /*
+     * Le nom vient de qui a déposé le fichier, et le modèle le lit : sans caractère de format
+     * invisible (`\p{Cf}` : étiquettes, forçages et isolats de direction), comme le nom d'une pièce
+     * jointe (`channels/attachment-parts.ts`) et le texte du PDF lui-même (#111). Les demi-paires
+     * isolées deviennent U+FFFD d'abord : retirer un caractère de format posé entre deux d'entre
+     * elles les recollerait en une étiquette (revue de la PR 286, comme `cleanText`).
+     */
+    const name = (file?.name ?? String(args.itemId))
+      .toWellFormed()
+      .replace(/\p{Cf}+/gu, "");
     if (!file?.file) {
       return {
-        ...failure(
+        ...refusal(
           `${name} is a folder or not a file, so it has no text to read.`,
         ),
         identifiers,
@@ -1102,15 +1129,24 @@ export async function callTool(
     const pdf = looksLikePdf(file.file.mimeType, name);
     if (!pdf && !isTextual(file.file.mimeType)) {
       return {
-        ...failure(
+        ...refusal(
           `${name} is a ${file.file.mimeType ?? "binary"} file, which this connector cannot read as text.${file.webUrl ? ` Its link: ${file.webUrl}` : ""}`,
+        ),
+        identifiers,
+      };
+    }
+    // Sans personne, aucun PDF : voir `pdfReader`. Refusé avant tout téléchargement.
+    if (pdf && !pdfReader(connection)) {
+      return {
+        ...refusal(
+          `Escouade n'a pas lu « ${name} » : la lecture d'un PDF se fait pour une personne, et cet appel n'en nomme aucune.`,
         ),
         identifiers,
       };
     }
     // Trop gros d'après Graph : refusé avant tout téléchargement.
     if (pdf && typeof file.size === "number" && file.size > MAX_PDF_BYTES) {
-      return { ...failure(pdfFileRefusal("too-large", name)), identifiers };
+      return { ...refusal(pdfFileRefusal("too-large", name)), identifiers };
     }
 
     const content = await graph(

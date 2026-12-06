@@ -86,6 +86,56 @@ describe("un PDF texte", () => {
   });
 });
 
+describe("les caractères de format invisibles (#111)", () => {
+  test("partent du texte, sauf le trait d'union conditionnel et les liants (ZWJ, ZWNJ)", async () => {
+    // Étiquettes, forçages, isolats et marques de direction : rien n'en reste. Le trait d'union
+    // conditionnel et les liants, dont certaines écritures ont besoin, restent à leur place.
+    const read = await extractPdfText(pdfFixtures.formatCharacters());
+    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+    expect(read.value.text).toBe(
+      "[Page 1 sur 1]\npqrst\u00ADu\u200Dv\u200Cwxyz",
+    );
+  });
+
+  test("la fixture est bien piégée : pdf.js seul les rend tous, collés à leurs lettres", async () => {
+    const pdfjs = await getResolvedPDFJS();
+    const document = await pdfjs.getDocument({
+      data: pdfFixtures.formatCharacters(),
+      verbosity: 0,
+    }).promise;
+    const page = await document.getPage(1);
+    const items = (await page.getTextContent()).items as { str?: string }[];
+    expect(items.map((item) => item.str ?? "").join("")).toBe(
+      "p\u{E0041}q\u202Er\u2066s\u200Ft\u00ADu\u200Dv\u200Cw\u{E0001}x\u2069y\u061Cz",
+    );
+  });
+
+  test("deux demi-paires isolées autour d'un caractère de format ne se recollent pas en étiquette", async () => {
+    // Retirer U+FEFF entre U+DB40 et U+DC41 formerait U+E0041 : les demi-paires deviennent U+FFFD
+    // d'abord (revue de la PR 286).
+    const read = await extractPdfText(pdfFixtures.rejoinedSurrogates());
+    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+    expect(read.value.text).toBe("[Page 1 sur 1]\na\uFFFD\uFFFD");
+    expect(read.value.text.isWellFormed()).toBe(true);
+    expect(
+      read.value.text.match(/(?![\u00AD\u200C\u200D])\p{Cf}/gu),
+    ).toBeNull();
+  });
+
+  test("la fixture est bien piégée : pdf.js seul rend les deux demi-paires de part et d'autre de U+FEFF", async () => {
+    const pdfjs = await getResolvedPDFJS();
+    const document = await pdfjs.getDocument({
+      data: pdfFixtures.rejoinedSurrogates(),
+      verbosity: 0,
+    }).promise;
+    const page = await document.getPage(1);
+    const items = (await page.getTextContent()).items as { str?: string }[];
+    expect(items.map((item) => item.str ?? "").join("")).toBe(
+      "a\uDB40\uFEFF\uDC41",
+    );
+  });
+});
+
 describe("les PDF qu'on ne lit pas", () => {
   test("scanné, sans couche texte : « ne contient que des images »", async () => {
     expect(refusal(await extractPdfText(pdfFixtures.scanned()))).toBe(
