@@ -935,6 +935,19 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     complet et vérifie que `MODEL_ALLOWLIST` arrive jusqu'à la liste active. Une phrase française
     de l'écran Fournisseurs est reformulée, et la documentation de `headlessTurnRefusal` dit ce que
     fait le code.
+- **Collections Albert : suites de la revue de la PR 312** (#319). Aucun changement de comportement.
+  - Deux défenses du transport, qu'aucun test ne tenait, sont testées : un passage qu'Albert
+    rendrait d'une autre collection que celle de l'outil est écarté, et le nom d'un document
+    qu'Albert range dans une autre collection n'est pas repris. Le faux Albert a pour cela un mode
+    qui sort de la collection demandée (`strayOutside`).
+  - Un test affirme que l'enveloppe des contenus extérieurs est posée par `vendorAnswer`, à la porte
+    du modèle, et non par le magasin, comme le dit désormais le commentaire du transport.
+  - Le faux Albert refuse une clé comme Albert : 401 sur `/v1/me` (OpenGateLLM 0.9.5), 403 sur les
+    collections, les documents et la recherche (OpenGateRAG 0.2.3), préfixe `sk-` exigé.
+  - Guides de l'administrateur et du RSSI : le droit est celui du collègue IA, pas de la personne ;
+    le listage part dès l'ajout de l'application, avant tout accord ; l'entrée est offerte pour tout
+    point d'accès compatible avec l'API d'OpenAI ; le plafond de 2 000 collections compte les
+    collections publiques des autres comptes, et la troncature n'est pas signalée.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

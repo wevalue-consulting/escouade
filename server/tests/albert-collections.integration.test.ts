@@ -17,6 +17,8 @@ import {
   users,
 } from "../src/db/schema";
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
+import { grantedTools } from "../src/plugins/tools";
+import { isMarkedUntrusted, UNTRUSTED_TAG } from "../src/untrusted-content";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { ALBERT_KEY, startFakeAlbert } from "./support/fake-albert";
 
@@ -274,6 +276,34 @@ describe("un collègue IA ne cherche que dans les collections qui lui sont accor
     expect(payload).toContain('"collection":"1"');
     expect(payload).toContain('"11"');
     expect(payload).not.toContain("jours de télétravail");
+  });
+
+  test("le modèle reçoit les passages dans l'enveloppe des contenus extérieurs, posée par vendorAnswer à sa porte, pas par le magasin", async () => {
+    const question = "Combien de jours de télétravail par semaine ?";
+    // Le magasin rend le texte du transport tel quel : du JSON, sans enveloppe.
+    const fromStore = await call(documentalisteId, 1, question);
+    expect(isMarkedUntrusted(fromStore.text)).toBe(false);
+    expect(JSON.parse(fromStore.text).results[0].document).toBe(
+      "Note 2026-14 télétravail.pdf",
+    );
+
+    // La porte du modèle, celle d'un collègue IA qui tourne sur le serveur : `grantedTools`.
+    const tools = await grantedTools({
+      store,
+      botId: documentalisteId,
+      actorId: aliceId,
+    });
+    const tool = tools.find(
+      (granted) => granted.ref === `${serverId}/search_collection_1`,
+    );
+    expect(tool).toBeDefined();
+    const read = (await tool?.execute({ query: question })) ?? "";
+    expect(isMarkedUntrusted(read, "connector result")).toBe(true);
+    expect(read).toContain(`<${UNTRUSTED_TAG} source="connector result">`);
+    expect(read).toContain(fromStore.text);
+    expect(read.indexOf("trois jours par semaine")).toBeGreaterThan(
+      read.indexOf(`<${UNTRUSTED_TAG} `),
+    );
   });
 
   test("la collection 2, non accordée : refusée avant tout appel, rien n'est cherché chez Albert", async () => {
