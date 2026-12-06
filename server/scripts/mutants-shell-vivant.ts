@@ -4,7 +4,9 @@
  * Mutants de l'abandon d'une commande inachevée dans le shell vivant des Bots (#135) : le Ctrl-C que
  * bash peut laisser à moitié fait, le réveil qui le lui fait finir, la limite au-delà de laquelle
  * le shell est arrêté plutôt que de tenir le Bot jusqu'à l'échéance de la commande, et le nonce de la
- * marque de l'invite `> `, qui sépare la vraie invite d'une marque qu'une commande imprime.
+ * marque de l'invite `> `, qui sépare la vraie invite d'une marque qu'une commande imprime. Depuis
+ * #149, le Bot prévenu quand son shell se termine sous une commande (remplacé ou planté, pas après
+ * un `exit`) : le dossier, les variables et les fonctions d'avant sont perdus.
  *
  *   cd server && bun scripts/mutants-shell-vivant.ts
  *
@@ -29,6 +31,7 @@ type Mutant = {
 };
 
 const LIVE_SHELL = "agent-computer/src/live-shell.ts";
+const SHELL = "agent-computer/src/shell.ts";
 const SUITE = "tests/live-shell.test.ts";
 
 const MUTANTS: Mutant[] = [
@@ -79,6 +82,30 @@ const MUTANTS: Mutant[] = [
     file: LIVE_SHELL,
     from: "  shopt -s promptvars\n",
     to: "",
+  },
+  {
+    name: "fin du shell (#149) : le Bot n'est jamais prévenu que son shell est parti",
+    file: LIVE_SHELL,
+    from: "    if (run) run.ended = which.process.signalCode != null;\n",
+    to: "",
+  },
+  {
+    name: "fin du shell (#149) : un `exit` demandé par la commande passe pour un plantage",
+    file: LIVE_SHELL,
+    from: "    if (run) run.ended = which.process.signalCode != null;\n",
+    to: "    if (run) run.ended = true;\n",
+  },
+  {
+    name: "fin du shell (#149) : le résultat de la commande ne le rapporte pas",
+    file: LIVE_SHELL,
+    from: "      ended: current.ended,\n",
+    to: "      ended: false,\n",
+  },
+  {
+    name: "fin du shell (#149) : la phrase pour le Bot n'est pas ajoutée",
+    file: SHELL,
+    from: '(outcome.ended ? SHELL_REPLACED : "")',
+    to: '""',
   },
 ];
 

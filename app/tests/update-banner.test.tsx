@@ -247,7 +247,7 @@ test("a self-hosted OpenBot, in a browser with no Desktop around it, draws nothi
 });
 
 /**
- * Nothing a Helm or Compose deployment runs knows the Desktop update feed: only OpenBot Desktop's
+ * Nothing a container or Compose deployment runs knows the Desktop update feed: only OpenBot Desktop's
  * own shell reads it. A server, worker or page that named it would be a self-hosted OpenBot
  * reaching downloads.copilotkit.ai, which is never wanted.
  */
@@ -259,7 +259,6 @@ test("no code a self-hosted deployment runs names the Desktop update feed", () =
     "worker",
     "shared",
     "supervisor",
-    "charts",
     "docker",
     "docker-compose.yml",
     "Dockerfile",

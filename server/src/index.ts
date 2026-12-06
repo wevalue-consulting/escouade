@@ -35,20 +35,15 @@ import {
   readApprovedRunAssertion,
   readRunAssertion,
 } from "./agents/callback-token";
-import {
-  installerChainesDesRuns,
-  installerLecteurDeReprise,
-} from "./agents/chaine";
-import { createChainesDesRuns } from "./agents/chaine-des-runs";
 import { canUseComputer } from "./agents/computer-access";
-import { createConsultationScope } from "./agents/consultation";
 import { wireCoordination } from "./agents/coordination-wiring";
 import { createAgentFetch } from "./agents/endpoint";
-import { createEquipes, lignesDAgents } from "./agents/equipe";
 import { createHandoffDesk } from "./agents/handoff";
 import { createHandoffRunner } from "./agents/handoff-runner";
 import { startHandoffDelivery } from "./agents/handoff-wiring";
 import { runsIsolated } from "./agents/isolation";
+import { createConsultationScope } from "./agents/consultation";
+import { createEquipes, lignesDAgents } from "./agents/equipe";
 import {
   configureBotLifecycle,
   createBotLifecycleStore,
@@ -64,6 +59,11 @@ import {
 } from "./agents/runtime-agents";
 import { createSubagents } from "./agents/subagent";
 import { toolLimitRecorder } from "./agents/tool-limit";
+import {
+  installerChainesDesRuns,
+  installerLecteurDeReprise,
+} from "./agents/chaine";
+import { createChainesDesRuns } from "./agents/chaine-des-runs";
 import { serverTurnAdmission } from "./agents/turn-admission";
 import {
   createWakeUpRunner,
@@ -72,8 +72,6 @@ import {
 } from "./agents/wake-up";
 import { createApp } from "./app";
 import { cablerApprentissage, demarrerBalayage } from "./apprentissage/cablage";
-import { menuDesCompetencesApprises } from "./apprentissage/livraison";
-import { lireChaineDeReprise } from "./approvals/chaine-reprise";
 import { createDecisionWaits } from "./approvals/decision-waits";
 import { createApprovedActionExecutor } from "./approvals/execute";
 import { createPersonResponseTick } from "./approvals/person-response-sweep";
@@ -82,6 +80,7 @@ import {
   questionConversationBot,
 } from "./approvals/questions";
 import { waitForReplyInTranscript } from "./approvals/reply-in-transcript";
+import { lireChaineDeReprise } from "./approvals/chaine-reprise";
 import { createApprovalResumeTick } from "./approvals/resume-sweep";
 import { loadRuleVocabulary } from "./approvals/rule-vocabulary";
 import { createApprovalStore } from "./approvals/store";
@@ -2207,9 +2206,9 @@ const actorAgentResolver = createActorAgentResolver({
     ? { loadPersonalMemoryForActor: memoryRuntime.loadForActor }
     : {}),
   recordToolLimitRefusalForActor: toolLimitRecorder(bootAuditStore),
-  // Escouade : les compétences apprises, dans les runs de leur personne seulement (#61).
-  loadPersonalSkillsForActor: (actorId) => () =>
-    apprentissage.livrables(actorId),
+  // Escouade : les compétences apprises, dans les runs de leur personne seulement (#61), par la
+  // livraison du câblage, interrupteurs relus (#143 ; `apprentissage-cablage.test.ts` le tient).
+  loadPersonalSkillsForActor: apprentissage.pourLesRuns,
 });
 
 const copilotRuntime = mountCopilotRuntime(
@@ -3047,7 +3046,7 @@ const app = createApp(
     apprentissage: {
       magasin: apprentissage.magasin,
       config: apprentissage.config,
-      menu: menuDesCompetencesApprises(database, apprentissage.livrables),
+      menu: apprentissage.menu,
     },
     shared: { modes: accountModes, use: sharedUseStore },
     ...(signInService ? { passwords: signInService } : {}),

@@ -572,6 +572,14 @@ describe("3. le refus est respecté", () => {
     expect(refus.status).toBe(200);
 
     // Alice reprend la conversation : trois nouveaux messages, donc un nouvel état à analyser.
+    // Escouade (#143) : la reprise est postérieure à l'analyse précédente, comme en service. Le
+    // test recule la reprise de deux heures pour passer l'inactivité ; il recule donc l'analyse
+    // d'avant aussi, sans quoi elle daterait d'après la reprise, et le balayage la croirait faite
+    // sur l'état repris.
+    await database
+      .update(apprentissageAnalyses)
+      .set({ createdAt: ilYA(2 * HEURE + 60_000) })
+      .where(eq(apprentissageAnalyses.threadId, fil.alice));
     await database
       .update(localThreads)
       .set({

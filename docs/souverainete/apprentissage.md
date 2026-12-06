@@ -132,6 +132,35 @@ Le schéma du titreur des conversations (`channels/summary.ts`), dans le process
 - 3 tentatives au plus, puis abandon. L'analyse et ses jetons sont notés dans
   `apprentissage_analyses`.
 
+### Le balayage borné (#143)
+
+Sans borne, chaque balayage dépliait les messages de toutes les conversations des personnes
+actives depuis leur activation : son temps grandissait avec leur historique (212 ms à 10 000
+conversations, au banc `server/scripts/mesure-balayage-apprentissage.ts`). Il lit désormais une
+**fenêtre** (`FENETRE_BALAYAGE`, 500 conversations, `store.ts`), dans l'ordre de leur dernier message,
+après un **curseur** propre au réplica :
+
+- la fenêtre ne fait que réduire ce que lit la règle d'éligibilité, qui reste la seule à décider. Ses
+  conditions sont plus larges (ni canal, ni membres, ni plafonds) : une fenêtre plus stricte écarterait
+  des conversations sans que personne le voie ;
+- elle saute, par l'index de `apprentissage_analyses`, une conversation analysée plus d'un délai
+  d'inactivité après son dernier message. Une conversation reprise depuis repasse ;
+- le curseur avance jusqu'à la dernière conversation lue, ou jusqu'à la dernière rendue si la limite
+  de la passe a coupé la liste. Au bout, il repart du début ;
+- la règle part de la fenêtre, lue d'abord (`MATERIALIZED`). En simple filtre, le planificateur
+  partait de tous les liens de canaux : 9 s par balayage à 10 000 conversations, quand la fenêtre ne
+  rendait rien.
+
+Mesuré le 2026-12-06 (Postgres 17 local, dix personnes, 30 messages par conversation, deux
+conversations prêtes par personne, une sur cinq trop courte) : de 8 à 14 ms par balayage de 100 à
+10 000 conversations, au plus 500 lues.
+
+La contrepartie est un délai. Une conversation prête attend au plus un tour, et un tour compte un
+balayage par tranche de 500 conversations jamais analysées (trop courtes, ou dans un canal à
+plusieurs), toutes les cinq minutes. Une personne qui a atteint son plafond du jour est revue au tour
+suivant. La taille de la fenêtre règle ce compromis : 2 000 conversations se lisent en 90 ms au même
+banc.
+
 ### Limites
 
 | Limite | Variable d'environnement | Défaut | Pourquoi |
@@ -630,10 +659,11 @@ Ces quatre choix ne sont pas des décisions du pilote : la PR du câblage les pr
    permanentes. Chez un collègue IA à une adresse externe, les consignes partiraient vers une adresse
    autre que le modèle configuré. Pour revenir dessus : retirer le contrôle de `agent.type` dans
    `buildAgents` (`copilot.ts`) et dans `menuDesCompetencesApprises` (`apprentissage/livraison.ts`).
-2. **L'interrupteur de la personne coupe tout**, comme le demande #61 : la relecture, l'analyse et
-   la livraison. Coupé, ses compétences apprises ne servent plus, ni dans ses runs, ni dans son menu
-   `/`, ni au routage de l'accueil ; elles restent dans sa liste et resservent quand elle le
-   rallume. `APPRENTISSAGE=coupe` fait de même pour toute l'instance, comme le dit la section 10. Le
+2. **L'interrupteur de la personne coupe tout** : la relecture, l'analyse et la livraison. La formule
+   vient de la liste des garanties de #39, telle que la revue de la PR 140 l'a reçue ; #39 dit « un
+   interrupteur par personne », et #61 n'en parle pas (attribution corrigée par #143). Coupé, ses
+   compétences apprises ne servent plus, ni dans ses runs, ni dans son menu `/`, ni au routage de
+   l'accueil ; elles restent dans sa liste et resservent quand elle le rallume. `APPRENTISSAGE=coupe` fait de même pour toute l'instance, comme le dit la section 10. Le
    seul passage : `competencesLivrables` (`apprentissage/livraison.ts`). La question au pilote est
    l'inverse : faut-il laisser servir les compétences déjà acceptées quand l'interrupteur est coupé ?
    Il suffirait de retirer ce contrôle.

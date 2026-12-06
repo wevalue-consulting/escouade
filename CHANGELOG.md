@@ -512,6 +512,24 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Limite : un « Régénérer » parti d'une conversation que le serveur n'avait pas relue en base ne
     coupe rien, et garde l'ancienne réponse, suivie de la nouvelle. L'app ne propose pas
     « Régénérer » ; un autre client AG-UI le peut.
+- **Conversations : le raisonnement des modèles servis par Mistral s'affiche** (#109, suite de #52).
+  Avec Mistral en direct, `mistral-large-4-0` et `zai-glm-5-4` raisonnaient en blocs `thinking`
+  que la normalisation retirait : la personne ne voyait que « Réflexion… », parfois plus d'une
+  minute. Désormais :
+  - En flux, la normalisation (`server/src/chat-completions-content.ts`) met le texte des blocs
+    `thinking` dans `reasoning_content`, jamais dans `content`. Hors flux, rien ne change.
+  - Une enveloppe du modèle des collègues IA intégrés sur Chat Completions
+    (`server/src/agents/chat-reasoning.ts`) relit ce champ dans chaque chunk et le rend au runtime
+    en parties `reasoning-*`, que le runtime traduit en événements AG-UI de raisonnement. Les appels
+    d'outil et la réponse ne changent pas.
+  - Le fil l'affiche pendant qu'il arrive, à la place de « Réflexion… », et le replie en une ligne
+    « Raisonnement » dès que la réponse ou un appel d'outil arrive. Il reste replié dans
+    l'historique. Un modèle qui raisonne avant chaque action en a un par étape, ce qui sépare ses
+    groupes d'étapes.
+  - Le raisonnement est enregistré avec la conversation. Il n'est pas renvoyé au modèle aux tours
+    suivants.
+  - Un hôte qui envoie lui-même `reasoning_content` (vLLM, DeepSeek) voit aussi son raisonnement
+    affiché. Les agents externes ne sont pas couverts.
 - **Recherche web : un trait d'union conditionnel ne coupe plus un mot de la requête** (#77, suite
   de #41). Avant d'envoyer une requête à SearXNG, l'outil `web_search` remplaçait chaque caractère
   invisible de format (trait d'union conditionnel, espace de largeur nulle, marque de direction) par
@@ -521,6 +539,51 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   caractères de contrôle et d'espacement deviennent toujours une espace. La documentation
   (`docs/web-research.md`) et le commentaire du code ne présentent plus `?` comme une syntaxe de
   SearXNG : il ne le lit plus depuis 2022, et le retrait de `?` reste, sans coût.
+- **Apprentissage : suites de #61** (#143).
+  - **Balayage borné.** Chaque balayage lit au plus 500 conversations, et le suivant reprend où il
+    s'est arrêté. Il saute celles analysées depuis leur dernier message. Mesuré : de 8 à 14 ms par
+    balayage, de 100 à 10 000 conversations, contre 212 ms à 10 000 avant. La contrepartie est un
+    délai : une conversation prête attend que le balayage l'atteigne, jusqu'à un tour complet.
+  - **Menu `/` d'un collègue IA.** Il s'affiche même quand la lecture des compétences apprises
+    échoue : il vient alors sans elles, et le journal (`apprentissage-menu-illisible`) ne garde que
+    le nom de l'erreur.
+  - **Tests et mutants.** Ils couvrent maintenant le branchement des compétences apprises dans les
+    runs et dans le menu, et le journal d'une étape du balayage qui échoue. Les ancres des mutants
+    se vérifient à chaque passage de la CI.
+- **Déploiement : le chart Helm retiré** (#105, spec 12 §3, question 1 tranchée le 5 décembre 2026).
+  Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un conteneur, seul ou
+  avec sa base à côté, avec un seul serveur.
+  - Partent `charts/openbot/` (le chart d'OpenBot, qui installait CopilotKit Intelligence et ne
+    s'installait pas sans sa licence), ses tests (`tests/chart-*.test.ts`), ses scripts
+    (`check-rendered-chart.ts`, `chart-reuse-values.ts`, `check-new-values-keys.ts`) et la mise à
+    jour sur Kubernetes (`scripts/promote-kubernetes.ts`, ses trois tests, et le mode `kubernetes`
+    de `scripts/update.ts` ; le mode `local` ne change pas, et `tests/update-cli.test.ts` le lance
+    désormais comme `scripts/start.sh`).
+  - La CI n'installe plus Helm et ne télécharge plus le sous-chart d'Intelligence depuis le
+    registre de CopilotKit. Le check `contrôles` garde son nom, qu'exige le ruleset de `main`.
+  - La documentation le dit : déploiement, télémétrie, guide de l'administrateur, plan de retrait,
+    et le schéma du déploiement, qui ne montre plus qu'un conteneur.
+  - Le chart reste dans l'historique du dépôt et dans OpenBot v1.0.3 : il sera repris si une
+    administration demande Kubernetes.
+- **Shell du Bot : prévenu quand son shell est remplacé** (#149, suite de #135). Le shell vivant
+  d'un collègue IA peut se terminer sous une commande dans trois cas :
+  - une commande inachevée que bash ne lâche pas ;
+  - une commande qui ne s'arrête pas après son délai ;
+  - un plantage.
+
+  Seules les personnes qui regardaient le terminal le voyaient. Le résultat de la commande le dit
+  maintenant aussi au collègue IA : la commande suivante part d'un shell neuf, dans le dossier de
+  départ, sans les variables, les fonctions, les alias ni l'environnement activé d'avant. Un `exit`
+  demandé par la commande n'est pas signalé.
+- **Docs : le jeton d'une personne est révoqué chez le fournisseur d'identité** (#75, RFC 7009).
+  Nouvelle variable facultative `LASUITE_OIDC_REVOCATION_URL`, sur l'hôte de
+  `LASUITE_OIDC_TOKEN_URL` (un autre hôte ferme la configuration). Posée, Escouade y révoque le
+  jeton de rafraîchissement d'une personne avant de l'effacer du coffre, dans les deux cas où il
+  cesse de le détenir : la personne est retirée d'Escouade, ou le connecteur Docs est retiré. Seul un
+  200 vaut révocation, et aucune redirection n'est suivie. Un échec ne bloque pas le retrait : le
+  registre (`mcp.account_disconnected`) dit `vendorRevocationRequested: false` et
+  `revocationFailure`, jamais le jeton. Sans la variable, rien ne change. Une personne ne peut pas
+  encore déconnecter Docs elle-même.
 - **PDF joints : un PDF scanné peut être lu par OCR** (#108, suite de #40). Coupé par défaut : sans
   les quatre variables `OCR_*`, un PDF qui ne contient que des images est refusé comme avant.
   - Posées, un PDF dont la lecture sur place n'a trouvé aucune page de texte part entier vers

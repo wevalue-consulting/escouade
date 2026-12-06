@@ -41,7 +41,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 | Serveurs MCP publics ajoutés par adresse | **Sur décision d'un administrateur** (écran Connecteurs) : tout serveur public en https est admis, les adresses privées et celle des identifiants du cloud refusées. Rien n'est ajouté par défaut. |
 | Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts`. Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
 | Microsoft 365 (courriels, agenda, fichiers) | **Fermé par défaut.** Ouvert seulement quand l'exploitant nomme l'annuaire (`MICROSOFT_365_TENANT_ID`, à défaut `MICROSOFT_OAUTH_TENANT_ID` ; `common` refusé) et qu'un administrateur pose l'inscription Entra (**Administration → Applications**). Puis, avec le compte de chaque personne, vers `login.microsoftonline.com` (jetons), `graph.microsoft.com` (l'API) et l'hôte SharePoint de l'annuaire (téléchargement présigné, sans jeton, refusé vers tout hôte hors de `.sharepoint.com`). Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Permissions déléguées uniquement, jamais `Mail.Send`. Voir la [configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne). |
-| Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
+| Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité, son point de révocation s'il est écrit (`LASUITE_OIDC_REVOCATION_URL`), et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
 | Grist (composition `docker/grist/`, application Grist d'Escouade) | **Fermé par défaut côté Escouade.** L'application Grist n'appelle Grist que quand l'exploitant écrit `LASUITE_GRIST_URL`, `LASUITE_GRIST_API_KEY` et `LASUITE_GRIST_ORG` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec la clé du compte de service, vers l'API de Grist à cette adresse (`/api`), et nulle part ailleurs : aucune redirection n'est suivie. Ce qui part : identifiants de documents, de tables et de colonnes, filtres, valeurs écrites. Le serveur Grist appelle le fournisseur d'identité de `GRIST_OIDC_IDP_ISSUER` (découverte, jetons, profil). `REQUEST`, webhooks, télémétrie, vérification automatique des versions, liste de widgets et passage à l'édition complète sont coupés en dur (`tests/grist-compose.test.ts`). **Limites** : rien ne filtre ses sorties sur le réseau (réseau Docker `grist`, où le serveur d'Escouade est le seul autre conteneur) ; le bouton « Vérifier maintenant » du panneau d'administration envoie l'identifiant de l'installation et sa version à Grist Labs. Les formules n'ont pas de réseau, tant que leur bac à sable tient. La copie des sauvegardes part du conteneur `sauvegarde`, vers le S3 de `SAUVEGARDE_S3_BUCKET` s'il est écrit : chiffrée par age si `SAUVEGARDE_AGE_DESTINATAIRES` l'est, en clair sinon. Voir [Grist](#grist). |
 | Connecteurs d'applications par courtier (Composio, Arcade) | **Fermés par défaut.** Aucun client n'est construit tant que `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` n'est pas posée ; une clé vide n'ouvre rien. Services tiers d'éditeurs américains : le profil souverain les laisse vides, et le fork les remplace par des connecteurs hébergés dans le déploiement. Ouvert, un courtier échappe aux garanties des connecteurs Microsoft 365 et Notion de cette page : il pourrait proposer Outlook avec envoi, ou Notion par un compte partagé. |
 | Notifications mobiles (Expo, `exp.host`) | **Fermées par défaut.** Ouvertes seulement par `OPENBOT_EXPO_PUSH=true` avec `EXPO_PROJECT_ID` ; le titre et le début du message partent alors chez Expo. L'application mobile n'est pas livrée par Escouade. |
@@ -60,8 +60,8 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 </picture>
 
 - **Isolation** : chaque collègue IA travaille dans son propre conteneur (navigateur, fichiers,
-  terminal). Sur Kubernetes, chaque poste peut tourner dans un pod isolé ; sous Docker, l'exécution
-  sous gVisor est possible (`COMPUTER_RUNTIME=runsc`).
+  terminal). Sous Docker, l'exécution sous gVisor est possible (`COMPUTER_RUNTIME=runsc`).
+  Kubernetes n'est pas pris en charge aujourd'hui.
 - **Refus par défaut** : toute action passe une règle (CEL) avant exécution. Les règles de refus
   passent en premier ; sans règle d'autorisation, rien n'est permis ; une règle cassée refuse.
 - **Outils inconnus** : un outil d'un serveur MCP que le déploiement ne connaît pas est traité comme
@@ -97,7 +97,12 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   une action toujours soumise qu'elle n'a pas montrée en entier : la personne décide alors dans
   Escouade. Au premier niveau, Docs crée le document en accès restreint. Docs vérifie chaque jeton auprès du fournisseur d'identité (introspection) et n'admet que
   le client d'Escouade (`OIDC_RS_ALLOWED_AUDIENCES`) : l'exploitant de Docs garde la main sur l'accès.
-  Déconnecter Docs efface le jeton dans Escouade sans le révoquer chez le fournisseur d'identité.
+  Quand Escouade cesse de détenir le jeton Docs d'une personne (personne retirée, connecteur retiré),
+  il le révoque d'abord chez le fournisseur d'identité si l'exploitant a écrit
+  `LASUITE_OIDC_REVOCATION_URL` (RFC 7009) ; le registre dit si le fournisseur l'a accepté
+  (`vendorRevocationRequested`) et, sinon, pourquoi (`revocationFailure`). Sans cette variable, le
+  jeton est seulement effacé dans Escouade et reste valable chez le fournisseur jusqu'à son
+  expiration. Une personne ne peut pas encore déconnecter Docs elle-même.
 - **Lecture web après un contenu tiers** : une fois qu'une conversation a lu un courriel, une page ou
   un fichier reçu, toute action qui porte une adresse vers un site pas encore réellement lu dans
   cette conversation, ou une adresse qui porte plus de 64 caractères de chaîne de requête et de
@@ -309,9 +314,13 @@ par son application Grist ([#88](https://github.com/wevalue-consulting/escouade/
   configuration essayée avec succès. Ses coûts : un gVisor de 2022, allégé, devant les formules ; l'isolement de
   Docker seul devant Node. Deux autres configurations sont comparées dans
   [`docs/grist.md`](../grist.md#pourquoi-runc-et-pas-runsc) :
-  - un `runsc` à jour dans le conteneur : un gVisor à jour devant les formules, mais une image à
-    suivre et des privilèges en plus. Elle n'est pas essayée, et elle est remise à plus tard
-    ([#129](https://github.com/wevalue-consulting/escouade/issues/129)) ;
+  - un `runsc` à jour dans le conteneur : **écarté le 6/12/2026, sans essai**
+    ([#129](https://github.com/wevalue-consulting/escouade/issues/129),
+    [comparaison](../grist.md#un-runsc-à-jour-dans-le-conteneur)). Il mettrait un gVisor à jour devant
+    les formules, mais les profils seccomp et AppArmor du conteneur devraient le laisser créer des
+    espaces de noms et monter des systèmes de fichiers. Ces droits iraient aussi à Node, qui lance
+    `runsc` : l'isolement de Node face à l'hôte baisserait. À revoir si gVisor reçoit un mode sans
+    privilège, ou si Grist a sa propre machine ;
   - runsc avec le bac à sable pyodide.
 
   Pour isoler Grist davantage, lui dédier une machine ou une VM.

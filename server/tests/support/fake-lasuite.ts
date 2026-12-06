@@ -71,6 +71,10 @@ export function startFakeLaSuite(input: {
   const forbiddenRequests: DocsRequest[] = [];
   const created: CreatedDocument[] = [];
   const tokenRequests: URLSearchParams[] = [];
+  /** #75 : ce que le point de révocation a reçu (RFC 7009), refusé compris. */
+  const revocationRequests: URLSearchParams[] = [];
+  /** #75 : quand un statut est posé, le point de révocation répond par lui, sans rien révoquer. */
+  let failRevocationWith: number | null = null;
   let conversionUploadEnabled = input.conversionUploadEnabled ?? true;
   /** Quand une adresse est posée, chaque requête à Docs y est renvoyée (302). */
   let redirectEverythingTo: string | null = null;
@@ -316,6 +320,20 @@ export function startFakeLaSuite(input: {
     hostname: "127.0.0.1",
     async fetch(request) {
       const form = new URLSearchParams(await request.text());
+      /*
+       * #75 : le point de révocation de Keycloak (RFC 7009). Le client s'authentifie comme au point
+       * de jetons ; un jeton inconnu répond 200 aussi (RFC 7009, 2.2), et un jeton révoqué ne
+       * renouvelle plus rien.
+       */
+      if (new URL(request.url).pathname.endsWith("/revoke")) {
+        revocationRequests.push(form);
+        if (failRevocationWith !== null)
+          return json(failRevocationWith, { error: "temporarily_unavailable" });
+        if (request.method !== "POST" || !form.get("client_id"))
+          return json(401, { error: "invalid_client" });
+        refreshTokens.delete(form.get("token") ?? "");
+        return new Response(null, { status: 200 });
+      }
       tokenRequests.push(form);
       if (form.get("grant_type") !== "refresh_token") {
         return json(400, { error: "unsupported_grant_type" });
@@ -342,6 +360,8 @@ export function startFakeLaSuite(input: {
     docsApiUrl: `${docsOrigin}${API}`,
     authorizationUrl: `${idpOrigin}/realms/lasuite/protocol/openid-connect/auth`,
     tokenUrl: `${idpOrigin}/realms/lasuite/protocol/openid-connect/token`,
+    /** #75 : le point de révocation, sur l'hôte du point de jetons. */
+    revocationUrl: `${idpOrigin}/realms/lasuite/protocol/openid-connect/revoke`,
     /** `MCP_ALLOWED_HOSTS` qui admet les deux faux en http. */
     allowedHosts: `127.0.0.1:${docs.port},127.0.0.1:${idp.port}`,
     /** La configuration La Suite qui désigne ce faux. */
@@ -358,6 +378,14 @@ export function startFakeLaSuite(input: {
     forbiddenRequests,
     created,
     tokenRequests,
+    revocationRequests,
+    /** #75 : vrai tant que ce jeton de rafraîchissement renouvelle encore. */
+    refreshTokenLive(token: string) {
+      return refreshTokens.has(token);
+    },
+    failRevocationWith(status: number | null) {
+      failRevocationWith = status;
+    },
     issueAccessToken,
     issueRefreshToken,
     setConversionUploadEnabled(enabled: boolean) {

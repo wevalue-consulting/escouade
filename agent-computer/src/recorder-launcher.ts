@@ -93,7 +93,8 @@ const WORKER_START_MS = 10_000;
 const CALL_MS = 15_000;
 /**
  * How often, while the question "is the launcher there" waits for its answer, the browser is asked
- * whether the worker it went to is still the one running. See `ready`.
+ * whether the worker it went to is still the one running, and the question is asked again on its
+ * session. See `ready`.
  */
 const READY_MS = 2_000;
 const POLL_MS = 100;
@@ -230,14 +231,18 @@ export function createRecorderLauncher(input: {
     }
   };
 
-  /** Leave a session that no longer answers, so the next call attaches afresh. */
-  const drop = () => {
+  /**
+   * Leave a session that no longer answers, so the next call attaches afresh. With `only`, that
+   * session and no other: a call whose message failed leaves the session it went to, never one a
+   * concurrent call has attached since (#282).
+   */
+  const drop = (only?: string) => {
     const stale = attached;
+    if (!stale || (only !== undefined && stale.sessionId !== only)) return;
     attached = undefined;
-    if (stale)
-      void session
-        .send("Target.detachFromTarget", { sessionId: stale.sessionId })
-        .catch(() => undefined);
+    void session
+      .send("Target.detachFromTarget", { sessionId: stale.sessionId })
+      .catch(() => undefined);
   };
 
   /*
@@ -277,14 +282,16 @@ export function createRecorderLauncher(input: {
   };
 
   /**
-   * Rejects once `sessionId` no longer reaches the worker the browser runs, asked every `READY_MS`
-   * until `over()`: a worker that stopped answers nothing, and its session sends no detach. Never
-   * resolves.
+   * While a question waits on `sessionId`, every `READY_MS` until `over()`: rejects once that session
+   * no longer reaches the worker the browser runs (a worker that stopped answers nothing, and its
+   * session sends no detach); otherwise asks the question again on it (`again`), the earlier copies
+   * still waiting for their answer. Never resolves.
    */
-  const leaves = async (
+  const askAgain = async (
     sessionId: string,
     targetId: string | undefined,
     over: () => boolean,
+    again: () => Promise<void>,
   ): Promise<never> => {
     const never = new Promise<never>(() => undefined);
     for (;;) {
@@ -294,6 +301,7 @@ export function createRecorderLauncher(input: {
       if (over()) return never;
       if (attached?.sessionId !== sessionId || running?.targetId !== targetId)
         throw new RecorderUnavailableError(WORKER_STOPPED);
+      await again();
     }
   };
 
@@ -314,10 +322,15 @@ export function createRecorderLauncher(input: {
     method: string,
     params: Record<string, unknown>,
     timeoutMs: number,
-    /** Stop waiting once the worker the message went to is no longer the one running (`ready`). */
-    whileRunning = false,
+    /**
+     * A question that may be asked again (`ready`): asked again on its session every `READY_MS` while
+     * it waits, until the worker it went to is no longer the one running; and, once it fails, its
+     * session is left.
+     */
+    question = false,
   ): Promise<unknown> => {
-    const id = ++nextId;
+    /** Every copy of the message: a question asked again has one id per copy. */
+    const ids: number[] = [];
     let over = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
@@ -327,16 +340,18 @@ export function createRecorderLauncher(input: {
         );
       }, timeoutMs);
     });
-    const exchange = async (): Promise<unknown> => {
-      const target = await sessionId();
-      // A call that has already been refused sends nothing: its answer would have nowhere to go.
-      if (over) throw new RecorderUnavailableError(WORKER_STOPPED);
-      const reached =
-        attached?.sessionId === target ? attached.targetId : undefined;
-      const answer = new Promise<unknown>((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-      });
-      answer.catch(() => undefined);
+    // The first answer to any copy is the answer; the others go nowhere.
+    let settle: Pending | undefined;
+    const answer = new Promise<unknown>((resolve, reject) => {
+      settle = { resolve, reject };
+    });
+    answer.catch(() => undefined);
+    /** The session the message went to. */
+    let asked: string | undefined;
+    const ask = async (target: string): Promise<void> => {
+      const id = ++nextId;
+      ids.push(id);
+      if (settle) pending.set(id, settle);
       try {
         await session.send("Target.sendMessageToTarget", {
           sessionId: target,
@@ -344,31 +359,53 @@ export function createRecorderLauncher(input: {
         });
       } catch {
         // The session went with a worker that stopped before its detach was reported.
-        if (attached?.sessionId === target) drop();
+        drop(target);
         throw new RecorderUnavailableError(WORKER_STOPPED);
       }
-      if (!whileRunning) return answer;
-      return Promise.race([answer, leaves(target, reached, () => over)]);
+    };
+    const exchange = async (): Promise<unknown> => {
+      const target = await sessionId();
+      // A call that has already been refused sends nothing: its answer would have nowhere to go.
+      if (over) throw new RecorderUnavailableError(WORKER_STOPPED);
+      asked = target;
+      const reached =
+        attached?.sessionId === target ? attached.targetId : undefined;
+      await ask(target);
+      if (!question) return answer;
+      return Promise.race([
+        answer,
+        askAgain(
+          target,
+          reached,
+          () => over,
+          () => ask(target),
+        ),
+      ]);
     };
     try {
       return await Promise.race([exchange(), late]);
+    } catch (error) {
+      // A question that failed leaves the session it went to, so the next one attaches afresh; never
+      // a session a concurrent call has attached since (#282).
+      if (question && asked !== undefined) drop(asked);
+      throw error;
     } finally {
       over = true;
       clearTimeout(timer);
-      pending.delete(id);
+      for (const id of ids) pending.delete(id);
     }
   };
 
   const evaluate = async (
     expression: string,
     timeoutMs: number,
-    whileRunning = false,
+    question = false,
   ): Promise<unknown> => {
     const result = (await send(
       "Runtime.evaluate",
       { expression, awaitPromise: true, returnByValue: true },
       timeoutMs,
-      whileRunning,
+      question,
     )) as {
       result?: { value?: unknown };
       exceptionDetails?: {
@@ -388,14 +425,24 @@ export function createRecorderLauncher(input: {
   /**
    * Wait for the launcher, which a worker that has only just started may not have defined yet.
    *
-   * ONE QUESTION, ANSWERED LATE IF NEED BE. On a loaded computer a worker answers late; it does not
+   * ONE SESSION, ANSWERED LATE IF NEED BE. On a loaded computer a worker answers late; it does not
    * fall silent. So the question is given all the time the worker has left, on the session it went
    * to. It used to be dropped after 2 s for a new session, where it started again from nothing: a
    * worker that took more than 2 s to answer was never heard, however long it was given (#268). The
    * session is left only for a worker that is no longer the one running, which the browser is asked
-   * every `READY_MS` while the question waits (`leaves`). Measured on Playwright's Chromium 151 and
+   * every `READY_MS` while the question waits (`askAgain`). Measured on Playwright's Chromium 151 and
    * Google Chrome 158: a worker stopped and started again keeps its target, and the session on it
    * answers again, a question sent while it was stopped included.
+   *
+   * ASKED AGAIN, NEVER IN PLACE OF THE FIRST. A worker can also lose the question and stay listed
+   * under the same target, which nothing above tells apart from a slow worker: the question then
+   * waited all 10 s, and the call was refused (#282). So every `READY_MS` it is asked again on the
+   * same session, and the earlier copies still wait: the first answer to any of them is the answer.
+   * Asking again in place of the first would never hear a worker that takes more than 2 s (#268).
+   * It is a question only: asking it twice changes nothing in the worker.
+   *
+   * A question that failed leaves its own session (`send`), and only that one: a concurrent call may
+   * have attached a new session since, which it keeps (#282).
    */
   const ready = async (): Promise<void> => {
     const deadline = Date.now() + WORKER_START_MS;
@@ -406,7 +453,6 @@ export function createRecorderLauncher(input: {
         true,
       ).catch((error: unknown) => {
         if (Date.now() > deadline) throw error;
-        drop();
         return false;
       });
       if (defined === true) return;

@@ -116,7 +116,7 @@ filtrant qui applique la politique réseau du collègue IA (`allow_all`, `defaul
 `allowlist_only` ou `deny_all`). Le serveur transmet la politique avant toute action et à chaque réveil
 du poste ; tant qu'elle n'est pas arrivée, rien ne sort. Les adresses de métadonnées cloud sont refusées
 dans tous les modes. Un processus qui ignore le proxy et ouvre une socket brute n'est pas arrêté par ce
-filtre : c'est le rôle d'une NetworkPolicy Kubernetes.
+filtre : c'est le rôle du pare-feu du déploiement.
 
 Une commande hérite de `PATH`, des paramètres régionaux, du terminal et des variables de proxy, et non
 du reste de l'environnement. `COMPUTER_SHELL_ENV` nomme les variables supplémentaires à transmettre.

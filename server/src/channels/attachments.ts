@@ -1157,12 +1157,13 @@ export function createChannelAttachmentRoutes(
      * from, still holds their staged rows and `DELETE /api/attachments/:id` will not take them — so a
      * sentence offering only "remove some" would be asking for something impossible, and the sentence
      * has to say what becomes of those. It used to say they are "cleared within a day", which this
-     * server is in no position to promise: `attachments.culler.olderThanHours` is the operator's to
-     * set, and `attachments.culler.enabled: false` is a documented way to keep every staged row for
-     * ever (charts/openbot/README.md). A deployment that has done either is one where this sentence
-     * was simply a lie, told to the one person who could not act on it. What is true whatever the
-     * chart says is that those rows are the deployment's to clear and not this person's, and that is
-     * what it says now.
+     * server is in no position to promise: the culler (`scripts/cull-staged-attachments.ts`) runs
+     * when the operator schedules it, with the age the operator gives it, and a deployment that never
+     * schedules it keeps every staged row for ever. The Kubernetes chart documented both until it
+     * left the repository (#105). A deployment that has done either is one where this sentence was
+     * simply a lie, told to the one person who could not act on it. What is true whatever the
+     * deployment does is that those rows are the deployment's to clear and not this person's, and
+     * that is what it says now.
      *
      * The count comes from the statement that refused, exactly as the cap's does, so the number and
      * the decision cannot contradict each other.

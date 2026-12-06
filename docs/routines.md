@@ -68,8 +68,8 @@ Deux variables :
   refuse toute transmission et le planificateur refuse de démarrer.
 - **`SERVER_INTERNAL_URL`** : l'adresse du serveur vue depuis le planificateur.
 
-Sur Kubernetes, le chart exécute `fire-routines.ts` en CronJob (`routines.schedule`, actif par défaut)
-et génère le secret. En local, `scripts/start.sh` lance un processus qui exécute la même boucle.
+En local, `scripts/start.sh` lance un processus qui exécute la même boucle. En production, un
+ordonnanceur externe lance `fire-routines.ts` (voir [Déploiement](deployment.md#contenu-de-limage)).
 
 ## Au nom de qui
 

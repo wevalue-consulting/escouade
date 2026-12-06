@@ -6,6 +6,7 @@ import {
   beforeEach,
   describe,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -17,12 +18,12 @@ import {
   APPRENTISSAGE_KIND,
   offrirConversations,
 } from "../src/apprentissage/analyse";
-import { cablerApprentissage } from "../src/apprentissage/cablage";
-import { type ApprentissageConfig, DEFAUTS } from "../src/apprentissage/config";
 import {
-  commandesPourLeRoutage,
-  menuDesCompetencesApprises,
-} from "../src/apprentissage/livraison";
+  cablerApprentissage,
+  type RapportPasse,
+} from "../src/apprentissage/cablage";
+import { type ApprentissageConfig, DEFAUTS } from "../src/apprentissage/config";
+import { commandesPourLeRoutage } from "../src/apprentissage/livraison";
 import { apprentissageRoutes } from "../src/apprentissage/routes";
 import { createAuditStore } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
@@ -46,7 +47,7 @@ import { createPluginRoutes } from "../src/plugins/routes";
 import { createPluginStore } from "../src/plugins/store";
 import type { IntentRouter } from "../src/routing/classify";
 import { createCoworkerRoutingService } from "../src/routing/service";
-import { createWorkQueue } from "../src/work/queue";
+import { createWorkQueue, type WorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /**
@@ -261,7 +262,91 @@ beforeEach(() => {
 
 // =================================================================================================
 
+/**
+ * Une erreur dont le message porte ce qu'un journal ne doit jamais garder : un bout de conversation
+ * et une ligne de la base. Son nom seul peut y aller.
+ */
+function erreurBavarde(nom: string) {
+  const erreur = new Error(
+    `Consignes secrètes de ${suite} ; ligne de ${P} : « je prépare un atelier »`,
+  );
+  erreur.name = nom;
+  return erreur;
+}
+
+/**
+ * Ce que `faire` écrit par `console.warn`, chaque ligne lue : un seul argument, du JSON, sans rien du
+ * message de l'erreur. Copié avant `mockRestore`, qui efface les appels notés.
+ */
+async function journalDe(faire: () => Promise<void>) {
+  const avertissements = spyOn(console, "warn").mockImplementation(() => {});
+  let appels: unknown[][] = [];
+  try {
+    await faire();
+  } finally {
+    appels = [...avertissements.mock.calls];
+    avertissements.mockRestore();
+  }
+  const texte = JSON.stringify(appels);
+  expect(texte).not.toContain("secrètes");
+  expect(texte).not.toContain(P);
+  expect(texte).not.toContain("atelier");
+  return appels.map((appel) => {
+    expect(appel).toHaveLength(1);
+    return JSON.parse(String(appel[0])) as Record<string, unknown>;
+  });
+}
+
 describe("la passe de la boucle", () => {
+  test("une étape qui casse : les suivantes tournent, et le journal n'a que le nom de l'erreur (#143)", async () => {
+    // Une file dont chaque méthode échoue.
+    const enPanne = new Proxy(
+      {},
+      {
+        get: (_cible, cle) =>
+          cle === "then"
+            ? undefined
+            : async () => {
+                throw erreurBavarde("PanneDeFile");
+              },
+      },
+    ) as WorkQueue;
+    let rapport: RapportPasse | undefined;
+    const journal = await journalDe(async () => {
+      rapport = await cablerApprentissage({
+        database,
+        auditStore,
+        modele: { provider: "openai", defaultModel: "modele-de-test" },
+        resolveApiKey: async () => "cle-de-test",
+        owner: `test-cablage-${suite}`,
+        environment: { OPENAI_BASE_URL: ADRESSE },
+        fetchImpl: fauxFetch,
+        queue: enPanne,
+        config,
+      }).passe();
+    });
+    // Chaque étape qui passe par la file a cassé ; chacune a quand même eu sa chance, et
+    // l'entretien, qui n'y passe pas, a tourné.
+    expect(rapport?.echecs).toEqual(["offrir", "analyser", "oublier"]);
+    expect(journal).toEqual([
+      {
+        type: "apprentissage-passe-echouee",
+        etape: "offrir",
+        erreur: "PanneDeFile",
+      },
+      {
+        type: "apprentissage-passe-echouee",
+        etape: "analyser",
+        erreur: "PanneDeFile",
+      },
+      {
+        type: "apprentissage-passe-echouee",
+        etape: "oublier",
+        erreur: "PanneDeFile",
+      },
+    ]);
+  });
+
   test("une passe complète : offrir, analyser, un seul appel, au modèle configuré ; la suivante ne repaie pas", async () => {
     await oublier();
     reponse = {
@@ -539,7 +624,8 @@ function pluginRoutesPour(id: string) {
     undefined,
     undefined,
     undefined,
-    menuDesCompetencesApprises(database, cabler().livrables),
+    // Le menu que `index.ts` donne à `createApp` : celui du câblage.
+    cabler().menu,
   );
 }
 
@@ -610,6 +696,33 @@ describe("le menu `/` : les compétences apprises de la personne qui lit", () =>
     }
   });
 
+  test("la lecture des compétences apprises casse : ce que le collègue tient part quand même, sans elles, et le journal n'a que le nom de l'erreur (#143)", async () => {
+    const routes = createPluginRoutes(
+      pluginStore as never,
+      quiEst(P),
+      async () => true,
+      undefined,
+      undefined,
+      undefined,
+      async () => {
+        throw erreurBavarde("PanneDeLecture");
+      },
+    );
+    let reponse = new Response(null, { status: 599 });
+    const journal = await journalDe(async () => {
+      reponse = await routes.request(`/for/${integre}`);
+    });
+    expect(reponse.status).toBe(200);
+    const tenus = (await reponse.json()) as Tenus;
+    expect(tenus).not.toHaveProperty("apprises");
+    expect(tenus).toEqual(
+      JSON.parse(JSON.stringify(await pluginStore.listForAgent(integre))),
+    );
+    expect(journal).toEqual([
+      { type: "apprentissage-menu-illisible", erreur: "PanneDeLecture" },
+    ]);
+  });
+
   test("P, sur un collègue IA sur un agent externe : rien, son run ne les recevrait pas", async () => {
     const texte = await (
       await pluginRoutesPour(P).request(`/for/${externe}`)
@@ -658,7 +771,7 @@ describe("le menu `/` : les compétences apprises de la personne qui lit", () =>
       skillsFor: commandesPourLeRoutage(
         async (agentId) =>
           (await pluginStore.listForAgent(agentId)).skills.map((s) => s.slug),
-        menuDesCompetencesApprises(database, cabler(reglages).livrables),
+        cabler(reglages).menu,
       ),
     });
     const router = (qui: string) =>
@@ -691,6 +804,9 @@ describe("le menu `/` : les compétences apprises de la personne qui lit", () =>
     await activer(false);
     try {
       expect(await cabler().livrables(P)).toEqual([]);
+      // Ce que `index.ts` donne aux runs et au menu `/` : la même livraison, pas le magasin (#143).
+      expect(await cabler().pourLesRuns(P)()).toEqual([]);
+      expect(await cabler().menu(P, integre)).toEqual([]);
       const texte = await (
         await pluginRoutesPour(P).request(`/for/${integre}`)
       ).text();
@@ -703,17 +819,19 @@ describe("le menu `/` : les compétences apprises de la personne qui lit", () =>
     expect((await cabler().livrables(P)).map((c) => c.slug)).toContain(
       commande,
     );
+    expect((await cabler().pourLesRuns(P)()).map((c) => c.slug)).toContain(
+      commande,
+    );
+    expect((await cabler().menu(P, integre)).map((c) => c.slug)).toContain(
+      commande,
+    );
   });
 
   test("l'instance coupée (`APPRENTISSAGE=coupe`) : plus aucune compétence apprise ne sert", async () => {
     const coupee = { ...config, actif: false };
     expect(await cabler(coupee).livrables(P)).toEqual([]);
-    expect(
-      await menuDesCompetencesApprises(database, cabler(coupee).livrables)(
-        P,
-        integre,
-      ),
-    ).toEqual([]);
+    expect(await cabler(coupee).pourLesRuns(P)()).toEqual([]);
+    expect(await cabler(coupee).menu(P, integre)).toEqual([]);
     expect(await routagePour([integre], coupee).router(P)).toEqual({
       kind: "none",
     });

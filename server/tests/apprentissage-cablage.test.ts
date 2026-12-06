@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { AgentProfile } from "../src/agents/profile-types";
 import { createApp } from "../src/app";
 import { messagesDeLaCle } from "../src/apprentissage/analyse";
@@ -192,6 +195,62 @@ describe("le routage de l'accueil (`/api/route`)", () => {
   test("sans câblage, une commande qu'aucun collègue IA ne tient ne trouve personne : 409", async () => {
     const app = appDe("team", false, { menu: async () => [apprise] });
     expect((await demander(app)).status).toBe(409);
+  });
+});
+
+/**
+ * `index.ts` ne s'importe pas : il démarre le serveur. Ce qu'il donne aux runs et au menu `/` se lit
+ * donc dans son texte (#143). Les deux viennent du câblage, qui passe par la livraison et relit les
+ * interrupteurs (`apprentissage-cablage.integration.test.ts` le tient) ; un appel direct au magasin,
+ * ici, livrerait les compétences d'une personne qui a coupé son apprentissage.
+ */
+describe("index.ts branche la livraison du câblage", () => {
+  const index = readFileSync(join(import.meta.dir, "../src/index.ts"), "utf8");
+
+  test("les runs : `loadPersonalSkillsForActor` reçoit `apprentissage.pourLesRuns`", () => {
+    const branchements = index.match(/loadPersonalSkillsForActor\s*:[^,]*,/g);
+    expect(branchements).toEqual([
+      "loadPersonalSkillsForActor: apprentissage.pourLesRuns,",
+    ]);
+  });
+
+  test("le menu `/` : `createApp` reçoit `apprentissage.menu`", () => {
+    const bloc = index.match(/apprentissage: \{\n([^}]*)\}/)?.[1] ?? "";
+    expect(bloc).toContain("menu: apprentissage.menu,");
+    expect(bloc.match(/menu\s*:/g)).toHaveLength(1);
+  });
+
+  test("aucune lecture des compétences apprises sans les interrupteurs", () => {
+    expect(index).not.toContain("competencesApprisesDe");
+    expect(index).not.toContain("menuDesCompetencesApprises");
+  });
+});
+
+/**
+ * Les mutants de l'apprentissage tournent à la main, sur une base (`scripts/mutants-apprentissage.ts`).
+ * Leurs ancres, elles, se vérifient sans base : une ancre que le code a perdue ou qu'il répète ferait
+ * échouer le script au moment où quelqu'un le lance, des semaines plus tard. Ce test les vérifie à
+ * chaque passage de la CI (#143).
+ */
+describe("les ancres des mutants de l'apprentissage", () => {
+  test("`--ancres` : chaque ancre se trouve une fois, sans base", () => {
+    const run = spawnSync(
+      process.execPath,
+      ["scripts/mutants-apprentissage.ts", "--ancres"],
+      {
+        cwd: join(import.meta.dir, ".."),
+        encoding: "utf8",
+        env: { ...process.env, TEST_DATABASE_URL: "" },
+        timeout: 60_000,
+      },
+    );
+    expect({ status: run.status, erreurs: run.stderr }).toEqual({
+      status: 0,
+      erreurs: "",
+    });
+    expect(run.stdout).toMatch(
+      /^\d+ mutants, chaque ancre trouvée une fois\.\n$/,
+    );
   });
 });
 

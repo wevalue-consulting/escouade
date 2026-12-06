@@ -26,6 +26,12 @@ export type VisibleChatItem =
    */
   | { kind: "activity"; id: string; message: ActivityMessage }
   /**
+   * Escouade (#109) : le raisonnement que le modèle envoie avant d'agir ou de répondre (message
+   * `reasoning` d'AG-UI). Ouvert pendant qu'il arrive, replié ensuite : voir `TranscriptReasoning`.
+   * Jamais compté comme une parole du collègue IA : il n'est ni une réponse, ni un tour.
+   */
+  | { kind: "reasoning"; id: string; text: string }
+  /**
    * EVERY file a person attached to one turn, pulled out of the array form of its content.
    *
    * One item for the whole turn rather than one per file, because they are drawn as one row of
@@ -464,6 +470,13 @@ export function toVisibleChatItems(
      */
     if (message.role === "activity") {
       return [{ kind: "activity", id: message.id, message }];
+    }
+
+    // Escouade (#109) : `typeof`, pour la même raison que le texte d'une réponse plus haut.
+    if (message.role === "reasoning") {
+      return typeof message.content === "string" && message.content
+        ? [{ kind: "reasoning", id: message.id, text: message.content }]
+        : [];
     }
 
     if (message.role !== "user") return [];
