@@ -94,8 +94,9 @@ test("a request and a saved login are their owner's alone, and only the envelope
     .where(inArray(savedLogins.ownerUserId, [owner, stranger]));
   expect(rows).toHaveLength(1);
   expect(rows[0]?.encryptedPassword).not.toContain(PASSWORD);
+  // Version 2 : l'enveloppe est liée à sa place, le propriétaire, le site et l'identifiant (#357).
   expect(JSON.parse(rows[0]?.encryptedPassword ?? "{}")).toMatchObject({
-    version: 1,
+    version: 2,
   });
   const [stored] = await database
     .select()

@@ -34,7 +34,6 @@ import {
 } from "../src/passwords/routes";
 import {
   createSignInService,
-  savedLoginPlace,
   signInToolResult,
 } from "../src/passwords/service";
 import { createMemoryPasswordStore } from "../src/passwords/store";
@@ -335,7 +334,12 @@ describe("a saved login", () => {
       await decryptSecret(
         KEY,
         login.encryptedPassword,
-        savedLoginPlace("owner", "https://example.com", USERNAME),
+        // La place, écrite ici en entier : la clé unique de la ligne.
+        {
+          table: "saved_logins",
+          field: "encrypted_password",
+          row: ["owner", "https://example.com", USERNAME],
+        },
       ),
     ).toBe(PASSWORD);
   });
