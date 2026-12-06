@@ -1588,6 +1588,10 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     remplacé à sa prochaine utilisation, comme pour un changement d'image. Ses volumes restent :
     connexions et fichiers sont gardés ; une page ouverte et une demande de prise en main en cours
     sont perdues. L'init passe SIGTERM à l'ordinateur, qui ferme ses navigateurs comme avant.
+  - **À vérifier avant la mise à jour** : le moteur doit fournir son init. Docker Engine livre
+    `docker-init`. Podman prend catatonit, qu'une installation peut ne compter que parmi les paquets
+    recommandés. Sans lui, la création de chaque ordinateur échoue, et le collègue IA dit Docker
+    injoignable. L'init sous gVisor (`COMPUTER_RUNTIME=runsc`) n'a pas été mesuré.
   - **Un shell qui ne trouve pas de bash ne laisse plus de dossier.** `spawnShell` créait son
     dossier `.openbot-shell-*` avant de chercher le bash : chaque essai sans bash assez récent en
     laissait un. Le bash est cherché d'abord.
