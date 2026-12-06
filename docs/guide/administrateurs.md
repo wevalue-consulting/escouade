@@ -10,7 +10,7 @@ CopilotKit, et ignore celles qu'un ancien `.env` contiendrait. Il les nomme au d
 retrouve un historique vide, ses anciennes conversations n'étant pas dans PostgreSQL. Retirez-les.
 `THREAD_STORE=intelligence`, lui, empêche le serveur de démarrer, avec un message qui dit quoi
 corriger. L'apprentissage automatique (Learning) et la vérification de licence sont partis avec ce
-mode, et la bannière d'aide de CopilotKit ne s'affiche plus : l'écran **Configuration** des
+mode, et la bannière d'aide de CopilotKit est retirée : l'écran **Configuration** des
 paramètres n'a plus de ligne pour eux. Enregistrer une tâche pour l'apprendre à un collègue IA
 envoyait l'enregistrement à Learning : tant qu'il n'a pas d'autre destination, l'application masque
 **Former un collègue IA**, **Paramètres > Navigateurs** (qui sert à connecter l'Enregistreur) et

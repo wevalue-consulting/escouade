@@ -192,7 +192,6 @@ function renderNewConversation(agents: AgentProfile[]) {
   queryClient.setQueryData(agentKeys.list(false), agents);
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: true,
     edition: "personal",
   } satisfies DeploymentCapabilities);

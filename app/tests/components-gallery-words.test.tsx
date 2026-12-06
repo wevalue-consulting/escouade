@@ -107,7 +107,6 @@ function draw(
   });
   client.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: edition === "personal",
     edition,
   });

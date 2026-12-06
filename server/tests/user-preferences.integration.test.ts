@@ -36,7 +36,6 @@ test("database defaults and writes survive a new store and remain scoped to the 
   const bob = await person();
   expect(await store.read(alice)).toEqual({
     messageListEmphasis: "thread",
-    selfHostBannerDismissed: false,
     approvalCardExplained: false,
     narration: null,
     skin: "openbot",
@@ -44,7 +43,6 @@ test("database defaults and writes survive a new store and remain scoped to the 
   });
   expect(await store.patch(alice, { messageListEmphasis: "agent" })).toEqual({
     messageListEmphasis: "agent",
-    selfHostBannerDismissed: false,
     approvalCardExplained: false,
     narration: null,
     skin: "openbot",
@@ -52,7 +50,6 @@ test("database defaults and writes survive a new store and remain scoped to the 
   });
   expect(await createUserPreferencesStore(database).read(alice)).toEqual({
     messageListEmphasis: "agent",
-    selfHostBannerDismissed: false,
     approvalCardExplained: false,
     narration: null,
     skin: "openbot",
@@ -60,7 +57,6 @@ test("database defaults and writes survive a new store and remain scoped to the 
   });
   expect(await store.read(bob)).toEqual({
     messageListEmphasis: "thread",
-    selfHostBannerDismissed: false,
     approvalCardExplained: false,
     narration: null,
     skin: "openbot",
@@ -99,7 +95,6 @@ test("the narration choice is kept in the database beside the others", async () 
   await store.patch(id, { narration: "on" });
   expect(await createUserPreferencesStore(database).read(id)).toEqual({
     messageListEmphasis: "thread",
-    selfHostBannerDismissed: false,
     approvalCardExplained: false,
     narration: "on",
     skin: "openbot",
@@ -111,7 +106,6 @@ test("the skin is saved on the account and survives a new store", async () => {
   const id = await person();
   expect(await store.patch(id, { skin: "openmuse" })).toEqual({
     messageListEmphasis: "thread",
-    selfHostBannerDismissed: false,
     approvalCardExplained: false,
     narration: null,
     skin: "openmuse",
@@ -131,6 +125,38 @@ test("a stored skin this build does not ship reads as the default", async () => 
   expect((await store.read(id)).skin).toBe("openbot");
 });
 
+// Escouade (#106) : une ligne écrite avant le retrait de la bannière garde sa clé, qui n'est plus rendue.
+test("a stored self-host banner dismissal stays in the row and is no longer read", async () => {
+  const id = await person();
+  await database
+    .update(users)
+    .set({
+      preferences: sql`'{"selfHostBannerDismissed":true,"skin":"openduet"}'::jsonb`,
+    })
+    .where(eq(users.id, id));
+  const expected = {
+    messageListEmphasis: "thread",
+    approvalCardExplained: false,
+    narration: null,
+    skin: "openduet",
+    proactive: "on",
+  };
+  expect(await store.read(id)).toEqual(expected);
+  expect(await store.patch(id, { narration: "off" })).toEqual({
+    ...expected,
+    narration: "off",
+  });
+  const [user] = await database
+    .select({ preferences: users.preferences })
+    .from(users)
+    .where(eq(users.id, id));
+  expect(user?.preferences).toEqual({
+    selfHostBannerDismissed: true,
+    skin: "openduet",
+    narration: "off",
+  });
+});
+
 test("check-ins are on for a person who never chose, and their off is kept in the database", async () => {
   // Stored preferences written before the switch existed have no key for it, and read as on.
   const id = await person();
@@ -142,7 +168,6 @@ test("check-ins are on for a person who never chose, and their off is kept in th
   await store.patch(id, { proactive: "off" });
   expect(await createUserPreferencesStore(database).read(id)).toEqual({
     messageListEmphasis: "thread",
-    selfHostBannerDismissed: false,
     approvalCardExplained: false,
     narration: null,
     skin: "openduet",

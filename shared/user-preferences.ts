@@ -31,8 +31,6 @@ export type UserPreferences = {
   /** Set by profile saves so choosing a name finishes the first-run prompt. */
   profileNameSet?: boolean;
   messageListEmphasis: MessageListEmphasis;
-  /** Whether this person closed the banner offering help self-hosting OpenBot. */
-  selfHostBannerDismissed: boolean;
   /**
    * Escouade (#84, spec 03 §4) : la bulle qui explique les choix de la première carte de validation
    * a été vue. Vraie quand la personne ferme la bulle ou répond à la carte ; une bulle perdue par un
@@ -57,7 +55,6 @@ export type UserPreferences = {
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   messageListEmphasis: "thread",
-  selfHostBannerDismissed: false,
   approvalCardExplained: false,
   narration: null,
   skin: DEFAULT_SKIN,

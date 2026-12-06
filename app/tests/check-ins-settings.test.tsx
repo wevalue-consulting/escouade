@@ -52,7 +52,6 @@ function serving() {
     const method = init?.method ?? "GET";
     const preferences = () => ({
       messageListEmphasis: "thread",
-      selfHostBannerDismissed: true,
       approvalCardExplained: false,
       narration: null,
       skin: "openbot",
@@ -146,7 +145,6 @@ test("in the personal edition, each Bot's own check-ins are on its What it can d
   // No memory there, so no Memory page: see `offersMemory`.
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: true,
     edition: "personal",
   });

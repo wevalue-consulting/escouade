@@ -125,7 +125,6 @@ function draw(edition: "team" | "personal", screen: () => ReactNode) {
   });
   client.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: edition === "personal",
     edition,
   });

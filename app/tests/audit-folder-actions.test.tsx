@@ -113,7 +113,6 @@ async function renderActivity() {
   });
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: true,
     edition: "personal",
   });

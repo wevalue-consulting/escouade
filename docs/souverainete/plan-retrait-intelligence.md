@@ -141,7 +141,8 @@ Décidé par Félix le 03/12 (#9), en trois lots :
   le seul mode, `THREAD_STORE=intelligence` refuse de démarrer, et les variables `INTELLIGENCE_*`,
   `CPK_INTELLIGENCE_*`, `COPILOTKIT_LICENSE_TOKEN` et `OPENBOT_LEARNING_*` ne sont plus lues : le
   test de A démarre aussi le serveur avec elles, pointées vers CopilotKit. Partis : le client
-  Intelligence, la vérification de licence, la bannière côté serveur (l'app ne l'affiche plus), la
+  Intelligence, la vérification de licence, la bannière côté serveur (l'app ne l'affiche plus ; #106
+  retire ensuite son composant, son champ de `/api/capabilities` et sa préférence), la
   ligne Intelligence de la checklist, la passerelle WebSocket du navigateur, Learning (serveur, app,
   scripts), la recopie des mémoires vers Intelligence. L'app masque les entrées qui menaient à un
   enregistrement, qui n'a plus de destination. Restent pour #32 : le schéma `learning_*`, les

@@ -484,7 +484,6 @@ beforeEach(() => {
   // This deployment draws interfaces its Bots write, so the browser offers them the tool.
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: false,
     edition: "team",
     transcription: false,
