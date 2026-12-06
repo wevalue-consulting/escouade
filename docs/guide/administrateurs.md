@@ -1936,6 +1936,13 @@ réussi ou non (une écriture de Grist restée sans réponse dit qu'elle a peut-
 ne lit ces réponses dans la conversation, puisque le tour est arrêté : c'est au registre que l'on
 vérifie ce qu'a fait un collègue IA arrêté pendant une écriture.
 
+**Une écriture partie a pu avoir lieu même si la conversation dit « Non terminé ».** L'étape
+arrêtée reste « Non terminé » à l'écran, et au message suivant le collègue IA apprend seulement que
+l'appel n'a rien rendu : il peut le refaire, et faire ainsi deux fois une invitation, un
+brouillon, un document, un dépôt ou une écriture dans Grist. Après un Stop pendant une écriture,
+vérifiez au registre, ou chez le fournisseur, avant de lui demander de recommencer. C'est vrai de
+la messagerie aussi (un envoi parti).
+
 | Application | L'appel le plus long | Ce que coupe le Stop |
 |---|---|---|
 | Microsoft 365 | `read_file` : le fichier, son contenu, le téléchargement chez SharePoint (30 s chacun), puis la lecture d'un PDF | Chaque requête, téléchargement compris. Pas un brouillon ni une invitation partis (`create_draft`, `create_event`). |
