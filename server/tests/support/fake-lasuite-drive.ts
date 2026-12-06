@@ -58,12 +58,8 @@ export type FakeItem = {
   streamedBytes?: number;
 };
 
-/** Ce que le client a tiré d'un contenu servi en flux, et s'il a coupé avant la fin. */
-export type StreamRecord = {
-  pulled: number;
-  total: number;
-  cancelled: boolean;
-};
+/** Ce que le client a tiré d'un contenu servi en flux, sur ce que la route pouvait servir. */
+export type StreamRecord = { pulled: number; total: number };
 
 export type DriveRequest = {
   method: string;
@@ -254,11 +250,7 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
             headers: { location: `${mediaRedirectTo}${url.pathname}` },
           });
         if (item.streamedBytes !== undefined) {
-          const record: StreamRecord = {
-            pulled: 0,
-            total: item.streamedBytes,
-            cancelled: false,
-          };
+          const record: StreamRecord = { pulled: 0, total: item.streamedBytes };
           streams.set(id, record);
           const chunk = new Uint8Array(64 * 1024).fill(0x20);
           chunk.set(new TextEncoder().encode("%PDF-1.4\n"));
@@ -271,9 +263,6 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
                   left < chunk.byteLength ? chunk.slice(0, left) : chunk;
                 record.pulled += part.byteLength;
                 controller.enqueue(part);
-              },
-              cancel() {
-                record.cancelled = true;
               },
             }),
             { status: 200, headers: { "content-type": "application/pdf" } },
