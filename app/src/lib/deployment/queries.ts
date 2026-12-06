@@ -40,6 +40,11 @@ export type DeploymentCapabilities = {
    * fournisseur de transcription. Absent, ou serveur illisible : non, et aucun micro « live ».
    */
   browserDictation?: boolean;
+  /**
+   * Escouade (#108) : si un PDF scanné joint est lu par OCR. Le composeur prévient alors que l'envoi
+   * d'un PDF peut durer. Absent, ou serveur illisible : non.
+   */
+  pdfOcr?: boolean;
   voice?: boolean;
 };
 
@@ -83,6 +88,7 @@ export function deploymentCapabilitiesQueryOptions() {
         edition?: string;
         transcription?: boolean;
         browserDictation?: boolean;
+        pdfOcr?: boolean;
         voice?: boolean;
       };
 
@@ -92,6 +98,7 @@ export function deploymentCapabilitiesQueryOptions() {
         edition: body.edition === "personal" ? "personal" : "team",
         transcription: body.transcription === true,
         browserDictation: body.browserDictation === true,
+        pdfOcr: body.pdfOcr === true,
         voice: body.voice === true,
       };
     },

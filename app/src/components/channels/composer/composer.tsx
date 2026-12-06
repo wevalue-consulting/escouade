@@ -8,6 +8,7 @@ import {
   IconPlayerStopFilled,
   IconPlus,
 } from "@tabler/icons-react";
+import { useQuery } from "@tanstack/react-query";
 import { PromptArea, type PromptAreaHandle } from "prompt-area";
 import {
   isSegmentsEmpty,
@@ -37,9 +38,11 @@ import {
   mediaTypeOf,
   shouldClaimPaste,
 } from "@/lib/channels/attachments";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
 import { cn } from "@/lib/utils";
+import { queryClient } from "@/query-client";
 import { Button } from "../../ui/button";
 import { AttachmentStrip } from "./attachment-strip";
 import {
@@ -61,6 +64,7 @@ import {
   enforceSingleAgent,
   toDraft,
 } from "./draft";
+import { readsScannedPdf } from "./pdf-ocr-hint";
 import { screenPickedFiles } from "./picked-files";
 import { type RejectedFile, RejectedFiles } from "./rejected-files";
 import { type AgentOption, buildTriggers } from "./triggers";
@@ -1053,6 +1057,13 @@ export function Composer({
     [stageFiles],
   );
 
+  // Escouade (#108) : si l'instance lit les PDF scannés par OCR (coupé si le serveur ne le dit pas).
+  const { data: capabilities } = useQuery(
+    deploymentCapabilitiesQueryOptions(),
+    queryClient,
+  );
+  const pdfOcr = capabilities?.pdfOcr === true;
+
   /**
    * PromptArea already draws an attachment strip, so these map onto its props rather than adding a
    * second one. An upload in flight has no preview to show — its placeholder source is an empty
@@ -1118,6 +1129,12 @@ export function Composer({
           size: attachment.size,
           loading: attachment.status === "uploading",
           /*
+           * Escouade (#108) : sur une instance qui lit les PDF scannés par OCR, l'envoi d'un PDF
+           * peut durer jusqu'à une minute. Le navigateur ne sait pas s'il est scanné : il prévient
+           * pour tout PDF, et seulement pendant l'envoi.
+           */
+          readsScanned: readsScannedPdf(attachment, pdfOcr),
+          /*
            * Warned, never refused. The server accepts the whole file and the
            * model reads its first MAX_EXTRACTED_CHARACTERS; mayBeTruncatedForModel
            * is exact in the safe direction (N bytes decode to at most N chars),
@@ -1145,7 +1162,7 @@ export function Composer({
             !isServerSniffedPdf(attachment) &&
             mayBeTruncatedForModel(attachment.size),
         })),
-    [staged],
+    [pdfOcr, staged],
   );
 
   const isBusy = pending || isSubmitting;

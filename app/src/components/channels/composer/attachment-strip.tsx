@@ -51,6 +51,11 @@ export type StagedFile = {
    * truncated — warned on the tile, never refused.
    */
   mayTruncate?: boolean;
+  /**
+   * Escouade (#108) : un PDF en cours d'envoi, sur une instance qui lit les PDF scannés par OCR.
+   * L'envoi peut alors durer jusqu'à une minute, et la tuile le dit.
+   */
+  readsScanned?: boolean;
 };
 
 export function AttachmentStrip({
@@ -141,7 +146,22 @@ export function AttachmentStrip({
               <p className="truncate font-medium text-xs" title={file.name}>
                 {file.name}
               </p>
-              {file.loading ? (
+              {file.loading && file.readsScanned === true ? (
+                /*
+                 * Escouade (#108) : le navigateur ne sait pas si ce PDF est scanné, le serveur le
+                 * découvre en le lisant. La ligne dit donc « lecture », vraie pour tout PDF, et la
+                 * bulle dit ce qui peut prendre du temps.
+                 */
+                <p
+                  className="truncate text-muted-foreground text-xs"
+                  title={t(
+                    "Si ce PDF est scanné, son texte est lu par OCR. L'envoi peut prendre jusqu'à une minute.",
+                    "If this PDF is scanned, its text is read by OCR. Uploading can take up to a minute.",
+                  )}
+                >
+                  {t("Envoi et lecture…", "Uploading and reading…")}
+                </p>
+              ) : file.loading ? (
                 <p className="text-muted-foreground text-xs">
                   {t("Envoi en cours…", "Uploading…")}
                 </p>

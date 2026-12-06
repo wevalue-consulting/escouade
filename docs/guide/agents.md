@@ -120,12 +120,22 @@ Limites :
 
 Un PDF est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
 
-- il ne contient que des images (un document scanné). La lecture du texte dans les images n'est pas
-  disponible : joignez plutôt la version d'origine, exportée en PDF depuis son logiciel ;
+- il ne contient que des images (un document scanné), et la lecture du texte dans les images n'est
+  pas activée sur votre instance : joignez plutôt la version d'origine, exportée en PDF depuis son
+  logiciel ;
 - il est protégé par un mot de passe ;
 - son auteur en a interdit la copie du texte : Escouade respecte cette restriction ;
 - il est endommagé ;
 - il dépasse 8 Mo, ou sa lecture prend plus de 20 secondes.
+
+**Un PDF scanné**, sur une instance où votre administrateur a activé la lecture du texte dans les
+images (OCR) : le PDF entier est confié au service d'OCR choisi par votre administration, qui en
+rend le texte. La tuile du fichier dit « Envoi et lecture… » : l'envoi peut prendre jusqu'à une
+minute. Seules les 30 premières pages sont lues, et 120 000 caractères au plus. Si la lecture
+n'aboutit pas, ou ne trouve aucun texte, le PDF est refusé avec une phrase qui le dit. Un PDF qui a
+du texte, même sur une seule page, est toujours lu sur le serveur, sans OCR. Un PDF de plus de
+300 pages n'est pas confié à l'OCR : s'il ne contient que des images sur ses 300 premières pages, il
+est refusé comme un PDF scanné.
 
 Un fichier est reconnu à son contenu, pas à son nom. Une image renommée en `.pdf` est lue comme une
 image ; tout autre fichier renommé en `.pdf`, un fichier texte compris, est refusé (« n'est pas un

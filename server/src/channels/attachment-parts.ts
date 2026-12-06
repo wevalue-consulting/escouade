@@ -5,13 +5,13 @@ import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_EXTRACTED_CHARACTERS,
 } from "@openbot/shared/attachments";
+import { ATTACHED_FILE } from "../approvals/outside-content";
 import {
   PDF_LIMITS,
   type PdfExtraction,
   type PdfRefusal,
   pdfCutNote,
 } from "../documents/pdf-text";
-import { ATTACHED_FILE } from "../approvals/outside-content";
 import { markUntrusted } from "../untrusted-content";
 import { cachedPdfText, pdfTextFor } from "./pdf-attachments";
 import { oneLine } from "./text";
@@ -600,6 +600,11 @@ const PDF_REREAD_FAILURE: Record<PdfRefusal, string> = {
   memory: "sa lecture demandait trop de mémoire",
   busy: "trop de PDF sont en cours de lecture",
   failed: "sa lecture a échoué",
+  // Escouade (#108).
+  "ocr-failed":
+    "il ne contient que des images, et leur lecture par OCR n'a pas abouti",
+  "ocr-empty":
+    "il ne contient que des images, et l'OCR n'y a trouvé aucun texte",
 };
 
 async function pdfPart(

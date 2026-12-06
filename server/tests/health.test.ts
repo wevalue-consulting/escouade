@@ -52,6 +52,8 @@ describe("runtime capabilities", () => {
       // Which product this is. The app trims its screens for the personal edition.
       edition: "team",
       transcription: false,
+      // Escouade (#108) : l'OCR des PDF scannés, coupé sans les variables OCR_*.
+      pdfOcr: false,
       // Escouade (#110): on when nothing is written, as upstream; sovereign-defaults.ts writes false
       // before the server reads it (see sovereign-defaults.test.ts).
       browserDictation: true,
@@ -81,6 +83,7 @@ describe("runtime capabilities", () => {
       "localEvaluation",
       "edition",
       "transcription",
+      "pdfOcr",
       "browserDictation",
       "voice",
       "authProviders",
@@ -110,6 +113,24 @@ describe("runtime capabilities", () => {
 
     expect(response.status).toBe(200);
     expect((await response.json()).generativeUi).toBe(false);
+  });
+
+  // Escouade (#108) : un booléen, jamais l'adresse, le modèle ni la clé de l'OCR.
+  test("reports PDF OCR without exposing its endpoint, model, or key", async () => {
+    const configured = createApp(
+      loadConfig(
+        testEnvironment({
+          OCR_PROVIDER: "mistral",
+          OCR_BASE_URL: "https://ocr.private.example/v1",
+          OCR_MODEL: "private-ocr-model",
+          OCR_API_KEY: "private-ocr-key",
+        }),
+      ),
+    );
+    const response = await configured.request("/api/capabilities");
+    const body = await response.text();
+    expect(JSON.parse(body).pdfOcr).toBe(true);
+    expect(body).not.toContain("private");
   });
 
   // Escouade (#110): the composer shows no live microphone unless this says true.

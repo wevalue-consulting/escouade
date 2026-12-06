@@ -29,6 +29,7 @@
  * Et 1 024 PDF au plus, pour que des milliers de textes minuscules ne fassent pas grossir la table
  * elle-même ; un tour en sert au plus 32 Mio / 120 000 caractères, soit 279.
  */
+import type { PdfOcr } from "../documents/pdf-ocr";
 import {
   extractPdfText,
   type PdfExtraction,
@@ -89,8 +90,53 @@ export function cachedPdfText(attachmentId: string): PdfText | undefined {
 }
 
 /**
+ * Escouade (#108) : l'OCR des PDF scannés, posé au démarrage quand les variables `OCR_*` le sont
+ * (`index.ts`). Absent, par défaut : un PDF scanné est refusé comme avant.
+ */
+let pdfOcr: PdfOcr | undefined;
+
+/** Pose l'OCR des PDF scannés. Rend de quoi le retirer, pour un test. */
+export function installPdfOcr(ocr: PdfOcr): () => void {
+  const previous = pdfOcr;
+  pdfOcr = ocr;
+  return () => {
+    if (pdfOcr === ocr) pdfOcr = previous;
+  };
+}
+
+/**
+ * Le texte d'un PDF joint, lu sur place (#40), ou par OCR (#108) s'il est scanné et que l'OCR est
+ * posé. SEUL LE CAS « SCANNÉ » AVEC UN NOMBRE DE PAGES VA À L'OCR, et la lecture sur place ne le
+ * donne que si elle a lu chaque page, sans erreur (300 au plus). Un PDF qui a du texte, même une
+ * page, est lu sur place et ne sort jamais ; un PDF plus long, ou dont une page ne se lit pas, reste
+ * refusé comme scanné ; un PDF chiffré, protégé, endommagé ou trop gros est refusé sans appel. La
+ * lecture sur place passe d'abord, dans tous les cas : c'est elle, isolée, qui dit ce qu'est le PDF.
+ *
+ * Le même chemin à l'envoi (`attachments.ts`) et à la relecture d'un tour ({@link pdfTextFor}).
+ */
+export async function readAttachedPdf(
+  bytes: Uint8Array,
+  extract: PdfExtractor = extractPdfText,
+  reader?: string,
+): Promise<PdfExtraction> {
+  const read = await extract(bytes, reader === undefined ? {} : { reader });
+  if (
+    read.ok ||
+    read.reason !== "scanned" ||
+    read.pages === undefined ||
+    pdfOcr === undefined
+  )
+    return read;
+  return pdfOcr(bytes, read.pages, reader);
+}
+
+/**
  * Le texte d'un PDF déjà chargé (donc déjà autorisé), du cache ou relu. `reader` : la voie de la
  * personne dont le tour relit le PDF (voir `PDF_LIMITS` dans `documents/pdf-text.ts`).
+ *
+ * Escouade (#108) : un PDF scanné lu par OCR à son envoi est gardé ici comme les autres. Le cache est
+ * en mémoire : après un redémarrage, le premier tour qui le relit le renvoie à l'OCR (une colonne en
+ * base demanderait une migration, voir l'en-tête).
  */
 export async function pdfTextFor(
   attachmentId: string,
@@ -100,7 +146,7 @@ export async function pdfTextFor(
 ): Promise<PdfExtraction> {
   const known = cachedPdfText(attachmentId);
   if (known) return { ok: true, value: known };
-  const read = await extract(bytes, reader === undefined ? {} : { reader });
+  const read = await readAttachedPdf(bytes, extract, reader);
   if (read.ok) rememberPdfText(attachmentId, read.value);
   return read;
 }

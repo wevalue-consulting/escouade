@@ -9,7 +9,6 @@ import { accueilRoutes } from "./accueil/routes";
 import { createCapabilityChangeRoutes } from "./admin/capability-translate";
 import { enterpriseControls } from "./admin/controls";
 import { createEnterpriseGate } from "./admin/gate";
-import { avecChaine } from "./agents/chaine";
 import { createNetworkAllowlistRoutes } from "./admin/network-routes";
 import {
   createEnterpriseAdminRoutes,
@@ -21,6 +20,7 @@ import {
   type RunAssertion,
   sameToken,
 } from "./agents/callback-token";
+import { avecChaine } from "./agents/chaine";
 import { computerAccessCheck } from "./agents/computer-access";
 import { deploymentCanIsolate } from "./agents/isolation";
 import {
@@ -626,6 +626,11 @@ export function createApp(
       // Which product this is: the app shows the personal edition's screens instead of Admin.
       edition: config.edition,
       transcription: Boolean(config.transcription),
+      /*
+       * Escouade (#108) : si un PDF scanné joint est lu par OCR. Le composeur le dit pendant l'envoi
+       * d'un PDF, qui peut alors durer jusqu'à une minute. Un booléen : ni l'adresse ni le modèle.
+       */
+      pdfOcr: Boolean(config.ocr),
       /*
        * Escouade (#110) : si le composeur peut dicter avec la reconnaissance vocale du navigateur,
        * sans fournisseur de transcription. Le navigateur n'affiche le micro « live » que sur un

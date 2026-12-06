@@ -38,14 +38,15 @@ import {
 } from "../documents/pdf-text";
 import { sniffMimeType } from "./attachment-mime";
 import type { StoredAttachment } from "./attachment-parts";
-import { rememberPdfText } from "./pdf-attachments";
+import { readAttachedPdf, rememberPdfText } from "./pdf-attachments";
 
 /*
  * Fork Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting) : le code HTTP de chaque refus d'un
  * PDF. 413 et 415 comme pour les autres fichiers ; 422 pour un vrai PDF qu'on ne peut pas lire ; 503
- * quand c'est la file d'attente qui est pleine, parce que là, réessayer suffit.
+ * quand c'est la file d'attente qui est pleine, parce que là, réessayer suffit ; 502 quand c'est le
+ * service d'OCR qui n'a pas répondu comme il faut (#108).
  */
-const PDF_REFUSAL_STATUS: Record<PdfRefusal, 413 | 415 | 422 | 503> = {
+const PDF_REFUSAL_STATUS: Record<PdfRefusal, 413 | 415 | 422 | 502 | 503> = {
   "too-large": 413,
   "not-pdf": 415,
   scanned: 422,
@@ -56,6 +57,8 @@ const PDF_REFUSAL_STATUS: Record<PdfRefusal, 413 | 415 | 422 | 503> = {
   memory: 422,
   failed: 422,
   busy: 503,
+  "ocr-failed": 502,
+  "ocr-empty": 422,
 };
 
 /** Un fichier qui se dit PDF, par son type annoncé ou par son nom. */
@@ -903,8 +906,9 @@ export function createChannelAttachmentRoutes(
         );
       }
       // `reader` : les PDF d'une même personne se lisent l'un après l'autre, sans occuper seuls la
-      // file commune (voir `maxPerReader`).
-      const read = await extractPdfText(bytes, { reader: actor.id });
+      // file commune (voir `maxPerReader`). Escouade (#108) : un PDF scanné passe par l'OCR s'il
+      // est posé, et seulement lui (`readAttachedPdf`).
+      const read = await readAttachedPdf(bytes, extractPdfText, actor.id);
       if (!read.ok) {
         return context.json(
           { error: pdfRefusalMessage(read.reason, name) },

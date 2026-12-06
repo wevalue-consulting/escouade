@@ -130,11 +130,24 @@ export type PdfRefusal =
   | "timeout"
   | "memory"
   | "busy"
-  | "failed";
+  | "failed"
+  /** Escouade (#108) : un PDF scanné que l'OCR n'a pas pu lire (refus, délai, réponse illisible). */
+  | "ocr-failed"
+  /** Escouade (#108) : un PDF scanné où l'OCR n'a trouvé aucun texte. */
+  | "ocr-empty";
 
 export type PdfExtraction =
   | { ok: true; value: PdfText }
-  | { ok: false; reason: PdfRefusal };
+  | {
+      ok: false;
+      reason: PdfRefusal;
+      /**
+       * Escouade (#108) : pour un PDF scanné dont chaque page a été lue, sans erreur, son nombre de
+       * pages, que l'OCR ne dépasse pas. C'est ce qui ouvre l'OCR. Absent pour un PDF de plus de
+       * `maxPages` pages ou dont une page n'a pas pu être lue, et pour tout autre refus.
+       */
+      pages?: number;
+    };
 
 const CHILD_SCRIPT = join(import.meta.dir, "pdf-text-child.ts");
 
@@ -224,7 +237,7 @@ const INVISIBLE_FORMAT = /(?![\u00AD\u200C\u200D])\p{Cf}/gu;
  *
  * Le texte ne fait que raccourcir : le plafond de caractères vérifié juste avant tient toujours.
  */
-function cleanText(text: string): string {
+export function cleanText(text: string): string {
   return (
     text
       // biome-ignore lint/suspicious/noControlCharactersInRegex: les remplacer est le but.
@@ -340,7 +353,16 @@ async function runChild(
     typeof reply.reason === "string" &&
     CHILD_REFUSALS.has(reply.reason)
   ) {
-    return { ok: false, reason: reply.reason as PdfRefusal };
+    // Escouade (#108) : le nombre de pages d'un PDF scanné, revérifié comme le reste. L'enfant ne le
+    // donne que s'il a lu chaque page ; au-delà de `maxPages`, il n'a pas pu, et l'OCR ne s'ouvre pas.
+    const pages = reply.pages;
+    return reply.reason === "scanned" &&
+      typeof pages === "number" &&
+      Number.isInteger(pages) &&
+      pages > 0 &&
+      pages <= limits.maxPages
+      ? { ok: false, reason: "scanned", pages }
+      : { ok: false, reason: reply.reason as PdfRefusal };
   }
   if (reply.ok === true) {
     const value = {
@@ -482,6 +504,9 @@ export function pdfFileRefusal(reason: PdfRefusal, name: string): string {
     memory: `${unread} : sa lecture demandait trop de mémoire et a été arrêtée.`,
     busy: `${unread} pour l'instant : trop de PDF étaient en cours de lecture. Un nouvel essai dans un instant peut aboutir.`,
     failed: `${unread} : sa lecture a échoué.`,
+    // Escouade (#108) : le connecteur ne passe pas par l'OCR ; ces deux-là ne lui arrivent pas.
+    "ocr-failed": `${unread} : ce PDF ne contient que des images, et leur lecture par OCR n'a pas abouti.`,
+    "ocr-empty": `${unread} : ce PDF ne contient que des images, et l'OCR n'y a trouvé aucun texte.`,
   };
   return cause[reason];
 }
@@ -510,5 +535,10 @@ export function pdfRefusalMessage(reason: PdfRefusal, name: string): string {
       return `Trop de PDF sont en cours de lecture. Réessayez de joindre ${file} dans un instant.`;
     case "failed":
       return `${file} n'a pas pu être lu. Réessayez ; si cela recommence, le PDF est sans doute endommagé.`;
+    // Escouade (#108) : un PDF scanné, sur une instance où l'OCR est posé.
+    case "ocr-failed":
+      return `${file} : ce PDF ne contient que des images, et leur lecture par OCR n'a pas abouti. Réessayez dans un instant ; si cela recommence, joignez la version d'origine, exportée en PDF depuis son logiciel.`;
+    case "ocr-empty":
+      return `${file} : ce PDF ne contient que des images, et l'OCR n'y a trouvé aucun texte. Vérifiez que c'est le bon fichier, ou joignez la version d'origine, exportée en PDF depuis son logiciel.`;
   }
 }
