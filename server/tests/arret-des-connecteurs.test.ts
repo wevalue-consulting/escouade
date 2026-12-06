@@ -301,6 +301,87 @@ describe("Microsoft 365 (#379)", () => {
     expect(rendu.text).toContain("Microsoft 365 refused this request (503)");
     expect(rendu.text).not.toContain(ARRETE);
   });
+
+  /*
+   * `create_draft` écrit par deux chemins, chacun une seule requête : un nouveau message
+   * (`/me/messages`) ou une réponse (`createReply`). Revue de la PR 417 : les deux ont leurs tests.
+   */
+  const BROUILLONS = [
+    {
+      chemin: "un nouveau message",
+      args: {
+        to: ["claire@example.org"],
+        subject: "Compte rendu",
+        body: "Bonjour",
+      },
+      requete: "/me/messages",
+      dit: "Draft saved in Drafts",
+    },
+    {
+      chemin: "une réponse",
+      args: { replyToMessageId: "message-1", body: "Merci" },
+      requete: "/me/messages/message-1/createReply",
+      dit: "Reply draft saved in Drafts",
+    },
+  ] as const;
+
+  for (const brouillon of BROUILLONS) {
+    test(`create_draft, ${brouillon.chemin} : un brouillon déjà arrêté ne part pas`, async () => {
+      const serveur = await serveurDeTest(() => ({ json: {} }));
+      const rendu = await microsoft.callTool(
+        connexion(serveur.origine, AbortSignal.abort()),
+        "create_draft",
+        { ...brouillon.args },
+      );
+      arrete(rendu);
+      expect(serveur.requetes).toEqual([]);
+    });
+
+    test(`create_draft, ${brouillon.chemin} : un brouillon parti va à son terme, même arrêté pendant que Graph l'écrit`, async () => {
+      const vue = atteinte();
+      const serveur = await serveurDeTest(async () => {
+        vue.tenir();
+        await Bun.sleep(300);
+        return { statut: 201, json: { id: "brouillon-1" } };
+      });
+      const rendu = (await stopPendant(
+        (signal) =>
+          microsoft.callTool(
+            connexion(serveur.origine, signal),
+            "create_draft",
+            { ...brouillon.args },
+          ),
+        vue.promesse,
+      )) as McpCallResult;
+      expect(rendu.isError).toBe(false);
+      expect(rendu.text).toContain(brouillon.dit);
+      expect(rendu.text).toContain("brouillon-1");
+      expect(serveur.requetes).toEqual([
+        { methode: "POST", chemin: brouillon.requete },
+      ]);
+    });
+
+    test(`create_draft, ${brouillon.chemin} : un brouillon parti qui échoue après l'arrêt dit son échec, jamais « rien n'a été écrit »`, async () => {
+      const vue = atteinte();
+      const serveur = await serveurDeTest(async () => {
+        vue.tenir();
+        await Bun.sleep(300);
+        return { statut: 503, json: { error: { message: "Service occupé" } } };
+      });
+      const rendu = (await stopPendant(
+        (signal) =>
+          microsoft.callTool(
+            connexion(serveur.origine, signal),
+            "create_draft",
+            { ...brouillon.args },
+          ),
+        vue.promesse,
+      )) as McpCallResult;
+      expect(rendu.isError).toBe(true);
+      expect(rendu.text).toContain("Microsoft 365 refused this request (503)");
+      expect(rendu.text).not.toContain(ARRETE);
+    });
+  }
 });
 
 // ---------------------------------------------------------------------------------------------

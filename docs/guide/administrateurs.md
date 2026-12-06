@@ -1937,11 +1937,13 @@ ne lit ces réponses dans la conversation, puisque le tour est arrêté : c'est 
 vérifie ce qu'a fait un collègue IA arrêté pendant une écriture.
 
 **Une écriture partie a pu avoir lieu même si la conversation dit « Non terminé ».** L'étape
-arrêtée reste « Non terminé » à l'écran, et au message suivant le collègue IA apprend seulement que
-l'appel n'a rien rendu : il peut le refaire, et faire ainsi deux fois une invitation, un
-brouillon, un document, un dépôt ou une écriture dans Grist. Après un Stop pendant une écriture,
-vérifiez au registre, ou chez le fournisseur, avant de lui demander de recommencer. C'est vrai de
-la messagerie aussi (un envoi parti).
+arrêtée reste « Non terminé » à l'écran. Au message suivant, le collègue IA lit, à la place de la
+réponse perdue, que l'appel n'a pas été exécuté et qu'il peut le relancer : « Not run: no result
+came back for this call before the conversation moved on. Run it again if you still need it, or
+say in your answer that you could not get it. » Il peut donc refaire, et faire deux fois, une
+invitation, un brouillon, un document, un dépôt ou une écriture dans Grist. Après un Stop pendant
+une écriture, vérifiez au registre, ou chez le fournisseur, avant de lui demander de recommencer.
+C'est vrai de la messagerie aussi (un envoi parti). La correction est suivie dans #423.
 
 | Application | L'appel le plus long | Ce que coupe le Stop |
 |---|---|---|
