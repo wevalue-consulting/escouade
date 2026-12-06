@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -866,5 +866,110 @@ describe("what is tried first, and what the probe leaves (#374)", () => {
       taken: join(quick, "bash"),
       outlived: false,
     });
+  });
+});
+
+/**
+ * Escouade (#380) : suites de la PR 378. Ce qu'un shell qui ne trouve pas de bash laisse derrière
+ * lui, et la garde de la sonde contre un PID de 0 ou 1.
+ */
+describe("what a shell without bash leaves, and what the probe never signals (#380)", () => {
+  test("a shell that finds no bash leaves no folder behind, however many times it is asked", () => {
+    // Un processus à part : `findBash` garde le premier bash trouvé pour tout le processus, et les
+    // tests d'avant en ont trouvé un. Là-bas, aucune sonde ne trouve de bash, sur Linux comme sur un
+    // Mac, parce que `Bun.spawnSync` y échoue comme pour un fichier absent ; et aucun signal ne
+    // part. Son dossier temporaire est à lui seul, pour y compter ce qui reste.
+    const temporary = join(root, "tmp");
+    mkdirSync(temporary);
+    const run = Bun.spawnSync(
+      [
+        process.execPath,
+        "-e",
+        `import { readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { createLiveShell } from ${JSON.stringify(join(import.meta.dir, "..", "src", "live-shell.ts"))};
+Bun.spawnSync = () => {
+  throw new Error("no bash on this machine");
+};
+process.kill = () => {
+  throw new Error("no signal from this test");
+};
+const live = createLiveShell({ cwd: ${JSON.stringify(root)}, env: () => ({}) });
+const said = [];
+for (let attempt = 0; attempt < 2; attempt++) {
+  try {
+    await live.run({ command: "true", deadline: Date.now() + 5_000 });
+    said.push("a shell started");
+  } catch (error) {
+    said.push(error.message);
+  }
+}
+console.log(JSON.stringify({ where: tmpdir(), said, left: readdirSync(tmpdir()) }));`,
+      ],
+      { env: { ...process.env, TMPDIR: temporary } },
+    );
+    const printed = run.stdout.toString().trim();
+    if (!printed) throw new Error(run.stderr.toString());
+    const { where, said, left } = JSON.parse(printed) as {
+      where: string;
+      said: string[];
+      left: string[];
+    };
+    expect(where).toBe(temporary);
+    expect(said).toHaveLength(2);
+    for (const message of said)
+      expect(message).toContain("needs bash 4.4 or newer, and none was found");
+    expect(left.filter((name) => name.startsWith(".openbot-shell-"))).toEqual(
+      [],
+    );
+  }, 20_000);
+
+  test("a probe said to be process 1, 0 or below sends no signal, and one with its own PID kills its group", () => {
+    /*
+     * `kill(-1)` atteindrait tous les processus que l'ordinateur peut atteindre, et `kill(-0)` son
+     * propre groupe. Rien ne part ici : le lancement de la sonde est un faux, qui dit le PID qu'on
+     * veut et la version 5.2, et l'envoi du signal un espion, qui note et n'envoie rien. Le PID du
+     * témoin dépasse le plus grand que Linux donne (2^22) : aucun groupe ne le porte.
+     */
+    const sent: unknown[][] = [];
+    let pid = 0;
+    const kill = spyOn(process, "kill").mockImplementation((...args) => {
+      sent.push(args);
+      return true;
+    });
+    const spawn = spyOn(Bun, "spawnSync").mockImplementation(
+      () =>
+        ({
+          pid,
+          exitCode: 0,
+          exitedDueToTimeout: false,
+          success: true,
+          stdout: Buffer.from("5 2\n"),
+          stderr: Buffer.from(""),
+        }) as unknown as ReturnType<typeof Bun.spawnSync>,
+    );
+    try {
+      // Sans les espions, rien n'est sondé : ni un vrai lancement, ni un vrai signal.
+      if (
+        (process.kill as unknown) !== kill ||
+        (Bun.spawnSync as unknown) !== spawn
+      )
+        throw new Error("the spies are not in place: nothing is probed");
+      const signals: Record<string, unknown[][]> = {};
+      for (pid of [4_194_305, 1, 0, -1]) {
+        sent.length = 0;
+        expect(findBashOn("", ["/fake/bash"])).toBe("/fake/bash");
+        signals[String(pid)] = [...sent];
+      }
+      expect(signals).toEqual({
+        "4194305": [[-4_194_305, "SIGKILL"]],
+        "1": [],
+        "0": [],
+        "-1": [],
+      });
+    } finally {
+      kill.mockRestore();
+      spawn.mockRestore();
+    }
   });
 });

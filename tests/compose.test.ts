@@ -798,3 +798,15 @@ test("the computer is given NET_RAW, so ping works on Podman as on Docker", () =
   expect(computer?.cap_add ?? []).toContain("NET_RAW");
   expect(computer?.cap_drop ?? []).not.toContain("NET_RAW");
 });
+
+/*
+ * Escouade (#380) : le processus 1 de l'ordinateur partagé est un init, comme celui des ordinateurs
+ * du superviseur (`supervisor/src/host-config.ts`). Sans lui, c'est `bun`, qui ne ramasse pas les
+ * orphelins des commandes des Bots : chacun restait zombie, mesuré dans l'image.
+ */
+test("the shared computer runs an init as its process 1, which reaps what a command leaves (#380)", () => {
+  const computer = (
+    parse(composeFile()) as { services: Record<string, { init?: boolean }> }
+  ).services["agent-computer"];
+  expect(computer?.init).toBe(true);
+});

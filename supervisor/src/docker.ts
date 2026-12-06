@@ -1,6 +1,12 @@
 import Docker from "dockerode";
 import { type ContainerHealth, healthOf } from "./health";
 import {
+  COMPUTER_PORT,
+  hostConfig,
+  PACKAGE_CAPABILITIES,
+  runsInit,
+} from "./host-config";
+import {
   BOT_LABEL,
   type ComputerKind,
   type ComputerNames,
@@ -35,18 +41,6 @@ const docker = new Docker(
     ? { socketPath: process.env.DOCKER_SOCKET }
     : undefined,
 );
-
-/** The port the computer listens on inside its own container. */
-const COMPUTER_PORT = "4100/tcp";
-
-/** APT drops to _apt and dpkg restores package ownership; neither needs host administration. */
-const PACKAGE_CAPABILITIES = [
-  "CHOWN",
-  "DAC_OVERRIDE",
-  "FOWNER",
-  "SETUID",
-  "SETGID",
-];
 
 function hasPackageCapabilities(config: Docker.HostConfig): boolean {
   // Docker and Podman may return either spelling. These five are Docker defaults when no drop
@@ -294,6 +288,8 @@ async function inspectOwned(names: ComputerNames): Promise<{
   token?: string;
   shortId?: string;
   packageCapabilities: boolean;
+  /** Escouade (#380) : un init en processus 1. Voir `runsInit`. */
+  init: boolean;
   /** The id of each network it is attached to, by name. See `onLiveNetwork`. */
   networks: Record<string, string>;
 } | null> {
@@ -313,6 +309,7 @@ async function inspectOwned(names: ComputerNames): Promise<{
       // for the rest of its life. See `holdsCurrentToken`.
       token: tokenIn(info.Config?.Env),
       packageCapabilities: hasPackageCapabilities(info.HostConfig),
+      init: runsInit(info.HostConfig),
       networks: Object.fromEntries(
         Object.entries(info.NetworkSettings?.Networks ?? {}).map(
           ([name, endpoint]) => [name, endpoint?.NetworkID ?? ""],
@@ -527,57 +524,6 @@ export type EnsureOptions = {
 };
 
 /**
- * Confinement applied to every computer.
- *
- * A container is a boundary only if it is configured as one. Each of these closes a specific route
- * off the host while permitting the browser, workspace and package installation inside it.
- */
-function hostConfig(names: ComputerNames, options: EnsureOptions) {
-  return {
-    // The Bot's own storage. This is what turns the path confinement inside the computer from a
-    // boundary between a Bot and the host into a boundary between one Bot and another.
-    Binds: [
-      `${names.profileVolume}:/profiles`,
-      `${names.workspaceVolume}:/workspace`,
-      // Read-only: a computer asks the agent what it is and has nothing to tell it.
-      ...(options.spireSocketVolume
-        ? [`${options.spireSocketVolume}:/tmp/spire-agent/public:ro`]
-        : []),
-    ],
-    // On a shared network the computers are reached by name and nothing is published: a remote host
-    // should not accumulate an open port per Bot. Off a network, a laptop, where the server runs
-    // outside Docker, an ephemeral host port is the only way in, and it is reported back so nothing
-    // has to guess and two computers never contend for the same number.
-    ...(options.network
-      ? {}
-      : {
-          // Loopback, not the world. An unqualified binding publishes on 0.0.0.0, which would put
-          // every Bot's computer within reach of anything that can route to this machine. The token
-          // the computer requires is the control; this keeps the surface off the network as well,
-          // because both is the right number of locks on a browser holding somebody's logins.
-          PortBindings: {
-            [COMPUTER_PORT]: [{ HostIp: "127.0.0.1", HostPort: "" }],
-          },
-        }),
-    RestartPolicy: { Name: "unless-stopped" },
-    ...(options.network ? { NetworkMode: options.network } : {}),
-    ...(options.runtime ? { Runtime: options.runtime } : {}),
-
-    // No path from inside to more privilege than it started with, whatever it manages to run.
-    SecurityOpt: ["no-new-privileges:true"],
-    // Drop everything, then allow only the ownership and user/group changes APT and dpkg need.
-    // Without these even uid 0 cannot install packages. No mount, device or network capabilities.
-    CapDrop: ["ALL"],
-    CapAdd: PACKAGE_CAPABILITIES,
-    // A runaway Bot is a resource problem for itself, not for every other Bot on the host.
-    ...(options.memoryBytes ? { Memory: options.memoryBytes } : {}),
-    PidsLimit: options.pidsLimit ?? 512,
-    // Chromium's sandbox wants shared memory and will crash on the 64MB default.
-    ShmSize: 1_073_741_824,
-  };
-}
-
-/**
  * Make sure this Bot has a computer, and say where to reach it.
  *
  * Idempotent because the caller is a request handler that can run concurrently with itself: two
@@ -603,6 +549,10 @@ export async function ensure(
      * A stopped computer whose network was made again (see `onLiveNetwork`) is replaced the same
      * way, onto the network as it is now.
      *
+     * Escouade (#380) : de même pour un ordinateur sans init en processus 1 (voir `hostConfig`),
+     * fait avant que le superviseur ne le demande : ses zombies ne seraient jamais ramassés. Une
+     * fois remplacé, il en a un, et il est gardé comme les autres.
+     *
      * What is lost is whatever the old computer held in memory: an open page and an outstanding
      * request for a person to take the wheel. Both belong to a run that the upgrade has already
      * ended, and a Bot carrying an hour-old handover prompt into a new conversation is the symptom
@@ -613,6 +563,7 @@ export async function ensure(
       (!(await runsCurrentImage(existing.image, options.image)) ||
         !holdsCurrentToken(existing.token, options.environment) ||
         !existing.packageCapabilities ||
+        !existing.init ||
         (existing.status !== "running" &&
           !(await onLiveNetwork(existing.networks, options.network))))
     ) {

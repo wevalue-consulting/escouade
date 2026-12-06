@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import type Docker from "dockerode";
 import { environmentFor } from "../../src/environment";
+import { PACKAGE_CAPABILITIES } from "../../src/host-config";
 import { legacyNamesFor, NAMESPACE, namesFor } from "../../src/names";
 
 // Launched by docker.integration.test.ts in a fresh process: names.ts reads its namespace once.
@@ -182,6 +183,9 @@ async function plant(labels: Record<string, string>, health?: boolean) {
     name: names.container,
     Image: IMAGE,
     Labels: { ...labels, "openbot.test-fixture": namespace },
+    // Escouade (#380) : un init, comme tout ordinateur que fait le superviseur. Sans lui, `ensure`
+    // remplacerait le conteneur planté au lieu de le démarrer ou de l'attendre.
+    HostConfig: { Init: true },
     ...(health
       ? {}
       : {
@@ -679,6 +683,8 @@ chmod 700 /usr/local/bin/openbot-test-tool
         ],
         SecurityOpt: ["no-new-privileges:true"],
         CapDrop: ["ALL"],
+        // Escouade (#380) : seuls les droits des paquets lui manquent.
+        Init: true,
       },
     });
     await before.start();
@@ -701,6 +707,98 @@ chmod 700 /usr/local/bin/openbot-test-tool
       .docker.getContainer(names.container)
       .inspect();
     expect(reused.Id).toBe(after.Id);
+  }, 90_000);
+});
+
+/*
+ * Escouade (#380) : sans init, le processus 1 d'un ordinateur est `bun` (celui de cette image le
+ * fait comme celui de l'ordinateur), qui ne ramasse pas les orphelins. Chaque zombie compte dans la
+ * limite de processus, jusqu'à ce que plus rien ne se lance.
+ */
+describe("an init as each computer's process 1 (#380)", () => {
+  test("an orphan a command leaves is reaped, and does not use up the computer's process limit", async () => {
+    // Une limite basse, que les zombies atteindraient pendant le test : 100 orphelins pour 64.
+    await withDocker().supervisor.ensure(names, {
+      image: IMAGE,
+      environment: [],
+      pidsLimit: 64,
+    });
+    // Des commandes internes du shell pour compter : elles ne lancent aucun processus, et marchent
+    // donc encore quand la limite est atteinte.
+    const output = await inComputer(`
+refused=0 i=0
+while [ $i -lt 100 ]; do
+  sh -c 'sleep 0 & exit 0' 2>/dev/null || refused=$((refused+1))
+  i=$((i+1))
+done
+sleep 1
+zombies=0
+for f in /proc/[0-9]*/stat; do
+  read -r pid name state rest < "$f" || continue
+  [ "$state" = Z ] && zombies=$((zombies+1))
+done
+read -r first < /proc/1/comm
+echo "$first $refused $zombies"
+`);
+    const [first, refused, zombies] =
+      output.split("\n").at(-1)?.split(" ") ?? [];
+    expect({ bunIsFirst: first === "bun", refused, zombies }).toEqual({
+      bunIsFirst: false,
+      refused: "0",
+      zombies: "0",
+    });
+  }, 90_000);
+
+  test("one made before computers had an init is replaced onto one, keeping its files, and then kept", async () => {
+    for (const volume of [names.profileVolume, names.workspaceVolume]) {
+      await withDocker().docker.createVolume({ Name: volume, Labels: OURS });
+    }
+    const binds = [
+      `${names.profileVolume}:/profiles`,
+      `${names.workspaceVolume}:/workspace`,
+    ];
+    await inVolumes(
+      binds,
+      "echo saved-login > /profiles/keep; echo saved-work > /workspace/keep",
+    );
+    // As the supervisor made it before: everything it asks for today but the init.
+    const before = await withDocker().docker.createContainer({
+      name: names.container,
+      Image: IMAGE,
+      Labels: OURS,
+      HostConfig: {
+        Binds: binds,
+        SecurityOpt: ["no-new-privileges:true"],
+        CapDrop: ["ALL"],
+        CapAdd: PACKAGE_CAPABILITIES,
+      },
+    });
+    await before.start();
+    // What Docker reports for a container made without one.
+    expect((await before.inspect()).HostConfig.Init ?? null).toBeNull();
+
+    await withDocker().supervisor.ensure(names, {
+      image: IMAGE,
+      environment: [],
+    });
+    const after = await withDocker()
+      .docker.getContainer(names.container)
+      .inspect();
+    expect(after.Id).not.toBe(before.id);
+    expect(after.HostConfig.Init).toBe(true);
+    expect(await inComputer("cat /profiles/keep /workspace/keep")).toBe(
+      "saved-login\r\nsaved-work",
+    );
+
+    // Once it has one, it is kept: no replacement on every request.
+    await withDocker().supervisor.ensure(names, {
+      image: IMAGE,
+      environment: [],
+    });
+    const kept = await withDocker()
+      .docker.getContainer(names.container)
+      .inspect();
+    expect(kept.Id).toBe(after.Id);
   }, 90_000);
 });
 

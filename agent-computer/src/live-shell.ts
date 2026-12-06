@@ -574,6 +574,13 @@ export function createLiveShell(options: LiveShellOptions) {
   }
 
   function spawnShell(): Running {
+    /*
+     * Escouade (#380) : le bash d'abord, avant de rien créer. `findBash` lève faute d'un bash assez
+     * récent, et il était appelé après coup : chaque essai laissait le dossier `.openbot-shell-*`
+     * déjà écrit, et l'attente de sa première invite dans `promptWaiters`. Le shell suivant refait
+     * la recherche, et chaque échec en laissait un de plus.
+     */
+    const bash = options.bash ?? findBash();
     const directory = mkdtempSync(join(tmpdir(), ".openbot-shell-"));
     const turnFile = join(directory, "turn");
     const rcFile = join(directory, "bashrc");
@@ -601,19 +608,16 @@ export function createLiveShell(options: LiveShellOptions) {
     });
     promptWaiters.push(readyResolve);
 
-    const child = Bun.spawn(
-      [options.bash ?? findBash(), "--noprofile", "--rcfile", rcFile, "-i"],
-      {
-        cwd: options.cwd,
-        env,
-        terminal: {
-          cols,
-          rows,
-          name: "xterm-256color",
-          data: (_terminal, data) => onData(data),
-        },
+    const child = Bun.spawn([bash, "--noprofile", "--rcfile", rcFile, "-i"], {
+      cwd: options.cwd,
+      env,
+      terminal: {
+        cols,
+        rows,
+        name: "xterm-256color",
+        data: (_terminal, data) => onData(data),
       },
-    );
+    });
     const terminal = child.terminal;
     if (!terminal) throw new Error("The shell's terminal could not be opened.");
     child.unref();
