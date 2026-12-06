@@ -46,7 +46,15 @@
  *
  * Les appels directs (titre, résumé vocal, routeur) lisent aussi `content` avec
  * {@link chatContentText}, pour ne pas dépendre de l'ordre de démarrage ni d'un `fetch` injecté.
+ *
+ * QUI ÉCOUTE LE FLUX (#109). Le client de l'AI SDK lit un flux en avance, jusqu'au premier chunk qui
+ * porte du texte ou un appel d'outil, avant de rendre quoi que ce soit : tout le raisonnement qui
+ * précède lui reste en main jusque-là. Un appel lancé par {@link listeningToChunks} entend donc chaque
+ * chunk de son flux, normalisé, au moment où la normalisation le rend, avant ce client. C'est ainsi que
+ * `withChatReasoning` (`agents/chat-reasoning.ts`) montre le raisonnement pendant qu'il arrive.
+ * L'écoute ne change pas un octet du flux.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 
 /**
  * Le texte d'un `content` de Chat Completions : la chaîne elle-même, ou les blocs `text` d'un tableau
@@ -303,9 +311,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * son chunk a changé ; toutes les autres (`[DONE]`, commentaires, lignes vides) passent telles quelles,
  * avec leur fin de ligne (`\n`, `\r\n` ou `\r` seul, que le format SSE admet). Le décodage tient les
  * caractères coupés entre deux paquets réseau.
+ *
+ * `listener` entend chaque chunk JSON, normalisé, quand sa ligne est complète : avant que la ligne
+ * reparte vers le client. Une erreur de l'écouteur ne touche pas le flux.
  */
 export function normalizeChatCompletionsStream(
   body: ReadableStream<Uint8Array>,
+  listener?: ChunkListener,
 ): ReadableStream<Uint8Array> {
   const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
   const encoder = new TextEncoder();
@@ -326,7 +338,15 @@ export function normalizeChatCompletionsStream(
     } catch {
       return line;
     }
-    return normalize(chunk) ? `data: ${JSON.stringify(chunk)}` : line;
+    const changed = normalize(chunk);
+    if (listener) {
+      try {
+        listener(chunk);
+      } catch {
+        // Écouter est un plus : le flux passe, quoi qu'il arrive à l'écouteur.
+      }
+    }
+    return changed ? `data: ${JSON.stringify(chunk)}` : line;
   };
 
   /** Les lignes entières de `pending`, réécrites ; le reste attend la suite. */
@@ -387,17 +407,22 @@ export async function normalizeChatCompletionsResponse(
   response: Response,
   /** Si la requête demandait un flux (`"stream": true`) : il est lu en flux, quelle que soit son étiquette. */
   streamed = false,
+  /** Qui entend les chunks d'un flux : voir {@link listeningToChunks}. Une réponse entière n'est pas écoutée. */
+  listener?: ChunkListener,
 ): Promise<Response> {
   // Un `fetch` de remplacement (un test) peut rendre autre chose qu'une `Response` : rendu tel quel.
   if (!(response instanceof Response) || !response.ok || !response.body)
     return response;
   const type = response.headers.get("content-type") ?? "";
   if (type.includes("text/event-stream") || streamed)
-    return new Response(normalizeChatCompletionsStream(response.body), {
-      status: response.status,
-      statusText: response.statusText,
-      headers: rewrittenHeaders(response.headers),
-    });
+    return new Response(
+      normalizeChatCompletionsStream(response.body, listener),
+      {
+        status: response.status,
+        statusText: response.statusText,
+        headers: rewrittenHeaders(response.headers),
+      },
+    );
   if (!type.includes("json")) return response;
   let body: unknown;
   try {
@@ -463,6 +488,28 @@ function asksForStream(body: unknown): boolean {
   }
 }
 
+/** Ce qu'on fait d'un chunk de flux, normalisé, au moment où la normalisation le rend. */
+export type ChunkListener = (chunk: unknown) => void;
+
+/** L'écouteur de l'appel en cours : porté par le contexte asynchrone, du modèle jusqu'à son `fetch`. */
+const listening = new AsyncLocalStorage<ChunkListener>();
+
+/**
+ * `call`, dont les flux de `/chat/completions` font entendre à `listener` chacun de leurs chunks,
+ * normalisé, dès que la normalisation le rend (#109). Le `fetch` normalisé lit l'écouteur au moment de
+ * la requête : un appel fait hors de `call` n'est pas écouté, et une réponse entière non plus.
+ *
+ * Par le contexte asynchrone plutôt que par un `fetch` donné au client : `resolveModel` construit le
+ * client sans option `fetch` (voir plus haut), et le construire à part ferait dériver son API, sa clé
+ * ou son adresse de celles que choisit le runtime.
+ */
+export function listeningToChunks<T>(
+  listener: ChunkListener,
+  call: () => T,
+): T {
+  return listening.run(listener, call);
+}
+
 const INSTALLED = Symbol.for("escouade.chat-completions-content");
 
 /** Un `fetch` normalisé porte, sous ce symbole, le `fetch` qu'il enveloppe. */
@@ -477,6 +524,8 @@ export function withChatCompletionsNormalized(
     input: Parameters<typeof fetch>[0],
     init?: Parameters<typeof fetch>[1],
   ): Promise<Response> => {
+    // Lu avant toute attente : c'est l'appel qui a lancé la requête qui écoute.
+    const listener = listening.getStore();
     const response = await fetchImpl(input, init);
     const url =
       typeof input === "string"
@@ -487,7 +536,11 @@ export function withChatCompletionsNormalized(
     const method =
       init?.method ?? (input instanceof Request ? input.method : "GET");
     return isChatCompletionsCall(url, method, environment)
-      ? normalizeChatCompletionsResponse(response, asksForStream(init?.body))
+      ? normalizeChatCompletionsResponse(
+          response,
+          asksForStream(init?.body),
+          listener,
+        )
       : response;
   };
   return Object.assign(normalized, {

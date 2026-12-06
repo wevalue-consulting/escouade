@@ -537,7 +537,14 @@ résumé vocal, le routage et les autres appels directs ne le lisent jamais. Ce 
 - un autre hôte compatible OpenAI qui envoie lui-même `reasoning_content` (vLLM, DeepSeek) voit aussi
   son raisonnement affiché. Le champ `reasoning` d'OpenRouter n'est pas lu ;
 - le raisonnement est enregistré avec la conversation, dans la base, comme la réponse. Il n'est pas
-  renvoyé au modèle aux tours suivants.
+  renvoyé au modèle aux tours suivants ;
+- il s'affiche morceau par morceau, dès que le fournisseur l'envoie, et non d'un bloc avec la
+  réponse. Le serveur le lit au fil du flux, avant la bibliothèque qui appelle le modèle : celle-ci
+  retient tout ce qui précède le premier mot de la réponse ou le premier appel d'outil (relevé du
+  2026-12-06) ;
+- une erreur que le fournisseur envoie dans le flux avant tout raisonnement suit le même chemin
+  qu'avant : la bibliothèque la réessaie quand elle s'y prête (un 429, un 5xx). Arrivée après un
+  raisonnement déjà affiché, elle termine le tour en erreur, sans nouvel essai.
 
 Seules les réponses de `/chat/completions` à l'adresse de `OPENAI_BASE_URL` sont touchées, dans le
 processus du serveur. Une réponse au format d'OpenAI (OpenAI, OpenRouter, Albert) passe telle quelle.
