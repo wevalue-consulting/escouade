@@ -25,6 +25,7 @@ import {
   propsAvecChaine,
   REPRISE_PROP,
   type RunDuNavigateur,
+  SOUS_FIL_PROP,
   sansChaine,
 } from "../agents/chaine";
 import { agents } from "../db/schema";
@@ -203,7 +204,10 @@ export async function poserLaChaine(
   )
     portee = await chaineDuRunPrecedent({ personneId, threadId, agentId });
   const chaine = ouvrirChaine(portee);
-  const forwardedProps = propsAvecChaine(requete.forwardedProps, chaine);
+  const forwardedProps = propsAvecChaine(
+    sansChaine(requete.forwardedProps),
+    chaine,
+  );
   remplacerLeCorps(context, { ...requete, forwardedProps });
   const runId = typeof requete.runId === "string" ? requete.runId : undefined;
   return personneId && threadId && runId && agentId
@@ -233,7 +237,8 @@ function continueLaDemande(requete: Record<string, unknown>): boolean {
 
 /**
  * Escouade (#83) : une suggestion ne tient aucun outil et n'écrit rien au registre, mais la règle
- * reste la même : une chaîne écrite par le navigateur n'est jamais lue. Elle est retirée.
+ * reste la même : une chaîne écrite par le navigateur n'est jamais lue. Elle est retirée, avec un
+ * lien de sous-agent (#202).
  */
 export async function retirerLaChaine(context: Ctx): Promise<void> {
   let corps: unknown;
@@ -249,7 +254,9 @@ export async function retirerLaChaine(context: Ctx): Promise<void> {
     !props ||
     typeof props !== "object" ||
     Array.isArray(props) ||
-    (!Object.hasOwn(props, CHAINE_PROP) && !Object.hasOwn(props, REPRISE_PROP))
+    (!Object.hasOwn(props, CHAINE_PROP) &&
+      !Object.hasOwn(props, REPRISE_PROP) &&
+      !Object.hasOwn(props, SOUS_FIL_PROP))
   )
     return;
   remplacerLeCorps(context, { ...requete, forwardedProps: sansChaine(props) });

@@ -21,6 +21,7 @@ import {
   chaineDesProps,
   estUneChaine,
   REPRISE_PROP,
+  SOUS_FIL_PROP,
 } from "@openbot/shared/chaine";
 import { currentApprovalContext } from "@openbot/toolkit/continuation";
 
@@ -32,6 +33,7 @@ export {
   propsAvecChaine,
   REPRISE_PROP,
   RUN_HEADER,
+  SOUS_FIL_PROP,
 } from "@openbot/shared/chaine";
 
 /**
@@ -43,14 +45,16 @@ export function ouvrirChaine(existante?: string | null): string {
 }
 
 /**
- * Des `forwardedProps` venus du navigateur, sans chaîne ni demande de reprise : seul le serveur
- * écrit une chaîne, et seule la porte d'admission lit une reprise.
+ * Des `forwardedProps` venus du navigateur, sans chaîne, ni demande de reprise, ni lien de
+ * sous-agent : seul le serveur écrit une chaîne et le lien d'un run de sous-agent vers son fil
+ * parent (#202), et seule la porte d'admission lit une reprise.
  */
 export function sansChaine(props: unknown): unknown {
   if (!props || typeof props !== "object" || Array.isArray(props)) return props;
   const {
     [CHAINE_PROP]: _chaine,
     [REPRISE_PROP]: _reprise,
+    [SOUS_FIL_PROP]: _sousFil,
     ...reste
   } = props as Record<string, unknown>;
   return reste;

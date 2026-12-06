@@ -363,8 +363,8 @@ sous-agents, à qui le collègue IA a confié une partie de la tâche, et ceux d
 consultés. Ils ne sont plus lisibles par personne, même par leur adresse. Dans une conversation à
 plusieurs, cela vaut pour le fil de chaque collègue IA et de chaque membre. Cela vaut aussi quand la
 réponse du collègue IA a été arrêtée pendant que son sous-agent travaillait, ou quand le serveur a
-redémarré avant la fin de cette réponse : le fil d'un sous-agent garde dès son lancement le lien
-vers sa conversation.
+redémarré avant la fin de cette réponse : le fil d'un sous-agent garde le lien vers sa
+conversation.
 
 Un sous-agent ou un collègue consulté encore au travail au moment de la suppression peut finir sa
 tâche, mais son fil est effacé dès qu'il a fini. Aucun nouveau sous-agent ni aucune nouvelle

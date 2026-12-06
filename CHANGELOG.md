@@ -1747,6 +1747,14 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     qu'au bout d'une heure : un serveur redémarré plus souvent ne purgeait jamais.
   - **Le banc qui a mesuré les voies de reprise (#385) est commité** :
     `server/scripts/mesure-voies-reprises.ts`, lancé à la main, jamais par la CI.
+- **Conversations : la suppression ne relit plus tous les runs** (#202) : pour retrouver les fils de
+  sous-agent d'une conversation, la suppression lisait tous les runs de tous ses membres, et la remise
+  à zéro d'un collègue IA le refaisait pour chacune de ses conversations, route en attente. Un index
+  partiel sur le lien du sous-agent (migration `0094_index_sous_fils`, additive) ramène la recherche
+  de 30 ms à 0,13 ms par conversation sur 10 000 runs (85 Mo), soit environ 1,5 s de moins pour une
+  remise à zéro de 50 conversations ; elle ne grandit plus avec l'historique. La même migration
+  indexe `local_threads.updated_at` pour le démarrage (#190). Le navigateur ne peut plus poser le
+  lien d'un sous-agent (`escouadeSousFil`) dans les runs qu'il lance : seul le serveur l'écrit.
 
 - **Messagerie : le message lu arrive en flux ; OCR : le pire cas recompté** (#404, suites de la
   PR 401).

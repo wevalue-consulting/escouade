@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { SOUS_FIL_PROP } from "@openbot/shared/chaine";
 import {
   readSubagentResult,
   SUBAGENT_TOOL,
@@ -9,7 +10,11 @@ import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { channels, channelThreads } from "../db/schema/core";
 import { groupBotThreads } from "../db/schema/group";
-import { localThreadRuns, localThreads } from "../db/schema/threads";
+import {
+  localThreadRuns,
+  localThreads,
+  parentDuSousFil,
+} from "../db/schema/threads";
 import type { ChannelStore } from "./routes";
 
 /**
@@ -17,7 +22,7 @@ import type { ChannelStore } from "./routes";
  *
  * Un sous-agent, et une consultation qui passe par le même outil (`run_subagent`), tourne dans un fil
  * à lui, dont l'identifiant est dérivé de la conversation et de l'appel (`subagentThreadId`). Aucune
- * table ne le rattache à la conversation : on le retrouve sans migration, par trois chemins.
+ * table ne le rattache à la conversation : on le retrouve sans table de liaison, par trois chemins.
  *
  * 1. Les appels `run_subagent` des fils de la conversation : chaque appel donne son fil, et son
  *    résultat le nomme aussi. On les lit dans l'instantané des messages en base, en mémoire dans les
@@ -53,12 +58,6 @@ import type { ChannelStore } from "./routes";
  * La conversation elle-même n'est pas touchée (suppression douce, `softDelete`), ni le registre
  * d'audit, qui garde ses entrées. La purge des comptes jetables (#125) appelle la même fonction.
  */
-
-/**
- * La clé des `forwardedProps` où l'outil `run_subagent` pose, au lancement, le lien du run d'un
- * sous-agent ou d'une consultation vers son fil parent : `{ parent, appel }`.
- */
-export const SOUS_FIL_PROP = "escouadeSousFil";
 
 /** Ces `forwardedProps` avec le lien vers le fil parent et l'appel qui a lancé ce run. */
 export function propsAvecSousFil(
@@ -261,6 +260,32 @@ async function pastSubagentEvents(
 }
 
 /**
+ * Les runs, parmi ceux des fils de ces propriétaires, dont le lien {@link SOUS_FIL_PROP} nomme l'un
+ * de ces fils parents. La recherche passe par l'index `local_thread_runs_sous_fil_parent_idx`
+ * (#202) : elle ne lit que les premiers runs des sous-agents de ces parents, et non plus tous les
+ * runs des propriétaires. Exportée pour le test qui vérifie que Postgres prend l'index.
+ */
+export function linkedRunsQuery(
+  database: Database,
+  owners: readonly string[],
+  parentIds: readonly string[],
+) {
+  return database
+    .select({
+      threadId: localThreadRuns.threadId,
+      link: sql<unknown>`jsonb_path_query_first(${localThreadRuns.events}, '$[*] ? (@.type == "RUN_STARTED").input.forwardedProps.${sql.raw(SOUS_FIL_PROP)}')`,
+    })
+    .from(localThreadRuns)
+    .innerJoin(localThreads, eq(localThreads.id, localThreadRuns.threadId))
+    .where(
+      and(
+        inArray(localThreads.ownerId, [...owners]),
+        inArray(parentDuSousFil(localThreadRuns.events), [...parentIds]),
+      ),
+    );
+}
+
+/**
  * Les fils dont un run porte le lien {@link SOUS_FIL_PROP} vers l'un de ces fils parents, parmi les
  * fils de leurs propriétaires. Un lien ne compte que si le fil qui le porte est celui que
  * `subagentThreadId` dérive du parent et de l'appel : un lien forgé ne désigne que lui-même.
@@ -270,24 +295,7 @@ async function linkedSubthreads(
   parents: ReadonlyMap<string, string>,
 ): Promise<Map<string, string>> {
   const owners = [...new Set(parents.values())];
-  const rows = await database
-    .select({
-      threadId: localThreadRuns.threadId,
-      link: sql<unknown>`jsonb_path_query_first(${localThreadRuns.events}, '$[*] ? (@.type == "RUN_STARTED").input.forwardedProps.${sql.raw(SOUS_FIL_PROP)}')`,
-    })
-    .from(localThreadRuns)
-    .innerJoin(localThreads, eq(localThreads.id, localThreadRuns.threadId))
-    .where(
-      and(
-        inArray(localThreads.ownerId, owners),
-        sql`${localThreadRuns.events} @> ${JSON.stringify([
-          {
-            type: "RUN_STARTED",
-            input: { forwardedProps: { [SOUS_FIL_PROP]: {} } },
-          },
-        ])}::text::jsonb`,
-      ),
-    );
+  const rows = await linkedRunsQuery(database, owners, [...parents.keys()]);
   const found = new Map<string, string>();
   for (const { threadId, link } of rows) {
     if (!link || typeof link !== "object") continue;
