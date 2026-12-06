@@ -49,6 +49,7 @@ import { ownToolAttempt, readToolName } from "@/lib/i18n/tool-words";
 import {
   markdownComponents,
   markdownPlugins,
+  markdownRehypePlugins,
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
 import {
@@ -1062,6 +1063,7 @@ export function StepOutput({
             <Streamdown
               components={markdownComponents}
               plugins={markdownPlugins}
+              rehypePlugins={markdownRehypePlugins}
               remarkPlugins={toolResultRemarkPlugins}
             >
               {forDisplay(output)}

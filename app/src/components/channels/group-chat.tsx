@@ -29,6 +29,7 @@ import { t } from "@/lib/i18n";
 import {
   markdownComponents,
   markdownPlugins,
+  markdownRehypePlugins,
   replyRemarkPlugins,
 } from "@/lib/markdown";
 import { newId } from "@/lib/new-id";
@@ -343,6 +344,7 @@ function GroupLine({
               <Streamdown
                 components={markdownComponents}
                 plugins={markdownPlugins}
+                rehypePlugins={markdownRehypePlugins}
                 remarkPlugins={replyRemarkPlugins}
               >
                 {message.text}

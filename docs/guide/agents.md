@@ -96,6 +96,11 @@ courriel) s'y lit en texte, sans s'ouvrir d'un clic : rien ne dit qui l'a écrit
 qu'Escouade pose lui-même, vers un courriel, un document ou un fichier, restent cliquables. Dans la
 réponse du collègue IA, les adresses restent des liens.
 
+**Une image n'y est jamais chargée**, ni dans la réponse du collègue IA : à sa place, l'écran écrit
+« Image non affichée », son texte et son adresse, sans lien (#387). L'afficher ferait partir une
+demande de votre navigateur vers cette adresse, avec ce qu'elle porte, dès que la conversation
+s'ouvre. Vos pièces jointes s'affichent comme avant.
+
 **Son raisonnement**, quand le modèle l'envoie, s'affiche pendant qu'il arrive, sous « Réflexion… ».
 Il se replie en une ligne « Raisonnement » dès que la réponse ou une action commence, et reste replié
 quand vous rouvrez la conversation : cliquez dessus pour le relire. Un modèle qui raisonne avant

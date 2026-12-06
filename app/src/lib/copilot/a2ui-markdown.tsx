@@ -1,5 +1,9 @@
 import { Streamdown } from "streamdown";
-import { markdownComponents, markdownPlugins } from "@/lib/markdown";
+import {
+  markdownComponents,
+  markdownPlugins,
+  markdownRehypePlugins,
+} from "@/lib/markdown";
 
 /**
  * Markdown and code a Bot draws in an interface, drawn the way its reply draws them.
@@ -37,6 +41,7 @@ function ReplyMarkdown({
         // marker is closed for the duration, rather than drawn as literal markers.
         mode={streaming ? "streaming" : "static"}
         plugins={markdownPlugins}
+        rehypePlugins={markdownRehypePlugins}
       >
         {children}
       </Streamdown>

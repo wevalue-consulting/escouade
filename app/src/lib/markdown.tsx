@@ -7,9 +7,11 @@ import {
 import type { ComponentProps } from "react";
 import {
   type CodeHighlighterPlugin,
+  defaultRehypePlugins,
   defaultRemarkPlugins,
   type StreamdownProps,
 } from "streamdown";
+import { t } from "@/lib/i18n";
 
 /**
  * Shared markdown rendering for Bot prose and tool results.
@@ -307,4 +309,94 @@ export const toolResultRemarkPlugins: NonNullable<
     () => (tree: MarkdownNode, file: { value?: unknown }) =>
       unlinkBareAddresses(tree, String(file.value ?? "")),
   ),
+];
+
+/** Un nœud de l'arbre HTML (hast) : ce que lit et écrit le greffon des images. */
+type HtmlNode = {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: Record<string, unknown>;
+  children?: HtmlNode[];
+};
+
+/**
+ * Escouade (#387) : ce qu'une image devient, un texte qui dit qu'elle n'est pas affichée, son texte
+ * de remplacement et son adresse, en clair. Rien n'y est chargé, et l'adresse ne s'ouvre pas d'un
+ * clic.
+ */
+function imageEnTexte(image: HtmlNode): HtmlNode {
+  const alt =
+    typeof image.properties?.alt === "string"
+      ? image.properties.alt.trim()
+      : "";
+  const adresse =
+    typeof image.properties?.src === "string" ? image.properties.src : "";
+  const libelle = alt
+    ? t(`Image non affichée : ${alt}`, `Image not shown: ${alt}`)
+    : t("Image non affichée", "Image not shown");
+  return {
+    type: "element",
+    tagName: "span",
+    properties: {
+      className: ["text-muted-foreground", "italic", "break-all"],
+      dataEscouadeImage: "non-affichee",
+    },
+    children: [
+      { type: "text", value: adresse ? `${libelle} (${adresse})` : libelle },
+    ],
+  };
+}
+
+/** Chaque image devient du texte, et chaque `<source>` (celle d'un `<picture>`) disparaît. */
+function imagesEnTexte(node: HtmlNode) {
+  if (!node.children) return;
+  node.children = node.children.flatMap((child) => {
+    if (child.type === "element" && child.tagName === "source") return [];
+    if (child.type === "element" && child.tagName === "img")
+      return [imageEnTexte(child)];
+    imagesEnTexte(child);
+    return [child];
+  });
+}
+
+const { harden: streamdownHarden, ...streamdownAvantHarden } =
+  defaultRehypePlugins;
+
+/**
+ * Escouade (#387) : les greffons HTML (rehype) de chaque `<Streamdown>` de l'interface. Ceux de
+ * Streamdown, et aucune image chargée : une image, écrite en Markdown (`![x](adresse)`) ou en HTML
+ * (`<img>`, `<picture>`), s'affiche en texte (`imageEnTexte`).
+ *
+ * POURQUOI. Une image se charge dès qu'elle est dans la page : le navigateur de la personne demande
+ * son adresse, avec ce qu'elle porte (un morceau de la conversation dans la requête, par exemple),
+ * sans que personne ait cliqué. Mesuré dans un vrai Chromium (#387) : Streamdown 2.6.0 règle
+ * `rehype-harden` avec `allowedImagePrefixes: ["*"]`, et une image d'un résultat d'outil (même sur
+ * une ligne encore fermée) ou d'une réponse appelait n'importe quel hôte. Le texte d'un tiers (un
+ * courriel, un document, une page) l'écrit, ou le modèle sous son influence. Aucune politique de
+ * sécurité du contenu (CSP) ne l'arrêtait : l'application n'en sert pas.
+ *
+ * AUCUNE IMAGE, MÊME DE L'APPLICATION. Rien n'écrit d'image en Markdown dans Escouade : les pièces
+ * jointes, les captures de l'ordinateur et les têtes ont leurs propres composants. Une image vers
+ * l'origine de l'application serait une requête GET avec les cookies de la personne. Une image
+ * `data:` ou `blob:` n'a jamais été affichée ici : la désinfection de Streamdown
+ * (`hast-util-sanitize`) n'admet que `http` et `https` dans `src`.
+ *
+ * `<source>` AUSSI. La désinfection admet `<picture><source srcset>`, et `rehype-harden` ne lit que
+ * le `src` d'une image : le `srcset` d'une source se chargerait à côté d'une image admise.
+ *
+ * APRÈS LA DÉSINFECTION, AVANT `harden`. Après : le HTML brut est alors un arbre, et ce qui reste
+ * est ce que la page recevrait. Avant `harden` : sinon `harden` remplace déjà certaines images
+ * (`data:`, sans adresse) par son propre texte, en anglais. `harden` garde son rôle pour les liens.
+ *
+ * Nommé (`named`) : Streamdown garde un traitement par liste de greffons, retrouvé par le nom de
+ * chacun (voir `named`). Sans nom, une liste qui ne diffère des réglages par défaut que par ce
+ * greffon partagerait leur traitement, et les images reviendraient selon ce qui s'affiche d'abord.
+ */
+export const markdownRehypePlugins: NonNullable<
+  StreamdownProps["rehypePlugins"]
+> = [
+  ...Object.values(streamdownAvantHarden),
+  named("escouadeImagesEnTexte", () => (tree: HtmlNode) => imagesEnTexte(tree)),
+  streamdownHarden,
 ];

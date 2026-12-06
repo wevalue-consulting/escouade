@@ -88,6 +88,7 @@ import { ownToolAttempt, readToolName } from "@/lib/i18n/tool-words";
 import {
   markdownComponents,
   markdownPlugins,
+  markdownRehypePlugins,
   replyRemarkPlugins,
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
@@ -980,6 +981,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                     components={markdownComponents}
                     mode={mode}
                     plugins={markdownPlugins}
+                    rehypePlugins={markdownRehypePlugins}
                     remarkPlugins={replyRemarkPlugins}
                   >
                     {revealed}
@@ -1916,6 +1918,7 @@ export function ServerToolLine({
         <Streamdown
           components={markdownComponents}
           plugins={markdownPlugins}
+          rehypePlugins={markdownRehypePlugins}
           remarkPlugins={toolResultRemarkPlugins}
         >
           {forDisplay(shown)}
