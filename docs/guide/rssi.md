@@ -322,7 +322,8 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   la fois : ses PDF y sont lus l'un après l'autre, huit au plus en cours ou en attente. Ses envois,
   les PDF que ses tours relisent (même lancés en parallèle dans plusieurs conversations) et ses
   lectures par `read_file` passent tous par cette voie, nommée d'après son identifiant. Une personne
-  ne peut donc pas remplir la file seule. Un tour relit ses PDF un par un, et huit au plus quand leur
+  ne peut donc pas remplir la file seule : les PDF qui attendent dans sa voie se comptent dans ses
+  huit, pas dans les seize places de la file (#317). Un tour relit ses PDF un par un, et huit au plus quand leur
   texte n'est plus en mémoire (après un redémarrage) : les suivants deviennent une note pour ce tour,
   et seront relus au tour d'après.
   Mesure sur un poste de développement : une bombe de décompression de 1 Go est tuée en 0,3 seconde.
@@ -514,6 +515,9 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   numéro de la pièce, jamais son contenu. Un expéditeur peut envoyer des messages de 10 Mo, que le
   serveur lit en entier en mémoire : depuis #299, ces lectures sont bornées à quatre à la fois pour le
   déploiement et une à la fois par personne, et une demande de trop est refusée plutôt qu'empilée.
+  Depuis #317, une demande n'attend sa place qu'une minute, et sort de la file dès que l'agent arrête
+  le collègue IA ; `read_mail` et `summarize_mail` ne gardent des pièces jointes que leur liste ; et
+  les autres outils IMAP n'ouvrent que deux connexions à la fois par personne.
 
   **Ce que ce chemin change pour pdf.js.** Jusque-là, un PDF lu venait de la personne elle-même (un
   fichier joint à sa conversation) ou de son OneDrive. Désormais, **n'importe quel expéditeur peut

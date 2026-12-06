@@ -1585,10 +1585,21 @@ compris** : un PDF scanné reste illisible, même si l'OCR des PDF joints est ou
 extérieurs, comme le corps du message.
 
 **La mémoire du serveur.** Lire un message, le résumer ou en lire une pièce jointe charge le message
-entier, jusqu'à 10 Mo, pièces jointes comprises. Le serveur en lit quatre à la fois, toutes personnes
-confondues, et une à la fois pour une même personne ; les autres demandes attendent leur tour sans
-connexion ouverte. Au-delà de seize demandes en attente, ou de huit pour une même personne, le
-collègue IA répond que la messagerie est occupée et qu'un nouvel essai peut aboutir.
+entier, jusqu'à 10 Mo, pièces jointes comprises ; pour lire ou résumer, le serveur ne garde des
+pièces jointes que leur liste. Le serveur lit quatre messages à la fois, toutes personnes confondues,
+et un à la fois pour une même personne ; les autres demandes attendent leur tour sans connexion
+ouverte. Le collègue IA répond que la messagerie est occupée, et qu'un nouvel essai peut aboutir,
+quand seize personnes attendent déjà leur tour (les lectures qui attendent derrière une autre de la
+même personne ne comptent pas dans ces seize), quand une personne a déjà huit lectures en cours ou
+en attente, ou quand une demande a attendu sa place une minute (derrière sa propre lecture
+précédente, il dit que celle-ci n'est pas finie). Quand l'agent arrête le collègue IA
+(bouton Stop), une demande qui attend rend sa place tout de suite, et une lecture en cours s'arrête.
+
+**Les connexions à la messagerie.** Lister les dossiers, chercher, classer et déposer un brouillon
+ouvrent chacun une connexion IMAP : **deux à la fois au plus par personne**, à part des lectures, qui
+ne les attendent jamais. Les suivantes attendent une minute au plus. Une personne n'ouvre donc pas
+plus de trois connexions à la fois depuis un serveur Escouade, sous la limite par défaut d'un serveur
+comme Dovecot (dix par personne et par adresse).
 
 **Les règles par défaut.**
 

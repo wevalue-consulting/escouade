@@ -1114,6 +1114,27 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     aussi un compte ProConnect lié part chez ProConnect, que sa session ait été ouverte par
     Microsoft Entra, Google, Okta ou SSO. Elle reste, en attendant le fournisseur enregistré sur la
     session (migration).
+- **Messagerie : une attente bornée et annulable, deux connexions par personne pour les autres
+  outils** (#317, suites de la PR 307). Les limites de #299 (4, 16 et 8) ne changent pas.
+  - **Une minute d'attente au plus.** Une lecture de message attend sa place 60 secondes au plus,
+    dans la voie de la personne puis dans la file du déploiement ; au-delà, rien n'est lu, et le
+    collègue IA reçoit le même « un nouvel essai peut aboutir » qu'une file pleine, ou, s'il
+    attendait derrière sa propre lecture précédente, une phrase qui dit que celle-ci n'est pas finie.
+  - **Le bouton Stop rend la place.** Le signal d'abandon du tour arrive désormais jusqu'à la
+    messagerie. Une demande qui attend sort de la file tout de suite et ne s'exécute jamais ; une
+    lecture en cours ferme sa connexion et s'arrête. Un PDF déjà en lecture va à son terme
+    (20 secondes au plus), et une écriture déjà commencée (brouillon, classement) aussi.
+  - **Deux connexions IMAP à la fois par personne** pour `list_folders`, `search_mail`, `move_mail`
+    et `create_draft`, qui en ouvraient chacun une sans borne : une rafale pouvait dépasser la limite
+    de connexions par personne d'un serveur comme Dovecot. Cette borne est à part de la file des
+    lectures, et ne la retarde jamais. Une personne tient au plus trois connexions à la fois.
+  - **`read_mail` et `summarize_mail` ne gardent plus le contenu des pièces jointes**, seulement
+    leur liste : le contenu passe en flux, compté pour donner sa taille. La liste, les numéros et
+    les tailles ne changent pas.
+  - **Les PDF qui attendent dans la voie d'une personne** se comptent dans sa voie (huit au plus),
+    pas dans les seize places de la file commune des PDF : c'est écrit et tenu par un test.
+  - Les guides disaient « 16 demandes en attente au plus » : ce sont seize personnes, les lectures
+    qui attendent derrière une autre de la même personne n'y comptent pas.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

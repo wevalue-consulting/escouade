@@ -134,6 +134,12 @@ export type VendorTransport = {
        * the person, which is what every call did before a person could hold two.
        */
       accountId?: string;
+      /**
+       * Escouade (#317) : le signal d'abandon de l'appel, celui du tour qui le fait (le bouton Stop
+       * l'abaisse). Lu par la messagerie seule : une demande qui attend sa place sort de la file, une
+       * lecture de message en cours ferme sa connexion. Absent, l'appel va à son terme, comme avant.
+       */
+      signal?: AbortSignal;
     },
     toolName: string,
     args: Record<string, unknown>,

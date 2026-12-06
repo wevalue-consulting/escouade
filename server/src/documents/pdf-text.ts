@@ -98,6 +98,17 @@ export type PdfLimits = {
  *   des connecteurs lui passe). Une personne n'a donc qu'une voie, que ses envois, ses tours lancés
  *   en parallèle dans plusieurs conversations et ses lectures de OneDrive se partagent. Un appel qui
  *   ne nomme pas de voie (un test) passe directement dans la file commune.
+ *
+ * OÙ SE COMPTENT LES PDF QUI ATTENDENT DANS LA VOIE D'UNE PERSONNE (#317) : dans sa voie, parmi ses
+ * `maxPerReader`, et pas parmi les `maxWaiting` places de la file commune. La file commune ne voit
+ * que la tête de chaque voie : une place au plus par personne. C'est voulu. Les compter dans la file
+ * commune rendrait à une personne qui envoie huit PDF le pouvoir de la remplir seule, ce que la voie
+ * a été faite pour empêcher, et changerait les limites que l'on vient d'écrire. Le revers : pour
+ * l'instance, les PDF qui attendent dans les voies n'ont pas de plafond propre, chacun tenu en
+ * mémoire par son appelant, huit au plus par personne. C'est l'appelant qui les borne : la
+ * messagerie tient sa place de lecture jusqu'à la fin du PDF (quatre pour l'instance, une par
+ * personne, `plugins/messagerie-lectures.ts`), elle n'en met donc jamais plus d'un par personne dans
+ * une voie ; les pièces jointes d'une conversation arrivent huit au plus par message.
  */
 export const PDF_LIMITS: Readonly<PdfLimits> = Object.freeze({
   maxBytes: MAX_PDF_BYTES,

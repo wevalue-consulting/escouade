@@ -136,6 +136,11 @@ export function callMethods(context: StoreContext) {
        * through its signed run assertion. See the transport's `threadId`.
        */
       threadId?: string;
+      /**
+       * Escouade (#317) : le signal d'abandon du tour qui fait l'appel, passé tel quel au transport,
+       * qui seul le lit (la messagerie). Il ne change ni la règle, ni la validation, ni le registre.
+       */
+      signal?: AbortSignal;
     }): Promise<{ text: string; isError: boolean }> {
       const [serverId, ...rest] = input.ref.split("/");
       const toolName = rest.join("/");
@@ -1023,6 +1028,7 @@ export function callMethods(context: StoreContext) {
                 : {}),
               botId: input.botId,
               threadId: input.threadId ?? currentApprovalContext()?.threadId,
+              ...(input.signal ? { signal: input.signal } : {}),
             },
             /*
              * THE NAME THE VENDOR KNOWS, WHICH IS THE ONLY ONE IT WILL ANSWER TO. `toolName` is this
