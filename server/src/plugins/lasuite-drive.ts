@@ -7,6 +7,7 @@ import {
 } from "@openbot/shared/attachments";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
 import {
+  cleanText,
   extractPdfText,
   pdfCutNote,
   pdfFileRefusal,
@@ -461,9 +462,7 @@ function itemLines(
         parts.push(`items: ${item.numchild}`);
       folderIds.push(id);
     } else {
-      const details = [
-        typeof item.mimetype === "string" ? item.mimetype : "file",
-      ];
+      const details = [cleanName(item.mimetype, "file")];
       if (typeof item.size === "number") details.push(sizeText(item.size));
       parts.push(details.join(", "));
       if (item.upload_state !== undefined && item.upload_state !== "ready")
@@ -826,7 +825,7 @@ export async function callTool(
       };
     }
     const link = `[${linkText(name)}](${itemLink(origin, id, false)})`;
-    const mimeType = typeof item.mimetype === "string" ? item.mimetype : "";
+    const mimeType = cleanName(item.mimetype, "");
     const header = [
       link,
       `fileId: ${id}`,
@@ -962,9 +961,16 @@ export async function callTool(
         identifiers,
       };
     }
+    /*
+     * Le texte va au modèle et en base comme celui d'un PDF ou d'une pièce jointe de la messagerie :
+     * sans caractère nul ni de contrôle (Postgres refuse un NUL dans un fil), sans étiquette, forçage
+     * ni isolat de direction qui feraient lire autre chose que ce qu'une personne voit. Un `.txt` en
+     * UTF-16 lu comme de l'UTF-8 porte un NUL après chaque lettre.
+     */
+    const text = cleanText(opening.text);
     return {
       ...asResult(
-        `${header}\n\n${opening.text.trim() === "" ? "(This file is empty.)" : opening.text}`,
+        `${header}\n\n${text.trim() === "" ? "(This file is empty.)" : text}`,
         opening.cut,
       ),
       identifiers,

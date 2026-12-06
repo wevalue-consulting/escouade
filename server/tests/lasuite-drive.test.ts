@@ -35,6 +35,11 @@ const ALICE_PENDING = "aaaaaaaa-6666-4666-8666-aaaaaaaaaaaa";
 const SHARED_READ_ONLY = "cccccccc-1111-4111-8111-cccccccccccc";
 const BRUNO_NOTE = "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb";
 const ALICE_BIG_PDF = "aaaaaaaa-7777-4777-8777-aaaaaaaaaaaa";
+const ALICE_ODD_TEXT = "aaaaaaaa-8888-4888-8888-aaaaaaaaaaaa";
+const ALICE_ODD_FOLDER = "aaaaaaaa-9999-4999-8999-aaaaaaaaaaaa";
+/** Les caractères qui ne doivent jamais arriver au modèle : un nul, une étiquette, un forçage. */
+const TAG = "\u{E0049}\u{E0047}\u{E004E}";
+const UNSEEN = /[\u0000\u202E\u{E0000}-\u{E007F}]/u;
 const ALICE_SECRET = "Budget : 120 000 euros, à ne pas diffuser.";
 
 const fake = startFakeLaSuiteDrive({
@@ -295,6 +300,37 @@ describe("lire, avec le jeton de la personne", () => {
     expect(result.isError).toBe(false);
     expect(result.text).toContain("(PDF, 1 page)");
     expect(result.text).toContain("Rapport annuel");
+  });
+
+  test("le texte lu arrive sans caractère nul, étiquette ni forçage de direction", async () => {
+    fake.items.set(ALICE_ODD_TEXT, {
+      id: ALICE_ODD_TEXT,
+      title: "notes.txt",
+      type: "file",
+      // Le type aussi vient de Fichiers, et va au modèle dans l'en-tête et dans les listes.
+      mimetype: "text/plain\u202E",
+      content: `Budget\u0000 2027${TAG} : \u202Exetna riov`,
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    try {
+      const result = await callTool(
+        alice(),
+        "read_file",
+        { fileId: ALICE_ODD_TEXT },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(false);
+      expect(result.text).not.toMatch(UNSEEN);
+      // Le nul devient le caractère de remplacement ; le reste du texte est intact.
+      expect(result.text).toContain("Budget\uFFFD 2027 : xetna riov");
+      expect(result.text).toContain("type: text/plain\n");
+      const listed = await callTool(alice(), "list_files", {}, ENVIRONMENT);
+      expect(listed.text).toContain("notes.txt");
+      expect(listed.text).not.toMatch(UNSEEN);
+    } finally {
+      fake.items.delete(ALICE_ODD_TEXT);
+    }
   });
 
   test("un PDF plus lourd que ce qu'il annonce : le téléchargement s'arrête à la limite", async () => {
@@ -696,6 +732,31 @@ describe("déposer un fichier", () => {
 });
 
 describe("avant la carte de validation", () => {
+  test("le nom du dossier sur la carte, sans étiquette ni forçage de direction", async () => {
+    // Un titre qui se lirait « Projetexe.txt » à l'écran, et autre chose pour le modèle.
+    fake.items.set(ALICE_ODD_FOLDER, {
+      id: ALICE_ODD_FOLDER,
+      title: `Projet\u202Etxt.exe${TAG}`,
+      type: "folder",
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    try {
+      const read = await readBeforeApproval(
+        "upload_file",
+        { filename: "cr.md", content: "# CR", folderId: ALICE_ODD_FOLDER },
+        async () => alice(),
+        ENVIRONMENT,
+      );
+      if (!read || !("args" in read))
+        throw new Error("Le dossier aurait dû être lu.");
+      expect(read.args.folderTitle).toBe("Projettxt.exe");
+      expect(String(read.args.folderTitle)).not.toMatch(UNSEEN);
+    } finally {
+      fake.items.delete(ALICE_ODD_FOLDER);
+    }
+  });
+
   test("le dossier est lu : son nom et qui le voit, et ce que le modèle a écrit à leur place est jeté", async () => {
     const read = await readBeforeApproval(
       "upload_file",
