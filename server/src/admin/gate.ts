@@ -523,8 +523,9 @@ export function createEnterpriseGate(
  * A built-in Bot runs on the deployment's configured model, so it is known before the run and a model
  * off the list refuses the run outright. A remote Bot chooses its own model and is not refused: its
  * stream is read as it passes, and the first model of an answer it gives (`modeleDeLaReponse`) is
- * recorded (`observed`) once it ends, or `unknown` when it gives none. That name is compared with the
- * list exactly as it is written there (#308): `gpt-4o` is not `openai/gpt-4o`.
+ * recorded (`observed`) once it ends, or `unknown` when it gives none: whether it finishes, fails or
+ * is dropped by the browser, the run is recorded once (#308). That name is compared with the list
+ * exactly as it is written there (#308): `gpt-4o` is not `openai/gpt-4o`.
  */
 async function governRun(
   context: Ctx,
@@ -657,7 +658,13 @@ async function governRun(
   const decoder = new TextDecoder();
   const lire = lecteurDuModele();
   let found: string | undefined;
-  const tap = new TransformStream<Uint8Array, Uint8Array>({
+  /*
+   * Escouade (#308) : `cancel` est dans la norme Streams et dans Bun, mais pas encore dans le
+   * `Transformer` de TypeScript 5.9 (`lib.dom`). D'où ce type.
+   */
+  const lecture: Transformer<Uint8Array, Uint8Array> & {
+    cancel: (raison: unknown) => void;
+  } = {
     transform(chunk, controller) {
       if (!found) found = lire(decoder.decode(chunk, { stream: true }));
       controller.enqueue(chunk);
@@ -667,7 +674,20 @@ async function governRun(
       if (!found) found = lire(`${decoder.decode()}\n`);
       void relever(found);
     },
-  });
+    /*
+     * Escouade (#308) : un flux coupé par une erreur du collègue IA, ou abandonné par le navigateur
+     * (Bun annule alors le corps de la réponse), n'atteint jamais `flush`. Le tour est relevé ici,
+     * sous le modèle déjà lu, ou inconnu. La ligne en cours, peut-être tronquée, n'est pas lue.
+     *
+     * Une seule fois : un `TransformStream` n'appelle jamais à la fois `flush` et `cancel`. Le
+     * premier des deux pose sa fin (`[[finishPromise]]` de la norme Streams), et l'autre la rend
+     * sans être appelé.
+     */
+    cancel() {
+      void relever(found);
+    },
+  };
+  const tap = new TransformStream<Uint8Array, Uint8Array>(lecture);
   context.res = new Response(response.body.pipeThrough(tap), response);
   return undefined;
 }

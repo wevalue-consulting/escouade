@@ -18,6 +18,11 @@ import { createEnterpriseGate } from "../src/admin/gate";
 import { fixSettings } from "../src/admin/settings-store";
 import { createEnterpriseAdminRoutes } from "../src/admin/routes";
 import { createHandoffDelivery } from "../src/agents/handoff-delivery";
+import {
+  BotPausedError,
+  configureBotLifecycle,
+  resetBotLifecycleForTests,
+} from "../src/agents/lifecycle";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
 import { addAuditTap, createAuditStore, recordAuditEvent } from "../src/audit";
 import { createAuth } from "../src/auth";
@@ -36,6 +41,7 @@ import {
   agentProfiles,
   agents,
   auditEvents,
+  botLifecycle,
   capabilitySettings,
   channelMemberships,
   channels,
@@ -97,6 +103,12 @@ const headlessRemoteBot = `ent-remote-headless-${suite}`;
 /** Escouade (#308) : un flux dont la dernière ligne, celle du modèle, ne finit par aucun saut de ligne. */
 const tailRemoteBot = `ent-remote-tail-${suite}`;
 const checkInRemoteBot = `ent-remote-check-in-${suite}`;
+/**
+ * Escouade (#308) : deux flux qui ne finissent pas. L'un est coupé par une erreur du collègue IA
+ * après avoir nommé son modèle ; l'autre, qui n'en nomme aucun, est abandonné par le navigateur.
+ */
+const cutRemoteBot = `ent-remote-cut-${suite}`;
+const droppedRemoteBot = `ent-remote-dropped-${suite}`;
 const REMOTE_BOTS = [
   remoteBot,
   silentRemoteBot,
@@ -107,6 +119,8 @@ const REMOTE_BOTS = [
   headlessRemoteBot,
   checkInRemoteBot,
   tailRemoteBot,
+  cutRemoteBot,
+  droppedRemoteBot,
 ];
 const stopped: string[] = [];
 const provider: ComputerProvider = {
@@ -249,6 +263,14 @@ function appFor(actor: { id: string; email: string; role: "admin" | "user" }) {
         context.req.path.includes(`/agent/${id}/`),
       );
       if (empty) return new Response(null, { status: empty[1] });
+      // Escouade (#308) : un flux neuf à chaque run, qui ne finit pas.
+      const unfinished = UNFINISHED_STREAMS.find(([id]) =>
+        context.req.path.includes(`/agent/${id}/`),
+      );
+      if (unfinished)
+        return new Response(unfinished[1](), {
+          headers: { "content-type": "text/event-stream" },
+        });
       return remote
         ? new Response(remote[1], {
             headers: { "content-type": "text/event-stream" },
@@ -284,6 +306,56 @@ const REMOTE_STREAMS: [string, string][] = [
   [
     tailRemoteBot,
     'data: {"type":"RUN_STARTED"}\n\ndata: {"type":"TEXT_MESSAGE_CONTENT","delta":"Réponse du distant."}\n\ndata: {"type":"RUN_FINISHED","usage":[{"model":"gpt-fin"}]}',
+  ],
+];
+
+/**
+ * Escouade (#308) : les flux qui ne finissent pas. Le premier morceau passe ; ensuite, l'un lève une
+ * erreur, l'autre attend jusqu'à ce que le lecteur l'abandonne. Les abandons reçus sont comptés.
+ */
+const sourcesAbandonnees: unknown[] = [];
+const UNFINISHED_STREAMS: [string, () => ReadableStream<Uint8Array>][] = [
+  [
+    cutRemoteBot,
+    () => {
+      let morceaux = 0;
+      return new ReadableStream<Uint8Array>({
+        pull(controller) {
+          morceaux += 1;
+          if (morceaux > 1) throw new Error("Le collègue IA distant a coupé.");
+          controller.enqueue(
+            new TextEncoder().encode(
+              'data: {"type":"RUN_STARTED"}\n\ndata: {"type":"RAW","event":{"model":"openai/gpt-coupe"}}\n\n',
+            ),
+          );
+        },
+      });
+    },
+  ],
+  [
+    droppedRemoteBot,
+    () => {
+      let morceaux = 0;
+      let liberer: () => void = () => {};
+      return new ReadableStream<Uint8Array>({
+        pull(controller) {
+          morceaux += 1;
+          if (morceaux > 1)
+            return new Promise<void>((resolve) => {
+              liberer = resolve;
+            });
+          controller.enqueue(
+            new TextEncoder().encode(
+              'data: {"type":"RUN_STARTED"}\n\ndata: {"type":"TEXT_MESSAGE_CONTENT","delta":"Je cherche."}\n\n',
+            ),
+          );
+        },
+        cancel(raison) {
+          sourcesAbandonnees.push(raison);
+          liberer();
+        },
+      });
+    },
   ],
 ];
 
@@ -431,6 +503,18 @@ const usageOf = (agentId: string) =>
 const usageOfRun = (runId: string) =>
   database
     .select({ allowed: modelUsage.allowed })
+    .from(modelUsage)
+    .where(eq(modelUsage.runId, runId));
+/** Escouade (#308) : les lignes d'un run, pour vérifier qu'il n'en a qu'une. */
+const usageRowsOf = (runId: string) =>
+  database
+    .select({
+      agentId: modelUsage.agentId,
+      threadId: modelUsage.threadId,
+      model: modelUsage.model,
+      source: modelUsage.source,
+      allowed: modelUsage.allowed,
+    })
     .from(modelUsage)
     .where(eq(modelUsage.runId, runId));
 const refusalsOf = async (agentId: string) =>
@@ -711,6 +795,92 @@ describe("models", () => {
     );
     expect(await usageOf(refusedEmptyRemoteBot)).toEqual([]);
     expect(await refusalsOf(refusedEmptyRemoteBot)).toEqual([]);
+  });
+
+  /*
+   * Escouade (#308), revue de la PR 320 : un flux qui ne finit pas n'atteignait jamais `flush()`, et
+   * le tour ne laissait ni ligne ni entrée au registre. Coupé par une erreur, abandonné par le
+   * navigateur ou fini, chaque run est relevé, une seule fois. Pour le vérifier sans attendre une
+   * durée, chaque cas relance le même collègue IA : une fois la ligne du second run écrite, une
+   * seconde ligne du premier le serait déjà.
+   */
+  describe("a remote run is recorded once, however its stream ends", () => {
+    const runStream = (agentId: string, runId: string) =>
+      asMember.request(`/api/copilotkit/agent/${agentId}/run`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ threadId: `t-${agentId}`, runId }),
+      });
+
+    test("cut by an error from the remote Bot, after it named its model", async () => {
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: true, models: ["openai/gpt-test"] },
+      });
+      const cut = async (runId: string) => {
+        const response = await runStream(cutRemoteBot, runId);
+        expect(response.status).toBe(200);
+        await expect(response.text()).rejects.toThrow(/coupé/);
+      };
+      await cut("r-cut-1");
+      expect(await until(() => usageRowsOf("r-cut-1"), 1)).toMatchObject([
+        { model: "openai/gpt-coupe", source: "observed", allowed: false },
+      ]);
+      await cut("r-cut-2");
+      await until(() => usageRowsOf("r-cut-2"), 1);
+      expect(await usageRowsOf("r-cut-1")).toHaveLength(1);
+      expect(await refusalsOf(cutRemoteBot)).toEqual([
+        { model: "openai/gpt-coupe", source: "observed" },
+        { model: "openai/gpt-coupe", source: "observed" },
+      ]);
+    });
+
+    test("dropped by the browser before it named a model", async () => {
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: true, models: ["openai/gpt-test"] },
+      });
+      const drop = async (runId: string) => {
+        const response = await runStream(droppedRemoteBot, runId);
+        expect(response.status).toBe(200);
+        const reader = response.body?.getReader();
+        expect(
+          new TextDecoder().decode((await reader?.read())?.value),
+        ).toContain("Je cherche.");
+        await reader?.cancel("La page a été fermée.");
+      };
+      const avant = sourcesAbandonnees.length;
+      await drop("r-dropped-1");
+      expect(await until(() => usageRowsOf("r-dropped-1"), 1)).toMatchObject([
+        {
+          model: `remote:${droppedRemoteBot}`,
+          source: "unknown",
+          allowed: false,
+        },
+      ]);
+      // L'abandon remonte jusqu'au collègue IA : son flux n'est plus lu pour personne.
+      expect(sourcesAbandonnees.length).toBe(avant + 1);
+      await drop("r-dropped-2");
+      await until(() => usageRowsOf("r-dropped-2"), 1);
+      expect(await usageRowsOf("r-dropped-1")).toHaveLength(1);
+      expect(await refusalsOf(droppedRemoteBot)).toEqual([
+        { model: `remote:${droppedRemoteBot}`, source: "unknown" },
+        { model: `remote:${droppedRemoteBot}`, source: "unknown" },
+      ]);
+    });
+
+    test("finished, read to its end", async () => {
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: true, models: ["openai/gpt-test"] },
+      });
+      const avant = (await refusalsOf(remoteBot)).length;
+      expect((await runRemote(remoteBot, "r-fini-1")).status).toBe(200);
+      expect(await until(() => usageRowsOf("r-fini-1"), 1)).toMatchObject([
+        { model: "openai/gpt-distant", source: "observed", allowed: false },
+      ]);
+      expect((await runRemote(remoteBot, "r-fini-2")).status).toBe(200);
+      await until(() => usageRowsOf("r-fini-2"), 1);
+      expect(await usageRowsOf("r-fini-1")).toHaveLength(1);
+      expect(await refusalsOf(remoteBot)).toHaveLength(avant + 2);
+    });
   });
 });
 
@@ -1019,13 +1189,15 @@ function headlessTurn(agentId: string) {
   });
   return {
     ran,
-    run: () =>
+    // Escouade (#308) : un run fixé, comme celui d'une livraison de messagerie, ou créé par le tour.
+    run: (runId?: string) =>
       runTurn({
         ownerUserId: member.id,
         routineId: "routine-1",
         agentId,
         threadId: `thread-${suite}`,
         instruction: "Say done.",
+        ...(runId ? { runId } : {}),
       }),
   };
 }
@@ -1039,14 +1211,51 @@ describe("headless turns obey the same switches", () => {
     });
     try {
       const turn = headlessTurn(bot);
-      await expect(turn.run()).rejects.toThrow(/Use Bots|use Bots|Bots/);
+      // Escouade (#308) : refusé, le tour ne laisse aucune ligne d'utilisation, sous aucun run.
+      const runId = `r-sans-use-bots-${suite}`;
+      await expect(turn.run(runId)).rejects.toThrow(/Use Bots|use Bots|Bots/);
       expect(turn.ran).toEqual([]);
+      expect(await usageRowsOf(runId)).toEqual([]);
+      // Un distant non plus, dont l'admission n'aurait sinon rien refusé pour son modèle.
+      const remote = `r-sans-use-bots-distant-${suite}`;
+      await expect(headlessTurn(headlessRemoteBot).run(remote)).rejects.toThrow(
+        /Bots/,
+      );
+      expect(await usageRowsOf(remote)).toEqual([]);
     } finally {
       await put(asAdmin, "/api/admin/enterprise/capabilities", {
         scopeKind: "organization",
         capability: "useBots",
         allowed: true,
       });
+    }
+  });
+
+  /*
+   * Escouade (#308), revue de la PR 347 : un collègue IA en pause ne tourne pas, et son tour refusé
+   * ne laisse aucune ligne d'utilisation.
+   */
+  test("a paused Bot gets no unattended turn, and its refused turn leaves no usage row", async () => {
+    configureBotLifecycle({ database });
+    await database
+      .insert(botLifecycle)
+      .values({ ownerUserId: member.id, agentId: bot, pausedAt: new Date() });
+    try {
+      const turn = headlessTurn(bot);
+      const runId = `r-en-pause-${suite}`;
+      await expect(turn.run(runId)).rejects.toBeInstanceOf(BotPausedError);
+      expect(turn.ran).toEqual([]);
+      expect(await usageRowsOf(runId)).toEqual([]);
+    } finally {
+      await database
+        .delete(botLifecycle)
+        .where(
+          and(
+            eq(botLifecycle.ownerUserId, member.id),
+            eq(botLifecycle.agentId, bot),
+          ),
+        );
+      resetBotLifecycleForTests();
     }
   });
 
@@ -1156,9 +1365,10 @@ describe("headless turns obey the same switches", () => {
 
   /*
    * Escouade (#308) : sans navigateur, personne ne lit le flux d'un collègue IA distant. La liste ne
-   * le refuse pas, et son admission n'écrit ni ligne d'utilisation ni entrée au registre.
+   * le refuse pas. Son admission ne refuse rien et n'écrit rien ; le tour admis, lui, laisse sa ligne,
+   * au modèle inconnu, comptée hors liste et inscrite au registre dans la chaîne du tour.
    */
-  test("a remote Bot gets its unattended turn whatever the list, and its admission writes nothing", async () => {
+  test("a remote Bot gets its unattended turn whatever the list, and the admitted turn is counted off it in its chain", async () => {
     await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
       value: { enabled: true, models: ["anthropic/claude-test"] },
     });
@@ -1170,16 +1380,251 @@ describe("headless turns obey the same switches", () => {
           threadId: `thread-${suite}`,
         }),
       ).toBeNull();
-      const turn = headlessTurn(headlessRemoteBot);
-      await expect(turn.run()).resolves.toMatchObject({ replyText: "Done." });
-      expect(turn.ran).toEqual([headlessRemoteBot]);
       expect(await usageOf(headlessRemoteBot)).toEqual([]);
       expect(await refusalsOf(headlessRemoteBot)).toEqual([]);
+
+      const turn = headlessTurn(headlessRemoteBot);
+      await expect(
+        turn.run(`r-headless-remote-${suite}`),
+      ).resolves.toMatchObject({ replyText: "Done." });
+      expect(turn.ran).toEqual([headlessRemoteBot]);
+      expect(await usageRowsOf(`r-headless-remote-${suite}`)).toEqual([
+        {
+          agentId: headlessRemoteBot,
+          threadId: `thread-${suite}`,
+          model: `remote:${headlessRemoteBot}`,
+          source: "unknown",
+          allowed: false,
+        },
+      ]);
+      expect(await refusalsOf(headlessRemoteBot)).toEqual([
+        { model: `remote:${headlessRemoteBot}`, source: "unknown" },
+      ]);
+      const [entry] = await database
+        .select({ payload: auditEvents.payload })
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "model.refused"),
+            eq(auditEvents.targetId, headlessRemoteBot),
+          ),
+        );
+      expect(entry?.payload).toMatchObject({ headless: true });
+      expect(String(entry?.payload?.chaine)).toMatch(/^[0-9a-f-]{36}$/);
+
+      // Un tour qui porte déjà sa chaîne (un relais, une reprise) : l'entrée nomme celle-là.
+      const portee = randomUUID();
+      await expect(
+        serverTurnAdmission({
+          ownerUserId: member.id,
+          agentId: headlessRemoteBot,
+          threadId: `thread-${suite}`,
+          runId: `r-headless-remote-chaine-${suite}`,
+          chain: portee,
+        }),
+      ).resolves.toMatchObject({ chain: portee });
+      expect(
+        await usageRowsOf(`r-headless-remote-chaine-${suite}`),
+      ).toHaveLength(1);
+      const entrees = await database
+        .select({ payload: auditEvents.payload })
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "model.refused"),
+            eq(auditEvents.targetId, headlessRemoteBot),
+          ),
+        );
+      expect(entrees.map(({ payload }) => payload.chaine)).toContain(portee);
     } finally {
       await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
         value: { enabled: false, models: [] },
       });
     }
+  });
+
+  /*
+   * Escouade (#308) : une ligne d'utilisation par tour admis sans navigateur, et une seule. Un tour
+   * refusé garde la seule ligne refusée de son admission, sous son run. Chaque tentative qu'une file
+   * relance est un tour : elle a la sienne, sous un run neuf, ou sous le même quand la file le garde
+   * (une livraison de messagerie, un tour de groupe).
+   */
+  test("every headless turn leaves exactly one usage row, under its run, refused or admitted", async () => {
+    await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+      value: { enabled: true, models: ["anthropic/claude-test"] },
+    });
+    try {
+      const refusedRun = `r-headless-refused-${suite}`;
+      await expect(headlessTurn(bot).run(refusedRun)).rejects.toThrow(
+        /isn't an allowed model/,
+      );
+      expect(await usageRowsOf(refusedRun)).toEqual([
+        {
+          agentId: bot,
+          threadId: `thread-${suite}`,
+          model: "openai/gpt-test",
+          source: "configured",
+          allowed: false,
+        },
+      ]);
+      // Revue de la PR 347 : l'entrée de ce refus nomme la chaîne du tour, ici celle qu'il portait.
+      const portee = randomUUID();
+      await expect(
+        serverTurnAdmission({
+          ownerUserId: member.id,
+          agentId: bot,
+          threadId: `thread-${suite}`,
+          runId: `r-headless-refused-chaine-${suite}`,
+          chain: portee,
+        }),
+      ).rejects.toThrow(/isn't an allowed model/);
+      const refus = await database
+        .select({ payload: auditEvents.payload })
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "model.refused"),
+            eq(auditEvents.targetId, bot),
+          ),
+        );
+      expect(refus.map(({ payload }) => payload.chaine)).toContain(portee);
+
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: true, models: ["openai/gpt-test"] },
+      });
+      const admittedRun = `r-headless-admitted-${suite}`;
+      const admitted = headlessTurn(bot);
+      await expect(admitted.run(admittedRun)).resolves.toMatchObject({
+        replyText: "Done.",
+      });
+      expect(admitted.ran).toEqual([bot]);
+      expect(await usageRowsOf(admittedRun)).toEqual([
+        {
+          agentId: bot,
+          threadId: `thread-${suite}`,
+          model: "openai/gpt-test",
+          source: "configured",
+          allowed: true,
+        },
+      ]);
+
+      // Deux tentatives, chacune avec le run qu'elle crée : deux tours, une ligne chacun.
+      const lignesDe = () =>
+        database
+          .select({ id: modelUsage.id, runId: modelUsage.runId })
+          .from(modelUsage)
+          .where(eq(modelUsage.agentId, bot));
+      const avant = new Set((await lignesDe()).map((ligne) => ligne.id));
+      const retried = headlessTurn(bot);
+      await retried.run();
+      await retried.run();
+      const nouvelles = (await lignesDe()).filter(
+        (ligne) => !avant.has(ligne.id),
+      );
+      expect(nouvelles).toHaveLength(2);
+      const [premiere, seconde] = nouvelles.map((ligne) => ligne.runId);
+      expect(premiere).toBeString();
+      expect(seconde).toBeString();
+      expect(premiere).not.toBe(seconde);
+
+      // Deux tentatives sous le run que la file garde : une ligne chacune, sous ce même run.
+      const garde = `r-headless-kept-${suite}`;
+      await headlessTurn(bot).run(garde);
+      await headlessTurn(bot).run(garde);
+      expect(await usageRowsOf(garde)).toHaveLength(2);
+    } finally {
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: false, models: [] },
+      });
+    }
+  });
+
+  /*
+   * Escouade (#308) : un relais. Le pas vers l'avant, qui fait répondre un autre collègue IA, et
+   * l'avis d'échec, que le collègue IA qui a demandé formule, appellent un modèle : une ligne chacun,
+   * sous le run du pas. La réponse qui revient est redite sans modèle : aucune ligne.
+   */
+  test("a relay hop that calls a model leaves one usage row under its run; an answer said back leaves none", async () => {
+    const runs = [`hop-1-${suite}`, `hop-2-${suite}`, `hop-3-${suite}`];
+    let minted = 0;
+    const hop = createHandoffDelivery({
+      admission: serverTurnAdmission,
+      deadlineMs: 5_000,
+      agentFor: async () =>
+        ({
+          threadId: "",
+          messages: [],
+          setMessages() {},
+        }) as unknown as AbstractAgent,
+      history: async () => [],
+      newRunId: () => runs[minted++] ?? randomUUID(),
+      mintThreadId: () => `hop-thread-${randomUUID()}`,
+      lock: {
+        acquire: async (input: { runId: string }) => ({ runId: input.runId }),
+        renew: async () => {},
+        release: async () => {},
+      },
+      runner: { run: () => EMPTY },
+    });
+    const work = {
+      fromBotId: headlessRemoteBot,
+      toBotId: bot,
+      actorId: member.id,
+      threadId: `relay-thread-${suite}`,
+      runId: `relay-run-${suite}`,
+      depth: 1,
+      task: "check the numbers",
+    };
+    // Vers l'avant : le collègue IA intégré répond, dans un fil à lui créé après l'admission.
+    await hop
+      .deliver({ work, message: "m", shown: "s", assertion: "a" })
+      .catch(() => undefined);
+    // Retour : la réponse du collègue IA interrogé, redite telle quelle.
+    await hop
+      .deliver({
+        work: {
+          ...work,
+          fromBotId: bot,
+          toBotId: headlessRemoteBot,
+          answerIn: `relay-thread-${suite}`,
+          answer: "Les chiffres sont justes.",
+        },
+        message: "m",
+        assertion: "a",
+      })
+      .catch(() => undefined);
+    // Retour : l'avis qu'il n'a pas répondu, que le collègue IA qui a demandé formule.
+    await hop
+      .deliver({
+        work: {
+          ...work,
+          fromBotId: bot,
+          toBotId: headlessRemoteBot,
+          answerIn: `relay-thread-${suite}`,
+        },
+        message: "m",
+        assertion: "a",
+      })
+      .catch(() => undefined);
+    expect(await usageRowsOf(runs[0] as string)).toEqual([
+      {
+        agentId: bot,
+        threadId: null,
+        model: "openai/gpt-test",
+        source: "configured",
+        allowed: true,
+      },
+    ]);
+    expect(await usageRowsOf(runs[1] as string)).toEqual([]);
+    expect(await usageRowsOf(runs[2] as string)).toEqual([
+      {
+        agentId: headlessRemoteBot,
+        threadId: `relay-thread-${suite}`,
+        model: `remote:${headlessRemoteBot}`,
+        source: "unknown",
+        allowed: true,
+      },
+    ]);
   });
 
   /*

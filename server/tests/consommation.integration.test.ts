@@ -354,12 +354,25 @@ describe("le budget par personne refuse le tour suivant, aux deux portes", () =>
   test("sans navigateur : le même refus, par la même fonction", async () => {
     regles({ plafondJournalier: 1000, usageInconnu: "autoriser" });
     await consommer(agente.id, 1000, 0);
-    const refuse = tourSansNavigateur(integre);
+    // Escouade (#308) : sous un run fixé, pour lire ses lignes d'utilisation.
+    const runRefuse = `cj-refuse-${suite}`;
+    const refuse = tourSansNavigateur(integre, agente.id, { runId: runRefuse });
     await expect(refuse.run()).rejects.toThrow(refusPlafond(1000, 1000));
     expect(refuse.ran).toEqual([]);
+    const runAdmis = `cj-admis-${suite}`;
     await expect(
-      tourSansNavigateur(integre, collegue.id).run(),
+      tourSansNavigateur(integre, collegue.id, { runId: runAdmis }).run(),
     ).resolves.toMatchObject({ replyText: "Fait." });
+    // Refusé par le budget, le tour ne laisse aucune ligne d'utilisation ; admis, il en laisse une.
+    const lignesDu = (runId: string) =>
+      database
+        .select({ userId: modelUsage.userId, allowed: modelUsage.allowed })
+        .from(modelUsage)
+        .where(eq(modelUsage.runId, runId));
+    expect(await lignesDu(runRefuse)).toEqual([]);
+    expect(await lignesDu(runAdmis)).toEqual([
+      { userId: collegue.id, allowed: true },
+    ]);
   });
 
   test("sans navigateur : un sous-agent ou une reprise poursuit le tour et n'est pas coupé", async () => {

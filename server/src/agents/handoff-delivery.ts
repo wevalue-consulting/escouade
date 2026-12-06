@@ -231,6 +231,21 @@ export function createHandoffDelivery(options: {
   return {
     async deliver({ work, message, shown, assertion }) {
       /*
+       * An answer going home is said, not generated. The Bot that was asked has already answered;
+       * what is left is putting its words in the person's conversation under its name, which needs
+       * the conversation's lock and its recorder and no model at all.
+       */
+      const spoken =
+        work.answerIn && typeof work.answer === "string" && work.answer.trim()
+          ? work.answer
+          : null;
+      /*
+       * Escouade (#308) : le run de ce pas, créé avant l'admission, qui relève sous lui un pas qui
+       * appelle un modèle. Une réponse redite n'en appelle aucun : elle ne laisse pas de ligne
+       * d'utilisation. Le verrou rend ce même run (`createLocalThreadLock`).
+       */
+      const requestedRunId = newRunId();
+      /*
        * Admitted before anything else, as every headless turn is: refused if the person paused the
        * Bot while this hop waited, or if "Use Bots" or the model allowlist refuse it, before the Bot
        * is built, the history read or the conversation locked. A refused hop used to take the lock
@@ -254,20 +269,12 @@ export function createHandoffDelivery(options: {
           ...(work.answerIn ? { continuing: true } : {}),
           // Escouade (#83) : le relais garde la chaîne de la demande qui l'a lancé.
           ...(work.chaine ? { chain: work.chaine } : {}),
+          ...(spoken ? {} : { runId: requestedRunId }),
         }),
         work.chaine,
       );
       const paused = admis.signal;
       const chaine = admis.chain;
-      /*
-       * An answer going home is said, not generated. The Bot that was asked has already answered;
-       * what is left is putting its words in the person's conversation under its name, which needs
-       * the conversation's lock and its recorder and no model at all.
-       */
-      const spoken =
-        work.answerIn && typeof work.answer === "string" && work.answer.trim()
-          ? work.answer
-          : null;
       const agent: AbstractAgent | null = spoken
         ? new SpokenAnswer({
             botId: work.fromBotId,
@@ -414,7 +421,7 @@ export function createHandoffDelivery(options: {
          * gateway will check every streamed event against, so using the local one would be claiming to
          * be a run that does not exist.
          */
-        const requested = { threadId: where.threadId, runId: newRunId() };
+        const requested = { threadId: where.threadId, runId: requestedRunId };
         /*
          * Waited for, a little, when somebody else is running in it. An answer going home usually
          * lands while the Bot that asked is still finishing the sentence that said it had asked,

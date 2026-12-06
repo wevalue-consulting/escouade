@@ -788,6 +788,21 @@ export function createTurnRunner(options: {
       skill,
     } = hostTurn;
     if (signal?.aborted) throw new Error("The headless turn was cancelled.");
+    /*
+     * One id for this turn, minted once.
+     *
+     * The same value goes to the lock acquire, to every renew, to `runner.stop`, and to the cleanup.
+     * `ɵacquireThreadLock` does echo back a canonical `threadId` and `runId` — and the Channels path
+     * adopts them, because a Slack thread id is not a platform one — but ours already IS the canonical
+     * pair: the thread was just created through `getOrCreateThread` below, and the run id is minted
+     * here and nowhere else. Re-minting or re-reading it is how a renew keeps a different lock alive
+     * than the one the cleanup releases.
+     *
+     * Escouade (#308) : minted before the admission, which records the admitted turn under it.
+     */
+    const runId = suppliedRunId ?? crypto.randomUUID();
+    if (!runId.trim())
+      throw new Error("The headless turn needs a non-empty run id.");
     // A paused Bot or a refused capability throws here; a pause mid-turn aborts the returned signal.
     // A continuation or a subagent's turn carries on a turn already admitted (#69).
     const continuing =
@@ -801,6 +816,7 @@ export function createTurnRunner(options: {
         agentId,
         threadId,
         signal,
+        runId,
         ...(continuing ? { continuing } : {}),
         ...(carriedChain ? { chain: carriedChain } : {}),
       }),
@@ -816,19 +832,6 @@ export function createTurnRunner(options: {
       kind: "routine" as const,
       id: routineId,
     };
-    /*
-     * One id for this turn, minted once.
-     *
-     * The same value goes to the lock acquire, to every renew, to `runner.stop`, and to the cleanup.
-     * `ɵacquireThreadLock` does echo back a canonical `threadId` and `runId` — and the Channels path
-     * adopts them, because a Slack thread id is not a platform one — but ours already IS the canonical
-     * pair: the thread was just created through `getOrCreateThread` below, and the run id is minted
-     * here and nowhere else. Re-minting or re-reading it is how a renew keeps a different lock alive
-     * than the one the cleanup releases.
-     */
-    const runId = suppliedRunId ?? crypto.randomUUID();
-    if (!runId.trim())
-      throw new Error("The headless turn needs a non-empty run id.");
 
     /*
      * THE ONE ADDITION over `runCanonicalChannelAgent`.

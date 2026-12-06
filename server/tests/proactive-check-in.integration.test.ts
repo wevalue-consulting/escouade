@@ -2139,7 +2139,12 @@ describe("what a check-in costs and how it is asked", () => {
     expect(askedNow).not.toContain(FIRING_FRAME[0]);
   });
 
-  test("a check-in that reached the model leaves one model usage row; one skipped before it leaves none", async () => {
+  /*
+   * Escouade (#308) : la ligne d'un point de suivi est écrite par l'admission de son tour, comme
+   * celle de tout tour sans navigateur. Le moteur n'en écrit plus : sinon ce point de suivi en aurait
+   * deux, sous le même run.
+   */
+  test("a check-in that was admitted leaves exactly one model usage row; one skipped before it leaves none", async () => {
     const controls = await installEnterpriseControls({
       database,
       databaseUrl: testDatabaseUrl(),
