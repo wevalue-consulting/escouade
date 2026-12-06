@@ -40,7 +40,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 | Étapes de l'accueil (première connexion) | **Rien ne sort des étapes.** Trois étapes au plus (Bienvenue, le nom s'il n'est pas déjà connu, Vos collègues IA), servies par le déploiement. L'étape « Réserver une démonstration » de l'amont, qui intégrait le calendrier de réservation de l'éditeur d'origine (Calendly) pour une personne qui essayait le logiciel seule, est retirée. Vérifié par `app/tests/onboarding-route.test.tsx` : aucune adresse extérieure dans ce que les étapes dessinent, dans ce qu'elles demandent au réseau par `fetch`, ni dans le code de l'application qu'elles importent (hors commentaires ; les paquets npm ne sont pas lus). **Non couvert par ce test** : l'enveloppe de l'application, commune à toutes les pages et rendue aussi autour de l'accueil (`app/index.html`, `app/src/routes/__root.tsx`, `app/src/routes/_authed.tsx`), notamment le fournisseur CopilotKit. Le dialogue « OpenBot for Business » est retiré (#84). |
 | Serveurs MCP internes (pile d'essai Grist, `docker/mcp/`) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
 | Serveurs MCP publics ajoutés par adresse | **Sur décision d'un administrateur** (écran Connecteurs) : tout serveur public en https est admis, les adresses privées et celle des identifiants du cloud refusées. Rien n'est ajouté par défaut. |
-| Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts`. Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
+| Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts` : jetons (`oauth2.googleapis.com/token`, `mcp.notion.com/token`) et révocation du jeton d'un consentement refusé (`oauth2.googleapis.com/revoke` ; chez Notion, son point de jetons). Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
 | Microsoft 365 (courriels, agenda, fichiers) | **Fermé par défaut.** Ouvert seulement quand l'exploitant nomme l'annuaire (`MICROSOFT_365_TENANT_ID`, à défaut `MICROSOFT_OAUTH_TENANT_ID` ; `common` refusé) et qu'un administrateur pose l'inscription Entra (**Administration → Applications**). Puis, avec le compte de chaque personne, vers `login.microsoftonline.com` (jetons), `graph.microsoft.com` (l'API) et l'hôte SharePoint de l'annuaire (téléchargement présigné, sans jeton, refusé vers tout hôte hors de `.sharepoint.com`). Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Permissions déléguées uniquement, jamais `Mail.Send`. Voir la [configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne). |
 | Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité, son point de révocation s'il est écrit (`LASUITE_OIDC_REVOCATION_URL`), et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
 | Fichiers (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DRIVE_URL` et les deux `LASUITE_OIDC_*` requises (mêmes règles d'adresse que Docs) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Fichiers**). Puis, avec le compte de chaque personne, vers le fournisseur d'identité (jetons, révocation si écrite), l'API externe de Fichiers (`/external_api/v1.0`) et la route d'un fichier chez Fichiers (`/media/item/<id>/…`, l'adresse que Fichiers donne pour ce fichier, vérifiée avant l'appel) : le jeton ne part que là. Un dépôt envoie le contenu au stockage objet de Fichiers, à l'adresse pré-signée que Fichiers rend, **sans** le jeton, et seulement si elle est sur `LASUITE_DRIVE_STORAGE_URL` (même origine, chemin du seau) ; sans cette variable, le dépôt est fermé. Aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#fichiers-la-suite-numérique--le-compte-de-chaque-personne). |
@@ -87,8 +87,10 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   compte de la casse). Un autre compte, ou un fournisseur qui ne dit pas lequel, fait refuser la connexion : rien
   n'est rangé, le registre l'inscrit (`mcp.account_refused`, `reason: another_account` ou
   `account_unknown`, sans l'adresse de l'autre compte ni aucun jeton ; la page du registre le range
-  parmi les refus), et la personne lit qu'une autre session est sans doute restée ouverte dans ce
-  navigateur. Cela ferme, pour ces quatre connecteurs, le cas d'un poste partagé où la session
+  parmi les refus). Pour un autre compte, la personne lit chez qui vit ce compte (Google, Notion, ou
+  son fournisseur d'identité pour Docs et Fichiers) et les deux causes possibles : une autre personne
+  restée connectée chez ce fournisseur dans ce navigateur, ou son propre compte ouvert à une autre
+  adresse (#313). Cela ferme, pour ces quatre connecteurs, le cas d'un poste partagé où la session
   d'Alice reste ouverte chez le fournisseur : le consentement de Bruno passait sans nouvelle
   connexion, et le jeton d'Alice était rangé sous son nom. Ce qui est lu, et rien de plus :
   - **Docs** et **Fichiers** : `users/me/`, champ `email`.
@@ -97,6 +99,36 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
     obligerait chaque personne à consentir de nouveau.
   - **Notion** : l'outil `notion-get-self` de son serveur MCP, champ `user.email`, seulement pour un
     compte de personne (`user.type: "person"`). Un robot, ou un compte sans adresse, est refusé.
+    Toute la lecture, poignée de main MCP comprise, tient en 15 secondes : un serveur muet fait
+    refuser la connexion au bout de ce délai.
+
+  **Ce qu'il advient du jeton refusé (#313).** Escouade ne le range nulle part, et le révoque chez le
+  fournisseur après avoir répondu au navigateur : la personne n'attend pas la révocation, et son
+  issue ne change pas le refus. C'est le jeton de rafraîchissement qui est révoqué
+  (`token_type_hint=refresh_token`), sans suivre de redirection, 10 secondes au plus, par le même
+  `fetch` du serveur que les autres appels du connecteur ; seul un 200 compte.
+  - **Docs et Fichiers** : au point de révocation du fournisseur d'identité
+    (`LASUITE_OIDC_REVOCATION_URL`, RFC 7009, avec le client d'Escouade), comme à la déconnexion
+    (#75). Sans cette variable, rien ne part : le jeton expire à sa date chez le fournisseur.
+  - **Google Drive** : à `https://oauth2.googleapis.com/revoke`, l'hôte de son point de jetons, avec
+    le jeton seul, comme Google le documente : le secret du client n'y part pas. Google décrit la
+    révocation comme le retrait de l'accès donné à l'application : elle retire tout ce que ce compte
+    Google avait accordé à Escouade, pas seulement ce jeton. Si le compte refusé est celui d'une
+    autre personne d'Escouade qui a connecté Google Drive (la session d'Alice restée ouverte sur le
+    poste de Bruno), la connexion d'Alice peut cesser de marcher : elle la refait. C'est le sens
+    sûr : un accès retiré, jamais un accès donné.
+  - **Notion** : au `revocation_endpoint` que publie la description de son serveur d'autorisation
+    (`mcp.notion.com/.well-known/oauth-authorization-server`, RFC 8414), qui est l'adresse de son
+    point de jetons (`https://mcp.notion.com/token`), avec le jeton, son indice et l'identifiant du
+    client qu'Escouade a enregistré, sans secret. La documentation de Notion pour les clients MCP ne
+    décrit pas cette révocation : un 200 dit que Notion a accepté la demande, rien de plus. Sans
+    révocation, un jeton de rafraîchissement de Notion vit jusqu'à 180 jours (documentation de
+    Notion).
+
+  Le registre dit ce qu'il en est advenu, sous le nom de la personne et du connecteur :
+  `mcp.refused_grant_revoked` quand le fournisseur a répondu 200, ou `mcp.refused_grant_left_live`
+  avec `why` (`status_400`, `timeout`, `redirect`, `unreachable`, `no_revocation_url`), que la page du
+  registre range parmi « Non abouti ». Jamais le jeton, le secret ni la réponse du fournisseur.
 
   **Limites** :
   - **Microsoft 365 n'est pas vérifié, par décision** (2026-12-06). Graph ne dit le compte sans
@@ -109,9 +141,13 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
     dont l'adresse dans Escouade est un alias de son compte Google, ou qui connecte un compte Google
     ou Notion ouvert à une autre adresse (un compte personnel, par exemple), est refusée. C'est
     voulu : Escouade ne sait pas distinguer ce compte de celui d'une autre personne.
-  - Le jeton refusé n'est pas révoqué chez le fournisseur. Escouade ne le range nulle part, mais
-    l'accès accordé reste inscrit dans le compte qui a consenti (chez Google, parmi les applications
-    tierces) jusqu'à son expiration ou jusqu'à ce que ce compte le retire.
+  - Une révocation qui échoue, ou qui n'est pas possible (Docs et Fichiers sans
+    `LASUITE_OIDC_REVOCATION_URL`), laisse l'accès accordé inscrit dans le compte qui a consenti
+    jusqu'à son expiration ou jusqu'à ce que ce compte le retire. Le registre le dit
+    (`mcp.refused_grant_left_live`). Un serveur arrêté entre la réponse et la révocation n'en laisse
+    aucune trace.
+  - La révocation n'est pas essayée contre le vrai Google ni le vrai Notion dans ce dépôt : contre
+    des fournisseurs simulés seulement.
 - Aucun serveur ne peut être ajouté par adresse sur
   `graph.microsoft.com`, sur `mcp.notion.com`, sur l'hôte de `LASUITE_DOCS_URL`, ni sur ceux de
   `LASUITE_DRIVE_URL` et de `LASUITE_DRIVE_STORAGE_URL`, même par `MCP_ALLOWED_HOSTS` : ce serait un

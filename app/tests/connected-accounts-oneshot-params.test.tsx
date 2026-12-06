@@ -9,6 +9,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
+import { setLocale } from "@/lib/i18n";
 import { identityKeys } from "@/lib/identity/queries";
 import { pluginKeys } from "@/lib/plugins/queries";
 import { Route } from "@/routes/_authed/_app/connections.index";
@@ -87,14 +88,94 @@ test("?connected=failed is said once and then dropped from the URL", async () =>
   expect(router.state.location.href).toBe(PATH);
 });
 
-// Escouade (#74) : le fournisseur a rendu le compte d'une autre personne.
-test("?connected=other-account says whose account it was not, and what to do", async () => {
+// Escouade (#74) : le fournisseur a rendu un compte qui n'est pas à l'adresse de la personne.
+test("?connected=other-account says the account isn't at their address, and what to do", async () => {
   const { view, router } = renderScreen("?connected=other-account");
-  await view.findByText(/That account isn't yours/);
-  expect(view.queryByText(/Sign their account out/)).not.toBeNull();
+  await view.findByText(/That account isn't at your .* address/);
+  expect(view.queryByText(/sign their account out/)).not.toBeNull();
   // Not the generic failure as well: one sentence, the one that says what to do.
   expect(view.queryByText(/Couldn't connect that account/)).toBeNull();
   await waitFor(() => expect(searchOf(router)).toEqual({}));
+});
+
+/*
+ * Escouade (#313) : la phrase nomme le fournisseur chez qui vit le compte, et donne les deux causes.
+ * Avant, elle citait ProConnect pour tous, et ne parlait que d'une autre session restée ouverte, alors
+ * qu'un alias ou un compte personnel Google ou Notion est refusé aussi.
+ */
+for (const { code, provider, signOut } of [
+  {
+    code: "other-account-google",
+    provider: /That Google account isn't at your .* address/,
+    signOut: /sign their account out at Google/,
+  },
+  {
+    code: "other-account-notion",
+    provider: /That Notion account isn't at your .* address/,
+    signOut: /sign their account out at Notion/,
+  },
+  {
+    code: "other-account-identity-provider",
+    provider: /The account your identity provider returned isn't at your/,
+    signOut: /signed in to that provider \(ProConnect, for instance\)/,
+  },
+]) {
+  test(`?connected=${code} names where the account lives, and both causes`, async () => {
+    const { view, router } = renderScreen(`?connected=${code}`);
+    const notice = await view.findByText(provider);
+    // Une autre personne restée connectée chez ce fournisseur, et quoi faire.
+    expect(notice.textContent).toMatch(/someone else is still signed in/);
+    expect(notice.textContent).toMatch(signOut);
+    // Ou son propre compte à une autre adresse.
+    expect(notice.textContent).toMatch(
+      /your own .*account under another address/,
+    );
+    // ProConnect n'est cité que pour le fournisseur d'identité.
+    expect(notice.textContent?.includes("ProConnect")).toBe(
+      code === "other-account-identity-provider",
+    );
+    expect(view.queryByText(/Couldn't connect that account/)).toBeNull();
+    await waitFor(() => expect(searchOf(router)).toEqual({}));
+  });
+}
+
+test("en français, la phrase nomme Google, Notion ou le fournisseur d'identité, et ProConnect pour ce dernier seul (#313)", async () => {
+  setLocale("fr");
+  try {
+    for (const { code, provider } of [
+      { code: "other-account-google", provider: "Google" },
+      { code: "other-account-notion", provider: "Notion" },
+      {
+        code: "other-account-identity-provider",
+        provider: "votre fournisseur d’identité",
+      },
+    ]) {
+      const { view } = renderScreen(`?connected=${code}`);
+      const notice = await view.findByText(/n’est pas à votre adresse dans/);
+      const text = notice.textContent ?? "";
+      expect(text).toContain(provider);
+      expect(text).toContain("rien n’a été enregistré");
+      // Les deux causes : une autre personne restée connectée, ou son compte à une autre adresse.
+      expect(text).toContain("une autre personne est restée connectée");
+      expect(text).toContain("mais à une autre adresse");
+      expect(text.includes("ProConnect")).toBe(
+        code === "other-account-identity-provider",
+      );
+      cleanup();
+    }
+  } finally {
+    setLocale("en");
+  }
+});
+
+test("an other-account code this build does not know draws nothing, not a borrowed member", async () => {
+  for (const code of ["other-account-ailleurs", "toString", "__proto__"]) {
+    const { view, router } = renderScreen(`?connected=${code}`);
+    await waitFor(() => expect(searchOf(router)).toEqual({}));
+    expect(view.queryByText(/isn't at your .* address/)).toBeNull();
+    expect(view.queryByText(/account your identity provider/)).toBeNull();
+    cleanup();
+  }
 });
 
 test("?authorized= is said once and then dropped from the URL", async () => {

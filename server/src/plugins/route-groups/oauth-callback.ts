@@ -15,7 +15,44 @@ import {
   redeemAuthorizationCode,
   redirectUriFor,
 } from "../oauth";
+import type { OAuthClient } from "../plugin-store/model";
+import type { PluginStore } from "../store";
 import type { PluginRouteContext } from "./context";
+
+/**
+ * Escouade (#313) : révoquer le jeton d'un consentement refusé APRÈS la réponse au navigateur.
+ *
+ * Jamais attendu : la personne revient d'un écran de consentement et a déjà attendu la lecture du
+ * compte. Un fournisseur lent ou muet à la révocation (10 s au plus) ne doit pas la retenir sur la
+ * redirection, ni changer ce qu'on lui dit : le refus est décidé et inscrit avant.
+ *
+ * `store.revokeRefusedGrant` révoque et inscrit l'issue au registre (`mcp.refused_grant_revoked`
+ * ou `mcp.refused_grant_left_live`). Un échec qu'il n'a pas pu inscrire, ou une exception levée avant
+ * même qu'il ne démarre, est écrit au journal, sans le jeton : `reasonWithoutStatement` ne garde que
+ * la plainte du pilote de la base, jamais la requête et ses paramètres.
+ */
+function revokeAfterResponse(
+  store: PluginStore,
+  input: {
+    serverId: string;
+    userId: string;
+    refreshToken: string;
+    client: OAuthClient;
+  },
+): void {
+  void Promise.resolve()
+    .then(() => store.revokeRefusedGrant(input))
+    .catch((error: unknown) => {
+      console.error(
+        JSON.stringify({
+          type: "oauth-refused-grant-revocation-not-recorded",
+          serverId: input.serverId,
+          note: "A consent was refused at the callback, and revoking its token at the vendor, or recording what came of it, failed. The refusal stands and nothing was stored; the token may stay valid at the vendor until it expires.",
+          error: reasonWithoutStatement(error),
+        }),
+      );
+    });
+}
 
 /** Where a vendor sends a person back after consent. */
 export function mountOAuthCallbackRoute({
@@ -151,6 +188,12 @@ export function mountOAuthCallbackRoute({
        * fournisseur avec le jeton d'accès, AVANT de ranger quoi que ce soit : refusé, rien n'est
        * écrit dans le coffre, et le registre le dit. Docs, Google Drive et Notion sont vérifiés ;
        * Microsoft 365 ne l'est pas, par décision (`account-check.ts` dit pourquoi).
+       *
+       * Escouade (#313) : le jeton refusé est ensuite révoqué chez le fournisseur, pour toute raison
+       * de refus : dans les deux cas, ce consentement ne sert à rien. Lancé dans le `finally`, pour
+       * qu'un registre qui refuse d'écrire le refus ne laisse pas le jeton valable ; jamais attendu,
+       * pour que la personne ne soit pas retenue sur la redirection (voir
+       * {@link revokeAfterResponse}).
        */
       if (accountChecked(entry)) {
         const refusal = await accountRefusal({
@@ -159,14 +202,23 @@ export function mountOAuthCallbackRoute({
           personEmail: await store.connectingPersonEmail(state.userId),
         });
         if (refusal) {
-          await store.recordAccountRefused({
-            serverId: state.serverId,
-            userId: state.userId,
-            reason: refusal,
-          });
+          try {
+            await store.recordAccountRefused({
+              serverId: state.serverId,
+              userId: state.userId,
+              reason: refusal,
+            });
+          } finally {
+            revokeAfterResponse(store, {
+              serverId: state.serverId,
+              userId: state.userId,
+              refreshToken: grant.refreshToken,
+              client,
+            });
+          }
           return context.redirect(
             refusal === "another_account"
-              ? otherAccountUrlFor(connect.appUrl)
+              ? otherAccountUrlFor(connect.appUrl, state.serverId)
               : failed,
           );
         }

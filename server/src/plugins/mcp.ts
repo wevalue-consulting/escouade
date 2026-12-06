@@ -22,9 +22,12 @@ import { transientFailure } from "./transient";
 const LIST_TIMEOUT_MS = 15_000;
 const CALL_TIMEOUT_MS = 60_000;
 /**
- * Escouade (#74) : l'appel de l'outil qui lit le compte au retour d'un consentement. La personne
- * attend sur la redirection : un serveur muet la retient moins longtemps qu'un appel d'outil
- * ordinaire. La poignée de main (`initialize`) garde le délai du client MCP, comme partout ici.
+ * Escouade (#74, #313) : toute la lecture du compte au retour d'un consentement, poignée de main
+ * comprise. La personne attend sur la redirection : un serveur muet la retient moins longtemps qu'un
+ * appel d'outil ordinaire. Jusqu'à #313, ce délai ne bornait que l'appel de l'outil, et la poignée de
+ * main (`initialize`, puis `notifications/initialized`) gardait celui du client MCP (60 s, et aucun
+ * pour la notification) : la personne pouvait attendre 75 s et plus. Il borne maintenant l'ensemble
+ * ({@link withClient}, `deadline`).
  */
 const ACCOUNT_TIMEOUT_MS = 15_000;
 
@@ -382,10 +385,19 @@ export function authorizationHeader(token: string): string {
  *
  * The `finally` closes the transport whatever happened, because a thrown error is the case where a
  * leaked connection is most likely and least noticed.
+ *
+ * Escouade (#313) : `deadline`, facultatif, borne TOUT l'échange, poignée de main comprise. Le délai
+ * d'une requête (`timeout`) ne couvre que la requête qui le porte : ni `initialize` sans option, ni
+ * la notification `notifications/initialized`, que le SDK envoie sans délai aucun. À l'échéance, le
+ * client est fermé : le transport coupe chaque requête HTTP en cours (son `AbortController`), et
+ * chaque requête en attente du SDK échoue aussitôt (« Connection closed »), ce qui fait lever
+ * `connect` comme l'appel. Seule la lecture du compte au retour d'un consentement le pose
+ * ({@link accountOfTool}) ; les autres appels gardent leurs délais.
  */
 async function withClient<T>(
   connection: Connection,
   use: (client: Client) => Promise<T>,
+  deadline?: AbortSignal,
 ): Promise<T> {
   const transport = new StreamableHTTPClientTransport(new URL(connection.url), {
     requestInit: connection.token
@@ -397,6 +409,10 @@ async function withClient<T>(
       : undefined,
   });
   const client = new Client({ name: "openbot", version: "1.0.0" });
+  const giveUp = () => {
+    void client.close().catch(() => {});
+  };
+  deadline?.addEventListener("abort", giveUp, { once: true });
 
   try {
     await client.connect(transport);
@@ -407,6 +423,7 @@ async function withClient<T>(
     // sentence rather than a stack.
     throw new McpServerError(vendorFailure(error), transientFailure(error));
   } finally {
+    deadline?.removeEventListener("abort", giveUp);
     await client.close().catch(() => {
       // A server that will not say goodbye is not a failure of the work that just succeeded.
     });
@@ -574,18 +591,27 @@ export async function callTool(
  * ne va à un modèle ni au registre.
  *
  * Par la même porte que les appels d'outils ({@link withClient}) : l'adresse du catalogue, aucun
- * nouvel hôte, un client ouvert puis fermé, et un délai plus court pour l'appel de l'outil
- * ({@link ACCOUNT_TIMEOUT_MS}). Comme pour tout appel MCP, une redirection de ce serveur est suivie
- * par le client ; Docs et Google Drive, eux, n'en suivent aucune pour cette lecture.
+ * nouvel hôte, un client ouvert puis fermé, et un seul délai pour toute la lecture, poignée de main
+ * comprise ({@link ACCOUNT_TIMEOUT_MS}, #313) : un serveur muet fait refuser la connexion
+ * (`account_unknown`) au bout de ce délai, pas plus tard. Comme pour tout appel MCP, une redirection
+ * de ce serveur est suivie par le client ; Docs et Google Drive, eux, n'en suivent aucune pour cette
+ * lecture.
+ *
+ * `deadlineMs` n'existe que pour les tests, qui ne peuvent pas attendre 15 s.
  */
 export async function accountOfTool(
   connection: { url: string; token: string },
   toolName: string,
+  deadlineMs: number = ACCOUNT_TIMEOUT_MS,
 ): Promise<readonly string[] | null> {
-  const result = await withClient(connection, (client) =>
-    client.callTool({ name: toolName, arguments: {} }, undefined, {
-      timeout: ACCOUNT_TIMEOUT_MS,
-    }),
+  const deadline = AbortSignal.timeout(deadlineMs);
+  const result = await withClient(
+    connection,
+    (client) =>
+      client.callTool({ name: toolName, arguments: {} }, undefined, {
+        timeout: deadlineMs,
+      }),
+    deadline,
   );
   if (result.isError === true) return null;
   const parts: unknown[] = Array.isArray(result.content) ? result.content : [];

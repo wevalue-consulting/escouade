@@ -254,6 +254,20 @@ export const auditEventTypes = [
    */
   "mcp.account_refused",
   /*
+   * Escouade (#313) : le jeton d'un consentement refusé (`mcp.account_refused`), révoqué chez le
+   * fournisseur après la réponse au navigateur : il a répondu 200 (RFC 7009). Payload `actor`,
+   * `server`. Jamais le jeton.
+   */
+  "mcp.refused_grant_revoked",
+  /*
+   * Escouade (#313) : le jeton d'un consentement refusé, LAISSÉ VALABLE chez le fournisseur jusqu'à
+   * son expiration : la révocation a échoué, ou ce fournisseur n'a pas de point de révocation connu
+   * (Docs et Fichiers sans `LASUITE_OIDC_REVOCATION_URL`). `why` dit lequel, en un mot
+   * (`status_400`, `timeout`, `redirect`, `unreachable`, `no_revocation_url`). Le refus, lui, tient :
+   * rien n'est rangé. Jamais le jeton ni la réponse du fournisseur.
+   */
+  "mcp.refused_grant_left_live",
+  /*
    * One person's connector access retired, by them or on their behalf.
    *
    * The counterpart to the row above, and the one an auditor reaches for when asked "what happened to

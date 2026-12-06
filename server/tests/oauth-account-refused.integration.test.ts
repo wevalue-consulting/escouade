@@ -90,3 +90,108 @@ describe("le retour d'un consentement et la base", () => {
     expect(vault).toEqual([]);
   });
 });
+
+/**
+ * #313 : le jeton d'un consentement refusé, révoqué chez le fournisseur, et ce que le registre en
+ * garde. Google Drive sert d'exemple : son point de révocation est épinglé dans le catalogue, et le
+ * faux `fetch` y répond ce que le test pose. Ses lignes du registre sont retrouvées par la personne,
+ * propre à ce passage.
+ */
+describe("la révocation du jeton refusé et le registre", () => {
+  const REFRESH_TOKEN = `rt-refusé-${suite}`;
+  const CLIENT = { clientId: "escouade", clientSecret: `secret-${suite}` };
+
+  async function revokeWith(
+    serverIdToRevoke: string,
+    answer: () => Response,
+  ): Promise<{ outcome: unknown; sent: string[] }> {
+    const sent: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: unknown) => {
+      sent.push(String(input));
+      return answer();
+    }) as unknown as typeof fetch;
+    try {
+      const outcome = await store.revokeRefusedGrant({
+        serverId: serverIdToRevoke,
+        userId: brunoId,
+        refreshToken: REFRESH_TOKEN,
+        client: CLIENT,
+      });
+      return { outcome, sent };
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  }
+
+  async function rowsOf(eventType: string, target: string) {
+    return database
+      .select({
+        targetType: auditEvents.targetType,
+        payload: auditEvents.payload,
+      })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.eventType, eventType),
+          eq(auditEvents.targetId, target),
+          eq(sql<string>`${auditEvents.payload} ->> 'actor'`, brunoId),
+        ),
+      );
+  }
+
+  test("révoqué : le registre le dit, sans le jeton ni le client", async () => {
+    const { outcome, sent } = await revokeWith(
+      "google-drive",
+      () => new Response(null, { status: 200 }),
+    );
+    expect(outcome).toEqual({ revoked: true });
+    expect(sent).toEqual(["https://oauth2.googleapis.com/revoke"]);
+    const rows = await rowsOf("mcp.refused_grant_revoked", "google-drive");
+    expect(rows).toEqual([
+      {
+        targetType: "mcp_server",
+        payload: { actor: brunoId, server: "google-drive" },
+      },
+    ]);
+    expect(await rowsOf("mcp.refused_grant_left_live", "google-drive")).toEqual(
+      [],
+    );
+  });
+
+  test("un refus du fournisseur : le jeton reste valable chez lui, et le registre dit pourquoi", async () => {
+    const { outcome } = await revokeWith(
+      "google-drive",
+      () => new Response('{"error":"invalid_token"}', { status: 400 }),
+    );
+    expect(outcome).toEqual({ revoked: false, why: "status_400" });
+    const rows = await rowsOf("mcp.refused_grant_left_live", "google-drive");
+    expect(rows).toEqual([
+      {
+        targetType: "mcp_server",
+        payload: { actor: brunoId, server: "google-drive", why: "status_400" },
+      },
+    ]);
+    // Ni le jeton, ni le secret du client, ni la réponse du fournisseur.
+    const written = JSON.stringify(rows);
+    expect(written).not.toContain(REFRESH_TOKEN);
+    expect(written).not.toContain(CLIENT.clientSecret);
+    expect(written).not.toContain("invalid_token");
+  });
+
+  test("sans point de révocation : rien ne part, et le registre le dit", async () => {
+    // Un connecteur hors du catalogue n'a pas de point de révocation connu d'Escouade.
+    const { outcome, sent } = await revokeWith(
+      serverId,
+      () => new Response(null, { status: 200 }),
+    );
+    expect(outcome).toEqual({ revoked: false, why: "no_revocation_url" });
+    expect(sent).toEqual([]);
+    expect(await rowsOf("mcp.refused_grant_left_live", serverId)).toEqual([
+      {
+        targetType: "mcp_server",
+        payload: { actor: brunoId, server: serverId, why: "no_revocation_url" },
+      },
+    ]);
+  });
+});

@@ -15,7 +15,11 @@ import {
 } from "../../db/schema";
 import { appsPage } from "../../edition";
 import { BROKERED_PROFILE, toolkitOfFor } from "../access";
-import type { AccountRefusal } from "../account-check";
+import {
+  type AccountRefusal,
+  type RefusedGrantRevocation,
+  revokeRefusedGrantAtVendor,
+} from "../account-check";
 import {
   BrokerRefusalError,
   BrokerUnconfiguredError,
@@ -23,7 +27,7 @@ import {
   isFieldScheme,
   type SchemeKind,
 } from "../broker";
-import { mightDestroy } from "../catalogue";
+import { catalogueEntry, mightDestroy } from "../catalogue";
 import {
   asksForArguments,
   askAction as composioAskAction,
@@ -232,6 +236,45 @@ export function connectionMethods(context: StoreContext) {
           reason: input.reason,
         },
       });
+    },
+
+    /**
+     * Escouade (#313) : révoquer chez le fournisseur le jeton d'un consentement refusé au retour, puis
+     * inscrire au registre ce qu'il en est advenu. Le retour l'appelle après avoir répondu
+     * (`oauth-callback.ts`) : la personne ne l'attend pas, et rien ici ne change le refus.
+     *
+     * `mcp.refused_grant_revoked` quand le fournisseur a répondu 200 ; sinon
+     * `mcp.refused_grant_left_live`, avec `why` (`status_400`, `timeout`, `no_revocation_url`…) : le
+     * jeton reste alors valable chez lui jusqu'à son expiration. Ni le jeton, ni le secret du client, ni
+     * la réponse du fournisseur ne vont au registre. Le jeton n'est rangé nulle part.
+     */
+    async revokeRefusedGrant(input: {
+      serverId: string;
+      userId: string;
+      refreshToken: string;
+      client: OAuthClient;
+    }): Promise<RefusedGrantRevocation> {
+      const entry = catalogueEntry(input.serverId);
+      const outcome: RefusedGrantRevocation = entry
+        ? await revokeRefusedGrantAtVendor({
+            entry,
+            client: input.client,
+            refreshToken: input.refreshToken,
+          })
+        : { revoked: false, why: "no_revocation_url" };
+      await recordAuditEvent(auditStore, {
+        eventType: outcome.revoked
+          ? "mcp.refused_grant_revoked"
+          : "mcp.refused_grant_left_live",
+        targetType: "mcp_server",
+        targetId: input.serverId,
+        payload: {
+          actor: input.userId,
+          server: input.serverId,
+          ...(outcome.revoked ? {} : { why: outcome.why }),
+        },
+      });
+      return outcome;
     },
 
     /** A failed Connect client lookup, attributed to the authenticated person and never to raw errors. */

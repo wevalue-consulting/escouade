@@ -396,7 +396,34 @@ Au retour du consentement, Escouade appelle l'outil `notion-get-self` du serveur
 le jeton d'accès que l'échange du code vient de rendre, et compare l'adresse du compte rendu
 (`user.email`) à celle de la personne dans Escouade (#74). Un autre compte, un robot, un compte sans
 adresse ou un serveur qui ne répond pas font refuser la connexion (`mcp.account_refused`). Rien à
-poser pour cela.
+poser pour cela. Toute la lecture, poignée de main MCP comprise, tient en 15 secondes (#313).
+
+Flux sortants du serveur : `mcp.notion.com` seulement. Le serveur MCP (`/mcp`), l'enregistrement du
+client (`/register`) et le point de jetons (`/token`), qui sert aussi à révoquer le jeton d'un
+consentement refusé (#313) : la description du serveur d'autorisation de Notion
+(`/.well-known/oauth-authorization-server`) publie cette adresse comme `revocation_endpoint`. La
+révocation est un `POST` du jeton, de son indice et de l'identifiant du client, sans `grant_type` ni
+secret, sans suivre de redirection.
+
+### Google Drive
+
+Le collègue IA cherche et lit les fichiers du Drive de la personne qui demande, avec son compte
+Google, par l'API REST de Drive (`server/src/plugins/google-drive-rest.ts`), en lecture seule
+(`drive.readonly`). L'administrateur pose le client OAuth dans **Administration → Plugins → Google
+Drive** ; le pas à pas est dans le [guide des administrateurs](guide/administrateurs.md#brancher-google-drive).
+
+Flux sortants du serveur, tous par le même `fetch` du processus serveur, et vers les seules adresses
+épinglées dans `server/src/plugins/catalogue.ts` :
+
+- `oauth2.googleapis.com/token` : l'échange du code, puis du jeton de rafraîchissement à chaque appel ;
+- `www.googleapis.com/drive/v3` : l'API, avec le jeton d'accès de la personne, et, au retour du
+  consentement, la lecture du compte (`about.get`, champ `user.emailAddress`, #74) ;
+- `oauth2.googleapis.com/revoke` (#313) : la révocation du jeton d'un consentement refusé, un `POST`
+  du jeton seul, comme Google le documente, sans le secret du client. Même hôte que le point de
+  jetons : un pare-feu qui admet l'un admet l'autre.
+
+L'échange des jetons, la lecture du compte et la révocation ne suivent aucune redirection. Le
+navigateur de la personne va chez Google pour consentir (`accounts.google.com`).
 
 ## Docs (La Suite numérique) : le compte de chaque personne
 
@@ -426,7 +453,7 @@ jamais complétée ni devinée.
 | `LASUITE_OIDC_AUTHORIZATION_URL` | Le point d'autorisation du fournisseur d'identité, où la personne consent. |
 | `LASUITE_OIDC_TOKEN_URL` | Son point de jetons, où Escouade échange le code puis renouvelle le jeton. |
 | `LASUITE_OIDC_SCOPES` | Facultatif. Les scopes demandés, séparés par des espaces ; `openid` est obligatoire. Par défaut `openid offline_access`. Avec ProConnect, qui ne connaît pas `offline_access` : `openid`. |
-| `LASUITE_OIDC_REVOCATION_URL` | Facultatif. Le point de révocation du même fournisseur (RFC 7009), sur l'hôte de `LASUITE_OIDC_TOKEN_URL`. Posée, Escouade y révoque le jeton de rafraîchissement d'une personne quand il cesse de le détenir : personne retirée d'Escouade, ou connecteur Docs retiré. Keycloak : `…/protocol/openid-connect/revoke`. ProConnect : `https://auth.agentconnect.gouv.fr/api/v2/token/revocation` (publiée dans sa configuration OpenID le 06/12/2026). |
+| `LASUITE_OIDC_REVOCATION_URL` | Facultatif. Le point de révocation du même fournisseur (RFC 7009), sur l'hôte de `LASUITE_OIDC_TOKEN_URL`. Posée, Escouade y révoque le jeton de rafraîchissement d'une personne quand il cesse de le détenir : personne retirée d'Escouade, connecteur Docs retiré, ou consentement refusé au retour parce que le compte rendu n'est pas le sien (#313). Keycloak : `…/protocol/openid-connect/revoke`. ProConnect : `https://auth.agentconnect.gouv.fr/api/v2/token/revocation` (publiée dans sa configuration OpenID le 06/12/2026). |
 
 Les adresses sont en https, sans identifiant, paramètre ni fragment. Une adresse en http n'est
 admise que si son hôte est nommé dans `MCP_ALLOWED_HOSTS` (une pile de test, un réseau interne).
@@ -512,6 +539,12 @@ le jeton reste valable chez le fournisseur jusqu'à son expiration. Les révocat
 après l'autre, chacune attendue 10 secondes au plus : avec un fournisseur qui ne répond pas, retirer
 Docs pour N personnes peut prendre jusqu'à N × 10 secondes. Sans la variable, rien ne part chez le
 fournisseur : le jeton est effacé dans Escouade et expire à sa date.
+
+Un troisième cas (#313) : un consentement refusé au retour, parce que le compte rendu n'est pas
+celui de la personne. Le jeton n'est rangé nulle part, et, avec `LASUITE_OIDC_REVOCATION_URL`, il est
+révoqué de la même façon, après la réponse au navigateur : la personne n'attend pas. Le registre
+inscrit `mcp.refused_grant_revoked`, ou `mcp.refused_grant_left_live` avec la raison
+(`no_revocation_url` sans la variable).
 
 Aucun serveur ne peut être ajouté par adresse sur l'hôte de `LASUITE_DOCS_URL`, même nommé dans
 `MCP_ALLOWED_HOSTS` : ce serait un jeton commun, donc une intégration partagée. Ce refus est vérifié à
@@ -624,7 +657,8 @@ pour le connecteur est ignorée : chaque appel part vers celle de la configurati
 
 Le jeton Fichiers d'une personne est effacé et, avec `LASUITE_OIDC_REVOCATION_URL`, révoqué chez le
 fournisseur d'identité dans les mêmes cas que celui de Docs : personne retirée d'Escouade, ou
-connecteur Fichiers retiré. Une personne ne peut pas encore déconnecter Fichiers elle-même.
+connecteur Fichiers retiré. Une personne ne peut pas encore déconnecter Fichiers elle-même. Le jeton
+d'un consentement refusé au retour (#313) est révoqué de même, après la réponse au navigateur.
 
 Aucun serveur ne peut être ajouté par adresse sur l'hôte de `LASUITE_DRIVE_URL` ni sur celui de
 `LASUITE_DRIVE_STORAGE_URL`, même nommé dans `MCP_ALLOWED_HOSTS`.

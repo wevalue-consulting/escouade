@@ -1007,6 +1007,25 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     prenaient pour porte (Entra, Arcade) passent par la boucle du serveur ou le magasin.
   - Tests : le refus en 403 de la recherche quand `/v1/me` accepte la clé est tenu (erreur
     définitive), et le test de l'enveloppe ne fige plus la forme de la balise (#229).
+- **Comptes vérifiés au consentement : le jeton refusé est révoqué, et la personne lit chez qui
+  agir** (#313, suites de #74). Quand le compte rendu par le fournisseur n'est pas celui de la
+  personne (ou qu'il ne dit pas lequel), rien n'est rangé, comme avant.
+  - **Le jeton refusé est révoqué chez le fournisseur**, après la réponse au navigateur : la personne
+    n'attend pas, et l'issue ne change pas le refus. Docs et Fichiers à
+    `LASUITE_OIDC_REVOCATION_URL` si elle est posée, Google Drive à `oauth2.googleapis.com/revoke`
+    (nouvelle adresse de sortie, le jeton seul), Notion à son point de jetons, qu'il publie comme
+    point de révocation. Le registre inscrit `mcp.refused_grant_revoked`, ou
+    `mcp.refused_grant_left_live` avec la raison (« Non abouti »). Chez Google, la révocation retire
+    tout l'accès que ce compte avait donné à Escouade : si c'était le compte d'une autre personne
+    d'Escouade, sa propre connexion Google Drive peut cesser de marcher, et elle la refait.
+  - **La phrase de la page Connexions nomme le fournisseur** (Google, Notion, ou le fournisseur
+    d'identité pour Docs et Fichiers) et donne les deux causes : une autre personne restée connectée
+    dans ce navigateur, ou son propre compte ouvert à une autre adresse (alias, compte personnel).
+    Le retour envoie un code par fournisseur (`?connected=other-account-google`, par exemple).
+  - **La lecture du compte Notion tient en 15 secondes en tout**, poignée de main MCP comprise : un
+    serveur muet pouvait retenir la personne 75 secondes et plus.
+  - **Le guide des administrateurs a une section « Brancher Google Drive »** : scope, ce qui est
+    lu, vérification du compte, limites.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
