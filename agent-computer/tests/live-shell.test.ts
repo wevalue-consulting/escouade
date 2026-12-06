@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, delimiter, join } from "node:path";
@@ -679,21 +679,22 @@ describe("the line a Mac adds to an output, as these tests leave it out (#296)",
   }, 20_000);
 });
 
+/** Escouade (#301) : un dossier pour le PATH, qui tient un `bash` fait de `script`. */
+function bashIn(name: string, script: string) {
+  const directory = join(root, name);
+  mkdirSync(directory);
+  writeFileSync(join(directory, "bash"), script, { mode: 0o755 });
+  return directory;
+}
+/** Escouade (#301) : un remplaçant de bash qui dit une version fixe. */
+const saying = (version: string) => `#!/bin/sh\necho "${version}"\n`;
+
 /**
  * Escouade (#301) : le bash que prend l'ordinateur. Les remplaçants sont des scripts `#!/bin/sh` qui
  * disent une version fixe. Le bash de la machine n'entre pas en jeu (`tryFirst` vide, à la place de
  * `/bin/bash`) : le résultat est le même sur un Mac et sous Linux.
  */
 describe("the bash the computer takes (#301)", () => {
-  /** Un dossier pour le PATH, qui tient un `bash` fait de `script`. */
-  function bashIn(name: string, script: string) {
-    const directory = join(root, name);
-    mkdirSync(directory);
-    writeFileSync(join(directory, "bash"), script, { mode: 0o755 });
-    return directory;
-  }
-  const saying = (version: string) => `#!/bin/sh\necho "${version}"\n`;
-
   test("a bash 3.2 ahead of a newer one on PATH is passed over, and the first newer one is taken", () => {
     const old = bashIn("old", saying("3 2"));
     const recent = bashIn("recent", saying("5 2"));
@@ -759,5 +760,111 @@ console.log(findBashOn(${JSON.stringify(reading)}, []));`,
     ).toThrow(
       `needs bash 4.4 or newer, and none was found (${join(old, "bash")} is 3.2; ${join(almost, "bash")} is 4.3; ${join(garbled, "bash")} did not give its version). Put one on PATH.`,
     );
+  });
+});
+
+/** Escouade (#374) : vivant, et pas un zombie que son nouveau parent n'a pas encore ramassé. */
+function alive(pid: number): boolean {
+  const state = Bun.spawnSync(["ps", "-o", "stat=", "-p", String(pid)])
+    .stdout.toString()
+    .trim();
+  return state !== "" && !state.startsWith("Z");
+}
+
+/**
+ * Escouade (#374) : le processus qu'un remplaçant a lancé, et dont il a écrit le PID dans `file`,
+ * a-t-il survécu à la sonde ? Il a 2 s pour partir : le signal est envoyé, sa fin peut suivre de
+ * peu. S'il est encore là, il est tué par son PID exact, pour que le test ne laisse rien derrière lui.
+ */
+async function survived(file: string): Promise<boolean> {
+  const pid = Number(readFileSync(file, "utf8").trim());
+  // Un PID illisible vaudrait 0, et `kill(0)` viserait le groupe du test lui-même.
+  if (!Number.isInteger(pid) || pid <= 1) throw new Error(`no PID in ${file}`);
+  const until = Date.now() + 2_000;
+  while (alive(pid) && Date.now() < until) await Bun.sleep(50);
+  if (!alive(pid)) return false;
+  process.kill(pid, "SIGKILL");
+  return true;
+}
+
+/**
+ * Escouade (#374) : suites de la revue de la PR 369. Ce qui passe avant le PATH, ce que dit un bash
+ * en retard, et ce que la sonde laisse derrière elle. Les remplaçants qui lancent un processus
+ * écrivent son PID dans un fichier dont le chemin est écrit en dur : la sonde refait leur
+ * environnement.
+ */
+describe("what is tried first, and what the probe leaves (#374)", () => {
+  test("what is tried first goes ahead of PATH, even of a newer bash there", () => {
+    const first = bashIn("first", saying("4 4"));
+    const newer = bashIn("newer", saying("5 3"));
+    expect(findBashOn(newer, [join(first, "bash")])).toBe(join(first, "bash"));
+  });
+
+  test("by default /bin/bash is tried first, as before: the image keeps the bash it had", () => {
+    const old = bashIn("old", saying("3 2"));
+    let said: string;
+    try {
+      said = findBashOn(old);
+    } catch (error) {
+      said = (error as Error).message;
+    }
+    // Sous Linux (l'image, la CI), /bin/bash est en 5 : il est pris. Sur un Mac, c'est le 3.2 : il
+    // est passé, et l'erreur le nomme en premier. Une machine sans /bin/bash le dit aussi en premier.
+    // Sans ce défaut, seul le remplaçant serait essayé : l'erreur ne nommerait que lui.
+    expect(said).toMatch(/^\/bin\/bash$|none was found \(\/bin\/bash /);
+  });
+
+  test("a bash past the probe's time is said to be late, with the time, and not to be missing", () => {
+    const old = bashIn("old", saying("3 2"));
+    const asleep = bashIn("asleep", "#!/bin/sh\ntrap '' TERM\nexec sleep 20\n");
+    expect(() => findBashOn([old, asleep].join(delimiter), [])).toThrow(
+      `none was found (${join(old, "bash")} is 3.2; ${join(asleep, "bash")} did not answer within 3 s). A bash that did not answer in time may only be slow; the next shell to start will look again.`,
+    );
+  }, 30_000);
+
+  test("what a bash that does not answer has started is stopped with it", async () => {
+    const child = join(root, "child-of-waiting");
+    const waiting = bashIn(
+      "waiting",
+      `#!/bin/sh\nsleep 30 &\necho $! > '${child}'\nwait\n`,
+    );
+    const recent = bashIn("recent", saying("5 2"));
+    const taken = findBashOn([waiting, recent].join(delimiter), []);
+    const outlived = await survived(child);
+    expect({ taken, outlived }).toEqual({
+      taken: join(recent, "bash"),
+      outlived: false,
+    });
+  }, 30_000);
+
+  test("a probe past its time is passed over, even when its bash said a version and ended", async () => {
+    // Il dit 5.2 et finit, mais le `sleep` qu'il laisse garde sa sortie ouverte : Bun attend tout le
+    // délai, et rend un code de sortie 0 avec la version.
+    const child = join(root, "child-of-lingering");
+    const lingering = bashIn(
+      "lingering",
+      `#!/bin/sh\nsleep 30 &\necho $! > '${child}'\necho "5 2"\n`,
+    );
+    const recent = bashIn("recent", saying("4 4"));
+    const taken = findBashOn([lingering, recent].join(delimiter), []);
+    const outlived = await survived(child);
+    expect({ taken, outlived }).toEqual({
+      taken: join(recent, "bash"),
+      outlived: false,
+    });
+  }, 30_000);
+
+  test("what a bash that answers in time has started does not outlive the probe either", async () => {
+    const child = join(root, "child-of-quick");
+    const quick = bashIn(
+      "quick",
+      `#!/bin/sh\nsleep 30 >/dev/null 2>&1 &\necho $! > '${child}'\necho "5 2"\n`,
+    );
+    const taken = findBashOn(quick, []);
+    const outlived = await survived(child);
+    expect({ taken, outlived }).toEqual({
+      taken: join(quick, "bash"),
+      outlived: false,
+    });
   });
 });

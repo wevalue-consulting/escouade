@@ -187,6 +187,11 @@ export function findBash(): string {
  * machine. Un candidat qui ne démarre pas, ne répond pas dans le délai de la sonde, ou ne dit pas
  * sa version, est passé. Faute d'un bash assez récent, l'erreur nomme chaque bash trouvé et sa
  * version.
+ *
+ * Escouade (#374) : un candidat qui a dépassé le délai est dit en retard, avec le délai, et non
+ * muet. L'erreur ne conseille plus alors d'installer un bash : celui qui n'a pas répondu à temps
+ * peut n'être que lent (une machine chargée), et le shell suivant refait la recherche, puisque
+ * `findBash` ne garde pas un échec.
  */
 export function findBashOn(
   path: string,
@@ -205,8 +210,16 @@ export function findBashOn(
     ),
   ];
   const found: string[] = [];
+  let late = false;
   for (const candidate of candidates) {
     const version = bashVersion(candidate);
+    if (version === "late") {
+      late = true;
+      found.push(
+        `${candidate} did not answer within ${BASH_PROBE_TIMEOUT_MS / 1000} s`,
+      );
+      continue;
+    }
     if (
       version &&
       (version.major > 4 || (version.major === 4 && version.minor >= 4))
@@ -219,29 +232,41 @@ export function findBashOn(
     );
   }
   const tried = found.length > 0 ? ` (${found.join("; ")})` : "";
+  const advice = late
+    ? "A bash that did not answer in time may only be slow; the next shell to start will look again."
+    : "Put one on PATH.";
   throw new Error(
-    `The computer's shell needs bash 4.4 or newer, and none was found${tried}. Put one on PATH.`,
+    `The computer's shell needs bash 4.4 or newer, and none was found${tried}. ${advice}`,
   );
 }
 
 /**
- * Escouade (#301) : ce que la sonde attend un bash, qui répond en quelques millisecondes. La sonde
- * bloque le processus de l'ordinateur : un candidat qui ne répond pas ne doit pas le figer.
+ * Escouade (#301) : le temps que la sonde laisse à un bash, qui répond en quelques millisecondes.
+ * La sonde bloque le processus de l'ordinateur : un candidat qui ne répond pas ne doit pas le figer.
  */
 const BASH_PROBE_TIMEOUT_MS = 3_000;
 
 /**
- * Escouade (#301) : la version d'un bash, ou rien s'il ne démarre pas, ne répond pas à temps ou ne
- * la dit pas.
+ * Escouade (#301) : la version d'un bash, `"late"` s'il a dépassé le délai, ou rien s'il ne démarre
+ * pas ou ne la dit pas.
  *
  * Au-delà du délai, le candidat est tué par SIGKILL, qu'on ne peut ni ignorer ni intercepter, et
- * Bun rend `exitCode` à null (`exitedDueToTimeout`) : il est passé. La sonde tourne sans
- * `BASH_ENV`, car `bash -c` exécuterait d'abord le fichier qu'il nomme, et ce que ce fichier écrit
- * se mêlerait à la version.
+ * Bun rend `exitedDueToTimeout` : il est passé. La sonde tourne sans `BASH_ENV`, car `bash -c`
+ * exécuterait d'abord le fichier qu'il nomme, et ce que ce fichier écrit se mêlerait à la version.
+ *
+ * Escouade (#374) : le délai dépassé se lit avant le code de sortie. Bun le dépasse aussi quand le
+ * candidat a dit une version et fini, mais qu'un processus qu'il a lancé garde sa sortie ouverte :
+ * `exitCode` vaut alors 0 (mesuré avec Bun 1.4.3). Un tel candidat a tenu l'ordinateur tout le
+ * délai, et ce n'est pas un bash : il est passé comme les autres.
+ *
+ * Escouade (#374) : la sonde tourne dans son propre groupe de processus (`detached`, soit `setsid`),
+ * et ce groupe est tué après elle, qu'elle ait fini ou dépassé le délai. SIGKILL au délai n'atteint
+ * que le candidat : ce qu'il a lancé lui survivait, rattaché au processus 1. Un vrai bash ne lance
+ * rien pour un `echo`, qui est interne : son groupe est déjà vide, et le signal ne trouve personne.
  */
 function bashVersion(
   candidate: string,
-): { major: number; minor: number } | undefined {
+): { major: number; minor: number } | "late" | undefined {
   let answer: string;
   try {
     const probe = Bun.spawnSync(
@@ -255,8 +280,11 @@ function bashVersion(
         env: { ...process.env, BASH_ENV: undefined },
         timeout: BASH_PROBE_TIMEOUT_MS,
         killSignal: "SIGKILL",
+        detached: true,
       },
     );
+    stopGroup(probe.pid);
+    if (probe.exitedDueToTimeout) return "late";
     if (probe.exitCode !== 0) return undefined;
     answer = probe.stdout.toString();
   } catch {
@@ -271,6 +299,20 @@ function bashVersion(
   )
     return undefined;
   return { major, minor };
+}
+
+/**
+ * Escouade (#374) : tue le groupe de processus d'une sonde, mené par `pid`. Seulement pour le PID
+ * d'un enfant : `kill(-0)` viserait le groupe de l'ordinateur lui-même, et `kill(-1)` tous les
+ * processus qu'il peut atteindre.
+ */
+function stopGroup(pid: number): void {
+  if (!Number.isInteger(pid) || pid <= 1) return;
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    // Plus personne dans le groupe : la sonde n'a rien laissé derrière elle.
+  }
 }
 
 /**
