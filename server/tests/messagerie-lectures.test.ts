@@ -564,50 +564,89 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
     return { brut, pieces };
   }
 
+  /**
+   * `travail`, et la taille de chaque rassemblement (`Buffer.concat`) fait pendant lui. Lues AVANT
+   * de retirer l'espion : `mockRestore` vide `mock.calls`, et une lecture faite après ne voyait
+   * jamais rien (#350).
+   */
+  async function rassemblementsPendant<T>(travail: () => Promise<T>) {
+    const espion = spyOn(Buffer, "concat");
+    try {
+      const valeur = await travail();
+      const tailles = espion.mock.calls.map(([morceaux]) =>
+        (morceaux as readonly Uint8Array[]).reduce(
+          (total, morceau) => total + morceau.length,
+          0,
+        ),
+      );
+      // Un témoin : l'espion voit bien les rassemblements.
+      expect(tailles.length).toBeGreaterThan(0);
+      return { valeur, tailles };
+    } finally {
+      espion.mockRestore();
+    }
+  }
+
   test("la même liste, dans le même ordre et aux mêmes tailles que les pièces gardées, sans rien rassembler", async () => {
     const { brut, pieces } = await messageAPieces();
     const tailles = pieces.map((piece) => piece.content.length);
 
-    // Ce que garde `read_attachment` : chaque pièce entière.
-    const entiere = await lireSource(brut, true);
-    expect(entiere.pieces.map((piece) => piece.contenu.length)).toEqual(
-      tailles,
-    );
-    expect(
-      entiere.pieces[0]?.contenu.equals(pieces[0]?.content ?? Buffer.alloc(0)),
-    ).toBe(true);
-
     // Ce que lisent `read_mail` et `summarize_mail` : la liste seule. Le contenu de chaque pièce passe
     // en flux, compté : aucune pièce ne le porte, et rien n'est rassemblé à la taille d'une pièce.
-    const rassembles = spyOn(Buffer, "concat");
-    let liste: Awaited<ReturnType<typeof lireSource>>;
-    try {
-      liste = await lireSource(brut, false);
-    } finally {
-      rassembles.mockRestore();
-    }
-    const taillesRassemblees = rassembles.mock.calls.map(([morceaux]) =>
-      (morceaux as readonly Uint8Array[]).reduce(
-        (total, morceau) => total + morceau.length,
-        0,
-      ),
+    const { valeur: liste, tailles: rassemblees } = await rassemblementsPendant(
+      () => lireSource(brut),
     );
-    for (const taille of tailles)
-      expect(taillesRassemblees).not.toContain(taille);
+    for (const taille of tailles) expect(rassemblees).not.toContain(taille);
     for (const piece of liste.pieces) expect("contenu" in piece).toBe(false);
-    expect(liste.pieces).toEqual(
-      entiere.pieces.map(({ contenu: _contenu, ...listee }) => listee),
-    );
+    expect(liste.gardee).toBeNull();
     expect(liste.pieces.map((piece) => piece.octets)).toEqual(tailles);
-    expect(liste.entetes).toEqual(entiere.entetes);
-    expect(liste.texte).toBe(entiere.texte);
     expect(liste.entetes.join("\n")).toContain(
       "1. plan.bin (application/zip, 300000 bytes); 2. notes.txt (text/plain, 23 bytes); 3. rapport.pdf (application/pdf,",
     );
+
+    // Ce que garde `read_attachment` : la pièce demandée, entière, sous le numéro que la liste lui
+    // donne. La liste, les en-têtes et le texte sont ceux de `read_mail`.
+    for (const [rang, attendue] of pieces.entries()) {
+      const lu = await lireSource(brut, rang + 1);
+      expect(lu.gardee?.contenu.equals(attendue.content)).toBe(true);
+      expect(lu.gardee?.octets).toBe(attendue.content.length);
+      expect(lu.pieces).toEqual(liste.pieces);
+      expect(lu.entetes).toEqual(liste.entetes);
+      expect(lu.texte).toBe(liste.texte);
+    }
+    // Un numéro au-delà de la liste ne garde rien.
+    expect((await lireSource(brut, pieces.length + 1)).gardee).toBeNull();
   });
 
-  /** Un message à une seule pièce binaire de `taille` octets. */
-  async function messageAUnePiece(taille: number) {
+  test("read_attachment ne rassemble que la pièce demandée, jamais les autres pièces du message (#350)", async () => {
+    // Trois pièces de tailles distinctes : chaque rassemblement se reconnaît à sa taille.
+    const tailles = [300_000, 310_000, 320_000];
+    const brut = await new MailComposer({
+      from: "Bob Martin <bob@ministere.test>",
+      to: IDENTIFIANT,
+      subject: "Trois archives",
+      text: "Les trois archives, ci-jointes.",
+      attachments: tailles.map((taille, rang) => ({
+        filename: `archive-${rang + 1}.bin`,
+        content: Buffer.alloc(taille, rang + 1),
+        contentType: "application/zip",
+      })),
+    })
+      .compile()
+      .build();
+    const { valeur: lu, tailles: vus } = await rassemblementsPendant(() =>
+      lireSource(brut, 2),
+    );
+    expect(vus.filter((taille) => taille === 310_000)).toHaveLength(1);
+    expect(vus).not.toContain(300_000);
+    expect(vus).not.toContain(320_000);
+    expect(lu.gardee?.nom).toBe("archive-2.bin");
+    expect(lu.gardee?.contenu.equals(Buffer.alloc(310_000, 2))).toBe(true);
+    expect(lu.pieces.map((piece) => piece.octets)).toEqual(tailles);
+  });
+
+  /** Un message à `nombre` pièces binaires de `taille` octets chacune. */
+  async function messageAPiecesDe(taille: number, nombre = 1) {
     const contenu = Buffer.alloc(taille);
     for (let rang = 0; rang < taille; rang += 4093) contenu[rang] = rang % 251;
     return new MailComposer({
@@ -615,24 +654,27 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
       to: IDENTIFIANT,
       subject: "Archive",
       text: "L'archive, ci-jointe.",
-      attachments: [
-        {
-          filename: "archive.bin",
-          content: contenu,
-          contentType: "application/zip",
-        },
-      ],
+      attachments: Array.from({ length: nombre }, (_, rang) => ({
+        filename: `archive-${rang + 1}.bin`,
+        content: contenu,
+        contentType: "application/zip",
+      })),
     })
       .compile()
       .build();
   }
 
-  test("la liste ne retient pas le contenu d'une pièce pendant l'analyse : ce qui reste en mémoire à la fin de la pièce (revue de la PR 342)", async () => {
-    // Le test d'avant voit qu'aucune pièce n'est rassemblée. Celui-ci voit qu'aucun morceau n'est
-    // gardé en route : à la fin de chaque pièce, le ramasse-miettes forcé, la mémoire des octets
-    // (`arrayBuffers`) ne doit pas porter la pièce quand seule la liste est demandée.
-    const taille = 4_000_000;
-    const source = await messageAUnePiece(taille);
+  /**
+   * Ce que l'analyse de `source` retient en mémoire hors du tas (`external`) à la fin de sa
+   * DERNIÈRE pièce, le ramasse-miettes forcé, au-delà de ce qu'il y avait avant : `release` est
+   * enveloppé, et la mesure prise juste avant que l'analyse ne reprenne. Une mesure par élément de
+   * `numeros`, la pièce gardée cette fois-là (aucune pour `undefined`).
+   *
+   * `external`, pas `arrayBuffers` (#350) : sous Bun 1.4.3, `arrayBuffers` ne compte que les
+   * `ArrayBuffer` créés comme tels, ni `Buffer.alloc` ni `Buffer.concat`. Il voyait les morceaux
+   * que le décodeur rend, pas la pièce rassemblée : une pièce gardée entière n'y pesait rien.
+   */
+  async function retenuALaFin(source: Buffer, numeros: (number | undefined)[]) {
     const lire = MailParser.prototype.read;
     let aLaFin = Number.NaN;
     const espion = spyOn(MailParser.prototype, "read").mockImplementation(
@@ -645,27 +687,54 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
           const liberer = donnee.release;
           donnee.release = () => {
             Bun.gc(true);
-            aLaFin = process.memoryUsage().arrayBuffers;
+            aLaFin = process.memoryUsage().external;
             liberer();
           };
         }
         return donnee;
       } as never,
     );
-    const retenu = async (garder: boolean) => {
-      Bun.gc(true);
-      const avant = process.memoryUsage().arrayBuffers;
-      await (garder ? lireSource(source, true) : lireSource(source, false));
-      return aLaFin - avant;
-    };
     try {
-      await retenu(false); // mise en route
-      const liste = await retenu(false);
-      const entiere = await retenu(true);
-      expect(entiere - liste).toBeGreaterThan(taille / 2);
+      const mesures: number[] = [];
+      for (const numero of numeros) {
+        Bun.gc(true);
+        const avant = process.memoryUsage().external;
+        await lireSource(source, numero);
+        mesures.push(aLaFin - avant);
+      }
+      return mesures;
     } finally {
       espion.mockRestore();
     }
+  }
+
+  test("la liste ne retient pas le contenu d'une pièce pendant l'analyse : ce qui reste en mémoire à la fin de la pièce (revue de la PR 342)", async () => {
+    // Le test d'avant voit qu'aucune pièce n'est rassemblée. Celui-ci voit qu'aucun morceau n'est
+    // gardé en route : à la fin de la pièce, le ramasse-miettes forcé, la mémoire hors du tas
+    // (`external`) ne doit pas porter la pièce quand seule la liste est demandée.
+    const taille = 4_000_000;
+    const source = await messageAPiecesDe(taille);
+    // Une mise en route, la liste, puis la pièce gardée entière.
+    const [, liste = Number.NaN, entiere = Number.NaN] = await retenuALaFin(
+      source,
+      [undefined, undefined, 1],
+    );
+    expect(entiere - liste).toBeGreaterThan(taille / 2);
+  });
+
+  test("read_attachment ne retient que la pièce demandée pendant l'analyse : ni les autres, ni ses morceaux une fois rassemblés (#350)", async () => {
+    // Trois pièces de 4 Mo, la première demandée. À la fin de la dernière, il ne doit rester
+    // qu'elle : une pièce, pas trois (toutes gardées, comme avant #350), ni deux (les morceaux des
+    // autres pièces retenus sans être rassemblés, ou ceux de la pièce gardée retenus après son
+    // rassemblement).
+    const taille = 4_000_000;
+    const source = await messageAPiecesDe(taille, 3);
+    const [, liste = Number.NaN, gardee = Number.NaN] = await retenuALaFin(
+      source,
+      [undefined, undefined, 1],
+    );
+    expect(gardee - liste).toBeGreaterThan(taille / 2);
+    expect(gardee - liste).toBeLessThan(taille * 1.5);
   });
 });
 
@@ -700,16 +769,16 @@ describe("la file elle-même, sans messagerie (#317)", () => {
     const derriere = suivie(file("a", memePersonne.lecture));
     // Dans la file commune comme dans la voie de la personne : la réponse vient au délai, pas à la
     // fin de la lecture qui tient la place. Et elle dit où le délai est échu : dans la file commune,
-    // le déploiement est occupé ; dans la voie, c'est la lecture précédente de la personne qui n'est
-    // pas finie (revue de la PR 342).
+    // le déploiement est occupé ; dans la voie, ce sont les lectures que la personne a demandées
+    // avant celle-ci qui ne sont pas finies (revue de la PR 342, #350).
     expect(await avant(autrePersonne.promesse)).toEqual({
       occupee: "instance",
     });
     expect(await avant(derriere.promesse)).toEqual({ occupee: "voie" });
-    // Ce que le collègue IA lit : sa lecture précédente, pas le déploiement.
+    // Ce que le collègue IA lit : ses propres lectures, pas le déploiement.
     const phrase = lectureOccupee({ occupee: "voie" }).text;
     expect(phrase).toContain(
-      "la lecture de message précédente de cette personne n'était pas finie",
+      "lectures de messages que cette personne a demandées avant celle-ci",
     );
     expect(phrase).not.toContain("sur ce déploiement");
     a.lacher();
@@ -717,6 +786,29 @@ describe("la file elle-même, sans messagerie (#317)", () => {
     await LAISSER_VENIR();
     expect(autre.commencee).toBe(false);
     expect(memePersonne.commencee).toBe(false);
+  });
+
+  test("le délai échu dans la voie : la phrase vaut pour une comme pour sept lectures devant (#350)", async () => {
+    // Trois lectures d'une même personne : la première lit, les deux autres attendent dans sa voie,
+    // l'une derrière une lecture, l'autre derrière deux. Les deux reçoivent la même phrase.
+    const file = creerFileDeLectures({ attenteMs: 50 });
+    const a = tache("p");
+    const enCours = file("p", a.lecture);
+    const deuxieme = suivie(file("p", tache("p").lecture));
+    const troisieme = suivie(file("p", tache("p").lecture));
+    expect(await avant(deuxieme.promesse)).toEqual({ occupee: "voie" });
+    expect(await avant(troisieme.promesse)).toEqual({ occupee: "voie" });
+    a.lacher();
+    expect(await enCours).toEqual({ lu: "p" });
+
+    const phrase = lectureOccupee({ occupee: "voie" }).text;
+    // Ni « la lecture précédente », au singulier, ni le seul nombre d'une voie pleine.
+    expect(phrase).not.toContain("la lecture de message précédente");
+    expect(phrase).toContain("une ou plusieurs lectures de messages");
+    expect(phrase).toContain(`jusqu'à ${parPersonne - 1}, lues une à la fois`);
+    expect(phrase).toContain(`${LIMITES_LECTURES.attenteMs / 1000} secondes`);
+    expect(phrase).toContain("une fois celles-ci finies");
+    expect(transientAnswer(lectureOccupee({ occupee: "voie" }))).toBe(false);
   });
 
   test("Stop, dans la file commune : la demande sort tout de suite, sa place passe à la suivante, et elle ne s'exécute jamais", async () => {
