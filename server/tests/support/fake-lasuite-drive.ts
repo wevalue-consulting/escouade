@@ -1,0 +1,616 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Escouade (#76) : un faux Fichiers (Drive, La Suite numérique) pour les tests du connecteur, sur le
+ * modèle du faux Docs (`fake-lasuite.ts`). Trois serveurs locaux :
+ * - Fichiers : son API externe (`/external_api/v1.0`, serveur de ressources OIDC) et la route de ses
+ *   fichiers (`/media/item/<id>/<nom>`), comme le proxy de Drive les sert ;
+ * - le stockage objet (S3), où part le contenu d'un dépôt, à l'adresse pré-signée que Fichiers rend ;
+ * - « ailleurs » : un serveur qui ne doit jamais rien recevoir. Une adresse pré-signée ou une adresse
+ *   de contenu qui y mène doit être refusée avant le réseau ; il enregistre tout, pour le vérifier.
+ *
+ * Et un fournisseur d'identité, comme celui du faux Docs : son point de jetons, avec rotation du
+ * jeton de rafraîchissement, pour les tests qui passent par le magasin de connecteurs.
+ *
+ * Ce faux suit Drive v1.1.1 (vérifié sur une vraie instance de `docker/lasuite/`) sur ce que le
+ * connecteur utilise, et seulement là :
+ * - un jeton inconnu reçoit un 401 ; une personne ne voit que les éléments auxquels elle a accès, et
+ *   un élément qu'elle ne peut pas ouvrir répond 403, un inconnu 404 ; les erreurs ont la forme de
+ *   drf-standardized-errors (`{"type", "errors": [{"code", "detail", "attr"}]}`) ;
+ * - une liste est paginée et ne montre que les éléments de premier niveau ; `?title=` filtre sans
+ *   tenir compte de la casse ; `search` cherche dans toute l'arborescence, s'il est ouvert, sinon 403 ;
+ * - `retrieve` rend `type`, `mimetype`, `size`, `upload_state`, `url` (la route du fichier),
+ *   `computed_link_reach`, `nb_accesses` et `abilities.children_create` ;
+ * - créer un fichier (`POST /items/` ou `/items/{dossier}/children/`) demande `type: file`, un nom et
+ *   une taille ; l'élément naît `pending`, invisible des listes, et la réponse porte `policy`, une
+ *   adresse pré-signée du stockage objet, qui signe `content-length`, `host` et `x-amz-acl` ;
+ * - le stockage objet refuse un PUT dont la taille ou l'ACL ne sont pas celles signées ;
+ * - `upload-ended` vérifie que l'objet reçu a la taille réservée, puis passe l'élément `ready` (Drive
+ *   l'analyse d'abord ; le faux saute cette étape) ;
+ * - la route d'un fichier ne sert son contenu qu'à un jeton qui a le droit de le lire, quand la
+ *   lecture par jeton est ouverte (`media_auth`) ; sinon 403, comme la configuration livrée par Drive.
+ *
+ * Tout ce qui arrive est enregistré. Ce que le connecteur ne doit jamais demander (partage,
+ * suppression, modification, déplacement, `download`) répond 405 et est gardé à part.
+ */
+
+export type FakeItem = {
+  id: string;
+  title: string;
+  type: "file" | "folder";
+  /** Pour un fichier : son contenu. */
+  content?: string | Uint8Array;
+  mimetype?: string;
+  /** Les personnes qui peuvent l'ouvrir. La première en est propriétaire. */
+  readers: string[];
+  /** Les personnes qui peuvent y déposer (un dossier) ou le modifier. */
+  editors: string[];
+  parentId?: string;
+  updatedAt?: string;
+  uploadState?: "pending" | "analyzing" | "ready" | "suspicious";
+  linkReach?: "restricted" | "authenticated" | "public";
+  /**
+   * Un fichier dont la route sert plus que ce que ses métadonnées annoncent : `size` vaut
+   * `declaredSize`, et la route envoie `streamedBytes` octets (un en-tête PDF, puis du remplissage),
+   * morceau par morceau, en comptant ce que le client a tiré (`streams`).
+   */
+  declaredSize?: number;
+  streamedBytes?: number;
+};
+
+/** Ce que le client a tiré d'un contenu servi en flux, sur ce que la route pouvait servir. */
+export type StreamRecord = { pulled: number; total: number };
+
+export type DriveRequest = {
+  method: string;
+  path: string;
+  query: Record<string, string>;
+  owner: string | null;
+  authorization: string | null;
+  contentType: string | null;
+  body: string | null;
+};
+
+export type StorageRequest = {
+  method: string;
+  path: string;
+  query: Record<string, string>;
+  headers: Record<string, string>;
+  body: Uint8Array;
+};
+
+const API = "/external_api/v1.0";
+/** Un type tel qu'un en-tête HTTP le porte : la route d'un fichier ne sert que de l'ASCII visible. */
+const headerSafe = (value: string) => value.replace(/[^\x20-\x7e]/g, "");
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const BUCKET = "/drive-media-storage";
+
+export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
+  const items = new Map(input.items.map((item) => [item.id, { ...item }]));
+  const requests: DriveRequest[] = [];
+  const forbiddenRequests: DriveRequest[] = [];
+  const storageRequests: StorageRequest[] = [];
+  const elsewhereRequests: StorageRequest[] = [];
+  /** Les objets du stockage, par clé (`item/<id>/<nom>`). */
+  const objects = new Map<string, Uint8Array>();
+  /** Les tailles réservées, par élément. */
+  const reserved = new Map<string, number>();
+  const accessTokens = new Map<string, string>();
+  const refreshTokens = new Map<string, string>();
+  const tokenRequests: URLSearchParams[] = [];
+  let minted = 0;
+  let searchOpen = true;
+  let contentByToken = true;
+  /** Quand une adresse est posée, la policy rendue y mène, au lieu du stockage configuré. */
+  let policyOrigin: string | null = null;
+  /** Quand une adresse est posée, l'`url` d'un fichier y mène, au lieu de la route de Fichiers. */
+  let contentOrigin: string | null = null;
+  let redirectEverythingTo: string | null = null;
+  /** Quand une adresse est posée, le stockage répond à un envoi par une redirection qui y mène. */
+  let storageRedirectTo: string | null = null;
+  /** Quand une adresse est posée, la route d'un fichier répond par une redirection qui y mène. */
+  let mediaRedirectTo: string | null = null;
+  const streams = new Map<string, StreamRecord>();
+
+  const issueAccessToken = (owner: string) => {
+    minted += 1;
+    const token = `access-${owner}-${minted}`;
+    accessTokens.set(token, owner);
+    return token;
+  };
+  const issueRefreshToken = (owner: string) => {
+    minted += 1;
+    const token = `refresh-${owner}-${minted}`;
+    refreshTokens.set(token, owner);
+    return token;
+  };
+
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+  const error = (status: number, code: string, detail: string) =>
+    json(status, {
+      type: "client_error",
+      errors: [{ code, detail, attr: null }],
+    });
+  const denied = () =>
+    error(
+      403,
+      "permission_denied",
+      "You do not have permission to perform this action.",
+    );
+
+  const record = (request: Request, url: URL, body: string | null) => {
+    const authorization = request.headers.get("authorization");
+    const token = authorization?.startsWith("Bearer ")
+      ? authorization.slice("Bearer ".length)
+      : null;
+    return {
+      method: request.method,
+      path: url.pathname,
+      query: Object.fromEntries(url.searchParams),
+      owner: token ? (accessTokens.get(token) ?? null) : null,
+      authorization,
+      contentType: request.headers.get("content-type"),
+      body,
+    } satisfies DriveRequest;
+  };
+
+  const lineage = (item: FakeItem) => {
+    const chain: FakeItem[] = [];
+    for (
+      let current: FakeItem | undefined = item;
+      current;
+      current = current.parentId ? items.get(current.parentId) : undefined
+    )
+      chain.push(current);
+    return chain;
+  };
+  const canRead = (item: FakeItem, owner: string) =>
+    lineage(item).some((ancestor) => ancestor.readers.includes(owner));
+  const canEdit = (item: FakeItem, owner: string) =>
+    lineage(item).some((ancestor) => ancestor.editors.includes(owner));
+  const listed = (item: FakeItem) =>
+    (item.uploadState ?? "ready") !== "pending";
+  const fileKey = (item: FakeItem) => `item/${item.id}/${item.title}`;
+
+  let storageOrigin = "";
+  let driveOrigin = "";
+  const summary = (item: FakeItem) => {
+    const reach =
+      lineage(item).find((ancestor) => ancestor.linkReach)?.linkReach ??
+      "restricted";
+    const bytes =
+      item.content === undefined
+        ? undefined
+        : typeof item.content === "string"
+          ? new TextEncoder().encode(item.content).byteLength
+          : item.content.byteLength;
+    return {
+      id: item.id,
+      title: item.title,
+      type: item.type,
+      updated_at: item.updatedAt ?? "2026-12-01T09:00:00Z",
+      created_at: "2026-12-01T09:00:00Z",
+      numchild: [...items.values()].filter(
+        (child) => child.parentId === item.id && listed(child),
+      ).length,
+      upload_state: item.type === "file" ? (item.uploadState ?? "ready") : null,
+      mimetype: item.type === "file" ? (item.mimetype ?? "text/plain") : null,
+      size: item.type === "file" ? (item.declaredSize ?? bytes ?? null) : null,
+      url:
+        item.type === "file"
+          ? `${contentOrigin ?? driveOrigin}/media/${encodeURI(fileKey(item))}`
+          : null,
+      link_reach: item.linkReach ?? "restricted",
+      computed_link_reach: reach,
+      nb_accesses: new Set(
+        lineage(item).flatMap((ancestor) => ancestor.readers),
+      ).size,
+    };
+  };
+  const page = (list: FakeItem[]) =>
+    json(200, {
+      count: list.length,
+      next: null,
+      previous: null,
+      results: list.map(summary),
+    });
+
+  const driveServer = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(request) {
+      const url = new URL(request.url);
+      const body =
+        request.method === "GET"
+          ? null
+          : await request.text().catch(() => null);
+      const sent = record(request, url, body);
+      requests.push(sent);
+      const owner = sent.owner;
+
+      if (redirectEverythingTo) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: `${redirectEverythingTo}${url.pathname}` },
+        });
+      }
+
+      // La route d'un fichier, comme le proxy de Fichiers la sert.
+      if (request.method === "GET" && url.pathname.startsWith("/media/")) {
+        const key = decodeURI(url.pathname.slice("/media/".length));
+        const id = key.split("/")[1] ?? "";
+        const item = items.get(id);
+        if (!item || !owner || !contentByToken || !canRead(item, owner))
+          return error(403, "permission_denied", "Forbidden");
+        if (mediaRedirectTo)
+          return new Response(null, {
+            status: 302,
+            headers: { location: `${mediaRedirectTo}${url.pathname}` },
+          });
+        if (item.streamedBytes !== undefined) {
+          const record: StreamRecord = { pulled: 0, total: item.streamedBytes };
+          streams.set(id, record);
+          const chunk = new Uint8Array(64 * 1024).fill(0x20);
+          chunk.set(new TextEncoder().encode("%PDF-1.4\n"));
+          return new Response(
+            new ReadableStream({
+              pull(controller) {
+                const left = record.total - record.pulled;
+                if (left <= 0) return controller.close();
+                const part =
+                  left < chunk.byteLength ? chunk.slice(0, left) : chunk;
+                record.pulled += part.byteLength;
+                controller.enqueue(part);
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/pdf" } },
+          );
+        }
+        const content = item.content ?? "";
+        // Une copie : `Response` veut un tableau sur un `ArrayBuffer`, pas sur un tampon partagé.
+        return new Response(
+          typeof content === "string" ? content : new Uint8Array(content),
+          {
+            status: 200,
+            headers: {
+              "content-type": headerSafe(item.mimetype ?? "text/plain"),
+            },
+          },
+        );
+      }
+
+      if (!url.pathname.startsWith(`${API}/`)) {
+        return error(404, "not_found", "Not found.");
+      }
+      if (!owner) {
+        return error(
+          401,
+          "authentication_failed",
+          "Login failed: No user found for the given access token.",
+        );
+      }
+      const segments = url.pathname
+        .slice(API.length)
+        .split("/")
+        .filter(Boolean);
+
+      // GET /users/me/
+      if (request.method === "GET" && segments.join("/") === "users/me") {
+        return json(200, {
+          id: `user-${owner}`,
+          email: `${owner}@ministere.test`,
+        });
+      }
+
+      // GET /items/ : le premier niveau visible ; ?title= filtre.
+      if (request.method === "GET" && segments.join("/") === "items") {
+        const title = url.searchParams.get("title")?.toLowerCase() ?? "";
+        return page(
+          [...items.values()]
+            .filter(
+              (item) =>
+                item.readers.includes(owner) &&
+                !(
+                  item.parentId &&
+                  canRead(items.get(item.parentId) as FakeItem, owner)
+                ),
+            )
+            .filter(listed)
+            .filter((item) => item.title.toLowerCase().includes(title))
+            .sort((a, b) =>
+              (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""),
+            ),
+        );
+      }
+
+      // GET /items/search/ : toute l'arborescence, si l'action est ouverte.
+      if (request.method === "GET" && segments.join("/") === "items/search") {
+        if (!searchOpen) return denied();
+        const title = url.searchParams.get("title")?.toLowerCase() ?? "";
+        return page(
+          [...items.values()]
+            .filter((item) => canRead(item, owner))
+            .filter(listed)
+            .filter((item) => item.title.toLowerCase().includes(title)),
+        );
+      }
+
+      // POST /items/ et POST /items/{id}/children/ : réserver un fichier.
+      const atTop = segments.length === 1 && segments[0] === "items";
+      const under =
+        segments.length === 3 &&
+        segments[0] === "items" &&
+        UUID.test(segments[1] ?? "") &&
+        segments[2] === "children";
+      if (request.method === "POST" && (atTop || under)) {
+        let parent: FakeItem | undefined;
+        if (under) {
+          parent = items.get(segments[1] ?? "");
+          if (!parent)
+            return error(404, "not_found", "No Item matches the given query.");
+          if (!canRead(parent, owner) || !canEdit(parent, owner))
+            return denied();
+          if (parent.type !== "folder")
+            return error(
+              400,
+              "item_create_child_type_folder_only",
+              "Only folders can have children.",
+            );
+        }
+        const asked = JSON.parse(body ?? "null") as {
+          type?: unknown;
+          filename?: unknown;
+          size?: unknown;
+        } | null;
+        if (asked?.type !== "file")
+          return error(400, "invalid", "The connector only reserves files.");
+        if (typeof asked.filename !== "string" || asked.filename === "")
+          return json(400, {
+            type: "validation_error",
+            errors: [
+              {
+                code: "required",
+                detail: "This field is required for files.",
+                attr: "filename",
+              },
+            ],
+          });
+        if (typeof asked.size !== "number")
+          return json(400, {
+            type: "validation_error",
+            errors: [
+              {
+                code: "required",
+                detail: "This field is required for uploads.",
+                attr: "size",
+              },
+            ],
+          });
+        minted += 1;
+        const id = `00000000-0000-4000-8000-${String(minted).padStart(12, "0")}`;
+        const item: FakeItem = {
+          id,
+          title: asked.filename,
+          type: "file",
+          readers: [owner],
+          editors: [owner],
+          ...(parent ? { parentId: parent.id } : {}),
+          uploadState: "pending",
+          mimetype: "application/octet-stream",
+          updatedAt: "2026-12-06T10:00:00Z",
+        };
+        items.set(id, item);
+        reserved.set(id, asked.size);
+        const key = encodeURI(fileKey(item));
+        const policy = `${policyOrigin ?? storageOrigin}${BUCKET}/${key}?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=test%2F20261206%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261206T100000Z&X-Amz-Expires=60&X-Amz-SignedHeaders=content-length%3Bhost%3Bx-amz-acl&X-Amz-Signature=${"0".repeat(64)}`;
+        return json(201, { ...summary(item), policy });
+      }
+
+      // POST /items/{id}/upload-ended/
+      if (
+        request.method === "POST" &&
+        segments.length === 3 &&
+        segments[0] === "items" &&
+        segments[2] === "upload-ended"
+      ) {
+        const item = items.get(segments[1] ?? "");
+        if (!item)
+          return error(404, "not_found", "No Item matches the given query.");
+        if (!canEdit(item, owner)) return denied();
+        if (item.uploadState !== "pending")
+          return error(
+            400,
+            "item_upload_state_not_pending",
+            "This action is only available for items in PENDING state.",
+          );
+        const object = objects.get(fileKey(item));
+        if (!object) return error(400, "missing", "The file was not uploaded.");
+        if (object.byteLength !== reserved.get(item.id))
+          return error(
+            400,
+            "file_size_mismatch",
+            "The uploaded file size does not match the reserved size.",
+          );
+        item.content = object;
+        item.uploadState = "ready";
+        item.mimetype = item.title.endsWith(".md")
+          ? "text/markdown"
+          : item.title.endsWith(".csv")
+            ? "text/csv"
+            : "text/plain";
+        return json(200, summary(item));
+      }
+
+      // GET /items/{id}/ et GET /items/{id}/children/
+      if (
+        request.method === "GET" &&
+        segments[0] === "items" &&
+        UUID.test(segments[1] ?? "") &&
+        (segments.length === 2 ||
+          (segments.length === 3 && segments[2] === "children"))
+      ) {
+        const item = items.get(segments[1] ?? "");
+        if (!item)
+          return error(404, "not_found", "No Item matches the given query.");
+        if (!canRead(item, owner)) return denied();
+        if (segments.length === 2) {
+          return json(200, {
+            ...summary(item),
+            abilities: {
+              retrieve: true,
+              children_create: item.type === "folder" && canEdit(item, owner),
+            },
+          });
+        }
+        return page(
+          [...items.values()].filter(
+            (child) => child.parentId === item.id && listed(child),
+          ),
+        );
+      }
+
+      forbiddenRequests.push(sent);
+      return error(
+        405,
+        "method_not_allowed",
+        `Method "${request.method}" not allowed.`,
+      );
+    },
+  });
+
+  const storageLike = (sink: StorageRequest[], store: boolean) =>
+    Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      async fetch(request) {
+        const url = new URL(request.url);
+        const bytes = new Uint8Array(await request.arrayBuffer());
+        sink.push({
+          method: request.method,
+          path: url.pathname,
+          query: Object.fromEntries(url.searchParams),
+          headers: Object.fromEntries(request.headers),
+          body: bytes,
+        });
+        if (!store) return new Response("nobody here", { status: 200 });
+        if (storageRedirectTo)
+          return new Response(null, {
+            status: 307,
+            headers: { location: `${storageRedirectTo}${url.pathname}` },
+          });
+        if (request.method !== "PUT" || !url.pathname.startsWith(`${BUCKET}/`))
+          return new Response("<Error><Code>MethodNotAllowed</Code></Error>", {
+            status: 405,
+          });
+        if (request.headers.get("x-amz-acl") !== "private")
+          return new Response(
+            "<Error><Code>SignatureDoesNotMatch</Code></Error>",
+            { status: 403 },
+          );
+        const key = decodeURI(url.pathname.slice(BUCKET.length + 1));
+        const id = key.split("/")[1] ?? "";
+        if (Number(request.headers.get("content-length")) !== reserved.get(id))
+          return new Response(
+            "<Error><Code>SignatureDoesNotMatch</Code></Error>",
+            { status: 403 },
+          );
+        objects.set(key, bytes);
+        return new Response(null, { status: 200 });
+      },
+    });
+  const idp = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(request) {
+      const form = new URLSearchParams(await request.text());
+      tokenRequests.push(form);
+      if (form.get("grant_type") !== "refresh_token")
+        return json(400, { error: "unsupported_grant_type" });
+      const presented = form.get("refresh_token") ?? "";
+      const owner = refreshTokens.get(presented);
+      if (!owner) return json(400, { error: "invalid_grant" });
+      // Rotation : le jeton présenté ne servira plus.
+      refreshTokens.delete(presented);
+      return json(200, {
+        token_type: "Bearer",
+        expires_in: 300,
+        access_token: issueAccessToken(owner),
+        refresh_token: issueRefreshToken(owner),
+        scope: "openid offline_access",
+      });
+    },
+  });
+  const storage = storageLike(storageRequests, true);
+  const elsewhere = storageLike(elsewhereRequests, false);
+
+  driveOrigin = `http://127.0.0.1:${driveServer.port}`;
+  storageOrigin = `http://127.0.0.1:${storage.port}`;
+  const elsewhereOrigin = `http://127.0.0.1:${elsewhere.port}`;
+  const idpOrigin = `http://127.0.0.1:${idp.port}`;
+  const allowedHosts = [
+    `127.0.0.1:${driveServer.port}`,
+    `127.0.0.1:${storage.port}`,
+    `127.0.0.1:${elsewhere.port}`,
+    `127.0.0.1:${idp.port}`,
+  ].join(",");
+
+  return {
+    driveOrigin,
+    driveApiUrl: `${driveOrigin}${API}`,
+    storageOrigin,
+    elsewhereOrigin,
+    bucketPath: BUCKET,
+    allowedHosts,
+    /** La configuration qui désigne ce faux, dépôt ouvert sur le seau du faux stockage. */
+    environment(): Record<string, string> {
+      return {
+        LASUITE_DRIVE_URL: driveOrigin,
+        LASUITE_OIDC_AUTHORIZATION_URL: `${idpOrigin}/realms/lasuite/protocol/openid-connect/auth`,
+        LASUITE_OIDC_TOKEN_URL: `${idpOrigin}/realms/lasuite/protocol/openid-connect/token`,
+        LASUITE_DRIVE_STORAGE_URL: `${storageOrigin}${BUCKET}`,
+        MCP_ALLOWED_HOSTS: allowedHosts,
+      };
+    },
+    items,
+    objects,
+    requests,
+    forbiddenRequests,
+    storageRequests,
+    elsewhereRequests,
+    tokenRequests,
+    issueAccessToken,
+    issueRefreshToken,
+    setSearchOpen(open: boolean) {
+      searchOpen = open;
+    },
+    setContentByToken(open: boolean) {
+      contentByToken = open;
+    },
+    policyOn(origin: string | null) {
+      policyOrigin = origin;
+    },
+    contentOn(origin: string | null) {
+      contentOrigin = origin;
+    },
+    redirectEverythingTo(origin: string | null) {
+      redirectEverythingTo = origin;
+    },
+    storageRedirectsTo(origin: string | null) {
+      storageRedirectTo = origin;
+    },
+    mediaRedirectsTo(origin: string | null) {
+      mediaRedirectTo = origin;
+    },
+    streams,
+    stop() {
+      driveServer.stop(true);
+      storage.stop(true);
+      elsewhere.stop(true);
+      idp.stop(true);
+    },
+  };
+}

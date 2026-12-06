@@ -6,6 +6,7 @@ import type { ToolArgumentInspection } from "./content-governance";
 import * as driveRest from "./google-drive-rest";
 import * as grist from "./grist";
 import * as laSuiteDocs from "./lasuite-docs";
+import * as laSuiteDrive from "./lasuite-drive";
 import type { ListedTool, McpCallResult } from "./mcp";
 import * as mcp from "./mcp";
 import * as messagerie from "./messagerie";
@@ -176,7 +177,8 @@ export type VendorTransport = {
    * Escouade (#73) : ce que la carte doit montrer et que seul le fournisseur sait, lu avec le compte
    * de la personne avant la carte. Rend les arguments que l'appel porte désormais (la carte, la règle
    * et le transport voient les mêmes), un refus quand la lecture échoue, ou null quand l'outil n'a
-   * rien à lire. Docs y lit le document parent d'une création (`lasuite-docs.ts`).
+   * rien à lire. Docs y lit le document parent d'une création (`lasuite-docs.ts`), Fichiers le dossier
+   * d'un dépôt (`lasuite-drive.ts`).
    *
    * `connection` n'est ouverte qu'à la demande : un outil sans lecture ne coûte ni jeton ni réseau.
    * Le refus est consigné au registre en `before_approval_read`.
@@ -210,6 +212,8 @@ export type TransportKind =
   | "google-drive-rest"
   | "microsoft-graph"
   | "lasuite-docs"
+  // Escouade (#76) : Fichiers (Drive) de La Suite, à l'adresse de LASUITE_DRIVE_URL (voir ./lasuite-drive.ts).
+  | "lasuite-drive"
   // Escouade : le Grist de ce déploiement, à l'adresse de LASUITE_GRIST_URL (voir ./grist.ts).
   | "grist"
   | "builtin-routines"
@@ -249,6 +253,7 @@ const TRANSPORTS: Record<TransportKind, VendorTransport> = {
   "google-drive-rest": driveRest,
   "microsoft-graph": microsoftGraph,
   "lasuite-docs": laSuiteDocs,
+  "lasuite-drive": laSuiteDrive,
   grist,
   "builtin-routines": builtinRoutines,
   composio,

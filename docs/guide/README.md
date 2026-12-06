@@ -45,7 +45,8 @@ Points d'attention à ce stade :
   branché en test, et s'installe en images figées ([`docs/grist.md`](../grist.md)) ; **Microsoft 365** (sans envoi de courriel), **Notion** et **Docs** sont branchés
   en test, avec le compte de chaque personne ; la messagerie **IMAP et SMTP** est branchée en test,
   avec l'accès de chaque personne dans le coffre et chaque envoi soumis à sa validation ; **Fichiers**
-  (La Suite) est à venir.
+  (La Suite) est branché en test, avec le compte de chaque personne et chaque dépôt soumis à sa
+  validation.
 
 ## Règle de mise à jour
 

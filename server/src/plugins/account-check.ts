@@ -21,7 +21,8 @@ import { transportFor } from "./transport";
  * raison.
  *
  * Qui dit le compte, et comment ({@link accountReaderFor}) :
- * - Docs : son transport, `GET users/me/` → `email` ({@link VendorTransport.accountOf}).
+ * - Docs et Fichiers (#76) : leur transport, `GET users/me/` → `email`
+ *   ({@link VendorTransport.accountOf}).
  * - Google Drive : son transport, `about.get` → `user.emailAddress`, avec le scope déjà accordé
  *   (`drive.readonly`). Google ne rend que l'adresse principale du compte : un alias, ou un compte
  *   Google à une autre adresse que celle d'Escouade, est refusé.

@@ -520,6 +520,118 @@ reste, à retirer à la main dans **Administration → Plugins**.
 [`docker/lasuite/`](../docker/lasuite/README.md) démarre Docs v6.1.1 et Keycloak sur la machine, avec
 deux personnes de test, et décrit le branchement d'Escouade.
 
+## Fichiers (La Suite numérique) : le compte de chaque personne
+
+Le collègue IA cherche, lit et dépose des fichiers dans l'instance Fichiers (le Drive de La Suite) de
+l'administration, avec le compte de la personne qui demande. Comme Docs, Fichiers y est un
+**serveur de ressources OIDC** : son API externe (`/external_api/v1.0`) reçoit le jeton d'accès que
+le fournisseur d'identité a délivré à Escouade pour cette personne, le fait vérifier par ce
+fournisseur (introspection) et n'ouvre que ce que la personne peut ouvrir. Le connecteur est servi
+dans le déploiement (`server/src/plugins/lasuite-drive.ts`) : aucun serveur MCP tiers ne voit le
+jeton. Fichiers a sa propre entrée, **Administration → Plugins → Fichiers**, et la personne le
+connecte à part, même si Docs est déjà connecté.
+
+**Ce que le collègue IA fait** : chercher des fichiers et des dossiers par leur nom, lister le premier
+niveau et un dossier, lire un fichier texte ou un PDF, et déposer un fichier texte (`.md`, `.txt`,
+`.csv`, 1 Mo au plus) au premier niveau ou dans un dossier. **Chaque dépôt est soumis à la personne,
+à chaque fois** : seuls « Autoriser une fois » et « Refuser » sont proposés. **Il ne modifie, ne
+renomme, ne déplace, ne partage et ne supprime aucun fichier** : ces outils n'existent pas.
+
+### Variables
+
+Fermé par défaut : sans `LASUITE_DRIVE_URL`, Fichiers n'existe pas pour Escouade, même si Docs est
+branché. Une variable posée mais invalide ferme le connecteur ; elle n'est jamais complétée ni
+devinée.
+
+| Variable | Signification |
+|---|---|
+| `LASUITE_DRIVE_URL` | L'adresse de l'instance Fichiers, sans chemin : `https://fichiers.ministere.fr`. Le chemin de l'API est celui du code. |
+| `LASUITE_DRIVE_STORAGE_URL` | Facultative. Le stockage objet de Fichiers et son seau, tels qu'ils paraissent dans les adresses de dépôt que Fichiers rend : `https://s3.ministere.fr/drive-media-storage`. Le contenu d'un fichier déposé n'est envoyé qu'à une adresse de même origine dont le chemin commence par celui-ci. Sans elle, **le dépôt est fermé** (refusé avant la carte) ; la lecture reste ouverte. |
+| `LASUITE_OIDC_AUTHORIZATION_URL`, `LASUITE_OIDC_TOKEN_URL` | Les mêmes que pour Docs : le fournisseur d'identité est commun. Requises. |
+| `LASUITE_OIDC_SCOPES`, `LASUITE_OIDC_REVOCATION_URL` | Facultatives, les mêmes que pour Docs. Avec la seconde, Escouade révoque aussi le jeton Fichiers d'une personne quand il cesse de le détenir. |
+
+Les adresses suivent les règles de Docs : https, sans identifiant, paramètre ni fragment ; http pour
+un hôte nommé dans `MCP_ALLOWED_HOSTS` ; jamais l'adresse des identifiants du cloud. L'hôte de
+`LASUITE_DRIVE_STORAGE_URL` est celui des adresses pré-signées de Fichiers : celui de
+`AWS_S3_DOMAIN_REPLACE` chez Fichiers quand elle est posée, celui de `AWS_S3_ENDPOINT_URL` sinon. Le
+chemin est celui du seau (`AWS_STORAGE_BUCKET_NAME`) quand le stockage nomme le seau dans le chemin ;
+quand il le nomme dans l'hôte, l'adresse n'a pas de chemin.
+
+### Côté Fichiers
+
+L'exploitant de l'instance Fichiers (v1.1.1 testée) pose dans l'environnement du backend :
+
+| Variable de Fichiers | Valeur |
+|---|---|
+| `OIDC_RESOURCE_SERVER_ENABLED` | `True` |
+| `OIDC_OP_URL`, `OIDC_OP_INTROSPECTION_ENDPOINT` | L'émetteur et le point d'introspection du fournisseur. |
+| `OIDC_RS_CLIENT_ID`, `OIDC_RS_CLIENT_SECRET` | Le client avec lequel Fichiers interroge l'introspection (celui de Fichiers suffit). |
+| `OIDC_RS_AUDIENCE_CLAIM` | `client_id` avec Keycloak. |
+| `OIDC_RS_ALLOWED_AUDIENCES` | L'identifiant du client d'Escouade. Un jeton délivré à un autre client est refusé. |
+| `EXTERNAL_API` | Un dictionnaire **Python** (`True`, pas `true`) : `{"items": {"enabled": True, "actions": ["list", "retrieve", "children", "create", "upload_ended", "search", "media_auth"]}, "item_access": {"enabled": False, "actions": []}, "item_invitation": {"enabled": False, "actions": []}, "users": {"enabled": True, "actions": ["get_me"]}}`. `search` cherche dans toute l'arborescence (sans elle, la recherche se limite au premier niveau) ; `media_auth` sert le contenu des fichiers (voir la route ci-dessous) ; `create` et `upload_ended` servent au dépôt ; `get_me` à vérifier, au retour du consentement, que le compte est celui de la personne. |
+| `MEDIA_BASE_URL` | L'origine de `LASUITE_DRIVE_URL`, la même au caractère près (`https://fichiers.ministere.fr`). Fichiers en fait l'adresse du contenu de chaque fichier (`url`), et Escouade ne lit un contenu qu'à l'origine de `LASUITE_DRIVE_URL` : avec une autre origine, chaque lecture est refusée (« outside its own file route »). |
+| `AWS_S3_UPLOAD_ACL` | Laisser `private`, sa valeur par défaut : l'ACL est alors signée dans l'adresse de dépôt, et Escouade envoie `private`, jamais une autre. |
+
+Laisser `item_access` et `item_invitation` fermés : Escouade n'en a pas besoin, et ils ouvriraient le
+partage à tout client admis.
+
+**La route du proxy.** Fichiers sert le contenu d'un fichier par son proxy nginx (`/media/…`), qui
+fait vérifier chaque demande par le backend (`auth_request`). La configuration livrée par Fichiers
+la fait vérifier par l'API du navigateur, qui ne lit que le cookie de session : elle refuse toute
+application, Escouade comprise. Une demande qui porte un jeton doit être vérifiée par l'API externe.
+Dans la configuration nginx de Fichiers, ajouter la table et changer la destination de `/media-auth` :
+
+```nginx
+map $http_authorization $drive_media_auth_api {
+    "~*^Bearer\s" external_api;
+    default api;
+}
+
+location /media-auth {
+    internal;
+    proxy_pass http://drive_backend/$drive_media_auth_api/v1.0/items/media-auth/;
+    # … le reste du bloc livré par Fichiers, inchangé
+}
+```
+
+Le navigateur passe toujours par l'API du navigateur ; le jeton de la personne ne va jamais au
+stockage objet, où nginx remplace `Authorization` par la signature S3. La configuration complète,
+essayée, est dans [`docker/lasuite/drive/drive.conf`](../docker/lasuite/drive/drive.conf). Sans cette
+route ou sans `media_auth`, la recherche et les listes marchent, et le collègue IA dit qu'il ne peut
+pas lire le contenu.
+
+Deux comportements de Fichiers à connaître :
+
+- **Une personne doit s'être connectée une fois à Fichiers** avant que son collègue IA puisse
+  l'utiliser : Fichiers ne crée pas de compte depuis l'API externe. Sinon, la connexion de Fichiers
+  est refusée dès le retour du consentement (`mcp.account_refused`, `account_unknown`).
+- **Un fichier déposé est analysé avant d'être servi** (antivirus de Fichiers) : tant que l'analyse
+  dure, il est listé mais pas lisible.
+
+### Flux sortants
+
+Du serveur Escouade : le point de jetons et, s'il est posé, le point de révocation du fournisseur
+d'identité ; l'API de Fichiers (`LASUITE_DRIVE_URL` + `/external_api/v1.0`) ; la route d'un fichier
+chez Fichiers (`LASUITE_DRIVE_URL` + `/media/item/<id>/<nom>`, l'adresse que Fichiers donne pour CE
+fichier, vérifiée avant l'appel) ; et, pour un dépôt, l'adresse pré-signée du stockage objet, admise
+seulement sur `LASUITE_DRIVE_STORAGE_URL`. Le jeton de la personne ne part que vers Fichiers ; le
+contenu déposé part au stockage objet **sans** le jeton, avec l'ACL `private` quand elle est signée.
+Aucune redirection n'est suivie, ni de Fichiers ni du stockage objet. L'adresse enregistrée en base
+pour le connecteur est ignorée : chaque appel part vers celle de la configuration.
+
+Le jeton Fichiers d'une personne est effacé et, avec `LASUITE_OIDC_REVOCATION_URL`, révoqué chez le
+fournisseur d'identité dans les mêmes cas que celui de Docs : personne retirée d'Escouade, ou
+connecteur Fichiers retiré. Une personne ne peut pas encore déconnecter Fichiers elle-même.
+
+Aucun serveur ne peut être ajouté par adresse sur l'hôte de `LASUITE_DRIVE_URL` ni sur celui de
+`LASUITE_DRIVE_STORAGE_URL`, même nommé dans `MCP_ALLOWED_HOSTS`.
+
+### Pile de test
+
+[`docker/lasuite/`](../docker/lasuite/README.md) démarre aussi Fichiers v1.1.1 (sur
+`localhost:8072`, stockage sur `localhost:9002`), derrière le même Keycloak que Docs, avec la route
+du proxy ci-dessus.
+
 ## Grist (La Suite numérique) : la clé d'un compte de service
 
 Un collègue IA lit, ajoute et met à jour des enregistrements dans les documents Grist de

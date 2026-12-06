@@ -53,7 +53,13 @@ import {
   gristConfiguration,
 } from "./grist-config";
 // Escouade : la configuration La Suite du déploiement. `lasuite.ts` n'importe pas le catalogue.
-import { type LaSuiteConfiguration, laSuiteConfiguration } from "./lasuite";
+import {
+  LASUITE_DRIVE_VARIABLES,
+  type LaSuiteConfiguration,
+  type LaSuiteDriveConfiguration,
+  laSuiteConfiguration,
+  laSuiteDriveConfiguration,
+} from "./lasuite";
 // Escouade (#5) : la configuration de la messagerie. `messagerie-config.ts` n'importe pas le catalogue.
 import {
   type ConfigurationMessagerie,
@@ -130,10 +136,12 @@ export type CatalogueAuth =
        * configuration La Suite du déploiement (`LASUITE_OIDC_AUTHORIZATION_URL`,
        * `LASUITE_OIDC_TOKEN_URL`, voir `lasuite.ts`), comme ses scopes (`LASUITE_OIDC_SCOPES`). Chaque
        * administration a le sien (ProConnect, Keycloak) : aucun hôte ne peut être épinglé pour toutes.
+       * `lasuite-drive` (#76) : les mêmes variables, mais lues avec celle de Fichiers
+       * (`LASUITE_DRIVE_URL`) et non celle de Docs, pour que chacun s'ouvre sans l'autre.
        * `authorizationUrl` et `tokenUrl` restent alors vides, et {@link oauthEndpointsFor} est le seul
        * à rendre les vraies, ou null quand la configuration manque.
        */
-      issuer?: "lasuite";
+      issuer?: "lasuite" | "lasuite-drive";
       /**
        * What to ask a person to consent to. Narrow on purpose: a scope granted by everybody who
        * connects and used by nothing is a permission nobody remembers agreeing to. Empty for a
@@ -182,11 +190,12 @@ export type CatalogueEntry = {
   /**
    * Escouade : l'hôte n'est ni épinglé ni tapé par un administrateur, il est celui que l'exploitant a
    * écrit dans la configuration du déploiement, relue à chaque usage : celle de La Suite pour Docs
-   * (`LASUITE_DOCS_URL`), celle de Grist pour Grist (`LASUITE_GRIST_URL`, `grist-config.ts`).
+   * (`LASUITE_DOCS_URL`), celle de Fichiers pour Fichiers (`LASUITE_DRIVE_URL`, #76), celle de Grist
+   * pour Grist (`LASUITE_GRIST_URL`, `grist-config.ts`).
    * `host` est alors null, et aucun hôte venu d'un appelant ou de la base n'est jamais pris à sa place
    * (voir {@link hostAdmissible} et {@link resolveServerUrl}).
    */
-  configuredBy?: "lasuite" | "grist";
+  configuredBy?: "lasuite" | "lasuite-drive" | "grist";
   /** The path the MCP endpoint is served at. Frozen here, never taken from a caller. */
   path: string;
   /**
@@ -355,8 +364,12 @@ export function oauthEndpointsFor(
   scopes?: readonly string[];
 } | null {
   // Escouade : La Suite, dont les adresses sont celles de la configuration, ou aucune.
-  if (auth.issuer === "lasuite") {
-    const configuration = laSuiteFor(environment);
+  if (auth.issuer === "lasuite" || auth.issuer === "lasuite-drive") {
+    // Escouade (#76) : Fichiers lit les mêmes adresses, ouvertes par sa propre configuration.
+    const configuration =
+      auth.issuer === "lasuite"
+        ? laSuiteFor(environment)
+        : laSuiteDriveFor(environment);
     if (!configuration) return null;
     return {
       authorizationUrl: configuration.authorizationUrl,
@@ -422,6 +435,56 @@ export function laSuiteSetupRefusal(
     read.refusal ??
     "Docs is not set up on this deployment: LASUITE_DOCS_URL, LASUITE_OIDC_AUTHORIZATION_URL and LASUITE_OIDC_TOKEN_URL are not set."
   );
+}
+
+/**
+ * Escouade (#76) : la configuration Fichiers (Drive) de ce déploiement, ou null quand elle manque ou
+ * ne vaut rien. Le seul chemin du catalogue vers `LASUITE_DRIVE_*` ; `MCP_ALLOWED_HOSTS` y décide du
+ * http, pour l'API comme pour le stockage objet.
+ */
+export function laSuiteDriveFor(
+  environment: Record<string, string | undefined> = process.env,
+): LaSuiteDriveConfiguration | null {
+  const read = laSuiteDriveConfiguration(
+    environment,
+    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
+  );
+  return read.ok ? read.configuration : null;
+}
+
+/**
+ * Escouade (#76) : pourquoi Fichiers ne peut pas servir sur ce déploiement, ou null s'il le peut. La
+ * phrase nomme la variable à poser ou à corriger.
+ */
+export function laSuiteDriveSetupRefusal(
+  environment: Record<string, string | undefined> = process.env,
+): string | null {
+  const read = laSuiteDriveConfiguration(
+    environment,
+    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
+  );
+  if (read.ok) return null;
+  if (read.refusal) return read.refusal;
+  // Sans refus, `LASUITE_DRIVE_URL` manque : ne nommer qu'elle quand Docs a déjà posé le reste.
+  const missing = LASUITE_DRIVE_VARIABLES.filter(
+    (name) => (environment[name]?.trim() ?? "") === "",
+  );
+  return `Drive is not set up on this deployment: ${missing.join(", ")} ${missing.length > 1 ? "are" : "is"} not set.`;
+}
+
+/**
+ * Escouade : l'origine configurée d'une entrée dont l'hôte vient de La Suite (Docs ou Fichiers), ou
+ * null quand l'entrée n'en est pas une ou que sa configuration manque.
+ */
+function laSuiteOriginOf(
+  entry: CatalogueEntry,
+  environment: Record<string, string | undefined>,
+): string | null {
+  if (entry.configuredBy === "lasuite")
+    return laSuiteFor(environment)?.docsOrigin ?? null;
+  if (entry.configuredBy === "lasuite-drive")
+    return laSuiteDriveFor(environment)?.driveOrigin ?? null;
+  return null;
 }
 
 /**
@@ -988,6 +1051,63 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
       "https://github.com/suitenumerique/docs/blob/v6.1.1/documentation/resource_server.md",
   },
   /*
+   * Escouade (#76) : Fichiers (Drive), le stockage de fichiers de La Suite numérique, avec le compte de
+   * la personne qui demande.
+   *
+   * Par l'API externe de Fichiers (`/external_api/v1.0`), serveur de ressources OIDC comme Docs,
+   * derrière le même fournisseur d'identité : le jeton de la personne, vérifié par introspection, et
+   * ses seuls droits. Servi dans le processus (`lasuite-drive.ts`), pour les mêmes raisons que Docs.
+   *
+   * L'hôte et les adresses OAuth sont ceux de la configuration (`LASUITE_DRIVE_URL` et les
+   * `LASUITE_OIDC_*`, `lasuite.ts`) : fermé tant qu'elle manque, ouvert sans Docs. Lecture libre ; la
+   * seule écriture, déposer un fichier, est soumise à la personne à chaque fois (`alwaysAsk`), et son
+   * contenu ne part que vers le stockage objet nommé dans `LASUITE_DRIVE_STORAGE_URL`. Ni partage, ni
+   * suppression, ni déplacement, ni modification d'un fichier existant.
+   */
+  {
+    key: "lasuite-drive",
+    title: "Fichiers",
+    vendor: "La Suite numérique",
+    summary:
+      "Fichiers (Drive, La Suite numérique) de la personne qui demande : chercher, lire, déposer. Chaque dépôt lui est soumis.",
+    personalSummary:
+      "Vos fichiers dans Fichiers (Drive, La Suite numérique) : chercher, lire, déposer. Chaque dépôt vous est soumis.",
+    host: null,
+    configuredBy: "lasuite-drive",
+    path: "/external_api/v1.0",
+    transport: "lasuite-drive",
+    auth: {
+      kind: "user-oauth",
+      // Vides : les adresses sont celles de la configuration, rendues par `oauthEndpointsFor`.
+      authorizationUrl: "",
+      tokenUrl: "",
+      issuer: "lasuite-drive",
+      // Remplacés par ceux de la configuration (`LASUITE_OIDC_SCOPES`, `openid offline_access` sinon).
+      scopes: Object.freeze(["openid"]),
+    },
+    writeTools: Object.freeze(["upload_file"]),
+    /*
+     * Tous les outils de `lasuite-drive.ts` qui ne font que lire. Un outil ajouté plus tard au
+     * transport est une écriture tant qu'il n'est pas nommé ici.
+     */
+    readTools: Object.freeze([
+      "search_files",
+      "list_files",
+      "list_folder",
+      "read_file",
+    ]),
+    alwaysAsk: Object.freeze(["upload_file"]),
+    alwaysAskReasons: Object.freeze({
+      upload_file:
+        "Le fichier est déposé dans Fichiers à votre nom ; dans un dossier, il est aussitôt visible de ceux qui y ont accès. Chaque dépôt vous est soumis.",
+    }),
+    // À la racine, Fichiers crée l'élément en accès restreint : seule la personne l'ouvre.
+    shownWholeWhen: Object.freeze({ upload_file: "folderId" }),
+    askerAccountOnly: true,
+    docsUrl:
+      "https://github.com/suitenumerique/drive/blob/v1.1.1/docs/resource_server.md",
+  },
+  /*
    * Escouade : Grist, les tableaux de La Suite numérique, dans l'organisation Grist réservée à ce
    * déploiement (spec 05, « Ce qu'on ajoute », 1).
    *
@@ -1277,6 +1397,11 @@ export function closedEntryRefusal(
     const refusal = laSuiteSetupRefusal(environment);
     if (refusal) return `${refusal} Nothing was sent to Docs.`;
   }
+  // Escouade (#76) : Fichiers de même, avec sa propre configuration.
+  if (entry?.configuredBy === "lasuite-drive") {
+    const refusal = laSuiteDriveSetupRefusal(environment);
+    if (refusal) return `${refusal} Nothing was sent to Drive.`;
+  }
   // Escouade (#5) : la messagerie est fermée tant que sa configuration manque ou ne vaut rien. La
   // phrase nomme la variable en cause.
   if (entry?.transport === "messagerie") {
@@ -1347,8 +1472,12 @@ export function hostAdmissible(
   if (entry.configuredBy === "grist") {
     return gristFor(environment)?.origin === host;
   }
-  if (entry.configuredBy === "lasuite") {
-    return laSuiteFor(environment)?.docsOrigin === host;
+  if (
+    entry.configuredBy === "lasuite" ||
+    entry.configuredBy === "lasuite-drive"
+  ) {
+    const origin = laSuiteOriginOf(entry, environment);
+    return origin !== null && origin === host;
   }
   const pattern = PATTERNS.get(entry.key);
   if (!pattern) return false;
@@ -1380,8 +1509,8 @@ export function resolveServerUrl(
 
   // Escouade : pour La Suite, l'hôte de la configuration ; celui d'un appelant n'est jamais lu.
   const host =
-    entry.configuredBy === "lasuite"
-      ? (laSuiteFor(environment)?.docsOrigin ?? null)
+    entry.configuredBy === "lasuite" || entry.configuredBy === "lasuite-drive"
+      ? laSuiteOriginOf(entry, environment)
       : (entry.host ?? instanceHost ?? null);
   if (host === null) return null;
   if (!hostAdmissible(entry, host, environment)) return null;
@@ -1641,13 +1770,22 @@ function askerAccountOnlyEntryAt(
 ): CatalogueEntry | null {
   for (const entry of CATALOGUE) {
     if (!entry.askerAccountOnly) continue;
-    // Escouade : l'hôte de Docs est celui de la configuration La Suite, quand il y en a une.
+    // Escouade : l'hôte de Docs est celui de la configuration La Suite, quand il y en a une ; celui
+    // de Fichiers, la sienne (#76), et son stockage objet aussi : un serveur ajouté par adresse sur
+    // l'un ou l'autre partirait avec un jeton partagé là où Fichiers n'envoie que celui de la
+    // personne, ou le contenu de ses fichiers.
     const pinned =
-      entry.configuredBy === "lasuite"
-        ? (laSuiteFor(environment)?.docsOrigin ?? null)
+      entry.configuredBy === "lasuite" || entry.configuredBy === "lasuite-drive"
+        ? laSuiteOriginOf(entry, environment)
         : entry.host;
     if (pinned === null) continue;
     if (new URL(pinned).hostname.toLowerCase() === host) return entry;
+    const storage =
+      entry.configuredBy === "lasuite-drive"
+        ? (laSuiteDriveFor(environment)?.storage?.origin ?? null)
+        : null;
+    if (storage !== null && new URL(storage).hostname.toLowerCase() === host)
+      return entry;
   }
   return null;
 }

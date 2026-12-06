@@ -233,8 +233,8 @@ describe("every curated entry is asked which credential it takes", () => {
     expect(CATALOGUE.length).toBeGreaterThan(0);
     // Escouade : la recherche web est fermée par défaut ; elle est ouverte ici pour que chaque
     // entrée soit jugée sur sa clé, et non refusée avant d'y arriver. SearXNG aussi (#41).
-    // Docs (La Suite) et Grist n'existent que configurés : une configuration https, pour la même
-    // raison.
+    // Docs et Fichiers (La Suite) et Grist n'existent que configurés : une configuration https, pour
+    // la même raison.
     const opened: Record<string, string> = {
       OPENBOT_WEB_RESEARCH_VENDORS: WEB_RESEARCH_VENDORS.join(","),
       SEARXNG_URL: "http://searxng.test:8080",
@@ -243,6 +243,8 @@ describe("every curated entry is asked which credential it takes", () => {
         "https://auth.ministere.example/realms/agents/protocol/openid-connect/auth",
       LASUITE_OIDC_TOKEN_URL:
         "https://auth.ministere.example/realms/agents/protocol/openid-connect/token",
+      // Escouade (#76) : Fichiers, derrière le même fournisseur d'identité.
+      LASUITE_DRIVE_URL: "https://fichiers.ministere.example",
       LASUITE_GRIST_URL: "https://grist.ministere.example",
       LASUITE_GRIST_API_KEY: "0123456789abcdef0123456789abcdef01234567",
       LASUITE_GRIST_ORG: "escouade",

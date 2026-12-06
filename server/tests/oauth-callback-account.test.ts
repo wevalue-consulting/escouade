@@ -23,11 +23,11 @@ import { notionPerson, notionSelfServer } from "./support/notion-self";
  * personne d'Escouade qui a commencé le parcours. Sinon rien n'est rangé, le registre le dit, et la
  * personne est renvoyée vers une phrase qui dit quoi faire.
  *
- * Par la vraie route de retour, pour chaque connecteur vérifié : Docs, Google Drive et Notion. Le
- * magasin est simulé ; le fournisseur aussi, par `fetch` : son point de jetons, et la lecture du
- * compte (`users/me/` pour Docs, `about` pour Drive). Pour Notion, l'appel de `notion-get-self` passe
- * par le vrai client MCP, jusqu'à un serveur MCP de test (`MCPMock`) vers lequel le faux `fetch`
- * renvoie les requêtes faites à `mcp.notion.com/mcp`.
+ * Par la vraie route de retour, pour chaque connecteur vérifié : Docs, Fichiers (#76), Google Drive
+ * et Notion. Le magasin est simulé ; le fournisseur aussi, par `fetch` : son point de jetons, et la
+ * lecture du compte (`users/me/` pour Docs et Fichiers, `about` pour Drive). Pour Notion, l'appel de
+ * `notion-get-self` passe par le vrai client MCP, jusqu'à un serveur MCP de test (`MCPMock`) vers
+ * lequel le faux `fetch` renvoie les requêtes faites à `mcp.notion.com/mcp`.
  */
 
 const KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -37,12 +37,16 @@ const OTHER_ACCOUNT = `${APP}/connections?connected=other-account`;
 const ACCESS_TOKEN = "at-de-ce-consentement";
 
 const DOCS_ACCOUNT = "https://docs.example.test/external_api/v1.0/users/me/";
+const FICHIERS_ACCOUNT =
+  "https://fichiers.example.test/external_api/v1.0/users/me/";
 const DRIVE_ACCOUNT =
   "https://www.googleapis.com/drive/v3/about?fields=user%28emailAddress%29";
 const NOTION_MCP = "https://mcp.notion.com/mcp";
 
 const ENVIRONMENT: Record<string, string> = {
   LASUITE_DOCS_URL: "https://docs.example.test",
+  // #76 : Fichiers, derrière le même fournisseur d'identité.
+  LASUITE_DRIVE_URL: "https://fichiers.example.test",
   LASUITE_OIDC_AUTHORIZATION_URL: "https://idp.example.test/realms/x/auth",
   LASUITE_OIDC_TOKEN_URL: "https://idp.example.test/realms/x/token",
   MICROSOFT_365_TENANT_ID: "contoso.onmicrosoft.com",
@@ -164,7 +168,7 @@ async function withVendor<T>(
       });
     }
     if (account === null) return json(500, { error: "unavailable" });
-    if (url.startsWith(DOCS_ACCOUNT)) {
+    if (url.startsWith(DOCS_ACCOUNT) || url.startsWith(FICHIERS_ACCOUNT)) {
       return json(200, { id: "u-1", email: account, full_name: "X" });
     }
     if (url.startsWith("https://www.googleapis.com/drive/v3/about")) {
@@ -215,6 +219,8 @@ async function comeBack(
 
 const CONNECTORS = [
   { serverId: "lasuite-docs", accountRead: DOCS_ACCOUNT },
+  // #76 : Fichiers lit le compte de même, par l'action `get_me` ouverte par défaut.
+  { serverId: "lasuite-drive", accountRead: FICHIERS_ACCOUNT },
   { serverId: "google-drive", accountRead: DRIVE_ACCOUNT },
   { serverId: "notion", accountRead: NOTION_MCP },
 ] as const;

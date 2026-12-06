@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: EUPL-1.2
 # Copyright (c) 2026 WeValue Consulting
 #
-# Démarre la pile de test La Suite (Docs v6.1.1 et Keycloak) : clés, schémas, services.
+# Démarre la pile de test La Suite (Docs v6.1.1, Fichiers v1.1.1 et Keycloak) : clés, schémas,
+# services.
 # Idempotent : relancé, il garde les clés et les données. Voir README.md.
 #
 #   docker/lasuite/demarrer.sh            démarre
@@ -28,11 +29,12 @@ for key in private yhub-private; do
 done
 chmod 644 keys/*.pem
 
-$compose up -d postgresql redis yhub-valkey minio keycloak
+$compose up -d postgresql drive-postgresql redis yhub-valkey minio keycloak
 $compose run --rm minio-bucket
 # Le service de collaboration ne crée jamais son schéma lui-même.
 $compose run --rm yhub node dist/init-db.js --attempts=1
 $compose run --rm backend python manage.py migrate --noinput
+$compose run --rm drive-backend python manage.py migrate --noinput
 $compose up -d
 
 echo "Attente de Docs sur http://localhost:8071 ..."
@@ -45,5 +47,16 @@ until curl -fsS -o /dev/null http://localhost:8071/api/v1.0/config/; do
   fi
   sleep 2
 done
+echo "Attente de Fichiers sur http://localhost:8072 ..."
+i=0
+until curl -fsS -o /dev/null http://localhost:8072/api/v1.0/config/; do
+  i=$((i + 1))
+  if [ "$i" -gt 120 ]; then
+    echo "Fichiers ne répond pas : docker compose -f docker/lasuite/compose.yaml logs drive-backend drive-nginx" >&2
+    exit 1
+  fi
+  sleep 2
+done
 echo "Docs : http://localhost:8071 (alice ou bruno, mot de passe « escouade »)."
+echo "Fichiers : http://localhost:8072 (les mêmes)."
 echo "Keycloak : http://localhost:8083 (console : admin / admin)."

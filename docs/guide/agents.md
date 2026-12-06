@@ -406,6 +406,33 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
 Exemple : « Lis la note de cadrage du projet Pivot et rédige le compte rendu de la réunion d'hier dans
 Docs. »
 
+## Fichiers (La Suite)
+
+**Disponible en test**, si votre administration l'a branché. La première fois qu'un collègue IA en a
+besoin, une carte vous propose de connecter votre compte Fichiers, même si vous avez déjà connecté
+Docs : vous passez par l'écran de connexion habituel de votre administration. Vous devez vous être
+déjà connecté une fois à Fichiers lui-même. Le collègue IA ne voit ensuite que les fichiers et les
+dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté est bien le vôtre.
+
+- **Lire** : il cherche vos fichiers et vos dossiers par leur nom, liste vos fichiers et le contenu
+  d'un dossier, et lit un fichier texte (texte, Markdown, CSV, JSON) ou un PDF, avec les mêmes limites
+  qu'un PDF joint, sans vous déranger. Un document bureautique ou une image est décrit, pas lu : il
+  vous en donne le lien. Si votre administration n'a pas ouvert la lecture du contenu, il vous le dit
+  et vous donne le lien.
+- **Déposer** : il écrit un fichier texte (`.md`, `.txt` ou `.csv`) et le dépose dans votre Fichiers,
+  à votre nom, au premier niveau ou dans un dossier. Il s'arrête **à chaque fois** sur une carte qui
+  montre le nom et le contenu ; seuls **Autoriser une fois** et **Refuser** sont proposés. Au premier
+  niveau, vous seul ouvrez le fichier jusqu'à ce que vous le partagiez : relisez-le dans Fichiers,
+  car la carte coupe un texte long. Dans un dossier, le fichier est aussitôt visible de ceux qui y ont
+  accès : la carte le montre alors en entier, sinon il n'est pas proposé. Elle nomme aussi le dossier
+  (« Folder title ») et dit qui le voit (« Folder access ») : vérifiez-les avant d'autoriser. Un
+  dossier où vous ne pouvez pas déposer n'est pas proposé. Fichiers vérifie un fichier déposé avant de
+  l'ouvrir : il est lisible quelques instants après.
+- **Jamais** : il ne modifie, ne renomme, ne déplace, ne partage ni ne supprime un fichier.
+
+Exemple : « Cherche le planning du projet Pivot dans Fichiers, et dépose le compte rendu d'hier dans
+le même dossier. »
+
 ## Microsoft 365 : courriels, agenda, fichiers
 
 **Disponible en test**, si votre administration l'a branché. La première fois qu'un collègue IA en a

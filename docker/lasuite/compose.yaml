@@ -1,20 +1,26 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) DINUM (La Suite numérique), modifications (c) 2026 WeValue Consulting
 #
-# Pile de test locale de La Suite pour Escouade : Docs v6.1.1 et son fournisseur d'identité Keycloak.
+# Pile de test locale de La Suite pour Escouade : Docs v6.1.1, Fichiers (Drive) v1.1.1 et leur
+# fournisseur d'identité Keycloak.
 #
 #   docker/lasuite/demarrer.sh      (clés, schémas, démarrage : voir README.md)
 #
 # - Docs : http://localhost:8071, connexion par Keycloak (alice / bruno, mot de passe « escouade »).
+# - Fichiers : http://localhost:8072, même connexion.
 # - Keycloak : http://localhost:8083, royaume `lasuite`, console d'administration admin / admin.
+# - Stockage objet de Fichiers : http://localhost:9002, où partent les fichiers déposés (adresses
+#   pré-signées).
 #
-# Docs y est un serveur de ressources OIDC : son API externe (/external_api/v1.0/) accepte le jeton
-# qu'Escouade obtient pour chaque personne (client Keycloak `escouade`) et le fait vérifier par
-# Keycloak (introspection). Tous les secrets ici sont des valeurs de test, à ne jamais réutiliser.
+# Docs et Fichiers y sont des serveurs de ressources OIDC : leur API externe (/external_api/v1.0/)
+# accepte le jeton qu'Escouade obtient pour chaque personne (client Keycloak `escouade`) et le fait
+# vérifier par Keycloak (introspection). Tous les secrets ici sont des valeurs de test, à ne jamais
+# réutiliser.
 #
-# Tiré de l'exemple de Docs (documentation/examples/compose, MIT, © DINUM), servi en http sur
-# localhost au lieu de https. Images épinglées : Docs v6.1.1 (26/11/2026), Keycloak 26.1.3. Rien ici
-# ne sort de la machine, sauf le téléchargement des images au premier démarrage.
+# Tiré de l'exemple de Docs (documentation/examples/compose, MIT, © DINUM) et de la configuration de
+# production de Drive (docker/files/production, MIT, © DINUM), servis en http sur localhost au lieu
+# de https. Images épinglées : Docs v6.1.1 (26/11/2026), Drive v1.1.1 (23/11/2026), Keycloak 26.1.3.
+# Rien ici ne sort de la machine, sauf le téléchargement des images au premier démarrage.
 name: escouade-lasuite
 
 x-docs-backend-env: &docs-backend-env
@@ -76,6 +82,65 @@ x-docs-backend-env: &docs-backend-env
   # Créer un document avec son contenu (fichier markdown converti par y-provider).
   CONVERSION_UPLOAD_ENABLED: "true"
 
+x-drive-backend-env: &drive-backend-env
+  # Production de Drive, moins https (drive/escouade_test_settings.py).
+  DJANGO_SETTINGS_MODULE: escouade_test_settings
+  DJANGO_CONFIGURATION: EscouadeTest
+  DJANGO_SECRET_KEY: escouade-test-only-not-a-secret-drive-0123456789abcdefghijklmnopqrstuv
+  DJANGO_ALLOWED_HOSTS: localhost,drive-backend,drive-nginx
+  DJANGO_CSRF_TRUSTED_ORIGINS: http://localhost:8072
+  PYTHONPATH: /app
+  LOGGING_LEVEL_HANDLERS_CONSOLE: INFO
+  # Base de données, cache et tâches
+  DB_HOST: drive-postgresql
+  DB_NAME: drive
+  DB_USER: drive
+  DB_PASSWORD: drive
+  DB_PORT: "5432"
+  REDIS_URL: redis://redis:6379/1
+  DJANGO_CELERY_BROKER_URL: redis://redis:6379/1
+  # Les fichiers, dans le MinIO de la pile. Le serveur l'appelle par minio:9000 ; les adresses
+  # pré-signées qu'il rend pour un dépôt nomment localhost:9002, où le Mac le joint
+  # (AWS_S3_DOMAIN_REPLACE) : c'est l'hôte qu'Escouade épingle (LASUITE_DRIVE_STORAGE_URL).
+  AWS_S3_ENDPOINT_URL: http://minio:9000
+  AWS_S3_DOMAIN_REPLACE: http://localhost:9002
+  AWS_S3_ACCESS_KEY_ID: docs
+  AWS_S3_SECRET_ACCESS_KEY: docs-test-password
+  AWS_S3_REGION_NAME: us-east-1
+  AWS_STORAGE_BUCKET_NAME: drive-media-storage
+  MEDIA_BASE_URL: http://localhost:8072
+  STORAGES_STATICFILES_BACKEND: django.contrib.staticfiles.storage.StaticFilesStorage
+  # Connexion des personnes (client Keycloak `drive`), comme Docs.
+  OIDC_OP_JWKS_ENDPOINT: http://keycloak:8080/realms/lasuite/protocol/openid-connect/certs
+  OIDC_OP_AUTHORIZATION_ENDPOINT: http://localhost:8083/realms/lasuite/protocol/openid-connect/auth
+  OIDC_OP_TOKEN_ENDPOINT: http://keycloak:8080/realms/lasuite/protocol/openid-connect/token
+  OIDC_OP_USER_ENDPOINT: http://keycloak:8080/realms/lasuite/protocol/openid-connect/userinfo
+  OIDC_OP_LOGOUT_ENDPOINT: http://localhost:8083/realms/lasuite/protocol/openid-connect/logout
+  OIDC_RP_CLIENT_ID: drive
+  OIDC_RP_CLIENT_SECRET: drive-test-secret
+  OIDC_RP_SIGN_ALGO: RS256
+  OIDC_RP_SCOPES: openid email
+  LOGIN_REDIRECT_URL: http://localhost:8072
+  LOGIN_REDIRECT_URL_FAILURE: http://localhost:8072
+  LOGOUT_REDIRECT_URL: http://localhost:8072
+  OIDC_REDIRECT_ALLOWED_HOSTS: '["localhost:8072"]'
+  # Fichiers serveur de ressources : ce qu'Escouade appelle. Le jeton est vérifié par introspection ;
+  # Keycloak y rend le client qui l'a obtenu (`client_id`), qui doit être `escouade`.
+  OIDC_RESOURCE_SERVER_ENABLED: "True"
+  OIDC_OP_URL: http://localhost:8083/realms/lasuite
+  OIDC_OP_INTROSPECTION_ENDPOINT: http://keycloak:8080/realms/lasuite/protocol/openid-connect/token/introspect
+  OIDC_RS_CLIENT_ID: drive
+  OIDC_RS_CLIENT_SECRET: drive-test-secret
+  OIDC_RS_AUDIENCE_CLAIM: client_id
+  OIDC_RS_ALLOWED_AUDIENCES: escouade
+  # Les actions de l'API externe : celles par défaut (dont `create` et `upload_ended` pour déposer),
+  # plus `search` (chercher dans toute l'arborescence) et `media_auth` (lire le contenu d'un fichier,
+  # avec la route de drive/drive.conf). Un dictionnaire Python, pas du JSON : `True`, pas `true`. Le
+  # partage reste fermé : ni `item_access`, ni `item_invitation`.
+  EXTERNAL_API: '{"items": {"enabled": True, "actions": ["list", "retrieve", "children", "create", "upload_ended", "search", "media_auth"]}, "item_access": {"enabled": False, "actions": []}, "item_invitation": {"enabled": False, "actions": []}, "users": {"enabled": True, "actions": ["get_me"]}}'
+  # L'analyse antivirus factice de Drive : un fichier déposé est déclaré sain après une seconde.
+  MALWARE_DETECTION_DUMMY_SLEEP: "1"
+
 services:
   postgresql:
     image: postgres:16
@@ -114,6 +179,10 @@ services:
     # Silo, la suite de MinIO que Docs recommande depuis que MinIO ne publie plus d'image : sa
     # commande est `silo`.
     command: silo server /data
+    # Publié pour les dépôts de Fichiers : Escouade envoie le fichier à l'adresse pré-signée que Drive
+    # rend (localhost:9002, AWS_S3_DOMAIN_REPLACE).
+    ports:
+      - "127.0.0.1:9002:9000"
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 1s
@@ -131,7 +200,7 @@ services:
     command:
       - sh
       - -c
-      - mc alias set local http://minio:9000 docs docs-test-password && mc mb --ignore-existing local/docs-media-storage
+      - mc alias set local http://minio:9000 docs docs-test-password && mc mb --ignore-existing local/docs-media-storage && mc mb --ignore-existing local/drive-media-storage
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.1.3
@@ -225,7 +294,68 @@ services:
       yhub:
         condition: service_healthy
 
+  drive-postgresql:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: drive
+      POSTGRES_USER: drive
+      POSTGRES_PASSWORD: drive
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d drive -U drive"]
+      interval: 1s
+      timeout: 2s
+      retries: 300
+    volumes:
+      - drive-postgresql:/var/lib/postgresql/data
+
+  drive-backend:
+    image: lasuite/drive-backend:v1.1.1
+    restart: unless-stopped
+    environment: *drive-backend-env
+    volumes:
+      - ./drive/escouade_test_settings.py:/app/escouade_test_settings.py:ro
+    healthcheck:
+      test: ["CMD", "python", "manage.py", "check"]
+      interval: 15s
+      timeout: 30s
+      retries: 20
+      start_period: 10s
+    depends_on:
+      drive-postgresql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  drive-celery:
+    image: lasuite/drive-backend:v1.1.1
+    restart: unless-stopped
+    command: ["celery", "-A", "drive.celery_app", "worker", "-l", "INFO"]
+    environment: *drive-backend-env
+    volumes:
+      - ./drive/escouade_test_settings.py:/app/escouade_test_settings.py:ro
+    depends_on:
+      drive-postgresql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  drive-frontend:
+    image: lasuite/drive-frontend:v1.1.1
+
+  drive-nginx:
+    image: nginx:1.27
+    ports:
+      - "127.0.0.1:8072:8072"
+    volumes:
+      - ./drive/drive.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      drive-backend:
+        condition: service_healthy
+      drive-frontend:
+        condition: service_started
+
 volumes:
   docs-postgresql:
   docs-yhub-valkey:
   docs-minio:
+  drive-postgresql:
