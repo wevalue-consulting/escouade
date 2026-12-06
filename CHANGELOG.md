@@ -521,6 +521,17 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   caractères de contrôle et d'espacement deviennent toujours une espace. La documentation
   (`docs/web-research.md`) et le commentaire du code ne présentent plus `?` comme une syntaxe de
   SearXNG : il ne le lit plus depuis 2022, et le retrait de `?` reste, sans coût.
+- **Apprentissage : suites de #61** (#143).
+  - **Balayage borné.** Chaque balayage lit au plus 500 conversations, et le suivant reprend où il
+    s'est arrêté. Il saute celles analysées depuis leur dernier message. Mesuré : de 8 à 14 ms par
+    balayage, de 100 à 10 000 conversations, contre 212 ms à 10 000 avant. La contrepartie est un
+    délai : une conversation prête attend que le balayage l'atteigne, jusqu'à un tour complet.
+  - **Menu `/` d'un collègue IA.** Il s'affiche même quand la lecture des compétences apprises
+    échoue : il vient alors sans elles, et le journal (`apprentissage-menu-illisible`) ne garde que
+    le nom de l'erreur.
+  - **Tests et mutants.** Ils couvrent maintenant le branchement des compétences apprises dans les
+    runs et dans le menu, et le journal d'une étape du balayage qui échoue. Les ancres des mutants
+    se vérifient à chaque passage de la CI.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

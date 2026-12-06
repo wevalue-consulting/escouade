@@ -10,7 +10,7 @@ import {
   oublierAnalysesFinies,
 } from "./analyse";
 import { type ApprentissageConfig, lireConfig } from "./config";
-import { competencesLivrables } from "./livraison";
+import { competencesLivrables, menuDesCompetencesApprises } from "./livraison";
 import { creerModele, type FournisseurModele } from "./modele";
 import { creerMagasin } from "./store";
 
@@ -125,7 +125,25 @@ export function cablerApprentissage(options: {
   /** Les compétences apprises qu'une personne reçoit, interrupteurs relus (`livraison.ts`). */
   const livrables = competencesLivrables(magasin, config);
 
-  return { config, magasin, modele, queue, passe, livrables };
+  /**
+   * Ce que `index.ts` donne au résolveur des collègues IA (`loadPersonalSkillsForActor`) et à
+   * `createApp` (le menu `/`). Construits ici et non dans `index.ts`, qui ne s'importe pas : un appel
+   * direct au magasin y passerait outre les interrupteurs et compilerait sans rien casser (#143).
+   * Les deux passent par `livrables`.
+   */
+  const pourLesRuns = (personneId: string) => () => livrables(personneId);
+  const menu = menuDesCompetencesApprises(options.database, livrables);
+
+  return {
+    config,
+    magasin,
+    modele,
+    queue,
+    passe,
+    livrables,
+    pourLesRuns,
+    menu,
+  };
 }
 
 export type Apprentissage = ReturnType<typeof cablerApprentissage>;
