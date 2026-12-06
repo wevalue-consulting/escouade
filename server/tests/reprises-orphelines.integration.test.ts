@@ -7,6 +7,8 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import {
   createApprovalResumeTick,
   ORPHAN_RESUMES_PER_PASS,
+  purgeSettledResumes,
+  RESUME_RETENTION_MS,
 } from "../src/approvals/resume-sweep";
 import {
   type ApprovalService,
@@ -397,5 +399,61 @@ describe("une erreur passagère ne clôt pas la reprise", () => {
     await passage()();
     expect((await store.get(emile, seconde)).status).toBe("completed");
     expect((await store.get(dora, premiere)).status).toBe("denied");
+  });
+});
+
+/*
+ * Escouade (#385) : rien ne purgeait les reprises. Celles qui sont finies, et celles arrêtées à leurs
+ * cinq essais, restaient en base pour toujours. Les dates sont posées par la base, qui est l'horloge
+ * de la purge (`work/queue.ts`).
+ */
+describe("les reprises réglées quittent la file", () => {
+  test("finies ou arrêtées depuis plus de RESUME_RETENTION_MS ; ni les plus récentes, ni celles qui attendent, ni un autre genre", async () => {
+    const jours = RESUME_RETENTION_MS / (24 * 60 * 60_000);
+    const ilYA = (nombre: number) =>
+      sql`now() - make_interval(days => ${nombre})`;
+    const ancien = ilYA(jours + 1);
+    const recent = ilYA(jours - 1);
+    const qui = `ro-purge-${suite}`;
+    people.push(qui);
+    const cle = (nom: string) => `ro-purge-${nom}-${suite}`;
+    const lignes = {
+      finieAncienne: { attempts: 1, finishedAt: ancien, updatedAt: ancien },
+      finieRecente: { attempts: 1, finishedAt: recent, updatedAt: recent },
+      arreteeAncienne: { attempts: 5, finishedAt: null, updatedAt: ancien },
+      arreteeRecente: { attempts: 5, finishedAt: null, updatedAt: recent },
+      // Jamais faite : retentée, ou en attente d'un essai. Elle attend encore d'être faite.
+      enAttente: { attempts: 1, finishedAt: null, updatedAt: ancien },
+    };
+    await database.insert(workItems).values(
+      Object.entries(lignes).map(([nom, ligne]) => ({
+        kind: "approval.resume",
+        key: cle(nom),
+        payload: { ownerUserId: qui, approvalId: cle(nom) },
+        ...ligne,
+      })),
+    );
+    demandes.push(...Object.keys(lignes).map(cle));
+    // Un autre genre, fini depuis aussi longtemps : ce n'est pas à cette purge de le retirer.
+    await database.insert(workItems).values({
+      kind: "person.response",
+      key: cle("autreGenre"),
+      payload: { ownerUserId: qui },
+      attempts: 1,
+      finishedAt: ancien,
+      updatedAt: ancien,
+    });
+
+    expect(await purgeSettledResumes(queue)).toBeGreaterThanOrEqual(2);
+
+    const restent = await database
+      .select({ key: workItems.key })
+      .from(workItems)
+      .where(sql`${workItems.payload} ->> 'ownerUserId' = ${qui}`);
+    expect(restent.map((ligne) => ligne.key).sort()).toEqual(
+      ["finieRecente", "arreteeRecente", "enAttente", "autreGenre"]
+        .map(cle)
+        .sort(),
+    );
   });
 });

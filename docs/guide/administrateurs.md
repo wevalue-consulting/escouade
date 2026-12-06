@@ -1082,6 +1082,10 @@ sont closes aux passages suivants. Une erreur passagère (base de données indis
 dépassé) ne clôt rien : la reprise est retentée 10 secondes plus tard, derrière les décisions déjà
 dues, et cinq fois au plus.
 
+Une reprise finie, ou arrêtée après ses cinq essais, quitte la file sept jours plus tard (une purge
+toutes les heures, journal `approval-resumes-purged`). Ce qu'elle a fait, décidé ou clos reste au
+registre.
+
 ### Suivre une demande dans le registre
 
 **Disponible.** Chaque demande faite à un collègue IA ouvre une **chaîne** : un identifiant que

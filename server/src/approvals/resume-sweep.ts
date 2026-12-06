@@ -43,6 +43,35 @@ const REQUEST_STILL_THERE = sql`exists (
 )`;
 
 /**
+ * Escouade (#385) : combien de temps une reprise reste en file une fois finie, ou arrêtée à ses
+ * cinq essais. Rien ne la purgeait : elles restaient en base pour toujours.
+ *
+ * LA PURGER NE PEUT RIEN REJOUER. La clé d'une reprise est l'identifiant de sa demande. Seules deux
+ * écritures en mettent une en file (`approvals/store.ts`) : la décision d'une demande, et son
+ * retrait, et chacune exige que la demande soit encore `pending`, sous verrou ou dans sa condition.
+ * Rien ne remet une demande décidée à `pending`, et une demande neuve prend un identifiant neuf
+ * (`randomUUID`) ; `open` rend la demande existante pour une même action. Une clé purgée ne revient
+ * donc jamais en file, et la ligne finie n'a pas à rester pour bloquer un doublon.
+ *
+ * Sept jours, comme les réveils : le temps de lire, sur une reprise arrêtée, la raison de son
+ * dernier échec (`last_error`). Ce qui a été fait, décidé ou clos est au registre, qui a sa propre
+ * durée de conservation.
+ */
+export const RESUME_RETENTION_MS = 7 * 24 * 60 * 60_000;
+
+/** Escouade (#385) : retire les reprises finies, ou arrêtées, depuis plus de `RESUME_RETENTION_MS`. */
+export function purgeSettledResumes(
+  queue: Pick<WorkQueue, "purge">,
+): Promise<number> {
+  return queue.purge({
+    kind: "approval.resume",
+    olderThanMs: RESUME_RETENTION_MS,
+    // Le plafond de la boucle (`claim`, sans `maxAttempts`) : une reprise à ce compte n'est plus prise.
+    maxAttempts: DEFAULT_MAX_ATTEMPTS,
+  });
+}
+
+/**
  * One pass of the approval resume loop: claim a decided approval, carry it out, and pick the waiting
  * turn back up — a responsibility run, a group conversation or a routine run — then tell the channel.
  *
