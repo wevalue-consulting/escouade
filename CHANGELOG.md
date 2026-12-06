@@ -1540,9 +1540,15 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     caractères invisibles : un champ `![x](https://…)` n'y fait plus d'image. Les noms de document,
     de dossier, le libellé et le type d'une colonne sont échappés, et le détail d'une erreur tient
     sur une ligne, en 300 caractères, échappé.
-  - **Brouillons** (Microsoft 365 et messagerie) : le sujet et le corps perdent à l'écriture les
-    barres obliques que le modèle a recopiées d'un champ échappé. `\\` reste, comme une barre
-    oblique collée à ce qui la précède (`C:\_archives`). Un envoi part tel que la carte le montre.
+  - **Brouillons** (Microsoft 365 et messagerie) : le sujet et le corps perdent les barres obliques
+    que le modèle a recopiées d'un champ échappé (`Re: \[EXT\]` redevient `Re: [EXT]`), **avant la
+    carte** : si une règle soumet le brouillon, la carte le montre tel qu'il s'écrira.
+  - **À savoir** : un brouillon perd aussi ces barres quand le modèle les écrit lui-même. Toute
+    barre seule devant `[ ] ` < &` part, et une barre seule devant `# > - * _ |`… en tête de ligne
+    ou après une espace. Un chemin `C:\Users\<nom>` devient `C:\Users<nom>`, une expression
+    `\[0-9\]` devient `[0-9]`. `\\` reste, lu par paire, même devant `[`. Une barre collée à ce qui
+    précède un marqueur reste aussi (`C:\_archives`). Un envoi part tel que la carte le montre, sans
+    rien retirer.
   - **SearXNG** n'est pas changé : l'écran ne lit jamais sa réponse en Markdown.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)

@@ -118,42 +118,84 @@ export function citationMarkdown(nom: string): string {
 }
 
 /**
- * Une barre oblique que {@link markdownText} ou {@link markdownLine} posent, telle que le modèle peut
- * la recopier : devant `[ ] ` < &`, où qu'elle soit ; devant un marqueur de bloc
- * (`# > + - * = _ ~ | :`) ou entre un nombre et `.` ou `)`, en tête de ligne ou après une espace
- * seulement, là où le champ échappé commençait. Pas `\\` : voir {@link sansEchappementMarkdown}.
+ * Les barres obliques d'un texte, lues par paires de gauche à droite, et parmi elles celles que
+ * {@link markdownText} ou {@link markdownLine} posent, telles que le modèle peut les recopier :
+ *  - `\\`, une paire, lue d'abord et gardée telle quelle : c'est ce que l'échappement fait d'une
+ *    barre oblique du tiers, ou ce que le modèle écrit lui-même (`\\serveur\partage`) ;
+ *  - une barre seule devant `[ ] ` < &`, où qu'elle soit ;
+ *  - une barre seule devant un marqueur de bloc (`# > + - * = _ ~ | :`), ou entre un nombre et `.`
+ *    ou `)`, en tête de ligne ou après une espace seulement, là où un champ échappé commence.
+ * Aucune autre : `\"`, `\n`, `\d` ou `\U` ne sont jamais posés par l'échappement.
  */
 const ECHAPPEMENT_RECOPIE =
-  /\\([[\]`<&])|(?<=^|\s)\\([#>+\-*=_~|:])|(?<=^|\s)(\d{1,9})\\([.)])/gm;
+  /\\\\|\\([[\]`<&])|(?<=^|\s)\\([#>+\-*=_~|:])|(?<=^|\s)(\d{1,9})\\([.)])/gm;
 
 /**
  * Un texte que le modèle écrit dans un brouillon, sans les barres obliques qu'il a recopiées d'un
- * champ échappé (#367, point 6). Le modèle lit `\# Budget \[v2\] R\&D`, et le recopie dans le sujet
- * ou le corps d'un brouillon : mesuré, Graph et la messagerie recevaient les barres obliques, et la
- * personne les aurait lues dans son brouillon. Le sujet et le corps d'un brouillon sont du texte
- * brut, où elles ne servent à rien : celles que pose l'échappement sont retirées.
+ * champ échappé (#367, point 6). Le modèle lit `Re: \[EXT\] Budget R\&D`, et le recopie dans le
+ * sujet ou le corps d'un brouillon : mesuré, Graph et la messagerie recevaient les barres obliques,
+ * et la personne les aurait lues dans son brouillon. Le sujet et le corps d'un brouillon sont du
+ * texte brut : les barres que pose l'échappement y sont retirées.
  *
- * CE QUI RESTE, POUR NE RIEN CASSER de ce que le modèle écrit lui-même :
- *  - `\\`, qu'il écrit dans un chemin réseau (`\\serveur\partage`) : le réduire le casserait. Une
- *    barre oblique écrite par un tiers, et recopiée, reste donc doublée ;
- *  - un marqueur de bloc ou un `1\.` collé à ce qui précède : `C:\_archives` ou `v1\.git` sont des
- *    chemins, pas un champ échappé recopié.
+ * CE QU'UN BROUILLON PERD, QUE LE MODÈLE L'AIT RECOPIÉ OU ÉCRIT LUI-MÊME (revue de la PR 384) :
+ *  - toute barre oblique seule devant `[`, `]`, l'accent grave, `<` ou `&`. Un chemin
+ *    `C:\Users\<nom>\Documents` devient `C:\Users<nom>\Documents`, une expression régulière
+ *    `^\[0-9\]+$` devient `^[0-9]+$`, du LaTeX `\[ x^2 \]` devient `[ x^2 ]`, `\\serveur\partage\[Service]`
+ *    devient `\\serveur\partage[Service]` ;
+ *  - une barre oblique seule devant `# > + - * = _ ~ | :`, ou entre un nombre et `.` ou `)`, en tête
+ *    de ligne ou après une espace : ` \_archives` devient ` _archives`, `a \| b` devient `a | b`.
  *
- * Seulement pour un brouillon, que la personne relit dans sa messagerie avant de l'envoyer. Un envoi
- * (`send_mail`) part tel que la carte de validation le montre, barres obliques comprises : la
- * personne valide exactement ce qui part.
+ * CE QUI RESTE :
+ *  - `\\`, lu par paire avant le reste : `\\[x]` reste `\\[x]`, `\\serveur` reste `\\serveur`. Une
+ *    barre oblique écrite par un tiers, que l'échappement a doublée, reste donc doublée ;
+ *  - un marqueur de bloc ou un `1\.` collé à ce qui précède : `C:\_archives`, `v1\.git` ;
+ *  - toute barre devant un autre caractère : `C:\Users`, `\n`, `\d+`.
+ *
+ * APPLIQUÉE DEUX FOIS, ELLE NE CHANGE RIEN DE PLUS. Devant un caractère qu'elle vise, elle ne laisse
+ * qu'un nombre pair de barres obliques, que la lecture suivante garde par paires. La reprise d'un
+ * appel validé repasse donc par elle sans rien changer à ce que la carte a montré.
+ *
+ * La personne voit ce que le brouillon perd : la règle s'applique avant la carte de validation
+ * (`readBeforeApproval` de `microsoft-graph.ts` et de `messagerie.ts`), et la carte montre le texte
+ * qui s'écrira. Seulement pour un brouillon, relu dans la messagerie avant de partir : un envoi
+ * (`send_mail`) part tel que le modèle l'a écrit et que la carte le montre, barres obliques comprises.
  */
 export function sansEchappementMarkdown(texte: string): string {
   return texte.replace(
     ECHAPPEMENT_RECOPIE,
     (
-      _tout,
+      tout: string,
       dansLaLigne?: string,
       marqueur?: string,
       nombre?: string,
       point?: string,
-    ) => dansLaLigne ?? marqueur ?? `${nombre}${point}`,
+    ) =>
+      dansLaLigne ??
+      marqueur ??
+      (nombre !== undefined ? `${nombre}${point}` : tout),
   );
+}
+
+/**
+ * Les arguments d'un `create_draft` (Microsoft 365, messagerie), le sujet et le corps passés par
+ * {@link sansEchappementMarkdown}, ou null quand ils ne changent pas (#367, point 6). Lu avant la
+ * carte (`readBeforeApproval`) : la carte, la règle et l'écriture voient les mêmes arguments, et la
+ * personne valide le brouillon tel qu'il s'écrira. Les autres arguments ne changent pas.
+ */
+export function brouillonSansEchappement(
+  args: Record<string, unknown>,
+): Record<string, unknown> | null {
+  let change = false;
+  const brouillon = { ...args };
+  for (const cle of ["subject", "body"] as const) {
+    const texte = args[cle];
+    if (typeof texte !== "string") continue;
+    const ecrit = sansEchappementMarkdown(texte);
+    if (ecrit === texte) continue;
+    brouillon[cle] = ecrit;
+    change = true;
+  }
+  return change ? brouillon : null;
 }
 
 /**

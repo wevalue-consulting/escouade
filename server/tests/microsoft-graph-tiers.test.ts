@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, describe, expect, test } from "bun:test";
-import { callTool } from "../src/plugins/microsoft-graph";
+import { callTool, readBeforeApproval } from "../src/plugins/microsoft-graph";
 import { vendorAnswer } from "../src/plugins/tools";
 import { startFakeMicrosoft } from "./support/fake-microsoft";
 import {
@@ -386,10 +386,15 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
   /*
    * #367, point 6. Le modèle lit le sujet échappé et peut le recopier dans un brouillon. Mesuré en
    * faisant passer la ligne du sujet, telle que `read_mail` la rend, jusqu'à `create_draft` : sans la
-   * correction, Graph recevait les barres obliques. Elles sont retirées à l'écriture du sujet et du
-   * corps (le commentaire d'une réponse aussi) ; `\\` ne l'est pas, pour qu'un chemin
-   * `\\serveur\partage` reste entier.
+   * correction, Graph recevait les barres obliques. Elles sont retirées du sujet et du corps (le
+   * commentaire d'une réponse aussi) AVANT la carte, par `readBeforeApproval`, dont le magasin
+   * (`calls.ts`) passe les arguments à la carte puis à `callTool`. `\\` reste, lu par paire.
    */
+  const commeLeMagasin = async (args: Record<string, unknown>) => {
+    const avantLaCarte = await readBeforeApproval("create_draft", args);
+    return callTool(eve, "create_draft", avantLaCarte?.args ?? args);
+  };
+
   test("POINT 6 (#367) : un sujet échappé recopié par le modèle part chez Graph tel que le tiers l'a écrit, et `\\\\` reste", async () => {
     const lu = await callTool(eve, "read_mail", { messageId: "AAMkTiers-2=" });
     const sujetLu = lu.text.split("\n")[0] ?? "";
@@ -397,7 +402,7 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
     const corps = `Bonjour,\n\nÀ propos de « ${sujetLu} » et de R\\&D : voir \\\\serveur\\partage.`;
     const attendu = `Bonjour,\n\nÀ propos de « ${SUJET_SANS_LIEN} » et de R&D : voir \\\\serveur\\partage.`;
 
-    const nouveau = await callTool(eve, "create_draft", {
+    const nouveau = await commeLeMagasin({
       to: ["alice@ministere.test"],
       subject: `Re: ${sujetLu}`,
       body: corps,
@@ -412,7 +417,7 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
     expect(nouveau.text).toStartWith(`Draft saved in Drafts: <${lien}> (id: `);
     expect(liensDe(nouveau.text)).toEqual([{ url: lien, texte: lien }]);
 
-    const reponse = await callTool(eve, "create_draft", {
+    const reponse = await commeLeMagasin({
       replyToMessageId: "AAMkTiers-2=",
       body: corps,
     });
@@ -421,6 +426,46 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
     expect(reponse.text).toStartWith(
       `Reply draft saved in Drafts: <https://outlook.example.test/mail/${fake.drafts.at(-1)?.id}> (id: `,
     );
+  });
+
+  test("POINT 6 (#367), revue de la PR 384 : la lecture d'avant la carte ne change que le sujet et le corps d'un brouillon, et `callTool` écrit ce qu'il reçoit", async () => {
+    // Rien à retirer, ou un autre outil : aucun argument rendu, la carte montre ceux du modèle.
+    expect(
+      await readBeforeApproval("create_draft", {
+        to: ["alice@ministere.test"],
+        subject: "Point budget",
+        body: "Bien reçu, voir \\\\serveur\\partage.",
+      }),
+    ).toBeNull();
+    for (const outil of ["send_mail", "create_event"])
+      expect(
+        await readBeforeApproval(outil, { subject: "Re: \\[EXT\\] Budget" }),
+      ).toBeNull();
+    expect(
+      await readBeforeApproval("create_draft", {
+        replyToMessageId: "AAMkTiers-2=",
+        subject: "Re: \\[EXT\\] Budget R\\&D",
+        body: "C:\\Users\\<nom>\\Documents",
+      }),
+    ).toEqual({
+      args: {
+        replyToMessageId: "AAMkTiers-2=",
+        subject: "Re: [EXT] Budget R&D",
+        body: "C:\\Users<nom>\\Documents",
+      },
+    });
+
+    // Après la carte, rien ne change plus : le brouillon s'écrit tel qu'elle l'a montré.
+    const ecrit = await callTool(eve, "create_draft", {
+      to: ["alice@ministere.test"],
+      subject: "Re: \\[EXT\\] tel quel",
+      body: "C:\\Users\\<nom>",
+    });
+    expect(ecrit.isError).toBe(false);
+    expect(fake.drafts.at(-1)?.body).toMatchObject({
+      subject: "Re: \\[EXT\\] tel quel",
+      body: { contentType: "Text", content: "C:\\Users\\<nom>" },
+    });
   });
 
   test("POINT 1 (#367) : l'adresse d'un événement créé s'écrit entre `<…>`, un lien que l'interface garde", async () => {

@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { entreGuillemets } from "../src/documents/pdf-text";
 import {
+  brouillonSansEchappement,
   citationMarkdown,
   markdownAutolink,
   markdownCode,
@@ -401,22 +402,100 @@ describe("sansEchappementMarkdown : un champ échappé que le modèle recopie da
     }
   });
 
-  test("ce que le modèle écrit lui-même reste : `\\\\`, un chemin Windows, un numéro de version, une barre oblique ordinaire", () => {
+  test("ce qui reste : `\\\\` lu par paire, même devant `[` ou `<`, une barre collée à ce qui précède, une barre devant un autre caractère", () => {
     for (const texte of [
       "\\\\serveur\\partage\\_archives",
+      "\\\\[x] et \\\\< et \\\\` et \\\\&",
       "C:\\_archives\\-old\\#1",
       "C:\\projet\\v1\\.git",
-      "a\\b, \\n, \\d+\\.\\d+, 50\\%",
+      'a\\b, \\n, \\d+\\.\\d+, 50\\%, \\"cité\\"',
       "Bonjour, rien à retirer.",
     ])
       expect(sansEchappementMarkdown(texte)).toBe(texte);
   });
 
-  test("une barre oblique d'un tiers, recopiée, reste doublée : `\\\\` n'est jamais réduit", () => {
+  test("une barre oblique d'un tiers, recopiée, reste doublée : `\\\\` n'est pas réduit", () => {
     expect(markdownText("a\\b [c]")).toBe("a\\\\b \\[c\\]");
     expect(sansEchappementMarkdown(markdownText("a\\b [c]"))).toBe(
       "a\\\\b [c]",
     );
+    // `a\[b` du tiers : l'échappement écrit `a\\\[b`, qui revient en `a\\[b`, et non en `a[b`.
+    expect(markdownText("a\\[b")).toBe("a\\\\\\[b");
+    expect(sansEchappementMarkdown(markdownText("a\\[b"))).toBe("a\\\\[b");
+  });
+
+  /*
+   * Revue de la PR 384 : ce que le modèle écrit lui-même et qu'un brouillon perd, mesuré. C'est la
+   * règle, dite dans le guide : la carte le montre avant que la personne valide (`readBeforeApproval`).
+   */
+  test("ce qu'un brouillon perd : toute barre seule devant `[ ] ` < &`, et devant un marqueur de bloc après une espace", () => {
+    const perdus: [string, string][] = [
+      ["C:\\Users\\<votre nom>\\Documents", "C:\\Users<votre nom>\\Documents"],
+      [
+        "\\\\serveur\\partage\\[Service]\\2026",
+        "\\\\serveur\\partage[Service]\\2026",
+      ],
+      ["^\\[0-9\\]+$", "^[0-9]+$"],
+      ["\\[ x^2 \\]", "[ x^2 ]"],
+      ["\\`date\\`", "`date`"],
+      ["echo a \\&\\& b", "echo a && b"],
+      ["voir \\_archives", "voir _archives"],
+      ["a \\| b", "a | b"],
+      ["\\\\\\[x]", "\\\\[x]"],
+    ];
+    for (const [ecrit, brouillon] of perdus)
+      expect({ ecrit, brouillon: sansEchappementMarkdown(ecrit) }).toEqual({
+        ecrit,
+        brouillon,
+      });
+  });
+
+  test("appliquée deux fois, elle ne change rien de plus (la reprise d'un appel validé repasse par elle)", () => {
+    // Tous les textes de cinq caractères au plus sur un alphabet qui porte chaque cas de la règle.
+    const ALPHABET = ["\\", "[", "<", "#", "_", "1", ".", " ", "\n", "a"];
+    let textes = [""];
+    let vus = 0;
+    for (let longueur = 1; longueur <= 5; longueur += 1) {
+      textes = textes.flatMap((debut) => ALPHABET.map((c) => debut + c));
+      for (const texte of textes) {
+        const une = sansEchappementMarkdown(texte);
+        if (sansEchappementMarkdown(une) !== une)
+          throw new Error(`pas idempotente sur ${JSON.stringify(texte)}`);
+        vus += 1;
+      }
+    }
+    expect(vus).toBe(111_110);
+    for (const texte of [
+      "\\\\[x]",
+      "\\\\<",
+      "\\\\\\[x]",
+      "C:\\Users\\<nom>",
+      "\\# 1. Budget \\[v2\\]",
+      "1\\. un\n2\\) deux",
+    ]) {
+      const une = sansEchappementMarkdown(texte);
+      expect(sansEchappementMarkdown(une)).toBe(une);
+    }
+  });
+
+  test("brouillonSansEchappement : le sujet et le corps seulement, et null quand rien ne change", () => {
+    expect(
+      brouillonSansEchappement({
+        to: ["\\[a\\]@x.test"],
+        subject: "Re: \\[EXT\\] Budget",
+        body: "R\\&D",
+        replyToMessageId: "A\\[1",
+      }),
+    ).toEqual({
+      to: ["\\[a\\]@x.test"],
+      subject: "Re: [EXT] Budget",
+      body: "R&D",
+      replyToMessageId: "A\\[1",
+    });
+    expect(
+      brouillonSansEchappement({ subject: "Point", body: "\\\\serveur" }),
+    ).toBeNull();
+    expect(brouillonSansEchappement({ subject: 3, body: null })).toBeNull();
   });
 });
 

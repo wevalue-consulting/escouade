@@ -12,6 +12,7 @@ import { createApprovalStore } from "../src/approvals/store";
 import {
   type ApprovalContinuation,
   ApprovalRefusedError,
+  approvalPreview,
   parseApprovalContinuation,
   withApprovalContext,
 } from "../src/approvals/types";
@@ -1770,8 +1771,8 @@ describe("ce qu'un tiers écrit hors du corps n'écrit pas de Markdown, et son a
    * #367, point 6. Le modèle lit le sujet échappé (`\[`, `\<`, `\&`) et peut le recopier dans un
    * brouillon qu'il écrit : un sujet de réponse, une citation dans le corps. Mesuré ici en faisant
    * passer le sujet tel que `read_mail` le rend jusqu'à `create_draft` : sans la correction, le
-   * brouillon portait les barres obliques. Elles sont retirées à l'écriture ; `\\` ne l'est pas, pour
-   * qu'un chemin `\\serveur\partage` écrit par le modèle reste entier.
+   * brouillon portait les barres obliques. Elles sont retirées avant la carte (`readBeforeApproval`) ;
+   * `\\`, lu par paire, ne l'est pas, pour qu'un chemin `\\serveur\partage` reste entier.
    */
   test("CREATE_DRAFT (#367, point 6) : un sujet échappé recopié par le modèle est écrit tel que le tiers l'a écrit, et `\\\\` reste", async () => {
     await avecTiers(async (autre) => {
@@ -1806,6 +1807,114 @@ describe("ce qu'un tiers écrit hors du corps n'écrit pas de Markdown, et son a
       );
     });
   });
+
+  /*
+   * Revue de la PR 384 : la carte montre le brouillon tel qu'il s'écrira. Une règle d'Alice soumet
+   * `create_draft` à la carte, pour le collègue IA de ce test seulement. Les barres obliques sont
+   * retirées avant la carte (`readBeforeApproval`), y compris celle d'un chemin `C:\Users\<nom>` que
+   * le modèle écrit lui-même : la personne le voit sur la carte, et le brouillon relu par IMAP porte
+   * exactement ce qu'elle a validé.
+   */
+  test("CREATE_DRAFT SOUMIS (#367, point 6, revue de la PR 384) : la carte montre exactement le brouillon qui s'écrit", async () => {
+    // Un collègue IA à lui, à qui seul la règle s'applique ; retiré à la fin (ses droits avec lui).
+    const botCarte = `${botId}_carte`;
+    await database
+      .insert(agents)
+      .values({
+        id: botCarte,
+        name: botCarte,
+        type: "remote_ag_ui",
+        configuration: {},
+      })
+      .onConflictDoNothing();
+    await database
+      .insert(pluginGrants)
+      .values({
+        kind: "mcp",
+        ref: `${serverId}/create_draft`,
+        agentId: botCarte,
+      })
+      .onConflictDoNothing();
+    await service.createRule(aliceId, {
+      botId: botCarte,
+      toolRef: `${serverId}/create_draft`,
+      effect: "*",
+      scope: "*",
+      behaviour: "ask",
+    });
+    const appel = (continuation: ApprovalContinuation) =>
+      withApprovalContext(continuation, () =>
+        store.callTool({
+          ref: `${serverId}/create_draft`,
+          args: continuation.args as Record<string, unknown>,
+          botId: botCarte,
+          actorId: aliceId,
+        }),
+      );
+    try {
+      await brouillonSoumis(appel);
+    } finally {
+      await database.delete(agents).where(eq(agents.id, botCarte));
+    }
+  });
+
+  async function brouillonSoumis(
+    appel: (
+      continuation: ApprovalContinuation,
+    ) => ReturnType<typeof store.callTool>,
+  ) {
+    await avecTiers(async (autre) => {
+      const continuation = inConversation("create_draft", {
+        to: [BOB],
+        subject: `Re: ${SUJET_LU}`,
+        body: "Le fichier est dans C:\\Users\\<votre nom>\\Documents, et sur \\\\serveur\\partage.",
+      });
+      const { error } = await settled(appel(continuation));
+      expect(error).toBeInstanceOf(HeadlessToolSuspension);
+      const [request] = await cardsFor(continuation);
+      if (!request)
+        throw new Error("le brouillon n'a pas été soumis à la personne");
+      // Ce que la carte montre : l'aperçu des arguments que la porte a reçus.
+      const carte = approvalPreview(request.action.args) as {
+        to: string[];
+        subject: string;
+        body: string;
+      };
+      expect(carte).toEqual({
+        to: [BOB],
+        subject: `Re: ${SUJET}`,
+        body: "Le fichier est dans C:\\Users<votre nom>\\Documents, et sur \\\\serveur\\partage.",
+      });
+
+      expect(
+        (await service.decide(aliceId, request.id, "allow_once")).status,
+      ).toBe("approved");
+      await service.resume(aliceId, request.id, {
+        validate: (action) =>
+          service.validateReentry(action, () =>
+            appel(parseApprovalContinuation(action.continuation)),
+          ),
+        execute: (action) =>
+          appel(parseApprovalContinuation(action.continuation)),
+        continue: async () => undefined,
+      });
+
+      const client = await autre.ouvrir();
+      let brut: Buffer | undefined;
+      try {
+        await client.mailboxOpen("Drafts", { readOnly: true });
+        const message = await client.fetchOne("*", { source: true });
+        brut = message ? message.source : undefined;
+      } finally {
+        await client.logout().catch(() => client.close());
+      }
+      const brouillon = await simpleParser(brut ?? Buffer.alloc(0));
+      expect({
+        subject: brouillon.subject,
+        body: brouillon.text?.trim(),
+      }).toEqual({ subject: carte.subject, body: carte.body });
+    });
+  }
 });
 
 describe("le brouillon", () => {

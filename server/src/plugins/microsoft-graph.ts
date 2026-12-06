@@ -19,13 +19,13 @@ import {
 import { appsPage } from "../edition";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
 import {
+  brouillonSansEchappement,
   citationMarkdown,
   markdownAutolink,
   markdownLine,
   markdownLinkDestination,
   markdownLinkText,
   markdownText,
-  sansEchappementMarkdown,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 
@@ -842,6 +842,22 @@ type DriveHit = {
   summary?: string;
 };
 
+/**
+ * Escouade (#367, point 6) : le sujet et le corps d'un brouillon, sans les barres obliques que le
+ * modèle a recopiées d'un champ échappé, AVANT la carte de validation (`brouillonSansEchappement`,
+ * `markdown-link.ts`). Les arguments rendus remplacent ceux du modèle pour la carte, la règle et
+ * l'écriture (`calls.ts`) : la personne valide le brouillon tel qu'il s'écrira, barres retirées.
+ * Aucune lecture chez Graph : la connexion n'est jamais ouverte.
+ */
+export async function readBeforeApproval(
+  toolName: string,
+  args: Record<string, unknown>,
+): Promise<{ args: Record<string, unknown> } | null> {
+  if (toolName !== "create_draft") return null;
+  const brouillon = brouillonSansEchappement(args);
+  return brouillon ? { args: brouillon } : null;
+}
+
 export async function callTool(
   connection: Connection,
   toolName: string,
@@ -940,11 +956,10 @@ export async function callTool(
 
   if (toolName === "create_draft") {
     /*
-     * Le sujet et le corps, sans les barres obliques que le modèle a recopiées d'un champ échappé
-     * (#367, point 6) : un brouillon est du texte brut, relu par la personne dans Outlook.
+     * Le sujet et le corps tels que la carte les a montrés : les barres obliques recopiées d'un champ
+     * échappé sont retirées avant elle (#367, point 6, {@link readBeforeApproval}), pas ici.
      */
-    const body =
-      typeof args.body === "string" ? sansEchappementMarkdown(args.body) : null;
+    const body = typeof args.body === "string" ? args.body : null;
     if (body === null) return failure("A draft needs a body.");
 
     if (args.replyToMessageId !== undefined && args.replyToMessageId !== null) {
@@ -993,10 +1008,7 @@ export async function callTool(
     if (!to.ok) return failure(to.message);
     const cc = addresses(args.cc, "cc");
     if (!cc.ok) return failure(cc.message);
-    const subject =
-      typeof args.subject === "string"
-        ? sansEchappementMarkdown(args.subject)
-        : "";
+    const subject = typeof args.subject === "string" ? args.subject : "";
     const recipient = (address: string) => ({ emailAddress: { address } });
     const result = await graph(connection, "POST", "/me/messages", {
       body: {

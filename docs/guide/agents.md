@@ -461,7 +461,13 @@ fichiers, avec vos droits.
 - **Courriels** : il cherche, lit, résume et prépare des brouillons, rangés dans vos Brouillons
   Outlook. **Il n'envoie jamais un courriel** : c'est vous qui relisez et envoyez depuis Outlook.
   Un sujet qu'il reprend d'un courriel (`[Urgent] R&D`) s'écrit dans le brouillon tel qu'il était,
-  sans les barres obliques qu'il lit devant certains signes (#367).
+  sans les barres obliques qu'il lit devant certains signes (#367). **Ce qu'un brouillon perd**,
+  même quand c'est le collègue IA qui l'a écrit : une barre oblique inverse `\` placée juste devant
+  `[`, `]`, un accent grave, `<` ou `&` ; et celle placée devant `#`, `>`, `-`, `*`, `_` ou `|` en
+  début de ligne ou après une espace. Ainsi, un chemin `C:\Users\<nom>` devient `C:\Users<nom>`,
+  une expression `\[0-9\]` devient `[0-9]`, et du LaTeX `\[ x \]` devient `[ x ]`. Deux barres de
+  suite restent (`\\serveur\partage`). Si une règle vous soumet le brouillon, la carte le montre
+  déjà tel qu'il s'écrira : corrigez-le dans Outlook avant de l'envoyer.
 - **Agenda** : il lit votre agenda et propose des créneaux libres, pour vous et vos collègues. Pour
   créer une invitation, il s'arrête **à chaque fois** sur une carte : l'invitation part chez les
   invités dès qu'elle est créée. Seuls **Autoriser une fois** et **Refuser** sont proposés. La carte
@@ -505,7 +511,10 @@ routine lancée sans vous ne l'ouvre pas.
 - **Brouillons** : il prépare un brouillon dans votre dossier des brouillons, pour des adresses de
   votre organisation ; vous l'envoyez vous-même depuis votre messagerie. Un sujet qu'il reprend
   d'un courriel s'y écrit tel qu'il était, sans les barres obliques qu'il lit devant `[`, `&` ou `<`
-  (#367). Un envoi, lui, part tel que la carte le montre. Ce dossier est celui que
+  (#367). Un brouillon perd les mêmes barres obliques que dans Microsoft 365 (plus haut), même
+  écrites par le collègue IA : un chemin `C:\Users\<nom>` y devient `C:\Users<nom>`. La carte, si
+  une règle vous soumet le brouillon, le montre déjà tel qu'il s'écrira. Un envoi, lui, part tel
+  que la carte le montre, sans rien retirer. Ce dossier est celui que
   votre messagerie déclare comme tel, sinon un dossier `Drafts` ou `Brouillons` à la racine de votre
   boîte, jamais un dossier rangé sous un autre. S'il n'y en a pas, le collègue IA vous le dit.
 - **Envoyer** : seulement à des adresses de votre organisation, et seulement après votre

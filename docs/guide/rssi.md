@@ -472,15 +472,27 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
     modèle lit un sujet échappé (`\# 1. Budget \[v2\] R\&D`), et s'il le recopie dans un brouillon,
     Graph et la messagerie recevaient les barres obliques. Le sujet et le corps d'un brouillon de
     Microsoft 365 (le commentaire d'une réponse compris) et de la messagerie en sont désormais
-    débarrassés à l'écriture (`sansEchappementMarkdown`). Sont retirées celles que pose
-    l'échappement : devant `[ ] ` < &` partout ; devant un marqueur de bloc ou entre un nombre et
-    `.` ou `)`, en tête de ligne ou après une espace. Ce que le modèle écrit lui-même reste : `\\`
-    (un chemin réseau `\\serveur\partage`), `C:\_archives`, `v1\.git`. Une barre oblique écrite par
-    un tiers et recopiée reste donc doublée. Quand une règle d'action soumet le brouillon à la
-    personne, la carte montre les arguments du modèle, barres obliques comprises, et le brouillon
-    s'écrit sans elles : la personne le relit dans sa messagerie avant de l'envoyer. Un envoi
-    (`send_mail`) n'en retire aucune : il part tel que la carte le montre. Un document Docs non
-    plus : son contenu est du Markdown, où `\[` se lit `[`, et son titre est montré sur la carte.
+    débarrassés **avant la carte de validation** (`readBeforeApproval` de chaque connecteur, puis
+    `sansEchappementMarkdown`). Les arguments ainsi rendus sont ceux que la carte montre, que la
+    règle juge et que le connecteur écrit : la personne valide le brouillon tel qu'il s'écrira
+    (revue de la PR 384, vérifié par un test qui compare la carte et le brouillon écrit, dans les
+    deux connecteurs).
+    - **Ce qu'un brouillon perd**, que le modèle l'ait recopié d'un champ échappé ou écrit lui-même :
+      toute barre oblique seule devant `[ ] ` < &` ; une barre oblique seule devant un marqueur de
+      bloc (`# > + - * = _ ~ | :`), ou entre un nombre et `.` ou `)`, en tête de ligne ou après une
+      espace. Un chemin `C:\Users\<nom>\Documents` devient `C:\Users<nom>\Documents`, une expression
+      régulière `^\[0-9\]+$` devient `^[0-9]+$`, du LaTeX `\[ x^2 \]` devient `[ x^2 ]`, et
+      `\\serveur\partage\[Service]` devient `\\serveur\partage[Service]`.
+    - **Ce qui reste** : les barres obliques sont lues par paires, et `\\` est gardé tel quel, même
+      devant `[` (`\\[x]` reste `\\[x]`). Une barre oblique écrite par un tiers, que l'échappement a
+      doublée, reste donc doublée. Restent aussi une barre collée à ce qui la précède devant un
+      marqueur (`C:\_archives`, `v1\.git`) et toute barre devant un autre caractère (`C:\Users`).
+    - Appliquée deux fois, la règle ne change rien de plus : la reprise d'un appel validé, qui
+      repasse par elle, écrit ce que la carte a montré.
+
+    Un envoi (`send_mail`) n'en retire aucune : il part tel que le modèle l'a écrit et que la carte
+    le montre. Un document Docs non plus : son contenu est du Markdown, où `\[` se lit `[`, et son
+    titre est montré sur la carte.
   - **Ce qui reste.** Le corps d'un courriel, le texte d'un document ou d'un fichier ne sont pas
     échappés : ils restent du texte cité, dans l'enveloppe des contenus non fiables, avec leur
     Markdown. Les noms de dossiers de la messagerie ne le sont pas non plus : le modèle les rend en
