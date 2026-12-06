@@ -487,6 +487,13 @@ pas proposée.
    déploiement. Laissez coupé « Les propriétaires de collègues IA peuvent le leur donner » sur cette
    application : activé, chaque propriétaire pourrait donner n'importe quelle collection du compte à
    ses collègues IA.
+
+   **Le droit est celui du collègue IA, pas de la personne.** Accorder une collection à un collègue
+   IA la donne à lire à toute personne qui peut utiliser ce collègue IA : par ses conversations, et
+   par l'appel direct d'un de ses outils (`POST /api/plugins/call`), ouvert à qui peut utiliser ce
+   collègue IA. Escouade ne vérifie pas que la personne a elle-même le droit de lire ces documents.
+   C'est le même choix que pour [Grist](#brancher-grist). N'accordez donc une collection qu'à un
+   collègue IA dont chaque utilisateur peut lire tous les documents de la collection.
 4. **Une collection ajoutée dans Albert** n'apparaît qu'après une relecture des outils de
    l'application. Elle n'est accordée à personne.
 
@@ -522,7 +529,16 @@ la clé du déploiement.
 - Un accord porte sur l'identifiant de la collection : une collection supprimée puis recréée dans
   Albert est un nouvel outil, à accorder de nouveau. Une collection supprimée reste un outil jusqu'à
   la prochaine relecture, et sa recherche échoue.
-- La relecture lit au plus 2 000 collections (20 pages de 100).
+- La relecture lit au plus 2 000 collections : 20 pages de 100, par identifiant croissant. Ce
+  plafond compte aussi les collections publiques des autres comptes, qu'Albert rend dans la même
+  liste et qu'Escouade écarte ensuite. Au-delà, les collections du compte qui restent, celles dont
+  l'identifiant est le plus grand, ne deviennent pas des outils, et rien ne le signale.
+- L'application est proposée dès que `OPENAI_BASE_URL` et `OPENAI_API_KEY` sont valides, quel que
+  soit le fournisseur : Escouade ne vérifie pas que l'adresse est celle d'Albert. Avec un autre point
+  d'accès compatible avec l'API d'OpenAI, par exemple [Mistral](#brancher-mistral-en-direct), l'ajout
+  envoie `GET /me` à cette adresse, avec cette clé. La lecture échoue si ce fournisseur ne sert pas
+  l'API des collections d'Albert : aucun outil n'est créé, et la page de l'application affiche
+  l'erreur. Rien ne part ailleurs que chez le fournisseur des modèles.
 - Une tâche lancée depuis un point de suivi demande la validation de la personne avant une recherche
   dans une collection, comme pour toute action que le catalogue ne nomme pas d'avance comme lecture.
 - La clé changée, les recherches échouent jusqu'à ce que la nouvelle soit écrite dans `.env` et

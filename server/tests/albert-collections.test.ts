@@ -536,6 +536,116 @@ describe("la recherche dans la collection de l'outil", () => {
     expect(fake.searches().length).toBe(before);
   });
 
+  describe("un Albert qui sort de la collection demandée : rien n'en sort (défense en profondeur, #319)", () => {
+    /** Deux collections du compte, la 1 et la 2, qui parlent toutes deux de télétravail. */
+    const strayAlbert = () =>
+      startFakeAlbert({
+        collections: COLLECTIONS,
+        documents: [
+          {
+            id: 11,
+            name: "Note 2026-14 télétravail.pdf",
+            collectionId: 1,
+            chunks: [
+              {
+                id: 1,
+                content:
+                  "Le télétravail est ouvert trois jours par semaine aux agents de la direction.",
+              },
+            ],
+          },
+          {
+            id: 12,
+            name: "Accord télétravail 2025.pdf",
+            collectionId: 2,
+            chunks: [
+              {
+                id: 2,
+                content:
+                  "Le télétravail était ouvert deux jours par semaine aux agents, avant l'accord de la direction.",
+              },
+            ],
+          },
+        ],
+      });
+    const QUERY = "Combien de jours de télétravail par semaine ?";
+
+    test("un passage d'une autre collection, rendu par Albert malgré la demande : écarté, ni lu ni inscrit au registre", async () => {
+      const stray = strayAlbert();
+      try {
+        stray.strayOutside({ searchAlsoFrom: 2 });
+        // Le faux rend bien, en tête, le passage de la collection 2 à une recherche sur la 1.
+        const answer = await fetch(`${stray.apiUrl}/search`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${ALBERT_KEY}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ collection_ids: [1], query: QUERY, limit: 5 }),
+        });
+        const sent = (await answer.json()) as {
+          data: { chunk: { collection_id: number } }[];
+        };
+        expect(sent.data.map((hit) => hit.chunk.collection_id)).toEqual([2, 1]);
+
+        const result = await search(
+          "search_collection_1",
+          { query: QUERY },
+          CONNECTION,
+          stray.environment(),
+        );
+        expect(result.isError).toBe(false);
+        const body = JSON.parse(result.text);
+        expect(body.results).toHaveLength(1);
+        expect(body.results[0]).toMatchObject({
+          document: "Note 2026-14 télétravail.pdf",
+          document_id: 11,
+          collection_id: 1,
+        });
+        expect(result.text).not.toContain("deux jours");
+        expect(result.text).not.toContain("Accord télétravail 2025.pdf");
+        expect(result.identifiers).toEqual({
+          collection: "1",
+          documents: ["11"],
+        });
+        // Le document du passage écarté n'est même pas demandé à Albert.
+        expect(
+          stray.requests.some((request) => request.path === "/v1/documents/12"),
+        ).toBe(false);
+      } finally {
+        stray.stop();
+      }
+    });
+
+    test("un document qu'Albert range dans une autre collection : son nom n'est pas repris", async () => {
+      const stray = strayAlbert();
+      try {
+        stray.strayOutside({ documentsIn: 2 });
+        const result = await search(
+          "search_collection_1",
+          { query: QUERY },
+          CONNECTION,
+          stray.environment(),
+        );
+        expect(result.isError).toBe(false);
+        const body = JSON.parse(result.text);
+        // Le passage vient bien de la collection 1, que la recherche a dite ; le nom, lui, est
+        // celui d'un document qu'Albert range dans la collection 2 : il n'est pas repris.
+        expect(body.results).toHaveLength(1);
+        expect(body.results[0].passage).toContain("trois jours par semaine");
+        expect(body.results[0].collection_id).toBe(1);
+        expect(body.results[0].document).toBeUndefined();
+        expect(result.text).not.toContain("Note 2026-14 télétravail.pdf");
+        // Le nom a bien été demandé, puis écarté.
+        expect(
+          stray.requests.some((request) => request.path === "/v1/documents/11"),
+        ).toBe(true);
+      } finally {
+        stray.stop();
+      }
+    });
+  });
+
   test("la clé d'un autre compte ne voit pas les collections du déploiement", async () => {
     const result = await search(
       "search_collection_1",
@@ -547,5 +657,96 @@ describe("la recherche dans la collection de l'outil", () => {
     expect(result.text).toContain("Albert has no collection 1");
     // Et la clé du déploiement, celle de la configuration par défaut, est bien celle-ci.
     expect(ENVIRONMENT.OPENAI_API_KEY).toBe(ALBERT_KEY);
+  });
+});
+
+/**
+ * Le faux refuse une clé comme Albert (#319) : `/v1/me` est servi par OpenGateLLM 0.9.5, qui répond
+ * 401 ; les collections, les documents et la recherche par OpenGateRAG 0.2.3, qui répond 403. Les
+ * deux exigent le préfixe `sk-`. Sources : en-tête de `support/fake-albert.ts`.
+ */
+describe("le faux Albert refuse une clé comme Albert", () => {
+  /** Le statut d'une requête au faux, le corps jeté. */
+  const statusOf = async (
+    apiUrl: string,
+    method: "GET" | "POST",
+    path: string,
+    authorization: string | null,
+  ) => {
+    const response = await fetch(`${apiUrl}${path}`, {
+      method,
+      headers: {
+        ...(authorization ? { authorization } : {}),
+        ...(method === "POST" ? { "content-type": "application/json" } : {}),
+      },
+      ...(method === "POST"
+        ? { body: JSON.stringify({ collection_ids: [1], query: "note" }) }
+        : {}),
+    });
+    await response.body?.cancel();
+    return response.status;
+  };
+  const RAG_ROUTES = [
+    ["GET", "/collections"],
+    ["GET", "/collections/1"],
+    ["GET", "/documents/11"],
+    ["POST", "/search"],
+  ] as const;
+
+  test("une clé inconnue : 401 sur /v1/me (OpenGateLLM), 403 sur les collections, les documents et la recherche (OpenGateRAG)", async () => {
+    const strict = startFakeAlbert({ collections: COLLECTIONS, documents: [] });
+    try {
+      const refused = "Bearer sk-cle-inconnue";
+      expect(await statusOf(strict.apiUrl, "GET", "/me", refused)).toBe(401);
+      for (const [method, path] of RAG_ROUTES)
+        expect(await statusOf(strict.apiUrl, method, path, refused)).toBe(403);
+      // Sans en-tête, `HTTPBearer` de FastAPI répond 401, devant les deux services.
+      expect(await statusOf(strict.apiUrl, "GET", "/me", null)).toBe(401);
+      for (const [method, path] of RAG_ROUTES)
+        expect(await statusOf(strict.apiUrl, method, path, null)).toBe(401);
+      // La clé du déploiement, elle, passe.
+      expect(
+        await statusOf(strict.apiUrl, "GET", "/me", `Bearer ${ALBERT_KEY}`),
+      ).toBe(200);
+      expect(
+        await statusOf(
+          strict.apiUrl,
+          "GET",
+          "/collections/1",
+          `Bearer ${ALBERT_KEY}`,
+        ),
+      ).toBe(200);
+    } finally {
+      strict.stop();
+    }
+  });
+
+  test("une clé sans le préfixe sk- est refusée, même si elle est celle d'un compte", async () => {
+    const unprefixed = startFakeAlbert({
+      accounts: [
+        {
+          id: DEPLOYMENT,
+          key: "cle-sans-prefixe",
+          email: "service@example.test",
+        },
+      ],
+      collections: COLLECTIONS,
+      documents: [],
+    });
+    try {
+      await expect(
+        listTools(undefined, unprefixed.environment("cle-sans-prefixe"), 5_000),
+      ).rejects.toThrow("Albert refused this deployment's key (401).");
+      expect(
+        await statusOf(
+          unprefixed.apiUrl,
+          "GET",
+          "/collections",
+          "Bearer cle-sans-prefixe",
+        ),
+      ).toBe(403);
+    } finally {
+      unprefixed.stop();
+    }
   });
 });

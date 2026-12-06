@@ -46,9 +46,11 @@ import { PluginRefusedError } from "./plugin-store/model";
  *
  * CE QUI REVIENT. Des passages de documents, écrits par qui a déposé ces documents : du contenu non
  * fiable. Ce module n'en garde que le texte borné, le nom du document (lu par `GET /documents/{id}`,
- * qu'Albert ne met pas dans l'extrait) et les identifiants ; l'enveloppe « untrusted data » est
- * posée ensuite par le magasin, comme pour tout connecteur. Les noms et descriptions des
- * collections, qui finissent dans la description d'un outil, sont ramenés à une ligne bornée.
+ * qu'Albert ne met pas dans l'extrait) et les identifiants. Le magasin rend ce texte tel quel ;
+ * l'enveloppe « untrusted data » est posée ensuite par `vendorAnswer` (`./tools.ts`), aux portes du
+ * modèle (`grantedTools`, `/api/agent-tools/call`, l'action exécutée après sa validation dans
+ * `approvals/execute.ts`), comme pour tout connecteur. Les noms et descriptions des collections, qui
+ * finissent dans la description d'un outil, sont ramenés à une ligne bornée.
  *
  * L'AUDIT ne garde que les identifiants (`identifiers`) : la collection et les documents cités.
  * Jamais la requête, ni un passage.

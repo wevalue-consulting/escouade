@@ -5,7 +5,17 @@
  * `https://albert.api.etalab.gouv.fr/openapi.json`), sur un port local, sous `/v1`.
  *
  * Ce faux suit Albert sur ce que le transport utilise, et seulement là :
- * - une clé désigne un compte ; inconnue ou absente, elle reçoit un 401 ;
+ * - une clé désigne un compte, et commence par `sk-` : les deux services d'Albert refusent toute
+ *   autre clé avant de la chercher (`KEY_PREFIX` d'OpenGateLLM 0.9.5, `AccessController`
+ *   d'OpenGateRAG 0.2.3) ;
+ * - une clé refusée (inconnue, ou sans `sk-`) ne reçoit pas le même statut partout, parce que deux
+ *   services répondent sous la même adresse (ADR « split RAG » d'OpenGateLLM 0.9.5) :
+ *   - 401 sur `GET /v1/me`, servi par OpenGateLLM (`InvalidAPIKeyHTTPException` ; l'`openapi.json`
+ *     0.9.5 y documente 401, « Invalid API key. ») ;
+ *   - 403 sur les collections, les documents et la recherche, servis par OpenGateRAG
+ *     (`InvalidAPIKeyException`, `opengaterag/api/utils/exceptions.py`) ;
+ * - sans en-tête `Authorization: Bearer`, 401 partout (`HTTPBearer` de FastAPI, 0.162.0 pour
+ *   OpenGateLLM 0.9.5 et 0.135.1 pour OpenGateRAG 0.2.3) ;
  * - `GET /v1/me` rend le compte de la clé (`MeResponse` : `id`, `email`…) ;
  * - `GET /v1/collections` est paginé par `offset` et `limit` (de 1 à 100, 10 par défaut, 422
  *   au-delà) et rend les collections du compte ET les collections publiques des autres comptes,
@@ -19,13 +29,31 @@
  *   requête trouvés dans l'extrait ;
  * - un extrait (`Chunk`) porte `collection_id` et `document_id`, jamais le nom du document.
  *
+ * Un mode s'écarte d'Albert à dessein, `strayOutside` : un Albert qui rend un extrait ou un document
+ * d'une autre collection que celle demandée. Il éprouve les défenses du transport qu'un Albert
+ * fidèle ne met jamais à l'épreuve (#319).
+ *
  * Tout ce qui arrive est enregistré, y compris ce qui est refusé, pour vérifier ce qui n'a PAS été
  * appelé. Les chemins que le transport n'utilise jamais (création, modification, suppression)
  * répondent 405 et sont gardés à part.
  */
 
-export const ALBERT_KEY = "cle-albert-du-deploiement";
-export const OTHER_KEY = "cle-albert-d-un-autre-compte";
+export const ALBERT_KEY = "sk-cle-albert-du-deploiement";
+export const OTHER_KEY = "sk-cle-albert-d-un-autre-compte";
+
+/** Le préfixe qu'Albert exige de toute clé (OpenGateLLM 0.9.5 et OpenGateRAG 0.2.3). */
+const KEY_PREFIX = "sk-";
+
+/** Un Albert qui sort de la collection demandée ; voir `strayOutside`. */
+export type FakeAlbertStray = {
+  /**
+   * Chaque recherche rend aussi, en tête, les extraits de cette collection qui répondent à la
+   * requête, avec leur vrai `collection_id`, quelle que soit la liste `collection_ids` demandée.
+   */
+  searchAlsoFrom?: number;
+  /** `GET /v1/documents/{id}` range chaque document dans cette collection (`collection_id`). */
+  documentsIn?: number;
+};
 
 export type FakeAlbertAccount = { id: number; key: string; email: string };
 
@@ -82,11 +110,15 @@ export function startFakeAlbert(input: {
   const requests: AlbertRequest[] = [];
   const forbiddenRequests: AlbertRequest[] = [];
   let redirectEverythingTo: string | null = null;
+  let stray: FakeAlbertStray | null = null;
 
-  const accountOf = (authorization: string | null) => {
-    const key = (authorization ?? "").match(/^Bearer (.+)$/)?.[1];
-    return accounts.find((account) => account.key === key) ?? null;
-  };
+  const bearerOf = (authorization: string | null) =>
+    (authorization ?? "").match(/^Bearer (.+)$/)?.[1] ?? null;
+  /** Le compte d'une clé : seulement une clé qui commence par `sk-`, comme chez Albert. */
+  const accountOf = (key: string | null) =>
+    key?.startsWith(KEY_PREFIX)
+      ? (accounts.find((account) => account.key === key) ?? null)
+      : null;
   const visibleTo = (account: number) =>
     collections.filter(
       (collection) =>
@@ -127,7 +159,8 @@ export function startFakeAlbert(input: {
           body = text;
         }
       }
-      const account = accountOf(authorization);
+      const key = bearerOf(authorization);
+      const account = accountOf(key);
       const record: AlbertRequest = {
         method: request.method,
         path: url.pathname,
@@ -143,9 +176,15 @@ export function startFakeAlbert(input: {
           status: 302,
           headers: { location: redirectEverythingTo },
         });
-      if (!account) return json(401, { detail: "Invalid API key." });
-
       const path = url.pathname;
+      // `HTTPBearer` de FastAPI, devant les deux services.
+      if (!key) return json(401, { detail: "Not authenticated" });
+      // `/v1/me` est servi par OpenGateLLM (401), le reste par OpenGateRAG (403).
+      if (!account)
+        return json(path === "/v1/me" ? 401 : 403, {
+          detail: "Invalid API key.",
+        });
+
       if (request.method === "GET" && path === "/v1/me")
         return json(200, {
           object: "userInfo",
@@ -201,7 +240,7 @@ export function startFakeAlbert(input: {
               object: "document",
               id: document.id,
               name: document.name,
-              collection_id: document.collectionId,
+              collection_id: stray?.documentsIn ?? document.collectionId,
               created: 1_764_000_000,
               chunks: document.chunks.length,
               size: 0,
@@ -225,25 +264,31 @@ export function startFakeAlbert(input: {
         const query = typeof asked.query === "string" ? asked.query : "";
         const limit = typeof asked.limit === "number" ? asked.limit : 10;
         const wanted = new Set(words(query));
-        const hits = documents
-          .filter((document) => searched.includes(document.collectionId))
-          .flatMap((document) =>
-            document.chunks.map((chunk) => ({
-              score: words(chunk.content).filter((word) => wanted.has(word))
-                .length,
-              chunk: {
-                object: "chunk",
-                id: chunk.id,
-                collection_id: document.collectionId,
-                document_id: document.id,
-                content: chunk.content,
-                metadata: null,
-              },
-            })),
-          )
-          .filter((hit) => hit.score > 0)
-          .sort((a, b) => b.score - a.score)
-          .slice(0, limit);
+        const hitsIn = (collectionIds: readonly number[]) =>
+          documents
+            .filter((document) => collectionIds.includes(document.collectionId))
+            .flatMap((document) =>
+              document.chunks.map((chunk) => ({
+                score: words(chunk.content).filter((word) => wanted.has(word))
+                  .length,
+                chunk: {
+                  object: "chunk",
+                  id: chunk.id,
+                  collection_id: document.collectionId,
+                  document_id: document.id,
+                  content: chunk.content,
+                  metadata: null,
+                },
+              })),
+            )
+            .filter((hit) => hit.score > 0)
+            .sort((a, b) => b.score - a.score);
+        // Le mode qui sort de la collection demandée : ses extraits en tête, que rien ne cache.
+        const strays =
+          stray?.searchAlsoFrom === undefined
+            ? []
+            : hitsIn([stray.searchAlsoFrom]);
+        const hits = [...strays, ...hitsIn(searched)].slice(0, limit);
         return json(200, {
           object: "list",
           data: hits.map((hit) => ({
@@ -282,6 +327,14 @@ export function startFakeAlbert(input: {
     },
     redirectEverythingTo(target: string | null) {
       redirectEverythingTo = target;
+    },
+    /**
+     * Un Albert qui rend un extrait ou un document d'une autre collection que celle demandée, ce
+     * qu'Albert ne fait pas (`search_chunks` d'OpenGateRAG 0.2.3 ne cherche que dans
+     * `collection_ids`). `null` : de nouveau le comportement d'Albert.
+     */
+    strayOutside(mode: FakeAlbertStray | null) {
+      stray = mode;
     },
     stop() {
       server.stop(true);
