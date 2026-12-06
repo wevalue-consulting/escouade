@@ -225,8 +225,15 @@ const CONTROLES =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: les remplacer est le but.
   /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u0084\u0086-\u009f]/g;
 
-/** Les caractères de format (`\p{Cf}`), sauf ceux dont une écriture a besoin : voir `cleanText`. */
-const INVISIBLE_FORMAT = /(?![\u00AD\u200C\u200D])\p{Cf}/gu;
+/**
+ * Les caractères invisibles qui partent : les caractères de format (`\p{Cf}`, #111) et les
+ * ignorables par défaut (`\p{Default_Ignorable_Code_Point}`, #359). Sauf ceux dont une écriture a
+ * besoin (trait d'union conditionnel, ZWNJ, ZWJ), et sauf les sélecteurs de variante, que
+ * {@link SELECTEURS} trie ensuite. Voir `cleanText`.
+ */
+const INVISIBLES =
+  // biome-ignore lint/suspicious/noMisleadingCharacterClass: la classe vise les sélecteurs eux-mêmes, un par un.
+  /(?![\u00AD\u200C\u200D\uFE00-\uFE0F\u{E0100}-\u{E01EF}])[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 
 /**
  * Une suite de sélecteurs de variante (U+FE00 à U+FE0F, U+E0100 à U+E01EF), avec le caractère qui
@@ -272,10 +279,22 @@ function selecteurGarde(base: string, selecteur: string): boolean {
  * modèle les lit : des étiquettes (U+E0000 à U+E007F) écrivent une consigne invisible en toutes
  * lettres, des forçages et des isolats de direction font lire autre chose que ce qu'une personne
  * voit. Ce que lisent les connecteurs de messagerie (IMAP #298, Microsoft 365 #328) et Fichiers,
- * le nom d'une pièce jointe à une conversation et les résultats de SearXNG passent par ici (#335).
+ * le nom d'une pièce jointe à une conversation et les résultats de SearXNG passent par ici (#335),
+ * comme le texte d'un fichier texte joint à une conversation (#359).
  * Restent le trait d'union conditionnel et les liants (ZWJ, ZWNJ), dont certaines écritures ont
  * besoin. Un drapeau de subdivision (Écosse, pays de Galles) est fait d'étiquettes : il devient un
  * drapeau noir (🏴), et c'est voulu.
+ *
+ * LES IGNORABLES PAR DÉFAUT (#359) partent avec eux : les points qu'Unicode demande de ne pas
+ * afficher (`\p{Default_Ignorable_Code_Point}`) sans les ranger tous dans `\p{Cf}`. Ce sont le
+ * graphème de liaison (CGJ, U+034F), les remplissages hangul (U+115F, U+1160, U+3164, U+FFA0), les
+ * voyelles inhérentes khmères (U+17B4, U+17B5), les sélecteurs mongols (U+180B à U+180D, U+180F),
+ * et les points non attribués des plages réservées à l'invisible (U+2065, U+FFF0 à U+FFF8, U+E0000,
+ * U+E0002 à U+E001F, U+E0080 à U+E0FFF hors sélecteurs). Répétés, ils écrivaient un message caché
+ * sans borne. Ce sont les seuls points que #359 change : un test compare cette règle à celle de
+ * #335 sur tout Unicode (`pdf-text.test.ts`). Un sélecteur mongol se perd comme VS1 à VS14 : une
+ * variante de glyphe, pas la lettre. Les caractères de format qu'Unicode ne dit pas ignorables
+ * (U+0600 à U+0605, U+FFF9 à U+FFFB…) partent comme avant.
  *
  * LES SÉLECTEURS DE VARIANTE (#335) sont invisibles eux aussi (catégorie Mn), et une suite de
  * sélecteurs après un caractère peut porter un message entier, un octet par sélecteur (« emoji
@@ -283,9 +302,9 @@ function selecteurGarde(base: string, selecteur: string): boolean {
  * caractère ({@link selecteurGarde}) : VS16 après ❤ (U+2764), VS15 après ☺ (U+263A), un
  * sélecteur idéographique après un idéogramme. Les autres partent : la suite cachée, un sélecteur
  * en tête ou isolé, VS1 à VS14 (une variante de glyphe mathématique ou de compatibilité CJK se
- * perd, pas le caractère). Cette étape vient après le retrait des caractères de format : un
- * sélecteur qu'un caractère de format retiré séparait de son caractère (❤, U+200B, VS16) retrouve
- * sa place, et y reste seul. Un texte nettoyé l'est une fois pour toutes : un second passage ne le
+ * perd, pas le caractère). Cette étape vient après le retrait des caractères invisibles : un
+ * sélecteur qu'un caractère invisible retiré séparait de son caractère (❤, U+200B, VS16 ; ❤, CGJ,
+ * VS16) retrouve sa place, et y reste seul. Un texte nettoyé l'est une fois pour toutes : un second passage ne le
  * change pas, ce dont `dossierDe` de la messagerie a besoin pour reconnaître un nom propre.
  *
  * L'ORDRE COMPTE : les demi-paires deviennent U+FFFD AVANT le retrait. Retirer un caractère de
@@ -300,7 +319,7 @@ export function cleanText(text: string): string {
   return text
     .replace(CONTROLES, "�")
     .toWellFormed()
-    .replace(INVISIBLE_FORMAT, "")
+    .replace(INVISIBLES, "")
     .replace(SELECTEURS, (_tout, base: string, suite: string) => {
       const premier = String.fromCodePoint(suite.codePointAt(0) ?? 0);
       return selecteurGarde(base, premier) ? base + premier : base;
