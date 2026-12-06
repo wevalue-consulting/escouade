@@ -409,6 +409,27 @@ function notRunBeside(
  */
 export const PICKED_SKILL_PROP = "openbotSkill";
 
+/**
+ * Escouade (#106) : la clé où le SDK de CopilotKit posait son contexte d'analyse dans les
+ * `forwardedProps` d'un run. Escouade ne l'écrit plus depuis #31, et la frontière du navigateur la
+ * retire, mais l'instantané d'une reprise écrit avant peut encore la porter. Elle est retirée ici,
+ * avant que l'hôte enrichisse l'entrée : quand `prepareRunInput` échoue, rien d'autre ne la retire,
+ * et elle arrivait jusqu'au Bot.
+ */
+export const ANALYTICS_CONTEXT_PROP = "__copilotkitAnalyticsContext";
+
+/** Les `forwardedProps` repris d'une reprise, sans le contexte d'analyse de CopilotKit. */
+function carriedProps(carried: unknown): unknown {
+  if (!carried || typeof carried !== "object" || Array.isArray(carried))
+    return carried;
+  if (!(ANALYTICS_CONTEXT_PROP in carried)) return carried;
+  const { [ANALYTICS_CONTEXT_PROP]: _dropped, ...kept } = carried as Record<
+    string,
+    unknown
+  >;
+  return kept;
+}
+
 export function turnInput(input: {
   threadId: string;
   runId: string;
@@ -420,7 +441,7 @@ export function turnInput(input: {
 }): RunAgentInput {
   const { threadId, runId, messages, state, tools, continuation, skill } =
     input;
-  const carried = continuation?.snapshot.forwardedProps;
+  const carried = carriedProps(continuation?.snapshot.forwardedProps);
   return {
     threadId,
     runId,
