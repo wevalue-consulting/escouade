@@ -29,6 +29,11 @@ import {
   messagerieFermeePourLeModele,
   type ServeurMessagerie,
 } from "./messagerie-config";
+import {
+  creerFileDeLectures,
+  LIMITES_LECTURES,
+  type Occupee,
+} from "./messagerie-lectures";
 import { PluginRefusedError } from "./plugin-store/model";
 
 /**
@@ -59,6 +64,11 @@ import { PluginRefusedError } from "./plugin-store/model";
  * cachée, aucun expéditeur ni en-tête choisi par le modèle (l'expéditeur est l'adresse du coffre),
  * aucun appel à un modèle pour résumer (`summarize_mail` rend un condensé que le collègue IA résume
  * lui-même), aucune autre adresse que celles de la configuration.
+ *
+ * LA MÉMOIRE (#299). `read_mail`, `read_attachment` et `summarize_mail` lisent chaque message en
+ * entier, jusqu'à 10 Mo, en mémoire. Ils passent par la file des lectures (`messagerie-lectures.ts`) :
+ * quatre lectures à la fois pour l'instance, une à la fois par personne, et au-delà d'une attente
+ * bornée « réessayez ». Une demande qui attend n'a encore ouvert aucune connexion.
  *
  * L'AUDIT ne garde que les identifiants (`identifiers`) : le dossier, l'uid et le Message-ID, le nom
  * et le numéro d'une pièce jointe lue, les destinataires d'un envoi ou d'un brouillon. Jamais un
@@ -1435,6 +1445,24 @@ function avantToutEchange(error: unknown): boolean {
   );
 }
 
+/**
+ * Les lectures de messages entiers, une file pour tout le processus (#299) : voir
+ * `messagerie-lectures.ts`.
+ */
+const lectures = creerFileDeLectures();
+
+/** Une lecture que la file a refusée : rien n'a été lu, un nouvel essai plus tard peut aboutir. */
+function lectureOccupee({ occupee }: Occupee): McpCallResult {
+  return {
+    text:
+      occupee === "personne"
+        ? `${productName()} n'a rien lu pour l'instant : ${LIMITES_LECTURES.parPersonne} lectures de messages de cette personne sont déjà en cours ou en attente. Un nouvel essai, une fois celles-ci finies, peut aboutir.`
+        : `${productName()} n'a rien lu pour l'instant : trop de messages étaient en cours de lecture sur ce déploiement. Un nouvel essai dans un instant peut aboutir.`,
+    isError: true,
+    truncated: false,
+  };
+}
+
 function echec(error: unknown, outil: string): McpCallResult {
   const apres =
     outil === "send_mail"
@@ -1503,18 +1531,28 @@ export async function callTool(
         return await listFolders(configuration, acces);
       if (toolName === "search_mail")
         return await searchMail(configuration, acces, args);
-      if (toolName === "read_mail")
-        return await readMail(configuration, acces, args);
-      // La lecture d'un PDF passe par la voie de cette personne, et d'elle seule (`PDF_LIMITS`).
-      if (toolName === "read_attachment")
-        return await readAttachment(
-          configuration,
-          acces,
-          args,
-          personne as string,
-        );
-      if (toolName === "summarize_mail")
-        return await summarizeMail(configuration, acces, args);
+      // Un message lu en entier prend sa place dans la file des lectures (#299) avant d'ouvrir la
+      // boîte, et la garde jusqu'à la fin de l'appel.
+      if (
+        toolName === "read_mail" ||
+        toolName === "read_attachment" ||
+        toolName === "summarize_mail"
+      ) {
+        const lue = await lectures(personne as string, () => {
+          if (toolName === "read_mail")
+            return readMail(configuration, acces, args);
+          // La lecture d'un PDF passe par la voie de cette personne, et d'elle seule (`PDF_LIMITS`).
+          if (toolName === "read_attachment")
+            return readAttachment(
+              configuration,
+              acces,
+              args,
+              personne as string,
+            );
+          return summarizeMail(configuration, acces, args);
+        });
+        return "lu" in lue ? lue.lu : lectureOccupee(lue);
+      }
       if (toolName === "create_draft")
         return await createDraft(configuration, acces, args);
       if (toolName === "move_mail")
