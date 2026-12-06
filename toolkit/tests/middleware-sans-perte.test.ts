@@ -6,6 +6,7 @@ import {
   type BaseEvent,
   EventType,
   type Message,
+  Middleware,
   type RunAgentInput,
 } from "@ag-ui/client";
 import { lastValueFrom, Observable, toArray } from "rxjs";
@@ -49,6 +50,16 @@ class Source extends AbstractAgent {
 
 /** Ce que rend `runNextWithState`, événement par événement, avec l'erreur qui le termine. */
 class Relais extends MiddlewareSansPerte {
+  run() {
+    return new Observable<BaseEvent>();
+  }
+  suivre(next: AbstractAgent) {
+    return this.runNextWithState(input, next);
+  }
+}
+
+/** Le même, sur le `Middleware` d'`@ag-ui/client` 1.0.2 : ce que rendait un tour avant #322. */
+class RelaisDOrigine extends Middleware {
   run() {
     return new Observable<BaseEvent>();
   }
@@ -140,6 +151,118 @@ describe("un middleware sans perte (#322)", () => {
       EventType.TEXT_MESSAGE_CONTENT,
       EventType.TEXT_MESSAGE_END,
       EventType.RUN_FINISHED,
+    ]);
+  });
+
+  /*
+   * Escouade (#344, point 6) : un tour sans erreur sort à l'identique des deux middlewares. La revue
+   * de la PR 334 l'avait vérifié à la main, flux SSE par flux SSE ; ce test le tient. Tout ce qui
+   * sort est comparé : chaque événement, les messages et l'état suivis avec lui, et la fin du flux.
+   */
+  test("un tour sans erreur, texte, raisonnement et appel d'outil : la même sortie qu'avec le Middleware d'origine", async () => {
+    const source = () =>
+      new Source([
+        started,
+        {
+          type: EventType.STATE_SNAPSHOT,
+          snapshot: { etape: "recherche" },
+        } as BaseEvent,
+        { type: EventType.REASONING_START, messageId: "pensee" } as BaseEvent,
+        {
+          type: EventType.REASONING_MESSAGE_START,
+          messageId: "pensee",
+          role: "reasoning",
+        } as BaseEvent,
+        {
+          type: EventType.REASONING_MESSAGE_CONTENT,
+          messageId: "pensee",
+          delta: "Il faut le tableau ",
+        } as BaseEvent,
+        {
+          type: EventType.REASONING_MESSAGE_CONTENT,
+          messageId: "pensee",
+          delta: "des devis.",
+        } as BaseEvent,
+        {
+          type: EventType.REASONING_MESSAGE_END,
+          messageId: "pensee",
+        } as BaseEvent,
+        { type: EventType.REASONING_END, messageId: "pensee" } as BaseEvent,
+        chunk("J'ouvre "),
+        chunk("le tableau."),
+        {
+          type: EventType.TOOL_CALL_START,
+          toolCallId: "appel",
+          toolCallName: "computer_navigate",
+          parentMessageId: "reponse",
+        } as BaseEvent,
+        {
+          type: EventType.TOOL_CALL_ARGS,
+          toolCallId: "appel",
+          delta: '{"url":',
+        } as BaseEvent,
+        {
+          type: EventType.TOOL_CALL_ARGS,
+          toolCallId: "appel",
+          delta: '"https://devis.exemple.fr"}',
+        } as BaseEvent,
+        { type: EventType.TOOL_CALL_END, toolCallId: "appel" } as BaseEvent,
+        {
+          type: EventType.RUN_FINISHED,
+          threadId: input.threadId,
+          runId: input.runId,
+        } as BaseEvent,
+      ]);
+    const sansPerte = await lastValueFrom(
+      new Relais().suivre(source()).pipe(toArray()),
+    );
+    const origine = await lastValueFrom(
+      new RelaisDOrigine().suivre(source()).pipe(toArray()),
+    );
+    expect(sansPerte).toEqual(origine);
+    // Les deux sorties sont les bonnes, et non deux sorties fausses de la même façon.
+    expect(sansPerte.map(({ event }) => event.type)).toEqual([
+      EventType.RUN_STARTED,
+      EventType.STATE_SNAPSHOT,
+      EventType.REASONING_START,
+      EventType.REASONING_MESSAGE_START,
+      EventType.REASONING_MESSAGE_CONTENT,
+      EventType.REASONING_MESSAGE_CONTENT,
+      EventType.REASONING_MESSAGE_END,
+      EventType.REASONING_END,
+      EventType.TEXT_MESSAGE_START,
+      EventType.TEXT_MESSAGE_CONTENT,
+      EventType.TEXT_MESSAGE_CONTENT,
+      EventType.TEXT_MESSAGE_END,
+      EventType.TOOL_CALL_START,
+      EventType.TOOL_CALL_ARGS,
+      EventType.TOOL_CALL_ARGS,
+      EventType.TOOL_CALL_END,
+      EventType.RUN_FINISHED,
+    ]);
+    const fin = sansPerte.at(-1);
+    expect(fin?.state).toEqual({ etape: "recherche" });
+    expect(fin?.messages).toMatchObject([
+      { id: "q", role: "user" },
+      {
+        id: "pensee",
+        role: "reasoning",
+        content: "Il faut le tableau des devis.",
+      },
+      {
+        id: "reponse",
+        role: "assistant",
+        content: "J'ouvre le tableau.",
+        toolCalls: [
+          {
+            id: "appel",
+            function: {
+              name: "computer_navigate",
+              arguments: '{"url":"https://devis.exemple.fr"}',
+            },
+          },
+        ],
+      },
     ]);
   });
 });

@@ -3,7 +3,6 @@ import {
   type BaseEvent,
   EventType,
   type Message,
-  Middleware,
   type RunAgentInput,
   type RunFinishedEvent,
   type Tool,
@@ -20,6 +19,7 @@ import { OPENBOT_WAITING_METADATA } from "@openbot/shared/waiting";
 import { Observable, type Subscription } from "rxjs";
 import { withApprovalContext } from "./continuation";
 import type { AuditInitiator } from "./initiator";
+import { MiddlewareSansPerte } from "./middleware-sans-perte";
 
 /**
  * What a person reads when a Bot's stream ends with neither an answer nor an error.
@@ -81,8 +81,14 @@ const MAX_TOOL_SEGMENTS = 30;
 /**
  * Executes AG-UI client tools inside the Intelligence run. Backend results are
  * forwarded unchanged; only newly emitted unanswered calls can be executed.
+ *
+ * Escouade (#344) : sans perte, comme la validation native (#322). Un tour en erreur rend tous ses
+ * événements avant l'erreur, le dernier morceau de texte ou de raisonnement et le RUN_ERROR du tour
+ * compris : un agent externe dont la connexion tombe juste après son dernier morceau, ou un tour sans
+ * navigateur qui rend son dernier morceau, son RUN_ERROR et son erreur d'un seul bloc. Voir
+ * {@link MiddlewareSansPerte}.
  */
-export class HeadlessToolsMiddleware extends Middleware {
+export class HeadlessToolsMiddleware extends MiddlewareSansPerte {
   constructor(
     private readonly tools: HeadlessTool[],
     private readonly initiator?: AuditInitiator,
@@ -168,7 +174,12 @@ export class HeadlessToolsMiddleware extends Middleware {
                 if (event.type === EventType.RUN_ERROR) failed = true;
                 subscriber.next(event);
               },
-              error: reject,
+              /*
+               * Escouade (#344) : un RUN_ERROR déjà transmis a dit l'erreur du tour. L'erreur qui le
+               * suit n'en fait pas un second, que la vérification d'AG-UI refuserait : c'est ce que
+               * rend la validation native d'un collègue IA intégré, son RUN_ERROR puis l'erreur.
+               */
+              error: (error: unknown) => (failed ? resolve() : reject(error)),
               complete: resolve,
             });
           });

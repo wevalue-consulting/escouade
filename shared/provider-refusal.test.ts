@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import {
   providerRefusalForPerson,
   providerRefusalWords,
@@ -157,5 +158,24 @@ describe("le refus du fournisseur du modèle, dans la langue de l'interface (#32
       "",
     ])
       expect(providerRefusalForPerson(text, "fr")).toBeUndefined();
+  });
+
+  /*
+   * #344, point 4 : les marques qui lisent le fournisseur dans une phrase sont des caractères d'usage
+   * privé, invisibles. Écrits tels quels, le diff les montrait comme `""` et `/[-]/g`, qu'on lit
+   * comme une chaîne vide et une classe qui contient un tiret. Ils s'écrivent en échappements.
+   */
+  test("le code ne porte aucun caractère d'usage privé écrit tel quel", () => {
+    const source = readFileSync(
+      new URL("./provider-refusal.ts", import.meta.url),
+      "utf8",
+    );
+    const invisibles = [...source.matchAll(/[-]/g)].map(
+      (found) =>
+        `U+${found[0].codePointAt(0)?.toString(16).toUpperCase()}, ligne ${
+          source.slice(0, found.index).split("\n").length
+        }`,
+    );
+    expect(invisibles).toEqual([]);
   });
 });

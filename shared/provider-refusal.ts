@@ -163,10 +163,13 @@ export function providerRefusalWords(
     : ENGLISH[variant](englishWords(audience.provider, said));
 }
 
-/** Des marques que le texte d'un fournisseur ne porte pas : des caractères d'usage privé. */
-const PROVIDER = "";
-const WHO = "";
-const SAID = "";
+/**
+ * Des marques que le texte d'un fournisseur ne porte pas : des caractères d'usage privé. Écrits en
+ * échappements (#344) : tels quels, ils sont invisibles, et un diff les montrait comme des vides.
+ */
+const PROVIDER = "\uE000";
+const WHO = "\uE001";
+const SAID = "\uE002";
 
 /** Chaque phrase anglaise en motif : le fournisseur et ce qu'il a dit sont lus, le reste est exact. */
 let patterns: { variant: Variant; pattern: RegExp }[] | undefined;
@@ -180,7 +183,7 @@ function patternsOfEnglish() {
       said: SAID,
     })
       .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-      .replace(/[-]/g, (mark) => {
+      .replace(/[\uE000-\uE002]/g, (mark) => {
         if (mark === SAID) return "(?<said>[\\s\\S]*)";
         if (mark === WHO) return ".+?";
         if (named) return "\\k<provider>";

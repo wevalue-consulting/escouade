@@ -589,6 +589,13 @@ résumé vocal, le routage et les autres appels directs ne le lisent jamais. Ce 
   son erreur d'un seul bloc (#322) : tout le raisonnement et tout le texte reçus, puis la phrase
   qui dit l'erreur. Avant, ces derniers morceaux se perdaient en chemin.
 
+Seules les réponses de `/chat/completions` à l'adresse de `OPENAI_BASE_URL` sont touchées, dans le
+processus du serveur. Une réponse au format d'OpenAI (OpenAI, OpenRouter, Albert) passe telle quelle.
+
+**Pas encore couverts** : les agents externes qui appellent le modèle eux-mêmes (`agent-bot`,
+`agent-harness`, `agent-langgraph` dans `docker-compose.yml`). Ne les branchez pas sur un modèle de
+Mistral qui raisonne.
+
 **Le raisonnement n'est pas renvoyé au modèle** (décision de la PR 276, gardée par #322). La page
 « reasoning » de Mistral recommande de renvoyer le bloc `thinking` dans l'historique d'une
 conversation à plusieurs tours. Escouade ne le fait pas, ni d'un tour à l'autre, ni après un appel
@@ -607,15 +614,8 @@ qui raisonne avant chaque appel d'outil :
 
 Rien de mesuré ne montre de défaut : la décision est gardée. La mesure ne dit pas l'effet sur la
 qualité des réponses de GLM 5.4, qui ne revoit pas le raisonnement de l'étape précédente : il ne se
-mesure qu'avec le vrai modèle. Si un essai réel montre que GLM 5.4 répète ses
-étapes ou les contredit après un appel d'outil, la question se rouvre.
-
-Seules les réponses de `/chat/completions` à l'adresse de `OPENAI_BASE_URL` sont touchées, dans le
-processus du serveur. Une réponse au format d'OpenAI (OpenAI, OpenRouter, Albert) passe telle quelle.
-
-**Pas encore couverts** : les agents externes qui appellent le modèle eux-mêmes (`agent-bot`,
-`agent-harness`, `agent-langgraph` dans `docker-compose.yml`). Ne les branchez pas sur un modèle de
-Mistral qui raisonne.
+mesure qu'avec le vrai modèle. Si un essai réel montre que GLM 5.4 répète ses étapes ou les
+contredit après un appel d'outil, la question se rouvre.
 
 ## Régler la dictée
 
