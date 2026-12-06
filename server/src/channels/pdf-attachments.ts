@@ -125,7 +125,7 @@ export async function readAttachedPdf(
     pdfOcr === undefined
   )
     return read;
-  return pdfOcr(bytes, read.pages);
+  return pdfOcr(bytes, read.pages, reader);
 }
 
 /**

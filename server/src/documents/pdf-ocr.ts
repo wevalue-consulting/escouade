@@ -28,6 +28,9 @@
  *  - aucune redirection suivie (`redirect: "error"`), comme la dictée : un document ne part jamais
  *    vers une adresse que l'exploitant n'a pas écrite ;
  *  - `maxConcurrent` appels à la fois, `maxWaiting` en attente au plus, au-delà « réessayez » ;
+ *  - une voie par personne, comme la lecture sur place : ses PDF passent l'un après l'autre, une
+ *    seule place à la fois dans la file commune, `maxPerReader` en cours ou en attente au plus.
+ *    Une personne ne remplit pas seule la file, ni la facture d'un coup ;
  *  - le texte rendu est nettoyé comme celui de #40 (`cleanText`), et l'appelant le traite comme un
  *    contenu non fiable (`markUntrusted` dans `attachment-parts.ts`) : c'est le texte d'un document
  *    qu'on n'a pas écrit, lu par un service tiers.
@@ -36,6 +39,7 @@
  * Le journal ne dit que l'état HTTP.
  */
 import {
+  MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_EXTRACTED_CHARACTERS,
   MAX_PDF_BYTES,
 } from "@openbot/shared/attachments";
@@ -59,6 +63,11 @@ export type OcrLimits = {
   maxConcurrent: number;
   /** Appels en attente au-delà desquels on refuse (« réessayez »). */
   maxWaiting: number;
+  /**
+   * Appels d'une même voie (`reader`, la personne) en cours ou en attente au plus, au-delà desquels
+   * on refuse. Une voie n'occupe jamais qu'une place à la fois dans la file commune.
+   */
+  maxPerReader: number;
 };
 
 /**
@@ -73,6 +82,7 @@ export type OcrLimits = {
  * - 8 Mo de réponse : 120 000 caractères de Markdown en font moins d'un ; le reste laisse place aux
  *   métadonnées par page (dimensions, tableaux, blocs).
  * - 2 appels à la fois, 8 en attente : les huit pièces jointes d'un message.
+ * - 8 par personne, l'un après l'autre : comme la lecture sur place (`maxPerReader` de #40).
  */
 export const OCR_LIMITS: Readonly<OcrLimits> = Object.freeze({
   maxBytes: MAX_PDF_BYTES,
@@ -82,6 +92,7 @@ export const OCR_LIMITS: Readonly<OcrLimits> = Object.freeze({
   maxResponseBytes: 8 * 1024 * 1024,
   maxConcurrent: 2,
   maxWaiting: 8,
+  maxPerReader: MAX_ATTACHMENTS_PER_MESSAGE,
 });
 
 /**
@@ -94,10 +105,15 @@ export const PDF_OCR_UPLOAD_SECONDS = Math.ceil(
   (PDF_LIMITS.timeoutMs + OCR_LIMITS.timeoutMs) / 1000 + 10,
 );
 
-/** Lit le texte d'un PDF scanné de `pages` pages, ou dit pourquoi il ne l'a pas lu. */
+/**
+ * Lit le texte d'un PDF scanné de `pages` pages, ou dit pourquoi il ne l'a pas lu. `reader` nomme la
+ * voie de la personne pour qui on lit (voir `maxPerReader`) ; sans lui, l'appel entre directement
+ * dans la file commune.
+ */
 export type PdfOcr = (
   bytes: Uint8Array,
   pages: number,
+  reader?: string,
 ) => Promise<PdfExtraction>;
 
 type Transport = (url: string, init: RequestInit) => Promise<Response>;
@@ -257,18 +273,15 @@ export function createPdfOcr(
     return textOf(pages, total, asked, limits);
   };
 
-  return async (bytes, pages) => {
-    // Avant tout envoi, et quel que soit l'appelant : la taille, la signature, un nombre de pages.
-    if (bytes.byteLength > limits.maxBytes)
-      return { ok: false, reason: "too-large" };
-    if (!hasPdfSignature(bytes)) return { ok: false, reason: "not-pdf" };
-    if (!Number.isInteger(pages) || pages < 1)
-      return { ok: false, reason: "ocr-failed" };
+  /** Par personne : ses appels en cours ou en attente, et le dernier, derrière lequel passer. */
+  const lanes = new Map<string, { pending: number; tail: Promise<unknown> }>();
+
+  const enqueue = async (
+    bytes: Uint8Array,
+    pages: number,
+    signal: AbortSignal,
+  ): Promise<PdfExtraction> => {
     if (queue.size >= limits.maxWaiting) return { ok: false, reason: "busy" };
-    // Le délai court dès maintenant : l'attente dans la file en fait partie. Échu pendant l'attente,
-    // la file retire l'appel avant tout envoi ; échu pendant l'appel, elle rend la main sans attendre
-    // sa fin (`signal` de p-queue), et la requête vers le service est coupée par le même signal.
-    const signal = AbortSignal.timeout(limits.timeoutMs);
     let started = false;
     try {
       const outcome = await queue.add(
@@ -290,6 +303,37 @@ export function createPdfOcr(
       return started
         ? { ok: false, reason: "ocr-failed" }
         : { ok: false, reason: "busy" };
+    }
+  };
+
+  return async (bytes, pages, reader) => {
+    // Avant tout envoi, et quel que soit l'appelant : la taille, la signature, un nombre de pages.
+    if (bytes.byteLength > limits.maxBytes)
+      return { ok: false, reason: "too-large" };
+    if (!hasPdfSignature(bytes)) return { ok: false, reason: "not-pdf" };
+    if (!Number.isInteger(pages) || pages < 1)
+      return { ok: false, reason: "ocr-failed" };
+    /*
+     * Le délai court dès maintenant : l'attente, dans la voie de la personne puis dans la file, en
+     * fait partie. Échu pendant l'attente, la file retire l'appel avant tout envoi ; échu pendant
+     * l'appel, elle rend la main sans attendre sa fin (`signal` de p-queue), et la requête vers le
+     * service est coupée par le même signal. Un appel de la voie attend le précédent, qui rend la
+     * main au plus tard à son propre délai, échu avant le sien.
+     */
+    const signal = AbortSignal.timeout(limits.timeoutMs);
+    if (reader === undefined) return enqueue(bytes, pages, signal);
+    const lane = lanes.get(reader) ?? { pending: 0, tail: Promise.resolve() };
+    if (lane.pending >= limits.maxPerReader)
+      return { ok: false, reason: "busy" };
+    lane.pending++;
+    lanes.set(reader, lane);
+    const turn = lane.tail.then(() => enqueue(bytes, pages, signal));
+    lane.tail = turn.catch(() => undefined);
+    try {
+      return await turn;
+    } finally {
+      lane.pending--;
+      if (lane.pending === 0) lanes.delete(reader);
     }
   };
 }

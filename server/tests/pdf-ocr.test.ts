@@ -491,6 +491,64 @@ describe("ce qui échoue : une phrase, jamais le corps de la réponse", () => {
 });
 
 describe("la file : maxConcurrent à la fois, maxWaiting en attente, le délai compté dès la file", () => {
+  /** Un faux service qui retient chaque appel jusqu'à `release()`, et compte ceux en cours. */
+  function heldService() {
+    let inFlight = 0;
+    let most = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const service = fakeOcr(async () => {
+      inFlight++;
+      most = Math.max(most, inFlight);
+      await gate;
+      inFlight--;
+      return mistralAnswer([{ index: 0, markdown: "lu" }]);
+    });
+    return { service, release: () => release(), most: () => most };
+  }
+
+  test("UNE VOIE PAR PERSONNE : ses PDF passent l'un après l'autre, ceux des autres à côté", async () => {
+    const same = heldService();
+    const ocr = ocrFor(same.service.baseUrl, { limits: { maxConcurrent: 2 } });
+    const first = ocr(scanned(), 1, "a");
+    const second = ocr(scanned(), 1, "a");
+    await Bun.sleep(100);
+    expect(same.service.received).toHaveLength(1);
+    same.release();
+    expect((await first).ok).toBe(true);
+    expect((await second).ok).toBe(true);
+    expect(same.most()).toBe(1);
+
+    const others = heldService();
+    const ocr2 = ocrFor(others.service.baseUrl, {
+      limits: { maxConcurrent: 2 },
+    });
+    const mine = ocr2(scanned(), 1, "a");
+    const theirs = ocr2(scanned(), 1, "b");
+    await Bun.sleep(100);
+    expect(others.service.received).toHaveLength(2);
+    others.release();
+    expect((await mine).ok).toBe(true);
+    expect((await theirs).ok).toBe(true);
+  });
+
+  test("au-delà de maxPerReader pour une personne : « busy » pour elle, pas pour les autres", async () => {
+    const held = heldService();
+    const ocr = ocrFor(held.service.baseUrl, {
+      limits: { maxConcurrent: 2, maxPerReader: 1 },
+    });
+    const mine = ocr(scanned(), 1, "a");
+    expect(await ocr(scanned(), 1, "a")).toEqual({ ok: false, reason: "busy" });
+    const theirs = ocr(scanned(), 1, "b");
+    await Bun.sleep(100);
+    held.release();
+    expect((await mine).ok).toBe(true);
+    expect((await theirs).ok).toBe(true);
+    expect(held.service.received).toHaveLength(2);
+  });
+
   test("au-delà de maxWaiting en attente : « busy » tout de suite, rien ne part", async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
@@ -574,9 +632,13 @@ describe("la file : maxConcurrent à la fois, maxWaiting en attente, le délai c
 
 describe("l'OCR n'est appelé que pour un PDF scanné, et seulement s'il est posé", () => {
   const spyOcr = () => {
-    const calls: Array<{ bytes: Uint8Array; pages: number }> = [];
-    const ocr: PdfOcr = async (bytes, pages) => {
-      calls.push({ bytes, pages });
+    const calls: Array<{
+      bytes: Uint8Array;
+      pages: number;
+      reader?: string;
+    }> = [];
+    const ocr: PdfOcr = async (bytes, pages, reader) => {
+      calls.push({ bytes, pages, reader });
       return {
         ok: true,
         value: {
@@ -603,11 +665,13 @@ describe("l'OCR n'est appelé que pour un PDF scanné, et seulement s'il est pos
     const { calls, ocr } = spyOcr();
     uninstall = installPdfOcr(ocr);
     const bytes = scanned();
-    const read = await readAttachedPdf(bytes);
+    const read = await readAttachedPdf(bytes, undefined, "personne-1");
 
     expect(read.ok).toBe(true);
     expect(calls).toHaveLength(1);
     expect(calls[0].pages).toBe(3);
+    // La voie de la personne suit jusqu'à l'OCR.
+    expect(calls[0].reader).toBe("personne-1");
     expect(
       Buffer.compare(Buffer.from(calls[0].bytes), Buffer.from(bytes)),
     ).toBe(0);

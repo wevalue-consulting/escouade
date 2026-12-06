@@ -113,16 +113,18 @@ async function rowsIn(channelId: string) {
 /** Un faux OCR qui rend `outcome` et compte ses appels. */
 function fakeOcr(outcome: PdfExtraction) {
   const calls: number[] = [];
-  const ocr: PdfOcr = async (_bytes, pages) => {
+  const readers: Array<string | undefined> = [];
+  const ocr: PdfOcr = async (_bytes, pages, reader) => {
     calls.push(pages);
+    readers.push(reader);
     return outcome;
   };
-  return { calls, ocr };
+  return { calls, readers, ocr };
 }
 
 describe("un PDF scanné joint, l'OCR posé", () => {
   test("accepté, et le texte de l'OCR sert au tour suivant sans nouvel appel", async () => {
-    const { calls, ocr } = fakeOcr({
+    const { calls, readers, ocr } = fakeOcr({
       ok: true,
       value: {
         text: "[Page 1 sur 3]\nContrat signé le 3 mars.",
@@ -143,6 +145,8 @@ describe("un PDF scanné joint, l'OCR posé", () => {
     expect(response.status).toBe(201);
     const { id } = (await response.json()) as { id: string };
     expect(calls).toEqual([3]);
+    // L'envoi passe par la voie de la personne qui joint le PDF.
+    expect(readers).toEqual([userId]);
 
     const load = (attachmentId: string) =>
       loadAttachmentForTurn(
