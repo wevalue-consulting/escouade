@@ -353,8 +353,10 @@ describe("the Bot's commands in its live shell", () => {
     expect(stubborn.stdout).toContain(REPLACED);
     // What the sentence says: back where it started, without its settings.
     const after = await live.run({
+      // Bash alone, no `basename`: a fork in the fresh shell can make macOS print
+      // `child setpgid (…): Operation not permitted` into its output, rarely.
       // biome-ignore lint/suspicious/noTemplateCurlyInString: bash expands this, not JavaScript.
-      command: 'basename "$PWD"; echo "${REGLAGE:-perdu}"',
+      command: 'echo "${PWD##*/}"; echo "${REGLAGE:-perdu}"',
     });
     expect(after.stdout.trim().split(/\s+/)).toEqual([
       basename(await realpath(root)),

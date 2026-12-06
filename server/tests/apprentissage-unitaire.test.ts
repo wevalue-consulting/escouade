@@ -2,7 +2,12 @@
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
 import { FIRING_FRAME } from "@openbot/shared/routine-firing";
-import { DEFAUTS, lireConfig } from "../src/apprentissage/config";
+import {
+  DEFAUTS,
+  DELAI_APPEL_MODELE_MS,
+  INACTIVITE_MIN_MINUTES,
+  lireConfig,
+} from "../src/apprentissage/config";
 import { construireExtrait } from "../src/apprentissage/extrait";
 import { fusionnerCompetences } from "../src/apprentissage/livraison";
 import {
@@ -323,6 +328,34 @@ describe("la configuration de l'instance", () => {
     expect(config.analysesParInstance).toBe(20);
     expect(config.inactiviteMs).toBe(60 * 60_000);
     expect(config.termesSensibles).toEqual(["Acmé", "Globex"]);
+  });
+
+  test("le délai d'inactivité ne descend pas sous un appel au modèle : sous le plancher, le plancher s'applique et c'est dit", () => {
+    // Le balayage suppose qu'une analyse est notée moins d'un délai après sa lecture (`store.ts`).
+    expect(INACTIVITE_MIN_MINUTES * 60_000).toBeGreaterThan(
+      DELAI_APPEL_MODELE_MS,
+    );
+    expect(INACTIVITE_MIN_MINUTES).toBe(2);
+
+    for (const valeur of ["0", "1"]) {
+      const avertissements: string[] = [];
+      const config = lireConfig(
+        { APPRENTISSAGE_INACTIVITE_MINUTES: valeur },
+        (message) => avertissements.push(message),
+      );
+      expect(config.inactiviteMs).toBe(INACTIVITE_MIN_MINUTES * 60_000);
+      expect(avertissements).toEqual([
+        `APPRENTISSAGE_INACTIVITE_MINUTES=${valeur} est sous le plancher de 2 minutes : 2 s'applique. Une conversation reprise pendant son analyse doit pouvoir être relue.`,
+      ]);
+    }
+
+    const auPlancher: string[] = [];
+    expect(
+      lireConfig({ APPRENTISSAGE_INACTIVITE_MINUTES: "2" }, (message) =>
+        auPlancher.push(message),
+      ).inactiviteMs,
+    ).toBe(2 * 60_000);
+    expect(auPlancher).toEqual([]);
   });
 
   test("une valeur illisible garde le défaut et le dit", () => {

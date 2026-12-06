@@ -33,6 +33,22 @@ export const DEFAUTS: ApprentissageConfig = {
   termesSensibles: [],
 };
 
+/** Ce qu'un appel au modèle peut durer au plus : il est coupé au-delà (`modele.ts`). */
+export const DELAI_APPEL_MODELE_MS = 60_000;
+
+/**
+ * Le plus court délai d'inactivité accepté, en minutes : la durée d'un appel au modèle, plus une
+ * minute pour le reste de l'analyse (lectures et écriture en base), arrondie à la minute.
+ *
+ * Le balayage saute une conversation dont l'analyse est notée plus d'un délai d'inactivité après
+ * son dernier message (`fenetre`, `store.ts`). Il suppose donc qu'une analyse est notée moins d'un
+ * délai après avoir lu la conversation. Avec un délai plus court qu'un appel, une conversation
+ * reprise pendant l'appel serait sautée jusqu'à sa prochaine écriture.
+ */
+export const INACTIVITE_MIN_MINUTES = Math.ceil(
+  (DELAI_APPEL_MODELE_MS + 60_000) / 60_000,
+);
+
 /** Ce qu'un extrait envoyé au modèle peut contenir au plus, en caractères. */
 export const EXTRAIT_MAX = 24_000;
 /** Ce que le modèle peut répondre au plus, en jetons. */
@@ -73,12 +89,18 @@ export function lireConfig(
       `APPRENTISSAGE=${JSON.stringify(environment.APPRENTISSAGE)} : seules « actif » et « coupe » sont comprises. L'apprentissage reste actif.`,
     );
   }
-  const inactiviteMinutes = entier(
+  let inactiviteMinutes = entier(
     "APPRENTISSAGE_INACTIVITE_MINUTES",
     environment.APPRENTISSAGE_INACTIVITE_MINUTES,
     DEFAUTS.inactiviteMs / 60_000,
     avertir,
   );
+  if (inactiviteMinutes < INACTIVITE_MIN_MINUTES) {
+    avertir(
+      `APPRENTISSAGE_INACTIVITE_MINUTES=${inactiviteMinutes} est sous le plancher de ${INACTIVITE_MIN_MINUTES} minutes : ${INACTIVITE_MIN_MINUTES} s'applique. Une conversation reprise pendant son analyse doit pouvoir être relue.`,
+    );
+    inactiviteMinutes = INACTIVITE_MIN_MINUTES;
+  }
   return {
     actif,
     inactiviteMs: inactiviteMinutes * 60_000,

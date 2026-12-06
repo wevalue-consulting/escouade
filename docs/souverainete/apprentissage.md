@@ -156,17 +156,31 @@ conversations prêtes par personne, une sur cinq trop courte) : de 8 à 14 ms pa
 10 000 conversations, au plus 500 lues.
 
 La contrepartie est un délai. Une conversation prête attend au plus un tour, et un tour compte un
-balayage par tranche de 500 conversations jamais analysées (trop courtes, ou dans un canal à
-plusieurs), toutes les cinq minutes. Une personne qui a atteint son plafond du jour est revue au tour
-suivant. La taille de la fenêtre règle ce compromis : 2 000 conversations se lisent en 90 ms au même
-banc.
+balayage par tranche entière de 500 conversations jamais analysées (trop courtes, ou dans un canal
+à plusieurs), plus un qui lit le reste et repart du début, toutes les cinq minutes : 2 000 font cinq
+balayages. La taille de la fenêtre règle ce compromis : 2 000 conversations se lisent en 90 ms au
+même banc.
+
+Le plafond du jour reporte, sans rien perdre ni payer deux fois :
+- une conversation pas encore offerte, d'une personne qui a atteint son plafond, est revue au tour
+  suivant ;
+- une conversation déjà offerte, dont la personne atteint son plafond avant la prise, est close sans
+  appel (`charger` rend null, puis `finir`). Sa clé bloque une nouvelle offre jusqu'à la purge des
+  éléments finis, au bout de 24 h (`oublierAnalysesFinies`, `analyse.ts`), à moins que la personne
+  n'y écrive entre-temps : la clé change avec le nombre de ses messages.
+
+Le pré-filtre de la fenêtre suppose qu'une analyse est notée moins d'un délai d'inactivité après
+avoir lu la conversation. L'appel au modèle est coupé au bout d'une minute, et le délai
+d'inactivité ne descend pas sous deux minutes : `APPRENTISSAGE_INACTIVITE_MINUTES=0` ou `1` donne
+deux minutes, avec un avertissement au démarrage. Sans ce plancher, une conversation reprise pendant
+l'appel serait sautée jusqu'à sa prochaine écriture.
 
 ### Limites
 
 | Limite | Variable d'environnement | Défaut | Pourquoi |
 |---|---|---|---|
 | Apprentissage de l'instance | `APPRENTISSAGE` | `actif` | `coupe` : rien ne tourne, l'interrupteur n'est pas montré |
-| Délai d'inactivité | `APPRENTISSAGE_INACTIVITE_MINUTES` | 240 | Une conversation reprise dans la journée n'est pas analysée à moitié |
+| Délai d'inactivité | `APPRENTISSAGE_INACTIVITE_MINUTES` | 240, 2 au moins | Une conversation reprise dans la journée n'est pas analysée à moitié. Le plancher couvre un appel au modèle (voir plus haut) |
 | Analyses par personne et par jour | `APPRENTISSAGE_ANALYSES_PAR_PERSONNE` | 5 | Plafond de coût par personne |
 | Analyses par instance et par jour | `APPRENTISSAGE_ANALYSES_PAR_INSTANCE` | 50 | Plafond de coût global (voir plus bas) |
 | Propositions en attente par personne | `APPRENTISSAGE_PROPOSITIONS_EN_ATTENTE` | 10 | Au-delà, plus d'analyse tant qu'elle n'a pas trié |
@@ -659,14 +673,15 @@ Ces quatre choix ne sont pas des décisions du pilote : la PR du câblage les pr
    permanentes. Chez un collègue IA à une adresse externe, les consignes partiraient vers une adresse
    autre que le modèle configuré. Pour revenir dessus : retirer le contrôle de `agent.type` dans
    `buildAgents` (`copilot.ts`) et dans `menuDesCompetencesApprises` (`apprentissage/livraison.ts`).
-2. **L'interrupteur de la personne coupe tout** : la relecture, l'analyse et la livraison. La formule
-   vient de la liste des garanties de #39, telle que la revue de la PR 140 l'a reçue ; #39 dit « un
-   interrupteur par personne », et #61 n'en parle pas (attribution corrigée par #143). Coupé, ses
-   compétences apprises ne servent plus, ni dans ses runs, ni dans son menu `/`, ni au routage de
-   l'accueil ; elles restent dans sa liste et resservent quand elle le rallume. `APPRENTISSAGE=coupe` fait de même pour toute l'instance, comme le dit la section 10. Le
-   seul passage : `competencesLivrables` (`apprentissage/livraison.ts`). La question au pilote est
-   l'inverse : faut-il laisser servir les compétences déjà acceptées quand l'interrupteur est coupé ?
-   Il suffirait de retirer ce contrôle.
+2. **L'interrupteur de la personne coupe tout** : la relecture, l'analyse et la livraison. La
+   formule vient de la liste des garanties de #39, telle que la revue de la PR 140 l'a reçue ; #39
+   dit « un interrupteur par personne », et #61 n'en parle pas (attribution corrigée par #143).
+   Coupé, ses compétences apprises ne servent plus, ni dans ses runs, ni dans son menu `/`, ni au
+   routage de l'accueil ; elles restent dans sa liste et resservent quand elle le rallume.
+   `APPRENTISSAGE=coupe` fait de même pour toute l'instance, comme le dit la section 10. Le seul
+   passage : `competencesLivrables` (`apprentissage/livraison.ts`). La question au pilote est
+   l'inverse : faut-il laisser servir les compétences déjà acceptées quand l'interrupteur est
+   coupé ? Il suffirait de retirer ce contrôle.
 3. **Les analyses restent hors du budget de jetons de #69.** `consommation_jetons` attend un collègue
    IA, et chaque ligne y compte comme une exécution. Elles gardent leurs plafonds et leur compteur
    (`apprentissage_analyses`). Les y faire entrer demande une colonne `agent_id` facultative et une

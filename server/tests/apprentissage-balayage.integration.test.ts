@@ -51,6 +51,8 @@ const TAILLE = 3;
 const PRETES = Array.from({ length: 7 }, (_, i) => `thread_bal_${i}_${suite}`);
 const REPRISE = `thread_bal_reprise_${suite}`;
 const INCHANGEE = `thread_bal_inchangee_${suite}`;
+const REPRISE_RAPIDE = `thread_bal_reprise_rapide_${suite}`;
+const REPRISE_PENDANT_L_APPEL = `thread_bal_reprise_appel_${suite}`;
 
 function messages(fil: string, dePersonne: number) {
   return Array.from({ length: dePersonne * 2 - 1 }, (_, n) => ({
@@ -119,12 +121,29 @@ beforeAll(async () => {
   // Analysée deux heures après son dernier message : rien n'a changé depuis.
   await conversation(INCHANGEE, 3, ilYA(10 * HEURE));
   await analysee(INCHANGEE, 3, ilYA(8 * HEURE));
+  // Analysée il y a deux heures et demie à trois messages, reprise une demi-heure plus tard, moins
+  // d'un délai après l'analyse : six messages, il y a deux heures.
+  await conversation(REPRISE_RAPIDE, 6, ilYA(2 * HEURE));
+  await analysee(REPRISE_RAPIDE, 3, ilYA(2.5 * HEURE));
+  // Reprise pendant l'appel au modèle : l'analyse a lu trois messages, la personne en a écrit trois
+  // de plus pendant l'appel, le dernier il y a 2 h 10, et l'analyse est notée il y a 1 h 40, à trois
+  // messages : APRÈS le dernier message, mais moins d'un délai après lui.
+  await conversation(REPRISE_PENDANT_L_APPEL, 6, ilYA(2 * HEURE + 10 * 60_000));
+  await analysee(REPRISE_PENDANT_L_APPEL, 3, ilYA(HEURE + 40 * 60_000));
 });
 
 afterAll(async () => {
   await database
     .delete(localThreads)
-    .where(inArray(localThreads.id, [...PRETES, REPRISE, INCHANGEE]));
+    .where(
+      inArray(localThreads.id, [
+        ...PRETES,
+        REPRISE,
+        INCHANGEE,
+        REPRISE_RAPIDE,
+        REPRISE_PENDANT_L_APPEL,
+      ]),
+    );
   await database
     .delete(channels)
     .where(like(channels.id, `channel_thread_bal_%${suite}`));
@@ -207,5 +226,41 @@ describe("le balayage borné de l'apprentissage", () => {
       .set({ messages: messages(REPRISE, 6) })
       .where(eq(localThreads.id, REPRISE));
     expect(await balayerJusquA()).toEqual({ lue: true, offerte: true });
+  });
+
+  test("une conversation reprise moins d'un délai après son analyse est lue et offerte", async () => {
+    // Le pré-filtre ne saute que les analyses notées plus d'un délai APRÈS le dernier message.
+    // Celle-ci est notée avant : elle n'a pas lu la reprise.
+    const magasin = creerMagasin(database, auditStore, config);
+    const passes = 2 * (await passesPourUnTour());
+    let lue = false;
+    let offerte = false;
+    for (let i = 0; i < passes; i++) {
+      const { pretes, lues } = await magasin.balayer(100, TAILLE);
+      lue ||= lues.includes(REPRISE_RAPIDE);
+      offerte ||= pretes.some(
+        (conversation) => conversation.threadId === REPRISE_RAPIDE,
+      );
+    }
+    expect({ lue, offerte }).toEqual({ lue: true, offerte: true });
+  });
+
+  test("une conversation reprise pendant l'appel au modèle, analyse notée moins d'un délai après son dernier message, est lue et offerte", async () => {
+    // Le pré-filtre ne saute que les analyses notées PLUS D'UN DÉLAI après le dernier message.
+    // Celle-ci l'est 30 minutes après, pour un délai d'une heure : elle a lu la conversation avant
+    // la reprise. Sans la borne `+ inactivité`, elle serait sautée jusqu'à la prochaine écriture
+    // (revue de la PR 291).
+    const magasin = creerMagasin(database, auditStore, config);
+    const passes = 2 * (await passesPourUnTour());
+    let lue = false;
+    let offerte = false;
+    for (let i = 0; i < passes; i++) {
+      const { pretes, lues } = await magasin.balayer(100, TAILLE);
+      lue ||= lues.includes(REPRISE_PENDANT_L_APPEL);
+      offerte ||= pretes.some(
+        (conversation) => conversation.threadId === REPRISE_PENDANT_L_APPEL,
+      );
+    }
+    expect({ lue, offerte }).toEqual({ lue: true, offerte: true });
   });
 });
