@@ -10,9 +10,14 @@ import {
   test,
 } from "bun:test";
 import { ImapFlow } from "imapflow";
+import { MailParser } from "mailparser";
 import MailComposer from "nodemailer/lib/mail-composer";
 import { encryptSecret } from "../src/credentials";
-import { callTool, lireSource } from "../src/plugins/messagerie";
+import {
+  callTool,
+  lectureOccupee,
+  lireSource,
+} from "../src/plugins/messagerie";
 import { installerCoffreMessagerie } from "../src/plugins/messagerie-coffre";
 import {
   creerBorneDeConnexions,
@@ -23,6 +28,7 @@ import {
 import { PluginRefusedError } from "../src/plugins/plugin-store/model";
 import type { PluginStore } from "../src/plugins/store";
 import { grantedTools } from "../src/plugins/tools";
+import { transientAnswer } from "../src/plugins/transient";
 import { pdfFixtures } from "./fixtures/pdf";
 import {
   demarrerMessagerieDeTest,
@@ -597,6 +603,68 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
       "1. plan.bin (application/zip, 300000 bytes); 2. notes.txt (text/plain, 23 bytes); 3. rapport.pdf (application/pdf,",
     );
   });
+
+  /** Un message à une seule pièce binaire de `taille` octets. */
+  async function messageAUnePiece(taille: number) {
+    const contenu = Buffer.alloc(taille);
+    for (let rang = 0; rang < taille; rang += 4093) contenu[rang] = rang % 251;
+    return new MailComposer({
+      from: "Bob Martin <bob@ministere.test>",
+      to: IDENTIFIANT,
+      subject: "Archive",
+      text: "L'archive, ci-jointe.",
+      attachments: [
+        {
+          filename: "archive.bin",
+          content: contenu,
+          contentType: "application/zip",
+        },
+      ],
+    })
+      .compile()
+      .build();
+  }
+
+  test("la liste ne retient pas le contenu d'une pièce pendant l'analyse : ce qui reste en mémoire à la fin de la pièce (revue de la PR 342)", async () => {
+    // Le test d'avant voit qu'aucune pièce n'est rassemblée. Celui-ci voit qu'aucun morceau n'est
+    // gardé en route : à la fin de chaque pièce, le ramasse-miettes forcé, la mémoire des octets
+    // (`arrayBuffers`) ne doit pas porter la pièce quand seule la liste est demandée.
+    const taille = 4_000_000;
+    const source = await messageAUnePiece(taille);
+    const lire = MailParser.prototype.read;
+    let aLaFin = Number.NaN;
+    const espion = spyOn(MailParser.prototype, "read").mockImplementation(
+      function (this: MailParser, ...args: unknown[]) {
+        const donnee = (lire as (...a: unknown[]) => unknown).apply(
+          this,
+          args,
+        ) as { type?: string; release?: (() => void) | null } | null;
+        if (donnee?.type === "attachment" && donnee.release) {
+          const liberer = donnee.release;
+          donnee.release = () => {
+            Bun.gc(true);
+            aLaFin = process.memoryUsage().arrayBuffers;
+            liberer();
+          };
+        }
+        return donnee;
+      } as never,
+    );
+    const retenu = async (garder: boolean) => {
+      Bun.gc(true);
+      const avant = process.memoryUsage().arrayBuffers;
+      await (garder ? lireSource(source, true) : lireSource(source, false));
+      return aLaFin - avant;
+    };
+    try {
+      await retenu(false); // mise en route
+      const liste = await retenu(false);
+      const entiere = await retenu(true);
+      expect(entiere - liste).toBeGreaterThan(taille / 2);
+    } finally {
+      espion.mockRestore();
+    }
+  });
 });
 
 describe("la file elle-même, sans messagerie (#317)", () => {
@@ -629,11 +697,19 @@ describe("la file elle-même, sans messagerie (#317)", () => {
     const memePersonne = tache("a");
     const derriere = suivie(file("a", memePersonne.lecture));
     // Dans la file commune comme dans la voie de la personne : la réponse vient au délai, pas à la
-    // fin de la lecture qui tient la place.
+    // fin de la lecture qui tient la place. Et elle dit où le délai est échu : dans la file commune,
+    // le déploiement est occupé ; dans la voie, c'est la lecture précédente de la personne qui n'est
+    // pas finie (revue de la PR 342).
     expect(await avant(autrePersonne.promesse)).toEqual({
       occupee: "instance",
     });
-    expect(await avant(derriere.promesse)).toEqual({ occupee: "instance" });
+    expect(await avant(derriere.promesse)).toEqual({ occupee: "voie" });
+    // Ce que le collègue IA lit : sa lecture précédente, pas le déploiement.
+    const phrase = lectureOccupee({ occupee: "voie" }).text;
+    expect(phrase).toContain(
+      "la lecture de message précédente de cette personne n'était pas finie",
+    );
+    expect(phrase).not.toContain("sur ce déploiement");
     a.lacher();
     expect(await enCours).toEqual({ lu: "a" });
     await LAISSER_VENIR();
@@ -692,6 +768,19 @@ describe("la file elle-même, sans messagerie (#317)", () => {
     expect(annulee.commencee).toBe(false);
   });
 
+  test("aucun refus de la file ni de la borne n'est rejoué comme une panne passagère", () => {
+    for (const occupee of [
+      "personne",
+      "instance",
+      "voie",
+      "connexions",
+    ] as const) {
+      const refus = lectureOccupee({ occupee });
+      expect(refus.isError).toBe(true);
+      expect(transientAnswer(refus)).toBe(false);
+    }
+  });
+
   test("un appel déjà annulé n'entre pas dans la file", async () => {
     const file = creerFileDeLectures();
     const lecture = tache("p");
@@ -746,6 +835,26 @@ describe("la borne des connexions des autres outils, sans messagerie (#317)", ()
     for (const travail of travaux) travail.lacher();
     for (const appel of appels)
       expect(await appel.promesse).toEqual({ fait: "p" });
+  });
+
+  test("une connexion commencée garde sa place jusqu'à la fin de son travail, même annulée (revue de la PR 342)", async () => {
+    const borne = creerBorneDeConnexions({ aLaFois: 1 });
+    const stop = new AbortController();
+    const enCours = tache("p");
+    const premiere = suivie(borne("p", enCours.lecture, stop.signal));
+    await jusqua(() => enCours.commencee);
+    const suivante = tache("p");
+    const derriere = suivie(borne("p", suivante.lecture));
+    stop.abort();
+    await LAISSER_VENIR();
+    // Une écriture coupée en route ne dirait plus si elle a eu lieu : la borne ne la retire pas.
+    expect(premiere.reglee).toBe(false);
+    expect(suivante.commencee).toBe(false);
+    enCours.lacher();
+    expect(await premiere.promesse).toEqual({ fait: "p" });
+    await jusqua(() => suivante.commencee);
+    suivante.lacher();
+    expect(await derriere.promesse).toEqual({ fait: "p" });
   });
 
   test("l'attente est bornée, et Stop fait sortir tout de suite : rien n'est fait", async () => {

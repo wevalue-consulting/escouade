@@ -1763,17 +1763,16 @@ const connexions = creerBorneDeConnexions();
  * tard peut aboutir. Aucune de ces phrases ne dit qu'un délai est échu (« timeout ») : les relances
  * des lectures (`withReadRetries`) les rejoueraient, et chaque essai attendrait de nouveau sa place.
  */
-function lectureOccupee({ occupee }: Occupee): McpCallResult {
-  return {
-    text:
-      occupee === "personne"
-        ? `${productName()} n'a rien lu pour l'instant : ${LIMITES_LECTURES.parPersonne} lectures de messages de cette personne sont déjà en cours ou en attente. Un nouvel essai, une fois celles-ci finies, peut aboutir.`
-        : occupee === "connexions"
-          ? `${productName()} n'a rien fait pour l'instant : ${LIMITES_CONNEXIONS.aLaFois} connexions de cette personne à sa messagerie étaient déjà ouvertes, et aucune ne s'est libérée dans les ${LIMITES_CONNEXIONS.attenteMs / 1000} secondes. Rien n'a été lu ni écrit. Un nouvel essai, une fois celles-ci finies, peut aboutir.`
-          : `${productName()} n'a rien lu pour l'instant : trop de messages étaient en cours de lecture sur ce déploiement. Un nouvel essai dans un instant peut aboutir.`,
-    isError: true,
-    truncated: false,
+export function lectureOccupee({ occupee }: Occupee): McpCallResult {
+  const phrases: Record<Occupee["occupee"], string> = {
+    personne: `${productName()} n'a rien lu pour l'instant : ${LIMITES_LECTURES.parPersonne} lectures de messages de cette personne sont déjà en cours ou en attente. Un nouvel essai, une fois celles-ci finies, peut aboutir.`,
+    // Le délai échu dans la voie de la personne : c'est sa propre lecture d'avant qui tient sa place,
+    // pas le reste du déploiement (revue de la PR 342).
+    voie: `${productName()} n'a rien lu pour l'instant : la lecture de message précédente de cette personne n'était pas finie au bout de ${LIMITES_LECTURES.attenteMs / 1000} secondes. Un nouvel essai, une fois celle-ci finie, peut aboutir.`,
+    connexions: `${productName()} n'a rien fait pour l'instant : ${LIMITES_CONNEXIONS.aLaFois} connexions de cette personne à sa messagerie étaient déjà ouvertes, et aucune ne s'est libérée dans les ${LIMITES_CONNEXIONS.attenteMs / 1000} secondes. Rien n'a été lu ni écrit. Un nouvel essai, une fois celles-ci finies, peut aboutir.`,
+    instance: `${productName()} n'a rien lu pour l'instant : trop de messages étaient en cours de lecture sur ce déploiement. Un nouvel essai dans un instant peut aboutir.`,
   };
+  return { text: phrases[occupee], isError: true, truncated: false };
 }
 
 /**

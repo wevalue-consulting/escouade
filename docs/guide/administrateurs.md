@@ -1591,7 +1591,8 @@ et un à la fois pour une même personne ; les autres demandes attendent leur to
 ouverte. Le collègue IA répond que la messagerie est occupée, et qu'un nouvel essai peut aboutir,
 quand seize personnes attendent déjà leur tour (les lectures qui attendent derrière une autre de la
 même personne ne comptent pas dans ces seize), quand une personne a déjà huit lectures en cours ou
-en attente, ou quand une demande a attendu sa place une minute. Quand l'agent arrête le collègue IA
+en attente, ou quand une demande a attendu sa place une minute (derrière sa propre lecture
+précédente, il dit que celle-ci n'est pas finie). Quand l'agent arrête le collègue IA
 (bouton Stop), une demande qui attend rend sa place tout de suite, et une lecture en cours s'arrête.
 
 **Les connexions à la messagerie.** Lister les dossiers, chercher, classer et déposer un brouillon
