@@ -7,6 +7,7 @@ import * as grist from "./grist";
 import * as laSuiteDocs from "./lasuite-docs";
 import type { ListedTool, McpCallResult } from "./mcp";
 import * as mcp from "./mcp";
+import * as messagerie from "./messagerie";
 import * as microsoftGraph from "./microsoft-graph";
 import * as searxng from "./searxng";
 
@@ -212,7 +213,9 @@ export type TransportKind =
   | "composio"
   | "arcade"
   // Escouade : le SearXNG de ce déploiement, à l'adresse de SEARXNG_URL (voir ./searxng.ts).
-  | "searxng";
+  | "searxng"
+  // Escouade (#5) : la messagerie de l'organisation, par IMAP et SMTP (voir ./messagerie.ts).
+  | "messagerie";
 
 /**
  * The kinds a CATALOGUE ENTRY may name, which is every one except the broker's.
@@ -246,6 +249,7 @@ const TRANSPORTS: Record<TransportKind, VendorTransport> = {
   composio,
   arcade,
   searxng,
+  messagerie,
 };
 
 /**

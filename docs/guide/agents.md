@@ -425,9 +425,23 @@ choisissez, sur l'écran de Notion, les pages que le collègue IA peut ouvrir.
 
 ## Messagerie IMAP
 
-**À venir.** Pour les messageries qui ne sont pas Microsoft 365 : chercher, lire, résumer et préparer
-des brouillons. Jamais d'envoi sans votre validation, ni d'écriture à une adresse extérieure à votre
-organisation.
+**Disponible en test**, quand votre administration l'a branchée (Zimbra, BlueMind, Exchange sur
+site) et que l'exploitant a posé votre accès dans le coffre d'Escouade. Le collègue IA ne voit jamais
+votre identifiant ni votre mot de passe, et n'ouvre votre boîte que quand vous lui parlez : une
+routine lancée sans vous ne l'ouvre pas.
+
+- **Lire** : il cherche dans un dossier, lit un message, rassemble les derniers messages pour vous
+  les résumer. Un message lu par lui n'est pas marqué comme lu. Il nomme les pièces jointes, sans
+  les ouvrir.
+- **Classer** : il déplace un message vers un autre de vos dossiers.
+- **Brouillons** : il prépare un brouillon dans votre dossier des brouillons ; vous l'envoyez
+  vous-même depuis votre messagerie.
+- **Envoyer** : seulement à des adresses de votre organisation, et seulement après votre
+  validation, à chaque fois. La carte montre les destinataires, le sujet et le texte en entier ;
+  **Autoriser une fois** ou **Refuser**. Vers une adresse extérieure, il prépare un brouillon. Ni
+  transfert, ni copie cachée, ni pièce jointe.
+
+Exemple : « Résume les messages non lus de ma boîte, puis range celui du budget dans Archives. »
 
 ## Apprendre de vos conversations
 

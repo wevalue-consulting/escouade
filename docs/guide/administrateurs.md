@@ -1079,6 +1079,94 @@ restée ouverte dans ce navigateur. Limites :
 - Google Drive n'est pas vérifié ; Notion pas encore (ce n'est pas câblé).
 - Le jeton refusé n'est pas révoqué chez le fournisseur : il y expire à sa date.
 
+## Brancher la messagerie (IMAP et SMTP)
+
+**Disponible en test.** Un collègue IA cherche, lit, résume, classe les courriels d'un agent et lui
+prépare des brouillons, dans sa boîte sur la messagerie de l'administration (Zimbra, BlueMind,
+Exchange sur site), par IMAP et SMTP. Il envoie aussi, mais seulement dans l'organisation et après la
+validation de l'agent, à chaque fois. Escouade parle lui-même IMAP et SMTP : aucun serveur MCP à part,
+aucun service tiers. Exchange Online (Microsoft Graph) n'est pas couvert ici.
+
+**Ce qu'il faut.** L'adresse des serveurs IMAP et SMTP de la messagerie, les domaines de
+l'organisation, et pour chaque agent son identifiant et un mot de passe (de préférence un mot de passe
+d'application, si la messagerie en délivre).
+
+1. **Dans `.env`** d'Escouade, puis redémarrer :
+
+   ```bash
+   MESSAGERIE_IMAP_URL=imaps://imap.ministere.fr
+   MESSAGERIE_SMTP_URL=smtps://smtp.ministere.fr
+   MESSAGERIE_DOMAINES=ministere.fr,prefecture.ministere.fr
+   ```
+
+   `imaps://` et `smtps://` chiffrent dès la connexion (ports 993 et 465 par défaut) ; `imap://` et
+   `smtp://` exigent STARTTLS (ports 143 et 587). Le clair n'est admis que pour un hôte nommé dans
+   `MCP_ALLOWED_HOSTS`. Les domaines sont exacts : un sous-domaine s'écrit à part. Tant qu'une
+   variable manque ou ne vaut rien, l'application n'est pas proposée et aucun appel ne part.
+2. **Administration → Applications → Messagerie** : activer la messagerie, puis donner ses outils aux
+   collègues IA voulus (**Donner des outils…**).
+3. **L'accès de chaque agent**, dans le coffre du déploiement, par l'exploitant, sur la machine du
+   serveur. Le script lit deux lignes sur son entrée standard (l'identifiant, puis le mot de passe),
+   jamais en argument ; l'agent est désigné par l'adresse avec laquelle il se connecte à Escouade :
+
+   ```bash
+   cd server
+   read -r IDENTIFIANT && read -rs MOT_DE_PASSE && printf '%s\n%s\n' "$IDENTIFIANT" "$MOT_DE_PASSE" \
+     | bun --env-file=../.env scripts/messagerie-acces.ts poser agent@ministere.fr
+   # Pour le retirer :
+   bun --env-file=../.env scripts/messagerie-acces.ts retirer agent@ministere.fr
+   ```
+
+   Avec la composition Docker, le script est dans l'image du serveur, qui a déjà `DATABASE_URL` et
+   `KEY_ENCRYPTION_KEY` : remplacer la commande `bun` par
+   `docker compose exec -T server bun server/scripts/messagerie-acces.ts poser agent@ministere.fr`.
+
+   Un troisième argument donne l'adresse d'envoi quand elle n'est pas celle de connexion. L'accès est
+   chiffré par `KEY_ENCRYPTION_KEY`, comme les autres clés du coffre ; un nouvel accès remplace
+   l'ancien. Il est révoqué quand l'agent est retiré d'Escouade ou que l'application est retirée.
+
+Le détail des variables et des limites est dans
+[la configuration](../configuration.md#messagerie-de-lorganisation-imap-et-smtp--laccès-de-chaque-personne).
+
+**Ce que le collègue IA fait** : lister les dossiers, chercher dans un dossier (25 messages au plus),
+lire un message (texte, en-têtes, noms des pièces jointes), rassembler les derniers messages d'un
+dossier pour les résumer, préparer un brouillon dans le dossier des brouillons, déplacer un message
+d'un dossier à un autre, et envoyer.
+**Ce qu'il ne fait pas** : transférer, supprimer, envoyer en copie cachée ou avec une pièce jointe, ni
+choisir l'expéditeur ; ces outils et ces champs n'existent pas. Une pièce jointe reçue est nommée,
+jamais ouverte ni envoyée ailleurs. Une lecture ne marque pas le message comme lu.
+
+**Les règles par défaut.**
+
+- **Aucun envoi sans validation.** Chaque envoi est soumis à l'agent, à chaque fois, quelles que
+  soient ses règles ou celles de l'équipe : la carte montre les destinataires, le sujet et le texte
+  en entier, et n'offre que **Autoriser une fois** et **Refuser**. Un envoi que la carte ne montrerait
+  pas en entier (plus de 2 000 caractères, plus de 20 destinataires) est refusé avant elle.
+- **Ni envoi ni transfert hors de l'organisation.** Un destinataire hors de `MESSAGERIE_DOMAINES`
+  fait refuser l'envoi avant la carte, puis de nouveau au moment d'envoyer. Le collègue IA propose
+  alors un brouillon, que l'agent envoie lui-même. Un brouillon peut nommer une adresse extérieure :
+  il ne part pas.
+- **Les pièces jointes ne partent jamais** : l'envoi et le brouillon n'en prennent aucune.
+
+**L'accès, jamais montré.** Le collègue IA ne voit ni l'identifiant ni le mot de passe : aucun outil
+ne les prend ni ne les rend. Il n'ouvre que la boîte de l'agent qui lui parle, jamais celle du
+propriétaire d'un collègue IA d'équipe, et seulement pendant sa session : une routine ou une
+responsabilité lancée sans l'agent ne l'ouvre pas.
+
+**Le registre** inscrit chaque lecture et chaque écriture avec le dossier, l'identifiant du message
+(uid, Message-ID) et, pour un envoi ou un brouillon, les destinataires ; jamais un sujet, un texte ou
+l'accès.
+
+**Limites connues.**
+
+- Aucun écran ne permet encore à l'agent de poser son accès lui-même : l'exploitant le pose.
+- Le message envoyé n'est pas copié dans le dossier des envois par Escouade : selon la messagerie, il
+  y est ou non.
+- Un envoi resté sans réponse au bout de 30 secondes est peut-être parti : le collègue IA le dit, et
+  vérifie avant de réessayer.
+- Microsoft Graph (Exchange Online) viendra ensuite ; pour Exchange Online aujourd'hui, voir
+  Microsoft 365 ci-dessus (sans envoi).
+
 ## Ouvrir la recherche sur le web
 
 **Disponible.** Un collègue IA cherche sur le web public par le SearXNG que le déploiement héberge :

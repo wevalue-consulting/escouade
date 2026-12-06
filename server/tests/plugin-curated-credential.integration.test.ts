@@ -246,6 +246,10 @@ describe("every curated entry is asked which credential it takes", () => {
       LASUITE_GRIST_URL: "https://grist.ministere.example",
       LASUITE_GRIST_API_KEY: "0123456789abcdef0123456789abcdef01234567",
       LASUITE_GRIST_ORG: "escouade",
+      // Escouade (#5) : la messagerie n'existe que configurée, elle aussi.
+      MESSAGERIE_IMAP_URL: "imaps://imap.ministere.example",
+      MESSAGERIE_SMTP_URL: "smtps://smtp.ministere.example",
+      MESSAGERIE_DOMAINES: "ministere.example",
     };
     const before = Object.fromEntries(
       Object.keys(opened).map((name) => [name, process.env[name]]),

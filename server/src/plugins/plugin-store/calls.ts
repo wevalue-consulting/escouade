@@ -36,6 +36,7 @@ import {
 } from "../catalogue";
 import { VERSION_ARG } from "../composio";
 import { inspectToolArguments } from "../content-governance";
+import { pendantLaSession, refusHorsSession } from "../pendant-la-session";
 import { shareTargetOf } from "../share-target";
 import { type AccountMode, filedUnderPerson } from "../shared-accounts";
 import { withReadRetries } from "../transient";
@@ -308,6 +309,27 @@ export function callMethods(context: StoreContext) {
           },
         });
         throw new PluginRefusedError(refusHorsConsultation(input.ref), null);
+      }
+      /*
+       * Escouade (#5) : UNE APPLICATION DE LA SESSION (`sessionOnly`, la messagerie) ne sert que
+       * pendant que la personne parle au collègue IA. Une routine, une responsabilité, la mémoire ou
+       * un relais lancé sans elle est refusé ici, avant la règle, le coffre et le serveur.
+       */
+      if (entry?.sessionOnly && !pendantLaSession(input.initiator)) {
+        await recordAuditEvent(auditStore, {
+          eventType: "mcp.call_rejected",
+          targetType: "mcp_tool",
+          targetId: input.ref,
+          ...(input.initiator ? { initiator: input.initiator } : {}),
+          payload: {
+            actor: auditActor,
+            bot: input.botId,
+            server: serverId,
+            tool: toolName,
+            refusal: "outside_session",
+          },
+        });
+        throw new PluginRefusedError(refusHorsSession(input.ref), null);
       }
       const effect = checkIn
         ? "read"

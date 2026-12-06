@@ -186,11 +186,14 @@ export type CatalogueItem = {
    * inside this deployment — there is nothing to connect and nothing to type.
    * Escouade : `deployment-config` (Grist) prend sa clé dans la configuration du serveur ; rien à
    * taper ici non plus, et la page l'ajoute comme une application sans clé.
+   * Escouade (#5) : `person-vault` (la messagerie) prend l'accès de chaque personne dans le coffre,
+   * posé par l'exploitant ; rien à taper ici non plus.
    */
   auth:
     | "none"
     | "deployment-bearer"
     | "deployment-config"
+    | "person-vault"
     | "user-oauth"
     | "builtin";
   /** True for a vendor that gives every customer their own hostname. */

@@ -43,8 +43,9 @@ Points d'attention à ce stade :
   est retiré du code.
 - **ProConnect** et le **thème DSFR** (réservé aux clients de l'État) sont en cours ; **Grist** est
   branché en test, et s'installe en images figées ([`docs/grist.md`](../grist.md)) ; **Microsoft 365** (sans envoi de courriel), **Notion** et **Docs** sont branchés
-  en test, avec le compte de chaque personne ; **Fichiers** (La Suite) et la messagerie **IMAP** sont
-  à venir.
+  en test, avec le compte de chaque personne ; la messagerie **IMAP et SMTP** est branchée en test,
+  avec l'accès de chaque personne dans le coffre et chaque envoi soumis à sa validation ; **Fichiers**
+  (La Suite) est à venir.
 
 ## Règle de mise à jour
 

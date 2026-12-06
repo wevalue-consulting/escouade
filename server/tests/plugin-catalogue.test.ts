@@ -152,6 +152,11 @@ describe("which servers this deployment will talk to", () => {
         // (`searxngAddressProblem`), jamais celle de la ligne. Le nom est fixe, et affirmé ici pour
         // la même raison que ci-dessus.
         expect(entry.host).toBe("builtin://searxng");
+      } else if (entry.transport === "messagerie") {
+        // Escouade (#5) : les serveurs appelés sont ceux de MESSAGERIE_IMAP_URL et
+        // MESSAGERIE_SMTP_URL, relus à chaque appel (`messagerie-config.ts`), jamais celui de la
+        // ligne. Le nom est fixe, et affirmé ici pour la même raison que ci-dessus.
+        expect(entry.host).toBe("builtin://messagerie");
       } else {
         expect(entry.host.startsWith("https://")).toBe(true);
       }
@@ -165,11 +170,13 @@ describe("whose credential a server uses", () => {
     // whose, and a reader who guessed would guess the deployment's, which for a user-oauth vendor
     // is the one answer that breaks the promise the connector exists to keep.
     for (const entry of CATALOGUE) {
-      // Escouade : `deployment-config`, la clé de la configuration du serveur (Grist).
+      // Escouade : `deployment-config`, la clé de la configuration du serveur (Grist) ;
+      // `person-vault`, l'accès de la personne dans le coffre (la messagerie, #5).
       expect([
         "none",
         "deployment-bearer",
         "deployment-config",
+        "person-vault",
         "user-oauth",
         "builtin",
       ]).toContain(entry.auth.kind);

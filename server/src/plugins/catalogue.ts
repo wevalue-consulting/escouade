@@ -46,6 +46,12 @@ import {
 } from "./grist-config";
 // Escouade : la configuration La Suite du déploiement. `lasuite.ts` n'importe pas le catalogue.
 import { type LaSuiteConfiguration, laSuiteConfiguration } from "./lasuite";
+// Escouade (#5) : la configuration de la messagerie. `messagerie-config.ts` n'importe pas le catalogue.
+import {
+  type ConfigurationMessagerie,
+  configurationMessagerie,
+  messagerieFermeePourLeModele,
+} from "./messagerie-config";
 // Escouade : l'adresse de SearXNG. Le module n'importe que `target.ts`, donc aucun cycle.
 import { SEARXNG_URL_VARIABLE, searxngEndpoint } from "./searxng-address";
 // Type-only, so naming the transport here creates no import cycle with the registry that resolves it.
@@ -79,6 +85,14 @@ export type CatalogueAuth =
    * dans la configuration La Suite.
    */
   | { kind: "deployment-config" }
+  /**
+   * Escouade (#5) : l'accès de la personne qui demande, que l'exploitant a posé dans le coffre du
+   * déploiement (un identifiant et un mot de passe, pas un consentement OAuth). Le magasin ne choisit
+   * aucun jeton pour ces appels : le transport lit lui-même l'accès de la personne de la session
+   * (`connection.actorId`), dans le coffre, et ne le montre jamais au modèle. Aujourd'hui, la
+   * messagerie seule (`messagerie-coffre.ts`).
+   */
+  | { kind: "person-vault" }
   /**
    * The asker's own grant. The deployment registers an OAuth client; each person consents once and
    * the call runs on their token, so the vendor decides what comes back.
@@ -252,6 +266,13 @@ export type CatalogueEntry = {
    * demande, avec son accord, et `callTool` refuse tout appel qui nommerait le compte d'un autre.
    */
   askerAccountOnly?: true;
+  /**
+   * Escouade (#5) : l'application ne sert que pendant la session de la personne, quand elle parle au
+   * collègue IA (directement, ou par un chef d'équipe qui le consulte pour elle). Une routine, une
+   * responsabilité, la mémoire ou un passage de relais lancé sans elle est refusé avant tout appel
+   * (`plugin-store/calls.ts`). Pour la boîte d'un agent : le collègue IA ne l'ouvre qu'avec lui.
+   */
+  sessionOnly?: true;
   /** La documentation de l'éditeur, ou "" quand il n'y en a pas. */
   docsUrl: string;
   /**
@@ -413,6 +434,35 @@ export function gristSetupCause(
   );
   return read.ok ? null : read.cause;
 }
+
+/**
+ * Escouade (#5) : la configuration de la messagerie de ce déploiement, ou null quand elle manque ou ne
+ * vaut rien. Le seul chemin vers `MESSAGERIE_*` ; `MCP_ALLOWED_HOSTS` y décide du clair.
+ */
+export function messagerieFor(
+  environment: Record<string, string | undefined> = process.env,
+): ConfigurationMessagerie | null {
+  const read = configurationMessagerie(
+    environment,
+    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
+  );
+  return read.ok ? read.configuration : null;
+}
+
+/** Escouade (#5) : ce qui manque à la configuration de la messagerie, ou null quand elle peut servir. */
+export function messagerieSetupCause(
+  environment: Record<string, string | undefined> = process.env,
+): string | null {
+  const read = configurationMessagerie(
+    environment,
+    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
+  );
+  return read.ok ? null : read.cause;
+}
+
+/** Escouade (#5) : la phrase de la carte d'un envoi de courriel. */
+export const MESSAGERIE_ENVOI_RAISON =
+  "Le courriel part chez ses destinataires dès qu'il est envoyé, depuis votre adresse : chaque envoi vous est soumis, et seulement vers les domaines de l'organisation.";
 
 /** The research role a granted `serverId/toolName` ref plays, or null when it plays none. */
 export function researchRoleFor(ref: string): ResearchRole | null {
@@ -934,6 +984,55 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     }),
     docsUrl: "https://support.getgrist.com/api/",
   },
+  /*
+   * Escouade (#5) : la boîte de chaque agent sur la messagerie de l'organisation, par IMAP et SMTP
+   * (Zimbra, BlueMind, Exchange sur site). Servie dans le processus (`messagerie.ts`), comme Grist.
+   *
+   * L'hôte est un nom fixe, comme celui de SearXNG : les adresses des serveurs sont relues dans la
+   * configuration à chaque appel (`messagerie-config.ts`), et l'entrée n'est offerte que quand elle
+   * est posée et valide (`catalogueOffered`). Aucune adresse ne se saisit à l'ajout.
+   *
+   * L'accès est celui de la personne qui demande, dans le coffre (`person-vault`), jamais celui du
+   * propriétaire d'un collègue IA d'équipe (`askerAccountOnly`), et seulement pendant sa session
+   * (`sessionOnly`). Chaque envoi lui est soumis (`alwaysAsk`), en entier sur la carte
+   * (`shownWholeWhen`), et seulement vers les domaines de l'organisation (`refusalBeforeApproval`).
+   * Ni transfert, ni pièce jointe, ni suppression : ces outils n'existent pas.
+   */
+  {
+    key: "messagerie",
+    title: "Messagerie",
+    vendor: "Messagerie de l'organisation",
+    summary:
+      "La boîte de la personne qui demande, sur la messagerie de l'organisation (IMAP et SMTP) : chercher, lire, résumer, préparer un brouillon, classer, et envoyer dans l'organisation après sa validation.",
+    personalSummary:
+      "Votre boîte sur la messagerie de l'organisation : chercher, lire, résumer, préparer un brouillon, classer, et envoyer dans l'organisation après votre validation.",
+    host: "builtin://messagerie",
+    path: "/",
+    transport: "messagerie",
+    auth: Object.freeze({ kind: "person-vault" }),
+    writeTools: Object.freeze(["create_draft", "move_mail", "send_mail"]),
+    /*
+     * Tous les outils de `messagerie.ts` qui ne font que lire. Un outil ajouté plus tard au transport
+     * est une écriture tant qu'il n'est pas nommé ici.
+     */
+    readTools: Object.freeze([
+      "list_folders",
+      "search_mail",
+      "read_mail",
+      "summarize_mail",
+    ]),
+    alwaysAsk: Object.freeze(["send_mail"]),
+    alwaysAskReasons: Object.freeze({ send_mail: MESSAGERIE_ENVOI_RAISON }),
+    // `to` est toujours donné : un envoi que la carte ne montrerait pas en entier est refusé avant elle.
+    shownWholeWhen: Object.freeze({ send_mail: "to" }),
+    askerAccountOnly: true,
+    sessionOnly: true,
+    docsUrl: "",
+    guide: Object.freeze({
+      page: "administrateurs" as const,
+      section: "Brancher la messagerie (IMAP et SMTP)",
+    }),
+  },
   {
     key: "routines",
     title: "Routines",
@@ -1036,6 +1135,9 @@ export function catalogueOffered(
   // nom du produit, que le paquet choisit : il ne doit jamais la fermer en tombant sur un fournisseur
   // de recherche (« Exa », « SearXNG »…).
   if (entry.auth.kind === "builtin") return true;
+  // Escouade (#5) : la messagerie, fermée tant que sa configuration manque ou ne vaut rien.
+  if (entry.transport === "messagerie")
+    return messagerieFor(environment) !== null;
   const vendor = entry.vendor.toLowerCase();
   if (vendor === SEARXNG_VENDOR) return searxngEndpoint(environment) !== null;
   if (!WEB_RESEARCH_VENDORS.includes(vendor)) return true;
@@ -1081,6 +1183,12 @@ export function closedEntryRefusal(
   if (entry?.configuredBy === "lasuite") {
     const refusal = laSuiteSetupRefusal(environment);
     if (refusal) return `${refusal} Nothing was sent to Docs.`;
+  }
+  // Escouade (#5) : la messagerie est fermée tant que sa configuration manque ou ne vaut rien. La
+  // phrase nomme la variable en cause.
+  if (entry?.transport === "messagerie") {
+    const cause = messagerieSetupCause(environment);
+    return cause ? messagerieFermeePourLeModele(cause) : null;
   }
   if (!entry || catalogueOffered(entry, environment)) return null;
   if (entry.vendor.toLowerCase() === SEARXNG_VENDOR)

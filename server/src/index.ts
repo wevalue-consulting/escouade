@@ -35,15 +35,20 @@ import {
   readApprovedRunAssertion,
   readRunAssertion,
 } from "./agents/callback-token";
+import {
+  installerChainesDesRuns,
+  installerLecteurDeReprise,
+} from "./agents/chaine";
+import { createChainesDesRuns } from "./agents/chaine-des-runs";
 import { canUseComputer } from "./agents/computer-access";
+import { createConsultationScope } from "./agents/consultation";
 import { wireCoordination } from "./agents/coordination-wiring";
 import { createAgentFetch } from "./agents/endpoint";
+import { createEquipes, lignesDAgents } from "./agents/equipe";
 import { createHandoffDesk } from "./agents/handoff";
 import { createHandoffRunner } from "./agents/handoff-runner";
 import { startHandoffDelivery } from "./agents/handoff-wiring";
 import { runsIsolated } from "./agents/isolation";
-import { createConsultationScope } from "./agents/consultation";
-import { createEquipes, lignesDAgents } from "./agents/equipe";
 import {
   configureBotLifecycle,
   createBotLifecycleStore,
@@ -59,11 +64,6 @@ import {
 } from "./agents/runtime-agents";
 import { createSubagents } from "./agents/subagent";
 import { toolLimitRecorder } from "./agents/tool-limit";
-import {
-  installerChainesDesRuns,
-  installerLecteurDeReprise,
-} from "./agents/chaine";
-import { createChainesDesRuns } from "./agents/chaine-des-runs";
 import { serverTurnAdmission } from "./agents/turn-admission";
 import {
   createWakeUpRunner,
@@ -72,6 +72,7 @@ import {
 } from "./agents/wake-up";
 import { createApp } from "./app";
 import { cablerApprentissage, demarrerBalayage } from "./apprentissage/cablage";
+import { lireChaineDeReprise } from "./approvals/chaine-reprise";
 import { createDecisionWaits } from "./approvals/decision-waits";
 import { createApprovedActionExecutor } from "./approvals/execute";
 import { createPersonResponseTick } from "./approvals/person-response-sweep";
@@ -80,7 +81,6 @@ import {
   questionConversationBot,
 } from "./approvals/questions";
 import { waitForReplyInTranscript } from "./approvals/reply-in-transcript";
-import { lireChaineDeReprise } from "./approvals/chaine-reprise";
 import { createApprovalResumeTick } from "./approvals/resume-sweep";
 import { loadRuleVocabulary } from "./approvals/rule-vocabulary";
 import { createApprovalStore } from "./approvals/store";
@@ -238,6 +238,7 @@ import { useRoutineTools } from "./plugins/builtin-routines";
 import { useComposioClient } from "./plugins/composio";
 import { createComposioClient } from "./plugins/composio-adapter";
 import { backfillBrokeredLogos } from "./plugins/logos";
+import { installerCoffreMessagerie } from "./plugins/messagerie-coffre";
 import { redirectUriFor } from "./plugins/oauth";
 import {
   ensureAlwaysOnApp,
@@ -409,6 +410,12 @@ await initializeDevActorUser(database, config.singleUser);
 // The vault, built before the agent store because a customer's agent may sit behind a key and that
 // key belongs here rather than on the agent row. See agents/auth-header.ts.
 const credentialStore = createCredentialStore(database);
+// Escouade (#5) : l'accès de chaque personne à sa messagerie, lu dans le coffre par le seul transport
+// de la messagerie, pour la personne de la session (plugins/messagerie-coffre.ts).
+installerCoffreMessagerie({
+  store: credentialStore,
+  encryptionKey: config.keyEncryptionKey,
+});
 const identityStore = createIdentityStore(database, credentialStore);
 const agentVault = {
   store: credentialStore,
