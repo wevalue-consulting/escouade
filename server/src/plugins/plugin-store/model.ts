@@ -1375,6 +1375,8 @@ export type PluginStoreOptions = {
       threadId?: string;
       /** Which of the person's accounts the call runs in; see `VendorTransport.callTool`. */
       accountId?: string;
+      /** Le signal d'abandon de l'appel (#317) ; voir `VendorTransport.callTool`. */
+      signal?: AbortSignal;
     },
     toolName: string,
     args: Record<string, unknown>,

@@ -474,6 +474,23 @@ describe("lire, sans demander", () => {
     expect(lu.isError).toBe(true);
     expect(lu.text).toContain("There is no message with uid 99 in INBOX.");
   });
+
+  test("Stop (#317) : le magasin passe le signal du tour à la messagerie, qui ne lit rien et n'ouvre aucune connexion", async () => {
+    const avant = messagerie.authentificationsImap();
+    for (const toolName of ["read_mail", "search_mail"]) {
+      const lu = await store.callTool({
+        ref: `${serverId}/${toolName}`,
+        args: { uid: 1, query: "budget" },
+        botId,
+        actorId: aliceId,
+        signal: AbortSignal.abort(),
+      });
+      expect(lu.isError).toBe(true);
+      expect(lu.text).toContain("L'appel a été annulé avant d'aboutir");
+      expect(lu.text).not.toContain(MESSAGE_BUDGET.sujet);
+    }
+    expect(messagerie.authentificationsImap()).toBe(avant);
+  });
 });
 
 describe("les pièces jointes, lues sur place (#295)", () => {

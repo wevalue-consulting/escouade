@@ -364,6 +364,31 @@ describe("les plafonds", () => {
   );
 
   test(
+    "file d'attente (#317) : les PDF qui attendent dans la voie d'une personne se comptent dans sa voie, pas dans la file commune",
+    async () => {
+      // Un créneau, une place en attente, huit PDF par voie : les limites de production, resserrées
+      // pour la file commune seulement. Alice en envoie huit : un se lit, sept attendent dans sa voie.
+      const extract = createPdfExtractor(
+        { maxConcurrent: 1, maxWaiting: 1, maxPerReader: 8, timeoutMs: 300 },
+        child("silent"),
+      );
+      const bytes = pdfFixtures.text();
+      const alice = Array.from({ length: 8 }, () =>
+        extract(bytes, { reader: "alice" }),
+      );
+      // Ses sept PDF en attente ne prennent pas la place de la file commune : Bob la prend.
+      const bob = extract(bytes, { reader: "bob" });
+      // La file commune est pleine, de Bob seul : Carole entend « réessayez ».
+      expect(refusal(await extract(bytes, { reader: "carole" }))).toBe("busy");
+      // La voie d'Alice est pleine, de ses huit : son neuvième aussi.
+      expect(refusal(await extract(bytes, { reader: "alice" }))).toBe("busy");
+      expect(refusal(await bob)).toBe("timeout");
+      for (const read of alice) expect(refusal(await read)).toBe("timeout");
+    },
+    { timeout: 20_000 },
+  );
+
+  test(
     "file d'attente : au-delà de ses lectures permises, une personne entend « réessayez »",
     async () => {
       const extract = createPdfExtractor(

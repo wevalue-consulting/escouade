@@ -4,7 +4,11 @@ import {
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
 import { RESEARCH_TOOLS, type ResearchRole } from "@openbot/shared/research";
-import { type GrantedTool, parametersFor } from "@openbot/toolkit/granted-tool";
+import {
+  type GrantedTool,
+  parametersFor,
+  type ToolExecution,
+} from "@openbot/toolkit/granted-tool";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { SEARCH_TOOLS, systemOf } from "../agents/tool-search";
 import { ApprovalRefusedError } from "../approvals/types";
@@ -579,7 +583,7 @@ export async function grantedTools(options: {
           .join("\n\n")
       : tool.description,
     parameters: parametersFor(schemaFor(tool)),
-    execute: async (args: unknown) => {
+    execute: async (args: unknown, execution?: ToolExecution) => {
       // The runtime hands through whatever the model produced. Anything that is not an object is
       // not a set of arguments, and the vendor should be the one to say so.
       const callArgs =
@@ -599,6 +603,8 @@ export async function grantedTools(options: {
             ...(credentialActorFor
               ? { credentialActorId: await credentialActorFor(tool.ref) }
               : {}),
+            // Escouade (#317) : le Stop du tour arrive jusqu'au transport, qui sait s'en servir.
+            ...(execution?.signal ? { signal: execution.signal } : {}),
           });
           return { text: vendorAnswer(result), reusable: !result.isError };
         } catch (error) {

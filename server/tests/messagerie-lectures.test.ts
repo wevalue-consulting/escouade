@@ -10,11 +10,20 @@ import {
   test,
 } from "bun:test";
 import { ImapFlow } from "imapflow";
+import MailComposer from "nodemailer/lib/mail-composer";
 import { encryptSecret } from "../src/credentials";
-import { callTool } from "../src/plugins/messagerie";
+import { callTool, lireSource } from "../src/plugins/messagerie";
 import { installerCoffreMessagerie } from "../src/plugins/messagerie-coffre";
-import { LIMITES_LECTURES } from "../src/plugins/messagerie-lectures";
+import {
+  creerBorneDeConnexions,
+  creerFileDeLectures,
+  LIMITES_CONNEXIONS,
+  LIMITES_LECTURES,
+} from "../src/plugins/messagerie-lectures";
 import { PluginRefusedError } from "../src/plugins/plugin-store/model";
+import type { PluginStore } from "../src/plugins/store";
+import { grantedTools } from "../src/plugins/tools";
+import { pdfFixtures } from "./fixtures/pdf";
 import {
   demarrerMessagerieDeTest,
   IDENTIFIANT,
@@ -63,11 +72,37 @@ function ouvrirLesPortes() {
   for (const ouvrir of portes.splice(0)) ouvrir();
 }
 
+/**
+ * La même porte, posée sur la liste des dossiers (`list`), que seuls les autres outils demandent
+ * (`list_folders`, `move_mail`, `create_draft`) : elle tient leurs connexions ouvertes (#317).
+ */
+let listesEnCours = 0;
+let listesAuPlus = 0;
+let porteDesListes: Promise<void> = Promise.resolve();
+
+function fermerLaPorteDesListes() {
+  porteDesListes = new Promise<void>((resolve) => {
+    portes.push(resolve);
+  });
+  listesAuPlus = 0;
+}
+
+/**
+ * Une connexion fermée par le code (un appel annulé, #317) n'attend plus la porte : l'échange en
+ * cours échoue, comme il échouerait sur un vrai serveur.
+ */
+const fermee = (client: ImapFlow) =>
+  new Promise<void>((resolve) => {
+    client.once("close", () => resolve());
+  });
+
 const fetchOneReel = ImapFlow.prototype.fetchOne;
+const listReel = ImapFlow.prototype.list;
 let espion: { mockRestore: () => void } | undefined;
+let espionDesListes: { mockRestore: () => void } | undefined;
 
 beforeAll(async () => {
-  // Posé ici, et retiré dans `afterAll` : les autres fichiers de la même suite lisent le vrai.
+  // Posés ici, et retirés dans `afterAll` : les autres fichiers de la même suite lisent les vrais.
   espion = spyOn(ImapFlow.prototype, "fetchOne").mockImplementation(
     async function (this: ImapFlow, ...args: Parameters<ImapFlow["fetchOne"]>) {
       const demande = args[1] as { source?: unknown } | undefined;
@@ -75,12 +110,24 @@ beforeAll(async () => {
       enCours += 1;
       auPlus = Math.max(auPlus, enCours);
       try {
-        await porte;
+        await Promise.race([porte, fermee(this)]);
         return await fetchOneReel.apply(this, args);
       } finally {
         enCours -= 1;
       }
     } as ImapFlow["fetchOne"],
+  );
+  espionDesListes = spyOn(ImapFlow.prototype, "list").mockImplementation(
+    async function (this: ImapFlow, ...args: Parameters<ImapFlow["list"]>) {
+      listesEnCours += 1;
+      listesAuPlus = Math.max(listesAuPlus, listesEnCours);
+      try {
+        await porteDesListes;
+        return await listReel.apply(this, args);
+      } finally {
+        listesEnCours -= 1;
+      }
+    } as ImapFlow["list"],
   );
   const chiffre = async (motDePasse: string) =>
     encryptSecret(
@@ -114,11 +161,13 @@ afterEach(async () => {
   ouvrirLesPortes();
   await Promise.allSettled(lances.splice(0));
   expect(enCours).toBe(0);
+  expect(listesEnCours).toBe(0);
 });
 
 afterAll(async () => {
   ouvrirLesPortes();
   espion?.mockRestore();
+  espionDesListes?.mockRestore();
   installerCoffreMessagerie(null);
   await messagerie.arreter();
 });
@@ -127,9 +176,14 @@ const outil = (
   personne: string,
   nom: string,
   args: Record<string, unknown> = { uid: 1 },
+  signal?: AbortSignal,
 ) => {
   const appel = callTool(
-    { url: "builtin://messagerie", actorId: personne },
+    {
+      url: "builtin://messagerie",
+      actorId: personne,
+      ...(signal ? { signal } : {}),
+    },
     nom,
     args,
     ENVIRONNEMENT,
@@ -166,14 +220,49 @@ function suivie<T>(promesse: Promise<T>) {
   return suivi;
 }
 
+/**
+ * Un travail tenu, pour la file seule (#317) : `commencee` dit s'il a commencé, `lacher` le laisse
+ * finir, et il rend `valeur`.
+ */
+function tache(valeur: string) {
+  let lacher = () => {};
+  const tenue = new Promise<void>((resolve) => {
+    lacher = resolve;
+  });
+  const suivi = {
+    commencee: false,
+    lacher: () => lacher(),
+    lecture: async () => {
+      suivi.commencee = true;
+      await tenue;
+      return valeur;
+    },
+  };
+  return suivi;
+}
+
+/** La valeur d'une promesse qui doit se régler vite : bien avant la fin des travaux tenus. */
+async function avant<T>(promesse: Promise<T>, delai = 2_000): Promise<T> {
+  const trop = Symbol("pas réglée à temps");
+  const valeur = await Promise.race([
+    promesse,
+    Bun.sleep(delai).then(() => trop),
+  ]);
+  if (valeur === trop)
+    throw new Error(`la promesse ne s'est pas réglée en ${delai} ms`);
+  return valeur as T;
+}
+
 const OCCUPEE_INSTANCE = "trop de messages étaient en cours de lecture";
 const OCCUPEE_PERSONNE = "lectures de messages de cette personne";
 
 describe("les lectures de messages entiers, bornées (#299)", () => {
-  test("les limites de production : quatre à la fois, seize en attente, huit par personne", () => {
+  test("les limites de production : quatre à la fois, seize en attente, huit par personne, une minute d'attente, deux connexions", () => {
     expect(enMemeTemps).toBe(4);
     expect(enAttente).toBe(16);
     expect(parPersonne).toBe(8);
+    expect(LIMITES_LECTURES.attenteMs).toBe(60_000);
+    expect(LIMITES_CONNEXIONS).toEqual({ aLaFois: 2, attenteMs: 60_000 });
   });
 
   test("pour l'instance, quatre lectures à la fois ; celles qui attendent n'ont ouvert aucune connexion", async () => {
@@ -288,5 +377,399 @@ describe("les lectures de messages entiers, bornées (#299)", () => {
     const lu = await lire(personne);
     expect(lu.isError).toBe(false);
     expect(lu.text).toContain(MESSAGE_BUDGET.sujet);
+  });
+});
+
+const ANNULE = "L'appel a été annulé avant d'aboutir";
+
+describe("Stop, du tour au magasin (#317)", () => {
+  test("l'outil d'une application passe au magasin le signal d'abandon que le tour lui donne", async () => {
+    const recus: (AbortSignal | undefined)[] = [];
+    const [outilDeLaMessagerie] = await grantedTools({
+      store: {
+        callTool: async (appel: { signal?: AbortSignal }) => {
+          recus.push(appel.signal);
+          return { text: "lu", isError: false };
+        },
+        listForAgent: async () => ({
+          tools: [
+            {
+              toolName: "mcp__messagerie__read_mail",
+              ref: "messagerie/read_mail",
+              description: "Read one message.",
+              inputSchema: { type: "object" },
+            },
+          ],
+        }),
+      } as unknown as PluginStore,
+      botId: "bot-stop",
+      actorId: "personne-stop",
+    });
+    const stop = new AbortController();
+    await outilDeLaMessagerie?.execute({ uid: 1 }, { signal: stop.signal });
+    expect(recus).toEqual([stop.signal]);
+  });
+});
+
+describe("Stop et connexions, par la messagerie (#317)", () => {
+  test("Stop, en attente : la lecture sort de la file tout de suite, sans avoir ouvert de connexion, et sa place passe à la suivante", async () => {
+    fermerLaPorte();
+    const connexionsAvant = messagerie.authentificationsImap();
+    const avantElle = enMemeTemps + enAttente - 1;
+    const appels = Array.from({ length: avantElle }, (_, rang) =>
+      lire(`stop-attente-${rang}`),
+    );
+    await jusqua(() => enCours >= enMemeTemps);
+    const stop = new AbortController();
+    const annulee = suivie(
+      outil("stop-attente-annulee", "read_mail", { uid: 1 }, stop.signal),
+    );
+    await LAISSER_VENIR();
+    // La file est pleine : une personne de plus est refusée.
+    const refusee = await lire("stop-attente-refusee");
+    expect(refusee.text).toContain(OCCUPEE_INSTANCE);
+    stop.abort();
+    const lu = await avant(annulee.promesse);
+    expect(lu.isError).toBe(true);
+    expect(lu.text).toContain(ANNULE);
+    // Sa place est rendue : la personne suivante attend, au lieu d'être refusée.
+    const suivante = suivie(lire("stop-attente-suivante"));
+    await LAISSER_VENIR();
+    expect(suivante.reglee).toBe(false);
+    ouvrirLesPortes();
+    const lus = await Promise.all([...appels, suivante.promesse]);
+    for (const resultat of lus) expect(resultat.isError).toBe(false);
+    // Toutes ont ouvert leur connexion, sauf l'annulée et la refusée.
+    expect(messagerie.authentificationsImap() - connexionsAvant).toBe(
+      avantElle + 1,
+    );
+  });
+
+  test("Stop, pendant la lecture : la connexion est fermée, la lecture s'arrête, et la suivante de la personne passe", async () => {
+    fermerLaPorte();
+    const personne = "stop-en-cours";
+    const stop = new AbortController();
+    const enLecture = suivie(
+      outil(personne, "read_mail", { uid: 1 }, stop.signal),
+    );
+    await jusqua(() => enCours >= 1);
+    const suivante = suivie(lire(personne));
+    await LAISSER_VENIR();
+    expect(enCours).toBe(1);
+    stop.abort();
+    const lu = await avant(enLecture.promesse);
+    expect(lu.isError).toBe(true);
+    expect(lu.text).toContain(ANNULE);
+    expect(lu.text).not.toContain(MESSAGE_BUDGET.sujet);
+    // La porte est toujours fermée : la suivante a pris la place, et lit à son tour.
+    await jusqua(() => enCours >= 1);
+    expect(suivante.reglee).toBe(false);
+    ouvrirLesPortes();
+    const apres = await suivante.promesse;
+    expect(apres.isError).toBe(false);
+    expect(apres.text).toContain(MESSAGE_BUDGET.sujet);
+  });
+
+  test("un appel déjà annulé ne lit rien et n'ouvre aucune connexion", async () => {
+    const connexionsAvant = messagerie.authentificationsImap();
+    for (const nom of ["read_mail", "list_folders"]) {
+      const lu = await outil(
+        "stop-avant",
+        nom,
+        { uid: 1 },
+        AbortSignal.abort(),
+      );
+      expect(lu.isError).toBe(true);
+      expect(lu.text).toContain(ANNULE);
+    }
+    expect(messagerie.authentificationsImap()).toBe(connexionsAvant);
+  });
+
+  test("les autres outils : deux connexions à la fois par personne, et une lecture de la même personne passe pendant ce temps", async () => {
+    fermerLaPorteDesListes();
+    const personne = "connexions-bornees";
+    const connexionsAvant = messagerie.authentificationsImap();
+    const listes = Array.from({ length: 3 }, () =>
+      suivie(outil(personne, "list_folders", {})),
+    );
+    await jusqua(() => listesEnCours >= 2);
+    await LAISSER_VENIR();
+    expect(listesEnCours).toBe(2);
+    expect(messagerie.authentificationsImap() - connexionsAvant).toBe(2);
+    // La borne est à part de la file des lectures : elle ne la retarde pas.
+    const lu = await avant(lire(personne));
+    expect(lu.isError).toBe(false);
+    expect(lu.text).toContain(MESSAGE_BUDGET.sujet);
+    // Stop : une demande qui attend une connexion sort tout de suite, sans en avoir ouvert.
+    const stop = new AbortController();
+    const annulee = suivie(
+      outil(personne, "search_mail", { query: "budget" }, stop.signal),
+    );
+    await LAISSER_VENIR();
+    expect(annulee.reglee).toBe(false);
+    stop.abort();
+    expect((await avant(annulee.promesse)).text).toContain(ANNULE);
+    ouvrirLesPortes();
+    for (const liste of listes) {
+      const resultat = await liste.promesse;
+      expect(resultat.isError).toBe(false);
+      expect(resultat.text).toContain("Drafts");
+    }
+    expect(listesAuPlus).toBe(2);
+    // Trois listes et une lecture ; ni la recherche annulée ni rien d'autre.
+    expect(messagerie.authentificationsImap() - connexionsAvant).toBe(4);
+  });
+});
+
+describe("read_mail et summarize_mail listent les pièces jointes sans en garder le contenu (#317)", () => {
+  /** Un message à trois pièces, dont une binaire de 300 000 octets, assez grosse pour se voir. */
+  async function messageAPieces() {
+    const binaire = Buffer.alloc(300_000, 7);
+    for (let rang = 0; rang < binaire.length; rang += 97)
+      binaire[rang] = rang % 251;
+    const pieces = [
+      { filename: "plan.bin", content: binaire, type: "application/zip" },
+      {
+        filename: "notes.txt",
+        content: Buffer.from("Ordre du jour : budget.", "utf8"),
+        type: "text/plain; charset=utf-8",
+      },
+      {
+        filename: "rapport.pdf",
+        content: Buffer.from(pdfFixtures.text()),
+        type: "application/pdf",
+      },
+    ];
+    const brut = await new MailComposer({
+      from: `Bob Martin <bob@ministere.test>`,
+      to: IDENTIFIANT,
+      subject: "Pièces du comité",
+      text: "Les pièces du comité, ci-jointes.",
+      attachments: pieces.map(({ filename, content, type }) => ({
+        filename,
+        content,
+        contentType: type,
+      })),
+    })
+      .compile()
+      .build();
+    return { brut, pieces };
+  }
+
+  test("la même liste, dans le même ordre et aux mêmes tailles que les pièces gardées, sans rien rassembler", async () => {
+    const { brut, pieces } = await messageAPieces();
+    const tailles = pieces.map((piece) => piece.content.length);
+
+    // Ce que garde `read_attachment` : chaque pièce entière.
+    const entiere = await lireSource(brut, true);
+    expect(entiere.pieces.map((piece) => piece.contenu.length)).toEqual(
+      tailles,
+    );
+    expect(
+      entiere.pieces[0]?.contenu.equals(pieces[0]?.content ?? Buffer.alloc(0)),
+    ).toBe(true);
+
+    // Ce que lisent `read_mail` et `summarize_mail` : la liste seule. Le contenu de chaque pièce passe
+    // en flux, compté : aucune pièce ne le porte, et rien n'est rassemblé à la taille d'une pièce.
+    const rassembles = spyOn(Buffer, "concat");
+    let liste: Awaited<ReturnType<typeof lireSource>>;
+    try {
+      liste = await lireSource(brut, false);
+    } finally {
+      rassembles.mockRestore();
+    }
+    const taillesRassemblees = rassembles.mock.calls.map(([morceaux]) =>
+      (morceaux as readonly Uint8Array[]).reduce(
+        (total, morceau) => total + morceau.length,
+        0,
+      ),
+    );
+    for (const taille of tailles)
+      expect(taillesRassemblees).not.toContain(taille);
+    for (const piece of liste.pieces) expect("contenu" in piece).toBe(false);
+    expect(liste.pieces).toEqual(
+      entiere.pieces.map(({ contenu: _contenu, ...listee }) => listee),
+    );
+    expect(liste.pieces.map((piece) => piece.octets)).toEqual(tailles);
+    expect(liste.entetes).toEqual(entiere.entetes);
+    expect(liste.texte).toBe(entiere.texte);
+    expect(liste.entetes.join("\n")).toContain(
+      "1. plan.bin (application/zip, 300000 bytes); 2. notes.txt (text/plain, 23 bytes); 3. rapport.pdf (application/pdf,",
+    );
+  });
+});
+
+describe("la file elle-même, sans messagerie (#317)", () => {
+  test("une lecture qui échoue ne fait pas échouer la suivante de la même personne", async () => {
+    const file = creerFileDeLectures({
+      enMemeTemps: 1,
+      enAttente: 16,
+      parPersonne: 8,
+    });
+    let lacher = () => {};
+    const tenue = new Promise<void>((resolve) => {
+      lacher = resolve;
+    });
+    const premiere = file("p", async () => {
+      await tenue;
+      throw new Error("premiere");
+    });
+    const suivante = file("p", async () => 42);
+    lacher();
+    await expect(premiere).rejects.toThrow("premiere");
+    expect(await suivante).toEqual({ lu: 42 });
+  });
+
+  test("l'attente est bornée : au-delà, « réessayez », sans attendre la lecture en cours, et rien n'est lu", async () => {
+    const file = creerFileDeLectures({ enMemeTemps: 1, attenteMs: 50 });
+    const a = tache("a");
+    const enCours = file("a", a.lecture);
+    const autre = tache("b");
+    const autrePersonne = suivie(file("b", autre.lecture));
+    const memePersonne = tache("a");
+    const derriere = suivie(file("a", memePersonne.lecture));
+    // Dans la file commune comme dans la voie de la personne : la réponse vient au délai, pas à la
+    // fin de la lecture qui tient la place.
+    expect(await avant(autrePersonne.promesse)).toEqual({
+      occupee: "instance",
+    });
+    expect(await avant(derriere.promesse)).toEqual({ occupee: "instance" });
+    a.lacher();
+    expect(await enCours).toEqual({ lu: "a" });
+    await LAISSER_VENIR();
+    expect(autre.commencee).toBe(false);
+    expect(memePersonne.commencee).toBe(false);
+  });
+
+  test("Stop, dans la file commune : la demande sort tout de suite, sa place passe à la suivante, et elle ne s'exécute jamais", async () => {
+    const file = creerFileDeLectures({ enMemeTemps: 1, enAttente: 1 });
+    const a = tache("a");
+    const enCours = file("a", a.lecture);
+    const stop = new AbortController();
+    const annulee = tache("b");
+    const attend = suivie(file("b", annulee.lecture, stop.signal));
+    await LAISSER_VENIR();
+    // La seule place d'attente est prise : une troisième personne est refusée.
+    expect(await file("c", async () => "c")).toEqual({ occupee: "instance" });
+    stop.abort();
+    expect(await avant(attend.promesse)).toEqual({ annulee: true });
+    // Sa place est rendue : la personne suivante entre en attente, au lieu d'être refusée.
+    const suivante = tache("d");
+    const entree = suivie(file("d", suivante.lecture));
+    await LAISSER_VENIR();
+    expect(entree.reglee).toBe(false);
+    a.lacher();
+    await enCours;
+    suivante.lacher();
+    expect(await entree.promesse).toEqual({ lu: "d" });
+    expect(annulee.commencee).toBe(false);
+  });
+
+  test("Stop, dans la voie de la personne : la demande sort tout de suite, et la suivante attend toujours la première", async () => {
+    const file = creerFileDeLectures({ parPersonne: 2 });
+    const a = tache("p");
+    const enCours = file("p", a.lecture);
+    const stop = new AbortController();
+    const annulee = tache("p");
+    const attend = suivie(file("p", annulee.lecture, stop.signal));
+    await LAISSER_VENIR();
+    expect(await file("p", async () => "trop")).toEqual({
+      occupee: "personne",
+    });
+    stop.abort();
+    expect(await avant(attend.promesse)).toEqual({ annulee: true });
+    // Sa place dans la voie est rendue, et une lecture à la fois reste la règle.
+    const suivante = tache("p");
+    const entree = suivie(file("p", suivante.lecture));
+    await LAISSER_VENIR();
+    expect(entree.reglee).toBe(false);
+    expect(suivante.commencee).toBe(false);
+    a.lacher();
+    await enCours;
+    await jusqua(() => suivante.commencee);
+    suivante.lacher();
+    expect(await entree.promesse).toEqual({ lu: "p" });
+    expect(annulee.commencee).toBe(false);
+  });
+
+  test("un appel déjà annulé n'entre pas dans la file", async () => {
+    const file = creerFileDeLectures();
+    const lecture = tache("p");
+    expect(await file("p", lecture.lecture, AbortSignal.abort())).toEqual({
+      annulee: true,
+    });
+    expect(lecture.commencee).toBe(false);
+  });
+
+  test("une lecture commencée garde sa place jusqu'à sa fin, même annulée : la borne de mémoire tient", async () => {
+    const file = creerFileDeLectures({ enMemeTemps: 1 });
+    const stop = new AbortController();
+    const a = tache("a");
+    const enCours = suivie(file("a", a.lecture, stop.signal));
+    await jusqua(() => a.commencee);
+    const b = tache("b");
+    const suivante = suivie(file("b", b.lecture));
+    stop.abort();
+    await LAISSER_VENIR();
+    // La file ne la retire pas de sa place : c'est la lecture elle-même qui s'arrête (la messagerie
+    // ferme sa connexion), et la place se rend à sa fin. Ici, elle ne s'arrête pas.
+    expect(enCours.reglee).toBe(false);
+    expect(b.commencee).toBe(false);
+    a.lacher();
+    expect(await enCours.promesse).toEqual({ lu: "a" });
+    await jusqua(() => b.commencee);
+    b.lacher();
+    expect(await suivante.promesse).toEqual({ lu: "b" });
+  });
+});
+
+describe("la borne des connexions des autres outils, sans messagerie (#317)", () => {
+  test("deux à la fois par personne ; les autres attendent, et une autre personne ne les attend pas", async () => {
+    const borne = creerBorneDeConnexions();
+    const travaux = [tache("p"), tache("p"), tache("p")];
+    const appels = travaux.map((travail) =>
+      suivie(borne("p", travail.lecture)),
+    );
+    await LAISSER_VENIR();
+    expect(travaux.map((travail) => travail.commencee)).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    const autre = tache("q");
+    const autrePersonne = borne("q", autre.lecture);
+    await jusqua(() => autre.commencee);
+    autre.lacher();
+    expect(await autrePersonne).toEqual({ fait: "q" });
+    travaux[0]?.lacher();
+    await jusqua(() => travaux[2]?.commencee === true);
+    for (const travail of travaux) travail.lacher();
+    for (const appel of appels)
+      expect(await appel.promesse).toEqual({ fait: "p" });
+  });
+
+  test("l'attente est bornée, et Stop fait sortir tout de suite : rien n'est fait", async () => {
+    const borne = creerBorneDeConnexions({ attenteMs: 50 });
+    const tenues = [tache("p"), tache("p")];
+    const appels = tenues.map((travail) => borne("p", travail.lecture));
+    const echue = tache("p");
+    expect(await avant(borne("p", echue.lecture))).toEqual({
+      occupee: "connexions",
+    });
+    const sansDelai = creerBorneDeConnexions({ aLaFois: 1 });
+    const tenue = tache("p");
+    const enCours = sansDelai("p", tenue.lecture);
+    const stop = new AbortController();
+    const annulee = tache("p");
+    const attend = sansDelai("p", annulee.lecture, stop.signal);
+    stop.abort();
+    expect(await avant(attend)).toEqual({ annulee: true });
+    tenue.lacher();
+    await enCours;
+    for (const travail of tenues) travail.lacher();
+    await Promise.all(appels);
+    await LAISSER_VENIR();
+    expect(echue.commencee).toBe(false);
+    expect(annulee.commencee).toBe(false);
   });
 });

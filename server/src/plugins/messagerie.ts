@@ -5,9 +5,12 @@ import { productName } from "@openbot/shared/product-name";
 import { ImapFlow } from "imapflow";
 import {
   type AddressObject,
-  type Attachment,
+  type AttachmentCommon,
+  type AttachmentStream,
   type EmailAddress,
-  simpleParser,
+  type Headers,
+  MailParser,
+  type MessageText,
 } from "mailparser";
 import nodemailer from "nodemailer";
 import addressparser from "nodemailer/lib/addressparser";
@@ -35,7 +38,9 @@ import {
   type ServeurMessagerie,
 } from "./messagerie-config";
 import {
+  creerBorneDeConnexions,
   creerFileDeLectures,
+  LIMITES_CONNEXIONS,
   LIMITES_LECTURES,
   type Occupee,
 } from "./messagerie-lectures";
@@ -73,7 +78,15 @@ import { PluginRefusedError } from "./plugin-store/model";
  * LA MÉMOIRE (#299). `read_mail`, `read_attachment` et `summarize_mail` lisent chaque message en
  * entier, jusqu'à 10 Mo, en mémoire. Ils passent par la file des lectures (`messagerie-lectures.ts`) :
  * quatre lectures à la fois pour l'instance, une à la fois par personne, et au-delà d'une attente
- * bornée « réessayez ». Une demande qui attend n'a encore ouvert aucune connexion.
+ * bornée « réessayez ». Une demande qui attend n'a encore ouvert aucune connexion. `read_mail` et
+ * `summarize_mail` ne gardent des pièces jointes que leur liste : leur contenu passe en flux, compté,
+ * jamais rassemblé en mémoire (#317, voir {@link analyser}).
+ *
+ * LES CONNEXIONS (#317). Les autres outils IMAP (`list_folders`, `search_mail`, `move_mail`,
+ * `create_draft`) ouvrent deux connexions à la fois au plus par personne, à part de la file des
+ * lectures. L'attente d'une place est bornée (60 secondes), et un appel annulé (Stop) sort de la file
+ * tout de suite. Une lecture de message déjà commencée s'arrête aussi : sa connexion est fermée. Une
+ * écriture déjà commencée va à son terme : arrêtée en route, on ne saurait plus si elle a eu lieu.
  *
  * L'AUDIT ne garde que les identifiants (`identifiers`) : le dossier, l'uid et le Message-ID, le nom
  * et le numéro d'une pièce jointe lue, les destinataires d'un envoi ou d'un brouillon. Ceux qu'un
@@ -292,7 +305,13 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
 ]);
 
-type Connection = { url: string; token?: string; actorId?: string };
+type Connection = {
+  url: string;
+  token?: string;
+  actorId?: string;
+  /** Le signal d'abandon de l'appel (Stop) : voir `VendorTransport.callTool` (#317). */
+  signal?: AbortSignal;
+};
 type Environment = Record<string, string | undefined>;
 
 /** La liste est ce fichier : nul besoin d'un accès pour la connaître. */
@@ -613,10 +632,16 @@ export async function refusalBeforeApproval(
 // IMAP et SMTP.
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Une connexion à la boîte de la personne, le temps de `travail`. `arret`, pour une lecture : l'appel
+ * annulé, la connexion est fermée tout de suite, ce qui fait échouer l'échange en cours ; la lecture
+ * s'arrête et rend sa place (#317). Jamais pour une écriture.
+ */
 async function avecBoite<T>(
   serveur: ServeurMessagerie,
   acces: AccesMessagerie,
   travail: (client: ImapFlow) => Promise<T>,
+  arret?: AbortSignal,
 ): Promise<T> {
   const client = new ImapFlow({
     host: serveur.host,
@@ -635,11 +660,18 @@ async function avecBoite<T>(
   });
   // Un événement `error` sans écouteur ferait tomber le processus : l'appel en cours échoue déjà.
   client.on("error", () => undefined);
-  await client.connect();
+  const fermer = () => client.close();
+  arret?.addEventListener("abort", fermer, { once: true });
   try {
-    return await travail(client);
+    arret?.throwIfAborted();
+    await client.connect();
+    try {
+      return await travail(client);
+    } finally {
+      await client.logout().catch(() => client.close());
+    }
   } finally {
-    await client.logout().catch(() => client.close());
+    arret?.removeEventListener("abort", fermer);
   }
 }
 
@@ -979,21 +1011,28 @@ async function searchMail(
   };
 }
 
-/** Une pièce jointe d'un message lu, telle que mailparser la rend, son nom et son type nettoyés. */
-type Piece = {
+/**
+ * Une pièce jointe d'un message lu, telle que la liste la nomme : son nom et son type nettoyés, sa
+ * taille. Sans son contenu (#317).
+ */
+type PieceListee = {
   nom: string;
   type: string;
   /** Le jeu de caractères que la pièce annonce (`charset`), s'il y en a un. */
   charset: string | null;
-  contenu: Buffer;
+  /** La taille du contenu décodé, comptée à son passage. */
+  octets: number;
 };
 
-type Lu = {
+/** Une pièce jointe gardée entière : seul `read_attachment` en garde, pour en lire une. */
+type Piece = PieceListee & { contenu: Buffer };
+
+type Lu<P extends PieceListee> = {
   entetes: string[];
   texte: string;
   messageId: string | null;
   /** Dans l'ordre du message : le numéro que `read_mail` donne est le rang ici, plus un. */
-  pieces: Piece[];
+  pieces: P[];
 };
 
 /**
@@ -1023,7 +1062,7 @@ function typeDePiece(type: string): string {
   return propre || "application/octet-stream";
 }
 
-function charsetDe(piece: Attachment): string | null {
+function charsetDe(piece: Pick<AttachmentCommon, "headers">): string | null {
   const entete = piece.headers.get("content-type");
   if (!entete || typeof entete !== "object" || !("params" in entete))
     return null;
@@ -1034,31 +1073,144 @@ function charsetDe(piece: Attachment): string | null {
     : null;
 }
 
-async function lireSource(source: Buffer): Promise<Lu> {
-  const parsed = await simpleParser(source, {
-    skipImageLinks: true,
-    skipTextLinks: true,
-    skipTextToHtml: true,
+/** Ce que l'analyse d'un message rend : ses en-têtes, son texte, ses pièces jointes dans l'ordre. */
+type Analyse<P extends PieceListee> = {
+  entetes: Headers;
+  texte: string | undefined;
+  pieces: P[];
+};
+
+/**
+ * Un message analysé par mailparser, en flux (#317).
+ *
+ * `simpleParser` rassemblait en mémoire le contenu décodé de chaque pièce jointe, même pour
+ * `read_mail` et `summarize_mail`, qui n'en gardent que la liste : jusqu'à 10 Mo de plus par message
+ * lu, la source étant déjà là. Ici, le contenu de chaque pièce passe en flux : il est décodé morceau
+ * par morceau pour compter ses octets (la taille que la liste annonce reste celle du fichier, comme
+ * avant), et n'est rassemblé que si `garderContenu` le demande, pour `read_attachment`. Les trois
+ * outils passent par cette seule analyse, avec les mêmes options : la liste de `read_mail` et le
+ * numéro que `read_attachment` reçoit ne peuvent pas diverger.
+ *
+ * Ce que `simpleParser` faisait en plus, et qui ne sert pas ici : recopier en base64 dans le HTML les
+ * images qu'il cite (`updateImageLinks`), alors que seul le texte est lu ; et l'empreinte MD5 de
+ * chaque pièce (`checksumAlgo: false`), que personne ne lit. Comme lui, une erreur de l'analyse est
+ * rendue une seule fois.
+ */
+function analyser(source: Buffer, garderContenu: true): Promise<Analyse<Piece>>;
+function analyser(
+  source: Buffer,
+  garderContenu: false,
+): Promise<Analyse<PieceListee>>;
+function analyser(
+  source: Buffer,
+  garderContenu: boolean,
+): Promise<Analyse<PieceListee>> {
+  return new Promise((resolve, reject) => {
+    let reglee = false;
+    const echoue = (erreur: unknown) => {
+      if (reglee) return;
+      reglee = true;
+      reject(erreur);
+    };
+    const analyseur = new MailParser({
+      skipImageLinks: true,
+      skipTextLinks: true,
+      skipTextToHtml: true,
+      checksumAlgo: false,
+    });
+    let entetes: Headers = new Map();
+    let texte: string | undefined;
+    const pieces: (PieceListee | Piece)[] = [];
+    analyseur.on("error", echoue);
+    analyseur.on("headers", (lus: Headers) => {
+      entetes = lus;
+    });
+    let enLecture = false;
+    // Une pièce à la fois, comme `simpleParser` : l'analyse ne reprend qu'une fois la pièce finie.
+    const lire = (): void => {
+      enLecture = true;
+      const donnee = analyseur.read() as AttachmentStream | MessageText | null;
+      if (donnee === null) {
+        enLecture = false;
+        return;
+      }
+      if (donnee.type === "text") {
+        texte = donnee.text;
+        lire();
+        return;
+      }
+      const morceaux: Buffer[] = [];
+      let octets = 0;
+      donnee.content.on("data", (morceau: Buffer) => {
+        octets += morceau.length;
+        if (garderContenu) morceaux.push(morceau);
+      });
+      donnee.content.once("error", echoue);
+      donnee.content.once("end", () => {
+        const listee: PieceListee = {
+          nom: nomDePiece(donnee.filename),
+          type: typeDePiece(donnee.contentType),
+          charset: charsetDe(donnee),
+          octets,
+        };
+        pieces.push(
+          garderContenu
+            ? { ...listee, contenu: Buffer.concat(morceaux, octets) }
+            : listee,
+        );
+        donnee.release?.();
+        lire();
+      });
+    };
+    analyseur.on("readable", () => {
+      if (!enLecture) lire();
+    });
+    analyseur.on("end", () => {
+      if (reglee) return;
+      reglee = true;
+      resolve({ entetes, texte, pieces });
+    });
+    analyseur.end(source);
   });
-  const pieces = parsed.attachments.map(
-    (piece): Piece => ({
-      nom: nomDePiece(piece.filename),
-      type: typeDePiece(piece.contentType),
-      charset: charsetDe(piece),
-      contenu: piece.content,
-    }),
-  );
+}
+
+/**
+ * Un message lu : ses en-têtes pour le modèle, son texte, ses pièces jointes. `garderContenu` : le
+ * contenu des pièces, pour `read_attachment` seulement ; `read_mail` et `summarize_mail` n'en ont que
+ * la liste (#317).
+ */
+export function lireSource(
+  source: Buffer,
+  garderContenu: true,
+): Promise<Lu<Piece>>;
+export function lireSource(
+  source: Buffer,
+  garderContenu: false,
+): Promise<Lu<PieceListee>>;
+export async function lireSource(
+  source: Buffer,
+  garderContenu: boolean,
+): Promise<Lu<PieceListee>> {
+  const analyse = garderContenu
+    ? await analyser(source, true)
+    : await analyser(source, false);
+  const champ = (nom: string) => analyse.entetes.get(nom);
+  const pieces = analyse.pieces;
   const liste = pieces.map(
     (piece, rang) =>
-      `${rang + 1}. ${piece.nom} (${piece.type}, ${piece.contenu.length} bytes)`,
+      `${rang + 1}. ${piece.nom} (${piece.type}, ${piece.octets} bytes)`,
   );
-  const messageId = messageIdDe(parsed.messageId);
+  const date = champ("date");
+  const sujet = champ("subject");
+  const brut = champ("message-id");
+  const messageId = messageIdDe(typeof brut === "string" ? brut : undefined);
+  const cc = champ("cc") as AddressObject | AddressObject[] | undefined;
   const entetes = [
-    `From: ${adressesLues(parsed.from)}`,
-    `To: ${adressesLues(parsed.to)}`,
-    ...(parsed.cc ? [`Cc: ${adressesLues(parsed.cc)}`] : []),
-    `Date: ${parsed.date ? parsed.date.toISOString() : "(no date)"}`,
-    `Subject: ${surUneLigne(parsed.subject ?? "").trim() || "(no subject)"}`,
+    `From: ${adressesLues(champ("from") as AddressObject | AddressObject[] | undefined)}`,
+    `To: ${adressesLues(champ("to") as AddressObject | AddressObject[] | undefined)}`,
+    ...(cc ? [`Cc: ${adressesLues(cc)}`] : []),
+    `Date: ${date instanceof Date ? date.toISOString() : "(no date)"}`,
+    `Subject: ${surUneLigne(typeof sujet === "string" ? sujet : "").trim() || "(no subject)"}`,
     ...(messageId ? [`Message-ID: ${messageId}`] : []),
     ...(liste.length > 0
       ? [
@@ -1069,7 +1221,7 @@ async function lireSource(source: Buffer): Promise<Lu> {
   return {
     entetes,
     // Nettoyé ici, une fois : `read_mail` le rend entier, `summarize_mail` en garde le début.
-    texte: cleanText(parsed.text ?? "").trim(),
+    texte: cleanText(analyse.texte ?? "").trim(),
     // Nettoyé et borné ici, une fois : la ligne `Message-ID:` et le registre portent le même.
     messageId,
     pieces,
@@ -1100,13 +1252,19 @@ async function readMail(
   configuration: ConfigurationMessagerie,
   acces: AccesMessagerie,
   args: Record<string, unknown>,
+  arret?: AbortSignal,
 ): Promise<McpCallResult> {
   const dossier = dossierDe(args);
   const uid = uidDe(args);
-  const lu = await avecBoite(configuration.imap, acces, async (client) => {
-    await ouvrir(client, dossier, true);
-    return sourceDe(client, uid);
-  });
+  const lu = await avecBoite(
+    configuration.imap,
+    acces,
+    async (client) => {
+      await ouvrir(client, dossier, true);
+      return sourceDe(client, uid);
+    },
+    arret,
+  );
   const identifiers: Record<string, string> = {
     folder: dossier,
     uid: String(uid),
@@ -1125,7 +1283,8 @@ async function readMail(
       truncated: false,
       identifiers,
     };
-  const message = await lireSource(lu.source);
+  arret?.throwIfAborted();
+  const message = await lireSource(lu.source, false);
   if (message.messageId) identifiers.messageId = message.messageId;
   return {
     ...asResult(
@@ -1251,14 +1410,20 @@ async function readAttachment(
   acces: AccesMessagerie,
   args: Record<string, unknown>,
   personne: string,
+  arret?: AbortSignal,
 ): Promise<McpCallResult> {
   const dossier = dossierDe(args);
   const uid = uidDe(args);
   const rang = rangDe(args);
-  const lu = await avecBoite(configuration.imap, acces, async (client) => {
-    await ouvrir(client, dossier, true);
-    return sourceDe(client, uid);
-  });
+  const lu = await avecBoite(
+    configuration.imap,
+    acces,
+    async (client) => {
+      await ouvrir(client, dossier, true);
+      return sourceDe(client, uid);
+    },
+    arret,
+  );
   const identifiers: Record<string, string> = {
     folder: dossier,
     uid: String(uid),
@@ -1275,7 +1440,8 @@ async function readAttachment(
       ),
       identifiers,
     };
-  const message = await lireSource(lu.source);
+  arret?.throwIfAborted();
+  const message = await lireSource(lu.source, true);
   if (message.messageId) identifiers.messageId = message.messageId;
   const piece = message.pieces[rang - 1];
   if (!piece)
@@ -1288,6 +1454,9 @@ async function readAttachment(
   // Le nom et le numéro de la pièce, jamais son contenu : le registre les garde.
   identifiers.attachment = piece.nom;
   identifiers.attachmentNumber = String(rang);
+  // Un appel annulé ne lance pas la lecture d'un PDF. Une lecture déjà lancée va à son terme
+  // (20 secondes au plus, `PDF_LIMITS`), et la place avec elle.
+  arret?.throwIfAborted();
   const resultat = await lirePiece(piece, personne);
   return {
     ...resultat,
@@ -1304,6 +1473,7 @@ async function summarizeMail(
   configuration: ConfigurationMessagerie,
   acces: AccesMessagerie,
   args: Record<string, unknown>,
+  arret?: AbortSignal,
 ): Promise<McpCallResult> {
   const dossier = dossierDe(args);
   const limite = entierDe(args, "limit", MAX_CONDENSE, CONDENSE_DEFAUT);
@@ -1326,7 +1496,8 @@ async function summarizeMail(
           lus.push(`### uid ${uid}\n(larger than the reading limit, not read)`);
           continue;
         }
-        const message = await lireSource(source);
+        arret?.throwIfAborted();
+        const message = await lireSource(source, false);
         // Le texte est déjà nettoyé, mais la coupe peut tomber au milieu d'une paire UTF-16 (un
         // emoji) : la demi-paire laissée devient U+FFFD, comme après la coupe d'une pièce jointe.
         const extrait =
@@ -1339,6 +1510,7 @@ async function summarizeMail(
       }
       return { total: trouves.length, blocs: lus, uids: choisis };
     },
+    arret,
   );
   const identifiers = { folder: dossier, uids: capped(uids.map(String)) };
   if (blocs.length === 0)
@@ -1580,17 +1752,56 @@ function avantToutEchange(error: unknown): boolean {
  */
 const lectures = creerFileDeLectures();
 
-/** Une lecture que la file a refusée : rien n'a été lu, un nouvel essai plus tard peut aboutir. */
+/**
+ * Les connexions IMAP des autres outils, deux à la fois par personne, une borne pour tout le
+ * processus (#317) : voir `messagerie-lectures.ts`.
+ */
+const connexions = creerBorneDeConnexions();
+
+/**
+ * Un appel que la file ou la borne n'a pas fait : rien n'a été lu ni écrit, un nouvel essai plus
+ * tard peut aboutir. Aucune de ces phrases ne dit qu'un délai est échu (« timeout ») : les relances
+ * des lectures (`withReadRetries`) les rejoueraient, et chaque essai attendrait de nouveau sa place.
+ */
 function lectureOccupee({ occupee }: Occupee): McpCallResult {
   return {
     text:
       occupee === "personne"
         ? `${productName()} n'a rien lu pour l'instant : ${LIMITES_LECTURES.parPersonne} lectures de messages de cette personne sont déjà en cours ou en attente. Un nouvel essai, une fois celles-ci finies, peut aboutir.`
-        : `${productName()} n'a rien lu pour l'instant : trop de messages étaient en cours de lecture sur ce déploiement. Un nouvel essai dans un instant peut aboutir.`,
+        : occupee === "connexions"
+          ? `${productName()} n'a rien fait pour l'instant : ${LIMITES_CONNEXIONS.aLaFois} connexions de cette personne à sa messagerie étaient déjà ouvertes, et aucune ne s'est libérée dans les ${LIMITES_CONNEXIONS.attenteMs / 1000} secondes. Rien n'a été lu ni écrit. Un nouvel essai, une fois celles-ci finies, peut aboutir.`
+          : `${productName()} n'a rien lu pour l'instant : trop de messages étaient en cours de lecture sur ce déploiement. Un nouvel essai dans un instant peut aboutir.`,
     isError: true,
     truncated: false,
   };
 }
+
+/**
+ * Un appel annulé (Stop) : avant d'avoir sa place, ou pendant une lecture, arrêtée (#317). Personne
+ * ne lit cette réponse dans la conversation, le tour est arrêté ; le registre la garde.
+ */
+function appelAnnule(): McpCallResult {
+  return {
+    text: "L'appel a été annulé avant d'aboutir : la messagerie n'a rien rendu, et rien n'a été écrit ni envoyé.",
+    isError: true,
+    truncated: false,
+  };
+}
+
+/** Les lectures de messages entiers, que l'annulation de l'appel arrête en route (#317). */
+const LECTURES_ENTIERES: ReadonlySet<string> = new Set([
+  "read_mail",
+  "read_attachment",
+  "summarize_mail",
+]);
+
+/** Les autres outils qui ouvrent une connexion IMAP, sous la borne des connexions (#317). */
+const AUTRES_OUTILS_IMAP: ReadonlySet<string> = new Set([
+  "list_folders",
+  "search_mail",
+  "move_mail",
+  "create_draft",
+]);
 
 function echec(error: unknown, outil: string): McpCallResult {
   const apres =
@@ -1639,6 +1850,9 @@ export async function callTool(
       refuser(
         `La messagerie s'ouvre au nom de la personne qui parle au collègue IA, et cet appel n'est attribué à personne. ${RIEN}`,
       );
+    // Un appel annulé pendant qu'il attendait son tour dans le tour du collègue IA ne part pas (#317).
+    const signal = connection.signal;
+    if (signal?.aborted) return appelAnnule();
     // Les arguments d'une écriture d'abord : un appel refusé ne lit pas le coffre.
     if (toolName === "send_mail" || toolName === "create_draft")
       redactionDansLOrganisation(args, configuration, toolName);
@@ -1656,39 +1870,54 @@ export async function callTool(
         `Aucun accès à la messagerie n'est enregistré pour cette personne dans le coffre du déploiement : l'exploitant le pose. ${RIEN}`,
       );
     try {
-      if (toolName === "list_folders")
-        return await listFolders(configuration, acces);
-      if (toolName === "search_mail")
-        return await searchMail(configuration, acces, args);
       // Un message lu en entier prend sa place dans la file des lectures (#299) avant d'ouvrir la
-      // boîte, et la garde jusqu'à la fin de l'appel.
-      if (
-        toolName === "read_mail" ||
-        toolName === "read_attachment" ||
-        toolName === "summarize_mail"
-      ) {
-        const lue = await lectures(personne as string, () => {
-          if (toolName === "read_mail")
-            return readMail(configuration, acces, args);
-          // La lecture d'un PDF passe par la voie de cette personne, et d'elle seule (`PDF_LIMITS`).
-          if (toolName === "read_attachment")
-            return readAttachment(
-              configuration,
-              acces,
-              args,
-              personne as string,
-            );
-          return summarizeMail(configuration, acces, args);
-        });
-        return "lu" in lue ? lue.lu : lectureOccupee(lue);
+      // boîte, et la garde jusqu'à la fin de l'appel ; annulé, il la rend (#317).
+      if (LECTURES_ENTIERES.has(toolName)) {
+        const lue = await lectures(
+          personne as string,
+          () => {
+            if (toolName === "read_mail")
+              return readMail(configuration, acces, args, signal);
+            // La lecture d'un PDF passe par la voie de cette personne, et d'elle seule (`PDF_LIMITS`).
+            if (toolName === "read_attachment")
+              return readAttachment(
+                configuration,
+                acces,
+                args,
+                personne as string,
+                signal,
+              );
+            return summarizeMail(configuration, acces, args, signal);
+          },
+          signal,
+        );
+        if ("lu" in lue) return lue.lu;
+        return "annulee" in lue ? appelAnnule() : lectureOccupee(lue);
       }
-      if (toolName === "create_draft")
-        return await createDraft(configuration, acces, args);
-      if (toolName === "move_mail")
-        return await moveMail(configuration, acces, args);
+      // Les autres outils IMAP : deux connexions à la fois par personne, à part des lectures (#317).
+      if (AUTRES_OUTILS_IMAP.has(toolName)) {
+        const faite = await connexions(
+          personne as string,
+          () => {
+            if (toolName === "list_folders")
+              return listFolders(configuration, acces);
+            if (toolName === "search_mail")
+              return searchMail(configuration, acces, args);
+            if (toolName === "create_draft")
+              return createDraft(configuration, acces, args);
+            return moveMail(configuration, acces, args);
+          },
+          signal,
+        );
+        if ("fait" in faite) return faite.fait;
+        return "annulee" in faite ? appelAnnule() : lectureOccupee(faite);
+      }
       return await sendMail(configuration, acces, args);
     } catch (error) {
       if (error instanceof Arret) throw error;
+      // Une lecture arrêtée parce que l'appel est annulé : sa connexion fermée la fait échouer.
+      if (signal?.aborted && LECTURES_ENTIERES.has(toolName))
+        return appelAnnule();
       return echec(error, toolName);
     }
   } catch (error) {
