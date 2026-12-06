@@ -128,8 +128,7 @@ contrôles le lui refusent, sur tout port et quelle que soit sa politique résea
   tout ce qui sort du navigateur (adresse tapée, lien suivi, redirection, image, script, formulaire,
   bouton, saisie suivie d'Entrée) et les commandes du terminal qui passent par son proxy. Si le poste
   ne sait pas résoudre le nom de SearXNG, seuls ses noms y sont refusés : écrire dans `SEARXNG_URL`
-  un nom que les postes résolvent vers la même adresse que le serveur (sous Kubernetes, le nom
-  complet `searxng.<espace>.svc.cluster.local` quand les postes sont dans un autre espace).
+  un nom que les postes résolvent vers la même adresse que le serveur.
 
 Le nom de `SEARXNG_URL` doit donc être propre à SearXNG, et son adresse aussi : tout cet hôte et toute
 cette adresse, sur tout port, sont refusés aux collègues IA. Le navigateur de la personne n'a pas ce
@@ -190,8 +189,7 @@ dans le conteneur du serveur, donc sur le réseau de SearXNG, et ne peut pas en 
 règle `deny: intent == "run_command"` avant `SEARXNG_URL`. La configuration de déploiement de
 l'exploitant, hors de ce dépôt, la pose déjà. Un autre déploiement choisit selon l'endroit où tourne
 l'ordinateur de ses collègues IA : sur le réseau de SearXNG, il leur retire le terminal ; ailleurs, il
-vérifie qu'aucune règle réseau (NetworkPolicy, `computerExtraEgress`, réseau Docker partagé) ne lui
-ouvre SearXNG.
+vérifie qu'aucune règle réseau (pare-feu, réseau Docker partagé) ne lui ouvre SearXNG.
 
 ## Parallel, Exa et Firecrawl
 
