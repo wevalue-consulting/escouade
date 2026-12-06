@@ -8,7 +8,8 @@
  *
  * `poser` lit DEUX LIGNES SUR L'ENTRÉE STANDARD : l'identifiant IMAP et SMTP, puis le mot de passe.
  * Jamais en argument (il resterait dans l'historique du shell et dans la liste des processus),
- * jamais dans un fichier. Par exemple :
+ * jamais dans un fichier, jamais tapés dans un terminal : une entrée qui en est un est refusée,
+ * le mot de passe s'y afficherait. Par exemple :
  *
  *   read -r IDENTIFIANT && read -rs MOT_DE_PASSE && printf '%s\n%s\n' "$IDENTIFIANT" "$MOT_DE_PASSE" \
  *     | bun --env-file=../.env scripts/messagerie-acces.ts poser agent@ministere.example
@@ -27,6 +28,7 @@ import { createDatabase } from "../src/db/client";
 import { users } from "../src/db/schema";
 import {
   accesLuSurEntree,
+  entreeRefusee,
   poserAccesMessagerie,
   retirerAccesMessagerie,
 } from "../src/plugins/messagerie-coffre";
@@ -38,6 +40,13 @@ if (import.meta.main) {
   const [, , action, personne, adresseEnvoi] = process.argv;
   if ((action !== "poser" && action !== "retirer") || !personne) {
     console.error(USAGE);
+    process.exit(2);
+  }
+  // Avant toute lecture : tapé dans un terminal, le mot de passe s'afficherait.
+  const terminal =
+    action === "poser" ? entreeRefusee(process.stdin.isTTY) : null;
+  if (terminal) {
+    console.error(terminal);
     process.exit(2);
   }
   const databaseUrl = process.env.DATABASE_URL?.trim();

@@ -23,6 +23,8 @@ declare module "hoodiecrow-imap" {
   };
 
   export type HoodiecrowServer = {
+    /** Le compte d'un nom d'utilisateur ; LOGIN et AUTHENTICATE passent par là. */
+    getUser(username: string): unknown;
     listen(port: number, host: string, callback: () => void): void;
     close(callback?: () => void): void;
     address(): AddressInfo;

@@ -43,11 +43,24 @@ export const MESSAGE_BUDGET = {
   messageId: "<budget-2027@ministere.test>",
 };
 
+/** Un message marqué `\Draft` hors du dossier des brouillons, comme en laissent certains clients. */
+export const MESSAGE_EBAUCHE = {
+  sujet: "Ébauche de note au cabinet",
+  corps: "Première version, à reprendre.",
+};
+
 export async function demarrerMessagerieDeTest(): Promise<{
   imapPort: number;
   smtpPort: number;
   recus: EnvoiRecu[];
   connexionsSmtp: () => number;
+  /**
+   * Combien de fois un identifiant a été présenté au serveur, en IMAP (LOGIN ou AUTHENTICATE) et en
+   * SMTP (AUTH). Hors de `MCP_ALLOWED_HOSTS`, sans chiffrement, ces compteurs ne bougent pas : le
+   * mot de passe n'est jamais parti en clair.
+   */
+  authentificationsImap: () => number;
+  authentificationsSmtp: () => number;
   environnement: () => Record<string, string>;
   /** Un client IMAP du test, pour vérifier la boîte sans passer par le code vérifié. */
   ouvrir: () => Promise<ImapFlow>;
@@ -89,14 +102,44 @@ export async function demarrerMessagerieDeTest(): Promise<{
         folders: {
           Drafts: { "special-use": "\\Drafts" },
           Archives: {},
+          // Une boîte d'envoi (Courier-IMAP envoie ce qu'on y dépose) et la corbeille : `move_mail`
+          // n'y dépose rien.
+          Outbox: {},
+          Corbeille: { "special-use": "\\Trash" },
+          Projets: {
+            messages: [
+              {
+                raw: message(
+                  {
+                    From: IDENTIFIANT,
+                    To: `bob@${DOMAINE}`,
+                    // Encodé (RFC 2047) : un en-tête porte de l'ASCII.
+                    Subject: `=?UTF-8?B?${Buffer.from(MESSAGE_EBAUCHE.sujet).toString("base64")}?=`,
+                    Date: "Tue, 1 Dec 2026 09:00:00 +0100",
+                    "Content-Type": "text/plain; charset=utf-8",
+                  },
+                  MESSAGE_EBAUCHE.corps,
+                ),
+                flags: ["\\Draft", "\\Seen"],
+              },
+            ],
+          },
         },
       },
     },
   });
+  // Chaque LOGIN et chaque AUTHENTICATE de hoodiecrow passent par `getUser`.
+  let authentificationsImap = 0;
+  const getUser = imap.getUser.bind(imap);
+  imap.getUser = (nom: string) => {
+    authentificationsImap += 1;
+    return getUser(nom);
+  };
   await new Promise<void>((resolve) => imap.listen(0, "127.0.0.1", resolve));
 
   const recus: EnvoiRecu[] = [];
   let connexions = 0;
+  let authentificationsSmtp = 0;
   const smtp = new SMTPServer({
     logger: false,
     // En clair sur le bouclage, comme le permet MCP_ALLOWED_HOSTS ; l'authentification reste exigée.
@@ -108,6 +151,7 @@ export async function demarrerMessagerieDeTest(): Promise<{
       callback();
     },
     onAuth(auth, _session, callback) {
+      authentificationsSmtp += 1;
       if (auth.username === IDENTIFIANT && auth.password === MOT_DE_PASSE)
         callback(null, { user: auth.username });
       else callback(new Error("Invalid username or password"));
@@ -142,6 +186,8 @@ export async function demarrerMessagerieDeTest(): Promise<{
     smtpPort,
     recus,
     connexionsSmtp: () => connexions,
+    authentificationsImap: () => authentificationsImap,
+    authentificationsSmtp: () => authentificationsSmtp,
     environnement: () => ({
       MESSAGERIE_IMAP_URL: `imap://127.0.0.1:${imapPort}`,
       MESSAGERIE_SMTP_URL: `smtp://127.0.0.1:${smtpPort}`,

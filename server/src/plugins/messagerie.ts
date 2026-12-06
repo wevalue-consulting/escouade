@@ -159,19 +159,21 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "create_draft",
     description:
-      "Save a draft in the person's Drafts folder, from the person's own address. It is NOT sent: the person reviews and sends it from their own mail client. No attachment.",
+      "Save a draft in the person's Drafts folder, from the person's own address, only to addresses of the organisation's own domains. It is NOT sent: the person reviews and sends it from their own mail client. No attachment.",
     inputSchema: {
       type: "object",
       properties: {
         to: {
           type: "array",
           items: { type: "string" },
-          description: "Recipients' bare email addresses (name@domain).",
+          description:
+            "Recipients' bare email addresses (name@domain), in the organisation's domains.",
         },
         cc: {
           type: "array",
           items: { type: "string" },
-          description: "Copy recipients' bare email addresses.",
+          description:
+            "Copy recipients' bare email addresses, in the organisation's domains.",
         },
         subject: { type: "string", description: "The subject, one line." },
         body: { type: "string", description: "The text of the message." },
@@ -182,7 +184,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "move_mail",
     description:
-      "File one message: move it from one folder of the person's mailbox to another existing folder (see list_folders).",
+      "File one message: move it from one folder of the person's mailbox to another existing folder (see list_folders). Never to the trash or to an outbox, and never a draft.",
     inputSchema: {
       type: "object",
       properties: {
@@ -201,7 +203,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
   {
     name: "send_mail",
-    description: `Send a message from the person's own address, only to addresses of the organisation's own domains. The person approves each send on a card before it leaves. At most ${MAX_DESTINATAIRES} recipients and ${MAX_CORPS_ENVOI} characters of text. No attachment, no blind copy, no forwarding: for anybody outside the organisation, prepare a draft that the person sends themselves.`,
+    description: `Send a message from the person's own address, only to addresses of the organisation's own domains. The person approves each send on a card before it leaves. At most ${MAX_DESTINATAIRES} recipients and ${MAX_CORPS_ENVOI} characters of text. No attachment, no blind copy, no forwarding: anybody outside the organisation is written to by the person themselves, from their own mail client.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -457,12 +459,21 @@ export function horsOrganisation(
     .map((lue) => lue.adresse);
 }
 
-/** Un envoi prêt : arguments vérifiés, tous les destinataires dans l'organisation. */
-function envoiDe(
+/**
+ * Une rédaction prête, envoi ou brouillon : arguments vérifiés, tous les destinataires dans
+ * l'organisation.
+ *
+ * LE BROUILLON AUSSI. Un brouillon ne part pas de lui-même, mais une messagerie peut envoyer ce
+ * qu'on dépose dans un dossier (Courier-IMAP et son `OUTBOX`) : un brouillon vers l'extérieur serait
+ * alors un envoi hors de l'organisation, sans carte. `move_mail` refuse ces dossiers et ne déplace
+ * pas un brouillon ; cette règle-ci ferme le même chemin par l'autre bout.
+ */
+function redactionDansLOrganisation(
   args: Record<string, unknown>,
   configuration: ConfigurationMessagerie,
+  outil: "create_draft" | "send_mail",
 ): Redaction & { destinataires: string[] } {
-  const redaction = redactionDe(args, "send_mail");
+  const redaction = redactionDe(args, outil);
   const dehors = horsOrganisation(
     redaction.destinataires.map((adresse, rang) => ({
       adresse,
@@ -470,17 +481,30 @@ function envoiDe(
     })),
     configuration.domaines,
   );
-  if (dehors.length > 0)
+  if (dehors.length > 0) {
+    const qui = `${dehors.slice(0, 5).join(", ")} ${dehors.length > 1 ? "ne sont pas" : "n'est pas"} dans les domaines de l'organisation (${configuration.domaines.join(", ")})`;
     refuser(
-      `Envoi refusé : ${dehors.slice(0, 5).join(", ")} ${dehors.length > 1 ? "ne sont pas" : "n'est pas"} dans les domaines de l'organisation (${configuration.domaines.join(", ")}). Rien n'a été envoyé ni soumis à la personne. Pour écrire hors de l'organisation, préparez un brouillon (create_draft) : la personne l'enverra elle-même.`,
+      outil === "send_mail"
+        ? `Envoi refusé : ${qui}. Rien n'a été envoyé ni soumis à la personne. Hors de l'organisation, la personne écrit elle-même depuis sa messagerie.`
+        : `Brouillon refusé : ${qui}. Rien n'a été écrit. Hors de l'organisation, la personne écrit elle-même depuis sa messagerie.`,
     );
+  }
   return redaction;
+}
+
+/** Un envoi prêt : arguments vérifiés, tous les destinataires dans l'organisation. */
+function envoiDe(
+  args: Record<string, unknown>,
+  configuration: ConfigurationMessagerie,
+): Redaction & { destinataires: string[] } {
+  return redactionDansLOrganisation(args, configuration, "send_mail");
 }
 
 /**
  * La raison de refuser cet appel avant la carte de validation, ou null. Un envoi qui partirait hors
  * de l'organisation, ou qui porterait une pièce jointe, n'est jamais soumis à la personne : elle ne
- * valide jamais ce qui serait refusé ensuite. Un brouillon mal formé non plus.
+ * valide jamais ce qui serait refusé ensuite. Un brouillon mal formé ou adressé hors de
+ * l'organisation non plus.
  */
 export async function refusalBeforeApproval(
   toolName: string,
@@ -490,8 +514,7 @@ export async function refusalBeforeApproval(
   if (toolName !== "send_mail" && toolName !== "create_draft") return null;
   try {
     const configuration = configurationOuRefus(environment);
-    if (toolName === "send_mail") envoiDe(args, configuration);
-    else redactionDe(args, "create_draft");
+    redactionDansLOrganisation(args, configuration, toolName);
     return null;
   } catch (error) {
     if (error instanceof Arret) return error.message;
@@ -533,14 +556,102 @@ async function avecBoite<T>(
   }
 }
 
-type Dossier = { path: string; role: string | null };
+export type Dossier = {
+  path: string;
+  role: string | null;
+  /** Les attributs que le serveur donne au dossier (`\Trash`, `\Noselect`…), tels quels. */
+  attributs?: readonly string[];
+  /** Le séparateur de la hiérarchie, `/` ou `.` le plus souvent. */
+  separateur?: string;
+};
 
 async function dossiers(client: ImapFlow): Promise<Dossier[]> {
   const liste = await client.list();
   return liste.map((boite) => ({
     path: boite.path,
     role: boite.specialUse ? boite.specialUse.replace(/^\\/, "") : null,
+    attributs: [...(boite.flags ?? [])].map(String),
+    separateur: boite.delimiter || "/",
   }));
+}
+
+/** Un nom de dossier comparable : sans accent, sans casse, sans espace, apostrophe ni tiret. */
+function nomComparable(segment: string): string {
+  return segment
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[\s'’‘`´_\-.]/g, "");
+}
+
+/** Chaque niveau du chemin, par le séparateur du serveur et par `/` et `.`, au cas où. */
+function segmentsDe(dossier: Dossier): string[] {
+  const parSeparateur = dossier.separateur
+    ? dossier.path.split(dossier.separateur)
+    : [dossier.path];
+  return parSeparateur.flatMap((segment) => segment.split(/[./]/));
+}
+
+/**
+ * Les noms d'une boîte d'envoi. Courier-IMAP envoie tout message déposé dans le dossier nommé par
+ * son option `OUTBOX` (souvent `INBOX.Outbox`) ; d'autres messageries ou passerelles font de même.
+ * Y déposer un message serait l'envoyer sans la carte et sans la règle des domaines.
+ */
+const BOITES_D_ENVOI = new Set([
+  "outbox",
+  "boitedenvoi",
+  "boitedenvois",
+  "boitedesenvois",
+  "aenvoyer",
+  "messagesaenvoyer",
+  "messagesenattente",
+  "unsentmessages",
+  "courriersortant",
+]);
+
+/** Les noms de la corbeille : y déplacer un message revient à le supprimer. */
+const CORBEILLES = new Set([
+  "trash",
+  "corbeille",
+  "deleteditems",
+  "deletedmessages",
+  "elementssupprimes",
+  "messagessupprimes",
+]);
+
+function porteAttribut(dossier: Dossier, attribut: string): boolean {
+  return (dossier.attributs ?? []).some(
+    (lu) => lu.toLowerCase() === attribut.toLowerCase(),
+  );
+}
+
+/**
+ * Pourquoi `move_mail` ne dépose rien dans ce dossier, ou null s'il le peut : ni une boîte d'envoi
+ * (par son nom, à n'importe quel niveau, ou un attribut `\Outbox`), ni la corbeille (`\Trash` ou son
+ * nom). Le nom est comparé sans casse ni accent.
+ */
+export function destinationRefusee(dossier: Dossier): string | null {
+  const noms = segmentsDe(dossier).map(nomComparable);
+  if (
+    porteAttribut(dossier, "\\Outbox") ||
+    noms.some((nom) => BOITES_D_ENVOI.has(nom))
+  )
+    return `« ${dossier.path} » est une boîte d'envoi : une messagerie peut envoyer ce qu'on y dépose, sans la validation de la personne. Rien n'a été déplacé.`;
+  if (
+    dossier.role === "Trash" ||
+    porteAttribut(dossier, "\\Trash") ||
+    noms.some((nom) => CORBEILLES.has(nom))
+  )
+    return `« ${dossier.path} » est la corbeille : y déplacer un message revient à le supprimer, et le collègue IA ne supprime rien. Rien n'a été déplacé.`;
+  return null;
+}
+
+/** Le dossier des brouillons, par son rôle ou par son nom. */
+function estDossierBrouillons(dossier: Dossier): boolean {
+  if (dossier.role === "Drafts" || porteAttribut(dossier, "\\Drafts"))
+    return true;
+  const dernier = segmentsDe(dossier).at(-1) ?? "";
+  return /^(drafts|brouillons)$/.test(nomComparable(dernier));
 }
 
 async function ouvrir(
@@ -811,9 +922,7 @@ async function summarizeMail(
 function dossierBrouillons(liste: readonly Dossier[]): string | null {
   const marque = liste.find((dossier) => dossier.role === "Drafts");
   if (marque) return marque.path;
-  const nomme = liste.find((dossier) =>
-    /^(drafts|brouillons)$/i.test(dossier.path.split(/[./]/).at(-1) ?? ""),
-  );
+  const nomme = liste.find(estDossierBrouillons);
   return nomme ? nomme.path : null;
 }
 
@@ -834,7 +943,11 @@ async function createDraft(
   acces: AccesMessagerie,
   args: Record<string, unknown>,
 ): Promise<McpCallResult> {
-  const redaction = redactionDe(args, "create_draft");
+  const redaction = redactionDansLOrganisation(
+    args,
+    configuration,
+    "create_draft",
+  );
   const noeud = composer(acces, redaction).compile();
   const messageId = noeud.messageId();
   const brut = await noeud.build();
@@ -876,17 +989,31 @@ async function moveMail(
   };
   const deplace = await avecBoite(configuration.imap, acces, async (client) => {
     const liste = await dossiers(client);
-    if (!liste.some((connu) => connu.path === destination))
+    const cible = liste.find((connu) => connu.path === destination);
+    if (!cible)
       return echouer(
         `Le dossier « ${destination} » n'existe pas dans cette boîte : list_folders donne les dossiers. Rien n'a été déplacé.`,
+      );
+    const interdite = destinationRefusee(cible);
+    if (interdite) return refuser(interdite);
+    // Un brouillon reste où il est : déplacé, il pourrait partir sans carte (voir la règle des
+    // domaines). Son dossier suffit à le dire, son drapeau `\Draft` aussi.
+    const source = liste.find((connu) => connu.path === dossier);
+    if (source && estDossierBrouillons(source))
+      return refuser(
+        `« ${dossier} » est le dossier des brouillons : un brouillon ne se déplace pas, la personne l'envoie ou le range elle-même. Rien n'a été déplacé.`,
       );
     await ouvrir(client, dossier, false);
     const present = await client.fetchOne(
       String(uid),
-      { uid: true },
+      { uid: true, flags: true },
       { uid: true },
     );
     if (!present) return false;
+    if ([...(present.flags ?? [])].some((drapeau) => drapeau === "\\Draft"))
+      return refuser(
+        `Le message ${uid} est un brouillon : un brouillon ne se déplace pas, la personne l'envoie ou le range elle-même. Rien n'a été déplacé.`,
+      );
     const fait = await client.messageMove(String(uid), destination, {
       uid: true,
     });
@@ -975,6 +1102,23 @@ function codeDe(error: unknown): string | null {
   return typeof code === "string" && /^[A-Z_]{2,40}$/.test(code) ? code : null;
 }
 
+/**
+ * Un échec survenu avant toute authentification, donc avant tout envoi et toute écriture : la
+ * connexion n'a pas pu être chiffrée (STARTTLS absent ou refusé, certificat refusé : `tlsFailed`
+ * d'imapflow, `ETLS` de nodemailer) ou l'hôte n'a pas été trouvé (`EDNS`). `ECONNECTION` n'en est
+ * pas : nodemailer le lève aussi quand le serveur coupe pendant l'envoi.
+ */
+function avantToutEchange(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const record = error as Record<string, unknown>;
+  return (
+    record.tlsFailed === true ||
+    record.code === "ETLS" ||
+    record.code === "EDNS" ||
+    record.code === "ENOAUTH"
+  );
+}
+
 function echec(error: unknown, outil: string): McpCallResult {
   const apres =
     outil === "send_mail"
@@ -989,6 +1133,12 @@ function echec(error: unknown, outil: string): McpCallResult {
       truncated: false,
     };
   const code = codeDe(error);
+  if (avantToutEchange(error))
+    return {
+      text: `La connexion à la messagerie a échoué avant toute authentification${code ? ` (${code})` : ""} : connexion chiffrée impossible, ou serveur introuvable. Rien n'a été lu, écrit ni envoyé. L'exploitant vérifie MESSAGERIE_IMAP_URL et MESSAGERIE_SMTP_URL.`,
+      isError: true,
+      truncated: false,
+    };
   return {
     text: `La messagerie n'a pas répondu comme prévu${code ? ` (${code})` : ""}.${apres}`,
     isError: true,
@@ -1017,8 +1167,8 @@ export async function callTool(
         `La messagerie s'ouvre au nom de la personne qui parle au collègue IA, et cet appel n'est attribué à personne. ${RIEN}`,
       );
     // Les arguments d'une écriture d'abord : un appel refusé ne lit pas le coffre.
-    if (toolName === "send_mail") envoiDe(args, configuration);
-    if (toolName === "create_draft") redactionDe(args, "create_draft");
+    if (toolName === "send_mail" || toolName === "create_draft")
+      redactionDansLOrganisation(args, configuration, toolName);
     const acces = await accesMessagerieDe(personne as string).catch(() =>
       refuser(
         `L'accès de cette personne ne se lit pas dans le coffre du déploiement : l'exploitant le pose de nouveau. ${RIEN}`,

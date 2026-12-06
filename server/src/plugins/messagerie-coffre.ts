@@ -46,10 +46,16 @@ export type AccesMessagerie = {
 /**
  * Une adresse nue : une partie locale, un `@`, un domaine ; ni nom affiché, ni chevrons, ni groupe,
  * ni espace, ni caractère de contrôle. La même règle pour l'adresse du coffre et les destinataires.
+ *
+ * NI `%` NI `!` DANS LA PARTIE LOCALE. `bob%externe.example@ministere.example` a l'air interne, et
+ * Postfix (`allow_percent_hack = yes` par défaut, sous Zimbra comme sous BlueMind) ou sendmail le
+ * réécrivent en `bob@externe.example` : la messagerie de l'organisation le ferait partir dehors.
+ * `!` est la même route, à la manière d'UUCP (`externe.example!bob@…`). Une route source
+ * (`@a,@b:x@y`) est déjà refusée par `@`, `,` et `:`.
  */
 const ADRESSE_NUE =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: ce sont eux qu'on refuse.
-  /^[^\s\u0000-\u001f\u007f@<>()",;:\\[\]]{1,64}@[^\s\u0000-\u001f\u007f@<>()",;:\\[\]]{1,253}$/;
+  /^[^\s\u0000-\u001f\u007f@<>()",;:\\[\]%!]{1,64}@[^\s\u0000-\u001f\u007f@<>()",;:\\[\]%!]{1,253}$/;
 
 export function estAdresseNue(valeur: string): boolean {
   return ADRESSE_NUE.test(valeur);
@@ -178,6 +184,25 @@ export async function retirerAccesMessagerie(
   if (!ligne) return false;
   await revokeCredential(service, ligne.id, par);
   return true;
+}
+
+/**
+ * Pourquoi `scripts/messagerie-acces.ts` refuse de lire son entrée standard, ou null.
+ *
+ * Une entrée qui est un terminal affiche ce qu'on y tape : le mot de passe resterait à l'écran et
+ * dans tout journal du terminal. L'accès passe donc par un tube, le mot de passe lu sans écho par
+ * `read -rs`. Le script refuse avant de lire quoi que ce soit.
+ */
+export function entreeRefusee(
+  estUnTerminal: boolean | undefined,
+): string | null {
+  if (!estUnTerminal) return null;
+  return [
+    "L'entrée standard est un terminal : le mot de passe s'y afficherait en clair. Rien n'a été lu.",
+    "Passez l'identifiant et le mot de passe par un tube, le mot de passe lu sans écho :",
+    `  read -r IDENTIFIANT && read -rs MOT_DE_PASSE && printf '%s\\n%s\\n' "$IDENTIFIANT" "$MOT_DE_PASSE" | bun scripts/messagerie-acces.ts poser <adresse>`,
+    "(guide des administrateurs, « Brancher la messagerie (IMAP et SMTP) »).",
+  ].join("\n");
 }
 
 /**

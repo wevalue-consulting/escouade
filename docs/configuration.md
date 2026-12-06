@@ -563,7 +563,7 @@ complétée ni devinée, et le modèle comme l'administrateur lisent laquelle es
 |---|---|
 | `MESSAGERIE_IMAP_URL` | Le serveur IMAP : `imaps://hôte[:port]` (TLS dès la connexion, 993 par défaut) ou `imap://hôte[:port]` (STARTTLS exigé, 143 par défaut). Sans identifiant, chemin, paramètre ni fragment ; jamais l'adresse des identifiants du cloud. Le clair (sans STARTTLS) n'est admis que pour un hôte nommé dans `MCP_ALLOWED_HOSTS`. Certificat vérifié, TLS 1.2 au moins. |
 | `MESSAGERIE_SMTP_URL` | Le serveur SMTP de soumission : `smtps://hôte[:port]` (465 par défaut) ou `smtp://hôte[:port]` (STARTTLS exigé, 587 par défaut). Mêmes règles. |
-| `MESSAGERIE_DOMAINES` | Les domaines de l'organisation, séparés par des virgules. Les seuls vers lesquels un envoi peut partir. Exacts, sans joker : `ministere.fr` n'admet ni `prefecture.ministere.fr` ni `ministere.fr.ailleurs.fr`, chacun s'écrit. |
+| `MESSAGERIE_DOMAINES` | Les domaines de l'organisation, séparés par des virgules. Les seuls vers lesquels un envoi peut partir et un brouillon être adressé. Exacts, sans joker : `ministere.fr` n'admet ni `prefecture.ministere.fr` ni `ministere.fr.ailleurs.fr`, chacun s'écrit. Une adresse routée (`%` ou `!` avant l'`@`, route source) est refusée. |
 
 **L'accès de chaque agent** n'est pas une variable : il est dans le coffre du déploiement (table
 `credentials`, `kind = mcp_user_token`, `provider = messagerie`, une ligne par personne), chiffré par
@@ -579,8 +579,9 @@ session ; il n'est jamais écrit dans un résultat, un refus, un journal ou le r
 | Condensé à résumer | 10 messages au plus, les 600 premiers caractères de chacun. |
 | Message lu | 10 Mo au plus ; les pièces jointes sont nommées, jamais ouvertes. |
 | Envoi | 20 destinataires au plus (copies comprises), 2 000 caractères de texte : ce que la carte de validation montre en entier. Ni copie cachée, ni pièce jointe. |
-| Brouillon | 20 destinataires, 20 000 caractères. |
-| Délai | 15 secondes pour se connecter, 30 secondes sans réponse. Un envoi sans réponse est peut-être parti : le collègue IA le dit. |
+| Brouillon | 20 destinataires, tous dans `MESSAGERIE_DOMAINES`, 20 000 caractères. |
+| Classement | Jamais vers la corbeille ni vers une boîte d'envoi (par son nom ou l'attribut `\Outbox`) ; un brouillon ne se déplace pas. |
+| Délai | 15 secondes pour se connecter, 30 secondes sans réponse. Un envoi sans réponse est peut-être parti : le collègue IA le dit. Un échec avant l'authentification (chiffrement impossible, hôte introuvable) est dit sans conséquence : rien n'est parti. |
 | Résultat pour le modèle | Coupé à 20 000 caractères, coupure dite. |
 
 ### Flux sortants

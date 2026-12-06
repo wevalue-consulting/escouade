@@ -1107,7 +1107,8 @@ d'application, si la messagerie en délivre).
    collègues IA voulus (**Donner des outils…**).
 3. **L'accès de chaque agent**, dans le coffre du déploiement, par l'exploitant, sur la machine du
    serveur. Le script lit deux lignes sur son entrée standard (l'identifiant, puis le mot de passe),
-   jamais en argument ; l'agent est désigné par l'adresse avec laquelle il se connecte à Escouade :
+   jamais en argument, et refuse une entrée qui est un terminal : le mot de passe s'y afficherait.
+   L'agent est désigné par l'adresse avec laquelle il se connecte à Escouade :
 
    ```bash
    cd server
@@ -1118,8 +1119,10 @@ d'application, si la messagerie en délivre).
    ```
 
    Avec la composition Docker, le script est dans l'image du serveur, qui a déjà `DATABASE_URL` et
-   `KEY_ENCRYPTION_KEY` : remplacer la commande `bun` par
-   `docker compose exec -T server bun server/scripts/messagerie-acces.ts poser agent@ministere.fr`.
+   `KEY_ENCRYPTION_KEY` : remplacer `bun --env-file=../.env scripts/messagerie-acces.ts` par
+   `docker compose exec -T -w /app/server server bun scripts/messagerie-acces.ts` (même tube,
+   mêmes arguments). `-w /app/server` vaut pour l'image de la composition comme pour l'image
+   publiée.
 
    Un troisième argument donne l'adresse d'envoi quand elle n'est pas celle de connexion. L'accès est
    chiffré par `KEY_ENCRYPTION_KEY`, comme les autres clés du coffre ; un nouvel accès remplace
@@ -1133,8 +1136,10 @@ lire un message (texte, en-têtes, noms des pièces jointes), rassembler les der
 dossier pour les résumer, préparer un brouillon dans le dossier des brouillons, déplacer un message
 d'un dossier à un autre, et envoyer.
 **Ce qu'il ne fait pas** : transférer, supprimer, envoyer en copie cachée ou avec une pièce jointe, ni
-choisir l'expéditeur ; ces outils et ces champs n'existent pas. Une pièce jointe reçue est nommée,
-jamais ouverte ni envoyée ailleurs. Une lecture ne marque pas le message comme lu.
+choisir l'expéditeur ; ces outils et ces champs n'existent pas. Il ne déplace rien vers la corbeille,
+qui reviendrait à supprimer, ni vers une boîte d'envoi, et ne déplace aucun brouillon. Une pièce
+jointe reçue est nommée, jamais ouverte ni envoyée ailleurs. Une lecture ne marque pas le message
+comme lu.
 
 **Les règles par défaut.**
 
@@ -1143,9 +1148,11 @@ jamais ouverte ni envoyée ailleurs. Une lecture ne marque pas le message comme 
   en entier, et n'offre que **Autoriser une fois** et **Refuser**. Un envoi que la carte ne montrerait
   pas en entier (plus de 2 000 caractères, plus de 20 destinataires) est refusé avant elle.
 - **Ni envoi ni transfert hors de l'organisation.** Un destinataire hors de `MESSAGERIE_DOMAINES`
-  fait refuser l'envoi avant la carte, puis de nouveau au moment d'envoyer. Le collègue IA propose
-  alors un brouillon, que l'agent envoie lui-même. Un brouillon peut nommer une adresse extérieure :
-  il ne part pas.
+  fait refuser l'envoi avant la carte, puis de nouveau au moment d'envoyer. Un brouillon suit la
+  même règle, parce qu'une messagerie peut envoyer ce qu'on dépose dans un dossier : hors de
+  l'organisation, l'agent écrit lui-même. Une adresse qui route ailleurs
+  (`agent%externe.fr@ministere.fr`, `externe.fr!agent@ministere.fr`) est refusée : Postfix et
+  sendmail la réécrivent vers l'extérieur.
 - **Les pièces jointes ne partent jamais** : l'envoi et le brouillon n'en prennent aucune.
 
 **L'accès, jamais montré.** Le collègue IA ne voit ni l'identifiant ni le mot de passe : aucun outil
@@ -1163,7 +1170,13 @@ l'accès.
 - Le message envoyé n'est pas copié dans le dossier des envois par Escouade : selon la messagerie, il
   y est ou non.
 - Un envoi resté sans réponse au bout de 30 secondes est peut-être parti : le collègue IA le dit, et
-  vérifie avant de réessayer.
+  vérifie avant de réessayer. Quand la connexion échoue avant l'authentification (chiffrement
+  impossible, serveur introuvable), il dit que rien n'est parti.
+- Une messagerie qui envoie ce qu'on dépose dans un dossier (l'option `OUTBOX` de Courier-IMAP,
+  par exemple) ne doit pas avoir cette option ouverte. Escouade refuse les dossiers nommés comme une
+  boîte d'envoi (Outbox, Boîte d'envoi, À envoyer…) ou marqués `\Outbox`, ne déplace aucun
+  brouillon et n'adresse un brouillon qu'aux domaines de l'organisation, mais ne peut pas connaître
+  un dossier d'envoi baptisé autrement.
 - Avec un collègue IA d'équipe publié par quelqu'un d'autre, la messagerie est toujours celle de
   l'agent qui lui parle, jamais celle de son auteur, mais la question « utiliser votre propre
   compte » des collègues IA d'équipe n'est pas posée avant une lecture. Chaque envoi reste soumis.

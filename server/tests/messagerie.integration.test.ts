@@ -47,6 +47,7 @@ import {
   demarrerMessagerieDeTest,
   IDENTIFIANT,
   MESSAGE_BUDGET,
+  MESSAGE_EBAUCHE,
   MOT_DE_PASSE,
 } from "./support/messagerie-de-test";
 
@@ -446,7 +447,7 @@ describe("le brouillon", () => {
   test("posé dans les brouillons d'Alice, depuis son adresse, et rien sur SMTP", async () => {
     const avant = messagerie.connexionsSmtp();
     const continuation = inConversation("create_draft", {
-      to: [BOB, "partenaire@ailleurs.example"],
+      to: [BOB],
       subject: "Proposition de réponse",
       body: "Bonjour Bob, voici ma proposition.",
     });
@@ -472,9 +473,30 @@ describe("le brouillon", () => {
       effect: "write",
       identifiers: {
         folder: "Drafts",
-        recipients: [BOB, "partenaire@ailleurs.example"],
+        recipients: [BOB],
       },
     });
+  });
+
+  test("un brouillon vers l'extérieur est refusé avant la carte, et rien n'est écrit", async () => {
+    // Une messagerie peut envoyer ce qu'on dépose dans un dossier : un brouillon vers l'extérieur
+    // serait alors un envoi hors de l'organisation, sans carte.
+    for (const destinataires of [
+      { to: ["partenaire@ailleurs.example"] },
+      { to: [BOB], cc: ["partenaire@ailleurs.example"] },
+      { to: [`bob%ailleurs.example@${DOMAINE}`] },
+    ]) {
+      const continuation = inConversation("create_draft", {
+        ...destinataires,
+        subject: "Proposition",
+        body: "Bonjour.",
+      });
+      const { error } = await settled(callIn(continuation));
+      expect(error).toBeInstanceOf(PluginRefusedError);
+      expect(await cardsFor(continuation)).toEqual([]);
+    }
+    expect(await dossierVu("Drafts")).toHaveLength(1);
+    expect(messagerie.recus).toEqual([]);
   });
 
   test("classer : le message de Bob passe dans Archives", async () => {
@@ -490,6 +512,79 @@ describe("le brouillon", () => {
     expect((await dossierVu("Archives")).map((vu) => vu.subject)).toEqual([
       MESSAGE_BUDGET.sujet,
     ]);
+  });
+});
+
+describe("classer ne fait ni envoyer ni supprimer", () => {
+  const refuseLeDeplacement = async (args: Record<string, unknown>) => {
+    const { error } = await settled(callIn(inConversation("move_mail", args)));
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    return (error as Error).message;
+  };
+
+  test("ni vers une boîte d'envoi, ni vers la corbeille", async () => {
+    const [archive] = await dossierVu("Archives");
+    if (!archive) throw new Error("le message de Bob n'est pas dans Archives");
+    expect(
+      await refuseLeDeplacement({
+        folder: "Archives",
+        uid: archive.uid,
+        destination: "Outbox",
+      }),
+    ).toBe(
+      "« Outbox » est une boîte d'envoi : une messagerie peut envoyer ce qu'on y dépose, sans la validation de la personne. Rien n'a été déplacé.",
+    );
+    expect(
+      await refuseLeDeplacement({
+        folder: "Archives",
+        uid: archive.uid,
+        destination: "Corbeille",
+      }),
+    ).toContain("« Corbeille » est la corbeille");
+    expect(await dossierVu("Outbox")).toEqual([]);
+    expect(await dossierVu("Corbeille")).toEqual([]);
+    expect((await dossierVu("Archives")).map((vu) => vu.subject)).toEqual([
+      MESSAGE_BUDGET.sujet,
+    ]);
+  });
+
+  test("un brouillon ne se déplace pas : ni depuis les brouillons, ni marqué \\Draft ailleurs", async () => {
+    const [brouillon] = await dossierVu("Drafts");
+    if (!brouillon) throw new Error("le brouillon d'Alice n'est pas là");
+    // Le chemin que la revue a suivi : un brouillon, puis la boîte d'envoi.
+    expect(
+      await refuseLeDeplacement({
+        folder: "Drafts",
+        uid: brouillon.uid,
+        destination: "Outbox",
+      }),
+    ).toContain("est une boîte d'envoi");
+    expect(
+      await refuseLeDeplacement({
+        folder: "Drafts",
+        uid: brouillon.uid,
+        destination: "Archives",
+      }),
+    ).toContain("« Drafts » est le dossier des brouillons");
+
+    const [ebauche] = await dossierVu("Projets");
+    if (!ebauche) throw new Error("l'ébauche n'est pas dans Projets");
+    expect(ebauche.subject).toBe(MESSAGE_EBAUCHE.sujet);
+    expect(ebauche.flags).toContain("\\Draft");
+    expect(
+      await refuseLeDeplacement({
+        folder: "Projets",
+        uid: ebauche.uid,
+        destination: "Archives",
+      }),
+    ).toBe(
+      `Le message ${ebauche.uid} est un brouillon : un brouillon ne se déplace pas, la personne l'envoie ou le range elle-même. Rien n'a été déplacé.`,
+    );
+
+    expect(await dossierVu("Drafts")).toHaveLength(1);
+    expect(await dossierVu("Projets")).toHaveLength(1);
+    expect(await dossierVu("Outbox")).toEqual([]);
+    expect(messagerie.recus).toEqual([]);
   });
 });
 
@@ -625,8 +720,20 @@ describe("hors de l'organisation : refusé avant la carte, rien ne part", () => 
     expect(
       await refuseAvantLaCarte({ ...ENVOI, to: ["externe@ailleurs.example"] }),
     ).toBe(
-      "Envoi refusé : externe@ailleurs.example n'est pas dans les domaines de l'organisation (ministere.test). Rien n'a été envoyé ni soumis à la personne. Pour écrire hors de l'organisation, préparez un brouillon (create_draft) : la personne l'enverra elle-même.",
+      "Envoi refusé : externe@ailleurs.example n'est pas dans les domaines de l'organisation (ministere.test). Rien n'a été envoyé ni soumis à la personne. Hors de l'organisation, la personne écrit elle-même depuis sa messagerie.",
     );
+  });
+
+  test("une adresse routée par % ou ! (Postfix et sendmail la réécriraient vers l'extérieur)", async () => {
+    for (const adresse of [
+      `bob%ailleurs.example@${DOMAINE}`,
+      `ailleurs.example!bob@${DOMAINE}`,
+      `@relais.example:bob@${DOMAINE}`,
+    ]) {
+      expect(await refuseAvantLaCarte({ ...ENVOI, to: [adresse] })).toBe(
+        "to ne doit porter que des adresses nues, comme agent@ministere.example : ni nom affiché, ni chevrons, ni groupe.",
+      );
+    }
   });
 
   test("un externe en copie, à côté d'un destinataire de l'organisation", async () => {
@@ -683,7 +790,8 @@ describe("hors de l'organisation : refusé avant la carte, rien ne part", () => 
     const rejected = (await trail()).filter(
       (row) =>
         row.eventType === "mcp.call_rejected" &&
-        (row.payload as { refusal?: string }).refusal === "before_approval",
+        (row.payload as { refusal?: string }).refusal === "before_approval" &&
+        (row.payload as { tool?: string }).tool === "send_mail",
     );
     expect(rejected.length).toBeGreaterThanOrEqual(5);
     for (const row of rejected) {
@@ -694,6 +802,73 @@ describe("hors de l'organisation : refusé avant la carte, rien ne part", () => 
         decision: { carriedOut: false },
       });
     }
+  });
+});
+
+describe("hors de MCP_ALLOWED_HOSTS, le chiffrement est exigé", () => {
+  /*
+   * Le reste de la suite nomme 127.0.0.1 dans MCP_ALLOWED_HOSTS : STARTTLS y est opportuniste, et le
+   * serveur de test, qui ne l'offre pas, est joint en clair. Ici l'hôte n'est plus nommé : `imap://`
+   * et `smtp://` exigent STARTTLS, que ce serveur n'offre pas. Rien ne doit s'échanger, et surtout
+   * pas le mot de passe : les compteurs d'authentification ne bougent pas.
+   */
+  async function sansHoteAdmis<T>(travail: () => Promise<T>): Promise<T> {
+    const avant = process.env.MCP_ALLOWED_HOSTS;
+    process.env.MCP_ALLOWED_HOSTS = "";
+    try {
+      return await travail();
+    } finally {
+      if (avant === undefined) delete process.env.MCP_ALLOWED_HOSTS;
+      else process.env.MCP_ALLOWED_HOSTS = avant;
+    }
+  }
+
+  test("lire : la connexion échoue avant toute authentification, et le dit", async () => {
+    const imapAvant = messagerie.authentificationsImap();
+    const lu = await sansHoteAdmis(() =>
+      callIn(inConversation("list_folders", {})),
+    );
+    expect(lu.isError).toBe(true);
+    expect(lu.text).toContain(
+      "La connexion à la messagerie a échoué avant toute authentification",
+    );
+    expect(lu.text).toContain("Rien n'a été lu, écrit ni envoyé.");
+    expect(messagerie.authentificationsImap()).toBe(imapAvant);
+  });
+
+  test("envoyer, même validé : STARTTLS manque, rien ne part et aucun mot de passe n'est présenté", async () => {
+    const connexionsAvant = messagerie.connexionsSmtp();
+    const smtpAvant = messagerie.authentificationsSmtp();
+    const recusAvant = messagerie.recus.length;
+    await sansHoteAdmis(async () => {
+      const continuation = inConversation("send_mail", ENVOI);
+      const { error } = await settled(callIn(continuation));
+      expect(error).toBeInstanceOf(HeadlessToolSuspension);
+      const [request] = await cardsFor(continuation);
+      if (!request) throw new Error("l'envoi n'a pas été soumis à la personne");
+      expect(
+        (await service.decide(aliceId, request.id, "allow_once")).status,
+      ).toBe("approved");
+      await resumeOnce(request.id);
+    });
+
+    // Le serveur a bien été joint : c'est le chiffrement qui a manqué, pas l'appel.
+    expect(messagerie.connexionsSmtp()).toBeGreaterThan(connexionsAvant);
+    expect(messagerie.authentificationsSmtp()).toBe(smtpAvant);
+    expect(messagerie.recus).toHaveLength(recusAvant);
+
+    // Et la personne lit que rien n'est parti, pas qu'un envoi a peut-être eu lieu.
+    const echoues = (await trail()).filter(
+      (row) =>
+        row.eventType === "mcp.call_failed" &&
+        (row.payload as { tool?: string }).tool === "send_mail",
+    );
+    const phrase = String(
+      (echoues.at(-1)?.payload as { failure?: string } | undefined)?.failure,
+    );
+    expect(phrase).toContain("(ETLS)");
+    expect(phrase).toContain("Rien n'a été lu, écrit ni envoyé.");
+    expect(phrase).not.toContain("peut-être");
   });
 });
 

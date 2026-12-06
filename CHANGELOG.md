@@ -617,8 +617,10 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **L'accès de chaque agent est dans le coffre**, posé par l'exploitant avec
     `server/scripts/messagerie-acces.ts`, jamais montré au modèle ni écrit au registre.
   - **Chaque envoi est soumis à l'agent**, sur une carte fermée, et refusé avant elle si un
-    destinataire est hors des domaines de l'organisation. Ni transfert, ni copie cachée, ni pièce
-    jointe. Une routine lancée sans l'agent n'ouvre pas sa boîte.
+    destinataire est hors des domaines de l'organisation ; un brouillon suit la même règle. Ni
+    transfert, ni copie cachée, ni pièce jointe, ni adresse routée (`%`, `!`). Le classement ne va
+    ni à la corbeille ni dans une boîte d'envoi, et ne déplace aucun brouillon. Une routine lancée
+    sans l'agent n'ouvre pas sa boîte.
   - **Le registre** garde le dossier, l'identifiant du message et les destinataires, jamais le
     contenu.
   - La réception par Amazon SES reste fermée tant que `OPENBOT_INBOUND_EMAIL_DOMAIN` et

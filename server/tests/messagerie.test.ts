@@ -11,6 +11,7 @@ import {
 import {
   adresseNue,
   callTool,
+  destinationRefusee,
   horsOrganisation,
   listTools,
   refusalBeforeApproval,
@@ -18,6 +19,7 @@ import {
 import {
   accesLuSurEntree,
   accesRefuse,
+  entreeRefusee,
 } from "../src/plugins/messagerie-coffre";
 import { configurationMessagerie } from "../src/plugins/messagerie-config";
 import { pendantLaSession } from "../src/plugins/pendant-la-session";
@@ -189,6 +191,48 @@ describe("les destinataires", () => {
       expect(adresseNue(cachee)).toBeNull();
   });
 
+  test("une adresse qui route ailleurs est refusée : %, ! et route source", () => {
+    // Postfix (`allow_percent_hack = yes` par défaut) et sendmail réécrivent la première en
+    // bob@externe.example : la messagerie de l'organisation la ferait partir dehors.
+    for (const routee of [
+      "bob%externe.example@ministere.example",
+      "bob%externe.example%autre.example@ministere.example",
+      "externe.example!bob@ministere.example",
+      "@relais.example,@autre.example:bob@ministere.example",
+      "@relais.example:bob@ministere.example",
+    ])
+      expect(adresseNue(routee)).toBeNull();
+    // Le reste d'une partie locale ordinaire passe toujours.
+    expect(adresseNue("prenom.nom+dossier@ministere.example")?.domaine).toBe(
+      "ministere.example",
+    );
+  });
+
+  test("une adresse routée est refusée avant la carte, dans un envoi comme dans un brouillon", async () => {
+    for (const outil of ["send_mail", "create_draft"])
+      expect(
+        await refusalBeforeApproval(
+          outil,
+          {
+            to: ["bob%externe.example@ministere.example"],
+            subject: "Point",
+            body: "Bonjour",
+          },
+          POSEE,
+        ),
+      ).toContain("ne doit porter que des adresses nues");
+    // L'adresse d'envoi du coffre suit la même règle.
+    expect(
+      accesRefuse({
+        identifiant: "alice",
+        motDePasse: "secret-factice",
+        adresse: "alice%externe.example@ministere.example",
+      }),
+    ).toBe(
+      "L'adresse d'envoi doit être une adresse nue, comme agent@ministere.example.",
+    );
+  });
+
   test("seuls les domaines écrits sont dans l'organisation", () => {
     const domaines = ["ministere.example"];
     const lues = [
@@ -210,7 +254,7 @@ describe("les destinataires", () => {
     ]);
   });
 
-  test("un envoi hors de l'organisation est refusé avant la carte, un brouillon ne l'est pas", async () => {
+  test("un envoi ou un brouillon hors de l'organisation est refusé avant la carte", async () => {
     const envoi = {
       to: ["partenaire@ailleurs.example"],
       subject: "Point",
@@ -219,16 +263,21 @@ describe("les destinataires", () => {
     expect(await refusalBeforeApproval("send_mail", envoi, POSEE)).toContain(
       "partenaire@ailleurs.example n'est pas dans les domaines de l'organisation (ministere.example, agence.example)",
     );
-    expect(
-      await refusalBeforeApproval("create_draft", envoi, POSEE),
-    ).toBeNull();
-    expect(
-      await refusalBeforeApproval(
-        "send_mail",
-        { ...envoi, to: ["collegue@agence.example"] },
-        POSEE,
-      ),
-    ).toBeNull();
+    // Un brouillon ne part pas de lui-même, mais une messagerie peut envoyer ce qu'on dépose dans un
+    // dossier : il suit la même règle.
+    const brouillon = await refusalBeforeApproval("create_draft", envoi, POSEE);
+    expect(brouillon).toContain("Brouillon refusé");
+    expect(brouillon).toContain(
+      "partenaire@ailleurs.example n'est pas dans les domaines de l'organisation",
+    );
+    for (const outil of ["send_mail", "create_draft"])
+      expect(
+        await refusalBeforeApproval(
+          outil,
+          { ...envoi, to: ["collegue@agence.example"] },
+          POSEE,
+        ),
+      ).toBeNull();
     // Un corps que la carte ne montrerait pas en entier.
     expect(
       await refusalBeforeApproval(
@@ -241,6 +290,55 @@ describe("les destinataires", () => {
     expect(
       await refusalBeforeApproval("read_mail", { uid: 1 }, POSEE),
     ).toBeNull();
+  });
+});
+
+describe("les dossiers où move_mail ne dépose rien", () => {
+  const dossier = (
+    path: string,
+    plus: { role?: string; attributs?: string[]; separateur?: string } = {},
+  ) => ({
+    path,
+    role: plus.role ?? null,
+    attributs: plus.attributs ?? [],
+    separateur: plus.separateur ?? "/",
+  });
+
+  test("une boîte d'envoi, par son nom à n'importe quel niveau ou par son attribut", () => {
+    for (const envoi of [
+      dossier("INBOX/Outbox"),
+      dossier("INBOX.Outbox", { separateur: "." }),
+      dossier("OUTBOX"),
+      dossier("Boîte d'envoi"),
+      dossier("BOITE D’ENVOI"),
+      dossier("Outbox/Anciens"),
+      dossier("À envoyer"),
+      dossier("Envois différés", { attributs: ["\\Outbox"] }),
+    ])
+      expect(destinationRefusee(envoi)).toContain("est une boîte d'envoi");
+  });
+
+  test("la corbeille, par son rôle, son attribut ou son nom", () => {
+    for (const corbeille of [
+      dossier("Poubelle", { role: "Trash" }),
+      dossier("X", { attributs: ["\\Trash"] }),
+      dossier("Trash"),
+      dossier("INBOX.Corbeille", { separateur: "." }),
+      dossier("Éléments supprimés"),
+      dossier("Deleted Items"),
+    ])
+      expect(destinationRefusee(corbeille)).toContain("est la corbeille");
+  });
+
+  test("les dossiers ordinaires restent ouverts", () => {
+    for (const ordinaire of [
+      dossier("Archives"),
+      dossier("INBOX/Projets/Envoi du rapport"),
+      dossier("Sent", { role: "Sent" }),
+      dossier("Envoyés"),
+      dossier("Junk", { role: "Junk" }),
+    ])
+      expect(destinationRefusee(ordinaire)).toBeNull();
   });
 });
 
@@ -354,6 +452,64 @@ describe("l'accès posé par l'exploitant", () => {
         "alice@ministere.example",
       ),
     ).toThrow("L'entrée doit porter deux lignes");
+  });
+
+  test("une entrée qui est un terminal est refusée, le tube passe", () => {
+    expect(entreeRefusee(true)).toContain("read -rs");
+    expect(entreeRefusee(false)).toBeNull();
+    expect(entreeRefusee(undefined)).toBeNull();
+  });
+
+  test("le script refuse un terminal avant de rien lire, et renvoie au tube du guide", async () => {
+    const lancer = async (simulerTerminal: boolean) => {
+      const env: Record<string, string> = {};
+      for (const [cle, valeur] of Object.entries(process.env))
+        if (valeur !== undefined) env[cle] = valeur;
+      // Ni base ni clé : le refus doit tomber avant d'en avoir besoin.
+      delete env.DATABASE_URL;
+      delete env.KEY_ENCRYPTION_KEY;
+      const processus = Bun.spawn(
+        [
+          process.execPath,
+          ...(simulerTerminal
+            ? ["--preload", "./tests/support/entree-terminal.ts"]
+            : []),
+          "scripts/messagerie-acces.ts",
+          "poser",
+          "alice@ministere.example",
+        ],
+        {
+          cwd: `${import.meta.dir}/..`,
+          env,
+          stdin: new TextEncoder().encode(
+            "alice@ministere.example\nmot-de-passe-factice\n",
+          ),
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const [sortie, erreur, code] = await Promise.all([
+        new Response(processus.stdout).text(),
+        new Response(processus.stderr).text(),
+        processus.exited,
+      ]);
+      return { sortie, erreur, code };
+    };
+
+    const terminal = await lancer(true);
+    expect(terminal.code).toBe(2);
+    expect(terminal.erreur).toContain("L'entrée standard est un terminal");
+    expect(terminal.erreur).toContain("read -rs MOT_DE_PASSE");
+    expect(`${terminal.sortie}${terminal.erreur}`).not.toContain(
+      "mot-de-passe-factice",
+    );
+
+    // Par un tube, le script va plus loin et s'arrête sur ce qui manque : la preuve que c'est bien
+    // le terminal qui a été refusé plus haut, et rien d'autre.
+    const tube = await lancer(false);
+    expect(tube.code).toBe(2);
+    expect(tube.erreur).toContain("DATABASE_URL et KEY_ENCRYPTION_KEY");
+    expect(tube.erreur).not.toContain("terminal");
   });
 
   test("un refus ne recopie jamais une valeur", () => {

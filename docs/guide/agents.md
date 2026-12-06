@@ -433,13 +433,14 @@ routine lancée sans vous ne l'ouvre pas.
 - **Lire** : il cherche dans un dossier, lit un message, rassemble les derniers messages pour vous
   les résumer. Un message lu par lui n'est pas marqué comme lu. Il nomme les pièces jointes, sans
   les ouvrir.
-- **Classer** : il déplace un message vers un autre de vos dossiers.
-- **Brouillons** : il prépare un brouillon dans votre dossier des brouillons ; vous l'envoyez
-  vous-même depuis votre messagerie.
+- **Classer** : il déplace un message vers un autre de vos dossiers, jamais vers la corbeille ni
+  vers une boîte d'envoi, et ne déplace pas vos brouillons.
+- **Brouillons** : il prépare un brouillon dans votre dossier des brouillons, pour des adresses de
+  votre organisation ; vous l'envoyez vous-même depuis votre messagerie.
 - **Envoyer** : seulement à des adresses de votre organisation, et seulement après votre
   validation, à chaque fois. La carte montre les destinataires, le sujet et le texte en entier ;
-  **Autoriser une fois** ou **Refuser**. Vers une adresse extérieure, il prépare un brouillon. Ni
-  transfert, ni copie cachée, ni pièce jointe.
+  **Autoriser une fois** ou **Refuser**. Vers une adresse extérieure, vous écrivez vous-même depuis
+  votre messagerie. Ni transfert, ni copie cachée, ni pièce jointe.
 
 Exemple : « Résume les messages non lus de ma boîte, puis range celui du budget dans Archives. »
 
