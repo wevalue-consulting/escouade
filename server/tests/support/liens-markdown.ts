@@ -37,6 +37,49 @@ export function liensDe(markdown: string): Lien[] {
   return liens;
 }
 
+/**
+ * Ce que l'interface ferait d'un texte (#346) : les types de nœuds qu'elle y lit (lien, image,
+ * HTML brut, titre, liste, citation…), et le texte qu'elle montre, entités décodées.
+ */
+export function lectureDe(markdown: string): {
+  types: Set<string>;
+  texte: string;
+} {
+  const types = new Set<string>();
+  const parcourir = (noeud: Noeud) => {
+    types.add(noeud.type);
+    for (const enfant of noeud.children ?? []) parcourir(enfant);
+  };
+  const racine = fromMarkdown(markdown) as Noeud;
+  parcourir(racine);
+  return { types, texte: texteDe(racine) };
+}
+
+/** Combien de nœuds de ce type l'interface lirait dans un texte. */
+export function compteDe(markdown: string, type: string): number {
+  let compte = 0;
+  const parcourir = (noeud: Noeud) => {
+    if (noeud.type === type) compte += 1;
+    for (const enfant of noeud.children ?? []) parcourir(enfant);
+  };
+  parcourir(fromMarkdown(markdown) as Noeud);
+  return compte;
+}
+
+/** Ce qu'un champ court d'un tiers ne doit jamais écrire à l'écran (#346). */
+export const NOEUDS_INTERDITS = [
+  "image",
+  "imageReference",
+  "linkReference",
+  "html",
+  "inlineCode",
+  "code",
+  "heading",
+  "blockquote",
+  "thematicBreak",
+  "definition",
+] as const;
+
 /** Les liens qui ne sont pas des `mailto:` (une adresse entre `<…>` en écrit un). */
 export const liensWeb = (markdown: string) =>
   liensDe(markdown).filter((lien) => !lien.url.startsWith("mailto:"));

@@ -1,6 +1,6 @@
 import { cutAtCodeUnits } from "../channels/text";
 import { appsPage } from "../edition";
-import { markdownLinkText } from "./markdown-link";
+import { markdownLine, markdownLinkText, markdownText } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 
 /**
@@ -312,14 +312,15 @@ function fileLine(file: DriveFile): string {
    *
    * The name is escaped (`markdownLinkText`) because a `]` in a file name would otherwise close the
    * link text early, and a `\`, a backtick or a `<` could send the link to an address written later
-   * on the line (Escouade, review of PR 332).
+   * on the line (Escouade, review of PR 332). Without a link, the name opens the line and is escaped
+   * as a line (`markdownLine`), and so is the type an uploader may have set (Escouade, #346).
    */
   const parts = [
     file.webViewLink
       ? `[${markdownLinkText(name)}](${file.webViewLink})`
-      : name,
+      : markdownLine(name),
   ];
-  if (file.mimeType) parts.push(file.mimeType);
+  if (file.mimeType) parts.push(markdownText(file.mimeType));
   if (file.modifiedTime) parts.push(`modified ${file.modifiedTime}`);
   // Kept even though the link carries it: every other tool here takes an id, and a model that has
   // to parse one out of a URL will sometimes get it wrong.
@@ -475,7 +476,7 @@ export async function callTool(
       [
         fileLine(file),
         file.size ? `size: ${file.size} bytes` : null,
-        owner ? `owner: ${owner}` : null,
+        owner ? `owner: ${markdownText(owner)}` : null,
       ]
         .filter(Boolean)
         .join("\n"),
@@ -513,8 +514,9 @@ export async function callTool(
     if (file.mimeType === SHORTCUT_MIME) {
       const targetId = file.shortcutDetails?.targetId?.trim();
       if (!targetId) {
+        // The name opens the line: escaped as a line (Escouade, #346).
         return failure(
-          `${file.name ?? fileId} is a shortcut that does not name a file.`,
+          `${markdownLine(file.name ?? fileId)} is a shortcut that does not name a file.`,
         );
       }
       const target = await request(
@@ -544,7 +546,7 @@ export async function callTool(
      */
     if (!exportAs && !isTextual(file.mimeType)) {
       return failure(
-        `${file.name ?? fileId} is a ${file.mimeType ?? "binary"} file, which this connector cannot read as text. Its metadata and link are available, and somebody can open it themselves.`,
+        `${markdownLine(file.name ?? fileId)} is a ${markdownText(file.mimeType ?? "binary")} file, which this connector cannot read as text. Its metadata and link are available, and somebody can open it themselves.`,
       );
     }
 
@@ -561,8 +563,9 @@ export async function callTool(
     if (!content.ok) return failure(content.message);
 
     const { text, cut } = await readOpening(content.response);
-    // Named, because a model handed only the body cannot cite what it read.
-    return asResult(`${file.name ?? fileId}\n\n${text}`, cut);
+    // Named, because a model handed only the body cannot cite what it read. The body stays the
+    // file's own text; the name, which opens the result, is escaped (Escouade, #346).
+    return asResult(`${markdownLine(file.name ?? fileId)}\n\n${text}`, cut);
   }
 
   return failure(

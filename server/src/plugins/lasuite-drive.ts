@@ -17,7 +17,7 @@ import { laSuiteDriveFor } from "./catalogue";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
 import { storageUrlAdmitted } from "./lasuite";
 import { documentIdSegment, jsonWithin } from "./lasuite-docs";
-import { markdownLinkText } from "./markdown-link";
+import { markdownLine, markdownLinkTitle, markdownText } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 
 /**
@@ -226,12 +226,12 @@ function cleanName(value: unknown, fallback: string): string {
 }
 
 /**
- * Un titre lisible dans un lien Markdown, sur une ligne, qui ne détourne pas le lien
- * ({@link markdownLinkText}, revue de la PR 332).
+ * Un titre lisible dans un lien Markdown, sur une ligne, qui ne détourne pas le lien : la règle
+ * partagée avec Docs ({@link markdownLinkTitle}, `surUneLigne` puis `markdownLinkText`, #346
+ * point 7). Les noms y arrivent déjà par {@link cleanName} ; un titre qui n'y serait pas passé
+ * n'écrirait pas pour autant de fausse ligne.
  */
-function linkText(title: string): string {
-  return markdownLinkText(title.replace(/[\n\r]/g, " ").trim() || "(untitled)");
-}
+const linkText = markdownLinkTitle;
 
 /** Le plus long corps d'une réponse d'erreur lu : son détail est coupé à 300 caractères. */
 const MAX_DRIVE_ERROR_CHARS = 20_000;
@@ -491,7 +491,8 @@ function itemLines(
         parts.push(`items: ${item.numchild}`);
       folderIds.push(id);
     } else {
-      const details = [cleanName(item.mimetype, "file")];
+      // Le type, que Fichiers tient de qui a déposé le fichier : son Markdown échappé (#346).
+      const details = [markdownText(cleanName(item.mimetype, "file"))];
       if (typeof item.size === "number") details.push(sizeText(item.size));
       parts.push(details.join(", "));
       if (item.upload_state !== undefined && item.upload_state !== "ready")
@@ -848,20 +849,27 @@ export async function callTool(
     };
     const origin = laSuiteDriveFor(environment)?.driveOrigin ?? "";
     const name = cleanName(item.title, id);
+    /*
+     * Montrés hors du lien, le nom et le type ont leur Markdown échappé (#346) : `inline` dans une
+     * phrase, `markdownLine` quand le nom ouvre la ligne. Le nom et le type nettoyés servent aux tests
+     * (`.pdf`, type textuel).
+     */
+    const inline = markdownText(name);
     if (item.type !== "file") {
       return {
         ...refusal(
-          `${name} is a folder, not a file: use list_folder with folderId ${id}.`,
+          `${markdownLine(name)} is a folder, not a file: use list_folder with folderId ${id}.`,
         ),
         identifiers,
       };
     }
     const link = `[${linkText(name)}](${itemLink(origin, id, false)})`;
     const mimeType = cleanName(item.mimetype, "");
+    const shownType = markdownText(mimeType);
     const header = [
       link,
       `fileId: ${id}`,
-      `type: ${mimeType || "unknown"}`,
+      `type: ${shownType || "unknown"}`,
       ...(typeof item.size === "number"
         ? [`size: ${sizeText(item.size)}`]
         : []),
@@ -885,7 +893,7 @@ export async function callTool(
     if (!pdf && !isTextual(mimeType)) {
       return {
         ...refusal(
-          `${header}\n\nThis is a ${mimeType || "binary"} file, which this connector cannot read as text. Give the person its link.`,
+          `${header}\n\nThis is a ${shownType || "binary"} file, which this connector cannot read as text. Give the person its link.`,
         ),
         identifiers,
       };
@@ -894,13 +902,13 @@ export async function callTool(
     if (pdf && !connection.actorId) {
       return {
         ...refusal(
-          `Escouade n'a pas lu « ${name} » : la lecture d'un PDF se fait pour une personne, et cet appel n'en nomme aucune.`,
+          `Escouade n'a pas lu « ${inline} » : la lecture d'un PDF se fait pour une personne, et cet appel n'en nomme aucune.`,
         ),
         identifiers,
       };
     }
     if (pdf && typeof item.size === "number" && item.size > MAX_PDF_BYTES) {
-      return { ...refusal(pdfFileRefusal("too-large", name)), identifiers };
+      return { ...refusal(pdfFileRefusal("too-large", inline)), identifiers };
     }
     const target = contentUrlAdmitted(item.url, origin, id);
     if (!target) {
@@ -957,20 +965,20 @@ export async function callTool(
       } catch {
         return {
           ...refusal(
-            `Escouade n'a pas lu « ${name} » : son téléchargement depuis Fichiers n'a pas abouti.`,
+            `Escouade n'a pas lu « ${inline} » : son téléchargement depuis Fichiers n'a pas abouti.`,
           ),
           identifiers,
         };
       }
       if (bytes === null)
-        return { ...refusal(pdfFileRefusal("too-large", name)), identifiers };
+        return { ...refusal(pdfFileRefusal("too-large", inline)), identifiers };
       const extracted = await extractPdfText(bytes, {
         maxCharacters: PDF_RESULT_CHARACTERS,
         reader: connection.actorId,
       });
       if (!extracted.ok)
         return {
-          ...refusal(pdfFileRefusal(extracted.reason, name)),
+          ...refusal(pdfFileRefusal(extracted.reason, inline)),
           identifiers,
         };
       const { text: pdfText, pages, truncated } = extracted.value;

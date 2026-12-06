@@ -86,16 +86,18 @@ const MUTANTS: Mutant[] = [
     name: "un fichier qu'on ne lit pas n'est pas marqué définitif",
     group: "relances",
     file: GRAPH,
-    from: `        ...refusal(\n          \`\${name} is a \${file.file.mimeType`,
-    to: `        ...failure(\n          \`\${name} is a \${file.file.mimeType`,
+    // Depuis #346, le nom en tête du refus est `atLineStart` et le type `type`, échappés.
+    from: `        ...refusal(\n          \`\${atLineStart} is a \${type} file`,
+    to: `        ...failure(\n          \`\${atLineStart} is a \${type} file`,
     suites: [GRAPH_PDF_SUITE],
   },
   {
     name: "un PDF trop gros d'après Graph n'est pas marqué définitif",
     group: "relances",
     file: GRAPH,
-    from: '      return { ...refusal(pdfFileRefusal("too-large", name)), identifiers };',
-    to: '      return { ...failure(pdfFileRefusal("too-large", name)), identifiers };',
+    // Depuis #346, le nom cité est `inline`, échappé.
+    from: '      return { ...refusal(pdfFileRefusal("too-large", inline)), identifiers };',
+    to: '      return { ...failure(pdfFileRefusal("too-large", inline)), identifiers };',
     suites: [GRAPH_PDF_SUITE],
   },
   {

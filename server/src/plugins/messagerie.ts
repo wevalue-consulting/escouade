@@ -20,8 +20,9 @@ import { normalizeDomain } from "../auth/email-domain";
 import { hasPdfSignature } from "../channels/attachment-mime";
 import { cutAtCodeUnits } from "../channels/text";
 import {
+  ADRESSE_ILLISIBLE,
+  adresseLue,
   cleanText,
-  entreGuillemets,
   extractPdfText,
   pdfCutNote,
   pdfFileRefusal,
@@ -29,6 +30,7 @@ import {
 } from "../documents/pdf-text";
 import { messagerieFor, messagerieSetupCause } from "./catalogue";
 import { asResult, isTextual } from "./google-drive-rest";
+import { citationMarkdown, markdownLine, markdownText } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import {
   type AccesMessagerie,
@@ -842,7 +844,31 @@ function capped(liste: readonly string[]): string[] {
  * (`surUneLigne`, à côté de `cleanText` depuis #335 : la même règle pour Microsoft 365, Fichiers,
  * les pièces jointes aux conversations et SearXNG). Le nom d'une pièce jointe y ajoute sa règle
  * ({@link nomDePiece}).
+ *
+ * LE MARKDOWN DE CES CHAMPS (#346). Le résultat d'un outil s'affiche par un rendu Markdown. Le
+ * sujet, le Message-ID et le nom d'une pièce jointe ont leur Markdown échappé (`markdownText`) : ils
+ * n'écrivent ni lien, ni image, ni balise, ni entité. Un nom est cité entre guillemets
+ * (`citationMarkdown`, qui garde la citation de #335). Le corps reste du texte cité, non échappé.
+ * L'échappement se fait au moment d'écrire la ligne, jamais avant : le registre garde le texte
+ * nettoyé, sans barre oblique. Les noms de dossiers ne sont pas échappés : le modèle les redonne en
+ * argument, tels qu'il les a lus, et `dossierDe` les compare au nom exact.
+ *
+ * L'ADRESSE (#358) n'arrive au modèle que valide et inchangée par le nettoyage (`adresseLue`), entre
+ * `<…>` ; sinon {@link ADRESSE_ILLISIBLE}. imapflow recolle l'adresse de l'enveloppe à partir de ce
+ * que le serveur IMAP donne (`mailbox@host`), sans rien vérifier, et mailparser rend une partie
+ * locale entre guillemets telle quelle, chevrons et phrase compris : mesuré sur la messagerie de
+ * test (voir le guide du RSSI). La règle tient donc quel que soit le serveur.
  */
+
+/**
+ * Une adresse écrite par l'expéditeur, telle que le modèle la lit (#358) : `<adresse>` si elle est
+ * valide, {@link ADRESSE_ILLISIBLE} sinon, rien si elle est absente.
+ */
+function adresseMontree(brute: string | undefined): string {
+  if (!brute?.trim()) return "";
+  const adresse = adresseLue(brute);
+  return adresse ? `<${adresse}>` : ADRESSE_ILLISIBLE;
+}
 
 /**
  * Le nom d'un dossier, tel que le modèle le lit et que le registre l'écrit (#310). Il peut venir
@@ -919,18 +945,19 @@ function messageIdDe(brut: string | undefined): string | null {
 /**
  * Des adresses lues par mailparser, écrites comme il les écrit (`"Nom" <adresse>`, un groupe
  * `"Nom": …;`), mais depuis leurs valeurs nettoyées : un nom que le nettoyage vide laisse l'adresse
- * seule, et non `"" <adresse>` (#310).
+ * seule, et non `"" <adresse>` (#310). L'adresse, seule ou après un nom, entre `<…>` si elle est
+ * valide, dite illisible sinon ({@link adresseMontree}, #358).
  */
 function adressesEnTexte(liste: readonly EmailAddress[]): string {
   return liste
     .map((entree) => {
       const nom = surUneLigne(entree.name ?? "").trim();
-      const cite = nom ? entreGuillemets(nom) : "";
+      const cite = nom ? citationMarkdown(nom) : "";
       if (entree.group)
         return `${cite ? `${cite}: ` : ""}${adressesEnTexte(entree.group)};`;
-      const adresse = surUneLigne(entree.address ?? "").trim();
+      const adresse = adresseMontree(entree.address);
       if (!adresse) return cite;
-      return cite ? `${cite} <${adresse}>` : adresse;
+      return cite ? `${cite} ${adresse}` : adresse;
     })
     .filter((texte) => texte !== "")
     .join(", ");
@@ -955,19 +982,20 @@ function ligneEnveloppe(message: {
 }): string {
   const de = message.envelope?.from?.[0];
   const nom = surUneLigne(de?.name ?? "").trim();
-  const adresse = surUneLigne(de?.address ?? "").trim();
+  // L'adresse de l'enveloppe, qu'imapflow recolle sans la vérifier (#358) : `<adresse>` ou illisible.
+  const adresse = adresseMontree(de?.address);
   // Le nom entre guillemets, comme `read_mail` l'écrit (#335) : sans eux, un nom qui imite une
   // adresse se lisait comme l'expéditeur.
   const qui = adresse
     ? nom
-      ? `${entreGuillemets(nom)} <${adresse}>`
+      ? `${citationMarkdown(nom)} ${adresse}`
       : adresse
     : "(unknown sender)";
   const date = message.envelope?.date ? new Date(message.envelope.date) : null;
   const quand =
     date && !Number.isNaN(date.getTime()) ? date.toISOString() : "(no date)";
   const sujet = surUneLigne(message.envelope?.subject ?? "").trim();
-  return `- uid ${message.uid} — ${quand} — from ${qui} — ${sujet || "(no subject)"}`;
+  return `- uid ${message.uid} — ${quand} — from ${qui} — ${sujet ? markdownText(sujet) : "(no subject)"}`;
 }
 
 async function enveloppes(
@@ -1225,9 +1253,11 @@ export async function lireSource(
     : await analyser(source, false);
   const champ = (nom: string) => analyse.entetes.get(nom);
   const pieces = analyse.pieces;
+  // Le nom d'une pièce, son Markdown échappé dans la ligne seulement (#346) : la pièce garde son nom
+  // nettoyé, que le registre écrit.
   const liste = pieces.map(
     (piece, rang) =>
-      `${rang + 1}. ${piece.nom} (${piece.type}, ${piece.octets} bytes)`,
+      `${rang + 1}. ${markdownText(piece.nom)} (${piece.type}, ${piece.octets} bytes)`,
   );
   const date = champ("date");
   const sujet = champ("subject");
@@ -1239,8 +1269,8 @@ export async function lireSource(
     `To: ${adressesLues(champ("to") as AddressObject | AddressObject[] | undefined)}`,
     ...(cc ? [`Cc: ${adressesLues(cc)}`] : []),
     `Date: ${date instanceof Date ? date.toISOString() : "(no date)"}`,
-    `Subject: ${surUneLigne(typeof sujet === "string" ? sujet : "").trim() || "(no subject)"}`,
-    ...(messageId ? [`Message-ID: ${messageId}`] : []),
+    `Subject: ${markdownText(surUneLigne(typeof sujet === "string" ? sujet : "").trim()) || "(no subject)"}`,
+    ...(messageId ? [`Message-ID: ${markdownText(messageId)}`] : []),
     ...(liste.length > 0
       ? [
           `Attachments (read_attachment reads the text of a PDF or text one, by its number): ${liste.join("; ")}`,
@@ -1251,7 +1281,8 @@ export async function lireSource(
     entetes,
     // Nettoyé ici, une fois : `read_mail` le rend entier, `summarize_mail` en garde le début.
     texte: cleanText(analyse.texte ?? "").trim(),
-    // Nettoyé et borné ici, une fois : la ligne `Message-ID:` et le registre portent le même.
+    // Nettoyé et borné ici, une fois : la ligne `Message-ID:` et le registre portent le même, la
+    // ligne avec son Markdown échappé (#346).
     messageId,
     pieces,
   };
@@ -1389,7 +1420,11 @@ async function lirePiece(
   piece: Piece,
   personne: string,
 ): Promise<McpCallResult> {
-  const { nom, type, contenu } = piece;
+  const { type, contenu } = piece;
+  // Le nom montré, son Markdown échappé (#346) : `nom` dans une phrase, `enTete` en tête du texte
+  // lu, où il ouvre la ligne. Le nom nettoyé sert au test `.pdf` et au registre.
+  const nom = markdownText(piece.nom);
+  const enTete = markdownLine(piece.nom);
   if (hasPdfSignature(contenu)) {
     const lu = await extractPdfText(contenu, {
       maxCharacters: CARACTERES_PIECE,
@@ -1404,12 +1439,12 @@ async function lirePiece(
     const { text, pages, truncated } = lu.value;
     const note = pdfCutNote(lu.value, { maxCharacters: CARACTERES_PIECE });
     return {
-      text: `${nom} (PDF, ${pages} page${pages > 1 ? "s" : ""})\n\n${text}${note ? `\n\n${note}` : ""}`,
+      text: `${enTete} (PDF, ${pages} page${pages > 1 ? "s" : ""})\n\n${text}${note ? `\n\n${note}` : ""}`,
       isError: false,
       truncated: truncated !== false,
     };
   }
-  if (type === "application/pdf" || /\.pdf$/i.test(nom))
+  if (type === "application/pdf" || /\.pdf$/i.test(piece.nom))
     return refusPiece(pdfFileRefusal("not-pdf", nom));
   if (!isTextual(type))
     return refusPiece(
@@ -1422,13 +1457,13 @@ async function lirePiece(
   const decode = decoderTexte(contenu, piece.charset);
   if (decode === null)
     return refusPiece(
-      `${pasLu(nom)} : son contenu ne se lit pas comme du texte ${piece.charset ? `dans le jeu de caractères qu'elle annonce (${nomDePiece(piece.charset)})` : "en UTF-8"}.`,
+      `${pasLu(nom)} : son contenu ne se lit pas comme du texte ${piece.charset ? `dans le jeu de caractères qu'elle annonce (${markdownText(nomDePiece(piece.charset))})` : "en UTF-8"}.`,
     );
   const texte = cleanText(decode).trim();
   const coupe = texte.length > CARACTERES_PIECE;
   const lu = coupe ? texte.slice(0, CARACTERES_PIECE).toWellFormed() : texte;
   return {
-    text: `${nom} (${type}, ${contenu.length} bytes)\n\n${lu || "(no text)"}${coupe ? `\n\n[Pièce jointe coupée : seuls les ${CARACTERES_PIECE} premiers caractères sur ${texte.length} ont été lus.]` : ""}`,
+    text: `${enTete} (${type}, ${contenu.length} bytes)\n\n${lu || "(no text)"}${coupe ? `\n\n[Pièce jointe coupée : seuls les ${CARACTERES_PIECE} premiers caractères sur ${texte.length} ont été lus.]` : ""}`,
     isError: false,
     truncated: coupe,
   };

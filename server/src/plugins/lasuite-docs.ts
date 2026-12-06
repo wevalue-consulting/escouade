@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
+import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { laSuiteFor } from "./catalogue";
 import { asResult } from "./google-drive-rest";
-import { markdownLinkText } from "./markdown-link";
+import { markdownLinkTitle } from "./markdown-link";
 import type { McpCallResult, McpTool } from "./mcp";
 
 /**
@@ -397,12 +398,13 @@ function documentLink(origin: string, id: string): string {
 }
 
 /**
- * Un titre lisible dans un lien Markdown, sur une ligne, qui ne détourne pas le lien
- * ({@link markdownLinkText}, revue de la PR 332).
+ * Un titre lisible dans un lien Markdown, sur une ligne, qui ne détourne pas le lien : la règle
+ * partagée avec Fichiers ({@link markdownLinkTitle}). Le titre d'un document vient de qui l'a écrit,
+ * et le modèle le lit : `surUneLigne`, donc `cleanText` (caractères invisibles, forçages de
+ * direction, étiquettes, #346 point 2), et toute fin de ligne en espace, NEL, U+2028 et U+2029
+ * compris (#346 point 7), puis `markdownLinkText` (revue de la PR 332).
  */
-function linkText(title: string): string {
-  return markdownLinkText(title.replace(/[\n\r]/g, " ").trim() || "(untitled)");
-}
+const linkText = markdownLinkTitle;
 
 /** Une ligne de liste par document, et les identifiants listés. */
 function documentLines(
@@ -578,10 +580,15 @@ export async function readBeforeApproval(
       refusal:
         "The person can read the parent document but cannot create documents under it, so nothing was asked or created. Create it at the top level instead, or under a document they can edit.",
     };
+  /*
+   * Le titre du parent, écrit par qui l'a créé, sur la carte que la personne valide : sur une ligne et
+   * sans caractère invisible (`surUneLigne`, #346 point 2), comme le nom d'un dossier de Fichiers.
+   * La carte l'affiche en texte, pas en Markdown : rien à échapper.
+   */
   const title =
-    typeof parent.title === "string" && parent.title.trim() !== ""
-      ? parent.title
-      : "(sans titre)";
+    (typeof parent.title === "string"
+      ? surUneLigne(parent.title).trim()
+      : "") || "(sans titre)";
   shown.parentTitle = title;
   shown.parentAccess = parentAccessLine(parent);
   return { args: shown };
@@ -659,11 +666,15 @@ export async function callTool(
     if (typeof document.updated_at === "string")
       lines.push(`updated: ${document.updated_at}`);
     lines.push(`documentId: ${id}`, "");
-    lines.push(
-      typeof document.content === "string" && document.content.trim() !== ""
-        ? document.content
-        : "(This document is empty.)",
-    );
+    /*
+     * Le texte du document, écrit par qui l'a rédigé, peut-être un autre : nettoyé comme celui d'un
+     * fichier de Fichiers ou de Microsoft 365 (`cleanText`, #346 point 2), sans caractère invisible
+     * ni forçage de direction. Il garde ses lignes, et reste du texte cité : son Markdown n'est pas
+     * échappé, c'est celui du document.
+     */
+    const content =
+      typeof document.content === "string" ? cleanText(document.content) : "";
+    lines.push(content.trim() !== "" ? content : "(This document is empty.)");
     return { ...asResult(lines.join("\n")), identifiers: { documentId: id } };
   }
 

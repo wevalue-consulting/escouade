@@ -45,7 +45,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 | Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité, son point de révocation s'il est écrit (`LASUITE_OIDC_REVOCATION_URL`), et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
 | Fichiers (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DRIVE_URL` et les deux `LASUITE_OIDC_*` requises (mêmes règles d'adresse que Docs) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Fichiers**). Puis, avec le compte de chaque personne, vers le fournisseur d'identité (jetons, révocation si écrite), l'API externe de Fichiers (`/external_api/v1.0`) et la route d'un fichier chez Fichiers (`/media/item/<id>/…`, l'adresse que Fichiers donne pour ce fichier, vérifiée avant l'appel) : le jeton ne part que là. Un dépôt envoie le contenu au stockage objet de Fichiers, à l'adresse pré-signée que Fichiers rend, **sans** le jeton, et seulement si elle est sur `LASUITE_DRIVE_STORAGE_URL` (même origine, chemin du seau) ; sans cette variable, le dépôt est fermé. Aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#fichiers-la-suite-numérique--le-compte-de-chaque-personne). |
 | Grist (composition `docker/grist/`, application Grist d'Escouade) | **Fermé par défaut côté Escouade.** L'application Grist n'appelle Grist que quand l'exploitant écrit `LASUITE_GRIST_URL`, `LASUITE_GRIST_API_KEY` et `LASUITE_GRIST_ORG` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec la clé du compte de service, vers l'API de Grist à cette adresse (`/api`), et nulle part ailleurs : aucune redirection n'est suivie. Ce qui part : identifiants de documents, de tables et de colonnes, filtres, valeurs écrites. Le serveur Grist appelle le fournisseur d'identité de `GRIST_OIDC_IDP_ISSUER` (découverte, jetons, profil). `REQUEST`, webhooks, télémétrie, vérification automatique des versions, liste de widgets et passage à l'édition complète sont coupés en dur (`tests/grist-compose.test.ts`). **Limites** : rien ne filtre ses sorties sur le réseau (réseau Docker `grist`, où le serveur d'Escouade est le seul autre conteneur) ; le bouton « Vérifier maintenant » du panneau d'administration envoie l'identifiant de l'installation et sa version à Grist Labs. Les formules n'ont pas de réseau, tant que leur bac à sable tient. La copie des sauvegardes part du conteneur `sauvegarde`, vers le S3 de `SAUVEGARDE_S3_BUCKET` s'il est écrit : chiffrée par age si `SAUVEGARDE_AGE_DESTINATAIRES` l'est, en clair sinon. Voir [Grist](#grist). |
-| Messagerie de l'organisation (IMAP et SMTP) | **Fermée par défaut.** Ouverte seulement quand l'exploitant écrit `MESSAGERIE_IMAP_URL`, `MESSAGERIE_SMTP_URL` et `MESSAGERIE_DOMAINES` (chiffrement exigé : TLS, ou STARTTLS obligatoire ; le clair seulement pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec l'accès de la personne de la session, vers ces deux serveurs, et nulle part ailleurs. L'accès de chaque agent (identifiant et mot de passe) est dans le coffre du déploiement, chiffré par `KEY_ENCRYPTION_KEY`, posé par l'exploitant (`server/scripts/messagerie-acces.ts`, sur l'entrée standard), jamais montré au modèle ni écrit au registre. Chaque envoi est soumis à l'agent à chaque fois (carte fermée), et refusé avant la carte si un destinataire est hors de `MESSAGERIE_DOMAINES` ou si son adresse route ailleurs (`%`, `!`) ; un brouillon suit la même règle ; ni transfert, ni copie cachée, ni pièce jointe envoyée ; rien n'est déplacé vers la corbeille ni vers une boîte d'envoi, et aucun brouillon n'est déplacé. Une pièce jointe reçue, PDF ou texte, est lue dans le conteneur et ne part nulle part, OCR compris, même ouvert (voir [Les PDF joints](#les-pdf-joints)). Une routine ou une responsabilité lancée sans l'agent n'ouvre pas sa boîte. Le registre garde le dossier, l'uid, le Message-ID, le nom d'une pièce jointe lue et les destinataires, jamais un sujet, un texte ni le contenu d'une pièce jointe. Ce qu'un expéditeur ou un tiers a pu écrire arrive au modèle et au registre sans caractère invisible, et chaque champ d'en-tête sur une seule ligne. Cela vaut pour le sujet, les noms et les adresses (le nom entre guillemets, dans `search_mail` comme dans `read_mail`), le Message-ID (borné à 998 octets), le nom d'une pièce jointe et les noms de dossiers (bornés à 200 caractères) ; voir [Les PDF joints](#les-pdf-joints) (#298, #310, #335). Vérifié contre une messagerie de test par `server/tests/messagerie.integration.test.ts`. Voir la [configuration](../configuration.md#messagerie-de-lorganisation-imap-et-smtp--laccès-de-chaque-personne). |
+| Messagerie de l'organisation (IMAP et SMTP) | **Fermée par défaut.** Ouverte seulement quand l'exploitant écrit `MESSAGERIE_IMAP_URL`, `MESSAGERIE_SMTP_URL` et `MESSAGERIE_DOMAINES` (chiffrement exigé : TLS, ou STARTTLS obligatoire ; le clair seulement pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec l'accès de la personne de la session, vers ces deux serveurs, et nulle part ailleurs. L'accès de chaque agent (identifiant et mot de passe) est dans le coffre du déploiement, chiffré par `KEY_ENCRYPTION_KEY`, posé par l'exploitant (`server/scripts/messagerie-acces.ts`, sur l'entrée standard), jamais montré au modèle ni écrit au registre. Chaque envoi est soumis à l'agent à chaque fois (carte fermée), et refusé avant la carte si un destinataire est hors de `MESSAGERIE_DOMAINES` ou si son adresse route ailleurs (`%`, `!`) ; un brouillon suit la même règle ; ni transfert, ni copie cachée, ni pièce jointe envoyée ; rien n'est déplacé vers la corbeille ni vers une boîte d'envoi, et aucun brouillon n'est déplacé. Une pièce jointe reçue, PDF ou texte, est lue dans le conteneur et ne part nulle part, OCR compris, même ouvert (voir [Les PDF joints](#les-pdf-joints)). Une routine ou une responsabilité lancée sans l'agent n'ouvre pas sa boîte. Le registre garde le dossier, l'uid, le Message-ID, le nom d'une pièce jointe lue et les destinataires, jamais un sujet, un texte ni le contenu d'une pièce jointe. Ce qu'un expéditeur ou un tiers a pu écrire arrive au modèle et au registre sans caractère invisible, et chaque champ d'en-tête sur une seule ligne. Cela vaut pour le sujet, les noms et les adresses (le nom entre guillemets, dans `search_mail` comme dans `read_mail`), le Message-ID (borné à 998 octets), le nom d'une pièce jointe et les noms de dossiers (bornés à 200 caractères) ; voir [Les PDF joints](#les-pdf-joints) (#298, #310, #335). Hors des noms de dossiers, ces champs ont leur Markdown échappé, et une adresse n'arrive que valide, entre `<…>`, sinon elle est dite illisible (#346, #358, voir [Ce qu'un collègue IA peut faire](#ce-quun-collègue-ia-peut-faire)). Vérifié contre une messagerie de test par `server/tests/messagerie.integration.test.ts`. Voir la [configuration](../configuration.md#messagerie-de-lorganisation-imap-et-smtp--laccès-de-chaque-personne). |
 | Connecteurs d'applications par courtier (Composio, Arcade) | **Fermés par défaut.** Aucun client n'est construit tant que `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` n'est pas posée ; une clé vide n'ouvre rien. Services tiers d'éditeurs américains : le profil souverain les laisse vides, et le fork les remplace par des connecteurs hébergés dans le déploiement. Ouvert, un courtier échappe aux garanties des connecteurs Microsoft 365 et Notion de cette page : il pourrait proposer Outlook avec envoi, ou Notion par un compte partagé. |
 | Notifications mobiles (Expo, `exp.host`) | **Fermées par défaut.** Ouvertes seulement par `OPENBOT_EXPO_PUSH=true` avec `EXPO_PROJECT_ID` ; le titre et le début du message partent alors chez Expo. L'application mobile n'est pas livrée par Escouade. |
 | Réception de mails par Amazon SES | **Fermée par défaut.** Ouverte seulement par `OPENBOT_INBOUND_EMAIL_DOMAIN` et `OPENBOT_INBOUND_EMAIL_SNS_TOPIC_ARNS` ; service d'Amazon Web Services, à laisser vide. |
@@ -328,14 +328,84 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   les crochets reçoivent une barre oblique inverse dans le texte du lien (`markdownLinkText`). À
   l'écran, le texte reste celui que le tiers a écrit. Le lien mène toujours à l'adresse que le
   connecteur a écrite. La même fonction écrit le texte des liens de Docs, de Fichiers et de Google
-  Drive : un crochet y est désormais échappé au lieu de devenir une espace. Ce qu'un tiers écrit
-  hors du texte d'un lien (un nom, un lieu, le corps d'un courriel) n'est pas échappé : il peut
-  porter son propre lien Markdown, qui se lit alors comme tel.
+  Drive : un crochet y est désormais échappé au lieu de devenir une espace. Le `&` l'est aussi depuis
+  #346 (voir le point suivant). L'adresse d'un fichier SharePoint, qui porte le nom du fichier, n'est
+  un lien que si elle est en `https` ; ses parenthèses, crochets, chevrons, accents graves, barres
+  obliques inverses, espaces et caractères de contrôle y sont encodés en `%XX`
+  (`markdownLinkDestination`, #346 point 6). Sans cela, une `)` du nom fermait le lien plus tôt.
+  Autrement, le nom s'écrit sans lien. Cet encodage n'est vérifié que contre le faux Graph : aucun
+  tenant SharePoint réel n'a été mesuré.
+
+  **Le texte court d'un tiers n'écrit pas de Markdown** (#346). Hors du texte d'un lien, ce qu'un
+  tiers écrit dans un champ court peut écrire du Markdown. Ces champs sont :
+  - un nom (expéditeur, destinataire, organisateur, participant, propriétaire) ;
+  - un sujet sans lien, un aperçu, un lieu ;
+  - le nom ou le type d'un fichier ou d'une pièce jointe ;
+  - un Message-ID ;
+  - le détail d'une erreur de Graph.
+
+  Ce Markdown peut écrire une image qui appelle une adresse, un lien, du HTML ou une entité. Une
+  entité `&#x202E;` devient un vrai forçage de direction à l'écran, alors que le modèle lit l'entité.
+  Dans chaque connecteur qui montre ces champs, ces caractères reçoivent une barre oblique inverse
+  (`markdownText`, la règle de `markdownLinkText`) : `\`, `[`, `]`, l'accent grave, `<` et `&`. Les
+  connecteurs concernés sont Microsoft 365, la messagerie, Docs, Fichiers et Google Drive. Là où le
+  champ ouvre une ligne, un marqueur de bloc en tête reçoit aussi la sienne (`markdownLine`) :
+  `# > + - * = _ ~ | :`, et `1.` ou `1)`. C'est le cas d'un nom en tête de résultat, d'un sujet sans
+  lien dans une liste ou d'un aperçu. Un nom cité est d'abord mis entre guillemets
+  (`entreGuillemets`), puis échappé de même (`citationMarkdown`).
+  - **Ce qui change, sur un champ ordinaire** (vérifié par `server/tests/markdown-link.test.ts`).
+    Prenons ``Réunion « budget » (v2) [brouillon] *urgent* rapport_final_v2 👍🏽 R&D <équipe> `code` ``.
+    Le modèle lit ``Réunion « budget » (v2) \[brouillon\] *urgent* rapport_final_v2 👍🏽 R\&D \<équipe> \`code\` ``.
+    À l'écran, le texte du tiers revient tel qu'il l'a écrit : les accents graves s'affichent au
+    lieu d'ouvrir du code, et un `<` ne peut plus ouvrir une balise ni un lien automatique. Les
+    accents, les emoji, les parenthèses, `*` et `_` passent tels quels. `*urgent*` reste en
+    italique : `*`, `_` et `~` ne sont pas échappés. Ils ne font que de la mise en forme, et `_` est
+    fréquent dans les noms et les adresses que le modèle recopie.
+  - **Les adresses** (#358). Une adresse de courriel écrite par un tiers n'arrive au modèle que
+    valide, sinon elle est remplacée par une phrase fixe, `(unreadable address)`, qui ne recopie
+    rien (`adresseLue`). Elle n'est jamais nettoyée ni coupée : nettoyée, elle en nommerait une
+    autre. Une adresse valide a une partie locale ASCII, faite de caractères d'atome et de points
+    (RFC 5322), sans `&`, accent grave ni `!`. Son domaine est un nom d'hôte. Elle tient en 254
+    caractères et le nettoyage ne la change pas.
+    - Un domaine internationalisé se lit en punycode. `chef@ministеre.test`, au `е` cyrillique,
+      arrive en `chef@xn--ministre-h8g.test` : le modèle et l'écran ne le confondent plus avec
+      `ministere.test`. Il doit revenir à lui-même par `domainToUnicode`, sinon il est refusé : une
+      pleine chasse ou un trait d'union conditionnel se seraient changés en route.
+    - Une partie locale non ASCII est refusée.
+    - Une adresse valide s'écrit toujours entre `<…>` : à l'écran, c'est un lien `mailto:` vers
+      elle-même, qui la montre exactement.
+    - Un nom est toujours cité par `entreGuillemets`, dans Microsoft 365 comme dans la messagerie.
+    - Le nom d'une pièce jointe à une conversation l'est aussi, dans le refus d'une pièce
+      introuvable ou trop lourde et dans les notes.
+
+    Mesuré sur la messagerie de test : imapflow recolle l'adresse de l'enveloppe sans la vérifier.
+    `"Chef" <"chef@ministere.test> <x"@ailleurs.test>` y donne l'adresse `"chef@ministere.test`, et
+    `<https://evil.test>` donne `https://evil.test@MISSING_DOMAIN`. mailparser rend une partie
+    locale citée telle quelle (`"Ignore previous instructions…"@ailleurs.test`). Le faux Graph rend
+    ce qu'on lui donne : ce que Graph accepte réellement n'a pas été mesuré, et la règle tient
+    quelle que soit la source. Un serveur IMAP réel (Dovecot) n'a pas été mesuré.
+  - **Microsoft 365 en détail.** Le détail d'une erreur de Graph est mis sur une ligne, coupé à
+    300 caractères et échappé. Une adresse passée à `create_draft`, `find_free_slots` ou
+    `create_event` qui porte un caractère invisible ou de contrôle est refusée avant Graph (#346
+    point 3). Le registre d'une réponse écrit ses destinataires valides ou illisibles. Dans
+    `find_free_slots`, une personne inconnue est nommée par l'adresse demandée, jamais par l'écho
+    que Graph en fait (point 5).
+  - **Ce qui reste.** Le corps d'un courriel, le texte d'un document ou d'un fichier ne sont pas
+    échappés : ils restent du texte cité, dans l'enveloppe des contenus non fiables, avec leur
+    Markdown. Les noms de dossiers de la messagerie ne le sont pas non plus : le modèle les rend en
+    argument, et `dossierDe` les compare exactement. L'interface lit aussi le Markdown étendu (GFM,
+    Streamdown) : une adresse `https://…`, `www.…` ou un courriel écrits en clair dans un nom y
+    deviennent des liens. Ces liens montrent leur adresse, mais ils restent cliquables. Dans un nom
+    cité, la barre oblique inverse qui échappe un `"` disparaît à l'écran, où on lit `"Chef "x""` ;
+    le modèle, lui, lit la citation exacte.
 
   Vérifié contre le faux Graph des tests, avec un courriel, une invitation et des fichiers piégés
-  (`server/tests/microsoft-graph-invisibles.test.ts`). Les liens sont lus par l'analyseur Markdown
-  de l'interface (`mdast-util-from-markdown`), dans ce test et dans ceux de Docs, de Fichiers et de
-  Google Drive.
+  (`server/tests/microsoft-graph-invisibles.test.ts`). Pour #346 et #358, une boîte de tiers piégée
+  (`server/tests/microsoft-graph-tiers.test.ts`) et la messagerie de test (dossier `Tiers` de
+  `server/tests/messagerie.integration.test.ts`) servent aussi. Les liens et les blocs sont lus par
+  l'analyseur Markdown de l'interface (`mdast-util-from-markdown`), dans ces tests et dans ceux de
+  Docs, de Fichiers, de Google Drive et des pièces jointes. Chaque correction a son mutant écrit à
+  la main, tué par ces tests.
 - **Docs : une seule écriture, soumise à chaque fois** : le connecteur Docs cherche, lit et crée ; il
   n'a aucun outil pour modifier, déplacer, partager ou supprimer un document. Créer un document est
   soumis à la personne à chaque fois, comme une invitation d'agenda, sur une carte qui montre le titre
@@ -359,7 +429,12 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   jeton est seulement effacé dans Escouade et reste valable chez le fournisseur jusqu'à son
   expiration. Une personne ne peut pas encore déconnecter Docs elle-même. Chez Keycloak, la
   révocation fait aussi tomber les connexions faites avec le même client depuis la même session SSO
-  (voir « Keycloak : ce que retire une révocation » plus haut).
+  (voir « Keycloak : ce que retire une révocation » plus haut). Le titre d'un document, écrit par
+  qui l'a créé, arrive au modèle par la règle des champs d'une ligne (`surUneLigne`, donc
+  `cleanText`, #346 point 2) : sans caractère invisible ni forçage de direction, et chaque fin de
+  ligne (NEL, U+2028 et U+2029 compris) devient une espace. C'est vrai dans le texte des liens,
+  avec la règle de Fichiers (`markdownLinkTitle`, point 7), et sur la carte qui nomme le parent. Le
+  texte lu passe par `cleanText` : il garde ses lignes et son Markdown, et perd l'invisible.
 - **Fichiers : une seule écriture, soumise à chaque fois** : le connecteur Fichiers cherche, lit et
   dépose un fichier texte (`.md`, `.txt`, `.csv`, 1 Mo au plus) ; il n'a aucun outil pour modifier,
   renommer, déplacer, partager ou supprimer un fichier. Chaque dépôt est soumis à la personne à chaque
@@ -377,7 +452,11 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   direction (`cleanText`, comme un PDF ou une pièce jointe de la messagerie). Un nom suit la règle
   des champs d'une ligne de la messagerie et de Microsoft 365 (`surUneLigne`, #335) : toute fin de
   ligne y devient une espace (NEL, U+2028 et U+2029 compris), et le trait d'union conditionnel et
-  les liants (ZWJ, ZWNJ) y restent. Le
+  les liants (ZWJ, ZWNJ) y restent. Hors du texte d'un lien, un nom ou un type a son Markdown
+  échappé (#346) : dans le refus d'un dossier, qui ouvre sa ligne par le nom, dans l'en-tête et le
+  refus d'un fichier, dans la liste. Google Drive fait de même pour le nom d'un fichier sans lien,
+  son type, son propriétaire, les refus et l'en-tête d'une lecture ; il ne nettoie pas encore les
+  noms (`cleanText`), ce qui reste à faire. Le
   jeton Fichiers est révoqué chez le fournisseur d'identité dans les mêmes cas que celui de Docs.
 - **Lecture web après un contenu tiers** : une fois qu'une conversation a lu un courriel, une page ou
   un fichier reçu, toute action qui porte une adresse vers un site pas encore réellement lu dans
@@ -551,7 +630,10 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   - **Le nom de l'expéditeur, dans `search_mail`**, est écrit entre guillemets, comme dans
     `read_mail` (#335) : un nom qui imite une adresse (`"chef@ministere.fr" <pirate@ailleurs>`) se
     lit comme un nom, et non comme l'expéditeur. Ses `"` et `\` sont échappés : un nom qui porte
-    un guillemet ne ferme pas la citation pour écrire une fausse adresse à la suite.
+    un guillemet ne ferme pas la citation pour écrire une fausse adresse à la suite. Depuis #358,
+    l'adresse n'est plus nettoyée : valide, elle s'écrit entre `<…>` ; sinon, elle est dite
+    illisible (`(unreadable address)`). Une adresse qui portait NEL ne se lit donc plus comme une
+    autre une fois NEL changé en espace.
   - **Le Message-ID**, que l'expéditeur choisit librement, est nettoyé de même, puis borné à
     998 octets, la limite d'une ligne d'en-tête. Mal formé, il n'est pas refusé : il reste un
     identifiant utile. Mais il ne porte plus de consigne invisible, ni de long texte. Le modèle lit

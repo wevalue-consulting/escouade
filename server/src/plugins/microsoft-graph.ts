@@ -6,7 +6,10 @@ import {
   mediaTypeOf,
 } from "@openbot/shared/attachments";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
+import { cutAtCodeUnits } from "../channels/text";
 import {
+  ADRESSE_ILLISIBLE,
+  adresseLue,
   cleanText,
   extractPdfText,
   pdfCutNote,
@@ -15,7 +18,13 @@ import {
 } from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
-import { markdownLinkText } from "./markdown-link";
+import {
+  citationMarkdown,
+  markdownLine,
+  markdownLinkDestination,
+  markdownLinkText,
+  markdownText,
+} from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 
 /**
@@ -70,6 +79,9 @@ const SLOT_STEP_MS = 30 * 60_000;
 
 /** Combien d'identifiants une ligne d'audit garde par liste. */
 const MAX_AUDITED_IDS = 50;
+
+/** Combien de caractères de la phrase d'erreur de Graph le modèle lit, comme avant #346. */
+const MAX_GRAPH_ERROR = 300;
 
 const TOOLS: readonly McpTool[] = Object.freeze([
   {
@@ -339,6 +351,18 @@ function addresses(
       message: `${field} holds something that is not an email address${wrong ? `: ${wrong}` : ""}.`,
     };
   }
+  /*
+   * Une adresse que le nettoyage changerait (un caractère invisible ou de contrôle) n'est pas écrite
+   * (#346, point 3) : Graph la recevrait telle quelle, et le registre garderait une adresse qu'aucun
+   * écran ne montre comme elle est. Ce qui part chez Graph, ce que le registre garde et ce que le
+   * résultat redit sont ainsi la même adresse, lisible.
+   */
+  if (list.some((entry) => surUneLigne(entry) !== entry)) {
+    return {
+      ok: false,
+      message: `${field} holds an address with invisible or control characters. Write each address as plain text.`,
+    };
+  }
   if (list.length > MAX_PEOPLE) {
     return {
       ok: false,
@@ -448,13 +472,23 @@ async function graph(
     return { ok: true, response };
   }
   if (!response.ok) {
-    // La phrase de Microsoft, gardée : pour un 403 c'est elle qui nomme la permission qui manque.
+    /*
+     * La phrase de Microsoft, gardée : pour un 403 c'est elle qui nomme la permission qui manque.
+     * Elle peut reprendre ce qu'un tiers a écrit (une adresse, une recherche) et part au modèle dans
+     * l'enveloppe des contenus extérieurs : un champ d'une ligne, nettoyé (`surUneLigne`), borné à
+     * {@link MAX_GRAPH_ERROR} caractères entre deux caractères, et son Markdown échappé (#346).
+     */
     const body = (await response.json().catch(() => null)) as {
       error?: { code?: unknown; message?: unknown };
     } | null;
     const detail =
       typeof body?.error?.message === "string"
-        ? body.error.message.slice(0, 300)
+        ? markdownText(
+            cutAtCodeUnits(
+              surUneLigne(body.error.message).trim(),
+              MAX_GRAPH_ERROR,
+            ),
+          )
         : "";
     return {
       ok: false,
@@ -517,7 +551,11 @@ type Event = {
  * Le sujet d'un message ou d'une invitation et le nom d'un fichier sont aussi le texte d'un lien
  * Markdown vers Outlook ou SharePoint : `markdownLinkText` y échappe ce qui détournerait ce lien vers
  * une adresse écrite plus loin dans la ligne, par exemple dans le nom de l'expéditeur (revue de la
- * PR 332).
+ * PR 332). Hors du texte d'un lien, un champ d'une ligne a son Markdown échappé de même
+ * (`markdownText`, `markdownLine` en tête de ligne, #346) : un lieu, un aperçu, un nom de pièce
+ * jointe n'écrivent ni lien, ni image, ni balise, ni entité, ni bloc. Le nom d'une personne est cité
+ * entre guillemets, et son adresse n'arrive au modèle que valide, sinon dite illisible (`who`, #358).
+ * Le corps d'un courriel ou d'un fichier reste du texte cité, non échappé.
  *
  * Le corps d'un courriel arrive en texte : Graph convertit le HTML (`Prefer:
  * outlook.body-content-type="text"`), et c'est ce texte qui est nettoyé. Nettoyer le HTML brut ne
@@ -531,11 +569,32 @@ type Event = {
 const cleanField = (value: string | undefined) =>
   surUneLigne(value ?? "").trim();
 
+/**
+ * Une personne écrite par un tiers (expéditeur, destinataire, organisateur, participant), comme la
+ * messagerie l'écrit (#358) :
+ *  - le nom est cité entre guillemets, ses `"` et `\` échappés (`entreGuillemets`, #335), son
+ *    Markdown aussi ({@link citationMarkdown}, #346) : un nom qui imite une adresse
+ *    (`"chef@ministere.fr"`) ne se lit plus comme l'expéditeur ;
+ *  - l'adresse n'arrive au modèle que valide et inchangée par le nettoyage (`adresseLue`), entre
+ *    `<…>`, où le Markdown n'en fait qu'un lien `mailto:` vers elle-même ; sinon
+ *    {@link ADRESSE_ILLISIBLE}, sans rien en recopier.
+ * Graph rend l'adresse comme nom quand la personne n'en a pas : le nom n'est alors pas répété.
+ */
 const who = (recipient: Recipient | undefined) => {
-  const name = cleanField(recipient?.emailAddress?.name);
-  const address = cleanField(recipient?.emailAddress?.address);
-  if (name && address && name !== address) return `${name} <${address}>`;
-  return address || name || "(unknown)";
+  const rawName = recipient?.emailAddress?.name;
+  const rawAddress = recipient?.emailAddress?.address;
+  const name = rawName === rawAddress ? "" : cleanField(rawName);
+  const address = adresseLue(rawAddress);
+  const shown = address
+    ? `<${address}>`
+    : cleanField(rawAddress)
+      ? ADRESSE_ILLISIBLE
+      : "";
+  if (name && name !== address)
+    return shown
+      ? `${citationMarkdown(name)} ${shown}`
+      : citationMarkdown(name);
+  return shown || "(unknown)";
 };
 
 /** Combien de caractères de l'aperçu d'un message une liste montre. */
@@ -546,7 +605,7 @@ function messageLine(message: Message): string {
   const parts = [
     message.webLink
       ? `[${markdownLinkText(subject)}](${message.webLink})`
-      : subject,
+      : markdownLine(subject),
     `from ${who(message.from)}`,
   ];
   if (message.receivedDateTime) parts.push(message.receivedDateTime);
@@ -555,8 +614,10 @@ function messageLine(message: Message): string {
   if (message.id) parts.push(`id: ${message.id}`);
   const preview = cleanField(message.bodyPreview).replace(/\s+/g, " ");
   // La coupe peut tomber au milieu d'une paire UTF-16 (un emoji) : la demi-paire laissée devient
-  // U+FFFD, comme dans le résumé de la messagerie IMAP (#298).
-  return `- ${parts.join(" · ")}${preview ? `\n  ${preview.slice(0, PREVIEW_CHARS).toWellFormed()}` : ""}`;
+  // U+FFFD, comme dans le résumé de la messagerie IMAP (#298). Le Markdown est échappé après la
+  // coupe, qui ne sépare donc jamais une barre oblique de son caractère, et la ligne de l'aperçu
+  // ne fait pas de bloc (#346).
+  return `- ${parts.join(" · ")}${preview ? `\n  ${markdownLine(preview.slice(0, PREVIEW_CHARS).toWellFormed())}` : ""}`;
 }
 
 function eventLine(event: Event): string {
@@ -564,11 +625,11 @@ function eventLine(event: Event): string {
   const parts = [
     event.webLink
       ? `[${markdownLinkText(subject)}](${event.webLink})`
-      : subject,
+      : markdownLine(subject),
     `${event.start?.dateTime ?? "?"}Z → ${event.end?.dateTime ?? "?"}Z`,
   ];
   const location = cleanField(event.location?.displayName);
-  if (location) parts.push(`at ${location}`);
+  if (location) parts.push(`at ${markdownText(location)}`);
   if (event.organizer) parts.push(`organizer ${who(event.organizer)}`);
   if (event.showAs) parts.push(`shown as ${event.showAs}`);
   if (event.isCancelled) parts.push("cancelled");
@@ -721,12 +782,17 @@ function pdfReader(connection: Connection): string | undefined {
   return connection.actorId || undefined;
 }
 
-/** Le texte d'un PDF téléchargé, ou une phrase en français qui dit au modèle pourquoi il n'y en a pas. */
+/**
+ * Le texte d'un PDF téléchargé, ou une phrase en français qui dit au modèle pourquoi il n'y en a pas.
+ * `name` est le nom nettoyé ; son Markdown est échappé ici, en tête de ligne ou dans une phrase
+ * (#346).
+ */
 async function pdfResult(
-  name: string,
+  cleanName: string,
   response: Response,
   reader: string | undefined,
 ): Promise<McpCallResult> {
+  const name = markdownText(cleanName);
   /*
    * Le corps arrive sous le délai de la requête (`REQUEST_TIMEOUT_MS`) : un serveur qui sert le
    * fichier au compte-gouttes fait échouer la lecture du flux, avec une erreur brute en anglais.
@@ -749,7 +815,7 @@ async function pdfResult(
   const { text, pages, truncated } = read.value;
   const note = pdfCutNote(read.value, { maxCharacters: PDF_RESULT_CHARACTERS });
   return {
-    text: `${name} (PDF, ${pages} page${pages > 1 ? "s" : ""})\n\n${text}${note ? `\n\n${note}` : ""}`,
+    text: `${markdownLine(cleanName)} (PDF, ${pages} page${pages > 1 ? "s" : ""})\n\n${text}${note ? `\n\n${note}` : ""}`,
     isError: false,
     truncated: truncated !== false,
   };
@@ -825,10 +891,11 @@ export async function callTool(
         const body = await json<{
           value?: { name?: string; contentType?: string; size?: number }[];
         }>(listed.response);
-        // Le nom et le type d'une pièce jointe, l'expéditeur les a choisis.
+        // Le nom et le type d'une pièce jointe, l'expéditeur les a choisis : nettoyés, et leur
+        // Markdown échappé (#346).
         attachments = (body?.value ?? []).map((attachment) => {
-          const contentType = cleanField(attachment.contentType);
-          return `${cleanField(attachment.name) || "(unnamed)"}${contentType ? ` (${contentType}` : ""}${attachment.size ? `, ${attachment.size} bytes)` : contentType ? ")" : ""}`;
+          const contentType = markdownText(cleanField(attachment.contentType));
+          return `${markdownText(cleanField(attachment.name)) || "(unnamed)"}${contentType ? ` (${contentType}` : ""}${attachment.size ? `, ${attachment.size} bytes)` : contentType ? ")" : ""}`;
         });
       }
     }
@@ -837,7 +904,7 @@ export async function callTool(
     const lines = [
       message.webLink
         ? `[${markdownLinkText(subject)}](${message.webLink})`
-        : subject,
+        : markdownLine(subject),
       `from: ${who(message.from)}`,
       `to: ${(message.toRecipients ?? []).map(who).join(", ") || "(nobody)"}`,
     ];
@@ -891,8 +958,18 @@ export async function callTool(
         identifiers: {
           draftId: draft?.id ?? "",
           inReplyTo: String(args.replyToMessageId),
+          /*
+           * Le destinataire d'une réponse est l'expéditeur du message, que Graph rend tel qu'il l'a
+           * écrit : au registre, par la règle des adresses que le modèle lit (#346, point 3 ; #358).
+           * Une adresse que le nettoyage changerait y est dite illisible, jamais nettoyée : nettoyée,
+           * elle en nommerait une autre.
+           */
           recipients: capped(
-            (draft?.toRecipients ?? []).map((r) => r.emailAddress?.address),
+            (draft?.toRecipients ?? []).map((r) => {
+              const address = r.emailAddress?.address;
+              if (!address?.trim()) return undefined;
+              return adresseLue(address) ?? ADRESSE_ILLISIBLE;
+            }),
           ),
         },
       };
@@ -1004,7 +1081,16 @@ export async function callTool(
       }>(schedule.response);
       for (const person of body?.value ?? []) {
         if (person.error) {
-          unknown.push(person.scheduleId ?? "(someone)");
+          /*
+           * `scheduleId` est l'écho, par Graph, d'une adresse demandée (#346, point 5). Le résultat
+           * ne redit que l'adresse telle qu'elle a été demandée, déjà vérifiée par `addresses`, et
+           * jamais l'écho : ce que Graph en rendrait d'autre n'arrive pas au modèle.
+           */
+          const asked = people.list.find(
+            (address) =>
+              address.toLowerCase() === person.scheduleId?.toLowerCase(),
+          );
+          unknown.push(asked ? markdownText(asked) : "(someone)");
           continue;
         }
         for (const item of person.scheduleItems ?? []) {
@@ -1100,14 +1186,15 @@ export async function callTool(
       ),
     );
     const lines = hits.map(({ resource }) => {
-      // Le nom d'un fichier ou d'un dossier, choisi par qui l'a déposé.
+      // Le nom d'un fichier ou d'un dossier, choisi par qui l'a déposé. Son adresse dans
+      // SharePoint le porte aussi : elle passe par `markdownLinkDestination` (#346, point 6).
       const name = cleanField(resource?.name) || "(untitled)";
+      const link = markdownLinkDestination(resource?.webUrl);
       const parts = [
-        resource?.webUrl
-          ? `[${markdownLinkText(name)}](${resource.webUrl})`
-          : name,
+        link ? `[${markdownLinkText(name)}](${link})` : markdownLine(name),
       ];
-      if (resource?.file?.mimeType) parts.push(resource.file.mimeType);
+      const type = markdownText(cleanField(resource?.file?.mimeType));
+      if (type) parts.push(type);
       if (resource?.lastModifiedDateTime)
         parts.push(`modified ${resource.lastModifiedDateTime}`);
       if (resource?.parentReference?.driveId)
@@ -1161,21 +1248,30 @@ export async function callTool(
      * deviennent U+FFFD avant le retrait des caractères de format, qui ne peut donc pas les recoller
      * en une étiquette (revue de la PR 286), et une fin de ligne devient une espace. Vidé par le
      * nettoyage, le fichier se nomme par son identifiant, déjà vérifié par `graphIdSegment`.
+     *
+     * Montré, son Markdown est échappé (#346) : `inline` dans une phrase, `atLineStart` quand il
+     * ouvre la ligne, où `# …` ou `1. …` feraient un bloc. Le nom nettoyé, lui, sert aux tests
+     * (`.pdf`).
      */
     const name = cleanField(file?.name) || String(args.itemId);
+    const inline = markdownText(name);
+    const atLineStart = markdownLine(name);
     if (!file?.file) {
       return {
         ...refusal(
-          `${name} is a folder or not a file, so it has no text to read.`,
+          `${atLineStart} is a folder or not a file, so it has no text to read.`,
         ),
         identifiers,
       };
     }
     const pdf = looksLikePdf(file.file.mimeType, name);
     if (!pdf && !isTextual(file.file.mimeType)) {
+      const link = markdownLinkDestination(file.webUrl);
+      // Le type, que Graph déduit du nom donné par qui a déposé le fichier : écrit comme le nom.
+      const type = markdownText(cleanField(file.file.mimeType)) || "binary";
       return {
         ...refusal(
-          `${name} is a ${file.file.mimeType ?? "binary"} file, which this connector cannot read as text.${file.webUrl ? ` Its link: ${file.webUrl}` : ""}`,
+          `${atLineStart} is a ${type} file, which this connector cannot read as text.${link ? ` Its link: ${link}` : ""}`,
         ),
         identifiers,
       };
@@ -1184,14 +1280,14 @@ export async function callTool(
     if (pdf && !pdfReader(connection)) {
       return {
         ...refusal(
-          `Escouade n'a pas lu « ${name} » : la lecture d'un PDF se fait pour une personne, et cet appel n'en nomme aucune.`,
+          `Escouade n'a pas lu « ${inline} » : la lecture d'un PDF se fait pour une personne, et cet appel n'en nomme aucune.`,
         ),
         identifiers,
       };
     }
     // Trop gros d'après Graph : refusé avant tout téléchargement.
     if (pdf && typeof file.size === "number" && file.size > MAX_PDF_BYTES) {
-      return { ...refusal(pdfFileRefusal("too-large", name)), identifiers };
+      return { ...refusal(pdfFileRefusal("too-large", inline)), identifiers };
     }
 
     const content = await graph(
@@ -1265,7 +1361,10 @@ export async function callTool(
     }
     // Le texte du fichier, nettoyé comme celui d'un PDF (`extractPdfText` le fait pour un PDF).
     const { text: body, cut } = await readOpening(response);
-    return { ...asResult(`${name}\n\n${cleanText(body)}`, cut), identifiers };
+    return {
+      ...asResult(`${atLineStart}\n\n${cleanText(body)}`, cut),
+      identifiers,
+    };
   }
 
   return failure(
