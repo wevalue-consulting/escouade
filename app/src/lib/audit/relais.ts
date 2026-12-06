@@ -24,14 +24,16 @@ const MOTIFS: Readonly<Record<string, () => string>> = {
       "A person denied it when asked.",
     ),
   /*
-   * La porte des validations, sans solliciter la personne (#394). Deux cas que la ligne ne distingue
-   * pas : le même relais, déjà refusé dans la conversation, ou qui attend encore sa réponse. Dans le
-   * second, la personne n'a rien refusé : la phrase ne le lui prête pas.
+   * La porte des validations, sans solliciter la personne (#394). Le plus souvent, deux cas que la
+   * ligne ne distingue pas : le même relais, déjà refusé dans la conversation, ou qui attend encore
+   * sa réponse. Plus rarement (revue de la PR 407), le même appel porte déjà une autre demande, ou le
+   * collègue IA demandé est nommé par un texte vide. Hors du premier cas, la personne n'a rien
+   * refusé : la phrase ne le lui prête pas, et ne prétend pas dire tous les cas.
    */
   approval: () =>
     t(
-      "Refusé à la validation sans redemander : le même passage de relais venait d'être refusé dans cette conversation, ou attendait encore la réponse de l'agent.",
-      "Turned away at the approval step without asking again: the same handoff had just been denied in this conversation, or was still waiting for a person's answer.",
+      "Refusé à la validation sans redemander à l'agent. Le plus souvent, le même passage de relais venait d'être refusé dans cette conversation, ou attendait encore sa réponse.",
+      "Turned away at the approval step without asking a person again. Most often, the same handoff had just been denied in this conversation, or was still waiting for their answer.",
     ),
   // Le partage privé (#399) : le propriétaire, à la carte du partage de sa conversation privée.
   private_share_denied: () =>

@@ -1271,12 +1271,16 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   Un passage de relais à un autre collègue IA suit la même règle (#394) : refusé à la carte, il
   écrit `agent.handoff_refused` avec `reason: person_declined`, en même temps que la décision.
   Refusé à la porte sans que la personne soit sollicitée, il écrit `agent.handoff_refused` avec
-  `reason: approval`, dans deux cas que la ligne ne distingue pas : le même relais, déjà refusé
-  par la personne dans cette conversation, est refait avant qu'elle ait reparlé ; ou il est refait
-  alors que le premier attend encore sa réponse, et la personne n'a alors rien refusé. La décision
-  à côté les distingue : `approval.evaluated` avec `source: person_declined` dans le premier cas,
-  aucune dans le second. C'est la ligne des autres refus de relais (plafond, collègue IA non
-  accordé), dans la vue.
+  `reason: approval`, le plus souvent dans deux cas que la ligne ne distingue pas : le même relais,
+  déjà refusé par la personne dans cette conversation, est refait avant qu'elle ait reparlé ; ou il
+  est refait alors que le premier attend encore sa réponse, et la personne n'a alors rien refusé.
+  La décision à côté les distingue : `approval.evaluated` avec `source: person_declined` dans le
+  premier cas, aucune dans le second. Deux cas plus rares l'écrivent aussi, où la personne n'a rien
+  refusé : le même appel porte déjà une autre demande de validation (« The approved action has
+  changed. », par exemple la carte du partage privé ouverte validations désactivées, puis le même
+  appel rejoué validations activées) ; ou le collègue IA demandé est nommé par un texte vide (« The
+  action identity is incomplete. »). C'est la ligne des autres refus de relais (plafond, collègue
+  IA non accordé), dans la vue.
   Un passage de relais au collègue IA d'une autre personne demande aussi au propriétaire de laisser
   partir sa conversation privée : c'est le partage privé (#399). Refusé à cette carte, le relais
   écrit `agent.handoff_refused` avec `reason: private_share_denied`, en même temps que la décision.
@@ -1290,7 +1294,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   « Refusé », dans la langue de l'interface. La ligne `agent.handoff_refused` le garde en code dans
   `reason`, que l'export et l'API rendent tel quel. Les motifs :
   - `person_declined` : la personne a refusé le relais à la carte de validation ;
-  - `approval` : refusé à la porte des validations sans redemander, dans les deux cas ci-dessus ;
+  - `approval` : refusé à la porte des validations sans redemander, le plus souvent dans les deux
+    premiers cas ci-dessus, plus rarement dans les deux autres ;
   - `private_share_denied` : le propriétaire a refusé de partager sa conversation privée avec le
     collègue IA d'une autre personne ;
   - `private_share_not_shown_whole` : refusé avant la carte du partage privé, qui n'aurait pas

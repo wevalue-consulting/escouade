@@ -106,7 +106,13 @@ const coordination = createCoordinationTools({
 /** Ce que la conversation privée confie au relais : rien de cela ne doit entrer au registre. */
 const TASK = `Résume la note confidentielle ${randomUUID()}`;
 const CONSTRAINTS = `Seulement le dossier ${randomUUID()}`;
-const ARGS = { bot: "Research", task: TASK, constraints: CONSTRAINTS };
+const EXPECTING = `Une liste de trois points ${randomUUID()}`;
+const ARGS = {
+  bot: "Research",
+  task: TASK,
+  constraints: CONSTRAINTS,
+  expecting: EXPECTING,
+};
 
 /** Un appel de `message_bot` dans cette conversation, tel que le run le porte. */
 function appel(
@@ -205,8 +211,25 @@ async function partagesDemandes(threadId: string) {
 }
 
 /**
- * Rien de la conversation privée au registre : ni la tâche, ni ses contraintes, dans aucune ligne
- * de ce propriétaire ou de ce collègue IA, ni dans la ligne de refus gardée par la demande.
+ * La ligne entière d'un refus de relais : celle du bureau des relais (`handoffRefusedRow`), le
+ * motif en plus. Rien d'autre, ni le public du partage, ni rien de la conversation (revue de la
+ * PR 407).
+ */
+function ligneDeRefus(bot: string, run: RunAssertion, reason: string) {
+  return {
+    bot,
+    from: bot,
+    target: "Research",
+    run: run.runId,
+    depth: 0,
+    reason,
+  };
+}
+
+/**
+ * Rien de la conversation privée au registre : ni la tâche, ni ses contraintes, ni ce qu'on attend
+ * en retour, dans aucune ligne de ce propriétaire ou de ce collègue IA, ni dans la ligne de refus
+ * gardée par la demande.
  */
 async function rienDeLaConversation(bot: string, threadId?: string) {
   const lignes = await database
@@ -222,6 +245,7 @@ async function rienDeLaConversation(bot: string, threadId?: string) {
   const texte = JSON.stringify([lignes, declined]);
   expect(texte).not.toContain(TASK);
   expect(texte).not.toContain(CONSTRAINTS);
+  expect(texte).not.toContain(EXPECTING);
 }
 
 beforeAll(async () => {
@@ -281,14 +305,7 @@ describe("#399 : un relais refusé au partage privé est un refus de relais au r
     const lignes = await refus(bot);
     // La forme de la ligne du bureau des relais (`handoffRefusedRow`), le motif en plus.
     expect(lignes.map((ligne) => ligne.payload)).toEqual([
-      {
-        bot,
-        from: bot,
-        target: "Research",
-        run: run.runId,
-        depth: 0,
-        reason: "private_share_denied",
-      },
+      ligneDeRefus(bot, run, "private_share_denied"),
     ]);
     expect(await vueRefuses(bot)).toEqual(lignes.map((ligne) => ligne.id));
     await rienDeLaConversation(bot, run.threadId);
@@ -322,7 +339,9 @@ describe("#399 : un relais refusé au partage privé est un refus de relais au r
       isError: true,
     });
 
-    expect(await motifs(bot)).toEqual(["private_share_denied"]);
+    expect((await refus(bot)).map((ligne) => ligne.payload)).toEqual([
+      ligneDeRefus(bot, run, "private_share_denied"),
+    ]);
     expect(await vueRefuses(bot)).toEqual(
       (await refus(bot)).map((ligne) => ligne.id),
     );
@@ -354,11 +373,11 @@ describe("#399 : un relais refusé au partage privé est un refus de relais au r
 
     // Aucune carte : rien n'a été demandé au propriétaire.
     expect(await partagesDemandes(run.threadId as string)).toEqual([]);
-    expect(await motifs(bot)).toEqual([
-      "private_share_not_shown_whole",
-      "private_share_not_shown_whole",
-      "private_share_not_shown_whole",
-    ]);
+    // Revue de la PR 407 : la ligne entière, pas seulement son motif. L'outil l'écrit lui-même, à
+    // part de la décision : rien de plus que la ligne des autres refus de relais.
+    expect((await refus(bot)).map((ligne) => ligne.payload)).toEqual(
+      Array(3).fill(ligneDeRefus(bot, run, "private_share_not_shown_whole")),
+    );
     // Chaque refus a aussi sa décision de la porte, sans le texte (#217).
     const decisions = await database
       .select({ id: auditEvents.id })

@@ -73,8 +73,9 @@ function refusDeRelais(reason: unknown, id = "e1"): AuditEvent {
 /** Chaque motif que le serveur écrit, et la phrase française que la colonne en dit. */
 const MOTIFS_EN_FRANCAIS: Record<string, string> = {
   person_declined: "L'agent l'a refusé quand on le lui a demandé.",
+  // Revue de la PR 407 : « le plus souvent », la porte écrivant ce motif dans d'autres cas, rares.
   approval:
-    "Refusé à la validation sans redemander : le même passage de relais venait d'être refusé dans cette conversation, ou attendait encore la réponse de l'agent.",
+    "Refusé à la validation sans redemander à l'agent. Le plus souvent, le même passage de relais venait d'être refusé dans cette conversation, ou attendait encore sa réponse.",
   private_share_denied:
     "L'agent a refusé de partager sa conversation privée avec le collègue IA d'une autre personne.",
   private_share_not_shown_whole:
