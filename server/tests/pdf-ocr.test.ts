@@ -665,20 +665,39 @@ describe("la file : maxConcurrent à la fois, maxWaiting en attente, le délai c
         maxWaitingInLanes: 3,
       },
     });
-    // Alice : une tête et deux derrière. Bob : une tête et un derrière ; le plafond est atteint.
-    const alice = [1, 2, 3].map(() => ocr(scanned(), 1, "alice"));
-    const bob = [1, 2].map(() => ocr(scanned(), 1, "bob"));
-    // Le troisième de Bob attendrait derrière les siens : « réessayez », tout de suite, bien que sa
-    // voie et la file commune aient de la place. Rien n'est parti pour lui.
-    expect(await ocr(scanned(), 1, "bob")).toEqual({
-      ok: false,
-      reason: "busy",
-    });
-    // Le premier PDF de Carole est la tête de sa voie : le plafond ne le refuse pas.
-    const carole = ocr(scanned(), 1, "carole");
-    held.release();
-    for (const read of [...alice, ...bob, carole])
-      expect((await read).ok).toBe(true);
+    // Alice : une tête et deux derrière. Bob : une tête et un derrière ; le plafond est atteint. Le
+    // troisième de Bob attendrait derrière les siens : « réessayez », bien que sa voie et la file
+    // commune aient de la place. Le premier PDF de Carole est la tête de sa voie : le plafond ne le
+    // refuse pas.
+    const sent = [
+      ...[1, 2, 3].map((rank) => ({ who: `alice ${rank}`, reader: "alice" })),
+      ...[1, 2, 3].map((rank) => ({ who: `bob ${rank}`, reader: "bob" })),
+      { who: "carole 1", reader: "carole" },
+    ].map(({ who, reader }) => ({ who, read: ocr(scanned(), 1, reader) }));
+    try {
+      // Escouade (#404) : un refus rend la main tout de suite, un PDF admis attend le service, qui le
+      // retient. On ne les attend donc qu'une seconde, bien sous les 5 s d'un test : sans plafond, le
+      // test échoue sur ce compte, et non sur son propre délai.
+      const refused: string[] = [];
+      await Promise.race([
+        Promise.all(
+          sent.map(async ({ who, read }) => {
+            const outcome = await read;
+            if (!outcome.ok && outcome.reason === "busy") refused.push(who);
+          }),
+        ),
+        Bun.sleep(1_000),
+      ]);
+      expect({
+        admis: sent.length - refused.length,
+        refusés: refused,
+      }).toEqual({ admis: 6, refusés: ["bob 3"] });
+    } finally {
+      held.release();
+    }
+    for (const { who, read } of sent)
+      if (who !== "bob 3") expect((await read).ok).toBe(true);
+    // Rien n'est parti pour le refusé.
     expect(held.service.received).toHaveLength(6);
     // Leurs PDF lus, les places derrière les têtes sont rendues : David en envoie quatre, une tête
     // et trois derrière, le plafond entier.

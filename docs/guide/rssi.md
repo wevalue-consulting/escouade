@@ -937,11 +937,17 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
     attente. Comme la lecture sur place, une voie par personne : ses PDF passent l'un après l'autre,
     huit au plus en cours ou en attente, et elle ne remplit pas seule la file. Pour tout le serveur,
     16 PDF au plus attendent derrière le premier de leur voie, toutes personnes confondues (#389),
-    la règle de la lecture sur place. Le premier PDF d'une personne n'y compte pas. Chacun de ces
-    PDF est tenu en mémoire, 8 Mo au plus : 128 Mo au pire, au lieu de 560 Mo sans ce plafond (les
-    dix premiers PDF de la file, deux en cours et huit en attente, suivis chacun de sept PDF de leur
-    voie). Le délai de 60 secondes bornait le temps de l'attente, pas le nombre de PDF tenus. Au-delà
-    de ces bornes : « réessayez ».
+    la règle de la lecture sur place. Le premier PDF d'une personne n'y compte pas. Chaque PDF qui
+    attend l'OCR est tenu en mémoire, 8 Mo au plus. Le calcul du pire cas (#404) :
+    - dix premiers PDF de leur voie au plus, deux en cours et huit en attente : une voie n'a qu'une
+      place dans la file, et le premier PDF qui n'y trouve pas la sienne est refusé tout de suite ;
+    - derrière eux, seize PDF au plus avec ce plafond ; sans lui, sept par voie, soixante-dix ;
+    - soit 10 + 16 = 26 PDF, **208 Mo au pire**, au lieu de 10 + 70 = 80 PDF, 640 Mo, sans ce
+      plafond.
+
+    Les deux appels en cours tiennent en plus le corps de leur requête le temps de l'envoi : le PDF
+    en base64, environ 10,7 Mo, et ses copies. Le délai de 60 secondes bornait le temps de
+    l'attente, pas le nombre de PDF tenus. Au-delà de ces bornes : « réessayez ».
 
     Limite connue : la requête d'envoi reste ouverte 90 secondes, mais ce délai ne compte pas
     l'attente dans la file de la lecture sur place. Sous charge, un document peut donc partir chez
