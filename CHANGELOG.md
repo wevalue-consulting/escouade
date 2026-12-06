@@ -1062,8 +1062,15 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     garde le trait d'union conditionnel et les liants, comme un texte.
   - **Une ligne par champ** : dans le sujet, l'aperçu, les noms, les adresses, le titre, le lieu et
     les noms de fichiers, chaque fin de ligne devient une espace (CR, LF, CRLF, NEL, U+2028,
-    U+2029). `surUneLigne`, dans `server/src/documents/pdf-text.ts`, est la règle de la PR 325
-    (#310), posée là pour être partagée par les deux connecteurs.
+    U+2029). C'est `surUneLigne`, la règle de la messagerie IMAP (#310), reprise sans être
+    recopiée.
+  - **Les liens ne se détournent plus** (revue de la PR 332). Un sujet, un titre ou un nom de
+    fichier est le texte d'un lien Markdown vers Outlook ou SharePoint. Une barre oblique inverse,
+    un accent grave ou un `<` permettaient au tiers de faire mener ce lien à une adresse écrite plus
+    loin dans la ligne, par exemple dans le nom de l'expéditeur. Ils sont échappés, avec les
+    crochets, par une fonction partagée (`markdownLinkText`). Docs, Fichiers et Google Drive
+    écrivent leurs liens par la même fonction : un crochet y est échappé au lieu de devenir une
+    espace. Vérifié par l'analyseur Markdown de l'interface.
   - Un champ vidé par le nettoyage se dit comme une absence. Ni les limites, ni les permissions, ni
     les outils ne changent. Vérifié contre le faux Graph, avec un courriel, une invitation et des
     fichiers piégés.

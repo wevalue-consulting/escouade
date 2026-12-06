@@ -10,6 +10,7 @@ import {
   markdownFileName,
 } from "../src/plugins/lasuite-docs";
 import { startFakeLaSuite } from "./support/fake-lasuite";
+import { liensWeb, PIEGES_DE_LIEN } from "./support/liens-markdown";
 
 /**
  * Le serveur d'outils Docs, contre un faux Docs (API externe, serveur de ressources OIDC).
@@ -24,6 +25,9 @@ import { startFakeLaSuite } from "./support/fake-lasuite";
 const ALICE_NOTE = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
 const ALICE_CHILD = "aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa";
 const BRUNO_NOTE = "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb";
+/** Revue de la PR 332 : deux documents de Dora aux titres qui tentent de détourner leur lien. */
+const DORA_AUTOMATIQUE = "dddddddd-1111-4111-8111-dddddddddddd";
+const DORA_BARRE = "dddddddd-2222-4222-8222-dddddddddddd";
 const ALICE_SECRET =
   "Budget : 120 000 euros, à ne pas diffuser avant le comité.";
 
@@ -51,6 +55,20 @@ const fake = startFakeLaSuite({
       content: "Planning des congés.",
       readers: ["bruno"],
       editors: ["bruno"],
+    },
+    {
+      id: DORA_AUTOMATIQUE,
+      title: PIEGES_DE_LIEN.automatique.texte,
+      content: "Un lien piégé.",
+      readers: ["dora"],
+      editors: ["dora"],
+    },
+    {
+      id: DORA_BARRE,
+      title: PIEGES_DE_LIEN.barre.texte,
+      content: "Un lien piégé.",
+      readers: ["dora"],
+      editors: ["dora"],
     },
   ],
 });
@@ -606,5 +624,44 @@ describe("les morceaux", () => {
     expect(markdownFileName("Compte rendu")).toBe("Compte rendu.md");
     expect(markdownFileName("notes.MD")).toBe("notes.MD");
     expect(markdownFileName("x".repeat(252))).toHaveLength(255);
+  });
+});
+
+describe("un titre ne détourne pas le lien du document (revue de la PR 332)", () => {
+  const dora = () => ({
+    url: fake.docsApiUrl,
+    token: fake.issueAccessToken("dora"),
+  });
+  const lien = (id: string) => `${fake.docsOrigin}/docs/${id}/`;
+  const parAdresse = (a: { url: string }, b: { url: string }) =>
+    a.url.localeCompare(b.url);
+
+  test("dans une recherche et dans une lecture, chaque lien mène au document et montre son titre", async () => {
+    const trouve = await callTool(
+      dora(),
+      "search_documents",
+      { query: "evil" },
+      ENVIRONMENT,
+    );
+    expect(trouve.isError).toBe(false);
+    expect(liensWeb(trouve.text).sort(parAdresse)).toEqual(
+      [
+        {
+          url: lien(DORA_AUTOMATIQUE),
+          texte: PIEGES_DE_LIEN.automatique.texte,
+        },
+        { url: lien(DORA_BARRE), texte: PIEGES_DE_LIEN.barre.texte },
+      ].sort(parAdresse),
+    );
+    const lu = await callTool(
+      dora(),
+      "read_document",
+      { documentId: DORA_AUTOMATIQUE },
+      ENVIRONMENT,
+    );
+    expect(lu.isError).toBe(false);
+    expect(liensWeb(lu.text)).toEqual([
+      { url: lien(DORA_AUTOMATIQUE), texte: PIEGES_DE_LIEN.automatique.texte },
+    ]);
   });
 });

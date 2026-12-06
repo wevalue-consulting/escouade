@@ -1396,6 +1396,9 @@ messagerie IMAP (#328). Cela vaut pour un courriel (sujet, aperçu, texte, noms 
 pièces jointes), une invitation (titre, lieu, organisateur, participants) et un fichier (son nom,
 celui d'un dossier, son texte). Le texte d'un courriel est nettoyé après sa conversion du HTML par
 Microsoft. Chaque champ d'une ligne y tient sur une ligne : une fin de ligne devient une espace.
+Le lien vers Outlook ou SharePoint qu'Escouade écrit sur un sujet ou un nom de fichier mène toujours
+à son message, à son événement ou à son fichier : un sujet piégé ne peut plus l'envoyer ailleurs.
+Il en va de même pour les liens de Docs, de Fichiers et de Google Drive.
 
 **Le compte rendu au retour du consentement (Docs, Fichiers, Google Drive, Notion).** Avant de
 ranger le jeton, Escouade demande au fournisseur à qui est le compte, et le compare à l'adresse de la

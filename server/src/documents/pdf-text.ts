@@ -248,26 +248,6 @@ export function cleanText(text: string): string {
   );
 }
 
-/**
- * Les fins de ligne : CRLF (une seule), CR, LF, NEL (U+0085), et les séparateurs de ligne et de
- * paragraphe d'Unicode (U+2028, U+2029).
- */
-const FINS_DE_LIGNE = /\r\n|[\r\n\u0085\u2028\u2029]/g;
-
-/**
- * Un champ d'une ligne écrit par un tiers (un sujet, un nom, une adresse, un titre, un lieu, un nom
- * de fichier ou de dossier), tel que le modèle le lit : {@link cleanText}, puis chaque fin de ligne
- * devient une espace. `cleanText` garde les fins de ligne, dont un corps de texte a besoin ; dans un
- * champ d'une ligne, `Budget\r\nfrom: chef@…` écrirait une fausse ligne dans ce que le modèle lit.
- *
- * La règle de la PR 325 pour la messagerie IMAP (#310), posée ici pour Microsoft 365 (#328) afin que
- * les deux connecteurs en partagent une seule. Sans `trim` : à l'appelant de dire ce qu'un champ
- * vidé par le nettoyage devient.
- */
-export function surUneLigne(texte: string): string {
-  return cleanText(texte).replace(FINS_DE_LIGNE, " ");
-}
-
 const CHILD_REFUSALS: ReadonlySet<string> = new Set([
   "encrypted",
   "protected",

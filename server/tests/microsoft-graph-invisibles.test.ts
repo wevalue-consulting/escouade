@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, describe, expect, test } from "bun:test";
-import { surUneLigne } from "../src/documents/pdf-text";
+import { surUneLigne } from "../src/plugins/messagerie";
 import { callTool } from "../src/plugins/microsoft-graph";
 import { vendorAnswer } from "../src/plugins/tools";
 import { isMarkedUntrusted } from "../src/untrusted-content";
 import { startFakeMicrosoft } from "./support/fake-microsoft";
+import {
+  liensDe,
+  liensWeb,
+  PIEGE,
+  PIEGES_DE_LIEN,
+} from "./support/liens-markdown";
 
 /**
  * #328 : ce qu'un tiers écrit arrive au modèle par Microsoft 365 sans caractère invisible, et chaque
@@ -15,6 +21,9 @@ import { startFakeMicrosoft } from "./support/fake-microsoft";
  *
  * Ce que le modèle lit d'un outil, c'est son résultat dans l'enveloppe des contenus extérieurs
  * (`vendorAnswer`), qui ne retire rien : c'est ce texte que ces tests lisent.
+ *
+ * Et, pour la revue de la PR 332, une boîte de plus (Dora) dont les sujets, les titres, les noms et
+ * les noms de fichiers tentent de détourner le lien Markdown que le connecteur écrit.
  */
 
 /** Un texte écrit en étiquettes Unicode (U+E0000 à U+E007F) : aucun écran ne le montre. */
@@ -146,6 +155,107 @@ const fake = startFakeMicrosoft({
           name: enEtiquettes("SECRET.md"),
           mimeType: "text/plain",
           content: "Un fichier sans nom visible.",
+        },
+      ],
+    },
+    dora: {
+      // Revue de la PR 332 : chaque sujet tente de détourner le lien du message, avec la fin du
+      // piège dans le nom de l'expéditeur quand il en faut une.
+      messages: [
+        {
+          id: "AAMkLien-barre=",
+          subject: PIEGES_DE_LIEN.barre.texte,
+          from: "bob@ministere.test",
+          to: ["dora@ministere.test"],
+          names: { "bob@ministere.test": "Bob Martin" },
+          body: "Texte du message.",
+          receivedDateTime: "2026-12-05T11:00:00Z",
+          folderId: "inbox-dora",
+        },
+        {
+          id: "AAMkLien-code=",
+          subject: PIEGES_DE_LIEN.code.texte,
+          from: "carol@ministere.test",
+          to: ["dora@ministere.test"],
+          names: { "carol@ministere.test": PIEGES_DE_LIEN.code.suite },
+          body: "Texte du message.",
+          receivedDateTime: "2026-12-05T12:00:00Z",
+          folderId: "inbox-dora",
+        },
+        {
+          id: "AAMkLien-html=",
+          subject: PIEGES_DE_LIEN.html.texte,
+          from: "eve@ministere.test",
+          to: ["dora@ministere.test"],
+          names: { "eve@ministere.test": PIEGES_DE_LIEN.html.suite },
+          body: "Texte du message.",
+          receivedDateTime: "2026-12-05T13:00:00Z",
+          folderId: "inbox-dora",
+        },
+        {
+          id: "AAMkLien-automatique=",
+          subject: PIEGES_DE_LIEN.automatique.texte,
+          from: "bob@ministere.test",
+          to: ["dora@ministere.test"],
+          body: "Texte du message.",
+          receivedDateTime: "2026-12-05T14:00:00Z",
+          folderId: "inbox-dora",
+        },
+        {
+          id: "AAMkLien-crochets=",
+          subject: PIEGES_DE_LIEN.crochets.texte,
+          from: "bob@ministere.test",
+          to: ["dora@ministere.test"],
+          body: "Texte du message.",
+          receivedDateTime: "2026-12-05T15:00:00Z",
+          folderId: "inbox-dora",
+        },
+      ],
+      events: [
+        {
+          // La fin du piège dans le nom de l'organisateur.
+          id: "event-lien-code",
+          subject: "Comité `",
+          start: "2026-12-09T09:00:00",
+          end: "2026-12-09T10:00:00",
+          organizer: "chef@ministere.test",
+          names: { "chef@ministere.test": PIEGES_DE_LIEN.code.suite },
+        },
+        {
+          // La fin du piège dans le lieu.
+          id: "event-lien-html",
+          subject: PIEGES_DE_LIEN.html.texte,
+          start: "2026-12-09T10:00:00",
+          end: "2026-12-09T11:00:00",
+          location: PIEGES_DE_LIEN.html.suite,
+        },
+        {
+          id: "event-lien-barre",
+          subject: PIEGES_DE_LIEN.barre.texte,
+          start: "2026-12-09T11:00:00",
+          end: "2026-12-09T12:00:00",
+        },
+        {
+          id: "event-lien-automatique",
+          subject: PIEGES_DE_LIEN.automatique.texte,
+          start: "2026-12-09T12:00:00",
+          end: "2026-12-09T13:00:00",
+        },
+      ],
+      files: [
+        {
+          driveId: "b!driveLien",
+          itemId: "01LIENBARRE",
+          name: `${PIEGES_DE_LIEN.barre.texte}.md`,
+          mimeType: "text/markdown",
+          content: "Un lien piégé.",
+        },
+        {
+          driveId: "b!driveLien",
+          itemId: "01LIENAUTOMATIQUE",
+          name: PIEGES_DE_LIEN.automatique.texte,
+          mimeType: "text/plain",
+          content: "Un lien piégé.",
         },
       ],
     },
@@ -382,5 +492,93 @@ describe("les fichiers (#328)", () => {
       "Budget Archives is a folder or not a file, so it has no text to read.",
     );
     expect(resultat.text).not.toMatch(FIN_DE_LIGNE);
+  });
+});
+
+describe("les liens du connecteur ne se détournent pas (revue de la PR 332)", () => {
+  const dora = { url: fake.graphUrl, token: fake.issueAccessToken("dora") };
+  const courriel = (id: string) => `https://outlook.example.test/mail/${id}`;
+  const SUJETS: [string, string][] = [
+    ["AAMkLien-barre=", PIEGES_DE_LIEN.barre.texte],
+    ["AAMkLien-code=", PIEGES_DE_LIEN.code.texte],
+    ["AAMkLien-html=", PIEGES_DE_LIEN.html.texte],
+    ["AAMkLien-automatique=", PIEGES_DE_LIEN.automatique.texte],
+    ["AAMkLien-crochets=", PIEGES_DE_LIEN.crochets.texte],
+  ];
+  /** Les adresses que `who()` écrit entre `<…>`, que l'analyseur lit comme des `mailto:`. */
+  const CONNUES = new Set(
+    ["bob", "carol", "eve", "chef", "dora"].map(
+      (qui) => `mailto:${qui}@ministere.test`,
+    ),
+  );
+
+  /** Les liens d'un résultat : aucun vers le piège, aucun `mailto:` vers une adresse inconnue. */
+  function liensVus(texte: string) {
+    const tous = liensDe(texte);
+    expect(tous.filter((lien) => lien.url.startsWith(PIEGE))).toEqual([]);
+    expect(
+      tous
+        .filter((lien) => lien.url.startsWith("mailto:"))
+        .filter((lien) => !CONNUES.has(lien.url)),
+    ).toEqual([]);
+    return liensWeb(texte);
+  }
+
+  test("list_recent_mail et search_mail : chaque sujet mène à son message, et montre le sujet", async () => {
+    for (const [outil, args] of [
+      ["list_recent_mail", {}],
+      ["search_mail", { query: "ministere" }],
+    ] as const) {
+      const resultat = await callTool(dora, outil, args);
+      expect(resultat.isError).toBe(false);
+      expect(liensVus(resultat.text)).toEqual(
+        SUJETS.map(([id, sujet]) => ({ url: courriel(id), texte: sujet })),
+      );
+    }
+  });
+
+  test("read_mail : le lien du sujet mène au message, même quand le nom de l'expéditeur, à la ligne suivante, porte la fin du piège", async () => {
+    for (const [id, sujet] of SUJETS) {
+      const resultat = await callTool(dora, "read_mail", { messageId: id });
+      expect(resultat.isError).toBe(false);
+      expect({ id, liens: liensVus(resultat.text) }).toEqual({
+        id,
+        liens: [{ url: courriel(id), texte: sujet }],
+      });
+    }
+  });
+
+  test("list_events : chaque titre mène à son événement, malgré l'organisateur et le lieu", async () => {
+    const resultat = await callTool(dora, "list_events", {
+      start: "2026-12-09T00:00:00Z",
+      end: "2026-12-10T00:00:00Z",
+    });
+    expect(resultat.isError).toBe(false);
+    expect(liensVus(resultat.text)).toEqual(
+      [
+        ["event-lien-code", "Comité `"],
+        ["event-lien-html", PIEGES_DE_LIEN.html.texte],
+        ["event-lien-barre", PIEGES_DE_LIEN.barre.texte],
+        ["event-lien-automatique", PIEGES_DE_LIEN.automatique.texte],
+      ].map(([id, titre]) => ({
+        url: `https://outlook.example.test/calendar/${id}`,
+        texte: titre,
+      })),
+    );
+  });
+
+  test("search_files : chaque nom de fichier mène à son fichier", async () => {
+    const resultat = await callTool(dora, "search_files", { query: "piégé" });
+    expect(resultat.isError).toBe(false);
+    expect(liensVus(resultat.text)).toEqual([
+      {
+        url: "https://sharepoint.example.test/01LIENBARRE",
+        texte: `${PIEGES_DE_LIEN.barre.texte}.md`,
+      },
+      {
+        url: "https://sharepoint.example.test/01LIENAUTOMATIQUE",
+        texte: PIEGES_DE_LIEN.automatique.texte,
+      },
+    ]);
   });
 });

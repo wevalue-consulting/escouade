@@ -1,5 +1,6 @@
 import { cutAtCodeUnits } from "../channels/text";
 import { appsPage } from "../edition";
+import { markdownLinkText } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 
 /**
@@ -309,12 +310,13 @@ function fileLine(file: DriveFile): string {
    * reader can click, and one the model can carry into its own prose when it cites the file. A bare
    * URL depends on the renderer choosing to autolink, and reads as noise when it does not.
    *
-   * The brackets in the name are escaped because a `]` in a file name would otherwise close the link
-   * text early and leave the rest of the name and the URL as literal characters on screen.
+   * The name is escaped (`markdownLinkText`) because a `]` in a file name would otherwise close the
+   * link text early, and a `\`, a backtick or a `<` could send the link to an address written later
+   * on the line (Escouade, review of PR 332).
    */
   const parts = [
     file.webViewLink
-      ? `[${name.replace(/\[/g, "\\[").replace(/\]/g, "\\]")}](${file.webViewLink})`
+      ? `[${markdownLinkText(name)}](${file.webViewLink})`
       : name,
   ];
   if (file.mimeType) parts.push(file.mimeType);

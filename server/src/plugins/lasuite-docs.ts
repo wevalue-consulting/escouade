@@ -3,6 +3,7 @@
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
 import { laSuiteFor } from "./catalogue";
 import { asResult } from "./google-drive-rest";
+import { markdownLinkText } from "./markdown-link";
 import type { McpCallResult, McpTool } from "./mcp";
 
 /**
@@ -393,9 +394,12 @@ function documentLink(origin: string, id: string): string {
   return `${origin}/docs/${id}/`;
 }
 
-/** Un titre lisible dans un lien Markdown. */
+/**
+ * Un titre lisible dans un lien Markdown, sur une ligne, qui ne détourne pas le lien
+ * ({@link markdownLinkText}, revue de la PR 332).
+ */
 function linkText(title: string): string {
-  return title.replace(/[[\]\n\r]/g, " ").trim() || "(untitled)";
+  return markdownLinkText(title.replace(/[\n\r]/g, " ").trim() || "(untitled)");
 }
 
 /** Une ligne de liste par document, et les identifiants listés. */

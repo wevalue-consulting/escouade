@@ -11,11 +11,12 @@ import {
   extractPdfText,
   pdfCutNote,
   pdfFileRefusal,
-  surUneLigne,
 } from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
+import { markdownLinkText } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
+import { surUneLigne } from "./messagerie";
 
 /**
  * Microsoft 365 par Microsoft Graph : le serveur d'outils du connecteur, hébergé dans le processus.
@@ -508,10 +509,15 @@ type Event = {
  * personne voit.
  *
  * Un champ d'une ligne (sujet, aperçu, noms et adresses, titre et lieu d'un événement, nom de
- * fichier, de dossier ou de pièce jointe) passe par `surUneLigne` : `cleanText`, puis chaque fin de
- * ligne devient une espace, pour qu'il n'écrive pas une fausse ligne (`from:`, `attendees:`, un
- * faux message d'une liste) dans ce que le modèle lit. Un corps de texte (un courriel, un fichier)
- * garde ses lignes.
+ * fichier, de dossier ou de pièce jointe) passe par `surUneLigne`, la règle de la messagerie IMAP
+ * (#310), reprise sans être recopiée : `cleanText`, puis chaque fin de ligne devient une espace,
+ * pour qu'il n'écrive pas une fausse ligne (`from:`, `attendees:`, un faux message d'une liste)
+ * dans ce que le modèle lit. Un corps de texte (un courriel, un fichier) garde ses lignes.
+ *
+ * Le sujet d'un message ou d'une invitation et le nom d'un fichier sont aussi le texte d'un lien
+ * Markdown vers Outlook ou SharePoint : `markdownLinkText` y échappe ce qui détournerait ce lien vers
+ * une adresse écrite plus loin dans la ligne, par exemple dans le nom de l'expéditeur (revue de la
+ * PR 332).
  *
  * Le corps d'un courriel arrive en texte : Graph convertit le HTML (`Prefer:
  * outlook.body-content-type="text"`), et c'est ce texte qui est nettoyé. Nettoyer le HTML brut ne
@@ -532,17 +538,15 @@ const who = (recipient: Recipient | undefined) => {
   return address || name || "(unknown)";
 };
 
-/** Le texte d'un lien markdown, sans crochets qui le refermeraient trop tôt. */
-const linkText = (value: string) =>
-  value.replace(/\[/g, "\\[").replace(/\]/g, "\\]");
-
 /** Combien de caractères de l'aperçu d'un message une liste montre. */
 const PREVIEW_CHARS = 200;
 
 function messageLine(message: Message): string {
   const subject = cleanField(message.subject) || "(no subject)";
   const parts = [
-    message.webLink ? `[${linkText(subject)}](${message.webLink})` : subject,
+    message.webLink
+      ? `[${markdownLinkText(subject)}](${message.webLink})`
+      : subject,
     `from ${who(message.from)}`,
   ];
   if (message.receivedDateTime) parts.push(message.receivedDateTime);
@@ -558,7 +562,9 @@ function messageLine(message: Message): string {
 function eventLine(event: Event): string {
   const subject = cleanField(event.subject) || "(no title)";
   const parts = [
-    event.webLink ? `[${linkText(subject)}](${event.webLink})` : subject,
+    event.webLink
+      ? `[${markdownLinkText(subject)}](${event.webLink})`
+      : subject,
     `${event.start?.dateTime ?? "?"}Z → ${event.end?.dateTime ?? "?"}Z`,
   ];
   const location = cleanField(event.location?.displayName);
@@ -829,7 +835,9 @@ export async function callTool(
 
     const subject = cleanField(message.subject) || "(no subject)";
     const lines = [
-      message.webLink ? `[${linkText(subject)}](${message.webLink})` : subject,
+      message.webLink
+        ? `[${markdownLinkText(subject)}](${message.webLink})`
+        : subject,
       `from: ${who(message.from)}`,
       `to: ${(message.toRecipients ?? []).map(who).join(", ") || "(nobody)"}`,
     ];
@@ -1095,7 +1103,9 @@ export async function callTool(
       // Le nom d'un fichier ou d'un dossier, choisi par qui l'a déposé.
       const name = cleanField(resource?.name) || "(untitled)";
       const parts = [
-        resource?.webUrl ? `[${linkText(name)}](${resource.webUrl})` : name,
+        resource?.webUrl
+          ? `[${markdownLinkText(name)}](${resource.webUrl})`
+          : name,
       ];
       if (resource?.file?.mimeType) parts.push(resource.file.mimeType);
       if (resource?.lastModifiedDateTime)

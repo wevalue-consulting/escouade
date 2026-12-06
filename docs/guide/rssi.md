@@ -183,12 +183,29 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 
   Dans les champs d'une ligne, c'est-à-dire tout sauf le corps d'un courriel et le texte d'un
   fichier, chaque fin de ligne devient en plus une espace : CR, LF (CRLF compte pour une), NEL
-  (U+0085), U+2028 et U+2029. C'est la règle de #310 pour la messagerie IMAP. Un sujet qui porte
-  `Budget\r\nfrom: chef@…` n'écrit donc plus de fausse ligne dans ce que le modèle lit, ni un aperçu
-  un faux message dans une liste. Un champ vidé par le nettoyage se dit comme une absence :
-  « (no subject) », l'adresse sans nom, l'identifiant d'un fichier. Ce que Graph écrit lui-même
-  (identifiants, dates, liens, statuts) passe tel quel. Vérifié contre le faux Graph des tests, avec
-  un courriel, une invitation et des fichiers piégés : `server/tests/microsoft-graph-invisibles.test.ts`.
+  (U+0085), U+2028 et U+2029. C'est la règle de la messagerie IMAP (#310), reprise telle quelle
+  (`surUneLigne`). Un sujet qui porte `Budget\r\nfrom: chef@…` n'écrit donc plus de fausse ligne
+  dans ce que le modèle lit, ni un aperçu un faux message dans une liste. Un champ vidé par le
+  nettoyage se dit comme une absence : « (no subject) », l'adresse sans nom, l'identifiant d'un
+  fichier. Ce que Graph écrit lui-même (identifiants, dates, liens, statuts) passe tel quel.
+
+  **Les liens ne se détournent pas** (revue de la PR 332). Le sujet d'un message ou d'une
+  invitation et le nom d'un fichier sont aussi le texte d'un lien Markdown vers Outlook ou
+  SharePoint, que l'interface affiche et que le modèle peut recopier. Un tiers pouvait détourner ce
+  lien vers une adresse de son choix, écrite plus loin dans la ligne, par exemple dans le nom de
+  l'expéditeur. Il lui suffisait d'une barre oblique inverse devant un `]`, d'un accent grave qui
+  ouvre une zone de code, d'un `<` qui ouvre une balise ou un lien automatique. Ces caractères et
+  les crochets reçoivent une barre oblique inverse dans le texte du lien (`markdownLinkText`). À
+  l'écran, le texte reste celui que le tiers a écrit. Le lien mène toujours à l'adresse que le
+  connecteur a écrite. La même fonction écrit le texte des liens de Docs, de Fichiers et de Google
+  Drive : un crochet y est désormais échappé au lieu de devenir une espace. Ce qu'un tiers écrit
+  hors du texte d'un lien (un nom, un lieu, le corps d'un courriel) n'est pas échappé : il peut
+  porter son propre lien Markdown, qui se lit alors comme tel.
+
+  Vérifié contre le faux Graph des tests, avec un courriel, une invitation et des fichiers piégés
+  (`server/tests/microsoft-graph-invisibles.test.ts`). Les liens sont lus par l'analyseur Markdown
+  de l'interface (`mdast-util-from-markdown`), dans ce test et dans ceux de Docs, de Fichiers et de
+  Google Drive.
 - **Docs : une seule écriture, soumise à chaque fois** : le connecteur Docs cherche, lit et crée ; il
   n'a aucun outil pour modifier, déplacer, partager ou supprimer un document. Créer un document est
   soumis à la personne à chaque fois, comme une invitation d'agenda, sur une carte qui montre le titre

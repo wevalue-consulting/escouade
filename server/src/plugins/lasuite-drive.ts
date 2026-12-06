@@ -16,6 +16,7 @@ import { laSuiteDriveFor } from "./catalogue";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
 import { storageUrlAdmitted } from "./lasuite";
 import { documentIdSegment, jsonWithin } from "./lasuite-docs";
+import { markdownLinkText } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 
 /**
@@ -227,9 +228,12 @@ function cleanName(value: unknown, fallback: string): string {
   return name || fallback;
 }
 
-/** Un titre lisible dans un lien Markdown. */
+/**
+ * Un titre lisible dans un lien Markdown, sur une ligne, qui ne détourne pas le lien
+ * ({@link markdownLinkText}, revue de la PR 332).
+ */
 function linkText(title: string): string {
-  return title.replace(/[[\]\n\r]/g, " ").trim() || "(untitled)";
+  return markdownLinkText(title.replace(/[\n\r]/g, " ").trim() || "(untitled)");
 }
 
 /** Le plus long corps d'une réponse d'erreur lu : son détail est coupé à 300 caractères. */
