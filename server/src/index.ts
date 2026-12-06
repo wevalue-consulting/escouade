@@ -133,6 +133,7 @@ import {
   createGroupConversations,
   createGroupStore,
   groupSourceForRun,
+  purgeSettledGroupTurns,
 } from "./channels/group";
 import { createModelChoices } from "./channels/model-choice";
 import { installPdfOcr } from "./channels/pdf-attachments";
@@ -351,7 +352,7 @@ import { createUserPreferencesStore } from "./user-preferences";
 import { createVoiceSessionStore } from "./voice/sessions";
 import { createVoiceSummarizer } from "./voice/summary";
 import { readAuditEvent, readWhatIfVocabulary } from "./what-if";
-import { repeatAfterEach } from "./work/loop";
+import { repeatAfterEach, repeatHousekeeping } from "./work/loop";
 import { createWorkQueue, type WorkOfferedListener } from "./work/queue";
 
 const config = loadConfig();
@@ -2724,9 +2725,10 @@ const wakeUpSweep = repeatAfterEach(async () => {
     );
   }
 }, 5_000);
-const wakeUpReaper = repeatAfterEach(async () => {
+// Escouade (#410) : une minute après le démarrage, puis toutes les heures.
+const wakeUpReaper = repeatHousekeeping(async () => {
   await wakeUpRunner.reap().catch(() => 0);
-}, 60 * 60_000);
+});
 const deliverySweeps = DELIVERY_WORK_KINDS.map((kind) =>
   repeatAfterEach(async () => {
     try {
@@ -2757,6 +2759,26 @@ const groupSweep = repeatAfterEach(async () => {
     );
   }
 }, 1_000);
+/*
+ * Escouade (#410) : les tours de groupe réglés quittent la file sept jours plus tard. À part de la
+ * boucle des groupes, pour qu'une purge en échec ne retarde aucun tour. Chaque réplica purge : ce
+ * sont des suppressions par âge, deux font comme une.
+ */
+const groupTurnReaper = repeatHousekeeping(async () => {
+  try {
+    const purged = await purgeSettledGroupTurns(approvalQueue);
+    if (purged > 0)
+      console.info(JSON.stringify({ type: "group-turns-purged", purged }));
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        type: "group-turn-purge-error",
+        error: error instanceof Error ? error.message : String(error),
+        timestamp: new Date().toISOString(),
+      }),
+    );
+  }
+});
 
 const personResponseSweep = repeatAfterEach(
   createPersonResponseTick({
@@ -2839,22 +2861,20 @@ const reaper = createHandoffRunner({
     },
   },
 });
-repeatAfterEach(
-  async () => {
-    try {
-      const purged = await reaper.reap();
-      if (purged > 0) {
-        console.info(JSON.stringify({ type: "bot-handoff-reaped", purged }));
-      }
-    } catch (error) {
-      console.warn(
-        "[handoff] hops that are over could not be dropped:",
-        error instanceof Error ? error.message : error,
-      );
+// Escouade (#410) : une minute après le démarrage, puis toutes les heures.
+repeatHousekeeping(async () => {
+  try {
+    const purged = await reaper.reap();
+    if (purged > 0) {
+      console.info(JSON.stringify({ type: "bot-handoff-reaped", purged }));
     }
-  },
-  60 * 60 * 1_000,
-);
+  } catch (error) {
+    console.warn(
+      "[handoff] hops that are over could not be dropped:",
+      error instanceof Error ? error.message : error,
+    );
+  }
+});
 
 /*
  * Naming conversations, in the API process rather than `worker/`, which the single-image container
@@ -3312,6 +3332,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     approvalResumeReaper.stop();
     personResponseSweep.stop();
     groupSweep.stop();
+    groupTurnReaper.stop();
     recorderExpirySweep.stop();
     unfinishedRevocationSweep.stop();
     for (const sweep of deliverySweeps) sweep.stop();

@@ -51,6 +51,44 @@ import type { WorkQueue } from "../work/queue";
 
 export const GROUP_TURN_KIND = "group.turn";
 
+/** Escouade (#410) : combien de fois la boucle des groupes prend un tour (`sweep`). */
+export const GROUP_TURN_ATTEMPTS = 2;
+
+/**
+ * Escouade (#410) : combien de temps un tour de groupe reste en file une fois fini, ou arrêté à ses
+ * {@link GROUP_TURN_ATTEMPTS} essais. Rien ne le purgeait : chaque message d'un groupe, et chaque
+ * réponse qu'un collègue IA y adressait à un autre, laissait sa ligne pour toujours, le texte du
+ * message compris.
+ *
+ * CE QUI LIT UN TOUR RÉGLÉ, et pourquoi le purger au bout de sept jours ne change rien :
+ * - la boucle ne prend que les tours non finis, sous leur plafond d'essais ;
+ * - l'envoi d'un message au groupe (`submitGroupTurn`) se garde par le message de groupe
+ *   (`group_messages`), gardé avec la conversation : le même envoi refait ne fait rien, que son
+ *   tour soit en file ou non ;
+ * - le tour adressé par un collègue IA à un autre (`${replyId}>${peer}`) est offert pendant le tour
+ *   qui l'adresse, et ce tour n'est rejoué que pendant son bail (15 min), pas une semaine après.
+ *   Offert de nouveau quand même, il ne referait rien : chaque collègue IA ne répond qu'une fois à
+ *   un tour, par le message de groupe de sa réponse (`start` rend `"done"`) ;
+ * - la purge des questions (`approvals/purge.ts`, `NO_ANSWER_LEFT`) garde une question répondue
+ *   dans un groupe par son tour ou par son message de groupe : le message suffit, et il reste.
+ *
+ * Sept jours, comme les reprises et les questions : le temps de lire la raison d'un tour arrêté
+ * (`last_error`).
+ */
+export const GROUP_TURN_RETENTION_MS = 7 * 24 * 60 * 60_000;
+
+/** Escouade (#410) : retire les tours de groupe finis, ou arrêtés, depuis `GROUP_TURN_RETENTION_MS`. */
+export function purgeSettledGroupTurns(
+  queue: Pick<WorkQueue, "purge">,
+): Promise<number> {
+  return queue.purge({
+    kind: GROUP_TURN_KIND,
+    olderThanMs: GROUP_TURN_RETENTION_MS,
+    // Le plafond de la boucle, pas celui de la file : à 5, un tour arrêté resterait pour toujours.
+    maxAttempts: GROUP_TURN_ATTEMPTS,
+  });
+}
+
 export type GroupMessage = typeof groupMessages.$inferSelect;
 export type GroupBot = { id: string; name: string };
 
@@ -1273,7 +1311,7 @@ export function createGroupConversations(deps: {
         owner: deps.owner,
         leaseMs: 15 * 60_000,
         limit: 1,
-        maxAttempts: 2,
+        maxAttempts: GROUP_TURN_ATTEMPTS,
       });
       if (!item) return false;
       const turn = turnSchema.parse(item.payload);

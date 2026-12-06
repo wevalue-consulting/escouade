@@ -1132,6 +1132,16 @@ comme une réponse finie. La réponse reste dans la conversation. Ce qui se lit 
 
 La purge passe une minute après le démarrage du serveur, puis toutes les heures.
 
+Les tours des conversations de groupe (un message d'une personne au groupe, ou la réponse qu'un
+collègue IA y adresse à un autre) quittent la file sept jours après qu'ils sont finis, ou arrêtés à
+leurs deux essais (journal `group-turns-purged`, #410). Le message et les réponses restent dans la
+conversation : le même message envoyé de nouveau ne relance aucun tour.
+
+Les autres boucles de ménage horaires (les réveils passés, les relais finis, les tours de groupe)
+passent elles aussi une minute après le démarrage, puis toutes les heures (#410). Elles
+attendaient leur heure : un serveur redémarré plus d'une fois par heure ne les faisait jamais
+passer.
+
 ### Suivre une demande dans le registre
 
 **Disponible.** Chaque demande faite à un collègue IA ouvre une **chaîne** : un identifiant que

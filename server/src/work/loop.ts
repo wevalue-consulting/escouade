@@ -71,3 +71,30 @@ export function repeatAfterEach(
     },
   };
 }
+
+/** Escouade (#410) : le rythme d'une boucle de ménage, une heure entre deux passages. */
+export const HOUSEKEEPING_EVERY_MS = 60 * 60_000;
+/**
+ * Escouade (#410) : son premier passage, une minute après le démarrage, comme la purge des
+ * validations (`APPROVAL_PURGE_FIRST_MS`, #397) et la conservation du registre
+ * (`audit-retention.ts`).
+ */
+export const HOUSEKEEPING_FIRST_MS = 60_000;
+
+/**
+ * Escouade (#410) : une boucle de ménage horaire (des suppressions par âge), dont le premier passage
+ * vient {@link HOUSEKEEPING_FIRST_MS} après le démarrage, sur une minuterie qui ne le retarde pas.
+ * Elle attendait son heure avant de passer : un serveur redémarré plus d'une fois par heure ne
+ * faisait jamais son ménage.
+ */
+export function repeatHousekeeping(
+  work: () => Promise<void>,
+  schedule?: Parameters<typeof repeatAfterEach>[2],
+): Repeating {
+  return repeatAfterEach(
+    work,
+    HOUSEKEEPING_EVERY_MS,
+    schedule,
+    HOUSEKEEPING_FIRST_MS,
+  );
+}
