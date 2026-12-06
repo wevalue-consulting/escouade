@@ -363,10 +363,11 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
     fréquent dans les noms et les adresses que le modèle recopie.
   - **Les adresses** (#358). Une adresse de courriel écrite par un tiers n'arrive au modèle que
     valide, sinon elle est remplacée par une phrase fixe, `(unreadable address)`, qui ne recopie
-    rien (`adresseLue`). Elle n'est jamais nettoyée ni coupée : nettoyée, elle en nommerait une
-    autre. Une adresse valide a une partie locale ASCII, faite de caractères d'atome et de points
-    (RFC 5322), sans `&`, accent grave ni `!`. Son domaine est un nom d'hôte. Elle tient en 254
-    caractères et le nettoyage ne la change pas.
+    rien (`adresseLue`). Elle n'est ni nettoyée ni coupée : nettoyée, elle en nommerait une autre.
+    Seuls ses deux bouts perdent leurs espaces (`trim`), et JavaScript y compte aussi U+FEFF,
+    U+2028, U+00A0 et U+3000. Une adresse valide a une partie locale ASCII, faite de caractères
+    d'atome et de points (RFC 5322), sans `&`, accent grave ni `!`. Son domaine est un nom d'hôte.
+    Elle tient en 254 caractères, et le nettoyage ne change rien entre ses deux bouts.
     - Un domaine internationalisé se lit en punycode. `chef@ministеre.test`, au `е` cyrillique,
       arrive en `chef@xn--ministre-h8g.test` : le modèle et l'écran ne le confondent plus avec
       `ministere.test`. Il doit revenir à lui-même par `domainToUnicode`, sinon il est refusé : une
@@ -397,15 +398,32 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
     Streamdown) : une adresse `https://…`, `www.…` ou un courriel écrits en clair dans un nom y
     deviennent des liens. Ces liens montrent leur adresse, mais ils restent cliquables. Dans un nom
     cité, la barre oblique inverse qui échappe un `"` disparaît à l'écran, où on lit `"Chef "x""` ;
-    le modèle, lui, lit la citation exacte.
+    le modèle, lui, lit la citation exacte. Pendant l'affichage d'un résultat, Streamdown complète le
+    Markdown inachevé (`remend`), sans tenir compte des barres obliques : un champ `[x](https://…`
+    sans `)`, en fin de résultat, ne montre plus la suite de sa ligne. Aucun lien n'est fait, et cela
+    existait avant #346.
+  - **Trois connecteurs ne suivent pas cette règle.**
+    - **Notion** est un serveur MCP distant (`mcp.notion.com`) : Escouade n'écrit pas ses lignes, et
+      ce qu'un tiers écrit dans une page arrive avec son Markdown.
+    - **Grist** écrit chaque enregistrement en JSON sur une ligne de liste
+      (`server/src/plugins/grist.ts`), que l'interface lit en Markdown. Un champ
+      `![x](https://…)` y fait une image, chargée à l'affichage (mesuré par la revue de la PR 366).
+      Quiconque peut écrire dans le document peut donc faire charger une adresse à qui lit le
+      résultat.
+    - **SearXNG** : l'interface montre son résultat en bloc JSON, sans le lire en Markdown, mais le
+      modèle lit brut les titres et extraits des pages.
+
+    Grist et SearXNG sont suivis par #367 (point 5).
 
   Vérifié contre le faux Graph des tests, avec un courriel, une invitation et des fichiers piégés
   (`server/tests/microsoft-graph-invisibles.test.ts`). Pour #346 et #358, une boîte de tiers piégée
   (`server/tests/microsoft-graph-tiers.test.ts`) et la messagerie de test (dossier `Tiers` de
-  `server/tests/messagerie.integration.test.ts`) servent aussi. Les liens et les blocs sont lus par
-  l'analyseur Markdown de l'interface (`mdast-util-from-markdown`), dans ces tests et dans ceux de
-  Docs, de Fichiers, de Google Drive et des pièces jointes. Chaque correction a son mutant écrit à
-  la main, tué par ces tests.
+  `server/tests/messagerie.integration.test.ts`) servent aussi. Les liens et les blocs sont lus
+  comme l'interface les lit : `mdast-util-from-markdown` avec GFM (`micromark-extension-gfm` et
+  `mdast-util-gfm`, les réglages par défaut de `remark-gfm` dans Streamdown), tableaux compris. Cela
+  vaut pour ces tests et pour ceux de Docs, de Fichiers et de Google Drive
+  (`server/tests/support/liens-markdown.ts`). Chaque correction a son mutant écrit à la main, tué
+  par ces tests.
 - **Docs : une seule écriture, soumise à chaque fois** : le connecteur Docs cherche, lit et crée ; il
   n'a aucun outil pour modifier, déplacer, partager ou supprimer un document. Créer un document est
   soumis à la personne à chaque fois, comme une invitation d'agenda, sur une carte qui montre le titre

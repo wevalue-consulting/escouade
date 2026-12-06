@@ -3,21 +3,41 @@
 /**
  * Les liens d'un résultat d'outil, tels que l'interface les lit (revue de la PR 332, #328).
  *
- * L'interface affiche un résultat par streamdown, qui le lit avec `mdast-util-from-markdown`
- * (CommonMark) : c'est le même analyseur, celui que le serveur utilise déjà (`channels/text.ts`).
+ * L'interface affiche un résultat par Streamdown 2.6.0 (`app/src/components/channels/tool-activity.tsx`).
+ * Streamdown le lit par `remark-parse` (`mdast-util-from-markdown`, CommonMark) et `remark-gfm` 4.0.1
+ * avec ses réglages par défaut, soit `micromark-extension-gfm` 3.0.0 et `mdast-util-gfm` 3.1.0 :
+ * tableaux, barré, notes, cases à cocher et liens littéraux. Ce support lit de même (revue de la
+ * PR 366 : lu sans GFM, un tableau écrit par un tiers passait inaperçu). Il ne refait pas le
+ * pré-traitement de Streamdown en cours de flux (`remend`), ni `rehype-raw` et `rehype-sanitize`.
  * Un lien écrit par un connecteur (`[sujet](adresse)`) doit mener à cette adresse et nulle part
  * ailleurs, quoi que contienne le texte venu d'un tiers.
  */
-import { fromMarkdown } from "mdast-util-from-markdown";
+import { type Extension, fromMarkdown } from "mdast-util-from-markdown";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+import { gfm } from "micromark-extension-gfm";
 
 type Noeud = {
   type: string;
   url?: string;
   value?: string;
   children?: Noeud[];
+  position?: { start: { offset?: number }; end: { offset?: number } };
 };
 
 export type Lien = { url: string; texte: string };
+
+/**
+ * Un texte lu comme l'interface le lit : CommonMark, puis GFM.
+ *
+ * `mdast-util-gfm` a sa propre copie de `mdast-util-from-markdown` (2.0.3, celle du serveur est la
+ * 2.1.0) : ses types d'extension ne se reconnaissent pas, mais ils décrivent le même objet.
+ */
+function lire(markdown: string): Noeud {
+  return fromMarkdown(markdown, {
+    extensions: [gfm()],
+    mdastExtensions: [gfmFromMarkdown() as unknown as Extension[]],
+  }) as Noeud;
+}
 
 /** Le texte qu'un nœud montre à l'écran, liens imbriqués compris. */
 function texteDe(noeud: Noeud): string {
@@ -25,16 +45,45 @@ function texteDe(noeud: Noeud): string {
   return (noeud.children ?? []).map(texteDe).join("");
 }
 
-/** Chaque lien du texte, dans l'ordre, avec l'adresse où il mène et le texte qu'il montre. */
-export function liensDe(markdown: string): Lien[] {
-  const liens: Lien[] = [];
+/**
+ * Un lien littéral de GFM : une adresse écrite en clair (`https://…`, `www.…`, un courriel), dont
+ * GFM fait un lien. Sa source est exactement le texte qu'il montre, sans `<…>` ni `[…](…)`. Il
+ * montre donc l'adresse où il mène : c'est le reste dit dans le guide du RSSI (« Ce qui reste »),
+ * hors du périmètre de #346.
+ */
+function estLitteral(noeud: Noeud, markdown: string): boolean {
+  const debut = noeud.position?.start.offset;
+  const fin = noeud.position?.end.offset;
+  return (
+    debut !== undefined &&
+    fin !== undefined &&
+    markdown.slice(debut, fin) === texteDe(noeud)
+  );
+}
+
+function liens(markdown: string, litteraux: boolean): Lien[] {
+  const trouves: Lien[] = [];
   const parcourir = (noeud: Noeud) => {
-    if (noeud.type === "link")
-      liens.push({ url: noeud.url ?? "", texte: texteDe(noeud) });
+    if (noeud.type === "link" && estLitteral(noeud, markdown) === litteraux)
+      trouves.push({ url: noeud.url ?? "", texte: texteDe(noeud) });
     for (const enfant of noeud.children ?? []) parcourir(enfant);
   };
-  parcourir(fromMarkdown(markdown) as Noeud);
-  return liens;
+  parcourir(lire(markdown));
+  return trouves;
+}
+
+/**
+ * Chaque lien du texte, dans l'ordre, avec l'adresse où il mène et le texte qu'il montre : ceux
+ * qu'écrit `[texte](adresse)` ou `<adresse>`. Les liens littéraux de GFM n'y sont pas
+ * ({@link liensLitteraux}).
+ */
+export function liensDe(markdown: string): Lien[] {
+  return liens(markdown, false);
+}
+
+/** Les liens littéraux de GFM d'un texte : des adresses écrites en clair, qui se montrent elles-mêmes. */
+export function liensLitteraux(markdown: string): Lien[] {
+  return liens(markdown, true);
 }
 
 /**
@@ -50,7 +99,7 @@ export function lectureDe(markdown: string): {
     types.add(noeud.type);
     for (const enfant of noeud.children ?? []) parcourir(enfant);
   };
-  const racine = fromMarkdown(markdown) as Noeud;
+  const racine = lire(markdown);
   parcourir(racine);
   return { types, texte: texteDe(racine) };
 }
@@ -62,11 +111,14 @@ export function compteDe(markdown: string, type: string): number {
     if (noeud.type === type) compte += 1;
     for (const enfant of noeud.children ?? []) parcourir(enfant);
   };
-  parcourir(fromMarkdown(markdown) as Noeud);
+  parcourir(lire(markdown));
   return compte;
 }
 
-/** Ce qu'un champ court d'un tiers ne doit jamais écrire à l'écran (#346). */
+/**
+ * Ce qu'un champ court d'un tiers ne doit jamais écrire à l'écran (#346), GFM compris : un tableau
+ * et une note. Le barré (`~`) n'y est pas : il ne fait que de la mise en forme, comme `*` et `_`.
+ */
 export const NOEUDS_INTERDITS = [
   "image",
   "imageReference",
@@ -78,6 +130,9 @@ export const NOEUDS_INTERDITS = [
   "blockquote",
   "thematicBreak",
   "definition",
+  "table",
+  "footnoteReference",
+  "footnoteDefinition",
 ] as const;
 
 /** Les liens qui ne sont pas des `mailto:` (une adresse entre `<…>` en écrit un). */

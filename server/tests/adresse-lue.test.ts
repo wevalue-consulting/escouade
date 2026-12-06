@@ -25,6 +25,10 @@ describe("adresseLue (#358)", () => {
       expect(adresseLue(adresse)).toBe(adresse);
     }
     expect(adresseLue("  chef@ministere.test ")).toBe("chef@ministere.test");
+    // Aux deux bouts seulement, `trim` retire aussi ce que JavaScript compte comme espace.
+    expect(adresseLue("\uFEFF\u2028chef@ministere.test\u00A0\u3000")).toBe(
+      "chef@ministere.test",
+    );
   });
 
   test("une adresse que le nettoyage changerait est refusée, jamais nettoyée : elle en nommerait une autre", () => {

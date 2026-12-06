@@ -1370,9 +1370,10 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     devenait un forçage de direction à l'écran. `*`, `_` et `~` passent tels quels. Le corps d'un
     courriel ou d'un document reste du texte cité, avec son Markdown.
   - **Adresses** : une adresse de tiers arrive valide, entre `<…>`, ou dite `(unreadable address)`,
-    jamais nettoyée ni coupée. Un domaine internationalisé se lit en punycode, et une partie locale
-    non ASCII est refusée (`adresseLue`). Microsoft 365 cite les noms par `entreGuillemets`, comme la
-    messagerie, et les refus et notes des pièces jointes à une conversation font de même.
+    jamais nettoyée ni coupée (seules les espaces de ses deux bouts sont retirées). Un domaine
+    internationalisé se lit en punycode, et une partie locale non ASCII est refusée (`adresseLue`).
+    Microsoft 365 cite les noms par `entreGuillemets`, comme la messagerie, et les refus et notes des
+    pièces jointes à une conversation font de même, pour le nom comme pour l'identifiant.
   - **Microsoft 365** : le détail d'une erreur de Graph tient sur une ligne, en 300 caractères.
     Une adresse à caractère invisible est refusée avant Graph. `find_free_slots` ne redit que
     l'adresse demandée. L'adresse SharePoint d'un fichier n'est un lien qu'en `https`, encodée.

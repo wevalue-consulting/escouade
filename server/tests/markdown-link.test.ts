@@ -13,6 +13,7 @@ import {
   compteDe,
   lectureDe,
   liensDe,
+  liensLitteraux,
   liensWeb,
   NOEUDS_INTERDITS,
   PIEGE,
@@ -212,6 +213,41 @@ describe("markdownLine : un champ qui ouvre une ligne ne fait pas de bloc (#346)
         texte: lectureDe(echappe).texte.endsWith(debut),
       }).toEqual({ debut, bloc: false, texte: true });
     }
+  });
+
+  /**
+   * Les tableaux de GFM, que l'interface lit (revue de la PR 366). Sous un sujet sans lien qui porte
+   * `a | b`, une ligne d'aperçu faite de séparateurs fait de la ligne du sujet l'en-tête d'un tableau.
+   * Une ligne de séparateurs commence par `|`, `:` ou `-` (après des espaces) : `markdownLine` les
+   * échappe tous trois.
+   */
+  const SEPARATEURS = ["|---|---|", ":-- | :--", "| - | - |", "  |---|---|"];
+  const sousUnSujet = (apercu: string) =>
+    `- a | b · from <bob@ministere.test>\n  ${apercu}`;
+
+  test("GFM : brute, une ligne de séparateurs sous un sujet à `|` fait un tableau ; échappée, elle reste une ligne", () => {
+    for (const separateurs of SEPARATEURS) {
+      const brut = sousUnSujet(separateurs);
+      const echappe = sousUnSujet(markdownLine(separateurs));
+      expect({
+        separateurs,
+        brut: lectureDe(brut).types.has("table"),
+        echappe: lectureDe(echappe).types.has("table"),
+        texte: lectureDe(echappe).texte.endsWith(separateurs.trim()),
+      }).toEqual({ separateurs, brut: true, echappe: false, texte: true });
+    }
+    expect(markdownLine("|---|---|")).toBe("\\|---|---|");
+    expect(markdownLine(":-- | :--")).toBe("\\:-- | :--");
+  });
+
+  test("GFM : une adresse écrite en clair reste un lien littéral, qui montre l'adresse où il mène (le reste dit dans le guide)", () => {
+    const champ = markdownText(`voir ${PIEGE}/clair et <${PIEGE}/chevrons>`);
+    expect(liensDe(`- ${champ}`)).toEqual([]);
+    expect(liensLitteraux(`- ${champ}`)).toEqual([
+      { url: `${PIEGE}/clair`, texte: `${PIEGE}/clair` },
+      // Le `<` échappé ne fait plus de lien automatique ; GFM garde le `>` final dans l'adresse.
+      { url: `${PIEGE}/chevrons>`, texte: `${PIEGE}/chevrons>` },
+    ]);
   });
 
   test("seul le début de la ligne change, et un champ au milieu d'une ligne n'en reçoit rien de plus", () => {

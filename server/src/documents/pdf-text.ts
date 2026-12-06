@@ -365,7 +365,9 @@ const MAX_ADRESSE = 254;
  * (mesuré pour les trois premiers, `docs/guide/rssi.md`) : une partie locale entre guillemets peut
  * porter une phrase, des chevrons, une fausse adresse ; une autre, des caractères invisibles.
  *
- * MARQUÉE, JAMAIS NETTOYÉE NI COUPÉE. `chef\u200B@ministere.fr` est une autre boîte que
+ * MARQUÉE, JAMAIS NETTOYÉE NI COUPÉE, SAUF À SES DEUX BOUTS. `trim` y retire ce que JavaScript
+ * compte comme espace : l'espace et la tabulation, mais aussi U+FEFF, U+2028, U+00A0 ou U+3000
+ * (revue de la PR 366). Rien d'autre n'est retiré. `chef\u200B@ministere.fr` est une autre boîte que
  * `chef@ministere.fr` : nettoyée, elle usurperait la vraie ; coupée, de même. Est donc refusée une
  * adresse qui dépasse {@link MAX_ADRESSE} caractères ou 64 pour sa partie locale, dont la partie
  * locale n'est pas un atome pointé ASCII (guillemets, espaces, commentaire, chevrons, partie locale
