@@ -229,14 +229,16 @@ describe("le piège est armé : Graph rend tels quels les caractères invisibles
   test("une invitation : le titre, le lieu, l'organisateur, et son texte s'il est demandé", async () => {
     const fenetre =
       "/me/calendarView?startDateTime=2026-12-08T00:00:00.000Z&endDateTime=2026-12-09T00:00:00.000Z";
-    const [sans] = (
+    const sans = (
       (await brut(`${fenetre}&$select=id,subject,location,organizer`))
         .value as Record<string, unknown>[]
-    ).slice(0, 1);
-    expect(sans?.subject).toContain(CACHE);
-    expect(JSON.stringify(sans?.location)).toContain("\u2029");
-    expect(JSON.stringify(sans?.organizer)).toMatch(ETIQUETTES);
-    expect(sans?.body).toBeUndefined();
+    )[0];
+    if (!sans)
+      throw new Error("Le faux Graph ne rend pas l'invitation piégée.");
+    expect(sans.subject).toContain(CACHE);
+    expect(JSON.stringify(sans.location)).toContain("\u2029");
+    expect(JSON.stringify(sans.organizer)).toMatch(ETIQUETTES);
+    expect("body" in sans).toBe(false);
     const [avec] = (await brut(`${fenetre}&$select=id,body`)).value as Record<
       string,
       unknown
