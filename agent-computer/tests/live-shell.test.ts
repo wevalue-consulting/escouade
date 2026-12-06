@@ -133,12 +133,16 @@ const REPLACED = "Le shell s'est terminé pendant cette commande";
  * 1,600 on the path these tests take, four shells at a time; never on Linux, in 80,000. Rare, but
  * a strict comparison of a command's output that runs a program (`sleep` below) then fails now and
  * then, with nothing wrong in the computer. The line is bash's own, in the C locale `shell()` sets.
+ *
+ * Whole lines only, signed `bash:` as the shell of these tests signs them: text stuck in front of
+ * the message on the same line (what is left of a mark the computer failed to strip, say) is not
+ * bash's, and stays where a comparison sees it.
  */
 const SETPGID_REFUSED =
-  /^[^\s:]+: child setpgid \(\d+ to \d+\): Operation not permitted(?:\n|$)/gm;
+  /^bash: child setpgid \(\d+ to \d+\): Operation not permitted(?:\n|$)/gm;
 
 /** What the command printed, without that line. Only that line: the rest is compared as it came. */
-function printed(result: ShellResult): string {
+function printed(result: Pick<ShellResult, "stdout">): string {
   return result.stdout.replace(SETPGID_REFUSED, "");
 }
 
@@ -446,5 +450,33 @@ describe("a person at the Bot's terminal", () => {
     expect(result.notRun).toBe(true);
     expect(result.stderr).toContain("still running something a person started");
     expect(seen.text).not.toContain("should-not-run");
+  }, 20_000);
+});
+
+describe("the line a Mac adds to an output, as these tests leave it out (#296)", () => {
+  test("bash's line on its own goes, and text stuck in front of it stays", async () => {
+    const live = shell();
+    const refused = (from: number, to: number) =>
+      `bash: child setpgid (${from} to ${to}): Operation not permitted`;
+    // Builtins only, so bash starts no program here and the real line cannot turn up as well.
+    const result = await live.run({
+      command: [
+        "echo before",
+        `echo '${refused(4242, 4242)}'`,
+        "echo between",
+        // A program later in a pipeline joins the first one's group.
+        `echo '${refused(4243, 4242)}'`,
+        "printf glued",
+        `echo '${refused(4244, 4244)}'`,
+        "echo after",
+        `printf %s '${refused(4245, 4245)}'`,
+      ].join("; "),
+    });
+    expect(printed(result).trim().split("\n")).toEqual([
+      "before",
+      "between",
+      `glued${refused(4244, 4244)}`,
+      "after",
+    ]);
   }, 20_000);
 });
