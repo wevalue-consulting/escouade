@@ -1401,21 +1401,6 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Cinq tests, avec des remplaçants qui disent une version fixe, tiennent l'ordre du `PATH`, le
     seuil de 4.4, le délai, l'environnement de la sonde et le message d'erreur, sur un Mac comme
     sous Linux.
-- **Valeurs chiffrées : chaque enveloppe est liée à sa ligne et à son champ** (#357, suites de la
-  PR 351).
-  - **Une valeur chiffrée par `KEY_ENCRYPTION_KEY` ne se lit plus qu'à sa place.** La table, le champ
-    et la ligne entrent dans le calcul d'AES-GCM (données associées) : une enveloppe recopiée en
-    base dans une autre ligne, un autre champ ou une autre table ne se déchiffre plus. Cela vaut pour
-    le coffre (l'id de la ligne, tiré avant l'écriture), la configuration des fournisseurs SSO (le
-    fournisseur et la colonne), les mots de passe enregistrés (la personne, le site et
-    l'identifiant), la session d'organisation d'un Recorder (la personne) et les valeurs scellées
-    (leur usage).
-  - **Les valeurs déjà en base se lisent toujours, sans migration.** Une enveloppe d'avant
-    (`"version": 1`) se lit sans place, et sa valeur est réécrite liée à sa place à sa prochaine
-    écriture. Pour une configuration SSO, c'est la connexion suivante par ce fournisseur. Tant que
-    cette lecture existe, une enveloppe d'avant se recopie encore ailleurs. Le guide du RSSI dit
-    ce que cela laisse ouvert, comment compter ce qui reste, et quand retirer cette lecture : après
-    un passage qui rechiffre tout, dans une PR à part.
 - **Valeurs chiffrées : chaque enveloppe peut être liée à sa ligne et à son champ** (#357, suites
   de la PR 351).
   - **Un nouveau format d'enveloppe (`"version": 2`) ne se lit qu'à sa place.** La table, le champ

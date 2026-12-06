@@ -1393,16 +1393,21 @@ export function createStoreContext(options: PluginStoreOptions) {
 
       return {
         replaced: live !== null,
-        previousEnvelope: previous?.encryptedValue ?? null,
+        // Escouade (#357) : l'enveloppe et la ligne d'où elle a été lue, qui est sa place.
+        previous:
+          live && previous
+            ? { id: live.id, envelope: previous.encryptedValue }
+            : null,
       };
     });
 
     let previousRefreshToken: string | null = null;
-    if (swapped.previousEnvelope !== null) {
+    if (swapped.previous !== null) {
       try {
         previousRefreshToken = await decryptSecret(
           encryptionKey,
-          swapped.previousEnvelope,
+          swapped.previous.envelope,
+          credentialPlace(swapped.previous.id),
         );
       } catch {
         // Une enveloppe qui ne s'ouvre pas : rien à révoquer, et le registre le dira (`unreadable`).
