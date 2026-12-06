@@ -482,6 +482,9 @@ routine lancée sans vous ne l'ouvre pas.
   scanné (des images sans texte) reste illisible : demandez-en une version texte à l'expéditeur.
 - **Classer** : il déplace un message vers un autre de vos dossiers, jamais vers la corbeille ni
   vers une boîte d'envoi, et ne déplace pas vos brouillons.
+- **Dossiers au nom piégé** : un dossier dont le nom porte un caractère invisible ou une fin de
+  ligne (souvent un dossier partagé, ou créé par la règle d'un autre) vous est montré nettoyé, et le
+  collègue IA ne l'ouvre pas. Ouvrez-le vous-même dans votre messagerie.
 - **Brouillons** : il prépare un brouillon dans votre dossier des brouillons, pour des adresses de
   votre organisation ; vous l'envoyez vous-même depuis votre messagerie.
 - **Envoyer** : seulement à des adresses de votre organisation, et seulement après votre

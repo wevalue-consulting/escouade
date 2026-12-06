@@ -958,6 +958,26 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     tient.
   - Les 50 passages de suite sous charge ont tourné dans l'image de l'ordinateur des collègues IA
     (`agent-computer/Dockerfile`, Ubuntu 24.04, bash 5.2.21) : le journal est dans la PR.
+- **Messagerie : chaque champ d'un courriel sur sa ligne, le Message-ID et les noms de dossiers
+  nettoyés** (#310, suites de la PR 304). Ce qu'un expéditeur ou un tiers écrit arrive au modèle et
+  au registre sans caractère invisible, et chaque champ d'en-tête tient sur une seule ligne.
+  - **Fins de ligne.** Dans le sujet, les noms, les adresses, le Message-ID et les noms de dossiers,
+    chaque fin de ligne devient une espace : CR, LF, CRLF, NEL, U+2028 et U+2029. Un sujet encodé
+    ne peut plus écrire de fausse ligne `From:` dans ce que le modèle lit. Le corps garde ses lignes.
+  - **Le Message-ID** passe par le même nettoyage, dans la ligne `Message-ID:` comme au registre,
+    et il est borné à 998 octets. Mal formé, il n'est pas refusé.
+  - **Les noms de dossiers** sont nettoyés dans `list_folders` et dans le résultat de `create_draft`.
+    Un argument que le nettoyage changerait est refusé : le collègue IA n'ouvre plus un tel dossier.
+    Une mention fixe le dit sur sa ligne, et le guide des agents le dit à la personne.
+  - **Le dossier des brouillons** est celui que le serveur déclare `\Drafts`. À défaut, c'est un
+    dossier nommé exactement `Drafts` ou `Brouillons`. Le rôle qu'imapflow devine par le nom et le
+    nom rapproché ne comptent plus : un `Brouillons` suivi d'un caractère invisible ou d'une espace
+    n'est jamais choisi.
+  - **Le nom d'une pièce jointe** repose sur `cleanText`, plus une règle pour les noms de fichiers,
+    au lieu de refaire la sienne. Un caractère nul y devient U+FFFD, comme dans un sujet.
+  - **Un expéditeur sans nom visible** s'affiche par son adresse seule dans `read_mail` et
+    `summarize_mail`, et non plus `"" <adresse>`.
+  - Vérifié contre le serveur IMAP de test, avec un courriel piégé pour chaque point.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
