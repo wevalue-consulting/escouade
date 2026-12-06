@@ -284,6 +284,25 @@ export const auditEventTypes = [
    */
   "mcp.unrecorded_grant_left_live",
   /*
+   * Escouade (#354) : à une reconnexion, l'ancien jeton de rafraîchissement, que le nouveau a
+   * remplacé dans le coffre, révoqué chez le fournisseur sans être attendu, en parallèle de la
+   * redirection : il a répondu 200 (RFC 7009). Seulement quand le révoquer ne coupe pas la nouvelle
+   * connexion (`replacedGrantFate`) : jamais chez Google, et chez Keycloak seulement quand les deux
+   * jetons viennent de deux sessions SSO distinctes. Payload `actor`, `server`. Jamais le jeton.
+   */
+  "mcp.replaced_grant_revoked",
+  /*
+   * Escouade (#354) : à une reconnexion, l'ancien jeton LAISSÉ VALABLE chez le fournisseur, de son
+   * côté, rangé nulle part. `why` dit pourquoi, en un mot : la révocation a échoué (`status_400`,
+   * `timeout`, `redirect`, `unreachable`), ou elle n'a pas été demandée parce qu'Escouade ne peut pas
+   * dire si elle couperait la nouvelle connexion (`session_unknown`, `reach_unknown`), ou l'ancien
+   * jeton ne s'est pas déchiffré (`unreadable`). La nouvelle connexion, elle, tient. Quand l'ancien
+   * jeton suit la nouvelle connexion (`same_grant`, `same_session`, `same_token`), ou qu'il n'y a pas
+   * de point de révocation (`no_revocation_url`), seule la ligne `mcp.account_connected` le dit
+   * (`previousGrant`). Jamais le jeton ni la réponse du fournisseur.
+   */
+  "mcp.replaced_grant_left_live",
+  /*
    * One person's connector access retired, by them or on their behalf.
    *
    * The counterpart to the row above, and the one an auditor reaches for when asked "what happened to

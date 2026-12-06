@@ -1313,6 +1313,13 @@ export function createStoreContext(options: PluginStoreOptions) {
    * Says whether it replaced something, which is the one fact the caller writing the trail needs
    * and cannot recover afterwards.
    *
+   * Escouade (#354) : « revoking the one it replaces » ne valait que pour le coffre ; chez le
+   * fournisseur, l'ancien jeton restait valable. Il est donc rendu aussi, en clair, pour que
+   * `recordConnection` décide de le révoquer (`replacedGrantFate`). Lu DANS la transaction, sur la
+   * ligne que `credentials.rotate` vient de verrouiller et de retirer : deux retours concurrents se
+   * suivent sur ce verrou, et chacun rend le jeton qu'il a lui-même remplacé, jamais un jeton déjà
+   * remplacé par l'autre. Déchiffré après, hors transaction ; null s'il ne se déchiffre pas.
+   *
    * ONE TRANSACTION, because these are two writes and one decision. The secret goes into the vault
    * and the connection row is pointed at it; separately, a failure between them leaves the pointer
    * naming the credential the rotation had just revoked — a connection that reads as live on the
@@ -1325,7 +1332,7 @@ export function createStoreContext(options: PluginStoreOptions) {
     userId: string;
     refreshToken: string;
     scope: string;
-  }): Promise<{ replaced: boolean }> {
+  }): Promise<{ replaced: boolean; previousRefreshToken: string | null }> {
     const key = {
       kind: "mcp_user_token" as const,
       provider: input.serverId,
@@ -1339,7 +1346,7 @@ export function createStoreContext(options: PluginStoreOptions) {
       encryptedValue: await encryptSecret(encryptionKey, input.refreshToken),
     };
 
-    return await database.transaction(async (transaction) => {
+    const swapped = await database.transaction(async (transaction) => {
       /*
        * `credentials_active_key_idx` holds one live credential per key, so a second insert for the
        * same person and server would be refused. Asked of the key rather than of the connection row,
@@ -1353,6 +1360,13 @@ export function createStoreContext(options: PluginStoreOptions) {
             transaction,
           )
         : await credentials.create(value, transaction);
+      // Escouade (#354) : l'enveloppe de l'ancien jeton, sur la ligne que `rotate` tient verrouillée.
+      const [previous] = live
+        ? await transaction
+            .select({ encryptedValue: credentialRows.encryptedValue })
+            .from(credentialRows)
+            .where(eq(credentialRows.id, live.id))
+        : [];
 
       await transaction
         .insert(mcpUserCredentials)
@@ -1371,8 +1385,60 @@ export function createStoreContext(options: PluginStoreOptions) {
           },
         });
 
-      return { replaced: live !== null };
+      return {
+        replaced: live !== null,
+        previousEnvelope: previous?.encryptedValue ?? null,
+      };
     });
+
+    let previousRefreshToken: string | null = null;
+    if (swapped.previousEnvelope !== null) {
+      try {
+        previousRefreshToken = await decryptSecret(
+          encryptionKey,
+          swapped.previousEnvelope,
+        );
+      } catch {
+        // Une enveloppe qui ne s'ouvre pas : rien à révoquer, et le registre le dira (`unreadable`).
+      }
+    }
+    return { replaced: swapped.replaced, previousRefreshToken };
+  }
+
+  /**
+   * Escouade (#354) : les jetons qu'une personne tient dans le coffre pour ces connecteurs, en clair,
+   * pour que la reconnexion d'un autre connecteur décide sans réseau si révoquer son ancien jeton
+   * couperait l'une de ces connexions (`replacedGrantFate`, `sessionSiblingsOf`). Un connecteur
+   * qu'elle n'a pas connecté n'y est pas. `token` est null quand le coffre ne répond pas ou que le
+   * jeton ne se déchiffre pas : la connexion est déjà rangée, et l'appelant ne doit pas échouer pour
+   * une lecture qui ne sert qu'à ne pas révoquer.
+   */
+  async function liveUserRefreshTokens(
+    userId: string,
+    serverIds: readonly string[],
+  ): Promise<{ serverId: string; token: string | null }[]> {
+    const held: { serverId: string; token: string | null }[] = [];
+    for (const serverId of serverIds) {
+      try {
+        const live = await credentials.findLiveByKey({
+          kind: "mcp_user_token",
+          provider: serverId,
+          keyId: userId,
+        });
+        if (!live) continue;
+        held.push({
+          serverId,
+          token: await decryptCredentialForUse(
+            encryptionKey,
+            credentials,
+            live.id,
+          ),
+        });
+      } catch {
+        held.push({ serverId, token: null });
+      }
+    }
+    return held;
   }
 
   /**
@@ -2333,6 +2399,7 @@ export function createStoreContext(options: PluginStoreOptions) {
     connectionTokenFor,
     refuseAndReplaceEvictedClient,
     swapUserCredential,
+    liveUserRefreshTokens,
     rotateConnectionToken,
     oauthClientKey,
     withOAuthClientLock,

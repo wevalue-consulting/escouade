@@ -1,0 +1,479 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { createAuditStore } from "../src/audit";
+import { createCredentialStore, decryptSecret } from "../src/credentials";
+import { createDatabase } from "../src/db/client";
+import {
+  auditEvents,
+  credentials,
+  mcpServers,
+  mcpUserCredentials,
+  users,
+} from "../src/db/schema";
+import { createPluginStore } from "../src/plugins/store";
+import { TEST_POOL, testDatabaseUrl } from "./support/database";
+
+/**
+ * #354 : une reconnexion remplace l'ancien jeton de rafraîchissement dans le coffre ; chez le
+ * fournisseur, il restait valable. Il est maintenant révoqué, une fois le nouveau rangé, quand cela
+ * ne coupe pas la nouvelle connexion, avec la même règle que le retrait d'une personne : un échec est
+ * inscrit au registre, rien n'est bloqué.
+ *
+ * - Notion : révoqué, à son point de jetons, avec l'identifiant du client.
+ * - Google Drive : JAMAIS. Google retirerait tout l'accès du compte au projet, la nouvelle connexion
+ *   comprise : aucune demande ne part, et la ligne de la connexion dit pourquoi (`same_grant`).
+ * - Docs et Fichiers (Keycloak) : révoqué seulement quand les deux jetons viennent de deux sessions
+ *   SSO distinctes (`sid`) ; la même session les ferait tomber ensemble. Et jamais quand l'autre
+ *   connecteur (Fichiers pour Docs) a été connecté depuis la session de l'ancien jeton : il tomberait
+ *   avec lui.
+ * - Microsoft 365 : pas de point de révocation, rien ne part, et ce n'est pas un échec.
+ *
+ * Ce qui est réel : le magasin, le coffre chiffré, le registre, la révocation jusqu'à `fetch`. Ce
+ * qui est simulé : les fournisseurs, par `fetch`, qui note chaque demande et répond ce que le test
+ * pose ; toute autre adresse fait échouer l'appel. Le retour, qui lance le règlement sans l'attendre,
+ * est tenu par `oauth-callback-account.test.ts` ; ici, le test l'attend, pour en lire l'issue.
+ *
+ * Ce fichier ajoute puis retire Google Drive, Notion, Microsoft 365, Docs et Fichiers : il veut une
+ * base où ils ne sont pas déjà installés, ce qui est le cas de chaque part de la CI et d'une base de
+ * test neuve.
+ */
+
+const database = createDatabase(testDatabaseUrl(), TEST_POOL);
+const ENCRYPTION_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+const suite = randomUUID().slice(0, 8);
+const SERVERS = [
+  "google-drive",
+  "notion",
+  "microsoft-365",
+  "lasuite-docs",
+  "lasuite-drive",
+] as const;
+const GOOGLE_REVOKE = "https://oauth2.googleapis.com/revoke";
+const NOTION_REVOKE = "https://mcp.notion.com/token";
+const IDP_REVOKE = "https://idp.example.test/realms/x/revoke";
+const CLIENT = { clientId: `escouade-${suite}`, clientSecret: `s-${suite}` };
+/** Le client de Notion : enregistré par Escouade lui-même (RFC 7591), sans secret. */
+const NOTION_CLIENT = { clientId: `notion-${suite}`, clientSecret: "" };
+const ENVIRONMENT: Record<string, string> = {
+  LASUITE_DOCS_URL: "https://docs.example.test",
+  LASUITE_DRIVE_URL: "https://fichiers.example.test",
+  LASUITE_OIDC_AUTHORIZATION_URL: "https://idp.example.test/realms/x/auth",
+  LASUITE_OIDC_TOKEN_URL: "https://idp.example.test/realms/x/token",
+  LASUITE_OIDC_REVOCATION_URL: IDP_REVOKE,
+  MICROSOFT_365_TENANT_ID: "contoso.onmicrosoft.com",
+};
+const environmentBefore: Record<string, string | undefined> = {};
+
+const store = createPluginStore({
+  brokerProvider: "composio",
+  database,
+  auditStore: createAuditStore(database),
+  credentials: createCredentialStore(database),
+  encryptionKey: ENCRYPTION_KEY,
+  policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+});
+
+type Sent = { url: string; form: Record<string, string> };
+/** Ce que les fournisseurs ont reçu. */
+const sent: Sent[] = [];
+/** Ce qu'ils répondent à la révocation. */
+let answer = 200;
+const realFetch = globalThis.fetch;
+const people: string[] = [];
+
+/** Une personne neuve : chaque test a la sienne, donc ses propres lignes au registre. */
+async function person(): Promise<string> {
+  const id = `reconnexion_${suite}_${people.length}`;
+  people.push(id);
+  await database
+    .insert(users)
+    .values({
+      id,
+      email: `${id}@example.test`,
+      name: id,
+      emailVerified: true,
+    })
+    .onConflictDoNothing();
+  return id;
+}
+
+/** Un jeton de Keycloak : un JWT dont seul le `sid` compte ici. */
+function keycloakToken(sid: string, jti: string): string {
+  const part = (value: unknown) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  return `${part({ alg: "HS512" })}.${part({ typ: "Offline", sid, jti })}.signature`;
+}
+
+/**
+ * Ce que fait le retour : ranger le nouveau jeton, puis régler l'ancien. Le retour ne l'attend pas ;
+ * le test l'attend, pour lire ce qu'il a fait.
+ */
+async function connect(serverId: string, userId: string, refreshToken: string) {
+  const { replacedGrant } = await store.recordConnection({
+    serverId,
+    userId,
+    refreshToken,
+    scope: "",
+  });
+  if (replacedGrant)
+    await store.settleReplacedGrant({
+      serverId,
+      userId,
+      replacedGrant,
+      client: serverId === "notion" ? NOTION_CLIENT : CLIENT,
+    });
+  return replacedGrant;
+}
+
+async function rowsOf(userId: string, eventType: string) {
+  return database
+    .select({ payload: auditEvents.payload })
+    .from(auditEvents)
+    .where(
+      and(
+        eq(auditEvents.eventType, eventType),
+        eq(sql<string>`${auditEvents.payload} ->> 'actor'`, userId),
+      ),
+    )
+    .orderBy(desc(auditEvents.createdAt))
+    .then((rows) => rows.map((row) => row.payload as Record<string, unknown>));
+}
+
+/** Le jeton que la connexion de cette personne présente aujourd'hui. */
+async function liveTokenOf(userId: string, serverId: string) {
+  const [row] = await database
+    .select({ encryptedValue: credentials.encryptedValue })
+    .from(credentials)
+    .where(
+      and(
+        eq(credentials.kind, "mcp_user_token"),
+        eq(credentials.provider, serverId),
+        eq(credentials.keyId, userId),
+        isNull(credentials.revokedAt),
+      ),
+    );
+  return row ? decryptSecret(ENCRYPTION_KEY, row.encryptedValue) : null;
+}
+
+beforeAll(async () => {
+  for (const [key, value] of Object.entries(ENVIRONMENT)) {
+    environmentBefore[key] = process.env[key];
+    process.env[key] = value;
+  }
+  const existing = await database
+    .select({ id: mcpServers.id })
+    .from(mcpServers)
+    .where(inArray(mcpServers.id, [...SERVERS]));
+  if (existing.length > 0) {
+    throw new Error(
+      `${existing.map((row) => row.id).join(", ")} déjà installé sur cette base de test : ce fichier retire ces connecteurs, il veut une base où ils ne le sont pas.`,
+    );
+  }
+  await database.insert(mcpServers).values([
+    {
+      id: "google-drive",
+      title: "Google Drive",
+      vendor: "Google",
+      url: "https://www.googleapis.com/drive/v3",
+      provenance: "first-party",
+    },
+    {
+      id: "notion",
+      title: "Notion",
+      vendor: "Notion",
+      url: "https://mcp.notion.com/mcp",
+      provenance: "first-party",
+    },
+    {
+      id: "microsoft-365",
+      title: "Microsoft 365",
+      vendor: "Microsoft",
+      url: "https://graph.microsoft.com/v1.0",
+      provenance: "first-party",
+    },
+    {
+      id: "lasuite-docs",
+      title: "Docs",
+      vendor: "La Suite numérique",
+      url: "https://docs.example.test/external_api/v1.0",
+      provenance: "first-party",
+    },
+    {
+      id: "lasuite-drive",
+      title: "Fichiers",
+      vendor: "La Suite numérique",
+      url: "https://fichiers.example.test/external_api/v1.0",
+      provenance: "first-party",
+    },
+  ]);
+
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url !== GOOGLE_REVOKE && url !== NOTION_REVOKE && url !== IDP_REVOKE) {
+      throw new Error(`Appel inattendu vers ${url}`);
+    }
+    expect(init?.redirect).toBe("manual");
+    sent.push({
+      url,
+      form: Object.fromEntries(new URLSearchParams(String(init?.body ?? ""))),
+    });
+    return new Response(null, { status: answer });
+  }) as unknown as typeof fetch;
+});
+
+afterAll(async () => {
+  globalThis.fetch = realFetch;
+  for (const [key, value] of Object.entries(environmentBefore)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  await database
+    .delete(mcpUserCredentials)
+    .where(inArray(mcpUserCredentials.userId, people));
+  await database
+    .delete(credentials)
+    .where(
+      and(
+        eq(credentials.kind, "mcp_user_token"),
+        inArray(credentials.keyId, people),
+      ),
+    );
+  await database.delete(mcpServers).where(inArray(mcpServers.id, [...SERVERS]));
+  await database.delete(users).where(inArray(users.id, people));
+  await database.$client.close();
+});
+
+/** Ce qui est parti chez les fournisseurs pendant `run`. */
+async function sentDuring(run: () => Promise<unknown>): Promise<Sent[]> {
+  const before = sent.length;
+  await run();
+  return sent.slice(before);
+}
+
+describe("#354 : Notion, l'ancien jeton révoqué une fois le nouveau rangé", () => {
+  test("une reconnexion révoque l'ancien jeton, pas le nouveau, et le registre le dit", async () => {
+    const bruno = await person();
+    // Une première connexion n'a rien à régler.
+    expect(
+      await sentDuring(() => connect("notion", bruno, "rt-notion-1")),
+    ).toEqual([]);
+    const [first] = await rowsOf(bruno, "mcp.account_connected");
+    expect(first).toMatchObject({ reconnected: false });
+    expect(first).not.toHaveProperty("previousGrant");
+
+    answer = 200;
+    const requests = await sentDuring(() =>
+      connect("notion", bruno, "rt-notion-2"),
+    );
+
+    expect(requests).toEqual([
+      {
+        url: NOTION_REVOKE,
+        form: {
+          token: "rt-notion-1",
+          token_type_hint: "refresh_token",
+          client_id: NOTION_CLIENT.clientId,
+        },
+      },
+    ]);
+    expect(await liveTokenOf(bruno, "notion")).toBe("rt-notion-2");
+    const [again] = await rowsOf(bruno, "mcp.account_connected");
+    expect(again).toMatchObject({
+      reconnected: true,
+      previousGrant: "revocation_requested",
+    });
+    expect(await rowsOf(bruno, "mcp.replaced_grant_revoked")).toHaveLength(1);
+    expect(await rowsOf(bruno, "mcp.replaced_grant_left_live")).toEqual([]);
+    // Ni le jeton ni le client au registre.
+    const trail = JSON.stringify([
+      ...(await rowsOf(bruno, "mcp.account_connected")),
+      ...(await rowsOf(bruno, "mcp.replaced_grant_revoked")),
+    ]);
+    expect(trail).not.toContain("rt-notion");
+    expect(trail).not.toContain(NOTION_CLIENT.clientId);
+  });
+
+  test("une révocation refusée est inscrite, et la nouvelle connexion tient", async () => {
+    const carla = await person();
+    await connect("notion", carla, "rt-carla-1");
+    answer = 503;
+    try {
+      await connect("notion", carla, "rt-carla-2");
+    } finally {
+      answer = 200;
+    }
+    expect(await liveTokenOf(carla, "notion")).toBe("rt-carla-2");
+    expect(await rowsOf(carla, "mcp.replaced_grant_left_live")).toEqual([
+      expect.objectContaining({ why: "status_503", server: "notion" }),
+    ]);
+    expect(await rowsOf(carla, "mcp.replaced_grant_revoked")).toEqual([]);
+  });
+
+  test("le même jeton rendu deux fois n'est pas révoqué : c'est celui de la connexion", async () => {
+    const dan = await person();
+    await connect("notion", dan, "rt-dan");
+    expect(await sentDuring(() => connect("notion", dan, "rt-dan"))).toEqual(
+      [],
+    );
+    expect(await liveTokenOf(dan, "notion")).toBe("rt-dan");
+    const [row] = await rowsOf(dan, "mcp.account_connected");
+    expect(row).toMatchObject({
+      reconnected: true,
+      previousGrant: "same_token",
+    });
+  });
+
+  test("un ancien jeton qui ne se déchiffre plus n'est pas révoqué, et le registre le dit", async () => {
+    const emma = await person();
+    await connect("notion", emma, "rt-emma-1");
+    await database
+      .update(credentials)
+      .set({ encryptedValue: "pas-une-enveloppe" })
+      .where(
+        and(
+          eq(credentials.kind, "mcp_user_token"),
+          eq(credentials.keyId, emma),
+          isNull(credentials.revokedAt),
+        ),
+      );
+    expect(
+      await sentDuring(() => connect("notion", emma, "rt-emma-2")),
+    ).toEqual([]);
+    expect(await liveTokenOf(emma, "notion")).toBe("rt-emma-2");
+    expect(await rowsOf(emma, "mcp.replaced_grant_left_live")).toEqual([
+      expect.objectContaining({ why: "unreadable" }),
+    ]);
+  });
+});
+
+describe("#354 : Google Drive, aucune révocation à la reconnexion", () => {
+  test("une reconnexion Google n'envoie aucune révocation : elle couperait la nouvelle connexion", async () => {
+    const fanny = await person();
+    await connect("google-drive", fanny, "rt-google-1");
+    const requests = await sentDuring(() =>
+      connect("google-drive", fanny, "rt-google-2"),
+    );
+    expect(requests).toEqual([]);
+    expect(await liveTokenOf(fanny, "google-drive")).toBe("rt-google-2");
+    const [row] = await rowsOf(fanny, "mcp.account_connected");
+    expect(row).toMatchObject({
+      reconnected: true,
+      previousGrant: "same_grant",
+    });
+    // L'ancien jeton suit la nouvelle connexion : rien n'est « Non abouti ».
+    expect(await rowsOf(fanny, "mcp.replaced_grant_left_live")).toEqual([]);
+  });
+});
+
+describe("#354 : Docs, révoqué seulement depuis une autre session SSO", () => {
+  test("deux sessions distinctes : l'ancien jeton est révoqué chez le fournisseur d'identité", async () => {
+    const gina = await person();
+    const before = keycloakToken("session-a", "1");
+    const now = keycloakToken("session-b", "2");
+    await connect("lasuite-docs", gina, before);
+    const requests = await sentDuring(() => connect("lasuite-docs", gina, now));
+    expect(requests).toEqual([
+      {
+        url: IDP_REVOKE,
+        form: expect.objectContaining({
+          token: before,
+          token_type_hint: "refresh_token",
+        }),
+      },
+    ]);
+    expect(await liveTokenOf(gina, "lasuite-docs")).toBe(now);
+    expect(await rowsOf(gina, "mcp.replaced_grant_revoked")).toHaveLength(1);
+  });
+
+  test("la même session : aucune révocation, elle ferait tomber le nouveau jeton", async () => {
+    const hugo = await person();
+    await connect("lasuite-docs", hugo, keycloakToken("session-c", "1"));
+    expect(
+      await sentDuring(() =>
+        connect("lasuite-docs", hugo, keycloakToken("session-c", "2")),
+      ),
+    ).toEqual([]);
+    const [row] = await rowsOf(hugo, "mcp.account_connected");
+    expect(row).toMatchObject({
+      reconnected: true,
+      previousGrant: "same_session",
+    });
+    expect(await rowsOf(hugo, "mcp.replaced_grant_left_live")).toEqual([]);
+  });
+
+  test("une session qui ne se lit pas : aucune révocation, et le registre dit le jeton laissé valable", async () => {
+    const ines = await person();
+    await connect("lasuite-docs", ines, "jeton-opaque-1");
+    expect(
+      await sentDuring(() =>
+        connect("lasuite-docs", ines, keycloakToken("session-d", "2")),
+      ),
+    ).toEqual([]);
+    expect(await rowsOf(ines, "mcp.replaced_grant_left_live")).toEqual([
+      expect.objectContaining({ why: "session_unknown" }),
+    ]);
+  });
+
+  test("Fichiers connecté depuis la session de l'ancien jeton : aucune révocation, Fichiers tient, et le registre le dit", async () => {
+    const kim = await person();
+    const fichiers = keycloakToken("session-e", "2");
+    await connect("lasuite-docs", kim, keycloakToken("session-e", "1"));
+    await connect("lasuite-drive", kim, fichiers);
+    expect(
+      await sentDuring(() =>
+        connect("lasuite-docs", kim, keycloakToken("session-f", "3")),
+      ),
+    ).toEqual([]);
+    expect(await liveTokenOf(kim, "lasuite-drive")).toBe(fichiers);
+    const [row] = await rowsOf(kim, "mcp.account_connected");
+    expect(row).toMatchObject({
+      server: "lasuite-docs",
+      reconnected: true,
+      previousGrant: "shared_session",
+    });
+    // L'ancien jeton Docs tombera avec Fichiers, pas avec Docs : laissé valable, « Non abouti ».
+    expect(await rowsOf(kim, "mcp.replaced_grant_left_live")).toEqual([
+      expect.objectContaining({
+        why: "shared_session",
+        server: "lasuite-docs",
+      }),
+    ]);
+  });
+
+  test("Fichiers connecté depuis une autre session : l'ancien jeton Docs est révoqué", async () => {
+    const lou = await person();
+    const before = keycloakToken("session-g", "1");
+    await connect("lasuite-docs", lou, before);
+    await connect("lasuite-drive", lou, keycloakToken("session-h", "2"));
+    expect(
+      await sentDuring(() =>
+        connect("lasuite-docs", lou, keycloakToken("session-i", "3")),
+      ),
+    ).toEqual([
+      {
+        url: IDP_REVOKE,
+        form: expect.objectContaining({ token: before }),
+      },
+    ]);
+    expect(await rowsOf(lou, "mcp.replaced_grant_revoked")).toHaveLength(1);
+  });
+});
+
+describe("#354 : Microsoft 365, sans point de révocation", () => {
+  test("rien ne part, et ce n'est pas un échec, comme au retrait", async () => {
+    const jade = await person();
+    await connect("microsoft-365", jade, "rt-ms-1");
+    expect(
+      await sentDuring(() => connect("microsoft-365", jade, "rt-ms-2")),
+    ).toEqual([]);
+    const [row] = await rowsOf(jade, "mcp.account_connected");
+    expect(row).toMatchObject({
+      reconnected: true,
+      previousGrant: "no_revocation_url",
+    });
+    expect(await rowsOf(jade, "mcp.replaced_grant_left_live")).toEqual([]);
+  });
+});

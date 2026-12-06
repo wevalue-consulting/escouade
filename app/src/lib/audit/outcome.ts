@@ -118,6 +118,12 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
    */
   "mcp.unrecorded_grant_left_live",
   /*
+   * Escouade (#354) : à une reconnexion, l'ancien jeton qui reste valable chez le fournisseur, de son
+   * côté : la révocation a échoué, ou Escouade n'a pas pu dire si elle couperait la nouvelle
+   * connexion. La nouvelle connexion tient ; l'ancien jeton n'a pas été retiré.
+   */
+  "mcp.replaced_grant_left_live",
+  /*
    * Escouade (#341, #354) : une déconnexion dont la révocation chez le fournisseur a échoué
    * (`revocationFailure`, #75). Escouade ne détient plus le jeton, mais il reste valable chez le
    * fournisseur. Une variante, pas un type (`AUDIT_EVENT_VARIANTS`, `shared/audit-filters.ts`) : le

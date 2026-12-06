@@ -102,6 +102,15 @@ describe("what the trail says a row was", () => {
     );
   });
 
+  test("à une reconnexion, l'ancien jeton resté valable chez le fournisseur n'a pas abouti, et la vue le montre (#354)", () => {
+    expect(outcomeOf("mcp.replaced_grant_left_live")).toBe("did-not-happen");
+    expect(eventTypeFilter(DID_NOT_HAPPEN_EVENT_TYPES)).toContain(
+      "mcp.replaced_grant_left_live",
+    );
+    // L'ancien jeton révoqué, lui, a abouti.
+    expect(outcomeOf("mcp.replaced_grant_revoked")).toBe("allowed");
+  });
+
   test("keeps the refusals that were already named", () => {
     for (const eventType of [
       "computer.action_refused",

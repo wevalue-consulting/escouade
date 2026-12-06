@@ -87,6 +87,9 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "mcp.refused_grant_revoked": "Revoke a refused account",
   "mcp.refused_grant_left_live": "Revoke a refused account",
   "mcp.unrecorded_grant_left_live": "Connect an account",
+  // Escouade (#354) : l'ancien jeton qu'une reconnexion a remplacé.
+  "mcp.replaced_grant_revoked": "Revoke a replaced account token",
+  "mcp.replaced_grant_left_live": "Revoke a replaced account token",
   "mcp.account_disconnected": "Disconnect an account",
   "mcp.authorization_cancelled": "Cancel connecting an account",
   "mcp.cancelled_grant_left_live": "Cancel connecting an account",

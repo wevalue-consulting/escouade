@@ -174,7 +174,9 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   rafraîchissement chez le fournisseur, tant que le coffre le lit encore, puis l'efface du coffre.
   Le registre (`mcp.account_disconnected`) dit si le fournisseur l'a accepté
   (`vendorRevocationRequested`) et, sinon, pourquoi (`revocationFailure`) ; la page du registre dit
-  alors la ligne « Non abouti », puisque le jeton reste valable chez le fournisseur. Un échec ne
+  alors la ligne « Non abouti », puisque le jeton reste valable chez le fournisseur, et la montre
+  dans sa vue « Sans suite » (#354 : la vue ne filtrait que par type d'événement, et ne la montrait
+  pas). Un échec ne
   bloque pas le retrait. Les révocations partent l'une après l'autre : un fournisseur muet coûte
   10 secondes par personne.
   - **Docs et Fichiers** : au point de révocation du fournisseur d'identité, si l'exploitant a écrit
@@ -188,7 +190,42 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
     reste valable chez Microsoft jusqu'à ce que la personne retire son consentement (« Mes
     applications »).
   - **Pas encore** : une personne ne peut pas se déconnecter elle-même d'un connecteur par personne
-    (#75, après la PR 241). Une reconnexion remplace le jeton dans le coffre sans révoquer l'ancien.
+    (#75, après la PR 241).
+- **Quand une personne reconnecte un connecteur (#354)** : le nouveau jeton de rafraîchissement
+  remplace l'ancien dans le coffre. Une fois le nouveau rangé, Escouade révoque l'ancien chez le
+  fournisseur, sans que la personne attende, avec la même porte que le jeton refusé (10 secondes au
+  plus, sans suivre de redirection, seul un 200 compte) et la même règle que le retrait d'une
+  personne : un échec est inscrit au registre, rien n'est bloqué. Mais **seulement quand cette
+  révocation ne coupe pas une connexion que la personne n'a pas retirée**, et la portée d'une
+  révocation change d'un fournisseur à l'autre :
+  - **Notion** : révoqué. Le point de révocation de Notion est son point de jetons, comme dans la
+    bibliothèque `workers-oauth-provider` de Cloudflare, où révoquer un jeton de rafraîchissement
+    retire son seul accord, et où une nouvelle autorisation retire déjà, par défaut, les accords
+    précédents du même client. Déduit de cette bibliothèque, non vérifié contre le vrai Notion.
+  - **Google Drive** : jamais. Google retirerait tout l'accès du compte au projet d'Escouade, la
+    nouvelle connexion comprise. L'ancien jeton tombera avec elle quand Escouade la révoquera.
+  - **Docs et Fichiers** : révoqué au point de `LASUITE_OIDC_REVOCATION_URL` seulement quand l'ancien
+    jeton vient d'une autre session SSO que le nouveau, et qu'aucune autre connexion de la personne
+    (Fichiers pour Docs, Docs pour Fichiers) ne vient de sa session : Keycloak les ferait tomber
+    ensemble (voir « Keycloak : ce que retire une révocation » ci-dessous). La session se lit dans
+    le `sid` du jeton ; un jeton qui n'en porte pas (ProConnect, jetons opaques) n'est jamais
+    révoqué. Sans `LASUITE_OIDC_REVOCATION_URL`, rien ne part.
+  - **Microsoft 365** : rien ne part, comme au retrait.
+  - Un connecteur dont Escouade ne connaît pas la portée d'une révocation n'est pas révoqué : fermé
+    par défaut.
+
+  Le registre le dit sous le nom de la personne et du connecteur : la ligne de la connexion
+  (`mcp.account_connected`) porte `previousGrant`, le sort de l'ancien jeton en un mot
+  (`revocation_requested`, `same_token`, `same_grant`, `same_session`, `no_revocation_url`,
+  `shared_session`, `session_unknown`, `reach_unknown`, `unreadable`). Puis
+  `mcp.replaced_grant_revoked` quand le fournisseur a répondu 200, ou
+  `mcp.replaced_grant_left_live`, « Non abouti » dans la vue « Sans suite », quand l'ancien jeton
+  peut rester valable de son côté : la révocation a échoué (`status_400`, `timeout`…), ou n'a pas
+  été demandée parce qu'elle aurait pu couper une autre connexion (`shared_session`,
+  `session_unknown`, `reach_unknown`) ou que l'ancien jeton ne se déchiffrait plus (`unreadable`).
+  Dans les autres cas (`same_grant`, `same_session`), l'ancien jeton tombera avec la nouvelle
+  connexion, et rien n'est « Non abouti ». Jamais le jeton ni la réponse du fournisseur. Un serveur
+  arrêté entre le rangement et la révocation n'en laisse que la ligne de la connexion.
 - **Keycloak : ce que retire une révocation (#341)**. Vérifié le 2026-12-06 sur la pile de test
   `docker/lasuite/` (Keycloak 26.1.3), et dans le code de Keycloak 26.1.3 (`TokenRevocationEndpoint`,
   `OAuth2GrantTypeBase`). Révoquer un jeton hors ligne (`offline_access`, que Docs et Fichiers
@@ -212,6 +249,12 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   C'est le sens sûr, un accès retiré, mais la personne doit se reconnecter. Ce n'est pas l'effet
   « tout le projet » de Google : seules les connexions de la même session SSO tombent. Non vérifié
   sur ProConnect, ni sur une autre version de Keycloak.
+
+  Pour une reconnexion, ce sens-là ne serait pas sûr : c'est la connexion que la personne vient de
+  refaire, ou celle qu'elle n'a pas touchée, qui tomberait. D'où la règle de #354 plus haut. Vérifié
+  le 2026-12-06 sur un Keycloak 26.1.3 jetable : deux jetons hors ligne de la même session SSO
+  portent le même `sid`, et révoquer l'un fait répondre `invalid_grant` au renouvellement de
+  l'autre ; un jeton d'une autre session porte un autre `sid`, et continue de marcher.
 - Aucun serveur ne peut être ajouté par adresse sur
   `graph.microsoft.com`, sur `mcp.notion.com`, sur l'hôte de `LASUITE_DOCS_URL`, ni sur ceux de
   `LASUITE_DRIVE_URL` et de `LASUITE_DRIVE_STORAGE_URL`, même par `MCP_ALLOWED_HOSTS` : ce serait un

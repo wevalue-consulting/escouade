@@ -1303,8 +1303,15 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
   `LASUITE_OIDC_REVOCATION_URL`, il est aussi révoqué chez le fournisseur d'identité, sinon il y
   expire à sa date. Un échec de révocation est inscrit au registre. Les révocations partent l'une
   après l'autre, 10 secondes au plus chacune : si le fournisseur ne répond pas, retirer Docs pour N
-  personnes peut prendre jusqu'à N × 10 secondes. Une reconnexion par-dessus une connexion encore
-  valide remplace le jeton sans révoquer l'ancien.
+  personnes peut prendre jusqu'à N × 10 secondes.
+- Une reconnexion par-dessus une connexion encore valide (#354) : une fois le nouveau jeton rangé,
+  l'ancien est révoqué au même point, sans que la personne attende, seulement s'il vient d'une autre
+  session SSO que le nouveau, et si aucune autre connexion de la personne (Fichiers, pour Docs) ne
+  vient de sa session. Sinon la révocation ferait tomber la nouvelle connexion, ou Fichiers (voir la
+  limite suivante) : l'ancien jeton n'est pas révoqué. Le registre dit ce qu'il en est advenu
+  (`mcp.replaced_grant_revoked`, ou `mcp.replaced_grant_left_live`, « Non abouti », quand l'ancien
+  jeton reste valable de son côté). Avec ProConnect, dont les jetons ne disent pas leur session,
+  l'ancien jeton n'est jamais révoqué, et le registre le dit.
 - Chez Keycloak, révoquer le jeton Docs d'une personne fait aussi tomber ses autres connexions faites
   avec le même client depuis la même session SSO, Fichiers compris quand il utilise le même client
   `escouade` : retirer Docs peut obliger cette personne à reconnecter Fichiers (vérifié sur Keycloak
@@ -1432,7 +1439,9 @@ jamais leur contenu.
   IA peut le proposer de nouveau.
 - Une personne ne peut pas encore déconnecter Fichiers elle-même : comme pour Docs, son jeton est
   effacé quand un administrateur la retire d'Escouade ou retire le connecteur Fichiers, et révoqué
-  chez le fournisseur d'identité avec `LASUITE_OIDC_REVOCATION_URL`.
+  chez le fournisseur d'identité avec `LASUITE_OIDC_REVOCATION_URL`. Une reconnexion révoque
+  l'ancien jeton avec la même règle que Docs (#354) : jamais quand cela ferait tomber la nouvelle
+  connexion, ni la connexion Docs de la personne.
 - ProConnect n'a pas été essayé de bout en bout (seul Keycloak l'a été) ; ses limites sont celles
   de Docs.
 
@@ -1461,11 +1470,19 @@ Pour Notion, rien à poser : Escouade s'enregistre lui-même auprès du serveur 
 **Retirer une personne ou le connecteur (#341).** Escouade révoque d'abord chez Notion le jeton de
 chaque personne concernée (à `mcp.notion.com/token`, avec l'identifiant du client d'Escouade), puis
 l'efface du coffre ; le registre (`mcp.account_disconnected`) dit si Notion l'a accepté, et la page
-du registre dit « Non abouti » une révocation qui a échoué. Les révocations partent l'une après
-l'autre, 10 secondes au plus chacune : si Notion ne répond pas, retirer le connecteur pour N
-personnes peut prendre jusqu'à N × 10 secondes. Microsoft 365 ne publie pas de point de révocation :
+du registre dit « Non abouti » une révocation qui a échoué et la montre dans sa vue « Sans suite »
+(#354). Les révocations partent l'une après l'autre, 10 secondes au plus chacune : si Notion ne
+répond pas, retirer le connecteur pour N personnes peut prendre jusqu'à N × 10 secondes. Microsoft
+365 ne publie pas de point de révocation :
 son jeton est effacé du coffre et reste valable chez Microsoft jusqu'à ce que la personne retire son
 consentement (« Mes applications »). Une personne ne peut pas encore se déconnecter elle-même.
+
+**Une reconnexion (#354).** Une fois le nouveau jeton rangé, Escouade révoque l'ancien chez Notion,
+de la même façon, sans que la personne attende. Un échec est inscrit au registre
+(`mcp.replaced_grant_left_live`, « Non abouti ») et ne change pas la nouvelle connexion. Que cette
+révocation ne retire pas aussi la nouvelle connexion est déduit de la façon dont le serveur
+d'autorisation de Notion se présente, pas vérifié contre le vrai Notion (voir le guide du RSSI).
+Microsoft 365 : rien ne part, comme au retrait.
 
 L'ajout par adresse est refusé sur `graph.microsoft.com` et `mcp.notion.com` : ces deux connecteurs ne
 passent que par le compte de chaque personne, jamais par un jeton saisi pour tout le monde.
@@ -1585,7 +1602,8 @@ pas est refusé aussi, sans révocation.
 personne d'Escouade, ou retire le connecteur Google Drive, Escouade révoque d'abord le jeton de
 chaque personne chez Google (`oauth2.googleapis.com/revoke`, le jeton seul), puis l'efface du coffre.
 Le registre (`mcp.account_disconnected`) dit si Google l'a accepté, et la page du registre dit
-« Non abouti » une révocation qui a échoué. Un échec ne bloque pas le retrait.
+« Non abouti » une révocation qui a échoué et la montre dans sa vue « Sans suite » (#354). Un échec
+ne bloque pas le retrait.
 
 **Limites connues.**
 
@@ -1593,8 +1611,11 @@ Le registre (`mcp.account_disconnected`) dit si Google l'a accepté, et la page 
   dans Escouade est un alias de son compte Google, ou qui connecte un compte Google à une autre
   adresse (un compte personnel), est refusée.
 - Une personne ne peut pas encore déconnecter Google Drive elle-même depuis Escouade : elle retire
-  l'accès dans son compte Google (« Applications tierces ayant accès à votre compte »). Une
-  reconnexion remplace le jeton dans le coffre sans révoquer l'ancien chez Google.
+  l'accès dans son compte Google (« Applications tierces ayant accès à votre compte »).
+- Une reconnexion remplace le jeton dans le coffre sans révoquer l'ancien chez Google, par choix
+  (#354) : Google retirerait tout l'accès du compte au projet d'Escouade, la nouvelle connexion
+  comprise. L'ancien jeton tombera avec la nouvelle connexion, quand Escouade la révoquera (personne
+  ou connecteur retiré) ; la ligne de la connexion au registre le dit (`previousGrant: same_grant`).
 - Les révocations d'un retrait partent l'une après l'autre, 10 secondes au plus chacune : si Google
   ne répond pas, retirer le connecteur pour N personnes peut prendre jusqu'à N × 10 secondes.
 - Un fichier de plus de 20 000 caractères est coupé, et le collègue IA le dit.

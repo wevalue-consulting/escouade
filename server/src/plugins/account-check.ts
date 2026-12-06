@@ -222,6 +222,185 @@ export function revokesTokenOnly(entry: CatalogueEntry): boolean {
 }
 
 /**
+ * Escouade (#354) : jusqu'où porte une révocation chez le fournisseur de chaque connecteur, ce qui
+ * décide si une reconnexion peut révoquer le jeton qu'elle remplace sans faire tomber le nouveau.
+ *
+ * - `account` (Google Drive) : Google retire tout l'accès que ce compte avait donné au projet
+ *   d'Escouade, jetons déjà délivrés compris (guide du RSSI). Le nouveau jeton est du même compte
+ *   (#74) : il tomberait avec l'ancien.
+ * - `session` (Docs, Fichiers) : Keycloak retire le client de la session hors ligne du jeton, et
+ *   toutes les connexions faites depuis la même session SSO tombent avec (#341, vérifié sur Keycloak
+ *   26.1.3) : la nouvelle, et aussi la connexion à l'autre connecteur de la même portée (Fichiers
+ *   quand on reconnecte Docs) si elle vient de cette session. Deux sessions distinctes restent
+ *   indépendantes.
+ * - `token` (Notion) : la révocation vise l'accord de ce jeton (RFC 7009, 2.1), et un nouveau
+ *   consentement en a créé un autre. La documentation de Notion ne le décrit pas. Son point de
+ *   révocation, confondu avec son point de jetons, est celui de `workers-oauth-provider` (Cloudflare),
+ *   où révoquer un jeton de rafraîchissement retire son seul accord, et où une nouvelle autorisation
+ *   retire déjà, par défaut, les accords précédents du même client : la nouvelle connexion ne tombe
+ *   pas. Déduit de cette bibliothèque, non vérifié contre le vrai Notion.
+ *
+ * Une `Map` fermée : un connecteur qui n'y est pas n'est pas révoqué à la reconnexion
+ * (`reach_unknown`), plutôt que de risquer de couper la connexion qu'une personne vient de refaire.
+ */
+const REVOCATION_REACH: ReadonlyMap<string, "account" | "session" | "token"> =
+  new Map([
+    ["google-drive", "account"],
+    ["lasuite-docs", "session"],
+    ["lasuite-drive", "session"],
+    ["notion", "token"],
+  ]);
+
+/**
+ * Escouade (#354) : ce qu'il advient, à une reconnexion, du jeton de rafraîchissement que le nouveau
+ * remplace dans le coffre.
+ *
+ * `revoke` : il est révoqué chez le fournisseur, une fois le nouveau rangé, comme au retrait d'une
+ * personne (échec inscrit au registre, rien de bloqué). Sinon `why` :
+ * - `same_token` : le fournisseur a rendu le même jeton, qui est celui de la nouvelle connexion ;
+ * - `same_grant` : chez Google, le révoquer retirerait la nouvelle connexion avec lui ;
+ * - `same_session` : chez Keycloak, les deux jetons viennent de la même session SSO, et le révoquer
+ *   retirerait le nouveau avec lui ;
+ * - `no_revocation_url` : Escouade ne connaît pas de point de révocation (Microsoft 365, ou Docs et
+ *   Fichiers sans `LASUITE_OIDC_REVOCATION_URL`) : comme au retrait, ce n'est pas un échec ;
+ * - `shared_session` : chez Keycloak, la personne a une autre connexion de même portée (Fichiers
+ *   quand elle reconnecte Docs) faite depuis la session SSO de l'ancien jeton, et le révoquer la
+ *   couperait ;
+ * - `session_unknown` : Docs ou Fichiers, et la session d'un des jetons comparés ne se lit pas ;
+ * - `reach_unknown` : un connecteur dont Escouade ne sait pas jusqu'où porte une révocation ;
+ * - `unreadable` : l'ancien jeton ne s'est pas déchiffré.
+ *
+ * Dans les trois premiers cas, l'ancien jeton suit la nouvelle connexion : il tombera avec elle quand
+ * Escouade la révoquera (personne ou connecteur retiré). Dans les quatre derniers, il peut rester
+ * valable de son côté, rangé nulle part : le registre le dit « Non abouti »
+ * ({@link replacedGrantLeftLive}). `shared_session` en est : l'ancien jeton tombera avec l'autre
+ * connexion, pas avec celle qu'il a remplacée, et retirer le connecteur reconnecté ne le retire pas.
+ */
+export type ReplacedGrantFate =
+  | { revoke: true }
+  | {
+      revoke: false;
+      why:
+        | "same_token"
+        | "same_grant"
+        | "same_session"
+        | "no_revocation_url"
+        | "shared_session"
+        | "session_unknown"
+        | "reach_unknown"
+        | "unreadable";
+    };
+
+/**
+ * Escouade (#354) : ce que la reconnexion laisse à régler sans attendre, une fois le nouveau jeton
+ * rangé : l'ancien jeton à révoquer, ou la raison pour laquelle il peut rester valable. Le jeton ne
+ * va qu'à la révocation, jamais au registre ni au journal.
+ */
+export type ReplacedGrant =
+  | { revoke: true; refreshToken: string }
+  | Extract<ReplacedGrantFate, { revoke: false }>;
+
+/** Vrai quand l'ancien jeton, non révoqué, peut rester valable de son côté chez le fournisseur. */
+export function replacedGrantLeftLive(
+  fate: ReplacedGrantFate,
+): fate is Extract<ReplacedGrantFate, { revoke: false }> {
+  return (
+    !fate.revoke &&
+    (fate.why === "shared_session" ||
+      fate.why === "session_unknown" ||
+      fate.why === "reach_unknown" ||
+      fate.why === "unreadable")
+  );
+}
+
+/**
+ * Escouade (#354) : les autres connecteurs dont une révocation porte sur la session SSO, comme celui
+ * qu'on reconnecte (Fichiers pour Docs, et l'inverse). Le jeton qu'une personne y tient peut venir de
+ * la même session que l'ancien jeton, et tomberait avec lui ({@link replacedGrantFate}). Vide pour un
+ * connecteur d'une autre portée : rien à lire dans le coffre.
+ */
+export function sessionSiblingsOf(serverId: string): string[] {
+  if (REVOCATION_REACH.get(serverId) !== "session") return [];
+  return [...REVOCATION_REACH]
+    .filter(([key, reach]) => reach === "session" && key !== serverId)
+    .map(([key]) => key);
+}
+
+/**
+ * Escouade (#354) : la session SSO d'un jeton de Keycloak, son `sid`, ou null quand le jeton n'est
+ * pas un JWT qui en porte un (ProConnect, un fournisseur aux jetons opaques).
+ *
+ * La signature n'est pas vérifiée, et n'a pas à l'être : les deux jetons comparés viennent du coffre
+ * et de l'échange du code qu'Escouade vient de faire avec le fournisseur, jamais d'un appelant. Le
+ * `sid` ne sert qu'à décider de NE PAS révoquer quand il est le même, ou illisible.
+ */
+export function tokenSessionOf(token: string): string | null {
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    const claims = JSON.parse(
+      Buffer.from(parts[1], "base64url").toString("utf8"),
+    ) as { sid?: unknown } | null;
+    return typeof claims?.sid === "string" && claims.sid !== ""
+      ? claims.sid
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Escouade (#354) : le sort du jeton qu'une reconnexion remplace ({@link ReplacedGrantFate}). Pur :
+ * rien ne part d'ici. `previous` est null quand l'ancien jeton ne s'est pas déchiffré.
+ *
+ * `siblings` : les jetons que la personne tient, dans le coffre, pour les connecteurs de
+ * {@link sessionSiblingsOf} ; `token` null quand il ne se lit pas. Un connecteur qu'elle n'a pas
+ * connecté n'y est pas.
+ */
+export function replacedGrantFate(input: {
+  entry: CatalogueEntry | null | undefined;
+  previous: string | null;
+  current: string;
+  siblings?: readonly { serverId: string; token: string | null }[];
+  environment?: Record<string, string | undefined>;
+}): ReplacedGrantFate {
+  if (input.previous === null) return { revoke: false, why: "unreadable" };
+  if (input.previous === input.current)
+    return { revoke: false, why: "same_token" };
+  if (!input.entry || !grantRevocationUrl(input.entry, input.environment))
+    return { revoke: false, why: "no_revocation_url" };
+  switch (REVOCATION_REACH.get(input.entry.key)) {
+    case "token":
+      return { revoke: true };
+    case "account":
+      return { revoke: false, why: "same_grant" };
+    case "session": {
+      const before = tokenSessionOf(input.previous);
+      const now = tokenSessionOf(input.current);
+      if (before === null || now === null)
+        return { revoke: false, why: "session_unknown" };
+      if (before === now) return { revoke: false, why: "same_session" };
+      /*
+       * Une autre connexion de la personne (Fichiers quand elle reconnecte Docs) peut venir de la
+       * session de l'ancien jeton : avec le même client (ce que le guide propose), la révocation la
+       * couperait sans qu'elle l'ait demandé. Le client n'est pas comparé : ce que Keycloak fait
+       * d'une session partagée par deux clients n'est pas vérifié. Une session qui ne se lit pas
+       * compte comme la même : fermé par défaut.
+       */
+      for (const sibling of input.siblings ?? []) {
+        const session =
+          sibling.token === null ? null : tokenSessionOf(sibling.token);
+        if (session === null) return { revoke: false, why: "session_unknown" };
+        if (session === before) return { revoke: false, why: "shared_session" };
+      }
+      return { revoke: true };
+    }
+    default:
+      return { revoke: false, why: "reach_unknown" };
+  }
+}
+
+/**
  * Escouade (#313) : révoquer chez le fournisseur le jeton d'un consentement refusé au retour, quand
  * le compte rendu est celui d'une autre personne ({@link refusedGrantIsRevoked}).
  *
