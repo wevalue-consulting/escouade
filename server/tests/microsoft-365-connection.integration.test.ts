@@ -29,6 +29,7 @@ import {
   teamBotConsents,
   teamBotPublications,
   users,
+  workItems,
 } from "../src/db/schema";
 import { catalogueEntry } from "../src/plugins/catalogue";
 import * as microsoftGraph from "../src/plugins/microsoft-graph";
@@ -40,6 +41,11 @@ import {
 } from "../src/team-bots/team-bots";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { startFakeMicrosoft } from "./support/fake-microsoft";
+import {
+  demandesRetirees,
+  demandesTranchees,
+  reprisesEnFile,
+} from "./support/reprises-en-file";
 
 /**
  * Microsoft 365 de bout en bout dans le magasin de connecteurs, contre une vraie base et un faux
@@ -365,11 +371,36 @@ afterAll(async () => {
     await database.delete(mcpTools).where(eq(mcpTools.serverId, serverId));
     await database.delete(mcpServers).where(eq(mcpServers.id, serverId));
   }
+  /*
+   * Escouade (#371) : « Autoriser une fois » met en file une reprise (`approval.resume`), que ce
+   * fichier fait lui-même par `service.resume`. Laissée, elle restait dans la file sans sa demande, et
+   * la boucle de reprise d'une autre suite la prenait avant les siennes (`tasks.integration.test.ts`).
+   * Relue par les demandes du fichier, avant que la suppression des personnes ne les emporte (#327).
+   */
+  const tranchees = await demandesTranchees(database, people);
+  // Un retrait met aussi une reprise en file, sans décision (#355) : le fichier n'en fait aucun.
+  const retirees = await demandesRetirees(database, people);
+  const enFile = await reprisesEnFile(database, tranchees);
+  await database
+    .delete(workItems)
+    .where(
+      and(
+        eq(workItems.kind, "approval.resume"),
+        inArray(sql<string>`${workItems.payload} ->> 'ownerUserId'`, people),
+      ),
+    );
+  const laissees = await reprisesEnFile(database, tranchees);
   await database.delete(agents).where(eq(agents.id, botId));
   await database.delete(users).where(inArray(users.id, people));
   // Le pool fermé en dernier, après les requêtes de nettoyage (`database-pool-closing.test.ts`).
   await database.$client.close();
   fake.stop();
+  // La décision du fichier a mis sa reprise en file (la vérification porte donc sur quelque chose),
+  // et aucune n'y reste.
+  expect(tranchees).not.toEqual([]);
+  expect(retirees).toEqual([]);
+  expect(enFile).toEqual(tranchees);
+  expect(laissees).toEqual([]);
   // Aucun test n'a envoyé quoi que ce soit, par aucun chemin.
   expect(fake.sendingRequests()).toEqual([]);
 });

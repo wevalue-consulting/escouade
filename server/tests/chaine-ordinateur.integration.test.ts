@@ -69,6 +69,11 @@ import {
 } from "../src/db/schema";
 import { createWorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import {
+  demandesRetirees,
+  demandesTranchees,
+  reprisesEnFile,
+} from "./support/reprises-en-file";
 
 /**
  * Escouade (#155) : les maillons de la chaîne que la PR 136 laissait hors chaîne ou sans test.
@@ -147,11 +152,31 @@ afterAll(async () => {
   await database
     .delete(workItems)
     .where(
+      and(eq(workItems.kind, DECISION_KIND), like(workItems.key, `%${suite}%`)),
+    );
+  /*
+   * Escouade (#371) : la décision du fichier met en file une reprise (`approval.resume`), sous la clé
+   * de la demande et au nom de la personne (`payload.ownerUserId`). Ni l'`actorId` ni le `suite` de
+   * la clé ne la trouvaient : elle restait dans la file sans sa demande, et la boucle de reprise d'une
+   * autre suite la prenait avant les siennes (`tasks.integration.test.ts`). Relue par les demandes du
+   * fichier, avant que leur suppression ne les emporte (#327).
+   */
+  const tranchees = await demandesTranchees(database, [personne, autre]);
+  // Un retrait met aussi une reprise en file, sans décision (#355) : le fichier n'en fait aucun.
+  const retirees = await demandesRetirees(database, [personne, autre]);
+  const enFile = await reprisesEnFile(database, tranchees);
+  await database
+    .delete(workItems)
+    .where(
       and(
-        inArray(workItems.kind, [DECISION_KIND, "approval.resume"]),
-        like(workItems.key, `%${suite}%`),
+        eq(workItems.kind, "approval.resume"),
+        inArray(sql<string>`${workItems.payload} ->> 'ownerUserId'`, [
+          personne,
+          autre,
+        ]),
       ),
     );
+  const laissees = await reprisesEnFile(database, tranchees);
   await database
     .delete(approvalRequests)
     .where(inArray(approvalRequests.ownerUserId, [personne, autre]));
@@ -162,6 +187,12 @@ afterAll(async () => {
   await database.delete(agents).where(like(agents.id, `co-%${suite}%`));
   await database.delete(users).where(like(users.id, `co-%${suite}%`));
   await database.$client.end({ timeout: 5 });
+  // La décision du fichier a mis sa reprise en file (la vérification porte donc sur quelque chose),
+  // et aucune n'y reste.
+  expect(tranchees).not.toEqual([]);
+  expect(retirees).toEqual([]);
+  expect(enFile).toEqual(tranchees);
+  expect(laissees).toEqual([]);
 });
 
 /** Les entrées du registre sous cette chaîne, de la plus ancienne à la plus récente. */

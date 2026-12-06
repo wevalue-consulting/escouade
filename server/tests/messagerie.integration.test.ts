@@ -30,6 +30,7 @@ import {
   mcpTools,
   pluginGrants,
   users,
+  workItems,
 } from "../src/db/schema";
 import { ocrConfig } from "../src/documents/ocr-config";
 import type { PdfOcr } from "../src/documents/pdf-ocr";
@@ -77,6 +78,11 @@ import {
   MESSAGES_INVISIBLES,
   MOT_DE_PASSE,
 } from "./support/messagerie-de-test";
+import {
+  demandesRetirees,
+  demandesTranchees,
+  reprisesEnFile,
+} from "./support/reprises-en-file";
 
 /**
  * La messagerie de bout en bout dans le magasin de connecteurs, contre une vraie base et une
@@ -333,11 +339,40 @@ afterAll(async () => {
         inArray(credentials.keyId, [aliceId, bertrandId]),
       ),
     );
+  /*
+   * Escouade (#371) : chaque décision (« Autoriser une fois », « Refuser ») met en file une reprise
+   * (`approval.resume`), que ce fichier fait lui-même par `service.resume`. Laissée, elle restait dans
+   * la file sans sa demande, et la boucle de reprise d'une autre suite la prenait avant les siennes
+   * (`tasks.integration.test.ts`). Relue par les demandes du fichier, avant que la suppression des
+   * personnes ne les emporte (#327).
+   */
+  const tranchees = await demandesTranchees(database, [aliceId, bertrandId]);
+  // Un retrait met aussi une reprise en file, sans décision (#355) : le fichier n'en fait aucun.
+  const retirees = await demandesRetirees(database, [aliceId, bertrandId]);
+  const enFile = await reprisesEnFile(database, tranchees);
+  await database
+    .delete(workItems)
+    .where(
+      and(
+        eq(workItems.kind, "approval.resume"),
+        inArray(sql<string>`${workItems.payload} ->> 'ownerUserId'`, [
+          aliceId,
+          bertrandId,
+        ]),
+      ),
+    );
+  const laissees = await reprisesEnFile(database, tranchees);
   await database.delete(agents).where(eq(agents.id, botId));
   await database.delete(users).where(inArray(users.id, [aliceId, bertrandId]));
   // Le pool fermé en dernier, après les requêtes de nettoyage (`database-pool-closing.test.ts`).
   await database.$client.close();
   await messagerie.arreter();
+  // Les décisions du fichier ont mis leur reprise en file (la vérification porte donc sur quelque
+  // chose), et aucune n'y reste.
+  expect(tranchees).not.toEqual([]);
+  expect(retirees).toEqual([]);
+  expect(enFile).toEqual(tranchees);
+  expect(laissees).toEqual([]);
 });
 
 describe("l'ajout par l'administrateur", () => {
