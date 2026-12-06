@@ -1,7 +1,7 @@
 /**
  * Turning "this routine is due" into exactly one firing, on a clock, across replicas.
  *
- * TWO HALVES, LIKE `server/src/work/culler.ts`, and separated for its reason: deciding what should
+ * TWO HALVES, LIKE THE IDLE-COMPUTER CULLER, and separated for its reason: deciding what should
  * fire is not the same act as firing it. This half reads the ledger and puts an item on the shared
  * queue; the next one claims those items and dispatches them. So whichever replica noticed does not
  * have to be the one that carries it out, and a dispatch that dies halfway is picked up by whoever
@@ -10,6 +10,10 @@
  * Two free functions over one options type rather than a factory, again like the culler, so the two
  * halves cannot drift about what a lease, an owner or a limit means: there is one description of the
  * things they share, and both read it.
+ *
+ * Escouade (#321) : ce culler, qui mettait en veille les ordinateurs inutilisés, est retiré avec le
+ * Sandbox. Ce fichier le cite comme précédent ; ses raisons, redites ici chaque fois, valent sans
+ * lui.
  *
  * THE OFFER KEY IS THE WHOLE IDEMPOTENCE STORY. It carries the minute the firing was due, so three
  * replicas waking at 09:00 produce one work item and one run. That holds only while every replica
@@ -329,9 +333,9 @@ export async function dispatchClaimedRoutines(
     /*
      * Renewed before acting, because the batch is many and the lease is one.
      *
-     * This is the lesson at `server/src/work/culler.ts:141-151` verbatim: twenty API calls with
-     * nothing renewed while they ran, the lease expiring part-way down the list, and another replica
-     * claiming the tail this one was still working through. A lease nobody renews is a timer, and a
+     * This is the culler's lesson verbatim: twenty API calls with nothing renewed while they ran,
+     * the lease expiring part-way down the list, and another replica claiming the tail this one was
+     * still working through. A lease nobody renews is a timer, and a
      * timer is what this queue exists not to be.
      *
      * False means it is already somebody else's, and then the only correct answer is to leave it
@@ -381,8 +385,8 @@ export async function dispatchClaimedRoutines(
        * redelivery machinery can outlive it. A backlogged queue, or five releases at a minute each,
        * and the item is claimed well after the occurrence it names — "here is your morning summary",
        * in the afternoon, which is exactly what the stale-stamp policy above exists to prevent. So it
-       * is re-checked at the moment of acting, which is the culler's precedent ("Somebody came back",
-       * `culler.ts:~170`): the decision was made elsewhere and the world has moved since.
+       * is re-checked at the moment of acting, which is the culler's precedent ("Somebody came
+       * back"): the decision was made elsewhere and the world has moved since.
        *
        * BESIDE the deleted/disabled branch and before `insertRun`, so a skipped firing leaves no
        * `routine_runs` row: a run opened with no outcome and nothing coming to give it one shows on

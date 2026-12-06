@@ -208,9 +208,10 @@ export function createComputerRoutes(
    * error, because a computer that is asleep or starting is behaving normally and the panel draws
    * it as such. Only an unreachable one is a fault, and the state says that too.
    *
-   * There is a gap between the two calls, and a computer suspended inside it is woken by the
-   * screenshot. The culler suspends after a long idle, so landing in that gap needs a viewer polling
-   * at the exact moment of the suspend; the cost is one computer started early, never a wrong frame.
+   * There is a gap between the two calls, and a computer stopped inside it is woken by the
+   * screenshot. A computer is stopped only after a long idle (the inactive stop, admin/controls.ts),
+   * so landing in that gap needs a viewer polling at the exact moment of the stop; the cost is one
+   * computer started early, never a wrong frame.
    */
   routes.get("/:botId/screenshot", async (context) => {
     try {

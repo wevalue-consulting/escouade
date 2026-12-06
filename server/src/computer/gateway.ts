@@ -1833,8 +1833,9 @@ function auditRow(entry: ActionRow): AuditEventInput {
       action: entry.toolName,
       bot: entry.seat.botId,
       /*
-       * Whose computer it ran on. What the idle culler groups on: every Bot on a person's computer
-       * keeps that one computer awake, so its last use is the last use of any of them.
+       * Whose computer it ran on. What the inactive stop groups on (work/culler.ts): every Bot on
+       * a person's computer keeps that one computer awake, so its last use is the last use of any
+       * of them.
        */
       computer: computerKeyText(entry.seat.key),
       actor: entry.actor.id,

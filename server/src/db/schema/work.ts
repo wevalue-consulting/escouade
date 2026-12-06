@@ -35,12 +35,15 @@ const updatedAt = () =>
 export const workItems = pgTable(
   "work_items",
   {
-    /** What kind of work. `computer.suspend` today; routines and bot-to-bot hops later. */
+    /**
+     * What kind of work: a routine to fire, a hop from one Bot to another, and the rest. The first
+     * was `computer.suspend`, whose culler is retired (#321).
+     */
     kind: text("kind").notNull(),
     /**
      * What the work is about, unique within its kind.
      *
-     * The Bot id for a computer to suspend, and for a routine the routine and the minute it was due,
+     * For a routine, the routine and the minute it was due,
      * because IDEMPOTENCE LIVES HERE. A routine due at 07:00 must run once even if three replicas
      * wake together and a lease is reclaimed mid-flight; making the key carry the scheduled time is
      * what turns "fire it again" into "insert that already exists" rather than a second run. Without

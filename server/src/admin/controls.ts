@@ -634,8 +634,8 @@ export async function installEnterpriseControls(
    * Stop every running computer nobody has used for `inactiveComputerDays`.
    *
    * One replica at a time, under a transaction-scoped advisory lock, so two servers do not both
-   * write the audit row. Idleness is read from the audit trail, as the idle culler reads it, so
-   * nothing here dials a computer to ask.
+   * write the audit row. Idleness is read from the audit trail (work/culler.ts), so nothing here
+   * dials a computer to ask.
    */
   const terminateInactiveComputers = async () => {
     const days = snapshot?.settings.inactiveComputerDays ?? 30;
@@ -656,7 +656,7 @@ export async function installEnterpriseControls(
         await (deps.provider as ComputerProvider).list(),
       );
       if (running.length === 0) return { stopped: [] };
-      // By computer, as the idle culler reads it: a person's computer is in use while any Bot is.
+      // By computer: a person's computer is in use while any Bot is.
       const used = await lastUsedByComputer(
         tx,
         running.map((computer) => computer.computer),
