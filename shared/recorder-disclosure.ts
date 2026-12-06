@@ -13,11 +13,13 @@
 export const RECORDER_DISCLOSURE_TITLE = "What the Recorder collects";
 
 /**
- * Where a recording goes, in the one sentence every place that says it reads. The Recorder streams it from the browser
- * straight to the organization's own Intelligence, with a pass the organization's OpenBot hands out for each recording
- * (extension/src/offscreen/grant.ts, streamer.ts); OpenBot itself only hears what the Recorder is doing, for its Browser
- * button (`recorderActivitySchema` in recorder-api.ts: the phase, the recording's name, when it started and how many
- * steps). "Through OpenBot" would say the recording passes through it, which it never does.
+ * Where a recording goes, in the one sentence every place that says it reads. Upstream, the Recorder streamed it from
+ * the browser straight to the organization's own Intelligence, with a pass the organization's OpenBot handed out for
+ * each recording; OpenBot itself only hears what the Recorder is doing, for its Browser button
+ * (`recorderActivitySchema` in recorder-api.ts: the phase, the recording's name, when it started and how many steps).
+ * "Through OpenBot" would say the recording passes through it, which it never does. Escouade (#32, #139): a recording
+ * has no destination, and the transport and its pass are gone; the extension refuses Record
+ * (extension/src/shared/destination.ts), and this sentence waits for the extension's own copy (#194).
  */
 export const RECORDER_DESTINATION =
   "What you record goes straight from your browser to the learning part of your organization's OpenBot backend, with a pass from the part of OpenBot that runs your Bots. That part is told that you are recording, the task's name, when it started and how many steps it has, and when you record in a browser shown inside OpenBot, your narration passes through it to the Recorder without being stored.";

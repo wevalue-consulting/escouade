@@ -52,8 +52,8 @@ const openTab = (url: string) => {
 /**
  * The toolbar popup. Signed out: how to connect, plus any recordings kept in this browser (with Discard). Connected:
  * the title and Record; while recording, time, actions, the capture rows, Stop and Start over; after Stop, what is
- * still sending or kept. In Escouade a recording has no destination (`shared/destination.ts`): Record answers with the
- * sentence that says so, and a recording kept from before stays here until the person discards it.
+ * kept. In Escouade a recording has no destination (`shared/destination.ts`): Record answers with the sentence that
+ * says so, and a recording kept from before stays here until the person discards it.
  */
 export function Popup({ deps }: { deps?: Partial<PopupDeps> }) {
   const ask = deps?.ask ?? askBackground;
@@ -258,12 +258,7 @@ export function Popup({ deps }: { deps?: Partial<PopupDeps> }) {
     >
       <Notices notice={view.notice} kept={state.kept} onDismiss={dismiss} />
       {state.phase === "idle" ? (
-        <AfterStop
-          state={state}
-          connected
-          openbotUrl={connection.openbotUrl}
-          onDiscard={discardKept}
-        />
+        <AfterStop state={state} connected onDiscard={discardKept} />
       ) : (
         <RecordingView
           state={state}

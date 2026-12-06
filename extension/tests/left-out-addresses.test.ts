@@ -1,6 +1,7 @@
-// Nothing of a site the person leaves out reaches Intelligence, not even as the address a later page change came from,
-// end to end: the real service worker and the real offscreen document over a fake Intelligence, as held-steps.test.ts
-// runs them. The service worker's step timers run on the test's clock; the document runs on the browser's timers.
+// Nothing of a site the person leaves out is recorded, not even as the address a later page change came from, end to
+// end: the real service worker and the real offscreen document, which keeps the recording in this browser (#139), as
+// held-steps.test.ts runs them. The service worker's step timers run on the test's clock; the document runs on the
+// browser's timers.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { CapturedEvent } from "@openbot/shared/recorder-masking";
 import { IDBKeyRange as FakeIDBKeyRange, IDBFactory } from "fake-indexeddb";
@@ -22,9 +23,9 @@ import {
   type FakePort,
   installChromeFake,
 } from "./support/chrome-fake";
-import { gatewayDestination } from "./support/capture-destination";
-import { type FakeGateway, startFakeGateway } from "./support/fake-gateway";
 import { fakeMicrophone, fakeSpeech } from "./support/fake-speech";
+import { type FakeOpenBot, startFakeOpenBot } from "./support/fake-openbot";
+import { keptEvents } from "./support/kept-events";
 
 const EXTENSION_ID = "test";
 const ada = { id: "p1", name: "Ada", email: "ada@example.test" };
@@ -47,19 +48,19 @@ async function until(check: () => boolean | Promise<boolean>, label: string) {
   }
 }
 
-// ---- The fake OpenBot and Intelligence --------------------------------------------------------
+// ---- The fake OpenBot, and what the recording keeps ----------------------------------------------
 
-let gateway: FakeGateway;
+let openbot: FakeOpenBot;
 function route(request: Request): Response | null {
   const path = new URL(request.url).pathname;
   if (path.startsWith("/api/recorder/"))
     return Response.json({ error: "Not found." }, { status: 404 });
   return null;
 }
-const sent = (trajectoryId: string) =>
-  gateway.events(trajectoryId).map((entry) => entry.raw as CapturedEvent);
-const names = (trajectoryId: string) =>
-  sent(trajectoryId).map((event) => event.name);
+const kept = (trajectoryId: string): Promise<CapturedEvent[]> =>
+  keptEvents(databaseName, trajectoryId);
+const names = async (trajectoryId: string) =>
+  (await kept(trajectoryId)).map((event) => event.name);
 
 // ---- Time --------------------------------------------------------------------------------------
 
@@ -108,7 +109,6 @@ function runDocument(): void {
     createOffscreenController({
       openOutbox: () => openOutbox(databaseName),
       connectPort: () => chrome.runtime.connect({ name: PORT_OFFSCREEN }),
-      destination: gatewayDestination(() => gateway),
       now: () => clock,
       timers: {
         set(fn: () => void, ms: number) {
@@ -151,11 +151,7 @@ function startWorker() {
       active: () => false,
     }),
     acceptPageNetworkEvent: () => null,
-    readPolicy: async () => ({
-      openbotUrl: null,
-      openbotUrlInvalid: false,
-      allowedIntelligenceUrls: null,
-    }),
+    readPolicy: async () => ({ openbotUrl: null, openbotUrlInvalid: false }),
     hasHostPermission: async () => true,
     recordingHasDestination: () => true,
     now: () => clock,
@@ -196,7 +192,7 @@ function goTo(tabId: number, url: string) {
   });
 }
 
-/** Records on tab 7, on the shop, and resolves with the recording's trajectory once its start reached Intelligence. */
+/** Records on tab 7, on the shop, and resolves with the recording's trajectory once its start is kept. */
 async function record(): Promise<string> {
   clock = 1_793_000_000_000;
   fake.tabs.set(7, {
@@ -210,8 +206,8 @@ async function record(): Promise<string> {
   const active = fake.storage.local.get("activeRecording") as DrainRecord;
   const trajectoryId = active.trajectoryIds[0] ?? "";
   await until(
-    () => names(trajectoryId).includes("outcome"),
-    "the recording's start in Intelligence",
+    async () => (await names(trajectoryId)).includes("outcome"),
+    "the recording's start kept",
   );
   return trajectoryId;
 }
@@ -239,14 +235,16 @@ async function stop(trajectoryId: string) {
   await advanceTo(clock + 5_000);
   expect(await page({ type: "page.stop" })).toEqual({ ok: true });
   await until(
-    () => names(trajectoryId).filter((name) => name === "outcome").length === 2,
+    async () =>
+      (await names(trajectoryId)).filter((name) => name === "outcome")
+        .length === 2,
     "the recording stopped",
   );
 }
 
-/** Every page change Intelligence holds, as where it came from and where it went. */
-const pageChanges = (trajectoryId: string) =>
-  sent(trajectoryId)
+/** Every page change the recording keeps, as where it came from and where it went. */
+const pageChanges = async (trajectoryId: string) =>
+  (await kept(trajectoryId))
     .filter((event) => event.name === "navigation")
     .map((event) => {
       const value = event.value as { from?: string; to?: string };
@@ -259,7 +257,7 @@ beforeEach(async () => {
   globals.IDBKeyRange = FakeIDBKeyRange;
   databaseName = `left-out-${Date.now()}-${databaseCounter++}`;
   due.length = 0;
-  gateway = await startFakeGateway({ extraRoutes: route });
+  openbot = startFakeOpenBot(route);
   fake = installChromeFake({
     extensionId: EXTENSION_ID,
     manifestVersion: "0.3.0",
@@ -268,7 +266,7 @@ beforeEach(async () => {
     setTimeout(runDocument, 0);
   });
   fake.storage.local.set("connection", {
-    openbotUrl: gateway.httpUrl,
+    openbotUrl: openbot.httpUrl,
     token: "obr_one",
     connectionId: "c-obr_one",
     user: ada,
@@ -282,7 +280,7 @@ afterEach(async () => {
   await settle();
   for (const handle of documentTimers) clearTimeout(handle);
   documentTimers.clear();
-  await gateway.stop();
+  await openbot.stop();
   fake.uninstall();
   for (const key of ["indexedDB", "IDBKeyRange"] as const) {
     if (saved[key] === undefined) Reflect.deleteProperty(globals, key);
@@ -290,9 +288,9 @@ afterEach(async () => {
   }
 }, 15_000);
 
-test("a page change away from a site left out comes from nowhere: the left-out address is never sent", async () => {
-  // The person leaves example.com out and goes on to httpbin.org in the same tab: that page change used to reach
-  // Intelligence as `navigation from:"https://example.com/" to:"https://httpbin.org/forms/post"`.
+test("a page change away from a site left out comes from nowhere: the left-out address is never recorded", async () => {
+  // The person leaves example.com out and goes on to httpbin.org in the same tab: that page change used to be recorded
+  // as `navigation from:"https://example.com/" to:"https://httpbin.org/forms/post"`.
   const trajectoryId = await record();
   frame(7, SHOP);
   await advanceTo(clock + 2_000);
@@ -305,11 +303,11 @@ test("a page change away from a site left out comes from nowhere: the left-out a
   await stop(trajectoryId);
 
   // The shop's page, left with nothing done on it, gives way to the next page change, as any page passed through does.
-  expect(pageChanges(trajectoryId)).toEqual([{ from: "", to: NEXT }]);
-  expect(JSON.stringify(sent(trajectoryId))).not.toContain("example.org");
+  expect(await pageChanges(trajectoryId)).toEqual([{ from: "", to: NEXT }]);
+  expect(JSON.stringify(await kept(trajectoryId))).not.toContain("example.org");
 }, 20_000);
 
-test("a tab a left-out page opened is recorded as opened from nowhere: its opener's address is never sent", async () => {
+test("a tab a left-out page opened is recorded as opened from nowhere: its opener's address is never recorded", async () => {
   const trajectoryId = await record();
   frame(7, SHOP);
   await advanceTo(clock + 2_000);
@@ -332,6 +330,6 @@ test("a tab a left-out page opened is recorded as opened from nowhere: its opene
   await stop(trajectoryId);
 
   // The shop's page, left with nothing done on it, gives way to the next page change, as any page passed through does.
-  expect(pageChanges(trajectoryId)).toEqual([{ from: "", to: NEXT }]);
-  expect(JSON.stringify(sent(trajectoryId))).not.toContain("example.org");
+  expect(await pageChanges(trajectoryId)).toEqual([{ from: "", to: NEXT }]);
+  expect(JSON.stringify(await kept(trajectoryId))).not.toContain("example.org");
 }, 20_000);

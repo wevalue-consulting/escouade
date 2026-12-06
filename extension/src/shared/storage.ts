@@ -20,7 +20,7 @@ export type ConnectionRecord = {
    * no microphone and OpenBot passes each phrase in. Absent: the Recorder hears the microphone itself, as always. */
   narration?: Narration;
 };
-/** What a stopped recording's streamer reported when it stopped with events kept (Decision 19, Task 11's offscreen.kept),
+/** What the offscreen document reported when a stopped recording's events were kept (Decision 19, Task 11's offscreen.kept),
  * or, with `waitingForReconnect`, that the connection was signed out and the recording waits for its person to connect again. */
 export type KeptEvents = {
   reason: string;
@@ -48,10 +48,6 @@ export type DrainRecord = {
   /** Set while its events are kept after a stop (hold) or stop (park) row, or while it waits for its person to connect
    * again; cleared on offscreen.done. */
   kept?: KeptEvents;
-  /** Why its events are not going out right now while the document keeps retrying the back end (from the second
-   * failure in a row, the streamer's own sentence), so OpenBot can say it is not saved yet rather than "Saving" for the
-   * half hour before a retry streak turns into a hold. Cleared once they go out again. */
-  retrying?: string;
   /** The steps its service worker still held when the browser quit (`heldSteps`), as they are sent: the document that
    * recovers it puts them in its outbox before the interrupted outcome, and says so (offscreen.held). */
   held?: HeldEvent[];

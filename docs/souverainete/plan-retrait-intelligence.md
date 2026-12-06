@@ -167,10 +167,14 @@ Décidé par Félix le 03/12 (#9), en trois lots :
     collègue IA est refusé avant toute connexion du Recorder.
   - Dans l'extension, Record refuse avec une phrase, et plus rien ne demande de passe de capture
     (`trajectory/<id>/connect`) : un enregistrement déjà gardé dans le navigateur y reste, sans
-    destination, et peut être effacé. Le transport vers la passerelle (`streamer.ts`,
-    `phoenix-session.ts`) reste dans le code, sans destination en production
-    (`extension/src/shared/destination.ts`) : le retirer, ou lui en donner une, est la suite de #32
-    (#139).
+    destination, et peut être effacé.
+  - #139 retire le transport vers la passerelle : `streamer.ts`, `phoenix-session.ts`, les verdicts
+    de passe (`grant.ts`), la stratégie `AllowedIntelligenceUrls` (`isAllowedGatewayUrl`), le type
+    `TrajectoryGrant`, les lignes « Sent to / Sending to OpenBot's backend » et le lien « See it on
+    Teach a Bot » du popup. Le document hors écran garde chaque enregistrement dans sa base
+    (`extension/src/offscreen/keeper.ts`), au format des versions d'avant, sans jeton ni réseau. La
+    passe de capture que rejoue `agent-computer/tests/recorder-capture-pass.test.ts` reste : c'est
+    le seul test du filtre de sortie d'un ordinateur sur une requête authentifiée.
 
 ## Inventaire du couplage à Intelligence (serveur v1.0.3)
 

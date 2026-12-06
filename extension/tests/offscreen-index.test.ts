@@ -1,22 +1,22 @@
+// The offscreen document's controller, run with the chrome an offscreen document has, over a fake IndexedDB. Escouade
+// (#32, #139): a recording has no destination, so the document keeps every recording in its outbox (keeper.ts) and
+// sends nothing anywhere. These tests read what it keeps, and watch that it never fetches or opens a socket.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { TrajectoryGrant } from "@openbot/shared/recorder-api";
 import type {
   CapturedEvent,
   JsonValue,
 } from "@openbot/shared/recorder-masking";
 import { IDBKeyRange as FakeIDBKeyRange, IDBFactory } from "fake-indexeddb";
 import {
-  GrantError,
-  type GrantVerdict,
-  PASS_HINTS,
-} from "../src/offscreen/grant";
-import {
   createOffscreenController,
   type OffscreenControllerDeps,
 } from "../src/offscreen/index";
 import {
+  type Outbox,
   type OutboxEvent,
   openOutbox,
+  prepareOutboxEvent,
+  type TrajectoryMeta,
   trajectoryMetaKey,
 } from "../src/offscreen/outbox";
 import {
@@ -27,23 +27,31 @@ import {
 } from "../src/protocol/messages";
 import { KEPT_WITHOUT_DESTINATION } from "../src/shared/destination";
 import type { DrainRecord } from "../src/shared/storage";
-import { gatewayGrant, refusals } from "./support/capture-destination";
 import { type ChromeFake, installChromeFake } from "./support/chrome-fake";
-import { type FakeGateway, startFakeGateway } from "./support/fake-gateway";
 import { fakeMicrophone, fakeSpeech } from "./support/fake-speech";
+import { keptEvents } from "./support/kept-events";
 
 const MINUTE = 60_000;
-const PARKED = PASS_HINTS.INTELLIGENCE_RUNTIME_REQUIRED;
+/** The live recording's status while it records: kept here, with the sentence that says why. */
+const KEPT_STATUS = {
+  intelligence: "parked",
+  intelligenceReason: KEPT_WITHOUT_DESTINATION,
+} as const;
 
 type Globals = {
   indexedDB?: IDBFactory;
   IDBKeyRange?: typeof FakeIDBKeyRange;
   fetch: typeof fetch;
+  WebSocket: typeof WebSocket;
 };
 const globals = globalThis as unknown as Globals;
 let saved: Partial<Globals> = {};
-let savedVariant: string | undefined;
 let fake: ChromeFake;
+/** Everything the document tried to send over the network while the test ran: nothing, ever. */
+let network: { fetches: string[]; sockets: string[] } = {
+  fetches: [],
+  sockets: [],
+};
 
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -60,7 +68,7 @@ async function until(
   }
 }
 
-/** Fake timers and a fake clock; the network and IndexedDB stay real, so each step lets them run. */
+/** Fake timers and a fake clock; IndexedDB stays real (fake-indexeddb), so each step lets it run. */
 const CLOCK_START = 1_800_000_000_000;
 /** The next browser start, an hour on: the sequencer starts above everything issued before it. */
 const NEXT_START = CLOCK_START + 60 * MINUTE;
@@ -102,32 +110,6 @@ function virtualClock(start = CLOCK_START) {
 }
 type Clock = ReturnType<typeof virtualClock>;
 
-/**
- * Where the document's passes come from, and OpenBot's routes on the fake gateway's own origin. Since #32 a recording
- * has no destination in production (src/shared/destination.ts): these tests hand the document their own, the fake
- * gateway, which answers each pass as OpenBot's pass route did before Learning was retired.
- */
-type OpenBot = {
-  passes: {
-    trajectoryId: string;
-    /** The bearer the pass was asked with. */
-    authorization: string;
-  }[];
-  /** Verdicts for the next passes, in order; then `refuse`, then a grant. */
-  passScript: (() => GrantVerdict)[];
-  refuse: ((trajectoryId: string) => GrantVerdict | null) | null;
-  /** Every request to OpenBot's recorder routes: the document must send none. */
-  recorderRequests: string[];
-};
-
-/** Row 7: only an operator can fix it, so the events are parked. */
-const parkedPass = refusals.parked;
-/** Row 12: it cannot be told from a transient refusal, so the events are held. */
-const heldPass = refusals.held;
-/** Row 2: OpenBot's guard says this browser's connection is gone. */
-const signedOutPass = (reason: "revoked" | "removed" | "organization") => () =>
-  refusals.signedOut(reason);
-
 type ServiceWorkerPort = {
   port: chrome.runtime.Port;
   messages: OffscreenToBackground[];
@@ -139,17 +121,12 @@ type Message<T extends OffscreenToBackground["type"]> = Extract<
 >;
 
 type Harness = {
-  gateway: FakeGateway;
-  openbot: OpenBot;
   dbName: string;
   clock: Clock;
-  /** "fetch <path>" and "pass <trajectoryId>", in the order they happened. */
-  log: string[];
   ports: ServiceWorkerPort[];
   recordings: Set<string>;
   /** Registers the service worker's onConnect listener, as a (re)started worker does. */
   listen(): void;
-  trackFetch(): void;
   /** Opens a document (a controller) with its own clock and waits for its offscreen.ready. */
   open(clock?: Clock, extra?: Partial<OffscreenControllerDeps>): Promise<void>;
   /** Posts on the newest document's port. */
@@ -160,8 +137,10 @@ type Harness = {
   latest(): OffscreenToBackground[];
   session(overrides?: Partial<StreamSession>): StreamSession;
   drain(session: StreamSession, overrides?: Partial<DrainRecord>): DrainRecord;
-  names(trajectoryId: string): string[];
-  values(trajectoryId: string): Record<string, JsonValue>[];
+  /** What the outbox keeps of a trajectory, in seq order. */
+  kept(trajectoryId: string): Promise<CapturedEvent[]>;
+  names(trajectoryId: string): Promise<string[]>;
+  values(trajectoryId: string): Promise<Record<string, JsonValue>[]>;
   pending(trajectoryId: string): Promise<OutboxEvent[]>;
 };
 
@@ -169,51 +148,9 @@ const harnesses: Harness[] = [];
 let dbCounter = 0;
 
 async function setup(): Promise<Harness> {
-  const openbot: OpenBot = {
-    passes: [],
-    passScript: [],
-    refuse: null,
-    recorderRequests: [],
-  };
-  const route = (request: Request): Response | null => {
-    const path = new URL(request.url).pathname;
-    if (path.startsWith("/api/recorder/")) {
-      openbot.recorderRequests.push(`${request.method} ${path}`);
-      return Response.json({ error: "Not found." }, { status: 404 });
-    }
-    return null;
-  };
-  const started = await startFakeGateway({ extraRoutes: route });
-  const log: string[] = [];
-  /** The test's own destination: every pass is logged, then scripted, refused or granted by the fake gateway. */
-  const destination = async (
-    { token }: { openbotUrl: string; token: string },
-    trajectoryId: string,
-  ): Promise<TrajectoryGrant> => {
-    log.push(`pass ${trajectoryId}`);
-    openbot.passes.push({ trajectoryId, authorization: `Bearer ${token}` });
-    // Over the network first, as OpenBot's pass route was: a gateway that stopped leaves the pass to be retried.
-    try {
-      await fetch(`${started.httpUrl}/`, { method: "HEAD" });
-    } catch {
-      throw new GrantError({
-        kind: "retry",
-        reason:
-          "OpenBot's backend is busy or unreachable. Retrying; nothing is lost.",
-      });
-    }
-    const verdict =
-      openbot.passScript.shift()?.() ?? openbot.refuse?.(trajectoryId);
-    if (verdict) throw new GrantError(verdict);
-    return gatewayGrant(started, trajectoryId);
-  };
-
   const h: Harness = {
-    gateway: started,
-    openbot,
     dbName: `offscreen-index-test-${Date.now()}-${dbCounter++}`,
     clock: virtualClock(),
-    log,
     ports: [],
     recordings: new Set(),
     listen() {
@@ -221,7 +158,7 @@ async function setup(): Promise<Harness> {
         const entry: ServiceWorkerPort = { port, messages: [] };
         port.onMessage.addListener((message: OffscreenToBackground) => {
           entry.messages.push(message);
-          // As the service worker does when it holds no step: a phrase's transcript goes straight back to be streamed.
+          // As the service worker does when it holds no step: a phrase's transcript goes straight back to be kept.
           if (message.type === "offscreen.transcript")
             port.postMessage({
               type: "offscreen.event",
@@ -231,24 +168,12 @@ async function setup(): Promise<Harness> {
         h.ports.push(entry);
       });
     },
-    trackFetch() {
-      const original = globals.fetch;
-      globals.fetch = Object.assign(
-        (input: string | URL | Request, init?: RequestInit) => {
-          const url =
-            input instanceof Request ? input.url : new URL(String(input)).href;
-          h.log.push(`fetch ${new URL(url).pathname}`);
-          return original(input, init);
-        },
-        { preconnect: original.preconnect },
-      );
-    },
     async open(clock = h.clock, extra = {}) {
       const before = h.ports.length;
+      // The deps the extension's own document starts with (offscreen/index.ts), plus the test's clock.
       createOffscreenController({
         openOutbox: () => openOutbox(h.dbName),
         connectPort: () => chrome.runtime.connect({ name: PORT_OFFSCREEN }),
-        destination,
         now: clock.now,
         timers: clock.timers,
         ...extra,
@@ -282,11 +207,8 @@ async function setup(): Promise<Harness> {
       return {
         recordingId: "rec-1",
         title: "File the weekly report",
-        openbotUrl: started.httpUrl,
-        token: "obr_first",
         trajectoryId: crypto.randomUUID(),
         startedAt: 1_700_000_000_000,
-        allowedIntelligenceUrls: null,
         version: "0.1.0",
         ...overrides,
       };
@@ -295,7 +217,7 @@ async function setup(): Promise<Harness> {
       return {
         recordingId: session.recordingId,
         title: session.title,
-        openbotUrl: session.openbotUrl,
+        openbotUrl: "https://openbot.example.test",
         userId: "user-1",
         userName: "Ada",
         trajectoryIds: [session.trajectoryId],
@@ -303,14 +225,13 @@ async function setup(): Promise<Harness> {
         ...overrides,
       };
     },
-    names: (trajectoryId) =>
-      started.events(trajectoryId).map((entry) => entry.name),
-    values: (trajectoryId) =>
-      started
-        .events(trajectoryId)
-        .map(
-          (entry) => (entry.raw as { value: Record<string, JsonValue> }).value,
-        ),
+    kept: (trajectoryId) => keptEvents(h.dbName, trajectoryId),
+    names: async (trajectoryId) =>
+      (await h.kept(trajectoryId)).map((event) => event.name),
+    values: async (trajectoryId) =>
+      (await h.kept(trajectoryId)).map(
+        (event) => event.value as Record<string, JsonValue>,
+      ),
     async pending(trajectoryId) {
       const outbox = await openOutbox(h.dbName);
       return outbox.oldest(trajectoryId, 100_000, Number.MAX_SAFE_INTEGER);
@@ -328,98 +249,60 @@ const click = (i: number): CapturedEvent => ({
   value: { i },
 });
 
-/** Whether the streamer finished the trajectory: every event of it reached Intelligence, and its meta says so, or its
- * record is already gone (a done recording's records leave the outbox). */
-async function finishedTrajectory(
-  h: Harness,
-  trajectoryId: string,
-): Promise<boolean> {
-  const outbox = await openOutbox(h.dbName);
-  const meta = await outbox.getMeta<{ closed?: boolean }>(
-    trajectoryMetaKey(trajectoryId),
+const outcomes = async (h: Harness, trajectoryId: string) => {
+  const names = await h.names(trajectoryId);
+  return (await h.values(trajectoryId)).filter(
+    (_, index) => names[index] === "outcome",
   );
-  if (meta) return meta.closed === true;
-  return (
-    h.names(trajectoryId).length > 0 && (await outbox.count(trajectoryId)) === 0
-  );
-}
+};
 
-const outcomes = (h: Harness, trajectoryId: string) =>
-  h.values(trajectoryId).filter((_, index) => {
-    return h.names(trajectoryId)[index] === "outcome";
-  });
-
-async function streaming(h: Harness, trajectoryId: string, count = 2) {
+/** Waits until the trajectory keeps `count` events. */
+async function keeping(h: Harness, trajectoryId: string, count: number) {
   await until(
-    () => h.names(trajectoryId).length >= count,
-    "the first events at Intelligence",
-  );
-  await until(
-    () =>
-      h
-        .received("offscreen.status")
-        .some(
-          (status) =>
-            status.trajectoryId === trajectoryId &&
-            status.capture.intelligence === "streaming",
-        ),
-    "a streaming status",
+    async () => (await h.names(trajectoryId)).length >= count,
+    `${count} events kept`,
   );
 }
 
-/** Row 23: the organization pins its Intelligence addresses, and this one is not among them. */
-const NOT_ALLOWED = PASS_HINTS.GATEWAY_NOT_ALLOWED;
-/** An organization's pinned Intelligence addresses that leave the fake gateway out. */
-const ELSEWHERE = ["wss://intelligence.example.com"];
-
-/** A recording stopped with its events parked; then the next browser start opens a document and OpenBot passes again. */
-async function keptThenRestart(h: Harness): Promise<StreamSession> {
-  h.openbot.refuse = () => parkedPass();
-  await h.open(virtualClock());
-  const session = h.session();
-  h.post({ type: "offscreen.start", session });
-  h.post({ type: "offscreen.event", event: click(1) });
-  h.post({ type: "offscreen.stop", outcome: "succeeded" });
-  await until(() => h.received("offscreen.kept").length > 0, "kept");
-  h.openbot.refuse = null;
-  await h.open(virtualClock(NEXT_START));
-  return session;
-}
-
-/** Counts the WebSockets opened while it is installed; `restore()` puts the global back. */
-function countSockets() {
-  const original = globalThis.WebSocket;
-  const opened: string[] = [];
-  globalThis.WebSocket = class extends original {
-    constructor(url: string | URL, protocols?: string | string[]) {
-      super(url, protocols);
-      opened.push(String(url));
-    }
-  };
-  return {
-    opened,
-    restore() {
-      globalThis.WebSocket = original;
-    },
-  };
-}
+const keptFor = (h: Harness, recordingId: string) =>
+  h
+    .received("offscreen.kept")
+    .filter((kept) => kept.recordingId === recordingId);
 
 beforeEach(() => {
   saved = {
     indexedDB: globals.indexedDB,
     IDBKeyRange: globals.IDBKeyRange,
     fetch: globals.fetch,
+    WebSocket: globals.WebSocket,
   };
-  savedVariant = process.env.RECORDER_VARIANT;
   globals.indexedDB = new IDBFactory();
   globals.IDBKeyRange = FakeIDBKeyRange;
+  network = { fetches: [], sockets: [] };
+  const realFetch = saved.fetch as typeof fetch;
+  globals.fetch = Object.assign(
+    (input: string | URL | Request, init?: RequestInit) => {
+      network.fetches.push(
+        input instanceof Request ? input.url : String(input),
+      );
+      return realFetch(input, init);
+    },
+    { preconnect: realFetch.preconnect },
+  );
+  const RealSocket = saved.WebSocket as typeof WebSocket;
+  globals.WebSocket = class extends RealSocket {
+    constructor(url: string | URL, protocols?: string | string[]) {
+      network.sockets.push(String(url));
+      super(url, protocols);
+    }
+  } as typeof WebSocket;
   // Every test here runs the document's own code, so `chrome` is what Chrome gives an offscreen document.
   fake = installChromeFake({ context: "offscreen-document" });
 });
 
 afterEach(async () => {
   for (const h of harnesses.splice(0)) {
-    // Every document drops what it holds, so no streamer outlives its test.
+    // Every document drops what it holds, so no keeper outlives its test.
     for (const entry of h.ports) {
       try {
         entry.port.postMessage({
@@ -431,12 +314,10 @@ afterEach(async () => {
       }
     }
     await sleep(30);
-    await h.gateway.stop();
   }
   fake.uninstall();
-  if (savedVariant === undefined) delete process.env.RECORDER_VARIANT;
-  else process.env.RECORDER_VARIANT = savedVariant;
   if (saved.fetch) globals.fetch = saved.fetch;
+  if (saved.WebSocket) globals.WebSocket = saved.WebSocket;
   for (const key of ["indexedDB", "IDBKeyRange"] as const) {
     if (saved[key] === undefined) Reflect.deleteProperty(globals, key);
     else Object.assign(globals, { [key]: saved[key] });
@@ -444,103 +325,97 @@ afterEach(async () => {
 });
 
 describe("offscreen controller", () => {
-  test("start sends events that arrive before its streamer exists after the recording's first events, in order", async () => {
-    const h = await setup();
-    h.trackFetch();
-    await h.open();
-    const session = h.session();
-    h.post({ type: "offscreen.start", session });
-    // Arrives while the streamer is created: held until it exists, then sent in order.
-    h.post({ type: "offscreen.event", event: click(1) });
-    h.post({ type: "offscreen.event", event: click(2) });
-
-    await until(
-      () => h.names(session.trajectoryId).length === 4,
-      "the first events",
-    );
-    expect(h.log[0]).toBe(`pass ${session.trajectoryId}`);
-    expect(h.names(session.trajectoryId)).toEqual([
-      "recording.started",
-      "outcome",
-      "click",
-      "click",
-    ]);
-  });
-
-  test("stop queues the outcome, then reports stopped, then done after the drain", async () => {
+  test("start keeps events that arrive before its keeper exists after the recording's first events, in order", async () => {
     const h = await setup();
     await h.open();
     const session = h.session();
     const t = session.trajectoryId;
     h.post({ type: "offscreen.start", session });
-    await streaming(h, t);
+    // Arrives while the keeper is created: held until it exists, then kept in order.
     h.post({ type: "offscreen.event", event: click(1) });
     h.post({ type: "offscreen.event", event: click(2) });
-    await until(() => h.names(t).length === 4, "the clicks");
 
-    let queuedWhenStopped: string[] = [];
+    await keeping(h, t, 4);
+    expect(await h.names(t)).toEqual([
+      "recording.started",
+      "outcome",
+      "click",
+      "click",
+    ]);
+    const seqs = (await h.pending(t)).map((entry) => entry.seq);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    expect(network).toEqual({ fetches: [], sockets: [] });
+  });
+
+  test("stop keeps the outcome last, then reports the recording stopped and kept; nothing is sent, so it is never done", async () => {
+    const h = await setup();
+    await h.open();
+    const session = h.session();
+    const t = session.trajectoryId;
+    h.post({ type: "offscreen.start", session });
+    h.post({ type: "offscreen.event", event: click(1) });
+    h.post({ type: "offscreen.event", event: click(2) });
+    await keeping(h, t, 4);
+    // While it records, its status says it is kept; offscreen.kept waits for Stop.
+    expect(h.received("offscreen.status").at(-1)).toMatchObject({
+      trajectoryId: t,
+      capture: KEPT_STATUS,
+    });
+    expect(h.received("offscreen.kept")).toEqual([]);
+
     h.post({ type: "offscreen.stop", outcome: "succeeded" });
-    await until(async () => {
-      if (h.received("offscreen.stopped").length === 0) return false;
-      // An event is at Intelligence, in the outbox, or briefly both: one entry per seq.
-      const bySeq = new Map<number, string>();
-      for (const entry of h.gateway.events(t)) bySeq.set(entry.seq, entry.name);
-      for (const item of await h.pending(t))
-        bySeq.set(item.seq, item.event.name);
-      queuedWhenStopped = [...bySeq.entries()]
-        .sort(([a], [b]) => a - b)
-        .map(([, name]) => name);
-      return true;
-    }, "offscreen.stopped");
-    // Stopped is reported only once the outcome is queued, after every event.
-    expect(queuedWhenStopped.slice(-2)).toEqual(["click", "outcome"]);
+    await until(
+      () => h.received("offscreen.stopped").length === 1,
+      "offscreen.stopped",
+    );
+    // Stopped is reported only once the outcome is kept, after every event.
+    expect(await h.names(t)).toEqual([
+      "recording.started",
+      "outcome",
+      "click",
+      "click",
+      "outcome",
+    ]);
+    expect((await outcomes(h, t)).at(-1)).toMatchObject({
+      workflow: "File the weekly report",
+      phase: "succeeded",
+    });
     expect(h.received("offscreen.stopped")).toEqual([
+      { type: "offscreen.stopped", recordingId: "rec-1", trajectoryIds: [t] },
+    ]);
+    expect(h.received("offscreen.kept")).toEqual([
       {
-        type: "offscreen.stopped",
+        type: "offscreen.kept",
         recordingId: "rec-1",
-        trajectoryIds: [t],
+        reason: KEPT_WITHOUT_DESTINATION,
+        parked: true,
+        events: 5,
       },
     ]);
 
-    await until(() => finishedTrajectory(h, t), "the trajectory finished");
-    expect(h.names(t)).toEqual([
-      "recording.started",
-      "outcome",
-      "click",
-      "click",
-      "outcome",
-    ]);
-    expect(outcomes(h, t).at(-1)).toMatchObject({ phase: "succeeded" });
-    await until(
-      () => h.received("offscreen.done").length === 1,
-      "offscreen.done",
-    );
-    const types = h.latest().map((message) => message.type);
-    expect(types.indexOf("offscreen.stopped")).toBeLessThan(
-      types.indexOf("offscreen.done"),
-    );
-    expect(h.received("offscreen.done")).toEqual([
-      { type: "offscreen.done", recordingId: "rec-1" },
-    ]);
+    // An hour on, it is still all here: nothing tries to send it, and nothing says it is done.
+    await h.clock.advance(60 * MINUTE);
+    expect(await h.pending(t)).toHaveLength(5);
+    expect(h.received("offscreen.done")).toEqual([]);
+    expect(network).toEqual({ fetches: [], sockets: [] });
   });
 
-  test("a stop that is not the person's sends a failed outcome naming why the recording ended", async () => {
+  test("a stop that is not the person's keeps a failed outcome naming why the recording ended", async () => {
     const h = await setup();
     await h.open();
     const session = h.session();
     const t = session.trajectoryId;
     h.post({ type: "offscreen.start", session });
-    await streaming(h, t);
     h.post({ type: "offscreen.event", event: click(1) });
     h.post({ type: "offscreen.stop", outcome: "failed", reason: "signed-out" });
-    await until(() => finishedTrajectory(h, t), "the trajectory finished");
-    expect(outcomes(h, t).at(-1)).toMatchObject({
+    await until(() => keptFor(h, "rec-1").length === 1, "kept");
+    expect((await outcomes(h, t)).at(-1)).toMatchObject({
       phase: "failed",
       reason: "signed-out",
     });
   });
 
-  test("a streamer that never starts says so while it records, counts what it drops, and Stop reports nothing sent", async () => {
+  test("a keeper that never starts says so while it records, counts what it drops, and Stop reports nothing kept", async () => {
     const h = await setup();
     await h.open(h.clock, {
       openOutbox: async () => {
@@ -550,7 +425,7 @@ describe("offscreen controller", () => {
     const session = h.session();
     h.post({ type: "offscreen.start", session });
     h.post({ type: "offscreen.event", event: click(1) });
-    // Let the failed streamer start settle before more events and Stop arrive.
+    // Let the failed keeper start settle before more events and Stop arrive.
     await sleep(100);
     h.post({ type: "offscreen.event", event: click(2) });
     await until(
@@ -577,11 +452,7 @@ describe("offscreen controller", () => {
       "offscreen.done",
     );
     expect(h.received("offscreen.stopped")).toEqual([
-      {
-        type: "offscreen.stopped",
-        recordingId: "rec-1",
-        trajectoryIds: [],
-      },
+      { type: "offscreen.stopped", recordingId: "rec-1", trajectoryIds: [] },
     ]);
     expect(h.received("offscreen.done")).toEqual([
       {
@@ -597,7 +468,7 @@ describe("offscreen controller", () => {
     );
   });
 
-  test("a resumed recording whose streamer never starts keeps what it stored, parked, instead of reporting done", async () => {
+  test("a resumed recording whose keeper never starts keeps what it stored, parked, instead of reporting done", async () => {
     const h = await setup();
     await h.open(h.clock, {
       openOutbox: async () => {
@@ -621,22 +492,97 @@ describe("offscreen controller", () => {
     expect(h.received("offscreen.done")).toEqual([]);
   });
 
-  test("a done recording's trajectory records leave the outbox, Start over's replaced one included", async () => {
+  test("Start over keeps the replaced recording, ended and linked to the one that replaces it, and reports it kept", async () => {
     const h = await setup();
     await h.open();
     const session = h.session();
     const t = session.trajectoryId;
     h.post({ type: "offscreen.start", session });
-    await streaming(h, t);
+    h.post({ type: "offscreen.event", event: click(1) });
+    await keeping(h, t, 3);
     const next = crypto.randomUUID();
     h.post({
       type: "offscreen.rotate",
       recordingId: "rec-2",
       trajectoryId: next,
     });
-    await until(() => h.received("offscreen.done").length === 1, "rec-1 done");
+    await until(() => keptFor(h, "rec-1").length === 1, "rec-1 kept");
+    expect(keptFor(h, "rec-1")).toEqual([
+      {
+        type: "offscreen.kept",
+        recordingId: "rec-1",
+        reason: KEPT_WITHOUT_DESTINATION,
+        parked: true,
+        events: 5,
+      },
+    ]);
+    expect(await h.names(t)).toEqual([
+      "recording.started",
+      "outcome",
+      "click",
+      "recording.restarted",
+      "outcome",
+    ]);
+    expect((await h.values(t)).at(-2)).toMatchObject({
+      nextTrajectoryId: next,
+      nextRecordingId: "rec-2",
+    });
+    expect((await outcomes(h, t)).at(-1)).toMatchObject({
+      phase: "failed",
+      reason: "restarted",
+    });
+
+    // The new recording records on, kept in its own trajectory, which names the one it replaced.
+    h.post({ type: "offscreen.event", event: click(2) });
+    await keeping(h, next, 3);
+    expect(await h.names(next)).toEqual([
+      "recording.started",
+      "outcome",
+      "click",
+    ]);
+    expect((await h.values(next))[0]).toMatchObject({
+      recordingId: "rec-2",
+      previousTrajectoryId: t,
+    });
+    await until(
+      () =>
+        h
+          .received("offscreen.status")
+          .some((status) => status.trajectoryId === next),
+      "the new recording's status",
+    );
+    // While it records, the new recording is not reported kept.
+    expect(keptFor(h, "rec-2")).toEqual([]);
+
     h.post({ type: "offscreen.stop", outcome: "succeeded" });
-    await until(() => h.received("offscreen.done").length === 2, "rec-2 done");
+    await until(() => keptFor(h, "rec-2").length === 1, "rec-2 kept");
+    expect(h.received("offscreen.stopped")).toEqual([
+      {
+        type: "offscreen.stopped",
+        recordingId: "rec-2",
+        trajectoryIds: [next],
+      },
+    ]);
+    expect(h.received("offscreen.done")).toEqual([]);
+    expect(network).toEqual({ fetches: [], sockets: [] });
+  });
+
+  test("a discarded recording's records leave the outbox, Start over's replaced one included", async () => {
+    const h = await setup();
+    await h.open();
+    const session = h.session();
+    const t = session.trajectoryId;
+    h.post({ type: "offscreen.start", session });
+    const next = crypto.randomUUID();
+    h.post({
+      type: "offscreen.rotate",
+      recordingId: "rec-2",
+      trajectoryId: next,
+    });
+    h.post({ type: "offscreen.stop", outcome: "succeeded" });
+    await until(() => keptFor(h, "rec-2").length === 1, "rec-2 kept");
+    h.post({ type: "offscreen.discard", recordingIds: ["rec-1", "rec-2"] });
+    await until(() => h.received("offscreen.done").length === 2, "both done");
     const outbox = await openOutbox(h.dbName);
     await until(
       async () => (await outbox.trajectories()).length === 0,
@@ -646,52 +592,41 @@ describe("offscreen controller", () => {
     expect(await outbox.getMeta(trajectoryMetaKey(next))).toBeUndefined();
   });
 
-  test("a recover for a recording whose records are gone sends nothing again and reports it done", async () => {
+  test("a recover for a recording whose records are gone keeps nothing, writes nothing back, and reports it done", async () => {
     const h = await setup();
     await h.open();
     const session = h.session();
     h.post({
       type: "offscreen.recover",
-      openbotUrl: session.openbotUrl,
-      token: "obr_first",
-      allowedIntelligenceUrls: null,
       version: "0.1.0",
       drains: [h.drain(session)],
     });
     await until(() => h.received("offscreen.done").length === 1, "done");
     await sleep(30);
-    expect(h.names(session.trajectoryId)).toEqual([]);
-    expect(h.openbot.passes).toEqual([]);
+    expect(h.received("offscreen.done")).toEqual([
+      { type: "offscreen.done", recordingId: "rec-1" },
+    ]);
+    expect(h.received("offscreen.kept")).toEqual([]);
     const outbox = await openOutbox(h.dbName);
     expect(await outbox.trajectories()).toEqual([]);
   });
 
-  test("resume restarts the streamer over the existing outbox", async () => {
+  test("resume keeps on in the outbox the first document kept, above every seq it issued", async () => {
     const h = await setup();
-    // The first document cannot reach Intelligence, so its events wait in the outbox.
-    h.openbot.refuse = () => parkedPass();
     await h.open(virtualClock());
     const session = h.session();
     const t = session.trajectoryId;
     h.post({ type: "offscreen.start", session });
     for (let i = 0; i < 5; i++)
       h.post({ type: "offscreen.event", event: click(i) });
-    await until(
-      async () => (await h.pending(t)).length === 7,
-      "the events queued",
-    );
+    await keeping(h, t, 7);
 
     // The service worker restarted and found no document: a new one resumes the same session.
-    h.openbot.refuse = null;
     await h.open(virtualClock(NEXT_START));
     h.post({ type: "offscreen.resume", session });
-    await until(() => h.names(t).length === 7, "the queued events sent");
-    await until(
-      async () => (await h.pending(t)).length === 0,
-      "an empty outbox",
-    );
-
-    expect(h.names(t)).toEqual([
+    h.post({ type: "offscreen.event", event: click(5) });
+    await keeping(h, t, 8);
+    expect(await h.names(t)).toEqual([
       "recording.started",
       "outcome",
       "click",
@@ -699,7 +634,11 @@ describe("offscreen controller", () => {
       "click",
       "click",
       "click",
+      "click",
     ]);
+    const seqs = (await h.pending(t)).map((entry) => entry.seq);
+    expect(new Set(seqs).size).toBe(seqs.length);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
   });
 
   test("a second stop for an already stopped recording only re-posts stopped", async () => {
@@ -708,9 +647,8 @@ describe("offscreen controller", () => {
     const session = h.session();
     const t = session.trajectoryId;
     h.post({ type: "offscreen.start", session });
-    await streaming(h, t);
     h.post({ type: "offscreen.stop", outcome: "succeeded" });
-    await until(() => h.received("offscreen.done").length === 1, "done");
+    await until(() => keptFor(h, "rec-1").length === 1, "kept");
 
     // The service worker restarted mid-Stop and asks again.
     h.post({ type: "offscreen.stop", outcome: "succeeded" });
@@ -720,80 +658,46 @@ describe("offscreen controller", () => {
     );
     await sleep(50);
     expect(h.received("offscreen.stopped")).toEqual([
-      {
-        type: "offscreen.stopped",
-        recordingId: "rec-1",
-        trajectoryIds: [t],
-      },
-      {
-        type: "offscreen.stopped",
-        recordingId: "rec-1",
-        trajectoryIds: [t],
-      },
+      { type: "offscreen.stopped", recordingId: "rec-1", trajectoryIds: [t] },
+      { type: "offscreen.stopped", recordingId: "rec-1", trajectoryIds: [t] },
     ]);
-    expect(outcomes(h, t).map((value) => value.phase)).toEqual([
+    expect((await outcomes(h, t)).map((value) => value.phase)).toEqual([
       "started",
       "succeeded",
     ]);
-    expect(h.received("offscreen.done")).toHaveLength(1);
+    expect(keptFor(h, "rec-1")).toHaveLength(1);
   });
 
-  test("a stopped recording whose events are kept posts offscreen.kept, and a later recover drains it and posts done", async () => {
+  test("a stopped recording is kept, and the next browser start's recover reports it kept again, as it was", async () => {
     const h = await setup();
-    h.openbot.refuse = () => parkedPass();
     await h.open(virtualClock());
     const session = h.session();
     const t = session.trajectoryId;
     h.post({ type: "offscreen.start", session });
     for (let i = 0; i < 3; i++)
       h.post({ type: "offscreen.event", event: click(i) });
-    await until(
-      () =>
-        h
-          .received("offscreen.status")
-          .some(
-            (status) =>
-              status.trajectoryId === t &&
-              status.capture.intelligence === "parked" &&
-              status.capture.intelligenceReason === PARKED &&
-              typeof status.capture.events?.pending === "number",
-          ),
-      "a parked status with the kept count",
-    );
-    await until(
-      async () => (await h.pending(t)).length === 5,
-      "every event kept",
-    );
-    // While it still records, the status says it, not offscreen.kept.
-    expect(h.received("offscreen.kept")).toEqual([]);
-
     h.post({ type: "offscreen.stop", outcome: "succeeded" });
-    await until(() => h.received("offscreen.kept").length > 0, "kept");
-    expect(h.received("offscreen.kept").at(-1)).toEqual({
+    await until(() => keptFor(h, "rec-1").length === 1, "kept");
+    expect(keptFor(h, "rec-1")[0]).toMatchObject({ events: 6 });
+
+    // The next browser start: a new document recovers the kept recording.
+    await h.open(virtualClock(NEXT_START));
+    h.post({
+      type: "offscreen.recover",
+      version: "0.1.0",
+      drains: [h.drain(session)],
+    });
+    await until(() => keptFor(h, "rec-1").length === 2, "kept again");
+    expect(keptFor(h, "rec-1")[1]).toEqual({
       type: "offscreen.kept",
       recordingId: "rec-1",
-      reason: PARKED,
+      reason: KEPT_WITHOUT_DESTINATION,
       parked: true,
       events: 6,
     });
     expect(h.received("offscreen.done")).toEqual([]);
-
-    // The next browser start: a new document recovers the kept recording.
-    h.openbot.refuse = null;
-    await h.open(virtualClock(NEXT_START));
-    h.post({
-      type: "offscreen.recover",
-      openbotUrl: session.openbotUrl,
-      token: session.token,
-      allowedIntelligenceUrls: null,
-      version: "0.1.0",
-      drains: [h.drain(session)],
-    });
-    await until(() => h.received("offscreen.done").length === 1, "done");
-    expect(h.received("offscreen.done")).toEqual([
-      { type: "offscreen.done", recordingId: "rec-1" },
-    ]);
-    expect(h.names(t)).toEqual([
+    // Its outcome already said how it ended: nothing is added.
+    expect(await h.names(t)).toEqual([
       "recording.started",
       "outcome",
       "click",
@@ -801,296 +705,115 @@ describe("offscreen controller", () => {
       "click",
       "outcome",
     ]);
-    expect(outcomes(h, t).at(-1)).toMatchObject({ phase: "succeeded" });
-  });
-
-  test("every pass is asked as the person, for the live recording or a recovered one: the recording is the person's", async () => {
-    const h = await setup();
-    h.openbot.refuse = () => parkedPass();
-    await h.open(virtualClock());
-    const session = h.session();
-    h.post({ type: "offscreen.start", session });
-    h.post({ type: "offscreen.stop", outcome: "succeeded" });
-    await until(() => h.received("offscreen.kept").length > 0, "kept");
-    expect(h.openbot.passes.map((pass) => pass.authorization)).toEqual([
-      `Bearer ${session.token}`,
-    ]);
-
-    h.openbot.refuse = null;
-    await h.open(virtualClock(NEXT_START));
-    h.post({
-      type: "offscreen.recover",
-      openbotUrl: session.openbotUrl,
-      token: session.token,
-      allowedIntelligenceUrls: null,
-      version: "0.1.0",
-      // A drain an earlier build kept still carries the Bot it named; it sends, and names none.
-      drains: [{ ...h.drain(session), botId: "bot-kept" } as never],
+    expect((await outcomes(h, t)).at(-1)).toMatchObject({
+      phase: "succeeded",
     });
-    await until(() => h.received("offscreen.done").length === 1, "done");
-    expect(h.openbot.passes.slice(1).map((pass) => pass.authorization)).toEqual(
-      h.openbot.passes.slice(1).map(() => `Bearer ${session.token}`),
-    );
-    expect(h.openbot.passes.length).toBeGreaterThan(1);
+    expect(network).toEqual({ fetches: [], sockets: [] });
   });
 
-  test("recover drains a stopped recording's outbox before reporting done, and adds an interrupted outcome only when none was queued", async () => {
+  test("recover keeps a stopped recording as it was, and adds an interrupted outcome only to the one a quit cut short", async () => {
     const h = await setup();
-    h.openbot.refuse = () => parkedPass();
     await h.open(virtualClock());
     const stopped = h.session({ recordingId: "rec-stopped" });
     h.post({ type: "offscreen.start", session: stopped });
     h.post({ type: "offscreen.event", event: click(1) });
     h.post({ type: "offscreen.stop", outcome: "succeeded" });
     await until(
-      () => h.received("offscreen.kept").length > 0,
+      () => keptFor(h, "rec-stopped").length === 1,
       "the stopped recording kept",
     );
-    // Then the browser crashed during the next recording.
+    // Then the browser quit during the next recording.
     const interrupted = h.session({ recordingId: "rec-interrupted" });
     h.post({ type: "offscreen.start", session: interrupted });
     h.post({ type: "offscreen.event", event: click(2) });
     h.post({ type: "offscreen.event", event: click(3) });
-    await until(
-      async () => (await h.pending(interrupted.trajectoryId)).length === 4,
-      "the interrupted recording's events queued",
-    );
+    await keeping(h, interrupted.trajectoryId, 4);
 
-    h.openbot.refuse = null;
     await h.open(virtualClock(NEXT_START));
-    const atDone = new Map<string, string[]>();
-    const recovering = h.ports.at(-1);
-    if (!recovering) throw new Error("No document");
-    recovering.port.onMessage.addListener((message: OffscreenToBackground) => {
-      if (message.type !== "offscreen.done") return;
-      const t =
-        message.recordingId === "rec-stopped"
-          ? stopped.trajectoryId
-          : interrupted.trajectoryId;
-      atDone.set(message.recordingId, h.names(t));
-    });
     h.post({
       type: "offscreen.recover",
-      openbotUrl: stopped.openbotUrl,
-      token: stopped.token,
-      allowedIntelligenceUrls: null,
       version: "0.1.0",
       drains: [h.drain(stopped), h.drain(interrupted)],
     });
-    await until(() => atDone.size === 2, "done for both recordings");
-
-    const stoppedNames = ["recording.started", "outcome", "click", "outcome"];
-    const interruptedNames = [
+    await until(
+      () =>
+        keptFor(h, "rec-stopped").length === 2 &&
+        keptFor(h, "rec-interrupted").length === 1,
+      "both recordings kept",
+    );
+    expect(await h.names(stopped.trajectoryId)).toEqual([
+      "recording.started",
+      "outcome",
+      "click",
+      "outcome",
+    ]);
+    expect(await h.names(interrupted.trajectoryId)).toEqual([
       "recording.started",
       "outcome",
       "click",
       "click",
       "outcome",
-    ];
-    // Everything had reached Intelligence before each done was posted.
-    expect(atDone.get("rec-stopped")).toEqual(stoppedNames);
-    expect(atDone.get("rec-interrupted")).toEqual(interruptedNames);
+    ]);
     expect(
-      outcomes(h, stopped.trajectoryId).map((value) => value.phase),
+      (await outcomes(h, stopped.trajectoryId)).map((value) => value.phase),
     ).toEqual(["started", "succeeded"]);
-    expect(outcomes(h, interrupted.trajectoryId).at(-1)).toEqual(
+    expect((await outcomes(h, interrupted.trajectoryId)).at(-1)).toEqual(
       expect.objectContaining({
         workflow: "File the weekly report",
         phase: "failed",
         reason: "interrupted",
       }),
     );
-    expect(await finishedTrajectory(h, stopped.trajectoryId)).toBe(true);
-    expect(await finishedTrajectory(h, interrupted.trajectoryId)).toBe(true);
+    expect(keptFor(h, "rec-interrupted")[0]).toMatchObject({ events: 5 });
+    expect(h.received("offscreen.done")).toEqual([]);
   });
 
-  test("a recover whose pinned Intelligence addresses leave the gateway out opens no socket and keeps the recording parked", async () => {
+  test("a recover for a recording this document already keeps leaves it to its keeper, which reports it kept again", async () => {
+    // The service worker forgets what it knew of a drain when it asks for it again (the person connected again): without
+    // a second offscreen.kept, the drain would look as if it were still on its way somewhere, for ever.
     const h = await setup();
-    const session = await keptThenRestart(h);
-    const t = session.trajectoryId;
-    const passes = h.openbot.passes.length;
-    const kept = h.received("offscreen.kept").length;
-    const sockets = countSockets();
-    try {
-      // A fresh document after a browser start: no Record has told it any policy.
-      h.post({
-        type: "offscreen.recover",
-        openbotUrl: session.openbotUrl,
-        token: session.token,
-        allowedIntelligenceUrls: ELSEWHERE,
-        version: "0.1.0",
-        drains: [h.drain(session)],
-      });
-      await until(
-        () =>
-          h
-            .received("offscreen.kept")
-            .slice(kept)
-            .some((report) => report.reason === NOT_ALLOWED),
-        "kept as not allowed",
-      );
-      await sleep(50);
-      expect(h.received("offscreen.kept").at(-1)).toEqual({
-        type: "offscreen.kept",
-        recordingId: "rec-1",
-        reason: NOT_ALLOWED,
-        parked: true,
-        events: 4,
-      });
-      expect(h.openbot.passes.length).toBeGreaterThan(passes);
-      expect(sockets.opened).toEqual([]);
-      expect(h.gateway.joins).toEqual([]);
-      expect(h.names(t)).toEqual([]);
-      expect(await h.pending(t)).toHaveLength(4);
-      expect(h.received("offscreen.done")).toEqual([]);
-    } finally {
-      sockets.restore();
-    }
-  });
-
-  test("a recover whose pinned Intelligence addresses include the gateway streams, whatever the live recording's policy", async () => {
-    const h = await setup();
-    const session = await keptThenRestart(h);
-    const t = session.trajectoryId;
-    const live = h.session({
-      recordingId: "rec-live",
-      allowedIntelligenceUrls: ELSEWHERE,
-    });
-    h.post({ type: "offscreen.start", session: live });
-    await until(
-      () =>
-        h
-          .received("offscreen.status")
-          .some(
-            (status) =>
-              status.trajectoryId === live.trajectoryId &&
-              status.capture.intelligenceReason === NOT_ALLOWED,
-          ),
-      "the live recording parked by its own policy",
-    );
-    const sockets = countSockets();
-    try {
-      h.post({
-        type: "offscreen.recover",
-        openbotUrl: session.openbotUrl,
-        token: session.token,
-        allowedIntelligenceUrls: [h.gateway.url],
-        version: "0.1.0",
-        drains: [h.drain(session)],
-      });
-      await until(
-        () =>
-          h
-            .received("offscreen.done")
-            .some((done) => done.recordingId === "rec-1"),
-        "done for the recovered recording",
-      );
-      expect(sockets.opened.length).toBeGreaterThan(0);
-      expect(h.names(t)).toEqual([
-        "recording.started",
-        "outcome",
-        "click",
-        "outcome",
-      ]);
-      expect(h.names(live.trajectoryId)).toEqual([]);
-    } finally {
-      sockets.restore();
-    }
-  });
-
-  test("a recover with no pinned Intelligence addresses streams, whatever the live recording's policy", async () => {
-    const h = await setup();
-    const session = await keptThenRestart(h);
-    const t = session.trajectoryId;
-    const live = h.session({
-      recordingId: "rec-live",
-      allowedIntelligenceUrls: ELSEWHERE,
-    });
-    h.post({ type: "offscreen.start", session: live });
-    await until(
-      () =>
-        h
-          .received("offscreen.status")
-          .some(
-            (status) =>
-              status.trajectoryId === live.trajectoryId &&
-              status.capture.intelligenceReason === NOT_ALLOWED,
-          ),
-      "the live recording parked by its own policy",
-    );
-    const sockets = countSockets();
-    try {
-      h.post({
-        type: "offscreen.recover",
-        openbotUrl: session.openbotUrl,
-        token: session.token,
-        allowedIntelligenceUrls: null,
-        version: "0.1.0",
-        drains: [h.drain(session)],
-      });
-      await until(
-        () =>
-          h
-            .received("offscreen.done")
-            .some((done) => done.recordingId === "rec-1"),
-        "done for the recovered recording",
-      );
-      expect(sockets.opened.length).toBeGreaterThan(0);
-      expect(h.names(t)).toEqual([
-        "recording.started",
-        "outcome",
-        "click",
-        "outcome",
-      ]);
-      expect(h.names(live.trajectoryId)).toEqual([]);
-    } finally {
-      sockets.restore();
-    }
-  });
-
-  test("recover leaves a recording this document already streams to its own streamer", async () => {
-    const h = await setup();
-    await h.open();
-    const session = h.session();
-    const t = session.trajectoryId;
-    h.post({ type: "offscreen.start", session });
-    await streaming(h, t);
-    // Its last batch waits for Intelligence's answer, so it is still sending when the recover arrives.
-    h.gateway.delayNextAck(200);
-    h.post({ type: "offscreen.stop", outcome: "succeeded" });
-    await until(() => h.received("offscreen.stopped").length === 1, "stopped");
-    const passes = h.openbot.passes.length;
-
-    // The person connected again while it still sent: the service worker posts every drain they own.
-    h.post({
-      type: "offscreen.recover",
-      openbotUrl: session.openbotUrl,
-      token: "obr_second",
-      allowedIntelligenceUrls: null,
-      version: "0.1.0",
-      drains: [h.drain(session)],
-    });
-    await until(() => h.received("offscreen.done").length === 1, "done");
-    await sleep(50);
-
-    expect(h.openbot.passes).toHaveLength(passes);
-    expect(outcomes(h, t).map((value) => value.phase)).toEqual([
-      "started",
-      "succeeded",
-    ]);
-    expect(h.received("offscreen.done")).toHaveLength(1);
-  });
-
-  test("discard clears a recording's events, and is posted only for the person's own discard or disconnect", async () => {
-    const h = await setup();
-    h.openbot.refuse = () => parkedPass();
     await h.open();
     const session = h.session();
     const t = session.trajectoryId;
     h.post({ type: "offscreen.start", session });
     h.post({ type: "offscreen.event", event: click(1) });
     h.post({ type: "offscreen.stop", outcome: "succeeded" });
-    await until(() => h.received("offscreen.kept").length > 0, "kept");
+    await until(() => keptFor(h, "rec-1").length === 1, "kept");
+
+    h.post({
+      type: "offscreen.recover",
+      version: "0.1.0",
+      drains: [h.drain(session)],
+    });
+    await until(() => keptFor(h, "rec-1").length === 2, "kept again");
+    await sleep(50);
+    expect(keptFor(h, "rec-1")).toEqual([
+      expect.objectContaining({ events: 4 }),
+      {
+        type: "offscreen.kept",
+        recordingId: "rec-1",
+        reason: KEPT_WITHOUT_DESTINATION,
+        parked: true,
+        events: 4,
+      },
+    ]);
+    // The keeper that holds it goes on: no second keeper, no interrupted outcome, no done.
+    expect((await outcomes(h, t)).map((value) => value.phase)).toEqual([
+      "started",
+      "succeeded",
+    ]);
+    expect(h.received("offscreen.done")).toEqual([]);
+  });
+
+  test("discard clears a recording's events, and is posted only for the person's own discard or disconnect", async () => {
+    const h = await setup();
+    await h.open();
+    const session = h.session();
+    const t = session.trajectoryId;
+    h.post({ type: "offscreen.start", session });
+    h.post({ type: "offscreen.event", event: click(1) });
+    h.post({ type: "offscreen.stop", outcome: "succeeded" });
+    await until(() => keptFor(h, "rec-1").length === 1, "kept");
     await h.clock.advance(30 * MINUTE);
     // Nothing was cleared on its own: the kept events wait for the person.
     expect(await h.pending(t)).toHaveLength(4);
@@ -1106,20 +829,15 @@ describe("offscreen controller", () => {
     expect(await outbox.trajectories()).not.toContain(t);
   });
 
-  test("discarding a replaced recording's kept events leaves the recording that replaced it streaming", async () => {
+  test("discarding a replaced recording's kept events leaves the recording that replaced it recording", async () => {
     const h = await setup();
     const first = h.session();
-    h.openbot.refuse = (trajectoryId) =>
-      trajectoryId === first.trajectoryId ? parkedPass() : null;
     await h.open();
     h.post({ type: "offscreen.start", session: first });
     h.post({ type: "offscreen.event", event: click(1) });
-    await until(
-      async () => (await h.pending(first.trajectoryId)).length === 3,
-      "the first recording's events queued",
-    );
+    await keeping(h, first.trajectoryId, 3);
 
-    // Start over: the replaced recording's events stay parked, so it reports them kept.
+    // Start over: the replaced recording is reported kept.
     const second = crypto.randomUUID();
     h.post({
       type: "offscreen.rotate",
@@ -1127,13 +845,10 @@ describe("offscreen controller", () => {
       trajectoryId: second,
     });
     await until(
-      () =>
-        h
-          .received("offscreen.kept")
-          .some((kept) => kept.recordingId === "rec-1"),
+      () => keptFor(h, "rec-1").length === 1,
       "the replaced recording kept",
     );
-    await streaming(h, second);
+    await keeping(h, second, 2);
 
     h.post({ type: "offscreen.discard", recordingIds: ["rec-1"] });
     await until(
@@ -1147,284 +862,52 @@ describe("offscreen controller", () => {
 
     h.post({ type: "offscreen.event", event: click(2) });
     await until(
-      () => h.names(second).includes("click"),
-      "the new recording still streaming",
+      async () => (await h.names(second)).includes("click"),
+      "the new recording still recording",
     );
     h.post({ type: "offscreen.stop", outcome: "succeeded" });
-    await until(
-      () =>
-        h
-          .received("offscreen.done")
-          .some((done) => done.recordingId === "rec-2"),
-      "done for the new recording",
-    );
-    expect(h.names(second)).toEqual([
+    await until(() => keptFor(h, "rec-2").length === 1, "rec-2 kept");
+    expect(await h.names(second)).toEqual([
       "recording.started",
       "outcome",
       "click",
       "outcome",
     ]);
+    expect(
+      h.received("offscreen.done").some((done) => done.recordingId === "rec-2"),
+    ).toBe(false);
   });
 
-  test("a signed-out pass stops sending and keeps the outbox, and a recover with a new token sends it", async () => {
+  test("a disconnected port is reconnected, and what ends a recording's work is posted again with the last status", async () => {
     const h = await setup();
-    h.openbot.passScript.push(signedOutPass("removed"));
-    await h.open();
+    // The outcome's write waits until the test lets it go, so what Stop reports comes while the service worker is away.
+    let holding = false;
+    const waiting: (() => void)[] = [];
+    const held = async (): Promise<Outbox> => {
+      const outbox = await openOutbox(h.dbName);
+      return {
+        ...outbox,
+        async put(item, stepKey) {
+          if (holding) await new Promise<void>((go) => waiting.push(go));
+          return outbox.put(item, stepKey);
+        },
+      };
+    };
+    await h.open(h.clock, { openOutbox: held });
     const session = h.session();
     const t = session.trajectoryId;
     h.post({ type: "offscreen.start", session });
-    await until(
-      () => h.received("offscreen.signed-out").length === 1,
-      "signed out",
-    );
-    expect(h.received("offscreen.signed-out")).toEqual([
-      { type: "offscreen.signed-out", reason: "removed", token: "obr_first" },
-    ]);
-
-    for (let i = 0; i < 3; i++)
-      h.post({ type: "offscreen.event", event: click(i) });
-    await until(
-      async () => (await h.pending(t)).length === 5,
-      "the events kept",
-    );
-    await h.clock.advance(30 * MINUTE);
-    await sleep(30);
-    // Nothing more goes out, and nothing is thrown away.
-    expect(h.openbot.passes).toHaveLength(1);
-    expect(h.names(t)).toEqual([]);
-    expect(await h.pending(t)).toHaveLength(5);
-    expect(h.received("offscreen.signed-out")).toHaveLength(1);
-
-    // The service worker stops the recording it was signed out of; it waits for its person.
-    h.post({ type: "offscreen.stop", outcome: "succeeded" });
-    await until(() => h.received("offscreen.stopped").length === 1, "stopped");
-    await sleep(30);
-    expect(h.received("offscreen.done")).toEqual([]);
-
-    // The same person connects this browser again.
-    const statuses = h.received("offscreen.status").length;
-    h.post({
-      type: "offscreen.recover",
-      openbotUrl: session.openbotUrl,
-      token: "obr_second",
-      allowedIntelligenceUrls: null,
-      version: "0.1.0",
-      drains: [h.drain(session)],
-    });
-    await until(() => h.received("offscreen.done").length === 1, "done");
-    // A recovery's streamer reports no status: only the live recording's streamer does.
-    expect(h.received("offscreen.status")).toHaveLength(statuses);
-    expect(h.names(t)).toEqual([
-      "recording.started",
-      "outcome",
-      "click",
-      "click",
-      "click",
-      "outcome",
-    ]);
-    expect(h.openbot.passes.slice(1).map((pass) => pass.authorization)).toEqual(
-      h.openbot.passes.slice(1).map(() => "Bearer obr_second"),
-    );
-    expect(h.openbot.passes.length).toBeGreaterThan(1);
-  });
-
-  test("a new token for the live recording: its next pass asks with it", async () => {
-    const h = await setup();
-    await h.open();
-    const session = h.session();
-    const t = session.trajectoryId;
-    h.post({ type: "offscreen.start", session });
-    await streaming(h, t);
-    h.post({
-      type: "offscreen.token",
-      recordingId: "rec-1",
-      token: "obr_second",
-    });
-    await sleep(20);
-    h.gateway.dropConnections();
     h.post({ type: "offscreen.event", event: click(1) });
-    await until(
-      () => h.names(t).includes("click"),
-      "the click after the switch",
-    );
-    expect(h.openbot.passes.at(-1)?.authorization).toBe("Bearer obr_second");
-    expect(h.received("offscreen.signed-out")).toEqual([]);
-  });
-
-  test("a live recording a pass with the old token signed out goes on streaming once the new token comes", async () => {
-    const h = await setup();
-    h.openbot.passScript.push(signedOutPass("revoked"));
-    await h.open();
-    const session = h.session();
-    const t = session.trajectoryId;
-    h.post({ type: "offscreen.start", session });
-    await until(
-      () => h.received("offscreen.signed-out").length === 1,
-      "signed out",
-    );
-    h.post({ type: "offscreen.event", event: click(1) });
-    h.post({
-      type: "offscreen.token",
-      recordingId: "rec-1",
-      token: "obr_second",
-    });
-    h.post({ type: "offscreen.event", event: click(2) });
-    await until(() => h.names(t).length === 4, "every event at Intelligence");
-    expect(h.names(t)).toEqual([
-      "recording.started",
-      "outcome",
-      "click",
-      "click",
-    ]);
-    expect(h.openbot.passes.at(-1)?.authorization).toBe("Bearer obr_second");
+    await keeping(h, t, 3);
+    holding = true;
     h.post({ type: "offscreen.stop", outcome: "succeeded" });
-    await until(() => h.received("offscreen.done").length === 1, "done");
-  });
+    await until(() => waiting.length === 1, "the outcome's write held");
 
-  test("a sign-out stops every recording sent with its token, and is posted once", async () => {
-    const h = await setup();
-    const first = h.session({ recordingId: "rec-held" });
-    h.openbot.refuse = (trajectoryId) =>
-      trajectoryId === first.trajectoryId ? heldPass() : null;
-    await h.open();
-    h.post({ type: "offscreen.start", session: first });
-    h.post({ type: "offscreen.stop", outcome: "succeeded" });
-    await until(
-      () => h.received("offscreen.kept").length > 0,
-      "the first recording held",
-    );
-    expect(h.received("offscreen.kept").at(-1)).toMatchObject({
-      recordingId: "rec-held",
-      parked: false,
-    });
-
-    // The next recording, on the same connection, hears that the connection is gone.
-    h.openbot.passScript.push(signedOutPass("revoked"));
-    const second = h.session({ recordingId: "rec-next" });
-    h.post({ type: "offscreen.start", session: second });
-    await until(
-      () => h.received("offscreen.signed-out").length === 1,
-      "signed out",
-    );
-    const passes = h.openbot.passes.length;
-    h.openbot.refuse = null;
-
-    // The held recording tries again with the same token: the attempt never reaches OpenBot.
-    await h.clock.advance(10 * MINUTE);
-    await sleep(50);
-    expect(h.openbot.passes).toHaveLength(passes);
-    expect(h.names(first.trajectoryId)).toEqual([]);
-    expect(await h.pending(first.trajectoryId)).toHaveLength(3);
-    expect(h.received("offscreen.signed-out")).toEqual([
-      { type: "offscreen.signed-out", reason: "revoked", token: "obr_first" },
-    ]);
-  });
-
-  test("a halt for a lost connection stops its stream at once: later events stay kept, and nothing more asks with its token", async () => {
-    const h = await setup();
-    await h.open();
-    const session = h.session();
-    const t = session.trajectoryId;
-    h.post({ type: "offscreen.start", session });
-    await streaming(h, t);
-    const passes = h.openbot.passes.length;
-    h.post({ type: "offscreen.halt", token: "obr_first" });
-    await sleep(20);
-    h.post({ type: "offscreen.event", event: click(1) });
-    await until(
-      async () => (await h.pending(t)).length === 1,
-      "the click kept in the outbox",
-    );
-    await h.clock.advance(10 * MINUTE);
-    expect(h.names(t)).toEqual(["recording.started", "outcome"]);
-    expect(h.openbot.passes).toHaveLength(passes);
-    // The service worker sent the halt: nothing is posted back about it.
-    expect(h.received("offscreen.signed-out")).toEqual([]);
-  });
-
-  test("a new policy that leaves out the gateway a recording streams to parks it there, with its events kept", async () => {
-    const h = await setup();
-    await h.open();
-    const session = h.session();
-    const t = session.trajectoryId;
-    h.post({ type: "offscreen.start", session });
-    await streaming(h, t);
-    h.post({ type: "offscreen.policy", allowedIntelligenceUrls: ELSEWHERE });
-    await until(
-      () =>
-        h
-          .received("offscreen.status")
-          .some(
-            (status) =>
-              status.capture.intelligence === "parked" &&
-              status.capture.intelligenceReason === NOT_ALLOWED,
-          ),
-      "the recording parked by the new policy",
-    );
-    h.post({ type: "offscreen.event", event: click(1) });
-    await until(
-      async () => (await h.pending(t)).length === 1,
-      "the click kept in the outbox",
-    );
-    await h.clock.advance(10 * MINUTE);
-    expect(h.names(t)).toEqual(["recording.started", "outcome"]);
-  });
-
-  test("in the e2e build, session.e2eHoldRetryMs becomes the hold interval; in a release build it is ignored", async () => {
-    process.env.RECORDER_VARIANT = "e2e";
-    const e2e = await setup();
-    e2e.openbot.passScript.push(heldPass);
-    await e2e.open();
-    const first = e2e.session({ e2eHoldRetryMs: 2_000 });
-    e2e.post({ type: "offscreen.start", session: first });
-    await until(
-      () =>
-        e2e
-          .received("offscreen.status")
-          .some((status) => status.capture.intelligence === "held"),
-      "held",
-    );
-    expect(e2e.openbot.passes).toHaveLength(1);
-    await e2e.clock.advance(2_000);
-    await streaming(e2e, first.trajectoryId);
-    expect(e2e.openbot.passes).toHaveLength(2);
-
-    process.env.RECORDER_VARIANT = "release";
-    const release = await setup();
-    release.openbot.passScript.push(heldPass);
-    await release.open();
-    const second = release.session({ e2eHoldRetryMs: 2_000 });
-    release.post({ type: "offscreen.start", session: second });
-    await until(
-      () =>
-        release
-          .received("offscreen.status")
-          .some((status) => status.capture.intelligence === "held"),
-      "held",
-    );
-    await release.clock.advance(2_000);
-    await sleep(50);
-    expect(release.openbot.passes).toHaveLength(1);
-    await release.clock.advance(5 * MINUTE - 2_000);
-    await streaming(release, second.trajectoryId);
-    expect(release.openbot.passes).toHaveLength(2);
-  });
-
-  test("a disconnected port is reconnected and the last status re-sent", async () => {
-    const h = await setup();
-    await h.open();
-    const session = h.session();
-    const t = session.trajectoryId;
-    h.post({ type: "offscreen.start", session });
-    await streaming(h, t);
-    // The outcome's batch waits for Intelligence's answer, so done comes after the restart below.
-    h.gateway.delayNextAck(150);
-    h.post({ type: "offscreen.stop", outcome: "succeeded" });
-    await until(() => h.received("offscreen.stopped").length === 1, "stopped");
-
-    // The service worker restarts while the last batch is answered: done cannot be delivered yet.
+    // The service worker restarts while the outcome is written: kept and stopped cannot be delivered yet.
     fake.restartServiceWorker();
-    await until(() => finishedTrajectory(h, t), "the trajectory finished");
+    holding = false;
+    for (const go of waiting.splice(0)) go();
+    await keeping(h, t, 4);
     await sleep(30);
     const connects = () =>
       fake.calls.filter((call) => call === "runtime.connect").length;
@@ -1438,86 +921,65 @@ describe("offscreen controller", () => {
     h.listen();
     await h.clock.advance(1);
     await until(
-      () => (h.ports.at(-1)?.messages.length ?? 0) >= 3 && h.ports.length === 2,
+      () => (h.ports.at(-1)?.messages.length ?? 0) >= 4 && h.ports.length === 2,
       "the reconnected port's messages",
     );
     const resent = h.ports[1].messages;
     expect(resent[0]).toEqual({ type: "offscreen.ready" });
-    // The status it last had: the recording finished sending while the port was down.
+    // The status it last had, then what Stop reported while the port was down.
     expect(resent[1]).toEqual({
       type: "offscreen.status",
-      capture: expect.objectContaining({
-        intelligence: "off",
-        events: { sent: 3, pending: 0, rejected: 0, dropped: 0 },
-      }),
+      capture: expect.objectContaining(KEPT_STATUS),
       trajectoryId: t,
     });
-    expect(resent[2]).toEqual({
-      type: "offscreen.done",
-      recordingId: "rec-1",
-    });
-    expect(h.received("offscreen.done")).toHaveLength(1);
+    expect(resent.slice(2)).toEqual(
+      expect.arrayContaining([
+        {
+          type: "offscreen.kept",
+          recordingId: "rec-1",
+          reason: KEPT_WITHOUT_DESTINATION,
+          parked: true,
+          events: 4,
+        },
+        { type: "offscreen.stopped", recordingId: "rec-1", trajectoryIds: [t] },
+      ]),
+    );
+    expect(h.received("offscreen.kept")).toHaveLength(1);
+    expect(h.received("offscreen.stopped")).toHaveLength(1);
   });
 
   test("messages in, statuses out", async () => {
     const h = await setup();
-    await h.open(h.clock, { rolloverAt: 4 });
+    await h.open();
     expect(h.latest()[0]).toEqual({ type: "offscreen.ready" });
     const session = h.session();
     const t = session.trajectoryId;
     h.post({ type: "offscreen.start", session });
-    await streaming(h, t);
-    expect(h.received("offscreen.status")[0]).toMatchObject({
+    await keeping(h, t, 2);
+    expect(h.received("offscreen.status")[0]).toEqual({
+      type: "offscreen.status",
       trajectoryId: t,
-      capture: { intelligence: "connecting" },
+      capture: {
+        ...KEPT_STATUS,
+        events: { sent: 0, pending: 0, rejected: 0, dropped: 0 },
+      },
     });
 
-    // A long recording rolls over: the new trajectory is reported with its recording.
-    for (let i = 0; i < 3; i++)
-      h.post({ type: "offscreen.event", event: click(i) });
-    await until(
-      () => h.received("offscreen.trajectory").length === 1,
-      "offscreen.trajectory",
-    );
-    const [rolled] = h.received("offscreen.trajectory");
-    expect(rolled).toEqual({
-      type: "offscreen.trajectory",
-      recordingId: "rec-1",
-      trajectoryId: expect.any(String),
-    });
-    await until(
-      () => h.names(rolled.trajectoryId).includes("click"),
-      "the rolled-over trajectory streaming",
-    );
-
-    // Start over.
+    // Start over, then Stop.
     const next = crypto.randomUUID();
     h.post({
       type: "offscreen.rotate",
       recordingId: "rec-2",
       trajectoryId: next,
     });
-    await until(
-      () =>
-        h
-          .received("offscreen.done")
-          .some((done) => done.recordingId === "rec-1"),
-      "done for the replaced recording",
-    );
-    expect(outcomes(h, rolled.trajectoryId).at(-1)).toMatchObject({
-      phase: "failed",
+    await until(() => keptFor(h, "rec-1").length === 1, "rec-1 kept");
+    await keeping(h, next, 2);
+    expect(h.received("offscreen.status").at(-1)).toMatchObject({
+      trajectoryId: next,
+      capture: KEPT_STATUS,
     });
-    await streaming(h, next);
-    expect(h.values(next)[0]).toMatchObject({ recordingId: "rec-2" });
-
     h.post({ type: "offscreen.stop", outcome: "succeeded" });
-    await until(
-      () =>
-        h
-          .received("offscreen.done")
-          .some((done) => done.recordingId === "rec-2"),
-      "done for the new recording",
-    );
+    await until(() => keptFor(h, "rec-2").length === 1, "rec-2 kept");
     expect(h.received("offscreen.stopped")).toEqual([
       {
         type: "offscreen.stopped",
@@ -1525,28 +987,17 @@ describe("offscreen controller", () => {
         trajectoryIds: [next],
       },
     ]);
-
-    // A pass refused for a signed-out connection names the guard's reason and the token it used.
-    h.openbot.passScript.push(signedOutPass("organization"));
-    const later = h.session({
-      recordingId: "rec-3",
-      token: "obr_later",
-    });
-    h.post({ type: "offscreen.start", session: later });
-    await until(
-      () => h.received("offscreen.signed-out").length === 1,
-      "offscreen.signed-out",
-    );
-    expect(h.received("offscreen.signed-out")).toEqual([
-      {
-        type: "offscreen.signed-out",
-        reason: "organization",
-        token: "obr_later",
-      },
-    ]);
-    // A rollover, a Start over and a stop: OpenBot heard nothing but the capture passes.
-    expect(h.openbot.recorderRequests).toEqual([]);
-    expect(h.openbot.passes.length).toBeGreaterThan(3);
+    // Every status says the recording is kept here; none says it streams, retries or was sent.
+    for (const status of h.received("offscreen.status"))
+      if (status.capture.intelligence !== undefined)
+        expect(status.capture).toMatchObject(KEPT_STATUS);
+    expect(
+      h
+        .received("offscreen.status")
+        .every((status) => (status.capture.events?.sent ?? 0) === 0),
+    ).toBe(true);
+    expect(h.received("offscreen.done")).toEqual([]);
+    expect(network).toEqual({ fetches: [], sockets: [] });
   });
 });
 
@@ -1577,10 +1028,8 @@ describe("the recording's start", () => {
         },
       },
     });
-    await streaming(h, t, 3);
-    const stored = h.gateway
-      .events(t)
-      .map((entry) => entry.raw as CapturedEvent);
+    await keeping(h, t, 3);
+    const stored = await h.kept(t);
     expect(stored.map((event) => event.name)).toEqual([
       "recording.started",
       "outcome",
@@ -1629,12 +1078,14 @@ describe("voice", () => {
     h
       .received("offscreen.status")
       .flatMap((status) => status.capture.voice?.heard ?? []);
-  const spoken = (h: Harness, trajectoryId: string) =>
-    h
-      .values(trajectoryId)
-      .filter((_, index) => h.names(trajectoryId)[index] === "transcript");
+  const spoken = async (h: Harness, trajectoryId: string) => {
+    const names = await h.names(trajectoryId);
+    return (await h.values(trajectoryId)).filter(
+      (_, index) => names[index] === "transcript",
+    );
+  };
 
-  test("each final phrase is a masked transcript event in the recording's stream, in order with its other events, and Stop sends the phrase in progress before the outcome", async () => {
+  test("each final phrase is a masked transcript event in the recording, in order with its other events, and Stop keeps the phrase in progress before the outcome", async () => {
     const { h, microphone, recognition } = await withVoice();
     const session = h.session({ voice: { language: "en-GB", muted: false } });
     const t = session.trajectoryId;
@@ -1643,15 +1094,22 @@ describe("voice", () => {
     expect(listening.lang).toBe("en-GB");
     expect(listening.track as unknown).toBe(microphone.tracks[0]);
     listening.begin();
-    await streaming(h, t);
+    await keeping(h, t, 2);
     h.post({ type: "offscreen.event", event: click(1) });
-    await until(() => h.names(t).includes("click"), "the first click");
+    await until(
+      async () => (await h.names(t)).includes("click"),
+      "the first click",
+    );
     listening.say([["my card number is 4242 4242 4242 4242", true]]);
     // The phrase goes through the service worker, which places it among its steps and sends it back.
-    await until(() => spoken(h, t).length === 1, "the first phrase");
+    await until(
+      async () => (await spoken(h, t)).length === 1,
+      "the first phrase",
+    );
     h.post({ type: "offscreen.event", event: click(2) });
     await until(
-      () => h.names(t).filter((name) => name === "click").length === 2,
+      async () =>
+        (await h.names(t)).filter((name) => name === "click").length === 2,
       "the second click",
     );
     listening.say(
@@ -1671,26 +1129,25 @@ describe("voice", () => {
       1,
     );
     listening.end();
-    await until(() => finishedTrajectory(h, t), "the trajectory finished");
+    await until(() => keptFor(h, session.recordingId).length === 1, "kept");
     expect(
-      h
-        .names(t)
+      (await h.names(t))
         .filter((name) => ["click", "transcript", "outcome"].includes(name))
         .slice(1),
     ).toEqual(["click", "transcript", "click", "transcript", "outcome"]);
-    expect(spoken(h, t)).toEqual([
+    expect(await spoken(h, t)).toEqual([
       expect.objectContaining({
         text: "my card number is [redacted]",
         language: "en-GB",
       }),
       expect.objectContaining({ text: "now I press send" }),
     ]);
-    expect(JSON.stringify(h.gateway.events(t))).not.toContain("4242");
+    expect(JSON.stringify(await h.kept(t))).not.toContain("4242");
     expect(microphone.tracks[0]?.readyState).toBe("ended");
     expect(voiceStates(h)).toEqual(["starting", "listening"]);
     expect(heardWords(h)).toEqual(["my card number is [redacted]"]);
-    // The phrase finished after Stop went into the stream from here, so the service worker never placed it: it hears
-    // of it with stopped, and counts it among the recording's phrases.
+    // The phrase finished after Stop went into the recording from here, so the service worker never placed it: it
+    // hears of it with stopped, and counts it among the recording's phrases.
     expect(h.received("offscreen.stopped")).toEqual([
       {
         type: "offscreen.stopped",
@@ -1797,10 +1254,13 @@ describe("voice", () => {
     });
     const listening = await recognition();
     listening.begin();
-    await streaming(h, t);
+    await keeping(h, t, 2);
     listening.say([["my password is hunter2", true]]);
-    await until(() => spoken(h, t).length === 1, "the transcript");
-    expect(spoken(h, t)[0]).toMatchObject({
+    await until(
+      async () => (await spoken(h, t)).length === 1,
+      "the transcript",
+    );
+    expect((await spoken(h, t))[0]).toMatchObject({
       text: "my password is [redacted]",
     });
   });
@@ -1822,155 +1282,202 @@ describe("voice", () => {
 });
 
 /*
- * Escouade (#32): the document as production starts it (offscreen/main.ts), with no destination. Nothing is asked of
- * anyone and no socket opens, for a recording, a recording resumed after a service worker restart, or a recording kept
- * by an earlier version and recovered at a browser start: every one is kept here, events and all, until the person
- * discards it.
+ * Escouade (#32, #139): the document as production starts it (offscreen/index.ts), with nothing but its outbox and its
+ * port. Nothing is asked of anyone and no socket opens, for a recording, a recording resumed after a service worker
+ * restart, or a recording kept by an earlier version and recovered at a browser start: every one is kept here, events
+ * and all, until the person discards it.
  */
 describe("with no destination, as production starts the document", () => {
-  const nowhere: Partial<OffscreenControllerDeps> = { destination: undefined };
-  /** Every fetch the document makes: none is expected. */
-  const fetches = (h: Harness) =>
-    h.log.filter((entry) => entry.startsWith("fetch "));
-
   test("a recording is kept, parked with the sentence that says why, and nothing is asked or opened", async () => {
     const h = await setup();
-    const sockets = countSockets();
-    try {
-      h.trackFetch();
-      await h.open(h.clock, nowhere);
-      const session = h.session();
-      const t = session.trajectoryId;
-      h.post({ type: "offscreen.start", session });
-      h.post({ type: "offscreen.event", event: click(1) });
-      await until(
-        () =>
-          h
-            .received("offscreen.status")
-            .some(
-              (status) =>
-                status.trajectoryId === t &&
-                status.capture.intelligence === "parked" &&
-                status.capture.intelligenceReason === KEPT_WITHOUT_DESTINATION,
-            ),
-        "parked with the sentence",
-      );
-      h.post({ type: "offscreen.stop", outcome: "succeeded" });
-      await until(() => h.received("offscreen.kept").length > 0, "kept");
-      expect(h.received("offscreen.kept")).toEqual([
-        {
-          type: "offscreen.kept",
-          recordingId: session.recordingId,
-          reason: KEPT_WITHOUT_DESTINATION,
-          parked: true,
-          events: 4,
-        },
-      ]);
-      // An hour on, nothing has tried again: parked is kept until the next browser start, which keeps it again.
-      await h.clock.advance(60 * MINUTE);
-      expect(await h.pending(t)).toHaveLength(4);
-      expect(h.received("offscreen.done")).toEqual([]);
-      expect(h.openbot.passes).toEqual([]);
-      expect(fetches(h)).toEqual([]);
-      expect(sockets.opened).toEqual([]);
-      expect(h.gateway.joins).toEqual([]);
-      expect(h.openbot.recorderRequests).toEqual([]);
-    } finally {
-      sockets.restore();
-    }
-  });
-
-  test("a recording an earlier version kept is recovered into the same keeping: its events stay, nothing is sent", async () => {
-    const h = await setup();
-    // An earlier version, whose pass was refused: the events wait in the outbox.
-    h.openbot.refuse = () => parkedPass();
-    await h.open(virtualClock());
-    const session = h.session();
-    const t = session.trajectoryId;
-    h.post({ type: "offscreen.start", session });
-    h.post({ type: "offscreen.event", event: click(1) });
-    h.post({ type: "offscreen.stop", outcome: "succeeded" });
-    await until(() => h.received("offscreen.kept").length > 0, "kept");
-    const passes = h.openbot.passes.length;
-    const pending = (await h.pending(t)).length;
-    expect(pending).toBeGreaterThan(0);
-
-    // This version, at the next browser start.
-    const sockets = countSockets();
-    try {
-      h.trackFetch();
-      await h.open(virtualClock(NEXT_START), nowhere);
-      h.post({
-        type: "offscreen.recover",
-        openbotUrl: session.openbotUrl,
-        token: session.token,
-        allowedIntelligenceUrls: null,
-        version: "0.1.0",
-        drains: [h.drain(session)],
-      });
-      await until(
-        () =>
-          h
-            .received("offscreen.kept")
-            .some((report) => report.reason === KEPT_WITHOUT_DESTINATION),
-        "kept without a destination",
-      );
-      await sleep(50);
-      expect(h.received("offscreen.kept").at(-1)).toMatchObject({
-        recordingId: session.recordingId,
-        reason: KEPT_WITHOUT_DESTINATION,
-        parked: true,
-      });
-      expect(await h.pending(t)).toHaveLength(pending);
-      expect(h.received("offscreen.done")).toEqual([]);
-      expect(h.openbot.passes).toHaveLength(passes);
-      expect(fetches(h)).toEqual([]);
-      expect(sockets.opened).toEqual([]);
-      expect(h.gateway.joins).toEqual([]);
-      expect(h.names(t)).toEqual([]);
-    } finally {
-      sockets.restore();
-    }
-  });
-
-  test("a recording resumed after the service worker restarted is kept too, and asks no one", async () => {
-    const h = await setup();
-    h.openbot.refuse = () => parkedPass();
-    await h.open(virtualClock());
+    await h.open();
     const session = h.session();
     const t = session.trajectoryId;
     h.post({ type: "offscreen.start", session });
     h.post({ type: "offscreen.event", event: click(1) });
     await until(
-      async () => (await h.pending(t)).length === 3,
-      "the events queued",
+      () =>
+        h
+          .received("offscreen.status")
+          .some(
+            (status) =>
+              status.trajectoryId === t &&
+              status.capture.intelligence === "parked" &&
+              status.capture.intelligenceReason === KEPT_WITHOUT_DESTINATION,
+          ),
+      "parked with the sentence",
     );
-    const passes = h.openbot.passes.length;
+    h.post({ type: "offscreen.stop", outcome: "succeeded" });
+    await until(() => h.received("offscreen.kept").length > 0, "kept");
+    expect(h.received("offscreen.kept")).toEqual([
+      {
+        type: "offscreen.kept",
+        recordingId: session.recordingId,
+        reason: KEPT_WITHOUT_DESTINATION,
+        parked: true,
+        events: 4,
+      },
+    ]);
+    // An hour on, nothing has tried to send it: it is kept until the person discards it.
+    await h.clock.advance(60 * MINUTE);
+    expect(await h.pending(t)).toHaveLength(4);
+    expect(h.received("offscreen.done")).toEqual([]);
+    expect(network).toEqual({ fetches: [], sockets: [] });
+  });
 
-    const sockets = countSockets();
-    try {
-      h.trackFetch();
-      await h.open(virtualClock(NEXT_START), nowhere);
-      h.post({ type: "offscreen.resume", session });
-      await until(
-        () =>
-          h
-            .received("offscreen.status")
-            .some(
-              (status) =>
-                status.trajectoryId === t &&
-                status.capture.intelligenceReason === KEPT_WITHOUT_DESTINATION,
-            ),
-        "parked with the sentence",
-      );
-      await sleep(50);
-      expect(await h.pending(t)).toHaveLength(3);
-      expect(h.openbot.passes).toHaveLength(passes);
-      expect(fetches(h)).toEqual([]);
-      expect(sockets.opened).toEqual([]);
-      expect(h.gateway.joins).toEqual([]);
-    } finally {
-      sockets.restore();
+  /** Stores a trajectory as an earlier version kept it: its events in the outbox's own form, and its record. */
+  async function storeAsEarlierVersion(
+    h: Harness,
+    trajectoryId: string,
+    events: CapturedEvent[],
+    meta: TrajectoryMeta,
+    firstSeq: number,
+  ): Promise<void> {
+    const outbox = await openOutbox(h.dbName);
+    let seq = firstSeq;
+    for (const event of events) {
+      const prepared = prepareOutboxEvent(event, seq, CLOCK_START);
+      if (!prepared) throw new Error("an event too large to store");
+      await outbox.put({ trajectoryId, seq, ...prepared });
+      seq += 1;
     }
+    await outbox.setMeta(trajectoryMetaKey(trajectoryId), meta);
+  }
+
+  const custom = (
+    name: string,
+    value: Record<string, JsonValue>,
+  ): CapturedEvent => ({
+    type: "CUSTOM",
+    name,
+    timestamp: 1_700_000_000_000,
+    value,
+  });
+
+  test("a recording an earlier version kept, rolled over and stopped, is recovered as it was: its events stay, nothing is added or sent", async () => {
+    const h = await setup();
+    const session = h.session();
+    const first = session.trajectoryId;
+    const second = crypto.randomUUID();
+    const record = {
+      recordingId: session.recordingId,
+      title: session.title,
+      droppedPending: 0,
+      stopped: true,
+    };
+    // A long recording an earlier version rolled over to a second trajectory, then stopped; its pass was refused, so
+    // all of it waited in the outbox.
+    await storeAsEarlierVersion(
+      h,
+      first,
+      [
+        custom("recording.started", {
+          recordingId: session.recordingId,
+          source: "openbot-recorder",
+          version: "0.0.9",
+        }),
+        custom("outcome", { workflow: session.title, phase: "started" }),
+        click(1),
+      ],
+      { ...record, pushed: 3, outcomeQueued: false, next: second },
+      1,
+    );
+    await storeAsEarlierVersion(
+      h,
+      second,
+      [
+        click(2),
+        custom("outcome", { workflow: session.title, phase: "succeeded" }),
+      ],
+      { ...record, pushed: 2, outcomeQueued: true },
+      4,
+    );
+
+    // This version, at the next browser start.
+    await h.open(virtualClock(NEXT_START));
+    h.post({
+      type: "offscreen.recover",
+      version: "0.3.0",
+      drains: [h.drain(session, { trajectoryIds: [first, second] })],
+    });
+    await until(() => keptFor(h, "rec-1").length === 1, "kept");
+    await sleep(50);
+    expect(keptFor(h, "rec-1")).toEqual([
+      {
+        type: "offscreen.kept",
+        recordingId: "rec-1",
+        reason: KEPT_WITHOUT_DESTINATION,
+        parked: true,
+        events: 5,
+      },
+    ]);
+    expect(await h.names(first)).toEqual([
+      "recording.started",
+      "outcome",
+      "click",
+    ]);
+    expect(await h.names(second)).toEqual(["click", "outcome"]);
+    expect(h.received("offscreen.done")).toEqual([]);
+    expect(network).toEqual({ fetches: [], sockets: [] });
+  });
+
+  test("a recording an earlier version had sent in full is done at once, and its record leaves the outbox", async () => {
+    const h = await setup();
+    const session = h.session();
+    await storeAsEarlierVersion(
+      h,
+      session.trajectoryId,
+      [],
+      {
+        recordingId: session.recordingId,
+        title: session.title,
+        pushed: 4,
+        outcomeQueued: true,
+        droppedPending: 0,
+        stopped: true,
+        closed: true,
+      },
+      1,
+    );
+    await h.open(virtualClock(NEXT_START));
+    h.post({
+      type: "offscreen.recover",
+      version: "0.3.0",
+      drains: [h.drain(session)],
+    });
+    await until(() => h.received("offscreen.done").length === 1, "done");
+    expect(h.received("offscreen.done")).toEqual([
+      { type: "offscreen.done", recordingId: "rec-1" },
+    ]);
+    expect(h.received("offscreen.kept")).toEqual([]);
+    const outbox = await openOutbox(h.dbName);
+    expect(await outbox.trajectories()).toEqual([]);
+    expect(network).toEqual({ fetches: [], sockets: [] });
+  });
+
+  test("a recording resumed after the service worker restarted is kept too, and asks no one", async () => {
+    const h = await setup();
+    await h.open(virtualClock());
+    const session = h.session();
+    const t = session.trajectoryId;
+    h.post({ type: "offscreen.start", session });
+    h.post({ type: "offscreen.event", event: click(1) });
+    await keeping(h, t, 3);
+
+    await h.open(virtualClock(NEXT_START));
+    h.post({ type: "offscreen.resume", session });
+    await until(
+      () =>
+        h.ports[1]?.messages.some(
+          (message) =>
+            message.type === "offscreen.status" &&
+            message.trajectoryId === t &&
+            message.capture.intelligenceReason === KEPT_WITHOUT_DESTINATION,
+        ) === true,
+      "parked with the sentence",
+    );
+    await sleep(50);
+    expect(await h.pending(t)).toHaveLength(3);
+    expect(network).toEqual({ fetches: [], sockets: [] });
   });
 });

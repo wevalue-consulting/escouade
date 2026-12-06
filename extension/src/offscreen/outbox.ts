@@ -1,6 +1,11 @@
-import type {
-  CapturedEvent,
-  JsonValue,
+import {
+  type CapturedEvent,
+  EVENT_BUDGET_BYTES,
+  type JsonValue,
+  MAX_EVENT_BYTES,
+  MAX_TIMESTAMP_MS,
+  sanitiseForIntelligence,
+  trimEvent,
 } from "@openbot/shared/recorder-masking";
 import { openRecorderDatabase, requestToPromise, tx } from "../shared/database";
 
@@ -19,9 +24,65 @@ export type TrajectoryMeta = {
   outcomeQueued: boolean;
   droppedPending: number;
   stopped: boolean;
-  /** Rollover: the trajectory this one continues in. */
+  /** Rollover: the trajectory this one continues in. Only an earlier version rolled a long recording over. */
   next?: string;
+  /** Only an earlier version set it: every event of this trajectory had left the browser, so nothing of it is kept. */
+  closed?: boolean;
 };
+
+type StoredEvent = OutboxEvent["event"];
+
+const MAX_NAME_CODE_POINTS = 200;
+
+const isRecord = (value: unknown): value is Record<string, JsonValue> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const byteLength = (value: unknown): number =>
+  new TextEncoder().encode(JSON.stringify(value)).length;
+
+const sanitise = (event: StoredEvent): StoredEvent =>
+  sanitiseForIntelligence(
+    event as unknown as JsonValue,
+  ) as unknown as StoredEvent;
+
+/**
+ * An event in the form the outbox keeps, as every version of the Recorder kept it: the value wrapped with its seq, the
+ * name cut to 200 code points, an impossible timestamp replaced, an oversize event trimmed, and sanitising last, so no
+ * NUL and no lone surrogate is stored. Null: still too large, so it is not kept.
+ */
+export function prepareOutboxEvent(
+  event: CapturedEvent,
+  seq: number,
+  queuedAt: number,
+): { event: StoredEvent; bytes: number } | null {
+  const original = event.value;
+  const fields =
+    isRecord(original) && !Object.hasOwn(original, "seq")
+      ? original
+      : { data: original };
+  const timestamp =
+    typeof event.timestamp === "number" &&
+    event.timestamp > 0 &&
+    event.timestamp <= MAX_TIMESTAMP_MS
+      ? event.timestamp
+      : queuedAt;
+  let stored = sanitise({
+    type: "CUSTOM",
+    name: Array.from(event.name).slice(0, MAX_NAME_CODE_POINTS).join(""),
+    timestamp,
+    value: { ...fields, seq },
+  });
+  if (byteLength(stored) > MAX_EVENT_BYTES) {
+    const trimmed = trimEvent(stored, EVENT_BUDGET_BYTES).event;
+    const value = isRecord(trimmed.value)
+      ? trimmed.value
+      : { data: trimmed.value };
+    stored = { ...trimmed, value: { ...value, seq } };
+    if (byteLength(stored) > MAX_EVENT_BYTES) return null;
+  }
+  stored = sanitise(stored);
+  return { event: stored, bytes: byteLength(stored) };
+}
 
 /** The meta key prefix a trajectory's own record lives under; `trajectories()` counts these as well as stored events. */
 export const TRAJECTORY_META_PREFIX = "trajectory:";
@@ -61,8 +122,9 @@ const trajectoryRange = (trajectoryId: string) =>
   IDBKeyRange.bound([trajectoryId, -Infinity], [trajectoryId, Infinity]);
 
 /**
- * The streamer's durable outbox in the shared Recorder database ("events" and "meta"; the schema lives in
- * database.ts). `put` uses IndexedDB `add`, so a reused [trajectoryId, seq] rejects instead of replacing an event.
+ * Where a recording is kept in this browser (keeper.ts), in the shared Recorder database ("events" and "meta"; the
+ * schema lives in database.ts). `put` uses IndexedDB `add`, so a reused [trajectoryId, seq] rejects instead of
+ * replacing an event.
  */
 export async function openOutbox(databaseName?: string): Promise<Outbox> {
   const db = await openRecorderDatabase(databaseName);

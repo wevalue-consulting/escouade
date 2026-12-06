@@ -173,8 +173,6 @@ let network: {
   recorded: CapturedEvent[];
 };
 let masked: string[][] = [];
-/** The managed policy's pinned Intelligence addresses; null when the organization pins none. */
-let pinnedIntelligenceUrls: string[] | null = null;
 
 function doubles(): Partial<RecordingDeps> {
   return {
@@ -215,7 +213,6 @@ function doubles(): Partial<RecordingDeps> {
     readPolicy: async () => ({
       openbotUrl: null,
       openbotUrlInvalid: false,
-      allowedIntelligenceUrls: pinnedIntelligenceUrls,
     }),
     hasHostPermission: async () => true,
     now: () => now,
@@ -321,11 +318,8 @@ function seed(
   fake.storage.session.set("stream", {
     recordingId: RECORDING,
     title: "Update deal",
-    openbotUrl: origin,
-    token: "obr_one",
     trajectoryId: active.trajectoryIds[0] ?? "",
     startedAt: active.startedAt,
-    allowedIntelligenceUrls: null,
     version: "0.3.0",
   } satisfies StreamSession);
   fake.offscreen.open = options.document ?? true;
@@ -359,7 +353,6 @@ beforeEach(() => {
     recorded: [],
   };
   masked = [];
-  pinnedIntelligenceUrls = null;
   connect();
 });
 
@@ -407,46 +400,11 @@ test("a service-worker restart during Stop finishes the stop with the document a
   expect(drains().map((drain) => drain.recordingId)).toEqual([id]);
   // The document is asked to report on it again: an offscreen.done it sent before the restart went with the old worker.
   expect(sentToDocument("offscreen.recover", port)).toEqual([
-    {
-      type: "offscreen.recover",
-      openbotUrl: origin,
-      token: "obr_one",
-      allowedIntelligenceUrls: null,
-      version: "0.3.0",
-      drains: drains(),
-    },
+    { type: "offscreen.recover", version: "0.3.0", drains: drains() },
   ]);
   port.postMessage({ type: "offscreen.done", recordingId: id });
   await until(() => drains().length === 0, "the drain forgotten");
   expect(asked()).toEqual([]);
-});
-
-test("the document asked to report on a resumed stop is held to the organization's pinned Intelligence addresses", async () => {
-  pinnedIntelligenceUrls = ["wss://intelligence.example.com"];
-  startWorker();
-  const id = await recordThenStop();
-  await restartWorker();
-  const port = openDocumentPort();
-  const recovering = recoverInterruptedRecording();
-  await until(() => heldStops.length === 2, "the stop told again");
-  port.postMessage({
-    type: "offscreen.stopped",
-    recordingId: id,
-    trajectoryIds: [],
-  });
-  await recovering;
-  expect(sentToDocument("offscreen.recover", port)).toEqual([
-    {
-      type: "offscreen.recover",
-      openbotUrl: origin,
-      token: "obr_one",
-      allowedIntelligenceUrls: ["wss://intelligence.example.com"],
-      version: "0.3.0",
-      drains: drains(),
-    },
-  ]);
-  port.postMessage({ type: "offscreen.done", recordingId: id });
-  await until(() => drains().length === 0, "the drain forgotten");
 });
 
 test("a service-worker restart during Stop with no document reopens it on the stored session and finishes the stop", async () => {
@@ -557,14 +515,7 @@ test("a service-worker restart just after Stop moved the recording into the drai
   });
   expect(drains()).toEqual([seededRecord()]);
   expect(sentToDocument("offscreen.recover", port)).toEqual([
-    {
-      type: "offscreen.recover",
-      openbotUrl: origin,
-      token: "obr_one",
-      allowedIntelligenceUrls: null,
-      version: "0.3.0",
-      drains: [seededRecord()],
-    },
+    { type: "offscreen.recover", version: "0.3.0", drains: [seededRecord()] },
   ]);
 });
 

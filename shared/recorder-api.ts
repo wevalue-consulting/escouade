@@ -52,7 +52,8 @@ export type ConnectCodeResponse = { code: string; expiresAt: string };
 export type ListedRecorderConnection = RecorderConnection & {
   /**
    * Its Recorder said it is recording, in a report recent enough to stand (`RECORDER_ACTIVITY_STALE_MS`): a browser
-   * recording now, whose last use says nothing useful, since a recording streams to the gateway rather than OpenBot.
+   * recording now, whose last use says nothing useful, since a recording never goes through OpenBot (it is kept in the
+   * browser: Escouade's #139).
    */
   recording: boolean;
 };
@@ -66,15 +67,6 @@ export type ExchangeResponse = {
   user: RecorderUser;
 };
 export type RecorderMe = { user: RecorderUser; connectionId: string };
-/**
- * A capture pass: where the Recorder streamed one trajectory, and the token it joined with. OpenBot no longer hands one
- * out (Learning is retired, #32); the Recorder's dormant transport still speaks this shape
- * (extension/src/shared/destination.ts).
- */
-export type TrajectoryGrant = {
-  joinToken: string;
-  realtime: { clientUrl: string; topic: string };
-};
 export type RecorderErrorBody = {
   error: string;
   code?: string;
@@ -129,32 +121,6 @@ export function normaliseOpenBotOrigin(raw: string): OriginCheck {
     return { ok: false, reason: "OpenBot's address must use HTTPS." };
   }
   return { ok: true, origin: url.origin };
-}
-
-/** The Recorder's rule for the Intelligence gateway a capture pass names: wss:// any host; ws:// only on a loopback
- * address, 127.0.0.1 or [::1] (Decision 21; never a name such as localhost); and when `allowed` is not null, the origin of
- * one of the allowed URLs. Here so the server never hands the Recorder a gateway it would refuse. */
-export function isAllowedGatewayUrl(
-  clientUrl: string,
-  allowed: readonly string[] | null,
-): boolean {
-  let url: URL;
-  try {
-    url = new URL(clientUrl);
-  } catch {
-    return false;
-  }
-  const secure = url.protocol === "wss:";
-  if (!secure && !(url.protocol === "ws:" && LOOPBACK_HOSTS.has(url.hostname)))
-    return false;
-  if (allowed === null) return true;
-  return allowed.some((entry) => {
-    try {
-      return new URL(entry).origin === url.origin;
-    } catch {
-      return false;
-    }
-  });
 }
 
 const id = (value: string) => encodeURIComponent(value);

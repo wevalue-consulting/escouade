@@ -1,9 +1,4 @@
-import {
-  IconCircleCheck,
-  IconCloudUpload,
-  IconDatabaseOff,
-  IconListCheck,
-} from "@tabler/icons-react";
+import { IconDatabaseOff, IconListCheck } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { PageRows } from "@/components/layout/page-parts";
 import { Button } from "@/components/ui/button";
@@ -50,15 +45,6 @@ type RecordingActions = {
   onNotice: (choice: "stop" | "restart" | "continue") => void;
   voice?: VoiceActions;
 };
-
-/**
- * Where "See it on Teach a Bot" goes: the page's list of recordings, which opens no browser on arrival (`?recordings`).
- * Resolved relative to OpenBot's address, so a path prefix on it is kept.
- */
-function teachABotUrl(openbotUrl: string): string {
-  const base = openbotUrl.endsWith("/") ? openbotUrl : `${openbotUrl}/`;
-  return new URL("browser?recordings=1", base).toString();
-}
 
 /** What the popup shows while a recording runs: time, actions, the voice, the capture rows, and Stop or Start over. */
 export function RecordingView({
@@ -192,105 +178,52 @@ function keptSentence(kept: NonNullable<RecorderState["kept"]>): string {
     : `${counts} ${verb} kept in this browser: ${stripCaptureStatus(kept.reason)}`;
 }
 
-/** Which of the after-Stop rows show: sent (Intelligence has all of the last stopped recording) or still sending. */
-function afterStopRows(state: RecorderState, connected: boolean) {
-  const keptRecordings = state.kept?.recordings ?? 0;
-  // One the person discarded from the recording mark was not sent: the popup says nothing of it.
-  const saved = state.lastStopped !== undefined && !state.lastStopped.discarded;
-  return {
-    keptRecordings,
-    streaming: connected && state.draining > keptRecordings,
-    sent: connected && saved && state.draining === 0,
-  };
-}
-
 /**
- * After Stop: that the recording was sent (or is still on its way), and any events kept in the browser. Signed out,
- * only the kept row shows: nothing can send until the person connects again. In Escouade a recording has no
- * destination (`shared/destination.ts`): only the kept row can show, for a recording kept from before.
+ * After Stop: the events kept in the browser, if any. A recording has no destination in Escouade
+ * (`shared/destination.ts`), so nothing is ever sent: a stopped recording is kept here until the person discards it.
+ * Signed out, only the kept row shows, for the person who recorded them.
  */
 export function AfterStop({
   state,
   connected,
-  openbotUrl,
   onDiscard,
 }: {
   state: RecorderState;
   connected: boolean;
-  openbotUrl?: string;
   onDiscard: () => void;
 }) {
   const [asking, setAsking] = useState(false);
   const { kept } = state;
-  // Every stopped recording is a drain until Intelligence has all of it; kept ones wait for a retry, and ones kept for
-  // a person who signed out send nothing until they connect again (the kept row below says so).
-  const { keptRecordings, streaming, sent } = afterStopRows(state, connected);
-  const retrying =
+  // Kept recordings of the connected person show why they are kept; ones kept for a person who signed out wait for
+  // them (the kept row below says so).
+  const keptRecordings = kept?.recordings ?? 0;
+  const keptHere =
     connected && keptRecordings > (kept?.waitingFor?.recordings ?? 0);
-  if (!kept && !sent && !streaming) return null;
+  if (!kept) return null;
   return (
     <div className="mb-6">
       <PageRows>
-        {sent || streaming ? (
-          <Item size="sm">
-            <ItemMedia variant="icon">
-              {sent ? <IconCircleCheck /> : <IconCloudUpload />}
-            </ItemMedia>
-            <ItemContent>
-              <ItemTitle>
-                {sent
-                  ? "Sent to OpenBot's backend"
-                  : "Sending to OpenBot's backend"}
-              </ItemTitle>
-              {sent ? null : (
-                <ItemDescription className="line-clamp-none">
-                  The rest of the recording is on its way. You can keep
-                  browsing.
-                </ItemDescription>
-              )}
-              {sent && openbotUrl ? (
-                <a
-                  href={teachABotUrl(openbotUrl)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-sm underline"
-                >
-                  See it on Teach a Bot
-                </a>
-              ) : null}
-            </ItemContent>
-          </Item>
-        ) : null}
-        {retrying ? (
+        {keptHere ? (
           <>
-            {sent || streaming ? <Separator /> : null}
             <SendingLearningRow kept={kept} />
+            <Separator />
           </>
         ) : null}
-        {kept ? (
-          <>
-            {sent || streaming || retrying ? <Separator /> : null}
-            <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconDatabaseOff />
-              </ItemMedia>
-              <ItemContent>
-                <ItemDescription className="line-clamp-none">
-                  {keptSentence(kept)}
-                </ItemDescription>
-              </ItemContent>
-              <ItemFooter className="justify-end">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setAsking(true)}
-                >
-                  Discard kept events
-                </Button>
-              </ItemFooter>
-            </Item>
-          </>
-        ) : null}
+        <Item size="sm">
+          <ItemMedia variant="icon">
+            <IconDatabaseOff />
+          </ItemMedia>
+          <ItemContent>
+            <ItemDescription className="line-clamp-none">
+              {keptSentence(kept)}
+            </ItemDescription>
+          </ItemContent>
+          <ItemFooter className="justify-end">
+            <Button size="sm" variant="ghost" onClick={() => setAsking(true)}>
+              Discard kept events
+            </Button>
+          </ItemFooter>
+        </Item>
       </PageRows>
       <Dialog open={asking} onOpenChange={setAsking}>
         <DialogContent>

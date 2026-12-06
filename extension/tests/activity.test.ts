@@ -1,7 +1,7 @@
 // What the Recorder tells OpenBot it is recording (the Browser button's red dot), end to end through the Recorder's own
 // code: the real service worker (connection, recording, router, setup, launcher) and the real offscreen document side
-// by side over a fake OpenBot and Intelligence, on the test's clock, for a connection the popup records with and one
-// an OpenBot browser's launcher made. Every report is read as OpenBot's route reads it (`recorderActivitySchema`).
+// by side with a fake OpenBot, on the test's clock, for a connection the popup records with and one an OpenBot browser's
+// launcher made. Every report is read as OpenBot's route reads it (`recorderActivitySchema`).
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import {
   LAUNCHER_GLOBAL,
@@ -38,11 +38,7 @@ import {
   installChromeFake,
 } from "./support/chrome-fake";
 import { type ContextTimers, contextTimers } from "./support/context-timers";
-import {
-  gatewayDestination,
-  type PassAsk,
-} from "./support/capture-destination";
-import { type FakeGateway, startFakeGateway } from "./support/fake-gateway";
+import { type FakeOpenBot, startFakeOpenBot } from "./support/fake-openbot";
 import { fakeMicrophone, fakeSpeech } from "./support/fake-speech";
 
 const EXTENSION_ID = "test";
@@ -70,7 +66,7 @@ async function until(check: () => boolean | Promise<boolean>, label: string) {
 
 // ---- The fake OpenBot -------------------------------------------------------------------------
 
-let gateway: FakeGateway;
+let openbot: FakeOpenBot;
 let liveTokens = new Set<string>();
 /** Every report OpenBot's activity route received, with the bearer it came with. */
 let reports: { token: string; body: RecorderActivity }[] = [];
@@ -132,8 +128,6 @@ function route(request: Request): Response | Promise<Response> | null {
     return Response.json({ error: "Not found." }, { status: 404 });
   return null;
 }
-/** Every pass the documents asked for, in order: the test's own destination (support/capture-destination.ts). */
-let asks: PassAsk[] = [];
 
 // ---- Time, and the two contexts ---------------------------------------------------------------
 
@@ -180,7 +174,6 @@ function runDocument(): void {
     createOffscreenController({
       openOutbox: () => openOutbox(databaseName),
       connectPort: () => chrome.runtime.connect({ name: PORT_OFFSCREEN }),
-      destination: gatewayDestination(() => gateway, { asks }),
       now: () => clock,
       timers,
       voice: {
@@ -236,7 +229,7 @@ const launcher = () =>
 function connectedThroughDesktop(): void {
   liveTokens.add(DESKTOP_TOKEN);
   fake.storage.local.set("connection", {
-    openbotUrl: gateway.httpUrl,
+    openbotUrl: openbot.httpUrl,
     token: DESKTOP_TOKEN,
     connectionId: `c-${DESKTOP_TOKEN}`,
     user: ada,
@@ -295,9 +288,8 @@ beforeEach(async () => {
   documents = [];
   liveTokens = new Set([LAUNCHER_TOKEN]);
   reports = [];
-  asks = [];
   activityAnswer = "ok";
-  gateway = await startFakeGateway({ extraRoutes: route });
+  openbot = startFakeOpenBot(route);
   fake = installChromeFake({
     extensionId: EXTENSION_ID,
     manifestVersion: "0.3.0",
@@ -312,10 +304,9 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await settle();
-  // Closed before the gateway stops: a streaming document reads the gateway going as a dropped socket and schedules a
-  // reconnect, which a document still open would then retry for the rest of the suite.
+  // Closed before OpenBot stops, so nothing this test opened outlives it (support/context-timers.ts).
   for (const document of documents) document.end();
-  await gateway.stop();
+  await openbot.stop();
   fake.uninstall();
   Reflect.deleteProperty(globalThis, LAUNCHER_GLOBAL);
   for (const key of ["indexedDB", "IDBKeyRange"] as const) {
@@ -373,36 +364,11 @@ test("a recording made from the popup tells OpenBot what it records: each phase,
   expect(reports).toHaveLength(after);
 }, 20_000);
 
-/*
- * A DOCUMENT THIS FILE HAS CLOSED ASKS NOBODY FOR ANYTHING AGAIN, and the rest of the suite depends on it.
- *
- * `bun test` runs every file in one process, and the document used to be handed plain `setTimeout`, cleared before the
- * gateway stopped. Stopping it drops the stream's socket, so the streamer scheduled a reconnect after the clearing, and
- * that reconnect then backed off and retried, asking for a pass (`POST .../trajectory/<id>/connect` before #32), for the
- * rest of the run. A later file that replaced the global `fetch` to watch its own requests
- * (server/tests/composio-adapter.test.ts) recorded those as its own and failed. Closing the document is now what
- * afterEach does first; this test closes it the same way and watches past the streamer's first two backoffs (1 s, then
- * 2 s). Since #32 the pass is asked of the test's own destination, which counts the asks.
- */
-test("once the test closes its document, a stream it had open never asks for a pass again", async () => {
-  connectedThroughDesktop();
-  await recordFromPopup("Archive order 1043");
-  await until(() => gateway.joins.some((join) => join.ok), "the stream");
-
-  const before = asks.length;
-  for (const document of documents) document.end();
-  await gateway.stop();
-  await sleep(3_500);
-  // At most the one attempt the dropped socket makes at once, which is a direct call and not a timer: anything after
-  // it is a retry, and a closed document has nothing left to retry with.
-  expect(asks.length - before).toBeLessThanOrEqual(1);
-}, 15_000);
-
 test("an OpenBot browser's connection reports too, with the bearer its launcher handed in, and Start over reports the new recording", async () => {
   expect(
     await launcher().connect({
       connection: {
-        openbotUrl: gateway.httpUrl,
+        openbotUrl: openbot.httpUrl,
         token: LAUNCHER_TOKEN,
         connectionId: `c-${LAUNCHER_TOKEN}`,
         user: ada,

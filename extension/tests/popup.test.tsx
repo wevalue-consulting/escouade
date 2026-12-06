@@ -9,7 +9,6 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { PASS_HINTS } from "../src/offscreen/grant";
 import { voiceSentence } from "../src/offscreen/voice";
 import { desktopSentence } from "../src/pages/popup/desktop-sentence";
 import { Popup } from "../src/pages/popup/popup";
@@ -25,6 +24,20 @@ import {
 } from "../src/protocol/messages";
 import { type ChromeFake, installChromeFake } from "./support/chrome-fake";
 import { fakeSpeech, onDeviceModel } from "./support/fake-speech";
+/** Sentences an earlier Recorder stored with a recording it kept, when it still asked OpenBot's backend for a capture
+ * pass (removed in #139): a browser may still hold them, and the popup shows them as any other reason. */
+const PASS_HINTS = {
+  NOT_FOUND:
+    "Learning capture is off: OpenBot says this recording belongs to another person.",
+  IDENTITY_REQUIRED:
+    "Learning capture is paused: OpenBot could not tell its backend who you are.",
+  INTELLIGENCE_RUNTIME_REQUIRED:
+    "Learning capture is off: this OpenBot is not connected to its backend.",
+  REFUSED:
+    "Learning capture is paused: OpenBot's backend refused the capture pass (<status>).",
+  TRAJECTORIES_NOT_ENABLED:
+    "Learning capture is paused: OpenBot's backend says this organization's licence does not include Product Trajectories, that its billing is blocked, or that it could not check right now.",
+};
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
@@ -1137,79 +1150,28 @@ const STOPPED = { lastStopped: { recordingId: "r1" } };
 const SENDING =
   "The rest of the recording is on its way. You can keep browsing.";
 
-test("after stop with nothing still sending, the popup says the recording went to OpenBot's backend", async () => {
-  const { findByText, queryByText } = setup(
-    stateResponse({
-      state: { ...STOPPED, draining: 0 },
-    }),
-  );
-  await findByText("Sent to OpenBot's backend");
-  expect(queryByText(/Learning space/)).toBeNull();
-  expect(queryByText(/Recorded for/)).toBeNull();
-  expect(queryByText(SENDING)).toBeNull();
-  // Nothing about OpenBot keeping it or drafting from it.
-  expect(queryByText(/Review it in OpenBot|Saved|draft/)).toBeNull();
-});
-
-test("after sending, the popup links to Teach a Bot", async () => {
-  const { findByText, queryByRole } = setup(
-    stateResponse({
-      state: { ...STOPPED, draining: 1 },
-    }),
-  );
-  await findByText("Sending to OpenBot's backend");
-  expect(queryByRole("link")).toBeNull();
-  cleanup();
-  const sent = setup(
-    stateResponse({
-      state: { ...STOPPED, draining: 0 },
-    }),
-  );
-  const link = await sent.findByRole("link", { name: "See it on Teach a Bot" });
-  expect(link.getAttribute("href")).toBe(
-    "https://openbot.example.test/browser?recordings=1",
-  );
-  expect(link.getAttribute("target")).toBe("_blank");
-  expect(link.getAttribute("rel")).toBe("noreferrer");
-});
-
-test("the Teach a Bot link keeps a path prefix on the OpenBot address", async () => {
-  const sent = setup(
-    stateResponse({
-      state: { ...STOPPED, draining: 0 },
-      connection: {
-        openbotUrl: "https://example.test/openbot",
-        user: { name: "Ada Lovelace", email: "ada@example.test" },
-        via: "web",
-      },
-    }),
-  );
-  const link = await sent.findByRole("link", { name: "See it on Teach a Bot" });
-  expect(link.getAttribute("href")).toBe(
-    "https://example.test/openbot/browser?recordings=1",
-  );
+/*
+ * Escouade (#139): a recording has no destination, so nothing of it is ever sent. The popup no longer says a stopped
+ * recording was sent to OpenBot's backend, or is on its way there, and no longer links to Teach a Bot's list of
+ * recordings, which #32 retired. A stopped recording shows once the document reports it kept.
+ */
+test("after stop, a recording is never said to be sent or sending, and nothing links to Teach a Bot", async () => {
+  for (const draining of [0, 1]) {
+    const { findByText, queryByText, queryByRole } = setup(
+      stateResponse({ state: { ...STOPPED, draining } }),
+    );
+    await findByText("What are you about to do?");
+    expect(queryByText("Sent to OpenBot's backend")).toBeNull();
+    expect(queryByText("Sending to OpenBot's backend")).toBeNull();
+    expect(queryByText(SENDING)).toBeNull();
+    expect(queryByRole("link", { name: /Teach a Bot/ })).toBeNull();
+    cleanup();
+  }
 });
 
 // What the controller sends after Stop: "finished" puts capture back to IDLE_STATE's, and offscreen.status is ignored
-// while idle, so only `draining` and `kept` (from the drains) say what is still sending.
+// while idle, so only `kept` (from the drains) says what is kept.
 const AFTER_STOP_CAPTURE = IDLE_STATE.capture;
-
-test("after stop with nothing kept, what is still sending says it is sending to OpenBot's backend, never Off", async () => {
-  const { findByText, getByText, queryByText } = setup(
-    stateResponse({
-      state: {
-        ...STOPPED,
-        capture: AFTER_STOP_CAPTURE,
-        draining: 1,
-      },
-    }),
-  );
-  await findByText("Sending to OpenBot's backend");
-  expect(getByText(SENDING)).toBeTruthy();
-  expect(queryByText("Sent to OpenBot's backend")).toBeNull();
-  expect(queryByText("Off")).toBeNull();
-  expect(queryByText(/Learning capture is (off|paused)/)).toBeNull();
-});
 
 test("after stop, a parked recording still to send says Learning capture is off, why, and that it tries at the next browser start", async () => {
   const { findByText, getByText, queryByText } = setup(
@@ -1233,7 +1195,6 @@ test("after stop, a parked recording still to send says Learning capture is off,
   ).toBeTruthy();
   expect(getByText(PARKED_LINE)).toBeTruthy();
   expect(queryByText("Off")).toBeNull();
-  // Every drain is kept: nothing is streaming right now.
   expect(queryByText(SENDING)).toBeNull();
 });
 
@@ -1261,8 +1222,8 @@ test("after stop, a held recording still to send says Learning capture is paused
   ).toBeTruthy();
   expect(getByText(HELD_LINE)).toBeTruthy();
   expect(queryByText("Off")).toBeNull();
-  // One of the two drains is not kept, so it is still streaming.
-  expect(getByText(SENDING)).toBeTruthy();
+  // One of the two drains is not reported kept yet: nothing says it is on its way anywhere.
+  expect(queryByText(SENDING)).toBeNull();
 });
 
 const KEPT = {

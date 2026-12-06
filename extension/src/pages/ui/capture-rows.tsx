@@ -132,18 +132,15 @@ function LearningCaptureRow({ capture }: { capture: CaptureStatus }) {
 }
 
 /**
- * The Learning capture row after Stop, for events kept by a stop (held or parked). A finished recording's capture status
- * is back to idle (the service worker ignores the document's status once nothing records), so this reads the drains
- * instead; without kept events it says the rest is still sending.
+ * The Learning capture row after Stop, for events kept in this browser. A finished recording's capture status is back
+ * to idle (the service worker ignores the document's status once nothing records), so this reads the drains instead.
  */
-export function SendingLearningRow({ kept }: { kept: RecorderState["kept"] }) {
-  const status = kept
-    ? keptText(kept.parked, kept.reason)
-    : {
-        title: "Learning capture",
-        lines: ["Sending the rest of this recording to OpenBot's backend"],
-      };
-  return <LearningRow title={status.title} lines={status.lines} />;
+export function SendingLearningRow({
+  kept,
+}: {
+  kept: NonNullable<RecorderState["kept"]>;
+}) {
+  return <LearningRow {...keptText(kept.parked, kept.reason)} />;
 }
 
 const NETWORK_STATUS: Record<CaptureStatus["network"], string> = {

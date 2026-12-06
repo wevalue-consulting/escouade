@@ -3,7 +3,8 @@
 // offscreen document asked OpenBot for a capture pass (the trajectory joined the person's own Learning space) and
 // streamed every event to Intelligence, and Stop queued the outcome and let the outbox drain. Escouade (#32): Learning
 // and Intelligence are retired, so a recording has no destination and Record is refused before anything is captured
-// (shared/destination.ts); a recording kept in this browser from before stays here until the person discards it.
+// (shared/destination.ts); a recording kept in this browser from before stays here until the person discards it. #139
+// took the transport away: the document keeps every recording in its outbox (offscreen/keeper.ts) and holds no token.
 // OpenBot hears nothing of the recording itself, only what the Recorder is doing (its phase, the recording's title and
 // how many actions so far, activity.ts), for the Browser button's red dot. The phase lives in a reducer
 // (`reduceRecorder`), persisted to storage.session after every transition so a restarted service worker finds it; what
@@ -28,7 +29,6 @@ import type {
   ContentToBackground,
   ExternalResponse,
   ExternalToBackground,
-  OffscreenSignedOut,
   OffscreenToBackground,
   PageResponse,
   PageStateResponse,
@@ -36,7 +36,7 @@ import type {
   RecorderState,
   StreamSession,
 } from "../protocol/messages";
-import { IDLE_STATE, parseOffscreenSignedOut } from "../protocol/messages";
+import { IDLE_STATE } from "../protocol/messages";
 import {
   NO_RECORDING_DESTINATION,
   recordingHasDestination,
@@ -49,12 +49,7 @@ import {
 } from "../shared/limits";
 import { OpenBotError, openbotJson } from "../shared/openbot-client";
 import { isRecordablePage } from "../shared/origin";
-import {
-  allowsOpenBot,
-  onPolicyChanged,
-  type RecorderPolicy,
-  readPolicy,
-} from "../shared/policy";
+import { allowsOpenBot, readPolicy } from "../shared/policy";
 import { isExcludedSite, siteOf } from "../shared/sites";
 import { narrationLanguage } from "../shared/speech-language";
 import {
@@ -844,8 +839,6 @@ export function installRecording(
   /** Recordings the document could not send at all, with the sentence that says so. */
   const failedSends = new Map<string, string>();
   const earlyKept = new Map<string, KeptEvents>();
-  /** Retrying sentences (`offscreen.retrying`) for the live recording, applied when it reaches `drains`. */
-  const earlyRetrying = new Map<string, string>();
 
   /** Opening and closing the document never cross. */
   let documentQueue: Promise<unknown> = Promise.resolve();
@@ -1080,13 +1073,6 @@ export function installRecording(
         )
           dispatch({ type: "capture", capture: message.capture });
         return;
-      case "offscreen.trajectory":
-        if (shown?.recordingId === message.recordingId)
-          shown.trajectoryIds.add(message.trajectoryId);
-        void addTrajectory(message.recordingId, message.trajectoryId).catch(
-          report("keeping a trajectory"),
-        );
-        return;
       case "offscreen.stopped":
         // Before the stop goes on to report the recording: the phrases the document put in the stream itself.
         if (message.phrases)
@@ -1102,11 +1088,6 @@ export function installRecording(
           sendFailed(message.recordingId, message.failed);
         void documentDone(message.recordingId).catch(
           report("finishing a drain"),
-        );
-        return;
-      case "offscreen.retrying":
-        void noteRetrying(message.recordingId, message.reason).catch(
-          report("noting a retry"),
         );
         return;
       case "offscreen.kept":
@@ -1135,43 +1116,10 @@ export function installRecording(
           }),
         ).catch(report("forgetting a drain's held steps"));
         return;
-      case "offscreen.signed-out": {
-        const signedOut = parseOffscreenSignedOut(message);
-        if (signedOut)
-          void documentSignedOut(signedOut).catch(report("signing out"));
-        else
-          report("signing out")(
-            new Error("offscreen.signed-out without a valid token"),
-          );
-        return;
-      }
     }
   }
 
-  async function addTrajectory(
-    recordingId: string,
-    trajectoryId: string,
-  ): Promise<void> {
-    const append = (record: DrainRecord): DrainRecord =>
-      record.trajectoryIds.includes(trajectoryId)
-        ? record
-        : { ...record, trajectoryIds: [...record.trajectoryIds, trajectoryId] };
-    await serially(async () => {
-      const record = await readLocal("activeRecording");
-      if (record?.recordingId === recordingId) {
-        await writeLocal("activeRecording", append(record));
-        return;
-      }
-      const drains = (await readLocal("drains")) ?? [];
-      await writeDrains(
-        drains.map((drain) =>
-          drain.recordingId === recordingId ? append(drain) : drain,
-        ),
-      );
-    });
-  }
-
-  /** None of a recording could be sent (its streamer never started): the popup must never say it went to Intelligence.
+  /** None of a recording could be kept (the document's keeper never started): the popup must never say it was saved.
    * The answer can come before Stop finishes (`endRecording` reads it then) or after. */
   function sendFailed(recordingId: string, sentence: string): void {
     failedSends.set(recordingId, sentence);
@@ -1179,9 +1127,9 @@ export function installRecording(
       dispatch({ type: "send-failed", error: sentence });
   }
 
-  /** Intelligence has every event of a stopped recording: its drain goes. An answer for the recording a stop is still
-   * moving into the drains is remembered and applied by that move; the lookup runs in the same storage queue as the
-   * move, so the two never cross. */
+  /** The document holds nothing more of a stopped recording (the person discarded it, or nothing of it was kept): its
+   * drain goes. An answer for the recording a stop is still moving into the drains is remembered and applied by that
+   * move; the lookup runs in the same storage queue as the move, so the two never cross. */
   async function documentDone(recordingId: string): Promise<void> {
     offscreenDone.add(recordingId);
     const drain = await serially(async () => {
@@ -1222,34 +1170,6 @@ export function installRecording(
     });
     if (updated) publishDrains(updated);
     await maybeCloseDocument();
-  }
-
-  /** Why a recording's events are not going out while the document retries, or none once they go again: on its drain,
-   * or held for the live recording until Stop makes it one. */
-  async function noteRetrying(
-    recordingId: string,
-    reason: string | undefined,
-  ): Promise<void> {
-    const updated = await serially(async () => {
-      const drains = (await readLocal("drains")) ?? [];
-      const drain = drains.find((entry) => entry.recordingId === recordingId);
-      if (drain) {
-        if (drain.retrying === reason) return null;
-        const next = drains.map((entry) => {
-          if (entry.recordingId !== recordingId) return entry;
-          const { retrying: _was, ...rest } = entry;
-          return reason === undefined ? rest : { ...rest, retrying: reason };
-        });
-        await writeDrains(next);
-        return next;
-      }
-      if ((await readLocal("activeRecording"))?.recordingId === recordingId) {
-        if (reason === undefined) earlyRetrying.delete(recordingId);
-        else earlyRetrying.set(recordingId, reason);
-      }
-      return null;
-    });
-    if (updated) publishDrains(updated);
   }
 
   // ---- Record -------------------------------------------------------------------------------
@@ -1664,11 +1584,8 @@ export function installRecording(
       const session: StreamSession = {
         recordingId,
         title,
-        openbotUrl: connection.openbotUrl,
-        token: connection.token,
         trajectoryId,
         startedAt,
-        allowedIntelligenceUrls: policy.allowedIntelligenceUrls,
         version: chrome.runtime.getManifest().version,
         // A recording the person does not narrate starts muted: the popup's Voice row turns it on. A browser with no
         // microphone of its own is narrated from outside instead (`external`), and the document listens to nothing.
@@ -1676,14 +1593,6 @@ export function installRecording(
           ? { narration: { language } }
           : { voice: { language, muted: !narrate } }),
       };
-      if (import.meta.env.RECORDER_VARIANT === "e2e") {
-        const items = await chrome.storage.local.get(
-          "RECORDER_E2E_HOLD_RETRY_MS",
-        );
-        const holdRetryMs: unknown = items.RECORDER_E2E_HOLD_RETRY_MS;
-        if (typeof holdRetryMs === "number")
-          session.e2eHoldRetryMs = holdRetryMs;
-      }
       shown = { recordingId, trajectoryIds: new Set([trajectoryId]) };
       const port = await openDocument();
       port.postMessage({
@@ -1795,13 +1704,10 @@ export function installRecording(
       if (record?.recordingId !== recordingId) return current;
       const kept = earlyKept.get(recordingId);
       earlyKept.delete(recordingId);
-      const retrying = earlyRetrying.get(recordingId);
-      earlyRetrying.delete(recordingId);
       const drain: DrainRecord = defined({
         ...record,
         discarding: flags.discarding ? true : undefined,
         kept: flags.discarding ? undefined : kept,
-        retrying: flags.discarding ? undefined : retrying,
         held: flags.held?.length ? flags.held : undefined,
       });
       const next = [
@@ -2103,14 +2009,6 @@ export function installRecording(
     await discardDrains(expired);
   }
 
-  /** No stream in the document sends with a lost connection's token any more: a socket still streaming stops now,
-   * not at its next pass, and keeps its events for the person. */
-  function haltStreams(token: string): void {
-    void sendToDocument({ type: "offscreen.halt", token }).catch(
-      report("stopping a lost connection's streams"),
-    );
-  }
-
   /** OpenBot answered that the connection a request used is gone: forget it (only if it is still the stored one), stop
    * a recording that used it, and keep everything for its person on that OpenBot (their drains on another OpenBot are
    * another connection's). */
@@ -2121,7 +2019,6 @@ export function installRecording(
     openbotUrl: string,
   ): Promise<void> {
     const forgot = await forgetConnection(reason, token);
-    haltStreams(token);
     if (live && live.token === token && state.phase === "recording") {
       // Its person connected this browser again (which revoked this token) before the sign-out came back: the
       // recording goes on under the new connection.
@@ -2135,9 +2032,9 @@ export function installRecording(
       );
   }
 
-  /** The live recording's person connected this browser again: connecting revoked the token its passes were asked
-   * with, so it takes the new one, as do the stored session (for a reopened document) and the document's stream.
-   * Resolves true when it switched; a recording of another person, or on another OpenBot, keeps its own token. */
+  /** The live recording's person connected this browser again: connecting revoked the token it was started with, so it
+   * takes the new one. Resolves true when it switched; a recording of another person, or on another OpenBot, keeps its
+   * own token. */
   async function adoptConnection(): Promise<boolean> {
     const connection = await currentConnection();
     const current = live;
@@ -2151,62 +2048,20 @@ export function installRecording(
     )
       return false;
     current.token = connection.token;
-    const stream = await readSession("stream");
-    if (stream)
-      await writeSession("stream", { ...stream, token: connection.token });
-    await sendToDocument({
-      type: "offscreen.token",
-      recordingId: current.recordingId,
-      token: connection.token,
-    });
     return true;
-  }
-
-  /** The document's pass was answered signed out for `token`. A pass taken with an older token, after the person
-   * connected again, changes nothing: the newer connection's recover may still be sending. A reconnect can land between
-   * the read here and the forget, so drains wait only when the forget really happened. */
-  async function documentSignedOut({
-    reason,
-    token,
-  }: OffscreenSignedOut): Promise<void> {
-    if (live && live.token === token && state.phase === "recording") {
-      await handleSignedOut(reason, token, live.userId, live.openbotUrl);
-      return;
-    }
-    const connection = await currentConnection();
-    if (connection?.token !== token) return;
-    if (!(await forgetConnection(reason, token))) return;
-    haltStreams(token);
-    await markWaiting((drain) => ownedBy(drain, connection), reason);
   }
 
   /** The organization's policy moved the Recorder away from this connection's OpenBot (connection.ts forgot it), or a
    * connection to another OpenBot, or for another person, replaced it (connection.ts `endReplaced`, which revokes its
-   * token next): the live recording that used it stops, the document stops sending with its token, and everything is
-   * kept for its person on that OpenBot, as a sign-out keeps it. */
+   * token next): the live recording that used it stops, and everything is kept for its person on that OpenBot, as a
+   * sign-out keeps it. */
   async function connectionEnded(
     connection: ConnectionRecord,
     reason: "policy" | "replaced",
   ): Promise<void> {
-    haltStreams(connection.token);
     if (live && live.token === connection.token && state.phase === "recording")
       await stopRecording({ kind: "signed-out", reason, forgot: true });
     else await markWaiting((drain) => ownedBy(drain, connection), reason);
-  }
-
-  /** A new policy goes to the document at once, and into the stored session a reopened document starts from. */
-  async function pushPolicy(policy: RecorderPolicy): Promise<void> {
-    const allowedIntelligenceUrls = policy.allowedIntelligenceUrls;
-    const stream = await readSession("stream");
-    if (stream)
-      await writeSession("stream", { ...stream, allowedIntelligenceUrls });
-    if (offscreen)
-      postOffscreen({ type: "offscreen.policy", allowedIntelligenceUrls });
-    else if (await hasOffscreenDocument())
-      await sendToDocument({
-        type: "offscreen.policy",
-        allowedIntelligenceUrls,
-      });
   }
 
   // ---- Start over ----------------------------------------------------------------------------
@@ -2257,13 +2112,11 @@ export function installRecording(
       if (!previous) return existing;
       const kept = earlyKept.get(previous.recordingId);
       earlyKept.delete(previous.recordingId);
-      const retrying = earlyRetrying.get(previous.recordingId);
-      earlyRetrying.delete(previous.recordingId);
       const changed = [
         ...existing.filter(
           (drain) => drain.recordingId !== previous.recordingId,
         ),
-        defined({ ...previous, kept, retrying }),
+        defined({ ...previous, kept }),
       ];
       await writeLocal("activeRecording", {
         ...previous,
@@ -2422,12 +2275,8 @@ export function installRecording(
     if (own.length === 0) return;
     const port = await openDocument();
     try {
-      const policy = await deps.readPolicy();
       port.postMessage({
         type: "offscreen.recover",
-        openbotUrl: connection.openbotUrl,
-        token: connection.token,
-        allowedIntelligenceUrls: policy.allowedIntelligenceUrls,
         version: chrome.runtime.getManifest().version,
         drains: own,
       } satisfies BackgroundToOffscreen);
@@ -2568,12 +2417,8 @@ export function installRecording(
       drain.kept?.waitingForReconnect
     )
       return;
-    const policy = await deps.readPolicy();
     await sendToDocument({
       type: "offscreen.recover",
-      openbotUrl: connection.openbotUrl,
-      token: connection.token,
-      allowedIntelligenceUrls: policy.allowedIntelligenceUrls,
       version: chrome.runtime.getManifest().version,
       drains: [drain],
     });
@@ -3096,11 +2941,6 @@ export function installRecording(
       .then(() => onCreatedTarget(details))
       .catch(report("following a new tab"));
   });
-  onPolicyChanged((policy) => {
-    void ready
-      .then(() => pushPolicy(policy))
-      .catch(report("passing on a new policy"));
-  }, deps.readPolicy);
 
   // ---- The router's handlers -----------------------------------------------------------------
 

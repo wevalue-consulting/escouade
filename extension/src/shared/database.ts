@@ -3,10 +3,11 @@ export const RECORDER_DATABASE_VERSION = 2;
 
 /**
  * Every object store:
- *  events  keyPath ["trajectoryId", "seq"]        the streamer's outbox
+ *  events  keyPath ["trajectoryId", "seq"]        the outbox, where a recording is kept (offscreen/keeper.ts)
  *  meta    out-of-line string keys                 "trajectory:<id>", each trajectory's own record, and "seq", the last
  *                                                  seq issued
- * Nothing else is kept in this browser: a recording's events wait here until Intelligence acknowledges them.
+ * Nothing else is kept in this browser. A recording has no destination (#32, #139): its events stay here until the
+ * person discards them, or the service worker deletes a recording that waited too long for its person.
  *
  * Version 2 drops what a build from before the Recorder sent to Intelligence only left behind: every other store (its
  * screen, voice, step and network-body stores), every other meta key, and each trajectory record without a recording

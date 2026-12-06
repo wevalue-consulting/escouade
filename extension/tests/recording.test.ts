@@ -4,7 +4,6 @@ import {
   beforeAll,
   beforeEach,
   expect,
-  spyOn,
   test,
 } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -636,11 +635,7 @@ beforeEach(() => {
   };
   acceptAnswer = null;
   accepted = [];
-  policy = {
-    openbotUrl: null,
-    openbotUrlInvalid: false,
-    allowedIntelligenceUrls: null,
-  };
+  policy = { openbotUrl: null, openbotUrlInvalid: false };
   hostAccess = true;
   connect();
   handlers = installRecording(doubles());
@@ -685,14 +680,12 @@ test("Record opens the document and starts a new trajectory for the picked Bot, 
   expect(ready).toBeLessThan(started);
   const start = sentToDocument("offscreen.start")[0];
   if (start?.type !== "offscreen.start") throw new Error("No start");
+  // The document holds no token and no OpenBot address: it sends nothing anywhere (#139).
   expect(start.session).toEqual({
     recordingId: id,
     title: "Update deal",
-    openbotUrl: origin,
-    token: "obr_one",
     trajectoryId: expect.stringMatching(UUID),
     startedAt: now,
-    allowedIntelligenceUrls: null,
     version: "0.3.0",
     // A person who chose to narrate narrates every recording, in the page's language.
     voice: { language: "de-DE", muted: false },
@@ -1730,21 +1723,6 @@ test("after Start over, a status about the old recording's trajectory leaves the
   );
   expect((await state()).capture.intelligence).toBe("connecting");
   expect((await state()).capture.intelligenceReason).toBeUndefined();
-  // A rollover of the new recording reports for it too.
-  doc?.postMessage({
-    type: "offscreen.trajectory",
-    recordingId: fresh,
-    trajectoryId: "t-3",
-  });
-  doc?.postMessage({
-    type: "offscreen.status",
-    capture: { intelligence: "streaming" },
-    trajectoryId: "t-3",
-  });
-  await until(
-    async () => (await state()).capture.intelligence === "streaming",
-    "the rollover's status",
-  );
 });
 
 test("once Intelligence takes events again the popup says Streaming, and nothing more of the retry", async () => {
@@ -1803,31 +1781,6 @@ test("once Intelligence takes events again the popup says Streaming, and nothing
   expect((await state()).capture.intelligenceReason).toBe(busy);
 });
 
-test("a rollover adds its trajectory to the recording, and to a drain it belongs to", async () => {
-  const id = await record();
-  doc?.postMessage({
-    type: "offscreen.trajectory",
-    recordingId: id,
-    trajectoryId: "t-2",
-  });
-  await until(
-    () => active()?.trajectoryIds.includes("t-2") === true,
-    "the trajectory is appended",
-  );
-  expect(active()?.trajectoryIds).toEqual([trajectoryOf(id), "t-2"]);
-  await page({ type: "page.stop" });
-  doc?.postMessage({
-    type: "offscreen.trajectory",
-    recordingId: id,
-    trajectoryId: "t-3",
-  });
-  await until(
-    () => drains()[0]?.trajectoryIds.includes("t-3") === true,
-    "the drain's trajectory is appended",
-  );
-  expect(callsBeyondActivity()).toEqual([]);
-});
-
 test("Start over that comes when nothing records is refused", async () => {
   expect(await page({ type: "page.restart" })).toEqual({
     ok: false,
@@ -1836,6 +1789,28 @@ test("Start over that comes when nothing records is refused", async () => {
 });
 
 // ---- Kept events, signing out and connecting again -------------------------------------------
+
+/** OpenBot answers a request made with `token` signed out, as the connection check hears it (connection.ts): the
+ * service worker learns of it through connectionLost, for the connection that asked. The document no longer hears from
+ * OpenBot at all (#139), so this is how a sign-out reaches a recording. */
+function signedOut(
+  reason: "revoked" | "removed" | "organization",
+  token = "obr_one",
+  user = ada,
+): Promise<void> {
+  return handlers.connectionLost({
+    kind: "signed-out",
+    reason,
+    connection: {
+      openbotUrl: origin,
+      token,
+      connectionId: `c-${token}`,
+      user,
+      via: "web",
+      connectedAt: now,
+    },
+  });
+}
 
 test("kept events are listed, and discarded only when the person asks", async () => {
   const id = await record();
@@ -1897,14 +1872,10 @@ test("a kept answer that comes before Stop moves the recording into the drains i
   expect(drains()[0]?.kept).toMatchObject({ parked: false, events: 3 });
 });
 
-test("a signed-out pass names its reason and keeps everything for the person", async () => {
+test("a signed-out answer names its reason and keeps everything for the person", async () => {
   const id = await record();
   const document = doc;
-  document?.postMessage({
-    type: "offscreen.signed-out",
-    reason: "organization",
-    token: "obr_one",
-  });
+  await signedOut("organization");
   await until(
     async () => (await state()).phase === "idle",
     "the recording stops",
@@ -1958,14 +1929,10 @@ test("a signed-out answer the popup gets from OpenBot forgets the connection and
   expect(sentToDocument("offscreen.discard")).toEqual([]);
 });
 
-test("connecting again as the same person sends what was kept; another person does not", async () => {
+test("connecting again as the same person recovers what was kept; another person does not", async () => {
   fake.tabs.set(7, { id: 7, url: "chrome://newtab/" } as chrome.tabs.Tab);
   const id = await record();
-  doc?.postMessage({
-    type: "offscreen.signed-out",
-    reason: "revoked",
-    token: "obr_one",
-  });
+  await signedOut("revoked");
   await until(
     () => drains()[0]?.kept?.waitingForReconnect === true,
     "kept for Ada",
@@ -1981,33 +1948,26 @@ test("connecting again as the same person sends what was kept; another person do
     () => sentToDocument("offscreen.recover").length === 1,
     "offscreen.recover",
   );
-  expect(sentToDocument("offscreen.recover")[0]).toMatchObject({
+  // The document is handed the recording, and nothing to send it with.
+  const recover = sentToDocument("offscreen.recover")[0];
+  expect(recover).toMatchObject({
     type: "offscreen.recover",
-    openbotUrl: origin,
-    token: "obr_two",
-    allowedIntelligenceUrls: null,
     drains: [{ recordingId: id, userId: "p1" }],
   });
+  expect(recover).not.toHaveProperty("token");
+  expect(recover).not.toHaveProperty("openbotUrl");
   expect(drains()[0]?.kept).toBeUndefined();
   expect(recordingRequests()).toEqual([]);
 });
 
-test("the same person connecting again while recording moves the recording to the new token, and the old token's sign-out stops nothing", async () => {
+test("the same person connecting again while recording leaves the recording running, and the old token's sign-out stops nothing", async () => {
   const id = await record();
   connect(ada, "obr_two");
   await handlers.connected();
-  expect(sentToDocument("offscreen.token")).toEqual([
-    { type: "offscreen.token", recordingId: id, token: "obr_two" },
-  ]);
-  expect((fake.storage.session.get("stream") as StreamSession).token).toBe(
-    "obr_two",
-  );
-  // Connecting revoked the old token: the document's next pass with it comes back signed out.
-  doc?.postMessage({
-    type: "offscreen.signed-out",
-    reason: "revoked",
-    token: "obr_one",
-  });
+  // The document never held the token, so nothing is handed to it.
+  expect(fake.storage.session.get("stream")).not.toHaveProperty("token");
+  // Connecting revoked the old token: a connection check still running with it comes back signed out.
+  await signedOut("revoked", "obr_one");
   await settle();
   expect(await state()).toMatchObject({ phase: "recording", recordingId: id });
   expect(storedConnection()?.token).toBe("obr_two");
@@ -2017,35 +1977,14 @@ test("the same person connecting again while recording moves the recording to th
 test("an old token's sign-out that comes back before the reconnect is announced keeps the recording under the new connection", async () => {
   const id = await record();
   connect(ada, "obr_two");
-  doc?.postMessage({
-    type: "offscreen.signed-out",
-    reason: "revoked",
-    token: "obr_one",
-  });
-  await until(
-    () => sentToDocument("offscreen.token").length === 1,
-    "offscreen.token",
-  );
-  expect(sentToDocument("offscreen.token")[0]).toEqual({
-    type: "offscreen.token",
-    recordingId: id,
-    token: "obr_two",
-  });
-  expect(await state()).toMatchObject({ phase: "recording", recordingId: id });
-});
-
-test("another person connecting while a recording runs leaves the recording its own token", async () => {
-  await record();
-  connect(bea, "obr_bea");
-  await handlers.connected();
+  await signedOut("revoked", "obr_one");
   await settle();
-  expect(sentToDocument("offscreen.token")).toEqual([]);
-  expect((fake.storage.session.get("stream") as StreamSession).token).toBe(
-    "obr_one",
-  );
+  expect(await state()).toMatchObject({ phase: "recording", recordingId: id });
+  expect(storedConnection()?.token).toBe("obr_two");
+  expect(sentToDocument("offscreen.stop")).toEqual([]);
 });
 
-test("a sign-out the document reports for an older token, after the person connected again, changes nothing", async () => {
+test("a sign-out answered for an older token, after the person connected again, changes nothing", async () => {
   fake.tabs.set(7, { id: 7, url: "chrome://newtab/" } as chrome.tabs.Tab);
   const id = await record();
   expect(await page({ type: "page.stop" })).toEqual({ ok: true });
@@ -2057,12 +1996,8 @@ test("a sign-out the document reports for an older token, after the person conne
     () => sentToDocument("offscreen.recover").length === 1,
     "offscreen.recover",
   );
-  // A pass the old connection's streamer took is answered signed out.
-  doc?.postMessage({
-    type: "offscreen.signed-out",
-    reason: "revoked",
-    token: "obr_one",
-  });
+  // A connection check the old connection made is answered signed out.
+  await signedOut("revoked", "obr_one");
   await settle();
   expect(storedConnection()?.token).toBe("obr_two");
   expect(fake.storage.local.get("notice")).toBeUndefined();
@@ -2072,14 +2007,10 @@ test("a sign-out the document reports for an older token, after the person conne
   expect(fake.offscreen.open).toBe(true);
 });
 
-test("a sign-out the document reports for an older token leaves the new connection's recording running", async () => {
+test("a sign-out answered for an older token leaves the new connection's recording running", async () => {
   connect(ada, "obr_two");
   await record();
-  doc?.postMessage({
-    type: "offscreen.signed-out",
-    reason: "revoked",
-    token: "obr_one",
-  });
+  await signedOut("revoked", "obr_one");
   await settle();
   expect((await state()).phase).toBe("recording");
   expect(storedConnection()?.token).toBe("obr_two");
@@ -2087,7 +2018,7 @@ test("a sign-out the document reports for an older token leaves the new connecti
   expect(sentToDocument("offscreen.stop")).toEqual([]);
 });
 
-test("a sign-out the document reports for the stored connection forgets it, tells the person, and keeps only that connection's drains waiting", async () => {
+test("a sign-out answered for the stored connection forgets it, tells the person, and keeps only that connection's drains waiting", async () => {
   fake.tabs.set(7, { id: 7, url: "chrome://newtab/" } as chrome.tabs.Tab);
   const id = await record();
   expect(await page({ type: "page.stop" })).toEqual({ ok: true });
@@ -2106,11 +2037,7 @@ test("a sign-out the document reports for the stored connection forgets it, tell
     openbotUrl: "https://other-openbot.example.test",
   };
   fake.storage.local.set("drains", [own, beas, elsewhere]);
-  doc?.postMessage({
-    type: "offscreen.signed-out",
-    reason: "revoked",
-    token: "obr_one",
-  });
+  await signedOut("revoked");
   await until(
     () => drains()[0]?.kept?.waitingForReconnect === true,
     "Ada's drain waits for her",
@@ -2139,11 +2066,7 @@ test("a sign-out that stops the running recording keeps waiting only the person'
   };
   fake.storage.local.set("drains", [own, elsewhere]);
   const second = await record();
-  doc?.postMessage({
-    type: "offscreen.signed-out",
-    reason: "revoked",
-    token: "obr_one",
-  });
+  await signedOut("revoked");
   await until(
     async () => (await state()).phase === "idle",
     "the recording stops",
@@ -2160,68 +2083,10 @@ test("a sign-out that stops the running recording keeps waiting only the person'
   ).toEqual(elsewhere);
 });
 
-test("a sign-out the document reports as a reconnect lands keeps no drain waiting and leaves the new connection", async () => {
-  fake.tabs.set(7, { id: 7, url: "chrome://newtab/" } as chrome.tabs.Tab);
-  const id = await record();
-  expect(await page({ type: "page.stop" })).toEqual({ ok: true });
-  expect(drains()).toMatchObject([{ recordingId: id }]);
-  // The handler's first read of the connection still finds the old token, and Ada connects again right after it.
-  const local = chrome.storage.local as unknown as {
-    get: (keys: unknown) => Promise<Record<string, unknown>>;
-  };
-  const original = local.get;
-  local.get = async (keys) => {
-    const items = await original.call(local, keys);
-    if (keys === "connection") {
-      local.get = original;
-      connect(ada, "obr_two");
-    }
-    return items;
-  };
-  try {
-    doc?.postMessage({
-      type: "offscreen.signed-out",
-      reason: "revoked",
-      token: "obr_one",
-    });
-    await until(() => local.get === original, "the handler reads the token");
-    await settle();
-  } finally {
-    local.get = original;
-  }
-  expect(storedConnection()?.token).toBe("obr_two");
-  expect(fake.storage.local.get("notice")).toBeUndefined();
-  expect(drains()).toMatchObject([{ recordingId: id }]);
-  expect(drains().filter((drain) => drain.kept !== undefined)).toEqual([]);
-});
-
-test("a sign-out the document reports without a token is refused, logged, and changes nothing", async () => {
-  await record();
-  const logged = spyOn(console, "error").mockImplementation(() => {});
-  try {
-    doc?.postMessage({ type: "offscreen.signed-out", reason: "revoked" });
-    await settle();
-    expect(logged).toHaveBeenCalledTimes(1);
-    expect(logged.mock.calls[0]?.[0]).toBe("Recorder: signing out failed");
-    expect(String(logged.mock.calls[0]?.[1])).toContain(
-      "offscreen.signed-out without a valid token",
-    );
-  } finally {
-    logged.mockRestore();
-  }
-  expect((await state()).phase).toBe("recording");
-  expect(storedConnection()?.token).toBe("obr_one");
-  expect(fake.storage.local.get("notice")).toBeUndefined();
-});
-
 test("a recover the document could not be sent still lets it close once everything is done", async () => {
   fake.tabs.set(7, { id: 7, url: "chrome://newtab/" } as chrome.tabs.Tab);
   const id = await record();
-  doc?.postMessage({
-    type: "offscreen.signed-out",
-    reason: "revoked",
-    token: "obr_one",
-  });
+  await signedOut("revoked");
   await until(
     () => drains()[0]?.kept?.waitingForReconnect === true,
     "kept for Ada",
@@ -2412,11 +2277,7 @@ test("a sign-out while a Stop drains tells the person, and keeps the recording f
   holdStop = true;
   const stopping = page({ type: "page.stop" });
   await until(async () => (await state()).phase === "stopping", "stopping");
-  doc?.postMessage({
-    type: "offscreen.signed-out",
-    reason: "organization",
-    token: "obr_one",
-  });
+  const lost = signedOut("organization");
   await until(
     () => storedConnection() === undefined,
     "the connection is forgotten",
@@ -2428,6 +2289,7 @@ test("a sign-out while a Stop drains tells the person, and keeps the recording f
     trajectoryIds: [],
   });
   expect(await stopping).toEqual({ ok: true });
+  await lost;
   const after = await state();
   expect(after.error).toBe(ORGANIZATION_SIGNED_OUT);
   expect(after.kept).toMatchObject({
@@ -2489,11 +2351,7 @@ test("Disconnect while a Stop waits on a silent document answers at once, and di
 test("Disconnect clears a sentence that says everything is kept until you connect again, since nothing is kept any more", async () => {
   fake.tabs.set(7, { id: 7, url: "chrome://newtab/" } as chrome.tabs.Tab);
   await record();
-  doc?.postMessage({
-    type: "offscreen.signed-out",
-    reason: "revoked",
-    token: "obr_one",
-  });
+  await signedOut("revoked");
   await until(
     async () => (await state()).error === SIGNED_OUT,
     "the signed-out sentence",
@@ -2509,11 +2367,7 @@ test("connecting again clears the sentence that the stopped recording waits for 
   // disconnected from OpenBot ... kept in this browser for 7 days, until you connect again".
   fake.tabs.set(7, { id: 7, url: "chrome://newtab/" } as chrome.tabs.Tab);
   const id = await record();
-  doc?.postMessage({
-    type: "offscreen.signed-out",
-    reason: "revoked",
-    token: "obr_one",
-  });
+  await signedOut("revoked");
   await until(
     async () => (await state()).error === SIGNED_OUT,
     "the signed-out sentence",
@@ -2521,7 +2375,8 @@ test("connecting again clears the sentence that the stopped recording waits for 
   connect(ada, "obr_two");
   await handlers.connected();
   expect((await state()).error).toBeUndefined();
-  // The kept recording goes to Intelligence under the new connection, and the popup then says it was sent.
+  // The kept recording is handed to the document again under the new connection; once the document is done with it,
+  // the popup lists it no more.
   await until(
     () => sentToDocument("offscreen.recover").length === 1,
     "the kept recording recovered",
@@ -2562,9 +2417,6 @@ test("while a recording runs OpenBot is asked every 30 s whether its connection 
     kind: "signed-out",
     reason: "revoked",
   });
-  expect(sentToDocument("offscreen.halt", document)).toEqual([
-    { type: "offscreen.halt", token: "obr_one" },
-  ]);
   expect(sentToDocument("offscreen.stop", document)).toEqual([
     { type: "offscreen.stop", outcome: "failed", reason: "signed-out" },
   ]);
@@ -2611,7 +2463,6 @@ test("a connection check that cannot reach OpenBot, or gets an error page, is no
   expect((await state()).phase).toBe("recording");
   expect(storedConnection()?.token).toBe("obr_one");
   expect(sentToDocument("offscreen.stop")).toEqual([]);
-  expect(sentToDocument("offscreen.halt")).toEqual([]);
 
   await advance(30_000);
   await until(() => meChecks().length === 2, "the next check");
@@ -2628,7 +2479,7 @@ test("the connection check follows the recording through Start over, and stops w
   expect(meChecks()).toHaveLength(1);
 });
 
-test("a keep-alive that finds the connection signed out stops the recording at once and halts the document's streams for its token", async () => {
+test("a keep-alive that finds the connection signed out stops the recording at once", async () => {
   const id = await record();
   const document = doc;
   const connection = storedConnection();
@@ -2639,9 +2490,6 @@ test("a keep-alive that finds the connection signed out stops the recording at o
     connection,
   });
   expect(storedConnection()).toBeUndefined();
-  expect(sentToDocument("offscreen.halt", document)).toEqual([
-    { type: "offscreen.halt", token: "obr_one" },
-  ]);
   expect(sentToDocument("offscreen.stop", document)).toEqual([
     { type: "offscreen.stop", outcome: "failed", reason: "signed-out" },
   ]);
@@ -2652,7 +2500,7 @@ test("a keep-alive that finds the connection signed out stops the recording at o
   ]);
 });
 
-test("a policy that moves the Recorder away stops the recording, halts the document's streams and keeps everything for its person", async () => {
+test("a policy that moves the Recorder away stops the recording and keeps everything for its person", async () => {
   fake.tabs.set(7, { id: 7, url: "chrome://newtab/" } as chrome.tabs.Tab);
   const first = await record();
   await page({ type: "page.stop" });
@@ -2668,9 +2516,6 @@ test("a policy that moves the Recorder away stops the recording, halts the docum
     origin: "https://moved.example.test",
   });
   await handlers.connectionLost({ kind: "policy", connection });
-  expect(sentToDocument("offscreen.halt", document)).toEqual([
-    { type: "offscreen.halt", token: "obr_one" },
-  ]);
   expect(sentToDocument("offscreen.stop", document).at(-1)).toEqual({
     type: "offscreen.stop",
     outcome: "failed",
@@ -2691,7 +2536,7 @@ test("a policy that moves the Recorder away stops the recording, halts the docum
   ]);
 });
 
-test("a Connect approved as another person stops the live recording, halts the old token's streams, keeps everything for its person, then revokes the old token", async () => {
+test("a Connect approved as another person stops the live recording, keeps everything for its person, then revokes the old token", async () => {
   fake.tabs.set(7, { id: 7, url: "chrome://newtab/" } as chrome.tabs.Tab);
   const first = await record();
   await page({ type: "page.stop" });
@@ -2724,9 +2569,6 @@ test("a Connect approved as another person stops the live recording, halts the o
     }),
   ).toEqual({ ok: true });
   expect(storedConnection()).toMatchObject({ token: "obr_bea", user: bea });
-  expect(sentToDocument("offscreen.halt", document)).toEqual([
-    { type: "offscreen.halt", token: "obr_one" },
-  ]);
   expect(sentToDocument("offscreen.stop", document).at(-1)).toEqual({
     type: "offscreen.stop",
     outcome: "failed",
@@ -2786,26 +2628,6 @@ test("Record refuses a connection whose OpenBot the policy no longer allows, and
   expect(sentToDocument("offscreen.start")).toEqual([]);
   expect(active()).toBeUndefined();
   expect((await state()).phase).toBe("idle");
-});
-
-test("a policy change hands the running document its new Intelligence addresses, and the stored session too", async () => {
-  await record();
-  policy = { ...policy, allowedIntelligenceUrls: ["wss://gw.example.test"] };
-  fake.storage.setManaged({
-    AllowedIntelligenceUrls: ["wss://gw.example.test"],
-  });
-  await until(
-    () => sentToDocument("offscreen.policy").length === 1,
-    "offscreen.policy",
-  );
-  expect(sentToDocument("offscreen.policy")[0]).toEqual({
-    type: "offscreen.policy",
-    allowedIntelligenceUrls: ["wss://gw.example.test"],
-  });
-  expect(
-    (fake.storage.session.get("stream") as StreamSession)
-      .allowedIntelligenceUrls,
-  ).toEqual(["wss://gw.example.test"]);
 });
 
 // ---- Events, tabs and navigation -------------------------------------------------------------
@@ -2943,24 +2765,6 @@ test("a step goes out once its save is known, carrying it; a call after the reco
       (m) => m.type === "offscreen.event" && m.event.name === "network",
     ),
   ).toEqual([]);
-});
-
-test("in the e2e build the hold interval travels in the session", async () => {
-  useVariant("e2e");
-  fake.storage.local.set("RECORDER_E2E_HOLD_RETRY_MS", 5_000);
-  await record();
-  expect(sentToDocument("offscreen.start")[0]).toMatchObject({
-    session: { e2eHoldRetryMs: 5_000 },
-  });
-});
-
-test("outside the e2e build the session carries no hold interval", async () => {
-  fake.storage.local.set("RECORDER_E2E_HOLD_RETRY_MS", 5_000);
-  await record();
-  const start = sentToDocument("offscreen.start")[0];
-  expect(
-    start?.type === "offscreen.start" && "e2eHoldRetryMs" in start.session,
-  ).toBe(false);
 });
 
 test("in the e2e build a flood forwards synthetic events to the document", async () => {
@@ -3785,11 +3589,7 @@ test("a whole recording, Start over included, asks OpenBot for nothing, and tell
 // ---- The popup's state and sign-out ------------------------------------------------------------
 
 test("page.state answers with the connection, me and the policy address, fetching me at most once a minute", async () => {
-  policy = {
-    openbotUrl: origin,
-    openbotUrlInvalid: false,
-    allowedIntelligenceUrls: null,
-  };
+  policy = { openbotUrl: origin, openbotUrlInvalid: false };
   fake.storage.local.set("notice", { kind: "interrupted", at: 1 });
   const answer = (await page({ type: "page.state" })) as PageStateResponse;
   expect(answer).toMatchObject({
@@ -3966,7 +3766,7 @@ test("the state machine's transitions need no timers", () => {
 // live, and Record only while idle): the controller refuses or waits for them, and must stay consistent either way.
 
 type Action = "Record" | "Stop" | "Start over" | "Disconnect" | "sign-out";
-type Delivery = "document" | "popup";
+type Delivery = "check" | "popup";
 type Held = { hit(): boolean; open(): void };
 type Wait = { name: string; hold(): Held };
 
@@ -3974,16 +3774,17 @@ const stopLike = (action: Action) =>
   action === "Stop" || action === "Disconnect" || action === "sign-out";
 
 /** OpenBot ends the connection: every request with its token is answered signed out from then on. The Recorder hears
- * of it from the document's pass (`document`), or from the popup asking for its state (`popup`). */
+ * of it from its connection check (`check`, connection.ts's keep-alive), or from the popup asking for its state
+ * (`popup`). The document no longer asks OpenBot anything (#139). */
 async function signOut(via: Delivery): Promise<undefined> {
   const connection = storedConnection();
   if (!connection) return undefined;
   openbot.revoked.add(connection.token);
-  if (via === "document" && doc) {
-    doc.postMessage({
-      type: "offscreen.signed-out",
+  if (via === "check") {
+    await handlers.connectionLost({
+      kind: "signed-out",
       reason: "revoked",
-      token: connection.token,
+      connection,
     });
     return undefined;
   }
@@ -3994,7 +3795,7 @@ async function signOut(via: Delivery): Promise<undefined> {
 
 function fire(
   action: Action,
-  via: Delivery = "document",
+  via: Delivery = "check",
 ): Promise<PageResponse | undefined> {
   switch (action) {
     case "Record":
@@ -4105,7 +3906,7 @@ const disconnectWaits: Wait[] = [
     hold: () => holdStorage("local", "remove", removes("drains")),
   },
 ];
-const documentSignOutWaits: Wait[] = [
+const checkSignOutWaits: Wait[] = [
   {
     name: "forgetting the stored connection",
     hold: () => holdStorage("local", "remove", removes("connection")),
@@ -4170,10 +3971,10 @@ const firstActions: FirstAction[] = [
   },
   {
     action: "sign-out",
-    via: "document",
-    label: "a sign-out the document reports",
+    via: "check",
+    label: "a sign-out the connection check hears",
     from: "recording",
-    waits: documentSignOutWaits,
+    waits: checkSignOutWaits,
   },
   {
     action: "sign-out",
