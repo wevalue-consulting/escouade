@@ -261,6 +261,10 @@ services:
     # Desktop's engine on Windows), even as root. Asked for here so both engines give the same.
     cap_add:
       - NET_RAW
+    # Escouade (#380) : un init en processus 1, comme pour les ordinateurs du superviseur
+    # (`supervisor/src/host-config.ts`). Sans lui, c'est `bun`, qui ne ramasse pas les orphelins
+    # des commandes des Bots : ils restaient zombies.
+    init: true
     ports:
       # Loopback only. This process drives a browser holding real logins; COMPUTER_TOKEN is the
       # request control, and loopback keeps the surface off routed networks.

@@ -1575,6 +1575,24 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     compte pas les `Buffer` sous Bun 1.4.3. Le test de #317 qui vérifiait « rien n'est rassemblé »
     lisait les appels de son espion après l'avoir retiré : il ne voyait jamais rien. Il les lit
     avant, et vérifie qu'il en voit.
+- **Ordinateurs : un init en processus 1, et plus de dossier laissé par un shell sans bash** (#380,
+  suites de la PR 378).
+  - **Les zombies sont ramassés.** Le processus 1 d'un ordinateur était `bun`, qui ne ramasse pas
+    les orphelins : ce qu'une commande d'un Bot lançait en tâche de fond, puis laissait, restait
+    zombie, et chaque zombie comptait dans la limite de 512 processus. Mesuré dans l'image : 600
+    orphelins y laissent 502 zombies, la limite est atteinte, et plus aucune commande ne se lance
+    (« Cannot fork »). Le superviseur demande maintenant l'init du moteur (`Init`, soit tini sous
+    Docker) pour chaque ordinateur, et la composition le demande pour l'ordinateur partagé
+    (`init: true`). L'image tout-en-un n'est pas concernée : s6 y est déjà le processus 1.
+  - **À savoir** : à la mise à jour, chaque ordinateur fait par le superviseur sans init est
+    remplacé à sa prochaine utilisation, comme pour un changement d'image. Ses volumes restent :
+    connexions et fichiers sont gardés ; une page ouverte et une demande de prise en main en cours
+    sont perdues. L'init passe SIGTERM à l'ordinateur, qui ferme ses navigateurs comme avant.
+  - **Un shell qui ne trouve pas de bash ne laisse plus de dossier.** `spawnShell` créait son
+    dossier `.openbot-shell-*` avant de chercher le bash : chaque essai sans bash assez récent en
+    laissait un. Le bash est cherché d'abord.
+  - La garde de la sonde de bash contre un PID de 0 ou 1 est tenue par un test, sans qu'aucun
+    signal ne parte.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
