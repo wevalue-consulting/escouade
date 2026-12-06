@@ -965,6 +965,9 @@ test("Escouade : une action fermée que la carte Slack couperait n'y arrive pas 
     "Research Bot attend votre validation pour une action que cette messagerie ne peut pas montrer en entier",
   );
   expect(said(long.events)).toContain("décidez dans Escouade");
+  // La carte d'Escouade coupe aussi au-delà de 2 000 caractères : le message ne promet pas de lire
+  // le texte entier.
+  expect(said(long.events)).not.toContain("Lisez");
 
   // Un type d'action que l'administrateur a fermé (« Demander à chaque fois ») : même règle.
   const mail = await asked(
