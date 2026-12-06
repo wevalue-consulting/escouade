@@ -504,12 +504,14 @@ describe("déposer un fichier", () => {
     });
     const put = fake.storageRequests.slice(storageBefore);
     expect(put).toHaveLength(1);
-    expect(put[0]?.method).toBe("PUT");
-    expect(put[0]?.path).toStartWith(`${fake.bucketPath}/item/${id}/`);
-    expect(put[0]?.headers.authorization).toBeUndefined();
-    expect(put[0]?.headers["x-amz-acl"]).toBe("private");
-    expect(put[0]?.headers["content-type"]).toBe("text/markdown");
-    expect(new TextDecoder().decode(put[0]?.body)).toBe(content);
+    const [sent] = put;
+    if (!sent) throw new Error("Aucun envoi au stockage objet.");
+    expect(sent.method).toBe("PUT");
+    expect(sent.path).toStartWith(`${fake.bucketPath}/item/${id}/`);
+    expect(sent.headers.authorization).toBeUndefined();
+    expect(sent.headers["x-amz-acl"]).toBe("private");
+    expect(sent.headers["content-type"]).toBe("text/markdown");
+    expect(new TextDecoder().decode(sent.body)).toBe(content);
     expect(fake.requests.at(-1)).toMatchObject({
       method: "POST",
       path: `/external_api/v1.0/items/${id}/upload-ended/`,

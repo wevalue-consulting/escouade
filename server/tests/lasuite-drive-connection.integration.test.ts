@@ -24,6 +24,7 @@ import {
   mcpUserCredentials,
   pluginGrants,
   users,
+  workItems,
 } from "../src/db/schema";
 import { catalogueEntry } from "../src/plugins/catalogue";
 import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model";
@@ -335,6 +336,19 @@ afterAll(async () => {
     await database.delete(mcpTools).where(eq(mcpTools.serverId, serverId));
     await database.delete(mcpServers).where(eq(mcpServers.id, serverId));
   }
+  /*
+   * Chaque « Autoriser une fois » met en file une reprise (`approval.resume`), que ce fichier fait
+   * lui-même par `service.resume` : la file garderait des éléments qui ne mènent plus à rien, et
+   * qu'une autre suite prendrait avant les siens.
+   */
+  await database
+    .delete(workItems)
+    .where(
+      and(
+        eq(workItems.kind, "approval.resume"),
+        inArray(sql<string>`${workItems.payload} ->> 'ownerUserId'`, people),
+      ),
+    );
   await database.delete(agents).where(eq(agents.id, botId));
   await database.delete(users).where(inArray(users.id, people));
   await database.$client.close();
