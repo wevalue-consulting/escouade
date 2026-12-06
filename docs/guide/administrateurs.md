@@ -1076,9 +1076,8 @@ ce navigateur. Limites :
 - Pour Microsoft 365, seule l'adresse principale de la boîte est comparée : une personne dont
   l'adresse dans Escouade est un alias, ou son nom principal (UPN) quand il diffère, est refusée.
   Comparer aussi les alias demanderait la permission `User.Read`, à accorder sur l'annuaire.
-- Pour Docs, la personne doit être connue de Docs : s'y être connectée une fois, ou l'exploitant de
-  Docs laisse créer les comptes à la volée (`OIDC_RS_CREATE_USER`). Sinon Docs refuse son jeton, et
-  la connexion est refusée.
+- Pour Docs, la personne doit s'être connectée une fois à Docs lui-même : Docs ne crée pas de compte
+  depuis l'API externe. Sinon Docs refuse son jeton, et la connexion est refusée.
 - Google Drive et Notion ne sont pas vérifiés.
 - Le jeton refusé n'est pas révoqué chez le fournisseur : il y expire à sa date.
 

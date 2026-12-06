@@ -447,7 +447,7 @@ ouvriraient le partage à tout client admis.
 Deux comportements de Docs à connaître :
 
 - **Une personne doit s'être connectée une fois à Docs** avant que son collègue IA puisse l'utiliser :
-  Docs ne crée pas de compte depuis l'API externe (sauf avec `OIDC_RS_CREATE_USER`). Sinon, Docs
+  Docs ne crée pas de compte depuis l'API externe. Sinon, Docs
   répond 401, et la connexion de Docs est refusée dès le retour du consentement : Escouade n'a pas pu
   lire le compte (`users/me/`) pour le comparer à la personne (`mcp.account_refused`,
   `account_unknown`).
