@@ -1,12 +1,14 @@
 # Déploiement
 
-Escouade se déploie en un seul conteneur, qui embarque l'application, l'API et le navigateur des
-collègues IA, et peut embarquer sa propre base PostgreSQL. Pour une équipe, le chart Helm déploie
-l'ensemble sur Kubernetes (`charts/openbot/`).
+Escouade tient dans un seul conteneur, qui embarque l'application, l'API et le navigateur des
+collègues IA, et peut embarquer sa propre base PostgreSQL.
+
+Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un conteneur, seul ou avec sa
+base à côté, avec un seul serveur.
 
 > Le serveur ne dépend plus de CopilotKit Intelligence : les conversations sont dans la base du
-> déploiement, et le mode Intelligence est retiré du code (#31). Le chart Helm embarque encore le
-> sous-chart d'Intelligence, à retirer (#105). Voir le
+> déploiement, et le mode Intelligence est retiré du code (#31). Le chart Kubernetes d'OpenBot, qui
+> installait Intelligence, est retiré du dépôt (#105). Voir le
 > [plan de retrait](souverainete/plan-retrait-intelligence.md).
 
 ```sh
@@ -26,7 +28,7 @@ l'administration et la référencer par son empreinte (digest), pas par une éti
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/deploiement-sombre.svg">
-  <img src="assets/deploiement-clair.svg" alt="Deux formes de déploiement : un conteneur, ou Kubernetes avec le chart Helm." width="100%">
+  <img src="assets/deploiement-clair.svg" alt="Un conteneur, avec un seul serveur : application et API sur le port 3001, Chromium non publié, PostgreSQL facultatif ; les routines et le nettoyage des pièces jointes sont à prévoir hors du conteneur." width="512">
 </picture>
 
 ## Contenu de l'image
@@ -153,9 +155,7 @@ peuvent fonctionner. Sans superviseur, chaque réplica utilise le navigateur de 
 
 ## Plateformes
 
-- **Kubernetes** : seule forme qui donne un poste par personne, exécute les routines sans ordonnanceur
-  externe et fait passer l'API à plusieurs réplicas. Chart Helm : [charts/openbot/README.md](../charts/openbot/README.md).
-  Activer une NetworkPolicy pour bloquer les connexions sortantes brutes des postes.
+- **Kubernetes** : non pris en charge aujourd'hui (voir l'introduction).
 - **Cloud de confiance ou hébergement qualifié SecNumCloud** : recommandé pour les données sensibles.
   Le choix de l'hébergeur relève de l'administration.
 - **Plateformes de conteneurs gérées** : prévoir au moins 2 Go de mémoire et un délai de requête long

@@ -47,6 +47,7 @@ import {
   CoworkerUnavailableError,
 } from "./agents/agent-resolver";
 import { attributeBotAnswers } from "./agents/bot-answers";
+import { withChatReasoning } from "./agents/chat-reasoning";
 import { isConsultationInitiator } from "./agents/consultation";
 import {
   type Coequipier,
@@ -651,6 +652,37 @@ export function standingInstructionsGuidance(
   ].join("\n\n");
 }
 
+/**
+ * Escouade (#109) : le modèle d'un collègue IA intégré, enveloppé par {@link withChatReasoning},
+ * quand le runtime l'appelle sur Chat Completions (`openai.chat` : `OPENAI_BASE_URL` désigne un hôte
+ * qui n'est ni OpenAI ni Azure, Mistral en direct par exemple). Undefined partout ailleurs, et le
+ * modèle reste alors la chaîne que le runtime résout lui-même.
+ *
+ * Résolu par le `resolveModel` du runtime, pour la raison que donne {@link builtInAgentConfiguration} :
+ * l'API choisie, la clé et l'adresse sont décidées là. Si la résolution échoue (une valeur de
+ * `COPILOTKIT_OPENAI_API` inconnue), rien n'est enveloppé : le runtime la refait au tour, et
+ * l'erreur arrive où elle arrivait.
+ */
+function chatCompletionsModel(
+  model: RuntimeModel,
+  apiKey: string | null,
+): ReturnType<typeof withChatReasoning> | undefined {
+  if (model.provider !== "openai" || !process.env.OPENAI_BASE_URL?.trim())
+    return undefined;
+  let resolved: unknown;
+  try {
+    resolved = resolveModel(
+      `${model.provider}/${model.defaultModel}`,
+      apiKey ?? undefined,
+    );
+  } catch {
+    return undefined;
+  }
+  return isSearchingModel(resolved) && resolved.provider === "openai.chat"
+    ? withChatReasoning(resolved)
+    : undefined;
+}
+
 export function builtInAgentConfiguration(
   agent: RegisteredBuiltInAgent,
   model: RuntimeModel,
@@ -768,9 +800,16 @@ export function builtInAgentConfiguration(
    * drift from the first and bring back the Chat Completions refusal it exists to avoid. A model the
    * wrapper cannot hold is sent as it was, with every tool, and the pre-flight count says so.
    */
+  /*
+   * Escouade (#109) : sur Chat Completions, le modèle enveloppé pour que le raisonnement que la
+   * normalisation a mis dans `reasoning_content` arrive au runtime, puis à l'écran. Posé au plus près
+   * du modèle, sous les deux enveloppes qui suivent : `searchesTools` reconnaît celle du dessus.
+   */
+  const reasoning = planModel ? undefined : chatCompletionsModel(model, apiKey);
   const unwrapped =
     waiting.size > 0 || run.consultation
       ? (planModel ??
+        reasoning ??
         resolveModel(
           `${model.provider}/${model.defaultModel}`,
           apiKey ?? undefined,
@@ -804,6 +843,7 @@ export function builtInAgentConfiguration(
       wrapped ??
       sansEtat ??
       planModel ??
+      reasoning ??
       `${model.provider}/${model.defaultModel}`,
     /*
      * Tagged sections in a fixed order: who it is, its role, the person's own instructions, the

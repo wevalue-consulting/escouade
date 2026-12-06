@@ -9,11 +9,6 @@ import {
   type UpgradePolicy,
 } from "../shared/release-manifest";
 import {
-  planKubernetesPromotion,
-  promoteKubernetes,
-  writeGitOpsPromotion,
-} from "./promote-kubernetes";
-import {
   acceptedBuildEnvironment,
   applyLocalUpdate,
   assertLocalStartAllowed,
@@ -24,7 +19,6 @@ import {
 const HELP = `Usage:
   bun scripts/update.ts local check|plan|apply [options]
   bun scripts/update.ts local status --root /installation
-  bun scripts/update.ts kubernetes check|plan|apply|gitops [options]
 
 Common:
   --candidate FILE --candidate-sha256 TRUSTED_SHA256 --policy FILE
@@ -32,18 +26,13 @@ Common:
 Local:
   --root DIRECTORY --topology host|image --backup-dir DIRECTORY
   --customer-path RELATIVE_PATH (repeatable)
-Kubernetes:
-  --current FILE --chart PINNED.tgz --namespace NAME --release NAME
-  --values CUSTOMER.yaml (repeatable) --output ABSOLUTE_DIRECTORY
-  --backup-reference ID_OR_PATH --backup-command-json '["executable","argument"]'
 
 The policy JSON contains distributionId, repository and channel. The candidate checksum must
 come from independently approved metadata, not a checksum computed solely from an untrusted
 download. This command does not establish publisher authenticity from a checksum alone.
 Local updates require a known accepted .openbot-release.json and a fetched clean Git baseline.
 Host updates require this installation's host services already stopped; unrelated processes
-are never killed. Kubernetes apply changes an existing Helm release; gitops only writes review
-artifacts and ordering instructions. No mode deletes database/profile/workspace volumes.
+are never killed. No mode deletes database/profile/workspace volumes.
 `;
 
 function policy(path: string): UpgradePolicy {
@@ -93,14 +82,6 @@ export async function main(args: string[]) {
       "customer-path": { type: "string", multiple: true },
       timeout: { type: "string" },
       "acknowledge-interruption": { type: "boolean" },
-      current: { type: "string" },
-      chart: { type: "string" },
-      namespace: { type: "string" },
-      release: { type: "string" },
-      values: { type: "string", multiple: true },
-      output: { type: "string" },
-      "backup-reference": { type: "string" },
-      "backup-command-json": { type: "string" },
       "intelligence-capability": { type: "string", multiple: true },
     },
   });
@@ -111,12 +92,11 @@ export async function main(args: string[]) {
   const [mode, action] = positionals;
   if (
     positionals.length !== 2 ||
-    !["local", "kubernetes"].includes(mode ?? "") ||
+    mode !== "local" ||
     ![
       "check",
       "plan",
       "apply",
-      "gitops",
       "status",
       "assert-start",
       "build-environment",
@@ -128,26 +108,21 @@ export async function main(args: string[]) {
     return value;
   };
   const root = resolve(values.root ?? process.cwd());
-  if (mode === "local" && action === "build-environment") {
+  if (action === "build-environment") {
     for (const [key, value] of Object.entries(acceptedBuildEnvironment(root)))
       console.log(`${key}=${value}`);
     return 0;
   }
-  if (mode === "local" && action === "assert-start") {
+  if (action === "assert-start") {
     assertLocalStartAllowed(root, process.env.OPENBOT_UPDATE_OPERATION);
     return 0;
   }
-  if (mode === "local" && action === "status") {
+  if (action === "status") {
     console.log(
       readFileSync(join(root, ".openbot-update-journal.json"), "utf8"),
     );
     return 0;
   }
-  if (
-    (mode === "local" && action === "gitops") ||
-    (mode === "kubernetes" && action === "status")
-  )
-    throw new Error("That action is not supported for this deployment mode");
   const candidate = trustedCandidate(
     required("candidate", values.candidate),
     required("candidate-sha256", values["candidate-sha256"]),
@@ -160,59 +135,20 @@ export async function main(args: string[]) {
     acknowledgeInterruption: values["acknowledge-interruption"] ?? false,
     intelligenceCapabilities: values["intelligence-capability"],
   };
-  if (mode === "local") {
-    if (values.topology !== "host" && values.topology !== "image")
-      throw new Error("--topology must explicitly be host or image");
-    const options: LocalUpdateOptions = {
-      ...common,
-      root,
-      topology: values.topology,
-      backupDirectory: resolve(required("backup-dir", values["backup-dir"])),
-      customerPaths: values["customer-path"],
-    };
-    if (action === "apply") {
-      console.log(JSON.stringify(await applyLocalUpdate(options), null, 2));
-      return 0;
-    }
-    const plan = await planLocalUpdate(options);
-    console.log(JSON.stringify(plan, null, 2));
-    return plan.allowed ? 0 : 2;
-  }
-  let backupCommand: string[] | undefined;
-  if (values["backup-command-json"]) {
-    const parsed: unknown = JSON.parse(values["backup-command-json"]);
-    if (
-      !Array.isArray(parsed) ||
-      !parsed.length ||
-      parsed.some((value) => typeof value !== "string" || !value)
-    )
-      throw new Error(
-        "--backup-command-json must be a nonempty JSON string array",
-      );
-    backupCommand = parsed;
-  }
-  const options = {
+  if (values.topology !== "host" && values.topology !== "image")
+    throw new Error("--topology must explicitly be host or image");
+  const options: LocalUpdateOptions = {
     ...common,
-    current: parseReleaseManifest(
-      JSON.parse(readFileSync(required("current", values.current), "utf8")),
-    ),
-    chart: resolve(required("chart", values.chart)),
-    namespace: required("namespace", values.namespace),
-    release: required("release", values.release),
-    customerValues: (values.values ?? []).map((path) => resolve(path)),
-    outputDirectory: resolve(required("output", values.output)),
-    backupReference: required("backup-reference", values["backup-reference"]),
-    backupCommand,
+    root,
+    topology: values.topology,
+    backupDirectory: resolve(required("backup-dir", values["backup-dir"])),
+    customerPaths: values["customer-path"],
   };
-  if (action === "gitops") {
-    console.log(JSON.stringify(await writeGitOpsPromotion(options), null, 2));
-    return 0;
-  }
   if (action === "apply") {
-    console.log(JSON.stringify(await promoteKubernetes(options), null, 2));
+    console.log(JSON.stringify(await applyLocalUpdate(options), null, 2));
     return 0;
   }
-  const plan = await planKubernetesPromotion(options);
+  const plan = await planLocalUpdate(options);
   console.log(JSON.stringify(plan, null, 2));
   return plan.allowed ? 0 : 2;
 }

@@ -19,9 +19,10 @@
  * Ce que fait la normalisation, et rien de plus :
  *
  * - les blocs `text` sont joints en une chaîne ;
- * - les blocs `thinking` sont retirés. Le client de l'AI SDK ne lit aucun champ de raisonnement sur
- *   Chat Completions : la personne voit la réponse, pas le raisonnement, comme derrière OpenRouter.
- *   Les autres blocs (`reference`, `image_url`…) sont retirés aussi : rien ne les lirait ;
+ * - les blocs `thinking` sortent de `content`. En flux, leur texte passe dans `reasoning_content`
+ *   (#109) : le client de l'AI SDK ne lit ce champ nulle part, et c'est `withChatReasoning`
+ *   (`agents/chat-reasoning.ts`) qui le relit pour l'afficher. Hors flux, il est retiré. Les autres
+ *   blocs (`reference`, `image_url`…) sont retirés aussi : rien ne les lirait ;
  * - un appel d'outil reçoit ce que le schéma d'OpenAI exige : un `index` en flux (le SDK de Mistral le
  *   rend facultatif), un `type` hors flux, des `arguments` en chaîne. Un nouvel appel (un nom, un `id`
  *   jamais vu sous cet `index`, des `arguments` qui ouvrent un objet ou un autre nom) arrivé sur
@@ -129,9 +130,36 @@ export function chatCompletionNormalizer(): (body: unknown) => boolean {
 }
 
 /**
+ * Le texte des blocs `thinking` d'un `content` en tableau, joint, sans rien d'autre. Un bloc porte
+ * son texte en tableau de blocs `text` (forme relevée le 2026-12-04, SDK de Mistral) ; une chaîne
+ * est lue aussi, par précaution.
+ */
+export function chatContentReasoning(content: unknown): string {
+  if (!Array.isArray(content)) return "";
+  return content
+    .flatMap((block) => {
+      if (!isRecord(block) || block.type !== "thinking") return [];
+      if (typeof block.thinking === "string") return [block.thinking];
+      if (!Array.isArray(block.thinking)) return [];
+      return block.thinking.flatMap((part) =>
+        isRecord(part) && part.type === "text" && typeof part.text === "string"
+          ? [part.text]
+          : [],
+      );
+    })
+    .join("");
+}
+
+/**
  * `content` en tableau ramené à une chaîne. Sans aucun bloc `text` (un chunk de raisonnement seul),
  * `content` est retiré d'un delta, pour qu'aucun bloc de texte vide ne s'ouvre avant un appel d'outil,
  * et vaut null dans un message entier, comme chez OpenAI pour un message qui n'appelle que des outils.
+ *
+ * En flux, le texte des blocs `thinking` passe dans `reasoning_content`, le champ où DeepSeek et vLLM
+ * mettent le raisonnement (#109). Le schéma du client de l'AI SDK l'ignore ; `withChatReasoning`
+ * (`agents/chat-reasoning.ts`) le relit dans le chunk brut et en fait le raisonnement du tour. Il
+ * n'entre jamais dans `content`. Hors flux, le raisonnement reste retiré : seuls les appels directs
+ * lisent une réponse entière, et aucun ne l'affiche.
  */
 function flattenContent(
   holder: Record<string, unknown>,
@@ -141,9 +169,12 @@ function flattenContent(
   const hasText = holder.content.some(
     (block) => isRecord(block) && block.type === "text",
   );
+  const reasoning =
+    kind === "delta" ? chatContentReasoning(holder.content) : "";
   if (hasText) holder.content = chatContentText(holder.content);
   else if (kind === "message") holder.content = null;
   else delete holder.content;
+  if (reasoning) holder.reasoning_content = reasoning;
   return true;
 }
 
