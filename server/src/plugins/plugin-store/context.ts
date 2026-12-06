@@ -37,6 +37,7 @@ import { type Decides, type SchemeKind, schemeKind } from "../broker";
 import {
   type CatalogueEntry,
   catalogueEntry,
+  laSuiteFor,
   oauthEndpointsFor,
 } from "../catalogue";
 import { registerDynamicClient } from "../oauth";
@@ -65,6 +66,8 @@ import {
   type PluginKind,
   PluginRefusedError,
   type PluginStoreOptions,
+  type RevocationFailure,
+  revokeTokenOverHttp,
   type StoredClient,
   TokenRefusedError,
   type Transaction,
@@ -2223,12 +2226,80 @@ export function createStoreContext(options: PluginStoreOptions) {
     return cleared;
   }
 
+  /**
+   * Escouade (#75) : révoquer chez le fournisseur d'identité le jeton de rafraîchissement d'une
+   * personne, avant que le coffre ne le révoque à son tour (RFC 7009).
+   *
+   * Aujourd'hui pour Docs seulement, et seulement quand l'exploitant a écrit
+   * `LASUITE_OIDC_REVOCATION_URL` : sans elle, `null`, et rien ne part. Avec `offline_access`, que
+   * Docs demande par défaut, la session hors ligne resterait valide chez Keycloak jusqu'à son
+   * expiration : c'est ce que ceci arrête.
+   *
+   * `client` est le client OAuth du connecteur, lu par l'appelant AVANT qu'il ne le révoque lui-même
+   * (`removeServer` révoque le client avant les jetons des personnes) ; absent, il est lu ici.
+   *
+   * Ne lève jamais : un échec ne bloque pas le retrait, il est rendu pour le registre
+   * (`revocationFailure`), en un mot, sans le jeton, le secret ni la réponse du fournisseur.
+   */
+  async function revokeAtIdentityProvider(input: {
+    serverId: string;
+    credentialId: string;
+    client?: OAuthClient | null;
+  }): Promise<
+    | { vendorRevocationRequested: true }
+    | {
+        vendorRevocationRequested: false;
+        revocationFailure: RevocationFailure | "no_client" | "unreadable";
+      }
+    | null
+  > {
+    if (input.serverId !== "lasuite-docs") return null;
+    const revocationUrl = laSuiteFor()?.revocationUrl;
+    if (!revocationUrl) return null;
+    let client: OAuthClient | null;
+    let refreshToken: string;
+    try {
+      client =
+        input.client === undefined
+          ? await storedOAuthClient(input.serverId)
+          : input.client;
+      refreshToken = await decryptCredentialForUse(
+        encryptionKey,
+        credentials,
+        input.credentialId,
+      );
+    } catch {
+      return {
+        vendorRevocationRequested: false,
+        revocationFailure: "unreadable",
+      };
+    }
+    if (!client)
+      return {
+        vendorRevocationRequested: false,
+        revocationFailure: "no_client",
+      };
+    const revoked = await revokeTokenOverHttp({
+      revocationUrl,
+      client,
+      token: refreshToken,
+      tokenTypeHint: "refresh_token",
+    });
+    return revoked.ok
+      ? { vendorRevocationRequested: true }
+      : {
+          vendorRevocationRequested: false,
+          revocationFailure: revoked.failure,
+        };
+  }
+
   return {
     options,
     database,
     auditStore,
     credentials,
     encryptionKey,
+    revokeAtIdentityProvider,
     injectedVendor,
     exchangeRefreshToken,
     registerClient,

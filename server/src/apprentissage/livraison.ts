@@ -54,8 +54,8 @@ export function estUnRunDeLaPersonne(contexte?: {
  * (`APPRENTISSAGE=coupe`) ou par son interrupteur. L'interrupteur coupe tout : la relecture, l'analyse
  * et la livraison. Ses compétences restent dans sa liste, et resservent quand elle le rallume.
  *
- * LE SEUL CHEMIN vers `competencesApprisesDe` hors des tests du magasin : `index.ts` le donne au
- * résolveur des collègues IA et au menu.
+ * LE SEUL CHEMIN vers `competencesApprisesDe` hors des tests du magasin : le câblage en tire ce que
+ * `index.ts` donne au résolveur des collègues IA et au menu (`pourLesRuns`, `menu`, `cablage.ts`).
  */
 export function competencesLivrables(
   magasin: Pick<ApprentissageStore, "competencesApprisesDe" | "reglage">,

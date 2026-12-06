@@ -33,6 +33,14 @@ export type LaSuiteConfiguration = {
   authorizationUrl: string;
   /** Où le déploiement échange le code et renouvelle le jeton. */
   tokenUrl: string;
+  /**
+   * Escouade (#75) : où le déploiement révoque le jeton de rafraîchissement d'une personne quand il
+   * cesse de le détenir (personne retirée, connecteur retiré ; RFC 7009), quand l'exploitant l'a écrit
+   * (`LASUITE_OIDC_REVOCATION_URL`). Absent : le jeton est effacé dans Escouade, et il expire chez le
+   * fournisseur à sa date. Même hôte que {@link tokenUrl} : le jeton ne part que chez le fournisseur
+   * qui l'a délivré.
+   */
+  revocationUrl?: string;
   /** Ce que le déploiement demande au consentement. Contient toujours `openid`. */
   scopes: readonly string[];
 };
@@ -202,6 +210,32 @@ export function laSuiteConfiguration(
     };
   }
 
+  /*
+   * Escouade (#75) : l'adresse de révocation, facultative. Posée, elle suit les règles des autres
+   * adresses, et son hôte doit être celui du point de jetons : elle reçoit un jeton de
+   * rafraîchissement et le secret du client, qui ne partent que chez le fournisseur qui les a
+   * délivrés. Posée mais invalide, elle ferme tout, comme les autres.
+   */
+  const revocation = environment.LASUITE_OIDC_REVOCATION_URL?.trim() ?? "";
+  if (revocation !== "") {
+    const refusal = laSuiteUrlRefusal(
+      "LASUITE_OIDC_REVOCATION_URL",
+      revocation,
+      allowedHosts,
+      "endpoint",
+    );
+    if (refusal) {
+      return { ok: false, refusal: `Docs is not set up correctly: ${refusal}` };
+    }
+    if (new URL(revocation).host !== new URL(token).host) {
+      return {
+        ok: false,
+        refusal:
+          "Docs is not set up correctly: LASUITE_OIDC_REVOCATION_URL must be on the same host as LASUITE_OIDC_TOKEN_URL, the identity provider that issues the tokens it revokes.",
+      };
+    }
+  }
+
   const docsOrigin = new URL(docs).origin;
   return {
     ok: true,
@@ -210,6 +244,7 @@ export function laSuiteConfiguration(
       docsApiUrl: `${docsOrigin}${DOCS_API_PATH}`,
       authorizationUrl: new URL(authorization).href,
       tokenUrl: new URL(token).href,
+      ...(revocation !== "" ? { revocationUrl: new URL(revocation).href } : {}),
       scopes: Object.freeze([...new Set(scopes)]),
     },
   };

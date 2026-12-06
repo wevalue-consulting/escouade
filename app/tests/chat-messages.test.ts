@@ -145,13 +145,15 @@ describe("toVisibleChatItems", () => {
 
   // Roles the transcript has nothing to draw for are still dropped rather than rendered empty.
   test("drops a role it has nothing to show", () => {
-    const thinking: Message = {
-      id: "reasoning-1",
-      role: "reasoning",
+    // Escouade (#109) : `reasoning` était l'exemple ici ; il est maintenant dessiné, replié
+    // (`transcript-raisonnement-109.test.tsx`). Une consigne `developer` n'a toujours rien à montrer.
+    const instruction: Message = {
+      id: "developer-1",
+      role: "developer",
       content: "considering the grouping",
     };
 
-    expect(toVisibleChatItems([thinking])).toEqual([]);
+    expect(toVisibleChatItems([instruction])).toEqual([]);
   });
 
   test("drops a malformed live user turn instead of throwing", () => {

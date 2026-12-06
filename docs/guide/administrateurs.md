@@ -425,8 +425,21 @@ Les modèles de Mistral qui raisonnent (`mistral-large-4-0` raisonne toujours) n
 à fait comme OpenAI : leur réponse arrive en blocs, le raisonnement d'abord, puis le texte. Le serveur
 d'Escouade ramène ces réponses à la forme d'OpenAI dès leur arrivée, pour les collègues IA intégrés
 comme pour les titres des conversations, le résumé vocal, le routage, la relecture des actions et le
-choix des outils. Le raisonnement n'est pas affiché : la personne lit la réponse, et les appels
-d'outil se font comme avec n'importe quel modèle.
+choix des outils. Les appels d'outil se font comme avec n'importe quel modèle.
+
+**Le raisonnement s'affiche** dans les conversations des collègues IA intégrés (#109) : pendant qu'il
+arrive, puis replié en une ligne « Raisonnement » que la personne peut rouvrir. En flux, le serveur
+met le texte des blocs `thinking` dans le champ `reasoning_content` de chaque morceau, le champ
+qu'utilisent DeepSeek et vLLM, et le rend au collègue IA comme son raisonnement. Les titres, le
+résumé vocal, le routage et les autres appels directs ne le lisent jamais. Ce qui en découle :
+
+- `mistral-large-4-0` et `zai-glm-5-4` envoient leur raisonnement sans réglage. `mistral-medium-3-5`,
+  `mistral-small-2603` et `deepseek-v4-1-flash-1017` n'en envoient que si la requête porte un
+  `reasoning_effort` (relevé du 2026-12-04) ;
+- un autre hôte compatible OpenAI qui envoie lui-même `reasoning_content` (vLLM, DeepSeek) voit aussi
+  son raisonnement affiché. Le champ `reasoning` d'OpenRouter n'est pas lu ;
+- le raisonnement est enregistré avec la conversation, dans la base, comme la réponse. Il n'est pas
+  renvoyé au modèle aux tours suivants.
 
 Seules les réponses de `/chat/completions` à l'adresse de `OPENAI_BASE_URL` sont touchées, dans le
 processus du serveur. Une réponse au format d'OpenAI (OpenAI, OpenRouter, Albert) passe telle quelle.
@@ -918,6 +931,8 @@ et l'accord de l'exploitant de l'instance Docs, qui ouvre son API externe à Esc
 LASUITE_DOCS_URL=https://docs.ministere.fr
 LASUITE_OIDC_AUTHORIZATION_URL=https://<fournisseur>/.../auth
 LASUITE_OIDC_TOKEN_URL=https://<fournisseur>/.../token
+# Facultatif : révoquer le jeton d'une personne chez le fournisseur quand Escouade cesse de le détenir
+LASUITE_OIDC_REVOCATION_URL=https://<fournisseur>/.../revoke
 # Avec ProConnect, qui ne connaît pas offline_access :
 # LASUITE_OIDC_SCOPES=openid
 ```
@@ -966,8 +981,13 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
 - Une carte reçue dans Slack ou Teams (OpenTag) montre dix lignes de 300 caractères au plus. Une
   action toujours soumise qu'elle ne montre pas en entier s'y refuse, mais ne s'y autorise pas : la
   personne décide dans Escouade.
-- Déconnecter Docs efface le jeton dans Escouade ; il n'est pas révoqué chez le fournisseur
-  d'identité, où il expire à sa date.
+- Une personne ne peut pas encore déconnecter Docs elle-même. Son jeton est effacé quand un
+  administrateur la retire d'Escouade ou retire le connecteur Docs ; avec
+  `LASUITE_OIDC_REVOCATION_URL`, il est aussi révoqué chez le fournisseur d'identité, sinon il y
+  expire à sa date. Un échec de révocation est inscrit au registre. Les révocations partent l'une
+  après l'autre, 10 secondes au plus chacune : si le fournisseur ne répond pas, retirer Docs pour N
+  personnes peut prendre jusqu'à N × 10 secondes. Une reconnexion par-dessus une connexion encore
+  valide remplace le jeton sans révoquer l'ancien.
 - ProConnect n'a pas été essayé de bout en bout (seul Keycloak l'a été). Sa connexion à Docs dure
   quelques heures, puis la personne reconnecte Docs ; une tâche programmée ne lit pas Docs en son
   absence.
@@ -1138,10 +1158,19 @@ automatique**, affiche les totaux du jour et du mois, sans détail par personne.
 a activé l'apprentissage, ces totaux sont les siens.
 
 Chaque réplica du serveur fait un balayage toutes les cinq minutes. Sans conversation à analyser, un
-balayage ne fait aucun appel au modèle et ne lit pas la clé : six requêtes à la base environ. La
-recherche des conversations prêtes parcourt celles des personnes qui ont activé l'apprentissage,
-depuis leur activation : son temps grandit avec cet historique. Avec un
+balayage ne fait aucun appel au modèle et ne lit pas la clé : six requêtes à la base environ. Avec un
 forfait (Claude ou ChatGPT) comme modèle de l'instance, rien n'est analysé.
+
+Un balayage lit au plus 500 conversations des personnes qui ont activé l'apprentissage, de la plus
+ancienne à la plus récente, et le suivant reprend où il s'est arrêté ; au bout, il repart du début.
+Il saute les conversations analysées depuis leur dernier message. Mesuré sur un Postgres local, avec
+dix personnes et des conversations de 30 messages : de 8 à 14 ms par balayage, de 100 à
+10 000 conversations (212 ms à 10 000 avant cette borne). La contrepartie est un délai : une
+conversation prête attend que le balayage l'atteigne. Les conversations jamais analysées (trop
+courtes, ou dans un canal à plusieurs) restent dans le parcours, et un tour complet prend un
+balayage par tranche de 500 d'entre elles. Par exemple, 2 000 conversations trop courtes font un
+tour de quatre balayages, soit vingt minutes. Une personne qui a atteint son plafond du jour est
+revue au tour suivant.
 
 **Limites connues.**
 - Une conversation trop courte pour une analyse compte dans les plafonds du jour, sans appel au

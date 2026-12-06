@@ -92,6 +92,8 @@ export function serverMethods(context: StoreContext) {
     resolveSiblings,
     vendorRevocationClaim,
     clearEndedSiblings,
+    storedOAuthClient,
+    revokeAtIdentityProvider,
   } = context;
   return {
     /**
@@ -1076,6 +1078,17 @@ export function serverMethods(context: StoreContext) {
             )
         : [];
 
+      /*
+       * Escouade (#75) : le client OAuth, lu AVANT d'être révoqué ci-dessous. La révocation des
+       * jetons des personnes chez le fournisseur d'identité (Docs, plus bas) s'authentifie avec lui.
+       * Une lecture qui échoue passe `null` : la révocation dit alors `no_client` au registre (le
+       * client n'a pas pu servir), et le retrait continue.
+       */
+      const clientForRevocation =
+        serverId === "lasuite-docs"
+          ? await storedOAuthClient(serverId).catch(() => null)
+          : null;
+
       if (live) {
         await credentials.revoke(live.id);
         await recordAuditEvent(auditStore, {
@@ -1112,6 +1125,12 @@ export function serverMethods(context: StoreContext) {
         .orderBy(asc(credentialRows.keyId));
 
       for (const grant of held) {
+        // Escouade (#75) : chez le fournisseur d'identité d'abord, tant que le coffre le lit encore.
+        const revocation = await revokeAtIdentityProvider({
+          serverId,
+          credentialId: grant.id,
+          client: clientForRevocation,
+        });
         await credentials.revoke(grant.id);
         await recordAuditEvent(auditStore, {
           eventType: "mcp.account_disconnected",
@@ -1129,7 +1148,7 @@ export function serverMethods(context: StoreContext) {
              * access should see which of the three this was.
              */
             reason: "mcp_server_removed",
-            vendorRevocationRequested: false,
+            ...(revocation ?? { vendorRevocationRequested: false }),
           },
         });
       }

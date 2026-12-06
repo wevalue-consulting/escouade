@@ -27,12 +27,12 @@ import {
   parseMcpAllowedHosts,
   resolveServerUrl,
 } from "../src/plugins/catalogue";
-import * as laSuiteDocs from "../src/plugins/lasuite-docs";
 import {
   DEFAULT_LASUITE_SCOPES,
   laSuiteConfiguration,
   laSuiteUrlRefusal,
 } from "../src/plugins/lasuite";
+import * as laSuiteDocs from "../src/plugins/lasuite-docs";
 import { authorizationUrlFor } from "../src/plugins/oauth";
 import { effectiveUrl } from "../src/plugins/plugin-store/model";
 
@@ -222,6 +222,60 @@ describe("la configuration La Suite", () => {
       "openid",
       "email",
     ]);
+  });
+
+  /*
+   * Escouade (#75) : l'adresse de révocation, facultative. Elle reçoit un jeton de rafraîchissement
+   * et le secret du client : mêmes règles que les autres adresses, et l'hôte du point de jetons.
+   */
+  test("l'adresse de révocation : facultative, sur l'hôte du point de jetons, et une adresse douteuse ferme tout", () => {
+    const REVOKE =
+      "https://auth.ministere.example/realms/agents/protocol/openid-connect/revoke";
+    const without = laSuiteConfiguration(PUBLIC, NONE);
+    expect(without.ok && without.configuration.revocationUrl).toBeUndefined();
+    const blank = laSuiteConfiguration(
+      { ...PUBLIC, LASUITE_OIDC_REVOCATION_URL: "  " },
+      NONE,
+    );
+    expect(blank.ok && blank.configuration.revocationUrl).toBeUndefined();
+    const set = laSuiteConfiguration(
+      { ...PUBLIC, LASUITE_OIDC_REVOCATION_URL: REVOKE },
+      NONE,
+    );
+    expect(set.ok && set.configuration.revocationUrl).toBe(REVOKE);
+
+    for (const [address, said] of [
+      // Un autre hôte que celui qui délivre les jetons : le jeton n'y part pas.
+      [
+        "https://ailleurs.example/realms/agents/protocol/openid-connect/revoke",
+        "same host as LASUITE_OIDC_TOKEN_URL",
+      ],
+      // Le même nom d'hôte, sur un autre port.
+      [
+        "https://auth.ministere.example:8443/realms/agents/protocol/openid-connect/revoke",
+        "same host as LASUITE_OIDC_TOKEN_URL",
+      ],
+      [
+        "http://auth.ministere.example/realms/agents/protocol/openid-connect/revoke",
+        "https",
+      ],
+      [`${REVOKE}?token=x`, "parameters"],
+      [
+        "https://jean:secret@auth.ministere.example/realms/agents/protocol/openid-connect/revoke",
+        "user name",
+      ],
+      ["pas une adresse", "not a URL"],
+    ] as const) {
+      const refused = laSuiteConfiguration(
+        { ...PUBLIC, LASUITE_OIDC_REVOCATION_URL: address },
+        NONE,
+      );
+      expect(refused.ok).toBe(false);
+      if (!refused.ok) {
+        expect(refused.refusal).toContain("LASUITE_OIDC_REVOCATION_URL");
+        expect(refused.refusal).toContain(said);
+      }
+    }
   });
 });
 
