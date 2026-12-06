@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { withFilters } from "@/components/audit/audit-filters";
 import {
   DID_NOT_HAPPEN_EVENT_TYPES,
+  DID_NOT_HAPPEN_VIEW,
   eventTypeFilter,
   outcomeOf,
   REFUSED_EVENT_TYPES,
@@ -206,6 +208,37 @@ describe("the saved views ask the same question the rows do", () => {
 
     expect(filtered).toContain("mcp.call_failed");
     expect(filtered).toContain("component.function_failed");
+  });
+
+  /*
+   * Escouade (#354) : la vue filtrait par type seulement, et une déconnexion dont la révocation a
+   * échoué, dite « Non abouti » sur sa ligne, n'y était pas. Elle y est par une variante, que la vue,
+   * le résultat « Non abouti » et le résultat « Autorisé » portent tous trois ; ce que le serveur en
+   * fait est tenu par `server/tests/audit-sans-suite.integration.test.ts`.
+   */
+  test("une déconnexion dont la révocation a échoué est dans la vue « Sans suite » et le résultat « Non abouti », pas dans « Autorisé » (#354)", () => {
+    const variante = "mcp.account_disconnected:revocation_failed";
+    expect(DID_NOT_HAPPEN_VIEW).toBe(
+      eventTypeFilter(DID_NOT_HAPPEN_EVENT_TYPES),
+    );
+    expect(DID_NOT_HAPPEN_VIEW.replace("?eventType=", "").split(",")).toContain(
+      variante,
+    );
+    const nonAbouti = new URLSearchParams(
+      withFilters("", { outcome: ["did-not-happen"] }),
+    );
+    expect(nonAbouti.get("eventType")?.split(",")).toContain(variante);
+    const autorise = new URLSearchParams(
+      withFilters("", { outcome: ["allowed"] }),
+    );
+    expect(autorise.get("excludeEventType")?.split(",")).toContain(variante);
+    // Et la page le dit de la ligne par le même critère.
+    expect(
+      outcomeOf({
+        eventType: "mcp.account_disconnected",
+        payload: { revocationFailure: "timeout" },
+      }),
+    ).toBe("did-not-happen");
   });
 
   test("no event type is in both families", () => {

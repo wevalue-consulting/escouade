@@ -22,7 +22,9 @@ import {
   appCondition,
   chaineCondition,
   effectCondition,
+  eventTypeCondition,
   intentCondition,
+  notEventTypeCondition,
   ruleCondition,
   toolCondition,
 } from "./audit-filters";
@@ -1302,11 +1304,6 @@ function notSucceededCall(tools: string[] | undefined) {
     : undefined;
 }
 
-/** The condition a set to leave out puts on a column. Naming nothing leaves out nothing. */
-function notRequested(column: PgColumn, values: string[] | undefined) {
-  return values && values.length > 0 ? notInArray(column, values) : undefined;
-}
-
 /**
  * The rows of any of these Bots: what each did (`payload.bot`) and what was done to it. A folder
  * given to a Bot before its row said `bot` named it as `botId`, and a routine is its Bot's,
@@ -1338,14 +1335,9 @@ export function createAuditReader(database: Database): AuditReader {
   return {
     list: async (query) => {
       const conditions = [
-        matchesRequested(
-          auditEvents.eventType,
-          requestedValues(query.eventType),
-        ),
-        notRequested(
-          auditEvents.eventType,
-          requestedValues(query.excludeEventType),
-        ),
+        // Escouade (#354) : un type, ou une variante (`<type>:<variante>`) que son payload distingue.
+        eventTypeCondition(requestedValues(query.eventType)),
+        notEventTypeCondition(requestedValues(query.excludeEventType)),
         notSucceededCall(requestedValues(query.excludeCalls)),
         actorCondition(query.actorUserId),
         matchesRequested(

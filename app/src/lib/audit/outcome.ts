@@ -1,3 +1,8 @@
+import {
+  auditEventVariant,
+  rowIsAuditVariant,
+} from "@openbot/shared/audit-filters";
+
 /**
  * Whether a row in the trail is something this deployment turned away, something that was allowed
  * and then did not happen, or something that went through.
@@ -112,6 +117,15 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
    * pas révoqué. La personne a vu un échec ; le jeton, lui, reste valable chez le fournisseur.
    */
   "mcp.unrecorded_grant_left_live",
+  /*
+   * Escouade (#341, #354) : une déconnexion dont la révocation chez le fournisseur a échoué
+   * (`revocationFailure`, #75). Escouade ne détient plus le jeton, mais il reste valable chez le
+   * fournisseur. Une variante, pas un type (`AUDIT_EVENT_VARIANTS`, `shared/audit-filters.ts`) : le
+   * même type dit aussi une déconnexion révoquée, ou sans révocation demandée. La vue « Sans suite »
+   * et le résultat « Non abouti » la demandent au serveur avec les types ; avant #354, ils filtraient
+   * par type seulement, et la ligne, dite « Non abouti », manquait à la vue.
+   */
+  "mcp.account_disconnected:revocation_failed",
 ] as const;
 
 /**
@@ -142,6 +156,10 @@ export type AuditOutcome = "refused" | "did-not-happen" | "allowed";
 
 const REFUSED = new Set<string>(REFUSED_EVENT_TYPES);
 const DID_NOT_HAPPEN = new Set<string>(DID_NOT_HAPPEN_EVENT_TYPES);
+/** Escouade (#354) : les variantes de la liste, que le payload de la ligne distingue. */
+const DID_NOT_HAPPEN_VARIANTS = DID_NOT_HAPPEN_EVENT_TYPES.filter(
+  (name) => auditEventVariant(name) !== undefined,
+);
 
 type Row = { eventType: string; payload?: Record<string, unknown> };
 
@@ -153,12 +171,13 @@ type Row = { eventType: string; payload?: Record<string, unknown> };
  * allowing, asking or refusing. Read by type alone, a denial was drawn as "Allowed". They stay out of
  * the Blocked view, whose list is by type; the action a denial stopped is there as its own row.
  *
- * Escouade (#341) : `mcp.account_disconnected` aussi. Le même type dit une déconnexion dont la
+ * Escouade (#341, #354) : `mcp.account_disconnected` aussi. Le même type dit une déconnexion dont la
  * révocation chez le fournisseur a abouti, n'a pas été demandée, ou a échoué. Seul l'échec
  * (`revocationFailure`, #75) est « Non abouti » : Escouade ne détient plus le jeton, mais il reste
  * valable chez le fournisseur. Un `vendorRevocationRequested` faux sans `revocationFailure` (aucun
- * point de révocation, ou rien à retirer chez le courtier) n'est pas un échec. Comme les deux
- * réponses d'approbation, ces lignes ne sont pas dans la vue « Sans suite », dont la liste est par type.
+ * point de révocation, ou rien à retirer chez le courtier) n'est pas un échec. C'est une variante de
+ * la liste (`mcp.account_disconnected:revocation_failed`), lue par le même critère que le serveur
+ * (`rowIsAuditVariant`) : la vue « Sans suite » la montre donc aussi.
  */
 export function outcomeOf(row: string | Row): AuditOutcome {
   const { eventType, payload } =
@@ -175,8 +194,9 @@ export function outcomeOf(row: string | Row): AuditOutcome {
       return "did-not-happen";
   }
   if (
-    eventType === "mcp.account_disconnected" &&
-    typeof payload?.revocationFailure === "string"
+    DID_NOT_HAPPEN_VARIANTS.some((name) =>
+      rowIsAuditVariant(name, { eventType, payload }),
+    )
   )
     return "did-not-happen";
   if (eventType === "approval.person_decided" && payload?.decision === "deny")
@@ -196,3 +216,10 @@ export function eventTypeFilter(
 ): `?eventType=${string}` {
   return `?eventType=${types.join(",")}`;
 }
+
+/**
+ * Escouade (#354) : la requête de la vue « Sans suite » de la page du registre, telle que le serveur
+ * la reçoit. Exportée pour que le test du serveur (`audit-sans-suite.integration.test.ts`) lui envoie
+ * celle-ci, et non une copie.
+ */
+export const DID_NOT_HAPPEN_VIEW = eventTypeFilter(DID_NOT_HAPPEN_EVENT_TYPES);

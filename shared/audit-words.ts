@@ -357,6 +357,9 @@ const TYPE_WORDS: Record<string, string> = {
   "mcp.call_succeeded": "App calls, done",
   "mcp.call_rejected": "App calls, blocked",
   "mcp.call_failed": "App calls, failed",
+  // Escouade (#354) : une variante (`shared/audit-filters.ts`), demandée comme un type.
+  "mcp.account_disconnected:revocation_failed":
+    "Disconnect an account, not revoked at the vendor",
 };
 
 /** One event type as a filter names it: a kind of row, then how it ended where that matters. */
