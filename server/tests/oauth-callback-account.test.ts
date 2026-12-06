@@ -7,9 +7,10 @@ import { Hono } from "hono";
 import type { AppVariables } from "../src/auth/guards";
 import {
   accountChecked,
+  grantRevocationUrl,
   otherAccountCodeFor,
   otherAccountUrlFor,
-  refusedGrantRevocationUrl,
+  refusedGrantIsRevoked,
   revokeRefusedGrantAtVendor,
 } from "../src/plugins/account-check";
 import { CATALOGUE, catalogueEntry } from "../src/plugins/catalogue";
@@ -85,6 +86,10 @@ type Revocation = {
   refreshToken: string;
   client: { clientId: string; clientSecret: string };
 };
+/** #341 : un jeton refusé laissé valable sans révocation, et pourquoi. */
+type LeftLive = { serverId: string; userId: string; why: string };
+/** #341 : un consentement dont le rangement n'est pas confirmé, inscrit au registre. */
+type Unrecorded = { serverId: string; userId: string };
 const CLIENT = { clientId: "escouade", clientSecret: "s" };
 
 /** #313 : le code de refus de chaque connecteur vérifié, qui nomme où vit le compte. */
@@ -116,6 +121,12 @@ type StoreBehaviour = {
   revoke?: () => Promise<unknown>;
   /** Le registre refuse d'inscrire le refus. */
   refusalNotRecorded?: boolean;
+  /** #341 : la lecture de l'adresse de la personne lève (la base ne répond pas). */
+  personEmailThrows?: boolean;
+  /** #341 : le rangement du jeton lève (le coffre, ou l'inscription de la connexion). */
+  connectionNotRecorded?: boolean;
+  /** #341 : le registre refuse d'inscrire ce qui reste valable chez le fournisseur. */
+  leftLiveNotRecorded?: boolean;
 };
 
 function app(
@@ -123,6 +134,8 @@ function app(
     recorded: Recorded[];
     refused: Refused[];
     revoked: Revocation[];
+    leftLive: LeftLive[];
+    unrecorded: Unrecorded[];
   } & StoreBehaviour,
 ) {
   const store = {
@@ -130,13 +143,18 @@ function app(
     serverAddress: async () => undefined,
     oauthClientFor: async () => CLIENT,
     recordConnection: async (connection: Recorded) => {
+      if (input.connectionNotRecorded) {
+        throw new Error("duplicate key value violates unique constraint");
+      }
       input.recorded.push(connection);
     },
     discoverToolsOnConnect: async () => null,
-    connectingPersonEmail: async () =>
-      input.personEmail === undefined
+    connectingPersonEmail: async () => {
+      if (input.personEmailThrows) throw new Error("base indisponible");
+      return input.personEmail === undefined
         ? "Bruno@Ministere.example "
-        : input.personEmail,
+        : input.personEmail;
+    },
     recordAccountRefused: async (refusal: Refused) => {
       if (input.refusalNotRecorded) throw new Error("registre indisponible");
       input.refused.push(refusal);
@@ -144,6 +162,14 @@ function app(
     revokeRefusedGrant: (revocation: Revocation) => {
       input.revoked.push(revocation);
       return input.revoke?.() ?? Promise.resolve({ revoked: true });
+    },
+    recordRefusedGrantLeftLive: async (row: LeftLive) => {
+      if (input.leftLiveNotRecorded) throw new Error("registre indisponible");
+      input.leftLive.push(row);
+    },
+    recordUnrecordedGrant: async (row: Unrecorded) => {
+      if (input.leftLiveNotRecorded) throw new Error("registre indisponible");
+      input.unrecorded.push(row);
     },
   };
   const routes = createPluginRoutes(
@@ -228,9 +254,10 @@ async function withVendor<T>(
 }
 
 /**
- * Bruno revient d'un consentement chez ce fournisseur : ce que le retour a rangé, refusé, demandé, et
- * ce qu'il a demandé de révoquer (#313). La révocation part après la réponse : une microtâche plus
- * loin, ce que `settled` laisse passer avant de rendre la liste.
+ * Bruno revient d'un consentement chez ce fournisseur : ce que le retour a rangé, refusé, demandé, ce
+ * qu'il a demandé de révoquer (#313), et ce qu'il a inscrit comme laissé valable (#341). La
+ * révocation et ces inscriptions partent sans être attendues, en parallèle de la redirection : une
+ * microtâche plus loin, ce que `settled` laisse passer avant de rendre les listes.
  */
 async function comeBack(
   serverId: string,
@@ -242,32 +269,52 @@ async function comeBack(
   recorded: Recorded[];
   refused: Refused[];
   revoked: Revocation[];
+  leftLive: LeftLive[];
+  unrecorded: Unrecorded[];
 }> {
   const recorded: Recorded[] = [];
   const refused: Refused[] = [];
   const revoked: Revocation[] = [];
+  const leftLive: LeftLive[] = [];
+  const unrecorded: Unrecorded[] = [];
   const state = await sealConnectState(
     { userId: "bruno", serverId, verifier: "v".repeat(43), binding: "b-1" },
     KEY,
   );
-  const route = app({ recorded, refused, revoked, ...behaviour });
-  const { result, asked } = await withVendor(vendor, async () =>
-    route.request(
-      `https://escouade.example/api/plugins/oauth/callback?code=c-1&state=${encodeURIComponent(state)}`,
-      { headers: { cookie: `${bindingCookieName(serverId)}=b-1` } },
-    ),
-  );
-  await settled();
-  return {
-    location: result.headers.get("location"),
-    asked,
+  const route = app({
     recorded,
     refused,
     revoked,
-  };
+    leftLive,
+    unrecorded,
+    ...behaviour,
+  });
+  // Le retour écrit au journal ce qui a échoué ; le test le tait.
+  const realError = console.error;
+  console.error = () => {};
+  try {
+    const { result, asked } = await withVendor(vendor, async () =>
+      route.request(
+        `https://escouade.example/api/plugins/oauth/callback?code=c-1&state=${encodeURIComponent(state)}`,
+        { headers: { cookie: `${bindingCookieName(serverId)}=b-1` } },
+      ),
+    );
+    await settled();
+    return {
+      location: result.headers.get("location"),
+      asked,
+      recorded,
+      refused,
+      revoked,
+      leftLive,
+      unrecorded,
+    };
+  } finally {
+    console.error = realError;
+  }
 }
 
-/** Laisse passer les microtâches en attente : la révocation lancée après la réponse démarre. */
+/** Laisse passer les microtâches en attente : la révocation lancée sans être attendue démarre. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const CONNECTORS = [
@@ -324,7 +371,7 @@ for (const { serverId, accountRead } of CONNECTORS) {
     });
 
     test("#313 : le jeton refusé est révoqué, celui de rafraîchissement, avec le client du connecteur", async () => {
-      const { revoked } = await comeBack(serverId, {
+      const { revoked, leftLive } = await comeBack(serverId, {
         account: "alice@ministere.example",
       });
       expect(revoked).toEqual([
@@ -335,41 +382,56 @@ for (const { serverId, accountRead } of CONNECTORS) {
           client: CLIENT,
         },
       ]);
+      // Révoqué : rien n'est inscrit comme laissé valable sans révocation.
+      expect(leftLive).toEqual([]);
       // Le jeton d'accès a servi à la lecture du compte ; il ne va nulle part ailleurs.
       expect(JSON.stringify(revoked)).not.toContain(ACCESS_TOKEN);
     });
 
     test("un fournisseur qui ne répond pas fait refuser la connexion", async () => {
-      const { location, recorded, refused, revoked } = await comeBack(
-        serverId,
-        { account: null },
-      );
-      expect(location).toBe(FAILED);
-      expect(recorded).toEqual([]);
-      expect(refused).toEqual([
-        { serverId, userId: "bruno", reason: "account_unknown" },
-      ]);
-      // #313 : refusé faute de compte connu, le jeton ne sert pas davantage : révoqué aussi.
-      expect(revoked.map((revocation) => revocation.refreshToken)).toEqual([
-        "rt-du-compte-rendu",
-      ]);
-    });
-
-    test("sans jeton d'accès, rien n'est lu ni rangé", async () => {
-      const { location, asked, recorded, refused } = await comeBack(serverId, {
-        accessToken: null,
-        account: "bruno@ministere.example",
+      const { location, recorded, refused } = await comeBack(serverId, {
+        account: null,
       });
       expect(location).toBe(FAILED);
       expect(recorded).toEqual([]);
       expect(refused).toEqual([
         { serverId, userId: "bruno", reason: "account_unknown" },
       ]);
-      expect(asked.some((request) => request.url === accountRead)).toBe(false);
     });
 
-    test("une personne d'Escouade sans adresse n'est pas rangée sans comparer", async () => {
-      const { location, recorded, refused } = await comeBack(
+    test("#341 : un compte inconnu ne déclenche aucune révocation, et le registre dit le jeton laissé valable", async () => {
+      // Le fournisseur ne dit pas le compte un instant : ce peut être celui de Bruno, qui reconnecte.
+      // Révoquer ferait tomber sa connexion déjà rangée (chez Google, tout l'accès de son compte).
+      const { revoked, leftLive } = await comeBack(serverId, { account: null });
+      expect(revoked).toEqual([]);
+      expect(leftLive).toEqual([
+        { serverId, userId: "bruno", why: "account_unknown" },
+      ]);
+      // Ni le jeton ni rien du fournisseur.
+      expect(JSON.stringify(leftLive)).not.toContain("rt-");
+    });
+
+    test("sans jeton d'accès, rien n'est lu ni rangé, ni révoqué", async () => {
+      const { location, asked, recorded, refused, revoked, leftLive } =
+        await comeBack(serverId, {
+          accessToken: null,
+          account: "bruno@ministere.example",
+        });
+      expect(location).toBe(FAILED);
+      expect(recorded).toEqual([]);
+      expect(refused).toEqual([
+        { serverId, userId: "bruno", reason: "account_unknown" },
+      ]);
+      expect(asked.some((request) => request.url === accountRead)).toBe(false);
+      // #341 : le compte n'est pas nommé, le jeton n'est pas révoqué.
+      expect(revoked).toEqual([]);
+      expect(leftLive).toEqual([
+        { serverId, userId: "bruno", why: "account_unknown" },
+      ]);
+    });
+
+    test("une personne d'Escouade sans adresse n'est pas rangée sans comparer, ni révoquée", async () => {
+      const { location, recorded, refused, revoked, leftLive } = await comeBack(
         serverId,
         { account: "bruno@ministere.example" },
         { personEmail: null },
@@ -379,9 +441,88 @@ for (const { serverId, accountRead } of CONNECTORS) {
       expect(refused).toEqual([
         { serverId, userId: "bruno", reason: "account_unknown" },
       ]);
+      // #341 : le fournisseur a rendu le compte de Bruno ; révoquer l'aurait fait tomber.
+      expect(revoked).toEqual([]);
+      expect(leftLive).toEqual([
+        { serverId, userId: "bruno", why: "account_unknown" },
+      ]);
     });
   });
 }
+
+describe("#341 : ne révoquer que sur un autre compte", () => {
+  test("la règle : un autre compte nommé est révoqué, un compte inconnu ne l'est pas", () => {
+    expect(refusedGrantIsRevoked("another_account")).toBe(true);
+    expect(refusedGrantIsRevoked("account_unknown")).toBe(false);
+  });
+
+  test("un registre qui n'inscrit pas le jeton laissé valable ne retient pas la redirection", async () => {
+    const { location, revoked } = await comeBack(
+      "google-drive",
+      { account: null },
+      { leftLiveNotRecorded: true },
+    );
+    expect(location).toBe(FAILED);
+    expect(revoked).toEqual([]);
+  });
+});
+
+/**
+ * #341, point 2 : le même trou par un autre chemin. Un jeton racheté que le retour ne range pas doit
+ * au moins être inscrit au registre, et n'être révoqué que si c'est sûr au sens du point 1, ce qui
+ * n'est jamais le cas ici : le compte n'a pas été nommé comme celui d'un autre.
+ */
+describe("#341 : un jeton racheté et ni rangé, ni révoqué, ni inscrit", () => {
+  test("l'adresse de la personne qui ne se lit pas : compte inconnu, inscrit, pas révoqué", async () => {
+    const { location, asked, recorded, refused, revoked, leftLive } =
+      await comeBack(
+        "google-drive",
+        { account: "bruno@ministere.example" },
+        { personEmailThrows: true },
+      );
+    // Avant : l'exception remontait au `catch` du retour, et rien n'était inscrit nulle part.
+    expect(location).toBe(FAILED);
+    expect(recorded).toEqual([]);
+    expect(refused).toEqual([
+      { serverId: "google-drive", userId: "bruno", reason: "account_unknown" },
+    ]);
+    expect(leftLive).toEqual([
+      { serverId: "google-drive", userId: "bruno", why: "account_unknown" },
+    ]);
+    // Le compte rendu était celui de Bruno : le révoquer ferait tomber sa connexion.
+    expect(revoked).toEqual([]);
+    // Rien n'a été comparé : le compte n'est pas lu chez le fournisseur.
+    expect(asked.some((request) => request.url === DRIVE_ACCOUNT)).toBe(false);
+  });
+
+  for (const serverId of ["google-drive", "notion", "microsoft-365"]) {
+    test(`${serverId} : un rangement qui échoue est inscrit au registre, sans révocation`, async () => {
+      const { location, recorded, refused, revoked, unrecorded } =
+        await comeBack(
+          serverId,
+          { account: "bruno@ministere.example" },
+          { connectionNotRecorded: true },
+        );
+      expect(location).toBe(FAILED);
+      expect(recorded).toEqual([]);
+      expect(refused).toEqual([]);
+      expect(unrecorded).toEqual([{ serverId, userId: "bruno" }]);
+      // Son propre compte (ou un compte non vérifié, Microsoft 365) : jamais révoqué.
+      expect(revoked).toEqual([]);
+      expect(JSON.stringify(unrecorded)).not.toContain("rt-");
+    });
+  }
+
+  test("un registre qui n'inscrit pas le rangement manqué ne change pas l'échec dit à la personne", async () => {
+    const { location, unrecorded } = await comeBack(
+      "notion",
+      { account: "bruno@ministere.example" },
+      { connectionNotRecorded: true, leftLiveNotRecorded: true },
+    );
+    expect(location).toBe(FAILED);
+    expect(unrecorded).toEqual([]);
+  });
+});
 
 /** Un retour refusé faute de compte connu : rien n'est rangé, le registre dit pourquoi. */
 function expectUnknown(
@@ -748,7 +889,7 @@ describe("#313 : la révocation chez chaque fournisseur", () => {
     for (const entry of CATALOGUE) {
       if (entry.auth.kind !== "user-oauth" || !accountChecked(entry)) continue;
       expect(
-        refusedGrantRevocationUrl(entry, ENVIRONMENT_WITH_REVOCATION),
+        grantRevocationUrl(entry, ENVIRONMENT_WITH_REVOCATION),
       ).not.toBeNull();
     }
   });

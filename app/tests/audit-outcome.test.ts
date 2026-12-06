@@ -55,6 +55,51 @@ describe("what the trail says a row was", () => {
     expect(outcomeOf("mcp.refused_grant_revoked")).toBe("allowed");
   });
 
+  test("une déconnexion dont la révocation a échoué n'a pas abouti, les autres si (#341)", () => {
+    // Escouade ne détient plus le jeton, mais le fournisseur le renouvellerait encore : « Autorisé »
+    // dirait le contraire.
+    expect(
+      outcomeOf({
+        eventType: "mcp.account_disconnected",
+        payload: {
+          reason: "person_removed",
+          vendorRevocationRequested: false,
+          revocationFailure: "status_503",
+        },
+      }),
+    ).toBe("did-not-happen");
+    // Révoquée chez le fournisseur : la déconnexion a eu lieu.
+    expect(
+      outcomeOf({
+        eventType: "mcp.account_disconnected",
+        payload: { reason: "person_removed", vendorRevocationRequested: true },
+      }),
+    ).toBe("allowed");
+    // Aucune révocation demandée (aucun point de révocation, ou rien à retirer chez le courtier) :
+    // ce n'est pas un échec.
+    expect(
+      outcomeOf({
+        eventType: "mcp.account_disconnected",
+        payload: { reason: "self", vendorRevocationRequested: false },
+      }),
+    ).toBe("allowed");
+    expect(outcomeOf("mcp.account_disconnected")).toBe("allowed");
+  });
+
+  test("un consentement annulé resté valable chez le fournisseur n'a pas abouti, et la vue le montre (#341)", () => {
+    expect(outcomeOf("mcp.cancelled_grant_left_live")).toBe("did-not-happen");
+    expect(eventTypeFilter(DID_NOT_HAPPEN_EVENT_TYPES)).toContain(
+      "mcp.cancelled_grant_left_live",
+    );
+  });
+
+  test("un consentement que le coffre n'a pas confirmé rangé n'a pas abouti, et la vue le montre (#341)", () => {
+    expect(outcomeOf("mcp.unrecorded_grant_left_live")).toBe("did-not-happen");
+    expect(eventTypeFilter(DID_NOT_HAPPEN_EVENT_TYPES)).toContain(
+      "mcp.unrecorded_grant_left_live",
+    );
+  });
+
   test("keeps the refusals that were already named", () => {
     for (const eventType of [
       "computer.action_refused",

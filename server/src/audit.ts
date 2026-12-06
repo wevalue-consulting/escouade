@@ -249,24 +249,38 @@ export const auditEventTypes = [
   "mcp.authorization_unreconciled",
   /*
    * Escouade (#74) : un consentement refusé au retour, parce que le compte rendu par le fournisseur
-   * n'est pas celui de la personne d'Escouade (`reason: another_account`) ou que le fournisseur ne
-   * l'a pas dit (`account_unknown`). Rien n'est rangé. Ni l'adresse de l'autre compte ni un jeton.
+   * n'est pas celui de la personne d'Escouade (`reason: another_account`) ou qu'il n'a pas pu être
+   * comparé (`account_unknown` : le fournisseur ne l'a pas dit, ou l'adresse de la personne manque ou
+   * ne se lit pas). Rien n'est rangé. Ni l'adresse de l'autre compte ni un jeton.
    */
   "mcp.account_refused",
   /*
-   * Escouade (#313) : le jeton d'un consentement refusé (`mcp.account_refused`), révoqué chez le
-   * fournisseur après la réponse au navigateur : il a répondu 200 (RFC 7009). Payload `actor`,
-   * `server`. Jamais le jeton.
+   * Escouade (#313) : le jeton d'un consentement refusé parce que le fournisseur a nommé un autre
+   * compte (`mcp.account_refused`, `another_account`), révoqué chez le fournisseur sans être attendu,
+   * en parallèle de la redirection : il a répondu 200 (RFC 7009). Payload `actor`, `server`. Jamais
+   * le jeton.
    */
   "mcp.refused_grant_revoked",
   /*
    * Escouade (#313) : le jeton d'un consentement refusé, LAISSÉ VALABLE chez le fournisseur jusqu'à
-   * son expiration : la révocation a échoué, ou ce fournisseur n'a pas de point de révocation connu
-   * (Docs et Fichiers sans `LASUITE_OIDC_REVOCATION_URL`). `why` dit lequel, en un mot
-   * (`status_400`, `timeout`, `redirect`, `unreachable`, `no_revocation_url`). Le refus, lui, tient :
-   * rien n'est rangé. Jamais le jeton ni la réponse du fournisseur.
+   * son expiration. `why` dit pourquoi, en un mot :
+   * - la révocation a échoué (`status_400`, `timeout`, `redirect`, `unreachable`), ou ce fournisseur
+   *   n'a pas de point de révocation connu (`no_revocation_url` : Docs et Fichiers sans
+   *   `LASUITE_OIDC_REVOCATION_URL`) ;
+   * - #341 : `account_unknown`, le compte n'a pas été nommé et la révocation n'est pas demandée. Ce
+   *   compte peut être celui de la personne, et révoquer ferait tomber sa propre connexion.
+   * Le refus, lui, tient : rien n'est rangé. Jamais le jeton ni la réponse du fournisseur.
    */
   "mcp.refused_grant_left_live",
+  /*
+   * Escouade (#341) : un consentement accepté au retour dont le rangement n'est pas confirmé
+   * (`recordConnection` a levé : le coffre, ou l'inscription de `mcp.account_connected`). La personne
+   * a vu un échec. Le jeton n'est PAS révoqué : le compte était le sien, ou n'est pas vérifié
+   * (Microsoft 365), et révoquer ferait tomber sa connexion déjà rangée. Il reste valable chez le
+   * fournisseur : rangé quand même si seule l'inscription a échoué, sinon rangé nulle part jusqu'à son
+   * expiration. Payload `actor`, `server`. Jamais le jeton ni l'erreur.
+   */
+  "mcp.unrecorded_grant_left_live",
   /*
    * One person's connector access retired, by them or on their behalf.
    *
@@ -284,11 +298,12 @@ export const auditEventTypes = [
    * than no row, and this field once did exactly that: it was called `vendorRevoked` and said true
    * while the grant at Google stood untouched.
    *
-   * Escouade (#75) : une exception au « false » du coffre. Le jeton Docs d'une personne est révoqué
-   * chez le fournisseur d'identité (RFC 7009) quand l'exploitant a écrit
-   * `LASUITE_OIDC_REVOCATION_URL` : le champ est alors vrai sur un 200 du fournisseur. Un échec reste
-   * `false`, avec `revocationFailure` (un mot : `status_503`, `timeout`, `no_client`…), jamais le
-   * jeton ni la réponse.
+   * Escouade (#75, #341) : une exception au « false » du coffre. Le jeton d'une personne est révoqué
+   * chez le fournisseur quand Escouade connaît son point de révocation : Docs et Fichiers quand
+   * l'exploitant a écrit `LASUITE_OIDC_REVOCATION_URL` (RFC 7009), Google Drive et Notion à l'adresse
+   * du catalogue. Le champ est alors vrai sur un 200 du fournisseur. Un échec reste `false`, avec
+   * `revocationFailure` (un mot : `status_503`, `timeout`, `no_client`…), jamais le jeton ni la
+   * réponse, et la page du registre le dit « Non abouti » : le jeton reste valable chez le fournisseur.
    */
   "mcp.account_disconnected",
   /*

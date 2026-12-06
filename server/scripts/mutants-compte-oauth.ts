@@ -6,7 +6,9 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
  * #74 : au retour d'un consentement, le compte rendu par le fournisseur doit être celui de la personne
  * d'Escouade. Chaque mutant enfreint une règle de cette vérification ; une suite au moins doit rougir.
  * #313 y ajoute ses suites : la révocation du jeton refusé, la phrase qui nomme le fournisseur, le délai
- * de la lecture Notion et la section Google Drive du guide.
+ * de la lecture Notion et la section Google Drive du guide. #341 : ne révoquer que sur un autre compte,
+ * le jeton racheté que le retour ne range pas, la révocation au retrait (Google Drive, Notion),
+ * l'affichage du registre et les échecs de la révocation jusqu'au registre.
  *
  * `TEST_DATABASE_URL=… bun server/scripts/mutants-compte-oauth.ts` depuis la racine (des numéros en
  * arguments pour n'en jouer que certains).
@@ -17,8 +19,10 @@ const STORE_SUITE = "server/tests/oauth-account-refused.integration.test.ts";
 const APP_SUITE = "app/tests/connected-accounts-oneshot-params.test.tsx";
 const OUTCOME_SUITE = "app/tests/audit-outcome.test.ts";
 const CATALOGUE_SUITE = "server/tests/plugin-catalogue.test.ts";
+const REMOVAL_SUITE =
+  "server/tests/revocation-retrait-google-notion.integration.test.ts";
 
-const NEEDS_DATABASE = new Set([STORE_SUITE]);
+const NEEDS_DATABASE = new Set([STORE_SUITE, REMOVAL_SUITE]);
 
 const CHECK = "server/src/plugins/account-check.ts";
 const CALLBACK = "server/src/plugins/route-groups/oauth-callback.ts";
@@ -28,6 +32,9 @@ const DRIVE = "server/src/plugins/google-drive-rest.ts";
 const MCP = "server/src/plugins/mcp.ts";
 const CATALOGUE = "server/src/plugins/catalogue.ts";
 const STORE = "server/src/plugins/plugin-store/connections.ts";
+const CONTEXT = "server/src/plugins/plugin-store/context.ts";
+const SERVERS = "server/src/plugins/plugin-store/servers.ts";
+const MODEL = "server/src/plugins/plugin-store/model.ts";
 const SCREEN = "app/src/routes/_authed/_app/connections.index.tsx";
 const OUTCOME = "app/src/lib/audit/outcome.ts";
 const GUIDE = "docs/guide/administrateurs.md";
@@ -190,15 +197,15 @@ const MUTANTS: Mutant[] = [
     name: "#313 : le jeton refusé n'est pas révoqué",
     group: "révocation",
     file: CALLBACK,
-    from: "            revokeAfterResponse(store, {",
-    to: "            void ({",
+    from: "        ? store.revokeRefusedGrant(grant)",
+    to: "        ? Promise.resolve()",
     suites: [ROUTE_SUITE],
   },
   {
     name: "#313 : la redirection attend la révocation",
     group: "révocation",
     file: CALLBACK,
-    from: "            revokeAfterResponse(store, {",
+    from: "            settleRefusedGrant(store, {",
     to: "            await store.revokeRefusedGrant({",
     suites: [ROUTE_SUITE],
   },
@@ -206,8 +213,8 @@ const MUTANTS: Mutant[] = [
     name: "#313 : un registre qui n'inscrit pas le refus laisse le jeton valable",
     group: "révocation",
     file: CALLBACK,
-    from: "          } finally {\n            revokeAfterResponse(store, {",
-    to: "          } finally {\n          }\n          {\n            revokeAfterResponse(store, {",
+    from: "          } finally {\n            settleRefusedGrant(store, {",
+    to: "          } finally {\n          }\n          {\n            settleRefusedGrant(store, {",
     suites: [ROUTE_SUITE],
   },
   {
@@ -238,8 +245,8 @@ const MUTANTS: Mutant[] = [
     name: "#313 : la page du registre dit « Autorisé » pour un jeton resté valable",
     group: "app",
     file: OUTCOME,
-    from: '  "mcp.refused_grant_left_live",\n] as const;',
-    to: "] as const;",
+    from: '  "mcp.refused_grant_left_live",\n',
+    to: "",
     suites: [OUTCOME_SUITE],
   },
   {
@@ -257,6 +264,123 @@ const MUTANTS: Mutant[] = [
     from: "\n## Brancher Google Drive\n",
     to: "\n## Google Drive\n",
     suites: [CATALOGUE_SUITE],
+  },
+  // #341, point 1 : ne révoquer que sur un autre compte, jamais sur un compte inconnu.
+  {
+    name: "#341 : la règle révoque aussi un compte inconnu",
+    group: "compte inconnu",
+    file: CHECK,
+    from: '  return refusal === "another_account";',
+    to: "  return true;",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "#341 : le retour révoque tout refus, sans lire la règle",
+    group: "compte inconnu",
+    file: CALLBACK,
+    from: "      refusedGrantIsRevoked(refusal)\n",
+    to: "      true\n",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "#341 : un compte inconnu laissé valable n'est pas inscrit au registre",
+    group: "compte inconnu",
+    file: CALLBACK,
+    from: "        : store.recordRefusedGrantLeftLive({",
+    to: "        : Promise.resolve({",
+    suites: [ROUTE_SUITE],
+  },
+  // #341, point 2 : le jeton racheté et ni rangé, ni révoqué, ni inscrit.
+  {
+    name: "#341 : une adresse illisible sort par le catch du retour, sans rien inscrire",
+    group: "rangement",
+    file: CALLBACK,
+    from: "personEmail: await personEmailOrNull(store, state),",
+    to: "personEmail: await store.connectingPersonEmail(state.userId),",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "#341 : un rangement manqué n'est pas inscrit au registre",
+    group: "rangement",
+    file: CALLBACK,
+    from: "            store.recordUnrecordedGrant({",
+    to: "            Promise.resolve({",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "#341 : un rangement manqué est révoqué, au risque de la connexion de la personne",
+    group: "rangement",
+    file: CALLBACK,
+    from: "            store.recordUnrecordedGrant({",
+    to: "            store.revokeRefusedGrant({",
+    suites: [ROUTE_SUITE],
+  },
+  // #341, point 3 : la révocation au retrait d'une personne ou du connecteur.
+  {
+    name: "#341 : le retrait ne révoque rien chez Google ni chez Notion",
+    group: "retrait",
+    file: CHECK,
+    from: "  return entry.auth.revokeUrl ?? null;",
+    to: "  return null;",
+    suites: [REMOVAL_SUITE],
+  },
+  {
+    name: "#341 : le retrait ne révoque que chez le fournisseur d'identité de La Suite",
+    group: "retrait",
+    file: CONTEXT,
+    from: "    if (!entry) return null;\n    const revocationUrl = grantRevocationUrl(entry);",
+    to: '    if (!entry || entry.auth.kind !== "user-oauth" || !entry.auth.issuer) return null;\n    const revocationUrl = grantRevocationUrl(entry);',
+    suites: [REMOVAL_SUITE],
+  },
+  {
+    name: "#341 : un client Google illisible empêche la révocation du jeton Google",
+    group: "retrait",
+    file: CONTEXT,
+    from: "      if (!tokenOnly) {",
+    to: "      if (true) {",
+    suites: [REMOVAL_SUITE],
+  },
+  {
+    name: "#341 : le client de Notion n'est pas lu avant le retrait du connecteur",
+    group: "retrait",
+    file: SERVERS,
+    from: "          ? await storedOAuthClient(serverId).catch(() => null)\n          : null;",
+    to: "          ? null\n          : null;",
+    suites: [REMOVAL_SUITE],
+  },
+  // #341, point 4 : l'affichage du registre.
+  {
+    name: "#341 : une déconnexion dont la révocation a échoué est dite « Autorisé »",
+    group: "app",
+    file: OUTCOME,
+    from: 'typeof payload?.revocationFailure === "string"',
+    to: "false",
+    suites: [OUTCOME_SUITE],
+  },
+  {
+    name: "#341 : un consentement annulé resté valable est dit « Autorisé »",
+    group: "app",
+    file: OUTCOME,
+    from: '  "mcp.cancelled_grant_left_live",\n',
+    to: "",
+    suites: [OUTCOME_SUITE],
+  },
+  {
+    name: "#341 : un rangement manqué est dit « Autorisé »",
+    group: "app",
+    file: OUTCOME,
+    from: '  "mcp.unrecorded_grant_left_live",\n',
+    to: "",
+    suites: [OUTCOME_SUITE],
+  },
+  // #341, point 6 : les échecs de la révocation jusqu'au registre.
+  {
+    name: "#341 : un délai dépassé est inscrit comme un fournisseur injoignable, et l'inverse",
+    group: "révocation",
+    file: MODEL,
+    from: '          ? "timeout"\n          : "unreachable",',
+    to: '          ? "unreachable"\n          : "timeout",',
+    suites: [STORE_SUITE],
   },
 ];
 

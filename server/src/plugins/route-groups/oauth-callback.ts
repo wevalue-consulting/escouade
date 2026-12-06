@@ -1,9 +1,11 @@
 import { deleteCookie, getCookie } from "hono/cookie";
 import { reasonWithoutStatement } from "../../db/query-failure";
 import {
+  type AccountRefusal,
   accountChecked,
   accountRefusal,
   otherAccountUrlFor,
+  refusedGrantIsRevoked,
 } from "../account-check";
 import { catalogueEntry, oauthEndpointsFor } from "../catalogue";
 import {
@@ -20,38 +22,91 @@ import type { PluginStore } from "../store";
 import type { PluginRouteContext } from "./context";
 
 /**
- * Escouade (#313) : révoquer le jeton d'un consentement refusé APRÈS la réponse au navigateur.
+ * Escouade (#313, #341) : ce que le retour fait d'un jeton qu'il ne range pas, SANS L'ATTENDRE.
  *
- * Jamais attendu : la personne revient d'un écran de consentement et a déjà attendu la lecture du
- * compte. Un fournisseur lent ou muet à la révocation (10 s au plus) ne doit pas la retenir sur la
- * redirection, ni changer ce qu'on lui dit : le refus est décidé et inscrit avant.
+ * Lancé avant la redirection et jamais attendu : il part en parallèle de l'envoi de la réponse, pas
+ * strictement après elle. La personne revient d'un écran de consentement et a déjà attendu la lecture
+ * du compte : un fournisseur lent ou muet à la révocation (10 s au plus), ou un registre lent, ne doit
+ * pas la retenir sur la redirection, ni changer ce qu'on lui dit, qui est décidé avant.
  *
- * `store.revokeRefusedGrant` révoque et inscrit l'issue au registre (`mcp.refused_grant_revoked`
- * ou `mcp.refused_grant_left_live`). Un échec qu'il n'a pas pu inscrire, ou une exception levée avant
- * même qu'il ne démarre, est écrit au journal, sans le jeton : `reasonWithoutStatement` ne garde que
- * la plainte du pilote de la base, jamais la requête et ses paramètres.
+ * Un échec (le registre qui refuse d'écrire, une exception levée avant même que la tâche ne démarre)
+ * est écrit au journal, sans le jeton : `reasonWithoutStatement` ne garde que la plainte du pilote de
+ * la base, jamais la requête et ses paramètres.
  */
-function revokeAfterResponse(
+function withoutWaiting(
+  log: { type: string; serverId: string; note: string },
+  task: () => Promise<unknown>,
+): void {
+  void Promise.resolve()
+    .then(task)
+    .catch((error: unknown) => {
+      console.error(
+        JSON.stringify({ ...log, error: reasonWithoutStatement(error) }),
+      );
+    });
+}
+
+/**
+ * Escouade (#313, #341) : le jeton d'un consentement refusé. Révoqué chez le fournisseur seulement
+ * quand celui-ci a nommé un autre compte (`refusedGrantIsRevoked`) : `store.revokeRefusedGrant`
+ * révoque et inscrit l'issue (`mcp.refused_grant_revoked` ou `mcp.refused_grant_left_live`). Sur un
+ * compte inconnu, ni rangé ni révoqué : le registre le dit (`mcp.refused_grant_left_live`,
+ * `why: account_unknown`), parce que ce compte peut être celui de la personne elle-même.
+ */
+function settleRefusedGrant(
   store: PluginStore,
   input: {
     serverId: string;
     userId: string;
+    refusal: AccountRefusal;
     refreshToken: string;
     client: OAuthClient;
   },
 ): void {
-  void Promise.resolve()
-    .then(() => store.revokeRefusedGrant(input))
-    .catch((error: unknown) => {
-      console.error(
-        JSON.stringify({
-          type: "oauth-refused-grant-revocation-not-recorded",
-          serverId: input.serverId,
-          note: "A consent was refused at the callback, and revoking its token at the vendor, or recording what came of it, failed. The refusal stands and nothing was stored; the token may stay valid at the vendor until it expires.",
-          error: reasonWithoutStatement(error),
-        }),
-      );
-    });
+  const { refusal, ...grant } = input;
+  withoutWaiting(
+    {
+      type: "oauth-refused-grant-not-settled",
+      serverId: input.serverId,
+      note: "A consent was refused at the callback, and revoking its token at the vendor, or recording what came of it, failed. The refusal stands and nothing was stored; the token may stay valid at the vendor until it expires.",
+    },
+    () =>
+      refusedGrantIsRevoked(refusal)
+        ? store.revokeRefusedGrant(grant)
+        : store.recordRefusedGrantLeftLive({
+            serverId: input.serverId,
+            userId: input.userId,
+            why: refusal,
+          }),
+  );
+}
+
+/**
+ * Escouade (#341) : l'adresse de la personne qui a commencé, ou null quand elle ne se lit pas.
+ *
+ * Une lecture qui lève (la base qui ne répond pas) vaut une adresse absente : le compte n'est pas
+ * comparé, la connexion est refusée comme compte inconnu (`account_unknown`), et le registre le dit.
+ * Avant, l'exception remontait jusqu'au `catch` du retour : le jeton racheté n'était ni rangé, ni
+ * révoqué, ni inscrit nulle part. Il n'est pas révoqué pour autant : le compte rendu peut être celui de
+ * la personne. Le journal dit la plainte de la base, sans l'adresse ni l'identifiant.
+ */
+async function personEmailOrNull(
+  store: PluginStore,
+  state: { serverId: string; userId: string },
+): Promise<string | null> {
+  try {
+    return await store.connectingPersonEmail(state.userId);
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        type: "oauth-person-email-unreadable",
+        serverId: state.serverId,
+        note: "The address of the person who started a consent could not be read, so the account the vendor returned was not compared. The connection is refused as an unknown account, and its token is neither stored nor revoked.",
+        error: reasonWithoutStatement(error),
+      }),
+    );
+    return null;
+  }
 }
 
 /** Where a vendor sends a person back after consent. */
@@ -189,17 +244,19 @@ export function mountOAuthCallbackRoute({
        * écrit dans le coffre, et le registre le dit. Docs, Google Drive et Notion sont vérifiés ;
        * Microsoft 365 ne l'est pas, par décision (`account-check.ts` dit pourquoi).
        *
-       * Escouade (#313) : le jeton refusé est ensuite révoqué chez le fournisseur, pour toute raison
-       * de refus : dans les deux cas, ce consentement ne sert à rien. Lancé dans le `finally`, pour
-       * qu'un registre qui refuse d'écrire le refus ne laisse pas le jeton valable ; jamais attendu,
-       * pour que la personne ne soit pas retenue sur la redirection (voir
-       * {@link revokeAfterResponse}).
+       * Escouade (#313, #341) : le jeton refusé est ensuite révoqué chez le fournisseur quand celui-ci
+       * a nommé un autre compte, et seulement alors. Sur un compte inconnu, il n'est ni rangé ni
+       * révoqué : ce compte peut être celui de la personne, qui reconnecte, et la révocation ferait
+       * tomber sa propre connexion (`refusedGrantIsRevoked` dit pourquoi). Le registre dit lequel des
+       * deux. Lancé dans le `finally`, pour qu'un registre qui refuse d'écrire le refus ne laisse pas
+       * le jeton d'un autre compte valable ; jamais attendu, pour que la personne ne soit pas retenue
+       * sur la redirection (voir {@link settleRefusedGrant}).
        */
       if (accountChecked(entry)) {
         const refusal = await accountRefusal({
           entry,
           accessToken: grant.accessToken,
-          personEmail: await store.connectingPersonEmail(state.userId),
+          personEmail: await personEmailOrNull(store, state),
         });
         if (refusal) {
           try {
@@ -209,9 +266,10 @@ export function mountOAuthCallbackRoute({
               reason: refusal,
             });
           } finally {
-            revokeAfterResponse(store, {
+            settleRefusedGrant(store, {
               serverId: state.serverId,
               userId: state.userId,
+              refusal,
               refreshToken: grant.refreshToken,
               client,
             });
@@ -268,6 +326,25 @@ export function mountOAuthCallbackRoute({
              */
             error: reasonWithoutStatement(error),
           }),
+        );
+        /*
+         * Escouade (#341) : et au registre, sans attendre. Le jeton racheté n'est pas révoqué : le
+         * compte rendu était celui de la personne (ou n'est pas vérifié, Microsoft 365), et révoquer
+         * ferait tomber chez Google la connexion qu'elle avait déjà rangée, ou celle qu'un second
+         * retour concurrent vient de ranger (`refusedGrantIsRevoked` dit la règle). Le registre dit
+         * seulement ce qui est sûr : rangement non confirmé, jeton non révoqué.
+         */
+        withoutWaiting(
+          {
+            type: "oauth-unrecorded-grant-not-recorded",
+            serverId: state.serverId,
+            note: "A grant the vault did not confirm storing could not be written to the audit trail either. It was not revoked and may stay valid at the vendor until it expires.",
+          },
+          () =>
+            store.recordUnrecordedGrant({
+              serverId: state.serverId,
+              userId: state.userId,
+            }),
         );
         return context.redirect(failed);
       }
