@@ -89,6 +89,8 @@ export function createApprovalResumeTick(deps: {
               ownerUserId: action.actorId,
               agentId: action.botId,
               threadId: action.threadId,
+              // Escouade (#352) : le refus est écrit dans la chaîne gardée avec la demande.
+              ...(action.chaine ? { chaine: action.chaine } : {}),
             }),
           validate: (action) =>
             approvalService.validateReentry(action, () =>

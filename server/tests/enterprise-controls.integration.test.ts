@@ -24,6 +24,9 @@ import {
   resetBotLifecycleForTests,
 } from "../src/agents/lifecycle";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
+import { createApprovalResumeTick } from "../src/approvals/resume-sweep";
+import { createApprovalService } from "../src/approvals/service";
+import { createApprovalStore } from "../src/approvals/store";
 import { addAuditTap, createAuditStore, recordAuditEvent } from "../src/audit";
 import { createAuth } from "../src/auth";
 import type { AppVariables } from "../src/auth/guards";
@@ -32,6 +35,7 @@ import {
   createModelChoiceRoutes,
   createModelChoices,
 } from "../src/channels/model-choice";
+import type { ChannelStore } from "../src/channels/routes";
 import { computerKeyText } from "../src/computer/computer-key";
 import type { ComputerProvider } from "../src/computer/provider";
 import type { DeploymentConfig } from "../src/config";
@@ -40,6 +44,7 @@ import {
   actionRecords,
   agentProfiles,
   agents,
+  approvalRequests,
   auditEvents,
   botLifecycle,
   capabilitySettings,
@@ -65,7 +70,9 @@ import {
   createModelCatalogue,
   createModelRoutes,
 } from "../src/model-catalogue";
+import type { ResponsibilityStore } from "../src/responsibilities/types";
 import { createTeamBots } from "../src/team-bots/team-bots";
+import type { WorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /**
@@ -109,6 +116,12 @@ const checkInRemoteBot = `ent-remote-check-in-${suite}`;
  */
 const cutRemoteBot = `ent-remote-cut-${suite}`;
 const droppedRemoteBot = `ent-remote-dropped-${suite}`;
+/**
+ * Escouade (#352) : deux tours sur plusieurs modèles, un listé puis un autre qui ne l'est pas. L'un
+ * les déclare dans deux entrées de l'usage de sa fin de tour, l'autre dans deux événements `RAW`.
+ */
+const multiUsageRemoteBot = `ent-remote-multi-usage-${suite}`;
+const multiRawRemoteBot = `ent-remote-multi-raw-${suite}`;
 const REMOTE_BOTS = [
   remoteBot,
   silentRemoteBot,
@@ -121,6 +134,8 @@ const REMOTE_BOTS = [
   tailRemoteBot,
   cutRemoteBot,
   droppedRemoteBot,
+  multiUsageRemoteBot,
+  multiRawRemoteBot,
 ];
 const stopped: string[] = [];
 const provider: ComputerProvider = {
@@ -254,6 +269,16 @@ function appFor(actor: { id: string; email: string; role: "admin" | "user" }) {
   app.route(
     "/",
     new Hono().basePath("/api/copilotkit").all("*", (context) => {
+      /*
+       * Escouade (#352) : un run que le runtime refuse avant de lancer le collègue IA, intégré ou
+       * distant, avec le corps qui dit pourquoi, comme `handleRunAgent` le fait pour un agent inconnu.
+       */
+      const refus = context.req.header("x-test-refus-du-runtime");
+      if (refus)
+        return context.json(
+          { error: "Failed to run agent", message: refus },
+          404,
+        );
       // Escouade (#54) : un collègue IA distant répond par un flux, qui nomme son modèle ou non.
       const remote = REMOTE_STREAMS.find(([id]) =>
         context.req.path.includes(`/agent/${id}/`),
@@ -271,6 +296,21 @@ function appFor(actor: { id: string; email: string; role: "admin" | "user" }) {
         return new Response(unfinished[1](), {
           headers: { "content-type": "text/event-stream" },
         });
+      // Escouade (#352) : un morceau par événement.
+      const chunked = CHUNKED_STREAMS.find(([id]) =>
+        context.req.path.includes(`/agent/${id}/`),
+      );
+      if (chunked)
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              for (const morceau of chunked[1])
+                controller.enqueue(new TextEncoder().encode(morceau));
+              controller.close();
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        );
       return remote
         ? new Response(remote[1], {
             headers: { "content-type": "text/event-stream" },
@@ -306,6 +346,27 @@ const REMOTE_STREAMS: [string, string][] = [
   [
     tailRemoteBot,
     'data: {"type":"RUN_STARTED"}\n\ndata: {"type":"TEXT_MESSAGE_CONTENT","delta":"Réponse du distant."}\n\ndata: {"type":"RUN_FINISHED","usage":[{"model":"gpt-fin"}]}',
+  ],
+  [
+    multiUsageRemoteBot,
+    'data: {"type":"RUN_STARTED"}\n\ndata: {"type":"TEXT_MESSAGE_CONTENT","delta":"Réponse du distant."}\n\ndata: {"type":"RUN_FINISHED","usage":[{"provider":"openai","model":"openai/gpt-test","inputTokens":5},{"provider":"openai","model":"openai/gpt-second","inputTokens":2}]}\n\n',
+  ],
+];
+
+/**
+ * Escouade (#352) : un flux servi événement par événement, un morceau chacun. Le second modèle arrive
+ * dans un autre morceau que le premier, comme d'un vrai collègue IA qui parle au fil de l'eau.
+ */
+const CHUNKED_STREAMS: [string, string[]][] = [
+  [
+    multiRawRemoteBot,
+    [
+      'data: {"type":"RUN_STARTED"}\n\n',
+      'data: {"type":"RAW","event":{"model":"openai/gpt-test"}}\n\n',
+      'data: {"type":"TEXT_MESSAGE_CONTENT","delta":"Réponse du distant."}\n\n',
+      'data: {"type":"RAW","event":{"model":"openai/gpt-second"}}\n\n',
+      'data: {"type":"RUN_FINISHED"}\n\n',
+    ],
   ],
 ];
 
@@ -532,6 +593,19 @@ const refusalsOf = async (agentId: string) =>
     const { model, source } = payload as { model: string; source: string };
     return { model, source };
   });
+/** Escouade (#352) : la note de chaque `model.refused` d'un collègue IA, qui dit comment son run a fini. */
+const notesOf = async (agentId: string) =>
+  (
+    await database
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.eventType, "model.refused"),
+          eq(auditEvents.targetId, agentId),
+        ),
+      )
+  ).map(({ payload }) => (payload as { note?: string }).note);
 // The rows are written once the stream has flushed, without holding the answer back.
 const until = async <T>(read: () => Promise<T[]>, count: number) => {
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -789,12 +863,109 @@ describe("models", () => {
     expect(await refusalsOf(emptyRemoteBot)).toEqual([
       { model: `remote:${emptyRemoteBot}`, source: "unknown" },
     ]);
+    // Escouade (#352) : sa note dit qu'il n'a pas eu de flux, pas qu'il en a rendu un.
+    const [note] = await notesOf(emptyRemoteBot);
+    expect(note).toMatch(/answered without a stream/);
+    expect(note).not.toMatch(/after it streamed/);
 
     expect((await runRemote(refusedEmptyRemoteBot, "r-refused-1")).status).toBe(
       502,
     );
     expect(await usageOf(refusedEmptyRemoteBot)).toEqual([]);
     expect(await refusalsOf(refusedEmptyRemoteBot)).toEqual([]);
+  });
+
+  /*
+   * Escouade (#352), restes de la PR 320 : un refus du runtime avec un corps qui dit pourquoi (un
+   * agent inconnu, par exemple) passait par la lecture du flux d'un distant, et comptait un tour au
+   * modèle inconnu, inscrit au registre ; un intégré y laissait une ligne autorisée. Rien n'a tourné :
+   * ni l'un ni l'autre ne laisse rien. Le tour admis qui suit, lui, laisse sa ligne.
+   */
+  test("a run the runtime refused with a body that says why leaves nothing, built-in or remote", async () => {
+    await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+      value: { enabled: true, models: ["openai/gpt-test"] },
+    });
+    const refusDuRuntime = (agentId: string, runId: string) =>
+      asMember.request(`/api/copilotkit/agent/${agentId}/run`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-test-refus-du-runtime": "Agent not found.",
+        },
+        body: JSON.stringify({ threadId: `t-${agentId}`, runId }),
+      });
+
+    const avant = (await refusalsOf(silentRemoteBot)).length;
+    const distant = await refusDuRuntime(silentRemoteBot, "r-runtime-distant");
+    expect(distant.status).toBe(404);
+    expect(await distant.json()).toMatchObject({
+      error: "Failed to run agent",
+    });
+    const integre = await refusDuRuntime(bot, "r-runtime-integre");
+    expect(integre.status).toBe(404);
+    await integre.text();
+
+    // Le tour admis suivant du même distant écrit sa ligne : un refus en trop le serait déjà.
+    expect((await runRemote(silentRemoteBot, "r-runtime-apres")).status).toBe(
+      200,
+    );
+    await until(() => usageRowsOf("r-runtime-apres"), 1);
+    expect(await usageRowsOf("r-runtime-distant")).toEqual([]);
+    expect(await usageRowsOf("r-runtime-integre")).toEqual([]);
+    expect(await refusalsOf(silentRemoteBot)).toHaveLength(avant + 1);
+  });
+
+  /*
+   * Escouade (#352), restes de la PR 320 : un tour sur plusieurs modèles n'était jugé que sur le
+   * premier qu'il donne. Un modèle listé, puis un autre qui ne l'est pas, dans l'usage de sa fin de
+   * tour ou dans deux événements `RAW` : le tour est compté hors liste sous le second, et inscrit au
+   * registre. Tous listés, il est compté autorisé, sous le premier.
+   */
+  test("a remote run on several models is judged on each of them, and counted off the list under the first one off it", async () => {
+    await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+      value: { enabled: true, models: ["openai/gpt-test"] },
+    });
+    try {
+      for (const [agentId, runId] of [
+        [multiUsageRemoteBot, "r-multi-usage-1"],
+        [multiRawRemoteBot, "r-multi-raw-1"],
+      ] as const) {
+        expect((await runRemote(agentId, runId)).status).toBe(200);
+        expect(await until(() => usageRowsOf(runId), 1)).toEqual([
+          {
+            agentId,
+            threadId: `t-${agentId}`,
+            model: "openai/gpt-second",
+            source: "observed",
+            allowed: false,
+          },
+        ]);
+        expect(await refusalsOf(agentId)).toEqual([
+          { model: "openai/gpt-second", source: "observed" },
+        ]);
+      }
+
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: {
+          enabled: true,
+          models: ["openai/gpt-test", "openai/gpt-second"],
+        },
+      });
+      for (const [agentId, runId] of [
+        [multiUsageRemoteBot, "r-multi-usage-2"],
+        [multiRawRemoteBot, "r-multi-raw-2"],
+      ] as const) {
+        expect((await runRemote(agentId, runId)).status).toBe(200);
+        expect(await until(() => usageRowsOf(runId), 1)).toMatchObject([
+          { model: "openai/gpt-test", source: "observed", allowed: true },
+        ]);
+        expect(await refusalsOf(agentId)).toHaveLength(1);
+      }
+    } finally {
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: true, models: ["openai/gpt-test"] },
+      });
+    }
   });
 
   /*
@@ -832,6 +1003,11 @@ describe("models", () => {
         { model: "openai/gpt-coupe", source: "observed" },
         { model: "openai/gpt-coupe", source: "observed" },
       ]);
+      // Escouade (#352) : la note dit que le flux a été coupé, pas qu'il est allé au bout.
+      for (const note of await notesOf(cutRemoteBot)) {
+        expect(note).toMatch(/stream was cut before it ended/);
+        expect(note).not.toMatch(/after it streamed/);
+      }
     });
 
     test("dropped by the browser before it named a model", async () => {
@@ -865,6 +1041,8 @@ describe("models", () => {
         { model: `remote:${droppedRemoteBot}`, source: "unknown" },
         { model: `remote:${droppedRemoteBot}`, source: "unknown" },
       ]);
+      for (const note of await notesOf(droppedRemoteBot))
+        expect(note).toMatch(/stream was cut before it ended/);
     });
 
     test("finished, read to its end", async () => {
@@ -880,6 +1058,10 @@ describe("models", () => {
       await until(() => usageRowsOf("r-fini-2"), 1);
       expect(await usageRowsOf("r-fini-1")).toHaveLength(1);
       expect(await refusalsOf(remoteBot)).toHaveLength(avant + 2);
+      // Escouade (#352) : lu jusqu'au bout, son run est relevé « after it streamed ».
+      const notes = await notesOf(remoteBot);
+      expect(notes).toHaveLength(avant + 2);
+      for (const note of notes) expect(note).toMatch(/after it streamed/);
     });
   });
 });
@@ -1536,6 +1718,138 @@ describe("headless turns obey the same switches", () => {
       await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
         value: { enabled: false, models: [] },
       });
+    }
+  });
+
+  /*
+   * Escouade (#352) : un collègue IA intégré dont le modèle a quitté la liste entre une validation et
+   * l'action validée. La boucle de reprise, telle que `index.ts` la construit, le refuse avant
+   * l'action ; l'entrée de ce refus nomme la chaîne gardée avec la demande, comme le reste de la
+   * reprise. La file est réduite à la seule reprise de ce test : une reprise laissée par un autre
+   * fichier de la même base ne peut pas être prise à sa place.
+   */
+  test("the resume loop's refusal before an approved action is written in the request's chain", async () => {
+    const chaine = randomUUID();
+    const approvalId = `ent-approval-${suite}`;
+    const runId = `r-approval-${suite}`;
+    const threadId = `thread-approval-${suite}`;
+    const toolCallId = `call-approval-${suite}`;
+    await database.insert(approvalRequests).values({
+      id: approvalId,
+      ownerUserId: member.id,
+      runId,
+      toolCallId,
+      actionDigest: "d",
+      status: "approved",
+      decision: "allow_once",
+      action: {
+        actorId: member.id,
+        botId: bot,
+        toolRef: "mail/send",
+        effect: "send",
+        scope: "once",
+        args: {},
+        runId,
+        threadId,
+        toolCallId,
+        actionDigest: "d",
+        chaine,
+        continuation: {
+          runId,
+          threadId,
+          toolCallId,
+          toolName: "mail_send",
+          args: {},
+          messages: [],
+          state: {},
+          context: [],
+          forwardedProps: {},
+        },
+      },
+    });
+    const executed: unknown[] = [];
+    const finished: string[] = [];
+    const approvalQueue = {
+      claim: async () =>
+        finished.length === 0
+          ? [
+              {
+                kind: "approval.resume",
+                key: approvalId,
+                payload: { ownerUserId: member.id, approvalId },
+                attempts: 1,
+              },
+            ]
+          : [],
+      finish: async ({ key }: { key: string }) => {
+        finished.push(key);
+        return true;
+      },
+      release: async () => undefined,
+    } as unknown as WorkQueue;
+    const tick = createApprovalResumeTick({
+      approvalQueue,
+      approvalOwner: `ent-approval-owner-${suite}`,
+      approvalService: createApprovalService(createApprovalStore(database)),
+      executeApprovedAction: async (action) => {
+        executed.push(action);
+        return { content: "Sent." };
+      },
+      database,
+      // Rien de ce qui suit n'est lu : le refus finit la demande avant l'action et la reprise.
+      responsibilityStore: {} as ResponsibilityStore,
+      groupConversations: { continueWaiting: (_approvalId, run) => run() },
+      approvalContinuationRunner: async () => {
+        throw new Error("A refused approval is never carried on.");
+      },
+      channelStore: {} as ChannelStore,
+      actorFor: async () => {
+        throw new Error("A refused approval tells no channel.");
+      },
+      notify: async () => undefined,
+    });
+    await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+      value: { enabled: true, models: ["anthropic/claude-test"] },
+    });
+    try {
+      await tick();
+      expect(executed).toEqual([]);
+      expect(finished).toEqual([approvalId]);
+      const [saved] = await database
+        .select({
+          status: approvalRequests.status,
+          result: approvalRequests.result,
+        })
+        .from(approvalRequests)
+        .where(eq(approvalRequests.id, approvalId));
+      expect(saved?.status).toBe("completed");
+      expect(saved?.result?.error).toMatch(/isn't an allowed model/);
+      const refus = await database
+        .select({ payload: auditEvents.payload })
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "model.refused"),
+            eq(auditEvents.targetId, bot),
+          ),
+        );
+      expect(refus.filter(({ payload }) => payload.chaine === chaine)).toEqual([
+        {
+          payload: {
+            model: "openai/gpt-test",
+            source: "configured",
+            headless: true,
+            chaine,
+          },
+        },
+      ]);
+    } finally {
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: false, models: [] },
+      });
+      await database
+        .delete(approvalRequests)
+        .where(eq(approvalRequests.id, approvalId));
     }
   });
 

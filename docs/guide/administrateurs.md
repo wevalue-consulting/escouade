@@ -380,16 +380,19 @@ qui voit tous les modèles de son fournisseur.
 **Un collègue IA distant n'est pas arrêté par la liste**, qu'elle vienne de cette variable ou de
 l'écran. Il choisit son propre modèle, qu'Escouade ne connaît pas avant de le lancer : il s'exécute,
 et sa réponse arrive en entier. Son modèle n'est relevé qu'ensuite, et seulement pour un tour lancé
-depuis le navigateur : à la fin du flux, le premier modèle de réponse que ce flux donne est comparé
-tel quel aux entrées de la liste. Ce modèle n'est lu qu'à deux endroits du flux :
+depuis le navigateur : à la fin du flux, chaque modèle de réponse que ce flux donne est comparé tel
+quel aux entrées de la liste. Ces modèles ne sont lus qu'à deux endroits du flux :
 
 - l'usage que le collègue IA déclare à la fin de son tour, comme le prévoit le protocole AG-UI : le
-  champ `model` d'une entrée de `usage` (événement `RUN_FINISHED` ou `RUN_ERROR`) ;
+  champ `model` de chaque entrée de `usage` (événement `RUN_FINISHED` ou `RUN_ERROR`) ;
 - l'événement de son fournisseur, quand le flux le relaie tel quel (événement `RAW`) : son champ
   `model`, celui de `response` (Responses d'OpenAI) ou celui de `message` (Messages d'Anthropic).
 
 Un autre `"model"` du flux, comme l'argument d'un outil ou l'état du collègue IA, n'est pas lu. Un
 collègue IA distant qui ne donne son modèle à aucun de ces deux endroits reste au modèle inconnu.
+Un tour qui en donne plusieurs, par exemple une entrée d'usage par modèle appelé, est compté hors
+liste dès que l'un d'eux n'y est pas, sous le premier de ceux-là ; tous listés, il est compté sous
+le premier qu'il donne.
 
 La comparaison est exacte, et aucun fournisseur n'est deviné. Si la réponse dit `gpt-4o`, écrivez
 `gpt-4o` dans la liste : `openai/gpt-4o` ne l'autorise pas, et `gpt-4o` n'autorise pas une réponse
@@ -398,9 +401,11 @@ qui dit `openai/gpt-4o`. Le champ `provider` de l'usage n'est pas recollé au no
 Hors liste, si le flux n'en nomme aucun, ou si la réponse, admise par le serveur, n'a pas de corps,
 le tour est compté hors liste dans Administration, Fournisseurs, section « Utilisation », et inscrit
 au registre (`model.refused`), la réponse déjà rendue. Une réponse que le serveur refuse (statut 400
-ou plus) n'a rien fait tourner : elle n'écrit rien. Un flux qui ne va pas jusqu'au bout est relevé
+ou plus), avec ou sans un corps qui dit pourquoi, n'a rien fait tourner : elle n'écrit rien, pour un
+collègue IA distant comme pour un collègue IA intégré. Un flux qui ne va pas jusqu'au bout est relevé
 lui aussi, une seule fois : coupé par une erreur du collègue IA, ou abandonné par le navigateur (page
-fermée, connexion perdue), il est compté sous le modèle qu'il a déjà donné, ou au modèle inconnu.
+fermée, connexion perdue), il est compté sous le modèle qu'il a déjà donné, ou au modèle inconnu. La
+note de son entrée au registre dit que le flux a été coupé.
 Ainsi, un collègue IA distant qui ne donne son modèle qu'à la fin de sa réponse (l'usage de
 `RUN_FINISHED`) est compté hors liste et inscrit au registre si la page se ferme avant, même quand son
 modèle est dans la liste.
@@ -1080,11 +1085,13 @@ personne ouvre une chaîne neuve. Ces lignes sont retirées au bout d'un jour, p
 horaire.
 
 Restent hors chaîne : les gestes de la personne qui a pris la main sur l'ordinateur (lire l'état de
-la main, l'annuler, saisir un secret elle-même), le refus qu'un collègue IA signale de lui-même
-(`report_refusal`), et le `model.refused` d'un collègue IA intégré dont le modèle a quitté la liste
-entre une validation et l'action validée : le contrôle qui précède l'action ne nomme pas la chaîne
-de la demande. Le `model.refused` d'un collègue IA intégré refusé à l'admission d'un tour sans
-navigateur, lui, porte la chaîne de ce tour.
+la main, l'annuler, saisir un secret elle-même), et le refus qu'un collègue IA signale de lui-même
+(`report_refusal`). Le `model.refused` d'un collègue IA intégré refusé à l'admission d'un tour sans
+navigateur, lui, porte la chaîne de ce tour. Celui d'un collègue IA intégré dont le modèle a quitté
+la liste entre une validation et l'action validée porte la chaîne de la demande : le contrôle qui
+précède l'action la reprend de la validation, comme la reprise de la conversation. Seule une
+validation demandée par une version d'Escouade qui ne gardait pas encore sa chaîne laisse ce refus
+hors chaîne.
 
 Reste aussi hors chaîne un cas de **Reprendre la tâche**, le bouton qui reprend une tâche en pause
 pendant que la personne a la main. Quand elle rend la main, l'app prend un instantané de la page

@@ -305,12 +305,14 @@ function repriseDemandee(requete: Record<string, unknown>): string | undefined {
 }
 
 /**
- * Escouade (#308) : le modèle qui a servi la réponse, dans un événement du flux d'un collègue IA
- * distant, ou rien. Il est rendu tel quel, sans fournisseur ajouté ni retiré.
+ * Escouade (#308) : les modèles qui ont servi la réponse, dans un événement du flux d'un collègue IA
+ * distant, dans l'ordre où il les donne, ou aucun. Chacun est rendu tel quel, sans fournisseur ajouté
+ * ni retiré.
  *
  * Deux places seulement :
- * - l'usage que le collègue IA déclare à la fin de son tour, en AG-UI : le champ `model` d'une entrée
- *   de `usage` sur `RUN_FINISHED` ou `RUN_ERROR`. Le champ `provider` voisin n'y est pas recollé ;
+ * - l'usage que le collègue IA déclare à la fin de son tour, en AG-UI : le champ `model` de chaque
+ *   entrée de `usage` sur `RUN_FINISHED` ou `RUN_ERROR` (#352 : toutes, pas seulement la première).
+ *   Le champ `provider` voisin n'y est pas recollé ;
  * - l'événement de son fournisseur, que le flux relaie tel quel dans un `RAW` : son champ `model`
  *   (Chat Completions, la forme d'Albert et des passerelles compatibles OpenAI), celui de `response`
  *   pour un `response.*` (Responses d'OpenAI), ou celui de `message` pour un `message_start`
@@ -319,7 +321,7 @@ function repriseDemandee(requete: Record<string, unknown>): string | undefined {
  * Un `"model"` ailleurs (l'argument d'un outil, l'état du collègue IA, un événement `CUSTOM`, l'entrée
  * d'un outil dans un `RAW`) ne dit pas qui a répondu : il n'est pas lu.
  */
-export function modeleDeLaReponse(evenement: unknown): string | undefined {
+export function modelesDeLaReponse(evenement: unknown): string[] {
   const objet = (valeur: unknown): Record<string, unknown> | undefined =>
     valeur && typeof valeur === "object" && !Array.isArray(valeur)
       ? (valeur as Record<string, unknown>)
@@ -331,25 +333,24 @@ export function modeleDeLaReponse(evenement: unknown): string | undefined {
   const ag = objet(evenement);
   if (ag?.type === "RUN_FINISHED" || ag?.type === "RUN_ERROR") {
     const usage = Array.isArray(ag.usage) ? ag.usage : [];
-    for (const entree of usage) {
+    return usage.flatMap((entree) => {
       const modele = nom(objet(entree)?.model);
-      if (modele) return modele;
-    }
-    return undefined;
+      return modele ? [modele] : [];
+    });
   }
-  if (ag?.type !== "RAW") return undefined;
+  if (ag?.type !== "RAW") return [];
   const fournisseur = objet(ag.event);
-  if (!fournisseur) return undefined;
+  if (!fournisseur) return [];
   const type = fournisseur.type;
-  return (
+  const modele =
     nom(fournisseur.model) ??
     (typeof type === "string" && type.startsWith("response.")
       ? nom(objet(fournisseur.response)?.model)
       : undefined) ??
     (type === "message_start"
       ? nom(objet(fournisseur.message)?.model)
-      : undefined)
-  );
+      : undefined);
+  return modele ? [modele] : [];
 }
 
 /** Au-delà, une ligne du flux n'est pas lue : un événement qui donne un modèle tient en bien moins. */
@@ -359,46 +360,55 @@ const LIGNE_MAX = 256 * 1024;
 const PEUT_DONNER_UN_MODELE = /"(?:RAW|RUN_FINISHED|RUN_ERROR)"/;
 
 /**
- * Escouade (#308) : lit un flux SSE morceau par morceau, ligne `data:` par ligne `data:`, et rend le
- * premier modèle de réponse qu'il donne ({@link modeleDeLaReponse}). Une ligne coupée entre deux
- * morceaux est recollée ; une ligne trop longue est sautée sans être gardée en mémoire.
+ * Escouade (#352) : les trois fins de ligne qu'admet SSE, `\r\n`, `\n` et `\r` seul. Un `\r\n` coupé
+ * entre deux morceaux en fait deux : la seconde ferme une ligne vide, qui n'est pas lue.
  */
-export function lecteurDuModele(): (morceau: string) => string | undefined {
+const FINS_DE_LIGNE = /\r\n|\r|\n/g;
+
+/**
+ * Escouade (#308) : lit un flux SSE morceau par morceau, ligne `data:` par ligne `data:`, et rend,
+ * pour chaque morceau, les modèles de réponse que donnent les lignes qu'il termine
+ * ({@link modelesDeLaReponse}). Une ligne coupée entre deux morceaux est recollée ; une ligne trop
+ * longue est sautée sans être gardée en mémoire.
+ */
+export function lecteurDesModeles(): (morceau: string) => string[] {
   let ligne = "";
   let sautee = false;
-  return (morceau) => {
-    let debut = 0;
-    for (;;) {
-      const fin = morceau.indexOf("\n", debut);
-      const bout = morceau.slice(debut, fin < 0 ? undefined : fin);
-      if (!sautee) {
-        ligne += bout;
-        if (ligne.length > LIGNE_MAX) {
-          ligne = "";
-          sautee = true;
-        }
-      }
-      if (fin < 0) return undefined;
-      debut = fin + 1;
-      const complete = ligne.endsWith("\r") ? ligne.slice(0, -1) : ligne;
-      const etaitSautee = sautee;
+  const ajouter = (bout: string) => {
+    if (sautee) return;
+    ligne += bout;
+    if (ligne.length > LIGNE_MAX) {
       ligne = "";
-      sautee = false;
-      if (
-        etaitSautee ||
-        !complete.startsWith("data:") ||
-        !PEUT_DONNER_UN_MODELE.test(complete)
-      )
-        continue;
-      let evenement: unknown;
-      try {
-        evenement = JSON.parse(complete.slice(5));
-      } catch {
-        continue;
-      }
-      const modele = modeleDeLaReponse(evenement);
-      if (modele) return modele;
+      sautee = true;
     }
+  };
+  const terminer = (): string[] => {
+    const complete = ligne;
+    const etaitSautee = sautee;
+    ligne = "";
+    sautee = false;
+    if (
+      etaitSautee ||
+      !complete.startsWith("data:") ||
+      !PEUT_DONNER_UN_MODELE.test(complete)
+    )
+      return [];
+    try {
+      return modelesDeLaReponse(JSON.parse(complete.slice(5)));
+    } catch {
+      return [];
+    }
+  };
+  return (morceau) => {
+    const modeles: string[] = [];
+    let debut = 0;
+    for (const fin of morceau.matchAll(FINS_DE_LIGNE)) {
+      ajouter(morceau.slice(debut, fin.index));
+      debut = fin.index + fin[0].length;
+      modeles.push(...terminer());
+    }
+    ajouter(morceau.slice(debut));
+    return modeles;
   };
 }
 
@@ -518,14 +528,28 @@ export function createEnterpriseGate(
 }
 
 /**
+ * Escouade (#352) : la `note` du `model.refused` qu'écrit la porte pour un collègue IA distant, selon
+ * la façon dont son run a fini. Un flux coupé n'est pas allé au bout : sa note ne dit pas qu'il l'a
+ * fait. En anglais, comme les autres `note` du registre.
+ */
+const NOTE_DU_RELEVE = {
+  fini: "A remote Bot chooses its own model; this run was recorded against the allowlist after it streamed.",
+  coupe:
+    "A remote Bot chooses its own model; its stream was cut before it ended, and this run was recorded against the allowlist with what it had named by then.",
+  sansCorps:
+    "A remote Bot chooses its own model; this run was answered without a stream, so it named no model, and was recorded against the allowlist as such.",
+} as const;
+
+/**
  * The model allowlist, and one usage row per run with the model that served it.
  *
  * A built-in Bot runs on the deployment's configured model, so it is known before the run and a model
  * off the list refuses the run outright. A remote Bot chooses its own model and is not refused: its
- * stream is read as it passes, and the first model of an answer it gives (`modeleDeLaReponse`) is
+ * stream is read as it passes, and the models of an answer it gives (`modelesDeLaReponse`) are
  * recorded (`observed`) once it ends, or `unknown` when it gives none: whether it finishes, fails or
- * is dropped by the browser, the run is recorded once (#308). That name is compared with the list
- * exactly as it is written there (#308): `gpt-4o` is not `openai/gpt-4o`.
+ * is dropped by the browser, the run is recorded once (#308). Each name is compared with the list
+ * exactly as it is written there (#308): `gpt-4o` is not `openai/gpt-4o`. One name off the list is
+ * enough to count the run off it, under that name (#352). A run the runtime refused leaves nothing.
  */
 async function governRun(
   context: Ctx,
@@ -615,6 +639,15 @@ async function governRun(
 
   await next();
 
+  const response = context.res;
+  /*
+   * Escouade (#308, #352) : a run the runtime refused (400 and above) ran nothing, whatever body says
+   * why, and leaves nothing: no usage row, no audit entry, built-in or remote. The runtime answers a
+   * run it starts with a stream (200) and puts its failures inside it; it refuses with a status only
+   * before the Bot runs (agent unknown, request unreadable, conversation not this person's).
+   */
+  if (response.status >= 400) return undefined;
+
   if (configured) {
     await record(configured, "configured", true);
     return undefined;
@@ -623,8 +656,13 @@ async function governRun(
   /*
    * A remote Bot's run, once its model is known or known to be unknown. Escouade (#308) : the audit
    * entry first, then the usage row, so that whoever sees the row knows the entry is already written.
+   * Escouade (#352) : the entry's note says how the run ended, read to its end, cut before it, or
+   * answered without a stream.
    */
-  const relever = async (found: string | undefined) => {
+  const relever = async (
+    found: string | undefined,
+    fin: keyof typeof NOTE_DU_RELEVE,
+  ) => {
     const model = found ?? `remote:${agentId}`;
     const source = found ? "observed" : "unknown";
     const allowed = found ? isAllowed(found) : !allowlist?.enabled;
@@ -637,27 +675,41 @@ async function governRun(
         payload: {
           model,
           source,
-          note: "A remote Bot chooses its own model; this run was recorded against the allowlist after it streamed.",
+          note: NOTE_DU_RELEVE[fin],
           ...dansLaChaineDuRun,
         },
       }).catch(() => undefined);
     await record(model, source, allowed);
   };
 
-  const response = context.res;
-  /*
-   * Escouade (#308) : a run the runtime admitted but answered without a body names no model, as a
-   * stream that names none. One it refused (400 and above) ran nothing, and leaves nothing.
-   */
+  // Escouade (#308) : a run the runtime admitted but answered without a body names no model.
   if (!response.body) {
-    if (response.status < 400) await relever(undefined);
+    await relever(undefined, "sansCorps");
     return undefined;
   }
 
-  // A remote Bot: read the model its answer names, without holding the stream back.
+  /*
+   * A remote Bot: read the models its answer names, without holding the stream back.
+   *
+   * Escouade (#352) : every model it names is judged, not only the first. The run is recorded under
+   * the first one off the list, or else under the first one named. Once one is off the list nothing
+   * after can change that, and the rest of the stream is not read; with the list off, the first one
+   * is all there is to record.
+   */
   const decoder = new TextDecoder();
-  const lire = lecteurDuModele();
-  let found: string | undefined;
+  const lire = lecteurDesModeles();
+  let premier: string | undefined;
+  let horsListe: string | undefined;
+  const aLire = () => !horsListe && (!premier || allowlist?.enabled === true);
+  const juger = (modeles: string[]) => {
+    for (const modele of modeles) {
+      premier ??= modele;
+      if (!isAllowed(modele)) {
+        horsListe = modele;
+        return;
+      }
+    }
+  };
   /*
    * Escouade (#308) : `cancel` est dans la norme Streams et dans Bun, mais pas encore dans le
    * `Transformer` de TypeScript 5.9 (`lib.dom`). D'où ce type.
@@ -666,25 +718,25 @@ async function governRun(
     cancel: (raison: unknown) => void;
   } = {
     transform(chunk, controller) {
-      if (!found) found = lire(decoder.decode(chunk, { stream: true }));
+      if (aLire()) juger(lire(decoder.decode(chunk, { stream: true })));
       controller.enqueue(chunk);
     },
     flush() {
       // The last line, if the stream did not end it.
-      if (!found) found = lire(`${decoder.decode()}\n`);
-      void relever(found);
+      if (aLire()) juger(lire(`${decoder.decode()}\n`));
+      void relever(horsListe ?? premier, "fini");
     },
     /*
      * Escouade (#308) : un flux coupé par une erreur du collègue IA, ou abandonné par le navigateur
      * (Bun annule alors le corps de la réponse), n'atteint jamais `flush`. Le tour est relevé ici,
-     * sous le modèle déjà lu, ou inconnu. La ligne en cours, peut-être tronquée, n'est pas lue.
+     * sous les modèles déjà lus, ou inconnu. La ligne en cours, peut-être tronquée, n'est pas lue.
      *
      * Une seule fois : un `TransformStream` n'appelle jamais à la fois `flush` et `cancel`. Le
      * premier des deux pose sa fin (`[[finishPromise]]` de la norme Streams), et l'autre la rend
      * sans être appelé.
      */
     cancel() {
-      void relever(found);
+      void relever(horsListe ?? premier, "coupe");
     },
   };
   const tap = new TransformStream<Uint8Array, Uint8Array>(lecture);
