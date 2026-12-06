@@ -138,9 +138,9 @@ afterAll(async () => {
    * partaient, quel que soit leur propriétaire : c'est ce qui cachait, dans la suite complète, les
    * reprises que `chaine-ordinateur` laissait (#371).
    *
-   * Un réveil qui a tourné n'a plus `ownerUserId` à la racine de son `payload` : `settle`
-   * (`agents/wake-up.ts`) en fait un tableau, défaut relevé hors de #375. Il se retrouve par sa
-   * clé, qui nomme la personne et le collègue IA.
+   * Un réveil qui a tourné garde `ownerUserId` à la racine de son `payload` depuis #385 : `settle`
+   * (`agents/wake-up.ts`) n'en fait plus un tableau. Il part donc avec les autres, sans clause par
+   * clé : s'il restait, `restes` le nommerait.
    */
   const lesSiennes = [personne, autre];
   const cleDesTemoins = temoins.map(({ key }) => key);
@@ -161,7 +161,6 @@ afterAll(async () => {
             lesSiennes,
           ),
           inArray(sql<string>`${workItems.payload} ->> 'actorId'`, lesSiennes),
-          like(workItems.key, `wake:${JSON.stringify([personne, bot])}:%`),
         ),
       ),
     );
