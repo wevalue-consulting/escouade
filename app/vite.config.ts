@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { listenPort } from "@openbot/shared/listen-port";
@@ -209,6 +209,107 @@ export const routeBuildRollupOutputOptions = {
   manualChunks: selectOpenBotManualChunk,
 };
 
+/*
+ * Escouade (#67) : l'inspecteur de CopilotKit n'est pas livré. `@copilotkit/react-core` le charge
+ * par un `import()` dynamique, et il importe ses polices depuis Google Fonts. L'alias le remplace
+ * par un module qui refuse de se charger (voir ce module).
+ */
+export const webInspectorAlias = {
+  "@copilotkit/web-inspector": path.resolve(
+    __dirname,
+    "./src/lib/copilot/web-inspector-absent.ts",
+  ),
+};
+
+/*
+ * Escouade (#67) : les polices sont servies par le déploiement, jamais par Google Fonts. Ce garde
+ * fait échouer le build si l'adresse d'un de ces services se retrouve dans un fichier livré, par
+ * exemple parce qu'une dépendance en ajoute une ou que l'alias ci-dessus a disparu. Il lit deux
+ * fois :
+ *  - le bundle, avant son écriture (`generateBundle`) : le code des morceaux et le texte des
+ *    fichiers annexes ;
+ *  - tout le dossier de sortie, une fois écrit (`writeBundle`) : Vite y copie `app/public/` tel
+ *    quel, sans le faire passer par le bundle, et ce dossier livre déjà des fichiers texte
+ *    (manifeste, icône SVG, licence de la police).
+ * Il lit le texte (CSS, HTML, SVG, JavaScript, JSON, manifeste) ; les polices et images binaires ne
+ * portent pas d'adresse.
+ */
+export const FONT_CDN_HOSTS = ["fonts.googleapis.com", "fonts.gstatic.com"];
+
+/** Les fichiers livrés que le garde lit comme du texte. */
+const TEXT_FILE = /\.(css|html|svg|js|mjs|json|txt|webmanifest)$/i;
+
+export function fontCdnHits(
+  bundle: Record<
+    string,
+    | { type: "chunk"; code: string }
+    | { type: "asset"; source: string | Uint8Array }
+  >,
+): string[] {
+  const hits: string[] = [];
+  for (const [fileName, output] of Object.entries(bundle)) {
+    let text: string;
+    if (output.type === "chunk") {
+      text = output.code;
+    } else if (typeof output.source === "string") {
+      text = output.source;
+    } else if (TEXT_FILE.test(fileName)) {
+      text = new TextDecoder().decode(output.source);
+    } else {
+      continue;
+    }
+    for (const host of FONT_CDN_HOSTS) {
+      if (text.includes(host)) {
+        hits.push(`${fileName} (${host})`);
+      }
+    }
+  }
+  return hits;
+}
+
+/** Les mêmes adresses, dans tout un dossier de sortie déjà écrit, `public/` compris. */
+export function fontCdnHitsInDirectory(directory: string): string[] {
+  const hits: string[] = [];
+  const entries = readdirSync(directory, {
+    recursive: true,
+    withFileTypes: true,
+  });
+  for (const entry of entries) {
+    if (!entry.isFile() || !TEXT_FILE.test(entry.name)) continue;
+    const file = path.join(entry.parentPath, entry.name);
+    const text = readFileSync(file, "utf8");
+    for (const host of FONT_CDN_HOSTS) {
+      if (text.includes(host)) {
+        hits.push(
+          `${path.relative(directory, file).split(path.sep).join("/")} (${host})`,
+        );
+      }
+    }
+  }
+  return hits.sort();
+}
+
+export function refuseFontCdn(): Plugin {
+  const refuse = (hits: string[]) =>
+    `Un fichier livré charge des polices depuis un service extérieur : ${hits.join(", ")}. ` +
+    "Escouade sert ses polices elle-même (#67).";
+  return {
+    name: "escouade-refuse-font-cdn",
+    apply: "build",
+    enforce: "post",
+    generateBundle(_options, bundle) {
+      const hits = fontCdnHits(bundle);
+      if (hits.length > 0) this.error(refuse(hits));
+    },
+    // Ce que Vite a copié de `public/` sans le faire passer par le bundle.
+    writeBundle(options) {
+      if (!options.dir) return;
+      const hits = fontCdnHitsInDirectory(options.dir);
+      if (hits.length > 0) this.error(refuse(hits));
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     thisMachineOnly(loadEnv("", path.resolve(__dirname, ".."), "")),
@@ -219,10 +320,12 @@ export default defineConfig({
     }),
     react(),
     tailwindcss(),
+    refuseFontCdn(),
   ],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      ...webInspectorAlias,
     },
   },
   server: serving,

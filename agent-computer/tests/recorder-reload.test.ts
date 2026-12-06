@@ -34,10 +34,16 @@ type Listener = (event: Record<string, unknown>) => void;
  * reçu : un worker lent, sur une machine chargée. Avec `oldStopsWhenAsked`, l'ancien worker s'arrête
  * à la première question qu'on lui pose, sans y répondre ni se détacher : il quitte la liste des
  * cibles jusqu'à ce qu'une page demande `ServiceWorker.startWorker`, puis revient sous la même cible,
- * comme Chromium 151 et Chrome 158 le font.
+ * comme Chromium 151 et Chrome 158 le font. Avec `oldSwallowsFirstQuestion`, l'ancien worker avale la
+ * première question qu'on lui pose, sans y répondre ni quitter la liste des cibles, puis répond aux
+ * suivantes : une question perdue sous la même cible (#282).
  */
 function fakeBrowser(
-  options: { freshAnswersAfterMs?: number; oldStopsWhenAsked?: boolean } = {},
+  options: {
+    freshAnswersAfterMs?: number;
+    oldStopsWhenAsked?: boolean;
+    oldSwallowsFirstQuestion?: boolean;
+  } = {},
 ) {
   const listeners = new Map<string, Listener[]>();
   const emit = (event: string, payload: Record<string, unknown>, afterMs = 0) =>
@@ -57,14 +63,27 @@ function fakeBrowser(
   let oldHasStopped = false;
   /** Combien de fois une page a demandé de démarrer le worker. */
   let woken = 0;
+  let swallowed = false;
+  /** La session de chaque question « le lanceur est-il là ? », dans l'ordre. */
+  const questionsOn: string[] = [];
 
   const answer = (worker: string, sessionId: string, message: string) => {
     const { id, method } = JSON.parse(message) as {
       id: number;
       method: string;
     };
+    if (method === "Runtime.evaluate") questionsOn.push(sessionId);
     // L'ancien worker, une fois remplacé, est encore listé mais ne répond plus.
     if (reloaded && worker === workers.old) return;
+    if (
+      worker === workers.old &&
+      options.oldSwallowsFirstQuestion &&
+      !swallowed &&
+      method === "Runtime.evaluate"
+    ) {
+      swallowed = true;
+      return;
+    }
     if (worker === workers.old && oldStopped) return;
     if (
       worker === workers.old &&
@@ -167,6 +186,7 @@ function fakeBrowser(
     workers,
     askedSinceReload,
     attachedTo,
+    questionsOn,
     woken: () => woken,
   };
 }
@@ -258,5 +278,179 @@ describe("la question « le lanceur est-il là ? »", () => {
     expect(browser.woken()).toBeGreaterThan(0);
     // Bien avant les 10 s que le worker a pour répondre.
     expect(Date.now() - started).toBeLessThan(5_000);
+  }, 30_000);
+
+  /*
+   * #282, point 1. Depuis la PR 273, la question attend sa réponse sur sa session tant que le worker
+   * reste celui qui tourne. Un worker qui l'avale sans y répondre, tout en restant listé sous la même
+   * cible, la laissait attendre jusqu'au bout des 10 s : l'appel était refusé, alors qu'avant la PR 273
+   * une session neuve la reposait au bout de 2 s. Elle est reposée sur la même session, et les
+   * précédentes attendent toujours : la première réponse, de l'une ou de l'autre, suffit.
+   */
+  test("reposée sur la même session, a la réponse d'un worker qui a avalé la première, sans attendre les 10 s", async () => {
+    const browser = fakeBrowser({ oldSwallowsFirstQuestion: true });
+    const launcher = createRecorderLauncher({
+      session: browser.session,
+      context: browser.context,
+      recorderId: RECORDER_ID,
+    });
+    const started = Date.now();
+    expect(await launcher.workerSource(URL)).toBe(EARLIER);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    // Une seule session, sur le worker qui tourne : la question y a été reposée.
+    expect(browser.attachedTo).toEqual([browser.workers.old]);
+    expect(browser.questionsOn).toEqual(["session-1", "session-1"]);
+    expect(browser.woken()).toBe(0);
+  }, 30_000);
+});
+
+/**
+ * Un navigateur où le test décide de chaque réponse du worker, par des promesses différées : un seul
+ * worker, `worker-1`, qui garde sa cible quand il s'arrête puis redémarre, comme Chromium 151 et
+ * Chrome 158. Une question « le lanceur est-il là ? » reçoit `true`, sauf la première, à laquelle le
+ * worker s'arrête sans répondre ni se détacher. Un appel du lanceur (`state()`) attend que le test le
+ * libère. Une session détachée ne reçoit plus rien, comme dans Chromium.
+ */
+function heldBrowser() {
+  const listeners = new Map<string, Listener[]>();
+  const emit = (event: string, payload: Record<string, unknown>) =>
+    setTimeout(() => {
+      for (const listener of listeners.get(event) ?? []) listener(payload);
+    }, 0);
+  let listed = true;
+  let sessions = 0;
+  let stoppedOnce = false;
+  const detached: string[] = [];
+  type Seen = {
+    sessionId: string;
+    id: number;
+    kind: "question" | "call";
+    release(value: unknown): void;
+  };
+  const seen: Seen[] = [];
+  const waiters: { match: (m: Seen) => boolean; found: (m: Seen) => void }[] =
+    [];
+  const deliver = (sessionId: string, id: number, result: unknown) => {
+    if (detached.includes(sessionId)) return;
+    emit("Target.receivedMessageFromTarget", {
+      sessionId,
+      message: JSON.stringify({ id, result }),
+    });
+  };
+  const session = {
+    on(event: string, listener: Listener) {
+      listeners.set(event, [...(listeners.get(event) ?? []), listener]);
+      return session;
+    },
+    async send(method: string, params: Record<string, string> = {}) {
+      if (method === "Target.getTargets")
+        return {
+          targetInfos: listed
+            ? [{ targetId: "worker-1", type: "service_worker", url: URL }]
+            : [],
+        };
+      if (method === "Target.attachToTarget")
+        return { sessionId: `session-${++sessions}` };
+      if (method === "Target.detachFromTarget") {
+        detached.push(params.sessionId ?? "");
+        emit("Target.detachedFromTarget", { sessionId: params.sessionId });
+        return {};
+      }
+      if (method === "Target.sendMessageToTarget") {
+        const sessionId = params.sessionId ?? "";
+        const message = JSON.parse(params.message ?? "{}") as {
+          id: number;
+          method: string;
+          params?: { expression?: string };
+        };
+        if (message.method !== "Runtime.evaluate") return {};
+        const kind = message.params?.expression?.endsWith(".state()")
+          ? "call"
+          : "question";
+        const entry: Seen = {
+          sessionId,
+          id: message.id,
+          kind,
+          release: (value) =>
+            deliver(sessionId, message.id, { result: { value } }),
+        };
+        seen.push(entry);
+        for (const waiter of [...waiters])
+          if (waiter.match(entry)) {
+            waiters.splice(waiters.indexOf(waiter), 1);
+            waiter.found(entry);
+          }
+        if (kind === "question") {
+          if (!stoppedOnce) {
+            // Le worker s'arrête à la première question, sans y répondre ni se détacher.
+            stoppedOnce = true;
+            listed = false;
+          } else entry.release(true);
+        }
+        return {};
+      }
+      throw new Error(`Not expected here: ${method}`);
+    },
+  };
+  const page = { isClosed: () => false };
+  const context = {
+    pages: () => [page],
+    newCDPSession: async () => ({
+      async send(method: string) {
+        // Démarré par une page, il revient sous la même cible.
+        if (method === "ServiceWorker.startWorker") listed = true;
+        return {};
+      },
+      detach: async () => undefined,
+    }),
+  };
+  return {
+    session: session as unknown as CDPSession,
+    context: context as unknown as BrowserContext,
+    detached,
+    seen,
+    /** Le premier message, déjà reçu ou à venir, qui répond à `match`. */
+    next(match: (m: Seen) => boolean): Promise<Seen> {
+      const found = seen.find(match);
+      if (found) return Promise.resolve(found);
+      return new Promise((resolve) => waiters.push({ match, found: resolve }));
+    },
+  };
+}
+
+/*
+ * #282, point 3. Une question « le lanceur est-il là ? » qui échoue quittait la session sur laquelle
+ * le lanceur se trouvait alors (`drop()` dans le `catch` de `ready()`), même quand un appel concurrent
+ * venait d'en ouvrir une neuve : l'appel concurrent perdait sa session, et sa réponse avec elle.
+ */
+describe("un appel concurrent", () => {
+  test("garde la session qu'il vient d'ouvrir quand la question d'un autre appel échoue", async () => {
+    const browser = heldBrowser();
+    const launcher = createRecorderLauncher({
+      session: browser.session,
+      context: browser.context,
+      recorderId: RECORDER_ID,
+    });
+    // A : sa question part sur la session 1, et le worker s'arrête sans y répondre.
+    const first = launcher.state();
+    first.catch(() => undefined);
+    await browser.next((m) => m.sessionId === "session-1");
+    // B : il trouve le worker arrêté, le fait redémarrer, ouvre la session 2 et y fait son appel.
+    const second = launcher.state();
+    second.catch(() => undefined);
+    const secondCall = await browser.next(
+      (m) => m.kind === "call" && m.sessionId === "session-2",
+    );
+    // La question de A échoue (sa session n'est plus celle du lanceur), puis A la repose.
+    const firstCall = await browser.next(
+      (m) => m.kind === "call" && m !== secondCall,
+    );
+    secondCall.release({ phase: "idle" });
+    firstCall.release({ phase: "idle" });
+    expect(await second).toMatchObject({ phase: "idle" });
+    expect(await first).toMatchObject({ phase: "idle" });
+    // Seule la session 1, celle du worker arrêté, a été quittée ; A a reposé sa question sur la 2.
+    expect(browser.detached).toEqual(["session-1"]);
+    expect(firstCall.sessionId).toBe("session-2");
   }, 30_000);
 });

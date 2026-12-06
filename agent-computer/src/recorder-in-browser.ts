@@ -199,9 +199,11 @@ export async function keepRecorderCurrent(input: {
     /*
      * The worker that ran the earlier build stays listed among the browser's targets for a moment
      * after the load answers, while it is being stopped, and a message sent to it then is never
-     * answered. The launcher found it and asked it first: every reload lost the 2 s a readiness check
-     * is given, out of the 10 s the worker has to answer, and on a loaded computer the worker the
-     * load started did not answer in the 8 s left, so the person's browser did not open (#260).
+     * answered. The launcher found it and asked it first, and a readiness question waits on the
+     * worker it went to as long as the browser lists that worker (`ready` in recorder-launcher.ts):
+     * every reload lost that time, 2 s when it was measured, out of the 10 s the worker has to answer,
+     * and on a loaded computer the worker the load started did not answer in the time left, so the
+     * person's browser did not open (#260).
      * Measured on Google Chrome 158 and Playwright's Chromium 151: the old worker asked first, and
      * silent, at each of 80 reloads. So it is left before the load, and only the worker the load
      * starts is asked: the source is then read 0.3 s after the load answers, not 2.1 s.
