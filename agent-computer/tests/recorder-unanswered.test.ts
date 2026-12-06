@@ -14,8 +14,9 @@ import { join } from "node:path";
  *
  * In a process of its own (`fixtures/recorder-stall.ts`), serving the call as the computer serves
  * its routes, with bundled Chromium and the fixture Recorder. The browser's own process is stopped at
- * the moment the launcher hands the worker a message: for three seconds, longer than the two a
- * readiness check allows, and then for good.
+ * the moment the launcher hands the worker a message: for three seconds, past the 2 s after which a
+ * readiness question still waiting asks the browser whether its worker runs, and is asked again
+ * (`READY_MS`), and then for good.
  *
  *   OPENBOT_COMPUTER_BROWSER=1 bun test tests/recorder-unanswered.test.ts
  */
