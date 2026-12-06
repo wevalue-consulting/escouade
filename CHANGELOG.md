@@ -512,6 +512,20 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Limite : un « Régénérer » parti d'une conversation que le serveur n'avait pas relue en base ne
     coupe rien, et garde l'ancienne réponse, suivie de la nouvelle. L'app ne propose pas
     « Régénérer » ; un autre client AG-UI le peut.
+- **Restes du retrait d'Intelligence** (#106, suite de #31).
+  - **Un objectif lancé dans une conversation occupée retourne en file**, comme prévu, au lieu
+    d'échouer aussitôt. Un tour du serveur qui perd le verrou de sa conversation s'arrête au
+    renouvellement suivant, et non plus à l'expiration du verrou (deux minutes). La lecture des
+    refus du verrou n'attendait que l'erreur du client d'Intelligence, que plus rien ne lève.
+  - La bannière d'hébergement de CopilotKit, inerte, est retirée de l'app, avec le champ
+    `selfHostBanner` de `/api/capabilities` et la préférence `selfHostBannerDismissed` : la route
+    des préférences la refuse, et une ligne qui la porte encore ne la rend plus.
+  - Une reprise après validation ne transmet plus au collègue IA le contexte d'analyse de
+    CopilotKit (`__copilotkitAnalyticsContext`) qu'un instantané ancien pouvait porter.
+  - Noms hérités : `IntelligenceLike` devient `ThreadPlatform`, `routineIntelligence`
+    `threadPlatform`. `prompt.txt`, la consigne d'installation de l'amont, est remplacé par une
+    consigne courte qui renvoie à la documentation d'Escouade. Le commentaire du job `image` de la
+    CI dit ce que l'image fait des variables Intelligence.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
