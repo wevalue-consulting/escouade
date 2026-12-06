@@ -1,6 +1,7 @@
-import { beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
 
@@ -61,11 +62,33 @@ function agentComputerDockerfile() {
   );
 }
 
+/*
+ * Escouade (#327) : ce que le fichier de Compose donne aux conteneurs, sans rien de la copie de
+ * travail. `--env-file /dev/null` tient l'interpolation à l'écart du `.env` local, mais pas les
+ * `env_file` des services : Compose y lit `./.env` (le serveur) et `./egress.env` (l'ordinateur et
+ * le superviseur), relatifs au dossier du projet. Un `.env` copié de `.env.souverain.example`, qui
+ * pose `DO_NOT_TRACK` et les variables de télémétrie, faisait échouer deux tests en local, pas en CI.
+ * Le dossier du projet est donc un dossier vide, et le fichier est nommé par son chemin.
+ */
+const COMPOSE_FILE = join(import.meta.dir, "..", "docker-compose.yml");
+const EMPTY_PROJECT_DIRECTORY = mkdtempSync(
+  join(tmpdir(), "escouade-compose-"),
+);
+afterAll(() => {
+  // Compose n'y a rien écrit : le dossier part vide, et rien d'autre ne part avec lui.
+  expect(readdirSync(EMPTY_PROJECT_DIRECTORY)).toEqual([]);
+  rmdirSync(EMPTY_PROJECT_DIRECTORY);
+});
+
 function runComposeConfig(env: Record<string, string>) {
   const output = execFileSync(
     "docker",
     [
       "compose",
+      "-f",
+      COMPOSE_FILE,
+      "--project-directory",
+      EMPTY_PROJECT_DIRECTORY,
       "--env-file",
       "/dev/null",
       "--profile",
