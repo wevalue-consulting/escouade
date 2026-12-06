@@ -4,20 +4,34 @@ import { existsSync } from "node:fs";
 // Root tests can load names.ts before this file. A fresh process is necessary for the supervisor's
 // import-time namespace, and prevents these Dockerode tests from sharing a deployment's resources.
 const socket = process.env.DOCKER_SOCKET ?? "/var/run/docker.sock";
-async function available() {
-  if (!existsSync(socket)) return false;
+/** Why Docker cannot be used here, or nothing when it can. */
+async function unavailable(): Promise<string | undefined> {
+  if (!existsSync(socket)) return `no Docker socket at ${socket}`;
   try {
     const { default: Docker } = await import("dockerode");
     await new Docker({ socketPath: socket }).ping();
-    return true;
-  } catch {
-    return false;
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
   }
 }
 
-test.skipIf(!(await available()))(
+/*
+ * Escouade (#392) : le job « superviseur (banc Docker) » de la CI pose
+ * `SUPERVISOR_DOCKER_BENCH=required`. Là, un Docker injoignable ou un `dockerode` absent fait échouer
+ * le banc au lieu de le sauter : un banc sauté passerait pour vert, et c'est ainsi qu'il n'a tourné
+ * qu'en local jusqu'ici. Ailleurs (la suite de la CI, un poste sans Docker), il reste sauté.
+ */
+const required = process.env.SUPERVISOR_DOCKER_BENCH === "required";
+const missing = await unavailable();
+
+test.skipIf(missing !== undefined && !required)(
   "supervisor Docker lifecycle in an isolated namespace (nineteen cases)",
   async () => {
+    if (missing !== undefined)
+      throw new Error(
+        `SUPERVISOR_DOCKER_BENCH=required, and Docker cannot be used: ${missing}`,
+      );
     const namespace = `supervisor-test-${crypto.randomUUID()}`;
     const child = Bun.spawn(
       [

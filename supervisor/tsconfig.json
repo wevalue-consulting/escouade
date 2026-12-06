@@ -3,5 +3,8 @@
   "compilerOptions": {
     "types": ["bun"]
   },
-  "include": ["src"]
+  // Escouade (#392) : les tests aussi, dont le banc Docker (`tests/fixtures/`). Bun efface les types
+  // sans les vérifier, et une erreur y restait invisible sur `main` tant que seul `src` était lu.
+  // L'étape « Types (supervisor) » de la CI lance ce `tsc`.
+  "include": ["src", "tests"]
 }

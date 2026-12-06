@@ -7,7 +7,9 @@ name: CI
 # `workflow_dispatch`. Ses jobs tournent en parallèle :
 # - `contrôles` : format, lint, types, migrations et build ;
 # - la suite de tests en quatre parts, une par runner, que réunit le job `tests` ;
-# - le navigateur réel et l'image.
+# - le navigateur réel et l'image ;
+# - l'image de l'ordinateur des Bots, construite sans être publiée, et le banc Docker du superviseur
+#   (#392).
 #
 # `main` est protégé par un ruleset qui exige deux checks de ce workflow : `contrôles (format, lint,
 # types, migrations, chart, build)` et `tests`. Toute PR les produit, même celle qui ne touche que
@@ -522,3 +524,78 @@ jobs:
           echo "the computer started headed as 1001 with nothing from the X server"
       - if: always()
         run: docker rm -f openbot-ci openbot-ci-computer >/dev/null 2>&1 || true
+
+  # L'image de l'ordinateur des Bots (`agent-computer/Dockerfile`), celle que lance le superviseur, est
+  # publiée (.github/published-images.json), et le job `image` ne construit que le Dockerfile racine :
+  # une PR qui la cassait passait la CI (#392). Construite ici, jamais publiée : un `docker build`
+  # simple, chargé dans le Docker du runner, sans `push`, sans identifiant, sans cache importé ni
+  # exporté (ni registre, ni cache de GitHub, que les couches de `image` remplissent déjà presque).
+  # Un job à part, en parallèle des autres : à la suite de `image`, sa construction allongerait le
+  # plus long des jobs, et chaque passage avec lui.
+  computer-image:
+    name: image de l'ordinateur (construite, non publiée)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Le contexte est la racine du dépôt : l'image y prend `shared/`, `extension/` et `app/src`.
+      - name: Construire agent-computer/Dockerfile
+        run: docker build --file agent-computer/Dockerfile --tag escouade-ordinateur:ci .
+
+  # Le banc Docker du superviseur (supervisor/tests/fixtures/docker-lifecycle.ts) : dix-neuf cas sur
+  # un vrai Docker, dont le remplacement des ordinateurs (image, jeton, droits des paquets, réseau,
+  # init). La suite le saute, faute de `dockerode` ; ici, `SUPERVISOR_DOCKER_BENCH=required` le fait
+  # échouer au lieu de le sauter si Docker ou `dockerode` manque (#392). Depuis `supervisor/`, sans
+  # les préchargements de la racine : l'installation du superviseur suffit. Ses conteneurs, volumes,
+  # réseaux et images portent un espace de noms à lui, qu'il retire ; la dernière étape vérifie qu'il
+  # n'en reste rien, même quand un cas a échoué.
+  supervisor-docker:
+    name: superviseur (banc Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+        working-directory: supervisor
+      - name: Ce que Docker tient avant le banc
+        run: |
+          set -euo pipefail
+          docker ps -aq --no-trunc | sort > "$RUNNER_TEMP/docker-avant-conteneurs"
+          docker volume ls -q | sort > "$RUNNER_TEMP/docker-avant-volumes"
+          docker network ls -q --no-trunc | sort > "$RUNNER_TEMP/docker-avant-reseaux"
+      - name: Le banc Docker du superviseur (dix-neuf cas)
+        run: bun test tests/docker.integration.test.ts
+        working-directory: supervisor
+        env:
+          SUPERVISOR_DOCKER_BENCH: required
+      - name: Le banc ne laisse ni conteneur, ni volume, ni réseau
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          restes=0
+          for sorte in conteneurs volumes reseaux; do
+            case "$sorte" in
+              conteneurs) docker ps -aq --no-trunc ;;
+              volumes) docker volume ls -q ;;
+              reseaux) docker network ls -q --no-trunc ;;
+            esac | sort > "$RUNNER_TEMP/docker-apres-$sorte"
+            nouveaux="$(comm -13 "$RUNNER_TEMP/docker-avant-$sorte" "$RUNNER_TEMP/docker-apres-$sorte")"
+            if [ -n "$nouveaux" ]; then
+              echo "::error::Le banc laisse des $sorte : $(printf '%s' "$nouveaux" | tr '\n' ' ')"
+              restes=1
+            fi
+          done
+          if [ "$restes" -ne 0 ]; then
+            docker ps -a
+            docker volume ls
+            docker network ls
+            exit 1
+          fi
+          echo "Le banc ne laisse ni conteneur, ni volume, ni réseau."
