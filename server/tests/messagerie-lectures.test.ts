@@ -17,6 +17,7 @@ import {
   callTool,
   lectureOccupee,
   lireSource,
+  MORCEAU_IMAP,
 } from "../src/plugins/messagerie";
 import { installerCoffreMessagerie } from "../src/plugins/messagerie-coffre";
 import {
@@ -45,7 +46,9 @@ import {
  * Ce qui est réel : `callTool` de la messagerie, sa file de lectures avec les limites de production
  * ({@link LIMITES_LECTURES}), le protocole IMAP. Ce qui est simulé : le coffre (un accès factice
  * en mémoire, sans base), et une porte posée sur la lecture de la source d'un message
- * (`fetchOne` avec `source`), qui tient les lectures en cours le temps de les compter.
+ * (`fetchOne` avec `source`), qui tient les lectures en cours le temps de les compter. Depuis #404,
+ * la source arrive par morceaux : la porte tient chacun, et une seconde porte, les morceaux qui
+ * suivent le premier.
  *
  * La mesure qui fonde ces bornes est dans l'issue #299 : un message de 10 Mo coûte 30 à 60 Mo le
  * temps de sa lecture, et rien ne bornait le nombre de lectures simultanées.
@@ -76,6 +79,21 @@ function fermerLaPorte() {
 
 function ouvrirLesPortes() {
   for (const ouvrir of portes.splice(0)) ouvrir();
+}
+
+/**
+ * Escouade (#404) : chaque demande de la source, telle que le code la fait (`source` de `fetchOne`),
+ * et une porte posée sur les seuls morceaux qui suivent le premier (`start` au-delà de zéro) : elle
+ * tient une lecture au milieu de la réception, son premier morceau déjà passé à l'analyse.
+ */
+const demandesDeSource: unknown[] = [];
+let suitesEnCours = 0;
+let porteDesSuites: Promise<void> = Promise.resolve();
+
+function fermerLaPorteDesSuites() {
+  porteDesSuites = new Promise<void>((resolve) => {
+    portes.push(resolve);
+  });
 }
 
 /**
@@ -113,13 +131,21 @@ beforeAll(async () => {
     async function (this: ImapFlow, ...args: Parameters<ImapFlow["fetchOne"]>) {
       const demande = args[1] as { source?: unknown } | undefined;
       if (!demande?.source) return fetchOneReel.apply(this, args);
+      demandesDeSource.push(demande.source);
       enCours += 1;
       auPlus = Math.max(auPlus, enCours);
+      const suite =
+        typeof demande.source === "object" &&
+        Number((demande.source as { start?: unknown }).start) > 0;
+      if (suite) suitesEnCours += 1;
       try {
-        await Promise.race([porte, fermee(this)]);
+        const close = fermee(this);
+        await Promise.race([porte, close]);
+        if (suite) await Promise.race([porteDesSuites, close]);
         return await fetchOneReel.apply(this, args);
       } finally {
         enCours -= 1;
+        if (suite) suitesEnCours -= 1;
       }
     } as ImapFlow["fetchOne"],
   );
@@ -169,6 +195,7 @@ afterEach(async () => {
   ouvrirLesPortes();
   await Promise.allSettled(lances.splice(0));
   expect(enCours).toBe(0);
+  expect(suitesEnCours).toBe(0);
   expect(listesEnCours).toBe(0);
 });
 
@@ -1063,5 +1090,331 @@ describe("la borne des connexions des autres outils, sans messagerie (#317)", ()
     await LAISSER_VENIR();
     expect(echue.commencee).toBe(false);
     expect(annulee.commencee).toBe(false);
+  });
+});
+
+describe("le message reçu en flux, par morceaux : la même analyse, la même numérotation (#404)", () => {
+  /** Un texte ASCII de `octets` octets au moins, reconnaissable à son nom, en lignes CRLF. */
+  const texteDe = (nom: string, octets: number) => {
+    const ligne = `Ligne de la piece ${nom}.\r\n`;
+    return ligne.repeat(Math.ceil(octets / ligne.length));
+  };
+
+  /** Un contenu binaire de `octets` octets, qui ne se répète pas d'une ligne de base64 à l'autre. */
+  const binaireDe = (octets: number) => {
+    const contenu = Buffer.alloc(octets);
+    for (let rang = 0; rang < octets; rang++)
+      contenu[rang] = (rang * 7919 + (rang >> 8)) & 0xff;
+    return contenu;
+  };
+
+  /** Une pièce binaire qui fait passer le message au-delà de deux morceaux, devant la forme. */
+  const VOLUME = 1_700_000;
+
+  /**
+   * Les deux formes de message où la PR 401 a vu `BODYSTRUCTURE` et mailparser diverger :
+   *  - un message joint en pièce jointe (`message/rfc822`, disposition `attachment`), qui porte son
+   *    propre texte et sa propre pièce : une seule pièce pour mailparser, plusieurs feuilles pour
+   *    `BODYSTRUCTURE` ;
+   *  - un texte qui porte un nom sans disposition (`text/plain; name="notes.txt"`) : aucune pièce
+   *    pour mailparser, une pour qui lit les noms.
+   * Chacune entre des pièces jointes : un texte avant, une pièce binaire de 1,7 Mo qui fait passer
+   * le message en trois morceaux et met la forme dans un morceau qui n'est pas le premier, et un
+   * texte après, dont le numéro est à garder.
+   *
+   * Leurs uid (7 et 9) ne sont pas leur rang dans le dossier (1 et 2) : une lecture qui demanderait
+   * les morceaux par le rang ne les trouverait pas.
+   */
+  async function formesDivergentes() {
+    const interne = await new MailComposer({
+      from: "Carole Petit <carole@ministere.test>",
+      to: "bob@ministere.test",
+      subject: "Le message transféré",
+      text: "Le texte du message transféré.",
+      attachments: [
+        {
+          filename: "interne.txt",
+          content: texteDe("interne", 20_000),
+          contentType: "text/plain; charset=us-ascii",
+        },
+      ],
+    })
+      .compile()
+      .build();
+    const joint = await new MailComposer({
+      from: "Bob Martin <bob@ministere.test>",
+      to: IDENTIFIANT,
+      subject: "Un message joint en pièce jointe",
+      messageId: "<forme-joint@ministere.test>",
+      text: "Le message de Carole, en pièce jointe.",
+      attachments: [
+        {
+          filename: "avant.txt",
+          content: texteDe("avant", 60_000),
+          contentType: "text/plain; charset=us-ascii",
+        },
+        {
+          filename: "volume.bin",
+          content: binaireDe(VOLUME),
+          contentType: "application/octet-stream",
+        },
+        {
+          filename: "transfert.eml",
+          content: interne,
+          contentType: "message/rfc822",
+          // nodemailer pose `inline` pour un message joint, la forme qui concorde ; celle-ci diverge.
+          contentDisposition: "attachment",
+        },
+        {
+          filename: "apres.txt",
+          content: texteDe("apres", 60_000),
+          contentType: "text/plain; charset=us-ascii",
+        },
+      ],
+    })
+      .compile()
+      .build();
+    const volume = (
+      binaireDe(VOLUME)
+        .toString("base64")
+        .match(/.{1,76}/g) ?? []
+    ).join("\r\n");
+    const nomme = [
+      "From: Bob Martin <bob@ministere.test>",
+      `To: ${IDENTIFIANT}`,
+      "Subject: Un texte nomme sans disposition",
+      "Message-ID: <forme-nomme@ministere.test>",
+      "Date: Sun, 6 Dec 2026 09:00:00 +0100",
+      "MIME-Version: 1.0",
+      'Content-Type: multipart/mixed; boundary="frontiere"',
+      "",
+      "--frontiere",
+      "Content-Type: text/plain; charset=us-ascii",
+      "",
+      "Bonjour Alice, les notes suivent.",
+      "--frontiere",
+      "Content-Type: text/plain; charset=us-ascii",
+      'Content-Disposition: attachment; filename="avant.txt"',
+      "",
+      texteDe("avant", 60_000),
+      "--frontiere",
+      "Content-Type: application/octet-stream",
+      "Content-Transfer-Encoding: base64",
+      'Content-Disposition: attachment; filename="volume.bin"',
+      "",
+      volume,
+      "--frontiere",
+      'Content-Type: text/plain; charset=us-ascii; name="notes.txt"',
+      "",
+      "Des notes qui portent un nom, sans disposition.",
+      "--frontiere",
+      "Content-Type: text/plain; charset=us-ascii",
+      'Content-Disposition: attachment; filename="apres.txt"',
+      "",
+      texteDe("apres", 60_000),
+      "--frontiere--",
+      "",
+    ].join("\r\n");
+    return [
+      {
+        uid: 7,
+        brut: joint.toString("binary"),
+        // Le message joint est une pièce ; son texte et sa pièce n'en sont pas.
+        pieces: ["avant.txt", "volume.bin", "transfert.eml", "apres.txt"],
+        // Pour `BODYSTRUCTURE`, la troisième feuille nommée est la pièce du message joint.
+        feuilles: ["avant.txt", "volume.bin", "interne.txt", "apres.txt"],
+      },
+      {
+        uid: 9,
+        brut: nomme,
+        // Le texte nommé sans disposition n'est pas une pièce : « apres.txt » est la troisième.
+        pieces: ["avant.txt", "volume.bin", "apres.txt"],
+        // Pour qui lit les noms de `BODYSTRUCTURE`, il en est une, et « apres.txt » la quatrième.
+        feuilles: ["avant.txt", "volume.bin", "notes.txt", "apres.txt"],
+      },
+    ];
+  }
+
+  let FORMES: Awaited<ReturnType<typeof formesDivergentes>> = [];
+  let boite: Awaited<ReturnType<typeof demarrerMessagerieDeTest>> | undefined;
+  beforeAll(async () => {
+    FORMES = await formesDivergentes();
+    boite = await demarrerMessagerieDeTest({
+      dossiers: {
+        Formes: {
+          messages: FORMES.map(({ brut, uid }) => ({ raw: brut, uid })),
+        },
+      },
+    });
+  });
+  afterAll(() => boite?.arreter());
+
+  /** La messagerie de ces formes, démarrée avant les tests. */
+  const laBoite = () => {
+    if (!boite) throw new Error("la messagerie des formes n'est pas démarrée");
+    return boite;
+  };
+
+  const appel = (
+    personne: string,
+    nom: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) => {
+    const lance = callTool(
+      {
+        url: "builtin://messagerie",
+        actorId: personne,
+        ...(signal ? { signal } : {}),
+      },
+      nom,
+      { folder: "Formes", ...args },
+      laBoite().environnement(),
+    );
+    lances.push(lance);
+    return lance;
+  };
+
+  /** La ligne des pièces jointes, dans un `read_mail` comme dans les en-têtes de `lireSource`. */
+  const lignePieces = (texte: string) =>
+    texte.split("\n").find((ligne) => ligne.startsWith("Attachments ("));
+
+  test("le piège est armé : la boîte rend ces messages tels quels, plus grands que deux morceaux, et leur uid n'est pas leur rang", async () => {
+    const client = await laBoite().ouvrir();
+    try {
+      await client.mailboxOpen("Formes", { readOnly: true });
+      for (const [rang, forme] of FORMES.entries()) {
+        const lu = await client.fetchOne(
+          String(forme.uid),
+          { uid: true, source: true },
+          { uid: true },
+        );
+        if (!lu) throw new Error(`uid ${forme.uid} absent`);
+        expect(lu.seq).toBe(rang + 1);
+        expect(lu.source?.toString("binary")).toBe(forme.brut);
+        expect(forme.brut.length).toBeGreaterThan(2 * MORCEAU_IMAP);
+        // Ce que déclare le serveur (`BODYSTRUCTURE`) ne numérote pas les pièces comme mailparser :
+        // ses feuilles nommées ne sont pas la liste de `read_mail`.
+        const structure = await client.fetchOne(
+          String(forme.uid),
+          { uid: true, bodyStructure: true },
+          { uid: true },
+        );
+        type Noeud = {
+          childNodes?: Noeud[];
+          parameters?: Record<string, string>;
+          dispositionParameters?: Record<string, string>;
+        };
+        const feuillesNommees = (noeud: Noeud | undefined): string[] =>
+          !noeud
+            ? []
+            : noeud.childNodes?.length
+              ? noeud.childNodes.flatMap(feuillesNommees)
+              : [
+                  noeud.dispositionParameters?.filename ??
+                    noeud.parameters?.name,
+                ].filter((nom): nom is string => typeof nom === "string");
+        expect(
+          feuillesNommees(
+            structure ? (structure.bodyStructure as Noeud) : undefined,
+          ),
+        ).toEqual(forme.feuilles);
+        expect(forme.feuilles).not.toEqual(forme.pieces);
+      }
+    } finally {
+      await client.logout();
+    }
+  });
+
+  test("read_mail numérote les pièces comme l'analyse de la source entière, et read_attachment lit sous chaque numéro la même pièce, aux mêmes octets", async () => {
+    for (const forme of FORMES) {
+      // L'analyse de la source entière, en un bloc : le chemin d'avant #404, dont la numérotation
+      // est à garder. Elle-même suit mailparser, pas `BODYSTRUCTURE`.
+      const source = Buffer.from(forme.brut, "binary");
+      const entiere = await lireSource(source);
+      expect(entiere.pieces.map((piece) => piece.nom)).toEqual(forme.pieces);
+
+      demandesDeSource.length = 0;
+      const lu = await appel("formes", "read_mail", { uid: forme.uid });
+      expect(lu.isError).toBe(false);
+      expect(lignePieces(lu.text)).toBe(
+        lignePieces(entiere.entetes.join("\n")),
+      );
+      expect(lu.text).toContain(entiere.texte);
+      // Reçu en morceaux, jamais en entier.
+      expect(demandesDeSource.length).toBeGreaterThan(2);
+
+      for (const rang of forme.pieces.keys()) {
+        const attendue = (await lireSource(source, rang + 1)).gardee;
+        if (!attendue) throw new Error(`pièce ${rang + 1} absente`);
+        const piece = await appel("formes", "read_attachment", {
+          uid: forme.uid,
+          attachment: rang + 1,
+        });
+        expect(piece.identifiers?.attachment).toBe(attendue.nom);
+        expect(piece.identifiers?.attachmentNumber).toBe(String(rang + 1));
+        if (!attendue.type.startsWith("text/")) {
+          // Ni texte ni PDF : refusée, sous son nom et son type.
+          expect(piece.isError).toBe(true);
+          expect(piece.text).toContain(
+            `« ${attendue.nom} » : seules les pièces jointes PDF et texte sont lues, et celle-ci est de type ${attendue.type}.`,
+          );
+          continue;
+        }
+        expect(piece.isError).toBe(false);
+        expect(piece.text).toContain(
+          `attachment ${rang + 1} of ${forme.pieces.length}: ${attendue.nom} (${attendue.type}, ${attendue.octets} bytes)`,
+        );
+        expect(piece.text).toContain(
+          attendue.contenu.toString("utf8").slice(0, 2_000),
+        );
+      }
+    }
+  });
+
+  test("la source n'est jamais demandée entière : chaque demande porte un morceau, et la suivante reprend où la précédente s'arrête", async () => {
+    for (const forme of FORMES) {
+      demandesDeSource.length = 0;
+      const lu = await appel("formes-morceaux", "read_mail", {
+        uid: forme.uid,
+      });
+      expect(lu.isError).toBe(false);
+      expect(demandesDeSource).toEqual(
+        Array.from(
+          { length: Math.floor(forme.brut.length / MORCEAU_IMAP) + 1 },
+          (_, rang) => ({
+            start: rang * MORCEAU_IMAP,
+            maxLength: MORCEAU_IMAP,
+          }),
+        ),
+      );
+    }
+  });
+
+  test("Stop, entre deux morceaux : la connexion est fermée, l'analyse s'arrête au lieu d'attendre la suite, et la suivante de la personne passe", async () => {
+    const [forme] = FORMES;
+    if (!forme) throw new Error("aucune forme");
+    fermerLaPorteDesSuites();
+    const personne = "stop-en-flux";
+    const stop = new AbortController();
+    const enLecture = suivie(
+      appel(personne, "read_mail", { uid: forme.uid }, stop.signal),
+    );
+    // Le premier morceau est passé à l'analyse ; le deuxième est tenu.
+    await jusqua(() => suitesEnCours >= 1);
+    const suivante = suivie(appel(personne, "read_mail", { uid: forme.uid }));
+    await LAISSER_VENIR();
+    expect(suivante.reglee).toBe(false);
+    stop.abort();
+    const lu = await avant(enLecture.promesse);
+    expect(lu.isError).toBe(true);
+    expect(lu.text).toContain(ANNULE);
+    // Sa place est rendue : la suivante de la personne la prend, et la porte la tient à son tour.
+    await jusqua(() => suitesEnCours >= 1);
+    expect(suivante.reglee).toBe(false);
+    ouvrirLesPortes();
+    const apres = await avant(suivante.promesse);
+    expect(apres.isError).toBe(false);
+    expect(lignePieces(apres.text)).toContain("3. transfert.eml");
   });
 });

@@ -6,9 +6,11 @@ import PQueue from "p-queue";
  * Les lectures de messages entiers de la messagerie (#299), bornées par personne et pour l'instance,
  * et les connexions IMAP des autres outils, bornées par personne (#317).
  *
- * POURQUOI. `read_mail`, `read_attachment` et `summarize_mail` lisent chaque message en entier, en
- * mémoire : la source (jusqu'à 10 Mo), puis son analyse. Mesuré sur un message de 10 Mo (#299) : 30
- * à 60 Mo le temps de la lecture, et rien ne bornait le nombre de lectures simultanées. Dix condensés
+ * POURQUOI. `read_mail`, `read_attachment` et `summarize_mail` lisent chaque message en entier
+ * (jusqu'à 10 Mo) et l'analysent. Depuis #404, la source arrive en flux, par morceaux de 1 Mo, et
+ * n'est plus gardée en un bloc à côté de l'analyse (voir `messageDe` dans `messagerie.ts`). Estimé
+ * sur des messages de 10 Mo (#299, avant #404, d'après des lectures simultanées) : 30 à 60 Mo par
+ * lecture, et rien ne bornait le nombre de lectures simultanées. Dix condensés
  * en parallèle prenaient 660 Mo, trente lectures de pièce jointe 1,3 Go. Les bornes de la lecture des
  * PDF ne protègent pas : elles refusent après que le message a été lu. Les relectures, elles, ne
  * s'accumulent pas : la mémoire revient une fois la lecture finie. Ce qu'il faut borner, c'est le

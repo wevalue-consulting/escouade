@@ -6,6 +6,21 @@
  * up on the lookup or spent a step of its run asking again, and a Bot sending 20 lookups at once
  * meets exactly these: an app answering a burst with 429s for its tail.
  *
+ * Escouade (#404) : ces trois cas ne sont que des exemples. La liste entière de ce qui passe pour
+ * passager, d'après le code ci-dessous, et telle que le guide du RSSI la donne (« Relances, et le
+ * bouton Stop ») :
+ *  - les états HTTP 408 (délai de la requête), 425 (trop tôt), 429 et 5xx, lus dans `status`,
+ *    `statusCode`, `code` ou `response.status` ({@link passingStatus}) ;
+ *  - le délai d'un serveur MCP qui n'a pas répondu (`-32001`, `ErrorCode.RequestTimeout`) ;
+ *  - une connexion coupée, refusée ou qui ne s'ouvre pas, par son code (`ETIMEDOUT`, `ECONNRESET`,
+ *    `ECONNREFUSED`, `EAI_AGAIN`, `EPIPE`, ceux d'undici et de Bun : {@link NETWORK_CODES}), et un
+ *    `fetch` qui n'atteint pas l'application (`TypeError` « fetch failed », « Unable to connect ») ;
+ *  - une erreur que le connecteur marque lui-même passagère (`transient === true`) ;
+ *  - une RÉPONSE en erreur de l'application qui dit un délai, une limite de requêtes ou une
+ *    indisponibilité, en mots ou par l'un de ces états ({@link transientAnswer}).
+ * Une erreur est lue avec ses causes (`cause`), sur cinq niveaux. Jamais une erreur de la base du
+ * déploiement ({@link ourDatabase}), ni une réponse que le connecteur marque définitive.
+ *
  * ONLY A READ IS TRIED AGAIN, AND THE CALLER DECIDES WHICH IT IS. A write that timed out may have
  * landed, and sending it again could send the email twice; whether it did is for the Bot to find out,
  * not for this deployment to guess. `withReadRetries` is only ever handed a call `classifyTool`

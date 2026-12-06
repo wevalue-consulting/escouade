@@ -486,6 +486,8 @@ export const BROUILLONS_PIEGES = {
  *
  * `dossiers` ajoute des dossiers au premier niveau, par leur nom en clair, avec leurs messages bruts :
  * une messagerie à part, pour ne changer ni la liste ni les messages de celle des autres tests (#335).
+ * Un message peut y porter son uid (#404) : un uid qui n'est pas son rang dans le dossier prouve
+ * qu'une lecture le demande par l'uid.
  *
  * `courier` range les dossiers comme Courier-IMAP, sous INBOX : le serveur annonce l'espace personnel
  * « INBOX. » (NAMESPACE, RFC 2342), séparateur « . », et le dossier des brouillons est `INBOX.Drafts`.
@@ -495,7 +497,10 @@ export async function demarrerMessagerieDeTest(
   options: {
     brouillons?: string;
     brouillonsMarques?: boolean;
-    dossiers?: Record<string, { messages?: string[] }>;
+    dossiers?: Record<
+      string,
+      { messages?: (string | { raw: string; uid: number })[] }
+    >;
     courier?: boolean;
   } = {},
 ): Promise<{
@@ -585,10 +590,11 @@ export async function demarrerMessagerieDeTest(
             Object.entries(options.dossiers ?? {}).map(([nom, dossier]) => [
               enUtf7Imap(nom),
               {
-                messages: (dossier.messages ?? []).map((raw) => ({
-                  raw,
-                  flags: [],
-                })),
+                messages: (dossier.messages ?? []).map((message) =>
+                  typeof message === "string"
+                    ? { raw: message, flags: [] }
+                    : { ...message, flags: [] },
+                ),
               },
             ]),
           ),

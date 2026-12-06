@@ -116,11 +116,14 @@ export type PdfLimits = {
  * voie, toutes voies confondues (`maxWaitingInLanes`). Chacun est tenu en mémoire par son
  * appelant, 8 Mo au plus. Sans ce plafond, seules la file commune et les voies les bornaient : une
  * voie n'a de PDF en attente que si sa tête est dans la file commune (une tête refusée fait refuser
- * ceux qui la suivent), soit 18 têtes (2 en lecture, 16 en attente) suivies chacune de 7 PDF,
- * 126 PDF et jusqu'à 1 Go tenus. Avec lui, 256 Mo au plus. 32, c'est quatre personnes qui joignent
- * chacune huit PDF au même moment sans refus (4 × 7 = 28). La tête d'une voie n'y compte pas : le
- * premier PDF d'une personne n'est jamais refusé par ce plafond, seulement par la file commune,
- * comme avant ; sinon quelques personnes chargées de PDF fermeraient la porte à tout le monde, ce
+ * ceux qui la suivent), soit 18 têtes (2 en lecture, 16 en attente) suivies chacune de 7 PDF.
+ * Le pire cas compte aussi ces têtes, que leurs appelants tiennent de même (#404) :
+ * - sans ce plafond, 18 + 18 × 7 = 144 PDF, 1 152 Mo ;
+ * - avec lui, 18 + 32 = 50 PDF, 400 Mo.
+ * 32, c'est quatre personnes qui joignent chacune huit PDF au même moment sans refus
+ * (4 × 7 = 28). La tête d'une voie n'y compte pas : le premier PDF d'une personne n'est jamais
+ * refusé par ce plafond, seulement par la file commune, comme avant ; sinon quelques personnes
+ * chargées de PDF fermeraient la porte à tout le monde, ce
  * que les voies ont été faites pour empêcher. La messagerie n'y pèse presque pas : elle tient sa
  * place de lecture jusqu'à la fin du PDF (quatre pour l'instance, une par personne,
  * `plugins/messagerie-lectures.ts`), elle n'en met donc jamais plus d'un par personne dans une

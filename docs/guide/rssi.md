@@ -710,11 +710,13 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   huit, pas dans les seize places de la file (#317). Pour tout le serveur, 32 PDF au plus attendent
   derrière le premier de leur voie, toutes personnes confondues (#350) ; au-delà, la personne est
   invitée à réessayer. Le premier PDF d'une personne n'y compte pas, et n'est donc jamais refusé par
-  ce plafond. Chacun de ces PDF est tenu en mémoire, 8 Mo au plus : 256 Mo au pire, au lieu de
-  1 Go sans ce plafond (les dix-huit premiers PDF de la file, deux en lecture et seize en attente,
-  suivis chacun de sept PDF de leur voie). Il vaut pour les PDF joints à une conversation, pour
-  ceux que ses tours relisent, et pour ceux que lisent les connecteurs (Microsoft 365, Fichiers, la
-  messagerie). Un tour relit ses PDF un par un, et huit au plus quand leur
+  ce plafond. Chaque PDF qui attend est tenu en mémoire, 8 Mo au plus. Le pire cas compte aussi le
+  premier PDF de chaque voie (#404) : dix-huit au plus, deux en lecture et seize en attente, et
+  derrière eux trente-deux PDF avec ce plafond, cent vingt-six sans lui (sept par voie). Soit
+  18 + 32 = 50 PDF, **400 Mo au pire**, au lieu de 18 + 126 = 144 PDF, 1 152 Mo, sans ce plafond.
+  Ce plafond vaut pour les PDF joints à une conversation, pour ceux que ses tours relisent, et pour
+  ceux que lisent les connecteurs (Microsoft 365, Fichiers, la messagerie). Un tour relit ses PDF
+  un par un, et huit au plus quand leur
   texte n'est plus en mémoire (après un redémarrage) : les suivants deviennent une note pour ce tour,
   et seront relus au tour d'après.
   Mesure sur un poste de développement : une bombe de décompression de 1 Go est tuée en 0,3 seconde.
@@ -937,11 +939,17 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
     attente. Comme la lecture sur place, une voie par personne : ses PDF passent l'un après l'autre,
     huit au plus en cours ou en attente, et elle ne remplit pas seule la file. Pour tout le serveur,
     16 PDF au plus attendent derrière le premier de leur voie, toutes personnes confondues (#389),
-    la règle de la lecture sur place. Le premier PDF d'une personne n'y compte pas. Chacun de ces
-    PDF est tenu en mémoire, 8 Mo au plus : 128 Mo au pire, au lieu de 560 Mo sans ce plafond (les
-    dix premiers PDF de la file, deux en cours et huit en attente, suivis chacun de sept PDF de leur
-    voie). Le délai de 60 secondes bornait le temps de l'attente, pas le nombre de PDF tenus. Au-delà
-    de ces bornes : « réessayez ».
+    la règle de la lecture sur place. Le premier PDF d'une personne n'y compte pas. Chaque PDF qui
+    attend l'OCR est tenu en mémoire, 8 Mo au plus. Le calcul du pire cas (#404) :
+    - dix premiers PDF de leur voie au plus, deux en cours et huit en attente : une voie n'a qu'une
+      place dans la file, et le premier PDF qui n'y trouve pas la sienne est refusé tout de suite ;
+    - derrière eux, seize PDF au plus avec ce plafond ; sans lui, sept par voie, soixante-dix ;
+    - soit 10 + 16 = 26 PDF, **208 Mo au pire**, au lieu de 10 + 70 = 80 PDF, 640 Mo, sans ce
+      plafond.
+
+    Les deux appels en cours tiennent en plus le corps de leur requête le temps de l'envoi : le PDF
+    en base64, environ 10,7 Mo, et ses copies. Le délai de 60 secondes bornait le temps de
+    l'attente, pas le nombre de PDF tenus. Au-delà de ces bornes : « réessayez ».
 
     Limite connue : la requête d'envoi reste ouverte 90 secondes, mais ce délai ne compte pas
     l'attente dans la file de la lecture sur place. Sous charge, un document peut donc partir chez
@@ -1001,13 +1009,17 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   200 caractères. Rien ne part vers un service externe, l'OCR compris (voir plus haut). Un refus de
   lecture n'est jamais relancé. Le registre garde le dossier, l'uid, le Message-ID, le nom et le
   numéro de la pièce, jamais son contenu. Un expéditeur peut envoyer des messages de 10 Mo, que le
-  serveur lit en entier en mémoire : depuis #299, ces lectures sont bornées à quatre à la fois pour le
+  serveur lit en entier : depuis #299, ces lectures sont bornées à quatre à la fois pour le
   déploiement et une à la fois par personne, et une demande de trop est refusée plutôt qu'empilée.
   Depuis #317, une demande n'attend sa place qu'une minute, et sort de la file dès que l'agent arrête
   le collègue IA ; `read_mail` et `summarize_mail` ne gardent des pièces jointes que leur liste ; et
   les autres outils IMAP n'ouvrent que deux connexions à la fois par personne. Depuis #350,
   `read_attachment` ne garde que le contenu de la pièce qu'il lit, jamais celui des autres pièces du
-  message.
+  message. Depuis #404, le message arrive en flux, par morceaux de 1 Mo, et passe à l'analyse à
+  mesure, sans être gardé en un bloc à côté d'elle : mesuré, une lecture d'un message de 10 Mo tient
+  54 à 62 Mo au plus fort au lieu de 62 à 77, pour dix demandes au serveur au lieu d'une (un
+  message de moins de 1 Mo n'en fait toujours qu'une). Les pièces gardent les numéros de
+  `read_mail` : c'est la même analyse, sur les mêmes octets.
 
   **Ce que ce chemin change pour pdf.js.** Jusque-là, un PDF lu venait de la personne elle-même (un
   fichier joint à sa conversation) ou de son OneDrive. Désormais, **n'importe quel expéditeur peut

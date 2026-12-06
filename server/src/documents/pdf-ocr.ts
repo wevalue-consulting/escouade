@@ -101,12 +101,21 @@ export type OcrLimits = {
  *   règle de la lecture sur place (`maxWaitingInLanes` de `pdf-text.ts`, #350). Chacun est tenu en
  *   mémoire par son appelant, 8 Mo au plus. Le délai de 60 s borne le temps qu'il passe dans la
  *   voie, pas leur nombre ; et un PDF scanné quitte la voie de la lecture sur place, et son
- *   plafond, avant d'entrer dans celle-ci. Sans ce plafond : 10 têtes (2 appels, 8 en attente)
- *   suivies chacune de 7 PDF, 70 PDF et jusqu'à 560 Mo tenus. Avec lui, 128 Mo au plus. 16, c'est
- *   deux fois la file commune, comme les 32 de la lecture sur place pour ses 16 places : deux
- *   personnes qui joignent chacune huit PDF scannés au même moment passent sans refus
- *   (2 × 7 = 14). La tête d'une voie n'y compte pas : le premier PDF d'une personne n'est refusé
- *   que par la file commune, comme avant.
+ *   plafond, avant d'entrer dans celle-ci. 16, c'est deux fois la file commune, comme les 32 de la
+ *   lecture sur place pour ses 16 places : deux personnes qui joignent chacune huit PDF scannés au
+ *   même moment passent sans refus (2 × 7 = 14). La tête d'une voie n'y compte pas : le premier PDF
+ *   d'une personne n'est refusé que par la file commune, comme avant.
+ *
+ * LE PIRE CAS EN MÉMOIRE (#404), les PDF que tiennent les appelants de l'OCR, 8 Mo chacun au plus
+ * (`maxBytes`) :
+ * - les têtes de voie : une voie n'a qu'une place dans la file commune, et la tête qui n'y entre pas
+ *   est refusée tout de suite. Il y en a donc au plus `maxConcurrent` + `maxWaiting` = 2 + 8 = 10,
+ *   les appels sans voie compris ;
+ * - derrière elles : sans plafond, `maxPerReader` − 1 = 7 par tête, soit 10 × 7 = 70 ; avec lui,
+ *   `maxWaitingInLanes` = 16 ;
+ * - au total : sans plafond, 10 + 70 = 80 PDF, 640 Mo ; avec lui, 10 + 16 = 26 PDF, 208 Mo.
+ * Les deux appels en cours tiennent en plus, le temps de l'envoi, le corps de leur requête : le PDF
+ * en base64 (environ 10,7 Mo) et ses copies.
  */
 export const OCR_LIMITS: Readonly<OcrLimits> = Object.freeze({
   maxBytes: MAX_PDF_BYTES,

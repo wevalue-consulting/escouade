@@ -1748,6 +1748,28 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **Le banc qui a mesuré les voies de reprise (#385) est commité** :
     `server/scripts/mesure-voies-reprises.ts`, lancé à la main, jamais par la CI.
 
+- **Messagerie : le message lu arrive en flux ; OCR : le pire cas recompté** (#404, suites de la
+  PR 401).
+  - **`read_mail`, `read_attachment` et `summarize_mail` reçoivent le message en flux**, par
+    morceaux de 1 Mo, et l'analysent à mesure, sans le garder en un bloc à côté de l'analyse.
+    Mesuré sur des messages de 10 Mo (médiane de cinq processus,
+    `server/scripts/mesure-lecture-imap.ts`) : 54 à 62 Mo au plus fort par lecture au lieu de 62
+    à 77. Un message de plus de 1 Mo demande un
+    aller-retour de plus au serveur par mégaoctet (dix pour 10 Mo : 1,2 s au lieu de 0,75 s à 50 ms
+    du serveur) ; un message plus petit, une seule demande, comme avant. Les morceaux de 64 Ko
+    d'imapflow, qui épargnaient un peu plus, sont écartés : 150 allers-retours, 8,7 s par message à
+    50 ms. Les pièces gardent leurs numéros, y compris pour un message joint en pièce jointe et un
+    texte nommé sans disposition, les deux formes où `BODYSTRUCTURE` diverge. Rien n'est marqué lu.
+    La messagerie reste coupée par défaut, et ses limites ne changent pas.
+  - **Le pire cas en mémoire de l'OCR compte le premier PDF de chaque personne** : 208 Mo avec le
+    plafond de #389 (10 premiers PDF de leur voie et 16 derrière), 640 Mo sans lui (10 et 70). Le
+    guide du RSSI disait 128 et 560 Mo. Le calcul est écrit dans `pdf-ocr.ts` et dans le guide.
+    La même omission valait pour les PDF lus sur place (#350) : 400 Mo au pire avec leur plafond
+    (18 premiers PDF de leur voie et 32 derrière), 1 152 Mo sans lui, au lieu de 256 Mo et 1 Go.
+  - **Le test du plafond de l'OCR échoue sur le nombre de PDF admis**, en une seconde, et non plus
+    sur son délai de 5 s quand le plafond manque.
+  - **L'en-tête de `transient.ts` dit tout ce qui est relancé**, comme le guide du RSSI depuis #389.
+
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
 
