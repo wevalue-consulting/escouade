@@ -6,6 +6,7 @@
  * (`THREAD_STORE=postgres`, runner persistant sur la base). Le mode CopilotKit Intelligence est
  * retiré, avec son code (voir `runtimeCapabilities`).
  */
+import { type AppTheme, parseAppTheme } from "@openbot/shared/app-theme";
 import { listenPort } from "@openbot/shared/listen-port";
 import { BROWSER_URL_ENV } from "@openbot/shared/openbot-browser";
 import {
@@ -455,6 +456,13 @@ export type DeploymentConfig = {
    * proxies the API here, so the server stays an API and nothing shadows a route.
    */
   appDistDir?: string;
+  /**
+   * Escouade (#3) : le thème de l'application, lu de OPENBOT_THEME (`parseAppTheme`). `default`, le
+   * thème Escouade, sans la variable ; `dsfr`, les couleurs du Système de Design de l'État, réservé
+   * aux services de l'État. Toute autre valeur refuse le démarrage. Il ne sert qu'à la page que ce
+   * serveur sert avec l'application compilée (`appDistDir`, voir app-theme.ts).
+   */
+  theme: AppTheme;
   /**
    * The Bot computer. Absent means the feature is off and its routes are not mounted, rather than
    * mounted and failing: a capability that is not configured should be missing, not broken.
@@ -1804,6 +1812,7 @@ export function loadConfig(
     ...(optional(environment, "APP_DIST_DIR")
       ? { appDistDir: optional(environment, "APP_DIST_DIR") as string }
       : {}),
+    theme: parseAppTheme(optional(environment, "OPENBOT_THEME")),
     computer: computerConfig(environment),
     ...browserConfig(environment),
     handoff: handoffCaps(environment),

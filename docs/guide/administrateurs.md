@@ -314,6 +314,123 @@ votre paquet ne le livre pas : c'est un dessin, pas un collègue. L'image de l'�
 premier avec la pastille du béret. La fin de la création d'un collègue IA montre la tête qu'on lui a
 choisie.
 
+## Thème DSFR (services de l'État)
+
+**Disponible : les couleurs et les jetons du DSFR.** Par défaut, Escouade a le thème de son site
+(`OPENBOT_THEME=default`). Avec `OPENBOT_THEME=dsfr`, l'application prend les couleurs du Système de
+Design de l'État (DSFR, version 1.15.4), en clair comme en sombre.
+
+### Qui a le droit de l'activer
+
+Le DSFR est l'identité numérique de l'État. Ses
+[modalités d'utilisation](https://github.com/GouvernementFR/dsfr/blob/main/doc/legal/cgu.md)
+(version 1.0.1 du 20 juillet 2026) le réservent :
+
+- aux **services de l'État** : administrations centrales et leurs directions, délégations
+  interministérielles, préfectures, ambassades et services déconcentrés (§4) ;
+- aux **prestataires** qui travaillent pour l'un d'eux, avec les mêmes droits et obligations (§4) ;
+- aux **opérateurs de l'État**, pour leur mission de service public seulement, et après un agrément
+  avec leur ministère de tutelle (§10).
+
+**Dans tous les cas, l'instance est servie sous un nom de domaine en `.gouv.fr`.** Les ressources du
+DSFR n'ont pas d'autre destination que les sites exploités en `.gouv.fr` et les applications mobiles
+de l'État (§14) : une instance d'Escouade servie sur un autre domaine n'active pas le thème, quel que
+soit le service qui la déploie.
+
+Toute création ou refonte d'un site ou d'une application de l'État passe par l'agrément du Service
+d'Information du Gouvernement (SIG) : un agrément de principe avant de commencer, un agrément
+définitif avant la mise en ligne (§46 à §48). Les collectivités territoriales ne figurent pas dans
+ces modalités, et le [`LICENSE.md`](https://github.com/GouvernementFR/dsfr/blob/main/LICENSE.md) du
+DSFR précise qu'il ne doit pas être utilisé par des entités extérieures à l'administration ni
+répliqué hors d'un nom de domaine en `.gouv.fr`.
+
+**Jamais sur une démonstration, ni sur un site ou une instance de WeValue.** C'est le service qui
+déploie qui décide d'activer le thème, et qui en répond : Escouade ne vérifie pas qui l'active.
+
+### L'activer
+
+Dans `.env`, puis redémarrez le serveur :
+
+```bash
+OPENBOT_THEME=dsfr
+```
+
+`default` (ou la variable absente) garde le thème Escouade. Toute autre valeur refuse le démarrage,
+avec ce message : « La valeur “…” de OPENBOT_THEME n'est pas reconnue : les valeurs admises sont
+default (le thème Escouade) et dsfr (réservé aux services de l'État). »
+
+Le serveur pose le thème sur la page qu'il sert avec l'application compilée (`APP_DIST_DIR`, posée
+dans l'image) : la page est aux couleurs du DSFR dès son premier affichage, sans script ajouté. Pour
+vérifier : `curl -s <adresse du serveur>/ | grep -o 'data-theme="dsfr"'`. En développement, Vite sert
+la page à la place du serveur et le thème ne s'y voit pas ; pour le voir sur un poste, compilez
+l'application (`bun run --cwd app build`) et lancez le serveur avec `APP_DIST_DIR=<chemin absolu de
+app/dist>` et `OPENBOT_THEME=dsfr`.
+
+Rien n'est chargé depuis un CDN ni depuis un site de l'État : les couleurs sont écrites dans la
+feuille de style de l'application (`app/src/themes/dsfr.css`), et un test vérifie que la feuille
+compilée et la page servie ne nomment que des fichiers du déploiement.
+
+### Ce qui change, et ce qui ne change pas
+
+- **Change** : les couleurs (bleu France, gris, couleurs de succès, d'avertissement et d'erreur du
+  DSFR), les coins (boutons droits, le reste à peine arrondi), la police (Marianne si vous la servez,
+  Arial sinon, la police de repli du DSFR) et le bandeau, blanc avec un filet comme l'en-tête du DSFR.
+  L'avertissement et le refus ont chacun leur couleur, ce que le thème Escouade ne fait pas.
+- **Ne change pas** : la disposition des écrans, les libellés, les avatars des collègues IA et le
+  logo d'Escouade. Les composants restent ceux de l'application : ce ne sont pas les composants du
+  DSFR (`fr-header`, `fr-sidemenu`, `fr-badge`…), dont le paquet n'est pas embarqué.
+- **Aucune couleur du DSFR n'est retouchée** : ses Fondamentaux ne peuvent pas être modifiés (§14),
+  et chaque couleur garde son rôle, en clair comme en sombre. Les composants d'Escouade n'étant pas
+  ceux du DSFR, quelques textes y restent **sous le contraste AA du RGAA** (4,5:1) :
+  - en clair, le libellé rouge d'un bouton destructif survolé (3,98:1) ;
+  - en sombre, le rouge d'un bouton destructif, d'une pastille « refusé » ou d'une ligne retirée
+    d'un diff, sur sa teinte (4,44:1, et 4,07:1 au survol du bouton) ;
+  - en sombre, l'indication grise d'un champ vide (2,71:1), et le texte d'un bouton contour ou d'une
+    liste survolés (3,06:1).
+
+  Ces contrastes sont à corriger dans les composants, et non dans les couleurs. D'ici là, signalez-les
+  dans la déclaration d'accessibilité du service. Le détail est dans `app/tests/design-tokens.test.ts`,
+  qui les liste un à un.
+
+### Ce qu'Escouade ne livre pas : Marianne et le bloc-marque
+
+- **La police Marianne** est exclue de la licence du DSFR et soumise à ses propres conditions
+  d'utilisation ([info.gouv.fr, « La typographie »](https://www.info.gouv.fr/marque-de-letat/la-typographie),
+  §20 des modalités). Escouade, logiciel libre publié par un acteur privé, ne la distribue pas.
+- **Le bloc-marque** (Marianne, « République française », la devise) fait partie de la Marque de
+  l'État (§4 et §20). Il n'est pas dessiné : le bandeau montre le logo et le nom d'Escouade. Aucun
+  réglage ne l'ajoute aujourd'hui.
+
+### Ajouter Marianne de votre côté
+
+Sans rien faire, l'application s'affiche en Arial, ou en Marianne sur les postes où elle est
+installée. Pour la servir depuis le déploiement :
+
+1. Procurez-vous les fichiers sous votre propre droit d'usage : ils sont dans le paquet
+   `@gouvfr/dsfr`, dossier `dist/fonts/` (son installation demande d'accepter les modalités
+   d'utilisation du DSFR).
+2. Déposez ces huit fichiers dans un dossier `fonts/marianne/` à côté de l'application compilée,
+   c'est-à-dire `/app/app/dist/fonts/marianne/` dans l'image : `Marianne-Light.woff2`,
+   `Marianne-Light_Italic.woff2`, `Marianne-Regular.woff2`, `Marianne-Regular_Italic.woff2`,
+   `Marianne-Medium.woff2`, `Marianne-Medium_Italic.woff2`, `Marianne-Bold.woff2`,
+   `Marianne-Bold_Italic.woff2`. Par un volume monté en lecture seule, par exemple avec Compose :
+
+   ```yaml
+   services:
+     server:
+       volumes:
+         - ./marianne:/app/app/dist/fonts/marianne:ro
+   ```
+
+   ou par une image dérivée de celle d'Escouade (`COPY` des fichiers au même endroit), construite et
+   gardée chez vous.
+3. Redémarrez. Au démarrage, le serveur vérifie les huit fichiers : s'il en manque un, il refuse de
+   démarrer et nomme ceux qui manquent. Quand ils y sont, la page lie `/fonts/marianne.css`, qui les
+   déclare. Sans le dossier, cette feuille n'est pas liée et aucun fichier de Marianne n'est demandé.
+
+Ne déposez jamais ces fichiers dans le dépôt d'Escouade : un test refuse toute police Marianne dans
+`app/`.
+
 ## Brancher Albert
 
 **Disponible.** Albert est compatible avec l'API d'OpenAI. Dans `.env` :

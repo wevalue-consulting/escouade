@@ -37,13 +37,16 @@ WeValue n'y ont pas droit. D'où deux thèmes :
 1. **Thème Escouade, par défaut** : celui du site escouade-site. Police DM Sans (texte et titres),
    le fichier du site servi par le déploiement (`app/src/assets/fonts/dm-sans.woff2`), jamais depuis
    Google Fonts ni un CDN. Couleurs ci-dessous, aucune de la Marque État.
-2. **Thème DSFR**, activé par `OPENBOT_THEME=dsfr` pour un client de l'État (tâche 3) : composants,
-   couleurs et police Marianne du paquet `@gouvfr/dsfr`, servis depuis le déploiement, jamais depuis un
-   CDN.
+2. **Thème DSFR**, activé par `OPENBOT_THEME=dsfr` pour un service de l'État (#3) : les couleurs et
+   les jetons du DSFR 1.15.4, écrits sur les jetons de l'application (`app/src/themes/dsfr.css`),
+   servis par le déploiement, jamais par un CDN. Police Arial, la police de repli du DSFR, ou Marianne
+   quand le service de l'État la dépose lui-même : ni Marianne ni le bloc-marque ne sont livrés (voir
+   le [guide de l'administrateur](../guide/administrateurs.md#thème-dsfr-services-de-létat)).
 
 Les maquettes fixent ce qui ne change pas d'un thème à l'autre : la disposition des écrans, l'ordre
-des informations, les libellés, les avatars et les états. Avec le thème DSFR, les composants du DSFR
-priment sur le dessin des maquettes ; le tableau de correspondance indique lesquels prendre.
+des informations, les libellés, les avatars et les états. Le thème DSFR garde les composants de
+l'application et leur donne les couleurs du DSFR ; le tableau de correspondance indique les
+composants du DSFR dont ils prennent la place, pour le jour où le paquet serait embarqué.
 
 ### Couleurs du thème Escouade
 
@@ -87,9 +90,13 @@ Les états prennent ces jetons, jamais une teinte de Tailwind (`text-amber-600` 
 est en train de faire. `design-tokens.test.ts` refuse toute teinte de la palette dans l'app. Le site
 n'a que deux encres d'état : un avertissement prend la même que le refus, et le mot qui l'accompagne
 dit la différence. Aucun état ne se dit par la couleur seule (WCAG 2.2, 1.4.1) : un mot ou une
-icône le porte aussi. Pour le thème DSFR, chaque jeton a son pendant : `--success`, `--warning` et
+icône le porte aussi. Le thème DSFR donne à chaque jeton son pendant : `--success`, `--warning` et
 `--destructive` pour les couleurs « success », « warning » et « error », leurs fonds pour les
-« background-contrast » correspondants.
+« background-contrast » correspondants ; l'avertissement et le refus y ont chacun leur couleur.
+`app/tests/theme-dsfr.test.ts` fige ces valeurs, sans aucune retouche des couleurs du DSFR (§14 de
+ses modalités). `design-tokens.test.ts` vérifie les mêmes paires de contraste que pour le thème
+Escouade, et liste une à une celles qui restent sous l'AA dans nos composants (le bouton destructif
+sur sa teinte, l'indication d'un champ en sombre) : elles se corrigent dans les composants.
 
 Suivant les guides Modern Web Guidance de Chrome, les barres de défilement gardent la largeur du
 navigateur et un curseur à 3:1. En couleurs forcées (contraste élevé de Windows), la ligne choisie de
