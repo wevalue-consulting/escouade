@@ -489,8 +489,9 @@ const MUTANTS: Mutant[] = [
   {
     name: "le détail d'une erreur n'est pas coupé à 300 caractères",
     file: GRIST,
-    from: 'return typeof said === "string" ? said.slice(0, 300) : "";',
-    to: 'return typeof said === "string" ? said : "";',
+    // #367, point 5 : le détail suit la règle de l'erreur de Graph ; la coupe est la même.
+    from: "? markdownText(cutAtCodeUnits(surUneLigne(said).trim(), 300))",
+    to: "? markdownText(surUneLigne(said).trim())",
     suite: TRANSPORT_SUITE,
   },
   {

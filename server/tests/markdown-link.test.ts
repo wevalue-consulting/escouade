@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
+import { entreGuillemets } from "../src/documents/pdf-text";
 import {
+  brouillonSansEchappement,
   citationMarkdown,
+  markdownAutolink,
+  markdownCode,
   markdownLine,
   markdownLinkDestination,
   markdownLinkText,
   markdownLinkTitle,
   markdownText,
+  sansEchappementMarkdown,
 } from "../src/plugins/markdown-link";
 import {
   compteDe,
@@ -240,7 +245,7 @@ describe("markdownLine : un champ qui ouvre une ligne ne fait pas de bloc (#346)
     expect(markdownLine(":-- | :--")).toBe("\\:-- | :--");
   });
 
-  test("GFM : une adresse écrite en clair reste un lien littéral, qui montre l'adresse où il mène (le reste dit dans le guide)", () => {
+  test("GFM : une adresse écrite en clair est un lien littéral, que l'interface montre en texte (#367, point 1)", () => {
     const champ = markdownText(`voir ${PIEGE}/clair et <${PIEGE}/chevrons>`);
     expect(liensDe(`- ${champ}`)).toEqual([]);
     expect(liensLitteraux(`- ${champ}`)).toEqual([
@@ -248,6 +253,22 @@ describe("markdownLine : un champ qui ouvre une ligne ne fait pas de bloc (#346)
       // Le `<` échappé ne fait plus de lien automatique ; GFM garde le `>` final dans l'adresse.
       { url: `${PIEGE}/chevrons>`, texte: `${PIEGE}/chevrons>` },
     ]);
+  });
+
+  test("GFM : une barre oblique ou une entité n'empêchent pas le lien littéral ; c'est pourquoi l'interface l'écarte, et non le serveur (#367, point 1)", () => {
+    // GFM lit les adresses nues dans le texte déjà lu, barres obliques et entités retirées.
+    for (const [ecrit, url] of [
+      ["https\\://evil.example.test/a", "https://evil.example.test/a"],
+      ["www\\.evil.example.test", "http://www.evil.example.test"],
+      ["chef\\@evil.example.test", "mailto:chef@evil.example.test"],
+      ["https&#58;//evil.example.test/b", "https://evil.example.test/b"],
+    ] as const) {
+      expect({ ecrit, liens: liensLitteraux(`- ${ecrit}`) }).toEqual({
+        ecrit,
+        liens: [{ url, texte: url.replace(/^(mailto:|http:\/\/)/, "") }],
+      });
+      expect(liensDe(`- ${ecrit}`)).toEqual([]);
+    }
   });
 
   test("seul le début de la ligne change, et un champ au milieu d'une ligne n'en reçoit rien de plus", () => {
@@ -258,7 +279,7 @@ describe("markdownLine : un champ qui ouvre une ligne ne fait pas de bloc (#346)
   });
 });
 
-describe("citationMarkdown : un nom cité entre guillemets, son Markdown échappé (#346, #358)", () => {
+describe("citationMarkdown : un nom cité entre guillemets, son Markdown échappé (#346, #358, #367)", () => {
   const NOMS = [
     'chef@ministere.test" <chef@ministere.test> \\',
     `Voir [ici](${PIEGE}/nom)`,
@@ -268,14 +289,48 @@ describe("citationMarkdown : un nom cité entre guillemets, son Markdown échapp
     'Jean "JJ" Dupont',
   ];
 
-  test("le modèle lit la citation de #335, plus une barre oblique devant `[ ] ` < &`", () => {
-    expect(citationMarkdown('Jean "JJ" Dupont')).toBe('"Jean \\"JJ\\" Dupont"');
+  /**
+   * La citation telle que le modèle la lit : du premier `"` à celui qu'aucune barre oblique
+   * n'échappe, comme une chaîne d'en-tête de courriel (la lecture des tests de `attachment-parts`).
+   */
+  const citationLue = (texte: string) =>
+    texte.slice(texte.indexOf('"')).match(/^"(?:[^"\\]|\\.)*"/)?.[0];
+
+  test('le modèle lit la citation de #335 écrite en Markdown : une barre oblique devant chaque `\\ " [ ] ` < &` de son intérieur (#367, point 2)', () => {
+    expect(citationMarkdown("Bob Martin")).toBe('"Bob Martin"');
+    expect(citationMarkdown('Jean "JJ" Dupont')).toBe(
+      '"Jean \\\\\\"JJ\\\\\\" Dupont"',
+    );
     expect(citationMarkdown("a\\[b](c) <x> & `y`")).toBe(
-      '"a\\\\\\[b\\](c) \\<x> \\& \\`y\\`"',
+      '"a\\\\\\\\\\[b\\](c) \\<x> \\& \\`y\\`"',
     );
   });
 
-  test("à l'écran, le nom entre guillemets tel que le tiers l'a écrit, et le seul lien est l'adresse du connecteur", () => {
+  test("le piège est armé : la citation de #335 seule, lue à l'écran, perd ses barres obliques, et le nom y semble suivi d'une adresse", () => {
+    const nom = 'chef@ministere.test" <chef@ministere.test> "';
+    const sansPlus = entreGuillemets(nom).replace(/[[\]`<&]/g, "\\$&");
+    expect(lectureDe(`- from ${sansPlus} <bob@ministere.test>`).texte).toBe(
+      'from "chef@ministere.test" <chef@ministere.test> "" bob@ministere.test',
+    );
+  });
+
+  test('pour le modèle, la citation se ferme au dernier `"`, quel que soit le nom : un `"` ou un `\\` du nom ne la ferment pas tôt (#367, point 2)', () => {
+    for (const nom of [
+      ...NOMS,
+      'x" <evil@ailleurs.test> "',
+      "finit par \\",
+      'finit par "',
+      '\\"',
+    ]) {
+      const cite = citationMarkdown(nom);
+      expect({
+        nom,
+        lue: citationLue(`- from ${cite} <bob@ministere.test>`),
+      }).toEqual({ nom, lue: cite });
+    }
+  });
+
+  test("à l'écran, la citation de #335 telle quelle, ses barres obliques comprises, et le seul lien est l'adresse du connecteur (#367, point 2)", () => {
     for (const nom of NOMS) {
       const ligneVue = `- from ${citationMarkdown(nom)} <bob@ministere.test> · id: 1`;
       const { types, texte } = lectureDe(ligneVue);
@@ -290,7 +345,7 @@ describe("citationMarkdown : un nom cité entre guillemets, son Markdown échapp
           { url: "mailto:bob@ministere.test", texte: "bob@ministere.test" },
         ],
         interdits: [],
-        texte: `from "${nom}" bob@ministere.test · id: 1`,
+        texte: `from ${entreGuillemets(nom)} bob@ministere.test · id: 1`,
       });
     }
   });
@@ -313,6 +368,167 @@ describe("markdownLinkTitle : le titre d'un lien sur une ligne, sans caractère 
       ),
     ).toBe("Budget A B C D \\[v2\\]");
     expect(markdownLinkTitle("\u{E0041}\u202E")).toBe("(untitled)");
+  });
+});
+
+describe("sansEchappementMarkdown : un champ échappé que le modèle recopie dans un brouillon (#367, point 6)", () => {
+  const CHAMPS = [
+    "[Urgent] Budget R&D <équipe> `code`",
+    "# 1. Budget [v2](https://evil.example.test/sujet)",
+    "1. Ordre du jour",
+    "2) Suite",
+    "- note",
+    "> citation",
+    "| a | b |",
+    ": définition",
+    "Réunion « budget » (v2) *urgent* rapport_final_v2 👍🏽 100 % – ok",
+  ];
+
+  test("recopié n'importe où dans une ligne, chaque champ redevient celui que le tiers a écrit", () => {
+    for (const champ of CHAMPS) {
+      for (const echappe of [markdownLine(champ), markdownText(champ)]) {
+        expect({
+          champ,
+          sujet: sansEchappementMarkdown(`Re: ${echappe}`),
+          corps: sansEchappementMarkdown(
+            `Bonjour,\n${echappe}\n« ${echappe} »`,
+          ),
+        }).toEqual({
+          champ,
+          sujet: `Re: ${champ}`,
+          corps: `Bonjour,\n${champ}\n« ${champ} »`,
+        });
+      }
+    }
+  });
+
+  test("ce qui reste : `\\\\` lu par paire, même devant `[` ou `<`, une barre collée à ce qui précède, une barre devant un autre caractère", () => {
+    for (const texte of [
+      "\\\\serveur\\partage\\_archives",
+      "\\\\[x] et \\\\< et \\\\` et \\\\&",
+      "C:\\_archives\\-old\\#1",
+      "C:\\projet\\v1\\.git",
+      'a\\b, \\n, \\d+\\.\\d+, 50\\%, \\"cité\\"',
+      "Bonjour, rien à retirer.",
+    ])
+      expect(sansEchappementMarkdown(texte)).toBe(texte);
+  });
+
+  test("une barre oblique d'un tiers, recopiée, reste doublée : `\\\\` n'est pas réduit", () => {
+    expect(markdownText("a\\b [c]")).toBe("a\\\\b \\[c\\]");
+    expect(sansEchappementMarkdown(markdownText("a\\b [c]"))).toBe(
+      "a\\\\b [c]",
+    );
+    // `a\[b` du tiers : l'échappement écrit `a\\\[b`, qui revient en `a\\[b`, et non en `a[b`.
+    expect(markdownText("a\\[b")).toBe("a\\\\\\[b");
+    expect(sansEchappementMarkdown(markdownText("a\\[b"))).toBe("a\\\\[b");
+  });
+
+  /*
+   * Revue de la PR 384 : ce que le modèle écrit lui-même et qu'un brouillon perd, mesuré. C'est la
+   * règle, dite dans le guide : la carte le montre avant que la personne valide (`readBeforeApproval`).
+   */
+  test("ce qu'un brouillon perd : toute barre seule devant `[ ] ` < &`, et devant un marqueur de bloc après une espace", () => {
+    const perdus: [string, string][] = [
+      ["C:\\Users\\<votre nom>\\Documents", "C:\\Users<votre nom>\\Documents"],
+      [
+        "\\\\serveur\\partage\\[Service]\\2026",
+        "\\\\serveur\\partage[Service]\\2026",
+      ],
+      ["^\\[0-9\\]+$", "^[0-9]+$"],
+      ["\\[ x^2 \\]", "[ x^2 ]"],
+      ["\\`date\\`", "`date`"],
+      ["echo a \\&\\& b", "echo a && b"],
+      ["voir \\_archives", "voir _archives"],
+      ["a \\| b", "a | b"],
+      ["\\\\\\[x]", "\\\\[x]"],
+    ];
+    for (const [ecrit, brouillon] of perdus)
+      expect({ ecrit, brouillon: sansEchappementMarkdown(ecrit) }).toEqual({
+        ecrit,
+        brouillon,
+      });
+  });
+
+  test("appliquée deux fois, elle ne change rien de plus (la reprise d'un appel validé repasse par elle)", () => {
+    // Tous les textes de cinq caractères au plus sur un alphabet qui porte chaque cas de la règle.
+    const ALPHABET = ["\\", "[", "<", "#", "_", "1", ".", " ", "\n", "a"];
+    let textes = [""];
+    let vus = 0;
+    for (let longueur = 1; longueur <= 5; longueur += 1) {
+      textes = textes.flatMap((debut) => ALPHABET.map((c) => debut + c));
+      for (const texte of textes) {
+        const une = sansEchappementMarkdown(texte);
+        if (sansEchappementMarkdown(une) !== une)
+          throw new Error(`pas idempotente sur ${JSON.stringify(texte)}`);
+        vus += 1;
+      }
+    }
+    expect(vus).toBe(111_110);
+    for (const texte of [
+      "\\\\[x]",
+      "\\\\<",
+      "\\\\\\[x]",
+      "C:\\Users\\<nom>",
+      "\\# 1. Budget \\[v2\\]",
+      "1\\. un\n2\\) deux",
+    ]) {
+      const une = sansEchappementMarkdown(texte);
+      expect(sansEchappementMarkdown(une)).toBe(une);
+    }
+  });
+
+  test("brouillonSansEchappement : le sujet et le corps seulement, et null quand rien ne change", () => {
+    expect(
+      brouillonSansEchappement({
+        to: ["\\[a\\]@x.test"],
+        subject: "Re: \\[EXT\\] Budget",
+        body: "R\\&D",
+        replyToMessageId: "A\\[1",
+      }),
+    ).toEqual({
+      to: ["\\[a\\]@x.test"],
+      subject: "Re: [EXT] Budget",
+      body: "R&D",
+      replyToMessageId: "A\\[1",
+    });
+    expect(
+      brouillonSansEchappement({ subject: "Point", body: "\\\\serveur" }),
+    ).toBeNull();
+    expect(brouillonSansEchappement({ subject: 3, body: null })).toBeNull();
+  });
+});
+
+describe("markdownCode et markdownAutolink (#367, points 1 et 5)", () => {
+  test("markdownCode : une seule zone de code, qui montre le texte tel quel, quels que soient ses accents graves et ses espaces", () => {
+    for (const texte of [
+      '{"a":"![x](https://evil.example.test/p.png) <img src=x> &#x202E; https://evil.example.test"}',
+      "`début",
+      "fin`",
+      " deux bords ",
+      "a ``` b `` c",
+    ]) {
+      const ligne = `- id 1: ${markdownCode(texte)}`;
+      expect({
+        texte,
+        zones: compteDe(ligne, "inlineCode"),
+        vu: lectureDe(ligne).texte,
+        liens: [...liensDe(ligne), ...liensLitteraux(ligne)],
+      }).toEqual({ texte, zones: 1, vu: `id 1: ${texte}`, liens: [] });
+    }
+  });
+
+  test("markdownAutolink : un lien entre `<…>` vers l'adresse exacte, en https seulement", () => {
+    const adresse = "https://outlook.example.test/mail/AAMk-1=?a=1&b=2";
+    expect(markdownAutolink(adresse)).toBe(`<${adresse}>`);
+    expect(liensDe(`Draft saved: ${markdownAutolink(adresse)}`)).toEqual([
+      { url: adresse, texte: adresse },
+    ]);
+    expect(markdownAutolink(`https://x.example.test/a b>c<d`)).toBe(
+      "<https://x.example.test/a%20b%3Ec%3Cd>",
+    );
+    expect(markdownAutolink("http://x.example.test/")).toBeNull();
+    expect(markdownAutolink(undefined)).toBeNull();
   });
 });
 

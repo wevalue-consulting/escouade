@@ -90,6 +90,12 @@ Rien n'est téléchargé d'ailleurs : c'est la même application, servie par vot
 Soyez précis sur le résultat attendu : le document à produire, le ton, la date limite, la personne
 concernée. Le collègue IA vous montre ce qu'il fait au fur et à mesure.
 
+**Ce qu'une étape a rapporté** (un courriel lu, une liste de fichiers, une ligne de tableau) peut
+porter ce qu'une autre personne a écrit. Une adresse écrite en clair (`https://…`, `www.…`, un
+courriel) s'y lit en texte, sans s'ouvrir d'un clic : rien ne dit qui l'a écrite (#367). Les liens
+qu'Escouade pose lui-même, vers un courriel, un document ou un fichier, restent cliquables. Dans la
+réponse du collègue IA, les adresses restent des liens.
+
 **Son raisonnement**, quand le modèle l'envoie, s'affiche pendant qu'il arrive, sous « Réflexion… ».
 Il se replie en une ligne « Raisonnement » dès que la réponse ou une action commence, et reste replié
 quand vous rouvrez la conversation : cliquez dessus pour le relire. Un modèle qui raisonne avant
@@ -454,6 +460,14 @@ fichiers, avec vos droits.
 
 - **Courriels** : il cherche, lit, résume et prépare des brouillons, rangés dans vos Brouillons
   Outlook. **Il n'envoie jamais un courriel** : c'est vous qui relisez et envoyez depuis Outlook.
+  Un sujet qu'il reprend d'un courriel (`[Urgent] R&D`) s'écrit dans le brouillon tel qu'il était,
+  sans les barres obliques qu'il lit devant certains signes (#367). **Ce qu'un brouillon perd**,
+  même quand c'est le collègue IA qui l'a écrit : une barre oblique inverse `\` placée juste devant
+  `[`, `]`, un accent grave, `<` ou `&` ; et celle placée devant `#`, `>`, `-`, `*`, `_` ou `|` en
+  début de ligne ou après une espace. Ainsi, un chemin `C:\Users\<nom>` devient `C:\Users<nom>`,
+  une expression `\[0-9\]` devient `[0-9]`, et du LaTeX `\[ x \]` devient `[ x ]`. Deux barres de
+  suite restent (`\\serveur\partage`). Si une règle vous soumet le brouillon, la carte le montre
+  déjà tel qu'il s'écrira : corrigez-le dans Outlook avant de l'envoyer.
 - **Agenda** : il lit votre agenda et propose des créneaux libres, pour vous et vos collègues. Pour
   créer une invitation, il s'arrête **à chaque fois** sur une carte : l'invitation part chez les
   invités dès qu'elle est créée. Seuls **Autoriser une fois** et **Refuser** sont proposés. La carte
@@ -495,7 +509,12 @@ routine lancée sans vous ne l'ouvre pas.
   passe 200 caractères, vous est montré nettoyé ou coupé, avec une mention, et le collègue IA ne
   l'ouvre pas. Ouvrez-le vous-même dans votre messagerie.
 - **Brouillons** : il prépare un brouillon dans votre dossier des brouillons, pour des adresses de
-  votre organisation ; vous l'envoyez vous-même depuis votre messagerie. Ce dossier est celui que
+  votre organisation ; vous l'envoyez vous-même depuis votre messagerie. Un sujet qu'il reprend
+  d'un courriel s'y écrit tel qu'il était, sans les barres obliques qu'il lit devant `[`, `&` ou `<`
+  (#367). Un brouillon perd les mêmes barres obliques que dans Microsoft 365 (plus haut), même
+  écrites par le collègue IA : un chemin `C:\Users\<nom>` y devient `C:\Users<nom>`. La carte, si
+  une règle vous soumet le brouillon, le montre déjà tel qu'il s'écrira. Un envoi, lui, part tel
+  que la carte le montre, sans rien retirer. Ce dossier est celui que
   votre messagerie déclare comme tel, sinon un dossier `Drafts` ou `Brouillons` à la racine de votre
   boîte, jamais un dossier rangé sous un autre. S'il n'y en a pas, le collègue IA vous le dit.
 - **Envoyer** : seulement à des adresses de votre organisation, et seulement après votre

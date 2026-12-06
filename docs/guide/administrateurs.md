@@ -1212,6 +1212,12 @@ carte ne montrerait pas en entier, ou qui serait refusée ensuite, est refusée 
 formule, un document hors de l'organisation réservée. Le collègue IA lit pourquoi, et peut découper
 l'écriture.
 
+**Ce que la conversation montre d'une lecture** : chaque enregistrement en JSON, dans une zone de code
+(#367). Un texte qu'une personne a mis dans une cellule y reste du texte : ni image chargée à
+l'affichage, ni lien, ni mise en forme. Les caractères invisibles (forçages de direction, étiquettes)
+en sont retirés, comme de tout ce que lit le collègue IA. Le nom d'un document, d'un dossier et le
+libellé d'une colonne n'écrivent pas de Markdown non plus.
+
 **Le registre** d'Escouade inscrit chaque appel avec qui l'a demandé, le collègue IA, la décision et
 les identifiants touchés (document, table, enregistrements), jamais les valeurs. Celui de Grist ne
 voit que le compte de service.

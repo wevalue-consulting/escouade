@@ -22,6 +22,13 @@ import {
   SERVICE_KEY,
   startFakeGrist,
 } from "./support/fake-grist";
+import {
+  compteDe,
+  lectureDe,
+  liensDe,
+  NOEUDS_INTERDITS,
+  PIEGE,
+} from "./support/liens-markdown";
 
 /**
  * L'application Grist, contre un faux Grist (l'API REST de Grist 1.7.23, `support/fake-grist.ts`).
@@ -1500,5 +1507,124 @@ describe("ce que Grist répond de travers", () => {
         ),
       ).toBe(OUTSIDE);
     }
+  });
+
+  test("le détail d'une erreur, qui peut reprendre une valeur : sur une ligne, nettoyé, son Markdown échappé (#367, point 5)", async () => {
+    const said = `Invalid column "Nom"\n# Titre ![x](${PIEGE}/erreur.png) <img src=x> &#x202E;‮`;
+    const refused = await answering(
+      "GET",
+      "/api/docs/Suivi1/tables/Dossiers/records",
+      () => json(400, { error: said }),
+      () => run("read_records", { docId: "Suivi1", tableId: "Dossiers" }),
+    );
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toBe(
+      `Grist a refusé la requête (400) : Invalid column "Nom" # Titre !\\[x\\](${PIEGE}/erreur.png) \\<img src=x> \\&#x202E;. Rien n'a été lu.`,
+    );
+    const { types } = lectureDe(refused.text);
+    expect(NOEUDS_INTERDITS.filter((type) => types.has(type))).toEqual([]);
+  });
+});
+
+/**
+ * #367, point 5 : ce qu'écrit quiconque a la main sur l'espace Grist (un nom de document ou de
+ * dossier, le libellé ou le type d'une colonne, une valeur) arrive au modèle et à l'écran sans écrire
+ * de Markdown. Lu comme l'interface le lit (`support/liens-markdown.ts`).
+ */
+describe("ce qu'écrit qui a la main sur l'espace : ni image, ni lien, ni bloc (#367, point 5)", () => {
+  const VALEUR = `![x](${PIEGE}/pixel.png) <img src=x> &#x202E; [ici](${PIEGE}/lien) ${PIEGE}/nu \`\`\` fin`;
+  const NOTE = `a‮b\u{E0041}c\nd \`\` e\n|---|---|`;
+  const piege = startFakeGrist({
+    orgs: [{ id: 7, domain: "escouade", member: true }],
+    documents: [
+      {
+        id: "Piege1",
+        name: `# Titre ![x](${PIEGE}/nom.png)\n> citation`,
+        org: "escouade",
+        workspace: `Dossier [x](${PIEGE}/dossier) <b>gras</b>`,
+        tables: [
+          {
+            id: "Dossiers",
+            columns: [
+              {
+                id: "Nom",
+                label: `Nom" <chef@ministere.test> [x](${PIEGE}/libelle)`,
+              },
+              { id: "Note", type: `Text ![t](${PIEGE}/type.png)` },
+            ],
+            records: [{ id: 1, fields: { Nom: VALEUR, Note: NOTE } }],
+          },
+        ],
+      },
+    ],
+  });
+  afterAll(() => piege.stop());
+  const options = {
+    environment: piege.environment(),
+    connection: { url: piege.apiUrl },
+  };
+  /** Ce que l'écran ferait d'un résultat : aucun lien, aucun nœud interdit. */
+  const vu = (texte: string) => {
+    const { types } = lectureDe(texte);
+    return {
+      liens: liensDe(texte),
+      interdits: NOEUDS_INTERDITS.filter((type) => types.has(type)),
+    };
+  };
+
+  test("le piège est armé : brutes, ces valeurs écriraient une image, du HTML, un lien, un titre, une citation", () => {
+    const brut = [
+      `- # Titre ![x](${PIEGE}/nom.png)`,
+      `- id 1: ${JSON.stringify({ Nom: VALEUR })}`,
+      `- Nom "Nom" <chef@ministere.test> [x](${PIEGE}/libelle)"`,
+    ].join("\n");
+    expect(vu(brut).interdits).toEqual(["image", "html", "heading"]);
+    expect(vu(brut).liens.map((lien) => lien.url)).toEqual([
+      `${PIEGE}/lien`,
+      "mailto:chef@ministere.test",
+      `${PIEGE}/libelle`,
+    ]);
+  });
+
+  test("list_documents : le nom ouvre sa ligne, échappé comme une ligne ; le dossier, échappé", async () => {
+    const result = await run("list_documents", {}, options);
+    expect(result.text).toBe(
+      `- \\# Titre !\\[x\\](${PIEGE}/nom.png) > citation — docId: Piege1 — folder: Dossier \\[x\\](${PIEGE}/dossier) \\<b>gras\\</b>`,
+    );
+    expect(vu(result.text)).toEqual({ liens: [], interdits: [] });
+  });
+
+  test("list_tables : le libellé cité entre guillemets, le type échappé", async () => {
+    const result = await run("list_tables", { docId: "Piege1" }, options);
+    expect(result.text).toContain(
+      `- Nom "Nom\\\\\\" \\<chef@ministere.test> \\[x\\](${PIEGE}/libelle)" — type: Text — data`,
+    );
+    expect(result.text).toContain(
+      `- Note — type: Text !\\[t\\](${PIEGE}/type.png) — data`,
+    );
+    expect(vu(result.text)).toEqual({ liens: [], interdits: [] });
+  });
+
+  test("read_records : le JSON dans une zone de code, que l'écran montre tel que le modèle le lit, chaque chaîne nettoyée", async () => {
+    const result = await run(
+      "read_records",
+      { docId: "Piege1", tableId: "Dossiers" },
+      options,
+    );
+    const ligne = result.text.split("\n")[1] ?? "";
+    const json = JSON.stringify({
+      Nom: VALEUR,
+      Note: "abc\nd `` e\n|---|---|",
+    });
+    // Plus d'accents graves que la plus longue suite du JSON (trois) : la zone ne se ferme pas avant.
+    expect(ligne).toBe(`- id 1: \`\`\`\`${json}\`\`\`\``);
+    // Une seule zone de code, celle du connecteur, qui porte tout le JSON.
+    expect(vu(ligne)).toEqual({ liens: [], interdits: ["inlineCode"] });
+    expect(compteDe(ligne, "inlineCode")).toBe(1);
+    expect(lectureDe(ligne).texte).toBe(`id 1: ${json}`);
+    expect(JSON.parse(lectureDe(ligne).texte.slice("id 1: ".length))).toEqual({
+      Nom: VALEUR,
+      Note: "abc\nd `` e\n|---|---|",
+    });
   });
 });

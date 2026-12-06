@@ -11,6 +11,7 @@ import { createApprovalStore } from "../src/approvals/store";
 import {
   type ApprovalContinuation,
   ApprovalRefusedError,
+  approvalPreview,
   parseApprovalContinuation,
   withApprovalContext,
 } from "../src/approvals/types";
@@ -782,5 +783,100 @@ describe("l'invitation passe par la personne, à chaque fois", () => {
     );
     expect(error).toBeInstanceOf(HeadlessToolSuspension);
     expect(fake.createdEvents).toHaveLength(1);
+  });
+});
+
+/*
+ * #367, point 6, revue de la PR 384 : la carte montre le brouillon tel qu'il s'écrira. Une règle
+ * d'Alice soumet `create_draft` à la carte, pour le collègue IA de ce test seulement. Les barres
+ * obliques recopiées d'un champ échappé sont retirées avant la carte (`readBeforeApproval`), y
+ * compris celle d'un chemin `C:\Users\<nom>` que le modèle écrit lui-même : la personne le voit sur
+ * la carte, et Graph reçoit exactement ce qu'elle a validé.
+ */
+describe("un brouillon soumis : la carte montre ce que Graph reçoit (#367, point 6)", () => {
+  test("le sujet et le corps de la carte sont ceux du brouillon écrit, barres obliques retirées avant elle", async () => {
+    // Un collègue IA à lui, à qui seul la règle s'applique ; retiré à la fin (ses droits avec lui).
+    const botCarte = `${botId}_carte`;
+    await database
+      .insert(agents)
+      .values({
+        id: botCarte,
+        name: botCarte,
+        type: "remote_ag_ui",
+        configuration: {},
+      })
+      .onConflictDoNothing();
+    await database
+      .insert(pluginGrants)
+      .values({
+        kind: "mcp",
+        ref: `${serverId}/create_draft`,
+        agentId: botCarte,
+      })
+      .onConflictDoNothing();
+    await service.createRule(aliceId, {
+      botId: botCarte,
+      toolRef: `${serverId}/create_draft`,
+      effect: "*",
+      scope: "*",
+      behaviour: "ask",
+    });
+    const appel = (continuation: ApprovalContinuation) =>
+      withApprovalContext(continuation, () =>
+        store.callTool({
+          ref: `${serverId}/create_draft`,
+          args: continuation.args as Record<string, unknown>,
+          botId: botCarte,
+          actorId: aliceId,
+        }),
+      );
+    try {
+      const continuation = inConversation("create_draft", {
+        to: ["directrice@example.test"],
+        subject: "Re: \\[EXT\\] Budget R\\&D \\<v2>",
+        body: "Le fichier est dans C:\\Users\\<votre nom>\\Documents, et sur \\\\serveur\\partage.",
+      });
+      const avant = fake.drafts.length;
+      const { error } = await settled(appel(continuation));
+      expect(error).toBeInstanceOf(HeadlessToolSuspension);
+      expect(fake.drafts.length).toBe(avant);
+      const [request] = (await approvals.list(aliceId)).filter(
+        (row) => row.action.toolCallId === continuation.toolCallId,
+      );
+      if (!request)
+        throw new Error("le brouillon n'a pas été soumis à la personne");
+      // Ce que la carte montre : l'aperçu des arguments que la porte a reçus.
+      const carte = approvalPreview(request.action.args) as {
+        to: string[];
+        subject: string;
+        body: string;
+      };
+      expect(carte).toEqual({
+        to: ["directrice@example.test"],
+        subject: "Re: [EXT] Budget R&D <v2>",
+        body: "Le fichier est dans C:\\Users<votre nom>\\Documents, et sur \\\\serveur\\partage.",
+      });
+
+      expect(
+        (await service.decide(aliceId, request.id, "allow_once")).status,
+      ).toBe("approved");
+      await service.resume(aliceId, request.id, {
+        validate: (action) =>
+          service.validateReentry(action, () =>
+            appel(parseApprovalContinuation(action.continuation)),
+          ),
+        execute: (action) =>
+          appel(parseApprovalContinuation(action.continuation)),
+        continue: async () => undefined,
+      });
+      expect(fake.drafts).toHaveLength(avant + 1);
+      expect(fake.drafts.at(-1)?.owner).toBe("alice");
+      expect(fake.drafts.at(-1)?.body).toMatchObject({
+        subject: carte.subject,
+        body: { contentType: "Text", content: carte.body },
+      });
+    } finally {
+      await database.delete(agents).where(eq(agents.id, botCarte));
+    }
   });
 });

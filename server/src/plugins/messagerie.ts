@@ -30,7 +30,12 @@ import {
 } from "../documents/pdf-text";
 import { messagerieFor, messagerieSetupCause } from "./catalogue";
 import { asResult, isTextual } from "./google-drive-rest";
-import { citationMarkdown, markdownLine, markdownText } from "./markdown-link";
+import {
+  brouillonSansEchappement,
+  citationMarkdown,
+  markdownLine,
+  markdownText,
+} from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import {
   type AccesMessagerie,
@@ -613,6 +618,22 @@ function envoiDe(
  * valide jamais ce qui serait refusé ensuite. Un brouillon mal formé ou adressé hors de
  * l'organisation non plus.
  */
+/**
+ * Escouade (#367, point 6) : le sujet et le corps d'un brouillon, sans les barres obliques que le
+ * modèle a recopiées d'un champ échappé, AVANT la carte de validation (`brouillonSansEchappement`,
+ * `markdown-link.ts`). Les arguments rendus remplacent ceux du modèle pour la carte, la règle et
+ * l'écriture (`calls.ts`) : la personne valide le brouillon tel qu'il s'écrira, barres retirées. Pas
+ * `send_mail`, qui part tel que le modèle l'a écrit et que la carte le montre. Aucune connexion.
+ */
+export async function readBeforeApproval(
+  toolName: string,
+  args: Record<string, unknown>,
+): Promise<{ args: Record<string, unknown> } | null> {
+  if (toolName !== "create_draft") return null;
+  const brouillon = brouillonSansEchappement(args);
+  return brouillon ? { args: brouillon } : null;
+}
+
 export async function refusalBeforeApproval(
   toolName: string,
   args: Record<string, unknown>,
@@ -1645,12 +1666,16 @@ async function createDraft(
   acces: AccesMessagerie,
   args: Record<string, unknown>,
 ): Promise<McpCallResult> {
-  const redaction = redactionDansLOrganisation(
+  const verifiee = redactionDansLOrganisation(
     args,
     configuration,
     "create_draft",
   );
-  const noeud = composer(acces, redaction).compile();
+  /*
+   * Le sujet et le corps tels que la carte les a montrés : les barres obliques recopiées d'un champ
+   * échappé sont retirées avant elle (#367, point 6, {@link readBeforeApproval}), pas ici.
+   */
+  const noeud = composer(acces, verifiee).compile();
   const messageId = noeud.messageId();
   const brut = await noeud.build();
   const pose = await avecBoite(configuration.imap, acces, async (client) => {
@@ -1669,13 +1694,13 @@ async function createDraft(
   const dossierPose = nomDeDossier(pose.dossier);
   return {
     ...asResult(
-      `Draft saved in ${dossierPose}${mentionDuNom(pose.dossier)}${pose.uid ? ` (uid ${pose.uid})` : ""}, to ${redaction.destinataires.length} recipient(s). It is NOT sent: the person reviews and sends it from their own mail client.`,
+      `Draft saved in ${dossierPose}${mentionDuNom(pose.dossier)}${pose.uid ? ` (uid ${pose.uid})` : ""}, to ${verifiee.destinataires.length} recipient(s). It is NOT sent: the person reviews and sends it from their own mail client.`,
     ),
     identifiers: {
       folder: dossierPose,
       ...(pose.uid ? { uid: String(pose.uid) } : {}),
       messageId,
-      recipients: capped(redaction.destinataires),
+      recipients: capped(verifiee.destinataires),
     },
   };
 }

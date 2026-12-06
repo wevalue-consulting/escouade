@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
+import { cutAtCodeUnits } from "../channels/text";
+import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { gristFor } from "./catalogue";
 import {
   inspectToolArguments,
@@ -9,6 +11,12 @@ import {
 import { asResult } from "./google-drive-rest";
 import { type GristConfiguration, ofProduct } from "./grist-config";
 import { jsonWithin } from "./lasuite-docs";
+import {
+  citationMarkdown,
+  markdownCode,
+  markdownLine,
+  markdownText,
+} from "./markdown-link";
 import type { McpCallResult, McpTool } from "./mcp";
 import { PluginRefusedError } from "./plugin-store/model";
 import type { SecretRefusal } from "./transport";
@@ -306,13 +314,20 @@ type Call = {
   nothing: string;
 };
 
-/** Le détail d'une réponse d'erreur de Grist (`{"error": "..."}`), court. */
+/**
+ * Le détail d'une réponse d'erreur de Grist (`{"error": "..."}`), court. Il peut reprendre un nom de
+ * colonne ou une valeur, et part au modèle et à l'écran : la règle de l'erreur de Graph (#346,
+ * point 4 ; #367, point 5), sur une ligne et nettoyé (`surUneLigne`), coupé à 300 caractères entre
+ * deux caractères, son Markdown échappé.
+ */
 async function errorDetail(response: Response): Promise<string> {
   const read = await jsonWithin(response, MAX_GRIST_ERROR_CHARS);
   const body = read.ok ? read.value : null;
   if (body === null || typeof body !== "object") return "";
   const said = (body as { error?: unknown }).error;
-  return typeof said === "string" ? said.slice(0, 300) : "";
+  return typeof said === "string"
+    ? markdownText(cutAtCodeUnits(surUneLigne(said).trim(), 300))
+    : "";
 }
 
 /**
@@ -776,10 +791,31 @@ export async function refusalBeforeApproval(
   }
 }
 
-/** Une valeur lisible dans un résultat : le JSON d'un enregistrement, sur une ligne. */
+/**
+ * Une valeur lisible dans un résultat : le JSON d'un enregistrement, sur une ligne.
+ *
+ * Quiconque peut écrire dans le document écrit ces valeurs, et le résultat est lu en Markdown à
+ * l'écran (#367, point 5) : un champ `![x](https://…)` y faisait une image, chargée à l'affichage
+ * (revue de la PR 366). Le JSON est donc montré dans une zone de code ({@link markdownCode}), où rien
+ * ne se lit : le modèle et l'écran lisent le même JSON, que le modèle peut réutiliser tel quel dans
+ * une écriture. Chaque chaîne passe d'abord par `cleanText`, la règle de tout ce que le modèle lit
+ * (#335) : JSON n'échappe ni un forçage de direction ni une étiquette, qu'une zone de code montrerait
+ * comme le reste. Les fins de ligne d'une cellule restent, échappées par JSON (`\n`).
+ */
 function recordLine(record: { id?: unknown; fields?: unknown }): string {
-  return `- id ${String(record.id)}: ${JSON.stringify(record.fields ?? {})}`;
+  const json = JSON.stringify(record.fields ?? {}, (_key, value: unknown) =>
+    typeof value === "string" ? cleanText(value) : value,
+  );
+  return `- id ${String(record.id)}: ${markdownCode(json)}`;
 }
+
+/**
+ * Un champ court qu'écrit qui a la main sur l'espace Grist (un nom de document, de dossier, le
+ * libellé ou le type d'une colonne), tel que le modèle le lit : sur une ligne, sans caractère
+ * invisible (`surUneLigne`), sans espace aux deux bouts (#367, point 5).
+ */
+const champ = (value: unknown): string =>
+  typeof value === "string" ? surUneLigne(value).trim() : "";
 
 async function listDocuments(
   configuration: GristConfiguration,
@@ -812,7 +848,8 @@ async function listDocuments(
   }[]) {
     // Le dossier d'exemples de l'organisation de support, que Grist ajoute (voir l'en-tête).
     if (workspace.isSupportWorkspace === true) continue;
-    const folder = typeof workspace.name === "string" ? workspace.name : "";
+    // Le nom d'un dossier, au milieu de la ligne : son Markdown échappé (#367, point 5).
+    const folder = markdownText(champ(workspace.name));
     for (const document of Array.isArray(workspace.docs)
       ? (workspace.docs as { id?: unknown; name?: unknown }[])
       : []) {
@@ -823,9 +860,10 @@ async function listDocuments(
         break;
       }
       ids.push(id);
-      const name = typeof document.name === "string" ? document.name : "";
+      // Le nom ouvre l'élément de liste : échappé comme une ligne (#367, point 5).
+      const name = champ(document.name);
       lines.push(
-        `- ${name || "(untitled)"} — docId: ${id} — folder: ${folder}`,
+        `- ${name ? markdownLine(name) : "(untitled)"} — docId: ${id} — folder: ${folder}`,
       );
     }
     if (more) break;
@@ -866,10 +904,13 @@ async function listTables(
       : []) {
       if (typeof column.id !== "string") continue;
       const fields = column.fields ?? {};
+      // Le libellé, cité comme un nom de tiers (#367, point 5) ; le type, échappé.
+      const written = champ(fields.label);
       const label =
-        typeof fields.label === "string" && fields.label !== column.id
-          ? ` "${fields.label}"`
+        written !== "" && written !== column.id
+          ? ` ${citationMarkdown(written)}`
           : "";
+      const type = markdownText(champ(fields.type)) || "?";
       const kind = columnKind(column);
       const said =
         kind === "formula"
@@ -877,9 +918,7 @@ async function listTables(
           : kind === "empty"
             ? "empty column with no type yet, never written"
             : "data";
-      lines.push(
-        `- ${column.id}${label} — type: ${typeof fields.type === "string" ? fields.type : "?"} — ${said}`,
-      );
+      lines.push(`- ${column.id}${label} — type: ${type} — ${said}`);
     }
   }
   if (tables.length > MAX_TABLES) {

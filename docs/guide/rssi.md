@@ -379,7 +379,8 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   entité `&#x202E;` devient un vrai forçage de direction à l'écran, alors que le modèle lit l'entité.
   Dans chaque connecteur qui montre ces champs, ces caractères reçoivent une barre oblique inverse
   (`markdownText`, la règle de `markdownLinkText`) : `\`, `[`, `]`, l'accent grave, `<` et `&`. Les
-  connecteurs concernés sont Microsoft 365, la messagerie, Docs, Fichiers et Google Drive. Là où le
+  connecteurs concernés sont Microsoft 365, la messagerie, Docs, Fichiers, Google Drive et, depuis
+  #367, Grist. Là où le
   champ ouvre une ligne, un marqueur de bloc en tête reçoit aussi la sienne (`markdownLine`) :
   `# > + - * = _ ~ | :`, et `1.` ou `1)`. C'est le cas d'un nom en tête de résultat, d'un sujet sans
   lien dans une liste ou d'un aperçu. Un nom cité est d'abord mis entre guillemets
@@ -439,29 +440,84 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
     une adresse de reconnexion silencieuse chez le fournisseur d'identité, avec son `state`. Un
     détail fait d'une adresse disparaît : le message garde le statut et la phrase d'Escouade. Une
     adresse de courriel n'est pas un champ d'adresse au sens de cette règle.
+  - **Les adresses nues ne sont plus des liens dans le résultat d'un outil** (#367, point 1).
+    L'interface lit le Markdown étendu (GFM, Streamdown), qui fait un lien d'une adresse
+    `https://…`, `www.…` ou d'un courriel écrits en clair, dans un nom comme dans un corps de
+    courriel. Aucun échappement du serveur ne l'en empêche : GFM lit ces adresses dans le texte une
+    fois les barres obliques et les entités retirées (`https\://…` et `https&#58;//…` restent des
+    liens, vérifié par `server/tests/markdown-link.test.ts`). L'interface ne fait donc plus de lien
+    d'une adresse nue dans le résultat d'un outil (`toolResultRemarkPlugins`,
+    `app/src/lib/markdown.tsx`) : l'adresse s'y lit en texte, et ne s'ouvre pas d'un clic. Seuls
+    restent des liens ceux qu'un connecteur écrit avec leurs crochets (`[sujet](adresse)`) ou leurs
+    chevrons (`<adresse>`, le `mailto:` d'une adresse valide compris). Microsoft 365 écrit donc
+    entre chevrons les adresses qu'il montrait nues : celle d'un brouillon, d'un événement créé, et
+    celle d'un fichier qu'il ne lit pas (`markdownAutolink`). Une adresse nue d'un serveur MCP distant
+    (Notion, par exemple) n'est plus cliquable non plus. La réponse du collègue IA garde ses liens :
+    le modèle y écrit déjà tout lien qu'il veut entre crochets, et retirer les adresses nues n'y
+    fermerait rien. Vérifié dans l'interface (`app/tests/tool-result-adresses-nues.test.tsx`), sur
+    les deux endroits qui montrent un résultat : l'étape d'un groupe et la ligne seule du transcript.
+  - **Un nom cité se lit à l'écran avec ses barres obliques** (#367, point 2). Dans un nom cité, la
+    barre oblique inverse qui échappe un `"` disparaissait à l'écran. Un nom comme
+    `chef@ministere.test" <chef@ministere.test> "` s'y lisait `"chef@ministere.test"
+    <chef@ministere.test> ""`, et semblait suivi d'une adresse. Chaque `\` et chaque `"` de
+    l'intérieur de la citation reçoivent désormais une barre oblique de plus (`citationMarkdown`).
+    L'écran montre la citation de #335 entière, `"chef@ministere.test\" <chef@ministere.test> \""`.
+    Le modèle lit cette citation écrite en Markdown : chaque `"` du nom y est précédé de trois barres
+    obliques, et seul le dernier `"` la ferme. Un nom sans `"` ni `\` ne change pas.
+  - **Microsoft 365 ne recopie plus une valeur fautive** (#367, point 4). Quand `to`, `cc` ou
+    `attendees` porte autre chose qu'une adresse, le refus ne nomme que sa place (« entry 2 of 3 »),
+    jamais la valeur. Le modèle peut l'avoir recopiée d'un courriel, et le refus la portait au modèle
+    et à l'écran, sans borne ni échappement.
+  - **Un brouillon perd les barres obliques que le modèle a recopiées** (#367, point 6). Mesuré : le
+    modèle lit un sujet échappé (`\# 1. Budget \[v2\] R\&D`), et s'il le recopie dans un brouillon,
+    Graph et la messagerie recevaient les barres obliques. Le sujet et le corps d'un brouillon de
+    Microsoft 365 (le commentaire d'une réponse compris) et de la messagerie en sont désormais
+    débarrassés **avant la carte de validation** (`readBeforeApproval` de chaque connecteur, puis
+    `sansEchappementMarkdown`). Les arguments ainsi rendus sont ceux que la carte montre, que la
+    règle juge et que le connecteur écrit : la personne valide le brouillon tel qu'il s'écrira
+    (revue de la PR 384, vérifié par un test qui compare la carte et le brouillon écrit, dans les
+    deux connecteurs).
+    - **Ce qu'un brouillon perd**, que le modèle l'ait recopié d'un champ échappé ou écrit lui-même :
+      toute barre oblique seule devant `[ ] ` < &` ; une barre oblique seule devant un marqueur de
+      bloc (`# > + - * = _ ~ | :`), ou entre un nombre et `.` ou `)`, en tête de ligne ou après une
+      espace. Un chemin `C:\Users\<nom>\Documents` devient `C:\Users<nom>\Documents`, une expression
+      régulière `^\[0-9\]+$` devient `^[0-9]+$`, du LaTeX `\[ x^2 \]` devient `[ x^2 ]`, et
+      `\\serveur\partage\[Service]` devient `\\serveur\partage[Service]`.
+    - **Ce qui reste** : les barres obliques sont lues par paires, et `\\` est gardé tel quel, même
+      devant `[` (`\\[x]` reste `\\[x]`). Une barre oblique écrite par un tiers, que l'échappement a
+      doublée, reste donc doublée. Restent aussi une barre collée à ce qui la précède devant un
+      marqueur (`C:\_archives`, `v1\.git`) et toute barre devant un autre caractère (`C:\Users`).
+    - Appliquée deux fois, la règle ne change rien de plus : la reprise d'un appel validé, qui
+      repasse par elle, écrit ce que la carte a montré.
+
+    Un envoi (`send_mail`) n'en retire aucune : il part tel que le modèle l'a écrit et que la carte
+    le montre. Un document Docs non plus : son contenu est du Markdown, où `\[` se lit `[`, et son
+    titre est montré sur la carte.
   - **Ce qui reste.** Le corps d'un courriel, le texte d'un document ou d'un fichier ne sont pas
     échappés : ils restent du texte cité, dans l'enveloppe des contenus non fiables, avec leur
     Markdown. Les noms de dossiers de la messagerie ne le sont pas non plus : le modèle les rend en
-    argument, et `dossierDe` les compare exactement. L'interface lit aussi le Markdown étendu (GFM,
-    Streamdown) : une adresse `https://…`, `www.…` ou un courriel écrits en clair dans un nom y
-    deviennent des liens. Ces liens montrent leur adresse, mais ils restent cliquables. Dans un nom
-    cité, la barre oblique inverse qui échappe un `"` disparaît à l'écran, où on lit `"Chef "x""` ;
-    le modèle, lui, lit la citation exacte. Pendant l'affichage d'un résultat, Streamdown complète le
-    Markdown inachevé (`remend`), sans tenir compte des barres obliques : un champ `[x](https://…`
-    sans `)`, en fin de résultat, ne montre plus la suite de sa ligne. Aucun lien n'est fait, et cela
-    existait avant #346.
-  - **Trois connecteurs ne suivent pas cette règle.**
+    argument, et `dossierDe` les compare exactement. Pendant l'affichage d'un résultat, Streamdown
+    complète le Markdown inachevé (`remend`), sans tenir compte des barres obliques : un champ
+    `[x](https://…` sans `)`, en fin de résultat, ne montre plus la suite de sa ligne. Aucun lien
+    n'est fait, et cela existait avant #346.
+  - **Grist suit la règle** (#367, point 5). Une ligne d'enregistrement était écrite en JSON sur une
+    ligne de liste, lue en Markdown à l'écran : un champ `![x](https://…)` y faisait une image,
+    chargée à l'affichage (mesuré par la revue de la PR 366). Le JSON est désormais montré dans une
+    zone de code (`markdownCode`), où rien ne se lit : l'écran et le modèle lisent le même JSON, que
+    le modèle peut réutiliser tel quel pour écrire. Chaque chaîne passe d'abord par `cleanText`, la
+    règle de tout ce que le modèle lit : une zone de code montrerait un forçage de direction comme le
+    reste. Le nom d'un document et celui d'un dossier, le libellé et le type d'une colonne sont mis
+    sur une ligne et échappés comme les champs courts des autres connecteurs (le libellé est cité).
+    Le détail d'une erreur de Grist suit la règle de celle de Graph : une ligne, 300 caractères,
+    échappée. Vérifié par `server/tests/grist.test.ts`.
+  - **Deux connecteurs ne suivent pas cette règle.**
     - **Notion** est un serveur MCP distant (`mcp.notion.com`) : Escouade n'écrit pas ses lignes, et
-      ce qu'un tiers écrit dans une page arrive avec son Markdown.
-    - **Grist** écrit chaque enregistrement en JSON sur une ligne de liste
-      (`server/src/plugins/grist.ts`), que l'interface lit en Markdown. Un champ
-      `![x](https://…)` y fait une image, chargée à l'affichage (mesuré par la revue de la PR 366).
-      Quiconque peut écrire dans le document peut donc faire charger une adresse à qui lit le
-      résultat.
-    - **SearXNG** : l'interface montre son résultat en bloc JSON, sans le lire en Markdown, mais le
-      modèle lit brut les titres et extraits des pages.
-
-    Grist et SearXNG sont suivis par #367 (point 5).
+      ce qu'un tiers écrit dans une page arrive avec son Markdown. Ses adresses nues ne sont plus des
+      liens (voir plus haut).
+    - **SearXNG**, et la règle ne s'y applique pas (#367, point 5) : l'écran ne lit jamais sa réponse
+      en Markdown. Une recherche s'y affiche en liste de pages, titres et extraits en texte, leur
+      Markdown retiré ; une réponse sans résultat, en bloc de code JSON. Le modèle lit du JSON, où un
+      titre ne sort pas de sa chaîne. Vérifié par `app/tests/tool-result-adresses-nues.test.tsx`.
 
   Vérifié contre le faux Graph des tests, avec un courriel, une invitation et des fichiers piégés
   (`server/tests/microsoft-graph-invisibles.test.ts`). Pour #346 et #358, une boîte de tiers piégée

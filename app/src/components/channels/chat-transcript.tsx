@@ -89,6 +89,7 @@ import {
   markdownComponents,
   markdownPlugins,
   replyRemarkPlugins,
+  toolResultRemarkPlugins,
 } from "@/lib/markdown";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import {
@@ -1912,7 +1913,11 @@ export function ServerToolLine({
       {invalid ? (
         <InvalidCallBody {...invalid} />
       ) : shown ? (
-        <Streamdown components={markdownComponents} plugins={markdownPlugins}>
+        <Streamdown
+          components={markdownComponents}
+          plugins={markdownPlugins}
+          remarkPlugins={toolResultRemarkPlugins}
+        >
           {forDisplay(shown)}
         </Streamdown>
       ) : null}
