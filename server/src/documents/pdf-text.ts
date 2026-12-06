@@ -41,7 +41,8 @@
  *  - à raison de `maxConcurrent` à la fois, `maxWaiting` en file au plus : au-delà, on répond
  *    « réessayez » plutôt que d'empiler des PDF que personne n'attendra. Et une seule place à la
  *    fois par voie dans cette file (`maxPerReader`, voir `PDF_LIMITS`), pour qu'aucune personne ne
- *    la remplisse seule.
+ *    la remplisse seule ; les PDF qui attendent derrière la tête de leur voie ont leur propre
+ *    plafond pour l'instance (`maxWaitingInLanes`, #350).
  */
 import { dirname, join } from "node:path";
 import { domainToASCII, domainToUnicode } from "node:url";
@@ -75,6 +76,11 @@ export type PdfLimits = {
    * attendent derrière le premier.
    */
   maxPerReader: number;
+  /**
+   * Escouade (#350) : PDF qui attendent derrière la tête de leur voie, toutes voies confondues, au
+   * plus ; au-delà, on refuse (« réessayez »). La tête d'une voie n'y compte pas.
+   */
+  maxWaitingInLanes: number;
 };
 
 /**
@@ -104,12 +110,21 @@ export type PdfLimits = {
  * `maxPerReader`, et pas parmi les `maxWaiting` places de la file commune. La file commune ne voit
  * que la tête de chaque voie : une place au plus par personne. C'est voulu. Les compter dans la file
  * commune rendrait à une personne qui envoie huit PDF le pouvoir de la remplir seule, ce que la voie
- * a été faite pour empêcher, et changerait les limites que l'on vient d'écrire. Le revers : pour
- * l'instance, les PDF qui attendent dans les voies n'ont pas de plafond propre, chacun tenu en
- * mémoire par son appelant, huit au plus par personne. C'est l'appelant qui les borne : la
- * messagerie tient sa place de lecture jusqu'à la fin du PDF (quatre pour l'instance, une par
- * personne, `plugins/messagerie-lectures.ts`), elle n'en met donc jamais plus d'un par personne dans
- * une voie ; les pièces jointes d'une conversation arrivent huit au plus par message.
+ * a été faite pour empêcher, et changerait les limites que l'on vient d'écrire.
+ *
+ * LEUR PLAFOND POUR L'INSTANCE (#350) : 32 PDF au plus attendent derrière la tête de leur
+ * voie, toutes voies confondues (`maxWaitingInLanes`). Chacun est tenu en mémoire par son
+ * appelant, 8 Mo au plus. Sans ce plafond, seules la file commune et les voies les bornaient : une
+ * voie n'a de PDF en attente que si sa tête est dans la file commune (une tête refusée fait refuser
+ * ceux qui la suivent), soit 18 têtes (2 en lecture, 16 en attente) suivies chacune de 7 PDF,
+ * 126 PDF et jusqu'à 1 Go tenus. Avec lui, 256 Mo au plus. 32, c'est quatre personnes qui joignent
+ * chacune huit PDF au même moment sans refus (4 × 7 = 28). La tête d'une voie n'y compte pas : le
+ * premier PDF d'une personne n'est jamais refusé par ce plafond, seulement par la file commune,
+ * comme avant ; sinon quelques personnes chargées de PDF fermeraient la porte à tout le monde, ce
+ * que les voies ont été faites pour empêcher. La messagerie n'y pèse presque pas : elle tient sa
+ * place de lecture jusqu'à la fin du PDF (quatre pour l'instance, une par personne,
+ * `plugins/messagerie-lectures.ts`), elle n'en met donc jamais plus d'un par personne dans une
+ * voie.
  */
 export const PDF_LIMITS: Readonly<PdfLimits> = Object.freeze({
   maxBytes: MAX_PDF_BYTES,
@@ -120,6 +135,7 @@ export const PDF_LIMITS: Readonly<PdfLimits> = Object.freeze({
   maxConcurrent: 2,
   maxWaiting: 16,
   maxPerReader: MAX_ATTACHMENTS_PER_MESSAGE,
+  maxWaitingInLanes: 32,
 });
 
 /** Le texte lu, avec ce qu'il faut pour dire au modèle ce qui manque. */
@@ -588,6 +604,8 @@ export function createPdfExtractor(
   const queue = new PQueue({ concurrency: limits.maxConcurrent });
   /** Par personne : ses lectures en cours ou en attente, et la dernière, derrière laquelle passer. */
   const lanes = new Map<string, { pending: number; tail: Promise<unknown> }>();
+  /** Escouade (#350) : les PDF qui attendent derrière la tête de leur voie, toutes voies. */
+  let waitingInLanes = 0;
 
   const enqueue = async (
     bytes: Uint8Array,
@@ -635,9 +653,22 @@ export function createPdfExtractor(
     const lane = lanes.get(reader) ?? { pending: 0, tail: Promise.resolve() };
     if (lane.pending >= limits.maxPerReader)
       return { ok: false, reason: "busy" };
+    /*
+     * Escouade (#350) : un PDF qui arrive derrière un autre de sa voie l'attend hors de la
+     * file commune, et ceux-là ont un plafond pour l'instance (`maxWaitingInLanes`). La tête
+     * d'une voie n'y compte pas. Il quitte ce compte quand son tour vient, avant d'entrer dans la
+     * file commune : `lane.tail` ne rejette jamais, ce tour vient toujours.
+     */
+    const behind = lane.pending > 0;
+    if (behind && waitingInLanes >= limits.maxWaitingInLanes)
+      return { ok: false, reason: "busy" };
     lane.pending++;
     lanes.set(reader, lane);
-    const turn = lane.tail.then(() => enqueue(bytes, call));
+    if (behind) waitingInLanes++;
+    const turn = lane.tail.then(() => {
+      if (behind) waitingInLanes--;
+      return enqueue(bytes, call);
+    });
     lane.tail = turn.catch(() => undefined);
     try {
       return await turn;

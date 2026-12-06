@@ -1046,9 +1046,13 @@ export function callMethods(context: StoreContext) {
             advertised[0]?.vendorName ?? toolName,
             vendorArgs,
           );
+        /*
+         * Escouade (#350) : le signal de l'appel, que le bouton Stop fait tomber avec le tour. Une
+         * lecture arrêtée n'est pas relancée.
+         */
         const result =
           effect === "read"
-            ? await withReadRetries(callVendor)
+            ? await withReadRetries(callVendor, undefined, input.signal)
             : await callVendor();
         await recordAuditEvent(auditStore, {
           eventType: result.isError ? "mcp.call_failed" : "mcp.call_succeeded",

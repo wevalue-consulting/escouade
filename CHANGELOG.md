@@ -1550,6 +1550,31 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     précède un marqueur reste aussi (`C:\_archives`). Un envoi part tel que la carte le montre, sans
     rien retirer.
   - **SearXNG** n'est pas changé : l'écran ne lit jamais sa réponse en Markdown.
+- **Messagerie : la pièce lue seule, pas de relance après Stop, un plafond pour les PDF en attente**
+  (#350, suites de la PR 342). Le Stop dans les autres connecteurs est suivi à part (#379).
+  - **`read_attachment` ne garde que la pièce qu'il lit.** Il gardait le contenu de toutes les pièces
+    du message pour n'en lire qu'une. Les autres sont comptées au passage, comme pour `read_mail`, et
+    les morceaux de la pièce lue ne restent pas en mémoire une fois rassemblés. La liste, les numéros
+    et les tailles ne changent pas.
+  - **Une lecture arrêtée n'est plus relancée.** Le magasin des connecteurs relance deux fois une
+    lecture qui échoue de façon passagère (délai, 429, 5xx). Il lit maintenant le signal du tour
+    avant chaque nouvel essai, et ce signal abrège l'attente : après le bouton Stop, l'échec est
+    rendu tel quel, sans nouvel appel au fournisseur. Cela vaut pour toutes les applications.
+  - **32 PDF au plus attendent derrière le premier de leur voie**, pour tout le serveur
+    (`maxWaitingInLanes`). Au-delà, « réessayez ». Le premier PDF d'une personne n'y compte pas, et
+    n'est jamais refusé par ce plafond. Il touche les PDF joints à une conversation, ceux qu'un tour
+    relit, et ceux que lisent Microsoft 365, Fichiers et la messagerie : 256 Mo tenus au pire, au
+    lieu d'environ 1 Go.
+  - **Le délai échu dans la voie d'une personne se dit au pluriel juste** : « une ou plusieurs
+    lectures… (jusqu'à 7, lues une à la fois) ». L'entrée de #317 disait « sa propre lecture
+    précédente ». `docs/configuration.md` cite maintenant les trois réponses de la file.
+  - **La taille des pièces reste comptée au passage**, pas lue dans `BODYSTRUCTURE` : le serveur IMAP y
+    donne la taille encodée (1 382 octets pour un PDF de 1 011), ses parties ne sont pas les pièces
+    de la liste, et mailparser décode chaque partie de toute façon.
+  - Les tests de mémoire de la messagerie mesurent `external`, et non plus `arrayBuffers`, qui ne
+    compte pas les `Buffer` sous Bun 1.4.3. Le test de #317 qui vérifiait « rien n'est rassemblé »
+    lisait les appels de son espion après l'avoir retiré : il ne voyait jamais rien. Il les lit
+    avant, et vérifie qu'il en voit.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

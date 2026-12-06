@@ -69,6 +69,11 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   passent en premier ; sans règle d'autorisation, rien n'est permis ; une règle cassée refuse.
 - **Outils inconnus** : un outil d'un serveur MCP que le déploiement ne connaît pas est traité comme
   une écriture.
+- **Relances, et le bouton Stop (#350)** : une lecture d'application qui échoue pour une raison qui
+  passe (délai dépassé, 429, erreur 5xx) est essayée de nouveau, deux fois au plus, une demi-seconde
+  puis une seconde et demie plus tard ; une écriture ne l'est jamais. Quand l'agent arrête le
+  collègue IA (bouton Stop), une lecture n'est plus relancée : le signal du tour est lu avant chaque
+  nouvel essai, et il abrège l'attente. Le registre garde son échec.
 - **Actions sensibles** : supprimer, envoyer, partager, publier, payer, modifier des identifiants
   demandent toujours une validation. L'administrateur peut imposer la validation à chaque fois, ou
   interdire au collègue IA de faire l'action.
@@ -662,7 +667,14 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   les PDF que ses tours relisent (même lancés en parallèle dans plusieurs conversations) et ses
   lectures par `read_file` passent tous par cette voie, nommée d'après son identifiant. Une personne
   ne peut donc pas remplir la file seule : les PDF qui attendent dans sa voie se comptent dans ses
-  huit, pas dans les seize places de la file (#317). Un tour relit ses PDF un par un, et huit au plus quand leur
+  huit, pas dans les seize places de la file (#317). Pour tout le serveur, 32 PDF au plus attendent
+  derrière le premier de leur voie, toutes personnes confondues (#350) ; au-delà, la personne est
+  invitée à réessayer. Le premier PDF d'une personne n'y compte pas, et n'est donc jamais refusé par
+  ce plafond. Chacun de ces PDF est tenu en mémoire, 8 Mo au plus : 256 Mo au pire, au lieu de
+  1 Go sans ce plafond (les dix-huit premiers PDF de la file, deux en lecture et seize en attente,
+  suivis chacun de sept PDF de leur voie). Il vaut pour les PDF joints à une conversation, pour
+  ceux que ses tours relisent, et pour ceux que lisent les connecteurs (Microsoft 365, Fichiers, la
+  messagerie). Un tour relit ses PDF un par un, et huit au plus quand leur
   texte n'est plus en mémoire (après un redémarrage) : les suivants deviennent une note pour ce tour,
   et seront relus au tour d'après.
   Mesure sur un poste de développement : une bombe de décompression de 1 Go est tuée en 0,3 seconde.
@@ -930,7 +942,9 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   déploiement et une à la fois par personne, et une demande de trop est refusée plutôt qu'empilée.
   Depuis #317, une demande n'attend sa place qu'une minute, et sort de la file dès que l'agent arrête
   le collègue IA ; `read_mail` et `summarize_mail` ne gardent des pièces jointes que leur liste ; et
-  les autres outils IMAP n'ouvrent que deux connexions à la fois par personne.
+  les autres outils IMAP n'ouvrent que deux connexions à la fois par personne. Depuis #350,
+  `read_attachment` ne garde que le contenu de la pièce qu'il lit, jamais celui des autres pièces du
+  message.
 
   **Ce que ce chemin change pour pdf.js.** Jusque-là, un PDF lu venait de la personne elle-même (un
   fichier joint à sa conversation) ou de son OneDrive. Désormais, **n'importe quel expéditeur peut

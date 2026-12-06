@@ -90,7 +90,8 @@ import { PluginRefusedError } from "./plugin-store/model";
  * quatre lectures à la fois pour l'instance, une à la fois par personne, et au-delà d'une attente
  * bornée « réessayez ». Une demande qui attend n'a encore ouvert aucune connexion. `read_mail` et
  * `summarize_mail` ne gardent des pièces jointes que leur liste : leur contenu passe en flux, compté,
- * jamais rassemblé en mémoire (#317, voir {@link analyser}).
+ * jamais rassemblé en mémoire (#317, voir {@link analyser}). `read_attachment` ne garde que le
+ * contenu de la pièce qu'il lit, jamais celui des autres pièces du message (#350).
  *
  * LES CONNEXIONS (#317). Les autres outils IMAP (`list_folders`, `search_mail`, `move_mail`,
  * `create_draft`) ouvrent deux connexions à la fois au plus par personne, à part de la file des
@@ -1102,15 +1103,20 @@ type PieceListee = {
   octets: number;
 };
 
-/** Une pièce jointe gardée entière : seul `read_attachment` en garde, pour en lire une. */
+/**
+ * Une pièce jointe gardée entière. Seul `read_attachment` en garde une : celle qu'il lit, aucune
+ * autre (#350).
+ */
 type Piece = PieceListee & { contenu: Buffer };
 
-type Lu<P extends PieceListee> = {
+type Lu = {
   entetes: string[];
   texte: string;
   messageId: string | null;
   /** Dans l'ordre du message : le numéro que `read_mail` donne est le rang ici, plus un. */
-  pieces: P[];
+  pieces: PieceListee[];
+  /** La pièce demandée, avec son contenu ; `null` si aucune ne l'est, ou si ce numéro manque. */
+  gardee: Piece | null;
 };
 
 /**
@@ -1151,11 +1157,15 @@ function charsetDe(piece: Pick<AttachmentCommon, "headers">): string | null {
     : null;
 }
 
-/** Ce que l'analyse d'un message rend : ses en-têtes, son texte, ses pièces jointes dans l'ordre. */
-type Analyse<P extends PieceListee> = {
+/**
+ * Ce que l'analyse d'un message rend : ses en-têtes, son texte, ses pièces jointes dans l'ordre, et
+ * la pièce demandée avec son contenu.
+ */
+type Analyse = {
   entetes: Headers;
   texte: string | undefined;
-  pieces: P[];
+  pieces: PieceListee[];
+  gardee: Piece | null;
 };
 
 /**
@@ -1163,26 +1173,31 @@ type Analyse<P extends PieceListee> = {
  *
  * `simpleParser` rassemblait en mémoire le contenu décodé de chaque pièce jointe, même pour
  * `read_mail` et `summarize_mail`, qui n'en gardent que la liste : jusqu'à 10 Mo de plus par message
- * lu, la source étant déjà là. Ici, le contenu de chaque pièce passe en flux : il est décodé morceau
- * par morceau pour compter ses octets (la taille que la liste annonce reste celle du fichier, comme
- * avant), et n'est rassemblé que si `garderContenu` le demande, pour `read_attachment`. Les trois
+ * lu, la source étant déjà là. Ici, le contenu de chaque pièce passe en flux : il est compté à
+ * son passage (la taille que la liste annonce reste celle du fichier, comme avant), et seule la
+ * pièce `garder` (son rang, à partir de zéro) est rassemblée, pour `read_attachment`. Les autres
+ * pièces du même message ne sont jamais gardées, pas même le temps de l'analyse (#350). Les trois
  * outils passent par cette seule analyse, avec les mêmes options : la liste de `read_mail` et le
  * numéro que `read_attachment` reçoit ne peuvent pas diverger.
+ *
+ * POURQUOI PAS LA TAILLE QUE DÉCLARE LE SERVEUR IMAP (#350). `BODYSTRUCTURE` donne la taille de
+ * chaque partie, sans la lire. Elle ne remplace pas ce comptage :
+ * - c'est la taille de la partie encodée pour le transport (RFC 3501, § 7.4.2, « body size »), pas
+ *   celle du fichier : en base64, un tiers de plus et les fins de ligne. Mesuré sur le message de
+ *   test à huit pièces : 1 382 octets déclarés pour un PDF de 1 011 ;
+ * - ses parties ne sont pas les pièces de la liste : elle compte aussi le texte du message, et
+ *   c'est mailparser qui décide de ce qui est une pièce jointe. Lire les tailles d'un côté et les
+ *   numéros de l'autre ferait diverger ce que cette analyse unique garantit ;
+ * - et rien ne serait épargné : le texte du message ne s'obtient qu'en analysant sa source, et
+ *   mailparser décode le contenu de chaque partie qui passe, qu'on le lise ou non (il la vide après
+ *   `release`). Le comptage ne coûte que l'addition des longueurs, et ne garde rien en mémoire.
  *
  * Ce que `simpleParser` faisait en plus, et qui ne sert pas ici : recopier en base64 dans le HTML les
  * images qu'il cite (`updateImageLinks`), alors que seul le texte est lu ; et l'empreinte MD5 de
  * chaque pièce (`checksumAlgo: false`), que personne ne lit. Comme lui, une erreur de l'analyse est
  * rendue une seule fois.
  */
-function analyser(source: Buffer, garderContenu: true): Promise<Analyse<Piece>>;
-function analyser(
-  source: Buffer,
-  garderContenu: false,
-): Promise<Analyse<PieceListee>>;
-function analyser(
-  source: Buffer,
-  garderContenu: boolean,
-): Promise<Analyse<PieceListee>> {
+function analyser(source: Buffer, garder: number | null): Promise<Analyse> {
   return new Promise((resolve, reject) => {
     let reglee = false;
     const echoue = (erreur: unknown) => {
@@ -1198,7 +1213,8 @@ function analyser(
     });
     let entetes: Headers = new Map();
     let texte: string | undefined;
-    const pieces: (PieceListee | Piece)[] = [];
+    const pieces: PieceListee[] = [];
+    let gardee: Piece | null = null;
     analyseur.on("error", echoue);
     analyseur.on("headers", (lus: Headers) => {
       entetes = lus;
@@ -1217,11 +1233,13 @@ function analyser(
         lire();
         return;
       }
-      const morceaux: Buffer[] = [];
+      // Les pièces passent une à une : son rang est le nombre de celles déjà finies.
+      const celleCi = pieces.length === garder;
+      let morceaux: Buffer[] = [];
       let octets = 0;
       donnee.content.on("data", (morceau: Buffer) => {
         octets += morceau.length;
-        if (garderContenu) morceaux.push(morceau);
+        if (celleCi) morceaux.push(morceau);
       });
       donnee.content.once("error", echoue);
       donnee.content.once("end", () => {
@@ -1231,11 +1249,13 @@ function analyser(
           charset: charsetDe(donnee),
           octets,
         };
-        pieces.push(
-          garderContenu
-            ? { ...listee, contenu: Buffer.concat(morceaux, octets) }
-            : listee,
-        );
+        pieces.push(listee);
+        if (celleCi) {
+          gardee = { ...listee, contenu: Buffer.concat(morceaux, octets) };
+          // L'analyseur garde chaque pièce passée, et avec elle cet écouteur, jusqu'à sa fin : les
+          // morceaux, déjà rassemblés, n'y restent pas une seconde fois.
+          morceaux = [];
+        }
         donnee.release?.();
         lire();
       });
@@ -1246,32 +1266,25 @@ function analyser(
     analyseur.on("end", () => {
       if (reglee) return;
       reglee = true;
-      resolve({ entetes, texte, pieces });
+      resolve({ entetes, texte, pieces, gardee });
     });
     analyseur.end(source);
   });
 }
 
 /**
- * Un message lu : ses en-têtes pour le modèle, son texte, ses pièces jointes. `garderContenu` : le
- * contenu des pièces, pour `read_attachment` seulement ; `read_mail` et `summarize_mail` n'en ont que
- * la liste (#317).
+ * Un message lu : ses en-têtes pour le modèle, son texte, la liste de ses pièces jointes.
+ * `numero` : la pièce dont le contenu est gardé, par son numéro dans la liste, pour
+ * `read_attachment` seulement, et elle seule (#350) ; `read_mail` et `summarize_mail` n'en gardent
+ * aucune (#317).
  */
-export function lireSource(
-  source: Buffer,
-  garderContenu: true,
-): Promise<Lu<Piece>>;
-export function lireSource(
-  source: Buffer,
-  garderContenu: false,
-): Promise<Lu<PieceListee>>;
-export async function lireSource(
-  source: Buffer,
-  garderContenu: boolean,
-): Promise<Lu<PieceListee>> {
-  const analyse = garderContenu
-    ? await analyser(source, true)
-    : await analyser(source, false);
+export async function lireSource(source: Buffer, numero?: number): Promise<Lu> {
+  const analyse = await analyser(
+    source,
+    numero !== undefined && Number.isSafeInteger(numero) && numero >= 1
+      ? numero - 1
+      : null,
+  );
   const champ = (nom: string) => analyse.entetes.get(nom);
   const pieces = analyse.pieces;
   // Le nom d'une pièce, son Markdown échappé dans la ligne seulement (#346) : la pièce garde son nom
@@ -1306,6 +1319,7 @@ export async function lireSource(
     // ligne avec son Markdown échappé (#346).
     messageId,
     pieces,
+    gardee: analyse.gardee,
   };
 }
 
@@ -1365,7 +1379,7 @@ async function readMail(
       identifiers,
     };
   arret?.throwIfAborted();
-  const message = await lireSource(lu.source, false);
+  const message = await lireSource(lu.source);
   if (message.messageId) identifiers.messageId = message.messageId;
   return {
     ...asResult(
@@ -1526,9 +1540,10 @@ async function readAttachment(
       identifiers,
     };
   arret?.throwIfAborted();
-  const message = await lireSource(lu.source, true);
+  // Seule la pièce demandée garde son contenu ; les autres sont comptées en passant (#350).
+  const message = await lireSource(lu.source, rang);
   if (message.messageId) identifiers.messageId = message.messageId;
-  const piece = message.pieces[rang - 1];
+  const piece = message.gardee;
   if (!piece)
     return {
       ...refusPiece(
@@ -1582,7 +1597,7 @@ async function summarizeMail(
           continue;
         }
         arret?.throwIfAborted();
-        const message = await lireSource(source, false);
+        const message = await lireSource(source);
         // Le texte est déjà nettoyé, mais la coupe peut tomber au milieu d'une paire UTF-16 (un
         // emoji) : la demi-paire laissée devient U+FFFD, comme après la coupe d'une pièce jointe.
         const extrait =
@@ -1871,9 +1886,11 @@ const connexions = creerBorneDeConnexions();
 export function lectureOccupee({ occupee }: Occupee): McpCallResult {
   const phrases: Record<Occupee["occupee"], string> = {
     personne: `${productName()} n'a rien lu pour l'instant : ${LIMITES_LECTURES.parPersonne} lectures de messages de cette personne sont déjà en cours ou en attente. Un nouvel essai, une fois celles-ci finies, peut aboutir.`,
-    // Le délai échu dans la voie de la personne : c'est sa propre lecture d'avant qui tient sa place,
-    // pas le reste du déploiement (revue de la PR 342).
-    voie: `${productName()} n'a rien lu pour l'instant : la lecture de message précédente de cette personne n'était pas finie au bout de ${LIMITES_LECTURES.attenteMs / 1000} secondes. Un nouvel essai, une fois celle-ci finie, peut aboutir.`,
+    // Le délai échu dans la voie de la personne : ce sont ses propres lectures d'avant qui
+    // tiennent sa place, pas le reste du déploiement (revue de la PR 342). Une seule, ou jusqu'à
+    // sept (`parPersonne` moins celle-ci), qui passent une à une : la phrase vaut pour chacun de
+    // ces cas (#350).
+    voie: `${productName()} n'a rien lu pour l'instant : une ou plusieurs lectures de messages que cette personne a demandées avant celle-ci (jusqu'à ${LIMITES_LECTURES.parPersonne - 1}, lues une à la fois) n'étaient pas finies au bout de ${LIMITES_LECTURES.attenteMs / 1000} secondes. Un nouvel essai, une fois celles-ci finies, peut aboutir.`,
     connexions: `${productName()} n'a rien fait pour l'instant : ${LIMITES_CONNEXIONS.aLaFois} connexions de cette personne à sa messagerie étaient déjà ouvertes, et aucune ne s'est libérée dans les ${LIMITES_CONNEXIONS.attenteMs / 1000} secondes. Rien n'a été lu ni écrit. Un nouvel essai, une fois celles-ci finies, peut aboutir.`,
     instance: `${productName()} n'a rien lu pour l'instant : trop de messages étaient en cours de lecture sur ce déploiement. Un nouvel essai dans un instant peut aboutir.`,
   };

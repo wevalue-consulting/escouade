@@ -639,6 +639,40 @@ describe("les plafonds", () => {
   );
 
   test(
+    "file d'attente (#350) : les PDF qui attendent derrière la tête de leur voie ont un plafond pour l'instance, et la tête d'une voie n'y compte pas",
+    async () => {
+      // Un créneau, seize places dans la file commune, huit par voie, et trois PDF au plus qui
+      // attendent derrière la tête de leur voie, toutes voies confondues.
+      const extract = createPdfExtractor(
+        {
+          maxConcurrent: 1,
+          maxWaiting: 16,
+          maxPerReader: 8,
+          maxWaitingInLanes: 3,
+          timeoutMs: 300,
+        },
+        child("silent"),
+      );
+      const bytes = pdfFixtures.text();
+      // Alice : une tête et deux derrière. Bob : une tête et un derrière ; le plafond est atteint.
+      const alice = [1, 2, 3].map(() => extract(bytes, { reader: "alice" }));
+      const bob = [1, 2].map(() => extract(bytes, { reader: "bob" }));
+      // Le troisième de Bob attendrait derrière les siens : « réessayez », tout de suite, bien
+      // que sa voie et la file commune aient de la place.
+      expect(refusal(await extract(bytes, { reader: "bob" }))).toBe("busy");
+      // Le premier PDF de Carole est la tête de sa voie : le plafond ne le refuse pas.
+      const carole = extract(bytes, { reader: "carole" });
+      for (const read of [...alice, ...bob, carole])
+        expect(refusal(await read)).toBe("timeout");
+      // Leurs PDF lus, les places derrière les têtes sont rendues : David en envoie deux.
+      const david = [1, 2].map(() => extract(bytes, { reader: "david" }));
+      for (const read of david) expect(refusal(await read)).toBe("timeout");
+      expect(PDF_LIMITS.maxWaitingInLanes).toBe(32);
+    },
+    { timeout: 20_000 },
+  );
+
+  test(
     "file d'attente : au-delà de ses lectures permises, une personne entend « réessayez »",
     async () => {
       const extract = createPdfExtractor(

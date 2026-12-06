@@ -149,11 +149,45 @@ function saysItWasTried(error: unknown, tries: number): unknown {
 }
 
 /**
+ * Escouade (#350) : l'attente avant un nouvel essai, que l'arrêt de l'appel abrège. Rend `false`
+ * quand l'appel est arrêté, avant ou pendant l'attente : il n'y a pas de nouvel essai.
+ */
+async function waitBeforeTryingAgain(
+  attempt: number,
+  sleep: (milliseconds: number) => Promise<unknown>,
+  signal: AbortSignal | undefined,
+): Promise<boolean> {
+  if (signal?.aborted) return false;
+  const delay = READ_RETRY_DELAYS_MS[attempt - 1] ?? 0;
+  if (!signal) {
+    await sleep(delay);
+    return true;
+  }
+  let stop = () => {};
+  const stopped = new Promise<void>((resolve) => {
+    stop = resolve;
+    signal.addEventListener("abort", stop, { once: true });
+  });
+  try {
+    await Promise.race([sleep(delay), stopped]);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+  return !signal.aborted;
+}
+
+/**
  * One read, tried again on a failure that passes: {@link READ_RETRY_DELAYS_MS} apart, then given back.
  *
  * A failure that does not pass (a refusal, a 404, a bad argument, a fault of ours) is given back at
  * once, as it was. An error ANSWER that passes is tried again too, and the last one given back as it
  * is, since the app's own words are the best account of it.
+ *
+ * Escouade (#350) : `signal` est celui de l'appel, que le bouton Stop fait tomber avec le tour. Il
+ * est lu avant chaque NOUVEL essai, et il abrège l'attente qui le précède : une lecture arrêtée
+ * n'est jamais relancée. Son dernier échec est rendu tel quel, réponse ou erreur, sans dire qu'elle
+ * a été essayée trois fois, puisqu'elle ne l'a pas été. Le premier essai, lui, part comme avant :
+ * ce qu'un connecteur fait d'un appel déjà arrêté se décide chez lui.
  */
 export async function withReadRetries<
   T extends { text: string; isError: boolean; definitive?: boolean },
@@ -161,6 +195,7 @@ export async function withReadRetries<
   read: () => Promise<T>,
   sleep: (milliseconds: number) => Promise<unknown> = (milliseconds) =>
     new Promise((resolve) => setTimeout(resolve, milliseconds)),
+  signal?: AbortSignal,
 ): Promise<T> {
   const tries = READ_RETRY_DELAYS_MS.length + 1;
   for (let attempt = 1; ; attempt++) {
@@ -170,10 +205,10 @@ export async function withReadRetries<
     } catch (error) {
       if (!transientFailure(error)) throw error;
       if (attempt >= tries) throw saysItWasTried(error, tries);
-      await sleep(READ_RETRY_DELAYS_MS[attempt - 1] ?? 0);
+      if (!(await waitBeforeTryingAgain(attempt, sleep, signal))) throw error;
       continue;
     }
     if (!transientAnswer(answer) || attempt >= tries) return answer;
-    await sleep(READ_RETRY_DELAYS_MS[attempt - 1] ?? 0);
+    if (!(await waitBeforeTryingAgain(attempt, sleep, signal))) return answer;
   }
 }

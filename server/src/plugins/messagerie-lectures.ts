@@ -33,8 +33,9 @@ import PQueue from "p-queue";
  * L'ATTENTE EST BORNÉE, ET ANNULABLE (#317). Une demande attend sa place `attenteMs` au plus, dans sa
  * voie puis dans la file commune ; au-delà, elle sort de la file sans rien avoir lu, et le collègue IA
  * reçoit un « réessayez » : celui d'une file pleine si le délai échoit dans la file commune, une
- * phrase qui dit que sa lecture précédente n'est pas finie s'il échoit dans sa voie, derrière elle
- * (`voie`). Une demande dont l'appel est annulé (le bouton Stop
+ * phrase qui dit que les lectures que la personne a demandées avant celle-ci ne sont pas finies
+ * s'il échoit dans sa voie, derrière elles (`voie`) : une seule, ou jusqu'à sept, lues une à une
+ * (#350). Une demande dont l'appel est annulé (le bouton Stop
  * arrête le tour, et avec lui le signal de l'appel) sort de la file tout de suite, et sa place passe
  * à la suivante : elle ne s'exécutera jamais. Une fois commencée, une lecture n'est plus retirée de sa
  * place par la file : la place ne se rend qu'à la fin de la lecture, pour que la borne de mémoire
@@ -106,9 +107,9 @@ export const LIMITES_CONNEXIONS: Readonly<LimitesConnexions> = Object.freeze({
 /**
  * Un appel que la file n'a pas fait. `personne` : la voie de la personne était pleine ; `instance` :
  * la file commune était pleine, ou la place n'y est pas venue dans le délai ; `voie` : le délai est
- * échu dans la voie de la personne, derrière sa propre lecture précédente, avant même la file
- * commune (revue de la PR 342) ; `connexions` : aucune des connexions de la personne ne s'est
- * libérée dans le délai.
+ * échu dans la voie de la personne, derrière ses propres lectures demandées avant celle-ci (une
+ * à sept), avant même la file commune (revue de la PR 342, #350) ; `connexions` : aucune des
+ * connexions de la personne ne s'est libérée dans le délai.
  */
 export type Occupee = {
   occupee: "personne" | "instance" | "voie" | "connexions";
