@@ -303,33 +303,58 @@ export function ModelAllowlistSection() {
                 </ItemActions>
               </Item>
               <Separator />
-              <Item
-                render={
-                  <button
-                    disabled={fixed}
-                    onClick={() => setOpen(true)}
-                    type="button"
-                  />
-                }
-                size="sm"
-              >
-                <ItemMedia variant="icon">
-                  <IconKey />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle>
-                    {t("Modèles autorisés", "Allowed models")}
-                  </ItemTitle>
-                  <ItemDescription>
-                    {allowedSummary(modelAllowlist.models)}
-                  </ItemDescription>
-                </ItemContent>
-                {fixed ? null : (
+              {fixed ? (
+                /*
+                 * Escouade (#54) : la boîte de dialogue ne s'ouvre pas sur une liste fixée. La ligne
+                 * n'est donc plus un bouton : elle donne la liste entière, en lecture seule.
+                 */
+                <Item size="sm">
+                  <ItemMedia variant="icon">
+                    <IconKey />
+                  </ItemMedia>
+                  <ItemContent>
+                    <ItemTitle>
+                      {t("Modèles autorisés", "Allowed models")}
+                    </ItemTitle>
+                    {modelAllowlist.models.length > 0 ? (
+                      <ul
+                        aria-label={t("Modèles autorisés", "Allowed models")}
+                        className="list-disc ps-4 text-xs text-muted-foreground"
+                      >
+                        {modelAllowlist.models.map((name) => (
+                          <li className="break-all" key={name}>
+                            {name}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <ItemDescription>{allowedSummary([])}</ItemDescription>
+                    )}
+                  </ItemContent>
+                </Item>
+              ) : (
+                <Item
+                  render={
+                    <button onClick={() => setOpen(true)} type="button" />
+                  }
+                  size="sm"
+                >
+                  <ItemMedia variant="icon">
+                    <IconKey />
+                  </ItemMedia>
+                  <ItemContent>
+                    <ItemTitle>
+                      {t("Modèles autorisés", "Allowed models")}
+                    </ItemTitle>
+                    <ItemDescription>
+                      {allowedSummary(modelAllowlist.models)}
+                    </ItemDescription>
+                  </ItemContent>
                   <ItemActions>
                     <IconChevronRight className="size-4 text-muted-foreground" />
                   </ItemActions>
-                )}
-              </Item>
+                </Item>
+              )}
             </PageRows>
             {/* A fresh draft on each open, from the latest saved allowlist. */}
             {open && !fixed ? (

@@ -635,6 +635,16 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   d'une minute. Un échec à l'ouvrir (compte non connecté, jeton refusé par le fournisseur
   d'identité) est inscrit au registre (`mcp.call_failed`), comme avant. Nouveau crochet de transport
   `readBeforeApproval`.
+- **Liste des modèles fixée : suites de la revue de #49** (#54).
+  - Administration, Fournisseurs : une liste fixée par `MODEL_ALLOWLIST` se lit en entier. La ligne
+    « Modèles autorisés » n'est plus un bouton désactivé qui n'en nommait que trois : elle donne
+    chaque modèle, en lecture seule.
+  - Tests : le serveur complet, lancé en sous-processus, fixe la liste au démarrage
+    (`GET /api/admin/enterprise` répond `fixedSettings`) ; un modèle hors de la liste fixée n'est ni
+    proposé ni enregistré comme choix d'une conversation, même si la liste enregistrée par l'écran
+    l'autorise.
+  - Reste ouvert : un collègue IA distant s'exécute encore avant que son modèle soit vérifié. Ce
+    point attend deux PR en cours, qui modifient les mêmes fichiers (voir #54).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
