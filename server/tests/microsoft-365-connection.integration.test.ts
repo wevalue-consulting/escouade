@@ -4,8 +4,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { ALWAYS_ASK_REASON } from "../src/approvals/always-ask";
 import { createAgentProfileStore } from "../src/agents/profile-store";
+import { ALWAYS_ASK_REASON } from "../src/approvals/always-ask";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
@@ -650,6 +650,68 @@ describe("l'invitation passe par la personne, à chaque fois", () => {
     expect(fake.createdEvents[0]?.body).toMatchObject({
       subject: "Point budget",
     });
+  });
+
+  /*
+   * Escouade (#104) : l'aperçu des validations coupe une liste au-delà de vingt éléments, alors que
+   * le connecteur admet cinquante adresses. Une invitation que la carte d'Escouade ne montrerait pas
+   * en entier est refusée avant elle : la personne ne valide jamais une liste d'invités coupée.
+   */
+  test("vingt invités arrivent sur la carte ; au-delà, l'invitation est refusée avant elle", async () => {
+    const guests = (count: number) =>
+      Array.from({ length: count }, (_, i) => `invite${i}@example.test`);
+    const twenty = inConversation("create_event", {
+      ...INVITATION,
+      attendees: guests(20),
+    });
+    expect((await settled(callIn(aliceId, twenty))).error).toBeInstanceOf(
+      HeadlessToolSuspension,
+    );
+
+    const before = {
+      graph: fake.requests.length,
+      entra: fake.tokenRequests.length,
+    };
+    for (const args of [
+      { ...INVITATION, attendees: guests(21) },
+      // Avec des invités, le texte de l'invitation part chez eux : coupé, il serait validé sans être lu.
+      { ...INVITATION, body: "x".repeat(2001) },
+    ]) {
+      const continuation = inConversation("create_event", args);
+      const { error } = await settled(callIn(aliceId, continuation));
+      expect(error).toBeInstanceOf(PluginRefusedError);
+      expect(String(error)).toContain("Refused before asking the person");
+      expect(
+        (await approvals.list(aliceId)).filter(
+          (row) => row.action.toolCallId === continuation.toolCallId,
+        ),
+      ).toEqual([]);
+    }
+    expect(fake.requests.length).toBe(before.graph);
+    expect(fake.tokenRequests.length).toBe(before.entra);
+    expect(
+      (await trail()).filter(
+        (row) =>
+          row.eventType === "mcp.call_rejected" &&
+          (row.payload as { refusal?: string }).refusal === "not_shown_whole",
+      ),
+    ).toHaveLength(2);
+
+    // Sans invités, l'événement ne part chez personne : un long texte reste soumis, pas refusé.
+    for (const attendees of [undefined, []]) {
+      const { error } = await settled(
+        callIn(
+          aliceId,
+          inConversation("create_event", {
+            ...INVITATION,
+            attendees,
+            body: "x".repeat(2001),
+          }),
+        ),
+      );
+      expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    }
+    expect(fake.createdEvents).toHaveLength(1);
   });
 
   test("l'invitation suivante est soumise de nouveau, même après une validation", async () => {

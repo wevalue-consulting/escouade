@@ -5,6 +5,7 @@ import {
   MAX_PDF_BYTES,
   mediaTypeOf,
 } from "@openbot/shared/attachments";
+import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import {
   extractPdfText,
   pdfCutNote,
@@ -177,8 +178,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
   {
     name: "create_event",
-    description:
-      "Create an event in the person's Outlook calendar. If attendees are given, Outlook sends them the invitation as soon as the event is created, so the person is always asked to approve this first.",
+    description: `Create an event in the person's Outlook calendar. If attendees are given, Outlook sends them the invitation as soon as the event is created, so the person is always asked to approve this first and must read all of it on the approval card: at most 20 attendees, at most ${APPROVAL_PREVIEW_CHARS} characters of text, and nothing that looks like a password, a key or a token.`,
     inputSchema: {
       type: "object",
       properties: {

@@ -35,7 +35,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 | Voix en direct | **Fermée par défaut** : aucune variable `VOICE_*`, aucun appel. `VOICE_PROVIDER=openai-realtime` exige l'adresse écrite dans `VOICE_BASE_URL` (le serveur refuse de démarrer sans elle ; `OPENAI_BASE_URL` ne sert pas de repli). `VOICE_PROVIDER=xai-realtime` nomme xAI (`api.x.ai`) : le serveur y demande un secret éphémère avec la clé `VOICE_API_KEY`, puis le navigateur s'y connecte lui-même avec ce secret. |
 | Conversations et mémoire des collègues IA | **Dans la base PostgreSQL du déploiement uniquement** (`THREAD_STORE=postgres`, seul mode ; `THREAD_STORE=intelligence` fait refuser le démarrage). Le mode CopilotKit Intelligence est **retiré du code** : aucun client, aucune clé, aucune adresse CopilotKit n'est lue, même si un ancien `.env` en contient. Un test démarre le serveur complet, avec ses réglages par défaut puis avec ces anciennes variables pointées vers CopilotKit, et vérifie qu'aucune connexion ne sort de la boucle locale (`server/tests/egress-copilotkit.integration.test.ts`). |
 | Apprentissage automatique (Learning, service CopilotKit) | **Retiré du code**, avec la vérification de licence. La bannière d'aide de l'éditeur ne s'affiche plus : le serveur la déclare toujours éteinte, quoi que dise `OPENBOT_SELF_HOST_BANNER` (vérifié par `server/tests/health.test.ts`). Les entrées qui menaient à un enregistrement envoyé à Learning sont masquées, l'extension Recorder refuse d'enregistrer et ne demande plus de passe de capture, et ses tables quittent la base (migration `0093_retrait_intelligence`, #32). |
-| Polices et icônes de l'interface | **Servies par le déploiement** (DM Sans, icône de l'application installable) : aucun appel à Google Fonts ni à un CDN. |
+| Polices et icônes de l'interface | **Servies par le déploiement** (DM Sans, icône de l'application installable) : aucun appel à Google Fonts ni à un CDN. L'inspecteur de CopilotKit, qui importait ses polices de Google Fonts, n'est pas livré : un alias le remplace par un module qui refuse de se charger. Le build échoue si une adresse `fonts.googleapis.com` ou `fonts.gstatic.com` entre dans un fichier texte livré : le garde lit le bundle, puis tout le dossier de sortie, dont ce que Vite copie tel quel de `app/public/` (`app/vite.config.ts`, vérifié par `app/tests/font-cdn.test.ts`, qui fait échouer un vrai build sur une adresse posée dans `public/`). |
 | Étapes de l'accueil (première connexion) | **Rien ne sort des étapes.** Trois étapes au plus (Bienvenue, le nom s'il n'est pas déjà connu, Vos collègues IA), servies par le déploiement. L'étape « Réserver une démonstration » de l'amont, qui intégrait le calendrier de réservation de l'éditeur d'origine (Calendly) pour une personne qui essayait le logiciel seule, est retirée. Vérifié par `app/tests/onboarding-route.test.tsx` : aucune adresse extérieure dans ce que les étapes dessinent, dans ce qu'elles demandent au réseau par `fetch`, ni dans le code de l'application qu'elles importent (hors commentaires ; les paquets npm ne sont pas lus). **Non couvert par ce test** : l'enveloppe de l'application, commune à toutes les pages et rendue aussi autour de l'accueil (`app/index.html`, `app/src/routes/__root.tsx`, `app/src/routes/_authed.tsx`), notamment le fournisseur CopilotKit. Le dialogue « OpenBot for Business » est retiré (#84). |
 | Serveurs MCP internes (pile d'essai Grist, `docker/mcp/`) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
 | Serveurs MCP publics ajoutés par adresse | **Sur décision d'un administrateur** (écran Connecteurs) : tout serveur public en https est admis, les adresses privées et celle des identifiants du cloud refusées. Rien n'est ajouté par défaut. |
@@ -86,16 +86,20 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 - **Pas d'envoi de courriel** : le connecteur Microsoft 365 n'a aucun outil d'envoi et ne demande pas
   `Mail.Send`. Une invitation d'agenda, qui part chez les invités dès sa création, est soumise à la
   personne à chaque fois : ni « Toujours autoriser », ni autorisation pour la conversation, ni règle
-  d'équipe ne la laissent passer.
+  d'équipe ne la laissent passer. Avec des invités, elle doit tenir en entier sur la carte (20 invités
+  au plus, 2 000 caractères de texte, rien de masqué), sinon elle est refusée avant elle
+  (`mcp.call_rejected`, `refusal: not_shown_whole`).
 - **Docs : une seule écriture, soumise à chaque fois** : le connecteur Docs cherche, lit et crée ; il
   n'a aucun outil pour modifier, déplacer, partager ou supprimer un document. Créer un document est
   soumis à la personne à chaque fois, comme une invitation d'agenda, sur une carte qui montre le titre
   et le contenu. Sous un document parent, visible aussitôt de ceux qui y ont accès, l'appel doit tenir
   en entier sur la carte d'Escouade (rien de coupé au-delà de 2 000 caractères ou de 20 champs, rien de
   masqué), sinon il est refusé avant elle (`mcp.call_rejected`, `refusal: not_shown_whole`). Une
-  carte Slack ou Teams (OpenTag), qui montre dix lignes de 300 caractères au plus, ne peut autoriser
-  une action toujours soumise qu'elle n'a pas montrée en entier : la personne décide alors dans
-  Escouade. Au premier niveau, Docs crée le document en accès restreint. Docs vérifie chaque jeton auprès du fournisseur d'identité (introspection) et n'admet que
+  action fermée (toujours soumise, ou d'un type réglé sur « Demander à chaque fois ») qu'une carte
+  Slack ou Teams (OpenTag), de dix lignes de 300 caractères au plus, ne montrerait pas en entier n'y
+  arrive pas en carte, et une carte plus ancienne ne l'autorise pas : la personne décide dans
+  Escouade. Le rendu d'OpenTag n'est pas vérifié par Escouade (limite écrite dans le guide des
+  administrateurs). Au premier niveau, Docs crée le document en accès restreint. Docs vérifie chaque jeton auprès du fournisseur d'identité (introspection) et n'admet que
   le client d'Escouade (`OIDC_RS_ALLOWED_AUDIENCES`) : l'exploitant de Docs garde la main sur l'accès.
   Quand Escouade cesse de détenir le jeton Docs d'une personne (personne retirée, connecteur retiré),
   il le révoque d'abord chez le fournisseur d'identité si l'exploitant a écrit

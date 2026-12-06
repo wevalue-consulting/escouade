@@ -2,15 +2,21 @@
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
-import { ALWAYS_ASK_REASON, alwaysAsks } from "../src/approvals/always-ask";
+import {
+  ALWAYS_ASK_REASON,
+  alwaysAsks,
+  notShownWholeRefusal,
+} from "../src/approvals/always-ask";
 import { decideAction } from "../src/approvals/policy";
-import type {
-  ApprovalCandidate,
-  ApprovalConversationGrant,
-  ApprovalRule,
-  ApprovalTeamRule,
-  RuleBehaviour,
+import {
+  APPROVAL_PREVIEW_CHARS,
+  type ApprovalCandidate,
+  type ApprovalConversationGrant,
+  type ApprovalRule,
+  type ApprovalTeamRule,
+  type RuleBehaviour,
 } from "../src/approvals/types";
+import { catalogueEntry } from "../src/plugins/catalogue";
 
 /**
  * La règle par défaut de l'invitation Microsoft 365 : elle est soumise à la personne à chaque fois.
@@ -306,5 +312,64 @@ describe("la règle ne touche que l'invitation", () => {
     expect(
       alwaysAsks({ toolRef: "microsoft-365/create_events" }),
     ).toBeUndefined();
+  });
+});
+
+/*
+ * Escouade (#104) : avec des invités, l'invitation part chez eux dès sa création. Elle doit donc
+ * tenir en entier sur la carte d'Escouade, qui coupe une liste au-delà de vingt éléments et un texte
+ * au-delà de 2 000 caractères, alors que le connecteur admet cinquante adresses. Sinon elle est
+ * refusée avant la carte.
+ */
+describe("une invitation que la carte couperait est refusée avant elle", () => {
+  const entry = catalogueEntry("microsoft-365");
+  const guests = (count: number) =>
+    Array.from({ length: count }, (_, i) => `invite${i}@example.test`);
+  const refusal = (args: Record<string, unknown>) =>
+    notShownWholeRefusal(entry, "create_event", args);
+  const base = {
+    subject: "Point budget",
+    start: "2026-12-08T09:00:00Z",
+    end: "2026-12-08T09:30:00Z",
+  };
+
+  test("vingt invités passent, vingt et un sont refusés", () => {
+    expect(refusal({ ...base, attendees: guests(20) })).toBeNull();
+    expect(refusal({ ...base, attendees: guests(21) })).toContain(
+      "Refused before asking the person: with attendees",
+    );
+  });
+
+  test("avec des invités, un texte coupé ou masqué est refusé", () => {
+    const attendees = guests(1);
+    expect(
+      refusal({ ...base, attendees, body: "x".repeat(APPROVAL_PREVIEW_CHARS) }),
+    ).toBeNull();
+    expect(
+      refusal({
+        ...base,
+        attendees,
+        body: "x".repeat(APPROVAL_PREVIEW_CHARS + 1),
+      }),
+    ).not.toBeNull();
+    expect(
+      refusal({ ...base, attendees, body: "Accès : password=Printemps2026!" }),
+    ).not.toBeNull();
+  });
+
+  test("sans invités, rien ne part chez personne : rien n'est refusé", () => {
+    const body = "x".repeat(APPROVAL_PREVIEW_CHARS + 1);
+    expect(refusal({ ...base, body })).toBeNull();
+    expect(refusal({ ...base, attendees: [], body })).toBeNull();
+    expect(refusal({ ...base, attendees: null, body })).toBeNull();
+  });
+
+  test("le brouillon n'est pas concerné", () => {
+    expect(
+      notShownWholeRefusal(entry, "create_draft", {
+        to: guests(30),
+        body: "x".repeat(APPROVAL_PREVIEW_CHARS + 1),
+      }),
+    ).toBeNull();
   });
 });
