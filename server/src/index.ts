@@ -72,7 +72,6 @@ import {
 } from "./agents/wake-up";
 import { createApp } from "./app";
 import { cablerApprentissage, demarrerBalayage } from "./apprentissage/cablage";
-import { menuDesCompetencesApprises } from "./apprentissage/livraison";
 import { createDecisionWaits } from "./approvals/decision-waits";
 import { createApprovedActionExecutor } from "./approvals/execute";
 import { createPersonResponseTick } from "./approvals/person-response-sweep";
@@ -2201,9 +2200,9 @@ const actorAgentResolver = createActorAgentResolver({
     ? { loadPersonalMemoryForActor: memoryRuntime.loadForActor }
     : {}),
   recordToolLimitRefusalForActor: toolLimitRecorder(bootAuditStore),
-  // Escouade : les compétences apprises, dans les runs de leur personne seulement (#61).
-  loadPersonalSkillsForActor: (actorId) => () =>
-    apprentissage.livrables(actorId),
+  // Escouade : les compétences apprises, dans les runs de leur personne seulement (#61), par la
+  // livraison du câblage, interrupteurs relus (#143 ; `apprentissage-cablage.test.ts` le tient).
+  loadPersonalSkillsForActor: apprentissage.pourLesRuns,
 });
 
 const copilotRuntime = mountCopilotRuntime(
@@ -3041,7 +3040,7 @@ const app = createApp(
     apprentissage: {
       magasin: apprentissage.magasin,
       config: apprentissage.config,
-      menu: menuDesCompetencesApprises(database, apprentissage.livrables),
+      menu: apprentissage.menu,
     },
     shared: { modes: accountModes, use: sharedUseStore },
     ...(signInService ? { passwords: signInService } : {}),

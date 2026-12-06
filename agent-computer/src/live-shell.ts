@@ -93,6 +93,14 @@ export type CommandOutcome = {
   busy: boolean;
   /** The shell was still waiting for the rest of the command, so it was abandoned. */
   incomplete: boolean;
+  /**
+   * Escouade (#149) : le shell qui a reçu la commande s'est terminé avant elle, sans que la commande
+   * le demande. Remplacé (une commande inachevée qu'il ne lâchait pas, une commande qui ne s'arrêtait
+   * pas, un redémarrage) ou planté (tué par un signal). La commande suivante part d'un shell neuf :
+   * le dossier courant, les variables, les fonctions et les alias d'avant sont perdus. Un `exit`
+   * n'en est pas un : le Bot sait ce qu'il a demandé.
+   */
+  ended: boolean;
 };
 
 /** Where a viewer's bytes go. Binary is terminal output; text is a JSON message. */
@@ -127,6 +135,8 @@ type Run = {
   incomplete: boolean;
   timedOut: boolean;
   stopped: boolean;
+  /** Its shell ended under it, and not by an `exit`: see `CommandOutcome.ended`. */
+  ended: boolean;
   finish: (status: number) => void;
   /** The shell is waiting for the rest of this command: drop it. */
   abandon: () => void;
@@ -501,6 +511,13 @@ export function createLiveShell(options: LiveShellOptions) {
       // Already closed with the process.
     }
     rmSync(which.directory, { recursive: true, force: true });
+    /*
+     * Escouade (#149) : le Bot doit savoir que son shell est parti. Il l'est quand un signal l'a tué :
+     * celui de ce module (`stopShell` envoie SIGKILL, pour une commande inachevée qu'il ne lâche pas,
+     * une commande qui ne s'arrête pas, un redémarrage), ou un autre (un plantage). Un `exit` rend un
+     * code, pas un signal : c'est la réponse de la commande.
+     */
+    if (run) run.ended = which.process.signalCode != null;
     // The command that was running ended with the shell: `exit 3` is an answer, not a failure.
     run?.finish(code);
     const waiters = promptWaiters;
@@ -559,6 +576,7 @@ export function createLiveShell(options: LiveShellOptions) {
       stopped: false,
       busy: false,
       incomplete: false,
+      ended: false,
       ...patch,
     });
     if (input.signal?.aborted) return nothing({ stopped: true });
@@ -630,6 +648,7 @@ export function createLiveShell(options: LiveShellOptions) {
       incomplete: false,
       timedOut: false,
       stopped: false,
+      ended: false,
       finish: (status) => finish(status),
       abandon,
     };
@@ -695,6 +714,7 @@ export function createLiveShell(options: LiveShellOptions) {
       stopped: current.stopped,
       busy: false,
       incomplete: current.incomplete,
+      ended: current.ended,
     };
   }
 
