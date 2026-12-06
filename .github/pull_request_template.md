@@ -35,8 +35,8 @@ conditional update, `LISTEN`/`NOTIFY` for fan-out.
 
 ## Changelog
 
-- [ ] A line in `CHANGELOG.md` under `Unreleased`, or a sentence on why a deployment behaves no
-      differently afterwards.
+- [ ] Une entrée dans `changelog.d/<issue>.md` (jamais dans `CHANGELOG.md`, voir
+      `changelog.d/README.md`), ou une phrase qui dit pourquoi un déploiement ne change pas.
 
 ## Proof
 
