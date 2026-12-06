@@ -217,15 +217,33 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   Le registre le dit sous le nom de la personne et du connecteur : la ligne de la connexion
   (`mcp.account_connected`) porte `previousGrant`, le sort de l'ancien jeton en un mot
   (`revocation_requested`, `same_token`, `same_grant`, `same_session`, `no_revocation_url`,
-  `shared_session`, `session_unknown`, `reach_unknown`, `unreadable`). Puis
-  `mcp.replaced_grant_revoked` quand le fournisseur a répondu 200, ou
-  `mcp.replaced_grant_left_live`, « Non abouti » dans la vue « Sans suite », quand l'ancien jeton
-  peut rester valable de son côté : la révocation a échoué (`status_400`, `timeout`…), ou n'a pas
-  été demandée parce qu'elle aurait pu couper une autre connexion (`shared_session`,
-  `session_unknown`, `reach_unknown`) ou que l'ancien jeton ne se déchiffrait plus (`unreadable`).
-  Dans les autres cas (`same_grant`, `same_session`), l'ancien jeton tombera avec la nouvelle
-  connexion, et rien n'est « Non abouti ». Jamais le jeton ni la réponse du fournisseur. Un serveur
-  arrêté entre le rangement et la révocation n'en laisse que la ligne de la connexion.
+  `shared_session`, `session_unknown`, `reach_unknown`, `unreadable`). Puis une ligne qui dit ce
+  qu'il en est advenu, jamais avec le jeton ni la réponse du fournisseur :
+  - `mcp.replaced_grant_revoked` : le fournisseur a répondu 200 ;
+  - `mcp.replaced_grant_left_live`, « Non abouti », dans la vue « Sans suite » : ce qu'un
+    administrateur peut traiter. La révocation tentée a échoué (`why` : `status_400`, `timeout`…),
+    ou l'ancien jeton ne se déchiffrait plus (`unreadable`, une anomalie) ;
+  - `mcp.replaced_grant_kept`, « Laissé en place (voulu) » : la révocation n'a pas été demandée,
+    par construction, parce qu'elle aurait pu couper une connexion que la personne n'a pas retirée
+    (`why` : `shared_session`, `session_unknown`, `reach_unknown`). L'ancien jeton peut rester
+    valable de son côté jusqu'à son expiration.
+
+  **Pourquoi ces dernières ne sont pas dans « Sans suite » (arbitrage du pilote, #354).** La vue ne
+  montre que ce qu'un administrateur peut traiter. ProConnect, le fournisseur d'identité par défaut,
+  donne des jetons qui ne disent pas leur session, et Docs s'y reconnecte toutes les quelques
+  heures : une ligne « Non abouti » à chaque fois noierait les vrais échecs, et habituerait à ne
+  plus lire la vue. Elles restent au registre complet : page du registre, filtre « Type », ou
+  directement `/admin/audit?eventType=mcp.replaced_grant_kept`. Dans les autres cas (`same_grant`,
+  `same_session`, `same_token`, `no_revocation_url`), l'ancien jeton tombera avec la nouvelle
+  connexion, ou il n'y a rien à demander : seule la ligne de la connexion le dit. Un serveur arrêté
+  entre le rangement et la révocation n'en laisse que la ligne de la connexion.
+
+  Les lignes du retrait d'une personne ou d'un connecteur (#341) suivaient déjà cette règle et ne
+  changent pas : `mcp.account_disconnected` ne porte `revocationFailure`, et n'est dans « Sans
+  suite », que pour une révocation tentée qui a échoué ou une anomalie (`no_client`, `unreadable`) ;
+  sans point de révocation (Microsoft 365, Docs sans `LASUITE_OIDC_REVOCATION_URL`), rien n'est
+  « Non abouti ». Celles d'un consentement refusé (`mcp.refused_grant_left_live`, #313, #341)
+  gardent aussi leur comportement : `account_unknown` y reste « Non abouti ».
 - **Keycloak : ce que retire une révocation (#341)**. Vérifié le 2026-12-06 sur la pile de test
   `docker/lasuite/` (Keycloak 26.1.3), et dans le code de Keycloak 26.1.3 (`TokenRevocationEndpoint`,
   `OAuth2GrantTypeBase`). Révoquer un jeton hors ligne (`offline_access`, que Docs et Fichiers

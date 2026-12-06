@@ -1272,6 +1272,15 @@ const DECISIONS: Record<string, string> = {
   ),
   // A question read into filters. Not "Allowed": nothing was decided, and nothing left the trail.
   "audit.asked": t("Question posée, rien n'a changé", "Asked, nothing changed"),
+  /*
+   * Escouade (#354, arbitrage du pilote) : l'ancien jeton d'une reconnexion, laissé en place parce que
+   * le révoquer pourrait couper une connexion que la personne n'a pas retirée. Ni « Autorisé », rien
+   * n'a été demandé au fournisseur, ni « Non abouti », rien n'a manqué : hors de « Sans suite ».
+   */
+  "mcp.replaced_grant_kept": t(
+    "Laissé en place (voulu)",
+    "Left in place on purpose",
+  ),
   "what_if.asked": t(
     "Question posée, rien n'a changé",
     "Asked, nothing changed",

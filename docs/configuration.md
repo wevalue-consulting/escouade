@@ -563,8 +563,10 @@ nouveau jeton remplace l'ancien dans le coffre ; une fois le nouveau rangé, ave
 seulement s'il vient d'une autre session SSO que le nouveau (le `sid` des deux jetons) et si aucune
 autre connexion de la personne (Fichiers) ne vient de sa session : la révocation les ferait tomber
 avec lui. Sinon, ou si un jeton ne dit pas sa session (ProConnect), rien ne part. Le registre
-inscrit `mcp.replaced_grant_revoked`, ou `mcp.replaced_grant_left_live` avec la raison quand
-l'ancien jeton peut rester valable chez le fournisseur.
+inscrit `mcp.replaced_grant_revoked` ; `mcp.replaced_grant_left_live` avec la raison quand la
+révocation tentée a échoué (« Non abouti », vue « Sans suite ») ; `mcp.replaced_grant_kept` avec la
+raison quand elle n'a pas été demandée par construction (« Laissé en place (voulu) », hors de cette
+vue : arbitrage du pilote, détail dans le [guide du RSSI](guide/rssi.md)).
 
 Chez Keycloak, révoquer un jeton hors ligne fait aussi tomber les autres connexions faites avec le
 même client depuis la même session SSO (Fichiers, avec le même client `escouade`), et ferme la session

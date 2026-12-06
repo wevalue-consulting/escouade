@@ -3,7 +3,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { createAuditStore } from "../src/audit";
+import { DID_NOT_HAPPEN_VIEW } from "../../app/src/lib/audit/outcome";
+import {
+  auditQueryFromUrl,
+  createAuditReader,
+  createAuditStore,
+} from "../src/audit";
 import { createCredentialStore, decryptSecret } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import {
@@ -404,7 +409,7 @@ describe("#354 : Docs, révoqué seulement depuis une autre session SSO", () => 
     expect(await rowsOf(hugo, "mcp.replaced_grant_left_live")).toEqual([]);
   });
 
-  test("une session qui ne se lit pas : aucune révocation, et le registre dit le jeton laissé valable", async () => {
+  test("une session qui ne se lit pas : aucune révocation, et le registre dit le jeton laissé en place, voulu", async () => {
     const ines = await person();
     await connect("lasuite-docs", ines, "jeton-opaque-1");
     expect(
@@ -412,9 +417,10 @@ describe("#354 : Docs, révoqué seulement depuis une autre session SSO", () => 
         connect("lasuite-docs", ines, keycloakToken("session-d", "2")),
       ),
     ).toEqual([]);
-    expect(await rowsOf(ines, "mcp.replaced_grant_left_live")).toEqual([
+    expect(await rowsOf(ines, "mcp.replaced_grant_kept")).toEqual([
       expect.objectContaining({ why: "session_unknown" }),
     ]);
+    expect(await rowsOf(ines, "mcp.replaced_grant_left_live")).toEqual([]);
   });
 
   test("Fichiers connecté depuis la session de l'ancien jeton : aucune révocation, Fichiers tient, et le registre le dit", async () => {
@@ -434,13 +440,14 @@ describe("#354 : Docs, révoqué seulement depuis une autre session SSO", () => 
       reconnected: true,
       previousGrant: "shared_session",
     });
-    // L'ancien jeton Docs tombera avec Fichiers, pas avec Docs : laissé valable, « Non abouti ».
-    expect(await rowsOf(kim, "mcp.replaced_grant_left_live")).toEqual([
+    // L'ancien jeton Docs tombera avec Fichiers, pas avec Docs : laissé en place, voulu.
+    expect(await rowsOf(kim, "mcp.replaced_grant_kept")).toEqual([
       expect.objectContaining({
         why: "shared_session",
         server: "lasuite-docs",
       }),
     ]);
+    expect(await rowsOf(kim, "mcp.replaced_grant_left_live")).toEqual([]);
   });
 
   test("Fichiers connecté depuis une autre session : l'ancien jeton Docs est révoqué", async () => {
@@ -475,5 +482,52 @@ describe("#354 : Microsoft 365, sans point de révocation", () => {
       previousGrant: "no_revocation_url",
     });
     expect(await rowsOf(jade, "mcp.replaced_grant_left_live")).toEqual([]);
+  });
+});
+
+/**
+ * #354, arbitrage du pilote : la vue « Sans suite » ne montre que ce qu'un administrateur peut
+ * traiter. Une révocation tentée qui a échoué y est ; un ancien jeton laissé en place par
+ * construction (ProConnect, dont aucun jeton ne dit sa session, en écrirait un à chaque reconnexion
+ * de Docs) reste au registre, mais pas dans la vue. Lu par le vrai lecteur du registre, avec la
+ * requête de la vue telle que la page l'envoie (`DID_NOT_HAPPEN_VIEW`).
+ */
+describe("#354, arbitrage du pilote : « Sans suite » ne montre que ce qui est à traiter", () => {
+  const reader = createAuditReader(database);
+
+  /** Les lignes de cette personne que rend la vue « Sans suite », pour ce connecteur. */
+  async function inView(userId: string, serverId: string) {
+    const page = await reader.list(
+      auditQueryFromUrl(
+        new URL(
+          `http://localhost/api/admin/audit-events${DID_NOT_HAPPEN_VIEW}&targetId=${serverId}&limit=100`,
+        ),
+      ),
+    );
+    return page.events
+      .filter((event) => event.payload?.actor === userId)
+      .map((event) => event.eventType);
+  }
+
+  test("une session qui ne se lit pas n'y est pas, une révocation refusée y est", async () => {
+    const noe = await person();
+    await connect("lasuite-docs", noe, "jeton-opaque-1");
+    await connect("lasuite-docs", noe, "jeton-opaque-2");
+    expect(await rowsOf(noe, "mcp.replaced_grant_kept")).toEqual([
+      expect.objectContaining({ why: "session_unknown" }),
+    ]);
+    expect(await inView(noe, "lasuite-docs")).toEqual([]);
+
+    const olga = await person();
+    await connect("notion", olga, "rt-olga-1");
+    answer = 503;
+    try {
+      await connect("notion", olga, "rt-olga-2");
+    } finally {
+      answer = 200;
+    }
+    expect(await inView(olga, "notion")).toEqual([
+      "mcp.replaced_grant_left_live",
+    ]);
   });
 });

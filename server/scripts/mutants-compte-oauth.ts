@@ -41,6 +41,7 @@ const SERVERS = "server/src/plugins/plugin-store/servers.ts";
 const MODEL = "server/src/plugins/plugin-store/model.ts";
 const SCREEN = "app/src/routes/_authed/_app/connections.index.tsx";
 const OUTCOME = "app/src/lib/audit/outcome.ts";
+const CELLS = "app/src/components/audit/audit-cells.tsx";
 const GUIDE = "docs/guide/administrateurs.md";
 
 const MUTANTS: Mutant[] = [
@@ -513,6 +514,39 @@ const MUTANTS: Mutant[] = [
     group: "app",
     file: OUTCOME,
     from: '  "mcp.replaced_grant_left_live",\n',
+    to: "",
+    suites: [OUTCOME_SUITE],
+  },
+  // #354, arbitrage du pilote : « Sans suite » ne montre que ce qu'un administrateur peut traiter.
+  {
+    name: "#354 : un ancien jeton laissé en place par construction va dans « Sans suite »",
+    group: "sans suite",
+    file: STORE,
+    from: '        eventType: replacedGrantKeptOnPurpose(why)\n          ? "mcp.replaced_grant_kept"\n          : "mcp.replaced_grant_left_live",\n',
+    to: '        eventType: "mcp.replaced_grant_left_live",\n',
+    suites: [RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : une révocation refusée de l'ancien jeton sort de « Sans suite »",
+    group: "sans suite",
+    file: CHECK,
+    from: '    why === "shared_session" ||\n',
+    to: "    true ||\n",
+    suites: [ROUTE_SUITE, RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : la vue « Sans suite » montre un ancien jeton laissé en place par construction",
+    group: "app",
+    file: OUTCOME,
+    from: '  "mcp.replaced_grant_left_live",\n',
+    to: '  "mcp.replaced_grant_left_live",\n  "mcp.replaced_grant_kept",\n',
+    suites: [OUTCOME_SUITE, RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : un ancien jeton laissé en place par construction est dit « Autorisé »",
+    group: "app",
+    file: CELLS,
+    from: '  "mcp.replaced_grant_kept": t(\n    "Laissé en place (voulu)",\n    "Left in place on purpose",\n  ),\n',
     to: "",
     suites: [OUTCOME_SUITE],
   },

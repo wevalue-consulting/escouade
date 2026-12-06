@@ -272,9 +272,10 @@ const REVOCATION_REACH: ReadonlyMap<string, "account" | "session" | "token"> =
  *
  * Dans les trois premiers cas, l'ancien jeton suit la nouvelle connexion : il tombera avec elle quand
  * Escouade la révoquera (personne ou connecteur retiré). Dans les quatre derniers, il peut rester
- * valable de son côté, rangé nulle part : le registre le dit « Non abouti »
- * ({@link replacedGrantLeftLive}). `shared_session` en est : l'ancien jeton tombera avec l'autre
- * connexion, pas avec celle qu'il a remplacée, et retirer le connecteur reconnecté ne le retire pas.
+ * valable de son côté, rangé nulle part, et le registre le dit ({@link replacedGrantLeftLive}).
+ * `shared_session` en est : l'ancien jeton tombera avec l'autre connexion, pas avec celle qu'il a
+ * remplacée, et retirer le connecteur reconnecté ne le retire pas. Seul `unreadable` y est « Non
+ * abouti » : les trois autres sont voulus ({@link replacedGrantKeptOnPurpose}).
  */
 export type ReplacedGrantFate =
   | { revoke: true }
@@ -310,6 +311,23 @@ export function replacedGrantLeftLive(
       fate.why === "session_unknown" ||
       fate.why === "reach_unknown" ||
       fate.why === "unreadable")
+  );
+}
+
+/**
+ * Escouade (#354, arbitrage du pilote) : vrai quand l'ancien jeton reste valable PAR CONSTRUCTION,
+ * la révocation n'étant pas demandée parce qu'elle pourrait couper une connexion que la personne n'a
+ * pas retirée. Le registre l'écrit (`mcp.replaced_grant_kept`), avec sa raison, mais pas dans la vue
+ * « Sans suite », qui ne montre que ce qu'un administrateur peut traiter : une révocation tentée qui a
+ * échoué, ou un ancien jeton qui ne se déchiffre pas (`mcp.replaced_grant_left_live`). Avec
+ * ProConnect, dont les jetons ne disent pas leur session, chaque reconnexion de Docs en écrirait une
+ * ligne « Non abouti », et noierait les vrais échecs.
+ */
+export function replacedGrantKeptOnPurpose(why: string): boolean {
+  return (
+    why === "shared_session" ||
+    why === "session_unknown" ||
+    why === "reach_unknown"
   );
 }
 

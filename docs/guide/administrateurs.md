@@ -1308,10 +1308,13 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
   l'ancien est révoqué au même point, sans que la personne attende, seulement s'il vient d'une autre
   session SSO que le nouveau, et si aucune autre connexion de la personne (Fichiers, pour Docs) ne
   vient de sa session. Sinon la révocation ferait tomber la nouvelle connexion, ou Fichiers (voir la
-  limite suivante) : l'ancien jeton n'est pas révoqué. Le registre dit ce qu'il en est advenu
-  (`mcp.replaced_grant_revoked`, ou `mcp.replaced_grant_left_live`, « Non abouti », quand l'ancien
-  jeton reste valable de son côté). Avec ProConnect, dont les jetons ne disent pas leur session,
-  l'ancien jeton n'est jamais révoqué, et le registre le dit.
+  limite suivante) : l'ancien jeton n'est pas révoqué. Le registre dit ce qu'il en est advenu :
+  `mcp.replaced_grant_revoked` ; `mcp.replaced_grant_left_live`, « Non abouti », dans la vue « Sans
+  suite », quand la révocation tentée a échoué ; `mcp.replaced_grant_kept`, « Laissé en place
+  (voulu) », hors de cette vue, quand elle n'a pas été demandée par construction. Avec ProConnect,
+  dont les jetons ne disent pas leur session, l'ancien jeton n'est jamais révoqué : une ligne
+  `mcp.replaced_grant_kept` par reconnexion, au registre complet (filtre « Type »), pas dans « Sans
+  suite » (voir le guide du RSSI).
 - Chez Keycloak, révoquer le jeton Docs d'une personne fait aussi tomber ses autres connexions faites
   avec le même client depuis la même session SSO, Fichiers compris quand il utilise le même client
   `escouade` : retirer Docs peut obliger cette personne à reconnecter Fichiers (vérifié sur Keycloak

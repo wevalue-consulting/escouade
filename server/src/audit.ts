@@ -292,16 +292,26 @@ export const auditEventTypes = [
    */
   "mcp.replaced_grant_revoked",
   /*
-   * Escouade (#354) : à une reconnexion, l'ancien jeton LAISSÉ VALABLE chez le fournisseur, de son
-   * côté, rangé nulle part. `why` dit pourquoi, en un mot : la révocation a échoué (`status_400`,
-   * `timeout`, `redirect`, `unreachable`), ou elle n'a pas été demandée parce qu'Escouade ne peut pas
-   * dire si elle couperait la nouvelle connexion (`session_unknown`, `reach_unknown`), ou l'ancien
-   * jeton ne s'est pas déchiffré (`unreadable`). La nouvelle connexion, elle, tient. Quand l'ancien
-   * jeton suit la nouvelle connexion (`same_grant`, `same_session`, `same_token`), ou qu'il n'y a pas
-   * de point de révocation (`no_revocation_url`), seule la ligne `mcp.account_connected` le dit
-   * (`previousGrant`). Jamais le jeton ni la réponse du fournisseur.
+   * Escouade (#354) : à une reconnexion, l'ancien jeton LAISSÉ VALABLE chez le fournisseur parce que
+   * quelque chose a manqué, ce qu'un administrateur peut traiter : la révocation tentée a échoué
+   * (`why` : `status_400`, `timeout`, `redirect`, `unreachable`), ou l'ancien jeton ne s'est pas
+   * déchiffré (`unreadable`, une anomalie). La nouvelle connexion, elle, tient. « Non abouti », dans
+   * la vue « Sans suite ». Jamais le jeton ni la réponse du fournisseur.
    */
   "mcp.replaced_grant_left_live",
+  /*
+   * Escouade (#354, arbitrage du pilote) : à une reconnexion, l'ancien jeton laissé en place PAR
+   * CONSTRUCTION : la révocation n'est pas demandée parce qu'elle pourrait couper une connexion que
+   * la personne n'a pas retirée. `why` : `shared_session` (Docs ou Fichiers, l'autre connexion de la
+   * personne vient de la session de l'ancien jeton), `session_unknown` (un jeton qui ne dit pas sa
+   * session, comme tous ceux de ProConnect), `reach_unknown` (un connecteur dont la portée d'une
+   * révocation n'est pas connue). Écrit au registre, mais ni « Non abouti » ni dans « Sans suite » :
+   * rien à traiter, et ProConnect en écrirait une à chaque reconnexion de Docs. Quand l'ancien jeton
+   * suit la nouvelle connexion (`same_grant`, `same_session`, `same_token`), ou qu'il n'y a pas de
+   * point de révocation (`no_revocation_url`), seule la ligne `mcp.account_connected` le dit
+   * (`previousGrant`). Payload `actor`, `server`, `why`.
+   */
+  "mcp.replaced_grant_kept",
   /*
    * One person's connector access retired, by them or on their behalf.
    *

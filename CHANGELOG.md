@@ -1339,12 +1339,19 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     et jamais quand l'autre connecteur (Fichiers pour Docs, et l'inverse) vient de la session de
     l'ancien (Keycloak le ferait tomber, vérifié sur Keycloak 26.1.3) ; Microsoft 365, rien ne part.
     La ligne de la connexion dit le sort de l'ancien jeton (`previousGrant`), puis
-    `mcp.replaced_grant_revoked`, ou `mcp.replaced_grant_left_live` (« Non abouti ») quand il peut
-    rester valable de son côté.
-  - **La vue « Sans suite » du registre montre une déconnexion dont la révocation a échoué.** Elle
-    filtrait par type seulement, et cette ligne, dite « Non abouti », n'y était pas. Une variante
-    (`mcp.account_disconnected:revocation_failed`) voyage dans `eventType` et `excludeEventType`
-    comme un type ; le serveur en tire sa condition SQL, la page la lit par le même critère.
+    `mcp.replaced_grant_revoked` ; `mcp.replaced_grant_left_live` (« Non abouti ») quand la
+    révocation tentée a échoué ou que l'ancien jeton ne se déchiffre pas ; ou
+    `mcp.replaced_grant_kept` (« Laissé en place (voulu) ») quand elle n'a pas été demandée par
+    construction.
+  - **La vue « Sans suite » du registre ne montre que ce qu'un administrateur peut traiter**
+    (arbitrage du pilote) : une révocation tentée qui a échoué, ou une anomalie. Une déconnexion dont
+    la révocation a échoué y est maintenant : la vue filtrait par type seulement, et cette ligne,
+    dite « Non abouti », n'y était pas. Une variante (`mcp.account_disconnected:revocation_failed`)
+    voyage dans `eventType` et `excludeEventType` comme un type ; le serveur en tire sa condition
+    SQL, la page la lit par le même critère. L'ancien jeton d'une reconnexion laissé en place par
+    construction n'y est pas : ProConnect, dont les jetons ne disent pas leur session, en écrirait
+    une ligne à chaque reconnexion de Docs. Il reste au registre complet (filtre « Type »). Les
+    lignes de retrait (#341) suivaient déjà cette règle et ne changent pas.
   - **Bancs de mutants** : chaque suite a une borne (dix fois sa durée sans mutant, dix minutes au
     moins, `BANC_BORNE_MS` pour la changer) ; un mutant qui fait boucler une suite compte comme tué,
     et la suite est arrêtée avec son groupe de processus. Un banc vérifie tous les textes de ses

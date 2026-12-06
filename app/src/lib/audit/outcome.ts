@@ -118,9 +118,10 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
    */
   "mcp.unrecorded_grant_left_live",
   /*
-   * Escouade (#354) : à une reconnexion, l'ancien jeton qui reste valable chez le fournisseur, de son
-   * côté : la révocation a échoué, ou Escouade n'a pas pu dire si elle couperait la nouvelle
-   * connexion. La nouvelle connexion tient ; l'ancien jeton n'a pas été retiré.
+   * Escouade (#354) : à une reconnexion, l'ancien jeton qui reste valable chez le fournisseur parce
+   * que la révocation tentée a échoué, ou qu'il ne s'est pas déchiffré. La nouvelle connexion tient ;
+   * l'ancien jeton n'a pas été retiré. Pas `mcp.replaced_grant_kept`, l'ancien jeton laissé en place
+   * par construction (arbitrage du pilote) : rien à traiter, la vue ne montre que ce qui l'est.
    */
   "mcp.replaced_grant_left_live",
   /*

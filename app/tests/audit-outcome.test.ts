@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { type AuditEvent, decisionText } from "@/components/audit/audit-cells";
 import { withFilters } from "@/components/audit/audit-filters";
 import {
   DID_NOT_HAPPEN_EVENT_TYPES,
@@ -109,6 +110,42 @@ describe("what the trail says a row was", () => {
     );
     // L'ancien jeton révoqué, lui, a abouti.
     expect(outcomeOf("mcp.replaced_grant_revoked")).toBe("allowed");
+  });
+
+  /*
+   * Arbitrage du pilote (#354) : la vue « Sans suite » ne montre que ce qu'un administrateur peut
+   * traiter. Un ancien jeton laissé en place par construction (`session_unknown`, ce que ProConnect
+   * donnerait à chaque reconnexion de Docs) n'y est pas, et n'est pas dit « Non abouti » : un mot
+   * neutre, comme les autres lignes où rien n'a été décidé.
+   */
+  test("à une reconnexion, l'ancien jeton laissé en place par construction n'est ni « Non abouti » ni dans « Sans suite » (#354)", () => {
+    const row: AuditEvent = {
+      id: "audit-kept",
+      actorUserId: null,
+      initiatorKind: "person",
+      initiatorId: null,
+      eventType: "mcp.replaced_grant_kept",
+      targetType: "mcp_server",
+      targetId: "lasuite-docs",
+      createdAt: "2026-12-06T18:00:00.000Z",
+      payload: {
+        actor: "person-1",
+        server: "lasuite-docs",
+        why: "session_unknown",
+      },
+    };
+    expect(outcomeOf(row)).not.toBe("did-not-happen");
+    expect(
+      DID_NOT_HAPPEN_VIEW.replace("?eventType=", "").split(","),
+    ).not.toContain("mcp.replaced_grant_kept");
+    expect(decisionText(row)).toBe("Left in place on purpose");
+    // Une révocation tentée qui a échoué, elle, est à traiter.
+    expect(
+      outcomeOf({
+        eventType: "mcp.replaced_grant_left_live",
+        payload: { why: "status_503" },
+      }),
+    ).toBe("did-not-happen");
   });
 
   test("keeps the refusals that were already named", () => {

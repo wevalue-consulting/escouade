@@ -12,6 +12,7 @@ import {
   otherAccountUrlFor,
   refusedGrantIsRevoked,
   replacedGrantFate,
+  replacedGrantKeptOnPurpose,
   revokeRefusedGrantAtVendor,
   sessionSiblingsOf,
   tokenSessionOf,
@@ -1195,5 +1196,30 @@ describe("#354 : le sort du jeton qu'une reconnexion remplace", () => {
     });
     // Pas de Fichiers connecté : révoqué.
     expect(fate([])).toEqual({ revoke: true });
+  });
+
+  /*
+   * Arbitrage du pilote : seul ce qu'un administrateur peut traiter va dans « Sans suite ». Une
+   * non-révocation voulue par construction n'y va pas ; un échec de la révocation tentée, ou un
+   * ancien jeton qui ne se déchiffre pas, si.
+   */
+  test("laissé en place par construction, ou à traiter", () => {
+    for (const why of ["shared_session", "session_unknown", "reach_unknown"])
+      expect({ why, voulu: replacedGrantKeptOnPurpose(why) }).toEqual({
+        why,
+        voulu: true,
+      });
+    for (const why of [
+      "unreadable",
+      "status_503",
+      "timeout",
+      "redirect",
+      "unreachable",
+      "no_revocation_url",
+    ])
+      expect({ why, voulu: replacedGrantKeptOnPurpose(why) }).toEqual({
+        why,
+        voulu: false,
+      });
   });
 });

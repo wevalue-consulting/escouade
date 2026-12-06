@@ -20,6 +20,7 @@ import {
   type RefusedGrantRevocation,
   type ReplacedGrant,
   replacedGrantFate,
+  replacedGrantKeptOnPurpose,
   replacedGrantLeftLive,
   revokeRefusedGrantAtVendor,
   sessionSiblingsOf,
@@ -247,11 +248,12 @@ export function connectionMethods(context: StoreContext) {
      * configuration, sans redirection, 10 s au plus, seul un 200 compte), et la même règle que le
      * retrait d'une personne : un échec est inscrit au registre, rien n'est bloqué.
      *
-     * `mcp.replaced_grant_revoked` quand le fournisseur a répondu 200 ; sinon
-     * `mcp.replaced_grant_left_live`, avec `why` : l'échec de la révocation (`status_400`, `timeout`,
-     * `unreachable`…), ou pourquoi elle n'a pas été demandée alors que l'ancien jeton peut rester
-     * valable de son côté (`shared_session`, `session_unknown`, `reach_unknown`, `unreadable`). Ni le
-     * secret du client, ni la réponse du fournisseur.
+     * `mcp.replaced_grant_revoked` quand le fournisseur a répondu 200. Sinon, avec `why` :
+     * `mcp.replaced_grant_left_live` (« Non abouti », vue « Sans suite ») quand la révocation tentée a
+     * échoué (`status_400`, `timeout`, `unreachable`…) ou que l'ancien jeton ne s'est pas déchiffré
+     * (`unreadable`) ; `mcp.replaced_grant_kept` quand elle n'a pas été demandée par construction
+     * (`shared_session`, `session_unknown`, `reach_unknown` : {@link replacedGrantKeptOnPurpose},
+     * arbitrage du pilote). Ni le jeton, ni le secret du client, ni la réponse du fournisseur.
      */
     async settleReplacedGrant(input: {
       serverId: string;
@@ -284,7 +286,9 @@ export function connectionMethods(context: StoreContext) {
         why = replacedGrant.why;
       }
       await recordAuditEvent(auditStore, {
-        eventType: "mcp.replaced_grant_left_live",
+        eventType: replacedGrantKeptOnPurpose(why)
+          ? "mcp.replaced_grant_kept"
+          : "mcp.replaced_grant_left_live",
         targetType: "mcp_server",
         targetId: input.serverId,
         payload: { actor: input.userId, server: input.serverId, why },
