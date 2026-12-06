@@ -30,8 +30,9 @@
  *
  * Container-per-Bot needs something privileged to create containers, and the API server must never be
  * that: access to the Docker socket is unrestricted root on the host. Stop and reset are
- * operations this process applies to its own browser, so the same design works under Compose,
- * Kubernetes or ECS, where the orchestrator's own restart policy brings a process back.
+ * operations this process applies to its own browser, so the design asks nothing of what runs it:
+ * under Compose, or for the all-in-one image started on its own, the container engine's restart
+ * policy brings a process back.
  */
 
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -349,13 +350,12 @@ const IDLE_SWEEP_MS = 60_000;
  * At what share of the computer's memory it starts closing browsers, least recently used first.
  *
  * The cap counts browsers, and a browser is not a fixed size: a few heavy pages can take a container
- * past its memory limit well under the cap, and the OOM killer does not choose by use. On Kubernetes
- * with cgroup v2 it kills every process in the container together, every Bot's browser at once, and
- * nothing can reach the computer until it comes back. So memory is read the way Kubernetes reads it
- * (`container-memory.ts`) before every launch, which is when memory jumps, and on every tick of the
- * idle sweep. At or above this share of the limit, browsers are closed one at a time, least recently
- * used first, until memory is ten points under it (`memoryTargetPercent`). Closing one costs its Bot
- * a relaunch and nothing else, the same as the cap.
+ * past its memory limit well under the cap, and the OOM killer does not choose by use: it kills the
+ * largest process, which is somebody's browser picked by size. So memory is read as the container's
+ * working set (`container-memory.ts`) before every launch, which is when memory jumps, and on every
+ * tick of the idle sweep. At or above this share of the limit, browsers are closed one at a time,
+ * least recently used first, until memory is ten points under it (`memoryTargetPercent`). Closing one
+ * costs its Bot a relaunch and nothing else, the same as the cap.
  *
  * A check, not a guarantee. Between two checks a page can grow on its own, and memory can run out
  * before the next launch or the next minute comes round. What this removes is the computer filling
@@ -1449,7 +1449,7 @@ export function createProfiles(
     /**
      * Close every browser, for shutdown.
      *
-     * `docker stop` and a Kubernetes eviction both send SIGTERM and then wait. Closing the contexts
+     * `docker stop` and `docker compose stop` both send SIGTERM and then wait. Closing the contexts
      * here gives Chromium the chance to flush its profile within that grace period.
      */
     async closeAll(): Promise<void> {

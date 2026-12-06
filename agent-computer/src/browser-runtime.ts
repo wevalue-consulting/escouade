@@ -25,8 +25,8 @@ export function browserRuntimeFromEnv(
   // so a computer that runs on a person's own machine (not in a container) can be kept off the network: COMPUTER_BIND=127.0.0.1.
   const bind = env.COMPUTER_BIND?.trim();
   /*
-   * Headed wherever a hosted computer runs, which is Linux: a container, a Kubernetes pod, the
-   * desktop app's Podman machine. Headless Chromium is the browser bot checks are best at spotting
+   * Headed wherever a hosted computer runs, which is Linux: a Docker container, the desktop app's
+   * Podman machine. Headless Chromium is the browser bot checks are best at spotting
    * (it says `HeadlessChrome`, renders without a GPU path a person's browser has, and is missing what
    * a windowed browser has), and Cloudflare in front of ChatGPT, Canva and the like challenges it on
    * sight. The window goes to the in-container X server (`virtual-display.ts`), so nothing appears

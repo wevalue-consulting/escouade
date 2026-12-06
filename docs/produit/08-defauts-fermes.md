@@ -18,6 +18,12 @@ Relue par la session de pilotage le 5 décembre 2026 (PR #173). Les choix qu'ell
 sont tranchés le même jour par Félix et Yacine. Les références au code sont relues sur `main` au
 commit `50e012b`.
 
+Note du 6 décembre 2026 (#333) : le chart Helm est retiré ce jour-là (#105), et les ordinateurs en
+Sandbox Kubernetes aussi (#303) ; Kubernetes n'est pas pris en charge aujourd'hui. Les passages qui
+présentaient le chart ou Kubernetes comme présents sont corrigés. Le texte de l'écran Réseau cité
+dans « Ce qui existe déjà » (point 3) est celui de `50e012b` : l'écran dit maintenant « Aucune
+politique. Les ordinateurs des collègues IA peuvent joindre l'internet public ».
+
 ## Pourquoi
 
 Le guide du RSSI (`docs/guide/rssi.md`) sert de base au dossier d'homologation. Sa règle de tête :
@@ -74,7 +80,8 @@ Non-objectifs :
 - Retirer le code du courtier Composio et la mécanique restante de la télémétrie produit : spec 09.
 - Renommer les variables `OPENBOT_*` : spec 10 (gardées en v1, décision 4 de #170).
 - Traduire les refus existants du filtre réseau et du catalogue : spec 11.
-- Le chart Helm, dont l'ordinateur partagé est le mode par défaut : spec 12.
+- Le chart Helm, dont l'ordinateur partagé était le mode par défaut : spec 12, qui l'a retiré le
+  6 décembre 2026 (#105).
 
 ## Ce qui existe déjà
 
@@ -209,10 +216,10 @@ Non-objectifs :
    - un collègue IA marqué « Isolé » reçoit son propre ordinateur, partagé par toutes les personnes
      qui l'utilisent, avec les comptes connectés dessus (`server/src/agents/isolation.ts:4-6`,
      `app/src/lib/agents/isolation.ts:31-34`) ;
-   - l'ordinateur partagé (`AGENT_COMPUTER_URL`, image tout-en-un, mode par défaut du chart,
-     `charts/openbot/values.yaml:389`) sert tous les collègues IA de toutes les personnes ; une
-     commande lancée dans le terminal lit les autres dossiers (« Image tout-en-un »,
-     `administrateurs.md:887-896`). Le superviseur l'emporte quand les deux sont posés
+   - l'ordinateur partagé (`AGENT_COMPUTER_URL`, image tout-en-un, mode par défaut du chart Helm
+     jusqu'à son retrait le 6 décembre 2026, #105) sert tous les collègues IA de toutes les
+     personnes ; une commande lancée dans le terminal lit les autres dossiers (« Image
+     tout-en-un », `administrateurs.md:887-896`). Le superviseur l'emporte quand les deux sont posés
      (`config.ts:1501-1512`) : la composition du dépôt le pose (`docker-compose.yml:133`).
 
    Le guide du RSSI écrit « chaque collègue IA travaille dans son propre conteneur » (`rssi.md:61`),
@@ -450,15 +457,15 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
 ### 8. Le guide du RSSI dit vrai sur l'isolation et le registre
 
 - **Isolation** (`rssi.md:61-63`), réécrite :
-  - avec le superviseur Docker ou Kubernetes, un ordinateur par personne, partagé par ses
-    collègues IA : chacun a son dossier et son profil de navigateur, sans frontière entre eux ; une
-    commande lancée pour l'un lit les fichiers et les sessions des autres ;
+  - avec le superviseur Docker, un ordinateur par personne, partagé par ses collègues IA : chacun
+    a son dossier et son profil de navigateur, sans frontière entre eux ; une commande lancée pour
+    l'un lit les fichiers et les sessions des autres ;
   - un collègue IA marqué « Isolé » a son propre ordinateur, partagé par toutes les personnes qui
     l'utilisent, avec les comptes connectés dessus ;
   - l'ordinateur partagé (image tout-en-un, `AGENT_COMPUTER_URL`) sert toutes les personnes : ce
     n'est pas une frontière de sécurité ;
-  - gVisor (`COMPUTER_RUNTIME=runsc`) ou un pod Kubernetes isolent l'ordinateur de l'hôte, pas les
-    collègues IA entre eux.
+  - gVisor (`COMPUTER_RUNTIME=runsc`) isole l'ordinateur de l'hôte, pas les collègues IA entre
+    eux.
 
   « Ce qu'il faut vérifier soi-même » ajoute la façon de fournir les ordinateurs et les collègues IA
   « Isolé » publics. À aligner : `docs/guide/agents.md:194` (« Chaque collègue IA travaille sur un
@@ -471,7 +478,8 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
   partageraient un seul ordinateur (AGENT_COMPUTER_URL) : une commande lancée pour l'une lirait les
   fichiers et les sessions des autres. Donnez un ordinateur à chaque personne
   (COMPUTER_SUPERVISOR_URL), ou écrivez OPENBOT_SHARED_COMPUTER=true pour accepter ce partage, puis
-  redémarrez Escouade. » Le chart Helm, dont c'est le mode par défaut, suit dans la spec 12.
+  redémarrez Escouade. » Le chart Helm, dont c'était le mode par défaut, est retiré depuis le
+  6 décembre 2026 (#105).
 - **L'instance WeValue est exactement ce cas.** Elle réunit les trois conditions : l'image
   tout-en-un sans superviseur, un fournisseur d'identité configuré, et plusieurs personnes. Le refus
   l'empêcherait de démarrer à la mise à jour. Elle pose donc `OPENBOT_SHARED_COMPUTER=true` avant
@@ -491,7 +499,7 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
    fermés, et l'instance WeValue tourne sur l'image de ce dépôt. Retenue pour l'isolation et le
    registre, où le code ne change pas à un coût raisonnable.
 2. **Faire de `.env.example` le profil souverain.** Écartée : un défaut dans le code tient quel que
-   soit le fichier de départ (image, composition, chart, `.env` ancien).
+   soit le fichier de départ (image, composition, `.env` ancien).
 3. **`defaults_plus_allowlist` comme réseau par défaut.** Écartée : ses destinations sont des dépôts
    de paquets de développeurs (GitHub, npm, PyPI, Docker Hub), sans rapport avec le travail d'un
    agent public.
@@ -528,7 +536,7 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
 | L'ordinateur partagé refuse de démarrer sur une instance à plusieurs personnes, l'instance WeValue comprise. | Question 5, tranchée : (a). L'instance WeValue pose `OPENBOT_SHARED_COMPUTER=true` avant l'image qui apporte le refus ; le refus dit la variable ; le CHANGELOG le dit. |
 | Une valeur mal écrite rouvre un défaut (`OPENBOT_MEMORY_SOURCE_DEFAULTS=off` vaut ouvert aujourd'hui). | Valeurs admises listées ; toute autre refuse le démarrage. |
 | Des tests supposent les anciens défauts (`allow_all`, `"open"`, clé d'exemple). | Mis à jour dans la PR qui change le défaut, jamais mis de côté (règle 3 de CLAUDE.md). Les tests de #169 règlent la catégorie de façon explicite, pour ne pas casser au changement de défaut. |
-| Le refus de l'ordinateur partagé bloque le chart, dont c'est le mode par défaut. | La spec 12 change le mode du chart ; d'ici là, `OPENBOT_SHARED_COMPUTER=true` l'accepte en connaissance de cause. |
+| Le refus de l'ordinateur partagé bloquait le chart, dont c'était le mode par défaut. | Sans objet depuis le retrait du chart, le 6 décembre 2026 (#105). L'image tout-en-un reste concernée : `OPENBOT_SHARED_COMPUTER=true` l'accepte en connaissance de cause. |
 | Une issue de cette spec oublie une ligne du guide du RSSI. | Règle commune : chaque issue corrige les lignes que son comportement touche ; la revue de `zone-sensible` relit le guide avec le code. |
 | Des numéros de ligne cités ici bougent avant le code. | Chaque référence cite la section ou le symbole, puis la ligne : l'issue relit le passage sur `main` avant de le changer. |
 
@@ -577,10 +585,10 @@ du README).
    Yacine** : (a). Le serveur refuse de démarrer sans `OPENBOT_SHARED_COMPUTER=true` (§8).
    L'instance WeValue, qui réunit les trois conditions, pose cette variable avant l'image qui apporte
    le refus, et inscrit ce choix dans ses propres décisions. La composition du dépôt et `start.sh`
-   utilisent déjà le superviseur, qui l'emporte ; restent concernés l'image tout-en-un et le chart
-   (spec 12). Le partage est déjà une décision consciente de l'instance, et c'est pour cette raison
-   que le terminal y est coupé ; le refus l'écrit noir sur blanc, et protège une administration qui
-   n'aurait pas pris cette décision.
+   utilisent déjà le superviseur, qui l'emporte ; reste concernée l'image tout-en-un (le chart
+   l'était aussi jusqu'à son retrait, le 6 décembre 2026, #105). Le partage est déjà une décision
+   consciente de l'instance, et c'est pour cette raison que le terminal y est coupé ; le refus
+   l'écrit noir sur blanc, et protège une administration qui n'aurait pas pris cette décision.
    Écartées : (b), un avertissement au démarrage sans refus ; (c), passer l'instance au superviseur,
    qui demande plus de mémoire et une socket Docker montée.
 6. **Le réseau par défaut.** **Tranché le 5 décembre 2026 par Félix et Yacine** : une liste vide

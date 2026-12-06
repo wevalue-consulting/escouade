@@ -1,24 +1,26 @@
 /**
- * How much of its memory this computer is using, read the way Kubernetes reads it.
+ * How much of its memory this computer is using, read as its working set.
  *
  * WHY THIS EXISTS. A computer runs one Chromium per Bot that is browsing, and the only limits on them
  * were a count and an idle timeout. Neither looks at memory, so a few heavy pages could push the
- * container past its limit, and the kernel's OOM killer does not choose by use. On Kubernetes with
- * cgroup v2 the kubelet sets `memory.oom.group` (since 1.28), so one OOM kills every process in the
- * container and every Bot's browser on it goes at once; elsewhere the kernel kills the largest
+ * container past its limit, and the kernel's OOM killer does not choose by use: it kills the largest
  * process, which is somebody's browser picked by size. Knowing how close the container is lets the
  * computer close the least recently used browser first, which costs that Bot a relaunch and nothing
  * else, because its profile is on disk.
  *
  * WORKING SET, NOT USAGE. The cgroup's usage counts the page cache, and most of a page cache is files
  * the kernel will drop the moment anything needs the room: a container that wrote a large download
- * reads as nearly full while it is nowhere near being killed. Kubernetes judges a container by its
- * working set, which is usage less the inactive file cache, and that is what this reads, so the
- * computer measures itself the way the kubelet measures it. cAdvisor computes it in
- * `lib/container/libcontainer/handler.go`: `memory.current` less `inactive_file` on cgroup v2, and
- * `memory.usage_in_bytes` less `total_inactive_file` on cgroup v1, clamped at zero. Microsoft's AKS
- * guide to high memory consumption and the widely cited "Memory_working_set vs Memory_rss in
- * Kubernetes" describe the same rule.
+ * reads as nearly full while it is nowhere near being killed. The working set is usage less the
+ * inactive file cache, and that is what this reads. The rule is the one Kubernetes judges a container
+ * by: cAdvisor, which the kubelet reads, computes it in `lib/container/libcontainer/handler.go`:
+ * `memory.current` less `inactive_file` on cgroup v2, and `memory.usage_in_bytes` less
+ * `total_inactive_file` on cgroup v1, clamped at zero. Microsoft's AKS guide to high memory
+ * consumption and the widely cited "Memory_working_set vs Memory_rss in Kubernetes" describe the same
+ * rule.
+ *
+ * Escouade (#333, 6 décembre 2026) : Kubernetes n'est cité ici que comme la source de cette règle.
+ * Il n'est pas pris en charge aujourd'hui, et le chart Helm est retiré depuis le 6 décembre 2026
+ * (#105) ; la mesure, faite sur le cgroup du conteneur, vaut telle quelle sous Docker.
  *
  * THE LIMIT IS WHICHEVER RUNS OUT FIRST. A container started with no limit (`docker run` with no
  * `--memory`, Docker Desktop's default) reports `max` on cgroup v2 and a number near 2^63 on cgroup

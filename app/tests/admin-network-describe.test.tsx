@@ -23,6 +23,7 @@ import type {
   NetworkPolicy,
   NetworkReplayReport,
 } from "@/lib/enterprise/queries";
+import { setLocale } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import recorded from "../../server/tests/fixtures/network-allowlist-recorded.json";
 import { settleReactWork } from "./settle-react-work";
@@ -111,11 +112,14 @@ const IN_FORCE: NetworkPolicy = {
 const saved: Record<string, unknown>[] = [];
 const described: string[] = [];
 const replayed: NetworkCandidate[] = [];
+/** The policies the server lists. Each test starts from the organization's policy in force. */
+let network: NetworkPolicy[] = [IN_FORCE];
 
 function serving() {
   saved.length = 0;
   described.length = 0;
   replayed.length = 0;
+  network = [IN_FORCE];
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     const method = init?.method ?? "GET";
@@ -148,7 +152,7 @@ function serving() {
           modelSelection: false,
         },
         groups: [],
-        network: [IN_FORCE],
+        network,
         defaultDestinations: [
           "github.com",
           "githubusercontent.com",
@@ -176,20 +180,51 @@ beforeEach(() => {
   serving();
 });
 
-async function openOrganization() {
+async function showSection() {
   const router = createRouter({
     routeTree: createRootRoute({ component: NetworkSection }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   await router.load();
-  const view = render(
+  return render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
+}
+
+async function openOrganization() {
+  const view = await showSection();
   fireEvent.click(await view.findByRole("button", { name: /Organization/ }));
   return { view, dialog: await view.findByRole("dialog") };
 }
+
+/*
+ * Escouade (#333) : sans politique d'organisation, la ligne Organisation dit ce que le serveur
+ * applique. Il pousse alors « tout autoriser » (`NO_NETWORK_POLICY`), réduit à l'internet public
+ * pour un collègue IA (#112, `botEgressPolicy`). Elle parlait d'un cluster, celui du chart Helm,
+ * retiré le 6 décembre 2026 (#105).
+ */
+test("sans politique d'organisation, la ligne Organisation dit que les ordinateurs joignent l'internet public, en français et en anglais", async () => {
+  const said = {
+    fr: "Aucune politique. Les ordinateurs des collègues IA peuvent joindre l'internet public",
+    en: "No policy. Bot computers can reach the public internet",
+  } as const;
+  try {
+    for (const language of ["fr", "en"] as const) {
+      setLocale(language);
+      queryClient.clear();
+      serving();
+      network = [];
+      const view = await showSection();
+      expect(await view.findByText(said[language])).toBeTruthy();
+      expect(view.container.textContent).not.toMatch(/cluster/i);
+      cleanup();
+    }
+  } finally {
+    setLocale("en");
+  }
+});
 
 test("a sentence becomes the list and its mode, read back independently, replayed over page visits, and saved with the sentence", async () => {
   const { view, dialog } = await openOrganization();

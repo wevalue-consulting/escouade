@@ -11,7 +11,7 @@ import {
 } from "../src/session-cookies";
 
 /**
- * A Bot's session cookies surviving the pod going away.
+ * A Bot's session cookies surviving the container going away.
  *
  * The rules run everywhere. The browser half is asked for by name, like follows-popup.test.ts,
  * because it launches a real Chromium the machine running `bun test` is not required to have:

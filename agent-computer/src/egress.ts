@@ -178,7 +178,7 @@ export function egressLabel(
  * consulted on the next connection, so it applies without restarting anything.
  *
  * WHAT THIS CANNOT STOP: a process that ignores proxy variables and opens a raw socket. That is the
- * Kubernetes NetworkPolicy's job, which this narrows rather than replaces.
+ * deployment's firewall's job, which this narrows rather than replaces.
  * ---------------------------------------------------------------------------------------------------
  */
 
@@ -453,6 +453,11 @@ function inList(list: BlockList, addressInput: string): boolean {
  * Ici, et non dans `server/src/computer/target.ts`, depuis #112 : la navigation d'un collègue IA
  * (le serveur) et le filtre de son poste reconnaissent le même nom interne, et le poste n'importe
  * rien du serveur.
+ *
+ * Escouade (#333, 6 décembre 2026) : « cluster » et « Kubernetes » désignent bien les noms des
+ * services de Kubernetes, dans ce commentaire et les deux suivants. Kubernetes n'est pas pris en
+ * charge aujourd'hui (chart Helm retiré le 6 décembre 2026, #105), mais un nom de cette forme reste
+ * un nom interne, où que tourne le déploiement : il reste reconnu et refusé.
  */
 const INTERNAL_NAME_SUFFIXES = [
   ".local",
@@ -479,8 +484,9 @@ function canonicalName(hostname: string): string {
  * de réseau local : aucun résolveur public n'y répond, celui du déploiement si. Écrit avec un point
  * au bout ou devant (`searxng.`, `.searxng`), c'est toujours un seul mot. Sans résolution DNS : seule
  * l'écriture du nom compte. Un nom interne à plusieurs mots dont le dernier n'est pas réservé
- * (`searxng.escouade`, un service et son espace de noms Kubernetes) n'est pas reconnu ici : seul le
- * filtre du poste le retient, par l'adresse où il se résout (#112).
+ * (`searxng.escouade`, un service et son espace de noms Kubernetes, voir la note du 6 décembre 2026
+ * sur `INTERNAL_NAME_SUFFIXES`) n'est pas reconnu ici : seul le filtre du poste le retient, par
+ * l'adresse où il se résout (#112).
  *
  * Une adresse IP n'est pas un nom. Une IPv4 a quatre mots et aucun suffixe réservé, elle n'est donc
  * jamais prise pour un nom interne ; une IPv6 est écartée d'abord.
@@ -497,8 +503,9 @@ export function isInternalName(hostname: string): boolean {
  * forme canonique : ce nom, les noms en dessous, et tout nom interne (`isInternalName`) dont le
  * premier mot est le sien. Avec `searxng` : `searxng.escouade.svc`,
  * `searxng.escouade.svc.cluster.local` ou `searxng.internal`, les autres noms du même service dans
- * Kubernetes ou sur un réseau local. Refuser à tort un autre service interne qui commence par ce mot
- * est le côté sûr (décision du pilotage, 2026-12-04).
+ * Kubernetes (voir la note du 6 décembre 2026 sur `INTERNAL_NAME_SUFFIXES`) ou sur un réseau local.
+ * Refuser à tort un autre service interne qui commence par ce mot est le côté sûr (décision du
+ * pilotage, 2026-12-04).
  *
  * Un nom public qui commence par ce mot (`searxng.org`) n'est pas visé, ni un nom à deux mots dont le
  * second n'est pas un suffixe réservé (`searxng.escouade`) : rien dans l'écriture ne le distingue d'un
@@ -517,9 +524,9 @@ export type EgressDecision = { allowed: boolean; reason: string };
  *
  * Link-local is where every cloud keeps the endpoint that hands a machine its credentials:
  * 169.254.169.254 on AWS, Azure, GCP and Oracle, with AWS and GCP also answering on the IPv6
- * addresses below, and Alibaba on 100.100.100.200. The chart's NetworkPolicy cuts out 169.254/16
- * too, but it is off by default and says nothing about IPv6, so this is the guard a default install
- * actually has. It covers the browser and every command that honours the proxy variables.
+ * addresses below, and Alibaba on 100.100.100.200. This is the guard a default install has. It
+ * covers the browser and every command that honours the proxy variables; a raw socket is the
+ * deployment's firewall's to stop.
  */
 const ALWAYS_DENIED: readonly [string, number, "ipv4" | "ipv6"][] = [
   ["169.254.0.0", 16, "ipv4"],

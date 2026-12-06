@@ -126,7 +126,7 @@ function capitalise(text: string): string {
 /**
  * How long a computer may go without a frame before that is worth telling anybody.
  *
- * GENEROUS ON PURPOSE. A first start pulls an image, schedules a pod and launches a browser, and a
+ * GENEROUS ON PURPOSE. A first start pulls an image, starts a container and launches a browser, and a
  * minute is ordinary. The panel used to call the first frameless poll a problem, so every cold start
  * opened on "Can't show the screen right now… ask an admin", in front of a person whose computer was
  * doing exactly what it should. Past the server's own wait for a cold start, with room to spare.

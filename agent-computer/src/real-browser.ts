@@ -6,8 +6,8 @@
  * page in it while the Recorder is not there yet.
  *
  * Only on the host-side local Chrome computer (`COMPUTER_BROWSER_BACKEND=local-chrome`), the one that
- * runs on the person's own desktop. Every other computer runs in a container or a cluster, where
- * there is no person's browser to reach, and refuses these routes.
+ * runs on the person's own desktop. Every other computer runs in a container, where there is no
+ * person's browser to reach, and refuses these routes.
  *
  * NOTHING HERE DRIVES THE BROWSER. It is not started on a DevTools pipe and no Playwright reaches it:
  * the person's everyday browser is started, or handed an address, the way the person's own desktop

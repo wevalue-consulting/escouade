@@ -112,9 +112,9 @@ export function sessionCookieKeeper(
     const body = serialiseSessionCookies(cookies);
     if (body === lastWritten) return;
     /*
-     * Written beside the file and renamed over it, so a pod killed mid-write leaves the previous
-     * file rather than half of one. Created 0600 and set 0600 again, because `mode` only applies to
-     * a file that did not exist and a rename keeps the temporary file's permissions.
+     * Written beside the file and renamed over it, so a container killed mid-write leaves the
+     * previous file rather than half of one. Created 0600 and set 0600 again, because `mode` only
+     * applies to a file that did not exist and a rename keeps the temporary file's permissions.
      */
     const temporary = `${file}.${process.pid}.tmp`;
     try {

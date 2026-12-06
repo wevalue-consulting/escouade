@@ -108,8 +108,8 @@ function rulesToText(rules: EgressRule[]): string {
 function summarizePolicy(policy: NetworkPolicy | undefined): string {
   if (!policy)
     return t(
-      "Aucune politique. Les ordinateurs des collègues IA peuvent atteindre tout ce que le cluster autorise",
-      "No policy. Bot computers can reach anything the cluster allows",
+      "Aucune politique. Les ordinateurs des collègues IA peuvent joindre l'internet public",
+      "No policy. Bot computers can reach the public internet",
     );
   const count = policy.rules.length;
   return t(

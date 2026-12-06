@@ -40,7 +40,7 @@ const read = (fixture: string) =>
     machineBytes: VM_BYTES,
   });
 
-describe("reading a container's memory as Kubernetes reads it", () => {
+describe("reading a container's memory as its working set", () => {
   test("a container with a limit is judged against that limit", async () => {
     // `memory.current` less `inactive_file`, exactly as cAdvisor computes the working set.
     expect(await read("v2-limit-512m")).toEqual({

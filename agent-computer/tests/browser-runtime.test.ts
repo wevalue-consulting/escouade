@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { browserRuntimeFromEnv } from "../src/browser-runtime";
 
 describe("the configured browser runtime", () => {
-  // Linux is where hosted computers run: a container, a pod, the desktop app's Podman machine.
+  // Linux is where hosted computers run: a Docker container, the desktop app's Podman machine.
   test("managed Linux is headed on its own virtual display", () => {
     expect(browserRuntimeFromEnv({}, "linux")).toEqual({
       backend: "managed",

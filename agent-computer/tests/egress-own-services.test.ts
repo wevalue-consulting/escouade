@@ -7,6 +7,11 @@
  * adresses IPv6 qui portent une IPv4 (mappée, NAT64), jugées par l'IPv4 qu'elles joignent.
  *
  * Sans navigateur ni DNS : un résolveur de test répond à la place du système.
+ *
+ * Escouade (#333, 6 décembre 2026) : les noms en `svc.cluster.local` sont ceux des services de
+ * Kubernetes. Kubernetes n'est pas pris en charge aujourd'hui (chart Helm retiré le 6 décembre 2026,
+ * #105), mais ces noms restent des noms internes, refusés où que tourne le déploiement : les tests
+ * les gardent (voir `INTERNAL_NAME_SUFFIXES`, src/egress.ts).
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import {

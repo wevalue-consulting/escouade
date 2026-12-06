@@ -238,10 +238,10 @@ const sessions = createSessions({
  * does not care, such as a health check, and that gets the default computer rather than an error,
  * because refusing it would make the container undemonstrable on its own.
  *
- * The person is sent only to a computer many people share (Helm's `computers.mode: shared`), and
- * there the seat is the pair: each person's profile, folder and session for that Bot are their own,
- * so one person's logins never reach another. A computer of one person's own is sent the Bot alone,
- * and its seat is the Bot. See `seatIdFor`.
+ * The person is sent only to a computer many people share (`AGENT_COMPUTER_URL`, the all-in-one
+ * image's), and there the seat is the pair: each person's profile, folder and session for that Bot
+ * are their own, so one person's logins never reach another. A computer of one person's own is sent
+ * the Bot alone, and its seat is the Bot. See `seatIdFor`.
  *
  * `seat` is undefined when either half is not a usable id, which the caller refuses.
  */
@@ -279,17 +279,21 @@ function seatOf(
  * Chromium profile it cannot write is not an error to Chromium: `launchPersistentContext` falls
  * back to a throwaway profile, so the Bot is signed out of everything and the container is healthy.
  * `profiles.ts` swallows the EACCES on cleanup for its own good reasons. So the failure that
- * actually happens in the field is a green pod and an empty profile, which is the worst shape a
- * failure can take: nothing to read, and a week of logins gone.
+ * actually happens in the field is a healthy container and an empty profile, which is the worst
+ * shape a failure can take: nothing to read, and a week of logins gone.
  *
- * WHEN IT HAPPENS. The volume is created root-owned and something has to hand it over. In Docker
- * the image does it at build time; on Kubernetes the kubelet does it from `fsGroup`, which it
- * applies only where the volume plugin reports it can. `hostPath` reports it cannot, and that is
- * what rancher/local-path-provisioner hands out by default, which is the default StorageClass on
- * k3s. There, uid 1001 gets a directory it cannot even list.
+ * WHEN IT HAPPENS. A directory has to belong to the uid this process runs as. Under the
+ * repository's Compose file it does as shipped: the `agent-computer` service runs as root, its
+ * image's own user (agent-computer/Dockerfile names no other), and Docker creates its named volumes,
+ * `agent-workspace` and `agent-profiles`, owned by root. The all-in-one image runs its computer as
+ * uid 1001 and gives it both directories at build time, which Docker copies into a new named volume.
+ * What breaks it is a `user:` given to the `agent-computer` service, which puts another uid in front
+ * of root's volumes, or a host directory mounted in place of a volume, which keeps its owner from
+ * the host.
  *
- * Exiting non-zero turns that into a CrashLoopBackOff with a readable reason, which an operator can
- * act on: chown the directory, or set `computers.podSecurityContext: null`.
+ * Exiting non-zero stops the container with a readable reason in its log (`docker compose logs
+ * agent-computer`), which an operator can act on: remove that `user:`, or chown the directory to the
+ * uid the message names.
  */
 async function assertWritable(label: string, directory: string) {
   const probe = join(directory, `.openbot-write-probe-${process.pid}`);
@@ -298,10 +302,12 @@ async function assertWritable(label: string, directory: string) {
     await writeFile(probe, "");
     await rm(probe, { force: true });
   } catch (error) {
+    const uid = process.getuid?.() ?? "unknown";
     console.error(
-      `${label} at ${directory} is not writable by uid ${process.getuid?.() ?? "unknown"}: ${String(error)}. ` +
+      `${label} at ${directory} is not writable by uid ${uid}: ${String(error)}. ` +
         "A Bot's files and browser profile live here, and a profile this process cannot write is one Chromium silently replaces with a throwaway, so this refuses to start instead. " +
-        "On Kubernetes this usually means the volume's storage class does not apply fsGroup, which hostPath-backed provisioners such as local-path do not: chown it to the pod's uid, or set computers.podSecurityContext to null.",
+        "Under Docker Compose, the agent-computer service of docker-compose.yml runs as root, its image's own user, and root can write its named volumes agent-workspace and agent-profiles. " +
+        `If that service was given a \`user:\` line, remove it; if a host directory is mounted in place of a volume, chown it to uid ${uid}.`,
     );
     process.exit(1);
   }
@@ -2261,7 +2267,7 @@ console.info(`agent-computer listening on http://127.0.0.1:${PORT}`);
 /**
  * Hand the profile back before dying.
  *
- * `docker stop` and a Kubernetes eviction both send SIGTERM and then wait, so this is the window in
+ * `docker stop` and `docker compose stop` both send SIGTERM and then wait, so this is the window in
  * which Chromium can flush its profile to the volume. This is the graceful-shutdown path for normal
  * container restarts.
  *
