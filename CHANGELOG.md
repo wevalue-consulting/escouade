@@ -886,6 +886,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     modification, ni suppression.
   - Le compte rendu au consentement est vérifié (`users/me/`), et le jeton est révoqué chez le
     fournisseur d'identité dans les mêmes cas que celui de Docs.
+  - Le texte d'un fichier, son type et les noms arrivent au modèle sans caractère nul, invisible ni
+    forçage de direction, comme un PDF.
   - **Réglages chez Fichiers** : `search` et `media_auth` dans `EXTERNAL_API`, et une route de son
     proxy nginx pour que le contenu d'un fichier se lise avec un jeton. Sans eux, la recherche se
     limite au premier niveau et le contenu ne se lit pas ; le collègue IA le dit.

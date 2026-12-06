@@ -159,7 +159,9 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   Fichiers la signe ; une adresse ailleurs, ou une redirection, et rien ne part. La lecture du
   contenu passe par la route d'un fichier chez Fichiers : son proxy doit faire vérifier le jeton par
   l'API externe (`media_auth`), réglage de l'exploitant de Fichiers décrit dans la configuration ; le
-  jeton n'y va jamais au stockage objet. Un PDF est lu par le lecteur isolé, comme un PDF joint. Le
+  jeton n'y va jamais au stockage objet. Un PDF est lu par le lecteur isolé, comme un PDF joint ; un
+  fichier texte, son type et les noms arrivent au modèle sans caractère nul, invisible ni forçage de
+  direction (`cleanText`, comme un PDF ou une pièce jointe de la messagerie). Le
   jeton Fichiers est révoqué chez le fournisseur d'identité dans les mêmes cas que celui de Docs.
 - **Lecture web après un contenu tiers** : une fois qu'une conversation a lu un courriel, une page ou
   un fichier reçu, toute action qui porte une adresse vers un site pas encore réellement lu dans
