@@ -1384,6 +1384,23 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **À savoir** : une adresse seule s'écrit désormais `<adresse>`, et une adresse que l'ancien
     nettoyage rendait lisible (NEL changé en espace) est dite illisible. Le modèle lit `\[`, `\&` ou
     `\<` dans ces champs ; l'écran montre le texte du tiers.
+- **Shell vivant : le premier bash assez récent du `PATH`, et non plus le premier tout court**
+  (#301). Sur un Mac dont le `PATH` met `/bin` avant `/opt/homebrew/bin`, comme celui d'une
+  session d'agent, `findBash` (`agent-computer/src/live-shell.ts`) ne trouvait que le bash 3.2 de
+  macOS, et aucun shell ne démarrait : tous les tests de `agent-computer/tests/live-shell.test.ts`
+  échouaient, sur une faute de l'environnement.
+  - Il essaie maintenant `/bin/bash`, puis chaque `bash` du `PATH` dans l'ordre, et prend le
+    premier en 4.4 ou plus. Un bash qui ne démarre pas, ou ne dit pas sa version, est passé.
+  - La sonde de version a un délai de 3 secondes. Elle bloque l'ordinateur, et elle interroge
+    maintenant chaque `bash` du `PATH` : un candidat qui ne répond pas à temps est tué (SIGKILL)
+    et passé, au lieu de figer le démarrage du shell.
+  - La sonde tourne sans `BASH_ENV` : `bash -c` exécuterait d'abord le fichier qu'il nomme, et ce
+    que ce fichier écrit rendrait la version illisible.
+  - Faute d'un bash assez récent, l'erreur nomme chaque bash trouvé et sa version.
+  - L'image, sous Linux, garde le même bash : `/bin/bash` passe toujours en premier.
+  - Cinq tests, avec des remplaçants qui disent une version fixe, tiennent l'ordre du `PATH`, le
+    seuil de 4.4, le délai, l'environnement de la sonde et le message d'erreur, sur un Mac comme
+    sous Linux.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

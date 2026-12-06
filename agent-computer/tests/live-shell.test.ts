@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { findBash } from "../src/live-shell";
+import { basename, delimiter, join } from "node:path";
+import { findBash, findBashOn } from "../src/live-shell";
 import { createShell, type ShellResult } from "../src/shell";
 import { CONTINUED_PREFIX, MARK_OSC, STARTED } from "../src/shell-marks";
 
@@ -677,4 +677,87 @@ describe("the line a Mac adds to an output, as these tests leave it out (#296)",
       "after",
     ]);
   }, 20_000);
+});
+
+/**
+ * Escouade (#301) : le bash que prend l'ordinateur. Les remplaçants sont des scripts `#!/bin/sh` qui
+ * disent une version fixe. Le bash de la machine n'entre pas en jeu (`tryFirst` vide, à la place de
+ * `/bin/bash`) : le résultat est le même sur un Mac et sous Linux.
+ */
+describe("the bash the computer takes (#301)", () => {
+  /** Un dossier pour le PATH, qui tient un `bash` fait de `script`. */
+  function bashIn(name: string, script: string) {
+    const directory = join(root, name);
+    mkdirSync(directory);
+    writeFileSync(join(directory, "bash"), script, { mode: 0o755 });
+    return directory;
+  }
+  const saying = (version: string) => `#!/bin/sh\necho "${version}"\n`;
+
+  test("a bash 3.2 ahead of a newer one on PATH is passed over, and the first newer one is taken", () => {
+    const old = bashIn("old", saying("3 2"));
+    const recent = bashIn("recent", saying("5 2"));
+    const later = bashIn("later", saying("5 3"));
+    expect(findBashOn([old, recent, later].join(delimiter), [])).toBe(
+      join(recent, "bash"),
+    );
+  });
+
+  test("a bash that does not start, or does not give its version, is passed over too", () => {
+    const wontStart = bashIn("wont-start", "#!/nonexistent/interpreter\n");
+    // Une sonde qui échoue ne compte pas, même si elle a écrit une version.
+    const failing = bashIn("failing", '#!/bin/sh\necho "5 2"\nexit 1\n');
+    const garbled = bashIn("garbled", saying("five two"));
+    const recent = bashIn("recent", saying("4 4"));
+    expect(
+      findBashOn([wontStart, failing, garbled, recent].join(delimiter), []),
+    ).toBe(join(recent, "bash"));
+  });
+
+  test("a bash that does not answer, even to SIGTERM, is passed over once the probe's time is up", () => {
+    // Il ignore SIGTERM, et `exec` lui garde cette consigne : seul SIGKILL l'arrête avant 20 s.
+    const asleep = bashIn("asleep", "#!/bin/sh\ntrap '' TERM\nexec sleep 20\n");
+    const recent = bashIn("recent", saying("5 2"));
+    const started = Date.now();
+    expect(findBashOn([asleep, recent].join(delimiter), [])).toBe(
+      join(recent, "bash"),
+    );
+    expect(Date.now() - started).toBeLessThan(10_000);
+  }, 30_000);
+
+  test("the probe runs without BASH_ENV, whose startup file would mix its output with the version", () => {
+    // Comme bash, ce remplaçant exécute le fichier que nomme BASH_ENV avant sa commande.
+    const reading = bashIn(
+      "reads-bash-env",
+      '#!/bin/sh\n[ -z "$BASH_ENV" ] || . "$BASH_ENV"\necho "5 2"\n',
+    );
+    const startup = join(root, "startup");
+    writeFileSync(startup, "echo 'a word from the startup file'\n");
+    // Un processus à part, lancé avec BASH_ENV : Bun donne à ses enfants l'environnement du
+    // démarrage, pas un `process.env` changé en cours de route.
+    const run = Bun.spawnSync(
+      [
+        process.execPath,
+        "-e",
+        `import { findBashOn } from ${JSON.stringify(join(import.meta.dir, "..", "src", "live-shell.ts"))};
+console.log(findBashOn(${JSON.stringify(reading)}, []));`,
+      ],
+      { env: { ...process.env, BASH_ENV: startup } },
+    );
+    // Sans bash retenu, l'erreur sort sur stderr : elle se lit alors dans l'échec.
+    expect(run.stdout.toString().trim() || run.stderr.toString()).toBe(
+      join(reading, "bash"),
+    );
+  }, 20_000);
+
+  test("with none new enough, the error names each bash found and what it said", () => {
+    const old = bashIn("old", saying("3 2"));
+    const almost = bashIn("almost", saying("4 3"));
+    const garbled = bashIn("garbled", saying("five two"));
+    expect(() =>
+      findBashOn([old, almost, garbled].join(delimiter), []),
+    ).toThrow(
+      `needs bash 4.4 or newer, and none was found (${join(old, "bash")} is 3.2; ${join(almost, "bash")} is 4.3; ${join(garbled, "bash")} did not give its version). Put one on PATH.`,
+    );
+  });
 });
