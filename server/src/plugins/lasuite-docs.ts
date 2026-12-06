@@ -5,7 +5,14 @@ import { cutAtCodeUnits } from "../channels/text";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { laSuiteFor } from "./catalogue";
 import { asResult } from "./google-drive-rest";
-import { markdownLinkTitle, markdownText } from "./markdown-link";
+import {
+  commeLu,
+  markdownLinkTitle,
+  markdownText,
+  PORTE_UNE_ADRESSE,
+  reseauDit,
+  sansEchappementMarkdown,
+} from "./markdown-link";
 import type { McpCallResult, McpTool } from "./mcp";
 
 /**
@@ -279,30 +286,6 @@ function nommeUneAdresse(nom: string): boolean {
 }
 
 /**
- * Une valeur qui porte une adresse :
- * - deux barres (`//`, ou `\\` qu'un navigateur lit de même) suivies d'un hôte, avec ou sans schéma
- *   devant (`https://…`, `//hote/…`) ;
- * - un schéma `http:` ou `https:`, même sans barres (`https:hote/…`, qu'un navigateur complète) ;
- * - un nom en `www.`, dont GFM fait un lien après une espace, `*`, `_`, `~` ou `(` : seule une
- *   lettre ou un chiffre devant l'en empêche. `\b` ne suffisait pas, `_` étant un caractère de mot.
- */
-const PORTE_UNE_ADRESSE =
-  /[/\\]{2}[^\s/\\]|(?<![a-z0-9])https?:|(?<![a-z0-9])www\./i;
-
-/**
- * Un texte tel que le modèle le lit (`surUneLigne`, donc `cleanText` : sans caractère de format ni
- * ignorable par défaut, CGJ et remplissages hangul compris depuis #359, sur une ligne), puis sans
- * les ignorables que `cleanText` garde pour les écritures qui en ont besoin : le trait d'union
- * conditionnel, ZWNJ, ZWJ, et un sélecteur de variante après son caractère. La propriété de
- * `cleanText` (`\p{Default_Ignorable_Code_Point}`), sans ses exceptions : rien d'invisible glissé
- * dans `https://` ou dans `refresh_url` n'y cache l'adresse. Ne sert qu'à reconnaître une
- * adresse : le texte rendu ne change pas.
- */
-function commeLu(texte: string): string {
-  return surUneLigne(texte).replace(/\p{Default_Ignorable_Code_Point}/gu, "");
-}
-
-/**
  * Escouade (#367 point 3, #372 point 1) : le détail du corps d'une réponse d'erreur de Docs ou de
  * Fichiers, tel que le modèle le lit et que le registre l'écrit (`failure` de `mcp.call_failed`, qui
  * reprend le début du résultat).
@@ -433,7 +416,7 @@ async function docs(
       message:
         error instanceof Error && error.name === "TimeoutError"
           ? "Docs did not answer in time."
-          : `Docs could not be reached: ${error instanceof Error ? error.message : String(error)}`,
+          : `Docs could not be reached${reseauDit(error)}`,
     };
   }
   if (response.status >= 300 && response.status < 400) {
@@ -653,6 +636,14 @@ export async function readBeforeApproval(
   if (toolName !== "create_document") return null;
   const shown: Record<string, unknown> = {};
   for (const key of CREATE_KEYS) if (key in args) shown[key] = args[key];
+  /*
+   * Escouade (#381, point 8) : le titre, du texte brut que Docs affiche tel quel, sans les barres
+   * obliques que le modèle a recopiées d'un champ échappé (`Compte rendu \[EXT\]`), avant la carte :
+   * la personne valide le titre qui s'écrira. Le contenu, lui, est du Markdown, où `\[` se lit `[` :
+   * il ne change pas.
+   */
+  if (typeof shown.title === "string")
+    shown.title = sansEchappementMarkdown(shown.title);
   if (
     args.parentId === undefined ||
     args.parentId === null ||

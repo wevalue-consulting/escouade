@@ -4556,12 +4556,19 @@ async function freshDatabase(): Promise<Database> {
  *
  * NO `callVendor`. Whose account a call runs as and which transport a row resolves to are the
  * properties under test, and both are decided on the way to the vendor — so the real path has to
- * run, and the vendor is stubbed further out at {@link useComposioClient}.
+ * run, and the vendor is stubbed further out at {@link useComposioClient}. The one exception is a
+ * test about a call that throws on its way out (#381, point 3), which passes its own.
  *
  * `options` is spread over the defaults rather than read field by field, so a test that needs one
- * more seam — a broker, today — adds it at the call and nothing here has to learn its name.
+ * more seam — a broker or a throwing vendor — adds it at the call and nothing here has to learn its
+ * name.
  */
-async function freshStore(options: { broker?: ComposioBroker } = {}) {
+async function freshStore(
+  options: {
+    broker?: ComposioBroker;
+    callVendor?: Parameters<typeof createPluginStore>[0]["callVendor"];
+  } = {},
+) {
   const database = await freshDatabase();
   const persisting = createAuditStore(database);
   const events: Parameters<typeof persisting.insert>[0][] = [];
@@ -5596,6 +5603,131 @@ test("a call the vendor refused is filed as failed, with the vendor's own senten
       },
     },
   ]);
+});
+
+/**
+ * Escouade (#381, point 3) : la phrase d'un échec, coupée à 400 unités UTF-16 pour la ligne
+ * `mcp.call_failed`, ne casse jamais un caractère, et elle arrive dans `audit_events` (`jsonb`).
+ *
+ * Mesuré sans la correction : `slice(0, 400)` laissait la première moitié d'un emoji à cheval sur la
+ * 400e unité, et Postgres refusait la ligne (« invalid input syntax for type json »). Lues ici dans
+ * la base, pas dans ce que le magasin a voulu écrire : c'est l'écriture `jsonb` qui échouait.
+ *
+ * Les deux chemins qui écrivent la ligne : le refus que le fournisseur rapporte (`isError`), et une
+ * levée pendant l'appel. Une demi-paire déjà présente dans la phrase devient U+FFFD.
+ */
+describe("la phrase d'un échec arrive entière dans le registre, coupée entre deux caractères (#381, point 3)", () => {
+  /** Une phrase dont la 400e unité est la première moitié d'un emoji, repérable par sa marque. */
+  const phraseDecoupee = () => {
+    const marque = `echec-381-${randomUUID()}`;
+    const debut = `${marque} Gmail\uD800 a refusé : `;
+    const phrase = `${debut}${"é".repeat(399 - debut.length)}😀 et la suite, coupée.`;
+    // Le piège est armé : la coupe de 400 unités tombe entre les deux moitiés de l'emoji, et la
+    // phrase porte une demi-paire isolée.
+    expect(phrase.slice(0, 400).isWellFormed()).toBe(false);
+    expect(phrase.charCodeAt(399)).toBe(0xd83d);
+    expect(phrase.isWellFormed()).toBe(false);
+    return {
+      marque,
+      phrase,
+      // Ce que la ligne garde : 399 unités, l'emoji parti entier, la demi-paire en U+FFFD.
+      gardee: phrase.slice(0, 399).replace("\uD800", "�"),
+    };
+  };
+
+  /** Les lignes de cette phrase, relues dans `audit_events`. */
+  const lignesDe = (marque: string) =>
+    database
+      .select({
+        eventType: auditEvents.eventType,
+        payload: auditEvents.payload,
+      })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.targetId, "gmail/GMAIL_FETCH_EMAILS"),
+          sinceThisRun(),
+          sql`${auditEvents.payload} ->> 'failure' like ${`${marque}%`}`,
+        ),
+      );
+
+  /** Les lignes de cet appel qui disent la plainte de la base plutôt que la phrase. */
+  const plaintesDeLaBase = () =>
+    database
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.targetId, "gmail/GMAIL_FETCH_EMAILS"),
+          sinceThisRun(),
+          sql`${auditEvents.payload} ->> 'failure' like '%invalid input syntax%'`,
+        ),
+      );
+
+  test("le refus que le fournisseur rapporte : le modèle lit la phrase entière, la ligne en garde 399 unités", async () => {
+    const { store, database: base } = await freshStore();
+    const { marque, phrase, gardee } = phraseDecoupee();
+    useComposioClient({
+      listActions: async () => [],
+      execute: async () => vendorRefused(phrase),
+    });
+    await seedComposioGmail(base, store);
+    const avant = (await plaintesDeLaBase()).length;
+
+    const result = await store.callTool({
+      ref: "gmail/GMAIL_FETCH_EMAILS",
+      args: {},
+      botId: "bot_helper",
+      actorId: "user_asker",
+    });
+
+    expect(result).toMatchObject({ isError: true, text: phrase });
+    const lignes = await lignesDe(marque);
+    expect(lignes).toEqual([
+      {
+        eventType: "mcp.call_failed",
+        payload: expect.objectContaining({ failure: gardee }),
+      },
+    ]);
+    const failure =
+      (lignes[0]?.payload as { failure?: string } | undefined)?.failure ?? "";
+    expect(failure.length).toBe(399);
+    expect(failure.isWellFormed()).toBe(true);
+    expect((await plaintesDeLaBase()).length).toBe(avant);
+  });
+
+  test("une levée pendant l'appel : l'erreur du fournisseur remonte telle quelle, et la ligne en garde 399 unités", async () => {
+    const { marque, phrase, gardee } = phraseDecoupee();
+    const { store: levant, database: base } = await freshStore({
+      callVendor: async () => {
+        throw new Error(phrase);
+      },
+    });
+    await seedComposioGmail(base, levant);
+    const avant = (await plaintesDeLaBase()).length;
+
+    const leve = await levant
+      .callTool({
+        ref: "gmail/GMAIL_FETCH_EMAILS",
+        args: {},
+        botId: "bot_helper",
+        actorId: "user_asker",
+      })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+
+    expect(leve).toBeInstanceOf(Error);
+    expect((leve as Error).message).toBe(phrase);
+    expect(await lignesDe(marque)).toEqual([
+      {
+        eventType: "mcp.call_failed",
+        payload: expect.objectContaining({ failure: gardee }),
+      },
+    ]);
+    expect((await plaintesDeLaBase()).length).toBe(avant);
+  });
 });
 
 /**

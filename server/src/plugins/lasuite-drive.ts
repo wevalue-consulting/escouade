@@ -21,7 +21,13 @@ import {
   jsonWithin,
   laSuiteErrorDetail,
 } from "./lasuite-docs";
-import { markdownLine, markdownLinkTitle, markdownText } from "./markdown-link";
+import {
+  markdownLine,
+  markdownLinkTitle,
+  markdownText,
+  messageDuReseau,
+  reseauDit,
+} from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 
 /**
@@ -353,7 +359,7 @@ async function drive(
       message:
         error instanceof Error && error.name === "TimeoutError"
           ? "Drive did not answer in time."
-          : `Drive could not be reached: ${error instanceof Error ? error.message : String(error)}`,
+          : `Drive could not be reached${reseauDit(error)}`,
     };
   }
   if (response.status >= 300 && response.status < 400) {
@@ -509,6 +515,13 @@ function listAnswer(
  * Le nom d'un fichier à déposer, prêt pour Fichiers, ou null : sans caractère de contrôle ni de
  * format, une barre devient un tiret (Fichiers ne garderait que ce qui la suit), et l'extension est
  * l'une de {@link UPLOAD_TYPES}.
+ *
+ * Sans ignorable par défaut non plus, depuis #381 (`\p{Default_Ignorable_Code_Point}`, la propriété
+ * de `cleanText`, #359) : le nom part chez Fichiers, où les personnes qui ont accès au dossier le
+ * lisent, et la carte de validation le montre. Un remplissage hangul (`rapport\u3164.md`) ferait un
+ * nom qui s'affiche comme un autre, et une suite de sélecteurs de variante y porterait un message
+ * qu'aucun écran ne montre, ni sur la carte ni dans Fichiers. Tous partent, les sélecteurs d'un emoji
+ * compris, comme les liants depuis toujours.
  */
 export function uploadFileName(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -516,7 +529,7 @@ export function uploadFileName(value: unknown): string | null {
     .toWellFormed()
     // biome-ignore lint/suspicious/noControlCharactersInRegex: les retirer est le but.
     .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
-    .replace(/\p{Cf}+/gu, "")
+    .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]+/gu, "")
     .replace(/[/\\]/g, "-")
     .replace(/\s+/g, " ")
     .trim();
@@ -1073,9 +1086,12 @@ export async function callTool(
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch (error) {
+      // Escouade (#381, point 7) : le message du runtime, sur une ligne, borné, échappé, sans
+      // adresse (`messageDuReseau`). L'adresse présignée porte sa signature.
+      const dit = messageDuReseau(error);
       return {
         ...failure(
-          `Drive's object storage could not be reached: ${error instanceof Error ? error.message : String(error)}. ${unfinished}`,
+          `Drive's object storage could not be reached${dit ? `: ${dit}` : ""}. ${unfinished}`,
         ),
         identifiers,
       };

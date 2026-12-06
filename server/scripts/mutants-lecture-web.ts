@@ -500,6 +500,12 @@ const MUTANTS: Mutant[] = [
     to: "",
   },
   {
+    name: "les ignorables par défaut qui ne sont ni des caractères de format ni des marques (remplissages hangul) restent dans l'hôte lu (#381)",
+    file: RULE,
+    from: "const IDNA_IGNORED = /[\\p{Cf}\\p{Mn}\\p{Default_Ignorable_Code_Point}\\u1806]/gu;",
+    to: "const IDNA_IGNORED = /[\\p{Cf}\\p{Mn}\\u1806]/gu;",
+  },
+  {
     name: "une catégorie fermée en « demander » ne nomme pas les sites que l'autorisation ouvre",
     file: POLICY,
     from: "    if (closed) return naming(closed);",

@@ -157,7 +157,9 @@ image ; tout autre fichier renommé en `.pdf`, un fichier texte compris, est ref
 PDF ») : son contenu ne commence pas par l'en-tête d'un PDF.
 
 Le collègue IA traite le texte d'un PDF comme une page web : une information à lire, jamais un ordre.
-Une phrase du PDF qui lui demande d'agir n'a pas plus de poids qu'une phrase d'un site.
+Une phrase du PDF qui lui demande d'agir n'a pas plus de poids qu'une phrase d'un site. Il en va de
+même, depuis #381, du texte d'un fichier texte joint (`.txt`, `.md`, `.csv`…) : une consigne que
+vous voulez voir suivie s'écrit dans votre message, pas dans le fichier.
 
 Word, PowerPoint et Excel : **à venir**. D'ici là, enregistrez le document en PDF.
 
@@ -415,7 +417,10 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   d'autoriser. Un parent que vous ne pouvez pas ouvrir, ou sous lequel vous ne pouvez pas créer, n'est
   pas proposé. Dans Slack ou Teams, une création que la carte ne montrerait pas en entier n'y arrive
   pas : un message vous renvoie à Escouade, où vous décidez. Créé avec un contenu, son titre finit par
-  `.md` : vous pouvez le renommer dans Docs.
+  `.md` : vous pouvez le renommer dans Docs. Un titre qu'il reprend d'un autre document s'écrit
+  sans les barres obliques qu'il lit devant certains signes (`Compte rendu [EXT] R&D`), et perd les
+  mêmes qu'un brouillon (voir Microsoft 365, plus bas ; #381). La carte le montre tel qu'il
+  s'écrira. Le contenu, écrit en Markdown, garde les siennes.
 - **Jamais** : il ne modifie, ne déplace, ne partage ni ne supprime un document.
 
 Exemple : « Lis la note de cadrage du projet Pivot et rédige le compte rendu de la réunion d'hier dans
@@ -472,7 +477,9 @@ fichiers, avec vos droits.
   créer une invitation, il s'arrête **à chaque fois** sur une carte : l'invitation part chez les
   invités dès qu'elle est créée. Seuls **Autoriser une fois** et **Refuser** sont proposés. La carte
   la montre en entier : 20 invités au plus, un texte de 2 000 caractères au plus. Au-delà, il ne la
-  propose pas.
+  propose pas. Un sujet, un lieu ou un texte qu'il reprend d'un événement ou d'un courriel s'y écrit
+  sans les barres obliques qu'il lit devant certains signes, et perd les mêmes qu'un brouillon
+  (#381) : la carte montre l'invitation telle qu'elle partira.
 - **Fichiers** : il cherche et lit les fichiers OneDrive et SharePoint que vous pouvez déjà ouvrir.
   Il lit les fichiers texte (texte, CSV, Markdown, JSON) et les PDF, avec les mêmes limites qu'un PDF
   joint (voir « Joindre un PDF ») ; d'un long PDF, il lit environ les 19 000 premiers caractères et

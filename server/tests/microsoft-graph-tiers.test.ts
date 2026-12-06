@@ -437,7 +437,8 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
         body: "Bien reçu, voir \\\\serveur\\partage.",
       }),
     ).toBeNull();
-    for (const outil of ["send_mail", "create_event"])
+    // `create_event` n'est plus de ces outils depuis #381 (point 8) : voir le test qui suit.
+    for (const outil of ["send_mail", "list_events"])
       expect(
         await readBeforeApproval(outil, { subject: "Re: \\[EXT\\] Budget" }),
       ).toBeNull();
@@ -466,6 +467,60 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
       subject: "Re: \\[EXT\\] tel quel",
       body: { contentType: "Text", content: "C:\\Users\\<nom>" },
     });
+  });
+
+  /*
+   * #381, point 8. Le modèle lit le titre et le lieu d'un événement échappés (`list_events`), et peut
+   * les recopier dans une invitation. Graph les écrit en texte brut, et Outlook envoie l'invitation
+   * dès sa création. Le sujet, le lieu et le texte perdent les barres obliques que pose
+   * l'échappement AVANT la carte, par `readBeforeApproval`, comme ceux d'un brouillon : la carte
+   * montre ce que Graph reçoit.
+   */
+  test("POINT 8 (#381) : le sujet, le lieu et le texte d'une invitation recopiés d'un champ échappé partent chez Graph tels que le tiers les a écrits", async () => {
+    const lu = await callTool(eve, "list_events", {
+      start: "2026-12-10T00:00:00Z",
+      end: "2026-12-11T00:00:00Z",
+    });
+    const [titreLu, , lieuLu] = (lu.text.split("\n")[0] ?? "")
+      .slice(2)
+      .split(" · ");
+    // Le piège est armé : le modèle lit le titre et le lieu avec les barres de l'échappement.
+    expect(titreLu).toBe("\\> Comité");
+    expect(lieuLu).toBe(`at \\[Salle 4\\](${PIEGE}/lieu) \\&#x202E; \\\`code`);
+    const lieu = (lieuLu ?? "").slice("at ".length);
+    const args = {
+      subject: `Suite : ${titreLu}`,
+      start: "2026-12-14T09:00:00Z",
+      end: "2026-12-14T10:00:00Z",
+      location: lieu,
+      body: `Reprise de ${titreLu} (${lieu}), voir \\\\serveur\\partage.`,
+      attendees: ["alice@ministere.test"],
+    };
+    const carte = await readBeforeApproval("create_event", args);
+    expect(carte).toEqual({
+      args: {
+        ...args,
+        subject: "Suite : > Comité",
+        location: LIEU_PIEGE,
+        body: `Reprise de > Comité (${LIEU_PIEGE}), voir \\\\serveur\\partage.`,
+      },
+    });
+    const cree = await callTool(eve, "create_event", carte?.args ?? args);
+    expect(cree.isError).toBe(false);
+    // Graph reçoit ce que la carte montre : rien ne change plus après elle.
+    expect(fake.createdEvents.at(-1)?.body).toMatchObject({
+      subject: carte?.args.subject,
+      location: { displayName: carte?.args.location },
+      body: { contentType: "Text", content: carte?.args.body },
+    });
+    // Rien à retirer : aucun argument rendu, la carte montre ceux du modèle.
+    expect(
+      await readBeforeApproval("create_event", {
+        subject: "Point budget",
+        location: "Salle 4",
+        body: "Voir \\\\serveur\\partage.",
+      }),
+    ).toBeNull();
   });
 
   test("POINT 1 (#367) : l'adresse d'un événement créé s'écrit entre `<…>`, un lien que l'interface garde", async () => {

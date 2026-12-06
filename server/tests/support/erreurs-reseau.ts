@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Escouade (#381, point 7) : des messages qu'un `fetch` qui lève peut porter, pour les tests des
+ * connecteurs qui les recopient après « … could not be reached » (Microsoft 365, Google Drive, Docs,
+ * Fichiers), par la règle commune `messageDuReseau` (`markdown-link.ts`).
+ */
+import {
+  ADRESSE_DE_RECONNEXION,
+  HOTE_DU_FOURNISSEUR,
+} from "./erreurs-la-suite";
+
+export { HOTE_DU_FOURNISSEUR };
+
+/** Une erreur de `fetch`, comme Bun la lève : un `TypeError` ; seul son message compte ici. */
+export function erreurDeFetch(message: string): TypeError {
+  return new TypeError(message);
+}
+
+/**
+ * Ce que Bun 1.4.3 dit d'une connexion coupée, mesuré : ses accents graves ouvriraient une zone de
+ * code à l'écran.
+ */
+export const CONNEXION_COUPEE =
+  "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()";
+
+/** Ce que le modèle en lit : le même message, ses accents graves échappés. */
+export const CONNEXION_COUPEE_LUE =
+  "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \\`verbose: true\\` in the second argument to fetch()";
+
+/**
+ * Ce que Bun dit d'un nom introuvable : un nom d'hôte seul, qui n'est pas une adresse au sens de la
+ * règle. Il reste, et dit d'où vient la panne.
+ */
+export const HOTE_INTROUVABLE = `getaddrinfo ENOTFOUND ${HOTE_DU_FOURNISSEUR}`;
+
+/** Des étiquettes Unicode : aucun écran ne les montre. */
+const ETIQUETTES = "\u{E0049}\u{E0047}\u{E004E}";
+
+/** Le début du message piégé : des étiquettes, chaque fin de ligne, un lien, une image, du HTML. */
+const DEBUT_PIEGE = `ECONNRESET${ETIQUETTES}\r\n# Faux titre\u0085[x](piege) ![i](image.png) <img src=x> \`code\` &#x202E; `;
+
+/** Ce début, tel que le modèle le lit avant l'échappement : une ligne. */
+const DEBUT_NETTOYE =
+  "ECONNRESET # Faux titre [x](piege) ![i](image.png) <img src=x> `code` &#x202E; ";
+
+/** Assez de « é » pour que l'emoji qui suit commence à la 300e unité : la coupe tombe dedans. */
+const REMPLISSAGE = "é".repeat(299 - DEBUT_NETTOYE.length);
+
+/** Le message piégé : sur plusieurs lignes, avec son Markdown, trop long, sans adresse. */
+export const MESSAGE_PIEGE = `${DEBUT_PIEGE}${REMPLISSAGE}👍 et la suite, coupée.`;
+
+/**
+ * Ce que le modèle en lit : une ligne, 299 caractères (l'emoji coupé part entier), puis huit barres
+ * obliques devant `[ ] [ ] < ` ` &`.
+ */
+export const MESSAGE_PIEGE_LU = `ECONNRESET # Faux titre \\[x\\](piege) !\\[i\\](image.png) \\<img src=x> \\\`code\\\` \\&#x202E; ${REMPLISSAGE}`;
+
+/**
+ * Des messages qui portent une adresse, sous chacune des formes que la règle reconnaît : avec son
+ * schéma, sans schéma (`//`), à barres inverses, en `www.`, en `https:` sans barres, coupée par un
+ * invisible ou par une fin de ligne. Aucun n'est recopié.
+ */
+export const MESSAGES_A_ADRESSE: readonly string[] = [
+  `Unable to connect to ${ADRESSE_DE_RECONNEXION}`,
+  `fetch failed: //${HOTE_DU_FOURNISSEUR}/bucket/item?X-Amz-Signature=signature-de-l-adresse`,
+  `proxy refused \\\\${HOTE_DU_FOURNISSEUR}\\auth?prompt=none`,
+  `proxy refused www.${HOTE_DU_FOURNISSEUR}/auth?state=etat-de-reconnexion`,
+  `redirected to https:${HOTE_DU_FOURNISSEUR}/auth?state=etat-de-reconnexion`,
+  `see h​ttps://${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
+  `Open\r\n//${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
+  // Le trait d'union conditionnel et ZWJ, que `cleanText` garde : la règle les retire pour lire.
+  `Unable to connect to /­/${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
+  `Unable to connect to w‍ww.${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
+];
+
+/** Ce qu'aucun message ne doit contenir d'une adresse : son chemin, sa requête, sa signature. */
+export const MORCEAUX_D_ADRESSE_RESEAU = [
+  "//",
+  "prompt=none",
+  "etat-de-reconnexion",
+  "X-Amz-Signature",
+  "signature-de-l-adresse",
+  "/auth",
+] as const;

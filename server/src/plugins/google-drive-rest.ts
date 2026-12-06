@@ -1,7 +1,12 @@
 import { cutAtCodeUnits } from "../channels/text";
 import { surUneLigne } from "../documents/pdf-text";
 import { appsPage } from "../edition";
-import { markdownLine, markdownLinkText, markdownText } from "./markdown-link";
+import {
+  markdownLine,
+  markdownLinkText,
+  markdownText,
+  reseauDit,
+} from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 
 /**
@@ -196,7 +201,7 @@ async function request(
       message:
         error instanceof Error && error.name === "TimeoutError"
           ? "Google Drive did not answer in time."
-          : `Google Drive could not be reached: ${error instanceof Error ? error.message : String(error)}`,
+          : `Google Drive could not be reached${reseauDit(error)}`,
     };
   }
 

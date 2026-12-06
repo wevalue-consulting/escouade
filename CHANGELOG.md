@@ -1445,8 +1445,9 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     remplissages hangul (U+115F, U+1160, U+3164, U+FFA0), les voyelles inhérentes khmères (U+17B4,
     U+17B5), les sélecteurs mongols (U+180B à U+180D, U+180F) et les points non attribués des plages
     réservées à l'invisible. Répétés, ils écrivaient un message caché sans borne. Cela vaut partout
-    où passe `cleanText` : PDF, fichiers joints, messagerie, Microsoft 365, Fichiers, Docs,
-    SearXNG.
+    où passe `cleanText` : PDF (le texte rendu par l'OCR compris), fichiers joints, messagerie,
+    Microsoft 365, Fichiers, Docs, SearXNG, les collections d'Albert, et les champs d'une ligne de
+    Google Drive (`surUneLigne`).
   - **Rien d'autre ne change** : le trait d'union conditionnel, ZWJ, ZWNJ et la règle des sélecteurs
     de variante restent ceux de #335. Un test compare la règle à celle d'avant sur tout Unicode.
   - **À savoir** : un dossier de la messagerie dont le nom porte l'un de ces points ne s'ouvre plus
@@ -1680,6 +1681,30 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   et les refus de l'ordinateur ensemble : le prochain échec dira si l'ordinateur a refusé les
   touches, et pourquoi, ou si elles se sont perdues après lui. Le code de l'ordinateur ne change
   pas, et la cause de l'échec vu reste à établir.
+- **Ignorables par défaut, coupes et barres obliques : les suites des PR 376, 377 et 384** (#381).
+  - **La règle de la lecture web lit un hôte sans aucun ignorable par défaut d'Unicode.** Bun
+    efface d'un hôte les remplissages hangul (U+115F, U+1160, U+3164, U+FFA0), que la règle
+    gardait : `a\@34<U+3164>05803781/?t=…` menait à 203.0.113.5 sans être soumis. Un test sur tout
+    Unicode vérifie aussi que tout point que l'analyseur d'adresses de Bun efface d'un hôte est lu.
+  - **Le texte d'un fichier texte joint arrive dans l'enveloppe des contenus non fiables**, comme
+    celui d'un PDF : il peut venir d'un tiers. L'en-tête `Attached file "…"` reste devant, la note
+    de coupe après. Le verdict de la règle de la lecture web ne change pas : elle comptait déjà un
+    fichier joint. Le modèle traite désormais ce texte comme des données.
+  - **La phrase d'un échec d'outil s'écrit au registre, coupée entre deux caractères.** Coupée à
+    400 unités UTF-16, elle pouvait finir par une demi-paire, que Postgres refuse en `jsonb` : la
+    ligne `mcp.call_failed` ne s'écrivait pas, le modèle lisait que l'outil n'avait pas pu être
+    appelé, et la phrase du fournisseur était perdue.
+  - **La requête envoyée à SearXNG et le nom d'un fichier déposé dans Fichiers perdent aussi les
+    ignorables par défaut**, sélecteurs de variante compris : tous deux sortent vers un tiers.
+  - **Une panne du réseau suit la règle des détails d'erreur** (Microsoft 365, Google Drive, Docs,
+    Fichiers et son stockage objet) : le message de Bun est mis sur une ligne, coupé à 300
+    caractères sans casser un caractère, échappé, et n'est pas recopié s'il porte une adresse.
+  - **Une invitation et le titre d'un document Docs perdent, avant la carte, les barres obliques**
+    que le modèle a recopiées d'un champ échappé, comme un brouillon (sujet, lieu et texte d'une
+    invitation ; titre d'un document, pas son contenu Markdown).
+  - **Guide du RSSI** : les ignorables par défaut ne sont pas « la plupart » des caractères de
+    format (138 sur 4 174, Unicode 17.0), le texte d'un PDF était nettoyé avant #359, et une ligne
+    coupée est recollée.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

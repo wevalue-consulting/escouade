@@ -12,6 +12,15 @@ import {
   listTools,
 } from "../src/plugins/microsoft-graph";
 import { startFakeMicrosoft } from "./support/fake-microsoft";
+import {
+  CONNEXION_COUPEE,
+  CONNEXION_COUPEE_LUE,
+  erreurDeFetch,
+  HOTE_INTROUVABLE,
+  MESSAGE_PIEGE,
+  MESSAGE_PIEGE_LU,
+  MESSAGES_A_ADRESSE,
+} from "./support/erreurs-reseau";
 
 /**
  * Le serveur d'outils Microsoft 365, contre un faux Graph.
@@ -531,5 +540,46 @@ describe("les fichiers", () => {
     expect(result.isError).toBe(true);
     expect(result.text).toContain("presentation.pptx");
     expect(fake.downloads.length).toBe(before);
+  });
+});
+
+/*
+ * Escouade (#381, point 7) : quand `fetch` lève avant toute réponse, le message du runtime suit la
+ * règle du détail d'une erreur (PR 377) : une ligne, bornée, échappée, et sans adresse.
+ */
+describe("Microsoft 365 injoignable : le message du runtime (#381, point 7)", () => {
+  const injoignable = async (message: string) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw erreurDeFetch(message);
+    }) as unknown as typeof fetch;
+    try {
+      return await callTool(alice, "list_recent_mail", {});
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+
+  test("le message du runtime : sur une ligne, borné entre deux caractères, son Markdown échappé, et rien s'il porte une adresse", async () => {
+    // Ce que Bun dit d'une connexion coupée : ses accents graves sont échappés.
+    expect((await injoignable(CONNEXION_COUPEE)).text).toBe(
+      `Microsoft 365 could not be reached: ${CONNEXION_COUPEE_LUE}`,
+    );
+    // Un nom d'hôte seul n'est pas une adresse : il reste, et dit d'où vient la panne.
+    expect((await injoignable(HOTE_INTROUVABLE)).text).toBe(
+      `Microsoft 365 could not be reached: ${HOTE_INTROUVABLE}`,
+    );
+    // Le message piégé : une ligne, 299 caractères, sans étiquette, son Markdown échappé.
+    const piege = await injoignable(MESSAGE_PIEGE);
+    expect(piege).toMatchObject({ isError: true });
+    expect(piege.text).toBe(
+      `Microsoft 365 could not be reached: ${MESSAGE_PIEGE_LU}`,
+    );
+    expect(piege.text.isWellFormed()).toBe(true);
+    // Un message qui porte une adresse n'est pas recopié du tout.
+    for (const message of MESSAGES_A_ADRESSE)
+      expect((await injoignable(message)).text).toBe(
+        "Microsoft 365 could not be reached.",
+      );
   });
 });

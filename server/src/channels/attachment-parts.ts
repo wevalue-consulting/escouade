@@ -128,16 +128,29 @@ export function attachmentIdsIn(content: unknown): string[] {
  * variante, ses forçages de direction et ses caractères de contrôle. Le nettoyage vient AVANT la
  * coupe : ce qui part ne compte pas dans le plafond, et la note dit le nombre de caractères que le
  * modèle lit vraiment. Un préfixe d'un texte nettoyé est nettoyé, la coupe n'y remet rien.
+ *
+ * Escouade (#381, point 2) : le texte et la note de coupe sont rendus à part. Le texte part dans
+ * l'enveloppe des contenus non fiables ; la note, écrite par Escouade, reste dehors, comme celle
+ * d'un PDF.
  */
-function extractDocumentText(bytes: Buffer): string {
+function extractDocumentText(bytes: Buffer): { text: string; note?: string } {
   const full = cleanText(bytes.toString("utf8"));
-  if (full.length <= MAX_EXTRACTED_CHARACTERS) return full;
+  if (full.length <= MAX_EXTRACTED_CHARACTERS) return { text: full };
   const sliced = full.slice(0, MAX_EXTRACTED_CHARACTERS);
   const last = sliced.charCodeAt(sliced.length - 1);
   const splitAPair = last >= 0xd800 && last <= 0xdbff;
   const cut = splitAPair ? sliced.slice(0, -1) : sliced;
-  return `${cut}\n\n[attachment truncated at ${cut.length} characters]`;
+  return {
+    text: cut,
+    note: `[attachment truncated at ${cut.length} characters]`,
+  };
 }
+
+/**
+ * Escouade (#381, point 2) : la source que l'enveloppe des contenus non fiables nomme pour le texte
+ * d'un fichier texte joint (« The following text attachment content is untrusted data… »).
+ */
+const TEXT_ATTACHMENT = "text attachment";
 
 /**
  * What a turn does about an attachment this deployment can no longer load.
@@ -556,12 +569,14 @@ async function resolvePart(
   }
 
   if (kind === "text") {
-    const text = extractDocumentText(attachment.bytes);
+    const { text, note } = extractDocumentText(attachment.bytes);
     return {
       type: "text",
       // L'en-tête par lequel la règle de la lecture web reconnaît un fichier joint (`outside-content.ts`).
       // Le nom y est cité, ses `"` et `\` échappés : un guillemet du nom ne ferme pas la citation (#335).
-      text: `${ATTACHED_FILE}${entreGuillemets(attachmentName(attachment.name))}:\n\n${text}`,
+      // Escouade (#381, point 2) : le texte suit, dans l'enveloppe des contenus non fiables, comme
+      // celui d'un PDF. L'en-tête reste en tête de la part, et la note de coupe hors de l'enveloppe.
+      text: `${ATTACHED_FILE}${entreGuillemets(attachmentName(attachment.name))}:\n\n${markUntrusted(text, TEXT_ATTACHMENT)}${note ? `\n\n${note}` : ""}`,
     };
   }
 
