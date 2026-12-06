@@ -4,6 +4,10 @@
  * (indicator.ts) draws with the same ones. The shadow root is open
  * so the end-to-end test can drive it, which means a page script can reach the buttons too: every handler acts only on
  * trusted events.
+ *
+ * Escouade (#67) : la notice garde les polices du système, pas DM Sans. DM Sans devrait être déclarée dans le document
+ * de la page visitée (Chrome ignore un `@font-face` posé dans une racine fantôme) et servie comme ressource accessible au
+ * web, ce qui laisserait n'importe quel site détecter l'extension. Même choix pour la marque d'enregistrement.
  */
 
 export const NOTICE_TAG = "openbot-recorder-notice";

@@ -512,6 +512,12 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Limite : un « Régénérer » parti d'une conversation que le serveur n'avait pas relue en base ne
     coupe rien, et garde l'ancienne réponse, suivie de la nouvelle. L'app ne propose pas
     « Régénérer » ; un autre client AG-UI le peut.
+- **Ménage après la nouvelle apparence** (#67, suite de #38). Les paquets de police Archivo et
+  Source Sans 3 et l'ancien logo `openbot-logo.png`, plus utilisés, sont retirés. L'inspecteur de
+  CopilotKit, désactivé mais livré dans le bundle avec une adresse Google Fonts, est remplacé par un
+  module vide ; le build de l'app échoue désormais si une adresse `fonts.googleapis.com` ou
+  `fonts.gstatic.com` entre dans un fichier livré. La notice de l'extension garde les polices du
+  système.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

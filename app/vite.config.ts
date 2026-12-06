@@ -209,6 +209,74 @@ export const routeBuildRollupOutputOptions = {
   manualChunks: selectOpenBotManualChunk,
 };
 
+/*
+ * Escouade (#67) : l'inspecteur de CopilotKit n'est pas livré. `@copilotkit/react-core` le charge
+ * par un `import()` dynamique, et il importe ses polices depuis Google Fonts. L'alias le remplace
+ * par un module qui refuse de se charger (voir ce module).
+ */
+export const webInspectorAlias = {
+  "@copilotkit/web-inspector": path.resolve(
+    __dirname,
+    "./src/lib/copilot/web-inspector-absent.ts",
+  ),
+};
+
+/*
+ * Escouade (#67) : les polices sont servies par le déploiement, jamais par Google Fonts. Ce garde
+ * fait échouer le build si l'adresse d'un de ces services se retrouve dans un fichier livré, par
+ * exemple parce qu'une dépendance en ajoute une ou que l'alias ci-dessus a disparu. Il lit le code
+ * des morceaux et le texte des fichiers annexes (CSS, HTML, SVG) ; les polices et images binaires
+ * ne portent pas d'adresse.
+ */
+export const FONT_CDN_HOSTS = ["fonts.googleapis.com", "fonts.gstatic.com"];
+
+export function fontCdnHits(
+  bundle: Record<
+    string,
+    | { type: "chunk"; code: string }
+    | { type: "asset"; source: string | Uint8Array }
+  >,
+): string[] {
+  const hits: string[] = [];
+  for (const [fileName, output] of Object.entries(bundle)) {
+    let text: string;
+    if (output.type === "chunk") {
+      text = output.code;
+    } else if (typeof output.source === "string") {
+      text = output.source;
+    } else if (
+      /\.(css|html|svg|js|mjs|json|txt|webmanifest)$/i.test(fileName)
+    ) {
+      text = new TextDecoder().decode(output.source);
+    } else {
+      continue;
+    }
+    for (const host of FONT_CDN_HOSTS) {
+      if (text.includes(host)) {
+        hits.push(`${fileName} (${host})`);
+      }
+    }
+  }
+  return hits;
+}
+
+export function refuseFontCdn(): Plugin {
+  return {
+    name: "escouade-refuse-font-cdn",
+    apply: "build",
+    enforce: "post",
+    generateBundle(_options, bundle) {
+      const hits = fontCdnHits(bundle);
+      if (hits.length > 0) {
+        this.error(
+          `Le bundle charge des polices depuis un service extérieur : ${hits.join(", ")}. ` +
+            "Escouade sert ses polices elle-même (#67).",
+        );
+      }
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     thisMachineOnly(loadEnv("", path.resolve(__dirname, ".."), "")),
@@ -219,10 +287,12 @@ export default defineConfig({
     }),
     react(),
     tailwindcss(),
+    refuseFontCdn(),
   ],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      ...webInspectorAlias,
     },
   },
   server: serving,
