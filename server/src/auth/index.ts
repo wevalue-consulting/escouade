@@ -340,12 +340,23 @@ export function createAuth(
             await endRecordersOrRefuse(found.session.userId, "/sign-out");
         }
         /*
-         * Escouade (#4) : le `state` que ProConnect exige à la déconnexion, tiré ici à chaque fois.
-         * Better Auth le met dans l'adresse de `end_session_endpoint` qu'il rend ; il passe avant
-         * celui qu'un navigateur aurait envoyé.
+         * Escouade (#4) : ce que l'adresse de `end_session_endpoint` emporte, fixé ici et jamais
+         * repris du navigateur.
+         * - `state`, que ProConnect exige, tiré à chaque déconnexion.
+         * - `callbackURL` vidé : Better Auth 1.7.1 en ferait la `post_logout_redirect_uri` à la
+         *   place de celle de la configuration (`<adresse de l'application>/sign`, que ProConnect
+         *   compare au caractère près). Vide, il est ignoré. Le retirer, ou le mettre à `undefined`
+         *   ou `null`, ne suffirait pas : Better Auth fusionne ce corps avec celui du navigateur
+         *   (`defu`), qui garde alors la valeur envoyée.
          */
         return {
-          context: { body: { ...(context.body ?? {}), state: logoutState() } },
+          context: {
+            body: {
+              ...(context.body ?? {}),
+              state: logoutState(),
+              callbackURL: "",
+            },
+          },
         };
       }),
     },

@@ -18,6 +18,9 @@ import { exportJWK, generateKeyPair, type JWK, SignJWT } from "jose";
  *
  * Le test joue le navigateur et la mire : il lit l'URL d'autorisation, puis demande un code au faux
  * pour l'agent qui « se connecte » (`authorize`).
+ *
+ * Avec `userinfo: "json"`, il tient lieu d'un fournisseur OIDC ordinaire (Okta) : le UserInfo
+ * répond du JSON, comme le lit le plugin OAuth générique de Better Auth.
  */
 
 export type FakeAgent = {
@@ -37,6 +40,8 @@ export type FakeProConnect = {
   authorize: (agent: FakeAgent, nonce: string) => string;
   /** Les `id_token` émis, dans l'ordre. */
   idTokens: string[];
+  /** Combien de fois le point UserInfo a répondu un agent. */
+  userinfoAnswers: () => number;
   fetch: (request: Request) => Promise<Response> | null;
 };
 
@@ -44,6 +49,8 @@ export async function startFakeProConnect(input: {
   domain: string;
   clientId: string;
   clientSecret: string;
+  /** La forme du UserInfo : un JWT signé, comme ProConnect (par défaut), ou du JSON. */
+  userinfo?: "jwt" | "json";
 }): Promise<FakeProConnect> {
   const issuer = `https://${input.domain}/api/v2`;
   const { privateKey, publicKey } = await generateKeyPair("ES256");
@@ -57,6 +64,7 @@ export async function startFakeProConnect(input: {
   const codes = new Map<string, { agent: FakeAgent; nonce: string }>();
   const accessTokens = new Map<string, FakeAgent>();
   const idTokens: string[] = [];
+  let userinfoAnswers = 0;
   const endSessionEndpoint = `${issuer}/session/end`;
 
   const discovery = {
@@ -142,6 +150,13 @@ export async function startFakeProConnect(input: {
       ?.replace(/^Bearer /, "");
     const agent = bearer ? accessTokens.get(bearer) : undefined;
     if (!agent) return new Response(null, { status: 401 });
+    userinfoAnswers += 1;
+    if (input.userinfo === "json")
+      return Response.json({
+        ...agent,
+        email_verified: true,
+        name: `${agent.given_name} ${agent.usual_name}`,
+      });
     return new Response(await sign({ ...agent, uid: agent.sub }), {
       headers: { "content-type": "application/jwt; charset=utf-8" },
     });
@@ -152,6 +167,7 @@ export async function startFakeProConnect(input: {
     issuer,
     endSessionEndpoint,
     idTokens,
+    userinfoAnswers: () => userinfoAnswers,
     authorize: (agent, nonce) => {
       const code = `code-${randomUUID()}`;
       codes.set(code, { agent, nonce });

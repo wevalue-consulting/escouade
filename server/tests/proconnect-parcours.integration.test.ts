@@ -23,6 +23,9 @@ import {
  *
  * Ce que l'essai réel en intégration reste seul à dire (point 4 de l'issue) : le format exact du
  * UserInfo de ProConnect, et qu'il accepte l'adresse de retour déclarée.
+ *
+ * Un Okta est configuré à côté, lui aussi faux, avec un UserInfo en JSON : sa connexion et sa
+ * déconnexion doivent rester ce qu'elles étaient avant #4.
  */
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -92,14 +95,21 @@ class Jar {
   }
 }
 
-/** Le navigateur clique sur ProConnect, l'agent passe la mire, ProConnect le renvoie ici. */
-async function signIn(who: FakeAgent) {
+/**
+ * Le navigateur clique sur le fournisseur (ProConnect sauf mention), la personne passe la mire, le
+ * fournisseur la renvoie ici.
+ */
+async function signIn(
+  who: FakeAgent,
+  provider: "proconnect" | "okta" = "proconnect",
+) {
+  const fake = provider === "okta" ? okta : proconnect;
   const jar = new Jar();
   const started = await auth.handler(
     new Request(`${BASE}/api/auth/sign-in/social`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: APP },
-      body: JSON.stringify({ provider: "proconnect", callbackURL: `${APP}/` }),
+      body: JSON.stringify({ provider, callbackURL: `${APP}/` }),
     }),
   );
   expect(started.status).toBe(200);
@@ -107,15 +117,15 @@ async function signIn(who: FakeAgent) {
   const { url } = (await started.json()) as { url: string };
   const authorization = new URL(url);
   expect(`${authorization.origin}${authorization.pathname}`).toBe(
-    `${proconnect.issuer}/authorize`,
+    `${fake.issuer}/authorize`,
   );
   const state = authorization.searchParams.get("state") ?? "";
   const nonce = authorization.searchParams.get("nonce") ?? "";
-  const code = proconnect.authorize(who, nonce);
+  const code = fake.authorize(who, nonce);
 
   const back = await auth.handler(
     new Request(
-      `${BASE}/api/auth/callback/proconnect?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`,
+      `${BASE}/api/auth/callback/${provider}?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`,
       { headers: { cookie: jar.header() } },
     ),
   );
@@ -131,7 +141,7 @@ async function signIn(who: FakeAgent) {
     jar,
     authorization,
     userId: row.id,
-    idToken: proconnect.idTokens.at(-1) ?? "",
+    idToken: fake.idTokens.at(-1) ?? "",
   };
 }
 
@@ -177,6 +187,7 @@ beforeAll(async () => {
     domain: OKTA_DOMAIN,
     clientId: `okta-${CLIENT_ID}`,
     clientSecret: `okta-${CLIENT_SECRET}`,
+    userinfo: "json",
   });
   // ProConnect et Okta à leur adresse réelle, répondus ici ; rien d'autre ne sort. Installé avant
   // `createAuth` : Better Auth lit les découvertes dès qu'il s'initialise.
@@ -321,6 +332,21 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
     expect(again.searchParams.get("id_token_hint")).toBe(second.idToken);
   });
 
+  test("l'adresse de retour reste celle de la configuration, quel que soit le callbackURL envoyé", async () => {
+    const karim = agent("karim", "11000000000009", "fi-karim");
+    for (const sent of [`${APP}/ailleurs`, "/api/auth/autre"]) {
+      const { jar } = await signIn(karim);
+      const answer = await signOut(jar, { callbackURL: sent });
+      const logout = new URL(answer.url ?? "");
+      expect(`${logout.origin}${logout.pathname}`).toBe(
+        proconnect.endSessionEndpoint,
+      );
+      expect(logout.searchParams.get("post_logout_redirect_uri")).toBe(
+        `${APP}/sign`,
+      );
+    }
+  });
+
   test("l'id_token n'est ni journalisé ni inscrit au registre", async () => {
     const jules = agent("jules", "11000000000008", "fi-jules");
     const { jar, userId, idToken } = await signIn(jules);
@@ -364,5 +390,30 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
     expect(String(await endSession("proconnect"))).toStartWith(
       proconnect.endSessionEndpoint,
     );
+  });
+
+  test("par Okta, la connexion n'inscrit que l'adresse au registre, et la déconnexion ne mène nulle part", async () => {
+    // Le UserInfo d'Okta porte ici un siret et un idp_id : seuls ceux de ProConnect sont inscrits.
+    const lea = agent("lea", "11000000000010", "fi-lea");
+    const answered = okta.userinfoAnswers();
+    const { jar, userId } = await signIn(lea, "okta");
+    // Le profil est venu du UserInfo en JSON, pas de l'id_token (qui ne porte pas l'adresse).
+    expect(okta.userinfoAnswers()).toBe(answered + 1);
+    const [account] = await database
+      .select({ providerId: accounts.providerId })
+      .from(accounts)
+      .where(eq(accounts.userId, userId));
+    expect(account?.providerId).toBe("okta");
+    expect(
+      (await signedInRows(userId)).map((row) => row.payload),
+    ).toStrictEqual([{ email: lea.email }]);
+
+    const answer = await signOut(jar);
+    expect(answer).toStrictEqual({ success: true });
+    const left = await database
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.userId, userId));
+    expect(left).toEqual([]);
   });
 });

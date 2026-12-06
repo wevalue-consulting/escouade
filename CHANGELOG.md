@@ -899,10 +899,13 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **Se déconnecter ferme aussi la session ProConnect.** La session d'Escouade est fermée, puis le
     navigateur part vers `end_session_endpoint` avec `id_token_hint` (l'id_token de la connexion,
     gardé par Better Auth dans le compte de l'agent), `post_logout_redirect_uri` et un `state` tiré
-    au hasard par le serveur à chaque déconnexion ; ProConnect ramène sur `/sign`. **Nouvelle
-    adresse à déclarer chez ProConnect** : `<adresse de l'application>/sign`, au caractère près.
-    L'application quitte la page par `location.replace`, et ne suit qu'une adresse `https:`. Okta
-    ne change pas : sa déconnexion ne ferme que la session d'Escouade.
+    au hasard par le serveur à chaque déconnexion ; ProConnect ramène sur `/sign`. L'adresse de
+    retour vient de la configuration seule : le `callbackURL` qu'enverrait le navigateur est vidé
+    avant que Better Auth le lise. **Nouvelle adresse à déclarer chez ProConnect** : `<adresse de
+    l'application>/sign`, au caractère près. L'application quitte la page par `location.replace`,
+    et ne suit qu'une adresse `https:`. Okta ne change pas : sa déconnexion ne ferme que la session
+    d'Escouade (test de bout en bout à l'appui). Limite : une personne liée à la fois à Okta et à
+    ProConnect part chez ProConnect même depuis une session Okta.
   - **Le registre** : la ligne `session.signed_in` d'une connexion ProConnect porte `siret` et
     `idp_id`. L'id_token n'est écrit ni au registre ni dans les journaux (test à l'appui).
   - Le guide de l'administrateur dit la déclaration DataPass de la production, et les deux adresses

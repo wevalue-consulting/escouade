@@ -82,8 +82,10 @@ export type ProConnectAuthConfig = OAuthClient & {
   /**
    * Où ProConnect renvoie l'agent après la déconnexion (`post_logout_redirect_uri`) : la page de
    * connexion de l'application, `<adresse de l'application>/sign`. ProConnect la compare au caractère
-   * près à celle déclarée pour le Fournisseur de Services : elle est donc fixée ici, par la
-   * configuration, et le guide la fait déclarer telle quelle (#4).
+   * près à celle déclarée pour le Fournisseur de Services, et le guide la fait déclarer telle quelle
+   * (#4). Elle vient de la configuration seule : Better Auth 1.7.1 lui préférerait le `callbackURL`
+   * qu'un navigateur envoie à `/sign-out`, et c'est le crochet de `/sign-out` (auth/index.ts) qui
+   * vide ce champ avant que Better Auth le lise.
    */
   postLogoutRedirectUri: string;
 };
