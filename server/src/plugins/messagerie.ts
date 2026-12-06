@@ -3,7 +3,12 @@
 import { MAX_FILE_BYTES } from "@openbot/shared/attachments";
 import { productName } from "@openbot/shared/product-name";
 import { ImapFlow } from "imapflow";
-import { type AddressObject, type Attachment, simpleParser } from "mailparser";
+import {
+  type AddressObject,
+  type Attachment,
+  type EmailAddress,
+  simpleParser,
+} from "mailparser";
 import nodemailer from "nodemailer";
 import addressparser from "nodemailer/lib/addressparser";
 import MailComposer from "nodemailer/lib/mail-composer";
@@ -71,8 +76,11 @@ import { PluginRefusedError } from "./plugin-store/model";
  * bornée « réessayez ». Une demande qui attend n'a encore ouvert aucune connexion.
  *
  * L'AUDIT ne garde que les identifiants (`identifiers`) : le dossier, l'uid et le Message-ID, le nom
- * et le numéro d'une pièce jointe lue, les destinataires d'un envoi ou d'un brouillon. Jamais un
- * sujet, un corps, le contenu d'une pièce jointe, un texte de recherche ni un accès. Les phrases
+ * et le numéro d'une pièce jointe lue, les destinataires d'un envoi ou d'un brouillon. Ceux qu'un
+ * tiers a pu écrire (le Message-ID, le nom d'une pièce, un nom de dossier) y sont écrits nettoyés,
+ * sur une ligne, comme le modèle les lit (#298, #310) : l'administrateur lit le registre, et
+ * l'exporte. Jamais un sujet, un corps, le contenu d'une pièce jointe, un texte de recherche ni un
+ * accès. Les phrases
  * d'échec, que le registre garde aussi, sont écrites ici et ne recopient rien du serveur ni d'une
  * pièce jointe, sauf son nom.
  *
@@ -345,10 +353,13 @@ function dossierDe(args: Record<string, unknown>, nom = "folder"): string {
     if (nom === "folder") return "INBOX";
     return refuser(`${nom} est requis : un dossier donné par list_folders.`);
   }
+  // Un nom que le nettoyage changerait n'est pas un nom que `list_folders` donne (#310) : refusé,
+  // il ne revient ni au modèle, dans un résultat ou une erreur, ni au registre.
   if (
     typeof valeur !== "string" ||
     valeur.length > MAX_DOSSIER ||
-    CONTROLE.test(valeur)
+    CONTROLE.test(valeur) ||
+    nomDeDossier(valeur) !== valeur
   )
     return refuser(
       `${nom} doit être le nom d'un dossier, tel que list_folders le donne.`,
@@ -761,14 +772,96 @@ function capped(liste: readonly string[]): string[] {
  * imapflow (l'enveloppe IMAP de `search_mail`) et mailparser (`read_mail`, `summarize_mail`)
  * décodent l'un et l'autre ces caractères tels quels : les deux chemins sont nettoyés, chacun à sa
  * source. Le vide qui reste se dit comme une absence (« (no subject) », l'adresse sans nom).
+ *
+ * UNE LIGNE PAR CHAMP (#310). `cleanText` garde les fins de ligne, dont le corps a besoin. Mais un
+ * sujet, un nom, une adresse ou un Message-ID encodés (RFC 2047) peuvent porter `Budget\r\nFrom:
+ * chef@…`, que les deux décodeurs rendent tels quels : une fausse ligne d'en-tête dans ce que le
+ * modèle lit. Dans ces champs et dans les noms de dossiers, chaque fin de ligne devient une espace
+ * ({@link surUneLigne}).
  */
+
+/**
+ * Les fins de ligne : CRLF (une seule), CR, LF, NEL (U+0085), et les séparateurs de ligne et de
+ * paragraphe d'Unicode (U+2028, U+2029).
+ */
+const FINS_DE_LIGNE = /\r\n|[\r\n\u0085\u2028\u2029]/g;
+
+/**
+ * Un champ d'une ligne, tel que le modèle le lit et que le registre l'écrit : `cleanText`, la règle
+ * des PDF (#111), puis chaque fin de ligne devient une espace (#310). Le sujet, les noms et les
+ * adresses, le Message-ID, les noms de dossiers ; le nom d'une pièce jointe y ajoute sa règle
+ * ({@link nomDePiece}). Sans `trim` : un nom de dossier doit rester tel que le serveur le donne.
+ */
+export function surUneLigne(texte: string): string {
+  return cleanText(texte).replace(FINS_DE_LIGNE, " ");
+}
+
+/**
+ * Le nom d'un dossier, tel que le modèle le lit et que le registre l'écrit (#310). Il peut venir
+ * d'un tiers : un dossier partagé, une règle posée par un autre. Un nom que le nettoyage change ne
+ * s'ouvre plus par ce nom : {@link dossierDe} refuse l'argument qui le porterait.
+ */
+function nomDeDossier(chemin: string): string {
+  return surUneLigne(chemin);
+}
+
+/** Le plus long Message-ID gardé, en octets : la limite d'une ligne d'en-tête (RFC 5322, 2.1.1). */
+const MAX_OCTETS_MESSAGE_ID = 998;
+
+/** Le début d'un texte bien formé qui tient en `max` octets d'UTF-8, coupé entre deux points de code. */
+function borneEnOctets(texte: string, max: number): string {
+  if (Buffer.byteLength(texte, "utf8") <= max) return texte;
+  let octets = 0;
+  let fin = 0;
+  for (const point of texte) {
+    octets += Buffer.byteLength(point, "utf8");
+    if (octets > max) break;
+    fin += point.length;
+  }
+  return texte.slice(0, fin);
+}
+
+/**
+ * Le Message-ID, tel que le modèle le lit et que le registre l'écrit (#310). L'expéditeur l'écrit
+ * comme il veut, et mailparser en décode les mots encodés (RFC 2047) : il peut porter une consigne
+ * en étiquettes, des fins de ligne, un long texte. Nettoyé comme un champ d'une ligne et borné à
+ * {@link MAX_OCTETS_MESSAGE_ID} octets, mais pas refusé : mal formé, il reste un identifiant utile.
+ * Absent, ou vidé par le nettoyage : null.
+ */
+function messageIdDe(brut: string | undefined): string | null {
+  const propre = borneEnOctets(
+    surUneLigne(brut ?? "").trim(),
+    MAX_OCTETS_MESSAGE_ID,
+  ).trim();
+  return propre || null;
+}
+
+/**
+ * Des adresses lues par mailparser, écrites comme il les écrit (`"Nom" <adresse>`, un groupe
+ * `"Nom": …;`), mais depuis leurs valeurs nettoyées : un nom que le nettoyage vide laisse l'adresse
+ * seule, et non `"" <adresse>` (#310).
+ */
+function adressesEnTexte(liste: readonly EmailAddress[]): string {
+  return liste
+    .map((entree) => {
+      const nom = surUneLigne(entree.name ?? "").trim();
+      const cite = nom ? `"${nom.replace(/["\\]/g, "\\$&")}"` : "";
+      if (entree.group)
+        return `${cite ? `${cite}: ` : ""}${adressesEnTexte(entree.group)};`;
+      const adresse = surUneLigne(entree.address ?? "").trim();
+      if (!adresse) return cite;
+      return cite ? `${cite} <${adresse}>` : adresse;
+    })
+    .filter((texte) => texte !== "")
+    .join(", ");
+}
 
 function adressesLues(
   valeur: AddressObject | AddressObject[] | undefined,
 ): string {
   if (!valeur) return "";
   return (Array.isArray(valeur) ? valeur : [valeur])
-    .map((objet) => cleanText(objet.text))
+    .map((objet) => adressesEnTexte(objet.value))
     .join(", ");
 }
 
@@ -781,8 +874,8 @@ function ligneEnveloppe(message: {
   };
 }): string {
   const de = message.envelope?.from?.[0];
-  const nom = cleanText(de?.name ?? "").trim();
-  const adresse = cleanText(de?.address ?? "").trim();
+  const nom = surUneLigne(de?.name ?? "").trim();
+  const adresse = surUneLigne(de?.address ?? "").trim();
   const qui = adresse
     ? nom
       ? `${nom} <${adresse}>`
@@ -791,7 +884,7 @@ function ligneEnveloppe(message: {
   const date = message.envelope?.date ? new Date(message.envelope.date) : null;
   const quand =
     date && !Number.isNaN(date.getTime()) ? date.toISOString() : "(no date)";
-  const sujet = cleanText(message.envelope?.subject ?? "").trim();
+  const sujet = surUneLigne(message.envelope?.subject ?? "").trim();
   return `- uid ${message.uid} — ${quand} — from ${qui} — ${sujet || "(no subject)"}`;
 }
 
@@ -820,7 +913,8 @@ async function listFolders(
 ): Promise<McpCallResult> {
   const liste = await avecBoite(configuration.imap, acces, dossiers);
   const lignes = liste.map(
-    (dossier) => `- ${dossier.path}${dossier.role ? ` (${dossier.role})` : ""}`,
+    (dossier) =>
+      `- ${nomDeDossier(dossier.path)}${dossier.role ? ` (${dossier.role})` : ""}`,
   );
   return asResult(`Folders of the person's mailbox:\n${lignes.join("\n")}`);
 }
@@ -881,25 +975,20 @@ type Lu = {
   pieces: Piece[];
 };
 
-// biome-ignore lint/suspicious/noControlCharactersInRegex: ce sont eux qu'on retire d'un nom.
-const CONTROLES = /[\u0000-\u001f\u007f-\u009f]/g;
-/** Les caractères de format invisibles, sauf ceux dont une écriture a besoin (`cleanText`, #111). */
-const FORMAT_INVISIBLE = /(?![\u00AD\u200C\u200D])\p{Cf}/gu;
-
 /**
  * Le nom d'une pièce jointe, tel qu'il peut être montré au modèle et écrit au registre. C'est
- * l'expéditeur qui l'a choisi : une ligne, sans caractère de contrôle ni de format invisible
- * (étiquettes, forçages de direction, #111), bornée. L'ordre est celui de `cleanText` : les
- * demi-paires deviennent U+FFFD avant le retrait des caractères de format, qui ne peut donc pas les
- * recoller en une étiquette.
+ * l'expéditeur qui l'a choisi. La règle des champs d'une ligne ({@link surUneLigne}, donc
+ * `cleanText` : les demi-paires deviennent U+FFFD avant le retrait des caractères de format, qui ne
+ * peut pas les recoller en une étiquette), et une de plus, pour un nom de fichier (#310) : les
+ * caractères de contrôle qu'elle laisse (tabulation, DEL, C1) et toute suite d'espaces deviennent
+ * une espace, et le nom est borné. Une seule règle, celle de `cleanText`, pour que les deux ne
+ * divergent pas.
  */
 export function nomDePiece(nom: string | undefined): string {
-  const propre = (nom ?? "")
-    .replace(CONTROLES, " ")
-    .replace(/\s+/g, " ")
+  const propre = surUneLigne(nom ?? "")
+    .replace(/[\p{Cc}\s]+/gu, " ")
     .slice(0, MAX_NOM_PIECE)
     .toWellFormed()
-    .replace(FORMAT_INVISIBLE, "")
     .trim();
   return propre || "(no name)";
 }
@@ -942,13 +1031,14 @@ async function lireSource(source: Buffer): Promise<Lu> {
     (piece, rang) =>
       `${rang + 1}. ${piece.nom} (${piece.type}, ${piece.contenu.length} bytes)`,
   );
+  const messageId = messageIdDe(parsed.messageId);
   const entetes = [
     `From: ${adressesLues(parsed.from)}`,
     `To: ${adressesLues(parsed.to)}`,
     ...(parsed.cc ? [`Cc: ${adressesLues(parsed.cc)}`] : []),
     `Date: ${parsed.date ? parsed.date.toISOString() : "(no date)"}`,
-    `Subject: ${cleanText(parsed.subject ?? "").trim() || "(no subject)"}`,
-    ...(parsed.messageId ? [`Message-ID: ${parsed.messageId}`] : []),
+    `Subject: ${surUneLigne(parsed.subject ?? "").trim() || "(no subject)"}`,
+    ...(messageId ? [`Message-ID: ${messageId}`] : []),
     ...(liste.length > 0
       ? [
           `Attachments (read_attachment reads the text of a PDF or text one, by its number): ${liste.join("; ")}`,
@@ -959,7 +1049,8 @@ async function lireSource(source: Buffer): Promise<Lu> {
     entetes,
     // Nettoyé ici, une fois : `read_mail` le rend entier, `summarize_mail` en garde le début.
     texte: cleanText(parsed.text ?? "").trim(),
-    messageId: parsed.messageId ?? null,
+    // Nettoyé et borné ici, une fois : la ligne `Message-ID:` et le registre portent le même.
+    messageId,
     pieces,
   };
 }
@@ -1286,12 +1377,14 @@ async function createDraft(
     const ajoute = await client.append(dossier, brut, ["\\Draft", "\\Seen"]);
     return { dossier, uid: ajoute ? ajoute.uid : undefined };
   });
+  // Le nom du dossier vient du serveur, et un tiers a pu le choisir (#310).
+  const dossierPose = nomDeDossier(pose.dossier);
   return {
     ...asResult(
-      `Draft saved in ${pose.dossier}${pose.uid ? ` (uid ${pose.uid})` : ""}, to ${redaction.destinataires.length} recipient(s). It is NOT sent: the person reviews and sends it from their own mail client.`,
+      `Draft saved in ${dossierPose}${pose.uid ? ` (uid ${pose.uid})` : ""}, to ${redaction.destinataires.length} recipient(s). It is NOT sent: the person reviews and sends it from their own mail client.`,
     ),
     identifiers: {
-      folder: pose.dossier,
+      folder: dossierPose,
       ...(pose.uid ? { uid: String(pose.uid) } : {}),
       messageId,
       recipients: capped(redaction.destinataires),

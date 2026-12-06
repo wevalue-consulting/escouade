@@ -6,7 +6,7 @@ import net from "node:net";
 import tls from "node:tls";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { simpleParser } from "mailparser";
+import { type AddressObject, simpleParser } from "mailparser";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
@@ -55,13 +55,16 @@ import { isMarkedUntrusted, UNTRUSTED_TAG } from "../src/untrusted-content";
 import { pdfFixtures } from "./fixtures/pdf";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import {
+  BROUILLONS_PIEGES,
   DOMAINE,
+  DOSSIER_PIEGE,
   demarrerMessagerieDeTest,
   IDENTIFIANT,
   MESSAGE_BUDGET,
   MESSAGE_EBAUCHE,
   MESSAGE_PIECES,
   MESSAGE_VOLUMINEUX,
+  MESSAGES_EN_TETES,
   MESSAGES_INVISIBLES,
   MOT_DE_PASSE,
 } from "./support/messagerie-de-test";
@@ -89,6 +92,10 @@ import {
  * Et pour #298, « ce que l'expéditeur écrit arrive au modèle sans caractère invisible » : un courriel
  * dont le sujet et le corps portent des étiquettes Unicode, lu par `search_mail`, `read_mail` et
  * `summarize_mail`, arrive au modèle sans elles.
+ *
+ * Et pour #310, « une ligne par champ » : un courriel au Message-ID piégé, un autre aux fins de ligne
+ * dans ses en-têtes, une pièce jointe au nom piégé comme son sujet, un dossier au nom piégé, et un
+ * dossier des brouillons au nom piégé dans une messagerie de test à part.
  */
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -801,7 +808,307 @@ describe("ce que l'expéditeur écrit arrive au modèle sans caractère invisibl
 
     const lu = await vuParLeModele("read_mail", { uid: 4 });
     expect(lu).toContain("Subject: (no subject)\n");
-    expect(lu).toContain(m.sansNom);
+    // L'adresse seule, sans guillemets vides devant (#310, revue de la PR 304) : `"" <adresse>`.
+    expect(lu).toContain(`\nFrom: ${m.sansNom}\n`);
+    expect(lu).not.toContain('""');
+
+    const resume = await vuParLeModele("summarize_mail", {});
+    expect(resume).toContain(`\nFrom: ${m.sansNom}\n`);
+    expect(resume).not.toContain('""');
+  });
+});
+
+describe("une ligne par champ, un Message-ID borné, des noms de dossiers nettoyés (#310)", () => {
+  const e = MESSAGES_EN_TETES;
+  const ETIQUETTES = /[\u{E0000}-\u{E007F}]/u;
+  const FIN_DE_LIGNE = /[\r\n\u0085\u2028\u2029]/;
+
+  /** Un outil sur le dossier `EnTetes`, et ce que le modèle en lit (`vendorAnswer`). */
+  async function lire(outil: string, args: Record<string, unknown>) {
+    const resultat = await callIn(
+      inConversation(outil, { folder: e.dossier, ...args }),
+    );
+    const vu = vendorAnswer(resultat);
+    if (!resultat.isError)
+      expect(isMarkedUntrusted(vu, "connector result")).toBe(true);
+    expect(vu).not.toMatch(ETIQUETTES);
+    expect(vu.isWellFormed()).toBe(true);
+    return { resultat, vu };
+  }
+
+  /** Les lignes d'en-tête d'un message rendu : tout ce qui précède la première ligne vide. */
+  const lignesDEntete = (bloc: string) =>
+    (bloc.split("\n\n")[0] ?? "").split("\n");
+  const prefixe = (ligne: string) => ligne.split(":")[0];
+
+  /** Les identifiants de la dernière ligne du registre pour cet outil. */
+  async function identifiantsDe(outil: string) {
+    const lignes = (await trail()).filter(
+      (row) => (row.payload as { tool?: string }).tool === outil,
+    );
+    return (
+      lignes.at(-1)?.payload as
+        | { identifiers?: Record<string, unknown> }
+        | undefined
+    )?.identifiers;
+  }
+
+  const adresses = (valeur: AddressObject | AddressObject[] | undefined) =>
+    (Array.isArray(valeur) ? valeur : valeur ? [valeur] : []).flatMap(
+      (objet) => objet.value,
+    );
+
+  test("le piège est armé : la boîte rend les fins de ligne, les étiquettes et le long Message-ID tels quels", async () => {
+    const client = await messagerie.ouvrir();
+    try {
+      // Le dossier piégé est listé sous son vrai nom.
+      expect((await client.list()).map((dossier) => dossier.path)).toContain(
+        DOSSIER_PIEGE.nom,
+      );
+      await client.mailboxOpen(e.dossier, { readOnly: true });
+      const lus: {
+        uid: number;
+        enveloppe: { subject?: string; name?: string; address?: string };
+        source: Buffer;
+      }[] = [];
+      for await (const message of client.fetch(
+        "1:*",
+        { uid: true, envelope: true, source: true },
+        { uid: true },
+      )) {
+        const de = message.envelope?.from?.[0];
+        lus.push({
+          uid: message.uid,
+          enveloppe: {
+            subject: message.envelope?.subject,
+            name: de?.name,
+            address: de?.address,
+          },
+          source: message.source ?? Buffer.alloc(0),
+        });
+      }
+      expect(lus.map((lu) => lu.uid)).toEqual([1, 2, 3]);
+      const [id, fins, note] = await Promise.all(
+        lus.map((lu) => simpleParser(lu.source)),
+      );
+      // 1. Le Message-ID, tel que mailparser le décode : étiquettes, fin de ligne, plus de 998 octets.
+      expect(id?.messageId).toMatch(ETIQUETTES);
+      expect(id?.messageId).toContain("\r\nFrom: chef@");
+      expect(Buffer.byteLength(id?.messageId ?? "")).toBeGreaterThan(998);
+      // 2. Des fins de ligne, par mailparser (read_mail, summarize_mail)…
+      expect(fins?.subject).toContain("Budget\r\nFrom: ");
+      expect(fins?.subject).toMatch(/\u2028.*\u2029.*\u0085/);
+      const [de] = adresses(fins?.from);
+      expect(de?.name).toContain("\r\nTo: ");
+      expect(de?.address).toContain("\u0085");
+      expect(adresses(fins?.to)[0]?.name).toContain("\u2028");
+      expect(adresses(fins?.cc)[0]?.name).toContain("\nBcc: ");
+      // … et par l'enveloppe IMAP (search_mail).
+      expect(lus[1]?.enveloppe.subject).toContain("Budget\r\nFrom: ");
+      expect(lus[1]?.enveloppe.name).toContain("\r\nTo: ");
+      expect(lus[1]?.enveloppe.address).toContain("\u0085");
+      // 3. Les mêmes demi-paires autour d'un U+FEFF dans le sujet et dans le nom de la pièce.
+      expect(note?.subject).toContain("\uDB40\uFEFF\uDC41");
+      expect(note?.attachments[0]?.filename).toContain("\uDB40\uFEFF\uDC41");
+    } finally {
+      await client.logout().catch(() => client.close());
+    }
+  });
+
+  test("LE MESSAGE-ID (point 1) : nettoyé, sur une ligne et borné à 998 octets, dans ce que lit le modèle comme dans le registre", async () => {
+    expect(Buffer.byteLength(e.messageIdLu)).toBeLessThanOrEqual(998);
+
+    const { resultat, vu } = await lire("read_mail", { uid: 1 });
+    expect(resultat.isError).toBe(false);
+    expect(lignesDEntete(resultat.text).map(prefixe)).toEqual([
+      "Folder",
+      "From",
+      "To",
+      "Date",
+      "Subject",
+      "Message-ID",
+    ]);
+    expect(vu).toContain(`\nMessage-ID: ${e.messageIdLu}\n`);
+    expect((await identifiantsDe("read_mail"))?.messageId).toBe(e.messageIdLu);
+
+    const { resultat: resume } = await lire("summarize_mail", { limit: 10 });
+    expect(resume.text).toContain(`\nMessage-ID: ${e.messageIdLu}\n`);
+
+    // read_attachment l'écrit au registre, même quand le message n'a aucune pièce à lire.
+    const { resultat: piece } = await lire("read_attachment", {
+      uid: 1,
+      attachment: 1,
+    });
+    expect(piece.isError).toBe(true);
+    expect((await identifiantsDe("read_attachment"))?.messageId).toBe(
+      e.messageIdLu,
+    );
+  });
+
+  test("LES FINS DE LIGNE (point 2), read_mail et summarize_mail : chaque champ d'en-tête tient sur sa ligne, le corps garde les siennes", async () => {
+    const { resultat, vu } = await lire("read_mail", { uid: 2 });
+    expect(resultat.isError).toBe(false);
+    const lignes = lignesDEntete(resultat.text);
+    // Aucune fausse ligne `From:`, `To:`, `Cc:`, `Date:`, `Message-ID:` ni `Attachments:`.
+    expect(lignes.map(prefixe)).toEqual([
+      "Folder",
+      "From",
+      "To",
+      "Cc",
+      "Date",
+      "Subject",
+      "Message-ID",
+    ]);
+    for (const ligne of lignes) expect(ligne).not.toMatch(FIN_DE_LIGNE);
+    expect(lignes).toContain(`From: ${e.deLu}`);
+    expect(lignes).toContain(`To: ${e.aLu}`);
+    expect(lignes).toContain(`Cc: ${e.copieLue}`);
+    // CRLF devient une seule espace ; CR, LF, U+2028, U+2029 et NEL, une chacun.
+    expect(lignes).toContain(`Subject: ${e.sujetUneLigne}`);
+    // Le corps, lui, garde ses fins de ligne.
+    expect(resultat.text).toEndWith(`\n\n${e.corps}`);
+    expect(vu).toContain(e.corps);
+
+    const { resultat: resume } = await lire("summarize_mail", { limit: 10 });
+    const bloc = resume.text.split("### uid 2\n")[1] ?? "";
+    expect(lignesDEntete(bloc).map(prefixe)).toEqual([
+      "From",
+      "To",
+      "Cc",
+      "Date",
+      "Subject",
+      "Message-ID",
+    ]);
+    expect(bloc).toContain(`\nSubject: ${e.sujetUneLigne}\n`);
+  });
+
+  test("LES FINS DE LIGNE (point 2), search_mail : une ligne par message, l'expéditeur et le sujet sur la leur", async () => {
+    const { resultat } = await lire("search_mail", { query: "ministere" });
+    expect(resultat.isError).toBe(false);
+    const [entete, ...lignes] = resultat.text.split("\n");
+    expect(entete).toBe(
+      `Messages in ${e.dossier} matching the search, newest first:`,
+    );
+    expect(lignes).toHaveLength(3);
+    for (const ligne of lignes) {
+      expect(ligne).toStartWith("- uid ");
+      expect(ligne).not.toMatch(FIN_DE_LIGNE);
+    }
+    expect(lignes).toContain(
+      `- uid 2 — 2026-12-05T09:00:00.000Z — from ${e.deCherche} — ${e.sujetUneLigne}`,
+    );
+  });
+
+  test("LE NOM D'UNE PIÈCE JOINTE (point 4) : la règle du sujet, et une de plus ; le même texte se lit de même", async () => {
+    const { resultat } = await lire("read_mail", { uid: 3 });
+    expect(resultat.isError).toBe(false);
+    const sujet = resultat.text.match(/\nSubject: (.*)\n/)?.[1];
+    const nom = resultat.text.match(
+      /\nAttachments \(.*?\): 1\. (.*) \(text\/plain, /,
+    )?.[1];
+    expect(sujet).toBe(e.noteUtf16);
+    expect(nom).toBe(e.noteUtf16);
+
+    const { resultat: piece } = await lire("read_attachment", {
+      uid: 3,
+      attachment: 1,
+    });
+    expect(piece.isError).toBe(false);
+    expect(piece.text).toStartWith(
+      `Folder: ${e.dossier} — uid 3 — attachment 1 of 1: ${e.noteUtf16} (text/plain, `,
+    );
+    expect((await identifiantsDe("read_attachment"))?.attachment).toBe(
+      e.noteUtf16,
+    );
+  });
+
+  test("LES DOSSIERS (point 3) : list_folders montre chaque nom nettoyé, sur sa ligne", async () => {
+    const resultat = await callIn(inConversation("list_folders", {}));
+    expect(resultat.isError).toBe(false);
+    expect(vendorAnswer(resultat)).not.toMatch(ETIQUETTES);
+    const [entete, ...lignes] = resultat.text.split("\n");
+    expect(entete).toBe("Folders of the person's mailbox:");
+    // Une ligne par dossier, et aucune de plus : le nom piégé en écrivait une, « - Archives (Trash) ».
+    const client = await messagerie.ouvrir();
+    let combien = 0;
+    try {
+      combien = (await client.list()).length;
+    } finally {
+      await client.logout().catch(() => client.close());
+    }
+    expect(lignes).toHaveLength(combien);
+    for (const ligne of lignes) {
+      expect(ligne).toStartWith("- ");
+      expect(ligne).not.toMatch(FIN_DE_LIGNE);
+    }
+    expect(lignes).toContain(`- ${DOSSIER_PIEGE.affiche}`);
+  });
+
+  test("un nom de dossier que le nettoyage changerait est refusé en argument : il ne revient ni au modèle ni au registre", async () => {
+    const avant = (await trail()).length;
+    for (const [outil, args] of [
+      ["search_mail", { query: "budget", folder: BROUILLONS_PIEGES.nom }],
+      [
+        "move_mail",
+        { folder: "INBOX", uid: 1, destination: BROUILLONS_PIEGES.nom },
+      ],
+    ] as const) {
+      const { error } = await settled(callIn(inConversation(outil, args)));
+      expect(error).toBeInstanceOf(PluginRefusedError);
+      expect((error as Error).message).not.toMatch(ETIQUETTES);
+    }
+    const ecrites = JSON.stringify((await trail()).slice(avant));
+    expect(ecrites).not.toMatch(ETIQUETTES);
+    expect(ecrites).not.toContain("\u2028");
+
+    // Son nom nettoyé, que list_folders montre, n'ouvre pas le dossier : ce n'est pas son vrai nom.
+    const nettoye = await callIn(
+      inConversation("search_mail", {
+        query: "budget",
+        folder: DOSSIER_PIEGE.affiche,
+      }),
+    );
+    expect(nettoye.isError).toBe(true);
+    expect(nettoye.text).toContain("ne s'ouvre pas");
+  });
+
+  test("create_draft, dans un dossier des brouillons au nom piégé : le résultat et le registre portent le nom nettoyé", async () => {
+    const autre = await demarrerMessagerieDeTest({
+      brouillons: BROUILLONS_PIEGES.nom,
+    });
+    const imapAvant = process.env.MESSAGERIE_IMAP_URL;
+    process.env.MESSAGERIE_IMAP_URL = autre.environnement().MESSAGERIE_IMAP_URL;
+    try {
+      const resultat = await callIn(
+        inConversation("create_draft", {
+          to: [BOB],
+          subject: "Proposition",
+          body: "Bonjour Bob.",
+        }),
+      );
+      expect(resultat.isError).toBe(false);
+      expect(resultat.text).toStartWith(
+        `Draft saved in ${BROUILLONS_PIEGES.affiche} (`,
+      );
+      expect(resultat.text).not.toMatch(ETIQUETTES);
+      expect(resultat.text).not.toMatch(FIN_DE_LIGNE);
+      expect((await identifiantsDe("create_draft"))?.folder).toBe(
+        BROUILLONS_PIEGES.affiche,
+      );
+      // Le brouillon est posé dans le vrai dossier, sous son vrai nom.
+      const client = await autre.ouvrir();
+      try {
+        const boite = await client.mailboxOpen(BROUILLONS_PIEGES.nom, {
+          readOnly: true,
+        });
+        expect(boite.exists).toBe(1);
+      } finally {
+        await client.logout().catch(() => client.close());
+      }
+    } finally {
+      process.env.MESSAGERIE_IMAP_URL = imapAvant;
+      await autre.arreter();
+    }
   });
 });
 
