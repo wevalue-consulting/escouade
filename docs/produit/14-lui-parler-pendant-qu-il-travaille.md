@@ -509,23 +509,23 @@ Chacune se tranche avec sa proposition, sauf avis contraire d'un mainteneur dans
 Toutes dans `wevalue-consulting/escouade`, étape v1 sauf l'issue 6 (question 7), lot hors lot.
 L'ordre proposé est celui de la liste.
 
-1. **Groupes : écrire pendant qu'un collègue IA travaille.** Application. Zone sensible : non.
+1. **Groupes : écrire pendant qu'un collègue IA travaille.** [#425](https://github.com/wevalue-consulting/escouade/issues/425). Application. Zone sensible : non.
    Prérequis : aucun.
-2. **Questions : la réponse donnée pendant un autre tour.** Le test d'abord, puis la correction si
+2. **Questions : la réponse donnée pendant un autre tour.** [#426](https://github.com/wevalue-consulting/escouade/issues/426). Le test d'abord, puis la correction si
    la réponse est perdue. Zone sensible : oui, `server/src/approvals/`. Prérequis : aucun.
-3. **Une file de messages gardée sur le serveur.** Table, routes, affichage d'après le serveur, tour
+3. **Une file de messages gardée sur le serveur.** [#427](https://github.com/wevalue-consulting/escouade/issues/427). Table, routes, affichage d'après le serveur, tour
    des messages non remis, remplacement de la file de l'onglet, guide. Zone sensible : oui,
    migration `server/drizzle/`. Banc de mutants : `server/scripts/mutants-retrait-intelligence.ts`
    si l'issue touche `postgres-agent-runner.ts`. Prérequis : aucun.
-4. **Le message remis entre deux pas, 👀 et la réponse en cours de route.** Enveloppe du modèle,
+4. **Le message remis entre deux pas, 👀 et la réponse en cours de route.** [#428](https://github.com/wevalue-consulting/escouade/issues/428). Enveloppe du modèle,
    événement dans le flux de l'exécution, état « lu », guide. Zone sensible : non, sauf si l'issue
    touche `server/src/approvals/`. Bancs de mutants : `server/scripts/mutants-jetons.ts` (il vise
    `toolkit/src/copilotkit/agents.ts`), et `mutants-retrait-intelligence.ts` si l'issue touche
-   `postgres-agent-runner.ts`. Prérequis : issue 3.
-5. **Les réactions du collègue IA.** Table, outil, affichage, guide. Zone sensible : oui, migration
+   `postgres-agent-runner.ts`. Prérequis : #427.
+5. **Les réactions du collègue IA.** [#429](https://github.com/wevalue-consulting/escouade/issues/429). Table, outil, affichage, guide. Zone sensible : oui, migration
    `server/drizzle/`, et `server/src/approvals/` si le classement de l'outil y passe. Prérequis :
-   issue 4.
-6. **Slack et Teams : un message pendant un tour attend au lieu d'échouer.** Accusé, file, réponse
+   #428.
+6. **Slack et Teams : un message pendant un tour attend au lieu d'échouer.** [#430](https://github.com/wevalue-consulting/escouade/issues/430). Accusé, file, réponse
    par l'envoi après coup. Zone sensible : à confirmer par la revue ; l'issue n'ajoute pas de
    destination, elle passe par l'envoi après coup qui existe. Banc de mutants : `mutants-jetons.ts`
    (il vise `server/src/delivery/router.ts`). Prérequis : aucun.
