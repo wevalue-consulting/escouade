@@ -29,31 +29,32 @@ export type KeptEvents = {
   at: number;
   waitingForReconnect?: boolean;
 };
-/** A recording whose events may still need sending to Intelligence. A recording exists only in this browser and in
- * Intelligence: `recordingId` is the Recorder's own id for it, and `trajectoryIds` its trajectories in Intelligence,
- * each in its person's own Learning space. */
+/** A stopped recording whose events the offscreen document keeps in this browser's outbox, and nowhere else: a
+ * recording has no destination (Escouade, #139, shared/destination.ts). `recordingId` is the Recorder's own id for it,
+ * and `trajectoryIds` the ids its events are kept under in the outbox. */
 export type DrainRecord = {
   recordingId: string;
   title: string;
-  /** The OpenBot that hands out its capture passes. */
+  /** The OpenBot it was recorded under. */
   openbotUrl: string;
-  /** The person who recorded it: its events are sent only while that person is connected to `openbotUrl` (Decision 19). */
+  /** The person who recorded it: only their connection to `openbotUrl` takes it up again; under anyone else's it waits
+   * for them (Decision 19). */
   userId: string;
   userName: string;
   trajectoryIds: string[];
   startedAt: number;
-  /** The person chose to discard it (Discard kept events, Disconnect): nothing of it is ever sent, and a restart that
+  /** The person chose to discard it (Discard kept events, Disconnect): its events are deleted, and a restart that
    * interrupted the clearing finishes it. */
   discarding?: boolean;
-  /** Set while its events are kept after a stop (hold) or stop (park) row, or while it waits for its person to connect
-   * again; cleared on offscreen.done. */
+  /** Set once the document reports its events kept (offscreen.kept), or while it waits for its person to connect again;
+   * cleared on offscreen.done. */
   kept?: KeptEvents;
-  /** The steps its service worker still held when the browser quit (`heldSteps`), as they are sent: the document that
+  /** The steps its service worker still held when the browser quit (`heldSteps`), as they are stored: the document that
    * recovers it puts them in its outbox before the interrupted outcome, and says so (offscreen.held). */
   held?: HeldEvent[];
 };
-/** A held step as it is sent, with its key (steps.ts `Pending.key`): the document stores a key once, so a step that left
- * before the browser quit, which the held steps in storage may still list, is never sent again. */
+/** A held step as it is stored, with its key (steps.ts `Pending.key`): the document stores a key once, so a step already
+ * in the outbox before the browser quit, which the held steps in storage may still list, is never stored twice. */
 export type HeldEvent = { event: CapturedEvent; key?: string };
 /** The steps the live recording's service worker holds (steps.ts), written as they change: a service worker that
  * restarts takes them up again, and after a browser quit they go with the recording's drain. The events are masked
@@ -78,7 +79,7 @@ type LocalState = {
   installSecret?: string;
   connection?: ConnectionRecord;
   activeRecording?: DrainRecord; // the recording in progress; moved into `drains` at Stop, Start over and on recovery
-  drains?: DrainRecord[]; // stopped recordings still sending; removed on offscreen.done
+  drains?: DrainRecord[]; // stopped recordings kept in this browser; removed on offscreen.done
   heldSteps?: HeldSteps; // the live recording's held steps and agent context; absent while it holds neither
   notice?: RecorderNotice;
   /** When the organization-session keep-alive last reached OpenBot (Decision 2, Task 8). */

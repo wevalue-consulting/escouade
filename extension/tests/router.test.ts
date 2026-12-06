@@ -580,7 +580,7 @@ test("a recorder.page-network event the fallback accepts reaches the network cap
       startedAt,
       actions: 1,
       capture: {
-        intelligence: "streaming",
+        intelligence: "parked",
         network: "page",
       },
     });

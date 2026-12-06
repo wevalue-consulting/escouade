@@ -24,10 +24,10 @@ import type {
 } from "../../protocol/messages";
 
 const LEADING_STATUS = /^Learning capture is (?:paused|off):\s*/;
-const HELD_LINE =
-  "Your events are kept in this browser and sent when OpenBot's backend accepts them; it tries again every 5 minutes.";
+/** Where the events of a recording are: here, and nowhere else (shared/destination.ts). The reason above it says why,
+ * and how long they stay. */
 const PARKED_LINE =
-  "Your events are kept in this browser. The Recorder tries again when the browser next starts.";
+  "Your events are kept in this browser only, and sent nowhere.";
 
 /** A Task 11 reason without its leading "Learning capture is paused/off:", which the row's title already says, as a
  * sentence of its own (the table's reasons go on in lower case after that phrase). */
@@ -38,10 +38,7 @@ export function stripCaptureStatus(reason: string): string {
 
 const INTELLIGENCE_STATUS: Record<CaptureStatus["intelligence"], string> = {
   off: "Off",
-  connecting: "Connecting to OpenBot's backend",
-  streaming: "Streaming to OpenBot's backend",
-  retrying: "Retrying",
-  held: "Paused",
+  starting: "Starting",
   parked: "Off",
 };
 
@@ -53,56 +50,40 @@ function describe(status: string, reason: string | undefined) {
   return reason ? `${status}. ${reason}` : status;
 }
 
-/** The Learning capture line: a reason that already says "Retrying" stands alone, never "Retrying. ... Retrying; ...". */
-function describeIntelligence(
-  intelligence: CaptureStatus["intelligence"],
-  reason: string | undefined,
-) {
-  return intelligence === "retrying" && reason && /\bRetrying\b/.test(reason)
-    ? reason
-    : describe(INTELLIGENCE_STATUS[intelligence], reason);
-}
-
 type RowText = { title: string; lines: string[] };
 
-/** A stop that keeps every event: the status as the title, then why, then when it tries again. */
-function keptText(parked: boolean, reason: string | undefined): RowText {
+/** Every event kept in this browser: the status as the title, then why, then where the events are. A recording kept
+ * by an earlier version, which a stop could hold for a retry, reads the same: nothing sends it either. */
+function keptText(reason: string | undefined): RowText {
   return {
-    title: parked ? "Learning capture is off" : "Learning capture is paused",
-    lines: [
-      ...(reason ? [stripCaptureStatus(reason)] : []),
-      parked ? PARKED_LINE : HELD_LINE,
-    ],
+    title: "Learning capture is off",
+    lines: [...(reason ? [stripCaptureStatus(reason)] : []), PARKED_LINE],
   };
 }
 
 /** Learning capture's title and description lines for a running recording's capture status. */
 function captureText(capture: CaptureStatus): RowText {
   const status =
-    capture.intelligence === "held" || capture.intelligence === "parked"
-      ? keptText(capture.intelligence === "parked", capture.intelligenceReason)
+    capture.intelligence === "parked"
+      ? keptText(capture.intelligenceReason)
       : {
           title: "Learning capture",
           lines: [
-            describeIntelligence(
-              capture.intelligence,
+            describe(
+              INTELLIGENCE_STATUS[capture.intelligence],
               capture.intelligenceReason &&
                 stripCaptureStatus(capture.intelligenceReason),
             ),
           ],
         };
-  const { rejected = 0, dropped = 0 } = capture.events ?? {};
+  // Nothing refuses an event any more: only the keeper drops one, too large to keep or with no storage to keep it in.
+  const { dropped = 0 } = capture.events ?? {};
   return {
     title: status.title,
     lines: [
       ...status.lines,
-      ...(rejected > 0
-        ? [
-            `${plural(rejected, "event was", "events were")} refused by OpenBot's backend`,
-          ]
-        : []),
       ...(dropped > 0
-        ? [`${plural(dropped, "event", "events")} could not be sent`]
+        ? [`${plural(dropped, "event", "events")} could not be kept`]
         : []),
     ],
   };
@@ -135,12 +116,12 @@ function LearningCaptureRow({ capture }: { capture: CaptureStatus }) {
  * The Learning capture row after Stop, for events kept in this browser. A finished recording's capture status is back
  * to idle (the service worker ignores the document's status once nothing records), so this reads the drains instead.
  */
-export function SendingLearningRow({
+export function KeptLearningRow({
   kept,
 }: {
   kept: NonNullable<RecorderState["kept"]>;
 }) {
-  return <LearningRow {...keptText(kept.parked, kept.reason)} />;
+  return <LearningRow {...keptText(kept.reason)} />;
 }
 
 const NETWORK_STATUS: Record<CaptureStatus["network"], string> = {

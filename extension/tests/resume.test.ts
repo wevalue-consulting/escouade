@@ -312,7 +312,7 @@ function seed(
     topUrls: { "7": DEAL },
     startedAt: active.startedAt,
     actions: 3,
-    capture: { intelligence: "streaming", network: "debugger" },
+    capture: { intelligence: "parked", network: "debugger" },
     ...recorder,
   });
   fake.storage.session.set("stream", {
@@ -745,7 +745,7 @@ test("a service-worker restart hands the network capture the mode it had, so a c
   seed({
     phase: "recording",
     capture: {
-      intelligence: "streaming",
+      intelligence: "parked",
       network: "stopped",
       networkReason: reason,
     },

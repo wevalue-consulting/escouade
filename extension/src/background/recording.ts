@@ -1,5 +1,5 @@
 // The recording controller: Record, the tabs a recording follows, the 50-action notice, Stop, Start over and the
-// drains that keep sending after it. A recording went to Intelligence only: Record took a new trajectory id, the
+// drains kept after it. Before Escouade, a recording went to Intelligence only: Record took a new trajectory id, the
 // offscreen document asked OpenBot for a capture pass (the trajectory joined the person's own Learning space) and
 // streamed every event to Intelligence, and Stop queued the outcome and let the outbox drain. Escouade (#32): Learning
 // and Intelligence are retired, so a recording has no destination and Record is refused before anything is captured
@@ -437,8 +437,8 @@ export function reduceRecorder(
       };
     case "capture": {
       const capture = { ...state.capture, ...event.capture };
-      // The document's Intelligence status comes whole, its reason left out when there is none (a message drops an
-      // undefined field): streaming again after a retry says nothing more of the retry.
+      // The document's capture status comes whole, its reason left out when there is none (a message drops an
+      // undefined field): a status without a reason says nothing more of the one before.
       if (
         "intelligence" in event.capture &&
         !("intelligenceReason" in event.capture)
@@ -474,7 +474,7 @@ export function reduceRecorder(
     case "drains":
       return defined({ ...state, draining: event.draining, kept: event.kept });
     case "send-failed":
-      // The recording Stop ended last never reached Intelligence: the popup says so instead of where it went.
+      // Nothing of the recording Stop ended last could be kept: the popup says so instead of where it is kept.
       return defined({
         ...state,
         lastStopped: undefined,
@@ -1628,7 +1628,7 @@ export function installRecording(
         topUrl: url ?? "",
         startedAt,
         capture: {
-          intelligence: "connecting",
+          intelligence: "starting",
           network: "off",
           // Narration from outside has no row of the Recorder's own: whoever passes it in shows it.
           ...(session.voice
@@ -1787,8 +1787,8 @@ export function installRecording(
     speechHold = null;
     external = null;
     await writeHeld();
-    // Only the person's Stop succeeds. A Disconnect, a discard or a sign-out ends the recording midway: what it streamed
-    // live is in Intelligence already, and its outcome says why it ended.
+    // Only the person's Stop succeeds. A Disconnect, a discard or a sign-out ends the recording midway: its outcome, kept
+    // with its events, says why it ended.
     const message: BackgroundToOffscreen =
       mode.kind === "person"
         ? { type: "offscreen.stop", outcome: "succeeded" }
@@ -1856,16 +1856,15 @@ export function installRecording(
     await moveIntoDrains(recordingId);
     await removeSession("stream");
     const failed = failedSends.get(recordingId);
-    // The person's discard: what it had not sent yet is cleared now, and never goes to Intelligence.
+    // The person's discard: its events are cleared now.
     if (mode.kind === "discard")
       await discardDrains([recordingId]).catch(
         report("discarding a recording"),
       );
     dispatch({
       type: "finished",
-      // A recording a Disconnect stops is discarded right after: what it had not sent yet never goes to Intelligence, so
-      // the popup does not say it was sent (what it streamed live is there, ended with a failed outcome). One the person
-      // discarded is named, so OpenBot can say it was discarded.
+      // A recording a Disconnect stops is discarded right after, so nothing is said of it. One the person discarded is
+      // named, so OpenBot can say it was discarded.
       lastStopped:
         mode.kind === "disconnect" ||
         (failed !== undefined && mode.kind !== "discard")
@@ -1922,7 +1921,7 @@ export function installRecording(
   // ---- The connection check while recording -------------------------------------------------
 
   /** While a recording runs, OpenBot is asked every 30 s whether the connection it records under still stands: a
-   * browser revoked in OpenBot's Settings, or a connection OpenBot signed out, would otherwise go on streaming until the
+   * browser revoked in OpenBot's Settings, or a connection OpenBot signed out, would otherwise go on recording until the
    * popup or the 12-hour keep-alive asked. A signed-out answer ends the recording through the sign-out path (a failed
    * outcome, reason signed-out, its streams halted, everything kept for its person). OpenBot not answering, or
    * answering anything else, says nothing about the connection: the recording goes on through an outage, and the next
@@ -2099,8 +2098,8 @@ export function installRecording(
     }
   }
 
-  /** Saves the new recording as the active one and the one it leaves as a drain (the document sends it to Intelligence
-   * with a failed outcome), then makes the switch in memory and tells the document and the tabs in one turn, with nothing
+  /** Saves the new recording as the active one and the one it leaves as a drain (the document keeps it, with a failed
+   * outcome), then makes the switch in memory and tells the document and the tabs in one turn, with nothing
    * awaited in between. */
   async function switchTo(current: Live): Promise<void> {
     const recordingId = crypto.randomUUID();
@@ -2248,8 +2247,9 @@ export function installRecording(
   }
 
   /** The person who recorded kept drains is connected again (or, `recovering`, the browser started): the document
-   * sends everything their drains still hold. Drains of another person, or of another OpenBot, keep waiting: they are
-   * never sent under someone else's connection, and recovery marks them waiting for their person. */
+   * takes up everything their drains still hold, and reports it kept. Drains of another person, or of another OpenBot,
+   * keep waiting: they are never taken up under someone else's connection, and recovery marks them waiting for their
+   * person. */
   async function sendDrains(options: { recovering: boolean }): Promise<void> {
     await finishDiscards();
     const connection = await currentConnection();

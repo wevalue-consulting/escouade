@@ -182,10 +182,10 @@ function voiceOf(state: RecorderState): NonNullable<LauncherState["voice"]> {
   }
 }
 
-/** The recording Stop ended last, by name and with what it held, once it went to Intelligence (a Disconnect or a
- * failed send leaves none): OpenBot confirms it went there, or says it held nothing. One stopped by an earlier build,
- * which did not count, is not reported: OpenBot would say it held nothing. OpenBot's own page reads it the same way
- * (openbot-page.ts). */
+/** The recording Stop ended last, by name and with what it held (a Disconnect, or a recording nothing of which could be
+ * kept, leaves none): OpenBot says it was kept in this browser and not saved, or that it held nothing. One stopped by an
+ * earlier build, which did not count, is not reported: OpenBot would say it held nothing. OpenBot's own page reads it
+ * the same way (openbot-page.ts). */
 export function lastStopped(
   state: RecorderState,
 ): LauncherState["lastStopped"] {

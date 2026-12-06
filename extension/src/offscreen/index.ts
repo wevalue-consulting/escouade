@@ -66,10 +66,10 @@ function browserVoice(): Pick<VoiceDeps, "Recognition" | "getUserMedia"> {
 const RECONNECT_DELAYS_MS = [500, 1_000, 2_000, 4_000];
 /** The live status of a recording whose keeper could not be created (its storage did not open, say). */
 const NOT_STARTED =
-  "The Recorder could not start sending this recording to OpenBot's backend.";
-/** What the service worker shows after Stop for such a recording: none of it was stored, so none of it can be sent. */
+  "The Recorder could not open its storage in this browser: it keeps no new event of this recording.";
+/** What the service worker shows after Stop for such a recording: none of it was stored. */
 const NOT_SENT =
-  "Nothing of this recording reached OpenBot's backend: the Recorder could not start sending it. Try recording again.";
+  "Nothing of this recording was kept: the Recorder could not open its storage in this browser. Try recording again.";
 /** The sequencer's last issued seq, in the outbox's meta store. */
 const SEQ_META_KEY = "seq";
 /** Answers the service worker must not miss: one that could not be delivered is posted again once the port is back. */

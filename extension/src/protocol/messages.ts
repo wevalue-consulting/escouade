@@ -19,13 +19,9 @@ export const PORT_CONTENT = "recorder:content";
 export const PORT_OFFSCREEN = "recorder:offscreen";
 
 export type CaptureStatus = {
-  intelligence:
-    | "off"
-    | "connecting"
-    | "streaming"
-    | "retrying"
-    | "held"
-    | "parked"; // held / parked: stopped with every event kept (Task 11's table)
+  // starting: until the keeper's first status; parked: every event kept in this browser, sent nowhere
+  // (shared/destination.ts); off: nothing is kept, and the reason says why.
+  intelligence: "off" | "starting" | "parked";
   intelligenceReason?: string;
   events?: { sent: number; pending: number; rejected: number; dropped: number };
   network: "off" | "waiting" | "debugger" | "page" | "stopped";
@@ -78,19 +74,19 @@ export type RecorderState = {
   /** Narrated phrases this recording has kept so far: each final phrase placed among its steps, heard by the
    * Recorder itself or passed in by its launcher. Absent while there are none. */
   phrases?: number;
-  /** The recording Stop ended last: the popup says it went to Intelligence, and the launcher tells OpenBot its name,
-   * when it stopped and what it held (the person's actions as the badge counted them, and its narrated phrases), so
-   * OpenBot can confirm it too and say when it held nothing. */
+  /** The recording Stop ended last: the launcher tells OpenBot its name, when it stopped and what it held (the person's
+   * actions as the badge counted them, and its narrated phrases), so OpenBot can say it was kept in this browser and not
+   * saved, or that it held nothing. */
   lastStopped?: {
     recordingId: string;
     title?: string;
     stoppedAt?: number;
     actions?: number;
     phrases?: number;
-    /** The person discarded it from the recording mark: nothing it had not sent yet went to Intelligence. */
+    /** The person discarded it from the recording mark: its events are deleted from this browser. */
     discarded?: boolean;
   };
-  draining: number; // stopped recordings still sending
+  draining: number; // stopped recordings this browser still holds (its drains)
   topUrls: Record<string, string>; // followed tab id -> its top frame's current URL
   /** Tabs the person used during the recording (switched to or opened) while they showed no website: a new tab page,
    * one of the browser's own pages or the Recorder's. Each joins `tabIds` at its first website (recording.ts). */
@@ -441,7 +437,7 @@ export function parseContentMessage(raw: unknown): ContentToBackground | null {
   const parsed = contentToBackgroundSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
 }
-/** safeParse + 64 KiB JSON size cap: a recorder.page-network event arrives already trimmed to fit one Intelligence
+/** safeParse + 64 KiB JSON size cap: a recorder.page-network event arrives already trimmed to fit one recorded
  * event (16 KiB), so nothing larger is ever a real one. A recorder.page-agent observation is raw, up to 8 MiB. */
 export function parseExternalMessage(
   raw: unknown,

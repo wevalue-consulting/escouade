@@ -164,7 +164,7 @@ export function Popup({ deps }: { deps?: Partial<PopupDeps> }) {
         width="popup"
       >
         <Notices notice={view.notice} kept={state.kept} onDismiss={dismiss} />
-        {/* Signed out with recordings kept for the person (Decision 19): how to send them, or Discard. */}
+        {/* Signed out with recordings kept for the person (Decision 19): how to keep them, or Discard. */}
         <AfterStop state={state} connected={false} onDiscard={discardKept} />
         {policy.invalid ? (
           <p className="mt-4 text-muted-foreground text-sm">

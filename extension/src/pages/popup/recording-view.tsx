@@ -23,7 +23,7 @@ import type { RecorderState } from "../../protocol/messages";
 import { KEPT_FOR_PERSON_DAYS } from "../../shared/limits";
 import {
   CaptureRows,
-  SendingLearningRow,
+  KeptLearningRow,
   stripCaptureStatus,
   type VoiceActions,
   VoiceRow,
@@ -174,7 +174,7 @@ function keptCounts(kept: NonNullable<RecorderState["kept"]>) {
 function keptSentence(kept: NonNullable<RecorderState["kept"]>): string {
   const { counts, verb } = keptCounts(kept);
   return kept.waitingFor
-    ? `${counts} by ${kept.waitingFor.name} ${verb} kept in this browser for up to ${KEPT_FOR_PERSON_DAYS} days. Connect this browser to OpenBot again as ${kept.waitingFor.name} to send them.`
+    ? `${counts} by ${kept.waitingFor.name} ${verb} kept in this browser for up to ${KEPT_FOR_PERSON_DAYS} days. Connect this browser to OpenBot again as ${kept.waitingFor.name} to keep them longer.`
     : `${counts} ${verb} kept in this browser: ${stripCaptureStatus(kept.reason)}`;
 }
 
@@ -205,7 +205,7 @@ export function AfterStop({
       <PageRows>
         {keptHere ? (
           <>
-            <SendingLearningRow kept={kept} />
+            <KeptLearningRow kept={kept} />
             <Separator />
           </>
         ) : null}
@@ -231,7 +231,7 @@ export function AfterStop({
             <DialogTitle>Discard kept events?</DialogTitle>
           </DialogHeader>
           <DialogBody className="mt-4 text-sm">
-            OpenBot's backend will never receive them.
+            They are deleted from this browser, and cannot be recovered.
           </DialogBody>
           <DialogFooter className="mt-4">
             <Button size="sm" variant="ghost" onClick={() => setAsking(false)}>

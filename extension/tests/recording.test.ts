@@ -728,7 +728,7 @@ test("Record opens the document and starts a new trajectory for the picked Bot, 
     tabIds: [7],
     topUrls: { "7": DEAL },
     actions: 0,
-    capture: { intelligence: "connecting", network: "debugger" },
+    capture: { intelligence: "starting", network: "debugger" },
   });
   expect(fake.badge).toEqual({ text: "REC", color: "#e7000b" });
 });
@@ -1016,7 +1016,7 @@ test("Stop queues the outcome in the document, and the recording waits as a drai
 test("a recording the document could not send at all never reads as sent: Stop says nothing reached Intelligence", async () => {
   const id = await record();
   const NOT_SENT =
-    "Nothing of this recording reached OpenBot's backend: the Recorder could not start sending it. Try recording again.";
+    "Nothing of this recording was kept: the Recorder could not open its storage in this browser. Try recording again.";
   holdStop = true;
   const stopping = page({ type: "page.stop" });
   await until(
@@ -1707,8 +1707,8 @@ test("after Start over, a status about the old recording's trajectory leaves the
   doc?.postMessage({
     type: "offscreen.status",
     capture: {
-      intelligence: "held",
-      intelligenceReason: "Learning capture is paused",
+      intelligence: "parked",
+      intelligenceReason: "Learning capture is off",
     },
     trajectoryId: oldTrajectory,
   });
@@ -1721,50 +1721,50 @@ test("after Start over, a status about the old recording's trajectory leaves the
     async () => (await state()).capture.events?.sent === 3,
     "the new recording's status",
   );
-  expect((await state()).capture.intelligence).toBe("connecting");
+  expect((await state()).capture.intelligence).toBe("starting");
   expect((await state()).capture.intelligenceReason).toBeUndefined();
 });
 
-test("once Intelligence takes events again the popup says Streaming, and nothing more of the retry", async () => {
-  // Run 5: back online, the popup said "Streaming to Intelligence. Intelligence is busy or unreachable. Retrying;
-  // nothing is lost." The document's status for streaming leaves the reason out, and the reason of the retry stayed.
+test("a capture status without a reason clears the one before, and a status of the voice leaves it alone", async () => {
+  // Run 5: the popup once kept the reason of a retry after the capture went on without one. The document's status
+  // leaves the reason out when there is none, and the service worker drops the one before.
   const id = await record();
   const trajectory = trajectoryOf(id);
   const busy =
-    "OpenBot's backend is busy or unreachable. Retrying; nothing is lost.";
+    "The Recorder could not open its storage in this browser: it keeps no new event of this recording.";
   doc?.postMessage({
     type: "offscreen.status",
     capture: {
-      intelligence: "retrying",
+      intelligence: "off",
       intelligenceReason: busy,
-      events: { sent: 3, pending: 4, rejected: 0, dropped: 0 },
+      events: { sent: 0, pending: 0, rejected: 0, dropped: 4 },
     },
     trajectoryId: trajectory,
   });
   await until(
     async () => (await state()).capture.intelligenceReason === busy,
-    "the retry",
+    "the reason",
   );
-  // What the document posts when the socket joins again: the status, without a reason.
+  // A status that names the capture without a reason.
   doc?.postMessage({
     type: "offscreen.status",
     capture: {
-      intelligence: "streaming",
-      events: { sent: 7, pending: 0, rejected: 0, dropped: 0 },
+      intelligence: "parked",
+      events: { sent: 0, pending: 7, rejected: 0, dropped: 0 },
     },
     trajectoryId: trajectory,
   });
   await until(
-    async () => (await state()).capture.intelligence === "streaming",
-    "streaming again",
+    async () => (await state()).capture.intelligence === "parked",
+    "the new status",
   );
   const view = (await page({ type: "page.state" })) as PageStateResponse;
   expect(view.state.capture.intelligenceReason).toBeUndefined();
-  // A status that says nothing of Intelligence (the voice, the counts) leaves a reason alone.
+  // A status that says nothing of the capture (the voice, the counts) leaves a reason alone.
   doc?.postMessage({
     type: "offscreen.status",
     capture: {
-      intelligence: "retrying",
+      intelligence: "off",
       intelligenceReason: busy,
     },
     trajectoryId: trajectory,
@@ -3703,7 +3703,7 @@ test("a page-network event is accepted only from a recorded tab while page captu
 
 test("the state machine's transitions need no timers", () => {
   const capture: RecorderState["capture"] = {
-    intelligence: "connecting",
+    intelligence: "starting",
     network: "debugger",
   };
   let current = reduceRecorder(IDLE_STATE, {
